@@ -1,10 +1,8 @@
 /**
- * @fileoverview 生成项目级计划发现与选择指令。
- *
- * 必须有计划的阶段在无计划时进入前置技能提议；操作型技能进入独立模式，
- * 独立 Codex 报告则跳过计划文件报告。
+ * @fileoverview 构建项目计划的发现与选择规则
  */
 
+// 找不到计划时各模式采用的动作
 const NO_PLAN_ACTIONS = {
     required: "`NO_PLAN` → go to the Prerequisite Skill Offer; this stage requires a plan.",
     choose: "`NO_PLAN` → continue to the consumer's explicit no-plan mode fork; do not assume a mode.",
@@ -12,9 +10,17 @@ const NO_PLAN_ACTIONS = {
     skip: "`NO_PLAN` → skip this plan-file report; the run remains valid without a plan.",
 } as const;
 
+// 计划选择模式
 export type PlanSelectionMode = keyof typeof NO_PLAN_ACTIONS;
 
-/** 生成选择规则，只有无计划时的动作随消费方变化。 */
+/**
+ * 生成计划发现阶段的选择规则
+ *
+ * 由 plan-case ship codex qa qa-only autoplan plan-review review plan-eng-review
+ * plan-design-review 和 implement Skills 消费
+ * @param mode 找不到计划时采用的模式
+ * @returns 项目计划发现与选择规则
+ */
 export function genPlanSelectionPolicy(mode: string | undefined): string {
     if (!mode || !Object.prototype.hasOwnProperty.call(NO_PLAN_ACTIONS, mode)) {
         throw new Error(`unknown plan selection mode "${mode ?? ""}"`);

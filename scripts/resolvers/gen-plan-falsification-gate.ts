@@ -1,9 +1,14 @@
+/**
+ * @fileoverview 构建计划反证检查和不可用时的继续规则
+ */
+
 import type {BuildContext} from "./index.ts";
 import {
     genPlanningVoicePass,
     genPlanningVoicePreflight,
-} from "./planning-voice-protocol.ts";
+} from "./gen-planning-voice-protocol.ts";
 
+// 三个反证方向和证据记录规则
 const AXES_AND_EVIDENCE = `### 3.3 The three falsification axes
 
 | Axis | Challenge | Evidence type needed |
@@ -34,6 +39,7 @@ Rules:
   is already answered by code, runtime evidence, or the user's prior words, resolve it without a
   question and write the result into the applicable Plan sections.`;
 
+// Claude 宿主无法完成反证检查时的继续规则
 const CLAUDE_UNAVAILABLE = `If the falsification pass recorded \`source: unavailable\`: do NOT silently proceed.
 Present this to the user via AskUserQuestion: "The falsification pass could not run — neither the
 Claude subagent nor Codex returned usable evidence. This is unusual. The plan can proceed
@@ -42,6 +48,7 @@ unverified, but downstream reviews will flag the missing gate. Continue unverifi
 - User retries → rerun the pass once. If it still fails, ask again and note the second failure.
 - User stops → clean up, no trace.`;
 
+// Codex 宿主无法完成反证检查时的继续规则
 const CODEX_UNAVAILABLE = `If the single-host falsification check could not complete: do NOT silently proceed.
 Present this to the user via AskUserQuestion: "The falsification check could not run in this Codex
 session. [external-claude-unavailable] means no cross-model fallback is available. The plan can
@@ -52,6 +59,13 @@ retry?"
 - User retries → repeat the single-host check once. If it still fails, ask again and note the second failure.
 - User stops → clean up, no trace.`;
 
+/**
+ * 生成 Plan 阶段的独立反证检查规则
+ *
+ * 由 plan Skill 在形成推荐方案前消费
+ * @param ctx 构建上下文
+ * @returns 当前宿主的反证检查规则
+ */
 export function genPlanFalsificationGate(ctx: BuildContext): string {
     const isCodex = (ctx.hostName ?? "claude") === "codex";
     const who = isCodex
@@ -99,6 +113,13 @@ ${AXES_AND_EVIDENCE}
 - ${independence}`;
 }
 
+/**
+ * 生成 Plan 反证检查不可用时的用户决策规则
+ *
+ * 由 plan Skill 在反证检查未返回可用证据时消费
+ * @param ctx 构建上下文
+ * @returns 当前宿主的不可用处理规则
+ */
 export function genPlanGateUnavailable(ctx: BuildContext): string {
     return (ctx.hostName ?? "claude") === "codex"
         ? CODEX_UNAVAILABLE

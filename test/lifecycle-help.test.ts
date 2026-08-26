@@ -92,6 +92,7 @@ describe("public lifecycle help", () => {
     test.each([
         [[process.execPath, CLI, "--help"], "Usage: parax"],
         [[process.execPath, CLI, "setup", "--help"], "Usage: parax setup"],
+        [[process.execPath, CLI, "config", "--help"], "Usage: parax config"],
         [[process.execPath, CLI, "doctor", "--help"], "Usage: parax doctor"],
         [[process.execPath, CLI, "upgrade", "--help"], "Usage: parax upgrade"],
         [[process.execPath, CLI, "uninstall", "--help"], "Usage: parax uninstall"],
@@ -99,6 +100,13 @@ describe("public lifecycle help", () => {
         const result = run([...command]);
         expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
         expect(result.stdout).toContain(expected);
+    });
+
+    test("top-level and config help list reset without changing state", () => {
+        const topLevel = run([process.execPath, CLI, "--help"]);
+        const config = run([process.execPath, CLI, "config", "--help"]);
+        expect(topLevel.stdout).toContain("reset <key>");
+        expect(config.stdout).toContain("parax config reset <key>");
     });
 
     test("the source installer wrapper is executable and delegates help to setup.ts", () => {

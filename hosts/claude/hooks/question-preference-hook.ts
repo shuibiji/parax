@@ -1,260 +1,399 @@
 #!/usr/bin/env bun
 /**
- * AskUserQuestion 的提问前拦截钩子(PreToolUse)。
- * 作用:把用户明确说过"别再问"的两难问题,自动按推荐项决定,省一次弹窗。
- *
- * 每个问题的判定顺序(任何一步不满足,整次调用放行、照常弹窗):
- *   1. 问题文本里必须带 <parax-qid:编号> 标记——没带标记的问题只观察、绝不代答;
- *      临时 hash 编号只用于记日志,永远不当执行依据。
- *   2. 该编号在本项目偏好里是 never-ask / ask-only-for-one-way。
- *   3. 编号必须在注册表里,且不是单向门。注册表是门型的唯一事实来源;
- *      未注册编号一律只观察。单向门=不可逆操作,永远弹窗,偏好不能豁免。
- *   4. 编号不是拆分链(-split-)的子问题——拆分链的选项集必须逐个问用户。
- *   5. 能无歧义地解析出唯一推荐项:(recommended) 标签优先,退而匹配 Recommendation 行;
- *      两个标签、或匹配不到选项 = 有歧义,放行照常弹窗。
- * 多个问题打包在一次调用里时,全部合格才代答,任何一个不合格整次放行。
- *
- * 代答走 deny:deny 会拦掉工具调用,提问后钩子(PostToolUse)因此不会触发,
- * 所以代答记录在这里直接补写进提问日志(source=auto-decided),否则统计会漏掉所有代答。
- *
- * 项目桶:与 CLI 同一套 slug 算法(git 远端地址优先,退回目录路径),
- * 保证 plan-tune 经 CLI 写下的偏好,这里读的是同一个文件。
- * 任何异常都放行(exit 0),错误记到 ~/.parax/hook-errors.log,绝不卡死用户会话。
+ * @fileoverview 按项目提问偏好拦截可安全自动决定的问题
  */
-import * as fs from 'fs';
-import * as path from 'path';
-import * as os from 'os';
-import { spawnSync } from 'child_process';
-import { slugify } from '../../../bin/parax-slug.ts';
-import { getConfigValue } from '../../../bin/parax-config.ts';
-import { resolveOptionKey } from '../../../lib/option-key.ts';
-import { loadQuestionLookup, type QuestionLookup } from '../../../lib/registry-load.ts';
 
+import {spawnSync} from "node:child_process";
+import {appendFileSync, existsSync, mkdirSync, readFileSync} from "node:fs";
+import {homedir} from "node:os";
+import {basename, dirname, join, resolve as resolvePath} from "node:path";
+
+import {getConfigValue} from "../../../bin/parax-config.ts";
+import {slugify} from "../../../bin/parax-slug.ts";
+import {resolveOptionKey} from "../../../lib/option-key.ts";
+import {loadQuestionLookup, type QuestionLookup} from "../../../lib/registry-load.ts";
+
+/**
+ * AskUserQuestion 钩子输入
+ */
 interface HookStdin {
-  session_id?: string;
-  hook_event_name?: string;
-  tool_name?: string;
-  tool_use_id?: string;
-  tool_input?: {
-    questions?: Array<{
-      question?: string;
-      options?: Array<string | { label?: string; description?: string }>;
-      multiSelect?: boolean;
-    }>;
-  };
-  cwd?: string;
+    session_id?: string;
+    hook_event_name?: string;
+    tool_name?: string;
+    tool_use_id?: string;
+    tool_input?: {
+        questions?: Array<{
+            question?: string;
+            options?: Array<string | {label?: string; description?: string}>;
+            multiSelect?: boolean;
+        }>;
+    };
+    cwd?: string;
 }
 
+// 推荐选项标签
 const RECOMMENDED_LABEL_RE = /\(recommended\)\s*$/i;
-
-/** 问题编号标记:skill 在问题文本里埋的 <parax-qid:编号>,钩子据此认出这是注册过的哪个问题。 */
+// Skill 写入问题文本的登记编号标记
 const MARKER_RE = /<parax-qid:([a-z0-9-]{1,64})>/i;
 
+/**
+ * 返回 ParaX 状态根目录
+ * @returns 状态根目录
+ */
 function stateRoot(): string {
-  return process.env.PARAX_STATE_ROOT || path.join(os.homedir(), '.parax');
-}
-
-function logHookError(msg: string): void {
-  try {
-    const sr = stateRoot();
-    fs.mkdirSync(sr, { recursive: true });
-    fs.appendFileSync(path.join(sr, 'hook-errors.log'),
-      `${new Date().toISOString()} question-preference-hook: ${msg}\n`);
-  } catch { /* swallow */ }
-}
-
-function readStdin(): Promise<string> {
-  return new Promise((resolve) => {
-    let buf = '';
-    process.stdin.setEncoding('utf-8');
-    process.stdin.on('data', (chunk) => (buf += chunk));
-    process.stdin.on('end', () => resolve(buf));
-    process.stdin.on('error', () => resolve(buf));
-    setTimeout(() => resolve(buf), 2000);
-  });
-}
-
-function defer(additionalContext?: string): void {
-  const out: Record<string, unknown> = { hookEventName: 'PreToolUse', permissionDecision: 'defer' };
-  if (additionalContext) out.additionalContext = additionalContext;
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
-  process.exit(0);
-}
-
-function deny(reason: string): void {
-  process.stdout.write(JSON.stringify({
-    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason },
-  }));
-  process.exit(0);
-}
-
-function readJsonSafe(filePath: string): Record<string, unknown> | null {
-  try { return JSON.parse(fs.readFileSync(filePath, 'utf-8')); } catch { return null; }
+    return process.env.PARAX_STATE_ROOT || join(homedir(), ".parax");
 }
 
 /**
- * 算本项目的偏好文件落在哪个桶。与 CLI 的取值链完全同源:git 远端地址,
- * 取不到就用工具调用发生时的目录路径,再经同一个 slugify 归一。
+ * 记录不阻塞会话的钩子错误
+ * @param message 错误说明
+ */
+function logHookError(message: string): void {
+    try {
+        const root = stateRoot();
+        mkdirSync(root, {recursive: true});
+        appendFileSync(
+            join(root, "hook-errors.log"),
+            `${new Date().toISOString()} question-preference-hook: ${message}\n`,
+        );
+    } catch {
+        // 错误日志失败时仍保持钩子放行
+    }
+}
+
+/**
+ * 读取完整标准输入
+ * @returns 标准输入文本
+ */
+function readStdin(): Promise<string> {
+    return new Promise((finish) => {
+        let buffer = "";
+        process.stdin.setEncoding("utf-8");
+        process.stdin.on("data", (chunk) => {
+            buffer += chunk;
+        });
+        process.stdin.on("end", () => finish(buffer));
+        process.stdin.on("error", () => finish(buffer));
+        setTimeout(() => finish(buffer), 2000);
+    });
+}
+
+/**
+ * 放行当前工具调用
+ * @param additionalContext 可选补充上下文
+ */
+function defer(additionalContext?: string): void {
+    const output: Record<string, unknown> = {
+        hookEventName: "PreToolUse",
+        permissionDecision: "defer",
+    };
+    if (additionalContext) {
+        output.additionalContext = additionalContext;
+    }
+    process.stdout.write(JSON.stringify({hookSpecificOutput: output}));
+    process.exit(0);
+}
+
+/**
+ * 拦截工具调用并返回自动决定原因
+ * @param reason 自动决定原因
+ */
+function deny(reason: string): void {
+    process.stdout.write(JSON.stringify({
+        hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: reason,
+        },
+    }));
+    process.exit(0);
+}
+
+/**
+ * 安全读取 JSON 对象
+ * @param filePath JSON 文件路径
+ * @returns JSON 对象或空值
+ */
+function readJsonSafe(filePath: string): Record<string, unknown> | null {
+    try {
+        return JSON.parse(readFileSync(filePath, "utf-8"));
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 解析工具调用所属的项目标识
+ * @param cwd 工具调用工作目录
+ * @returns 项目标识
  */
 function resolveSlug(cwd: string | undefined): string {
-  try {
-    const res = spawnSync('git', ['remote', 'get-url', 'origin'], {
-      cwd: cwd && fs.existsSync(cwd) ? cwd : undefined,
-      encoding: 'utf-8',
-      timeout: 1500,
-    });
-    const remote = res.status === 0 ? (res.stdout || '').trim() : '';
-    return slugify(remote || cwd || '');
-  } catch {
-    return cwd ? path.basename(cwd) : 'unknown';
-  }
-}
-
-function lookupPreference(slug: string, questionId: string): { preference: string | undefined; source: 'project' | 'none' } {
-  const sr = stateRoot();
-  const projectFile = path.join(sr, 'projects', slug, 'question-preferences.json');
-  const project = readJsonSafe(projectFile);
-  if (project && typeof project[questionId] === 'string') {
-    return { preference: project[questionId] as string, source: 'project' };
-  }
-  return { preference: undefined, source: 'none' };
-}
-
-function optionLabels(opts: Array<string | { label?: string; description?: string }>): string[] {
-  return opts.map((o) => (typeof o === 'string' ? o : o.label || o.description || ''));
-}
-
-function extractRecommended(questionText: string, opts: string[]): { recommended: string | undefined; ambiguous: boolean } {
-  const labelMatches = opts.filter((o) => RECOMMENDED_LABEL_RE.test(o));
-  if (labelMatches.length === 1) return { recommended: labelMatches[0]!.replace(RECOMMENDED_LABEL_RE, '').trim(), ambiguous: false };
-  if (labelMatches.length > 1) return { recommended: undefined, ambiguous: true };
-  const m = questionText.match(/Recommendation:\s*([^\n]+)/i);
-  if (!m) return { recommended: undefined, ambiguous: false };
-  const recPhrase = m[1]!.trim();
-  const prefixMatches = opts.filter((o) => o.toLowerCase().startsWith(recPhrase.toLowerCase().slice(0, 12)));
-  if (prefixMatches.length === 1) return { recommended: prefixMatches[0]!, ambiguous: false };
-  if (prefixMatches.length > 1) return { recommended: undefined, ambiguous: true };
-  return { recommended: undefined, ambiguous: false };
+    try {
+        const result = spawnSync("git", ["remote", "get-url", "origin"], {
+            cwd: cwd && existsSync(cwd) ? cwd : undefined,
+            encoding: "utf-8",
+            timeout: 1500,
+        });
+        const remote = result.status === 0 ? (result.stdout || "").trim() : "";
+        return slugify(remote || cwd || "");
+    } catch {
+        return cwd ? basename(cwd) : "unknown";
+    }
 }
 
 /**
- * 把一条代答直接写进提问日志(source=auto-decided)。
- * 必须在这里写:deny 拦掉了工具调用,提问后钩子不会触发,这条记录没有别人会补。
- * 经 CLI 落盘,校验、去重、桶定位全部复用同一条路径。
+ * 读取项目问题偏好
+ * @param slug 项目标识
+ * @param questionId 问题编号
+ * @returns 偏好值和来源
+ */
+function lookupPreference(
+    slug: string,
+    questionId: string,
+): {preference: string | undefined; source: "project" | "none"} {
+    const root = stateRoot();
+    const projectFile = join(root, "projects", slug, "question-preferences.json");
+    const project = readJsonSafe(projectFile);
+    if (project && typeof project[questionId] === "string") {
+        return {preference: project[questionId] as string, source: "project"};
+    }
+    return {preference: undefined, source: "none"};
+}
+
+/**
+ * 提取工具选项的显示文字
+ * @param options 工具选项
+ * @returns 选项显示文字
+ */
+function optionLabels(options: Array<string | {label?: string; description?: string}>): string[] {
+    return options.map((option) => (
+        typeof option === "string" ? option : option.label || option.description || ""
+    ));
+}
+
+/**
+ * 从标签或问题正文解析唯一推荐项
+ * @param questionText 问题正文
+ * @param options 选项显示文字
+ * @returns 推荐项和歧义状态
+ */
+function extractRecommended(
+    questionText: string,
+    options: string[],
+): {recommended: string | undefined; ambiguous: boolean} {
+    const labelMatches = options.filter((option) => RECOMMENDED_LABEL_RE.test(option));
+    if (labelMatches.length === 1) {
+        return {
+            recommended: labelMatches[0]!.replace(RECOMMENDED_LABEL_RE, "").trim(),
+            ambiguous: false,
+        };
+    }
+    if (labelMatches.length > 1) {
+        return {recommended: undefined, ambiguous: true};
+    }
+    const match = questionText.match(/Recommendation:\s*([^\n]+)/i);
+    if (!match) {
+        return {recommended: undefined, ambiguous: false};
+    }
+    const recommendation = match[1]!.trim();
+    const prefixMatches = options.filter((option) => (
+        option.toLowerCase().startsWith(recommendation.toLowerCase().slice(0, 12))
+    ));
+    if (prefixMatches.length === 1) {
+        return {recommended: prefixMatches[0]!, ambiguous: false};
+    }
+    if (prefixMatches.length > 1) {
+        return {recommended: undefined, ambiguous: true};
+    }
+    return {recommended: undefined, ambiguous: false};
+}
+
+/**
+ * 记录钩子完成的自动决定
+ *
+ * deny 会阻止 PostToolUse 运行因此需要在当前钩子复用 CLI 写入记录
+ * @param questionId 问题编号
+ * @param questionSummary 问题摘要
+ * @param recommended 推荐选项
+ * @param options 选项显示文字
+ * @param registryKeys 登记选项键
+ * @param sessionId 会话编号
+ * @param toolUseId 工具调用编号
+ * @param cwd 工具调用工作目录
  */
 function logAutoDecided(
-  questionId: string,
-  questionSummary: string,
-  recommended: string,
-  options: string[],
-  registryKeys: string[] | undefined,
-  sessionId: string | undefined,
-  toolUseId: string | undefined,
-  cwd: string | undefined,
+    questionId: string,
+    questionSummary: string,
+    recommended: string,
+    options: string[],
+    registryKeys: string[] | undefined,
+    sessionId: string | undefined,
+    toolUseId: string | undefined,
+    cwd: string | undefined,
 ): void {
-  try {
-    const here = path.dirname(new URL(import.meta.url).pathname);
-    const repoRoot = path.resolve(here, '..', '..', '..');
-    const bin = path.join(repoRoot, 'bin', 'parax-question-log.ts');
-    // 按花名册的键落盘,与提问后钩子同一把尺:存界面文字会让按键取值的下游恒查不到
-    const key = (resolveOptionKey(registryKeys, recommended, options) ?? recommended).slice(0, 64);
-    const payload: Record<string, unknown> = {
-      skill: 'unknown',
-      question_id: questionId,
-      question_summary: questionSummary.slice(0, 200),
-      options_count: options.length,
-      user_choice: key,
-      recommended: key,
-      source: 'auto-decided',
-      session_id: sessionId?.slice(0, 64),
-      tool_use_id: toolUseId?.slice(0, 128),
-    };
-    spawnSync('bun', [bin, JSON.stringify(payload)], {
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 3000,
-      // 用工具调用发生时的目录跑 CLI,CLI 的 slug 才会解析到用户所在的项目桶
-      cwd: cwd && fs.existsSync(cwd) ? cwd : undefined,
-    });
-  } catch (e) {
-    logHookError(`logAutoDecided failed: ${(e as Error).message}`);
-  }
+    try {
+        const here = dirname(new URL(import.meta.url).pathname);
+        const repoRoot = resolvePath(here, "..", "..", "..");
+        const bin = join(repoRoot, "bin", "parax-question-log.ts");
+        // 登记选项键保证下游读取和界面文字变化相互独立
+        const key = (resolveOptionKey(registryKeys, recommended, options) ?? recommended).slice(0, 64);
+        const payload: Record<string, unknown> = {
+            skill: "unknown",
+            question_id: questionId,
+            question_summary: questionSummary.slice(0, 200),
+            options_count: options.length,
+            user_choice: key,
+            recommended: key,
+            source: "auto-decided",
+            session_id: sessionId?.slice(0, 64),
+            tool_use_id: toolUseId?.slice(0, 128),
+        };
+        spawnSync("bun", [bin, JSON.stringify(payload)], {
+            encoding: "utf-8",
+            stdio: ["ignore", "pipe", "pipe"],
+            timeout: 3000,
+            // 使用工具工作目录让 CLI 写入同一个项目桶
+            cwd: cwd && existsSync(cwd) ? cwd : undefined,
+        });
+    } catch (error) {
+        logHookError(`logAutoDecided failed: ${(error as Error).message}`);
+    }
 }
 
+/**
+ * 处理提问偏好钩子输入
+ */
 async function main(): Promise<void> {
-  const raw = await readStdin();
-  if (!raw.trim()) { defer(); return; }
-  let stdin: HookStdin;
-  try { stdin = JSON.parse(raw); } catch (e) { logHookError(`stdin parse failed: ${(e as Error).message}`); defer(); return; }
+    const raw = await readStdin();
+    if (!raw.trim()) {
+        defer();
+        return;
+    }
 
-  // question_tuning 总开关:关(默认)则不代答,照常弹窗
-  if (getConfigValue('question_tuning') !== 'true') { defer(); return; }
+    let stdin: HookStdin;
+    try {
+        stdin = JSON.parse(raw);
+    } catch (error) {
+        logHookError(`stdin parse failed: ${(error as Error).message}`);
+        defer();
+        return;
+    }
 
-  const toolName = stdin.tool_name || '';
-  if (toolName !== 'AskUserQuestion' && !toolName.match(/^mcp__.+__AskUserQuestion$/)) { defer(); return; }
+    // 总开关关闭时只观察问题
+    if (getConfigValue("question_tuning") !== "true") {
+        defer();
+        return;
+    }
 
-  const questions = stdin.tool_input?.questions || [];
-  if (questions.length === 0) { defer(); return; }
+    const toolName = stdin.tool_name || "";
+    if (toolName !== "AskUserQuestion" && !toolName.match(/^mcp__.+__AskUserQuestion$/)) {
+        defer();
+        return;
+    }
 
-  // 花名册读不到时 lookup 对每个编号都返回 undefined,于是每题都在"未注册"那道闸
-  // 失败、整次调用放行——与文件头"任何异常都不拦会话"的承诺一致。
-  const lookup: QuestionLookup = await loadQuestionLookup(logHookError);
-  const slug = resolveSlug(stdin.cwd);
+    const questions = stdin.tool_input?.questions || [];
+    if (questions.length === 0) {
+        defer();
+        return;
+    }
 
-  // 逐题过五道闸,全部通过才允许代答;收集每题的(编号, 推荐项, 偏好值, 选项键)供落日志和拼决定用
-  const autoDecisions: Array<{ id: string; recommended: string; pref: string; keys: string[] | undefined }> = [];
-  let fullyAutoDecidable = true;
-  for (const q of questions) {
-    const qText = q.question || '';
-    const marker = qText.match(MARKER_RE);
-    if (!marker) { fullyAutoDecidable = false; break; }
-    // 标记正则带 /i,大写标记也能匹配;而偏好表的键(CLI 只收小写 kebab)和花名册的键
-    // 都只可能是小写。不归一就两处都查不到,用户设过的偏好静默失效。
-    // 提问后钩子做同样的归一,两个钩子必须对同一次提问算出同一个编号。
-    const questionId = marker[1]!.toLowerCase();
+    // 登记表不可用时所有问题都会按未登记处理并放行
+    const lookup: QuestionLookup = await loadQuestionLookup(logHookError);
+    const slug = resolveSlug(stdin.cwd);
 
-    const pref = lookupPreference(slug, questionId);
-    if (!pref.preference || pref.preference === 'always-ask') { fullyAutoDecidable = false; break; }
+    // 一次调用中的所有问题都通过安全检查后才能自动决定
+    const autoDecisions: Array<{
+        id: string;
+        recommended: string;
+        pref: string;
+        keys: string[] | undefined;
+    }> = [];
+    let fullyAutoDecidable = true;
+    for (const question of questions) {
+        const questionText = question.question || "";
+        const marker = questionText.match(MARKER_RE);
+        if (!marker) {
+            fullyAutoDecidable = false;
+            break;
+        }
+        // 问题编号统一为登记表和偏好文件使用的小写形式
+        const questionId = marker[1]!.toLowerCase();
 
-    // 只对注册表内的编号执行代答:门型(one-way/two-way)的唯一事实来源是注册表,
-    // 未注册的标记编号没有可信门型,一律只观察——否则破坏性的临时编号问题
-    // 会按 two-way 默认被代答掉
-    const entry = lookup(questionId);
-    if (!entry) { fullyAutoDecidable = false; break; }
-    if ((entry.door_type || 'two-way') === 'one-way') { fullyAutoDecidable = false; break; }
+        const preference = lookupPreference(slug, questionId);
+        if (!preference.preference || preference.preference === "always-ask") {
+            fullyAutoDecidable = false;
+            break;
+        }
 
-    if (/-split-/.test(questionId)) { fullyAutoDecidable = false; break; }
+        // 只有登记过的双向问题可以自动决定
+        const entry = lookup(questionId);
+        if (!entry) {
+            fullyAutoDecidable = false;
+            break;
+        }
+        if ((entry.door_type || "two-way") === "one-way") {
+            fullyAutoDecidable = false;
+            break;
+        }
 
-    const opts = optionLabels(q.options || []);
-    // 先剥标记再找推荐项:散文那条路只取 Recommendation 行的前 12 个字来比,
-    // 标记与推荐词同行时这 12 个字里就混进了标记,短选项名一个都匹配不上。
-    // 提问后钩子同样先剥,两个钩子对同一输入必须得出同一结论。
-    const { recommended, ambiguous } = extractRecommended(qText.replace(MARKER_RE, '').trim(), opts);
-    if (!recommended || ambiguous) { fullyAutoDecidable = false; break; }
-    autoDecisions.push({ id: questionId, recommended, pref: pref.preference, keys: entry.options });
-  }
+        if (/-split-/.test(questionId)) {
+            fullyAutoDecidable = false;
+            break;
+        }
 
-  if (!fullyAutoDecidable || autoDecisions.length === 0) { defer(); return; }
+        const options = optionLabels(question.options || []);
+        // 移除登记标记后再解析正文中的推荐项
+        const {recommended, ambiguous} = extractRecommended(
+            questionText.replace(MARKER_RE, "").trim(),
+            options,
+        );
+        if (!recommended || ambiguous) {
+            fullyAutoDecidable = false;
+            break;
+        }
+        autoDecisions.push({
+            id: questionId,
+            recommended,
+            pref: preference.preference,
+            keys: entry.options,
+        });
+    }
 
-  for (let i = 0; i < autoDecisions.length; i++) {
-    const d = autoDecisions[i]!;
-    const q = questions[i]!;
-    // 剥掉标记后可能为空(问题文本只有一个标记)。日志 CLI 要求摘要非空,空串会让
-    // 整条记录被拒——代答已经发生却没有账,统计里这次决定凭空消失。退回用编号。
-    const summary = (q.question || '').replace(MARKER_RE, '').trim() || d.id;
-    const opts = optionLabels(q.options || []);
-    // 每题的 tool_use_id 加 -q 序号:日志 CLI 按 source+tool_use_id 去重,
-    // 一次调用带多题时不加后缀会只落第一条,其余全被当重复丢掉。
-    // 先把 base 切到 120 给后缀留位:logAutoDecided 末尾会再 slice(128),超长 id 不预留会把 -qN 削掉。
-    const perQuestionToolUseId = stdin.tool_use_id ? `${stdin.tool_use_id.slice(0, 120)}-q${i + 1}` : undefined;
-    logAutoDecided(d.id, summary, d.recommended, opts, d.keys, stdin.session_id, perQuestionToolUseId, stdin.cwd);
-  }
+    if (!fullyAutoDecidable || autoDecisions.length === 0) {
+        defer();
+        return;
+    }
 
-  // 理由里回显真实偏好值:ask-only-for-one-way 的代答不能谎称成 never-ask
-  const reasonLines = autoDecisions.map(
-    (d) => `[plan-tune auto-decide] ${d.id} → ${d.recommended} (your ${d.pref} preference). Proceed with that option without re-prompting. Change with /plan-tune.`,
-  );
-  deny(reasonLines.join('\n'));
+    for (let index = 0; index < autoDecisions.length; index++) {
+        const decision = autoDecisions[index]!;
+        const question = questions[index]!;
+        const summary = (question.question || "").replace(MARKER_RE, "").trim() || decision.id;
+        const options = optionLabels(question.options || []);
+        // 每题后缀避免同一次工具调用中的记录被去重
+        const perQuestionToolUseId = stdin.tool_use_id
+            ? `${stdin.tool_use_id.slice(0, 120)}-q${index + 1}`
+            : undefined;
+        logAutoDecided(
+            decision.id,
+            summary,
+            decision.recommended,
+            options,
+            decision.keys,
+            stdin.session_id,
+            perQuestionToolUseId,
+            stdin.cwd,
+        );
+    }
+
+    const reasonLines = autoDecisions.map(
+        (decision) => `[plan-tune auto-decide] ${decision.id} → ${decision.recommended} (your ${decision.pref} preference). Proceed with that option without re-prompting. Change with /plan-tune.`,
+    );
+    deny(reasonLines.join("\n"));
 }
 
-if (import.meta.main) { main().catch((e) => { logHookError(`main crash: ${(e as Error).message}`); defer(); }); }
+if (import.meta.main) {
+    main().catch((error) => {
+        logHookError(`main crash: ${(error as Error).message}`);
+        defer();
+    });
+}

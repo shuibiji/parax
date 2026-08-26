@@ -1,40 +1,15 @@
 /**
- * @fileoverview 上网找反例,试着推翻我们自己的方案/用例/选型。
- *
- * 和开场白里的 search-before-building 是一对,分工不同:那条管"证据"——你说的
- * 每句话出处在哪、有多可信;这条管"证伪"——世上真有人这么干吗?这写法是不是
- * 已经废弃了?有没有记录在案的坑?
- *
- * 有一条语义是这里独有的:**搜不到先例,本身就是个发现**——可能这方案是凭空
- * 造出来的。但也只能说到这份上:就搜一次没搜着,不等于世上没有,所以只标一个
- * 🟡 让用户来定,绝不能写成"查无此法"。
- *
- * 每条路径都以"一个发现"或"一个 🟡"收尾,不许无声跳过——这样跳过了也是可审计的。
- * 联网纪律沿用开场白那套:搜之前先问用户、只用泛化词不带项目名、找到要贴 URL、
- * 找到的证据还要按开场白的三档可信度分级。
- *
- * 每个 skill 要证伪的对象不一样,所以这个文件按 skill 分支出不同文案:
- * - plan-review —— 证伪方案本身有没有先例、是不是过时或生造的
- * - plan-eng-review —— 证伪选的库和架构。这里给三条独立搜索(而不是一条),
- *   因为"框架是不是自带了这个"是唯一能砍掉整个实现的一问,压成一条会稀释它
- * - plan-case —— 证伪用例覆盖够不够,同类功能业界常测的边界这里漏没漏
- * - implement —— 证伪正在用的库/API 是不是当前的、有没有废弃
- * - review —— 证伪的是**你打算推荐的修法**,不是被审的代码。review 会真动手改,
- *   拿一个过时写法去"修"人家的代码,比不修更糟
- *
- * 模板里写 {{COUNTER_EVIDENCE}},构建时换成这个函数的返回值。不在下面这个名单里
- * 的 skill 拿到的是空串。
- *
- * 消费方(5 个):
- * - plan-review
- * - plan-eng-review
- * - plan-case
- * - implement
- * - review
+ * @fileoverview 构建方案与实现阶段的反证检查规则
  */
 import type {BuildContext} from "./index.ts";
 
-/** 按 skill 输出"要证伪什么";不需要证伪的 skill 返回空串。 */
+/**
+ * 生成计划与实现流程中的反证检查规则
+ *
+ * 由 plan-review plan-eng-review plan-case implement 和 review Skills 在独立复核前消费
+ * @param ctx 构建上下文
+ * @returns 当前 Skill 的反证规则或空字符串
+ */
 export function genCounterEvidence(ctx: BuildContext): string {
     switch (ctx.skillName) {
         case "plan-review":
@@ -46,8 +21,7 @@ export function genCounterEvidence(ctx: BuildContext): string {
                 true,
             );
         case "plan-eng-review":
-            // 三条独立搜索,built-in 排头 —— 它是唯一能砍掉整个实现的那一问,
-            // 压成一条会稀释它,所以这里显式给足预算。
+            // 分开搜索内置能力当前实践和已知问题避免遗漏整项范围缩减
             return counter(
                 "the libraries / patterns / architecture chosen",
                 "(see the three searches above)",
@@ -76,8 +50,7 @@ export function genCounterEvidence(ctx: BuildContext): string {
                 "Is this library/API current and non-deprecated? Right version & signature? A now-standard alternative? When a result raises doubt, surface it and ask the user before relying on it.",
             );
         case "review":
-            // 证伪的是"我打算推荐的修法",不是被审的代码 —— review 会真的动手改(Fix-First),
-            // 拿一个过时写法去"修"人家的代码,比不修更糟。
+            // Review 需要验证准备采用的处理方式而不是重复检查被审代码
             return counter(
                 "the fix you are about to recommend",
                 '"<framework> <version> <pattern> best practice" / "<pattern> deprecated built-in alternative"',
@@ -89,14 +62,13 @@ export function genCounterEvidence(ctx: BuildContext): string {
 }
 
 /**
- * 拼一段反证文案。
- * @param target 证伪对象
- * @param query 搜索式示例
- * @param ask 要回答的批判性问题
- * @param budget 搜索预算。默认一搜(够用且省)。只有 plan-eng-review 例外,给三条独立搜索
- *   (built-in / best-practice / pitfalls):压成一条会让 built-in 那问被稀释,而它恰恰是
- *   唯一能砍掉整个实现的那一问。
- * @param pairedDecision 规划评审把支持与反证放进同一个未决问题;其它消费方沿用原处置。
+ * 构建一段可审计的反证检查说明
+ * @param target 反证对象
+ * @param query 搜索示例
+ * @param ask 需要回答的问题
+ * @param budget 搜索预算说明
+ * @param pairedDecision 是否合并支持证据与反证的未决问题
+ * @returns 反证检查说明
  */
 function counter(
     target: string,

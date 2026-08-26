@@ -2,13 +2,8 @@
 name: codex
 preamble-tier: 2
 description: |
-  Second opinion from a different model (the Codex CLI), in three modes — review
-  (independent branch-diff review with a P1 pass/fail gate), challenge (adversarial
-  "try to break it"), and consult (ask Codex a free question or have it read a plan,
-  with optional session continuity for follow-ups). Every call is routed through the
-  parax-codex adapter; Codex output is a signal, presented verbatim (token cost,
-  process trace, then conclusion), and the user decides.
-  Use when asked to "codex review", "second opinion", "ask codex", "challenge this", 外部意见.
+  Asks the local Codex CLI for a code review, adversarial challenge, or open
+  consultation. Use for an explicit cross-model second opinion. Claude Code only.
 allowed-tools:
   - Bash
   - Read

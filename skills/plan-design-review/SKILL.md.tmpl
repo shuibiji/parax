@@ -1,11 +1,8 @@
 ---
 name: plan-design-review
 description: |
-  Reviews a selected plan's UI and UX decisions before implementation. Runs seven
-  technical design checks, generates and inspects mockup variants when available,
-  collects structured board feedback, and writes approved constraints back into the
-  same living plan. Runs standalone or as Autoplan's conditional design phase.
-  Use when asked to "review the design plan", "review UX decisions".
+  Reviews UI and UX decisions in an existing Plan and writes approved constraints
+  back before implementation. Use before code; audit a running page with design-review.
 allowed-tools:
   - Bash
   - Read

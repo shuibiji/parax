@@ -1,4 +1,8 @@
 #!/usr/bin/env bun
+/**
+ * @fileoverview 校验并执行项目待办命令
+ */
+
 import {existsSync, readFileSync, realpathSync} from "node:fs";
 import {basename, dirname, isAbsolute, relative, resolve, sep} from "node:path";
 
@@ -12,6 +16,7 @@ import {
     type TodoInput,
 } from "../lib/todos-artifact.ts";
 
+// 待办命令支持的子命令
 export const TODOS_SUBCOMMANDS = [
     "check",
     "add",
@@ -21,11 +26,19 @@ export const TODOS_SUBCOMMANDS = [
     "stats",
 ] as const;
 
+// 待办子命令名称
 export type TodosSubcommand = (typeof TODOS_SUBCOMMANDS)[number];
+
+// 待办命令参数解析结果
 export type TodosArgvParseResult =
     | {ok: true; value: {command: TodosSubcommand; target?: string; staged?: string}}
     | {ok: false; error: string};
 
+/**
+ * 解析待办命令参数
+ * @param argv 命令行参数
+ * @returns 已解析参数或错误
+ */
 export function parseTodosArgv(argv: readonly string[]): TodosArgvParseResult {
     const [rawCommand = "", ...rest] = argv;
     if (!(TODOS_SUBCOMMANDS as readonly string[]).includes(rawCommand)) {
@@ -65,6 +78,10 @@ export function parseTodosArgv(argv: readonly string[]): TodosArgvParseResult {
     return {ok: true, value: {command, target, staged}};
 }
 
+/**
+ * 返回当前 Git 仓库根目录
+ * @returns 真实仓库根目录
+ */
 function repositoryRoot(): string {
     const result = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {
         stdout: "pipe",
@@ -76,6 +93,13 @@ function repositoryRoot(): string {
     return realpathSync(result.stdout.toString().trim());
 }
 
+/**
+ * 校验路径位于仓库内部
+ * @param root 真实仓库根目录
+ * @param candidate 待校验路径
+ * @param mustExist 路径是否必须存在
+ * @returns 仓库内的绝对路径
+ */
 function contained(root: string, candidate: string, mustExist: boolean): string {
     const absolute = resolve(root, candidate);
     const lexical = relative(root, absolute);
@@ -94,6 +118,12 @@ function contained(root: string, candidate: string, mustExist: boolean): string 
     return absolute;
 }
 
+/**
+ * 从标准输入读取并校验 JSON 对象
+ * @param allowed 允许出现的字段
+ * @param required 必须提供的字段
+ * @returns 已校验的对象
+ */
 function readObject(allowed: readonly string[], required: readonly string[]): Record<string, unknown> {
     const raw = readFileSync(0, "utf8").trim();
     if (!raw) {
@@ -125,10 +155,19 @@ function readObject(allowed: readonly string[], required: readonly string[]): Re
     return record;
 }
 
+/**
+ * 向标准输出写入单行 JSON
+ * @param value 待输出值
+ */
 function writeJson(value: unknown): void {
     process.stdout.write(`${JSON.stringify(value)}\n`);
 }
 
+/**
+ * 执行待办子命令
+ * @param argv 命令行参数
+ * @returns 进程退出码
+ */
 export function dispatchTodos(argv: readonly string[]): number {
     const parsed = parseTodosArgv(argv);
     if (!parsed.ok) {
@@ -149,19 +188,31 @@ export function dispatchTodos(argv: readonly string[]): number {
                 return 0;
             case "add": {
                 const required = ["component", "title", "what", "why", "context", "effort", "priority", "sourceKey"];
-                const input = readObject([...required, "dependsOn", "blockedBy"], required) as unknown as TodoInput;
+                const input = readObject(
+                    [...required, "dependsOn", "blockedBy"],
+                    required,
+                ) as unknown as TodoInput;
                 writeJson(addTodo(target, input));
                 return 0;
             }
             case "annotate-fixed": {
                 const required = ["id", "skill", "branch", "date"];
-                const input = readObject(required, required) as {id: string; skill: string; branch: string; date: string};
+                const input = readObject(required, required) as {
+                    id: string;
+                    skill: string;
+                    branch: string;
+                    date: string;
+                };
                 writeJson(annotateTodoFixed(target, input));
                 return 0;
             }
             case "complete": {
                 const required = ["id", "version", "date"];
-                const input = readObject(required, required) as {id: string; version: string; date: string};
+                const input = readObject(required, required) as {
+                    id: string;
+                    version: string;
+                    date: string;
+                };
                 writeJson(completeTodo(target, input));
                 return 0;
             }

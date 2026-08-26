@@ -708,6 +708,7 @@ describe("★ 承重的三块，逐字钉死", () => {
         expect(heads.slice(from), "操作区的小节序列变了 —— 插了新节、删了节、或改了标题,都要人来确认")
             .toEqual([
                 "## Script Fallback",
+                "## Direct project maintenance",
                 "## Step 0 — Probe",
                 "## Step 1 — Tool quick reference",
                 "## Step 2 — Scenario recipes",

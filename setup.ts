@@ -1,19 +1,5 @@
 /**
- * @fileoverview parax 安装器：由显式 `parax setup` / `npx parax-skills setup` 调用，
- * 把 npm 包注册到目标宿主；安装 npm 包本身不改用户配置。
- *
- * 用法: bun setup.ts [--host claude|codex|both|auto] [--repair] [--quiet]
- *   无 --host:      交互选择 Claude、Codex 或两者；非交互环境必须显式传 --host。
- *   claude:         建 ~/.parax/runtime 运行时根，把全部 parax-* 技能链接到
- *                   ~/.claude/skills，并把 parax 自有 hooks 合并进 settings.json。
- *   codex:          按 codex 宿主构建 .agents/skills/parax-*，建立运行时根，再把
- *                   该宿主支持的全部技能目录链接到 ~/.codex/skills。
- *   both:           同时安装 Claude 与 Codex。
- *   auto:           探测 PATH 上已有的宿主 CLI，逐个安装；一个都没有则报错。
- *   repair:         只重建已有且能证明归 parax 所有的宿主安装。
- *
- * 机制参考：gstack 的真实 setup/relink/settings-hook，以及 vercel-labs/skills 的
- * canonical copy → agent symlink、显式宿主选择、重跑修复。parax 不复制它们的业务。
+ * @fileoverview 安装并修复 ParaX 宿主运行时与技能集成
  */
 import {
     copyFileSync,
@@ -35,9 +21,10 @@ import {homedir} from "node:os";
 import {spawnSync} from "node:child_process";
 import {withFileLock, writeFileAtomic} from "./lib/file-transaction.ts";
 import {
-    ensureBrowserChromium,
-    installBrowserChromium,
-    probeBrowserChromium,
+    ensureBrowserChromiumAsync,
+    installBrowserChromiumDetailed,
+    probeBrowserChromiumDetailed,
+    type BrowserChromiumProbeResult,
 } from "./lib/browser-setup.ts";
 import {
     isOwnedRuntime,
@@ -47,17 +34,47 @@ import {
     writeRuntimeOwnership,
     type RuntimeInstallation,
 } from "./lib/runtime-ownership.ts";
-import type {HostConfig} from "./scripts/host-config.ts";
+import {validateAllConfigs, type HostConfig} from "./scripts/host-config.ts";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts/index.ts";
-import {validateAllConfigs} from "./scripts/host-config.ts";
 import {externalSkillName} from "./scripts/host-docs.ts";
 import {
+    confirmSetupPlan,
+    formatConfigChanges,
+    promptForConfigChanges,
     promptForHosts,
-    promptForQuestionTuning,
-    type SetupHostAvailability,
-    type SetupHostChoice,
+    promptForSetupCapabilities,
+    promptForSetupProfile,
+    type InteractiveConfigChange,
+    type InteractiveConfigSpec,
 } from "./lib/interactive-prompts.ts";
-import {isConfigValueSet, setConfigValue} from "./bin/parax-config.ts";
+import {
+    assertCodegraphCommand,
+    configureCodegraphHost,
+    installCodegraphCli,
+    probeCodegraphCliSetup,
+    type CodegraphCliSetupStatus,
+} from "./lib/codegraph-setup.ts";
+import {
+    codexRuntimeEnvironment,
+    installCodexCli,
+    probeCodexSecondVoice,
+    type CodexSecondVoiceStatus,
+} from "./lib/codex-setup.ts";
+import {setupCommandError} from "./lib/setup-command.ts";
+import {createSetupTui, type SetupTui} from "./lib/setup-tui.ts";
+import {
+    applyConfigChanges,
+    currentInteractiveConfigSpecs,
+} from "./bin/parax-config.ts";
+import {uiText} from "./lib/ui-locale.ts";
+import {
+    createSetupCapabilityPlan,
+    isSetupCapability,
+    isSetupProfile,
+    type SetupCapability,
+    type SetupCapabilityPlan,
+    type SetupProfile,
+} from "./lib/setup-plan.ts";
 
 const REPO_ROOT = import.meta.dirname!;
 const SKILLS_DIR = join(REPO_ROOT, "skills");
@@ -74,9 +91,13 @@ const CLAUDE_SETTINGS = join(
 const HOOK_SOURCE = "parax-npm-setup";
 const BUILD_ONLY_RUNTIME_DEPENDENCIES = new Set(["@chenglou/pretext"]);
 const SETUP_USAGE = [
-    "Usage: parax setup [--host claude|codex|both|auto | --repair] [--quiet]",
+    "Usage: parax setup [--host claude|codex|both|auto] [--default|--custom] [--with <capabilities>] [--quiet]",
+    "       parax setup --repair [--quiet]",
     "",
     "  --host <host>  install Claude Code, Codex, both, or every detected host",
+    "  --default      install selected hosts and Browser automation",
+    "  --custom       install only explicitly selected capabilities",
+    "  --with <list>  custom capabilities: browser,codex,codegraph or none",
     "  --repair       repair every existing parax-owned host installation",
     "  --quiet        suppress setup progress",
     "  -h, --help     show this help and exit",
@@ -84,6 +105,7 @@ const SETUP_USAGE = [
 
 /**
  * 读取并核验当前安装来源
+ * @returns 经过校验的安装来源
  */
 function runtimeInstallation(): RuntimeInstallation {
     const method = process.env["PARAX_INSTALL_METHOD"];
@@ -135,29 +157,47 @@ interface ClaudeSettings {
 }
 
 let QUIET = false;
+let TUI_ACTIVE = false;
+
+/**
+ * 输出非交互安装进度
+ * @param msg 进度文字
+ */
 function log(msg: string): void {
-    if (!QUIET) {
+    if (!QUIET && !TUI_ACTIVE) {
         console.log(msg);
     }
 }
 
-/** 覆盖式建链：只替换目标路径本身，不沿链接删除源。 */
+/**
+ * 强制重建目标符号链接但不沿链接删除源
+ * @param src 链接源路径
+ * @param dst 链接目标路径
+ */
 function linkForce(src: string, dst: string): void {
     mkdirSync(dirname(dst), {recursive: true});
     try {
         rmSync(dst, {recursive: true, force: true});
     } catch { /* 不存在即略过 */ }
-    symlinkSync(src, dst);
+    symlinkSync(src, dst, process.platform === "win32" ? "junction" : undefined);
 }
 
-/** 覆盖式复制：运行时不能继续依赖可能被 npm 清理的 npx 缓存。 */
+/**
+ * 强制复制运行时资源避免依赖临时缓存
+ * @param src 复制源路径
+ * @param dst 复制目标路径
+ */
 function copyForce(src: string, dst: string): void {
     mkdirSync(dirname(dst), {recursive: true});
     rmSync(dst, {recursive: true, force: true});
     cpSync(src, dst, {recursive: true, force: true, dereference: true});
 }
 
-/** Copy the runtime assets declared by one host into its durable root. */
+/**
+ * 将宿主声明的运行时资源复制到持久目录
+ * @param host 宿主配置
+ * @param targetRoot 持久运行时根目录
+ */
 function copyHostRuntimeAssets(host: HostConfig, targetRoot: string): void {
     for (const asset of host.runtimeRoot.globalSymlinks) {
         const source = join(REPO_ROOT, asset);
@@ -177,6 +217,10 @@ function copyHostRuntimeAssets(host: HostConfig, targetRoot: string): void {
     }
 }
 
+/**
+ * 复制运行时依赖及其传递依赖
+ * @param targetRoot 持久运行时根目录
+ */
 function copyRuntimeDependencies(targetRoot: string): void {
     const runtimeModules = join(targetRoot, "node_modules");
     rmSync(runtimeModules, {recursive: true, force: true});
@@ -239,6 +283,10 @@ function copyRuntimeDependencies(targetRoot: string): void {
     }
 }
 
+/**
+ * 拒绝覆盖不属于 ParaX 的宿主运行时
+ * @param host 宿主配置
+ */
 function assertRuntimeAvailable(host: HostConfig): void {
     const root = runtimeRoot(host);
     if (pathEntryExists(root) && !isOwnedRuntime(host)) {
@@ -248,6 +296,10 @@ function assertRuntimeAvailable(host: HostConfig): void {
     }
 }
 
+/**
+ * 列出可安装到 Claude Code 的生成技能
+ * @returns 内部名称和外部名称列表
+ */
 function installableClaudeSkills(): Array<{name: string; externalName: string}> {
     return readdirSync(SKILLS_DIR, {withFileTypes: true})
         .filter((entry) =>
@@ -260,6 +312,11 @@ function installableClaudeSkills(): Array<{name: string; externalName: string}> 
         }));
 }
 
+/**
+ * 列出可安装到 Codex 的生成技能
+ * @param host Codex 宿主配置
+ * @returns 内部名称和外部名称列表
+ */
 function installableCodexSkills(host: HostConfig): Array<{name: string; externalName: string}> {
     const skip = new Set(["node_modules", ".git", "dist"]);
     const generation = host.generation;
@@ -279,13 +336,20 @@ function installableCodexSkills(host: HostConfig): Array<{name: string; external
         }));
 }
 
-/** CLI 在不在 PATH 上(宿主探测)。 */
+/**
+ * 检查命令是否位于 PATH
+ * @param cmd 命令名称
+ * @returns 命令是否可用
+ */
 function cliOnPath(cmd: string): boolean {
-    const r = spawnSync("sh", ["-c", `command -v ${cmd}`], {stdio: "ignore"});
-    return r.status === 0;
+    return Bun.which(cmd) !== null;
 }
 
-/** 旧 setup 的技能只在源 package 确认是 parax 时才算自有；前缀本身不是所有权。 */
+/**
+ * 判断旧版技能链接是否来自 ParaX 包
+ * @param skillDir 技能目录
+ * @returns 是否属于旧版 ParaX 安装
+ */
 function isLegacyParaxSkill(skillDir: string): boolean {
     const skillMd = join(skillDir, "SKILL.md");
     try {
@@ -300,6 +364,11 @@ function isLegacyParaxSkill(skillDir: string): boolean {
     }
 }
 
+/**
+ * 判断 Claude 技能链接是否属于当前 ParaX 运行时
+ * @param skillDir 技能目录
+ * @returns 是否属于当前运行时
+ */
 function isCurrentParaxSkill(skillDir: string): boolean {
     try {
         if (!lstatSync(skillDir).isSymbolicLink()) {
@@ -314,6 +383,10 @@ function isCurrentParaxSkill(skillDir: string): boolean {
     }
 }
 
+/**
+ * 删除不在预期集合中的自有 Claude 技能
+ * @param expected 应保留的外部技能名称
+ */
 function removeOwnedClaudeSkills(expected = new Set<string>()): void {
     if (!existsSync(CLAUDE_SKILLS_DIR)) {
         return;
@@ -329,7 +402,11 @@ function removeOwnedClaudeSkills(expected = new Set<string>()): void {
     }
 }
 
-/** 只在目标不存在或确属 parax 时建链；同名外来技能不能被安装器静默覆盖。 */
+/**
+ * 在目标缺失或确属 ParaX 时建立技能链接
+ * @param src 技能源路径
+ * @param dst 技能目标路径
+ */
 function linkOwnedSkill(src: string, dst: string): void {
     if (pathEntryExists(dst) && !isCurrentParaxSkill(dst) && !isLegacyParaxSkill(dst)) {
         throw new Error(
@@ -339,6 +416,12 @@ function linkOwnedSkill(src: string, dst: string): void {
     linkForce(src, dst);
 }
 
+/**
+ * 判断 Codex 技能链接是否属于当前 ParaX 运行时
+ * @param skillDir 技能目录
+ * @param host Codex 宿主配置
+ * @returns 是否属于当前运行时
+ */
 function isCurrentCodexSkill(skillDir: string, host: HostConfig): boolean {
     try {
         if (!lstatSync(skillDir).isSymbolicLink()) {
@@ -353,6 +436,11 @@ function isCurrentCodexSkill(skillDir: string, host: HostConfig): boolean {
     }
 }
 
+/**
+ * 判断 Codex 技能链接是否来自旧版 ParaX 包
+ * @param skillDir 技能目录
+ * @returns 是否属于旧版 ParaX 安装
+ */
 function isLegacyCodexSkill(skillDir: string): boolean {
     try {
         if (!lstatSync(skillDir).isSymbolicLink()) {
@@ -366,6 +454,12 @@ function isLegacyCodexSkill(skillDir: string): boolean {
     }
 }
 
+/**
+ * 在目标缺失或确属 ParaX 时建立 Codex 技能链接
+ * @param src 技能源路径
+ * @param dst 技能目标路径
+ * @param host Codex 宿主配置
+ */
 function linkOwnedCodexSkill(src: string, dst: string, host: HostConfig): void {
     if (
         pathEntryExists(dst)
@@ -379,6 +473,10 @@ function linkOwnedCodexSkill(src: string, dst: string, host: HostConfig): void {
     linkForce(src, dst);
 }
 
+/**
+ * 拒绝覆盖目标宿主中的外来同名技能
+ * @param host 宿主配置
+ */
 function assertSkillsAvailable(host: HostConfig): void {
     if (host.name === "claude") {
         for (const {externalName} of installableClaudeSkills()) {
@@ -411,6 +509,13 @@ function assertSkillsAvailable(host: HostConfig): void {
     }
 }
 
+/**
+ * 将 Claude 技能内容改写为持久运行时路径和外部名称
+ * @param source 原始技能内容
+ * @param externalName 安装后的技能名称
+ * @param runtimeRoot 持久运行时根目录
+ * @returns 改写后的技能内容
+ */
 export function rewriteClaudeSkill(
     source: string,
     externalName: string,
@@ -421,6 +526,10 @@ export function rewriteClaudeSkill(
     return content;
 }
 
+/**
+ * 安装全部 Claude 技能并清理过期链接
+ * @returns 已建立的技能链接数量
+ */
 function installClaudeSkills(): number {
     const canonicalRoot = join(CLAUDE_RUNTIME_ROOT, "claude-skills");
     mkdirSync(canonicalRoot, {recursive: true});
@@ -465,6 +574,10 @@ function installClaudeSkills(): number {
     return linked;
 }
 
+/**
+ * 读取并校验 Claude 设置
+ * @returns 当前 Claude 设置
+ */
 function readSettings(): ClaudeSettings {
     if (!existsSync(CLAUDE_SETTINGS)) {
         return {};
@@ -476,6 +589,10 @@ function readSettings(): ClaudeSettings {
     return parsed as ClaudeSettings;
 }
 
+/**
+ * 备份并原子写入 Claude 设置
+ * @param settings 待保存的 Claude 设置
+ */
 function writeSettings(settings: ClaudeSettings): void {
     mkdirSync(dirname(CLAUDE_SETTINGS), {recursive: true});
     if (existsSync(CLAUDE_SETTINGS)) {
@@ -484,6 +601,10 @@ function writeSettings(settings: ClaudeSettings): void {
     writeFileAtomic(CLAUDE_SETTINGS, JSON.stringify(settings, null, 2) + "\n");
 }
 
+/**
+ * 生成指向持久运行时的 Claude Hook 配置
+ * @returns 按事件分组的 Hook 条目
+ */
 function desiredClaudeHooks(): Record<string, HookEntry[]> {
     const source = JSON.parse(readFileSync(join(REPO_ROOT, "hooks", "hooks.json"), "utf8")) as {
         hooks: Record<string, HookEntry[]>;
@@ -502,6 +623,9 @@ function desiredClaudeHooks(): Record<string, HookEntry[]> {
     return result;
 }
 
+/**
+ * 在文件锁内替换 ParaX 自有的 Claude Hook
+ */
 function installClaudeHooks(): void {
     withFileLock(CLAUDE_SETTINGS, "parax setup", () => {
         const settings = readSettings();
@@ -520,6 +644,10 @@ function installClaudeHooks(): void {
     });
 }
 
+/**
+ * 安装 Claude 运行时、技能和 Hook
+ * @param host Claude 宿主配置
+ */
 function installClaude(host: HostConfig): void {
     if (isOwnedRuntime(host)) {
         // 先写 ownership marker，再覆盖可能作为所有权证据的 bin 链，避免复制中途失去证明。
@@ -535,17 +663,21 @@ function installClaude(host: HostConfig): void {
     log(`  runtime root: ${CLAUDE_RUNTIME_ROOT}`);
 }
 
-/** codex 宿主：构建产物 → 运行时根 → 生成技能目录整体链接。 */
+/**
+ * 构建并安装 Codex 宿主运行时和技能链接
+ * @param host Codex 宿主配置
+ */
 function installCodex(host: HostConfig): void {
     log(`parax: building ${host.name} skills...`);
     const build = spawnSync("bun", [join(REPO_ROOT, "scripts", "gen-skill-docs.ts")], {
         cwd: REPO_ROOT,
         env: {...process.env, PARAX_HOST: host.name},
-        stdio: QUIET ? "ignore" : "inherit",
+        encoding: "utf8",
+        stdio: QUIET || TUI_ACTIVE ? ["ignore", "pipe", "pipe"] : "inherit",
     });
     if (build.status !== 0) {
-        console.error(`parax setup failed: ${host.name} build exited ${build.status}`);
-        process.exit(1);
+        const details = build.stderr?.trim() ? `\n${build.stderr.trim()}` : "";
+        throw new Error(`${host.name} build exited ${build.status ?? "unknown"}${details}`);
     }
     if (isOwnedRuntime(host)) {
         // 先写 ownership marker，再覆盖可能作为所有权证据的 bin 链，避免复制中途失去证明。
@@ -595,6 +727,10 @@ function installCodex(host: HostConfig): void {
     log(`  runtime root: ${runtimeRoot}`);
 }
 
+/**
+ * 将安装动作分派到目标宿主实现
+ * @param host 目标宿主配置
+ */
 function installFor(host: HostConfig): void {
     if (host.name === "claude") {
         installClaude(host);
@@ -606,77 +742,562 @@ function installFor(host: HostConfig): void {
     }
 }
 
-const QUESTION_TUNING_MARKER = join(homedir(), ".parax", ".question-tuning-prompted");
+/**
+ * 确保 Playwright Chromium 已安装并能启动
+ * @param tui 安装向导界面
+ * @param initial 首次启动检查结果
+ * @returns Chromium 最终状态说明
+ */
+async function ensureChromiumAvailable(
+    tui: SetupTui,
+    initial: BrowserChromiumProbeResult,
+): Promise<string> {
+    if (initial.ok) {
+        return uiText("setup.status.ready");
+    }
+    await tui.step(
+        uiText("setup.chromium.installing"),
+        uiText("setup.chromium.installed"),
+        async () => {
+            await ensureBrowserChromiumAsync({
+                probe: () => probeBrowserChromiumDetailed(REPO_ROOT),
+                install: () => installBrowserChromiumDetailed(REPO_ROOT),
+            });
+        },
+    );
+    return uiText("setup.status.installedVerified");
+}
 
 /**
- * Question tuning ships off, so a user who is never told about it never finds it.
- * Setup offers it exactly once, and only where an offer is meaningful: a quiet or
- * non-terminal install has no one to answer, and a user who already answered — by
- * this prompt or by setting the key themselves — has already decided.
+ * 返回 Codex 双声的展示状态
+ * @param status Codex 双声当前状态
+ * @returns 双声状态说明
  */
-export function shouldOfferQuestionTuning(state: {
-    quiet: boolean;
-    interactive: boolean;
-    alreadyPrompted: boolean;
-    explicitlyConfigured: boolean;
-}): boolean {
-    return !state.quiet
-        && state.interactive
-        && !state.alreadyPrompted
-        && !state.explicitlyConfigured;
+function codexSecondVoiceLabel(status: CodexSecondVoiceStatus): string {
+    switch (status.state) {
+        case "ready":
+            return status.version || uiText("setup.status.ready");
+        case "missing":
+            return uiText("setup.status.notInstalled");
+        case "auth-required":
+            return uiText("setup.status.signInRequired");
+        case "version-bad":
+            return uiText("setup.status.needsUpdate", {
+                version: status.version || uiText("setup.status.installedVersion"),
+            });
+        case "unknown":
+            return uiText("setup.status.unavailable");
+    }
 }
 
-async function offerQuestionTuning(): Promise<void> {
-    const offer = shouldOfferQuestionTuning({
-        quiet: QUIET,
-        interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
-        alreadyPrompted: existsSync(QUESTION_TUNING_MARKER),
-        explicitlyConfigured: isConfigValueSet("question_tuning"),
-    });
-    if (!offer) {
-        return;
+/**
+ * 确保 Codex CLI 已安装并返回认证状态
+ * @param tui 安装向导界面
+ * @param initial Codex 初始状态
+ * @returns Codex 最终状态说明
+ */
+async function ensureCodexAvailable(
+    tui: SetupTui,
+    initial: CodexSecondVoiceStatus,
+): Promise<string> {
+    if (initial.state === "ready" || initial.state === "auth-required") {
+        return codexSecondVoiceLabel(initial);
+    }
+    if (initial.state === "unknown") {
+        const details = initial.reason ? `\n${initial.reason}` : "";
+        throw new Error(`Codex readiness could not be determined${details}`);
     }
 
-    const enabled = await promptForQuestionTuning();
-    if (enabled === null) {
-        return;
-    }
-    if (enabled) {
-        setConfigValue("question_tuning", "true");
-    }
-    // 标记在 yes/no 两种答案下都写:回答过就是回答过,再问一次是打扰。
-    mkdirSync(dirname(QUESTION_TUNING_MARKER), {recursive: true});
-    writeFileSync(QUESTION_TUNING_MARKER, "");
-    log(enabled
-        ? "  question tuning: on — review it any time with /plan-tune"
-        : "  question tuning: off — enable later with parax config set question_tuning true");
-}
-
-function ensureChromiumAvailable(): void {
-    ensureBrowserChromium({
-        probe: () => probeBrowserChromium(REPO_ROOT),
-        install: () => {
-            log("parax: installing Playwright Chromium...");
-            return installBrowserChromium(REPO_ROOT, QUIET);
+    await tui.step(
+        initial.state === "version-bad"
+            ? uiText("setup.codex.updating")
+            : uiText("setup.codex.installing"),
+        uiText("setup.codex.installed"),
+        async () => {
+            const result = await installCodexCli(process.cwd());
+            if (!result.ok) {
+                throw new Error(`Codex installation failed\n${setupCommandError(result)}`);
+            }
         },
-    });
+    );
+    const status = probeCodexSecondVoice(REPO_ROOT, codexRuntimeEnvironment());
+    if (status.state === "missing" || status.state === "version-bad" || status.state === "unknown") {
+        const details = status.reason ? `\n${status.reason}` : "";
+        throw new Error(`Codex was installed but is not ready${details}`);
+    }
+    return status.state === "auth-required"
+        ? uiText("setup.codex.installedLogin")
+        : codexSecondVoiceLabel(status);
 }
 
-async function installTargets(targets: readonly HostConfig[]): Promise<void> {
+/**
+ * Codegraph 安装和宿主配置结果
+ */
+interface CodegraphEnableResult {
+    status: string;
+    hostLines: string[];
+    failures: string[];
+}
+
+/**
+ * 启用 Codegraph 并分别配置每个宿主
+ * @param tui 安装向导界面
+ * @param targets 选中的宿主
+ * @param initial Codegraph 初始状态
+ * @returns CLI 状态宿主结果和失败说明
+ */
+async function enableCodegraph(
+    tui: SetupTui,
+    targets: readonly HostConfig[],
+    initial: CodegraphCliSetupStatus,
+): Promise<CodegraphEnableResult> {
+    let status = initial;
+    if (!status.cliAvailable) {
+        try {
+            await tui.step(
+                uiText("setup.codegraph.installing"),
+                uiText("setup.codegraph.installed"),
+                async () => {
+                    assertCodegraphCommand(
+                        await installCodegraphCli(process.cwd()),
+                        "Codegraph installation",
+                    );
+                },
+            );
+        } catch (error) {
+            const message = setupErrorMessage(error);
+            return {
+                status: uiText("setup.status.failed"),
+                hostLines: targets.map((host) =>
+                    uiText("setup.summary.codegraphHost", {
+                        host: host.displayName,
+                        value: uiText("setup.status.unavailable"),
+                    })),
+                failures: [`Codegraph CLI: ${message}`],
+            };
+        }
+        status = probeCodegraphCliSetup();
+        if (!status.cliAvailable) {
+            const message = `Codegraph was installed but is not available in this shell\n${status.cliError}`;
+            return {
+                status: uiText("setup.status.failed"),
+                hostLines: targets.map((host) =>
+                    uiText("setup.summary.codegraphHost", {
+                        host: host.displayName,
+                        value: uiText("setup.status.unavailable"),
+                    })),
+                failures: [`Codegraph CLI: ${message}`],
+            };
+        }
+    }
+
+    const failures: string[] = [];
+    const hostLines: string[] = [];
+    for (const host of targets) {
+        try {
+            await tui.step(
+                uiText("setup.codegraph.enabling", {host: host.displayName}),
+                uiText("setup.codegraph.enabled", {host: host.displayName}),
+                async () => {
+                    assertCodegraphCommand(
+                        await configureCodegraphHost(host.name, process.cwd()),
+                        `Codegraph ${host.displayName} configuration`,
+                    );
+                },
+            );
+            hostLines.push(uiText("setup.summary.codegraphHost", {
+                host: host.displayName,
+                value: uiText("setup.status.ready"),
+            }));
+        } catch (error) {
+            const message = setupErrorMessage(error);
+            failures.push(`Codegraph ${host.displayName}: ${message}`);
+            hostLines.push(uiText("setup.summary.codegraphHost", {
+                host: host.displayName,
+                value: uiText("setup.status.failed"),
+            }));
+        }
+    }
+    return {
+        status: failures.length > 0
+            ? uiText("setup.status.failed")
+            : uiText("setup.codegraph.enabledDetail", {version: status.version}),
+        hostLines,
+        failures,
+    };
+}
+
+interface SetupSelection {
+    profile: SetupProfile;
+    capabilities: SetupCapabilityPlan;
+    configChanges: InteractiveConfigChange[];
+    configSpecs: InteractiveConfigSpec[];
+}
+
+interface InstallTargetsOptions {
+    repair?: boolean;
+    selection?: SetupSelection;
+}
+
+/**
+ * 将未知错误转为可展示文字
+ * @param error 捕获到的错误
+ * @returns 错误说明
+ */
+function setupErrorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 检查宿主命令或别名是否可用
+ * @param host 宿主配置
+ * @returns 宿主命令是否位于 PATH
+ */
+function hostCliAvailable(host: HostConfig): boolean {
+    return [host.cliCommand, ...(host.cliAliases ?? [])].some(cliOnPath);
+}
+
+/**
+ * 计算当前安装计划的真实执行步骤数
+ * @param targets 已选择的宿主
+ * @param selection 安装计划
+ * @param chromium Chromium 初始状态
+ * @param codex Codex 初始状态
+ * @param codegraph Codegraph 初始状态
+ * @returns 会进入进度界面的步骤数
+ */
+function setupStepCount(
+    targets: readonly HostConfig[],
+    selection: SetupSelection | undefined,
+    chromium: BrowserChromiumProbeResult,
+    codex: CodexSecondVoiceStatus,
+    codegraph: CodegraphCliSetupStatus,
+): number {
+    if (!selection) {
+        return targets.length;
+    }
+    let total = targets.length;
+    if (selection.capabilities.browser && !chromium.ok) {
+        total++;
+    }
+    if (
+        selection.capabilities.codex
+        && (codex.state === "missing" || codex.state === "version-bad")
+    ) {
+        total++;
+    }
+    if (selection.capabilities.codegraph) {
+        total += targets.length + (codegraph.cliAvailable ? 0 : 1);
+    }
+    if (selection.configChanges.length > 0) {
+        total++;
+    }
+    return total;
+}
+
+/**
+ * 安装 ParaX 到选中的宿主并配置运行依赖
+ * @param targets 选中的宿主
+ * @param tui 安装向导界面
+ * @param options 安装模式和计划
+ */
+async function installTargets(
+    targets: readonly HostConfig[],
+    tui: SetupTui,
+    options: InstallTargetsOptions = {},
+): Promise<void> {
+    const repair = options.repair ?? false;
+    const selection = options.selection;
     for (const host of targets) {
         assertRuntimeAvailable(host);
         assertSkillsAvailable(host);
     }
-    ensureChromiumAvailable();
+
+    const chromium = probeBrowserChromiumDetailed(REPO_ROOT);
+    const codegraph = probeCodegraphCliSetup();
+    const codexEnvironment = codexRuntimeEnvironment();
+    const initialCodex = probeCodexSecondVoice(REPO_ROOT, codexEnvironment);
+    tui.status([
+        {
+            label: uiText("setup.status.hostTarget"),
+            value: targets.map(({displayName}) => displayName).join(", "),
+            state: "action",
+        },
+        {
+            label: uiText("setup.status.codexSecondVoice"),
+            value: codexSecondVoiceLabel(initialCodex),
+            state: initialCodex.state === "ready" ? "ready" : "optional",
+        },
+        {
+            label: uiText("setup.status.chromium"),
+            value: chromium.ok
+                ? uiText("setup.status.ready")
+                : uiText("setup.status.notInstalled"),
+            state: chromium.ok ? "ready" : "optional",
+        },
+        {
+            label: uiText("setup.status.codegraph"),
+            value: codegraph.cliAvailable
+                ? codegraph.version
+                : uiText("setup.status.notInstalled"),
+            state: codegraph.cliAvailable ? "ready" : "optional",
+        },
+    ]);
+    tui.setStepTotal(setupStepCount(targets, selection, chromium, initialCodex, codegraph));
+
+    const failures: string[] = [];
+    const hostIntegration = new Map<string, boolean>();
     for (const host of targets) {
-        installFor(host);
+        const label = uiText("setup.host.installing", {host: host.displayName});
+        try {
+            await tui.step(
+                label,
+                uiText("setup.host.ready", {host: host.displayName}),
+                () => installFor(host),
+            );
+            hostIntegration.set(host.name, true);
+        } catch (error) {
+            const message = setupErrorMessage(error);
+            failures.push(`${host.displayName}: ${message}`);
+            hostIntegration.set(host.name, false);
+            process.stderr.write(`${label}: ${message}\n`);
+        }
     }
-    log("parax: setup complete. Safe defaults are active.");
-    log("  inspect defaults: parax config defaults");
-    log("  change settings: parax config");
-    await offerQuestionTuning();
+
+    let chromiumStatus = chromium.ok
+        ? uiText("setup.status.ready")
+        : uiText("setup.status.skipped");
+    if (selection?.capabilities.browser && !chromium.ok) {
+        try {
+            chromiumStatus = await ensureChromiumAvailable(tui, chromium);
+        } catch (error) {
+            const message = setupErrorMessage(error);
+            failures.push(`Browser automation: ${message}`);
+            chromiumStatus = uiText("setup.status.failed");
+            process.stderr.write(`Browser automation: ${message}\n`);
+        }
+    }
+
+    let codexStatus = initialCodex.state === "ready" || initialCodex.state === "auth-required"
+        ? codexSecondVoiceLabel(initialCodex)
+        : uiText("setup.status.skipped");
+    if (selection?.capabilities.codex) {
+        try {
+            codexStatus = await ensureCodexAvailable(tui, initialCodex);
+        } catch (error) {
+            const message = setupErrorMessage(error);
+            failures.push(`Codex CLI: ${message}`);
+            codexStatus = uiText("setup.status.failed");
+            process.stderr.write(`Codex CLI: ${message}\n`);
+        }
+    }
+
+    let codegraphStatus = codegraph.cliAvailable
+        ? uiText("setup.status.unchangedVersion", {version: codegraph.version})
+        : uiText("setup.status.skipped");
+    let codegraphHostLines: string[] = [];
+    if (selection?.capabilities.codegraph) {
+        const result = await enableCodegraph(tui, targets, codegraph);
+        codegraphStatus = result.status;
+        codegraphHostLines = result.hostLines;
+        for (const failure of result.failures) {
+            failures.push(failure);
+            process.stderr.write(`${failure}\n`);
+        }
+    }
+
+    let configStatus = uiText("setup.status.unchanged");
+    if (selection && selection.configChanges.length > 0) {
+        try {
+            await tui.step(
+                uiText("setup.config.applying"),
+                uiText("setup.config.applied"),
+                () => applyConfigChanges(selection.configChanges),
+            );
+            configStatus = uiText("setup.status.changedCount", {
+                count: String(selection.configChanges.length),
+            });
+        } catch (error) {
+            const message = setupErrorMessage(error);
+            failures.push(`Config: ${message}`);
+            configStatus = uiText("setup.status.failed");
+            process.stderr.write(`Config: ${message}\n`);
+        }
+    }
+
+    const finalCodex = probeCodexSecondVoice(REPO_ROOT, codexEnvironment);
+    const hostRemediation: string[] = [];
+    const hostLines = targets.map((host) => {
+        let value = uiText("setup.status.failed");
+        if (hostIntegration.get(host.name)) {
+            if (host.name === "codex") {
+                value = finalCodex.state === "ready"
+                    ? uiText("setup.status.ready")
+                    : finalCodex.state === "auth-required"
+                        ? uiText("setup.status.signInRequired")
+                        : uiText("setup.status.unavailable");
+            } else {
+                value = hostCliAvailable(host)
+                    ? uiText("setup.status.ready")
+                    : uiText("setup.status.cliNotDetected");
+            }
+        }
+        if (!repair && hostIntegration.get(host.name) && value === uiText("setup.status.cliNotDetected")) {
+            failures.push(`${host.displayName}: CLI not detected`);
+            hostRemediation.push(uiText("setup.summary.hostCliMissing", {host: host.displayName}));
+        }
+        if (
+            !repair
+            && host.name === "codex"
+            && hostIntegration.get(host.name)
+            && finalCodex.state !== "ready"
+            && finalCodex.state !== "auth-required"
+            && !failures.some((failure) => failure.startsWith("Codex CLI:"))
+        ) {
+            failures.push(`${host.displayName}: CLI unavailable`);
+        }
+        return uiText("setup.summary.host", {host: host.displayName, value});
+    });
+
+    const summary = [
+        ...(selection
+            ? [uiText("setup.summary.profile", {value: uiText(`setup.profile.${selection.profile}`)})]
+            : []),
+        ...hostLines,
+        ...hostRemediation,
+        uiText("setup.summary.codex", {value: codexStatus}),
+        uiText("setup.summary.chromium", {value: chromiumStatus}),
+        uiText("setup.summary.codegraph", {value: codegraphStatus}),
+        ...codegraphHostLines,
+        uiText("setup.summary.config", {value: configStatus}),
+        uiText("setup.summary.settings"),
+        ...(finalCodex.state === "auth-required" && selection?.capabilities.codex
+            ? [uiText("setup.summary.codexLogin")]
+            : []),
+    ];
+    if (tui.active) {
+        tui.summary(summary);
+    } else {
+        process.stdout.write(`${summary.join("\n")}\n`);
+    }
+    tui.finish(failures.length > 0
+        ? uiText("setup.completeWithIssues")
+        : uiText("setup.complete"));
+    if (failures.length > 0) {
+        process.exitCode = 1;
+    }
 }
 
+/**
+ * 解析逗号分隔的能力参数
+ * @param value 参数原文
+ * @returns 去重后的能力名称
+ */
+function parseSetupCapabilities(value: string): SetupCapability[] {
+    if (value === "none") {
+        return [];
+    }
+    const values = value.split(",").filter(Boolean);
+    if (values.length === 0 || values.some((item) => !isSetupCapability(item))) {
+        throw new Error("--with expects browser,codex,codegraph or none");
+    }
+    return [...new Set(values)] as SetupCapability[];
+}
+
+/**
+ * 生成交互能力选择所需的探测状态
+ * @returns Browser Codex 和 Codegraph 当前可用性
+ */
+function setupCapabilityPromptState(): {
+    browserAvailable: boolean;
+    codexAvailable: boolean;
+    codegraphAvailable: boolean;
+} {
+    const codex = probeCodexSecondVoice(REPO_ROOT, codexRuntimeEnvironment());
+    return {
+        browserAvailable: probeBrowserChromiumDetailed(REPO_ROOT).ok,
+        codexAvailable: codex.state === "ready" || codex.state === "auth-required",
+        codegraphAvailable: probeCodegraphCliSetup().cliAvailable,
+    };
+}
+
+/**
+ * 取得最终安装方案和 Custom 配置变更
+ * @param targets 已选择的宿主
+ * @param tui 安装向导界面
+ * @param explicitProfile 命令行指定的方案
+ * @param explicitCapabilities 命令行指定的能力
+ * @returns 已确认的安装计划或取消标记
+ */
+async function resolveSetupSelection(
+    targets: readonly HostConfig[],
+    tui: SetupTui,
+    explicitProfile: SetupProfile | null,
+    explicitCapabilities: SetupCapability[] | null,
+): Promise<SetupSelection | null> {
+    const profile = explicitProfile
+        ?? (tui.active ? await promptForSetupProfile() : "default");
+    if (profile === null) {
+        return null;
+    }
+    const hostNames = targets.map(({name}) => name);
+    let selected = explicitCapabilities;
+    if (selected === null) {
+        if (profile === "custom" && !tui.active) {
+            throw new Error("non-interactive Custom setup requires --with <capabilities|none>");
+        }
+        selected = tui.active
+            ? await promptForSetupCapabilities(
+                hostNames,
+                profile,
+                setupCapabilityPromptState(),
+            )
+            : [];
+    }
+    if (selected === null) {
+        return null;
+    }
+
+    const capabilities = createSetupCapabilityPlan(hostNames, profile, selected);
+    if (profile === "default") {
+        return {profile, capabilities, configChanges: [], configSpecs: []};
+    }
+
+    const configSpecs = tui.active
+        ? currentInteractiveConfigSpecs(["tui_language"])
+        : [];
+    const configChanges = tui.active
+        ? await promptForConfigChanges(configSpecs, undefined, {confirm: false})
+        : [];
+    if (configChanges === null) {
+        return null;
+    }
+    const enabled = Object.entries(capabilities)
+        .filter(([, value]) => value)
+        .map(([name]) => uiText(`setup.capability.${name}`));
+    const preview = [
+        uiText("setup.preview.profile", {value: uiText(`setup.profile.${profile}`)}),
+        uiText("setup.preview.hosts", {
+            value: targets.map(({displayName}) => displayName).join(", "),
+        }),
+        uiText("setup.preview.capabilities", {
+            value: enabled.length > 0 ? enabled.join(", ") : uiText("setup.status.none"),
+        }),
+        ...(configChanges.length > 0
+            ? formatConfigChanges(configChanges, configSpecs)
+            : [uiText("setup.preview.configNone")]),
+    ];
+    const resolved = {profile, capabilities, configChanges, configSpecs};
+    if (!tui.active) {
+        return resolved;
+    }
+    return await confirmSetupPlan(preview) ? resolved : null;
+}
+
+/**
+ * 解析安装参数并执行对应安装流程
+ * @returns 安装流程完成后的 Promise
+ */
 async function main(): Promise<void> {
     const argv = process.argv.slice(2);
     if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
@@ -699,6 +1320,8 @@ async function main(): Promise<void> {
     let hostArg: string | null = null;
     let hostWasExplicit = false;
     let repair = false;
+    let profileArg: SetupProfile | null = null;
+    let capabilityArg: SetupCapability[] | null = null;
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         if (arg === "--host") {
@@ -707,6 +1330,19 @@ async function main(): Promise<void> {
         } else if (arg?.startsWith("--host=")) {
             hostArg = arg.slice("--host=".length);
             hostWasExplicit = true;
+        } else if (arg === "--default" || arg === "--custom") {
+            const profile = arg.slice(2);
+            if (!isSetupProfile(profile)) {
+                throw new Error(`invalid setup profile ${profile}`);
+            }
+            if (profileArg && profileArg !== profile) {
+                throw new Error("--default and --custom cannot be combined");
+            }
+            profileArg = profile;
+        } else if (arg === "--with") {
+            capabilityArg = parseSetupCapabilities(argv[++i] ?? "");
+        } else if (arg?.startsWith("--with=")) {
+            capabilityArg = parseSetupCapabilities(arg.slice("--with=".length));
         } else if (arg === "--repair") {
             repair = true;
         } else if (arg === "-q" || arg === "--quiet") {
@@ -717,61 +1353,59 @@ async function main(): Promise<void> {
         }
     }
 
+    if (capabilityArg !== null && profileArg !== "custom") {
+        throw new Error("--with requires --custom");
+    }
+    if (repair && (hostWasExplicit || profileArg !== null || capabilityArg !== null)) {
+        throw new Error("--repair cannot be combined with --host, --default, --custom, or --with");
+    }
+
+    const tui = createSetupTui(QUIET);
+    TUI_ACTIVE = tui.active;
+    tui.start();
+
     if (repair) {
-        if (hostWasExplicit) {
-            throw new Error("--repair cannot be combined with --host; it repairs every owned installation");
-        }
         const targets = ALL_HOST_CONFIGS.filter(isOwnedRuntime);
         if (targets.length === 0) {
             throw new Error("no parax-owned host installation found; run `parax setup --host <host>` first");
         }
-        await installTargets(targets);
+        await installTargets(targets, tui, {repair: true});
         return;
     }
 
+    let targets: HostConfig[];
     if (hostArg === null) {
         if (!process.stdin.isTTY || !process.stdout.isTTY) {
             throw new Error(
                 "interactive setup needs a terminal; pass --host claude|codex|both|auto",
             );
         }
-        const detected = ALL_HOST_CONFIGS.filter((config) =>
-            [config.cliCommand, ...(config.cliAliases ?? [])].some(cliOnPath),
-        );
-        const availability: SetupHostAvailability = {
-            claude: detected.some(({name}) => name === "claude"),
-            codex: detected.some(({name}) => name === "codex"),
-        };
-        const initialValue: SetupHostChoice = detected.length > 1
-            ? "both"
-            : detected[0]?.name === "codex"
-                ? "codex"
-                : "claude";
-        const selected = await promptForHosts(initialValue, undefined, availability);
+        const options = ALL_HOST_CONFIGS.map((config) => ({
+            name: config.name,
+            label: config.displayName,
+            available: hostCliAvailable(config),
+        }));
+        const selected = await promptForHosts(options, ["claude"]);
         if (selected === null) {
             return;
         }
-        await installTargets(selected.map(getHostConfig));
-        return;
-    }
-
-    if (hostArg === "auto") {
-        const found = ALL_HOST_CONFIGS.filter((config) =>
-            [config.cliCommand, ...(config.cliAliases ?? [])].some(cliOnPath),
-        );
-        if (found.length === 0) {
+        targets = selected.map(getHostConfig);
+    } else if (hostArg === "auto") {
+        targets = ALL_HOST_CONFIGS.filter(hostCliAvailable);
+        if (targets.length === 0) {
             throw new Error("--host auto found no supported host CLI; choose --host claude, codex, or both");
         }
-        await installTargets(found);
-        return;
+    } else if (hostArg === "both") {
+        targets = [getHostConfig("claude"), getHostConfig("codex")];
+    } else {
+        targets = [getHostConfig(resolveHostArg(hostArg))];
     }
 
-    if (hostArg === "both") {
-        await installTargets([getHostConfig("claude"), getHostConfig("codex")]);
+    const selection = await resolveSetupSelection(targets, tui, profileArg, capabilityArg);
+    if (selection === null) {
         return;
     }
-
-    await installTargets([getHostConfig(resolveHostArg(hostArg))]);
+    await installTargets(targets, tui, {selection});
 }
 
 if (import.meta.main) {

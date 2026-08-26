@@ -1,30 +1,18 @@
 /**
- * @fileoverview 有新版本时提醒一句,但绝不打断手头的活。
+ * @fileoverview 构建前言中的版本升级提醒规则
+ */
+
+/**
+ * 生成前言阶段的版本升级提醒规则
  *
- * 开场白的 bash 块顺手查了版本,把结果 echo 出来。这段教模型怎么读那个结果:
- * 刚升完 → 报一句"现在跑的是新版";有新版可升 → 去读 parax-upgrade 那个 skill
- * 照它的流程走(怎么升、怎么问、用户不想升怎么记,全在那边,这里不重复);
- * 无人值守的会话 → 整段跳过,没人看提示。不管哪条,提示完都接着干原来的活——
- * 升级是顺带的事,不是拦路的闸。
- *
- * 消费方(带开场白的 12 个 skill,全都有):
- * - plan
- * - plan-review
- * - plan-eng-review
- * - plan-case
- * - autoplan
- * - implement
- * - review
- * - codex
- * - codegraph
- * - learn
- * - plan-tune
- * - parax-upgrade
- *
- * @param runtimeRootVar PARAX_ROOT 的值,用来拼出升级技能的路径
+ * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
+ * plan-review review parax-upgrade plan-eng-review design-shotgun codegraph plan-design-review
+ * design-html implement 和 learn Skills 消费
+ * @param runtimeRootVar ParaX 运行时根目录表达式
+ * @returns 版本状态处理与继续当前任务的规则
  */
 export function genUpgradeCheck(runtimeRootVar: string): string {
-  return `## Upgrade check
+    return `## Upgrade check
 
 If \`SESSION_KIND\` is \`spawned\` or \`headless\`, skip this section silently.
 

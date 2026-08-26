@@ -118,6 +118,8 @@ describe("npm 1.0.0 release readiness", () => {
             "skills/",
             "assets/",
             "bin/",
+            "setup",
+            "setup.ps1",
             "setup.ts",
         ]));
         expect(Object.keys(pkg.scripts ?? {})).not.toContain("postinstall");
@@ -131,6 +133,8 @@ describe("npm 1.0.0 release readiness", () => {
             "package/README.md",
             "package/CHANGELOG.md",
             "package/VERSION",
+            "package/setup",
+            "package/setup.ps1",
             "package/setup.ts",
             "package/bin/parax.ts",
             "package/bin/parax-upgrade.ts",

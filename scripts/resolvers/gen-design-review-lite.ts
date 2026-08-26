@@ -1,3 +1,13 @@
+/**
+ * @fileoverview 构建发布阶段的轻量设计检查说明
+ */
+
+/**
+ * 生成发布阶段的轻量设计检查说明
+ *
+ * 由 ship Skill 在前端差异存在时消费
+ * @returns 静态前端差异检查与台账写入规则
+ */
 export function genDesignReviewLite(): string {
     return `## Design Review Lite — frontend diffs only
 

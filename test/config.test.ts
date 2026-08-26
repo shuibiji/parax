@@ -36,6 +36,20 @@ describe("parax-config workspace_root(自由格式键)", () => {
   });
 });
 
+describe("parax-config tui_language", () => {
+  test("defaults to system language selection", () => {
+    expect(resolveGet({}, "tui_language")).toBe("auto");
+  });
+
+  test.each(["auto", "en", "zh-CN"])("accepts %s", (value) => {
+    expect(validateSet("tui_language", value)).toBeNull();
+  });
+
+  test("rejects unsupported locales", () => {
+    expect(validateSet("tui_language", "ja")).not.toBeNull();
+  });
+});
+
 describe("parax-config 闭集键仍严格 + 未知键仍拒", () => {
   test("闭集键非法值被拒", () => {
     expect(validateSet("codex_reviews", "bogus")).not.toBeNull();

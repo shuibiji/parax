@@ -1,9 +1,9 @@
 ---
 name: qa-only
 description: |
-  Executes real behavior at its observable boundary and publishes finalized QA evidence
-  without changing business source, tests, TODOs, Git state, or commits. A Plan is optional.
-  Use when asked to "run report-only QA", "verify without fixing", or "test this without changes".
+  Executes real behavior and finalizes QA evidence without changing project files or
+  Git state. Use for report-only verification: business source, tests, TODOs, and
+  commits stay unchanged; a Plan is optional.
 allowed-tools:
   - Bash
   - Read

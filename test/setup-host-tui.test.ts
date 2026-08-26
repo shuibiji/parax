@@ -1,10 +1,6 @@
+// 层级 gate，成本 free，方法为注入提示结果并在隔离 HOME 中运行真实 CLI
 /**
- * @fileoverview Interactive setup chooses hosts only; public config stays adjustable without
- * exposing internal state or silently installing a default host in non-interactive sessions.
- *
- * Tier: gate. Cost: free. Method: injected prompt answers + no-write production CLI
- * rejection paths in an isolated HOME. Installed artifacts are covered from a packed package in
- * upgrade-install-repair.test.ts, so this fixture never runs a generator against the checkout.
+ * @fileoverview 验证 Setup 宿主选择、可选能力和公共配置交互
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -31,12 +27,40 @@ type SelectOptions = {
     options: Array<{value: string; label: string; hint?: string}>;
     initialValue?: string;
 };
+type MultiselectOptions = {
+    message: string;
+    options: Array<{value: string; label: string; hint?: string}>;
+    initialValues?: string[];
+    required?: boolean;
+};
+type ConfirmOptions = {message: string; initialValue?: boolean};
 type TextOptions = {message: string; initialValue?: string; placeholder?: string};
 type FakePromptApi = {
     select(options: SelectOptions): Promise<unknown>;
+    multiselect(options: MultiselectOptions): Promise<unknown>;
+    confirm(options: ConfirmOptions): Promise<unknown>;
     text(options: TextOptions): Promise<unknown>;
+    note(message: string, title?: string): void;
     isCancel(value: unknown): boolean;
     cancel(message: string): void;
+};
+
+const BASE_PROMPT_API: FakePromptApi = {
+    async select() {
+        throw new Error("select prompt was not expected");
+    },
+    async multiselect() {
+        throw new Error("multiselect prompt was not expected");
+    },
+    async confirm() {
+        throw new Error("confirm prompt was not expected");
+    },
+    async text() {
+        throw new Error("text prompt was not expected");
+    },
+    note() {},
+    isCancel: () => false,
+    cancel: () => undefined,
 };
 
 let sandbox = UNINITIALIZED_DIR;
@@ -100,37 +124,27 @@ afterAll(() => {
 });
 
 describe("host-only setup prompt", () => {
-    test.each([
-        ["both", ["claude", "codex"]],
-        ["claude", ["claude"]],
-        ["codex", ["codex"]],
-    ] as const)("maps %s to exactly the selected host installation", async (answer, expected) => {
+    test("returns exactly the selected hosts from a registry-driven multiselect", async () => {
         const {promptForHosts} = await import("../lib/interactive-prompts.ts");
-        const seen: SelectOptions[] = [];
+        const seen: MultiselectOptions[] = [];
         const api: FakePromptApi = {
-            async select(input) {
+            ...BASE_PROMPT_API,
+            async multiselect(input) {
                 seen.push(input);
-                return answer;
+                return ["claude", "codex"];
             },
-            async text() {
-                throw new Error("host prompt must not ask for text");
-            },
-            isCancel: () => false,
-            cancel: () => undefined,
         };
+        const hosts = [
+            {name: "claude", label: "Claude Code", available: true},
+            {name: "codex", label: "Codex", available: false},
+        ];
 
-        const prompt = promptForHosts as unknown as (
-            initialValue: "both" | "claude" | "codex",
-            promptApi: FakePromptApi,
-            availability: {claude: boolean; codex: boolean},
-        ) => Promise<string[] | null>;
-        expect(await prompt("both", api, {claude: true, codex: false})).toEqual([...expected]);
-        expect(seen[0]?.options.map((option) => option.value)).toEqual(["both", "claude", "codex"]);
-        expect(seen[0]?.message).toContain("install parax");
-        expect(seen[0]?.options.find((option) => option.value === "claude")?.hint)
-            .toContain("detected on PATH");
-        expect(seen[0]?.options.find((option) => option.value === "codex")?.hint)
-            .toContain("not detected on PATH");
+        expect(await promptForHosts(hosts, ["claude"], api)).toEqual(["claude", "codex"]);
+        expect(seen[0]?.options.map((option) => option.value)).toEqual(["claude", "codex"]);
+        expect(seen[0]?.initialValues).toEqual(["claude"]);
+        expect(seen[0]?.required).toBe(true);
+        expect(seen[0]?.options.find((option) => option.value === "claude")?.hint).toBeTruthy();
+        expect(seen[0]?.options.find((option) => option.value === "codex")?.hint).toBeTruthy();
     });
 
     test("cancellation returns without selecting or installing a host", async () => {
@@ -138,11 +152,9 @@ describe("host-only setup prompt", () => {
         const cancelled = Symbol("cancelled");
         let message = "";
         const api: FakePromptApi = {
-            async select() {
+            ...BASE_PROMPT_API,
+            async multiselect() {
                 return cancelled;
-            },
-            async text() {
-                throw new Error("host prompt must not ask for text");
             },
             isCancel: (value) => value === cancelled,
             cancel(value) {
@@ -150,8 +162,12 @@ describe("host-only setup prompt", () => {
             },
         };
 
-        expect(await promptForHosts("claude", api)).toBeNull();
-        expect(message).toBe("Setup cancelled");
+        expect(await promptForHosts(
+            [{name: "claude", label: "Claude Code", available: true}],
+            ["claude"],
+            api,
+        )).toBeNull();
+        expect(message).toBeTruthy();
     });
 });
 
@@ -173,124 +189,13 @@ describe("production setup host behavior", () => {
     });
 });
 
-describe("first-run question tuning disclosure", () => {
-    test("the prompt names what the feature does and starts on the off option", async () => {
-        const {promptForQuestionTuning} = await import("../lib/interactive-prompts.ts");
-        const seen: SelectOptions[] = [];
-        const api: FakePromptApi = {
-            async select(input) {
-                seen.push(input);
-                return "no";
-            },
-            async text() {
-                throw new Error("this prompt must not ask for text");
-            },
-            isCancel: () => false,
-            cancel: () => undefined,
-        };
-
-        await promptForQuestionTuning(api);
-        const asked = seen[0]!;
-        expect(asked.message.toLowerCase()).toContain("question");
-        expect(asked.initialValue, "默认选项必须是关").toBe("no");
-        expect(asked.options.map((option) => option.value)).toEqual(["no", "yes"]);
-        // 只给一句"要不要开"用户没法判断,提示里得说清开了会发生什么。
-        expect(asked.options.map((option) => option.hint ?? "").join(" "))
-            .toContain("/plan-tune");
-    });
-
-    test("declining leaves it off while cancellation leaves the choice unanswered", async () => {
-        const {promptForQuestionTuning} = await import("../lib/interactive-prompts.ts");
-        const cancelled = Symbol("cancelled");
-        const decline: FakePromptApi = {
-            async select() {
-                return "no";
-            },
-            async text() {
-                throw new Error("unused");
-            },
-            isCancel: () => false,
-            cancel: () => undefined,
-        };
-        const escape: FakePromptApi = {
-            async select() {
-                return cancelled;
-            },
-            async text() {
-                throw new Error("unused");
-            },
-            isCancel: (value) => value === cancelled,
-            cancel: () => undefined,
-        };
-
-        expect(await promptForQuestionTuning(decline)).toBe(false);
-        expect(await promptForQuestionTuning(escape)).toBeNull();
-    });
-
-    test("choosing to enable is the only path that returns true", async () => {
-        const {promptForQuestionTuning} = await import("../lib/interactive-prompts.ts");
-        const accept: FakePromptApi = {
-            async select() {
-                return "yes";
-            },
-            async text() {
-                throw new Error("unused");
-            },
-            isCancel: () => false,
-            cancel: () => undefined,
-        };
-        expect(await promptForQuestionTuning(accept)).toBe(true);
-    });
-
-    test("the offer is withheld unless the session is interactive and undecided", async () => {
-        const {shouldOfferQuestionTuning} = await import("../setup.ts");
-        const offerable = {
-            quiet: false, interactive: true, alreadyPrompted: false, explicitlyConfigured: false,
-        };
-        expect(shouldOfferQuestionTuning(offerable)).toBe(true);
-        // 每个条件单独翻转都必须关掉提问:安静安装不打断、非终端问不了、
-        // 问过一次不再问、用户自己设过就是已经决定了。
-        expect(shouldOfferQuestionTuning({...offerable, quiet: true})).toBe(false);
-        expect(shouldOfferQuestionTuning({...offerable, interactive: false})).toBe(false);
-        expect(shouldOfferQuestionTuning({...offerable, alreadyPrompted: true})).toBe(false);
-        expect(shouldOfferQuestionTuning({...offerable, explicitlyConfigured: true})).toBe(false);
-    });
-
-    test("a quiet install leaves the setting off, unset, and still unasked", () => {
-        const home = join(sandbox, "quiet-tuning-home");
-        mkdirSync(home, {recursive: true});
-        const result = run([process.execPath, SETUP, "--host", "claude", "--quiet"], home);
-        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
-        expect(run([process.execPath, CLI, "config", "get", "question_tuning"], home).stdout)
-            .toBe("false");
-        expect(run([process.execPath, CLI, "config", "is-set", "question_tuning"], home).stdout)
-            .toBe("false");
-        // 没问过就不留标记,否则用户第一次交互安装时永远等不到这个提问。
-        expect(existsSync(join(home, ".parax", ".question-tuning-prompted"))).toBe(false);
-    });
-
-    test("a value the user already chose survives a reinstall", () => {
-        const home = join(sandbox, "preserve-tuning-home");
-        mkdirSync(home, {recursive: true});
-        expect(run([process.execPath, CLI, "config", "set", "question_tuning", "true"], home).exitCode)
-            .toBe(0);
-
-        const result = run([process.execPath, SETUP, "--host", "claude", "--quiet"], home);
-        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
-
-        expect(run([process.execPath, CLI, "config", "get", "question_tuning"], home).stdout)
-            .toBe("true");
-        expect(run([process.execPath, CLI, "config", "is-set", "question_tuning"], home).stdout)
-            .toBe("true");
-    });
-});
-
 describe("public config prompt", () => {
     test("offers user settings but omits routing_declined internal state", async () => {
         const {resolveInteractiveConfigSpecs} = await import("../bin/parax-config.ts");
         const specs = resolveInteractiveConfigSpecs({});
         expect(specs.map((spec) => spec.key)).toEqual([
             "explain_level",
+            "tui_language",
             "update_check",
             "auto_upgrade",
             "codex_reviews",
@@ -302,53 +207,86 @@ describe("public config prompt", () => {
         expect(specs.find((spec) => spec.key === "workspace_root")?.values).toBe("freeform");
     });
 
-    test("returns one validated closed-value change", async () => {
-        const {promptForConfigChange} = await import("../lib/interactive-prompts.ts");
-        const answers = ["update_check", "false"];
+    test("omits TUI language from Custom Setup overrides", async () => {
+        const {currentInteractiveConfigSpecs} = await import("../bin/parax-config.ts");
+        const keys = currentInteractiveConfigSpecs(["tui_language"]).map(({key}) => key);
+        expect(keys).not.toContain("tui_language");
+        expect(keys).not.toContain("routing_declined");
+        expect(keys).toContain("question_tuning");
+    });
+
+    test("returns a confirmed closed-value change", async () => {
+        const {promptForConfigChanges} = await import("../lib/interactive-prompts.ts");
         const api: FakePromptApi = {
+            ...BASE_PROMPT_API,
+            async multiselect() {
+                return ["update_check"];
+            },
             async select() {
-                return answers.shift();
+                return "false";
             },
-            async text() {
-                throw new Error("closed setting must not ask for text");
+            async confirm() {
+                return true;
             },
-            isCancel: () => false,
-            cancel: () => undefined,
         };
 
-        const change = await promptForConfigChange([
-            {key: "update_check", label: "Update checks", current: "true", defaultValue: "true", values: ["true", "false"]},
+        const changes = await promptForConfigChanges([
+            {
+                key: "update_check",
+                label: "Update checks",
+                current: "true",
+                defaultValue: "true",
+                source: "default",
+                values: ["true", "false"],
+            },
         ], api);
-        expect(change).toEqual({key: "update_check", value: "false"});
+        expect(changes).toEqual([{
+            key: "update_check",
+            label: "Update checks",
+            action: "set",
+            value: "false",
+            previous: "true",
+        }]);
     });
 
     test("accepts a freeform workspace path and treats cancellation as no change", async () => {
-        const {promptForConfigChange} = await import("../lib/interactive-prompts.ts");
+        const {promptForConfigChanges} = await import("../lib/interactive-prompts.ts");
         const pathApi: FakePromptApi = {
+            ...BASE_PROMPT_API,
+            async multiselect() {
+                return ["workspace_root"];
+            },
             async select() {
-                return "workspace_root";
+                return "custom";
             },
             async text() {
                 return "/srv/parax-workspaces";
             },
-            isCancel: () => false,
-            cancel: () => undefined,
+            async confirm() {
+                return true;
+            },
         };
-        const specs = [
-            {key: "workspace_root", label: "Workspace root", current: "/old", defaultValue: "/old", values: "freeform" as const},
-        ];
-        expect(await promptForConfigChange(specs, pathApi)).toEqual({
+        const specs = [{
             key: "workspace_root",
+            label: "Workspace root",
+            current: "/old",
+            defaultValue: "/old",
+            source: "default" as const,
+            values: "freeform" as const,
+        }];
+        expect(await promptForConfigChanges(specs, pathApi)).toEqual([{
+            key: "workspace_root",
+            label: "Workspace root",
+            action: "set",
             value: "/srv/parax-workspaces",
-        });
+            previous: "/old",
+        }]);
 
         const cancelled = Symbol("cancelled");
         let message = "";
         const cancelApi: FakePromptApi = {
-            async select() {
-                return cancelled;
-            },
-            async text() {
+            ...BASE_PROMPT_API,
+            async multiselect() {
                 return cancelled;
             },
             isCancel: (value) => value === cancelled,
@@ -356,8 +294,8 @@ describe("public config prompt", () => {
                 message = value;
             },
         };
-        expect(await promptForConfigChange(specs, cancelApi)).toBeNull();
-        expect(message).toBe("Configuration cancelled");
+        expect(await promptForConfigChanges(specs, cancelApi)).toBeNull();
+        expect(message).toBeTruthy();
     });
 });
 
@@ -377,11 +315,25 @@ describe("public parax config command", () => {
             .toContainEqual({key: "update_check", value: "false", source: "set"});
     });
 
+    test("reset removes an explicit value and restores the implicit default", () => {
+        const home = join(sandbox, "config-reset-home");
+        mkdirSync(home, {recursive: true});
+
+        expect(run([process.execPath, CLI, "config", "set", "update_check", "false"], home).exitCode)
+            .toBe(0);
+        expect(run([process.execPath, CLI, "config", "reset", "update_check"], home).exitCode)
+            .toBe(0);
+        expect(run([process.execPath, CLI, "config", "get", "update_check"], home).stdout)
+            .toBe("true");
+        expect(run([process.execPath, CLI, "config", "is-set", "update_check"], home).stdout)
+            .toBe("false");
+    });
+
     test("a non-interactive bare config command explains the explicit alternatives", () => {
         const home = join(sandbox, "bare-config-home");
         mkdirSync(home, {recursive: true});
         const result = run([process.execPath, CLI, "config"], home);
         expect(result.exitCode).not.toBe(0);
-        expect(result.stderr).toContain("config list|get|set|defaults");
+        expect(result.stderr).toContain("config list|get|set|reset|defaults");
     });
 });

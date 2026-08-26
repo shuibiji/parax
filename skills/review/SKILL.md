@@ -1,11 +1,9 @@
 ---
 name: review
 description: |
-  Code-review phase — the shipping gate before /ship delivers. Pipeline mode
-  reviews the implementation against the selected plan as the primary requirement
-  and, when present, its embedded CASE development scenarios. Standalone mode is
-  diff-first and records audit trail without plan-scoped clearance.
-  Use when asked to "review the code", "code review", "check my diff".
+  Reviews the current branch diff, tests, completeness, and risk before Ship. With a
+  Plan it checks planned scope and CASE; without one it performs a diff-first audit
+  without claiming Plan clearance.
 allowed-tools:
   - Bash
   - Read

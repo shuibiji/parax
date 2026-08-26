@@ -1,29 +1,15 @@
 /**
- * @fileoverview 立个规矩:每句话都得有出处,动手前先说清楚这话是哪来的。
- *
- * 不管是用户说的还是模型自己想的,都要回答两件事:出处在哪?有多信得过?
- * 可信度分三档:官方文档白纸黑字(最硬)、业界普遍这么做但没定论(中)、
- * 什么权威依据都没有、纯靠推理(最软)。每条主张都要标上档位、按规定格式引用。
- *
- * 这只是"证据"这一半。另一半是"证伪"——世上真有人这么干吗?是不是已经废弃了?
- * 有没有反例?那半归 COUNTER_EVIDENCE,只贴给要产出方案/用例/代码的 skill。
- * 两半别混:**这里只管评估证据成色,不负责去找反例。**
- *
- * 消费方(带开场白的 12 个 skill,全都有):
- * - plan
- * - plan-review
- * - plan-eng-review
- * - plan-case
- * - autoplan
- * - implement
- * - review
- * - codex
- * - codegraph
- * - plan-tune
- * - learn
- * - parax-upgrade
+ * @fileoverview 构建前言中的证据分级与引用规则
  */
 
+/**
+ * 生成前言阶段的证据分级与引用规则
+ *
+ * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
+ * plan-review review parax-upgrade plan-eng-review design-shotgun codegraph plan-design-review
+ * design-html implement 和 learn Skills 消费
+ * @returns 证据分级引用与提问规则
+ */
 export function genSearchBeforeBuilding(): string {
     return `## Search Before Building
 

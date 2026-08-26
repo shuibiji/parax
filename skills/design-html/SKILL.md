@@ -1,10 +1,8 @@
 ---
 name: design-html
 description: |
-  Turns one exact approved direction, Plan reference, image, prototype, or description
-  into a validated standalone HTML or framework prototype. Uses pinned offline Pretext,
-  previews in the local browser at four widths, and writes a finalized artifact handoff.
-  Use when asked to "make the design interactive", "build a design prototype".
+  Turns one approved direction, Plan, image, prototype, or description into validated
+  HTML or framework output. Use after choosing a direction, not to explore alternatives.
 allowed-tools:
   - Bash
   - Read
@@ -623,6 +621,21 @@ read its metadata before creating a new run:
 DESIGN_RUN_DIR="<exact-finalized-run-dir>" \
 bun ${PARAX_ROOT}/bin/parax-design.ts finalized read
 ```
+
+### Browser capability gate
+
+Before creating a run or audit, and before the first browser command, execute the single Browser
+authority once:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-browser.ts status
+```
+
+Read the JSON field `available`. When it is `true`, continue and do not repeat the probe during the
+same run. When it is `false`, do not call another Browser command, do not install dependencies from
+the Skill, and do not create or finalize a run or audit. Report `BLOCKED` with the returned `reason`,
+tell the user to run `parax setup` and enable Browser automation, then stop. Missing Browser capability
+never changes the status of unrelated ParaX workflows and must not be replaced with ad-hoc Playwright.
 
 Create one page per run:
 

@@ -1,10 +1,8 @@
 ---
 name: qa
 description: |
-  Executes real behavior at its observable boundary, records finalized QA evidence,
-  and may repair only reproduced failures through TDD, checklists, exact retest, and
-  decision-gated TODO handling. A Plan is optional.
-  Use when asked to "test and fix this", "run QA", or "verify and repair this behavior".
+  Executes behavior at its real Browser, HTTP, command, or test boundary and finalizes
+  QA evidence. It may repair only failures it actually reproduced; a Plan is optional.
 allowed-tools:
   - Bash
   - Read

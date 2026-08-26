@@ -1,21 +1,33 @@
+/**
+ * @fileoverview 管理项目设计偏好证据的归档、聚合与读取
+ */
+
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {readDesignApproval, readDesignSession} from "./design-artifact.ts";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
+// 设计偏好档案的存储版本
 export const DESIGN_TASTE_VERSION = 1;
+// 档案中保留的最大历史记录数
 export const DESIGN_TASTE_HISTORY_LIMIT = 50;
+// 历史证据每周的置信度衰减率
 export const DESIGN_TASTE_DECAY_PER_WEEK = 0.05;
+// 设计偏好支持的固定维度
 export const DESIGN_TASTE_DIMENSIONS = ["fonts", "colors", "layouts", "aesthetics"] as const;
 
+// 设计偏好的维度名称
 export type DesignTasteDimension = (typeof DESIGN_TASTE_DIMENSIONS)[number];
+// 设计偏好证据的信号类型
 export type DesignTasteSignal = "approved" | "rejected";
+// 按维度归类的设计偏好证据
 export type DesignTasteEvidence = Record<
     DesignTasteDimension,
     {approved: string[]; rejected: string[]}
 >;
 
+// 单项设计偏好的聚合记录
 export interface DesignTasteAggregate {
     value: string;
     evidenceCount: number;
@@ -23,6 +35,7 @@ export interface DesignTasteAggregate {
     lastSourceRunId: string;
 }
 
+// 单次设计偏好采集的历史记录
 export interface DesignTasteHistoryRecord {
     sourceRunId: string;
     sourceKind: "consultation" | "shotgun";
@@ -31,6 +44,7 @@ export interface DesignTasteHistoryRecord {
     evidence: DesignTasteEvidence;
 }
 
+// 项目级设计偏好档案
 export interface DesignTasteProfile {
     version: 1;
     updatedAt: string;
@@ -38,11 +52,13 @@ export interface DesignTasteProfile {
     history: DesignTasteHistoryRecord[];
 }
 
+// 读取时附带置信度的设计偏好聚合记录
 export interface DesignTasteReadAggregate extends DesignTasteAggregate {
     baseConfidence: number;
     effectiveConfidence: number;
 }
 
+// 供调用方消费的设计偏好档案视图
 export interface DesignTasteReadView {
     version: 1;
     updatedAt: string | null;
@@ -50,6 +66,7 @@ export interface DesignTasteReadView {
     history: DesignTasteHistoryRecord[];
 }
 
+// 新证据与既有偏好之间的冲突详情
 export interface DesignTasteConflict {
     dimension: DesignTasteDimension;
     value: string;
@@ -61,8 +78,15 @@ export interface DesignTasteConflict {
     oppositeSourceRunId: string;
 }
 
+// 一周对应的毫秒数
 const WEEK_MS = 7 * 24 * 60 * 60 * 1_000;
 
+/**
+ * 将项目标识规范化为安全的路径片段
+ *
+ * @param value 原始项目标识
+ * @returns 可用于路径的规范化片段
+ */
 function safeSegment(value: string): string {
     return value
         .trim()
@@ -71,12 +95,26 @@ function safeSegment(value: string): string {
         .replace(/^-+|-+$/g, "") || "unknown";
 }
 
+/**
+ * 判断未知值是否为普通记录对象
+ *
+ * @param value 待检查的值
+ * @returns 值是否为普通记录对象
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * 判断未知值是否为规范的 ISO 时间字符串
+ *
+ * @param value 待检查的值
+ * @returns 值是否为规范的 ISO 时间字符串
+ */
 function validIsoDate(value: unknown): value is string {
-    if (typeof value !== "string") {return false;}
+    if (typeof value !== "string") {
+        return false;
+    }
     try {
         return new Date(value).toISOString() === value;
     } catch {
@@ -84,12 +122,24 @@ function validIsoDate(value: unknown): value is string {
     }
 }
 
+/**
+ * 检查记录是否只含指定键名
+ *
+ * @param value 待检查的记录
+ * @param keys 允许出现的全部键名
+ * @returns 记录键名是否完全匹配
+ */
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
     const actual = Object.keys(value).sort();
     return actual.length === keys.length
         && actual.every((key, index) => key === [...keys].sort()[index]);
 }
 
+/**
+ * 创建各维度均为空的存储结构
+ *
+ * @returns 空的设计偏好维度映射
+ */
 function emptyStoredDimensions(): DesignTasteProfile["dimensions"] {
     return Object.fromEntries(DESIGN_TASTE_DIMENSIONS.map((dimension) => [
         dimension,
@@ -97,6 +147,12 @@ function emptyStoredDimensions(): DesignTasteProfile["dimensions"] {
     ])) as unknown as DesignTasteProfile["dimensions"];
 }
 
+/**
+ * 判断未知值是否为有效的聚合记录
+ *
+ * @param value 待检查的值
+ * @returns 值是否符合聚合记录结构
+ */
 function validAggregate(value: unknown): value is DesignTasteAggregate {
     if (!isRecord(value) || !exactKeys(value, ["value", "evidenceCount", "lastSeenAt", "lastSourceRunId"])) {
         return false;
@@ -107,8 +163,16 @@ function validAggregate(value: unknown): value is DesignTasteAggregate {
         && typeof value.lastSourceRunId === "string" && value.lastSourceRunId.length > 0;
 }
 
+/**
+ * 校验并规范化单个设计偏好值
+ *
+ * @param value 待规范化的证据值
+ * @returns 去除首尾空白后的有效字符串
+ */
 function normalizeValue(value: unknown): string {
-    if (typeof value !== "string") {throw new Error("design taste evidence values must be strings");}
+    if (typeof value !== "string") {
+        throw new Error("design taste evidence values must be strings");
+    }
     const normalized = value.trim();
     if (!normalized || normalized.includes("\0") || Buffer.byteLength(normalized) > 1_024) {
         throw new Error("design taste evidence value is invalid");
@@ -116,20 +180,36 @@ function normalizeValue(value: unknown): string {
     return normalized;
 }
 
+/**
+ * 校验、规范化并去重一组设计偏好值
+ *
+ * @param value 待规范化的证据值集合
+ * @returns 保留原顺序的唯一有效值
+ */
 function normalizeValues(value: unknown): string[] {
-    if (!Array.isArray(value)) {throw new Error("design taste evidence signals must be arrays");}
+    if (!Array.isArray(value)) {
+        throw new Error("design taste evidence signals must be arrays");
+    }
     const seen = new Set<string>();
     const result: string[] = [];
     for (const candidate of value) {
         const normalized = normalizeValue(candidate);
         const key = normalized.toLocaleLowerCase("en-US");
-        if (seen.has(key)) {continue;}
+        if (seen.has(key)) {
+            continue;
+        }
         seen.add(key);
         result.push(normalized);
     }
     return result;
 }
 
+/**
+ * 校验并规范化完整的设计偏好证据
+ *
+ * @param value 待规范化的证据对象
+ * @returns 各维度结构完整的设计偏好证据
+ */
 export function normalizeDesignTasteEvidence(value: unknown): DesignTasteEvidence {
     if (!isRecord(value) || !exactKeys(value, DESIGN_TASTE_DIMENSIONS)) {
         throw new Error("design taste evidence must contain all four dimensions");
@@ -146,10 +226,18 @@ export function normalizeDesignTasteEvidence(value: unknown): DesignTasteEvidenc
         result[dimension] = {approved, rejected};
         approvedCount += approved.length;
     }
-    if (approvedCount === 0) {throw new Error("design taste requires at least one approved evidence value");}
+    if (approvedCount === 0) {
+        throw new Error("design taste requires at least one approved evidence value");
+    }
     return result;
 }
 
+/**
+ * 判断未知值是否已是规范化的设计偏好证据
+ *
+ * @param value 待检查的值
+ * @returns 值是否符合规范化证据结构
+ */
 function validEvidence(value: unknown): value is DesignTasteEvidence {
     try {
         const normalized = normalizeDesignTasteEvidence(value);
@@ -159,10 +247,18 @@ function validEvidence(value: unknown): value is DesignTasteEvidence {
     }
 }
 
+/**
+ * 判断未知值是否为有效的偏好历史记录
+ *
+ * @param value 待检查的值
+ * @returns 值是否符合历史记录结构
+ */
 function validHistoryRecord(value: unknown): value is DesignTasteHistoryRecord {
     if (!isRecord(value) || !exactKeys(value, [
         "sourceRunId", "sourceKind", "sourceApprovedAt", "recordedAt", "evidence",
-    ])) {return false;}
+    ])) {
+        return false;
+    }
     return typeof value.sourceRunId === "string" && value.sourceRunId.length > 0
         && (value.sourceKind === "consultation" || value.sourceKind === "shotgun")
         && validIsoDate(value.sourceApprovedAt)
@@ -170,8 +266,16 @@ function validHistoryRecord(value: unknown): value is DesignTasteHistoryRecord {
         && validEvidence(value.evidence);
 }
 
+/**
+ * 校验并解析持久化的设计偏好档案
+ *
+ * @param value 从存储中读取的未知值
+ * @returns 结构和内容均有效的设计偏好档案
+ */
 function parseProfile(value: unknown): DesignTasteProfile {
-    if (!isRecord(value)) {throw new Error("invalid design taste profile");}
+    if (!isRecord(value)) {
+        throw new Error("invalid design taste profile");
+    }
     if (value.version !== DESIGN_TASTE_VERSION) {
         throw new Error(`unsupported design taste profile version: ${String(value.version)}`);
     }
@@ -185,7 +289,9 @@ function parseProfile(value: unknown): DesignTasteProfile {
     const history = value.history as DesignTasteHistoryRecord[];
     const sourceRunIds = new Set<string>();
     for (const record of history) {
-        if (sourceRunIds.has(record.sourceRunId)) {throw new Error("invalid design taste profile history");}
+        if (sourceRunIds.has(record.sourceRunId)) {
+            throw new Error("invalid design taste profile history");
+        }
         sourceRunIds.add(record.sourceRunId);
     }
     for (const dimension of DESIGN_TASTE_DIMENSIONS) {
@@ -199,7 +305,9 @@ function parseProfile(value: unknown): DesignTasteProfile {
             const seen = new Set<string>();
             for (const aggregate of bucket[signal] as DesignTasteAggregate[]) {
                 const key = aggregate.value.toLocaleLowerCase("en-US");
-                if (seen.has(key)) {throw new Error(`invalid duplicate design taste aggregate: ${dimension}.${signal}`);}
+                if (seen.has(key)) {
+                    throw new Error(`invalid duplicate design taste aggregate: ${dimension}.${signal}`);
+                }
                 seen.add(key);
             }
         }
@@ -207,8 +315,16 @@ function parseProfile(value: unknown): DesignTasteProfile {
     return value as unknown as DesignTasteProfile;
 }
 
+/**
+ * 从指定路径读取并校验设计偏好档案
+ *
+ * @param target 档案文件路径
+ * @returns 已解析的档案，文件不存在时返回空值
+ */
 function readStoredProfile(target: string): DesignTasteProfile | null {
-    if (!existsSync(target)) {return null;}
+    if (!existsSync(target)) {
+        return null;
+    }
     let parsed: unknown;
     try {
         parsed = JSON.parse(readFileSync(target, "utf8"));
@@ -218,10 +334,24 @@ function readStoredProfile(target: string): DesignTasteProfile | null {
     return parseProfile(parsed);
 }
 
+/**
+ * 确认调用方提供的当前时间有效
+ *
+ * @param now 待检查的时间
+ */
 function assertNow(now: Date): void {
-    if (!Number.isFinite(now.getTime())) {throw new Error("invalid design taste timestamp");}
+    if (!Number.isFinite(now.getTime())) {
+        throw new Error("invalid design taste timestamp");
+    }
 }
 
+/**
+ * 计算偏好聚合记录的基础置信度与衰减后置信度
+ *
+ * @param aggregate 待计算的聚合记录
+ * @param now 计算衰减所用的当前时间
+ * @returns 基础置信度和有效置信度
+ */
 function confidence(aggregate: DesignTasteAggregate, now: Date): {
     baseConfidence: number;
     effectiveConfidence: number;
@@ -234,6 +364,13 @@ function confidence(aggregate: DesignTasteAggregate, now: Date): {
     };
 }
 
+/**
+ * 将持久化档案转换为附带当前置信度的读取视图
+ *
+ * @param profile 已读取的档案或空值
+ * @param now 计算置信度所用的当前时间
+ * @returns 可供调用方消费的设计偏好视图
+ */
 function toReadView(profile: DesignTasteProfile | null, now: Date): DesignTasteReadView {
     const dimensions = Object.fromEntries(DESIGN_TASTE_DIMENSIONS.map((dimension) => [
         dimension,
@@ -253,6 +390,12 @@ function toReadView(profile: DesignTasteProfile | null, now: Date): DesignTasteR
     };
 }
 
+/**
+ * 将证据转成与大小写和顺序无关的比较字符串
+ *
+ * @param value 待规范化比较的设计偏好证据
+ * @returns 可稳定比较的证据字符串
+ */
 function canonicalEvidence(value: DesignTasteEvidence): string {
     return JSON.stringify(Object.fromEntries(DESIGN_TASTE_DIMENSIONS.map((dimension) => [
         dimension,
@@ -263,6 +406,14 @@ function canonicalEvidence(value: DesignTasteEvidence): string {
     ])));
 }
 
+/**
+ * 将一项证据合并到聚合记录列表
+ *
+ * @param aggregates 待更新的聚合记录列表
+ * @param value 新增的证据值
+ * @param sourceRunId 证据来源的设计运行标识
+ * @param recordedAt 证据记录时间
+ */
 function addAggregate(
     aggregates: DesignTasteAggregate[],
     value: string,
@@ -280,10 +431,25 @@ function addAggregate(
     aggregates.push({value, evidenceCount: 1, lastSeenAt: recordedAt, lastSourceRunId: sourceRunId});
 }
 
+/**
+ * 生成项目设计偏好档案的存储路径
+ *
+ * @param stateRoot ParaX 状态根目录
+ * @param slug 项目标识
+ * @returns 项目设计偏好档案路径
+ */
 export function designTasteProfilePath(stateRoot: string, slug: string): string {
     return join(stateRoot, "projects", safeSegment(slug), "taste-profile.json");
 }
 
+/**
+ * 读取项目设计偏好档案并计算当前置信度
+ *
+ * @param stateRoot ParaX 状态根目录
+ * @param slug 项目标识
+ * @param now 计算置信度所用的当前时间
+ * @returns 项目的设计偏好读取视图
+ */
 export function readDesignTasteProfile(
     stateRoot: string,
     slug: string,
@@ -293,6 +459,12 @@ export function readDesignTasteProfile(
     return toReadView(readStoredProfile(designTasteProfilePath(stateRoot, slug)), now);
 }
 
+/**
+ * 将已批准设计运行的证据写入项目偏好档案
+ *
+ * @param options 状态目录、项目、设计运行、证据与可选时间
+ * @returns 更新后的档案、是否发生变更以及检测到的冲突
+ */
 export function recordApprovedDesignTaste(options: {
     stateRoot: string;
     slug: string;
@@ -305,12 +477,16 @@ export function recordApprovedDesignTaste(options: {
     assertNow(now);
     const recordedAt = now.toISOString();
     const session = readDesignSession(options.runDir);
-    if (session.status !== "approved") {throw new Error("design taste requires an approved design run");}
+    if (session.status !== "approved") {
+        throw new Error("design taste requires an approved design run");
+    }
     if (session.kind !== "consultation" && session.kind !== "shotgun") {
         throw new Error("design taste accepts only consultation or shotgun runs");
     }
     const sourceKind: DesignTasteHistoryRecord["sourceKind"] = session.kind;
-    if (session.slug !== safeSegment(options.slug)) {throw new Error("design taste run does not match the project slug");}
+    if (session.slug !== safeSegment(options.slug)) {
+        throw new Error("design taste run does not match the project slug");
+    }
     const approval = readDesignApproval(options.runDir);
     if (approval.runId !== session.runId || approval.kind !== session.kind) {
         throw new Error("design taste approval does not match the design run");

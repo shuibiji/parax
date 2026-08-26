@@ -1,9 +1,8 @@
 ---
 name: freeze
 description: |
-  Directory write-freeze. Sets a directory boundary; every later Write/Edit
-  outside it is hard-denied until /unfreeze. Fail-closed. Always active once set.
-  Use when asked to "freeze dir", "lock dir", "restrict writes", 冻结目录.
+  Restricts later Write and Edit operations to one directory until unfreeze removes
+  the boundary. Use to prevent out-of-scope file changes. Claude Code only.
 allowed-tools:
   - Bash
   - Read

@@ -1,15 +1,31 @@
+/**
+ * @fileoverview 解析并校验 CASE 场景关联的视觉目标标记
+ */
+
+/**
+ * CASE 场景关联的视觉目标
+ */
 export interface CaseVisualTarget {
     scenarioId: string;
     runId: string;
 }
 
+/**
+ * 视觉目标解析结果
+ */
 interface ParsedTargets {
     targets: CaseVisualTarget[];
     problems: string[];
 }
 
+// CASE 视觉目标的隐藏标记
 const TARGET_MARKER = /^\s*<!--\s*parax-visual-target:\s*([A-Za-z0-9][A-Za-z0-9._-]{0,127})\s*-->\s*$/;
 
+/**
+ * 解析 CASE 文本中的视觉目标
+ * @param text CASE 文本
+ * @returns 视觉目标和结构问题
+ */
 function parseTargets(text: string): ParsedTargets {
     const targets: CaseVisualTarget[] = [];
     const problems: string[] = [];
@@ -29,7 +45,9 @@ function parseTargets(text: string): ParsedTargets {
             }
             continue;
         }
-        if (fence !== null) {continue;}
+        if (fence !== null) {
+            continue;
+        }
 
         const heading = /^ {0,3}###\s+(S[1-9]\d*)\s*:/i.exec(line);
         if (heading) {
@@ -47,7 +65,9 @@ function parseTargets(text: string): ParsedTargets {
         }
 
         const marker = TARGET_MARKER.exec(line);
-        if (!marker) {continue;}
+        if (!marker) {
+            continue;
+        }
         const runId = marker[1]!;
         if (currentScenario === null) {
             problems.push(`Visual target marker appears outside a CASE scenario: ${runId}`);
@@ -55,7 +75,9 @@ function parseTargets(text: string): ParsedTargets {
         }
         currentMarkers += 1;
         if (currentMarkers > 1) {
-            if (currentMarkers === 2) {problems.push(`${currentScenario} contains more than one visual target marker`);}
+            if (currentMarkers === 2) {
+                problems.push(`${currentScenario} contains more than one visual target marker`);
+            }
             continue;
         }
         targets.push({scenarioId: currentScenario, runId});
@@ -63,15 +85,30 @@ function parseTargets(text: string): ParsedTargets {
     return {targets, problems};
 }
 
+/**
+ * 提取 CASE 文本中的视觉目标
+ * @param text CASE 文本
+ * @returns 视觉目标列表
+ */
 export function extractCaseVisualTargets(text: string): CaseVisualTarget[] {
     const parsed = parseTargets(text);
-    if (parsed.problems.length > 0) {throw new Error(parsed.problems.join("; "));}
+    if (parsed.problems.length > 0) {
+        throw new Error(parsed.problems.join("; "));
+    }
     return parsed.targets;
 }
 
+/**
+ * 校验 CASE 视觉目标与已批准运行记录的对应关系
+ * @param text CASE 文本
+ * @param approvedRunIds 已批准的运行编号
+ * @returns 视觉目标问题列表
+ */
 export function checkCaseVisualTargets(text: string, approvedRunIds?: readonly string[]): string[] {
     const parsed = parseTargets(text);
-    if (approvedRunIds === undefined) {return parsed.problems;}
+    if (approvedRunIds === undefined) {
+        return parsed.problems;
+    }
 
     const approved = new Set(approvedRunIds);
     const referenced = new Set<string>();
@@ -84,7 +121,9 @@ export function checkCaseVisualTargets(text: string, approvedRunIds?: readonly s
         }
     }
     for (const runId of approvedRunIds) {
-        if (!referenced.has(runId)) {problems.push(`Approved visual target has no CASE scenario: ${runId}`);}
+        if (!referenced.has(runId)) {
+            problems.push(`Approved visual target has no CASE scenario: ${runId}`);
+        }
     }
     return problems;
 }

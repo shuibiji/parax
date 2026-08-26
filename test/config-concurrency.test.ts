@@ -17,11 +17,13 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {pathToFileURL} from "node:url";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SOURCE = join(ROOT, "bin", "parax-config.ts");
 const SLUG_SOURCE = join(ROOT, "bin", "parax-slug.ts");
+const UI_LOCALE_SOURCE = join(ROOT, "lib", "ui-locale.ts");
 const LOCK_TIMEOUT_MS = 5_000;
 
 let sandbox = UNINITIALIZED_DIR;
@@ -61,6 +63,25 @@ function run(
     exitCode: p.exitCode,
     stdout: p.stdout.toString(),
     stderr: p.stderr.toString(),
+  };
+}
+
+function runBatch(changes: readonly Record<string, unknown>[]): RunResult {
+  const code = [
+    `import {applyConfigChanges} from ${JSON.stringify(pathToFileURL(SOURCE).href)};`,
+    `applyConfigChanges(${JSON.stringify(changes)});`,
+  ].join("\n");
+  const result = Bun.spawnSync([process.execPath, "-e", code], {
+    cwd: sandbox,
+    env: env(),
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: LOCK_TIMEOUT_MS + 3_000,
+  });
+  return {
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
   };
 }
 
@@ -183,6 +204,34 @@ describe("parax-config real CLI persistence", () => {
     expect(invalid.exitCode).toBe(1);
     expect(readFileSync(configFile, "utf8")).toBe(before);
   });
+  test("applies selected set and reset actions in one locked write", () => {
+    expect(run(["set", "explain_level", "terse"]).exitCode).toBe(0);
+    expect(run(["set", "update_check", "false"]).exitCode).toBe(0);
+
+    const result = runBatch([
+      {key: "auto_upgrade", label: "Automatic upgrades", action: "set", value: "true", previous: "false"},
+      {key: "update_check", label: "Update checks", action: "reset", previous: "false"},
+      {key: "tui_language", label: "Interface language", action: "set", value: "zh-CN", previous: "auto"},
+    ]);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(stored()).toEqual({
+      explain_level: "terse",
+      auto_upgrade: "true",
+      tui_language: "zh-CN",
+    });
+    expect(existsSync(lockDir)).toBe(false);
+  });
+
+  test("rejects an invalid batch before changing any stored value", () => {
+    expect(run(["set", "explain_level", "terse"]).exitCode).toBe(0);
+    const before = readFileSync(configFile, "utf8");
+    const result = runBatch([
+      {key: "auto_upgrade", label: "Automatic upgrades", action: "set", value: "true", previous: "false"},
+      {key: "unknown", label: "Unknown", action: "reset", previous: "false"},
+    ]);
+    expect(result.exitCode).not.toBe(0);
+    expect(readFileSync(configFile, "utf8")).toBe(before);
+  });
 });
 
 describe("parax-config real lock contention", () => {
@@ -213,9 +262,10 @@ describe("parax-config real lock contention", () => {
     }
   });
 
-  test("eight real writers preserve all eight independent settings", async () => {
+  test("nine real writers preserve all nine independent settings", async () => {
     const settings = [
       ["explain_level", "terse"],
+      ["tui_language", "en"],
       ["routing_declined", "true"],
       ["update_check", "false"],
       ["auto_upgrade", "true"],
@@ -281,25 +331,31 @@ describe("the contention guard bites when locking is removed", () => {
   test("a no-lock copy with a post-read barrier deterministically loses one update", async () => {
     const fixtureRoot = join(sandbox, "mutant-runtime");
     const fixtureBin = join(fixtureRoot, "bin");
+    const fixtureLib = join(fixtureRoot, "lib");
     mkdirSync(fixtureBin, {recursive: true});
+    mkdirSync(fixtureLib, {recursive: true});
     copyFileSync(SOURCE, join(fixtureBin, "parax-config.ts"));
     copyFileSync(SLUG_SOURCE, join(fixtureBin, "parax-slug.ts"));
+    copyFileSync(UI_LOCALE_SOURCE, join(fixtureLib, "ui-locale.ts"));
 
     const fixtureSource = join(fixtureBin, "parax-config.ts");
     const original = readFileSync(fixtureSource, "utf8");
-    const openAnchor = "      withConfigLock(() => {\n        const stored = loadStored();";
-    const closeAnchor = "        saveStored(stored);\n      });";
+    const openAnchor = "    case \"set\": {\n      withConfigLock(() => {\n        const stored = loadStored();";
+    const closeAnchor = "        saveStored(stored);\n      });\n      return 0;\n    }\n    case \"reset\": {";
     expect(original.split(openAnchor).length - 1, "lock mutation anchor is not unique").toBe(1);
     expect(original.split(closeAnchor).length - 1, "lock closing anchor is not unique").toBe(1);
 
-    const barrier = `      (() => {\n        const stored = loadStored();\n        const ready = process.env.PARAX_TEST_READY!;\n        const peerReady = process.env.PARAX_TEST_PEER_READY!;\n        writeFileSync(ready, "ready\\n");\n        while (!existsSync(peerReady)) Bun.sleepSync(5);`;
+    const barrier = `    case "set": {\n      (() => {\n        const stored = loadStored();\n        const ready = process.env.PARAX_TEST_READY!;\n        const peerReady = process.env.PARAX_TEST_PEER_READY!;\n        writeFileSync(ready, "ready\\n");\n        while (!existsSync(peerReady)) Bun.sleepSync(5);`;
     const mutated = original
       .replace(openAnchor, barrier)
-      .replace(closeAnchor, "        saveStored(stored);\n      })();");
+      .replace(
+        closeAnchor,
+        "        saveStored(stored);\n      })();\n      return 0;\n    }\n    case \"reset\": {",
+      );
     writeFileSync(fixtureSource, mutated);
     const onDisk = readFileSync(fixtureSource, "utf8");
     expect(onDisk).toContain("PARAX_TEST_PEER_READY");
-    expect(onDisk).not.toContain("      withConfigLock(() => {");
+    expect(onDisk).not.toContain(openAnchor);
 
     const readyA = join(sandbox, "mutant-a-ready");
     const readyB = join(sandbox, "mutant-b-ready");

@@ -1,4 +1,7 @@
 #!/usr/bin/env bun
+/**
+ * @fileoverview 管理设计运行、产物、审计与设计看板守护进程。
+ */
 import {randomBytes} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {homedir} from "node:os";
@@ -54,10 +57,12 @@ import {
 } from "../lib/design-taste.ts";
 import {writeFileAtomic} from "../lib/file-transaction.ts";
 
+// 设计 CLI 支持的子命令。
 export const DESIGN_SUBCOMMANDS = [
     "run", "image", "board", "system", "finalized", "audit", "taste", "daemon", "daemon-run",
 ] as const;
 
+// 已解析的设计 CLI 参数。
 type DesignArgs =
     | {cmd: "run"; action: "create" | "approve" | "list" | "show"}
     | {cmd: "image"; action: "import"}
@@ -69,13 +74,27 @@ type DesignArgs =
     | {cmd: "daemon"; action: "status" | "stop"; force: boolean}
     | {cmd: "daemon-run"; stateFile: string; runtimeVersion: string};
 
+// 设计 CLI 参数解析结果。
 export type DesignArgvResult = {ok: true; value: DesignArgs} | {ok: false; error: string};
 
+/**
+ * 读取指定旗标后的值
+ *
+ * @param argv 命令参数。
+ * @param name 旗标名。
+ * @returns 旗标值，不存在时返回空字符串。
+ */
 function flag(argv: readonly string[], name: string): string {
     const index = argv.indexOf(name);
     return index >= 0 ? argv[index + 1] ?? "" : "";
 }
 
+/**
+ * 解析设计 CLI 参数
+ *
+ * @param argv 命令参数。
+ * @returns 成功时返回结构化参数，失败时返回错误信息。
+ */
 export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
     const cmd = argv[0] ?? "";
     if (!(DESIGN_SUBCOMMANDS as readonly string[]).includes(cmd)) {
@@ -143,30 +162,67 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
     return {ok: true, value: {cmd: "daemon-run", stateFile, runtimeVersion}};
 }
 
+/**
+ * 返回设计状态根目录
+ *
+ * @returns 设计状态根目录。
+ */
 function stateRoot(): string {
     return process.env["PARAX_STATE_ROOT"]?.trim() || join(homedir(), ".parax");
 }
 
+/**
+ * 读取当前 ParaX 运行时版本
+ *
+ * @returns 运行时版本，无法读取时返回 unknown。
+ */
 function runtimeVersion(): string {
-    try { return readFileSync(join(import.meta.dir, "..", "VERSION"), "utf8").trim() || "unknown"; }
-    catch { return "unknown"; }
+    try {
+        return readFileSync(join(import.meta.dir, "..", "VERSION"), "utf8").trim() || "unknown";
+    } catch {
+        return "unknown";
+    }
 }
 
+/**
+ * 返回当前项目标识
+ *
+ * @returns 环境中指定或自动推导的项目标识。
+ */
 function slug(): string {
     return process.env["SLUG"]?.trim() || deriveSlug();
 }
 
+/**
+ * 读取必需的环境变量
+ *
+ * @param name 环境变量名。
+ * @returns 去除首尾空白后的值。
+ */
 function requiredEnv(name: string): string {
     const value = process.env[name]?.trim() ?? "";
-    if (!value) {throw new Error(`${name} is required`);}
+    if (!value) {
+        throw new Error(`${name} is required`);
+    }
     return value;
 }
 
+/**
+ * 读取可选的环境变量
+ *
+ * @param name 环境变量名。
+ * @returns 非空值，未设置时返回 null。
+ */
 function optionalEnv(name: string): string | null {
     const value = process.env[name]?.trim() ?? "";
     return value || null;
 }
 
+/**
+ * 读取并规范化必需的设计品味证据
+ *
+ * @returns 规范化后的设计品味证据。
+ */
 function requiredTasteEvidence(): DesignTasteEvidence {
     const raw = requiredEnv("DESIGN_TASTE_EVIDENCE");
     let parsed: unknown;
@@ -178,14 +234,29 @@ function requiredTasteEvidence(): DesignTasteEvidence {
     return normalizeDesignTasteEvidence(parsed);
 }
 
+/**
+ * 读取必需的正整数环境变量
+ *
+ * @param name 环境变量名。
+ * @returns 解析后的正整数。
+ */
 function requiredIntegerEnv(name: string): number {
     const value = requiredEnv(name);
-    if (!/^\d+$/.test(value)) {throw new Error(`${name} must be a positive integer`);}
+    if (!/^\d+$/.test(value)) {
+        throw new Error(`${name} must be a positive integer`);
+    }
     const parsed = Number(value);
-    if (!Number.isSafeInteger(parsed) || parsed < 1) {throw new Error(`${name} must be a positive integer`);}
+    if (!Number.isSafeInteger(parsed) || parsed < 1) {
+        throw new Error(`${name} must be a positive integer`);
+    }
     return parsed;
 }
 
+/**
+ * 获取设计看板能力令牌
+ *
+ * @returns 已提供或随机生成的能力令牌。
+ */
 function capabilityToken(): string {
     const supplied = process.env["DESIGN_CAPABILITY_TOKEN"]?.trim() ?? "";
     if (supplied && supplied.length < 16) {
@@ -194,6 +265,11 @@ function capabilityToken(): string {
     return supplied || randomBytes(24).toString("base64url");
 }
 
+/**
+ * 确保当前项目的设计守护进程正在运行
+ *
+ * @returns 设计守护进程连接信息。
+ */
 async function daemonForProject() {
     return ensureDesignDaemon({
         stateRoot: stateRoot(),
@@ -203,6 +279,12 @@ async function daemonForProject() {
     });
 }
 
+/**
+ * 分派设计 CLI 子命令
+ *
+ * @param argv 命令参数。
+ * @returns 进程退出码。
+ */
 async function dispatch(argv: readonly string[]): Promise<number> {
     const parsed = parseDesignArgv(argv);
     if (!parsed.ok) {
@@ -217,8 +299,12 @@ async function dispatch(argv: readonly string[]): Promise<number> {
     if (args.cmd === "run" && args.action === "show") {
         const runId = requiredEnv("DESIGN_RUN_ID");
         const matches = listDesignRuns(stateRoot(), slug()).filter((item) => item.session.runId === runId);
-        if (matches.length === 0) {throw new Error(`design run not found: ${runId}`);}
-        if (matches.length > 1) {throw new Error(`design run ID is ambiguous: ${runId}`);}
+        if (matches.length === 0) {
+            throw new Error(`design run not found: ${runId}`);
+        }
+        if (matches.length > 1) {
+            throw new Error(`design run ID is ambiguous: ${runId}`);
+        }
         process.stdout.write(`${JSON.stringify(matches[0])}\n`);
         return 0;
     }
@@ -319,9 +405,15 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             const plan = optionalEnv("DESIGN_AUDIT_COMPARE_PLAN");
             const mockup = optionalEnv("DESIGN_AUDIT_COMPARE_MOCKUP");
             const finalized = optionalEnv("DESIGN_AUDIT_COMPARE_FINALIZED");
-            if (plan) {compared.plan = plan;}
-            if (mockup) {compared.mockupRunId = mockup;}
-            if (finalized) {compared.finalizedRunId = finalized;}
+            if (plan) {
+                compared.plan = plan;
+            }
+            if (mockup) {
+                compared.mockupRunId = mockup;
+            }
+            if (finalized) {
+                compared.finalizedRunId = finalized;
+            }
             const created = createDesignAudit({
                 stateRoot: stateRoot(),
                 slug: slug(),
@@ -414,7 +506,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             : null;
         const label = requiredEnv("DESIGN_APPROVED_LABEL").toUpperCase();
         const variant = session.variants.find((item) => item.label === label);
-        if (!variant) {throw new Error(`approved variant ${label} is not part of this design run`);}
+        if (!variant) {
+            throw new Error(`approved variant ${label} is not part of this design run`);
+        }
         const approval = {
             runId: session.runId,
             revision: session.revision,
@@ -488,7 +582,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         process.stdout.write(`${await response.text()}\n`);
         return response.ok ? 0 : 1;
     }
-    if (args.cmd !== "daemon") {throw new Error("unreachable design command");}
+    if (args.cmd !== "daemon") {
+        throw new Error("unreachable design command");
+    }
     if (!state) {
         process.stdout.write('{"running":false}\n');
         return args.action === "status" ? 0 : 1;

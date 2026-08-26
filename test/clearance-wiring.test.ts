@@ -163,7 +163,8 @@ describe("真跑：台账写读一圈,尾巴与字段都在", () => {
 describe("清单命中率的闭环：写端、统计端、用端三处口径一致", () => {
     test("统计来源就是 review 落账的 checklists 对象,没有第二份数据", () => {
         const src = read("bin/parax-checklist-stats.ts");
-        expect(src).toMatch(/checklists 对象——写方是评审自己,没有独立的统计文件/);
+        expect(src).toContain("const checklists = (raw as {checklists?: unknown}).checklists;");
+        expect(src).not.toMatch(/writeFileSync|appendFileSync|appendJsonl/);
     });
 
     test("review 拿统计做自适应闸,判据是 0 命中 + 10 次以上", () => {

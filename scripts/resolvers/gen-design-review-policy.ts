@@ -1,3 +1,15 @@
+/**
+ * @fileoverview 构建运行页面的设计评审和视觉对比规则
+ */
+
+import {genBrowserCapabilityProbe} from "./gen-browser-capability-probe.ts";
+
+/**
+ * 生成 Design Review 阶段的浏览器评审规则
+ *
+ * 由 design-review Skill 在检查运行页面时消费
+ * @returns 页面模式浏览器证据视觉对比和台账写入规则
+ */
 export function genDesignReviewPolicy(): string {
     return `## Running-page Review Policy
 
@@ -23,6 +35,8 @@ Choose one explicit mode:
 
 Fix mode requires a clean worktree before source edits. Report-only mode never edits source. A mode
 choice never authorizes credentials, secret-bearing URLs, or destructive browser actions.
+
+${genBrowserCapabilityProbe()}
 
 Create one audit before browser work. When the selected Plan carries approved mockups, set
 \`DESIGN_AUDIT_COMPARE_MOCKUP\` to one exact approved run ID as the audit's comparison-required

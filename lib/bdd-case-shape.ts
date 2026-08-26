@@ -1,84 +1,125 @@
 /**
- * @fileoverview Validate the machine shape shared by /bdd, /plan-case, and its consumers.
+ * @fileoverview 校验 BDD 和 Plan Case 共用的 CASE 机器结构
  */
 
-/** One machine-shape violation found in a case artifact. */
+/**
+ * CASE 产物中的机器结构问题
+ */
 export interface CaseShapeProblem {
-    /** Scenario heading for a block-local violation, or null for a file-level violation. */
+    // 场景内问题的标题或文件级问题的空值
     block: string | null;
-    /** Human-readable explanation of the violated shape rule. */
+    // 违反结构规则的说明
     problem: string;
 }
 
+/**
+ * CASE 场景块
+ */
 interface Block {
     title: string;
     body: string;
 }
 
-/** Marks lines inside Markdown fences or Gherkin doc strings as non-structural. */
+/**
+ * 标记 Markdown 围栏和 Gherkin 文档字符串内的非结构行
+ * @param lines CASE 文本行
+ * @returns 每行是否忽略结构解析
+ */
 function inertLines(lines: readonly string[]): boolean[] {
     const inert: boolean[] = [];
     let fence: {char: string; len: number} | null = null;
-    let doc = false;
+    let inDocString = false;
     for (const line of lines) {
-        const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-        const isDocDelim = /^\s*"""\s*$/.test(line);
-        if (f && !doc) {
-            const char = f[1]![0]!;
-            const len = f[1]!.length;
-            if (fence === null) { fence = {char, len}; inert.push(true); continue; }
-            if (char === fence.char && len >= fence.len && f[2]!.trim() === "") {
+        const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        const isDocDelimiter = /^\s*"""\s*$/.test(line);
+        if (fenceMatch && !inDocString) {
+            const char = fenceMatch[1]![0]!;
+            const len = fenceMatch[1]!.length;
+            if (fence === null) {
+                fence = {char, len};
+                inert.push(true);
+                continue;
+            }
+            if (char === fence.char && len >= fence.len && fenceMatch[2]!.trim() === "") {
                 fence = null;
                 inert.push(true);
                 continue;
             }
         }
-        if (isDocDelim && fence === null) { doc = !doc; inert.push(true); continue; }
-        inert.push(fence !== null || doc);
+        if (isDocDelimiter && fence === null) {
+            inDocString = !inDocString;
+            inert.push(true);
+            continue;
+        }
+        inert.push(fence !== null || inDocString);
     }
     return inert;
 }
 
-/** Extracts top-level `###` scenario blocks without parsing inert regions as structure. */
+/**
+ * 提取顶层 CASE 场景块
+ * @param text CASE 文本
+ * @returns 场景块列表
+ */
 function blocks(text: string): Block[] {
     const lines = text.split("\n");
     const inert = inertLines(lines);
-    const out: Block[] = [];
+    const parsedBlocks: Block[] = [];
     let current: Block | null = null;
     for (const [index, line] of lines.entries()) {
         if (inert[index]) {
-            if (current) { current.body += `${line}\n`; }
+            if (current) {
+                current.body += `${line}\n`;
+            }
             continue;
         }
         if (/^ {0,3}### /.test(line)) {
-            if (current) { out.push(current); }
+            if (current) {
+                parsedBlocks.push(current);
+            }
             current = {title: line.trim(), body: ""};
             continue;
         }
         if (/^ {0,3}##(?:[ \t]|$)/.test(line) && !/^ {0,3}###/.test(line)) {
-            if (current) { out.push(current); current = null; }
+            if (current) {
+                parsedBlocks.push(current);
+                current = null;
+            }
             continue;
         }
-        if (current) { current.body += `${line}\n`; }
+        if (current) {
+            current.body += `${line}\n`;
+        }
     }
-    if (current) { out.push(current); }
-    return out;
+    if (current) {
+        parsedBlocks.push(current);
+    }
+    return parsedBlocks;
 }
 
-/** Validates the fixed Markdown structure shared by BDD case producers and consumers. */
+/**
+ * 校验 CASE 生产方和消费方共用的 Markdown 结构
+ * @param text CASE 文本
+ * @returns 结构问题列表
+ */
 export function checkCaseShape(text: string): CaseShapeProblem[] {
     const problems: CaseShapeProblem[] = [];
     const lines = text.split("\n");
     const inert = inertLines(lines);
     const groups: string[] = [];
     for (const [index, line] of lines.entries()) {
-        if (inert[index]) { continue; }
+        if (inert[index]) {
+            continue;
+        }
         if (/^ {0,3}##(?:[ \t]|$)/.test(line) && !/^ {0,3}###/.test(line)) {
             groups.push(line.trim());
         }
     }
     for (const group of groups) {
-        problems.push({block: null, problem: `Unexpected \`##\` group; the case contract requires a flat sequence: ${group}`});
+        problems.push({
+            block: null,
+            problem: `Unexpected \`##\` group; the case contract requires a flat sequence: ${group}`,
+        });
     }
 
     const parsed = blocks(text);
@@ -91,7 +132,9 @@ export function checkCaseShape(text: string): CaseShapeProblem[] {
         const inertBody = inertLines(bodyLines);
         const sequence: string[] = [];
         for (const [index, line] of bodyLines.entries()) {
-            if (inertBody[index]) { continue; }
+            if (inertBody[index]) {
+                continue;
+            }
             const match = /^\s*(?:\*\*)?(Given|When|Then)\b/i.exec(line);
             if (match) {
                 sequence.push(match[1]![0]!.toUpperCase() + match[1]!.slice(1).toLowerCase());
@@ -107,11 +150,17 @@ export function checkCaseShape(text: string): CaseShapeProblem[] {
         let backtracked = false;
         for (const key of sequence) {
             const current = rank[key]!;
-            if (current < worst) { backtracked = true; break; }
+            if (current < worst) {
+                backtracked = true;
+                break;
+            }
             worst = Math.max(worst, current);
         }
         if (backtracked) {
-            problems.push({block: block.title, problem: `Given / When / Then out of order: ${sequence.join(" → ")}`});
+            problems.push({
+                block: block.title,
+                problem: `Given / When / Then out of order: ${sequence.join(" → ")}`,
+            });
         }
     }
     return problems;

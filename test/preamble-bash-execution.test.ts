@@ -181,7 +181,7 @@ describe("升级检测不许拿别人的同名包当新版本", () => {
         // 这里守的是源码里那一步没被绕过(返回值也不再是空串:空串把"问不到"和
         // "不是同一个包"混成一档,现在分成 failed / identity-mismatch 两种)。
         expect(src, "身份不符时没有当场返回,还会继续拿版本号").toMatch(
-            /gotDesc !== wantDesc\) \{return \{kind: "identity-mismatch"\};\}/,
+            /gotDesc !== wantDesc\) \{\s*return \{kind: "identity-mismatch"\};\s*\}/,
         );
     });
 

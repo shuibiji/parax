@@ -1,11 +1,8 @@
 /**
- * @fileoverview 给会跨多轮、可能中断的业务流程一个轻量恢复入口。
- *
- * tier 表示公共前言多少，不表示流程一定需要恢复；所以这里单独登记长流程。
- * Context Recovery 只在新会话/压缩后上下文不清楚时找最新 checkpoint，发现后提示
- * `/context-restore`，绝不自动读成指令、切分支或继续原 skill。
+ * @fileoverview 构建可恢复流程的上下文恢复提示
  */
 
+// 支持上下文恢复提示的 Skills
 export const CONTEXT_RECOVERABLE_SKILLS = [
     "autoplan",
     "implement",
@@ -17,12 +14,26 @@ export const CONTEXT_RECOVERABLE_SKILLS = [
     "ship",
 ] as const;
 
+// 支持上下文恢复提示的 Skill 集合
 const RECOVERABLE = new Set<string>(CONTEXT_RECOVERABLE_SKILLS);
 
+/**
+ * 判断 Skill 是否支持上下文恢复提示
+ * @param skillName Skill 名称
+ * @returns Skill 是否支持上下文恢复提示
+ */
 export function isContextRecoverable(skillName: string): boolean {
     return RECOVERABLE.has(skillName);
 }
 
+/**
+ * 生成第二层前言的上下文恢复提示
+ *
+ * 由 autoplan implement plan plan-case plan-eng-review plan-review review 和 ship Skills 消费
+ * @param skillName 当前 Skill 名称
+ * @param runtimeRootVar ParaX 运行时根目录表达式
+ * @returns 上下文恢复提示或空字符串
+ */
 export function genContextRecovery(skillName: string, runtimeRootVar: string): string {
     if (!isContextRecoverable(skillName)) {
         return "";

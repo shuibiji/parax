@@ -1,33 +1,12 @@
 /**
- * @fileoverview 前置产物提议段(注入文本)。
+ * @fileoverview 构建缺少计划时的前置 Skill 提议规则
+ */
+
+/**
+ * 生成计划消费阶段的前置 Skill 提议规则
  *
- * autoplan / plan-review / plan-eng-review / plan-case 四个 skill 的
- * 工作对象就是本分支的 plan.md——审的是这份计划,或给它写验收用例;
- * 没有计划,它们就没活可干。用户忘了先跑 /plan 就唤它们时,这段文字
- * 不让 skill 冷冰冰报错退出,而是给一个台阶。
- *
- * 台阶的流程:
- * 1. 上文的计划定位段找不到计划时(那边的"0 行"分支写明跳来本段),
- *    弹窗给两个选择:A)就地照 plan/SKILL.md 跑一遍 /plan,产出计划后
- *    回到定位检查,接着干原来的活;B)先停,用户自己建好计划再来。
- * 2. 选 B(拒绝提议)→ 干净退出;同一会话不再第二次提议,之后再遇到
- *    没计划就直接停。选 A 后用户中途放弃(没产出计划)→ 也停下,
- *    没有计划它们就没活可干。
- * 3. spawned 会话选 B,并显式声明压过 preamble 的提问失败兜底——那条兜底
- *    只在提问工具不可用/调用失败时才生效,一旦生效会自动选推荐项(这里是 A),
- *    等于把没人看着的子会话推进 /plan 的交互提问。headless 照 preamble 的
- *    BLOCKED 规则停下,但最终响应仍要正面告诉用户先跑 /plan 再回来。
- *
- * 消费方(模板写 {{BENEFITS_FROM}},构建时替换成本函数返回的提议段):
- * - autoplan / plan-review / plan-eng-review / plan-case — 都排在定位段
- *   之后;autoplan 内联跑两个子评审时,会让它们跳过各自的这一段
- *   (计划 autoplan 已经定位过,不必再提议)
- * - implement / review — 不带:implement 没计划时有自己的分叉弹窗
- *   (停下,还是 standalone 直接建);review 没计划时由定位段打一行
- *   说明后按 standalone 审——都用不着这个提议
- *
- * token 名 BENEFITS_FROM 读作"本 skill 受益于哪个前置技能"——
- * 这段提议的正是去补跑那个前置(/plan)。
+ * 由 autoplan plan-review plan-eng-review 和 plan-case Skills 在找不到计划时消费
+ * @returns 内联运行 Plan 或停止当前流程的提议规则
  */
 export function genBenefitsFrom(): string {
     return `## Prerequisite Skill Offer

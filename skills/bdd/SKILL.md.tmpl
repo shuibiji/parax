@@ -1,10 +1,8 @@
 ---
 name: bdd
 description: |
-  BDD scenario rules: how to write good Gherkin (Given/When/Then) as living
-  documentation. A reference rule-set read on demand by plan-case during scenario
-  generation, or consulted directly. Available in any code-writing context.
-  Use when asked about "BDD rules", "Gherkin scenario quality", "scenario anti-patterns".
+  Defines the Given/When/Then rules for clear, testable behavior scenarios. Use as a
+  Gherkin quality reference; plan-case applies these rules to an existing Plan.
 allowed-tools:
   - Read
 triggers:

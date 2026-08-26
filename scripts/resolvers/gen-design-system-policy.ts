@@ -1,12 +1,30 @@
+/**
+ * @fileoverview 构建设计系统产物的读写规则
+ */
+
+// 设计系统规则的使用模式
 export type DesignSystemPolicyMode = "consultation" | "plan-review" | "consumer" | "review";
 
+/**
+ * 生成设计阶段的设计系统产物规则
+ *
+ * 由 design-consultation design-html design-review design-shotgun plan-design-review 和 review Skills 消费
+ * @param rawMode 设计系统规则的使用模式
+ * @returns 当前模式对应的设计系统产物规则
+ */
 export function genDesignSystemPolicy(rawMode?: string): string {
-    if (rawMode !== "consultation" && rawMode !== "plan-review" && rawMode !== "consumer" && rawMode !== "review") {
+    if (
+        rawMode !== "consultation"
+        && rawMode !== "plan-review"
+        && rawMode !== "consumer"
+        && rawMode !== "review"
+    ) {
         throw new Error(`DESIGN_SYSTEM_POLICY requires consultation, plan-review, consumer, or review — got ${rawMode ?? "(none)"}`);
     }
     const mode: DesignSystemPolicyMode = rawMode;
-    const writePolicy = mode === "consultation"
-        ? `In root mode, stage the complete canonical system and write it only after the user approves
+    let writePolicy: string;
+    if (mode === "consultation") {
+        writePolicy = `In root mode, stage the complete canonical system and write it only after the user approves
 the exact consultation run:
 
 \`\`\`bash
@@ -22,13 +40,15 @@ then update only the frozen Plan through:
 \`\`\`bash
 bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts design-proposal-replace "$PLAN_FILE" "<staged-design-system.md>"
 bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts design-direction-replace "$PLAN_FILE" "<staged-direction.md>"
-\`\`\``
-        : mode === "review"
-            ? `A review may stage a proposed system update, but it must not overwrite \`DESIGN.md\`.
+\`\`\``;
+    } else if (mode === "review") {
+        writePolicy = `A review may stage a proposed system update, but it must not overwrite \`DESIGN.md\`.
 Show the exact diff, obtain approval, and apply it only with \`parax-design.ts system write\` bound
 to an approved consultation or plan-review run. If no such approval exists, leave the proposal in
-the review report.`
-            : `This workflow is a consumer. Do not create or overwrite root \`DESIGN.md\`.`;
+the review report.`;
+    } else {
+        writePolicy = `This workflow is a consumer. Do not create or overwrite root \`DESIGN.md\`.`;
+    }
 
     return `## Design System Artifact Policy
 

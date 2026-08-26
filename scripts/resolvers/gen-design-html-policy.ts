@@ -1,3 +1,15 @@
+/**
+ * @fileoverview 构建设计原型来源验证和交付规则
+ */
+
+import {genBrowserCapabilityProbe} from "./gen-browser-capability-probe.ts";
+
+/**
+ * 生成 Design HTML 阶段的原型构建规则
+ *
+ * 由 design-html Skill 在选择输入来源和生成原型时消费
+ * @returns 原型来源构建验证和交付规则
+ */
 export function genDesignHtmlPolicy(): string {
     return `## HTML Prototype Policy
 
@@ -18,6 +30,8 @@ read its metadata before creating a new run:
 DESIGN_RUN_DIR="<exact-finalized-run-dir>" \\
 bun \${PARAX_ROOT}/bin/parax-design.ts finalized read
 \`\`\`
+
+${genBrowserCapabilityProbe()}
 
 Create one page per run:
 

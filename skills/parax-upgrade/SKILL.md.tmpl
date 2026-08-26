@@ -1,9 +1,8 @@
 ---
 name: parax-upgrade
 description: |
-  Upgrade parax to the latest version via npm. Detects new releases,
-  runs the upgrade, and shows what's new. Use when asked to "upgrade parax",
-  "update parax", or "get latest version".
+  Upgrades ParaX while preserving its recorded global npm, npx, or Git installation
+  mode. Use to update ParaX itself; it does not release or upgrade the current project.
 triggers:
   - upgrade parax
   - update parax

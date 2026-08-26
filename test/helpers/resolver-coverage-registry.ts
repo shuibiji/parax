@@ -69,6 +69,12 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         upstream: "compared",
     },
     {
+        file: "scripts/resolvers/gen-browser-capability-probe.ts",
+        exports: ["genBrowserCapabilityProbe"],
+        guards: ["test/browser-capability-policy.test.ts"],
+        upstream: "parax-unique",
+    },
+    {
         file: "scripts/resolvers/gen-benefits-from.ts", exports: ["genBenefitsFrom"],
         guards: ["test/resolver-sections-contract.test.ts"],
         upstream: "compared",
@@ -144,6 +150,12 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         file: "scripts/resolvers/gen-plan-falsification-gate.ts",
         exports: ["genPlanFalsificationGate", "genPlanGateUnavailable"],
         guards: ["test/codex-agent-generation.test.ts"],
+        upstream: "compared",
+    },
+    {
+        file: "scripts/resolvers/gen-planning-voice-protocol.ts",
+        exports: ["genPlanningVoicePreflight", "genPlanningVoicePass"],
+        guards: ["test/autoplan-dual-voice-checks.test.ts", "test/plan-case-voice-rules.test.ts"],
         upstream: "compared",
     },
     {

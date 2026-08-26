@@ -1,12 +1,10 @@
 /**
- * @fileoverview Claude Code 宿主配置。
- *
- * npm 包由显式 setup 建立 ~/.parax/runtime，并把 collision-safe 的 parax-* 技能
- * 注册到个人 skills 目录。模板保留宿主中立的 ${PARAX_ROOT}；安装器把 Claude
- * canonical skill 固化到实际运行时根，不依赖官方插件环境变量。
+ * @fileoverview 定义 Claude Code 宿主配置
  */
+
 import type {HostConfig} from "../scripts/host-config.ts";
 
+// Claude Code 宿主配置
 const claude: HostConfig = {
     name: "claude",
     displayName: "Claude Code",
@@ -34,7 +32,7 @@ const claude: HostConfig = {
     suppressedResolvers: [],
 
     runtimeRoot: {
-        globalSymlinks: ["assets", "bin", "docs", "hosts", "lib", "scripts", "skills", "package.json"],
+        globalSymlinks: ["assets", "bin", "docs", "hosts", "lib", "locales", "scripts", "skills", "package.json"],
     },
 
     install: {

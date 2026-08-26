@@ -1,27 +1,17 @@
 /**
- * @fileoverview 分段机制:大技能把散文重的步骤拆进 <skill>/sections/<id>.md,跑到哪步才读哪段。
- *
- * 同一份模板要出给不同宿主,所以这两个占位符是宿主感知的:
- *  - 在 claude 上:{{SECTION:id}} 换成一段"STOP,先 Read 分段文件再做这步"的指针,
- *    分段文件本身由构建器单独渲染(sections/<id>.md.tmpl → <id>.md);
- *  - 在其他宿主上:{{SECTION:id}} 直接把分段模板的内容内联进主文件(保持单体,
- *    没有分段文件路径问题)。内联进来的文本可以带自己的 {{占位符}},构建器的
- *    多趟解析会继续展开。
- *
- * {{SECTION_INDEX:skill}} 在 claude 上渲染"什么情况读哪段"的索引表,数据来自
- * sections/manifest.json(id/文件名/标题/触发时机的唯一登记处;被动登记——
- * 什么时候读哪段由主文件的散文决定,manifest 不做机器判定);其他宿主上是空串
- * (全内联了,索引就是噪音)。
- *
- * 消费方:scripts/gen-skill-docs.ts(构建时查表)。哪些技能分段,以
- * skills/<skill>/sections/manifest.json 的存在为准,这里不留名单。
+ * @fileoverview 构建宿主感知的按需 Skill 分段和索引
  */
+
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import type {BuildContext} from "./index.ts";
 
+// Skill 模板根目录
 const SKILLS_DIR = join(import.meta.dir, "..", "..", "skills");
 
+/**
+ * 单个按需分段的登记项
+ */
 interface SectionEntry {
     id: string;
     file: string;
@@ -29,13 +19,22 @@ interface SectionEntry {
     trigger: string;
 }
 
+/**
+ * 单个 Skill 的分段清单
+ */
 interface SectionManifest {
     skill: string;
     sections: SectionEntry[];
 }
 
+// 分段清单中禁止出现的机器判定字段
 const FORBIDDEN_MANIFEST_KEYS = ["applies_when", "required_for"] as const;
 
+/**
+ * 读取并校验 Skill 分段清单
+ * @param skill Skill 名称
+ * @returns 已校验的分段清单
+ */
 function loadManifest(skill: string): SectionManifest {
     const p = join(SKILLS_DIR, skill, "sections", "manifest.json");
     let raw: string;
@@ -99,15 +98,30 @@ function loadManifest(skill: string): SectionManifest {
     return {skill, sections};
 }
 
+/**
+ * 按编号读取 Skill 分段登记项
+ * @param skill Skill 名称
+ * @param id 分段编号
+ * @returns 分段登记项
+ */
 function findSection(skill: string, id: string): SectionEntry {
-    const entry = loadManifest(skill).sections.find((s) => s.id === id);
+    const entry = loadManifest(skill).sections.find((section) => section.id === id);
     if (!entry) {
         throw new Error(`{{SECTION:${id}}} — no section "${id}" in ${skill}/sections/manifest.json`);
     }
     return entry;
 }
 
-/** {{SECTION:id}} — claude 出指针,其他宿主内联分段模板内容。 */
+/**
+ * 生成构建阶段的按需 Skill 分段
+ *
+ * 由 design-consultation design-html design-review design-shotgun plan plan-design-review
+ * plan-eng-review plan-review qa qa-only 和 ship Skills 消费
+ * Claude 产物生成读取指针其他宿主内联完整分段模板
+ * @param ctx 构建上下文
+ * @param id 分段编号
+ * @returns 分段读取指针或内联正文
+ */
 export function genSection(ctx: BuildContext, id?: string): string {
     if (!id) {
         throw new Error(`{{SECTION:id}} in skill "${ctx.skillName}" requires a section id`);
@@ -122,12 +136,21 @@ export function genSection(ctx: BuildContext, id?: string): string {
         ].join("\n");
     }
 
-    // 非 claude 宿主:内联分段模板原文(保持单体);内层 {{占位符}} 交给多趟解析继续展开。
-    const tmplPath = join(SKILLS_DIR, ctx.skillName, "sections", `${entry.file}.tmpl`);
-    return readFileSync(tmplPath, "utf8").trimEnd();
+    // 非 Claude 宿主内联模板后继续解析内部占位符
+    const templatePath = join(SKILLS_DIR, ctx.skillName, "sections", `${entry.file}.tmpl`);
+    return readFileSync(templatePath, "utf8").trimEnd();
 }
 
-/** {{SECTION_INDEX:skill}} — claude 出"情况→分段"索引表,其他宿主空串。 */
+/**
+ * 生成构建阶段的按需 Skill 分段索引
+ *
+ * 由 design-consultation design-html design-review design-shotgun plan plan-design-review
+ * plan-eng-review plan-review qa qa-only 和 ship Skills 消费
+ * Claude 产物生成清单索引其他宿主返回空字符串
+ * @param ctx 构建上下文
+ * @param skillArg 可选 Skill 名称
+ * @returns 分段索引或空字符串
+ */
 export function genSectionIndex(ctx: BuildContext, skillArg?: string): string {
     if ((ctx.hostName ?? "claude") !== "claude") {
         return "";
@@ -142,8 +165,8 @@ export function genSectionIndex(ctx: BuildContext, skillArg?: string): string {
         "| When | Read this section |",
         "|------|-------------------|",
     ];
-    for (const s of manifest.sections) {
-        lines.push(`| ${s.trigger} | \`sections/${s.file}\` |`);
+    for (const section of manifest.sections) {
+        lines.push(`| ${section.trigger} | \`sections/${section.file}\` |`);
     }
     return lines.join("\n");
 }

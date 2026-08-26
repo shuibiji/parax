@@ -1,9 +1,8 @@
 ---
 name: unfreeze
 description: |
-  Lift the directory freeze set by /freeze. Deletes the state file; takes effect
-  immediately. Idempotent (no active freeze = no-op).
-  Use when asked to "unfreeze", "unlock dir", 解冻, 取消冻结.
+  Removes the directory boundary created by freeze and takes effect immediately.
+  It is safe to run when no freeze is active. Claude Code only.
 allowed-tools:
   - Bash
   - Read

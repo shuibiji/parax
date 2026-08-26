@@ -1,16 +1,19 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 从 Codex rollout JSONL 会话中补录问题与用户回答。
- * 优先读取 <parax-qid:...> 稳定编号；没有标记时用决策题面和选项生成 hash 编号。
+ * @fileoverview 从 Codex 会话补录问题与用户回答
  */
 import {createHash} from "node:crypto";
 import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
 import {homedir} from "node:os";
 import {basename, join} from "node:path";
 
+// 问题日志写入脚本
 const QUESTION_LOG_BIN = join(import.meta.dir, "parax-question-log.ts");
+// 稳定问题编号标记
 const MARKER = /<parax-qid:([a-z0-9-]{1,64})>/i;
+// 问题事件编号标记
 const EVENT_MARKER = /<parax-qevent:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})>/i;
+// 决策题标题格式
 const DECISION_HEADER = /^D\d+(?:\.(?:\d+|final|revise-[a-z0-9-]+))?\s*[—-]\s*(.+?)$/m;
 
 type ImportMode =
@@ -19,10 +22,19 @@ type ImportMode =
     | {mode: "since"; sinceMs: number}
     | {mode: "help"};
 
+/**
+ * 描述 Codex 会话导入参数的解析结果
+ */
 export type CodexSessionImportArgvResult =
     | {ok: true; value: ImportMode}
     | {ok: false; error: string};
 
+/**
+ * 解析 Codex 会话导入命令的完整参数
+ *
+ * @param argv 命令行参数
+ * @returns 解析后的导入模式或错误
+ */
 export function parseCodexSessionImportArgv(argv: readonly string[]): CodexSessionImportArgvResult {
     if (argv.length === 0) {
         return {ok: true, value: {mode: "latest"}};
@@ -51,6 +63,7 @@ export function parseCodexSessionImportArgv(argv: readonly string[]): CodexSessi
     return {ok: true, value: {mode: "explicit", path: first!}};
 }
 
+// 命令行帮助文本
 const HELP = `Usage:
   parax-codex-session-import.ts                   latest Codex session
   parax-codex-session-import.ts <rollout.jsonl>   one session file
@@ -62,17 +75,34 @@ type SessionEvent = {event: JsonRecord; index: number};
 type ImportRecord = JsonRecord & {source: string; tool_use_id: string};
 type ImportCounts = {imported: number; deduped: number; failed: number};
 
+/**
+ * 将未知值收窄为普通 JSON 对象
+ *
+ * @param value 待检查的值
+ * @returns 普通对象；值不符合要求时返回 null
+ */
 function record(value: unknown): JsonRecord | null {
     return typeof value === "object" && value !== null && !Array.isArray(value)
         ? value as JsonRecord
         : null;
 }
 
+/**
+ * 递归收集会话目录中的 rollout 文件
+ *
+ * @param root 会话目录根路径
+ * @returns 匹配的 JSONL 文件路径
+ */
 function rolloutFiles(root: string): string[] {
     if (!existsSync(root)) {
         return [];
     }
     const found: string[] = [];
+    /**
+     * 遍历一个会话子目录
+     *
+     * @param dir 待遍历目录
+     */
     const walk = (dir: string): void => {
         for (const entry of readdirSync(dir, {withFileTypes: true})) {
             const path = join(dir, entry.name);
@@ -87,6 +117,13 @@ function rolloutFiles(root: string): string[] {
     return found;
 }
 
+/**
+ * 按导入模式选择待处理的会话文件
+ *
+ * @param mode 导入模式
+ * @param root 会话目录根路径
+ * @returns 文件列表以及可选的选择错误
+ */
 function sessionFiles(mode: ImportMode, root: string): {files: string[]; error?: string} {
     if (mode.mode === "explicit") {
         if (!existsSync(mode.path) || !statSync(mode.path).isFile()) {
@@ -106,6 +143,12 @@ function sessionFiles(mode: ImportMode, root: string): {files: string[]; error?:
     return {files: files.filter((file) => file.mtimeMs > mode.sinceMs).map((file) => file.path)};
 }
 
+/**
+ * 解析单个 rollout JSONL 会话
+ *
+ * @param path 会话文件路径
+ * @returns 会话元数据和按原始行号记录的事件流
+ */
 function parseSession(path: string): {meta: JsonRecord | null; stream: SessionEvent[]} {
     const stream: SessionEvent[] = [];
     let meta: JsonRecord | null = null;
@@ -122,12 +165,18 @@ function parseSession(path: string): {meta: JsonRecord | null; stream: SessionEv
                 stream.push({event, index});
             }
         } catch {
-            // Malformed JSONL rows are unrelated to question recovery and are skipped.
+            // 跳过与问题恢复无关的损坏记录
         }
     }
     return {meta, stream};
 }
 
+/**
+ * 提取代理消息文本
+ *
+ * @param event 会话事件
+ * @returns 代理消息文本；事件类型不匹配时返回 null
+ */
 function agentText(event: JsonRecord): string | null {
     const payload = record(event.payload);
     return event.type === "event_msg" && payload?.type === "agent_message" && typeof payload.message === "string"
@@ -135,6 +184,12 @@ function agentText(event: JsonRecord): string | null {
         : null;
 }
 
+/**
+ * 提取并清理用户消息文本
+ *
+ * @param event 会话事件
+ * @returns 用户消息文本；事件类型不匹配时返回 null
+ */
 function userText(event: JsonRecord): string | null {
     const payload = record(event.payload);
     return event.type === "event_msg" && payload?.type === "user_message" && typeof payload.message === "string"
@@ -142,6 +197,12 @@ function userText(event: JsonRecord): string | null {
         : null;
 }
 
+/**
+ * 从决策题面提取可选项
+ *
+ * @param text 决策题文本
+ * @returns 选项字母、标签和推荐标记
+ */
 function optionsFrom(text: string): Array<{letter: string; label: string; recommended: boolean}> {
     return [...text.matchAll(/^([A-Z])\)\s+(.+?)\s*$/gm)].map((match) => {
         const raw = match[2]!.trim();
@@ -154,6 +215,13 @@ function optionsFrom(text: string): Array<{letter: string; label: string; recomm
     });
 }
 
+/**
+ * 将用户回答映射为选项标签
+ *
+ * @param answer 用户回答
+ * @param options 可选项
+ * @returns 截断后的选项标签或回答文本
+ */
 function selectedOption(answer: string, options: Array<{letter: string; label: string}>): string {
     const letter = /^\s*([A-Z])\b/i.exec(answer)?.[1]?.toUpperCase();
     if (letter) {
@@ -165,6 +233,13 @@ function selectedOption(answer: string, options: Array<{letter: string; label: s
     return (selected?.label ?? answer).slice(0, 64);
 }
 
+/**
+ * 从事件流配对决策题与后续用户回答
+ *
+ * @param stream 会话事件流
+ * @param sessionId 会话编号
+ * @returns 可写入问题日志的记录
+ */
 function questionRecords(stream: SessionEvent[], sessionId: string): ImportRecord[] {
     const questions: ImportRecord[] = [];
     for (let position = 0; position < stream.length; position++) {
@@ -227,6 +302,12 @@ function questionRecords(stream: SessionEvent[], sessionId: string): ImportRecor
     return questions;
 }
 
+/**
+ * 导入单个会话中的问题记录
+ *
+ * @param path 会话文件路径
+ * @returns 导入、去重和失败数量
+ */
 function importSession(path: string): ImportCounts {
     let parsed: ReturnType<typeof parseSession>;
     try {
@@ -265,6 +346,11 @@ function importSession(path: string): ImportCounts {
     return counts;
 }
 
+/**
+ * 执行会话选择、导入与结果汇总
+ *
+ * @returns 进程退出码
+ */
 function main(): number {
     const parsed = parseCodexSessionImportArgv(process.argv.slice(2));
     if (!parsed.ok) {

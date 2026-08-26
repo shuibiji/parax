@@ -9,34 +9,34 @@ Conventions:
 
 ## Skills
 
-- [/autoplan](skills/autoplan/SKILL.md): Review orchestrator, second pipeline phase.
-- [/bdd](skills/bdd/SKILL.md): BDD scenario rules: how to write good Gherkin (Given/When/Then) as living documentation.
-- [/careful](skills/careful/SKILL.md): Safety guard.
-- [/checklists](skills/checklists/SKILL.md): Shared coding-standard floor for the whole pipeline: the domain checklists code is built to WHILE being written and audited against AFTER — one source of truth, read at both write-time and review-time.
-- [/codegraph](skills/codegraph/SKILL.md): Code structure fact accelerator over the external codegraph MCP (npx @colbymchenry/codegraph).
-- [/codex](skills/codex/SKILL.md): Second opinion from a different model (the Codex CLI), in three modes — review (independent branch-diff review with a P1 pass/fail gate), challenge (adversarial "try to break it"), and consult (ask Codex a free question or have it read a plan, with optional session continuity for follow-ups).
-- [/context-restore](skills/context-restore/SKILL.md): Restore a saved project checkpoint and show the work, decisions, and next steps.
-- [/context-save](skills/context-save/SKILL.md): Save the current working context to a small, project-scoped checkpoint.
-- [/design-consultation](skills/design-consultation/SKILL.md): Establishes or updates a project design system from product context and explicit preferences.
-- [/design-html](skills/design-html/SKILL.md): Turns one exact approved direction, Plan reference, image, prototype, or description into a validated standalone HTML or framework prototype.
-- [/design-review](skills/design-review/SKILL.md): Reviews a running real page through the persistent local browser, captures responsive evidence, optionally fixes confirmed issues with before/after proof, and publishes a finalized Design audit.
-- [/design-shotgun](skills/design-shotgun/SKILL.md): Explores several materially distinct visual directions from one exact input, then collects structured comparison feedback and records the approved direction and taste.
-- [/freeze](skills/freeze/SKILL.md): Directory write-freeze.
-- [/implement](skills/implement/SKILL.md): Implementation phase with pipeline and standalone modes.
-- [/learn](skills/learn/SKILL.md): Learnings query/maintenance interface over learnings.jsonl.
-- [/parax-upgrade](skills/parax-upgrade/SKILL.md): Upgrade parax to the latest version via npm.
-- [/plan](skills/plan/SKILL.md): First pipeline phase.
-- [/plan-case](skills/plan-case/SKILL.md): Write one current BDD/Gherkin development-standard section for the whole requirement, consuming the selected plan body and planning-review substance.
-- [/plan-design-review](skills/plan-design-review/SKILL.md): Reviews a selected plan's UI and UX decisions before implementation.
-- [/plan-eng-review](skills/plan-eng-review/SKILL.md): Technical sub-review that clarifies HOW to build a code-bearing plan, before any code.
-- [/plan-review](skills/plan-review/SKILL.md): Sub-review of a plan doc's direction/premises/scope/alternatives/ consistency/wording/completeness, before building.
-- [/plan-tune](skills/plan-tune/SKILL.md): Manage AskUserQuestion preferences.
-- [/qa](skills/qa/SKILL.md): Executes real behavior at its observable boundary, records finalized QA evidence, and may repair only reproduced failures through TDD, checklists, exact retest, and decision-gated TODO handling.
-- [/qa-only](skills/qa-only/SKILL.md): Executes real behavior at its observable boundary and publishes finalized QA evidence without changing business source, tests, TODOs, Git state, or commits.
-- [/review](skills/review/SKILL.md): Code-review phase — the shipping gate before /ship delivers.
-- [/ship](skills/ship/SKILL.md): Ship workflow, the pipeline's final phase: detect + merge base branch, run tests, pre-landing review, bump VERSION, update CHANGELOG, commit in bisectable chunks, push, create the PR.
-- [/tdd](skills/tdd/SKILL.md): Test-driven development discipline: RED (failing test first) → GREEN (minimal code) → REFACTOR.
-- [/unfreeze](skills/unfreeze/SKILL.md): Lift the directory freeze set by /freeze.
+- [/autoplan](skills/autoplan/SKILL.md): Runs every applicable review for an existing Plan in order, then presents the final approval decision.
+- [/bdd](skills/bdd/SKILL.md): Defines the Given/When/Then rules for clear, testable behavior scenarios.
+- [/careful](skills/careful/SKILL.md): Warns before destructive Bash commands for the rest of the current conversation; the user may still approve them.
+- [/checklists](skills/checklists/SKILL.md): Provides the shared domain coding standards used by both implement and review.
+- [/codegraph](skills/codegraph/SKILL.md): Queries code structure, callers, dependencies, and change impact through Codegraph MCP.
+- [/codex](skills/codex/SKILL.md): Asks the local Codex CLI for a code review, adversarial challenge, or open consultation.
+- [/context-restore](skills/context-restore/SKILL.md): Restores a saved project checkpoint and shows its work, decisions, and next steps without executing them.
+- [/context-save](skills/context-save/SKILL.md): Saves the current project work, decisions, and next steps as a compact checkpoint.
+- [/design-consultation](skills/design-consultation/SKILL.md): Creates or updates a project design system from product context and explicit preferences.
+- [/design-html](skills/design-html/SKILL.md): Turns one approved direction, Plan, image, prototype, or description into validated HTML or framework output.
+- [/design-review](skills/design-review/SKILL.md): Audits a running page at multiple widths, records Browser evidence, and may fix confirmed issues.
+- [/design-shotgun](skills/design-shotgun/SKILL.md): Generates materially different visual directions for one input, compares them, and records the approved choice.
+- [/freeze](skills/freeze/SKILL.md): Restricts later Write and Edit operations to one directory until unfreeze removes the boundary.
+- [/implement](skills/implement/SKILL.md): Implements either a selected Plan or a direct request using TDD and shared checklists.
+- [/learn](skills/learn/SKILL.md): Searches, summarizes, exports, or prunes project learning records.
+- [/parax-upgrade](skills/parax-upgrade/SKILL.md): Upgrades ParaX while preserving its recorded global npm, npx, or Git installation mode.
+- [/plan](skills/plan/SKILL.md): Turns an unclear request into an evidence-backed Plan with explicit scope, decisions, risks, and verification.
+- [/plan-case](skills/plan-case/SKILL.md): Adds one current BDD/Gherkin behavior contract to the end of an existing Plan.
+- [/plan-design-review](skills/plan-design-review/SKILL.md): Reviews UI and UX decisions in an existing Plan and writes approved constraints back before implementation.
+- [/plan-eng-review](skills/plan-eng-review/SKILL.md): Reviews how to build an existing Plan: contract, reuse, dependencies, failure modes, tests, and complexity.
+- [/plan-review](skills/plan-review/SKILL.md): Reviews an existing Plan's direction, premises, scope, alternatives, consistency, and completeness.
+- [/plan-tune](skills/plan-tune/SKILL.md): Manages saved AskUserQuestion preferences and question statistics.
+- [/qa](skills/qa/SKILL.md): Executes behavior at its real Browser, HTTP, command, or test boundary and finalizes QA evidence.
+- [/qa-only](skills/qa-only/SKILL.md): Executes real behavior and finalizes QA evidence without changing project files or Git state.
+- [/review](skills/review/SKILL.md): Reviews the current branch diff, tests, completeness, and risk before Ship.
+- [/ship](skills/ship/SKILL.md): Runs repository release gates, updates release files, commits, pushes, and manages a PR/MR when authorized.
+- [/tdd](skills/tdd/SKILL.md): Defines the RED → GREEN → REFACTOR discipline used by implement.
+- [/unfreeze](skills/unfreeze/SKILL.md): Removes the directory boundary created by freeze and takes effect immediately.
 
 ## More
 

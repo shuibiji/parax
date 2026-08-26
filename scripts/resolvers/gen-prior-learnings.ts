@@ -1,25 +1,13 @@
 /**
- * @fileoverview 提醒模型:动手前先搜一遍这个项目以前记下的经验。
+ * @fileoverview 构建任务开始前的历史经验检索规则
+ */
+
+/**
+ * 生成准备阶段的历史经验检索规则
  *
- * 贴在 skill 开头,让模型先去 learnings.jsonl 捞历史记录,筛出与当前任务及仓库
- * 证据一致的条目,再把它落实为本轮工作的具体约束、检查或动作。不带查询词时
- * 按有效置信度取前 10 条(同分才比时间)。要缩小范围就加 --query 传内容关键词——
- * 匹配的是经验的标题、正文和文件路径;记录方那个 skill 字段不参与匹配。
- * 只有产物、源码、用例或发现真的受影响时才写 "Prior learning applied"。
- *
- * 模板里写 {{PRIOR_LEARNINGS}},构建时换成这个函数的返回值。
- *
- * 消费方(9 个):
- * - plan
- * - plan-review
- * - plan-eng-review
- * - plan-case
- * - autoplan
- * - implement
- * - review
- * - ship(在 plan-completion 分段里,带发版关键词收窄)
- * - learn
- * 和记录段(CAPTURE_LEARNINGS)的名单差两处:learn 只搜不记,codegraph 只记不搜。
+ * 由 autoplan design-consultation design-html design-review design-shotgun implement learn plan plan-case
+ * plan-design-review plan-eng-review plan-review qa qa-only review 和 ship Skills 消费
+ * @returns 历史经验的检索验证与应用规则
  */
 export function genPriorLearnings(): string {
     return `_Prior learnings_: load prior entries via \`bun \${PARAX_ROOT}/bin/parax-learning.ts search --limit 10\` (top entries by effective confidence). To narrow, add \`--query "content keywords"\` — words that would appear in a learning's key/insight/files; skill names are not searchable.

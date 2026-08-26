@@ -1,15 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview parax 自管安装卸载器。
- *
- * 用法:
- *   parax uninstall               预览后确认
- *   parax uninstall --force       不问直接删
- *   parax uninstall --keep-state  删除运行时、技能和 hooks，保留状态数据
- *
- * 只删除能证明归 parax 所有的对象：自管运行时、指向自管/旧 parax 包的技能链接、
- * 带 `_parax_source` 的 settings hook，以及 Codex 的 parax 运行时和生成技能链接。
- * `parax-*` 前缀本身不是所有权。
+ * @fileoverview 安全卸载 ParaX 自管运行时与集成
  */
 import {
     copyFileSync,
@@ -22,6 +13,7 @@ import {
 } from "node:fs";
 import {basename, dirname, join, resolve, sep} from "node:path";
 import {homedir} from "node:os";
+import {cancel, confirm, intro, isCancel, note, outro} from "@clack/prompts";
 import {stopBrowserDaemon} from "../lib/browser-daemon-client.ts";
 import {
     isProcessAlive as isBrowserProcessAlive,
@@ -36,6 +28,7 @@ import {
     verifyDesignDaemonIdentity,
 } from "../lib/design-daemon-state.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
+import {uiText} from "../lib/ui-locale.ts";
 import {
     isOwnedRuntime,
     readParaxPackageName,
@@ -43,9 +36,13 @@ import {
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts/index.ts";
 import {validateAllConfigs} from "../scripts/host-config.ts";
 
+// 卸载命令接受的参数闭集
 const UNINSTALL_FLAGS = ["--force", "--keep-state", "--help", "-h"] as const;
+// ParaX 设置钩子的来源标记
 const HOOK_SOURCE = "parax-npm-setup";
+// 当前命令行参数
 const ARGS = process.argv.slice(2);
+// 不在参数闭集中的命令行参数
 const UNKNOWN = ARGS.filter((arg) => !(UNINSTALL_FLAGS as readonly string[]).includes(arg));
 
 if (UNKNOWN.length > 0) {
@@ -64,33 +61,65 @@ if (ARGS.includes("--help") || ARGS.includes("-h")) {
     process.exit(0);
 }
 
+// 是否跳过交互确认
 const FORCE = ARGS.includes("--force");
+// 是否保留 ParaX 状态数据
 const KEEP_STATE = ARGS.includes("--keep-state");
+// 当前用户主目录
 const HOME = homedir();
+// ParaX 状态目录
 const STATE_DIR = process.env["PARAX_STATE_ROOT"] ?? join(HOME, ".parax");
+// Claude 配置目录
 const CLAUDE_CONFIG_DIR = process.env["CLAUDE_CONFIG_DIR"] ?? join(HOME, ".claude");
+// Claude 技能目录
 const CLAUDE_SKILLS_DIR = join(CLAUDE_CONFIG_DIR, "skills");
+// Claude 设置文件路径
 const CLAUDE_SETTINGS = join(CLAUDE_CONFIG_DIR, "settings.json");
+// Claude 宿主配置
 const CLAUDE_HOST = getHostConfig("claude");
+// Codex 宿主配置
 const CODEX_HOST = getHostConfig("codex");
+// Claude 自管运行时目录
 const CLAUDE_RUNTIME = join(HOME, CLAUDE_HOST.globalRoot);
+// Codex 自管运行时目录
 const CODEX_RUNTIME = join(HOME, CODEX_HOST.globalRoot);
 
+/**
+ * 描述 Claude 设置中的钩子条目
+ */
 interface HookEntry {
     _parax_source?: string;
     [key: string]: unknown;
 }
+
+/**
+ * 描述卸载器读取的 Claude 设置结构
+ */
 interface ClaudeSettings {
     hooks?: Record<string, HookEntry[]>;
     [key: string]: unknown;
 }
 
+/**
+ * 描述待停止的已验证后台服务
+ */
 interface DaemonShutdown {
     label: string;
     stateFile: string;
+    /**
+     * 停止后台服务
+     *
+     * @returns 停止操作完成后的 Promise
+     */
     stop(): Promise<void>;
 }
 
+/**
+ * 解析符号链接指向的绝对路径
+ *
+ * @param path 待检查路径
+ * @returns 链接目标；路径不是有效符号链接时返回 null
+ */
 function linkedSource(path: string): string | null {
     try {
         return lstatSync(path).isSymbolicLink()
@@ -101,6 +130,12 @@ function linkedSource(path: string): string | null {
     }
 }
 
+/**
+ * 判断 Claude 技能链接是否指向当前自管运行时
+ *
+ * @param path 技能链接路径
+ * @returns 是否属于当前 Claude 运行时
+ */
 function isCurrentClaudeSkill(path: string): boolean {
     const source = linkedSource(path);
     const canonical = join(CLAUDE_RUNTIME, "claude-skills");
@@ -109,6 +144,12 @@ function isCurrentClaudeSkill(path: string): boolean {
         && (source === canonical || source.startsWith(`${canonical}/`));
 }
 
+/**
+ * 判断 Claude 技能目录是否链接到旧版 ParaX 包
+ *
+ * @param path 技能目录路径
+ * @returns 是否属于旧版 ParaX 包
+ */
 function isLegacyClaudeSkill(path: string): boolean {
     const skillMd = join(path, "SKILL.md");
     const source = linkedSource(skillMd);
@@ -119,6 +160,12 @@ function isLegacyClaudeSkill(path: string): boolean {
     return Boolean(match && readParaxPackageName(match[1]!) !== null);
 }
 
+/**
+ * 判断 Codex 技能链接是否属于 ParaX 运行时
+ *
+ * @param path 技能链接路径
+ * @returns 是否属于当前或旧版 ParaX 运行时
+ */
 function isOwnedCodexSkill(path: string): boolean {
     const source = linkedSource(path);
     if (!source) {
@@ -135,6 +182,11 @@ function isOwnedCodexSkill(path: string): boolean {
     return Boolean(match && readParaxPackageName(match[1]!) !== null);
 }
 
+/**
+ * 收集归 ParaX 所有的 Claude 技能路径
+ *
+ * @returns 可安全删除的 Claude 技能路径
+ */
 function ownedClaudeSkills(): string[] {
     if (!existsSync(CLAUDE_SKILLS_DIR)) {
         return [];
@@ -145,6 +197,11 @@ function ownedClaudeSkills(): string[] {
         .filter((path) => isCurrentClaudeSkill(path) || isLegacyClaudeSkill(path));
 }
 
+/**
+ * 收集归 ParaX 所有的 Codex 技能路径
+ *
+ * @returns 可安全删除的 Codex 技能路径
+ */
 function ownedCodexSkills(): string[] {
     const parent = resolve(CODEX_RUNTIME, "..");
     if (!existsSync(parent)) {
@@ -156,6 +213,11 @@ function ownedCodexSkills(): string[] {
         .filter(isOwnedCodexSkill);
 }
 
+/**
+ * 统计归 ParaX 所有的 Claude 设置钩子
+ *
+ * @returns 已识别钩子数量
+ */
 function ownedHookCount(): number {
     if (!existsSync(CLAUDE_SETTINGS)) {
         return 0;
@@ -171,6 +233,11 @@ function ownedHookCount(): number {
     }
 }
 
+/**
+ * 从 Claude 设置中删除归 ParaX 所有的钩子
+ *
+ * @returns 已删除钩子数量
+ */
 function removeOwnedHooks(): number {
     if (!existsSync(CLAUDE_SETTINGS)) {
         return 0;
@@ -211,10 +278,20 @@ function removeOwnedHooks(): number {
     });
 }
 
+/**
+ * 判断子路径是否位于父路径内
+ *
+ * @param parent 父路径
+ * @param child 待检查子路径
+ * @returns 子路径是否等于或位于父路径内
+ */
 function pathContains(parent: string, child: string): boolean {
     return child === parent || child.startsWith(parent.endsWith(sep) ? parent : `${parent}${sep}`);
 }
 
+/**
+ * 校验状态目录是否可由卸载器安全删除
+ */
 function assertSafeStateRoot(): void {
     const target = resolve(STATE_DIR);
     const parent = dirname(target);
@@ -235,6 +312,12 @@ function assertSafeStateRoot(): void {
     }
 }
 
+/**
+ * 判断路径是否指向普通文件
+ *
+ * @param path 待检查路径
+ * @returns 路径是否为普通文件
+ */
 function regularFile(path: string): boolean {
     try {
         return lstatSync(path).isFile();
@@ -243,6 +326,11 @@ function regularFile(path: string): boolean {
     }
 }
 
+/**
+ * 收集状态目录中身份已验证的后台服务
+ *
+ * @returns 待停止的后台服务列表
+ */
 function collectDaemons(): DaemonShutdown[] {
     if (!existsSync(STATE_DIR)) {
         return [];
@@ -263,15 +351,20 @@ function collectDaemons(): DaemonShutdown[] {
             const state = readBrowserState(browserStateFile);
             if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
                 daemons.push({
-                    label: `Browser daemon for ${entry.name}`,
+                    label: uiText("uninstall.browserDaemon", {project: entry.name}),
                     stateFile: browserStateFile,
+                    /**
+                     * 停止浏览器后台服务并移除状态文件
+                     *
+                     * @returns 停止操作完成后的 Promise
+                     */
                     async stop(): Promise<void> {
                         await stopBrowserDaemon(state, true);
                         removeBrowserState(browserStateFile);
                     },
                 });
             } else if (state && isBrowserProcessAlive(state.pid)) {
-                console.error(`  warning: skipped unverified Browser daemon state ${browserStateFile}`);
+                console.error(uiText("uninstall.warning.unverifiedBrowser", {path: browserStateFile}));
             }
         }
 
@@ -280,8 +373,13 @@ function collectDaemons(): DaemonShutdown[] {
             const state = readDesignDaemonState(designStateFile);
             if (state && verifyDesignDaemonIdentity(state.pid, state.commandMarker)) {
                 daemons.push({
-                    label: `Design daemon for ${entry.name}`,
+                    label: uiText("uninstall.designDaemon", {project: entry.name}),
                     stateFile: designStateFile,
+                    /**
+                     * 停止设计后台服务
+                     *
+                     * @returns 停止操作完成后的 Promise
+                     */
                     async stop(): Promise<void> {
                         await stopDesignDaemon({
                             daemon: {
@@ -297,13 +395,19 @@ function collectDaemons(): DaemonShutdown[] {
                     },
                 });
             } else if (state && isDesignProcessAlive(state.pid)) {
-                console.error(`  warning: skipped unverified Design daemon state ${designStateFile}`);
+                console.error(uiText("uninstall.warning.unverifiedDesign", {path: designStateFile}));
             }
         }
     }
     return daemons;
 }
 
+/**
+ * 判断路径是否指向普通目录
+ *
+ * @param path 待检查路径
+ * @returns 路径是否为普通目录
+ */
 function regularDirectory(path: string): boolean {
     try {
         return lstatSync(path).isDirectory();
@@ -312,6 +416,12 @@ function regularDirectory(path: string): boolean {
     }
 }
 
+/**
+ * 依次停止已验证的后台服务
+ *
+ * @param daemons 待停止的后台服务
+ * @returns 停止失败数量
+ */
 async function stopDaemons(daemons: readonly DaemonShutdown[]): Promise<number> {
     let failed = 0;
     for (const daemon of daemons) {
@@ -319,12 +429,20 @@ async function stopDaemons(daemons: readonly DaemonShutdown[]): Promise<number> 
             await daemon.stop();
         } catch (error) {
             failed++;
-            console.error(`  warning: could not stop ${daemon.label}: ${(error as Error).message}`);
+            console.error(uiText("uninstall.warning.stopDaemon", {
+                label: daemon.label,
+                error: (error as Error).message,
+            }));
         }
     }
     return failed;
 }
 
+/**
+ * 收集归 ParaX 所有且可安全删除的目标
+ *
+ * @returns 去重后的删除目标路径
+ */
 function collectTargets(): string[] {
     const targets = [
         ...ownedClaudeSkills(),
@@ -343,6 +461,11 @@ function collectTargets(): string[] {
     return [...new Set(targets)];
 }
 
+/**
+ * 执行卸载预览、确认和删除流程
+ *
+ * @returns 卸载流程完成后的 Promise
+ */
 async function main(): Promise<void> {
     const configErrors = validateAllConfigs(ALL_HOST_CONFIGS);
     if (configErrors.length > 0) {
@@ -357,34 +480,55 @@ async function main(): Promise<void> {
     const targets = collectTargets();
     const hookCount = ownedHookCount();
     if (targets.length === 0 && hookCount === 0 && daemons.length === 0) {
-        console.log("Nothing to remove — parax is not installed.");
+        console.log(uiText("uninstall.nothing"));
         return;
     }
 
-    console.log("This will remove parax from your system:");
-    for (const daemon of daemons) {
-        console.log(`  stop ${daemon.label} (${daemon.stateFile})`);
-    }
-    for (const target of targets) {
-        console.log(`  ${target}`);
-    }
-    if (hookCount > 0) {
-        console.log(`  ${hookCount} owned Claude settings hook entries`);
+    const preview = [
+        ...daemons.map((daemon) => uiText("uninstall.stopDaemon", {
+            label: daemon.label,
+            path: daemon.stateFile,
+        })),
+        ...targets,
+        ...(hookCount > 0
+            ? [uiText("uninstall.hooks", {count: String(hookCount)})]
+            : []),
+    ];
+    const interactive = !FORCE && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+    if (interactive) {
+        intro(uiText("uninstall.title"));
+        note(preview.join("\n"), uiText("uninstall.preview"));
+    } else {
+        console.log(uiText("uninstall.previewLead"));
+        for (const line of preview) {
+            console.log(`  ${line}`);
+        }
     }
 
     if (!FORCE) {
-        const reply = prompt("Continue? [y/N]") ?? "";
-        if (!/^y(es)?$/i.test(reply.trim())) {
-            console.log("Aborted.");
-            return;
+        if (interactive) {
+            const approved = await confirm({
+                message: uiText("uninstall.confirm"),
+                initialValue: false,
+            });
+            if (isCancel(approved) || approved !== true) {
+                cancel(uiText("uninstall.aborted"));
+                return;
+            }
+        } else {
+            const reply = prompt(uiText("uninstall.confirmFallback")) ?? "";
+            if (!/^y(es)?$/i.test(reply.trim())) {
+                console.log(uiText("uninstall.aborted"));
+                return;
+            }
         }
     }
 
     const daemonFailures = await stopDaemons(daemons);
     if (daemonFailures > 0) {
-        console.error(
-            `No files were removed because ${daemonFailures} verified daemon(s) did not stop.`,
-        );
+        console.error(uiText("uninstall.daemonsFailed", {
+            count: String(daemonFailures),
+        }));
         process.exitCode = 1;
         return;
     }
@@ -395,7 +539,10 @@ async function main(): Promise<void> {
         removed += removeOwnedHooks();
     } catch (error) {
         failed++;
-        console.error(`  warning: could not update ${CLAUDE_SETTINGS}: ${(error as Error).message}`);
+        console.error(uiText("uninstall.warning.updateSettings", {
+            path: CLAUDE_SETTINGS,
+            error: (error as Error).message,
+        }));
     }
     for (const target of targets) {
         try {
@@ -403,29 +550,39 @@ async function main(): Promise<void> {
             removed++;
         } catch (error) {
             failed++;
-            console.error(`  warning: could not remove ${target}: ${(error as Error).message}`);
+            console.error(uiText("uninstall.warning.remove", {
+                path: target,
+                error: (error as Error).message,
+            }));
         }
     }
     if (failed > 0) {
-        console.error(
-            `Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries. ` +
-            `parax uninstall incomplete: ${failed} operation(s) failed.`,
-        );
+        console.error(uiText("uninstall.incomplete", {
+            daemons: String(daemons.length),
+            removed: String(removed),
+            failed: String(failed),
+        }));
         process.exitCode = 1;
         return;
     }
-    console.log(
-        `Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries. ` +
-        "parax runtime integration uninstalled.",
-    );
-    console.log("The npm package or Git source checkout was not removed.");
+    const complete = uiText("uninstall.complete", {
+        daemons: String(daemons.length),
+        removed: String(removed),
+    });
+    const sourceKept = uiText("uninstall.sourceKept");
+    if (interactive) {
+        outro(`${complete}\n${sourceKept}`);
+    } else {
+        console.log(complete);
+        console.log(sourceKept);
+    }
 }
 
 if (import.meta.main) {
     try {
         await main();
     } catch (error) {
-        console.error(`parax uninstall failed: ${(error as Error).message}`);
+        console.error(uiText("uninstall.failed", {error: (error as Error).message}));
         process.exit(1);
     }
 }

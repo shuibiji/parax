@@ -2,7 +2,7 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {genAutoplanVoiceRules} from "../scripts/resolvers/gen-autoplan-voice-rules.ts";
-import {genPlanningVoicePass} from "../scripts/resolvers/planning-voice-protocol.ts";
+import {genPlanningVoicePass} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {genReviewAdversarialStep} from "../scripts/resolvers/gen-review-adversarial-step.ts";
 import {
     PHASE1_PROBES,

@@ -1,12 +1,19 @@
+/**
+ * @fileoverview 解析、校验并原子更新项目待办产物。
+ */
 import {createHash} from "node:crypto";
 import {existsSync, readFileSync} from "node:fs";
 
 import {writeFileAtomic} from "./file-transaction.ts";
 
+// 待办工作量等级。
 export type TodoEffort = "S" | "M" | "L" | "XL";
+// 待办优先级。
 export type TodoPriority = "P0" | "P1" | "P2" | "P3" | "P4";
+// 待办文档检查状态。
 export type TodosStatus = "missing" | "canonical" | "disorganized" | "invalid";
 
+// 新增或更新待办所需的字段。
 export interface TodoInput {
     component: string;
     title: string;
@@ -20,17 +27,20 @@ export interface TodoInput {
     sourceKey: string;
 }
 
+// 待办变更结果。
 export interface TodoMutationResult {
     id: string;
     changed: boolean;
     state: "open" | "completed";
 }
 
+// 待办文档检查结果。
 export interface TodosInspection {
     status: TodosStatus;
     errors: string[];
 }
 
+// 待办数量统计。
 export interface TodoStats {
     open: number;
     completed: number;
@@ -58,14 +68,26 @@ type ParsedDocument = {
     errors: string[];
 };
 
+// 允许的工作量等级。
 const EFFORTS = new Set<TodoEffort>(["S", "M", "L", "XL"]);
+// 按排序顺序排列的优先级。
 const PRIORITIES: TodoPriority[] = ["P0", "P1", "P2", "P3", "P4"];
+// 优先级对应的排序权重。
 const PRIORITY_RANK = new Map(PRIORITIES.map((priority, index) => [priority, index]));
+// 每条待办必须包含的字段。
 export const TODO_REQUIRED_FIELDS = ["What", "Why", "Context", "Effort", "Priority"] as const;
+// 每条待办可以包含的字段。
 export const TODO_OPTIONAL_FIELDS = ["Depends on", "Blocked by"] as const;
+// 解析器内部使用的必填字段列表。
 const REQUIRED_FIELDS = TODO_REQUIRED_FIELDS;
+// 待办标识的格式约束。
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{7,63}$/;
 
+/**
+ * 拆分待办文档并保留换行风格
+ * @param content 文档内容。
+ * @returns 行列表、换行符和末尾换行状态。
+ */
 function splitDocument(content: string): Pick<ParsedDocument, "lines" | "eol" | "finalNewline"> {
     const eol = content.includes("\r\n") ? "\r\n" : "\n";
     const normalized = content.replaceAll("\r\n", "\n");
@@ -77,10 +99,22 @@ function splitDocument(content: string): Pick<ParsedDocument, "lines" | "eol" | 
     return {lines, eol, finalNewline};
 }
 
+/**
+ * 将行列表序列化为文档文本
+ * @param lines 文档行。
+ * @param eol 使用的换行符。
+ * @param finalNewline 是否保留末尾换行。
+ * @returns 序列化后的文本。
+ */
 function serialize(lines: string[], eol: string, finalNewline = true): string {
     return lines.join(eol) + (finalNewline ? eol : "");
 }
 
+/**
+ * 标记代码围栏之外可参与解析的行
+ * @param lines 文档行。
+ * @returns 与行列表对应的活动状态。
+ */
 function activeLines(lines: string[]): boolean[] {
     const active = new Array<boolean>(lines.length).fill(true);
     let fence: "`" | "~" | null = null;
@@ -99,6 +133,14 @@ function activeLines(lines: string[]): boolean[] {
     return active;
 }
 
+/**
+ * 查找指定层级和文本的活动标题
+ * @param lines 文档行。
+ * @param active 活动行标记。
+ * @param level 标题层级。
+ * @param value 可选的标题文本。
+ * @returns 匹配标题的行号。
+ */
 function heading(lines: string[], active: boolean[], level: number, value?: string): number[] {
     const prefix = "#".repeat(level) + " ";
     const matches: number[] = [];
@@ -113,6 +155,14 @@ function heading(lines: string[], active: boolean[], level: number, value?: stri
     return matches;
 }
 
+/**
+ * 查找待办所属的最近组件标题
+ * @param lines 文档行。
+ * @param active 活动行标记。
+ * @param markerLine 待办标记行号。
+ * @param completedLine 已完成分区行号。
+ * @returns 组件名；不属于开放组件时返回 null。
+ */
 function nearestComponent(lines: string[], active: boolean[], markerLine: number, completedLine: number): string | null {
     if (markerLine > completedLine) {
         return null;
@@ -125,6 +175,11 @@ function nearestComponent(lines: string[], active: boolean[], markerLine: number
     return null;
 }
 
+/**
+ * 解析并校验待办文档结构
+ * @param content 文档内容。
+ * @returns 解析后的文档模型及错误列表。
+ */
 function parseContent(content: string): ParsedDocument {
     const split = splitDocument(content);
     const {lines} = split;
@@ -250,6 +305,12 @@ function parseContent(content: string): ParsedDocument {
     return {...split, active, completedLine, items, errors};
 }
 
+/**
+ * 校验单行非空文本
+ * @param value 待校验文本。
+ * @param field 错误信息使用的字段名。
+ * @returns 去除首尾空白后的文本。
+ */
 function validateText(value: string, field: string): string {
     const trimmed = value.trim();
     if (!trimmed || /[\r\n]/.test(trimmed)) {
@@ -258,6 +319,11 @@ function validateText(value: string, field: string): string {
     return trimmed;
 }
 
+/**
+ * 校验并规范化待办输入
+ * @param input 原始待办输入。
+ * @returns 经过校验的待办输入。
+ */
 function validateInput(input: TodoInput): TodoInput {
     const effort = validateText(input.effort, "effort") as TodoEffort;
     const priority = validateText(input.priority, "priority") as TodoPriority;
@@ -281,6 +347,11 @@ function validateInput(input: TodoInput): TodoInput {
     };
 }
 
+/**
+ * 校验严格的世界协调时日期
+ * @param value 待校验的日期文本。
+ * @returns 通过校验的日期文本。
+ */
 function validateDate(value: string): string {
     const parsed = new Date(`${value}T00:00:00Z`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(parsed.valueOf()) || parsed.toISOString().slice(0, 10) !== value) {
@@ -289,6 +360,12 @@ function validateDate(value: string): string {
     return value;
 }
 
+/**
+ * 生成单条开放待办的文档行
+ * @param id 待办标识。
+ * @param input 待办字段。
+ * @returns 待办区块的行列表。
+ */
 function itemLines(id: string, input: TodoInput): string[] {
     const lines = [
         `<!-- parax-todo-id: ${id} -->`,
@@ -312,6 +389,11 @@ function itemLines(id: string, input: TodoInput): string[] {
     return lines;
 }
 
+/**
+ * 根据解析错误判断待办文档状态
+ * @param parsed 已解析的文档。
+ * @returns 文档状态。
+ */
 function parsedStatus(parsed: ParsedDocument): Exclude<TodosStatus, "missing"> {
     if (parsed.errors.length === 0) {
         return "canonical";
@@ -323,6 +405,11 @@ function parsedStatus(parsed: ParsedDocument): Exclude<TodosStatus, "missing"> {
     ) ? "disorganized" : "invalid";
 }
 
+/**
+ * 读取并确认待办文档采用规范结构
+ * @param target 待办文档路径。
+ * @returns 原始内容和解析模型。
+ */
 function ensureCanonical(target: string): {content: string; parsed: ParsedDocument} {
     if (!existsSync(target)) {
         throw new Error("TODOS.md is missing");
@@ -336,6 +423,12 @@ function ensureCanonical(target: string): {content: string; parsed: ParsedDocume
     return {content, parsed};
 }
 
+/**
+ * 查找指定组件在开放待办区的边界
+ * @param parsed 已解析的文档。
+ * @param component 组件名。
+ * @returns 组件起止行；不存在时返回 null。
+ */
 function componentBounds(parsed: ParsedDocument, component: string): {start: number; end: number} | null {
     for (let index = 0; index < parsed.lines.length; index++) {
         if (!parsed.active[index] || parsed.lines[index] !== `## ${component}` || index >= parsed.completedLine) {
@@ -353,6 +446,13 @@ function componentBounds(parsed: ParsedDocument, component: string): {start: num
     return null;
 }
 
+/**
+ * 按优先级和标题排序组件内的开放待办
+ * @param lines 文档行。
+ * @param component 组件名。
+ * @param eol 文档换行符。
+ * @returns 排序后的文档行。
+ */
 function sortComponent(lines: string[], component: string, eol: "\n" | "\r\n"): string[] {
     const parsed = parseContent(serialize(lines, eol));
     const bounds = componentBounds(parsed, component);
@@ -381,6 +481,13 @@ function sortComponent(lines: string[], component: string, eol: "\n" | "\r\n"): 
     return [...lines.slice(0, firstStart), ...replacement, ...lines.slice(bounds.end)];
 }
 
+/**
+ * 更新现有开放待办的字段
+ * @param lines 文档行。
+ * @param item 已解析的待办。
+ * @param input 新的待办字段。
+ * @returns 更新后的文档行。
+ */
 function updateExisting(lines: string[], item: ParsedItem, input: TodoInput): string[] {
     const updated = [...lines];
     updated[item.titleLine] = `### ${input.title}`;
@@ -411,11 +518,22 @@ function updateExisting(lines: string[], item: ParsedItem, input: TodoInput): st
     return updated;
 }
 
+/**
+ * 根据组件和来源键生成稳定的待办标识
+ * @param component 组件名。
+ * @param sourceKey 来源键。
+ * @returns 稳定的待办标识。
+ */
 export function todoId(component: string, sourceKey: string): string {
     const key = `${validateText(component, "component").toLowerCase()}\0${validateText(sourceKey, "sourceKey")}`;
     return `todo-${createHash("sha256").update(key).digest("hex").slice(0, 20)}`;
 }
 
+/**
+ * 检查待办文档是否存在并符合规范
+ * @param target 待办文档路径。
+ * @returns 文档状态和错误列表。
+ */
 export function inspectTodos(target: string): TodosInspection {
     if (!existsSync(target)) {
         return {status: "missing", errors: []};
@@ -425,6 +543,12 @@ export function inspectTodos(target: string): TodosInspection {
     return {status, errors: status === "canonical" ? [] : parsed.errors};
 }
 
+/**
+ * 新增待办或更新同一来源的开放待办
+ * @param target 待办文档路径。
+ * @param rawInput 原始待办输入。
+ * @returns 待办标识、变更状态和当前状态。
+ */
 export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult {
     const input = validateInput(rawInput);
     const id = todoId(input.component, input.sourceKey);
@@ -472,6 +596,12 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
     return {id, changed: true, state: "open"};
 }
 
+/**
+ * 为开放待办记录已解决但待发布的信息
+ * @param target 待办文档路径。
+ * @param options 待办标识、技能、分支和日期。
+ * @returns 待办变更结果。
+ */
 export function annotateTodoFixed(
     target: string,
     options: {id: string; skill: string; branch: string; date: string},
@@ -501,6 +631,11 @@ export function annotateTodoFixed(
     return {id: item.id, changed: true, state: "open"};
 }
 
+/**
+ * 去除区块首尾的空行
+ * @param lines 区块行。
+ * @returns 去除边缘空行后的行列表。
+ */
 function trimBlankEdges(lines: string[]): string[] {
     let start = 0;
     let end = lines.length;
@@ -513,6 +648,12 @@ function trimBlankEdges(lines: string[]): string[] {
     return lines.slice(start, end);
 }
 
+/**
+ * 将开放待办移动到已完成分区
+ * @param target 待办文档路径。
+ * @param options 待办标识、发布版本和完成日期。
+ * @returns 待办变更结果。
+ */
 export function completeTodo(
     target: string,
     options: {id: string; version: string; date: string},
@@ -566,6 +707,12 @@ export function completeTodo(
     return {id: item.id, changed: true, state: "completed"};
 }
 
+/**
+ * 用经过校验的暂存文档替换当前待办文档
+ * @param target 当前待办文档路径。
+ * @param staged 暂存待办文档路径。
+ * @returns 是否发生变更及最终状态。
+ */
 export function replaceTodos(target: string, staged: string): {changed: boolean; status: "canonical"} {
     if (!existsSync(staged)) {
         throw new Error(`staged TODOS.md does not exist: ${staged}`);
@@ -583,6 +730,11 @@ export function replaceTodos(target: string, staged: string): {changed: boolean;
     return {changed: true, status: "canonical"};
 }
 
+/**
+ * 统计开放和已完成待办及各优先级数量
+ * @param target 待办文档路径。
+ * @returns 待办统计结果。
+ */
 export function todoStats(target: string): TodoStats {
     const {parsed} = ensureCanonical(target);
     const priorities: Record<TodoPriority, number> = {P0: 0, P1: 0, P2: 0, P3: 0, P4: 0};

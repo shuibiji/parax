@@ -1,10 +1,8 @@
 ---
 name: design-shotgun
 description: |
-  Explores several materially distinct visual directions from one exact input, then
-  collects structured comparison feedback and records the approved direction and taste.
-  Runs standalone and never edits application code.
-  Use when asked to "show several design directions", "try broader visual options".
+  Generates materially different visual directions for one input, compares them, and
+  records the approved choice. Runs standalone and never edits application code.
 allowed-tools:
   - Bash
   - Read

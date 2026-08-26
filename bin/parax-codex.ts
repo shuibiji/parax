@@ -1,7 +1,5 @@
 /**
- * @fileoverview 调用 codex 命令行工具的中间层。所有对 codex 的调用都从这里走,统一负责:
- * 查它装没装/认证好没好、解析它的输出、启动它并处理卡死、以及恢复上一次对话。
- * 用法: bun parax-codex.ts <probe|detect|parse|run|resume|imagegen> [参数...]
+ * @fileoverview 探测、调用并解析本地 Codex 命令行工具。
  */
 import {existsSync, readFileSync, realpathSync, statSync} from "node:fs";
 import {execFileSync} from "node:child_process";
@@ -10,8 +8,6 @@ import {slugify, projectDir} from "./parax-slug.ts";
 import {getConfigValue} from "./parax-config.ts";
 import {writeJson} from "../lib/jsonl-store.ts";
 
-/* ---- 类型 + 常量 ---- */
-
 interface CheckResult {
     available: boolean;
     exitCode: number;
@@ -19,6 +15,7 @@ interface CheckResult {
     version?: string;
 }
 
+// Codex 探测结果对应的退出码。
 const CHECK_RESULT = {
     AVAILABLE: 0,
     NOT_INSTALLED: 1,
@@ -26,19 +23,15 @@ const CHECK_RESULT = {
     VERSION_KNOWN_BAD: 3,
 } as const;
 
-/** 已知有毛病的 codex 版本:这几个版本从标准输入喂内容时会卡死。下面 probeCodexVersion 探到它们
- *  会真的拦下、提示用户升级(不是靠注释提醒,是代码里真处理)。 */
+// 已知会在标准输入模式下卡死的 Codex 版本。
 const KNOWN_BAD_VERSIONS: string[] = ["0.120.0", "0.120.1", "0.120.2"];
 
-/**
- * codex 认识的"思考深度"档位,从浅到深六档。这份名单是 codex 服务端定死的,传名单外的值会被直接拒绝。
- * 默认用 medium(中等),够用又省钱;需要它想得更深时,由调用处明确指定 xhigh。
- */
-/** 接受的推理档位。run 用它校验传入值,所以它就是运行时契约;
- *  校验 skill 散文写的档位时直接 import 它,不另抄一份。 */
+// Codex 接受的推理深度档位，也是技能散文校验的运行时契约。
 export const REASONING_EFFORTS: readonly string[] = ["none", "minimal", "low", "medium", "high", "xhigh"];
+// 默认推理深度。
 const DEFAULT_REASONING_EFFORT = "medium";
 
+// Codex 调用可能返回的状态。
 export const CODEX_RUN_STATUS = {
     OK: "ok",
     AUTH_FAILED: "auth_failed",
@@ -48,6 +41,7 @@ export const CODEX_RUN_STATUS = {
     UNAVAILABLE: "unavailable",
     VERSION_BAD: "version_bad",
 } as const;
+// Codex 调用状态的联合类型。
 export type CodexRunStatus = (typeof CODEX_RUN_STATUS)[keyof typeof CODEX_RUN_STATUS];
 
 /** codex 跑一轮花掉的 token 数(用来算钱)。codex 结束时会单独发一条"用量"消息,数据从那里取;
@@ -68,7 +62,7 @@ interface CodexOutputAnalysis {
      *  那内容可能含密钥等敏感文件,不能外传)。主要给调用它的 AI 在出岔子时兜底翻阅。 */
     trace: string;
     tokens: CodexTokenUsage | null;
-    /** 这次对话的编号,codex 一开始就会给。留着它,下次就能用它接着这次的上下文继续聊。 */
+    // 可用于恢复上下文的会话标识。
     session_id: string | null;
     /** 失败原因的原文。codex 调 API 出错时,错误内容是夹在它正常输出里发回来的(而不是走报错通道),
      *  所以从那里取;要是那里也没有,再回头看报错通道的尾巴(stderr_tail)。 */
@@ -82,13 +76,12 @@ interface CodexOutputAnalysis {
     exitCode: number;
 }
 
-/** 过程记录最多保留多少字。超了就砍掉后面、并标一句"已截断";免得一段超长记录把调用它的 AI 的内存塞爆。 */
+// 过程记录的总字符上限。
 const TRACE_TOTAL_CAP = 20000;
-/** 出错时,从报错信息末尾截多少字带回去。够看清哪里错了就行,不用整段搬回来。 */
+// 错误输出尾部的保留字符数。
 const STDERR_TAIL_CAP = 500;
 
-/* ---- 检查认证 ---- */
-
+// 明确认定认证失败的文本标记。
 const AUTH_STRONG_MARKERS = [
     "401 unauthorized",
     "failed to refresh token",
@@ -97,9 +90,16 @@ const AUTH_STRONG_MARKERS = [
     "not authenticated",
 ];
 
+// 需要结合上下文判断的认证失败标记。
 const AUTH_WEAK_MARKERS = ["refresh_token", "exceeded retry limit"];
+// 弱标记需要同时出现的认证上下文。
 const AUTH_CONTEXT = ["401", "unauthorized", "auth"];
 
+/**
+ * 从错误文本中识别认证失败
+ * @param stderr 错误文本。
+ * @returns 是否存在可信的认证失败信号。
+ */
 function detectAuthFailure(stderr: string): boolean {
     const clean = stderr.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").toLowerCase();
     if (AUTH_STRONG_MARKERS.some((m) => clean.includes(m))) {
@@ -110,8 +110,11 @@ function detectAuthFailure(stderr: string): boolean {
     return hasWeak && hasContext;
 }
 
-/* ---- 检查 codex 是否可用 ---- */
-
+/**
+ * 探测 Codex 可执行文件是否存在
+ * @param whichFn 可替换的路径查询函数。
+ * @returns 可执行文件探测结果。
+ */
 function probeCodexBinary(
     whichFn: (name: string) => string | null = (n) => Bun.which(n),
 ): CheckResult {
@@ -122,15 +125,27 @@ function probeCodexBinary(
     return {available: false, exitCode: CHECK_RESULT.NOT_INSTALLED, reason: "codex CLI not found on PATH"};
 }
 
+/**
+ * 选择优先使用的 Codex 接口密钥
+ * @param env 环境变量映射。
+ * @returns 非空密钥；未配置时返回 null。
+ */
 function preferredCodexApiKey(
     env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
 ): string | null {
     const codex = (env["CODEX_API_KEY"] ?? "").trim();
-    if (codex) {return codex;}
+    if (codex) {
+        return codex;
+    }
     const openai = (env["OPENAI_API_KEY"] ?? "").trim();
     return openai || null;
 }
 
+/**
+ * 构建传给 Codex 子进程的认证环境
+ * @param env 原始环境变量映射。
+ * @returns 仅保留首选密钥的环境变量映射。
+ */
 function codexChildEnv(
     env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
 ): Record<string, string | undefined> {
@@ -138,10 +153,18 @@ function codexChildEnv(
     delete child["CODEX_API_KEY"];
     delete child["OPENAI_API_KEY"];
     const key = preferredCodexApiKey(env);
-    if (key) {child["CODEX_API_KEY"] = key;}
+    if (key) {
+        child["CODEX_API_KEY"] = key;
+    }
     return child;
 }
 
+/**
+ * 探测 Codex 是否具备可用认证来源
+ * @param env 环境变量映射。
+ * @param authFileCheck 登录凭证存在性检查。
+ * @returns 认证探测结果。
+ */
 function probeCodexAuth(
     env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
     // codex 默认把登录信息存在 ~/.codex,用户可以用 CODEX_HOME 改到别处。这里认这个设置,
@@ -165,6 +188,12 @@ function probeCodexAuth(
     };
 }
 
+/**
+ * 探测 Codex 版本并拦截已知不可用版本
+ * @param versionFn 可替换的版本查询函数。
+ * @param badVersions 已知不可用版本列表。
+ * @returns 版本探测结果。
+ */
 function probeCodexVersion(
     versionFn: () => string | null = () => {
         try {
@@ -204,6 +233,10 @@ function probeCodexVersion(
     return {available: true, exitCode: CHECK_RESULT.AVAILABLE, version};
 }
 
+/**
+ * 依次探测可执行文件、认证和版本
+ * @returns 综合可用性结果。
+ */
 function probeCodex(): CheckResult {
     const binary = probeCodexBinary();
     if (!binary.available) {
@@ -216,8 +249,12 @@ function probeCodex(): CheckResult {
     return probeCodexVersion();
 }
 
-/* ---- 输出解析 ---- */
-
+/**
+ * 解析 Codex 的逐行事件输出和错误输出
+ * @param stdout 标准输出内容。
+ * @param stderrContent 错误输出内容。
+ * @returns 标准化的输出分析。
+ */
 function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutputAnalysis {
     const lines = stdout.split("\n").filter((l) => l.trim() !== "");
     let assistant_messages = 0;
@@ -348,6 +385,12 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
     };
 }
 
+/**
+ * 从 Codex 事件流中提取唯一的图片输出路径
+ * @param stdout 标准输出内容。
+ * @param outputDir 允许写入的输出目录。
+ * @returns 图片真实路径和无法解析的行数。
+ */
 export function parseCodexImagegenOutput(
     stdout: string,
     outputDir: string,
@@ -355,7 +398,9 @@ export function parseCodexImagegenOutput(
     const markers: string[] = [];
     let malformedLines = 0;
     for (const line of stdout.split("\n")) {
-        if (line.trim() === "") {continue;}
+        if (line.trim() === "") {
+            continue;
+        }
         let event: Record<string, unknown>;
         try {
             event = JSON.parse(line) as Record<string, unknown>;
@@ -363,12 +408,18 @@ export function parseCodexImagegenOutput(
             malformedLines += 1;
             continue;
         }
-        if (event["type"] !== "item.completed") {continue;}
+        if (event["type"] !== "item.completed") {
+            continue;
+        }
         const item = event["item"] as Record<string, unknown> | undefined;
-        if (item?.["type"] !== "agent_message" || typeof item["text"] !== "string") {continue;}
+        if (item?.["type"] !== "agent_message" || typeof item["text"] !== "string") {
+            continue;
+        }
         for (const messageLine of item["text"].split("\n")) {
             const match = /^PARAX_IMAGE_SAVED=(.+)$/.exec(messageLine.trim());
-            if (match?.[1]) {markers.push(match[1]);}
+            if (match?.[1]) {
+                markers.push(match[1]);
+            }
         }
     }
     if (markers.length !== 1) {
@@ -377,7 +428,9 @@ export function parseCodexImagegenOutput(
             : "Codex imagegen returned multiple PARAX_IMAGE_SAVED markers");
     }
     const candidate = markers[0]!;
-    if (!isAbsolute(candidate)) {throw new Error("Codex imagegen marker must contain an absolute path");}
+    if (!isAbsolute(candidate)) {
+        throw new Error("Codex imagegen marker must contain an absolute path");
+    }
     let root: string;
     let imagePath: string;
     try {
@@ -389,20 +442,26 @@ export function parseCodexImagegenOutput(
     if (!imagePath.startsWith(`${root}${sep}`)) {
         throw new Error("Codex imagegen marker points outside the requested output directory");
     }
-    if (!statSync(imagePath).isFile()) {throw new Error("Codex imagegen marker must point to a file");}
+    if (!statSync(imagePath).isFile()) {
+        throw new Error("Codex imagegen marker must point to a file");
+    }
     return {imagePath, malformedLines};
 }
 
-/** 文字超过上限就砍短,并在结尾标一句"已截断";没超就原样返回。 */
+/**
+ * 将文本限制在指定长度并标记截断
+ * @param text 原始文本。
+ * @param cap 最大字符数。
+ * @returns 原文或截断后的文本。
+ */
 function capText(text: string, cap: number): string {
     return text.length > cap ? `${text.slice(0, cap)}…[truncated]` : text;
 }
 
 /**
- * 从 codex 的"用量"数据里取四项 token 计数。四项必须都是正常数字,才拼成对象返回;
- * 只要缺了一项、或某项不是数字(数据没来,或 codex 改了字段名),就返回 null,让调用处按
- * "花了多少不知道"处理。这里故意不给缺失项填 0:把没测到的当成真实的 0,会谎报花了多少钱,
- * 也会让 codex 悄悄改了格式这件事无声溜过去。真正是 0 的照常收下(0 也是有效数字)。
+ * 解析完整且有限的令牌用量
+ * @param raw 原始用量值。
+ * @returns 四项用量；字段缺失或无效时返回 null。
  */
 function parseUsage(raw: unknown): CodexTokenUsage | null {
     if (!raw || typeof raw !== "object") {
@@ -421,8 +480,12 @@ function parseUsage(raw: unknown): CodexTokenUsage | null {
     };
 }
 
-/* ---- git helper (detect 子命令与会话档案用) ---- */
-
+/**
+ * 执行只读 Git 命令并返回修剪后的输出
+ * @param args Git 参数。
+ * @param cwd 可选工作目录。
+ * @returns 标准输出；命令失败时返回空串。
+ */
 function git(args: string[], cwd?: string): string {
     try {
         return execFileSync("git", args, {
@@ -435,13 +498,8 @@ function git(args: string[], cwd?: string): string {
     }
 }
 
-/* ---- run/resume 执行主干 ---- */
-
 /**
- * run 和 resume 两个子命令共用的主流程:查 codex 好不好用 → 启动它(卡住就强制结束)→
- * 解析它的输出 → 拼成一份 JSON 结果打印出来。
- * 只有设了环境变量 CODEX_SAVE_SESSION=1、且这轮成功时,才会把对话存档,结果里的
- * session_saved 说明存没存成。
+ * 执行 Codex 并把标准化结果写到标准输出
  * @param codexArgv 拼好的完整 codex 命令(run 和 resume 的差异部分由调用处拼好)
  * @param mode 这次调用的用途标签(review / challenge / consult),原样回填进结果,供调用处区分
  * @param prompt 要问 codex 的内容,从标准输入喂给它
@@ -590,6 +648,13 @@ function execCodexToStdout(codexArgv: string[], mode: string, prompt: string, re
     return status === CODEX_RUN_STATUS.OK ? 0 : 1;
 }
 
+/**
+ * 执行 Codex 图片生成并输出标准化结果
+ * @param prompt 图片需求。
+ * @param outputDir 允许写入的输出目录。
+ * @param repoRoot 仓库根目录。
+ * @returns 成功时为零，否则为一。
+ */
 function execCodexImagegenToStdout(prompt: string, outputDir: string, repoRoot: string): number {
     const probe = probeCodex();
     if (!probe.available || probe.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD) {
@@ -607,7 +672,9 @@ function execCodexImagegenToStdout(prompt: string, outputDir: string, repoRoot: 
     let resolvedOutput: string;
     try {
         resolvedOutput = realpathSync(resolve(outputDir));
-        if (!statSync(resolvedOutput).isDirectory()) {throw new Error("not a directory");}
+        if (!statSync(resolvedOutput).isDirectory()) {
+            throw new Error("not a directory");
+        }
     } catch {
         process.stdout.write(JSON.stringify({
             status: CODEX_RUN_STATUS.FAILED,
@@ -675,8 +742,15 @@ function execCodexImagegenToStdout(prompt: string, outputDir: string, repoRoot: 
             image_path: null,
             reason: (error as Error).message,
             malformed_lines: stdout.split("\n").filter((line) => {
-                if (!line.trim()) {return false;}
-                try { JSON.parse(line); return false; } catch { return true; }
+                if (!line.trim()) {
+                    return false;
+                }
+                try {
+                    JSON.parse(line);
+                    return false;
+                } catch {
+                    return true;
+                }
             }).length,
             exit_code: result.exitCode ?? 0,
         }));
@@ -685,8 +759,10 @@ function execCodexImagegenToStdout(prompt: string, outputDir: string, repoRoot: 
 }
 
 /**
- * 把对话存档(覆盖式写):记下对话编号、分支名、存档时间。写失败不算大事——"接着聊"只是锦上添花,
- * 不能因为存档没写成就拖垮主结果,所以这里只回报存没存成。
+ * 保存可恢复的 Codex 会话标识
+ * @param repoRoot 仓库根目录。
+ * @param sessionId 会话标识。
+ * @returns 是否保存成功。
  */
 function saveSession(repoRoot: string, sessionId: string): boolean {
     try {
@@ -703,9 +779,9 @@ function saveSession(repoRoot: string, sessionId: string): boolean {
 }
 
 /**
- * 对话存档文件的路径。关键约束:算这个路径的方式,必须和模板里读它的方式完全一样——两边都是
- * 由仓库地址(没有就用目录路径)经同一个 slugify 算出项目代号(模板那边直接调 `parax-slug.ts`)。
- * 任何一边改了算法,写进去和读出来就对不上。
+ * 计算仓库对应的 Codex 会话存档路径
+ * @param repoRoot 仓库根目录。
+ * @returns 会话存档路径。
  */
 function sessionFilePath(repoRoot: string): string {
     const remote = git(["remote", "get-url", "origin"], repoRoot);
@@ -713,19 +789,19 @@ function sessionFilePath(repoRoot: string): string {
     return `${projectDir(slug)}/codex-session.json`;
 }
 
-/* ---- dispatch ---- */
-
-/** codex_reviews 总开关:disabled 且非显式 /codex(PARAX_CODEX_EXPLICIT=1)时,拦下所有付费调用。 */
+/**
+ * 判断付费 Codex 评审是否被总开关禁用
+ * @returns 是否应阻止评审调用。
+ */
 function codexReviewsBlocked(): boolean {
     return getConfigValue("codex_reviews") === "disabled" && process.env["PARAX_CODEX_EXPLICIT"] !== "1";
 }
 
-/** CLI 接受的子命令。进门先按它挡一道,所以这张表就是运行时契约本身:表里删一项,
- *  那个子命令当场不能用;加一项却没写 case,或写了 case 却不在表里,都编译不过。
- *  校验 skill 散文写的调用时直接 import 它,不另抄清单。 */
+// CLI 接受的子命令，也是技能散文校验的运行时契约。
 export const CODEX_SUBCOMMANDS = ["probe", "detect", "parse", "run", "resume", "imagegen"] as const;
 type CodexSubcommand = (typeof CODEX_SUBCOMMANDS)[number];
 
+// 可恢复会话标识格式。
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type CodexArgs =
@@ -735,13 +811,24 @@ type CodexArgs =
     | {cmd: "resume"; sessionId: string; ignoredArgs: string[]}
     | {cmd: "imagegen"; outputDir: string; ignoredArgs: string[]};
 
+// Codex 参数解析的成功或失败结果。
 export type CodexArgvParseResult = {ok: true; value: CodexArgs} | {ok: false; error: string};
 
+/**
+ * 判断参数是否为文档占位符
+ * @param value 待检查的参数值。
+ * @returns 值是否为占位符。
+ */
 function isPlaceholder(value: string): boolean {
     return /^[<{$]/.test(value) || value.includes("{{");
 }
 
-/** 解析完整 argv。mode 与尾随参数历史上不校验,这里显式保留这项兼容行为。 */
+/**
+ * 解析 Codex 命令的完整参数
+ * @param argv 原始参数序列。
+ * @param options 解析选项。
+ * @returns 解析后的参数或错误信息。
+ */
 export function parseCodexArgv(
     argv: readonly string[],
     options: {allowPlaceholders?: boolean} = {},
@@ -755,7 +842,7 @@ export function parseCodexArgv(
         return {ok: true, value: {cmd, ignoredArgs: args}};
     }
     if (cmd === "parse") {
-        return {ok: true, value: {cmd, stderrPath: args[0] ?? "/dev/null", ignoredArgs: args.slice(1)}};
+        return {ok: true, value: {cmd, stderrPath: args[0] ?? "", ignoredArgs: args.slice(1)}};
     }
     if (cmd === "imagegen") {
         const outputDir = args[0] ?? "";
@@ -787,13 +874,18 @@ export function parseCodexArgv(
     return {ok: true, value: {cmd, sessionId, ignoredArgs: args.slice(1)}};
 }
 
+/**
+ * 分派 Codex 子命令并输出结果
+ * @param argv 原始参数序列。
+ * @returns 子命令退出码。
+ */
 function dispatch(argv: readonly string[]): number {
     const rawCmd = argv[0] ?? "";
     if (!(CODEX_SUBCOMMANDS as readonly string[]).includes(rawCmd)) {
         process.stderr.write(`codex: unknown subcommand (${CODEX_SUBCOMMANDS.join(" | ")})\n`);
         return 1;
     }
-    // 保留原顺序:总开关先于付费子命令的其余 argv 校验。
+    // 总开关先于付费子命令的其余参数校验。
     if ((rawCmd === "run" || rawCmd === "resume") && codexReviewsBlocked()) {
         const mode = rawCmd === "run" ? argv[1] ?? "consult" : "consult";
         process.stdout.write(
@@ -840,7 +932,7 @@ function dispatch(argv: readonly string[]): number {
                 return CHECK_RESULT.NOT_INSTALLED;
             }
         }
-        /** 开发调试用:探测主分支。目前没有任何 skill 用到它,先留着供手动调用。 */
+        // 手动探测主分支的开发调试入口。
         case "detect": {
             const ref = git(["symbolic-ref", "refs/remotes/origin/HEAD"]);
             let base = ref.match(/([^/]+)$/)?.[1] ?? "";
@@ -865,7 +957,7 @@ function dispatch(argv: readonly string[]): number {
             return 0;
         }
         case "parse": {
-            const stdin = readFileSync("/dev/stdin", "utf8");
+            const stdin = readFileSync(0, "utf8");
             let stderr = "";
             try {
                 stderr = readFileSync(args.stderrPath, "utf8");
@@ -877,12 +969,12 @@ function dispatch(argv: readonly string[]): number {
             return r.exitCode;
         }
         case "imagegen": {
-            const prompt = readFileSync("/dev/stdin", "utf8");
+            const prompt = readFileSync(0, "utf8");
             const repoRoot = process.env["REPO_ROOT"] ?? process.cwd();
             return execCodexImagegenToStdout(prompt, args.outputDir, repoRoot);
         }
         case "run": {
-            const prompt = readFileSync("/dev/stdin", "utf8");
+            const prompt = readFileSync(0, "utf8");
             const repoRoot = process.env["REPO_ROOT"] ?? process.cwd();
             // 联网检索显式钉死为开(tools.web_search=true):评审时可现查外部事实
             // (库维护状态/已知漏洞),不依赖本机 config.toml 或 CLI 版本默认值。
@@ -895,7 +987,7 @@ function dispatch(argv: readonly string[]): number {
             );
         }
         case "resume": {
-            const prompt = readFileSync("/dev/stdin", "utf8");
+            const prompt = readFileSync(0, "utf8");
             const repoRoot = process.env["REPO_ROOT"] ?? process.cwd();
             // 恢复旧对话时,codex 的命令写法和开新对话不一样,有三处区别:
             // ① 提问内容改从标准输入喂进去(而不是拼在命令里)——一段很长的提问(比如一整篇计划)拼进命令会
@@ -914,6 +1006,10 @@ function dispatch(argv: readonly string[]): number {
     }
 }
 
+/**
+ * 运行命令行入口并退出进程
+ * @returns 无返回值。
+ */
 function main(): void {
     process.exit(dispatch(process.argv.slice(2)));
 }

@@ -62,6 +62,8 @@ test("the package version matches VERSION and passes npm publish dry-run", () =>
         expect(packed.version).toBe(metadata.version);
         const files = packed.files.map((file) => file.path);
         expect(files).toContain("bin/parax.ts");
+        expect(files).toContain("setup");
+        expect(files).toContain("setup.ps1");
         expect(files).toContain("setup.ts");
         expect(files).toContain("skills/ship/SKILL.md");
     } finally {

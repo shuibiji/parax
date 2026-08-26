@@ -1,21 +1,12 @@
 /**
- * @fileoverview 信心校准段(注入文本)。
+ * @fileoverview 构建评审发现的信心分级和展示规则
+ */
+
+/**
+ * 生成评审阶段的信心校准规则
  *
- * 给评审 skill 立规矩:每条发现都要带一个 1-10 的信心分,分数决定它怎么露面——
- * 高分正常报,中分(5-6)带一句"待核实",3-4 压进附录、不进主报告,1-2(基本
- * 是猜)只有可能是天大的事才报。真正管用的一条是"落笔前的验证闸":一条发现想进主
- * 报告,必须先把触发它的原始行引出来(代码给 file:line 加原文,计划给 plan.md
- * 的章节加原句);引不出来就算没核实,信心被强制压到 4(正好落在附录档),于是
- * 被显示规则挡在主报告外。这条闸专治"照名字猜、没真读代码"的假阳性——那种凭空
- * 断言某字段/取值在代码里不存在、其实没去翻定义的误报,逼评审把那几行真读一遍
- * 再下结论。
- *
- * 消费方(模板写 {{CONFIDENCE_CALIBRATION}},构建时替换成本函数返回的规矩段):
- * - review / plan-review / plan-eng-review / ship — 四个都会产出带信心分的发现
- *   (ship 在 pre-merge-review 分段);写用例的 plan-case、只做编排的 autoplan
- *   这类不产出打分发现的不带。
- *
- * token 名 CONFIDENCE_CALIBRATION 读作"给发现的信心打分,并按分数校准它怎么报"。
+ * 消费方为 review / plan-review / plan-eng-review / ship
+ * @returns 信心分级验证门和发现格式
  */
 export function genConfidenceCalibration(): string {
     return [
@@ -23,9 +14,7 @@ export function genConfidenceCalibration(): string {
         "",
         "Every finding MUST include a confidence score (1-10):",
         "",
-        // 两列缺一不可:Meaning 说**什么时候给这个分**,Display rule 说**给了会怎样**。
-        // 只留后果那一列的话,下三档(压制真正发生的地方)就没有判分依据了 ——
-        // 分不清 3-4 与 5-6,要么把真发现压进附录,要么把噪音放进主报告。
+        // 评分含义和展示规则共同决定发现进入主报告还是附录
         "| Score | Meaning (when to assign it) | Display rule |",
         "|-------|---------------------------|-------------|",
         "| 9-10  | Verified by reading the specific code. Concrete bug demonstrated. | Show normally |",

@@ -1,3 +1,7 @@
+/**
+ * @fileoverview 提供本地设计看板守护进程及其 HTTP 运行时
+ */
+
 import {randomBytes, randomUUID} from "node:crypto";
 import {
     appendFileSync,
@@ -22,8 +26,10 @@ import {
     writeDesignDaemonState,
 } from "./design-daemon-state.ts";
 
+// 设计看板在守护进程中的生命周期状态
 export type DesignBoardState = "serving" | "regenerating" | "done";
 
+// 守护进程托管的单个设计看板
 interface HostedBoard {
     id: string;
     token: string;
@@ -39,44 +45,102 @@ interface HostedBoard {
     lastTouched: number;
 }
 
+// 设计守护进程 HTTP 运行时配置
 export interface DesignDaemonRuntimeOptions {
     runtimeVersion: string;
     controlToken: string;
     maxBoards?: number;
     bodyLimitBytes?: number;
     idleMs?: number;
+    /**
+     * 读取当前时间
+     *
+     * @returns 当前时间戳
+     */
     now?: () => number;
+    /**
+     * 处理守护进程关闭请求
+     */
     onShutdown?: () => void;
+    /**
+     * 记录守护进程运行消息
+     *
+     * @param message 待记录的消息
+     */
     log?: (message: string) => void;
 }
 
+// 对外暴露的设计守护进程 HTTP 运行时
 export interface DesignDaemonRuntime {
+    /**
+     * 处理一项本地 HTTP 请求
+     *
+     * @param request 待处理的请求
+     * @returns 守护进程响应
+     */
     fetch(request: Request): Promise<Response>;
+    /**
+     * 检查守护进程是否满足空闲关闭条件
+     *
+     * @returns 是否已触发空闲关闭
+     */
     idleCheck(): boolean;
+    /**
+     * 统计全部看板与活动看板数量
+     *
+     * @returns 看板数量统计
+     */
     counts(): {boards: number; activeBoards: number};
 }
 
+// 设计看板路由及其可选子路径
 const BOARD_PATH = /^\/boards\/([a-zA-Z0-9_-]+)(\/.*)?$/;
 
+/**
+ * 创建统一格式的 JSON 错误响应
+ *
+ * @param status HTTP 状态码
+ * @param error 错误消息
+ * @returns JSON 错误响应
+ */
 function jsonError(status: number, error: string): Response {
     return Response.json({error}, {status});
 }
 
+/**
+ * 验证请求仅来自本机且来源头与目标一致
+ *
+ * @param request 待验证的请求
+ * @returns 请求是否满足本机来源约束
+ */
 function isLoopbackRequest(request: Request): boolean {
     const url = new URL(request.url);
-    if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {return false;}
+    if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+        return false;
+    }
     const origin = request.headers.get("Origin");
     return origin === null || origin === url.origin;
 }
 
+/**
+ * 在字节上限内读取并解析 JSON 请求体
+ *
+ * @param request 待读取的请求
+ * @param limit 最大请求体字节数
+ * @returns 解析后的 JSON 值
+ */
 async function readJsonBody(request: Request, limit: number): Promise<unknown> {
     const declared = request.headers.get("Content-Length");
     if (declared !== null && Number.parseInt(declared, 10) > limit) {
         throw new Error("PAYLOAD_TOO_LARGE");
     }
     const text = await request.text();
-    if (Buffer.byteLength(text, "utf8") > limit) {throw new Error("PAYLOAD_TOO_LARGE");}
-    if (text.trim() === "") {return {};}
+    if (Buffer.byteLength(text, "utf8") > limit) {
+        throw new Error("PAYLOAD_TOO_LARGE");
+    }
+    if (text.trim() === "") {
+        return {};
+    }
     try {
         return JSON.parse(text) as unknown;
     } catch {
@@ -84,38 +148,89 @@ async function readJsonBody(request: Request, limit: number): Promise<unknown> {
     }
 }
 
+/**
+ * 将普通对象值收窄为记录
+ *
+ * @param value 待检查的值
+ * @returns 记录对象，类型不匹配时返回 null
+ */
 function record(value: unknown): Record<string, unknown> | null {
     return typeof value === "object" && value !== null && !Array.isArray(value)
         ? value as Record<string, unknown>
         : null;
 }
 
+/**
+ * 解析并验证 HTML 文件的真实路径
+ *
+ * @param path HTML 文件路径
+ * @returns 文件真实路径及其所在目录
+ */
 function safeRealFile(path: string): {file: string; dir: string} {
-    if (!path || !existsSync(path)) {throw new Error(`HTML file not found: ${path}`);}
+    if (!path || !existsSync(path)) {
+        throw new Error(`HTML file not found: ${path}`);
+    }
     const file = realpathSync(path);
-    if (!statSync(file).isFile()) {throw new Error(`HTML path must be a file: ${path}`);}
+    if (!statSync(file).isFile()) {
+        throw new Error(`HTML path must be a file: ${path}`);
+    }
     return {file, dir: realpathSync(dirname(file))};
 }
 
+/**
+ * 判断文件是否位于指定目录内
+ *
+ * @param path 文件路径
+ * @param directory 允许的目录
+ * @returns 文件是否位于目录内部
+ */
 function insideDirectory(path: string, directory: string): boolean {
     return path.startsWith(`${directory}${sep}`);
 }
 
+/**
+ * 生成新的设计看板能力令牌
+ *
+ * @returns URL 安全的随机令牌
+ */
 function token(): string {
     return randomBytes(24).toString("base64url");
 }
 
+/**
+ * 统计尚未完成的设计看板
+ *
+ * @param boards 全部托管看板
+ * @returns 活动看板数量
+ */
 function activeCount(boards: Map<string, HostedBoard>): number {
     let count = 0;
-    for (const board of boards.values()) {if (board.state !== "done") {count += 1;}}
+    for (const board of boards.values()) {
+        if (board.state !== "done") {
+            count += 1;
+        }
+    }
     return count;
 }
 
+/**
+ * 校验请求是否携带指定看板的能力令牌
+ *
+ * @param request 待验证的请求
+ * @param board 目标看板
+ * @returns 请求是否获得看板访问权限
+ */
 function boardAuthorized(request: Request, board: HostedBoard): boolean {
     const urlToken = new URL(request.url).searchParams.get("token");
     return request.headers.get("x-parax-design-token") === board.token || urlToken === board.token;
 }
 
+/**
+ * 创建隔离在内存中的设计守护进程 HTTP 运行时
+ *
+ * @param options 运行时版本、容量、超时与回调配置
+ * @returns 可处理请求、检查空闲状态并统计看板的运行时
+ */
 export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): DesignDaemonRuntime {
     const boards = new Map<string, HostedBoard>();
     const now = options.now ?? Date.now;
@@ -126,18 +241,37 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
     let lastActivity = startedAt;
     let shutdownRequested = false;
 
-    const touch = (): void => { lastActivity = now(); };
+    /**
+     * 更新最近活动时间
+     */
+    const touch = (): void => {
+        lastActivity = now();
+    };
+    /**
+     * 统计全部看板与活动看板数量
+     *
+     * @returns 看板数量统计
+     */
     const counts = (): {boards: number; activeBoards: number} => ({
         boards: boards.size,
         activeBoards: activeCount(boards),
     });
 
+    /**
+     * 校验并发布新的设计看板
+     *
+     * @param request 发布请求
+     * @param origin 本地服务来源地址
+     * @returns 发布结果或校验错误响应
+     */
     async function publish(request: Request, origin: string): Promise<Response> {
         let body: Record<string, unknown>;
         try {
             const parsed = await readJsonBody(request, bodyLimit);
             const object = record(parsed);
-            if (object === null) {return jsonError(400, "Expected a JSON object");}
+            if (object === null) {
+                return jsonError(400, "Expected a JSON object");
+            }
             body = object;
         } catch (error) {
             return (error as Error).message === "PAYLOAD_TOO_LARGE"
@@ -146,7 +280,9 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         }
         const html = typeof body.html === "string" ? body.html : "";
         let resolved: {file: string; dir: string};
-        try { resolved = safeRealFile(html); } catch (error) {
+        try {
+            resolved = safeRealFile(html);
+        } catch (error) {
             return jsonError(400, (error as Error).message);
         }
         const runId = typeof body.runId === "string" ? body.runId.trim() : "";
@@ -154,11 +290,15 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         const labels = Array.isArray(body.labels)
             ? [...new Set(body.labels.filter((value): value is string => typeof value === "string" && value.length > 0))]
             : [];
-        if (!runId) {return jsonError(400, "runId is required");}
+        if (!runId) {
+            return jsonError(400, "runId is required");
+        }
         if (!Number.isInteger(revision) || (revision as number) < 1) {
             return jsonError(400, "revision must be a positive integer");
         }
-        if (labels.length === 0) {return jsonError(400, "labels must contain at least one variant");}
+        if (labels.length === 0) {
+            return jsonError(400, "labels must contain at least one variant");
+        }
         for (const board of boards.values()) {
             if (board.sourceDir === resolved.dir && board.state !== "done") {
                 return Response.json({
@@ -201,9 +341,18 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         });
     }
 
+    /**
+     * 校验并持久化看板反馈
+     *
+     * @param board 目标看板
+     * @param request 反馈请求
+     * @returns 反馈处理结果或校验错误响应
+     */
     async function feedback(board: HostedBoard, request: Request): Promise<Response> {
         let raw: unknown;
-        try { raw = await readJsonBody(request, bodyLimit); } catch (error) {
+        try {
+            raw = await readJsonBody(request, bodyLimit);
+        } catch (error) {
             return (error as Error).message === "PAYLOAD_TOO_LARGE"
                 ? jsonError(413, "Request body exceeds the size limit")
                 : jsonError(400, "Invalid JSON");
@@ -225,8 +374,11 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
             publishedAt: new Date(board.publishedAt).toISOString(),
         };
         try {
-            if (parsed.action === "submit") {writeDesignFeedback(board.sourceDir, augmented);}
-            else {writeDesignFeedbackPending(board.sourceDir, augmented);}
+            if (parsed.action === "submit") {
+                writeDesignFeedback(board.sourceDir, augmented);
+            } else {
+                writeDesignFeedbackPending(board.sourceDir, augmented);
+            }
         } catch (error) {
             options.log?.(`feedback write failed board=${board.id}`);
             return jsonError(500, `Cannot write feedback: ${(error as Error).message}`);
@@ -239,21 +391,34 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         return Response.json({received: true, action, revision: board.revision});
     }
 
+    /**
+     * 校验并重新加载看板 HTML
+     *
+     * @param board 目标看板
+     * @param request 重新加载请求
+     * @returns 新版本信息或校验错误响应
+     */
     async function reload(board: HostedBoard, request: Request): Promise<Response> {
         let body: Record<string, unknown>;
         try {
             const parsed = record(await readJsonBody(request, bodyLimit));
-            if (parsed === null) {return jsonError(400, "Expected a JSON object");}
+            if (parsed === null) {
+                return jsonError(400, "Expected a JSON object");
+            }
             body = parsed;
         } catch (error) {
             return (error as Error).message === "PAYLOAD_TOO_LARGE"
                 ? jsonError(413, "Request body exceeds the size limit")
                 : jsonError(400, "Invalid JSON");
         }
-        if (body.revision !== board.revision) {return jsonError(409, "board revision is stale");}
+        if (body.revision !== board.revision) {
+            return jsonError(409, "board revision is stale");
+        }
         const html = typeof body.html === "string" ? body.html : "";
         let resolved: {file: string; dir: string};
-        try { resolved = safeRealFile(html); } catch (error) {
+        try {
+            resolved = safeRealFile(html);
+        } catch (error) {
             return jsonError(400, (error as Error).message);
         }
         if (!insideDirectory(resolved.file, board.allowedDir)) {
@@ -268,6 +433,12 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         return Response.json({reloaded: true, revision: board.revision});
     }
 
+    /**
+     * 校验控制令牌并请求守护进程关闭
+     *
+     * @param request 关闭请求
+     * @returns 关闭确认或拒绝响应
+     */
     async function shutdown(request: Request): Promise<Response> {
         if (request.headers.get("x-parax-design-control") !== options.controlToken) {
             return jsonError(403, "invalid daemon control token");
@@ -293,8 +464,16 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         return Response.json({shuttingDown: true});
     }
 
+    /**
+     * 路由并处理设计守护进程的 HTTP 请求
+     *
+     * @param request 待处理的请求
+     * @returns 对应路由的响应
+     */
     async function fetch(request: Request): Promise<Response> {
-        if (!isLoopbackRequest(request)) {return jsonError(403, "loopback origin required");}
+        if (!isLoopbackRequest(request)) {
+            return jsonError(403, "loopback origin required");
+        }
         const url = new URL(request.url);
         if (request.method === "GET" && url.pathname === "/health") {
             return Response.json({
@@ -323,8 +502,12 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         const matched = BOARD_PATH.exec(url.pathname);
         if (matched) {
             const board = boards.get(matched[1]!);
-            if (!board) {return jsonError(404, "board not found");}
-            if (!boardAuthorized(request, board)) {return jsonError(403, "invalid board capability token");}
+            if (!board) {
+                return jsonError(404, "board not found");
+            }
+            if (!boardAuthorized(request, board)) {
+                return jsonError(403, "invalid board capability token");
+            }
             const suffix = matched[2] ?? "";
             if (request.method === "GET" && suffix === "") {
                 return new Response(null, {status: 301, headers: {Location: `/boards/${board.id}/?token=${encodeURIComponent(board.token)}`}});
@@ -337,16 +520,27 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
                 board.lastTouched = now();
                 return Response.json({status: board.state, revision: board.revision});
             }
-            if (request.method === "POST" && suffix === "/api/feedback") {return feedback(board, request);}
-            if (request.method === "POST" && suffix === "/api/reload") {return reload(board, request);}
+            if (request.method === "POST" && suffix === "/api/feedback") {
+                return feedback(board, request);
+            }
+            if (request.method === "POST" && suffix === "/api/reload") {
+                return reload(board, request);
+            }
         }
         return new Response("Not found", {status: 404});
     }
 
     return {
         fetch,
+        /**
+         * 在无活动看板且超过空闲期限时触发关闭
+         *
+         * @returns 是否已触发空闲关闭
+         */
         idleCheck(): boolean {
-            if (shutdownRequested || now() - lastActivity < idleMs || activeCount(boards) > 0) {return false;}
+            if (shutdownRequested || now() - lastActivity < idleMs || activeCount(boards) > 0) {
+                return false;
+            }
             shutdownRequested = true;
             options.log?.("idle shutdown");
             options.onShutdown?.();
@@ -356,12 +550,22 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
     };
 }
 
+// 已启动守护进程的连接与停止句柄
 export interface StartedDesignDaemon {
     port: number;
     controlToken: string;
+    /**
+     * 停止守护进程并清理状态
+     */
     stop(): void;
 }
 
+/**
+ * 启动本地设计守护进程并持久化其连接状态
+ *
+ * @param options 状态文件、运行时版本、监听与生命周期配置
+ * @returns 已启动守护进程的连接与停止句柄
+ */
 export function startDesignDaemon(options: {
     stateFile: string;
     runtimeVersion: string;
@@ -371,6 +575,11 @@ export function startDesignDaemon(options: {
     maxBoards?: number;
     bodyLimitBytes?: number;
     logPath?: string;
+    /**
+     * 接收守护进程停止状态码
+     *
+     * @param code 守护进程停止状态码
+     */
     onExit?: (code: number) => void;
 }): StartedDesignDaemon {
     const controlToken = token();
@@ -378,21 +587,43 @@ export function startDesignDaemon(options: {
     let interval: ReturnType<typeof setInterval> | null = null;
     let stopped = false;
     const logPath = options.logPath;
+    /**
+     * 轮转并追加守护进程日志
+     *
+     * @param message 待记录的消息
+     */
     const log = (message: string): void => {
-        if (!logPath) {return;}
+        if (!logPath) {
+            return;
+        }
         try {
             mkdirSync(dirname(logPath), {recursive: true});
             if (existsSync(logPath) && statSync(logPath).size > 1_000_000) {
                 renameSync(logPath, `${logPath}.1`);
             }
             appendFileSync(logPath, `[${new Date().toISOString()}] ${message}\n`, "utf8");
-        } catch {}
+        } catch {
+            // 日志写入失败不得阻断守护进程
+        }
     };
+    /**
+     * 停止服务并清理状态文件
+     *
+     * @param code 传递给退出回调的状态码
+     */
     const stop = (code = 0): void => {
-        if (stopped) {return;}
+        if (stopped) {
+            return;
+        }
         stopped = true;
-        if (interval) {clearInterval(interval);}
-        try { server?.stop(); } catch {}
+        if (interval) {
+            clearInterval(interval);
+        }
+        try {
+            server?.stop();
+        } catch {
+            // 服务已停止时继续清理持久化状态
+        }
         removeDesignDaemonState(options.stateFile);
         log(`stopped code=${code}`);
         options.onExit?.(code);

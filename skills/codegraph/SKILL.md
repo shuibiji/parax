@@ -1,12 +1,8 @@
 ---
 name: codegraph
 description: |
-  Code structure fact accelerator over the external codegraph MCP
-  (npx @colbymchenry/codegraph). Provides deterministic callers/callees/
-  impact/file-tree facts for architecture audit, coupling analysis, and
-  pre-refactor exploration. Use when asked to "explore code structure",
-  "find dependencies", "check impact", or when plan/plan-design-review/
-  plan-eng-review/review need code facts.
+  Queries code structure, callers, dependencies, and change impact through Codegraph MCP.
+  Manages project index status, initialization, sync, and rebuilds.
 allowed-tools:
   - Bash
   - Read
@@ -595,7 +591,8 @@ are independent external-tool adapters.
 ## Trigger Mechanism
 - Manual: user types /codegraph, or mentions "codegraph"/"code structure"/"explore code"
 - Automatic: called by 7 pipeline skills at the steps listed in Task Routing
-- Bare /codegraph (no args): list the 7 available tools, ask what the user wants to explore
+- Direct maintenance: `/codegraph status|init|sync|reindex [path]`
+- Bare /codegraph (no args): list query tools and the four maintenance actions, then ask what the user wants
 - Agent Skills standard: description field helps LLM auto-detect relevance
 
 ## File Structure
@@ -669,6 +666,38 @@ Degrade paths:
     → first-turn miss → degrade; retry codegraph_status on subsequent turns
 
 ---
+
+## Direct project maintenance
+
+These actions run only when the user directly invokes `/codegraph` with the
+matching action. Never initialize, sync, or rebuild an index when another Skill
+calls codegraph automatically; automatic callers keep the advisory fallback.
+
+Resolve `[path]` to the explicit path when provided, otherwise use `REPO_ROOT`
+from the preamble when non-empty, otherwise use the current directory. Resolve
+it to an existing directory before running Codegraph. Never add `--force` to
+bypass Codegraph's home-directory or filesystem-root safety check.
+
+| Action | Preconditions | Command |
+|--------|---------------|---------|
+| `status` | none | `codegraph status "$TARGET"` |
+| `init` | `.codegraph/codegraph.db` does not exist | `codegraph init "$TARGET"` |
+| `sync` | the database exists | `codegraph sync --quiet "$TARGET"` |
+| `reindex` | the database exists | `codegraph index --quiet "$TARGET"` |
+
+Before any action, require `codegraph` on PATH. If it is missing, explain that
+Setup can install it and stop without changing the project.
+
+For `init`, capture the command's verbose output instead of streaming its full
+progress display. On success, discard that captured output. On failure, show
+the captured error before reporting `BLOCKED`. `sync` and `reindex` use the
+official `--quiet` option for the same reason. After every successful mutating
+action, run both the ParaX probe and `codegraph status "$TARGET"`; report the
+result and the exact target path.
+
+If `init` finds an existing database, do not overwrite it: run `status` and ask
+the user to choose `sync` or `reindex`. If `sync` or `reindex` finds no database,
+do not guess: tell the user to run `/codegraph init` first.
 
 ## Step 0 — Probe
 Run `bun ${PARAX_ROOT}/bin/parax-codegraph.ts [root]`.

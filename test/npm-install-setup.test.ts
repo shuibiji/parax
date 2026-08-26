@@ -317,12 +317,18 @@ describe("npm packaged installation configures Claude without the plugin system"
             expect(realpathSync(target).startsWith(realpathSync(installedPackage))).toBe(false);
         }
         expect(browserResult.exitCode, browserResult.stderr).toBe(0);
-        expect(JSON.parse(browserResult.stdout)).toEqual({ok: true, running: false, slug: "owner-repo"});
+        expect(JSON.parse(browserResult.stdout)).toEqual({
+            ok: true,
+            running: false,
+            slug: "owner-repo",
+            available: true,
+            reason: "Playwright Chromium launch verified",
+        });
     });
 
-    test("setup points to safe defaults and the public config editor instead of asking every setting", () => {
-        expect(rerunResult.stdout).toContain("parax config defaults");
-        expect(rerunResult.stdout).toContain("parax config");
+    test("setup points to the public config editor without asking for settings", () => {
+        expect(rerunResult.stdout).toContain("Settings: parax config");
+        expect(rerunResult.stdout).not.toContain("parax config defaults");
         expect(rerunResult.stdout).not.toContain("routing_declined");
     });
 

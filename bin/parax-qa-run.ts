@@ -1,4 +1,8 @@
 #!/usr/bin/env bun
+/**
+ * @fileoverview 管理 QA 运行的初始化执行记录和最终确认
+ */
+
 import {createHash} from "node:crypto";
 import {readFileSync, realpathSync, statSync} from "node:fs";
 import {homedir} from "node:os";
@@ -31,12 +35,20 @@ import {
 } from "../lib/plan-artifact.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
+// QA 运行 CLI 支持的命令
 export const QA_RUN_COMMANDS = [
     "init", "record", "annotate", "finalize", "read", "list", "check-current", "discard",
 ] as const;
+// QA 运行命令
 type QaRunCommand = (typeof QA_RUN_COMMANDS)[number];
+// QA 运行参数解析结果
 export type QaRunArgvResult = {ok: true; command: QaRunCommand} | {ok: false; error: string};
 
+/**
+ * 解析 QA 运行 CLI 参数
+ * @param argv CLI 参数
+ * @returns 参数解析结果
+ */
 export function parseQaRunArgv(argv: readonly string[]): QaRunArgvResult {
     if (argv.length !== 1 || !(QA_RUN_COMMANDS as readonly string[]).includes(argv[0] ?? "")) {
         return {ok: false, error: `expected exactly one command (${QA_RUN_COMMANDS.join(" | ")})`};
@@ -44,35 +56,75 @@ export function parseQaRunArgv(argv: readonly string[]): QaRunArgvResult {
     return {ok: true, command: argv[0] as QaRunCommand};
 }
 
+/**
+ * 计算文本的 SHA-256
+ * @param value 文本值
+ * @returns 十六进制摘要
+ */
 function sha256(value: string): string {
     return createHash("sha256").update(value).digest("hex");
 }
 
+/**
+ * 返回 ParaX 状态根目录
+ * @returns 状态根目录
+ */
 function stateRoot(): string {
     return process.env["PARAX_STATE_ROOT"]?.trim() || join(homedir(), ".parax");
 }
 
+/**
+ * 返回当前项目标识
+ * @returns 项目标识
+ */
 function slug(): string {
     return process.env["SLUG"]?.trim() || deriveSlug();
 }
 
+/**
+ * 读取必填环境变量
+ * @param name 环境变量名
+ * @returns 非空环境变量值
+ */
 function requiredEnv(name: string): string {
     const value = process.env[name]?.trim() ?? "";
-    if (!value) {throw new Error(`${name} is required`);}
+    if (!value) {
+        throw new Error(`${name} is required`);
+    }
     return value;
 }
 
+/**
+ * 读取标准输入中的 JSON
+ * @returns 解析后的 JSON 值
+ */
 function stdinJson(): unknown {
     const raw = readFileSync(0, "utf8");
-    if (!raw.trim()) {throw new Error("JSON stdin is required");}
-    try { return JSON.parse(raw) as unknown; }
-    catch (error) { throw new Error(`invalid JSON stdin: ${(error as Error).message}`); }
+    if (!raw.trim()) {
+        throw new Error("JSON stdin is required");
+    }
+    try {
+        return JSON.parse(raw) as unknown;
+    } catch (error) {
+        throw new Error(`invalid JSON stdin: ${(error as Error).message}`);
+    }
 }
 
+/**
+ * 判断值是否为普通对象
+ * @param value 待检查值
+ * @returns 是否为普通对象
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * 校验非空字符串数组
+ * @param value 待检查值
+ * @param name 字段名
+ * @returns 字符串数组
+ */
 function stringArray(value: unknown, name: string): string[] {
     if (!Array.isArray(value) || value.length === 0 || !value.every((item) => typeof item === "string")) {
         throw new Error(`${name} must be a non-empty string array`);
@@ -80,12 +132,27 @@ function stringArray(value: unknown, name: string): string[] {
     return value as string[];
 }
 
+/**
+ * 校验可空字符串
+ * @param value 待检查值
+ * @param name 字段名
+ * @returns 字符串或空值
+ */
 function nullableString(value: unknown, name: string): string | null {
-    if (value === null || value === undefined) {return null;}
-    if (typeof value !== "string") {throw new Error(`${name} must be a string or null`);}
+    if (value === null || value === undefined) {
+        return null;
+    }
+    if (typeof value !== "string") {
+        throw new Error(`${name} must be a string or null`);
+    }
     return value;
 }
 
+/**
+ * 读取并校验计划 CASE 和设计证据
+ * @param pathValue 计划文件路径或空值
+ * @returns QA 运行绑定的计划证据
+ */
 function planEvidence(pathValue: string | null): {
     plan: {path: string; basename: string; sha256: string} | null;
     caseEvidence: {status: "VALID" | "NOT_PROVIDED"; sha256: string | null};
@@ -99,7 +166,9 @@ function planEvidence(pathValue: string | null): {
         };
     }
     const path = realpathSync(pathValue);
-    if (!statSync(path).isFile()) {throw new Error("selected Plan is not a file");}
+    if (!statSync(path).isFile()) {
+        throw new Error("selected Plan is not a file");
+    }
     const text = readFileSync(path, "utf8");
     const artifactProblems = checkPlanArtifactShape(text);
     if (artifactProblems.length > 0) {
@@ -135,8 +204,15 @@ function planEvidence(pathValue: string | null): {
     };
 }
 
+/**
+ * 初始化 QA 运行
+ * @param input 初始化输入
+ * @returns 新建的 QA 运行
+ */
 function initRun(input: unknown) {
-    if (!isRecord(input)) {throw new Error("QA init input must be an object");}
+    if (!isRecord(input)) {
+        throw new Error("QA init input must be an object");
+    }
     if (!(["qa", "qa-only", "ship"] as const).includes(input.owner as QaOwner)) {
         throw new Error("owner must be qa, qa-only, or ship");
     }
@@ -163,20 +239,34 @@ function initRun(input: unknown) {
     });
 }
 
+/**
+ * 核对开放 QA 运行的计划身份
+ * @param runDir QA 运行目录
+ * @returns QA 运行记录
+ */
 function assertOpenRunIdentity(runDir: string): ReturnType<typeof readQaRun> {
     const run = readQaRun(runDir);
-    if (run.state === "finalized") {return run;}
+    if (run.state === "finalized") {
+        return run;
+    }
     const identities = planEvidence(run.plan?.path ?? null);
-    if ((identities.plan?.sha256 ?? null) !== (run.plan?.sha256 ?? null)
+    if (
+        (identities.plan?.sha256 ?? null) !== (run.plan?.sha256 ?? null)
         || identities.caseEvidence.sha256 !== run.caseEvidence.sha256
         || identities.designEvidence.sha256 !== run.designEvidence.sha256
         || identities.designEvidence.runIds.length !== run.designEvidence.runIds.length
-        || identities.designEvidence.runIds.some((id) => !run.designEvidence.runIds.includes(id))) {
+        || identities.designEvidence.runIds.some((id) => !run.designEvidence.runIds.includes(id))
+    ) {
         throw new Error("QA open run Plan/CASE/Design identity is not current");
     }
     return run;
 }
 
+/**
+ * 执行并记录一项 QA 边界
+ * @param input QA 记录输入
+ * @returns QA 执行记录
+ */
 async function record(input: unknown) {
     if (!isRecord(input) || typeof input.type !== "string") {
         throw new Error("QA record input requires a type");
@@ -191,7 +281,9 @@ async function record(input: unknown) {
     }
     let execution;
     if (input.type === "execute") {
-        if (!isRecord(input.spec)) {throw new Error("QA execute record requires spec");}
+        if (!isRecord(input.spec)) {
+            throw new Error("QA execute record requires spec");
+        }
         execution = await executeQaRecord(input.spec as unknown as QaExecutionSpec, {
             repoRoot: realpathSync(process.cwd()),
             runtimeRoot: join(import.meta.dir, ".."),
@@ -217,6 +309,11 @@ async function record(input: unknown) {
     return execution;
 }
 
+/**
+ * 检查 QA 运行是否仍对应当前计划和仓库状态
+ * @param runDir QA 运行目录
+ * @returns 当前状态和失效原因
+ */
 function current(runDir: string) {
     const run = readQaRun(runDir);
     let identities;
@@ -241,6 +338,11 @@ function current(runDir: string) {
     });
 }
 
+/**
+ * 分派 QA 运行 CLI 命令
+ * @param argv CLI 参数
+ * @returns 进程退出码
+ */
 async function dispatch(argv: readonly string[]): Promise<number> {
     const parsed = parseQaRunArgv(argv);
     if (!parsed.ok) {
@@ -295,8 +397,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
 }
 
 if (import.meta.main) {
-    try { process.exitCode = await dispatch(process.argv.slice(2)); }
-    catch (error) {
+    try {
+        process.exitCode = await dispatch(process.argv.slice(2));
+    } catch (error) {
         process.stderr.write(`parax-qa-run: ${(error as Error).message}\n`);
         process.exitCode = 1;
     }

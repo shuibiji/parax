@@ -1,3 +1,7 @@
+/**
+ * @fileoverview 管理设计运行、反馈、变体与审批产物
+ */
+
 import {randomUUID} from "node:crypto";
 import {
     copyFileSync,
@@ -14,6 +18,7 @@ import {basename, dirname, join} from "node:path";
 import {writeFileAtomic} from "./file-transaction.ts";
 import {readImageMetadata} from "./image-metadata.ts";
 
+// 设计运行可持久化的状态集合
 export const DESIGN_RUN_STATUSES = [
     "created",
     "generating",
@@ -23,24 +28,33 @@ export const DESIGN_RUN_STATUSES = [
     "review_complete",
     "failed",
 ] as const;
+// 单个设计运行状态
 export type DesignRunStatus = (typeof DESIGN_RUN_STATUSES)[number];
+// 视觉检查结果状态
 export type VisualInspectionStatus = "pass" | "fail" | "unchecked";
 
+// 设计运行支持的业务类型
 export const DESIGN_RUN_KINDS = ["plan-review", "consultation", "shotgun", "html"] as const;
+// 单个设计运行业务类型
 export type DesignRunKind = (typeof DESIGN_RUN_KINDS)[number];
+// 设计运行支持的输入类型
 export const DESIGN_INPUT_TYPES = ["plan", "approved-run", "image", "prototype", "description"] as const;
+// 单个设计运行输入类型
 export type DesignInputType = (typeof DESIGN_INPUT_TYPES)[number];
 
+// 设计运行输入的类型和值
 export interface DesignInputDescriptor {
     type: DesignInputType;
     value: string;
 }
 
+// 单个设计变体的视觉检查结果
 export interface VisualInspection {
     status: VisualInspectionStatus;
     issues: string;
 }
 
+// 已导入设计变体的文件与检查信息
 export interface DesignVariant {
     label: string;
     path: string;
@@ -48,6 +62,7 @@ export interface DesignVariant {
     inspection: VisualInspection;
 }
 
+// 设计运行的持久化会话状态
 export interface DesignSession {
     version: 2;
     runId: string;
@@ -64,12 +79,14 @@ export interface DesignSession {
     updatedAt: string;
 }
 
+// 仅用于兼容读取的第一版设计会话
 interface LegacyDesignSession extends Omit<DesignSession, "version" | "kind" | "input"> {
     version: 1;
     kind?: never;
     input?: never;
 }
 
+// 用户对当前设计看板提交的结构化反馈
 export interface DesignFeedback {
     runId: string;
     revision: number;
@@ -81,6 +98,7 @@ export interface DesignFeedback {
     remix?: Record<string, string>;
 }
 
+// 设计审批写入所需的基础信息
 export interface DesignApproval {
     version?: 2 | 3;
     runId: string;
@@ -95,23 +113,28 @@ export interface DesignApproval {
     approvedAt: string;
 }
 
+// 已规范化审批记录的共同字段
 type StoredDesignApprovalBase = Omit<DesignApproval, "version" | "kind" | "input"> & {
     kind: DesignRunKind;
     input: DesignInputDescriptor;
 };
 
+// 不含图像校验信息的旧版审批记录
 export type LegacyStoredDesignApproval = StoredDesignApprovalBase & {
     version: 2;
 };
 
+// 包含图像摘要与视口的可验证审批记录
 export type VerifiableDesignApproval = StoredDesignApprovalBase & {
     version: 3;
     imageSha256: string;
     viewport: {width: number; height: number};
 };
 
+// 兼容旧版与可验证版本的持久化审批记录
 export type StoredDesignApproval = LegacyStoredDesignApproval | VerifiableDesignApproval;
 
+// 创建设计运行所需的上下文与可选覆盖项
 export interface CreateDesignRunOptions {
     stateRoot: string;
     slug: string;
@@ -124,15 +147,24 @@ export interface CreateDesignRunOptions {
     now?: Date;
 }
 
+// 枚举结果中的设计运行目录与会话
 export interface ListedDesignRun {
     runDir: string;
     session: DesignSession;
 }
 
+// 带有已校验审批记录的设计运行
 export interface ListedDesignApproval extends ListedDesignRun {
     approval: StoredDesignApproval;
 }
 
+/**
+ * 将自由文本规范为安全的目录片段
+ *
+ * @param value 待规范化的文本
+ * @param fallback 规范化后为空时使用的回退值
+ * @returns 小写且仅含安全字符的目录片段
+ */
 function safeSegment(value: string, fallback: string): string {
     const cleaned = value
         .trim()
@@ -142,27 +174,63 @@ function safeSegment(value: string, fallback: string): string {
     return cleaned || fallback;
 }
 
+/**
+ * 规范并校验可选的计划文件名
+ *
+ * @param value 待校验的计划值
+ * @returns 计划文件名，未提供时返回 null
+ */
 function planBasename(value: string | null | undefined): string | null {
     const trimmed = value?.trim() ?? "";
-    if (trimmed === "") {return null;}
-    if (basename(trimmed) !== trimmed) {throw new Error("design plan must be a basename");}
+    if (trimmed === "") {
+        return null;
+    }
+    if (basename(trimmed) !== trimmed) {
+        throw new Error("design plan must be a basename");
+    }
     return trimmed;
 }
 
+/**
+ * 将日期转换为设计运行目录使用的时间戳
+ *
+ * @param date 待转换的日期
+ * @returns 紧凑的 UTC 时间戳
+ */
 function timestamp(date: Date): string {
     return date.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 }
 
+/**
+ * 原子写入格式化的 JSON 文件
+ *
+ * @param path 目标文件路径
+ * @param value 待序列化的值
+ */
 function writeJsonAtomic(path: string, value: unknown): void {
     writeFileAtomic(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
+/**
+ * 判断值是否为普通记录对象
+ *
+ * @param value 待检查的值
+ * @returns 值是否为非数组对象
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * 校验值是否为规范的 ISO 时间字符串
+ *
+ * @param value 待检查的值
+ * @returns 时间字符串是否有效且已规范化
+ */
 function validDate(value: unknown): value is string {
-    if (typeof value !== "string") {return false;}
+    if (typeof value !== "string") {
+        return false;
+    }
     try {
         return new Date(value).toISOString() === value;
     } catch {
@@ -170,6 +238,12 @@ function validDate(value: unknown): value is string {
     }
 }
 
+/**
+ * 校验并规范化设计运行输入
+ *
+ * @param input 待规范化的输入描述
+ * @returns 去除多余空白后的有效输入描述
+ */
 function normalizeInput(input: DesignInputDescriptor): DesignInputDescriptor {
     if (!DESIGN_INPUT_TYPES.includes(input.type) || typeof input.value !== "string") {
         throw new Error("invalid design input descriptor");
@@ -180,7 +254,9 @@ function normalizeInput(input: DesignInputDescriptor): DesignInputDescriptor {
     }
     if (input.type === "plan") {
         const plan = planBasename(value);
-        if (!plan) {throw new Error("design plan input is required");}
+        if (!plan) {
+            throw new Error("design plan input is required");
+        }
         return {type: input.type, value: plan};
     }
     if ((input.type === "approved-run" || input.type === "prototype")
@@ -190,6 +266,12 @@ function normalizeInput(input: DesignInputDescriptor): DesignInputDescriptor {
     return {type: input.type, value};
 }
 
+/**
+ * 联合规范化设计运行类型、输入与计划字段
+ *
+ * @param options 设计运行创建选项
+ * @returns 相互一致的运行类型、输入与计划
+ */
 function normalizeKindAndInput(options: CreateDesignRunOptions): {
     kind: DesignRunKind;
     input: DesignInputDescriptor;
@@ -197,7 +279,9 @@ function normalizeKindAndInput(options: CreateDesignRunOptions): {
 } {
     const suppliedPlan = planBasename(options.plan);
     const kind = options.kind ?? (suppliedPlan ? "plan-review" : "consultation");
-    if (!DESIGN_RUN_KINDS.includes(kind)) {throw new Error("invalid design run kind");}
+    if (!DESIGN_RUN_KINDS.includes(kind)) {
+        throw new Error("invalid design run kind");
+    }
     const input = normalizeInput(options.input ?? (suppliedPlan
         ? {type: "plan", value: suppliedPlan}
         : {type: "description", value: options.screen}));
@@ -211,8 +295,16 @@ function normalizeKindAndInput(options: CreateDesignRunOptions): {
     return {kind, input, plan};
 }
 
+/**
+ * 校验值是否符合设计变体结构
+ *
+ * @param value 待检查的值
+ * @returns 值是否为有效设计变体
+ */
 function validVariant(value: unknown): value is DesignVariant {
-    if (!isRecord(value)) {return false;}
+    if (!isRecord(value)) {
+        return false;
+    }
     const inspection = isRecord(value.inspection) ? value.inspection : null;
     return typeof value.label === "string"
         && typeof value.path === "string"
@@ -222,6 +314,12 @@ function validVariant(value: unknown): value is DesignVariant {
         && typeof inspection.issues === "string";
 }
 
+/**
+ * 校验不同会话版本共享的字段
+ *
+ * @param value 待检查的会话记录
+ * @returns 共享字段是否有效
+ */
 function commonSession(value: Record<string, unknown>): boolean {
     return typeof value.runId === "string"
         && typeof value.slug === "string"
@@ -237,8 +335,16 @@ function commonSession(value: Record<string, unknown>): boolean {
         && validDate(value.updatedAt);
 }
 
+/**
+ * 解析会话记录并将旧版结构升级为当前形状
+ *
+ * @param value 待解析的原始值
+ * @returns 当前版本会话，校验失败时返回 null
+ */
 function parseSession(value: unknown): DesignSession | null {
-    if (!isRecord(value) || !commonSession(value)) {return null;}
+    if (!isRecord(value) || !commonSession(value)) {
+        return null;
+    }
     const plan = planBasename(value.plan as string | null | undefined);
     if (value.version === 1) {
         return {
@@ -261,11 +367,21 @@ function parseSession(value: unknown): DesignSession | null {
     } catch {
         return null;
     }
-    if (value.kind === "plan-review" && input.type !== "plan") {return null;}
-    if (input.type === "plan" && plan !== input.value) {return null;}
+    if (value.kind === "plan-review" && input.type !== "plan") {
+        return null;
+    }
+    if (input.type === "plan" && plan !== input.value) {
+        return null;
+    }
     return {...value as unknown as DesignSession, plan, input};
 }
 
+/**
+ * 创建并持久化新的设计运行
+ *
+ * @param options 运行目录、项目、界面、分支与输入配置
+ * @returns 新建的运行目录与初始会话
+ */
 export function createDesignRun(options: CreateDesignRunOptions): {
     runDir: string;
     session: DesignSession;
@@ -281,7 +397,9 @@ export function createDesignRun(options: CreateDesignRunOptions): {
         "designs",
         `${screenKey}-${timestamp(now)}-${runId}`,
     );
-    if (existsSync(runDir)) {throw new Error(`design run already exists: ${runDir}`);}
+    if (existsSync(runDir)) {
+        throw new Error(`design run already exists: ${runDir}`);
+    }
     mkdirSync(runDir, {recursive: true});
     const session: DesignSession = {
         version: 2,
@@ -302,6 +420,12 @@ export function createDesignRun(options: CreateDesignRunOptions): {
     return {runDir, session};
 }
 
+/**
+ * 从运行目录读取并校验设计会话
+ *
+ * @param runDir 设计运行目录
+ * @returns 当前版本的设计会话
+ */
 export function readDesignSession(runDir: string): DesignSession {
     let parsed: unknown;
     try {
@@ -310,10 +434,20 @@ export function readDesignSession(runDir: string): DesignSession {
         throw new Error(`cannot read design session in ${runDir}: ${(error as Error).message}`);
     }
     const session = parseSession(parsed);
-    if (!session) {throw new Error(`invalid design session in ${runDir}`);}
+    if (!session) {
+        throw new Error(`invalid design session in ${runDir}`);
+    }
     return session;
 }
 
+/**
+ * 更新设计运行状态与可选版本号
+ *
+ * @param runDir 设计运行目录
+ * @param status 目标运行状态
+ * @param patch 可选的版本号更新
+ * @returns 更新后的设计会话
+ */
 export function transitionDesignRun(
     runDir: string,
     status: DesignRunStatus,
@@ -332,6 +466,12 @@ export function transitionDesignRun(
     return session;
 }
 
+/**
+ * 根据文件头识别受支持的图像格式
+ *
+ * @param bytes 图像文件字节
+ * @returns 图像 MIME 类型与扩展名
+ */
 function detectMedia(bytes: Buffer): {mimeType: DesignVariant["mimeType"]; extension: string} {
     if (bytes.length >= 8 && bytes.subarray(0, 8).equals(
         Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -349,6 +489,12 @@ function detectMedia(bytes: Buffer): {mimeType: DesignVariant["mimeType"]; exten
     throw new Error("unsupported or invalid image media bytes");
 }
 
+/**
+ * 通过临时文件原子复制设计产物
+ *
+ * @param source 源文件路径
+ * @param target 目标文件路径
+ */
 function copyFileAtomic(source: string, target: string): void {
     const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
     try {
@@ -361,6 +507,12 @@ function copyFileAtomic(source: string, target: string): void {
     }
 }
 
+/**
+ * 校验并导入生成图像，随后更新设计会话
+ *
+ * @param options 运行目录、变体标签、源文件与视觉检查结果
+ * @returns 已写入运行目录的设计变体
+ */
 export function importGeneratedImage(options: {
     runDir: string;
     label: string;
@@ -373,7 +525,9 @@ export function importGeneratedImage(options: {
     }
     const media = detectMedia(readFileSync(source));
     const label = options.label.trim().toUpperCase();
-    if (!/^[A-Z][A-Z0-9_-]*$/.test(label)) {throw new Error(`invalid variant label: ${options.label}`);}
+    if (!/^[A-Z][A-Z0-9_-]*$/.test(label)) {
+        throw new Error(`invalid variant label: ${options.label}`);
+    }
     if (!(["pass", "fail", "unchecked"] as const).includes(options.inspection.status)) {
         throw new Error(`invalid visual inspection status: ${options.inspection.status}`);
     }
@@ -393,6 +547,12 @@ export function importGeneratedImage(options: {
     return variant;
 }
 
+/**
+ * 写入待处理反馈并同步会话状态
+ *
+ * @param runDir 设计运行目录
+ * @param feedback 待处理的反馈
+ */
 export function writeDesignFeedbackPending(runDir: string, feedback: DesignFeedback): void {
     writeJsonAtomic(join(runDir, "feedback-pending.json"), feedback);
     if (existsSync(join(runDir, "session.json"))) {
@@ -400,6 +560,12 @@ export function writeDesignFeedbackPending(runDir: string, feedback: DesignFeedb
     }
 }
 
+/**
+ * 写入正式反馈并同步会话状态
+ *
+ * @param runDir 设计运行目录
+ * @param feedback 已提交的反馈
+ */
 export function writeDesignFeedback(runDir: string, feedback: DesignFeedback): void {
     writeJsonAtomic(join(runDir, "feedback.json"), feedback);
     if (existsSync(join(runDir, "session.json"))) {
@@ -407,13 +573,24 @@ export function writeDesignFeedback(runDir: string, feedback: DesignFeedback): v
     }
 }
 
+/**
+ * 解析审批记录并验证其与会话及图像证据一致
+ *
+ * @param value 待解析的原始值
+ * @param session 审批所属设计会话
+ * @returns 有效的持久化审批，校验失败时返回 null
+ */
 function parseApproval(value: unknown, session: DesignSession): StoredDesignApproval | null {
-    if (!isRecord(value)) {return null;}
+    if (!isRecord(value)) {
+        return null;
+    }
     const version = value.version === undefined ? 2 : value.version;
     const kind = value.kind === undefined ? session.kind : value.kind;
     const inputValue = value.input === undefined ? session.input : value.input;
     if ((version !== 2 && version !== 3)
-        || !DESIGN_RUN_KINDS.includes(kind as DesignRunKind) || !isRecord(inputValue)) {return null;}
+        || !DESIGN_RUN_KINDS.includes(kind as DesignRunKind) || !isRecord(inputValue)) {
+        return null;
+    }
     let input: DesignInputDescriptor;
     try {
         input = normalizeInput(inputValue as unknown as DesignInputDescriptor);
@@ -442,7 +619,9 @@ function parseApproval(value: unknown, session: DesignSession): StoredDesignAppr
         input,
         approvedAt: value.approvedAt,
     };
-    if (version === 2) {return {...common, version: 2};}
+    if (version === 2) {
+        return {...common, version: 2};
+    }
     if (typeof value.imageSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.imageSha256)
         || !isRecord(value.viewport)
         || !Number.isInteger(value.viewport.width) || (value.viewport.width as number) < 1
@@ -466,16 +645,32 @@ function parseApproval(value: unknown, session: DesignSession): StoredDesignAppr
     };
 }
 
+/**
+ * 判断审批记录是否包含可验证的图像证据
+ *
+ * @param approval 待检查的持久化审批
+ * @returns 审批是否为可验证版本
+ */
 export function isVerifiableDesignApproval(
     approval: StoredDesignApproval,
 ): approval is VerifiableDesignApproval {
     return approval.version === 3;
 }
 
+/**
+ * 校验通过的变体并写入可验证设计审批
+ *
+ * @param runDir 设计运行目录
+ * @param approval 待写入的审批信息
+ */
 export function writeDesignApproval(runDir: string, approval: DesignApproval): void {
-    if (basename(approval.imagePath).length === 0) {throw new Error("approved image path is required");}
+    if (basename(approval.imagePath).length === 0) {
+        throw new Error("approved image path is required");
+    }
     const session = readDesignSession(runDir);
-    if (approval.runId !== session.runId) {throw new Error("approved design run does not match the session");}
+    if (approval.runId !== session.runId) {
+        throw new Error("approved design run does not match the session");
+    }
     const approvedVariant = session.variants.find((variant) => variant.path === approval.imagePath);
     if (!approvedVariant || approvedVariant.inspection.status !== "pass"
         || !existsSync(approvedVariant.path) || !statSync(approvedVariant.path).isFile()) {
@@ -500,11 +695,19 @@ export function writeDesignApproval(runDir: string, approval: DesignApproval): v
         imageSha256: metadata.sha256,
         viewport: {width: metadata.width, height: metadata.height},
     };
-    if (!parseApproval(stored, session)) {throw new Error("invalid design approval");}
+    if (!parseApproval(stored, session)) {
+        throw new Error("invalid design approval");
+    }
     writeJsonAtomic(join(runDir, "approved.json"), stored);
     transitionDesignRun(runDir, "approved", {revision: approval.revision});
 }
 
+/**
+ * 从运行目录读取并校验设计审批
+ *
+ * @param runDir 设计运行目录
+ * @returns 已校验的持久化审批
+ */
 export function readDesignApproval(runDir: string): StoredDesignApproval {
     const session = readDesignSession(runDir);
     let parsed: unknown;
@@ -514,37 +717,70 @@ export function readDesignApproval(runDir: string): StoredDesignApproval {
         throw new Error(`cannot read design approval in ${runDir}: ${(error as Error).message}`);
     }
     const approval = parseApproval(parsed, session);
-    if (!approval) {throw new Error(`invalid design approval in ${runDir}`);}
+    if (!approval) {
+        throw new Error(`invalid design approval in ${runDir}`);
+    }
     return approval;
 }
 
+/**
+ * 生成项目的设计运行根目录
+ *
+ * @param stateRoot 状态根目录
+ * @param slug 项目标识
+ * @returns 设计运行根目录
+ */
 function designsRoot(stateRoot: string, slug: string): string {
     return join(stateRoot, "projects", safeSegment(slug, "unknown"), "designs");
 }
 
+/**
+ * 列出项目中所有有效的设计运行
+ *
+ * @param stateRoot 状态根目录
+ * @param slug 项目标识
+ * @returns 按创建时间与运行标识排序的设计运行
+ */
 export function listDesignRuns(stateRoot: string, slug: string): ListedDesignRun[] {
     const root = designsRoot(stateRoot, slug);
-    if (!existsSync(root)) {return [];}
+    if (!existsSync(root)) {
+        return [];
+    }
     const found: ListedDesignRun[] = [];
     for (const entry of readdirSync(root, {withFileTypes: true})) {
-        if (!entry.isDirectory()) {continue;}
+        if (!entry.isDirectory()) {
+            continue;
+        }
         const runDir = join(root, entry.name);
         try {
             const session = readDesignSession(runDir);
-            if (session.slug === safeSegment(slug, "unknown")) {found.push({runDir, session});}
-        } catch {}
+            if (session.slug === safeSegment(slug, "unknown")) {
+                found.push({runDir, session});
+            }
+        } catch {
+            // 忽略无效或不完整的设计运行目录
+        }
     }
     return found.sort((left, right) =>
         left.session.createdAt.localeCompare(right.session.createdAt)
         || left.session.runId.localeCompare(right.session.runId));
 }
 
+/**
+ * 列出项目中所有带有效审批的设计运行
+ *
+ * @param stateRoot 状态根目录
+ * @param slug 项目标识
+ * @returns 带有审批记录的设计运行
+ */
 export function listDesignApprovals(stateRoot: string, slug: string): ListedDesignApproval[] {
     const found: ListedDesignApproval[] = [];
     for (const run of listDesignRuns(stateRoot, slug)) {
         try {
             found.push({...run, approval: readDesignApproval(run.runDir)});
-        } catch {}
+        } catch {
+            // 忽略缺少有效审批的设计运行
+        }
     }
     return found;
 }

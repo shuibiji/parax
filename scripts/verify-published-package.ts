@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview Verify one immutable npm release by registry identity, isolated install, and CLI execution.
+ * @fileoverview 在隔离环境核验不可变 npm 版本和公共命令
  */
 import {
     existsSync,
@@ -12,6 +12,9 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
+/**
+ * npm 包身份字段
+ */
 interface PackageManifest {
     name: string;
     version: string;
@@ -21,6 +24,7 @@ interface PackageManifest {
 /**
  * 读取并核验发布包身份字段
  * @param path package.json 路径
+ * @returns 已校验的包身份
  */
 function manifest(path: string): PackageManifest {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<PackageManifest>;
@@ -41,6 +45,7 @@ function manifest(path: string): PackageManifest {
 /**
  * 创建不读取操作者 npm 凭据的子进程环境
  * @param root 临时验证根目录
+ * @returns 隔离后的环境变量
  */
 function isolatedEnvironment(root: string): Record<string, string> {
     const env: Record<string, string> = {};
@@ -75,6 +80,7 @@ function isolatedEnvironment(root: string): Record<string, string> {
  * @param cwd 工作目录
  * @param env 隔离环境
  * @param label 失败说明
+ * @returns 去除首尾空白的标准输出
  */
 function command(
     argv: string[],

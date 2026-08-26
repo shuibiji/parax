@@ -1,8 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview Read-only diagnostics for npm-managed parax installations.
- * Ownership is proven before runtime contents are treated as parax-owned; prefixes alone
- * are only used to report exact-name setup conflicts and never to claim ownership.
+ * @fileoverview 只读诊断受管的 ParaX 安装、技能与宿主接线
  */
 import {
     existsSync,
@@ -14,6 +12,9 @@ import {
 import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts/index.ts";
+import {probeBrowserChromiumDetailed} from "../lib/browser-setup.ts";
+import {probeCodegraphSetupReadOnly} from "../lib/codegraph-setup.ts";
+import {probeCodexSecondVoice} from "../lib/codex-setup.ts";
 import {
     isOwnedRuntime,
     isParaxPackageName,
@@ -23,52 +24,68 @@ import {
 import {externalSkillName} from "../scripts/host-docs.ts";
 import type {HostConfig} from "../scripts/host-config.ts";
 
+// 当前 ParaX 包根目录
 const ROOT = join(import.meta.dir, "..");
+// ParaX 技能源码目录
 const SKILLS_DIR = join(ROOT, "skills");
+// 必须存在于持久运行时中的包依赖
 const RUNTIME_DEPENDENCIES = ["@clack/prompts", "playwright", "playwright-core"] as const;
+// 必须存在于持久运行时中的静态文件
 const RUNTIME_FILES = ["assets/pretext/pretext.js", "assets/pretext/LICENSE"] as const;
+// ParaX 管理的钩子来源标记
 const HOOK_SOURCE = "parax-npm-setup";
+// Claude Code 配置目录
 const CLAUDE_CONFIG_DIR = process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude");
+// Claude Code 技能安装目录
 const CLAUDE_SKILLS_DIR = join(CLAUDE_CONFIG_DIR, "skills");
+// Claude Code 设置文件
 const CLAUDE_SETTINGS = join(CLAUDE_CONFIG_DIR, "settings.json");
 
+// 包元数据中参与诊断的字段
 interface PackageMetadata {
     name?: unknown;
     version?: unknown;
 }
 
+// 运行时所有权标记
 interface OwnershipMarker {
     package?: unknown;
     version?: unknown;
     host?: unknown;
 }
 
+// 所有权标记的读取状态
 interface MarkerState {
     kind: "missing" | "invalid" | "valid";
     marker?: OwnershipMarker;
 }
 
+// 钩子中的单条命令
 interface HookCommand {
     command?: unknown;
     [key: string]: unknown;
 }
 
+// 单个钩子事件条目
 interface HookEntry {
     _parax_source?: unknown;
     hooks?: HookCommand[];
     [key: string]: unknown;
 }
 
+// Claude Code 设置中参与诊断的字段
 interface ClaudeSettings {
     hooks?: Record<string, HookEntry[]>;
     [key: string]: unknown;
 }
 
+// 宿主应安装的技能及其外部名称
 interface ExpectedSkill {
     name: string;
     externalName: string;
 }
 
+// 单个宿主的诊断输入状态
 interface HostState {
     host: HostConfig;
     root: string;
@@ -78,31 +95,64 @@ interface HostState {
     expectedSkills: ExpectedSkill[];
 }
 
+// 单条诊断结论
 interface Finding {
     ok: boolean;
     text: string;
     repairable: boolean;
 }
 
+// 当前包的元数据
 const packageMetadata = JSON.parse(
     readFileSync(join(ROOT, "package.json"), "utf8"),
 ) as PackageMetadata;
+// 当前包名
 const packageName = typeof packageMetadata.name === "string"
     ? packageMetadata.name
     : "parax-skills";
+// 当前包版本
 const packageVersion = typeof packageMetadata.version === "string"
     ? packageMetadata.version
     : "unknown";
+// 本次诊断收集的结论
 const findings: Finding[] = [];
+// 不影响核心安装健康度的可选能力提醒
+const warnings: string[] = [];
 
+/**
+ * 记录一条通过的诊断结论
+ *
+ * @param text 诊断说明
+ */
 function pass(text: string): void {
     findings.push({ok: true, text, repairable: false});
 }
 
+/**
+ * 记录一条失败的诊断结论
+ *
+ * @param text 诊断说明
+ * @param repairable 是否可恢复
+ */
 function fail(text: string, repairable = false): void {
     findings.push({ok: false, text, repairable});
 }
 
+/**
+ * 记录一条可选能力提醒
+ *
+ * @param text 提醒说明
+ */
+function warn(text: string): void {
+    warnings.push(text);
+}
+
+/**
+ * 读取并校验运行时所有权标记
+ *
+ * @param root 宿主运行时根目录
+ * @returns 所有权标记状态
+ */
 function readMarker(root: string): MarkerState {
     const markerPath = join(root, ".parax-owned.json");
     if (!pathEntryExists(markerPath)) {
@@ -124,6 +174,12 @@ function readMarker(root: string): MarkerState {
     }
 }
 
+/**
+ * 列出宿主应安装的技能
+ *
+ * @param host 宿主配置
+ * @returns 排序后的预期技能列表
+ */
 function expectedSkills(host: HostConfig): ExpectedSkill[] {
     const generation = host.generation;
     return readdirSync(SKILLS_DIR, {withFileTypes: true})
@@ -143,6 +199,12 @@ function expectedSkills(host: HostConfig): ExpectedSkill[] {
         .sort((a, b) => a.externalName.localeCompare(b.externalName));
 }
 
+/**
+ * 解析符号链接指向的绝对路径
+ *
+ * @param path 待检查的路径
+ * @returns 符号链接目标，不是链接或无法读取时返回 null
+ */
 function linkedSource(path: string): string | null {
     try {
         if (!lstatSync(path).isSymbolicLink()) {
@@ -154,6 +216,12 @@ function linkedSource(path: string): string | null {
     }
 }
 
+/**
+ * 返回宿主的规范技能根目录
+ *
+ * @param state 宿主状态
+ * @returns 规范技能根目录
+ */
 function canonicalRoot(state: HostState): string {
     return join(
         state.root,
@@ -161,16 +229,35 @@ function canonicalRoot(state: HostState): string {
     );
 }
 
+/**
+ * 返回宿主暴露技能链接的目录
+ *
+ * @param state 宿主状态
+ * @returns 宿主技能链接根目录
+ */
 function hostSkillsRoot(state: HostState): string {
     return state.host.name === "claude"
         ? CLAUDE_SKILLS_DIR
         : resolve(state.root, "..");
 }
 
+/**
+ * 返回技能在持久运行时中的规范目录
+ *
+ * @param state 宿主状态
+ * @param skill 预期技能
+ * @returns 技能规范目录
+ */
 function expectedCanonical(state: HostState, skill: ExpectedSkill): string {
     return join(canonicalRoot(state), skill.externalName);
 }
 
+/**
+ * 检查宿主所有权标记并记录结论
+ *
+ * @param state 宿主状态
+ * @returns 标记中的版本，缺失或无效时返回 unknown
+ */
 function inspectMarker(state: HostState): string {
     if (state.marker.kind === "missing") {
         fail(`${state.host.displayName} ownership marker is missing`, state.owned);
@@ -202,6 +289,11 @@ function inspectMarker(state: HostState): string {
     return version;
 }
 
+/**
+ * 检查宿主持久运行时的文件与依赖
+ *
+ * @param state 宿主状态
+ */
 function inspectRuntimeAssets(state: HostState): void {
     const assets = [
         ...state.host.runtimeRoot.globalSymlinks,
@@ -238,6 +330,12 @@ function inspectRuntimeAssets(state: HostState): void {
     }
 }
 
+/**
+ * 列出 Claude 宿主技能应包含的分段文件
+ *
+ * @param skill 预期技能
+ * @returns 相对技能目录的分段文件路径
+ */
 function expectedClaudeSectionFiles(skill: ExpectedSkill): string[] {
     const sections = join(SKILLS_DIR, skill.name, "sections");
     if (!existsSync(sections)) {
@@ -248,6 +346,11 @@ function expectedClaudeSectionFiles(skill: ExpectedSkill): string[] {
         .map((file) => join("sections", file));
 }
 
+/**
+ * 检查宿主技能、链接与生成产物
+ *
+ * @param state 宿主状态
+ */
 function inspectSkills(state: HostState): void {
     let healthySkills = 0;
     let healthyArtifacts = 0;
@@ -326,6 +429,12 @@ function inspectSkills(state: HostState): void {
     }
 }
 
+/**
+ * 构造当前运行时应安装的 Claude Code 钩子
+ *
+ * @param runtime Claude 宿主运行时根目录
+ * @returns 按事件分组的预期钩子
+ */
 function desiredClaudeHooks(runtime: string): Record<string, HookEntry[]> {
     const source = JSON.parse(
         readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8"),
@@ -346,6 +455,12 @@ function desiredClaudeHooks(runtime: string): Record<string, HookEntry[]> {
     return desired;
 }
 
+/**
+ * 将 JSON 值规范化为键排序后的字符串
+ *
+ * @param value 待规范化的值
+ * @returns 规范化后的 JSON 字符串
+ */
 function canonicalJson(value: unknown): string {
     if (Array.isArray(value)) {
         return `[${value.map(canonicalJson).join(",")}]`;
@@ -359,6 +474,11 @@ function canonicalJson(value: unknown): string {
     return JSON.stringify(value);
 }
 
+/**
+ * 读取并校验 Claude Code 设置
+ *
+ * @returns 设置内容及其有效性状态
+ */
 function readClaudeSettings(): {settings?: ClaudeSettings; invalid: boolean} {
     if (!existsSync(CLAUDE_SETTINGS)) {
         return {settings: {}, invalid: false};
@@ -374,6 +494,12 @@ function readClaudeSettings(): {settings?: ClaudeSettings; invalid: boolean} {
     }
 }
 
+/**
+ * 收集设置中由 ParaX 管理的钩子条目
+ *
+ * @param settings Claude Code 设置
+ * @returns 带事件名的 ParaX 钩子条目
+ */
 function ownedHookRows(settings: ClaudeSettings): Array<{event: string; entry: HookEntry}> {
     const rows: Array<{event: string; entry: HookEntry}> = [];
     for (const [event, entries] of Object.entries(settings.hooks ?? {})) {
@@ -389,6 +515,11 @@ function ownedHookRows(settings: ClaudeSettings): Array<{event: string; entry: H
     return rows;
 }
 
+/**
+ * 检查 Claude Code 钩子是否与当前运行时一致
+ *
+ * @param state Claude 宿主状态
+ */
 function inspectClaudeHooks(state: HostState): void {
     const read = readClaudeSettings();
     if (read.invalid) {
@@ -419,6 +550,11 @@ function inspectClaudeHooks(state: HostState): void {
     fail(`Claude hook missing or stale (${matched}/${desired.length} matched)`, true);
 }
 
+/**
+ * 检查已确认归属的宿主安装
+ *
+ * @param state 宿主状态
+ */
 function inspectOwnedHost(state: HostState): void {
     const version = inspectMarker(state);
     const markerHealthy = state.marker.kind === "valid"
@@ -438,6 +574,11 @@ function inspectOwnedHost(state: HostState): void {
     }
 }
 
+/**
+ * 检查未确认归属的宿主残留与名称冲突
+ *
+ * @param state 宿主状态
+ */
 function inspectUnownedHost(state: HostState): void {
     if (state.rootExists) {
         fail(`unverified ${state.host.displayName} runtime at ${state.root}`);
@@ -488,6 +629,54 @@ function inspectUnownedHost(state: HostState): void {
     }
 }
 
+/**
+ * 检查浏览器和可选代码能力
+ * @param installedHosts 已安装宿主名称
+ */
+function inspectRuntimeCapabilities(installedHosts: readonly string[]): void {
+    if (installedHosts.length === 0) {
+        return;
+    }
+
+    const browser = probeBrowserChromiumDetailed(ROOT);
+    if (browser.ok) {
+        pass("Playwright Chromium launches successfully");
+    } else {
+        const details = browser.error ? `\n${browser.error}` : "";
+        fail(`Playwright Chromium cannot launch${details}`);
+    }
+
+    if (installedHosts.includes("claude")) {
+        const codex = probeCodexSecondVoice(ROOT);
+        if (codex.state === "ready") {
+            pass(`Codex second voice ${codex.version || "ready"}`);
+        } else if (codex.state === "auth-required") {
+            warn("Codex second voice requires sign-in — run `codex login`");
+        } else if (codex.state === "missing") {
+            warn("Codex second voice is not installed — rerun `parax setup` in a terminal");
+        } else {
+            const reason = codex.reason ? `: ${codex.reason}` : "";
+            warn(`Codex second voice is not ready${reason}`);
+        }
+    }
+
+    const codegraph = probeCodegraphSetupReadOnly(ROOT, process.cwd());
+    if (!codegraph.cliAvailable) {
+        warn("Codegraph CLI is not installed — rerun `parax setup` in a terminal");
+        return;
+    }
+    pass(`Codegraph CLI ${codegraph.version}`);
+    if (codegraph.indexState === "ready") {
+        pass("Codegraph project index is ready");
+    } else {
+        const reason = codegraph.indexReason ? `: ${codegraph.indexReason}` : "";
+        warn(`Codegraph project index is ${codegraph.indexState}${reason}`);
+    }
+}
+
+/**
+ * 运行安装诊断并输出总结
+ */
 function main(): void {
     const args = process.argv.slice(2);
     if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
@@ -528,9 +717,13 @@ function main(): void {
             inspectUnownedHost(state);
         }
     }
+    inspectRuntimeCapabilities(installedHosts);
 
     for (const finding of findings) {
         console.log(`[${finding.ok ? "ok" : "fail"}] ${finding.text}`);
+    }
+    for (const warning of warnings) {
+        console.log(`[warn] ${warning}`);
     }
     const failures = findings.filter(({ok}) => !ok);
     if (failures.length > 0) {

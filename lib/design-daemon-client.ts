@@ -1,3 +1,7 @@
+/**
+ * @fileoverview 管理设计守护进程的客户端通信与生命周期
+ */
+
 import {spawn} from "node:child_process";
 import {
     closeSync,
@@ -20,9 +24,12 @@ import {
     type DesignDaemonState,
 } from "./design-daemon-state.ts";
 
+// 守护进程启动等待上限
 const START_TIMEOUT_MS = 8_000;
+// 守护进程状态轮询间隔
 const POLL_MS = 50;
 
+// 已确认可用的设计守护进程连接信息
 export interface EnsuredDesignDaemon {
     port: number;
     pid: number;
@@ -32,6 +39,7 @@ export interface EnsuredDesignDaemon {
     spawned: boolean;
 }
 
+// 已发布设计看板的访问与来源信息
 export interface PublishedDesignBoard {
     id: string;
     url: string;
@@ -41,6 +49,7 @@ export interface PublishedDesignBoard {
     runId: string;
 }
 
+// 守护进程健康检查结果
 interface Health {
     ok: true;
     runtimeVersion: string;
@@ -49,16 +58,31 @@ interface Health {
     uptime: number;
 }
 
+/**
+ * 暂停指定时长
+ *
+ * @param milliseconds 暂停的毫秒数
+ * @returns 暂停完成时兑现的 Promise
+ */
 function sleep(milliseconds: number): Promise<void> {
     return Bun.sleep(milliseconds);
 }
 
+/**
+ * 查询守护进程健康状态
+ *
+ * @param port 守护进程监听端口
+ * @param timeout 请求超时毫秒数
+ * @returns 有效的健康状态，无法确认时返回 null
+ */
 async function health(port: number, timeout = 1000): Promise<Health | null> {
     try {
         const response = await fetch(`http://127.0.0.1:${port}/health`, {
             signal: AbortSignal.timeout(timeout),
         });
-        if (!response.ok) {return null;}
+        if (!response.ok) {
+            return null;
+        }
         const body = await response.json() as Partial<Health>;
         return body.ok === true
             && typeof body.runtimeVersion === "string"
@@ -70,6 +94,13 @@ async function health(port: number, timeout = 1000): Promise<Health | null> {
     }
 }
 
+/**
+ * 将持久化状态转换为客户端连接信息
+ *
+ * @param state 守护进程持久化状态
+ * @param spawned 是否由当前调用启动
+ * @returns 客户端可用的连接信息
+ */
 function daemonFromState(state: DesignDaemonState, spawned: boolean): EnsuredDesignDaemon {
     return {
         port: state.port,
@@ -81,36 +112,80 @@ function daemonFromState(state: DesignDaemonState, spawned: boolean): EnsuredDes
     };
 }
 
+/**
+ * 等待守护进程写入可用状态
+ *
+ * @param stateFile 状态文件路径
+ * @param timeoutMs 等待上限毫秒数
+ * @returns 已通过健康检查的守护进程状态
+ */
 async function waitForDaemon(stateFile: string, timeoutMs = START_TIMEOUT_MS): Promise<DesignDaemonState> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
         const state = readDesignDaemonState(stateFile);
-        if (state && await health(state.port)) {return state;}
+        if (state && await health(state.port)) {
+            return state;
+        }
         await sleep(POLL_MS);
     }
     throw new Error(`timed out waiting for design daemon state ${stateFile}`);
 }
 
+/**
+ * 等待指定进程退出
+ *
+ * @param pid 进程标识符
+ * @param timeoutMs 等待上限毫秒数
+ * @returns 进程是否已在期限内退出
+ */
 async function waitForExit(pid: number, timeoutMs = 2_000): Promise<boolean> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-        if (!isProcessAlive(pid)) {return true;}
+        if (!isProcessAlive(pid)) {
+            return true;
+        }
         await sleep(POLL_MS);
     }
     return !isProcessAlive(pid);
 }
 
+/**
+ * 仅向身份已验证的守护进程发送终止信号
+ *
+ * @param state 守护进程持久化状态
+ */
 async function signalVerifiedDaemon(state: DesignDaemonState): Promise<void> {
-    if (!isProcessAlive(state.pid)) {return;}
-    if (!verifyDesignDaemonIdentity(state.pid, state.commandMarker)) {return;}
-    try { process.kill(state.pid, "SIGTERM"); } catch { return; }
-    if (await waitForExit(state.pid)) {return;}
+    if (!isProcessAlive(state.pid)) {
+        return;
+    }
+    if (!verifyDesignDaemonIdentity(state.pid, state.commandMarker)) {
+        return;
+    }
+    try {
+        process.kill(state.pid, "SIGTERM");
+    } catch {
+        return;
+    }
+    if (await waitForExit(state.pid)) {
+        return;
+    }
     if (verifyDesignDaemonIdentity(state.pid, state.commandMarker)) {
-        try { process.kill(state.pid, "SIGKILL"); } catch {}
+        try {
+            process.kill(state.pid, "SIGKILL");
+        } catch {
+            // 忽略进程在信号发送前已退出的情况
+        }
         await waitForExit(state.pid);
     }
 }
 
+/**
+ * 请求守护进程自行关闭
+ *
+ * @param state 守护进程持久化状态
+ * @param force 是否允许强制关闭仍有活动看板的进程
+ * @returns 关闭请求响应，请求失败时返回 null
+ */
 async function requestShutdown(state: DesignDaemonState, force: boolean): Promise<Response | null> {
     try {
         return await fetch(`http://127.0.0.1:${state.port}/shutdown`, {
@@ -127,6 +202,12 @@ async function requestShutdown(state: DesignDaemonState, force: boolean): Promis
     }
 }
 
+/**
+ * 复用或启动与指定运行时版本匹配的设计守护进程
+ *
+ * @param options 启动状态目录、项目标识、运行时版本与环境配置
+ * @returns 可用的守护进程连接信息
+ */
 export async function ensureDesignDaemon(options: {
     stateRoot: string;
     slug: string;
@@ -204,7 +285,11 @@ export async function ensureDesignDaemon(options: {
             return {...daemonFromState(state, true), stateFile: paths.stateFile};
         } catch (error) {
             let details = "";
-            try { details = readFileSync(startupLog, "utf8").slice(-2_000); } catch {}
+            try {
+                details = readFileSync(startupLog, "utf8").slice(-2_000);
+            } catch {
+                // 启动日志不可读时保留空详情
+            }
             throw new Error(`${(error as Error).message}\nStartup log:\n${details || "(empty)"}`);
         }
     } finally {
@@ -212,20 +297,45 @@ export async function ensureDesignDaemon(options: {
     }
 }
 
+/**
+ * 生成指定看板的守护进程接口地址
+ *
+ * @param daemon 守护进程连接信息
+ * @param board 已发布的设计看板
+ * @param path 看板内的接口路径
+ * @returns 完整的本地接口地址
+ */
 function boardEndpoint(daemon: EnsuredDesignDaemon, board: PublishedDesignBoard, path: string): string {
     return `http://127.0.0.1:${daemon.port}/boards/${board.id}/${path}`;
 }
 
+/**
+ * 解析 JSON 响应并将失败状态转换为带上下文的错误
+ *
+ * @param response HTTP 响应
+ * @param label 操作名称
+ * @returns 解析后的 JSON 对象
+ */
 async function checkedJson(response: Response, label: string): Promise<Record<string, unknown>> {
     const text = await response.text();
     let body: Record<string, unknown> = {};
-    try { body = JSON.parse(text) as Record<string, unknown>; } catch {}
+    try {
+        body = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+        // 非 JSON 响应由后续状态检查统一处理
+    }
     if (!response.ok) {
         throw new Error(`${label} failed with HTTP ${response.status}: ${String(body.error ?? text)}`);
     }
     return body;
 }
 
+/**
+ * 将设计 HTML 发布为本地看板
+ *
+ * @param options 守护进程、设计产物与看板元数据
+ * @returns 已发布看板的访问与来源信息
+ */
 export async function publishDesignBoard(options: {
     daemon: EnsuredDesignDaemon;
     html: string;
@@ -258,6 +368,12 @@ export async function publishDesignBoard(options: {
     };
 }
 
+/**
+ * 向设计看板提交结构化反馈
+ *
+ * @param options 守护进程、看板与反馈内容
+ * @returns 守护进程确认的反馈动作与版本
+ */
 export async function postDesignFeedback(options: {
     daemon: EnsuredDesignDaemon;
     board: PublishedDesignBoard;
@@ -278,6 +394,12 @@ export async function postDesignFeedback(options: {
     };
 }
 
+/**
+ * 用新 HTML 重新加载已有设计看板
+ *
+ * @param options 守护进程、看板、新设计产物与当前版本
+ * @returns 重新加载后的看板版本
+ */
 export async function reloadDesignBoard(options: {
     daemon: EnsuredDesignDaemon;
     board: PublishedDesignBoard;
@@ -298,12 +420,25 @@ export async function reloadDesignBoard(options: {
     };
 }
 
+/**
+ * 读取设计守护进程健康状态
+ *
+ * @param daemon 守护进程连接信息
+ * @returns 当前健康状态
+ */
 export async function designDaemonStatus(daemon: EnsuredDesignDaemon): Promise<Health> {
     const result = await health(daemon.port);
-    if (result === null) {throw new Error("design daemon is not responding");}
+    if (result === null) {
+        throw new Error("design daemon is not responding");
+    }
     return result;
 }
 
+/**
+ * 安全停止已验证身份的设计守护进程
+ *
+ * @param options 守护进程连接信息与强制关闭选项
+ */
 export async function stopDesignDaemon(options: {
     daemon: EnsuredDesignDaemon;
     force?: boolean;
@@ -330,7 +465,9 @@ export async function stopDesignDaemon(options: {
         const text = await response.text();
         throw new Error(`stop design daemon failed with HTTP ${response.status}: ${text}`);
     }
-    if (!await waitForExit(state.pid)) {await signalVerifiedDaemon(state);}
+    if (!await waitForExit(state.pid)) {
+        await signalVerifiedDaemon(state);
+    }
     if (isProcessAlive(state.pid)) {
         throw new Error("timed out waiting for design daemon to stop");
     }

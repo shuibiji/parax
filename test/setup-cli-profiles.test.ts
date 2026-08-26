@@ -1,0 +1,188 @@
+// 层级 gate，成本 free，方法为隔离 HOME 中的真实 Setup CLI 场景
+/**
+ * @fileoverview 验证非交互安装方案参数和 Config 保留行为
+ */
+
+import {afterEach, describe, expect, test} from "bun:test";
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {delimiter, join} from "node:path";
+import {chromium} from "playwright";
+
+import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const SETUP = join(ROOT, "setup.ts");
+const roots: string[] = [];
+const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
+    ?? Bun.which("google-chrome")
+    ?? Bun.which("chromium")
+    ?? Bun.which("chromium-browser")
+    ?? chromium.executablePath();
+
+type Result = {exitCode: number; stdout: string; stderr: string};
+
+/**
+ * 创建带伪造 Claude CLI 的隔离安装目录
+ * @returns HOME 和 PATH
+ */
+function fixture(): {sandbox: string; home: string; path: string} {
+    const sandbox = mkdtempSync(join(tmpdir(), "parax-setup-profile-"));
+    roots.push(sandbox);
+    const home = join(sandbox, "home");
+    const bin = join(sandbox, "bin");
+    mkdirSync(home, {recursive: true});
+    mkdirSync(bin, {recursive: true});
+    const claude = join(bin, "claude");
+    writeFileSync(claude, "#!/bin/sh\nexit 0\n");
+    chmodSync(claude, 0o755);
+    return {sandbox, home, path: `${bin}${delimiter}${process.env.PATH ?? ""}`};
+}
+
+/**
+ * 在隔离环境运行 Setup
+ * @param args Setup 参数
+ * @param executablePath Browser 可执行文件
+ * @returns 命令结果和 HOME
+ */
+function runSetup(
+    args: string[],
+    executablePath = BROWSER_EXECUTABLE,
+): Result & {home: string} {
+    const fx = fixture();
+    const child = Bun.spawnSync([process.execPath, SETUP, ...args], {
+        cwd: ROOT,
+        env: {
+            ...process.env,
+            ...lifecycleEnvironment(fx.sandbox, {
+                HOME: fx.home,
+                CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
+                PARAX_STATE_ROOT: join(fx.home, ".parax"),
+                PARAX_BROWSER_EXECUTABLE_PATH: executablePath,
+                PATH: fx.path,
+            }),
+        },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {
+        home: fx.home,
+        exitCode: child.exitCode,
+        stdout: child.stdout.toString(),
+        stderr: child.stderr.toString(),
+    };
+}
+
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
+
+describe("non-interactive Setup profiles", () => {
+    test("requires explicit Custom capabilities", () => {
+        const result = runSetup(["--host", "claude", "--custom", "--quiet"]);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("requires --with");
+        expect(existsSync(join(result.home, ".claude", "skills"))).toBe(false);
+    });
+
+    test("rejects profile and repair argument conflicts before writes", () => {
+        for (const args of [
+            ["--host", "claude", "--default", "--with", "codegraph", "--quiet"],
+            ["--repair", "--default", "--quiet"],
+        ]) {
+            const result = runSetup(args);
+            expect(result.exitCode).not.toBe(0);
+            expect(existsSync(join(result.home, ".claude", "skills"))).toBe(false);
+        }
+    });
+
+    test("lets Custom skip Browser without trying to install Chromium", () => {
+        const result = runSetup(
+            ["--host", "claude", "--custom", "--with", "none", "--quiet"],
+            "/missing/parax-custom-browser",
+        );
+        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+        expect(result.stdout).toContain("Playwright Chromium: skipped");
+        expect(result.stderr).not.toContain("Playwright Chromium install failed");
+    });
+
+    test("installs an explicitly selected missing host integration and reports it unavailable", () => {
+        const fx = fixture();
+        const emptyBin = join(fx.sandbox, "empty-bin");
+        mkdirSync(emptyBin, {recursive: true});
+        const child = Bun.spawnSync([
+            process.execPath,
+            SETUP,
+            "--host",
+            "claude",
+            "--custom",
+            "--with",
+            "none",
+            "--quiet",
+        ], {
+            cwd: ROOT,
+            env: {
+                ...process.env,
+                ...lifecycleEnvironment(fx.sandbox, {
+                    HOME: fx.home,
+                    CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
+                    PARAX_STATE_ROOT: join(fx.home, ".parax"),
+                    PARAX_BROWSER_EXECUTABLE_PATH: "/missing/parax-custom-browser",
+                    PATH: emptyBin,
+                }),
+            },
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        expect(child.exitCode).toBe(1);
+        expect(child.stdout.toString(), child.stderr.toString())
+            .toContain("integration installed; host CLI not detected");
+        expect(existsSync(join(fx.home, ".claude", "skills", "parax-plan", "SKILL.md")))
+            .toBe(true);
+    });
+
+    test("preserves explicit Config values during Default installation", () => {
+        const fx = fixture();
+        const configDir = join(fx.home, ".parax");
+        const configPath = join(configDir, "config.json");
+        mkdirSync(configDir, {recursive: true});
+        writeFileSync(configPath, '{"question_tuning":"true"}\n');
+        const child = Bun.spawnSync([
+            process.execPath,
+            SETUP,
+            "--host",
+            "claude",
+            "--default",
+            "--quiet",
+        ], {
+            cwd: ROOT,
+            env: {
+                ...process.env,
+                ...lifecycleEnvironment(fx.sandbox, {
+                    HOME: fx.home,
+                    CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
+                    PARAX_STATE_ROOT: configDir,
+                    PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+                    PATH: fx.path,
+                }),
+            },
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        expect(child.exitCode, `${child.stdout}\n${child.stderr}`).toBe(0);
+        expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({question_tuning: "true"});
+    });
+});

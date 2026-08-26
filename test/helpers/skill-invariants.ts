@@ -139,28 +139,42 @@ export function commentBanHits(text: string): string[] {
 }
 
 // 生成器接线:每个 gen-*.ts 必须被两个接线点之一引用——中央表 index.ts(普通 {{宏}})
-// 或 gen-preamble.ts(开场白组装)。两处都没有 = 悬空生成器(写了没接,构建永远不会调它)。
-// 注释/字符串会骗 grep,通用可达性工具看不见"塞进数组登记"的调用,故只查这两个确定接线文件的
-// import 文本——窄而准。preamble/ 子目录的生成器接进 gen-preamble.ts,顶层的接进 index.ts。
+// 从 index.ts 和 gen-preamble.ts 沿相对 import 递归可达，才算真正接线。
+// 这既覆盖直接注册的生成器，也覆盖被这些生成器调用的共享生成模块。
 export function danglingGenerators(root: string): string[] {
     const genDir = join(root, "scripts", "resolvers");
-    const wiringFiles = ["index.ts", "gen-preamble.ts"].map((f) =>
-        readFileSync(join(genDir, f), "utf8"),
-    );
+    const modules = new Map<string, string>();
+    for (const file of readdirSync(genDir, {recursive: true}) as string[]) {
+        const normalized = file.replace(/\\/g, "/");
+        if (normalized.endsWith(".ts")) {
+            modules.set(normalized, readFileSync(join(genDir, file), "utf8"));
+        }
+    }
+
+    const reachable = new Set<string>();
+    const visit = (file: string): void => {
+        if (reachable.has(file)) return;
+        const text = modules.get(file);
+        if (text === undefined) return;
+        reachable.add(file);
+        const directory = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
+        for (const match of text.matchAll(/\bfrom\s+["'](\.[^"']+\.ts)["']/g)) {
+            const imported = join(directory, match[1]!).replace(/\\/g, "/");
+            visit(imported);
+        }
+    };
+    visit("index.ts");
+    visit("gen-preamble.ts");
+
     const dangling: string[] = [];
-    for (const f of readdirSync(genDir, {recursive: true}) as string[]) {
-        const base = f.replace(/\\/g, "/").split("/").pop()!;
+    for (const [file, text] of modules) {
+        const base = file.split("/").pop()!;
         if (!base.startsWith("gen-") || base === "gen-preamble.ts") {
-            continue; // 只查 gen-* 段文件;gen-preamble.ts 自己是接线点,不自查
+            continue;
         }
-        const text = readFileSync(join(genDir, f), "utf8");
         const exportName = text.match(/export function (gen[A-Za-z0-9_]+)/)?.[1];
-        if (!exportName) {
-            continue; // 没有 gen* 导出(罕见)→ 不在本检查范围
-        }
-        const wired = wiringFiles.some((w) => new RegExp(`\\b${exportName}\\b`).test(w));
-        if (!wired) {
-            dangling.push(`${f}:${exportName}`);
+        if (exportName && !reachable.has(file)) {
+            dangling.push(`${file}:${exportName}`);
         }
     }
     return dangling;

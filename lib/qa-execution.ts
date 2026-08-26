@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 校验并执行质量验证记录，保存可追溯证据。
+ */
 import {spawnSync} from "node:child_process";
 import {existsSync, realpathSync} from "node:fs";
 import {basename, dirname, join, relative, sep} from "node:path";
@@ -13,6 +16,7 @@ import {
 } from "./qa-artifact.ts";
 import {readVisualComparisonArtifact} from "./design-visual-comparison.ts";
 
+// 单次执行可声明的预期结果。
 export interface QaExpectedResult {
     exitCode?: number;
     stdoutIncludes?: string[];
@@ -29,6 +33,7 @@ type QaRecordBase = {
     terminal?: boolean;
 };
 
+// 可执行的质量验证记录规格。
 export type QaExecutionSpec =
     | (QaRecordBase & {
         kind: "command";
@@ -67,12 +72,14 @@ export type QaExecutionSpec =
         timeoutMs?: number;
     });
 
+// 执行记录所需的仓库与运行目录。
 export interface QaExecutionContext {
     repoRoot: string;
     runtimeRoot: string;
     runDir: string;
 }
 
+// 外部进程的标准化执行结果。
 export interface QaProcessResult {
     started: boolean;
     exitCode: number | null;
@@ -85,36 +92,62 @@ export interface QaProcessResult {
 type ProcessOptions = {cwd: string; timeoutMs: number; env: Record<string, string>};
 type ProcessRunner = (argv: string[], options: ProcessOptions) => Promise<QaProcessResult>;
 
+// 执行器可替换的外部依赖。
 export interface QaExecutionDependencies {
     runProcess?: ProcessRunner;
     fetch?: typeof fetch;
     now?: () => Date;
 }
 
+// 单条执行输出的最大保留字符数。
 const MAX_OUTPUT_CHARS = 512 * 1024;
+// 默认执行超时时间。
 const DEFAULT_TIMEOUT_MS = 30_000;
+// 允许的最大执行超时时间。
 const MAX_TIMEOUT_MS = 300_000;
+// 环境变量名格式。
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
+// 浏览器执行允许继承的环境变量。
 const BROWSER_ENV = [
     "PARAX_STATE_ROOT", "PARAX_PROJECT_SLUG", "PARAX_CHROMIUM_PROFILE",
     "PARAX_BROWSER_EXECUTABLE_PATH", "SLUG", "DISPLAY", "WAYLAND_DISPLAY",
 ] as const;
+// 视为写操作的请求方法。
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+// 执行记录标识格式。
 const EXECUTION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
+/**
+ * 将普通对象值收窄为键值记录
+ * @param value 待检查的值。
+ * @returns 普通对象；其他值返回 null。
+ */
 function object(value: unknown): Record<string, unknown> | null {
     return typeof value === "object" && value !== null && !Array.isArray(value)
         ? value as Record<string, unknown>
         : null;
 }
 
+/**
+ * 判断值是否为字符串数组
+ * @param value 待检查的值。
+ * @returns 值是否为字符串数组。
+ */
 function stringList(value: unknown): value is string[] {
     return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
+/**
+ * 校验执行规格中的预期断言
+ * @param value 原始预期值。
+ * @param kind 进程或请求断言类型。
+ * @returns 无返回值。
+ */
 function assertExpected(value: unknown, kind: "process" | "http"): void {
     const expected = object(value);
-    if (!expected) {throw new Error("QA execution expected assertions must be an object");}
+    if (!expected) {
+        throw new Error("QA execution expected assertions must be an object");
+    }
     if (expected.exitCode !== undefined && !Number.isInteger(expected.exitCode)) {
         throw new Error("QA expected exitCode must be an integer");
     }
@@ -138,9 +171,17 @@ function assertExpected(value: unknown, kind: "process" | "http"): void {
         : Number(expected.httpStatus !== undefined)
             + (expected.bodyIncludes as unknown[] | undefined ?? []).length
             + Object.keys(expectedHeaders ?? {}).length;
-    if (count === 0) {throw new Error("QA execution requires at least one explicit assertion");}
+    if (count === 0) {
+        throw new Error("QA execution requires at least one explicit assertion");
+    }
 }
 
+/**
+ * 校验执行规格及其运行范围
+ * @param spec 原始执行规格。
+ * @param context 执行上下文。
+ * @returns 无返回值。
+ */
 function assertExecutionSpec(spec: unknown, context: QaExecutionContext): asserts spec is QaExecutionSpec {
     const value = object(spec);
     if (!value || typeof value.id !== "string" || !EXECUTION_ID.test(value.id)
@@ -150,7 +191,9 @@ function assertExecutionSpec(spec: unknown, context: QaExecutionContext): assert
         throw new Error("invalid QA execution spec identity");
     }
     const run = readQaRun(context.runDir);
-    if (!run.scopeLabels.includes(value.scope)) {throw new Error("QA execution scope is not selected by the run");}
+    if (!run.scopeLabels.includes(value.scope)) {
+        throw new Error("QA execution scope is not selected by the run");
+    }
     if (value.mutationApproved !== undefined && typeof value.mutationApproved !== "boolean") {
         throw new Error("QA mutation approval must be boolean");
     }
@@ -199,11 +242,23 @@ function assertExecutionSpec(spec: unknown, context: QaExecutionContext): assert
     }
 }
 
+/**
+ * 将输出限制在证据允许的最大长度
+ * @param value 原始输出。
+ * @returns 原文或带截断标记的文本。
+ */
 function bounded(value: string): string {
-    if (value.length <= MAX_OUTPUT_CHARS) {return value;}
+    if (value.length <= MAX_OUTPUT_CHARS) {
+        return value;
+    }
     return `${value.slice(0, MAX_OUTPUT_CHARS)}\n[TRUNCATED]`;
 }
 
+/**
+ * 选择并校验执行超时时间
+ * @param value 可选的超时时间。
+ * @returns 有效的毫秒数。
+ */
 function timeout(value: number | undefined): number {
     const selected = value ?? DEFAULT_TIMEOUT_MS;
     if (!Number.isInteger(selected) || selected < 1 || selected > MAX_TIMEOUT_MS) {
@@ -212,18 +267,37 @@ function timeout(value: number | undefined): number {
     return selected;
 }
 
+/**
+ * 判断子路径是否位于父目录内
+ * @param parent 父目录。
+ * @param child 子路径。
+ * @returns 子路径是否位于父目录内。
+ */
 function inside(parent: string, child: string): boolean {
     const rel = relative(parent, child);
     return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`));
 }
 
+/**
+ * 解析并限制进程工作目录位于仓库内
+ * @param repoRoot 仓库根目录。
+ * @param cwd 请求的工作目录。
+ * @returns 校验后的真实路径。
+ */
 function safeCwd(repoRoot: string, cwd: string): string {
     const root = realpathSync(repoRoot);
     const selected = realpathSync(cwd);
-    if (!inside(root, selected)) {throw new Error("QA command cwd is outside the repository");}
+    if (!inside(root, selected)) {
+        throw new Error("QA command cwd is outside the repository");
+    }
     return selected;
 }
 
+/**
+ * 构建受限的继承环境变量集合
+ * @param names 额外允许继承的变量名。
+ * @returns 可传给子进程的环境变量。
+ */
 function inheritedEnv(names: readonly string[] = []): Record<string, string> {
     const selected = new Set(["PATH", "HOME", "TMPDIR", "TEMP", "TMP", ...names]);
     const env: Record<string, string> = {};
@@ -232,11 +306,18 @@ function inheritedEnv(names: readonly string[] = []): Record<string, string> {
             throw new Error(`QA command environment name is not allowed: ${name}`);
         }
         const value = process.env[name];
-        if (value !== undefined) {env[name] = value;}
+        if (value !== undefined) {
+            env[name] = value;
+        }
     }
     return env;
 }
 
+/**
+ * 合并经过名称校验的显式环境变量
+ * @param values 需要设置的环境变量。
+ * @returns 可传给子进程的环境变量。
+ */
 function explicitEnv(values: Readonly<Record<string, string>>): Record<string, string> {
     const env = inheritedEnv();
     for (const [name, value] of Object.entries(values)) {
@@ -248,6 +329,12 @@ function explicitEnv(values: Readonly<Record<string, string>>): Record<string, s
     return env;
 }
 
+/**
+ * 使用同步子进程执行命令并标准化结果
+ * @param argv 完整命令参数。
+ * @param options 工作目录、超时和环境变量。
+ * @returns 标准化的进程结果。
+ */
 async function defaultRunProcess(argv: string[], options: ProcessOptions): Promise<QaProcessResult> {
     const result = spawnSync(argv[0]!, argv.slice(1), {
         cwd: options.cwd,
@@ -268,6 +355,12 @@ async function defaultRunProcess(argv: string[], options: ProcessOptions): Promi
     };
 }
 
+/**
+ * 根据进程结果计算声明的断言
+ * @param expected 预期结果。
+ * @param result 实际进程结果。
+ * @returns 每条断言的结果。
+ */
 function assertProcess(expected: QaExpectedResult, result: QaProcessResult): QaAssertionResult[] {
     const assertions: QaAssertionResult[] = [];
     if (expected.exitCode !== undefined) {
@@ -284,25 +377,55 @@ function assertProcess(expected: QaExpectedResult, result: QaProcessResult): QaA
     for (const value of expected.stderrIncludes ?? []) {
         assertions.push({name: "stderr includes", passed: result.stderr.includes(value), expected: value, actual: result.stderr});
     }
-    if (assertions.length === 0) {throw new Error("QA process execution requires at least one explicit assertion");}
+    if (assertions.length === 0) {
+        throw new Error("QA process execution requires at least one explicit assertion");
+    }
     return assertions;
 }
 
+/**
+ * 汇总断言得到执行状态
+ * @param assertions 断言结果。
+ * @returns 通过或失败状态。
+ */
 function statusFromAssertions(assertions: readonly QaAssertionResult[]): "PASS" | "FAIL" {
     return assertions.every((item) => item.passed) ? "PASS" : "FAIL";
 }
 
+/**
+ * 判断进程结果为何无法验证
+ * @param result 进程结果。
+ * @returns 无法验证的原因；可验证时返回 null。
+ */
 function processUnverifiedReason(result: QaProcessResult): string | null {
-    if (result.timedOut) {return "QA process timeout";}
-    if (!result.started) {return `QA process did not start${result.error ? `: ${result.error}` : ""}`;}
-    if (result.exitCode === null) {return `QA process ended without an exit code${result.error ? `: ${result.error}` : ""}`;}
+    if (result.timedOut) {
+        return "QA process timeout";
+    }
+    if (!result.started) {
+        return `QA process did not start${result.error ? `: ${result.error}` : ""}`;
+    }
+    if (result.exitCode === null) {
+        return `QA process ended without an exit code${result.error ? `: ${result.error}` : ""}`;
+    }
     return null;
 }
 
+/**
+ * 生成当前时间戳
+ * @param now 时间来源。
+ * @returns 标准时间文本。
+ */
 function timestamp(now: () => Date): string {
     return now().toISOString();
 }
 
+/**
+ * 执行命令或浏览器规格并生成证据记录
+ * @param spec 命令或浏览器执行规格。
+ * @param context 执行上下文。
+ * @param deps 可替换依赖。
+ * @returns 完整的执行记录。
+ */
 async function processRecord(
     spec: Extract<QaExecutionSpec, {kind: "command" | "browser"}>,
     context: QaExecutionContext,
@@ -361,6 +484,13 @@ async function processRecord(
     };
 }
 
+/**
+ * 执行视觉比较规格并关联视觉证据
+ * @param spec 视觉比较规格。
+ * @param context 执行上下文。
+ * @param deps 可替换依赖。
+ * @returns 完整的视觉执行记录。
+ */
 async function visualRecord(
     spec: Extract<QaExecutionSpec, {kind: "visual"}>,
     context: QaExecutionContext,
@@ -415,6 +545,12 @@ async function visualRecord(
     const binary = join(context.runtimeRoot, "bin", "parax-visual-compare.ts");
     const runner = deps.runProcess ?? defaultRunProcess;
     const steps: Array<{command: string; result: QaProcessResult}> = [];
+    /**
+     * 调用视觉比较子命令并记录结果
+     * @param command 视觉比较子命令。
+     * @param extraEnv 本次调用附加的环境变量。
+     * @returns 标准化的进程结果。
+     */
     const invoke = async (command: string, extraEnv: Record<string, string> = {}): Promise<QaProcessResult> => {
         const rawResult = await runner([process.execPath, binary, command], {
             ...options,
@@ -536,6 +672,13 @@ async function visualRecord(
     };
 }
 
+/**
+ * 执行网络请求规格并生成证据记录
+ * @param spec 网络请求规格。
+ * @param context 执行上下文。
+ * @param deps 可替换依赖。
+ * @returns 完整的请求执行记录。
+ */
 async function httpRecord(
     spec: Extract<QaExecutionSpec, {kind: "http"}>,
     context: QaExecutionContext,
@@ -592,7 +735,9 @@ async function httpRecord(
             actual: response.headers.get(name) ?? "<missing>",
         });
     }
-    if (assertions.length === 0) {throw new Error("QA HTTP execution requires at least one explicit assertion");}
+    if (assertions.length === 0) {
+        throw new Error("QA HTTP execution requires at least one explicit assertion");
+    }
     return {
         id: spec.id, kind: "http", scope: spec.scope, required: true, terminal: spec.terminal ?? true,
         status: statusFromAssertions(assertions), startedAt, finishedAt, exitCode: 0,
@@ -600,27 +745,55 @@ async function httpRecord(
     };
 }
 
+/**
+ * 校验并执行一条质量验证规格
+ * @param spec 执行规格。
+ * @param context 执行上下文。
+ * @param deps 可替换依赖。
+ * @returns 完整的执行记录。
+ */
 export async function executeQaRecord(
     spec: QaExecutionSpec,
     context: QaExecutionContext,
     deps: QaExecutionDependencies = {},
 ): Promise<QaExecutionRecord> {
     assertExecutionSpec(spec, context);
-    if (spec.kind === "http") {return httpRecord(spec, context, deps);}
-    if (spec.kind === "visual") {return visualRecord(spec, context, deps);}
+    if (spec.kind === "http") {
+        return httpRecord(spec, context, deps);
+    }
+    if (spec.kind === "visual") {
+        return visualRecord(spec, context, deps);
+    }
     return processRecord(spec, context, deps);
 }
 
+/**
+ * 按顺序执行多条质量验证规格
+ * @param specs 执行规格列表。
+ * @param context 执行上下文。
+ * @param deps 可替换依赖。
+ * @returns 对应的执行记录列表。
+ */
 export async function executeQaRecords(
     specs: readonly QaExecutionSpec[],
     context: QaExecutionContext,
     deps: QaExecutionDependencies = {},
 ): Promise<QaExecutionRecord[]> {
     const records: QaExecutionRecord[] = [];
-    for (const spec of specs) {records.push(await executeQaRecord(spec, context, deps));}
+    for (const spec of specs) {
+        records.push(await executeQaRecord(spec, context, deps));
+    }
     return records;
 }
 
+/**
+ * 创建不适用的终态执行记录
+ * @param id 执行标识。
+ * @param kind 执行类型。
+ * @param scope 范围标签。
+ * @param now 记录时间。
+ * @returns 不适用的执行记录。
+ */
 export function qaNotApplicableRecord(
     id: string,
     kind: QaExecutionKind,
@@ -634,6 +807,15 @@ export function qaNotApplicableRecord(
     };
 }
 
+/**
+ * 创建无法验证的终态执行记录
+ * @param id 执行标识。
+ * @param kind 执行类型。
+ * @param scope 范围标签。
+ * @param reason 无法验证的原因。
+ * @param now 记录时间。
+ * @returns 无法验证的执行记录。
+ */
 export function qaUnverifiedRecord(
     id: string,
     kind: QaExecutionKind,
@@ -641,7 +823,9 @@ export function qaUnverifiedRecord(
     reason: string,
     now = new Date(),
 ): QaExecutionRecord {
-    if (!reason.trim()) {throw new Error("QA unverified record requires a reason");}
+    if (!reason.trim()) {
+        throw new Error("QA unverified record requires a reason");
+    }
     const at = now.toISOString();
     return {
         id, kind, scope, required: true, terminal: true, status: "UNVERIFIED",

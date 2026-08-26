@@ -1,30 +1,16 @@
 /**
- * @fileoverview 告诉模型:计划模式下被叫起来的 skill,照样一步步执行。
+ * @fileoverview 构建前言中的计划模式执行规则
+ */
+/**
+ * 生成前言阶段的计划模式执行规则
  *
- * 计划模式默认"只许看不许动",skill 却要一步步干活——两套规矩会撞。这段把
- * 优先级定死:skill 说了算,skill 文件是要执行的指令,不是参考资料。另外说清
- * 哪些动作照样放行(读文件、跑命令、写 ~/.parax/、写计划文件)、skill 的第一次
- * 提问算"进入计划模式"而不是违规、遇到 STOP 就地停住别顺手退出。排在开场白
- * 最前面,后面的段落都默认这条已经立好。
- *
- * 消费方(带开场白的 13 个 skill,全都有；测试从模板自动对账):
- * - plan
- * - plan-review
- * - plan-eng-review
- * - plan-case
- * - autoplan
- * - implement
- * - review
- * - codex
- * - codegraph
- * - learn
- * - plan-tune
- * - parax-upgrade
- * - ship
- * 不带开场白、因而没有这段的:bdd、tdd、checklists、careful、freeze、unfreeze。
+ * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
+ * plan-review review parax-upgrade plan-eng-review design-shotgun codegraph plan-design-review
+ * design-html implement 和 learn Skills 消费
+ * @returns 计划模式中的安全操作与 Skill 优先规则
  */
 export function genPlanMode(): string {
-  return `## Plan Mode Safe Operations
+    return `## Plan Mode Safe Operations
 
 In plan mode, allowed because they inform the plan: Bash, Read, \`codex exec\`/\`codex review\`, writes to \`~/.parax/\`, writes to the plan file, and \`open\` for generated artifacts.
 

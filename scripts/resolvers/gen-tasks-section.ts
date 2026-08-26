@@ -1,39 +1,24 @@
 /**
- * @fileoverview 任务发射 + 任务聚合两段指令的动态构建源。
- *   {{TASKS_SECTION_EMIT:<阶段>}}  — 单个评审阶段发任务(markdown 清单 + 每阶段 JSONL)
- *   {{TASKS_SECTION_AGGREGATE}}    — autoplan 跨阶段汇总,写回 plan.md
- *
- * 评审阶段把发现合成"要写代码的活"清单时,既写进 plan.md 的 ## Implementation Tasks,
- * 又落一份机器可读的 JSONL(每阶段一个文件),供 autoplan 汇总。这两段指令原先手抄在
- * plan-eng-review 的发任务步骤 和 autoplan 的聚合步骤 两处;抽成本文件两个函数后,模板
- * 只留占位符,构建期替换。抽取不改行为:返回值与原手抄段逐字一致(单测 tasks-section
- * 用完整快照守这条底线)。
- *
- * JSONL 每行是 phase-complete metadata 或 task。task 字段:
- *   kind / phase / run_id / branch / commit / source_id / priority / component / files /
- *   title / source_finding / verify
- * plan-review、design-review 与 plan-eng-review 都能发射。聚合先按 metadata 取各 phase 最新 run，
- * 再按 component / sorted files / title 精确去重，并统一重编号为 T1..Tn。聚合结果写回
- * plan.md(不是当面念一遍)——因为 implement 读 Files、plan-case 读 Verify,是下游契约。
- *
- * 消费方(模板写占位符,构建期替换):
- * - plan-review — 发任务(EMIT,阶段填 plan-review)
- * - plan-design-review — 发任务(EMIT,阶段填 design-review)
- * - plan-eng-review — 发任务(EMIT,阶段填 plan-eng-review)
- * - autoplan — 聚合任务(AGGREGATE,无参)
+ * @fileoverview 构建规划评审任务的发射和聚合规则
  */
 
-/** 允许发任务的阶段白名单。拼错的阶段名在构建期直接抛错,不静默写错文件。 */
+// 允许发射任务的规划评审阶段
 const EMIT_PHASES = ["plan-review", "design-review", "plan-eng-review"] as const;
 
-/** {{TASKS_SECTION_EMIT:<阶段>}} — 单个评审阶段发任务:markdown 清单写入 plan 正文 + JSONL 落盘。 */
+/**
+ * 生成单个规划评审阶段的任务发射规则
+ *
+ * 由 plan-review plan-design-review 和 plan-eng-review Skills 消费
+ * @param phase 任务来源阶段
+ * @returns Markdown 任务和 JSONL 记录写入规则
+ */
 export function genTasksSectionEmit(phase?: string): string {
-  if (!phase || !EMIT_PHASES.includes(phase as (typeof EMIT_PHASES)[number])) {
-    throw new Error(
-      `TASKS_SECTION_EMIT needs one of ${EMIT_PHASES.join(", ")} — got ${phase ?? "(none)"}`,
-    );
-  }
-  return `Synthesize findings into build-actionable tasks. Write the markdown list into plan
+    if (!phase || !EMIT_PHASES.includes(phase as (typeof EMIT_PHASES)[number])) {
+        throw new Error(
+            `TASKS_SECTION_EMIT needs one of ${EMIT_PHASES.join(", ")} — got ${phase ?? "(none)"}`,
+        );
+    }
+    return `Synthesize findings into build-actionable tasks. Write the markdown list into plan
 body AND emit a JSONL artifact that /autoplan can aggregate. Place the section before the
 first existing tail heading: \`## Decision Audit Trail\`, \`## PARAX REVIEW REPORT\`, or
 \`## PARAX CASE REPORT\`; when none exists, append it at end of file.
@@ -122,24 +107,13 @@ artifact with \`task_count:0\`, so it can supersede an older non-empty run.
 }
 
 /**
- * {{TASKS_SECTION_AGGREGATE}} — autoplan 跨阶段汇总各评审的 JSONL,写回 plan.md(无参)。
+ * 生成 Autoplan 阶段的跨评审任务聚合规则
  *
- * ## 渲染结果第一行是规模汇总
- *
- * `**Scope:** N tasks · 各优先级各几条 · W files touched` ——
- * **全部从已有字段算出来,一个数都不是估的**。它回答"这堆活多大",不回答"要多久":
- * 后者要本仓自己的实测数据,没有之前不编(参照实现给的是时间估计,但那些数字是
- * 它对自己工作流的实测,照搬等于替本仓编一个)。
- *
- * ## 加汇总行必须同时改 OVERWRITE 闸
- *
- * 那道闸原本判「首行是不是 `- [ ]`」。加了汇总行不一起改,真任务列表会被判成
- * 降级提示 —— plan.md 里的任务清单再也不更新,**而且不报错**。
- * 这类「改了 A 忘了 B」纯散文断言看不出来(两处的字都还在,只是合起来不成立),
- * 所以 `test/tasks-aggregate-run.test.ts` 把这段 bash 抽出来真跑。
+ * 由 autoplan Skill 消费并把最新有效任务写回计划正文
+ * @returns JSONL 选择去重排序和计划写入规则
  */
 export function genTasksSectionAggregate(): string {
-  return `1. **Read plan.md** in full. Do NOT touch existing \`## PARAX REVIEW REPORT\` or
+    return `1. **Read plan.md** in full. Do NOT touch existing \`## PARAX REVIEW REPORT\` or
    \`## PARAX CASE REPORT\` sections — autoplan neither writes nor deletes them. The next
    standalone plan-review / plan-eng-review / codex run rebuilds the report from the ledger
    through the shared validated replacer. Keep \`## Decision Audit Trail\` immediately before the

@@ -8,6 +8,7 @@
   },
   "files": [
     "README.md",
+    "README.zh-CN.md",
     "CHANGELOG.md",
     "VERSION",
     "skills/",
@@ -17,9 +18,12 @@
     "hooks/",
     "hosts/",
     "lib/",
+    "locales/",
     "model-overlays/",
     "scripts/",
     "llms.txt",
+    "setup",
+    "setup.ps1",
     "setup.ts",
     "tsconfig.json",
     "eslint.config.mjs"

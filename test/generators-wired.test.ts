@@ -1,15 +1,47 @@
 /**
- * @fileoverview 生成器接线:每个 gen-*.ts 必须被 index.ts(普通宏)或 gen-preamble.ts
- * (开场白组装)之一引用,否则是写了没接、构建永不会调的悬空生成器。
+ * @fileoverview 验证所有生成器均可从构建入口到达
  */
-import {describe, test, expect} from "bun:test";
+import {describe, expect, test} from "bun:test";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {danglingGenerators} from "./helpers/skill-invariants";
 
+// 仓库根目录
 const ROOT = join(import.meta.dir, "..");
 
-describe("生成器接线", () => {
-    test("每个 gen-*.ts 都接进 index.ts 或 gen-preamble.ts", () => {
+describe("generator wiring", () => {
+    test("reaches every gen-*.ts module from a wired entry point", () => {
         expect(danglingGenerators(ROOT)).toEqual([]);
+    });
+
+    test("counts shared modules only when a wired generator reaches them", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-generators-wired-"));
+        const directory = join(root, "scripts", "resolvers");
+        mkdirSync(directory, {recursive: true});
+        try {
+            writeFileSync(
+                join(directory, "index.ts"),
+                'import {genConsumer} from "./gen-consumer.ts";\nvoid genConsumer;\n',
+            );
+            writeFileSync(join(directory, "gen-preamble.ts"), "export function genPreamble() {}\n");
+            writeFileSync(
+                join(directory, "gen-consumer.ts"),
+                'import {genHelper} from "./gen-helper.ts";\nexport function genConsumer() { return genHelper(); }\n',
+            );
+            writeFileSync(
+                join(directory, "gen-helper.ts"),
+                'export function genHelper() { return "helper"; }\n',
+            );
+            expect(danglingGenerators(root)).toEqual([]);
+
+            writeFileSync(join(directory, "index.ts"), "export {};\n");
+            expect(danglingGenerators(root).sort()).toEqual([
+                "gen-consumer.ts:genConsumer",
+                "gen-helper.ts:genHelper",
+            ]);
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
     });
 });

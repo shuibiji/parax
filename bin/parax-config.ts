@@ -1,11 +1,5 @@
 /**
- * @fileoverview 全局用户偏好:闭集校验 + 回落 + 读写。
- * get 取一个 key 的值(未设 → 回落默认),set 写一个 key(增量,不丢其他已设 key),
- * list 全量打印,defaults 打印默认值,is-set 查 key 是否被用户显式设过(true/false;get 的
- * 回落让散文层无法区分"未设"和"设为默认值",引导段靠这个判"要不要问")。
- * 已知键的非法存储值(绕过 set 手工改文件才会出现)读取时告警并按未设处理。
- * 用法: bun parax-config.ts [get|set|list|defaults|is-set] [key] [value]
- * 无参数且连接终端时打开交互配置；无终端时要求显式子命令。
+ * @fileoverview 读写并校验全局用户配置
  */
 import { randomUUID } from "node:crypto";
 import {
@@ -20,41 +14,55 @@ import {
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { DATA_ROOT } from "./parax-slug.ts";
-import type {InteractiveConfigSpec} from "../lib/interactive-prompts.ts";
+import type {InteractiveConfigChange, InteractiveConfigSpec} from "../lib/interactive-prompts.ts";
+import {uiText} from "../lib/ui-locale.ts";
 
+/**
+ * 描述一个配置键的默认值、取值范围和可选标签
+ */
 interface KeySpec {
   default: string;
   values: readonly string[] | "freeform";
-  label?: string;
+  interactive?: boolean;
 }
 
-/** 偏好 key 的单一真相:默认值 + 闭集；有 label 的键出现在交互配置里。 */
+/**
+ * 定义配置键的默认值、闭集和交互标签
+ */
 const CONFIG_KEYS: Record<string, KeySpec> = {
-  explain_level: { default: "default", values: ["default", "terse"], label: "Answer detail" },
+  explain_level: { default: "default", values: ["default", "terse"], interactive: true },
+  tui_language: { default: "auto", values: ["auto", "en", "zh-CN"], interactive: true },
   routing_declined: { default: "false", values: ["true", "false"] },
-  update_check: { default: "true", values: ["true", "false"], label: "Automatic update checks" },
-  auto_upgrade: { default: "false", values: ["true", "false"], label: "Automatic upgrades" },
-  codex_reviews: { default: "enabled", values: ["enabled", "disabled"], label: "Codex second-opinion reviews" },
-  question_tuning: { default: "false", values: ["true", "false"], label: "Question tuning" },
-  // 跨项目经验搜索:开了之后 /learn 的搜索会带上别的项目里**用户亲口说的**条目
-  // (bin/parax-learning.ts 的 --cross-project 只放行 user-stated,别的项目的
-  // 推断/观察一律不进来)。默认关 —— 让别的项目的东西流进当前项目要用户点头。
+  update_check: { default: "true", values: ["true", "false"], interactive: true },
+  auto_upgrade: { default: "false", values: ["true", "false"], interactive: true },
+  codex_reviews: { default: "enabled", values: ["enabled", "disabled"], interactive: true },
+  question_tuning: { default: "false", values: ["true", "false"], interactive: true },
+  // 跨项目经验只读取其他项目中由用户明确提供的条目
   cross_project_learnings: {
-    default: "false", values: ["true", "false"], label: "Cross-project learnings",
+    default: "false", values: ["true", "false"], interactive: true,
   },
-  // 自由格式路径键:ship 排号器扫兄弟 worktree 的根目录。默认 ~/conductor/workspaces;
-  // 字面量 "null" 关闭扫描;空串被拒(见 validateSet)。
+  // 工作区根目录可设为字面值 null 以关闭同级工作区扫描
   workspace_root: {
-    default: `${homedir()}/conductor/workspaces`, values: "freeform", label: "Workspace root",
+    default: `${homedir()}/conductor/workspaces`, values: "freeform", interactive: true,
   },
 };
 
-/** 非 CLI 消费方(hooks / codex 适配器)读配置:走与 CLI 同一套回落默认逻辑。 */
+/**
+ * 读取配置值并应用默认回落
+ *
+ * @param key 配置键
+ * @returns 当前配置值；未知键返回 null
+ */
 export function getConfigValue(key: string): string | null {
   return resolveGet(loadStored(), key);
 }
 
-/** 非 CLI 消费方(setup)写配置:与 CLI 的 set 走同一把锁和同一条落盘路径。 */
+/**
+ * 校验并写入一个配置值
+ *
+ * @param key 配置键
+ * @param value 待写入值
+ */
 export function setConfigValue(key: string, value: string): void {
   const error = validateSet(key, value);
   if (error) {
@@ -67,12 +75,51 @@ export function setConfigValue(key: string, value: string): void {
   });
 }
 
-/** key 是否被用户显式设过。get 取不到这个区别——它对未设过的 key 回落默认值。 */
+/**
+ * 在一次写入中应用多项配置变更
+ * @param changes 配置变更
+ */
+export function applyConfigChanges(changes: readonly InteractiveConfigChange[]): void {
+  for (const change of changes) {
+    if (!isKnownKey(change.key)) {
+      throw new Error(`config: unknown key "${change.key}"`);
+    }
+    if (change.action === "set") {
+      const error = validateSet(change.key, change.value);
+      if (error) {
+        throw new Error(`config: ${error}`);
+      }
+    }
+  }
+  withConfigLock(() => {
+    const stored = loadStored();
+    for (const change of changes) {
+      if (change.action === "reset") {
+        delete stored[change.key];
+      } else {
+        stored[change.key] = change.value;
+      }
+    }
+    saveStored(stored);
+  });
+}
+
+/**
+ * 判断配置键是否由用户显式设置
+ *
+ * @param key 配置键
+ * @returns 键是否存在于已存配置中
+ */
 export function isConfigValueSet(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(loadStored(), key);
 }
 
-/** 展开开头的 ~ 为 $HOME。 */
+/**
+ * 展开路径开头的用户主目录缩写
+ *
+ * @param p 待展开路径
+ * @returns 展开后的路径
+ */
 function expand(p: string): string {
   if (p === "~") {
     return homedir();
@@ -83,18 +130,34 @@ function expand(p: string): string {
   return p;
 }
 
-/** key 是否已知。is-set 与 resolveGet 共用此谓词;导出供检查 skill 散文里写的 key 用,
- *  免得校验端另抄一份 key 清单。 */
+/**
+ * 判断配置键是否属于已知闭集
+ *
+ * @param key 配置键
+ * @returns 配置键是否已定义
+ */
 export function isKnownKey(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(CONFIG_KEYS, key);
 }
 
-/** 值是否合法:闭集键查白名单;自由格式键收任意非空串(空串拒——空值会静默回落
- *  默认,与"配置失败"无法区分)。validateSet 与 loadStored 的脏值检查共用此谓词。 */
+/**
+ * 判断配置值是否符合键规范
+ *
+ * @param spec 配置键规范
+ * @param value 待检查值
+ * @returns 值是否有效
+ */
 export function isValueValid(spec: KeySpec, value: string): boolean {
   return spec.values === "freeform" ? value.length > 0 : spec.values.includes(value);
 }
 
+/**
+ * 校验一次配置写入
+ *
+ * @param key 配置键
+ * @param value 待写入值
+ * @returns 校验错误；值有效时返回 null
+ */
 export function validateSet(key: string, value: string): string | null {
   if (!isKnownKey(key)) {
     return `unknown key "${key}" (known: ${Object.keys(CONFIG_KEYS).join(", ")})`;
@@ -109,7 +172,13 @@ export function validateSet(key: string, value: string): string | null {
   return null;
 }
 
-/** 取 key 的当前值:已存就用存的,否则回落默认。未知 key → null。 */
+/**
+ * 解析配置键的当前值
+ *
+ * @param stored 已存配置
+ * @param key 配置键
+ * @returns 已存值或默认值；未知键返回 null
+ */
 export function resolveGet(stored: Record<string, string>, key: string): string | null {
   if (!isKnownKey(key)) {
     return null;
@@ -119,7 +188,12 @@ export function resolveGet(stored: Record<string, string>, key: string): string 
     : CONFIG_KEYS[key]!.default;
 }
 
-/** 列全部 key 的当前值 + 来源(set=用户改过 | default=走默认)。 */
+/**
+ * 解析全部配置键的当前值和来源
+ *
+ * @param stored 已存配置
+ * @returns 配置键、当前值和来源列表
+ */
 function resolveList(
   stored: Record<string, string>,
 ): { key: string; value: string; source: "set" | "default" }[] {
@@ -133,39 +207,79 @@ function resolveList(
   });
 }
 
-/** 交互编辑器只展示普通用户设置；没有 label 的运行时状态不会混进菜单。 */
+/**
+ * 生成交互配置菜单使用的配置规范
+ *
+ * @param stored 已存配置
+ * @returns 带交互标签的配置规范列表
+ */
 export function resolveInteractiveConfigSpecs(
   stored: Record<string, string>,
 ): InteractiveConfigSpec[] {
   return Object.entries(CONFIG_KEYS)
-    .filter((entry): entry is [string, KeySpec & {label: string}] => entry[1].label !== undefined)
+    .filter(([, spec]) => spec.interactive === true)
     .map(([key, spec]) => ({
       key,
-      label: spec.label,
+      label: uiText(`config.label.${key}`),
       current: resolveGet(stored, key)!,
       defaultValue: spec.default,
+      source: Object.prototype.hasOwnProperty.call(stored, key) ? "set" : "default",
       values: spec.values,
     }));
 }
 
+/**
+ * 生成当前交互配置并排除调用方不负责的键
+ * @param excludedKeys 不应展示的配置键
+ * @returns 当前配置规范列表
+ */
+export function currentInteractiveConfigSpecs(
+  excludedKeys: readonly string[] = [],
+): InteractiveConfigSpec[] {
+  const excluded = new Set(excludedKeys);
+  return resolveInteractiveConfigSpecs(loadStored()).filter(({key}) => !excluded.has(key));
+}
+
+/**
+ * 列出全部配置键的默认值
+ *
+ * @returns 配置键和默认值列表
+ */
 function resolveDefaults(): {key: string; value: string}[] {
   return Object.entries(CONFIG_KEYS).map(([key, spec]) => ({key, value: spec.default}));
 }
 
+/**
+ * 获取配置文件路径
+ *
+ * @returns 配置文件路径
+ */
 function configPath(): string {
   return `${DATA_ROOT}/config.json`;
 }
 
+// 配置锁重试间隔毫秒数
 const CONFIG_LOCK_RETRY_MS = 25;
+// 配置锁等待超时毫秒数
 const CONFIG_LOCK_TIMEOUT_MS = 5_000;
+// 无有效所有者的锁目录宽限毫秒数
 const CONFIG_LOCK_OWNER_GRACE_MS = 1_000;
 
+/**
+ * 描述配置锁的所有者
+ */
 interface ConfigLockOwner {
   pid: number;
   token: string;
   createdAt: number;
 }
 
+/**
+ * 读取并校验配置锁所有者
+ *
+ * @param lockDir 配置锁目录
+ * @returns 有效所有者；记录缺失或无效时返回 null
+ */
 function readLockOwner(lockDir: string): ConfigLockOwner | null {
   try {
     const value = JSON.parse(readFileSync(`${lockDir}/owner.json`, "utf8")) as unknown;
@@ -183,6 +297,12 @@ function readLockOwner(lockDir: string): ConfigLockOwner | null {
   }
 }
 
+/**
+ * 探测进程是否仍存活
+ *
+ * @param pid 进程编号
+ * @returns 进程是否存在或不可探测
+ */
 function processIsAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -192,6 +312,12 @@ function processIsAlive(pid: number): boolean {
   }
 }
 
+/**
+ * 判断无有效所有者的锁目录是否超过宽限期
+ *
+ * @param lockDir 配置锁目录
+ * @returns 锁目录是否足够旧
+ */
 function invalidOwnerIsOld(lockDir: string): boolean {
   try {
     return Date.now() - statSync(lockDir).mtimeMs >= CONFIG_LOCK_OWNER_GRACE_MS;
@@ -200,7 +326,12 @@ function invalidOwnerIsOld(lockDir: string): boolean {
   }
 }
 
-/** 只允许一个竞争者回收旧锁;其余竞争者等待下一轮,不能误删刚接管的新锁。 */
+/**
+ * 尝试独占回收失效的配置锁
+ *
+ * @param lockDir 配置锁目录
+ * @returns 是否成功回收锁
+ */
 function reclaimStaleLock(lockDir: string): boolean {
   const observed = readLockOwner(lockDir);
   if (observed ? processIsAlive(observed.pid) : !invalidOwnerIsOld(lockDir)) {
@@ -223,6 +354,11 @@ function reclaimStaleLock(lockDir: string): boolean {
   return true;
 }
 
+/**
+ * 在跨进程配置锁内执行写操作
+ *
+ * @param action 获得锁后执行的操作
+ */
 function withConfigLock(action: () => void): void {
   const real = expand(configPath());
   const lockDir = `${real}.lock`;
@@ -262,6 +398,11 @@ function withConfigLock(action: () => void): void {
   }
 }
 
+/**
+ * 读取并清理已存配置
+ *
+ * @returns 有效的字符串配置映射
+ */
 function loadStored(): Record<string, string> {
   const real = expand(configPath());
   if (!existsSync(real)) {
@@ -284,16 +425,24 @@ function loadStored(): Record<string, string> {
       if (typeof value !== "string") {
         continue;
       }
-      // 已知键读到闭集外的值(只会来自绕过 set 的手工编辑):告警并按未设处理,
-      // 读取端回落默认——开关消费方都是精确匹配,放行脏值会让开关静默失效。
+      // 已知键的非法值告警后按未设置处理
       if (isKnownKey(key) && !isValueValid(CONFIG_KEYS[key]!, value)) {
-        // JSON.stringify 转义控制字符:手改的值藏换行也伪造不出第二行告警
+        // 序列化非法值，避免控制字符伪造额外告警行
         process.stderr.write(
           `[warn] config: illegal value ${JSON.stringify(value)} for "${key}" — using default "${CONFIG_KEYS[key]!.default}"\n`,
         );
         continue;
       }
       stored[key] = value;
+    }
+    const legacyLanguage = stored.ui_language;
+    delete stored.ui_language;
+    if (
+      !Object.prototype.hasOwnProperty.call(stored, "tui_language")
+      && legacyLanguage !== undefined
+      && isValueValid(CONFIG_KEYS.tui_language!, legacyLanguage)
+    ) {
+      stored.tui_language = legacyLanguage;
     }
     return stored;
   } catch {
@@ -302,6 +451,11 @@ function loadStored(): Record<string, string> {
   }
 }
 
+/**
+ * 原子写入完整配置映射
+ *
+ * @param stored 待保存配置
+ */
 function saveStored(stored: Record<string, string>): void {
   const real = expand(configPath());
   const temp = `${real}.${process.pid}.${randomUUID()}.tmp`;
@@ -316,30 +470,61 @@ function saveStored(stored: Record<string, string>): void {
   }
 }
 
-/* ---- dispatch ---- */
-
-/** CLI 接受的子命令。进门先按它挡一道,所以这张表就是运行时契约本身:表里删一项,
- *  那个子命令当场不能用;加一项却没写 case,或写了 case 却不在表里,都编译不过。
- *  校验 skill 散文写的调用时直接 import 它,不另抄清单——抄一份就有两个事实源。 */
-export const CONFIG_SUBCOMMANDS = ["get", "set", "list", "defaults", "is-set"] as const;
+/**
+ * 定义 CLI 接受的配置子命令闭集
+ */
+export const CONFIG_SUBCOMMANDS = ["get", "set", "reset", "list", "defaults", "is-set"] as const;
+// 配置命令帮助文本
+const CONFIG_USAGE = [
+  "Usage: parax config [get|set|reset|list|defaults|is-set] [arguments]",
+  "",
+  "  parax config                         interactive editor (TTY only)",
+  "  parax config list                    show effective values and sources",
+  "  parax config defaults                show implicit defaults",
+  "  parax config get <key>               print an effective value",
+  "  parax config set <key> <value>       store an explicit value",
+  "  parax config reset <key>             remove the explicit value",
+  "  parax config is-set <key>            report whether a value is explicit",
+].join("\n");
 type ConfigSubcommand = (typeof CONFIG_SUBCOMMANDS)[number];
 
 type ConfigArgs =
-  | { cmd: "get" | "is-set"; key: string; ignoredArgs: string[] }
+  | { cmd: "get" | "is-set" | "reset"; key: string; ignoredArgs: string[] }
   | { cmd: "set"; key: string; value: string; ignoredArgs: string[] }
   | { cmd: "list" | "defaults"; ignoredArgs: string[] };
 
+/**
+ * 描述通用命令参数解析结果
+ */
 export type ArgvParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
+/**
+ * 判断文本是否为配置子命令
+ *
+ * @param cmd 待检查文本
+ * @returns 文本是否属于子命令闭集
+ */
 function isSubcommand(cmd: string): cmd is ConfigSubcommand {
   return (CONFIG_SUBCOMMANDS as readonly string[]).includes(cmd);
 }
 
+/**
+ * 判断文本是否是文档中的参数占位符
+ *
+ * @param value 待检查文本
+ * @returns 文本是否含占位符语法
+ */
 function isPlaceholder(value: string): boolean {
   return /^[<{$]/.test(value) || value.includes("{{");
 }
 
-/** 解析 CLI 完整 argv。尾随参数历史上会被忽略,故作为兼容契约显式保留。 */
+/**
+ * 解析配置命令的完整参数
+ *
+ * @param argv 命令行参数
+ * @param options 占位符解析选项
+ * @returns 解析后的子命令参数或错误
+ */
 export function parseConfigArgv(
   argv: readonly string[],
   options: { allowPlaceholders?: boolean } = {},
@@ -355,7 +540,7 @@ export function parseConfigArgv(
   if (!(options.allowPlaceholders && isPlaceholder(key)) && !isKnownKey(key)) {
     return { ok: false, error: `unknown key "${key}"` };
   }
-  if (rawCmd === "get" || rawCmd === "is-set") {
+  if (rawCmd === "get" || rawCmd === "is-set" || rawCmd === "reset") {
     return { ok: true, value: { cmd: rawCmd, key, ignoredArgs: args.slice(1) } };
   }
   const value = args[1] ?? "";
@@ -368,6 +553,12 @@ export function parseConfigArgv(
   return { ok: true, value: { cmd: rawCmd, key, value, ignoredArgs: args.slice(2) } };
 }
 
+/**
+ * 执行一个配置子命令
+ *
+ * @param argv 命令行参数
+ * @returns 进程退出码
+ */
 function dispatch(argv: readonly string[]): number {
   const parsed = parseConfigArgv(argv);
   if (!parsed.ok) {
@@ -384,6 +575,14 @@ function dispatch(argv: readonly string[]): number {
       withConfigLock(() => {
         const stored = loadStored();
         stored[args.key] = args.value;
+        saveStored(stored);
+      });
+      return 0;
+    }
+    case "reset": {
+      withConfigLock(() => {
+        const stored = loadStored();
+        delete stored[args.key];
         saveStored(stored);
       });
       return 0;
@@ -405,8 +604,17 @@ function dispatch(argv: readonly string[]): number {
   }
 }
 
+/**
+ * 执行配置命令或交互配置入口
+ *
+ * @returns 配置流程完成后的 Promise
+ */
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
+  if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
+    process.stdout.write(`${CONFIG_USAGE}\n`);
+    return;
+  }
   if (argv.length > 0) {
     process.exitCode = dispatch(argv);
     return;
@@ -414,22 +622,22 @@ async function main(): Promise<void> {
 
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     process.stderr.write(
-      "parax config: no interactive terminal; use parax config list|get|set|defaults\n",
+      "parax config: no interactive terminal; use parax config list|get|set|reset|defaults|is-set\n",
     );
     process.exitCode = 1;
     return;
   }
 
-  const {promptForConfigChange} = await import("../lib/interactive-prompts.ts");
-  const change = await promptForConfigChange(resolveInteractiveConfigSpecs(loadStored()));
-  if (change === null) {
+  const {promptForConfigChanges} = await import("../lib/interactive-prompts.ts");
+  const changes = await promptForConfigChanges(resolveInteractiveConfigSpecs(loadStored()));
+  if (changes === null || changes.length === 0) {
     return;
   }
-  const result = dispatch(["set", change.key, change.value]);
-  process.exitCode = result;
-  if (result === 0) {
-    process.stdout.write(`Saved ${change.key}=${change.value}\n`);
-  }
+  applyConfigChanges(changes);
+  process.stdout.write(uiText(
+    changes.length === 1 ? "config.savedOne" : "config.savedMany",
+    {count: String(changes.length)},
+  ));
 }
 
 if (import.meta.main) {

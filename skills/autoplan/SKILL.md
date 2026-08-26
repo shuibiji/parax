@@ -1,15 +1,9 @@
 ---
 name: autoplan
 description: |
-  Review orchestrator, second pipeline phase. Runs plan-review, conditional
-  plan-design-review for UI scope, and plan-eng-review INLINE in strict serial
-  order, then presents the Final Approval Gate. All applicable reviews complete
-  before the plan-case handoff.
-  Intermediate review decisions use six principles; premise confirmation and
-  user challenges remain human decisions. Logs every review that ran to the ledger
-  (via:"autoplan") — the ## PARAX REVIEW REPORT is written from the ledger by
-  the next standalone review that runs.
-  Use when asked to "review the plan", "autoplan".
+  Runs every applicable review for an existing Plan in order, then presents the final
+  approval decision. Use for the full review chain; use plan-review, plan-eng-review,
+  or plan-design-review when only one focused review is needed.
 allowed-tools:
   - Bash
   - Read

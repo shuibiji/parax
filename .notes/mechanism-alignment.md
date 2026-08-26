@@ -114,9 +114,9 @@ Parax keeps independent checks and evidence but removes gstack's person-role fra
 Planning and code-review dual voices now use the same intentional context asymmetry as gstack rather
 than a same-input experiment. The foreground Claude subagent receives the complete base artifact and
 phase dimensions without conclusions; contextual Codex receives a byte-identical marked base block
-plus primary/prior findings (`scripts/resolvers/planning-voice-protocol.ts:139-160`,
+plus primary/prior findings (`scripts/resolvers/gen-planning-voice-protocol.ts:139-160`,
 `scripts/resolvers/gen-review-adversarial-step.ts:147-148`). Both usable returns are required before
-synthesis, and the table labels the differing contexts (`scripts/resolvers/planning-voice-protocol.ts:173-186`,
+synthesis, and the table labels the differing contexts (`scripts/resolvers/gen-planning-voice-protocol.ts:173-186`,
 `scripts/resolvers/gen-review-adversarial-step.ts:234`). Synthetic transcript checks compare the exact
 common-base blocks and prove blind return → contextual write → Codex ordering
 (`test/helpers/autoplan-dual-voice.ts:251-312`).

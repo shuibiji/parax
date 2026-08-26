@@ -2,14 +2,9 @@
 name: ship
 preamble-tier: 2
 description: |
-  Ship workflow, the pipeline's final phase: detect + merge base branch, run
-  tests, pre-landing review, bump VERSION, update CHANGELOG, commit in
-  bisectable chunks, push, create the PR. Two modes: pipeline (an exact project
-  plan is selected — audits plan completion and records the ship in the ledger) and
-  standalone (no plan — pure ship; plan-scoped steps skip themselves).
-  Use when asked to "ship", "deploy", "push to main", "create a PR", "merge and
-  push", or "get it deployed". Proactively invoke this skill (do NOT push/PR
-  directly) when the user says code is ready or asks to create a PR.
+  Runs repository release gates, updates release files, commits, pushes, and manages
+  a PR/MR when authorized. It can use a Plan or ship a standalone diff; it updates
+  VERSION and CHANGELOG but does not deploy the application.
 allowed-tools:
   - Bash
   - Read

@@ -1,13 +1,23 @@
+/**
+ * @fileoverview 校验设计反馈并生成本地设计评审页面
+ */
+
 import {readFileSync} from "node:fs";
 
 import type {DesignFeedback, DesignVariant} from "./design-artifact.ts";
 
+/**
+ * 设计评审页面中的单个方案
+ */
 export interface DesignBoardVariant {
     label: string;
     imagePath: string;
     mimeType: DesignVariant["mimeType"];
 }
 
+/**
+ * 设计评审页面生成选项
+ */
 export interface DesignBoardOptions {
     title: string;
     runId: string;
@@ -16,6 +26,11 @@ export interface DesignBoardOptions {
     variants: DesignBoardVariant[];
 }
 
+/**
+ * 转义 HTML 文本
+ * @param value 原始文本
+ * @returns 转义后的文本
+ */
 function escapeHtml(value: string): string {
     return value.replace(/[&<>"']/g, (character) => ({
         "&": "&amp;",
@@ -26,6 +41,12 @@ function escapeHtml(value: string): string {
     }[character]!));
 }
 
+/**
+ * 校验未知值为普通对象
+ * @param value 待校验值
+ * @param label 错误消息中的字段名
+ * @returns 普通对象
+ */
 function asRecord(value: unknown, label: string): Record<string, unknown> {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
         throw new Error(`${label} must be an object`);
@@ -33,20 +54,43 @@ function asRecord(value: unknown, label: string): Record<string, unknown> {
     return value as Record<string, unknown>;
 }
 
+/**
+ * 校验带长度上限的文本字段
+ * @param value 待校验值
+ * @param label 错误消息中的字段名
+ * @param nullable 是否允许空值
+ * @returns 已校验文本或空值
+ */
 function boundedText(value: unknown, label: string, nullable = false): string | null {
-    if (nullable && value === null) {return null;}
-    if (typeof value !== "string") {throw new Error(`${label} must be text`);}
-    if (value.length > 20_000) {throw new Error(`${label} exceeds the text size limit`);}
+    if (nullable && value === null) {
+        return null;
+    }
+    if (typeof value !== "string") {
+        throw new Error(`${label} must be text`);
+    }
+    if (value.length > 20_000) {
+        throw new Error(`${label} exceeds the text size limit`);
+    }
     return value;
 }
 
+/**
+ * 校验设计评审页面提交的反馈
+ * @param value 待校验反馈
+ * @param expected 当前运行编号修订号和方案标签
+ * @returns 规范化设计反馈
+ */
 export function parseDesignFeedback(
     value: unknown,
     expected: {runId: string; revision: number; labels: readonly string[]},
 ): DesignFeedback {
     const input = asRecord(value, "feedback");
-    if (input.runId !== expected.runId) {throw new Error("feedback run ID does not match this board");}
-    if (input.revision !== expected.revision) {throw new Error("feedback revision is stale");}
+    if (input.runId !== expected.runId) {
+        throw new Error("feedback run ID does not match this board");
+    }
+    if (input.revision !== expected.revision) {
+        throw new Error("feedback revision is stale");
+    }
     if (!(["submit", "regenerate", "remix"] as const).includes(input.action as never)) {
         throw new Error("feedback action must be submit, regenerate, or remix");
     }
@@ -59,7 +103,9 @@ export function parseDesignFeedback(
     const ratingsInput = asRecord(input.ratings, "ratings");
     const ratings: Record<string, number> = {};
     for (const [label, rating] of Object.entries(ratingsInput)) {
-        if (!labels.has(label)) {throw new Error(`rating references unknown variant ${label}`);}
+        if (!labels.has(label)) {
+            throw new Error(`rating references unknown variant ${label}`);
+        }
         if (!Number.isInteger(rating) || (rating as number) < 0 || (rating as number) > 5) {
             throw new Error(`rating for ${label} must be an integer from 0 to 5`);
         }
@@ -69,7 +115,9 @@ export function parseDesignFeedback(
     const commentsInput = asRecord(input.comments, "comments");
     const comments: Record<string, string> = {};
     for (const [label, comment] of Object.entries(commentsInput)) {
-        if (!labels.has(label)) {throw new Error(`comment references unknown variant ${label}`);}
+        if (!labels.has(label)) {
+            throw new Error(`comment references unknown variant ${label}`);
+        }
         comments[label] = boundedText(comment, `comment for ${label}`) as string;
     }
 
@@ -82,7 +130,9 @@ export function parseDesignFeedback(
                 throw new Error(`invalid remix field ${part}`);
             }
             const text = boundedText(source, `remix ${part}`) as string;
-            if (text.length > 200) {throw new Error(`remix ${part} exceeds the text size limit`);}
+            if (text.length > 200) {
+                throw new Error(`remix ${part} exceeds the text size limit`);
+            }
             remix[part] = text;
         }
     }
@@ -99,8 +149,15 @@ export function parseDesignFeedback(
     };
 }
 
+/**
+ * 生成带图片和反馈控件的设计评审页面
+ * @param options 页面生成选项
+ * @returns 完整 HTML 页面
+ */
 export function generateDesignBoardHtml(options: DesignBoardOptions): string {
-    if (options.variants.length === 0) {throw new Error("design board requires at least one variant");}
+    if (options.variants.length === 0) {
+        throw new Error("design board requires at least one variant");
+    }
     if (!Number.isInteger(options.revision) || options.revision < 1) {
         throw new Error("design board revision must be a positive integer");
     }

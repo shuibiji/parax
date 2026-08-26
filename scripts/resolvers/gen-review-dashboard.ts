@@ -1,23 +1,18 @@
 /**
- * @fileoverview 评审状态速览段(注入文本)。
+ * @fileoverview 构建评审台账的状态表和发布准入结论
+ */
+
+/**
+ * 生成评审台账写入后的状态展示规则
  *
- * 台账写完之后读回来,打一张表:各类评审最近一次跑成什么样,以及这份计划的需求闭没闭。
- * 判定只有两态——最近一条 review 记录 status 是 clean、在 7 天内、且 commit 与当前
- * HEAD 一致,才是"闸已过";其余一律"闸未过"(没跑过 / 跑了但有未决问题 / 太久没跑了 /
- * 评审后代码又有新提交,commit 与 HEAD 不一致)。不做四态细分:多出来的
- * 状态条件会互相覆盖,同一条记录能同时命中两个,判出来的结果就不可靠了。
- *
- * 本仓一个分支可挂多份计划,所以取数要分两种:带 plan 字段的记录(review /
- * plan-review / plan-design-review / plan-eng-review / plan-bound design-review)按当前计划过滤,
- * 不带 plan 字段的(adversarial-review / outside-voice / design-review-lite)保持当前分支取；
- * standalone design-review 只在没有当前计划时按分支展示。两种证据不能混成同一行。
- *
- * 消费方(模板写 {{REVIEW_DASHBOARD}},构建时替换成本函数返回的展示段):
- * - plan-review / plan-eng-review — 各自写完台账后读回来展示。计划文件报告段
- *   (PLAN_FILE_REVIEW_REPORT)紧跟其后,复用本段已经读出来的台账数据,不再读第二次。
- * - ship — Step 1 预检读回来看这个分支有没有清白的评审记录。
- *
- * token 名 REVIEW_DASHBOARD 读作"评审状态速览"。
+ * 由以下 Skills 消费
+ * - plan-review
+ * - plan-design-review
+ * - plan-eng-review
+ * - design-review
+ * - ship
+ * @param _skillName Skill 名称
+ * @returns 评审记录范围状态表和发布准入规则
  */
 export function genReviewDashboard(_skillName: string): string {
     return `## Review Status

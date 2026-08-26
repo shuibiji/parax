@@ -1,8 +1,8 @@
 ---
 name: context-restore
 description: |
-  Restore a saved project checkpoint and show the work, decisions, and next steps.
-  Use when asked to restore context, resume saved work, or pick up where work stopped.
+  Restores a saved project checkpoint and shows its work, decisions, and next steps
+  without executing them. Use to resume work saved by context-save.
 allowed-tools:
   - Bash
   - Read

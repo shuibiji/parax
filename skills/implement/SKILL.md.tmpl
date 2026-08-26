@@ -1,15 +1,9 @@
 ---
 name: implement
 description: |
-  Implementation phase with pipeline and standalone modes. Pipeline mode uses the
-  exact selected plan as the primary requirement, including plan-eng-review substance
-  and its optional embedded CASE development scenarios. plan-eng-review is strongly
-  recommended before pipeline code is written. A missing record requires a warning and
-  explicit current-run decision; clean and durably risk-accepted records proceed, and
-  an issues-found record requires a clear warning and explicit current-run acceptance.
-  Missing CASE requires an explicit decision. Standalone mode builds directly from the
-  user's request with the same TDD and checklist discipline.
-  Use when asked to "implement", "build it", "write the code".
+  Implements either a selected Plan or a direct request using TDD and shared checklists.
+  With a Plan, the Plan remains the primary requirement; engineering-review and CASE
+  decisions are checked before code is written.
 allowed-tools:
   - Bash
   - Read

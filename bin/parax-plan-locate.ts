@@ -1,36 +1,43 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 在多个需求计划之间不猜测，安全选出一个项目级计划。
- *
- * 各技能会先处理对话中明确点名的路径，本命令只负责兜底发现。优先选择文件名来源
- * 分支提示与当前分支唯一匹配的计划，其次选择项目中唯一的候选；其余多计划状态
- * 一律返回给用户选择。
+ * @fileoverview 在多个项目计划之间安全选择当前计划
  */
+
 import {execFileSync} from "node:child_process";
 import {existsSync, readdirSync} from "node:fs";
 import {join} from "node:path";
 import {deriveSlug, projectDir, sanitizeBranch} from "./parax-slug.ts";
 
+/**
+ * 项目计划按来源分支分类后的结果
+ */
 export interface LocateResult {
-    /** 文件名带有唯一当前来源分支提示的计划。 */
+    // 唯一匹配当前来源分支的计划
     mine: string[];
-    /** 无法由当前来源分支提示唯一解释的项目计划。 */
+    // 无法唯一归入当前来源分支的计划
     others: string[];
-    /** 同时匹配其他真实分支键的当前来源文件名。 */
+    // 同时匹配多个真实分支键的计划
     ambiguous: string[];
-    /** 每个歧义项对应的竞争分支键。 */
+    // 每个歧义计划对应的竞争分支键
     competingKeys: string[][];
-    /** 仅用于解释文件名来源提示的分支键。 */
+    // 可用于解释文件名来源的分支键
     branchKeys: string[];
 }
 
+/**
+ * 项目计划的选择结果
+ */
 export interface PlanSelection {
     selected: string | null;
     candidates: string[];
     reason: "origin" | "only-project-candidate" | "choice-required" | "none";
 }
 
-/** 返回仓库中经过消毒的本地分支键。 */
+/**
+ * 读取仓库中经过清理的本地分支键
+ * @param cwd Git 工作目录
+ * @returns 去重后的分支键
+ */
 export function repoBranchKeys(cwd?: string): string[] {
     try {
         const out = execFileSync("git", ["for-each-ref", "refs/heads", "--format=%(refname:short)"], {
@@ -45,20 +52,36 @@ export function repoBranchKeys(cwd?: string): string[] {
     }
 }
 
-/** 返回所有能解释计划文件名来源片段的分支键。 */
+/**
+ * 查找能够解释计划文件名来源的分支键
+ * @param fileName 计划文件名
+ * @param keys 可用分支键
+ * @returns 匹配的分支键
+ */
 export function explainingKeys(fileName: string, keys: readonly string[]): string[] {
     return keys.filter((key) =>
         fileName.includes(`-${key}-plan-`) || fileName.startsWith(`${key}-plan-`)
     );
 }
 
+/**
+ * 提取计划文件名中的时间戳
+ * @param fileName 计划文件名
+ * @returns 十四位时间戳或空字符串
+ */
 function planStamp(fileName: string): string {
     return /-plan-(\d{8}-\d{6})\.md$/.exec(fileName)?.[1] ?? "";
 }
 
-/** 按文件名时间戳稳定排序候选，不使用可变的 mtime。 */
+/**
+ * 按文件名时间戳读取项目计划
+ * @param dir 项目计划目录
+ * @returns 稳定排序后的计划文件名
+ */
 function planFiles(dir: string): string[] {
-    if (!existsSync(dir)) { return []; }
+    if (!existsSync(dir)) {
+        return [];
+    }
     return readdirSync(dir)
         .filter((file) => file.includes("-plan-") && file.endsWith(".md"))
         .sort((left, right) =>
@@ -66,7 +89,13 @@ function planFiles(dir: string): string[] {
         );
 }
 
-/** 按项目计划的当前来源提示分类，但不把分支当作所有权。 */
+/**
+ * 按当前来源分支分类项目计划
+ *
+ * 分支只用于解释文件名来源不表示计划所有权
+ * @param opts 计划目录和分支键
+ * @returns 分类后的项目计划
+ */
 export function locate(opts: {
     dir: string;
     branchKey: string;
@@ -96,7 +125,11 @@ export function locate(opts: {
     return {mine, others, ambiguous, competingKeys, branchKeys: keys};
 }
 
-/** 仅在来源或项目候选数量能唯一确定时选择计划。 */
+/**
+ * 在候选数量能够唯一确定时选择计划
+ * @param result 已分类的项目计划
+ * @returns 计划选择结果
+ */
 export function selectPlan(result: LocateResult): PlanSelection {
     const candidates = [...result.mine, ...result.others];
     if (result.mine.length === 1) {
@@ -111,11 +144,20 @@ export function selectPlan(result: LocateResult): PlanSelection {
     return {selected: null, candidates, reason: "choice-required"};
 }
 
+/**
+ * 读取命令行选项值
+ * @param name 选项名称
+ * @returns 选项值或空值
+ */
 function arg(name: string): string | undefined {
     const index = process.argv.indexOf(`--${name}`);
     return index >= 0 ? process.argv[index + 1] : undefined;
 }
 
+/**
+ * 读取当前 Git 分支
+ * @returns 当前分支名或空字符串
+ */
 function currentBranch(): string {
     try {
         return execFileSync("git", ["branch", "--show-current"], {

@@ -1,15 +1,25 @@
 #!/usr/bin/env bun
-/** 校验裸 CASE 正文，或计划产物中嵌入的 CASE 终章。 */
+/**
+ * @fileoverview 校验独立 CASE 正文或计划产物中的 CASE 终章
+ */
+
 import {readFileSync} from "node:fs";
 import {checkCaseShape} from "../lib/bdd-case-shape.ts";
 import {checkCaseVisualTargets} from "../lib/case-visual-target.ts";
 import {checkPlanArtifactShape, extractCaseReport, extractDesignEvidence} from "../lib/plan-artifact.ts";
 
+/**
+ * 输出校验错误并终止进程
+ * @param message 错误信息
+ */
 function fail(message: string): never {
     process.stderr.write(`${message}\n`);
     process.exit(2);
 }
 
+/**
+ * 读取目标文件并执行计划与 CASE 校验
+ */
 function main(): void {
     if (process.argv.length !== 3 || !process.argv[2]) {
         fail("usage: parax-case-validate.ts <plan-or-case-body.md>");

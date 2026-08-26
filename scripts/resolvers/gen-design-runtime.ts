@@ -1,7 +1,17 @@
+/**
+ * @fileoverview 构建设计图片运行审批和对比页面流程
+ */
+
 import type {BuildContext} from "./index.ts";
 
+// 设计运行流程支持的模式
 export type DesignRuntimeMode = "plan-review" | "consultation" | "shotgun";
 
+/**
+ * 生成当前宿主的图片生成说明
+ * @param ctx 构建上下文
+ * @returns 图片生成说明
+ */
 function imagegenInstructions(ctx: BuildContext): string {
     return (ctx.hostName ?? "claude") === "codex"
         ? `Use the current Codex host's built-in \`$imagegen\` skill. Do not launch another Codex
@@ -13,6 +23,11 @@ This subcommand uses Codex's built-in \`$imagegen\` skill and accepts only its u
 \`PARAX_IMAGE_SAVED=<absolute-path>\` result marker. It does not use the review-second-voice switch.`;
 }
 
+/**
+ * 生成设计运行创建命令
+ * @param mode 设计运行模式
+ * @returns 运行创建命令
+ */
 function createCommand(mode: DesignRuntimeMode): string {
     if (mode === "plan-review") {
         return `DESIGN_SCREEN="<screen-or-coherent-screen-set>" \\
@@ -30,6 +45,11 @@ DESIGN_RUN_ID="<unique-image-run-id>" \\
   bun \${PARAX_ROOT}/bin/parax-design.ts run create`;
 }
 
+/**
+ * 生成设计方案批准命令
+ * @param mode 设计运行模式
+ * @returns 方案批准命令
+ */
 function approvalCommand(mode: DesignRuntimeMode): string {
     const taste = mode === "plan-review" ? "" : `DESIGN_TASTE_EVIDENCE='<complete fonts/colors/layouts/aesthetics JSON>' \\
 `;
@@ -39,6 +59,14 @@ DESIGN_DIRECTION="<confirmed-feedback-summary>" \\
 ${taste}bun \${PARAX_ROOT}/bin/parax-design.ts run approve`;
 }
 
+/**
+ * 生成设计生产阶段的共享图片运行流程
+ *
+ * 由 design-consultation design-shotgun 和 plan-design-review Skills 消费
+ * @param ctx 构建上下文
+ * @param rawMode 设计运行模式
+ * @returns 图片生成导入对比和批准规则
+ */
 export function genDesignRuntime(ctx: BuildContext, rawMode?: string): string {
     if (rawMode !== "plan-review" && rawMode !== "consultation" && rawMode !== "shotgun") {
         throw new Error(`DESIGN_RUNTIME requires plan-review, consultation, or shotgun — got ${rawMode ?? "(none)"}`);

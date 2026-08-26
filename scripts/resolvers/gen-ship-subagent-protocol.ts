@@ -1,5 +1,10 @@
+/**
+ * @fileoverview 构建 Ship 阶段的子任务派发协议
+ */
+
 import type {BuildContext} from "./index.ts";
 
+// Claude 宿主使用的协议片段
 const CLAUDE_FRAGMENTS: Record<string, string> = {
     "coverage-dispatch": `**Dispatch this step as a subagent** when the Agent tool supports foreground,
 current-workspace execution using \`subagent_type: "general-purpose"\`. Do not use worktree or remote
@@ -18,6 +23,7 @@ the parent receives only the conclusion.`,
     "completion-collect": "",
 };
 
+// Codex 宿主使用的协议片段
 const CODEX_FRAGMENTS: Record<string, string> = {
     "coverage-dispatch": `**Dispatch this step with \`spawn_agent\`.** Pass the complete prompt below as
 \`message\` and set \`fork_context: false\` so the audit starts without the parent's prior
@@ -42,6 +48,14 @@ A failed or cancelled task follows the fallback after Parent processing.
 `,
 };
 
+/**
+ * 生成 Ship 阶段的子任务派发协议片段
+ *
+ * 由 ship Skill 的测试覆盖和计划完成度分段消费
+ * @param ctx 构建上下文
+ * @param fragment 协议片段名称
+ * @returns 当前宿主对应的协议片段
+ */
 export function genShipSubagentProtocol(ctx: BuildContext, fragment?: string): string {
     if (!fragment) {
         throw new Error("SHIP_SUBAGENT_PROTOCOL requires a fragment name");

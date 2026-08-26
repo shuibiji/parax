@@ -1,10 +1,8 @@
 ---
 name: design-consultation
 description: |
-  Establishes or updates a project design system from product context and explicit
-  preferences. Works at repository root or against one exact selected Plan, can run an
-  optional visual comparison loop, and publishes only after final approval.
-  Use when asked to "define the design system", "choose a design direction".
+  Creates or updates a project design system from product context and explicit
+  preferences. Use before choosing a design direction or when DESIGN.md needs revision.
 allowed-tools:
   - Bash
   - Read

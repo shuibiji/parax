@@ -1,10 +1,8 @@
 ---
 name: learn
 description: |
-  Learnings query/maintenance interface over learnings.jsonl. Browse / search /
-  stats / export / prune. The read side of the cross-session learning loop that
-  each skill's capture-learnings step writes. Not a pipeline phase.
-  Use when asked to "search learnings", "what have we learned", "prune learnings".
+  Searches, summarizes, exports, or prunes project learning records. Use to inspect
+  and maintain stored learnings; it is not an implementation phase.
 allowed-tools:
   - Bash
   - Read

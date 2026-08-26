@@ -1,27 +1,17 @@
 /**
- * @fileoverview 跨轮去重段(注入文本)。
+ * @fileoverview 构建跨轮评审发现的去重规则
+ */
+
+/**
+ * 生成评审发现分类前的跨轮去重规则
  *
- * 只做一件事:用户上一轮看过、主动说了"不管它"的发现,只要那个文件之后没被改动过,
- * 这一轮就不再重提——同一个坑不烦人第二次。判断"是不是同一个发现"靠指纹:
- * 指纹是发现自带的字段,没带就按"文件路径:行号:类别"现算,连行号都没有就退成
- * "文件路径:类别"——这套算法和写侧(并行清单的合并步)是同一套,两头必须一致,
- * 否则上一轮存进台账的指纹这一轮算不出来,压制就静默失效了。
- * 判断"文件变没变"靠一次 git diff 取净变化文件名单:改了又改回去的文件净变化为空,
- * 仍算没变(用 git log 看提交记录会把它误判成变了)。
- *
- * 只压制 skipped;fixed / auto-fixed 不压制——修过的东西可能回退,必须重查。
- * 台账里没有任何带 findings 数组的记录时,整步静默跳过,不输出任何东西。
- * 本仓的台账一个分支可挂多份计划,所以还多一道:压制只在同一份计划的上下文里生效,
- * 独立评审(plan:"none")和计划内评审互不压制。
- *
- * 消费方(模板写 {{REVIEW_CROSS_DEDUP}},构建时替换成本函数返回的流程段):
- * - review — 排在并行清单审查之后、发现分类(Fix-First)之前。
- * - ship   — pre-merge-review 分段,同样排在并行清单之后、分类之前。
- *
- * token 名 REVIEW_CROSS_DEDUP 读作"跨轮评审去重"。
+ * 由以下 Skills 在并行清单审查后消费
+ * - review
+ * - ship
+ * @returns 跳过项指纹文件摘要和计划范围的去重规则
  */
 export function genReviewCrossDedup(): string {
-  return `### Cross-review dedup
+    return `### Cross-review dedup
 
 Before classifying this round's findings, check whether the user has previously
 skipped the same finding — re-surfacing changed code is fair; re-surfacing

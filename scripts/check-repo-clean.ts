@@ -1,73 +1,71 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 跑完测试后检查：测试有没有把东西写进你的真仓库。
- *
- * 为什么需要这个：测试里造临时仓库的写法普遍是
- *   `let repo = ""` → `beforeEach` 里 `repo = mkdtempSync(...)` → `spawnSync(git, {cwd: repo})`
- * 一旦 beforeEach 自己抛了（实测触发过：/tmp 被并行任务清掉，mkdtemp 或 clone 失败），
- * repo 就停在空串，而 `cwd: ""` 会被当成"没给"，git 于是落到进程当前目录 ——
- * 也就是本仓库。2026-08-08 实测后果：
- *   - 多出 19 个作者为 t / parax e2e 的分支（worktree 与主检出共享 refs/heads）
- *   - .git/config 被写入 user.name=parax e2e、user.email=e2e@parax.test
- *     （下一次提交的作者会变成它）
- *   - .git/config 被写入 diff.external=/nonexistent/differ
- *     （git diff / git show / git log -p 全部报错，git commit 也挂）
- *
- * 全仓有 94 个"拿变量当 cwd"的调用点，逐个加判断不现实；改成跑完统一查一次，
- * 不管是哪一个漏的都抓得到。
- *
- * 只报告 + 给出清理命令，不自动清 —— 自动清会把问题盖住，下次照漏。
+ * @fileoverview 检查测试是否污染真实仓库的配置和分支
  */
+
 import {spawnSync} from "node:child_process";
 
-/** 配置值里出现这些就是测试写的。 */
+// 测试夹具可能写入本地 Git 配置的值
 const JUNK_CONFIG_VALUES = ["parax e2e", "e2e@parax.test", "t@t", "t"];
-/**
- * 分支作者名叫这些就是测试建的。取值来自实测 `git for-each-ref %(authorname)`：
- * 各测试用 GIT_AUTHOR_NAME=t 或 fixture 里的 "parax test" / "parax e2e"。
- * 必须逐字相等 —— 早先写成 startsWith 时，作者为空串会命中全部真分支。
- */
+
+// 测试夹具创建提交时使用的作者名
 const JUNK_AUTHORS = ["t", "parax test", "parax e2e"];
 
+/**
+ * 执行只读 Git 命令并返回标准输出
+ * @param args Git 参数
+ * @returns 去除首尾空白的标准输出
+ */
 function git(args: string[]): string {
-    const r = spawnSync("git", args, {encoding: "utf8", timeout: 10_000});
-    return (r.stdout ?? "").trim();
+    const result = spawnSync("git", args, {encoding: "utf8", timeout: 10_000});
+    return (result.stdout ?? "").trim();
 }
 
 const problems: string[] = [];
 const fixes: string[] = [];
 
-// 1) 本地 git 配置里的测试残留
+// 检查本地 Git 配置中的测试残留
 for (const key of ["user.name", "user.email", "diff.external"]) {
     const value = git(["config", "--local", "--get", key]);
-    if (!value) { continue; }
+    if (!value) {
+        continue;
+    }
     const isTestJunk = JUNK_CONFIG_VALUES.includes(value) || value.startsWith("/nonexistent");
     if (isTestJunk) {
-        problems.push(`.git/config 里 ${key}=${value} 是测试写进去的`);
+        problems.push(`Test fixture wrote ${key}=${value} to .git/config`);
         fixes.push(`git config --local --unset ${key}`);
     }
 }
 
-// 2) 测试身份创建的分支
+// 检查测试身份创建的本地分支
 const branches = git(["for-each-ref", "--format=%(refname:short)|%(authorname)", "refs/heads"])
     .split("\n")
     .filter(Boolean)
-    .map((line) => { const [name, author] = line.split("|"); return {name: name!, author: author ?? ""}; })
-    .filter((b) => JUNK_AUTHORS.includes(b.author));
+    .map((line) => {
+        const [name, author] = line.split("|");
+        return {name: name!, author: author ?? ""};
+    })
+    .filter((branch) => JUNK_AUTHORS.includes(branch.author));
 
 if (branches.length > 0) {
-    problems.push(`${branches.length} 个分支是测试建的：${branches.map((b) => b.name).join(", ")}`);
-    fixes.push(`git branch -D ${branches.map((b) => b.name).join(" ")}`);
+    problems.push(
+        `${branches.length} branch(es) were created by test fixtures: ${branches.map((branch) => branch.name).join(", ")}`,
+    );
+    fixes.push(`git branch -D ${branches.map((branch) => branch.name).join(" ")}`);
 }
 
 if (problems.length === 0) {
-    console.log("仓库干净：测试没往真仓库里写东西。");
+    console.log("Repository clean: tests did not write to the real checkout.");
     process.exit(0);
 }
 
-console.error("\n测试污染了你的真仓库：\n");
-for (const p of problems) { console.error(`  - ${p}`); }
-console.error("\n清理命令：\n");
-for (const f of fixes) { console.error(`  ${f}`); }
+console.error("\nTests polluted the real checkout:\n");
+for (const problem of problems) {
+    console.error(`  - ${problem}`);
+}
+console.error("\nCleanup commands:\n");
+for (const fix of fixes) {
+    console.error(`  ${fix}`);
+}
 console.error("");
 process.exit(1);

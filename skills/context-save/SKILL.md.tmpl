@@ -1,8 +1,8 @@
 ---
 name: context-save
 description: |
-  Save the current working context to a small, project-scoped checkpoint. Use
-  when asked to save progress, save state, pause work, or preserve context.
+  Saves the current project work, decisions, and next steps as a compact checkpoint.
+  Use before pausing or switching sessions; restore it with context-restore.
 allowed-tools:
   - Bash
   - Read

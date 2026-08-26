@@ -1,4 +1,7 @@
-// Tier: gate · Cost: free · Method: real CLI subprocesses with isolated HOME, Profile, and project files.
+// 层级 gate，成本 free，方法为隔离 HOME、Profile 和项目文件的真实 CLI 子进程
+/**
+ * @fileoverview 验证浏览器命令解析、能力探测和真实守护进程调用
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -58,6 +61,7 @@ function fixture(): CliFixture {
             PARAX_STATE_ROOT: stateRoot,
             PARAX_PROJECT_SLUG: "owner-repo",
             PARAX_BROWSER_REPO_ROOT: repo,
+            PARAX_BROWSER_EXECUTABLE_PATH: "/missing/parax-browser-test-chromium",
             PARAX_BROWSER_VALUE_AUTHORIZED: "1",
         },
     };
@@ -224,7 +228,26 @@ describe("browser CLI subprocess", () => {
             env: fx.env,
         });
         expect(result.status, String(result.stderr)).toBe(0);
-        expect(JSON.parse(String(result.stdout))).toEqual({ok: true, running: false, slug: "owner-repo"});
+        expect(JSON.parse(String(result.stdout))).toEqual({
+            ok: true,
+            running: false,
+            slug: "owner-repo",
+            available: false,
+            reason: "Playwright Chromium is not installed or could not be launched",
+        });
+        expect(existsSync(browserPaths(fx.stateRoot, "owner-repo").daemonFile)).toBe(false);
+    });
+
+    test("reports an unavailable capability before starting a daemon", async () => {
+        const fx = fixture();
+        const result = await run(fx, ["goto", "https://example.test"]);
+
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(
+            "Playwright Chromium is not installed or could not be launched. "
+            + "Run parax setup and enable Browser automation.",
+        );
+        expect(result.stderr).not.toContain("browserType.launch");
         expect(existsSync(browserPaths(fx.stateRoot, "owner-repo").daemonFile)).toBe(false);
     });
 
@@ -371,7 +394,13 @@ console.error('cli-console-entry');fetch('/asset?token=network-secret')
         expect(result(await invoke("state"))).toMatchObject({headed: true, handoffActive: true});
         expect(result(await invoke("resume"))).toMatchObject({status: "resumed"});
         await invoke("stop", "--force");
-        expect(await invoke("status")).toEqual({ok: true, running: false, slug: "owner-repo"});
+        expect(await invoke("status")).toEqual({
+            ok: true,
+            running: false,
+            slug: "owner-repo",
+            available: false,
+            reason: "Playwright Chromium is not installed or could not be launched",
+        });
 
         expect([...invoked].sort()).toEqual([...BROWSER_COMMANDS].sort());
     }, 60_000);

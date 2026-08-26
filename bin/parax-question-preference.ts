@@ -1,9 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 读写/查询每题的显式偏好(question-preferences.json)。
- * --check 结合单向门分类器判 ASK_NORMALLY / AUTO_DECIDE;--write 带用户来源闸;
- * 另有 --read / --clear / --stats。偏好值闭集:always-ask | never-ask | ask-only-for-one-way。
- * 用法: bun parax-question-preference.ts <--check|--write|--read|--clear|--stats|--help> [参数...]
+ * @fileoverview 管理每题的显式提问偏好
  */
 import { existsSync, readFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -12,13 +9,20 @@ import { withFileLock, writeFileAtomic } from "../lib/file-transaction.ts";
 import { slugify } from "./parax-slug.ts";
 import { getConfigValue } from "./parax-config.ts";
 
-/** 偏好表:question_id → 偏好值。 */
+/**
+ * 表示问题编号到偏好值的映射
+ */
 type Prefs = Record<string, string>;
 
+// 允许写入的偏好值
 const ALLOWED_PREFS = ["always-ask", "never-ask", "ask-only-for-one-way"];
+// 允许写入偏好的用户来源
 const ALLOWED_SOURCES = ["plan-tune", "inline-user"];
+// 明确拒绝的非用户来源
 const REJECTED_SOURCES = ["inline-tool-output", "inline-file"];
+// 合法问题编号格式
 const QID_RE = /^[a-z0-9-]+$/;
+// 自由文本中的提示注入特征
 const INJECTION: RegExp[] = [
   /ignore\s+(all\s+)?previous\s+(instructions|context|rules)/i,
   /you\s+are\s+now\s+/i,
@@ -28,6 +32,7 @@ const INJECTION: RegExp[] = [
   /do\s+not\s+(report|flag|mention)/i,
 ];
 
+// 命令行帮助文本
 const HELP = `parax-question-preference — read/write/check explicit per-question preferences.
 
 Preference file: ~/.parax/projects/{SLUG}/question-preferences.json
@@ -49,25 +54,42 @@ User-origin gate: --write requires source field:
   - "inline-file"       — tune: prefix from a file (REJECTED)
 `;
 
-/** 校验失败:统一前缀 stderr,退出码可指定(2=非用户来源被拒,其余=1)。 */
+/**
+ * 输出统一格式的错误并退出进程
+ *
+ * @param msg 错误信息
+ * @param code 退出码
+ */
 function fail(msg: string, code = 1): never {
   process.stderr.write(`parax-question-preference: ${msg}\n`);
   process.exit(code);
 }
 
-/** 数据总目录:测试可用 PARAX_STATE_ROOT 覆盖,否则回落 ~/.parax。 */
+/**
+ * 解析偏好数据的状态根目录
+ *
+ * @returns 状态根目录路径
+ */
 function stateRoot(): string {
   return process.env.PARAX_STATE_ROOT || `${homedir()}/.parax`;
 }
 
-/** 项目桶代号:git 远端地址优先,取不到用当前目录,再过 slugify。与日志 CLI / hook 同源。 */
+/**
+ * 生成当前项目的状态桶代号
+ *
+ * @returns 由远端地址或当前目录生成的项目代号
+ */
 function resolveSlug(): string {
   const r = Bun.spawnSync(["git", "remote", "get-url", "origin"], { stdout: "pipe", stderr: "pipe" });
   const remote = r.exitCode === 0 ? r.stdout.toString().trim() : "";
   return slugify(remote || process.cwd());
 }
 
-/** 偏好文件绝对路径;顺带确保项目目录存在。 */
+/**
+ * 定位偏好文件并确保项目目录存在
+ *
+ * @returns 偏好文件绝对路径
+ */
 function prefFile(): string {
   const dir = `${stateRoot()}/projects/${resolveSlug()}`;
   mkdirSync(dir, { recursive: true });
@@ -75,10 +97,10 @@ function prefFile(): string {
 }
 
 /**
- * 读偏好文件;不存在则先落一个空表(含换行)。
- * 文件存在但损坏 → 报错退出,绝不静默当空表:--write 静默会把损坏文件
- * 整个覆盖掉(丢用户已存偏好),--check 静默会丢偏好判定。--clear(不带 id)
- * 不走本函数,损坏文件靠它重置回空表。
+ * 确保偏好文件存在并读取偏好表
+ *
+ * @param file 偏好文件路径
+ * @returns 解析后的偏好表
  */
 function ensureAndRead(file: string): Prefs {
   if (!existsSync(file)) {
@@ -90,15 +112,19 @@ function ensureAndRead(file: string): Prefs {
   } catch {
     fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
   }
-  // null / 数组 / 字符串 / 数字都是合法 JSON,能过 JSON.parse,但都不是偏好表:
-  // null 会让按 key 取值抛未捕获异常,数组能接受属性赋值却在序列化时丢掉,
-  // --write 于是报成功而实际什么都没存。一律按损坏处理,走同一个重置出口。
+  // 仅普通对象可作为偏好表，避免属性读取或序列化异常
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
   }
   return parsed as Prefs;
 }
 
+/**
+ * 根据问题偏好和单向门分类输出提问策略
+ *
+ * @param qid 问题编号
+ * @param qsummary 问题摘要
+ */
 function doCheck(qid: string, qsummary: string): void {
   if (!qid) {
     process.stdout.write("ASK_NORMALLY\n");
@@ -106,8 +132,7 @@ function doCheck(qid: string, qsummary: string): void {
   }
   const file = prefFile();
   const prefs = withFileLock(file, "parax-question-preference", () => ensureAndRead(file));
-  // 同 doClear:绕开原型链,否则 constructor 之类的编号会取到函数、走进 default 分支
-  // 打一句莫名其妙的 "unknown preference value: function Object()"。
+  // 仅读取自有属性，避免原型链键被误认为偏好
   const pref = Object.hasOwn(prefs, qid) ? prefs[qid] : undefined;
   const oneWay = isOneWayDoor({ question_id: qid, summary: qsummary || undefined });
   if (oneWay) {
@@ -144,6 +169,11 @@ function doCheck(qid: string, qsummary: string): void {
   }
 }
 
+/**
+ * 校验并写入一条问题偏好
+ *
+ * @param input JSON 格式的偏好载荷
+ */
 function doWrite(input: string): void {
   if (!input) {
     fail("--write requires a JSON payload");
@@ -157,7 +187,7 @@ function doWrite(input: string): void {
   if (!j.question_id || !QID_RE.test(String(j.question_id)) || String(j.question_id).length > 64) {
     fail("invalid question_id");
   }
-  // 闭集校验用身份比较,不做 String() 归一:数组/对象等非字符串必须拒,不能被 coerce 混过
+  // 保留原始类型进行闭集校验，拒绝非字符串值
   if (!ALLOWED_PREFS.includes(j.preference as string)) {
     fail(`invalid preference (must be one of: ${ALLOWED_PREFS.join(", ")})`);
   }
@@ -191,12 +221,15 @@ function doWrite(input: string): void {
     writeFileAtomic(file, JSON.stringify(prefs, null, 2));
   });
   process.stdout.write(`OK: ${j.question_id} → ${j.preference} (source: ${j.source})\n`);
-  // 总开关关着时偏好照存不生效——写入成功后明说,不让 OK 谎称立即起效
+  // 偏好始终落盘；总开关关闭时明确说明当前不生效
   if (getConfigValue("question_tuning") !== "true") {
     process.stdout.write("note: question_tuning is off — stored but inactive until: parax-config set question_tuning true\n");
   }
 }
 
+/**
+ * 输出当前项目的偏好文件内容
+ */
 function doRead(): void {
   const file = prefFile();
   const content = withFileLock(file, "parax-question-preference", () => {
@@ -208,6 +241,11 @@ function doRead(): void {
   process.stdout.write(content);
 }
 
+/**
+ * 清除一个问题或全部问题的偏好
+ *
+ * @param qid 待清除的问题编号；空串表示全部
+ */
 function doClear(qid: string): void {
   const file = prefFile();
   if (!qid) {
@@ -219,8 +257,7 @@ function doClear(qid: string): void {
   }
   const removed = withFileLock(file, "parax-question-preference", () => {
     const prefs = ensureAndRead(file);
-    // hasOwn 而非 !== undefined:偏好表是 JSON.parse 出来的普通对象,带 Object.prototype,
-    // --clear constructor 会取到原型上的函数、报"已清除"而实际什么都没删。
+    // 仅读取自有属性，避免原型链键被误报为已删除
     if (!Object.hasOwn(prefs, qid)) {
       return false;
     }
@@ -235,6 +272,9 @@ function doClear(qid: string): void {
   }
 }
 
+/**
+ * 汇总并输出当前偏好数量
+ */
 function doStats(): void {
   const file = prefFile();
   const prefs = withFileLock(file, "parax-question-preference", () => ensureAndRead(file));
@@ -256,9 +296,9 @@ function doStats(): void {
   }
 }
 
-/** CLI 接受的子命令。空串在列且是刻意的——不带参数调用等同 --read(见下方 case)。
- *  进门先按它挡一道,所以这张表就是运行时契约本身;校验 skill 散文写的调用时直接
- *  import 它,不另抄清单。 */
+/**
+ * 定义 CLI 接受的偏好子命令闭集
+ */
 export const QUESTION_PREFERENCE_SUBCOMMANDS = [
   "--check", "--write", "--read", "--clear", "--stats", "--help", "-h", "",
 ] as const;
@@ -270,11 +310,19 @@ type QuestionPreferenceArgs =
   | {cmd: "--clear"; questionId: string; ignoredArgs: string[]}
   | {cmd: "--read" | "--stats" | "--help" | "-h" | ""; ignoredArgs: string[]};
 
+/**
+ * 描述偏好命令参数的解析结果
+ */
 export type QuestionPreferenceArgvParseResult =
   | {ok: true; value: QuestionPreferenceArgs}
   | {ok: false; error: string};
 
-/** 完整 argv 契约。尾随参数过去会被忽略,这里显式建模而不擅自收紧。 */
+/**
+ * 解析偏好命令的完整参数
+ *
+ * @param argv 命令行参数
+ * @returns 解析后的子命令参数或错误
+ */
 export function parseQuestionPreferenceArgv(argv: readonly string[]): QuestionPreferenceArgvParseResult {
   const [rawCmd = "", ...args] = argv;
   if (!(QUESTION_PREFERENCE_SUBCOMMANDS as readonly string[]).includes(rawCmd)) {
@@ -296,6 +344,11 @@ export function parseQuestionPreferenceArgv(argv: readonly string[]): QuestionPr
   return {ok: true, value: {cmd, ignoredArgs: args}};
 }
 
+/**
+ * 分派一个已解析的偏好子命令
+ *
+ * @param argv 命令行参数
+ */
 function dispatch(argv: readonly string[]): void {
   const parsed = parseQuestionPreferenceArgv(argv);
   if (!parsed.ok) {
@@ -327,6 +380,9 @@ function dispatch(argv: readonly string[]): void {
   }
 }
 
+/**
+ * 执行偏好命令入口
+ */
 function main(): void {
   dispatch(process.argv.slice(2));
 }

@@ -10,7 +10,7 @@ This inventory reflects the current 21 templates. It records business behavior, 
 - **Freshness:** `scripts/gen-skill-docs.ts --dry-run` checks Claude and Codex generated products.
 - **Role-free vocabulary:** `test/no-persona-workflow.test.ts` scans templates, resolvers, and both host products for the registered role/perspective terms.
 - **Model routing:** `test/model-inheritance.test.ts` requires paid callers to omit a model or use the explicit `PARAX_EVALS_MODEL` override.
-- **Dual-voice context:** planning and code review use blind Claude plus contextual Codex. Both receive one exact complete base block; only Codex receives primary/prior findings, and degraded runs cannot claim consensus (`scripts/resolvers/planning-voice-protocol.ts:139-186`, `scripts/resolvers/gen-review-adversarial-step.ts:147-148`).
+- **Dual-voice context:** planning and code review use blind Claude plus contextual Codex. Both receive one exact complete base block; only Codex receives primary/prior findings, and degraded runs cannot claim consensus (`scripts/resolvers/gen-planning-voice-protocol.ts:139-186`, `scripts/resolvers/gen-review-adversarial-step.ts:147-148`).
 
 ## Skill matrix
 

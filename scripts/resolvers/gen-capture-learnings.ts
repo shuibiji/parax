@@ -1,28 +1,14 @@
 /**
- * @fileoverview 提醒模型:这次会话学到的东西,存进经验库供以后搜。
+ * @fileoverview 构建各阶段结束时的经验记录说明
+ */
+
+/**
+ * 生成当前 Skill 结束阶段的经验记录说明
  *
- * 贴在 skill 快跑完的地方,给出一条写入 learnings.jsonl 的命令,逐字段附了
- * 填写说明。命令里的 skill 字段在构建时就填好当前 skill 名,所以以后能追出
- * 这条经验是哪个环节记下的。
- *
- * key 是去重用的:bin 按 type::key 精确比对,同一个 key+type 只留最新那条
- * (复用同一个 key 就等于覆盖旧的)。所以 key 必须全小写,只用字母、数字、
- * 连字符、下划线——大小写写歪一个字母,同一条洞见就成了两个键,去重失效、
- * 堆成重复。填写说明里给的示范也一律小写。
- *
- * 模板里写 {{CAPTURE_LEARNINGS}},构建时换成这个函数的返回值。
- *
- * 消费方(9 个,只有 skill 名一处各填各的):
- * - plan
- * - plan-review
- * - plan-eng-review
- * - plan-case
- * - autoplan
- * - implement
- * - review
- * - ship
- * - codegraph
- * 和搜索段(PRIOR_LEARNINGS)的名单只差一处:codegraph 只记不搜,learn 只搜不记。
+ * 由 design-review plan-case ship qa qa-only design-consultation autoplan plan-review plan review
+ * plan-eng-review design-shotgun codegraph plan-design-review design-html 和 implement Skills 消费
+ * @param skillName 写入经验记录的 Skill 名称
+ * @returns 经验记录命令与字段说明
  */
 export function genCaptureLearnings(skillName: string): string {
     return `_Capture learnings_: if you found a durable, non-generic insight this session, log it:

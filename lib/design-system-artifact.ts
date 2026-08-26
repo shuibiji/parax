@@ -1,3 +1,7 @@
+/**
+ * @fileoverview 校验解析并写入项目设计系统产物
+ */
+
 import {createHash} from "node:crypto";
 import {existsSync, readFileSync} from "node:fs";
 import {basename} from "node:path";
@@ -6,6 +10,7 @@ import {readDesignApproval} from "./design-artifact.ts";
 import {writeFileAtomic} from "./file-transaction.ts";
 import {extractProposedDesign} from "./plan-artifact.ts";
 
+// 设计系统产物要求的二级标题顺序
 export const DESIGN_SYSTEM_HEADINGS = [
     "Product Context",
     "Aesthetic Direction",
@@ -17,17 +22,24 @@ export const DESIGN_SYSTEM_HEADINGS = [
     "Decisions Log",
 ] as const;
 
+/**
+ * 已解析的设计系统产物
+ */
 export interface ParsedDesignSystem {
     project: string;
     content: string;
     sections: Map<string, string>;
 }
 
+// 设计系统产物检查结果
 export type DesignSystemInspection =
     | {status: "missing"}
     | {status: "canonical"; design: ParsedDesignSystem}
     | {status: "invalid"; errors: string[]};
 
+/**
+ * Markdown 标题位置
+ */
 interface Heading {
     level: 1 | 2;
     title: string;
@@ -36,6 +48,11 @@ interface Heading {
     end: number;
 }
 
+/**
+ * 提取围栏代码块外的一二级标题
+ * @param content Markdown 内容
+ * @returns 标题位置列表
+ */
 function headings(content: string): Heading[] {
     const found: Array<Omit<Heading, "end">> = [];
     let fence: {char: string; length: number} | null = null;
@@ -48,8 +65,15 @@ function headings(content: string): Heading[] {
         if (marker) {
             const char = marker[1]![0]!;
             const length = marker[1]!.length;
-            if (!fence) {fence = {char, length};}
-            else if (fence.char === char && length >= fence.length && marker[2]!.trim() === "") {fence = null;}
+            if (!fence) {
+                fence = {char, length};
+            } else if (
+                fence.char === char
+                && length >= fence.length
+                && marker[2]!.trim() === ""
+            ) {
+                fence = null;
+            }
         } else if (!fence) {
             const matched = /^(#{1,2})\s+(.+?)\s*$/.exec(line);
             if (matched) {
@@ -61,7 +85,9 @@ function headings(content: string): Heading[] {
                 });
             }
         }
-        if (newline < 0) {break;}
+        if (newline < 0) {
+            break;
+        }
         start = newline + 1;
     }
     return found.map((heading, index) => ({
@@ -70,14 +96,22 @@ function headings(content: string): Heading[] {
     }));
 }
 
+/**
+ * 返回设计系统产物的结构错误
+ * @param content Markdown 内容
+ * @returns 结构错误列表
+ */
 function designErrors(content: string): string[] {
     const errors: string[] = [];
     const all = headings(content);
     const titles = all.filter((heading) => heading.level === 1);
     const firstContent = content.search(/\S/);
-    if (titles.length !== 1 || titles[0]?.start !== firstContent
+    if (
+        titles.length !== 1
+        || titles[0]?.start !== firstContent
         || !titles[0]?.title.startsWith("Design System — ")
-        || titles[0].title.slice("Design System — ".length).trim() === "") {
+        || titles[0].title.slice("Design System — ".length).trim() === ""
+    ) {
         errors.push("the file must start with exactly one '# Design System — <Project>' title");
     }
     const sections = all.filter((heading) => heading.level === 2);
@@ -93,7 +127,9 @@ function designErrors(content: string): string[] {
             continue;
         }
         const index = sections.indexOf(matches[0]!);
-        if (index <= prior) {errors.push(`'## ${required}' is out of order`);}
+        if (index <= prior) {
+            errors.push(`'## ${required}' is out of order`);
+        }
         prior = index;
         if (!content.slice(matches[0]!.bodyStart, matches[0]!.end).trim()) {
             errors.push(`'## ${required}' cannot be empty`);
@@ -105,18 +141,27 @@ function designErrors(content: string): string[] {
             .split(/\r?\n/)
             .map((line) => line.trim())
             .filter(Boolean);
-        if (lines[0] !== "| Date | Decision | Rationale |"
+        if (
+            lines[0] !== "| Date | Decision | Rationale |"
             || !/^\|(?:\s*:?-+:?\s*\|){3}$/.test(lines[1] ?? "")
-            || lines.length < 3) {
+            || lines.length < 3
+        ) {
             errors.push("'## Decisions Log' must contain the three-column table and at least one decision");
         }
     }
     return errors;
 }
 
+/**
+ * 解析并规范化设计系统产物
+ * @param content Markdown 内容
+ * @returns 已解析设计系统
+ */
 export function parseDesignSystem(content: string): ParsedDesignSystem {
     const errors = designErrors(content);
-    if (errors.length > 0) {throw new Error(`invalid DESIGN.md: ${errors.join("; ")}`);}
+    if (errors.length > 0) {
+        throw new Error(`invalid DESIGN.md: ${errors.join("; ")}`);
+    }
     const all = headings(content);
     const title = all.find((heading) => heading.level === 1)!;
     const sections = new Map<string, string>();
@@ -130,8 +175,15 @@ export function parseDesignSystem(content: string): ParsedDesignSystem {
     };
 }
 
+/**
+ * 检查设计系统文件是否存在并符合结构
+ * @param target 设计系统文件路径
+ * @returns 检查结果
+ */
 export function inspectDesignSystem(target: string): DesignSystemInspection {
-    if (!existsSync(target)) {return {status: "missing"};}
+    if (!existsSync(target)) {
+        return {status: "missing"};
+    }
     let content: string;
     try {
         content = readFileSync(target, "utf8");
@@ -144,10 +196,20 @@ export function inspectDesignSystem(target: string): DesignSystemInspection {
         : {status: "canonical", design: parseDesignSystem(content)};
 }
 
+/**
+ * 计算规范化设计系统内容摘要
+ * @param content Markdown 内容
+ * @returns SHA-256 摘要
+ */
 export function designSystemDigest(content: string): string {
     return createHash("sha256").update(parseDesignSystem(content).content).digest("hex");
 }
 
+/**
+ * 对照仓库设计系统与计划中的提案
+ * @param options 仓库文件路径和计划文本
+ * @returns 两个来源的状态内容与错误
+ */
 export function resolveDesignSystemSources(options: {
     rootPath: string;
     planText: string | null;
@@ -160,37 +222,59 @@ export function resolveDesignSystemSources(options: {
     const errors: string[] = [];
     let root: ParsedDesignSystem | null = null;
     const inspected = inspectDesignSystem(options.rootPath);
-    if (inspected.status === "canonical") {root = inspected.design;}
-    else if (inspected.status === "invalid") {errors.push(...inspected.errors.map((error) => `root: ${error}`));}
+    if (inspected.status === "canonical") {
+        root = inspected.design;
+    } else if (inspected.status === "invalid") {
+        errors.push(...inspected.errors.map((error) => `root: ${error}`));
+    }
 
     let proposed: ParsedDesignSystem | null = null;
     if (options.planText !== null) {
         try {
             const content = extractProposedDesign(options.planText);
-            if (content !== null) {proposed = parseDesignSystem(content);}
+            if (content !== null) {
+                proposed = parseDesignSystem(content);
+            }
         } catch (error) {
             errors.push(`plan: ${(error as Error).message}`);
         }
     }
-    if (errors.length > 0) {return {status: "invalid", root, proposed, errors};}
-    if (!root && !proposed) {return {status: "none", root, proposed, errors};}
-    if (root && !proposed) {return {status: "root-only", root, proposed, errors};}
-    if (!root && proposed) {return {status: "plan-only", root, proposed, errors};}
+    if (errors.length > 0) {
+        return {status: "invalid", root, proposed, errors};
+    }
+    if (!root && !proposed) {
+        return {status: "none", root, proposed, errors};
+    }
+    if (root && !proposed) {
+        return {status: "root-only", root, proposed, errors};
+    }
+    if (!root && proposed) {
+        return {status: "plan-only", root, proposed, errors};
+    }
     return {
-        status: designSystemDigest(root!.content) === designSystemDigest(proposed!.content) ? "match" : "conflict",
+        status: designSystemDigest(root!.content) === designSystemDigest(proposed!.content)
+            ? "match"
+            : "conflict",
         root,
         proposed,
         errors,
     };
 }
 
+/**
+ * 校验批准记录后原子写入设计系统文件
+ * @param options 目标内容批准目录和可选当前摘要
+ * @returns 写入状态内容摘要和批准运行编号
+ */
 export function writeDesignSystem(options: {
     target: string;
     content: string;
     approvalRunDir: string;
     expectedCurrentDigest?: string;
 }): {changed: boolean; digest: string; approvalRunId: string} {
-    if (basename(options.target) !== "DESIGN.md") {throw new Error("design system target must be DESIGN.md");}
+    if (basename(options.target) !== "DESIGN.md") {
+        throw new Error("design system target must be DESIGN.md");
+    }
     const design = parseDesignSystem(options.content);
     const approval = readDesignApproval(options.approvalRunDir);
     if (approval.kind !== "consultation" && approval.kind !== "plan-review") {
@@ -200,7 +284,9 @@ export function writeDesignSystem(options: {
     if (existsSync(options.target)) {
         const current = readFileSync(options.target, "utf8");
         const currentDigest = designSystemDigest(current);
-        if (currentDigest === digest) {return {changed: false, digest, approvalRunId: approval.runId};}
+        if (currentDigest === digest) {
+            return {changed: false, digest, approvalRunId: approval.runId};
+        }
         if (!options.expectedCurrentDigest || options.expectedCurrentDigest !== currentDigest) {
             throw new Error("DESIGN.md conflicts with the approved content; the current digest must be confirmed");
         }

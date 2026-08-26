@@ -1,15 +1,35 @@
 /**
- * @fileoverview PreToolUse hook:freeze(写越界 deny)。
- * Claude Code 从 stdin 读 hook JSON payload,输出 permissionDecision。
- * 用法: settings.json PreToolUse hook → hosts/claude/hooks/freeze-hook
+ * @fileoverview 在冻结状态下阻止写入边界外的文件
  */
-import {isAbsolute, resolve, relative} from "node:path";
+
 import {existsSync, readFileSync} from "node:fs";
 import {homedir} from "node:os";
+import {isAbsolute, relative, resolve} from "node:path";
 
-/** freeze 状态文件:文件存在即已冻结,内容为冻结边界目录。 */
+// 文件存在时表示当前会话已经冻结
 const FREEZE_STATE = `${homedir()}/.parax/freeze-dir.txt`;
 
+/**
+ * 展开冻结边界中的用户主目录
+ * @param boundary 原始冻结边界
+ * @returns 展开后的边界
+ */
+function expandBoundary(boundary: string): string {
+    if (boundary.startsWith("~/")) {
+        return `${homedir()}/${boundary.slice(2)}`;
+    }
+    if (boundary === "~") {
+        return homedir();
+    }
+    return boundary;
+}
+
+/**
+ * 检查写入路径是否位于冻结边界内
+ * @param boundary 冻结边界
+ * @param filePath 写入文件路径
+ * @returns 检查结果
+ */
 function checkFreeze(
     boundary: string | null,
     filePath: string | null,
@@ -17,41 +37,56 @@ function checkFreeze(
     if (!boundary) {
         return "PASS";
     }
-    const expanded = boundary.startsWith("~/") ? `${homedir()}/${boundary.slice(2)}` : boundary === "~" ? homedir() : boundary;
+    const expanded = expandBoundary(boundary);
     if (expanded === "/" || !isAbsolute(expanded)) {
         return "DENY";
     }
     if (!filePath) {
         return "DENY";
     }
-    const b = resolve(expanded);
-    const f = resolve(filePath);
-    if (f === b) {
+    const resolvedBoundary = resolve(expanded);
+    const resolvedFile = resolve(filePath);
+    if (resolvedFile === resolvedBoundary) {
         return "PASS";
     }
-    const rel = relative(b, f);
-    const inside = rel.length > 0 && !rel.startsWith("..") && !isAbsolute(rel);
+    const relativePath = relative(resolvedBoundary, resolvedFile);
+    const inside = relativePath.length > 0
+        && !relativePath.startsWith("..")
+        && !isAbsolute(relativePath);
     return inside ? "PASS" : "DENY";
 }
 
-function readFreezeState(): { frozen: boolean; boundary: string | null } {
+/**
+ * 读取冻结状态和边界
+ * @returns 冻结状态和边界
+ */
+function readFreezeState(): {frozen: boolean; boundary: string | null} {
     if (!existsSync(FREEZE_STATE)) {
         return {frozen: false, boundary: null};
     }
-    const b = readFileSync(FREEZE_STATE, "utf8").trim();
-    return {frozen: true, boundary: b.length > 0 ? b : null};
+    const boundary = readFileSync(FREEZE_STATE, "utf8").trim();
+    return {frozen: true, boundary: boundary.length > 0 ? boundary : null};
 }
 
-/** PreToolUse deny in the contract shape: decision nested under hookSpecificOutput,
- *  reason in permissionDecisionReason (a top-level permissionDecision is ignored). */
+/**
+ * 输出符合 PreToolUse 合同的拒绝决定
+ * @param reason 拒绝原因
+ */
 function deny(reason: string): void {
     process.stdout.write(JSON.stringify({
-        hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason},
+        hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: reason,
+        },
     }));
 }
 
+/**
+ * 读取写入请求并执行冻结边界检查
+ */
 async function main(): Promise<void> {
-    let input: { tool_input?: { file_path?: string } } = {};
+    let input: {tool_input?: {file_path?: string}} = {};
     try {
         input = JSON.parse(await Bun.stdin.text());
     } catch {
@@ -68,17 +103,18 @@ async function main(): Promise<void> {
         return;
     }
     const filePath = input.tool_input?.file_path ?? null;
-    const expanded = boundary.startsWith("~/")
-        ? `${homedir()}/${boundary.slice(2)}`
-        : boundary === "~" ? homedir() : boundary;
+    const expanded = expandBoundary(boundary);
     const invalidBoundary = expanded === "/" || !isAbsolute(expanded);
     const verdict = checkFreeze(boundary, filePath);
     if (verdict === "DENY") {
-        const message = invalidBoundary
-            ? `[freeze] write blocked (fail-closed): frozen boundary "${boundary}" is invalid. Use /unfreeze to lift.`
-            : !filePath
-                ? `[freeze] write blocked (fail-closed): hook payload has no file_path. Use /unfreeze to lift.`
-                : `[freeze] write to "${filePath}" blocked: outside the frozen boundary "${boundary}". Use /unfreeze to lift.`;
+        let message: string;
+        if (invalidBoundary) {
+            message = `[freeze] write blocked (fail-closed): frozen boundary "${boundary}" is invalid. Use /unfreeze to lift.`;
+        } else if (!filePath) {
+            message = "[freeze] write blocked (fail-closed): hook payload has no file_path. Use /unfreeze to lift.";
+        } else {
+            message = `[freeze] write to "${filePath}" blocked: outside the frozen boundary "${boundary}". Use /unfreeze to lift.`;
+        }
         deny(message);
     } else {
         process.stdout.write(JSON.stringify({}));
@@ -86,8 +122,8 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
-    main().catch((e) => {
-        process.stderr.write(`[freeze-hook] ${(e as Error).message}\n`);
+    main().catch((error) => {
+        process.stderr.write(`[freeze-hook] ${(error as Error).message}\n`);
         deny("[freeze] unexpected error — denying write (fail-closed).");
     });
 }

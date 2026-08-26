@@ -1,41 +1,13 @@
 /**
- * @fileoverview 计划完成度审计段(注入文本),两个消费方共用一份。
- *
- * 审代码质量之前先核账:plan.md 里每条说要做的事,实现里到底做了没——文件被碰过
- * 不算证据,计划描述的那个功能必须真的在。流程:从 plan.md 抽出所有可执行条目
- * (勾选框/编号步骤/祈使句/文件级说明/测试要求/数据模型,上限 50 条)→ 先分类
- * "这条怎么才能验得动"(diff 能证的 / 在兄弟仓的 / 在外部系统的 / 要求文件长
- * 某个样子的),diff 天生看不见仓外的事,不分类就会把没法验的当成做完的 →
- * 对着分支 diff 逐条判 DONE/PARTIAL/NOT DONE/CHANGED/UNVERIFIABLE,判 DONE 要
- * 苛刻、判"换了做法但目标达成"要宽、拿不准宁可判没法验。
- *
- * 两种模式,四段共用、其余各自分叉:
- * - 共用(逐字同一份):抽条目、验证方式、对着 diff 核、输出格式。这四段决定
- *   "数出哪些条目、怎么判、怎么报",两边必须一致——否则同一个计划两边给出
- *   不同结论,这正是把它们收进一个函数的原因。
- * - review 分叉:没有计划文件时换意图源(commit/TODOS/PR)、缺口查原因、计划
- *   来源的缺口落经验记录、结果回头增强范围漂移步、闸把 NOT DONE 变 ASK 发现。
- * - ship 分叉:计划文件定位与"没有就整步跳过"、发布闸(NOT DONE 逐条问、
- *   UNVERIFIABLE 一条一条确认)、任务 Verify 字段的实跑。
- *
- * ship 只问计划里说要交的活交齐了没，不把内嵌 CASE 场景再抽成第二套任务；CASE
- * 由 review/ship 的代码审查逐场景核，结果写 cases。契约里的错误返回是要写的代码，
- * 算活，ship 单列一条抓它(它是陈述句形态,通用的祈使句规则未必抓得住)。
- *
- * 消费方:
- * - {{REVIEW_COMPLETION_AUDIT}} → review,排在范围漂移步之后、主审计步之前;
- *   两段互相咬合:范围漂移先跑(带"结果可用则并入"的兜底),本段跑完回头补全。
- * - {{SHIP_COMPLETION_AUDIT}} → ship 的 plan-completion 分段,Step 8。
- * plan 系评审不带:计划还没实现,无"交付 vs 计划"可核。
+ * @fileoverview 生成评审与发布共用的计划完成度审计文本。
  */
 
 import {genTodosPolicy} from "./gen-todos-policy.ts";
 
+// 区分评审与发布阶段的完成度审计模式。
 export type CompletionAuditMode = "ship" | "review";
 
-/* ─────────────── 共用片段:两种模式逐字相同 ─────────────── */
-
-/** 抽条目的匹配规则 + 忽略清单 + 上限。两边必须同一套,否则数出的条目不同。 */
+// 定义两个阶段共用的计划条目提取规则。
 const EXTRACTION_MATCHERS = `From the plan selected above, extract every item that describes work to be done. Look for:
 
 - **Checkbox items:** \`- [ ] ...\` or \`- [x] ...\`
@@ -56,6 +28,7 @@ never a relevance re-ranking. Reordering makes the same plan pass one run and bl
 If the plan has more, note: "Showing first 50 of N plan items." The overflow is NOT waived:
 the audit is incomplete, so report it as such rather than concluding all items are done.`;
 
+// 定义条目验证方式及其分派规则。
 const VERIFICATION_MODE = `### Verification Mode
 
 Before judging completion, classify HOW each item can be verified. The diff alone cannot prove every kind of work. Items outside the current repo or system are structurally invisible to \`git diff\`.
@@ -76,6 +49,7 @@ Before judging completion, classify HOW each item can be verified. The diff alon
 
 **Honesty rule.** Do NOT classify an item as DONE just because related code shipped. Code that *handles* a deliverable is not the deliverable. Shipping a markdown-extraction library is not the same as shipping the markdown file. When in doubt between DONE and UNVERIFIABLE, prefer UNVERIFIABLE — better to surface a confirmation prompt than silently miss a deliverable.`;
 
+// 定义根据分支差异判定完成状态的规则。
 const CROSS_REFERENCE = `### Cross-Reference Against Diff
 
 Run \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")\`.
@@ -104,9 +78,7 @@ For each extracted plan item, run the verification dispatch, then classify:
 **Be generous with CHANGED** — if the goal is met by different means, that counts as addressed.
 **Be honest with UNVERIFIABLE** — better to surface 5 items the user must manually confirm than silently classify them DONE.`;
 
-/** 分组规则。抽条目那一步已经给每条打了 CODE|TEST|MIGRATION|CONFIG|DOCS,
- *  输出就按它分组——分类打了不用,读的人还是看不出"测试写了没""迁移建了没"。
- *  两种模式逐字同一份:分组标准不一致会让同一个计划在两边报出不同的结构。 */
+// 定义两个阶段共用的完成项分组规则。
 const GROUPING = `Group items by the category assigned during extraction — a flat list buries
 the two categories most often silently skipped:
 
@@ -121,8 +93,12 @@ the two categories most often silently skipped:
 Emit a group only when it has items — an empty \`## Migration Items\` heading reads as a
 finding ("migrations missing") when it actually means the plan named none.`;
 
-/** 输出格式。骨架两边一样;来源标签只有 review 用得上——ship 没有计划文件就整步
- *  跳过了,不存在推断来源的条目,模板里留着那一支会引诱模型凭空造条目。 */
+/**
+ * 生成指定阶段的完成度审计输出格式
+ *
+ * @param mode 当前审计模式。
+ * @returns 与消费阶段匹配的输出格式说明。
+ */
 const output = (mode: CompletionAuditMode): string => mode === "review"
     ? `### Output
 
@@ -186,8 +162,7 @@ COMPLETION AUDIT — plan: <path>
   COMPLETION: 5/9 DONE · 1 PARTIAL · 1 NOT DONE · 1 CHANGED · 2 UNVERIFIABLE
 \`\`\``;
 
-/* ─────────────── review 分叉 ─────────────── */
-
+// 定义评审阶段的意图来源与条目提取说明。
 const REVIEW_HEAD = `## Plan Completion Audit
 
 Before judging code quality, confirm every actionable item in plan.md actually shipped. A
@@ -246,6 +221,7 @@ For each item, note:
   commitment — they are lower confidence, and every place an item is reported below must
   carry this label.`;
 
+// 定义评审阶段的缺口调查、经验记录与范围检查接线。
 const REVIEW_TAIL = `### Investigation Depth
 
 For each PARTIAL or NOT DONE item, investigate WHY:
@@ -316,6 +292,7 @@ Items: N DONE, M PARTIAL, K NOT DONE
 [If scope creep: list each out-of-scope change not in the plan]
 \`\`\``;
 
+// 定义评审阶段处理缺失项与不可验证项的门禁。
 const REVIEW_GATE = `### Gate
 
 - **NOT DONE items** → these were planned but are missing. Carry each into the Verdict Gate
@@ -338,8 +315,7 @@ const REVIEW_GATE = `### Gate
   (3) explicitly accept blanket confirmation, with the warning that blanket confirmation is
   the exact failure mode the one-at-a-time rule exists to prevent.`;
 
-/* ─────────────── ship 分叉 ─────────────── */
-
+// 定义发布阶段的计划读取与条目提取说明。
 const SHIP_HEAD = `**Use the frozen plan from the parent workflow.** The parent selected
 \`PLAN_PATH\` before Step 1 and passed that exact path in this prompt. Read only that file.
 Do not invoke \`parax-plan-locate.ts\`, scan for plans, or substitute a different path —
@@ -364,6 +340,7 @@ skipping completion audit."
 For each item, note the item text (verbatim or concise summary) and its category:
 CODE | TEST | MIGRATION | CONFIG | DOCS.`;
 
+// 定义发布阶段处理完成度结果的优先级与交互门禁。
 const SHIP_GATE = `### Gate Logic
 
 Evaluate in priority order:
@@ -398,10 +375,11 @@ Evaluate in priority order:
 
 `;
 
-/** Step 8.1:计划自带验证的实跑。**主代理步骤,不进子代理提示词**——它要跑命令、
- *  要在 FAIL 时回到闸 1 改判、结果要进账和 PR 正文,这三件子代理都做不到
- *  (子代理被告知 report only)。所以单独出一个 token,由 plan-completion 分段
- *  放在子代理提示词的引用块之外。 */
+/**
+ * 生成发布阶段的计划验证执行说明，供 `ship` 技能的 Step 8.1 消费
+ *
+ * @returns 注入 `ship` 技能计划完成度审计阶段的验证文本。
+ */
 export function genShipPlanVerification(): string {
     return `### Step 8.1: Plan Verification Execution
 
@@ -425,8 +403,12 @@ evidence, distinct from the general test suite.
   3. Something ran and all of it passed → \`"pass"\`.`;
 }
 
-/* ─────────────── 组装 ─────────────── */
-
+/**
+ * 生成计划完成度审计阶段文本，供 `review` 技能的完成度审计和 `ship` 技能的 Step 8 消费
+ *
+ * @param mode 选择评审阶段或发布阶段的审计分支。
+ * @returns 由共用规则和对应阶段门禁组装的注入文本。
+ */
 export function genCompletionAudit(mode: CompletionAuditMode): string {
     const parts = mode === "review"
         ? [REVIEW_HEAD, VERIFICATION_MODE, CROSS_REFERENCE, REVIEW_TAIL, output(mode), REVIEW_GATE]

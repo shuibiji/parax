@@ -95,6 +95,7 @@ function isolatedEnv(targetHome = home, targetState = stateRoot): LifecycleEnvir
         CLAUDE_CONFIG_DIR: join(targetHome, ".claude"),
         PARAX_STATE_ROOT: targetState,
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+        PARAX_LANG: "en",
     });
 }
 
@@ -349,7 +350,7 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         expect(repeatSetupResult.exitCode, `${repeatSetupResult.stdout}\n${repeatSetupResult.stderr}`).toBe(0);
         expect(previewResult.exitCode, `${previewResult.stdout}\n${previewResult.stderr}`).toBe(0);
         expect(previewResult.stdout).toContain(join(home, ".parax", "runtime"));
-        expect(previewResult.stdout).toContain("Aborted.");
+        expect(previewResult.stdout).toContain("Uninstall cancelled");
         expect(previewPreservedRuntime).toBe(true);
         expect(uninstallResult.exitCode, `${uninstallResult.stdout}\n${uninstallResult.stderr}`).toBe(0);
         expect(existsSync(join(installedPackage, "package.json"))).toBe(true);

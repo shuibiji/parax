@@ -1,9 +1,8 @@
 ---
 name: plan-tune
 description: |
-  Manage AskUserQuestion preferences. Review logged questions, set per-question
-  preferences (never-ask / always-ask / ask-only-for-one-way), and view stats.
-  Use when asked to "tune questions", "stop asking me that", "show my preferences".
+  Manages saved AskUserQuestion preferences and question statistics. Use to stop,
+  require, or limit repeat questions without changing project code.
 allowed-tools:
   - Bash
   - Read

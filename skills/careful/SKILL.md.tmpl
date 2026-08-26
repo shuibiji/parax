@@ -1,10 +1,8 @@
 ---
 name: careful
 description: |
-  Safety guard. Before every Bash command, inspect for destructive patterns
-  (rm -rf, DROP TABLE, force push, git reset --hard, kubectl/docker delete) and
-  ask the user to confirm (soft, may proceed). Active for the current conversation after invocation.
-  Use when asked to "be careful", "safety mode", "prod mode", 小心一点.
+  Warns before destructive Bash commands for the rest of the current conversation;
+  the user may still approve them. Use for extra command safety. Claude Code only.
 allowed-tools:
   - Bash
 triggers:

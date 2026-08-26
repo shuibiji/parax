@@ -1,34 +1,18 @@
 /**
- * @fileoverview 规定每次问用户问题,都得长成什么样。
+ * @fileoverview 构建交互问题的统一格式和工具降级规则
+ */
+
+/**
+ * 生成第二层前言的 AskUserQuestion 格式规则
  *
- * skill 各问各的,用户看到的就五花八门——有的给推荐有的不给,有的说人话有的
- * 甩函数名,选项多了还可能被偷偷砍掉几个。这段统一定死五件事:
- * 1. 先认工具:"提问"运行时可能是宿主注册的那个,也可能是 Claude Code 自带的。
- *    宿主那个在就优先用——宿主常把自带的关掉,这时候调自带的会静默失败,
- *    问题根本没发出去,模型却以为发了。
- * 2. 工具不好使时怎么办:先分清是偏好系统替用户答了(不算坏,照答案走),
- *    还是真调不通。真调不通才按会话类型分岔——子会话自动选推荐项、
- *    无人值守停下等、有人在就把问题写成一段话让用户打字回。
- * 3. 问题长什么样:说清在问什么(不许甩函数名),必须给推荐项和理由。
- *    (recommended) 这个标签是承重的——自动选项的逻辑就靠认它,删了无人值守
- *    就没法答。
- * 4. 选项超过五个:拆成几轮问,不许偷偷砍,用户的选项集不能动。
- * 5. 发出去前自己对着清单过一遍。
- *
- * 消费方**不是手写清单,是由 preamble-tier 决定的**:这段由 gen-preamble.ts:83
- * 装进 tier 2 的开场白,所以凡 `preamble-tier: 2` 的技能都带它,一个不多一个不少。
- * 当前 12 个:autoplan、codegraph、codex、implement、plan、plan-case、
- * plan-design-review、plan-eng-review、plan-review、plan-tune、review、ship。
- *
- * (此处原先手写"10 个"并漏了 ship —— ship 是 tier 2、确实带这段。
- *  2026-07-28 由 test/resolver-ask-user-format.test.ts 的消费方核对当场抓出。
- *  所以那条测试按 tier 推导,不按这份注释,注释只作说明。)
- *
- * learn、parax-upgrade 是 tier 1,只带基础开场白、不问用户,所以没有这段。
+ * 由 autoplan codegraph codex design-consultation design-html design-review design-shotgun
+ * implement plan plan-case plan-design-review plan-eng-review plan-review plan-tune qa qa-only review
+ * 和 ship Skills 消费
+ * @returns 工具解析问题格式选项拆分和发送前检查规则
  */
 
 export function genAskUserFormat(): string {
-  return `## AskUserQuestion Format
+    return `## AskUserQuestion Format
 
 ### Tool resolution (read first)
 

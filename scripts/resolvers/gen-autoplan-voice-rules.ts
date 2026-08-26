@@ -1,9 +1,14 @@
+/**
+ * @fileoverview 构建 Autoplan 各阶段的独立复核和决策片段
+ */
+
 import type {BuildContext} from "./index.ts";
 import {
     genPlanningVoicePass,
     genPlanningVoicePreflight,
-} from "./planning-voice-protocol.ts";
+} from "./gen-planning-voice-protocol.ts";
 
+// Claude 宿主使用的 Autoplan 决策和复核片段
 const CLAUDE_FRAGMENTS: Record<string, string> = {
     classification: `## Decision Classification
 
@@ -76,6 +81,7 @@ counts from the consensus tables.`,
   six principles.`,
 };
 
+// Codex 宿主使用的 Autoplan 决策和复核片段
 const CODEX_FRAGMENTS: Record<string, string> = {
     classification: `## Decision Classification
 
@@ -148,6 +154,12 @@ both consensus counts are zero.`,
   one; carry it to Phase 4. Everything else is auto-decided with the six principles.`,
 };
 
+/**
+ * 生成 Autoplan 规划复核阶段的宿主片段
+ * @param ctx 构建上下文
+ * @param fragment 片段名称
+ * @returns 规划复核片段或空值
+ */
 function planningFragment(ctx: BuildContext, fragment: string): string | undefined {
     const isCodex = (ctx.hostName ?? "claude") === "codex";
     if (fragment === "setup") {
@@ -200,6 +212,14 @@ ${isCodex ? "host-only findings table" : "engineering consensus table"}.`;
     return undefined;
 }
 
+/**
+ * 生成 Autoplan 规划编排阶段的指定规则片段
+ *
+ * 由 autoplan Skill 在分类复核验证汇总和审计步骤消费
+ * @param ctx 构建上下文
+ * @param fragment 片段名称
+ * @returns 当前宿主的规则片段
+ */
 export function genAutoplanVoiceRules(ctx: BuildContext, fragment?: string): string {
     if (!fragment) {
         throw new Error("AUTOPLAN_VOICE_RULES requires a fragment name");

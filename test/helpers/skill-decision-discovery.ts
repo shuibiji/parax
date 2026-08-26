@@ -11,7 +11,7 @@ import {renderTemplate} from "../../scripts/gen-skill-docs.ts";
 import {
     PLANNING_VOICE_PHASES,
     PLANNING_VOICE_SOURCE,
-} from "../../scripts/resolvers/planning-voice-protocol.ts";
+} from "../../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {listQuestions} from "../../scripts/question-registry.ts";
 
 const ROOT = join(import.meta.dir, "../..");

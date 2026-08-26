@@ -1,113 +1,169 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 全部付费跑的汇总:每条用例的通过率、平均花费、最近一次状态。
- * 免费,只读盘。
- *
- * 移植自参考实现 `scripts/eval-summary.ts`(188 行)。
- *
- *   bun run eval:summary [--tier gate|periodic|codex]
- *
- * 它回答的是 eval:list 回答不了的问题:**哪条用例一直不稳**。
- * list 按"跑"分组,一次跑一行;summary 按"用例"分组,一条用例一行。
+ * @fileoverview 汇总每条付费评测用例的历史表现
  */
+
 import {readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {evalDir, type EvalResult} from "../test/helpers/eval-store.ts";
 
+/**
+ * 单条评测用例的累计统计
+ */
 export interface TestStats {
     name: string;
     runs: number;
     passed: number;
-    /** 通过率 0-1。 */
+    // 范围为零到一的通过率
     passRate: number;
     avgCostUsd: number;
     usageSamples: number;
     avgDurationMs: number;
     avgTurns: number;
     turnSamples: number;
-    /** 最近一次是否通过。 */
+    // 最近一次评测是否通过
     lastPassed: boolean;
     lastTimestamp: string;
 }
 
-/** 按用例名聚合全部记录。坏文件跳过。 */
+/**
+ * 聚合单条评测用例的内部累计值
+ */
+interface Accumulator {
+    runs: number;
+    passed: number;
+    cost: number;
+    duration: number;
+    turns: number;
+    usageSamples: number;
+    turnSamples: number;
+    lastPassed: boolean;
+    lastTimestamp: string;
+}
+
+/**
+ * 按用例名聚合全部评测记录
+ * @param dir 评测记录目录
+ * @param tier 可选评测档位
+ * @returns 按通过率升序排列的用例统计
+ */
 export function aggregate(dir: string, tier?: string): TestStats[] {
     let files: string[];
-    try { files = readdirSync(dir).filter((f) => f.endsWith(".json") && !f.startsWith("_partial")); }
-    catch { return []; }
-
-    interface Acc {
-        runs: number; passed: number; cost: number; duration: number; turns: number;
-        usageSamples: number; turnSamples: number; lastPassed: boolean; lastTs: string;
+    try {
+        files = readdirSync(dir).filter((file) => file.endsWith(".json") && !file.startsWith("_partial"));
+    } catch {
+        return [];
     }
-    const acc = new Map<string, Acc>();
-    for (const f of files) {
-        let d: EvalResult;
-        try { d = JSON.parse(readFileSync(join(dir, f), "utf8")) as EvalResult; } catch { continue; }
-        if (tier && d.tier !== tier) { continue; }
-        for (const t of d.tests ?? []) {
-            const a = acc.get(t.name) ?? {
-                runs: 0, passed: 0, cost: 0, duration: 0, turns: 0,
-                usageSamples: 0, turnSamples: 0, lastPassed: false, lastTs: "",
+
+    const accumulators = new Map<string, Accumulator>();
+    for (const file of files) {
+        let result: EvalResult;
+        try {
+            result = JSON.parse(readFileSync(join(dir, file), "utf8")) as EvalResult;
+        } catch {
+            continue;
+        }
+        if (tier && result.tier !== tier) {
+            continue;
+        }
+        for (const test of result.tests ?? []) {
+            const accumulator = accumulators.get(test.name) ?? {
+                runs: 0,
+                passed: 0,
+                cost: 0,
+                duration: 0,
+                turns: 0,
+                usageSamples: 0,
+                turnSamples: 0,
+                lastPassed: false,
+                lastTimestamp: "",
             };
-            a.runs++;
-            if (t.passed) { a.passed++; }
-            if (t.usageReported !== false) {
-                a.cost += t.costUsd;
-                a.usageSamples++;
-                if (t.turnsUsed !== undefined) { a.turns += t.turnsUsed; a.turnSamples++; }
+            accumulator.runs++;
+            if (test.passed) {
+                accumulator.passed++;
             }
-            a.duration += t.durationMs;
-            // 最近一次:按时间戳取,不靠文件读取顺序
-            if ((d.timestamp ?? "") >= a.lastTs) { a.lastTs = d.timestamp ?? ""; a.lastPassed = t.passed; }
-            acc.set(t.name, a);
+            if (test.usageReported !== false) {
+                accumulator.cost += test.costUsd;
+                accumulator.usageSamples++;
+                if (test.turnsUsed !== undefined) {
+                    accumulator.turns += test.turnsUsed;
+                    accumulator.turnSamples++;
+                }
+            }
+            accumulator.duration += test.durationMs;
+            // 最近状态严格按记录时间戳选择
+            if ((result.timestamp ?? "") >= accumulator.lastTimestamp) {
+                accumulator.lastTimestamp = result.timestamp ?? "";
+                accumulator.lastPassed = test.passed;
+            }
+            accumulators.set(test.name, accumulator);
         }
     }
 
-    const out: TestStats[] = [];
-    for (const [name, a] of acc) {
-        out.push({
-            name, runs: a.runs, passed: a.passed,
-            passRate: a.runs > 0 ? a.passed / a.runs : 0,
-            avgCostUsd: a.usageSamples > 0 ? a.cost / a.usageSamples : 0,
-            usageSamples: a.usageSamples,
-            avgDurationMs: a.runs > 0 ? a.duration / a.runs : 0,
-            avgTurns: a.turnSamples > 0 ? a.turns / a.turnSamples : 0,
-            turnSamples: a.turnSamples,
-            lastPassed: a.lastPassed, lastTimestamp: a.lastTs,
+    const output: TestStats[] = [];
+    for (const [name, accumulator] of accumulators) {
+        output.push({
+            name,
+            runs: accumulator.runs,
+            passed: accumulator.passed,
+            passRate: accumulator.runs > 0 ? accumulator.passed / accumulator.runs : 0,
+            avgCostUsd: accumulator.usageSamples > 0 ? accumulator.cost / accumulator.usageSamples : 0,
+            usageSamples: accumulator.usageSamples,
+            avgDurationMs: accumulator.runs > 0 ? accumulator.duration / accumulator.runs : 0,
+            avgTurns: accumulator.turnSamples > 0 ? accumulator.turns / accumulator.turnSamples : 0,
+            turnSamples: accumulator.turnSamples,
+            lastPassed: accumulator.lastPassed,
+            lastTimestamp: accumulator.lastTimestamp,
         });
     }
-    // 通过率低的排前面 —— 那才是要看的
-    out.sort((x, y) => x.passRate - y.passRate || y.avgCostUsd - x.avgCostUsd);
-    return out;
+    // 优先展示通过率最低且平均花费最高的用例
+    output.sort((left, right) => left.passRate - right.passRate || right.avgCostUsd - left.avgCostUsd);
+    return output;
 }
 
+/**
+ * 将逐用例统计排版为终端表格
+ * @param stats 逐用例统计
+ * @returns 终端表格
+ */
 export function formatStats(stats: readonly TestStats[]): string {
     if (stats.length === 0) {
-        return "还没有付费跑记录。先跑：PARAX_EVALS=1 bun run test:gate";
+        return "No paid eval runs yet. Start with: PARAX_EVALS=1 bun run test:gate";
     }
-    const L: string[] = ["", `逐用例汇总（${stats.length} 条用例，通过率低的排前面）`];
-    L.push("─".repeat(88));
-    L.push("  用例                                  通过率    跑过   平均花费   平均轮次   最近");
-    for (const s of stats) {
-        const name = (s.name.length > 34 ? `${s.name.slice(0, 31)}...` : s.name).padEnd(34);
-        const rate = `${Math.round(s.passRate * 100)}%`;
-        const cost = s.usageSamples > 0 ? `$${s.avgCostUsd.toFixed(2)}` : "未知";
-        const turns = s.turnSamples > 0 ? s.avgTurns.toFixed(0) : "未知";
-        L.push(`  ${name}  ${rate.padStart(6)}  ${String(s.runs).padStart(5)}  ` +
-               `${cost.padStart(8)}  ${turns.padStart(8)}   ${s.lastPassed ? "过" : "挂"}`);
+    const lines: string[] = [
+        "",
+        `Per-test summary (${stats.length} tests, lowest pass rate first)`,
+    ];
+    lines.push("─".repeat(88));
+    lines.push("  Test                                  Pass rate  Runs   Avg cost  Avg turns  Latest");
+    for (const stat of stats) {
+        const name = (stat.name.length > 34 ? `${stat.name.slice(0, 31)}...` : stat.name).padEnd(34);
+        const rate = `${Math.round(stat.passRate * 100)}%`;
+        const cost = stat.usageSamples > 0 ? `$${stat.avgCostUsd.toFixed(2)}` : "unknown";
+        const turns = stat.turnSamples > 0 ? stat.avgTurns.toFixed(0) : "unknown";
+        lines.push(
+            `  ${name}  ${rate.padStart(6)}  ${String(stat.runs).padStart(5)}  `
+            + `${cost.padStart(8)}  ${turns.padStart(8)}   ${stat.lastPassed ? "PASS" : "FAIL"}`,
+        );
     }
-    L.push("─".repeat(88));
-    const flaky = stats.filter((s) => s.runs >= 2 && s.passRate > 0 && s.passRate < 1);
+    lines.push("─".repeat(88));
+    const flaky = stats.filter((stat) => stat.runs >= 2 && stat.passRate > 0 && stat.passRate < 1);
     if (flaky.length > 0) {
-        L.push(`  时好时坏的 ${flaky.length} 条：${flaky.map((s) => s.name).join("、")}`);
-        L.push("  （通过率在 0 和 1 之间 = 同一条用例有时过有时挂，先查这些）");
+        lines.push(`  Flaky tests: ${flaky.length}: ${flaky.map((stat) => stat.name).join(", ")}`);
+        lines.push("  (A pass rate between 0 and 1 means the same test both passed and failed.)");
     }
-    return L.join("\n");
+    return lines.join("\n");
+}
+
+/**
+ * 读取档位参数并输出逐用例汇总
+ */
+function main(): void {
+    const index = process.argv.indexOf("--tier");
+    const tier = index >= 0 ? process.argv[index + 1] : undefined;
+    process.stdout.write(`${formatStats(aggregate(evalDir(), tier))}\n`);
 }
 
 if (import.meta.main) {
-    const i = process.argv.indexOf("--tier");
-    const tier = i >= 0 ? process.argv[i + 1] : undefined;
-    process.stdout.write(`${formatStats(aggregate(evalDir(), tier))}\n`);
+    main();
 }

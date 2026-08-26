@@ -197,7 +197,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
 
     // Codex planning host: generated single-host protocol, real local Codex, and production ledger write.
     "test/skill-e2e-codex-planning-host.test.ts": [
-        "skills/plan-review/**", "scripts/resolvers/planning-voice-protocol.ts",
+        "skills/plan-review/**", "scripts/resolvers/gen-planning-voice-protocol.ts",
         "hosts/codex.ts", "scripts/gen-skill-docs.ts",
         "bin/parax-review-log.ts", "bin/parax-slug.ts",
         "test/helpers/autoplan-dual-voice.ts", "test/helpers/checkout-state.ts",

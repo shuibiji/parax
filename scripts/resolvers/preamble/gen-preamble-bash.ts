@@ -1,35 +1,16 @@
 /**
- * @fileoverview 开场白最前面那个 bash 块:每次 skill 启动跑一次,把环境情况打出来。
+ * @fileoverview 构建 Skill 前言最先执行的环境探测脚本
+ */
+
+/**
+ * 生成前言阶段的环境和会话状态探测脚本
  *
- * 后面每一段开场白都要看情况办事——要不要问详略偏好、要不要提议写路由、
- * 要不要提醒升级、存档该往哪个目录写。这些情况得先探出来。与其每段各探一遍,
- * 不如开头一次性全探完、echo 出来,后面的段直接读这些行。
- *
- * 探这些:运行根是否可用、项目标识(SLUG,决定存档路径)、这项目的 CLAUDE.md 里
- * 写没写路由、用户是不是拒绝过路由、回答详略偏好、有没有问过详略、提问调优
- * 开没开、会话是有人看着还是无人值守、版本有没有更新、是不是第一次跑。
- *
- * 详略那里探了两个信号看着重复,其实不是:一个是"问过没有"(靠标记文件),
- * 一个是"用户显式设过没有"(靠 is-set)。因为读配置的 get 在没设过时会回落到
- * 默认值,光看 get 分不出"用户选了默认"和"压根没设过"——引导段要靠 is-set 才
- * 知道该不该问。
- *
- * 消费方(带开场白的 12 个 skill,全都有,排在开场白第一位):
- * - plan
- * - plan-review
- * - plan-eng-review
- * - plan-case
- * - autoplan
- * - implement
- * - review
- * - codex
- * - codegraph
- * - plan-tune
- * - learn
- * - parax-upgrade
- *
- * @param runtimeRootVar PARAX_ROOT 的值,避免在这里硬写变量名
- * @param binDir bin/ 目录的路径前缀,避免在 bash 里手拼路径
+ * 由 autoplan codegraph codex design-consultation design-html design-review design-shotgun
+ * implement learn parax-upgrade plan plan-case plan-design-review plan-eng-review plan-review
+ * plan-tune qa qa-only review 和 ship Skills 消费
+ * @param runtimeRootVar ParaX 运行时根表达式
+ * @param binDir ParaX 命令目录表达式
+ * @returns 前言环境探测脚本
  */
 export function genPreambleBash(runtimeRootVar: string, binDir: string): string {
     return `## Preamble (run first)

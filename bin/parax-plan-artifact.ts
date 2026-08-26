@@ -1,5 +1,8 @@
 #!/usr/bin/env bun
-/** 校验完整替换内容后，通过唯一临时文件一次性覆盖计划产物。 */
+/**
+ * @fileoverview 校验并原子更新计划产物中的固定区段
+ */
+
 import {readFileSync} from "node:fs";
 import {checkCaseShape} from "../lib/bdd-case-shape.ts";
 import {checkCaseVisualTargets} from "../lib/case-visual-target.ts";
@@ -18,6 +21,12 @@ import {
     upsertApprovedMockups,
 } from "../lib/plan-artifact.ts";
 
+/**
+ * 读取计划或区段文件
+ * @param path 文件路径
+ * @param label 错误标签
+ * @returns 文件内容
+ */
 function read(path: string, label: string): string {
     try {
         return readFileSync(path, "utf8");
@@ -26,6 +35,12 @@ function read(path: string, label: string): string {
     }
 }
 
+/**
+ * 校验 CASE 正文和视觉目标
+ * @param body CASE 正文
+ * @param plan 可选计划正文
+ * @returns CASE 问题列表
+ */
 function caseProblems(body: string, plan?: string): string[] {
     const shape = checkCaseShape(body).map((problem) =>
         `INVALID_CASE${problem.block ? ` ${problem.block}` : ""}: ${problem.problem}`
@@ -41,6 +56,10 @@ function caseProblems(body: string, plan?: string): string[] {
     ];
 }
 
+/**
+ * 断言计划正文符合固定产物结构
+ * @param text 计划正文
+ */
 function assertPlanShape(text: string): void {
     const problems = checkPlanArtifactShape(text);
     if (problems.length > 0) {
@@ -48,6 +67,12 @@ function assertPlanShape(text: string): void {
     }
 }
 
+/**
+ * 校验替换前后结构并原子写入区段
+ * @param planPath 计划文件路径
+ * @param bodyPath 区段文件路径
+ * @param replace 区段替换函数
+ */
 function rewrite(
     planPath: string,
     bodyPath: string,
@@ -61,6 +86,12 @@ function rewrite(
     writeFileAtomic(planPath, next);
 }
 
+/**
+ * 替换计划中的已批准原型表
+ * @param planPath 计划文件路径
+ * @param bodyPath 原型表文件路径
+ * @param designRunId 设计运行编号
+ */
 function replaceMockups(planPath: string, bodyPath: string, designRunId: string): void {
     const body = read(bodyPath, "APPROVED_MOCKUPS");
     const plan = read(planPath, "PLAN");
@@ -70,18 +101,29 @@ function replaceMockups(planPath: string, bodyPath: string, designRunId: string)
     writeFileAtomic(planPath, next);
 }
 
+/**
+ * 使用完整修订正文替换计划文件
+ * @param planPath 计划文件路径
+ * @param bodyPath 修订正文路径
+ */
 function replacePlan(planPath: string, bodyPath: string): void {
     const revised = read(bodyPath, "PLAN_REVISION");
     assertPlanShape(revised);
     const caseBody = extractCaseReport(revised);
     if (caseBody !== null) {
         const problems = caseProblems(caseBody, revised);
-        if (problems.length > 0) { throw new Error(problems.join("\n")); }
+        if (problems.length > 0) {
+            throw new Error(problems.join("\n"));
+        }
     }
     assertPlanShape(read(planPath, "PLAN"));
     writeFileAtomic(planPath, revised);
 }
 
+/**
+ * 执行计划产物读取校验或替换命令
+ * @returns 进程退出码
+ */
 function main(): number {
     const command = process.argv[2] ?? "";
     const planPath = process.argv[3] ?? "";
@@ -112,8 +154,10 @@ function main(): number {
         process.stdout.write(`${JSON.stringify(extractDesignEvidence(plan))}\n`);
         return 0;
     }
-    if ((command === "design-proposal-read" || command === "design-direction-read")
-        && process.argv.length === 4) {
+    if (
+        (command === "design-proposal-read" || command === "design-direction-read")
+        && process.argv.length === 4
+    ) {
         const plan = read(planPath, "PLAN");
         assertPlanShape(plan);
         const body = command === "design-proposal-read"
@@ -156,7 +200,9 @@ function main(): number {
         const plan = read(planPath, "PLAN");
         assertPlanShape(plan);
         const problems = caseProblems(body, plan);
-        if (problems.length > 0) { throw new Error(problems.join("\n")); }
+        if (problems.length > 0) {
+            throw new Error(problems.join("\n"));
+        }
         const next = replaceCaseReport(plan, body);
         assertPlanShape(next);
         writeFileAtomic(planPath, next);

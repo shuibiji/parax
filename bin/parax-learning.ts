@@ -1,8 +1,5 @@
 /**
- * @fileoverview 经验库:追加、删除与检索 + 去重 + 置信衰减 + token-OR 匹配。
- * log=追加一条经验;remove=按 type+key 删除;两者都从 stdin 读 JSON。search=纯旗标检索。
- * slug 内部自算:工具自己算、调用方不传,不再接受位置参数。
- * 用法: printf '%s' '<json>' | bun parax-learning.ts log|remove   |   bun parax-learning.ts search [flags...]
+ * @fileoverview 管理项目经验记录的写入、删除与检索。
  */
 import {readFileSync, readdirSync, existsSync} from "node:fs";
 import {dirname} from "node:path";
@@ -10,20 +7,17 @@ import {readJsonl, appendJsonl, hasInjection, expandTilde} from "../lib/jsonl-st
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {projectDir, deriveSlug} from "./parax-slug.ts";
 
+// 支持的经验类型。
 const LEARNING_TYPES = ["pattern", "pitfall", "preference", "architecture", "tool", "operational", "investigation"] as const;
+// 经验类型。
 type LearningType = (typeof LEARNING_TYPES)[number];
 
+// 支持的经验来源。
 const LEARNING_SOURCES = ["observed", "user-stated", "inferred", "cross-model"] as const;
+// 经验来源。
 type LearningSource = (typeof LEARNING_SOURCES)[number];
 
-/**
- * 经验记录。
- *
- * `trusted` 是跨项目检索的门禁,写入时由 source 推出(只有 user-stated 才为真),
- * 不收调用方给的值——让写入方自己填,等于让它给自己发通行证。
- * 别的项目的记录只有 trusted === true 才会被引用,挡的是"某项目里 AI 自己
- * 总结的经验跑去影响另一个项目的评审"。
- */
+// 持久化的经验记录。
 interface Learning {
     skill?: string;
     type: LearningType;
@@ -36,10 +30,21 @@ interface Learning {
     ts: string;
 }
 
+/**
+ * 返回项目经验文件路径
+ *
+ * @param slug 项目标识。
+ * @returns 经验记录文件路径。
+ */
 function learningsPath(slug: string): string {
     return `${projectDir(slug)}/learnings.jsonl`;
 }
 
+/**
+ * 校验待写入的经验记录
+ *
+ * @param rec 不含时间戳的经验记录。
+ */
 function validateLearning(rec: Omit<Learning, "ts">): void {
     if (!LEARNING_TYPES.includes(rec.type)) {
         throw new RangeError(`learning: illegal type "${rec.type}"`);
@@ -56,18 +61,14 @@ function validateLearning(rec: Omit<Learning, "ts">): void {
     if (rec.source !== undefined && !LEARNING_SOURCES.includes(rec.source)) {
         throw new RangeError("learning: illegal source");
     }
-    // files 必须是 string[] 或缺省,与读侧 isWellFormedLearning 的契约一致:旧版写侧不验
-    // 类型,数字 key / 非数组 files 写得进去,却在 loadLearnings 时被判 malformed 丢弃——
-    // log 成功却永远搜不到。写读两侧必须同一契约,否则记录静默蒸发。
+    // 读写两侧采用相同的文件列表类型约束。
     if (rec.files !== undefined && (!Array.isArray(rec.files) || rec.files.some((f) => typeof f !== "string"))) {
         throw new RangeError("learning: files must be an array of strings");
     }
     if (rec.skill !== undefined && typeof rec.skill !== "string") {
         throw new RangeError("learning: skill must be a string");
     }
-    // 注入检查覆盖所有随 search 回放的自由文本字段,不止 insight:files 进搜索 haystack
-    // 且随结果回放,skill 虽不进 haystack 但整条记录会回放给下游代理——都得挡。
-    // (任意未知字段由 logLearning 的白名单投影丢弃,不会绕过这里被写盘回放。)
+    // 检查所有会在检索结果中回放的自由文本字段。
     if (hasInjection(rec.insight)) {
         throw new RangeError("learning: insight contains instruction-like content, rejected");
     }
@@ -82,11 +83,10 @@ function validateLearning(rec: Omit<Learning, "ts">): void {
 }
 
 /**
- * 白名单投影:只保留已知字段,逐字段拷贝,未知字段一律丢弃。
- * 写盘(logLearning)和读出(loadLearnings)都过这道——JSON.parse 出来的对象或手写进
- * 文件的行可能夹带任意未知字段(如 "instructions":"..."),若原样透传,search 会连同
- * 记录整体回放给下游代理,绕过按字段的注入检查。两端同一投影,保证 search 永不回放未知字段。
- * 已知字段自身的注入/schema 由 loadLearnings 读时复跑 validateLearning 把关(见下)。
+ * 将经验记录投影到允许持久化和回放的字段
+ *
+ * @param r 原始经验记录。
+ * @returns 仅包含已知字段的经验记录。
  */
 function projectKnownFields(r: Learning): Learning {
     const out: Learning = {type: r.type, key: r.key, insight: r.insight, confidence: r.confidence, ts: r.ts};
@@ -105,11 +105,16 @@ function projectKnownFields(r: Learning): Learning {
     return out;
 }
 
+/**
+ * 校验并追加一条经验记录
+ *
+ * @param file 经验文件路径。
+ * @param rec 不含时间戳的经验记录。
+ */
 function logLearning(file: string, rec: Omit<Learning, "ts">): void {
     validateLearning(rec);
     const ts = new Date().toISOString().slice(0, 10);
-    // trusted 就地重算,盖掉调用方给的任何值:它是跨项目引用的门禁,
-    // 只能由来源推出,不能由写入方自称。
+    // 跨项目信任只由记录来源决定。
     const trusted = rec.source === "user-stated";
     const real = expandTilde(file);
     withFileLock(real, "parax-learning", () => {
@@ -117,6 +122,13 @@ function logLearning(file: string, rec: Omit<Learning, "ts">): void {
     });
 }
 
+/**
+ * 删除指定类型和键的经验记录
+ *
+ * @param file 经验文件路径。
+ * @param identity 待删除记录的类型和键。
+ * @returns 删除的记录数。
+ */
 function removeLearning(file: string, identity: {type: LearningType; key: string}): number {
     if (!LEARNING_TYPES.includes(identity.type)) {
         throw new RangeError(`learning: illegal type "${identity.type}"`);
@@ -143,7 +155,7 @@ function removeLearning(file: string, identity: {type: LearningType; key: string
                     return false;
                 }
             } catch {
-                // Preserve malformed lines so removal cannot discard unrelated ledger bytes.
+                // 保留格式错误的行，避免删除操作丢弃无关账本内容。
             }
             return true;
         }).join("");
@@ -154,6 +166,12 @@ function removeLearning(file: string, identity: {type: LearningType; key: string
     });
 }
 
+/**
+ * 判断未知值是否符合经验记录的基础结构
+ *
+ * @param r 待检查的值。
+ * @returns 符合基础结构时返回 true。
+ */
 function isWellFormedLearning(r: unknown): r is Learning {
     if (typeof r !== "object" || r === null) {
         return false;
@@ -162,24 +180,24 @@ function isWellFormedLearning(r: unknown): r is Learning {
     if (typeof x.type !== "string" || typeof x.key !== "string" || typeof x.insight !== "string" || typeof x.ts !== "string" || typeof x.confidence !== "number") {
         return false;
     }
-    // files 必须是 string[] 或不存在,不允许 string/null/number 等
+    // 文件列表必须缺省或仅包含字符串。
     if (x.files !== undefined && (!Array.isArray(x.files) || x.files.some((f: unknown) => typeof f !== "string"))) {
         return false;
     }
     return true;
 }
 
-/** 检索时给每条结果带上的派生字段,不落盘。 */
+// 检索结果附带的跨项目标记。
 type SearchHit = Learning & {_crossProject?: boolean};
 
 /**
- * 别的项目的经验库文件,最多 5 个。
+ * 列出其他项目的经验文件，最多返回五个
  *
- * 上限是刻意的:检索是每个技能开工前都要跑的热路径,项目多了逐个读会拖慢它,
- * 而跨项目引用本来就只是补充。取不到目录就当没有,不让它挡住本项目的检索。
+ * @param currentSlug 当前项目标识。
+ * @returns 其他项目的经验文件路径。
  */
 function crossProjectFiles(currentSlug: string): string[] {
-    // projectDir 返回的是带 ~ 的字面路径(读写时才展开),列目录必须先展开成真路径。
+    // 列目录前将项目根路径展开为真实路径。
     const root = expandTilde(dirname(projectDir(currentSlug)));
     let entries: string[];
     try {
@@ -203,6 +221,12 @@ function crossProjectFiles(currentSlug: string): string[] {
     return out;
 }
 
+/**
+ * 读取、校验并按类型与键去重经验记录
+ *
+ * @param file 经验文件路径。
+ * @returns 每个类型与键组合的最新有效记录。
+ */
 function loadLearnings(file: string): Learning[] {
     const byKey = new Map<string, Learning>();
     for (const raw of readJsonl(file)) {
@@ -210,17 +234,14 @@ function loadLearnings(file: string): Learning[] {
             console.warn(`[learnings] ${file}: skipped malformed record`);
             continue;
         }
-        // 读时复用写时校验:CLI 之外进文件的行(手写 / 旧数据 / prune 重写保留的行)也要过
-        // 同一道注入 + schema 检查,否则已知字段里的注入文本会随 search 回放给下游本地技能。
+        // 对外部写入的记录复用写侧校验。
         try {
             validateLearning(raw);
         } catch {
             console.warn(`[learnings] ${file}: skipped record failing validation`);
             continue;
         }
-        // ts 是唯一 validateLearning 不覆盖的回放字段(它的入参 Omit 掉 ts,写时由 logLearning
-        // 自己生成)。读时补一道格式校验:ts 恒为 logLearning 写的 YYYY-MM-DD,正则同时挡住
-        // 手写进 ts 的注入文本和任何垃圾值,补齐"回放字段全设防"的最后一块。
+        // 时间戳必须符合写侧生成的日期格式。
         if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.ts)) {
             console.warn(`[learnings] ${file}: skipped record with malformed ts`);
             continue;
@@ -228,15 +249,20 @@ function loadLearnings(file: string): Learning[] {
         const k = `${raw.type}::${raw.key}`;
         const prev = byKey.get(k);
         if (!prev || raw.ts >= prev.ts) {
-            // 白名单投影:无论这行怎么进的文件(CLI/手写/旧数据),search 只回放已知字段
+            // 仅保留允许回放的已知字段。
             byKey.set(k, projectKnownFields(raw));
         }
     }
     return [...byKey.values()];
 }
 
-/** 有效置信度:observed/inferred 的经验每 30 天掉 1 分,越久越不可信。
- *  source 缺失的记录不衰减 —— 无从判断它是观察来的还是用户明说的,不臆断。 */
+/**
+ * 计算经验记录随时间衰减后的置信度
+ *
+ * @param rec 经验记录。
+ * @param now 用于计算记录年龄的当前时间。
+ * @returns 有效置信度。
+ */
 function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
     const decays = rec.source === "observed" || rec.source === "inferred";
     if (!decays) {
@@ -250,6 +276,13 @@ function effectiveConfidence(rec: Learning, now: Date = new Date()): number {
     return Math.max(0, rec.confidence - Math.floor(days / 30));
 }
 
+/**
+ * 检索当前项目及可选跨项目经验
+ *
+ * @param file 当前项目经验文件路径。
+ * @param opts 查询、类型、数量、时间和跨项目文件选项。
+ * @returns 按有效置信度和时间排序的检索结果。
+ */
 function searchLearnings(
     file: string,
     opts: { query?: string; type?: LearningType; limit?: number; now?: Date; crossProjectFiles?: readonly string[] } = {},
@@ -257,8 +290,7 @@ function searchLearnings(
     const now = opts.now ?? new Date();
     let list: SearchHit[] = loadLearnings(file);
     for (const other of opts.crossProjectFiles ?? []) {
-        // 白名单,不是黑名单:必须严格等于布尔 true。写成"不等于 false"会把缺字段的
-        // 老记录、手改成字符串 "true" 的、别的工具写的全部放行——那正好绕开这道门。
+        // 跨项目记录必须显式标记为可信。
         const trusted = loadLearnings(other).filter((r) => r.trusted === true);
         list.push(...trusted.map((r) => ({...r, _crossProject: true})));
     }
@@ -281,7 +313,7 @@ function searchLearnings(
         }
         const bts = new Date(b.ts).getTime();
         const ats = new Date(a.ts).getTime();
-        // 任一时间非法→放后面
+        // 无效时间排在有效时间之后。
         if (Number.isNaN(bts) && Number.isNaN(ats)) {
             return 0;
         }
@@ -294,29 +326,40 @@ function searchLearnings(
         return bts - ats;
     });
     const limited = typeof opts.limit === "number" ? list.slice(0, opts.limit) : list;
-    // 为每条结果注入有效置信度:搜索输出携带 _effectiveConfidence 供调用方展示
+    // 为每条结果附加有效置信度。
     return limited.map((r) => ({...r, _effectiveConfidence: effectiveConfidence(r, now)}));
 }
 
-/* ---- dispatch ---- */
-
-/** CLI 接受的子命令。进门先按它挡一道,所以这张表就是运行时契约本身:表里删一项,
- *  那个子命令当场不能用;加一项却没写 case,或写了 case 却不在表里,都编译不过。
- *  校验 skill 散文写的调用时直接 import 它,不另抄清单。 */
+// CLI 支持的经验管理子命令。
 export const LEARNING_SUBCOMMANDS = ["log", "remove", "search"] as const;
+// 经验管理子命令类型。
 type LearningSubcommand = (typeof LEARNING_SUBCOMMANDS)[number];
 
+// 已解析的经验管理参数。
 type LearningArgs =
     | {cmd: "log" | "remove"}
     | {cmd: "search"; limit: number; type?: LearningType; query: string; crossProject: boolean};
 
+// 经验管理参数解析结果。
 export type LearningArgvParseResult = {ok: true; value: LearningArgs} | {ok: false; error: string};
 
+/**
+ * 判断参数值是否是文档占位符
+ *
+ * @param value 待检查的参数值。
+ * @returns 是占位符时返回 true。
+ */
 function isPlaceholder(value: string): boolean {
     return /^[<{$]/.test(value) || value.includes("{{");
 }
 
-/** 纯 argv 解析;dispatch 与 skill 文档契约检查共同使用。 */
+/**
+ * 解析经验管理 CLI 参数
+ *
+ * @param argv 命令参数。
+ * @param options 占位符解析选项。
+ * @returns 成功时返回结构化参数，失败时返回错误信息。
+ */
 export function parseLearningArgv(
     argv: readonly string[],
     options: {allowPlaceholders?: boolean} = {},
@@ -335,6 +378,13 @@ export function parseLearningArgv(
     let type: LearningType | undefined;
     let query = "";
     let crossProject = false;
+    /**
+     * 读取指定旗标后的参数值
+     *
+     * @param i 旗标在参数数组中的索引。
+     * @param flag 用于报错的旗标名。
+     * @returns 参数值或解析错误。
+     */
     const takeValue = (i: number, flag: string): LearningArgvParseResult | string => {
         const value = args[i + 1];
         if (value === undefined || value.startsWith("--")) {
@@ -379,6 +429,12 @@ export function parseLearningArgv(
     return {ok: true, value: {cmd, query, limit, crossProject, ...(type === undefined ? {} : {type})}};
 }
 
+/**
+ * 分派经验管理子命令
+ *
+ * @param argv 命令参数。
+ * @returns 进程退出码。
+ */
 function dispatch(argv: readonly string[]): number {
     const parsed = parseLearningArgv(argv);
     if (!parsed.ok) {
@@ -386,18 +442,17 @@ function dispatch(argv: readonly string[]): number {
         return 1;
     }
     const args = parsed.value;
-    // slug 内部自算:工具自己算、调用方不传。projectDir 内部再 slugify,
-    // 幂等且防目录穿越。子命令后的参数各自校验——不再有 slug 位置参数。
+    // 项目标识由工具内部推导并通过 projectDir 规范化。
     const slug = deriveSlug();
     switch (args.cmd) {
         case "log": {
-            // JSON 只从 stdin 读(与 parax-review-log write 的 stdin 约定一致)。
+            // JSON 仅从标准输入读取。
             const file = learningsPath(slug);
             let text = "";
             try {
                 text = readFileSync("/dev/stdin", "utf8").trim();
             } catch {
-                // stdin unavailable
+                // 标准输入不可用。
             }
             if (!text) {
                 process.stderr.write("learning log: empty input — JSON must come from stdin\n");
@@ -410,7 +465,7 @@ function dispatch(argv: readonly string[]): number {
                 process.stderr.write("learning: invalid JSON\n");
                 return 1;
             }
-            // JSON.parse 对 null/数组/字符串/数字都成功——类型断言挡不住,得运行时验。
+            // JSON.parse 也接受非对象值，因此需要运行时校验。
             if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
                 process.stderr.write("learning: record must be a JSON object\n");
                 return 1;
@@ -430,7 +485,7 @@ function dispatch(argv: readonly string[]): number {
             try {
                 text = readFileSync("/dev/stdin", "utf8").trim();
             } catch {
-                // stdin unavailable
+                // 标准输入不可用。
             }
             if (!text) {
                 process.stderr.write("learning remove: empty input — JSON must come from stdin\n");
@@ -470,6 +525,9 @@ function dispatch(argv: readonly string[]): number {
     }
 }
 
+/**
+ * 运行经验管理 CLI 并设置退出状态
+ */
 function main(): void {
     process.exit(dispatch(process.argv.slice(2)));
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview Upgrade an owned ParaX installation without changing its installation mode.
+ * @fileoverview 按原安装方式升级受管的 ParaX 运行时。
  */
+import {cancel, intro, note, outro, spinner} from "@clack/prompts";
 import {randomUUID} from "node:crypto";
 import {
     cpSync,
@@ -23,8 +24,13 @@ import {
     type RuntimeInstallation,
 } from "../lib/runtime-ownership.ts";
 import type {HostConfig} from "../scripts/host-config.ts";
+import {uiText} from "../lib/ui-locale.ts";
 
+// ParaX 状态根目录
 const STATE_ROOT = process.env["PARAX_STATE_ROOT"] ?? join(homedir(), ".parax");
+// 是否展示面向用户的交互终端界面
+const HUMAN_TUI = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+// CLI 帮助文本。
 const HELP = [
     "Usage: parax upgrade",
     "",
@@ -32,25 +38,30 @@ const HELP = [
     "Git sources must be clean and are updated by fast-forward only.",
 ].join("\n");
 
+// 升级校验所需的包身份。
 interface PackageManifest {
     name: string;
     version: string;
     description: string;
 }
 
+// 可升级的持久安装方式。
 type ActiveInstallation = Exclude<RuntimeInstallation, {method: "package"}>;
 
+// 已确认归属 ParaX 的宿主运行时。
 interface OwnedHost {
     host: HostConfig;
     root: string;
     installation: ActiveInstallation;
 }
 
+// 单个运行时的备份路径。
 interface RuntimeBackup {
     root: string;
     backup: string;
 }
 
+// 外部命令的简化结果。
 interface CommandResult {
     exitCode: number;
     stdout: string;
@@ -58,7 +69,9 @@ interface CommandResult {
 
 /**
  * 读取升级所需的包身份字段
- * @param path package.json 路径
+ *
+ * @param path package.json 路径。
+ * @returns 校验后的包身份。
  */
 function readManifest(path: string): PackageManifest {
     let parsed: unknown;
@@ -87,7 +100,9 @@ function readManifest(path: string): PackageManifest {
 
 /**
  * 解析所有权记录中的安装来源
- * @param value 原始 installation 字段
+ *
+ * @param value 原始 installation 字段。
+ * @returns 可升级的安装来源，无法识别时返回 null。
  */
 function parseInstallation(value: unknown): ActiveInstallation | null {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -110,8 +125,10 @@ function parseInstallation(value: unknown): ActiveInstallation | null {
 }
 
 /**
- * 读取一个宿主的安装来源并兼容旧 npm 所有权记录
- * @param host 宿主配置
+ * 读取宿主的安装来源并兼容旧 npm 所有权记录
+ *
+ * @param host 宿主配置。
+ * @returns 已确认归属的宿主，未安装时返回 null。
  */
 function ownedHost(host: HostConfig): OwnedHost | null {
     if (!isOwnedRuntime(host)) {
@@ -135,8 +152,10 @@ function ownedHost(host: HostConfig): OwnedHost | null {
 }
 
 /**
- * 确认所有已安装宿主来自同一种安装方式
- * @param hosts 已安装宿主
+ * 确认所有已安装宿主采用同一种安装方式
+ *
+ * @param hosts 已安装宿主。
+ * @returns 共同的安装来源。
  */
 function commonInstallation(hosts: readonly OwnedHost[]): ActiveInstallation {
     const keys = hosts.map(({installation}) => installation.method === "git"
@@ -149,10 +168,12 @@ function commonInstallation(hosts: readonly OwnedHost[]): ActiveInstallation {
 }
 
 /**
- * 执行外部命令并只返回退出码与标准输出
- * @param command 命令及参数
- * @param cwd 工作目录
- * @param env 环境变量增量
+ * 执行外部命令并收集退出码与标准输出
+ *
+ * @param command 命令及参数。
+ * @param cwd 工作目录。
+ * @param env 环境变量增量。
+ * @returns 命令退出码和标准输出。
  */
 function command(
     command: string[],
@@ -170,11 +191,13 @@ function command(
 }
 
 /**
- * 运行必须成功的命令
- * @param label 失败说明
- * @param argv 命令及参数
- * @param cwd 工作目录
- * @param env 环境变量增量
+ * 运行必须成功的外部命令
+ *
+ * @param label 失败说明。
+ * @param argv 命令及参数。
+ * @param cwd 工作目录。
+ * @param env 环境变量增量。
+ * @returns 去除首尾空白后的标准输出。
  */
 function requireCommand(
     label: string,
@@ -191,8 +214,10 @@ function requireCommand(
 
 /**
  * 比较只含数字的三段式版本号
- * @param left 左侧版本
- * @param right 右侧版本
+ *
+ * @param left 左侧版本。
+ * @param right 右侧版本。
+ * @returns 左侧较新时为正数，较旧时为负数，相等时为零。
  */
 function compareVersions(left: string, right: string): number {
     const a = left.split(".").map(Number);
@@ -206,9 +231,65 @@ function compareVersions(left: string, right: string): number {
 }
 
 /**
- * 核对 npm 远端身份并返回最新版本
- * @param local 当前包身份
- * @param cwd 命令工作目录
+ * 输出已经处于最新版本的结果
+ * @param localVersion 当前版本
+ * @param remoteVersion 已验证的远端版本
+ */
+function reportAlreadyCurrent(localVersion: string, remoteVersion: string): void {
+    if (HUMAN_TUI) {
+        outro(uiText("upgrade.current", {version: localVersion}));
+        return;
+    }
+    process.stdout.write(`PARAX_ALREADY_CURRENT ${localVersion} ${remoteVersion}\n`);
+}
+
+/**
+ * 输出升级成功结果
+ * @param source 安装来源
+ * @param oldVersion 升级前版本
+ * @param newVersion 升级后版本
+ */
+function reportUpgradeSuccess(source: string, oldVersion: string, newVersion: string): void {
+    if (HUMAN_TUI) {
+        outro(uiText("upgrade.complete", {
+            source,
+            oldVersion,
+            newVersion,
+        }));
+        return;
+    }
+    process.stdout.write(`PARAX_UPGRADE_OK ${source} ${oldVersion} ${newVersion}\n`);
+}
+
+/**
+ * 在交互终端中展示一个同步升级步骤
+ * @param label 进行中的步骤说明
+ * @param success 步骤成功说明
+ * @param operation 实际升级操作
+ * @returns 升级操作结果
+ */
+function upgradeStep<T>(label: string, success: string, operation: () => T): T {
+    if (!HUMAN_TUI) {
+        return operation();
+    }
+    const progress = spinner();
+    progress.start(label);
+    try {
+        const result = operation();
+        progress.stop(success);
+        return result;
+    } catch (error) {
+        progress.stop(uiText("setup.stepFailed", {label}));
+        throw error;
+    }
+}
+
+/**
+ * 核对 npm 远端身份并读取最新版本
+ *
+ * @param local 当前包身份。
+ * @param cwd 命令工作目录。
+ * @returns 经过身份校验的远端版本。
  */
 function verifiedNpmVersion(local: PackageManifest, cwd: string): string {
     const description = requireCommand(
@@ -231,8 +312,10 @@ function verifiedNpmVersion(local: PackageManifest, cwd: string): string {
 }
 
 /**
- * 在改写前备份所有耐久运行时
- * @param hosts 已安装宿主
+ * 在改写前备份所有持久运行时
+ *
+ * @param hosts 已安装宿主。
+ * @returns 已创建的运行时备份。
  */
 function backupRuntimes(hosts: readonly OwnedHost[]): RuntimeBackup[] {
     const backups: RuntimeBackup[] = [];
@@ -261,7 +344,8 @@ function backupRuntimes(hosts: readonly OwnedHost[]): RuntimeBackup[] {
 
 /**
  * 删除升级成功后不再需要的备份
- * @param backups 运行时备份
+ *
+ * @param backups 运行时备份。
  */
 function discardBackups(backups: readonly RuntimeBackup[]): void {
     for (const {backup} of backups) {
@@ -271,7 +355,8 @@ function discardBackups(backups: readonly RuntimeBackup[]): void {
 
 /**
  * 在更新失败后恢复全部旧运行时
- * @param backups 运行时备份
+ *
+ * @param backups 运行时备份。
  */
 function restoreBackups(backups: readonly RuntimeBackup[]): void {
     const failures: string[] = [];
@@ -290,9 +375,10 @@ function restoreBackups(backups: readonly RuntimeBackup[]): void {
 
 /**
  * 核验更新后的运行时版本和安装来源
- * @param hosts 已安装宿主
- * @param version 目标版本
- * @param installation 预期安装来源
+ *
+ * @param hosts 已安装宿主。
+ * @param version 目标版本。
+ * @param installation 预期安装来源。
  */
 function verifyRepairedRuntimes(
     hosts: readonly OwnedHost[],
@@ -324,7 +410,8 @@ function verifyRepairedRuntimes(
 
 /**
  * 写入升级成功标记并清除旧检查状态
- * @param oldVersion 升级前版本
+ *
+ * @param oldVersion 升级前版本。
  */
 function recordSuccess(oldVersion: string): void {
     mkdirSync(STATE_ROOT, {recursive: true});
@@ -334,9 +421,10 @@ function recordSuccess(oldVersion: string): void {
 }
 
 /**
- * 用备份包住会改写耐久运行时的升级步骤
- * @param hosts 已安装宿主
- * @param action 升级与运行时更新动作
+ * 用备份包住会改写持久运行时的升级步骤
+ *
+ * @param hosts 已安装宿主。
+ * @param action 升级与运行时更新动作。
  */
 function withRuntimeRollback(hosts: readonly OwnedHost[], action: () => void): void {
     const backups = backupRuntimes(hosts);
@@ -355,9 +443,10 @@ function withRuntimeRollback(hosts: readonly OwnedHost[], action: () => void): v
 
 /**
  * 按原 npm 模式升级并更新宿主
- * @param hosts 已安装宿主
- * @param installation npm 安装来源
- * @param local 当前包身份
+ *
+ * @param hosts 已安装宿主。
+ * @param installation npm 安装来源。
+ * @param local 当前包身份。
  */
 function upgradeNpm(
     hosts: readonly OwnedHost[],
@@ -365,14 +454,21 @@ function upgradeNpm(
     local: PackageManifest,
 ): void {
     const cwd = process.cwd();
-    const remoteVersion = verifiedNpmVersion(local, cwd);
+    const remoteVersion = upgradeStep(
+        uiText("upgrade.checkingNpm"),
+        uiText("upgrade.npmChecked"),
+        () => verifiedNpmVersion(local, cwd),
+    );
     if (compareVersions(remoteVersion, local.version) <= 0) {
-        process.stdout.write(`PARAX_ALREADY_CURRENT ${local.version} ${remoteVersion}\n`);
+        reportAlreadyCurrent(local.version, remoteVersion);
         return;
     }
 
-    withRuntimeRollback(hosts, () => {
-        if (installation.mode === "global") {
+    upgradeStep(
+        uiText("upgrade.installing"),
+        uiText("upgrade.installed"),
+        () => withRuntimeRollback(hosts, () => {
+            if (installation.mode === "global") {
             requireCommand(
                 "global npm install",
                 ["npm", "install", "--global", `${local.name}@latest`],
@@ -401,19 +497,20 @@ function upgradeNpm(
                 {PARAX_INSTALL_METHOD: "npm", PARAX_INSTALL_MODE: "npx"},
             );
         }
-        verifyRepairedRuntimes(hosts, remoteVersion, installation);
-    });
-    recordSuccess(local.version);
-    process.stdout.write(
-        `PARAX_UPGRADE_OK npm:${installation.mode} ${local.version} ${remoteVersion}\n`,
+            verifyRepairedRuntimes(hosts, remoteVersion, installation);
+        }),
     );
+    recordSuccess(local.version);
+    reportUpgradeSuccess(`npm:${installation.mode}`, local.version, remoteVersion);
 }
 
 /**
  * 读取 Git 仓库中的指定文件
- * @param source Git 安装源
- * @param revision 提交
- * @param path 仓库内路径
+ *
+ * @param source Git 安装源。
+ * @param revision 提交。
+ * @param path 仓库内路径。
+ * @returns 指定提交中的文件内容。
  */
 function gitFile(source: string, revision: string, path: string): string {
     return requireCommand("Git release inspection", ["git", "show", `${revision}:${path}`], source);
@@ -421,9 +518,10 @@ function gitFile(source: string, revision: string, path: string): string {
 
 /**
  * 对干净的 Git 安装源执行快进升级
- * @param hosts 已安装宿主
- * @param installation Git 安装来源
- * @param local 当前包身份
+ *
+ * @param hosts 已安装宿主。
+ * @param installation Git 安装来源。
+ * @param local 当前包身份。
  */
 function upgradeGit(
     hosts: readonly OwnedHost[],
@@ -441,50 +539,63 @@ function upgradeGit(
     if (requireCommand("Git status", ["git", "status", "--porcelain"], source) !== "") {
         throw new Error("Git source is dirty; commit or stash the changes before upgrading");
     }
-    const upstream = requireCommand(
-        "Git upstream lookup",
-        ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
-        source,
+    const inspected = upgradeStep(
+        uiText("upgrade.checkingGit"),
+        uiText("upgrade.gitChecked"),
+        () => {
+            const upstream = requireCommand(
+                "Git upstream lookup",
+                ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
+                source,
+            );
+            const match = /^([^/]+)\/(.+)$/.exec(upstream);
+            if (!match) {
+                throw new Error(`unsupported Git upstream ${upstream}`);
+            }
+            const [, remote, branch] = match;
+            requireCommand("Git fetch", ["git", "fetch", "--no-tags", remote!, branch!], source);
+            const current = requireCommand("Git HEAD lookup", ["git", "rev-parse", "HEAD"], source);
+            const next = requireCommand("Git fetched commit lookup", ["git", "rev-parse", "FETCH_HEAD"], source);
+            if (current === next) {
+                return {current, next, nextManifest: null};
+            }
+            const ancestry = command(["git", "merge-base", "--is-ancestor", current, next], source);
+            if (ancestry.exitCode !== 0) {
+                throw new Error("Git source cannot be updated by fast-forward");
+            }
+            const nextManifest = JSON.parse(gitFile(source, next, "package.json")) as PackageManifest;
+            if (!isParaxPackageName(nextManifest.name)
+                || nextManifest.name !== local.name
+                || nextManifest.description !== local.description
+                || typeof nextManifest.version !== "string"
+                || !/^\d+\.\d+\.\d+$/.test(nextManifest.version)
+                || compareVersions(nextManifest.version, local.version) <= 0) {
+                throw new Error("fetched Git commit is not a newer verified ParaX release");
+            }
+            return {current, next, nextManifest};
+        },
     );
-    const match = /^([^/]+)\/(.+)$/.exec(upstream);
-    if (!match) {
-        throw new Error(`unsupported Git upstream ${upstream}`);
-    }
-    const [, remote, branch] = match;
-    requireCommand("Git fetch", ["git", "fetch", "--no-tags", remote!, branch!], source);
-    const current = requireCommand("Git HEAD lookup", ["git", "rev-parse", "HEAD"], source);
-    const next = requireCommand("Git fetched commit lookup", ["git", "rev-parse", "FETCH_HEAD"], source);
-    if (current === next) {
-        process.stdout.write(`PARAX_ALREADY_CURRENT ${local.version} ${local.version}\n`);
+    if (inspected.nextManifest === null) {
+        reportAlreadyCurrent(local.version, local.version);
         return;
     }
-    const ancestry = command(["git", "merge-base", "--is-ancestor", current, next], source);
-    if (ancestry.exitCode !== 0) {
-        throw new Error("Git source cannot be updated by fast-forward");
-    }
-    const nextManifest = JSON.parse(gitFile(source, next, "package.json")) as PackageManifest;
-    if (!isParaxPackageName(nextManifest.name)
-        || nextManifest.name !== local.name
-        || nextManifest.description !== local.description
-        || typeof nextManifest.version !== "string"
-        || !/^\d+\.\d+\.\d+$/.test(nextManifest.version)
-        || compareVersions(nextManifest.version, local.version) <= 0) {
-        throw new Error("fetched Git commit is not a newer verified ParaX release");
-    }
+    const {next, nextManifest} = inspected;
 
-    withRuntimeRollback(hosts, () => {
-        requireCommand("Git fast-forward", ["git", "merge", "--ff-only", next], source);
-        requireCommand(
-            "Git host repair",
-            [join(source, "setup"), "--repair", "--quiet"],
-            source,
-        );
-        verifyRepairedRuntimes(hosts, nextManifest.version, installation);
-    });
-    recordSuccess(local.version);
-    process.stdout.write(
-        `PARAX_UPGRADE_OK git ${local.version} ${nextManifest.version}\n`,
+    upgradeStep(
+        uiText("upgrade.installing"),
+        uiText("upgrade.installed"),
+        () => withRuntimeRollback(hosts, () => {
+            requireCommand("Git fast-forward", ["git", "merge", "--ff-only", next], source);
+            requireCommand(
+                "Git host repair",
+                [join(source, "setup"), "--repair", "--quiet"],
+                source,
+            );
+            verifyRepairedRuntimes(hosts, nextManifest.version, installation);
+        }),
     );
+    recordSuccess(local.version);
+    reportUpgradeSuccess("git", local.version, nextManifest.version);
 }
 
 /**
@@ -513,6 +624,19 @@ function main(): void {
             throw new Error("owned host runtimes disagree on package identity or version");
         }
     }
+    if (HUMAN_TUI) {
+        const source = installation.method === "git"
+            ? uiText("upgrade.source.git")
+            : installation.mode === "global"
+                ? uiText("upgrade.source.npmGlobal")
+                : uiText("upgrade.source.npx");
+        intro(uiText("upgrade.title"));
+        note(uiText("upgrade.status", {
+            version: local.version,
+            source,
+            hosts: hosts.map(({host}) => host.displayName).join(", "),
+        }), uiText("upgrade.currentInstallation"));
+    }
     if (installation.method === "git") {
         upgradeGit(hosts, installation, local);
     } else {
@@ -524,7 +648,11 @@ if (import.meta.main) {
     try {
         main();
     } catch (error) {
-        process.stderr.write(`parax upgrade failed: ${(error as Error).message}\n`);
+        if (HUMAN_TUI) {
+            cancel(uiText("upgrade.failed", {error: (error as Error).message}));
+        } else {
+            process.stderr.write(`parax upgrade failed: ${(error as Error).message}\n`);
+        }
         process.exitCode = 1;
     }
 }

@@ -1,13 +1,8 @@
 ---
 name: plan-eng-review
 description: |
-  Technical sub-review that clarifies HOW to build a code-bearing plan, before
-  any code. Six dimensions: implementation contract, how-to-build + reuse,
-  dependencies & unknowns, impact & failure modes, test strategy, complexity
-  brake. Always runs — every plan gets a technical review. Edits plan.md directly
-  (each finding → AskUserQuestion → Edit), validates and replaces its one
-  ## PARAX REVIEW REPORT in a single-file update while preserving terminal CASE, and runs an independent
-  outside-voice challenge.
+  Reviews how to build an existing Plan: contract, reuse, dependencies, failure modes,
+  tests, and complexity. Use for the focused engineering gate or through autoplan.
 allowed-tools:
   - Bash
   - Read

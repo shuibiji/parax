@@ -1,54 +1,40 @@
+/**
+ * @fileoverview 构建交互提问的偏好检查记录和调优规则
+ */
+
 import {listQuestions} from "../../question-registry.ts";
 
 /**
- * @fileoverview 教 skill 怎么跟"这问题别再问我了"那套偏好系统配合。
+ * 生成第二层前言的提问偏好协作规则
  *
- * 用户可以设置某个问题以后别问、或者直接按上次的答案办。要让这套生效,
- * skill 每次提问前后都得配合几步:
- * 1. 问之前先查一下这题有没有设过偏好;
- * 2. 问题文本里埋一个编号标记 <parax-qid:xxx>。**没埋标记的问题,钩子只在旁边
- *    看着,绝不会替用户答**。埋了也只是有资格——还得这题登记过、用户确实设过
- *    偏好、而且不是那种撤不回的问题,才真的会被自动答;
- * 3. 答完补一条日志,记下这题问了、用户选了什么;
- * 4. 能撤回的那类问题,顺带告诉用户一句"想以后别问就打 tune: xxx"。
- *
- * 这段只是 agent 这半边。另外半边是拦截钩子(负责拦下问题、替用户答、抓取
- * 回答),由插件的 hooks.json 注册,不在这个文件里。
- *
- * 消费方(带交互协议的 10 个 skill):
- * - plan
- * - plan-review
- * - plan-eng-review
- * - plan-case
- * - autoplan
- * - implement
- * - review
- * - codex
- * - codegraph
- * - plan-tune
- *
- * @param skillName 构建时就填进日志命令的 skill 字段,不靠模型运行时自报
- * @param binDir bin/ 目录的路径前缀
- * @param hostName 目标宿主名;Claude 依赖钩子执法,其他宿主自行运行命令
+ * 由 autoplan codegraph codex design-consultation design-html design-review design-shotgun
+ * implement plan plan-case plan-design-review plan-eng-review plan-review plan-tune qa qa-only review
+ * 和 ship Skills 消费
+ * @param skillName Skill 名称
+ * @param binDir ParaX 命令目录表达式
+ * @param hostName 目标宿主名称
+ * @returns 当前 Skill 和宿主的提问偏好规则
  */
-
 export function genQuestionTuning(skillName: string, binDir: string, hostName?: string): string {
-  const registeredOptionKeyLines = listQuestions()
-    .filter((question) => question.skill === skillName && question.options?.length)
-    .map((question) =>
-      `- \`${question.id}\`: ${(question.options ?? []).map((option) => `\`${option}\``).join(", ")}`,
-    );
-  const registeredOptionKeyGuide = [
-    "For a registered question, both `user_choice` and `recommended` use the matching option key",
-    "from `scripts/question-registry.ts`, never the rendered choice letter.",
-    ...(registeredOptionKeyLines.length > 0
-      ? ["Registered option keys for this skill:", ...registeredOptionKeyLines]
-      : []),
-  ].join("\n");
+    const registeredOptionKeyLines = listQuestions()
+        .filter((question) => question.skill === skillName && question.options?.length)
+        .map((question) =>
+            `- \`${question.id}\`: ${(question.options ?? []).map((option) => `\`${option}\``).join(", ")}`,
+        );
+    const registeredOptionKeyGuide = [
+        "For a registered question, both `user_choice` and `recommended` use the matching option key",
+        "from `scripts/question-registry.ts`, never the rendered choice letter.",
+    ];
+    if (registeredOptionKeyLines.length > 0) {
+        registeredOptionKeyGuide.push(
+            "Registered option keys for this skill:",
+            ...registeredOptionKeyLines,
+        );
+    }
+    const optionKeyGuide = registeredOptionKeyGuide.join("\n");
 
-  // Claude 的钩子负责偏好执法和日志写入。其他宿主必须自行调用相同的命令;
-  // 问题编号仍写入会话文本,供 Codex 会话补录器识别漏记的问题。
-  if (hostName && hostName !== "claude") {
+    // 非 Claude 宿主需要自行执行偏好检查和日志命令
+    if (hostName && hostName !== "claude") {
     return `## Question Tuning (skip this whole section if \`QUESTION_TUNING: false\`)
 
 Runtime-gated by the preamble echo: when \`QUESTION_TUNING: false\`, do NOT run any
@@ -96,7 +82,7 @@ one after the answer.
 **Mark the recommendation via the \`(recommended)\` label suffix** on exactly
 ONE option (the AskUserQuestion Format section already requires this).
 
-${registeredOptionKeyGuide}
+${optionKeyGuide}
 
 After an \`ASK_NORMALLY\` answer, log the UUID printed before that question:
 
@@ -124,8 +110,8 @@ bun ${binDir}parax-question-preference.ts --write '{"question_id":"<id>","prefer
 
 Exit code 2 = rejected as not user-originated; do not retry. On success,
 confirm: "Set \`<id>\` → \`<preference>\`. Active while question_tuning stays enabled."`;
-  }
-  return `## Question Tuning (skip this whole section if \`QUESTION_TUNING: false\`)
+    }
+    return `## Question Tuning (skip this whole section if \`QUESTION_TUNING: false\`)
 
 Runtime-gated by the preamble echo: when \`QUESTION_TUNING: false\`, do NOT run any
 preference check / log / tune below — skip this entire section. Only proceed when
@@ -157,7 +143,7 @@ ONE option (the AskUserQuestion Format section already requires this). The
 hook parses \`(recommended)\` first, falls back to the \`Recommendation: X\`
 line, and refuses to auto-decide when ambiguous.
 
-${registeredOptionKeyGuide}
+${optionKeyGuide}
 
 Logging: the PostToolUse hook captures every real AskUserQuestion fire —
 do NOT log answered questions yourself (a second write cannot be deduped

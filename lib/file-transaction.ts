@@ -1,3 +1,7 @@
+/**
+ * @fileoverview 提供跨进程目录锁和原子文件替换
+ */
+
 import {randomUUID} from "node:crypto";
 import {
     mkdirSync,
@@ -9,16 +13,29 @@ import {
 } from "node:fs";
 import {dirname, join} from "node:path";
 
+// 目录锁的重试间隔
 const LOCK_RETRY_MS = 25;
+
+// 目录锁的等待上限
 const LOCK_TIMEOUT_MS = 5_000;
+
+// 无有效所有者锁的回收宽限时间
 const LOCK_OWNER_GRACE_MS = 1_000;
 
+/**
+ * 目录锁的所有者记录
+ */
 interface LockOwner {
     pid: number;
     token: string;
     createdAt: number;
 }
 
+/**
+ * 读取目录锁的所有者记录
+ * @param lockDir 锁目录
+ * @returns 有效所有者或空值
+ */
 function readLockOwner(lockDir: string): LockOwner | null {
     try {
         const value = JSON.parse(readFileSync(join(lockDir, "owner.json"), "utf8")) as unknown;
@@ -36,6 +53,11 @@ function readLockOwner(lockDir: string): LockOwner | null {
     }
 }
 
+/**
+ * 检查进程是否存活
+ * @param pid 进程编号
+ * @returns 进程是否存活
+ */
 function processIsAlive(pid: number): boolean {
     try {
         process.kill(pid, 0);
@@ -45,6 +67,11 @@ function processIsAlive(pid: number): boolean {
     }
 }
 
+/**
+ * 检查无效所有者锁是否超过回收宽限时间
+ * @param lockDir 锁目录
+ * @returns 锁是否足够旧
+ */
 function invalidOwnerIsOld(lockDir: string): boolean {
     try {
         return Date.now() - statSync(lockDir).mtimeMs >= LOCK_OWNER_GRACE_MS;
@@ -53,6 +80,10 @@ function invalidOwnerIsOld(lockDir: string): boolean {
     }
 }
 
+/**
+ * 回收没有存活所有者的目录锁
+ * @param lockDir 锁目录
+ */
 function reclaimStaleLock(lockDir: string): void {
     const observed = readLockOwner(lockDir);
     if (observed ? processIsAlive(observed.pid) : !invalidOwnerIsOld(lockDir)) {
@@ -74,7 +105,13 @@ function reclaimStaleLock(lockDir: string): void {
     rmSync(lockDir, {recursive: true, force: true});
 }
 
-/** 用目录锁串行化一条文件记录的完整读改写事务。 */
+/**
+ * 使用目录锁串行执行文件读改写事务
+ * @param target 事务目标文件
+ * @param label 超时错误标签
+ * @param action 锁内执行的操作
+ * @returns 操作返回值
+ */
 export function withFileLock<T>(target: string, label: string, action: () => T): T {
     const lockDir = `${target}.lock`;
     const token = `${process.pid}-${randomUUID()}`;
@@ -113,7 +150,11 @@ export function withFileLock<T>(target: string, label: string, action: () => T):
     }
 }
 
-/** 用每次唯一的临时路径一次性替换目标文件。 */
+/**
+ * 使用唯一临时路径原子替换目标文件
+ * @param target 目标文件路径
+ * @param content 文件内容
+ */
 export function writeFileAtomic(target: string, content: string): void {
     const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
     try {

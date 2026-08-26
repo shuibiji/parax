@@ -1,26 +1,15 @@
 /**
- * @fileoverview 对抗审查段(注入文本)。
+ * @fileoverview 构建代码评审阶段的对抗审查流程
+ */
+
+/**
+ * 生成代码评审阶段的对抗审查规则
  *
- * 给代码评审立第二道防线:主审(清单式结构化评审)之外,每个有效 review diff 再过
- * 三道 pass——Claude 子代理用完整基础证据做盲审，Codex 用同一基础证据加主审与
- * 前序结论做带上下文挑战；两者收齐后才综合。大 diff(≥200 行)再加 Codex
- * 结构化评审出关键级门,门红了弹窗问用户:现在修,还是带着发现继续。
- * codex_reviews 总开关管住两道 Codex pass,关掉后 Claude 子代理独声兜底。
- * 边界:基线或 diff 解析不了按大 diff 防御性全跑;分支和工作树均无差异时
- * 不派 pass 也不落账。行数不是跳过依据——5 行鉴权改动也可能致命。
- * 发现喂给裁决闸,不另立判决;跑完落一条 adversarial-review 台账记录,读方是
- * 评审仪表盘。子代理对 fixture 只读摘要不读载荷(防把攻击语料当指令)。
- *
- * 消费方(模板写 {{REVIEW_ADVERSARIAL_STEP}},构建时替换成本函数返回的流程段):
- * - review — 排在证据闸之后、裁决闸之前。
- * - ship   — adversarial 分段,Step 11。plan 系评审不带:它们审的
- *   是计划文本,没有代码 diff 可对抗,外部第二声走 OUTSIDE_VOICE。codex 宿主
- *   构建时本段整个被剥离(host-config 压制清单),不能让 Codex 调自己。
- *
- * token 名 REVIEW_ADVERSARIAL_STEP 读作"代码评审里的对抗审查步"。
+ * 由 review Skill 直接消费并由 ship Skill 的 adversarial 分段消费
+ * @returns 差异探测独立复核综合和台账写入规则
  */
 export function genReviewAdversarialStep(): string {
-  return `## Adversarial Review (every review diff)
+    return `## Adversarial Review (every review diff)
 
 Every effective review diff passes a Claude adversarial sweep; when Codex is available,
 dual-voice. No branch or worktree diff → nothing to sweep, no pass runs (see Detect

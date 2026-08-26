@@ -1,11 +1,8 @@
 ---
 name: plan-case
 description: |
-  Write one current BDD/Gherkin development-standard section for the whole
-  requirement, consuming the selected plan body and planning-review substance.
-  The plan remains primary; `## PARAX CASE REPORT` adds product-authored behavior
-  examples for implementation and later review. Re-running replaces that one section.
-  Use when asked to "write test case", "case design", "BDD case".
+  Adds one current BDD/Gherkin behavior contract to the end of an existing Plan.
+  Use after planning; it replaces the prior CASE report and does not create a Plan.
 allowed-tools:
   - Bash
   - Read

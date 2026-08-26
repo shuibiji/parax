@@ -1,27 +1,10 @@
 /**
- * @fileoverview 要求把术语讲人话:专业名词第一次出现时加一句注解。
- *
- * 管的是提问、回话、报发现这些面向用户的输出。三条:专业名词每次调用 skill 时
- * 第一次出现要加一句注解(哪怕这词是用户自己打的);句子短、用主动语态;
- * 拍板一个决定时要写清对用户意味着什么。
- *
- * 名词表(80 来个常见计算机词)直接内联在这个文件里,构建时展开进正文——
- * 不去外部文件读,因为这段本身就要进每个 skill 的开场白。
- *
- * 用户选了省话模式的话,开场白的 bash 块会 echo 一个 terse 标记出来,这整段
- * 就跳过。那个标记只有这一个地方在用:标题里那个从句和最后一条 bullet。
- *
- * 消费方(带交互协议的 10 个 skill):
- * - plan
- * - plan-review
- * - plan-eng-review
- * - plan-case
- * - autoplan
- * - implement
- * - review
- * - codex
- * - codegraph
- * - plan-tune
+ * @fileoverview 构建前言中的用户沟通表达规则
+ */
+
+/**
+ * 生成需要首次解释的术语清单
+ * @returns 逗号分隔的术语清单
  */
 function jargonList(): string {
     return [
@@ -45,6 +28,14 @@ function jargonList(): string {
     ].join(", ");
 }
 
+/**
+ * 生成第二层前言的用户沟通表达规则
+ *
+ * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
+ * plan-review review plan-eng-review design-shotgun codegraph plan-design-review design-html 和
+ * implement Skills 消费
+ * @returns 术语解释表达方式与简略模式规则
+ */
 export function genWritingStyle(): string {
     return `## Writing Style (skip entirely if \`EXPLAIN_LEVEL: terse\` appears in the preamble echo OR the user's current message explicitly requests terse / no-explanations output)
 

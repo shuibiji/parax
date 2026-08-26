@@ -1,25 +1,15 @@
 /**
- * @fileoverview plan.md 长什么样:10 个章节的写作模板,外加评审后来追加的几节。
+ * @fileoverview 构建计划正文和后续附加章节的写作模板
+ */
+
+/**
+ * 生成 Plan 写作阶段的计划章节模板
  *
- * 这 10 节是**给人照着写的模板,不是准入校验**。有内容就写,没内容可以写 "none"
- * 或者干脆省掉。**缺哪一节都不算"计划损坏"**——没有任何地方会按节名逐个检查、
- * 更不会因为缺一节就把计划判废删掉。计划太单薄到看不出需求和方向时,是告诉用户
- * "这计划太薄了,改还是留着",而不是替他删。
- *
- * 计划不是写完就定稿:后面的评审(plan-review / plan-eng-review / autoplan)
- * 发现问题会直接改正文,plan-eng-review 还会追加失败模式和任务清单。评审报告在没有
- * CASE 时位于末尾；有 CASE 时紧挨在它前面。plan-case 把一份当前 BDD 开发标准写进
- * 同一计划末尾，计划正文仍是完整需求。
- *
- * 哪一节给谁读,由读的那一方在自己手册里声明,这里不替别人记账。
- *
- * 模板里写 {{PLAN_SECTIONS}},构建时换成这个函数的返回值。
- *
- * 消费方(1 个):
- * - plan
+ * 由 plan Skill 在创建计划正文时消费
+ * @returns 计划章节说明和写入规则
  */
 export function genPlanSections(): string {
-  return `### Plan Sections
+    return `### Plan Sections
 
 plan.md is the living design doc: /plan writes the initial version,
 and downstream reviews — plan-review, plan-eng-review, autoplan — edit its body directly

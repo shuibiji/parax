@@ -1,10 +1,9 @@
 ---
 name: design-review
 description: |
-  Reviews a running real page through the persistent local browser, captures responsive
-  evidence, optionally fixes confirmed issues with before/after proof, and publishes a
-  finalized Design audit. A Plan and prototype comparison are optional.
-  Use when asked to "review the implemented UI", "audit this running page".
+  Audits a running page at multiple widths, records Browser evidence, and may fix
+  confirmed issues. Use after implementation for before/after proof; review planned
+  UI/UX with plan-design-review instead.
 allowed-tools:
   - Bash
   - Read
@@ -660,6 +659,21 @@ Choose one explicit mode:
 
 Fix mode requires a clean worktree before source edits. Report-only mode never edits source. A mode
 choice never authorizes credentials, secret-bearing URLs, or destructive browser actions.
+
+### Browser capability gate
+
+Before creating a run or audit, and before the first browser command, execute the single Browser
+authority once:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-browser.ts status
+```
+
+Read the JSON field `available`. When it is `true`, continue and do not repeat the probe during the
+same run. When it is `false`, do not call another Browser command, do not install dependencies from
+the Skill, and do not create or finalize a run or audit. Report `BLOCKED` with the returned `reason`,
+tell the user to run `parax setup` and enable Browser automation, then stop. Missing Browser capability
+never changes the status of unrelated ParaX workflows and must not be replaced with ad-hoc Playwright.
 
 Create one audit before browser work. When the selected Plan carries approved mockups, set
 `DESIGN_AUDIT_COMPARE_MOCKUP` to one exact approved run ID as the audit's comparison-required

@@ -1,136 +1,131 @@
 /**
- * @fileoverview 宿主配置的接口与校验器(声明式宿主体系的地基)。
- *
- * 每个受支持的宿主(Claude、Codex,将来更多)在 hosts/*.ts 各有一份带类型的
- * HostConfig。本文件只放两样:接口定义、校验函数。注册与查找在 hosts/index.ts。
- *
- * 架构:
- *   hosts/*.ts  →  hosts/index.ts  →  host-config.ts(本文件)
- *        │                                    │
- *        └── 带类型的配置 ──────────────────→ 消费方:scripts/gen-skill-docs.ts、
- *                                              setup.ts、bin/parax-platform-detect.ts、
- *                                              bin/parax-uninstall.ts、
- *                                              scripts/host-config-export.ts
- *
- * 字段是骨架(加宿主只填表,机器不改);哪些字段今天真有机器在读,见各消费方。
+ * @fileoverview 定义并校验声明式宿主配置
  */
 
+/**
+ * ParaX 支持的单个宿主配置
+ */
 export interface HostConfig {
-    /** 宿主唯一标识(如 'codex')。必须与 hosts/ 下的文件名一致。 */
+    // 宿主唯一标识
     name: string;
-    /** 给人看的名字(界面/日志用,如 'OpenAI Codex CLI')。 */
+    // 面向用户的宿主名称
     displayName: string;
-    /** 探测宿主装没装的命令名(`command -v` 用,如 'codex')。 */
+    // 探测宿主安装状态的命令
     cliCommand: string;
-    /** 命令别名(有的宿主二进制不止一个名字)。 */
+    // 可选命令别名
     cliAliases?: string[];
 
-    // --- 路径配置 ---
-    /** 全局安装根,相对 $HOME(如 '.codex/skills/parax')。 */
+    // 全局安装根目录
     globalRoot: string;
-    /** 项目内安装根,相对仓库根(如 '.agents/skills/parax')。 */
+    // 项目内 Skill 安装根目录
     localSkillRoot: string;
-    /** 本仓库内该宿主产物的生成目录(如 '.agents')。 */
+    // 仓库内宿主产物目录
     hostSubdir: string;
-    /** 是否依赖 $PARAX_ROOT 类环境变量定位运行时资产(非 Claude 宿主为 true)。 */
+    // 是否使用环境变量定位运行时资产
     usesEnvVars: boolean;
 
-    // --- frontmatter 变换 ---
+    // 宿主 frontmatter 变换配置
     frontmatter: {
-        /** 'allowlist':只留 keepFields;'denylist':剥掉 stripFields。 */
+        // 字段保留或剥除模式
         mode: "allowlist" | "denylist";
-        /** 保留字段(allowlist 模式)。 */
+        // 白名单模式保留字段
         keepFields?: string[];
-        /** 剥除字段(denylist 模式)。 */
+        // 黑名单模式剥除字段
         stripFields?: string[];
-        /** description 字段的最大字符数;null = 不限。 */
+        // 描述字段最大字符数
         descriptionLimit?: number | null;
-        /** 超限时的处置。默认 'error'。 */
+        // 描述超限处理方式
         descriptionLimitBehavior?: "error" | "truncate" | "warn";
-        /** 额外注入的 frontmatter 字段(宿主级)。 */
+        // 额外注入字段
         extraFields?: Record<string, unknown>;
-        /** 字段名映射(模板字段名 → 该宿主字段名)。 */
+        // 模板字段到宿主字段的映射
         renameFields?: Record<string, string>;
-        /** 按模板 frontmatter 值条件加字段。 */
-        conditionalFields?: Array<{ if: Record<string, unknown>; add: Record<string, unknown> }>;
+        // 按 frontmatter 值注入字段的规则
+        conditionalFields?: Array<{if: Record<string, unknown>; add: Record<string, unknown>}>;
     };
 
-    // --- 生成 ---
+    // 宿主产物生成配置
     generation: {
-        /** 是否生成伴生元数据文件(如 Codex 的 openai.yaml)。 */
+        // 是否生成伴生元数据文件
         generateMetadata: boolean;
-        /** 元数据文件格式(如 'openai.yaml')。 */
+        // 元数据文件格式
         metadataFormat?: string | null;
-        /** 不给这个宿主生成的技能目录(denylist)。 */
+        // 不生成的 Skill 目录
         skipSkills?: string[];
-        /** 只给这个宿主生成的技能目录(allowlist;并集逻辑:include 减 skip)。 */
+        // 只生成的 Skill 目录
         includeSkills?: string[];
     };
 
-    // --- 内容改写 ---
-    /** 渲染后按字面替换的路径(顺序执行,replaceAll)。 */
-    pathRewrites: Array<{ from: string; to: string }>;
-    /** 工具名替换。 */
+    // 渲染后按顺序执行的路径替换
+    pathRewrites: Array<{from: string; to: string}>;
+    // 工具名称替换
     toolRewrites?: Record<string, string>;
-    /** 这个宿主要清空的解析器名(RESOLVERS 注册表里的占位符名)。 */
+    // 需要清空的动态构建占位符
     suppressedResolvers?: string[];
 
-    // --- 运行时资产 ---
+    // 运行时资产配置
     runtimeRoot: {
-        /** 全局安装时要链接进宿主根的目录/文件(显式名单,不用 glob)。 */
+        // 全局运行时链接资产
         globalSymlinks: string[];
-        /** 目录 → 显式文件名单(只链个别文件时用)。 */
+        // 目录对应的显式文件清单
         globalFiles?: Record<string, string[]>;
     };
-    /** 项目内伴生目录(如 Codex 读 .agents/skills/parax)。 */
+    // 项目内伴生资产目录
     sidecar?: {
-        /** 伴生路径,相对仓库根。 */
+        // 仓库相对路径
         path: string;
-        /** 要链进伴生目录的资产(与全局名单可不同)。 */
+        // 伴生目录链接资产
         symlinks: string[];
     };
 
-    // --- 安装行为 ---
+    // 宿主安装行为
     install: {
-        /** 技能名是否加 parax- 前缀。 */
+        // Skill 名称是否添加 parax 前缀
         prefixable: boolean;
-        /** 链接方式:'real-dir-symlink' = 真目录里放 SKILL.md 链接;'symlink-generated' = 整目录链接生成物。 */
+        // Skill 目录链接方式
         linkingStrategy: "real-dir-symlink" | "symlink-generated";
     };
 
-    // --- 宿主级行为配置 ---
-    /** git 提交合著者签名行。 */
+    // Git 提交合著者签名行
     coAuthorTrailer?: string;
-    /** 防串台边界提示词(跨模型调用时喂给对方)。 */
+    // 跨模型调用的边界提示
     boundaryInstruction?: string;
-    /** 经验库形态:'full' = 跨项目检索,'basic' = 单项目。 */
+    // 经验库功能级别
     learningsMode?: "full" | "basic";
-    /** 随生成技能一起拷贝的静态文件(目标相对路径 → 源相对路径)。 */
+    // 随宿主产物复制的静态文件
     staticFiles?: Record<string, string>;
-    /** 复杂变换的宿主适配器模块路径(声明位,按需实现)。 */
+    // 可选宿主适配器模块路径
     adapter?: string;
 }
 
-// --- 校验 ---
-
+// 宿主名称格式
 const NAME_REGEX = /^[a-z][a-z0-9-]*$/;
+
+// 宿主路径字段格式
 const PATH_REGEX = /^[a-zA-Z0-9_.\/${}~-]+$/;
+
+// 宿主命令格式
 const CLI_REGEX = /^[a-z][a-z0-9_-]*$/;
 
 /**
- * 路径遍历防护:hostSubdir/globalRoot/localSkillRoot 都会拼进 symlink/write/rmSync
- * 的目标(setup/build/uninstall)。字符集正则放行 . 和 ..,不足以防"删到仓库外"或
- * "删源目录"——这里额外要求:非空、无 . 或 .. 段、不以 / 打头。命中返回错误串,否则 null。
+ * 检查宿主路径字段是否可能逃出目标目录
+ * @param field 字段名称
+ * @param value 字段值
+ * @returns 路径错误或空值
  */
 function pathTraversalError(field: string, value: string): string | null {
-    const segs = value.split("/");
-    if (!value || segs.includes("..") || segs.includes(".") || value.startsWith("/")) {
+    const segments = value.split("/");
+    if (!value || segments.includes("..") || segments.includes(".") || value.startsWith("/")) {
         return `${field} '${value}' must be a non-empty repo-relative path without '.'/'..' segments or a leading '/'`;
     }
     return null;
 }
 
-/** 单份配置的字段合法性(报错清单;空数组 = 合法)。 */
+/**
+ * 校验单个宿主配置
+ * @param config 宿主配置
+ * @returns 字段错误列表
+ */
 export function validateHostConfig(config: HostConfig): string[] {
     const errors: string[] = [];
 
@@ -148,8 +143,12 @@ export function validateHostConfig(config: HostConfig): string[] {
             errors.push(`cliAlias '${alias}' contains invalid characters`);
         }
     }
-    // 三个路径字段:先字符集,再遍历防护(两道都过才合法)。
-    for (const [field, value] of [["globalRoot", config.globalRoot], ["localSkillRoot", config.localSkillRoot], ["hostSubdir", config.hostSubdir]] as const) {
+    // 路径字段同时接受字符集和目录遍历校验
+    for (const [field, value] of [
+        ["globalRoot", config.globalRoot],
+        ["localSkillRoot", config.localSkillRoot],
+        ["hostSubdir", config.hostSubdir],
+    ] as const) {
         if (!PATH_REGEX.test(value)) {
             errors.push(`${field} '${value}' contains invalid characters`);
         }
@@ -158,22 +157,22 @@ export function validateHostConfig(config: HostConfig): string[] {
             errors.push(traversal);
         }
     }
-    // 运行时资产名单也拼进 symlink 源/目标(setup 建运行时根),同样防遍历。
+    // 运行时链接资产同样限制在相对路径内
     for (const asset of config.runtimeRoot.globalSymlinks) {
-        const err = pathTraversalError("runtimeRoot.globalSymlinks entry", asset);
-        if (err) {
-            errors.push(err);
+        const error = pathTraversalError("runtimeRoot.globalSymlinks entry", asset);
+        if (error) {
+            errors.push(error);
         }
     }
-    for (const [dir, files] of Object.entries(config.runtimeRoot.globalFiles ?? {})) {
-        const dirErr = pathTraversalError("runtimeRoot.globalFiles dir", dir);
-        if (dirErr) {
-            errors.push(dirErr);
+    for (const [directory, files] of Object.entries(config.runtimeRoot.globalFiles ?? {})) {
+        const directoryError = pathTraversalError("runtimeRoot.globalFiles dir", directory);
+        if (directoryError) {
+            errors.push(directoryError);
         }
-        for (const f of files) {
-            const fErr = pathTraversalError("runtimeRoot.globalFiles file", f);
-            if (fErr) {
-                errors.push(fErr);
+        for (const file of files) {
+            const fileError = pathTraversalError("runtimeRoot.globalFiles file", file);
+            if (fileError) {
+                errors.push(fileError);
             }
         }
     }
@@ -187,12 +186,16 @@ export function validateHostConfig(config: HostConfig): string[] {
     return errors;
 }
 
-/** 全体配置的交叉校验:字段合法 + name/hostSubdir/globalRoot 三键唯一。 */
+/**
+ * 校验全部宿主配置及唯一字段
+ * @param configs 宿主配置列表
+ * @returns 字段和唯一性错误列表
+ */
 export function validateAllConfigs(configs: HostConfig[]): string[] {
     const errors: string[] = [];
 
     for (const config of configs) {
-        errors.push(...validateHostConfig(config).map((e) => `[${config.name}] ${e}`));
+        errors.push(...validateHostConfig(config).map((error) => `[${config.name}] ${error}`));
     }
 
     const seen: Record<"name" | "hostSubdir" | "globalRoot", Map<string, string>> = {
@@ -202,12 +205,12 @@ export function validateAllConfigs(configs: HostConfig[]): string[] {
     };
     for (const config of configs) {
         for (const key of ["name", "hostSubdir", "globalRoot"] as const) {
-            const val = config[key];
-            const prior = seen[key].get(val);
+            const value = config[key];
+            const prior = seen[key].get(value);
             if (prior) {
-                errors.push(`Duplicate ${key} '${val}' (${config.name} and ${prior})`);
+                errors.push(`Duplicate ${key} '${value}' (${config.name} and ${prior})`);
             }
-            seen[key].set(val, config.name);
+            seen[key].set(value, config.name);
         }
     }
 

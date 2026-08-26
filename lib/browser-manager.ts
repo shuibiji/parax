@@ -1,3 +1,7 @@
+/**
+ * @fileoverview 管理浏览器生命周期、页面状态与受控命令执行。
+ */
+
 import {chmodSync, mkdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
 import {basename, dirname, join, resolve} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -44,6 +48,7 @@ import {
     type BrowserXvfbHandle,
 } from "./browser-xvfb.ts";
 
+// 浏览器管理器的启动配置与路径边界。
 export interface BrowserManagerOptions {
     slug: string;
     paths: BrowserPaths;
@@ -54,24 +59,30 @@ export interface BrowserManagerOptions {
     viewport?: {width: number; height: number};
 }
 
+// 页面快照中可复用的元素引用。
 type ElementRef = {
     generation: number;
     pageId: string;
     locator: Locator;
 };
 
+// 下一次浏览器对话框的处理动作。
 type DialogAction = {action: "accept" | "dismiss"; value?: string};
+// 最近一次浏览器对话框的处理记录。
 type DialogRecord = {type: string; message: string; action: "accepted" | "dismissed" | "dismissed-default"};
+// 页面在人机交接期间需要保留的状态。
 type HandoffPageState = {
     url: string;
     active: boolean;
     localStorage: Record<string, string>;
     sessionStorage: Record<string, string>;
 };
+// 人机交接期间需要保留的浏览器状态。
 type HandoffState = {
     cookies: Awaited<ReturnType<BrowserContext["cookies"]>>;
     pages: HandoffPageState[];
 };
+// 截图缩放前后的尺寸信息。
 type ScreenshotSize = {
     resized: boolean;
     width: number;
@@ -80,43 +91,77 @@ type ScreenshotSize = {
     originalHeight: number;
 };
 
+// 控制台和网络记录各自保留的最大条目数。
 const MAX_BUFFER_ENTRIES = 500;
+// 快照中不经过页面内容包装的可信字段。
 const TRUSTED_SNAPSHOT_FIELDS = new Set(["ref"]);
+// 需要从 URL 查询参数和片段中脱敏的键名。
 const SENSITIVE_QUERY_KEY = /auth|code|credential|key|password|secret|session|signature|token/i;
 
+/**
+ * 脱敏普通文本中的凭据与敏感字段
+ *
+ * @param value 待脱敏的文本。
+ * @returns 隐去敏感值后的文本。
+ */
 function redactText(value: string): string {
     return value
         .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [REDACTED]")
         .replace(/((?:authorization|cookie|password|secret|token|api[_-]?key)\s*[=:]\s*)[^\s,;]+/gi, "$1[REDACTED]");
 }
 
+/**
+ * 脱敏 URL 中的身份信息、敏感参数与片段
+ *
+ * @param value 待脱敏的 URL 文本。
+ * @returns 可安全记录的 URL 文本。
+ */
 function redactUrl(value: string): string {
     try {
         const url = new URL(value);
-        if (url.username) {url.username = "[REDACTED]";}
-        if (url.password) {url.password = "[REDACTED]";}
+        if (url.username) {
+            url.username = "[REDACTED]";
+        }
+        if (url.password) {
+            url.password = "[REDACTED]";
+        }
         for (const key of [...url.searchParams.keys()]) {
-            if (SENSITIVE_QUERY_KEY.test(key)) {url.searchParams.set(key, "[REDACTED]");}
+            if (SENSITIVE_QUERY_KEY.test(key)) {
+                url.searchParams.set(key, "[REDACTED]");
+            }
         }
         const fragment = new URLSearchParams(url.hash.replace(/^#/, ""));
         let changedFragment = false;
         for (const key of [...fragment.keys()]) {
-            if (!SENSITIVE_QUERY_KEY.test(key)) {continue;}
+            if (!SENSITIVE_QUERY_KEY.test(key)) {
+                continue;
+            }
             fragment.set(key, "[REDACTED]");
             changedFragment = true;
         }
-        if (changedFragment) {url.hash = fragment.toString();}
+        if (changedFragment) {
+            url.hash = fragment.toString();
+        }
         return url.href;
     } catch {
         return redactText(value);
     }
 }
 
+/**
+ * 向有界列表追加一项并移除最旧的溢出项
+ *
+ * @param values 待更新的列表。
+ * @param value 要追加的值。
+ */
 function boundedPush<T>(values: T[], value: T): void {
     values.push(value);
-    if (values.length > MAX_BUFFER_ENTRIES) {values.splice(0, values.length - MAX_BUFFER_ENTRIES);}
+    if (values.length > MAX_BUFFER_ENTRIES) {
+        values.splice(0, values.length - MAX_BUFFER_ENTRIES);
+    }
 }
 
+// 负责浏览器实例、页面状态与受控命令执行。
 export class BrowserManager {
     private context: BrowserContext | null = null;
     private connectedBrowser: Browser | null = null;
@@ -140,16 +185,32 @@ export class BrowserManager {
     private handoffActive = false;
     private headed = false;
 
+    /**
+     * 创建浏览器管理器并校验允许访问的目录边界
+     *
+     * @param options 浏览器启动配置、状态路径与文件访问边界。
+     */
     constructor(private readonly options: BrowserManagerOptions) {
-        if (options.allowedDirectories.length === 0) {throw new Error("At least one allowed browser directory is required");}
+        if (options.allowedDirectories.length === 0) {
+            throw new Error("At least one allowed browser directory is required");
+        }
     }
 
+    /**
+     * 获取配置锁并启动浏览器上下文
+     *
+     * @returns 浏览器完成启动后的异步结果。
+     */
     async start(): Promise<void> {
-        if (this.context) {return;}
+        if (this.context) {
+            return;
+        }
         mkdirSync(this.options.paths.profileDir, {recursive: true, mode: 0o700});
         chmodSync(this.options.paths.profileDir, 0o700);
         this.profileLock = acquireBrowserProfileLock(this.options.paths.profileLockFile);
-        if (!this.profileLock) {throw new Error("Browser profile is locked by another live process");}
+        if (!this.profileLock) {
+            throw new Error("Browser profile is locked by another live process");
+        }
         try {
             cleanBrowserSingletonLocks(this.options.paths.profileDir);
             await this.launch();
@@ -162,8 +223,13 @@ export class BrowserManager {
         }
     }
 
+    /**
+     * 清理意外断开后的运行时状态
+     */
     private markDisconnected(): void {
-        if (this.stopping) {return;}
+        if (this.stopping) {
+            return;
+        }
         this.context = null;
         this.connectedBrowser = null;
         this.pages.clear();
@@ -175,6 +241,12 @@ export class BrowserManager {
         this.xvfb = null;
     }
 
+    /**
+     * 启动持久化或外部 CDP 浏览器上下文并接管已有页面
+     *
+     * @param headless 是否使用无头模式。
+     * @returns 浏览器上下文和初始页面就绪后的异步结果。
+     */
     private async launch(headless = this.options.headless !== false): Promise<void> {
         this.pages.clear();
         this.generations.clear();
@@ -213,8 +285,12 @@ export class BrowserManager {
         }
 
         const existing = this.context.pages();
-        for (const page of existing) {this.trackPage(page);}
-        if (this.pages.size === 0) {this.trackPage(await this.context.newPage());}
+        for (const page of existing) {
+            this.trackPage(page);
+        }
+        if (this.pages.size === 0) {
+            this.trackPage(await this.context.newPage());
+        }
         this.context.on("page", (page) => {
             if (![...this.pages.values()].includes(page)) {
                 this.activeId = this.trackPage(page);
@@ -223,13 +299,24 @@ export class BrowserManager {
         this.headed = !headless;
     }
 
+    /**
+     * 将页面登记到管理器并绑定导航、日志和对话框事件
+     *
+     * @param page 待跟踪的 Playwright 页面。
+     * @param requestedId 可选的固定标签页标识。
+     * @returns 页面在管理器中的标签页标识。
+     */
     private trackPage(page: Page, requestedId?: string): string {
         for (const [id, current] of this.pages) {
-            if (current === page) {return id;}
+            if (current === page) {
+                return id;
+            }
         }
         const id = requestedId ?? this.newTabId();
         const numeric = /^tab-(\d+)$/.exec(id)?.[1];
-        if (numeric) {this.nextTab = Math.max(this.nextTab, Number(numeric) + 1);}
+        if (numeric) {
+            this.nextTab = Math.max(this.nextTab, Number(numeric) + 1);
+        }
         this.pages.set(id, page);
         this.generations.set(id, 0);
         this.activeId ??= id;
@@ -260,9 +347,16 @@ export class BrowserManager {
         return id;
     }
 
+    /**
+     * 移除已关闭页面并在必要时创建新的活动页
+     *
+     * @returns 页面集合完成整理后的异步结果。
+     */
     private async pruneClosedPages(): Promise<void> {
         for (const [id, page] of [...this.pages]) {
-            if (!page.isClosed()) {continue;}
+            if (!page.isClosed()) {
+                continue;
+            }
             this.removePage(id, page);
         }
         if (this.pages.size === 0 && this.context) {
@@ -270,19 +364,42 @@ export class BrowserManager {
         }
     }
 
+    /**
+     * 从管理器移除指定页面及其元素引用
+     *
+     * @param id 标签页标识。
+     * @param page 预期移除的页面实例。
+     */
     private removePage(id: string, page: Page): void {
-        if (this.pages.get(id) !== page) {return;}
+        if (this.pages.get(id) !== page) {
+            return;
+        }
         this.pages.delete(id);
         this.generations.delete(id);
         this.invalidateRefs(id);
-        if (this.activeId === id) {this.activeId = this.pages.keys().next().value ?? null;}
+        if (this.activeId === id) {
+            this.activeId = this.pages.keys().next().value ?? null;
+        }
     }
 
+    /**
+     * 分配尚未使用的标签页标识
+     *
+     * @returns 新的标签页标识。
+     */
     private newTabId(): string {
-        while (this.pages.has(`tab-${this.nextTab}`)) {this.nextTab++;}
+        while (this.pages.has(`tab-${this.nextTab}`)) {
+            this.nextTab++;
+        }
         return `tab-${this.nextTab++}`;
     }
 
+    /**
+     * 按预设动作处理浏览器对话框并记录结果
+     *
+     * @param dialog Playwright 对话框实例。
+     * @returns 对话框完成处理后的异步结果。
+     */
     private async handleDialog(dialog: Dialog): Promise<void> {
         const action = this.nextDialogAction;
         this.nextDialogAction = null;
@@ -304,27 +421,55 @@ export class BrowserManager {
         });
     }
 
+    /**
+     * 返回当前活动页，缺失或关闭时拒绝执行命令
+     *
+     * @returns 当前活动的 Playwright 页面。
+     */
     private page(): Page {
         const page = this.activeId ? this.pages.get(this.activeId) : null;
-        if (!page || page.isClosed()) {throw new Error("No active browser tab");}
+        if (!page || page.isClosed()) {
+            throw new Error("No active browser tab");
+        }
         return page;
     }
 
+    /**
+     * 过滤页面内容并包裹不可信来源标记
+     *
+     * @param content 页面返回的原始内容。
+     * @param command 产生该内容的浏览器命令。
+     * @returns 经过安全处理的页面内容。
+     */
     private secureContent(content: string, command: string): string {
         const filtered = runBrowserContentFilters(content, this.page().url(), command);
-        if (filtered.blocked) {throw new Error(filtered.message ?? "Browser content was blocked");}
+        if (filtered.blocked) {
+            throw new Error(filtered.message ?? "Browser content was blocked");
+        }
         const marked = command === "text" ? datamarkBrowserContent(content) : content;
         return wrapUntrustedPageContent(marked, command, filtered.warnings);
     }
 
+    /**
+     * 递归处理记录中的页面文本，同时保留指定可信字段
+     *
+     * @param value 待处理的记录。
+     * @param command 产生记录的浏览器命令。
+     * @param trustedKeys 无需包装的可信字段名。
+     * @returns 递归完成安全处理的新记录。
+     */
     private secureRecordValues(
         value: Record<string, unknown>,
         command: string,
         trustedKeys: ReadonlySet<string> = new Set(),
     ): Record<string, unknown> {
         return Object.fromEntries(Object.entries(value).map(([key, item]) => {
-            if (trustedKeys.has(key)) {return [key, item];}
-            if (typeof item === "string") {return [key, this.secureContent(item, command)];}
+            if (trustedKeys.has(key)) {
+                return [key, item];
+            }
+            if (typeof item === "string") {
+                return [key, this.secureContent(item, command)];
+            }
             if (Array.isArray(item)) {
                 return [key, item.map((entry) => typeof entry === "object" && entry !== null
                     ? this.secureRecordValues(entry as Record<string, unknown>, command, trustedKeys)
@@ -337,16 +482,33 @@ export class BrowserManager {
         }));
     }
 
+    /**
+     * 递增页面世代并移除该页的旧元素引用
+     *
+     * @param pageId 标签页标识。
+     */
     private invalidateRefs(pageId: string): void {
         this.generations.set(pageId, (this.generations.get(pageId) ?? 0) + 1);
         for (const [ref, value] of this.refs) {
-            if (value.pageId === pageId) {this.refs.delete(ref);}
+            if (value.pageId === pageId) {
+                this.refs.delete(ref);
+            }
         }
     }
 
+    /**
+     * 将选择器或快照引用解析为当前页面定位器
+     *
+     * @param input 选择器文本或元素引用。
+     * @returns 当前页面上的 Playwright 定位器。
+     */
     private target(input: unknown): Locator {
-        if (typeof input !== "string" || !input) {throw new Error("Element target is required");}
-        if (!input.startsWith("@")) {return this.page().locator(input);}
+        if (typeof input !== "string" || !input) {
+            throw new Error("Element target is required");
+        }
+        if (!input.startsWith("@")) {
+            return this.page().locator(input);
+        }
         const value = this.refs.get(input);
         if (!value || value.pageId !== this.activeId
             || value.generation !== this.generations.get(value.pageId)) {
@@ -355,9 +517,18 @@ export class BrowserManager {
         return value.locator;
     }
 
+    /**
+     * 确保浏览器上下文可用，并在断开后执行一次恢复
+     *
+     * @returns 浏览器上下文可用后的异步结果。
+     */
     private async ensureContext(): Promise<void> {
-        if (this.context) {return;}
-        if (this.recovering) {throw new Error("Browser recovery is already in progress");}
+        if (this.context) {
+            return;
+        }
+        if (this.recovering) {
+            throw new Error("Browser recovery is already in progress");
+        }
         this.recovering = true;
         try {
             await this.launch();
@@ -366,6 +537,11 @@ export class BrowserManager {
         }
     }
 
+    /**
+     * 捕获当前页面、存储和 Cookie 以供人机交接恢复
+     *
+     * @returns 可恢复的浏览器交接状态。
+     */
     private async captureHandoffState(): Promise<HandoffState> {
         const pages: HandoffPageState[] = [];
         for (const [id, page] of this.pages) {
@@ -388,9 +564,17 @@ export class BrowserManager {
         return {cookies: await this.context!.cookies(), pages};
     }
 
+    /**
+     * 在新浏览器上下文中恢复交接前的页面与存储状态
+     *
+     * @param state 先前捕获的浏览器交接状态。
+     * @returns 页面和会话状态恢复完成后的异步结果。
+     */
     private async restoreHandoffState(state: HandoffState): Promise<void> {
         await this.context!.addCookies(state.cookies);
-        for (const page of this.context!.pages()) {await page.close().catch(() => undefined);}
+        for (const page of this.context!.pages()) {
+            await page.close().catch(() => undefined);
+        }
         this.pages.clear();
         this.generations.clear();
         this.refs.clear();
@@ -401,18 +585,34 @@ export class BrowserManager {
             if (saved.url && saved.url !== "about:blank") {
                 await page.goto(await validateBrowserNavigationUrl(saved.url), {waitUntil: "domcontentloaded"});
                 await page.evaluate(({localValues, sessionValues}) => {
-                    for (const [key, value] of Object.entries(localValues)) {localStorage.setItem(key, value);}
-                    for (const [key, value] of Object.entries(sessionValues)) {sessionStorage.setItem(key, value);}
+                    for (const [key, value] of Object.entries(localValues)) {
+                        localStorage.setItem(key, value);
+                    }
+                    for (const [key, value] of Object.entries(sessionValues)) {
+                        sessionStorage.setItem(key, value);
+                    }
                 }, {localValues: saved.localStorage, sessionValues: saved.sessionStorage});
             }
-            if (saved.active) {this.activeId = id;}
+            if (saved.active) {
+                this.activeId = id;
+            }
         }
-        if (this.pages.size === 0) {this.activeId = this.trackPage(await this.context!.newPage());}
+        if (this.pages.size === 0) {
+            this.activeId = this.trackPage(await this.context!.newPage());
+        }
         await this.page().bringToFront();
     }
 
+    /**
+     * 将无头上下文切换为可见浏览器，供用户接管当前页面
+     *
+     * @param message 可选的人机交接提示。
+     * @returns 当前交接状态和页面地址。
+     */
     private async handoff(message?: string): Promise<Record<string, unknown>> {
-        if (this.options.cdpEndpoint) {throw new Error("Browser handoff is unavailable for an external CDP connection");}
+        if (this.options.cdpEndpoint) {
+            throw new Error("Browser handoff is unavailable for an external CDP connection");
+        }
         if (this.handoffActive) {
             return {status: "waiting", url: this.page().url(), ...(message ? {message} : {})};
         }
@@ -426,7 +626,9 @@ export class BrowserManager {
             await this.restoreHandoffState(state);
         } catch (error) {
             const failedContext = this.context as BrowserContext | null;
-            if (failedContext) {await failedContext.close().catch(() => undefined);}
+            if (failedContext) {
+                await failedContext.close().catch(() => undefined);
+            }
             this.context = null;
             this.connectedBrowser = null;
             this.xvfb?.close();
@@ -440,12 +642,25 @@ export class BrowserManager {
         return {status: "waiting", url: this.page().url(), ...(message ? {message} : {})};
     }
 
+    /**
+     * 结束人机交接并返回当前页面快照
+     *
+     * @returns 恢复后的状态、页面地址与快照。
+     */
     private async resume(): Promise<Record<string, unknown>> {
-        if (!this.handoffActive) {throw new Error("Browser handoff is not active");}
+        if (!this.handoffActive) {
+            throw new Error("Browser handoff is not active");
+        }
         this.handoffActive = false;
         return {status: "resumed", url: this.page().url(), snapshot: await this.snapshot()};
     }
 
+    /**
+     * 在浏览器上下文中执行一个已解析或原始的受控命令
+     *
+     * @param raw 浏览器命令请求。
+     * @returns 命令产生的结构化结果。
+     */
     async execute(raw: BrowserRequest): Promise<unknown> {
         const request = parseBrowserRequest(raw);
         const startedAt = Date.now();
@@ -475,6 +690,12 @@ export class BrowserManager {
         }
     }
 
+    /**
+     * 在已就绪的上下文中分派具体浏览器命令
+     *
+     * @param request 已完成校验的浏览器请求。
+     * @returns 对应命令的结构化结果。
+     */
     private async executeReady(request: BrowserRequest): Promise<unknown> {
         const page = this.page();
         switch (request.command) {
@@ -495,7 +716,9 @@ export class BrowserManager {
                 return {url: page.url()};
             case "load-html": {
                 const path = validateBrowserPath(request.path as string, this.options.allowedDirectories, {mustExist: true});
-                if (statSync(path).size > MAX_HTML_BYTES) {throw new Error("HTML file exceeds the size limit");}
+                if (statSync(path).size > MAX_HTML_BYTES) {
+                    throw new Error("HTML file exceeds the size limit");
+                }
                 await page.goto(pathToFileURL(path).href, {waitUntil: "load"});
                 return {url: page.url()};
             }
@@ -580,19 +803,25 @@ export class BrowserManager {
                 return {waitedMs: request.ms ?? 1000};
             case "console": {
                 const entries = this.consoleEntries.map((entry) => {
-                    if (typeof entry !== "object" || entry === null) {return entry;}
+                    if (typeof entry !== "object" || entry === null) {
+                        return entry;
+                    }
                     const record = entry as Record<string, unknown>;
                     return {
                         ...record,
                         ...(typeof record.text === "string" ? {text: this.secureContent(record.text, "console")} : {}),
                     };
                 });
-                if (request.clear === true) {this.consoleEntries.length = 0;}
+                if (request.clear === true) {
+                    this.consoleEntries.length = 0;
+                }
                 return {entries};
             }
             case "network": {
                 const entries = this.networkEntries.map((entry) => {
-                    if (typeof entry !== "object" || entry === null) {return entry;}
+                    if (typeof entry !== "object" || entry === null) {
+                        return entry;
+                    }
                     const record = entry as Record<string, unknown>;
                     return {
                         ...record,
@@ -602,7 +831,9 @@ export class BrowserManager {
                             : {}),
                     };
                 });
-                if (request.clear === true) {this.networkEntries.length = 0;}
+                if (request.clear === true) {
+                    this.networkEntries.length = 0;
+                }
                 return {entries};
             }
             case "cookies":
@@ -677,7 +908,9 @@ export class BrowserManager {
             case "tab-select": {
                 const id = request.id as string;
                 const selected = this.pages.get(id);
-                if (!selected) {throw new Error("Unknown tab id");}
+                if (!selected) {
+                    throw new Error("Unknown tab id");
+                }
                 this.activeId = id;
                 await selected.bringToFront();
                 return {id};
@@ -685,15 +918,21 @@ export class BrowserManager {
             case "tab-close": {
                 const id = (request.id as string | undefined) ?? this.activeId;
                 const selected = id ? this.pages.get(id) : null;
-                if (!id || !selected) {throw new Error("Unknown tab id");}
+                if (!id || !selected) {
+                    throw new Error("Unknown tab id");
+                }
                 await selected.close();
                 this.removePage(id, selected);
-                if (this.pages.size === 0) {this.activeId = this.trackPage(await this.context!.newPage());}
+                if (this.pages.size === 0) {
+                    this.activeId = this.trackPage(await this.context!.newPage());
+                }
                 return {closed: id};
             }
             case "cookie": {
                 const current = new URL(page.url());
-                if (!/^https?:$/.test(current.protocol)) {throw new Error("Cookies require an HTTP or HTTPS page");}
+                if (!/^https?:$/.test(current.protocol)) {
+                    throw new Error("Cookies require an HTTP or HTTPS page");
+                }
                 await this.context!.addCookies([{
                     name: request.name as string,
                     value: request.value as string,
@@ -720,7 +959,9 @@ export class BrowserManager {
                 return {userAgent: request.value};
             case "upload": {
                 const path = validateBrowserPath(request.path as string, this.options.allowedDirectories, {mustExist: true});
-                if (statSync(path).size > MAX_UPLOAD_BYTES) {throw new Error("Upload exceeds the size limit");}
+                if (statSync(path).size > MAX_UPLOAD_BYTES) {
+                    throw new Error("Upload exceeds the size limit");
+                }
                 await this.target(request.target).setInputFiles(path);
                 return {uploaded: path};
             }
@@ -747,6 +988,11 @@ export class BrowserManager {
         }
     }
 
+    /**
+     * 采集当前页面的可交互元素并分配世代化引用
+     *
+     * @returns 经过内容安全处理的页面元素列表。
+     */
     private async snapshot(): Promise<{items: Array<Record<string, unknown>>}> {
         const page = this.page();
         await markHiddenBrowserElements(page);
@@ -777,6 +1023,13 @@ export class BrowserManager {
         }
     }
 
+    /**
+     * 将过大 PNG 截图按最长边限制等比缩放
+     *
+     * @param page 用于浏览器内图像重编码的页面。
+     * @param input 原始 PNG 缓冲区。
+     * @returns 缩放后的缓冲区及前后尺寸信息。
+     */
     private async resizeScreenshot(
         page: Page,
         input: Buffer,
@@ -809,7 +1062,9 @@ export class BrowserManager {
             canvas.width = width;
             canvas.height = height;
             const context = canvas.getContext("2d");
-            if (!context) {throw new Error("Canvas 2D context is unavailable");}
+            if (!context) {
+                throw new Error("Canvas 2D context is unavailable");
+            }
             context.drawImage(image, 0, 0, width, height);
             image.close();
             return canvas.toDataURL("image/png").slice("data:image/png;base64,".length);
@@ -820,6 +1075,13 @@ export class BrowserManager {
         };
     }
 
+    /**
+     * 截取当前页面并在路径与大小边界内写入文件
+     *
+     * @param page 要截图的页面。
+     * @param request 包含输出路径和截图选项的浏览器请求。
+     * @returns 输出路径、字节数和实际尺寸。
+     */
     private async screenshot(
         page: Page,
         request: BrowserRequest,
@@ -828,12 +1090,21 @@ export class BrowserManager {
         const clip = request.clip as {x: number; y: number; width: number; height: number} | undefined;
         const original = await page.screenshot({fullPage: request.fullPage === true, clip});
         const {buffer, size} = await this.resizeScreenshot(page, original);
-        if (buffer.byteLength > MAX_SCREENSHOT_BYTES) {throw new Error("Screenshot exceeds the output size limit");}
+        if (buffer.byteLength > MAX_SCREENSHOT_BYTES) {
+            throw new Error("Screenshot exceeds the output size limit");
+        }
         mkdirSync(dirname(path), {recursive: true, mode: 0o700});
         writeFileSync(path, buffer, {mode: 0o600});
         return {path, bytes: buffer.byteLength, ...size};
     }
 
+    /**
+     * 按多个视口宽度采集响应式页面截图
+     *
+     * @param page 要截图的页面。
+     * @param request 包含输出目录和视口列表的浏览器请求。
+     * @returns 各视口截图的路径与字节数。
+     */
     private async responsive(page: Page, request: BrowserRequest): Promise<{captures: Array<{width: number; path: string; bytes: number}>}> {
         const directory = validateBrowserPath(request.path as string, this.options.allowedDirectories);
         mkdirSync(directory, {recursive: true, mode: 0o700});
@@ -845,22 +1116,36 @@ export class BrowserManager {
             for (const width of widths) {
                 await page.setViewportSize({width, height});
                 const image = await page.screenshot();
-                if (image.byteLength > MAX_SCREENSHOT_BYTES) {throw new Error("Responsive screenshot exceeds the output size limit");}
+                if (image.byteLength > MAX_SCREENSHOT_BYTES) {
+                    throw new Error("Responsive screenshot exceeds the output size limit");
+                }
                 const path = join(directory, `${width}.png`);
                 writeFileSync(path, image, {mode: 0o600});
                 captures.push({width, path, bytes: image.byteLength});
             }
         } finally {
-            if (previous) {await page.setViewportSize(previous);}
+            if (previous) {
+                await page.setViewportSize(previous);
+            }
         }
         return {captures};
     }
 
+    /**
+     * 校验并导入与当前页面域名匹配的 Cookie 文件
+     *
+     * @param pathInput Cookie JSON 文件路径。
+     * @returns 成功导入的 Cookie 数量。
+     */
     private async importCookies(pathInput: string): Promise<{imported: number}> {
         const path = validateBrowserPath(pathInput, this.options.allowedDirectories, {mustExist: true});
-        if (statSync(path).size > MAX_UPLOAD_BYTES) {throw new Error("Cookie import exceeds the size limit");}
+        if (statSync(path).size > MAX_UPLOAD_BYTES) {
+            throw new Error("Cookie import exceeds the size limit");
+        }
         const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
-        if (!Array.isArray(parsed)) {throw new Error("Cookie import must be an array of cookies");}
+        if (!Array.isArray(parsed)) {
+            throw new Error("Cookie import must be an array of cookies");
+        }
         const currentUrl = new URL(this.page().url());
         if (!/^https?:$/.test(currentUrl.protocol)) {
             throw new Error("Cookie import requires an HTTP or HTTPS page");
@@ -885,7 +1170,9 @@ export class BrowserManager {
                 suppliedDomain = cookie.domain.replace(/^\./, "").toLowerCase();
             } else if (typeof cookie.url === "string") {
                 const cookieUrl = new URL(cookie.url);
-                if (!/^https?:$/.test(cookieUrl.protocol)) {throw new Error(`Cookie ${index} URL must use HTTP or HTTPS`);}
+                if (!/^https?:$/.test(cookieUrl.protocol)) {
+                    throw new Error(`Cookie ${index} URL must use HTTP or HTTPS`);
+                }
                 suppliedDomain = cookieUrl.hostname.toLowerCase();
                 cookie.domain = suppliedDomain;
                 delete cookie.url;
@@ -900,20 +1187,40 @@ export class BrowserManager {
         return {imported: cookies.length};
     }
 
+    /**
+     * 下载受控 URL 内容并在大小与路径边界内写入文件
+     *
+     * @param urlInput 待下载的 URL。
+     * @param pathInput 输出文件路径。
+     * @returns 输出路径与实际字节数。
+     */
     private async download(urlInput: string, pathInput: string): Promise<{path: string; bytes: number}> {
         const url = await validateBrowserNavigationUrl(urlInput);
         const path = validateBrowserPath(pathInput, this.options.allowedDirectories);
         const response = await this.context!.request.get(url);
-        if (!response.ok()) {throw new Error(`Download failed with HTTP ${response.status()}`);}
+        if (!response.ok()) {
+            throw new Error(`Download failed with HTTP ${response.status()}`);
+        }
         const declared = Number(response.headers()["content-length"] ?? 0);
-        if (declared > MAX_DOWNLOAD_BYTES) {throw new Error("Download exceeds the output size limit");}
+        if (declared > MAX_DOWNLOAD_BYTES) {
+            throw new Error("Download exceeds the output size limit");
+        }
         const bytes = await response.body();
-        if (bytes.byteLength > MAX_DOWNLOAD_BYTES) {throw new Error("Download exceeds the output size limit");}
+        if (bytes.byteLength > MAX_DOWNLOAD_BYTES) {
+            throw new Error("Download exceeds the output size limit");
+        }
         mkdirSync(dirname(path), {recursive: true, mode: 0o700});
         writeFileSync(path, bytes, {mode: 0o600});
         return {path, bytes: bytes.byteLength};
     }
 
+    /**
+     * 等待关闭操作完成，并在配置时限后拒绝等待
+     *
+     * @param operation 正在进行的关闭操作。
+     * @param label 超时错误中使用的操作名称。
+     * @returns 操作完成或超时后的异步结果。
+     */
     private async waitForShutdown(operation: Promise<unknown>, label: string): Promise<void> {
         let timeout: ReturnType<typeof setTimeout> | undefined;
         try {
@@ -927,12 +1234,21 @@ export class BrowserManager {
                 }),
             ]);
         } finally {
-            if (timeout !== undefined) {clearTimeout(timeout);}
+            if (timeout !== undefined) {
+                clearTimeout(timeout);
+            }
         }
     }
 
+    /**
+     * 关闭自有浏览器资源并释放配置锁
+     *
+     * @returns 浏览器停止后的异步结果。
+     */
     async stop(): Promise<void> {
-        if (this.stopping) {return;}
+        if (this.stopping) {
+            return;
+        }
         this.stopping = true;
         let stopped = false;
         try {
@@ -940,7 +1256,9 @@ export class BrowserManager {
                 try {
                     await this.waitForShutdown(this.context.close(), "browser context shutdown");
                 } catch (contextError) {
-                    if (!this.connectedBrowser) {throw contextError;}
+                    if (!this.connectedBrowser) {
+                        throw contextError;
+                    }
                     await this.waitForShutdown(
                         this.connectedBrowser.close(),
                         "browser process shutdown",
@@ -967,6 +1285,11 @@ export class BrowserManager {
         }
     }
 
+    /**
+     * 判断当前是否仍有浏览器命令在执行
+     *
+     * @returns 是否存在活动命令。
+     */
     isActive(): boolean {
         return this.activeCommands > 0;
     }

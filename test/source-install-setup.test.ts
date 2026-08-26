@@ -8,13 +8,15 @@ import {
     chmodSync,
     copyFileSync,
     existsSync,
+    mkdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
     symlinkSync,
+    writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, dirname, join} from "node:path";
 import {chromium} from "playwright";
 
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
@@ -71,8 +73,15 @@ function realGit(...args: string[]): string {
 beforeAll(() => {
     sandbox = mkdtempSync(join(tmpdir(), "parax-source-install-"));
     source = join(sandbox, "source");
+    const fakeBin = join(sandbox, "fake-bin");
+    mkdirSync(fakeBin, {recursive: true});
+    const fakeCodex = join(fakeBin, "codex");
+    writeFileSync(fakeCodex, "#!/bin/sh\nprintf 'codex-cli 0.130.0\\n'\n");
+    chmodSync(fakeCodex, 0o755);
     env = lifecycleEnvironment(sandbox, {
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+        CODEX_API_KEY: "test-only-key",
+        PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
     });
     beforeHead = realGit("rev-parse", "HEAD");
     beforeRefs = realGit("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
@@ -85,18 +94,33 @@ beforeAll(() => {
     }
     for (const relative of [
         "setup",
+        "setup.ps1",
         "setup.ts",
         "bin/parax.ts",
+        "bin/parax-config.ts",
         "bin/parax-doctor.ts",
+        "hosts/claude.ts",
+        "hosts/codex.ts",
+        "lib/browser-setup.ts",
+        "lib/codegraph-setup.ts",
+        "lib/codex-setup.ts",
         "lib/interactive-prompts.ts",
         "lib/runtime-ownership.ts",
+        "lib/setup-command.ts",
+        "lib/setup-plan.ts",
+        "lib/setup-tui.ts",
+        "lib/ui-locale.ts",
+        "locales/en.json",
+        "locales/zh-CN.json",
     ]) {
-        copyFileSync(join(ROOT, relative), join(source, relative));
+        const target = join(source, relative);
+        mkdirSync(dirname(target), {recursive: true});
+        copyFileSync(join(ROOT, relative), target);
     }
     chmodSync(join(source, "setup"), 0o755);
     symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"));
 
-    setupResult = run([join(source, "setup"), "--host", "both", "--quiet"], source);
+    setupResult = run([join(source, "setup"), "--host", "both", "--default", "--quiet"], source);
     if (setupResult.exitCode === 0) {
         repairResult = run([join(source, "setup"), "--repair", "--quiet"], source);
     }

@@ -1,33 +1,8 @@
 /**
- * @fileoverview 第一次在某个项目里跑时,提议往它的 CLAUDE.md 写一段路由规则。
- *
- * 路由规则就是几行对照表:用户说"做个计划"就去调 /parax-plan,说"评审"就调
- * /parax-review。写进项目的 CLAUDE.md 之后,以后用户不用记 skill 名字,说人话
- * 就能被路由到对应的 skill。
- *
- * 已经写过了、或者用户拒绝过 → 整段静默跳过,不啰嗦。无人值守的会话也跳过。
- *
- * 拒绝是记在**全局**配置里的(不是按项目记):拒一次,所有项目都不再问。
- * 想恢复询问就把那个配置键设回 false。
- *
- * 消费方(带交互协议的 10 个 skill):
- * - plan
- * - plan-review
- * - plan-eng-review
- * - plan-case
- * - autoplan
- * - implement
- * - review
- * - codex
- * - codegraph
- * - plan-tune
- *
- * @param binDir bin/ 目录的路径前缀,用来拼写配置的命令
+ * @fileoverview 构建项目首次运行时的 Skill 路由提议
  */
-/**
- * 每行左边是用户意图,右边是实际安装的 parax-* skill 名。左边不写 skill 名,
- * 这样用户不必先记住命令,也不会被宿主的同名能力截走。
- */
+
+// 用户意图与实际安装 Skill 的路由关系
 const ROUTING_RULES: readonly (readonly [intent: string, skill: string])[] = [
     ["New requirement / break down a feature", "plan"],
     ["Review a plan / full plan-review pipeline", "autoplan"],
@@ -38,6 +13,16 @@ const ROUTING_RULES: readonly (readonly [intent: string, skill: string])[] = [
     ["Search or prune what past sessions recorded", "learn"],
 ];
 
+/**
+ * 生成前言阶段的项目路由提议
+ *
+ * 由 autoplan codegraph codex design-consultation design-html design-review design-shotgun
+ * implement learn parax-upgrade plan plan-case plan-design-review plan-eng-review plan-review
+ * plan-tune qa qa-only review 和 ship Skills 消费
+ * @param _tier 前言层级
+ * @param binDir ParaX 命令目录表达式
+ * @returns 路由提议和写入规则
+ */
 export function genRoutingInjection(_tier: number, binDir: string): string {
     const routingRules = ROUTING_RULES.map(
         ([intent, skill]) => `- ${intent} → invoke /parax-${skill}`,

@@ -1,3 +1,7 @@
+/**
+ * @fileoverview 创建、校验并更新设计视觉比较证据。
+ */
+
 import {randomUUID} from "node:crypto";
 import {
     chmodSync,
@@ -15,21 +19,26 @@ import {MAX_SCREENSHOT_DIMENSION} from "./browser-commands.ts";
 import {writeFileAtomic} from "./file-transaction.ts";
 import {readImageMetadata} from "./image-metadata.ts";
 
+// 视觉比较的最终状态。
 export type VisualComparisonStatus = "PASS" | "FAIL" | "UNVERIFIED";
+// 视觉差异的严重程度。
 export type VisualDifferenceSeverity = "high" | "medium" | "low";
 
+// 单项视觉差异。
 export interface VisualDifference {
     area: string;
     description: string;
     severity: VisualDifferenceSeverity;
 }
 
+// 视觉比较器生成的分析结果。
 export interface VisualComparisonAnalysis {
     matchScore: number;
     differences: VisualDifference[];
     summary: string;
 }
 
+// 视觉比较绑定的计划、设计与代码上下文。
 export interface VisualComparisonContext {
     plan: string | null;
     caseSha256: string;
@@ -38,6 +47,7 @@ export interface VisualComparisonContext {
     dirty: boolean;
 }
 
+// 单个场景与设计运行的视觉比较要求。
 export interface VisualComparisonRequirement {
     scenarioId: string;
     runId: string;
@@ -48,6 +58,7 @@ export interface VisualComparisonRequirement {
     height: number;
 }
 
+// 单次视觉比较的持久化结果。
 export interface VisualComparisonResult {
     scenarioId: string;
     runId: string;
@@ -64,6 +75,7 @@ export interface VisualComparisonResult {
     comparedAt: string;
 }
 
+// 一个设计评审或 QA 运行的完整视觉比较产物。
 export interface VisualComparisonArtifact {
     version: 1;
     owner: {type: "design-review" | "qa"; id: string};
@@ -77,6 +89,7 @@ export interface VisualComparisonArtifact {
     finalizedAt: string | null;
 }
 
+// 创建视觉比较要求时使用的输入结构。
 export interface CreateVisualComparisonRequirement {
     scenarioId: string;
     runId: string;
@@ -86,15 +99,31 @@ export interface CreateVisualComparisonRequirement {
     height: number;
 }
 
+// 产物标识允许的安全字符与长度。
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+// SHA-256 摘要的格式。
 const SHA256 = /^[a-f0-9]{64}$/;
+// Git 提交摘要的格式。
 const COMMIT = /^[a-f0-9]{40}$/;
+// 视觉比较产物的固定文件名。
 const ARTIFACT_NAME = "visual-comparisons.json";
 
+/**
+ * 判断未知值是否为普通记录对象
+ *
+ * @param value 待检查的值。
+ * @returns 值是否为普通记录对象。
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * 判断未知值是否为规范的 ISO 时间字符串
+ *
+ * @param value 待检查的值。
+ * @returns 值是否为规范的 ISO 时间字符串。
+ */
 function validDate(value: unknown): value is string {
     if (typeof value !== "string") {
         return false;
@@ -106,11 +135,24 @@ function validDate(value: unknown): value is string {
     }
 }
 
+/**
+ * 判断子路径是否位于指定父目录内
+ *
+ * @param parent 父目录的绝对路径。
+ * @param child 待检查的子路径。
+ * @returns 子路径是否未越出父目录。
+ */
 function inside(parent: string, child: string): boolean {
     const rel = relative(parent, child);
     return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
+/**
+ * 校验视觉比较产物中的标识片段
+ *
+ * @param value 待校验的标识。
+ * @returns 通过校验的原始标识。
+ */
 function safeSegment(value: string): string {
     if (!ID.test(value)) {
         throw new Error(`invalid visual comparison ID: ${value}`);
@@ -118,6 +160,12 @@ function safeSegment(value: string): string {
     return value;
 }
 
+/**
+ * 判断未知值是否为有效的视觉比较上下文
+ *
+ * @param value 待检查的值。
+ * @returns 值是否符合上下文结构。
+ */
 function validContext(value: unknown): value is VisualComparisonContext {
     return isRecord(value)
         && (value.plan === null || (typeof value.plan === "string" && basename(value.plan) === value.plan))
@@ -127,6 +175,12 @@ function validContext(value: unknown): value is VisualComparisonContext {
         && typeof value.dirty === "boolean";
 }
 
+/**
+ * 判断未知值是否为有效的视觉差异
+ *
+ * @param value 待检查的值。
+ * @returns 值是否符合视觉差异结构。
+ */
 function validDifference(value: unknown): value is VisualDifference {
     return isRecord(value)
         && typeof value.area === "string" && value.area.trim() !== ""
@@ -134,6 +188,12 @@ function validDifference(value: unknown): value is VisualDifference {
         && (value.severity === "high" || value.severity === "medium" || value.severity === "low");
 }
 
+/**
+ * 校验视觉比较分析并复制可变字段
+ *
+ * @param value 待规范化的比较分析。
+ * @returns 可安全写入产物的比较分析。
+ */
 function normalizeAnalysis(value: VisualComparisonAnalysis): VisualComparisonAnalysis {
     if (!Number.isInteger(value.matchScore) || value.matchScore < 0 || value.matchScore > 100
         || !Array.isArray(value.differences) || !value.differences.every(validDifference)
@@ -147,6 +207,12 @@ function normalizeAnalysis(value: VisualComparisonAnalysis): VisualComparisonAna
     };
 }
 
+/**
+ * 通过临时文件原子复制视觉证据
+ *
+ * @param source 源图像路径。
+ * @param target 目标图像路径。
+ */
 function copyFileAtomic(source: string, target: string): void {
     const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
     try {
@@ -160,6 +226,12 @@ function copyFileAtomic(source: string, target: string): void {
     }
 }
 
+/**
+ * 将视觉比较产物写入运行目录
+ *
+ * @param runDir 视觉比较运行目录。
+ * @param artifact 待写入的完整产物。
+ */
 function writeArtifact(runDir: string, artifact: VisualComparisonArtifact): void {
     mkdirSync(runDir, {recursive: true, mode: 0o700});
     const path = join(runDir, ARTIFACT_NAME);
@@ -167,12 +239,24 @@ function writeArtifact(runDir: string, artifact: VisualComparisonArtifact): void
     chmodSync(path, 0o600);
 }
 
+/**
+ * 根据分数和高严重度差异确定单项结果状态
+ *
+ * @param analysis 已校验的视觉比较分析。
+ * @returns 单项比较的通过或失败状态。
+ */
 function resultStatus(analysis: VisualComparisonAnalysis): VisualComparisonStatus {
     return analysis.matchScore >= 70 && !analysis.differences.some((item) => item.severity === "high")
         ? "PASS"
         : "FAIL";
 }
 
+/**
+ * 汇总所有单项结果的整体状态
+ *
+ * @param results 已记录的视觉比较结果。
+ * @returns 按失败和未验证优先级汇总的状态。
+ */
 function expectedOverall(results: readonly VisualComparisonResult[]): VisualComparisonStatus {
     if (results.some((item) => item.status === "FAIL")) {
         return "FAIL";
@@ -183,6 +267,13 @@ function expectedOverall(results: readonly VisualComparisonResult[]): VisualComp
     return "PASS";
 }
 
+/**
+ * 校验视觉比较产物及其引用的图像证据
+ *
+ * @param value 从存储中读取的未知值。
+ * @param runDir 视觉比较运行目录。
+ * @returns 有效产物，校验失败时返回空值。
+ */
 function validateArtifact(value: unknown, runDir: string): VisualComparisonArtifact | null {
     if (!isRecord(value) || value.version !== 1 || !isRecord(value.owner)
         || !(value.owner.type === "design-review" || value.owner.type === "qa")
@@ -293,6 +384,12 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
     } as VisualComparisonArtifact;
 }
 
+/**
+ * 创建视觉比较产物并把批准目标复制到运行目录
+ *
+ * @param options 运行目录、所有者、上下文、比较要求与可选时间。
+ * @returns 写入后重新校验的视觉比较产物。
+ */
 export function createVisualComparisonArtifact(options: {
     runDir: string;
     owner: VisualComparisonArtifact["owner"];
@@ -364,6 +461,12 @@ export function createVisualComparisonArtifact(options: {
     return readVisualComparisonArtifact(options.runDir);
 }
 
+/**
+ * 从运行目录读取并校验视觉比较产物
+ *
+ * @param runDir 视觉比较运行目录。
+ * @returns 校验通过的视觉比较产物。
+ */
 export function readVisualComparisonArtifact(runDir: string): VisualComparisonArtifact {
     let parsed: unknown;
     try {
@@ -378,6 +481,13 @@ export function readVisualComparisonArtifact(runDir: string): VisualComparisonAr
     return artifact;
 }
 
+/**
+ * 记录一个场景与设计运行的截图比较结果
+ *
+ * @param runDir 视觉比较运行目录。
+ * @param input 场景、设计运行、截图及比较结论。
+ * @returns 写入产物的单项视觉比较结果。
+ */
 export function recordVisualComparison(runDir: string, input: {
     scenarioId: string;
     runId: string;
@@ -499,6 +609,13 @@ export function recordVisualComparison(runDir: string, input: {
     return result;
 }
 
+/**
+ * 在所有比较完成后封存视觉比较产物
+ *
+ * @param runDir 视觉比较运行目录。
+ * @param finalizedAt 封存时间。
+ * @returns 封存后重新校验的视觉比较产物。
+ */
 export function finalizeVisualComparisonArtifact(
     runDir: string,
     finalizedAt = new Date().toISOString(),
@@ -525,6 +642,13 @@ export function finalizeVisualComparisonArtifact(
     return readVisualComparisonArtifact(runDir);
 }
 
+/**
+ * 检查已封存的视觉比较证据是否仍匹配当前上下文
+ *
+ * @param artifact 待检查的视觉比较产物。
+ * @param current 当前计划、设计与代码上下文。
+ * @returns 阻止复用该证据的问题列表。
+ */
 export function checkVisualComparisonCurrent(
     artifact: VisualComparisonArtifact,
     current: VisualComparisonContext,

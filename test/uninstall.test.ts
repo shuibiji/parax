@@ -42,6 +42,7 @@ beforeEach(() => {
         HOME: home,
         CLAUDE_CONFIG_DIR: configDir,
         PARAX_STATE_ROOT: stateRoot,
+        PARAX_LANG: "en",
     });
     rmSync(stateRoot, {recursive: true, force: true});
 });
@@ -50,8 +51,13 @@ afterEach(() => {
     rmSync(guardRoot, {recursive: true, force: true});
 });
 
-function run(args: string[] = [], input?: string, targetStateRoot = stateRoot) {
-    const childEnv = {...env, PARAX_STATE_ROOT: targetStateRoot};
+function run(
+    args: string[] = [],
+    input?: string,
+    targetStateRoot = stateRoot,
+    overrides: Record<string, string> = {},
+) {
+    const childEnv = {...env, PARAX_STATE_ROOT: targetStateRoot, ...overrides};
     assertLifecycleIsolation(guardRoot, childEnv);
     const result = Bun.spawnSync([process.execPath, BIN, ...args], {
         cwd: ROOT,
@@ -141,6 +147,17 @@ describe("parax-uninstall", () => {
         expect(result.stdout).toContain("Nothing to remove");
     });
 
+    test("localizes user-facing output without changing command flags", () => {
+        const result = run(
+            ["--force"],
+            undefined,
+            stateRoot,
+            {PARAX_LANG: "zh-CN"},
+        );
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain("没有需要移除的内容");
+    });
+
     test("without confirmation previews owned artifacts and removes nothing", () => {
         const paths = createLayout();
         const result = run([], "n\n");
@@ -148,7 +165,7 @@ describe("parax-uninstall", () => {
         expect(result.stdout).toContain(paths.runtime);
         expect(result.stdout).toContain(paths.claudeOwned);
         expect(result.stdout).toContain("1 owned Claude settings hook entries");
-        expect(result.stdout).toContain("Aborted.");
+        expect(result.stdout).toContain("Uninstall cancelled");
         for (const path of Object.values(paths)) {
             expect(existsSync(path)).toBe(true);
         }

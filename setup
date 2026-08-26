@@ -1,4 +1,5 @@
 #!/bin/sh
+# 启动 Git 源码安装流程
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

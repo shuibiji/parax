@@ -1,4 +1,7 @@
 #!/usr/bin/env bun
+/**
+ * @fileoverview 解析浏览器命令并管理项目级浏览器守护进程。
+ */
 import {existsSync, readFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {join, resolve} from "node:path";
@@ -16,6 +19,7 @@ import {
     stopBrowserDaemon,
 } from "../lib/browser-daemon-client.ts";
 import {startBrowserDaemon} from "../lib/browser-daemon.ts";
+import {probeBrowserCapability} from "../lib/browser-setup.ts";
 import {BrowserManager} from "../lib/browser-manager.ts";
 import {
     BROWSER_DAEMON_MARKER,
@@ -25,12 +29,16 @@ import {
 } from "../lib/browser-state.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
+// 浏览器 CLI 支持的命令。
 export const BROWSER_COMMANDS = [
     ...BROWSER_REQUEST_COMMANDS,
     "status", "restart", "stop", "daemon-run",
 ] as const;
+
+// 浏览器 CLI 命令类型。
 export type BrowserCommand = (typeof BROWSER_COMMANDS)[number];
 
+// 浏览器启动选项。
 export type BrowserLaunchOptions = {
     headless?: boolean;
     executablePath?: string;
@@ -38,6 +46,7 @@ export type BrowserLaunchOptions = {
     profileDir?: string;
 };
 
+// 浏览器命令行解析结果。
 export type ParsedBrowserArgv =
     | {
         ok: true;
@@ -49,18 +58,37 @@ export type ParsedBrowserArgv =
     }
     | {ok: false; error: string};
 
+// 用于快速校验命令名的集合。
 const COMMAND_SET = new Set<string>(BROWSER_COMMANDS);
+// 不携带值的命令行旗标。
 const BOOLEAN_FLAGS = new Set(["--force", "--headed", "--full-page", "--clear"]);
+// 必须携带值的命令行旗标。
 const VALUE_FLAGS = new Set([
     "--executable-path", "--cdp", "--profile", "--marker", "--widths", "--height", "--area",
 ]);
+// 控制浏览器启动方式的旗标。
 const LAUNCH_FLAGS = new Set(["--headed", "--executable-path", "--cdp", "--profile"]);
 
+/**
+ * 解析命令行中的整数字段
+ *
+ * @param value 待解析的文本。
+ * @param field 用于报错的字段名。
+ * @returns 解析后的整数。
+ */
 function parseInteger(value: string, field: string): number {
-    if (!/^-?\d+$/.test(value)) {throw new Error(`${field} must be an integer`);}
+    if (!/^-?\d+$/.test(value)) {
+        throw new Error(`${field} must be an integer`);
+    }
     return Number(value);
 }
 
+/**
+ * 将命令参数拆分为位置参数和旗标
+ *
+ * @param argv 待解析的命令参数。
+ * @returns 位置参数与旗标映射。
+ */
 function parseTokens(argv: readonly string[]): {
     positionals: string[];
     flags: Map<string, string | true>;
@@ -76,19 +104,31 @@ function parseTokens(argv: readonly string[]): {
         if (!BOOLEAN_FLAGS.has(token) && !VALUE_FLAGS.has(token)) {
             throw new Error(`unknown flag '${token}'`);
         }
-        if (flags.has(token)) {throw new Error(`${token} may only be specified once`);}
+        if (flags.has(token)) {
+            throw new Error(`${token} may only be specified once`);
+        }
         if (BOOLEAN_FLAGS.has(token)) {
             flags.set(token, true);
             continue;
         }
         const value = argv[index + 1];
-        if (!value || value.startsWith("--")) {throw new Error(`${token} requires a value`);}
+        if (!value || value.startsWith("--")) {
+            throw new Error(`${token} requires a value`);
+        }
         flags.set(token, value);
         index++;
     }
     return {positionals, flags};
 }
 
+/**
+ * 校验位置参数数量
+ *
+ * @param command 用于报错的命令名。
+ * @param values 位置参数。
+ * @param min 最少参数数目。
+ * @param max 最多参数数目。
+ */
 function requireCount(command: string, values: string[], min: number, max = min): void {
     if (values.length < min || values.length > max) {
         const expected = min === max ? String(min) : `${min}-${max}`;
@@ -96,35 +136,76 @@ function requireCount(command: string, values: string[], min: number, max = min)
     }
 }
 
+/**
+ * 返回指定命令允许使用的旗标
+ *
+ * @param command 浏览器命令名。
+ * @returns 允许的旗标集合。
+ */
 function allowedFlags(command: string): Set<string> {
     const allowed = new Set<string>();
     if (BROWSER_REQUEST_COMMANDS.includes(command as never) || command === "restart" || command === "daemon-run") {
-        for (const flag of LAUNCH_FLAGS) {allowed.add(flag);}
+        for (const flag of LAUNCH_FLAGS) {
+            allowed.add(flag);
+        }
     }
-    if (command === "stop") {allowed.add("--force");}
-    if (command === "daemon-run") {allowed.add("--marker");}
-    if (command === "screenshot") {allowed.add("--full-page");}
+    if (command === "stop") {
+        allowed.add("--force");
+    }
+    if (command === "daemon-run") {
+        allowed.add("--marker");
+    }
+    if (command === "screenshot") {
+        allowed.add("--full-page");
+    }
     if (command === "responsive") {
         allowed.add("--widths");
         allowed.add("--height");
     }
-    if (command === "storage") {allowed.add("--area");}
-    if (command === "console" || command === "network") {allowed.add("--clear");}
+    if (command === "storage") {
+        allowed.add("--area");
+    }
+    if (command === "console" || command === "network") {
+        allowed.add("--clear");
+    }
     return allowed;
 }
 
+/**
+ * 从旗标构造浏览器启动选项
+ *
+ * @param flags 已解析的旗标。
+ * @returns 有启动配置时返回选项，否则返回未定义。
+ */
 function launchFrom(flags: Map<string, string | true>): BrowserLaunchOptions | undefined {
     const launch: BrowserLaunchOptions = {};
-    if (flags.has("--headed")) {launch.headless = false;}
+    if (flags.has("--headed")) {
+        launch.headless = false;
+    }
     const executablePath = flags.get("--executable-path");
-    if (typeof executablePath === "string") {launch.executablePath = executablePath;}
+    if (typeof executablePath === "string") {
+        launch.executablePath = executablePath;
+    }
     const cdpEndpoint = flags.get("--cdp");
-    if (typeof cdpEndpoint === "string") {launch.cdpEndpoint = cdpEndpoint;}
+    if (typeof cdpEndpoint === "string") {
+        launch.cdpEndpoint = cdpEndpoint;
+    }
     const profileDir = flags.get("--profile");
-    if (typeof profileDir === "string") {launch.profileDir = profileDir;}
+    if (typeof profileDir === "string") {
+        launch.profileDir = profileDir;
+    }
     return Object.keys(launch).length > 0 ? launch : undefined;
 }
 
+/**
+ * 根据命令参数构造浏览器请求
+ *
+ * @param command 浏览器命令名。
+ * @param positionals 位置参数。
+ * @param flags 已解析的旗标。
+ * @param env 用于授权敏感值访问的环境变量。
+ * @returns 校验后的浏览器请求。
+ */
 function requestFrom(
     command: string,
     positionals: string[],
@@ -146,7 +227,9 @@ function requestFrom(
         case "text":
         case "html":
             requireCount(command, positionals, 0, 1);
-            if (positionals[0]) {request.target = positionals[0];}
+            if (positionals[0]) {
+                request.target = positionals[0];
+            }
             break;
         case "css":
             requireCount(command, positionals, 2);
@@ -176,7 +259,9 @@ function requestFrom(
             request.key = positionals[0];
             break;
         case "scroll":
-            if (positionals.length !== 0 && positionals.length !== 2) {throw new Error("scroll expects zero or two positional arguments");}
+            if (positionals.length !== 0 && positionals.length !== 2) {
+                throw new Error("scroll expects zero or two positional arguments");
+            }
             if (positionals.length === 2) {
                 request.x = parseInteger(positionals[0]!, "x");
                 request.y = parseInteger(positionals[1]!, "y");
@@ -184,24 +269,34 @@ function requestFrom(
             break;
         case "wait":
             requireCount(command, positionals, 0, 1);
-            if (positionals[0]) {request.ms = parseInteger(positionals[0], "ms");}
+            if (positionals[0]) {
+                request.ms = parseInteger(positionals[0], "ms");
+            }
             break;
         case "console":
         case "network":
             requireCount(command, positionals, 0);
-            if (flags.has("--clear")) {request.clear = true;}
+            if (flags.has("--clear")) {
+                request.clear = true;
+            }
             break;
         case "cookies":
             requireCount(command, positionals, 0);
-            if (env.PARAX_BROWSER_VALUE_AUTHORIZED === "1") {request.valueAccessAuthorized = true;}
+            if (env.PARAX_BROWSER_VALUE_AUTHORIZED === "1") {
+                request.valueAccessAuthorized = true;
+            }
             break;
         case "storage":
             requireCount(command, positionals, 0);
             request.area = flags.get("--area") ?? "local";
-            if (env.PARAX_BROWSER_VALUE_AUTHORIZED === "1") {request.valueAccessAuthorized = true;}
+            if (env.PARAX_BROWSER_VALUE_AUTHORIZED === "1") {
+                request.valueAccessAuthorized = true;
+            }
             break;
         case "viewport":
-            if (positionals.length !== 0 && positionals.length !== 2) {throw new Error("viewport expects zero or two positional arguments");}
+            if (positionals.length !== 0 && positionals.length !== 2) {
+                throw new Error("viewport expects zero or two positional arguments");
+            }
             if (positionals.length === 2) {
                 request.width = parseInteger(positionals[0]!, "width");
                 request.height = parseInteger(positionals[1]!, "height");
@@ -210,20 +305,28 @@ function requestFrom(
         case "screenshot":
             requireCount(command, positionals, 1);
             request.path = positionals[0];
-            if (flags.has("--full-page")) {request.fullPage = true;}
+            if (flags.has("--full-page")) {
+                request.fullPage = true;
+            }
             break;
         case "responsive": {
             requireCount(command, positionals, 1);
             request.path = positionals[0];
             const widths = flags.get("--widths");
-            if (typeof widths === "string") {request.widths = widths.split(",").map((value) => parseInteger(value, "width"));}
+            if (typeof widths === "string") {
+                request.widths = widths.split(",").map((value) => parseInteger(value, "width"));
+            }
             const height = flags.get("--height");
-            if (typeof height === "string") {request.height = parseInteger(height, "height");}
+            if (typeof height === "string") {
+                request.height = parseInteger(height, "height");
+            }
             break;
         }
         case "tab-new":
             requireCount(command, positionals, 0, 1);
-            if (positionals[0]) {request.url = positionals[0];}
+            if (positionals[0]) {
+                request.url = positionals[0];
+            }
             break;
         case "tab-select":
             requireCount(command, positionals, 1);
@@ -231,12 +334,16 @@ function requestFrom(
             break;
         case "tab-close":
             requireCount(command, positionals, 0, 1);
-            if (positionals[0]) {request.id = positionals[0];}
+            if (positionals[0]) {
+                request.id = positionals[0];
+            }
             break;
         case "cookie": {
             requireCount(command, positionals, 1);
             const separator = positionals[0]!.indexOf("=");
-            if (separator <= 0) {throw new Error("cookie expects name=value");}
+            if (separator <= 0) {
+                throw new Error("cookie expects name=value");
+            }
             request.name = positionals[0]!.slice(0, separator);
             request.value = positionals[0]!.slice(separator + 1);
             break;
@@ -245,7 +352,9 @@ function requestFrom(
             requireCount(command, positionals, 2);
             request.name = positionals[0];
             request.value = positionals[1];
-            if (env.PARAX_BROWSER_VALUE_AUTHORIZED === "1") {request.valueAccessAuthorized = true;}
+            if (env.PARAX_BROWSER_VALUE_AUTHORIZED === "1") {
+                request.valueAccessAuthorized = true;
+            }
             break;
         case "useragent":
             requireCount(command, positionals, 1);
@@ -263,11 +372,15 @@ function requestFrom(
             break;
         case "dialog-accept":
             requireCount(command, positionals, 0, 1);
-            if (positionals[0]) {request.value = positionals[0];}
+            if (positionals[0]) {
+                request.value = positionals[0];
+            }
             break;
         case "handoff":
             requireCount(command, positionals, 0, 1);
-            if (positionals[0]) {request.message = positionals[0];}
+            if (positionals[0]) {
+                request.message = positionals[0];
+            }
             break;
         default:
             requireCount(command, positionals, 0);
@@ -275,17 +388,28 @@ function requestFrom(
     return parseBrowserRequest(request);
 }
 
+/**
+ * 解析浏览器 CLI 参数
+ *
+ * @param argv 命令参数。
+ * @param env 用于授权敏感值访问的环境变量。
+ * @returns 成功时返回命令数据，失败时返回错误信息。
+ */
 export function parseBrowserArgv(
     argv: readonly string[],
     env: Readonly<Record<string, string | undefined>> = process.env,
 ): ParsedBrowserArgv {
     const command = argv[0] ?? "";
-    if (!COMMAND_SET.has(command)) {return {ok: false, error: `Unknown browser command: ${command}`};}
+    if (!COMMAND_SET.has(command)) {
+        return {ok: false, error: `Unknown browser command: ${command}`};
+    }
     try {
         const parsed = parseTokens(argv.slice(1));
         const allowed = allowedFlags(command);
         for (const flag of parsed.flags.keys()) {
-            if (!allowed.has(flag)) {throw new Error(`${flag} is not valid for ${command}`);}
+            if (!allowed.has(flag)) {
+                throw new Error(`${flag} is not valid for ${command}`);
+            }
         }
         const launch = launchFrom(parsed.flags);
         if (command === "status") {
@@ -317,19 +441,37 @@ export function parseBrowserArgv(
     }
 }
 
+/**
+ * 读取当前运行时的包版本
+ *
+ * @param runtimeRoot 运行时根目录。
+ * @returns 包版本，无法读取时返回 unknown。
+ */
 function packageVersion(runtimeRoot: string): string {
     try {
         const value = JSON.parse(readFileSync(join(runtimeRoot, "package.json"), "utf8")) as {version?: unknown};
-        if (typeof value.version === "string" && value.version.trim()) {return value.version.trim();}
+        if (typeof value.version === "string" && value.version.trim()) {
+            return value.version.trim();
+        }
     } catch {}
     return "unknown";
 }
 
+/**
+ * 获取当前仓库根目录
+ *
+ * @returns Git 仓库根目录，无法识别时返回当前目录。
+ */
 function repositoryRoot(): string {
     const result = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {stdout: "pipe", stderr: "pipe"});
     return result.exitCode === 0 ? resolve(result.stdout.toString().trim()) : resolve(process.cwd());
 }
 
+/**
+ * 汇总浏览器守护进程所需的运行时上下文
+ *
+ * @returns 状态目录、项目标识、运行时信息和仓库目录。
+ */
 function runtimeContext(): {
     stateRoot: string;
     slug: string;
@@ -347,6 +489,13 @@ function runtimeContext(): {
     };
 }
 
+/**
+ * 构造启动浏览器守护进程时使用的环境变量
+ *
+ * @param context 当前运行时上下文。
+ * @param launch 可选的浏览器启动配置。
+ * @returns 守护进程环境变量。
+ */
 function daemonEnv(
     context: ReturnType<typeof runtimeContext>,
     launch?: BrowserLaunchOptions,
@@ -360,9 +509,50 @@ function daemonEnv(
     };
 }
 
+/**
+ * 读取当前浏览器能力状态
+ * @param context 当前运行时上下文
+ * @param launch 可选的浏览器启动配置
+ * @returns 浏览器能力状态
+ */
+function browserCapability(
+    context: ReturnType<typeof runtimeContext>,
+    launch?: BrowserLaunchOptions,
+): ReturnType<typeof probeBrowserCapability> {
+    return probeBrowserCapability(context.runtimeRoot, {
+        ...process.env,
+        ...daemonEnv(context, launch),
+    });
+}
+
+/**
+ * 拒绝执行缺少运行依赖的浏览器动作
+ * @param context 当前运行时上下文
+ * @param launch 可选的浏览器启动配置
+ */
+function requireBrowserCapability(
+    context: ReturnType<typeof runtimeContext>,
+    launch?: BrowserLaunchOptions,
+): void {
+    const capability = browserCapability(context, launch);
+    if (!capability.available) {
+        throw new Error(
+            `${capability.reason}. Run parax setup and enable Browser automation.`,
+        );
+    }
+}
+
+/**
+ * 分派浏览器 CLI 命令并输出结果
+ *
+ * @param argv 命令参数。
+ * @returns 命令完成后的空结果。
+ */
 async function main(argv: readonly string[]): Promise<void> {
     const parsed = parseBrowserArgv(argv);
-    if (!parsed.ok) {throw new Error(parsed.error);}
+    if (!parsed.ok) {
+        throw new Error(parsed.error);
+    }
     const context = runtimeContext();
     const common = {
         stateRoot: context.stateRoot,
@@ -373,7 +563,12 @@ async function main(argv: readonly string[]): Promise<void> {
     const paths = browserPaths(context.stateRoot, context.slug);
 
     if (parsed.command === "status") {
-        console.log(JSON.stringify(await browserDaemonStatus(common)));
+        const daemon = await browserDaemonStatus(common);
+        const running = daemon.running === true;
+        const capability = running
+            ? {available: true, reason: "browser daemon is running"}
+            : browserCapability(context);
+        console.log(JSON.stringify({...daemon, ...capability}));
         return;
     }
     if (parsed.command === "daemon-run") {
@@ -383,6 +578,7 @@ async function main(argv: readonly string[]): Promise<void> {
             cdpEndpoint: process.env.PARAX_BROWSER_CDP_ENDPOINT,
             profileDir: process.env.PARAX_CHROMIUM_PROFILE,
         };
+        requireBrowserCapability(context, launch);
         const repoRoot = resolve(process.env.PARAX_BROWSER_REPO_ROOT ?? context.repoRoot);
         const daemonPaths = browserPaths(context.stateRoot, context.slug, launch.profileDir);
         const manager = new BrowserManager({
@@ -422,13 +618,21 @@ async function main(argv: readonly string[]): Promise<void> {
     }
     if (parsed.command === "restart") {
         const old = readBrowserState(paths.daemonFile);
-        if (old) {await stopBrowserDaemon(old, true);}
+        if (old) {
+            await stopBrowserDaemon(old, true);
+        }
+        requireBrowserCapability(context, parsed.launch);
         const state = await ensureBrowserDaemon({...common, daemonEnv: daemonEnv(context, parsed.launch)});
         console.log(JSON.stringify({ok: true, restarted: true, pid: state.pid, port: state.port}));
         return;
     }
-    if (parsed.launch && readBrowserState(paths.daemonFile)) {
+    const daemon = await browserDaemonStatus(common);
+    const running = daemon.running === true;
+    if (parsed.launch && running) {
         throw new Error("Browser launch options require 'restart' while a daemon is already running");
+    }
+    if (!running) {
+        requireBrowserCapability(context, parsed.launch);
     }
     const state = await ensureBrowserDaemon({...common, daemonEnv: daemonEnv(context, parsed.launch)});
     const result = await sendBrowserCommand(state, parsed.request!);

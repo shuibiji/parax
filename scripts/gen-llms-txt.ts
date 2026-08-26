@@ -1,42 +1,58 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview Generate the package-root llms.txt capability index.
- *
- * The index follows the llmstxt.org single-file discovery convention. Skill names and
- * descriptions come from skills/<name>/SKILL.md.tmpl frontmatter, so the index cannot drift
- * into a second hand-maintained capability list. scripts/gen-skill-docs.ts writes and
- * freshness-checks this file together with the generated skill documents.
+ * @fileoverview 生成包根目录的 Skill 能力索引
  */
 import {existsSync, readFileSync, readdirSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {extractNameAndDescription} from "./host-docs.ts";
 
+// 仓库根目录和生成目标
 const ROOT = join(import.meta.dir, "..");
 const OUTPUT = join(ROOT, "llms.txt");
+// 扫描 Skill 模板时忽略的目录
 const SKIP = new Set(["node_modules", ".git", "dist"]);
 
+/**
+ * Skill 索引条目
+ */
 export interface LlmsSkillEntry {
     name: string;
     description: string;
 }
 
+/**
+ * Skill 索引生成选项
+ */
 export interface GenerateLlmsOptions {
     root?: string;
     strict?: boolean;
 }
 
+/**
+ * Skill 索引生成结果
+ */
 export interface GenerateLlmsResult {
     content: string;
     skills: LlmsSkillEntry[];
     warnings: string[];
 }
 
+/**
+ * 提取适合索引展示的首句
+ * @param text 原始说明
+ * @returns 压缩后的单行说明
+ */
 function oneLine(text: string): string {
     const first = text.split(/(?<=[.!?])\s/)[0] ?? text;
     return first.replace(/\s+/g, " ").trim();
 }
 
+/**
+ * 列出包含 Skill 模板的目录
+ * @param root 仓库根目录
+ * @returns 按名称排序的模板目录
+ */
 function templateDirectories(root: string): string[] {
     const skillsDir = join(root, "skills");
     return readdirSync(skillsDir, {withFileTypes: true})
@@ -46,6 +62,13 @@ function templateDirectories(root: string): string[] {
         .sort((a, b) => a.localeCompare(b));
 }
 
+/**
+ * 生成包根目录的 Skill 能力索引
+ *
+ * 在文档构建阶段由 gen-skill-docs 调用并从模板 frontmatter 派生内容
+ * @param options 生成选项
+ * @returns 索引正文条目和警告
+ */
 export function generateLlmsTxt(options: GenerateLlmsOptions = {}): GenerateLlmsResult {
     const root = options.root ?? ROOT;
     const skills: LlmsSkillEntry[] = [];
@@ -95,6 +118,11 @@ export function generateLlmsTxt(options: GenerateLlmsOptions = {}): GenerateLlms
     return {content: lines.join("\n"), skills, warnings};
 }
 
+/**
+ * 写入包根目录的 Skill 能力索引
+ * @param options 生成选项和可选输出路径
+ * @returns 索引正文条目和警告
+ */
 export function writeLlmsTxt(
     options: GenerateLlmsOptions & {outputPath?: string} = {},
 ): GenerateLlmsResult {

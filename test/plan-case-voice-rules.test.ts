@@ -7,7 +7,7 @@ import {
     genPlanningVoicePass,
     genPlanningVoicePreflight,
     type PlanningVoicePhase,
-} from "../scripts/resolvers/planning-voice-protocol.ts";
+} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {genPlanCaseAdversarialReview} from "../scripts/resolvers/gen-plan-case-adversarial-review.ts";
 

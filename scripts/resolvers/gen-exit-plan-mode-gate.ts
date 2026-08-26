@@ -1,8 +1,12 @@
 /**
- * @fileoverview 退出计划模式前的计划评审报告与台账自检门。
+ * @fileoverview 构建退出计划模式前的阻断检查
+ */
+
+/**
+ * 生成计划评审结束阶段的退出检查
  *
- * 报告没有 CASE 时是末章；有 CASE 时紧挨在终章 CASE 前面。门禁验证固定顺序、
- * 报告内容和台账读写，不再把“报告是文件最后标题”误当成唯一合法结构。
+ * 由 codex plan-review plan-eng-review 和 plan-design-review Skills 消费
+ * @returns 计划产物台账和章节顺序的阻断检查
  */
 
 export function genExitPlanModeGate(): string {

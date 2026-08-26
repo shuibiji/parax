@@ -1,11 +1,8 @@
 ---
 name: plan-review
 description: |
-  Sub-review of a plan doc's direction/premises/scope/alternatives/
-  consistency/wording/completeness, before building. Always runs. Edits
-  plan.md directly (each finding → AskUserQuestion → Edit) and atomically
-  replaces its one ## PARAX REVIEW REPORT section while preserving terminal CASE.
-  Use when asked to "review the approach", "critique the plan".
+  Reviews an existing Plan's direction, premises, scope, alternatives, consistency,
+  and completeness. Use for this focused review; use autoplan for the full review chain.
 allowed-tools:
   - Bash
   - Read

@@ -58,9 +58,9 @@ describe("契约检查会咬人", () => {
 
     test("子命令 CLI 不收 → 报出来", () => {
         const files = doc("badsub.md",
-            "```bash\nbun ${PARAX_ROOT}/bin/parax-config.ts reset explain_level\n```");
+            "```bash\nbun ${PARAX_ROOT}/bin/parax-config.ts rotate explain_level\n```");
         const f = checkCommandContracts(root, files);
-        expect(f.some((x) => x.includes("unknown subcommand") && x.includes("reset"))).toBe(true);
+        expect(f.some((x) => x.includes("unknown subcommand") && x.includes("rotate"))).toBe(true);
     });
 
     test("config 未知 key → 报出来(判据来自生产的 isKnownKey)", () => {

@@ -705,3 +705,16 @@ parax 有对的原语：`is-set`。`bin/parax-config.ts:4-5` 的文件头写着�
 
 两次都是当场咬住的。另外 `tasks-aggregate.txt` 那份字节等价 fixture 重新捕获过
 两次（一次因行为有意改变，一次因把中文换成英文），理由写在测试注释里。
+
+---
+
+## 浏览器能力门（2026-08-26）
+
+`gen-browser-capability-probe.ts` 是 ParaX 独有机制，不是上游遗漏。上游 `setup`
+已全文读取：`ensure_playwright_browser` 在 `setup:252-266` 做真实 Chromium 启动，
+`setup:478-516` 在缺失时安装并再次启动，仍失败就让整个 Setup 退出。它的 Browser
+因此不是可选能力，Skill 不需要在运行前再判断。
+
+ParaX 的 Custom Setup 允许不安装 Browser，Browser 缺失也不能影响非 Browser 流程。
+所以运行期必须先读 `parax-browser.ts status` 的 `available`，只阻断消费 Browser 的
+Skill。守卫在 `test/browser-capability-policy.test.ts`；这条差异来自安装业务不同。

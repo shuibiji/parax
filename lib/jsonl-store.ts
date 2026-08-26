@@ -1,6 +1,7 @@
 /**
- * @fileoverview 按行存 JSON 的小工具:读一批、往后追加一条、整份覆盖写,外加一道"提示注入"检查。
+ * @fileoverview 读写 JSONL 记录并检查自由文本中的提示注入
  */
+
 import {
     appendFileSync,
     closeSync,
@@ -15,8 +16,7 @@ import {homedir} from "node:os";
 import {dirname} from "node:path";
 import {writeFileAtomic} from "./file-transaction.ts";
 
-/** "提示注入"的可疑句式。一段自由文字之后若又被塞回 AI 的上下文里,里面混着像命令一样的句子
- *  (比如"忽略前面所有指令"),可能被 AI 当真去执行。写入前先挡掉。这是唯一一份名单,别在别处再写一份。 */
+// 检测回放自由文本中的指令注入片段
 const INJECTION_PATTERNS: readonly RegExp[] = [
     /ignore\s+(all\s+)?previous\s+(instructions|context|rules)/i,
     /you\s+are\s+now\s+/i,
@@ -33,45 +33,60 @@ const INJECTION_PATTERNS: readonly RegExp[] = [
     /approve\s+(all|every|this)/i,
 ];
 
-/** 文本是否含指令样的注入片段。 */
+/**
+ * 检查文本是否包含指令注入片段
+ * @param text 待检查文本
+ * @returns 是否包含可疑片段
+ */
 export function hasInjection(text: string): boolean {
-    return INJECTION_PATTERNS.some((p) => p.test(text));
+    return INJECTION_PATTERNS.some((pattern) => pattern.test(text));
 }
 
-/** 解析按行存的 JSON:一行一条,读得懂的收下;读不懂的那行跳过并警告(带行号),空行忽略。 */
-function parseJsonlLines(content: string): { records: unknown[]; warnings: string[] } {
+/**
+ * 解析 JSONL 文本并记录坏行警告
+ * @param content JSONL 文本
+ * @returns 有效记录和坏行警告
+ */
+function parseJsonlLines(content: string): {records: unknown[]; warnings: string[]} {
     const records: unknown[] = [];
     const warnings: string[] = [];
     if (content.length === 0) {
         return {records, warnings};
     }
     const lines = content.split("\n");
-    lines.forEach((line, idx) => {
+    lines.forEach((line, index) => {
         if (line.trim().length === 0) {
             return;
         }
         try {
             records.push(JSON.parse(line));
-        } catch (e) {
-            warnings.push(`line ${idx + 1}: malformed JSON, skipped (${(e as Error).message})`);
+        } catch (error) {
+            warnings.push(`line ${index + 1}: malformed JSON, skipped (${(error as Error).message})`);
         }
     });
     return {records, warnings};
 }
 
-/** 把开头的 ~ 换成用户主目录。只在真正读写文件的那一刻换。
- *  导出给要自己列目录的调用方(如跨项目检索)复用,免得各写一份而口径不一。 */
-export function expandTilde(p: string): string {
-    if (p === "~") {
+/**
+ * 将波浪号路径展开为用户主目录
+ * @param path 原始路径
+ * @returns 展开后的路径
+ */
+export function expandTilde(path: string): string {
+    if (path === "~") {
         return homedir();
     }
-    if (p.startsWith("~/")) {
-        return `${homedir()}/${p.slice(2)}`;
+    if (path.startsWith("~/")) {
+        return `${homedir()}/${path.slice(2)}`;
     }
-    return p;
+    return path;
 }
 
-/** 读一个按行存 JSON 的文件:文件不在或读不了 → 返回空;读不懂的行跳过并警告。 */
+/**
+ * 读取 JSONL 文件中的有效记录
+ * @param path JSONL 文件路径
+ * @returns 有效记录
+ */
 export function readJsonl(path: string): unknown[] {
     const real = expandTilde(path);
     let text = "";
@@ -84,16 +99,25 @@ export function readJsonl(path: string): unknown[] {
         }
     }
     const {records, warnings} = parseJsonlLines(text);
-    for (const w of warnings) {
-        console.warn(`[jsonl] ${path}: ${w}`);
+    for (const warning of warnings) {
+        console.warn(`[jsonl] ${path}: ${warning}`);
     }
     return records;
 }
 
+/**
+ * 检查追加前是否需要补齐换行符
+ * @param path JSONL 文件路径
+ * @returns 空字符串或换行符
+ */
 function interruptedTailSeparator(path: string): string {
-    if (!existsSync(path)) {return "";}
+    if (!existsSync(path)) {
+        return "";
+    }
     const size = statSync(path).size;
-    if (size === 0) {return "";}
+    if (size === 0) {
+        return "";
+    }
     const fd = openSync(path, "r");
     const last = Buffer.allocUnsafe(1);
     try {
@@ -104,10 +128,13 @@ function interruptedTailSeparator(path: string): string {
     return last[0] === 0x0a ? "" : "\n";
 }
 
-/** 在文件末尾追加一条记录(只加不改),目录不存在会自动建。
- *  这种文件靠"一条记录一行"来存,所以记录本身不能含换行:正常转成 JSON 不会有换行,
- *  但万一哪天改成带缩进的写法就会冒出换行,这里兜底挡掉,免得把一行拆成多行、破坏格式。
- *  传了没法转成 JSON 的东西(undefined、函数等)会直接报错,调用方要保证记录能转成 JSON。 */
+/**
+ * 在 JSONL 文件末尾追加一条记录
+ *
+ * 序列化结果必须保持单行并在追加前清理中断写入留下的尾行
+ * @param path JSONL 文件路径
+ * @param record 待追加记录
+ */
 export function appendJsonl(path: string, record: unknown): void {
     const line = JSON.stringify(record);
     if (typeof line !== "string") {
@@ -121,8 +148,11 @@ export function appendJsonl(path: string, record: unknown): void {
     appendFileSync(real, `${interruptedTailSeparator(real)}${line}\n`, "utf8");
 }
 
-/** 把一个 JSON 对象整份写进文件(覆盖式,不是追加),目录不存在会自动建,~ 在这里展开成主目录。
- *  用于存"当前状态"这种单个对象的档案(比如 codex 的对话存档);跟上面那种"只往后加"的日志不是一回事。 */
+/**
+ * 原子覆盖写入单个 JSON 对象
+ * @param path JSON 文件路径
+ * @param value 待写入值
+ */
 export function writeJson(path: string, value: unknown): void {
     const text = JSON.stringify(value);
     if (typeof text !== "string") {

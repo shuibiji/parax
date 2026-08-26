@@ -1,20 +1,19 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 把一次 AskUserQuestion 事件校验后追加进项目提问日志(question-log.jsonl)。
- * 全字段校验 + 注入过滤。有 question_event_id 时跨来源扫描完整日志去重；
- * 没有时按 source+tool_use_id 扫最近 100 行。仅追加，不改写。
- * 校验失败一律 stderr 报错 + exit 1;去重命中打印提示 + exit 0(不重复落盘)。
- * 用法: bun parax-question-log.ts '<JSON payload>'
+ * @fileoverview 校验并追加项目提问日志
  */
-import { existsSync, readFileSync, mkdirSync, appendFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { hasInjection } from "../lib/jsonl-store.ts";
-import { withFileLock } from "../lib/file-transaction.ts";
-import { slugify } from "./parax-slug.ts";
 
-/** 落盘记录:原样透传的用户字段 + 本脚本补齐的 source/followed_recommendation/ts。 */
+import {appendFileSync, existsSync, mkdirSync, readFileSync} from "node:fs";
+import {homedir} from "node:os";
+
+import {withFileLock} from "../lib/file-transaction.ts";
+import {hasInjection} from "../lib/jsonl-store.ts";
+import {slugify} from "./parax-slug.ts";
+
+// 用户字段和脚本补充字段组成的日志记录
 type LogRecord = Record<string, unknown>;
 
+// 提问日志允许使用的闭集字段值
 const ALLOWED_SOURCES = [
     "agent",
     "hook",
@@ -28,202 +27,248 @@ const ALLOWED_DOORS = ["one-way", "two-way"];
 const KEBAB = /^[a-z0-9-]+$/;
 const QUESTION_EVENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-/** 校验失败:统一前缀 stderr,退出码 1。返回类型 never 让 TS 知道其后代码不可达。 */
+/**
+ * 输出统一错误并终止进程
+ * @param msg 错误消息
+ */
 function fail(msg: string): never {
-  process.stderr.write(`parax-question-log: ${msg}\n`);
-  process.exit(1);
-}
-
-/** 数据总目录:测试可用 PARAX_STATE_ROOT 覆盖,否则回落 ~/.parax。 */
-function stateRoot(): string {
-  return process.env.PARAX_STATE_ROOT || `${homedir()}/.parax`;
-}
-
-/** 项目桶代号:git 远端地址优先,取不到用当前目录,再过 slugify。与偏好 CLI / hook 同源。 */
-function resolveSlug(): string {
-  const r = Bun.spawnSync(["git", "remote", "get-url", "origin"], { stdout: "pipe", stderr: "pipe" });
-  const remote = r.exitCode === 0 ? r.stdout.toString().trim() : "";
-  return slugify(remote || process.cwd());
-}
-
-/** 剥掉选项标签尾部的 (recommended) 再比较:用户点的是带尾巴的原文,recommended 存的是净名。 */
-function stripRec(s: unknown): string {
-  return String(s).replace(/\(recommended\)\s*$/i, "").trim();
+    process.stderr.write(`parax-question-log: ${msg}\n`);
+    process.exit(1);
 }
 
 /**
- * 有 question_event_id 时跨来源扫描完整日志;否则沿用最近 100 行的
- * source + tool_use_id 去重。完整扫描保证补录隔很久运行也能认出同一次提问。
+ * 返回提问日志的数据根目录
+ * @returns 数据根目录
+ */
+function stateRoot(): string {
+    return process.env.PARAX_STATE_ROOT || `${homedir()}/.parax`;
+}
+
+/**
+ * 根据远端地址或当前目录生成项目代号
+ * @returns 项目代号
+ */
+function resolveSlug(): string {
+    const result = Bun.spawnSync(["git", "remote", "get-url", "origin"], {
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    const remote = result.exitCode === 0 ? result.stdout.toString().trim() : "";
+    return slugify(remote || process.cwd());
+}
+
+/**
+ * 移除推荐选项标签后缀
+ * @param value 选项值
+ * @returns 可用于比较的选项文本
+ */
+function stripRec(value: unknown): string {
+    return String(value).replace(/\(recommended\)\s*$/i, "").trim();
+}
+
+/**
+ * 检查提问事件是否已经写入日志
+ *
+ * 有事件编号时扫描完整日志否则按来源和工具调用编号检查最近一百行
+ * @param logFile 日志文件路径
+ * @param source 记录来源
+ * @param toolUseId 工具调用编号
+ * @param questionEventId 提问事件编号
+ * @returns 是否为重复事件
  */
 function isDuplicate(
-  logFile: string,
-  source: string,
-  toolUseId: unknown,
-  questionEventId: unknown,
+    logFile: string,
+    source: string,
+    toolUseId: unknown,
+    questionEventId: unknown,
 ): boolean {
-  if (!questionEventId && !toolUseId) {
-    return false;
-  }
-  if (!existsSync(logFile)) {
-    return false;
-  }
-  let lines: string[];
-  try {
-    lines = readFileSync(logFile, "utf8").trim().split("\n");
-    if (!questionEventId) {
-      lines = lines.slice(-100);
+    if (!questionEventId && !toolUseId) {
+        return false;
     }
-  } catch {
-    return false;
-  }
-  const wantTool = toolUseId ? `${source}:${toolUseId}` : "";
-  for (const ln of lines) {
+    if (!existsSync(logFile)) {
+        return false;
+    }
+
+    let lines: string[];
     try {
-      const p = JSON.parse(ln) as Record<string, unknown>;
-      if (questionEventId && p.question_event_id === questionEventId) {
-        return true;
-      }
-      if (wantTool && p.source && p.tool_use_id && `${p.source}:${p.tool_use_id}` === wantTool) {
-        return true;
-      }
+        lines = readFileSync(logFile, "utf8").trim().split("\n");
+        if (!questionEventId) {
+            lines = lines.slice(-100);
+        }
     } catch {
-      // 坏行跳过,不影响去重判定
+        return false;
     }
-  }
-  return false;
-}
 
-/** 逐字段校验并就地规整(截断/去换行),字段落盘顺序沿用原 payload 的键序。 */
-function validate(j: LogRecord): LogRecord {
-  if (!j.skill || !KEBAB.test(String(j.skill))) {
-    fail("invalid skill, must be kebab-case");
-  }
-  if (!j.question_id || !KEBAB.test(String(j.question_id)) || String(j.question_id).length > 64) {
-    fail("invalid question_id, must be kebab-case <=64 chars");
-  }
-  // 闭集校验用身份比较,不做 String() 归一:数组/对象等非字符串必须拒,不能被 coerce 混过
-  if (j.source !== undefined) {
-    if (!ALLOWED_SOURCES.includes(j.source as string)) {
-      fail("invalid source");
+    const wantedTool = toolUseId ? `${source}:${toolUseId}` : "";
+    for (const line of lines) {
+        try {
+            const parsed = JSON.parse(line) as Record<string, unknown>;
+            if (questionEventId && parsed.question_event_id === questionEventId) {
+                return true;
+            }
+            if (
+                wantedTool
+                && parsed.source
+                && parsed.tool_use_id
+                && `${parsed.source}:${parsed.tool_use_id}` === wantedTool
+            ) {
+                return true;
+            }
+        } catch {
+            // 损坏的旧记录不影响其余记录的去重判断
+        }
     }
-  } else {
-    j.source = "agent";
-  }
-  if (j.tool_use_id !== undefined) {
-    if (typeof j.tool_use_id !== "string" || j.tool_use_id.length > 128) {
-      fail("tool_use_id must be string <=128 chars");
-    }
-  }
-  if (j.question_event_id !== undefined) {
-    if (typeof j.question_event_id !== "string" || !QUESTION_EVENT_ID.test(j.question_event_id)) {
-      fail("question_event_id must be a UUID v4");
-    }
-    j.question_event_id = j.question_event_id.toLowerCase();
-  }
-  if (j.free_text !== undefined) {
-    if (typeof j.free_text !== "string") {
-      fail("free_text must be string");
-    }
-    if (j.free_text.length > 300) {
-      j.free_text = j.free_text.slice(0, 300);
-    }
-    j.free_text = (j.free_text as string).replace(/\n+/g, " ");
-  }
-  if (typeof j.question_summary !== "string" || !j.question_summary.length) {
-    fail("question_summary required");
-  }
-  if ((j.question_summary as string).length > 200) {
-    j.question_summary = (j.question_summary as string).slice(0, 200);
-  }
-  if ((j.question_summary as string).includes("\n")) {
-    j.question_summary = (j.question_summary as string).replace(/\n+/g, " ");
-  }
-  if (hasInjection(j.question_summary as string)) {
-    fail("question_summary contains suspicious content, rejected");
-  }
-  if (j.category !== undefined && !ALLOWED_CATEGORIES.includes(j.category as string)) {
-    fail("invalid category");
-  }
-  if (j.door_type !== undefined && !ALLOWED_DOORS.includes(j.door_type as string)) {
-    fail("invalid door_type");
-  }
-  if (j.options_count !== undefined) {
-    const n = Number(j.options_count);
-    if (!Number.isInteger(n) || n < 1 || n > 26) {
-      fail("options_count must be integer in [1, 26]");
-    }
-    j.options_count = n;
-  }
-  if (typeof j.user_choice !== "string" || !j.user_choice.length) {
-    fail("user_choice required");
-  }
-  if ((j.user_choice as string).length > 64) {
-    j.user_choice = (j.user_choice as string).slice(0, 64);
-  }
-  j.user_choice = (j.user_choice as string).replace(/\n+/g, " ");
-  if (j.recommended !== undefined) {
-    if (typeof j.recommended !== "string") {
-      fail("recommended must be string");
-    }
-    if (j.recommended.length > 64) {
-      j.recommended = j.recommended.slice(0, 64);
-    }
-  }
-  if (j.recommended !== undefined && j.user_choice !== undefined) {
-    j.followed_recommendation = stripRec(j.user_choice) === stripRec(j.recommended);
-  }
-  if (j.session_id !== undefined) {
-    if (typeof j.session_id !== "string") {
-      fail("session_id must be string");
-    }
-    if (j.session_id.length > 64) {
-      j.session_id = j.session_id.slice(0, 64);
-    }
-  }
-  if (!j.ts) {
-    j.ts = new Date().toISOString();
-  }
-  return j;
-}
-
-function main(): void {
-  const input = process.argv[2] ?? "";
-  let j: LogRecord;
-  try {
-    j = JSON.parse(input) as LogRecord;
-  } catch {
-    fail("invalid JSON");
-  }
-  // JSON.parse 对 null / 数组 / 字符串 / 数字都成功,类型断言挡不住:直接进 validate
-  // 会在读第一个字段时抛未捕获异常,而不是走这里统一的报错格式。
-  if (typeof j !== "object" || j === null || Array.isArray(j)) {
-    fail("record must be a JSON object");
-  }
-
-  const validated = validate(j);
-
-  const slug = resolveSlug();
-  const dir = `${stateRoot()}/projects/${slug}`;
-  mkdirSync(dir, { recursive: true });
-  const logFile = `${dir}/question-log.jsonl`;
-
-  const duplicate = withFileLock(logFile, "parax-question-log", () => {
-    if (isDuplicate(
-      logFile,
-      String(validated.source),
-      validated.tool_use_id,
-      validated.question_event_id,
-    )) {
-      return true;
-    }
-    appendFileSync(logFile, `${JSON.stringify(validated)}\n`);
     return false;
-  });
-  if (duplicate) {
-    process.stdout.write("DEDUP: skipped (duplicate question event)\n");
-  }
+}
+
+/**
+ * 校验并规整提问日志记录
+ * @param record 待校验记录
+ * @returns 可写入日志的记录
+ */
+function validate(record: LogRecord): LogRecord {
+    if (!record.skill || !KEBAB.test(String(record.skill))) {
+        fail("invalid skill, must be kebab-case");
+    }
+    if (
+        !record.question_id
+        || !KEBAB.test(String(record.question_id))
+        || String(record.question_id).length > 64
+    ) {
+        fail("invalid question_id, must be kebab-case <=64 chars");
+    }
+
+    // 闭集字段不做字符串转换避免对象或数组绕过校验
+    if (record.source !== undefined) {
+        if (!ALLOWED_SOURCES.includes(record.source as string)) {
+            fail("invalid source");
+        }
+    } else {
+        record.source = "agent";
+    }
+    if (record.tool_use_id !== undefined) {
+        if (typeof record.tool_use_id !== "string" || record.tool_use_id.length > 128) {
+            fail("tool_use_id must be string <=128 chars");
+        }
+    }
+    if (record.question_event_id !== undefined) {
+        if (
+            typeof record.question_event_id !== "string"
+            || !QUESTION_EVENT_ID.test(record.question_event_id)
+        ) {
+            fail("question_event_id must be a UUID v4");
+        }
+        record.question_event_id = record.question_event_id.toLowerCase();
+    }
+    if (record.free_text !== undefined) {
+        if (typeof record.free_text !== "string") {
+            fail("free_text must be string");
+        }
+        if (record.free_text.length > 300) {
+            record.free_text = record.free_text.slice(0, 300);
+        }
+        record.free_text = (record.free_text as string).replace(/\n+/g, " ");
+    }
+    if (typeof record.question_summary !== "string" || !record.question_summary.length) {
+        fail("question_summary required");
+    }
+    if ((record.question_summary as string).length > 200) {
+        record.question_summary = (record.question_summary as string).slice(0, 200);
+    }
+    if ((record.question_summary as string).includes("\n")) {
+        record.question_summary = (record.question_summary as string).replace(/\n+/g, " ");
+    }
+    if (hasInjection(record.question_summary as string)) {
+        fail("question_summary contains suspicious content, rejected");
+    }
+    if (
+        record.category !== undefined
+        && !ALLOWED_CATEGORIES.includes(record.category as string)
+    ) {
+        fail("invalid category");
+    }
+    if (record.door_type !== undefined && !ALLOWED_DOORS.includes(record.door_type as string)) {
+        fail("invalid door_type");
+    }
+    if (record.options_count !== undefined) {
+        const optionsCount = Number(record.options_count);
+        if (!Number.isInteger(optionsCount) || optionsCount < 1 || optionsCount > 26) {
+            fail("options_count must be integer in [1, 26]");
+        }
+        record.options_count = optionsCount;
+    }
+    if (typeof record.user_choice !== "string" || !record.user_choice.length) {
+        fail("user_choice required");
+    }
+    if ((record.user_choice as string).length > 64) {
+        record.user_choice = (record.user_choice as string).slice(0, 64);
+    }
+    record.user_choice = (record.user_choice as string).replace(/\n+/g, " ");
+    if (record.recommended !== undefined) {
+        if (typeof record.recommended !== "string") {
+            fail("recommended must be string");
+        }
+        if (record.recommended.length > 64) {
+            record.recommended = record.recommended.slice(0, 64);
+        }
+    }
+    if (record.recommended !== undefined && record.user_choice !== undefined) {
+        record.followed_recommendation = stripRec(record.user_choice) === stripRec(record.recommended);
+    }
+    if (record.session_id !== undefined) {
+        if (typeof record.session_id !== "string") {
+            fail("session_id must be string");
+        }
+        if (record.session_id.length > 64) {
+            record.session_id = record.session_id.slice(0, 64);
+        }
+    }
+    if (!record.ts) {
+        record.ts = new Date().toISOString();
+    }
+    return record;
+}
+
+/**
+ * 解析参数并写入当前项目的提问日志
+ */
+function main(): void {
+    const input = process.argv[2] ?? "";
+    let record: LogRecord;
+    try {
+        record = JSON.parse(input) as LogRecord;
+    } catch {
+        fail("invalid JSON");
+    }
+    if (typeof record !== "object" || record === null || Array.isArray(record)) {
+        fail("record must be a JSON object");
+    }
+
+    const validated = validate(record);
+    const slug = resolveSlug();
+    const directory = `${stateRoot()}/projects/${slug}`;
+    mkdirSync(directory, {recursive: true});
+    const logFile = `${directory}/question-log.jsonl`;
+
+    const duplicate = withFileLock(logFile, "parax-question-log", () => {
+        if (
+            isDuplicate(
+                logFile,
+                String(validated.source),
+                validated.tool_use_id,
+                validated.question_event_id,
+            )
+        ) {
+            return true;
+        }
+        appendFileSync(logFile, `${JSON.stringify(validated)}\n`);
+        return false;
+    });
+    if (duplicate) {
+        process.stdout.write("DEDUP: skipped (duplicate question event)\n");
+    }
 }
 
 if (import.meta.main) {
-  main();
+    main();
 }

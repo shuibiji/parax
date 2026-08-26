@@ -1,11 +1,8 @@
 ---
 name: checklists
 description: |
-  Shared coding-standard floor for the whole pipeline: the domain checklists code
-  is built to WHILE being written and audited against AFTER — one source of
-  truth, read at both write-time and review-time. Read by implement and
-  review; usable standalone in any code-writing context.
-  Use when asked about "coding standards", "code quality rules", "review checklist".
+  Provides the shared domain coding standards used by both implement and review.
+  Use to inspect or apply the same quality rules without running either full workflow.
 allowed-tools:
   - Bash
   - Read

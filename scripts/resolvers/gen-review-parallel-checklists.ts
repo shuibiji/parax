@@ -1,41 +1,20 @@
 /**
- * @fileoverview 并行清单审查段(注入文本),一份规则表出两个 token。
- *
- * 评审时除了主评审自己细读 diff,还会派一批子代理,每个拿一份领域清单
- * (安全、测试、性能……)独立对着 diff 刷一遍。本文件管这一整步:按改动
- * 范围决定派哪些清单 → 按 diff 大小决定并行跑还是就地过 → 收齐各家发现、
- * 去重合并 → 结算本轮质量分 → diff 很大、diff 基线定不出来、或有清单打出
- * 严重发现时,再补漏扫一遍 → 每份清单派没派、
- * 命中几条写入评审台账,供下轮按命中率淘汰常年空手的清单。
- *
- * "哪种改动该用哪份清单"的选择规则收敛为一张常量表(CHECKLIST_SELECTION
- * 常量):写码侧与评审侧的两段文字都从这张表渲染,杜绝两处手写各自漂移。
- *
- * 消费方(构建时把占位符替换成对应函数的返回文本):
- * - review     — {{REVIEW_PARALLEL_CHECKLISTS}},上述整个评审步
- * - ship       — {{REVIEW_PARALLEL_CHECKLISTS}},同一段,落在 pre-merge-review
- *   分段里。两个消费方的步骤编号不同,所以段内凡是提到步骤号的地方都按消费方
- *   渲染(见 genReviewParallelChecklists 的 consumer 参数),不能写死。
- * - checklists — {{CHECKLIST_SELECTION}},只要选择规则表本身:写码前查
- *   "我这次改动该读哪几份清单",评审侧派发用的也是同一张表
- *
- * token 名 REVIEW_PARALLEL_CHECKLISTS 读作"评审时并行跑清单";
- * CHECKLIST_SELECTION 读作"清单怎么选"。
+ * @fileoverview 生成清单选择与并行审查阶段的注入文本。
  */
 
-/** 单条维度选择规则:一行同时承载写码侧人话条件与评审侧信号条件 */
+// 描述单个领域清单在编写与评审阶段的选择条件。
 type ChecklistRule = {
-  /** 维度名,即 references/<name>.md 的文件名 */
+  // 对应 references 目录中的文件名。
   name: string;
-  /** 展示名(评审派发清单的条目标题) */
+  // 评审派发时展示的清单名称。
   display: string;
-  /** 写码侧适用条件:对照 plan 的文件清单判断;"always" = 每次都读 */
+  // 编写阶段根据计划文件清单判断的适用条件。
   write: string;
-  /** 评审侧派发条件:SCOPE_* 布尔信号;"always" = 每轮必派 */
+  // 评审阶段根据范围信号判断的派发条件。
   review: string;
 };
 
-/** 维度选择规则总表——写码/评审两侧选择逻辑的唯一事实来源 */
+// 统一维护编写与评审阶段的清单选择规则。
 const CHECKLIST_SELECTION: ChecklistRule[] = [
   {name: "testing", display: "Testing", write: "always", review: "always"},
   {name: "maintainability", display: "Maintainability", write: "always", review: "always"},
@@ -47,6 +26,11 @@ const CHECKLIST_SELECTION: ChecklistRule[] = [
   {name: "api-contract", display: "API Contract", write: "the plan touches an API / public interface", review: "SCOPE_API=true"},
 ];
 
+/**
+ * 生成编写阶段的清单选择表，供 `checklists` 技能的选择阶段消费
+ *
+ * @returns 注入 `checklists` 技能的清单选择规则文本。
+ */
 export function genChecklistSelection(): string {
   const rows = CHECKLIST_SELECTION
     .map((r) => `| \`references/${r.name}.md\` | ${r.write} | ${r.review} |`)
@@ -70,14 +54,21 @@ list, or selection impossible → read ALL 8 (safer to over-read than miss a
 security/migration rule — and say so).`;
 }
 
-/** 两个消费方的步骤编号不同,段内凡引用步骤号的地方按这张表取值。
- *  新增消费方必须在这里登记——不登记就构建期抛错,而不是静默拿到 review 的号。 */
+// 保存各消费阶段在注入文本中引用的步骤编号。
 type StepRefs = {inlinePass: string; ledger: string};
+// 按技能名登记对应的步骤编号。
 const STEP_REFS = new Map<string, StepRefs>([
   ["review", {inlinePass: "Step 2.3", ledger: "Step 4"}],
   ["ship", {inlinePass: "Step 9 item 3", ledger: "Step 9 item 9"}],
 ]);
 
+/**
+ * 生成并行清单审查阶段文本，供 `review` 技能的清单审查和 `ship` 技能的预合并审查消费
+ *
+ * @param consumer 当前消费技能名，用于选择对应步骤编号。
+ * @param hostName 目标宿主名，用于选择代理派发说明。
+ * @returns 与消费技能和宿主匹配的并行清单审查文本。
+ */
 export function genReviewParallelChecklists(
   consumer: string,
   hostName = "claude",

@@ -1,26 +1,19 @@
 /**
- * @fileoverview 把评审结果写成人能读的报告,更新 living plan 里的固定章节。
+ * @fileoverview 构建计划文件中的固定评审报告更新规则
+ */
+
+/**
+ * 生成规划评审完成后的计划文件报告规则
  *
- * 台账是给机器读的,这段是给人读的:任何人打开 plan.md 就能看见这份计划被审过
- * 几轮、结果如何。内容是一张四行表(计划评审 / 设计评审 / 技术评审 / Codex)、一行裁决,
- * 报告正文的最后一行必须是遗留决定的状态。
- *
- * 数据从哪来:历史评审只从台账记录里取,不许凭记忆填;只有这一轮自己刚审出来的
- * 发现,才允许拿会话里的一手内容补细节。
- *
- * 怎么写进去:先生成完整报告正文,再交给 parax-plan-artifact.ts 校验并一次替换。没有 CASE 时
- * 报告是末章;有 CASE 时报告紧挨在终章 CASE 前面。调用方不自己删标题或拼文件。
- *
- * 模板里写 {{PLAN_FILE_REVIEW_REPORT}},构建时换成这个函数的返回值。
- *
- * 消费方(4 个):
+ * 由以下 Skills 消费
  * - plan-review
  * - plan-design-review
  * - plan-eng-review
  * - codex
+ * @returns 台账汇总报告结构和原子替换规则
  */
 export function genPlanFileReviewReport(): string {
-  return `## Plan File Review Report
+    return `## Plan File Review Report
 
 After the ledger has been read back in the step above (the Review Status dashboard
 in the plan reviews, or this skill's own ledger-read step), also update

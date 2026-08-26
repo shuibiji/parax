@@ -1,3 +1,8 @@
+/**
+ * @fileoverview 构建 QA 执行纠错和发布阶段的共用规则
+ */
+
+// QA 与 QA-only 共用的执行和证据基线
 const BASELINE = `## Shared QA Baseline
 
 Freeze the requested behavior, environment, target, mutation permission, exact Plan path, and source
@@ -132,6 +137,7 @@ then installs one report and finalizes one run.json. Finalized run.json is immut
 report write fails, retain the open run for exact recovery; never reconstruct success from conversation
 text.`;
 
+// QA 纠错阶段使用的复现失败处理规则
 const REPAIR = `## Reproduced-failure Repair
 
 Only an executable FAIL from the shared baseline may enter repair. Preserve its record and evidence, then
@@ -165,6 +171,7 @@ shared Add or Skip flow and a stable source key from run ID plus issue ID. Parti
 and unannotated. Finish by recommending \
 \`/parax-review\`; QA never grants its own code clearance.`;
 
+// Ship 发布阶段使用的有界 QA 规则
 const SHIP = `## Bounded Ship QA
 
 Use the frozen \`PLAN_PATH\`, \`PLAN_BASE\`, and \`SHIP_MODE\`; never rerun the Plan locator.
@@ -216,14 +223,26 @@ verification_result=pass. Each Ship invocation runs fresh bounded QA. VERSION, r
 control repeated outward actions, not QA evidence reuse. If QA finalized but a ledger or PR write failed,
 retry only that missing consumer write.`;
 
+// QA 规则支持的构建模式
 export const QA_METHODOLOGY_MODES = ["baseline", "repair", "ship"] as const;
+// QA 规则构建模式
 export type QaMethodologyMode = (typeof QA_METHODOLOGY_MODES)[number];
 
+/**
+ * 生成 QA 对应阶段的执行规则
+ *
+ * 由 qa 和 qa-only Skills 在执行与纠错阶段消费并由 ship Skill 在发布阶段消费
+ * @param mode QA 规则模式
+ * @returns 对应阶段的 QA 规则
+ */
 export function genQaMethodology(mode: string | undefined): string {
     switch (mode) {
-        case "baseline": return BASELINE;
-        case "repair": return REPAIR;
-        case "ship": return SHIP;
+        case "baseline":
+            return BASELINE;
+        case "repair":
+            return REPAIR;
+        case "ship":
+            return SHIP;
         default:
             throw new Error(`QA_METHODOLOGY requires ${QA_METHODOLOGY_MODES.join(" | ")} (got ${mode ?? "missing"})`);
     }

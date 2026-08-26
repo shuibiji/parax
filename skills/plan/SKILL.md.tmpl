@@ -1,11 +1,8 @@
 ---
 name: plan
 description: |
-  First pipeline phase. Turn a vague ask into a verified, evidence-backed
-  validated plan.md, stored as a flat file in the parax project dir
-  (~/.parax/projects/<slug>/). Search before building, evidence over claims,
-  the user decides.
-  Use when asked to "plan a feature", "break down a requirement", "design X".
+  Turns an unclear request into an evidence-backed Plan with explicit scope, decisions,
+  risks, and verification. Use to start planned work; no prior ParaX artifact is required.
 allowed-tools:
   - Bash
   - Read
