@@ -73,7 +73,7 @@ describe("production decision coverage", () => {
         for (const {hostName, skill, marker, sourceFile} of markers) {
             const product = hostName === "claude"
                 ? join(ROOT, sourceFile.replace(/\.tmpl$/, ""))
-                : join(ROOT, ".agents", "skills", `parax-${skill}`, "SKILL.md");
+                : join(ROOT, ".agents", "skills", skill, "SKILL.md");
             expect(existsSync(product), product).toBe(true);
             expect(extractDecisionMarkers(readFileSync(product, "utf8")), product).toContain(marker);
         }

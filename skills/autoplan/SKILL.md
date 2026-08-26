@@ -966,10 +966,10 @@ first."
 
 ## Phase 0.5 — Planning outside-voice preflight
 
-The inline plan-review and plan-eng-review phases each complete their primary review, then use the
-same blind-Agent/contextual-Codex participants, byte-identical common-base block, fixed context
-asymmetry, ordering, and degradation behavior. Run the preflight once and reuse its result in both
-review phases.
+The inline plan-review and plan-eng-review phases each complete their primary review,
+then use the same blind-Agent/contextual-Codex participants, byte-identical common-base block,
+fixed context asymmetry, ordering, and degradation behavior. Run the preflight once and reuse its
+result in both review phases.
 
 ### Planning outside-voice preflight
 

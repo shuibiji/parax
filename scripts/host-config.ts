@@ -82,8 +82,15 @@ export interface HostConfig {
     install: {
         // Skill 名称是否添加 parax 前缀
         prefixable: boolean;
-        // Skill 目录链接方式
-        linkingStrategy: "real-dir-symlink" | "symlink-generated";
+        // Skill 目录安装方式
+        linkingStrategy: "real-dir-symlink" | "symlink-generated" | "marketplace-plugin";
+        // 宿主原生插件身份
+        plugin?: {
+            // 插件命名空间
+            name: string;
+            // 本地市场名称
+            marketplace: string;
+        };
     };
 
     // Git 提交合著者签名行
@@ -179,8 +186,26 @@ export function validateHostConfig(config: HostConfig): string[] {
     if (!["allowlist", "denylist"].includes(config.frontmatter.mode)) {
         errors.push("frontmatter.mode must be 'allowlist' or 'denylist'");
     }
-    if (!["real-dir-symlink", "symlink-generated"].includes(config.install.linkingStrategy)) {
-        errors.push("install.linkingStrategy must be 'real-dir-symlink' or 'symlink-generated'");
+    if (![
+        "real-dir-symlink",
+        "symlink-generated",
+        "marketplace-plugin",
+    ].includes(config.install.linkingStrategy)) {
+        errors.push("install.linkingStrategy must be 'real-dir-symlink', 'symlink-generated', or 'marketplace-plugin'");
+    }
+    if (config.install.linkingStrategy === "marketplace-plugin") {
+        if (!config.install.plugin) {
+            errors.push("install.plugin is required for marketplace-plugin");
+        } else {
+            if (!NAME_REGEX.test(config.install.plugin.name)) {
+                errors.push(`install.plugin.name '${config.install.plugin.name}' must be lowercase alphanumeric with hyphens`);
+            }
+            if (!NAME_REGEX.test(config.install.plugin.marketplace)) {
+                errors.push(`install.plugin.marketplace '${config.install.plugin.marketplace}' must be lowercase alphanumeric with hyphens`);
+            }
+        }
+    } else if (config.install.plugin) {
+        errors.push("install.plugin requires marketplace-plugin");
     }
 
     return errors;

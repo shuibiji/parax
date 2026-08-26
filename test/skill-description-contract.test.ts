@@ -84,7 +84,7 @@ describe("Skill discovery descriptions", () => {
         expect(DESCRIPTION["parax-upgrade"]).toContain("does not release or upgrade the current project");
     });
 
-    test("Claude-only controls say so in their discovery text", () => {
+    test("host-specific controls identify their discovery boundary", () => {
         for (const name of ["careful", "codex", "freeze", "unfreeze"]) {
             expect(DESCRIPTION[name], name).toContain("Claude Code only");
         }

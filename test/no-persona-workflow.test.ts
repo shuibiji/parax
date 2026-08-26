@@ -51,7 +51,7 @@ describe("role-free workflow prose", () => {
 
     test("independent plan input is named as evidence", () => {
         const plan = readFileSync(join(ROOT, "skills/plan/sections/plan-writing.md"), "utf8");
-        const codexPlan = readFileSync(join(ROOT, ".agents/skills/parax-plan/SKILL.md"), "utf8");
+        const codexPlan = readFileSync(join(ROOT, ".agents/skills/plan/SKILL.md"), "utf8");
         expect(plan).toContain("## Independent Review Evidence");
         expect(codexPlan).toContain("## Independent Review Evidence");
     });

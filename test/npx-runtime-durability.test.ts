@@ -17,7 +17,12 @@ import {PACK_INSTALL_TIMEOUT_MS, UNINITIALIZED_DIR} from "./helpers/fixture-dirs
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const PACKAGE_NAME = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {name: string}).name;
+const PACKAGE_METADATA = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+    name: string;
+    version: string;
+};
+const PACKAGE_NAME = PACKAGE_METADATA.name;
+const PACKAGE_VERSION = PACKAGE_METADATA.version;
 const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("google-chrome")
     ?? Bun.which("chromium")
@@ -155,10 +160,21 @@ describe("npx setup survives one-shot package cleanup", () => {
         expect(JSON.parse(browserProbe.stdout)).toMatchObject({ok: true, running: false, slug: expect.any(String)});
     });
 
-    test("Claude plugin and Codex skill links still resolve inside durable runtime roots", () => {
+    test("Claude and Codex plugin Skills still resolve inside durable roots", () => {
         const claudeSkill = join(home, ".claude", "skills", "parax", "skills", "plan", "SKILL.md");
         const claudeManifest = join(home, ".claude", "skills", "parax", ".claude-plugin", "plugin.json");
-        const codexSkill = join(home, ".codex", "skills", "parax-plan", "SKILL.md");
+        const codexSkill = join(
+            home,
+            ".codex",
+            "plugins",
+            "cache",
+            "parax-local",
+            "parax",
+            PACKAGE_VERSION,
+            "skills",
+            "plan",
+            "SKILL.md",
+        );
         expect(existsSync(claudeSkill)).toBe(true);
         expect(existsSync(claudeManifest)).toBe(true);
         expect(existsSync(codexSkill)).toBe(true);

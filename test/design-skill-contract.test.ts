@@ -13,7 +13,7 @@ function products(skill: (typeof SKILLS)[number]): string[] {
     return [
         `skills/${skill}/SKILL.md.tmpl`,
         `skills/${skill}/SKILL.md`,
-        `.agents/skills/parax-${skill}/SKILL.md`,
+        `.agents/skills/${skill}/SKILL.md`,
     ];
 }
 

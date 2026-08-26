@@ -8,7 +8,7 @@ const CLAUDE = [
     join(ROOT, "skills", "ship", "SKILL.md"),
     join(ROOT, "skills", "ship", "sections", "design-review-lite.md"),
 ];
-const CODEX = [join(ROOT, ".agents", "skills", "parax-ship", "SKILL.md")];
+const CODEX = [join(ROOT, ".agents", "skills", "ship", "SKILL.md")];
 
 function product(paths: readonly string[]): string {
     return paths.map((path) => readFileSync(path, "utf8")).join("\n");

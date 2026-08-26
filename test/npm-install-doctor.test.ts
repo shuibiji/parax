@@ -17,7 +17,6 @@ import {
     readdirSync,
     rmSync,
     symlinkSync,
-    unlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -262,6 +261,10 @@ describe("npm packaged parax doctor", () => {
         expect(result.stdout).toContain("Installed hosts: codex");
         expect(result.stdout).toContain(`OpenAI Codex CLI runtime ${packageVersion}`);
         expect(result.stdout).toContain("runtime assets 13/13");
+        expect(result.stdout).toContain("Codex marketplace parax-local");
+        expect(result.stdout).toContain("Codex plugin parax@parax-local (enabled)");
+        expect(result.stdout).toContain(`Codex plugin cache ${packageVersion}`);
+        expect(result.stdout).toContain("legacy flat skill registrations absent");
         expect(result.stdout).toContain("skills 24/24");
         expect(result.stdout).toContain("generated artifacts 24/24");
         expect(result.stdout).toContain("HEALTHY");
@@ -304,13 +307,26 @@ describe("npm packaged parax doctor", () => {
             join(claudeRuntime, "claude-plugin", ".claude-plugin", "plugin.json"),
             '{"name":"parax","hooks":{}}\n',
         );
-        rmSync(
-            join(codexRuntime, "codex-skills", "parax-review", "agents", "openai.yaml"),
-            {force: true},
+        const codexPlugin = join(
+            codexRuntime,
+            "codex-marketplace",
+            "plugins",
+            "parax",
         );
-        const codexPlan = join(value.home, ".codex", "skills", "parax-plan");
-        unlinkSync(codexPlan);
-        symlinkSync(join(value.root, "missing-canonical-plan"), codexPlan);
+        const codexCache = join(
+            value.env.CODEX_HOME,
+            "plugins",
+            "cache",
+            "parax-local",
+            "parax",
+            packageVersion,
+        );
+        rmSync(join(codexPlugin, "skills", "review", "agents", "openai.yaml"), {force: true});
+        rmSync(join(codexCache, ".codex-plugin", "plugin.json"), {force: true});
+        symlinkSync(
+            join(codexRuntime, "codex-skills", "parax-plan"),
+            join(value.env.CODEX_HOME, "skills", "parax-plan"),
+        );
 
         symlinkSync(
             join(claudeRuntime, "claude-skills", "parax-plan"),
@@ -352,8 +368,9 @@ describe("npm packaged parax doctor", () => {
         expect(text).toContain("canonical skill missing: plan/SKILL.md");
         expect(text).toContain("plugin manifest is missing, stale, or declares duplicate hooks");
         expect(text).toContain("legacy flat skill registration remains: parax-plan");
-        expect(text).toContain("generated artifact missing: parax-review/agents/openai.yaml");
-        expect(text).toContain("skill link broken: parax-plan");
+        expect(text).toContain("generated artifact missing: review/agents/openai.yaml");
+        expect(text).toContain("Codex plugin cache manifest is missing or stale");
+        expect(text).toContain("Codex plugin cache differs from source");
         expect(text).toContain("plugin hook missing or stale");
         expect(text).toContain("settings contain 1 legacy ParaX hooks");
         expect(text).toContain("Repair: parax setup --repair");

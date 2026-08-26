@@ -121,13 +121,13 @@ describe("plan-design-review build contract", () => {
 
     test("generated Claude and Codex products carry host-correct image generation instructions", () => {
         const claude = requireText(GENERATED);
-        const codexPath = join(ROOT, ".agents", "skills", "parax-plan-design-review", "SKILL.md");
+        const codexPath = join(ROOT, ".agents", "skills", "plan-design-review", "SKILL.md");
         const codex = requireText(codexPath);
         const metadataPath = join(
             ROOT,
             ".agents",
             "skills",
-            "parax-plan-design-review",
+            "plan-design-review",
             "agents",
             "openai.yaml",
         );

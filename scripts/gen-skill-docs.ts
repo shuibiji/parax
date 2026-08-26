@@ -2,7 +2,7 @@
 /**
  * @fileoverview 渲染技能模板并为各宿主生成技能文档。
  */
-import {existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 import {getHostConfig} from "../hosts/index.ts";
 import {validateHostConfig, type HostConfig} from "./host-config.ts";
@@ -10,8 +10,9 @@ import {
     applyPathRewrites,
     rewriteCrossSkillPaths,
     rewriteClaudeSkillInvocations,
+    rewritePluginSkillInvocations,
     extractHookSafetyProse,
-    externalSkillName,
+    generatedSkillName,
     extractNameAndDescription,
     condenseOpenAIShortDescription,
     generateOpenAIYaml,
@@ -188,6 +189,17 @@ export function buildExternalSkill(
     let content = renderTemplate(tmplContent, dirName, host);
     content = rewriteCrossSkillPaths(content, host);
     content = applyPathRewrites(content, host);
+    if (host.install.plugin) {
+        const skillNames = readdirSync(join(repoRoot, "skills"), {withFileTypes: true})
+            .filter((entry) => entry.isDirectory())
+            .filter((entry) => existsSync(join(repoRoot, "skills", entry.name, "SKILL.md.tmpl")))
+            .map((entry) => entry.name);
+        content = rewritePluginSkillInvocations(
+            content,
+            skillNames,
+            host.install.plugin.name,
+        );
+    }
 
     // 在 frontmatter 变换移除 hooks 字段前提取安全提示。
     const safetyProse = extractHookSafetyProse(tmplContent);
@@ -199,7 +211,7 @@ export function buildExternalSkill(
 
     content = addGeneratedHeader(content, `${dirName}/SKILL.md.tmpl`, host.name);
 
-    const extName = externalSkillName(dirName);
+    const extName = generatedSkillName(dirName, host);
     const outputDir = join(repoRoot, host.hostSubdir, "skills", extName);
     const files: GeneratedFile[] = [{
         path: join(outputDir, "SKILL.md"),
@@ -295,13 +307,36 @@ function main(): void {
             built++;
         }
 
+        const outputRoot = join(repoRoot, host.hostSubdir, "skills");
+        if (!DRY_RUN && existsSync(outputRoot)) {
+            for (const entry of readdirSync(outputRoot, {withFileTypes: true})) {
+                if (!entry.isDirectory() || expectedDirs.has(entry.name)) {
+                    continue;
+                }
+                const skillFile = join(outputRoot, entry.name, "SKILL.md");
+                const generated = existsSync(skillFile)
+                    && readFileSync(skillFile, "utf8").includes("<!-- AUTO-GENERATED from ");
+                if (
+                    generated
+                    && (
+                        entry.name.startsWith("parax-")
+                        || skillNames.includes(entry.name)
+                    )
+                ) {
+                    rmSync(join(outputRoot, entry.name), {recursive: true, force: true});
+                }
+            }
+        }
+
         if (DRY_RUN) {
-            const outputRoot = join(repoRoot, host.hostSubdir, "skills");
             if (existsSync(outputRoot)) {
                 for (const entry of readdirSync(outputRoot, {withFileTypes: true})) {
                     if (
                         entry.isDirectory() &&
-                        entry.name.startsWith("parax-") &&
+                        (
+                            entry.name.startsWith("parax-")
+                            || skillNames.includes(entry.name)
+                        ) &&
                         !expectedDirs.has(entry.name)
                     ) {
                         stale.push(`orphan: ${host.hostSubdir}/skills/${entry.name}`);

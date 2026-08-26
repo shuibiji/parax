@@ -4,14 +4,15 @@
  * 测法沿用参考实现 test/skill-collision-sentinel.test.ts：维护宿主内置命令表，
  * 再验证安装给宿主看的外部技能名不会被同名内置命令遮蔽。
  *
- * ## parax 的处境：自管安装给所有宿主加外部前缀
+ * ## parax 的处境：两个宿主都使用 parax 插件命名空间
  *
- * 19 个模板 frontmatter 里，`plan` 与 `review` 确实撞 Claude Code 的内置命令。
- * Claude npm setup 不再依赖插件命名空间，而是把个人技能目录和安装后 frontmatter
- * 都写成 `parax-<name>`；Codex 也使用同一个 `externalSkillName` 规则。
+ * 模板 frontmatter 里的 `plan` 与 `review` 会撞 Claude Code 内置命令，但安装后
+ * 对外命令是 `/parax:plan` 和 `/parax:review`。Codex 插件也保留短内部名，
+ * 由同一个 `parax` 命名空间隔离。`externalSkillName` 只用于识别旧平铺名称和
+ * 将旧调用改写为插件调用，不再是最终安装目录名。
  *
- * 所以这里同时守模板中的已知撞名正例，以及真正安装/生成给宿主看的外部名字。
- * 只扫模板原名会误报，只有安装输出带前缀才真正避开遮蔽。
+ * 所以这里同时守模板中的已知撞名正例、旧名称到命名空间的改写，以及 Codex
+ * 插件短内部名。只扫模板原名会误报，只有对外命名空间才真正避开遮蔽。
  *
  * ## 名单从哪来
  *
@@ -21,7 +22,12 @@
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
-import {externalSkillName} from "../scripts/host-docs.ts";
+import {getHostConfig} from "../hosts/index.ts";
+import {
+    externalSkillName,
+    generatedSkillName,
+    rewritePluginSkillInvocations,
+} from "../scripts/host-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -71,25 +77,36 @@ describe("技能名与宿主内置命令（免费，静态）", () => {
         expect(dups).toEqual([]);
     });
 
-    test("撞内置名的技能安装时得到 collision-safe 的 parax- 外部名", () => {
+    test("撞内置名的技能改写为 collision-safe 的 parax 命名空间", () => {
         const collisions = names.filter((n) => KNOWN_BUILTINS.includes(n.name));
         expect(collisions.map((c) => c.name).sort(), "已知正例消失，判据可能空转")
             .toEqual(["plan", "review"]);
         expect(collisions.map((c) => externalSkillName(c.skill)).sort())
             .toEqual(["parax-plan", "parax-review"]);
 
+        const rewritten = rewritePluginSkillInvocations(
+            "/parax-plan /parax-review",
+            collisions.map((collision) => collision.skill),
+            "parax",
+        );
+        expect(rewritten).toBe("/parax:plan /parax:review");
+
         const setup = readFileSync(join(ROOT, "setup.ts"), "utf8");
-        expect(setup, "Claude setup 没有用统一的外部技能命名函数")
-            .toContain("externalSkillName(entry.name)");
-        expect(setup, "Claude setup 没有把外部名写回安装后的 frontmatter")
-            .toContain("rewriteClaudeSkill");
+        expect(setup, "Claude setup 没有安装 parax 命名空间插件")
+            .toContain('const CLAUDE_PLUGIN_ROOT = join(CLAUDE_SKILLS_DIR, "parax")');
+        expect(setup).toContain('name: "parax"');
     });
 
-    test("Codex 产物也走同一条 collision-safe 外部命名规则", () => {
-        const externalNames = names.map(({skill}) => externalSkillName(skill));
-        expect(externalNames.every((name) => name.startsWith("parax-"))).toBe(true);
-        expect(externalNames).toContain("parax-upgrade");
-        expect(externalNames).not.toContain("parax-parax-upgrade");
-        expect(new Set(externalNames).size).toBe(externalNames.length);
+    test("Codex 产物保留短内部名并由 parax 插件命名空间隔离", () => {
+        const codex = getHostConfig("codex");
+        const internalNames = names.map(({skill}) => generatedSkillName(skill, codex));
+        expect(internalNames).toContain("plan");
+        expect(internalNames).toContain("review");
+        expect(internalNames).not.toContain("parax-plan");
+        expect(new Set(internalNames).size).toBe(internalNames.length);
+        expect(codex.install.plugin).toEqual({
+            name: "parax",
+            marketplace: "parax-local",
+        });
     });
 });

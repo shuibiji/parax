@@ -5,7 +5,7 @@ import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const CLAUDE = join(ROOT, "skills/ship/sections/design-review-lite.md");
-const CODEX = join(ROOT, ".agents/skills/parax-ship/SKILL.md");
+const CODEX = join(ROOT, ".agents/skills/ship/SKILL.md");
 
 function problems(text: string): string[] {
     const issues: string[] = [];

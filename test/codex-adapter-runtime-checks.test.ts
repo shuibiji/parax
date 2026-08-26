@@ -84,7 +84,7 @@ describe("Codex adapter process arguments", () => {
             symlinkSync(join(REPO, "bin"), join(runtimeRoot, "bin"));
 
             const artifact = readFileSync(
-                join(REPO, ".agents", "skills", "parax-learn", "SKILL.md"),
+                join(REPO, ".agents", "skills", "learn", "SKILL.md"),
                 "utf8",
             );
             const defaultExpr = artifact.match(

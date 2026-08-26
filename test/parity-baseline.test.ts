@@ -16,10 +16,10 @@
  * 参考实现的 MONOLITH_INVARIANTS 是**手写**的(每个技能列 mustContain: ['ceo','eng',
  * 'design'] 这种)。parax 不照抄这个形态,原因是实测出来的一条事实:
  *
- *   18 skills declare preamble-tier and their products all contain the shared preamble headings;
+ *   20 skills declare preamble-tier and their products all contain the shared preamble headings;
  *   the other 8 skills contain none of them. The correspondence has no exceptions.
  *
- * 因此通用结构判据从 frontmatter 推导即可,不必手写 26 份清单 —— 手写清单会随
+ * 因此通用结构判据从 frontmatter 推导即可,不必手写 28 份清单 —— 手写清单会随
  * 散文演进腐坏,而推导出来的判据跟着真实契约走。**每技能的专属承重短语**仍然手写
  * (见 SKILL_PHRASES),那部分推导不出来。
  *
@@ -98,7 +98,7 @@ const CORPUS_RATIO = 1.25;
 const BASELINE_TAG = "v0.1.0.0-r8";
 const BASELINE_PATH = join(ROOT, "test", "fixtures", `parity-baseline-${BASELINE_TAG}.json`);
 
-/** Every skill with preamble-tier must keep these headings. The current mapping is 18/18. */
+/** Every skill with preamble-tier must keep these headings. The current mapping is 20/20. */
 const PREAMBLE_HEADINGS: readonly string[] = [
     "## Preamble (run first)",
     "## Skill Invocation During Plan Mode",
@@ -227,7 +227,7 @@ describe("散文黄金基线（免费，静态）", () => {
          * `:157` 验的是基线文件内部自洽（逐条之和 == 记录的总数）,
          * `:214` 验的是同一盘面连拍两次一致 —— 两条都不涉及"涨了没有"。
          *
-         * Per-skill limits cannot stop 26 skills from each growing just below their individual cap.
+         * Per-skill limits cannot stop 28 skills from each growing just below their individual cap.
          * 加起来就是整体 ×1.09,而常驻成本是按总量烧的。
          */
         const current = captureBaseline(ROOT, "current");
@@ -252,7 +252,7 @@ describe("散文黄金基线（免费，静态）", () => {
     test("★ 技能目录的常驻 token 不许失控", () => {
         // `descriptionBytes` 一直在采集，却**没有任何判据在看它**（实测：这份文件
         // 此前一次都没引用过这个字段）。它是常驻成本 —— frontmatter 的 description
-        // descriptions for all 26 skills are loaded together in every session.
+        // descriptions for all 28 skills are loaded together in every session.
         // 但每一次对话都在多烧。
         //
         // 上限取自参照实现 `test/skill-size-budget.test.ts:213-233`

@@ -123,6 +123,7 @@ export function lifecycleEnvironment(
         BUN_INSTALL_CACHE_DIR: join(sandbox, "bun-cache"),
         GIT_CONFIG_GLOBAL: join(sandbox, "gitconfig"),
         GIT_CONFIG_NOSYSTEM: "1",
+        BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
         TMPDIR: join(sandbox, "tmp"),
         ...overrides,
     };

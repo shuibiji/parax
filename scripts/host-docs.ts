@@ -17,6 +17,42 @@ export function externalSkillName(skillDir: string): string {
 }
 
 /**
+ * 返回宿主产物中的 Skill 目录名
+ * @param skillDir Skill 源目录名
+ * @param hostConfig 宿主配置
+ * @returns 产物目录名
+ */
+export function generatedSkillName(skillDir: string, hostConfig: HostConfig): string {
+    return hostConfig.install.linkingStrategy === "marketplace-plugin"
+        ? skillDir
+        : externalSkillName(skillDir);
+}
+
+/**
+ * 将 Skill 调用改写为宿主插件命名空间
+ * @param content 待改写文档
+ * @param skillNames 内部 Skill 名称
+ * @param namespace 插件命名空间
+ * @returns 使用插件命名空间的文档
+ */
+export function rewritePluginSkillInvocations(
+    content: string,
+    skillNames: readonly string[],
+    namespace: string,
+): string {
+    const ordered = [...skillNames].sort((left, right) => right.length - left.length);
+    for (const skillName of ordered) {
+        const current = `/${externalSkillName(skillName)}`;
+        const escaped = current.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        content = content.replace(
+            new RegExp(`${escaped}(?![a-z0-9._/-])`, "g"),
+            `/${namespace}:${skillName}`,
+        );
+    }
+    return content;
+}
+
+/**
  * 将 Claude Skill 调用改写为本地插件命名空间
  * @param content 待改写文档
  * @param skillNames 内部 Skill 名称
@@ -26,16 +62,7 @@ export function rewriteClaudeSkillInvocations(
     content: string,
     skillNames: readonly string[],
 ): string {
-    const ordered = [...skillNames].sort((left, right) => right.length - left.length);
-    for (const skillName of ordered) {
-        const current = `/${externalSkillName(skillName)}`;
-        const escaped = current.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        content = content.replace(
-            new RegExp(`${escaped}(?![a-z0-9._/-])`, "g"),
-            `/parax:${skillName}`,
-        );
-    }
-    return content;
+    return rewritePluginSkillInvocations(content, skillNames, "parax");
 }
 
 /**
@@ -265,11 +292,21 @@ policy:
  * @returns 路径改写后的文档
  */
 export function rewriteCrossSkillPaths(content: string, hostConfig: HostConfig): string {
+    const plugin = hostConfig.install.plugin;
+    if (plugin) {
+        const sourceRoot = `$HOME/${hostConfig.globalRoot}/codex-marketplace/plugins/${plugin.name}/skills`;
+        return content.replace(
+            /\$\{PARAX_ROOT\}\/skills\/([^/\s`]+)\/SKILL\.md/g,
+            (_match, skill: string) =>
+                `\${PARAX_SKILLS_ROOT:-${sourceRoot}}/${generatedSkillName(skill, hostConfig)}/SKILL.md`,
+        );
+    }
+
     const skillsRoot = hostConfig.globalRoot.split("/").slice(0, -1).join("/");
     return content.replace(
         /\$\{PARAX_ROOT\}\/skills\/([^/\s`]+)\/SKILL\.md/g,
         (_match, skill: string) =>
-            `\${PARAX_SKILLS_ROOT:-$HOME/${skillsRoot}}/${externalSkillName(skill)}/SKILL.md`,
+            `\${PARAX_SKILLS_ROOT:-$HOME/${skillsRoot}}/${generatedSkillName(skill, hostConfig)}/SKILL.md`,
     );
 }
 

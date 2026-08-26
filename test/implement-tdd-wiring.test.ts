@@ -37,7 +37,7 @@ describe("implement → tdd 接线", () => {
     });
 
     test("Codex 产物把 TDD 路径改写到同级技能目录", () => {
-        const instruction = "Read `${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-tdd/SKILL.md` before writing the first test";
+        const instruction = "Read `${PARAX_SKILLS_ROOT:-$HOME/.codex/skills/parax/codex-marketplace/plugins/parax/skills}/tdd/SKILL.md` before writing the first test";
         const body = codex();
         expect(body).toContain(instruction);
         expect(body.indexOf(instruction)).toBeLessThan(body.indexOf("Then build:"));

@@ -163,12 +163,17 @@ both consensus counts are zero.`,
 function planningFragment(ctx: BuildContext, fragment: string): string | undefined {
     const isCodex = (ctx.hostName ?? "claude") === "codex";
     if (fragment === "setup") {
+        const reviewMode = isCodex
+            ? `The inline plan-review and plan-eng-review phases each complete one full single-host
+review. Run the availability preflight once and reuse its \`[external-claude-unavailable]\`
+downgrade status in both phases. Never substitute another local agent or second local Codex.`
+            : `The inline plan-review and plan-eng-review phases each complete their primary review,
+then use the same blind-Agent/contextual-Codex participants, byte-identical common-base block,
+fixed context asymmetry, ordering, and degradation behavior. Run the preflight once and reuse its
+result in both review phases.`;
         return `## Phase 0.5 — Planning outside-voice preflight
 
-The inline plan-review and plan-eng-review phases each complete their primary review, then use the
-same blind-Agent/contextual-Codex participants, byte-identical common-base block, fixed context
-asymmetry, ordering, and degradation behavior. Run the preflight once and reuse its result in both
-review phases.
+${reviewMode}
 
 ${genPlanningVoicePreflight(ctx)}`;
     }

@@ -12,7 +12,7 @@ const codex: HostConfig = {
     cliAliases: [],
 
     globalRoot: ".codex/skills/parax",
-    localSkillRoot: ".agents/skills/parax",
+    localSkillRoot: ".agents/skills",
     hostSubdir: ".agents",
     usesEnvVars: true,
 
@@ -26,7 +26,7 @@ const codex: HostConfig = {
     generation: {
         generateMetadata: true,
         metadataFormat: "openai.yaml",
-        // 跳过依赖宿主 Hook 或会在 Codex 内部调用 Codex 的 Skills
+        // 跳过会递归调用 Codex 或缺少等价确认和文件编辑钩子的 Skill
         skipSkills: ["codex", "careful", "freeze", "unfreeze"],
     },
 
@@ -44,7 +44,11 @@ const codex: HostConfig = {
 
     install: {
         prefixable: false,
-        linkingStrategy: "symlink-generated",
+        linkingStrategy: "marketplace-plugin",
+        plugin: {
+            name: "parax",
+            marketplace: "parax-local",
+        },
     },
 
     coAuthorTrailer: "Co-Authored-By: OpenAI Codex <noreply@openai.com>",

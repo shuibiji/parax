@@ -3,11 +3,23 @@
  * 只含临时安装树，因而不会读取当前机器实际安装的 Claude/Codex。
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {
+    chmodSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-const SCRIPT = join(import.meta.dir, "..", "bin", "parax-platform-detect.ts");
+const ROOT = join(import.meta.dir, "..");
+const SCRIPT = join(ROOT, "bin", "parax-platform-detect.ts");
+const PACKAGE_VERSION = (JSON.parse(
+    readFileSync(join(ROOT, "package.json"), "utf8"),
+) as {version: string}).version;
 const dirs: string[] = [];
 
 interface Fixture {
@@ -37,6 +49,68 @@ function fakeCli(fx: Fixture, name: "claude" | "codex", body: string): void {
     const file = join(fx.bin, name);
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
     chmodSync(file, 0o755);
+}
+
+/**
+ * 安装平台探测使用的 Codex 插件夹具
+ * @param fx 隔离夹具
+ */
+function installCodexPluginFixture(fx: Fixture): void {
+    const marketplaceRoot = join(
+        fx.home,
+        ".codex",
+        "skills",
+        "parax",
+        "codex-marketplace",
+    );
+    const sourceRoot = join(marketplaceRoot, "plugins", "parax");
+    const cacheRoot = join(
+        fx.home,
+        ".codex",
+        "plugins",
+        "cache",
+        "parax-local",
+        "parax",
+        PACKAGE_VERSION,
+    );
+    const manifest = JSON.stringify({
+        name: "parax",
+        version: PACKAGE_VERSION,
+        skills: "./skills/",
+    }) + "\n";
+    for (const root of [sourceRoot, cacheRoot]) {
+        mkdirSync(join(root, ".codex-plugin"), {recursive: true});
+        mkdirSync(join(root, "skills", "plan"), {recursive: true});
+        writeFileSync(join(root, ".codex-plugin", "plugin.json"), manifest);
+        writeFileSync(join(root, "skills", "plan", "SKILL.md"), "---\nname: plan\n---\n");
+    }
+
+    const marketplaceJson = JSON.stringify({marketplaces: [{
+        name: "parax-local",
+        root: marketplaceRoot,
+        marketplaceSource: {sourceType: "local", source: marketplaceRoot},
+    }]});
+    const pluginJson = JSON.stringify({installed: [{
+        pluginId: "parax@parax-local",
+        name: "parax",
+        marketplaceName: "parax-local",
+        version: PACKAGE_VERSION,
+        installed: true,
+        enabled: true,
+        source: {source: "local", path: sourceRoot},
+        marketplaceSource: {sourceType: "local", source: marketplaceRoot},
+    }]});
+    fakeCli(fx, "codex", [
+        "if [ \"$1\" = \"--version\" ]; then",
+        "  printf 'codex-cli 1.0\\n'",
+        "elif [ \"$1\" = \"plugin\" ] && [ \"$2\" = \"marketplace\" ]; then",
+        `  printf '%s\\n' '${marketplaceJson}'`,
+        "elif [ \"$1\" = \"plugin\" ] && [ \"$2\" = \"list\" ]; then",
+        `  printf '%s\\n' '${pluginJson}'`,
+        "else",
+        "  exit 2",
+        "fi",
+    ].join("\n"));
 }
 
 function run(fx: Fixture, env: Record<string, string> = {}): Result {
@@ -115,15 +189,45 @@ describe("parax-platform-detect", () => {
         expect(rows).toHaveLength(1);
         expect(rows[0]).toContain("codex");
         expect(rows[0]).toContain("unknown");
-        expect(rows[0]).toContain(join(fx.home, ".codex", "skills", "parax"));
+        expect(rows[0]).toContain(join(
+            fx.home,
+            ".codex",
+            "skills",
+            "parax",
+            "codex-marketplace",
+            "plugins",
+            "parax",
+            "skills",
+        ));
+        expect(rows[0]).toContain("NOT INSTALLED");
+    });
+
+    test("Codex reports NOT INSTALLED when the registered plugin cache is stale", () => {
+        const fx = fixture();
+        installCodexPluginFixture(fx);
+        writeFileSync(join(
+            fx.home,
+            ".codex",
+            "plugins",
+            "cache",
+            "parax-local",
+            "parax",
+            PACKAGE_VERSION,
+            "skills",
+            "plan",
+            "SKILL.md",
+        ), "stale\n");
+
+        const rows = dataRows(run(fx).stdout);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toContain("codex");
         expect(rows[0]).toContain("NOT INSTALLED");
     });
 
     test("两个宿主都在 PATH 时各输出一行并按各自安装根判断", () => {
         const fx = fixture();
         fakeCli(fx, "claude", "printf 'claude-5\\n'");
-        fakeCli(fx, "codex", "printf 'codex-cli 1.0\\n'");
-        mkdirSync(join(fx.home, ".codex", "skills", "parax"), {recursive: true});
+        installCodexPluginFixture(fx);
 
         const result = run(fx);
         expect(result.exitCode).toBe(0);

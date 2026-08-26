@@ -21,6 +21,9 @@ import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecyc
  * production CLI setup/uninstall subprocesses, then owned/foreign artifact inspection.
  */
 const ROOT = join(import.meta.dir, "..");
+const PACKAGE_VERSION = (JSON.parse(
+    readFileSync(join(ROOT, "package.json"), "utf8"),
+) as {version: string}).version;
 const HOOK_SOURCE = "parax-npm-setup";
 const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("google-chrome")
@@ -109,6 +112,9 @@ type InstallState = {
     codexRuntime: boolean;
     claudeSkills: string[];
     codexSkills: string[];
+    codexPlugin: boolean;
+    codexMarketplace: boolean;
+    codexCache: boolean;
     ownedHooks: number;
     state: boolean;
 };
@@ -119,6 +125,9 @@ const UNMEASURED: InstallState = {
     codexRuntime: false,
     claudeSkills: [],
     codexSkills: [],
+    codexPlugin: false,
+    codexMarketplace: false,
+    codexCache: false,
     ownedHooks: -1,
     state: false,
 };
@@ -148,12 +157,50 @@ function ownedHookCount(settingsPath: string): number {
         .filter((entry) => entry._parax_source === HOOK_SOURCE).length;
 }
 
-function readInstallState(targetHome: string, targetState: string): InstallState {
+function readCodexRegistrations(
+    environment: LifecycleEnvironment,
+): {plugin: boolean; marketplace: boolean} {
+    const plugins = run(["codex", "plugin", "list", "--json"], sandbox, environment);
+    const marketplaces = run(
+        ["codex", "plugin", "marketplace", "list", "--json"],
+        sandbox,
+        environment,
+    );
+    if (plugins.exitCode !== 0 || marketplaces.exitCode !== 0) {
+        return {plugin: false, marketplace: false};
+    }
+    const installed = (JSON.parse(plugins.stdout) as {installed?: Array<{pluginId?: unknown}>})
+        .installed ?? [];
+    const listed = (JSON.parse(marketplaces.stdout) as {marketplaces?: Array<{name?: unknown}>})
+        .marketplaces ?? [];
+    return {
+        plugin: installed.some((row) => row.pluginId === "parax@parax-local"),
+        marketplace: listed.some((row) => row.name === "parax-local"),
+    };
+}
+
+function readInstallState(
+    targetHome: string,
+    targetState: string,
+    environment: LifecycleEnvironment,
+): InstallState {
+    const registrations = readCodexRegistrations(environment);
     return {
         claudeRuntime: existsSync(join(targetHome, ".parax", "runtime")),
         codexRuntime: existsSync(join(targetHome, ".codex", "skills", "parax")),
         claudeSkills: registeredSkills(join(targetHome, ".claude", "skills"), true),
         codexSkills: registeredSkills(join(targetHome, ".codex", "skills")),
+        codexPlugin: registrations.plugin,
+        codexMarketplace: registrations.marketplace,
+        codexCache: existsSync(join(
+            targetHome,
+            ".codex",
+            "plugins",
+            "cache",
+            "parax-local",
+            "parax",
+            PACKAGE_VERSION,
+        )),
         ownedHooks: ownedHookCount(join(targetHome, ".claude", "settings.json")),
         state: existsSync(targetState),
     };
@@ -327,15 +374,15 @@ beforeAll(() => {
             const roundTripEnv = isolatedEnv(roundTripHome, roundTripState);
             roundTripFirstSetup = run([cli, "setup", "--host", "both", "--quiet"], cwd, roundTripEnv);
             if (roundTripFirstSetup.exitCode === 0) {
-                afterFirstSetup = readInstallState(roundTripHome, roundTripState);
+                afterFirstSetup = readInstallState(roundTripHome, roundTripState, roundTripEnv);
                 roundTripUninstall = run([cli, "uninstall", "--force"], cwd, roundTripEnv);
             }
             if (roundTripUninstall.exitCode === 0) {
-                afterFullUninstall = readInstallState(roundTripHome, roundTripState);
+                afterFullUninstall = readInstallState(roundTripHome, roundTripState, roundTripEnv);
                 roundTripReinstall = run([cli, "setup", "--host", "both", "--quiet"], cwd, roundTripEnv);
             }
             if (roundTripReinstall.exitCode === 0) {
-                afterReinstall = readInstallState(roundTripHome, roundTripState);
+                afterReinstall = readInstallState(roundTripHome, roundTripState, roundTripEnv);
             }
 
             setupResult = run([cli, "setup", "--host", "claude", "--quiet"], cwd, isolatedEnv());
@@ -514,13 +561,19 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         expect(afterFirstSetup.claudeRuntime).toBe(true);
         expect(afterFirstSetup.codexRuntime).toBe(true);
         expect(afterFirstSetup.claudeSkills).toEqual(["parax"]);
-        expect(afterFirstSetup.codexSkills.length).toBeGreaterThan(15);
+        expect(afterFirstSetup.codexSkills).toEqual([]);
+        expect(afterFirstSetup.codexPlugin).toBe(true);
+        expect(afterFirstSetup.codexMarketplace).toBe(true);
+        expect(afterFirstSetup.codexCache).toBe(true);
         expect(afterFirstSetup.ownedHooks).toBe(0);
 
         expect(afterFullUninstall.claudeRuntime).toBe(false);
         expect(afterFullUninstall.codexRuntime).toBe(false);
         expect(afterFullUninstall.claudeSkills).toEqual([]);
         expect(afterFullUninstall.codexSkills).toEqual([]);
+        expect(afterFullUninstall.codexPlugin).toBe(false);
+        expect(afterFullUninstall.codexMarketplace).toBe(false);
+        expect(afterFullUninstall.codexCache).toBe(false);
         expect(afterFullUninstall.ownedHooks).toBe(0);
         expect(afterFullUninstall.state).toBe(false);
     });
@@ -531,6 +584,9 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         expect(afterReinstall.codexRuntime).toBe(true);
         expect(afterReinstall.claudeSkills).toEqual(afterFirstSetup.claudeSkills);
         expect(afterReinstall.codexSkills).toEqual(afterFirstSetup.codexSkills);
+        expect(afterReinstall.codexPlugin).toBe(afterFirstSetup.codexPlugin);
+        expect(afterReinstall.codexMarketplace).toBe(afterFirstSetup.codexMarketplace);
+        expect(afterReinstall.codexCache).toBe(afterFirstSetup.codexCache);
         expect(afterReinstall.ownedHooks).toBe(afterFirstSetup.ownedHooks);
     });
 

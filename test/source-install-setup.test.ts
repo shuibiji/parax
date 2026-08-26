@@ -13,15 +13,17 @@ import {
     readFileSync,
     rmSync,
     symlinkSync,
-    writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {delimiter, dirname, join} from "node:path";
+import {dirname, join} from "node:path";
 import {chromium} from "playwright";
 
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const PACKAGE_VERSION = (JSON.parse(
+    readFileSync(join(ROOT, "package.json"), "utf8"),
+) as {version: string}).version;
 const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("google-chrome")
     ?? Bun.which("chromium")
@@ -73,15 +75,9 @@ function realGit(...args: string[]): string {
 beforeAll(() => {
     sandbox = mkdtempSync(join(tmpdir(), "parax-source-install-"));
     source = join(sandbox, "source");
-    const fakeBin = join(sandbox, "fake-bin");
-    mkdirSync(fakeBin, {recursive: true});
-    const fakeCodex = join(fakeBin, "codex");
-    writeFileSync(fakeCodex, "#!/bin/sh\nprintf 'codex-cli 0.130.0\\n'\n");
-    chmodSync(fakeCodex, 0o755);
     env = lifecycleEnvironment(sandbox, {
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
         CODEX_API_KEY: "test-only-key",
-        PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
     });
     beforeHead = realGit("rev-parse", "HEAD");
     beforeRefs = realGit("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
@@ -104,6 +100,7 @@ beforeAll(() => {
         "hosts/codex.ts",
         "lib/browser-setup.ts",
         "lib/codegraph-setup.ts",
+        "lib/codex-plugin.ts",
         "lib/codex-setup.ts",
         "lib/interactive-prompts.ts",
         "lib/runtime-ownership.ts",
@@ -111,6 +108,9 @@ beforeAll(() => {
         "lib/setup-plan.ts",
         "lib/setup-tui.ts",
         "lib/ui-locale.ts",
+        "scripts/gen-skill-docs.ts",
+        "scripts/host-config.ts",
+        "scripts/host-docs.ts",
         "locales/en.json",
         "locales/zh-CN.json",
     ]) {
@@ -149,7 +149,17 @@ describe("Git source installation", () => {
         expect(existsSync(
             join(env.CLAUDE_CONFIG_DIR, "skills", "parax", "skills", "plan", "SKILL.md"),
         )).toBe(true);
-        expect(existsSync(join(env.CODEX_HOME, "skills", "parax-plan", "SKILL.md"))).toBe(true);
+        expect(existsSync(join(
+            env.CODEX_HOME,
+            "plugins",
+            "cache",
+            "parax-local",
+            "parax",
+            PACKAGE_VERSION,
+            "skills",
+            "plan",
+            "SKILL.md",
+        ))).toBe(true);
     });
 
     test("ownership records the verified Git source instead of guessing from the runtime path", () => {

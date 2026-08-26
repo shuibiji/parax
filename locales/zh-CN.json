@@ -108,6 +108,7 @@
   "uninstall.browserDaemon": "项目 {project} 的浏览器后台服务",
   "uninstall.designDaemon": "项目 {project} 的设计后台服务",
   "uninstall.stopDaemon": "停止 {label}（{path}）",
+  "uninstall.codexPlugin": "Codex 插件注册 {plugin}",
   "uninstall.hooks": "{count} 项 ParaX 管理的 Claude 设置钩子",
   "uninstall.confirm": "确认继续卸载吗？",
   "uninstall.confirmFallback": "确认继续卸载吗？[y/N]",

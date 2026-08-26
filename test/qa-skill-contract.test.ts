@@ -16,7 +16,7 @@ function products(skill: (typeof SKILLS)[number]): string[] {
     return [
         `skills/${skill}/SKILL.md.tmpl`,
         `skills/${skill}/SKILL.md`,
-        `.agents/skills/parax-${skill}/SKILL.md`,
+        `.agents/skills/${skill}/SKILL.md`,
     ];
 }
 
@@ -83,7 +83,7 @@ describe("QA generated contracts", () => {
                 expect(existsSync(join(ROOT, "skills", skill, "sections", section.file))).toBe(true);
             }
             const claude = completeClaudeProduct(skill);
-            const codex = read(`.agents/skills/parax-${skill}/SKILL.md`);
+            const codex = read(`.agents/skills/${skill}/SKILL.md`);
             for (const body of [claude, codex]) {
                 expect(body).toContain("A missing Plan is valid");
                 expect(body).toContain("parax-qa-run.ts");

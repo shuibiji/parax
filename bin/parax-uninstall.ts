@@ -27,6 +27,11 @@ import {
     readDesignDaemonState,
     verifyDesignDaemonIdentity,
 } from "../lib/design-daemon-state.ts";
+import {
+    codexPluginId,
+    removeCodexPlugin,
+    type CodexPluginIdentity,
+} from "../lib/codex-plugin.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {uiText} from "../lib/ui-locale.ts";
 import {
@@ -36,6 +41,12 @@ import {
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts/index.ts";
 import {validateAllConfigs} from "../scripts/host-config.ts";
 
+// 当前 ParaX 包根目录
+const ROOT = join(import.meta.dir, "..");
+// 当前 ParaX 包版本
+const PACKAGE_VERSION = (JSON.parse(
+    readFileSync(join(ROOT, "package.json"), "utf8"),
+) as {version: string}).version;
 // 卸载命令接受的参数闭集
 const UNINSTALL_FLAGS = ["--force", "--keep-state", "--help", "-h"] as const;
 // ParaX 设置钩子的来源标记
@@ -83,6 +94,18 @@ const CODEX_HOST = getHostConfig("codex");
 const CLAUDE_RUNTIME = join(HOME, CLAUDE_HOST.globalRoot);
 // Codex 自管运行时目录
 const CODEX_RUNTIME = join(HOME, CODEX_HOST.globalRoot);
+
+/**
+ * 返回卸载目标的 Codex 插件身份
+ * @returns Codex 插件身份
+ */
+function codexPluginIdentity(): CodexPluginIdentity {
+    const plugin = CODEX_HOST.install.plugin;
+    if (!plugin) {
+        throw new Error("Codex host does not declare a plugin identity");
+    }
+    return {...plugin, version: PACKAGE_VERSION};
+}
 
 /**
  * 描述 Claude 设置中的钩子条目
@@ -498,6 +521,8 @@ async function main(): Promise<void> {
     }
 
     const daemons = collectDaemons();
+    const codexOwned = isOwnedRuntime(CODEX_HOST);
+    const codexIdentity = codexPluginIdentity();
     const targets = collectTargets();
     const hookCount = ownedHookCount();
     if (targets.length === 0 && hookCount === 0 && daemons.length === 0) {
@@ -511,6 +536,9 @@ async function main(): Promise<void> {
             path: daemon.stateFile,
         })),
         ...targets,
+        ...(codexOwned
+            ? [uiText("uninstall.codexPlugin", {plugin: codexPluginId(codexIdentity)})]
+            : []),
         ...(hookCount > 0
             ? [uiText("uninstall.hooks", {count: String(hookCount)})]
             : []),
@@ -556,6 +584,29 @@ async function main(): Promise<void> {
 
     let removed = 0;
     let failed = 0;
+    if (codexOwned) {
+        try {
+            const result = removeCodexPlugin(CODEX_RUNTIME, codexIdentity, ROOT);
+            if (result.foreignRegistration) {
+                throw new Error(
+                    `Codex registration ${codexPluginId(codexIdentity)} is foreign and was preserved`,
+                );
+            }
+            removed += Number(result.pluginRemoved) + Number(result.marketplaceRemoved);
+        } catch (error) {
+            console.error(uiText("uninstall.warning.remove", {
+                path: `Codex plugin ${codexPluginId(codexIdentity)}`,
+                error: (error as Error).message,
+            }));
+            console.error(uiText("uninstall.incomplete", {
+                daemons: String(daemons.length),
+                removed: String(removed),
+                failed: "1",
+            }));
+            process.exitCode = 1;
+            return;
+        }
+    }
     try {
         removed += removeOwnedHooks();
     } catch (error) {

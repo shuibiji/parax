@@ -13,6 +13,7 @@ import {validateAllConfigs, validateHostConfig} from "../scripts/host-config.ts"
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {
     externalSkillName,
+    generatedSkillName,
     rewriteClaudeSkillInvocations,
     extractNameAndDescription,
     transformFrontmatter,
@@ -114,6 +115,8 @@ Body text here.
         expect(externalSkillName("plan")).toBe("parax-plan");
         expect(externalSkillName("parax-upgrade")).toBe("parax-upgrade");
         const codex = getHostConfig("codex");
+        expect(generatedSkillName("plan", codex)).toBe("plan");
+        expect(generatedSkillName("plan", getHostConfig("claude"))).toBe("parax-plan");
         const rewritten = applyPathRewrites("run ${PARAX_ROOT}/bin/x.ts now", codex);
         expect(rewritten).not.toContain("${PARAX_ROOT}/bin/x.ts");
         expect(rewritten).toContain("PARAX_ROOT:-$HOME/.codex/skills/parax");
@@ -170,7 +173,7 @@ Body text here.
 });
 
 describe("外宿主端到端构建(真跑子进程)", () => {
-    test("PARAX_HOST=codex:产物进 .agents、跳过 codex 技能、正式产物零污染", () => {
+    test("PARAX_HOST=codex:产物进 .agents、跳过不受支持的技能、正式产物零污染", () => {
         // 先记下 codex 构建之前 skills/ 的脏文件基线——本测试关心的是"codex 构建
         // 有没有 NEW 改动 skills/",而不是开发过程中 skills/ 本来就带的未提交 diff。
         const before = Bun.spawnSync(["git", "status", "--short", "skills/"], {cwd: ROOT, stdout: "pipe"}).stdout.toString().trim();
@@ -183,20 +186,20 @@ describe("外宿主端到端构建(真跑子进程)", () => {
         });
         expect(build.exitCode).toBe(0);
 
-        const planMd = join(ROOT, ".agents", "skills", "parax-plan", "SKILL.md");
+        const planMd = join(ROOT, ".agents", "skills", "plan", "SKILL.md");
         expect(existsSync(planMd)).toBe(true);
         const content = readFileSync(planMd, "utf8");
         expect(content).toContain("AUTO-GENERATED");
         expect(content).not.toContain("${PARAX_ROOT}/");
         expect(content).toContain("${PARAX_ROOT:-$HOME/.codex/skills/parax}");
+        expect(content).toContain("invoke /parax:plan");
         expect(content).not.toContain("preamble-tier");
-        expect(existsSync(join(ROOT, ".agents", "skills", "parax-plan", "agents", "openai.yaml"))).toBe(true);
-        // codex 技能是 Claude 调 Codex 的壳,装进 Codex 即自己调自己——必须被跳过;
-        // careful/freeze/unfreeze 的全部价值是 Claude 钩子,Codex 没有钩子机制,
-        // 发过去只剩假承诺——同样整个跳过
-        for (const skipped of ["parax-codex", "parax-careful", "parax-freeze", "parax-unfreeze"]) {
+        expect(existsSync(join(ROOT, ".agents", "skills", "plan", "agents", "openai.yaml"))).toBe(true);
+        // 这些 Skill 会递归调用 Codex,或依赖 Codex 目前无法等价执行的确认和文件编辑钩子
+        for (const skipped of ["codex", "careful", "freeze", "unfreeze"]) {
             expect(existsSync(join(ROOT, ".agents", "skills", skipped))).toBe(false);
         }
+        expect(existsSync(join(ROOT, ".agents", "skills", "parax-plan"))).toBe(false);
         // 正式产物(skills/)不许被外宿主构建碰——codex 构建前后 skills/ 脏状态必须一字不变
         const after = Bun.spawnSync(["git", "status", "--short", "skills/"], {cwd: ROOT, stdout: "pipe"}).stdout.toString().trim();
         expect(after).toBe(before);

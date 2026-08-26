@@ -12,7 +12,6 @@ import {
     readdirSync,
     rmSync,
     symlinkSync,
-    unlinkSync,
     writeFileSync,
 } from "node:fs";
 import {createRequire} from "node:module";
@@ -36,7 +35,17 @@ import {
 } from "./lib/runtime-ownership.ts";
 import {validateAllConfigs, type HostConfig} from "./scripts/host-config.ts";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts/index.ts";
-import {externalSkillName} from "./scripts/host-docs.ts";
+import {externalSkillName, generatedSkillName} from "./scripts/host-docs.ts";
+import {
+    codexPluginId,
+    codexPluginPaths,
+    listCodexMarketplaces,
+    listInstalledCodexPlugins,
+    marketplaceMatches,
+    pluginMatches,
+    syncCodexPlugin,
+    type CodexPluginIdentity,
+} from "./lib/codex-plugin.ts";
 import {
     confirmSetupPlan,
     formatConfigChanges,
@@ -78,6 +87,10 @@ import {
 
 const REPO_ROOT = import.meta.dirname!;
 const SKILLS_DIR = join(REPO_ROOT, "skills");
+// 当前 ParaX 包版本
+const PACKAGE_VERSION = (JSON.parse(
+    readFileSync(join(REPO_ROOT, "package.json"), "utf8"),
+) as {version: string}).version;
 const CLAUDE_HOST = getHostConfig("claude");
 const CLAUDE_RUNTIME_ROOT = join(homedir(), CLAUDE_HOST.globalRoot);
 const CLAUDE_SKILLS_DIR = join(
@@ -141,6 +154,23 @@ function runtimeInstallation(): RuntimeInstallation {
 }
 
 const INSTALLATION = runtimeInstallation();
+
+/**
+ * 返回 Codex 宿主声明的插件身份
+ * @param host Codex 宿主配置
+ * @returns 插件身份
+ */
+function codexPluginIdentity(host: HostConfig): CodexPluginIdentity {
+    const plugin = host.install.plugin;
+    if (host.install.linkingStrategy !== "marketplace-plugin" || !plugin) {
+        throw new Error("Codex host is missing marketplace plugin configuration");
+    }
+    return {
+        name: plugin.name,
+        marketplace: plugin.marketplace,
+        version: PACKAGE_VERSION,
+    };
+}
 
 interface HookCommand {
     type: string;
@@ -331,7 +361,7 @@ function installableCodexSkills(host: HostConfig): Array<{name: string; external
         })
         .map((entry) => ({
             name: entry.name,
-            externalName: externalSkillName(entry.name),
+            externalName: generatedSkillName(entry.name, host),
         }));
 }
 
@@ -469,25 +499,6 @@ function isLegacyCodexSkill(skillDir: string): boolean {
 }
 
 /**
- * 在目标缺失或确属 ParaX 时建立 Codex 技能链接
- * @param src 技能源路径
- * @param dst 技能目标路径
- * @param host Codex 宿主配置
- */
-function linkOwnedCodexSkill(src: string, dst: string, host: HostConfig): void {
-    if (
-        pathEntryExists(dst)
-        && !isCurrentCodexSkill(dst, host)
-        && !isLegacyCodexSkill(dst)
-    ) {
-        throw new Error(
-            `refusing to replace foreign Codex skill at ${dst}; move it before setup`,
-        );
-    }
-    linkForce(src, dst);
-}
-
-/**
  * 拒绝覆盖目标宿主中的外来同名技能
  * @param host 宿主配置
  */
@@ -517,9 +528,26 @@ function assertSkillsAvailable(host: HostConfig): void {
         return;
     }
 
-    const hostSkills = resolve(runtimeRoot(host), "..");
-    for (const {externalName} of installableCodexSkills(host)) {
-        const target = join(hostSkills, externalName);
+    const root = runtimeRoot(host);
+    const identity = codexPluginIdentity(host);
+    const paths = codexPluginPaths(root, identity);
+    const marketplace = listCodexMarketplaces(REPO_ROOT)
+        .find((row) => row.name === identity.marketplace);
+    if (marketplace && !marketplaceMatches(marketplace, paths, identity)) {
+        throw new Error(
+            `refusing to replace foreign Codex marketplace ${identity.marketplace} at ${String(marketplace.root)}`,
+        );
+    }
+    const pluginId = codexPluginId(identity);
+    const plugin = listInstalledCodexPlugins(REPO_ROOT)
+        .find((row) => row.pluginId === pluginId);
+    if (plugin && !pluginMatches(plugin, paths, identity)) {
+        throw new Error(`refusing to replace foreign Codex plugin ${pluginId}`);
+    }
+
+    const hostSkills = resolve(root, "..");
+    for (const {name} of installableCodexSkills(host)) {
+        const target = join(hostSkills, externalSkillName(name));
         if (
             pathEntryExists(target)
             && !isCurrentCodexSkill(target, host)
@@ -707,7 +735,90 @@ function installClaude(host: HostConfig): void {
 }
 
 /**
- * 构建并安装 Codex 宿主运行时和技能链接
+ * 写入 Codex 本地市场和插件源文件
+ * @param host Codex 宿主配置
+ * @param root Codex 持久运行时根目录
+ * @param identity 插件身份
+ * @returns 插件包含的 Skill 数量
+ */
+function writeCodexPluginSource(
+    host: HostConfig,
+    root: string,
+    identity: CodexPluginIdentity,
+): number {
+    const paths = codexPluginPaths(root, identity);
+    rmSync(paths.marketplaceRoot, {recursive: true, force: true});
+    const marketplaceManifest = join(paths.marketplaceRoot, ".agents", "plugins");
+    const pluginManifest = join(paths.sourceRoot, ".codex-plugin");
+    const pluginSkills = join(paths.sourceRoot, "skills");
+    mkdirSync(marketplaceManifest, {recursive: true});
+    mkdirSync(pluginManifest, {recursive: true});
+    mkdirSync(pluginSkills, {recursive: true});
+
+    writeFileSync(
+        join(marketplaceManifest, "marketplace.json"),
+        JSON.stringify({
+            name: identity.marketplace,
+            plugins: [{
+                name: identity.name,
+                source: {source: "local", path: `./plugins/${identity.name}`},
+                policy: {installation: "AVAILABLE", authentication: "ON_INSTALL"},
+                category: "Productivity",
+            }],
+        }, null, 2) + "\n",
+        "utf8",
+    );
+    writeFileSync(
+        join(pluginManifest, "plugin.json"),
+        JSON.stringify({
+            name: identity.name,
+            description: "PRD-driven, gated, traceable agent workflows for Codex.",
+            version: identity.version,
+            skills: "./skills/",
+        }, null, 2) + "\n",
+        "utf8",
+    );
+
+    const generatedDir = join(REPO_ROOT, host.hostSubdir, "skills");
+    let installed = 0;
+    for (const {externalName} of installableCodexSkills(host)) {
+        const generated = join(generatedDir, externalName);
+        if (existsSync(join(generated, "SKILL.md"))) {
+            copyForce(generated, join(pluginSkills, externalName));
+            installed++;
+        }
+    }
+    return installed;
+}
+
+/**
+ * 删除归 ParaX 所有的旧版 Codex 平铺 Skill
+ * @param host Codex 宿主配置
+ */
+function removeOwnedFlatCodexSkills(host: HostConfig): void {
+    const root = runtimeRoot(host);
+    const hostSkills = resolve(root, "..");
+    const runtimeBase = host.globalRoot.split("/").pop();
+    if (existsSync(hostSkills)) {
+        for (const entry of readdirSync(hostSkills)) {
+            const target = join(hostSkills, entry);
+            if (
+                entry.startsWith("parax-")
+                && entry !== runtimeBase
+                && (
+                    isCurrentCodexSkill(target, host)
+                    || isLegacyCodexSkill(target)
+                )
+            ) {
+                rmSync(target, {recursive: true, force: true});
+            }
+        }
+    }
+    rmSync(join(root, "codex-skills"), {recursive: true, force: true});
+}
+
+/**
+ * 安装 Codex 本地市场插件并迁移旧版平铺 Skill
  * @param host Codex 宿主配置
  */
 function installCodex(host: HostConfig): void {
@@ -723,51 +834,25 @@ function installCodex(host: HostConfig): void {
         throw new Error(`${host.name} build exited ${build.status ?? "unknown"}${details}`);
     }
     if (isOwnedRuntime(host)) {
-        // 先写 ownership marker，再覆盖可能作为所有权证据的 bin 链，避免复制中途失去证明。
+        // 先写 ownership marker 再覆盖作为所有权证据的运行时资产
         writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
     }
 
-    const runtimeRoot = join(homedir(), host.globalRoot);
-    mkdirSync(runtimeRoot, {recursive: true});
-    copyHostRuntimeAssets(host, runtimeRoot);
-    copyRuntimeDependencies(runtimeRoot);
+    const root = runtimeRoot(host);
+    mkdirSync(root, {recursive: true});
+    copyHostRuntimeAssets(host, root);
+    copyRuntimeDependencies(root);
 
-    const generatedDir = join(REPO_ROOT, host.hostSubdir, "skills");
-    const canonicalRoot = join(runtimeRoot, "codex-skills");
-    rmSync(canonicalRoot, {recursive: true, force: true});
-    mkdirSync(canonicalRoot, {recursive: true});
-    const hostSkills = resolve(runtimeRoot, "..");
-    const runtimeBase = host.globalRoot.split("/").pop();
-    if (existsSync(hostSkills)) {
-        for (const entry of readdirSync(hostSkills)) {
-            const target = join(hostSkills, entry);
-            if (entry.startsWith("parax-") && entry !== runtimeBase) {
-                try {
-                    if (
-                        isCurrentCodexSkill(target, host)
-                        || isLegacyCodexSkill(target)
-                    ) {
-                        unlinkSync(target);
-                    }
-                } catch { /* 略过损坏或竞争删除的链接 */ }
-            }
-        }
-    }
-
-    let linked = 0;
-    for (const {externalName} of installableCodexSkills(host)) {
-        const generated = join(generatedDir, externalName);
-        if (existsSync(join(generated, "SKILL.md"))) {
-            const canonical = join(canonicalRoot, externalName);
-            copyForce(generated, canonical);
-            linkOwnedCodexSkill(canonical, join(hostSkills, externalName), host);
-            linked++;
-        }
-    }
+    const identity = codexPluginIdentity(host);
+    const installed = writeCodexPluginSource(host, root, identity);
+    const synced = syncCodexPlugin(root, identity, REPO_ROOT);
+    removeOwnedFlatCodexSkills(host);
 
     writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
-    log(`parax: linked ${linked} ${host.name} skills into ${hostSkills}/parax-*`);
-    log(`  runtime root: ${runtimeRoot}`);
+    log(`parax: installed ${installed} Codex skills as ${codexPluginId(identity)}`);
+    log(`  plugin state: ${synced.enabled ? "enabled" : "disabled"}`);
+    log("  review plugin hooks in a new Codex session with /hooks");
+    log(`  runtime root: ${root}`);
 }
 
 /**

@@ -53,9 +53,11 @@ describe("宿主感知代理 resolver", () => {
 
         const claudeSetup = genAutoplanVoiceRules(CLAUDE_CONTEXT, "setup");
         expect(claudeSetup).toContain("Keep the Claude subagent only");
+        expect(claudeSetup).toContain("blind-Agent/contextual-Codex participants");
         const codexSetup = genAutoplanVoiceRules(CODEX_CONTEXT, "setup");
         expect(codexSetup).toContain("single-host review");
         expect(codexSetup).toContain("Cross-model: N/A");
+        expect(codexSetup).not.toContain("blind-Agent/contextual-Codex participants");
     });
 
     test("ship 的 Codex 分支派发并等待，Claude 分支保持原协议", () => {
@@ -182,6 +184,7 @@ describe("Codex 生成技能使用宿主原生代理协议", () => {
         }
         const autoplan = skill("autoplan");
         expect(autoplan).not.toContain("both voices");
+        expect(autoplan).not.toContain("blind-Agent/contextual-Codex participants");
         expect(autoplan).toContain("Intake → cross-model availability");
     });
 

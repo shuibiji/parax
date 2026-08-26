@@ -90,7 +90,7 @@ describe("TODOS mutation guards", () => {
         );
         buildBoth();
         const mutatedClaude = readFileSync(join(sandbox, "skills/plan/sections/plan-writing.md"), "utf8");
-        const mutatedCodex = readFileSync(join(sandbox, ".agents/skills/parax-plan/SKILL.md"), "utf8");
+        const mutatedCodex = readFileSync(join(sandbox, ".agents/skills/plan/SKILL.md"), "utf8");
         expect(mutatedClaude).not.toContain('parax-todos.ts add < "$TODO_INPUT"');
         expect(mutatedCodex).not.toContain('parax-todos.ts add < "$TODO_INPUT"');
         const missingAdd = run(["bun", "test", "test/todos-policy.test.ts", "test/todos-prose-commands.test.ts"]);
@@ -117,7 +117,7 @@ describe("TODOS mutation guards", () => {
         buildBoth();
         expect(readFileSync(join(sandbox, "skills/plan/sections/plan-writing.md"), "utf8"))
             .not.toContain('parax-todos.ts add < "$TODO_INPUT"');
-        expect(readFileSync(join(sandbox, ".agents/skills/parax-plan/SKILL.md"), "utf8"))
+        expect(readFileSync(join(sandbox, ".agents/skills/plan/SKILL.md"), "utf8"))
             .not.toContain('parax-todos.ts add < "$TODO_INPUT"');
         const missingWiring = run(["bun", "test", "test/todos-skill-matrix.test.ts", "test/todos-prose-commands.test.ts"]);
         expect(missingWiring.code, missingWiring.output).not.toBe(0);

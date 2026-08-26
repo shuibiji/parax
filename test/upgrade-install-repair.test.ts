@@ -14,11 +14,21 @@ import {
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {chromium} from "playwright";
+import {
+    codexPluginPaths,
+    listInstalledCodexPlugins,
+    setCodexPluginEnabled,
+} from "../lib/codex-plugin.ts";
 import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const PACKAGE_NAME = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {name: string}).name;
+const PACKAGE_METADATA = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+    name: string;
+    version: string;
+};
+const PACKAGE_NAME = PACKAGE_METADATA.name;
+const LOCAL_VERSION = PACKAGE_METADATA.version;
 const OLD = "UPGRADE_REPAIR_FIXTURE=old";
 const NEW = "UPGRADE_REPAIR_FIXTURE=new";
 const REMOTE_VERSION = "9.0.0";
@@ -39,6 +49,7 @@ let chain: Result = {exitCode: -1, stdout: "", stderr: "upgrade chain did not ru
 let noInstallRepair: Result = {exitCode: -1, stdout: "", stderr: "empty repair did not run"};
 let claudeOnlyRepair: Result = {exitCode: -1, stdout: "", stderr: "Claude-only repair did not run"};
 let claudeOnlyRepairCreatedCodex = false;
+let upgradedPluginEnabled: boolean | null = null;
 let beforeHead = "";
 let afterHead = "";
 let beforeRefs = "";
@@ -152,6 +163,12 @@ beforeAll(() => {
     }
     // A package-backed bin symlink is accepted as ownership proof when the marker is absent.
     const codexRuntime = join(home, ".codex", "skills", "parax");
+    const codexPaths = codexPluginPaths(codexRuntime, {
+        name: "parax",
+        marketplace: "parax-local",
+        version: LOCAL_VERSION,
+    }, env(fakeBin));
+    setCodexPluginEnabled(codexPaths.configFile, "parax@parax-local", false);
     rmSync(join(codexRuntime, ".parax-owned.json"), {force: true});
     rmSync(join(codexRuntime, "bin"), {recursive: true, force: true});
     symlinkSync(join(packageRoot, "bin"), join(codexRuntime, "bin"));
@@ -185,6 +202,11 @@ esac
         cwd,
         env(fakeBin),
     );
+    if (chain.exitCode === 0) {
+        const plugin = listInstalledCodexPlugins(ROOT, {...process.env, ...env(fakeBin)})
+            .find((row) => row.pluginId === "parax@parax-local");
+        upgradedPluginEnabled = typeof plugin?.enabled === "boolean" ? plugin.enabled : null;
+    }
 
     afterHead = git("rev-parse", "HEAD");
     afterRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
@@ -205,18 +227,40 @@ function claudePlan(): string {
 }
 
 function codexPlan(): string {
-    return readFileSync(join(home, ".codex", "skills", "parax-plan", "SKILL.md"), "utf8");
+    return readFileSync(join(
+        home,
+        ".codex",
+        "skills",
+        "parax",
+        "codex-marketplace",
+        "plugins",
+        "parax",
+        "skills",
+        "plan",
+        "SKILL.md",
+    ), "utf8");
 }
 
 function installedSkills(path: string): string[] {
     if (!existsSync(path)) {
         return [];
     }
-    return readdirSync(path).filter((name) => name.startsWith("parax-")).sort();
+    return readdirSync(path).sort();
 }
 
 function codexSkill(name: string): string {
-    return readFileSync(join(home, ".codex", "skills", `parax-${name}`, "SKILL.md"), "utf8");
+    return readFileSync(join(
+        home,
+        ".codex",
+        "skills",
+        "parax",
+        "codex-marketplace",
+        "plugins",
+        "parax",
+        "skills",
+        name,
+        "SKILL.md",
+    ), "utf8");
 }
 
 describe("npm upgrade repairs every installed host", () => {
@@ -225,13 +269,24 @@ describe("npm upgrade repairs every installed host", () => {
         const claudeSkills = readdirSync(
             join(bothHome, ".claude", "skills", "parax", "skills"),
         ).sort();
-        const codexSkills = installedSkills(join(bothHome, ".codex", "skills"));
+        const codexSkills = installedSkills(join(
+            bothHome,
+            ".codex",
+            "skills",
+            "parax",
+            "codex-marketplace",
+            "plugins",
+            "parax",
+            "skills",
+        ));
         expect(claudeSkills).toHaveLength(28);
         expect(codexSkills).toHaveLength(24);
         expect(claudeSkills).toContain("qa");
-        expect(codexSkills).toContain("parax-qa-only");
+        expect(codexSkills).toContain("qa-only");
         expect(claudeSkills).toContain("plan-design-review");
-        expect(codexSkills).toContain("parax-plan-design-review");
+        expect(codexSkills).toContain("plan-design-review");
+        expect(codexSkills).not.toContain("freeze");
+        expect(codexSkills).not.toContain("unfreeze");
     });
 
     test("ownership records the package, not a discarded per-skill selection", () => {
@@ -259,6 +314,16 @@ describe("npm upgrade repairs every installed host", () => {
     test("the extracted production chain installs, locates the new package, and repairs successfully", () => {
         expect(chain.exitCode, `${chain.stdout}\n${chain.stderr}`).toBe(0);
         expect(chain.stdout).toContain("PARAX_UPGRADE_OK");
+        expect(upgradedPluginEnabled).toBe(false);
+        expect(existsSync(join(
+            home,
+            ".codex",
+            "plugins",
+            "cache",
+            "parax-local",
+            "parax",
+            REMOTE_VERSION,
+        ))).toBe(true);
         expect(existsSync(packageRoot)).toBe(true);
         expect(realpathSync(packageRoot).startsWith(realpathSync(sandbox))).toBe(true);
         const calls = readFileSync(join(sandbox, "npm-calls"), "utf8").trim().split("\n");

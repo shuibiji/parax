@@ -8,7 +8,7 @@ import {spawnSync} from "node:child_process";
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-todos.ts");
 const CLAUDE_PLAN_SECTION = join(ROOT, "skills", "plan", "sections", "plan-writing.md");
-const CODEX_PLAN = join(ROOT, ".agents", "skills", "parax-plan", "SKILL.md");
+const CODEX_PLAN = join(ROOT, ".agents", "skills", "plan", "SKILL.md");
 const dirs: string[] = [];
 
 function fixture(): {root: string; repo: string; input: string; home: string} {
@@ -76,9 +76,9 @@ describe("generated TODOS prose commands", () => {
             join(ROOT, "skills", "implement", "SKILL.md"),
             join(ROOT, "skills", "review", "SKILL.md"),
             join(ROOT, "skills", "ship", "sections", "todos.md"),
-            join(ROOT, ".agents", "skills", "parax-implement", "SKILL.md"),
-            join(ROOT, ".agents", "skills", "parax-review", "SKILL.md"),
-            join(ROOT, ".agents", "skills", "parax-ship", "SKILL.md"),
+            join(ROOT, ".agents", "skills", "implement", "SKILL.md"),
+            join(ROOT, ".agents", "skills", "review", "SKILL.md"),
+            join(ROOT, ".agents", "skills", "ship", "SKILL.md"),
         ];
         for (const product of products) {
             const text = readFileSync(product, "utf8");

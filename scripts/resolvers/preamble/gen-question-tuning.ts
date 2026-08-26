@@ -41,8 +41,8 @@ Runtime-gated by the preamble echo: when \`QUESTION_TUNING: false\`, do NOT run 
 preference check / log / tune below — skip this entire section. Only proceed when
 the preamble printed \`QUESTION_TUNING: true\`.
 
-**There are no hooks on this host.** Nothing checks preferences, auto-decides, or
-records answers behind you: the commands below are the entire mechanism, so run
+**There are no Question Tuning hooks on this host.** Nothing checks preferences,
+auto-decides, or records answers behind you: the commands below are the entire mechanism, so run
 them yourself on every question. Skip one and that question is absent from the
 user's preferences and stats — silently, with no error anywhere.
 

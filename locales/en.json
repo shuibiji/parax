@@ -108,6 +108,7 @@
   "uninstall.browserDaemon": "Browser daemon for {project}",
   "uninstall.designDaemon": "Design daemon for {project}",
   "uninstall.stopDaemon": "Stop {label} ({path})",
+  "uninstall.codexPlugin": "Codex plugin registration {plugin}",
   "uninstall.hooks": "{count} owned Claude settings hook entries",
   "uninstall.confirm": "Continue?",
   "uninstall.confirmFallback": "Continue? [y/N]",

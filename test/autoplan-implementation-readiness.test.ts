@@ -90,11 +90,11 @@ describe("autoplan order and implement readiness policy", () => {
     test("templates and Codex products enforce the same policy", () => {
         for (const autoplanRel of [
             "skills/autoplan/SKILL.md.tmpl",
-            ".agents/skills/parax-autoplan/SKILL.md",
+            ".agents/skills/autoplan/SKILL.md",
         ]) {
             for (const implementRel of [
                 "skills/implement/SKILL.md.tmpl",
-                ".agents/skills/parax-implement/SKILL.md",
+                ".agents/skills/implement/SKILL.md",
             ]) {
                 expect(policyProblems(read(autoplanRel), read(implementRel)),
                     `${autoplanRel} + ${implementRel}`).toEqual([]);

@@ -103,7 +103,7 @@ const mirror: HostConfig = {
     displayName: "Mirror Test Host",
     cliCommand: "mirror",
     globalRoot: ".mirror/skills/parax",
-    localSkillRoot: ".mirror/skills/parax",
+    localSkillRoot: ".mirror/skills",
     hostSubdir: ".mirror",
 };
 
@@ -156,7 +156,7 @@ describe("skill:check 新鲜度判定", () => {
             encoding: "utf8",
         }).stdout;
         expect(dirty).toContain("skills/bdd/SKILL.md");
-        expect(dirty).toContain(".agents/skills/parax-bdd/SKILL.md");
+        expect(dirty).toContain(".agents/skills/bdd/SKILL.md");
 
         const check = runCheck(root);
         expect(check.out).toContain("HEALTHY");
@@ -176,17 +176,17 @@ describe("skill:check 新鲜度判定", () => {
 describe("外宿主生成新鲜度", () => {
     test("手改 Codex 产物：宿主 dry-run 与总闸都报具体文件，且不写回", () => {
         const root = sandbox();
-        const target = join(root, ".agents", "skills", "parax-plan", "SKILL.md");
+        const target = join(root, ".agents", "skills", "plan", "SKILL.md");
         const damaged = `${readFileSync(target, "utf8")}\nhand edit\n`;
         writeFileSync(target, damaged);
 
         const dryRun = runGenerator(root, "codex", true);
-        expect(dryRun.out).toContain(".agents/skills/parax-plan/SKILL.md");
+        expect(dryRun.out).toContain(".agents/skills/plan/SKILL.md");
         expect(dryRun.code).not.toBe(0);
         expect(readFileSync(target, "utf8"), "宿主 dry-run 偷写修复了产物").toBe(damaged);
 
         const check = runCheck(root);
-        expect(check.out).toContain(".agents/skills/parax-plan/SKILL.md");
+        expect(check.out).toContain(".agents/skills/plan/SKILL.md");
         expect(check.out).toContain("FAILED");
         expect(check.code).not.toBe(0);
         expect(readFileSync(target, "utf8"), "skill:check 偷写修复了产物").toBe(damaged);
@@ -194,16 +194,16 @@ describe("外宿主生成新鲜度", () => {
 
     test("删掉 Codex 产物：宿主 dry-run 与总闸都失败，且不补目录", () => {
         const root = sandbox();
-        const target = join(root, ".agents", "skills", "parax-plan");
+        const target = join(root, ".agents", "skills", "plan");
         rmSync(target, {recursive: true});
 
         const dryRun = runGenerator(root, "codex", true);
-        expect(dryRun.out).toContain(".agents/skills/parax-plan/SKILL.md");
+        expect(dryRun.out).toContain(".agents/skills/plan/SKILL.md");
         expect(dryRun.code).not.toBe(0);
         expect(existsSync(target), "宿主 dry-run 偷偷补回了目录").toBe(false);
 
         const check = runCheck(root);
-        expect(check.out).toContain(".agents/skills/parax-plan/SKILL.md");
+        expect(check.out).toContain(".agents/skills/plan/SKILL.md");
         expect(check.code).not.toBe(0);
         expect(existsSync(target), "skill:check 偷偷补回了目录").toBe(false);
     });
@@ -234,12 +234,12 @@ describe("外宿主生成新鲜度", () => {
         registerMirrorHost(root);
         const built = runGenerator(root, "mirror");
         expect(built.code, built.out).toBe(0);
-        const target = join(root, ".mirror", "skills", "parax-plan", "SKILL.md");
+        const target = join(root, ".mirror", "skills", "plan", "SKILL.md");
         const damaged = `${readFileSync(target, "utf8")}\nmirror hand edit\n`;
         writeFileSync(target, damaged);
 
         const check = runCheck(root);
-        expect(check.out).toContain(".mirror/skills/parax-plan/SKILL.md");
+        expect(check.out).toContain(".mirror/skills/plan/SKILL.md");
         expect(check.out).toContain("FAILED");
         expect(check.code).not.toBe(0);
         expect(readFileSync(target, "utf8"), "skill:check 偷写修复了新宿主产物").toBe(damaged);

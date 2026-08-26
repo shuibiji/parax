@@ -1,11 +1,11 @@
 /**
  * @fileoverview 提问调优段落的宿主分发,以及哪些技能整个不发给 codex。
  *
- * 两件事共用同一条判据:**钩子拿走之后还剩什么**。
+ * 两件事共用同一条判据:**宿主接线后还剩什么**。
  * - plan-tune 底下是命令行(bin/parax-question-preference.ts、bin/parax-question-log.ts),
- *   模型自己就能调。钩子的作用是"模型忘了也照样执行"。没钩子 = 打折,不归零 → 发。
- * - careful / freeze / unfreeze 的执法点是拦住模型自己的动作。让模型自己拦自己等于没拦,
- *   而 codex 既没有钩子机制、frontmatter 又只保留 name/description。没钩子 = 归零 → 不发。
+ *   Codex 没有这组提问钩子时仍能执行，只是必须由模型显式运行。
+ * - careful 依赖 Claude 的软确认，freeze / unfreeze 依赖能够阻止文件编辑的钩子；
+ *   Codex 当前没有可执行的等价保证，所以这三个 Skill 都不能发。
  *
  * Tier: gate. Cost: free. Method: 直接调生成器 + 按真实渲染链核产物 + 抽事件编号命令真跑。
  */
@@ -70,10 +70,9 @@ describe("提问调优段落按宿主分发", () => {
         }
     });
 
-    test("codex 版明说这台宿主没有钩子、命令得自己跑", () => {
-        // 不写清楚的话,模型会以为背后有东西兜底,漏跑一次也不当回事。
+    test("codex 版明说没有提问钩子、命令得自己跑", () => {
         const out = flat(codex());
-        expect(out).toContain("no hooks on this host");
+        expect(out).toContain("no Question Tuning hooks on this host");
         expect(out, "没写明命令要模型自己跑").toContain("run them yourself");
     });
 
@@ -119,12 +118,9 @@ describe("哪些技能整个不发给 codex", () => {
         expect(skipped, "plan-tune 又被排除了").not.toContain("plan-tune");
     });
 
-    test("careful / freeze / unfreeze 必须继续跳过 —— 它们靠钩子拦人", () => {
-        // 这三个的执法全在 PreToolUse 拦截上,而 codex 生成时 frontmatter 只保留
-        // name/description,钩子声明整段被剥,codex 本身也没有钩子机制。
-        // 发过去就是一个写着"我会拦住 rm -rf"、实际什么都不做的技能。
+    test("careful / freeze / unfreeze 必须继续跳过", () => {
         for (const skill of ["careful", "freeze", "unfreeze"]) {
-            expect(skipped, `${skill} 被放出去了 —— 它在 codex 上一行都执行不了`).toContain(skill);
+            expect(skipped, `${skill} 被错误地发给 Codex`).toContain(skill);
         }
     });
 
