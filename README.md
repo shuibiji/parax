@@ -34,6 +34,10 @@ ParaX makes those questions part of the workflow instead of leaving them to memo
 
 ParaX is not an autonomous replacement for engineering judgment. It makes the state of the work inspectable, keeps decisions with their evidence, and stops when a decision belongs to the user.
 
+## Core philosophy
+
+The complete operating principles are in [PARAX.md](PARAX.md). ParaX keeps that document readable as one whole while generated Skill preambles carry only the short rules needed during execution.
+
 ## The delivery loop
 
 ```text

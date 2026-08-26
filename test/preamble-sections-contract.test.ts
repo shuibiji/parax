@@ -26,31 +26,45 @@ import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
 
 const RUNTIME_ROOT = "${PARAX_ROOT}";
 const BIN = "${PARAX_ROOT}/bin/";
+
+/**
+ * 生成指定层级的前言
+ * @param tier 前言层级
+ * @returns 完整前言文本
+ */
 const preamble = (tier: 1 | 2): string =>
     genPreamble(tier, RUNTIME_ROOT, BIN, "review", "claude", undefined);
 
 const T1 = preamble(1);
 const T2 = preamble(2);
-/** 折叠空白后再比：散文换行位置变了不代表合同变了。 */
-const flat = (s: string): string => s.replace(/\s+/g, " ");
+
+/**
+ * 折叠文本中的连续空白
+ * @param value 原始文本
+ * @returns 折叠后的单行文本
+ */
+const flat = (value: string): string => value.replace(/\s+/g, " ");
 const F1 = flat(T1);
 const F2 = flat(T2);
 
-/** 产出里所有 `## ` 标题（取到首个变量部分之前的稳定前缀）。 */
-function headings(out: string): string[] {
-    return out.split("\n").filter((l) => l.startsWith("## ")).map((l) => l.slice(3));
+/**
+ * 提取产物中的二级标题
+ * @param output 前言产物
+ * @returns 标题文本列表
+ */
+function headings(output: string): string[] {
+    return output.split("\n").filter((line) => line.startsWith("## ")).map((line) => line.slice(3));
 }
 
-/**
- * 每个段标题该出现在哪一层。**键是稳定前缀** —— 有些标题带变量后缀
- * （模型名、整段跳过的条件），逐字写死会因为无关改动而假红。
- */
+// 前言段标题与层级的对应关系
 const TIER_MAP: ReadonlyArray<readonly [prefix: string, tier: 1 | 2]> = [
     ["Preamble (run first)", 1],
     ["Plan Mode Safe Operations", 1],
     ["Skill Invocation During Plan Mode", 1],
     ["Model-Specific Behavioral Patch", 1],
     ["Voice", 1],
+    ["AI Knows a Lot. It Is Still a Dumbass.", 1],
+    ["Artifact Language", 1],
     ["Completion Status Protocol", 1],
     ["Plan Status Footer", 1],
     ["Search Before Building", 1],
@@ -69,116 +83,122 @@ const TIER_MAP: ReadonlyArray<readonly [prefix: string, tier: 1 | 2]> = [
     ["Question Tuning", 2],
 ];
 
-describe("★ 分层对账：产出与映射表双向", () => {
-    test("★ 产出里每个标题都在映射表里 —— 新加段忘了声明分层就红", () => {
+describe("tier mapping matches generated sections in both directions", () => {
+    test("every generated heading is registered", () => {
         const unmapped = [...new Set([...headings(T1), ...headings(T2)])]
             .filter((h) => !TIER_MAP.some(([p]) => h.startsWith(p)));
         expect(
             unmapped,
-            `这些段没在 TIER_MAP 里声明分层:\n  ${unmapped.join("\n  ")}\n` +
-            "新增开场白段落时要来这里加一条，否则它漏进错误的层也没人知道",
+            `Generated headings missing from TIER_MAP:\n  ${unmapped.join("\n  ")}\n` +
+            "Register every new preamble section so tier leakage cannot pass silently",
         ).toEqual([]);
     });
 
-    test("★ 映射表里每一条都真的出现在产出里 —— 僵尸条目要红", () => {
+    test("every registered heading exists in generated output", () => {
         const all = [...headings(T1), ...headings(T2)];
         const zombies = TIER_MAP.filter(([p]) => !all.some((h) => h.startsWith(p))).map(([p]) => p);
-        expect(zombies, `映射表里有产出里不存在的段:\n  ${zombies.join("\n  ")}`).toEqual([]);
+        expect(zombies, `Registered headings missing from output:\n  ${zombies.join("\n  ")}`).toEqual([]);
     });
 
     for (const [prefix, tier] of TIER_MAP) {
-        test(`★ 「${prefix}」${tier === 1 ? "两层都有" : "只在 tier 2"}`, () => {
+        test(`${prefix} appears ${tier === 1 ? "in both tiers" : "only in tier 2"}`, () => {
             const in1 = headings(T1).some((h) => h.startsWith(prefix));
             const in2 = headings(T2).some((h) => h.startsWith(prefix));
-            expect(in2, `tier 2 里找不到「${prefix}」`).toBe(true);
+            expect(in2, `tier 2 is missing ${prefix}`).toBe(true);
             if (tier === 1) {
-                expect(in1, `「${prefix}」是 tier 1 段，tier 1 里却没有`).toBe(true);
+                expect(in1, `tier 1 is missing shared section ${prefix}`).toBe(true);
             } else {
-                expect(in1, `「${prefix}」是 tier 2 独有，却漏进了 tier 1`).toBe(false);
+                expect(in1, `tier-2-only section leaked into tier 1: ${prefix}`).toBe(false);
             }
         });
     }
 });
 
-describe("★ Plan Mode：技能优先于计划模式", () => {
-    test("★ 技能文件是要执行的指令，不是参考资料", () => {
+describe("Plan Mode gives invoked Skills precedence", () => {
+    test("treats the Skill file as executable instructions", () => {
         // 少了这句，模型在计划模式里会把 SKILL.md 当资料读一遍就完事，一步不执行。
         expect(F1).toContain("Treat the skill file as executable instructions, not reference");
     });
 
-    test("★ 遇到 STOP 就地停，不许顺手 ExitPlanMode", () => {
+    test("stops without calling ExitPlanMode at a STOP point", () => {
         expect(F1).toContain("At a STOP point, stop immediately");
         expect(F1).toContain("Do not continue the workflow or call ExitPlanMode there");
     });
 
-    test("★ 第一次提问算进入计划模式，不算违规", () => {
+    test("treats the first question as entering Plan Mode", () => {
         // 少了这句，模型会因为"计划模式不该有交互"而不敢提问，流程第一步就卡死。
         expect(F1).toContain("the first AskUserQuestion is the workflow entering plan mode, not a violation");
     });
 });
 
-describe("★ Slug：路径形状写死", () => {
-    test("★ 声明 $SLUG 已备好，并给出存档路径形状", () => {
+describe("Slug declares the durable path shape", () => {
+    test("declares the prepared slug and project store path", () => {
         expect(F1).toContain("$SLUG");
         expect(F1).toContain("~/.parax/projects/$SLUG/");
     });
 });
 
-describe("★ Voice：两层都禁 AI 腔，且最后由用户拍板", () => {
-    test("★ 两层都禁那批 AI 词", () => {
+describe("Voice applies direct language and user sovereignty", () => {
+    test("bans the configured AI vocabulary in both tiers", () => {
         for (const [name, f] of [["tier1", F1], ["tier2", F2]] as const) {
-            expect(f, `${name} 没禁 AI 词表`).toContain("No AI vocabulary");
-            expect(f, `${name} 没禁破折号堆砌`).toContain("No em dashes");
+            expect(f, `${name} is missing the AI vocabulary ban`).toContain("No AI vocabulary");
+            expect(f, `${name} is missing the em dash ban`).toContain("No em dashes");
         }
     });
 
-    test("★ 两层都写明最终由用户决定", () => {
+    test("leaves the final decision with the user in both tiers", () => {
         // 这条是产品原则，不是文风：两个模型都同意也只是建议。
         for (const [name, f] of [["tier1", F1], ["tier2", F2]] as const) {
-            expect(f, `${name} 少了「跨模型一致只是建议」`)
+            expect(f, `${name} is missing the cross-model recommendation boundary`)
                 .toContain("Cross-model agreement is a recommendation, not a decision");
-            expect(f, `${name} 少了「用户决定」`).toContain("The user decides");
+            expect(f, `${name} is missing the user decision boundary`).toContain("The user decides");
         }
     });
 
-    test("★ tier 2 带 Good/Bad 例句，tier 1 不带", () => {
+    test("keeps Good and Bad examples in tier 2 only", () => {
         // 例句是全版才有的；tier 1 是工具型技能，短版够用。
-        expect(F2, "tier 2 少了 Good 例句").toMatch(/Good: "auth\.ts:47/);
-        expect(F1, "tier 1 不该带例句（短版）").not.toMatch(/Good: "auth\.ts:47/);
+        expect(F2, "tier 2 is missing the Good example").toMatch(/Good: "auth\.ts:47/);
+        expect(F1, "tier 1 must keep the short form without examples").not.toMatch(/Good: "auth\.ts:47/);
     });
 });
 
-describe("★ Completion Status：四档齐全，且脚注划清适用范围", () => {
-    test("★ 四个状态一个不少", () => {
+describe("Completion Status defines outcomes and scope", () => {
+    test("includes all four completion states", () => {
         for (const s of ["**DONE**", "**DONE_WITH_CONCERNS**", "**BLOCKED**", "**NEEDS_CONTEXT**"]) {
-            expect(F1, `少了状态 ${s}`).toContain(s);
+            expect(F1, `missing completion state ${s}`).toContain(s);
         }
     });
 
-    test("★ 升级的三个触发条件写明", () => {
+    test("states the three escalation triggers", () => {
         expect(F1).toContain("Escalate after 3 failed attempts");
     });
 
-    test("★ 脚注写明那道退出门只针对写计划文件的技能", () => {
+    test("limits the Plan footer gate to Plan-writing Skills", () => {
         // 少了这句，别的技能在计划模式里会以为自己也得先产出评审报告才能退出 ——
         // 要么卡死，要么凭空编一份。
         expect(F1).toContain("For operational skills that do not write the plan file this footer is a no-op");
     });
+
+    test("requires execution evidence instead of treating files as completion", () => {
+        expect(F1).toContain("Written code proves only that code exists");
+        expect(F1).toContain("A test file proves only that a test was written");
+        expect(F1).toContain("Completion requires evidence from actual execution");
+    });
 });
 
-describe("★ Search Before Building：三层分级，且不越界去找反例", () => {
-    test("★ 三层齐全", () => {
+describe("Search Before Building grades evidence without replacing counter-evidence", () => {
+    test("includes all three evidence layers", () => {
         expect(F1).toContain("Layer 1 (Established convention)");
         expect(F1).toContain("Layer 2 (Emerging practice)");
         expect(F1).toContain("Layer 3 (First principles)");
     });
 
-    test("★ 证据要指到行号 / URL，不收口头断言", () => {
+    test("requires line-level source or direct URL evidence", () => {
         expect(F1).toContain("file path + line number + code snippet");
         expect(F1).toContain("URL + direct quote");
     });
 
-    test("★ 分清两个轴：Layer 3 是证据最弱，不是思考最差", () => {
+    test("separates evidence strength from reasoning value", () => {
         /*
          * 只讲「Layer 3 = 文档没有 → 标成推断」的话，模型学到的是「Layer 3 是差档，
          * 躲着走」—— 于是宁可去引一篇**其实没解决问题的文档**，也不肯说
@@ -189,107 +209,122 @@ describe("★ Search Before Building：三层分级，且不越界去找反例",
          * 「Layer 3 (first principles) — prize above all」，两个轴都讲了。
          * parax 此前只讲了证据强弱那一个。
          */
-        expect(F1, "没分清「证据最弱」与「思考最差」是两回事")
+        expect(F1, "the evidence and reasoning axes are conflated")
             .toContain("Layer 3 is the weakest EVIDENCE, not the weakest THINKING");
-        expect(F1, "没挡住「为了够到高一层而引一篇不解决问题的文档」")
+        expect(F1, "unsettled documentation can still be cited as higher-layer evidence")
             .toContain("citing a document that does not settle the question in order to reach for a higher layer");
     });
 
-    test("★ 找反例是另一步，且反例回来仍要按三层分级", () => {
+    test("keeps counter-evidence separate and grades its results", () => {
         // 两半别混：这一段只管评估证据成色。少了这句边界，
         // 找反例那步的产出会绕过分级直接当结论用。
         expect(F1).toContain("It does not replace this grading");
     });
+
+    test("starts from the real environment before proposing unfamiliar work", () => {
+        expect(F1).toContain(
+            "Start with the current codebase, platform capabilities, installed dependencies, and real precedent",
+        );
+        expect(F1).toContain("Precedent is evidence, not authority");
+        expect(F1).toContain("label the work as exploration and test it");
+        expect(F1).toContain("`${PARAX_ROOT}/PARAX.md`");
+    });
 });
 
-describe("★ First-run / Upgrade：只提示一次，且绝不打断手头的活", () => {
-    test("★ 首跑提示明说不许打断", () => {
+describe("First-run and Upgrade guidance is one-time and non-blocking", () => {
+    test("states that first-run guidance does not halt the task", () => {
         expect(F1).toContain("do NOT halt their task");
     });
 
-    test("★ 升级提示同样不许打断", () => {
+    test("states that upgrade guidance does not halt the task", () => {
         expect(F1).toContain("continue with the current task");
         expect(F1).toContain("do NOT halt");
     });
 
-    test("★ 升级在无人值守会话里整段跳过", () => {
+    test("skips upgrade guidance in unattended sessions", () => {
         expect(F1).toContain("If `SESSION_KIND` is `spawned` or `headless`, skip this section silently");
     });
 
-    test("★ 什么都不提示时也要落标记 —— 否则下次又来一遍", () => {
+    test("writes the activation marker even without guidance", () => {
         expect(F1).toContain("show nothing, just run `touch ~/.parax/.activated");
     });
 });
 
-describe("★ Answer detail：只问一次，两个答案都要落配置", () => {
-    test("★ 三个条件同时满足才问", () => {
+describe("Answer detail asks once and persists both choices", () => {
+    test("asks only when all three conditions hold", () => {
         expect(F1).toContain(
             "If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false` AND `SESSION_KIND` is `interactive`",
         );
     });
 
-    test("★ 选「保持默认」也要写配置", () => {
+    test("persists the default choice as an explicit setting", () => {
         // 不写的话配置键一直空着，下次开场白探到「没设过」就又问一遍。
         expect(F1).toContain("parax-config.ts set explain_level default");
         expect(F1).toContain("parax-config.ts set explain_level terse");
     });
 
-    test("★ 用户用命令设过就算已答，不再问", () => {
+    test("treats a command-set preference as already answered", () => {
         expect(F1).toContain("user already chose by command — that counts as answered");
     });
 });
 
-describe("★ Routing：左边写用户会说的话，不写技能名", () => {
-    test("★ 路由表左边是意图，右边才是技能", () => {
+describe("Routing maps user intent to Skill names", () => {
+    test("keeps intent on the left and Skill names on the right", () => {
         // 左边写技能名等于要求用户先知道名字，而路由的意义正是不必知道。
         expect(F2).toContain("New requirement / break down a feature → invoke /parax-plan");
         expect(F2).toContain("Code review / check my diff → invoke /parax-review");
     });
 
-    test("★ 拒绝记在全局配置，并告诉用户怎么恢复", () => {
+    test("persists a routing decline and explains recovery", () => {
         expect(F2).toContain("parax-config.ts set routing_declined true");
         expect(F2).toContain("parax-config.ts set routing_declined false");
     });
 
-    test("★ 无人值守会话整段跳过", () => {
+    test("skips routing setup in unattended sessions", () => {
         const at = F2.indexOf("## Routing Setup");
-        expect(at, "找不到 Routing Setup 段").toBeGreaterThan(-1);
+        expect(at, "Routing Setup section is missing").toBeGreaterThan(-1);
         expect(F2.slice(at, at + 200))
             .toContain("If `SESSION_KIND` is `spawned` or `headless`, skip this section silently");
     });
 });
 
-describe("★ Completeness：不许硬凑分数", () => {
-    test("★ 只在覆盖程度不同时打分", () => {
+describe("Completeness scores only comparable coverage", () => {
+    test("scores options only when coverage differs", () => {
         expect(F2).toContain("When options differ in coverage, include `Completeness: X/10`");
     });
 
-    test("★ 做法不同要明说不打分，且禁止编造", () => {
+    test("does not score options that differ in kind", () => {
         expect(F2).toContain("options differ in kind, not coverage — no completeness score");
         expect(F2).toContain("Do not fabricate scores");
     });
+
+    test("keeps simple solutions compatible with complete confirmed behavior", () => {
+        expect(F2).toContain("The simplest sufficient solution and complete implementation are compatible");
+        expect(F2).toContain("Simplicity removes complexity that the task does not need");
+        expect(F2).toContain("completeness covers every confirmed behavior, boundary, and failure path");
+    });
 });
 
-describe("★ Confusion Protocol：只管高风险，不管日常", () => {
-    test("★ 四类高风险场景点名", () => {
+describe("Confusion Protocol is limited to high-risk ambiguity", () => {
+    test("names all four high-risk ambiguity categories", () => {
         expect(F2).toContain("architecture, data model, destructive scope, missing context");
     });
 
-    test("★ 停下来要给 2-3 个选项和取舍，不是空问一句", () => {
+    test("requires two or three options with tradeoffs", () => {
         expect(F2).toContain("present 2-3 options with tradeoffs");
     });
 
-    test("★ 明写不适用于日常写码 —— 否则它会变成烦人精", () => {
+    test("excludes routine coding and obvious changes", () => {
         expect(F2).toContain("Do not use for routine coding or obvious changes");
     });
 });
 
-describe("★ Context Health：写进度小结绝不许动 git", () => {
-    test("★ 打转就停并重估", () => {
+describe("Context Health never mutates Git while summarizing progress", () => {
+    test("stops and reassesses when work loops", () => {
         expect(F2).toContain("STOP and reassess");
     });
 
-    test("★ 硬规矩：小结不许改动 git 状态", () => {
+    test("forbids progress summaries from changing Git state", () => {
         // 这一段其余都是软要求，只有这条是硬的 —— 少了它，模型会在写小结时顺手提交。
         expect(F2).toContain("Progress summaries must NEVER mutate git state");
     });
@@ -306,11 +341,11 @@ describe("★ Context Health：写进度小结绝不许动 git", () => {
  * 这三条的共同点：删掉之后散文读起来照样通顺、测试照样全绿，
  * 只是模型每次自己拍一个标准。
  */
-describe("★ 校准锚：光有规则不够，得说到什么程度才算", () => {
-    test("★ Completeness 举出什么才算「确实无关的活」", () => {
+describe("calibration anchors make qualitative rules actionable", () => {
+    test("defines concrete examples of genuinely unrelated work", () => {
         // 只说「genuinely unrelated work」的话，这个词本身没有边界 ——
         // 模型可以把任何不想做的事说成无关。上游给了两个锚：重写、跨季度迁移。
-        expect(F2, "没给「确实无关」的例子，那个词就没有边界")
+        expect(F2, "genuinely unrelated work has no calibration examples")
             .toContain("(a rewrite, a multi-quarter migration)");
     });
 });

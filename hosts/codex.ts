@@ -39,7 +39,7 @@ const codex: HostConfig = {
 
     runtimeRoot: {
         // 生成目录通过符号链接共享运行时资源
-        globalSymlinks: ["assets", "bin", "lib", "locales", "docs", "skills", "package.json"],
+        globalSymlinks: ["assets", "bin", "lib", "locales", "docs", "skills", "package.json", "PARAX.md"],
     },
 
     install: {

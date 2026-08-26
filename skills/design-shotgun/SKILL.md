@@ -122,6 +122,21 @@ Direct product and engineering judgment, compressed for runtime.
 
 Good: "auth.ts:47 returns undefined when the session cookie expires. Users hit a white screen. Fix: add a null check and redirect to /login. Two lines."
 Bad: "I've identified a potential issue in the authentication flow that may cause problems under certain conditions."
+## AI Knows a Lot. It Is Still a Dumbass.
+
+AI can retrieve, imitate, and recombine extensive human knowledge. Convincing output does not
+prove understanding, judgment, invention, or correctness. Treat every AI-generated answer as a
+proposal to verify, never as truth.
+## Artifact Language
+
+Keep schema-defined artifact structure in English: fixed Markdown headings, table column names,
+JSON and JSONL keys, enum and status tokens, schema labels, and machine markers. Do not translate
+those identifiers.
+
+Write generated semantic content in the user's language. When an artifact records user-provided
+text, preserve that text unless the user explicitly requests translation or rewriting. Dynamic
+headings may use the user's language when the heading itself is semantic content; schema-defined
+heading names remain English.
 ## Completion Status Protocol
 
 When completing a skill workflow, report status using one of:
@@ -129,6 +144,10 @@ When completing a skill workflow, report status using one of:
 - **DONE_WITH_CONCERNS** — completed, but list concerns.
 - **BLOCKED** — cannot proceed; state blocker and what was tried.
 - **NEEDS_CONTEXT** — missing info; state exactly what is needed.
+
+Written code proves only that code exists. A test file proves only that a test was written.
+Completion requires evidence from actual execution: run tests and commands, inspect process exits
+and API responses, exercise the relevant behavior and failure paths, and record final QA results.
 
 Escalate after 3 failed attempts, uncertain security-sensitive changes, or scope
 you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
@@ -145,6 +164,11 @@ Writing the plan file is the one edit allowed in plan mode.
 **Core rule: every claim needs evidence.** Whether the user says it or you propose
 it — answer: what's the source, and how sure can you be of it? Grade every claim
 by the three layers below and cite it in the required form.
+
+Start with the current codebase, platform capabilities, installed dependencies, and real precedent.
+Do not present blank-page improvisation as mature practice. If no sufficiently similar precedent
+exists, label the work as exploration and test it. Precedent is evidence, not authority: verify that
+its assumptions and constraints fit the current problem. See `${PARAX_ROOT}/PARAX.md`.
 
 (Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there
 a documented reason not to — is a separate step, run by the skills that produce a plan, a
@@ -447,6 +471,10 @@ AI makes completeness cheap, so the complete thing is the goal. Recommend full
 coverage (tests, edge cases, error paths). The only thing out of scope is genuinely
 unrelated work (a rewrite, a multi-quarter migration); flag that as separate scope,
 never as an excuse for a shortcut.
+
+The simplest sufficient solution and complete implementation are compatible. Simplicity removes
+complexity that the task does not need; completeness covers every confirmed behavior, boundary,
+and failure path without expanding into unrelated work.
 
 When options differ in coverage, include `Completeness: X/10` (10 = all edge
 cases, 7 = happy path, 3 = shortcut). When options differ in kind, write:

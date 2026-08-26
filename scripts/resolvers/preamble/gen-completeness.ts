@@ -16,6 +16,10 @@ coverage (tests, edge cases, error paths). The only thing out of scope is genuin
 unrelated work (a rewrite, a multi-quarter migration); flag that as separate scope,
 never as an excuse for a shortcut.
 
+The simplest sufficient solution and complete implementation are compatible. Simplicity removes
+complexity that the task does not need; completeness covers every confirmed behavior, boundary,
+and failure path without expanding into unrelated work.
+
 When options differ in coverage, include \`Completeness: X/10\` (10 = all edge
 cases, 7 = happy path, 3 = shortcut). When options differ in kind, write:
 \`Note: options differ in kind, not coverage — no completeness score.\`

@@ -20,6 +20,8 @@ import {genQuestionTuning} from "./preamble/gen-question-tuning.ts";
 import {genPlanMode} from "./preamble/gen-plan-mode.ts";
 import {genModelOverlay} from "./preamble/gen-model-overlay.ts";
 import {genExplainPrompt} from "./preamble/gen-explain-prompt.ts";
+import {genAiPosture} from "./preamble/gen-ai-posture.ts";
+import {genArtifactLanguage} from "./preamble/gen-artifact-language.ts";
 
 /**
  * 组装所有前言 Skill 共用的第一层内容
@@ -40,8 +42,10 @@ function tier1(tier: number, runtimeRootVar: string, binDir: string, model?: str
         genSlugSetup(),
         genModelOverlay(model),
         genVoiceDirective(tier),
+        genAiPosture(),
+        genArtifactLanguage(),
         genCompletionStatus(tier),
-        genSearchBeforeBuilding(),
+        genSearchBeforeBuilding(runtimeRootVar),
         genFirstRunGuidance(),
         genUpgradeCheck(runtimeRootVar),
         genExplainPrompt(binDir),

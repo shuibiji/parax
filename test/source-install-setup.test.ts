@@ -93,6 +93,7 @@ beforeAll(() => {
         return;
     }
     for (const relative of [
+        "PARAX.md",
         "setup",
         "setup.ps1",
         "setup.ts",
@@ -142,7 +143,9 @@ describe("Git source installation", () => {
         expect(setupResult.exitCode, `${setupResult.stdout}\n${setupResult.stderr}`).toBe(0);
         expect(repairResult.exitCode, `${repairResult.stdout}\n${repairResult.stderr}`).toBe(0);
         expect(existsSync(join(env.HOME, ".parax", "runtime", "bin", "parax.ts"))).toBe(true);
+        expect(existsSync(join(env.HOME, ".parax", "runtime", "PARAX.md"))).toBe(true);
         expect(existsSync(join(env.HOME, ".codex", "skills", "parax", "bin", "parax.ts"))).toBe(true);
+        expect(existsSync(join(env.HOME, ".codex", "skills", "parax", "PARAX.md"))).toBe(true);
         expect(existsSync(join(env.CLAUDE_CONFIG_DIR, "skills", "parax-plan", "SKILL.md"))).toBe(true);
         expect(existsSync(join(env.CODEX_HOME, "skills", "parax-plan", "SKILL.md"))).toBe(true);
     });

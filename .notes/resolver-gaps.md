@@ -718,3 +718,19 @@ parax 有对的原语：`is-set`。`bin/parax-config.ts:4-5` 的文件头写着�
 ParaX 的 Custom Setup 允许不安装 Browser，Browser 缺失也不能影响非 Browser 流程。
 所以运行期必须先读 `parax-browser.ts status` 的 `available`，只阻断消费 Browser 的
 Skill。守卫在 `test/browser-capability-policy.test.ts`；这条差异来自安装业务不同。
+
+---
+
+## AI 能力定位与产物语言（2026-08-26）
+
+`gen-ai-posture.ts` 与 `gen-artifact-language.ts` 是 ParaX 独有机制。上游全库搜索前先以
+`Search Before Building` 自证搜索能命中，并以编造串自证零命中；随后搜索 AI 输出只是
+待验证提案、固定英文产物结构、用户语言语义正文、JSONL 英文字段等业务动作，均为零命中。
+
+上游 `ETHOS.md` 的定位相反：强调 AI 辅助开发的压缩能力；它的前言没有 ParaX 这条
+“输出不证明理解、判断或正确”的能力边界。上游也有各产物自己的固定格式，但没有一条
+公共规则区分机器结构语言与用户语义语言。
+
+因此两段不属于上游遗漏：前者承接 ParaX 根 `PARAX.md` 的 AI 定位，后者统一本仓已经在
+DESIGN、TODOS 和 CASE 中采用的结构/内容语言边界。守卫分别在
+`test/parax-ethos-contract.test.ts` 与 `test/artifact-language-contract.test.ts`。

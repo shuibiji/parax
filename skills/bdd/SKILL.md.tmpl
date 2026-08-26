@@ -39,6 +39,9 @@ primary requirement; CASE supplies product-authored behavior examples as additio
 obligations. The CASE body is a FLAT sequence of `### S<n>` scenario blocks with no `##` grouping
 or review-record subsection. Cover happy-path, boundary, failure, and invalid-input behaviour across
 the sequence; that spread is a coverage goal checked by /plan-case, not mandatory group headings.
+Keep the fixed report heading and Given/When/Then keywords in English. Write scenario titles and
+semantic steps in the user's language, preserving user-provided text unless translation or rewriting
+was requested.
 
 Each scenario is:
 

@@ -276,6 +276,7 @@ describe("npm packaged installation configures Claude without the plugin system"
         for (const path of [
             "assets/pretext/pretext.js",
             "assets/pretext/LICENSE",
+            "PARAX.md",
             "bin/parax-browser.ts",
             "bin/parax-qa-run.ts",
             "lib/browser-commands.ts",
@@ -298,7 +299,7 @@ describe("npm packaged installation configures Claude without the plugin system"
 
     test("explicit setup creates a complete durable runtime root and repairs missing assets", () => {
         expect(rerunResult.exitCode, `${rerunResult.stdout}\n${rerunResult.stderr}`).toBe(0);
-        for (const asset of ["assets", "bin", "docs", "hosts", "lib", "scripts", "skills", "package.json"]) {
+        for (const asset of ["assets", "bin", "docs", "hosts", "lib", "scripts", "skills", "package.json", "PARAX.md"]) {
             const target = join(runtimeRoot, asset);
             expect(lstatSync(target).isSymbolicLink(), `${asset} still depends on the package cache`)
                 .toBe(false);

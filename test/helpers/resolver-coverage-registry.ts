@@ -20,15 +20,15 @@
  * 这张表能可靠断言的只有一件事:**哪些生成器一个人都没盯**。
  */
 
-/** 一个生成器的覆盖声明。 */
+// 单个生成器的覆盖声明
 export interface ResolverCoverage {
-    /** 仓库相对路径,必须等于盘上的文件 */
+    // 仓库相对路径必须等于盘上的文件
     file: string;
-    /** 它导出的生成器函数名。对账用:guards 里的文件必须提到其中之一(或对应 token)。 */
+    // 生成器导出名用于确认守卫确实指向该生成器
     exports: string[];
-    /** 盯着它的测试文件,仓库相对路径。空数组表示还没人盯。 */
+    // 直接或间接守卫生成器的测试文件
     guards: string[];
-    /** guards 为空时**必填**:要补什么守卫。写给下一个人看,不是占位。 */
+    // 没有守卫时必须写明待补内容
     todo?: string;
     /**
      * 跟上游 gstack 的比对状态。
@@ -209,6 +209,18 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
             "test/todos-skill-matrix.test.ts",
         ],
         upstream: "compared",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-ai-posture.ts", exports: ["genAiPosture"],
+        guards: ["test/parax-ethos-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
+        upstream: "parax-unique",
+    },
+    {
+        file: "scripts/resolvers/preamble/gen-artifact-language.ts", exports: ["genArtifactLanguage"],
+        guards: ["test/artifact-language-contract.test.ts"],
+        via: "scripts/resolvers/gen-preamble.ts",
+        upstream: "parax-unique",
     },
     {file: "scripts/resolvers/preamble/gen-ask-user-format.ts", exports: ["genAskUserFormat"], guards: ["test/resolver-ask-user-format.test.ts", "test/auq-format-checks.test.ts"], upstream: "compared"},
     {

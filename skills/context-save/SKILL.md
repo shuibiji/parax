@@ -108,7 +108,9 @@ Use the exact `CONTEXT_FILE`, `CONTEXT_TEMP`, `CONTEXT_LOCK`, `CONTEXT_BRANCH`,
 ### Step 2 — Write the checkpoint
 
 Write to the exact `CONTEXT_TEMP` path, not `CONTEXT_FILE`. The `.partial` suffix keeps
-an interrupted write outside the restore discovery glob. Write exactly this format:
+an interrupted write outside the restore discovery glob. Keep the frontmatter keys and fixed
+headings below in English. Write the title and semantic body in the user's language, preserving
+user-provided text unless translation or rewriting was requested. Write exactly this format:
 
 ```markdown
 ---

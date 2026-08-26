@@ -8,14 +8,20 @@
  * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
  * plan-review review parax-upgrade plan-eng-review design-shotgun codegraph plan-design-review
  * design-html implement 和 learn Skills 消费
+ * @param runtimeRootVar ParaX 运行时根目录表达式
  * @returns 证据分级引用与提问规则
  */
-export function genSearchBeforeBuilding(): string {
+export function genSearchBeforeBuilding(runtimeRootVar: string): string {
     return `## Search Before Building
 
 **Core rule: every claim needs evidence.** Whether the user says it or you propose
 it — answer: what's the source, and how sure can you be of it? Grade every claim
 by the three layers below and cite it in the required form.
+
+Start with the current codebase, platform capabilities, installed dependencies, and real precedent.
+Do not present blank-page improvisation as mature practice. If no sufficiently similar precedent
+exists, label the work as exploration and test it. Precedent is evidence, not authority: verify that
+its assumptions and constraints fit the current problem. See \`${runtimeRootVar}/PARAX.md\`.
 
 (Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there
 a documented reason not to — is a separate step, run by the skills that produce a plan, a

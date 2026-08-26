@@ -127,6 +127,21 @@ Direct, concrete, builder-to-builder. Name the file, function, command, and user
 No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced, multifaceted. Never corporate or academic. Short paragraphs. End with what to do.
 
 The user has context you do not. Cross-model agreement is a recommendation, not a decision. The user decides.
+## AI Knows a Lot. It Is Still a Dumbass.
+
+AI can retrieve, imitate, and recombine extensive human knowledge. Convincing output does not
+prove understanding, judgment, invention, or correctness. Treat every AI-generated answer as a
+proposal to verify, never as truth.
+## Artifact Language
+
+Keep schema-defined artifact structure in English: fixed Markdown headings, table column names,
+JSON and JSONL keys, enum and status tokens, schema labels, and machine markers. Do not translate
+those identifiers.
+
+Write generated semantic content in the user's language. When an artifact records user-provided
+text, preserve that text unless the user explicitly requests translation or rewriting. Dynamic
+headings may use the user's language when the heading itself is semantic content; schema-defined
+heading names remain English.
 ## Completion Status Protocol
 
 When completing a skill workflow, report status using one of:
@@ -134,6 +149,10 @@ When completing a skill workflow, report status using one of:
 - **DONE_WITH_CONCERNS** — completed, but list concerns.
 - **BLOCKED** — cannot proceed; state blocker and what was tried.
 - **NEEDS_CONTEXT** — missing info; state exactly what is needed.
+
+Written code proves only that code exists. A test file proves only that a test was written.
+Completion requires evidence from actual execution: run tests and commands, inspect process exits
+and API responses, exercise the relevant behavior and failure paths, and record final QA results.
 
 Escalate after 3 failed attempts, uncertain security-sensitive changes, or scope
 you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
@@ -150,6 +169,11 @@ Writing the plan file is the one edit allowed in plan mode.
 **Core rule: every claim needs evidence.** Whether the user says it or you propose
 it — answer: what's the source, and how sure can you be of it? Grade every claim
 by the three layers below and cite it in the required form.
+
+Start with the current codebase, platform capabilities, installed dependencies, and real precedent.
+Do not present blank-page improvisation as mature practice. If no sufficiently similar precedent
+exists, label the work as exploration and test it. Precedent is evidence, not authority: verify that
+its assumptions and constraints fit the current problem. See `${PARAX_ROOT}/PARAX.md`.
 
 (Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there
 a documented reason not to — is a separate step, run by the skills that produce a plan, a

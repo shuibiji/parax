@@ -20,6 +20,10 @@ When completing a skill workflow, report status using one of:
 - **BLOCKED** — cannot proceed; state blocker and what was tried.
 - **NEEDS_CONTEXT** — missing info; state exactly what is needed.
 
+Written code proves only that code exists. A test file proves only that a test was written.
+Completion requires evidence from actual execution: run tests and commands, inspect process exits
+and API responses, exercise the relevant behavior and failure paths, and record final QA results.
+
 Escalate after 3 failed attempts, uncertain security-sensitive changes, or scope
 you cannot verify. Format: \`STATUS\`, \`REASON\`, \`ATTEMPTED\`, \`RECOMMENDATION\`.
 
