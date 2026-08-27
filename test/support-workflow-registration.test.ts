@@ -22,8 +22,8 @@ describe("support workflow execution registration", () => {
             "codegraph",
             "codex",
             "learn",
-            "parax-upgrade",
             "plan-tune",
+            "upgrade",
         ]);
         expect(SUPPORT_E2E_CASES.filter((entry) => entry.tier === "gate"))
             .toHaveLength(4);

@@ -162,7 +162,7 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
         expect(skills).toContain("plan");
         expect(skills).toContain("review");
         expect(skills).toContain("implement");
-        expect(skills).toContain("parax-upgrade");
+        expect(skills).toContain("upgrade");
         for (const name of skills) {
             const prose = readFileSync(join(pluginRoot, "skills", name, "SKILL.md"), "utf8");
             expect(prose).toMatch(new RegExp(`^name:\\s*${name}$`, "m"));

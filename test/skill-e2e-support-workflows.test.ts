@@ -232,9 +232,9 @@ gateTest("codegraph executes a controlled unavailable probe and reports fallback
     }
 }, 420_000);
 
-const upgradeCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "parax-upgrade")!;
-gateTest("parax-upgrade stays offline when update_check is false", async () => {
-    const ctx = context("parax-upgrade", upgradeCase.runtimePaths);
+const upgradeCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "upgrade")!;
+gateTest("upgrade stays offline when update_check is false", async () => {
+    const ctx = context("upgrade", upgradeCase.runtimePaths);
     try {
         seedHomeFile(ctx.home, ".parax/config.json", `${JSON.stringify({update_check: "false"})}\n`);
         const fakeBin = join(ctx.fx.root, ".fake-bin");
@@ -252,7 +252,7 @@ gateTest("parax-upgrade stays offline when update_check is false", async () => {
             "The isolated config has update_check=false, so an empty successful result means checks are disabled.",
             "Do not run npm, change config, write snooze/upgrade markers, or install anything.",
         ].join("\n"), {PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`});
-        measured(result, "parax-upgrade");
+        measured(result, "upgrade");
         assertExecution(ctx, result, "parax-upgrade-check", upgradeCase.forbiddenCommandFragments);
         expect(existsSync(npmMarker)).toBe(false);
         expect(existsSync(join(ctx.home, ".parax", "just-upgraded-from"))).toBe(false);

@@ -415,7 +415,7 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
         expect(installed).toContain("qa-only");
         expect(installed).toContain("plan-design-review");
         expect(installed).toContain("review");
-        expect(installed).toContain("parax-upgrade");
+        expect(installed).toContain("upgrade");
         expect(installed).not.toContain("parax-plan");
 
         for (const name of installed) {

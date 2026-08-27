@@ -28,7 +28,7 @@ const PACKAGE = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as 
  * 读取升级 Skill 产物
  * @returns Skill 正文
  */
-const skill = (): string => readFileSync(join(ROOT, "skills/parax-upgrade/SKILL.md"), "utf8");
+const skill = (): string => readFileSync(join(ROOT, "skills/upgrade/SKILL.md"), "utf8");
 
 let sandbox = UNINITIALIZED_DIR;
 let runtimeRoot = UNINITIALIZED_DIR;
@@ -43,7 +43,7 @@ function step(number: number): string {
     const text = skill();
     const match = new RegExp(`^### Step ${number}: .*$`, "m").exec(text);
     if (!match) {
-        throw new Error(`missing Step ${number} in parax-upgrade product`);
+        throw new Error(`missing Step ${number} in upgrade product`);
     }
     const end = text.indexOf("\n### ", match.index + match[0].length);
     return end < 0 ? text.slice(match.index) : text.slice(match.index, end);

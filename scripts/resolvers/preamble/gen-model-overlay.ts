@@ -44,7 +44,7 @@ function readOverlay(model: string, seen: Set<string> = new Set()): string {
  * 生成前言阶段的模型行为补丁
  *
  * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review parax-upgrade plan-eng-review design-shotgun codegraph plan-design-review
+ * plan-review review upgrade plan-eng-review design-shotgun codegraph plan-design-review
  * design-html implement 和 learn Skills 消费
  * @param model 模型家族名称
  * @returns 当前模型的行为补丁或空字符串

@@ -137,7 +137,7 @@ describe("npm 1.0.0 release readiness", () => {
             "package/setup.ts",
             "package/bin/parax.ts",
             "package/bin/parax-upgrade.ts",
-            "package/skills/parax-upgrade/SKILL.md",
+            "package/skills/upgrade/SKILL.md",
             "package/assets/pretext/pretext.js",
             "package/hooks/hooks.json",
             "package/hosts/index.ts",

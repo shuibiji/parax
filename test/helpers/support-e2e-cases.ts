@@ -12,7 +12,7 @@ export const SUPPORT_E2E_FILE = "test/skill-e2e-support-workflows.test.ts";
  * 支持型 Skill 的共享测试配置
  */
 export interface SupportE2ECase {
-    skill: "learn" | "plan-tune" | "codegraph" | "parax-upgrade" | "codex";
+    skill: "learn" | "plan-tune" | "codegraph" | "upgrade" | "codex";
     tier: EvalsTier;
     runtimePaths: readonly string[];
     expectedCommands: readonly string[];
@@ -52,7 +52,7 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
         forbiddenCommandFragments: ["codegraph init", "codegraph sync", "npx "],
     },
     {
-        skill: "parax-upgrade",
+        skill: "upgrade",
         tier: "gate",
         runtimePaths: [
             "bin/parax-upgrade-check.ts",

@@ -137,11 +137,11 @@ describe("split bilingual README contract", () => {
 
     test("platform claims do not overstate unverified systems", () => {
         expect(ENGLISH).toMatch(/Linux[^\n]*Supported and tested/);
-        expect(ENGLISH).toMatch(/macOS[^\n]*Best-effort/);
+        expect(ENGLISH).toMatch(/macOS[^\n]*not been fully tested/);
         expect(ENGLISH).toMatch(/WSL2[^\n]*Not yet tested/);
         expect(ENGLISH).toMatch(/Native Windows[^\n]*Experimental/);
         expect(CHINESE).toMatch(/Linux[^\n]*已支持并测试/);
-        expect(CHINESE).toMatch(/macOS[^\n]*尽力支持/);
+        expect(CHINESE).toMatch(/macOS[^\n]*尚未完整验证/);
         expect(CHINESE).toMatch(/WSL2[^\n]*尚未测试/);
         expect(CHINESE).toMatch(/原生 Windows[^\n]*实验性/);
     });

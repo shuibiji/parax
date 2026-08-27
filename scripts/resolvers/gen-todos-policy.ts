@@ -22,7 +22,7 @@ export const TODOS_SKILL_ACCESS: Record<string, TodosSkillAccess> = {
     freeze: "ignore",
     implement: "write",
     learn: "ignore",
-    "parax-upgrade": "ignore",
+    "upgrade": "ignore",
     plan: "read-write",
     qa: "read-write",
     "qa-only": "read",

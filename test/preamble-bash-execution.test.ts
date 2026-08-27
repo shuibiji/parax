@@ -84,7 +84,7 @@ describe("preamble Bash execution", () => {
 
     test("uses the same script across generated Skills", () => {
         const base = extractPreambleBash("review");
-        for (const skill of ["plan", "implement", "ship", "codex", "learn", "plan-tune"]) {
+        for (const skill of ["plan", "implement", "ship", "codex", "learn", "plan-tune", "upgrade"]) {
             expect(extractPreambleBash(skill), `${skill} preamble differs from review`)
                 .toBe(base);
         }
@@ -177,7 +177,7 @@ describe("upgrade identity isolation", () => {
     });
 
     test("delegates identity checks to the production upgrader and stops on failure", () => {
-        const text = readFileSync(join(ROOT, "skills/parax-upgrade/SKILL.md"), "utf8");
+        const text = readFileSync(join(ROOT, "skills/upgrade/SKILL.md"), "utf8");
         expect(text).toContain(
             "Every mode verifies package/source identity before changing anything",
         );

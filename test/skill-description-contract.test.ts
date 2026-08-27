@@ -90,9 +90,9 @@ describe("Skill discovery descriptions", () => {
         expect(DESCRIPTION["qa-only"]).toContain("report-only verification");
         expect(DESCRIPTION["qa-only"]).toContain("commits stay unchanged");
         expect(DESCRIPTION.ship).toContain("does not deploy the application");
-        expect(DESCRIPTION["parax-upgrade"]).toContain("global npm, npx, or Git");
-        expect(DESCRIPTION["parax-upgrade"]).toContain("update ParaX itself");
-        expect(DESCRIPTION["parax-upgrade"]).toContain("does not release or upgrade the current project");
+        expect(DESCRIPTION.upgrade).toContain("global npm, npx, or Git");
+        expect(DESCRIPTION.upgrade).toContain("update ParaX itself");
+        expect(DESCRIPTION.upgrade).toContain("does not release or upgrade the current project");
     });
 
     test("host-specific controls identify their discovery boundary", () => {

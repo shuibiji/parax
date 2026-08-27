@@ -7,7 +7,7 @@ import {routingBlock} from "../../../lib/skill-routing.ts";
  * 生成前言阶段的路由和协作产物配置提议
  *
  * 由 autoplan codegraph codex design-consultation design-html design-review design-shotgun
- * implement learn parax-upgrade plan plan-case plan-design-review plan-eng-review plan-review
+ * implement learn upgrade plan plan-case plan-design-review plan-eng-review plan-review
  * plan-tune qa qa-only review 和 ship Skills 消费
  * @param _tier 前言层级
  * @param binDir ParaX 命令目录表达式

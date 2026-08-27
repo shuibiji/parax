@@ -17,7 +17,7 @@
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-ParaX turns work done with AI into a delivery process you can inspect, resume, and verify. It creates durable handoffs for requirements, decisions, implementation, testing, QA, and release state, so the next phase reads evidence instead of trusting chat memory.
+ParaX turns work done with AI into a delivery process you can inspect, resume, and verify. It records requirements, decisions, implementation, testing, QA, and release state in files and command results that the next phase can read instead of relying on chat memory.
 
 ## Why ParaX
 
@@ -38,13 +38,13 @@ Direction, engineering, and design reviews write approved changes and unresolved
 Tests, commands, HTTP requests, and Browser actions determine status. A model saying “looks good” is never treated as proof.
 </td>
 <td width="50%" valign="top">
-<strong>Release is a gate, not a gesture</strong><br><br>
-Ship checks artifacts, tests, repository state, commits, and the remote result before it reports delivery complete.
+<strong>Release is verified end to end</strong><br><br>
+Ship checks artifacts, tests, repository state, commits, and the remote result. It reports delivery complete only after those checks pass.
 </td>
 </tr>
 </table>
 
-> **A claim is not a handoff.** ParaX carries work forward through explicit Markdown, JSON, JSONL, and real command results.
+> **“Done” is not evidence.** ParaX carries work between phases through explicit Markdown, JSON, JSONL, and real command results.
 
 The operating rules are simple:
 
@@ -52,7 +52,7 @@ The operating rules are simple:
 - artifacts carry work between phases;
 - real execution determines PASS or FAIL;
 - the user keeps decisions about scope, risk, and irreversible actions;
-- every change stays inside the selected work and verified ownership boundary.
+- every change stays within the selected task and only in locations ParaX has verified it owns.
 
 Read [PARAX.md](PARAX.md) for the complete operating philosophy.
 
@@ -62,9 +62,9 @@ Read [PARAX.md](PARAX.md) for the complete operating philosophy.
 /parax:plan → /parax:autoplan → /parax:plan-case → /parax:implement → /parax:review → /parax:qa → /parax:ship
 ```
 
-This is a common path, not mandatory ceremony. `/parax:plan` can start from a rough request. Focused Plan reviews and `/parax:plan-case` require an existing Plan. Implement, Review, QA, and Ship can also work from a direct request or an existing branch when their own gates are satisfied.
+This is a common path, not a required sequence. `/parax:plan` can start from a rough request. Focused Plan reviews and `/parax:plan-case` require an existing Plan. Implement, Review, QA, and Ship can also work from a direct request or an existing branch once their own prerequisites and safety checks are satisfied.
 
-| Stage | Durable result |
+| Stage | Output for the next stage |
 |---|---|
 | Plan | Approved scope, decisions, risks, and validation |
 | Plan reviews | Findings and approved changes in the living Plan |
@@ -96,7 +96,7 @@ Not sure where to start?
 | Skill | What it does |
 |---|---|
 | `/parax:plan` | Turns a rough requirement into an evidence-backed Plan |
-| `/parax:autoplan` | Runs the applicable Plan reviews in order and reaches the approval gate |
+| `/parax:autoplan` | Runs the applicable Plan reviews in order, then asks for approval |
 | `/parax:plan-review` | Challenges direction, premises, scope, alternatives, and completeness |
 | `/parax:plan-eng-review` | Defines the implementation contract, reuse, failures, tests, and complexity |
 | `/parax:plan-design-review` | Reviews planned UI and UX decisions before implementation |
@@ -106,11 +106,11 @@ Not sure where to start?
 
 | Skill | What it does |
 |---|---|
-| `/parax:implement` | Builds from a Plan or direct request under TDD and checklist gates |
+| `/parax:implement` | Builds from a Plan or direct request with TDD and the required checklists |
 | `/parax:review` | Reviews the real branch diff, tests, completeness, and risks |
 | `/parax:qa` | Executes observable behavior and repairs only reproduced failures |
 | `/parax:qa-only` | Executes the same behavior and reports results without repairs |
-| `/parax:ship` | Runs release gates, updates release files, commits, pushes, and opens a PR/MR |
+| `/parax:ship` | Verifies release requirements, updates release files, commits, pushes, and opens a PR/MR |
 
 ### Design
 
@@ -141,18 +141,18 @@ Not sure where to start?
 |---|---|
 | `/parax:careful` | Requires confirmation before destructive Bash operations |
 | `/parax:freeze` | Restricts Write and Edit operations to one directory |
-| `/parax:unfreeze` | Removes the active directory write boundary |
-| `/parax:parax-upgrade` | Upgrades ParaX while preserving its installation mode |
+| `/parax:unfreeze` | Removes the active directory write limit |
+| `/parax:upgrade` | Upgrades ParaX while preserving its installation mode |
 <!-- skills:en:end -->
 
 </details>
 
 ### Host support
 
-| Host | Installed set | Boundary |
+| Host | Installed set | How Skills are exposed |
 |---|---:|---|
 | Claude Code | 28 Skills | Full Skill set through `parax@skills-dir`; invoke as `/parax:plan`, `/parax:review`, and the other `/parax:*` names |
-| Codex | 27 Skills | Flat `$parax-*` Skills under `$CODEX_HOME/skills`; excludes only `codex`, which would call Codex from inside Codex |
+| Codex | 27 Skills | Top-level `$parax-*` links under `$CODEX_HOME/skills`; excludes only `codex`, which would call Codex from inside Codex |
 
 Codex includes `$parax-careful`, `$parax-freeze`, and `$parax-unfreeze`. Setup installs their user-level lifecycle Hooks in `$CODEX_HOME/hooks.json`. The only omitted Skill is `$parax-codex`, because its job is to request Codex from another host. When Codex cannot obtain an external Claude review, ParaX completes the full single-host review and marks cross-model review unavailable. It never substitutes a second local Codex process and calls it another model.
 
@@ -184,7 +184,7 @@ npm install --global parax-skills@1.0.0
 npx --yes parax-skills@latest setup
 ```
 
-Setup copies the Runtime and Skills into durable host locations, so clearing the npx cache does not break an existing installation.
+Setup copies the Runtime and Skills into the installed host directories, so clearing the npx cache does not break an existing installation.
 
 </details>
 
@@ -245,9 +245,9 @@ The default `ask` mode does not invent a name. When Implement or Ship needs to l
 
 Choose `smart` in Custom Setup or with `parax config set branch_naming_default smart` when you want suggestions. Smart mode reads the project's local branches and the current branches reported by `origin`. It follows a clear repeated convention when one exists; otherwise it falls back to `feat`, `fix`, `refactor`, `docs`, `test`, or `chore` plus a short slug. A project can still define an explicit `branch_naming.pattern` in `.parax/config.json`.
 
-`main`, `master`, `develop`, `developer`, `uat`, and `test` are protected by exact name. The detected base branch and project-configured protection entries are added to that set. For example, protecting `test` does not also protect `test/fixture`. Before reporting a candidate as available, ParaX queries the real remote. A failed remote query is reported as unknown and blocks automatic branch creation or shipping.
+`main`, `master`, `develop`, `developer`, `uat`, and `test` are protected by exact name. The detected base branch and project-configured protection entries are added to that set. For example, protecting `test` does not also protect `test/login`. Before reporting a candidate as available, ParaX queries the real remote. A failed remote query is reported as unknown and blocks automatic branch creation or shipping.
 
-Claude Code receives the local `parax@skills-dir` plugin and keeps the `/parax:*` invocation syntax used throughout this README. Codex keeps its durable Runtime at `~/.codex/parax`, stores the canonical generated Skills under `~/.codex/parax/codex-skills/parax-*`, and exposes one flat link per Skill under `$CODEX_HOME/skills/parax-*` (normally `~/.codex/skills/parax-*`). Codex invokes them as `$parax-plan`, `$parax-review`, `$parax-ship`, and the other `$parax-*` names. Setup creates only the selected host integrations; Codex does not use a ParaX marketplace or plugin registration.
+Claude Code receives the local `parax@skills-dir` plugin and keeps the `/parax:*` invocation syntax used throughout this README. Codex keeps its installed Runtime at `~/.codex/parax` and stores generated Skills under `~/.codex/parax/codex-skills/parax-*`. Each Skill is exposed through a top-level link in `$CODEX_HOME/skills/parax-*` (normally `~/.codex/skills/parax-*`) and invoked as `$parax-plan`, `$parax-review`, `$parax-ship`, or another `$parax-*` name. Setup creates only the selected host integrations; Codex does not use a ParaX marketplace or plugin registration.
 
 For Codex, Setup merges the Careful and Freeze safety entries into `$CODEX_HOME/hooks.json` without replacing unrelated Hooks. Re-running Setup updates one ParaX-owned set instead of appending duplicates; Uninstall removes only that set. Codex requires review and trust for new or changed non-managed Hooks, so open `/hooks` after Setup and trust the ParaX definitions before relying on the safety Skills.
 
@@ -284,9 +284,9 @@ parax routing decline --host claude --scope global
 parax upgrade
 ```
 
-Inside Claude Code, use `/parax:parax-upgrade`. Inside Codex, use `$parax-upgrade`.
+Inside Claude Code, use `/parax:upgrade`. Inside Codex, use `$parax-upgrade`.
 
-Upgrade preserves the recorded installation mode: global npm stays global, npx refreshes the durable Runtime from a fresh package, and Git stays on its recorded checkout with a clean fast-forward requirement. Installed Runtimes are backed up before Repair. A failed Repair restores the previous Runtime and exits without claiming success. Codex upgrades rebuild the canonical prefixed Skills and flat discovery links, and remove only legacy registrations that ParaX can prove it owns.
+Upgrade keeps the installation method recorded by Setup: global npm remains global, npx refreshes the installed Runtime from a new package, and Git continues from the recorded checkout only when it can fast-forward cleanly. Before repairing the selected hosts, ParaX backs up their installed Runtimes. If Repair fails, it restores the previous Runtime and exits with an error. Codex upgrades regenerate the installed `$parax-*` Skills and their top-level links, then remove only legacy registrations that ParaX can prove it owns.
 
 ## Uninstall
 
@@ -328,7 +328,7 @@ parax config
 | Platform | Status |
 |---|---|
 | Linux | Supported and tested |
-| macOS | Best-effort; the lifecycle has not been fully exercised there |
+| macOS | Available, but installation, upgrade, and uninstall have not been fully tested |
 | WSL2 | Not yet tested |
 | Native Windows | Experimental; prefer WSL2 for now |
 

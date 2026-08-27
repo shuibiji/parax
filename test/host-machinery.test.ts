@@ -104,10 +104,12 @@ Body text here.
 
     test("prefixes external Skill names once and applies configured path rewrites", () => {
         expect(externalSkillName("plan")).toBe("parax-plan");
-        expect(externalSkillName("parax-upgrade")).toBe("parax-upgrade");
+        expect(externalSkillName("parax-custom")).toBe("parax-custom");
         const codex = getHostConfig("codex");
         expect(generatedSkillName("plan", codex)).toBe("parax-plan");
+        expect(generatedSkillName("upgrade", codex)).toBe("parax-upgrade");
         expect(generatedSkillName("plan", getHostConfig("claude"))).toBe("parax-plan");
+        expect(generatedSkillName("upgrade", getHostConfig("claude"))).toBe("parax-upgrade");
         const rewritten = applyPathRewrites("run ${PARAX_ROOT}/bin/x.ts now", codex);
         expect(rewritten).not.toContain("${PARAX_ROOT}/bin/x.ts");
         expect(rewritten).toContain("PARAX_ROOT:-$HOME/.codex/parax");
@@ -123,11 +125,11 @@ Body text here.
         ].join("\n");
         expect(rewriteClaudeSkillInvocations(
             content,
-            ["plan", "plan-review", "parax-upgrade"],
+            ["plan", "plan-review", "upgrade"],
         )).toBe([
             "/parax:plan",
             "/parax:plan-review",
-            "/parax:parax-upgrade",
+            "/parax:upgrade",
             "${PARAX_ROOT}/bin/parax-plan-artifact.ts",
             "${PARAX_ROOT}/bin/parax-codex.ts",
         ].join("\n"));
@@ -142,7 +144,7 @@ Body text here.
         ].join("\n");
         expect(rewriteCodexSkillInvocations(
             content,
-            ["plan", "plan-review", "parax-upgrade"],
+            ["plan", "plan-review", "upgrade"],
         )).toBe([
             "$parax-plan",
             "$parax-plan-review",

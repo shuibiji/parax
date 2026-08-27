@@ -6,7 +6,7 @@
  * 生成前言阶段的环境和会话状态探测脚本
  *
  * 由 autoplan codegraph codex design-consultation design-html design-review design-shotgun
- * implement learn parax-upgrade plan plan-case plan-design-review plan-eng-review plan-review
+ * implement learn upgrade plan plan-case plan-design-review plan-eng-review plan-review
  * plan-tune qa qa-only review 和 ship Skills 消费
  * @param runtimeRootVar ParaX 运行时根表达式
  * @param binDir ParaX 命令目录表达式

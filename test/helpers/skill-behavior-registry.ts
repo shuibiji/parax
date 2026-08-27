@@ -742,17 +742,17 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "A packed install registers durable Claude hooks; a real question answer reaches the installed PostToolUse hook, the installed plan-tune skill writes never-ask through the production CLI, and the same later question is resolved by the installed PreToolUse hook.",
     },
     {
-        skill: "parax-upgrade",
+        skill: "upgrade",
         kind: "cli-integration",
         testFile: "test/upgrade-check.test.ts",
         testName: "reports a newer fake registry version and caches it under the state root",
         observable: "The real upgrade checker reports a newer version and writes only the isolated HOME cache",
     },
     {
-        skill: "parax-upgrade",
+        skill: "upgrade",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-support-workflows.test.ts",
-        testName: "parax-upgrade stays offline when update_check is false",
+        testName: "upgrade stays offline when update_check is false",
         observable: "A real agent performs no network or upgrade action when update_check is false",
     },
     {

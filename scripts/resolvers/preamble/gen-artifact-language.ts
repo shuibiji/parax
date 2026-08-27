@@ -6,7 +6,7 @@
  * 生成前言阶段的产物语言规则
  *
  * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review parax-upgrade plan-eng-review design-shotgun codegraph plan-design-review
+ * plan-review review upgrade plan-eng-review design-shotgun codegraph plan-design-review
  * design-html implement 和 learn Skills 消费
  * @returns 固定结构与动态内容的语言边界
  */

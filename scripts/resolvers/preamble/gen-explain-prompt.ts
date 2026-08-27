@@ -6,7 +6,7 @@
  * 生成前言阶段的一次性回答详略选择
  *
  * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review parax-upgrade plan-eng-review design-shotgun codegraph plan-design-review
+ * plan-review review upgrade plan-eng-review design-shotgun codegraph plan-design-review
  * design-html implement 和 learn Skills 消费
  * @param binDir ParaX 命令目录表达式
  * @returns 详略偏好的询问保存与跳过规则

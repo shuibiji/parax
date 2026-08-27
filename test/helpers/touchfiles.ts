@@ -390,7 +390,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     // 支撑技能
     "test/skill-e2e-support-workflows.test.ts": [
         "skills/learn/**", "skills/plan-tune/**", "skills/codegraph/**",
-        "skills/parax-upgrade/**", "skills/codex/**",
+        "skills/upgrade/**", "skills/codex/**",
         "bin/parax-learning.ts", "bin/parax-question-preference.ts",
         "bin/parax-codegraph.ts", "bin/parax-upgrade-check.ts", "bin/parax-codex.ts",
         "test/helpers/support-e2e-cases.ts",

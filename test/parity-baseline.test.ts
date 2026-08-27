@@ -21,6 +21,10 @@ const ROOT = join(import.meta.dir, "..");
 const CORPUS_RATIO = 1.25;
 const BASELINE_TAG = "v0.1.0.0-r9";
 const BASELINE_PATH = join(ROOT, "test", "fixtures", `parity-baseline-${BASELINE_TAG}.json`);
+// 当前 Skill 名称对应的历史基线名称
+const BASELINE_SKILL_NAMES: Readonly<Record<string, string>> = {
+    upgrade: "parax-upgrade",
+};
 
 // 带开场白的 Skill 必须保留的标题
 const PREAMBLE_HEADINGS: readonly string[] = [
@@ -49,7 +53,7 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     learn: ["parax-learning.ts"],
     codegraph: ["codegraph"],
     "plan-tune": ["AskUserQuestion"],
-    "parax-upgrade": ["upgrade"],
+    upgrade: ["upgrade"],
     qa: ["## Reproduced-failure Repair", "kind:\"supersede\"", "issue-owned commit"],
     "qa-only": ["Freeze exact input and immutable checkout", "report-only", "parax-qa-run.ts finalize"],
     checklists: ["security", "testing"],
@@ -74,7 +78,8 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
 function invariantFor(skill: string, baseline: ParityBaseline): ParityInvariant {
     const markdown = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
     const hasPreamble = /^preamble-tier:/m.test(markdown);
-    const entry = baseline.skills[skill];
+    const baselineSkill = BASELINE_SKILL_NAMES[skill] ?? skill;
+    const entry = baseline.skills[baselineSkill];
     const current = readSkillForParity(ROOT, skill);
     return {
         skill,
@@ -130,8 +135,9 @@ describe("prose parity baseline", () => {
 
     test("baseline covers every Skill on disk", () => {
         const onDisk = discoverSkills(ROOT);
-        const missing = onDisk.filter((skill) => !baseline.skills[skill]);
-        const stale = Object.keys(baseline.skills).filter((skill) => !onDisk.includes(skill));
+        const baselineSkillNames = new Set(onDisk.map((skill) => BASELINE_SKILL_NAMES[skill] ?? skill));
+        const missing = onDisk.filter((skill) => !baseline.skills[BASELINE_SKILL_NAMES[skill] ?? skill]);
+        const stale = Object.keys(baseline.skills).filter((skill) => !baselineSkillNames.has(skill));
         expect(missing, "Skills missing from the baseline").toEqual([]);
         expect(stale, "Baseline contains removed Skills").toEqual([]);
     });
@@ -190,7 +196,7 @@ describe("prose parity baseline", () => {
             const result = checkSkillParity(
                 ROOT,
                 invariantFor(skill, baseline),
-                baseline.skills[skill],
+                baseline.skills[BASELINE_SKILL_NAMES[skill] ?? skill],
             );
             expect(result.failures).toEqual([]);
         });

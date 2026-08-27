@@ -24,7 +24,6 @@ Conventions:
 - [/freeze](skills/freeze/SKILL.md): Restricts later Write and Edit operations to one directory until unfreeze removes the boundary.
 - [/implement](skills/implement/SKILL.md): Implements either a selected Plan or a direct request using TDD and shared checklists.
 - [/learn](skills/learn/SKILL.md): Searches, summarizes, exports, or prunes project learning records.
-- [/parax-upgrade](skills/parax-upgrade/SKILL.md): Upgrades ParaX while preserving its recorded global npm, npx, or Git installation mode.
 - [/plan](skills/plan/SKILL.md): Turns an unclear request into an evidence-backed Plan with explicit scope, decisions, risks, and verification.
 - [/plan-case](skills/plan-case/SKILL.md): Adds one current BDD/Gherkin behavior contract to the end of an existing Plan.
 - [/plan-design-review](skills/plan-design-review/SKILL.md): Reviews UI and UX decisions in an existing Plan and writes approved constraints back before implementation.
@@ -37,6 +36,7 @@ Conventions:
 - [/ship](skills/ship/SKILL.md): Runs repository release gates, updates release files, commits, pushes, and manages a PR/MR when authorized.
 - [/tdd](skills/tdd/SKILL.md): Defines the RED → GREEN → REFACTOR discipline used by implement.
 - [/unfreeze](skills/unfreeze/SKILL.md): Removes the directory boundary created by freeze and takes effect immediately.
+- [/upgrade](skills/upgrade/SKILL.md): Upgrades ParaX while preserving its recorded global npm, npx, or Git installation mode.
 
 ## More
 

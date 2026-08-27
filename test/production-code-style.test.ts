@@ -2,7 +2,7 @@
  * @fileoverview 守住生产代码注释、文档标签和固定字符串的静态规范
  */
 import {describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
+import {existsSync, readFileSync} from "node:fs";
 import {dirname, join, relative, resolve} from "node:path";
 import ts from "typescript";
 
@@ -404,7 +404,15 @@ function resolverConsumerDocIssues(): string[] {
     }
 
     const consumers = new Map<string, Set<string>>();
-    for (const template of gitLines(["ls-files", "skills/**/*.tmpl"])) {
+    const templates = gitLines([
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        "skills/**/*.tmpl",
+    ]).filter((template) => existsSync(join(ROOT, template)));
+    for (const template of templates) {
         const skill = template.split("/")[1]!;
         const content = readFileSync(join(ROOT, template), "utf8");
         for (const match of content.matchAll(/\{\{(\w+)(?::[\w-]+)?\}\}/g)) {

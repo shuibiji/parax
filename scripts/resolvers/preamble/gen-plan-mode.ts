@@ -5,7 +5,7 @@
  * 生成前言阶段的计划模式执行规则
  *
  * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review parax-upgrade plan-eng-review design-shotgun codegraph plan-design-review
+ * plan-review review upgrade plan-eng-review design-shotgun codegraph plan-design-review
  * design-html implement 和 learn Skills 消费
  * @returns 计划模式中的安全操作与 Skill 优先规则
  */

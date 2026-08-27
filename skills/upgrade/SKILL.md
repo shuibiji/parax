@@ -1,5 +1,5 @@
 ---
-name: parax-upgrade
+name: upgrade
 description: |
   Upgrades ParaX while preserving its recorded global npm, npx, or Git installation
   mode. Use to update ParaX itself; it does not release or upgrade the current project.
@@ -13,7 +13,7 @@ allowed-tools:
   - AskUserQuestion
 preamble-tier: 1
 ---
-<!-- AUTO-GENERATED from parax-upgrade/SKILL.md.tmpl — do not edit directly -->
+<!-- AUTO-GENERATED from upgrade/SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 <!-- PREAMBLE (tier 1) -->
@@ -235,7 +235,7 @@ If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
 If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
 
-If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${PARAX_ROOT}/skills/parax-upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
+If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${PARAX_ROOT}/skills/upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
 
 After upgrade prompts, continue with the current task — do NOT halt.
 ## Answer detail preference (one-time)
@@ -262,11 +262,11 @@ Skip this section if `EXPLAIN_PROMPTED` is `yes` or the session is not `interact
 
 <!-- /PREAMBLE -->
 
-# /parax:parax-upgrade
+# /parax:upgrade
 
 Upgrade parax to the latest version and show what's new.
 
-## Standalone invocation (user typed `/parax:parax-upgrade` directly)
+## Standalone invocation (user typed `/parax:upgrade` directly)
 
 The flow below assumes the preamble printed `UPGRADE_AVAILABLE <old> <new>` — Step 1
 substitutes `{old}`/`{new}` from it. On a direct invocation that line is often absent:
@@ -280,7 +280,7 @@ bun ${PARAX_ROOT}/bin/parax-upgrade-check.ts --force
 ```
 
 `--force` deletes the cache and the snooze file, and overrides `update_check: false` —
-typing `/parax:parax-upgrade` is an explicit request, so a "stop nagging me" preference does not
+typing `/parax:upgrade` is an explicit request, so a "stop nagging me" preference does not
 suppress it. (Automatic checks from the preamble omit `--force` and stay fully governed by
 that config.)
 
@@ -311,7 +311,7 @@ _AUTO=$(bun ${PARAX_ROOT}/bin/parax-config.ts get auto_upgrade 2>/dev/null || ec
 echo "AUTO_UPGRADE=$_AUTO"
 ```
 
-**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. Step 3's installation-source identity check still runs and still stops the upgrade when identity cannot be verified — auto-upgrade skips the *question*, never the identity gate. If the package/source update or host repair in Step 3 fails, warn the user: "Auto-upgrade failed. Run `/parax:parax-upgrade` manually to retry."
+**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. Step 3's installation-source identity check still runs and still stops the upgrade when identity cannot be verified — auto-upgrade skips the *question*, never the identity gate. If the package/source update or host repair in Step 3 fails, warn the user: "Auto-upgrade failed. Run `/parax:upgrade` manually to retry."
 
 **Otherwise**, use AskUserQuestion:
 - Question: "parax **v{new}** is available (you're on v{old}). Upgrade now?"
