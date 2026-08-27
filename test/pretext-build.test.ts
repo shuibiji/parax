@@ -31,7 +31,7 @@ describe("Pretext deterministic asset", () => {
         };
         expect(pkg.dependencies["@chenglou/pretext"]).toBe(PRETEXT_VERSION);
         expect(pkg.devDependencies["esbuild"]).toBe("0.28.2");
-        expect(pkg.dependencies["playwright"]).toBe("1.58.2");
+        expect(pkg.dependencies["playwright"]).toBe("1.62.1");
         expect(pkg.files).toContain("assets/");
         expect(pkg.scripts["build"]).toMatch(/^bun scripts\/build-pretext\.ts && /);
         expect(pkg.scripts["skill:check"]).toMatch(/^bun scripts\/build-pretext\.ts --check && /);

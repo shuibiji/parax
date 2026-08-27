@@ -7,9 +7,45 @@ import {describe, expect, test} from "bun:test";
 import {
     ensureBrowserChromium,
     probeBrowserCapability,
+    resolveBrowserExecutablePath,
 } from "../lib/browser-setup.ts";
 
 describe("Browser setup prerequisite", () => {
+    test("resolves explicit managed and system Chromium paths in order", () => {
+        /**
+         * 返回测试指定的系统浏览器路径
+         * @param command 待解析命令
+         * @returns 模拟系统路径或空值
+         */
+        const which = (command: string): string | null =>
+            command === "google-chrome" ? "/usr/bin/google-chrome" : null;
+
+        expect(resolveBrowserExecutablePath({
+            env: {PARAX_BROWSER_EXECUTABLE_PATH: " /custom/chrome "},
+            managedExecutablePath: "/managed/chrome",
+            executableExists: () => true,
+            which,
+        })).toBe("/custom/chrome");
+        expect(resolveBrowserExecutablePath({
+            env: {},
+            managedExecutablePath: "/managed/chrome",
+            executableExists: () => true,
+            which,
+        })).toBe("/managed/chrome");
+        expect(resolveBrowserExecutablePath({
+            env: {},
+            managedExecutablePath: "/missing/managed/chrome",
+            executableExists: () => false,
+            which,
+        })).toBe("/usr/bin/google-chrome");
+        expect(resolveBrowserExecutablePath({
+            env: {},
+            managedExecutablePath: "/missing/managed/chrome",
+            executableExists: () => false,
+            which: () => null,
+        })).toBeUndefined();
+    });
+
     test("keeps an already launchable Chromium without installing", () => {
         const calls: string[] = [];
         expect(ensureBrowserChromium({

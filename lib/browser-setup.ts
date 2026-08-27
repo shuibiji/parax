@@ -3,6 +3,9 @@
  */
 
 import {spawnSync} from "node:child_process";
+import {existsSync} from "node:fs";
+
+import {chromium} from "playwright";
 
 import {runSetupCommand, setupCommandError} from "./setup-command.ts";
 
@@ -51,6 +54,54 @@ export interface BrowserChromiumAsyncSetupOptions {
 }
 
 /**
+ * 浏览器路径解析所需的操作
+ */
+export interface BrowserExecutableResolverOptions {
+    env?: Readonly<NodeJS.ProcessEnv>;
+    managedExecutablePath?: string;
+    executableExists?: (path: string) => boolean;
+    which?: (command: string) => string | null;
+}
+
+// 可由 Playwright 驱动的系统浏览器命令
+const SYSTEM_CHROMIUM_COMMANDS = [
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+] as const;
+
+/**
+ * 解析 Playwright 应使用的 Chromium 可执行文件
+ * @param options 环境变量和可替换的路径检查操作
+ * @returns 按优先级找到的浏览器路径或空值
+ */
+export function resolveBrowserExecutablePath(
+    options: BrowserExecutableResolverOptions = {},
+): string | undefined {
+    const env = options.env ?? process.env;
+    const explicit = env.PARAX_BROWSER_EXECUTABLE_PATH?.trim();
+    if (explicit) {
+        return explicit;
+    }
+
+    const managedPath = options.managedExecutablePath ?? chromium.executablePath();
+    const executableExists = options.executableExists ?? existsSync;
+    if (managedPath && executableExists(managedPath)) {
+        return managedPath;
+    }
+
+    const which = options.which ?? Bun.which;
+    for (const command of SYSTEM_CHROMIUM_COMMANDS) {
+        const path = which(command);
+        if (path) {
+            return path;
+        }
+    }
+    return undefined;
+}
+
+/**
  * 检查运行时中的 Chromium 并保留启动错误
  * @param runtimeRoot ParaX 运行时根目录
  * @param env 浏览器启动环境
@@ -64,9 +115,13 @@ export function probeBrowserChromiumDetailed(
         ? "const {chromium}=require('playwright');(async()=>{const executablePath=process.env.PARAX_BROWSER_EXECUTABLE_PATH;const browser=await chromium.launch(executablePath?{executablePath}:{});await browser.close()})().catch((error)=>{console.error(error?.stack||String(error));process.exit(1)})"
         : "import {chromium} from 'playwright'; const executablePath=process.env.PARAX_BROWSER_EXECUTABLE_PATH; const browser = await chromium.launch(executablePath?{executablePath}:{}); await browser.close();";
     const executable = process.platform === "win32" ? "node" : process.execPath;
+    const executablePath = resolveBrowserExecutablePath({env});
+    const launchEnv = executablePath
+        ? {...env, PARAX_BROWSER_EXECUTABLE_PATH: executablePath}
+        : env;
     const result = spawnSync(executable, [process.platform === "win32" ? "-e" : "--eval", script], {
         cwd: runtimeRoot,
-        env,
+        env: launchEnv,
         stdio: ["ignore", "ignore", "pipe"],
         timeout: 30_000,
     });

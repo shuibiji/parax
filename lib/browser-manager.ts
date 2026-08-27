@@ -36,6 +36,7 @@ import {
     wrapUntrustedPageContent,
 } from "./browser-content-security.ts";
 import {appendBrowserLog} from "./browser-logs.ts";
+import {resolveBrowserExecutablePath} from "./browser-setup.ts";
 import {
     acquireBrowserProfileLock,
     cleanBrowserSingletonLocks,
@@ -282,7 +283,7 @@ export class BrowserManager {
         } else {
             this.context = await chromium.launchPersistentContext(this.options.paths.profileDir, {
                 headless,
-                executablePath: this.options.executablePath,
+                executablePath: this.options.executablePath ?? resolveBrowserExecutablePath(),
                 viewport: this.options.viewport ?? {width: 1280, height: 720},
                 timeout: this.launchTimeoutMs,
                 ...(launchEnv ? {env: launchEnv} : {}),
