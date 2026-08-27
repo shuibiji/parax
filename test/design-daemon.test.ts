@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: in-process production HTTP handler with isolated files.
+/**
+ * @fileoverview 验证设计看板守护进程的发布、反馈和安全边界
+ */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -15,6 +17,14 @@ import {createDesignDaemonRuntime} from "../lib/design-daemon.ts";
 let root = "";
 let runtime: ReturnType<typeof createDesignDaemonRuntime>;
 
+/**
+ * 构建设计守护进程请求
+ * @param method HTTP 方法
+ * @param path 请求路径
+ * @param body 请求正文
+ * @param headers 请求头
+ * @returns 本地请求
+ */
 function request(
     method: string,
     path: string,
@@ -29,6 +39,13 @@ function request(
     return new Request(`http://127.0.0.1:43123${path}`, init);
 }
 
+/**
+ * 写入看板 HTML 文件
+ * @param dir 输出目录
+ * @param name 文件名
+ * @param body 页面正文
+ * @returns 文件路径
+ */
 function boardHtml(dir: string, name = "design-board.html", body = "round one"): string {
     const path = join(dir, name);
     writeFileSync(path, `<!doctype html><title>Board</title><p>${body}</p>`);
@@ -43,6 +60,12 @@ interface BoardPublication {
     sourceDir: string;
 }
 
+/**
+ * 发布测试看板
+ * @param dir 看板源目录
+ * @param overrides 发布字段覆盖值
+ * @returns 看板发布信息
+ */
 async function publish(
     dir = root,
     overrides: Record<string, unknown> = {},
@@ -58,6 +81,11 @@ async function publish(
     return await response.json() as BoardPublication;
 }
 
+/**
+ * 构建看板能力令牌请求头
+ * @param board 看板发布信息
+ * @returns 请求头
+ */
 function boardHeaders(board: {token: string}): Record<string, string> {
     return {"x-parax-design-token": board.token};
 }

@@ -1,8 +1,5 @@
 /**
- * @fileoverview Paid E2E finalization retains the first failure before recording an outcome.
- *
- * Tier: gate. Cost: free. Method: feed synthetic body and finalization failures through the
- * production-shaped helper used by paid E2E tests.
+ * @fileoverview 验证付费 E2E 收尾时保留首个失败并记录结果
  */
 import {describe, expect, test} from "bun:test";
 

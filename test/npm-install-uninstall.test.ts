@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 npm 安装产物可安全卸载并保留外部内容
+ */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -16,10 +19,6 @@ import {chromium} from "playwright";
 import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
-/**
- * Tier: gate. Cost: free. Method: real npm tarball + inert install + installed
- * production CLI setup/uninstall subprocesses, then owned/foreign artifact inspection.
- */
 const ROOT = join(import.meta.dir, "..");
 const PACKAGE_VERSION = (JSON.parse(
     readFileSync(join(ROOT, "package.json"), "utf8"),
@@ -73,6 +72,14 @@ let afterRefs = "";
 let beforeStatus = "";
 let afterStatus = "";
 
+/**
+ * 在隔离环境中运行命令
+ * @param command 命令及参数
+ * @param cwd 工作目录
+ * @param env 附加环境变量
+ * @param input 标准输入
+ * @returns 命令结果
+ */
 function run(command: string[], cwd: string, env: Record<string, string> = {}, input?: string): RunResult {
     const result = Bun.spawnSync(command, {
         cwd,
@@ -88,6 +95,11 @@ function run(command: string[], cwd: string, env: Record<string, string> = {}, i
     };
 }
 
+/**
+ * 在真实仓库中运行只读 Git 命令
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(...args: string[]): string {
     const result = run(["git", ...args], ROOT, isolatedEnv());
     if (result.exitCode !== 0) {
@@ -96,6 +108,12 @@ function git(...args: string[]): string {
     return result.stdout;
 }
 
+/**
+ * 构建生命周期测试的隔离环境
+ * @param targetHome 目标主目录
+ * @param targetState 目标状态目录
+ * @returns 隔离环境变量
+ */
 function isolatedEnv(targetHome = home, targetState = stateRoot): LifecycleEnvironment {
     return lifecycleEnvironment(sandbox, {
         HOME: targetHome,
@@ -106,7 +124,9 @@ function isolatedEnv(targetHome = home, targetState = stateRoot): LifecycleEnvir
     });
 }
 
-/** Everything a completed setup leaves on a host, in the form uninstall has to undo. */
+/**
+ * 安装完成后由卸载流程清理的宿主状态
+ */
 type InstallState = {
     claudeRuntime: boolean;
     codexRuntime: boolean;
@@ -116,10 +136,11 @@ type InstallState = {
     codexMarketplace: boolean;
     codexCache: boolean;
     ownedHooks: number;
+    codexHooks: number;
     state: boolean;
 };
 
-/** Counts that no run can produce, so an unrun chain fails instead of comparing empty to empty. */
+// 任何正常运行都不会产生的未测量状态
 const UNMEASURED: InstallState = {
     claudeRuntime: false,
     codexRuntime: false,
@@ -129,6 +150,7 @@ const UNMEASURED: InstallState = {
     codexMarketplace: false,
     codexCache: false,
     ownedHooks: -1,
+    codexHooks: -1,
     state: false,
 };
 
@@ -136,7 +158,12 @@ let afterFirstSetup = UNMEASURED;
 let afterFullUninstall = UNMEASURED;
 let afterReinstall = UNMEASURED;
 
-/** Registered skill names under a host's skills directory; the bare runtime directory is not one. */
+/**
+ * 读取宿主 Skill 目录中的已注册名称
+ * @param skillsDir Skill 目录
+ * @param includeClaudePlugin 是否包含 Claude 插件目录
+ * @returns 已注册 Skill 名称
+ */
 function registeredSkills(skillsDir: string, includeClaudePlugin = false): string[] {
     if (!existsSync(skillsDir)) {
         return [];
@@ -146,6 +173,11 @@ function registeredSkills(skillsDir: string, includeClaudePlugin = false): strin
         .sort();
 }
 
+/**
+ * 统计 ParaX 拥有的 Hook 数量
+ * @param settingsPath 设置文件路径
+ * @returns Hook 数量
+ */
 function ownedHookCount(settingsPath: string): number {
     if (!existsSync(settingsPath)) {
         return 0;
@@ -157,6 +189,24 @@ function ownedHookCount(settingsPath: string): number {
         .filter((entry) => entry._parax_source === HOOK_SOURCE).length;
 }
 
+/**
+ * 统计 Codex 配置中的 ParaX 安全 Hook
+ * @param hooksPath Codex Hook 配置路径
+ * @returns ParaX Hook 数量
+ */
+function codexHookCount(hooksPath: string): number {
+    if (!existsSync(hooksPath)) {
+        return 0;
+    }
+    return (readFileSync(hooksPath, "utf8")
+        .match(/hosts\/codex\/hooks\/safety-hook/g) ?? []).length;
+}
+
+/**
+ * 读取 Codex 插件和市场登记状态
+ * @param environment 隔离环境变量
+ * @returns Codex 登记状态
+ */
 function readCodexRegistrations(
     environment: LifecycleEnvironment,
 ): {plugin: boolean; marketplace: boolean} {
@@ -179,6 +229,13 @@ function readCodexRegistrations(
     };
 }
 
+/**
+ * 读取指定主目录的安装状态
+ * @param targetHome 目标主目录
+ * @param targetState 目标状态目录
+ * @param environment 隔离环境变量
+ * @returns 安装状态
+ */
 function readInstallState(
     targetHome: string,
     targetState: string,
@@ -187,7 +244,7 @@ function readInstallState(
     const registrations = readCodexRegistrations(environment);
     return {
         claudeRuntime: existsSync(join(targetHome, ".parax", "runtime")),
-        codexRuntime: existsSync(join(targetHome, ".codex", "skills", "parax")),
+        codexRuntime: existsSync(join(targetHome, ".codex", "parax")),
         claudeSkills: registeredSkills(join(targetHome, ".claude", "skills"), true),
         codexSkills: registeredSkills(join(targetHome, ".codex", "skills")),
         codexPlugin: registrations.plugin,
@@ -202,6 +259,7 @@ function readInstallState(
             PACKAGE_VERSION,
         )),
         ownedHooks: ownedHookCount(join(targetHome, ".claude", "settings.json")),
+        codexHooks: codexHookCount(join(targetHome, ".codex", "hooks.json")),
         state: existsSync(targetState),
     };
 }
@@ -217,8 +275,7 @@ beforeAll(() => {
     failedRemovalHome = join(sandbox, "failed-removal-home");
     bothHome = join(sandbox, "both-home");
     roundTripHome = join(sandbox, "round-trip-home");
-    // The full uninstall deletes this root, so it needs its own copy and a name that
-    // clears the `parax`-prefix guard in bin/parax-uninstall.ts:201.
+    // 完整卸载会删除这份独立状态目录
     roundTripState = join(sandbox, "parax-round-trip-state");
     configDir = join(home, ".claude");
     stateRoot = join(sandbox, "state");
@@ -241,7 +298,7 @@ beforeAll(() => {
     mkdirSync(unselectedCodexRuntime, {recursive: true});
     writeFileSync(join(unselectedCodexRuntime, "foreign-sentinel"), "foreign\n");
 
-    const foreignRuntime = join(foreignHome, ".codex", "skills", "parax");
+    const foreignRuntime = join(foreignHome, ".codex", "parax");
     mkdirSync(foreignRuntime, {recursive: true});
     writeFileSync(join(foreignRuntime, "foreign-sentinel"), "foreign\n");
 
@@ -476,11 +533,11 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         expect(foreignSetupResult.exitCode).not.toBe(0);
         expect(foreignSetupResult.stderr).toContain("foreign");
         expect(readFileSync(
-            join(foreignHome, ".codex", "skills", "parax", "foreign-sentinel"),
+            join(foreignHome, ".codex", "parax", "foreign-sentinel"),
             "utf8",
         )).toBe("foreign\n");
         expect(existsSync(
-            join(foreignHome, ".codex", "skills", "parax", ".parax-owned.json"),
+            join(foreignHome, ".codex", "parax", ".parax-owned.json"),
         )).toBe(false);
     });
 
@@ -514,7 +571,7 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
             join(foreignCodexSkillHome, ".codex", "skills", "parax-plan", "SKILL.md"),
             "utf8",
         )).toBe("foreign exact-name skill\n");
-        expect(existsSync(join(foreignCodexSkillHome, ".codex", "skills", "parax"))).toBe(false);
+        expect(existsSync(join(foreignCodexSkillHome, ".codex", "parax"))).toBe(false);
     });
 
     test("hook update failure reports an incomplete uninstall after removing safe targets", () => {
@@ -544,7 +601,8 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         expect(bothSetupResult.exitCode, `${bothSetupResult.stdout}\n${bothSetupResult.stderr}`).toBe(0);
         expect(bothUninstallResult.exitCode, `${bothUninstallResult.stdout}\n${bothUninstallResult.stderr}`).toBe(0);
         expect(existsSync(join(bothHome, ".parax", "runtime"))).toBe(false);
-        expect(existsSync(join(bothHome, ".codex", "skills", "parax"))).toBe(false);
+        expect(existsSync(join(bothHome, ".codex", "parax"))).toBe(false);
+        expect(existsSync(join(bothHome, ".codex", "hooks.json"))).toBe(false);
         for (const skill of [
             join(bothHome, ".claude", "skills", "parax-private", "SKILL.md"),
             join(bothHome, ".codex", "skills", "parax-private", "SKILL.md"),
@@ -557,15 +615,21 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         expect(roundTripFirstSetup.exitCode, `${roundTripFirstSetup.stdout}\n${roundTripFirstSetup.stderr}`).toBe(0);
         expect(roundTripUninstall.exitCode, `${roundTripUninstall.stdout}\n${roundTripUninstall.stderr}`).toBe(0);
 
-        // Guards the comparison below: equal-to-equal passes vacuously if setup installed nothing.
+        // 先确认初次安装确实创建了宿主产物
         expect(afterFirstSetup.claudeRuntime).toBe(true);
         expect(afterFirstSetup.codexRuntime).toBe(true);
         expect(afterFirstSetup.claudeSkills).toEqual(["parax"]);
-        expect(afterFirstSetup.codexSkills).toEqual([]);
-        expect(afterFirstSetup.codexPlugin).toBe(true);
-        expect(afterFirstSetup.codexMarketplace).toBe(true);
-        expect(afterFirstSetup.codexCache).toBe(true);
+        expect(afterFirstSetup.codexSkills).toHaveLength(27);
+        expect(afterFirstSetup.codexSkills.every((name) => name.startsWith("parax-"))).toBe(true);
+        expect(afterFirstSetup.codexSkills).toContain("parax-plan");
+        expect(afterFirstSetup.codexSkills).toContain("parax-review");
+        expect(afterFirstSetup.codexSkills).toContain("parax-ship");
+        expect(afterFirstSetup.codexSkills).toContain("parax-careful");
+        expect(afterFirstSetup.codexPlugin).toBe(false);
+        expect(afterFirstSetup.codexMarketplace).toBe(false);
+        expect(afterFirstSetup.codexCache).toBe(false);
         expect(afterFirstSetup.ownedHooks).toBe(0);
+        expect(afterFirstSetup.codexHooks).toBe(3);
 
         expect(afterFullUninstall.claudeRuntime).toBe(false);
         expect(afterFullUninstall.codexRuntime).toBe(false);
@@ -575,6 +639,7 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         expect(afterFullUninstall.codexMarketplace).toBe(false);
         expect(afterFullUninstall.codexCache).toBe(false);
         expect(afterFullUninstall.ownedHooks).toBe(0);
+        expect(afterFullUninstall.codexHooks).toBe(0);
         expect(afterFullUninstall.state).toBe(false);
     });
 
@@ -588,6 +653,7 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         expect(afterReinstall.codexMarketplace).toBe(afterFirstSetup.codexMarketplace);
         expect(afterReinstall.codexCache).toBe(afterFirstSetup.codexCache);
         expect(afterReinstall.ownedHooks).toBe(afterFirstSetup.ownedHooks);
+        expect(afterReinstall.codexHooks).toBe(afterFirstSetup.codexHooks);
     });
 
     test("the install/setup/uninstall chain never mutates the real repository", () => {

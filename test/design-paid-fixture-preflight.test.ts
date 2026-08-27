@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: static contracts for paid Design fixture setup before model calls.
+/**
+ * @fileoverview 验证付费设计测试在调用模型前使用安全且完整的夹具
+ */
 import {expect, test} from "bun:test";
 import {readFileSync, symlinkSync} from "node:fs";
 import {join} from "node:path";
@@ -6,6 +8,11 @@ import {join} from "node:path";
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
+/**
+ * 读取指定付费设计测试源码
+ * @param name 测试文件名
+ * @returns 测试源码
+ */
 const read = (name: string): string => readFileSync(join(ROOT, "test", name), "utf8");
 
 test("finalized consumer fixtures use Design Review and a real npm lock contract", () => {

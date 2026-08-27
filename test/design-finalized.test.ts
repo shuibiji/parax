@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: exact staged prototype import and metadata consumer round trips.
+/**
+ * @fileoverview 验证最终设计产物的写入、读取、解析和计划绑定
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -14,13 +16,27 @@ import {
 } from "../lib/design-finalized.ts";
 
 const roots: string[] = [];
+/**
+ * 创建隔离的最终设计夹具
+ * @returns 夹具根与状态根
+ */
 function fixture(): {root: string; stateRoot: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-design-finalized-"));
     roots.push(root);
     return {root, stateRoot: join(root, "state")};
 }
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true}); });
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
 
+/**
+ * 创建指定身份的设计运行
+ * @param fx 最终设计夹具
+ * @param options 运行身份
+ * @returns 设计运行
+ */
 function run(fx: ReturnType<typeof fixture>, options: {id: string; plan?: string; createdAt: string}) {
     return createDesignRun({
         stateRoot: fx.stateRoot,
