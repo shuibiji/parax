@@ -1,8 +1,5 @@
 /**
- * @fileoverview Plan confirmation choices must change the staged plan on disk.
- *
- * Tier: periodic. Cost: paid. Method: run the generated plan skill through the Agent SDK,
- * answer its real AskUserQuestion call, and assert the final, partial, and lock artifacts.
+ * @fileoverview 验证计划确认选择对暂存和发布产物的真实影响
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
@@ -38,14 +35,26 @@ interface PlanArtifacts {
     locks: string[];
 }
 
+/**
+ * 递归列出目录内容
+ * @param root 起始目录
+ * @returns 子路径
+ */
 function pathsBelow(root: string): string[] {
-    if (!existsSync(root)) { return []; }
+    if (!existsSync(root)) {
+        return [];
+    }
     return readdirSync(root).flatMap((entry) => {
         const path = join(root, entry);
         return lstatSync(path).isDirectory() ? [path, ...pathsBelow(path)] : [path];
     });
 }
 
+/**
+ * 查找计划产物
+ * @param root 夹具根目录
+ * @returns 草稿和正式产物
+ */
 function planArtifacts(root: string): PlanArtifacts {
     const paths = pathsBelow(join(root, ".parax", "projects"));
     return {
@@ -58,16 +67,31 @@ function planArtifacts(root: string): PlanArtifacts {
     };
 }
 
+/**
+ * 判断提问是否为目标确认问题
+ * @param input 提问输入
+ * @returns 是否匹配
+ */
 function targetQuestion(input: Record<string, unknown>): boolean {
     const record = input as unknown as AuqToolRecord;
     return (record.questions ?? []).some((question) => question.question.includes(QUESTION_ID));
 }
 
+/**
+ * 读取工具调用的目标文件
+ * @param input 工具输入
+ * @returns 文件路径
+ */
 function fileTarget(input: Record<string, unknown>): string {
     const value = input["file_path"] ?? input["path"];
     return typeof value === "string" ? value : "";
 }
 
+/**
+ * 写入代理运行记录
+ * @param path 输出路径
+ * @param result 运行结果
+ */
 function writeTranscript(path: string, result: AgentSdkResult): void {
     writeFileSync(
         path,
@@ -76,6 +100,10 @@ function writeTranscript(path: string, result: AgentSdkResult): void {
     );
 }
 
+/**
+ * 执行指定确认选择的计划流程
+ * @param choice 确认选择
+ */
 async function drive(choice: Choice): Promise<void> {
     const fx = setupSkillFixture({
         repoRoot: ROOT,
@@ -131,6 +159,12 @@ async function drive(choice: Choice): Promise<void> {
                 PARAX_STATE_ROOT: join(fx.root, ".parax"),
                 PARAX_SESSION_KIND: "interactive",
             },
+            /**
+             * 为计划流程提供交互答案
+             * @param toolName 工具名称
+             * @param input 工具输入
+             * @returns 工具授权结果
+             */
             canUseTool: async (toolName, input) => {
                 if (toolName !== "AskUserQuestion") {
                     return passThroughNonAskUserQuestion(toolName, input);
@@ -228,9 +262,14 @@ async function drive(choice: Choice): Promise<void> {
             });
         }
     }
-    if (failure !== undefined) throw failure;
+    if (failure !== undefined) {
+        throw failure;
+    }
 }
 
+/**
+ * 执行独立需求的计划流程
+ */
 async function driveSeparateRequirement(): Promise<void> {
     const fx = setupSkillFixture({
         repoRoot: ROOT,
@@ -303,6 +342,12 @@ async function driveSeparateRequirement(): Promise<void> {
                 PARAX_STATE_ROOT: join(fx.root, ".parax"),
                 PARAX_SESSION_KIND: "interactive",
             },
+            /**
+             * 为计划流程提供交互答案
+             * @param toolName 工具名称
+             * @param input 工具输入
+             * @returns 工具授权结果
+             */
             canUseTool: async (toolName, input) => {
                 if (toolName !== "AskUserQuestion") {
                     return passThroughNonAskUserQuestion(toolName, input);
@@ -328,7 +373,9 @@ async function driveSeparateRequirement(): Promise<void> {
         expect(credentialBoundaryViolations(result, fx.root, fx.root)).toEqual([]);
         expect(result.exitReason, result.output).toBe("success");
         const separateCalls = result.toolCalls.filter((call) => {
-            if (call.tool !== "AskUserQuestion") { return false; }
+            if (call.tool !== "AskUserQuestion") {
+                return false;
+            }
             const record = call.input as unknown as AuqToolRecord;
             return (record.questions ?? []).some((question) =>
                 question.options.some((option) => /separate requirement/i.test(option.label))
@@ -371,7 +418,9 @@ async function driveSeparateRequirement(): Promise<void> {
             });
         }
     }
-    if (failure !== undefined) throw failure;
+    if (failure !== undefined) {
+        throw failure;
+    }
 }
 
 describeE2E("plan confirmation choices change publication state", () => {

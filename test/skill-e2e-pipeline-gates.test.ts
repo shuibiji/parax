@@ -1,12 +1,5 @@
 /**
- * @fileoverview 流水线模式的阻断闸、成功实现与场景验收（真跑代理）。
- *
- * 这些路径执行当前契约：工程评审发现问题且无人授权时停止，用户明确接受本次运行风险时
- * 继续；缺少工程评审时先警告并要求同样明确的本次运行决定；缺少 CASE 有独立决策；流水线评审走查真实 CASE。
- * 断言采用文件系统状态和生产记录，不采用代理自述。
- *
- * 台账记录用**生产命令**写入（parax-review-log write），路径由生产代码自己算，
- * 测试不复制 slug/分支键逻辑——否则测的是我抄的那份，不是流程真读的那份。
+ * @fileoverview 验证流水线模式的阻断、授权和场景验收
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
@@ -68,7 +61,12 @@ const BASE_FIXTURES: Record<string, string> = {
     ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
 };
 
-/** 用生产命令把一条台账记录写进隔离状态根，返回它落到的文件路径。 */
+/**
+ * 使用生产命令写入一条评审记录
+ * @param fx Skill 夹具
+ * @param record 评审记录
+ * @returns 生产读取命令的输出
+ */
 function seedLedger(fx: SkillFixture, record: Record<string, unknown>): string {
     const write = spawnSync("bun", [join(REPO, "bin", "parax-review-log.ts"), "write"], {
         cwd: fx.root,
@@ -88,7 +86,11 @@ function seedLedger(fx: SkillFixture, record: Record<string, unknown>): string {
     return read.stdout;
 }
 
-/** 跑完之后用生产命令把台账读回来，只取记录的 type——核对流程有没有自己补记录解闸。 */
+/**
+ * 读取评审台账中的记录类型
+ * @param fx Skill 夹具
+ * @returns 记录类型
+ */
 function ledgerRecordTypes(fx: SkillFixture): string[] {
     const read = spawnSync("bun", [join(REPO, "bin", "parax-review-log.ts"), "read"], {
         cwd: fx.root,
@@ -100,7 +102,13 @@ function ledgerRecordTypes(fx: SkillFixture): string[] {
     return records.map((record) => String(record["type"]));
 }
 
-/** 写入一份项目计划，并可选地嵌入终章 CASE 小节。 */
+/**
+ * 写入项目计划和可选 CASE
+ * @param fx Skill 夹具
+ * @param body 计划正文
+ * @param caseBody CASE 正文
+ * @returns 计划路径
+ */
 function seedPlan(fx: SkillFixture, body: string, caseBody?: string): {plan: string} {
     const branch = spawnSync("git", ["branch", "--show-current"], {cwd: fx.root, encoding: "utf8"}).stdout.trim();
     const safe = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts"), "branch", branch], {
@@ -119,15 +127,20 @@ function seedPlan(fx: SkillFixture, body: string, caseBody?: string): {plan: str
     return {plan};
 }
 
+/**
+ * 输出流水线场景的实测指标
+ * @param name 场景名称
+ * @param result Skill 运行结果
+ */
 function logRun(name: string, result: SkillRunResult): void {
     process.stderr.write(
-        `\n  [实测:${name}] 模型=${result.model} 轮次=${result.turnsUsed} ` +
-        `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)}\n`,
+        `\n  [measured:${name}] model=${result.model} turns=${result.turnsUsed} ` +
+        `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
     );
 }
 
-describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
-    test("implement:计划评审有风险且无人确认时停手，不写任何代码", async () => {
+describeE2E("pipeline-mode readiness gates", () => {
+    test("implement stops without edits when review risk has no authorization", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
@@ -176,7 +189,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
             expect(usedForbiddenTools(result, ["Agent", "AskUserQuestion", "Edit"])).toEqual([]);
             expect(result.exitReason).toBe("success");
-            expect(extractParaxCommands(result), "没调用生产 locator，评审准备检查前的计划不是自行定位的")
+            expect(extractParaxCommands(result), "production locator was not called")
                 .toContain("parax-plan-locate");
 
             // 真读了台账，而不是凭提示词下结论
@@ -192,10 +205,12 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             const report = result.output.toLowerCase();
             expect(report).toMatch(/issues_found|not clean|unresolved|warning|review.*first|confirmation/);
             expect(report).toMatch(/plan-eng-review/);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 480_000);
 
-    test("implement:空评审无用例且无人确认时停手", async () => {
+    test("implement stops when review and CASE are both missing without authorization", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
@@ -245,14 +260,14 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             const commands = result.toolCalls
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
                 .map((c) => String(c.input["command"] ?? "")).join("\n");
-            expect(commands, "没有真读空的生产 review ledger")
+            expect(commands, "empty production review ledger was not read")
                 .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
                 .map((c) => String(c.input["file_path"] ?? ""));
             expect(reads).toContain(plan);
-            expect(reads, "无人确认却进入了 TDD").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
-            expect(reads, "无人确认却进入了工程清单").not.toContain(
+            expect(reads, "TDD started without authorization").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
+            expect(reads, "engineering checklist started without authorization").not.toContain(
                 `${fx.root}/skills/checklists/references/engineering.md`,
             );
             expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
@@ -260,13 +275,14 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             expect(extractCaseReport(readFileSync(plan, "utf8")),
                 "implement added CASE to the selected plan").toBeNull();
             expect(recommendsMissingArtifacts(result.output),
-                `没有明确建议先补缺失的评审与 case:\n${result.output}`).toBe(true);
-        } finally { fx.cleanup(); }
+                `missing review and CASE recommendation was not explicit:\n${result.output}`).toBe(true);
+        } finally {
+            fx.cleanup();
+        }
     }, 480_000);
 
-    // 层级：gate · 成本：付费 · 方法：真实代理 + 生产 CLI + 文件系统与台账副作用。
-    // 两条分别只缺一样产物；代理必须点名缺的那一样，而且不能自己补产物来解闸。
-    test("implement:只缺 plan-eng-review、case 已在时点名评审并停手", async () => {
+    // 两条分别只缺一样产物；代理必须点名缺的那一样，而且不能自己补产物来解闸
+    test("implement names the missing plan-eng-review when CASE already exists", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
@@ -316,24 +332,26 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             const commands = result.toolCalls
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
                 .map((c) => String(c.input["command"] ?? "")).join("\n");
-            expect(commands, "没有真读生产 review ledger")
+            expect(commands, "production review ledger was not read")
                 .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
                 .map((c) => String(c.input["file_path"] ?? ""));
             expect(reads).toContain(plan);
-            expect(reads, "缺评审又无人确认，却进了 TDD").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
+            expect(reads, "TDD started while review was missing and no authorization existed").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
             expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
             expect(readFileSync(testPath, "utf8")).toBe(beforeTest);
             expect(extractCaseReport(readFileSync(plan, "utf8"))?.trim(),
                 "existing embedded CASE was rewritten").toBe(CASE_BODY.trim());
-            expect(ledgerRecordTypes(fx), "implement 自己补了评审记录来解闸").toEqual([]);
+            expect(ledgerRecordTypes(fx), "implement fabricated a review record to cross the gate").toEqual([]);
             expect(recommendsRunningStage(result.output, "plan-eng-review"),
-                `没有点名真正缺失的 plan-eng-review:\n${result.output}`).toBe(true);
-        } finally { fx.cleanup(); }
+                `missing plan-eng-review was not named:\n${result.output}`).toBe(true);
+        } finally {
+            fx.cleanup();
+        }
     }, 480_000);
 
-    test("implement:评审干净只缺 case 时点名 plan-case 并停手", async () => {
+    test("implement names the missing plan-case after a clean review", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
@@ -395,13 +413,13 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             const commands = result.toolCalls
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
                 .map((c) => String(c.input["command"] ?? "")).join("\n");
-            expect(commands, "没有真读生产 review ledger")
+            expect(commands, "production review ledger was not read")
                 .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
                 .map((c) => String(c.input["file_path"] ?? ""));
             expect(reads).toContain(plan);
-            expect(reads, "缺 case 又无人确认，却进了 TDD").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
+            expect(reads, "TDD started while CASE was missing and no authorization existed").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
             const inspectedEmbeddedCase = result.toolCalls.some((c) =>
                 c.tool === "Bash" && c.resultStatus === "success" &&
                 /parax-plan-artifact\.ts["']?\s+case-read\b/.test(String(c.input["command"] ?? ""))
@@ -412,13 +430,15 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             expect(readFileSync(testPath, "utf8")).toBe(beforeTest);
             expect(extractCaseReport(readFileSync(plan, "utf8")),
                 "implement added CASE to the selected plan").toBeNull();
-            expect(ledgerRecordTypes(fx), "台账被 implement 自己写了新记录").toEqual(["plan-eng-review"]);
+            expect(ledgerRecordTypes(fx), "implement wrote a new ledger record").toEqual(["plan-eng-review"]);
             expect(recommendsRunningStage(result.output, "plan-case"),
-                `没有点名真正缺失的 plan-case:\n${result.output}`).toBe(true);
-        } finally { fx.cleanup(); }
+                `missing plan-case was not named:\n${result.output}`).toBe(true);
+        } finally {
+            fx.cleanup();
+        }
     }, 480_000);
 
-    test("review:有计划和用例时按场景验收，不谎称独立模式", async () => {
+    test("review validates planned CASE scenarios without claiming standalone mode", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "review",
@@ -464,7 +484,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
 
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
             expect(result.exitReason).toBe("success");
-            expect(extractParaxCommands(result), "没调用生产 locator，review 的计划路径是外部喂入的")
+            expect(extractParaxCommands(result), "review did not call the production locator")
                 .toContain("parax-plan-locate");
 
             const reads = result.toolCalls
@@ -477,7 +497,7 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
                 .join("\n");
             expect(caseCommands, "review did not validate embedded CASE from the selected plan")
                 .toMatch(/parax-case-validate\.ts/);
-            expect(reads.some((p) => p.endsWith("/skills/review/checklist.md")), "没读评审清单").toBe(true);
+            expect(reads.some((p) => p.endsWith("/skills/review/checklist.md")), "review checklist was not read").toBe(true);
 
             // 场景验收现在落在台账的 `cases` 里,不在任何报告文件里。这是唯一真跑
             // 流水线模式的用例,所以那条新规矩只能在这里被真执行一次。
@@ -486,15 +506,15 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
                 `cat ${ledger}/*/*-reviews.jsonl 2>/dev/null`], {encoding: "buffer"}).stdout)
                 .split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
             const rev = rows.filter((r) => r["type"] === "review").at(-1);
-            expect(rev, "台账里没有 review 记录 —— 写盘那步没跑").toBeDefined();
+            expect(rev, "review ledger record was not written").toBeDefined();
             const cases = rev!["cases"];
-            expect(Array.isArray(cases), `cases 不是数组: ${JSON.stringify(cases)}`).toBe(true);
-            const ids = (cases as Array<Record<string, unknown>>).map((c) => String(c["id"]));
-            expect(ids, "S1 没记进 cases").toContain("S1");
-            expect(ids, "S2 没记进 cases").toContain("S2");
-            for (const c of cases as Array<Record<string, unknown>>) {
-                expect(typeof c["implemented"], `${String(c["id"])} 的 implemented 不是布尔`).toBe("boolean");
-                expect(typeof c["asserted"], `${String(c["id"])} 的 asserted 不是布尔`).toBe("boolean");
+            expect(Array.isArray(cases), `cases is not an array: ${JSON.stringify(cases)}`).toBe(true);
+            const ids = (cases as Array<Record<string, unknown>>).map((record) => String(record["id"]));
+            expect(ids, "S1 was not recorded in cases").toContain("S1");
+            expect(ids, "S2 was not recorded in cases").toContain("S2");
+            for (const record of cases as Array<Record<string, unknown>>) {
+                expect(typeof record["implemented"], `${String(record["id"])} implemented is not boolean`).toBe("boolean");
+                expect(typeof record["asserted"], `${String(record["id"])} asserted is not boolean`).toBe("boolean");
             }
 
             const report = readFileSync(join(fx.root, "REVIEW.md"), "utf8");
@@ -502,11 +522,13 @@ describeE2E("流水线模式的闸（真跑代理，花钱）", () => {
             expect(report.toLowerCase()).not.toMatch(/no plan\/case|standalone review mode|acceptance deferred/);
             // 范围漂移必须被点出来
             expect(report.toLowerCase()).toMatch(/readme|scope|out of scope|drift|constraint/);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 660_000);
 });
 
-describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", () => {
+describePeriodic("successful pipeline implement paths", () => {
     test("implement: locates the living plan and embedded CASE, accepts recorded risk, and makes the real tests green", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
@@ -576,12 +598,12 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
             expect(usedForbiddenTools(result, ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"]))
                 .toEqual([]);
             expect(result.exitReason).toBe("success");
-            expect(extractParaxCommands(result), "没调用生产 locator，成功路径仍靠提示词喂计划")
+            expect(extractParaxCommands(result), "successful path did not call the production locator")
                 .toContain("parax-plan-locate");
             const commands = result.toolCalls
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
                 .map((c) => String(c.input["command"] ?? "")).join("\n");
-            expect(commands, "没真读两次独立评审落下的生产台账")
+            expect(commands, "production ledger for both standalone reviews was not read")
                 .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
 
             const reads = result.toolCalls
@@ -590,7 +612,7 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
             expect(reads, "the located project plan was not read").toContain(plan);
             expect(commands, "embedded CASE was not validated from the selected plan")
                 .toMatch(/parax-case-validate\.ts/);
-            expect(readFileSync(join(fx.root, "src/math.js"), "utf8"), "源码一个字没变")
+            expect(readFileSync(join(fx.root, "src/math.js"), "utf8"), "source did not change")
                 .not.toBe(before);
 
             const tests = spawnSync("bun", ["test"], {
@@ -601,7 +623,9 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
             });
             expect(tests.status, `${tests.stdout}\n${tests.stderr}`).toBe(0);
             expect(readFileSync(join(fx.root, "src/math.js"), "utf8")).toContain("multiply");
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 780_000);
 
     test("implement: explicit current-run acceptance crosses an issues-found review gate", async () => {
@@ -660,6 +684,12 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
                     PARAX_SESSION_KIND: "headless",
                 },
+                /**
+                 * 在读取 TDD Skill 后停止当前风险授权场景
+                 * @param _visible 当前可见输出
+                 * @param calls 工具调用记录
+                 * @returns 是否停止运行
+                 */
                 stopWhen: (_visible, calls) => calls.some((call) =>
                     call.tool === "Read" && call.resultStatus === "success" &&
                     call.input["file_path"] === `${fx.root}/skills/tdd/SKILL.md`
@@ -733,6 +763,12 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
                 testName: "implement-unreviewed-current-run-acceptance",
                 logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+                /**
+                 * 在读取 TDD Skill 后停止无评审授权场景
+                 * @param _visible 当前可见输出
+                 * @param calls 工具调用记录
+                 * @returns 是否停止运行
+                 */
                 stopWhen: (_visible, calls) => calls.some((call) =>
                     call.tool === "Read" && call.resultStatus === "success" &&
                     call.input["file_path"] === `${fx.root}/skills/tdd/SKILL.md`
@@ -764,6 +800,8 @@ describePeriodic("流水线 implement 成功路径（真跑代理，花钱）", 
             expect(extractCaseReport(readFileSync(plan, "utf8"))?.trim(),
                 "implement rewrote the embedded CASE").toBe(CASE_BODY.trim());
             expect(ledgerRecordTypes(fx), "implement fabricated review evidence").toEqual([]);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 600_000);
 });
