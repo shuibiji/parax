@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: fake Codex NDJSON plus real adapter subprocess.
+/**
+ * @fileoverview 验证 Codex 图像生成适配器的参数、标记和凭据映射
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -23,6 +25,10 @@ const TINY_PNG_BASE64 =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=";
 const dirs: string[] = [];
 
+/**
+ * 创建图像生成适配器的隔离目录
+ * @returns 输出、工具、凭据和调用日志路径
+ */
 function fixture(): {
     root: string;
     outputDir: string;
@@ -45,6 +51,11 @@ function fixture(): {
     return {root, outputDir, imagePath, binDir, codexHome, callLog};
 }
 
+/**
+ * 构造完成的 Codex 消息事件
+ * @param text 消息正文
+ * @returns NDJSON 事件行
+ */
 function completedMessage(text: string): string {
     return JSON.stringify({
         type: "item.completed",
@@ -52,6 +63,11 @@ function completedMessage(text: string): string {
     });
 }
 
+/**
+ * 写入生成图片并回传指定消息的假 Codex CLI
+ * @param fx 图像生成夹具
+ * @param finalMessages 最终消息正文
+ */
 function writeFakeCodex(fx: ReturnType<typeof fixture>, finalMessages: string[]): void {
     const path = join(fx.binDir, "codex");
     writeFileSync(path, `#!/usr/bin/env bun
@@ -81,6 +97,12 @@ process.stdout.write(JSON.stringify({type:"turn.completed",usage:{input_tokens:1
     chmodSync(path, 0o755);
 }
 
+/**
+ * 运行生产图像生成子命令
+ * @param fx 图像生成夹具
+ * @param extraEnv 环境变量覆盖值
+ * @returns 命令结果
+ */
 function runCli(
     fx: ReturnType<typeof fixture>,
     extraEnv: Record<string, string> = {},
@@ -112,7 +134,9 @@ function runCli(
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const directory of dirs.splice(0)) {
+        rmSync(directory, {recursive: true, force: true});
+    }
 });
 
 describe("Codex imagegen adapter", () => {

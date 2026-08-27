@@ -1,11 +1,15 @@
 /**
- * @fileoverview Codex session-pointer writer/reader round-trip and corrupt-pointer handling.
- *
- * Tier: gate · Cost: free · Method: fake Codex subprocess plus extracted generated-skill bash.
+ * @fileoverview 验证 Codex 会话指针的生产、读取和损坏清理
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
-    chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
@@ -20,12 +24,20 @@ let repo = UNINITIALIZED_DIR;
 let fakeBin = "";
 let codexHome = "";
 
+/**
+ * 在隔离仓库中执行 Git 命令
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(...args: string[]): string {
     const result = spawnSync("git", args, {cwd: repo, encoding: "utf8"});
     expect(result.status, result.stderr).toBe(0);
     return (result.stdout ?? "").trim();
 }
 
+/**
+ * 安装可预测的 Codex 测试替身
+ */
 function installFakeCodex(): void {
     const fake = join(fakeBin, "codex");
     writeFileSync(fake, `#!/usr/bin/env bun
@@ -41,6 +53,12 @@ console.log(JSON.stringify({type: "turn.completed", usage: {input_tokens: 4, cac
     chmodSync(fake, 0o755);
 }
 
+/**
+ * 运行 Codex 适配器
+ * @param sessionId 测试会话编号
+ * @param save 是否保存会话指针
+ * @returns 适配器 JSON 输出
+ */
 function runAdapter(sessionId: string, save: boolean): Record<string, unknown> {
     const result = spawnSync("bun", [CLI, "run", "consult", "low"], {
         cwd: repo,
@@ -62,19 +80,33 @@ function runAdapter(sessionId: string, save: boolean): Record<string, unknown> {
     return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
+/**
+ * 返回当前项目的会话指针路径
+ * @returns 会话指针路径
+ */
 function sessionFile(): string {
     return join(home, ".parax", "projects", "acme-widget", "codex-session.json");
 }
 
+/**
+ * 提取生成 Skill 中的会话读取脚本
+ * @returns Bash 脚本
+ */
 function sessionReaderBash(): string {
     const skill = readFileSync(join(ROOT, "skills", "codex", "SKILL.md"), "utf8");
     const block = [...skill.matchAll(/```bash\n([\s\S]*?)\n```/g)]
         .map((match) => match[1]!)
         .find((body) => body.includes("codex-session.json") && body.includes("parax-slug.ts"));
-    if (!block) { throw new Error("codex/SKILL.md 里抽不到 session continuity 读取段"); }
+    if (!block) {
+        throw new Error("Cannot extract the Codex session continuity reader");
+    }
     return block.replaceAll("${PARAX_ROOT}", ROOT);
 }
 
+/**
+ * 通过生成 Skill 读取会话指针
+ * @returns 子进程结果
+ */
 function readThroughSkill(): {status: number | null; stdout: string; stderr: string} {
     const result = spawnSync("bash", ["-c", sessionReaderBash()], {
         cwd: repo,
@@ -102,11 +134,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    for (const dir of [home, repo]) { rmSync(dir, {recursive: true, force: true}); }
+    for (const directory of [home, repo]) {
+        rmSync(directory, {recursive: true, force: true});
+    }
 });
 
-describe("codex-session.json 生产与消费", () => {
-    test("适配器按项目路径写固定三字段，skill 读取的是同一份", () => {
+describe("codex-session.json production and consumption", () => {
+    test("writes three project-scoped fields that the Skill reads back", () => {
         const id = "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90c";
         const output = runAdapter(id, true);
         expect(output["session_saved"]).toBe(true);
@@ -124,32 +158,31 @@ describe("codex-session.json 生产与消费", () => {
         expect(JSON.parse(read.stdout)).toEqual(record);
     });
 
-    test("流水线未开保存开关时不覆盖用户正在续聊的指针", () => {
+    test("does not overwrite the active pointer when pipeline saving is disabled", () => {
         const first = "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90c";
         const pipeline = "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90d";
         runAdapter(first, true);
         const before = readFileSync(sessionFile(), "utf8");
-
         expect(runAdapter(pipeline, false)["session_saved"]).toBe(false);
         expect(readFileSync(sessionFile(), "utf8")).toBe(before);
     });
 
-    test("截断、字段残缺或字段无效的指针被识别并清掉，不交给 resume", () => {
+    test("removes truncated, incomplete, or invalid pointers before resume", () => {
         const id = "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90c";
         const date = "2026-08-15T00:00:00.000Z";
         mkdirSync(join(sessionFile(), ".."), {recursive: true});
-        for (const bad of [
+        for (const invalid of [
             '{"session_id":',
             `${JSON.stringify({session_id: id})}\n`,
             `${JSON.stringify({session_id: "not-a-uuid", branch: "main", saved_at: date})}\n`,
             `${JSON.stringify({session_id: id, branch: "", saved_at: date})}\n`,
             `${JSON.stringify({session_id: id, branch: "main", saved_at: "not-a-date"})}\n`,
         ]) {
-            writeFileSync(sessionFile(), bad);
+            writeFileSync(sessionFile(), invalid);
             const read = readThroughSkill();
             expect(read.status, read.stderr).toBe(0);
             expect(read.stdout.trim()).toBe("CORRUPT_SESSION");
-            expect(existsSync(sessionFile()), "坏指针没清掉，下次还会重复失败").toBe(false);
+            expect(existsSync(sessionFile()), "Corrupt pointer was not removed").toBe(false);
         }
     });
 });

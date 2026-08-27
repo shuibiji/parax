@@ -1,25 +1,48 @@
-// Tier: gate · Cost: free · Method: template/generated/host contracts with role-free and mutation guards.
+/**
+ * @fileoverview 验证四个 Design Skill 的模板、产物和宿主合同
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {TODOS_SKILL_ACCESS} from "../scripts/resolvers/gen-todos-policy.ts";
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
+// Design Skill 清单与仓库读取入口
 const ROOT = join(import.meta.dir, "..");
 const SKILLS = ["design-consultation", "design-shotgun", "design-html", "design-review"] as const;
+
+/**
+ * 读取仓库内文件
+ * @param path 仓库内相对路径
+ * @returns 文件正文
+ */
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
 
+/**
+ * 返回指定 Design Skill 的三类产物路径
+ * @param skill Design Skill 名称
+ * @returns 模板、Claude 产物和 Codex 产物路径
+ */
 function products(skill: (typeof SKILLS)[number]): string[] {
     return [
-        `skills/${skill}/SKILL.md.tmpl`,
-        `skills/${skill}/SKILL.md`,
-        `.agents/skills/${skill}/SKILL.md`,
+        join(ROOT, "skills", skill, "SKILL.md.tmpl"),
+        join(ROOT, "skills", skill, "SKILL.md"),
+        codexSkillPath(skill),
     ];
 }
 
+/**
+ * 读取指定宿主产物的完整 Skill 正文
+ * @param skill Design Skill 名称
+ * @param path 产物路径
+ * @returns 主文件与分段合并后的正文
+ */
 function productBody(skill: (typeof SKILLS)[number], path: string): string {
-    const body = read(path);
-    if (path !== `skills/${skill}/SKILL.md`) return body;
+    const body = readFileSync(path, "utf8");
+    if (path !== join(ROOT, "skills", skill, "SKILL.md")) {
+        return body;
+    }
     const manifest = JSON.parse(read(`skills/${skill}/sections/manifest.json`)) as {
         sections: Array<{file: string}>;
     };
@@ -27,9 +50,17 @@ function productBody(skill: (typeof SKILLS)[number], path: string): string {
         read(`skills/${skill}/sections/${section.file}`))].join("\n");
 }
 
+/**
+ * 检查指定 Design Skill 的必需合同
+ * @param skill Design Skill 名称
+ * @param body 完整 Skill 正文
+ * @returns 缺失或违规合同列表
+ */
 function contractProblems(skill: (typeof SKILLS)[number], body: string): string[] {
     const problems: string[] = [];
-    if (/\b(?:expert|army|persona|viewpoint|reviewer|role)\b/i.test(body)) problems.push("role packaging remains");
+    if (/\b(?:expert|army|persona|viewpoint|reviewer|role)\b/i.test(body)) {
+        problems.push("role packaging remains");
+    }
     const required: Record<typeof skill, string[]> = {
         "design-consultation": ["configured artifact or Plan mode", "taste show", "design-proposal-replace", "do not invoke"],
         "design-shotgun": ["standalone", "never use\nmtime", "DESIGN_TASTE_EVIDENCE", "mockups-replace"],
@@ -45,7 +76,9 @@ function contractProblems(skill: (typeof SKILLS)[number], body: string): string[
         ],
     };
     for (const marker of required[skill]) {
-        if (!body.includes(marker)) problems.push(`missing ${marker}`);
+        if (!body.includes(marker)) {
+            problems.push(`missing ${marker}`);
+        }
     }
     return problems;
 }
@@ -53,7 +86,9 @@ function contractProblems(skill: (typeof SKILLS)[number], body: string): string[
 describe("Design skill contracts", () => {
     test("all templates, Claude products, Codex products, and section manifests exist", () => {
         for (const skill of SKILLS) {
-            for (const path of products(skill)) expect(existsSync(join(ROOT, path)), path).toBe(true);
+            for (const path of products(skill)) {
+                expect(existsSync(path), path).toBe(true);
+            }
             const manifest = JSON.parse(read(`skills/${skill}/sections/manifest.json`)) as {
                 skill: string;
                 sections: Array<{file: string}>;

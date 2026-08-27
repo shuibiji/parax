@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: synthetic run artifacts and real media bytes.
+/**
+ * @fileoverview 验证设计运行产物的身份、媒体和生命周期写入
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -23,6 +25,7 @@ import {
     writeDesignFeedbackPending,
 } from "../lib/design-artifact.ts";
 
+// 最小有效 PNG 和临时状态根登记
 const TINY_PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
     "base64",
@@ -30,6 +33,10 @@ const TINY_PNG = Buffer.from(
 
 const roots: string[] = [];
 
+/**
+ * 创建并登记临时设计状态根
+ * @returns 临时状态根
+ */
 function stateRoot(): string {
     const root = mkdtempSync(join(tmpdir(), "parax-design-artifact-"));
     roots.push(root);
@@ -117,10 +124,10 @@ describe("design run artifacts", () => {
         })).toThrow(/identity conflict/i);
     });
 
-    test("resumes an empty interrupted run directory by explicit identity",() => {
+    test("resumes an empty interrupted run directory by explicit identity", () => {
         const root = stateRoot();
-        const runDir = join(root,"projects/owner-repo/designs/dashboard-20260822-123456-run-resume");
-        mkdirSync(runDir,{recursive: true});
+        const runDir = join(root, "projects/owner-repo/designs/dashboard-20260822-123456-run-resume");
+        mkdirSync(runDir, {recursive: true});
         const created = createDesignRun({
             stateRoot: root,
             slug: "owner-repo",

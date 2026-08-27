@@ -1,19 +1,29 @@
-/*
- * @fileoverview Autoplan 评审编排与 parax 实现就绪策略。
- *
- * 层级：gate · 成本：免费 · 方法：静态守卫 + 守卫变异。
- *
- * 真实代理是否遵从由周期行为测试覆盖。本文件守住确定性的散文契约：Autoplan 在
- * 规划批准后结束；流水线实现区分“工程评审从未运行”和“评审风险已获接受”；
- * 独立实现不依赖规划产物。
+/**
+ * @fileoverview 验证 Autoplan 编排与 Implement 就绪策略
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
-const ROOT = join(import.meta.dir, "..");
-const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
+// 仓库读取入口
+const ROOT = join(import.meta.dir, "..");
+
+/**
+ * 读取仓库内文件
+ * @param relativePath 仓库内相对路径
+ * @returns 文件正文
+ */
+const read = (relativePath: string): string =>
+    readFileSync(join(ROOT, relativePath), "utf8");
+
+/**
+ * 检查 Autoplan 与 Implement 的流程合同
+ * @param autoplan Autoplan 产物正文
+ * @param implement Implement 产物正文
+ * @returns 流程问题列表
+ */
 function policyProblems(autoplan: string, implement: string): string[] {
     const problems: string[] = [];
     const planReview = autoplan.indexOf("## Phase 1 — plan-review");
@@ -31,8 +41,12 @@ function policyProblems(autoplan: string, implement: string): string[] {
     }
 
     const next = handoff < 0 ? "" : autoplan.slice(handoff);
-    if (!/Next:\s*\/plan-case/.test(next)) problems.push("autoplan does not hand off to plan-case");
-    if (/Next:\s*\/implement/.test(next)) problems.push("autoplan skips the independent plan-case stage");
+    if (!/Next:\s*\/plan-case/.test(next)) {
+        problems.push("autoplan does not hand off to plan-case");
+    }
+    if (/Next:\s*\/implement/.test(next)) {
+        problems.push("autoplan skips the independent plan-case stage");
+    }
 
     const reviewStart = implement.indexOf("2. **Review readiness + findings**");
     const caseStart = implement.indexOf("3. **Embedded CASE", reviewStart);
@@ -88,16 +102,20 @@ describe("autoplan order and implement readiness policy", () => {
     });
 
     test("templates and Codex products enforce the same policy", () => {
-        for (const autoplanRel of [
-            "skills/autoplan/SKILL.md.tmpl",
-            ".agents/skills/autoplan/SKILL.md",
-        ]) {
-            for (const implementRel of [
-                "skills/implement/SKILL.md.tmpl",
-                ".agents/skills/implement/SKILL.md",
-            ]) {
-                expect(policyProblems(read(autoplanRel), read(implementRel)),
-                    `${autoplanRel} + ${implementRel}`).toEqual([]);
+        const autoplanProducts = [
+            ["autoplan template", read("skills/autoplan/SKILL.md.tmpl")],
+            ["Codex autoplan", readFileSync(codexSkillPath("autoplan"), "utf8")],
+        ] as const;
+        const implementProducts = [
+            ["implement template", read("skills/implement/SKILL.md.tmpl")],
+            ["Codex implement", readFileSync(codexSkillPath("implement"), "utf8")],
+        ] as const;
+        for (const [autoplanName, autoplan] of autoplanProducts) {
+            for (const [implementName, implement] of implementProducts) {
+                expect(
+                    policyProblems(autoplan, implement),
+                    `${autoplanName} + ${implementName}`,
+                ).toEqual([]);
             }
         }
     });
