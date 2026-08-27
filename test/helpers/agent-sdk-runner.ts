@@ -1,48 +1,5 @@
 /**
- * @fileoverview 用 Claude Agent SDK 跑技能的运行器。
- *
- * 移植自参考实现 test/helpers/agent-sdk-runner.ts(574 行)。
- * 它与 session-runner.ts 并列:那个把 `claude -p` 当子进程驱动,这个走官方发布的
- * @anthropic-ai/claude-agent-sdk —— Claude Code 自己就建在这套原语上。
- *
- * ## 为什么非要它不可
- *
- * `claude -p` 的工具清单里**没有 AskUserQuestion**(实测:问它自己有哪些工具,
- * 43 个里没有这一个)。所以"散文说这里要问用户,它到底调没调那个工具"在 -p 路径下
- * 根本观察不到 —— parax 散文里有 410 处这样的点,一处都验不了。
- *
- * SDK 有 `canUseTool` 回调:工具批准请求会走这个回调,包括 AskUserQuestion。
- * 回调里能读到题目与选项,挑一个答回去,就像真人点了一下。这是那 410 个点唯一
- * 验得了的路。
- *
- * ## 三个照抄的假绿陷阱(每个都会让测试静默通过而什么都没断言)
- *
- * 1. **permissionMode 必须翻转**(参考实现 :344)。给了 canUseTool 却留在
- *    `bypassPermissions`,SDK 会短路回调 —— 想断言 AskUserQuestion 内容的测试
- *    会悄悄全过。所以有 canUseTool 时缺省翻成 `default`。
- * 2. **AskUserQuestion 必须在 `tools` 里,且不能在 `allowedTools` 里**。
- *    参考实现(:348-355)把它塞进 allowedTools —— 在本机 SDK 0.3.220 上这是**反的**:
- *    实测跑探针,SDK 当场警告 `CLAUDE_SDK_CAN_USE_TOOL_SHADOWED`,原文
- *    "Bare allowedTools entries auto-approve the whole tool before the callback
- *    is consulted"。官方文档同样写明(sdk.d.ts:1372-1375):allowedTools 是
- *    "自动批准、不弹权限",限制可用工具要用 `tools`。照抄那一版会让回调**永不触发**,
- *    正是它本想防的那个假绿。所以这里分开:`tools` 声明可用,`allowedTools` 只放
- *    确定免批准的;有 canUseTool 时免批准清单为空。
- * 3. **env 必须是完整的隔离环境**(参考实现 :304-310)。SDK 的 `Options.env`
- *    是**替换**子进程整个环境,不是合并 —— 传个只有两三项的对象会直接杀掉认证。
- *    那边记了实测日期:传完整的 hermetic env 能跑通、有真实计费、Bash 工具正常。
- *
- * ## 与参考实现的差异(都是 parax 侧的事实,不是随手改)
- *
- * - `hermeticChildEnv` 签名不同:parax 的第一个参数是 runtimeRoot(必填),因为
- *   parax 的 STOP 指针写的是 `${PARAX_ROOT}/skills/…` 绝对路径,指错就
- *   读不到分段。所以这里的 opts 也要求 runtimeRoot。
- * - 那边 import 了 gstack 独有的 browse/src/claude-bin;parax 用自己的
- *   test/helpers/claude-bin.ts(同样的 Bun.which 逻辑,去掉用不上的 argsPrefix)。
- * - `toSkillTestResult` 不搬:读过参考实现全文(:525-556),它的 inputChars 硬编码 0
- *   并注明 "unknown from SDK path",transcript 直接塞 SDK 事件(形状与 NDJSON 不同)。
- *   也就是说它并没有真正归一,parax 的 transcript-analysis 复用不了。与其搬一个
- *   会误导人的转换,不如让用例直接吃 AgentSdkResult。
+ * @fileoverview 通过 Claude Agent SDK 执行隔离的 Skill 行为测试
  */
 import {
     query,
@@ -66,28 +23,28 @@ export interface AgentSdkToolCall {
 }
 
 export interface AgentSdkResult {
-    /** 原始事件流,留给需要深挖的用例。 */
+    // 原始 SDK 事件流
     events: SDKMessage[];
     assistantTurns: SDKAssistantMessage[];
     toolCalls: AgentSdkToolCall[];
-    /** 助手所有文本块拼起来。 */
+    // 所有助手文本块
     output: string;
-    /** success / error_max_turns / error_during_execution / … */
+    // SDK 终止原因
     exitReason: string;
     turnsUsed: number;
     durationMs: number;
     costUsd: number;
-    /** 父级响应模型；不采用系统或请求标签。 */
+    // 父级助手响应模型
     model: string;
-    /** 所有助手响应报告的模型，包括子代理。 */
+    // 所有助手响应模型
     responseModels?: string[];
-    /** SDK 自报的 Claude Code 版本(system.init 事件里)。 */
+    // SDK 报告的 Claude Code 版本
     claudeCodeVersion: string;
-    /** 实际用的二进制;没钉死时是 "sdk-default"。 */
+    // 实际使用的二进制路径
     resolvedBinaryPath: string;
 }
 
-/** 可注入,好让单元测试用桩替掉真 SDK。 */
+// 可由单元测试替换的查询实现
 export type QueryProvider = typeof query;
 
 /**
@@ -104,26 +61,26 @@ export interface RunAgentSdkOptions {
     systemPrompt: SystemPromptOption;
     userPrompt: string;
     workingDirectory: string;
-    /** 分段指针解析的根。必填,理由见 hermetic-env.ts 的说明。 */
+    // 分段指针解析使用的运行时根目录
     runtimeRoot: string;
     model?: string;
     maxTurns?: number;
-    /** Abort the SDK query after this deadline. Omit to leave the caller's deadline in control. */
+    // SDK 查询超时
     timeoutMs?: number;
     allowedTools?: string[];
     disallowedTools?: string[];
     permissionMode?: PermissionMode;
     settingSources?: SettingSource[];
-    /** 直接提供给隔离 Agent SDK 子进程的 MCP 服务器。 */
+    // 隔离子进程使用的 MCP 服务器
     mcpServers?: Record<string, McpServerConfig>;
-    /** 为 true 时忽略 mcpServers 之外的 MCP 配置。 */
+    // 是否忽略其他 MCP 配置
     strictMcpConfig?: boolean;
     env?: Record<string, string>;
-    /** 隔离默认剥凭据;要调外部服务的用例按名字放回。 */
+    // 隔离环境额外保留的变量名
     extraAllow?: readonly string[];
     pathToClaudeCodeExecutable?: string;
     queryProvider?: QueryProvider;
-    /** 429 最多重试几次。缺省 3。 */
+    // 429 最大重试次数
     maxRetries?: number;
     /**
      * 重试前重置工作区。上一次尝试可能已经通过 Bash 改过文件,不重置会污染下一次。
@@ -159,17 +116,29 @@ export class RateLimitExhaustedError extends Error {
 
 // --- 限流的三种形态。三种都要认,漏一种就会把可恢复的失败当成真失败 ---
 
-/** ① 直接抛出来的。 */
+/**
+ * 判断抛出的错误是否表示限流
+ * @param err 捕获的错误
+ * @returns 是否需要按限流重试
+ */
 export function isRateLimitThrown(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err ?? "");
     return /\b429\b/.test(msg) || /rate.?limit/i.test(msg);
 }
 
-/** ② 藏在终止 result 消息里的。 */
+/**
+ * 判断终止结果是否包含限流错误
+ * @param msg SDK 事件
+ * @returns 是否需要按限流重试
+ */
 export function isRateLimitResult(msg: SDKMessage): boolean {
-    if (msg.type !== "result") { return false; }
+    if (msg.type !== "result") {
+        return false;
+    }
     const errors = (msg as {errors?: unknown}).errors;
-    if (!Array.isArray(errors)) { return false; }
+    if (!Array.isArray(errors)) {
+        return false;
+    }
     return errors.some((e) => /\b429\b/.test(String(e)) || /rate.?limit/i.test(String(e)));
 }
 
@@ -190,26 +159,46 @@ export function isRateLimitEvent(msg: SDKMessage): boolean {
     return info?.status === "rejected";
 }
 
-/** 轮次用尽是 SDK 抛出来的,不是发一条 result。当"跑完但被截断"处理,不算失败。 */
+/**
+ * 判断错误是否表示轮次耗尽
+ * @param err 捕获的错误
+ * @returns 是否应保留已完成轮次
+ */
 export function isMaxTurnsError(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err ?? "");
     return /max turns/i.test(msg);
 }
 
-/** 进程级并发闸。与 bun 自己的 --concurrent 叠加。 */
+/**
+ * 限制同时运行的 SDK 请求数量
+ */
 class Semaphore {
     private active = 0;
     private queue: Array<() => void> = [];
+
     constructor(private readonly capacity: number) {}
+
+    /**
+     * 获取一个并发名额
+     */
     async acquire(): Promise<void> {
-        if (this.active < this.capacity) { this.active++; return; }
+        if (this.active < this.capacity) {
+            this.active++;
+            return;
+        }
         await new Promise<void>((resolve) => this.queue.push(resolve));
         this.active++;
     }
+
+    /**
+     * 释放一个并发名额
+     */
     release(): void {
         this.active--;
         const next = this.queue.shift();
-        if (next) { next(); }
+        if (next) {
+            next();
+        }
     }
 }
 
@@ -220,7 +209,10 @@ function getApiSemaphore(): Semaphore {
     return apiSemaphore;
 }
 
-/** 单元测试用:重置并发闸,免得用例之间互相影响。 */
+/**
+ * 重置单元测试使用的并发限制
+ * @param capacity 最大并发数
+ */
 export function resetSemaphoreForTests(capacity: number): void {
     apiSemaphore = new Semaphore(capacity);
 }
@@ -320,8 +312,9 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                     const content = am.message?.content;
                     if (Array.isArray(content)) {
                         for (const block of content as Array<{type: string; text?: string; name?: string; input?: unknown}>) {
-                            if (block.type === "text" && block.text) { textParts.push(block.text); }
-                            else if (block.type === "tool_use") {
+                            if (block.type === "text" && block.text) {
+                                textParts.push(block.text);
+                            } else if (block.type === "tool_use") {
                                 toolCalls.push({
                                     tool: block.name ?? "unknown",
                                     input: (block.input ?? {}) as Record<string, unknown>,
@@ -339,13 +332,19 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 }
             }
 
-            if (rateLimited) { throw rateLimited; }
-            if (!terminalResult) { throw new Error("query stream ended without a result event"); }
+            if (rateLimited) {
+                throw rateLimited;
+            }
+            if (!terminalResult) {
+                throw new Error("query stream ended without a result event");
+            }
 
             const model = reportedTopLevelModel(assistantTurns);
             const responseModels = reportedAssistantModels(assistantTurns);
             const routeMismatch = modelRouteMismatch(model, responseModels);
-            if (routeMismatch !== null) { throw new Error(routeMismatch); }
+            if (routeMismatch !== null) {
+                    throw new Error(routeMismatch);
+                }
 
             return {
                 events, assistantTurns, toolCalls,
@@ -366,7 +365,9 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 const model = reportedTopLevelModel(assistantTurns);
                 const responseModels = reportedAssistantModels(assistantTurns);
                 const routeMismatch = modelRouteMismatch(model, responseModels);
-                if (routeMismatch !== null) { throw new Error(routeMismatch); }
+                if (routeMismatch !== null) {
+                    throw new Error(routeMismatch);
+                }
                 return {
                     events, assistantTurns, toolCalls,
                     output: textParts.join("\n"),
@@ -387,7 +388,9 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 const model = reportedTopLevelModel(assistantTurns);
                 const responseModels = reportedAssistantModels(assistantTurns);
                 const routeMismatch = modelRouteMismatch(model, responseModels);
-                if (routeMismatch !== null) { throw new Error(routeMismatch); }
+                if (routeMismatch !== null) {
+                    throw new Error(routeMismatch);
+                }
                 return {
                     events, assistantTurns, toolCalls,
                     output: textParts.join("\n"),
@@ -404,14 +407,18 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
 
             const retryable = isRateLimitThrown(err);
             if (!retryable || attempt >= maxRetries) {
-                if (retryable) { throw new RateLimitExhaustedError(attempt + 1, err); }
+                if (retryable) {
+                    throw new RateLimitExhaustedError(attempt + 1, err);
+                }
                 throw err;
             }
             attempt++;
             await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt - 1)));
             opts.onRetry?.(opts.workingDirectory);
         } finally {
-            if (timeoutId !== undefined) { clearTimeout(timeoutId); }
+            if (timeoutId !== undefined) {
+                clearTimeout(timeoutId);
+            }
             sem.release();
         }
     }
@@ -419,11 +426,18 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
     throw new RateLimitExhaustedError(attempt + 1, lastErr);
 }
 
-/** 第一个助手轮里有几个 tool_use 块 —— 并行度指标。 */
+/**
+ * 统计第一个助手轮次中的工具调用数量
+ * @param firstTurn 第一个助手轮次
+ * @returns 工具调用数量
+ */
 export function firstTurnParallelism(firstTurn: SDKAssistantMessage | undefined): number {
     const content = firstTurn?.message?.content;
-    if (!Array.isArray(content)) { return 0; }
-    return (content as Array<{type: string}>).filter((b) => b.type === "tool_use").length;
+    if (!Array.isArray(content)) {
+        return 0;
+    }
+    return (content as Array<{type: string}>)
+        .filter((block) => block.type === "tool_use").length;
 }
 
 export {resolveClaudeBinary};

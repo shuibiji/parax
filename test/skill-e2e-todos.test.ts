@@ -1,4 +1,8 @@
-// Tier: periodic · Cost: paid · Method: isolated real-agent TODO decisions and canonical artifact side effects.
+/**
+ * @fileoverview 验证共享 TODO 决策在真实代理流程中的文件副作用
+ *
+ * Tier: periodic · Cost: paid · Method: isolated real-agent TODO decisions and canonical artifact side effects.
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -18,6 +22,12 @@ const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 type AuqQuestion = NonNullable<AuqToolRecord["questions"]>[number];
 type Answer = (question: AuqQuestion, index: number) => string;
 
+/**
+ * 选择匹配的问答选项
+ * @param question 问题记录
+ * @param wanted 目标标签格式
+ * @returns 选项标签
+ */
 function option(question: AuqQuestion, wanted: RegExp): string {
     return question.options.find((candidate) => wanted.test(candidate.label))?.label ??
         question.options.find((candidate) => /\(recommended\)/i.test(candidate.label))?.label ??
@@ -226,7 +236,9 @@ describeE2E("shared TODO workflow", () => {
                     "and Owner note, show the exact diff, then ask the second replacement confirmation.",
                     replace ? "The harness will approve both decisions." : "The harness will approve preparation and decline replacement.",
                 ].join(" "), (question, index) => {
-                    if (index === 0) return option(question, /prepare|reorganize|continue/i);
+                    if (index === 0) {
+                        return option(question, /prepare|reorganize|continue/i);
+                    }
                     return replace
                         ? option(question, /replace|approve|apply/i)
                         : option(question, /decline|keep|cancel|do not replace/i);

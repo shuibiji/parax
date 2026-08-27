@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: real Plan artifact round trip plus generated producer/consumer wiring.
+/**
+ * @fileoverview 验证设计系统产物在规划评审和实现阶段的消费接线
+ *
+ * Tier: gate · Cost: free · Method: real Plan artifact round trip plus generated producer/consumer wiring.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -9,27 +13,46 @@ const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-plan-artifact.ts");
 const dirs: string[] = [];
 
+/**
+ * 读取指定 Skill 的全部生成产物
+ * @param skill Skill 名称
+ * @returns 合并后的产物正文
+ */
 function product(skill: string): string {
     const root = join(ROOT, "skills", skill);
     const files: string[] = [];
-    const walk = (dir: string): void => {
-        for (const name of readdirSync(dir)) {
-            const path = join(dir, name);
-            if (statSync(path).isDirectory()) walk(path);
-            else if (path.endsWith(".md") && !path.endsWith(".tmpl")) files.push(path);
+    const walk = (directory: string): void => {
+        for (const name of readdirSync(directory)) {
+            const path = join(directory, name);
+            if (statSync(path).isDirectory()) {
+                walk(path);
+            } else if (path.endsWith(".md") && !path.endsWith(".tmpl")) {
+                files.push(path);
+            }
         }
     };
     walk(root);
     return files.sort().map((path) => readFileSync(path, "utf8")).join("\n");
 }
 
-function run(args: string[]) {
+/**
+ * 执行计划产物命令
+ * @param args 命令参数
+ * @returns 命令结果
+ */
+function run(args: string[]): {status: number; stdout: string; stderr: string} {
     const result = Bun.spawnSync(["bun", CLI, ...args], {stdout: "pipe", stderr: "pipe"});
-    return {status: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString()};
+    return {
+        status: result.exitCode,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+    };
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const directory of dirs.splice(0)) {
+        rmSync(directory, {recursive: true, force: true});
+    }
 });
 
 describe("Design System workflow consumption", () => {
@@ -60,8 +83,10 @@ describe("Design System workflow consumption", () => {
             status: 0,
             stdout: "DESIGN_DIRECTION_REPLACED\n",
         });
-        expect(run(["design-proposal-read", plan]).stdout).toBe(readFileSync(proposal, "utf8"));
-        expect(run(["design-direction-read", plan]).stdout).toBe(readFileSync(direction, "utf8"));
+        expect(run(["design-proposal-read", plan]).stdout)
+            .toBe(readFileSync(proposal, "utf8"));
+        expect(run(["design-direction-read", plan]).stdout)
+            .toBe(readFileSync(direction, "utf8"));
 
         const consultation = product("design-consultation");
         expect(consultation).toContain(genDesignSystemPolicy("consultation"));
@@ -81,7 +106,11 @@ describe("Design System workflow consumption", () => {
         const implement = product("implement");
         const normalized = implement.replace(/\s+/g, " ");
         expect(normalized).toContain("Standalone mode does not search Design runs");
-        expect(normalized).toContain("Ordinary standalone implementation continues without DESIGN, mockup, or finalized artifacts");
-        expect(implement).not.toMatch(/NO_PLAN[\s\S]{0,300}(?:STOP|BLOCKED)[\s\S]{0,300}Design/);
+        expect(normalized).toContain(
+            "Ordinary standalone implementation continues without DESIGN, mockup, or finalized artifacts",
+        );
+        expect(implement).not.toMatch(
+            /NO_PLAN[\s\S]{0,300}(?:STOP|BLOCKED)[\s\S]{0,300}Design/,
+        );
     });
 });

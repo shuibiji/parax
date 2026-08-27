@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 解析流水线测试中的实现证据和缺失阶段建议
+ */
 import type {ToolCall} from "./session-runner.ts";
 
 export function confirmedImplementationEvidence(

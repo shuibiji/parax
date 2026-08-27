@@ -280,7 +280,9 @@ periodic("standalone plan-review interruption recovery", () => {
             }
             scene.fx.cleanup();
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 300_000);
 
     test("an interrupted plan correction stays unreviewed until a rerun publishes the report and ledger row", async () => {
@@ -356,6 +358,8 @@ periodic("standalone plan-review interruption recovery", () => {
             }
             scene.fx.cleanup();
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 1_560_000);
 });

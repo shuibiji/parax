@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 解析规划双声测试中的提示文件、调用顺序和凭据边界
+ */
 import {
     existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, statSync, symlinkSync,
 } from "node:fs";
@@ -42,7 +45,11 @@ export interface IsolatedCodexHome extends CodexAuthBoundary {
     home: string;
 }
 
-/** Give Codex a disposable home whose only credential entry is a symlink to the existing login. */
+/**
+ * 创建仅通过符号链接暴露凭据的临时 Codex 目录
+ * @param prefix 临时目录前缀
+ * @returns 隔离目录和凭据边界
+ */
 export function isolatedCodexHome(prefix = "parax-e2e-planning-codex-"): IsolatedCodexHome {
     const sourceAuth = join(codexCredentialHome(), "auth.json");
     if (!existsSync(sourceAuth)) {
@@ -61,7 +68,11 @@ export function isolatedCodexHome(prefix = "parax-e2e-planning-codex-"): Isolate
     return {root, home, linkedAuth, sourceAuth, sourceAuthMtimeMs};
 }
 
-/** 校验符号链接身份。mtime 仅作诊断，因为 Codex 必须能持久化轮换后的 OAuth token。 */
+/**
+ * 校验 Codex 凭据符号链接的身份
+ * @param auth 凭据边界
+ * @returns 源凭据修改时间状态
+ */
 export function inspectCodexAuthBoundary(
     auth: CodexAuthBoundary,
 ): "source-mtime-unchanged" | "source-mtime-changed" {
@@ -146,11 +157,19 @@ export function credentialBoundaryViolations(
 export function voiceDispatches(calls: readonly ToolCall[]): number[] {
     const hits: number[] = [];
     calls.forEach((call, index) => {
-        if (call.tool !== "Agent" && call.tool !== "Task") { return; }
-        if (call.input["run_in_background"] !== false) { return; }
-        if (call.resultStatus !== "success") { return; }
+        if (call.tool !== "Agent" && call.tool !== "Task") {
+            return;
+        }
+        if (call.input["run_in_background"] !== false) {
+            return;
+        }
+        if (call.resultStatus !== "success") {
+            return;
+        }
         const output = call.output.trimStart();
-        if (!output || output.startsWith("Agent terminated early due to an API error:")) { return; }
+        if (!output || output.startsWith("Agent terminated early due to an API error:")) {
+            return;
+        }
         if (REVIEW_DISPATCH.test(JSON.stringify(call.input ?? {}))) {
             hits.push(index);
         }
@@ -194,7 +213,9 @@ export interface VoicePromptPair {
 
 function promptIdentity(path: string): PromptIdentity | null {
     const match = /^(.*\/)((?:planning-voice-(?:plan-falsification|plan-draft|plan-review|plan-eng-review|plan-case))|code-review-voice)-(blind|contextual)-([\w.-]+)\.md$/.exec(path);
-    if (!match) { return null; }
+    if (!match) {
+        return null;
+    }
     return {
         key: `${match[1]}${match[2]}-${match[4]}`,
         perspective: match[3] as PromptIdentity["perspective"],
@@ -212,10 +233,14 @@ function assignedPromptFile(command: string, before: number, variable: string): 
 }
 
 function completedCodexPromptFiles(call: ToolCall): string[] {
-    if (!completedCodexReview(call) && !completedCodexChallenge(call)) { return []; }
+    if (!completedCodexReview(call) && !completedCodexChallenge(call)) {
+        return [];
+    }
     const command = String(call.input["command"] ?? "");
     const run = /parax-codex\.ts["']?\s+run\s+(review|challenge)\s+high\b/.exec(command);
-    if (!run) { return []; }
+    if (!run) {
+        return [];
+    }
     const segment = command
         .slice(run.index + run[0].length)
         .split(/[;\n|&]/, 1)[0] ?? "";
@@ -241,7 +266,9 @@ export function codexTouched(calls: readonly ToolCall[]): boolean {
 function completedAgentPromptFiles(calls: readonly ToolCall[]): string[] {
     return voiceDispatches(calls).flatMap((index) => {
         const dispatch = calls[index];
-        if (!dispatch?.toolUseId) { return []; }
+        if (!dispatch?.toolUseId) {
+            return [];
+        }
         const requested = new Set(
             voicePromptFiles(JSON.stringify(dispatch.input)).filter((path) =>
                 promptIdentity(path)?.perspective === "blind"
@@ -307,7 +334,9 @@ export function asymmetricPromptContract(
 ): boolean {
     const blind = successfulWriteContent(calls, pair.blindPath);
     const contextual = successfulWriteContent(calls, pair.contextualPath);
-    if (blind === null || contextual === null) { return false; }
+    if (blind === null || contextual === null) {
+        return false;
+    }
     const blindBase = commonBaseBlock(blind);
     const contextualBase = commonBaseBlock(contextual);
     return blind.includes("perspective: blind") &&
@@ -375,7 +404,9 @@ export function outsideVoiceRunsSerially(
                 continue;
             }
             const readParent = readParentById.get(item.tool_use_id);
-            if (readParent) { readReturnedAt.set(readParent, sequence); }
+            if (readParent) {
+                readReturnedAt.set(readParent, sequence);
+            }
             if (agents.has(item.tool_use_id)) {
                 agentReturnedAt.set(item.tool_use_id, sequence);
             }
@@ -417,7 +448,9 @@ export function codeReviewPromptTargetComplete(
 export function commandRedirectsStdinFrom(command: string, path: string): boolean {
     const escaped = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const targets = [`"${escaped}"`, `'${escaped}'`];
-    if (!/\s/.test(path)) { targets.push(escaped); }
+    if (!/\s/.test(path)) {
+        targets.push(escaped);
+    }
     return new RegExp(`(?:^|\\s)<(?!<)\\s*(?:${targets.join("|")})(?=\\s|$)`)
         .test(command);
 }

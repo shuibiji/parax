@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: real image headers and SHA-256 identity checks.
+/**
+ * @fileoverview 验证图片尺寸、格式和 SHA-256 身份读取
+ *
+ * Tier: gate · Cost: free · Method: real image headers and SHA-256 identity checks.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -12,6 +16,10 @@ const PNG_1X1 = Buffer.from(
 );
 const roots: string[] = [];
 
+/**
+ * 创建图片元数据测试目录
+ * @returns 临时目录
+ */
 function fixture(): string {
     const root = mkdtempSync(join(tmpdir(), "parax-image-metadata-"));
     roots.push(root);
@@ -19,7 +27,9 @@ function fixture(): string {
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("image metadata", () => {

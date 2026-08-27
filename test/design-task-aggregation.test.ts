@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: execute extracted production Bash with synthetic task runs.
+/**
+ * @fileoverview 验证设计和工程评审任务的去重、排序和计划隔离
+ *
+ * Tier: gate · Cost: free · Method: execute extracted production Bash with synthetic task runs.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";

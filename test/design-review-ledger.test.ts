@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: extract generated ledger commands and execute them through the production CLI.
+/**
+ * @fileoverview 验证完整和轻量设计评审的台账写入命令
+ *
+ * Tier: gate · Cost: free · Method: extract generated ledger commands and execute them through the production CLI.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -9,12 +13,22 @@ import {genDesignReviewPolicy} from "../scripts/resolvers/gen-design-review-poli
 const ROOT = join(import.meta.dir, "..");
 const dirs: string[] = [];
 
+/**
+ * 提取指定记录类型的台账命令
+ * @param text 生成正文
+ * @param type 台账记录类型
+ * @returns 台账写入命令
+ */
 function ledgerCommands(text: string, type: string): string[] {
     return text.split("\n")
         .map((line) => line.trim())
         .filter((line) => line.includes(`\"type\":\"${type}\"`) && line.includes("parax-review-log.ts write"));
 }
 
+/**
+ * 创建隔离的台账仓库
+ * @returns 仓库、家目录和提交编号
+ */
 function fixture(): {repo: string; home: string; head: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-design-review-ledger-"));
     dirs.push(root);
@@ -42,7 +56,9 @@ function fixture(): {repo: string; home: string; head: string} {
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const directory of dirs.splice(0)) {
+        rmSync(directory, {recursive: true, force: true});
+    }
 });
 
 describe("Design review ledger producers", () => {

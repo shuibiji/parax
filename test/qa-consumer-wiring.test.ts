@@ -1,14 +1,27 @@
-// Tier: gate · Cost: free · Method: generated consumer prose plus real review-ledger shape validation.
+/**
+ * @fileoverview 验证 QA 结果在 Review 和 Ship 中的消费接线
+ *
+ * Tier: gate · Cost: free · Method: generated consumer prose plus real review-ledger shape validation.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
+
+/**
+ * 读取仓库内的生成产物
+ * @param path 仓库相对路径
+ * @returns 文件正文
+ */
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
 const roots: string[] = [];
+
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("QA consumers", () => {
