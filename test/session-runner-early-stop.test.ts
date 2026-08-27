@@ -1,10 +1,5 @@
-/*
- * @fileoverview 真跑代理时的提前收工：观察到目标证据就终止，不等整条流程收尾。
- *
- * 层级：gate · 成本：免费 · 方法：启动假 CLI 并喂入 NDJSON，不调用模型。
- *
- * 假 CLI 按 stream-json 形状逐行输出带间隔的事件。测试据此校验真实流式读取、
- * 证据判定和完整进程树终止路径。
+/**
+ * @fileoverview 用免费假进程验证代理运行器的提前终止与超时归因
  */
 import {describe, expect, test} from "bun:test";
 import {chmodSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
@@ -13,25 +8,26 @@ import {join} from "node:path";
 import {runSkill} from "./helpers/session-runner.ts";
 
 /**
- * 造一个假 `claude`：吐三行 assistant 文本（各含一个阶段标记），行间 sleep，
- * 最后吐 result 行。真代理的 stream-json 就是这个形状。
+ * 创建按阶段输出事件后保持运行的假 Claude 命令
+ * @returns 包含假命令的临时目录
  */
 function fakeClaudeDir(): string {
     const dir = mkdtempSync(join(tmpdir(), "parax-fake-claude-"));
+    /**
+     * 编码一条 assistant 事件
+     * @param text 事件文本
+     * @returns NDJSON 行
+     */
     const line = (text: string): string =>
         JSON.stringify({type: "assistant", message: {content: [{type: "text", text}]}});
     const script = [
         "#!/bin/sh",
-        "cat >/dev/null",  // 提示词从 stdin 进来，读掉免得写端拿到 EPIPE
+        "cat >/dev/null",
         `echo '${line("**Phase 1 complete.** first")}'`,
         "sleep 0.2",
         `echo '${line("**Phase 2 complete.** second")}'`,
         "sleep 0.2",
         `echo '${line("**Phase 3 complete.** third")}'`,
-        // 真流程这里还要跑很久；提前收工就是不等这一段。
-        // `exec` 是必须的：非交互 sh 在跑前台命令时要等它结束才处理 SIGTERM，
-        // 不 exec 的话杀进程要等满 30 秒 —— 那量到的是夹具的毛病，不是被测机制。
-        // exec 之后 sleep 顶替 sh，收到信号立刻死，跟真 claude 的行为一致。
         "exec sleep 30",
         "",
     ].join("\n");
@@ -41,6 +37,10 @@ function fakeClaudeDir(): string {
     return dir;
 }
 
+/**
+ * 创建先输出错误结果再保持运行的假 Claude 命令
+ * @returns 包含假命令的临时目录
+ */
 function fakeTimeoutResultClaudeDir(): string {
     const dir = mkdtempSync(join(tmpdir(), "parax-fake-timeout-claude-"));
     const result = JSON.stringify({
@@ -52,8 +52,6 @@ function fakeTimeoutResultClaudeDir(): string {
     const script = [
         "#!/usr/bin/env bun",
         "await Bun.stdin.text();",
-        // 先把错误 result 送进转录，再挂住直到硬超时。这样不依赖 SIGTERM 后的
-        // stdout（运行器会主动取消读端），仍能验证 timeout 必须压过 result subtype。
         `console.log(${JSON.stringify(result)});`,
         "setInterval(() => {}, 1000);",
         "",
@@ -64,15 +62,27 @@ function fakeTimeoutResultClaudeDir(): string {
     return dir;
 }
 
+/**
+ * 创建依次输出工具调用与工具结果的假 Claude 命令
+ * @returns 包含假命令的临时目录
+ */
 function fakeToolResultClaudeDir(): string {
     const dir = mkdtempSync(join(tmpdir(), "parax-fake-tool-result-claude-"));
     const toolUse = JSON.stringify({
         type: "assistant",
-        message: {content: [{type: "tool_use", id: "tool-1", name: "Read", input: {file_path: "/fixture"}}]},
+        message: {
+            content: [
+                {type: "tool_use", id: "tool-1", name: "Read", input: {file_path: "/fixture"}},
+            ],
+        },
     });
     const toolResult = JSON.stringify({
         type: "user",
-        message: {content: [{type: "tool_result", tool_use_id: "tool-1", content: "ok"}]},
+        message: {
+            content: [
+                {type: "tool_result", tool_use_id: "tool-1", content: "ok"},
+            ],
+        },
     });
     const script = [
         "#!/bin/sh",
@@ -89,12 +99,19 @@ function fakeToolResultClaudeDir(): string {
     return dir;
 }
 
+/**
+ * 创建在同一输出块中发送触发事件与结果的假 Claude 命令
+ * @returns 包含假命令的临时目录
+ */
 function fakeSameChunkClaudeDir(): string {
     const dir = mkdtempSync(join(tmpdir(), "parax-fake-same-chunk-claude-"));
     const trigger = JSON.stringify({
         type: "assistant",
         parent_tool_use_id: null,
-        message: {model: "fixture-response-model", content: [{type: "text", text: "SAME_CHUNK_TRIGGER"}]},
+        message: {
+            model: "fixture-response-model",
+            content: [{type: "text", text: "SAME_CHUNK_TRIGGER"}],
+        },
     });
     const result = JSON.stringify({
         type: "result",
@@ -117,6 +134,13 @@ function fakeSameChunkClaudeDir(): string {
     return dir;
 }
 
+/**
+ * 在隔离目录中运行指定的假命令
+ * @param bin 包含假命令的临时目录
+ * @param timeout 运行超时毫秒数
+ * @param stopWhen 可选的提前终止判据
+ * @returns 代理运行结果
+ */
 async function runFake(
     bin: string,
     timeout: number,
@@ -139,6 +163,10 @@ async function runFake(
     }
 }
 
+/**
+ * 运行会在超时前输出错误结果的假命令
+ * @returns 代理运行结果
+ */
 async function runTimeoutResult(): ReturnType<typeof runSkill> {
     const bin = fakeTimeoutResultClaudeDir();
     const cwd = mkdtempSync(join(tmpdir(), "parax-timeout-result-cwd-"));
@@ -157,6 +185,11 @@ async function runTimeoutResult(): ReturnType<typeof runSkill> {
     }
 }
 
+/**
+ * 运行按阶段输出事件的假命令
+ * @param stopWhen 可选的提前终止判据
+ * @returns 代理运行结果
+ */
 async function run(stopWhen?: (visible: string) => boolean): ReturnType<typeof runSkill> {
     const bin = fakeClaudeDir();
     const cwd = mkdtempSync(join(tmpdir(), "parax-early-stop-cwd-"));
@@ -176,18 +209,16 @@ async function run(stopWhen?: (visible: string) => boolean): ReturnType<typeof r
     }
 }
 
-describe("runSkill 拿到要观察的证据就收工", () => {
-    test("看到终局标记立即终止，不等后面那 30 秒", async () => {
+describe("runSkill early termination", () => {
+    test("stops after observing the terminal marker", async () => {
         const started = Date.now();
         const result = await run((visible) => visible.includes("**Phase 3 complete.**"));
         const elapsed = Date.now() - started;
 
-        expect(result.exitReason, "提前收工必须与超时区分开 —— 两者结论相反")
+        expect(result.exitReason, "Early termination was classified incorrectly")
             .toBe("stopped_early");
-        expect(result.usageReported, "没有 result 行时不得把零当成实际用量").toBe(false);
-        expect(elapsed, `等满了假进程那 30 秒（${elapsed}ms），提前收工没生效`)
-            .toBeLessThan(15_000);
-        // 三行标记都收到了：收工发生在证据到手之后，不是之前。
+        expect(result.usageReported, "Missing usage was reported as actual zero usage").toBe(false);
+        expect(elapsed, `The fake process ran too long: ${elapsed}ms`).toBeLessThan(15_000);
         expect(result.output === "" || typeof result.output === "string").toBe(true);
         const texts = result.transcript.flatMap((event) => {
             const message = event["message"] as {content?: unknown[]} | undefined;
@@ -196,19 +227,20 @@ describe("runSkill 拿到要观察的证据就收工", () => {
                 return block.type === "text" && block.text ? [block.text] : [];
             });
         });
-        expect(texts, "收工时把已到手的转录丢掉了").toEqual([
+        expect(texts, "Early termination discarded received transcript events").toEqual([
             "**Phase 1 complete.** first",
             "**Phase 2 complete.** second",
             "**Phase 3 complete.** third",
         ]);
     }, 60_000);
 
-    test("判据一直不成立时，行为与从前一致（走超时，不是提前收工）", async () => {
+    test("times out when the early-stop predicate never matches", async () => {
         const result = await run((visible) => visible.includes("this text never appears"));
-        expect(result.exitReason, "没命中判据却报成了提前收工").toBe("timeout");
+        expect(result.exitReason, "An unmatched predicate was classified as early termination")
+            .toBe("timeout");
     }, 60_000);
 
-    test("工具证据必须等到匹配的 tool_result 成功后才收工", async () => {
+    test("waits for a matching successful tool result", async () => {
         const result = await runFake(
             fakeToolResultClaudeDir(),
             2_000,
@@ -216,7 +248,7 @@ describe("runSkill 拿到要观察的证据就收工", () => {
                 call.toolUseId === "tool-1" && call.resultStatus === "success"
             ),
         );
-        expect(result.exitReason, "只看见 tool_use、没把 tool_result 更新进实时判据")
+        expect(result.exitReason, "The live predicate missed the matching tool result")
             .toBe("stopped_early");
         expect(result.toolCalls).toContainEqual({
             tool: "Read",
@@ -227,15 +259,17 @@ describe("runSkill 拿到要观察的证据就收工", () => {
         });
     }, 10_000);
 
-    test("提前收工仍保留同一 stdout chunk 里已经到达的完整行", async () => {
+    test("retains complete lines already received in the triggering chunk", async () => {
         const result = await runFake(
             fakeSameChunkClaudeDir(),
             5_000,
             (visible) => visible.includes("SAME_CHUNK_TRIGGER"),
         );
         expect(result.exitReason).toBe("stopped_early");
-        expect(result.transcript.some((event) => event["type"] === "result"),
-            "触发标记后的完整 result 行已经在同一 chunk 到达，却被 break 丢了").toBe(true);
+        expect(
+            result.transcript.some((event) => event["type"] === "result"),
+            "A complete result line in the triggering chunk was discarded",
+        ).toBe(true);
         expect(result.output).toBe("COMPLETE_METADATA");
         expect(result.costUsd).toBe(0.125);
         expect(result.turnsUsed).toBe(3);
@@ -243,18 +277,21 @@ describe("runSkill 拿到要观察的证据就收工", () => {
         expect(result.model).toBe("fixture-response-model");
     }, 10_000);
 
-    test("超时前收到错误结果，也不能覆盖 timeout 归因", async () => {
+    test("preserves timeout attribution after receiving an error result", async () => {
         const result = await runTimeoutResult();
-        expect(result.transcript.some((event) =>
-            event["type"] === "result" && event["subtype"] === "error_during_execution"
-        ), "合成 error_during_execution 没进转录，这条回归可以不测目标也绿").toBe(true);
-        expect(result.exitReason, "硬上限被已收到的错误结果伪装成普通执行错误")
+        expect(
+            result.transcript.some((event) =>
+                event["type"] === "result" && event["subtype"] === "error_during_execution"
+            ),
+            "The synthetic error result did not reach the transcript",
+        ).toBe(true);
+        expect(result.exitReason, "The hard timeout was masked by an earlier error result")
             .toBe("timeout");
-        expect(result.model, "没有 assistant 返回却拿请求参数冒充实际模型")
+        expect(result.model, "The requested model was reported as the response model")
             .toBe("unknown");
     }, 10_000);
 
-    test("不传判据的调用一字不变（既有 26 个调用方不受影响）", async () => {
+    test("preserves timeout behavior when no predicate is supplied", async () => {
         const result = await run();
         expect(result.exitReason).toBe("timeout");
     }, 60_000);

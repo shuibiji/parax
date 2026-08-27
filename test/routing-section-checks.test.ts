@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证生成的 Skill 路由段覆盖生产工作流
+ */
 import {describe, expect, test} from "bun:test";
 import {join} from "node:path";
 import {readGeneratedRoutingSection} from "./helpers/routing-section.ts";

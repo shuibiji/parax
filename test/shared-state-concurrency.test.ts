@@ -1,5 +1,5 @@
 /**
- * @fileoverview 共享状态的真实多进程写入必须按目标文件串行化。
+ * @fileoverview 验证共享状态的多进程写入按目标文件串行化
  *
  * Tier: gate. Cost: free. Method: isolated HOME/PARAX_STATE_ROOT/CLAUDE_CONFIG_DIR,
  * real CLI subprocesses, and a live owner lock that old unlocked writers ignore.
@@ -40,6 +40,10 @@ interface RunResult {
   stderr: string;
 }
 
+/**
+ * 构造子进程隔离环境
+ * @returns 环境变量
+ */
 function childEnv(): Record<string, string> {
   return {
     ...process.env,
@@ -49,6 +53,12 @@ function childEnv(): Record<string, string> {
   } as Record<string, string>;
 }
 
+/**
+ * 启动测试 CLI
+ * @param source CLI 源文件
+ * @param args 命令参数
+ * @returns 子进程
+ */
 function spawnCli(source: string, args: readonly string[]): ReturnType<typeof Bun.spawn> {
   return Bun.spawn([process.execPath, source, ...args], {
     cwd: sandbox,
@@ -58,6 +68,11 @@ function spawnCli(source: string, args: readonly string[]): ReturnType<typeof Bu
   });
 }
 
+/**
+ * 收集子进程结果
+ * @param proc 子进程
+ * @returns 命令结果
+ */
 async function finish(proc: ReturnType<typeof Bun.spawn>): Promise<RunResult> {
   const [exitCode, stdout, stderr] = await Promise.all([
     proc.exited,
@@ -67,12 +82,22 @@ async function finish(proc: ReturnType<typeof Bun.spawn>): Promise<RunResult> {
   return {exitCode, stdout, stderr};
 }
 
+/**
+ * 创建子进程退出观察器
+ * @param proc 子进程
+ * @returns 退出状态读取函数
+ */
 function watchExit(proc: ReturnType<typeof Bun.spawn>): () => boolean {
   let finished = false;
   void proc.exited.then(() => { finished = true; });
   return () => finished;
 }
 
+/**
+ * 创建并持有活动锁
+ * @param target 受保护文件
+ * @returns 释放锁的函数
+ */
 function holdLiveLock(target: string): () => void {
   const lockDir = `${target}.lock`;
   mkdirSync(lockDir, {recursive: true});
@@ -83,10 +108,20 @@ function holdLiveLock(target: string): () => void {
   return () => rmSync(lockDir, {recursive: true, force: true});
 }
 
+/**
+ * 定位项目状态文件
+ * @param name 文件名
+ * @returns 状态文件路径
+ */
 function projectFile(name: string): string {
   return join(stateRoot, "projects", slug, name);
 }
 
+/**
+ * 等待条件成立
+ * @param predicate 条件函数
+ * @param timeoutMs 超时毫秒数
+ */
 async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!predicate()) {

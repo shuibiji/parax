@@ -1,6 +1,7 @@
-// 层级 gate，成本 free，方法为注入选择结果和捕获子进程输出
 /**
- * @fileoverview 验证安装方案、宿主感知能力选择和命令输出收集
+ * @fileoverview 验证安装方案、宿主能力选择和命令输出收集
+ *
+ * Tier: gate. Cost: free. Method: injected prompt answers and captured subprocess output.
  */
 
 import {describe, expect, test} from "bun:test";
@@ -33,24 +34,48 @@ function promptApi(
 ): PromptApi {
     const queue = [...answers];
     return {
+        /**
+         * 返回下一项单选结果
+         * @param options 单选配置
+         */
         async select(options) {
             seenSelect.push(options);
             return queue.shift();
         },
+        /**
+         * 返回下一项多选结果
+         * @param options 多选配置
+         */
         async multiselect(options) {
             seenMultiselect.push(options);
             return queue.shift();
         },
+        /**
+         * 返回下一项确认结果
+         */
         async confirm() {
             return queue.shift();
         },
+        /**
+         * 返回下一项文本结果
+         */
         async text() {
             return queue.shift();
         },
+        /**
+         * 忽略测试提示说明
+         */
         note() {},
+        /**
+         * 判断结果是否表示取消
+         * @returns 始终为 false
+         */
         isCancel() {
             return false;
         },
+        /**
+         * 拒绝意外的取消流程
+         */
         cancel() {
             throw new Error("cancellation is not expected");
         },
@@ -82,15 +107,46 @@ describe("Setup profile prompts", () => {
         expect(seen[0]?.options.map(({value}) => value)).toEqual(["codex", "codegraph"]);
     });
 
-    test("does not repeat Codex as an add-on for a Codex host", async () => {
+    test("shows required Codex with its installed version for both hosts", async () => {
         const seen: MultiselectOptions[] = [];
+        const state = {
+            browserAvailable: true,
+            codexAvailable: true,
+            codexVersion: "codex-cli 0.149.0",
+            codegraphAvailable: false,
+        };
         await promptForSetupCapabilities(
             ["claude", "codex"],
             "default",
-            {browserAvailable: true, codexAvailable: true, codegraphAvailable: false},
+            state,
             promptApi([[]], [], seen),
         );
-        expect(seen[0]?.options.map(({value}) => value)).toEqual(["codegraph"]);
+        const codex = seen[0]?.options.find(({value}) => value === "codex");
+        expect(codex).toMatchObject({disabled: true});
+        expect(codex?.hint).toContain("codex-cli 0.149.0");
+        expect(codex?.hint).toContain("installed");
+        expect(codex?.hint).toContain("recommended");
+        expect(seen[0]?.initialValues).toContain("codex");
+    });
+
+    test("preselects installed optional add-ons without treating an unchecked item as removal", async () => {
+        const seen: MultiselectOptions[] = [];
+        const result = await promptForSetupCapabilities(
+            ["claude"],
+            "default",
+            {
+                browserAvailable: true,
+                codexAvailable: true,
+                codexVersion: "codex-cli 0.149.0",
+                codegraphAvailable: true,
+                codegraphVersion: "codegraph 1.2.3",
+            },
+            promptApi([["codegraph"]], [], seen),
+        );
+        expect(result).toEqual(["codegraph"]);
+        expect(seen[0]?.initialValues).toEqual(["codex", "codegraph"]);
+        const codex = seen[0]?.options.find(({value}) => value === "codex");
+        expect(codex?.hint).toContain("leave installed");
     });
 
     test("locks host-required Codex in Custom and preselects available optional capabilities", async () => {
@@ -102,7 +158,7 @@ describe("Setup profile prompts", () => {
             promptApi([["browser", "codegraph"]], [], seen),
         );
         expect(result).toEqual(["browser", "codegraph"]);
-        expect(seen[0]?.initialValues).toEqual(["browser", "codegraph"]);
+        expect(seen[0]?.initialValues).toEqual(["browser", "codex", "codegraph"]);
         expect(seen[0]?.options).toContainEqual(expect.objectContaining({
             value: "codex",
             disabled: true,
@@ -112,6 +168,9 @@ describe("Setup profile prompts", () => {
     test("returns unconfirmed Config changes for the merged Custom preview", async () => {
         let confirmations = 0;
         const api = promptApi([["update_check"], "false"]);
+        /**
+         * 记录意外的确认提示
+         */
         api.confirm = async () => {
             confirmations++;
             return true;
@@ -140,7 +199,14 @@ describe("Setup profile prompts", () => {
         const notes: string[] = [];
         let confirmations = 0;
         const api = promptApi([true]);
+        /**
+         * 记录合并后的预览
+         * @param message 预览正文
+         */
         api.note = (message) => notes.push(message);
+        /**
+         * 记录确认提示
+         */
         api.confirm = async () => {
             confirmations++;
             return true;

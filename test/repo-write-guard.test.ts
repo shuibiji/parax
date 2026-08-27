@@ -1,5 +1,5 @@
-/*
- * @fileoverview Fixture cwd values must fail closed instead of falling back to this repository.
+/**
+ * @fileoverview 验证测试夹具不会回退到真实仓库执行写操作
  *
  * Tier: gate · Cost: free · Method: static guard + guard mutation + real subprocess.
  */
@@ -11,6 +11,11 @@ import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
+/**
+ * 在真实仓库执行只读 Git 查询
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(...args: string[]): string {
     const result = spawnSync("git", args, {cwd: ROOT, encoding: "utf8", timeout: 10_000});
     if (result.status !== 0) {
@@ -19,6 +24,11 @@ function git(...args: string[]): string {
     return (result.stdout ?? "").trim();
 }
 
+/**
+ * 查找作为 cwd 使用的空字符串变量
+ * @param source 测试源码
+ * @returns 变量及使用次数
+ */
 export function emptyCwdVariables(source: string): string[] {
     const found: string[] = [];
     for (const match of source.matchAll(/let\s+(\w+)\s*(?::\s*string\s*)?=\s*(?:""|'')\s*;/g)) {
@@ -31,8 +41,16 @@ export function emptyCwdVariables(source: string): string[] {
     return found;
 }
 
+/**
+ * 递归列出测试源码
+ * @returns 测试文件路径
+ */
 function testFiles(): string[] {
     const files: string[] = [];
+    /**
+     * 遍历测试目录
+     * @param dir 当前目录
+     */
     const walk = (dir: string): void => {
         for (const entry of readdirSync(dir, {withFileTypes: true})) {
             const path = join(dir, entry.name);
@@ -47,6 +65,10 @@ function testFiles(): string[] {
     return files.sort();
 }
 
+/**
+ * 读取真实仓库的关键 Git 状态
+ * @returns 提交、分支引用和工作树状态
+ */
 function repositoryState(): {head: string; refs: string; status: string} {
     return {
         head: git("rev-parse", "HEAD"),

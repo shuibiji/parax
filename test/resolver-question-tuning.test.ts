@@ -1,13 +1,8 @@
 /**
- * @fileoverview 提问调优段落的宿主分发,以及哪些技能整个不发给 codex。
+ * @fileoverview 验证提问调优的宿主分发和 Codex 安全 Skill 接线
  *
- * 两件事共用同一条判据:**宿主接线后还剩什么**。
- * - plan-tune 底下是命令行(bin/parax-question-preference.ts、bin/parax-question-log.ts),
- *   Codex 没有这组提问钩子时仍能执行，只是必须由模型显式运行。
- * - careful 依赖 Claude 的软确认，freeze / unfreeze 依赖能够阻止文件编辑的钩子；
- *   Codex 当前没有可执行的等价保证，所以这三个 Skill 都不能发。
- *
- * Tier: gate. Cost: free. Method: 直接调生成器 + 按真实渲染链核产物 + 抽事件编号命令真跑。
+ * Tier: gate. Cost: free. Method: invoke the resolver, render host products,
+ * and execute the generated event-id command.
  */
 import {describe, test, expect} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -15,14 +10,28 @@ import {join} from "node:path";
 import {genQuestionTuning} from "../scripts/resolvers/preamble/gen-question-tuning.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites, rewriteCrossSkillPaths} from "../scripts/host-docs.ts";
-import {getHostConfig} from "../hosts/index.ts";
+import {getHostConfig} from "../hosts";
 
 const ROOT = join(import.meta.dir, "..");
 const BIN = "${PARAX_ROOT}/bin/";
+/**
+ * 生成 Claude 宿主的提问调优内容
+ * @returns 提问调优内容
+ */
 const claude = (): string => genQuestionTuning("plan-tune", BIN, "claude");
+
+/**
+ * 生成 Codex 宿主的提问调优内容
+ * @returns 提问调优内容
+ */
 const codex = (): string => genQuestionTuning("plan-tune", BIN, "codex");
-/** 散文断言前压平换行:整段是折行排版的,逐字串会被行尾切开。 */
-const flat = (s: string): string => s.replace(/\s+/g, " ");
+
+/**
+ * 压平散文换行以便断言
+ * @param text 原始散文
+ * @returns 压平后的散文
+ */
+const flat = (text: string): string => text.replace(/\s+/g, " ");
 
 /**
  * 两个宿主都必须有的**真实命令**。codex 上没有钩子,这几条就是全部执法手段;
@@ -47,36 +56,36 @@ const HOOK_ONLY = [
     "do NOT log answered questions yourself",
 ];
 
-describe("提问调优段落按宿主分发", () => {
-    test("claude 版:真命令与钩子指令都在", () => {
+describe("question tuning host distribution", () => {
+    test("Claude output keeps real commands and Hook instructions", () => {
         const out = claude();
         for (const phrase of [...REAL_COMMANDS, ...HOOK_ONLY]) {
-            expect(out, `claude 版缺少 ${phrase}`).toContain(phrase);
+            expect(out, `Claude output is missing ${phrase}`).toContain(phrase);
         }
     });
 
-    test("codex 版:真命令一条不少", () => {
-        // 没有钩子兜底,模型不跑这几条就等于整个功能不存在。
+    test("Codex output keeps every real command", () => {
+        // 没有 Hook 兜底时，模型必须显式运行这些命令
         const out = codex();
         for (const phrase of REAL_COMMANDS) {
-            expect(out, `codex 版缺少 ${phrase}`).toContain(phrase);
+            expect(out, `Codex output is missing ${phrase}`).toContain(phrase);
         }
     });
 
-    test("codex 版剥掉所有依赖钩子的指令", () => {
+    test("Codex output removes Hook-dependent instructions", () => {
         const out = codex();
         for (const phrase of HOOK_ONLY) {
-            expect(out, `codex 版仍留着 ${phrase}`).not.toContain(phrase);
+            expect(out, `Codex output still contains ${phrase}`).not.toContain(phrase);
         }
     });
 
-    test("codex 版明说没有提问钩子、命令得自己跑", () => {
+    test("Codex output states that question commands run explicitly", () => {
         const out = flat(codex());
         expect(out).toContain("no Question Tuning hooks on this host");
-        expect(out, "没写明命令要模型自己跑").toContain("run them yourself");
+        expect(out, "The explicit command requirement is missing").toContain("run them yourself");
     });
 
-    test("codex 版不承诺自动回填,但保留补录所需的稳定编号", () => {
+    test("Codex output keeps stable ids without promising automatic backfill", () => {
         const out = codex();
         expect(out).not.toContain("session transcript is imported");
         expect(out).toContain("<parax-qid:{question_id}>");
@@ -84,7 +93,7 @@ describe("提问调优段落按宿主分发", () => {
         expect(out).toContain("not automatic");
     });
 
-    test("codex 版为每次真实提问生成独立事件编号并交给直记和补录共用", () => {
+    test("Codex output shares one event id across direct and imported records", () => {
         const out = codex();
         expect(out).toContain("<parax-qevent:{question_event_id}>");
         expect(out).toContain('"question_event_id":"<same event id>"');
@@ -92,9 +101,9 @@ describe("提问调优段落按宿主分发", () => {
         expect(claude()).not.toContain("parax-qevent");
     });
 
-    test("codex 版写出的事件编号生成命令能真实产出 UUID", () => {
+    test("the generated event-id command produces a UUID", () => {
         const command = codex().split("\n").find((line) => line.includes("crypto.randomUUID()"));
-        expect(command, "codex 版没有事件编号生成命令").toBeDefined();
+        expect(command, "The Codex event-id command is missing").toBeDefined();
         const result = Bun.spawnSync(["bash", "-c", command!], {
             cwd: ROOT,
             stdout: "pipe",
@@ -106,30 +115,30 @@ describe("提问调优段落按宿主分发", () => {
         );
     });
 
-    test("未指定宿主时按 claude 处理", () => {
+    test("an unspecified host defaults to Claude", () => {
         expect(genQuestionTuning("plan-tune", BIN)).toBe(claude());
     });
 });
 
-describe("哪些技能整个不发给 codex", () => {
+describe("Codex Skill exclusions", () => {
     const skipped = getHostConfig("codex").generation?.skipSkills ?? [];
 
-    test("plan-tune 必须发 —— 它靠命令行干活,codex 跑得动", () => {
-        expect(skipped, "plan-tune 又被排除了").not.toContain("plan-tune");
+    test("plan-tune ships because Codex can run its commands", () => {
+        expect(skipped, "plan-tune was unexpectedly excluded").not.toContain("plan-tune");
     });
 
-    test("careful / freeze / unfreeze 必须继续跳过", () => {
+    test("careful freeze and unfreeze ship with the Codex safety Hooks", () => {
         for (const skill of ["careful", "freeze", "unfreeze"]) {
-            expect(skipped, `${skill} 被错误地发给 Codex`).toContain(skill);
+            expect(skipped, `${skill} was omitted from Codex`).not.toContain(skill);
         }
     });
 
-    test("codex 这个壳继续跳过 —— 装进 codex 就成了自己调自己", () => {
+    test("codex stays excluded to prevent recursive self-invocation", () => {
         expect(skipped).toContain("codex");
     });
 });
 
-describe("codex 宿主的真实产物", () => {
+describe("generated Codex host products", () => {
     // 只验生成器不够:它经 preamble 注入,而 preamble 是否注入、技能是否被整个跳过,
     // 都决定这段最终有没有进产物。要按真实渲染链核。
     const codexHost = getHostConfig("codex");
@@ -138,8 +147,8 @@ describe("codex 宿主的真实产物", () => {
         .filter((rel) => !skipped.has(rel.split("/")[1]!));
 
     /**
-     * codex 版里实际带这一段的技能产物。三步与 gen-skill-docs.ts:184-186 同序:
-     * 渲染 → 跨技能路径改写 → 宿主路径改写。少最后一步,断言看到的就不是落盘的那份。
+     * 渲染包含提问调优段的 Codex Skill
+     * @returns Skill 名称和正文
      */
     function withSection(): Array<{skill: string; body: string}> {
         const out: Array<{skill: string; body: string}> = [];
@@ -155,57 +164,57 @@ describe("codex 宿主的真实产物", () => {
         return out;
     }
 
-    test("有技能真的带上了这一段——防改了生成器而产物里一行都没有", () => {
+    test("at least one generated Skill contains question tuning", () => {
         expect(withSection().length).toBeGreaterThan(0);
     });
 
-    test("plan-tune 自己也进了 codex 产物 —— 否则偏好设了没有界面去看", () => {
+    test("plan-tune is included in generated Codex products", () => {
         expect(templates.map((rel) => rel.split("/")[1]!)).toContain("plan-tune");
     });
 
-    test("带这一段的产物都有真命令,且不留依赖钩子的指令", () => {
+    test("generated products keep commands and remove Hook-only instructions", () => {
         for (const {skill, body} of withSection()) {
             for (const phrase of REAL_COMMANDS) {
-                expect(body, `${skill} 缺少 ${phrase}`).toContain(phrase);
+                expect(body, `${skill} is missing ${phrase}`).toContain(phrase);
             }
             for (const phrase of HOOK_ONLY) {
-                expect(body, `${skill} 仍留着 ${phrase}`).not.toContain(phrase);
+                expect(body, `${skill} still contains ${phrase}`).not.toContain(phrase);
             }
         }
     });
 
-    test("产物里的命令路径经宿主改写,不留裸 ${PARAX_ROOT}", () => {
+    test("generated command paths use the Codex runtime root", () => {
         // 命令写错路径 = 每次调用都失败,而失败是静默的(|| true),功能悄悄归零。
         for (const {skill, body} of withSection()) {
             const line = body.split("\n").find((l) => l.includes("parax-question-preference.ts --check"));
-            expect(line, `${skill} 找不到 --check 那一行`).toBeDefined();
-            expect(line!, `${skill} 的命令路径没被宿主改写`).toContain("PARAX_ROOT:-$HOME/.codex/skills/parax");
+            expect(line, `${skill} is missing the --check command`).toBeDefined();
+            expect(line!, `${skill} did not rewrite the command path`).toContain("PARAX_ROOT:-$HOME/.codex/parax");
         }
     });
 });
 
-describe("claude 版的四条硬约束", () => {
+describe("Claude question-tuning constraints", () => {
     const flat = genQuestionTuning("review", "${PARAX_ROOT}/bin/", "claude")
         .replace(/\s+/g, " ");
 
-    test("钩子是已答问题日志的唯一写入方", () => {
+    test("the Hook is the only writer for answered-question logs", () => {
         // 日志去重按 (source, tool_use_id) 判，模型自己再写一条会带上不同的 source，
         // 两条都落盘，统计翻倍。这条只对装了钩子的宿主成立。
-        expect(flat, "没写「不许自己记已答问题」")
+        expect(flat, "missing the prohibition on duplicate answered-question logs")
             .toContain("do NOT log answered questions yourself");
-        expect(flat, "没说清为什么 —— 少了理由，下一个人会以为这是漏写")
+        expect(flat, "missing the reason for single-writer logging")
             .toContain("the hook is the single writer for asked questions");
     });
 
-    test("AUTO_DECIDE 跳过工具调用时，模型要自己补一条 auto-decided 记录", () => {
+    test("AUTO_DECIDE records auto-decided outcomes when no Hook runs", () => {
         // 这一支工具压根没被调用，没有钩子会触发。不补的话，被自动答掉的问题
         // 在统计里完全不存在 —— 而那正是最该被看见的一类。
-        expect(flat, "没写自动决定这一支要自己补日志")
+        expect(flat, "missing the explicit auto-decision logging rule")
             .toContain("no hook fires — log the auto-decision yourself");
-        expect(flat, "补的记录没标 source:auto-decided").toContain('"source":"auto-decided"');
+        expect(flat, "auto-decision record is missing source:auto-decided").toContain('"source":"auto-decided"');
     });
 
-    test("注册问题日志使用注册表键，不使用界面字母", () => {
+    test("registered logs use registry keys instead of display letters", () => {
         const outputs = [
             genQuestionTuning("plan", BIN, "claude"),
             genQuestionTuning("plan", BIN, "codex"),
@@ -220,20 +229,20 @@ describe("claude 版的四条硬约束", () => {
         }
     });
 
-    test("--check 必须带问题摘要，喂给单向闸分类器", () => {
+    test("--check includes the question summary for the classifier", () => {
         // 注册表里没有的 id 靠这句摘要做关键词单向判定，挡住「撤不回的问题被自动答掉」。
         // 少了摘要，那道闸对所有临时 id 静默失效。
-        expect(flat, "--check 没要求带摘要")
+        expect(flat, "--check does not require a summary")
             .toContain('--check "<question_id>" "<one-line question summary>"');
-        expect(flat, "没说清摘要是干什么用的")
+        expect(flat, "missing the summary classifier explanation")
             .toContain("it feeds the keyword one-way classifier, which blocks auto-decide on destructive questions");
     });
 
-    test("临时 id 的字符集与长度写死，两个宿主都要", () => {
+    test("temporary ids have stable characters and length on both hosts", () => {
         // 不写死的话，同一道题在不同会话里会拿到形状不同的 id，
         // 偏好是按 id 存的，存了也永远命不中。
-        expect(flat, "临时 id 没有字符集/长度约束").toContain("kebab-case ASCII, ≤64 chars");
+        expect(flat, "temporary ids lack character or length constraints").toContain("kebab-case ASCII, ≤64 chars");
         // codex 侧的 id 完全由模型自己产，更容易漂。
-        expect(codex(), "codex 版没有临时 id 约束").toContain("kebab-case ASCII, ≤64 chars");
+        expect(codex(), "Codex output lacks temporary-id constraints").toContain("kebab-case ASCII, ≤64 chars");
     });
 });

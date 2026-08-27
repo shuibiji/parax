@@ -1,8 +1,7 @@
 /**
- * @fileoverview 付费校验无 UI Autoplan 的固定阶段、设计跳过分支与最终批准闸按串行顺序运行。
+ * @fileoverview 付费验证无 UI Autoplan 的固定阶段和最终批准顺序
  *
- * 层级：periodic · 成本：付费 · 方法：观察一次真实 Agent SDK 运行的机器可读完成标记，
- * 再检查生产台账记录和持续存在的计划。
+ * Tier: periodic. Cost: paid. Method: real Agent SDK markers, production ledger, and persistent Plan.
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
@@ -28,11 +27,17 @@ import {
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
+/**
+ * 执行夹具仓库中的 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     return (spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000}).stdout ?? "").trim();
 }
 
-describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
+describeE2E("Autoplan phase order with a real agent", () => {
     test("no-UI Autoplan completes Phases 0 through 4 without design side effects", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
@@ -88,6 +93,11 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
 
             const markers = phaseMarkerObserver();
             const result = await runSkill({
+                /**
+                 * 在第四阶段完成后终止
+                 * @param visible 可见输出
+                 * @returns 是否应终止
+                 */
                 stopWhen: (visible) => {
                     markers.see(visible);
                     return markers.seen(4);
@@ -152,6 +162,11 @@ describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
                 `exit lacked Phase 4 evidence: ${result.exitReason}`).toBe(true);
             expect(extractParaxCommands(result)).toContain("parax-plan-locate");
 
+            /**
+             * 读取阶段标记时间
+             * @param phase 阶段编号
+             * @returns 标记时间
+             */
             const at = (phase: number): number | undefined =>
                 markers.hits.find((hit) => hit.phase === phase)?.ts;
             for (const phase of [0, 1, 2, 3, 4]) {

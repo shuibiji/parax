@@ -1,5 +1,5 @@
 /**
- * @fileoverview Review target reads preserve branch scope and surface command failures.
+ * @fileoverview 验证 Review 差异读取保留分支范围并显式报告命令失败
  *
  * Tier: gate · Cost: free · Method: extract and execute production Bash in an isolated repo.
  */
@@ -15,6 +15,11 @@ const GENERATED = join(ROOT, "skills", "review", "SKILL.md");
 const REAL_GIT = spawnSync("sh", ["-c", "command -v git"], {encoding: "utf8"}).stdout.trim();
 const dirs: string[] = [];
 
+/**
+ * 提取 Review 的生产差异读取脚本
+ * @param text Skill 正文
+ * @returns Bash 脚本
+ */
 function reviewDiffBlock(text: string): string {
     const step = text.indexOf("## Step 1 — Assemble what to review");
     const label = text.indexOf("- **The change**", step);
@@ -25,11 +30,19 @@ function reviewDiffBlock(text: string): string {
     return match![1]!.replaceAll("<base>", "main");
 }
 
+/**
+ * 创建带分支差异和工作树文件的仓库夹具
+ * @returns 夹具路径
+ */
 function fixture(): {root: string; home: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-review-diff-read-"));
     dirs.push(root);
     const home = join(root, "home");
     mkdirSync(home);
+    /**
+     * 执行夹具 Git 命令
+     * @param args Git 参数
+     */
     const git = (...args: string[]) => {
         const result = spawnSync(REAL_GIT, args, {cwd: root, encoding: "utf8", timeout: 10_000});
         expect(result.status, result.stderr).toBe(0);
@@ -48,6 +61,12 @@ function fixture(): {root: string; home: string} {
     return {root, home};
 }
 
+/**
+ * 创建按指定阶段失败的 Git 命令桩
+ * @param fx 夹具路径
+ * @param mode 失败阶段
+ * @returns 环境变量和调用记录路径
+ */
 function fakeGit(
     fx: {root: string; home: string},
     mode: "merge-base-fail" | "diff-fail",
@@ -74,6 +93,13 @@ exec "$PARAX_REAL_GIT" "$@"
     };
 }
 
+/**
+ * 在夹具仓库执行差异读取脚本
+ * @param fx 夹具路径
+ * @param block Bash 脚本
+ * @param extraEnv 附加环境变量
+ * @returns 子进程结果
+ */
 function runBlock(
     fx: {root: string; home: string},
     block: string,
@@ -89,7 +115,9 @@ function runBlock(
 }
 
 afterAll(() => {
-    for (const dir of dirs) rmSync(dir, {recursive: true, force: true});
+    for (const dir of dirs) {
+        rmSync(dir, {recursive: true, force: true});
+    }
 });
 
 describe("review effective diff read failures", () => {
