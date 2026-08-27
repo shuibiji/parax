@@ -60,7 +60,7 @@ function runGenerator(root: string, host: string, dryRun = false): RunResult {
 function sandbox(): string {
     const root = mkdtempSync(join(tmpdir(), "parax-skillcheck-"));
     sandboxes.push(root);
-    for (const dir of ["scripts", "hosts", "skills", "model-overlays", "bin"]) {
+    for (const dir of ["scripts", "hosts", "skills", "model-overlays", "bin", "lib"]) {
         cpSync(join(ROOT, dir), join(root, dir), {recursive: true});
     }
     mkdirSync(join(root, "home"));

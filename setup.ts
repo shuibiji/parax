@@ -1,6 +1,7 @@
 /**
  * @fileoverview 安装并修复 ParaX 宿主运行时与技能集成
  */
+import {spawnSync} from "node:child_process";
 import {
     copyFileSync,
     cpSync,
@@ -15,9 +16,8 @@ import {
     writeFileSync,
 } from "node:fs";
 import {createRequire} from "node:module";
-import {dirname, join, relative, resolve, sep} from "node:path";
 import {homedir} from "node:os";
-import {spawnSync} from "node:child_process";
+import {dirname, join, relative, resolve, sep} from "node:path";
 import {withFileLock, writeFileAtomic} from "./lib/file-transaction.ts";
 import {
     ensureBrowserChromiumAsync,
@@ -85,26 +85,37 @@ import {
     type SetupProfile,
 } from "./lib/setup-plan.ts";
 
+// ParaX 包根目录
 const REPO_ROOT = import.meta.dirname!;
+// 生成技能目录
 const SKILLS_DIR = join(REPO_ROOT, "skills");
 // 当前 ParaX 包版本
 const PACKAGE_VERSION = (JSON.parse(
     readFileSync(join(REPO_ROOT, "package.json"), "utf8"),
 ) as {version: string}).version;
+// Claude 宿主配置
 const CLAUDE_HOST = getHostConfig("claude");
+// Claude 持久运行时根目录
 const CLAUDE_RUNTIME_ROOT = join(homedir(), CLAUDE_HOST.globalRoot);
+// Claude Code 技能目录
 const CLAUDE_SKILLS_DIR = join(
     process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"),
     "skills",
 );
+// Claude Code 插件链接
 const CLAUDE_PLUGIN_ROOT = join(CLAUDE_SKILLS_DIR, "parax");
+// Claude 插件规范源目录
 const CLAUDE_CANONICAL_PLUGIN_ROOT = join(CLAUDE_RUNTIME_ROOT, "claude-plugin");
+// Claude Code 设置文件
 const CLAUDE_SETTINGS = join(
     process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"),
     "settings.json",
 );
+// 旧版 Hook 所有权标记
 const HOOK_SOURCE = "parax-npm-setup";
+// 仅在构建阶段需要的依赖
 const BUILD_ONLY_RUNTIME_DEPENDENCIES = new Set(["@chenglou/pretext"]);
+// Setup 命令帮助文本
 const SETUP_USAGE = [
     "Usage: parax setup [--host claude|codex|both|auto] [--default|--custom] [--with <capabilities>] [--quiet]",
     "       parax setup --repair [--quiet]",
@@ -130,17 +141,23 @@ function runtimeInstallation(): RuntimeInstallation {
             throw new Error("PARAX_INSTALL_MODE must be 'global' or 'npx' for an npm installation");
         }
         const cache = process.env["npm_config_cache"];
-        const relativeToNpx = cache
-            ? relative(join(resolve(cache), "_npx"), resolve(REPO_ROOT))
-            : "..";
+        let relativeToNpx = "..";
+        if (cache) {
+            relativeToNpx = relative(join(resolve(cache), "_npx"), resolve(REPO_ROOT));
+        }
         const fromNpxCache = relativeToNpx !== ""
             && relativeToNpx !== ".."
             && !relativeToNpx.startsWith(`..${sep}`);
-        const mode = declaredMode === "npx"
-            || (declaredMode === undefined
-                && (fromNpxCache || process.env["npm_command"] === "exec"))
-            ? "npx"
-            : "global";
+        let mode: "global" | "npx" = "global";
+        if (
+            declaredMode === "npx"
+            || (
+                declaredMode === undefined
+                && (fromNpxCache || process.env["npm_command"] === "exec")
+            )
+        ) {
+            mode = "npx";
+        }
         return {method: "npm", mode};
     }
     if (method !== "git") {
@@ -172,23 +189,28 @@ function codexPluginIdentity(host: HostConfig): CodexPluginIdentity {
     };
 }
 
+// Claude Hook 命令
 interface HookCommand {
     type: string;
     command: string;
     timeout?: number;
 }
+// Claude Hook 事件条目
 interface HookEntry {
     _parax_source?: string;
     matcher?: string;
     hooks?: HookCommand[];
     [key: string]: unknown;
 }
+// Claude 设置中参与迁移的字段
 interface ClaudeSettings {
     hooks?: Record<string, HookEntry[]>;
     [key: string]: unknown;
 }
 
+// 是否隐藏非交互进度
 let QUIET = false;
+// 是否由交互界面接管进度输出
 let TUI_ACTIVE = false;
 
 /**
@@ -210,7 +232,9 @@ function linkForce(src: string, dst: string): void {
     mkdirSync(dirname(dst), {recursive: true});
     try {
         rmSync(dst, {recursive: true, force: true});
-    } catch { /* 不存在即略过 */ }
+    } catch {
+        // 目标不存在时直接创建链接
+    }
     symlinkSync(src, dst, process.platform === "win32" ? "junction" : undefined);
 }
 
@@ -282,8 +306,12 @@ function copyRuntimeDependencies(targetRoot: string): void {
         try {
             packageJson = item.requester.resolve(`${item.name}/package.json`);
         } catch (error) {
-            if (item.optional) continue;
-            throw new Error(`cannot resolve runtime dependency ${item.name}: ${(error as Error).message}`);
+            if (item.optional) {
+                continue;
+            }
+            throw new Error(
+                `cannot resolve runtime dependency ${item.name}: ${(error as Error).message}`,
+            );
         }
         const packageRoot = dirname(packageJson);
         const prior = copied.get(item.name);
@@ -316,7 +344,66 @@ function copyRuntimeDependencies(targetRoot: string): void {
 }
 
 /**
- * 拒绝覆盖不属于 ParaX 的宿主运行时
+ * 解析三段式发行版本
+ * @param value 待解析的版本值
+ * @returns 三段数字或空值
+ */
+function parseReleaseVersion(value: unknown): [number, number, number] | null {
+    if (typeof value !== "string" || !/^\d+\.\d+\.\d+$/.test(value)) {
+        return null;
+    }
+    const parts = value.split(".").map(Number);
+    return [parts[0]!, parts[1]!, parts[2]!];
+}
+
+/**
+ * 比较两个三段式发行版本
+ * @param left 左侧版本
+ * @param right 右侧版本
+ * @returns 左侧较新时为正数较旧时为负数相等时为零
+ */
+function compareReleaseVersions(left: string, right: string): number {
+    const leftSegments = parseReleaseVersion(left);
+    const rightSegments = parseReleaseVersion(right);
+    if (!leftSegments || !rightSegments) {
+        throw new Error("cannot compare invalid ParaX release versions");
+    }
+    for (let index = 0; index < 3; index++) {
+        if (leftSegments[index] !== rightSegments[index]) {
+            return leftSegments[index]! - rightSegments[index]!;
+        }
+    }
+    return 0;
+}
+
+/**
+ * 读取已安装运行时中可验证的版本
+ * @param host 宿主配置
+ * @returns 包清单和所有权标记中的有效版本
+ */
+function installedRuntimeVersions(host: HostConfig): string[] {
+    const root = runtimeRoot(host);
+    const versions: string[] = [];
+    for (const path of [
+        join(root, "package.json"),
+        join(root, ".parax-owned.json"),
+    ]) {
+        try {
+            const value = (
+                JSON.parse(readFileSync(path, "utf8")) as {version?: unknown}
+            ).version;
+            if (parseReleaseVersion(value)) {
+                versions.push(value as string);
+            }
+        } catch {
+            // 缺失或损坏的单个文件由现有所有权证据触发修复
+        }
+    }
+    return versions;
+}
+
+/**
+ * 拒绝覆盖不属于 ParaX 的宿主运行时或降级已安装版本
  * @param host 宿主配置
  */
 function assertRuntimeAvailable(host: HostConfig): void {
@@ -325,6 +412,18 @@ function assertRuntimeAvailable(host: HostConfig): void {
         throw new Error(
             `refusing to replace foreign ${host.name} runtime at ${root}; move it before setup`,
         );
+    }
+    if (!parseReleaseVersion(PACKAGE_VERSION)) {
+        throw new Error(`invalid ParaX source version: ${PACKAGE_VERSION}`);
+    }
+    if (isOwnedRuntime(host)) {
+        const newer = installedRuntimeVersions(host)
+            .find((version) => compareReleaseVersions(version, PACKAGE_VERSION) > 0);
+        if (newer) {
+            throw new Error(
+                `refusing to downgrade ${host.name} runtime from ${newer} to ${PACKAGE_VERSION}`,
+            );
+        }
     }
 }
 
@@ -367,11 +466,11 @@ function installableCodexSkills(host: HostConfig): Array<{name: string; external
 
 /**
  * 检查命令是否位于 PATH
- * @param cmd 命令名称
+ * @param command 命令名称
  * @returns 命令是否可用
  */
-function cliOnPath(cmd: string): boolean {
-    return Bun.which(cmd) !== null;
+function cliOnPath(command: string): boolean {
+    return Bun.which(command) !== null;
 }
 
 /**
@@ -696,11 +795,14 @@ function removeLegacyClaudeHooks(): void {
         for (const event of Object.keys(hooks)) {
             const entries = hooks[event] ?? [];
             hooks[event] = entries.filter((entry) => {
-                const owned = entry._parax_source === HOOK_SOURCE
-                    || (entry.hooks ?? []).some((hook) =>
+                const ownedByMarker = entry._parax_source === HOOK_SOURCE;
+                const ownedByCommand = (entry.hooks ?? []).some(
+                    (hook) => (
                         hook.command.includes(CLAUDE_RUNTIME_ROOT)
-                        && hook.command.includes("/hosts/claude/hooks/"),
-                    );
+                        && hook.command.includes("/hosts/claude/hooks/")
+                    ),
+                );
+                const owned = ownedByMarker || ownedByCommand;
                 changed ||= owned;
                 return !owned;
             });
@@ -721,7 +823,7 @@ function removeLegacyClaudeHooks(): void {
  */
 function installClaude(host: HostConfig): void {
     if (isOwnedRuntime(host)) {
-        // 先写 ownership marker，再覆盖可能作为所有权证据的 bin 链，避免复制中途失去证明。
+        // 先写 ownership marker，再覆盖可能作为所有权证据的 bin 链，避免复制中途失去证明
         writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
     }
     mkdirSync(CLAUDE_RUNTIME_ROOT, {recursive: true});
@@ -830,7 +932,10 @@ function installCodex(host: HostConfig): void {
         stdio: QUIET || TUI_ACTIVE ? ["ignore", "pipe", "pipe"] : "inherit",
     });
     if (build.status !== 0) {
-        const details = build.stderr?.trim() ? `\n${build.stderr.trim()}` : "";
+        let details = "";
+        if (build.stderr?.trim()) {
+            details = `\n${build.stderr.trim()}`;
+        }
         throw new Error(`${host.name} build exited ${build.status ?? "unknown"}${details}`);
     }
     if (isOwnedRuntime(host)) {
@@ -932,14 +1037,19 @@ async function ensureCodexAvailable(
         return codexSecondVoiceLabel(initial);
     }
     if (initial.state === "unknown") {
-        const details = initial.reason ? `\n${initial.reason}` : "";
+        let details = "";
+        if (initial.reason) {
+            details = `\n${initial.reason}`;
+        }
         throw new Error(`Codex readiness could not be determined${details}`);
     }
 
+    let progressLabel = uiText("setup.codex.installing");
+    if (initial.state === "version-bad") {
+        progressLabel = uiText("setup.codex.updating");
+    }
     await tui.step(
-        initial.state === "version-bad"
-            ? uiText("setup.codex.updating")
-            : uiText("setup.codex.installing"),
+        progressLabel,
         uiText("setup.codex.installed"),
         async () => {
             const result = await installCodexCli(process.cwd());
@@ -949,13 +1059,21 @@ async function ensureCodexAvailable(
         },
     );
     const status = probeCodexSecondVoice(REPO_ROOT, codexRuntimeEnvironment());
-    if (status.state === "missing" || status.state === "version-bad" || status.state === "unknown") {
-        const details = status.reason ? `\n${status.reason}` : "";
+    if (
+        status.state === "missing"
+        || status.state === "version-bad"
+        || status.state === "unknown"
+    ) {
+        let details = "";
+        if (status.reason) {
+            details = `\n${status.reason}`;
+        }
         throw new Error(`Codex was installed but is not ready${details}`);
     }
-    return status.state === "auth-required"
-        ? uiText("setup.codex.installedLogin")
-        : codexSecondVoiceLabel(status);
+    if (status.state === "auth-required") {
+        return uiText("setup.codex.installedLogin");
+    }
+    return codexSecondVoiceLabel(status);
 }
 
 /**
@@ -1046,15 +1164,20 @@ async function enableCodegraph(
             }));
         }
     }
+    let finalStatus = uiText("setup.codegraph.enabledDetail", {
+        version: status.version,
+    });
+    if (failures.length > 0) {
+        finalStatus = uiText("setup.status.failed");
+    }
     return {
-        status: failures.length > 0
-            ? uiText("setup.status.failed")
-            : uiText("setup.codegraph.enabledDetail", {version: status.version}),
+        status: finalStatus,
         hostLines,
         failures,
     };
 }
 
+// 已确认的 Setup 方案
 interface SetupSelection {
     profile: SetupProfile;
     capabilities: SetupCapabilityPlan;
@@ -1062,6 +1185,7 @@ interface SetupSelection {
     configSpecs: InteractiveConfigSpec[];
 }
 
+// 安装宿主时使用的模式和交互方案
 interface InstallTargetsOptions {
     repair?: boolean;
     selection?: SetupSelection;
@@ -1073,7 +1197,10 @@ interface InstallTargetsOptions {
  * @returns 错误说明
  */
 function setupErrorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    if (error instanceof Error) {
+        return error.message;
+    }
+    return String(error);
 }
 
 /**
@@ -1145,6 +1272,22 @@ async function installTargets(
     const codegraph = probeCodegraphCliSetup();
     const codexEnvironment = codexRuntimeEnvironment();
     const initialCodex = probeCodexSecondVoice(REPO_ROOT, codexEnvironment);
+    let codexState: "ready" | "optional" = "optional";
+    if (initialCodex.state === "ready") {
+        codexState = "ready";
+    }
+    let chromiumValue = uiText("setup.status.notInstalled");
+    let chromiumState: "ready" | "optional" = "optional";
+    if (chromium.ok) {
+        chromiumValue = uiText("setup.status.ready");
+        chromiumState = "ready";
+    }
+    let codegraphValue = uiText("setup.status.notInstalled");
+    let codegraphState: "ready" | "optional" = "optional";
+    if (codegraph.cliAvailable) {
+        codegraphValue = codegraph.version;
+        codegraphState = "ready";
+    }
     tui.status([
         {
             label: uiText("setup.status.hostTarget"),
@@ -1154,21 +1297,17 @@ async function installTargets(
         {
             label: uiText("setup.status.codexSecondVoice"),
             value: codexSecondVoiceLabel(initialCodex),
-            state: initialCodex.state === "ready" ? "ready" : "optional",
+            state: codexState,
         },
         {
             label: uiText("setup.status.chromium"),
-            value: chromium.ok
-                ? uiText("setup.status.ready")
-                : uiText("setup.status.notInstalled"),
-            state: chromium.ok ? "ready" : "optional",
+            value: chromiumValue,
+            state: chromiumState,
         },
         {
             label: uiText("setup.status.codegraph"),
-            value: codegraph.cliAvailable
-                ? codegraph.version
-                : uiText("setup.status.notInstalled"),
-            state: codegraph.cliAvailable ? "ready" : "optional",
+            value: codegraphValue,
+            state: codegraphState,
         },
     ]);
     tui.setStepTotal(setupStepCount(targets, selection, chromium, initialCodex, codegraph));
@@ -1192,9 +1331,10 @@ async function installTargets(
         }
     }
 
-    let chromiumStatus = chromium.ok
-        ? uiText("setup.status.ready")
-        : uiText("setup.status.skipped");
+    let chromiumStatus = uiText("setup.status.skipped");
+    if (chromium.ok) {
+        chromiumStatus = uiText("setup.status.ready");
+    }
     if (selection?.capabilities.browser && !chromium.ok) {
         try {
             chromiumStatus = await ensureChromiumAvailable(tui, chromium);
@@ -1206,9 +1346,10 @@ async function installTargets(
         }
     }
 
-    let codexStatus = initialCodex.state === "ready" || initialCodex.state === "auth-required"
-        ? codexSecondVoiceLabel(initialCodex)
-        : uiText("setup.status.skipped");
+    let codexStatus = uiText("setup.status.skipped");
+    if (initialCodex.state === "ready" || initialCodex.state === "auth-required") {
+        codexStatus = codexSecondVoiceLabel(initialCodex);
+    }
     if (selection?.capabilities.codex) {
         try {
             codexStatus = await ensureCodexAvailable(tui, initialCodex);
@@ -1220,9 +1361,12 @@ async function installTargets(
         }
     }
 
-    let codegraphStatus = codegraph.cliAvailable
-        ? uiText("setup.status.unchangedVersion", {version: codegraph.version})
-        : uiText("setup.status.skipped");
+    let codegraphStatus = uiText("setup.status.skipped");
+    if (codegraph.cliAvailable) {
+        codegraphStatus = uiText("setup.status.unchangedVersion", {
+            version: codegraph.version,
+        });
+    }
     let codegraphHostLines: string[] = [];
     if (selection?.capabilities.codegraph) {
         const result = await enableCodegraph(tui, targets, codegraph);
@@ -1259,15 +1403,17 @@ async function installTargets(
         let value = uiText("setup.status.failed");
         if (hostIntegration.get(host.name)) {
             if (host.name === "codex") {
-                value = finalCodex.state === "ready"
-                    ? uiText("setup.status.ready")
-                    : finalCodex.state === "auth-required"
-                        ? uiText("setup.status.signInRequired")
-                        : uiText("setup.status.unavailable");
+                if (finalCodex.state === "ready") {
+                    value = uiText("setup.status.ready");
+                } else if (finalCodex.state === "auth-required") {
+                    value = uiText("setup.status.signInRequired");
+                } else {
+                    value = uiText("setup.status.unavailable");
+                }
+            } else if (hostCliAvailable(host)) {
+                value = uiText("setup.status.ready");
             } else {
-                value = hostCliAvailable(host)
-                    ? uiText("setup.status.ready")
-                    : uiText("setup.status.cliNotDetected");
+                value = uiText("setup.status.cliNotDetected");
             }
         }
         if (!repair && hostIntegration.get(host.name) && value === uiText("setup.status.cliNotDetected")) {
@@ -1287,10 +1433,13 @@ async function installTargets(
         return uiText("setup.summary.host", {host: host.displayName, value});
     });
 
-    const summary = [
-        ...(selection
-            ? [uiText("setup.summary.profile", {value: uiText(`setup.profile.${selection.profile}`)})]
-            : []),
+    const summary: string[] = [];
+    if (selection) {
+        summary.push(uiText("setup.summary.profile", {
+            value: uiText(`setup.profile.${selection.profile}`),
+        }));
+    }
+    summary.push(
         ...hostLines,
         ...hostRemediation,
         uiText("setup.summary.codex", {value: codexStatus}),
@@ -1299,18 +1448,20 @@ async function installTargets(
         ...codegraphHostLines,
         uiText("setup.summary.config", {value: configStatus}),
         uiText("setup.summary.settings"),
-        ...(finalCodex.state === "auth-required" && selection?.capabilities.codex
-            ? [uiText("setup.summary.codexLogin")]
-            : []),
-    ];
+    );
+    if (finalCodex.state === "auth-required" && selection?.capabilities.codex) {
+        summary.push(uiText("setup.summary.codexLogin"));
+    }
     if (tui.active) {
         tui.summary(summary);
     } else {
         process.stdout.write(`${summary.join("\n")}\n`);
     }
-    tui.finish(failures.length > 0
-        ? uiText("setup.completeWithIssues")
-        : uiText("setup.complete"));
+    let finishMessage = uiText("setup.complete");
+    if (failures.length > 0) {
+        finishMessage = uiText("setup.completeWithIssues");
+    }
+    tui.finish(finishMessage);
     if (failures.length > 0) {
         process.exitCode = 1;
     }
@@ -1363,8 +1514,14 @@ async function resolveSetupSelection(
     explicitProfile: SetupProfile | null,
     explicitCapabilities: SetupCapability[] | null,
 ): Promise<SetupSelection | null> {
-    const profile = explicitProfile
-        ?? (tui.active ? await promptForSetupProfile() : "default");
+    let profile = explicitProfile;
+    if (profile === null) {
+        if (tui.active) {
+            profile = await promptForSetupProfile();
+        } else {
+            profile = "default";
+        }
+    }
     if (profile === null) {
         return null;
     }
@@ -1374,13 +1531,15 @@ async function resolveSetupSelection(
         if (profile === "custom" && !tui.active) {
             throw new Error("non-interactive Custom setup requires --with <capabilities|none>");
         }
-        selected = tui.active
-            ? await promptForSetupCapabilities(
+        if (tui.active) {
+            selected = await promptForSetupCapabilities(
                 hostNames,
                 profile,
                 setupCapabilityPromptState(),
-            )
-            : [];
+            );
+        } else {
+            selected = [];
+        }
     }
     if (selected === null) {
         return null;
@@ -1391,35 +1550,49 @@ async function resolveSetupSelection(
         return {profile, capabilities, configChanges: [], configSpecs: []};
     }
 
-    const configSpecs = tui.active
-        ? currentInteractiveConfigSpecs(["tui_language"])
-        : [];
-    const configChanges = tui.active
-        ? await promptForConfigChanges(configSpecs, undefined, {confirm: false})
-        : [];
+    let configSpecs: InteractiveConfigSpec[] = [];
+    let configChanges: InteractiveConfigChange[] | null = [];
+    if (tui.active) {
+        configSpecs = currentInteractiveConfigSpecs(["tui_language"]);
+        configChanges = await promptForConfigChanges(
+            configSpecs,
+            undefined,
+            {confirm: false},
+        );
+    }
     if (configChanges === null) {
         return null;
     }
     const enabled = Object.entries(capabilities)
         .filter(([, value]) => value)
         .map(([name]) => uiText(`setup.capability.${name}`));
+    let enabledValue = uiText("setup.status.none");
+    if (enabled.length > 0) {
+        enabledValue = enabled.join(", ");
+    }
+    let configPreview = [uiText("setup.preview.configNone")];
+    if (configChanges.length > 0) {
+        configPreview = formatConfigChanges(configChanges, configSpecs);
+    }
     const preview = [
         uiText("setup.preview.profile", {value: uiText(`setup.profile.${profile}`)}),
         uiText("setup.preview.hosts", {
             value: targets.map(({displayName}) => displayName).join(", "),
         }),
         uiText("setup.preview.capabilities", {
-            value: enabled.length > 0 ? enabled.join(", ") : uiText("setup.status.none"),
+            value: enabledValue,
         }),
-        ...(configChanges.length > 0
-            ? formatConfigChanges(configChanges, configSpecs)
-            : [uiText("setup.preview.configNone")]),
+        ...configPreview,
     ];
     const resolved = {profile, capabilities, configChanges, configSpecs};
     if (!tui.active) {
         return resolved;
     }
-    return await confirmSetupPlan(preview) ? resolved : null;
+    const confirmed = await confirmSetupPlan(preview);
+    if (confirmed) {
+        return resolved;
+    }
+    return null;
 }
 
 /**
@@ -1450,10 +1623,10 @@ async function main(): Promise<void> {
     let repair = false;
     let profileArg: SetupProfile | null = null;
     let capabilityArg: SetupCapability[] | null = null;
-    for (let i = 0; i < argv.length; i++) {
-        const arg = argv[i];
+    for (let index = 0; index < argv.length; index++) {
+        const arg = argv[index];
         if (arg === "--host") {
-            hostArg = argv[++i] ?? "";
+            hostArg = argv[++index] ?? "";
             hostWasExplicit = true;
         } else if (arg?.startsWith("--host=")) {
             hostArg = arg.slice("--host=".length);
@@ -1468,7 +1641,7 @@ async function main(): Promise<void> {
             }
             profileArg = profile;
         } else if (arg === "--with") {
-            capabilityArg = parseSetupCapabilities(argv[++i] ?? "");
+            capabilityArg = parseSetupCapabilities(argv[++index] ?? "");
         } else if (arg?.startsWith("--with=")) {
             capabilityArg = parseSetupCapabilities(arg.slice("--with=".length));
         } else if (arg === "--repair") {

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 创建、校验并更新设计视觉比较证据。
+ * @fileoverview 创建、校验并更新设计视觉比较证据
  */
 
 import {randomUUID} from "node:crypto";
@@ -19,26 +19,26 @@ import {MAX_SCREENSHOT_DIMENSION} from "./browser-commands.ts";
 import {writeFileAtomic} from "./file-transaction.ts";
 import {readImageMetadata} from "./image-metadata.ts";
 
-// 视觉比较的最终状态。
+// 视觉比较的最终状态
 export type VisualComparisonStatus = "PASS" | "FAIL" | "UNVERIFIED";
-// 视觉差异的严重程度。
+// 视觉差异的严重程度
 export type VisualDifferenceSeverity = "high" | "medium" | "low";
 
-// 单项视觉差异。
+// 单项视觉差异
 export interface VisualDifference {
     area: string;
     description: string;
     severity: VisualDifferenceSeverity;
 }
 
-// 视觉比较器生成的分析结果。
+// 视觉比较器生成的分析结果
 export interface VisualComparisonAnalysis {
     matchScore: number;
     differences: VisualDifference[];
     summary: string;
 }
 
-// 视觉比较绑定的计划、设计与代码上下文。
+// 视觉比较绑定的计划、设计与代码上下文
 export interface VisualComparisonContext {
     plan: string | null;
     caseSha256: string;
@@ -47,7 +47,7 @@ export interface VisualComparisonContext {
     dirty: boolean;
 }
 
-// 单个场景与设计运行的视觉比较要求。
+// 单个场景与设计运行的视觉比较要求
 export interface VisualComparisonRequirement {
     scenarioId: string;
     runId: string;
@@ -58,7 +58,7 @@ export interface VisualComparisonRequirement {
     height: number;
 }
 
-// 单次视觉比较的持久化结果。
+// 单次视觉比较的持久化结果
 export interface VisualComparisonResult {
     scenarioId: string;
     runId: string;
@@ -75,7 +75,7 @@ export interface VisualComparisonResult {
     comparedAt: string;
 }
 
-// 一个设计评审或 QA 运行的完整视觉比较产物。
+// 一个设计评审或 QA 运行的完整视觉比较产物
 export interface VisualComparisonArtifact {
     version: 1;
     owner: {type: "design-review" | "qa"; id: string};
@@ -89,7 +89,7 @@ export interface VisualComparisonArtifact {
     finalizedAt: string | null;
 }
 
-// 创建视觉比较要求时使用的输入结构。
+// 创建视觉比较要求时使用的输入结构
 export interface CreateVisualComparisonRequirement {
     scenarioId: string;
     runId: string;
@@ -99,20 +99,20 @@ export interface CreateVisualComparisonRequirement {
     height: number;
 }
 
-// 产物标识允许的安全字符与长度。
+// 产物标识允许的安全字符与长度
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-// SHA-256 摘要的格式。
+// SHA-256 摘要的格式
 const SHA256 = /^[a-f0-9]{64}$/;
-// Git 提交摘要的格式。
+// Git 提交摘要的格式
 const COMMIT = /^[a-f0-9]{40}$/;
-// 视觉比较产物的固定文件名。
+// 视觉比较产物的固定文件名
 const ARTIFACT_NAME = "visual-comparisons.json";
 
 /**
  * 判断未知值是否为普通记录对象
  *
- * @param value 待检查的值。
- * @returns 值是否为普通记录对象。
+ * @param value 待检查的值
+ * @returns 值是否为普通记录对象
  */
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -121,8 +121,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * 判断未知值是否为规范的 ISO 时间字符串
  *
- * @param value 待检查的值。
- * @returns 值是否为规范的 ISO 时间字符串。
+ * @param value 待检查的值
+ * @returns 值是否为规范的 ISO 时间字符串
  */
 function validDate(value: unknown): value is string {
     if (typeof value !== "string") {
@@ -138,20 +138,25 @@ function validDate(value: unknown): value is string {
 /**
  * 判断子路径是否位于指定父目录内
  *
- * @param parent 父目录的绝对路径。
- * @param child 待检查的子路径。
- * @returns 子路径是否未越出父目录。
+ * @param parent 父目录的绝对路径
+ * @param child 待检查的子路径
+ * @returns 子路径是否未越出父目录
  */
 function inside(parent: string, child: string): boolean {
-    const rel = relative(parent, child);
-    return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+    const relativePath = relative(parent, child);
+    return relativePath === ""
+        || (
+            relativePath !== ".."
+            && !relativePath.startsWith(`..${sep}`)
+            && !isAbsolute(relativePath)
+        );
 }
 
 /**
  * 校验视觉比较产物中的标识片段
  *
- * @param value 待校验的标识。
- * @returns 通过校验的原始标识。
+ * @param value 待校验的标识
+ * @returns 通过校验的原始标识
  */
 function safeSegment(value: string): string {
     if (!ID.test(value)) {
@@ -163,41 +168,62 @@ function safeSegment(value: string): string {
 /**
  * 判断未知值是否为有效的视觉比较上下文
  *
- * @param value 待检查的值。
- * @returns 值是否符合上下文结构。
+ * @param value 待检查的值
+ * @returns 值是否符合上下文结构
  */
 function validContext(value: unknown): value is VisualComparisonContext {
     return isRecord(value)
-        && (value.plan === null || (typeof value.plan === "string" && basename(value.plan) === value.plan))
-        && typeof value.caseSha256 === "string" && SHA256.test(value.caseSha256)
-        && typeof value.designSha256 === "string" && SHA256.test(value.designSha256)
-        && typeof value.commit === "string" && COMMIT.test(value.commit)
+        && (
+            value.plan === null
+            || (
+                typeof value.plan === "string"
+                && basename(value.plan) === value.plan
+            )
+        )
+        && typeof value.caseSha256 === "string"
+        && SHA256.test(value.caseSha256)
+        && typeof value.designSha256 === "string"
+        && SHA256.test(value.designSha256)
+        && typeof value.commit === "string"
+        && COMMIT.test(value.commit)
         && typeof value.dirty === "boolean";
 }
 
 /**
  * 判断未知值是否为有效的视觉差异
  *
- * @param value 待检查的值。
- * @returns 值是否符合视觉差异结构。
+ * @param value 待检查的值
+ * @returns 值是否符合视觉差异结构
  */
 function validDifference(value: unknown): value is VisualDifference {
     return isRecord(value)
-        && typeof value.area === "string" && value.area.trim() !== ""
-        && typeof value.description === "string" && value.description.trim() !== ""
-        && (value.severity === "high" || value.severity === "medium" || value.severity === "low");
+        && typeof value.area === "string"
+        && value.area.trim() !== ""
+        && typeof value.description === "string"
+        && value.description.trim() !== ""
+        && (
+            value.severity === "high"
+            || value.severity === "medium"
+            || value.severity === "low"
+        );
 }
 
 /**
  * 校验视觉比较分析并复制可变字段
  *
- * @param value 待规范化的比较分析。
- * @returns 可安全写入产物的比较分析。
+ * @param value 待规范化的比较分析
+ * @returns 可安全写入产物的比较分析
  */
 function normalizeAnalysis(value: VisualComparisonAnalysis): VisualComparisonAnalysis {
-    if (!Number.isInteger(value.matchScore) || value.matchScore < 0 || value.matchScore > 100
-        || !Array.isArray(value.differences) || !value.differences.every(validDifference)
-        || typeof value.summary !== "string" || value.summary.trim() === "") {
+    if (
+        !Number.isInteger(value.matchScore)
+        || value.matchScore < 0
+        || value.matchScore > 100
+        || !Array.isArray(value.differences)
+        || !value.differences.every(validDifference)
+        || typeof value.summary !== "string"
+        || value.summary.trim() === ""
+    ) {
         throw new Error("invalid visual comparison analysis");
     }
     return {
@@ -210,8 +236,8 @@ function normalizeAnalysis(value: VisualComparisonAnalysis): VisualComparisonAna
 /**
  * 通过临时文件原子复制视觉证据
  *
- * @param source 源图像路径。
- * @param target 目标图像路径。
+ * @param source 源图像路径
+ * @param target 目标图像路径
  */
 function copyFileAtomic(source: string, target: string): void {
     const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
@@ -229,8 +255,8 @@ function copyFileAtomic(source: string, target: string): void {
 /**
  * 将视觉比较产物写入运行目录
  *
- * @param runDir 视觉比较运行目录。
- * @param artifact 待写入的完整产物。
+ * @param runDir 视觉比较运行目录
+ * @param artifact 待写入的完整产物
  */
 function writeArtifact(runDir: string, artifact: VisualComparisonArtifact): void {
     mkdirSync(runDir, {recursive: true, mode: 0o700});
@@ -242,20 +268,24 @@ function writeArtifact(runDir: string, artifact: VisualComparisonArtifact): void
 /**
  * 根据分数和高严重度差异确定单项结果状态
  *
- * @param analysis 已校验的视觉比较分析。
- * @returns 单项比较的通过或失败状态。
+ * @param analysis 已校验的视觉比较分析
+ * @returns 单项比较的通过或失败状态
  */
 function resultStatus(analysis: VisualComparisonAnalysis): VisualComparisonStatus {
-    return analysis.matchScore >= 70 && !analysis.differences.some((item) => item.severity === "high")
-        ? "PASS"
-        : "FAIL";
+    const hasBlockingDifference = analysis.differences.some(
+        (item) => item.severity === "high",
+    );
+    if (analysis.matchScore >= 70 && !hasBlockingDifference) {
+        return "PASS";
+    }
+    return "FAIL";
 }
 
 /**
  * 汇总所有单项结果的整体状态
  *
- * @param results 已记录的视觉比较结果。
- * @returns 按失败和未验证优先级汇总的状态。
+ * @param results 已记录的视觉比较结果
+ * @returns 按失败和未验证优先级汇总的状态
  */
 function expectedOverall(results: readonly VisualComparisonResult[]): VisualComparisonStatus {
     if (results.some((item) => item.status === "FAIL")) {
@@ -270,20 +300,32 @@ function expectedOverall(results: readonly VisualComparisonResult[]): VisualComp
 /**
  * 校验视觉比较产物及其引用的图像证据
  *
- * @param value 从存储中读取的未知值。
- * @param runDir 视觉比较运行目录。
- * @returns 有效产物，校验失败时返回空值。
+ * @param value 从存储中读取的未知值
+ * @param runDir 视觉比较运行目录
+ * @returns 有效产物，校验失败时返回空值
  */
 function validateArtifact(value: unknown, runDir: string): VisualComparisonArtifact | null {
-    if (!isRecord(value) || value.version !== 1 || !isRecord(value.owner)
+    if (
+        !isRecord(value)
+        || value.version !== 1
+        || !isRecord(value.owner)
         || !(value.owner.type === "design-review" || value.owner.type === "qa")
-        || typeof value.owner.id !== "string" || !ID.test(value.owner.id)
+        || typeof value.owner.id !== "string"
+        || !ID.test(value.owner.id)
         || !validContext(value.context)
         || !(value.status === "open" || value.status === "finalized")
-        || !(value.overall === null || value.overall === "PASS" || value.overall === "FAIL" || value.overall === "UNVERIFIED")
-        || !Array.isArray(value.requirements) || !Array.isArray(value.results)
-        || !validDate(value.createdAt) || !validDate(value.updatedAt)
-        || !(value.finalizedAt === null || validDate(value.finalizedAt))) {
+        || !(
+            value.overall === null
+            || value.overall === "PASS"
+            || value.overall === "FAIL"
+            || value.overall === "UNVERIFIED"
+        )
+        || !Array.isArray(value.requirements)
+        || !Array.isArray(value.results)
+        || !validDate(value.createdAt)
+        || !validDate(value.updatedAt)
+        || !(value.finalizedAt === null || validDate(value.finalizedAt))
+    ) {
         return null;
     }
 
@@ -296,13 +338,26 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
     const requirements: VisualComparisonRequirement[] = [];
     const keys = new Set<string>();
     for (const item of value.requirements) {
-        if (!isRecord(item) || typeof item.scenarioId !== "string" || !/^S[1-9]\d*$/.test(item.scenarioId)
-            || typeof item.runId !== "string" || !ID.test(item.runId)
-            || !Number.isInteger(item.revision) || (item.revision as number) < 0
-            || typeof item.targetPath !== "string" || typeof item.targetSha256 !== "string" || !SHA256.test(item.targetSha256)
-            || !Number.isInteger(item.width) || (item.width as number) < 1
-            || !Number.isInteger(item.height) || (item.height as number) < 1
-            || Math.max(item.width as number, item.height as number) > MAX_SCREENSHOT_DIMENSION) {
+        if (
+            !isRecord(item)
+            || typeof item.scenarioId !== "string"
+            || !/^S[1-9]\d*$/.test(item.scenarioId)
+            || typeof item.runId !== "string"
+            || !ID.test(item.runId)
+            || !Number.isInteger(item.revision)
+            || (item.revision as number) < 0
+            || typeof item.targetPath !== "string"
+            || typeof item.targetSha256 !== "string"
+            || !SHA256.test(item.targetSha256)
+            || !Number.isInteger(item.width)
+            || (item.width as number) < 1
+            || !Number.isInteger(item.height)
+            || (item.height as number) < 1
+            || Math.max(
+                item.width as number,
+                item.height as number,
+            ) > MAX_SCREENSHOT_DIMENSION
+        ) {
             return null;
         }
         const key = `${item.scenarioId}:${item.runId}`;
@@ -315,8 +370,11 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
                 return null;
             }
             const metadata = readImageMetadata(item.targetPath);
-            if (metadata.sha256 !== item.targetSha256
-                || metadata.width !== item.width || metadata.height !== item.height) {
+            if (
+                metadata.sha256 !== item.targetSha256
+                || metadata.width !== item.width
+                || metadata.height !== item.height
+            ) {
                 return null;
             }
         } catch {
@@ -328,19 +386,47 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
     const results: VisualComparisonResult[] = [];
     const resultKeys = new Set<string>();
     for (const item of value.results) {
-        if (!isRecord(item) || typeof item.scenarioId !== "string" || typeof item.runId !== "string"
-            || !keys.has(`${item.scenarioId}:${item.runId}`) || resultKeys.has(`${item.scenarioId}:${item.runId}`)
-            || typeof item.screenshotPath !== "string" || typeof item.screenshotSha256 !== "string"
+        const resultKey = isRecord(item)
+            && typeof item.scenarioId === "string"
+            && typeof item.runId === "string"
+            ? `${item.scenarioId}:${item.runId}`
+            : "";
+        if (
+            !isRecord(item)
+            || typeof item.scenarioId !== "string"
+            || typeof item.runId !== "string"
+            || !keys.has(resultKey)
+            || resultKeys.has(resultKey)
+            || typeof item.screenshotPath !== "string"
+            || typeof item.screenshotSha256 !== "string"
             || !SHA256.test(item.screenshotSha256)
-            || !Number.isInteger(item.width) || (item.width as number) < 1
-            || !Number.isInteger(item.height) || (item.height as number) < 1
-            || !(item.status === "PASS" || item.status === "FAIL" || item.status === "UNVERIFIED")
-            || !(item.matchScore === null || (Number.isInteger(item.matchScore) && (item.matchScore as number) >= 0 && (item.matchScore as number) <= 100))
-            || !Array.isArray(item.differences) || !item.differences.every(validDifference)
+            || !Number.isInteger(item.width)
+            || (item.width as number) < 1
+            || !Number.isInteger(item.height)
+            || (item.height as number) < 1
+            || !(
+                item.status === "PASS"
+                || item.status === "FAIL"
+                || item.status === "UNVERIFIED"
+            )
+            || !(
+                item.matchScore === null
+                || (
+                    Number.isInteger(item.matchScore)
+                    && (item.matchScore as number) >= 0
+                    && (item.matchScore as number) <= 100
+                )
+            )
+            || !Array.isArray(item.differences)
+            || !item.differences.every(validDifference)
             || typeof item.summary !== "string"
-            || !(item.unverifiedReason === null || typeof item.unverifiedReason === "string")
+            || !(
+                item.unverifiedReason === null
+                || typeof item.unverifiedReason === "string"
+            )
             || !(item.comparator === "sha256" || item.comparator === "codex-cli")
-            || !validDate(item.comparedAt)) {
+            || !validDate(item.comparedAt)
+        ) {
             return null;
         }
         try {
@@ -348,17 +434,22 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
                 return null;
             }
             const metadata = readImageMetadata(item.screenshotPath);
-            if (metadata.sha256 !== item.screenshotSha256
-                || metadata.width !== item.width || metadata.height !== item.height) {
+            if (
+                metadata.sha256 !== item.screenshotSha256
+                || metadata.width !== item.width
+                || metadata.height !== item.height
+            ) {
                 return null;
             }
         } catch {
             return null;
         }
-        if ((item.status === "UNVERIFIED") !== (typeof item.unverifiedReason === "string" && item.unverifiedReason.trim() !== "")) {
+        const hasUnverifiedReason = typeof item.unverifiedReason === "string"
+            && item.unverifiedReason.trim() !== "";
+        if ((item.status === "UNVERIFIED") !== hasUnverifiedReason) {
             return null;
         }
-        resultKeys.add(`${item.scenarioId}:${item.runId}`);
+        resultKeys.add(resultKey);
         results.push(item as unknown as VisualComparisonResult);
     }
 
@@ -366,8 +457,11 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
         if (value.overall !== null || value.finalizedAt !== null) {
             return null;
         }
-    } else if (results.length !== requirements.length || value.finalizedAt === null
-        || value.overall !== expectedOverall(results)) {
+    } else if (
+        results.length !== requirements.length
+        || value.finalizedAt === null
+        || value.overall !== expectedOverall(results)
+    ) {
         return null;
     }
     return {
@@ -387,8 +481,8 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
 /**
  * 创建视觉比较产物并把批准目标复制到运行目录
  *
- * @param options 运行目录、所有者、上下文、比较要求与可选时间。
- * @returns 写入后重新校验的视觉比较产物。
+ * @param options 运行目录、所有者、上下文、比较要求与可选时间
+ * @returns 写入后重新校验的视觉比较产物
  */
 export function createVisualComparisonArtifact(options: {
     runDir: string;
@@ -397,7 +491,10 @@ export function createVisualComparisonArtifact(options: {
     requirements: readonly CreateVisualComparisonRequirement[];
     now?: Date;
 }): VisualComparisonArtifact {
-    if (!ID.test(options.owner.id) || !(options.owner.type === "design-review" || options.owner.type === "qa")) {
+    if (
+        !ID.test(options.owner.id)
+        || !(options.owner.type === "design-review" || options.owner.type === "qa")
+    ) {
         throw new Error("invalid visual comparison owner");
     }
     if (!validContext(options.context)) {
@@ -406,16 +503,21 @@ export function createVisualComparisonArtifact(options: {
     if (options.requirements.length === 0) {
         throw new Error("visual comparison requires at least one target");
     }
-    if (existsSync(join(options.runDir, ARTIFACT_NAME))) {
-        throw new Error("visual comparison artifact already exists");
-    }
-    mkdirSync(options.runDir, {recursive: true, mode: 0o700});
-    const requirements: VisualComparisonRequirement[] = [];
+    const prepared: Array<{
+        input: CreateVisualComparisonRequirement;
+        scenarioId: string;
+        targetPath: string;
+        targetSha256: string;
+    }> = [];
     const keys = new Set<string>();
     for (const input of options.requirements) {
         const scenarioId = input.scenarioId.toUpperCase();
-        if (!/^S[1-9]\d*$/.test(scenarioId) || !ID.test(input.runId)
-            || !Number.isInteger(input.revision) || input.revision < 0) {
+        if (
+            !/^S[1-9]\d*$/.test(scenarioId)
+            || !ID.test(input.runId)
+            || !Number.isInteger(input.revision)
+            || input.revision < 0
+        ) {
             throw new Error("invalid visual comparison requirement");
         }
         const key = `${scenarioId}:${input.runId}`;
@@ -428,20 +530,57 @@ export function createVisualComparisonArtifact(options: {
             throw new Error(`visual target viewport does not match image dimensions: ${key}`);
         }
         if (Math.max(metadata.width, metadata.height) > MAX_SCREENSHOT_DIMENSION) {
-            throw new Error(`visual target exceeds the ${MAX_SCREENSHOT_DIMENSION}px Browser screenshot boundary: ${key}`);
+            throw new Error([
+                "visual target exceeds the",
+                `${MAX_SCREENSHOT_DIMENSION}px Browser screenshot boundary:`,
+                key,
+            ].join(" "));
         }
-        const extension = metadata.mimeType === "image/jpeg" ? ".jpg"
-            : metadata.mimeType === "image/webp" ? ".webp" : ".png";
-        const targetPath = join(options.runDir, "targets", `${safeSegment(scenarioId)}-${safeSegment(input.runId)}${extension}`);
-        copyFileAtomic(input.sourcePath, targetPath);
-        requirements.push({
+        let extension = ".png";
+        if (metadata.mimeType === "image/jpeg") {
+            extension = ".jpg";
+        } else if (metadata.mimeType === "image/webp") {
+            extension = ".webp";
+        }
+        const targetName = `${safeSegment(scenarioId)}-${safeSegment(input.runId)}${extension}`;
+        prepared.push({
+            input,
             scenarioId,
-            runId: input.runId,
-            revision: input.revision,
-            targetPath,
+            targetPath: join(options.runDir, "targets", targetName),
             targetSha256: metadata.sha256,
-            width: input.width,
-            height: input.height,
+        });
+    }
+    if (existsSync(join(options.runDir, ARTIFACT_NAME))) {
+        const existing = readVisualComparisonArtifact(options.runDir);
+        const same = JSON.stringify(existing.owner) === JSON.stringify(options.owner)
+            && JSON.stringify(existing.context) === JSON.stringify(options.context)
+            && existing.requirements.length === prepared.length
+            && existing.requirements.every((item, index) => {
+                const next = prepared[index]!;
+                return item.scenarioId === next.scenarioId
+                    && item.runId === next.input.runId
+                    && item.revision === next.input.revision
+                    && item.targetSha256 === next.targetSha256
+                    && item.width === next.input.width
+                    && item.height === next.input.height;
+            });
+        if (same) {
+            return existing;
+        }
+        throw new Error("visual comparison artifact identity conflict");
+    }
+    mkdirSync(options.runDir, {recursive: true, mode: 0o700});
+    const requirements: VisualComparisonRequirement[] = [];
+    for (const item of prepared) {
+        copyFileAtomic(item.input.sourcePath, item.targetPath);
+        requirements.push({
+            scenarioId: item.scenarioId,
+            runId: item.input.runId,
+            revision: item.input.revision,
+            targetPath: item.targetPath,
+            targetSha256: item.targetSha256,
+            width: item.input.width,
+            height: item.input.height,
         });
     }
     const now = options.now ?? new Date();
@@ -464,8 +603,8 @@ export function createVisualComparisonArtifact(options: {
 /**
  * 从运行目录读取并校验视觉比较产物
  *
- * @param runDir 视觉比较运行目录。
- * @returns 校验通过的视觉比较产物。
+ * @param runDir 视觉比较运行目录
+ * @returns 校验通过的视觉比较产物
  */
 export function readVisualComparisonArtifact(runDir: string): VisualComparisonArtifact {
     let parsed: unknown;
@@ -484,26 +623,26 @@ export function readVisualComparisonArtifact(runDir: string): VisualComparisonAr
 /**
  * 记录一个场景与设计运行的截图比较结果
  *
- * @param runDir 视觉比较运行目录。
- * @param input 场景、设计运行、截图及比较结论。
- * @returns 写入产物的单项视觉比较结果。
+ * @param runDir 视觉比较运行目录
+ * @param input 场景、设计运行、截图及比较结论
+ * @returns 写入产物的单项视觉比较结果
  */
-export function recordVisualComparison(runDir: string, input: {
-    scenarioId: string;
-    runId: string;
-    screenshotPath: string;
-    analysis?: VisualComparisonAnalysis;
-    unverifiedReason?: string;
-    comparedAt?: string;
-}): VisualComparisonResult {
+export function recordVisualComparison(
+    runDir: string,
+    input: {
+        scenarioId: string;
+        runId: string;
+        screenshotPath: string;
+        analysis?: VisualComparisonAnalysis;
+        unverifiedReason?: string;
+        comparedAt?: string;
+    },
+): VisualComparisonResult {
     const artifact = readVisualComparisonArtifact(runDir);
-    if (artifact.status !== "open") {
-        throw new Error("finalized visual comparison artifact cannot be changed");
-    }
     const scenarioId = input.scenarioId.toUpperCase();
-    const requirement = artifact.requirements.find((item) =>
+    const requirement = artifact.requirements.find((item) => (
         item.scenarioId === scenarioId && item.runId === input.runId
-    );
+    ));
     if (!requirement) {
         throw new Error(`unknown visual comparison requirement: ${scenarioId}:${input.runId}`);
     }
@@ -527,7 +666,10 @@ export function recordVisualComparison(runDir: string, input: {
     }
 
     let result: VisualComparisonResult;
-    if (screenshot.width !== requirement.width || screenshot.height !== requirement.height) {
+    if (
+        screenshot.width !== requirement.width
+        || screenshot.height !== requirement.height
+    ) {
         result = {
             scenarioId,
             runId: input.runId,
@@ -600,6 +742,27 @@ export function recordVisualComparison(runDir: string, input: {
             comparedAt,
         };
     }
+    const existing = artifact.results.find((item) => (
+        item.scenarioId === scenarioId && item.runId === input.runId
+    ));
+    const same = existing !== undefined
+        && existing.screenshotPath === result.screenshotPath
+        && existing.screenshotSha256 === result.screenshotSha256
+        && existing.width === result.width
+        && existing.height === result.height
+        && existing.status === result.status
+        && existing.matchScore === result.matchScore
+        && JSON.stringify(existing.differences) === JSON.stringify(result.differences)
+        && existing.summary === result.summary
+        && existing.unverifiedReason === result.unverifiedReason
+        && existing.comparator === result.comparator
+        && (input.comparedAt === undefined || existing.comparedAt === result.comparedAt);
+    if (same) {
+        return existing;
+    }
+    if (artifact.status !== "open") {
+        throw new Error("finalized visual comparison artifact cannot be changed");
+    }
     artifact.results = [
         ...artifact.results.filter((item) => !(item.scenarioId === scenarioId && item.runId === input.runId)),
         result,
@@ -612,9 +775,9 @@ export function recordVisualComparison(runDir: string, input: {
 /**
  * 在所有比较完成后封存视觉比较产物
  *
- * @param runDir 视觉比较运行目录。
- * @param finalizedAt 封存时间。
- * @returns 封存后重新校验的视觉比较产物。
+ * @param runDir 视觉比较运行目录
+ * @param finalizedAt 封存时间
+ * @returns 封存后重新校验的视觉比较产物
  */
 export function finalizeVisualComparisonArtifact(
     runDir: string,
@@ -645,9 +808,9 @@ export function finalizeVisualComparisonArtifact(
 /**
  * 检查已封存的视觉比较证据是否仍匹配当前上下文
  *
- * @param artifact 待检查的视觉比较产物。
- * @param current 当前计划、设计与代码上下文。
- * @returns 阻止复用该证据的问题列表。
+ * @param artifact 待检查的视觉比较产物
+ * @param current 当前计划、设计与代码上下文
+ * @returns 阻止复用该证据的问题列表
  */
 export function checkVisualComparisonCurrent(
     artifact: VisualComparisonArtifact,

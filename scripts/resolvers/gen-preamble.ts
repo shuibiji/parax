@@ -33,11 +33,18 @@ import {genArtifactLanguage} from "./preamble/gen-artifact-language.ts";
  * @param runtimeRootVar ParaX 运行时根目录表达式
  * @param binDir ParaX 命令目录表达式
  * @param model 目标模型名称
+ * @param hostName 目标宿主名称
  * @returns 第一层前言内容
  */
-function tier1(tier: number, runtimeRootVar: string, binDir: string, model?: string): string {
+function tier1(
+    tier: number,
+    runtimeRootVar: string,
+    binDir: string,
+    model?: string,
+    hostName?: string,
+): string {
     return [
-        genPreambleBash(runtimeRootVar, binDir),
+        genPreambleBash(runtimeRootVar, binDir, hostName),
         genPlanMode(),
         genSlugSetup(),
         genModelOverlay(model),
@@ -74,10 +81,10 @@ function tier2(
     hostName?: string,
 ): string {
     return [
-        tier1(tier, runtimeRootVar, binDir, undefined),
+        tier1(tier, runtimeRootVar, binDir, undefined, hostName),
         genAskUserFormat(),
         genModelOverlay(model),
-        genRoutingInjection(tier, binDir),
+        genRoutingInjection(tier, binDir, hostName),
         genCompleteness(),
         genConfusionProtocol(),
         genWritingStyle(),
@@ -111,6 +118,6 @@ export function genPreamble(
 ): string {
     const body = tier === 2
         ? tier2(tier, runtimeRootVar, binDir, skillName, model, hostName)
-        : tier1(tier, runtimeRootVar, binDir, model);
+        : tier1(tier, runtimeRootVar, binDir, model, hostName);
     return `<!-- PREAMBLE (tier ${tier}) -->\n${body}\n\n<!-- /PREAMBLE -->`;
 }

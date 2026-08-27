@@ -70,6 +70,8 @@ export function writeStandalonePretextHtml(options: {
         readFileSync(options.templatePath, "utf8"),
         readFileSync(options.bundlePath, "utf8"),
     );
-    writeFileAtomic(options.targetPath, output);
+    if (!existsSync(options.targetPath) || readFileSync(options.targetPath, "utf8") !== output) {
+        writeFileAtomic(options.targetPath, output);
+    }
     return {targetPath: options.targetPath, pretextVersion: PRETEXT_VERSION};
 }

@@ -7,7 +7,7 @@ export function readGeneratedRoutingSection(runtimeRoot: string): string {
         "utf8",
     );
     const fence = artifact.match(
-        /```markdown\n(## Skill routing[\s\S]*?)```/,
+        /```markdown\n(<!-- parax:routing:start -->\n## Skill routing[\s\S]*?<!-- parax:routing:end -->)\n```/,
     );
     if (!fence?.[1]) {
         throw new Error(

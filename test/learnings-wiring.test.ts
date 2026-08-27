@@ -165,12 +165,13 @@ describe("learning search fields", () => {
     });
 
     test("searches key insight and files without searching Skill names", () => {
-        const haystacks = BIN_SOURCE.split("\n").find((line) => line.includes("const haystacks"));
-        expect(haystacks, "Cannot find the learning search fields").toBeDefined();
-        expect(haystacks).toContain("r.key");
-        expect(haystacks).toContain("r.insight");
-        expect(haystacks).toContain("r.files");
-        expect(haystacks).not.toContain("r.skill");
+        const match = /const haystacks = \[([\s\S]*?)\n\s*\];/.exec(BIN_SOURCE);
+        expect(match, "Cannot find the learning search fields").not.toBeNull();
+        const haystacks = match![1]!;
+        expect(haystacks).toContain("record.key");
+        expect(haystacks).toContain("record.insight");
+        expect(haystacks).toContain("record.files");
+        expect(haystacks).not.toContain("record.skill");
     });
 });
 

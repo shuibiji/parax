@@ -58,13 +58,21 @@ function color(value: string, code: string, enabled: boolean): string {
  * @returns 单行状态文字
  */
 function statusLine(item: SetupStatusItem, rich: boolean): string {
-    const marker = item.state === "ready"
-        ? color("●", "32", rich)
-        : item.state === "action"
-            ? color("●", "36", rich)
-            : item.state === "missing"
-                ? color("●", "33", rich)
-                : color("○", "90", rich);
+    let marker: string;
+    switch (item.state) {
+        case "ready":
+            marker = color("●", "32", rich);
+            break;
+        case "action":
+            marker = color("●", "36", rich);
+            break;
+        case "missing":
+            marker = color("●", "33", rich);
+            break;
+        case "optional":
+            marker = color("○", "90", rich);
+            break;
+    }
     return `${marker} ${item.label.padEnd(22)} ${item.value}`;
 }
 

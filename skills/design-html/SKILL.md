@@ -33,14 +33,34 @@ fi
 SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
+# Project git root: subagents and project-scoped routing must use the repository root.
+REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+echo "REPO_ROOT: $REPO_ROOT"
+
 mkdir -p ~/.parax/projects/"$SLUG"
 
-HAS_ROUTING="no"
-if [ -f CLAUDE.md ] && grep -q "## Skill routing" CLAUDE.md 2>/dev/null; then
-  HAS_ROUTING="yes"
-fi
-ROUTING_DECLINED=$(bun ${PARAX_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
+ROUTING_STATUS=$(bun ${PARAX_ROOT}/bin/parax-routing.ts status --host claude --project "$REPO_ROOT" --slug "$SLUG" 2>/dev/null || echo "missing")
+case "$ROUTING_STATUS" in
+  project|global)
+    HAS_ROUTING="yes"
+    ROUTING_SCOPE="$ROUTING_STATUS"
+    ROUTING_DECLINED="false"
+    ;;
+  declined-project|declined-global)
+    HAS_ROUTING="no"
+    ROUTING_SCOPE="none"
+    ROUTING_DECLINED="true"
+    ;;
+  *)
+    ROUTING_STATUS="missing"
+    HAS_ROUTING="no"
+    ROUTING_SCOPE="none"
+    ROUTING_DECLINED="false"
+    ;;
+esac
+echo "ROUTING_STATUS: $ROUTING_STATUS"
 echo "HAS_ROUTING: $HAS_ROUTING"
+echo "ROUTING_SCOPE: $ROUTING_SCOPE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _EXPLAIN_LEVEL=$(bun ${PARAX_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
@@ -55,11 +75,6 @@ echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
 echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
 _QUESTION_TUNING=$(bun ${PARAX_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
 echo "QUESTION_TUNING: $_QUESTION_TUNING"
-
-# Project git root: subagents must receive this as their cwd — otherwise they
-# inherit the parax runtime as cwd and can't resolve relative paths in the plan.
-REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || echo "")
-echo "REPO_ROOT: $REPO_ROOT"
 
 _BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
 echo "BRANCH: $_BRANCH"
@@ -428,24 +443,30 @@ the user course-correct cheaply instead of mid-flight.
 
 **Dedicated tools over Bash.** Prefer Read, Edit, Write, Glob, Grep over shell
 equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
-## Routing Setup
+## Routing and Artifact Setup
 
 If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
-If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`:
-Check if a CLAUDE.md file exists in the project root. If it does not exist, create it.
+If `ROUTING_STATUS` is `missing`, first run:
 
-Use AskUserQuestion:
+```bash
+bun ${PARAX_ROOT}/bin/parax-artifacts.ts status
+```
 
-> parax works best when your project's CLAUDE.md includes skill routing rules.
+Then use AskUserQuestion:
+
+> Choose where ParaX routing rules and future collaboration artifacts should live. Routing,
+> artifact storage, and branch naming remain independent settings after this preset.
 
 Options:
-- A) Add routing rules to CLAUDE.md (recommended)
-- B) No thanks, I'll invoke skills manually
+- A) This machine only (recommended) — write routing to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md` and keep collaboration artifacts under the project SLUG
+- B) Share with the team — write routing to `CLAUDE.md` and project collaboration paths
+- C) Manual invocation — do not enable automatic routing and do not move existing artifacts
 
-If A: Append this section to the end of CLAUDE.md:
+The exact managed block is:
 
 ```markdown
+<!-- parax:routing:start -->
 ## Skill routing
 
 When the user's request matches an available skill, ALWAYS invoke the exact named parax skill using the Skill tool as your FIRST action. Do NOT answer directly, do NOT use other tools first, and do NOT substitute a similarly named built-in skill.
@@ -458,13 +479,45 @@ Key routing rules:
 - Code review / check my diff → invoke /parax:review
 - Ship / deploy / open a PR → invoke /parax:ship
 - Search or prune what past sessions recorded → invoke /parax:learn
+<!-- parax:routing:end -->
 ```
 
-Then commit the change: `git add CLAUDE.md && git commit -m "chore: add parax skill routing rules to CLAUDE.md"`
+For A, the target artifact scope is `local`; for B it is `shared`. If the reported current
+scope differs from that target, ask whether to migrate portable artifacts now, switch future writes
+without moving existing files, or cancel. Migration is recommended. Never infer consent to move or
+delete files.
 
-If B: run `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined true` and say they can re-enable with `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined false`.
+After that decision, run the matching commands:
 
-This only happens once. Skip if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.
+```bash
+# A, migrate now
+bun ${PARAX_ROOT}/bin/parax-routing.ts preset --host claude --mode local
+bun ${PARAX_ROOT}/bin/parax-artifacts.ts set --scope local --migrate
+
+# A, future writes only
+bun ${PARAX_ROOT}/bin/parax-routing.ts preset --host claude --mode local
+bun ${PARAX_ROOT}/bin/parax-artifacts.ts set --scope local
+
+# B, migrate now
+bun ${PARAX_ROOT}/bin/parax-routing.ts preset --host claude --mode shared
+bun ${PARAX_ROOT}/bin/parax-artifacts.ts set --scope shared --migrate
+
+# B, future writes only
+bun ${PARAX_ROOT}/bin/parax-routing.ts preset --host claude --mode shared
+bun ${PARAX_ROOT}/bin/parax-artifacts.ts set --scope shared
+
+# C
+bun ${PARAX_ROOT}/bin/parax-routing.ts preset --host claude --mode manual
+```
+
+When the current artifact scope already matches A or B, run only the matching routing preset and an
+unchanged artifact set; do not ask about migration. C changes routing only. None of these choices
+creates or switches a branch, stages files, commits, pushes, opens a PR/MR, or merges. Report every
+changed path. Project files written by B remain uncommitted until the user explicitly performs a Git
+operation or invokes Ship.
+
+Skip unless `ROUTING_STATUS` is `missing`. Reconfigure later with the public `parax routing`
+and `parax artifacts` commands.
 ## Completeness
 
 AI makes completeness cheap, so the complete thing is the goal. Recommend full
@@ -566,7 +619,7 @@ confirm: "Set `<id>` → `<preference>`. Active while question_tuning stays enab
 <!-- /PREAMBLE -->
 
 Build one working page from one exact design source. The output is a staged and finalized Design
-artifact, not an application-code change. This workflow never writes root `TODOS.md`.
+artifact, not an application-code change. This workflow never writes the configured `TODOS.md` artifact.
 
 _Prior learnings_: load prior entries via `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable.
 
@@ -606,10 +659,9 @@ Then read the value and search accordingly:
 
 ## Design System Artifact Policy
 
-Check the root artifact through the production parser:
+Check the configured artifact through the production parser. The CLI resolves local or shared storage:
 
 ```bash
-DESIGN_SYSTEM_TARGET="<repository-root>/DESIGN.md" \
 bun ${PARAX_ROOT}/bin/parax-design.ts system check
 ```
 
@@ -623,12 +675,12 @@ bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-direction-read "$PLAN_FILE"
 
 The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typography`,
 `Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order. Semantic body
-text follows the user's language. Root and Plan sources may match, differ, or be independently
+text follows the user's language. Configured and Plan sources may match, differ, or be independently
 absent. A conflict requires an explicit source decision; never choose the newest file or silently
-overwrite either source. A root replacement requires the exact current SHA-256 digest reported by
+overwrite either source. Replacing the configured artifact requires the exact current SHA-256 digest reported by
 the shared writer.
 
-This workflow is a consumer. Do not create or overwrite root `DESIGN.md`.
+This workflow is a consumer. Do not create or overwrite the configured `DESIGN.md`.
 
 ## HTML Prototype Policy
 
@@ -721,7 +773,7 @@ bun ${PARAX_ROOT}/bin/parax-design.ts finalized write
 ```
 
 The returned `finalized.json`, canonical output, and framework `dependencies.json` are the only
-machine handoff. Do not edit application code or root `TODOS.md`. Recommend `/implement` for
+machine handoff. Do not edit application code or the configured `TODOS.md` artifact. Recommend `/implement` for
 integration and `/design-review` for comparison against a running page.
 
 ## Section index — Read each section when its situation applies
@@ -768,8 +820,9 @@ Show the validated output, four-width evidence, source descriptor, output type, 
 limitations. Obtain final approval, then call only `parax-design.ts finalized write`. Re-read
 `finalized.json` and framework dependencies when present. Report exact paths and run ID.
 
-A rerun with an exact prior run reads its metadata first and creates a new explicitly identified run;
-it does not overwrite or select the newest finalized artifact.
+An exact rerun with the same run identity resumes the open run or returns its existing finalized artifact.
+A different source or output identity requires a new explicitly identified run; never overwrite or select
+the newest finalized artifact.
 
 ## Section self-check (before you finish)
 

@@ -123,6 +123,37 @@ describe("QA run artifact", () => {
         expect(created.run.target.requested).toBe("https://example.test/check?token=%5BREDACTED%5D");
     });
 
+    test("reuses an identical run and repeated records after interruption",() => {
+        const fx = fixture();
+        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const options = {
+            stateRoot: fx.stateRoot,
+            slug: "owner-repo",
+            owner: "qa" as const,
+            plan: null,
+            caseEvidence: {status: "NOT_PROVIDED" as const,sha256: null},
+            designEvidence: {sha256: null,runIds: []},
+            source: {commit: checkout.head,dirtyFingerprint: checkout.combined,targetRevision: null},
+            startCheckout: checkout,
+            requestedTarget: "repeatable run",
+            scopeLabels: ["service"],
+            baselineRunId: null,
+            runId: "11111111-1111-4111-8111-111111111111",
+            now: new Date("2026-08-25T10:00:00.000Z"),
+        };
+        const created = createQaRun(options);
+        expect(createQaRun(options)).toEqual(created);
+        expect(() => createQaRun({...options,requestedTarget: "different"})).toThrow(/identity conflict/i);
+
+        const evidence = writeQaEvidence(created.runDir,"service-contract","result.json",{exitCode: 0});
+        const record = passingRecord(evidence);
+        expect(recordQaExecution(created.runDir,record).executions).toHaveLength(1);
+        expect(recordQaExecution(created.runDir,record).executions).toHaveLength(1);
+        const issue = {id: "repeatable",executionId: record.id,summary: "Repeatable issue",disposition: "open" as const};
+        expect(annotateQaRun(created.runDir,{kind: "issue",value: issue}).issues).toHaveLength(1);
+        expect(annotateQaRun(created.runDir,{kind: "issue",value: issue}).issues).toHaveLength(1);
+    });
+
     test("reuses only identical evidence after an interrupted record write", () => {
         const fx = fixture();
         const checkout = captureQaCheckoutFingerprint(fx.repo);
@@ -145,7 +176,7 @@ describe("QA run artifact", () => {
             .toThrow(/already exists|different/i);
     });
 
-    test("finalizes verified evidence once and rejects later mutation", () => {
+    test("reuses exact finalized writes and rejects changed writes", () => {
         const fx = fixture();
         const checkout = captureQaCheckoutFingerprint(fx.repo);
         const created = createQaRun({
@@ -166,6 +197,13 @@ describe("QA run artifact", () => {
             stdout: "ok",
         });
         recordQaExecution(created.runDir, passingRecord(evidence));
+        const issue = {
+            id: "service-note",
+            executionId: "service-contract",
+            summary: "Repeatable service note",
+            disposition: "open" as const,
+        };
+        annotateQaRun(created.runDir, {kind: "issue", value: issue});
         const stagedReport = join(fx.root, "report.md");
         writeFileSync(stagedReport, "# QA Report\n\nPASS\n");
         expect(() => finalizeQaRun(created.runDir, {
@@ -192,7 +230,35 @@ describe("QA run artifact", () => {
             stagedReportPath: stagedReport,
             endCheckout: checkout,
         })).toEqual(finalized);
-        expect(() => recordQaExecution(created.runDir, passingRecord(evidence))).toThrow(/finalized/i);
+
+        const manifestPath = join(created.runDir, "run.json");
+        const before = readFileSync(manifestPath, "utf8");
+        expect(writeQaEvidence(created.runDir, "service-contract", "result.json", {
+            exitCode: 0,
+            stdout: "ok",
+        })).toEqual(evidence);
+        expect(recordQaExecution(created.runDir, passingRecord(evidence))).toEqual(finalized);
+        expect(annotateQaRun(created.runDir, {kind: "issue", value: issue})).toEqual(finalized);
+        expect(readFileSync(manifestPath, "utf8")).toBe(before);
+
+        expect(() => writeQaEvidence(created.runDir, "service-contract", "result.json", {
+            exitCode: 1,
+            stdout: "changed",
+        })).toThrow(/conflict|different|finalized/i);
+        expect(() => recordQaExecution(created.runDir, {
+            ...passingRecord(evidence),
+            status: "FAIL",
+            exitCode: 1,
+            assertions: [{name: "exit code", passed: false, expected: "0", actual: "1"}],
+        })).toThrow(/conflict|different|finalized/i);
+        expect(() => annotateQaRun(created.runDir, {
+            kind: "issue",
+            value: {...issue, summary: "Changed note"},
+        })).toThrow(/conflict|different|finalized/i);
+        expect(() => annotateQaRun(created.runDir, {
+            kind: "issue",
+            value: {...issue, id: "new-note"},
+        })).toThrow(/finalized/i);
         expect(() => discardQaRun(created.runDir)).toThrow(/finalized/i);
     });
 
@@ -377,6 +443,7 @@ describe("QA run artifact", () => {
         expect(listQaRuns(fx.stateRoot, "owner-repo").map((item) => item.run.state))
             .toEqual(["finalized", "open"]);
         discardQaRun(open.runDir);
+        expect(() => discardQaRun(open.runDir)).not.toThrow();
         expect(listQaRuns(fx.stateRoot, "owner-repo")).toHaveLength(1);
     });
 

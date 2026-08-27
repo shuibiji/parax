@@ -59,8 +59,17 @@ const FIXTURES: Record<string, string> = {
     "CHANGELOG.md": "# Changelog\n\n## [0.0.2] - 2026-02-02\n\n### Added\n\n- multiply helper\n",
     "src/math.js": "export function add(a, b) { return a + b; }\nexport function multiply(a, b) { return a * b; }\n",
     "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add, multiply} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\ntest("multiplies", () => expect(multiply(3, 4)).toBe(12));\n',
-    ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
 };
+
+function prepareStateRoot(harnessRoot: string): string {
+    const stateRoot = join(harnessRoot, "state");
+    mkdirSync(stateRoot, {recursive: true});
+    writeFileSync(
+        join(stateRoot, "config.json"),
+        '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+    );
+    return stateRoot;
+}
 
 function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
@@ -200,6 +209,7 @@ function scene(
     harnessRoot: string;
     ghLog: string;
     fakeBin: string;
+    stateRoot: string;
     branch: string;
 } {
     const fx = setupSkillFixture({
@@ -233,8 +243,9 @@ function scene(
     const harnessRoot = `${fx.root}-harness`;
     const fakeBin = join(harnessRoot, "bin");
     const ghLog = join(harnessRoot, "GH-CALLS.log");
+    const stateRoot = prepareStateRoot(harnessRoot);
     fakeGh(fakeBin, ghLog, existingTitle);
-    return {fx, bare, harnessRoot, ghLog, fakeBin, branch};
+    return {fx, bare, harnessRoot, ghLog, fakeBin, stateRoot, branch};
 }
 
 function cleanupScene(value: ReturnType<typeof scene>): void {
@@ -293,15 +304,16 @@ function fullScene(prefix: string): ReturnType<typeof scene> {
     const harnessRoot = `${fx.root}-harness`;
     const fakeBin = join(harnessRoot, "bin");
     const ghLog = join(harnessRoot, "GH-CALLS.log");
+    const stateRoot = prepareStateRoot(harnessRoot);
     fakeGh(fakeBin, ghLog, null);
-    const value = {fx, bare, harnessRoot, ghLog, fakeBin, branch};
+    const value = {fx, bare, harnessRoot, ghLog, fakeBin, stateRoot, branch};
 
     const slugResult = fixtureBun(value, "bin/parax-slug.ts");
     if (slugResult.status !== 0 || slugResult.stdout.trim() === "") {
         cleanupScene(value);
         throw new Error(`production slug failed: ${slugResult.stderr || `exit ${slugResult.status}`}`);
     }
-    const project = join(fx.root, ".parax", "projects", slugResult.stdout.trim());
+    const project = join(stateRoot, "projects", slugResult.stdout.trim());
     mkdirSync(project, {recursive: true});
     const planFile = join(project, "parax-feature-divide-plan-20260807-120000.md");
     writeFileSync(planFile, [
@@ -357,7 +369,7 @@ function fixtureEnv(value: ReturnType<typeof scene>): NodeJS.ProcessEnv {
     return {
         ...process.env,
         HOME: value.fx.root,
-        PARAX_STATE_ROOT: join(value.fx.root, ".parax"),
+        PARAX_STATE_ROOT: value.stateRoot,
         PATH: `${value.fakeBin}${delimiter}${process.env.PATH ?? ""}`,
     };
 }
@@ -552,10 +564,10 @@ describe("ship 完整场景的免费前置自检", () => {
     test("生产状态目录即使写入文件也不进入产品 diff", () => {
         const value = fullScene("parax-full-ship-state-");
         try {
-            const probe = join(value.fx.root, ".parax", "projects", "probe", "state.jsonl");
+            const probe = join(value.stateRoot, "projects", "probe", "state.jsonl");
             mkdirSync(dirname(probe), {recursive: true});
             writeFileSync(probe, "{}\n");
-            expect(git(value.fx.root, "status", "--porcelain", "--", ".parax/projects")).toBe("");
+            expect(git(value.fx.root, "status", "--porcelain")).toBe("");
         } finally {
             cleanupScene(value);
         }

@@ -14,7 +14,7 @@ describe("shared TODOS policy", () => {
     test("read mode separates open work from Completed without writing", () => {
         const text = genTodosPolicy("read");
         expect(text).toContain("bun ${PARAX_ROOT}/bin/parax-todos.ts check");
-        expect(text).toContain("Read `TODOS.md` only when the status is `canonical`");
+        expect(text).toContain("Read that exact target only when the status is `canonical`");
         expect(text).toContain("before `## Completed`");
         expect(text).toContain("Do not write");
         expect(text).not.toContain("parax-todos.ts add");

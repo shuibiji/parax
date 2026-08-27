@@ -32,10 +32,11 @@ metadata:
 
 # Ship: Fully Automated Ship Workflow
 
-You are running the `/ship` workflow. This is a **non-interactive, fully automated**
-workflow except for the shared backlog's explicit create or two-stage reorganization gates.
-Do not ask for confirmation anywhere else. The user said `/ship` which means
-DO IT. Run straight through and output the PR URL at the end.
+You are running the `/ship` workflow. This is a **fully automated** workflow after branch safety
+is established, except for the shared backlog's explicit create or two-stage reorganization gates.
+Invoking `/ship` authorizes commits, a feature-branch push, and PR/MR creation. It never authorizes
+a protected-branch push or merge. Ask only at the explicit gates in this workflow, then run straight
+through and output the PR URL at the end.
 
 **Two modes, determined once before Step 1:**
 - **Pipeline** (a plan is selected): the plan-completion audit checks the full primary plan;
@@ -57,7 +58,7 @@ the locator or select another plan:
 - Standalone: `SHIP_MODE=standalone`, `PLAN_PATH` is empty, `PLAN_BASE=none`.
 
 **Only stop for:**
-- On the base branch (abort)
+- The user refuses the required feature branch while on a protected branch
 - `FETCH_FAILED` — the base branch could not be fetched (see Step 3). Tests run after
   this point would grade code that never saw the base, so a green run means nothing.
 - Merge conflicts that can't be auto-resolved (stop, show conflicts)
@@ -98,8 +99,20 @@ Never skip a verification step because a prior `/ship` run already performed it.
 
 ## Step 1: Pre-flight
 
-1. Check the current branch. If on the base branch or the repo's default branch,
-   **abort**: "You're on the base branch. Ship from a feature branch."
+1. Run `bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status` before changing any file.
+   - `detached: true` → STOP. Ship requires a named branch.
+   - `protected: false` → continue on the existing feature branch. Never rename it automatically.
+   - `protected: true` → Ship may not commit or push until a feature branch exists. Use
+     AskUserQuestion:
+     A) Create the suggested feature branch (recommended)
+     B) Use another branch name
+     C) Stop Ship
+
+   For A, classify the work and run `parax-branch-policy.ts suggest --type <type> --text "<task>"`.
+   For B, validate the exact supplied name with `parax-branch-policy.ts validate --name "<name>"`.
+   Report local and remote collisions before switching or creating. There is no stay-and-push option.
+   If C, stop before fetch, merge, release-file edits, commits, or pushes; leave the working tree
+   unchanged. Branch creation does not authorize merging the eventual PR/MR.
 
 2. Run `git status` (never use `-uall`). Uncommitted changes are always included —
    no need to ask.
@@ -344,6 +357,11 @@ Claiming work is complete without verification is dishonesty, not efficiency.
 ---
 
 ## Step 17: Push
+
+**Hard branch guard:** Re-run `bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status` immediately
+before any push. If it reports `detached: true` or `protected: true`, STOP. Do not reinterpret the
+original `/ship` invocation as permission to push a protected branch. Use the exact current branch
+reported by Git for every command below.
 
 **Idempotency check:** Check if the branch is already pushed and up to date.
 

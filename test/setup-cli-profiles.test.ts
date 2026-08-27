@@ -154,6 +154,52 @@ describe("non-interactive Setup profiles", () => {
         )).toBe(true);
     });
 
+    test("refuses to downgrade a newer owned runtime before changing files",() => {
+        const fx = fixture();
+        const runtime = join(fx.home,".parax","runtime");
+        mkdirSync(runtime,{recursive: true});
+        writeFileSync(join(runtime,"package.json"),JSON.stringify({
+            name: "parax-skills",
+            version: "999.0.0",
+        }));
+        writeFileSync(join(runtime,".parax-owned.json"),JSON.stringify({
+            package: "parax-skills",
+            version: "999.0.0",
+            host: "claude",
+            installation: {method: "npm",mode: "global"},
+        }));
+        const before = readFileSync(join(runtime,"package.json"),"utf8");
+        const child = Bun.spawnSync([
+            process.execPath,
+            SETUP,
+            "--host",
+            "claude",
+            "--custom",
+            "--with",
+            "none",
+            "--quiet",
+        ],{
+            cwd: ROOT,
+            env: {
+                ...process.env,
+                ...lifecycleEnvironment(fx.sandbox,{
+                    HOME: fx.home,
+                    CLAUDE_CONFIG_DIR: join(fx.home,".claude"),
+                    PARAX_STATE_ROOT: join(fx.home,".parax"),
+                    PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+                    PATH: fx.path,
+                }),
+            },
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        expect(child.exitCode).not.toBe(0);
+        expect(child.stderr.toString()).toContain("refusing to downgrade claude runtime from 999.0.0");
+        expect(readFileSync(join(runtime,"package.json"),"utf8")).toBe(before);
+        expect(existsSync(join(fx.home,".claude","skills","parax"))).toBe(false);
+    });
+
     test("preserves explicit Config values during Default installation", () => {
         const fx = fixture();
         const configDir = join(fx.home, ".parax");

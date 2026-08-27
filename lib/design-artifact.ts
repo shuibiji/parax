@@ -34,11 +34,22 @@ export type DesignRunStatus = (typeof DESIGN_RUN_STATUSES)[number];
 export type VisualInspectionStatus = "pass" | "fail" | "unchecked";
 
 // 设计运行支持的业务类型
-export const DESIGN_RUN_KINDS = ["plan-review", "consultation", "shotgun", "html"] as const;
+export const DESIGN_RUN_KINDS = [
+    "plan-review",
+    "consultation",
+    "shotgun",
+    "html",
+] as const;
 // 单个设计运行业务类型
 export type DesignRunKind = (typeof DESIGN_RUN_KINDS)[number];
 // 设计运行支持的输入类型
-export const DESIGN_INPUT_TYPES = ["plan", "approved-run", "image", "prototype", "description"] as const;
+export const DESIGN_INPUT_TYPES = [
+    "plan",
+    "approved-run",
+    "image",
+    "prototype",
+    "description",
+] as const;
 // 单个设计运行输入类型
 export type DesignInputType = (typeof DESIGN_INPUT_TYPES)[number];
 
@@ -212,6 +223,42 @@ function writeJsonAtomic(path: string, value: unknown): void {
 }
 
 /**
+ * 生成忽略对象键顺序的 JSON 身份
+ *
+ * @param value 待规范化的 JSON 值
+ * @returns 可稳定比较的 JSON 字符串
+ */
+function jsonIdentity(value: unknown): string {
+    if (Array.isArray(value)) {
+        return `[${value.map(jsonIdentity).join(",")}]`;
+    }
+    if (isRecord(value)) {
+        const entries = Object.keys(value)
+            .sort()
+            .map((key) => `${JSON.stringify(key)}:${jsonIdentity(value[key])}`);
+        return `{${entries.join(",")}}`;
+    }
+    return JSON.stringify(value) ?? "null";
+}
+
+/**
+ * 读取已有的 JSON 产物
+ *
+ * @param path 产物路径
+ * @returns 已解析产物；文件不存在时返回 undefined
+ */
+function readStoredJson(path: string): unknown | undefined {
+    if (!existsSync(path)) {
+        return undefined;
+    }
+    try {
+        return JSON.parse(readFileSync(path, "utf8")) as unknown;
+    } catch {
+        throw new Error(`invalid existing design artifact: ${basename(path)}`);
+    }
+}
+
+/**
  * 判断值是否为普通记录对象
  *
  * @param value 待检查的值
@@ -259,8 +306,10 @@ function normalizeInput(input: DesignInputDescriptor): DesignInputDescriptor {
         }
         return {type: input.type, value: plan};
     }
-    if ((input.type === "approved-run" || input.type === "prototype")
-        && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value)) {
+    if (
+        (input.type === "approved-run" || input.type === "prototype")
+        && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value)
+    ) {
         throw new Error(`invalid ${input.type} design input`);
     }
     return {type: input.type, value};
@@ -282,9 +331,13 @@ function normalizeKindAndInput(options: CreateDesignRunOptions): {
     if (!DESIGN_RUN_KINDS.includes(kind)) {
         throw new Error("invalid design run kind");
     }
-    const input = normalizeInput(options.input ?? (suppliedPlan
-        ? {type: "plan", value: suppliedPlan}
-        : {type: "description", value: options.screen}));
+    let defaultInput: DesignInputDescriptor;
+    if (suppliedPlan) {
+        defaultInput = {type: "plan", value: suppliedPlan};
+    } else {
+        defaultInput = {type: "description", value: options.screen};
+    }
+    const input = normalizeInput(options.input ?? defaultInput);
     if (kind === "plan-review" && input.type !== "plan") {
         throw new Error("plan-review requires a plan input");
     }
@@ -357,8 +410,11 @@ function parseSession(value: unknown): DesignSession | null {
                 : {type: "description", value: value.screen as string},
         };
     }
-    if (value.version !== 2 || !DESIGN_RUN_KINDS.includes(value.kind as DesignRunKind)
-        || !isRecord(value.input)) {
+    if (
+        value.version !== 2
+        || !DESIGN_RUN_KINDS.includes(value.kind as DesignRunKind)
+        || !isRecord(value.input)
+    ) {
         return null;
     }
     let input: DesignInputDescriptor;
@@ -389,22 +445,62 @@ export function createDesignRun(options: CreateDesignRunOptions): {
     const now = options.now ?? new Date();
     const runId = safeSegment(options.runId ?? randomUUID(), "run");
     const screenKey = safeSegment(options.screen, "screen");
+    const slug = safeSegment(options.slug, "unknown");
     const normalized = normalizeKindAndInput(options);
-    const runDir = join(
+    if (options.runId !== undefined) {
+        const matches = listDesignRuns(options.stateRoot, slug)
+            .filter((item) => item.session.runId === runId);
+        if (matches.length > 1) {
+            throw new Error(`duplicate design run identity: ${runId}`);
+        }
+        if (matches.length === 1) {
+            const existing = matches[0]!;
+            const same = existing.session.slug === slug
+                && existing.session.screen === options.screen
+                && existing.session.branch === options.branch
+                && existing.session.plan === normalized.plan
+                && existing.session.kind === normalized.kind
+                && existing.session.input.type === normalized.input.type
+                && existing.session.input.value === normalized.input.value;
+            if (same) {
+                return existing;
+            }
+            throw new Error(`design run identity conflict: ${runId}`);
+        }
+    }
+    let runDir = join(
         options.stateRoot,
         "projects",
-        safeSegment(options.slug, "unknown"),
+        slug,
         "designs",
         `${screenKey}-${timestamp(now)}-${runId}`,
     );
-    if (existsSync(runDir)) {
-        throw new Error(`design run already exists: ${runDir}`);
+    if (options.runId !== undefined) {
+        const root = designsRoot(options.stateRoot, slug);
+        if (existsSync(root)) {
+            const partial = readdirSync(root, {withFileTypes: true})
+                .filter(
+                    (entry) => entry.isDirectory() && entry.name.endsWith(`-${runId}`),
+                );
+            if (partial.length > 1) {
+                throw new Error(`duplicate design run identity: ${runId}`);
+            }
+            if (partial.length === 1) {
+                runDir = join(root, partial[0]!.name);
+                if (readdirSync(runDir).length !== 0) {
+                    throw new Error(`invalid design session in ${runDir}`);
+                }
+            }
+        }
+    }
+    if (existsSync(runDir) && readdirSync(runDir).length !== 0) {
+        throw new Error(`design run identity conflict: ${runId}`);
     }
     mkdirSync(runDir, {recursive: true});
     const session: DesignSession = {
         version: 2,
         runId,
-        slug: safeSegment(options.slug, "unknown"),
+        slug,
         screen: options.screen,
         branch: options.branch,
         plan: normalized.plan,
@@ -454,13 +550,21 @@ export function transitionDesignRun(
     patch: {revision?: number} = {},
 ): DesignSession {
     const session = readDesignSession(runDir);
-    session.status = status;
-    if (patch.revision !== undefined) {
-        if (!Number.isInteger(patch.revision) || patch.revision < 0) {
-            throw new Error("design revision must be a non-negative integer");
-        }
-        session.revision = patch.revision;
+    const revision = patch.revision ?? session.revision;
+    if (!Number.isInteger(revision) || revision < 0) {
+        throw new Error("design revision must be a non-negative integer");
     }
+    if (session.status === status && session.revision === revision) {
+        return session;
+    }
+    if (
+        (session.status === "approved" || session.status === "review_complete")
+        && revision <= session.revision
+    ) {
+        return session;
+    }
+    session.status = status;
+    session.revision = revision;
     session.updatedAt = new Date().toISOString();
     writeJsonAtomic(join(runDir, "session.json"), session);
     return session;
@@ -473,17 +577,22 @@ export function transitionDesignRun(
  * @returns 图像 MIME 类型与扩展名
  */
 function detectMedia(bytes: Buffer): {mimeType: DesignVariant["mimeType"]; extension: string} {
-    if (bytes.length >= 8 && bytes.subarray(0, 8).equals(
-        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    )) {
+    if (
+        bytes.length >= 8
+        && bytes.subarray(0, 8).equals(
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        )
+    ) {
         return {mimeType: "image/png", extension: "png"};
     }
     if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
         return {mimeType: "image/jpeg", extension: "jpg"};
     }
-    if (bytes.length >= 12
+    if (
+        bytes.length >= 12
         && bytes.subarray(0, 4).toString("ascii") === "RIFF"
-        && bytes.subarray(8, 12).toString("ascii") === "WEBP") {
+        && bytes.subarray(8, 12).toString("ascii") === "WEBP"
+    ) {
         return {mimeType: "image/webp", extension: "webp"};
     }
     throw new Error("unsupported or invalid image media bytes");
@@ -523,16 +632,19 @@ export function importGeneratedImage(options: {
     if (!existsSync(source) || !statSync(source).isFile()) {
         throw new Error(`generated image does not exist: ${source}`);
     }
-    const media = detectMedia(readFileSync(source));
+    const sourceBytes = readFileSync(source);
+    const media = detectMedia(sourceBytes);
     const label = options.label.trim().toUpperCase();
     if (!/^[A-Z][A-Z0-9_-]*$/.test(label)) {
         throw new Error(`invalid variant label: ${options.label}`);
     }
-    if (!(["pass", "fail", "unchecked"] as const).includes(options.inspection.status)) {
+    const validInspectionStatus = ["pass", "fail", "unchecked"].includes(
+        options.inspection.status,
+    );
+    if (typeof options.inspection.issues !== "string" || !validInspectionStatus) {
         throw new Error(`invalid visual inspection status: ${options.inspection.status}`);
     }
     const target = join(options.runDir, `variant-${label}.${media.extension}`);
-    copyFileAtomic(source, target);
     const variant: DesignVariant = {
         label,
         path: target,
@@ -540,11 +652,78 @@ export function importGeneratedImage(options: {
         inspection: {...options.inspection},
     };
     const session = readDesignSession(options.runDir);
+    const existing = session.variants.find((item) => item.label === label);
+    if (
+        existing
+        && jsonIdentity(existing) === jsonIdentity(variant)
+        && existsSync(target)
+        && statSync(target).isFile()
+        && readFileSync(target).equals(sourceBytes)
+    ) {
+        return existing;
+    }
+    if (session.status === "approved" || session.status === "review_complete") {
+        throw new Error(`approved design variant identity conflict: ${label}`);
+    }
+    copyFileAtomic(source, target);
     session.variants = [...session.variants.filter((item) => item.label !== label), variant];
     session.status = "generating";
     session.updatedAt = new Date().toISOString();
     writeJsonAtomic(join(options.runDir, "session.json"), session);
     return variant;
+}
+
+/**
+ * 写入带版本身份的设计反馈
+ *
+ * @param runDir 设计运行目录
+ * @param filename 反馈文件名
+ * @param feedback 待保存反馈
+ * @param status 写入后对应的会话状态
+ */
+function writeDesignFeedbackArtifact(
+    runDir: string,
+    filename: "feedback-pending.json" | "feedback.json",
+    feedback: DesignFeedback,
+    status: "feedback_pending" | "board_ready",
+): void {
+    if (!Number.isInteger(feedback.revision) || feedback.revision < 0) {
+        throw new Error("design feedback revision must be a non-negative integer");
+    }
+    const sessionPath = join(runDir, "session.json");
+    const session = existsSync(sessionPath) ? readDesignSession(runDir) : null;
+    if (session && feedback.runId !== session.runId) {
+        throw new Error("design feedback run does not match the session");
+    }
+    const path = join(runDir, filename);
+    const existing = readStoredJson(path);
+    if (existing !== undefined) {
+        if (jsonIdentity(existing) === jsonIdentity(feedback)) {
+            if (
+                session
+                && session.status !== "approved"
+                && session.status !== "review_complete"
+                && (
+                    session.revision < feedback.revision
+                    || (session.revision === feedback.revision && session.status !== status)
+                )
+            ) {
+                transitionDesignRun(runDir, status, {revision: feedback.revision});
+            }
+            return;
+        }
+        const existingRevision = isRecord(existing) ? existing.revision : undefined;
+        if (typeof existingRevision !== "number" || existingRevision >= feedback.revision) {
+            throw new Error(`design feedback identity conflict: ${filename}`);
+        }
+    }
+    if (session && (session.status === "approved" || session.status === "review_complete")) {
+        throw new Error(`approved design feedback identity conflict: ${filename}`);
+    }
+    writeJsonAtomic(path, feedback);
+    if (session) {
+        transitionDesignRun(runDir, status, {revision: feedback.revision});
+    }
 }
 
 /**
@@ -554,10 +733,7 @@ export function importGeneratedImage(options: {
  * @param feedback 待处理的反馈
  */
 export function writeDesignFeedbackPending(runDir: string, feedback: DesignFeedback): void {
-    writeJsonAtomic(join(runDir, "feedback-pending.json"), feedback);
-    if (existsSync(join(runDir, "session.json"))) {
-        transitionDesignRun(runDir, "feedback_pending", {revision: feedback.revision});
-    }
+    writeDesignFeedbackArtifact(runDir, "feedback-pending.json", feedback, "feedback_pending");
 }
 
 /**
@@ -567,10 +743,7 @@ export function writeDesignFeedbackPending(runDir: string, feedback: DesignFeedb
  * @param feedback 已提交的反馈
  */
 export function writeDesignFeedback(runDir: string, feedback: DesignFeedback): void {
-    writeJsonAtomic(join(runDir, "feedback.json"), feedback);
-    if (existsSync(join(runDir, "session.json"))) {
-        transitionDesignRun(runDir, "board_ready", {revision: feedback.revision});
-    }
+    writeDesignFeedbackArtifact(runDir, "feedback.json", feedback, "board_ready");
 }
 
 /**
@@ -587,8 +760,11 @@ function parseApproval(value: unknown, session: DesignSession): StoredDesignAppr
     const version = value.version === undefined ? 2 : value.version;
     const kind = value.kind === undefined ? session.kind : value.kind;
     const inputValue = value.input === undefined ? session.input : value.input;
-    if ((version !== 2 && version !== 3)
-        || !DESIGN_RUN_KINDS.includes(kind as DesignRunKind) || !isRecord(inputValue)) {
+    if (
+        (version !== 2 && version !== 3)
+        || !DESIGN_RUN_KINDS.includes(kind as DesignRunKind)
+        || !isRecord(inputValue)
+    ) {
         return null;
     }
     let input: DesignInputDescriptor;
@@ -598,13 +774,22 @@ function parseApproval(value: unknown, session: DesignSession): StoredDesignAppr
         return null;
     }
     const plan = planBasename(value.plan as string | null | undefined);
-    if (value.runId !== session.runId || kind !== session.kind
+    if (
+        value.runId !== session.runId
+        || kind !== session.kind
         || JSON.stringify(input) !== JSON.stringify(session.input)
-        || typeof value.revision !== "number" || !Number.isInteger(value.revision) || value.revision < 0
-        || typeof value.screen !== "string" || typeof value.imagePath !== "string" || !value.imagePath
-        || typeof value.direction !== "string" || !value.direction.trim()
-        || typeof value.branch !== "string" || !validDate(value.approvedAt)
-        || (session.plan !== null && plan !== session.plan)) {
+        || typeof value.revision !== "number"
+        || !Number.isInteger(value.revision)
+        || value.revision < 0
+        || typeof value.screen !== "string"
+        || typeof value.imagePath !== "string"
+        || !value.imagePath
+        || typeof value.direction !== "string"
+        || !value.direction.trim()
+        || typeof value.branch !== "string"
+        || !validDate(value.approvedAt)
+        || (session.plan !== null && plan !== session.plan)
+    ) {
         return null;
     }
     const common: StoredDesignApprovalBase = {
@@ -622,16 +807,24 @@ function parseApproval(value: unknown, session: DesignSession): StoredDesignAppr
     if (version === 2) {
         return {...common, version: 2};
     }
-    if (typeof value.imageSha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.imageSha256)
+    if (
+        typeof value.imageSha256 !== "string"
+        || !/^[a-f0-9]{64}$/.test(value.imageSha256)
         || !isRecord(value.viewport)
-        || !Number.isInteger(value.viewport.width) || (value.viewport.width as number) < 1
-        || !Number.isInteger(value.viewport.height) || (value.viewport.height as number) < 1) {
+        || !Number.isInteger(value.viewport.width)
+        || (value.viewport.width as number) < 1
+        || !Number.isInteger(value.viewport.height)
+        || (value.viewport.height as number) < 1
+    ) {
         return null;
     }
     try {
         const metadata = readImageMetadata(value.imagePath);
-        if (metadata.sha256 !== value.imageSha256
-            || metadata.width !== value.viewport.width || metadata.height !== value.viewport.height) {
+        if (
+            metadata.sha256 !== value.imageSha256
+            || metadata.width !== value.viewport.width
+            || metadata.height !== value.viewport.height
+        ) {
             return null;
         }
     } catch {
@@ -641,8 +834,23 @@ function parseApproval(value: unknown, session: DesignSession): StoredDesignAppr
         ...common,
         version: 3,
         imageSha256: value.imageSha256,
-        viewport: {width: value.viewport.width as number, height: value.viewport.height as number},
+        viewport: {
+            width: value.viewport.width as number,
+            height: value.viewport.height as number,
+        },
     };
+}
+
+/**
+ * 生成忽略记录时间的设计审批身份
+ *
+ * @param approval 已校验审批记录
+ * @returns 审批业务字段的稳定身份
+ */
+function approvalIdentity(approval: StoredDesignApproval): string {
+    const value = {...approval} as Record<string, unknown>;
+    delete value.approvedAt;
+    return jsonIdentity(value);
 }
 
 /**
@@ -672,33 +880,63 @@ export function writeDesignApproval(runDir: string, approval: DesignApproval): v
         throw new Error("approved design run does not match the session");
     }
     const approvedVariant = session.variants.find((variant) => variant.path === approval.imagePath);
-    if (!approvedVariant || approvedVariant.inspection.status !== "pass"
-        || !existsSync(approvedVariant.path) || !statSync(approvedVariant.path).isFile()) {
+    if (
+        !approvedVariant
+        || approvedVariant.inspection.status !== "pass"
+        || !existsSync(approvedVariant.path)
+        || !statSync(approvedVariant.path).isFile()
+    ) {
         throw new Error("approved image must be a passing imported variant from the design run");
     }
     const approvalPlan = planBasename(approval.plan);
     if (session.plan !== null && approvalPlan !== null && session.plan !== approvalPlan) {
         throw new Error("approved design plan does not match the run session");
     }
-    if (session.plan === null && approvalPlan !== null) {
-        session.plan = approvalPlan;
-        session.updatedAt = new Date().toISOString();
-        writeJsonAtomic(join(runDir, "session.json"), session);
-    }
+    const effectivePlan = approvalPlan ?? session.plan;
+    const approvalSession = effectivePlan === session.plan ? session : {...session, plan: effectivePlan};
     const metadata = readImageMetadata(approvedVariant.path);
     const stored: VerifiableDesignApproval = {
         ...approval,
         version: 3,
-        plan: approvalPlan ?? session.plan,
+        plan: effectivePlan,
         kind: session.kind,
         input: session.input,
         imageSha256: metadata.sha256,
         viewport: {width: metadata.width, height: metadata.height},
     };
-    if (!parseApproval(stored, session)) {
+    if (!parseApproval(stored, approvalSession)) {
         throw new Error("invalid design approval");
     }
-    writeJsonAtomic(join(runDir, "approved.json"), stored);
+
+    const approvalPath = join(runDir, "approved.json");
+    const existingRaw = readStoredJson(approvalPath);
+    if (existingRaw !== undefined) {
+        const existing = parseApproval(existingRaw, approvalSession);
+        if (!existing) {
+            throw new Error("design approval identity conflict: invalid existing approval");
+        }
+        if (approvalIdentity(existing) !== approvalIdentity(stored)) {
+            throw new Error("design approval identity conflict");
+        }
+        if (session.plan !== effectivePlan) {
+            session.plan = effectivePlan;
+            session.updatedAt = new Date().toISOString();
+            writeJsonAtomic(join(runDir, "session.json"), session);
+        }
+        if (session.status !== "approved" && session.status !== "review_complete") {
+            transitionDesignRun(runDir, "approved", {revision: approval.revision});
+        }
+        return;
+    }
+    if (session.status === "approved" || session.status === "review_complete") {
+        throw new Error("design approval identity conflict: approval artifact is missing");
+    }
+    if (session.plan !== effectivePlan) {
+        session.plan = effectivePlan;
+        session.updatedAt = new Date().toISOString();
+        writeJsonAtomic(join(runDir, "session.json"), session);
+    }
+    writeJsonAtomic(approvalPath, stored);
     transitionDesignRun(runDir, "approved", {revision: approval.revision});
 }
 

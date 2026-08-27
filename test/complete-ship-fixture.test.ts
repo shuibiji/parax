@@ -104,20 +104,21 @@ describe("完整 ship 的 split-root 夹具", () => {
 
     test("complete-flow fixture starts with a canonical empty backlog", () => {
         const value = fixture();
-        expect(readFileSync(join(value.repoRoot, "TODOS.md"), "utf8"))
-            .toBe("# TODOS\n\n## Completed\n");
         const result = runCompleteShipCommand(value, process.execPath, [
             join(value.runtimeRoot, "bin", "parax-todos.ts"),
             "check",
         ]);
         expect(result.status, result.stderr).toBe(0);
-        expect(JSON.parse(result.stdout)).toMatchObject({status: "canonical"});
+        const checked = JSON.parse(result.stdout) as {status: string;target: string};
+        expect(checked).toMatchObject({status: "canonical"});
+        expect(checked.target.startsWith(join(value.stateRoot,"projects"))).toBe(true);
+        expect(readFileSync(checked.target,"utf8")).toBe("# TODOS\n\n## Completed\n");
     });
 
-    test("pipeline 计划和 review ledger 在隔离 HOME，standalone 则真的 NO_PLAN", () => {
+    test("pipeline 计划和 review ledger 在隔离状态根，standalone 则真的 NO_PLAN", () => {
         const pipeline = fixture("pipeline");
         expect(pipeline.planPath).not.toBeNull();
-        expect(pipeline.planPath!.startsWith(join(pipeline.homeRoot, ".parax", "projects"))).toBe(true);
+        expect(pipeline.planPath!.startsWith(join(pipeline.stateRoot, "projects"))).toBe(true);
         expect(pipeline.planPath!.startsWith(pipeline.repoRoot)).toBe(false);
         const pipelineLocate = runCompleteShipCommand(
             pipeline,

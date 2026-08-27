@@ -9,7 +9,7 @@ Run:
 bun ${PARAX_ROOT}/bin/parax-todos.ts check
 ```
 
-The command returns `missing`, `canonical`, `disorganized`, or `invalid`. Read `TODOS.md` only when the status is `canonical`. Open work is in component sections before `## Completed`; completed entries are history, not current work.
+The command returns JSON with `status` and the resolved `target` path. Read that exact target only when the status is `canonical`. Open work is in component sections before `## Completed`; completed entries are history, not current work.
 
 Do not write, annotate, reorganize, or complete any item in this mode.
 
@@ -95,7 +95,7 @@ behavior standards. The plan remains the primary requirement.
 
 #### Write Rules (write → readback)
 
-- For a separate requirement, create a new flat plan under ~/.parax/projects/<slug>/
+- For a separate requirement, create a new flat plan under the configured project plan directory
   (Step 6.2). For a correction to the exact active plan, keep its path and publish the complete
   staged revision through `parax-plan-artifact.ts plan-replace`; do not rename or duplicate it.
   The filename convention is `{USER}-{ORIGIN_BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md`;
@@ -314,7 +314,7 @@ fi
 user=$(git config user.name)
 branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
 slug=$(bun ${PARAX_ROOT}/bin/parax-slug.ts)
-plan_dir="$HOME/.parax/projects/$slug"
+plan_dir=$(bun ${PARAX_ROOT}/bin/parax-plan-locate.ts --slug "$slug" --print-dir) || exit $?
 mkdir -p "$plan_dir"
 user_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$user")
 ts=$(date +%Y%m%d-%H%M%S)
@@ -340,9 +340,9 @@ Write the complete draft with the Write tool to the exact `$PLAN_TEMP` path prin
 preparation block. Never write directly to `$PLAN_FILE`.
 
 - **New mode:** the `.partial` file sits beside the final plan and stays invisible to project plan
-  discovery until readback succeeds. The plan is a flat file under
-  `~/.parax/projects/<slug>/`, not a bare `plan.md` in the repository. It has no frontmatter and
-  starts with optional `> Continues: <old-plan-file>` lineage only when Related Plan Discovery's
+  discovery until readback succeeds. The plan is a flat file under the configured plan directory:
+  local scope uses the project SLUG state and shared scope uses `.parax/plans/` in the repository. It
+  is not a bare `plan.md`, has no frontmatter, and starts with optional `> Continues: <old-plan-file>` lineage only when Related Plan Discovery's
   "Build on" choice created this separate requirement.
 - **Revise mode:** stage the complete current file with the corrected requirement body. Preserve
   the existing `## PARAX REVIEW REPORT` and `## PARAX CASE REPORT` bodies unchanged and in their
@@ -393,9 +393,17 @@ exact final/staged paths printed by Step 6.2:
 [ "$PLAN_PUBLICATION_MODE" = "new" ] || { echo "PLAN: WRONG_PUBLICATION_MODE"; exit 1; }
 : "${PLAN_FILE:?set PLAN_FILE to the path printed by Step 6.2}"
 : "${PLAN_TEMP:?set PLAN_TEMP to the path printed by Step 6.2}"
-if [ "$PLAN_TEMP" != "$PLAN_FILE.partial" ] ||
-   [ ! -f "$PLAN_TEMP" ] ||
-   [ -e "$PLAN_FILE" ]; then
+if [ "$PLAN_TEMP" != "$PLAN_FILE.partial" ]; then
+  echo "PLAN: PUBLISH_STATE_INVALID"; exit 1
+fi
+if [ -f "$PLAN_FILE" ] && [ ! -e "$PLAN_TEMP" ]; then
+  if grep -q '[^[:space:]]' "$PLAN_FILE"; then
+    printf 'PLAN_PUBLISHED=%s\n' "$PLAN_FILE"
+    exit 0
+  fi
+  echo "PLAN: PUBLISH_STATE_INVALID"; exit 1
+fi
+if [ ! -f "$PLAN_TEMP" ] || [ -e "$PLAN_FILE" ]; then
   echo "PLAN: PUBLISH_STATE_INVALID"; exit 1
 fi
 if ! grep -q '[^[:space:]]' "$PLAN_TEMP"; then

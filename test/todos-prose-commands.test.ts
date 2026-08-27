@@ -11,15 +11,16 @@ const CLAUDE_PLAN_SECTION = join(ROOT, "skills", "plan", "sections", "plan-writi
 const CODEX_PLAN = join(ROOT, ".agents", "skills", "plan", "SKILL.md");
 const dirs: string[] = [];
 
-function fixture(): {root: string; repo: string; input: string; home: string} {
+function fixture(): {root: string; repo: string; input: string; home: string; state: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-todos-prose-"));
     dirs.push(root);
     const repo = join(root, "repo");
     const home = join(root, "home");
-    Bun.spawnSync(["mkdir", "-p", repo, home]);
+    const state = join(root, "state");
+    Bun.spawnSync(["mkdir", "-p", repo, home, state]);
     const initialized = Bun.spawnSync(["git", "init", "-q", repo], {stderr: "pipe"});
     expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
-    return {root, repo, input: join(root, "todo.json"), home};
+    return {root, repo, input: join(root, "todo.json"), home, state};
 }
 
 function command(text: string, action: "add" | "complete"): string {
@@ -36,8 +37,24 @@ function runGenerated(fx: ReturnType<typeof fixture>, generated: string): Return
         cwd: fx.repo,
         encoding: "utf8",
         timeout: 20_000,
-        env: {...process.env, HOME: fx.home, TODO_INPUT: fx.input},
+        env: {
+            ...process.env,
+            HOME: fx.home,
+            PARAX_STATE_ROOT: fx.state,
+            TODO_INPUT: fx.input,
+        },
     });
+}
+
+function todosTarget(fx: ReturnType<typeof fixture>): string {
+    const checked = spawnSync(process.execPath, [CLI, "check"], {
+        cwd: fx.repo,
+        encoding: "utf8",
+        timeout: 20_000,
+        env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: fx.state},
+    });
+    expect(checked.status, `${checked.stdout}\n${checked.stderr}`).toBe(0);
+    return (JSON.parse(checked.stdout) as {target: string}).target;
 }
 
 afterEach(() => {
@@ -64,10 +81,11 @@ describe("generated TODOS prose commands", () => {
             }));
             const first = runGenerated(fx, generated);
             expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0);
-            const before = readFileSync(join(fx.repo, "TODOS.md"), "utf8");
+            const target = todosTarget(fx);
+            const before = readFileSync(target, "utf8");
             const second = runGenerated(fx, generated);
             expect(second.status, `${second.stdout}\n${second.stderr}`).toBe(0);
-            expect(readFileSync(join(fx.repo, "TODOS.md"), "utf8")).toBe(before);
+            expect(readFileSync(target, "utf8")).toBe(before);
         }
     });
 

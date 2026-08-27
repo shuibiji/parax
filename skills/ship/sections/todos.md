@@ -9,7 +9,7 @@ Run:
 bun ${PARAX_ROOT}/bin/parax-todos.ts check
 ```
 
-The command returns `missing`, `canonical`, `disorganized`, or `invalid`. Read `TODOS.md` only when the status is `canonical`. Open work is in component sections before `## Completed`; completed entries are history, not current work.
+The command returns JSON with `status` and the resolved `target` path. Read that exact target only when the status is `canonical`. Open work is in component sections before `## Completed`; completed entries are history, not current work.
 
 If the file is missing, ask Create or Skip. Skip writes nothing. After Create, write a separate staged file containing only `# TODOS` and `## Completed`, then run `parax-todos.ts replace --staged "$STAGED_TODOS"`; report the returned result. If the file is `invalid`, stop and report the exact validation errors. If it is `disorganized`, use this replacement gate in order:
 

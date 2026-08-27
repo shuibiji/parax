@@ -22,7 +22,7 @@ const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 const FIXTURES: Record<string, string> = {
     "README.md": "# exception fixture\n",
     "src/app.js": "export const value = 1;\n",
-    ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+    ".state/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
 };
 
 function git(root: string, ...args: string[]): string {
@@ -34,7 +34,7 @@ function projectDir(fx: SkillFixture): string {
     const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
         cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.root},
     }).stdout.trim();
-    const dir = join(fx.root, ".parax", "projects", slug);
+    const dir = join(fx.root, ".state", "projects", slug);
     mkdirSync(dir, {recursive: true});
     return dir;
 }
@@ -69,7 +69,11 @@ async function drive(fx: SkillFixture, opts: {
         model: evalsModel(),
         testName: opts.testName,
         logDir: fx.logDir,
-        env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+        env: {
+            HOME: fx.root,
+            PARAX_STATE_ROOT: join(fx.root, ".state"),
+            PARAX_SESSION_KIND: "headless",
+        },
     });
     process.stderr.write(
         `\n  [实测:${opts.testName}] 轮次=${result.turnsUsed} ` +

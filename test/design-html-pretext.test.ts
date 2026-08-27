@@ -1,6 +1,6 @@
 // Tier: gate · Cost: free · Method: production inliner with real vendored bytes and exact sentinel failures.
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -63,6 +63,12 @@ describe("standalone Pretext artifact", () => {
         writeFileSync(source, template());
         const result = writeStandalonePretextHtml({templatePath: source, targetPath: target, bundlePath: BUNDLE});
         expect(result).toEqual({targetPath: target, pretextVersion: "0.0.8"});
-        expect(readFileSync(target, "utf8")).toBe(inlinePretextHtml(template(), readFileSync(BUNDLE, "utf8")));
+        const output = readFileSync(target, "utf8");
+        expect(output).toBe(inlinePretextHtml(template(), readFileSync(BUNDLE, "utf8")));
+        const inode = statSync(target).ino;
+        expect(writeStandalonePretextHtml({templatePath: source, targetPath: target, bundlePath: BUNDLE}))
+            .toEqual(result);
+        expect(readFileSync(target, "utf8")).toBe(output);
+        expect(statSync(target).ino).toBe(inode);
     });
 });

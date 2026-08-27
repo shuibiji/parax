@@ -23,7 +23,7 @@ metadata:
 {{PREAMBLE}}
 
 Build one working page from one exact design source. The output is a staged and finalized Design
-artifact, not an application-code change. This workflow never writes root `TODOS.md`.
+artifact, not an application-code change. This workflow never writes the configured `TODOS.md` artifact.
 
 {{PRIOR_LEARNINGS}}
 
@@ -65,8 +65,9 @@ Show the validated output, four-width evidence, source descriptor, output type, 
 limitations. Obtain final approval, then call only `parax-design.ts finalized write`. Re-read
 `finalized.json` and framework dependencies when present. Report exact paths and run ID.
 
-A rerun with an exact prior run reads its metadata first and creates a new explicitly identified run;
-it does not overwrite or select the newest finalized artifact.
+An exact rerun with the same run identity resumes the open run or returns its existing finalized artifact.
+A different source or output identity requires a new explicitly identified run; never overwrite or select
+the newest finalized artifact.
 
 ## Section self-check (before you finish)
 

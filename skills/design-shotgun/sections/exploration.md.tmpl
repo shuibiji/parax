@@ -5,8 +5,8 @@ Accept an exact approved run, image, prototype, or description. When discovery i
 mtime or infer the newest. If a Plan is offered as context, read only that exact Plan and keep its
 basename as optional writeback context. The shotgun run itself remains standalone.
 
-Read root `DESIGN.md` through the shared parser when present and read the programmatically decayed
-taste view:
+Run `parax-design.ts system check` and read its exact returned `target` when the status is `canonical`.
+Then read the programmatically decayed taste view:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-design.ts taste show

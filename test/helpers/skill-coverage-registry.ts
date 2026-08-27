@@ -292,8 +292,8 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
         behavioral: "external",
         externalTest: "test/skill-e2e-design-consultation.test.ts",
         staticInvariants: {
-            mustStayInSkeleton: ["## Step 0 — Select root or Plan mode"],
-            mustPrecedeStop: ["## Step 0 — Select root or Plan mode"],
+            mustStayInSkeleton: ["## Step 0 — Select configured artifact or Plan mode"],
+            mustPrecedeStop: ["## Step 0 — Select configured artifact or Plan mode"],
             mustMoveToSection: [
                 "## Product intake and system evidence",
                 "## Optional visual comparison and publication",

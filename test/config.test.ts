@@ -4,10 +4,13 @@
  * 未设时回落默认 ~/conductor/workspaces。纯函数直接 import 测,不碰真配置文件。
  */
 import { describe, test, expect } from "bun:test";
-import { homedir } from "node:os";
+import {existsSync,mkdtempSync,readFileSync,rmSync,statSync} from "node:fs";
+import { homedir,tmpdir } from "node:os";
+import {join} from "node:path";
 import { validateSet, resolveGet, isValueValid } from "../bin/parax-config.ts";
 
 const WS_DEFAULT = `${homedir()}/conductor/workspaces`;
+const ROOT = join(import.meta.dir,"..");
 
 describe("parax-config workspace_root(自由格式键)", () => {
   test("未设 → 回落默认 ~/conductor/workspaces", () => {
@@ -66,5 +69,51 @@ describe("parax-config 闭集键仍严格 + 未知键仍拒", () => {
 
   test("未知键被拒", () => {
     expect(validateSet("nonexistent_key", "x")).not.toBeNull();
+  });
+});
+
+describe("parax-config state root",() => {
+  test("reads and writes configuration under PARAX_STATE_ROOT",() => {
+    const sandbox = mkdtempSync(join(tmpdir(),"parax-config-root-"));
+    const stateRoot = join(sandbox,"state");
+    const home = join(sandbox,"home");
+    try {
+      const set = Bun.spawnSync([
+        process.execPath,
+        join(ROOT,"bin","parax-config.ts"),
+        "set",
+        "artifact_scope_default",
+        "shared",
+      ],{
+        cwd: sandbox,
+        env: {...process.env,HOME: home,PARAX_STATE_ROOT: stateRoot},
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(set.exitCode,set.stderr.toString()).toBe(0);
+      const path = join(stateRoot,"config.json");
+      expect(existsSync(path)).toBe(true);
+      const before = readFileSync(path,"utf8");
+      const inode = statSync(path).ino;
+      expect(JSON.parse(before)).toMatchObject({artifact_scope_default: "shared"});
+      const repeated = Bun.spawnSync([
+        process.execPath,
+        join(ROOT,"bin","parax-config.ts"),
+        "set",
+        "artifact_scope_default",
+        "shared",
+      ],{
+        cwd: sandbox,
+        env: {...process.env,HOME: home,PARAX_STATE_ROOT: stateRoot},
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(repeated.exitCode,repeated.stderr.toString()).toBe(0);
+      expect(readFileSync(path,"utf8")).toBe(before);
+      expect(statSync(path).ino).toBe(inode);
+      expect(existsSync(join(home,".parax","config.json"))).toBe(false);
+    } finally {
+      rmSync(sandbox,{recursive: true,force: true});
+    }
   });
 });

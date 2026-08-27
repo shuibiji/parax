@@ -89,6 +89,6 @@ bun \${PARAX_ROOT}/bin/parax-design.ts finalized write
 \`\`\`
 
 The returned \`finalized.json\`, canonical output, and framework \`dependencies.json\` are the only
-machine handoff. Do not edit application code or root \`TODOS.md\`. Recommend \`/implement\` for
+machine handoff. Do not edit application code or the configured \`TODOS.md\` artifact. Recommend \`/implement\` for
 integration and \`/design-review\` for comparison against a running page.`;
 }

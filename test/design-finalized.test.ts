@@ -67,6 +67,28 @@ describe("finalized design artifact", () => {
             "finalized.json",
             "session.json",
         ]);
+
+        const outputBefore = readFileSync(written.outputPath);
+        const metadataBefore = readFileSync(join(created.runDir, "finalized.json"));
+        expect(writeFinalizedDesign({
+            runDir: created.runDir,
+            source: created.session.input,
+            stagedPath: staged,
+            outputType: "html",
+            pretextVersion: "0.0.8",
+            now: new Date("2026-08-24T11:05:00.000Z"),
+        })).toEqual(written);
+        expect(readFileSync(written.outputPath)).toEqual(outputBefore);
+        expect(readFileSync(join(created.runDir, "finalized.json"))).toEqual(metadataBefore);
+
+        writeFileSync(staged, "<!doctype html><title>Changed</title>");
+        expect(() => writeFinalizedDesign({
+            runDir: created.runDir,
+            source: created.session.input,
+            stagedPath: staged,
+            outputType: "html",
+            pretextVersion: "0.0.8",
+        })).toThrow(/conflict/i);
     });
 
     test("rejects source, extension, and tampered output mismatches", () => {

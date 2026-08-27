@@ -146,10 +146,58 @@ describe("design CLI v2", () => {
         expect(missing.stderr).toMatch(/not found/i);
     });
 
+    test("reuses an identical board render and rejects a changed explicit revision", () => {
+        const fx = fixture();
+        const created = json(fx, ["run", "create"], {
+            DESIGN_SCREEN: "Dashboard",
+            DESIGN_BRANCH: "main",
+            DESIGN_KIND: "shotgun",
+            DESIGN_INPUT_TYPE: "description",
+            DESIGN_INPUT_VALUE: "Explore dashboard directions",
+            DESIGN_RUN_ID: "repeatable-board",
+        });
+        const runDir = created.runDir as string;
+        const image = join(fx.root, "variant.png");
+        writeFileSync(image, TINY_PNG);
+        json(fx, ["image", "import"], {
+            DESIGN_RUN_DIR: runDir,
+            DESIGN_LABEL: "A",
+            DESIGN_IMAGE_PATH: image,
+            DESIGN_INSPECTION_STATUS: "pass",
+        });
+
+        const first = json(fx, ["board", "render"], {
+            DESIGN_RUN_DIR: runDir,
+            DESIGN_TITLE: "Dashboard directions",
+        });
+        const html = first.html as string;
+        const metadataPath = join(runDir, "design-board.json");
+        const htmlBefore = readFileSync(html, "utf8");
+        const metadataBefore = readFileSync(metadataPath, "utf8");
+        const repeated = json(fx, ["board", "render"], {
+            DESIGN_RUN_DIR: runDir,
+            DESIGN_TITLE: "Dashboard directions",
+        });
+        expect(repeated).toEqual(first);
+        expect(readFileSync(html, "utf8")).toBe(htmlBefore);
+        expect(readFileSync(metadataPath, "utf8")).toBe(metadataBefore);
+
+        const conflict = run(fx, ["board", "render"], {
+            DESIGN_RUN_DIR: runDir,
+            DESIGN_REVISION: String(first.revision),
+            DESIGN_TITLE: "Changed title",
+        });
+        expect(conflict.exitCode).toBe(1);
+        expect(conflict.stderr).toMatch(/board.*conflict/i);
+    });
+
     test("checks and writes DESIGN.md through an exact approved run", () => {
         const fx = fixture();
         const target = join(fx.root, "DESIGN.md");
-        expect(json(fx, ["system", "check"], {DESIGN_SYSTEM_TARGET: target})).toEqual({status: "missing"});
+        expect(json(fx, ["system", "check"], {DESIGN_SYSTEM_TARGET: target})).toEqual({
+            status: "missing",
+            target,
+        });
 
         const created = json(fx, ["run", "create"], {
             DESIGN_SCREEN: "Design system",

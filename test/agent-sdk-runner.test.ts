@@ -1,15 +1,9 @@
+// Tier: gate · Cost: free · Method: injected Agent SDK event streams
 /**
- * @fileoverview Agent SDK 运行器的单元测试。免费——用桩替掉真 SDK,不调 API。
- *
- * 移植自参考实现 test/agent-sdk-runner.test.ts。重点是那三个**假绿陷阱**:
- * 每一个只要接错,想断言 AskUserQuestion 的付费用例都会静默全过、什么都没验。
- * 这批用例的存在意义就是让接错当场红。
- *
- * 桩的做法:runner 的 queryProvider 可注入(生产走真 query),测试传一个
- * async generator 模拟 SDK 事件流,顺便把收到的 options 记下来对断言。
+ * @fileoverview 验证 Agent SDK 运行器的事件收集选项透传限流和超时处理
  */
 import {describe, expect, test} from "bun:test";
-import type {SDKMessage, Options, Query} from "@anthropic-ai/claude-agent-sdk";
+import type {Options, Query, SDKMessage} from "@anthropic-ai/claude-agent-sdk";
 import {
     firstTurnParallelism,
     isMaxTurnsError,
@@ -24,31 +18,77 @@ import {
     type QueryProvider,
 } from "./helpers/agent-sdk-runner.ts";
 
-// --- 造事件 ---
+/**
+ * 构造 SDK 初始化事件
+ * @param version Claude Code 版本
+ * @returns 初始化事件
+ */
+function systemInit(version = "1.2.3"): SDKMessage {
+    return {
+        type: "system",
+        subtype: "init",
+        claude_code_version: version,
+    } as unknown as SDKMessage;
+}
 
-const sysInit = (version = "1.2.3"): SDKMessage =>
-    ({type: "system", subtype: "init", claude_code_version: version}) as unknown as SDKMessage;
-
-const assistantText = (
+/**
+ * 构造助手文本事件
+ * @param text 助手文本
+ * @param model 响应模型
+ * @param parentToolUseId 父工具调用标识
+ * @returns 助手文本事件
+ */
+function assistantText(
     text: string,
     model = "provider-model",
     parentToolUseId: string | null = null,
-): SDKMessage =>
-    ({
+): SDKMessage {
+    return {
         type: "assistant",
         parent_tool_use_id: parentToolUseId,
-        message: {model, content: [{type: "text", text}]},
-    }) as unknown as SDKMessage;
+        message: {
+            model,
+            content: [{type: "text", text}],
+        },
+    } as unknown as SDKMessage;
+}
 
-const assistantTools = (...names: string[]): SDKMessage =>
-    ({
+/**
+ * 构造助手工具调用事件
+ * @param names 工具名称
+ * @returns 助手工具调用事件
+ */
+function assistantTools(...names: string[]): SDKMessage {
+    return {
         type: "assistant",
-        message: {content: names.map((n) => ({type: "tool_use", name: n, input: {a: 1}}))},
-    }) as unknown as SDKMessage;
+        message: {
+            content: names.map((name) => ({
+                type: "tool_use",
+                name,
+                input: {a: 1},
+            })),
+        },
+    } as unknown as SDKMessage;
+}
 
-const resultOk = (over: Record<string, unknown> = {}): SDKMessage =>
-    ({type: "result", subtype: "success", num_turns: 2, total_cost_usd: 0.05, ...over}) as unknown as SDKMessage;
+/**
+ * 构造成功结果事件
+ * @param overrides 结果字段覆盖值
+ * @returns 成功结果事件
+ */
+function successResult(overrides: Record<string, unknown> = {}): SDKMessage {
+    return {
+        type: "result",
+        subtype: "success",
+        num_turns: 2,
+        total_cost_usd: 0.05,
+        ...overrides,
+    } as unknown as SDKMessage;
+}
 
+/**
+ * SDK 查询桩配置
+ */
 interface Stub {
     streams: SDKMessage[][];
     calls: Array<{prompt: unknown; options: Options}>;
@@ -56,51 +96,74 @@ interface Stub {
     throwError?: unknown;
 }
 
+/**
+ * 构造可记录调用的 SDK 查询桩
+ * @param config 查询桩配置
+ * @returns SDK 查询提供器
+ */
 function makeStub(config: Stub): QueryProvider {
-    let idx = -1;
+    let callIndex = -1;
     return ((params: {prompt: unknown; options: Options}) => {
-        idx++;
-        const i = idx;
-        config.calls.push({prompt: params.prompt, options: params.options});
-        if (config.throwAt === i) {
-            const err = config.throwError ?? new Error("stub throw");
-            return (async function* (): AsyncGenerator<SDKMessage, void> { throw err; })() as unknown as Query;
+        callIndex++;
+        const currentIndex = callIndex;
+        config.calls.push({
+            prompt: params.prompt,
+            options: params.options,
+        });
+        if (config.throwAt === currentIndex) {
+            const error = config.throwError ?? new Error("stub throw");
+            return (async function* (): AsyncGenerator<SDKMessage, void> {
+                throw error;
+            })() as unknown as Query;
         }
-        const stream = config.streams[i];
+        const stream = config.streams[currentIndex];
         return (async function* (): AsyncGenerator<SDKMessage, void> {
-            if (!stream) { throw new Error(`stub 没有第 ${i} 次调用的事件流`); }
-            for (const ev of stream) { yield ev; }
+            if (!stream) {
+                throw new Error(`stub has no event stream for call ${currentIndex}`);
+            }
+            for (const event of stream) {
+                yield event;
+            }
         })() as unknown as Query;
     }) as QueryProvider;
 }
 
-const baseOpts = {
+// 所有用例共用的隔离运行选项
+const BASE_OPTIONS = {
     systemPrompt: "" as const,
     userPrompt: "hi",
     workingDirectory: "/tmp",
     runtimeRoot: "/tmp/plugin",
 };
 
-describe("SDK 运行器：正常路径", () => {
-    test("事件、助手轮次、工具调用、结果字段都收齐", async () => {
+describe("Agent SDK runner success paths", () => {
+    test("collects events turns tool calls and result fields", async () => {
         resetSemaphoreForTests(3);
         const stub: Stub = {
             calls: [],
-            streams: [[sysInit("9.9.9"), assistantText("hello"), assistantTools("Read", "Grep"), resultOk()]],
+            streams: [[
+                systemInit("9.9.9"),
+                assistantText("hello"),
+                assistantTools("Read", "Grep"),
+                successResult(),
+            ]],
         };
-        const r = await runAgentSdkTest({...baseOpts, queryProvider: makeStub(stub)});
-        expect(r.events.length).toBe(4);
-        expect(r.assistantTurns.length).toBe(2);
-        expect(r.toolCalls.map((c) => c.tool)).toEqual(["Read", "Grep"]);
-        expect(r.output).toBe("hello");
-        expect(r.exitReason).toBe("success");
-        expect(r.turnsUsed).toBe(2);
-        expect(r.costUsd).toBe(0.05);
-        expect(r.model).toBe("provider-model");
-        expect(r.claudeCodeVersion).toBe("9.9.9");
+        const result = await runAgentSdkTest({
+            ...BASE_OPTIONS,
+            queryProvider: makeStub(stub),
+        });
+        expect(result.events.length).toBe(4);
+        expect(result.assistantTurns.length).toBe(2);
+        expect(result.toolCalls.map((call) => call.tool)).toEqual(["Read", "Grep"]);
+        expect(result.output).toBe("hello");
+        expect(result.exitReason).toBe("success");
+        expect(result.turnsUsed).toBe(2);
+        expect(result.costUsd).toBe(0.05);
+        expect(result.model).toBe("provider-model");
+        expect(result.claudeCodeVersion).toBe("9.9.9");
     });
 
-    test("模型归因忽略启动标签和子代理，只取父会话实际返回值", async () => {
+    test("attributes the model from the parent response only", async () => {
         resetSemaphoreForTests(3);
         const init = {
             type: "system", subtype: "init", model: "fixture-init-label",
@@ -113,16 +176,16 @@ describe("SDK 运行器：正常路径", () => {
                 init,
                 assistantText("subagent", responseRoute, "agent-1"),
                 assistantText("main", responseRoute),
-                resultOk(),
+                successResult(),
             ]],
         };
-        const r = await runAgentSdkTest({
-            ...baseOpts,
+        const result = await runAgentSdkTest({
+            ...BASE_OPTIONS,
             model: "fixture-request-model",
             queryProvider: makeStub(stub),
         });
-        expect(r.model).toBe(responseRoute);
-        expect(r.responseModels).toEqual([responseRoute]);
+        expect(result.model).toBe(responseRoute);
+        expect(result.responseModels).toEqual([responseRoute]);
     });
 
     test("rejects a child response routed to a different model", async () => {
@@ -132,17 +195,17 @@ describe("SDK 运行器：正常路径", () => {
             streams: [[
                 assistantText("main", "parent-route-model"),
                 assistantText("subagent", "different-route-model", "agent-1"),
-                resultOk(),
+                successResult(),
             ]],
         };
-        await expect(runAgentSdkTest({...baseOpts, queryProvider: makeStub(stub)}))
+        await expect(runAgentSdkTest({...BASE_OPTIONS, queryProvider: makeStub(stub)}))
             .rejects.toThrow("model_mismatch(parent=parent-route-model");
     });
 
-    test("流结束却没有 result 事件 → 抛错，不假装成功", async () => {
+    test("rejects a stream without a result event", async () => {
         resetSemaphoreForTests(3);
-        const stub: Stub = {calls: [], streams: [[sysInit(), assistantText("x")]]};
-        await expect(runAgentSdkTest({...baseOpts, queryProvider: makeStub(stub)}))
+        const stub: Stub = {calls: [], streams: [[systemInit(), assistantText("x")]]};
+        await expect(runAgentSdkTest({...BASE_OPTIONS, queryProvider: makeStub(stub)}))
             .rejects.toThrow(/without a result event/);
     });
 
@@ -154,7 +217,7 @@ describe("SDK 运行器：正常路径", () => {
             calls++;
             controller = params.options.abortController;
             return (async function* (): AsyncGenerator<SDKMessage, void> {
-                yield sysInit();
+                yield systemInit();
                 yield assistantText("partial before timeout");
                 await new Promise<void>((resolve) => {
                     const signal = controller!.signal;
@@ -169,7 +232,7 @@ describe("SDK 运行器：正常路径", () => {
         }) as QueryProvider;
 
         const result = await runAgentSdkTest({
-            ...baseOpts,
+            ...BASE_OPTIONS,
             timeoutMs: 10,
             queryProvider: provider,
         });
@@ -190,12 +253,12 @@ describe("SDK 运行器：正常路径", () => {
     });
 });
 
-describe("SDK 运行器：选项真的传到了 SDK", () => {
-    test("model / cwd / maxTurns / 工具白名单 / settingSources / 二进制路径都到位", async () => {
+describe("Agent SDK option forwarding", () => {
+    test("forwards model cwd turns tools settings and binary path", async () => {
         resetSemaphoreForTests(3);
-        const stub: Stub = {calls: [], streams: [[resultOk()]]};
+        const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
-            ...baseOpts,
+            ...BASE_OPTIONS,
             model: "fixture-model",
             maxTurns: 9,
             allowedTools: ["Read"],
@@ -203,22 +266,22 @@ describe("SDK 运行器：选项真的传到了 SDK", () => {
             pathToClaudeCodeExecutable: "/opt/claude",
             queryProvider: makeStub(stub),
         });
-        const o = stub.calls[0]!.options;
-        expect(o.model).toBe("fixture-model");
-        expect(o.cwd).toBe("/tmp");
-        expect(o.maxTurns).toBe(9);
-        // 没有 canUseTool 时:可用即免批准,两个清单一致
-        expect(o.tools).toEqual(["Read"]);
-        expect(o.allowedTools).toEqual(["Read"]);
-        expect(o.disallowedTools).toEqual(["Bash"]);
-        expect(o.pathToClaudeCodeExecutable).toBe("/opt/claude");
-        // 不继承操作者的 settings / 项目 .claude/ / 本地 hooks
-        expect(o.settingSources).toEqual([]);
+        const options = stub.calls[0]!.options;
+        expect(options.model).toBe("fixture-model");
+        expect(options.cwd).toBe("/tmp");
+        expect(options.maxTurns).toBe(9);
+        // 没有工具回调时允许清单同时作为免批准清单
+        expect(options.tools).toEqual(["Read"]);
+        expect(options.allowedTools).toEqual(["Read"]);
+        expect(options.disallowedTools).toEqual(["Bash"]);
+        expect(options.pathToClaudeCodeExecutable).toBe("/opt/claude");
+        // 运行器不继承操作者和项目的本机设置
+        expect(options.settingSources).toEqual([]);
     });
 
     test("MCP server options are passed only through the explicit SDK configuration", async () => {
         resetSemaphoreForTests(3);
-        const stub: Stub = {calls: [], streams: [[resultOk()]]};
+        const stub: Stub = {calls: [], streams: [[successResult()]]};
         const mcpServers = {
             codegraph: {
                 type: "stdio" as const,
@@ -229,7 +292,7 @@ describe("SDK 运行器：选项真的传到了 SDK", () => {
             },
         };
         await runAgentSdkTest({
-            ...baseOpts,
+            ...BASE_OPTIONS,
             mcpServers,
             strictMcpConfig: true,
             queryProvider: makeStub(stub),
@@ -240,159 +303,221 @@ describe("SDK 运行器：选项真的传到了 SDK", () => {
         expect(options.settingSources).toEqual([]);
     });
 
-    test("未指定 model 时不传给 SDK，也不拿默认值冒充实际模型", async () => {
+    test("omits an unspecified model without inventing attribution", async () => {
         resetSemaphoreForTests(3);
-        const stub: Stub = {calls: [], streams: [[resultOk()]]};
-        const r = await runAgentSdkTest({...baseOpts, queryProvider: makeStub(stub)});
-        expect(stub.calls[0]!.options).not.toHaveProperty("model");
-        expect(r.model).toBe("unknown");
-    });
-
-    test("systemPrompt 空串 = 整个不传；对象形态原样传", async () => {
-        resetSemaphoreForTests(3);
-        const s1: Stub = {calls: [], streams: [[resultOk()]]};
-        await runAgentSdkTest({...baseOpts, systemPrompt: "", queryProvider: makeStub(s1)});
-        expect(s1.calls[0]!.options.systemPrompt).toBeUndefined();
-
-        const s2: Stub = {calls: [], streams: [[resultOk()]]};
-        await runAgentSdkTest({
-            ...baseOpts,
-            systemPrompt: {type: "preset", preset: "claude_code", append: "extra"},
-            queryProvider: makeStub(s2),
+        const stub: Stub = {calls: [], streams: [[successResult()]]};
+        const result = await runAgentSdkTest({
+            ...BASE_OPTIONS,
+            queryProvider: makeStub(stub),
         });
-        expect(s2.calls[0]!.options.systemPrompt).toEqual({type: "preset", preset: "claude_code", append: "extra"});
+        expect(stub.calls[0]!.options).not.toHaveProperty("model");
+        expect(result.model).toBe("unknown");
     });
 
-    test("子进程环境是完整的隔离环境，不是几项拼的（陷阱 3）", async () => {
-        // SDK 的 Options.env 是**替换**整个子进程环境,不是合并。
-        // 传个只有两三项的对象会直接杀掉认证 —— 参考实现踩过这个坑并记了实测。
+    test("omits an empty system prompt and forwards an object prompt", async () => {
         resetSemaphoreForTests(3);
-        const stub: Stub = {calls: [], streams: [[resultOk()]]};
+        const emptyPromptStub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
-            ...baseOpts,
+            ...BASE_OPTIONS,
+            systemPrompt: "",
+            queryProvider: makeStub(emptyPromptStub),
+        });
+        expect(emptyPromptStub.calls[0]!.options.systemPrompt).toBeUndefined();
+
+        const objectPromptStub: Stub = {calls: [], streams: [[successResult()]]};
+        await runAgentSdkTest({
+            ...BASE_OPTIONS,
+            systemPrompt: {
+                type: "preset",
+                preset: "claude_code",
+                append: "extra",
+            },
+            queryProvider: makeStub(objectPromptStub),
+        });
+        expect(objectPromptStub.calls[0]!.options.systemPrompt).toEqual({
+            type: "preset",
+            preset: "claude_code",
+            append: "extra",
+        });
+    });
+
+    test("passes a complete isolated subprocess environment", async () => {
+        // SDK 的 Options.env 会替换整个子进程环境
+        // 运行器必须传入完整隔离环境以保留认证和命令解析
+        resetSemaphoreForTests(3);
+        const stub: Stub = {calls: [], streams: [[successResult()]]};
+        await runAgentSdkTest({
+            ...BASE_OPTIONS,
             env: {PARAX_SESSION_KIND: "headless"},
             queryProvider: makeStub(stub),
         });
         const env = stub.calls[0]!.options.env as Record<string, string>;
-        expect(env["PATH"], "PATH 没进去，子进程找不到任何命令").toBeTruthy();
-        expect(env["HOME"], "HOME 没被钉成隔离目录").toBeTruthy();
-        expect(env["CLAUDE_CONFIG_DIR"], "配置目录没被隔离").toBeTruthy();
-        expect(env["PARAX_ROOT"], "分段指针解析不了").toBe("/tmp/plugin");
+        expect(env["PATH"], "PATH is missing from the subprocess environment").toBeTruthy();
+        expect(env["HOME"], "HOME is missing from the subprocess environment").toBeTruthy();
+        expect(
+            env["CLAUDE_CONFIG_DIR"],
+            "CLAUDE_CONFIG_DIR is missing from the subprocess environment",
+        ).toBeTruthy();
+        expect(env["PARAX_ROOT"], "PARAX_ROOT is missing from the subprocess environment")
+            .toBe("/tmp/plugin");
         expect(env["PARAX_SESSION_KIND"]).toBe("headless");
-        expect(Object.keys(env).length, "环境项太少，像是拼出来的而不是完整隔离环境")
-            .toBeGreaterThan(5);
+        expect(
+            Object.keys(env).length,
+            "subprocess environment does not contain the inherited variables",
+        ).toBeGreaterThan(5);
     });
 });
 
-describe("SDK 运行器：canUseTool 的两个假绿陷阱", () => {
-    test("陷阱 1：给了 canUseTool，permissionMode 翻成 default", async () => {
+describe("Agent SDK canUseTool safeguards", () => {
+    test("uses default permission mode when canUseTool is present", async () => {
         // 留在 bypassPermissions 的话 SDK 会短路回调,
         // 想断言 AskUserQuestion 内容的用例会悄悄全过、什么都没验。
         resetSemaphoreForTests(3);
-        const stub: Stub = {calls: [], streams: [[resultOk()]]};
+        const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
-            ...baseOpts,
-            canUseTool: async (t, i) => passThroughNonAskUserQuestion(t, i),
+            ...BASE_OPTIONS,
+            canUseTool: async (toolName, input) => (
+                passThroughNonAskUserQuestion(toolName, input)
+            ),
             queryProvider: makeStub(stub),
         });
         expect(stub.calls[0]!.options.permissionMode).toBe("default");
     });
 
-    test("不给 canUseTool 时保持 bypassPermissions", async () => {
+    test("keeps bypassPermissions when canUseTool is absent", async () => {
         resetSemaphoreForTests(3);
-        const stub: Stub = {calls: [], streams: [[resultOk()]]};
-        await runAgentSdkTest({...baseOpts, queryProvider: makeStub(stub)});
+        const stub: Stub = {calls: [], streams: [[successResult()]]};
+        await runAgentSdkTest({...BASE_OPTIONS, queryProvider: makeStub(stub)});
         expect(stub.calls[0]!.options.permissionMode).toBe("bypassPermissions");
     });
 
-    test("显式指定 permissionMode 时不被覆盖", async () => {
+    test("preserves an explicit permission mode", async () => {
         resetSemaphoreForTests(3);
-        const stub: Stub = {calls: [], streams: [[resultOk()]]};
+        const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
-            ...baseOpts,
+            ...BASE_OPTIONS,
             permissionMode: "plan",
-            canUseTool: async (t, i) => passThroughNonAskUserQuestion(t, i),
+            canUseTool: async (toolName, input) => (
+                passThroughNonAskUserQuestion(toolName, input)
+            ),
             queryProvider: makeStub(stub),
         });
         expect(stub.calls[0]!.options.permissionMode).toBe("plan");
     });
 
-    test("陷阱 2：AskUserQuestion 进 tools（可用），但不进 allowedTools（免批准）", async () => {
-        // 实测 SDK 0.3.220:名字进了 allowedTools 就自动批准,回调**永不触发** ——
-        // SDK 自己会警告 CLAUDE_SDK_CAN_USE_TOOL_SHADOWED。参考实现塞的是
-        // allowedTools,照抄会制造它本想防的那个假绿。
+    test("exposes AskUserQuestion without preapproving it", async () => {
+        // AskUserQuestion 必须可用但不能预批准
+        // 预批准会让 SDK 跳过 canUseTool 回调
         resetSemaphoreForTests(3);
-        const stub: Stub = {calls: [], streams: [[resultOk()]]};
+        const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
-            ...baseOpts,
+            ...BASE_OPTIONS,
             allowedTools: ["Read"],
-            canUseTool: async (t, i) => passThroughNonAskUserQuestion(t, i),
+            canUseTool: async (toolName, input) => (
+                passThroughNonAskUserQuestion(toolName, input)
+            ),
             queryProvider: makeStub(stub),
         });
-        const o = stub.calls[0]!.options;
-        expect(o.tools, "AskUserQuestion 不可用，模型根本没法调它").toContain("AskUserQuestion");
-        expect(o.allowedTools, "有回调时不该预批任何工具，否则回调被架空").toEqual([]);
+        const options = stub.calls[0]!.options;
+        expect(
+            options.tools,
+            "AskUserQuestion is missing from available tools",
+        ).toContain("AskUserQuestion");
+        expect(
+            options.allowedTools,
+            "tools were preapproved while canUseTool was active",
+        ).toEqual([]);
     });
 
-    test("不给 canUseTool 时不会平白多出 AskUserQuestion", async () => {
+    test("does not add AskUserQuestion without canUseTool", async () => {
         resetSemaphoreForTests(3);
-        const stub: Stub = {calls: [], streams: [[resultOk()]]};
-        await runAgentSdkTest({...baseOpts, allowedTools: ["Read"], queryProvider: makeStub(stub)});
-        const o = stub.calls[0]!.options;
-        expect(o.tools).toEqual(["Read"]);
-        expect(o.allowedTools).toEqual(["Read"]);
+        const stub: Stub = {calls: [], streams: [[successResult()]]};
+        await runAgentSdkTest({
+            ...BASE_OPTIONS,
+            allowedTools: ["Read"],
+            queryProvider: makeStub(stub),
+        });
+        const options = stub.calls[0]!.options;
+        expect(options.tools).toEqual(["Read"]);
+        expect(options.allowedTools).toEqual(["Read"]);
     });
 
-    test("canUseTool 回调本身真的传给了 SDK", async () => {
+    test("forwards the canUseTool callback", async () => {
         resetSemaphoreForTests(3);
-        const stub: Stub = {calls: [], streams: [[resultOk()]]};
-        const cb = async (t: string, i: Record<string, unknown>) => passThroughNonAskUserQuestion(t, i);
-        await runAgentSdkTest({...baseOpts, canUseTool: cb as never, queryProvider: makeStub(stub)});
-        expect(typeof (stub.calls[0]!.options as {canUseTool?: unknown}).canUseTool).toBe("function");
+        const stub: Stub = {calls: [], streams: [[successResult()]]};
+        /**
+         * 放行非提问工具
+         * @param toolName 工具名称
+         * @param input 工具输入
+         * @returns 工具使用决定
+         */
+        const callback = async (
+            toolName: string,
+            input: Record<string, unknown>,
+        ) => passThroughNonAskUserQuestion(toolName, input);
+        await runAgentSdkTest({
+            ...BASE_OPTIONS,
+            canUseTool: callback as never,
+            queryProvider: makeStub(stub),
+        });
+        expect(typeof (stub.calls[0]!.options as {canUseTool?: unknown}).canUseTool)
+            .toBe("function");
     });
 
-    test("放行助手原样返回输入（SDK 要求 allow 必须带 updatedInput）", () => {
+    test("returns updatedInput when allowing a tool", () => {
         const input = {file_path: "/x"};
         expect(passThroughNonAskUserQuestion("Read", input))
             .toEqual({behavior: "allow", updatedInput: input});
     });
 });
 
-describe("SDK 运行器：限流的三种形态与重试", () => {
-    test("抛出来的 429 → 重试后成功", async () => {
+describe("Agent SDK rate-limit retries", () => {
+    test("retries a thrown 429 and succeeds", async () => {
         resetSemaphoreForTests(3);
         const stub: Stub = {
             calls: [],
-            streams: [[], [resultOk()]],
+            streams: [[], [successResult()]],
             throwAt: 0,
             throwError: new Error("429 Too Many Requests"),
         };
-        const r = await runAgentSdkTest({...baseOpts, queryProvider: makeStub(stub)});
-        expect(r.exitReason).toBe("success");
+        const result = await runAgentSdkTest({
+            ...BASE_OPTIONS,
+            queryProvider: makeStub(stub),
+        });
+        expect(result.exitReason).toBe("success");
         expect(stub.calls.length).toBe(2);
     });
 
-    test("result 消息里的限流 → 重试后成功", async () => {
+    test("retries a rate-limited result and succeeds", async () => {
         resetSemaphoreForTests(3);
         const stub: Stub = {
             calls: [],
-            streams: [[resultOk({errors: ["rate limit exceeded"]})], [resultOk()]],
+            streams: [[successResult({errors: ["rate limit exceeded"]})], [successResult()]],
         };
-        const r = await runAgentSdkTest({...baseOpts, queryProvider: makeStub(stub)});
-        expect(r.exitReason).toBe("success");
+        const result = await runAgentSdkTest({
+            ...BASE_OPTIONS,
+            queryProvider: makeStub(stub),
+        });
+        expect(result.exitReason).toBe("success");
         expect(stub.calls.length).toBe(2);
     });
 
-    test("流中途的限流事件 → 重试后成功", async () => {
+    test("retries a midstream rate-limit event and succeeds", async () => {
         resetSemaphoreForTests(3);
-        const midStream = {type: "stream_event", rate_limit_info: {status: "rejected"}} as unknown as SDKMessage;
-        const stub: Stub = {calls: [], streams: [[midStream, resultOk()], [resultOk()]]};
-        const r = await runAgentSdkTest({...baseOpts, queryProvider: makeStub(stub)});
-        expect(r.exitReason).toBe("success");
+        const midStream = {
+            type: "stream_event",
+            rate_limit_info: {status: "rejected"},
+        } as unknown as SDKMessage;
+        const stub: Stub = {calls: [], streams: [[midStream, successResult()], [successResult()]]};
+        const result = await runAgentSdkTest({
+            ...BASE_OPTIONS,
+            queryProvider: makeStub(stub),
+        });
+        expect(result.exitReason).toBe("success");
         expect(stub.calls.length).toBe(2);
     });
 
-    test("一直限流 → 抛 RateLimitExhaustedError，不悄悄成功", async () => {
+    test("throws RateLimitExhaustedError after retries are exhausted", async () => {
         resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [], throwAt: -1};
         // 每次调用都抛 429
@@ -402,79 +527,103 @@ describe("SDK 运行器：限流的三种形态与重试", () => {
                 throw new Error("429 rate limit");
             })() as unknown as Query;
         }) as QueryProvider;
-        await expect(runAgentSdkTest({...baseOpts, maxRetries: 1, queryProvider: provider}))
+        await expect(runAgentSdkTest({...BASE_OPTIONS, maxRetries: 1, queryProvider: provider}))
             .rejects.toBeInstanceOf(RateLimitExhaustedError);
-        expect(stub.calls.length).toBe(2); // 首次 + 1 次重试
+        // 首次调用加一次重试
+        expect(stub.calls.length).toBe(2);
     });
 
-    test("非限流错误不重试，直接抛", async () => {
+    test("does not retry a non-rate-limit error", async () => {
         resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[]], throwAt: 0, throwError: new Error("boom")};
-        await expect(runAgentSdkTest({...baseOpts, queryProvider: makeStub(stub)}))
+        await expect(runAgentSdkTest({...BASE_OPTIONS, queryProvider: makeStub(stub)}))
             .rejects.toThrow("boom");
-        expect(stub.calls.length, "非限流错误不该重试").toBe(1);
+        expect(stub.calls.length, "non-rate-limit error was retried").toBe(1);
     });
 
-    test("重试前调用 onRetry 重置工作区", async () => {
+    test("calls onRetry before retrying", async () => {
         resetSemaphoreForTests(3);
-        const seen: string[] = [];
-        const stub: Stub = {calls: [], streams: [[], [resultOk()]], throwAt: 0, throwError: new Error("429")};
+        const retriedDirectories: string[] = [];
+        const stub: Stub = {
+            calls: [],
+            streams: [[], [successResult()]],
+            throwAt: 0,
+            throwError: new Error("429"),
+        };
         await runAgentSdkTest({
-            ...baseOpts,
+            ...BASE_OPTIONS,
             queryProvider: makeStub(stub),
-            onRetry: (dir) => seen.push(dir),
+            onRetry: (directory) => retriedDirectories.push(directory),
         });
-        // 上一次尝试可能已经用 Bash 改过文件,不重置会污染下一次
-        expect(seen).toEqual(["/tmp"]);
+        // 前一次尝试可能已经修改工作区
+        expect(retriedDirectories).toEqual(["/tmp"]);
     });
 
-    test("轮次用尽当作『跑完但被截断』，不算失败", async () => {
+    test("returns partial evidence when max turns are reached", async () => {
         resetSemaphoreForTests(3);
-        // 真实形态:先出事件,再抛 —— 已收到的那些轮次是真的,不该被丢掉
+        // 先收到的事件仍然是有效部分结果
         const provider: QueryProvider = (() =>
             (async function* (): AsyncGenerator<SDKMessage, void> {
-                yield sysInit();
+                yield systemInit();
                 yield assistantText("partial");
                 throw new Error("Max turns reached");
             })() as unknown as Query) as QueryProvider;
-        const r = await runAgentSdkTest({...baseOpts, queryProvider: provider});
-        expect(r.exitReason).toBe("error_max_turns");
-        expect(r.output).toBe("partial");
-        expect(r.costUsd, "抛出这条路拿不到花费，不该假装知道").toBe(0);
+        const result = await runAgentSdkTest({
+            ...BASE_OPTIONS,
+            queryProvider: provider,
+        });
+        expect(result.exitReason).toBe("error_max_turns");
+        expect(result.output).toBe("partial");
+        expect(result.costUsd, "cost is unavailable after a thrown max-turns error").toBe(0);
     });
 });
 
-describe("限流判定与二进制解析", () => {
-    test("三种限流形态各自认得出来", () => {
+describe("rate-limit and binary detection", () => {
+    test("detects each supported rate-limit shape", () => {
         expect(isRateLimitThrown(new Error("HTTP 429"))).toBe(true);
         expect(isRateLimitThrown(new Error("rate-limited"))).toBe(true);
         expect(isRateLimitThrown(new Error("boom"))).toBe(false);
-        expect(isRateLimitResult(resultOk({errors: ["429 slow down"]}))).toBe(true);
-        expect(isRateLimitResult(resultOk())).toBe(false);
+        expect(isRateLimitResult(successResult({errors: ["429 slow down"]}))).toBe(true);
+        expect(isRateLimitResult(successResult())).toBe(false);
         expect(isRateLimitResult(assistantText("x"))).toBe(false);
-        // 只有 rejected 算真限流。SDK 的 status 取值是
-        // 'allowed' | 'allowed_warning' | 'rejected'(sdk.d.ts) —— allowed_warning 是
-        // "放行,顺带提醒用量",跑到一定额度就会发。首航实测把它当限流,导致额度过半后
-        // 所有付费用例必然失败,且失败原因看着像限流其实是误判。
-        expect(isRateLimitEvent({type: "x", rate_limit_info: {status: "rejected"}} as unknown as SDKMessage)).toBe(true);
-        expect(isRateLimitEvent({type: "x", rate_limit_info: {status: "allowed_warning", utilization: 0.55}} as unknown as SDKMessage),
-            "allowed_warning 是放行提醒，不是限流").toBe(false);
-        expect(isRateLimitEvent({type: "x", rate_limit_info: {status: "allowed"}} as unknown as SDKMessage)).toBe(false);
-        expect(isRateLimitEvent({type: "x", rate_limit_info: {}} as unknown as SDKMessage),
-            "没有 status 字段不该当成限流").toBe(false);
+        // 只有 rejected 表示真实限流
+        // allowed_warning 仍然允许请求继续
+        expect(isRateLimitEvent({
+            type: "x",
+            rate_limit_info: {status: "rejected"},
+        } as unknown as SDKMessage)).toBe(true);
+        expect(isRateLimitEvent({
+            type: "x",
+            rate_limit_info: {
+                status: "allowed_warning",
+                utilization: 0.55,
+            },
+        } as unknown as SDKMessage),
+        "allowed_warning is advisory and must not count as rate limiting").toBe(false);
+        expect(isRateLimitEvent({
+            type: "x",
+            rate_limit_info: {status: "allowed"},
+        } as unknown as SDKMessage)).toBe(false);
+        expect(isRateLimitEvent({
+            type: "x",
+            rate_limit_info: {},
+        } as unknown as SDKMessage),
+        "event without status was treated as rate limiting").toBe(false);
         expect(isRateLimitEvent(assistantText("x"))).toBe(false);
     });
 
-    test("轮次用尽认得出来", () => {
+    test("detects max-turns errors", () => {
         expect(isMaxTurnsError(new Error("Max turns reached"))).toBe(true);
         expect(isMaxTurnsError(new Error("max turns exceeded"))).toBe(true);
         expect(isMaxTurnsError(new Error("boom"))).toBe(false);
     });
 
-    test("能在本机解析出 claude 二进制，且认环境变量覆盖", () => {
-        expect(resolveClaudeBinary(), "本机 PATH 上找不到 claude").toBeTruthy();
-        // 覆盖到一个不存在的名字 → null,而不是悄悄回落到 PATH 上那个
-        expect(resolveClaudeBinary({PARAX_CLAUDE_BIN: "definitely-not-a-real-binary-xyz"})).toBeNull();
+    test("resolves the Claude binary and honors environment overrides", () => {
+        expect(resolveClaudeBinary(), "Claude binary is missing from PATH").toBeTruthy();
+        // 无效覆盖值不能静默回落到 PATH
+        expect(resolveClaudeBinary({
+            PARAX_CLAUDE_BIN: "definitely-not-a-real-binary-xyz",
+        })).toBeNull();
         // 引号会被剥掉
         expect(resolveClaudeBinary({PARAX_CLAUDE_BIN: '"claude"'})).toBe(resolveClaudeBinary({}));
     });

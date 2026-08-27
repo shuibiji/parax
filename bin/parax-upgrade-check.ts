@@ -2,9 +2,9 @@
  * @fileoverview 检测并缓存 ParaX 的 npm 更新状态
  */
 import {execFileSync} from "node:child_process";
-import {readFileSync, existsSync, mkdirSync, writeFileSync, unlinkSync} from "node:fs";
-import {join, dirname} from "node:path";
+import {existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync} from "node:fs";
 import {homedir} from "node:os";
+import {dirname, join} from "node:path";
 import {fileURLToPath} from "node:url";
 
 // 当前脚本目录
@@ -55,8 +55,8 @@ function localVersion(): string {
         if (!existsSync(PKG_PATH)) {
             return "";
         }
-        const v = JSON.parse(readFileSync(PKG_PATH, "utf8")).version;
-        return typeof v === "string" ? v.trim() : "";
+        const version = JSON.parse(readFileSync(PKG_PATH, "utf8")).version;
+        return typeof version === "string" ? version.trim() : "";
     } catch {
         return "";
     }
@@ -89,8 +89,8 @@ function localDescription(): string {
         if (!existsSync(PKG_PATH)) {
             return "";
         }
-        const d = JSON.parse(readFileSync(PKG_PATH, "utf8")).description;
-        return typeof d === "string" ? d.trim() : "";
+        const description = JSON.parse(readFileSync(PKG_PATH, "utf8")).description;
+        return typeof description === "string" ? description.trim() : "";
     } catch {
         return "";
     }
@@ -162,19 +162,19 @@ function looksLikeVersion(s: string): boolean {
  * @returns 远端版本较新时返回 true
  */
 function remoteIsNewer(local: string, remote: string): boolean {
-    const a = local.split(".").map(Number);
-    const b = remote.split(".").map(Number);
-    for (let i = 0; i < Math.max(a.length, b.length); i++) {
-        const an = a[i] ?? 0;
-        const bn = b[i] ?? 0;
-        if (bn > an) {
+    const localSegments = local.split(".").map(Number);
+    const remoteSegments = remote.split(".").map(Number);
+    const segmentCount = Math.max(localSegments.length, remoteSegments.length);
+    for (let index = 0; index < segmentCount; index++) {
+        const localSegment = localSegments[index] ?? 0;
+        const remoteSegment = remoteSegments[index] ?? 0;
+        if (remoteSegment > localSegment) {
             return true;
         }
-        if (bn < an) {
+        if (remoteSegment < localSegment) {
             return false;
         }
     }
-    // 两个版本相同
     return false;
 }
 
@@ -203,7 +203,12 @@ function snoozeExpired(remoteVer: string): boolean {
         if (ver !== remoteVer) {
             return true;
         }
-        const duration = level === 1 ? 86400 : level === 2 ? 172800 : 604800;
+        let duration = 604800;
+        if (level === 1) {
+            duration = 86400;
+        } else if (level === 2) {
+            duration = 172800;
+        }
         return (Math.floor(Date.now() / 1000) - epoch) >= duration;
     } catch {
         return true;
@@ -272,14 +277,19 @@ function cacheMinutesOld(entry: CacheEntry): number {
  */
 function updateCheckEnabled(): boolean {
     try {
-        const r = execFileSync("bun", [join(SCRIPT_DIR, "parax-config.ts"), "get", "update_check"], {
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-            timeout: 5000,
-        }).trim();
-        return r !== "false";
+        const value = execFileSync(
+            "bun",
+            [join(SCRIPT_DIR, "parax-config.ts"), "get", "update_check"],
+            {
+                encoding: "utf8",
+                stdio: ["ignore", "pipe", "ignore"],
+                timeout: 5000,
+            },
+        ).trim();
+        return value !== "false";
     } catch {
-        return true; // 配置不可达 → 默认开启
+        // 配置不可达时默认开启
+        return true;
     }
 }
 
@@ -334,7 +344,8 @@ function main(): void {
             unlinkSync(MARKER_FILE);
             try {
                 unlinkSync(SNOOZE_FILE);
-            } catch { /* ok */
+            } catch {
+                // 暂缓文件不存在时无需处理
             }
             if (oldVer && looksLikeVersion(oldVer)) {
                 process.stdout.write(`JUST_UPGRADED ${oldVer} ${local}\n`);

@@ -14,7 +14,7 @@ function problems(text: string): string[] {
         "user-visible frontend files or design-system changes",
         "Backend-only, docs-only, test-only, and generated metadata diffs skip it without a ledger row",
         "static diff pass, not a browser review",
-        "design-token and root/Plan direction consistency",
+        "design-token and configured Design/Plan direction consistency",
         "keyboard reachability",
         "responsive rules",
         "loading, empty, error, disabled, hover, focus, and validation states",

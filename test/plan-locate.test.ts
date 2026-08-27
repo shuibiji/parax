@@ -1,23 +1,32 @@
+// Tier: gate · Cost: free · Method: synthetic plan inputs and production CLI subprocesses
 /**
- * @fileoverview 项目计划定位器的选择逻辑、CLI 行为与生成消费方接线。
- *
- * 层级：gate · 成本：免费 · 方法：合成输入 + 真实子进程执行。
+ * @fileoverview 验证项目计划定位选择命令和生成消费接线
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
+
 import {
     explainingKeys,
     locate,
+    repoBranchKeyCollisions,
     repoBranchKeys,
     selectPlan,
 } from "../bin/parax-plan-locate.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
+// 仓库根目录
 const ROOT = join(import.meta.dir, "..");
+// 生成产物必须执行的定位命令
 const LOCATOR_COMMAND = "bun ${PARAX_ROOT}/bin/parax-plan-locate.ts";
 
+/**
+ * 创建测试计划文件
+ * @param dir 保存计划的目录
+ * @param name 计划文件名
+ * @returns 计划文件路径
+ */
 function plan(dir: string, name: string): string {
     const path = join(dir, name);
     writeFileSync(path, "# Plan\n", "utf8");
@@ -98,6 +107,11 @@ describe("locator CLI", () => {
     let repo = UNINITIALIZED_DIR;
     let dir = "";
 
+    /**
+     * 在临时测试仓库中运行 Git 命令
+     * @param args Git 参数
+     * @returns 去除首尾空白的标准输出
+     */
     function git(...args: string[]): string {
         const result = Bun.spawnSync(["git", ...args], {
             cwd: repo,
@@ -115,6 +129,11 @@ describe("locator CLI", () => {
         return new TextDecoder().decode(result.stdout).trim();
     }
 
+    /**
+     * 运行真实计划定位命令
+     * @param extra 附加命令参数
+     * @returns 退出码和命令输出
+     */
     function run(...extra: string[]): {status: number; stdout: string; stderr: string} {
         const result = Bun.spawnSync([
             "bun",
@@ -195,11 +214,70 @@ describe("locator CLI", () => {
         expect(parsed.selection.selected).toEndWith("u-b-plan-20260820-100000.md");
     });
 
+    test("--print-dir follows local and shared artifact scope", () => {
+        const stateRoot = join(repo, "state");
+        /**
+         * 读取当前范围对应的计划目录
+         * @returns 命令执行结果
+         */
+        const command = () => Bun.spawnSync([
+            "bun",
+            join(ROOT, "bin", "parax-plan-locate.ts"),
+            "--slug",
+            "owner-repo",
+            "--print-dir",
+        ], {
+            cwd: repo,
+            env: {
+                ...process.env,
+                HOME: join(repo, "home"),
+                PARAX_STATE_ROOT: stateRoot,
+            },
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        const local = command();
+        expect(local.exitCode, new TextDecoder().decode(local.stderr)).toBe(0);
+        expect(new TextDecoder().decode(local.stdout).trim())
+            .toBe(join(stateRoot, "projects", "owner-repo"));
+
+        mkdirSync(join(repo, ".parax"), {recursive: true});
+        writeFileSync(
+            join(repo, ".parax", "config.json"),
+            '{"version":1,"artifact_scope":"shared"}\n',
+        );
+        const shared = command();
+        expect(shared.exitCode, new TextDecoder().decode(shared.stderr)).toBe(0);
+        expect(new TextDecoder().decode(shared.stdout).trim())
+            .toBe(join(repo, ".parax", "plans"));
+    });
+
+    test("blocks a current branch whose normalized key collides", () => {
+        git("checkout", "-q", "-b", "feature/collide");
+        git("branch", "feature-collide");
+
+        const result = run("--print-dir");
+        expect(result.status).toBe(2);
+        expect(result.stdout).toBe(
+            "KEY_COLLISION: feature-collide <- feature-collide, feature/collide",
+        );
+    });
+
+    test("reports every raw branch behind a colliding key", () => {
+        git("branch", "a/b");
+        expect(repoBranchKeyCollisions(repo)).toEqual([{
+            key: "a-b",
+            branches: ["a-b", "a/b"],
+        }]);
+    });
+
     test("repoBranchKeys degrades to an empty list outside git", () => {
         expect(repoBranchKeys(dir)).toEqual([]);
+        expect(repoBranchKeyCollisions(dir)).toEqual([]);
     });
 });
 
+// 共享计划定位命令的生成消费文件
 const PLAN_CONSUMERS = [
     "skills/autoplan/SKILL.md",
     "skills/plan-review/SKILL.md",
@@ -211,19 +289,31 @@ const PLAN_CONSUMERS = [
     "skills/codex/SKILL.md",
 ] as const;
 
-function selectionWiringError(rel: string, text: string): string | null {
+/**
+ * 检查生成文件是否真正执行计划定位命令
+ * @param relativePath 生成文件的仓库相对路径
+ * @param text 生成文件内容
+ * @returns 接线错误或空值
+ */
+function selectionWiringError(relativePath: string, text: string): string | null {
     const markerAt = text.indexOf("**Select the exact project plan.**");
-    if (markerAt < 0) { return `${rel}: selection marker is missing`; }
+    if (markerAt < 0) {
+        return `${relativePath}: selection marker is missing`;
+    }
     const fenceAt = text.indexOf("```bash", markerAt);
-    if (fenceAt < 0) { return `${rel}: selection marker has no Bash block`; }
+    if (fenceAt < 0) {
+        return `${relativePath}: selection marker has no Bash block`;
+    }
     const fenceEnd = text.indexOf("\n```", fenceAt + "```bash".length);
-    if (fenceEnd < 0) { return `${rel}: selection Bash block is not closed`; }
+    if (fenceEnd < 0) {
+        return `${relativePath}: selection Bash block is not closed`;
+    }
     const lines = text.slice(fenceAt + "```bash".length, fenceEnd)
         .split("\n")
         .map((line) => line.trim());
     return lines.includes(LOCATOR_COMMAND)
         ? null
-        : `${rel}: selection Bash block does not execute ${LOCATOR_COMMAND}`;
+        : `${relativePath}: selection Bash block does not execute ${LOCATOR_COMMAND}`;
 }
 
 describe("generated plan-consumer wiring", () => {
@@ -248,7 +338,7 @@ describe("generated plan-consumer wiring", () => {
         expect(selectionWiringError(rel, mutated)).toContain("does not execute");
     });
 
-    test("ship locates once before pre-flight and the completion audit consumes the frozen plan", () => {
+    test("ship freezes one located plan before completion audit", () => {
         const parent = readFileSync(join(ROOT, "skills/ship/SKILL.md"), "utf8");
         const completion = readFileSync(
             join(ROOT, "skills/ship/sections/plan-completion.md"),

@@ -120,13 +120,15 @@ const packageMetadata = JSON.parse(
     readFileSync(join(ROOT, "package.json"), "utf8"),
 ) as PackageMetadata;
 // 当前包名
-const packageName = typeof packageMetadata.name === "string"
-    ? packageMetadata.name
-    : "parax-skills";
+let packageName = "parax-skills";
+if (typeof packageMetadata.name === "string") {
+    packageName = packageMetadata.name;
+}
 // 当前包版本
-const packageVersion = typeof packageMetadata.version === "string"
-    ? packageMetadata.version
-    : "unknown";
+let packageVersion = "unknown";
+if (typeof packageMetadata.version === "string") {
+    packageVersion = packageMetadata.version;
+}
 // 本次诊断收集的结论
 const findings: Finding[] = [];
 // 不影响核心安装健康度的可选能力提醒
@@ -200,18 +202,28 @@ function expectedSkills(host: HostConfig): ExpectedSkill[] {
             if (!entry.isDirectory()) {
                 return false;
             }
-            const skillFile = host.name === "claude" ? "SKILL.md" : "SKILL.md.tmpl";
+            let skillFile = "SKILL.md.tmpl";
+            if (host.name === "claude") {
+                skillFile = "SKILL.md";
+            }
             return existsSync(join(SKILLS_DIR, entry.name, skillFile))
-                && (!generation.includeSkills?.length || generation.includeSkills.includes(entry.name))
+                && (
+                    !generation.includeSkills?.length
+                    || generation.includeSkills.includes(entry.name)
+                )
                 && !generation.skipSkills?.includes(entry.name);
         })
-        .map((entry) => ({
-            name: entry.name,
-            externalName: host.name === "claude"
-                ? entry.name
-                : generatedSkillName(entry.name, host),
-        }))
-        .sort((a, b) => a.externalName.localeCompare(b.externalName));
+        .map((entry) => {
+            let externalName = generatedSkillName(entry.name, host);
+            if (host.name === "claude") {
+                externalName = entry.name;
+            }
+            return {
+                name: entry.name,
+                externalName,
+            };
+        })
+        .sort((left, right) => left.externalName.localeCompare(right.externalName));
 }
 
 /**
@@ -295,7 +307,10 @@ function inspectMarker(state: HostState): string {
     }
 
     const marker = state.marker.marker!;
-    const version = typeof marker.version === "string" ? marker.version : "unknown";
+    let version = "unknown";
+    if (typeof marker.version === "string") {
+        version = marker.version;
+    }
     if (typeof marker.version !== "string" || typeof marker.host !== "string") {
         fail(`${state.host.displayName} ownership marker missing version or host`, true);
     } else {
@@ -419,7 +434,16 @@ function inspectCodexPlugin(state: HostState): boolean {
         const manifest = JSON.parse(readFileSync(
             join(paths.marketplaceRoot, ".agents", "plugins", "marketplace.json"),
             "utf8",
-        )) as {name?: unknown; plugins?: Array<{name?: unknown; source?: {source?: unknown; path?: unknown}}>};
+        )) as {
+            name?: unknown;
+            plugins?: Array<{
+                name?: unknown;
+                source?: {
+                    source?: unknown;
+                    path?: unknown;
+                };
+            }>;
+        };
         const plugin = manifest.plugins?.find((entry) => entry.name === identity.name);
         if (
             manifest.name !== identity.marketplace
@@ -493,18 +517,20 @@ function inspectSkills(state: HostState): void {
     let healthyArtifacts = 0;
     const checksMetadata = state.host.generation.generateMetadata
         && typeof state.host.generation.metadataFormat === "string";
-    const pluginHealthy = state.host.name === "claude"
-        ? inspectClaudePlugin(state)
-        : inspectCodexPlugin(state);
-    const codexPaths = state.host.name === "codex"
-        ? codexPluginPaths(state.root, codexPluginIdentity(state.host))
-        : null;
+    let pluginHealthy: boolean;
+    let codexPaths: ReturnType<typeof codexPluginPaths> | null = null;
+    if (state.host.name === "claude") {
+        pluginHealthy = inspectClaudePlugin(state);
+    } else {
+        pluginHealthy = inspectCodexPlugin(state);
+        codexPaths = codexPluginPaths(state.root, codexPluginIdentity(state.host));
+    }
 
     for (const skill of state.expectedSkills) {
         const canonical = expectedCanonical(state, skill);
-        const core = join(canonical, "SKILL.md");
+        const canonicalSkillFile = join(canonical, "SKILL.md");
         let canonicalHealthy = pluginHealthy;
-        if (!existsSync(core)) {
+        if (!existsSync(canonicalSkillFile)) {
             fail(
                 `${state.host.displayName} canonical skill missing: ${skill.externalName}/SKILL.md`,
                 true,
@@ -640,10 +666,10 @@ function canonicalJson(value: unknown): string {
         return `[${value.map(canonicalJson).join(",")}]`;
     }
     if (value && typeof value === "object") {
-        return `{${Object.entries(value as Record<string, unknown>)
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`)
-            .join(",")}}`;
+        const entries = Object.entries(value as Record<string, unknown>)
+            .sort(([left], [right]) => left.localeCompare(right))
+            .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`);
+        return `{${entries.join(",")}}`;
     }
     return JSON.stringify(value);
 }
@@ -685,15 +711,15 @@ function ownedHookRows(
             continue;
         }
         for (const entry of entries) {
-            const owned = entry && (
-                entry._parax_source === HOOK_SOURCE
-                || (entry.hooks ?? []).some((hook) =>
+            const ownedByMarker = entry?._parax_source === HOOK_SOURCE;
+            const ownedByCommand = (entry?.hooks ?? []).some(
+                (hook) => (
                     typeof hook.command === "string"
                     && hook.command.includes(runtime)
-                    && hook.command.includes("/hosts/claude/hooks/"),
-                )
+                    && hook.command.includes("/hosts/claude/hooks/")
+                ),
             );
-            if (owned) {
+            if (ownedByMarker || ownedByCommand) {
                 rows.push({event, entry});
             }
         }
@@ -741,12 +767,12 @@ function inspectClaudeHooks(state: HostState): void {
         fail(`Claude Code plugin hook missing or stale (${matched}/${desired.length} matched)`, true);
     }
 
-    const read = readClaudeSettings();
-    if (read.invalid) {
+    const settingsState = readClaudeSettings();
+    if (settingsState.invalid) {
         fail("Claude settings are invalid JSON");
         return;
     }
-    const legacy = ownedHookRows(read.settings ?? {}, state.root);
+    const legacy = ownedHookRows(settingsState.settings ?? {}, state.root);
     if (legacy.length === 0) {
         pass("Claude Code settings hook copy absent");
     } else {
@@ -887,9 +913,11 @@ function inspectUnownedHost(state: HostState): void {
             fail("owned hooks remain without an owned runtime");
         }
         if (remnants > 0) {
-            fail(state.host.name === "claude"
-                ? "skill links remain without an owned runtime"
-                : "Codex plugin or legacy skill registrations remain without an owned runtime");
+            let message = "Codex plugin or legacy skill registrations remain without an owned runtime";
+            if (state.host.name === "claude") {
+                message = "skill links remain without an owned runtime";
+            }
+            fail(message);
         }
     }
 
@@ -911,35 +939,44 @@ function inspectRuntimeCapabilities(installedHosts: readonly string[]): void {
     if (browser.ok) {
         pass("Playwright Chromium launches successfully");
     } else {
-        const details = browser.error ? `\n${browser.error}` : "";
+        let details = "";
+        if (browser.error) {
+            details = `\n${browser.error}`;
+        }
         fail(`Playwright Chromium cannot launch${details}`);
     }
 
     if (installedHosts.includes("claude")) {
-        const codex = probeCodexSecondVoice(ROOT);
-        if (codex.state === "ready") {
-            pass(`Codex second voice ${codex.version || "ready"}`);
-        } else if (codex.state === "auth-required") {
+        const secondVoice = probeCodexSecondVoice(ROOT);
+        if (secondVoice.state === "ready") {
+            pass(`Codex second voice ${secondVoice.version || "ready"}`);
+        } else if (secondVoice.state === "auth-required") {
             warn("Codex second voice requires sign-in — run `codex login`");
-        } else if (codex.state === "missing") {
+        } else if (secondVoice.state === "missing") {
             warn("Codex second voice is not installed — rerun `parax setup` in a terminal");
         } else {
-            const reason = codex.reason ? `: ${codex.reason}` : "";
+            let reason = "";
+            if (secondVoice.reason) {
+                reason = `: ${secondVoice.reason}`;
+            }
             warn(`Codex second voice is not ready${reason}`);
         }
     }
 
-    const codegraph = probeCodegraphSetupReadOnly(ROOT, process.cwd());
-    if (!codegraph.cliAvailable) {
+    const codegraphProbe = probeCodegraphSetupReadOnly(ROOT, process.cwd());
+    if (!codegraphProbe.cliAvailable) {
         warn("Codegraph CLI is not installed — rerun `parax setup` in a terminal");
         return;
     }
-    pass(`Codegraph CLI ${codegraph.version}`);
-    if (codegraph.indexState === "ready") {
+    pass(`Codegraph CLI ${codegraphProbe.version}`);
+    if (codegraphProbe.indexState === "ready") {
         pass("Codegraph project index is ready");
     } else {
-        const reason = codegraph.indexReason ? `: ${codegraph.indexReason}` : "";
-        warn(`Codegraph project index is ${codegraph.indexState}${reason}`);
+        let reason = "";
+        if (codegraphProbe.indexReason) {
+            reason = `: ${codegraphProbe.indexReason}`;
+        }
+        warn(`Codegraph project index is ${codegraphProbe.indexState}${reason}`);
     }
 }
 
@@ -975,8 +1012,12 @@ function main(): void {
     });
     const installedHosts = states.filter(({owned}) => owned).map(({host}) => host.name);
 
+    let installedHostList = "none";
+    if (installedHosts.length > 0) {
+        installedHostList = installedHosts.join(", ");
+    }
     console.log(`parax doctor — ${packageName} ${packageVersion}`);
-    console.log(`Installed hosts: ${installedHosts.length > 0 ? installedHosts.join(", ") : "none"}`);
+    console.log(`Installed hosts: ${installedHostList}`);
     console.log();
 
     for (const state of states) {

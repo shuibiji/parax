@@ -1,6 +1,6 @@
 // Tier: gate · Cost: free · Method: isolated repository subprocess commands.
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -21,7 +21,9 @@ function fixture(): {repo: string; home: string; target: string} {
     Bun.spawnSync(["mkdir", "-p", repo, home]);
     const initialized = Bun.spawnSync(["git", "init", "-q", repo], {stderr: "pipe"});
     expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
-    return {repo, home, target: join(repo, "TODOS.md")};
+    const target = join(home,".parax","projects","repo","TODOS.md");
+    mkdirSync(join(home,".parax","projects","repo"),{recursive: true});
+    return {repo,home,target};
 }
 
 function run(

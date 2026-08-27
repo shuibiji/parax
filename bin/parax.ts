@@ -12,6 +12,9 @@ const ROOT = join(import.meta.dir, "..");
 const COMMAND_ENTRIES: Record<string, string> = {
     setup: join(ROOT, "setup.ts"),
     config: join(ROOT, "bin", "parax-config.ts"),
+    routing: join(ROOT, "bin", "parax-routing.ts"),
+    artifacts: join(ROOT, "bin", "parax-artifacts.ts"),
+    branch: join(ROOT, "bin", "parax-branch-policy.ts"),
     doctor: join(ROOT, "bin", "parax-doctor.ts"),
     upgrade: join(ROOT, "bin", "parax-upgrade.ts"),
     uninstall: join(ROOT, "bin", "parax-uninstall.ts"),
@@ -25,10 +28,13 @@ const [command, ...args] = process.argv.slice(2);
  */
 function usage(exitCode: number): never {
     process.stdout.write(
-        "Usage: parax <setup|config|doctor|upgrade|uninstall> [options]\n\n" +
+        "Usage: parax <setup|config|routing|artifacts|branch|doctor|upgrade|uninstall> [options]\n\n" +
         "  setup [--host claude|codex|both|auto] [--default|--custom] [--with <capabilities>] [--quiet]\n" +
         "  setup --repair [--quiet]\n" +
         "  config [list|defaults|get <key>|set <key> <value>|reset <key>|is-set <key>]\n" +
+        "  routing <status|install|decline|reset|preset> --host <claude|codex> [options]\n" +
+        "  artifacts <status|set> [options]\n" +
+        "  branch <status|suggest|validate> [options]\n" +
         "  doctor\n" +
         "  upgrade\n" +
         "  uninstall [--force] [--keep-state]\n",

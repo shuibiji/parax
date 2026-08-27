@@ -84,11 +84,14 @@ async function health(port: number, timeout = 1000): Promise<Health | null> {
             return null;
         }
         const body = await response.json() as Partial<Health>;
-        return body.ok === true
-            && typeof body.runtimeVersion === "string"
-            && typeof body.activeBoards === "number"
-            ? body as Health
-            : null;
+        if (
+            body.ok !== true
+            || typeof body.runtimeVersion !== "string"
+            || typeof body.activeBoards !== "number"
+        ) {
+            return null;
+        }
+        return body as Health;
     } catch {
         return null;
     }
@@ -119,7 +122,10 @@ function daemonFromState(state: DesignDaemonState, spawned: boolean): EnsuredDes
  * @param timeoutMs 等待上限毫秒数
  * @returns 已通过健康检查的守护进程状态
  */
-async function waitForDaemon(stateFile: string, timeoutMs = START_TIMEOUT_MS): Promise<DesignDaemonState> {
+async function waitForDaemon(
+    stateFile: string,
+    timeoutMs = START_TIMEOUT_MS,
+): Promise<DesignDaemonState> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
         const state = readDesignDaemonState(stateFile);
@@ -259,25 +265,29 @@ export async function ensureDesignDaemon(options: {
         mkdirSync(dirname(startupLog), {recursive: true});
         writeFileSync(startupLog, "", {encoding: "utf8", mode: 0o600});
         const logFd = openSync(startupLog, "a");
-        const child = spawn("bun", [
-            join(options.runtimeRoot, "bin", "parax-design.ts"),
-            "daemon-run",
-            "--state-file",
-            paths.stateFile,
-            "--runtime-version",
-            options.runtimeVersion,
-            "--marker",
-            DESIGN_DAEMON_MARKER,
-        ], {
-            detached: true,
-            stdio: ["ignore", logFd, logFd],
-            env: {
-                ...process.env,
-                PARAX_STATE_ROOT: options.stateRoot,
-                PARAX_DESIGN_DAEMON_LOG: join(options.stateRoot, "design-daemon.log"),
-                ...(options.daemonEnv ?? {}),
+        const child = spawn(
+            "bun",
+            [
+                join(options.runtimeRoot, "bin", "parax-design.ts"),
+                "daemon-run",
+                "--state-file",
+                paths.stateFile,
+                "--runtime-version",
+                options.runtimeVersion,
+                "--marker",
+                DESIGN_DAEMON_MARKER,
+            ],
+            {
+                detached: true,
+                stdio: ["ignore", logFd, logFd],
+                env: {
+                    ...process.env,
+                    PARAX_STATE_ROOT: options.stateRoot,
+                    PARAX_DESIGN_DAEMON_LOG: join(options.stateRoot, "design-daemon.log"),
+                    ...(options.daemonEnv ?? {}),
+                },
             },
-        });
+        );
         child.unref();
         closeSync(logFd);
         try {
@@ -305,7 +315,11 @@ export async function ensureDesignDaemon(options: {
  * @param path 看板内的接口路径
  * @returns 完整的本地接口地址
  */
-function boardEndpoint(daemon: EnsuredDesignDaemon, board: PublishedDesignBoard, path: string): string {
+function boardEndpoint(
+    daemon: EnsuredDesignDaemon,
+    board: PublishedDesignBoard,
+    path: string,
+): string {
     return `http://127.0.0.1:${daemon.port}/boards/${board.id}/${path}`;
 }
 
@@ -316,7 +330,10 @@ function boardEndpoint(daemon: EnsuredDesignDaemon, board: PublishedDesignBoard,
  * @param label 操作名称
  * @returns 解析后的 JSON 对象
  */
-async function checkedJson(response: Response, label: string): Promise<Record<string, unknown>> {
+async function checkedJson(
+    response: Response,
+    label: string,
+): Promise<Record<string, unknown>> {
     const text = await response.text();
     let body: Record<string, unknown> = {};
     try {
@@ -379,14 +396,17 @@ export async function postDesignFeedback(options: {
     board: PublishedDesignBoard;
     feedback: DesignFeedback;
 }): Promise<{received: true; action: string; revision: number}> {
-    const response = await fetch(boardEndpoint(options.daemon, options.board, "api/feedback"), {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "x-parax-design-token": options.board.token,
+    const response = await fetch(
+        boardEndpoint(options.daemon, options.board, "api/feedback"),
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "x-parax-design-token": options.board.token,
+            },
+            body: JSON.stringify(options.feedback),
         },
-        body: JSON.stringify(options.feedback),
-    });
+    );
     return await checkedJson(response, "design feedback") as unknown as {
         received: true;
         action: string;
@@ -406,14 +426,17 @@ export async function reloadDesignBoard(options: {
     html: string;
     revision: number;
 }): Promise<{reloaded: true; revision: number}> {
-    const response = await fetch(boardEndpoint(options.daemon, options.board, "api/reload"), {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "x-parax-design-token": options.board.token,
+    const response = await fetch(
+        boardEndpoint(options.daemon, options.board, "api/reload"),
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "x-parax-design-token": options.board.token,
+            },
+            body: JSON.stringify({html: options.html, revision: options.revision}),
         },
-        body: JSON.stringify({html: options.html, revision: options.revision}),
-    });
+    );
     return await checkedJson(response, "reload design board") as unknown as {
         reloaded: true;
         revision: number;
@@ -456,8 +479,10 @@ export async function stopDesignDaemon(options: {
         removeDesignDaemonState(options.daemon.stateFile);
         return;
     }
-    if (state.pid === process.pid
-        || !verifyDesignDaemonIdentity(state.pid, state.commandMarker)) {
+    if (
+        state.pid === process.pid
+        || !verifyDesignDaemonIdentity(state.pid, state.commandMarker)
+    ) {
         throw new Error("design daemon process identity could not be verified");
     }
     const response = await requestShutdown(state, options.force === true);

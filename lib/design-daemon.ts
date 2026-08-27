@@ -108,6 +108,19 @@ function jsonError(status: number, error: string): Response {
 }
 
 /**
+ * 将请求体解析异常转换为固定错误响应
+ *
+ * @param error 请求体解析异常
+ * @returns 请求体过大或格式错误响应
+ */
+function jsonBodyError(error: unknown): Response {
+    if ((error as Error).message === "PAYLOAD_TOO_LARGE") {
+        return jsonError(413, "Request body exceeds the size limit");
+    }
+    return jsonError(400, "Invalid JSON");
+}
+
+/**
  * 验证请求仅来自本机且来源头与目标一致
  *
  * @param request 待验证的请求
@@ -155,9 +168,10 @@ async function readJsonBody(request: Request, limit: number): Promise<unknown> {
  * @returns 记录对象，类型不匹配时返回 null
  */
 function record(value: unknown): Record<string, unknown> | null {
-    return typeof value === "object" && value !== null && !Array.isArray(value)
-        ? value as Record<string, unknown>
-        : null;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        return null;
+    }
+    return value as Record<string, unknown>;
 }
 
 /**
@@ -222,7 +236,8 @@ function activeCount(boards: Map<string, HostedBoard>): number {
  */
 function boardAuthorized(request: Request, board: HostedBoard): boolean {
     const urlToken = new URL(request.url).searchParams.get("token");
-    return request.headers.get("x-parax-design-token") === board.token || urlToken === board.token;
+    return request.headers.get("x-parax-design-token") === board.token
+        || urlToken === board.token;
 }
 
 /**
@@ -274,9 +289,7 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
             }
             body = object;
         } catch (error) {
-            return (error as Error).message === "PAYLOAD_TOO_LARGE"
-                ? jsonError(413, "Request body exceeds the size limit")
-                : jsonError(400, "Invalid JSON");
+            return jsonBodyError(error);
         }
         const html = typeof body.html === "string" ? body.html : "";
         let resolved: {file: string; dir: string};
@@ -287,9 +300,14 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         }
         const runId = typeof body.runId === "string" ? body.runId.trim() : "";
         const revision = body.revision;
-        const labels = Array.isArray(body.labels)
-            ? [...new Set(body.labels.filter((value): value is string => typeof value === "string" && value.length > 0))]
-            : [];
+        let labels: string[] = [];
+        if (Array.isArray(body.labels)) {
+            labels = [...new Set(body.labels.filter(
+                (value): value is string => (
+                    typeof value === "string" && value.length > 0
+                ),
+            ))];
+        }
         if (!runId) {
             return jsonError(400, "runId is required");
         }
@@ -299,11 +317,41 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         if (labels.length === 0) {
             return jsonError(400, "labels must contain at least one variant");
         }
+        let requestedToken: string | null = null;
+        if (
+            typeof body.capabilityToken === "string"
+            && body.capabilityToken.length >= 16
+        ) {
+            requestedToken = body.capabilityToken;
+        }
+        const title = typeof body.title === "string" ? body.title : undefined;
+        const htmlContent = readFileSync(resolved.file, "utf8");
         for (const board of boards.values()) {
             if (board.sourceDir === resolved.dir && board.state !== "done") {
+                const exact = board.runId === runId
+                    && board.revision === revision
+                    && board.title === title
+                    && board.htmlContent === htmlContent
+                    && board.labels.length === labels.length
+                    && board.labels.every(
+                        (label, index) => label === labels[index],
+                    )
+                    && (requestedToken === null || board.token === requestedToken);
+                if (exact) {
+                    return Response.json({
+                        id: board.id,
+                        url: `${origin}/boards/${board.id}/?token=${encodeURIComponent(board.token)}`,
+                        token: board.token,
+                        revision: board.revision,
+                        sourceDir: board.sourceDir,
+                    });
+                }
                 return Response.json({
                     error: "Source directory already has an active board",
-                    existing: {id: board.id, revision: board.revision},
+                    existing: {
+                        id: board.id,
+                        revision: board.revision,
+                    },
                 }, {status: 409});
             }
         }
@@ -311,9 +359,7 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
             return jsonError(503, `Cannot publish: ${maxBoards} active boards already exist`);
         }
         const id = `b-${randomUUID()}`;
-        const capabilityToken = typeof body.capabilityToken === "string" && body.capabilityToken.length >= 16
-            ? body.capabilityToken
-            : token();
+        const capabilityToken = requestedToken ?? token();
         const publishedAt = now();
         const board: HostedBoard = {
             id,
@@ -323,9 +369,9 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
             labels,
             sourceDir: resolved.dir,
             allowedDir: resolved.dir,
-            htmlContent: readFileSync(resolved.file, "utf8"),
+            htmlContent,
             state: "serving",
-            title: typeof body.title === "string" ? body.title : undefined,
+            title,
             publishedAt,
             lastTouched: publishedAt,
         };
@@ -353,9 +399,7 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         try {
             raw = await readJsonBody(request, bodyLimit);
         } catch (error) {
-            return (error as Error).message === "PAYLOAD_TOO_LARGE"
-                ? jsonError(413, "Request body exceeds the size limit")
-                : jsonError(400, "Invalid JSON");
+            return jsonBodyError(error);
         }
         let parsed: DesignFeedback;
         try {
@@ -383,10 +427,17 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
             options.log?.(`feedback write failed board=${board.id}`);
             return jsonError(500, `Cannot write feedback: ${(error as Error).message}`);
         }
-        board.state = parsed.action === "submit" ? "done" : "regenerating";
+        if (parsed.action === "submit") {
+            board.state = "done";
+        } else {
+            board.state = "regenerating";
+        }
         board.lastTouched = now();
         touch();
-        const action = parsed.action === "submit" ? "submitted" : parsed.action;
+        let action: string = parsed.action;
+        if (parsed.action === "submit") {
+            action = "submitted";
+        }
         options.log?.(`feedback board=${board.id} action=${action} revision=${board.revision}`);
         return Response.json({received: true, action, revision: board.revision});
     }
@@ -407,13 +458,9 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
             }
             body = parsed;
         } catch (error) {
-            return (error as Error).message === "PAYLOAD_TOO_LARGE"
-                ? jsonError(413, "Request body exceeds the size limit")
-                : jsonError(400, "Invalid JSON");
+            return jsonBodyError(error);
         }
-        if (body.revision !== board.revision) {
-            return jsonError(409, "board revision is stale");
-        }
+        const requestedRevision = body.revision;
         const html = typeof body.html === "string" ? body.html : "";
         let resolved: {file: string; dir: string};
         try {
@@ -424,7 +471,17 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         if (!insideDirectory(resolved.file, board.allowedDir)) {
             return jsonError(403, `HTML path must stay within ${board.allowedDir}`);
         }
-        board.htmlContent = readFileSync(resolved.file, "utf8");
+        const htmlContent = readFileSync(resolved.file, "utf8");
+        if (requestedRevision !== board.revision) {
+            if (
+                requestedRevision === board.revision - 1
+                && htmlContent === board.htmlContent
+            ) {
+                return Response.json({reloaded: true, revision: board.revision});
+            }
+            return jsonError(409, "board revision is stale");
+        }
+        board.htmlContent = htmlContent;
         board.revision += 1;
         board.state = "serving";
         board.lastTouched = now();
@@ -448,9 +505,7 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
             const body = record(await readJsonBody(request, bodyLimit));
             force = body?.force === true;
         } catch (error) {
-            return (error as Error).message === "PAYLOAD_TOO_LARGE"
-                ? jsonError(413, "Request body exceeds the size limit")
-                : jsonError(400, "Invalid JSON");
+            return jsonBodyError(error);
         }
         if (activeCount(boards) > 0 && !force) {
             return Response.json({
@@ -484,14 +539,15 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
             });
         }
         if (request.method === "GET" && url.pathname === "/api/boards") {
-            return Response.json({boards: [...boards.values()].map((board) => ({
+            const listedBoards = [...boards.values()].map((board) => ({
                 id: board.id,
                 runId: board.runId,
                 revision: board.revision,
                 state: board.state,
                 title: board.title,
                 publishedAt: new Date(board.publishedAt).toISOString(),
-            }))});
+            }));
+            return Response.json({boards: listedBoards});
         }
         if (request.method === "POST" && url.pathname === "/api/boards") {
             return publish(request, url.origin);
@@ -510,11 +566,20 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
             }
             const suffix = matched[2] ?? "";
             if (request.method === "GET" && suffix === "") {
-                return new Response(null, {status: 301, headers: {Location: `/boards/${board.id}/?token=${encodeURIComponent(board.token)}`}});
+                return new Response(null, {
+                    status: 301,
+                    headers: {
+                        Location: `/boards/${board.id}/?token=${encodeURIComponent(board.token)}`,
+                    },
+                });
             }
             if (request.method === "GET" && suffix === "/") {
                 board.lastTouched = now();
-                return new Response(board.htmlContent, {headers: {"Content-Type": "text/html; charset=utf-8"}});
+                return new Response(board.htmlContent, {
+                    headers: {
+                        "Content-Type": "text/html; charset=utf-8",
+                    },
+                });
             }
             if (request.method === "GET" && suffix === "/api/progress") {
                 board.lastTouched = now();
@@ -538,7 +603,11 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
          * @returns 是否已触发空闲关闭
          */
         idleCheck(): boolean {
-            if (shutdownRequested || now() - lastActivity < idleMs || activeCount(boards) > 0) {
+            if (
+                shutdownRequested
+                || now() - lastActivity < idleMs
+                || activeCount(boards) > 0
+            ) {
                 return false;
             }
             shutdownRequested = true;

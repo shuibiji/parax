@@ -77,6 +77,37 @@ describe("design audit artifact", () => {
         expect(serialized).toContain("%5BREDACTED%5D");
     });
 
+    test("reuses an identical audit and rejects a different identity",() => {
+        const fx = fixture();
+        const options = {
+            stateRoot: fx.stateRoot,
+            slug: "owner-repo",
+            auditId: "repeat-review",
+            targetUrl: "https://example.test/dashboard",
+            compared: {plan: "tester-main-plan.md",mockupRunId: "approved-dashboard"},
+            now: new Date("2026-08-24T10:00:00.000Z"),
+        };
+        const first = createDesignAudit(options);
+        const repeated = createDesignAudit({...options,now: new Date("2026-08-24T11:00:00.000Z")});
+        expect(repeated).toEqual(first);
+        expect(() => createDesignAudit({...options,targetUrl: "https://example.test/settings"}))
+            .toThrow(/identity conflict/i);
+        expect(readDesignAudit(first.auditDir)).toEqual(first.audit);
+    });
+
+    test("repairs an empty interrupted audit directory",() => {
+        const fx = fixture();
+        const auditDir = join(fx.stateRoot,"projects/owner-repo/design-audits/interrupted-review");
+        mkdirSync(auditDir,{recursive: true});
+        expect(createDesignAudit({
+            stateRoot: fx.stateRoot,
+            slug: "owner-repo",
+            auditId: "interrupted-review",
+            targetUrl: "https://example.test",
+            compared: {},
+        })).toMatchObject({auditDir,audit: {status: "open"}});
+    });
+
     test("registers only real PNG evidence inside the exact audit directory", () => {
         const fx = fixture();
         const created = createDesignAudit({
@@ -219,6 +250,22 @@ describe("design audit artifact", () => {
         expect(finalized).toMatchObject({status: "finalized", summary: "No blocking findings"});
         expect(readFileSync(finalized.reportPath!, "utf8")).toContain("No blocking findings");
         expect(readDesignAudit(created.auditDir)).toEqual(finalized);
+        expect(createDesignAudit({
+            stateRoot: fx.stateRoot,
+            slug: "owner-repo",
+            auditId: "final-review",
+            targetUrl: "https://example.test",
+            compared: {},
+        }).audit).toEqual(finalized);
+        expect(addDesignAuditScreenshot(created.auditDir,{
+            width: 1440,
+            height: 900,
+            path: screenshot,
+        })).toEqual({changed: false,audit: finalized});
+        expect(finalizeDesignAudit(created.auditDir,{
+            stagedReportPath: report,
+            summary: "No blocking findings",
+        })).toEqual(finalized);
         expect(listFinalizedDesignAudits(fx.stateRoot, "owner-repo").map((item) => item.audit.auditId))
             .toEqual(["final-review"]);
     });

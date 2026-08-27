@@ -1,5 +1,5 @@
 /**
- * @fileoverview 校验并执行质量验证记录，保存可追溯证据。
+ * @fileoverview 校验并执行质量验证记录，保存可追溯证据
  */
 import {spawnSync} from "node:child_process";
 import {existsSync, realpathSync} from "node:fs";
@@ -16,7 +16,7 @@ import {
 } from "./qa-artifact.ts";
 import {readVisualComparisonArtifact} from "./design-visual-comparison.ts";
 
-// 单次执行可声明的预期结果。
+// 单次执行可声明的预期结果
 export interface QaExpectedResult {
     exitCode?: number;
     stdoutIncludes?: string[];
@@ -26,14 +26,15 @@ export interface QaExpectedResult {
     headers?: Record<string, string>;
 }
 
-type QaRecordBase = {
+// 每种执行规格共享的身份与终态字段
+interface QaRecordBase {
     id: string;
     scope: string;
     required: true;
     terminal?: boolean;
-};
+}
 
-// 可执行的质量验证记录规格。
+// 可执行的质量验证记录规格
 export type QaExecutionSpec =
     | (QaRecordBase & {
         kind: "command";
@@ -72,14 +73,14 @@ export type QaExecutionSpec =
         timeoutMs?: number;
     });
 
-// 执行记录所需的仓库与运行目录。
+// 执行记录所需的仓库与运行目录
 export interface QaExecutionContext {
     repoRoot: string;
     runtimeRoot: string;
     runDir: string;
 }
 
-// 外部进程的标准化执行结果。
+// 外部进程的标准化执行结果
 export interface QaProcessResult {
     started: boolean;
     exitCode: number | null;
@@ -89,49 +90,59 @@ export interface QaProcessResult {
     error: string | null;
 }
 
-type ProcessOptions = {cwd: string; timeoutMs: number; env: Record<string, string>};
-type ProcessRunner = (argv: string[], options: ProcessOptions) => Promise<QaProcessResult>;
+// 外部进程的工作目录、超时和环境变量
+interface ProcessOptions {
+    cwd: string;
+    timeoutMs: number;
+    env: Record<string, string>;
+}
+// 可替换的外部进程执行函数
+type ProcessRunner = (
+    argv: string[],
+    options: ProcessOptions,
+) => Promise<QaProcessResult>;
 
-// 执行器可替换的外部依赖。
+// 执行器可替换的外部依赖
 export interface QaExecutionDependencies {
     runProcess?: ProcessRunner;
     fetch?: typeof fetch;
     now?: () => Date;
 }
 
-// 单条执行输出的最大保留字符数。
+// 单条执行输出的最大保留字符数
 const MAX_OUTPUT_CHARS = 512 * 1024;
-// 默认执行超时时间。
+// 默认执行超时时间
 const DEFAULT_TIMEOUT_MS = 30_000;
-// 允许的最大执行超时时间。
+// 允许的最大执行超时时间
 const MAX_TIMEOUT_MS = 300_000;
-// 环境变量名格式。
+// 环境变量名格式
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
-// 浏览器执行允许继承的环境变量。
+// 浏览器执行允许继承的环境变量
 const BROWSER_ENV = [
     "PARAX_STATE_ROOT", "PARAX_PROJECT_SLUG", "PARAX_CHROMIUM_PROFILE",
     "PARAX_BROWSER_EXECUTABLE_PATH", "SLUG", "DISPLAY", "WAYLAND_DISPLAY",
 ] as const;
-// 视为写操作的请求方法。
+// 视为写操作的请求方法
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-// 执行记录标识格式。
+// 执行记录标识格式
 const EXECUTION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /**
  * 将普通对象值收窄为键值记录
- * @param value 待检查的值。
- * @returns 普通对象；其他值返回 null。
+ * @param value 待检查的值
+ * @returns 普通对象；其他值返回 null
  */
 function object(value: unknown): Record<string, unknown> | null {
-    return typeof value === "object" && value !== null && !Array.isArray(value)
-        ? value as Record<string, unknown>
-        : null;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        return null;
+    }
+    return value as Record<string, unknown>;
 }
 
 /**
  * 判断值是否为字符串数组
- * @param value 待检查的值。
- * @returns 值是否为字符串数组。
+ * @param value 待检查的值
+ * @returns 值是否为字符串数组
  */
 function stringList(value: unknown): value is string[] {
     return Array.isArray(value) && value.every((item) => typeof item === "string");
@@ -139,9 +150,9 @@ function stringList(value: unknown): value is string[] {
 
 /**
  * 校验执行规格中的预期断言
- * @param value 原始预期值。
- * @param kind 进程或请求断言类型。
- * @returns 无返回值。
+ * @param value 原始预期值
+ * @param kind 进程或请求断言类型
+ * @returns 无返回值
  */
 function assertExpected(value: unknown, kind: "process" | "http"): void {
     const expected = object(value);
@@ -159,18 +170,30 @@ function assertExpected(value: unknown, kind: "process" | "http"): void {
     if (expected.httpStatus !== undefined && !Number.isInteger(expected.httpStatus)) {
         throw new Error("QA expected httpStatus must be an integer");
     }
-    const expectedHeaders = expected.headers === undefined ? null : object(expected.headers);
-    if (expected.headers !== undefined && (!expectedHeaders
-        || Object.values(expectedHeaders).some((item) => typeof item !== "string"))) {
+    const expectedHeaders = expected.headers === undefined
+        ? null
+        : object(expected.headers);
+    if (
+        expected.headers !== undefined
+        && (
+            !expectedHeaders
+            || Object.values(expectedHeaders).some(
+                (item) => typeof item !== "string",
+            )
+        )
+    ) {
         throw new Error("QA expected headers must contain string values");
     }
-    const count = kind === "process"
-        ? Number(expected.exitCode !== undefined)
+    let count: number;
+    if (kind === "process") {
+        count = Number(expected.exitCode !== undefined)
             + (expected.stdoutIncludes as unknown[] | undefined ?? []).length
-            + (expected.stderrIncludes as unknown[] | undefined ?? []).length
-        : Number(expected.httpStatus !== undefined)
+            + (expected.stderrIncludes as unknown[] | undefined ?? []).length;
+    } else {
+        count = Number(expected.httpStatus !== undefined)
             + (expected.bodyIncludes as unknown[] | undefined ?? []).length
             + Object.keys(expectedHeaders ?? {}).length;
+    }
     if (count === 0) {
         throw new Error("QA execution requires at least one explicit assertion");
     }
@@ -178,16 +201,24 @@ function assertExpected(value: unknown, kind: "process" | "http"): void {
 
 /**
  * 校验执行规格及其运行范围
- * @param spec 原始执行规格。
- * @param context 执行上下文。
- * @returns 无返回值。
+ * @param spec 原始执行规格
+ * @param context 执行上下文
+ * @returns 无返回值
  */
 function assertExecutionSpec(spec: unknown, context: QaExecutionContext): asserts spec is QaExecutionSpec {
     const value = object(spec);
-    if (!value || typeof value.id !== "string" || !EXECUTION_ID.test(value.id)
-        || typeof value.scope !== "string" || !EXECUTION_ID.test(value.scope)
+    if (
+        !value
+        || typeof value.id !== "string"
+        || !EXECUTION_ID.test(value.id)
+        || typeof value.scope !== "string"
+        || !EXECUTION_ID.test(value.scope)
         || value.required !== true
-        || !(value.terminal === undefined || typeof value.terminal === "boolean")) {
+        || !(
+            value.terminal === undefined
+            || typeof value.terminal === "boolean"
+        )
+    ) {
         throw new Error("invalid QA execution spec identity");
     }
     const run = readQaRun(context.runDir);
@@ -199,9 +230,13 @@ function assertExecutionSpec(spec: unknown, context: QaExecutionContext): assert
     }
     switch (value.kind) {
         case "command":
-            if (!stringList(value.argv) || value.argv.length === 0 || typeof value.cwd !== "string"
+            if (
+                !stringList(value.argv)
+                || value.argv.length === 0
+                || typeof value.cwd !== "string"
                 || !(value.effect === "read" || value.effect === "write")
-                || !(value.env === undefined || stringList(value.env))) {
+                || !(value.env === undefined || stringList(value.env))
+            ) {
                 throw new Error("invalid QA command spec");
             }
             assertExpected(value.expected, "process");
@@ -214,12 +249,29 @@ function assertExecutionSpec(spec: unknown, context: QaExecutionContext): assert
             assertExpected(value.expected, "process");
             break;
         case "http": {
-            const requestHeaders = value.headers === undefined ? null : object(value.headers);
-            if (typeof value.url !== "string"
-                || !(value.method === undefined || typeof value.method === "string")
-                || !(value.body === undefined || typeof value.body === "string")
-                || !(value.headers === undefined || (requestHeaders
-                    && Object.values(requestHeaders).every((item) => typeof item === "string")))) {
+            const requestHeaders = value.headers === undefined
+                ? null
+                : object(value.headers);
+            if (
+                typeof value.url !== "string"
+                || !(
+                    value.method === undefined
+                    || typeof value.method === "string"
+                )
+                || !(
+                    value.body === undefined
+                    || typeof value.body === "string"
+                )
+                || !(
+                    value.headers === undefined
+                    || (
+                        requestHeaders
+                        && Object.values(requestHeaders).every(
+                            (item) => typeof item === "string",
+                        )
+                    )
+                )
+            ) {
                 throw new Error("invalid QA HTTP spec");
             }
             assertExpected(value.expected, "http");
@@ -244,8 +296,8 @@ function assertExecutionSpec(spec: unknown, context: QaExecutionContext): assert
 
 /**
  * 将输出限制在证据允许的最大长度
- * @param value 原始输出。
- * @returns 原文或带截断标记的文本。
+ * @param value 原始输出
+ * @returns 原文或带截断标记的文本
  */
 function bounded(value: string): string {
     if (value.length <= MAX_OUTPUT_CHARS) {
@@ -256,8 +308,8 @@ function bounded(value: string): string {
 
 /**
  * 选择并校验执行超时时间
- * @param value 可选的超时时间。
- * @returns 有效的毫秒数。
+ * @param value 可选的超时时间
+ * @returns 有效的毫秒数
  */
 function timeout(value: number | undefined): number {
     const selected = value ?? DEFAULT_TIMEOUT_MS;
@@ -269,20 +321,24 @@ function timeout(value: number | undefined): number {
 
 /**
  * 判断子路径是否位于父目录内
- * @param parent 父目录。
- * @param child 子路径。
- * @returns 子路径是否位于父目录内。
+ * @param parent 父目录
+ * @param child 子路径
+ * @returns 子路径是否位于父目录内
  */
 function inside(parent: string, child: string): boolean {
-    const rel = relative(parent, child);
-    return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`));
+    const relativePath = relative(parent, child);
+    return relativePath === ""
+        || (
+            relativePath !== ".."
+            && !relativePath.startsWith(`..${sep}`)
+        );
 }
 
 /**
  * 解析并限制进程工作目录位于仓库内
- * @param repoRoot 仓库根目录。
- * @param cwd 请求的工作目录。
- * @returns 校验后的真实路径。
+ * @param repoRoot 仓库根目录
+ * @param cwd 请求的工作目录
+ * @returns 校验后的真实路径
  */
 function safeCwd(repoRoot: string, cwd: string): string {
     const root = realpathSync(repoRoot);
@@ -295,8 +351,8 @@ function safeCwd(repoRoot: string, cwd: string): string {
 
 /**
  * 构建受限的继承环境变量集合
- * @param names 额外允许继承的变量名。
- * @returns 可传给子进程的环境变量。
+ * @param names 额外允许继承的变量名
+ * @returns 可传给子进程的环境变量
  */
 function inheritedEnv(names: readonly string[] = []): Record<string, string> {
     const selected = new Set(["PATH", "HOME", "TMPDIR", "TEMP", "TMP", ...names]);
@@ -315,8 +371,8 @@ function inheritedEnv(names: readonly string[] = []): Record<string, string> {
 
 /**
  * 合并经过名称校验的显式环境变量
- * @param values 需要设置的环境变量。
- * @returns 可传给子进程的环境变量。
+ * @param values 需要设置的环境变量
+ * @returns 可传给子进程的环境变量
  */
 function explicitEnv(values: Readonly<Record<string, string>>): Record<string, string> {
     const env = inheritedEnv();
@@ -331,9 +387,9 @@ function explicitEnv(values: Readonly<Record<string, string>>): Record<string, s
 
 /**
  * 使用同步子进程执行命令并标准化结果
- * @param argv 完整命令参数。
- * @param options 工作目录、超时和环境变量。
- * @returns 标准化的进程结果。
+ * @param argv 完整命令参数
+ * @param options 工作目录、超时和环境变量
+ * @returns 标准化的进程结果
  */
 async function defaultRunProcess(argv: string[], options: ProcessOptions): Promise<QaProcessResult> {
     const result = spawnSync(argv[0]!, argv.slice(1), {
@@ -357,9 +413,9 @@ async function defaultRunProcess(argv: string[], options: ProcessOptions): Promi
 
 /**
  * 根据进程结果计算声明的断言
- * @param expected 预期结果。
- * @param result 实际进程结果。
- * @returns 每条断言的结果。
+ * @param expected 预期结果
+ * @param result 实际进程结果
+ * @returns 每条断言的结果
  */
 function assertProcess(expected: QaExpectedResult, result: QaProcessResult): QaAssertionResult[] {
     const assertions: QaAssertionResult[] = [];
@@ -372,10 +428,20 @@ function assertProcess(expected: QaExpectedResult, result: QaProcessResult): QaA
         });
     }
     for (const value of expected.stdoutIncludes ?? []) {
-        assertions.push({name: "stdout includes", passed: result.stdout.includes(value), expected: value, actual: result.stdout});
+        assertions.push({
+            name: "stdout includes",
+            passed: result.stdout.includes(value),
+            expected: value,
+            actual: result.stdout,
+        });
     }
     for (const value of expected.stderrIncludes ?? []) {
-        assertions.push({name: "stderr includes", passed: result.stderr.includes(value), expected: value, actual: result.stderr});
+        assertions.push({
+            name: "stderr includes",
+            passed: result.stderr.includes(value),
+            expected: value,
+            actual: result.stderr,
+        });
     }
     if (assertions.length === 0) {
         throw new Error("QA process execution requires at least one explicit assertion");
@@ -385,8 +451,8 @@ function assertProcess(expected: QaExpectedResult, result: QaProcessResult): QaA
 
 /**
  * 汇总断言得到执行状态
- * @param assertions 断言结果。
- * @returns 通过或失败状态。
+ * @param assertions 断言结果
+ * @returns 通过或失败状态
  */
 function statusFromAssertions(assertions: readonly QaAssertionResult[]): "PASS" | "FAIL" {
     return assertions.every((item) => item.passed) ? "PASS" : "FAIL";
@@ -394,8 +460,8 @@ function statusFromAssertions(assertions: readonly QaAssertionResult[]): "PASS" 
 
 /**
  * 判断进程结果为何无法验证
- * @param result 进程结果。
- * @returns 无法验证的原因；可验证时返回 null。
+ * @param result 进程结果
+ * @returns 无法验证的原因；可验证时返回 null
  */
 function processUnverifiedReason(result: QaProcessResult): string | null {
     if (result.timedOut) {
@@ -412,8 +478,8 @@ function processUnverifiedReason(result: QaProcessResult): string | null {
 
 /**
  * 生成当前时间戳
- * @param now 时间来源。
- * @returns 标准时间文本。
+ * @param now 时间来源
+ * @returns 标准时间文本
  */
 function timestamp(now: () => Date): string {
     return now().toISOString();
@@ -421,17 +487,22 @@ function timestamp(now: () => Date): string {
 
 /**
  * 执行命令或浏览器规格并生成证据记录
- * @param spec 命令或浏览器执行规格。
- * @param context 执行上下文。
- * @param deps 可替换依赖。
- * @returns 完整的执行记录。
+ * @param spec 命令或浏览器执行规格
+ * @param context 执行上下文
+ * @param deps 可替换依赖
+ * @returns 完整的执行记录
  */
 async function processRecord(
     spec: Extract<QaExecutionSpec, {kind: "command" | "browser"}>,
     context: QaExecutionContext,
     deps: QaExecutionDependencies,
 ): Promise<QaExecutionRecord> {
-    if (spec.argv.length === 0 || spec.argv.some((item) => typeof item !== "string" || item.length === 0)) {
+    if (
+        spec.argv.length === 0
+        || spec.argv.some(
+            (item) => typeof item !== "string" || item.length === 0,
+        )
+    ) {
         throw new Error("QA process argv is required");
     }
     if (spec.effect === "write" && !spec.mutationApproved) {
@@ -456,7 +527,11 @@ async function processRecord(
         };
     }
     const rawResult = await (deps.runProcess ?? defaultRunProcess)(argv, options);
-    const result = {...rawResult, stdout: bounded(rawResult.stdout), stderr: bounded(rawResult.stderr)};
+    const result = {
+        ...rawResult,
+        stdout: bounded(rawResult.stdout),
+        stderr: bounded(rawResult.stderr),
+    };
     const finishedAt = timestamp(deps.now ?? (() => new Date()));
     const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {
         argv,
@@ -471,25 +546,43 @@ async function processRecord(
     const unavailable = processUnverifiedReason(result);
     if (unavailable) {
         return {
-            id: spec.id, kind: spec.kind, scope: spec.scope, required: true, terminal: spec.terminal ?? true,
-            status: "UNVERIFIED", startedAt, finishedAt, exitCode: result.exitCode,
-            assertions: [], evidence: [evidence], unverifiedReason: unavailable,
+            id: spec.id,
+            kind: spec.kind,
+            scope: spec.scope,
+            required: true,
+            terminal: spec.terminal ?? true,
+            status: "UNVERIFIED",
+            startedAt,
+            finishedAt,
+            exitCode: result.exitCode,
+            assertions: [],
+            evidence: [evidence],
+            unverifiedReason: unavailable,
         };
     }
     const assertions = assertProcess(spec.expected, result);
     return {
-        id: spec.id, kind: spec.kind, scope: spec.scope, required: true, terminal: spec.terminal ?? true,
-        status: statusFromAssertions(assertions), startedAt, finishedAt, exitCode: result.exitCode,
-        assertions, evidence: [evidence], unverifiedReason: null,
+        id: spec.id,
+        kind: spec.kind,
+        scope: spec.scope,
+        required: true,
+        terminal: spec.terminal ?? true,
+        status: statusFromAssertions(assertions),
+        startedAt,
+        finishedAt,
+        exitCode: result.exitCode,
+        assertions,
+        evidence: [evidence],
+        unverifiedReason: null,
     };
 }
 
 /**
  * 执行视觉比较规格并关联视觉证据
- * @param spec 视觉比较规格。
- * @param context 执行上下文。
- * @param deps 可替换依赖。
- * @returns 完整的视觉执行记录。
+ * @param spec 视觉比较规格
+ * @param context 执行上下文
+ * @param deps 可替换依赖
+ * @returns 完整的视觉执行记录
  */
 async function visualRecord(
     spec: Extract<QaExecutionSpec, {kind: "visual"}>,
@@ -547,16 +640,23 @@ async function visualRecord(
     const steps: Array<{command: string; result: QaProcessResult}> = [];
     /**
      * 调用视觉比较子命令并记录结果
-     * @param command 视觉比较子命令。
-     * @param extraEnv 本次调用附加的环境变量。
-     * @returns 标准化的进程结果。
+     * @param command 视觉比较子命令
+     * @param extraEnv 本次调用附加的环境变量
+     * @returns 标准化的进程结果
      */
-    const invoke = async (command: string, extraEnv: Record<string, string> = {}): Promise<QaProcessResult> => {
+    const invoke = async (
+        command: string,
+        extraEnv: Record<string, string> = {},
+    ): Promise<QaProcessResult> => {
         const rawResult = await runner([process.execPath, binary, command], {
             ...options,
             env: {...baseEnv, ...extraEnv},
         });
-        const result = {...rawResult, stdout: bounded(rawResult.stdout), stderr: bounded(rawResult.stderr)};
+        const result = {
+        ...rawResult,
+        stdout: bounded(rawResult.stdout),
+        stderr: bounded(rawResult.stderr),
+    };
         steps.push({command, result});
         return result;
     };
@@ -570,10 +670,22 @@ async function visualRecord(
             const finishedAt = timestamp(deps.now ?? (() => new Date()));
             const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {steps});
             return {
-                id: spec.id, kind: "visual", scope: spec.scope, required: true, terminal: spec.terminal ?? true,
-                status: "UNVERIFIED", startedAt, finishedAt, exitCode: initialized.exitCode,
-                assertions: [], evidence: [evidence],
-                unverifiedReason: unavailable ?? (initialized.stderr.trim() || "visual comparison initialization failed"),
+                id: spec.id,
+                kind: "visual",
+                scope: spec.scope,
+                required: true,
+                terminal: spec.terminal ?? true,
+                status: "UNVERIFIED",
+                startedAt,
+                finishedAt,
+                exitCode: initialized.exitCode,
+                assertions: [],
+                evidence: [evidence],
+                unverifiedReason: unavailable
+                    ?? (
+                        initialized.stderr.trim()
+                        || "visual comparison initialization failed"
+                    ),
             };
         }
         artifact = readVisualComparisonArtifact(visualDir);
@@ -593,8 +705,17 @@ async function visualRecord(
         const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {steps});
         const visual = referenceQaVisualEvidence(context.runDir, artifactPath);
         return {
-            id: spec.id, kind: "visual", scope: spec.scope, required: true, terminal: spec.terminal ?? true,
-            status: "UNVERIFIED", startedAt, finishedAt, exitCode: null, assertions: [], evidence: [evidence, visual],
+            id: spec.id,
+            kind: "visual",
+            scope: spec.scope,
+            required: true,
+            terminal: spec.terminal ?? true,
+            status: "UNVERIFIED",
+            startedAt,
+            finishedAt,
+            exitCode: null,
+            assertions: [],
+            evidence: [evidence, visual],
             unverifiedReason: "approved visual target exceeds the 2000px executable boundary",
         };
     }
@@ -620,10 +741,22 @@ async function visualRecord(
                 const finishedAt = timestamp(deps.now ?? (() => new Date()));
                 const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {steps});
                 return {
-                    id: spec.id, kind: "visual", scope: spec.scope, required: true, terminal: spec.terminal ?? true,
-                    status: "UNVERIFIED", startedAt, finishedAt, exitCode: compared.exitCode,
-                    assertions: [], evidence: [evidence],
-                    unverifiedReason: unavailable ?? (compared.stderr.trim() || `visual comparison failed for ${pair}`),
+                    id: spec.id,
+                    kind: "visual",
+                    scope: spec.scope,
+                    required: true,
+                    terminal: spec.terminal ?? true,
+                    status: "UNVERIFIED",
+                    startedAt,
+                    finishedAt,
+                    exitCode: compared.exitCode,
+                    assertions: [],
+                    evidence: [evidence],
+                    unverifiedReason: unavailable
+                        ?? (
+                            compared.stderr.trim()
+                            || `visual comparison failed for ${pair}`
+                        ),
                 };
             }
         }
@@ -633,10 +766,22 @@ async function visualRecord(
             const finishedAt = timestamp(deps.now ?? (() => new Date()));
             const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {steps});
             return {
-                id: spec.id, kind: "visual", scope: spec.scope, required: true, terminal: spec.terminal ?? true,
-                status: "UNVERIFIED", startedAt, finishedAt, exitCode: finalized.exitCode,
-                assertions: [], evidence: [evidence],
-                unverifiedReason: unavailable ?? (finalized.stderr.trim() || "visual comparison finalization failed"),
+                id: spec.id,
+                kind: "visual",
+                scope: spec.scope,
+                required: true,
+                terminal: spec.terminal ?? true,
+                status: "UNVERIFIED",
+                startedAt,
+                finishedAt,
+                exitCode: finalized.exitCode,
+                assertions: [],
+                evidence: [evidence],
+                unverifiedReason: unavailable
+                    ?? (
+                        finalized.stderr.trim()
+                        || "visual comparison finalization failed"
+                    ),
             };
         }
         artifact = readVisualComparisonArtifact(visualDir);
@@ -652,10 +797,20 @@ async function visualRecord(
     const visual = referenceQaVisualEvidence(context.runDir, artifactPath);
     if (artifact.overall === "UNVERIFIED") {
         return {
-            id: spec.id, kind: "visual", scope: spec.scope, required: true, terminal: spec.terminal ?? true,
-            status: "UNVERIFIED", startedAt, finishedAt, exitCode: 3, assertions: [], evidence: [evidence, visual],
-            unverifiedReason: artifact.results.find((item) => item.status === "UNVERIFIED")?.unverifiedReason
-                ?? "visual comparison could not be verified",
+            id: spec.id,
+            kind: "visual",
+            scope: spec.scope,
+            required: true,
+            terminal: spec.terminal ?? true,
+            status: "UNVERIFIED",
+            startedAt,
+            finishedAt,
+            exitCode: 3,
+            assertions: [],
+            evidence: [evidence, visual],
+            unverifiedReason: artifact.results.find(
+                (item) => item.status === "UNVERIFIED",
+            )?.unverifiedReason ?? "visual comparison could not be verified",
         };
     }
     const assertion = {
@@ -665,19 +820,27 @@ async function visualRecord(
         actual: artifact.overall,
     };
     return {
-        id: spec.id, kind: "visual", scope: spec.scope, required: true, terminal: spec.terminal ?? true,
-        status: artifact.overall, startedAt, finishedAt,
+        id: spec.id,
+        kind: "visual",
+        scope: spec.scope,
+        required: true,
+        terminal: spec.terminal ?? true,
+        status: artifact.overall,
+        startedAt,
+        finishedAt,
         exitCode: artifact.overall === "PASS" ? 0 : 2,
-        assertions: [assertion], evidence: [evidence, visual], unverifiedReason: null,
+        assertions: [assertion],
+        evidence: [evidence, visual],
+        unverifiedReason: null,
     };
 }
 
 /**
  * 执行网络请求规格并生成证据记录
- * @param spec 网络请求规格。
- * @param context 执行上下文。
- * @param deps 可替换依赖。
- * @returns 完整的请求执行记录。
+ * @param spec 网络请求规格
+ * @param context 执行上下文
+ * @param deps 可替换依赖
+ * @returns 完整的请求执行记录
  */
 async function httpRecord(
     spec: Extract<QaExecutionSpec, {kind: "http"}>,
@@ -707,9 +870,18 @@ async function httpRecord(
             url, method, error: (error as Error).message,
         });
         return {
-            id: spec.id, kind: "http", scope: spec.scope, required: true, terminal: spec.terminal ?? true,
-            status: "UNVERIFIED", startedAt, finishedAt, exitCode: null, assertions: [],
-            evidence: [evidence], unverifiedReason: `QA HTTP request failed: ${(error as Error).message}`,
+            id: spec.id,
+            kind: "http",
+            scope: spec.scope,
+            required: true,
+            terminal: spec.terminal ?? true,
+            status: "UNVERIFIED",
+            startedAt,
+            finishedAt,
+            exitCode: null,
+            assertions: [],
+            evidence: [evidence],
+            unverifiedReason: `QA HTTP request failed: ${(error as Error).message}`,
         };
     }
     const finishedAt = timestamp(deps.now ?? (() => new Date()));
@@ -725,7 +897,12 @@ async function httpRecord(
         });
     }
     for (const value of spec.expected.bodyIncludes ?? []) {
-        assertions.push({name: "HTTP body includes", passed: body.includes(value), expected: value, actual: body});
+        assertions.push({
+            name: "HTTP body includes",
+            passed: body.includes(value),
+            expected: value,
+            actual: body,
+        });
     }
     for (const [name, value] of Object.entries(spec.expected.headers ?? {})) {
         assertions.push({
@@ -739,18 +916,27 @@ async function httpRecord(
         throw new Error("QA HTTP execution requires at least one explicit assertion");
     }
     return {
-        id: spec.id, kind: "http", scope: spec.scope, required: true, terminal: spec.terminal ?? true,
-        status: statusFromAssertions(assertions), startedAt, finishedAt, exitCode: 0,
-        assertions, evidence: [evidence], unverifiedReason: null,
+        id: spec.id,
+        kind: "http",
+        scope: spec.scope,
+        required: true,
+        terminal: spec.terminal ?? true,
+        status: statusFromAssertions(assertions),
+        startedAt,
+        finishedAt,
+        exitCode: 0,
+        assertions,
+        evidence: [evidence],
+        unverifiedReason: null,
     };
 }
 
 /**
  * 校验并执行一条质量验证规格
- * @param spec 执行规格。
- * @param context 执行上下文。
- * @param deps 可替换依赖。
- * @returns 完整的执行记录。
+ * @param spec 执行规格
+ * @param context 执行上下文
+ * @param deps 可替换依赖
+ * @returns 完整的执行记录
  */
 export async function executeQaRecord(
     spec: QaExecutionSpec,
@@ -769,10 +955,10 @@ export async function executeQaRecord(
 
 /**
  * 按顺序执行多条质量验证规格
- * @param specs 执行规格列表。
- * @param context 执行上下文。
- * @param deps 可替换依赖。
- * @returns 对应的执行记录列表。
+ * @param specs 执行规格列表
+ * @param context 执行上下文
+ * @param deps 可替换依赖
+ * @returns 对应的执行记录列表
  */
 export async function executeQaRecords(
     specs: readonly QaExecutionSpec[],
@@ -788,11 +974,11 @@ export async function executeQaRecords(
 
 /**
  * 创建不适用的终态执行记录
- * @param id 执行标识。
- * @param kind 执行类型。
- * @param scope 范围标签。
- * @param now 记录时间。
- * @returns 不适用的执行记录。
+ * @param id 执行标识
+ * @param kind 执行类型
+ * @param scope 范围标签
+ * @param now 记录时间
+ * @returns 不适用的执行记录
  */
 export function qaNotApplicableRecord(
     id: string,
@@ -802,19 +988,29 @@ export function qaNotApplicableRecord(
 ): QaExecutionRecord {
     const at = now.toISOString();
     return {
-        id, kind, scope, required: false, terminal: true, status: "NOT_APPLICABLE",
-        startedAt: at, finishedAt: at, exitCode: null, assertions: [], evidence: [], unverifiedReason: null,
+        id,
+        kind,
+        scope,
+        required: false,
+        terminal: true,
+        status: "NOT_APPLICABLE",
+        startedAt: at,
+        finishedAt: at,
+        exitCode: null,
+        assertions: [],
+        evidence: [],
+        unverifiedReason: null,
     };
 }
 
 /**
  * 创建无法验证的终态执行记录
- * @param id 执行标识。
- * @param kind 执行类型。
- * @param scope 范围标签。
- * @param reason 无法验证的原因。
- * @param now 记录时间。
- * @returns 无法验证的执行记录。
+ * @param id 执行标识
+ * @param kind 执行类型
+ * @param scope 范围标签
+ * @param reason 无法验证的原因
+ * @param now 记录时间
+ * @returns 无法验证的执行记录
  */
 export function qaUnverifiedRecord(
     id: string,
@@ -828,7 +1024,17 @@ export function qaUnverifiedRecord(
     }
     const at = now.toISOString();
     return {
-        id, kind, scope, required: true, terminal: true, status: "UNVERIFIED",
-        startedAt: at, finishedAt: at, exitCode: null, assertions: [], evidence: [], unverifiedReason: reason,
+        id,
+        kind,
+        scope,
+        required: true,
+        terminal: true,
+        status: "UNVERIFIED",
+        startedAt: at,
+        finishedAt: at,
+        exitCode: null,
+        assertions: [],
+        evidence: [],
+        unverifiedReason: reason,
     };
 }

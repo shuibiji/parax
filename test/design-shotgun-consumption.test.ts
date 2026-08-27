@@ -45,7 +45,7 @@ describe("Design Shotgun artifact consumption", () => {
         expect(text).toContain("never choose the newest file");
         expect(text).toContain("never edits application code");
         expect(text).toContain("never edit");
-        expect(text).toContain("root `TODOS.md`");
+        expect(text).toContain("the configured `TODOS.md` artifact");
     });
 
     test("the approval and Taste guard disappear together under mutation", () => {

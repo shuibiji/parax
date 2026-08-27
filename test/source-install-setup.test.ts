@@ -13,6 +13,7 @@ import {
     readFileSync,
     rmSync,
     symlinkSync,
+    writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
@@ -35,7 +36,9 @@ let sandbox = "";
 let source = "";
 let env: LifecycleEnvironment;
 let setupResult: Result = {exitCode: -1, stdout: "", stderr: "setup did not run"};
+let rerunResult: Result = {exitCode: -1, stdout: "", stderr: "setup rerun did not run"};
 let repairResult: Result = {exitCode: -1, stdout: "", stderr: "repair did not run"};
+let configAfterRerun = "";
 let beforeHead = "";
 let beforeRefs = "";
 let beforeStatus = "";
@@ -95,15 +98,22 @@ beforeAll(() => {
         "setup.ts",
         "bin/parax.ts",
         "bin/parax-config.ts",
+        "bin/parax-artifacts.ts",
+        "bin/parax-branch-policy.ts",
         "bin/parax-doctor.ts",
+        "bin/parax-routing.ts",
         "hosts/claude.ts",
         "hosts/codex.ts",
         "lib/browser-setup.ts",
+        "lib/artifact-migration.ts",
+        "lib/branch-policy.ts",
         "lib/codegraph-setup.ts",
         "lib/codex-plugin.ts",
         "lib/codex-setup.ts",
         "lib/interactive-prompts.ts",
+        "lib/project-settings.ts",
         "lib/runtime-ownership.ts",
+        "lib/skill-routing.ts",
         "lib/setup-command.ts",
         "lib/setup-plan.ts",
         "lib/setup-tui.ts",
@@ -111,6 +121,9 @@ beforeAll(() => {
         "scripts/gen-skill-docs.ts",
         "scripts/host-config.ts",
         "scripts/host-docs.ts",
+        "scripts/resolvers/gen-preamble.ts",
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
+        "scripts/resolvers/preamble/gen-routing-injection.ts",
         "locales/en.json",
         "locales/zh-CN.json",
     ]) {
@@ -123,6 +136,13 @@ beforeAll(() => {
 
     setupResult = run([join(source, "setup"), "--host", "both", "--default", "--quiet"], source);
     if (setupResult.exitCode === 0) {
+        const configPath = join(env.HOME,".parax","config.json");
+        mkdirSync(dirname(configPath),{recursive: true});
+        writeFileSync(configPath,'{"artifact_scope_default":"local","branch_naming_default":"ask"}\n',"utf8");
+        rerunResult = run([join(source, "setup"), "--host", "both", "--default", "--quiet"], source);
+        configAfterRerun = readFileSync(configPath,"utf8");
+    }
+    if (rerunResult.exitCode === 0) {
         repairResult = run([join(source, "setup"), "--repair", "--quiet"], source);
     }
 }, 120_000);
@@ -139,8 +159,9 @@ afterAll(() => {
 });
 
 describe("Git source installation", () => {
-    test("the production source wrapper installs and repairs both selected hosts", () => {
+    test("the production source wrapper installs, reruns, and repairs both selected hosts", () => {
         expect(setupResult.exitCode, `${setupResult.stdout}\n${setupResult.stderr}`).toBe(0);
+        expect(rerunResult.exitCode, `${rerunResult.stdout}\n${rerunResult.stderr}`).toBe(0);
         expect(repairResult.exitCode, `${repairResult.stdout}\n${repairResult.stderr}`).toBe(0);
         expect(existsSync(join(env.HOME, ".parax", "runtime", "bin", "parax.ts"))).toBe(true);
         expect(existsSync(join(env.HOME, ".parax", "runtime", "PARAX.md"))).toBe(true);
@@ -160,6 +181,10 @@ describe("Git source installation", () => {
             "plan",
             "SKILL.md",
         ))).toBe(true);
+    });
+
+    test("normal rerun preserves explicit user configuration",() => {
+        expect(configAfterRerun).toBe('{"artifact_scope_default":"local","branch_naming_default":"ask"}\n');
     });
 
     test("ownership records the verified Git source instead of guessing from the runtime path", () => {

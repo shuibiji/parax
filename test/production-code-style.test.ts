@@ -11,6 +11,7 @@ const ROOT = join(import.meta.dir, "..");
 // 不参与自有注释语言检查的第三方源码
 const THIRD_PARTY_COMMENT_FILES = new Set(["assets/pretext/pretext.js"]);
 
+// 必须单独具有函数文档的语法节点
 type DocumentableFunction =
     | ts.FunctionDeclaration
     | ts.MethodDeclaration
@@ -37,17 +38,29 @@ function gitLines(args: readonly string[]): string[] {
     return result.stdout.toString().split("\n").filter(Boolean);
 }
 
+// Git 输出行读取函数
+type GitLineReader = (args: readonly string[]) => string[];
+
 /**
- * 返回生产代码审计范围内的已跟踪源码
+ * 返回生产代码审计范围内的已跟踪和未忽略源码
+ * @param readGitLines Git 输出行读取函数
  * @returns 仓库相对源码路径
  */
-function productionFiles(): string[] {
-    return gitLines(["ls-files", "*.ts", "*.js"])
-        .filter((path) =>
+function productionFiles(readGitLines: GitLineReader = gitLines): string[] {
+    return readGitLines([
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        "*.ts",
+        "*.js",
+    ])
+        .filter((path) => (
             !path.startsWith("test/")
             && !path.includes("/test/")
             && !THIRD_PARTY_COMMENT_FILES.has(path)
-        );
+        ));
 }
 
 /**
@@ -435,11 +448,33 @@ function resolverConsumerDocIssues(): string[] {
 }
 
 describe("production code style", () => {
-    test("tracked production sources satisfy documentation and language rules", () => {
-        const issues = productionFiles().flatMap((file) =>
-            auditSource(file, readFileSync(join(ROOT, file), "utf8"))
+    test("tracked and untracked production sources satisfy documentation and language rules", () => {
+        const issues = productionFiles().flatMap(
+            (file) => auditSource(file, readFileSync(join(ROOT, file), "utf8")),
         );
         expect(issues).toEqual([]);
+    });
+
+    test("the production inventory requests tracked and untracked sources", () => {
+        let requestedArgs: readonly string[] = [];
+        const files = productionFiles((args) => {
+            requestedArgs = args;
+            return [
+                "lib/untracked.ts",
+                "test/ignored.test.ts",
+                "assets/pretext/pretext.js",
+            ];
+        });
+        expect(requestedArgs).toEqual([
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "*.ts",
+            "*.js",
+        ]);
+        expect(files).toEqual(["lib/untracked.ts"]);
     });
 
     test("dynamic resolver docs name every consuming Skill", () => {

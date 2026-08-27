@@ -14,10 +14,11 @@ export function genDesignReviewLite(): string {
 Run this inline section only when the Ship diff contains user-visible frontend files or design-system
 changes. Backend-only, docs-only, test-only, and generated metadata diffs skip it without a ledger row.
 
-This is a static diff pass, not a browser review. Read root \`DESIGN.md\` when present, the exact
-changed components/styles/templates, and relevant tests. Check:
+This is a static diff pass, not a browser review. Run \`parax-design.ts system check\` and read the returned
+\`target\` only when its status is \`canonical\`. Then read the exact changed components/styles/templates
+and relevant tests. Check:
 
-1. design-token and root/Plan direction consistency;
+1. design-token and configured Design/Plan direction consistency;
 2. semantic structure, labels, focus order, keyboard reachability, and obvious contrast defects;
 3. responsive rules, overflow, clipping, tap targets, fixed positioning, and reduced-motion handling;
 4. loading, empty, error, disabled, hover, focus, and validation states changed by the diff;

@@ -24,6 +24,8 @@ const ROOT = join(import.meta.dir, "..");
 const SOURCE = join(ROOT, "bin", "parax-config.ts");
 const SLUG_SOURCE = join(ROOT, "bin", "parax-slug.ts");
 const UI_LOCALE_SOURCE = join(ROOT, "lib", "ui-locale.ts");
+const PROJECT_SETTINGS_SOURCE = join(ROOT, "lib", "project-settings.ts");
+const FILE_TRANSACTION_SOURCE = join(ROOT, "lib", "file-transaction.ts");
 const LOCK_TIMEOUT_MS = 5_000;
 
 let sandbox = UNINITIALIZED_DIR;
@@ -167,8 +169,8 @@ try {
 beforeEach(() => {
   sandbox = mkdtempSync(join(tmpdir(), "parax-config-concurrency-"));
   home = join(sandbox, "home");
-  stateRoot = join(sandbox, "state-root-decoy");
-  configFile = join(home, ".parax", "config.json");
+  stateRoot = join(sandbox, "state-root");
+  configFile = join(stateRoot, "config.json");
   lockDir = `${configFile}.lock`;
   mkdirSync(home, {recursive: true});
   mkdirSync(stateRoot, {recursive: true});
@@ -191,7 +193,7 @@ describe("parax-config real CLI persistence", () => {
     expect(run(["is-set", "explain_level"]).stdout).toBe("true");
     const list = JSON.parse(run(["list"]).stdout) as Array<Record<string, string>>;
     expect(list).toContainEqual({key: "explain_level", value: "terse", source: "set"});
-    expect(existsSync(join(stateRoot, "config.json"))).toBe(false);
+    expect(existsSync(join(home, ".parax", "config.json"))).toBe(false);
   });
 
   test("a second setting preserves the first; invalid input changes nothing", () => {
@@ -337,20 +339,22 @@ describe("the contention guard bites when locking is removed", () => {
     copyFileSync(SOURCE, join(fixtureBin, "parax-config.ts"));
     copyFileSync(SLUG_SOURCE, join(fixtureBin, "parax-slug.ts"));
     copyFileSync(UI_LOCALE_SOURCE, join(fixtureLib, "ui-locale.ts"));
+    copyFileSync(PROJECT_SETTINGS_SOURCE, join(fixtureLib, "project-settings.ts"));
+    copyFileSync(FILE_TRANSACTION_SOURCE, join(fixtureLib, "file-transaction.ts"));
 
     const fixtureSource = join(fixtureBin, "parax-config.ts");
     const original = readFileSync(fixtureSource, "utf8");
-    const openAnchor = "    case \"set\": {\n      withConfigLock(() => {\n        const stored = loadStored();";
-    const closeAnchor = "        saveStored(stored);\n      });\n      return 0;\n    }\n    case \"reset\": {";
+    const openAnchor = "        case \"set\": {\n            withConfigLock(() => {\n                const stored = loadStored();";
+    const closeAnchor = "                saveStored(stored);\n            });\n            return 0;\n        }\n        case \"reset\": {";
     expect(original.split(openAnchor).length - 1, "lock mutation anchor is not unique").toBe(1);
     expect(original.split(closeAnchor).length - 1, "lock closing anchor is not unique").toBe(1);
 
-    const barrier = `    case "set": {\n      (() => {\n        const stored = loadStored();\n        const ready = process.env.PARAX_TEST_READY!;\n        const peerReady = process.env.PARAX_TEST_PEER_READY!;\n        writeFileSync(ready, "ready\\n");\n        while (!existsSync(peerReady)) Bun.sleepSync(5);`;
+    const barrier = `        case "set": {\n            (() => {\n                const stored = loadStored();\n                const ready = process.env.PARAX_TEST_READY!;\n                const peerReady = process.env.PARAX_TEST_PEER_READY!;\n                writeFileSync(ready, "ready\\n");\n                while (!existsSync(peerReady)) Bun.sleepSync(5);`;
     const mutated = original
       .replace(openAnchor, barrier)
       .replace(
         closeAnchor,
-        "        saveStored(stored);\n      })();\n      return 0;\n    }\n    case \"reset\": {",
+        "                saveStored(stored);\n            })();\n            return 0;\n        }\n        case \"reset\": {",
       );
     writeFileSync(fixtureSource, mutated);
     const onDisk = readFileSync(fixtureSource, "utf8");

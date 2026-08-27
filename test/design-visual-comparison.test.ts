@@ -38,8 +38,8 @@ function create(fx: ReturnType<typeof fixture>, requirements = [{
     sourcePath: fx.target,
     width: 1,
     height: 1,
-}]): void {
-    createVisualComparisonArtifact({
+}]): ReturnType<typeof createVisualComparisonArtifact> {
+    return createVisualComparisonArtifact({
         runDir: fx.runDir,
         owner: {type: "design-review", id: "dashboard-audit"},
         context: {
@@ -81,15 +81,41 @@ describe("visual comparison artifact", () => {
         });
         expect(existsSync(artifact.requirements[0]!.targetPath)).toBe(true);
 
+        const actual = screenshot(fx,"actual.png",PNG_A);
         const result = recordVisualComparison(fx.runDir, {
             scenarioId: "S1",
             runId: "approved-dashboard",
-            screenshotPath: screenshot(fx, "actual.png", PNG_A),
+            screenshotPath: actual,
             comparedAt: "2026-08-25T10:01:00.000Z",
         });
         expect(result).toMatchObject({status: "PASS", matchScore: 100, differences: []});
-        expect(finalizeVisualComparisonArtifact(fx.runDir, "2026-08-25T10:02:00.000Z"))
-            .toMatchObject({status: "finalized", overall: "PASS"});
+        expect(recordVisualComparison(fx.runDir,{
+            scenarioId: "S1",
+            runId: "approved-dashboard",
+            screenshotPath: actual,
+            comparedAt: "2026-08-25T10:01:00.000Z",
+        })).toEqual(result);
+        const finalized = finalizeVisualComparisonArtifact(fx.runDir,"2026-08-25T10:02:00.000Z");
+        expect(finalized).toMatchObject({status: "finalized", overall: "PASS"});
+        expect(create(fx)).toEqual(finalized);
+        expect(recordVisualComparison(fx.runDir,{
+            scenarioId: "S1",
+            runId: "approved-dashboard",
+            screenshotPath: actual,
+            comparedAt: "2026-08-25T10:01:00.000Z",
+        })).toEqual(result);
+        expect(finalizeVisualComparisonArtifact(fx.runDir)).toEqual(finalized);
+    });
+
+    test("reuses an identical artifact and rejects a changed target",() => {
+        const fx = fixture();
+        const first = create(fx);
+        const repeated = create(fx);
+        expect(repeated).toEqual(first);
+
+        writeFileSync(fx.target,PNG_B);
+        expect(() => create(fx)).toThrow(/identity conflict/i);
+        expect(readVisualComparisonArtifact(fx.runDir)).toEqual(first);
     });
 
     test("rejects approved targets that cannot fit the Browser screenshot boundary", () => {
@@ -147,7 +173,7 @@ describe("visual comparison artifact", () => {
         expect(finalizeVisualComparisonArtifact(fx.runDir).overall).toBe("UNVERIFIED");
     });
 
-    test("cannot finalize incomplete evidence or mutate a finalized artifact", () => {
+    test("cannot finalize incomplete evidence or change a finalized artifact", () => {
         const fx = fixture();
         create(fx);
         expect(() => finalizeVisualComparisonArtifact(fx.runDir)).toThrow(/missing|comparison|S1/i);
@@ -157,10 +183,12 @@ describe("visual comparison artifact", () => {
             screenshotPath: screenshot(fx, "actual.png", PNG_A),
         });
         finalizeVisualComparisonArtifact(fx.runDir);
-        expect(() => recordVisualComparison(fx.runDir, {
+        const different = screenshot(fx,"different-after-finalize.png",PNG_B);
+        expect(() => recordVisualComparison(fx.runDir,{
             scenarioId: "S1",
             runId: "approved-dashboard",
-            screenshotPath: join(fx.runDir, "screenshots", "actual.png"),
+            screenshotPath: different,
+            analysis: {matchScore: 90,differences: [],summary: "Different bytes"},
         })).toThrow(/finalized/i);
     });
 

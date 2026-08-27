@@ -131,8 +131,9 @@ function validIsoDate(value: unknown): value is string {
  */
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
     const actual = Object.keys(value).sort();
-    return actual.length === keys.length
-        && actual.every((key, index) => key === [...keys].sort()[index]);
+    const expected = [...keys].sort();
+    return actual.length === expected.length
+        && actual.every((key, index) => key === expected[index]);
 }
 
 /**
@@ -154,7 +155,10 @@ function emptyStoredDimensions(): DesignTasteProfile["dimensions"] {
  * @returns 值是否符合聚合记录结构
  */
 function validAggregate(value: unknown): value is DesignTasteAggregate {
-    if (!isRecord(value) || !exactKeys(value, ["value", "evidenceCount", "lastSeenAt", "lastSourceRunId"])) {
+    if (
+        !isRecord(value)
+        || !exactKeys(value, ["value", "evidenceCount", "lastSeenAt", "lastSourceRunId"])
+    ) {
         return false;
     }
     return typeof value.value === "string" && value.value.trim() === value.value && value.value.length > 0
@@ -279,11 +283,15 @@ function parseProfile(value: unknown): DesignTasteProfile {
     if (value.version !== DESIGN_TASTE_VERSION) {
         throw new Error(`unsupported design taste profile version: ${String(value.version)}`);
     }
-    if (!exactKeys(value, ["version", "updatedAt", "dimensions", "history"])
-        || !validIsoDate(value.updatedAt) || !isRecord(value.dimensions)
+    if (
+        !exactKeys(value, ["version", "updatedAt", "dimensions", "history"])
+        || !validIsoDate(value.updatedAt)
+        || !isRecord(value.dimensions)
         || !exactKeys(value.dimensions, DESIGN_TASTE_DIMENSIONS)
-        || !Array.isArray(value.history) || value.history.length > DESIGN_TASTE_HISTORY_LIMIT
-        || !value.history.every(validHistoryRecord)) {
+        || !Array.isArray(value.history)
+        || value.history.length > DESIGN_TASTE_HISTORY_LIMIT
+        || !value.history.every(validHistoryRecord)
+    ) {
         throw new Error("invalid design taste profile");
     }
     const history = value.history as DesignTasteHistoryRecord[];
@@ -296,9 +304,14 @@ function parseProfile(value: unknown): DesignTasteProfile {
     }
     for (const dimension of DESIGN_TASTE_DIMENSIONS) {
         const bucket = value.dimensions[dimension];
-        if (!isRecord(bucket) || !exactKeys(bucket, ["approved", "rejected"])
-            || !Array.isArray(bucket.approved) || !bucket.approved.every(validAggregate)
-            || !Array.isArray(bucket.rejected) || !bucket.rejected.every(validAggregate)) {
+        if (
+            !isRecord(bucket)
+            || !exactKeys(bucket, ["approved", "rejected"])
+            || !Array.isArray(bucket.approved)
+            || !bucket.approved.every(validAggregate)
+            || !Array.isArray(bucket.rejected)
+            || !bucket.rejected.every(validAggregate)
+        ) {
             throw new Error(`invalid design taste profile dimension: ${dimension}`);
         }
         for (const signal of ["approved", "rejected"] as const) {
@@ -357,7 +370,10 @@ function confidence(aggregate: DesignTasteAggregate, now: Date): {
     effectiveConfidence: number;
 } {
     const baseConfidence = aggregate.evidenceCount / (aggregate.evidenceCount + 1);
-    const elapsedWeeks = Math.max(0, (now.getTime() - new Date(aggregate.lastSeenAt).getTime()) / WEEK_MS);
+    const elapsedWeeks = Math.max(
+        0,
+        (now.getTime() - new Date(aggregate.lastSeenAt).getTime()) / WEEK_MS,
+    );
     return {
         baseConfidence,
         effectiveConfidence: baseConfidence * (1 - DESIGN_TASTE_DECAY_PER_WEEK) ** elapsedWeeks,
@@ -421,14 +437,21 @@ function addAggregate(
     recordedAt: string,
 ): void {
     const key = value.toLocaleLowerCase("en-US");
-    const existing = aggregates.find((aggregate) => aggregate.value.toLocaleLowerCase("en-US") === key);
+    const existing = aggregates.find(
+        (aggregate) => aggregate.value.toLocaleLowerCase("en-US") === key,
+    );
     if (existing) {
         existing.evidenceCount += 1;
         existing.lastSeenAt = recordedAt;
         existing.lastSourceRunId = sourceRunId;
         return;
     }
-    aggregates.push({value, evidenceCount: 1, lastSeenAt: recordedAt, lastSourceRunId: sourceRunId});
+    aggregates.push({
+        value,
+        evidenceCount: 1,
+        lastSeenAt: recordedAt,
+        lastSourceRunId: sourceRunId,
+    });
 }
 
 /**
@@ -471,7 +494,11 @@ export function recordApprovedDesignTaste(options: {
     runDir: string;
     evidence: DesignTasteEvidence;
     now?: Date;
-}): {profile: DesignTasteProfile; changed: boolean; conflicts: DesignTasteConflict[]} {
+}): {
+    profile: DesignTasteProfile;
+    changed: boolean;
+    conflicts: DesignTasteConflict[];
+} {
     const normalizedEvidence = normalizeDesignTasteEvidence(options.evidence);
     const now = options.now ?? new Date();
     assertNow(now);
@@ -532,7 +559,12 @@ export function recordApprovedDesignTaste(options: {
                             });
                         }
                     }
-                    addAggregate(profile.dimensions[dimension][signal], value, session.runId, recordedAt);
+                    addAggregate(
+                        profile.dimensions[dimension][signal],
+                        value,
+                        session.runId,
+                        recordedAt,
+                    );
                 }
             }
         }

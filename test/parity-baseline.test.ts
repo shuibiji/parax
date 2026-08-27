@@ -79,8 +79,8 @@ const ROOT = join(import.meta.dir, "..");
  * 旧基线 `parity-baseline-v0.1.0.0-r3.json` 继续留作审计轨迹。
  */
 /*
- * Current r8 scope adds direct QA and QA-only Skills, their carved sections, and shared QA
- * methodology consumers. The snapshot must cover all 28 on-disk Skills.
+ * Current r9 scope covers all 28 Skills with routing and artifact presets, configured
+ * collaboration paths, protected-branch safety, and repeatable business actions.
  */
 /**
  * 总语料上限比。**取 1.25,不抄上游的 1.50,也不用 parax 每技能那个 1.10。**
@@ -95,7 +95,7 @@ const ROOT = join(import.meta.dir, "..");
  */
 const CORPUS_RATIO = 1.25;
 
-const BASELINE_TAG = "v0.1.0.0-r8";
+const BASELINE_TAG = "v0.1.0.0-r9";
 const BASELINE_PATH = join(ROOT, "test", "fixtures", `parity-baseline-${BASELINE_TAG}.json`);
 
 /** Every skill with preamble-tier must keep these headings. The current mapping is 20/20. */
@@ -184,7 +184,7 @@ describe("散文黄金基线（免费，静态）", () => {
         // 合法更新基线时(散文合理增长后 rebase):重跑捕获 → 换 tag → 更新这里的
         // EXPECTED_HASH → **在提交信息里写明为什么涨**。禁止的是只改哈希让它过。
         // 重新取值:sha256sum test/fixtures/parity-baseline-<tag>.json
-        const EXPECTED_HASH = "662baf521c37465dd2b994694a90d21d5d5ca61d27a8c8687a1d37dd65770dea";
+        const EXPECTED_HASH = "f3211684dac323e46eba5881901e44c38cdd244b51c161aae3b4752cf986bc04";
         const actual = createHash("sha256").update(readFileSync(BASELINE_PATH)).digest("hex");
         expect(actual,
             `基线内容变了。\n  期望: ${EXPECTED_HASH}\n  实际: ${actual}\n` +

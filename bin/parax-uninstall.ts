@@ -2,6 +2,7 @@
 /**
  * @fileoverview 安全卸载 ParaX 自管运行时与集成
  */
+import {cancel, confirm, intro, isCancel, note, outro} from "@clack/prompts";
 import {
     copyFileSync,
     existsSync,
@@ -11,9 +12,10 @@ import {
     readdirSync,
     rmSync,
 } from "node:fs";
-import {basename, dirname, join, resolve, sep} from "node:path";
 import {homedir} from "node:os";
-import {cancel, confirm, intro, isCancel, note, outro} from "@clack/prompts";
+import {basename, dirname, join, resolve, sep} from "node:path";
+
+import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts/index.ts";
 import {stopBrowserDaemon} from "../lib/browser-daemon-client.ts";
 import {
     isProcessAlive as isBrowserProcessAlive,
@@ -38,7 +40,6 @@ import {
     isOwnedRuntime,
     readParaxPackageName,
 } from "../lib/runtime-ownership.ts";
-import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts/index.ts";
 import {validateAllConfigs} from "../scripts/host-config.ts";
 
 // 当前 ParaX 包根目录
@@ -54,21 +55,26 @@ const HOOK_SOURCE = "parax-npm-setup";
 // 当前命令行参数
 const ARGS = process.argv.slice(2);
 // 不在参数闭集中的命令行参数
-const UNKNOWN = ARGS.filter((arg) => !(UNINSTALL_FLAGS as readonly string[]).includes(arg));
+const UNKNOWN_ARGS = ARGS.filter(
+    (argument) => !(UNINSTALL_FLAGS as readonly string[]).includes(argument),
+);
 
-if (UNKNOWN.length > 0) {
+if (UNKNOWN_ARGS.length > 0) {
     process.stderr.write(
-        `parax-uninstall: unknown argument "${UNKNOWN[0]}" (accepts ${UNINSTALL_FLAGS.join(" | ")})\n`,
+        `parax-uninstall: unknown argument "${UNKNOWN_ARGS[0]}" (accepts ${UNINSTALL_FLAGS.join(" | ")})\n`,
     );
     process.exit(2);
 }
 if (ARGS.includes("--help") || ARGS.includes("-h")) {
-    process.stdout.write(
-        "Usage: parax uninstall [--force] [--keep-state]\n\n" +
-        "  --force       delete without the confirmation preview\n" +
-        "  --keep-state  preserve parax plans, ledgers, learnings, and preferences\n\n" +
-        "This command leaves the global npm package or Git source checkout in place.\n",
-    );
+    process.stdout.write([
+        "Usage: parax uninstall [--force] [--keep-state]",
+        "",
+        "  --force       delete without the confirmation preview",
+        "  --keep-state  preserve parax plans, ledgers, learnings, and preferences",
+        "",
+        "This command leaves the global npm package or Git source checkout in place.",
+        "",
+    ].join("\n"));
     process.exit(0);
 }
 
@@ -146,9 +152,10 @@ interface DaemonShutdown {
  */
 function linkedSource(path: string): string | null {
     try {
-        return lstatSync(path).isSymbolicLink()
-            ? resolve(dirname(path), readlinkSync(path))
-            : null;
+        if (!lstatSync(path).isSymbolicLink()) {
+            return null;
+        }
+        return resolve(dirname(path), readlinkSync(path));
     } catch {
         return null;
     }
@@ -255,14 +262,16 @@ function ownedHookCount(): number {
         const settings = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8")) as ClaudeSettings;
         return Object.values(settings.hooks ?? {})
             .flat()
-            .filter((entry) =>
-                entry?._parax_source === HOOK_SOURCE
-                || (entry?.hooks ?? []).some((hook) =>
+            .filter((entry) => {
+                if (entry?._parax_source === HOOK_SOURCE) {
+                    return true;
+                }
+                return (entry?.hooks ?? []).some((hook) => (
                     typeof hook.command === "string"
                     && hook.command.includes(CLAUDE_RUNTIME)
-                    && hook.command.includes("/hosts/claude/hooks/"),
-                ),
-            )
+                    && hook.command.includes("/hosts/claude/hooks/")
+                ));
+            })
             .length;
     } catch {
         return 0;
@@ -292,13 +301,13 @@ function removeOwnedHooks(): number {
         for (const event of Object.keys(hooks)) {
             const entries = Array.isArray(hooks[event]) ? hooks[event]! : [];
             const kept = entries.filter((entry) => {
-                const owned = entry?._parax_source === HOOK_SOURCE
-                    || (entry?.hooks ?? []).some((hook) =>
-                        typeof hook.command === "string"
-                        && hook.command.includes(CLAUDE_RUNTIME)
-                    && hook.command.includes("/hosts/claude/hooks/"),
-                    );
-                return !owned;
+                const ownedBySource = entry?._parax_source === HOOK_SOURCE;
+                const ownedByCommand = (entry?.hooks ?? []).some((hook) => (
+                    typeof hook.command === "string"
+                    && hook.command.includes(CLAUDE_RUNTIME)
+                    && hook.command.includes("/hosts/claude/hooks/")
+                ));
+                return !(ownedBySource || ownedByCommand);
             });
             removed += entries.length - kept.length;
             if (kept.length > 0) {
@@ -317,7 +326,7 @@ function removeOwnedHooks(): number {
         }
 
         copyFileSync(CLAUDE_SETTINGS, `${CLAUDE_SETTINGS}.bak`);
-        writeFileAtomic(CLAUDE_SETTINGS, JSON.stringify(settings, null, 2) + "\n");
+        writeFileAtomic(CLAUDE_SETTINGS, `${JSON.stringify(settings, null, 2)}\n`);
         return removed;
     });
 }
@@ -330,7 +339,11 @@ function removeOwnedHooks(): number {
  * @returns 子路径是否等于或位于父路径内
  */
 function pathContains(parent: string, child: string): boolean {
-    return child === parent || child.startsWith(parent.endsWith(sep) ? parent : `${parent}${sep}`);
+    if (child === parent) {
+        return true;
+    }
+    const parentPrefix = parent.endsWith(sep) ? parent : `${parent}${sep}`;
+    return child.startsWith(parentPrefix);
 }
 
 /**
@@ -530,19 +543,21 @@ async function main(): Promise<void> {
         return;
     }
 
-    const preview = [
-        ...daemons.map((daemon) => uiText("uninstall.stopDaemon", {
-            label: daemon.label,
-            path: daemon.stateFile,
-        })),
-        ...targets,
-        ...(codexOwned
-            ? [uiText("uninstall.codexPlugin", {plugin: codexPluginId(codexIdentity)})]
-            : []),
-        ...(hookCount > 0
-            ? [uiText("uninstall.hooks", {count: String(hookCount)})]
-            : []),
-    ];
+    const preview = daemons.map((daemon) => uiText("uninstall.stopDaemon", {
+        label: daemon.label,
+        path: daemon.stateFile,
+    }));
+    preview.push(...targets);
+    if (codexOwned) {
+        preview.push(uiText("uninstall.codexPlugin", {
+            plugin: codexPluginId(codexIdentity),
+        }));
+    }
+    if (hookCount > 0) {
+        preview.push(uiText("uninstall.hooks", {
+            count: String(hookCount),
+        }));
+    }
     const interactive = !FORCE && Boolean(process.stdin.isTTY && process.stdout.isTTY);
     if (interactive) {
         intro(uiText("uninstall.title"));

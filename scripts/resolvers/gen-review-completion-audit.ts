@@ -1,13 +1,13 @@
 /**
- * @fileoverview 生成评审与发布共用的计划完成度审计文本。
+ * @fileoverview 生成评审与发布共用的计划完成度审计文本
  */
 
 import {genTodosPolicy} from "./gen-todos-policy.ts";
 
-// 区分评审与发布阶段的完成度审计模式。
+// 区分评审与发布阶段的完成度审计模式
 export type CompletionAuditMode = "ship" | "review";
 
-// 定义两个阶段共用的计划条目提取规则。
+// 定义两个阶段共用的计划条目提取规则
 const EXTRACTION_MATCHERS = `From the plan selected above, extract every item that describes work to be done. Look for:
 
 - **Checkbox items:** \`- [ ] ...\` or \`- [x] ...\`
@@ -28,7 +28,7 @@ never a relevance re-ranking. Reordering makes the same plan pass one run and bl
 If the plan has more, note: "Showing first 50 of N plan items." The overflow is NOT waived:
 the audit is incomplete, so report it as such rather than concluding all items are done.`;
 
-// 定义条目验证方式及其分派规则。
+// 定义条目验证方式及其分派规则
 const VERIFICATION_MODE = `### Verification Mode
 
 Before judging completion, classify HOW each item can be verified. The diff alone cannot prove every kind of work. Items outside the current repo or system are structurally invisible to \`git diff\`.
@@ -49,7 +49,7 @@ Before judging completion, classify HOW each item can be verified. The diff alon
 
 **Honesty rule.** Do NOT classify an item as DONE just because related code shipped. Code that *handles* a deliverable is not the deliverable. Shipping a markdown-extraction library is not the same as shipping the markdown file. When in doubt between DONE and UNVERIFIABLE, prefer UNVERIFIABLE — better to surface a confirmation prompt than silently miss a deliverable.`;
 
-// 定义根据分支差异判定完成状态的规则。
+// 定义根据分支差异判定完成状态的规则
 const CROSS_REFERENCE = `### Cross-Reference Against Diff
 
 Run \`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")\`.
@@ -78,7 +78,7 @@ For each extracted plan item, run the verification dispatch, then classify:
 **Be generous with CHANGED** — if the goal is met by different means, that counts as addressed.
 **Be honest with UNVERIFIABLE** — better to surface 5 items the user must manually confirm than silently classify them DONE.`;
 
-// 定义两个阶段共用的完成项分组规则。
+// 定义两个阶段共用的完成项分组规则
 const GROUPING = `Group items by the category assigned during extraction — a flat list buries
 the two categories most often silently skipped:
 
@@ -94,13 +94,15 @@ Emit a group only when it has items — an empty \`## Migration Items\` heading 
 finding ("migrations missing") when it actually means the plan named none.`;
 
 /**
- * 生成指定阶段的完成度审计输出格式
+ * 生成 Review 或 Ship 阶段的计划完成度审计输出格式
  *
- * @param mode 当前审计模式。
- * @returns 与消费阶段匹配的输出格式说明。
+ * 由 `review` 和 `ship` Skills 的完成度审计阶段间接消费
+ * @param mode 当前审计模式
+ * @returns 与消费阶段匹配的输出格式说明
  */
-const output = (mode: CompletionAuditMode): string => mode === "review"
-    ? `### Output
+function output(mode: CompletionAuditMode): string {
+    if (mode === "review") {
+        return `### Output
 
 Header names the source. Every item line carries its source tag: \`(plan)\` for items
 stated in plan.md, \`(fallback)\` for intent inferred from commits / TODOS.md / the PR
@@ -132,8 +134,9 @@ COMPLETION AUDIT — source: {plan <path> | fallback (commits/TODOS/PR)}
   [UNVERIFIABLE] (plan)  DNS-only on api.example.com — external system, manual check required
   ─────────────────────────────────
   COMPLETION: 5/9 DONE · 1 PARTIAL · 1 NOT DONE · 1 CHANGED · 2 UNVERIFIABLE
-\`\`\``
-    : `### Output
+\`\`\``;
+    }
+    return `### Output
 
 ${GROUPING}
 
@@ -161,8 +164,9 @@ COMPLETION AUDIT — plan: <path>
   ─────────────────────────────────
   COMPLETION: 5/9 DONE · 1 PARTIAL · 1 NOT DONE · 1 CHANGED · 2 UNVERIFIABLE
 \`\`\``;
+}
 
-// 定义评审阶段的意图来源与条目提取说明。
+// 定义评审阶段的意图来源与条目提取说明
 const REVIEW_HEAD = `## Plan Completion Audit
 
 Before judging code quality, confirm every actionable item in plan.md actually shipped. A
@@ -207,10 +211,10 @@ against, but the branch still carries intent. Read these three, in order:
      "update") are intent signals — extract the intent BEHIND the commit, not its
      literal words.
    - Skip the noise: "WIP", "tmp", "squash", "merge", "chore", "typo", "fixup".
-2. **TODOS.md** (repo root, if it exists): items related to this branch or dated recently.
+2. **Configured TODO artifact:** run \`bun \${PARAX_ROOT}/bin/parax-todos.ts check\`; when its JSON status is \`canonical\`, read the exact returned \`target\` and extract items related to this branch or dated recently.
 3. **PR description:** \`gh pr view --json body --jq .body 2>/dev/null || true\`
 
-**None of the three yields anything** (no commits on the branch, no TODOS.md, no PR — e.g. a
+**None of the three yields anything** (no commits on the branch, no configured TODO artifact, no PR — e.g. a
 worktree-only review): skip the audit entirely. Print "No intent sources — skipping completion
 audit." and emit nothing to the Verdict Gate.
 
@@ -221,7 +225,7 @@ For each item, note:
   commitment — they are lower confidence, and every place an item is reported below must
   carry this label.`;
 
-// 定义评审阶段的缺口调查、经验记录与范围检查接线。
+// 定义评审阶段的缺口调查、经验记录与范围检查接线
 const REVIEW_TAIL = `### Investigation Depth
 
 For each PARTIAL or NOT DONE item, investigate WHY:
@@ -292,7 +296,7 @@ Items: N DONE, M PARTIAL, K NOT DONE
 [If scope creep: list each out-of-scope change not in the plan]
 \`\`\``;
 
-// 定义评审阶段处理缺失项与不可验证项的门禁。
+// 定义评审阶段处理缺失项与不可验证项的门禁
 const REVIEW_GATE = `### Gate
 
 - **NOT DONE items** → these were planned but are missing. Carry each into the Verdict Gate
@@ -315,7 +319,7 @@ const REVIEW_GATE = `### Gate
   (3) explicitly accept blanket confirmation, with the warning that blanket confirmation is
   the exact failure mode the one-at-a-time rule exists to prevent.`;
 
-// 定义发布阶段的计划读取与条目提取说明。
+// 定义发布阶段的计划读取与条目提取说明
 const SHIP_HEAD = `**Use the frozen plan from the parent workflow.** The parent selected
 \`PLAN_PATH\` before Step 1 and passed that exact path in this prompt. Read only that file.
 Do not invoke \`parax-plan-locate.ts\`, scan for plans, or substitute a different path —
@@ -340,7 +344,7 @@ skipping completion audit."
 For each item, note the item text (verbatim or concise summary) and its category:
 CODE | TEST | MIGRATION | CONFIG | DOCS.`;
 
-// 定义发布阶段处理完成度结果的优先级与交互门禁。
+// 定义发布阶段处理完成度结果的优先级与交互门禁
 const SHIP_GATE = `### Gate Logic
 
 Evaluate in priority order:
@@ -378,7 +382,7 @@ Evaluate in priority order:
 /**
  * 生成发布阶段的计划验证执行说明，供 `ship` 技能的 Step 8.1 消费
  *
- * @returns 注入 `ship` 技能计划完成度审计阶段的验证文本。
+ * @returns 注入 `ship` 技能计划完成度审计阶段的验证文本
  */
 export function genShipPlanVerification(): string {
     return `### Step 8.1: Plan Verification Execution
@@ -406,12 +410,28 @@ evidence, distinct from the general test suite.
 /**
  * 生成计划完成度审计阶段文本，供 `review` 技能的完成度审计和 `ship` 技能的 Step 8 消费
  *
- * @param mode 选择评审阶段或发布阶段的审计分支。
- * @returns 由共用规则和对应阶段门禁组装的注入文本。
+ * @param mode 选择评审阶段或发布阶段的审计分支
+ * @returns 由共用规则和对应阶段门禁组装的注入文本
  */
 export function genCompletionAudit(mode: CompletionAuditMode): string {
-    const parts = mode === "review"
-        ? [REVIEW_HEAD, VERIFICATION_MODE, CROSS_REFERENCE, REVIEW_TAIL, output(mode), REVIEW_GATE]
-        : [SHIP_HEAD, VERIFICATION_MODE, CROSS_REFERENCE, output(mode), SHIP_GATE];
+    let parts: string[];
+    if (mode === "review") {
+        parts = [
+            REVIEW_HEAD,
+            VERIFICATION_MODE,
+            CROSS_REFERENCE,
+            REVIEW_TAIL,
+            output(mode),
+            REVIEW_GATE,
+        ];
+    } else {
+        parts = [
+            SHIP_HEAD,
+            VERIFICATION_MODE,
+            CROSS_REFERENCE,
+            output(mode),
+            SHIP_GATE,
+        ];
+    }
     return parts.join("\n\n");
 }

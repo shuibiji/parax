@@ -82,13 +82,14 @@ function probeCodegraphIndex(
             stale?: unknown;
             reason?: unknown;
         };
-        const indexState: CodegraphIndexState = parsed.available !== true
-            ? "missing"
-            : parsed.stale === true
-                ? "stale"
-                : parsed.stale === false
-                    ? "ready"
-                    : "unknown";
+        let indexState: CodegraphIndexState = "unknown";
+        if (parsed.available !== true) {
+            indexState = "missing";
+        } else if (parsed.stale === true) {
+            indexState = "stale";
+        } else if (parsed.stale === false) {
+            indexState = "ready";
+        }
         return {
             indexState,
             indexReason: typeof parsed.reason === "string" ? parsed.reason : "",
@@ -118,7 +119,7 @@ export function probeCodegraphSetup(
 }
 
 /**
- * 不执行外部 CLI 地检查 Codegraph 和当前项目索引
+ * 在不执行外部 CLI 的情况下检查 Codegraph 和当前项目索引
  * @param runtimeRoot ParaX 运行时根目录
  * @param projectRoot 当前项目根目录
  * @returns 不产生 Codegraph 遥测写入的安装状态

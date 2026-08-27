@@ -1,34 +1,94 @@
-# ParaX
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/parax-hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/readme/parax-hero-light.svg">
+  <img alt="ParaX — 用证据做计划，按合同实现，只发布已经通过验证的结果" src="assets/readme/parax-hero-light.svg" width="100%">
+</picture>
 
-[English](README.md) | **简体中文**
+<p align="center">
+  <strong>从第一条需求到最终发布，每一步都有证据可查的软件交付流程。</strong>
+</p>
 
-ParaX 把 AI 参与的软件开发变成一条看得见、接得上、验得过的交付流程。它可以把一个还不够清楚的需求整理成 Plan，在写代码前完成评审，按约定行为实现，在真实边界验证结果，最后通过门禁再发布。
+<p align="center">
+  <a href="#为什么使用-parax">为什么使用 ParaX</a> ·
+  <a href="#skills">Skills</a> ·
+  <a href="#安装">安装</a> ·
+  <a href="#升级">升级</a> ·
+  <a href="#卸载">卸载</a> ·
+  <a href="README.md">English</a>
+</p>
 
-需求、决定、测试结果和发布状态都会落到文件里，不必靠聊天记录维持记忆。
+ParaX 把 AI 参与的软件开发变成一条看得见、接得上、验得过的交付流程。需求、决定、实现、测试、QA 和发布状态都会留下可继续读取的产物，下一阶段不必靠聊天记录猜上一阶段到底做了什么。
 
-## 核心理念
+## 为什么使用 ParaX
 
-- **先看证据，再下结论。** 测试通过要有真实命令和退出状态，评审完成要有发现和决定，不能只靠一句肯定的总结。
-- **用产物交接，不用复述交接。** Plan、实现、Review、QA 和 Ship 都读取上一阶段留下的文件。
-- **真实执行决定结果。** 测试、Browser 操作、HTTP 请求和命令结果决定 PASS 或 FAIL，模型自评不算数。
-- **该由用户决定的事留给用户。** 范围、风险和不可逆操作需要用户拍板时，ParaX 会把问题说清楚再停下来。
-- **只做当前任务。** 选中的 Plan、当前 diff 和所有权检查共同限制改动范围。
+<table>
+<tr>
+<td width="50%" valign="top">
+<strong>需求不会随会话结束而消失</strong><br><br>
+选中的 Plan 会写清批准范围、关键决定、风险和验证方法。后面的工作直接读取 Plan，不从聊天历史里重新拼需求。
+</td>
+<td width="50%" valign="top">
+<strong>评审必须把问题处理完</strong><br><br>
+方向、工程和设计评审会把批准的修改与仍未解决的问题写回同一份计划记录，不用一句“已经看过”代替结果。
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<strong>真实执行决定结果</strong><br><br>
+测试、命令、HTTP 请求和 Browser 操作决定状态。模型说“看起来没问题”不能作为通过证据。
+</td>
+<td width="50%" valign="top">
+<strong>发布是一道门，不是一个动作</strong><br><br>
+Ship 会核对产物、测试、仓库状态、提交和远端结果，再判断这次交付是不是真的完成。
+</td>
+</tr>
+</table>
+
+> **一句“做完了”不算交接。** ParaX 使用明确的 Markdown、JSON、JSONL 和真实命令结果把工作交给下一阶段。
+
+运行原则很简单：
+
+- 先看证据，再下结论；
+- 用产物在阶段之间交接；
+- 真实执行决定 PASS 或 FAIL；
+- 范围、风险和不可逆操作仍由用户决定；
+- 所有改动都必须留在当前任务和已经核实的所有权边界内。
 
 完整理念见 [PARAX.md](PARAX.md)。
 
-## 工作流程
-
-常用的一条完整链路是：
+## 从需求到发布
 
 ```text
 /parax:plan → /parax:autoplan → /parax:plan-case → /parax:implement → /parax:review → /parax:qa → /parax:ship
 ```
 
-不必为了形式把所有阶段都跑一遍。`/parax:plan` 可以从一段模糊需求开始；几个 Plan 子评审和 `/parax:plan-case` 必须先有 Plan；Implement、Review、QA 和 Ship 也可以在满足各自门禁的前提下，直接处理当前请求或已有分支。
+这是一条常用路径，不是必须从头走到尾的仪式。`/parax:plan` 可以从一段模糊需求开始；几个 Plan 子评审和 `/parax:plan-case` 必须先有 Plan；Implement、Review、QA 和 Ship 也可以在满足各自门禁的前提下，直接处理当前请求或已有分支。
+
+| 阶段 | 留给下一阶段的结果 |
+|---|---|
+| Plan | 已批准的范围、决定、风险和验证方法 |
+| Plan 评审 | 写回当前 Plan 的发现与批准修改 |
+| CASE | 可执行的 Given/When/Then 行为合同 |
+| Implement | 按当前合同完成的代码与测试 |
+| Review | diff 发现、修复、决定和放行状态 |
+| QA | 真实执行证据和机器判定结果 |
+| Ship | 已核验的发布文件、提交、推送和 PR/MR 状态 |
 
 ## Skills
 
-所有命令都使用 `parax:` 命名空间。
+不知道从哪里开始时，可以先看这张表：
+
+| 现在要做什么 | 从这里开始 |
+|---|---|
+| 把模糊需求整理清楚 | `/parax:plan` |
+| 完整评审一份已有 Plan | `/parax:autoplan` |
+| 按 Plan 或直接请求实现 | `/parax:implement` |
+| 检查当前分支 | `/parax:review` |
+| 执行真实行为 | `/parax:qa` 或 `/parax:qa-only` |
+| 准备一次经过验证的仓库发布 | `/parax:ship` |
+
+<details>
+<summary><strong>查看全部 28 个 Skill</strong></summary>
 
 <!-- skills:zh:start -->
 ### 计划与规格
@@ -85,25 +145,24 @@ ParaX 把 AI 参与的软件开发变成一条看得见、接得上、验得过�
 | `/parax:parax-upgrade` | 保持原安装方式升级 ParaX |
 <!-- skills:zh:end -->
 
+</details>
+
 ### 宿主支持
 
-| 宿主 | 安装数量 | 说明 |
+| 宿主 | 安装数量 | 边界 |
 |---|---:|---|
 | Claude Code | 28 个 Skill | 通过 `parax@skills-dir` 安装完整集合 |
 | Codex | 24 个 Skill | 通过 `parax@parax-local` 安装；不包含 `codex`、`careful`、`freeze` 和 `unfreeze` |
 
-Codex 少的四个 Skill，要么需要从另一个宿主调用 Codex，要么依赖 Claude Code 的确认与文件编辑 Hook，而 Codex 目前不能提供同等约束。在 Codex 内运行的流程如果无法取得外部 Claude 评审，会完成一轮完整的单宿主评审，并明确标记跨模型评审不可用；不会再起一个本地 Codex 冒充第二种模型。
+Codex 少的四个 Skill，要么需要从另一个宿主调用 Codex，要么依赖 Claude Code 的确认与文件编辑 Hook，而 Codex 目前不能提供同等约束。在 Codex 无法取得外部 Claude 评审时，ParaX 会完成一轮完整的单宿主评审，并明确标记跨模型评审不可用；不会再起一个本地 Codex 冒充第二种模型。
 
 ## 安装
 
 ### 环境要求
 
-- Git
-- Bun 1.0 或更高版本
-- Node.js 与 npm/npx
-- Claude Code、Codex，或两者都安装
+`Git` · `Bun 1.0+` · `Node.js 与 npm/npx` · `Claude Code 和/或 Codex`
 
-下载软件包不会自动写入宿主目录：ParaX 没有 `postinstall`。只有明确运行 `parax setup` 才会开始安装，而且只安装你选择的宿主。
+> 下载软件包不会自动写入宿主目录。ParaX 没有 `postinstall`；只有明确运行 `parax setup` 才会开始安装，而且只安装你选择的宿主。
 
 ### 全局 npm
 
@@ -112,13 +171,14 @@ npm install --global parax-skills
 parax setup
 ```
 
-如果需要固定版本，不跟随 npm 的 latest 标签：
+需要固定版本时：
 
 ```bash
 npm install --global parax-skills@1.0.0
 ```
 
-### 一次性 npx
+<details>
+<summary><strong>改用一次性 npx</strong></summary>
 
 ```bash
 npx --yes parax-skills@latest setup
@@ -126,7 +186,10 @@ npx --yes parax-skills@latest setup
 
 Setup 会把 Runtime 和 Skills 复制到长期使用的宿主目录，所以以后清理 npx 缓存不会破坏已经完成的安装。
 
-### Git 源码
+</details>
+
+<details>
+<summary><strong>从 Git 源码安装</strong></summary>
 
 macOS 和 Linux：
 
@@ -146,7 +209,10 @@ cd parax
 
 Git 安装会从 Setup 记录的 checkout 升级，只接受工作树干净、已经核对过的 fast-forward。ParaX 不会 reset 或 clean 本地改动。
 
-### 跳过交互界面选择宿主
+</details>
+
+<details>
+<summary><strong>跳过交互界面选择宿主</strong></summary>
 
 ```bash
 parax setup --host claude --default --quiet
@@ -157,48 +223,59 @@ parax setup --host auto --default --quiet
 
 `claude` 和 `codex` 分别只安装一个宿主，`both` 安装两边，`auto` 只安装当前 `PATH` 中已经检测到的受支持宿主。
 
+</details>
+
 Claude Code 使用本地插件 `parax@skills-dir`；Codex 从 ParaX 管理的本地市场安装 `parax@parax-local`。这两项注册都由 Setup 完成，不需要再手工运行插件安装命令。安装后使用 `/parax:plan`、`/parax:review` 等命名空间命令，不使用裸 `/plan` 或旧版平铺的 `/parax-plan` Skill。
 
-## 升级
+### 路由配置放在哪里
 
-从命令行升级：
+第一次在交互会话中运行 Skill，而且还没有路由规则时，ParaX 会询问把自动路由放在哪一层：
+
+| 层级 | Claude Code | Codex | 适合什么情况 |
+|---|---|---|---|
+| 项目级 | `<仓库>/CLAUDE.md` | `<仓库>/AGENTS.md` | 规则跟着仓库共享；推荐使用 |
+| 全局 | `~/.claude/CLAUDE.md` | `$CODEX_HOME/AGENTS.md` | 希望这个宿主的所有项目都使用同一套路由 |
+
+项目级指令比全局指令更具体。每个宿主、每个项目的选择都会分开记录。
+
+```bash
+parax routing status --host claude
+parax routing install --host claude --scope project
+parax routing install --host claude --scope global
+```
+
+Codex 把 `--host claude` 换成 `--host codex`。拒绝项目级路由只会关闭当前项目的提示；全局拒绝才会关闭该宿主所有项目的提示：
+
+```bash
+parax routing decline --host claude --scope project
+parax routing reset --host claude --scope project
+parax routing decline --host claude --scope global
+```
+
+## 升级
 
 ```bash
 parax upgrade
 ```
 
-也可以在受支持的宿主会话中运行：
+在受支持的宿主会话中，可以运行 `/parax:parax-upgrade`。
 
-```text
-/parax:parax-upgrade
-```
-
-升级会沿用 Setup 记录的安装方式：
-
-- global npm 仍然使用 global npm；
-- npx 会用新软件包刷新已经落盘的 Runtime；
-- Git 继续使用原 checkout，并要求工作树干净、只做 fast-forward。
-
-修复宿主前会先备份已经安装的 Runtime。Repair 失败时，ParaX 会恢复旧 Runtime，以非零状态退出，不会把失败说成成功。Codex 升级还会保留插件原来的启用或禁用状态。
+升级会沿用 Setup 记录的安装方式：global npm 仍然使用 global npm，npx 会用新软件包刷新已经落盘的 Runtime，Git 继续使用原 checkout，并要求工作树干净、只做 fast-forward。修复宿主前会先备份已经安装的 Runtime；Repair 失败时恢复旧 Runtime，以非零状态退出，不会把失败说成成功。Codex 升级还会保留插件原来的启用或禁用状态。
 
 ## 卸载
-
-删除 ParaX 的宿主集成和确认归 ParaX 所有的 Runtime 文件：
 
 ```bash
 parax uninstall
 ```
 
-常用参数：
+| 参数 | 作用 |
+|---|---|
+| `--keep-state` | 保留配置和项目记录 |
+| `--force` | 供自动化使用，跳过交互确认 |
 
-```bash
-parax uninstall --keep-state
-parax uninstall --force
-```
+Uninstall 只删除能够证明归 ParaX 所有的位置和注册；外来的同名 Skill、marketplace 或 plugin 不会被动。
 
-`--keep-state` 保留配置和项目记录，`--force` 供自动化使用并跳过交互确认。Uninstall 只删除能够证明归 ParaX 所有的位置和注册；外来的同名 Skill、marketplace 或 plugin 不会被动。
-
-最后按安装方式删除软件包或源码目录：
+使用全局 npm 安装时，最后再删除软件包：
 
 ```bash
 npm uninstall --global parax-skills
@@ -206,7 +283,7 @@ npm uninstall --global parax-skills
 
 npx 模式没有长期安装的软件包需要删除。Git checkout 会保留，是否删除由你自己决定。
 
-## 维护与常见问题
+## 检查与修复
 
 ```bash
 parax doctor
@@ -214,9 +291,9 @@ parax setup --repair
 parax config
 ```
 
-- **找不到 Skill：** 先运行 `parax doctor`，确认所有权后再运行 `parax setup --repair`。
+- **找不到 Skill：** 先运行 Doctor，确认所有权后再运行 Repair。
 - **Codex 需要登录：** 运行 `codex login`；Setup 不读取也不复制凭据内容。
-- **Browser 无法启动：** 提供可用的 Chrome/Chromium，或让 Setup 安装 Playwright Chromium。需要指定程序时使用 `PARAX_BROWSER_EXECUTABLE_PATH`。
+- **Browser 无法启动：** 提供 Chrome/Chromium，或让 Setup 安装 Playwright Chromium。需要指定程序时使用 `PARAX_BROWSER_EXECUTABLE_PATH`。
 - **Git 升级被拒绝：** 提交或 stash ParaX checkout 中的改动，并确认当前分支有 upstream。
 - **已经存在同名的外来安装：** 请自行移动或删除那项注册。ParaX 不会覆盖它。
 
@@ -229,9 +306,8 @@ parax config
 | WSL2 | 尚未测试 |
 | 原生 Windows | 实验性支持，目前优先使用 WSL2 |
 
-## 项目链接
+## 项目
 
-- [运行理念](PARAX.md)
-- [版本记录](CHANGELOG.md)
+[运行理念](PARAX.md) · [版本记录](CHANGELOG.md)
 
 ParaX 借鉴了 [gstack](https://github.com/garrytan/gstack) 和 [Superpowers](https://github.com/obra/superpowers) 的部分思路，但与这两个项目都没有隶属或官方认可关系。

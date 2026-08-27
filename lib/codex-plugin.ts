@@ -204,11 +204,12 @@ export function listCodexMarketplaces(
         cwd,
         env,
     );
-    return Array.isArray(parsed.marketplaces)
-        ? parsed.marketplaces.filter((row): row is CodexMarketplaceRow => (
-            typeof row === "object" && row !== null && !Array.isArray(row)
-        ))
-        : [];
+    if (!Array.isArray(parsed.marketplaces)) {
+        return [];
+    }
+    return parsed.marketplaces.filter((row): row is CodexMarketplaceRow => (
+        typeof row === "object" && row !== null && !Array.isArray(row)
+    ));
 }
 
 /**
@@ -222,11 +223,12 @@ export function listInstalledCodexPlugins(
     env: NodeJS.ProcessEnv = process.env,
 ): CodexPluginRow[] {
     const parsed = requireCodexJson(["plugin", "list", "--json"], cwd, env);
-    return Array.isArray(parsed.installed)
-        ? parsed.installed.filter((row): row is CodexPluginRow => (
-            typeof row === "object" && row !== null && !Array.isArray(row)
-        ))
-        : [];
+    if (!Array.isArray(parsed.installed)) {
+        return [];
+    }
+    return parsed.installed.filter((row): row is CodexPluginRow => (
+        typeof row === "object" && row !== null && !Array.isArray(row)
+    ));
 }
 
 /**
@@ -386,11 +388,15 @@ export function setCodexPluginEnabled(
             throw new Error(`Codex config ${header} is missing enabled`);
         }
         const current = lines[enabledLine]!;
-        const match = current.match(/^(\s*enabled\s*=\s*)(?:true|false)([^\r\n]*)(\r?\n)?$/);
+        const match = current.match(
+            /^(\s*enabled\s*=\s*)(?:true|false)([^\r\n]*)(\r?\n)?$/,
+        );
         if (!match) {
             throw new Error(`Codex config ${header} has an invalid enabled value`);
         }
-        lines[enabledLine] = `${match[1]}${enabled ? "true" : "false"}${match[2]}${match[3] ?? ""}`;
+        lines[enabledLine] = (
+            `${match[1]}${enabled ? "true" : "false"}${match[2]}${match[3] ?? ""}`
+        );
         writeFileAtomic(configFile, lines.join(""));
     });
 }
@@ -411,7 +417,9 @@ export function syncCodexPlugin(
 ): CodexPluginSyncResult {
     const paths = codexPluginPaths(runtimeRoot, identity, env);
     const marketplaceRows = listCodexMarketplaces(cwd, env);
-    const sameNameMarketplace = marketplaceRows.find((row) => row.name === identity.marketplace);
+    const sameNameMarketplace = marketplaceRows.find(
+        (row) => row.name === identity.marketplace,
+    );
     if (sameNameMarketplace && !marketplaceMatches(sameNameMarketplace, paths, identity)) {
         throw new Error(
             `Codex marketplace ${identity.marketplace} already points outside ParaX: ${String(sameNameMarketplace.root)}`,
@@ -426,7 +434,9 @@ export function syncCodexPlugin(
     }
 
     const pluginId = codexPluginId(identity);
-    const prior = listInstalledCodexPlugins(cwd, env).find((row) => row.pluginId === pluginId);
+    const prior = listInstalledCodexPlugins(cwd, env).find(
+        (row) => row.pluginId === pluginId,
+    );
     if (prior && !pluginMatches(prior, paths, identity)) {
         throw new Error(`Codex plugin ${pluginId} is installed from a foreign source`);
     }
@@ -445,7 +455,9 @@ export function syncCodexPlugin(
         }
     }
 
-    const row = listInstalledCodexPlugins(cwd, env).find((entry) => entry.pluginId === pluginId);
+    const row = listInstalledCodexPlugins(cwd, env).find(
+        (entry) => entry.pluginId === pluginId,
+    );
     if (
         !row
         || !pluginMatches(row, paths, identity)

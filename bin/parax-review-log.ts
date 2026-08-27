@@ -3,11 +3,12 @@
  * @fileoverview 校验并读写项目评审记录
  */
 
-import {existsSync, readFileSync, readdirSync} from "node:fs";
-import {basename, join} from "node:path";
+import {existsSync,readFileSync,readdirSync} from "node:fs";
+import {basename,join,resolve} from "node:path";
 
-import {appendJsonl, expandTilde, readJsonl} from "../lib/jsonl-store.ts";
-import {deriveSlug, projectDir, sanitizeBranch} from "./parax-slug.ts";
+import {appendJsonl,readJsonl} from "../lib/jsonl-store.ts";
+import {collaborationPaths,resolveArtifactScope} from "../lib/project-settings.ts";
+import {deriveSlug,sanitizeBranch} from "./parax-slug.ts";
 
 /**
  * 读取经过清理的当前分支名
@@ -23,14 +24,39 @@ function safeBranch(): string {
 }
 
 /**
+ * 返回当前仓库根目录
+ * @returns 仓库根目录或当前目录
+ */
+function repositoryRoot(): string {
+    const result = Bun.spawnSync(["git","rev-parse","--show-toplevel"],{
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return result.exitCode === 0
+        ? resolve(result.stdout.toString().trim())
+        : resolve(process.cwd());
+}
+
+/**
+ * 返回项目评审记录目录
+ * @param slug 项目标识
+ * @returns 评审记录目录
+ */
+function reviewDir(slug: string): string {
+    const root = repositoryRoot();
+    const scope = resolveArtifactScope(root,slug);
+    return collaborationPaths(root,slug,scope).reviewDir;
+}
+
+/**
  * 返回当前分支的评审记录路径
  * @param slug 项目标识
  * @returns 评审记录路径
  */
 function reviewLogPath(slug: string): string {
-    const dir = projectDir(slug);
+    const dir = reviewDir(slug);
     const branch = safeBranch();
-    return `${dir}/${branch}-reviews.jsonl`;
+    return join(dir,`${branch}-reviews.jsonl`);
 }
 
 /**
@@ -84,8 +110,8 @@ function isPlanBound(record: unknown): boolean {
  * @returns 可供当前项目消费的评审记录
  */
 function projectReviewRecords(slug: string): unknown[] {
-    const current = expandTilde(reviewLogPath(slug));
-    const dir = expandTilde(projectDir(slug));
+    const current = reviewLogPath(slug);
+    const dir = reviewDir(slug);
     if (!existsSync(dir)) {
         return [];
     }

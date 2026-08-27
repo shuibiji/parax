@@ -46,8 +46,8 @@ describe("visual comparison mutation guards", () => {
 
     test("the high-severity test bites when high differences stop blocking", () => {
         const output = mutatedTest(
-            "analysis.matchScore >= 70 && !analysis.differences.some((item) => item.severity === \"high\")",
-            "analysis.matchScore >= 70",
+            "const hasBlockingDifference = analysis.differences.some(",
+            "const hasBlockingDifference = false && analysis.differences.some(",
         );
         expect(output).toContain("FAIL");
     });

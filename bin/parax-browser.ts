@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 解析浏览器命令并管理项目级浏览器守护进程。
+ * @fileoverview 解析浏览器命令并管理项目级浏览器守护进程
  */
 import {existsSync, readFileSync} from "node:fs";
 import {homedir} from "node:os";
@@ -29,24 +29,27 @@ import {
 } from "../lib/browser-state.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
-// 浏览器 CLI 支持的命令。
+// 浏览器 CLI 支持的命令
 export const BROWSER_COMMANDS = [
     ...BROWSER_REQUEST_COMMANDS,
-    "status", "restart", "stop", "daemon-run",
+    "status",
+    "restart",
+    "stop",
+    "daemon-run",
 ] as const;
 
-// 浏览器 CLI 命令类型。
+// 浏览器 CLI 命令类型
 export type BrowserCommand = (typeof BROWSER_COMMANDS)[number];
 
-// 浏览器启动选项。
-export type BrowserLaunchOptions = {
+// 浏览器启动选项
+export interface BrowserLaunchOptions {
     headless?: boolean;
     executablePath?: string;
     cdpEndpoint?: string;
     profileDir?: string;
-};
+}
 
-// 浏览器命令行解析结果。
+// 浏览器命令行解析结果
 export type ParsedBrowserArgv =
     | {
         ok: true;
@@ -58,23 +61,29 @@ export type ParsedBrowserArgv =
     }
     | {ok: false; error: string};
 
-// 用于快速校验命令名的集合。
+// 用于快速校验命令名的集合
 const COMMAND_SET = new Set<string>(BROWSER_COMMANDS);
-// 不携带值的命令行旗标。
+// 不携带值的命令行旗标
 const BOOLEAN_FLAGS = new Set(["--force", "--headed", "--full-page", "--clear"]);
-// 必须携带值的命令行旗标。
+// 必须携带值的命令行旗标
 const VALUE_FLAGS = new Set([
-    "--executable-path", "--cdp", "--profile", "--marker", "--widths", "--height", "--area",
+    "--executable-path",
+    "--cdp",
+    "--profile",
+    "--marker",
+    "--widths",
+    "--height",
+    "--area",
 ]);
-// 控制浏览器启动方式的旗标。
+// 控制浏览器启动方式的旗标
 const LAUNCH_FLAGS = new Set(["--headed", "--executable-path", "--cdp", "--profile"]);
 
 /**
  * 解析命令行中的整数字段
  *
- * @param value 待解析的文本。
- * @param field 用于报错的字段名。
- * @returns 解析后的整数。
+ * @param value 待解析的文本
+ * @param field 用于报错的字段名
+ * @returns 解析后的整数
  */
 function parseInteger(value: string, field: string): number {
     if (!/^-?\d+$/.test(value)) {
@@ -86,8 +95,8 @@ function parseInteger(value: string, field: string): number {
 /**
  * 将命令参数拆分为位置参数和旗标
  *
- * @param argv 待解析的命令参数。
- * @returns 位置参数与旗标映射。
+ * @param argv 待解析的命令参数
+ * @returns 位置参数与旗标映射
  */
 function parseTokens(argv: readonly string[]): {
     positionals: string[];
@@ -124,10 +133,10 @@ function parseTokens(argv: readonly string[]): {
 /**
  * 校验位置参数数量
  *
- * @param command 用于报错的命令名。
- * @param values 位置参数。
- * @param min 最少参数数目。
- * @param max 最多参数数目。
+ * @param command 用于报错的命令名
+ * @param values 位置参数
+ * @param min 最少参数数目
+ * @param max 最多参数数目
  */
 function requireCount(command: string, values: string[], min: number, max = min): void {
     if (values.length < min || values.length > max) {
@@ -139,12 +148,16 @@ function requireCount(command: string, values: string[], min: number, max = min)
 /**
  * 返回指定命令允许使用的旗标
  *
- * @param command 浏览器命令名。
- * @returns 允许的旗标集合。
+ * @param command 浏览器命令名
+ * @returns 允许的旗标集合
  */
 function allowedFlags(command: string): Set<string> {
     const allowed = new Set<string>();
-    if (BROWSER_REQUEST_COMMANDS.includes(command as never) || command === "restart" || command === "daemon-run") {
+    if (
+        BROWSER_REQUEST_COMMANDS.includes(command as never)
+        || command === "restart"
+        || command === "daemon-run"
+    ) {
         for (const flag of LAUNCH_FLAGS) {
             allowed.add(flag);
         }
@@ -174,8 +187,8 @@ function allowedFlags(command: string): Set<string> {
 /**
  * 从旗标构造浏览器启动选项
  *
- * @param flags 已解析的旗标。
- * @returns 有启动配置时返回选项，否则返回未定义。
+ * @param flags 已解析的旗标
+ * @returns 有启动配置时返回选项，否则返回未定义
  */
 function launchFrom(flags: Map<string, string | true>): BrowserLaunchOptions | undefined {
     const launch: BrowserLaunchOptions = {};
@@ -200,11 +213,11 @@ function launchFrom(flags: Map<string, string | true>): BrowserLaunchOptions | u
 /**
  * 根据命令参数构造浏览器请求
  *
- * @param command 浏览器命令名。
- * @param positionals 位置参数。
- * @param flags 已解析的旗标。
- * @param env 用于授权敏感值访问的环境变量。
- * @returns 校验后的浏览器请求。
+ * @param command 浏览器命令名
+ * @param positionals 位置参数
+ * @param flags 已解析的旗标
+ * @param env 用于授权敏感值访问的环境变量
+ * @returns 校验后的浏览器请求
  */
 function requestFrom(
     command: string,
@@ -314,7 +327,9 @@ function requestFrom(
             request.path = positionals[0];
             const widths = flags.get("--widths");
             if (typeof widths === "string") {
-                request.widths = widths.split(",").map((value) => parseInteger(value, "width"));
+                request.widths = widths.split(",").map(
+                    (value) => parseInteger(value, "width"),
+                );
             }
             const height = flags.get("--height");
             if (typeof height === "string") {
@@ -391,9 +406,9 @@ function requestFrom(
 /**
  * 解析浏览器 CLI 参数
  *
- * @param argv 命令参数。
- * @param env 用于授权敏感值访问的环境变量。
- * @returns 成功时返回命令数据，失败时返回错误信息。
+ * @param argv 命令参数
+ * @param env 用于授权敏感值访问的环境变量
+ * @returns 成功时返回命令数据，失败时返回错误信息
  */
 export function parseBrowserArgv(
     argv: readonly string[],
@@ -427,7 +442,9 @@ export function parseBrowserArgv(
         if (command === "daemon-run") {
             requireCount(command, parsed.positionals, 0);
             const marker = parsed.flags.get("--marker");
-            if (marker !== BROWSER_DAEMON_MARKER) {throw new Error("daemon-run requires the browser daemon marker");}
+            if (marker !== BROWSER_DAEMON_MARKER) {
+                throw new Error("daemon-run requires the browser daemon marker");
+            }
             return {ok: true, command, launch, marker};
         }
         return {
@@ -444,33 +461,43 @@ export function parseBrowserArgv(
 /**
  * 读取当前运行时的包版本
  *
- * @param runtimeRoot 运行时根目录。
- * @returns 包版本，无法读取时返回 unknown。
+ * @param runtimeRoot 运行时根目录
+ * @returns 包版本，无法读取时返回 unknown
  */
 function packageVersion(runtimeRoot: string): string {
     try {
-        const value = JSON.parse(readFileSync(join(runtimeRoot, "package.json"), "utf8")) as {version?: unknown};
+        const value = JSON.parse(
+            readFileSync(join(runtimeRoot, "package.json"), "utf8"),
+        ) as {version?: unknown};
         if (typeof value.version === "string" && value.version.trim()) {
             return value.version.trim();
         }
-    } catch {}
+    } catch {
+        // 包清单不可读时返回 unknown
+    }
     return "unknown";
 }
 
 /**
  * 获取当前仓库根目录
  *
- * @returns Git 仓库根目录，无法识别时返回当前目录。
+ * @returns Git 仓库根目录，无法识别时返回当前目录
  */
 function repositoryRoot(): string {
-    const result = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {stdout: "pipe", stderr: "pipe"});
-    return result.exitCode === 0 ? resolve(result.stdout.toString().trim()) : resolve(process.cwd());
+    const result = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    if (result.exitCode === 0) {
+        return resolve(result.stdout.toString().trim());
+    }
+    return resolve(process.cwd());
 }
 
 /**
  * 汇总浏览器守护进程所需的运行时上下文
  *
- * @returns 状态目录、项目标识、运行时信息和仓库目录。
+ * @returns 状态目录、项目标识、运行时信息和仓库目录
  */
 function runtimeContext(): {
     stateRoot: string;
@@ -492,9 +519,9 @@ function runtimeContext(): {
 /**
  * 构造启动浏览器守护进程时使用的环境变量
  *
- * @param context 当前运行时上下文。
- * @param launch 可选的浏览器启动配置。
- * @returns 守护进程环境变量。
+ * @param context 当前运行时上下文
+ * @param launch 可选的浏览器启动配置
+ * @returns 守护进程环境变量
  */
 function daemonEnv(
     context: ReturnType<typeof runtimeContext>,
@@ -545,8 +572,8 @@ function requireBrowserCapability(
 /**
  * 分派浏览器 CLI 命令并输出结果
  *
- * @param argv 命令参数。
- * @returns 命令完成后的空结果。
+ * @param argv 命令参数
+ * @returns 命令完成后的空结果
  */
 async function main(argv: readonly string[]): Promise<void> {
     const parsed = parseBrowserArgv(argv);
@@ -565,9 +592,12 @@ async function main(argv: readonly string[]): Promise<void> {
     if (parsed.command === "status") {
         const daemon = await browserDaemonStatus(common);
         const running = daemon.running === true;
-        const capability = running
-            ? {available: true, reason: "browser daemon is running"}
-            : browserCapability(context);
+        let capability: ReturnType<typeof probeBrowserCapability>;
+        if (running) {
+            capability = {available: true, reason: "browser daemon is running"};
+        } else {
+            capability = browserCapability(context);
+        }
         console.log(JSON.stringify({...daemon, ...capability}));
         return;
     }
@@ -622,8 +652,16 @@ async function main(argv: readonly string[]): Promise<void> {
             await stopBrowserDaemon(old, true);
         }
         requireBrowserCapability(context, parsed.launch);
-        const state = await ensureBrowserDaemon({...common, daemonEnv: daemonEnv(context, parsed.launch)});
-        console.log(JSON.stringify({ok: true, restarted: true, pid: state.pid, port: state.port}));
+        const state = await ensureBrowserDaemon({
+            ...common,
+            daemonEnv: daemonEnv(context, parsed.launch),
+        });
+        console.log(JSON.stringify({
+            ok: true,
+            restarted: true,
+            pid: state.pid,
+            port: state.port,
+        }));
         return;
     }
     const daemon = await browserDaemonStatus(common);
@@ -634,7 +672,10 @@ async function main(argv: readonly string[]): Promise<void> {
     if (!running) {
         requireBrowserCapability(context, parsed.launch);
     }
-    const state = await ensureBrowserDaemon({...common, daemonEnv: daemonEnv(context, parsed.launch)});
+    const state = await ensureBrowserDaemon({
+        ...common,
+        daemonEnv: daemonEnv(context, parsed.launch),
+    });
     const result = await sendBrowserCommand(state, parsed.request!);
     console.log(JSON.stringify({ok: true, command: parsed.command, result}));
 }

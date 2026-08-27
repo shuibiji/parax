@@ -1,11 +1,13 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 管理设计运行、产物、审计与设计看板守护进程。
+ * @fileoverview 管理设计运行、产物、审计与设计看板守护进程
  */
 import {randomBytes} from "node:crypto";
-import {readFileSync} from "node:fs";
+import {existsSync, readFileSync} from "node:fs";
 import {homedir} from "node:os";
-import {join} from "node:path";
+import {join, resolve} from "node:path";
+
+import {collaborationPaths, resolveArtifactScope} from "../lib/project-settings.ts";
 
 import {deriveSlug} from "./parax-slug.ts";
 import {
@@ -57,12 +59,20 @@ import {
 } from "../lib/design-taste.ts";
 import {writeFileAtomic} from "../lib/file-transaction.ts";
 
-// 设计 CLI 支持的子命令。
+// 设计 CLI 支持的子命令
 export const DESIGN_SUBCOMMANDS = [
-    "run", "image", "board", "system", "finalized", "audit", "taste", "daemon", "daemon-run",
+    "run",
+    "image",
+    "board",
+    "system",
+    "finalized",
+    "audit",
+    "taste",
+    "daemon",
+    "daemon-run",
 ] as const;
 
-// 已解析的设计 CLI 参数。
+// 已解析的设计 CLI 参数
 type DesignArgs =
     | {cmd: "run"; action: "create" | "approve" | "list" | "show"}
     | {cmd: "image"; action: "import"}
@@ -74,26 +84,31 @@ type DesignArgs =
     | {cmd: "daemon"; action: "status" | "stop"; force: boolean}
     | {cmd: "daemon-run"; stateFile: string; runtimeVersion: string};
 
-// 设计 CLI 参数解析结果。
-export type DesignArgvResult = {ok: true; value: DesignArgs} | {ok: false; error: string};
+// 设计 CLI 参数解析结果
+export type DesignArgvResult =
+    | {ok: true; value: DesignArgs}
+    | {ok: false; error: string};
 
 /**
  * 读取指定旗标后的值
  *
- * @param argv 命令参数。
- * @param name 旗标名。
- * @returns 旗标值，不存在时返回空字符串。
+ * @param argv 命令参数
+ * @param name 旗标名
+ * @returns 旗标值，不存在时返回空字符串
  */
 function flag(argv: readonly string[], name: string): string {
     const index = argv.indexOf(name);
-    return index >= 0 ? argv[index + 1] ?? "" : "";
+    if (index < 0) {
+        return "";
+    }
+    return argv[index + 1] ?? "";
 }
 
 /**
  * 解析设计 CLI 参数
  *
- * @param argv 命令参数。
- * @returns 成功时返回结构化参数，失败时返回错误信息。
+ * @param argv 命令参数
+ * @returns 成功时返回结构化参数，失败时返回错误信息
  */
 export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
     const cmd = argv[0] ?? "";
@@ -102,7 +117,12 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
     }
     if (cmd === "run") {
         const action = argv[1] ?? "";
-        if (action !== "create" && action !== "approve" && action !== "list" && action !== "show") {
+        if (
+            action !== "create"
+            && action !== "approve"
+            && action !== "list"
+            && action !== "show"
+        ) {
             return {ok: false, error: "run requires create, approve, list, or show"};
         }
         return {ok: true, value: {cmd, action}};
@@ -129,14 +149,25 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
     }
     if (cmd === "finalized") {
         const action = argv[1] ?? "";
-        if (action !== "write" && action !== "read" && action !== "dependencies" && action !== "list") {
+        if (
+            action !== "write"
+            && action !== "read"
+            && action !== "dependencies"
+            && action !== "list"
+        ) {
             return {ok: false, error: "finalized requires write, read, dependencies, or list"};
         }
         return {ok: true, value: {cmd, action}};
     }
     if (cmd === "audit") {
         const action = argv[1] ?? "";
-        if (action !== "create" && action !== "add-screenshot" && action !== "finalize" && action !== "read" && action !== "list") {
+        if (
+            action !== "create"
+            && action !== "add-screenshot"
+            && action !== "finalize"
+            && action !== "read"
+            && action !== "list"
+        ) {
             return {ok: false, error: "audit requires create, add-screenshot, finalize, read, or list"};
         }
         return {ok: true, value: {cmd, action}};
@@ -165,7 +196,7 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
 /**
  * 返回设计状态根目录
  *
- * @returns 设计状态根目录。
+ * @returns 设计状态根目录
  */
 function stateRoot(): string {
     return process.env["PARAX_STATE_ROOT"]?.trim() || join(homedir(), ".parax");
@@ -174,7 +205,7 @@ function stateRoot(): string {
 /**
  * 读取当前 ParaX 运行时版本
  *
- * @returns 运行时版本，无法读取时返回 unknown。
+ * @returns 运行时版本，无法读取时返回 unknown
  */
 function runtimeVersion(): string {
     try {
@@ -187,17 +218,47 @@ function runtimeVersion(): string {
 /**
  * 返回当前项目标识
  *
- * @returns 环境中指定或自动推导的项目标识。
+ * @returns 环境中指定或自动推导的项目标识
  */
 function slug(): string {
     return process.env["SLUG"]?.trim() || deriveSlug();
 }
 
 /**
+ * 返回当前仓库根目录
+ * @returns 仓库根目录或当前目录
+ */
+function repositoryRoot(): string {
+    const result = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    if (result.exitCode === 0) {
+        return resolve(result.stdout.toString().trim());
+    }
+    return resolve(process.cwd());
+}
+
+/**
+ * 返回当前设计系统产物路径
+ * @returns 显式目标或当前范围的设计系统路径
+ */
+function designSystemTarget(): string {
+    const explicit = optionalEnv("DESIGN_SYSTEM_TARGET");
+    if (explicit) {
+        return explicit;
+    }
+    const root = repositoryRoot();
+    const projectSlug = slug();
+    const scope = resolveArtifactScope(root, projectSlug);
+    return collaborationPaths(root, projectSlug, scope).designSystem;
+}
+
+/**
  * 读取必需的环境变量
  *
- * @param name 环境变量名。
- * @returns 去除首尾空白后的值。
+ * @param name 环境变量名
+ * @returns 去除首尾空白后的值
  */
 function requiredEnv(name: string): string {
     const value = process.env[name]?.trim() ?? "";
@@ -210,8 +271,8 @@ function requiredEnv(name: string): string {
 /**
  * 读取可选的环境变量
  *
- * @param name 环境变量名。
- * @returns 非空值，未设置时返回 null。
+ * @param name 环境变量名
+ * @returns 非空值，未设置时返回 null
  */
 function optionalEnv(name: string): string | null {
     const value = process.env[name]?.trim() ?? "";
@@ -221,7 +282,7 @@ function optionalEnv(name: string): string | null {
 /**
  * 读取并规范化必需的设计品味证据
  *
- * @returns 规范化后的设计品味证据。
+ * @returns 规范化后的设计品味证据
  */
 function requiredTasteEvidence(): DesignTasteEvidence {
     const raw = requiredEnv("DESIGN_TASTE_EVIDENCE");
@@ -237,8 +298,8 @@ function requiredTasteEvidence(): DesignTasteEvidence {
 /**
  * 读取必需的正整数环境变量
  *
- * @param name 环境变量名。
- * @returns 解析后的正整数。
+ * @param name 环境变量名
+ * @returns 解析后的正整数
  */
 function requiredIntegerEnv(name: string): number {
     const value = requiredEnv(name);
@@ -255,7 +316,7 @@ function requiredIntegerEnv(name: string): number {
 /**
  * 获取设计看板能力令牌
  *
- * @returns 已提供或随机生成的能力令牌。
+ * @returns 已提供或随机生成的能力令牌
  */
 function capabilityToken(): string {
     const supplied = process.env["DESIGN_CAPABILITY_TOKEN"]?.trim() ?? "";
@@ -265,10 +326,81 @@ function capabilityToken(): string {
     return supplied || randomBytes(24).toString("base64url");
 }
 
+// 已持久化的设计看板渲染身份
+interface StoredDesignBoardRender {
+    version: 1;
+    html: string;
+    runId: string;
+    revision: number;
+    title: string;
+    capabilityToken: string;
+    variants: Array<{
+        label: string;
+        imagePath: string;
+        mimeType: "image/png" | "image/jpeg" | "image/webp";
+    }>;
+}
+
+/**
+ * 读取并校验设计看板渲染身份
+ * @param path 看板身份文件
+ * @returns 已有渲染身份；文件不存在时返回 null
+ */
+function readStoredBoardRender(path: string): StoredDesignBoardRender | null {
+    if (!existsSync(path)) {
+        return null;
+    }
+    let value: unknown;
+    try {
+        value = JSON.parse(readFileSync(path, "utf8"));
+    } catch {
+        throw new Error("design board identity conflict: invalid render metadata");
+    }
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new Error("design board identity conflict: invalid render metadata");
+    }
+    const record = value as Partial<StoredDesignBoardRender>;
+    if (
+        record.version !== 1
+        || typeof record.html !== "string"
+        || typeof record.runId !== "string"
+        || !Number.isInteger(record.revision)
+        || typeof record.title !== "string"
+        || typeof record.capabilityToken !== "string"
+        || !Array.isArray(record.variants)
+        || !record.variants.every((variant) =>
+            typeof variant === "object"
+            && variant !== null
+            && typeof variant.label === "string"
+            && typeof variant.imagePath === "string"
+            && (variant.mimeType === "image/png"
+                || variant.mimeType === "image/jpeg"
+                || variant.mimeType === "image/webp"))
+    ) {
+        throw new Error("design board identity conflict: invalid render metadata");
+    }
+    return record as StoredDesignBoardRender;
+}
+
+/**
+ * 生成看板内容的稳定身份
+ * @param value 看板运行标题和变体
+ * @returns 稳定身份字符串
+ */
+function boardRenderIdentity(
+    value: Pick<StoredDesignBoardRender, "runId" | "title" | "variants">,
+): string {
+    return JSON.stringify({
+        runId: value.runId,
+        title: value.title,
+        variants: value.variants,
+    });
+}
+
 /**
  * 确保当前项目的设计守护进程正在运行
  *
- * @returns 设计守护进程连接信息。
+ * @returns 设计守护进程连接信息
  */
 async function daemonForProject() {
     return ensureDesignDaemon({
@@ -282,8 +414,8 @@ async function daemonForProject() {
 /**
  * 分派设计 CLI 子命令
  *
- * @param argv 命令参数。
- * @returns 进程退出码。
+ * @param argv 命令参数
+ * @returns 进程退出码
  */
 async function dispatch(argv: readonly string[]): Promise<number> {
     const parsed = parseDesignArgv(argv);
@@ -317,9 +449,22 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         const kindValue = optionalEnv("DESIGN_KIND");
         const inputTypeValue = optionalEnv("DESIGN_INPUT_TYPE");
         const inputValue = optionalEnv("DESIGN_INPUT_VALUE");
-        const backwardPlan = plan !== null && kindValue === null && inputTypeValue === null && inputValue === null;
-        if (!backwardPlan && (kindValue === null || inputTypeValue === null || inputValue === null)) {
-            throw new Error("DESIGN_KIND, DESIGN_INPUT_TYPE, and DESIGN_INPUT_VALUE are required for a standalone run");
+        const backwardPlan = plan !== null
+            && kindValue === null
+            && inputTypeValue === null
+            && inputValue === null;
+        if (
+            !backwardPlan
+            && (
+                kindValue === null
+                || inputTypeValue === null
+                || inputValue === null
+            )
+        ) {
+            throw new Error([
+                "DESIGN_KIND, DESIGN_INPUT_TYPE, and DESIGN_INPUT_VALUE",
+                "are required for a standalone run",
+            ].join(" "));
         }
         if (kindValue !== null && !DESIGN_RUN_KINDS.includes(kindValue as DesignRunKind)) {
             throw new Error(`DESIGN_KIND must be ${DESIGN_RUN_KINDS.join(" | ")}`);
@@ -343,9 +488,12 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 0;
     }
     if (args.cmd === "system") {
-        const target = optionalEnv("DESIGN_SYSTEM_TARGET") ?? join(process.cwd(), "DESIGN.md");
+        const target = designSystemTarget();
         if (args.action === "check") {
-            process.stdout.write(`${JSON.stringify(inspectDesignSystem(target))}\n`);
+            process.stdout.write(`${JSON.stringify({
+                ...inspectDesignSystem(target),
+                target,
+            })}\n`);
             return 0;
         }
         const staged = requiredEnv("DESIGN_SYSTEM_STAGED");
@@ -362,7 +510,8 @@ async function dispatch(argv: readonly string[]): Promise<number> {
     }
     if (args.cmd === "finalized") {
         if (args.action === "list") {
-            process.stdout.write(`${JSON.stringify({finalized: listFinalizedDesigns(stateRoot(), slug())})}\n`);
+            const finalized = listFinalizedDesigns(stateRoot(), slug());
+            process.stdout.write(`${JSON.stringify({finalized})}\n`);
             return 0;
         }
         const runDir = requiredEnv("DESIGN_RUN_DIR");
@@ -397,7 +546,8 @@ async function dispatch(argv: readonly string[]): Promise<number> {
     }
     if (args.cmd === "audit") {
         if (args.action === "list") {
-            process.stdout.write(`${JSON.stringify({audits: listFinalizedDesignAudits(stateRoot(), slug())})}\n`);
+            const audits = listFinalizedDesignAudits(stateRoot(), slug());
+            process.stdout.write(`${JSON.stringify({audits})}\n`);
             return 0;
         }
         if (args.action === "create") {
@@ -471,29 +621,83 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         const runDir = requiredEnv("DESIGN_RUN_DIR");
         const session = readDesignSession(runDir);
         const requestedRevision = process.env["DESIGN_REVISION"]?.trim();
+        const title = process.env["DESIGN_TITLE"]?.trim() || `Design review: ${session.screen}`;
+        const html = join(runDir, "design-board.html");
+        const metadataPath = join(runDir, "design-board.json");
+        const variants = session.variants.map((variant) => ({
+            label: variant.label,
+            imagePath: variant.path,
+            mimeType: variant.mimeType,
+        }));
+        const identity = boardRenderIdentity({
+            runId: session.runId,
+            title,
+            variants,
+        });
+        const existing = readStoredBoardRender(metadataPath);
+        if (existing && existing.runId !== session.runId) {
+            throw new Error("design board identity conflict: run mismatch");
+        }
+        if (
+            existing
+            && boardRenderIdentity(existing) === identity
+            && (!requestedRevision || Number(requestedRevision) === existing.revision)
+        ) {
+            if (!existsSync(existing.html)) {
+                writeFileAtomic(existing.html, generateDesignBoardHtml({
+                    title: existing.title,
+                    runId: existing.runId,
+                    revision: existing.revision,
+                    capabilityToken: existing.capabilityToken,
+                    variants: existing.variants,
+                }));
+            }
+            transitionDesignRun(runDir, "board_ready", {
+                revision: existing.revision,
+            });
+            process.stdout.write(`${JSON.stringify({
+                html: existing.html,
+                runId: existing.runId,
+                revision: existing.revision,
+                labels: existing.variants.map((variant) => variant.label),
+                capabilityToken: existing.capabilityToken,
+            })}\n`);
+            return 0;
+        }
+        if (existing && requestedRevision && Number(requestedRevision) === existing.revision) {
+            throw new Error("design board identity conflict: revision already exists");
+        }
+        if (session.status === "approved" || session.status === "review_complete") {
+            throw new Error("design board identity conflict: approved run cannot change");
+        }
         const revision = requestedRevision ? Number(requestedRevision) : session.revision + 1;
         if (!Number.isInteger(revision) || revision <= session.revision) {
             throw new Error("DESIGN_REVISION must be an integer newer than the current run revision");
         }
         const token = capabilityToken();
-        const html = join(runDir, "design-board.html");
         writeFileAtomic(html, generateDesignBoardHtml({
-            title: process.env["DESIGN_TITLE"]?.trim() || `Design review: ${session.screen}`,
+            title,
             runId: session.runId,
             revision,
             capabilityToken: token,
-            variants: session.variants.map((variant) => ({
-                label: variant.label,
-                imagePath: variant.path,
-                mimeType: variant.mimeType,
-            })),
+            variants,
         }));
+        const stored: StoredDesignBoardRender = {
+            version: 1,
+            html,
+            runId: session.runId,
+            revision,
+            title,
+            capabilityToken: token,
+            variants,
+        };
+        writeFileAtomic(metadataPath, `${JSON.stringify(stored, null, 2)}\n`);
         transitionDesignRun(runDir, "board_ready", {revision});
         process.stdout.write(`${JSON.stringify({
             html,
             runId: session.runId,
             revision,
-            labels: session.variants.map((variant) => variant.label),
+            labels: variants.map((variant) => variant.label),
             capabilityToken: token,
         })}\n`);
         return 0;
@@ -553,9 +757,10 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             .map((value) => value.trim())
             .filter(Boolean);
         if (!html || !runId || !Number.isInteger(revision) || labels.length === 0) {
-            process.stderr.write(
-                "parax-design: board publish requires DESIGN_HTML, DESIGN_RUN_ID, DESIGN_REVISION, and DESIGN_LABELS\n",
-            );
+            process.stderr.write([
+                "parax-design: board publish requires DESIGN_HTML,",
+                "DESIGN_RUN_ID, DESIGN_REVISION, and DESIGN_LABELS\n",
+            ].join(" "));
             return 2;
         }
         const daemon = await daemonForProject();
@@ -568,7 +773,11 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             title: process.env["DESIGN_TITLE"]?.trim() || undefined,
             capabilityToken: process.env["DESIGN_CAPABILITY_TOKEN"]?.trim() || undefined,
         });
-        process.stdout.write(`${JSON.stringify({...board, daemonPid: daemon.pid, daemonPort: daemon.port})}\n`);
+        process.stdout.write(`${JSON.stringify({
+            ...board,
+            daemonPid: daemon.pid,
+            daemonPort: daemon.port,
+        })}\n`);
         return 0;
     }
     const paths = designDaemonPaths(stateRoot(), slug());
@@ -586,8 +795,12 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         throw new Error("unreachable design command");
     }
     if (!state) {
-        process.stdout.write('{"running":false}\n');
-        return args.action === "status" ? 0 : 1;
+        if (args.action === "status") {
+            process.stdout.write('{"running":false}\n');
+        } else {
+            process.stdout.write('{"stopped":false,"running":false}\n');
+        }
+        return 0;
     }
     const daemon = {
         port: state.port,

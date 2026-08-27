@@ -2,6 +2,7 @@
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
+    mkdirSync,
     mkdtempSync,
     readFileSync,
     readdirSync,
@@ -96,15 +97,40 @@ describe("design run artifacts", () => {
             createdAt: "2026-08-22T12:34:56.000Z",
             updatedAt: "2026-08-22T12:34:56.000Z",
         });
-        expect(() => createDesignRun({
+        const repeated = createDesignRun({
             stateRoot: root,
             slug: "owner-repo",
             screen: "Account Settings",
             branch: "feature/design",
             plan: "tester-main-plan-20260822-000000.md",
             runId: "run-a",
-            now: new Date("2026-08-22T12:34:56.000Z"),
-        })).toThrow(/already exists|EEXIST/i);
+            now: new Date("2026-08-22T13:34:56.000Z"),
+        });
+        expect(repeated).toEqual(first);
+        expect(() => createDesignRun({
+            stateRoot: root,
+            slug: "owner-repo",
+            screen: "Different Screen",
+            branch: "feature/design",
+            plan: "tester-main-plan-20260822-000000.md",
+            runId: "run-a",
+        })).toThrow(/identity conflict/i);
+    });
+
+    test("resumes an empty interrupted run directory by explicit identity",() => {
+        const root = stateRoot();
+        const runDir = join(root,"projects/owner-repo/designs/dashboard-20260822-123456-run-resume");
+        mkdirSync(runDir,{recursive: true});
+        const created = createDesignRun({
+            stateRoot: root,
+            slug: "owner-repo",
+            screen: "Dashboard",
+            branch: "main",
+            runId: "run-resume",
+            now: new Date("2026-08-22T13:00:00.000Z"),
+        });
+        expect(created.runDir).toBe(runDir);
+        expect(readDesignSession(runDir)).toEqual(created.session);
     });
 
     test("imports only the exact saved path and preserves the verified media extension", () => {
@@ -229,5 +255,77 @@ describe("design run artifacts", () => {
             "variant-B.png",
         ]);
         expect(readdirSync(runDir).some((name) => name.includes(".tmp"))).toBe(false);
+    });
+
+    test("reuses a completed design lifecycle and rejects identity conflicts", () => {
+        const root = stateRoot();
+        const {runDir} = createDesignRun({
+            stateRoot: root,
+            slug: "owner-repo",
+            screen: "Dashboard",
+            branch: "main",
+            runId: "run-repeat",
+            now: new Date("2026-08-22T12:34:56.000Z"),
+        });
+        const image = join(root, "approved.png");
+        writeFileSync(image, TINY_PNG);
+        const inspection = {status: "pass" as const, issues: ""};
+        const variant = importGeneratedImage({runDir, label: "A", savedPath: image, inspection});
+        transitionDesignRun(runDir, "board_ready", {revision: 1});
+        const pending = {
+            runId: "run-repeat",
+            revision: 1,
+            action: "regenerate" as const,
+            preferred: "A",
+            ratings: {A: 4},
+            comments: {A: "Keep the hierarchy"},
+            overall: "Try a denser version",
+        };
+        const feedback = {
+            runId: "run-repeat",
+            revision: 2,
+            action: "submit" as const,
+            preferred: "A",
+            ratings: {A: 5},
+            comments: {},
+            overall: "Use A",
+        };
+        const approval = {
+            runId: "run-repeat",
+            revision: 2,
+            screen: "Dashboard",
+            imagePath: variant.path,
+            direction: "Use A",
+            branch: "main",
+            plan: null,
+            approvedAt: "2026-08-22T13:00:00.000Z",
+        };
+        writeDesignFeedbackPending(runDir, pending);
+        writeDesignFeedback(runDir, feedback);
+        writeDesignApproval(runDir, approval);
+
+        const paths = ["session.json", "variant-A.png", "feedback-pending.json", "feedback.json", "approved.json"]
+            .map((name) => join(runDir, name));
+        const before = new Map(paths.map((path) => [path, readFileSync(path)]));
+        expect(importGeneratedImage({runDir, label: "A", savedPath: image, inspection})).toEqual(variant);
+        expect(transitionDesignRun(runDir, "board_ready", {revision: 2})).toMatchObject({
+            status: "approved",
+            revision: 2,
+        });
+        writeDesignFeedbackPending(runDir, pending);
+        writeDesignFeedback(runDir, feedback);
+        writeDesignApproval(runDir, {...approval, approvedAt: "2026-08-22T14:00:00.000Z"});
+        for (const path of paths) {
+            expect(readFileSync(path)).toEqual(before.get(path)!);
+        }
+
+        expect(() => writeDesignFeedback(runDir, {...feedback, overall: "Changed"})).toThrow(/conflict/i);
+        expect(() => writeDesignApproval(runDir, {...approval, direction: "Changed"})).toThrow(/conflict/i);
+        expect(() => importGeneratedImage({
+            runDir,
+            label: "A",
+            savedPath: image,
+            inspection: {status: "fail", issues: "Changed"},
+        })).toThrow(/conflict|approved/i);
     });
 });

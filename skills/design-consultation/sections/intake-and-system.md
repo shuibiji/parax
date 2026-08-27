@@ -6,9 +6,9 @@ theme configuration, assets, frontend package metadata, accessibility convention
 codegraph before broad file reads. For Plan mode, read the complete frozen Plan and its Design sections
 through the production Plan artifact commands.
 
-Run `parax-design.ts system check` against root `DESIGN.md`. If root and Plan proposals both exist,
-resolve them through the shared conflict policy before drafting. Never merge conflicting values by
-accident.
+Run `parax-design.ts system check`. Its JSON includes the resolved `target`; read that exact file only
+when the status is `canonical`. If the configured system and Plan proposals both exist, resolve them
+through the shared conflict policy before drafting. Never merge conflicting values by accident.
 
 Read the programmatically decayed taste view:
 

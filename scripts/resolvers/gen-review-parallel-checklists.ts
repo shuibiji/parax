@@ -1,41 +1,70 @@
 /**
- * @fileoverview 生成清单选择与并行审查阶段的注入文本。
+ * @fileoverview 生成清单选择与并行审查阶段的注入文本
  */
 
-// 描述单个领域清单在编写与评审阶段的选择条件。
-type ChecklistRule = {
-  // 对应 references 目录中的文件名。
-  name: string;
-  // 评审派发时展示的清单名称。
-  display: string;
-  // 编写阶段根据计划文件清单判断的适用条件。
-  write: string;
-  // 评审阶段根据范围信号判断的派发条件。
-  review: string;
-};
+/**
+ * 单个领域清单在编写与评审阶段的选择条件
+ */
+interface ChecklistRule {
+    // 对应 references 目录中的文件名
+    name: string;
+    // 评审派发时展示的清单名称
+    display: string;
+    // 编写阶段根据计划文件清单判断的适用条件
+    write: string;
+    // 评审阶段根据范围信号判断的派发条件
+    review: string;
+}
 
-// 统一维护编写与评审阶段的清单选择规则。
+// 统一维护编写与评审阶段的清单选择规则
 const CHECKLIST_SELECTION: ChecklistRule[] = [
-  {name: "testing", display: "Testing", write: "always", review: "always"},
-  {name: "maintainability", display: "Maintainability", write: "always", review: "always"},
-  {name: "engineering", display: "Engineering", write: "always", review: "always"},
-  {name: "correctness", display: "Correctness", write: "the plan touches backend code or an API", review: "SCOPE_BACKEND=true OR SCOPE_API=true"},
-  {name: "security", display: "Security", write: "the plan touches auth, frontend, or a backend change expected to exceed 100 lines", review: "SCOPE_AUTH=true OR SCOPE_FRONTEND=true OR (SCOPE_BACKEND=true AND diffLines > 100)"},
-  {name: "performance", display: "Performance", write: "the plan touches backend or frontend", review: "SCOPE_BACKEND=true OR SCOPE_FRONTEND=true"},
-  {name: "data-migration", display: "Data Migration", write: "the plan touches the database", review: "SCOPE_MIGRATIONS=true"},
-  {name: "api-contract", display: "API Contract", write: "the plan touches an API / public interface", review: "SCOPE_API=true"},
+    {name: "testing", display: "Testing", write: "always", review: "always"},
+    {name: "maintainability", display: "Maintainability", write: "always", review: "always"},
+    {name: "engineering", display: "Engineering", write: "always", review: "always"},
+    {
+        name: "correctness",
+        display: "Correctness",
+        write: "the plan touches backend code or an API",
+        review: "SCOPE_BACKEND=true OR SCOPE_API=true",
+    },
+    {
+        name: "security",
+        display: "Security",
+        write: "the plan touches auth, frontend, or a backend change expected to exceed 100 lines",
+        review: "SCOPE_AUTH=true OR SCOPE_FRONTEND=true OR (SCOPE_BACKEND=true AND diffLines > 100)",
+    },
+    {
+        name: "performance",
+        display: "Performance",
+        write: "the plan touches backend or frontend",
+        review: "SCOPE_BACKEND=true OR SCOPE_FRONTEND=true",
+    },
+    {
+        name: "data-migration",
+        display: "Data Migration",
+        write: "the plan touches the database",
+        review: "SCOPE_MIGRATIONS=true",
+    },
+    {
+        name: "api-contract",
+        display: "API Contract",
+        write: "the plan touches an API / public interface",
+        review: "SCOPE_API=true",
+    },
 ];
 
 /**
  * 生成编写阶段的清单选择表，供 `checklists` 技能的选择阶段消费
  *
- * @returns 注入 `checklists` 技能的清单选择规则文本。
+ * @returns 注入 `checklists` 技能的清单选择规则文本
  */
 export function genChecklistSelection(): string {
-  const rows = CHECKLIST_SELECTION
-    .map((r) => `| \`references/${r.name}.md\` | ${r.write} | ${r.review} |`)
-    .join("\n");
-  return `| Checklist | write-time LOAD (from the plan's file list) | review-time DISPATCH (from the diff scope) |
+    const rows = CHECKLIST_SELECTION
+        .map((rule) => (
+            `| \`references/${rule.name}.md\` | ${rule.write} | ${rule.review} |`
+        ))
+        .join("\n");
+    return `| Checklist | write-time LOAD (from the plan's file list) | review-time DISPATCH (from the diff scope) |
 |-----------|---------------------------------------------|--------------------------------------------|
 ${rows}
 
@@ -54,50 +83,62 @@ list, or selection impossible → read ALL 8 (safer to over-read than miss a
 security/migration rule — and say so).`;
 }
 
-// 保存各消费阶段在注入文本中引用的步骤编号。
-type StepRefs = {inlinePass: string; ledger: string};
-// 按技能名登记对应的步骤编号。
+/**
+ * 消费阶段在注入文本中引用的步骤编号
+ */
+interface StepRefs {
+    inlinePass: string;
+    ledger: string;
+}
+
+// 按 Skill 名登记对应的步骤编号
 const STEP_REFS = new Map<string, StepRefs>([
-  ["review", {inlinePass: "Step 2.3", ledger: "Step 4"}],
-  ["ship", {inlinePass: "Step 9 item 3", ledger: "Step 9 item 9"}],
+    ["review", {inlinePass: "Step 2.3", ledger: "Step 4"}],
+    ["ship", {inlinePass: "Step 9 item 3", ledger: "Step 9 item 9"}],
 ]);
 
 /**
  * 生成并行清单审查阶段文本，供 `review` 技能的清单审查和 `ship` 技能的预合并审查消费
  *
- * @param consumer 当前消费技能名，用于选择对应步骤编号。
- * @param hostName 目标宿主名，用于选择代理派发说明。
- * @returns 与消费技能和宿主匹配的并行清单审查文本。
+ * @param consumer 当前消费技能名，用于选择对应步骤编号
+ * @param hostName 目标宿主名，用于选择代理派发说明
+ * @returns 与消费技能和宿主匹配的并行清单审查文本
  */
 export function genReviewParallelChecklists(
-  consumer: string,
-  hostName = "claude",
+    consumer: string,
+    hostName = "claude",
 ): string {
-  const steps = STEP_REFS.get(consumer);
-  if (!steps) {
-    throw new Error(
-      `REVIEW_PARALLEL_CHECKLISTS rendered into unregistered skill "${consumer}" — ` +
-      `add its step numbers to STEP_REFS in gen-review-parallel-checklists.ts. ` +
-      `The block cites step numbers, so an unregistered consumer would silently ship ` +
-      `another skill's.`,
-    );
-  }
-  const codex = hostName === "codex";
-  const executorChecklistRead = codex
-    ? "On Codex, the spawned agent must read that exact path itself in full before reviewing; a parent summary or excerpt does not satisfy this step."
-    : "On Claude, the subagent MUST call the `Read` tool on that exact path itself, with no offset or limit, before reviewing; a parent summary or excerpt does not satisfy this step.";
-  const parentChecklistRead = `Before any checklist dispatch, the parent review session MUST read every LOADed checklist at its exact path in full. The matching reviewer must independently read the same exact path in full before reviewing, so pass that exact path in the matching dispatch prompt.
-${codex
-    ? "On Codex, the parent must perform each read itself before `spawn_agent`; an agent read, file listing, or existence check does not satisfy this step."
-    : "On Claude, the parent MUST call the `Read` tool on each exact checklist path before dispatch. A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step."}
+    const steps = STEP_REFS.get(consumer);
+    if (!steps) {
+        throw new Error(
+            `REVIEW_PARALLEL_CHECKLISTS rendered into unregistered skill "${consumer}" — `
+            + `add its step numbers to STEP_REFS in gen-review-parallel-checklists.ts. `
+            + `The block cites step numbers, so an unregistered consumer would silently ship `
+            + `another skill's.`,
+        );
+    }
+    const codex = hostName === "codex";
+    let executorChecklistRead: string;
+    let parentReadInstruction: string;
+    let gapReadInstruction: string;
+    if (codex) {
+        executorChecklistRead = "On Codex, the spawned agent must read that exact path itself in full before reviewing; a parent summary or excerpt does not satisfy this step.";
+        parentReadInstruction = "On Codex, the parent must perform each read itself before `spawn_agent`; an agent read, file listing, or existence check does not satisfy this step.";
+        gapReadInstruction = "On Codex, the parent must perform this read itself before `spawn_agent`; an agent read, file listing, or existence check does not satisfy this step.";
+    } else {
+        executorChecklistRead = "On Claude, the subagent MUST call the `Read` tool on that exact path itself, with no offset or limit, before reviewing; a parent summary or excerpt does not satisfy this step.";
+        parentReadInstruction = "On Claude, the parent MUST call the `Read` tool on each exact checklist path before dispatch. A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step.";
+        gapReadInstruction = "On Claude, the parent MUST call the `Read` tool on the exact gap-sweep path before dispatch. A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step.";
+    }
+    const parentChecklistRead = `Before any checklist dispatch, the parent review session MUST read every LOADed checklist at its exact path in full. The matching reviewer must independently read the same exact path in full before reviewing, so pass that exact path in the matching dispatch prompt.
+${parentReadInstruction}
 ${executorChecklistRead}`;
-  const gapChecklistRead = `When the gap sweep activates, the parent review session MUST read its exact checklist path in full itself before dispatch. The matching reviewer must independently read the same exact path in full before reviewing, so pass that exact path in the matching dispatch prompt.
-${codex
-    ? "On Codex, the parent must perform this read itself before `spawn_agent`; an agent read, file listing, or existence check does not satisfy this step."
-    : "On Claude, the parent MUST call the `Read` tool on the exact gap-sweep path before dispatch. A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step."}
+    const gapChecklistRead = `When the gap sweep activates, the parent review session MUST read its exact checklist path in full itself before dispatch. The matching reviewer must independently read the same exact path in full before reviewing, so pass that exact path in the matching dispatch prompt.
+${gapReadInstruction}
 ${executorChecklistRead}`;
-  const parallelDispatch = codex
-    ? `- **\`diffLines >= 50\`** (base resolved) → parallel: call \`spawn_agent\` once per
+    let parallelDispatch: string;
+    if (codex) {
+        parallelDispatch = `- **\`diffLines >= 50\`** (base resolved) → parallel: call \`spawn_agent\` once per
   LOADed checklist. Pass the complete per-checklist prompt below as \`message\`, set
   \`fork_context: false\`, and save each returned id under its checklist name. Dispatch
   every selected checklist before waiting for results.
@@ -108,8 +149,9 @@ ${executorChecklistRead}`;
     the agent applies its checklist independently.
   - If any checklist agent fails or times out, log and continue; partial results beat none.
     Record that checklist as \`{dispatched:false, reason:"error"}\` (NOT
-    \`dispatched:true, findings:0\`) so a failed run is not counted as a real 0-finding dispatch`
-    : `- **\`diffLines >= 50\`** (base resolved) → parallel: launch all LOADed
+    \`dispatched:true, findings:0\`) so a failed run is not counted as a real 0-finding dispatch`;
+    } else {
+        parallelDispatch = `- **\`diffLines >= 50\`** (base resolved) → parallel: launch all LOADed
   checklist subagents in one message (multiple Agent tool calls, foreground).
 
   **Subagent configuration:**
@@ -120,39 +162,45 @@ ${executorChecklistRead}`;
     the subagent applies its checklist independently.
   - If any checklist subagent fails or times out, log and continue; partial results beat none.
     Record that checklist as \`{dispatched:false, reason:"error"}\` (NOT \`dispatched:true, findings:0\`) so a failed run is not counted as a real 0-finding dispatch`;
-  const parallelCollection = codex
-    ? `  After dispatching every LOADed checklist agent, call \`wait_agent\` with all saved ids
+    }
+    let parallelCollection = "";
+    let gapDispatch: string;
+    let gapCollection = "";
+    if (codex) {
+        parallelCollection = `  After dispatching every LOADed checklist agent, call \`wait_agent\` with all saved ids
   in \`targets\` and \`timeout_ms: 300000\`. A call may return only the first completed
   target, so remove terminal ids and wait again for the rest. Do not merge findings until
   every id is terminal. Treat failed or cancelled agents as \`reason:"error"\`; if a wait
   times out while an agent is still active, wait again instead of busy-polling.
 
-`
-    : "";
-  const gapDispatch = codex
-    ? `If activated, call \`spawn_agent\` once for the gap sweep. Pass the complete prompt
+`;
+        gapDispatch = `If activated, call \`spawn_agent\` once for the gap sweep. Pass the complete prompt
 below as \`message\`, set \`fork_context: false\`, and save the returned id as
-\`GAP_SWEEP_AGENT_ID\`. It receives:`
-    : `If activated, launch ONE more subagent via the Agent tool (foreground, not background).
-It receives:`;
-  const gapCollection = codex
-    ? `Call \`wait_agent\` with \`targets: [GAP_SWEEP_AGENT_ID]\` and
+\`GAP_SWEEP_AGENT_ID\`. It receives:`;
+        gapCollection = `Call \`wait_agent\` with \`targets: [GAP_SWEEP_AGENT_ID]\` and
 \`timeout_ms: 300000\` before merging. If the wait times out while the agent is still active,
 wait again instead of busy-polling. Use only its terminal output; a failed or cancelled agent
 follows the failure rule below.
 
-`
-    : "";
-  const alwaysRules = CHECKLIST_SELECTION.filter((r) => r.review === "always");
-  const conditionalRules = CHECKLIST_SELECTION.filter((r) => r.review !== "always");
-  const alwaysList = alwaysRules
-    .map((r, i) => `${i + 1}. **${r.display}** — read \`\${PARAX_ROOT}/skills/checklists/references/${r.name}.md\``)
-    .join("\n");
-  const conditionalList = conditionalRules
-    .map((r, i) => `${alwaysRules.length + i + 1}. **${r.display}** — if ${r.review}. Read \`\${PARAX_ROOT}/skills/checklists/references/${r.name}.md\``)
-    .join("\n");
-  const reviewDiffCommand = `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -z "$DIFF_BASE" ]; then echo "REVIEW_DIFF_UNRESOLVABLE"; elif ! git diff "$DIFF_BASE"; then echo "REVIEW_DIFF_UNRESOLVABLE"; elif ! git ls-files --others --exclude-standard; then echo "REVIEW_DIFF_UNRESOLVABLE"; fi`;
-  return `### Selection (rules, no script)
+`;
+    } else {
+        gapDispatch = `If activated, launch ONE more subagent via the Agent tool (foreground, not background).
+It receives:`;
+    }
+    const alwaysRules = CHECKLIST_SELECTION.filter((rule) => rule.review === "always");
+    const conditionalRules = CHECKLIST_SELECTION.filter((rule) => rule.review !== "always");
+    const alwaysList = alwaysRules
+        .map((rule, index) => (
+            `${index + 1}. **${rule.display}** — read \`\${PARAX_ROOT}/skills/checklists/references/${rule.name}.md\``
+        ))
+        .join("\n");
+    const conditionalList = conditionalRules
+        .map((rule, index) => (
+            `${alwaysRules.length + index + 1}. **${rule.display}** — if ${rule.review}. Read \`\${PARAX_ROOT}/skills/checklists/references/${rule.name}.md\``
+        ))
+        .join("\n");
+    const reviewDiffCommand = `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -z "$DIFF_BASE" ]; then echo "REVIEW_DIFF_UNRESOLVABLE"; elif ! git diff "$DIFF_BASE"; then echo "REVIEW_DIFF_UNRESOLVABLE"; elif ! git ls-files --others --exclude-standard; then echo "REVIEW_DIFF_UNRESOLVABLE"; fi`;
+    return `### Selection (rules, no script)
 
 **Detect stack and scope** (for precise checklist selection):
 

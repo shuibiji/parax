@@ -41,12 +41,12 @@ function matrixProblems(value: Products): string[] {
         if (!value[skill]?.includes(marker)) problems.push(`${label}: ${skill} lacks ${marker}`);
     };
 
-    require("design-consultation", "parax-design.ts system write", "root DESIGN producer");
+    require("design-consultation", "parax-design.ts system write", "configured DESIGN producer");
     for (const skill of ["plan-design-review", "design-shotgun", "design-html", "design-review"]) {
-        require(skill, "parax-design.ts system check", "root DESIGN consumer");
+        require(skill, "parax-design.ts system check", "configured DESIGN consumer");
     }
     require("implement", "parax-design.ts system write", "approved Plan DESIGN materializer");
-    require("ship", "root `DESIGN.md`", "static Design review consumer");
+    require("ship", "parax-design.ts system check", "static Design review consumer");
 
     require("design-consultation", "design-proposal-replace", "Plan DESIGN proposal producer");
     require("plan-design-review", "design-proposal-read", "Plan DESIGN review consumer");

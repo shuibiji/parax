@@ -26,9 +26,9 @@ metadata:
 
 {{PREAMBLE}}
 
-Turn a fuzzy request into a plan.md (a flat file in the parax project dir
-`~/.parax/projects/<slug>/`). Downstream reads it as a why-snapshot; execution
-truth lives in the implementation.
+Turn a fuzzy request into a plan.md (a flat file in the configured project plan directory).
+Local scope uses the project SLUG state; shared scope uses repository `.parax/plans/`.
+Downstream reads it as a why-snapshot; execution truth lives in the implementation.
 
 **HARD GATE:** plan produces a flat plan file as its primary artifact. Do NOT
 write implementation code, invoke /implement, or take any build action. Reading
@@ -111,9 +111,9 @@ Build the `-e` list only from non-empty keywords — never pass `-e ""`
 keywords can contain regex metacharacters (C++, OAuth 2.0, foo.bar) — using
 `-F` avoids false matches or syntax errors; `-i` catches case variants.
 ```bash
-# <slug> is the sanitized project slug from the preamble (bun bin/parax-slug.ts output).
-# It is already clean; use it directly — do NOT re-sanitize.
-plan_dir=~/.parax/projects/<slug>
+# Resolve the sanitized project slug in this shell block before using it.
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts) || exit $?
+plan_dir=$(bun ${PARAX_ROOT}/bin/parax-plan-locate.ts --slug "$SLUG" --print-dir) || exit $?
 if [ ! -d "$plan_dir" ]; then
   echo ""  # first plan ever — nothing to search
   exit 0

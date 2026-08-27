@@ -16,6 +16,9 @@ const EVENT_MARKER = /<parax-qevent:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab]
 // 决策题标题格式
 const DECISION_HEADER = /^D\d+(?:\.(?:\d+|final|revise-[a-z0-9-]+))?\s*[—-]\s*(.+?)$/m;
 
+/**
+ * 会话文件选择模式
+ */
 type ImportMode =
     | {mode: "latest"}
     | {mode: "explicit"; path: string}
@@ -35,7 +38,9 @@ export type CodexSessionImportArgvResult =
  * @param argv 命令行参数
  * @returns 解析后的导入模式或错误
  */
-export function parseCodexSessionImportArgv(argv: readonly string[]): CodexSessionImportArgvResult {
+export function parseCodexSessionImportArgv(
+    argv: readonly string[],
+): CodexSessionImportArgvResult {
     if (argv.length === 0) {
         return {ok: true, value: {mode: "latest"}};
     }
@@ -70,9 +75,24 @@ const HELP = `Usage:
   parax-codex-session-import.ts --since <iso>     sessions modified after <iso>
 `;
 
+/**
+ * JSON 对象记录
+ */
 type JsonRecord = Record<string, unknown>;
+
+/**
+ * 会话事件及其原始行号
+ */
 type SessionEvent = {event: JsonRecord; index: number};
+
+/**
+ * 可写入问题日志的导入记录
+ */
 type ImportRecord = JsonRecord & {source: string; tool_use_id: string};
+
+/**
+ * 会话导入结果计数
+ */
 type ImportCounts = {imported: number; deduped: number; failed: number};
 
 /**
@@ -82,9 +102,10 @@ type ImportCounts = {imported: number; deduped: number; failed: number};
  * @returns 普通对象；值不符合要求时返回 null
  */
 function record(value: unknown): JsonRecord | null {
-    return typeof value === "object" && value !== null && !Array.isArray(value)
-        ? value as JsonRecord
-        : null;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        return null;
+    }
+    return value as JsonRecord;
 }
 
 /**
@@ -179,9 +200,14 @@ function parseSession(path: string): {meta: JsonRecord | null; stream: SessionEv
  */
 function agentText(event: JsonRecord): string | null {
     const payload = record(event.payload);
-    return event.type === "event_msg" && payload?.type === "agent_message" && typeof payload.message === "string"
-        ? payload.message
-        : null;
+    if (
+        event.type !== "event_msg"
+        || payload?.type !== "agent_message"
+        || typeof payload.message !== "string"
+    ) {
+        return null;
+    }
+    return payload.message;
 }
 
 /**
@@ -192,9 +218,14 @@ function agentText(event: JsonRecord): string | null {
  */
 function userText(event: JsonRecord): string | null {
     const payload = record(event.payload);
-    return event.type === "event_msg" && payload?.type === "user_message" && typeof payload.message === "string"
-        ? payload.message.trim()
-        : null;
+    if (
+        event.type !== "event_msg"
+        || payload?.type !== "user_message"
+        || typeof payload.message !== "string"
+    ) {
+        return null;
+    }
+    return payload.message.trim();
 }
 
 /**
@@ -203,7 +234,9 @@ function userText(event: JsonRecord): string | null {
  * @param text 决策题文本
  * @returns 选项字母、标签和推荐标记
  */
-function optionsFrom(text: string): Array<{letter: string; label: string; recommended: boolean}> {
+function optionsFrom(
+    text: string,
+): Array<{letter: string; label: string; recommended: boolean}> {
     return [...text.matchAll(/^([A-Z])\)\s+(.+?)\s*$/gm)].map((match) => {
         const raw = match[2]!.trim();
         const recommended = /\s+\(recommended\)$/i.test(raw);
@@ -222,7 +255,10 @@ function optionsFrom(text: string): Array<{letter: string; label: string; recomm
  * @param options 可选项
  * @returns 截断后的选项标签或回答文本
  */
-function selectedOption(answer: string, options: Array<{letter: string; label: string}>): string {
+function selectedOption(
+    answer: string,
+    options: Array<{letter: string; label: string}>,
+): string {
     const letter = /^\s*([A-Z])\b/i.exec(answer)?.[1]?.toUpperCase();
     if (letter) {
         const selected = options.find((option) => option.letter === letter);
@@ -324,19 +360,27 @@ function importSession(path: string): ImportCounts {
     const rawSessionId = typeof parsed.meta.id === "string" ? parsed.meta.id : basename(path);
     const sessionId = rawSessionId.slice(0, 64);
     const rawCwd = typeof parsed.meta.cwd === "string" ? parsed.meta.cwd : "";
-    const cwd = rawCwd && existsSync(rawCwd) && statSync(rawCwd).isDirectory() ? rawCwd : process.cwd();
+    const cwd = rawCwd && existsSync(rawCwd) && statSync(rawCwd).isDirectory()
+        ? rawCwd
+        : process.cwd();
     const counts: ImportCounts = {imported: 0, deduped: 0, failed: 0};
 
     for (const question of questionRecords(parsed.stream, sessionId)) {
-        const result = Bun.spawnSync([process.execPath, QUESTION_LOG_BIN, JSON.stringify(question)], {
-            cwd,
-            env: process.env,
-            stdout: "pipe",
-            stderr: "pipe",
-        });
+        const result = Bun.spawnSync(
+            [process.execPath, QUESTION_LOG_BIN, JSON.stringify(question)],
+            {
+                cwd,
+                env: process.env,
+                stdout: "pipe",
+                stderr: "pipe",
+            },
+        );
         if (result.exitCode !== 0) {
             counts.failed++;
-            process.stderr.write(result.stderr.toString() || `parax-codex-session-import: failed to write ${question.question_id}\n`);
+            process.stderr.write(
+                result.stderr.toString()
+                || `parax-codex-session-import: failed to write ${question.question_id}\n`,
+            );
         } else if (result.stdout.toString().includes("DEDUP:")) {
             counts.deduped++;
         } else {

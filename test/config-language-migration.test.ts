@@ -32,8 +32,8 @@ function runConfig(
 ): CommandResult & {configPath: string; stateRoot: string} {
     const stateRoot = mkdtempSync(join(tmpdir(), "parax-config-language-"));
     roots.push(stateRoot);
-    const configPath = join(stateRoot, ".parax", "config.json");
-    mkdirSync(join(stateRoot, ".parax"), {recursive: true});
+    const configPath = join(stateRoot, "config.json");
+    mkdirSync(stateRoot, {recursive: true});
     writeFileSync(configPath, `${JSON.stringify(initial, null, 2)}\n`);
     const child = Bun.spawnSync([process.execPath, CLI, ...args], {
         cwd: ROOT,

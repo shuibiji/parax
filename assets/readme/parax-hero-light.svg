@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title description">
+  <title id="title">ParaX delivery workflow</title>
+  <desc id="description">Plan with evidence, build to contract, and ship what passed.</desc>
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F8FBFF"/>
+      <stop offset="1" stop-color="#EEF5F7"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#B7CCD2" stroke-width="1" opacity="0.32"/>
+    </pattern>
+    <filter id="shadow" x="-20%" y="-30%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="5" stdDeviation="8" flood-color="#0F3440" flood-opacity="0.10"/>
+    </filter>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="418" rx="26" fill="url(#ground)" stroke="#C8D9DE" stroke-width="2"/>
+  <rect x="1" y="1" width="1198" height="418" rx="26" fill="url(#grid)"/>
+  <path d="M0 346C240 298 404 395 645 346S986 295 1200 337V420H0Z" fill="#DDEDEF" opacity="0.72"/>
+  <circle cx="1092" cy="62" r="132" fill="#18A7B8" opacity="0.08"/>
+  <circle cx="1086" cy="66" r="76" fill="#E19B32" opacity="0.08"/>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+    <rect x="62" y="58" width="238" height="30" rx="15" fill="#D7EEF1" stroke="#9ECBD2"/>
+    <circle cx="79" cy="73" r="4" fill="#07899A"/>
+    <text x="92" y="78" font-size="13" font-weight="700" letter-spacing="1.4" fill="#19606B">SOFTWARE DELIVERY SYSTEM</text>
+  </g>
+
+  <g font-family="Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+    <text x="58" y="174" font-size="96" font-weight="800" letter-spacing="-5" fill="#10242B">Para<tspan fill="#07899A">X</tspan></text>
+    <text x="64" y="221" font-size="25" font-weight="650" fill="#294A54">Plan with evidence. Build to contract.</text>
+    <text x="64" y="254" font-size="25" font-weight="650" fill="#294A54">Ship what passed.</text>
+    <text x="64" y="296" font-size="16" fill="#55727A">One traceable loop from requirement to release.</text>
+  </g>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">
+    <rect x="62" y="326" width="146" height="30" rx="8" fill="#FFFFFF" stroke="#B8CDD2"/>
+    <text x="77" y="346" fill="#315760">DURABLE PLAN</text>
+    <rect x="218" y="326" width="136" height="30" rx="8" fill="#FFFFFF" stroke="#B8CDD2"/>
+    <text x="233" y="346" fill="#315760">REAL EXECUTION</text>
+    <rect x="364" y="326" width="166" height="30" rx="8" fill="#FFF7E8" stroke="#E4BD78"/>
+    <text x="379" y="346" fill="#8E5A0D">VERIFIED RELEASE</text>
+  </g>
+
+  <g filter="url(#shadow)" font-family="Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+    <path d="M677 86V334" stroke="#7DB6BE" stroke-width="2" stroke-dasharray="4 6"/>
+
+    <g transform="translate(638 60)">
+      <rect width="476" height="54" rx="13" fill="#FFFFFF" stroke="#B5CFD4"/>
+      <rect width="56" height="54" rx="13" fill="#D9EFF2"/>
+      <text x="18" y="34" font-size="16" font-weight="800" fill="#087F8E">01</text>
+      <text x="76" y="24" font-size="14" font-weight="800" letter-spacing="1" fill="#17363F">PLAN</text>
+      <text x="76" y="42" font-size="13" fill="#607B82">approved scope and decisions</text>
+      <text x="447" y="34" text-anchor="middle" font-size="18" font-weight="800" fill="#0C94A4">✓</text>
+    </g>
+
+    <g transform="translate(666 121)">
+      <rect width="448" height="54" rx="13" fill="#FFFFFF" stroke="#B5CFD4"/>
+      <rect width="56" height="54" rx="13" fill="#E8F2F4"/>
+      <text x="18" y="34" font-size="16" font-weight="800" fill="#47717A">02</text>
+      <text x="76" y="24" font-size="14" font-weight="800" letter-spacing="1" fill="#17363F">CASE</text>
+      <text x="76" y="42" font-size="13" fill="#607B82">executable behavior contract</text>
+      <text x="419" y="34" text-anchor="middle" font-size="18" font-weight="800" fill="#0C94A4">✓</text>
+    </g>
+
+    <g transform="translate(694 182)">
+      <rect width="420" height="54" rx="13" fill="#FFFFFF" stroke="#B5CFD4"/>
+      <rect width="56" height="54" rx="13" fill="#E8F2F4"/>
+      <text x="18" y="34" font-size="16" font-weight="800" fill="#47717A">03</text>
+      <text x="76" y="24" font-size="14" font-weight="800" letter-spacing="1" fill="#17363F">BUILD</text>
+      <text x="76" y="42" font-size="13" fill="#607B82">code and tests under gates</text>
+      <text x="391" y="34" text-anchor="middle" font-size="18" font-weight="800" fill="#0C94A4">✓</text>
+    </g>
+
+    <g transform="translate(722 243)">
+      <rect width="392" height="54" rx="13" fill="#FFFFFF" stroke="#B5CFD4"/>
+      <rect width="56" height="54" rx="13" fill="#E8F2F4"/>
+      <text x="18" y="34" font-size="16" font-weight="800" fill="#47717A">04</text>
+      <text x="76" y="24" font-size="14" font-weight="800" letter-spacing="1" fill="#17363F">VERIFY</text>
+      <text x="76" y="42" font-size="13" fill="#607B82">real execution and evidence</text>
+      <text x="363" y="34" text-anchor="middle" font-size="18" font-weight="800" fill="#0C94A4">✓</text>
+    </g>
+
+    <g transform="translate(750 304)">
+      <rect width="364" height="54" rx="13" fill="#FFF8E9" stroke="#DFB86B"/>
+      <rect width="56" height="54" rx="13" fill="#F5DDAF"/>
+      <text x="18" y="34" font-size="16" font-weight="800" fill="#99600C">05</text>
+      <text x="76" y="24" font-size="14" font-weight="800" letter-spacing="1" fill="#633F0A">SHIP</text>
+      <text x="76" y="42" font-size="13" fill="#81632F">verified release state</text>
+      <text x="335" y="34" text-anchor="middle" font-size="18" font-weight="800" fill="#B97712">✓</text>
+    </g>
+  </g>
+</svg>

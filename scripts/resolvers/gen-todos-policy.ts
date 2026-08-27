@@ -75,7 +75,7 @@ const CHECK = `Run:
 bun \${PARAX_ROOT}/bin/parax-todos.ts check
 \`\`\`
 
-The command returns \`missing\`, \`canonical\`, \`disorganized\`, or \`invalid\`. Read \`TODOS.md\` only when the status is \`canonical\`. Open work is in component sections before \`## Completed\`; completed entries are history, not current work.`;
+The command returns JSON with \`status\` and the resolved \`target\` path. Read that exact target only when the status is \`canonical\`. Open work is in component sections before \`## Completed\`; completed entries are history, not current work.`;
 
 // 已批准待办的单项新增规则
 const ADD = `Handle proposed backlog work one item at a time. Show the concrete item and ask for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
@@ -184,7 +184,7 @@ export function genTodosPolicy(mode: string | undefined): string {
 export function genTodosFormat(): string {
     return `# TODOS Format
 
-ParaX and the user share one project-root \`TODOS.md\`. ParaX only writes through \`bin/parax-todos.ts\` after the workflow has obtained the required decision.
+ParaX and the user share one configured \`TODOS.md\` collaboration artifact. Local scope stores it in the project SLUG state; shared scope stores it at the project root. ParaX resolves the active path and only writes through \`bin/parax-todos.ts\` after the workflow has obtained the required decision.
 
 ## Canonical structure
 
@@ -220,13 +220,13 @@ ParaX and the user share one project-root \`TODOS.md\`. ParaX only writes throug
 
 ## Commands
 
-- \`check\`: classify the root backlog as missing, canonical, disorganized, or invalid.
+- \`check\`: classify the configured backlog as missing, canonical, disorganized, or invalid and return its resolved target path.
 - \`add\`: add or update one approved item from JSON stdin. Identical reruns do not change the file.
 - \`annotate-fixed\`: record a proven fix as pending ship without completing it.
 - \`complete\`: move one exact ID to Completed with an npm-compatible three-part version and UTC date.
 - \`replace --staged <path>\`: validate and atomically install a separately approved staged reorganization.
 - \`stats\`: report open, completed, and open-priority counts.
 
-All paths stay inside the current Git repository. Automatic writes refuse disorganized and invalid files. Ship is the only workflow that completes items or replaces a disorganized backlog.
+The default path is the configured collaboration artifact: local scope stays under the ParaX state root and shared scope stays in the current Git repository. Explicit \`--target\` and staged replacement paths remain repository-contained. Automatic writes refuse disorganized and invalid files. Ship is the only workflow that completes items or replaces a disorganized backlog.
 `;
 }

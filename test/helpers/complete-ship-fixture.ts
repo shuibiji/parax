@@ -423,6 +423,14 @@ export function setupCompleteShipFixture(options: {
         checkedSpawn("git", ["init", "--bare", "-b", "main", bareRemote], {env});
         checkedSpawn("git", ["remote", "add", "origin", bareRemote], {cwd: repoRoot, env});
         checkedSpawn("git", ["push", "-u", "origin", "main"], {cwd: repoRoot, env});
+        const slug = checkedSpawn(
+            process.execPath,
+            [join(runtimeRoot,"bin","parax-slug.ts")],
+            {cwd: repoRoot,env},
+        ).stdout.trim();
+        const project = join(stateRoot,"projects",slug);
+        mkdirSync(project,{recursive: true});
+        writeFileSync(join(project,"TODOS.md"),"# TODOS\n\n## Completed\n");
 
         const branch = "feature/divide";
         checkedSpawn("git", ["checkout", "-b", branch], {cwd: repoRoot, env});
@@ -449,9 +457,6 @@ export function setupCompleteShipFixture(options: {
 
         let planPath: string | null = null;
         if (options.mode === "pipeline") {
-            const slug = checkedSpawn(process.execPath, [join(runtimeRoot, "bin", "parax-slug.ts")], {cwd: repoRoot, env}).stdout.trim();
-            const project = join(homeRoot, ".parax", "projects", slug);
-            mkdirSync(project, {recursive: true});
             planPath = join(project, "parax-feature-divide-plan-20260807-120000.md");
             writeFileSync(planPath, [
                 "# Plan: add division to the math helper",

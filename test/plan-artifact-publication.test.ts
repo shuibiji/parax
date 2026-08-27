@@ -163,6 +163,15 @@ describe("plan artifact publication", () => {
         expect(existsSync(planTemp)).toBe(false);
         expect(readFileSync(planFile, "utf8")).toBe(interrupted);
         expect(locate(fx, dirname(planFile))).toBe(`PLAN: ${planFile}`);
+
+        const repeated = runBlock(fx, publish, {
+            PLAN_PUBLICATION_MODE: prepared["PLAN_PUBLICATION_MODE"]!,
+            PLAN_FILE: planFile,
+            PLAN_TEMP: planTemp,
+        });
+        expect(repeated.status, repeated.stderr).toBe(0);
+        expect(repeated.stdout).toContain(`PLAN_PUBLISHED=${planFile}`);
+        expect(readFileSync(planFile, "utf8")).toBe(interrupted);
     });
     test("a failed production rename preserves the staged plan", () => {
         const template = readFileSync(TEMPLATE, "utf8");

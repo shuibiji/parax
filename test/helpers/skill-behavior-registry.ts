@@ -711,7 +711,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "learn",
         kind: "cli-integration",
         testFile: "test/learning-log-validation.test.ts",
-        testName: "干净记录带 files[] 被接受,且 search 能取回(写读往返一致)",
+        testName: "干净记录带 files[] 被接受,且相同重跑只保留一条",
         observable: "真实 learning CLI 在隔离状态根完成 log/search 写读往返",
     },
     {

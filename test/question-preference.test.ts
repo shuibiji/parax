@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -106,8 +106,22 @@ describe("parax-question-preference storage and origin gate", () => {
     expect(existsSync(join(home, ".parax", "projects"))).toBe(false);
   });
 
-  test("reads config from HOME while preference data uses PARAX_STATE_ROOT", () => {
-    writeFileSync(join(home, ".parax", "config.json"), '{"question_tuning":"true"}\n');
+  test("reuses an identical stored preference without rewriting the file", () => {
+    expect(writePref("q-one", "never-ask", "inline-user").exitCode).toBe(0);
+    const file = prefFile();
+    const before = readFileSync(file, "utf8");
+    const inode = statSync(file).ino;
+
+    expect(writePref("q-one", "never-ask", "inline-user").exitCode).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(statSync(file).ino).toBe(inode);
+
+    expect(writePref("q-one", "always-ask", "inline-user").exitCode).toBe(0);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({"q-one": "always-ask"});
+  });
+
+  test("reads config and preference data from PARAX_STATE_ROOT", () => {
+    writeFileSync(join(stateRoot, "config.json"), '{"question_tuning":"true"}\n');
     const r = writePref("q-one", "never-ask");
     expect(r.exitCode).toBe(0);
     expect(r.stdout).not.toContain("stored but inactive");

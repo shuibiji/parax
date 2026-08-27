@@ -22,5 +22,5 @@ bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts mockups-replace \
 ```
 
 Validate the Plan afterward. This writeback does not create or replace Proposed DESIGN.md, does not
-materialize root DESIGN.md, and does not turn the standalone run into plan-design-review evidence.
-Do not write root `TODOS.md` or application source.
+materialize the configured DESIGN artifact, and does not turn the standalone run into
+plan-design-review evidence. Do not write the configured `TODOS.md` artifact or application source.

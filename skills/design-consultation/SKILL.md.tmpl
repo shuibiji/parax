@@ -23,8 +23,8 @@ metadata:
 {{PREAMBLE}}
 
 Establish one coherent design direction and a canonical Design System artifact. This workflow may
-write root `DESIGN.md` or the exact selected Plan, never both in one run. It does not edit
-application code or root `TODOS.md`.
+write the configured `DESIGN.md` artifact or the exact selected Plan, never both in one run. It does
+not edit application code or the configured `TODOS.md` artifact.
 
 {{PRIOR_LEARNINGS}}
 
@@ -36,11 +36,11 @@ application code or root `TODOS.md`.
 
 ---
 
-## Step 0 — Select root or Plan mode
+## Step 0 — Select configured artifact or Plan mode
 
 1. If the user supplied an exact Plan, freeze that absolute path as `PLAN_FILE`, validate it with
    `parax-plan-artifact.ts check`, and use Plan mode.
-2. Otherwise use root mode. Do not search for or select a Plan merely because Plan files exist.
+2. Otherwise use configured-artifact mode. Do not search for or select a Plan merely because Plan files exist.
 3. State the selected mode, repository root, branch, and exact output target before asking design
    questions.
 
@@ -54,7 +54,7 @@ application code or root `TODOS.md`.
 
 ## Step 2 — Resolve real preference decisions
 
-Ask one decision at a time. Ask only when product evidence, repository conventions, root/Plan Design
+Ask one decision at a time. Ask only when product evidence, repository conventions, configured/Plan Design
 sources, and the decayed taste view do not settle the choice. Cover product context, aesthetic
 direction, typography, color, spacing/density, layout, motion, accessibility, responsive behavior,
 and dark mode where relevant. A stored taste signal is prior evidence, not user approval for this run.
@@ -85,8 +85,8 @@ Runtime; it does not invoke `/design-shotgun`.
 
 ## Step 5 — Publish after final approval
 
-Show the complete staged system, exact target, source run when visual evidence exists, and any root vs
-Plan conflict. Obtain final approval. Root mode uses only the shared approved writer. Plan mode uses
+Show the complete staged system, exact target, source run when visual evidence exists, and any configured-artifact vs
+Plan conflict. Obtain final approval. Configured-artifact mode uses only the shared approved writer. Plan mode uses
 only the two Plan artifact replacement commands. Reruns validate durable artifacts and no-op when the
 approved content is already present.
 

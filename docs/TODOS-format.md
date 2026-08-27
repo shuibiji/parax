@@ -1,6 +1,6 @@
 # TODOS Format
 
-ParaX and the user share one project-root `TODOS.md`. ParaX only writes through `bin/parax-todos.ts` after the workflow has obtained the required decision.
+ParaX and the user share one configured `TODOS.md` collaboration artifact. Local scope stores it in the project SLUG state; shared scope stores it at the project root. ParaX resolves the active path and only writes through `bin/parax-todos.ts` after the workflow has obtained the required decision.
 
 ## Canonical structure
 
@@ -36,11 +36,11 @@ ParaX and the user share one project-root `TODOS.md`. ParaX only writes through 
 
 ## Commands
 
-- `check`: classify the root backlog as missing, canonical, disorganized, or invalid.
+- `check`: classify the configured backlog as missing, canonical, disorganized, or invalid and return its resolved target path.
 - `add`: add or update one approved item from JSON stdin. Identical reruns do not change the file.
 - `annotate-fixed`: record a proven fix as pending ship without completing it.
 - `complete`: move one exact ID to Completed with an npm-compatible three-part version and UTC date.
 - `replace --staged <path>`: validate and atomically install a separately approved staged reorganization.
 - `stats`: report open, completed, and open-priority counts.
 
-All paths stay inside the current Git repository. Automatic writes refuse disorganized and invalid files. Ship is the only workflow that completes items or replaces a disorganized backlog.
+The default path is the configured collaboration artifact: local scope stays under the ParaX state root and shared scope stays in the current Git repository. Explicit `--target` and staged replacement paths remain repository-contained. Automatic writes refuse disorganized and invalid files. Ship is the only workflow that completes items or replaces a disorganized backlog.

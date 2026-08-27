@@ -4,9 +4,10 @@
  */
 
 import {existsSync, readdirSync} from "node:fs";
-import {homedir} from "node:os";
+import {resolve} from "node:path";
 import {readJsonl} from "../lib/jsonl-store.ts";
-import {projectDir, slugify} from "./parax-slug.ts";
+import {collaborationPaths,resolveArtifactScope} from "../lib/project-settings.ts";
+import {slugify} from "./parax-slug.ts";
 
 // 永不自动淘汰的低概率高代价清单
 const NEVER_GATE = new Set(["security", "data-migration"]);
@@ -51,12 +52,17 @@ function resolveSlug(argv: string[]): string {
 }
 
 /**
- * 将波浪号路径展开为用户主目录
- * @param path 原始路径
- * @returns 展开后的路径
+ * 返回当前仓库根目录
+ * @returns 仓库根目录或当前目录
  */
-function expandHome(path: string): string {
-    return path.startsWith("~") ? path.replace("~", homedir()) : path;
+function repositoryRoot(): string {
+    const result = Bun.spawnSync(["git","rev-parse","--show-toplevel"],{
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return result.exitCode === 0
+        ? resolve(result.stdout.toString().trim())
+        : resolve(process.cwd());
 }
 
 /**
@@ -111,7 +117,9 @@ function tallyChecklists(dir: string): [Map<string, ChecklistTally>, number] {
  */
 function main(): void {
     const slug = resolveSlug(process.argv);
-    const dir = expandHome(projectDir(slug));
+    const root = repositoryRoot();
+    const scope = resolveArtifactScope(root,slug);
+    const dir = collaborationPaths(root,slug,scope).reviewDir;
     const [tally, reviewsAnalyzed] = tallyChecklists(dir);
 
     process.stdout.write(`CHECKLIST_STATS: ${reviewsAnalyzed} reviews analyzed\n`);

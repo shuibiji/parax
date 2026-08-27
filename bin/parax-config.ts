@@ -1,50 +1,98 @@
 /**
  * @fileoverview 读写并校验全局用户配置
  */
-import { randomUUID } from "node:crypto";
+import {randomUUID} from "node:crypto";
 import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
+    existsSync,
+    mkdirSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    statSync,
+    writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
-import { dirname } from "node:path";
-import { DATA_ROOT } from "./parax-slug.ts";
-import type {InteractiveConfigChange, InteractiveConfigSpec} from "../lib/interactive-prompts.ts";
+import {homedir} from "node:os";
+import {dirname} from "node:path";
+
+import type {
+    InteractiveConfigChange,
+    InteractiveConfigSpec,
+} from "../lib/interactive-prompts.ts";
+import {paraxStateRoot} from "../lib/project-settings.ts";
 import {uiText} from "../lib/ui-locale.ts";
 
-/**
- * 描述一个配置键的默认值、取值范围和可选标签
- */
+// 单个配置键的默认值、取值范围和交互状态
 interface KeySpec {
-  default: string;
-  values: readonly string[] | "freeform";
-  interactive?: boolean;
+    default: string;
+    values: readonly string[] | "freeform";
+    interactive?: boolean;
 }
 
-/**
- * 定义配置键的默认值、闭集和交互标签
- */
+// 配置键及其默认值、闭集和交互状态
 const CONFIG_KEYS: Record<string, KeySpec> = {
-  explain_level: { default: "default", values: ["default", "terse"], interactive: true },
-  tui_language: { default: "auto", values: ["auto", "en", "zh-CN"], interactive: true },
-  routing_declined: { default: "false", values: ["true", "false"] },
-  update_check: { default: "true", values: ["true", "false"], interactive: true },
-  auto_upgrade: { default: "false", values: ["true", "false"], interactive: true },
-  codex_reviews: { default: "enabled", values: ["enabled", "disabled"], interactive: true },
-  question_tuning: { default: "false", values: ["true", "false"], interactive: true },
-  // 跨项目经验只读取其他项目中由用户明确提供的条目
-  cross_project_learnings: {
-    default: "false", values: ["true", "false"], interactive: true,
-  },
-  // 工作区根目录可设为字面值 null 以关闭同级工作区扫描
-  workspace_root: {
-    default: `${homedir()}/conductor/workspaces`, values: "freeform", interactive: true,
-  },
+    explain_level: {
+        default: "default",
+        values: ["default", "terse"],
+        interactive: true,
+    },
+    tui_language: {
+        default: "auto",
+        values: ["auto", "en", "zh-CN"],
+        interactive: true,
+    },
+    // 旧版共用拒绝值继续作为两个宿主尚未单独设置时的回退
+    routing_declined: {
+        default: "false",
+        values: ["true", "false"],
+    },
+    routing_declined_claude: {
+        default: "false",
+        values: ["true", "false"],
+    },
+    routing_declined_codex: {
+        default: "false",
+        values: ["true", "false"],
+    },
+    artifact_scope_default: {
+        default: "local",
+        values: ["local", "shared"],
+    },
+    branch_naming_default: {
+        default: "conventional",
+        values: ["conventional", "project", "ask"],
+    },
+    update_check: {
+        default: "true",
+        values: ["true", "false"],
+        interactive: true,
+    },
+    auto_upgrade: {
+        default: "false",
+        values: ["true", "false"],
+        interactive: true,
+    },
+    codex_reviews: {
+        default: "enabled",
+        values: ["enabled", "disabled"],
+        interactive: true,
+    },
+    question_tuning: {
+        default: "false",
+        values: ["true", "false"],
+        interactive: true,
+    },
+    // 跨项目经验只读取其他项目中由用户明确提供的条目
+    cross_project_learnings: {
+        default: "false",
+        values: ["true", "false"],
+        interactive: true,
+    },
+    // 工作区根目录可设为字面值 null 以关闭同级工作区扫描
+    workspace_root: {
+        default: `${homedir()}/conductor/workspaces`,
+        values: "freeform",
+        interactive: true,
+    },
 };
 
 /**
@@ -54,7 +102,7 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
  * @returns 当前配置值；未知键返回 null
  */
 export function getConfigValue(key: string): string | null {
-  return resolveGet(loadStored(), key);
+    return resolveGet(loadStored(), key);
 }
 
 /**
@@ -64,44 +112,45 @@ export function getConfigValue(key: string): string | null {
  * @param value 待写入值
  */
 export function setConfigValue(key: string, value: string): void {
-  const error = validateSet(key, value);
-  if (error) {
-    throw new Error(`config: ${error}`);
-  }
-  withConfigLock(() => {
-    const stored = loadStored();
-    stored[key] = value;
-    saveStored(stored);
-  });
+    const error = validateSet(key, value);
+    if (error) {
+        throw new Error(`config: ${error}`);
+    }
+    withConfigLock(() => {
+        const stored = loadStored();
+        stored[key] = value;
+        saveStored(stored);
+    });
 }
 
 /**
  * 在一次写入中应用多项配置变更
+ *
  * @param changes 配置变更
  */
 export function applyConfigChanges(changes: readonly InteractiveConfigChange[]): void {
-  for (const change of changes) {
-    if (!isKnownKey(change.key)) {
-      throw new Error(`config: unknown key "${change.key}"`);
-    }
-    if (change.action === "set") {
-      const error = validateSet(change.key, change.value);
-      if (error) {
-        throw new Error(`config: ${error}`);
-      }
-    }
-  }
-  withConfigLock(() => {
-    const stored = loadStored();
     for (const change of changes) {
-      if (change.action === "reset") {
-        delete stored[change.key];
-      } else {
-        stored[change.key] = change.value;
-      }
+        if (!isKnownKey(change.key)) {
+            throw new Error(`config: unknown key "${change.key}"`);
+        }
+        if (change.action === "set") {
+            const error = validateSet(change.key, change.value);
+            if (error) {
+                throw new Error(`config: ${error}`);
+            }
+        }
     }
-    saveStored(stored);
-  });
+    withConfigLock(() => {
+        const stored = loadStored();
+        for (const change of changes) {
+            if (change.action === "reset") {
+                delete stored[change.key];
+            } else {
+                stored[change.key] = change.value;
+            }
+        }
+        saveStored(stored);
+    });
 }
 
 /**
@@ -111,23 +160,23 @@ export function applyConfigChanges(changes: readonly InteractiveConfigChange[]):
  * @returns 键是否存在于已存配置中
  */
 export function isConfigValueSet(key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(loadStored(), key);
+    return Object.prototype.hasOwnProperty.call(loadStored(), key);
 }
 
 /**
  * 展开路径开头的用户主目录缩写
  *
- * @param p 待展开路径
+ * @param path 待展开路径
  * @returns 展开后的路径
  */
-function expand(p: string): string {
-  if (p === "~") {
-    return homedir();
-  }
-  if (p.startsWith("~/")) {
-    return `${homedir()}/${p.slice(2)}`;
-  }
-  return p;
+function expand(path: string): string {
+    if (path === "~") {
+        return homedir();
+    }
+    if (path.startsWith("~/")) {
+        return `${homedir()}/${path.slice(2)}`;
+    }
+    return path;
 }
 
 /**
@@ -137,7 +186,7 @@ function expand(p: string): string {
  * @returns 配置键是否已定义
  */
 export function isKnownKey(key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(CONFIG_KEYS, key);
+    return Object.prototype.hasOwnProperty.call(CONFIG_KEYS, key);
 }
 
 /**
@@ -148,7 +197,10 @@ export function isKnownKey(key: string): boolean {
  * @returns 值是否有效
  */
 export function isValueValid(spec: KeySpec, value: string): boolean {
-  return spec.values === "freeform" ? value.length > 0 : spec.values.includes(value);
+    if (spec.values === "freeform") {
+        return value.length > 0;
+    }
+    return spec.values.includes(value);
 }
 
 /**
@@ -159,17 +211,17 @@ export function isValueValid(spec: KeySpec, value: string): boolean {
  * @returns 校验错误；值有效时返回 null
  */
 export function validateSet(key: string, value: string): string | null {
-  if (!isKnownKey(key)) {
-    return `unknown key "${key}" (known: ${Object.keys(CONFIG_KEYS).join(", ")})`;
-  }
-  const spec = CONFIG_KEYS[key]!;
-  if (!isValueValid(spec, value)) {
-    if (spec.values === "freeform") {
-      return `illegal value "${value}" for "${key}" (expected a non-empty path, or "null" to disable)`;
+    if (!isKnownKey(key)) {
+        return `unknown key "${key}" (known: ${Object.keys(CONFIG_KEYS).join(", ")})`;
     }
-    return `illegal value "${value}" for "${key}" (allowed: ${spec.values.join(" | ")})`;
-  }
-  return null;
+    const spec = CONFIG_KEYS[key]!;
+    if (!isValueValid(spec, value)) {
+        if (spec.values === "freeform") {
+            return `illegal value "${value}" for "${key}" (expected a non-empty path, or "null" to disable)`;
+        }
+        return `illegal value "${value}" for "${key}" (allowed: ${spec.values.join(" | ")})`;
+    }
+    return null;
 }
 
 /**
@@ -180,12 +232,13 @@ export function validateSet(key: string, value: string): string | null {
  * @returns 已存值或默认值；未知键返回 null
  */
 export function resolveGet(stored: Record<string, string>, key: string): string | null {
-  if (!isKnownKey(key)) {
-    return null;
-  }
-  return Object.prototype.hasOwnProperty.call(stored, key)
-    ? stored[key]!
-    : CONFIG_KEYS[key]!.default;
+    if (!isKnownKey(key)) {
+        return null;
+    }
+    if (Object.prototype.hasOwnProperty.call(stored, key)) {
+        return stored[key]!;
+    }
+    return CONFIG_KEYS[key]!.default;
 }
 
 /**
@@ -195,16 +248,16 @@ export function resolveGet(stored: Record<string, string>, key: string): string 
  * @returns 配置键、当前值和来源列表
  */
 function resolveList(
-  stored: Record<string, string>,
-): { key: string; value: string; source: "set" | "default" }[] {
-  return Object.keys(CONFIG_KEYS).map((key) => {
-    const isSet = Object.prototype.hasOwnProperty.call(stored, key);
-    return {
-      key,
-      value: isSet ? stored[key]! : CONFIG_KEYS[key]!.default,
-      source: isSet ? "set" : "default",
-    };
-  });
+    stored: Record<string, string>,
+): Array<{key: string; value: string; source: "set" | "default"}> {
+    return Object.keys(CONFIG_KEYS).map((key) => {
+        const isSet = Object.prototype.hasOwnProperty.call(stored, key);
+        return {
+            key,
+            value: isSet ? stored[key]! : CONFIG_KEYS[key]!.default,
+            source: isSet ? "set" : "default",
+        };
+    });
 }
 
 /**
@@ -214,30 +267,33 @@ function resolveList(
  * @returns 带交互标签的配置规范列表
  */
 export function resolveInteractiveConfigSpecs(
-  stored: Record<string, string>,
+    stored: Record<string, string>,
 ): InteractiveConfigSpec[] {
-  return Object.entries(CONFIG_KEYS)
-    .filter(([, spec]) => spec.interactive === true)
-    .map(([key, spec]) => ({
-      key,
-      label: uiText(`config.label.${key}`),
-      current: resolveGet(stored, key)!,
-      defaultValue: spec.default,
-      source: Object.prototype.hasOwnProperty.call(stored, key) ? "set" : "default",
-      values: spec.values,
-    }));
+    return Object.entries(CONFIG_KEYS)
+        .filter(([, spec]) => spec.interactive === true)
+        .map(([key, spec]) => ({
+            key,
+            label: uiText(`config.label.${key}`),
+            current: resolveGet(stored, key)!,
+            defaultValue: spec.default,
+            source: Object.prototype.hasOwnProperty.call(stored, key) ? "set" : "default",
+            values: spec.values,
+        }));
 }
 
 /**
  * 生成当前交互配置并排除调用方不负责的键
+ *
  * @param excludedKeys 不应展示的配置键
  * @returns 当前配置规范列表
  */
 export function currentInteractiveConfigSpecs(
-  excludedKeys: readonly string[] = [],
+    excludedKeys: readonly string[] = [],
 ): InteractiveConfigSpec[] {
-  const excluded = new Set(excludedKeys);
-  return resolveInteractiveConfigSpecs(loadStored()).filter(({key}) => !excluded.has(key));
+    const excluded = new Set(excludedKeys);
+    return resolveInteractiveConfigSpecs(loadStored()).filter(
+        ({key}) => !excluded.has(key),
+    );
 }
 
 /**
@@ -245,8 +301,11 @@ export function currentInteractiveConfigSpecs(
  *
  * @returns 配置键和默认值列表
  */
-function resolveDefaults(): {key: string; value: string}[] {
-  return Object.entries(CONFIG_KEYS).map(([key, spec]) => ({key, value: spec.default}));
+function resolveDefaults(): Array<{key: string; value: string}> {
+    return Object.entries(CONFIG_KEYS).map(([key, spec]) => ({
+        key,
+        value: spec.default,
+    }));
 }
 
 /**
@@ -255,7 +314,7 @@ function resolveDefaults(): {key: string; value: string}[] {
  * @returns 配置文件路径
  */
 function configPath(): string {
-  return `${DATA_ROOT}/config.json`;
+    return `${paraxStateRoot()}/config.json`;
 }
 
 // 配置锁重试间隔毫秒数
@@ -269,9 +328,9 @@ const CONFIG_LOCK_OWNER_GRACE_MS = 1_000;
  * 描述配置锁的所有者
  */
 interface ConfigLockOwner {
-  pid: number;
-  token: string;
-  createdAt: number;
+    pid: number;
+    token: string;
+    createdAt: number;
 }
 
 /**
@@ -281,20 +340,26 @@ interface ConfigLockOwner {
  * @returns 有效所有者；记录缺失或无效时返回 null
  */
 function readLockOwner(lockDir: string): ConfigLockOwner | null {
-  try {
-    const value = JSON.parse(readFileSync(`${lockDir}/owner.json`, "utf8")) as unknown;
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      return null;
+    try {
+        const value = JSON.parse(readFileSync(`${lockDir}/owner.json`, "utf8")) as unknown;
+        if (typeof value !== "object" || value === null || Array.isArray(value)) {
+            return null;
+        }
+        const owner = value as Partial<ConfigLockOwner>;
+        if (
+            !Number.isInteger(owner.pid)
+            || owner.pid! <= 0
+            || typeof owner.token !== "string"
+            || owner.token.length === 0
+            || typeof owner.createdAt !== "number"
+            || !Number.isFinite(owner.createdAt)
+        ) {
+            return null;
+        }
+        return owner as ConfigLockOwner;
+    } catch {
+        return null;
     }
-    const owner = value as Partial<ConfigLockOwner>;
-    return Number.isInteger(owner.pid) && owner.pid! > 0
-      && typeof owner.token === "string" && owner.token.length > 0
-      && typeof owner.createdAt === "number" && Number.isFinite(owner.createdAt)
-      ? owner as ConfigLockOwner
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -304,12 +369,12 @@ function readLockOwner(lockDir: string): ConfigLockOwner | null {
  * @returns 进程是否存在或不可探测
  */
 function processIsAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (error) {
+        return (error as NodeJS.ErrnoException).code === "EPERM";
+    }
 }
 
 /**
@@ -319,11 +384,11 @@ function processIsAlive(pid: number): boolean {
  * @returns 锁目录是否足够旧
  */
 function invalidOwnerIsOld(lockDir: string): boolean {
-  try {
-    return Date.now() - statSync(lockDir).mtimeMs >= CONFIG_LOCK_OWNER_GRACE_MS;
-  } catch {
-    return false;
-  }
+    try {
+        return Date.now() - statSync(lockDir).mtimeMs >= CONFIG_LOCK_OWNER_GRACE_MS;
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -333,25 +398,28 @@ function invalidOwnerIsOld(lockDir: string): boolean {
  * @returns 是否成功回收锁
  */
 function reclaimStaleLock(lockDir: string): boolean {
-  const observed = readLockOwner(lockDir);
-  if (observed ? processIsAlive(observed.pid) : !invalidOwnerIsOld(lockDir)) {
-    return false;
-  }
+    const observed = readLockOwner(lockDir);
+    const unavailable = observed
+        ? processIsAlive(observed.pid)
+        : !invalidOwnerIsOld(lockDir);
+    if (unavailable) {
+        return false;
+    }
 
-  const reclaimDir = `${lockDir}/reclaim`;
-  try {
-    mkdirSync(reclaimDir);
-  } catch {
-    return false;
-  }
+    const reclaimDir = `${lockDir}/reclaim`;
+    try {
+        mkdirSync(reclaimDir);
+    } catch {
+        return false;
+    }
 
-  const current = readLockOwner(lockDir);
-  if (current && processIsAlive(current.pid)) {
-    rmSync(reclaimDir, {recursive: true, force: true});
-    return false;
-  }
-  rmSync(lockDir, {recursive: true, force: true});
-  return true;
+    const current = readLockOwner(lockDir);
+    if (current && processIsAlive(current.pid)) {
+        rmSync(reclaimDir, {recursive: true, force: true});
+        return false;
+    }
+    rmSync(lockDir, {recursive: true, force: true});
+    return true;
 }
 
 /**
@@ -360,42 +428,46 @@ function reclaimStaleLock(lockDir: string): boolean {
  * @param action 获得锁后执行的操作
  */
 function withConfigLock(action: () => void): void {
-  const real = expand(configPath());
-  const lockDir = `${real}.lock`;
-  const token = `${process.pid}-${randomUUID()}`;
-  const deadline = Date.now() + CONFIG_LOCK_TIMEOUT_MS;
-  mkdirSync(dirname(real), {recursive: true});
+    const target = expand(configPath());
+    const lockDir = `${target}.lock`;
+    const token = `${process.pid}-${randomUUID()}`;
+    const deadline = Date.now() + CONFIG_LOCK_TIMEOUT_MS;
+    mkdirSync(dirname(target), {recursive: true});
 
-  while (true) {
+    while (true) {
+        try {
+            mkdirSync(lockDir);
+            const owner: ConfigLockOwner = {
+                pid: process.pid,
+                token,
+                createdAt: Date.now(),
+            };
+            try {
+                writeFileSync(`${lockDir}/owner.json`, `${JSON.stringify(owner)}\n`, "utf8");
+            } catch (error) {
+                rmSync(lockDir, {recursive: true, force: true});
+                throw error;
+            }
+            break;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+                throw error;
+            }
+            reclaimStaleLock(lockDir);
+            if (Date.now() >= deadline) {
+                throw new Error(`config: timed out waiting for config lock ${lockDir}`);
+            }
+            Bun.sleepSync(CONFIG_LOCK_RETRY_MS);
+        }
+    }
+
     try {
-      mkdirSync(lockDir);
-      const owner: ConfigLockOwner = {pid: process.pid, token, createdAt: Date.now()};
-      try {
-        writeFileSync(`${lockDir}/owner.json`, `${JSON.stringify(owner)}\n`, "utf8");
-      } catch (error) {
-        rmSync(lockDir, {recursive: true, force: true});
-        throw error;
-      }
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-        throw error;
-      }
-      reclaimStaleLock(lockDir);
-      if (Date.now() >= deadline) {
-        throw new Error(`config: timed out waiting for config lock ${lockDir}`);
-      }
-      Bun.sleepSync(CONFIG_LOCK_RETRY_MS);
+        action();
+    } finally {
+        if (readLockOwner(lockDir)?.token === token) {
+            rmSync(lockDir, {recursive: true, force: true});
+        }
     }
-  }
-
-  try {
-    action();
-  } finally {
-    if (readLockOwner(lockDir)?.token === token) {
-      rmSync(lockDir, {recursive: true, force: true});
-    }
-  }
 }
 
 /**
@@ -404,51 +476,56 @@ function withConfigLock(action: () => void): void {
  * @returns 有效的字符串配置映射
  */
 function loadStored(): Record<string, string> {
-  const real = expand(configPath());
-  if (!existsSync(real)) {
-    return {};
-  }
-  let raw: string;
-  try {
-    raw = readFileSync(real, "utf8");
-  } catch {
-    process.stderr.write(`[warn] config: cannot read ${real} — falling back to defaults\n`);
-    return {};
-  }
-  try {
-    const obj = JSON.parse(raw) as unknown;
-    if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
-      return {};
+    const target = expand(configPath());
+    if (!existsSync(target)) {
+        return {};
     }
-    const stored: Record<string, string> = {};
-    for (const [key, value] of Object.entries(obj as Record<string, unknown>)) {
-      if (typeof value !== "string") {
-        continue;
-      }
-      // 已知键的非法值告警后按未设置处理
-      if (isKnownKey(key) && !isValueValid(CONFIG_KEYS[key]!, value)) {
-        // 序列化非法值，避免控制字符伪造额外告警行
+    let raw: string;
+    try {
+        raw = readFileSync(target, "utf8");
+    } catch {
         process.stderr.write(
-          `[warn] config: illegal value ${JSON.stringify(value)} for "${key}" — using default "${CONFIG_KEYS[key]!.default}"\n`,
+            `[warn] config: cannot read ${target} — falling back to defaults\n`,
         );
-        continue;
-      }
-      stored[key] = value;
+        return {};
     }
-    const legacyLanguage = stored.ui_language;
-    delete stored.ui_language;
-    if (
-      !Object.prototype.hasOwnProperty.call(stored, "tui_language")
-      && legacyLanguage !== undefined
-      && isValueValid(CONFIG_KEYS.tui_language!, legacyLanguage)
-    ) {
-      stored.tui_language = legacyLanguage;
+    try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+            return {};
+        }
+        const stored: Record<string, string> = {};
+        for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+            if (typeof value !== "string") {
+                continue;
+            }
+            // 已知键的非法值告警后按未设置处理
+            if (isKnownKey(key) && !isValueValid(CONFIG_KEYS[key]!, value)) {
+                // 序列化非法值，避免控制字符伪造额外告警行
+                const defaultValue = CONFIG_KEYS[key]!.default;
+                process.stderr.write(
+                    `[warn] config: illegal value ${JSON.stringify(value)} for "${key}" — using default "${defaultValue}"\n`,
+                );
+                continue;
+            }
+            stored[key] = value;
+        }
+        const legacyLanguage = stored.ui_language;
+        delete stored.ui_language;
+        if (
+            !Object.prototype.hasOwnProperty.call(stored, "tui_language")
+            && legacyLanguage !== undefined
+            && isValueValid(CONFIG_KEYS.tui_language!, legacyLanguage)
+        ) {
+            stored.tui_language = legacyLanguage;
+        }
+        return stored;
+    } catch {
+        process.stderr.write(
+            `[warn] config: ${target} is not valid JSON — falling back to defaults\n`,
+        );
+        return {};
     }
-    return stored;
-  } catch {
-    process.stderr.write(`[warn] config: ${real} is not valid JSON — falling back to defaults\n`);
-    return {};
-  }
 }
 
 /**
@@ -457,55 +534,74 @@ function loadStored(): Record<string, string> {
  * @param stored 待保存配置
  */
 function saveStored(stored: Record<string, string>): void {
-  const real = expand(configPath());
-  const temp = `${real}.${process.pid}.${randomUUID()}.tmp`;
-  try {
-    mkdirSync(dirname(real), { recursive: true });
-    writeFileSync(temp, JSON.stringify(stored, null, 2) + "\n", "utf8");
-    renameSync(temp, real);
-  } catch (e) {
-    rmSync(temp, {force: true});
-    process.stderr.write(`[warn] config: cannot write ${real} — ${(e as Error).message}\n`);
-    throw e;
-  }
+    const target = expand(configPath());
+    const content = `${JSON.stringify(stored, null, 2)}\n`;
+    if (existsSync(target)) {
+        try {
+            if (readFileSync(target, "utf8") === content) {
+                return;
+            }
+        } catch {
+            // 忽略读取异常并继续写入
+        }
+    }
+    const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
+    try {
+        mkdirSync(dirname(target), {recursive: true});
+        writeFileSync(temp, content, "utf8");
+        renameSync(temp, target);
+    } catch (error) {
+        rmSync(temp, {force: true});
+        process.stderr.write(
+            `[warn] config: cannot write ${target} — ${(error as Error).message}\n`,
+        );
+        throw error;
+    }
 }
 
-/**
- * 定义 CLI 接受的配置子命令闭集
- */
-export const CONFIG_SUBCOMMANDS = ["get", "set", "reset", "list", "defaults", "is-set"] as const;
+// CLI 接受的配置子命令
+export const CONFIG_SUBCOMMANDS = [
+    "get",
+    "set",
+    "reset",
+    "list",
+    "defaults",
+    "is-set",
+] as const;
 // 配置命令帮助文本
 const CONFIG_USAGE = [
-  "Usage: parax config [get|set|reset|list|defaults|is-set] [arguments]",
-  "",
-  "  parax config                         interactive editor (TTY only)",
-  "  parax config list                    show effective values and sources",
-  "  parax config defaults                show implicit defaults",
-  "  parax config get <key>               print an effective value",
-  "  parax config set <key> <value>       store an explicit value",
-  "  parax config reset <key>             remove the explicit value",
-  "  parax config is-set <key>            report whether a value is explicit",
+    "Usage: parax config [get|set|reset|list|defaults|is-set] [arguments]",
+    "",
+    "  parax config                         interactive editor (TTY only)",
+    "  parax config list                    show effective values and sources",
+    "  parax config defaults                show implicit defaults",
+    "  parax config get <key>               print an effective value",
+    "  parax config set <key> <value>       store an explicit value",
+    "  parax config reset <key>             remove the explicit value",
+    "  parax config is-set <key>            report whether a value is explicit",
 ].join("\n");
+// 配置子命令
 type ConfigSubcommand = (typeof CONFIG_SUBCOMMANDS)[number];
 
+// 已解析的配置命令参数
 type ConfigArgs =
-  | { cmd: "get" | "is-set" | "reset"; key: string; ignoredArgs: string[] }
-  | { cmd: "set"; key: string; value: string; ignoredArgs: string[] }
-  | { cmd: "list" | "defaults"; ignoredArgs: string[] };
+    | {cmd: "get" | "is-set" | "reset"; key: string; ignoredArgs: string[]}
+    | {cmd: "set"; key: string; value: string; ignoredArgs: string[]}
+    | {cmd: "list" | "defaults"; ignoredArgs: string[]};
 
-/**
- * 描述通用命令参数解析结果
- */
-export type ArgvParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
+// 通用命令参数解析结果
+export type ArgvParseResult<T> =
+    | {ok: true; value: T}
+    | {ok: false; error: string};
 
 /**
  * 判断文本是否为配置子命令
  *
- * @param cmd 待检查文本
+ * @param command 待检查文本
  * @returns 文本是否属于子命令闭集
  */
-function isSubcommand(cmd: string): cmd is ConfigSubcommand {
-  return (CONFIG_SUBCOMMANDS as readonly string[]).includes(cmd);
+function isSubcommand(command: string): command is ConfigSubcommand {
+    return (CONFIG_SUBCOMMANDS as readonly string[]).includes(command);
 }
 
 /**
@@ -515,7 +611,7 @@ function isSubcommand(cmd: string): cmd is ConfigSubcommand {
  * @returns 文本是否含占位符语法
  */
 function isPlaceholder(value: string): boolean {
-  return /^[<{$]/.test(value) || value.includes("{{");
+    return /^[<{$]/.test(value) || value.includes("{{");
 }
 
 /**
@@ -526,31 +622,60 @@ function isPlaceholder(value: string): boolean {
  * @returns 解析后的子命令参数或错误
  */
 export function parseConfigArgv(
-  argv: readonly string[],
-  options: { allowPlaceholders?: boolean } = {},
+    argv: readonly string[],
+    options: {allowPlaceholders?: boolean} = {},
 ): ArgvParseResult<ConfigArgs> {
-  const [rawCmd = "", ...args] = argv;
-  if (!isSubcommand(rawCmd)) {
-    return { ok: false, error: `unknown subcommand (${CONFIG_SUBCOMMANDS.join(" | ")})` };
-  }
-  if (rawCmd === "list" || rawCmd === "defaults") {
-    return { ok: true, value: { cmd: rawCmd, ignoredArgs: args } };
-  }
-  const key = args[0] ?? "";
-  if (!(options.allowPlaceholders && isPlaceholder(key)) && !isKnownKey(key)) {
-    return { ok: false, error: `unknown key "${key}"` };
-  }
-  if (rawCmd === "get" || rawCmd === "is-set" || rawCmd === "reset") {
-    return { ok: true, value: { cmd: rawCmd, key, ignoredArgs: args.slice(1) } };
-  }
-  const value = args[1] ?? "";
-  if (!(options.allowPlaceholders && (isPlaceholder(key) || isPlaceholder(value)))) {
-    const err = validateSet(key, value);
-    if (err) {
-      return { ok: false, error: err };
+    const [rawCommand = "", ...args] = argv;
+    if (!isSubcommand(rawCommand)) {
+        return {
+            ok: false,
+            error: `unknown subcommand (${CONFIG_SUBCOMMANDS.join(" | ")})`,
+        };
     }
-  }
-  return { ok: true, value: { cmd: rawCmd, key, value, ignoredArgs: args.slice(2) } };
+    if (rawCommand === "list" || rawCommand === "defaults") {
+        return {
+            ok: true,
+            value: {
+                cmd: rawCommand,
+                ignoredArgs: args,
+            },
+        };
+    }
+    const key = args[0] ?? "";
+    if (!(options.allowPlaceholders && isPlaceholder(key)) && !isKnownKey(key)) {
+        return {
+            ok: false,
+            error: `unknown key "${key}"`,
+        };
+    }
+    if (rawCommand === "get" || rawCommand === "is-set" || rawCommand === "reset") {
+        return {
+            ok: true,
+            value: {
+                cmd: rawCommand,
+                key,
+                ignoredArgs: args.slice(1),
+            },
+        };
+    }
+    const value = args[1] ?? "";
+    const placeholderAllowed = options.allowPlaceholders
+        && (isPlaceholder(key) || isPlaceholder(value));
+    if (!placeholderAllowed) {
+        const error = validateSet(key, value);
+        if (error) {
+            return {ok: false, error};
+        }
+    }
+    return {
+        ok: true,
+        value: {
+            cmd: rawCommand,
+            key,
+            value,
+            ignoredArgs: args.slice(2),
+        },
+    };
 }
 
 /**
@@ -560,48 +685,47 @@ export function parseConfigArgv(
  * @returns 进程退出码
  */
 function dispatch(argv: readonly string[]): number {
-  const parsed = parseConfigArgv(argv);
-  if (!parsed.ok) {
-    process.stderr.write(`config: ${parsed.error}\n`);
-    return 1;
-  }
-  const args = parsed.value;
-  switch (args.cmd) {
-    case "get": {
-      process.stdout.write(resolveGet(loadStored(), args.key)!);
-      return 0;
+    const parsed = parseConfigArgv(argv);
+    if (!parsed.ok) {
+        process.stderr.write(`config: ${parsed.error}\n`);
+        return 1;
     }
-    case "set": {
-      withConfigLock(() => {
-        const stored = loadStored();
-        stored[args.key] = args.value;
-        saveStored(stored);
-      });
-      return 0;
+    const args = parsed.value;
+    switch (args.cmd) {
+        case "get": {
+            process.stdout.write(resolveGet(loadStored(), args.key)!);
+            return 0;
+        }
+        case "set": {
+            withConfigLock(() => {
+                const stored = loadStored();
+                stored[args.key] = args.value;
+                saveStored(stored);
+            });
+            return 0;
+        }
+        case "reset": {
+            withConfigLock(() => {
+                const stored = loadStored();
+                delete stored[args.key];
+                saveStored(stored);
+            });
+            return 0;
+        }
+        case "list": {
+            process.stdout.write(JSON.stringify(resolveList(loadStored())));
+            return 0;
+        }
+        case "defaults": {
+            process.stdout.write(JSON.stringify(resolveDefaults()));
+            return 0;
+        }
+        case "is-set": {
+            const isSet = Object.prototype.hasOwnProperty.call(loadStored(), args.key);
+            process.stdout.write(isSet ? "true" : "false");
+            return 0;
+        }
     }
-    case "reset": {
-      withConfigLock(() => {
-        const stored = loadStored();
-        delete stored[args.key];
-        saveStored(stored);
-      });
-      return 0;
-    }
-    case "list": {
-      process.stdout.write(JSON.stringify(resolveList(loadStored())));
-      return 0;
-    }
-    case "defaults": {
-      process.stdout.write(JSON.stringify(resolveDefaults()));
-      return 0;
-    }
-    case "is-set": {
-      process.stdout.write(
-        Object.prototype.hasOwnProperty.call(loadStored(), args.key) ? "true" : "false",
-      );
-      return 0;
-    }
-  }
 }
 
 /**
@@ -610,36 +734,38 @@ function dispatch(argv: readonly string[]): number {
  * @returns 配置流程完成后的 Promise
  */
 async function main(): Promise<void> {
-  const argv = process.argv.slice(2);
-  if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
-    process.stdout.write(`${CONFIG_USAGE}\n`);
-    return;
-  }
-  if (argv.length > 0) {
-    process.exitCode = dispatch(argv);
-    return;
-  }
+    const argv = process.argv.slice(2);
+    if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
+        process.stdout.write(`${CONFIG_USAGE}\n`);
+        return;
+    }
+    if (argv.length > 0) {
+        process.exitCode = dispatch(argv);
+        return;
+    }
 
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    process.stderr.write(
-      "parax config: no interactive terminal; use parax config list|get|set|reset|defaults|is-set\n",
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+        process.stderr.write(
+            "parax config: no interactive terminal; use parax config list|get|set|reset|defaults|is-set\n",
+        );
+        process.exitCode = 1;
+        return;
+    }
+
+    const {promptForConfigChanges} = await import("../lib/interactive-prompts.ts");
+    const changes = await promptForConfigChanges(
+        resolveInteractiveConfigSpecs(loadStored()),
     );
-    process.exitCode = 1;
-    return;
-  }
-
-  const {promptForConfigChanges} = await import("../lib/interactive-prompts.ts");
-  const changes = await promptForConfigChanges(resolveInteractiveConfigSpecs(loadStored()));
-  if (changes === null || changes.length === 0) {
-    return;
-  }
-  applyConfigChanges(changes);
-  process.stdout.write(uiText(
-    changes.length === 1 ? "config.savedOne" : "config.savedMany",
-    {count: String(changes.length)},
-  ));
+    if (changes === null || changes.length === 0) {
+        return;
+    }
+    applyConfigChanges(changes);
+    process.stdout.write(uiText(
+        changes.length === 1 ? "config.savedOne" : "config.savedMany",
+        {count: String(changes.length)},
+    ));
 }
 
 if (import.meta.main) {
-  await main();
+    await main();
 }

@@ -190,6 +190,10 @@ describe("parax-uninstall", () => {
         expect(settings.hooks?.Stop).toHaveLength(1);
         expect(Object.values(settings.hooks ?? {}).flat().some((entry) => entry._parax_source === HOOK_SOURCE))
             .toBe(false);
+
+        const repeated = run(["--force"]);
+        expect(repeated.exitCode,repeated.stderr).toBe(0);
+        expect(repeated.stdout).toContain("Nothing to remove");
     });
 
     test("rejects a state root that contains HOME before deleting anything", () => {

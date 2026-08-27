@@ -31,7 +31,7 @@ function contractProblems(skill: (typeof SKILLS)[number], body: string): string[
     const problems: string[] = [];
     if (/\b(?:expert|army|persona|viewpoint|reviewer|role)\b/i.test(body)) problems.push("role packaging remains");
     const required: Record<typeof skill, string[]> = {
-        "design-consultation": ["root or Plan mode", "taste show", "design-proposal-replace", "do not invoke"],
+        "design-consultation": ["configured artifact or Plan mode", "taste show", "design-proposal-replace", "do not invoke"],
         "design-shotgun": ["standalone", "never use\nmtime", "DESIGN_TASTE_EVIDENCE", "mockups-replace"],
         "design-html": ["one exact source", "PARAX_PRETEXT_BUNDLE", "375,768,1024,1440", "bin/parax-design.ts finalized write"],
         "design-review": [
@@ -90,8 +90,9 @@ describe("Design skill contracts", () => {
             "design-review": "read-write",
         });
         for (const skill of ["design-consultation", "design-shotgun", "design-html"] as const) {
-            expect(read(`skills/${skill}/SKILL.md.tmpl`)).toContain("does not" );
-            expect(read(`skills/${skill}/SKILL.md.tmpl`)).toContain("`TODOS.md`");
+            const template = read(`skills/${skill}/SKILL.md.tmpl`);
+            expect(template).toContain("`TODOS.md`");
+            expect(template).toMatch(/(?:does\s+not|never)[\s\S]{0,120}`TODOS\.md`/);
         }
         expect(read("skills/design-review/SKILL.md")).toContain("parax-todos.ts annotate-fixed");
         expect(read("skills/design-review/SKILL.md")).toContain("Add or Skip");

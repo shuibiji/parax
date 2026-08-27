@@ -2,12 +2,13 @@
 /**
  * @fileoverview 管理每题的显式提问偏好
  */
-import { existsSync, readFileSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { isOneWayDoor } from "../scripts/one-way-doors.ts";
-import { withFileLock, writeFileAtomic } from "../lib/file-transaction.ts";
-import { slugify } from "./parax-slug.ts";
-import { getConfigValue } from "./parax-config.ts";
+import {existsSync, mkdirSync, readFileSync} from "node:fs";
+import {homedir} from "node:os";
+
+import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
+import {isOneWayDoor} from "../scripts/one-way-doors.ts";
+import {getConfigValue} from "./parax-config.ts";
+import {slugify} from "./parax-slug.ts";
 
 /**
  * 表示问题编号到偏好值的映射
@@ -80,8 +81,11 @@ function stateRoot(): string {
  * @returns 由远端地址或当前目录生成的项目代号
  */
 function resolveSlug(): string {
-  const r = Bun.spawnSync(["git", "remote", "get-url", "origin"], { stdout: "pipe", stderr: "pipe" });
-  const remote = r.exitCode === 0 ? r.stdout.toString().trim() : "";
+  const result = Bun.spawnSync(["git", "remote", "get-url", "origin"], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const remote = result.exitCode === 0 ? result.stdout.toString().trim() : "";
   return slugify(remote || process.cwd());
 }
 
@@ -92,7 +96,7 @@ function resolveSlug(): string {
  */
 function prefFile(): string {
   const dir = `${stateRoot()}/projects/${resolveSlug()}`;
-  mkdirSync(dir, { recursive: true });
+  mkdirSync(dir, {recursive: true});
   return `${dir}/question-preferences.json`;
 }
 
@@ -184,7 +188,11 @@ function doWrite(input: string): void {
   } catch {
     fail("invalid JSON");
   }
-  if (!j.question_id || !QID_RE.test(String(j.question_id)) || String(j.question_id).length > 64) {
+  if (
+    !j.question_id
+    || !QID_RE.test(String(j.question_id))
+    || String(j.question_id).length > 64
+  ) {
     fail("invalid question_id");
   }
   // 保留原始类型进行闭集校验，拒绝非字符串值
@@ -217,13 +225,21 @@ function doWrite(input: string): void {
   const file = prefFile();
   withFileLock(file, "parax-question-preference", () => {
     const prefs = ensureAndRead(file);
-    prefs[String(j.question_id)] = String(j.preference);
+    const questionId = String(j.question_id);
+    const preference = String(j.preference);
+    if (Object.hasOwn(prefs, questionId) && prefs[questionId] === preference) {
+      return;
+    }
+    prefs[questionId] = preference;
     writeFileAtomic(file, JSON.stringify(prefs, null, 2));
   });
   process.stdout.write(`OK: ${j.question_id} → ${j.preference} (source: ${j.source})\n`);
   // 偏好始终落盘；总开关关闭时明确说明当前不生效
   if (getConfigValue("question_tuning") !== "true") {
-    process.stdout.write("note: question_tuning is off — stored but inactive until: parax-config set question_tuning true\n");
+    process.stdout.write(
+      "note: question_tuning is off — stored but inactive until: "
+      + "parax-config set question_tuning true\n",
+    );
   }
 }
 
@@ -279,7 +295,12 @@ function doStats(): void {
   const file = prefFile();
   const prefs = withFileLock(file, "parax-question-preference", () => ensureAndRead(file));
   const entries = Object.entries(prefs);
-  const counts = { "always-ask": 0, "never-ask": 0, "ask-only-for-one-way": 0, other: 0 };
+  const counts = {
+    "always-ask": 0,
+    "never-ask": 0,
+    "ask-only-for-one-way": 0,
+    other: 0,
+  };
   for (const [, v] of entries) {
     if (v === "always-ask" || v === "never-ask" || v === "ask-only-for-one-way") {
       counts[v]++;
@@ -296,14 +317,26 @@ function doStats(): void {
   }
 }
 
-/**
- * 定义 CLI 接受的偏好子命令闭集
- */
+// 支持的偏好子命令
 export const QUESTION_PREFERENCE_SUBCOMMANDS = [
-  "--check", "--write", "--read", "--clear", "--stats", "--help", "-h", "",
+  "--check",
+  "--write",
+  "--read",
+  "--clear",
+  "--stats",
+  "--help",
+  "-h",
+  "",
 ] as const;
+
+/**
+ * 支持的偏好子命令
+ */
 type QuestionPreferenceSubcommand = (typeof QUESTION_PREFERENCE_SUBCOMMANDS)[number];
 
+/**
+ * 偏好子命令的解析结果
+ */
 type QuestionPreferenceArgs =
   | {cmd: "--check"; questionId: string; summary: string; ignoredArgs: string[]}
   | {cmd: "--write"; payload: string; ignoredArgs: string[]}
@@ -323,14 +356,24 @@ export type QuestionPreferenceArgvParseResult =
  * @param argv 命令行参数
  * @returns 解析后的子命令参数或错误
  */
-export function parseQuestionPreferenceArgv(argv: readonly string[]): QuestionPreferenceArgvParseResult {
+export function parseQuestionPreferenceArgv(
+  argv: readonly string[],
+): QuestionPreferenceArgvParseResult {
   const [rawCmd = "", ...args] = argv;
   if (!(QUESTION_PREFERENCE_SUBCOMMANDS as readonly string[]).includes(rawCmd)) {
     return {ok: false, error: `unknown subcommand '${rawCmd}'`};
   }
   const cmd = rawCmd as QuestionPreferenceSubcommand;
   if (cmd === "--check") {
-    return {ok: true, value: {cmd, questionId: args[0] ?? "", summary: args[1] ?? "", ignoredArgs: args.slice(2)}};
+    return {
+      ok: true,
+      value: {
+        cmd,
+        questionId: args[0] ?? "",
+        summary: args[1] ?? "",
+        ignoredArgs: args.slice(2),
+      },
+    };
   }
   if (cmd === "--write") {
     if (args[0] === undefined) {
@@ -339,7 +382,14 @@ export function parseQuestionPreferenceArgv(argv: readonly string[]): QuestionPr
     return {ok: true, value: {cmd, payload: args[0], ignoredArgs: args.slice(1)}};
   }
   if (cmd === "--clear") {
-    return {ok: true, value: {cmd, questionId: args[0] ?? "", ignoredArgs: args.slice(1)}};
+    return {
+      ok: true,
+      value: {
+        cmd,
+        questionId: args[0] ?? "",
+        ignoredArgs: args.slice(1),
+      },
+    };
   }
   return {ok: true, value: {cmd, ignoredArgs: args}};
 }

@@ -1,7 +1,7 @@
 /*
- * @fileoverview 分离的中英文 README 必须互链、保持入口文档结构，并跟随公开 Skill 名单
+ * @fileoverview 双语 README 的机器结构和公开硬事实必须保持一致
  *
- * Tier: gate. Cost: free. Method: metadata-derived completeness and static public-doc contracts.
+ * Tier: gate. Cost: free. Method: metadata-derived completeness and static fact contracts.
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
@@ -13,6 +13,9 @@ const CHINESE = readFileSync(join(ROOT, "README.zh-CN.md"), "utf8");
 const PACKAGE = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
     files?: string[];
 };
+const HERO_LIGHT = join(ROOT, "assets", "readme", "parax-hero-light.svg");
+const HERO_DARK = join(ROOT, "assets", "readme", "parax-hero-dark.svg");
+const DOCUMENTS = [ENGLISH, CHINESE] as const;
 
 /**
  * 从当前模板 frontmatter 推导公开 Skill 名单
@@ -61,57 +64,36 @@ function tableSkills(section: string): string[] {
         .sort();
 }
 
-const DOCUMENTS = [ENGLISH, CHINESE] as const;
-
-// 静态判据只守结构、逐字事实和已知歧义，不用词表判断整篇文案质量。
+// 这里只守文件关系、派生清单和公开硬事实，不锁定标题、文案与视觉排版。
 describe("split bilingual README contract", () => {
-    test("the complete English and Chinese documents link to each other and ship together", () => {
-        expect(ENGLISH).toContain("**English** | [简体中文](README.zh-CN.md)");
-        expect(CHINESE).toContain("[English](README.md) | **简体中文**");
+    test("the bilingual entry pages and local theme assets ship together", () => {
+        expect(ENGLISH).toContain('href="README.zh-CN.md"');
+        expect(CHINESE).toContain('href="README.md"');
         expect(PACKAGE.files).toEqual(expect.arrayContaining(["README.md", "README.zh-CN.md"]));
-    });
-
-    test("both openings explain the product before naming either host", () => {
-        const englishOpening = ENGLISH.slice(0, ENGLISH.indexOf("## Core ideas"));
-        const chineseOpening = CHINESE.slice(0, CHINESE.indexOf("## 核心理念"));
-        expect(englishOpening).toContain("delivery process you can inspect, resume, and verify");
-        expect(chineseOpening).toContain("看得见、接得上、验得过的交付流程");
-        for (const opening of [englishOpening, chineseOpening]) {
-            expect(opening).not.toContain("Claude Code");
-            expect(opening).not.toContain("Codex");
-        }
-    });
-
-    test("both documents state the ethos and one primary workflow without repeating a scenario walkthrough", () => {
+        expect(existsSync(HERO_LIGHT)).toBe(true);
+        expect(existsSync(HERO_DARK)).toBe(true);
         for (const text of DOCUMENTS) {
-            expect(text).toContain("[PARAX.md](PARAX.md)");
-            expect(text).toContain(
-                "/parax:plan → /parax:autoplan → /parax:plan-case → /parax:implement → /parax:review → /parax:qa → /parax:ship",
-            );
+            expect(text).toContain('srcset="assets/readme/parax-hero-dark.svg"');
+            expect(text).toContain('srcset="assets/readme/parax-hero-light.svg"');
+            expect(text).toContain('src="assets/readme/parax-hero-light.svg"');
+            expect(text).not.toContain("img.shields.io");
         }
-        expect(ENGLISH).toContain("Evidence before confidence");
-        expect(ENGLISH).toContain("Real execution decides status");
-        expect(CHINESE).toContain("先看证据，再下结论");
-        expect(CHINESE).toContain("真实执行决定结果");
     });
 
-    test("both documents list every namespaced Skill exactly once", () => {
+    test("both documents list every namespaced Skill exactly once in the full catalog", () => {
         const expected = metadataSkills();
         const english = bounded(ENGLISH, "<!-- skills:en:start -->", "<!-- skills:en:end -->");
         const chinese = bounded(CHINESE, "<!-- skills:zh:start -->", "<!-- skills:zh:end -->");
         expect(expected).toHaveLength(28);
         expect(tableSkills(english)).toEqual(expected);
         expect(tableSkills(chinese)).toEqual(expected);
-        expect(expected).toContain("parax:plan");
-        expect(expected).not.toContain("plan");
     });
 
-    test("host support reflects the real 28-Skill and 24-Skill boundaries", () => {
+    test("host counts, plugin identities, and unsupported Codex Skills stay accurate", () => {
         for (const text of DOCUMENTS) {
             expect(text).toContain("parax@skills-dir");
             expect(text).toContain("parax@parax-local");
             expect(text).toContain("/parax:plan");
-            expect(text).toContain("/parax-plan");
             for (const omitted of ["`codex`", "`careful`", "`freeze`", "`unfreeze`"]) {
                 expect(text, omitted).toContain(omitted);
             }
@@ -122,68 +104,32 @@ describe("split bilingual README contract", () => {
         expect(ENGLISH).toContain("Codex | 24 Skills");
         expect(CHINESE).toContain("Claude Code | 28 个 Skill");
         expect(CHINESE).toContain("Codex | 24 个 Skill");
-        expect(ENGLISH).toContain("reports cross-model review as unavailable");
-        expect(CHINESE).toContain("明确标记跨模型评审不可用");
     });
 
-    test("installation stays concise while covering package, source, platform, and host choices", () => {
+    test("both documents retain the supported installation and lifecycle commands", () => {
         for (const text of DOCUMENTS) {
-            for (const marker of [
-                "Bun 1.0",
-                "Node.js",
+            for (const command of [
                 "npm install --global parax-skills",
-                "npm install --global parax-skills@1.0.0",
                 "npx --yes parax-skills@latest setup",
                 "./setup",
                 ".\\setup.ps1",
                 "parax setup --host claude --default --quiet",
                 "parax setup --host codex --default --quiet",
-                "parax setup --host both --default --quiet",
-                "parax setup --host auto --default --quiet",
-                "postinstall",
-            ]) {
-                expect(text, marker).toContain(marker);
-            }
-        }
-        expect(ENGLISH).toContain("macOS and Linux:");
-        expect(ENGLISH).toContain("Windows PowerShell:");
-        expect(CHINESE).toContain("macOS 和 Linux：");
-        expect(CHINESE).toContain("Windows PowerShell：");
-    });
-
-    test("upgrade, uninstall, repair, and common failures remain easy to find", () => {
-        for (const text of DOCUMENTS) {
-            for (const marker of [
+                "parax routing install --host claude --scope project",
+                "parax routing install --host claude --scope global",
                 "parax upgrade",
-                "/parax:parax-upgrade",
                 "parax uninstall",
-                "parax uninstall --keep-state",
-                "parax uninstall --force",
-                "npm uninstall --global parax-skills",
                 "parax doctor",
                 "parax setup --repair",
-                "parax config",
-                "codex login",
-                "Playwright Chromium",
-                "PARAX_BROWSER_EXECUTABLE_PATH",
             ]) {
-                expect(text, marker).toContain(marker);
+                expect(text, command).toContain(command);
             }
-        }
-    });
-
-    test("README content is an entry page rather than a dated development log", () => {
-        for (const text of DOCUMENTS) {
             expect(text).not.toContain("E404");
-            expect(text).not.toContain("not yet published");
-            expect(text).not.toContain("还没有正式发布");
-            expect(text).not.toContain("release-candidate evidence");
-            expect(text).not.toMatch(/\b\d+ pass(?:ed)?[,，]\s*\d+ skip/);
             expect(text).not.toMatch(/20\d{2}-\d{2}-\d{2}/);
         }
     });
 
-    test("platform claims preserve the verified support boundary", () => {
+    test("platform claims do not overstate unverified systems", () => {
         expect(ENGLISH).toMatch(/Linux[^\n]*Supported and tested/);
         expect(ENGLISH).toMatch(/macOS[^\n]*Best-effort/);
         expect(ENGLISH).toMatch(/WSL2[^\n]*Not yet tested/);
@@ -192,15 +138,5 @@ describe("split bilingual README contract", () => {
         expect(CHINESE).toMatch(/macOS[^\n]*尽力支持/);
         expect(CHINESE).toMatch(/WSL2[^\n]*尚未测试/);
         expect(CHINESE).toMatch(/原生 Windows[^\n]*实验性/);
-    });
-
-    test("both documents link project history and credit upstream work without claiming affiliation", () => {
-        for (const text of DOCUMENTS) {
-            expect(text).toContain("(CHANGELOG.md)");
-            expect(text).toContain("https://github.com/garrytan/gstack");
-            expect(text).toContain("https://github.com/obra/superpowers");
-        }
-        expect(ENGLISH).toContain("not affiliated");
-        expect(CHINESE).toContain("没有隶属");
     });
 });

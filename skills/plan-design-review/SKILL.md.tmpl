@@ -48,10 +48,11 @@ modify application code or create a second design plan.
 
 {{CODEGRAPH_PROBE}}
 
-4. Read `DESIGN.md` only if it exists. It is optional project-level design guidance, not a
+4. Run `parax-design.ts system check`. Its JSON includes the resolved `target`; read that exact file
+   only when the status is `canonical`. It is optional project-level design guidance, not a
    prerequisite. When present, calibrate every relevant finding against it. When absent, use the
    selected plan, existing repository patterns, accessibility requirements, and user feedback. Do
-   not create or modify `DESIGN.md` in this workflow.
+   not create or modify the configured `DESIGN.md` artifact in this workflow.
 
 5. **Recover only from durable facts for this exact plan.** Run
    `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-read "$PLAN_FILE"`, read the review ledger,
@@ -108,15 +109,15 @@ question with the six Autoplan principles instead of prompting.
 
 ## Step 3 — Create a design run and variants
 
-Freeze one unique `DESIGN_REVIEW_RUN_ID` for this complete review invocation. It identifies the plan
-revision produced by all seven passes; do not reuse an image run ID from an older review. For each
-screen or coherent screen set in scope, create one unique image run under:
+Freeze one unique `DESIGN_REVIEW_RUN_ID` for this complete review invocation. An exact resumed
+invocation reuses that ID and its durable state; a new review invocation must not reuse an image run
+ID from an older review. For each screen or coherent screen set in scope, create one run under:
 
 `~/.parax/projects/<slug>/designs/<screen>-<YYYYMMDD-HHMMSS>-<run-id>/`
 
 Use `PARAX_STATE_ROOT` when it is set. The run directory owns `session.json`, image variants,
 `design-board.html`, `feedback-pending.json`, `feedback.json`, and `approved.json`. Never reuse a
-same-day directory from another run.
+same-day directory from another run identity; an exact identity rerun resumes the matching directory.
 
 Build one concrete brief from the selected plan, optional `DESIGN.md`, existing components, and
 resolved review decisions. Generate sequentially:

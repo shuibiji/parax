@@ -4,11 +4,11 @@
 
 - 目标：逐文件完整阅读并修正代码、脚本和测试的注释、格式、控制语句与确定的 import 警告
 - 边界：不改变业务逻辑、场景、输出含义、产物合同或宿主行为
-- 清单：162 个生产代码文件，共 36174 行
-- TypeScript：154 个文件，共 36084 行
-- JavaScript / MJS：2 个文件，共 45 行，其中 `assets/pretext/pretext.js` 是保留原始许可证的第三方压缩产物
-- Shell：6 个文件，共 45 行
-- 测试文件的继续清理按用户要求暂停；已完成的测试文件改动保留
+- 生产范围：179 个已跟踪或未忽略的代码与脚本文件，共 42930 行
+- TypeScript：171 个文件，共 42848 行
+- JavaScript / MJS：2 个文件，共 43 行，其中 `assets/pretext/pretext.js` 是保留原始许可证的第三方产物
+- 无扩展名脚本：6 个文件，共 39 行，包括 `setup` 与五个 Claude Hook
+- 生产代码已逐文件读完；继续逐文件读取和清理测试代码
 
 ## Rules
 
@@ -158,17 +158,74 @@
 | `scripts/resolvers/gen-tasks-section.ts` | complete | 文件说明包含完整设计和变更推理；常量使用单行 JSDoc；两个动态构建函数缺少规范的阶段、消费 Skills、参数和返回值说明；双空格缩进 | 已登记三个任务发射消费 Skills 与 autoplan 聚合消费关系并补齐函数说明 | 任务发射、聚合真实命令和 comment-ban 测试通过且固定字面量未变 |
 | `bin/parax-qa-run.ts` | complete | 缺少文件、类型、常量和全部函数说明；多个控制语句与异常分支挤在一行 | 已补计划证据、运行初始化、身份检查、边界执行、当前状态和命令分派说明并展开控制语句 | QA 执行、产物与消费接线测试通过且固定字面量未变 |
 | `lib/browser-commands.ts` | complete | 缺少文件、类型、接口、常量和全部函数说明；多个控制语句和循环挤在一行 | 已补命令结构、字段校验、元数据端点、网址、路径和敏感值处理说明并展开控制语句 | 浏览器 CLI、对齐与内容安全测试通过且固定字面量未变 |
+| `scripts/resolvers/preamble/gen-ai-posture.ts` | complete | 未发现规范问题 | 无需修改 | typecheck、lint 与生成新鲜度通过 |
+| `scripts/resolvers/preamble/gen-artifact-language.ts` | complete | 未发现规范问题 | 无需修改 | typecheck、lint 与生成新鲜度通过 |
+| `scripts/resolvers/gen-browser-capability-probe.ts` | complete | 未发现规范问题 | 无需修改 | typecheck、lint 与生成新鲜度通过 |
+| `lib/setup-plan.ts` | complete | 未发现规范问题 | 无需修改 | typecheck、lint 通过 |
+| `lib/setup-command.ts` | complete | 未发现规范问题 | 无需修改 | typecheck、lint 通过 |
+| `lib/branch-policy.ts` | complete | 文件说明使用普通块注释；常量缺少简短说明；参数和调用排版过密 | 已改为规范文件说明、补常量说明并统一空格 | 分支策略测试、typecheck、lint 通过 |
+| `lib/ui-locale.ts` | complete | 已保存语言仍从 `$HOME/.parax` 读取，绕过统一的 `PARAX_STATE_ROOT` | 已改用统一状态根并补真实子进程回归测试 | 界面语言、配置迁移、并发配置测试及 typecheck、lint 通过 |
+| `lib/artifact-migration.ts` | complete | 文件说明使用普通块注释；导入、参数、对象和函数调用排版过密 | 已改为规范文件说明并统一排版 | 产物迁移和项目设置测试及 typecheck、lint 通过 |
+| `lib/setup-tui.ts` | complete | 安装状态标记使用四层嵌套条件表达式 | 已改为显式状态分支 | Setup 终端界面测试及 typecheck、lint 通过 |
+| `lib/codex-setup.ts` | complete | Codex 就绪状态使用多层嵌套条件表达式 | 已改为显式状态分支 | Codex Setup 测试及 typecheck、lint 通过 |
+| `lib/codegraph-setup.ts` | complete | 索引状态使用多层嵌套条件表达式；一处中文说明不自然 | 已改为显式状态分支并修正文案 | Codegraph Setup 测试及 typecheck、lint 通过 |
+| `bin/parax-artifacts.ts` | complete | 常量与入口缺少说明；参数、调用和对象排版过密；状态选择使用嵌套条件表达式 | 已补常量和入口说明、统一排版并展开状态分支 | 产物迁移与重复执行守卫及 typecheck、lint 通过 |
+| `bin/parax-branch-policy.ts` | complete | 常量与入口缺少说明；参数、调用和对象排版过密 | 已补常量和入口说明并统一排版 | 分支策略与重复执行守卫及 typecheck、lint 通过 |
+| `bin/parax-routing.ts` | complete | 常量、参数结构和入口缺少说明；部分参数与调用排版过密 | 已补说明、统一排版并提取入口函数 | 路由范围与重复执行守卫及 typecheck、lint 通过 |
+| `test/repeatability-mutation-guards.test.ts` | complete | 文件说明顺序、导入和调用排版不规范；格式锚点随生产格式改动失效 | 已统一文件说明和排版并同步真实生产锚点 | 重复执行变异守卫、typecheck、lint 通过 |
+| `lib/skill-routing.ts` | complete | 文件说明使用普通块注释；导出常量和标记缺少说明；删除路径排版过密并使用多层条件表达式 | 已补规范文件与常量说明、统一排版并展开内容拼接分支 | 路由范围与重复执行守卫及 typecheck、lint 通过 |
+| `lib/project-settings.ts` | complete | 导入、常量、参数、对象和路径拼接排版过密；导出常量缺少说明 | 已补常量说明并统一项目设置与路径函数排版 | 项目设置、路由、迁移、分支策略及 typecheck、lint 通过 |
+| `bin/parax-question-preference.ts` | complete | 导入、参数解析、统计对象和子命令常量排版过密；子命令类型缺少说明 | 已补类型说明并统一命令实现排版 | 提问偏好和调优测试 32 pass，typecheck、lint 通过 |
+| `bin/parax-codex-session-import.ts` | complete | 会话选择和导入记录类型缺少说明；对象收窄与消息提取使用条件表达式；参数和调用排版过密 | 已补类型说明、展开消息提取分支并统一排版 | Codex 会话导入和参数合同测试 51 pass，typecheck、lint 通过 |
+| `bin/parax-upgrade-check.ts` | complete | Node 导入次序、版本段变量和配置读取命名不清；暂缓时长使用多层条件表达式；异常注释挤在控制语句内 | 已统一导入、改用可读命名并展开暂缓时长和异常分支 | 更新检查和前言命令测试 51 pass，typecheck、lint 通过 |
+| `scripts/resolvers/gen-review-completion-audit.ts` | complete | 文件与常量说明末尾带标点；输出辅助函数未明确消费阶段；两处大型条件表达式降低可读性 | 已统一说明、补 review 与 ship 消费关系并展开输出和规则组装分支 | 完成度审计与 resolver 矩阵 27 pass，双宿主生成、typecheck、lint 通过 |
+| `scripts/gen-skill-docs.ts` | complete | 文件、常量和函数说明末尾带标点；模型参数使用单引号和短变量名；渲染、宿主循环与产物写入排版过密 | 已统一中文说明、可读命名、导入次序、控制语句与生成路径排版 | 双宿主 dry-run 新鲜、构建和 resolver 测试 9 pass、样式守卫 3 pass，typecheck、lint 通过 |
+| `scripts/resolvers/gen-review-parallel-checklists.ts` | complete | 文件、类型、字段与函数说明末尾带标点；双空格缩进、短变量名和大型宿主条件表达式降低可读性 | 已统一四空格排版、可读命名、类型说明并展开宿主派发分支 | 清单选择、Codex 代理和 Ship 合同测试 61 pass，双宿主 dry-run、typecheck、lint 通过 |
+| `lib/design-daemon-client.ts` | complete | 健康状态校验使用多项条件表达式；函数签名、守护进程启动和看板请求排版过密 | 已展开健康校验并统一生命周期与 HTTP 调用排版 | 设计守护进程和反馈测试 14 pass，typecheck、lint 通过 |
+| `lib/codex-plugin.ts` | complete | 市场与插件列表解析使用条件表达式；配置行、正则和插件查询排版过密 | 已展开列表校验并统一配置与插件生命周期排版 | Codex 本地插件测试 3 pass，typecheck、lint 通过 |
+| `lib/design-taste.ts` | complete | 键名比较重复排序；档案校验条件、置信度计算、聚合查找和返回类型排版过密 | 已复用期望键排序并统一校验、聚合与档案写入排版 | 设计偏好和 Design CLI 测试 16 pass，typecheck、lint 通过 |
+| `bin/parax-learning.ts` | complete | 文件、常量、类型和函数说明末尾带标点；导入、条件、对象和参数排版过密；大量短变量名降低可读性 | 已统一中文说明、导入次序、可读命名、控制语句和检索排序排版 | 经验记录、检索、裁剪和参数合同测试 90 pass，typecheck、lint 通过 |
+| `lib/design-audit.ts` | complete | 状态和截图校验条件、路径计算、函数参数与对象写入排版过密；一处 try/catch 挤在单行 | 已统一审计解析、截图登记、最终报告和列表排序排版并展开异常分支 | 设计审计、视觉对比和 CLI 测试 21 pass，typecheck、lint 通过 |
+| `lib/plan-artifact.ts` | complete | 文件、常量、接口和函数说明末尾带标点；围栏变量、条件、签名、表格与结构检查排版过密 | 已统一中文说明、可读命名、段落操作、设计证据和结构检查排版 | 计划产物、设计消费和视觉目标测试 11 pass，样式守卫 3 pass，typecheck、lint 通过 |
+| `bin/parax-browser.ts` | complete | 文件、常量、类型和函数说明末尾带标点；命令、旗标、仓库探测和守护进程调用排版过密；一处控制语句和空 catch 挤在单行 | 已统一中文说明、接口与命令排版并展开仓库探测、状态选择和异常分支 | 浏览器 CLI 与设置测试 10 pass，样式守卫 3 pass，typecheck、lint 通过 |
+| `bin/parax-upgrade.ts` | complete | 文件、常量、类型和函数说明末尾带标点；版本段变量过短；宿主来源、所有权记录、安装来源和 npm 修复排版过密；多处嵌套条件表达式与空 catch 降低可读性 | 已统一中文说明、可读命名、安装与回滚流程排版并展开宿主来源、所有权和安装来源分支 | 升级身份与安装方式测试 19 pass，typecheck、lint 通过 |
+| `bin/parax-config.ts` | complete | Node 导入、双空格缩进、配置键、类型、函数参数和对象排版不统一；路径与解析变量过短；配置值、锁所有者、锁回收和命令结果使用多层条件表达式 | 已统一四空格排版、可读命名、配置键与命令结构并展开校验、锁回收和参数解析分支；同步更新真实变异锚点 | 配置、语言迁移、并发锁和界面语言测试 39 pass，typecheck、lint 通过 |
+| `bin/parax-uninstall.ts` | complete | 导入次序、参数闭集、帮助文本、钩子识别、路径判断和预览结构排版过密；未知参数命名过短；链接、钩子所有权和预览项使用条件表达式 | 已统一导入、可读命名、帮助文本和卸载流程排版并展开链接解析、钩子所有权、路径判断和预览构建分支 | 卸载、后台服务、npm 安装卸载、Codex 插件和并发状态测试 38 pass，typecheck、lint 通过 |
+| `bin/parax-next-version.ts` | complete | 文件、常量、类型和函数说明末尾带标点且函数说明缺少分隔；版本、命令、请求、工作区和参数解析使用大量短变量名；远端请求、命令参数、返回对象和版本选择排版过密；多处条件表达式降低可读性 | 已统一中文说明、接口、可读命名、命令调用与固定输出排版并展开版本解析、仓库识别、请求过滤、工作区扫描和参数分支 | 版本工具、命令参数、Ship 发布与外部动作测试 68 pass，typecheck、lint 通过 |
+| `lib/design-daemon.ts` | complete | 请求体异常、记录收窄、标签与能力令牌解析、反馈状态和动作使用条件表达式；看板发布、重新加载、路由响应与空闲检查排版过密；部分调用缺少空格 | 已统一请求解析、发布身份、反馈状态、重新加载、路由响应和空闲关闭排版，并复用固定请求体错误响应 | 设计守护进程测试 7 pass，typecheck、lint 通过 |
+| `lib/design-visual-comparison.ts` | complete | 文件、常量、接口和函数说明末尾带标点；上下文、差异、分析、产物、要求和结果校验条件排版过密；相对路径变量过短；结果状态和图像扩展名使用条件表达式；部分调用缺少空格 | 已统一中文说明、可读命名、路径、校验、产物创建和结果记录排版并展开状态与图像格式分支；同步更新真实高严重度变异锚点 | 视觉比较、CLI、变异守卫、设计审计和 QA 执行测试 33 pass，typecheck、lint 通过 |
+| `lib/todos-artifact.ts` | complete | 文件、类型、接口、常量和函数说明末尾带标点；内部解析类型缺少说明；文档边界、日期、组件、递归更新、标识和修复注解排版过密；相对路径与递归中间值不够明确 | 已统一中文说明、内部接口、可读命名、文档解析、现有项更新、稳定标识和修复注解排版并展开长条件 | 待办产物、变异守卫、工作流与 CLI 测试 27 pass，typecheck、lint 通过 |
+| `bin/parax-design.ts` | complete | 文件、常量、类型和函数说明末尾带标点；Node 与项目导入、子命令、宿主命令、设计路径、渲染身份、看板文件和固定输出排版过密；多处调用缺少空格；旗标和仓库根目录使用条件表达式 | 已统一中文说明、导入、子命令、可读路径、渲染身份、看板创建与发布输出排版并展开旗标、仓库探测和独立运行参数校验 | 设计 CLI、独立运行、产物、生命周期与守护进程测试 21 pass，typecheck、lint 通过 |
+| `lib/qa-execution.ts` | complete | 文件、类型、接口、常量和函数说明末尾带标点；共享记录和进程选项缺少说明；普通对象收窄、预期断言计数和路径判断使用条件表达式；规格校验、视觉执行、HTTP 执行和终态记录对象排版过密 | 已统一中文说明、共享接口、请求与进程校验、路径、断言、视觉与 HTTP 执行记录及终态记录排版，并展开对象收窄和断言计数分支 | QA 执行、QA 产物和视觉比较 CLI 测试 27 pass，typecheck、lint 通过 |
+| `lib/design-artifact.ts` | complete | 运行类型、输入类型、稳定 JSON 身份、输入规范化、运行恢复、图像识别、视觉检查、审批解析和视口记录排版过密；部分调用缺少空格 | 已统一类型列表、稳定身份、默认输入、运行恢复、图像识别、视觉检查和审批校验排版并修正调用空格 | 设计产物、会话、中断恢复、最终交付、CLI 与 QA 测试 52 pass，typecheck、lint 通过 |
+| `bin/parax-codex.ts` | complete | 文件、常量、类型和函数说明末尾带标点；接口说明过长；探测、事件解析、进程结果、参数和分派使用大量短变量名；子命令、返回对象、命令参数和多层条件表达式排版过密 | 已统一中文说明、导入、接口、可读命名、探测、事件解析、进程结果、子命令参数与分派排版，并展开状态、错误原因、会话保存和参数校验分支 | Codex 图片、会话、边界、适配器、命令合同、宿主与样式测试 112 pass，typecheck、lint 通过 |
+| `bin/parax-doctor.ts` | complete | 包身份、技能文件与外部名称、所有权版本、插件状态、可选能力和安装汇总使用条件表达式；技能排序键过短；市场清单类型、钩子归属和稳定 JSON 身份排版过密 | 已统一包身份、技能枚举、所有权、市场清单、钩子归属、稳定身份、插件状态、可选能力与安装汇总排版，并改用可读命名 | Doctor、安装、运行时资源、帮助、README 与样式测试 33 pass，typecheck、lint 通过 |
+| `lib/qa-artifact.ts` | complete | Node 导入次序、仓库相对路径、敏感值递归处理、检出指纹、运行与证据校验、运行身份、证据引用、注记、报告和终态检查排版过密；一处空 catch 和一处单行控制语句 | 已统一导入、可读路径、脱敏、指纹、分组校验、运行身份、证据、注记、报告、终态验证与列表排序排版，并补当前行为异常说明 | QA 产物、执行、重复执行变异守卫、npm 安装与样式测试 36 pass，typecheck、lint 通过 |
+| `lib/browser-manager.ts` | complete | 文件、类型、常量和函数说明末尾带标点；对话框记录、Xvfb 环境、递归内容处理、人机交接、命令分派、控制台与网络结果、性能记录、页面快照、响应式截图、Cookie 和下载排版过密；多处嵌套条件表达式 | 已统一中文说明、类型、启动环境、递归内容、人机交接、命令结果、性能采集、快照、截图、Cookie 与下载排版并展开条件分支；修正性能方法绑定后完成回归 | Browser Manager 11 pass，样式测试 3 pass，typecheck、lint 通过 |
+| `setup.ts` | complete | Node 导入次序、包与宿主常量、Hook 和设置接口、进度状态缺少说明；安装来源、版本比较、依赖复制、Hook 归属、Codex 与 Codegraph 状态、宿主摘要、交互选择和命令参数使用短变量名、单行控制语句、多层条件表达式或过密排版 | 已统一导入、常量与接口说明、可读命名、安装来源、依赖、版本、Hook、能力状态、宿主摘要、交互选择与参数解析排版，并展开全部已确认条件分支 | Setup、来源安装、npm 安装与样式测试 50 pass，typecheck、lint 通过 |
+| `test/production-code-style.test.ts` | complete | 生产文件清单只读取 Git 已跟踪文件，当前未跟踪业务源码不会进入守卫；函数节点联合类型缺少说明；主断言和伪造输入排版过密 | 已将清单改为同时读取已跟踪与未忽略文件，注入假 Git 输出证明 `--others` 参数和过滤规则，并补类型说明与统一排版 | 样式清单与反面守卫 4 pass，typecheck、lint 通过 |
+| `test/artifact-scope-migration.test.ts` | complete | 文件说明使用普通块注释；导入、辅助函数、命令参数、测试数据写入和长断言排版过密 | 已改为规范文件说明并统一隔离环境、迁移命令、测试数据与断言排版 | 当前五文件业务测试 33 pass，typecheck、lint、whitespace 通过 |
+| `test/branch-policy-cli.test.ts` | complete | 文件说明使用普通块注释；导入、辅助函数、配置测试数据、Git 调用和命令断言排版过密 | 已改为规范文件说明并统一生产 CLI 临时仓库与断言排版 | 当前五文件业务测试 33 pass，typecheck、lint、whitespace 通过 |
+| `test/branch-policy.test.ts` | complete | 文件说明使用普通块注释；数组和对象参数缺少空格且断言排版过密 | 已改为规范文件说明并统一策略输入和分支建议断言排版 | 当前五文件业务测试 33 pass，typecheck、lint、whitespace 通过 |
+| `test/project-settings.test.ts` | complete | 文件说明使用普通块注释；共享配置路径断言过长 | 已改为规范文件说明并统一长断言排版 | 当前五文件业务测试 33 pass，typecheck、lint、whitespace 通过 |
+| `test/routing-scope.test.ts` | complete | 文件说明使用普通块注释；Node 导入、路由调用和生产 CLI 参数排版过密 | 已改为规范文件说明、统一导入和调用排版，并复用宿主公共参数 | 当前五文件业务测试 33 pass，typecheck、lint、whitespace 通过 |
+| `test/adversarial-step-resolver.test.ts` | complete | 文件说明记录大段背景；测试名使用中文；短变量和长断言降低可读性；一条正则错误要求不存在的问号 | 已改为当前行为文件说明、英文测试名、可读变量和统一断言排版，并修正真实 `no-diff` 产物匹配 | 当前四文件测试 72 pass，typecheck、lint、whitespace 通过 |
+| `test/agent-sdk-runner.test.ts` | complete | 文件说明和注释记录移植历史；测试名与断言消息使用中文；辅助函数缺少说明；大量短变量、单行控制语句和过密对象 | 已统一中文当前行为说明、英文测试代码、完整辅助函数文档、可读命名和事件流排版 | 当前四文件测试 72 pass，typecheck、lint、whitespace 通过 |
+| `test/artifact-handoff-guards.test.ts` | complete | 文件说明记录修复历史；常量使用单行 JSDoc；测试名与断言消息使用中文；局部辅助函数缺少说明 | 已改为当前接力判据说明、英文测试代码、规范常量和辅助函数文档及统一排版 | 当前四文件测试 72 pass，typecheck、lint、whitespace 通过 |
+| `test/artifact-language-contract.test.ts` | complete | Tier 信息混入文件说明；测试常量缺少说明；固定结构断言排版过密 | 已分离 Tier 行、补中文常量说明并统一长断言和对象排版；中文动态语义测试内容保持不变 | 当前四文件测试 72 pass，typecheck、lint、whitespace 通过 |
+| `test/skill-e2e-routing.test.ts` | complete | 文件和函数说明使用英文且夹杂实现背景；测试名、断言消息和固定进度输出使用中文；导入、Git 临时项目和控制语句排版过密；失败 Skill 调用会错误触发提前停止 | 已统一中文说明、英文测试代码与输出、规范函数文档和控制语句，并只在 Skill 成功加载后停止 | 五个 gate 路由场景逐个付费通过；免费编译与定位器回归 34 pass、7 skip，typecheck、lint、whitespace 通过 |
+| `test/plan-locate.test.ts` | complete | Tier 信息混入文件说明；常量和辅助函数缺少说明；命令参数、项目设置写入和接线检查控制语句排版过密 | 已分离 Tier 行、补自然中文函数说明、统一真实命令和接线检查排版，并增加原始分支键冲突的确定性守卫 | 定位器、选择策略和碰撞命令测试 34 pass，typecheck、lint、whitespace 通过 |
 
 ## Final Production Audit
 
-2026-08-26 对 154 个已跟踪 TypeScript 文件重新执行完整机械审计，结果全部为零：缺少 `@fileoverview`、单行 JSDoc、JSDoc 简短说明末尾中文标点、缺少函数文档、缺少 `@param`、缺少真实非空返回值的 `@returns`、中文运行时字符串和可合并重复 import。动态 resolver 登记表与全部模板消费位置交叉核对后，缺少精确消费 Skill 说明为零。
+2026-08-27 对当前工作树中 179 个已跟踪或未忽略的生产代码与脚本文件逐项核对进度表，未登记文件为零。生产范围现含 171 个 TypeScript 文件、1 个自有 MJS 文件、1 个保留许可证的第三方 JavaScript 产物，以及 6 个无扩展名安装或 Hook 脚本，共 42930 行。
 
-`test/production-code-style.test.ts` 将上述判据固化为免费 gate，并用反面夹具证明每条守卫都会咬住错误输入。该守卫另外检查自有生产注释至少包含中文；`assets/pretext/pretext.js` 的第三方 MIT 许可证和 `/// <reference ...>` TypeScript 指令是明确例外。最终定向结果为 3 pass、0 fail；`tsc --noEmit` 与完整 `eslint .` 均通过。
+`test/production-code-style.test.ts` 同时读取 Git 已跟踪与未忽略源码，检查文件说明、JSDoc、参数和返回值、注释语言、固定字符串与重复 import，并用伪造输入证明清单和每条机械守卫会咬住错误。当前结果为 4 pass、0 fail；`tsc --noEmit` 与完整 `eslint .` 均通过。完整仓库门仍需在所有测试文件停止编辑后重新执行。
 
 ## Artifact Language Design
 
-暂不修改前言或新增动态构建接线。待其他文件梳理完成后，再根据完整发现单独提醒用户决定：复用现有前言、增加独立 resolver，或只保留仓库规范与静态门禁。
+产物语言规则已经接线。`scripts/resolvers/preamble/gen-artifact-language.ts` 生成共享前言规则，`scripts/resolvers/gen-preamble.ts` 负责装配；固定 Markdown 标题、JSON/JSONL 字段和机器结构保持英文，动态语义正文跟随用户语言。对应生成新鲜度和语言合同已经纳入免费测试，不再作为待设计范围。
 
 ## Next Batch
 
-生产代码规范审计已清零。测试文件的继续清理保持暂停；产物语言设计仍按上一节作为独立范围处理。
+测试范围现有 417 个代码或脚本文件，共 89254 行；其中 18 个已登记完成，共 4204 行；剩余 399 个文件、85050 行需要逐文件完整读取。下一批继续按业务关联和文件顺序完整读取未登记测试文件。

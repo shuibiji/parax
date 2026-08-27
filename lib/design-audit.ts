@@ -8,6 +8,7 @@ import {
     copyFileSync,
     existsSync,
     mkdirSync,
+    readdirSync,
     readFileSync,
     realpathSync,
     renameSync,
@@ -108,7 +109,8 @@ function validDate(value: unknown): value is string {
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
     const actual = Object.keys(value).sort();
     const expected = [...keys].sort();
-    return actual.length === expected.length && expected.every((key, index) => actual[index] === key);
+    return actual.length === expected.length
+        && expected.every((key, index) => actual[index] === key);
 }
 
 /**
@@ -119,8 +121,13 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
  * @returns 子路径是否位于父目录内或与其相同
  */
 function inside(parent: string, child: string): boolean {
-    const rel = relative(parent, child);
-    return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+    const relativePath = relative(parent, child);
+    return relativePath === ""
+        || (
+            relativePath !== ".."
+            && !relativePath.startsWith(`..${sep}`)
+            && !isAbsolute(relativePath)
+        );
 }
 
 /**
@@ -245,21 +252,36 @@ function validPng(path: string, width: number, height: number): boolean {
  * @returns 有效的审计状态，校验失败时返回 null
  */
 function parseAudit(value: unknown, auditDir: string): DesignAuditState | null {
-    if (!isRecord(value)
+    if (
+        !isRecord(value)
         || !exactKeys(value, [
-            "version", "auditId", "slug", "targetUrl", "compared", "status", "screenshots",
-            "reportPath", "summary", "createdAt", "updatedAt", "finalizedAt",
+            "version",
+            "auditId",
+            "slug",
+            "targetUrl",
+            "compared",
+            "status",
+            "screenshots",
+            "reportPath",
+            "summary",
+            "createdAt",
+            "updatedAt",
+            "finalizedAt",
         ])
         || value.version !== 1
-        || typeof value.auditId !== "string" || !ID.test(value.auditId) || value.auditId !== basename(auditDir)
-        || typeof value.slug !== "string" || !ID.test(value.slug)
+        || typeof value.auditId !== "string"
+        || !ID.test(value.auditId)
+        || value.auditId !== basename(auditDir)
+        || typeof value.slug !== "string"
+        || !ID.test(value.slug)
         || typeof value.targetUrl !== "string"
         || !isRecord(value.compared)
         || !["open", "finalized"].includes(value.status as string)
         || !Array.isArray(value.screenshots)
         || !validDate(value.createdAt)
         || !validDate(value.updatedAt)
-        || !(value.finalizedAt === null || validDate(value.finalizedAt))) {
+        || !(value.finalizedAt === null || validDate(value.finalizedAt))
+    ) {
         return null;
     }
     let compared: DesignAuditComparison;
@@ -281,21 +303,33 @@ function parseAudit(value: unknown, auditDir: string): DesignAuditState | null {
     const screenshots: DesignAuditScreenshot[] = [];
     const viewports = new Set<string>();
     for (const item of value.screenshots) {
-        const hasLegacyKeys = isRecord(item) && exactKeys(item, ["width", "height", "path", "addedAt"]);
-        const hasPhaseKeys = isRecord(item) && exactKeys(item, ["phase", "width", "height", "path", "addedAt"]);
+        const hasLegacyKeys = isRecord(item)
+            && exactKeys(item, ["width", "height", "path", "addedAt"]);
+        const hasPhaseKeys = isRecord(item)
+            && exactKeys(item, ["phase", "width", "height", "path", "addedAt"]);
         const phase = isRecord(item) && typeof item.phase === "string" ? item.phase : "evidence";
-        if (!isRecord(item)
+        if (
+            !isRecord(item)
             || (!hasLegacyKeys && !hasPhaseKeys)
-            || !(["evidence", "before", "after"] as const).includes(phase as DesignAuditScreenshotPhase)
-            || !Number.isInteger(item.width) || (item.width as number) < 1
-            || !Number.isInteger(item.height) || (item.height as number) < 1
+            || !(["evidence", "before", "after"] as const).includes(
+                phase as DesignAuditScreenshotPhase,
+            )
+            || !Number.isInteger(item.width)
+            || (item.width as number) < 1
+            || !Number.isInteger(item.height)
+            || (item.height as number) < 1
             || (item.width as number) * (item.height as number) > MAX_SCREENSHOT_PIXELS
-            || typeof item.path !== "string" || !validDate(item.addedAt)) {
+            || typeof item.path !== "string"
+            || !validDate(item.addedAt)
+        ) {
             return null;
         }
         const key = `${phase}:${item.width}x${item.height}`;
-        if (viewports.has(key) || !existsSync(item.path)
-            || !validPng(item.path, item.width as number, item.height as number)) {
+        if (
+            viewports.has(key)
+            || !existsSync(item.path)
+            || !validPng(item.path, item.width as number, item.height as number)
+        ) {
             return null;
         }
         try {
@@ -321,13 +355,21 @@ function parseAudit(value: unknown, auditDir: string): DesignAuditState | null {
             return null;
         }
     } else {
-        if (screenshots.length === 0 || typeof value.reportPath !== "string"
-            || typeof value.summary !== "string" || !value.summary.trim() || !validDate(value.finalizedAt)) {
+        if (
+            screenshots.length === 0
+            || typeof value.reportPath !== "string"
+            || typeof value.summary !== "string"
+            || !value.summary.trim()
+            || !validDate(value.finalizedAt)
+        ) {
             return null;
         }
         try {
-            if (!existsSync(value.reportPath) || !statSync(value.reportPath).isFile()
-                || !inside(realpathSync(auditDir), realpathSync(value.reportPath))) {
+            if (
+                !existsSync(value.reportPath)
+                || !statSync(value.reportPath).isFile()
+                || !inside(realpathSync(auditDir), realpathSync(value.reportPath))
+            ) {
                 return null;
             }
         } catch {
@@ -370,17 +412,40 @@ export function createDesignAudit(options: {
     if (!ID.test(options.auditId)) {
         throw new Error("invalid design audit ID");
     }
-    const auditDir = join(options.stateRoot, "projects", options.slug, "design-audits", options.auditId);
+    const auditDir = join(
+        options.stateRoot,
+        "projects",
+        options.slug,
+        "design-audits",
+        options.auditId,
+    );
+    const targetUrl = redactUrl(options.targetUrl);
+    const compared = normalizeCompared(options.compared);
     if (existsSync(auditDir)) {
-        throw new Error(`design audit already exists: ${options.auditId}`);
+        try {
+            const audit = readDesignAudit(auditDir);
+            const same = audit.slug === options.slug
+                && audit.targetUrl === targetUrl
+                && audit.compared.plan === compared.plan
+                && audit.compared.mockupRunId === compared.mockupRunId
+                && audit.compared.finalizedRunId === compared.finalizedRunId;
+            if (same) {
+                return {auditDir, audit};
+            }
+            throw new Error(`design audit identity conflict: ${options.auditId}`);
+        } catch (error) {
+            if (readdirSync(auditDir).length !== 0) {
+                throw error;
+            }
+        }
     }
     const now = options.now ?? new Date();
     const audit: DesignAuditState = {
         version: 1,
         auditId: options.auditId,
         slug: options.slug,
-        targetUrl: redactUrl(options.targetUrl),
-        compared: normalizeCompared(options.compared),
+        targetUrl,
+        compared,
         status: "open",
         screenshots: [],
         reportPath: null,
@@ -420,19 +485,24 @@ export function readDesignAudit(auditDir: string): DesignAuditState {
  * @param input 截图阶段、视口、路径与时间信息
  * @returns 是否发生变更以及更新后的审计状态
  */
-export function addDesignAuditScreenshot(auditDir: string, input: {
-    phase?: DesignAuditScreenshotPhase;
-    width: number;
-    height: number;
-    path: string;
-    addedAt?: string;
-}): {changed: boolean; audit: DesignAuditState} {
+export function addDesignAuditScreenshot(
+    auditDir: string,
+    input: {
+        phase?: DesignAuditScreenshotPhase;
+        width: number;
+        height: number;
+        path: string;
+        addedAt?: string;
+    },
+): {changed: boolean; audit: DesignAuditState} {
     const audit = readDesignAudit(auditDir);
-    if (audit.status !== "open") {
-        throw new Error("finalized design audit cannot accept screenshots");
-    }
-    if (!Number.isInteger(input.width) || !Number.isInteger(input.height)
-        || input.width < 1 || input.height < 1 || input.width * input.height > MAX_SCREENSHOT_PIXELS) {
+    if (
+        !Number.isInteger(input.width)
+        || !Number.isInteger(input.height)
+        || input.width < 1
+        || input.height < 1
+        || input.width * input.height > MAX_SCREENSHOT_PIXELS
+    ) {
         throw new Error("invalid design audit screenshot viewport");
     }
     if (!validPng(input.path, input.width, input.height)) {
@@ -443,26 +513,39 @@ export function addDesignAuditScreenshot(auditDir: string, input: {
             throw new Error("design audit screenshot must be inside the audit directory");
         }
     } catch (error) {
-        throw new Error(`design audit screenshot must be inside the audit directory: ${(error as Error).message}`);
+        throw new Error(
+            `design audit screenshot must be inside the audit directory: ${(error as Error).message}`,
+        );
     }
     const phase = input.phase ?? "evidence";
     if (!(["evidence", "before", "after"] as const).includes(phase)) {
         throw new Error("invalid design audit screenshot phase");
     }
-    const existing = audit.screenshots.find((item) =>
-        item.phase === phase && item.width === input.width && item.height === input.height
-    );
+    const existing = audit.screenshots.find((item) => (
+        item.phase === phase
+        && item.width === input.width
+        && item.height === input.height
+    ));
     if (existing) {
         if (resolve(existing.path) !== resolve(input.path)) {
             throw new Error("design audit phase and viewport already have different evidence");
         }
         return {changed: false, audit};
     }
+    if (audit.status !== "open") {
+        throw new Error("finalized design audit cannot accept screenshots");
+    }
     const addedAt = input.addedAt ?? new Date().toISOString();
     if (!validDate(addedAt)) {
         throw new Error("invalid screenshot timestamp");
     }
-    audit.screenshots.push({phase, width: input.width, height: input.height, path: input.path, addedAt});
+    audit.screenshots.push({
+        phase,
+        width: input.width,
+        height: input.height,
+        path: input.path,
+        addedAt,
+    });
     audit.updatedAt = addedAt;
     writeState(auditDir, audit);
     return {changed: true, audit};
@@ -475,11 +558,14 @@ export function addDesignAuditScreenshot(auditDir: string, input: {
  * @param options 暂存报告、摘要与完成时间
  * @returns 完成后的审计状态
  */
-export function finalizeDesignAudit(auditDir: string, options: {
-    stagedReportPath: string;
-    summary: string;
-    finalizedAt?: string;
-}): DesignAuditState {
+export function finalizeDesignAudit(
+    auditDir: string,
+    options: {
+        stagedReportPath: string;
+        summary: string;
+        finalizedAt?: string;
+    },
+): DesignAuditState {
     const audit = readDesignAudit(auditDir);
     if (audit.status === "finalized") {
         return audit;
@@ -489,13 +575,21 @@ export function finalizeDesignAudit(auditDir: string, options: {
     }
     if (audit.compared.mockupRunId !== undefined) {
         let visual: ReturnType<typeof readVisualComparisonArtifact>;
-        try { visual = readVisualComparisonArtifact(auditDir); }
-        catch (error) {
-            throw new Error(`design audit requires visual comparison evidence: ${(error as Error).message}`);
+        try {
+            visual = readVisualComparisonArtifact(auditDir);
+        } catch (error) {
+            throw new Error(
+                `design audit requires visual comparison evidence: ${(error as Error).message}`,
+            );
         }
-        if (visual.owner.type !== "design-review" || visual.owner.id !== audit.auditId
+        if (
+            visual.owner.type !== "design-review"
+            || visual.owner.id !== audit.auditId
             || visual.status !== "finalized"
-            || !visual.requirements.some((item) => item.runId === audit.compared.mockupRunId)) {
+            || !visual.requirements.some(
+                (item) => item.runId === audit.compared.mockupRunId,
+            )
+        ) {
             throw new Error("design audit visual comparison evidence does not match the audit target");
         }
     }
@@ -532,7 +626,10 @@ export function finalizeDesignAudit(auditDir: string, options: {
  * @param slug 项目标识
  * @returns 按完成时间与审计标识排序的审计记录
  */
-export function listFinalizedDesignAudits(stateRoot: string, slug: string): ListedDesignAudit[] {
+export function listFinalizedDesignAudits(
+    stateRoot: string,
+    slug: string,
+): ListedDesignAudit[] {
     if (!ID.test(slug)) {
         throw new Error("invalid design audit project slug");
     }
@@ -552,7 +649,8 @@ export function listFinalizedDesignAudits(stateRoot: string, slug: string): List
             // 忽略无效或不完整的审计目录
         }
     }
-    return found.sort((left, right) =>
+    return found.sort((left, right) => (
         left.audit.finalizedAt!.localeCompare(right.audit.finalizedAt!)
-        || left.audit.auditId.localeCompare(right.audit.auditId));
+        || left.audit.auditId.localeCompare(right.audit.auditId)
+    ));
 }

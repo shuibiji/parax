@@ -21,7 +21,7 @@ function sandbox(): string {
     const root = mkdtempSync(join(tmpdir(), "parax-build-idem-"));
     sandboxes.push(root);
     // model-overlays 也要拷：gen-model-overlay 从仓根读它，缺了 13 个带开场白的技能会渲染成另一份产物。
-    for (const dir of ["scripts", "hosts", "skills", "model-overlays"]) {
+    for (const dir of ["scripts", "hosts", "skills", "model-overlays", "lib"]) {
         cpSync(join(ROOT, dir), join(root, dir), {recursive: true});
     }
     return root;

@@ -4,7 +4,8 @@
  */
 
 import {describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 import ts from "typescript";
 
@@ -75,6 +76,30 @@ describe("UI locale resolution", () => {
         expect(resolveUiLocale({PARAX_LANG: "en", LANG: "zh_CN.UTF-8"}, "zh-CN"))
             .toBe("en");
         expect(resolveUiLocale({LANG: "zh_CN.UTF-8"}, "en")).toBe("en");
+    });
+
+    test("reads the stored preference from PARAX_STATE_ROOT", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-ui-locale-"));
+        const stateRoot = join(root, "state");
+        const home = join(root, "home");
+        mkdirSync(stateRoot, {recursive: true});
+        mkdirSync(home, {recursive: true});
+        writeFileSync(join(stateRoot, "config.json"), '{"tui_language":"zh-CN"}\n');
+        try {
+            const code = [
+                `import {resolveUiLocale} from ${JSON.stringify(join(import.meta.dir, "..", "lib", "ui-locale.ts"))};`,
+                'process.stdout.write(resolveUiLocale({LANG: "en_US.UTF-8"}));',
+            ].join("\n");
+            const result = Bun.spawnSync([process.execPath, "-e", code], {
+                env: {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot},
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stdout.toString()).toBe("zh-CN");
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
     });
 
     test("ignores an invalid temporary override and continues the priority chain", () => {

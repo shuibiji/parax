@@ -191,6 +191,24 @@ describe("Claude Code Bash sandbox 合同（免费，纯函数）", () => {
         expect(args.slice(-3)).toEqual(["--disallowedTools", "WebSearch", "WebFetch"]);
     });
 
+    test("显式插件目录逐个传给 Claude CLI", () => {
+        const args = buildClaudeCliArgs(
+            undefined,
+            7,
+            ["Read", "Skill"],
+            [],
+            undefined,
+            ["Read", "Skill"],
+            undefined,
+            ["/tmp/plugin-a", "/tmp/plugin-b"],
+        );
+        expect(args.slice(args.indexOf("--plugin-dir"), args.indexOf("--allowed-tools")))
+            .toEqual([
+                "--plugin-dir", "/tmp/plugin-a",
+                "--plugin-dir", "/tmp/plugin-b",
+            ]);
+    });
+
     test("plan mode 在变长工具参数之前接入，不启用 Bash sandbox", () => {
         const args = buildClaudeCliArgs(
             "fixture-model",

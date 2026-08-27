@@ -55,24 +55,18 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 
 ## Step 0 — Pre-flight
 
-1. **Check the branch.** This runs first and always — it does not depend on where the
-   plan comes from. Both stops below are about *whether reviewing makes sense here at
-   all*; folding them into plan discovery would let a user-named plan skip them.
+1. **Check the branch and protection state.** Run:
+
 ```bash
-branch=$(git branch --show-current)
-[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
-echo "BRANCH: $branch"
+bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status
 ```
-- DETACHED_HEAD (no branch checked out) → STOP.
-- **On the base branch** (`$branch` equals `<base>` as detected at the top of this skill)
-  → STOP: "Nothing to review — you're on the base branch." Review audits a feature branch
-  against its base; on the base itself there is no such comparison, and /ship refuses the
-  same situation (its Step 1 aborts), so an APPROVE here would clear work ship will not take.
-  This is a separate check from the diff gate below, which **can fail to catch** this case:
-  if `origin/<base>` resolves, local commits on the base branch make the merge-base differ
-  from HEAD and the gate lets you through. (Only when the remote lookup fails and the local
-  `<base>` fallback is used — while standing on `<base>` — does the merge-base equal HEAD and
-  the gate stop you. Do not rely on that path.)
+
+- `detached: true` → STOP. The review target has no stable branch identity.
+- `protected: false` → continue with the feature-branch and worktree diff.
+- `protected: true` → continue when committed, staged, unstaged, or untracked work exists.
+  Review the effective diff exactly as the gate below defines it. A clean protected branch still stops
+  as "nothing to review." An APPROVE verdict on a protected branch clears code quality only; Ship
+  must create a feature branch before it may commit or push.
 
 2. {{PLAN_SELECTION_POLICY:standalone}}
 3. **Gate: is there an implementation to review?** Resolve the merge-base, then check
@@ -397,13 +391,13 @@ deduplicate the same known risk.
 
 ### 2.7 TODOs cross-reference
 
-Read \`TODOS.md\` in the repository root (if it exists). Cross-reference the PR against open TODOs:
+Use the \`parax-todos.ts check\` result from the shared TODO policy. Read its exact \`target\` only when the status is \`canonical\`. Cross-reference the PR against open TODOs:
 
 - **Does this PR close any open TODOs?** If yes, note which items: "This PR addresses TODO: <title>"
 - **Does this PR create work that should become a TODO?** If yes, flag it as an INFORMATIONAL finding.
 - **Are there related TODOs that provide context?** If yes, reference them when discussing related findings.
 
-If TODOS.md doesn't exist, skip this step silently.
+If the resolved TODO artifact is missing, skip this step silently.
 
 ---
 

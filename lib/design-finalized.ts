@@ -176,6 +176,23 @@ function copyFileAtomic(source: string, target: string): void {
 }
 
 /**
+ * 比较两个普通文件的完整字节
+ * @param left 左侧文件路径
+ * @param right 右侧文件路径
+ * @returns 文件内容是否一致
+ */
+function sameFileBytes(left: string, right: string): boolean {
+    try {
+        return statSync(left).isFile()
+            && statSync(right).isFile()
+            && statSync(left).size === statSync(right).size
+            && readFileSync(left).equals(readFileSync(right));
+    } catch {
+        return false;
+    }
+}
+
+/**
  * 校验最终设计交付元数据
  * @param value 待检查值
  * @param runDir 设计运行目录
@@ -266,14 +283,47 @@ export function writeFinalizedDesign(options: {
     }
 
     const outputPath = join(options.runDir, `finalized${EXTENSIONS[options.outputType]}`);
-    copyFileAtomic(options.stagedPath, outputPath);
+    const metadataPath = join(options.runDir, "finalized.json");
+    if (existsSync(metadataPath)) {
+        let existing: FinalizedDesignMetadata;
+        try {
+            existing = readFinalizedDesign(options.runDir);
+        } catch (error) {
+            throw new Error(`finalized design identity conflict: ${(error as Error).message}`);
+        }
+        if (
+            existing.runId !== session.runId
+            || !sameInput(existing.source, session.input)
+            || existing.outputType !== options.outputType
+            || existing.pretextVersion !== options.pretextVersion
+            || !sameFileBytes(options.stagedPath, existing.outputPath)
+        ) {
+            throw new Error("finalized design identity conflict");
+        }
+        return existing;
+    }
+
+    if (existsSync(outputPath)) {
+        if (!sameFileBytes(options.stagedPath, outputPath)) {
+            throw new Error("finalized design output conflict");
+        }
+    } else {
+        copyFileAtomic(options.stagedPath, outputPath);
+    }
     if (options.outputType !== "html") {
         const dependencies: FinalizedDependencyManifest = {
             version: 1,
             runId: session.runId,
             dependencies: {"@chenglou/pretext": FINALIZED_PRETEXT_VERSION},
         };
-        writeFileAtomic(join(options.runDir, "dependencies.json"), `${JSON.stringify(dependencies, null, 2)}\n`);
+        const dependencyPath = join(options.runDir, "dependencies.json");
+        if (existsSync(dependencyPath)) {
+            if (!readDependencyManifest(options.runDir, session.runId)) {
+                throw new Error("finalized design dependency conflict");
+            }
+        } else {
+            writeFileAtomic(dependencyPath, `${JSON.stringify(dependencies, null, 2)}\n`);
+        }
     }
     const metadata: FinalizedDesignMetadata = {
         version: 1,
@@ -284,7 +334,7 @@ export function writeFinalizedDesign(options: {
         pretextVersion: options.pretextVersion,
         createdAt: (options.now ?? new Date()).toISOString(),
     };
-    writeFileAtomic(join(options.runDir, "finalized.json"), `${JSON.stringify(metadata, null, 2)}\n`);
+    writeFileAtomic(metadataPath, `${JSON.stringify(metadata, null, 2)}\n`);
     return metadata;
 }
 

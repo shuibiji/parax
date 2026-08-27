@@ -118,15 +118,16 @@ export function probeCodexSecondVoice(
             version?: unknown;
         };
         const exitCode = typeof parsed.exitCode === "number" ? parsed.exitCode : result.status;
-        const state: CodexSecondVoiceState = exitCode === 0 && parsed.available === true
-            ? "ready"
-            : exitCode === 1
-                ? "missing"
-                : exitCode === 2
-                    ? "auth-required"
-                    : exitCode === 3
-                        ? "version-bad"
-                        : "unknown";
+        let state: CodexSecondVoiceState = "unknown";
+        if (exitCode === 0 && parsed.available === true) {
+            state = "ready";
+        } else if (exitCode === 1) {
+            state = "missing";
+        } else if (exitCode === 2) {
+            state = "auth-required";
+        } else if (exitCode === 3) {
+            state = "version-bad";
+        }
         return {
             state,
             reason: typeof parsed.reason === "string" ? parsed.reason : "",

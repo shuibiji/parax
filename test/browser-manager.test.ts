@@ -346,12 +346,20 @@ describe("browser manager", () => {
                 launch(headless?: boolean): Promise<void>;
             };
             const launch = internal.launch.bind(browser);
+            let restoreAttempts = 0;
             internal.launch = async (headless = true) => {
-                if (!headless) {throw new Error("simulated headed launch failure");}
+                if (!headless) {
+                    throw new Error("simulated headed launch failure");
+                }
+                restoreAttempts++;
+                if (restoreAttempts === 1) {
+                    throw new Error("simulated headless restore interruption");
+                }
                 await launch(headless);
             };
 
             await expect(browser.execute({command: "handoff"})).rejects.toThrow(/headless Browser was restored/i);
+            expect(restoreAttempts).toBe(2);
             expect(await browser.execute({command: "state"})).toMatchObject({headed: false, handoffActive: false});
             expect(await browser.execute({command: "storage", area: "local", valueAccessAuthorized: true}))
                 .toMatchObject({entries: [expect.objectContaining({name: "rollback", value: "preserved"})]});

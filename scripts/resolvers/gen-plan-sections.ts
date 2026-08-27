@@ -64,7 +64,7 @@ behavior standards. The plan remains the primary requirement.
 
 #### Write Rules (write → readback)
 
-- For a separate requirement, create a new flat plan under ~/.parax/projects/<slug>/
+- For a separate requirement, create a new flat plan under the configured project plan directory
   (Step 6.2). For a correction to the exact active plan, keep its path and publish the complete
   staged revision through \`parax-plan-artifact.ts plan-replace\`; do not rename or duplicate it.
   The filename convention is \`{USER}-{ORIGIN_BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md\`;

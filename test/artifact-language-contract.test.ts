@@ -1,8 +1,6 @@
+// Tier: gate · Cost: free · Method: production preamble assembly, real artifact parsers, and JSONL round trips
 /**
  * @fileoverview 验证固定英文产物结构与用户语义语言互不混淆
- *
- * Tier: gate. Cost: free. Method: production preamble assembly + real Markdown parsers and writers +
- * real JSONL round trip with Chinese semantic fixtures.
  */
 import {describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync} from "node:fs";
@@ -20,7 +18,9 @@ import {
 } from "../lib/todos-artifact.ts";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
 
+// 汉字范围用于识别固定结构标签
 const HAN = /[㐀-鿿]/u;
+// 仓库根目录用于读取固定模板
 const ROOT = join(import.meta.dir, "..");
 
 /**
@@ -57,8 +57,12 @@ describe("artifact language contract", () => {
             expect(preamble).toContain("## Artifact Language");
             expect(preamble).toContain("Keep schema-defined artifact structure in English");
             expect(preamble).toContain("Write generated semantic content in the user's language");
-            expect(preamble).toContain("preserve that text unless the user explicitly requests translation or rewriting");
-            expect(preamble).toContain("Dynamic headings may use the user's language when the heading itself is semantic content");
+            expect(preamble).toContain(
+                "preserve that text unless the user explicitly requests translation or rewriting",
+            );
+            expect(preamble).toContain(
+                "Dynamic headings may use the user's language when the heading itself is semantic content",
+            );
         }
     });
 
@@ -81,9 +85,13 @@ describe("artifact language contract", () => {
             join(ROOT, "skills", "context-save", "SKILL.md.tmpl"),
             "utf8",
         ).replace(/\s+/g, " ");
-        expect(bdd).toContain("Keep the fixed report heading and Given/When/Then keywords in English");
+        expect(bdd).toContain(
+            "Keep the fixed report heading and Given/When/Then keywords in English",
+        );
         expect(bdd).toContain("Write scenario titles and semantic steps in the user's language");
-        expect(contextSave).toContain("Keep the frontmatter keys and fixed headings below in English");
+        expect(contextSave).toContain(
+            "Keep the frontmatter keys and fixed headings below in English",
+        );
         expect(contextSave).toContain("Write the title and semantic body in the user's language");
     });
 
@@ -132,7 +140,11 @@ describe("artifact language contract", () => {
             });
             const [record] = readJsonl(target) as Array<Record<string, unknown>>;
             expect(Object.keys(record!).sort()).toEqual(["status", "summary", "type"]);
-            expect(record).toEqual({type: "plan", status: "open", summary: "支持批量退款"});
+            expect(record).toEqual({
+                type: "plan",
+                status: "open",
+                summary: "支持批量退款",
+            });
         } finally {
             rmSync(root, {recursive: true, force: true});
         }

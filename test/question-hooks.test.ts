@@ -32,8 +32,8 @@ function hookOutput(hook: string, input: unknown): Record<string, unknown> {
 }
 
 function writeConfig(questionTuning: "true" | "false") {
-    mkdirSync(join(home, ".parax"), {recursive: true});
-    writeFileSync(join(home, ".parax", "config.json"), JSON.stringify({question_tuning: questionTuning}));
+    mkdirSync(state, {recursive: true});
+    writeFileSync(join(state, "config.json"), JSON.stringify({question_tuning: questionTuning}));
 }
 
 function writePreference(questionId: string, preference: string) {

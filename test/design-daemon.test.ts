@@ -120,6 +120,31 @@ describe("design daemon endpoints", () => {
         expect(await progress.json()).toEqual({status: "serving", revision: 1});
     });
 
+    test("reuses an exact active-board publication and rejects changed content", async () => {
+        const html = boardHtml(root);
+        const input = {
+            html,
+            runId: "run-repeat",
+            revision: 1,
+            labels: ["A", "B"],
+            title: "Repeatable board",
+            capabilityToken: "repeatable-board-token",
+        };
+        const firstResponse = await runtime.fetch(request("POST", "/api/boards", input));
+        expect(firstResponse.status).toBe(200);
+        const first = await firstResponse.json() as BoardPublication;
+
+        const repeatedResponse = await runtime.fetch(request("POST", "/api/boards", input));
+        expect(repeatedResponse.status).toBe(200);
+        expect(await repeatedResponse.json()).toEqual(first);
+        expect(runtime.counts()).toEqual({boards: 1, activeBoards: 1});
+
+        writeFileSync(html, "<!doctype html><title>Changed</title>");
+        const conflict = await runtime.fetch(request("POST", "/api/boards", input));
+        expect(conflict.status).toBe(409);
+        expect(await conflict.text()).toMatch(/active board/i);
+    });
+
     test("runs regenerate, reload, stale-revision rejection, and submit in one board", async () => {
         const board = await publish(root, {runId: "run-roundtrip"});
         const regen = await runtime.fetch(request(
@@ -149,6 +174,14 @@ describe("design daemon endpoints", () => {
         ));
         expect(reload.status).toBe(200);
         expect(await reload.json()).toEqual({reloaded: true, revision: 2});
+        const repeatedReload = await runtime.fetch(request(
+            "POST",
+            `/boards/${board.id}/api/reload`,
+            {html: secondHtml, revision: 1},
+            boardHeaders(board),
+        ));
+        expect(repeatedReload.status).toBe(200);
+        expect(await repeatedReload.json()).toEqual({reloaded: true, revision: 2});
 
         const stale = await runtime.fetch(request(
             "POST",

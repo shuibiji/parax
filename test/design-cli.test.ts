@@ -140,6 +140,15 @@ describe("design artifact CLI", () => {
         }
     });
 
+    test("treats repeated daemon stop without state as already stopped", () => {
+        const fx = fixture();
+        for (let attempt = 0;attempt < 2;attempt++) {
+            const stopped = run(fx,["daemon","stop"],{});
+            expect(stopped.status,stopped.stderr).toBe(0);
+            expect(JSON.parse(stopped.stdout)).toEqual({stopped: false,running: false});
+        }
+    });
+
     test("creates a plan-bound run, imports verified images, renders a board, and approves one variant", () => {
         const fx = fixture();
         const created = json(run(fx, ["run", "create"], {

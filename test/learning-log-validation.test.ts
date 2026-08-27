@@ -6,7 +6,7 @@
  * 用 HOME 覆盖沙箱化:parax-learning 的 ~/.parax 经 homedir() 解析到临时目录,不碰真实数据。
  */
 import {describe, test, expect, beforeAll, afterAll} from "bun:test";
-import {mkdtempSync, rmSync, mkdirSync, appendFileSync} from "node:fs";
+import {mkdtempSync, rmSync, mkdirSync, appendFileSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 
@@ -47,11 +47,25 @@ afterAll(() => {
 });
 
 describe("log 写读契约对齐(M12)", () => {
-    test("干净记录带 files[] 被接受,且 search 能取回(写读往返一致)", () => {
-        expect(log({type: "pitfall", key: "clean-key", insight: "watcher lags writes", confidence: 8, source: "observed", files: ["src/a.ts"]})).toBe(0);
+    test("干净记录带 files[] 被接受,且相同重跑只保留一条", () => {
+        const record = {
+            type: "pitfall",
+            key: "clean-key",
+            insight: "watcher lags writes",
+            confidence: 8,
+            source: "observed",
+            files: ["src/a.ts"],
+        };
+        expect(log(record)).toBe(0);
+        expect(log(record)).toBe(0);
         const hits = search("--query", "watcher");
         expect(hits.length).toBe(1);
         expect(hits[0]!.key).toBe("clean-key");
+        const file = join(HOME,".parax","projects",SLUG,"learnings.jsonl");
+        const stored = readFileSync(file,"utf8").trim().split("\n")
+            .map((line) => JSON.parse(line) as {key?: string})
+            .filter((item) => item.key === "clean-key");
+        expect(stored).toHaveLength(1);
     });
 
     test("数字 key 被拒:旧版正则隐式转串放行,读侧要求 string → 写进搜不到", () => {

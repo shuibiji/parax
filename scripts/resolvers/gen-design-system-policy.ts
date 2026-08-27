@@ -24,17 +24,16 @@ export function genDesignSystemPolicy(rawMode?: string): string {
     const mode: DesignSystemPolicyMode = rawMode;
     let writePolicy: string;
     if (mode === "consultation") {
-        writePolicy = `In root mode, stage the complete canonical system and write it only after the user approves
-the exact consultation run:
+        writePolicy = `Outside Plan mode, stage the complete canonical system and write it only after the user approves
+the exact consultation run. The production CLI resolves local or shared storage from the project settings:
 
 \`\`\`bash
 DESIGN_SYSTEM_STAGED="<staged-design-system.md>" \\
 DESIGN_APPROVAL_RUN_DIR="<approved-consultation-run-dir>" \\
-DESIGN_SYSTEM_TARGET="<repository-root>/DESIGN.md" \\
 bun \${PARAX_ROOT}/bin/parax-design.ts system write
 \`\`\`
 
-In Plan mode, never write root \`DESIGN.md\`. Stage the canonical system and confirmed direction,
+In Plan mode, never write the configured \`DESIGN.md\`. Stage the canonical system and confirmed direction,
 then update only the frozen Plan through:
 
 \`\`\`bash
@@ -42,20 +41,19 @@ bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts design-proposal-replace "$PLAN_FIL
 bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts design-direction-replace "$PLAN_FILE" "<staged-direction.md>"
 \`\`\``;
     } else if (mode === "review") {
-        writePolicy = `A review may stage a proposed system update, but it must not overwrite \`DESIGN.md\`.
+        writePolicy = `A review may stage a proposed system update, but it must not overwrite the configured \`DESIGN.md\`.
 Show the exact diff, obtain approval, and apply it only with \`parax-design.ts system write\` bound
 to an approved consultation or plan-review run. If no such approval exists, leave the proposal in
 the review report.`;
     } else {
-        writePolicy = `This workflow is a consumer. Do not create or overwrite root \`DESIGN.md\`.`;
+        writePolicy = `This workflow is a consumer. Do not create or overwrite the configured \`DESIGN.md\`.`;
     }
 
     return `## Design System Artifact Policy
 
-Check the root artifact through the production parser:
+Check the configured artifact through the production parser. The CLI resolves local or shared storage:
 
 \`\`\`bash
-DESIGN_SYSTEM_TARGET="<repository-root>/DESIGN.md" \\
 bun \${PARAX_ROOT}/bin/parax-design.ts system check
 \`\`\`
 
@@ -69,9 +67,9 @@ bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts design-direction-read "$PLAN_FILE"
 
 The fixed machine structure is \`Product Context\`, \`Aesthetic Direction\`, \`Typography\`,
 \`Color\`, \`Spacing\`, \`Layout\`, \`Motion\`, and \`Decisions Log\` in that order. Semantic body
-text follows the user's language. Root and Plan sources may match, differ, or be independently
+text follows the user's language. Configured and Plan sources may match, differ, or be independently
 absent. A conflict requires an explicit source decision; never choose the newest file or silently
-overwrite either source. A root replacement requires the exact current SHA-256 digest reported by
+overwrite either source. Replacing the configured artifact requires the exact current SHA-256 digest reported by
 the shared writer.
 
 ${writePolicy}`;

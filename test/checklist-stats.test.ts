@@ -33,9 +33,9 @@ function review(checklists: Record<string, unknown>): unknown {
     return {type: "review", ts: "2026-07-12T00:00:00Z", status: "clean", checklists};
 }
 
-function run(): string {
+function run(cwd = ROOT): string {
     const p = Bun.spawnSync(["bun", BIN, SLUG], {
-        cwd: ROOT,
+        cwd,
         stdout: "pipe",
         stderr: "pipe",
         env: {...process.env, HOME: FAKE_HOME},
@@ -188,6 +188,31 @@ describe("清单命中率统计", () => {
         expect(out).toContain("0 reviews analyzed");
 
         rmSync(escapeTarget, {recursive: true, force: true});
+    });
+
+    test("shared artifact scope reads the repository review ledger", () => {
+        const repo = mkdtempSync(join(FAKE_HOME, "shared-checklist-"));
+        try {
+            const paraxDir = join(repo, ".parax");
+            const reviewsDir = join(paraxDir, "reviews");
+            mkdirSync(reviewsDir, {recursive: true});
+            writeFileSync(join(paraxDir, "config.json"), JSON.stringify({
+                version: 1,
+                artifact_scope: "shared",
+            }));
+            writeFileSync(
+                join(reviewsDir, "main-reviews.jsonl"),
+                `${JSON.stringify(review({testing: {dispatched: true, findings: 2}}))}\n`,
+            );
+            const init = Bun.spawnSync(["git", "init", "-q", repo], {stdout: "pipe", stderr: "pipe"});
+            expect(init.exitCode, init.stderr.toString()).toBe(0);
+
+            const out = run(repo);
+            expect(out).toContain("CHECKLIST_STATS: 1 reviews analyzed");
+            expect(out).toContain("testing: 1/1 dispatched, 2 findings");
+        } finally {
+            rmSync(repo, {recursive: true, force: true});
+        }
     });
 
     test("没有台账时不报错,输出零", () => {

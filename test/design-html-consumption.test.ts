@@ -53,7 +53,7 @@ describe("Design HTML artifact consumption", () => {
         expect(html).toContain("ResizeObserver");
         expect(html).toContain("mutation observer");
         expect(html).toMatch(/never[\s\S]{0,100}(?:mtime|newest)/i);
-        expect(html).toContain("Do not edit application code or root `TODOS.md`");
+        expect(html).toContain("Do not edit application code or the configured `TODOS.md` artifact");
     });
 
     test("standalone and framework outputs use different Pretext delivery", () => {

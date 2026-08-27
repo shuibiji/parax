@@ -238,6 +238,7 @@ export function buildClaudeCliArgs(
     settingsFile?: string,
     availableTools?: readonly string[],
     permissionMode?: ClaudePermissionMode,
+    pluginDirs: readonly string[] = [],
 ): string[] {
     return [
         "-p",
@@ -248,6 +249,7 @@ export function buildClaudeCliArgs(
         ...(permissionMode === undefined ? [] : ["--permission-mode", permissionMode]),
         ...(settingsFile === undefined ? [] : ["--settings", settingsFile]),
         ...(availableTools === undefined ? [] : ["--tools", availableTools.join(",")]),
+        ...pluginDirs.flatMap((path) => ["--plugin-dir", path]),
         "--allowed-tools", ...allowedTools,
         // 变长参数必须在最后，后面任何标志都会被它吞成工具名。
         ...(disallowedTools.length > 0 ? ["--disallowedTools", ...disallowedTools] : []),
@@ -281,6 +283,8 @@ export interface RunSkillOptions {
      * allowedTools 不列 X。
      */
     disallowedTools?: string[];
+    /** 显式加载的本地 Claude 插件目录 */
+    pluginDirs?: string[];
     /** 毫秒 */
     timeout?: number;
     /** 显式模型覆盖；未传时沿用当前 Claude Code 选择。 */
@@ -355,6 +359,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
         allowedTools = ["Read", "Grep", "Glob", "Write"],
         availableTools,
         disallowedTools = [],
+        pluginDirs = [],
         timeout = 300_000,
         model: requestedModel,
         permissionMode,
@@ -400,6 +405,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                 settingsFile,
                 availableTools,
                 permissionMode,
+                pluginDirs,
             );
 
             // 直接拉起 claude，提示词走 stdin。没有 shell 包装层，所以超时杀掉的就是

@@ -47,20 +47,30 @@ the pipeline (/review, then /ship). Progress is the branch diff — no notes fil
 
 ## Step 0 — Pre-flight
 
-1. **Check the branch.** This runs first and always — it does not depend on where the
-   plan comes from. Folding these stops into plan discovery would let a user-named plan
-   skip them.
+1. **Check the branch before the first business-code mutation.** Run:
+
 ```bash
-branch=$(git branch --show-current)
-[ -z "$branch" ] && { echo "DETACHED_HEAD"; exit 1; }
-echo "BRANCH: $branch"
+bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status
 ```
-- DETACHED_HEAD (no branch checked out) → STOP.
-- **On the base branch** (`$branch` equals `<base>` as detected at the top of this skill)
-  → STOP: "You're on the base branch — create a feature branch first." Implementation
-  lands commits; on the base itself those commits bypass the whole review-then-ship path,
-  and /review refuses the same situation (its Step 0 aborts), so work built here has no
-  route to delivery.
+
+- `detached: true` → STOP. A detached HEAD needs an explicit branch decision.
+- `protected: false` → continue on the existing branch. A non-standard name may be reported, but
+  never rename an existing branch automatically.
+- `protected: true` → use AskUserQuestion before editing business code:
+  A) Create the suggested feature branch (recommended)
+  B) Use another branch name
+  C) Stay on the current branch without committing or pushing
+  D) Stop
+
+For A, classify the work as `feat`, `fix`, `refactor`, `docs`, `test`, or `chore`, then run
+`parax-branch-policy.ts suggest --type <type> --text "<short task slug>"` and show the exact name.
+For B, require the user's exact name and run `parax-branch-policy.ts validate --name "<name>"`.
+The validation result reports local and remote collisions. Reuse an existing matching branch only
+after naming it to the user; otherwise create the validated branch with `git switch -c <name>`.
+For C, continue this implementation on the current branch, but do not run `git commit`, `git push`,
+or create a PR/MR anywhere in this workflow. Review may still audit the working tree. For D, stop
+without changing the branch or working tree. Branch creation permission never grants commit, push,
+PR/MR, or merge permission.
 
 2. {{PLAN_SELECTION_POLICY:choose}}
 3. **Mode fork.** The fork turns on what Step 0.2 selected, not on where the file sits —
@@ -110,8 +120,9 @@ echo "BRANCH: $branch"
    current-branch audit rows plus plan-bound records from every branch log, so a reviewed project
    plan remains attributable after switching to the implementation branch.
    - **Ledger integrity**: parax-review-log read skips malformed JSON lines (warned on stderr).
-     If records are missing or the output reports gaps, inspect
-     `~/.parax/projects/<slug>/*-reviews.jsonl`, repair the bad line, then re-run.
+     If records are missing or the output reports gaps, run
+     `bun ${PARAX_ROOT}/bin/parax-artifacts.ts status`, inspect the reported `reviewDir`,
+     repair the bad line, then re-run.
    - **Scope the evidence**: find the most recent records per type within the last 7 days whose
      `plan` exactly matches the selected plan's basename. Ignore records without `plan`; they
      cannot be attributed to this requirement. Do not require the record's storage branch to
@@ -214,11 +225,12 @@ bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-direction-read "$PLAN_FILE"
 
      A proposal without an approved direction is context only and is never materialized. When both
      exist, resolve the direction's exact run ID through `DESIGN_RUN_ID="<run-id>" bun
-     ${PARAX_ROOT}/bin/parax-design.ts run show`. If root `DESIGN.md` is missing, stage the exact
-     proposal and materialize it only through `parax-design.ts system write` bound to that approved
-     run. If root and Plan conflict, show the exact diff and ask which source governs this
-     implementation; replacement requires the writer's exact current digest. Never overwrite root
-     DESIGN.md silently.
+     ${PARAX_ROOT}/bin/parax-design.ts run show`. Run `parax-design.ts system check` and inspect its
+     resolved `target`. If the configured Design artifact is missing, stage the exact proposal and
+     materialize it only through `parax-design.ts system write` bound to that approved run. If the
+     configured artifact and Plan conflict, show the exact diff and ask which source governs this
+     implementation; replacement requires the writer's exact current digest. Never overwrite the
+     configured DESIGN artifact silently.
    - Pipeline mode may inspect `parax-design.ts finalized list`, but only a finalized run whose
      validated session is bound to this exact Plan and whose run identity is explicitly referenced or
      selected is eligible. No reference means continue without a prototype. Never choose the newest.

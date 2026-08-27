@@ -5,9 +5,9 @@ prototype candidates through their production readers. For an exact Plan source,
 Plan and its Approved Mockups, Proposed DESIGN.md, and Approved Design Direction through
 `parax-plan-artifact.ts`. A missing Plan is valid for every other source type.
 
-Read root `DESIGN.md` when present and resolve any root/Plan conflict explicitly. Read existing
-components, assets, frontend package metadata, and product content that affect this one page. Do not
-infer permission to edit them.
+Run `parax-design.ts system check` and read its exact returned `target` when the status is `canonical`.
+Resolve any configured-system/Plan conflict explicitly. Read existing components, assets, frontend
+package metadata, and product content that affect this one page. Do not infer permission to edit them.
 
 Ask the output choice only after framework detection:
 

@@ -35,8 +35,11 @@ let home = "";
 let npmCache = UNINITIALIZED_DIR;
 let env: LifecycleEnvironment;
 let npxResult: Result = {exitCode: -1, stdout: "", stderr: "npx did not run"};
+let npxRepeatResult: Result = {exitCode: -1, stdout: "", stderr: "npx repeat did not run"};
 let runtimeProbe: Result = {exitCode: -1, stdout: "", stderr: "runtime probe did not run"};
 let browserProbe: Result = {exitCode: -1, stdout: "", stderr: "browser probe did not run"};
+let configBeforeRepeat = "";
+let configAfterRepeat = "";
 let cachedPackages: string[] = [];
 let beforeHead = "";
 let afterHead = "";
@@ -106,6 +109,22 @@ beforeAll(() => {
         return;
     }
 
+    const configCli = join(home,".parax","runtime","bin","parax-config.ts");
+    const configSet = run([process.execPath,configCli,"set","explain_level","terse"],cwd);
+    if (configSet.exitCode !== 0) {
+        npxRepeatResult = configSet;
+        return;
+    }
+    const configPath = join(home,".parax","config.json");
+    configBeforeRepeat = readFileSync(configPath,"utf8");
+    npxRepeatResult = run([
+        "npx","--yes",`--package=${tarball}`,"parax","setup","--host","both","--quiet",
+    ],cwd);
+    if (npxRepeatResult.exitCode !== 0) {
+        return;
+    }
+    configAfterRepeat = readFileSync(configPath,"utf8");
+
     cachedPackages = [
         ...new Bun.Glob(`_npx/*/node_modules/${PACKAGE_NAME}/package.json`).scanSync({cwd: npmCache}),
     ];
@@ -139,6 +158,12 @@ describe("npx setup survives one-shot package cleanup", () => {
         expect(npxResult.exitCode, `${npxResult.stdout}\n${npxResult.stderr}`).toBe(0);
         expect(cachedPackages.length).toBeGreaterThan(0);
         expect(existsSync(npmCache)).toBe(false);
+    });
+
+    test("an identical npx setup rerun succeeds and preserves configuration",() => {
+        expect(npxRepeatResult.exitCode,`${npxRepeatResult.stdout}\n${npxRepeatResult.stderr}`).toBe(0);
+        expect(configAfterRepeat).toBe(configBeforeRepeat);
+        expect(JSON.parse(configAfterRepeat)).toMatchObject({explain_level: "terse"});
     });
 
     test("ownership markers do not retain the deleted _npx source path", () => {

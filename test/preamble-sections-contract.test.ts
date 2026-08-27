@@ -72,7 +72,7 @@ const TIER_MAP: ReadonlyArray<readonly [prefix: string, tier: 1 | 2]> = [
     ["Upgrade check", 1],
     ["Answer detail preference", 1],
     ["AskUserQuestion Format", 2],
-    ["Routing Setup", 2],
+    ["Routing and Artifact Setup", 2],
     // routing 段让代理往项目 CLAUDE.md 里贴的模板，内嵌标题，不是独立段。
     ["Skill routing", 2],
     ["Completeness", 2],
@@ -268,21 +268,33 @@ describe("Answer detail asks once and persists both choices", () => {
     });
 });
 
-describe("Routing maps user intent to Skill names", () => {
-    test("keeps intent on the left and Skill names on the right", () => {
+describe("Routing maps user intent to host-scoped Skill configuration", () => {
+    test("keeps intent on the left and public Skill names on the right", () => {
         // 左边写技能名等于要求用户先知道名字，而路由的意义正是不必知道。
-        expect(F2).toContain("New requirement / break down a feature → invoke /parax-plan");
-        expect(F2).toContain("Code review / check my diff → invoke /parax-review");
+        expect(F2).toContain("New requirement / break down a feature → invoke /parax:plan");
+        expect(F2).toContain("Code review / check my diff → invoke /parax:review");
     });
 
-    test("persists a routing decline and explains recovery", () => {
-        expect(F2).toContain("parax-config.ts set routing_declined true");
-        expect(F2).toContain("parax-config.ts set routing_declined false");
+    test("offers local shared and manual presets", () => {
+        expect(F2).toContain("This machine only (recommended)");
+        expect(F2).toContain("Share with the team");
+        expect(F2).toContain("Manual invocation");
+        expect(F2).toContain("--mode local");
+        expect(F2).toContain("--mode shared");
+        expect(F2).toContain("--mode manual");
+    });
+
+    test("keeps artifact migration explicit and separate from manual routing", () => {
+        expect(F2).toContain("parax-artifacts.ts status");
+        expect(F2).toContain("--scope local --migrate");
+        expect(F2).toContain("--scope shared --migrate");
+        expect(F2).toContain("C changes routing only");
+        expect(F2).toContain("creates or switches a branch, stages files, commits, pushes");
     });
 
     test("skips routing setup in unattended sessions", () => {
-        const at = F2.indexOf("## Routing Setup");
-        expect(at, "Routing Setup section is missing").toBeGreaterThan(-1);
+        const at = F2.indexOf("## Routing and Artifact Setup");
+        expect(at, "Routing and Artifact Setup section is missing").toBeGreaterThan(-1);
         expect(F2.slice(at, at + 200))
             .toContain("If `SESSION_KIND` is `spawned` or `headless`, skip this section silently");
     });
