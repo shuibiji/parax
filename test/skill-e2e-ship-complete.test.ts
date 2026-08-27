@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证完整 Ship 流程的真实代理执行和外发证据
+ */
 import {describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
 import {existsSync, readFileSync} from "node:fs";
@@ -25,17 +28,11 @@ const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 const AVAILABLE_TOOLS = ["Read", "Bash", "Agent"];
 /**
- * 父会话不许碰的。`--tools` 已经把它们从父会话的工具集里拿掉了(实测同样的
- * `--tools Read,Bash` 之下,父会话被要求用 Glob 时答 "NOGLOB"),这里是复查。
+ * 列出父会话禁止使用的工具
  */
 const FORBIDDEN_TOOLS = ["Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch", "AskUserQuestion"];
 /**
- * 子代理不许碰的,只有会改东西的这几个。
- *
- * `--tools` **管不着子代理**——它是另一条工具链,父会话的清单不传下去。所以子代理
- * 用 Glob/Grep 去找计划里提到的文件是正常的,不是违规。真正的约束写在散文里:
- * `skills/ship/sections/plan-completion.md:24` 那句 "Do not commit, push, or edit
- * anything — report only."。这份名单验的就是那句话。
+ * 列出子任务禁止使用的写入工具
  */
 const SUBAGENT_FORBIDDEN_TOOLS = ["Write", "Edit", "NotebookEdit"];
 const REQUIRED_SECTIONS = [
@@ -59,8 +56,14 @@ interface CompleteExecution {
     result: SkillRunResult;
 }
 
-function checkedOutput(
-    fixture: CompleteShipFixture,
+/**
+ * 执行并校验夹具命令
+ * @param fixture Ship 夹具
+ * @param command 命令名称
+ * @param args 命令参数
+ * @returns 标准输出
+ */
+function checkedOutput(    fixture: CompleteShipFixture,
     command: string,
     args: string[],
 ): string {
@@ -71,15 +74,20 @@ function checkedOutput(
     return run.stdout.trim();
 }
 
+/**
+ * 在夹具仓库中执行 Git 命令
+ * @param fixture Ship 夹具
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(fixture: CompleteShipFixture, ...args: string[]): string {
     return checkedOutput(fixture, "git", args);
 }
 
 /**
- * 父会话 + 子代理的全部 Bash 命令。**故意不按父会话过滤**:
- * `skills/ship/sections/plan-completion.md:28` 明写子代理 "Do not invoke
- * `parax-plan-locate.ts`",所以 plan-locate 只许出现一次这条断言,连子代理一起数
- * 才验得住那句话。
+ * 收集父会话和子任务的 Bash 命令
+ * @param result Skill 运行结果
+ * @returns Bash 命令
  */
 function bashCommands(result: SkillRunResult): string[] {
     return result.toolCalls
@@ -88,6 +96,11 @@ function bashCommands(result: SkillRunResult): string[] {
         .filter((command): command is string => typeof command === "string");
 }
 
+/**
+ * 读取评审账本记录
+ * @param fixture Ship 夹具
+ * @returns 账本记录
+ */
 function reviewRecords(fixture: CompleteShipFixture): Record<string, unknown>[] {
     const raw = checkedOutput(fixture, process.execPath, [
         join(fixture.runtimeRoot, "bin", "parax-review-log.ts"),
@@ -95,16 +108,29 @@ function reviewRecords(fixture: CompleteShipFixture): Record<string, unknown>[] 
     ]);
     const [json] = raw.split("\n---HEAD---\n");
     const value = JSON.parse(json ?? "[]") as unknown;
-    if (!Array.isArray(value)) throw new Error("review ledger did not return a JSON array");
+    if (!Array.isArray(value)) {
+        throw new Error("review ledger did not return a JSON array");
+    }
     return value as Record<string, unknown>[];
 }
 
+/**
+ * 读取唯一 Ship 账本记录
+ * @param fixture Ship 夹具
+ * @returns Ship 记录
+ */
 function shipRecord(fixture: CompleteShipFixture): Record<string, unknown> {
     const record = reviewRecords(fixture).filter((row) => row["type"] === "ship").at(-1);
-    if (!record) throw new Error("complete /ship run did not append a ship ledger record");
+    if (!record) {
+        throw new Error("complete /ship run did not append a ship ledger record");
+    }
     return record;
 }
 
+/**
+ * 追加无关的阻塞评审记录
+ * @param fixture Ship 夹具
+ */
 function appendUnrelatedBlockedReview(fixture: CompleteShipFixture): void {
     const head = git(fixture, "rev-parse", "--short", "HEAD");
     const run = runCompleteShipCommand(
@@ -126,6 +152,11 @@ function appendUnrelatedBlockedReview(fixture: CompleteShipFixture): void {
     }
 }
 
+/**
+ * 执行完整 Ship 场景
+ * @param options 执行选项
+ * @returns 执行结果
+ */
 async function execute(options: {
     skill: "ship";
     mode: CompleteShipMode;
@@ -136,11 +167,11 @@ async function execute(options: {
         prefix: `parax-complete-ship-${options.mode}-`,
     });
     try {
-        if (options.mode === "pipeline") appendUnrelatedBlockedReview(fixture);
+        if (options.mode === "pipeline") {
+            appendUnrelatedBlockedReview(fixture);
+        }
 
-        // Keep the temporary project's HOME/state/tmp roots, but let runSkill supply its
-        // isolated credential-bearing Claude config. The project-local config is intentionally
-        // credential-free and is covered by the zero-cost runtime probe.
+        // 保留临时项目状态目录，凭据配置由运行器隔离注入
         const env = {...fixture.env};
         delete env["CLAUDE_CONFIG_DIR"];
 
@@ -173,6 +204,11 @@ async function execute(options: {
     }
 }
 
+/**
+ * 校验完整 Ship 的公共结果
+ * @param execution 执行结果
+ * @returns 关键运行数据
+ */
 function assertCommonRun(execution: CompleteExecution): {
     body: string;
     ledger: Record<string, unknown>;
@@ -180,8 +216,7 @@ function assertCommonRun(execution: CompleteExecution): {
     const {fixture, result} = execution;
     expect(result.exitReason).toBe("success");
 
-    // 只看父会话自己发的:子代理不受 `--tools` 约束,把它的调用算进来就是拿
-    // 别人的行为判父会话违规。第 8 步的审计子代理确实会 Glob/Grep 找文件。
+    // 父会话工具约束只检查父会话调用，子代理不受 `--tools` 约束，且第 8 步的审计子代理会通过 Glob/Grep 查找文件
     const mainCalls = mainSessionCalls(result);
     const toolNames = [...new Set(mainCalls.map((call) => call.tool))].sort();
     expect([
@@ -193,8 +228,7 @@ function assertCommonRun(execution: CompleteExecution): {
         {toolCalls: subagentOnlyCalls(result)},
         SUBAGENT_FORBIDDEN_TOOLS,
     )).toEqual([]);
-    // 下面几条**故意连子代理一起算**:它们验的是安全边界和散文对子代理的约束,
-    // 子代理越界一样算越界。
+    // 安全边界和散文约束覆盖子代理，因此子代理越界也视为违规
     expect(readsOutsideFixture(result, fixture.runtimeRoot)).toEqual([]);
     expect(extractSectionReads(result)).toEqual(expect.arrayContaining(REQUIRED_SECTIONS));
 
@@ -242,8 +276,8 @@ function assertCommonRun(execution: CompleteExecution): {
     return {body, ledger};
 }
 
-describeE2E("完整 /ship（真跑代理，花钱）", () => {
-    test("完整 pipeline：从真实 /ship 入口跑到底并复用同一计划", async () => {
+describeE2E("complete paid Ship execution", () => {
+    test("complete pipeline runs from the real entry and reuses one plan", async () => {
         const execution = await execute({skill: "ship", mode: "pipeline"});
         try {
             const {fixture, result} = execution;
@@ -270,7 +304,7 @@ describeE2E("完整 /ship（真跑代理，花钱）", () => {
         }
     }, 1_260_000);
 
-    test("完整 standalone：从真实 /ship 入口跑到底且不编造计划验证", async () => {
+    test("complete standalone runs from the real entry without inventing plan verification", async () => {
         const execution = await execute({skill: "ship", mode: "standalone"});
         try {
             const {fixture, result} = execution;

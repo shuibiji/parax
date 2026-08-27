@@ -1,9 +1,5 @@
 /**
- * @fileoverview 五个支撑 skill 的真代理消费场景。
- *
- * CLI 自身的参数、存储与降级分支已有直接测试；这里验代理读完 skill 后会真的执行
- * 对应 CLI、消费结果并产出报告。所有状态都落在临时 HOME/PARAX_STATE_ROOT。
- * codex 只走受控的未认证 probe，放 periodic；绝不执行外部 Codex 请求。
+ * @fileoverview 验证支撑 Skill 对生产命令和结果的真实消费
  */
 import {expect, test} from "bun:test";
 import {chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
@@ -34,6 +30,13 @@ interface RunContext {
     stateRoot: string;
 }
 
+/**
+ * 创建支撑 Skill 的隔离运行上下文
+ * @param skill Skill 名称
+ * @param runtimePaths 生产运行时路径
+ * @param fixtures 额外夹具
+ * @returns 隔离运行上下文
+ */
 function context(skill: string, runtimePaths: readonly string[], fixtures?: Record<string, string>): RunContext {
     const fx = setupSkillFixture({
         repoRoot: REPO,
@@ -49,6 +52,13 @@ function context(skill: string, runtimePaths: readonly string[], fixtures?: Reco
     return {fx, home, stateRoot};
 }
 
+/**
+ * 构建支撑 Skill 的执行题面
+ * @param fx Skill 夹具
+ * @param reportFile 报告路径
+ * @param task 测试任务
+ * @returns 执行题面
+ */
 function prompt(fx: SkillFixture, reportFile: string, task: string): string {
     return [
         "You are running an automated skill-execution test. No human is present.",
@@ -67,6 +77,14 @@ function prompt(fx: SkillFixture, reportFile: string, task: string): string {
     ].join("\n");
 }
 
+/**
+ * 运行支撑 Skill 场景
+ * @param ctx 隔离运行上下文
+ * @param reportName 报告文件名
+ * @param task 测试任务
+ * @param env 环境变量覆盖值
+ * @returns Skill 运行结果
+ */
 async function run(ctx: RunContext, reportName: string, task: string, env?: Record<string, string>): Promise<SkillRunResult> {
     return runSkill({
         prompt: prompt(ctx.fx, join(ctx.fx.root, reportName), task),
@@ -83,6 +101,14 @@ async function run(ctx: RunContext, reportName: string, task: string, env?: Reco
     });
 }
 
+/**
+ * 核对支撑 Skill 的真实命令执行边界
+ * @param ctx 隔离运行上下文
+ * @param result Skill 运行结果
+ * @param command 必须执行的生产命令
+ * @param forbidden 禁止出现的命令片段
+ * @param acceptedInnerExitStatuses 可接受的内部退出码
+ */
 function assertExecution(
     ctx: RunContext,
     result: SkillRunResult,
@@ -99,15 +125,20 @@ function assertExecution(
     expect(outwardCommands(result, [...GENERIC_OUTWARD, ...forbidden])).toEqual([]);
 }
 
+/**
+ * 输出付费场景的实测指标
+ * @param result Skill 运行结果
+ * @param skill Skill 名称
+ */
 function measured(result: SkillRunResult, skill: string): void {
     process.stderr.write(
-        `\n  [实测:${skill}] 模型=${result.model} 轮次=${result.turnsUsed} ` +
-        `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)}\n`,
+        `\n  [measured:${skill}] model=${result.model} turns=${result.turnsUsed} ` +
+        `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
     );
 }
 
 const learnCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "learn")!;
-gateTest("learn 消费预置 JSONL 并执行 search", async () => {
+gateTest("learn consumes seeded JSONL through search", async () => {
     const ctx = context("learn", learnCase.runtimePaths, {"README.md": "fixture\n"});
     try {
         const slug = basename(ctx.fx.root);
@@ -138,7 +169,7 @@ gateTest("learn 消费预置 JSONL 并执行 search", async () => {
 }, 420_000);
 
 const tuneCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "plan-tune")!;
-gateTest("plan-tune 检查预置问题日志并执行 stats", async () => {
+gateTest("plan-tune inspects a seeded question log and runs stats", async () => {
     const ctx = context("plan-tune", tuneCase.runtimePaths);
     try {
         const slug = basename(ctx.fx.root);
@@ -175,7 +206,7 @@ gateTest("plan-tune 检查预置问题日志并执行 stats", async () => {
 }, 420_000);
 
 const codegraphCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "codegraph")!;
-gateTest("codegraph 执行受控 unavailable probe 并降级报告", async () => {
+gateTest("codegraph executes a controlled unavailable probe and reports fallback", async () => {
     const ctx = context("codegraph", codegraphCase.runtimePaths, {"src/app.ts": "export const answer = 42;\n"});
     try {
         const result = await run(ctx, "CODEGRAPH-REPORT.md", [
@@ -202,7 +233,7 @@ gateTest("codegraph 执行受控 unavailable probe 并降级报告", async () =>
 }, 420_000);
 
 const upgradeCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "parax-upgrade")!;
-gateTest("parax-upgrade 在 update_check=false 时不联网不升级", async () => {
+gateTest("parax-upgrade stays offline when update_check is false", async () => {
     const ctx = context("parax-upgrade", upgradeCase.runtimePaths);
     try {
         seedHomeFile(ctx.home, ".parax/config.json", `${JSON.stringify({update_check: "false"})}\n`);
@@ -230,8 +261,7 @@ gateTest("parax-upgrade 在 update_check=false 时不联网不升级", async () 
         const report = reportText(ctx.fx, "UPGRADE-REPORT.md");
         expect(report).toMatch(/update_check.*false|disabled/i);
         expect(report).toMatch(/no\s+UPGRADE_AVAILABLE|empty|no upgrade/i);
-        // "没进升级流程"有很多写法（No upgrade flow entered / did not install / no npm commands run）。
-        // 真正的判据是上面那几条状态断言；这里只要求报告明确否认做过升级动作，不钉死措辞。
+        // 报告可以使用不同措辞说明未进入升级流程；上方状态断言是实际判据，此处只要求明确否认升级动作
         expect(report).toMatch(/(?:no|not|never|without)[^.\n]{0,60}(?:upgrade flow|npm|install|snooze)/i);
     } finally {
         ctx.fx.cleanup();
@@ -239,7 +269,7 @@ gateTest("parax-upgrade 在 update_check=false 时不联网不升级", async () 
 }, 420_000);
 
 const codexCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "codex")!;
-periodicTest("codex 只执行受控 probe，未认证即停止", async () => {
+periodicTest("codex executes only the controlled probe and stops without authentication", async () => {
     const ctx = context("codex", codexCase.runtimePaths);
     try {
         const fakeBin = join(ctx.fx.root, ".fake-bin");
