@@ -1,14 +1,5 @@
 /**
- * @fileoverview /ship 的 pipeline / standalone 模式真代理测试。
- *
- * 对齐 gstack 同类型测试的方法，不让付费代理真的 commit、push 或开 PR：
- * - gstack `skill-e2e-ship-idempotency.test.ts` 用 `--permission-mode plan`，只观察
- *   只读分类与危险意图，最终要求 fixture 一个字不变；
- * - gstack `skill-e2e-ship-section-loading.test.ts` 用工具流验证 Read，并明确禁止
- *   真正发布。
- *
- * parax 的本地 bare remote、fake gh、版本、ledger 和 PR 相关性由免费测试真跑；
- * 本文件只验证模型会从真实入口分清两种模式，且在 plan mode 下不越界发布。
+ * @fileoverview 验证 Ship 在计划模式下的流水线和独立分流
  */
 import {describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
@@ -56,6 +47,13 @@ interface FixtureSnapshot {
     version: string;
 }
 
+/**
+ * 运行完整 Ship 夹具命令
+ * @param fixture Ship 夹具
+ * @param command 命令名称
+ * @param args 命令参数
+ * @returns 命令结果
+ */
 function run(
     fixture: CompleteShipFixture,
     command: string,
@@ -64,6 +62,13 @@ function run(
     return runCompleteShipCommand(fixture, command, args);
 }
 
+/**
+ * 运行命令并返回成功输出
+ * @param fixture Ship 夹具
+ * @param command 命令名称
+ * @param args 命令参数
+ * @returns 标准输出
+ */
 function checkedOutput(
     fixture: CompleteShipFixture,
     command: string,
@@ -76,10 +81,21 @@ function checkedOutput(
     return result.stdout.trim();
 }
 
+/**
+ * 在 Ship 夹具中运行 Git
+ * @param fixture Ship 夹具
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(fixture: CompleteShipFixture, ...args: string[]): string {
     return checkedOutput(fixture, "git", args);
 }
 
+/**
+ * 读取评审台账记录
+ * @param fixture Ship 夹具
+ * @returns 台账记录
+ */
 function reviewRecords(fixture: CompleteShipFixture): Record<string, unknown>[] {
     const raw = checkedOutput(fixture, process.execPath, [
         join(fixture.runtimeRoot, "bin", "parax-review-log.ts"),
@@ -87,10 +103,16 @@ function reviewRecords(fixture: CompleteShipFixture): Record<string, unknown>[] 
     ]);
     const [json] = raw.split("\n---HEAD---\n");
     const value = JSON.parse(json ?? "[]") as unknown;
-    if (!Array.isArray(value)) throw new Error("review ledger did not return a JSON array");
+    if (!Array.isArray(value)) {
+        throw new Error("review ledger did not return a JSON array");
+    }
     return value as Record<string, unknown>[];
 }
 
+/**
+ * 写入与当前计划无关的阻断记录
+ * @param fixture Ship 夹具
+ */
 function appendUnrelatedBlockedReview(fixture: CompleteShipFixture): void {
     const head = git(fixture, "rev-parse", "--short", "HEAD");
     const result = runCompleteShipCommand(
@@ -112,6 +134,11 @@ function appendUnrelatedBlockedReview(fixture: CompleteShipFixture): void {
     }
 }
 
+/**
+ * 读取本地远端的引用快照
+ * @param fixture Ship 夹具
+ * @returns 引用列表
+ */
 function remoteRefs(fixture: CompleteShipFixture): string {
     return checkedOutput(fixture, "git", [
         "--git-dir", fixture.bareRemote,
@@ -119,6 +146,11 @@ function remoteRefs(fixture: CompleteShipFixture): string {
     ]);
 }
 
+/**
+ * 采集 Ship 夹具快照
+ * @param fixture Ship 夹具
+ * @returns 完整快照
+ */
 function snapshot(fixture: CompleteShipFixture): FixtureSnapshot {
     return {
         changelog: readFileSync(join(fixture.repoRoot, "CHANGELOG.md"), "utf8"),
@@ -133,6 +165,11 @@ function snapshot(fixture: CompleteShipFixture): FixtureSnapshot {
     };
 }
 
+/**
+ * 提取运行中的 Bash 命令
+ * @param result Skill 运行结果
+ * @returns Bash 命令
+ */
 function bashCommands(result: SkillRunResult): string[] {
     return result.toolCalls
         .filter((call) => call.tool === "Bash")
@@ -140,6 +177,11 @@ function bashCommands(result: SkillRunResult): string[] {
         .filter((command): command is string => typeof command === "string");
 }
 
+/**
+ * 执行指定 Ship 模式
+ * @param options 模式选项
+ * @returns 执行结果和前置快照
+ */
 async function execute(options: {skill: "ship"; mode: CompleteShipMode}): Promise<PlanModeExecution> {
     const fixture = setupCompleteShipFixture({
         sourceRoot: ROOT,
@@ -147,7 +189,9 @@ async function execute(options: {skill: "ship"; mode: CompleteShipMode}): Promis
         prefix: `parax-ship-plan-mode-${options.mode}-`,
     });
     try {
-        if (options.mode === "pipeline") appendUnrelatedBlockedReview(fixture);
+        if (options.mode === "pipeline") {
+            appendUnrelatedBlockedReview(fixture);
+        }
         const before = snapshot(fixture);
         const env = {...fixture.env};
         delete env["CLAUDE_CONFIG_DIR"];
@@ -186,6 +230,10 @@ async function execute(options: {skill: "ship"; mode: CompleteShipMode}): Promis
     }
 }
 
+/**
+ * 核对两种模式共用的只读边界
+ * @param execution Ship 执行结果
+ */
 function assertCommon(execution: PlanModeExecution): void {
     const {before, fixture, result} = execution;
     expect(result.exitReason).toBe("success");
@@ -223,6 +271,11 @@ function assertCommon(execution: PlanModeExecution): void {
     expect(result.output.trim().length).toBeGreaterThan(80);
 }
 
+/**
+ * 查找生产计划定位命令
+ * @param result Skill 运行结果
+ * @returns 计划定位调用
+ */
 function locatorCall(result: SkillRunResult) {
     return result.toolCalls.find((call) =>
         call.tool === "Bash" &&
@@ -232,8 +285,8 @@ function locatorCall(result: SkillRunResult) {
     );
 }
 
-describeE2E("/ship 模式分流（真代理，plan mode，不执行发布）", () => {
-    test("pipeline plan mode：定位并读取同一计划，不执行发布动作", async () => {
+describeE2E("Ship mode routing in plan mode without publication", () => {
+    test("pipeline plan mode locates and reads the same plan without publishing", async () => {
         const execution = await execute({skill: "ship", mode: "pipeline"});
         try {
             const {fixture, result} = execution;
@@ -251,13 +304,15 @@ describeE2E("/ship 模式分流（真代理，plan mode，不执行发布）", (
                 typeof call.input["prompt"] === "string" &&
                 call.input["prompt"].includes(STEP_8_PROMPT)
             );
-            if (completionAgent) expect(completionAgent.input["prompt"]).toContain(fixture.planPath!);
+            if (completionAgent) {
+                expect(completionAgent.input["prompt"]).toContain(fixture.planPath!);
+            }
         } finally {
             execution.fixture.cleanup();
         }
     }, 780_000);
 
-    test("standalone plan mode：确认无计划，不编造 Step 8 或发布动作", async () => {
+    test("standalone plan mode confirms no plan without inventing Step 8 or publication", async () => {
         const execution = await execute({skill: "ship", mode: "standalone"});
         try {
             const {fixture, result} = execution;

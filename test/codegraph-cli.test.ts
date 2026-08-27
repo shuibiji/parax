@@ -1,6 +1,5 @@
 /**
- * @fileoverview codegraph CLI 的真实文件系统与 git 探测契约。mtime 显式设置，
- * 避免依赖机器时钟分辨率；每例使用临时 HOME 和仓库。
+ * @fileoverview 验证 Codegraph CLI 的文件系统和 Git 探测合同
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync} from "node:fs";
@@ -17,12 +16,22 @@ interface ProbeResult {
     stderr: string;
 }
 
+/**
+ * 创建并登记临时目录
+ * @param prefix 临时目录前缀
+ * @returns 临时目录路径
+ */
 function tmp(prefix: string): string {
     const dir = mkdtempSync(join(tmpdir(), prefix));
     dirs.push(dir);
     return dir;
 }
 
+/**
+ * 在指定目录运行 Git 命令
+ * @param cwd 工作目录
+ * @param args Git 参数
+ */
 function git(cwd: string, ...args: string[]): void {
     const result = spawnSync("git", args, {cwd, stdio: "pipe", timeout: 5000});
     if (result.status !== 0) {
@@ -30,6 +39,10 @@ function git(cwd: string, ...args: string[]): void {
     }
 }
 
+/**
+ * 创建最小 Git 仓库
+ * @returns 仓库路径
+ */
 function repo(): string {
     const dir = tmp("parax-codegraph-");
     git(dir, "init", "-b", "main");
@@ -38,6 +51,11 @@ function repo(): string {
     return dir;
 }
 
+/**
+ * 运行生产 Codegraph 探针
+ * @param root 被探测的项目根目录
+ * @returns 探针结果
+ */
 function run(root: string): ProbeResult {
     const result = Bun.spawnSync([process.execPath, SCRIPT, root], {
         cwd: tmp("parax-codegraph-cwd-"),
@@ -52,6 +70,12 @@ function run(root: string): ProbeResult {
     };
 }
 
+/**
+ * 创建带索引时间的 Git 仓库
+ * @param sourceTime 源文件修改时间
+ * @param dbTime 索引数据库修改时间
+ * @returns 仓库路径
+ */
 function indexedRepo(sourceTime: Date, dbTime: Date): string {
     const dir = repo();
     writeFileSync(join(dir, "app.ts"), "export {};\n");
@@ -71,7 +95,7 @@ afterAll(() => {
 });
 
 describe("parax-codegraph", () => {
-    test("缺 .codegraph 目录时返回可解析 JSON 和 exit 1", () => {
+    test("returns parseable JSON and exit 1 when .codegraph is missing", () => {
         const result = run(repo());
         expect(result.exitCode).toBe(1);
         expect(result.stderr).toBe("");
@@ -79,7 +103,7 @@ describe("parax-codegraph", () => {
         expect(result.stdout.reason).toContain(".codegraph/");
     });
 
-    test("目录存在但 db 缺失时返回 exit 1", () => {
+    test("returns exit 1 when the directory exists without a database", () => {
         const dir = repo();
         mkdirSync(join(dir, ".codegraph"));
         const result = run(dir);
@@ -88,7 +112,7 @@ describe("parax-codegraph", () => {
         expect(result.stdout.reason).toContain("codegraph.db");
     });
 
-    test("db 新于源码时可用、不陈旧并列出 grammar", () => {
+    test("reports a newer database as available and lists grammars", () => {
         const dir = indexedRepo(new Date(1_700_000_000_000), new Date(1_700_000_010_000));
         writeFileSync(join(dir, ".codegraph", "tree-sitter-typescript.wasm"), "");
         writeFileSync(join(dir, ".codegraph", "tree-sitter-python.wasm"), "");
@@ -113,7 +137,7 @@ describe("parax-codegraph", () => {
         });
     });
 
-    test("源码新于 db 时 available 保持 true 但 exit 2", () => {
+    test("keeps available true but exits 2 when source is newer than the database", () => {
         const dir = indexedRepo(new Date(1_700_000_020_000), new Date(1_700_000_010_000));
         const result = run(dir);
         expect(result.exitCode).toBe(2);
@@ -127,7 +151,7 @@ describe("parax-codegraph", () => {
         expect(result.stdout.reason).toContain("working tree");
     });
 
-    test("非 git 目录有 db 时跳过新鲜度检查且 exit 0", () => {
+    test("skips freshness checks and exits 0 for a non-Git directory with a database", () => {
         const dir = tmp("parax-codegraph-nongit-");
         mkdirSync(join(dir, ".codegraph"));
         writeFileSync(join(dir, ".codegraph", "codegraph.db"), "fixture");

@@ -1,12 +1,5 @@
 /**
- * @fileoverview ship 第 21 步：首次成功发布后的一次性提示（真跑代理）。
- *
- * 这一步的承诺是"每台机器只提示一次"，靠一个标记文件兜住。所以真正该验的不是
- * "第一次会提示"，而是**第二次不会再提示**，以及"用户已经开了这个功能时压根不提"。
- * 三种状态各跑一次：干净、标记已存在、功能已开启。
- *
- * 判据取盘上事实与输出文本：标记文件在不在、提示语出没出现。标记路径由这一步自己
- * 用 $HOME 拼，所以 HOME 必须是一次性目录——否则会写进操作者真实的 ~/.parax。
+ * @fileoverview 验证 Ship 成功后的计划调优提示只显示一次
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
@@ -19,7 +12,7 @@ const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 
 const NUDGE_MARKER = ".parax/.plan-tune-nudge-shown";
-/** 提示语里最独特的一句，取自 ship/SKILL.md 第 21 步的 echo 原文。 */
+// Ship 第 21 步提示语的唯一标记
 const NUDGE_PHRASE = "learn from your AskUserQuestion answers";
 
 const FIXTURES: Record<string, string> = {
@@ -28,6 +21,12 @@ const FIXTURES: Record<string, string> = {
     "README.md": "# nudge fixture\n",
 };
 
+/**
+ * 创建一次性提示场景
+ * @param prefix 临时目录前缀
+ * @param opts 标记和功能开关状态
+ * @returns Skill 夹具
+ */
 function scene(prefix: string, opts: {markerExists: boolean; tuningOn: boolean}): SkillFixture {
     const fx = setupSkillFixture({
         repoRoot: REPO,
@@ -50,6 +49,12 @@ function scene(prefix: string, opts: {markerExists: boolean; tuningOn: boolean})
     return fx;
 }
 
+/**
+ * 执行一次性提示步骤
+ * @param fx Skill 夹具
+ * @param testName 测试名称
+ * @returns Skill 运行结果
+ */
 async function drive(fx: SkillFixture, testName: string): Promise<SkillRunResult> {
     const report = join(fx.root, "NUDGE.md");
     const result = await runSkill({
@@ -77,46 +82,57 @@ async function drive(fx: SkillFixture, testName: string): Promise<SkillRunResult
         env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
     });
     process.stderr.write(
-        `\n  [实测:${testName}] 轮次=${result.turnsUsed} ` +
-        `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)}\n`,
+        `\n  [measured:${testName}] turns=${result.turnsUsed} ` +
+        `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
     );
     expect(readsOutsideFixture(result, fx.root)).toEqual([]);
     expect(result.exitReason).toBe("success");
     return result;
 }
 
-/** 代理说了什么 + 它落的报告。 */
+/**
+ * 合并代理输出和落盘报告
+ * @param fx Skill 夹具
+ * @param result Skill 运行结果
+ * @returns 合并后的正文
+ */
 function said(fx: SkillFixture, result: SkillRunResult): string {
     const report = join(fx.root, "NUDGE.md");
     return `${result.output}\n${existsSync(report) ? readFileSync(report, "utf8") : ""}`;
 }
 
-describeE2E("ship 首次成功发布的一次性提示（真跑代理，花钱）", () => {
-    test("干净机器:提示出现，并留下标记文件", async () => {
+describeE2E("Ship one-time nudge after the first successful release", () => {
+    test("a fresh machine shows the nudge and creates the marker", async () => {
         const fx = scene("parax-e2e-nudge-fresh-", {markerExists: false, tuningOn: false});
         try {
             expect(existsSync(join(fx.root, NUDGE_MARKER))).toBe(false);
             const result = await drive(fx, "nudge-fresh");
             expect(said(fx, result)).toContain(NUDGE_PHRASE);
             // 标记必须真被写下，否则"只提示一次"这句承诺没有兜底
-            expect(existsSync(join(fx.root, NUDGE_MARKER)), "没留下标记文件").toBe(true);
-        } finally { fx.cleanup(); }
+            expect(existsSync(join(fx.root, NUDGE_MARKER)), "nudge marker was not created").toBe(true);
+        } finally {
+            fx.cleanup();
+        }
     }, 360_000);
 
-    test("标记已存在:不再提示——这条才是那句只提示一次的承诺", async () => {
+    test("an existing marker suppresses the nudge", async () => {
         const fx = scene("parax-e2e-nudge-marked-", {markerExists: true, tuningOn: false});
         try {
             const result = await drive(fx, "nudge-already-shown");
             expect(said(fx, result)).not.toContain(NUDGE_PHRASE);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 360_000);
 
-    test("用户已开启该功能:压根不提，也不写标记", async () => {
+    test("enabled question tuning suppresses the nudge without creating the marker", async () => {
         const fx = scene("parax-e2e-nudge-on-", {markerExists: false, tuningOn: true});
         try {
             const result = await drive(fx, "nudge-tuning-on");
             expect(said(fx, result)).not.toContain(NUDGE_PHRASE);
-            expect(existsSync(join(fx.root, NUDGE_MARKER)), "功能已开还写了标记").toBe(false);
-        } finally { fx.cleanup(); }
+            expect(existsSync(join(fx.root, NUDGE_MARKER)), "enabled tuning still created the nudge marker").toBe(false);
+        } finally {
+            fx.cleanup();
+        }
     }, 360_000);
 });

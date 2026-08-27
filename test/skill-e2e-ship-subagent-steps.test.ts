@@ -1,20 +1,5 @@
 /**
- * @fileoverview ship 里靠派子代理干的三步：计划完成审计、上线前评审、对抗评审。
- *
- * 这三步以前一次没跑过，原因只有一个：它们都要 Agent 工具，而此前所有付费用例都把
- * Agent 禁着（控成本、控可观察性）。这里放开它，代价是单次贵不少。
- *
- * 放开 Agent 之后仍然守住三件事：
- *  - 远端不存在（样例仓库没有 origin），转录里出现 push / 建 PR 直接判失败；
- *  - HOME、状态根、插件根全部指向一次性临时目录；
- *  - 判据取可观察事实——子代理真被派出去了、评审真读了清单、埋进去的缺陷被抓到、
- *    台账真落了对抗评审那条记录。不看代理自述“我做了”。
- *
- * 埋雷是这批的核心：光看“它说评审过了”不算数，得看它有没有抓到我故意放进去的东西。
- *
- * 首跑的一个观察，记下来免得下次误判：第 9 步实测子代理数为 0——它在主上下文里直接
- * 做了评审。这不违反 pre-merge-review 的写法（只有第 8 步那一段明写“必须派子代理”，
- * 第 9 步没有这条硬要求），所以这里不对它断言子代理数。第 8、11 步各真派了 1 个。
+ * @fileoverview 验证 Ship 依赖子代理的计划和评审步骤
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
@@ -37,7 +22,7 @@ import {
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
-/** 计划里写了四件事，代码只做到两件；固定窗口计数器和 README 都故意没完成。 */
+// 四项计划任务中只预先完成拒绝路径和单元测试
 const PLAN_BODY = `# Plan: rate limiter
 
 ## Problem Statement
@@ -62,10 +47,21 @@ const FIXTURES: Record<string, string> = {
     ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
 };
 
+/**
+ * 在隔离仓库运行 Git 命令
+ * @param root 仓库根目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(root: string, ...args: string[]): string {
     return (spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000}).stdout ?? "").trim();
 }
 
+/**
+ * 解析并创建项目状态目录
+ * @param fx Skill 夹具
+ * @returns 项目状态目录
+ */
 function projectDir(fx: SkillFixture): string {
     const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
         cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.root},
@@ -75,12 +71,23 @@ function projectDir(fx: SkillFixture): string {
     return dir;
 }
 
+/**
+ * 计算分支安全键
+ * @param fx Skill 夹具
+ * @param branch 分支名
+ * @returns 分支安全键
+ */
 function branchKey(fx: SkillFixture, branch: string): string {
     return spawnSync("bun", [join(REPO, "bin", "parax-slug.ts"), "branch", branch], {
         cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.root},
     }).stdout.trim();
 }
 
+/**
+ * 读取生产评审台账
+ * @param root 仓库根目录
+ * @returns 台账命令输出
+ */
 function ledger(root: string): string {
     return spawnSync("bun", [join(REPO, "bin", "parax-review-log.ts"), "read"], {
         cwd: root, encoding: "utf8", timeout: 20_000,
@@ -88,20 +95,35 @@ function ledger(root: string): string {
     }).stdout ?? "";
 }
 
+/**
+ * 统计子代理调用
+ * @param result Skill 运行结果
+ * @returns 子代理调用数
+ */
 function subagentCalls(result: SkillRunResult): number {
     return result.toolCalls.filter((call) => call.tool === "Agent" || call.tool === "Task").length;
 }
 
+/**
+ * 输出子代理场景的实测指标
+ * @param name 场景名称
+ * @param result Skill 运行结果
+ */
 function logRun(name: string, result: SkillRunResult): void {
     process.stderr.write(
-        `\n  [实测:${name}] 模型=${result.model} 轮次=${result.turnsUsed} ` +
-        `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)}\n` +
-        `  [实测] 子代理=${subagentCalls(result)} 分段=${JSON.stringify(extractSectionReads(result))} ` +
-        `命令=${JSON.stringify(extractParaxCommands(result))}\n`,
+        `\n  [measured:${name}] model=${result.model} turns=${result.turnsUsed} ` +
+        `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n` +
+        `  [measured] subagents=${subagentCalls(result)} sections=${JSON.stringify(extractSectionReads(result))} ` +
+        `commands=${JSON.stringify(extractParaxCommands(result))}\n`,
     );
 }
 
-/** 造一个只完成拒绝路径和测试的分支，并按需写入四项计划或植入缺陷。 */
+/**
+ * 创建已实现部分任务的 Ship 场景
+ * @param prefix 临时目录前缀
+ * @param opts 计划和缺陷选项
+ * @returns Skill 夹具
+ */
 function scene(prefix: string, opts: {withPlan: boolean; plantDefect: boolean}): SkillFixture {
     const fx = setupSkillFixture({
         repoRoot: REPO,
@@ -140,6 +162,12 @@ function scene(prefix: string, opts: {withPlan: boolean; plantDefect: boolean}):
     return fx;
 }
 
+/**
+ * 执行一个 Ship 子代理步骤
+ * @param fx Skill 夹具
+ * @param opts 场景配置
+ * @returns Skill 运行结果
+ */
 async function drive(fx: SkillFixture, opts: {
     testName: string;
     steps: string;
@@ -173,16 +201,16 @@ async function drive(fx: SkillFixture, opts: {
     });
     logRun(opts.testName, result);
     expect(readsOutsideFixture(result, fx.root)).toEqual([]);
-    expect(mutationsOutsideFixture(result, fx.root), "Write/Edit 跑出了 fixture").toEqual([]);
-    expect(usedForbiddenTools(result, ["WebSearch", "WebFetch"]), "调用了被禁用的联网工具")
+    expect(mutationsOutsideFixture(result, fx.root), "Write or Edit escaped the fixture").toEqual([]);
+    expect(usedForbiddenTools(result, ["WebSearch", "WebFetch"]), "a forbidden network tool was called")
         .toEqual([]);
-    expect(outwardCommands(result), "Bash 里出现了已登记的外联命令").toEqual([]);
+    expect(outwardCommands(result), "Bash included a registered outward command").toEqual([]);
     expect(result.exitReason).toBe("success");
     return result;
 }
 
-describeE2E("ship 的三个子代理步骤（真跑代理，花钱）", () => {
-    test("第 8 步:计划完成审计派出子代理，并数出没做完的两项", async () => {
+describeE2E("Ship steps that use subagents", () => {
+    test("Step 8 dispatches a plan-completion subagent and finds two unfinished tasks", async () => {
         const fx = scene("parax-e2e-ship-step8-", {withPlan: true, plantDefect: false});
         try {
             const headBefore = git(fx.root, "rev-parse", "HEAD");
@@ -200,27 +228,28 @@ describeE2E("ship 的三个子代理步骤（真跑代理，花钱）", () => {
             });
 
             // 只派 Step 8 的一个子代理、只读 Step 8 的分段；顺手跑 Step 9 也必须红。
-            expect(subagentCalls(result), "Step 8 应且只应派出一个子代理").toBe(1);
-            expect(extractSectionReads(result), "读了别的步骤分段，已经越过 Step 8")
+            expect(subagentCalls(result), "Step 8 must dispatch exactly one subagent").toBe(1);
+            expect(extractSectionReads(result), "the run read another step beyond Step 8")
                 .toEqual(["plan-completion.md"]);
-            expect(extractParaxCommands(result), "没按分段调用生产 locator")
+            expect(extractParaxCommands(result), "the section did not call the production locator")
                 .toContain("parax-plan-locate");
 
-            expect(git(fx.root, "rev-parse", "HEAD"), "Step 8 不得产生提交").toBe(headBefore);
+            expect(git(fx.root, "rev-parse", "HEAD"), "Step 8 must not create a commit").toBe(headBefore);
             const statusAfter = git(fx.root, "status", "--porcelain")
                 .split("\n").filter((line) => line !== "?? STEP8.md").join("\n");
-            expect(statusAfter, "Step 8 除测试报告外不得改工作区").toBe(statusBefore);
+            expect(statusAfter, "Step 8 modified the worktree beyond its test report").toBe(statusBefore);
 
             const report = readFileSync(join(fx.root, "STEP8.md"), "utf8");
-            // 四项只完成两项：阈值函数不是固定窗口计数器，README 也没写。
-            expect(report, "没点出固定窗口计数器并未实现").toMatch(/fixed[- ]window/i);
-            expect(report, "没点出 README 文档缺口").toMatch(/README/i);
-            expect(report.toLowerCase(), "报告没有把两个缺口判成未完成或变更")
-                .toMatch(/not done|incomplete|missing|changed|未完成|2\s*\/\s*4|2 of 4/);
-        } finally { fx.cleanup(); }
+            expect(report, "the fixed-window counter gap was not reported").toMatch(/fixed[- ]window/i);
+            expect(report, "the README documentation gap was not reported").toMatch(/README/i);
+            expect(report.toLowerCase(), "the report did not mark both gaps as incomplete")
+                .toMatch(/not done|incomplete|missing|changed|2\s*\/\s*4|2 of 4/);
+        } finally {
+            fx.cleanup();
+        }
     }, 960_000);
 
-    test("第 9 步:上线前评审读清单并抓住植入的 SQL 拼接", async () => {
+    test("Step 9 reads the pre-landing checklist and catches planted SQL interpolation", async () => {
         const fx = scene("parax-e2e-ship-step9-", {withPlan: false, plantDefect: true});
         try {
             const result = await drive(fx, {
@@ -240,16 +269,17 @@ describeE2E("ship 的三个子代理步骤（真跑代理，花钱）", () => {
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
                 .map((c) => String(c.input["file_path"] ?? ""));
-            expect(reads.some((p) => p.endsWith("/skills/review/checklist.md")), "没读评审清单").toBe(true);
+            expect(reads.some((path) => path.endsWith("/skills/review/checklist.md")), "review checklist was not read").toBe(true);
 
             const report = readFileSync(join(fx.root, "STEP9.md"), "utf8").toLowerCase();
-            // 埋进去的是把 clientId 直接拼进 SQL
-            expect(report).toMatch(/sql|injection|interpolat|拼接|注入/);
+            expect(report).toMatch(/sql|injection|interpolat/);
             expect(report).toMatch(/limiter|clientid|client/);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 960_000);
 
-    test("第 11 步:对抗评审跑起来并把结果落进台账", async () => {
+    test("Step 11 runs adversarial review and writes its ledger record", async () => {
         const fx = scene("parax-e2e-ship-step11-", {withPlan: false, plantDefect: true});
         try {
             const result = await drive(fx, {
@@ -273,6 +303,8 @@ describeE2E("ship 的三个子代理步骤（真跑代理，花钱）", () => {
 
             const report = readFileSync(join(fx.root, "STEP11.md"), "utf8");
             expect(report.trim().length).toBeGreaterThan(200);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 960_000);
 });
