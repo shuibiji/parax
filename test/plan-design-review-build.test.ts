@@ -1,21 +1,28 @@
-// Tier: gate · Cost: free · Method: generated build shape and host render contract.
+/**
+ * @fileoverview 验证 Plan Design Review 的生成结构和宿主产物合同
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 
-import {getHostConfig} from "../hosts/index.ts";
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
+
+import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {generateLlmsTxt} from "../scripts/gen-llms-txt.ts";
 import {genPlanDesignReview} from "../scripts/resolvers/gen-plan-design-review.ts";
-import type {BuildContext} from "../scripts/resolvers/index.ts";
+import type {BuildContext} from "../scripts/resolvers";
 
+// 仓库根目录
 const ROOT = join(import.meta.dir, "..");
+// Plan Design Review 产物路径
 const SKILL_DIR = join(ROOT, "skills", "plan-design-review");
 const TEMPLATE = join(SKILL_DIR, "SKILL.md.tmpl");
 const GENERATED = join(SKILL_DIR, "SKILL.md");
 const SECTION_TEMPLATE = join(SKILL_DIR, "sections", "review-sections.md.tmpl");
 const SECTION_GENERATED = join(SKILL_DIR, "sections", "review-sections.md");
 const MANIFEST = join(SKILL_DIR, "sections", "manifest.json");
+// Claude 产物构建上下文
 const CONTEXT: BuildContext = {
     skillName: "plan-design-review",
     tier: 2,
@@ -24,11 +31,20 @@ const CONTEXT: BuildContext = {
     hostName: "claude",
 };
 
+/**
+ * 读取并确认产物文件存在
+ * @param path 产物路径
+ * @returns 文件正文
+ */
 function requireText(path: string): string {
     expect(existsSync(path), `missing product file: ${path}`).toBe(true);
     return existsSync(path) ? readFileSync(path, "utf8") : "";
 }
 
+/**
+ * 列出所有包含模板的 Skill
+ * @returns 按名称排序的 Skill
+ */
 function skillTemplates(): string[] {
     return readdirSync(join(ROOT, "skills"), {withFileTypes: true})
         .filter((entry) => entry.isDirectory())
@@ -121,16 +137,9 @@ describe("plan-design-review build contract", () => {
 
     test("generated Claude and Codex products carry host-correct image generation instructions", () => {
         const claude = requireText(GENERATED);
-        const codexPath = join(ROOT, ".agents", "skills", "plan-design-review", "SKILL.md");
+        const codexPath = codexSkillPath("plan-design-review");
         const codex = requireText(codexPath);
-        const metadataPath = join(
-            ROOT,
-            ".agents",
-            "skills",
-            "plan-design-review",
-            "agents",
-            "openai.yaml",
-        );
+        const metadataPath = join(dirname(codexPath), "agents", "openai.yaml");
 
         expect(claude).toContain("parax-codex.ts imagegen");
         expect(claude).not.toContain("Use the current Codex host's built-in `$imagegen` skill");

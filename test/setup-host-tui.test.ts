@@ -1,4 +1,3 @@
-// 层级 gate，成本 free，方法为注入提示结果并在隔离 HOME 中运行真实 CLI
 /**
  * @fileoverview 验证 Setup 宿主选择、可选能力和公共配置交互
  */
@@ -46,20 +45,42 @@ type FakePromptApi = {
 };
 
 const BASE_PROMPT_API: FakePromptApi = {
+    /**
+     * 拒绝意外的单选提示
+     */
     async select() {
         throw new Error("select prompt was not expected");
     },
+    /**
+     * 拒绝意外的多选提示
+     */
     async multiselect() {
         throw new Error("multiselect prompt was not expected");
     },
+    /**
+     * 拒绝意外的确认提示
+     */
     async confirm() {
         throw new Error("confirm prompt was not expected");
     },
+    /**
+     * 拒绝意外的文本提示
+     */
     async text() {
         throw new Error("text prompt was not expected");
     },
+    /**
+     * 忽略测试提示说明
+     */
     note() {},
+    /**
+     * 判断结果是否表示取消
+     * @returns 始终为 false
+     */
     isCancel: () => false,
+    /**
+     * 忽略取消消息
+     */
     cancel: () => undefined,
 };
 
@@ -69,6 +90,13 @@ let nonInteractiveResult: Result = {exitCode: -1, stdout: "", stderr: "not run"}
 let inheritedHostResult: Result = {exitCode: -1, stdout: "", stderr: "not run"};
 let removedSkillsFlagResult: Result = {exitCode: -1, stdout: "", stderr: "not run"};
 
+/**
+ * 在隔离环境中执行命令
+ * @param command 命令及其参数
+ * @param home 临时主目录
+ * @param overrides 额外环境变量
+ * @returns 命令结果
+ */
 function run(
     command: string[],
     home: string,
@@ -129,6 +157,10 @@ describe("host-only setup prompt", () => {
         const seen: MultiselectOptions[] = [];
         const api: FakePromptApi = {
             ...BASE_PROMPT_API,
+            /**
+             * 返回两个宿主选择
+             * @param input 多选配置
+             */
             async multiselect(input) {
                 seen.push(input);
                 return ["claude", "codex"];
@@ -153,10 +185,22 @@ describe("host-only setup prompt", () => {
         let message = "";
         const api: FakePromptApi = {
             ...BASE_PROMPT_API,
+            /**
+             * 返回取消标记
+             */
             async multiselect() {
                 return cancelled;
             },
+            /**
+             * 识别取消标记
+             * @param value 提示结果
+             * @returns 是否为取消标记
+             */
             isCancel: (value) => value === cancelled,
+            /**
+             * 记录取消消息
+             * @param value 取消消息
+             */
             cancel(value) {
                 message = value;
             },
@@ -196,6 +240,8 @@ describe("public config prompt", () => {
         expect(specs.map((spec) => spec.key)).toEqual([
             "explain_level",
             "tui_language",
+            "artifact_scope_default",
+            "branch_naming_default",
             "update_check",
             "auto_upgrade",
             "codex_reviews",
@@ -207,24 +253,45 @@ describe("public config prompt", () => {
         expect(specs.find((spec) => spec.key === "workspace_root")?.values).toBe("freeform");
     });
 
-    test("omits TUI language from Custom Setup overrides", async () => {
+    test("includes every public setting in Custom Setup overrides", async () => {
         const {currentInteractiveConfigSpecs} = await import("../bin/parax-config.ts");
-        const keys = currentInteractiveConfigSpecs(["tui_language"]).map(({key}) => key);
-        expect(keys).not.toContain("tui_language");
+        const keys = currentInteractiveConfigSpecs().map(({key}) => key);
+        expect(keys).toEqual([
+            "explain_level",
+            "tui_language",
+            "artifact_scope_default",
+            "branch_naming_default",
+            "update_check",
+            "auto_upgrade",
+            "codex_reviews",
+            "question_tuning",
+            "cross_project_learnings",
+            "workspace_root",
+        ]);
         expect(keys).not.toContain("routing_declined");
-        expect(keys).toContain("question_tuning");
+        expect(keys).not.toContain("routing_declined_claude");
+        expect(keys).not.toContain("routing_declined_codex");
     });
 
     test("returns a confirmed closed-value change", async () => {
         const {promptForConfigChanges} = await import("../lib/interactive-prompts.ts");
         const api: FakePromptApi = {
             ...BASE_PROMPT_API,
+            /**
+             * 选择更新检查配置
+             */
             async multiselect() {
                 return ["update_check"];
             },
+            /**
+             * 关闭更新检查
+             */
             async select() {
                 return "false";
             },
+            /**
+             * 确认配置变更
+             */
             async confirm() {
                 return true;
             },
@@ -253,15 +320,27 @@ describe("public config prompt", () => {
         const {promptForConfigChanges} = await import("../lib/interactive-prompts.ts");
         const pathApi: FakePromptApi = {
             ...BASE_PROMPT_API,
+            /**
+             * 选择工作区根目录配置
+             */
             async multiselect() {
                 return ["workspace_root"];
             },
+            /**
+             * 选择自定义配置值
+             */
             async select() {
                 return "custom";
             },
+            /**
+             * 返回自定义工作区路径
+             */
             async text() {
                 return "/srv/parax-workspaces";
             },
+            /**
+             * 确认配置变更
+             */
             async confirm() {
                 return true;
             },
@@ -286,10 +365,22 @@ describe("public config prompt", () => {
         let message = "";
         const cancelApi: FakePromptApi = {
             ...BASE_PROMPT_API,
+            /**
+             * 返回取消标记
+             */
             async multiselect() {
                 return cancelled;
             },
+            /**
+             * 识别取消标记
+             * @param value 提示结果
+             * @returns 是否为取消标记
+             */
             isCancel: (value) => value === cancelled,
+            /**
+             * 记录取消消息
+             * @param value 取消消息
+             */
             cancel(value) {
                 message = value;
             },

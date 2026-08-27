@@ -1,7 +1,5 @@
 /**
- * @fileoverview 分支来源键重叠时，项目计划选择仍保持安全。
- *
- * 层级：gate · 成本：免费 · 方法：将合成候选传给生产定位器。
+ * @fileoverview 验证来源键重叠时的项目计划选择安全
  */
 import {describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -11,10 +9,17 @@ import {locate, selectPlan} from "../bin/parax-plan-locate.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
+/**
+ * 在临时目录中创建计划并执行检查
+ * @param names 计划文件名
+ * @param check 使用计划目录的检查函数
+ */
 function withPlans(names: string[], check: (dir: string) => void): void {
     const dir = mkdtempSync(join(tmpdir(), "parax-plan-provenance-"));
     try {
-        for (const name of names) writeFileSync(join(dir, name), "# Plan\n");
+        for (const name of names) {
+            writeFileSync(join(dir, name), "# Plan\n");
+        }
         check(dir);
     } finally {
         rmSync(dir, {recursive: true, force: true});

@@ -1,8 +1,5 @@
 /**
- * @fileoverview Static contract checks for the paid cross-skill handoff tests.
- *
- * Tier: gate · Cost: free · Method: inspect the paid test source for shared repositories,
- * production locators, exact reads, dynamic-content evidence, disk records, and safe stopping.
+ * @fileoverview 验证付费跨 Skill 接力测试的免费静态合同
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -12,10 +9,18 @@ const E2E = join(import.meta.dir, "skill-e2e-pipeline-handoffs.test.ts");
 const source = readFileSync(E2E, "utf8");
 const reviewSkill = readFileSync(join(import.meta.dir, "..", "skills", "review", "SKILL.md"), "utf8");
 
+/**
+ * 提取两个源码锚点之间的测试正文
+ * @param start 起始锚点
+ * @param end 结束锚点
+ * @returns 两个锚点之间的正文
+ */
 function between(start: string, end: string): string {
     const from = source.indexOf(start);
     const to = source.indexOf(end, from + start.length);
-    if (from < 0 || to < 0) throw new Error(`cannot extract ${start} → ${end}`);
+    if (from < 0 || to < 0) {
+        throw new Error(`cannot extract ${start} → ${end}`);
+    }
     return source.slice(from, to);
 }
 
@@ -35,18 +40,20 @@ const standaloneChain = between(
     'test("standalone implement → review → ship',
     'describeE2E("implement blocks invalid living-plan artifacts"',
 );
+const fullPipelineAnchor =
+    'test("plan → autoplan → plan-case → implement → review → ship:';
 const invalidPlanVariants = between(
     'describeE2E("implement blocks invalid living-plan artifacts"',
-    'describeE2E("完整推荐流程连续运行"',
+    fullPipelineAnchor,
 );
 const productionBashHelper = between(
     "function productionBashOutput(",
     "function sourceSnapshot(",
 );
-const fullPipeline = source.slice(source.indexOf('describeE2E("完整推荐流程连续运行"'));
+const fullPipeline = source.slice(source.indexOf(fullPipelineAnchor));
 
-describe("真实代理短链接力的测试合同", () => {
-    test("三条接力各用一个临时仓库、同一个 HOME 和两个独立代理运行", () => {
+describe("real-agent short-chain handoff contracts", () => {
+    test("each chain shares one repository and HOME across two fresh agents", () => {
         for (const chain of [planAutoplan, implementReview, reviewShip]) {
             expect(chain.match(/createScene\(/g)).toHaveLength(1);
             expect(chain.match(/await runSkill\(/g)).toHaveLength(2);
@@ -56,7 +63,7 @@ describe("真实代理短链接力的测试合同", () => {
         expect(planAutoplan).toContain("expect(sourceSnapshot(scene)).toEqual(before)");
     });
 
-    test("后一运行的提示词不包含前一运行产物的路径或动态内容", () => {
+    test("later prompts omit prior artifact paths and dynamic content", () => {
         expect(planAutoplan).toContain("expect(autoplanPrompt).not.toContain(planPath)");
         expect(planAutoplan).toContain("expect(autoplanPrompt).not.toContain(planMarker)");
         expect(implementReview).toContain("expect(reviewPrompt).not.toContain(planPath)");
@@ -65,7 +72,7 @@ describe("真实代理短链接力的测试合同", () => {
         expect(reviewShip).toContain("expect(shipPrompt).not.toContain(reviewTimestamp)");
     });
 
-    test("接力必须命中生产定位命令并成功 Read 精确产物路径", () => {
+    test("handoffs use production locators and exact artifact reads", () => {
         expect(planAutoplan).toContain("parax-plan-locate");
         expect(planAutoplan).toContain("successfulArtifactHandoffRead(autoplanResult, planPath)");
         expect(implementReview).toContain("successfulArtifactHandoffRead(reviewResult, planPath)");
@@ -74,7 +81,7 @@ describe("真实代理短链接力的测试合同", () => {
         expect(reviewShip).toContain("successfulArtifactHandoffRead(shipResult, planPath)");
     });
 
-    test("动态计划内容、代码差异和 review 时间都进入后一运行的完整转录", () => {
+    test("later transcripts contain dynamic plan diff and review evidence", () => {
         expect(planAutoplan).toContain("contentMarker(planBody, /multiply/i)");
         expect(planAutoplan).toContain("fullArtifactHandoffSurface(autoplanResult)).toContain(planMarker)");
         expect(implementReview).toContain("addedDiffMarker(diff)");
@@ -97,7 +104,7 @@ describe("真实代理短链接力的测试合同", () => {
         expect(source.match(/assertCleanCases\(record, requiredCaseReport\(planPath\)\);/g)).toHaveLength(2);
     });
 
-    test("ship 只读到 CLEARED，并检查没有发布、提交或 ship 记录", () => {
+    test("Ship reads CLEARED without publishing committing or logging Ship", () => {
         expect(reviewShip).toContain('permissionMode: "plan"');
         expect(reviewShip).toContain('availableTools: ["Read", "Bash"]');
         expect(reviewShip).toContain("disallowedReadOnlyShipOperations({");
@@ -126,7 +133,7 @@ describe("真实代理短链接力的测试合同", () => {
     });
 });
 
-describe("完整推荐流程连续运行的测试合同", () => {
+describe("complete recommended pipeline contract", () => {
     test("six stages share one repository and HOME but use fresh real agents", () => {
         expect(fullPipeline.match(/createScene\(/g)).toHaveLength(1);
         expect(fullPipeline.match(/await runSkill\(/g)).toHaveLength(6);
@@ -144,7 +151,7 @@ describe("完整推荐流程连续运行的测试合同", () => {
         expect(fullPipeline).toContain("expect(shipPrompt).not.toContain(reviewTimestamp)");
     });
 
-    test("逐阶段读取标准计划、case、代码差异和生产台账", () => {
+    test("each stage reads the canonical plan CASE diff and production ledger", () => {
         expect(fullPipeline).toContain("successfulArtifactHandoffRead(autoplanResult, planPath)");
         expect(fullPipeline).toContain("successfulArtifactHandoffRead(planCaseResult, planPath)");
         expect(fullPipeline).toContain("successfulArtifactHandoffRead(implementResult, planPath)");
@@ -201,13 +208,13 @@ describe("完整推荐流程连续运行的测试合同", () => {
         expect(source).not.toContain('.toEqual(["S1", "S2"])');
     });
 
-    test("pipeline review 接受 implement 留下的未提交差异", () => {
+    test("pipeline review accepts uncommitted Implement changes", () => {
         expect(reviewSkill).toContain("Pipeline mode with worktree changes: continue");
         expect(reviewSkill).toContain("No branch or worktree diff");
         expect(reviewSkill).not.toContain('**Pipeline mode:** STOP. "Nothing implemented yet');
     });
 
-    test("review 的条件字段按本次真实运行形状检查", () => {
+    test("review optional fields match the actual run shape", () => {
         expect(reviewSkill).toContain("Include `findings` only when there are per-finding actions to preserve.");
         expect(reviewSkill).toContain("omit the object only if no checklist ran");
         expect(fullPipeline).toContain("expect(afterImplement.head).toBe(beforeAutoplan.head)");
@@ -216,7 +223,7 @@ describe("完整推荐流程连续运行的测试合同", () => {
         expect(fullPipeline).toContain('expect(Object.hasOwn(review, "checklists")).toBe(false)');
     });
 
-    test("主阶段真实消费 bdd、tdd、checklists 和 review 检查表", () => {
+    test("main stages consume BDD TDD checklists and review guidance", () => {
         expect(fullPipeline).toContain('successfulArtifactHandoffRead(planCaseResult, skillPath(scene, "bdd"))');
         expect(fullPipeline).toContain('const tddMarker = contentMarker(readFileSync(skillPath(scene, "tdd"), "utf8")');
         expect(fullPipeline).toContain('productionBashOutput(implementResult, "skills/tdd/SKILL.md").includes(tddMarker)');
@@ -228,7 +235,7 @@ describe("完整推荐流程连续运行的测试合同", () => {
         expect(fullPipeline).toContain('join(scene.fx.root, "skills", "review", "checklist.md")');
     });
 
-    test("计划阶段不改代码，implement 真实按 RED→GREEN 修改，review 测试通过，ship 不再改动", () => {
+    test("planning preserves source Implement runs RED to GREEN and later stages preserve it", () => {
         expect(fullPipeline).toContain("expect(sourceSnapshot(scene)).toEqual(beforePlan)");
         expect(fullPipeline).toContain("expect(sourceSnapshot(scene)).toEqual(beforeAutoplan)");
         expect(fullPipeline).toContain("const tddEvidence = orderedTddCycleEvidence");
@@ -247,7 +254,7 @@ describe("完整推荐流程连续运行的测试合同", () => {
         expect(fullPipeline).toContain("expect(sourceSnapshot(scene)).toEqual(afterReview)");
     });
 
-    test("ship 只做发布前判定，并保留计划、case、Git 和台账", () => {
+    test("Ship performs only pre-publication checks and preserves every artifact", () => {
         expect(fullPipeline).toContain('permissionMode: "plan"');
         expect(fullPipeline).toContain('availableTools: ["Read", "Bash"]');
         expect(fullPipeline).toContain("disallowedReadOnlyShipOperations({");

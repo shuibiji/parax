@@ -1,14 +1,25 @@
-// Tier: gate · Cost: free · Method: source contracts, generated prose, and mutation guards.
+/**
+ * @fileoverview 验证规划提问职责和技术简化顺序
+ */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {genCounterEvidence} from "../scripts/resolvers/gen-counter-evidence.ts";
 import {genPlanQuestionFormat} from "../scripts/resolvers/gen-plan-question-format.ts";
-import type {BuildContext} from "../scripts/resolvers/index.ts";
+import type {BuildContext} from "../scripts/resolvers";
 
+// 仓库根目录
 const ROOT = join(import.meta.dir, "..");
+
+/**
+ * 读取仓库中的文本文件
+ * @param relative 仓库相对路径
+ * @returns 文件正文
+ */
 const source = (relative: string): string => readFileSync(join(ROOT, relative), "utf8");
+
+// 规划流程的生产模板和动态构建源码
 const PLAN = source("skills/plan/SKILL.md.tmpl");
 const PLAN_WRITING = source("skills/plan/sections/plan-writing.md.tmpl");
 const PLAN_REVIEW = source("skills/plan-review/sections/review-sections.md.tmpl");
@@ -17,6 +28,11 @@ const PLAN_ENG_REVIEW = source("skills/plan-eng-review/sections/review-sections.
 const AUTOPLAN = source("skills/autoplan/SKILL.md.tmpl");
 const FALSIFICATION = source("scripts/resolvers/gen-plan-falsification-gate.ts");
 
+/**
+ * 构建指定 Skill 的 Claude 构建上下文
+ * @param skillName Skill 名称
+ * @returns 构建上下文
+ */
 function buildContext(skillName: string): BuildContext {
     return {
         skillName,
@@ -28,22 +44,44 @@ function buildContext(skillName: string): BuildContext {
     };
 }
 
+/**
+ * 截取两个标题之间的正文
+ * @param text 完整正文
+ * @param heading 起始标题
+ * @param nextHeading 结束标题
+ * @returns 截取后的正文
+ */
 function section(text: string, heading: string, nextHeading: string): string {
     const start = text.indexOf(heading);
     const end = text.indexOf(nextHeading, start + heading.length);
-    if (start < 0 || end < 0) throw new Error(`cannot extract ${heading}`);
+    if (start < 0 || end < 0) {
+        throw new Error(`cannot extract ${heading}`);
+    }
     return text.slice(start, end);
 }
 
+/**
+ * 折叠正文中的空白
+ * @param text 原始正文
+ * @returns 折叠后的正文
+ */
 function compact(text: string): string {
     return text.replace(/\s+/g, " ").trim();
 }
 
+/**
+ * 检查标记是否按给定顺序出现
+ * @param text 待检查正文
+ * @param markers 有序标记
+ * @returns 缺失或顺序错误
+ */
 function orderProblems(text: string, markers: readonly string[]): string[] {
     const positions = markers.map((marker) => text.indexOf(marker));
     const problems: string[] = [];
     markers.forEach((marker, index) => {
-        if (positions[index] === -1) problems.push(`missing ${marker}`);
+        if (positions[index] === -1) {
+            problems.push(`missing ${marker}`);
+        }
         if (index > 0 && positions[index]! <= positions[index - 1]!) {
             problems.push(`${marker} is out of order`);
         }
@@ -51,6 +89,7 @@ function orderProblems(text: string, markers: readonly string[]): string[] {
     return problems;
 }
 
+// 技术简化检查的固定顺序
 const LADDER = [
     "Need — is this technical component necessary?",
     "Repository — can existing code, helpers, types, or patterns solve it?",

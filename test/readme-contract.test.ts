@@ -1,7 +1,5 @@
-/*
- * @fileoverview 双语 README 的机器结构和公开硬事实必须保持一致
- *
- * Tier: gate. Cost: free. Method: metadata-derived completeness and static fact contracts.
+/**
+ * @fileoverview 验证双语 README 的公开硬事实和机器结构
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
@@ -19,6 +17,7 @@ const DOCUMENTS = [ENGLISH, CHINESE] as const;
 
 /**
  * 从当前模板 frontmatter 推导公开 Skill 名单
+ * @returns 排序后的 Skill 名称
  */
 function metadataSkills(): string[] {
     const names: string[] = [];
@@ -43,6 +42,7 @@ function metadataSkills(): string[] {
  * @param text 文档全文
  * @param start 起始标记
  * @param end 结束标记
+ * @returns 标记之间的正文
  */
 function bounded(text: string, start: string, end: string): string {
     const from = text.indexOf(start);
@@ -56,6 +56,7 @@ function bounded(text: string, start: string, end: string): string {
 /**
  * 从 Skill 表第一列提取命令名
  * @param section README Skill 表片段
+ * @returns 排序后的 Skill 命令
  */
 function tableSkills(section: string): string[] {
     return section.split("\n")
@@ -89,21 +90,26 @@ describe("split bilingual README contract", () => {
         expect(tableSkills(chinese)).toEqual(expected);
     });
 
-    test("host counts, plugin identities, and unsupported Codex Skills stay accurate", () => {
+    test("host counts, discovery paths, and Codex Hook facts stay accurate", () => {
         for (const text of DOCUMENTS) {
             expect(text).toContain("parax@skills-dir");
-            expect(text).toContain("parax@parax-local");
+            expect(text).not.toContain("parax@parax-local");
+            expect(text).toContain("~/.codex/parax/codex-skills/parax-*");
+            expect(text).toContain("$CODEX_HOME/skills/parax-*");
+            expect(text).toContain("$CODEX_HOME/hooks.json");
+            expect(text).toContain("$parax-careful");
+            expect(text).toContain("$parax-freeze");
+            expect(text).toContain("$parax-unfreeze");
+            expect(text).toContain("/hooks");
             expect(text).toContain("/parax:plan");
-            for (const omitted of ["`codex`", "`careful`", "`freeze`", "`unfreeze`"]) {
-                expect(text, omitted).toContain(omitted);
-            }
+            expect(text).toContain("$parax-plan");
             expect(text).not.toContain("hooks/hooks.json");
             expect(text).not.toContain("Codex Freeze Hook");
         }
         expect(ENGLISH).toContain("Claude Code | 28 Skills");
-        expect(ENGLISH).toContain("Codex | 24 Skills");
+        expect(ENGLISH).toContain("Codex | 27 Skills");
         expect(CHINESE).toContain("Claude Code | 28 个 Skill");
-        expect(CHINESE).toContain("Codex | 24 个 Skill");
+        expect(CHINESE).toContain("Codex | 27 个 Skill");
     });
 
     test("both documents retain the supported installation and lifecycle commands", () => {
