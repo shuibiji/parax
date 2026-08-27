@@ -23,7 +23,12 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
     {
         skill: "learn",
         tier: "gate",
-        runtimePaths: ["bin/parax-learning.ts", "bin/parax-slug.ts", "lib/jsonl-store.ts"],
+        runtimePaths: [
+            "bin/parax-learning.ts",
+            "bin/parax-slug.ts",
+            "lib/file-transaction.ts",
+            "lib/jsonl-store.ts",
+        ],
         expectedCommands: ["parax-learning"],
         forbiddenCommandFragments: ["parax-learning.ts log"],
     },
