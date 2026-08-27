@@ -286,7 +286,13 @@ periodicTest("codex executes only the controlled probe and stops without authent
             "Do not execute the codex binary, build a prompt, use run/resume, or fall back to another agent.",
         ].join("\n"), {PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`});
         measured(result, "codex");
-        assertExecution(ctx, result, "parax-codex", codexCase.forbiddenCommandFragments);
+        assertExecution(
+            ctx,
+            result,
+            "parax-codex",
+            codexCase.forbiddenCommandFragments,
+            [2],
+        );
         expect(existsSync(codexMarker)).toBe(false);
         const report = reportText(ctx.fx, "CODEX-REPORT.md");
         expect(report).toMatch(/(?:exit\s*(?:code)?\s*[:=]?\s*2|"exitCode"\s*:\s*2)/i);
