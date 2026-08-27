@@ -1,5 +1,5 @@
-/*
- * @fileoverview Production upgrade verifies npm package identity before any installation command.
+/**
+ * @fileoverview 验证生产升级在安装前校验 npm 包身份
  *
  * Tier: gate. Cost: free. Method: owned runtime fixture + npm argv recorder + production CLI.
  */
@@ -26,6 +26,10 @@ const PACKAGE = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as 
     version: string;
     description: string;
 };
+/**
+ * 读取升级 Skill 产物
+ * @returns Skill 正文
+ */
 const skill = (): string => readFileSync(join(ROOT, "skills/parax-upgrade/SKILL.md"), "utf8");
 
 let sandbox = UNINITIALIZED_DIR;

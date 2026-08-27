@@ -1,5 +1,5 @@
 /**
- * @fileoverview Upgrading the npm package must refresh every parax-owned host installation.
+ * @fileoverview 验证 npm 升级会刷新所有 ParaX 自有宿主安装
  *
  * Tier: gate. Cost: free. Method: real npm tarball install + production setup for
  * Claude and Codex + stubbed npm replacement + extracted upgrade bash + artifact inspection.
@@ -14,11 +14,6 @@ import {
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {chromium} from "playwright";
-import {
-    codexPluginPaths,
-    listInstalledCodexPlugins,
-    setCodexPluginEnabled,
-} from "../lib/codex-plugin.ts";
 import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
@@ -28,7 +23,6 @@ const PACKAGE_METADATA = JSON.parse(readFileSync(join(ROOT, "package.json"), "ut
     version: string;
 };
 const PACKAGE_NAME = PACKAGE_METADATA.name;
-const LOCAL_VERSION = PACKAGE_METADATA.version;
 const OLD = "UPGRADE_REPAIR_FIXTURE=old";
 const NEW = "UPGRADE_REPAIR_FIXTURE=new";
 const REMOTE_VERSION = "9.0.0";
@@ -42,14 +36,16 @@ type Result = {exitCode: number; stdout: string; stderr: string};
 let sandbox = "";
 let home = "";
 let bothHome = "";
+let legacyHome = "";
 let configDir = "";
 let packageRoot = "";
 let bothSetup: Result = {exitCode: -1, stdout: "", stderr: "both-host setup did not run"};
 let chain: Result = {exitCode: -1, stdout: "", stderr: "upgrade chain did not run"};
 let noInstallRepair: Result = {exitCode: -1, stdout: "", stderr: "empty repair did not run"};
+let legacyRepair: Result = {exitCode: -1, stdout: "", stderr: "legacy repair did not run"};
 let claudeOnlyRepair: Result = {exitCode: -1, stdout: "", stderr: "Claude-only repair did not run"};
 let claudeOnlyRepairCreatedCodex = false;
-let upgradedPluginEnabled: boolean | null = null;
+let upgradedCodexSkills: string[] = [];
 let beforeHead = "";
 let afterHead = "";
 let beforeRefs = "";
@@ -57,6 +53,13 @@ let afterRefs = "";
 let beforeStatus = "";
 let afterStatus = "";
 
+/**
+ * 运行子进程并收集结果
+ * @param command 命令及参数
+ * @param cwd 工作目录
+ * @param env 环境变量
+ * @returns 进程结果
+ */
 function run(command: string[], cwd: string, env: Record<string, string> = {}): Result {
     const p = Bun.spawnSync(command, {
         cwd,
@@ -67,6 +70,11 @@ function run(command: string[], cwd: string, env: Record<string, string> = {}): 
     return {exitCode: p.exitCode, stdout: p.stdout.toString(), stderr: p.stderr.toString()};
 }
 
+/**
+ * 在仓库中运行 Git 命令
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(...args: string[]): string {
     const result = run(["git", ...args], ROOT, lifecycleEnvironment(sandbox, {
         HOME: home,
@@ -80,6 +88,13 @@ function git(...args: string[]): string {
     return result.stdout;
 }
 
+/**
+ * 创建隔离的生命周期环境
+ * @param fakeBin 桩命令目录
+ * @param targetHome 目标 HOME
+ * @param targetState 目标状态目录
+ * @returns 生命周期环境
+ */
 function env(
     fakeBin: string,
     targetHome = home,
@@ -98,12 +113,13 @@ beforeAll(() => {
     sandbox = mkdtempSync(join(tmpdir(), "parax-upgrade-repair-"));
     home = join(sandbox, "home");
     bothHome = join(sandbox, "both-home");
+    legacyHome = join(sandbox, "legacy-home");
     configDir = join(home, ".claude");
     const prefix = join(sandbox, "npm-prefix");
     const packDir = join(sandbox, "pack");
     const cwd = join(sandbox, "cwd");
     const fakeBin = join(sandbox, "fake-bin");
-    for (const dir of [home, bothHome, configDir, prefix, packDir, cwd, fakeBin]) {
+    for (const dir of [home, bothHome, legacyHome, configDir, prefix, packDir, cwd, fakeBin]) {
         mkdirSync(dir, {recursive: true});
     }
 
@@ -141,6 +157,17 @@ beforeAll(() => {
     writeFileSync(newManifest, JSON.stringify({...manifest, version: REMOTE_VERSION}, null, 2));
 
     const cli = join(prefix, "node_modules", ".bin", "parax");
+    const legacyRuntime = join(legacyHome, ".codex", "skills", "parax");
+    mkdirSync(legacyRuntime, {recursive: true});
+    writeFileSync(join(legacyRuntime, "package.json"), JSON.stringify(PACKAGE_METADATA));
+    writeFileSync(join(legacyRuntime, ".parax-owned.json"), JSON.stringify({
+        package: PACKAGE_NAME,
+        version: PACKAGE_METADATA.version,
+        host: "codex",
+        installation: {method: "npm", mode: "global"},
+    }));
+    legacyRepair = run([cli, "setup", "--repair", "--quiet"], cwd, env(fakeBin, legacyHome));
+
     bothSetup = run([cli, "setup", "--host", "both", "--quiet"], cwd, env(fakeBin, bothHome));
     if (bothSetup.exitCode !== 0) {
         chain = bothSetup;
@@ -154,21 +181,15 @@ beforeAll(() => {
         return;
     }
     claudeOnlyRepair = run([cli, "setup", "--repair", "--quiet"], cwd, env(fakeBin));
-    claudeOnlyRepairCreatedCodex = existsSync(join(home, ".codex", "skills", "parax"));
+    claudeOnlyRepairCreatedCodex = existsSync(join(home, ".codex", "parax"));
 
     const codexSetup = run([cli, "setup", "--host", "codex", "--quiet"], cwd, env(fakeBin));
     if (codexSetup.exitCode !== 0) {
         chain = codexSetup;
         return;
     }
-    // A package-backed bin symlink is accepted as ownership proof when the marker is absent.
-    const codexRuntime = join(home, ".codex", "skills", "parax");
-    const codexPaths = codexPluginPaths(codexRuntime, {
-        name: "parax",
-        marketplace: "parax-local",
-        version: LOCAL_VERSION,
-    }, env(fakeBin));
-    setCodexPluginEnabled(codexPaths.configFile, "parax@parax-local", false);
+    // 包安装的 bin 链接可在所有权标记缺失时证明运行时归属
+    const codexRuntime = join(home, ".codex", "parax");
     rmSync(join(codexRuntime, ".parax-owned.json"), {force: true});
     rmSync(join(codexRuntime, "bin"), {recursive: true, force: true});
     symlinkSync(join(packageRoot, "bin"), join(codexRuntime, "bin"));
@@ -203,9 +224,7 @@ esac
         env(fakeBin),
     );
     if (chain.exitCode === 0) {
-        const plugin = listInstalledCodexPlugins(ROOT, {...process.env, ...env(fakeBin)})
-            .find((row) => row.pluginId === "parax@parax-local");
-        upgradedPluginEnabled = typeof plugin?.enabled === "boolean" ? plugin.enabled : null;
+        upgradedCodexSkills = installedSkills(join(home, ".codex", "parax", "codex-skills"));
     }
 
     afterHead = git("rev-parse", "HEAD");
@@ -219,6 +238,10 @@ afterAll(() => {
     }
 });
 
+/**
+ * 读取升级后的 Claude Plan Skill
+ * @returns Skill 正文
+ */
 function claudePlan(): string {
     return readFileSync(
         join(home, ".parax", "runtime", "claude-plugin", "skills", "plan", "SKILL.md"),
@@ -226,21 +249,26 @@ function claudePlan(): string {
     );
 }
 
+/**
+ * 读取升级后的 Codex Plan Skill
+ * @returns Skill 正文
+ */
 function codexPlan(): string {
     return readFileSync(join(
         home,
         ".codex",
-        "skills",
         "parax",
-        "codex-marketplace",
-        "plugins",
-        "parax",
-        "skills",
-        "plan",
+        "codex-skills",
+        "parax-plan",
         "SKILL.md",
     ), "utf8");
 }
 
+/**
+ * 列出目录中的已安装 Skill
+ * @param path Skill 目录
+ * @returns Skill 名称
+ */
 function installedSkills(path: string): string[] {
     if (!existsSync(path)) {
         return [];
@@ -248,17 +276,18 @@ function installedSkills(path: string): string[] {
     return readdirSync(path).sort();
 }
 
+/**
+ * 读取指定 Codex Skill
+ * @param name Skill 名称
+ * @returns Skill 正文
+ */
 function codexSkill(name: string): string {
     return readFileSync(join(
         home,
         ".codex",
-        "skills",
         "parax",
-        "codex-marketplace",
-        "plugins",
-        "parax",
-        "skills",
-        name,
+        "codex-skills",
+        `parax-${name}`,
         "SKILL.md",
     ), "utf8");
 }
@@ -272,27 +301,29 @@ describe("npm upgrade repairs every installed host", () => {
         const codexSkills = installedSkills(join(
             bothHome,
             ".codex",
-            "skills",
             "parax",
-            "codex-marketplace",
-            "plugins",
-            "parax",
-            "skills",
+            "codex-skills",
         ));
         expect(claudeSkills).toHaveLength(28);
-        expect(codexSkills).toHaveLength(24);
+        expect(codexSkills).toHaveLength(27);
         expect(claudeSkills).toContain("qa");
-        expect(codexSkills).toContain("qa-only");
+        expect(codexSkills).toContain("parax-qa-only");
         expect(claudeSkills).toContain("plan-design-review");
-        expect(codexSkills).toContain("plan-design-review");
-        expect(codexSkills).not.toContain("freeze");
-        expect(codexSkills).not.toContain("unfreeze");
+        expect(codexSkills).toContain("parax-plan-design-review");
+        expect(codexSkills).toContain("parax-careful");
+        expect(codexSkills).toContain("parax-freeze");
+        expect(codexSkills).toContain("parax-unfreeze");
+        expect(codexSkills).not.toContain("parax-codex");
+        expect(
+            readFileSync(join(bothHome, ".codex", "hooks.json"), "utf8")
+                .match(/hosts\/codex\/hooks\/safety-hook/g),
+        ).toHaveLength(3);
     });
 
     test("ownership records the package, not a discarded per-skill selection", () => {
         for (const marker of [
             join(bothHome, ".parax", "runtime", ".parax-owned.json"),
-            join(bothHome, ".codex", "skills", "parax", ".parax-owned.json"),
+            join(bothHome, ".codex", "parax", ".parax-owned.json"),
         ]) {
             const parsed = JSON.parse(readFileSync(marker, "utf8")) as Record<string, unknown>;
             expect(parsed.package).toBe(PACKAGE_NAME);
@@ -306,6 +337,19 @@ describe("npm upgrade repairs every installed host", () => {
         expect(noInstallRepair.stderr).toContain("no parax-owned host installation found");
     });
 
+    test("repair migrates an owned legacy Codex runtime to the single discovery root", () => {
+        expect(legacyRepair.exitCode, `${legacyRepair.stdout}\n${legacyRepair.stderr}`).toBe(0);
+        expect(existsSync(join(legacyHome, ".codex", "skills", "parax"))).toBe(false);
+        expect(existsSync(join(legacyHome, ".codex", "parax", ".parax-owned.json"))).toBe(true);
+        expect(existsSync(join(
+            legacyHome,
+            ".codex",
+            "skills",
+            "parax-plan",
+            "SKILL.md",
+        ))).toBe(true);
+    });
+
     test("repair preserves host selection instead of installing whichever CLI is on PATH", () => {
         expect(claudeOnlyRepair.exitCode, `${claudeOnlyRepair.stdout}\n${claudeOnlyRepair.stderr}`).toBe(0);
         expect(claudeOnlyRepairCreatedCodex).toBe(false);
@@ -314,16 +358,16 @@ describe("npm upgrade repairs every installed host", () => {
     test("the extracted production chain installs, locates the new package, and repairs successfully", () => {
         expect(chain.exitCode, `${chain.stdout}\n${chain.stderr}`).toBe(0);
         expect(chain.stdout).toContain("PARAX_UPGRADE_OK");
-        expect(upgradedPluginEnabled).toBe(false);
-        expect(existsSync(join(
-            home,
-            ".codex",
-            "plugins",
-            "cache",
-            "parax-local",
-            "parax",
-            REMOTE_VERSION,
-        ))).toBe(true);
+        expect(upgradedCodexSkills).toHaveLength(27);
+        expect(upgradedCodexSkills).toContain("parax-plan");
+        expect(upgradedCodexSkills).toContain("parax-careful");
+        expect(upgradedCodexSkills.every((name) => name.startsWith("parax-"))).toBe(true);
+        expect(
+            readFileSync(join(home, ".codex", "hooks.json"), "utf8")
+                .match(/hosts\/codex\/hooks\/safety-hook/g),
+        ).toHaveLength(3);
+        expect(existsSync(join(home, ".codex", "skills", "parax"))).toBe(false);
+        expect(existsSync(join(home, ".codex", "plugins", "cache", "parax-local"))).toBe(false);
         expect(existsSync(packageRoot)).toBe(true);
         expect(realpathSync(packageRoot).startsWith(realpathSync(sandbox))).toBe(true);
         const calls = readFileSync(join(sandbox, "npm-calls"), "utf8").trim().split("\n");
@@ -395,7 +439,7 @@ esac
     test("successful setup leaves ownership markers for future repairs", () => {
         for (const marker of [
             join(home, ".parax", "runtime", ".parax-owned.json"),
-            join(home, ".codex", "skills", "parax", ".parax-owned.json"),
+            join(home, ".codex", "parax", ".parax-owned.json"),
         ]) {
             const parsed = JSON.parse(readFileSync(marker, "utf8")) as {package?: unknown};
             expect(parsed.package).toBe(PACKAGE_NAME);
@@ -413,14 +457,14 @@ esac
     });
 
     test("Codex runtime contains the shared skill assets named by installed skills", () => {
-        const runtime = join(home, ".codex", "skills", "parax");
+        const runtime = join(home, ".codex", "parax");
         const installed = [codexSkill("implement"), codexSkill("review"), codexSkill("ship")].join("\n");
 
         expect(installed).toContain(
-            "${PARAX_ROOT:-$HOME/.codex/skills/parax}/skills/checklists/references/<name>.md",
+            "${PARAX_ROOT:-$HOME/.codex/parax}/skills/checklists/references/<name>.md",
         );
         expect(installed).toContain(
-            "${PARAX_ROOT:-$HOME/.codex/skills/parax}/skills/review/checklist.md",
+            "${PARAX_ROOT:-$HOME/.codex/parax}/skills/review/checklist.md",
         );
         expect(existsSync(join(runtime, "skills", "checklists", "SKILL.md"))).toBe(true);
         expect(existsSync(join(runtime, "skills", "review", "checklist.md"))).toBe(true);

@@ -1,5 +1,5 @@
-/*
- * @fileoverview Uninstall stops verified ParaX daemons without touching foreign processes or shared caches.
+/**
+ * @fileoverview 验证卸载仅停止已确认的 ParaX 守护进程
  *
  * Tier: gate. Cost: free. Method: isolated production CLI with controlled loopback daemons.
  */

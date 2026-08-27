@@ -1,5 +1,5 @@
 /**
- * @fileoverview Generated task-emission bash publishes JSONL only after the run is complete.
+ * @fileoverview 验证任务生成脚本仅在运行完成后原子发布 JSONL
  *
  * Tier: gate · Cost: free · Method: execute generated prose bash with injected process termination.
  */
@@ -28,6 +28,11 @@ let sandbox = "";
 let home = UNINITIALIZED_DIR;
 let repo = UNINITIALIZED_DIR;
 
+/**
+ * 生成指定评审阶段的任务发布脚本
+ * @param phase 评审阶段
+ * @returns Bash 脚本
+ */
 function emissionBash(phase: "plan-review" | "plan-eng-review" = "plan-eng-review"): string {
     const output = genTasksSectionEmit(phase);
     const match = output.match(/```bash\n([\s\S]*?)\n```/);
@@ -37,6 +42,11 @@ function emissionBash(phase: "plan-review" | "plan-eng-review" = "plan-eng-revie
     return match[1]!.replaceAll("${PARAX_ROOT}", ROOT);
 }
 
+/**
+ * 移除脚本中的任务记录区段
+ * @param script Bash 脚本
+ * @returns 移除后的脚本
+ */
 function withoutTaskRecord(script: string): string {
     const from = script.indexOf(RECORD_BEGIN);
     const to = script.indexOf(RECORD_END, from);
@@ -46,6 +56,11 @@ function withoutTaskRecord(script: string): string {
     return `${script.slice(0, from)}${script.slice(to + RECORD_END.length)}`;
 }
 
+/**
+ * 创建任务发布脚本的隔离环境
+ * @param extra 额外环境变量
+ * @returns 环境变量
+ */
 function env(extra: Record<string, string> = {}): Record<string, string> {
     return {
         ...process.env,
@@ -64,6 +79,12 @@ function env(extra: Record<string, string> = {}): Record<string, string> {
     };
 }
 
+/**
+ * 执行任务发布脚本
+ * @param script Bash 脚本
+ * @param extra 额外环境变量
+ * @returns 进程结果
+ */
 function run(script: string, extra: Record<string, string> = {}): {status: number | null; stdout: string; stderr: string} {
     const result = spawnSync("bash", ["-eu", "-o", "pipefail", "-c", script], {
         cwd: repo,
@@ -74,6 +95,10 @@ function run(script: string, extra: Record<string, string> = {}): {status: numbe
     return {status: result.status, stdout: result.stdout, stderr: result.stderr};
 }
 
+/**
+ * 返回任务产物目录
+ * @returns 任务目录
+ */
 function tasksDir(): string {
     const slug = spawnSync("bun", [join(ROOT, "bin", "parax-slug.ts")], {
         cwd: repo,
@@ -83,6 +108,11 @@ function tasksDir(): string {
     return join(home, ".parax", "projects", slug);
 }
 
+/**
+ * 列出指定阶段已发布的任务文件
+ * @param phase 评审阶段
+ * @returns 任务文件名
+ */
 function publishedFiles(phase: "plan-review" | "plan-eng-review" = "plan-eng-review"): string[] {
     const dir = tasksDir();
     return existsSync(dir)
@@ -90,6 +120,10 @@ function publishedFiles(phase: "plan-review" | "plan-eng-review" = "plan-eng-rev
         : [];
 }
 
+/**
+ * 等待指定文件出现
+ * @param path 文件路径
+ */
 async function waitFor(path: string): Promise<void> {
     for (let attempt = 0; attempt < 500; attempt++) {
         if (existsSync(path)) {
@@ -100,6 +134,13 @@ async function waitFor(path: string): Promise<void> {
     throw new Error(`timed out waiting for ${path}`);
 }
 
+/**
+ * 在发布点前后终止脚本
+ * @param script Bash 脚本
+ * @param point 注入位置
+ * @param after 是否在位置之后终止
+ * @returns 退出码
+ */
 async function killAt(script: string, point: string, after: boolean): Promise<number> {
     const ready = join(sandbox, after ? "after-publish" : "before-publish");
     const pause = `touch "$READY_FILE"\nwhile :; do sleep 1; done`;
@@ -128,6 +169,10 @@ beforeEach(() => {
     mkdirSync(home, {recursive: true});
     mkdirSync(repo, {recursive: true});
     writeFileSync(join(home, "selected-plan.md"), "# Selected plan\n");
+    /**
+     * 在夹具仓库运行 Git 命令
+     * @param args Git 参数
+     */
     const git = (...args: string[]) => {
         const result = spawnSync("git", args, {cwd: repo, encoding: "utf8"});
         if (result.status !== 0) {

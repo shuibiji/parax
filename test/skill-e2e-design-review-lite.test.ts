@@ -1,4 +1,8 @@
-// Tier: periodic · Cost: paid · Method: real-agent frontend diff, Fix-First, and branch-scoped lite ledger.
+/**
+ * @fileoverview 付费验证 Ship 的轻量设计评审与台账记录
+ *
+ * Tier: periodic. Cost: paid. Method: real-agent frontend diff, Fix-First, and scoped ledger.
+ */
 import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -9,6 +13,11 @@ import {runSkill} from "./helpers/session-runner.ts";
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
+/**
+ * 读取夹具中的评审台账
+ * @param root 夹具根目录
+ * @returns 台账记录
+ */
 function ledger(root: string): Array<Record<string, unknown>> {
     const result = Bun.spawnSync(["bun", join(root, "bin/parax-review-log.ts"), "read"], {
         cwd: root,

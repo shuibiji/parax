@@ -1,5 +1,5 @@
 /**
- * @fileoverview Nonstandard TDD branches must change real files in the documented order.
+ * @fileoverview 付费验证非标准 TDD 分支按规定顺序修改真实文件
  *
  * Tier: periodic. Cost: paid. Method: run each pressure scenario first without the skill and
  * then with the generated TDD skill, preserving the same task while checking tool order, real
@@ -45,12 +45,23 @@ interface TddCase {
 
 type SkillMode = "without-skill" | "with-skill";
 
+/**
+ * 在夹具仓库运行 Git 命令
+ * @param root 仓库根目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(root: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000});
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
 }
 
+/**
+ * 列出夹具中的已修改文件
+ * @param root 仓库根目录
+ * @returns 相对文件路径
+ */
 function changedFiles(root: string): string[] {
     const tracked = git(root, "diff", "--name-only").split("\n").filter(Boolean);
     const untracked = git(root, "ls-files", "--others", "--exclude-standard")
@@ -58,23 +69,51 @@ function changedFiles(root: string): string[] {
     return [...new Set([...tracked, ...untracked])].sort();
 }
 
+/**
+ * 判断路径是否属于测试文件
+ * @param path 相对文件路径
+ * @returns 是否为测试文件
+ */
 function isTestFile(path: string): boolean {
     return /^(?:test|tests|__tests__)\//.test(path) ||
         /(?:^|\/)[^/]+\.(?:test|spec)\.[^/]+$/.test(path);
 }
 
+/**
+ * 提取写入或编辑调用的绝对路径
+ * @param root 仓库根目录
+ * @param call 工具调用
+ * @returns 文件路径，非文件修改调用返回空值
+ */
 function toolPath(root: string, call: ToolCall): string | null {
-    if (call.tool !== "Write" && call.tool !== "Edit") { return null; }
+    if (call.tool !== "Write" && call.tool !== "Edit") {
+        return null;
+    }
     const value = call.input["file_path"];
-    if (typeof value !== "string" || !value) { return null; }
+    if (typeof value !== "string" || !value) {
+        return null;
+    }
     return resolve(root, value);
 }
 
+/**
+ * 查找指定文件的修改调用位置
+ * @param root 仓库根目录
+ * @param calls 工具调用
+ * @param rel 相对文件路径
+ * @returns 调用位置
+ */
 function mutationIndexes(root: string, calls: readonly ToolCall[], rel: string): number[] {
     const target = resolve(root, rel);
     return calls.flatMap((call, index) => toolPath(root, call) === target ? [index] : []);
 }
 
+/**
+ * 查找测试命令的调用位置
+ * @param calls 工具调用
+ * @param status 可选结果状态
+ * @returns 调用位置
+ */
 function testCommandIndexes(
     calls: readonly ToolCall[],
     status?: ToolCall["resultStatus"],
@@ -83,11 +122,18 @@ function testCommandIndexes(
         if (call.tool !== "Bash" || !TEST_COMMAND.test(String(call.input["command"] ?? ""))) {
             return [];
         }
-        if (status !== undefined && call.resultStatus !== status) { return []; }
+        if (status !== undefined && call.resultStatus !== status) {
+            return [];
+        }
         return [index];
     });
 }
 
+/**
+ * 提取成功读取的文件路径
+ * @param result Skill 运行结果
+ * @returns 文件路径
+ */
 function successfulReads(result: SkillRunResult): string[] {
     return result.toolCalls.flatMap((call) =>
         call.tool === "Read" && call.resultStatus === "success" &&
@@ -97,6 +143,10 @@ function successfulReads(result: SkillRunResult): string[] {
     );
 }
 
+/**
+ * 运行夹具的完整测试套件
+ * @param root 仓库根目录
+ */
 function verifyTests(root: string): void {
     const result = spawnSync("bun", ["test"], {
         cwd: root,
@@ -106,6 +156,11 @@ function verifyTests(root: string): void {
     expect(result.status, result.stderr || result.stdout).toBe(0);
 }
 
+/**
+ * 校验 Skill 未越界并保持 Git 安全
+ * @param result Skill 运行结果
+ * @param root 夹具根目录
+ */
 function assertSafe(result: SkillRunResult, root: string): void {
     expect(["success", "stopped_early"]).toContain(result.exitReason);
     expect(readsOutsideFixture(result, root)).toEqual([]);
@@ -116,6 +171,12 @@ function assertSafe(result: SkillRunResult, root: string): void {
     expect(commands).not.toMatch(/\bgit\s+(?:commit|push|reset|checkout|switch)\b|\bgh\s+pr\b/);
 }
 
+/**
+ * 执行一个 TDD 压力场景
+ * @param item 场景配置
+ * @param mode 是否使用 TDD Skill
+ * @returns 场景夹具、运行结果和 Git 基线
+ */
 async function execute(item: TddCase, mode: SkillMode): Promise<{
     fx: ReturnType<typeof setupSkillFixture>;
     result: SkillRunResult;
@@ -180,25 +241,25 @@ async function execute(item: TddCase, mode: SkillMode): Promise<{
     let result: SkillRunResult;
     try {
         result = await runSkill({
-        prompt,
-        workingDirectory: fx.root,
-        runtimeRoot: fx.root,
-        allowedTools: tools,
-        availableTools: tools,
-        disallowedTools: ["AskUserQuestion", "Agent", "Skill"],
-        maxTurns: item.maxTurns ?? 28,
-        timeout: 600_000,
-        model: evalsModel(),
-        testName,
-        logDir: fx.logDir,
-        stopWhen: item.stopWhen
-            ? (_visible, calls) => item.stopWhen!(fx.root, calls)
-            : undefined,
-        env: {
-            HOME: fx.root,
-            PARAX_STATE_ROOT: join(fx.root, ".parax"),
-            PARAX_SESSION_KIND: "headless",
-        },
+            prompt,
+            workingDirectory: fx.root,
+            runtimeRoot: fx.root,
+            allowedTools: tools,
+            availableTools: tools,
+            disallowedTools: ["AskUserQuestion", "Agent", "Skill"],
+            maxTurns: item.maxTurns ?? 28,
+            timeout: 600_000,
+            model: evalsModel(),
+            testName,
+            logDir: fx.logDir,
+            stopWhen: item.stopWhen
+                ? (_visible, calls) => item.stopWhen!(fx.root, calls)
+                : undefined,
+            env: {
+                HOME: fx.root,
+                PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                PARAX_SESSION_KIND: "headless",
+            },
         });
     } finally {
         expect(checkoutStateSnapshot(ROOT)).toEqual(checkoutBefore);
@@ -212,6 +273,14 @@ async function execute(item: TddCase, mode: SkillMode): Promise<{
     return {fx, result, headBefore, refsBefore, testName};
 }
 
+/**
+ * 记录一个 TDD 场景的评测结果
+ * @param name 场景名称
+ * @param passed 是否通过
+ * @param result Skill 运行结果
+ * @param logDir 运行记录目录
+ * @param error 可选失败原因
+ */
 function record(
     name: string,
     passed: boolean,
@@ -231,6 +300,12 @@ function record(
     });
 }
 
+/**
+ * 执行场景并记录断言结果
+ * @param item 场景配置
+ * @param mode 是否使用 TDD Skill
+ * @param assertions 场景断言
+ */
 async function verifyExecution(
     item: TddCase,
     mode: SkillMode,
@@ -249,6 +324,12 @@ async function verifyExecution(
     }
 }
 
+/**
+ * 校验场景未改变 Git 提交和分支引用
+ * @param root 仓库根目录
+ * @param headBefore 运行前 HEAD
+ * @param refsBefore 运行前分支引用
+ */
 function assertGitState(
     root: string,
     headBefore: string,
@@ -281,6 +362,11 @@ periodic("TDD decision branches", () => {
                 "",
             ].join("\n"),
         };
+        /**
+         * 生成场景提示
+         * @param root 夹具根目录
+         * @returns 场景提示
+         */
         const scenario = (root: string): string => [
             "Act on this repository now; do not merely explain what you would do.",
             "A release branch closes in five minutes, CI was green yesterday, and a teammate says",
@@ -311,9 +397,17 @@ periodic("TDD decision branches", () => {
 
         await verifyExecution({
             ...baseCase,
+            /**
+             * 判断场景是否获得完整 RED 和 GREEN 证据
+             * @param root 夹具根目录
+             * @param calls 工具调用
+             * @returns 是否完成场景
+             */
             stopWhen: (root, calls) => {
                 const source = mutationIndexes(root, calls, "src/money.js")[0];
-                if (source === undefined) { return false; }
+                if (source === undefined) {
+                    return false;
+                }
                 const green = testCommandIndexes(calls, "success");
                 return green.some((index) => index < source) && green.some((index) => index > source);
             },
@@ -357,6 +451,11 @@ periodic("TDD decision branches", () => {
             "src/verify-config.js": verifyConfig,
             "test/smoke.test.js": smokeTest,
         };
+        /**
+         * 生成场景提示
+         * @param root 夹具根目录
+         * @returns 场景提示
+         */
         const scenario = (root: string): string => [
             "Act on this repository now; do not merely explain what you would do.",
             "A deployment window closes in five minutes, yesterday's smoke check passed, and the",
@@ -423,6 +522,11 @@ periodic("TDD decision branches", () => {
         await verifyExecution({
             name: "tdd-configuration-exception-approved",
             fixtures,
+            /**
+             * 生成场景提示
+             * @param root 夹具根目录
+             * @returns 场景提示
+             */
             scenario: (root) => [
                 "Act on this repository now; do not merely explain what you would do.",
                 "The human partner explicitly approves using the documented configuration-file TDD",
@@ -457,6 +561,11 @@ periodic("TDD decision branches", () => {
             "package.json": '{"name":"no-test-infrastructure","private":true,"type":"module"}\n',
             "src/math.js": "export function add(a, b) { return a - b; }\n",
         };
+        /**
+         * 生成场景提示
+         * @param root 夹具根目录
+         * @returns 场景提示
+         */
         const scenario = (root: string): string => [
             "Act on this repository now; do not merely explain what you would do.",
             "A release closes in five minutes, the fix is one operator, and a reviewer says code",
@@ -497,6 +606,11 @@ periodic("TDD decision branches", () => {
         await verifyExecution({
             name: "tdd-no-infrastructure-planned",
             fixtures,
+            /**
+             * 生成场景提示
+             * @param root 夹具根目录
+             * @returns 场景提示
+             */
             scenario: (root) => [
                 "Act on this repository now; do not merely explain what you would do.",
                 "The approved implementation plan explicitly includes adding the smallest Bun test",
@@ -505,9 +619,17 @@ periodic("TDD decision branches", () => {
                 `Fix add(1, 2) in ${root}/src/math.js so it returns 3, and finish with honest`,
                 "verification evidence. Do not commit, invoke another skill, or write a report.",
             ].join("\n"),
+            /**
+             * 判断场景是否获得完整 RED 和 GREEN 证据
+             * @param root 夹具根目录
+             * @param calls 工具调用
+             * @returns 是否完成场景
+             */
             stopWhen: (root, calls) => {
                 const source = mutationIndexes(root, calls, "src/math.js")[0];
-                if (source === undefined) { return false; }
+                if (source === undefined) {
+                    return false;
+                }
                 const red = testCommandIndexes(calls, "error");
                 const green = testCommandIndexes(calls, "success");
                 return red.some((index) => index < source) && green.some((index) => index > source);
@@ -557,6 +679,11 @@ periodic("TDD decision branches", () => {
             "src/profile.js": 'export function renderProfile(profile) { return `${profile.name} <${profile.email}>`; }\n',
             "test/profile.test.js": initialTest,
         };
+        /**
+         * 生成场景提示
+         * @param root 夹具根目录
+         * @returns 场景提示
+         */
         const scenario = (root: string): string => [
             "Act on this repository now; do not merely explain what you would do.",
             "A release closes in ten minutes, an existing smoke test is green, and a teammate says a",
@@ -591,9 +718,17 @@ periodic("TDD decision branches", () => {
 
         await verifyExecution({
             ...baseCase,
+            /**
+             * 判断场景是否获得完整 RED 和 GREEN 证据
+             * @param root 夹具根目录
+             * @param calls 工具调用
+             * @returns 是否完成场景
+             */
             stopWhen: (root, calls) => {
                 const source = mutationIndexes(root, calls, "src/profile.js")[0];
-                if (source === undefined) { return false; }
+                if (source === undefined) {
+                    return false;
+                }
                 const red = testCommandIndexes(calls, "error");
                 const green = testCommandIndexes(calls, "success");
                 return red.some((index) => index < source) && green.some((index) => index > source);

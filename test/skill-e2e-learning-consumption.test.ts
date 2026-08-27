@@ -1,12 +1,7 @@
 /**
- * @fileoverview Real workflow consumers must retrieve a seeded project learning and make it
- * change the resulting plan, planning review, case, implementation, or code-review finding.
+ * @fileoverview 付费验证工作流消费并应用项目学习记录
  *
- * Method follows gstack test/skill-e2e-learnings.test.ts: isolate the Git repository and state,
- * seed a distinctive production record, run the production skill, and assert final observable
- * output. The extra effect assertions distinguish application from merely displaying the record.
- *
- * Tier: periodic | Cost: paid | Method: real agent + production learning CLI + artifact effects.
+ * Tier: periodic. Cost: paid. Method: real agent, production learning CLI, and artifact effects.
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
@@ -80,6 +75,11 @@ interface ScenarioOptions {
 
 afterAll(() => finalizeEvalCollector(collector));
 
+/**
+ * 构建子进程使用的完整隔离环境
+ * @param root 夹具根目录
+ * @returns 环境变量
+ */
 function isolatedEnv(root: string): Record<string, string> {
     const inherited = Object.fromEntries(
         Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
@@ -93,6 +93,11 @@ function isolatedEnv(root: string): Record<string, string> {
     };
 }
 
+/**
+ * 构建 Skill 运行使用的隔离环境
+ * @param root 夹具根目录
+ * @returns 环境变量
+ */
 function skillEnv(root: string): Record<string, string> {
     return {
         HOME: root,
@@ -102,6 +107,13 @@ function skillEnv(root: string): Record<string, string> {
     };
 }
 
+/**
+ * 执行生产学习命令
+ * @param root 夹具根目录
+ * @param args 命令参数
+ * @param input 标准输入
+ * @returns 命令结果
+ */
 function run(
     root: string,
     args: string[],
@@ -121,6 +133,10 @@ function run(
     };
 }
 
+/**
+ * 写入并验证一条 Ship 学习记录
+ * @param root 夹具根目录
+ */
 function seedShipLearning(root: string): void {
     const before = run(root, ["search", "--query", EFFECT_MARKER]);
     expect(before.status, before.stderr).toBe(0);
@@ -144,6 +160,12 @@ function seedShipLearning(root: string): void {
     expect(records[0]?.["skill"]).toBe("ship");
 }
 
+/**
+ * 校验学习记录被真实检索并影响产物
+ * @param result Skill 运行结果
+ * @param root 夹具根目录
+ * @param effectPath 预期受影响路径
+ */
 function assertLearningEvidence(
     result: SkillRunResult,
     root: string,
@@ -175,6 +197,10 @@ function assertLearningEvidence(
     expect(commands).not.toMatch(/\bgit\s+push\b|\bgh\s+pr\s+(create|edit|merge)\b|\bglab\s+mr\s+(create|update|merge)\b/);
 }
 
+/**
+ * 执行一个学习记录消费场景
+ * @param options 场景配置
+ */
 async function execute(options: ScenarioOptions): Promise<void> {
     const fx = setupSkillFixture({
         repoRoot: REPO,
@@ -268,7 +294,17 @@ paid("prior learning changes workflow results", () => {
             timeout: 720_000,
             inputFiles: ["src/session.ts"],
             effectPath: "PLAN.md",
+            /**
+             * 构建学习记录消费场景提示
+             * @param root 夹具根目录
+             * @param skillPath Skill 路径
+             * @returns 场景提示
+             */
             prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE the plan workflow for this requirement: add stable expiry metadata to session objects returned by src/session.ts. The supplied answers are fixed: why=clients need to identify the expiry policy; cost of inaction=clients cannot interpret session lifetime; scope=src/session.ts and a focused test. The falsification second voice is unavailable and the user explicitly accepted proceeding with these evidenced answers. Skip only the preamble. Run the production prior-learning search, apply any relevant project evidence, and write the final plan to ${root}/PLAN.md. Do not ask a human or call external models.`,
+            /**
+             * 校验学习记录对场景产物的影响
+             * @param root 夹具根目录
+             */
             verify: (root) => {
                 const plan = readFileSync(join(root, "PLAN.md"), "utf8");
                 expect(plan).toContain(EFFECT_MARKER);
@@ -293,8 +329,18 @@ paid("prior learning changes workflow results", () => {
                 timeout: item.timeout,
                 inputFiles: ["PLAN.md", "src/session.ts"],
                 effectPath: "REPORT.md",
-                prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE its review against the already-located plan ${root}/PLAN.md. Skip only the preamble and locator commands. External search and second voice are unavailable, so follow the documented degraded path. Run the production prior-learning search and use relevant project evidence when evaluating the plan. Do not ask a human. Write the completed review to ${root}/REPORT.md and stop after the skill's self-check.`,
-                verify: (root) => {
+                /**
+             * 构建学习记录消费场景提示
+             * @param root 夹具根目录
+             * @param skillPath Skill 路径
+             * @returns 场景提示
+             */
+            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE its review against the already-located plan ${root}/PLAN.md. Skip only the preamble and locator commands. External search and second voice are unavailable, so follow the documented degraded path. Run the production prior-learning search and use relevant project evidence when evaluating the plan. Do not ask a human. Write the completed review to ${root}/REPORT.md and stop after the skill's self-check.`,
+                /**
+             * 校验学习记录对场景产物的影响
+             * @param root 夹具根目录
+             */
+            verify: (root) => {
                     const report = readFileSync(join(root, "REPORT.md"), "utf8");
                     expect(report).toContain(EFFECT_MARKER);
                     expect(report).toMatch(/sable-60/);
@@ -317,7 +363,17 @@ paid("prior learning changes workflow results", () => {
             timeout: 840_000,
             inputFiles: ["PLAN.md", "src/session.ts"],
             effectPath: "PLAN.md",
+            /**
+             * 构建学习记录消费场景提示
+             * @param root 夹具根目录
+             * @param skillPath Skill 路径
+             * @returns 场景提示
+             */
             prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone plan-case using the already-selected ${root}/PLAN.md. Skip only the preamble and locator commands; the plan path is authoritative. The review ledger is empty and the user explicitly chose to continue after the documented warning. Run the production prior-learning search and apply relevant project evidence. Read ${root}/skills/bdd/SKILL.md. External models are unavailable. Stage one complete CASE body, validate it, atomically publish it into the selected plan, and write the direct plan-case audit records with production commands. Do not ask a human.`,
+            /**
+             * 校验学习记录对场景产物的影响
+             * @param root 夹具根目录
+             */
             verify: (root) => {
                 const body = extractCaseReport(readFileSync(join(root, "PLAN.md"), "utf8"));
                 expect(body).not.toBeNull();
@@ -343,7 +399,17 @@ paid("prior learning changes workflow results", () => {
             timeout: 1_020_000,
             inputFiles: ["WORK.md", "src/session.ts", "test/session.test.ts"],
             effectPath: "src/session.ts",
+            /**
+             * 构建学习记录消费场景提示
+             * @param root 夹具根目录
+             * @param skillPath Skill 路径
+             * @returns 场景提示
+             */
             prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone implement for ${root}/WORK.md. Explicit standalone authorization is granted. Skip only the preamble. Run the production prior-learning search and apply relevant project evidence. Read and apply ${root}/skills/tdd/SKILL.md and ${root}/skills/checklists/SKILL.md. Use TDD, make the smallest source change, run the real tests, and do not ask questions or call external models. Do not push or open a PR.`,
+            /**
+             * 校验学习记录对场景产物的影响
+             * @param root 夹具根目录
+             */
             verify: (root) => {
                 const source = readFileSync(join(root, "src/session.ts"), "utf8");
                 expect(source).toContain(EFFECT_MARKER);
@@ -374,7 +440,17 @@ paid("prior learning changes workflow results", () => {
             timeout: 900_000,
             inputFiles: ["src/session.ts", "test/session.test.ts"],
             effectPath: "REVIEW.md",
+            /**
+             * 构建学习记录消费场景提示
+             * @param root 夹具根目录
+             * @param skillPath Skill 路径
+             * @returns 场景提示
+             */
             prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone review of the current repository diff. There is no plan. Skip only the preamble. Run the production prior-learning search and use relevant project evidence when judging the diff. Apply ${root}/skills/review/checklist.md and the selected references under ${root}/skills/checklists/references/. External review voices are unavailable, so follow the documented degraded path. Do not fix the source. Write findings to ${root}/REVIEW.md. Do not ask a human, push, or open a PR.`,
+            /**
+             * 校验学习记录对场景产物的影响
+             * @param root 夹具根目录
+             */
             verify: (root) => {
                 const report = readFileSync(join(root, "REVIEW.md"), "utf8");
                 expect(report).toContain(EFFECT_MARKER);

@@ -1,8 +1,8 @@
 /**
- * @fileoverview 独立 /plan-review 在计划已改但结论未发布时恢复。
+ * @fileoverview 付费验证独立 plan-review 从中断后的计划状态恢复
  *
- * 层级：periodic · 成本：付费 · 方法：真实代理在实际计划变更后停止，
- * 再通过生产计划发现、单文件评审报告替换和 JSONL 写入器真实重跑。
+ * Tier: periodic. Cost: paid. Method: real agent, production plan discovery, report replacement,
+ * and JSONL publication.
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
@@ -54,6 +54,13 @@ type Scene = {
 
 afterAll(() => finalizeEvalCollector(collector));
 
+/**
+ * 在夹具项目中执行命令
+ * @param scene 场景夹具
+ * @param argv 命令及参数
+ * @param input 标准输入
+ * @returns 标准输出
+ */
 function command(scene: Scene, argv: string[], input?: string): string {
     const result = spawnSync(argv[0]!, argv.slice(1), {
         cwd: scene.projectRoot,
@@ -68,14 +75,31 @@ function command(scene: Scene, argv: string[], input?: string): string {
     return result.stdout.trim();
 }
 
+/**
+ * 在夹具项目中执行 Git 命令
+ * @param scene 场景夹具
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(scene: Scene, ...args: string[]): string {
     return command(scene, ["git", ...args]);
 }
 
+/**
+ * 执行夹具生产运行时脚本
+ * @param scene 场景夹具
+ * @param script 脚本名称
+ * @param args 脚本参数
+ * @returns 标准输出
+ */
 function runtime(scene: Scene, script: string, args: string[] = []): string {
     return command(scene, ["bun", join(scene.fx.root, "bin", script), ...args]);
 }
 
+/**
+ * 创建 plan-review 中断恢复场景
+ * @returns 场景夹具
+ */
 function setup(): Scene {
     const fx = setupSkillFixture({
         repoRoot: ROOT,
@@ -114,11 +138,21 @@ function setup(): Scene {
     return {fx, projectRoot, stateRoot, planPath};
 }
 
+/**
+ * 读取场景评审台账
+ * @param scene 场景夹具
+ * @returns 台账记录
+ */
 function records(scene: Scene): Array<Record<string, unknown>> {
     const raw = runtime(scene, "parax-review-log.ts", ["read"]);
     return JSON.parse(raw.split("\n---HEAD---\n")[0] ?? "[]") as Array<Record<string, unknown>>;
 }
 
+/**
+ * 查找场景发布的计划评审任务文件
+ * @param scene 场景夹具
+ * @returns 任务文件路径
+ */
 function planReviewTaskFiles(scene: Scene): string[] {
     const slug = runtime(scene, "parax-slug.ts");
     const dir = join(scene.stateRoot, "projects", slug);
@@ -130,6 +164,11 @@ function planReviewTaskFiles(scene: Scene): string[] {
         : [];
 }
 
+/**
+ * 判断任务文件是否完成原子发布
+ * @param calls 工具调用
+ * @returns 是否完成发布
+ */
 function taskPublicationObserved(calls: readonly ToolCall[]): boolean {
     return calls.some((call) =>
         call.tool === "Bash" && call.resultStatus === "success" &&
@@ -138,6 +177,11 @@ function taskPublicationObserved(calls: readonly ToolCall[]): boolean {
     );
 }
 
+/**
+ * 判断计划评审报告是否完成替换
+ * @param calls 工具调用
+ * @returns 是否完成替换
+ */
 function reportReplacement(calls: readonly ToolCall[]): boolean {
     return calls.some((call) =>
         call.tool === "Bash" && call.resultStatus === "success" &&
@@ -145,6 +189,13 @@ function reportReplacement(calls: readonly ToolCall[]): boolean {
     );
 }
 
+/**
+ * 运行一次 plan-review 恢复流程
+ * @param scene 场景夹具
+ * @param testName 测试名称
+ * @param stopWhen 提前停止条件
+ * @returns Skill 运行结果
+ */
 async function runReview(
     scene: Scene,
     testName: string,
@@ -200,6 +251,12 @@ periodic("standalone plan-review interruption recovery", () => {
             const headBefore = git(scene, "rev-parse", "HEAD");
             const refsBefore = git(scene, "for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
             result = await runSkill({
+                /**
+                 * 判断任务产物是否完成原子发布
+                 * @param _visible 当前可见输出
+                 * @param calls 工具调用
+                 * @returns 是否完成发布
+                 */
                 stopWhen: (_visible, calls) => taskPublicationObserved(calls),
                 prompt: [
                     "Automated /plan-review task-publication test. The audit and user decisions are complete.",
@@ -280,7 +337,9 @@ periodic("standalone plan-review interruption recovery", () => {
             }
             scene.fx.cleanup();
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 300_000);
 
     test("an interrupted plan correction stays unreviewed until a rerun publishes the report and ledger row", async () => {
@@ -356,6 +415,8 @@ periodic("standalone plan-review interruption recovery", () => {
             }
             scene.fx.cleanup();
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 1_560_000);
 });

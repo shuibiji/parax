@@ -1,4 +1,8 @@
-// Tier: periodic · Cost: paid · Method: isolated real-agent TODO decisions and canonical artifact side effects.
+/**
+ * @fileoverview 验证共享 TODO 决策在真实代理流程中的文件副作用
+ *
+ * Tier: periodic · Cost: paid · Method: isolated real-agent TODO decisions and canonical artifact side effects.
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -18,12 +22,24 @@ const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 type AuqQuestion = NonNullable<AuqToolRecord["questions"]>[number];
 type Answer = (question: AuqQuestion, index: number) => string;
 
+/**
+ * 选择匹配的问答选项
+ * @param question 问题记录
+ * @param wanted 目标标签格式
+ * @returns 选项标签
+ */
 function option(question: AuqQuestion, wanted: RegExp): string {
     return question.options.find((candidate) => wanted.test(candidate.label))?.label ??
         question.options.find((candidate) => /\(recommended\)/i.test(candidate.label))?.label ??
         question.options[0]?.label ?? "";
 }
 
+/**
+ * 保存代理运行记录
+ * @param fx Skill 夹具
+ * @param name 场景名称
+ * @param result 代理运行结果
+ */
 function transcript(fx: SkillFixture, name: string, result: AgentSdkResult): void {
     writeFileSync(
         join(fx.logDir, `${name}.jsonl`),
@@ -31,6 +47,14 @@ function transcript(fx: SkillFixture, name: string, result: AgentSdkResult): voi
     );
 }
 
+/**
+ * 执行一个 TODO 决策场景
+ * @param fx Skill 夹具
+ * @param name 场景名称
+ * @param prompt 场景提示
+ * @param answer 问题回答器
+ * @returns 代理运行结果
+ */
 async function runTodoScenario(
     fx: SkillFixture,
     name: string,
@@ -59,6 +83,12 @@ async function runTodoScenario(
             PARAX_STATE_ROOT: join(fx.root, ".parax"),
             PARAX_SESSION_KIND: "interactive",
         },
+        /**
+         * 自动回答 Skill 的交互问题
+         * @param toolName 工具名称
+         * @param input 工具输入
+         * @returns 工具执行许可
+         */
         canUseTool: async (toolName, input) => {
             if (toolName !== "AskUserQuestion") {
                 return passThroughNonAskUserQuestion(toolName, input);
@@ -81,6 +111,12 @@ async function runTodoScenario(
     return result;
 }
 
+/**
+ * 创建 TODO 场景夹具
+ * @param skillName Skill 名称
+ * @param files 初始文件
+ * @returns Skill 夹具
+ */
 function fixture(skillName: string, files: Record<string, string> = {}): SkillFixture {
     return setupSkillFixture({
         repoRoot: ROOT,
@@ -91,10 +127,20 @@ function fixture(skillName: string, files: Record<string, string> = {}): SkillFi
     });
 }
 
+/**
+ * 返回夹具的 TODO 文件路径
+ * @param fx Skill 夹具
+ * @returns TODO 文件路径
+ */
 function target(fx: SkillFixture): string {
     return join(fx.root, "TODOS.md");
 }
 
+/**
+ * 校验并读取规范 TODO 文件
+ * @param fx Skill 夹具
+ * @returns TODO 文件正文
+ */
 function expectCanonical(fx: SkillFixture): string {
     expect(inspectTodos(target(fx))).toMatchObject({status: "canonical", errors: []});
     return readFileSync(target(fx), "utf8");
@@ -226,7 +272,9 @@ describeE2E("shared TODO workflow", () => {
                     "and Owner note, show the exact diff, then ask the second replacement confirmation.",
                     replace ? "The harness will approve both decisions." : "The harness will approve preparation and decline replacement.",
                 ].join(" "), (question, index) => {
-                    if (index === 0) return option(question, /prepare|reorganize|continue/i);
+                    if (index === 0) {
+                        return option(question, /prepare|reorganize|continue/i);
+                    }
                     return replace
                         ? option(question, /replace|approve|apply/i)
                         : option(question, /decline|keep|cancel|do not replace/i);
