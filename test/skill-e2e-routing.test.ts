@@ -1,4 +1,3 @@
-// Tier: gate + periodic · Cost: paid · Method: real Claude routing with production-rewritten local Skills
 /**
  * @fileoverview 验证自然语言路由会选择真实安装的 ParaX Skill
  */

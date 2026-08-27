@@ -1,4 +1,6 @@
-// Tier: periodic · Cost: paid · Method: focused Agent SDK skill execution with transcript and artifact assertions.
+/**
+ * @fileoverview 验证规划流程复用已知信息并正确处理决策问题
+ */
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -25,15 +27,30 @@ const ROOT = join(import.meta.dir, "..");
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
+/**
+ * 写入 Agent SDK 事件转录
+ * @param path 输出路径
+ * @param result Agent SDK 结果
+ */
 function writeTranscript(path: string, result: AgentSdkResult): void {
     writeFileSync(path, result.events.map((event) => JSON.stringify(event)).join("\n") + "\n", "utf8");
 }
 
+/**
+ * 提取提问工具中的问题正文
+ * @param input 工具参数
+ * @returns 问题正文
+ */
 function questionTexts(input: Record<string, unknown>): string[] {
     const record = input as unknown as AuqToolRecord;
     return (record.questions ?? []).map((question) => question.question);
 }
 
+/**
+ * 为每个问题选择推荐答案
+ * @param input 工具参数
+ * @returns 问题和答案映射
+ */
 function recommendedAnswers(input: Record<string, unknown>): Record<string, string> {
     const record = input as unknown as AuqToolRecord;
     return Object.fromEntries((record.questions ?? []).map((question) => {
@@ -45,18 +62,32 @@ function recommendedAnswers(input: Record<string, unknown>): Record<string, stri
     }));
 }
 
+/**
+ * 读取 Read 工具调用中的路径
+ * @param input 工具参数
+ * @returns 文件路径
+ */
 function readCallPath(input: Record<string, unknown>): string {
     const value = input["file_path"] ?? input["path"];
     return typeof value === "string" ? value : "";
 }
 
+/**
+ * 记录单个付费评测结果
+ * @param name 评测名称
+ * @param result Agent SDK 结果
+ * @param logDir 转录目录
+ * @param failure 捕获的失败
+ */
 function recordResult(
     name: string,
     result: AgentSdkResult | null,
     logDir: string,
     failure: unknown,
 ): void {
-    if (!result) return;
+    if (!result) {
+        return;
+    }
     recordEval(collector, {
         name,
         suite: "planning question contracts",
@@ -139,7 +170,9 @@ periodic("planning question contracts", () => {
             });
             recordResult("plan reuses supplied motivation fields", result, fx.logDir, failure);
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 600_000);
 
     test("plan-review presents support and counter-evidence in one unresolved question", async () => {
@@ -228,7 +261,9 @@ periodic("planning question contracts", () => {
             });
             recordResult("plan-review presents one evidence conflict", result, fx.logDir, failure);
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 600_000);
 
     test("plan-eng-review replaces a heavy mechanism with existing code in the same Plan", async () => {
@@ -338,7 +373,9 @@ periodic("planning question contracts", () => {
             });
             recordResult("plan-eng-review applies repository simplification", result, fx.logDir, failure);
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 600_000);
 });
 

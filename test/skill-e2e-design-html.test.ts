@@ -1,4 +1,6 @@
-// Tier: periodic · Cost: paid · Method: real-agent offline Pretext, browser, and finalized-artifact workflow.
+/**
+ * @fileoverview 验证真实代理生成、检查和定稿 HTML 设计产物
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, symlinkSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -13,6 +15,13 @@ import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
+/**
+ * 运行设计 CLI 并解析 JSON 输出
+ * @param root 夹具根目录
+ * @param args CLI 参数
+ * @param env 环境变量覆盖值
+ * @returns JSON 对象
+ */
 function cli(root: string, args: string[], env: Record<string, string>) {
     const result = Bun.spawnSync(["bun", join(root, "bin/parax-design.ts"), ...args], {
         cwd: root,
@@ -24,6 +33,10 @@ function cli(root: string, args: string[], env: Record<string, string>) {
     return JSON.parse(result.stdout.toString()) as Record<string, unknown>;
 }
 
+/**
+ * 构建用于 HTML 设计测试的模板
+ * @returns HTML 模板
+ */
 function template(): string {
     return [
         "<!doctype html>",
@@ -44,6 +57,13 @@ function template(): string {
     ].join("\n");
 }
 
+/**
+ * 执行一个 HTML 设计场景
+ * @param fx Skill 夹具
+ * @param name 测试名称
+ * @param prompt 场景补充题面
+ * @returns Skill 运行结果
+ */
 async function executeDesignHtml(fx: SkillFixture, name: string, prompt: string) {
     const result = await runSkill({
         prompt: `Automated /design-html ${name} test. Read ${fx.skillPath} and both required section files in full. Skip only the generic preamble. ${prompt} No application integration, backlog action, or further decision remains. Read the finalized metadata back, report exact paths and four widths, stop the browser daemon, and stop.`,

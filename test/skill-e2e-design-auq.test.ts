@@ -1,4 +1,6 @@
-// Tier: periodic · Cost: paid · Method: real Agent SDK AskUserQuestion interception for each Design Skill.
+/**
+ * @fileoverview 验证各设计 Skill 会询问缺失的初始决策
+ */
 import {describe, expect, test} from "bun:test";
 import {writeFileSync} from "node:fs";
 import {join} from "node:path";

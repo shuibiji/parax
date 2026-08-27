@@ -1,7 +1,5 @@
-/*
- * @fileoverview `/skills` 展示介绍必须简短、可区分，并与当前行为边界一致。
- *
- * Tier: gate. Cost: free. Method: metadata-derived completeness plus registered literal contracts.
+/**
+ * @fileoverview 验证 Skill 发现页中的简介简短、可区分且符合行为边界
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
@@ -11,25 +9,38 @@ import {extractNameAndDescription} from "../scripts/host-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
+/**
+ * 收集所有 Skill 模板简介
+ * @returns 按 Skill 名称索引的简介
+ */
 function descriptions(): Record<string, string> {
     const result: Record<string, string> = {};
     for (const directory of readdirSync(join(ROOT, "skills")).sort()) {
         const path = join(ROOT, "skills", directory, "SKILL.md.tmpl");
-        if (!existsSync(path)) continue;
+        if (!existsSync(path)) {
+            continue;
+        }
         const {name, description} = extractNameAndDescription(readFileSync(path, "utf8"));
-        if (!name || !description) throw new Error(`missing frontmatter description in ${path}`);
+        if (!name || !description) {
+            throw new Error(`missing frontmatter description in ${path}`);
+        }
         result[name] = description.replace(/\s+/g, " ").trim();
     }
     return result;
 }
 
+/**
+ * 提取简介的首个句子
+ * @param value 完整简介
+ * @returns 首句
+ */
 function firstSentence(value: string): string {
     return /^[\s\S]*?[.!?](?:\s|$)/.exec(value)?.[0].trim() ?? value;
 }
 
 const DESCRIPTION = descriptions();
 
-// 这些是本轮确认过的旧字面量，只防原问题原样回来，不把词表冒充语义判官。
+// 固定字面量仅防止已知的过期措辞重新出现
 const RETIRED_LITERALS = [
     "Upgrade parax to the latest version via npm",
     "Always runs",
