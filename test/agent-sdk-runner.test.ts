@@ -1,4 +1,3 @@
-// Tier: gate · Cost: free · Method: injected Agent SDK event streams
 /**
  * @fileoverview 验证 Agent SDK 运行器的事件收集选项透传限流和超时处理
  */
@@ -342,8 +341,7 @@ describe("Agent SDK option forwarding", () => {
     });
 
     test("passes a complete isolated subprocess environment", async () => {
-        // SDK 的 Options.env 会替换整个子进程环境
-        // 运行器必须传入完整隔离环境以保留认证和命令解析
+        // SDK 的 Options.env 会替换整个子进程环境，因此必须传入完整隔离环境以保留认证和命令解析
         resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
@@ -370,12 +368,17 @@ describe("Agent SDK option forwarding", () => {
 
 describe("Agent SDK canUseTool safeguards", () => {
     test("uses default permission mode when canUseTool is present", async () => {
-        // 留在 bypassPermissions 的话 SDK 会短路回调,
-        // 想断言 AskUserQuestion 内容的用例会悄悄全过、什么都没验。
+        // 必须使用 default 模式触发 canUseTool 回调，否则 AskUserQuestion 断言不会执行
         resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
             ...BASE_OPTIONS,
+            /**
+             * 放行非提问工具
+             * @param toolName 工具名称
+             * @param input 工具输入
+             * @returns 工具使用决定
+             */
             canUseTool: async (toolName, input) => (
                 passThroughNonAskUserQuestion(toolName, input)
             ),
@@ -397,6 +400,12 @@ describe("Agent SDK canUseTool safeguards", () => {
         await runAgentSdkTest({
             ...BASE_OPTIONS,
             permissionMode: "plan",
+            /**
+             * 放行非提问工具
+             * @param toolName 工具名称
+             * @param input 工具输入
+             * @returns 工具使用决定
+             */
             canUseTool: async (toolName, input) => (
                 passThroughNonAskUserQuestion(toolName, input)
             ),
@@ -406,13 +415,18 @@ describe("Agent SDK canUseTool safeguards", () => {
     });
 
     test("exposes AskUserQuestion without preapproving it", async () => {
-        // AskUserQuestion 必须可用但不能预批准
-        // 预批准会让 SDK 跳过 canUseTool 回调
+        // AskUserQuestion 必须可用但不能预批准，否则 SDK 会跳过 canUseTool 回调
         resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
             ...BASE_OPTIONS,
             allowedTools: ["Read"],
+            /**
+             * 放行非提问工具
+             * @param toolName 工具名称
+             * @param input 工具输入
+             * @returns 工具使用决定
+             */
             canUseTool: async (toolName, input) => (
                 passThroughNonAskUserQuestion(toolName, input)
             ),
@@ -553,6 +567,10 @@ describe("Agent SDK rate-limit retries", () => {
         await runAgentSdkTest({
             ...BASE_OPTIONS,
             queryProvider: makeStub(stub),
+            /**
+             * 记录重试工作目录
+             * @param directory 工作目录
+             */
             onRetry: (directory) => retriedDirectories.push(directory),
         });
         // 前一次尝试可能已经修改工作区
@@ -586,8 +604,7 @@ describe("rate-limit and binary detection", () => {
         expect(isRateLimitResult(successResult({errors: ["429 slow down"]}))).toBe(true);
         expect(isRateLimitResult(successResult())).toBe(false);
         expect(isRateLimitResult(assistantText("x"))).toBe(false);
-        // 只有 rejected 表示真实限流
-        // allowed_warning 仍然允许请求继续
+        // 只有 rejected 表示真实限流，allowed_warning 仍允许请求继续
         expect(isRateLimitEvent({
             type: "x",
             rate_limit_info: {status: "rejected"},

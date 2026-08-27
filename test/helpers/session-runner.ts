@@ -1,11 +1,5 @@
 /**
- * @fileoverview 把 `claude -p` 当独立子进程拉起来跑一个 skill,收流式 NDJSON。
- *
- * 为什么是子进程而不是 SDK:这样在 Claude Code 会话内部也能跑(实测从本会话拉起
- * `claude -p` 可以正常返回)。提示词走 stdin,避开 shell 转义。
- *
- * NDJSON 解析拆成纯函数 parseNDJSON,不碰 I/O——于是可以喂合成的转录去测解析逻辑,
- * 不用花钱跑真代理。这是 gstack 的分法,照抄。
+ * @fileoverview 通过独立 Claude CLI 子进程执行 Skill 并解析 NDJSON
  */
 import {appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -13,78 +7,60 @@ import {isAbsolute, join} from "node:path";
 import {hermeticChildEnv} from "./hermetic-env.ts";
 import {modelRouteMismatch, reportedAssistantModels, reportedTopLevelModel} from "./model-reporting.ts";
 
-/** 一次工具调用。input 形状随工具而异,不强行收窄。 */
+/**
+ * NDJSON 中的一次工具调用及其结果
+ */
 export interface ToolCall {
     tool: string;
     input: Record<string, unknown>;
-    /** tool_result 的执行状态;没收到匹配结果就保持 missing。 */
     resultStatus: "success" | "error" | "missing";
-    /** tool_result 的文本内容;没结果或没有文本块时为空。 */
     output: string;
-    /** NDJSON 里的 tool_use id；子代理调用用 subagentOf 指回父 Agent/Task 的这个 id。 */
     toolUseId?: string;
-    /**
-     * 有值 = 这次调用是**子代理**发的,值是派它出去那次 Agent 调用的 id。
-     * 父会话自己发的没有这个键(不是空串,是压根没有——`toEqual` 才不会被它带偏)。
-     *
-     * 来自流里的 `parent_tool_use_id`。要分是因为 `--tools` 那份可用工具清单
-     * 只约束父会话:实测父会话被 `--tools Read,Bash` 挡住 Glob(它答 "NOGLOB"),
-     * 子代理却照样 Glob,两边同流。不分就会拿子代理的调用去判父会话违规。
-     */
     subagentOf?: string;
 }
 
+/**
+ * 一次 Skill 子进程运行的结构化结果
+ */
 export interface SkillRunResult {
     toolCalls: ToolCall[];
-    /** success | timeout | error_max_turns | error_api | exit_code_N */
     exitReason: string;
-    /** 毫秒 */
     duration: number;
-    /** 代理的最终文本输出 */
     output: string;
-    /** 这次跑实际花了多少美元(取自 result 行的 total_cost_usd) */
     costUsd: number;
-    /** 用掉几轮 */
     turnsUsed: number;
-    /** costUsd 与 turnsUsed 是否来自 Claude CLI 的 result 事件。 */
     usageReported: boolean;
-    /** 完整转录,给需要自己挖的断言用 */
     transcript: Record<string, unknown>[];
-    /** 父级响应模型；不采用系统或请求标签。 */
     model: string;
-    /** 所有助手响应报告的模型，包括子代理。 */
     responseModels?: string[];
 }
 
-/**
- * 沙箱**没起来**时,Bash 结果里会出现的字面串。
- *
- * 只登记本机 2026-08-09 实测见过的这一条。不写别的平台的猜测形状——按 CLAUDE.md 6.4,
- * 静态判据只承诺逐字匹配,编造没见过的串等于给自己发一张永远不会响的警报。
- */
+// 已确认的沙箱启动失败标记
 const SANDBOX_STARTUP_MARKERS = ["apply-seccomp:"] as const;
 
 /**
- * 这次跑的沙箱到底起来没有。起来了返回 null;没起来返回那条 Bash 结果的原文。
- *
- * 为什么需要它:沙箱起不来的时候 claude **不报错**——tool_result 的 is_error 是 false,
- * 命令没跑,输出只有 apply-seccomp 那行。代理会以为 shell 坏了然后放弃,测试于是红在
- * 下游一条毫不相干的断言上(实测红在"父会话没派子代理")。不认出来就会一直往
- * 散文和产物身上找原因,而那两样都是好的。
- *
- * 只看 Bash:别的工具的输出里出现这串(比如 Read 到一份讲这个故障的笔记)不算数。
+ * 查找 Bash 工具中的沙箱启动失败
+ * @param toolCalls 工具调用列表
+ * @returns 失败输出，未发现时返回 null
  */
 export function sandboxStartupFailure(
     toolCalls: readonly {tool: string; output?: string}[],
 ): string | null {
     for (const call of toolCalls) {
-        if (call.tool !== "Bash") { continue; }
+        if (call.tool !== "Bash") {
+            continue;
+        }
         const output = call.output ?? "";
-        if (SANDBOX_STARTUP_MARKERS.some((marker) => output.includes(marker))) { return output; }
+        if (SANDBOX_STARTUP_MARKERS.some((marker) => output.includes(marker))) {
+            return output;
+        }
     }
     return null;
 }
 
+/**
+ * NDJSON 解析结果
+ */
 export interface ParsedNDJSON {
     transcript: Record<string, unknown>[];
     resultLine: Record<string, unknown> | null;
@@ -93,19 +69,31 @@ export interface ParsedNDJSON {
     responseModels: string[];
 }
 
+/**
+ * 提取工具结果中的文本内容
+ * @param content 工具结果内容
+ * @returns 拼接后的文本
+ */
 function toolResultText(content: unknown): string {
-    if (typeof content === "string") { return content; }
-    if (!Array.isArray(content)) { return ""; }
+    if (typeof content === "string") {
+        return content;
+    }
+    if (!Array.isArray(content)) {
+        return "";
+    }
     return content.flatMap((block) => {
-        if (!block || typeof block !== "object") { return []; }
+        if (!block || typeof block !== "object") {
+            return [];
+        }
         const text = (block as Record<string, unknown>)["text"];
         return typeof text === "string" ? [text] : [];
     }).join("");
 }
 
 /**
- * 把 NDJSON 行解析成结构化转录。纯函数,无 I/O、无副作用——
- * 流式读取器和单元测试共用它。坏行跳过,不抛:一行坏掉不该让整次跑作废。
+ * 把 NDJSON 行解析成结构化转录
+ * @param lines NDJSON 行
+ * @returns 解析后的转录、结果和工具调用
  */
 export function parseNDJSON(lines: string[]): ParsedNDJSON {
     const transcript: Record<string, unknown>[] = [];
@@ -114,7 +102,9 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
     const callsById = new Map<string, ToolCall>();
 
     for (const line of lines) {
-        if (!line.trim()) { continue; }
+        if (!line.trim()) {
+            continue;
+        }
         let event: Record<string, unknown>;
         try {
             event = JSON.parse(line) as Record<string, unknown>;
@@ -145,7 +135,9 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
                         ...(subagentOf === undefined ? {} : {subagentOf}),
                     };
                     toolCalls.push(call);
-                    if (it.id) { callsById.set(it.id, call); }
+                    if (it.id) {
+                        callsById.set(it.id, call);
+                    }
                 }
             }
         }
@@ -158,9 +150,13 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
                     content?: unknown;
                     is_error?: boolean;
                 };
-                if (it.type !== "tool_result" || !it.tool_use_id) { continue; }
+                if (it.type !== "tool_result" || !it.tool_use_id) {
+                    continue;
+                }
                 const call = callsById.get(it.tool_use_id);
-                if (!call) { continue; }
+                if (!call) {
+                    continue;
+                }
                 call.resultStatus = it.is_error === true ? "error" : "success";
                 call.output = toolResultText(it.content);
             }
@@ -178,21 +174,28 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
     };
 }
 
-function truncate(s: string, max: number): string {
-    return s.length > max ? `${s.slice(0, max)}…` : s;
+/**
+ * 截断过长文本
+ * @param text 原始文本
+ * @param max 最大长度
+ * @returns 截断后的文本
+ */
+function truncate(text: string, max: number): string {
+    return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
+/**
+ * Skill 子进程使用的 Bash 沙箱边界
+ */
 export interface RunSkillSandbox {
-    /** Bash 获准写入的绝对目录。未列出的目录由 Claude Code sandbox 默认拒绝。 */
     allowWrite: readonly string[];
-    /** 额外拒绝的绝对路径；不要靠父目录 allow + 子路径 deny 表达安全边界。 */
     denyWrite?: readonly string[];
 }
 
 /**
- * 把调用方给的路径变成 Claude Code 2.1.224 的 fail-closed sandbox 配置。
- * 本机真 CLI A/B 已验证：主进程仍能请求模型；Bash 只能写 cwd + allowWrite，
- * 且不能访问 loopback。拆成纯函数，免费测试可以逐字段钉住这份安全合同。
+ * 构建 Claude CLI 的封闭沙箱设置
+ * @param sandbox 写入边界
+ * @returns Claude CLI 设置对象
  */
 export function buildClaudeSandboxSettings(sandbox: RunSkillSandbox): Record<string, unknown> {
     for (const path of [...sandbox.allowWrite, ...(sandbox.denyWrite ?? [])]) {
@@ -230,6 +233,18 @@ export type ClaudePermissionMode =
     | "auto"
     | "dontAsk";
 
+/**
+ * 构建 Claude CLI 参数
+ * @param model 可选模型覆盖值
+ * @param maxTurns 最大轮次
+ * @param allowedTools 预批准工具
+ * @param disallowedTools 禁用工具
+ * @param settingsFile 可选设置文件
+ * @param availableTools 可用工具闭集
+ * @param permissionMode 权限模式
+ * @param pluginDirs 插件目录
+ * @returns Claude CLI 参数
+ */
 export function buildClaudeCliArgs(
     model: string | undefined,
     maxTurns: number,
@@ -256,101 +271,58 @@ export function buildClaudeCliArgs(
     ];
 }
 
+/**
+ * Skill 子进程运行参数
+ */
 export interface RunSkillOptions {
     prompt: string;
-    /** 子进程的 cwd,通常是样例仓库目录 */
     workingDirectory: string;
-    /**
-     * `${PARAX_ROOT}` 代入什么。parax 的 STOP 指针是绝对路径,
-     * 指错地方代理读不到分段,测试会以"没读该读的段"假红。必填。
-     */
     runtimeRoot: string;
     maxTurns?: number;
-    /**
-     * 预批准的工具。**注意它不是排他白名单**——实测同一份 `--allowed-tools Read`
-     * 之下,Write 被挡住、Bash 却照跑不误。要真的禁掉某个工具,用 disallowedTools。
-     */
     allowedTools?: string[];
-    /**
-     * 真正的可用工具闭集，对应 Claude Code `--tools`。完整 ship 场景用它只暴露
-     * Read/Bash/Agent；Write/Edit 不受 Bash OS sandbox 约束，不能只靠转录事后审计。
-     * 未传时保持既有调用的默认工具集合。
-     */
     availableTools?: string[];
-    /**
-     * 真正禁掉的工具。实测 `--disallowedTools Bash Agent` 之后代理连试都不试,
-     * 直接回答做不到。凡是"这次跑不许用 X"的断言,都必须走这里,不能只靠
-     * allowedTools 不列 X。
-     */
     disallowedTools?: string[];
-    /** 显式加载的本地 Claude 插件目录 */
     pluginDirs?: string[];
-    /** 毫秒 */
     timeout?: number;
-    /** 显式模型覆盖；未传时沿用当前 Claude Code 选择。 */
     model?: string;
-    /**
-     * Claude Code 权限模式。ship 的真实行为评测照 gstack 用 plan mode：允许只读分析，
-     * 不让真代理 commit、push 或开 PR。未传时保持既有调用的默认模式。
-     */
     permissionMode?: ClaudePermissionMode;
-    /** 有值时把逐行 NDJSON 与进度落到这个目录,失败后能翻 */
     logDir?: string;
-    /** 落盘文件名前缀 */
     testName?: string;
-    /** 额外环境变量,最后展开,压得过隔离默认值 */
     env?: Record<string, string>;
-    /**
-     * 可选的 Bash 硬隔离。启用时 fail closed：sandbox 依赖不可用就不启动代理。
-     * 只作用于显式传入的高风险场景；其余调用方保持现状。
-     */
     sandbox?: RunSkillSandbox;
-    /**
-     * 隔离默认剥掉凭据类变量。驱动外部服务的用例用这个把自己那几个放回去
-     * (如 codex 传 ["OPENAI_API_KEY", "CODEX_*"])——否则那次调用必然认证失败,
-     * 而"认证失败"和"功能坏了"在结果里长得一样,测试就白跑了。
-     */
     extraAllow?: readonly string[];
-    /** 本地假 API 探针用 none；默认 operator 保持既有付费 Eval 的认证方式。 */
     credentials?: "operator" | "none";
-    /**
-     * 提前收工判据。每收到一段 assistant 文本、一次工具调用或匹配的工具结果就喂一次：
-     * 第一个参数是累计可见文本，第二个是到目前为止的工具调用（结果到达后会就地更新
-     * `resultStatus` / `output`）。返回 true 就终止这次跑，`exitReason` 记为
-     * `stopped_early`。
-     *
-     * 为什么两样都要喂：2026-08-11 那次双声真跑，证据（子代理派发 + codex 调用）
-     * 在第 102 秒就齐了，可判据只看得见文本、而模型始终没打出阶段标记，于是又白跑了
-     * 250 秒。证据在工具调用里的场景，光看文本停不下来。
-     *
-     * 为什么要有：gstack 的顺序用例看到终局标记就 break、close
-     * (`~/.cache/parax-gstack-ref/test/skill-e2e-autoplan-chain.test.ts:126-131, 142`)——
-     * 它验的是"阶段按序跑到了"，不是"整条流程收尾了"。parax 此前只有超时一条出口，
-     * autoplan 顺序用例因此必须等整条流程跑完，连续三次撞 1600 秒超时、零结论。
-     *
-     * 文本只取 assistant 的 text 块：工具输入里可能原样带着标记串（比如代理正在 Read
-     * 那段散文），拿它当"阶段跑完了"会提前收工在错误的位置上。工具调用另给一路，
-     * 判据自己决定看哪一路。
-     */
     stopWhen?: (visibleText: string, toolCalls: readonly ToolCall[]) => boolean;
 }
 
-/** 向隔离的 CLI 进程组发信号；Windows 或 spawn 失败时退回直接进程。 */
+/**
+ * 向隔离 CLI 的进程组发送信号
+ * @param pid 进程编号
+ * @param signal 终止信号
+ * @param killDirect 直接终止回退函数
+ */
 function signalProcessTree(pid: number, signal: NodeJS.Signals, killDirect: () => void): void {
     if (process.platform !== "win32") {
         try {
             process.kill(-pid, signal);
             return;
-        } catch { /* fall back to the direct process */ }
+        } catch {
+            // 平台不支持进程组时回退到直接终止
+        }
     }
-    try { killDirect(); } catch { /* process already exited */ }
+    try {
+        killDirect();
+    } catch {
+        // 进程已经退出
+    }
 }
 
 /**
- * 跑一次。返回结构化结果;超时/非零退出不抛异常——由调用方断言 exitReason,
- * 这样失败时能拿到已经收到的转录,而不是只有一个异常。
+ * 执行一次 Skill 子进程并保留失败证据
+ * @param options Skill 运行参数
+ * @returns 结构化运行结果
  */
-export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
+export async function runSkill(options: RunSkillOptions): Promise<SkillRunResult> {
     const {
         prompt,
         workingDirectory,
@@ -370,23 +342,19 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
         extraAllow,
         credentials,
         stopWhen,
-    } = opts;
+    } = options;
 
     const startTime = Date.now();
 
     if (logDir) {
-        try { mkdirSync(logDir, {recursive: true}); } catch { /* 落日志失败不该让测试挂 */ }
+        try {
+            mkdirSync(logDir, {recursive: true});
+        } catch {
+            // 日志失败不能拖垮被测流程
+        }
     }
 
-    // 刻意**不**传 --dangerously-skip-permissions。实测对照:
-    //   Read 白名单 + skip-permissions → 代理照样用了 Write,文件真被写出来
-    //   Read 白名单,不加 skip-permissions → Write 被拒,文件没写出,运行正常收尾
-    // skip-permissions 会把工具限制整个架空;-p 模式下没人批准时是**拒绝**而不是挂起,
-    // 所以去掉它既拿回限制又不会卡死。上游 gstack 的运行器两个都传,
-    // 它那边的工具白名单因此也是不生效的——机制照抄,但坏掉的保证不抄。
-    //
-    // 可选 settings 写到 workingDirectory **之外**：并发清理不会在 claude
-    // 读取之前删掉它。runDir 在进程收尾后整棵删除，不往项目里落临时文件。
+    // 临时设置放在被测工作目录之外，收尾时统一删除
     const runDir = mkdtempSync(join(tmpdir(), `.parax-run-${process.pid}-`));
     const proc = (() => {
         try {
@@ -408,8 +376,7 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                 pluginDirs,
             );
 
-            // 直接拉起 claude，提示词走 stdin。没有 shell 包装层，所以超时杀掉的就是
-            // 真正的 claude 进程；参数也不经过 shell 拼接或转义。
+            // 直接拉起 claude 并通过 stdin 传入提示词，确保超时终止真实进程且参数不经过 shell 转义
             return Bun.spawn(
                 ["claude", ...args],
                 {
@@ -422,7 +389,11 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                 },
             );
         } catch (error) {
-            try { rmSync(runDir, {recursive: true, force: true}); } catch { /* 非致命 */ }
+            try {
+                rmSync(runDir, {recursive: true, force: true});
+            } catch {
+                // 临时目录清理失败不覆盖启动错误
+            }
             throw error;
         }
     })();
@@ -433,7 +404,9 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     const timeoutId = setTimeout(() => {
         timedOut = true;
         signalProcessTree(proc.pid, "SIGTERM", () => proc.kill());
-        reader.cancel().catch(() => { /* stream already closed */ });
+        reader.cancel().catch(() => {
+            // 输出流已经关闭
+        });
     }, timeout);
 
     const collected: string[] = [];
@@ -447,14 +420,20 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
 
     try {
         for (;;) {
-            if (stoppedEarly) { break; }
+            if (stoppedEarly) {
+                break;
+            }
             const {done, value} = await reader.read();
-            if (done) { break; }
+            if (done) {
+                break;
+            }
             buf += decoder.decode(value, {stream: true});
             const lines = buf.split("\n");
             buf = lines.pop() ?? "";
             for (const line of lines) {
-                if (!line.trim()) { continue; }
+                if (!line.trim()) {
+                    continue;
+                }
                 collected.push(line);
                 // 实时进度打到 stderr:一次跑好几分钟,没有进度看不出是卡住还是在干活。
                 try {
@@ -471,7 +450,9 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                                 visibleText += `${it.text}\n`;
                                 continue;
                             }
-                            if (it.type !== "tool_use") { continue; }
+                            if (it.type !== "tool_use") {
+                                continue;
+                            }
                             liveTools++;
                             const call: ToolCall = {
                                 tool: it.name ?? "unknown",
@@ -482,10 +463,14 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                                 ...(subagentOf === undefined ? {} : {subagentOf}),
                             };
                             liveCalls.push(call);
-                            if (it.id) { liveCallsById.set(it.id, call); }
+                            if (it.id) {
+                                liveCallsById.set(it.id, call);
+                            }
                             const elapsed = Math.round((Date.now() - startTime) / 1000);
                             const desc = truncate(JSON.stringify(it.input ?? {}), 90);
-                            process.stderr.write(`  [${elapsed}s] 工具 #${liveTools}: ${it.name}(${desc})\n`);
+                            process.stderr.write(
+                                `  [${elapsed}s] tool #${liveTools}: ${it.name}(${desc})\n`,
+                            );
                         }
                     }
                     if (event["type"] === "user") {
@@ -494,16 +479,26 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                             const it = item as {
                                 type?: string; tool_use_id?: string; content?: unknown; is_error?: boolean;
                             };
-                            if (it.type !== "tool_result" || !it.tool_use_id) { continue; }
+                            if (it.type !== "tool_result" || !it.tool_use_id) {
+                                continue;
+                            }
                             const call = liveCallsById.get(it.tool_use_id);
-                            if (!call) { continue; }
+                            if (!call) {
+                                continue;
+                            }
                             call.resultStatus = it.is_error === true ? "error" : "success";
                             call.output = toolResultText(it.content);
                         }
                     }
-                } catch { /* 坏行留给 parseNDJSON */ }
+                } catch {
+                    // 坏行交给最终 NDJSON 解析器跳过
+                }
                 if (logDir && testName) {
-                    try { appendFileSync(join(logDir, `${testName}.ndjson`), `${line}\n`); } catch { /* 非致命 */ }
+                    try {
+                        appendFileSync(join(logDir, `${testName}.ndjson`), `${line}\n`);
+                    } catch {
+                        // 日志失败不能拖垮被测流程
+                    }
                 }
                 if (stopWhen && !timedOut && !stoppedEarly && stopWhen(visibleText, liveCalls)) {
                     stoppedEarly = true;
@@ -513,15 +508,22 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                 }
             }
         }
-    } catch { /* 读流出错:走下面的退出码分支 */ }
-    // 提前收工时必须主动断开读端:不断开的话下面 `await proc.exited` 之前仍挂着一个
-    // 未消费的流,收工就变成了"等它自己结束"。
-    if (stoppedEarly) { try { await reader.cancel(); } catch { /* 已经断了 */ } }
+    } catch {
+        // 读流错误由下方退出状态统一分类
+    }
+    if (stoppedEarly) {
+        try {
+            await reader.cancel();
+        } catch {
+            // 读流已经断开
+        }
+    }
 
-    if (buf.trim()) { collected.push(buf); }
+    if (buf.trim()) {
+        collected.push(buf);
+    }
 
-    // 持有 stderr 的工具孙进程也可能让完整 drain 永远不结束。正常路径仍取完整 stderr；
-    // 子进程退出后管道还不关，则最多再等 5 秒。
+    // 工具孙进程可能持续持有 stderr，因此子进程退出后最多再等待 5 秒
     const exitPromise = proc.exited.then((exitCode) => {
         if (timedOut || stoppedEarly) {
             signalProcessTree(proc.pid, "SIGKILL", () => proc.kill());
@@ -538,7 +540,11 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     ]);
     const exitCode = await exitPromise;
     clearTimeout(timeoutId);
-    try { rmSync(runDir, {recursive: true, force: true}); } catch { /* 非致命 */ }
+    try {
+        rmSync(runDir, {recursive: true, force: true});
+    } catch {
+        // 临时目录清理失败不覆盖运行结果
+    }
 
     const {transcript, resultLine, toolCalls, model, responseModels} = parseNDJSON(collected);
 
@@ -550,16 +556,13 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
     } else {
         exitReason = `exit_code_${exitCode}`;
     }
-    // 主动早停与硬超时都压过 result 行：两者会终止子进程，而 claude 收到信号后
-    // 可能再吐 `error_during_execution`。拿那行覆盖 timeout，会把 720 秒硬上限伪装成
-    // 普通执行失败（2026-08-11 的 implement 真跑已复现）。
+    // 主动早停与硬超时优先于子进程随后产生的结果行
     if (timedOut) {
         exitReason = "timeout";
     } else if (stoppedEarly) {
         exitReason = "stopped_early";
     } else if (resultLine) {
-        // result 行比正常退出码准:claude -p 会用 subtype=success + is_error=true 表示
-        // API 连接失败,只看退出码会把它当成功。
+        // result 行比退出码可靠，因为 claude -p 会用 subtype=success 与 is_error=true 表示 API 连接失败
         const subtype = resultLine["subtype"] as string | undefined;
         if (subtype === "success" && resultLine["is_error"] === true) {
             exitReason = "error_api";
@@ -573,12 +576,11 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
         exitReason = routeMismatch;
     }
 
-    // 要了沙箱、claude 也说这次跑成功了,但每条 Bash 其实都没跑起来——那就不是成功。
-    // 这里把归因摆到失败信息的第一行,省得下游断言把人引到散文和产物上去找原因。
+    // 成功状态下仍要确认每条 Bash 命令真正执行
     if (sandbox !== undefined && exitReason === "success") {
         const evidence = sandboxStartupFailure(toolCalls);
         if (evidence !== null) {
-            exitReason = `sandbox_unavailable(命令根本没跑,这次跑作废): ${evidence.split("\n")[0] ?? ""}`;
+            exitReason = `sandbox_unavailable(command did not run; run invalid): ${evidence.split("\n")[0] ?? ""}`;
         }
     }
 
@@ -596,7 +598,9 @@ export async function runSkill(opts: RunSkillOptions): Promise<SkillRunResult> {
                     result: resultLine ?? null,
                 }, null, 2)}\n`,
             );
-        } catch { /* 非致命 */ }
+        } catch {
+            // 失败证据落盘失败不覆盖原始退出状态
+        }
     }
 
     return {
