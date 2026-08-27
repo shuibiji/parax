@@ -1,10 +1,7 @@
 /**
- * @fileoverview 哪些现有业务流程会自动发现 checkpoint，以及公共提醒有没有真正接进产物。
+ * @fileoverview 验证长流程的上下文恢复登记和产物接线
  *
- * tier 只表示公共前言多少，不等于“流程可恢复”。因此这里逐项登记当前八条长流程；
- * 新增 QA、浏览器或设计评审时，必须显式加入生产登记表并自动进入本测试。
- *
- * Tier: gate · Cost: free · Method: generated-prose wiring + registry completeness.
+ * Tier: gate. Cost: free. Method: generated-prose wiring and registry completeness.
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -26,32 +23,43 @@ const EXPECTED = [
     "ship",
 ] as const;
 
-const readSkill = (name: string): string =>
-    readFileSync(join(ROOT, "skills", name, "SKILL.md"), "utf8");
+/**
+ * 读取生成后的 Skill 产物
+ * @param name Skill 名称
+ * @returns Skill 产物正文
+ */
+function readSkill(name: string): string {
+    return readFileSync(join(ROOT, "skills", name, "SKILL.md"), "utf8");
+}
 
-describe("Context Recovery 业务接线", () => {
-    test("当前八条长流程与生产登记表完全一致", () => {
+describe("Context Recovery wiring", () => {
+    test("the production registry contains exactly the eight long-running workflows", () => {
         expect([...CONTEXT_RECOVERABLE_SKILLS].sort()).toEqual([...EXPECTED].sort());
-        for (const skill of EXPECTED) expect(isContextRecoverable(skill)).toBe(true);
+        for (const skill of EXPECTED) {
+            expect(isContextRecoverable(skill)).toBe(true);
+        }
         expect(isContextRecoverable("context-save")).toBe(false);
     });
 
-    test("八条长流程产物都有恢复检查和 context-save 出口", () => {
+    test("every long-running workflow includes recovery discovery and a context-save exit", () => {
         for (const skill of EXPECTED) {
             const body = readSkill(skill);
-            expect(body, `${skill} 缺 Context Recovery`).toContain("## Context Recovery (soft directive)");
-            expect(body, `${skill} 缺 /context-save 出口`).toContain("Consider `/context-save`");
+            expect(body, `${skill} is missing Context Recovery`)
+                .toContain("## Context Recovery (soft directive)");
+            expect(body, `${skill} is missing the /context-save exit`)
+                .toContain("Consider `/context-save`");
         }
     });
 
-    test("非长流程的 tier-2 skill 不被 tier 值误接入", () => {
+    test("tier-two Skills outside the registry do not inherit recovery behavior", () => {
         for (const skill of ["codegraph", "codex", "plan-tune"]) {
             const body = readSkill(skill);
-            expect(body, `${skill} 不应自动找 checkpoint`).not.toContain("## Context Recovery (soft directive)");
+            expect(body, `${skill} must not discover checkpoints automatically`)
+                .not.toContain("## Context Recovery (soft directive)");
         }
     });
 
-    test("save 和 restore 自己不递归提示恢复", () => {
+    test("context-save and context-restore do not recursively suggest recovery", () => {
         for (const skill of ["context-save", "context-restore"]) {
             const body = readSkill(skill);
             expect(body).not.toContain("## Context Recovery (soft directive)");

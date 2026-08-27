@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: malicious input partitions without real credentials.
+/**
+ * @fileoverview 验证 Browser 命令对恶意 URL、路径、请求和敏感值的防护
+ *
+ * Tier: gate. Cost: free. Method: malicious input partitions without real credentials.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -12,16 +16,28 @@ import {
 } from "../lib/browser-commands.ts";
 
 const roots: string[] = [];
+
+/**
+ * 创建由测试负责清理的临时目录
+ * @param name 临时目录前缀
+ * @returns 临时目录路径
+ */
 function fixture(name: string): string {
     const root = mkdtempSync(join(tmpdir(), name));
     roots.push(root);
     return root;
 }
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true}); });
+
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
 
 describe("browser security", () => {
     test("allows local development URLs and rejects schemes and embedded credentials", () => {
-        expect(validateBrowserUrl("http://127.0.0.1:3000/design")).toBe("http://127.0.0.1:3000/design");
+        expect(validateBrowserUrl("http://127.0.0.1:3000/design"))
+            .toBe("http://127.0.0.1:3000/design");
         expect(validateBrowserUrl("localhost:4173")).toBe("http://localhost:4173/");
         expect(validateBrowserUrl("https://example.com")).toBe("https://example.com/");
         for (const url of [
@@ -44,11 +60,13 @@ describe("browser security", () => {
         const file = join(safe, "page.html");
         writeFileSync(file, "<html></html>");
         expect(validateBrowserPath(file, [safe], {mustExist: true})).toBe(file);
-        expect(() => validateBrowserPath(join(outside, "secret.txt"), [safe])).toThrow(/allowed/i);
+        expect(() => validateBrowserPath(join(outside, "secret.txt"), [safe]))
+            .toThrow(/allowed/i);
 
         const escape = join(safe, "escape");
         symlinkSync(outside, escape);
-        expect(() => validateBrowserPath(join(escape, "future.png"), [safe])).toThrow(/allowed/i);
+        expect(() => validateBrowserPath(join(escape, "future.png"), [safe]))
+            .toThrow(/allowed/i);
     });
 
     test("validates command-specific required fields, types, and unknown keys", () => {
@@ -69,10 +87,17 @@ describe("browser security", () => {
     });
 
     test("enforces script, selector, dimensions, and collection limits", () => {
-        expect(() => parseBrowserRequest({command: "js", script: "x".repeat(100_001)})).toThrow(/script.*limit/i);
-        expect(() => parseBrowserRequest({command: "click", target: "x".repeat(8_193)})).toThrow(/selector.*limit/i);
-        expect(() => parseBrowserRequest({command: "viewport", width: 100_000, height: 100_000})).toThrow(/pixel|viewport/i);
-        expect(() => parseBrowserRequest({command: "responsive", path: "audit", widths: Array(101).fill(375)})).toThrow(/width/i);
+        expect(() => parseBrowserRequest({command: "js", script: "x".repeat(100_001)}))
+            .toThrow(/script.*limit/i);
+        expect(() => parseBrowserRequest({command: "click", target: "x".repeat(8_193)}))
+            .toThrow(/selector.*limit/i);
+        expect(() => parseBrowserRequest({command: "viewport", width: 100_000, height: 100_000}))
+            .toThrow(/pixel|viewport/i);
+        expect(() => parseBrowserRequest({
+            command: "responsive",
+            path: "audit",
+            widths: Array(101).fill(375),
+        })).toThrow(/width/i);
     });
 
     test("recursively redacts secrets without deleting safe metadata", () => {
