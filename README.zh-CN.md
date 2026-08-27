@@ -234,6 +234,7 @@ parax setup --host auto --default --quiet
 | 分支创建方式 | 每次询问完整分支名 |
 | 自动检查更新 | 开启 |
 | 自动升级 | 关闭 |
+| Claude API 中断恢复 | 开启 |
 | 跨项目经验 | 关闭 |
 | 提问偏好 | 关闭 |
 
@@ -277,6 +278,19 @@ parax routing decline --host claude --scope project
 parax routing reset --host claude --scope project
 parax routing decline --host claude --scope global
 ```
+
+### Claude API 中断恢复
+
+这个功能只支持 Claude Code，新安装默认开启。自定义安装会和其他公开设置一起显示这个选项；以后重复运行 Setup，也会保留用户已经明确选择的值。`/parax:*` 的使用方式不变，可以随时切换：
+
+```bash
+parax config set claude_api_recovery true
+parax config set claude_api_recovery false
+```
+
+Claude Code 会先完成自己的 API 重试。如果正在执行 ParaX Skill 的会话仍因 `rate_limit`、`overloaded` 或 `server_error` 触发 `StopFailure`，ParaX 会启动一个临时进程，在原工作目录中以原权限模式恢复同一个会话。恢复不会提高权限，也不会用于远程网页会话。同一会话连续失败时，最多自动恢复三次。永久错误以及不安全或无法识别的权限模式只记录状态，不会自动恢复。
+
+`Waiting for API response` 本身不会触发恢复。如果 Claude 一直卡住，连 `StopFailure` 都没有发出，这一版无法发现中断，需要手动恢复会话。恢复结果会写回原 Claude 会话记录；如果原终端没有刷新，重新打开或恢复该会话即可查看。可以运行 `parax recovery status` 查看本地状态，或用 `parax recovery cancel <session-id>` 取消待执行的恢复。
 
 ## 升级
 

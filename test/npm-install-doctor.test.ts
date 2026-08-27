@@ -294,7 +294,7 @@ describe("npm packaged parax doctor", () => {
         expect(result.stdout).toContain("Claude Code plugin parax@skills-dir");
         expect(result.stdout).toContain("legacy flat skill registrations absent");
         expect(result.stdout).toContain("skills 28/28");
-        expect(result.stdout).toContain("plugin hooks 4/4");
+        expect(result.stdout).toContain("plugin hooks 9/9");
         expect(result.stdout).toContain("settings hook copy absent");
         expect(result.stdout).toContain("HEALTHY");
     });
@@ -485,7 +485,7 @@ describe("npm packaged parax doctor", () => {
 
         expect(result.exitCode).toBe(1);
         expect(output(result)).toContain("Claude settings are invalid JSON");
-        expect(output(result)).toContain("plugin hooks 4/4");
+        expect(output(result)).toContain("plugin hooks 9/9");
     });
 
     test("ignores foreign same-prefix siblings but reports exact-name and runtime conflicts", () => {

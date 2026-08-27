@@ -317,7 +317,10 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
             "assets/pretext/LICENSE",
             "PARAX.md",
             "bin/parax-browser.ts",
+            "bin/parax-claude-recovery.ts",
             "bin/parax-qa-run.ts",
+            "hosts/claude/hooks/recovery-hook",
+            "hosts/claude/hooks/recovery-hook.ts",
             "lib/browser-commands.ts",
             "lib/browser-content-security.ts",
             "lib/browser-daemon-client.ts",
@@ -327,6 +330,7 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
             "lib/browser-setup.ts",
             "lib/browser-state.ts",
             "lib/browser-xvfb.ts",
+            "lib/claude-recovery.ts",
             "lib/qa-artifact.ts",
             "lib/qa-execution.ts",
         ]) {
@@ -388,6 +392,7 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
         expect(setupResult.stdout).toContain("Branch creation: Ask each time");
         expect(setupResult.stdout).toContain("Automatic update checks: On");
         expect(setupResult.stdout).toContain("Automatic upgrades: Off");
+        expect(setupResult.stdout).toContain("Claude API failure recovery: On");
         expect(setupResult.stdout).toContain("Cross-project learnings: Off");
         expect(setupResult.stdout).toContain("Question tuning: Off");
     });
@@ -459,14 +464,24 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
 
         const pluginEntries = Object.entries(pluginHooks.hooks)
             .flatMap(([event, entries]) => entries.map((entry) => ({event, entry})));
-        expect(pluginEntries).toHaveLength(4);
+        expect(pluginEntries).toHaveLength(9);
         expect(pluginEntries.map(({event}) => event).sort()).toEqual([
-            "PostToolUse", "PostToolUseFailure", "PreToolUse", "PreToolUse",
+            "PostToolUse",
+            "PostToolUseFailure",
+            "PreToolUse",
+            "PreToolUse",
+            "SessionEnd",
+            "Stop",
+            "StopFailure",
+            "UserPromptExpansion",
+            "UserPromptSubmit",
         ]);
         const commands = pluginEntries
             .flatMap(({entry}) => entry.hooks ?? [])
             .map((hook) => hook.command ?? "");
-        expect(commands).toHaveLength(5);
+        expect(commands).toHaveLength(10);
+        expect(commands.filter((command) => command.endsWith("/hosts/claude/hooks/recovery-hook")))
+            .toHaveLength(5);
         for (const command of commands) {
             expect(command).toContain(runtimeRoot);
             expect(command).not.toContain("PARAX_ROOT");

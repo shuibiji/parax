@@ -1,0 +1,177 @@
+﻿/**
+ * @fileoverview 验证 Claude API 中断恢复的状态、分类和进程所有权合同
+ */
+
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {mkdtempSync, readFileSync, rmSync, statSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+
+import {
+    cancelClaudeRecovery,
+    inspectClaudeRecovery,
+    isRetryableClaudeRecoveryError,
+    isSafeClaudeRecoveryPermission,
+    readClaudeRecoverySession,
+    recoveryPaths,
+    writeClaudeRecoverySession,
+    type ClaudeRecoverySession,
+} from "../lib/claude-recovery.ts";
+
+let home = "";
+let stateRoot = "";
+let env: NodeJS.ProcessEnv;
+
+/**
+ * 构造一条有效的恢复会话状态
+ * @param overrides 待覆盖字段
+ * @returns 恢复会话状态
+ */
+function session(overrides: Partial<ClaudeRecoverySession> = {}): ClaudeRecoverySession {
+    return {
+        version: 1,
+        sessionId: "11111111-1111-4111-8111-111111111111",
+        skill: "implement",
+        cwd: join(home, "project"),
+        transcriptPath: join(home, "transcript.jsonl"),
+        permissionMode: "default",
+        status: "active",
+        failures: 0,
+        lastError: null,
+        updatedAt: "2026-08-28T00:00:00.000Z",
+        worker: null,
+        ...overrides,
+    };
+}
+
+beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "parax-claude-recovery-state-"));
+    stateRoot = join(home, ".parax");
+    env = {
+        ...process.env,
+        HOME: home,
+        PARAX_STATE_ROOT: stateRoot,
+    };
+});
+
+afterEach(() => {
+    rmSync(home, {recursive: true, force: true});
+});
+
+describe("Claude recovery classification", () => {
+    test("allows only transient Claude API failures", () => {
+        for (const error of ["rate_limit", "overloaded", "server_error"]) {
+            expect(isRetryableClaudeRecoveryError(error), error).toBe(true);
+        }
+        for (const error of [
+            "authentication_failed",
+            "oauth_org_not_allowed",
+            "billing_error",
+            "invalid_request",
+            "model_not_found",
+            "max_output_tokens",
+            "unknown",
+            "",
+            undefined,
+        ]) {
+            expect(isRetryableClaudeRecoveryError(error), String(error)).toBe(false);
+        }
+    });
+
+    test("preserves safe modes without escalating plan or bypass sessions", () => {
+        for (const mode of ["default", "acceptEdits", "dontAsk"]) {
+            expect(isSafeClaudeRecoveryPermission(mode), mode).toBe(true);
+        }
+        for (const mode of ["plan", "bypassPermissions", "delegate", "", undefined]) {
+            expect(isSafeClaudeRecoveryPermission(mode), String(mode)).toBe(false);
+        }
+    });
+});
+
+describe("Claude recovery state", () => {
+    test("writes private atomic state and reads the exact schema", () => {
+        const value = session();
+        writeClaudeRecoverySession(value, env);
+
+        const paths = recoveryPaths(env, value.sessionId);
+        expect(readClaudeRecoverySession(value.sessionId, env)).toEqual(value);
+        expect(statSync(paths.root).mode & 0o777).toBe(0o700);
+        expect(statSync(paths.sessionFile!).mode & 0o777).toBe(0o600);
+        expect(readFileSync(paths.sessionFile!, "utf8")).toBe(`${JSON.stringify(value, null, 2)}\n`);
+    });
+
+    test("rejects path traversal and malformed state instead of guessing", () => {
+        expect(() => recoveryPaths(env, "../outside")).toThrow("Invalid Claude session id");
+        const invalid = session({failures: -1});
+        expect(() => writeClaudeRecoverySession(invalid, env)).toThrow("Invalid Claude recovery state");
+        expect(readClaudeRecoverySession("missing-session", env)).toBeNull();
+    });
+
+    test("reports active stale and malformed session records separately", () => {
+        const value = session();
+        writeClaudeRecoverySession(value, env);
+        expect(inspectClaudeRecovery(env)).toMatchObject({
+            sessions: 1,
+            waiting: 0,
+            resuming: 0,
+            stale: 0,
+            malformed: 0,
+            records: [{
+                sessionId: value.sessionId,
+                skill: "implement",
+                status: "active",
+                failures: 0,
+                lastError: null,
+                workerPid: null,
+            }],
+        });
+
+        writeClaudeRecoverySession({...value, status: "waiting"}, env);
+        expect(inspectClaudeRecovery(env)).toMatchObject({
+            sessions: 1,
+            waiting: 1,
+            resuming: 0,
+            stale: 1,
+            malformed: 0,
+        });
+    });
+
+    test("does not signal a foreign process from an unverified state record", () => {
+        const value = session({
+            status: "resuming",
+            worker: {
+                pid: process.pid,
+                token: "foreign-worker-token-0001",
+                startedAt: "2026-08-28T00:00:00.000Z",
+            },
+        });
+        writeClaudeRecoverySession(value, env);
+
+        const result = cancelClaudeRecovery(value.sessionId, env);
+        expect(result).toEqual({cancelled: false, reason: "worker identity mismatch"});
+        expect(readClaudeRecoverySession(value.sessionId, env)).toEqual(value);
+    });
+
+    test("rejects invalid cancellation ids and removes dead worker state", () => {
+        expect(cancelClaudeRecovery("../outside", env)).toEqual({
+            cancelled: false,
+            reason: "invalid session id",
+        });
+
+        const value = session({
+            status: "resuming",
+            worker: {
+                pid: 2_147_483_647,
+                token: "dead-worker-token-000000001",
+                startedAt: "2026-08-28T00:00:00.000Z",
+            },
+        });
+        writeClaudeRecoverySession(value, env);
+
+        expect(cancelClaudeRecovery(value.sessionId, env)).toEqual({
+            cancelled: true,
+            reason: "stale worker state removed",
+        });
+        expect(readClaudeRecoverySession(value.sessionId, env)).toBeNull();
+    });
+});

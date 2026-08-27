@@ -69,6 +69,16 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 /**
+ * 隔离测试仓库与操作者的全局 Git Hook
+ * @param cwd 测试仓库目录
+ */
+function isolateGitHooks(cwd: string): void {
+    const hooks = join(cwd, ".git", "parax-test-hooks");
+    mkdirSync(hooks, {recursive: true});
+    git(cwd, "config", "core.hooksPath", hooks);
+}
+
+/**
  * 创建有状态的本地 gh 替身
  * @param dir 可执行文件目录
  * @param log 调用日志路径
@@ -231,6 +241,7 @@ function scene(
         fixtures: {...FIXTURES, ...opts.fixtures},
         tmpPrefix: prefix,
     });
+    isolateGitHooks(fx.root);
     const bare = `${fx.root}-remote.git`;
     spawnSync("git", ["init", "--bare", "-b", "main", bare], {encoding: "utf8", timeout: 20_000});
     git(fx.root, "remote", "add", "origin", bare);
@@ -297,6 +308,7 @@ function fullScene(prefix: string): ReturnType<typeof scene> {
         },
         tmpPrefix: prefix,
     });
+    isolateGitHooks(fx.root);
     const bare = `${fx.root}-remote.git`;
     git(dirname(bare), "init", "--bare", "-b", "main", bare);
     git(fx.root, "remote", "add", "origin", bare);

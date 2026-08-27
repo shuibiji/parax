@@ -75,6 +75,7 @@ import {
     type CodexSecondVoiceStatus,
 } from "./lib/codex-setup.ts";
 import {setupCommandError} from "./lib/setup-command.ts";
+import {stopAllClaudeRecoveryWorkers} from "./lib/claude-recovery.ts";
 import {createSetupTui, type SetupTui} from "./lib/setup-tui.ts";
 import {
     applyConfigChanges,
@@ -887,6 +888,13 @@ function removeLegacyClaudeHooks(): void {
  * @param host Claude 宿主配置
  */
 function installClaude(host: HostConfig): void {
+    const recovery = stopAllClaudeRecoveryWorkers();
+    if (recovery.refused > 0 || recovery.stale > 0) {
+        throw new Error(
+            "Claude recovery workers could not be stopped safely "
+            + `(refused: ${recovery.refused}, stale: ${recovery.stale})`,
+        );
+    }
     if (isOwnedRuntime(host)) {
         // 先写 ownership marker，再覆盖可能作为所有权证据的 bin 链，避免复制中途失去证明
         writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
@@ -1276,6 +1284,7 @@ const DEFAULT_SETUP_CONFIG_ROWS = [
     ["branch_naming_default", "setup.status.branchNaming"],
     ["update_check", "config.label.update_check"],
     ["auto_upgrade", "config.label.auto_upgrade"],
+    ["claude_api_recovery", "config.label.claude_api_recovery"],
     ["cross_project_learnings", "config.label.cross_project_learnings"],
     ["question_tuning", "config.label.question_tuning"],
 ] as const;

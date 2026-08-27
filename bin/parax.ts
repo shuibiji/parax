@@ -18,6 +18,7 @@ const COMMAND_ENTRIES: Record<string, string> = {
     doctor: join(ROOT, "bin", "parax-doctor.ts"),
     upgrade: join(ROOT, "bin", "parax-upgrade.ts"),
     uninstall: join(ROOT, "bin", "parax-uninstall.ts"),
+    recovery: join(ROOT, "bin", "parax-claude-recovery.ts"),
 };
 
 const [command, ...args] = process.argv.slice(2);
@@ -28,7 +29,7 @@ const [command, ...args] = process.argv.slice(2);
  */
 function usage(exitCode: number): never {
     process.stdout.write(
-        "Usage: parax <setup|config|routing|artifacts|branch|doctor|upgrade|uninstall> [options]\n\n" +
+        "Usage: parax <setup|config|routing|artifacts|branch|doctor|upgrade|uninstall|recovery> [options]\n\n" +
         "  setup [--host claude|codex|both|auto] [--default|--custom] [--with <capabilities>] [--quiet]\n" +
         "  setup --repair [--quiet]\n" +
         "  config [list|defaults|get <key>|set <key> <value>|reset <key>|is-set <key>]\n" +
@@ -37,7 +38,9 @@ function usage(exitCode: number): never {
         "  branch <status|suggest|validate> [options]\n" +
         "  doctor\n" +
         "  upgrade\n" +
-        "  uninstall [--force] [--keep-state]\n",
+        "  uninstall [--force] [--keep-state]\n" +
+        "  recovery status\n" +
+        "  recovery cancel <session-id>\n",
     );
     process.exit(exitCode);
 }

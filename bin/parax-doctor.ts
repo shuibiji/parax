@@ -14,6 +14,7 @@ import {dirname, join, resolve} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
 import {probeBrowserChromiumDetailed} from "../lib/browser-setup.ts";
 import {probeCodegraphSetupReadOnly} from "../lib/codegraph-setup.ts";
+import {inspectClaudeRecovery} from "../lib/claude-recovery.ts";
 import {inspectCodexHooks} from "../lib/codex-hooks.ts";
 import {probeCodexSecondVoice} from "../lib/codex-setup.ts";
 import {
@@ -761,6 +762,22 @@ function inspectClaudeHooks(state: HostState): void {
 }
 
 /**
+ * 检查 Claude API 恢复会话与进程状态
+ */
+function inspectClaudeRecoveryState(): void {
+    const state = inspectClaudeRecovery();
+    const summary = "Claude API recovery state: "
+        + `${state.sessions} sessions, ${state.waiting} waiting, `
+        + `${state.resuming} resuming, ${state.stale} stale, `
+        + `${state.malformed} malformed`;
+    if (state.stale > 0 || state.malformed > 0) {
+        fail(summary);
+        return;
+    }
+    pass(summary);
+}
+
+/**
  * 检查 Codex 用户级安全 Hook 是否完整且无重复
  * @param state Codex 宿主状态
  */
@@ -1050,6 +1067,7 @@ function main(): void {
             inspectUnownedHost(state);
         }
     }
+    inspectClaudeRecoveryState();
     inspectRuntimeCapabilities(installedHosts);
 
     for (const finding of findings) {

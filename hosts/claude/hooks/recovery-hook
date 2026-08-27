@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# 让 Claude Code 通过 Bun 执行 API 中断恢复 Hook
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if command -v bun >/dev/null 2>&1; then
+  bun "$HERE/recovery-hook.ts" || true
+fi
+exit 0

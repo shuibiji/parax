@@ -125,7 +125,7 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
         expect(validateResult.stdout).toContain("Validation passed");
         expect(detailsResult.exitCode, `${detailsResult.stdout}\n${detailsResult.stderr}`).toBe(0);
         expect(detailsResult.stdout).toContain("Skills (28)");
-        expect(detailsResult.stdout).toContain("Hooks (3)");
+        expect(detailsResult.stdout).toContain("Hooks (8)");
         expect(listResult.exitCode, `${listResult.stdout}\n${listResult.stderr}`).toBe(0);
 
         const rows = JSON.parse(listResult.stdout) as PluginRow[];
@@ -191,7 +191,7 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
             description: "PRD-driven, gated, traceable agent workflows for Claude Code.",
             version: "1.0.0",
         });
-        expect(Object.values(pluginHooks.hooks ?? {}).flat()).toHaveLength(4);
+        expect(Object.values(pluginHooks.hooks ?? {}).flat()).toHaveLength(9);
         const owned = Object.values(settings.hooks ?? {}).flat()
             .filter((entry) => entry._parax_source === "parax-npm-setup");
         expect(owned).toHaveLength(0);

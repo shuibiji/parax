@@ -14,10 +14,15 @@ import {
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {
+    writeClaudeRecoverySession,
+    type ClaudeRecoverySession,
+} from "../lib/claude-recovery.ts";
+import {
     assertLifecycleIsolation,
     lifecycleEnvironment,
     type LifecycleEnvironment,
 } from "./helpers/lifecycle-isolation.ts";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 // 卸载入口和 Hook 所有权标记
 const ROOT = join(import.meta.dir, "..");
@@ -25,7 +30,7 @@ const BIN = join(ROOT, "bin", "parax-uninstall.ts");
 const HOOK_SOURCE = "parax-npm-setup";
 
 let guardRoot = "";
-let sandbox = "";
+let sandbox = UNINITIALIZED_DIR;
 let home = "";
 let configDir = "";
 let stateRoot = "";
@@ -90,6 +95,32 @@ function symlinkDirectory(source: string, target: string): void {
     mkdirSync(source, {recursive: true});
     mkdirSync(dirname(target), {recursive: true});
     symlinkSync(source, target);
+}
+
+/**
+ * 写入一个隔离的 Claude 恢复会话
+ * @param overrides 待覆盖的恢复字段
+ * @returns 恢复状态文件路径
+ */
+function writeRecoveryState(
+    overrides: Partial<ClaudeRecoverySession> = {},
+): string {
+    const sessionId = overrides.sessionId ?? "88888888-8888-4888-8888-888888888888";
+    writeClaudeRecoverySession({
+        version: 1,
+        sessionId,
+        skill: "review",
+        cwd: sandbox,
+        transcriptPath: join(sandbox, "transcript.jsonl"),
+        permissionMode: "default",
+        status: "failed",
+        failures: 1,
+        lastError: "server_error",
+        updatedAt: new Date().toISOString(),
+        worker: null,
+        ...overrides,
+    }, env);
+    return join(stateRoot, "claude-recovery", "sessions", `${sessionId}.json`);
 }
 
 /**
@@ -271,6 +302,52 @@ describe("parax-uninstall", () => {
         expect(existsSync(paths.runtime)).toBe(false);
         expect(existsSync(paths.claudeOwned)).toBe(false);
         expect(readFileSync(join(paths.state, "sentinel"), "utf8")).toBe("state\n");
+    });
+
+    test("--keep-state removes idle recovery data but preserves other state", () => {
+        const paths = createLayout();
+        const recoveryFile = writeRecoveryState();
+
+        const result = run(["--force", "--keep-state"]);
+
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(existsSync(recoveryFile)).toBe(false);
+        expect(existsSync(join(stateRoot, "claude-recovery"))).toBe(false);
+        expect(readFileSync(join(paths.state, "sentinel"), "utf8")).toBe("state\n");
+    });
+
+    test("malformed recovery state blocks removal before owned files are touched", () => {
+        const paths = createLayout();
+        const sessions = join(stateRoot, "claude-recovery", "sessions");
+        const malformed = join(sessions, "99999999-9999-4999-8999-999999999999.json");
+        mkdirSync(sessions, {recursive: true});
+        writeFileSync(malformed, "{broken\n");
+
+        const result = run(["--force", "--keep-state"]);
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("state is malformed");
+        expect(existsSync(paths.runtime)).toBe(true);
+        expect(readFileSync(malformed, "utf8")).toBe("{broken\n");
+    });
+
+    test("an unverified recovery process is preserved and blocks removal", () => {
+        const paths = createLayout();
+        const recoveryFile = writeRecoveryState({
+            status: "resuming",
+            worker: {
+                pid: process.pid,
+                token: "foreign-worker-token-123456",
+                startedAt: new Date().toISOString(),
+            },
+        });
+
+        const result = run(["--force", "--keep-state"]);
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("unverified process");
+        expect(existsSync(paths.runtime)).toBe(true);
+        expect(existsSync(recoveryFile)).toBe(true);
     });
 
     test("an unknown argument is rejected before anything is touched", () => {

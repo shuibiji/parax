@@ -234,6 +234,7 @@ Default Setup shows the high-impact choices before and after installation. These
 | Branch creation | Ask for the complete name each time |
 | Automatic update checks | On |
 | Automatic upgrades | Off |
+| Claude API recovery | On |
 | Cross-project learnings | Off |
 | Question tuning | Off |
 
@@ -277,6 +278,19 @@ parax routing decline --host claude --scope project
 parax routing reset --host claude --scope project
 parax routing decline --host claude --scope global
 ```
+
+### Claude API recovery
+
+Claude API recovery is available only in Claude Code and is enabled by default for new installations. Custom Setup shows the setting with the other public preferences, and an existing explicit choice is preserved on reruns. Change it at any time without changing a `/parax:*` command:
+
+```bash
+parax config set claude_api_recovery true
+parax config set claude_api_recovery false
+```
+
+Claude Code performs its own API retries first. If an active ParaX turn still ends with `StopFailure` because of `rate_limit`, `overloaded`, or `server_error`, ParaX can start a short-lived worker that resumes the same session with the same working directory and permission mode. It never raises permissions or resumes remote web sessions. A chain of consecutive failures gets no more than three automatic recovery attempts. Permanent errors and unsafe or unknown permission modes are recorded but not resumed.
+
+`Waiting for API response` alone does not start recovery. If Claude hangs without emitting `StopFailure`, this version cannot detect the interruption; resume the session manually. Recovery writes its result to the same Claude transcript, so reopen or resume the session if the original terminal does not refresh. Use `parax recovery status` to inspect local state or `parax recovery cancel <session-id>` to cancel a pending recovery.
 
 ## Upgrade
 

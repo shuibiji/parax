@@ -93,13 +93,17 @@ beforeAll(() => {
         "setup.ts",
         "bin/parax.ts",
         "bin/parax-config.ts",
+        "bin/parax-claude-recovery.ts",
         "bin/parax-artifacts.ts",
         "bin/parax-branch-policy.ts",
         "bin/parax-codex-safety.ts",
         "bin/parax-doctor.ts",
         "bin/parax-routing.ts",
+        "hooks/hooks.json",
         "hosts/claude/hooks/careful-hook.ts",
         "hosts/claude/hooks/freeze-hook.ts",
+        "hosts/claude/hooks/recovery-hook",
+        "hosts/claude/hooks/recovery-hook.ts",
         "hosts/codex/hooks/safety-hook",
         "hosts/codex/hooks/safety-hook.ts",
         "hosts/claude.ts",
@@ -109,6 +113,7 @@ beforeAll(() => {
         "lib/branch-policy.ts",
         "lib/careful-policy.ts",
         "lib/codegraph-setup.ts",
+        "lib/claude-recovery.ts",
         "lib/codex-hooks.ts",
         "lib/codex-plugin.ts",
         "lib/codex-setup.ts",
@@ -135,6 +140,7 @@ beforeAll(() => {
         copyFileSync(join(ROOT, relative), target);
     }
     chmodSync(join(source, "setup"), 0o755);
+    chmodSync(join(source, "hosts", "claude", "hooks", "recovery-hook"), 0o755);
     chmodSync(join(source, "hosts", "codex", "hooks", "safety-hook"), 0o755);
     symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"));
 
@@ -168,6 +174,22 @@ describe("Git source installation", () => {
         expect(rerunResult.exitCode, `${rerunResult.stdout}\n${rerunResult.stderr}`).toBe(0);
         expect(repairResult.exitCode, `${repairResult.stdout}\n${repairResult.stderr}`).toBe(0);
         expect(existsSync(join(env.HOME, ".parax", "runtime", "bin", "parax.ts"))).toBe(true);
+        expect(existsSync(join(
+            env.HOME,
+            ".parax",
+            "runtime",
+            "bin",
+            "parax-claude-recovery.ts",
+        ))).toBe(true);
+        expect(existsSync(join(
+            env.HOME,
+            ".parax",
+            "runtime",
+            "hosts",
+            "claude",
+            "hooks",
+            "recovery-hook",
+        ))).toBe(true);
         expect(existsSync(join(env.HOME, ".parax", "runtime", "PARAX.md"))).toBe(true);
         expect(existsSync(join(env.HOME, ".codex", "parax", "bin", "parax.ts"))).toBe(true);
         expect(existsSync(join(env.HOME, ".codex", "parax", "PARAX.md"))).toBe(true);
@@ -186,6 +208,15 @@ describe("Git source installation", () => {
             "parax-careful",
             "SKILL.md",
         ))).toBe(true);
+        const claudeHooks = readFileSync(join(
+            env.HOME,
+            ".parax",
+            "runtime",
+            "claude-plugin",
+            "hooks",
+            "hooks.json",
+        ), "utf8");
+        expect(claudeHooks.match(/hosts\/claude\/hooks\/recovery-hook/g)).toHaveLength(5);
         const codexHooks = readFileSync(join(env.CODEX_HOME, "hooks.json"), "utf8");
         expect(codexHooks.match(/hosts\/codex\/hooks\/safety-hook/g)).toHaveLength(3);
         expect(existsSync(join(source, ".agents"))).toBe(false);

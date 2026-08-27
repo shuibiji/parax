@@ -76,6 +76,11 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
         values: ["true", "false"],
         interactive: true,
     },
+    claude_api_recovery: {
+        default: "true",
+        values: ["true", "false"],
+        interactive: true,
+    },
     codex_reviews: {
         default: "enabled",
         values: ["enabled", "disabled"],

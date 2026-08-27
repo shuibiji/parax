@@ -1,0 +1,207 @@
+/**
+ * @fileoverview 验证 Claude 恢复功能的公开配置和安装生命周期接线
+ */
+
+import {describe, expect, test} from "bun:test";
+import {
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+
+import {
+    resolveGet,
+    resolveInteractiveConfigSpecs,
+    validateSet,
+} from "../bin/parax-config.ts";
+
+const ROOT = join(import.meta.dir, "..");
+
+/**
+ * 读取仓库文件
+ * @param path 仓库相对路径
+ * @returns 文件正文
+ */
+function source(path: string): string {
+    return readFileSync(join(ROOT, path), "utf8");
+}
+
+describe("Claude recovery public configuration", () => {
+    test("defaults to on and remains visible in Custom Setup", () => {
+        expect(resolveGet({}, "claude_api_recovery")).toBe("true");
+        expect(validateSet("claude_api_recovery", "true")).toBeNull();
+        expect(validateSet("claude_api_recovery", "false")).toBeNull();
+        expect(validateSet("claude_api_recovery", "yes")).toContain("allowed: true | false");
+
+        const spec = resolveInteractiveConfigSpecs({})
+            .find(({key}) => key === "claude_api_recovery");
+        expect(spec).toMatchObject({
+            key: "claude_api_recovery",
+            current: "true",
+            defaultValue: "true",
+            source: "default",
+            values: ["true", "false"],
+        });
+    });
+
+    test("Default Setup shows the resolved recovery setting without forcing it", () => {
+        const setup = source("setup.ts");
+        expect(setup).toContain('["claude_api_recovery", "config.label.claude_api_recovery"]');
+        expect(setup).not.toContain("setConfigValue(\"claude_api_recovery\"");
+    });
+
+    test("both UI languages explain the setting and its values", () => {
+        const english = source("locales/en.json");
+        const chinese = source("locales/zh-CN.json");
+        expect(english).toContain('"config.label.claude_api_recovery"');
+        expect(english).toContain("API failure recovery");
+        expect(chinese).toContain('"config.label.claude_api_recovery"');
+        expect(chinese).toContain("API 中断自动恢复");
+    });
+});
+
+describe("Claude recovery lifecycle ownership", () => {
+    test("the public CLI exposes status and cancellation without changing Skill invocation", () => {
+        const cli = source("bin/parax.ts");
+        expect(cli).toContain('recovery: join(ROOT, "bin", "parax-claude-recovery.ts")');
+        expect(cli).toContain("parax <setup|config|routing|artifacts|branch|doctor|upgrade|uninstall|recovery>");
+        expect(cli).toContain("recovery status");
+        expect(cli).toContain("recovery cancel <session-id>");
+    });
+
+    test("the public status command runs with an isolated empty state root", () => {
+        const home = mkdtempSync(join(tmpdir(), "parax-recovery-cli-"));
+        try {
+            const result = Bun.spawnSync([
+                process.execPath,
+                join(ROOT, "bin", "parax.ts"),
+                "recovery",
+                "status",
+            ], {
+                cwd: ROOT,
+                env: {
+                    ...process.env,
+                    HOME: home,
+                    CLAUDE_CONFIG_DIR: join(home, ".claude"),
+                    CODEX_HOME: join(home, ".codex"),
+                    PARAX_STATE_ROOT: join(home, ".parax"),
+                },
+                stdin: "ignore",
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(JSON.parse(result.stdout.toString())).toEqual({
+                sessions: 0,
+                waiting: 0,
+                resuming: 0,
+                stale: 0,
+                malformed: 0,
+                records: [],
+            });
+
+            const invalid = Bun.spawnSync([
+                process.execPath,
+                join(ROOT, "bin", "parax.ts"),
+                "recovery",
+                "cancel",
+                "../outside",
+            ], {
+                cwd: ROOT,
+                env: {
+                    ...process.env,
+                    HOME: home,
+                    CLAUDE_CONFIG_DIR: join(home, ".claude"),
+                    CODEX_HOME: join(home, ".codex"),
+                    PARAX_STATE_ROOT: join(home, ".parax"),
+                },
+                stdin: "ignore",
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(invalid.exitCode).toBe(1);
+            expect(JSON.parse(invalid.stdout.toString())).toEqual({
+                cancelled: false,
+                reason: "invalid session id",
+            });
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
+    });
+
+    test("Setup refresh stops owned workers before replacing the Claude runtime", () => {
+        const setup = source("setup.ts");
+        const start = setup.indexOf("function installClaude(");
+        const end = setup.indexOf("\n}", start);
+        const block = setup.slice(start, end);
+        expect(block).toContain("stopAllClaudeRecoveryWorkers");
+        expect(block.indexOf("stopAllClaudeRecoveryWorkers"))
+            .toBeLessThan(block.indexOf("copyHostRuntimeAssets"));
+    });
+
+    test("Doctor checks recovery workers and plugin Hook registration", () => {
+        const doctor = source("bin/parax-doctor.ts");
+        expect(doctor).toContain("inspectClaudeRecovery");
+        expect(doctor).toContain("Claude API recovery state");
+        expect(doctor).toContain("inspectClaudeHooks(state)");
+    });
+
+    test("Doctor reports malformed recovery state without changing it", () => {
+        const home = mkdtempSync(join(tmpdir(), "parax-recovery-doctor-"));
+        const stateRoot = join(home, ".parax");
+        const sessions = join(stateRoot, "claude-recovery", "sessions");
+        const malformed = join(sessions, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.json");
+        try {
+            mkdirSync(sessions, {recursive: true});
+            writeFileSync(malformed, "{broken\n");
+            const result = Bun.spawnSync([
+                process.execPath,
+                join(ROOT, "bin", "parax.ts"),
+                "doctor",
+            ], {
+                cwd: ROOT,
+                env: {
+                    ...process.env,
+                    HOME: home,
+                    CLAUDE_CONFIG_DIR: join(home, ".claude"),
+                    CODEX_HOME: join(home, ".codex"),
+                    PARAX_STATE_ROOT: stateRoot,
+                },
+                stdin: "ignore",
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            const output = `${result.stdout.toString()}\n${result.stderr.toString()}`;
+            expect(result.exitCode).toBe(1);
+            expect(output).toContain("Claude API recovery state");
+            expect(output).toContain("1 malformed");
+            expect(readFileSync(malformed, "utf8")).toBe("{broken\n");
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
+    });
+
+    test("Uninstall stops only verified recovery workers before state removal", () => {
+        const uninstall = source("bin/parax-uninstall.ts");
+        expect(uninstall).toContain("inspectClaudeRecovery");
+        expect(uninstall).toContain("stopAllClaudeRecoveryWorkers");
+        expect(uninstall).toContain('uiText("uninstall.recoveryFailed"');
+        expect(uninstall.indexOf("stopAllClaudeRecoveryWorkers"))
+            .toBeLessThan(uninstall.indexOf("rmSync(target"));
+    });
+
+    test("the bilingual README states scope default and hard-hang boundary", () => {
+        const english = source("README.md");
+        const chinese = source("README.zh-CN.md");
+        expect(english).toContain("Claude API recovery");
+        expect(english).toContain("enabled by default");
+        expect(english).toContain("StopFailure");
+        expect(chinese).toContain("Claude API 中断恢复");
+        expect(chinese).toContain("新安装默认开启");
+        expect(chinese).toContain("StopFailure");
+    });
+});

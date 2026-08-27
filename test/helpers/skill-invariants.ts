@@ -80,6 +80,7 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
     // 直接供 CLI 使用的基础命令
     const INFRA_BINS = new Set([
         "parax-config",
+        "parax-claude-recovery",
         "parax-doctor",
         "parax-platform-detect",
         "parax-uninstall",

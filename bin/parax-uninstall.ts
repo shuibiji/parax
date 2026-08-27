@@ -25,6 +25,11 @@ import {
 } from "../lib/browser-state.ts";
 import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {
+    inspectClaudeRecovery,
+    recoveryPaths,
+    stopAllClaudeRecoveryWorkers,
+} from "../lib/claude-recovery.ts";
+import {
     isProcessAlive as isDesignProcessAlive,
     readDesignDaemonState,
     verifyDesignDaemonIdentity,
@@ -533,6 +538,8 @@ function collectTargets(): string[] {
     if (!KEEP_STATE && existsSync(STATE_DIR)) {
         assertSafeStateRoot();
         targets.push(STATE_DIR);
+    } else if (KEEP_STATE && existsSync(recoveryPaths().root)) {
+        targets.push(recoveryPaths().root);
     }
     return [...new Set(targets)];
 }
@@ -553,6 +560,7 @@ async function main(): Promise<void> {
     }
 
     const daemons = collectDaemons();
+    const recovery = inspectClaudeRecovery();
     const legacyCodexOwned = isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME);
     const targets = collectTargets();
     let codexHooksPath = join(CODEX_HOME, "hooks.json");
@@ -589,6 +597,11 @@ async function main(): Promise<void> {
             count: String(hookCount),
         }));
     }
+    if (existsSync(recoveryPaths().root)) {
+        preview.push(uiText("uninstall.claudeRecovery", {
+            sessions: String(recovery.sessions),
+        }));
+    }
     const interactive = !FORCE && Boolean(process.stdin.isTTY && process.stdout.isTTY);
     if (interactive) {
         intro(uiText("uninstall.title"));
@@ -617,6 +630,39 @@ async function main(): Promise<void> {
                 return;
             }
         }
+    }
+
+    const currentRecovery = inspectClaudeRecovery();
+    if (currentRecovery.stale > 0 || currentRecovery.malformed > 0) {
+        console.error(uiText("uninstall.recoveryUnsafe", {
+            stale: String(currentRecovery.stale),
+            malformed: String(currentRecovery.malformed),
+        }));
+        process.exitCode = 1;
+        return;
+    }
+    const recoveryStop = stopAllClaudeRecoveryWorkers();
+    const remainingRecovery = inspectClaudeRecovery();
+    if (
+        recoveryStop.refused > 0
+        || recoveryStop.stale > 0
+        || remainingRecovery.waiting > 0
+        || remainingRecovery.resuming > 0
+        || remainingRecovery.stale > 0
+        || remainingRecovery.malformed > 0
+    ) {
+        console.error(uiText("uninstall.recoveryFailed", {
+            refused: String(recoveryStop.refused),
+            unsafe: String(
+                recoveryStop.stale
+                + remainingRecovery.waiting
+                + remainingRecovery.resuming
+                + remainingRecovery.stale
+                + remainingRecovery.malformed,
+            ),
+        }));
+        process.exitCode = 1;
+        return;
     }
 
     const daemonFailures = await stopDaemons(daemons);

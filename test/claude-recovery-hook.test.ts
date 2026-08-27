@@ -1,0 +1,650 @@
+/**
+ * @fileoverview 验证 Claude 全局恢复 Hook 的正常、异常和并发场景
+ */
+
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {spawnSync} from "node:child_process";
+
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+import {
+    readClaudeRecoverySession,
+    recoveryPaths,
+    writeClaudeRecoverySession,
+    type ClaudeRecoverySession,
+} from "../lib/claude-recovery.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const HOOK = join(ROOT, "hosts", "claude", "hooks", "recovery-hook");
+const HOOKS_CONFIG = join(ROOT, "hooks", "hooks.json");
+const SESSION_ID = "22222222-2222-4222-8222-222222222222";
+
+let home = "";
+let project = UNINITIALIZED_DIR;
+let transcript = "";
+let fakeBin = "";
+let callLog = "";
+let env: NodeJS.ProcessEnv;
+
+/**
+ * 等待条件成立并保留明确超时
+ * @param predicate 完成条件
+ * @param label 等待内容
+ */
+async function waitFor(predicate: () => boolean, label: string): Promise<void> {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+        if (predicate()) {
+            return;
+        }
+        await Bun.sleep(25);
+    }
+    throw new Error(`Timed out waiting for ${label}`);
+}
+
+/**
+ * 写入恢复功能开关
+ * @param enabled 是否开启
+ */
+function writeConfig(enabled: boolean): void {
+    mkdirSync(join(home, ".parax"), {recursive: true});
+    writeFileSync(
+        join(home, ".parax", "config.json"),
+        `${JSON.stringify({claude_api_recovery: String(enabled)}, null, 2)}\n`,
+    );
+}
+
+/**
+ * 构造一个 Hook 公共输入
+ * @param overrides 待覆盖字段
+ * @returns Hook 输入
+ */
+function payload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        session_id: SESSION_ID,
+        transcript_path: transcript,
+        cwd: project,
+        permission_mode: "default",
+        ...overrides,
+    };
+}
+
+/**
+ * 执行恢复 Hook
+ * @param input Hook 输入或原始文本
+ * @param overrides 环境覆盖
+ * @returns 进程结果
+ */
+function runHook(
+    input: unknown,
+    overrides: NodeJS.ProcessEnv = {},
+): {status: number | null; stdout: string; stderr: string} {
+    const result = spawnSync(HOOK, [], {
+        input: typeof input === "string" ? input : JSON.stringify(input),
+        encoding: "utf8",
+        timeout: 5000,
+        env: {...env, ...overrides},
+    });
+    return {
+        status: result.status,
+        stdout: result.stdout ?? "",
+        stderr: result.stderr ?? "",
+    };
+}
+
+/**
+ * 登记一个正在执行的 ParaX Skill
+ * @param sessionId Claude 会话编号
+ * @param permissionMode Claude 权限模式
+ */
+function arm(sessionId = SESSION_ID, permissionMode = "default"): void {
+    const result = runHook(payload({
+        session_id: sessionId,
+        permission_mode: permissionMode,
+        hook_event_name: "UserPromptExpansion",
+        expansion_type: "slash_command",
+        command_name: "parax:implement",
+        command_args: "",
+        command_source: "plugin",
+        prompt: "/parax:implement",
+    }));
+    expect(result.status, result.stderr).toBe(0);
+}
+
+/**
+ * 读取假的 Claude 调用记录
+ * @returns 调用记录
+ */
+function calls(): Array<Record<string, unknown>> {
+    if (!existsSync(callLog)) {
+        return [];
+    }
+    return readFileSync(callLog, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+/**
+ * 返回当前状态并要求其存在
+ * @param sessionId Claude 会话编号
+ * @returns 恢复状态
+ */
+function state(sessionId = SESSION_ID): ClaudeRecoverySession {
+    const value = readClaudeRecoverySession(sessionId, env);
+    expect(value).not.toBeNull();
+    return value!;
+}
+
+/**
+ * 判断测试子进程是否仍然存活
+ * @param pid 进程编号
+ * @returns 进程是否存活
+ */
+function processAlive(pid: number): boolean {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "parax-claude-recovery-hook-"));
+    project = join(home, "project");
+    transcript = join(home, "transcript.jsonl");
+    fakeBin = join(home, "bin");
+    callLog = join(home, "claude-calls.jsonl");
+    mkdirSync(project, {recursive: true});
+    mkdirSync(fakeBin, {recursive: true});
+    writeFileSync(transcript, "");
+    const fakeClaude = join(fakeBin, "claude");
+    writeFileSync(fakeClaude, `#!/usr/bin/env bun
+import {appendFileSync, readFileSync} from "node:fs";
+const delay = Number(process.env.PARAX_FAKE_CLAUDE_DELAY_MS ?? "0");
+if (process.env.PARAX_FAKE_CLAUDE_IGNORE_TERM === "true") {
+    process.on("SIGTERM", () => {});
+}
+appendFileSync(process.env.PARAX_FAKE_CLAUDE_LOG!, JSON.stringify({
+    pid: process.pid,
+    argv: process.argv.slice(2),
+    cwd: process.cwd(),
+    permissionMode: process.env.PARAX_RECOVERY_PERMISSION_MODE ?? null,
+    workerToken: process.env.PARAX_RECOVERY_WORKER_TOKEN ?? null,
+    claudeCode: process.env.CLAUDECODE ?? null,
+}) + "\\n");
+const callCount = readFileSync(process.env.PARAX_FAKE_CLAUDE_LOG!, "utf8")
+    .split("\\n")
+    .filter(Boolean)
+    .length;
+if (process.env.PARAX_FAKE_CLAUDE_REFAIL === "true" && callCount === 1) {
+    Bun.spawnSync([process.env.PARAX_FAKE_RECOVERY_HOOK!], {
+        stdin: Buffer.from(process.env.PARAX_FAKE_FAILURE_PAYLOAD!),
+        stdout: "ignore",
+        stderr: "ignore",
+        env: process.env,
+    });
+    process.exit(1);
+}
+if (delay > 0) {
+    await Bun.sleep(delay);
+}
+process.exit(Number(process.env.PARAX_FAKE_CLAUDE_EXIT ?? "0"));
+`);
+    chmodSync(fakeClaude, 0o755);
+    env = {
+        ...process.env,
+        HOME: home,
+        PARAX_STATE_ROOT: join(home, ".parax"),
+        PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+        PARAX_FAKE_CLAUDE_LOG: callLog,
+        PARAX_CLAUDE_RECOVERY_DELAYS_MS: "0,0,0",
+    };
+    writeConfig(true);
+});
+
+afterEach(() => {
+    rmSync(home, {recursive: true, force: true});
+});
+
+describe("Claude recovery Hook wiring", () => {
+    test("registers one global handler for every recovery lifecycle event", () => {
+        const config = JSON.parse(readFileSync(HOOKS_CONFIG, "utf8")) as {
+            hooks: Record<string, Array<{hooks: Array<{command: string; timeout?: number}>}>>;
+        };
+        for (const event of [
+            "UserPromptExpansion",
+            "UserPromptSubmit",
+            "Stop",
+            "StopFailure",
+            "SessionEnd",
+        ]) {
+            const commands = config.hooks[event]?.flatMap((entry) => entry.hooks.map((hook) => hook.command));
+            expect(commands, event).toEqual([
+                '"${PARAX_ROOT}"/hosts/claude/hooks/recovery-hook',
+            ]);
+        }
+    });
+
+    test("fails open on empty malformed and unrelated inputs", () => {
+        for (const input of ["", "not-json", JSON.stringify({hook_event_name: "PostToolUse"})]) {
+            const result = runHook(input);
+            expect(result.status, result.stderr).toBe(0);
+            expect(result.stdout).toBe("");
+        }
+    });
+});
+
+describe("Claude recovery Skill lifetime", () => {
+    test("arms only plugin-owned parax commands when the setting is enabled", () => {
+        arm();
+        expect(state()).toMatchObject({skill: "implement", status: "active", failures: 0});
+
+        const foreign = "33333333-3333-4333-8333-333333333333";
+        runHook(payload({
+            session_id: foreign,
+            hook_event_name: "UserPromptExpansion",
+            expansion_type: "slash_command",
+            command_name: "other:implement",
+            command_source: "plugin",
+            prompt: "/other:implement",
+        }));
+        expect(readClaudeRecoverySession(foreign, env)).toBeNull();
+    });
+
+    test("defaults on without a config and fails closed for malformed config", () => {
+        rmSync(join(home, ".parax", "config.json"), {force: true});
+        arm();
+        expect(state()).toMatchObject({status: "active", failures: 0});
+        runHook(payload({
+            hook_event_name: "Stop",
+            last_assistant_message: "**DONE**",
+        }));
+
+        writeFileSync(join(home, ".parax", "config.json"), "{broken\n");
+        arm();
+        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+    });
+
+    test("does not write session state while recovery is disabled", () => {
+        writeConfig(false);
+        arm();
+        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+    });
+
+    test("clears completed and unclassified normal stops", () => {
+        for (const message of ["**DONE**\nAll requested work passed.", "Ordinary response without a workflow status"] ) {
+            arm();
+            runHook(payload({hook_event_name: "Stop", last_assistant_message: message}));
+            expect(readClaudeRecoverySession(SESSION_ID, env), message).toBeNull();
+        }
+    });
+
+    test("keeps blocked workflows paused and rearms them on the next prompt", () => {
+        for (const message of [
+            "**NEEDS_CONTEXT**\nWaiting for the repository URL.",
+            "An earlier attempt ended with **DONE**.\n**NEEDS_CONTEXT**\nWaiting for approval.",
+        ]) {
+            arm();
+            runHook(payload({
+                hook_event_name: "Stop",
+                last_assistant_message: message,
+            }));
+            expect(state().status, message).toBe("awaiting-user");
+        }
+
+        const result = runHook(payload({
+            hook_event_name: "UserPromptSubmit",
+            prompt: "Use the existing origin remote.",
+        }));
+        expect(result.stdout).toBe("");
+        expect(state().status).toBe("active");
+    });
+
+    test("session end clears idle state without touching unrelated sessions", () => {
+        arm();
+        const other = "44444444-4444-4444-8444-444444444444";
+        arm(other);
+        runHook(payload({hook_event_name: "SessionEnd"}));
+        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+        expect(readClaudeRecoverySession(other, env)).not.toBeNull();
+    });
+
+    test("a new user prompt cancels a worker that is still waiting", async () => {
+        arm();
+        runHook(
+            payload({hook_event_name: "StopFailure", error: "server_error"}),
+            {PARAX_CLAUDE_RECOVERY_DELAYS_MS: "2000,2000,2000"},
+        );
+        await waitFor(
+            () => state().status === "waiting" && state().worker !== null,
+            "waiting recovery worker",
+        );
+
+        const result = runHook(payload({
+            hook_event_name: "UserPromptSubmit",
+            prompt: "I will continue this session myself.",
+        }));
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toBe("");
+        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+        expect(calls()).toEqual([]);
+    });
+
+    test("a new ParaX command cancels a waiting worker and arms the new Skill", async () => {
+        arm();
+        runHook(
+            payload({hook_event_name: "StopFailure", error: "server_error"}),
+            {PARAX_CLAUDE_RECOVERY_DELAYS_MS: "2000,2000,2000"},
+        );
+        await waitFor(
+            () => state().status === "waiting" && state().worker !== null,
+            "waiting recovery worker",
+        );
+
+        const result = runHook(payload({
+            hook_event_name: "UserPromptExpansion",
+            expansion_type: "slash_command",
+            command_name: "parax:review",
+            command_args: "",
+            command_source: "plugin",
+            prompt: "/parax:review",
+        }));
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toBe("");
+        expect(state()).toMatchObject({
+            skill: "review",
+            status: "active",
+            failures: 0,
+            worker: null,
+        });
+        expect(calls()).toEqual([]);
+    });
+
+    test("new user prompts and ParaX commands are blocked while recovered Claude is running", async () => {
+        arm();
+        runHook(
+            payload({hook_event_name: "StopFailure", error: "server_error"}),
+            {PARAX_FAKE_CLAUDE_DELAY_MS: "800"},
+        );
+        await waitFor(
+            () => calls().length === 1 && state().status === "resuming",
+            "active recovered Claude process",
+        );
+
+        const submitted = runHook(payload({
+            hook_event_name: "UserPromptSubmit",
+            prompt: "Start another turn.",
+        }));
+        const submitOutput = JSON.parse(submitted.stdout) as {
+            decision?: string;
+            reason?: string;
+        };
+        expect(submitOutput.decision).toBe("block");
+        expect(submitOutput.reason).toContain("recovering this Claude session");
+
+        const expanded = runHook(payload({
+            hook_event_name: "UserPromptExpansion",
+            expansion_type: "slash_command",
+            command_name: "parax:review",
+            command_args: "",
+            command_source: "plugin",
+            prompt: "/parax:review",
+        }));
+        const expansionOutput = JSON.parse(expanded.stdout) as {decision?: string};
+        expect(expansionOutput.decision).toBe("block");
+        expect(state()).toMatchObject({skill: "implement", status: "resuming"});
+        await waitFor(() => state().status === "resumed", "completed recovery worker");
+    });
+    test("turning recovery off while waiting prevents the resume call", async () => {
+        arm();
+        runHook(
+            payload({hook_event_name: "StopFailure", error: "server_error"}),
+            {PARAX_CLAUDE_RECOVERY_DELAYS_MS: "2000,2000,2000"},
+        );
+        await waitFor(
+            () => state().status === "waiting" && state().worker !== null,
+            "waiting recovery worker",
+        );
+
+        writeConfig(false);
+        await Bun.sleep(500);
+        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+        await Bun.sleep(2_100);
+        expect(calls()).toEqual([]);
+    });
+
+    test("turning recovery off stops recovered Claude before allowing a prompt", async () => {
+        arm();
+        runHook(
+            payload({hook_event_name: "StopFailure", error: "server_error"}),
+            {PARAX_FAKE_CLAUDE_DELAY_MS: "10000"},
+        );
+        await waitFor(
+            () => calls().length === 1 && state().status === "resuming",
+            "active recovered Claude process",
+        );
+        const pid = calls()[0]!.pid as number;
+        writeConfig(false);
+
+        const result = runHook(payload({
+            hook_event_name: "UserPromptSubmit",
+            prompt: "Continue after disabling recovery.",
+        }));
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toBe("");
+        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+        expect(processAlive(pid)).toBe(false);
+    });
+});
+
+describe("Claude recovery failure handling", () => {
+    test("resumes each explicitly retryable failure with the original session and permission mode", async () => {
+        for (const [index, error] of ["rate_limit", "overloaded", "server_error"].entries()) {
+            const sessionId = `55555555-5555-4555-8555-55555555555${index}`;
+            arm(sessionId, "acceptEdits");
+            const result = runHook(payload({
+                session_id: sessionId,
+                permission_mode: "acceptEdits",
+                hook_event_name: "StopFailure",
+                error,
+                error_details: "temporary provider failure",
+                last_assistant_message: "API Error",
+            }));
+            expect(result.status, result.stderr).toBe(0);
+        }
+        await waitFor(() => calls().length === 3, "three recovery calls");
+
+        for (const [index, call] of calls().entries()) {
+            const argv = call.argv as string[];
+            expect(argv).toContain("--resume");
+            expect(argv[argv.indexOf("--resume") + 1]).toBe(
+                `55555555-5555-4555-8555-55555555555${index}`,
+            );
+            expect(argv).toContain("--permission-mode");
+            expect(argv[argv.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
+            expect(argv).toContain("--print");
+            expect(argv).toContain("--output-format");
+            expect(call.cwd).toBe(project);
+            expect(call.claudeCode).toBeNull();
+            expect(typeof call.workerToken).toBe("string");
+        }
+    });
+
+    test("blocks user takeover while another Hook owns the launch lock", () => {
+        arm();
+        const paths = recoveryPaths(env, SESSION_ID);
+        mkdirSync(paths.workersDir, {recursive: true});
+        writeFileSync(paths.lockFile!, JSON.stringify({
+            pid: process.pid,
+            token: "active-launch-lock-token-123456",
+        }));
+
+        runHook(payload({hook_event_name: "StopFailure", error: "server_error"}));
+        expect(state()).toMatchObject({status: "waiting", worker: null});
+        const takeover = runHook(payload({
+            hook_event_name: "UserPromptSubmit",
+            prompt: "Continue manually.",
+        }));
+        const output = JSON.parse(takeover.stdout) as {decision?: string; reason?: string};
+        expect(output.decision).toBe("block");
+        expect(output.reason).toContain("could not safely stop");
+        expect(calls()).toEqual([]);
+    });
+
+    test("records worker launch failure and releases its launch lock", () => {
+        arm();
+        rmSync(project, {recursive: true, force: true});
+
+        const result = runHook(payload({
+            hook_event_name: "StopFailure",
+            error: "server_error",
+        }));
+
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe("");
+        expect(state()).toMatchObject({
+            status: "failed",
+            lastError: "worker_start_failed",
+            worker: null,
+        });
+        expect(existsSync(recoveryPaths(env, SESSION_ID).lockFile!)).toBe(false);
+        expect(calls()).toEqual([]);
+    });
+
+    test("terminates a timed-out resumed Claude before clearing worker ownership", async () => {
+        arm();
+        runHook(
+            payload({hook_event_name: "StopFailure", error: "server_error"}),
+            {
+                PARAX_FAKE_CLAUDE_DELAY_MS: "10000",
+                PARAX_FAKE_CLAUDE_IGNORE_TERM: "true",
+                PARAX_CLAUDE_RECOVERY_RUN_TIMEOUT_MS: "50",
+            },
+        );
+        await waitFor(() => calls().length === 1, "timed recovery call");
+        const pid = calls()[0]!.pid as number;
+        await waitFor(
+            () => state().status === "failed" && state().worker === null,
+            "timed-out recovery cleanup",
+        );
+        expect(processAlive(pid)).toBe(false);
+    });
+
+    test("ignores a delayed duplicate failure after successful recovery", async () => {
+        arm();
+        const failure = payload({hook_event_name: "StopFailure", error: "server_error"});
+        runHook(failure);
+        await waitFor(() => state().status === "resumed", "successful recovery");
+        expect(calls()).toHaveLength(1);
+
+        runHook(failure);
+        await Bun.sleep(100);
+
+        expect(calls()).toHaveLength(1);
+        expect(state()).toMatchObject({status: "resumed", failures: 1, worker: null});
+    });
+
+    test("records but never resumes permanent or unknown failures", async () => {
+        const errors = [
+            "authentication_failed",
+            "oauth_org_not_allowed",
+            "billing_error",
+            "invalid_request",
+            "model_not_found",
+            "max_output_tokens",
+            "unknown",
+        ];
+        for (const [index, error] of errors.entries()) {
+            const sessionId = `66666666-6666-4666-8666-66666666666${index}`;
+            arm(sessionId);
+            runHook(payload({
+                session_id: sessionId,
+                hook_event_name: "StopFailure",
+                error,
+            }));
+            expect(state(sessionId)).toMatchObject({status: "failed", lastError: error});
+        }
+        await Bun.sleep(100);
+        expect(calls()).toEqual([]);
+    });
+
+    test("skips unsafe permission modes remote sessions and missing active state", async () => {
+        for (const mode of ["plan", "bypassPermissions"]) {
+            const sessionId = mode === "plan"
+                ? "77777777-7777-4777-8777-777777777771"
+                : "77777777-7777-4777-8777-777777777772";
+            arm(sessionId, mode);
+            runHook(payload({
+                session_id: sessionId,
+                permission_mode: mode,
+                hook_event_name: "StopFailure",
+                error: "server_error",
+            }));
+            expect(state(sessionId).status).toBe("failed");
+        }
+
+        const remote = "77777777-7777-4777-8777-777777777773";
+        arm(remote);
+        runHook(payload({
+            session_id: remote,
+            hook_event_name: "StopFailure",
+            error: "server_error",
+        }), {CLAUDE_CODE_REMOTE: "true"});
+        expect(state(remote).status).toBe("failed");
+
+        runHook(payload({
+            session_id: "77777777-7777-4777-8777-777777777774",
+            hook_event_name: "StopFailure",
+            error: "server_error",
+        }));
+        await Bun.sleep(100);
+        expect(calls()).toEqual([]);
+    });
+
+    test("allows only one worker for duplicate StopFailure events", async () => {
+        arm();
+        const failure = payload({hook_event_name: "StopFailure", error: "server_error"});
+        runHook(failure, {PARAX_FAKE_CLAUDE_DELAY_MS: "400"});
+        runHook(failure, {PARAX_FAKE_CLAUDE_DELAY_MS: "400"});
+
+        await waitFor(() => calls().length >= 1, "first recovery call");
+        await Bun.sleep(600);
+        expect(calls()).toHaveLength(1);
+    });
+
+    test("reuses the owned worker when the recovered turn fails again", async () => {
+        arm();
+        const failure = payload({hook_event_name: "StopFailure", error: "server_error"});
+        runHook(failure, {
+            PARAX_FAKE_CLAUDE_REFAIL: "true",
+            PARAX_FAKE_RECOVERY_HOOK: HOOK,
+            PARAX_FAKE_FAILURE_PAYLOAD: JSON.stringify(failure),
+        });
+
+        await waitFor(() => calls().length === 2, "second recovery attempt");
+        await waitFor(() => state().status === "resumed", "recovered retry chain");
+        expect(state()).toMatchObject({failures: 2, lastError: "server_error", worker: null});
+    });
+
+    test("stops scheduling after three failed recovery catches", async () => {
+        arm();
+        writeClaudeRecoverySession({...state(), failures: 3, status: "failed"}, env);
+        runHook(payload({hook_event_name: "StopFailure", error: "server_error"}));
+        await Bun.sleep(100);
+        expect(calls()).toEqual([]);
+        expect(state()).toMatchObject({status: "failed", failures: 3});
+    });
+});

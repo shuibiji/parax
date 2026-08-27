@@ -3,6 +3,7 @@
  */
 
 import {afterEach, describe, expect, test} from "bun:test";
+import {spawn} from "node:child_process";
 import {
     chmodSync,
     existsSync,
@@ -16,6 +17,11 @@ import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {chromium} from "playwright";
 
+import {
+    CLAUDE_RECOVERY_WORKER_MARKER,
+    readClaudeRecoverySession,
+    writeClaudeRecoverySession,
+} from "../lib/claude-recovery.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -210,6 +216,92 @@ describe("non-interactive Setup profiles", () => {
         expect(existsSync(join(fx.home,".claude","skills","parax"))).toBe(false);
     });
 
+    test("stops an owned recovery worker before replacing the Claude runtime", async () => {
+        const fx = fixture();
+        const stateRoot = join(fx.home, ".parax");
+        const sessionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        const token = "setup-owned-worker-token-123456";
+        const childEnv = {
+            ...process.env,
+            ...lifecycleEnvironment(fx.sandbox, {
+                HOME: fx.home,
+                CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
+                PARAX_STATE_ROOT: stateRoot,
+                PARAX_BROWSER_EXECUTABLE_PATH: "/missing/parax-custom-browser",
+                PATH: fx.path,
+            }),
+        };
+        const worker = spawn(
+            process.execPath,
+            [
+                "-e",
+                "setInterval(() => {}, 1000);",
+                CLAUDE_RECOVERY_WORKER_MARKER,
+                sessionId,
+                token,
+            ],
+            {cwd: ROOT, detached: true, stdio: "ignore"},
+        );
+        worker.unref();
+        const stopped = new Promise<boolean>((resolveStopped) => {
+            worker.once("exit", () => resolveStopped(true));
+        });
+        try {
+            writeClaudeRecoverySession({
+                version: 1,
+                sessionId,
+                skill: "review",
+                cwd: ROOT,
+                transcriptPath: join(fx.sandbox, "transcript.jsonl"),
+                permissionMode: "default",
+                status: "waiting",
+                failures: 1,
+                lastError: "server_error",
+                updatedAt: new Date().toISOString(),
+                worker: {
+                    pid: worker.pid!,
+                    token,
+                    startedAt: new Date().toISOString(),
+                },
+            }, childEnv);
+            const setup = Bun.spawnSync([
+                process.execPath,
+                SETUP,
+                "--host",
+                "claude",
+                "--custom",
+                "--with",
+                "none",
+                "--quiet",
+            ], {
+                cwd: ROOT,
+                env: childEnv,
+                stdin: "ignore",
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            const exited = await Promise.race([
+                stopped,
+                Bun.sleep(3_000).then(() => false),
+            ]);
+            expect(setup.exitCode, `${setup.stdout}\n${setup.stderr}`).toBe(0);
+            expect(exited).toBe(true);
+            expect(readClaudeRecoverySession(sessionId, childEnv)).toBeNull();
+        } finally {
+            if (worker.exitCode === null && worker.pid) {
+                try {
+                    if (process.platform === "win32") {
+                        worker.kill("SIGKILL");
+                    } else {
+                        process.kill(-worker.pid, "SIGKILL");
+                    }
+                } catch {
+                    worker.kill("SIGKILL");
+                }
+            }
+        }
+    });
+
     test("preserves explicit Config values during Default installation", () => {
         const fx = fixture();
         const configDir = join(fx.home, ".parax");
@@ -218,6 +310,7 @@ describe("non-interactive Setup profiles", () => {
         writeFileSync(configPath, JSON.stringify({
             artifact_scope_default: "shared",
             branch_naming_default: "smart",
+            claude_api_recovery: "false",
             question_tuning: "true",
         }));
         const child = Bun.spawnSync([
@@ -247,12 +340,14 @@ describe("non-interactive Setup profiles", () => {
         expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
             artifact_scope_default: "shared",
             branch_naming_default: "smart",
+            claude_api_recovery: "false",
             question_tuning: "true",
         });
         expect(child.stdout.toString()).toContain(
             "Collaboration artifacts (TODOS.md, CLAUDE.md, design files): Shared with the project",
         );
         expect(child.stdout.toString()).toContain("Branch creation: Smart suggestions");
+        expect(child.stdout.toString()).toContain("Claude API failure recovery: Off");
         expect(child.stdout.toString()).toContain("Question tuning: On");
     });
 });
