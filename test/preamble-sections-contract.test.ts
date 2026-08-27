@@ -326,7 +326,7 @@ describe("Context Health never mutates Git while summarizing progress", () => {
     });
 });
 
-// 校准锚让定性规则可执行
+// 校准锚明确定性规则的执行边界
 describe("calibration anchors make qualitative rules actionable", () => {
     test("defines concrete examples of genuinely unrelated work", () => {
         /*
