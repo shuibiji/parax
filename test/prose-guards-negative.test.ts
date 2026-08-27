@@ -1,27 +1,5 @@
 /**
- * @fileoverview 反面样例：证明 2026-08-01/02 那批散文守卫真的会咬，而非只让当前仓库过绿。
- *
- * ## 为什么单独立一份
- *
- * 那批守卫（损坏诊断、字段清单、压制判据、内容基准）都是**对散文断言**的。我当时用
- * 一次性脚本验过它们会咬——改坏源文件、重建、看红、改回去。**但那个过程没留下来**：
- * 明天谁把判据改松了，没有任何东西会再检查一遍。
- *
- * 上游 `test/carve-guards-negative.test.ts:1-11` 把这件事说得最清楚：
- *
- * > Proves the guards actually BITE. … Without this, a logic bug in
- * > checkOrdering/checkCompleteness would pass silently and protect nothing —
- * > the exact silent-pass failure class this whole effort exists to kill.
- *
- * ## 形状照 parax 已有那四份，不另造
- *
- * `test/carve-section-ordering-negative.test.ts` 等四份的做法是：**把被检查的东西
- * 做成可注入的**，指向临时造出来的坏样例，跑真实的检查函数。
- *
- * 这批守卫检查的是**散文文本**，所以"可注入的东西"就是文本本身：把真实产物读出来、
- * 定点改坏、喂给同一个判据函数。判据从测试里抽出来共用，两边不会各写一份而漂移。
- *
- * **每组都先跑一遍真实产物当对照组** —— 没有对照组，"报错了"证明不了是这次改动导致的。
+ * @fileoverview 验证散文守卫能够拒绝定点构造的反面样例
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -29,171 +7,267 @@ import {join} from "node:path";
 import {genReviewCrossDedup} from "../scripts/resolvers/gen-review-cross-dedup.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
 
 /**
- * 一条判据：给它一段文本，返回违规说明；空串表示通过。
- *
- * 这些函数就是各自那份测试里的断言，抽出来变成可以喂任意文本的形状 —— 于是同一个
- * 判据既能查真实产物，也能查故意改坏的副本。
+ * 读取仓库内的 UTF-8 文本
+ * @param relativePath 仓库相对路径
+ * @returns 文件正文
  */
+const read = (relativePath: string): string =>
+    readFileSync(join(ROOT, relativePath), "utf8");
+
 type ProseCheck = (text: string) => string;
 
-/** 断言一条判据：真实产物必须过，每种坏法必须被点名。 */
+/**
+ * 验证判据接受真实产物并拒绝每个反面样例
+ * @param name 判据名称
+ * @param check 待验证的判据
+ * @param real 真实产物正文
+ * @param breakages 定点改坏后的反面样例
+ */
 function assertBites(
     name: string,
     check: ProseCheck,
     real: string,
     breakages: ReadonlyArray<{how: string; text: string}>,
 ): void {
-    // 对照组：没有它，下面的"报错了"证明不了是这次改动导致的。
-    expect(check(real), `${name}: 真实产物就没过判据 —— 判据本身写错了`).toBe("");
-    for (const b of breakages) {
-        expect(b.text, `${name}/${b.how}: 改坏后文本没变 —— 变异没生效,结论作废`).not.toBe(real);
-        expect(check(b.text), `${name}/${b.how}: 弄坏了却没被咬住`).not.toBe("");
+    expect(check(real), `${name}: the real product fails the guard`).toBe("");
+    for (const breakage of breakages) {
+        expect(
+            breakage.text,
+            `${name}/${breakage.how}: the mutation did not change the text`,
+        ).not.toBe(real);
+        expect(
+            check(breakage.text),
+            `${name}/${breakage.how}: the guard accepted broken text`,
+        ).not.toBe("");
     }
 }
 
-// ─── 跨轮去重的压制判据 ────────────────────────────────────────────────────
-
-describe("压制判据的守卫会咬", () => {
+describe("cross-run suppression guards reject weakened criteria", () => {
     const real = genReviewCrossDedup();
 
-    /** 压制那一段必须同时立四条判据；少一条就是放宽压制，可能吞掉真发现。 */
+    /**
+     * 检查压制规则是否同时包含四项条件
+     * @param text 待检查正文
+     * @returns 违规说明或空字符串
+     */
     const check: ProseCheck = (text) => {
         const from = text.indexOf("Suppress a finding only when ALL of these hold");
-        if (from < 0) { return "整段压制条件不见了"; }
+        if (from < 0) {
+            return "The suppression criteria block is missing";
+        }
         const to = text.indexOf("Print: ", from);
-        if (to < 0) { return "压制条件那段没有结束锚"; }
+        if (to < 0) {
+            return "The suppression criteria block has no closing anchor";
+        }
         const block = text.slice(from, to);
         const rules: ReadonlyArray<[string, RegExp]> = [
-            ["指纹相同", /fingerprint matches a prior/],
-            ["同一个文件", /same file/i],
-            ["内容指纹相同", /equals that skip's stored `file_sha`/],
-            ["计划范围一致", /plan\` context matches/],
+            ["matching fingerprint", /fingerprint matches a prior/],
+            ["same file", /same file/i],
+            ["matching file hash", /equals that skip's stored `file_sha`/],
+            ["matching plan scope", /plan\` context matches/],
         ];
-        for (const [label, re] of rules) {
-            if (!re.test(block)) { return `压制判据少了「${label}」`; }
+        for (const [label, pattern] of rules) {
+            if (!pattern.test(block)) {
+                return `The suppression criteria omit ${label}`;
+            }
         }
         return "";
     };
 
-    test("四条判据缺任何一条都会被咬住", () => {
-        assertBites("压制判据", check, real, [
-            {how: "删掉指纹相同", text: real.replace(/^.*fingerprint matches a prior.*$/m, "")},
-            {how: "删掉同一个文件", text: real.replace(/^.*same file.*$/m, "")},
-            {how: "删掉内容指纹", text: real.replace("equals that skip's stored `file_sha`", "is unchanged")},
-            {how: "删掉计划范围", text: real.replace("`plan` context matches", "`plan` is ignored")},
-            {how: "整段删掉", text: real.replace("Suppress a finding only when ALL of these hold", "Suppress freely")},
+    test("removing any suppression criterion is rejected", () => {
+        assertBites("suppression criteria", check, real, [
+            {
+                how: "remove matching fingerprint",
+                text: real.replace(/^.*fingerprint matches a prior.*$/m, ""),
+            },
+            {
+                how: "remove same file",
+                text: real.replace(/^.*same file.*$/m, ""),
+            },
+            {
+                how: "remove matching file hash",
+                text: real.replace("equals that skip's stored `file_sha`", "is unchanged"),
+            },
+            {
+                how: "remove matching plan scope",
+                text: real.replace("`plan` context matches", "`plan` is ignored"),
+            },
+            {
+                how: "remove the entire block",
+                text: real.replace(
+                    "Suppress a finding only when ALL of these hold",
+                    "Suppress freely",
+                ),
+            },
         ]);
     });
 
-    /** 缺内容指纹时必须重新报，且不许退回去比 commit —— 那正是被替换掉的那个错基准。 */
+    /**
+     * 检查缺少内容指纹时是否保持开放失败
+     * @param text 待检查正文
+     * @returns 违规说明或空字符串
+     */
     const failOpen: ProseCheck = (text) => {
-        if (!/unknowable\.\s+Fail OPEN: raise the/.test(text)) { return "缺字段时没写清要重新报"; }
-        if (!text.includes("Do NOT fall back to the record's `commit`")) { return "没堵住「退回比 commit」这条回头路"; }
+        if (!/unknowable\.\s+Fail OPEN: raise the/.test(text)) {
+            return "Missing file hashes do not raise the finding";
+        }
+        if (!text.includes("Do NOT fall back to the record's `commit`")) {
+            return "The commit fallback is not prohibited";
+        }
         return "";
     };
 
-    test("缺内容指纹时的兜底方向会被咬住", () => {
-        assertBites("缺字段兜底", failOpen, real, [
-            {how: "改成静默压掉", text: real.replace("Fail OPEN: raise the", "Fail CLOSED: suppress the")},
-            {how: "放开退回比 commit", text: real.replace("Do NOT fall back", "Feel free to fall back")},
+    test("weakening the missing-file-hash fallback is rejected", () => {
+        assertBites("missing-file-hash fallback", failOpen, real, [
+            {
+                how: "suppress silently",
+                text: real.replace("Fail OPEN: raise the", "Fail CLOSED: suppress the"),
+            },
+            {
+                how: "allow commit fallback",
+                text: real.replace("Do NOT fall back", "Feel free to fall back"),
+            },
         ]);
     });
 });
 
-// ─── /ship 落账的字段清单 ──────────────────────────────────────────────────
-
-describe("字段清单的守卫会咬", () => {
+describe("ship ledger field guards reject incomplete examples", () => {
     const real = read("skills/ship/sections/pre-merge-review.md");
 
-    /** 落账那份清单必须带齐去重要读的四个字段，且占位符不能是空的。 */
+    /**
+     * 检查去重记录示例是否包含四个非空字段
+     * @param text 待检查正文
+     * @returns 违规说明或空字符串
+     */
     const check: ProseCheck = (text) => {
         const anchor = "`findings` = array of per-finding records";
         const from = text.indexOf(anchor);
-        if (from < 0) { return "找不到 findings 的字段清单"; }
-        const m = /\{[^{}]*"fingerprint"[^{}]*\}/.exec(text.slice(from + anchor.length));
-        if (!m) { return "清单后面没有 JSON 例子"; }
-        for (const f of ["fingerprint", "file", "file_sha", "action"]) {
-            const kv = new RegExp(`"${f}"\\s*:\\s*(?:"([^"]*)"|([^,}\\s"]+))`).exec(m[0]);
-            if (!kv) { return `清单里 ${f} 缺失`; }
-            if ((kv[1] ?? kv[2] ?? "").trim() === "") { return `清单里 ${f} 的占位符是空的`; }
+        if (from < 0) {
+            return "The findings field list is missing";
+        }
+        const match = /\{[^{}]*"fingerprint"[^{}]*\}/.exec(text.slice(from + anchor.length));
+        if (!match) {
+            return "The findings field list has no JSON example";
+        }
+        for (const field of ["fingerprint", "file", "file_sha", "action"]) {
+            const keyValue = new RegExp(
+                `"${field}"\\s*:\\s*(?:"([^"]*)"|([^,}\\s"]+))`,
+            ).exec(match[0]);
+            if (!keyValue) {
+                return `The findings example omits ${field}`;
+            }
+            if ((keyValue[1] ?? keyValue[2] ?? "").trim() === "") {
+                return `The findings example leaves ${field} empty`;
+            }
         }
         return "";
     };
 
-    test("四个字段缺任何一个、或写成空占位符,都会被咬住", () => {
-        assertBites("字段清单", check, real, [
-            {how: "漏掉 file", text: real.replaceAll('"file":"path",', "")},
-            {how: "漏掉 file_sha", text: real.replaceAll('"file_sha":"<git hash-object output>",', "")},
-            {how: "file 写成空串", text: real.replaceAll('"file":"path"', '"file":""')},
-            {how: "整份清单删掉", text: real.replace("`findings` = array of per-finding records", "`findings` = records")},
+    test("missing or empty deduplication fields are rejected", () => {
+        assertBites("findings field list", check, real, [
+            {
+                how: "omit file",
+                text: real.replaceAll('"file":"path",', ""),
+            },
+            {
+                how: "omit file_sha",
+                text: real.replaceAll('"file_sha":"<git hash-object output>",', ""),
+            },
+            {
+                how: "empty file",
+                text: real.replaceAll('"file":"path"', '"file":""'),
+            },
+            {
+                how: "remove the list",
+                text: real.replace(
+                    "`findings` = array of per-finding records",
+                    "`findings` = records",
+                ),
+            },
         ]);
     });
 });
 
-// ─── plan-tune 的日志损坏诊断 ──────────────────────────────────────────────
-
-describe("日志损坏诊断的守卫会咬", () => {
+describe("plan-tune log diagnostics reject missing states", () => {
     const real = read("skills/plan-tune/SKILL.md");
 
     /**
-     * 三种状态必须各有各的说法，且给模型的处置说明要在。
-     * 只查围栏里的 bash 不够 —— 围栏外那几行删掉，行为测试全绿而模型不知道标记什么意思。
+     * 检查日志损坏状态及其处置说明
+     * @param text 待检查正文
+     * @returns 违规说明或空字符串
      */
     const check: ProseCheck = (text) => {
-        if (!/CORRUPT_LOG/.test(text)) { return "没有全坏的标记"; }
-        if (!/PARTIAL_LOG/.test(text)) { return "没有部分坏的标记"; }
-        if (!/If `CORRUPT_LOG`/.test(text)) { return "没告诉模型 CORRUPT_LOG 怎么处置"; }
-        if (!/If `PARTIAL_LOG`/.test(text)) { return "没告诉模型 PARTIAL_LOG 怎么处置"; }
-        if (!/NOT the same as\s*having no questions yet/.test(text)) { return "没点明它不是「还没有数据」"; }
-        if (/readFileSync\('\$_LOG'/.test(text)) { return "路径又拼回程序文本里了（带引号的目录会整段崩）"; }
+        if (!/CORRUPT_LOG/.test(text)) {
+            return "The fully corrupt marker is missing";
+        }
+        if (!/PARTIAL_LOG/.test(text)) {
+            return "The partially corrupt marker is missing";
+        }
+        if (!/If `CORRUPT_LOG`/.test(text)) {
+            return "The CORRUPT_LOG handling rule is missing";
+        }
+        if (!/If `PARTIAL_LOG`/.test(text)) {
+            return "The PARTIAL_LOG handling rule is missing";
+        }
+        if (!/NOT the same as\s*having no questions yet/.test(text)) {
+            return "Corruption is not distinguished from an empty history";
+        }
+        if (/readFileSync\('\$_LOG'/.test(text)) {
+            return "The log path is interpolated into program text";
+        }
         return "";
     };
 
-    test("三种状态、处置说明、路径传法,坏任何一样都会被咬住", () => {
-        assertBites("损坏诊断", check, real, [
-            {how: "删掉全坏标记", text: real.replace(/CORRUPT_LOG/g, "NO_LOG")},
-            {how: "删掉部分坏标记", text: real.replace(/PARTIAL_LOG/g, "")},
-            {how: "删掉给模型的处置说明", text: real.replace("If `CORRUPT_LOG`", "Ignore this marker")},
-            {how: "删掉「不是还没有数据」那句", text: real.replace("NOT the same as", "the same as")},
-            {how: "路径拼回程序文本", text: real.replace("readFileSync(process.env._LOG", "readFileSync('$_LOG'")},
+    test("missing diagnostics or unsafe path handling are rejected", () => {
+        assertBites("log diagnostics", check, real, [
+            {
+                how: "remove the fully corrupt marker",
+                text: real.replace(/CORRUPT_LOG/g, "NO_LOG"),
+            },
+            {
+                how: "remove the partially corrupt marker",
+                text: real.replace(/PARTIAL_LOG/g, ""),
+            },
+            {
+                how: "remove handling guidance",
+                text: real.replace("If `CORRUPT_LOG`", "Ignore this marker"),
+            },
+            {
+                how: "equate corruption with empty history",
+                text: real.replace("NOT the same as", "the same as"),
+            },
+            {
+                how: "interpolate the path into program text",
+                text: real.replace("readFileSync(process.env._LOG", "readFileSync('$_LOG'"),
+            },
         ]);
     });
 });
 
-// ─── 元守卫：新增的判据必须进这份反面测试 ──────────────────────────────────
-
-describe("这份反面测试自己也要完整", () => {
-    /**
-     * 上面两条元守卫原本是查源码里有没有那两句断言 —— **删掉断言、留着注释就照样绿**。
-     * 那正是这份文件存在的意义所反对的：判据要真跑一遍，不是查字面。
-     * 所以改成拿造出来的场景真调 assertBites，看它该炸的时候炸不炸。
-     */
+describe("the negative-test helper enforces its own controls", () => {
     const ok: ProseCheck = () => "";
-    const always: ProseCheck = () => "坏了";
+    const always: ProseCheck = () => "invalid";
 
-    test("真实产物没过判据时必须炸（对照组这一层在）", () => {
-        // 判据写错、把好的也判成坏的 —— 必须当场炸，而不是让后面的坏样例"看起来咬中了"。
+    test("rejects a guard that fails the real product", () => {
         expect(() => assertBites("x", always, "real", [{how: "any", text: "other"}]))
-            .toThrow(/真实产物就没过判据/);
+            .toThrow(/the real product fails the guard/);
     });
 
-    test("改坏后文本没变时必须炸（变异生效这一层在）", () => {
-        // 本仓踩过的坑（记忆 mutation-must-assert-applied）：替换没命中，
-        // "没红"就成了假结论。
-        expect(() => assertBites("x", ok, "same", [{how: "没改动", text: "same"}]))
-            .toThrow(/变异没生效/);
+    test("rejects a mutation that did not change the text", () => {
+        expect(() => assertBites("x", ok, "same", [{how: "unchanged", text: "same"}]))
+            .toThrow(/the mutation did not change the text/);
     });
 
-    test("弄坏了却没被咬住时必须炸", () => {
-        expect(() => assertBites("x", ok, "real", [{how: "坏法", text: "broken"}]))
-            .toThrow(/弄坏了却没被咬住/);
+    test("rejects a guard that accepts broken text", () => {
+        expect(() => assertBites("x", ok, "real", [{how: "breakage", text: "broken"}]))
+            .toThrow(/the guard accepted broken text/);
     });
 
-    test("一切正常时不炸", () => {
-        const check: ProseCheck = (t) => (t === "real" ? "" : "坏了");
-        expect(() => assertBites("x", check, "real", [{how: "坏法", text: "broken"}])).not.toThrow();
+    test("accepts a valid control and detected mutation", () => {
+        const check: ProseCheck = (text) => text === "real" ? "" : "invalid";
+        expect(() => assertBites("x", check, "real", [{how: "breakage", text: "broken"}]))
+            .not.toThrow();
     });
 });
