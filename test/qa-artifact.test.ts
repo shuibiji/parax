@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 QA 运行产物的创建、恢复、定稿和新鲜度合同
+ */
 // Tier: gate · Cost: free · Method: synthetic QA records through the production artifact lifecycle.
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -29,6 +32,11 @@ const PNG = Buffer.from(
     "base64",
 );
 
+/**
+ * 构建指定状态的 QA 报告
+ * @param status 最终状态
+ * @returns QA 报告正文
+ */
 function qaReport(status: "PASS" | "FAIL" | "UNVERIFIED"): string {
     return [
         "# QA Report",
@@ -46,6 +54,10 @@ function qaReport(status: "PASS" | "FAIL" | "UNVERIFIED"): string {
 }
 
 const roots: string[] = [];
+/**
+ * 创建隔离的 QA 产物夹具
+ * @returns 夹具路径
+ */
 function fixture(): {root: string; stateRoot: string; repo: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-qa-artifact-"));
     roots.push(root);
@@ -60,9 +72,16 @@ function fixture(): {root: string; stateRoot: string; repo: string} {
     return {root, stateRoot: join(root, "state"), repo};
 }
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
+/**
+ * 构建通过状态的 QA 执行记录
+ * @param evidence 执行证据
+ * @returns QA 执行记录
+ */
 function passingRecord(evidence: ReturnType<typeof writeQaEvidence>): QaExecutionRecord {
     return {
         id: "service-contract",

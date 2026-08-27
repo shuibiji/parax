@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证共享待办策略在各业务模式中的边界
+ */
 // Tier: gate · Cost: free · Method: static generated-prose guards.
 import {describe, expect, test} from "bun:test";
 

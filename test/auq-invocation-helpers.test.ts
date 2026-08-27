@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证提问工具记录的扁平化结果保留完整选项信息
+ */
 import {describe, expect, test} from "bun:test";
 import {flattenAuqToolRecord} from "./helpers/auq-capture.ts";
 

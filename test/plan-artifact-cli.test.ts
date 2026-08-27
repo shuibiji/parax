@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证计划产物 CLI 的替换、读取和完整性检查
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -7,6 +10,10 @@ const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-plan-artifact.ts");
 const dirs: string[] = [];
 
+/**
+ * 创建计划产物夹具
+ * @returns 计划和分段文件路径
+ */
 function fixture(): {dir: string; plan: string; body: string} {
     const dir = mkdtempSync(join(tmpdir(), "parax-plan-artifact-"));
     dirs.push(dir);
@@ -17,6 +24,11 @@ function fixture(): {dir: string; plan: string; body: string} {
     return {dir, plan, body};
 }
 
+/**
+ * 运行计划产物 CLI
+ * @param args CLI 参数
+ * @returns 子进程结果
+ */
 function run(...args: string[]): {status: number; stdout: string; stderr: string} {
     const result = Bun.spawnSync(["bun", CLI, ...args], {stdout: "pipe", stderr: "pipe"});
     return {
@@ -26,6 +38,11 @@ function run(...args: string[]): {status: number; stdout: string; stderr: string
     };
 }
 
+/**
+ * 通过生产定位器查找计划
+ * @param plan 计划路径
+ * @returns 定位器输出
+ */
 function locate(plan: string): string {
     const result = Bun.spawnSync([
         "bun",
@@ -40,7 +57,9 @@ function locate(plan: string): string {
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const dir of dirs.splice(0)) {
+        rmSync(dir, {recursive: true, force: true});
+    }
 });
 
 describe("plan artifact CLI", () => {

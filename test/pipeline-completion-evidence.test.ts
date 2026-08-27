@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证流水线缺失阶段提示和实现完成证据
+ */
 import {describe, expect, test} from "bun:test";
 import {
     confirmedImplementationEvidence,

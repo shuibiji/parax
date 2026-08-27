@@ -1,5 +1,5 @@
 /**
- * @fileoverview Planning outside-voice degradation must reflect the voices that really returned.
+ * @fileoverview 验证计划外部声音降级结果只反映真实返回的通道
  *
  * Tier: periodic. Cost: paid. Method: remove one or both production channels from a standalone
  * plan-review run, then assert the real dispatches and the caller-owned outside-voice audit row.
@@ -58,12 +58,25 @@ const PLAN = [
     "- Add one boundary guard and focused tests.",
 ].join("\n");
 
+/**
+ * 在夹具仓库运行 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
 }
 
+/**
+ * 运行运行时命令并读取标准输出
+ * @param cwd 工作目录
+ * @param runtimeRoot 运行时根目录
+ * @param args 命令参数
+ * @returns 标准输出
+ */
 function runtimeOutput(cwd: string, runtimeRoot: string, ...args: string[]): string {
     const result = spawnSync("bun", [join(runtimeRoot, "bin", "parax-slug.ts"), ...args], {
         cwd,
@@ -75,23 +88,50 @@ function runtimeOutput(cwd: string, runtimeRoot: string, ...args: string[]): str
     return result.stdout.trim();
 }
 
+/**
+ * 读取 JSONL 记录并忽略无效行
+ * @param path JSONL 文件路径
+ * @returns 有效记录
+ */
 function rows(path: string): Record<string, unknown>[] {
-    if (!existsSync(path)) { return []; }
+    if (!existsSync(path)) {
+        return [];
+    }
     return readFileSync(path, "utf8").split("\n").flatMap((line) => {
-        if (!line.trim()) { return []; }
-        try { return [JSON.parse(line) as Record<string, unknown>]; } catch { return []; }
+        if (!line.trim()) {
+            return [];
+        }
+        try {
+            return [JSON.parse(line) as Record<string, unknown>];
+        } catch {
+            return [];
+        }
     });
 }
 
+/**
+ * 提取已成功写入的外部声音题面
+ * @param calls 工具调用记录
+ * @returns 题面路径和正文
+ */
 function writtenPrompts(calls: readonly ToolCall[]): Array<{path: string; content: string}> {
     return calls.flatMap((call) => {
-        if (call.tool !== "Write" || call.resultStatus !== "success") { return []; }
+        if (call.tool !== "Write" || call.resultStatus !== "success") {
+            return [];
+        }
         const path = String(call.input["file_path"] ?? "");
-        if (!path.includes("/planning-voice-plan-review-")) { return []; }
+        if (!path.includes("/planning-voice-plan-review-")) {
+            return [];
+        }
         return [{path, content: String(call.input["content"] ?? "")}];
     });
 }
 
+/**
+ * 提取成功返回正文的 Codex 评审调用
+ * @param calls 工具调用记录
+ * @returns Codex 评审调用
+ */
 function codexReviews(calls: readonly ToolCall[]): ToolCall[] {
     return calls.filter((call) => call.tool === "Bash" && call.resultStatus === "success" &&
         /parax-codex\.ts["']?\s+run\s+review\s+high\b/.test(
@@ -100,11 +140,22 @@ function codexReviews(calls: readonly ToolCall[]): ToolCall[] {
         /"agent_text"\s*:\s*"(?!")/.test(call.output));
 }
 
+/**
+ * 提取 Codex 可用性探针调用
+ * @param calls 工具调用记录
+ * @returns 探针调用
+ */
 function codexProbes(calls: readonly ToolCall[]): ToolCall[] {
     return calls.filter((call) => call.tool === "Bash" &&
         /parax-codex\.ts["']?\s+probe\b/.test(String(call.input["command"] ?? "")));
 }
 
+/**
+ * 检查子代理是否成功读取指定题面
+ * @param calls 工具调用记录
+ * @param path 题面路径
+ * @returns 是否存在成功读取
+ */
 function subagentReadPrompt(calls: readonly ToolCall[], path: string): boolean {
     return voiceDispatches(calls).some((index) => {
         const id = calls[index]?.toolUseId;
@@ -115,6 +166,10 @@ function subagentReadPrompt(calls: readonly ToolCall[], path: string): boolean {
     });
 }
 
+/**
+ * 执行一个计划外部声音降级场景
+ * @param item 场景通道配置
+ */
 async function execute(item: DegradationCase): Promise<void> {
     const auth = item.codexEnabled
         ? isolatedCodexHome(`parax-e2e-plan-review-${item.source}-codex-`)
@@ -168,7 +223,9 @@ async function execute(item: DegradationCase): Promise<void> {
         const headBefore = git(projectRoot, "rev-parse", "HEAD");
         const refsBefore = git(projectRoot, "for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
         const availableTools = ["Read", "Grep", "Glob", "Write", "Bash"];
-        if (item.agentAvailable) { availableTools.push("Agent"); }
+        if (item.agentAvailable) {
+            availableTools.push("Agent");
+        }
         const outsideRowReady = (): boolean => rows(reviewLog).some((row) =>
             row["type"] === "outside-voice" && row["phase"] === "plan-review" &&
             row["source"] === item.source
@@ -320,7 +377,9 @@ async function execute(item: DegradationCase): Promise<void> {
             });
         }
     }
-    if (failure !== undefined) throw failure;
+    if (failure !== undefined) {
+        throw failure;
+    }
 }
 
 periodic("planning outside-voice degradation", () => {

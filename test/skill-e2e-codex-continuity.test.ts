@@ -1,5 +1,5 @@
 /**
- * @fileoverview A real Codex session must survive production save and resume boundaries.
+ * @fileoverview 验证真实 Codex 会话跨生产保存和恢复边界保持连续
  *
  * Tier: periodic. Cost: paid Codex. Method: run the production adapter twice against the
  * local Codex CLI, capture raw JSONL, and require a random value from the first turn to be
@@ -52,16 +52,34 @@ interface CapturedCall {
     stdin: string;
 }
 
+/**
+ * 在夹具仓库运行 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
     expect(result.status, result.stderr).toBe(0);
     return (result.stdout ?? "").trim();
 }
 
+/**
+ * 返回真实 Codex 凭据文件路径
+ * @returns 凭据文件路径
+ */
 function realAuthPath(): string {
     return join(homedir(), ".codex", "auth.json");
 }
 
+/**
+ * 写入转发真实 Codex 并记录调用的包装脚本
+ * @param path 包装脚本路径
+ * @param realCodex 真实 Codex 可执行文件路径
+ * @param callsPath 调用记录路径
+ * @param newRawPath 新会话原始事件路径
+ * @param resumeRawPath 恢复会话原始事件路径
+ */
 function writeCapturingCodex(
     path: string,
     realCodex: string,
@@ -97,15 +115,27 @@ process.exit(child.exitCode);
     chmodSync(path, 0o755);
 }
 
+/**
+ * 读取 JSONL 事件
+ * @param path JSONL 文件路径
+ * @returns 事件列表
+ */
 function jsonLines(path: string): Array<Record<string, unknown>> {
     return readFileSync(path, "utf8").split("\n")
         .filter((line) => line.trim() !== "")
         .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
+/**
+ * 提取完成的命令执行事件
+ * @param events 原始事件列表
+ * @returns 命令执行事件
+ */
 function commandExecutions(events: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
     return events.flatMap((event) => {
-        if (event["type"] !== "item.completed") { return []; }
+        if (event["type"] !== "item.completed") {
+            return [];
+        }
         const item = event["item"];
         return item && typeof item === "object" && !Array.isArray(item) &&
             (item as Record<string, unknown>)["type"] === "command_execution"
@@ -114,6 +144,12 @@ function commandExecutions(events: Array<Record<string, unknown>>): Array<Record
     });
 }
 
+/**
+ * 定位夹具项目的 Codex 会话指针
+ * @param home 隔离主目录
+ * @param repo 夹具仓库目录
+ * @returns 会话指针路径
+ */
 function sessionFile(home: string, repo: string): string {
     const slugResult = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
         cwd: repo,
@@ -308,7 +344,9 @@ periodic("real Codex production continuity", () => {
                 }),
             });
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 660_000);
 });
 

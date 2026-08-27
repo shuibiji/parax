@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Autoplan 阶段、台账、恢复和固定夹具合同
+ */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -30,6 +33,11 @@ const RECOVERY_E2E_FILE = join(
     "skill-e2e-autoplan-interruption-recovery.test.ts",
 );
 
+/**
+ * 检查恢复场景是否遵守 Autoplan 边界
+ * @param source 恢复场景源码
+ * @returns 合同问题
+ */
 function recoveryScenarioProblems(source: string): string[] {
     const problems: string[] = [];
     if (!source.includes("stopAfterPhase: 2 | 4")) {
