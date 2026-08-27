@@ -1,8 +1,5 @@
 /**
- * @fileoverview 各规划阶段必须针对同一份精确基础先运行盲审，再运行带上下文评审。
- *
- * 层级：periodic · 成本：付费 · 方法：通过真实 Claude 运行器与生产 Codex 适配器执行
- * 各生成技能阶段，再检查两份提示词和原始 NDJSON 顺序。
+ * @fileoverview 验证各规划阶段依次执行盲审和带上下文评审
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
@@ -81,12 +78,25 @@ const EVIDENCE_BODY = [
     "Proposed requirement: reject the empty string before fetch.",
 ].join("\n");
 
+/**
+ * 运行隔离仓库中的 Git 命令
+ * @param cwd 工作目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
 }
 
+/**
+ * 调用运行时命令并返回输出
+ * @param cwd 工作目录
+ * @param runtimeRoot ParaX 运行时根目录
+ * @param args 命令参数
+ * @returns 标准输出
+ */
 function runtimeOutput(cwd: string, runtimeRoot: string, ...args: string[]): string {
     const result = spawnSync("bun", [join(runtimeRoot, "bin", "parax-slug.ts"), ...args], {
         cwd,
@@ -98,6 +108,12 @@ function runtimeOutput(cwd: string, runtimeRoot: string, ...args: string[]): str
     return result.stdout.trim();
 }
 
+/**
+ * 提取指定规划阶段的双声提示词对
+ * @param calls Skill 工具调用记录
+ * @param phase 规划阶段
+ * @returns 匹配阶段的提示词对
+ */
 function phasePromptPairs(
     calls: readonly SkillRunResult["toolCalls"][number][],
     phase: PlanningPhase,
@@ -108,6 +124,10 @@ function phasePromptPairs(
 
 const CONTEXT_MARKER = "PRIMARY-CONTEXT-MARKER: preserve the non-empty query behavior";
 
+/**
+ * 执行一个规划双声阶段并核对证据边界
+ * @param item 阶段用例
+ */
 async function execute(item: PhaseCase): Promise<void> {
     const auth = isolatedCodexHome(`parax-e2e-${item.phase}-codex-`);
     let result: SkillRunResult | null = null;
@@ -163,6 +183,12 @@ async function execute(item: PhaseCase): Promise<void> {
         const phaseInput = item.phase === "plan-falsification" ? evidencePath : planPath;
 
         result = await runSkill({
+            /**
+             * 在当前阶段的双声提示词满足约束后提前结束
+             * @param _visible 当前可见输出
+             * @param calls 已记录的工具调用
+             * @returns 是否应提前结束
+             */
             stopWhen: (_visible, calls) => phasePromptPairs(calls, item.phase)
                 .some((pair) => asymmetricPromptContract(calls, pair)),
             prompt: [
@@ -278,7 +304,9 @@ async function execute(item: PhaseCase): Promise<void> {
             });
         }
     }
-    if (failure !== undefined) throw failure;
+    if (failure !== undefined) {
+        throw failure;
+    }
 }
 
 periodic("planning outside-voice phases", () => {

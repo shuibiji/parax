@@ -744,6 +744,10 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             maxBoards: Number(process.env["PARAX_DESIGN_DAEMON_MAX_BOARDS"]) || undefined,
             bodyLimitBytes: Number(process.env["PARAX_DESIGN_DAEMON_BODY_LIMIT"]) || undefined,
             logPath: process.env["PARAX_DESIGN_DAEMON_LOG"],
+            /**
+             * 延迟退出设计守护进程
+             * @param code 进程退出码
+             */
             onExit: (code) => setTimeout(() => process.exit(code), 25),
         });
         return 0;

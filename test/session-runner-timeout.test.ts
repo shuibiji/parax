@@ -1,18 +1,24 @@
+/**
+ * @fileoverview 验证会话运行器在超时和提前结束时清理完整进程树
+ */
 import {afterAll, afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {runSkill} from "./helpers/session-runner.ts";
 
-/**
- * 免费回归：本地假 claude，不调用模型。
- *
- * 方法与 gstack `test/session-runner-timeout.test.ts` 相同：假 CLI 被终止后，留下一个
- * 继续持有 stdout/stderr 的后代进程。parax 还会记录两个 PID，并要求超时与提前收工
- * 两条路径都终止完整进程树。
- */
+// 子进程自然退出前保持管道打开的时间
 const LINGER_MS = 12_000;
 
+// 假 CLI 和进程编号文件均位于隔离目录
 const root = mkdtempSync(join(tmpdir(), "parax-session-runner-timeout-"));
 const bin = join(root, "bin");
 const work = join(root, "work");
@@ -32,17 +38,38 @@ exec sleep ${LINGER_MS / 1_000}
 `);
 chmodSync(fakeClaude, 0o755);
 
+/**
+ * 终止文件中记录的进程
+ * @param file 进程编号文件
+ */
 function stopRecordedProcess(file: string): void {
-    if (!existsSync(file)) { return; }
+    if (!existsSync(file)) {
+        return;
+    }
     const pid = Number(readFileSync(file, "utf8"));
-    if (!Number.isInteger(pid) || pid <= 1) { return; }
-    try { process.kill(pid, "SIGTERM"); } catch { /* 已退出 */ }
+    if (!Number.isInteger(pid) || pid <= 1) {
+        return;
+    }
+    try {
+        process.kill(pid, "SIGTERM");
+    } catch {
+        // 进程已经退出
+    }
 }
 
+/**
+ * 检查文件中记录的进程是否仍存活
+ * @param file 进程编号文件
+ * @returns 进程存活状态
+ */
 function recordedProcessIsAlive(file: string): boolean {
-    if (!existsSync(file)) { return false; }
+    if (!existsSync(file)) {
+        return false;
+    }
     const pid = Number(readFileSync(file, "utf8"));
-    if (!Number.isInteger(pid) || pid <= 1) { return false; }
+    if (!Number.isInteger(pid) || pid <= 1) {
+        return false;
+    }
     try {
         process.kill(pid, 0);
         return true;
@@ -51,9 +78,16 @@ function recordedProcessIsAlive(file: string): boolean {
     }
 }
 
+/**
+ * 等待文件中记录的进程退出
+ * @param file 进程编号文件
+ * @returns 是否在期限内退出
+ */
 async function waitForRecordedProcessExit(file: string): Promise<boolean> {
     for (let attempt = 0; attempt < 100; attempt++) {
-        if (!recordedProcessIsAlive(file)) { return true; }
+        if (!recordedProcessIsAlive(file)) {
+            return true;
+        }
         await Bun.sleep(20);
     }
     return false;
@@ -73,8 +107,8 @@ afterAll(() => {
     rmSync(root, {recursive: true, force: true});
 });
 
-describe.skipIf(process.platform === "win32")("session-runner 超时收尾", () => {
-    test("假 claude 留下持管道子进程时仍及时返回并保留转录", async () => {
+describe.skipIf(process.platform === "win32")("session runner process cleanup", () => {
+    test("returns promptly and preserves the transcript when a descendant holds the pipes", async () => {
         const started = Date.now();
         const result = await runSkill({
             prompt: "fixture prompt",
@@ -90,13 +124,14 @@ describe.skipIf(process.platform === "win32")("session-runner 超时收尾", () 
             },
         });
         const wall = Date.now() - started;
-
         expect(result.exitReason).toBe("timeout");
         expect(result.transcript.some((event) => event["type"] === "assistant")).toBe(true);
-        expect(wall, "runner 等到持管道子进程自然退出，内部 timeout 没有真正收尾")
+        expect(wall, "runner waited for the pipe-holding descendant to exit naturally")
             .toBeLessThan(8_000);
-        expect(await waitForRecordedProcessExit(cliPidFile), "timed-out CLI process survived").toBe(true);
-        expect(await waitForRecordedProcessExit(childPidFile), "timed-out descendant survived").toBe(true);
+        expect(await waitForRecordedProcessExit(cliPidFile), "timed-out CLI process survived")
+            .toBe(true);
+        expect(await waitForRecordedProcessExit(childPidFile), "timed-out descendant survived")
+            .toBe(true);
     }, 15_000);
 
     test("early stop terminates the CLI and its pipe-holding descendant", async () => {
@@ -113,14 +148,21 @@ describe.skipIf(process.platform === "win32")("session-runner 超时收尾", () 
                 PARAX_TEST_CLAUDE_PID: cliPidFile,
                 PARAX_TEST_CHILD_PID: childPidFile,
             },
+            /**
+             * 在读取调用出现后提前结束
+             * @param _visible 当前可见输出
+             * @param calls 已记录的工具调用
+             * @returns 是否应提前结束
+             */
             stopWhen: (_visible, calls) => calls.some((call) => call.tool === "Read"),
         });
         const wall = Date.now() - started;
-
         expect(result.exitReason).toBe("stopped_early");
         expect(result.transcript.some((event) => event["type"] === "assistant")).toBe(true);
         expect(wall, "early stop waited for the descendant's natural exit").toBeLessThan(8_000);
-        expect(await waitForRecordedProcessExit(cliPidFile), "early-stopped CLI process survived").toBe(true);
-        expect(await waitForRecordedProcessExit(childPidFile), "early-stopped descendant survived").toBe(true);
+        expect(await waitForRecordedProcessExit(cliPidFile), "early-stopped CLI process survived")
+            .toBe(true);
+        expect(await waitForRecordedProcessExit(childPidFile), "early-stopped descendant survived")
+            .toBe(true);
     }, 15_000);
 });
