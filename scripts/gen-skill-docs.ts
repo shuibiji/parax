@@ -3,9 +3,9 @@
  * @fileoverview 渲染技能模板并为各宿主生成技能文档
  */
 import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
-import {dirname, join} from "node:path";
+import {dirname, join, resolve} from "node:path";
 
-import {getHostConfig} from "../hosts/index.ts";
+import {getHostConfig} from "../hosts";
 import {generateLlmsTxt} from "./gen-llms-txt.ts";
 import {validateHostConfig, type HostConfig} from "./host-config.ts";
 import {
@@ -16,13 +16,16 @@ import {
     generatedSkillName,
     generateOpenAIYaml,
     rewriteClaudeSkillInvocations,
+    rewriteCodexSkillInvocations,
+    rewriteCodexSafetySkill,
     rewriteCrossSkillPaths,
     rewritePluginSkillInvocations,
+    rewriteSkillFrontmatterName,
     transformFrontmatter,
 } from "./host-docs.ts";
 import {ALL_MODEL_NAMES, resolveModel} from "./models.ts";
 import {genTodosFormat} from "./resolvers/gen-todos-policy.ts";
-import {RESOLVERS, type BuildContext} from "./resolvers/index.ts";
+import {RESOLVERS, type BuildContext} from "./resolvers";
 
 // 控制构建仅校验产物新鲜度而不写盘
 const DRY_RUN = process.argv.includes("--dry-run");
@@ -193,6 +196,7 @@ interface GeneratedFile {
  * @param dirName 源技能目录名
  * @param templatePath 技能模板的绝对路径
  * @param repoRoot 仓库根目录
+ * @param outputRoot 生成文件根目录
  * @returns 外部技能名及其待生成文件
  */
 export function buildExternalSkill(
@@ -200,16 +204,23 @@ export function buildExternalSkill(
     dirName: string,
     templatePath: string,
     repoRoot: string,
+    outputRoot = repoRoot,
 ): {extName: string; files: GeneratedFile[]} {
+    const extName = generatedSkillName(dirName, host);
     const templateContent = readFileSync(templatePath, "utf8");
     let content = renderTemplate(templateContent, dirName, host);
+    if (host.name === "codex") {
+        content = rewriteCodexSafetySkill(content, dirName);
+    }
     content = rewriteCrossSkillPaths(content, host);
     content = applyPathRewrites(content, host);
-    if (host.install.plugin) {
-        const skillNames = readdirSync(join(repoRoot, "skills"), {withFileTypes: true})
-            .filter((entry) => entry.isDirectory())
-            .filter((entry) => existsSync(join(repoRoot, "skills", entry.name, "SKILL.md.tmpl")))
-            .map((entry) => entry.name);
+    const skillNames = readdirSync(join(repoRoot, "skills"), {withFileTypes: true})
+        .filter((entry) => entry.isDirectory())
+        .filter((entry) => existsSync(join(repoRoot, "skills", entry.name, "SKILL.md.tmpl")))
+        .map((entry) => entry.name);
+    if (host.name === "codex") {
+        content = rewriteCodexSkillInvocations(content, skillNames);
+    } else if (host.install.plugin) {
         content = rewritePluginSkillInvocations(
             content,
             skillNames,
@@ -219,6 +230,7 @@ export function buildExternalSkill(
 
     // 在 frontmatter 变换移除 hooks 字段前提取安全提示
     const safetyProse = extractHookSafetyProse(templateContent);
+    content = rewriteSkillFrontmatterName(content, extName);
     content = transformFrontmatter(content, host);
     if (safetyProse) {
         const bodyStart = content.indexOf("\n---") + 4;
@@ -227,8 +239,7 @@ export function buildExternalSkill(
 
     content = addGeneratedHeader(content, `${dirName}/SKILL.md.tmpl`, host.name);
 
-    const extName = generatedSkillName(dirName, host);
-    const outputDir = join(repoRoot, host.hostSubdir, "skills", extName);
+    const outputDir = join(outputRoot, host.hostSubdir, "skills", extName);
     const files: GeneratedFile[] = [{
         path: join(outputDir, "SKILL.md"),
         rel: `${host.hostSubdir}/skills/${extName}/SKILL.md`,
@@ -256,6 +267,7 @@ function main(): void {
     // 根据 PARAX_HOST 选择目标宿主，默认使用 Claude
     const host = getHostConfig(process.env.PARAX_HOST ?? "claude");
     const repoRoot = join(import.meta.dir, "..");
+    const outputRoot = resolve(process.env.PARAX_GENERATED_ROOT ?? repoRoot);
     // 始终从原始模板生成宿主中立的 llms.txt
     const llms = generateLlmsTxt({root: repoRoot, strict: true});
     const todosFormat = genTodosFormat();
@@ -308,8 +320,8 @@ function main(): void {
             }
         };
 
-        emit({path: join(repoRoot, "llms.txt"), content: llms.content, rel: "llms.txt"});
-        emit({path: join(repoRoot, "docs", "TODOS-format.md"), content: todosFormat, rel: "docs/TODOS-format.md"});
+        emit({path: join(outputRoot, "llms.txt"), content: llms.content, rel: "llms.txt"});
+        emit({path: join(outputRoot, "docs", "TODOS-format.md"), content: todosFormat, rel: "docs/TODOS-format.md"});
 
         let built = 0;
         for (const directory of directories) {
@@ -331,6 +343,7 @@ function main(): void {
                 directory.name,
                 templatePath,
                 repoRoot,
+                outputRoot,
             );
             expectedDirs.add(generated.extName);
             for (const file of generated.files) {
@@ -339,13 +352,13 @@ function main(): void {
             built++;
         }
 
-        const outputRoot = join(repoRoot, host.hostSubdir, "skills");
-        if (!DRY_RUN && existsSync(outputRoot)) {
-            for (const entry of readdirSync(outputRoot, {withFileTypes: true})) {
+        const generatedSkillsRoot = join(outputRoot, host.hostSubdir, "skills");
+        if (!DRY_RUN && existsSync(generatedSkillsRoot)) {
+            for (const entry of readdirSync(generatedSkillsRoot, {withFileTypes: true})) {
                 if (!entry.isDirectory() || expectedDirs.has(entry.name)) {
                     continue;
                 }
-                const skillFile = join(outputRoot, entry.name, "SKILL.md");
+                const skillFile = join(generatedSkillsRoot, entry.name, "SKILL.md");
                 const generated = existsSync(skillFile)
                     && readFileSync(skillFile, "utf8").includes("<!-- AUTO-GENERATED from ");
                 if (
@@ -355,14 +368,14 @@ function main(): void {
                         || skillNames.includes(entry.name)
                     )
                 ) {
-                    rmSync(join(outputRoot, entry.name), {recursive: true, force: true});
+                    rmSync(join(generatedSkillsRoot, entry.name), {recursive: true, force: true});
                 }
             }
         }
 
         if (DRY_RUN) {
-            if (existsSync(outputRoot)) {
-                for (const entry of readdirSync(outputRoot, {withFileTypes: true})) {
+            if (existsSync(generatedSkillsRoot)) {
+                for (const entry of readdirSync(generatedSkillsRoot, {withFileTypes: true})) {
                     if (
                         entry.isDirectory() &&
                         (

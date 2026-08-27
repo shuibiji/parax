@@ -1,7 +1,5 @@
 /**
- * @fileoverview 每条工作流都选择同一份明确的项目级计划。
- *
- * 层级：gate · 成本：免费 · 方法：resolver 输出与生成产物守卫。
+ * @fileoverview 验证各工作流选择同一份明确的项目计划
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -20,10 +18,20 @@ const MODES: Record<string, PlanSelectionMode> = {
     codex: "skip",
 };
 
-function file(rel: string): string {
-    return readFileSync(join(ROOT, rel), "utf8");
+/**
+ * 读取仓库文件
+ * @param relativePath 仓库相对路径
+ * @returns 文件内容
+ */
+function file(relativePath: string): string {
+    return readFileSync(join(ROOT, relativePath), "utf8");
 }
 
+/**
+ * 将空白压缩为单个空格
+ * @param text 原始文本
+ * @returns 压缩后的文本
+ */
 function flat(text: string): string {
     return text.replace(/\s+/g, " ");
 }

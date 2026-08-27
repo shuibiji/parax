@@ -11,9 +11,10 @@ import {
 } from "node:fs";
 import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
-import {ALL_HOST_CONFIGS} from "../hosts/index.ts";
+import {ALL_HOST_CONFIGS} from "../hosts";
 import {probeBrowserChromiumDetailed} from "../lib/browser-setup.ts";
 import {probeCodegraphSetupReadOnly} from "../lib/codegraph-setup.ts";
+import {inspectCodexHooks} from "../lib/codex-hooks.ts";
 import {probeCodexSecondVoice} from "../lib/codex-setup.ts";
 import {
     codexPluginId,
@@ -21,9 +22,7 @@ import {
     listCodexMarketplaces,
     listInstalledCodexPlugins,
     marketplaceMatches,
-    pluginManifestMatches,
     pluginMatches,
-    pluginTreesMatch,
     type CodexPluginIdentity,
 } from "../lib/codex-plugin.ts";
 import {
@@ -53,6 +52,8 @@ const CLAUDE_SKILLS_DIR = join(CLAUDE_CONFIG_DIR, "skills");
 const CLAUDE_PLUGIN_ROOT = join(CLAUDE_SKILLS_DIR, "parax");
 // Claude Code 设置文件
 const CLAUDE_SETTINGS = join(CLAUDE_CONFIG_DIR, "settings.json");
+// Codex 配置目录
+const CODEX_HOME = resolve(process.env["CODEX_HOME"] ?? join(homedir(), ".codex"));
 
 // 包元数据中参与诊断的字段
 interface PackageMetadata {
@@ -244,16 +245,28 @@ function linkedSource(path: string): string | null {
 }
 
 /**
- * 返回 Codex 插件身份
+ * 返回 Codex 全局 Skill 发现目录
  * @param host Codex 宿主配置
+ * @returns 全局 Skill 目录
+ */
+function codexSkillsRoot(host: HostConfig): string {
+    const root = host.install.globalSkillRoot;
+    if (!root) {
+        throw new Error(`${host.displayName} does not declare a global Skill root`);
+    }
+    return join(homedir(), root);
+}
+
+/**
+ * 返回旧版 Codex 插件身份
  * @returns 插件身份
  */
-function codexPluginIdentity(host: HostConfig): CodexPluginIdentity {
-    const plugin = host.install.plugin;
-    if (host.name !== "codex" || !plugin) {
-        throw new Error(`${host.displayName} does not declare a Codex plugin`);
-    }
-    return {...plugin, version: packageVersion};
+function legacyCodexPluginIdentity(): CodexPluginIdentity {
+    return {
+        name: "parax",
+        marketplace: "parax-local",
+        version: packageVersion,
+    };
 }
 
 /**
@@ -266,8 +279,7 @@ function canonicalRoot(state: HostState): string {
     if (state.host.name === "claude") {
         return join(state.root, "claude-plugin", "skills");
     }
-    const identity = codexPluginIdentity(state.host);
-    return join(state.root, "codex-marketplace", "plugins", identity.name, "skills");
+    return join(state.root, "codex-skills");
 }
 
 /**
@@ -421,87 +433,44 @@ function inspectClaudePlugin(state: HostState): boolean {
 }
 
 /**
- * 检查 Codex 本地市场和插件注册
- * @param state Codex 宿主状态
- * @returns 插件注册与缓存是否有效
+ * 检查旧版 Codex 插件和递归运行时是否已经移除
+ * @returns 旧版安装是否完全清理
  */
-function inspectCodexPlugin(state: HostState): boolean {
-    const identity = codexPluginIdentity(state.host);
-    const paths = codexPluginPaths(state.root, identity);
+function inspectLegacyCodexInstallation(): boolean {
+    const identity = legacyCodexPluginIdentity();
+    const legacyRoot = join(homedir(), ".codex", "skills", "parax");
+    const paths = codexPluginPaths(legacyRoot, identity);
     let healthy = true;
-
-    try {
-        const manifest = JSON.parse(readFileSync(
-            join(paths.marketplaceRoot, ".agents", "plugins", "marketplace.json"),
-            "utf8",
-        )) as {
-            name?: unknown;
-            plugins?: Array<{
-                name?: unknown;
-                source?: {
-                    source?: unknown;
-                    path?: unknown;
-                };
-            }>;
-        };
-        const plugin = manifest.plugins?.find((entry) => entry.name === identity.name);
-        if (
-            manifest.name !== identity.marketplace
-            || plugin?.source?.source !== "local"
-            || plugin.source.path !== `./plugins/${identity.name}`
-        ) {
-            throw new Error("marketplace manifest does not match the ParaX plugin");
-        }
-    } catch {
-        fail("Codex local marketplace manifest is missing or invalid", true);
+    if (pathEntryExists(legacyRoot)) {
+        fail(`Codex legacy recursive runtime remains: ${legacyRoot}`, true);
         healthy = false;
-    }
-
-    for (const [label, manifestFile] of [
-        ["source", join(paths.sourceRoot, ".codex-plugin", "plugin.json")],
-        ["cache", join(paths.cacheRoot, ".codex-plugin", "plugin.json")],
-    ] as const) {
-        if (!pluginManifestMatches(manifestFile, identity)) {
-            fail(`Codex plugin ${label} manifest is missing or stale`, true);
-            healthy = false;
-        }
+    } else {
+        pass("Codex legacy recursive runtime absent");
     }
 
     try {
         const marketplace = listCodexMarketplaces(ROOT)
             .find((row) => row.name === identity.marketplace);
-        if (!marketplace || !marketplaceMatches(marketplace, paths, identity)) {
-            fail(`Codex marketplace registration is missing or foreign: ${identity.marketplace}`, true);
+        if (marketplace) {
+            const kind = marketplaceMatches(marketplace, paths, identity)
+                ? "legacy"
+                : "foreign";
+            fail(`Codex ${kind} marketplace remains: ${identity.marketplace}`, true);
             healthy = false;
-        } else {
-            pass(`Codex marketplace ${identity.marketplace}`);
         }
-
         const pluginId = codexPluginId(identity);
         const plugin = listInstalledCodexPlugins(ROOT)
             .find((row) => row.pluginId === pluginId);
-        if (
-            !plugin
-            || !pluginMatches(plugin, paths, identity)
-            || plugin.version !== identity.version
-        ) {
-            fail(`Codex plugin registration is missing, foreign, or stale: ${pluginId}`, true);
+        if (plugin) {
+            const kind = pluginMatches(plugin, paths, identity) ? "legacy" : "foreign";
+            fail(`Codex ${kind} plugin remains: ${pluginId}`, true);
             healthy = false;
-        } else if (typeof plugin.enabled !== "boolean") {
-            fail(`Codex plugin state is invalid: ${pluginId}`, true);
-            healthy = false;
-        } else {
-            pass(`Codex plugin ${pluginId} (${plugin.enabled ? "enabled" : "disabled"})`);
+        }
+        if (!marketplace && !plugin) {
+            pass("Codex legacy plugin registration absent");
         }
     } catch (error) {
         fail(`Codex plugin registry cannot be inspected: ${(error as Error).message}`, true);
-        healthy = false;
-    }
-
-    if (pluginTreesMatch(paths.sourceRoot, paths.cacheRoot)) {
-        pass(`Codex plugin cache ${identity.version}`);
-    } else {
-        fail(`Codex plugin cache differs from source version ${identity.version}`, true);
         healthy = false;
     }
     return healthy;
@@ -517,19 +486,19 @@ function inspectSkills(state: HostState): void {
     let healthyArtifacts = 0;
     const checksMetadata = state.host.generation.generateMetadata
         && typeof state.host.generation.metadataFormat === "string";
-    let pluginHealthy: boolean;
-    let codexPaths: ReturnType<typeof codexPluginPaths> | null = null;
+    let integrationHealthy: boolean;
+    let codexExposedRoot: string | null = null;
     if (state.host.name === "claude") {
-        pluginHealthy = inspectClaudePlugin(state);
+        integrationHealthy = inspectClaudePlugin(state);
     } else {
-        pluginHealthy = inspectCodexPlugin(state);
-        codexPaths = codexPluginPaths(state.root, codexPluginIdentity(state.host));
+        integrationHealthy = inspectLegacyCodexInstallation();
+        codexExposedRoot = codexSkillsRoot(state.host);
     }
 
     for (const skill of state.expectedSkills) {
         const canonical = expectedCanonical(state, skill);
         const canonicalSkillFile = join(canonical, "SKILL.md");
-        let canonicalHealthy = pluginHealthy;
+        let canonicalHealthy = integrationHealthy;
         if (!existsSync(canonicalSkillFile)) {
             fail(
                 `${state.host.displayName} canonical skill missing: ${skill.externalName}/SKILL.md`,
@@ -565,12 +534,15 @@ function inspectSkills(state: HostState): void {
                     canonicalHealthy = false;
                 }
             }
-        } else if (!existsSync(join(codexPaths!.cacheRoot, "skills", skill.externalName, "SKILL.md"))) {
-            fail(
-                `${state.host.displayName} cached skill missing: ${skill.externalName}/SKILL.md`,
-                true,
-            );
-            canonicalHealthy = false;
+        } else {
+            const exposed = join(codexExposedRoot!, skill.externalName);
+            if (linkedSource(exposed) !== canonical) {
+                fail(
+                    `${state.host.displayName} exposed skill link is missing or stale: ${skill.externalName}`,
+                    true,
+                );
+                canonicalHealthy = false;
+            }
         }
 
         if (canonicalHealthy) {
@@ -580,9 +552,9 @@ function inspectSkills(state: HostState): void {
         if (checksMetadata) {
             const relative = join("agents", state.host.generation.metadataFormat!);
             const sourceExists = existsSync(join(canonical, relative));
-            const cacheExists = state.host.name !== "codex"
-                || existsSync(join(codexPaths!.cacheRoot, "skills", skill.externalName, relative));
-            if (sourceExists && cacheExists) {
+            const exposedExists = state.host.name !== "codex"
+                || existsSync(join(codexExposedRoot!, skill.externalName, relative));
+            if (sourceExists && exposedExists) {
                 healthyArtifacts++;
             } else {
                 fail(
@@ -605,16 +577,24 @@ function inspectSkills(state: HostState): void {
             }
         }
     } else {
-        const legacyRoot = resolve(state.root, "..");
-        const legacyRegistrations = state.expectedSkills
-            .map((skill) => externalSkillName(skill.name))
-            .filter((name) => pathEntryExists(join(legacyRoot, name)));
-        if (legacyRegistrations.length === 0) {
-            pass("Codex legacy flat skill registrations absent");
-        } else {
-            for (const name of legacyRegistrations) {
-                fail(`Codex legacy flat skill registration remains: ${name}`, true);
-            }
+        const exposedRoot = codexSkillsRoot(state.host);
+        const unprefixed = state.expectedSkills
+            .filter(({name, externalName}) => name !== externalName)
+            .map(({name}) => name)
+            .filter((name) => pathEntryExists(join(exposedRoot, name)));
+        for (const name of unprefixed) {
+            fail(`Codex unprefixed skill registration remains: ${name}`, true);
+        }
+        const expectedNames = new Set(state.expectedSkills.map(({externalName}) => externalName));
+        const unexpected = existsSync(exposedRoot)
+            ? readdirSync(exposedRoot)
+                .filter((name) => name.startsWith("parax-") && !expectedNames.has(name))
+            : [];
+        for (const name of unexpected) {
+            fail(`Codex unexpected ParaX skill registration remains: ${name}`, true);
+        }
+        if (unprefixed.length === 0 && unexpected.length === 0) {
+            pass("Codex unprefixed and stale skill registrations absent");
         }
     }
 
@@ -781,6 +761,32 @@ function inspectClaudeHooks(state: HostState): void {
 }
 
 /**
+ * 检查 Codex 用户级安全 Hook 是否完整且无重复
+ * @param state Codex 宿主状态
+ */
+function inspectCodexSafetyHooks(state: HostState): void {
+    const legacyRuntime = join(homedir(), ".codex", "skills", "parax");
+    try {
+        const inspection = inspectCodexHooks(
+            state.root,
+            CODEX_HOME,
+            [legacyRuntime],
+        );
+        if (inspection.expected === 3 && inspection.owned === 3) {
+            pass("OpenAI Codex CLI safety hooks 3/3");
+        } else {
+            fail(
+                `OpenAI Codex CLI safety hooks ${inspection.expected}/3 `
+                + `(${inspection.owned} ParaX entries)`,
+                true,
+            );
+        }
+    } catch (error) {
+        fail(`Codex hooks are invalid: ${(error as Error).message}`, true);
+    }
+}
+
+/**
  * 检查已确认归属的宿主安装
  *
  * @param state 宿主状态
@@ -801,6 +807,8 @@ function inspectOwnedHost(state: HostState): void {
     inspectSkills(state);
     if (state.host.name === "claude") {
         inspectClaudeHooks(state);
+    } else {
+        inspectCodexSafetyHooks(state);
     }
 }
 
@@ -847,25 +855,25 @@ function inspectUnownedHost(state: HostState): void {
             }
         }
     } else {
-        const legacyRoot = resolve(state.root, "..");
-        const legacyCanonicalRoot = join(state.root, "codex-skills");
+        const exposedRoot = codexSkillsRoot(state.host);
+        const canonicalSkillsRoot = join(state.root, "codex-skills");
         for (const skill of state.expectedSkills) {
-            const name = externalSkillName(skill.name);
-            const target = join(legacyRoot, name);
+            const target = join(exposedRoot, skill.externalName);
             if (!pathEntryExists(target)) {
                 continue;
             }
             const source = linkedSource(target);
-            if (source === join(legacyCanonicalRoot, name) || source?.startsWith(`${legacyCanonicalRoot}/`)) {
+            if (source === join(canonicalSkillsRoot, skill.externalName)) {
                 remnants++;
             } else {
                 conflicts++;
-                fail(`${state.host.displayName} foreign skill conflict: ${name}`);
+                fail(`${state.host.displayName} foreign skill conflict: ${skill.externalName}`);
             }
         }
 
-        const identity = codexPluginIdentity(state.host);
-        const paths = codexPluginPaths(state.root, identity);
+        const identity = legacyCodexPluginIdentity();
+        const legacyRuntime = join(homedir(), ".codex", "skills", "parax");
+        const paths = codexPluginPaths(legacyRuntime, identity);
         if (state.rootExists || pathEntryExists(paths.configFile)) {
             try {
                 const marketplace = listCodexMarketplaces(ROOT)
@@ -904,6 +912,21 @@ function inspectUnownedHost(state: HostState): void {
         const settings = readClaudeSettings();
         if (!settings.invalid) {
             hookRemnants = ownedHookRows(settings.settings ?? {}, state.root).length;
+        }
+    } else {
+        const legacyRuntime = join(homedir(), ".codex", "skills", "parax");
+        try {
+            hookRemnants = inspectCodexHooks(
+                state.root,
+                CODEX_HOME,
+                [legacyRuntime],
+            ).owned;
+        } catch (error) {
+            if (state.rootExists) {
+                fail(`Codex hooks are invalid: ${(error as Error).message}`);
+            } else {
+                warn(`Codex hooks could not be inspected: ${(error as Error).message}`);
+            }
         }
     }
 

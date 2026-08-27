@@ -1,4 +1,6 @@
-// Tier: periodic · Cost: paid · Method: real Agent SDK AskUserQuestion interception for each Design Skill.
+/**
+ * @fileoverview 验证各设计 Skill 会询问缺失的初始决策
+ */
 import {describe, expect, test} from "bun:test";
 import {writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -64,6 +66,12 @@ describeE2E("Design Skill decisions", () => {
                         PARAX_STATE_ROOT: join(fx.root, ".parax"),
                         PARAX_SESSION_KIND: "interactive",
                     },
+                    /**
+                     * 回答设计流程中的提问
+                     * @param toolName 工具名称
+                     * @param input 工具输入
+                     * @returns 工具使用决定
+                     */
                     canUseTool: async (toolName, input) => {
                         if (toolName !== "AskUserQuestion") {
                             return passThroughNonAskUserQuestion(toolName, input);

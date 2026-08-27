@@ -1,9 +1,8 @@
 /**
- * @fileoverview 基线分支 CLI 的整链黑盒测试。git 仓库、HOME、gh/glab 都是临时夹具，
- * 不读取操作者登录态，也不触网。
+ * @fileoverview 验证基线分支 CLI 的隔离黑盒探测顺序
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -12,18 +11,31 @@ const SCRIPT = join(import.meta.dir, "..", "bin", "parax-base-branch.ts");
 const BUN = process.execPath;
 const dirs: string[] = [];
 
+/**
+ * 基线分支测试仓库
+ */
 interface RepoFixture {
     home: string;
     path: string;
     repo: string;
 }
 
+/**
+ * 创建并登记临时目录
+ * @param prefix 目录前缀
+ * @returns 临时目录
+ */
 function tmp(prefix: string): string {
     const dir = mkdtempSync(join(tmpdir(), prefix));
     dirs.push(dir);
     return dir;
 }
 
+/**
+ * 执行测试仓库中的 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ */
 function git(cwd: string, ...args: string[]): void {
     const result = spawnSync("git", args, {cwd, stdio: "pipe", timeout: 5000});
     if (result.status !== 0) {
@@ -31,6 +43,11 @@ function git(cwd: string, ...args: string[]): void {
     }
 }
 
+/**
+ * 创建隔离的 Git 仓库夹具
+ * @param remote 可选远端地址
+ * @returns 仓库夹具
+ */
 function fixture(remote?: string): RepoFixture {
     const root = tmp("parax-base-test-");
     const repo = join(root, "repo");
@@ -51,16 +68,27 @@ function fixture(remote?: string): RepoFixture {
     return {repo, home, path: `${bin}${delimiter}${process.env.PATH ?? "/usr/bin:/bin"}`};
 }
 
-function fakeCommand(fx: RepoFixture, name: "gh" | "glab", body: string): void {
-    const file = join(fx.path.split(delimiter)[0]!, name);
+/**
+ * 安装 gh 或 glab 命令替身
+ * @param fixture 仓库夹具
+ * @param name 命令名称
+ * @param body shell 正文
+ */
+function fakeCommand(fixture: RepoFixture, name: "gh" | "glab", body: string): void {
+    const file = join(fixture.path.split(delimiter)[0]!, name);
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
     chmodSync(file, 0o755);
 }
 
-function run(fx: RepoFixture): {exitCode: number; stdout: string; stderr: string} {
+/**
+ * 执行基线分支 CLI
+ * @param fixture 仓库夹具
+ * @returns 退出码和输出
+ */
+function run(fixture: RepoFixture): {exitCode: number; stdout: string; stderr: string} {
     const result = Bun.spawnSync([BUN, SCRIPT], {
-        cwd: fx.repo,
-        env: {HOME: fx.home, PATH: fx.path},
+        cwd: fixture.repo,
+        env: {HOME: fixture.home, PATH: fixture.path},
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -78,7 +106,7 @@ afterAll(() => {
 });
 
 describe("parax-base-branch", () => {
-    test("GitHub origin 优先取当前 PR 的目标分支", () => {
+    test("prefers the current GitHub PR target branch", () => {
         const fx = fixture("git@github.com:example/project.git");
         fakeCommand(fx, "gh", `
 case "$1 $2" in
@@ -95,7 +123,7 @@ esac`);
         });
     });
 
-    test("GitHub PR 缺失时退到仓库默认分支", () => {
+    test("falls back to the GitHub default branch without a PR", () => {
         const fx = fixture("https://github.com/example/project.git");
         fakeCommand(fx, "gh", `
 case "$1 $2" in
@@ -108,7 +136,7 @@ esac`);
         expect(run(fx).stdout).toBe("PLATFORM: github\nBASE_BRANCH: trunk\n");
     });
 
-    test("GitLab JSON 允许夹杂非 JSON 行并抽出 MR 目标分支", () => {
+    test("extracts a GitLab MR target from mixed output", () => {
         const fx = fixture("ssh://git@gitlab.example.test/group/project.git");
         fakeCommand(fx, "gh", "exit 1");
         fakeCommand(fx, "glab", `
@@ -121,7 +149,7 @@ esac`);
         expect(run(fx).stdout).toBe("PLATFORM: gitlab\nBASE_BRANCH: stable\n");
     });
 
-    test("未知自建 URL 可由 glab 登录态判 GitLab并取默认分支", () => {
+    test("uses glab authentication for an unknown self-hosted URL", () => {
         const fx = fixture("ssh://git@code.example.test/group/project.git");
         fakeCommand(fx, "gh", "exit 1");
         fakeCommand(fx, "glab", `
@@ -135,7 +163,7 @@ esac`);
         expect(run(fx).stdout).toBe("PLATFORM: gitlab\nBASE_BRANCH: develop\n");
     });
 
-    test("平台命令全失败时用 origin/HEAD 的本地符号引用", () => {
+    test("uses the local origin HEAD when platform commands fail", () => {
         const fx = fixture();
         fakeCommand(fx, "gh", "exit 1");
         fakeCommand(fx, "glab", "exit 1");
@@ -145,7 +173,7 @@ esac`);
         expect(run(fx).stdout).toBe("PLATFORM: unknown\nBASE_BRANCH: trunk\n");
     });
 
-    test("没有 origin/HEAD 时可从 origin/master 推断基线", () => {
+    test("infers the baseline from origin master without origin HEAD", () => {
         const fx = fixture();
         fakeCommand(fx, "gh", "exit 1");
         fakeCommand(fx, "glab", "exit 1");
@@ -154,7 +182,7 @@ esac`);
         expect(run(fx).stdout).toBe("PLATFORM: unknown\nBASE_BRANCH: master\n");
     });
 
-    test("所有探测失败时仍输出 unknown/main 并正常退出", () => {
+    test("returns unknown and main when every probe fails", () => {
         const fx = fixture();
         fakeCommand(fx, "gh", "exit 1");
         fakeCommand(fx, "glab", "exit 1");

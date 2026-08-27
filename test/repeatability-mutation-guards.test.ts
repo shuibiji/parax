@@ -1,7 +1,5 @@
 /**
  * @fileoverview 验证重复执行与安全边界守卫在被移除后会触发真实测试失败
- *
- * Tier: gate. Cost: free. Method: isolated source mutations executed by production tests.
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -21,7 +19,6 @@ const ROOT = join(import.meta.dir, "..");
 const sandbox = mkdtempSync(join(tmpdir(), "parax-repeatability-mutation-"));
 
 const COPY_PATHS = [
-    ".agents",
     "assets",
     "bin",
     "docs",

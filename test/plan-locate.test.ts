@@ -1,4 +1,3 @@
-// Tier: gate · Cost: free · Method: synthetic plan inputs and production CLI subprocesses
 /**
  * @fileoverview 验证项目计划定位选择命令和生成消费接线
  */

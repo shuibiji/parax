@@ -1,7 +1,5 @@
 /**
  * @fileoverview 公共生命周期命令的帮助必须只读并以成功状态退出
- *
- * Tier: gate. Cost: free. Method: production CLI subprocesses in a guarded temporary HOME.
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -33,9 +31,15 @@ let before: string[] = [];
 /**
  * 记录隔离目录的文件形状与内容
  * @param root 隔离根目录
+ * @returns 目录快照
  */
 function snapshot(root: string): string[] {
     const rows: string[] = [];
+    /**
+     * 递归记录目录条目
+     * @param path 当前绝对路径
+     * @param relative 当前相对路径
+     */
     const visit = (path: string, relative: string): void => {
         const stat = lstatSync(path);
         if (stat.isSymbolicLink()) {
@@ -58,6 +62,7 @@ function snapshot(root: string): string[] {
 /**
  * 在隔离环境运行公共命令
  * @param command 命令及参数
+ * @returns 命令结果
  */
 function run(command: string[]): Result {
     const result = Bun.spawnSync(command, {

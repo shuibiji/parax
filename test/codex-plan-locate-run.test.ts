@@ -1,7 +1,5 @@
 /**
- * @fileoverview Codex 使用共享的项目计划定位器，但不强制计划必须存在。
- *
- * 层级：gate · 成本：免费 · 方法：生成散文与 resolver 源码守卫。
+ * @fileoverview 验证 Codex 共享项目计划定位器且不强制计划存在
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -9,7 +7,17 @@ import {join} from "node:path";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");
+
+/**
+ * 读取 Codex Skill 生成正文
+ * @returns 生成正文
+ */
 const generated = (): string => readFileSync(join(ROOT, "skills", "codex", "SKILL.md"), "utf8");
+
+/**
+ * 读取 Codex Skill 模板正文
+ * @returns 模板正文
+ */
 const template = (): string => readFileSync(join(ROOT, "skills", "codex", "SKILL.md.tmpl"), "utf8");
 
 describe("Codex project-plan selection", () => {

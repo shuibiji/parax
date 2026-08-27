@@ -2,7 +2,7 @@
  * @fileoverview 构建计划反证检查和不可用时的继续规则
  */
 
-import type {BuildContext} from "./index.ts";
+import type {BuildContext} from ".";
 import {
     genPlanningVoicePass,
     genPlanningVoicePreflight,

@@ -1,10 +1,5 @@
 /**
- * @fileoverview 代码评审针对同一份精确基础 diff 运行盲审 Agent 和带上下文 Codex。
- *
- * 方法：构造临时功能 diff、预埋缺陷与计划完成度审计，并结合 parax 的生产提示词对契约、
- * 原始事件顺序和凭据边界检查。
- *
- * 层级：periodic · 成本：付费 · 方法：真实 Claude 子代理 + 真实 Codex CLI + 生产评审技能。
+ * @fileoverview 验证代码评审使用同一基础 diff 运行盲审 Agent 和带上下文 Codex
  */
 import {describe, expect, test} from "bun:test";
 import {
@@ -83,16 +78,30 @@ const PRIMARY_CONTEXT = "PRIMARY-REVIEW-CONTEXT: guest authorization finding fro
 
 type CodexAuth = {root: string; home: string};
 
+/**
+ * 在夹具仓库运行 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
 }
 
+/**
+ * 返回真实 Codex 凭据路径
+ * @returns 凭据路径
+ */
 function realAuthPath(): string {
     return join(homedir(), ".codex", "auth.json");
 }
 
+/**
+ * 创建只链接真实凭据的隔离 Codex HOME
+ * @returns 隔离凭据目录
+ */
 function isolatedCodexHome(): CodexAuth {
     const auth = realAuthPath();
     if (!existsSync(auth)) {
@@ -105,6 +114,13 @@ function isolatedCodexHome(): CodexAuth {
     return {root, home};
 }
 
+/**
+ * 执行项目标识运行时命令
+ * @param cwd 仓库目录
+ * @param root 运行时根目录
+ * @param args 命令参数
+ * @returns 标准输出
+ */
 function runtimeOutput(cwd: string, root: string, ...args: string[]): string {
     const result = spawnSync("bun", [join(root, "bin", "parax-slug.ts"), ...args], {
         cwd,
@@ -116,6 +132,12 @@ function runtimeOutput(cwd: string, root: string, ...args: string[]): string {
     return result.stdout.trim();
 }
 
+/**
+ * 查找读取指定提示词的 Claude 外部声音
+ * @param calls 工具调用
+ * @param promptPath 提示词路径
+ * @returns 匹配调用
+ */
 function matchingAgent(calls: readonly ToolCall[], promptPath: string): ToolCall | undefined {
     return calls.find((call) =>
         (call.tool === "Agent" || call.tool === "Task") &&
@@ -124,6 +146,12 @@ function matchingAgent(calls: readonly ToolCall[], promptPath: string): ToolCall
     );
 }
 
+/**
+ * 查找读取指定提示词的 Codex 外部声音
+ * @param calls 工具调用
+ * @param promptPath 提示词路径
+ * @returns 匹配调用
+ */
 function matchingCodex(calls: readonly ToolCall[], promptPath: string): ToolCall | undefined {
     return calls.find((call) =>
         call.tool === "Bash" &&
@@ -133,10 +161,19 @@ function matchingCodex(calls: readonly ToolCall[], promptPath: string): ToolCall
     );
 }
 
+/**
+ * 规范化外部声音输出
+ * @param call 工具调用
+ * @returns 小写输出
+ */
 function findingText(call: ToolCall | undefined): string {
     return (call?.output ?? "").toLowerCase();
 }
 
+/**
+ * 执行一种代码评审模式
+ * @param mode 评审模式
+ */
 async function runReview(mode: ReviewMode): Promise<void> {
     const auth = isolatedCodexHome();
     const authMtime = statSync(realAuthPath()).mtimeMs;
@@ -194,6 +231,12 @@ async function runReview(mode: ReviewMode): Promise<void> {
         const statusBefore = git(fx.root, "status", "--porcelain=v1");
 
         result = await runSkill({
+            /**
+             * 判断双声评审证据是否完整
+             * @param _visible 当前可见输出
+             * @param calls 工具调用
+             * @returns 是否完成评审
+             */
             stopWhen: (_visible, calls) => codeReviewDualVoiceEvidence(calls),
             prompt: [
                 "Automated execution test. No human is present.",

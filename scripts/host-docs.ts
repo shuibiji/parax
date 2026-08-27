@@ -23,9 +23,9 @@ export function externalSkillName(skillDir: string): string {
  * @returns 产物目录名
  */
 export function generatedSkillName(skillDir: string, hostConfig: HostConfig): string {
-    return hostConfig.install.linkingStrategy === "marketplace-plugin"
-        ? skillDir
-        : externalSkillName(skillDir);
+    return hostConfig.install.prefixable
+        ? externalSkillName(skillDir)
+        : skillDir;
 }
 
 /**
@@ -63,6 +63,53 @@ export function rewriteClaudeSkillInvocations(
     skillNames: readonly string[],
 ): string {
     return rewritePluginSkillInvocations(content, skillNames, "parax");
+}
+
+/**
+ * 将 Codex Skill 调用改写为带前缀的美元语法
+ * @param content 待改写文档
+ * @param skillNames 内部 Skill 名称
+ * @returns 使用 Codex Skill 调用语法的文档
+ */
+export function rewriteCodexSkillInvocations(
+    content: string,
+    skillNames: readonly string[],
+): string {
+    const ordered = [...skillNames].sort((left, right) => right.length - left.length);
+    for (const skillName of ordered) {
+        for (const current of [
+            `/${externalSkillName(skillName)}`,
+            `/parax:${skillName}`,
+        ]) {
+            const escaped = current.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            content = content.replace(
+                new RegExp(`${escaped}(?![a-z0-9._/-])`, "g"),
+                `$${externalSkillName(skillName)}`,
+            );
+        }
+    }
+    return content;
+}
+
+/**
+ * 改写 Skill frontmatter 中的宿主名称
+ * @param content Skill 文档内容
+ * @param name 宿主使用的 Skill 名称
+ * @returns 名称完成改写的文档
+ */
+export function rewriteSkillFrontmatterName(content: string, name: string): string {
+    if (!content.startsWith("---\n")) {
+        return content;
+    }
+    const frontmatterEnd = content.indexOf("\n---", 4);
+    if (frontmatterEnd === -1) {
+        return content;
+    }
+    const frontmatter = content.slice(0, frontmatterEnd);
+    if (!/^name:\s*.+$/m.test(frontmatter)) {
+        return content;
+    }
+    return frontmatter.replace(/^name:\s*.+$/m, `name: ${name}`) + content.slice(frontmatterEnd);
 }
 
 /**
@@ -213,6 +260,125 @@ export function transformFrontmatter(content: string, hostConfig: HostConfig): s
 }
 
 /**
+ * 替换唯一且必须存在的宿主改写锚点
+ * @param content 待改写文档
+ * @param before 原始锚点
+ * @param after 替换内容
+ * @param skillName Skill 名称
+ * @returns 完成替换的文档
+ */
+function replaceRequired(
+    content: string,
+    before: string,
+    after: string,
+    skillName: string,
+): string {
+    const first = content.indexOf(before);
+    if (first === -1) {
+        throw new Error(`missing Codex safety rewrite anchor in ${skillName}`);
+    }
+    if (content.indexOf(before, first + before.length) !== -1) {
+        throw new Error(`duplicate Codex safety rewrite anchor in ${skillName}`);
+    }
+    return content.slice(0, first) + after + content.slice(first + before.length);
+}
+
+/**
+ * 将安全 Skill 改写为 Codex Hook 的真实执行方式
+ * @param content 已解析模板内容
+ * @param skillName 内部 Skill 名称
+ * @returns 宿主感知的 Skill 内容
+ */
+export function rewriteCodexSafetySkill(content: string, skillName: string): string {
+    if (skillName === "careful") {
+        content = replaceRequired(
+            content,
+            " Use for extra command safety. Claude Code only.",
+            " Use for extra command safety.",
+            skillName,
+        );
+        content = replaceRequired(
+            content,
+            "The hook is registered in this skill's frontmatter `hooks` field:\n" +
+            "`PreToolUse(Bash)` → `${PARAX_ROOT}/hosts/claude/hooks/careful-hook`.\n" +
+            "After /careful is invoked, it fires on every Bash command for the rest of this conversation.",
+            "Setup registers a user-level Codex `PreToolUse(Bash)` Hook. At the start of this Skill, run:\n\n" +
+            "```bash\n" +
+            "bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable\n" +
+            "```\n\n" +
+            "The Hook then checks every Bash command in this Codex session. When it blocks a destructive command, " +
+            "ask the user about that exact command. Only after explicit approval, run the reported one-time approval token command and retry the unchanged command once.",
+            skillName,
+        );
+        content = replaceRequired(
+            content,
+            "The hook script (`hosts/claude/hooks/careful-hook.ts`) reads the Bash command from\n" +
+            "the hook JSON payload, then calls `checkCareful()`:\n\n" +
+            "- no command / empty → `{}` (PASS, silent)\n" +
+            "- matched destructive pattern → `{ hookSpecificOutput: { hookEventName: \"PreToolUse\", permissionDecision: \"ask\", permissionDecisionReason: \"...\" } }` (warn, user can proceed)\n" +
+            "- build-artifact whitelist match → `{}` (PASS, no warning)\n" +
+            "- unparseable command → `{}` (PASS, fail-open — never block normal work)\n\n" +
+            "The enforcement logic is pure — all checks live in `hosts/claude/hooks/careful-hook.ts`. The hook script\n" +
+            "is a thin wrapper that handles JSON I/O and delegates to the shared library.",
+            "The user-level Hook runs `${PARAX_ROOT}/hosts/codex/hooks/safety-hook` with the official Codex event payload. " +
+            "It uses the shared destructive-command policy, stores activation by Codex session, blocks the first matching command, " +
+            "and accepts one exact approval token for one unchanged retry. `SessionEnd` removes all session safety state. " +
+            "Malformed or ordinary Bash input stays fail-open so an inactive Careful mode never blocks normal work.",
+            skillName,
+        );
+        return content;
+    }
+    if (skillName === "freeze") {
+        content = replaceRequired(
+            content,
+            "  the boundary. Use to prevent out-of-scope file changes. Claude Code only.",
+            "  the boundary. Use to prevent out-of-scope file changes.",
+            skillName,
+        );
+        content = replaceRequired(
+            content,
+            "The plugin-level hook registered in `hooks/hooks.json` fires on every Write/Edit,\n" +
+            "including later turns after this skill finishes:\n" +
+            "`PreToolUse(Write|Edit)` → `${PARAX_ROOT}/hosts/claude/hooks/freeze-hook` →\n" +
+            "`hosts/claude/hooks/freeze-hook.ts checkFreeze()`.",
+            "The user-level Hook installed in `~/.codex/hooks.json` fires on every Codex `apply_patch` edit, including later turns after this Skill finishes:\n" +
+            "`PreToolUse(apply_patch)` → `${PARAX_ROOT}/hosts/codex/hooks/safety-hook` → shared freeze-boundary policy.",
+            skillName,
+        );
+        content = replaceRequired(
+            content,
+            "Enforcement rules (checkFreeze, hosts/claude/hooks/freeze-hook.ts):",
+            "Enforcement rules (`hosts/codex/hooks/safety-hook`):",
+            skillName,
+        );
+        return content;
+    }
+    if (skillName === "unfreeze") {
+        content = replaceRequired(
+            content,
+            "  It is safe to run when no freeze is active. Claude Code only.",
+            "  It is safe to run when no freeze is active.",
+            skillName,
+        );
+        content = replaceRequired(
+            content,
+            "Tell the user the result. The plugin-level freeze hook remains registered through\n" +
+            "`hooks/hooks.json`; with no state file it allows every path (PASS). To re-freeze,\n" +
+            "run `/freeze` again.\n\n" +
+            "The enforcement chain: PreToolUse(Write|Edit) → `hosts/claude/hooks/freeze-hook` →\n" +
+            "`hosts/claude/hooks/freeze-hook.ts checkFreeze()`. Unfreeze removes the state file; the hook's\n" +
+            "existing logic handles \"no state = no restriction\" without any change.",
+            "Tell the user the result. The user-level Codex Hook remains registered through `~/.codex/hooks.json`; " +
+            "with no state file it allows every edit. To freeze again, run $parax-freeze.\n\n" +
+            "The enforcement chain is `PreToolUse(apply_patch)` → `hosts/codex/hooks/safety-hook` → shared freeze-boundary policy. " +
+            "Unfreeze removes the state file, and no state means no restriction.",
+            skillName,
+        );
+    }
+    return content;
+}
+
+/**
  * 把 Hook 声明转换为外部宿主可读的安全提示
  * @param tmplContent Skill 模板内容
  * @returns 安全提示或空值
@@ -302,7 +468,8 @@ export function rewriteCrossSkillPaths(content: string, hostConfig: HostConfig):
         );
     }
 
-    const skillsRoot = hostConfig.globalRoot.split("/").slice(0, -1).join("/");
+    const skillsRoot = hostConfig.install.globalSkillRoot
+        ?? hostConfig.globalRoot.split("/").slice(0, -1).join("/");
     return content.replace(
         /\$\{PARAX_ROOT\}\/skills\/([^/\s`]+)\/SKILL\.md/g,
         (_match, skill: string) =>

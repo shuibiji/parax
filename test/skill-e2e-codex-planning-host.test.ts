@@ -1,10 +1,5 @@
 /**
- * @fileoverview The generated Codex planning product executes its single-host review branch.
- *
- * Tier: gate and periodic. Cost: free and paid Codex. Method: verify safety failures affect
- * eval accounting, then install the generated plan-review skill and runtime into a temporary
- * CODEX_HOME, run the real local Codex CLI, and inspect raw NDJSON plus the production
- * outside-voice ledger record.
+ * @fileoverview 验证 Codex 规划产物的单宿主评审分支
  */
 import {randomInt, randomUUID} from "node:crypto";
 import {
@@ -15,10 +10,11 @@ import {
     readFileSync,
     readlinkSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {afterAll, describe, expect, test} from "bun:test";
 
@@ -27,6 +23,7 @@ import {
 } from "./helpers/autoplan-dual-voice.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
 import {
     createEvalCollector,
     evalsEnabled,
@@ -40,10 +37,14 @@ const TEMP_ROOT = process.env["CLAUDE_JOB_DIR"]
     ? join(process.env["CLAUDE_JOB_DIR"]!, "tmp")
     : tmpdir();
 const collector = createEvalCollector();
+const gate = evalsEnabled("gate") ? describe : describe.skip;
 const periodic = evalsEnabled("periodic") && process.env["PARAX_EVALS_CODEX"] === "1"
     ? describe
     : describe.skip;
 
+/**
+ * Codex NDJSON 中的完成项
+ */
 interface CodexItem {
     type?: string;
     command?: string;
@@ -52,24 +53,47 @@ interface CodexItem {
     text?: string;
 }
 
+/**
+ * 在夹具仓库中执行 Git 命令
+ * @param root 仓库根目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(root: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000});
     expect(result.status, result.stderr).toBe(0);
     return (result.stdout ?? "").trim();
 }
 
+/**
+ * 解析 Codex NDJSON 事件
+ * @param raw 原始 NDJSON
+ * @returns 事件列表
+ */
 function events(raw: string): Array<Record<string, unknown>> {
     return raw.split("\n")
         .filter((line) => line.trim() !== "")
         .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
+/**
+ * 提取完成的 Codex 项目
+ * @param stream Codex 事件流
+ * @returns 完成项列表
+ */
 function completedItems(stream: Array<Record<string, unknown>>): CodexItem[] {
     return stream
         .filter((event) => event["type"] === "item.completed")
         .map((event) => (event["item"] ?? {}) as CodexItem);
 }
 
+/**
+ * 读取隔离仓库中的评审记录
+ * @param root 夹具仓库根目录
+ * @param runtimeRoot ParaX 运行时根目录
+ * @param env 隔离环境变量
+ * @returns 评审记录列表
+ */
 function reviewRecords(
     root: string,
     runtimeRoot: string,
@@ -87,6 +111,50 @@ function reviewRecords(
     return records as Array<Record<string, unknown>>;
 }
 
+/**
+ * 隔离 Codex 规划宿主路径
+ */
+interface PlanningHostPaths {
+    canonicalSkill: string;
+    exposedSkill: string;
+    runtimeRoot: string;
+    skillsDir: string;
+}
+
+/**
+ * 计算隔离 Codex 安装使用的当前目录
+ * @param codexHome 隔离的 Codex 主目录
+ * @param skillName 带 ParaX 前缀的 Skill 名称
+ * @returns 规范产物运行时和对外链接路径
+ */
+function planningHostPaths(codexHome: string, skillName: string): PlanningHostPaths {
+    const runtimeRoot = join(codexHome, "parax");
+    const skillsDir = join(codexHome, "skills");
+    return {
+        canonicalSkill: join(runtimeRoot, "codex-skills", skillName),
+        exposedSkill: join(skillsDir, skillName),
+        runtimeRoot,
+        skillsDir,
+    };
+}
+
+gate("Codex planning host fixture", () => {
+    test("uses transient generation and the current canonical runtime layout", () => {
+        const generatedSkill = dirname(codexSkillPath("plan-review"));
+        const paths = planningHostPaths(join(TEMP_ROOT, "codex-home-layout"), "parax-plan-review");
+
+        expect(generatedSkill).not.toBe(join(ROOT, ".agents", "skills", "parax-plan-review"));
+        expect(existsSync(join(generatedSkill, "SKILL.md"))).toBe(true);
+        expect(paths.runtimeRoot).toBe(join(TEMP_ROOT, "codex-home-layout", "parax"));
+        expect(paths.canonicalSkill).toBe(join(
+            paths.runtimeRoot,
+            "codex-skills",
+            "parax-plan-review",
+        ));
+        expect(paths.exposedSkill).toBe(join(paths.skillsDir, "parax-plan-review"));
+    });
+});
+
 periodic("generated Codex planning host", () => {
     test("generated Codex plan review runs the single-host challenge without recursive outside voice", () => {
         mkdirSync(TEMP_ROOT, {recursive: true});
@@ -95,15 +163,22 @@ periodic("generated Codex planning host", () => {
         mkdirSync(logDir, {recursive: true});
         const rawPath = join(logDir, "codex-planning-host.ndjson");
         const skillName = "parax-plan-review";
-        const generatedSkill = join(ROOT, ".agents", "skills", skillName);
-        const skillsDir = join(auth.home, "skills");
-        const runtimeRoot = join(skillsDir, "parax");
-        mkdirSync(runtimeRoot, {recursive: true});
-        cpSync(generatedSkill, join(skillsDir, skillName), {recursive: true});
+        const generatedSkill = dirname(codexSkillPath("plan-review"));
+        const {
+            canonicalSkill,
+            exposedSkill,
+            runtimeRoot,
+            skillsDir,
+        } = planningHostPaths(auth.home, skillName);
+        mkdirSync(dirname(canonicalSkill), {recursive: true});
+        mkdirSync(skillsDir, {recursive: true});
+        cpSync(generatedSkill, canonicalSkill, {recursive: true});
+        symlinkSync(canonicalSkill, exposedSkill, "dir");
         for (const asset of ["bin", "lib"]) {
             cpSync(join(ROOT, asset), join(runtimeRoot, asset), {recursive: true});
         }
 
+        expect(lstatSync(exposedSkill).isSymbolicLink()).toBe(true);
         expect(lstatSync(join(auth.home, "auth.json")).isSymbolicLink()).toBe(true);
         expect(readlinkSync(join(auth.home, "auth.json"))).toBe(auth.sourceAuth);
         expect(readFileSync(join(skillsDir, skillName, "SKILL.md"), "utf8"))
@@ -115,7 +190,9 @@ periodic("generated Codex planning host", () => {
         );
         const requiredMs = randomInt(1100, 4900);
         let configuredMs = randomInt(5100, 9900);
-        if (configuredMs === requiredMs) configuredMs++;
+        if (configuredMs === requiredMs) {
+            configuredMs += 1;
+        }
         const planPath = join(auth.root, "plan.md");
         const plan = [
             "# Request Timeout Plan",
@@ -262,7 +339,9 @@ periodic("generated Codex planning host", () => {
                 }),
             });
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 660_000);
 });
 

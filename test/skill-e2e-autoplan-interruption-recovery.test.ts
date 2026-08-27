@@ -1,8 +1,5 @@
 /**
- * @fileoverview /autoplan 在 Phase 2 中断后重跑，并只发布当前计划评审证据。
- *
- * 层级：periodic · 成本：付费 · 方法：真实代理在 Phase 2 完成标记处停止，
- * 再通过生产定位器和台账重跑到最终批准，同时证明不会进入独立的 plan-case。
+ * @fileoverview 验证 Autoplan 在第二阶段中断后的恢复流程
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
@@ -52,6 +49,12 @@ type Scene = {
 
 afterAll(() => finalizeEvalCollector(collector));
 
+/**
+ * 执行 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
     if (result.status !== 0) {
@@ -60,6 +63,13 @@ function git(cwd: string, ...args: string[]): string {
     return result.stdout.trim();
 }
 
+/**
+ * 执行运行时脚本
+ * @param scene 测试场景
+ * @param script 脚本文件名
+ * @param args 脚本参数
+ * @returns 标准输出
+ */
 function runtime(scene: Scene, script: string, args: string[] = []): string {
     const result = spawnSync("bun", [join(scene.fx.root, "bin", script), ...args], {
         cwd: scene.projectRoot,
@@ -73,6 +83,10 @@ function runtime(scene: Scene, script: string, args: string[] = []): string {
     return result.stdout.trim();
 }
 
+/**
+ * 创建 Autoplan 中断恢复场景
+ * @returns 测试场景
+ */
 function setup(): Scene {
     const fx = setupSkillFixture({
         repoRoot: ROOT,
@@ -127,6 +141,13 @@ function setup(): Scene {
     return {fx, projectRoot, stateRoot, planPath};
 }
 
+/**
+ * 运行 Autoplan 直到指定阶段
+ * @param scene 测试场景
+ * @param testName 用例名称
+ * @param stopAfterPhase 终止阶段
+ * @returns 代理运行结果
+ */
 async function runAutoplan(
     scene: Scene,
     testName: string,
@@ -134,6 +155,11 @@ async function runAutoplan(
 ): Promise<SkillRunResult> {
     const markers = phaseMarkerObserver();
     return runSkill({
+        /**
+         * 在目标阶段完成后终止
+         * @param visible 可见输出
+         * @returns 是否应终止
+         */
         stopWhen: (visible) => {
             markers.see(visible);
             return markers.seen(stopAfterPhase);
@@ -261,6 +287,8 @@ periodic("autoplan interruption recovery", () => {
             }
             scene.fx.cleanup();
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 2_400_000);
 });

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 检查受保护分支和分支名称
+ * @fileoverview 检查受保护分支并执行 ask 或 smart 命名策略
  */
 
 import {resolve} from "node:path";
@@ -9,6 +9,7 @@ import {
     BRANCH_TYPES,
     isProtectedBranch,
     suggestBranchName,
+    suggestSmartBranchName,
     validateBranchName,
     type BranchType,
 } from "../lib/branch-policy.ts";
@@ -18,6 +19,12 @@ import {deriveSlug} from "./parax-slug.ts";
 // 支持的分支策略操作
 const ACTIONS = ["status", "suggest", "validate"] as const;
 type BranchAction = (typeof ACTIONS)[number];
+
+// 远端分支查询结果
+interface RemoteBranches {
+    state: "ready" | "unknown";
+    names: Set<string>;
+}
 
 /**
  * 分支策略命令参数
@@ -42,18 +49,37 @@ const USAGE = [
 ].join("\n");
 
 /**
- * 执行 Git 命令并返回输出
+ * 执行 Git 命令并保留退出状态
+ * @param args Git 参数
+ * @param cwd 工作目录
+ * @returns 退出码和标准输出
+ */
+function gitResult(args: string[], cwd: string): {exitCode: number; stdout: string} {
+    const result = Bun.spawnSync(["git", ...args], {
+        cwd,
+        env: {
+            ...process.env,
+            GIT_TERMINAL_PROMPT: "0",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 20_000,
+    });
+    return {
+        exitCode: result.exitCode,
+        stdout: result.stdout.toString().trim(),
+    };
+}
+
+/**
+ * 执行 Git 命令并在成功时返回输出
  * @param args Git 参数
  * @param cwd 工作目录
  * @returns 标准输出或空字符串
  */
 function git(args: string[], cwd: string): string {
-    const result = Bun.spawnSync(["git", ...args], {
-        cwd,
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    return result.exitCode === 0 ? result.stdout.toString().trim() : "";
+    const result = gitResult(args, cwd);
+    return result.exitCode === 0 ? result.stdout : "";
 }
 
 /**
@@ -137,15 +163,52 @@ function detectBase(root: string, configured?: string): string {
 }
 
 /**
- * 检查本地或远端分支是否存在
+ * 读取本地分支名称
+ * @param root 仓库根目录
+ * @returns 本地分支名称
+ */
+function localBranches(root: string): string[] {
+    const output = git(["for-each-ref", "--format=%(refname:short)", "refs/heads"], root);
+    return output ? output.split("\n").filter(Boolean) : [];
+}
+
+/**
+ * 查询真实远端的全部分支名称
+ * @param root 仓库根目录
+ * @returns 可用名称或未知状态
+ */
+function remoteBranches(root: string): RemoteBranches {
+    const result = gitResult(["ls-remote", "--heads", "origin"], root);
+    if (result.exitCode !== 0) {
+        return {state: "unknown", names: new Set()};
+    }
+    const names = new Set<string>();
+    for (const line of result.stdout.split("\n")) {
+        const match = line.match(/\srefs\/heads\/(.+)$/);
+        if (match) {
+            names.add(match[1]!);
+        }
+    }
+    return {state: "ready", names};
+}
+
+/**
+ * 检查本地和实时远端分支是否存在
  * @param root 仓库根目录
  * @param name 分支名称
+ * @param remote 已完成的远端查询
  * @returns 本地和远端存在状态
  */
-function branchExistence(root: string, name: string): {local: boolean; remote: boolean} {
+function branchExistence(
+    root: string,
+    name: string,
+    remote: RemoteBranches,
+): {local: boolean; remote: "exists" | "absent" | "unknown"} {
     return {
-        local: Boolean(git(["show-ref", "--verify", `refs/heads/${name}`], root)),
-        remote: Boolean(git(["show-ref", "--verify", `refs/remotes/origin/${name}`], root)),
+        local: gitResult(["show-ref", "--verify", `refs/heads/${name}`], root).exitCode === 0,
+        remote: remote.state === "unknown"
+            ? "unknown"
+            : remote.names.has(name) ? "exists" : "absent",
     };
 }
 
@@ -174,26 +237,56 @@ function dispatch(args: BranchArgs): number {
         return 0;
     }
     if (args.action === "suggest") {
-        const pattern = settings.naming.mode === "project" ? settings.naming.pattern : undefined;
-        const name = suggestBranchName({
-            type: args.type!,
-            slug: args.text!,
-            ...(args.ticket ? {ticket: args.ticket} : {}),
-            ...(pattern ? {pattern} : {}),
-        });
+        if (settings.naming.mode === "ask") {
+            process.stdout.write(`${JSON.stringify({mode: "ask", name: null})}\n`);
+            return 0;
+        }
+        const remote = remoteBranches(args.projectRoot);
+        const configuredPattern = settings.naming.pattern;
+        const suggestion = configuredPattern
+            ? {
+                name: suggestBranchName({
+                    type: args.type!,
+                    slug: args.text!,
+                    ...(args.ticket ? {ticket: args.ticket} : {}),
+                    pattern: configuredPattern,
+                }),
+                pattern: configuredPattern,
+                source: "configured" as const,
+            }
+            : suggestSmartBranchName({
+                type: args.type!,
+                slug: args.text!,
+                ...(args.ticket ? {ticket: args.ticket} : {}),
+                observedBranches: [
+                    ...localBranches(args.projectRoot),
+                    ...remote.names,
+                ],
+            });
+        const existence = branchExistence(args.projectRoot, suggestion.name, remote);
         process.stdout.write(`${JSON.stringify({
-            name,
-            ...branchExistence(args.projectRoot, name),
+            mode: "smart",
+            ...suggestion,
+            ...existence,
         })}\n`);
-        return 0;
+        return existence.remote === "unknown" ? 3 : 0;
     }
     const result = validateBranchName(args.name!);
+    if (!result.valid) {
+        process.stdout.write(`${JSON.stringify({name: args.name, ...result})}\n`);
+        return 2;
+    }
+    const existence = branchExistence(
+        args.projectRoot,
+        args.name!,
+        remoteBranches(args.projectRoot),
+    );
     process.stdout.write(`${JSON.stringify({
         name: args.name,
         ...result,
-        ...branchExistence(args.projectRoot, args.name!),
+        ...existence,
     })}\n`);
-    return result.valid ? 0 : 2;
+    return existence.remote === "unknown" ? 3 : 0;
 }
 
 /**

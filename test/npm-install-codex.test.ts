@@ -1,10 +1,5 @@
 /**
- * @fileoverview inert npm tarball installation followed by explicit Codex setup installs only
- * the generated Codex skills plus their runtime root.
- *
- * Tier: gate. Cost: free. Method: real `npm pack` + inert npm install + installed
- * production CLI subprocess + symlink/artifact inspection. This mirrors the reference setup's explicit
- * host-selection path without copying hosts parax does not support.
+ * @fileoverview 验证 npm 包显式安装 Codex 后只暴露一组带前缀的全局 Skills
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -22,23 +17,17 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright";
-import {
-    codexPluginPaths,
-    pluginTreesMatch,
-    setCodexPluginEnabled,
-} from "../lib/codex-plugin.ts";
 import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const PACKAGE_VERSION = (JSON.parse(
-    readFileSync(join(ROOT, "package.json"), "utf8"),
-) as {version: string}).version;
 const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("google-chrome")
     ?? Bun.which("chromium")
     ?? Bun.which("chromium-browser")
     ?? chromium.executablePath();
+const EXPECTED_CODEX_SKILL_COUNT = 27;
+
 type RunResult = {exitCode: number; stdout: string; stderr: string};
 
 let sandbox = "";
@@ -47,13 +36,15 @@ let configDir = "";
 let installRoot = "";
 let env: LifecycleEnvironment;
 let installedPackage = "";
-let installResult: RunResult;
-let setupResult: RunResult = {exitCode: -1, stdout: "", stderr: "setup did not run"};
+let installResult: RunResult = {exitCode: -1, stdout: "", stderr: "install did not run"};
+let setupResults: RunResult[] = [];
 let repairResult: RunResult = {exitCode: -1, stdout: "", stderr: "repair did not run"};
 let repairDoctorResult: RunResult = {exitCode: -1, stdout: "", stderr: "doctor did not run"};
-let initialPluginEnabled: boolean | null = null;
-let repairedPluginEnabled: boolean | null = null;
-let cacheRepaired = false;
+let canonicalPlanRestored = false;
+let reviewLinkRestored = false;
+let codexHooksRestored = false;
+let namesBeforeRepair: string[] = [];
+let namesAfterRepair: string[] = [];
 let beforeHead = "";
 let afterHead = "";
 let beforeRefs = "";
@@ -61,28 +52,49 @@ let afterRefs = "";
 let beforeStatus = "";
 let afterStatus = "";
 
-function run(command: string[], cwd: string, env: Record<string, string> = {}): RunResult {
-    const p = Bun.spawnSync(command, {
+/**
+ * 运行隔离子进程并收集输出
+ * @param command 命令及参数
+ * @param cwd 工作目录
+ * @param environment 子进程环境
+ * @returns 退出码和标准输出错误
+ */
+function run(
+    command: string[],
+    cwd: string,
+    environment: Record<string, string> = {},
+): RunResult {
+    const process = Bun.spawnSync(command, {
         cwd,
-        env: {...process.env, ...env},
+        env: {...globalThis.process.env, ...environment},
+        stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
     });
     return {
-        exitCode: p.exitCode,
-        stdout: p.stdout.toString(),
-        stderr: p.stderr.toString(),
+        exitCode: process.exitCode,
+        stdout: process.stdout.toString(),
+        stderr: process.stderr.toString(),
     };
 }
 
+/**
+ * 读取真实仓库的 Git 状态
+ * @param args Git 参数
+ * @returns Git 标准输出
+ */
 function git(...args: string[]): string {
-    const r = run(["git", ...args], ROOT);
-    if (r.exitCode !== 0) {
-        throw new Error(`git ${args.join(" ")} failed: ${r.stderr}`);
+    const result = run(["git", ...args], ROOT);
+    if (result.exitCode !== 0) {
+        throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
     }
-    return r.stdout;
+    return result.stdout;
 }
 
+/**
+ * 返回 Codex 安装夹具环境
+ * @returns 隔离环境变量
+ */
 function isolatedEnv(): Record<string, string> {
     return {
         ...env,
@@ -90,22 +102,74 @@ function isolatedEnv(): Record<string, string> {
     };
 }
 
-function brokenCrossSkillReferences(skillsDir: string, skills: string[]): string[] {
+/**
+ * 列出 Codex 全局发现目录中的 ParaX Skills
+ * @returns 排序后的 Skill 名称
+ */
+function exposedSkillNames(): string[] {
+    const root = join(env.CODEX_HOME, "skills");
+    if (!existsSync(root)) {
+        return [];
+    }
+    return readdirSync(root)
+        .filter((entry) => entry.startsWith("parax-"))
+        .sort();
+}
+
+/**
+ * 检查跨 Skill 路径是否仍指向旧安装或缺失目标
+ * @param skillsDir 规范 Skill 根目录
+ * @param skills 待检查 Skill 名称
+ * @param exposedRoot Codex 全局 Skill 发现目录
+ * @returns 失效引用说明
+ */
+function brokenCrossSkillReferences(
+    skillsDir: string,
+    skills: readonly string[],
+    exposedRoot: string,
+): string[] {
     const failures: string[] = [];
     for (const skill of skills) {
         const prose = readFileSync(join(skillsDir, skill, "SKILL.md"), "utf8");
-        if (prose.includes("${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-")) {
-            failures.push(`${skill} still points to a legacy flat Codex skill`);
+        if (prose.includes("/.codex/skills/parax/codex-marketplace/")) {
+            failures.push(`${skill} still points to the legacy Codex marketplace`);
         }
         for (const match of prose.matchAll(
-            /\$\{PARAX_SKILLS_ROOT:-\$HOME\/\.codex\/skills\/parax\/codex-marketplace\/plugins\/parax\/skills\}\/([^/\s`]+)\/SKILL\.md/g,
+            /\$\{PARAX_SKILLS_ROOT:-\$HOME\/\.codex\/skills\}\/(parax-[^/\s`]+)\/SKILL\.md/g,
         )) {
-            if (!existsSync(join(skillsDir, match[1]!, "SKILL.md"))) {
-                failures.push(`${skill} points to missing Codex plugin skill ${match[1]}`);
+            if (!existsSync(join(exposedRoot, match[1]!, "SKILL.md"))) {
+                failures.push(`${skill} points to missing Codex Skill ${match[1]}`);
             }
         }
     }
     return failures;
+}
+
+/**
+ * 读取旧版 Codex 插件注册状态
+ * @param cwd 命令工作目录
+ * @returns 插件和市场是否仍存在
+ */
+function legacyRegistrations(cwd: string): {plugin: boolean; marketplace: boolean} {
+    const plugins = run(["codex", "plugin", "list", "--json"], cwd, isolatedEnv());
+    const marketplaces = run(
+        ["codex", "plugin", "marketplace", "list", "--json"],
+        cwd,
+        isolatedEnv(),
+    );
+    if (plugins.exitCode !== 0 || marketplaces.exitCode !== 0) {
+        return {plugin: false, marketplace: false};
+    }
+    const installed = (JSON.parse(plugins.stdout) as {
+        installed?: Array<{pluginId?: unknown}>;
+    }).installed ?? [];
+    const listed = (JSON.parse(marketplaces.stdout) as {
+        marketplaces?: Array<{name?: unknown}>;
+    }).marketplaces ?? [];
+    return {
+        plugin: installed.some((row) => row.pluginId === "parax@parax-local"),
+        marketplace: listed.some((row) => row.name === "parax-local"),
+    };
 }
 
 beforeAll(() => {
@@ -130,66 +194,71 @@ beforeAll(() => {
     beforeRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
     beforeStatus = git("status", "--porcelain=v1");
 
-    const pack = run(["npm", "pack", "--json", "--pack-destination", packDir], ROOT, isolatedEnv());
+    const pack = run(
+        ["npm", "pack", "--json", "--pack-destination", packDir],
+        ROOT,
+        isolatedEnv(),
+    );
     if (pack.exitCode !== 0) {
         installResult = pack;
     } else {
         const packed = JSON.parse(pack.stdout) as Array<{filename: string}>;
         const tarball = join(packDir, packed[0]!.filename);
         installResult = run([
-            "npm", "install", "--prefix", installRoot, "--no-audit", "--no-fund",
-            "--ignore-scripts", tarball,
+            "npm",
+            "install",
+            "--prefix",
+            installRoot,
+            "--no-audit",
+            "--no-fund",
+            "--ignore-scripts",
+            tarball,
         ], cwd, isolatedEnv());
         installedPackage = join(installRoot, "node_modules", "parax-skills");
         if (installResult.exitCode === 0) {
             const cli = join(installRoot, "node_modules", ".bin", "parax");
-            setupResult = run([
-                cli,
-                "setup", "--host", "codex", "--quiet",
-            ], cwd, isolatedEnv());
-            if (setupResult.exitCode === 0) {
-                const runtime = join(home, ".codex", "skills", "parax");
-                const identity = {
-                    name: "parax",
-                    marketplace: "parax-local",
-                    version: PACKAGE_VERSION,
-                };
-                const paths = codexPluginPaths(runtime, identity, isolatedEnv());
-                const initialPlugins = run(
-                    ["codex", "plugin", "list", "--json"],
+            for (let attempt = 0; attempt < 4; attempt++) {
+                setupResults.push(run(
+                    [cli, "setup", "--host", "codex", "--quiet"],
                     cwd,
                     isolatedEnv(),
-                );
-                if (initialPlugins.exitCode === 0) {
-                    const initial = (
-                        JSON.parse(initialPlugins.stdout) as {
-                            installed?: Array<{pluginId?: unknown; enabled?: unknown}>;
-                        }
-                    ).installed?.find((row) => row.pluginId === "parax@parax-local");
-                    initialPluginEnabled = typeof initial?.enabled === "boolean"
-                        ? initial.enabled
-                        : null;
+                ));
+            }
+            if (setupResults.every(({exitCode}) => exitCode === 0)) {
+                const runtime = join(home, ".codex", "parax");
+                const canonicalRoot = join(runtime, "codex-skills");
+                const exposedRoot = join(env.CODEX_HOME, "skills");
+                const canonicalPlan = join(canonicalRoot, "parax-plan", "SKILL.md");
+                const originalPlan = readFileSync(canonicalPlan, "utf8");
+                namesBeforeRepair = exposedSkillNames();
+                appendFileSync(canonicalPlan, "stale\n");
+                rmSync(join(exposedRoot, "parax-review"), {recursive: true, force: true});
+                const hooksFile = join(env.CODEX_HOME, "hooks.json");
+                const damagedHooks = JSON.parse(readFileSync(hooksFile, "utf8")) as {
+                    hooks?: Record<string, unknown[]>;
+                };
+                const preToolUse = damagedHooks.hooks?.PreToolUse;
+                if (!preToolUse || preToolUse.length !== 2) {
+                    throw new Error("Codex Hook repair fixture did not find two PreToolUse entries");
                 }
-                setCodexPluginEnabled(paths.configFile, "parax@parax-local", false);
-                appendFileSync(join(paths.cacheRoot, "skills", "plan", "SKILL.md"), "stale\n");
+                preToolUse.pop();
+                writeFileSync(hooksFile, JSON.stringify(damagedHooks, null, 2) + "\n");
+                if ((readFileSync(hooksFile, "utf8").match(/hosts\/codex\/hooks\/safety-hook/g) ?? []).length !== 2) {
+                    throw new Error("Codex Hook repair mutation did not remove one entry");
+                }
+
                 repairResult = run([cli, "setup", "--repair", "--quiet"], cwd, isolatedEnv());
                 if (repairResult.exitCode === 0) {
-                    cacheRepaired = pluginTreesMatch(paths.sourceRoot, paths.cacheRoot);
-                    const plugins = run(
-                        ["codex", "plugin", "list", "--json"],
-                        cwd,
-                        isolatedEnv(),
-                    );
-                    if (plugins.exitCode === 0) {
-                        const installed = (
-                            JSON.parse(plugins.stdout) as {
-                                installed?: Array<{pluginId?: unknown; enabled?: unknown}>;
-                            }
-                        ).installed?.find((row) => row.pluginId === "parax@parax-local");
-                        repairedPluginEnabled = typeof installed?.enabled === "boolean"
-                            ? installed.enabled
-                            : null;
-                    }
+                    canonicalPlanRestored = readFileSync(canonicalPlan, "utf8") === originalPlan;
+                    reviewLinkRestored = lstatSync(join(exposedRoot, "parax-review"))
+                        .isSymbolicLink()
+                        && realpathSync(join(exposedRoot, "parax-review"))
+                            === realpathSync(join(canonicalRoot, "parax-review"));
+                    codexHooksRestored = (
+                        readFileSync(hooksFile, "utf8")
+                            .match(/hosts\/codex\/hooks\/safety-hook/g) ?? []
+                    ).length === 3;
+                    namesAfterRepair = exposedSkillNames();
                     repairDoctorResult = run([cli, "doctor"], cwd, isolatedEnv());
                 }
             }
@@ -208,26 +277,96 @@ afterAll(() => {
 });
 
 describe("npm packaged installation selects Codex", () => {
-    test("the inert tarball installation and installed CLI setup succeed in the isolated prefix", () => {
+    test("the inert tarball installation and four explicit setup runs succeed", () => {
         expect(installResult.exitCode, `${installResult.stdout}\n${installResult.stderr}`).toBe(0);
-        expect(setupResult.exitCode, `${setupResult.stdout}\n${setupResult.stderr}`).toBe(0);
+        expect(setupResults).toHaveLength(4);
+        for (const result of setupResults) {
+            expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+        }
         expect(realpathSync(installedPackage).startsWith(realpathSync(sandbox))).toBe(true);
         expect(realpathSync(installedPackage).startsWith(realpathSync(ROOT))).toBe(false);
     });
 
-    test("repair refreshes a damaged cache and preserves the disabled plugin state", () => {
+    test("repeated setup keeps exactly one prefixed global registration per Skill", () => {
+        expect(namesBeforeRepair).toHaveLength(EXPECTED_CODEX_SKILL_COUNT);
+        expect(new Set(namesBeforeRepair).size).toBe(EXPECTED_CODEX_SKILL_COUNT);
+        expect(namesBeforeRepair).toContain("parax-plan");
+        expect(namesBeforeRepair).toContain("parax-review");
+        expect(namesBeforeRepair).toContain("parax-ship");
+        expect(namesBeforeRepair).not.toContain("plan");
+        expect(namesBeforeRepair).not.toContain("review");
+        expect(namesBeforeRepair).not.toContain("ship");
+    });
+
+    test("repeated setup keeps exactly one user-level Codex Hook per safety event", () => {
+        const hooksFile = join(env.CODEX_HOME, "hooks.json");
+        expect(existsSync(hooksFile)).toBe(true);
+        const config = JSON.parse(readFileSync(hooksFile, "utf8")) as {
+            hooks?: Record<string, Array<{
+                matcher?: string;
+                hooks?: Array<{command?: string}>;
+            }>>;
+        };
+        const rows = Object.entries(config.hooks ?? {}).flatMap(([event, entries]) => (
+            entries.map((entry) => ({event, entry}))
+        ));
+        expect(rows.map(({event, entry}) => `${event}:${entry.matcher ?? ""}`).sort()).toEqual([
+            "PreToolUse:Bash",
+            "PreToolUse:apply_patch",
+            "SessionEnd:",
+        ]);
+        const expectedCommand = JSON.stringify(join(
+            home,
+            ".codex",
+            "parax",
+            "hosts",
+            "codex",
+            "hooks",
+            "safety-hook",
+        ));
+        for (const {entry} of rows) {
+            expect(entry.hooks).toHaveLength(1);
+            expect(entry.hooks?.[0]?.command).toBe(expectedCommand);
+        }
+    });
+
+    test("Default Setup enables user-level Codex routing without project state", () => {
+        const globalInstructions = join(env.CODEX_HOME, "AGENTS.md");
+        expect(existsSync(globalInstructions)).toBe(true);
+        const routing = readFileSync(globalInstructions, "utf8");
+        expect(routing).toContain("invoke $parax-plan");
+        expect(routing).not.toContain("/parax:plan");
+        expect(routing.split("<!-- parax:routing:start -->")).toHaveLength(2);
+        expect(existsSync(join(sandbox, "cwd", "CLAUDE.md"))).toBe(false);
+        expect(existsSync(join(sandbox, "cwd", "AGENTS.md"))).toBe(false);
+        const declineFiles = [
+            ...new Bun.Glob("**/routing-declined-*").scanSync({cwd: env.PARAX_STATE_ROOT}),
+        ];
+        expect(declineFiles).toEqual([]);
+        expect(setupResults[0]?.stdout).toContain(
+            "Automatic routing: On (user-level instructions)",
+        );
+        expect(setupResults[0]?.stdout).toContain(
+            "Codex safety Hooks: open /hooks to review and trust the ParaX definitions",
+        );
+    });
+
+    test("repair restores damaged canonical content and a missing exposed link", () => {
         expect(repairResult.exitCode, `${repairResult.stdout}\n${repairResult.stderr}`).toBe(0);
-        expect(cacheRepaired).toBe(true);
-        expect(repairedPluginEnabled).toBe(false);
+        expect(canonicalPlanRestored).toBe(true);
+        expect(reviewLinkRestored).toBe(true);
+        expect(codexHooksRestored).toBe(true);
+        expect(namesAfterRepair).toEqual(namesBeforeRepair);
         expect(repairDoctorResult.exitCode, `${repairDoctorResult.stdout}\n${repairDoctorResult.stderr}`)
             .toBe(0);
-        expect(repairDoctorResult.stdout).toContain("Codex plugin parax@parax-local (disabled)");
+        expect(repairDoctorResult.stdout).toContain("Codex legacy plugin registration absent");
+        expect(repairDoctorResult.stdout).toContain("OpenAI Codex CLI safety hooks 3/3");
         expect(repairDoctorResult.stdout).toContain("HEALTHY");
     });
 
-    test("explicit setup creates the Codex runtime and namespaced local plugin", () => {
-        const runtimeRoot = join(home, ".codex", "skills", "parax");
-        for (const asset of ["assets", "bin", "lib", "docs", "skills"]) {
+    test("explicit setup creates a durable runtime and flat prefixed Skill links", () => {
+        const runtimeRoot = join(home, ".codex", "parax");
+        for (const asset of ["assets", "bin", "hosts", "lib", "docs", "skills"]) {
             const target = join(runtimeRoot, asset);
             expect(lstatSync(target).isSymbolicLink(), `${asset} still depends on the package cache`)
                 .toBe(false);
@@ -239,68 +378,63 @@ describe("npm packaged installation selects Codex", () => {
         expect(readFileSync(join(runtimeRoot, "assets", "pretext", "LICENSE")))
             .toEqual(readFileSync(join(ROOT, "assets", "pretext", "LICENSE")));
 
-        const marketplaceRoot = join(runtimeRoot, "codex-marketplace");
-        const pluginRoot = join(marketplaceRoot, "plugins", "parax");
-        const skillsDir = join(pluginRoot, "skills");
-        const cacheRoot = join(env.CODEX_HOME, "plugins", "cache", "parax-local", "parax", "1.0.0");
-        const skills = readdirSync(skillsDir).sort();
-        expect(skills).toHaveLength(24);
-        expect(skills).toEqual(expect.arrayContaining([
-            "plan",
-            "qa",
-            "qa-only",
-            "plan-design-review",
-            "ship",
-            "plan-tune",
-        ]));
-        for (const skipped of ["codex", "careful", "freeze", "unfreeze"]) {
-            expect(skills).not.toContain(skipped);
+        const canonicalRoot = join(runtimeRoot, "codex-skills");
+        const exposedRoot = join(env.CODEX_HOME, "skills");
+        const skills = readdirSync(canonicalRoot).sort();
+        expect(skills).toEqual(namesAfterRepair);
+        expect(skills).toHaveLength(EXPECTED_CODEX_SKILL_COUNT);
+        expect(skills).toContain("parax-careful");
+        expect(skills).toContain("parax-freeze");
+        expect(skills).toContain("parax-unfreeze");
+        expect(skills).not.toContain("parax-codex");
+        for (const skill of skills) {
+            const exposed = join(exposedRoot, skill);
+            expect(lstatSync(exposed).isSymbolicLink(), `${skill} is not a discovery link`).toBe(true);
+            expect(realpathSync(exposed)).toBe(realpathSync(join(canonicalRoot, skill)));
         }
-        expect(existsSync(join(skillsDir, "plan", "SKILL.md"))).toBe(true);
-        expect(existsSync(join(skillsDir, "plan", "agents", "openai.yaml"))).toBe(true);
-        expect(existsSync(join(pluginRoot, "hooks"))).toBe(false);
-        expect(existsSync(join(cacheRoot, "hooks"))).toBe(false);
-        expect(readFileSync(join(cacheRoot, ".codex-plugin", "plugin.json")))
-            .toEqual(readFileSync(join(pluginRoot, ".codex-plugin", "plugin.json")));
-
-        const codexSkillsRoot = join(env.CODEX_HOME, "skills");
-        expect(readdirSync(codexSkillsRoot).filter((entry) => entry.startsWith("parax-")))
-            .toEqual([]);
-        expect(brokenCrossSkillReferences(skillsDir, skills)).toEqual([]);
-
-        const plugins = run(["codex", "plugin", "list", "--json"], sandbox, isolatedEnv());
-        expect(plugins.exitCode, `${plugins.stdout}\n${plugins.stderr}`).toBe(0);
-        const installed = (JSON.parse(plugins.stdout) as {installed?: Array<Record<string, unknown>>})
-            .installed?.find((row) => row.pluginId === "parax@parax-local");
-        expect(initialPluginEnabled).toBe(true);
-        expect(installed).toMatchObject({
-            pluginId: "parax@parax-local",
-            version: PACKAGE_VERSION,
-            installed: true,
-            enabled: false,
-        });
+        const plan = readFileSync(join(canonicalRoot, "parax-plan", "SKILL.md"), "utf8");
+        const metadata = readFileSync(
+            join(canonicalRoot, "parax-plan", "agents", "openai.yaml"),
+            "utf8",
+        );
+        expect(plan).toContain("name: parax-plan");
+        expect(plan).toContain("$parax-plan");
+        expect(plan).not.toContain("/parax:plan");
+        expect(metadata).toContain("display_name: \"parax-plan\"");
+        expect(brokenCrossSkillReferences(canonicalRoot, skills, exposedRoot)).toEqual([]);
     });
 
-    test("the cross-skill path guard rejects a legacy flat Codex path", () => {
-        const skillPath = join(installedPackage, ".agents", "skills", "autoplan", "SKILL.md");
+    test("setup removes every legacy discovery source and leaves package sources clean", () => {
+        const registrations = legacyRegistrations(sandbox);
+        expect(registrations).toEqual({plugin: false, marketplace: false});
+        expect(existsSync(join(home, ".codex", "skills", "parax"))).toBe(false);
+        expect(existsSync(join(home, ".codex", "plugins", "cache", "parax-local"))).toBe(false);
+        expect(existsSync(join(home, ".codex", "parax", "codex-marketplace"))).toBe(false);
+        expect(existsSync(join(installedPackage, ".agents"))).toBe(false);
+    });
+
+    test("the cross-Skill path guard rejects a legacy marketplace path", () => {
+        const canonicalRoot = join(home, ".codex", "parax", "codex-skills");
+        const skillPath = join(canonicalRoot, "parax-autoplan", "SKILL.md");
         const source = readFileSync(skillPath, "utf8");
-        const current = "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills/parax/codex-marketplace/plugins/parax/skills}/plan-review/SKILL.md";
-        const former = "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan-review/SKILL.md";
+        const current = "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan-review/SKILL.md";
+        const former = "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills/parax/codex-marketplace/plugins/parax/skills}/plan-review/SKILL.md";
         expect(source).toContain(current);
         writeFileSync(skillPath, source.replace(current, former));
         try {
             const mutated = readFileSync(skillPath, "utf8");
             expect(mutated).not.toContain(current);
             expect(brokenCrossSkillReferences(
-                join(installedPackage, ".agents", "skills"),
-                ["autoplan"],
-            )).toEqual(["autoplan still points to a legacy flat Codex skill"]);
+                canonicalRoot,
+                ["parax-autoplan"],
+                join(env.CODEX_HOME, "skills"),
+            )).toEqual(["parax-autoplan still points to the legacy Codex marketplace"]);
         } finally {
             writeFileSync(skillPath, source);
         }
     });
 
-    test("Codex selection creates no Claude runtime, skills, or settings", () => {
+    test("Codex selection creates no Claude runtime Skills or settings", () => {
         expect(existsSync(join(home, ".parax", "runtime"))).toBe(false);
         expect(existsSync(join(home, ".claude", "skills"))).toBe(false);
         expect(existsSync(join(configDir, "settings.json"))).toBe(false);

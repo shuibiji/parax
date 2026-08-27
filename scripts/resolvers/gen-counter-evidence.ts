@@ -1,7 +1,7 @@
 /**
  * @fileoverview 构建方案与实现阶段的反证检查规则
  */
-import type {BuildContext} from "./index.ts";
+import type {BuildContext} from ".";
 
 /**
  * 生成计划与实现流程中的反证检查规则

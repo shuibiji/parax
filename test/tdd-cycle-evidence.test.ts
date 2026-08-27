@@ -1,8 +1,5 @@
 /**
- * @fileoverview Ordered RED-to-GREEN evidence from structured tool calls.
- *
- * Tier: gate · Cost: free · Method: synthetic parent-session transcripts exercise the exact
- * mutation and test-result ordering predicate used by the paid implementation workflow.
+ * @fileoverview 验证结构化工具调用中的 RED 到 GREEN 顺序证据
  */
 import {describe, expect, test} from "bun:test";
 import {
@@ -21,10 +18,22 @@ const EXPECTED: TddCycleExpectation = {
     greenOutputIncludes: ["2 pass", "0 fail"],
 };
 
+/**
+ * 构造文件编辑工具调用
+ * @param filePath 文件路径
+ * @returns 工具调用
+ */
 function edit(filePath: string): ToolCallLike {
     return {tool: "Edit", input: {file_path: filePath}, resultStatus: "success"};
 }
 
+/**
+ * 构造测试命令工具调用
+ * @param resultStatus 结果状态
+ * @param output 命令输出
+ * @param command 命令文本
+ * @returns 工具调用
+ */
 function run(
     resultStatus: "success" | "error",
     output: string,
@@ -33,6 +42,11 @@ function run(
     return {tool: "Bash", input: {command}, resultStatus, output};
 }
 
+/**
+ * 提取工具调用中的有序 TDD 证据
+ * @param toolCalls 工具调用
+ * @returns TDD 证据位置
+ */
 function evidence(toolCalls: ToolCallLike[]) {
     return orderedTddCycleEvidence({toolCalls}, EXPECTED);
 }

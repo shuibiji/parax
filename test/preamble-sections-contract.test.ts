@@ -1,25 +1,5 @@
 /**
- * @fileoverview 开场白各段的合同 —— 13 个段此前零守卫。
- *
- * `preamble-assembly.test.ts` 守的是**组装入口**：分层、顺序、bash 块 echo 出的行、
- * 以及 Writing Style 三条。这份守的是**各段自己承诺的规矩**。
- *
- * 为什么值得单守：开场白是 13 个技能共用的，一段改坏是全线坏。
- * 而这些段里压着的多是"少一句就静默走错"的约束 —— 比如
- * 「写进度小结绝不许动 git」少了，模型会在小结里顺手 commit；
- * 「两个答案都要写配置」少了，偏好问一次没记住，下次开场白再问一遍。
- *
- * ## 分层完整性
- *
- * 第一组不是逐段列举，是**对账**：产出里出现的每个 `## ` 标题都必须在映射表里，
- * 表里的每一条都必须真的出现在它声明的层。新加一段而忘了声明分层 → 当场红。
- * 上游 `preamble-assembly.test.ts` 的 TIER2_ONLY 只列了 2 段，而 tier2 实际多出
- * 8 段 —— 漏掉的 6 段真漏进 tier 1 也没人会知道。这一组补的就是那个洞。
- *
- * ## 这一组不证明什么
- *
- * 只证明规矩写进了产物、位置对、分层对。**不证明代理运行时真照做** ——
- * 那要付费用例。界线跟 `preamble-assembly.test.ts:12-14` 划的是同一条。
+ * @fileoverview 验证前言分段合同与层级映射
  */
 import {describe, expect, test} from "bun:test";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
@@ -174,8 +154,10 @@ describe("Completion Status defines outcomes and scope", () => {
     });
 
     test("limits the Plan footer gate to Plan-writing Skills", () => {
-        // 少了这句，别的技能在计划模式里会以为自己也得先产出评审报告才能退出 ——
-        // 要么卡死，要么凭空编一份。
+        /*
+         * 少了这句，别的技能在计划模式里会以为自己也得先产出评审报告才能退出，
+         * 要么卡死，要么凭空编一份
+         */
         expect(F1).toContain("For operational skills that do not write the plan file this footer is a no-op");
     });
 
@@ -216,8 +198,10 @@ describe("Search Before Building grades evidence without replacing counter-evide
     });
 
     test("keeps counter-evidence separate and grades its results", () => {
-        // 两半别混：这一段只管评估证据成色。少了这句边界，
-        // 找反例那步的产出会绕过分级直接当结论用。
+        /*
+         * 两半别混：这一段只管评估证据成色。少了这句边界，
+         * 找反例那步的产出会绕过分级直接当结论用
+         */
         expect(F1).toContain("It does not replace this grading");
     });
 
@@ -342,21 +326,13 @@ describe("Context Health never mutates Git while summarizing progress", () => {
     });
 });
 
-/*
- * 与上游 gstack 逐段比对（2026-08-06）查出**同一类缺口三次**：
- * 规则留着，**校准锚丢了** —— 模型知道要做什么，不知道到什么程度才算。
- *
- *  1. 信心分表下三档丢了判分依据（已修，见 gen-confidence-calibration.ts）
- *  2. Completeness 丢了「什么才算确实无关」的例子（本轮修）
- *  3. 记经验丢了「省 5 分钟以上」的门槛（本轮修，在 gen-capture-learnings.ts）
- *
- * 这三条的共同点：删掉之后散文读起来照样通顺、测试照样全绿，
- * 只是模型每次自己拍一个标准。
- */
+// 校准锚明确定性规则的执行边界
 describe("calibration anchors make qualitative rules actionable", () => {
     test("defines concrete examples of genuinely unrelated work", () => {
-        // 只说「genuinely unrelated work」的话，这个词本身没有边界 ——
-        // 模型可以把任何不想做的事说成无关。上游给了两个锚：重写、跨季度迁移。
+        /*
+         * 只说「genuinely unrelated work」的话，这个词本身没有边界，
+         * 模型可以把任何不想做的事说成无关。这里用重写和跨季度迁移作锚
+         */
         expect(F2, "genuinely unrelated work has no calibration examples")
             .toContain("(a rewrite, a multi-quarter migration)");
     });

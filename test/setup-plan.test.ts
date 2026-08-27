@@ -1,4 +1,3 @@
-// 层级 gate，成本 free，方法为纯函数宿主与能力矩阵
 /**
  * @fileoverview 验证 Default 和 Custom 的宿主感知能力计划
  */
@@ -23,16 +22,27 @@ describe("Setup capability plan", () => {
         ]);
     });
 
-    test("requires one Codex CLI when the Codex host is selected", () => {
+    test("hides dual voice for Codex-only and locks it for Claude plus Codex", () => {
         expect(createSetupCapabilityPlan(["codex"], "default")).toEqual({
             browser: true,
             codex: true,
             codegraph: false,
         });
+        expect(setupCapabilityChoices(["codex"], "default")).toEqual([
+            {name: "codegraph", required: false},
+        ]);
+        expect(setupCapabilityChoices(["codex"], "custom")).toEqual([
+            {name: "browser", required: false},
+            {name: "codegraph", required: false},
+        ]);
         expect(createSetupCapabilityPlan(["claude", "codex"], "custom", ["browser"])).toEqual({
             browser: true,
             codex: true,
             codegraph: false,
+        });
+        expect(setupCapabilityChoices(["claude", "codex"], "default")).toContainEqual({
+            name: "codex",
+            required: true,
         });
         expect(setupCapabilityChoices(["claude", "codex"], "custom")).toContainEqual({
             name: "codex",

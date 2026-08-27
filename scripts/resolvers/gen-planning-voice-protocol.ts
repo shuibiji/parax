@@ -2,7 +2,7 @@
  * @fileoverview 构建规划阶段的独立复核协议和宿主降级规则
  */
 
-import type {BuildContext} from "./index.ts";
+import type {BuildContext} from ".";
 
 // 规划独立复核支持的阶段
 export const PLANNING_VOICE_PHASES = [

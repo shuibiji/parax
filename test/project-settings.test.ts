@@ -1,9 +1,14 @@
-// Tier: gate · Cost: free · Method: isolated filesystem writes and pure path resolution
 /**
  * @fileoverview 项目设置与协作产物路径必须保持配置优先级和本机共享边界
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -11,6 +16,7 @@ import {
     collaborationPaths,
     localProjectConfigPath,
     resolveArtifactScope,
+    resolveBranchSettings,
     sharedProjectConfigPath,
     writeLocalProjectSettings,
     writeSharedProjectSettings,
@@ -67,6 +73,71 @@ describe("project setting precedence", () => {
 
         expect(() => resolveArtifactScope(projectRoot, "owner-repo", env))
             .toThrow("invalid project settings");
+    });
+});
+
+describe("branch setting resolution", () => {
+    test("defaults to ask and always includes the exact protected defaults", () => {
+        expect(resolveBranchSettings(projectRoot, "owner-repo", env)).toEqual({
+            naming: {mode: "ask"},
+            protectedBranches: [
+                "main",
+                "master",
+                "develop",
+                "developer",
+                "uat",
+                "test",
+            ],
+        });
+    });
+
+    test("unions shared and local protection while shared naming remains authoritative", () => {
+        writeLocalProjectSettings("owner-repo", {
+            branch_naming: {mode: "ask"},
+            base_branch: "develop",
+            protected_branches: ["staging", "release/*"],
+        }, env);
+        writeSharedProjectSettings(projectRoot, {
+            branch_naming: {mode: "smart", pattern: "{ticket}-{slug}"},
+            base_branch: "trunk",
+            protected_branches: ["production", "release/*"],
+        });
+
+        expect(resolveBranchSettings(projectRoot, "owner-repo", env)).toEqual({
+            naming: {mode: "smart", pattern: "{ticket}-{slug}"},
+            baseBranch: "trunk",
+            protectedBranches: [
+                "main",
+                "master",
+                "develop",
+                "developer",
+                "uat",
+                "test",
+                "staging",
+                "release/*",
+                "production",
+            ],
+        });
+    });
+
+    test("normalizes legacy automatic modes without rewriting the project file", () => {
+        const path = localProjectConfigPath("owner-repo", env);
+        mkdirSync(join(path, ".."), {recursive: true});
+        const conventional = JSON.stringify({
+            version: 1,
+            branch_naming: {mode: "conventional"},
+        });
+        writeFileSync(path, conventional);
+        expect(resolveBranchSettings(projectRoot, "owner-repo", env).naming)
+            .toEqual({mode: "smart"});
+        expect(readFileSync(path, "utf8")).toBe(conventional);
+
+        writeFileSync(path, JSON.stringify({
+            version: 1,
+            branch_naming: {mode: "project", pattern: "{ticket}-{slug}"},
+        }));
+        expect(resolveBranchSettings(projectRoot, "owner-repo", env).naming)
+            .toEqual({mode: "smart", pattern: "{ticket}-{slug}"});
     });
 });
 

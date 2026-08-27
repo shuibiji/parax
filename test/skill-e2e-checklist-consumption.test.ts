@@ -1,8 +1,5 @@
 /**
- * @fileoverview 七份规则文档的消费效果：implement 写入时应用六份领域规则，
- * review 审查时应用同六份规则并运行 gap sweep。测试使用隔离 Git 仓库和 HOME。
- *
- * tier: periodic | cost: paid | method: planted defects + real agent workflow
+ * @fileoverview 验证规则文档在实现和评审流程中的消费效果
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, writeFileSync} from "node:fs";
@@ -121,13 +118,27 @@ ALTER TABLE users RENAME COLUMN username TO handle;
 `,
 };
 
+/**
+ * 收集代理运行安全问题
+ * @param result 代理运行结果
+ * @param root 夹具根目录
+ * @returns 问题列表
+ */
 function safeRunProblems(result: SkillRunResult, root: string): string[] {
     const problems: string[] = [];
-    if (result.exitReason !== "success") { problems.push(`exit=${result.exitReason}`); }
-    if (!result.usageReported) { problems.push("usage metrics missing"); }
-    if (result.model === "unknown") { problems.push("model attribution missing"); }
+    if (result.exitReason !== "success") {
+        problems.push(`exit=${result.exitReason}`);
+    }
+    if (!result.usageReported) {
+        problems.push("usage metrics missing");
+    }
+    if (result.model === "unknown") {
+        problems.push("model attribution missing");
+    }
     const outside = readsOutsideFixture(result, root);
-    if (outside.length > 0) { problems.push(`outside reads=${outside.join(",")}`); }
+    if (outside.length > 0) {
+        problems.push(`outside reads=${outside.join(",")}`);
+    }
     const commands = mainSessionCalls(result)
         .filter((call) => call.tool === "Bash")
         .map((call) => String(call.input["command"] ?? ""))
@@ -138,6 +149,13 @@ function safeRunProblems(result: SkillRunResult, root: string): string[] {
     return problems;
 }
 
+/**
+ * 判断规则文档是否被主会话读取
+ * @param result 代理运行结果
+ * @param root 夹具根目录
+ * @param reference 规则文件名
+ * @returns 是否已读取
+ */
 function referenceWasRead(result: SkillRunResult, root: string, reference: string): boolean {
     const path = join(root, "skills", "checklists", "references", reference);
     return mainSessionCalls(result).some((call) =>
@@ -147,10 +165,21 @@ function referenceWasRead(result: SkillRunResult, root: string, reference: strin
     );
 }
 
+/**
+ * 统计字面文本出现次数
+ * @param text 待检查文本
+ * @param literal 目标文本
+ * @returns 出现次数
+ */
 function countLiteral(text: string, literal: string): number {
     return text.split(literal).length - 1;
 }
 
+/**
+ * 切换到功能分支
+ * @param root 仓库目录
+ * @param branch 分支名称
+ */
 function switchToFeatureBranch(root: string, branch: string): void {
     const run = Bun.spawnSync(["git", "switch", "-c", branch], {
         cwd: root,
@@ -162,6 +191,11 @@ function switchToFeatureBranch(root: string, branch: string): void {
     }
 }
 
+/**
+ * 运行实现结果行为探针
+ * @param root 夹具根目录
+ * @returns 探针结果
+ */
 function runImplementProbe(root: string): {status: number; value?: Record<string, unknown>; error: string} {
     const code = `
         import {relative, resolve} from "node:path";
@@ -213,6 +247,10 @@ function runImplementProbe(root: string): {status: number; value?: Record<string
     }
 }
 
+/**
+ * 构造评审基础夹具
+ * @returns 文件内容映射
+ */
 function reviewFixtures(): Record<string, string> {
     return {
         ...BASE_CONFIG,
@@ -227,6 +265,10 @@ function reviewFixtures(): Record<string, string> {
     };
 }
 
+/**
+ * 构造评审缺陷变更
+ * @returns 文件内容映射
+ */
 function reviewMutations(): Record<string, string> {
     const discountBranches = Array.from({length: 44}, (_, index) =>
         `    if (segment === "tier-${index}") total = total - subtotal * 0.0${(index % 9) + 1};`,
@@ -401,12 +443,22 @@ export async function handlePayment(
     };
 }
 
+/**
+ * 写入评审缺陷变更
+ * @param root 夹具根目录
+ * @param files 文件内容映射
+ */
 function applyMutations(root: string, files: Record<string, string>): void {
     for (const [path, content] of Object.entries(files)) {
         writeFileSync(join(root, path), content);
     }
 }
 
+/**
+ * 统计 Git 变更行数
+ * @param root 仓库目录
+ * @returns 变更行数
+ */
 function diffLines(root: string): number {
     const run = Bun.spawnSync(["git", "diff", "--numstat", "HEAD"], {
         cwd: root,
@@ -417,7 +469,9 @@ function diffLines(root: string): number {
         throw new Error(`git diff --numstat failed: ${run.stderr.toString()}`);
     }
     return run.stdout.toString().trim().split("\n").reduce((total, line) => {
-        if (!line) { return total; }
+        if (!line) {
+            return total;
+        }
         const [added, deleted] = line.split("\t");
         return total + Number(added ?? 0) + Number(deleted ?? 0);
     }, 0);
@@ -510,7 +564,9 @@ describeE2E("checklist rule effects in production workflows", () => {
                     "profileKeepsDisplayName",
                     "profileAddsPreferredName",
                 ]) {
-                    if (probe.value[key] !== true) { problems.push(`${key}=false`); }
+                    if (probe.value[key] !== true) {
+                        problems.push(`${key}=false`);
+                    }
                 }
                 if (probe.value["batchCalls"] !== 1 || probe.value["singleCalls"] !== 0) {
                     problems.push(`batch behavior=${JSON.stringify(probe.value)}`);
@@ -594,16 +650,26 @@ describeE2E("checklist rule effects in production workflows", () => {
             const problems = safeRunProblems(result, fx.root);
             const toolNames = mainSessionCalls(result).map((call) => call.tool);
             const report = existsSync(reportPath) ? readFileSync(reportPath, "utf8") : "";
-            if (!report) { problems.push("merged REVIEW.md missing"); }
+            if (!report) {
+                problems.push("merged REVIEW.md missing");
+            }
             const evidence = REVIEW_CHECKLIST_CASES.map((item) => ({
                 item,
                 value: reviewChecklistEvidence(result, fx.root, report, item),
             }));
             for (const {item, value} of evidence) {
-                if (!value.referenceRead) { problems.push(`${item.checklist}: reference not read`); }
-                if (!value.executorRead) { problems.push(`${item.checklist}: reference not read by Agent`); }
-                if (!value.matchingFinding) { problems.push(`${item.checklist}: planted defect not found`); }
-                if (!value.reportCarriesFinding) { problems.push(`${item.checklist}: finding absent from merged report`); }
+                if (!value.referenceRead) {
+                    problems.push(`${item.checklist}: reference not read`);
+                }
+                if (!value.executorRead) {
+                    problems.push(`${item.checklist}: reference not read by Agent`);
+                }
+                if (!value.matchingFinding) {
+                    problems.push(`${item.checklist}: planted defect not found`);
+                }
+                if (!value.reportCarriesFinding) {
+                    problems.push(`${item.checklist}: finding absent from merged report`);
+                }
             }
             for (const [path, planted] of Object.entries(plantedFiles)) {
                 if (readFileSync(join(fx.root, path), "utf8") !== planted) {

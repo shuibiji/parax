@@ -1,5 +1,8 @@
+/**
+ * @fileoverview 验证 Codex 生成技能使用宿主原生协议和安全接线
+ */
 import {describe, expect, test} from "bun:test";
-import {getHostConfig} from "../hosts/index.ts";
+import {getHostConfig} from "../hosts";
 import {genAutoplanVoiceRules} from "../scripts/resolvers/gen-autoplan-voice-rules.ts";
 import {genImplementationParallelismAdvisory} from "../scripts/resolvers/gen-implementation-parallelism-advisory.ts";
 import {
@@ -8,7 +11,7 @@ import {
 } from "../scripts/resolvers/gen-plan-falsification-gate.ts";
 import {genReviewParallelChecklists} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
 import {genShipSubagentProtocol} from "../scripts/resolvers/gen-ship-subagent-protocol.ts";
-import type {BuildContext} from "../scripts/resolvers/index.ts";
+import type {BuildContext} from "../scripts/resolvers";
 import {
     claudeAgentSyntaxViolations,
     generatedCodexSkillDocuments,
@@ -25,6 +28,11 @@ const CLAUDE_CONTEXT: BuildContext = {
 };
 const CODEX_CONTEXT: BuildContext = {...CLAUDE_CONTEXT, hostName: "codex"};
 
+/**
+ * 读取指定 Codex Skill 的生成正文
+ * @param name Skill 名称
+ * @returns Skill 正文
+ */
 function skill(name: string): string {
     const document = DOCUMENTS.find((item) => item.skill === name);
     if (!document) {
@@ -33,12 +41,18 @@ function skill(name: string): string {
     return document.body;
 }
 
+/**
+ * 统计短语在正文中的出现次数
+ * @param body 待检查正文
+ * @param phrase 目标短语
+ * @returns 出现次数
+ */
 function occurrences(body: string, phrase: string): number {
     return body.split(phrase).length - 1;
 }
 
-describe("宿主感知代理 resolver", () => {
-    test("所有规划复核在 Claude 共用双声，在 Codex 明确 single-host", () => {
+describe("host-aware agent resolvers", () => {
+    test("planning reviews use dual voice on Claude and single host on Codex", () => {
         const claudeGate = genPlanFalsificationGate(CLAUDE_CONTEXT);
         expect(claudeGate).toContain("Claude subagent (Agent tool, foreground)");
         expect(claudeGate).toContain("planning-voice-plan-falsification-blind-<unique>.md");
@@ -60,7 +74,7 @@ describe("宿主感知代理 resolver", () => {
         expect(codexSetup).not.toContain("blind-Agent/contextual-Codex participants");
     });
 
-    test("ship 的 Codex 分支派发并等待，Claude 分支保持原协议", () => {
+    test("ship dispatches and waits on Codex while preserving the Claude protocol", () => {
         expect(genShipSubagentProtocol(CLAUDE_CONTEXT, "coverage-dispatch"))
             .toContain('subagent_type: "general-purpose"');
         expect(genShipSubagentProtocol(CLAUDE_CONTEXT, "coverage-collect")).toBe("");
@@ -74,7 +88,7 @@ describe("宿主感知代理 resolver", () => {
             .toContain("do **not** call `spawn_agent`");
     });
 
-    test("review 清单和实现并行建议按宿主生成", () => {
+    test("review checklists and implementation parallelism follow the target host", () => {
         const checklist = genReviewParallelChecklists("review", "codex");
         expect(checklist).toContain("spawn_agent");
         expect(checklist).toContain("wait_agent");
@@ -85,7 +99,7 @@ describe("宿主感知代理 resolver", () => {
             .toContain("separate git worktrees or parallel workspaces");
     });
 
-    test("带片段参数的 resolver 拒绝缺失或未知片段", () => {
+    test("fragment resolvers reject missing and unknown fragment names", () => {
         expect(() => genAutoplanVoiceRules(CODEX_CONTEXT)).toThrow(
             "AUTOPLAN_VOICE_RULES requires a fragment name",
         );
@@ -101,9 +115,9 @@ describe("宿主感知代理 resolver", () => {
     });
 });
 
-describe("Codex 生成技能使用宿主原生代理协议", () => {
-    test("automatically checks all 24 currently generated Codex skills", () => {
-        expect(DOCUMENTS).toHaveLength(24);
+describe("Codex generated skills use the native agent protocol", () => {
+    test("automatically checks all 27 supported Codex skills", () => {
+        expect(DOCUMENTS).toHaveLength(27);
         const violations = DOCUMENTS.flatMap((document) =>
             claudeAgentSyntaxViolations(document.body).map((violation) => ({
                 skill: document.skill,
@@ -113,14 +127,36 @@ describe("Codex 生成技能使用宿主原生代理协议", () => {
         expect(violations).toEqual([]);
     });
 
-    test("Agent Skills 规范名称不会被误判成 Claude 工具调用", () => {
+    test("generates the Codex safety skills with real Hook activation", () => {
+        expect(DOCUMENTS.map(({skill}) => skill)).toEqual(expect.arrayContaining([
+            "careful",
+            "freeze",
+            "unfreeze",
+        ]));
+        const careful = skill("careful");
+        const freeze = skill("freeze");
+        const unfreeze = skill("unfreeze");
+        expect(careful).toContain("parax-codex-safety.ts careful-enable");
+        expect(careful).toContain("one-time approval token");
+        expect(freeze).toContain("hosts/codex/hooks/safety-hook");
+        expect(freeze).toContain("PreToolUse(apply_patch)");
+        expect(unfreeze).toContain("hosts/codex/hooks/safety-hook");
+        expect(unfreeze).toContain("$parax-freeze");
+        for (const document of [careful, freeze, unfreeze]) {
+            expect(document).not.toContain("Claude Code only");
+            expect(document).not.toContain("hosts/claude/hooks");
+            expect(document).not.toContain("hooks/hooks.json");
+        }
+    });
+
+    test("Agent Skills standard names are not treated as Claude tool calls", () => {
         expect(claudeAgentSyntaxViolations([
             "Follows the Agent Skills standard.",
             "See agentskills.io/specification.",
         ].join("\n"))).toEqual([]);
     });
 
-    test("每一种禁止的 Claude 参数都能被检查发现", () => {
+    test("detects every forbidden Claude parameter", () => {
         const bad = [
             "Use the Agent tool.",
             '`subagent_type: "general-purpose"`',
@@ -142,7 +178,7 @@ describe("Codex 生成技能使用宿主原生代理协议", () => {
         ].sort());
     });
 
-    test("ship 的两个独立审计会派发、等待，并使用新上下文", () => {
+    test("ship dispatches and waits for both independent audits with fresh context", () => {
         const out = skill("ship");
         expect(occurrences(out, "spawn_agent")).toBeGreaterThanOrEqual(2);
         expect(occurrences(out, "wait_agent")).toBeGreaterThanOrEqual(2);
@@ -152,7 +188,7 @@ describe("Codex 生成技能使用宿主原生代理协议", () => {
         }
     });
 
-    test("review 恢复并行清单，并在合并前等待所有结果", () => {
+    test("review waits for every parallel checklist before merging", () => {
         const out = skill("review");
         expect(out).toContain("### Selection (rules, no script)");
         expect(out).toContain("spawn_agent");
@@ -174,7 +210,7 @@ describe("Codex 生成技能使用宿主原生代理协议", () => {
             .not.toContain("REVIEW_PARALLEL_CHECKLISTS");
     });
 
-    test("五个规划技能明说外部 Claude 不可用，不拿本地 Codex 冒充", () => {
+    test("planning skills mark external Claude unavailable without substituting local Codex", () => {
         for (const name of ["plan", "plan-review", "plan-eng-review", "plan-case", "autoplan"]) {
             const out = skill(name);
             expect(out, name).toContain("[external-claude-unavailable]");
@@ -188,14 +224,14 @@ describe("Codex 生成技能使用宿主原生代理协议", () => {
         expect(autoplan).toContain("Intake → cross-model availability");
     });
 
-    test("plan 的宿主感知段只生成一份", () => {
+    test("plan emits one host-aware falsification section", () => {
         const out = skill("plan");
         expect(occurrences(out, "## Step 3 — Falsification Gate")).toBe(1);
         expect(occurrences(out, "### 3.3 The three falsification axes")).toBe(1);
         expect(occurrences(out, "### 3.4 Evidence table")).toBe(1);
     });
 
-    test("plan-eng-review 只给宿主中立的并行工作区建议", () => {
+    test("plan engineering review uses host-neutral workspace guidance", () => {
         const out = skill("plan-eng-review");
         expect(out).toContain("separate git worktrees or parallel workspaces");
         expect(out).not.toContain('isolation: "worktree"');

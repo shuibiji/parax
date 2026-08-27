@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: synthetic CASE bodies checked by the production target parser.
+/**
+ * @fileoverview 验证 CASE 场景与已批准视觉目标的绑定
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -24,7 +26,9 @@ Then the empty state action is visible
 
 const roots: string[] = [];
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("CASE visual target binding", () => {
@@ -79,6 +83,11 @@ Given the user opens the dashboard
 When the data finishes loading
 Then the summary cards are visible
 `;
+        /**
+         * 构建带 CASE 报告的计划正文
+         * @param caseBody CASE 场景正文
+         * @returns 完整计划正文
+         */
         const plan = (caseBody: string): string => `# Plan
 
 <!-- parax-design-review-run: design-review-1 -->

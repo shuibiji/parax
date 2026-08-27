@@ -61,14 +61,11 @@ export function pathEntryExists(path: string): boolean {
 }
 
 /**
- * 检查宿主运行时是否归 ParaX 所有
- *
- * 当前所有权标记优先，旧版 npm 安装通过 bin 符号链接识别
- * @param host 宿主配置
+ * 检查指定运行时目录是否归 ParaX 所有
+ * @param root 运行时根目录
  * @returns 运行时是否归 ParaX 所有
  */
-export function isOwnedRuntime(host: HostConfig): boolean {
-    const root = runtimeRoot(host);
+export function isOwnedRuntimeRoot(root: string): boolean {
     try {
         const marker = JSON.parse(readFileSync(join(root, ".parax-owned.json"), "utf8")) as {
             package?: unknown;
@@ -89,6 +86,15 @@ export function isOwnedRuntime(host: HostConfig): boolean {
     } catch {
         return false;
     }
+}
+
+/**
+ * 检查宿主运行时是否归 ParaX 所有
+ * @param host 宿主配置
+ * @returns 运行时是否归 ParaX 所有
+ */
+export function isOwnedRuntime(host: HostConfig): boolean {
+    return isOwnedRuntimeRoot(runtimeRoot(host));
 }
 
 /**

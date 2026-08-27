@@ -4,7 +4,7 @@
 
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import type {BuildContext} from "./index.ts";
+import type {BuildContext} from ".";
 
 // Skill 模板根目录
 const SKILLS_DIR = join(import.meta.dir, "..", "..", "skills");

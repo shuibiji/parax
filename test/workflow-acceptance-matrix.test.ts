@@ -1,12 +1,25 @@
-// Tier: gate · Cost: free · Method: coverage-matrix completeness and evidence-file integrity.
+/**
+ * @fileoverview 验证工作流验收矩阵的覆盖范围和证据路径
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
+// 生产验收矩阵
 const ROOT = join(import.meta.dir, "..");
-const MATRIX_PATH = join(ROOT, ".notes", "workflow-acceptance-matrix.md");
+const MATRIX_PATH = join(ROOT, "test", "fixtures", "workflow-acceptance-matrix.md");
+
+/**
+ * 读取验收矩阵正文
+ * @returns 验收矩阵
+ */
 const matrix = (): string => readFileSync(MATRIX_PATH, "utf8");
 
+/**
+ * 提取矩阵引用的测试文件
+ * @param text 验收矩阵正文
+ * @returns 去重并排序后的测试路径
+ */
 function evidenceFiles(text: string): string[] {
     return [...new Set(
         [...text.matchAll(/`(test\/[A-Za-z0-9._/-]+\.test\.ts)(?::\d+)?`/g)]
@@ -47,9 +60,13 @@ describe("workflow acceptance matrix", () => {
     test("every four-column scenario row has an explicit covered status", () => {
         const missing: string[] = [];
         for (const line of matrix().split("\n")) {
-            if (!line.startsWith("|") || !line.includes("`test/")) continue;
+            if (!line.startsWith("|") || !line.includes("`test/")) {
+                continue;
+            }
             const cells = line.split("|").slice(1, -1).map((cell) => cell.trim());
-            if (cells.length === 4 && !cells[3]!.startsWith("Covered")) missing.push(line);
+            if (cells.length === 4 && !cells[3]!.startsWith("Covered")) {
+                missing.push(line);
+            }
         }
         expect(missing).toEqual([]);
     });

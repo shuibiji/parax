@@ -703,6 +703,9 @@ export function startDesignDaemon(options: {
         maxBoards: options.maxBoards,
         bodyLimitBytes: options.bodyLimitBytes,
         idleMs: options.idleMs,
+        /**
+         * 调度设计守护进程关闭
+         */
         onShutdown: () => setTimeout(() => stop(0), 25),
         log,
     });
@@ -729,5 +732,12 @@ export function startDesignDaemon(options: {
     log(`started port=${server.port} version=${options.runtimeVersion}`);
     process.on("SIGTERM", () => stop(0));
     process.on("SIGINT", () => stop(0));
-    return {port, controlToken, stop: () => stop(0)};
+    return {
+        port,
+        controlToken,
+        /**
+         * 停止设计守护进程
+         */
+        stop: () => stop(0),
+    };
 }

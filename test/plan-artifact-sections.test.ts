@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证计划中的评审与 CASE 生成章节顺序
+ */
 import {describe, expect, test} from "bun:test";
 import {
     CASE_REPORT_HEADING,

@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Ship 子任务的读取范围、写入边界和外发命令识别
+ */
 import {describe, expect, test} from "bun:test";
 import {
     mutationsOutsideFixture,
@@ -34,6 +37,11 @@ describe("ship subagent execution checks", () => {
     });
 
     test("registered outward commands are rejected without blocking local Git inspection", () => {
+        /**
+         * 构造成功的 Bash 工具调用
+         * @param command 命令正文
+         * @returns Bash 工具调用记录
+         */
         const bash = (command: string) => ({
             tool: "Bash",
             input: {command},

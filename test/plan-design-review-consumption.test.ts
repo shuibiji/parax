@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: plan helper execution and static downstream consumer guards.
+/**
+ * @fileoverview 验证设计证据在计划产物及后续工作流中的消费方式
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     mkdtempSync,
@@ -52,6 +54,11 @@ const BASE_PLAN = [
     "",
 ].join("\n");
 
+/**
+ * 创建临时计划文件
+ * @param text 计划正文
+ * @returns 计划路径
+ */
 function tempPlan(text = BASE_PLAN): string {
     const dir = mkdtempSync(join(tmpdir(), "parax-design-consumption-"));
     dirs.push(dir);
@@ -60,6 +67,11 @@ function tempPlan(text = BASE_PLAN): string {
     return path;
 }
 
+/**
+ * 运行计划产物命令
+ * @param args 命令参数
+ * @returns 命令结果
+ */
 function runCli(...args: string[]): {status: number; stdout: string; stderr: string} {
     const result = Bun.spawnSync(["bun", CLI, ...args], {stdout: "pipe", stderr: "pipe"});
     return {
@@ -69,12 +81,20 @@ function runCli(...args: string[]): {status: number; stdout: string; stderr: str
     };
 }
 
+/**
+ * 读取 Skill 产物
+ * @param skill Skill 名称
+ * @param relative Skill 内相对路径
+ * @returns 文件内容
+ */
 function product(skill: string, relative = "SKILL.md.tmpl"): string {
     return readFileSync(join(ROOT, "skills", skill, relative), "utf8");
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const dir of dirs.splice(0)) {
+        rmSync(dir, {recursive: true, force: true});
+    }
 });
 
 describe("Approved Mockups plan artifact", () => {

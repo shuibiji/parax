@@ -151,10 +151,10 @@ Ship 会核对产物、测试、仓库状态、提交和远端结果，再判断
 
 | 宿主 | 安装数量 | 边界 |
 |---|---:|---|
-| Claude Code | 28 个 Skill | 通过 `parax@skills-dir` 安装完整集合 |
-| Codex | 24 个 Skill | 通过 `parax@parax-local` 安装；不包含 `codex`、`careful`、`freeze` 和 `unfreeze` |
+| Claude Code | 28 个 Skill | 通过 `parax@skills-dir` 安装完整集合，使用 `/parax:plan`、`/parax:review` 等 `/parax:*` 名称 |
+| Codex | 27 个 Skill | 通过 `$CODEX_HOME/skills` 下的平铺 `$parax-*` Skill 使用；只不安装会在 Codex 内再次调用 Codex 的 `codex` |
 
-Codex 少的四个 Skill，要么需要从另一个宿主调用 Codex，要么依赖 Claude Code 的确认与文件编辑 Hook，而 Codex 目前不能提供同等约束。在 Codex 无法取得外部 Claude 评审时，ParaX 会完成一轮完整的单宿主评审，并明确标记跨模型评审不可用；不会再起一个本地 Codex 冒充第二种模型。
+Codex 现在可以使用 `$parax-careful`、`$parax-freeze` 和 `$parax-unfreeze`。Setup 会把它们需要的用户级生命周期 Hook 安装到 `$CODEX_HOME/hooks.json`。Codex 只少 `$parax-codex`，因为它的用途是在另一个宿主里请求 Codex。Codex 无法取得外部 Claude 评审时，ParaX 会完成一轮完整的单宿主评审，并明确标记跨模型评审不可用；不会再起一个本地 Codex 冒充第二种模型。
 
 ## 安装
 
@@ -225,18 +225,44 @@ parax setup --host auto --default --quiet
 
 </details>
 
-Claude Code 使用本地插件 `parax@skills-dir`；Codex 从 ParaX 管理的本地市场安装 `parax@parax-local`。这两项注册都由 Setup 完成，不需要再手工运行插件安装命令。安装后使用 `/parax:plan`、`/parax:review` 等命名空间命令，不使用裸 `/plan` 或旧版平铺的 `/parax-plan` Skill。
+默认安装会在安装前后显示影响较大的设置。这里展示的是当前解析出的默认值，不是强制覆盖；再次运行时，已经明确保存的配置会保持不变。
+
+| 设置 | 默认值 |
+|---|---|
+| 自动路由 | 在用户级指令文件中开启 |
+| 协作产物 | 仅保存在本机 |
+| 分支创建方式 | 每次询问完整分支名 |
+| 自动检查更新 | 开启 |
+| 自动升级 | 关闭 |
+| 跨项目经验 | 关闭 |
+| 提问偏好 | 关闭 |
+
+自定义安装除了让你选择可选能力，也会列出全部公开设置供逐项确认。路由拒绝记录之类的内部状态不会混进设置列表。安装完成后，仍可随时通过 `parax config` 修改同一批设置。
+
+### 分支创建方式
+
+默认使用 `ask`。当 Implement 或 Ship 需要离开受保护分支时，ParaX 不会猜名字，而是让你给出完整分支名，验证通过后才会创建。
+
+如果希望 ParaX 提供建议，可以在自定义安装中选择 `smart`，也可以运行 `parax config set branch_naming_default smart`。Smart 会读取项目现有的本地分支和 `origin` 当前真实存在的分支；同一种格式反复出现时沿用该格式，无法看出明确习惯时才回退到 `feat`、`fix`、`refactor`、`docs`、`test` 或 `chore` 加任务短名。项目仍可在 `.parax/config.json` 中通过 `branch_naming.pattern` 明确指定格式。
+
+`main`、`master`、`develop`、`developer`、`uat` 和 `test` 按完整名称保护；检测出的基线分支和项目配置的保护项会加入这份列表。保护 `test` 不会连带保护 `test/fixture`。ParaX 在报告名称可用前会直接查询真实远端；网络、权限或远端异常只会得到“无法确认”，并阻止自动创建分支或继续 Ship，不会被当成“远端不存在”。
+
+Claude Code 使用本地插件 `parax@skills-dir`，并保持本 README 使用的 `/parax:*` 调用方式。Codex 的持久 Runtime 位于 `~/.codex/parax`，规范生成的 Skill 位于 `~/.codex/parax/codex-skills/parax-*`，每个 Skill 通过 `$CODEX_HOME/skills/parax-*` 下的一条平铺链接暴露（默认是 `~/.codex/skills/parax-*`）。Codex 使用 `$parax-plan`、`$parax-review`、`$parax-ship` 等 `$parax-*` 名称。Setup 只创建已选择的宿主集成；Codex 不再使用 ParaX marketplace 或 plugin 注册。
+
+安装 Codex 时，Setup 会把 Careful 和 Freeze 需要的条目合并进 `$CODEX_HOME/hooks.json`，不会覆盖其他 Hook。重复运行 Setup 只更新 ParaX 自己的那一组，不会越装越多；Uninstall 也只移除这一组。Codex 会要求用户审核并信任新增或变更的非托管 Hook，因此 Setup 完成后需要打开 `/hooks`，确认并信任 ParaX 的定义，再依赖这些安全 Skill。
 
 ### 路由配置放在哪里
 
-第一次在交互会话中运行 Skill，而且还没有路由规则时，ParaX 会询问把自动路由放在哪一层：
+默认安装会在所选宿主的用户级指令文件中启用自动路由：Claude Code 使用 `~/.claude/CLAUDE.md`，Codex 使用 `$CODEX_HOME/AGENTS.md`。它不会写入项目 `CLAUDE.md` 或 `AGENTS.md`，也不会创建项目路由拒绝状态。重复运行 Setup 只更新同一个全局托管块，不会重复追加。
+
+如果某个仓库需要携带自己的规则，或者需要明确管理任一层级，可以使用路由命令：
 
 | 层级 | Claude Code | Codex | 适合什么情况 |
 |---|---|---|---|
-| 项目级 | `<仓库>/CLAUDE.md` | `<仓库>/AGENTS.md` | 规则跟着仓库共享；推荐使用 |
-| 全局 | `~/.claude/CLAUDE.md` | `$CODEX_HOME/AGENTS.md` | 希望这个宿主的所有项目都使用同一套路由 |
+| 项目级 | `<仓库>/CLAUDE.md` | `<仓库>/AGENTS.md` | 规则需要跟着仓库共享 |
+| 全局 | `~/.claude/CLAUDE.md` | `$CODEX_HOME/AGENTS.md` | 希望这个宿主的所有项目都使用同一套路由；默认安装使用这一层 |
 
-项目级指令比全局指令更具体。每个宿主、每个项目的选择都会分开记录。
+项目级指令比全局指令更具体。明确选择的路由层级和拒绝状态会按宿主与项目分别记录。
 
 ```bash
 parax routing status --host claude
@@ -258,9 +284,9 @@ parax routing decline --host claude --scope global
 parax upgrade
 ```
 
-在受支持的宿主会话中，可以运行 `/parax:parax-upgrade`。
+在 Claude Code 中使用 `/parax:parax-upgrade`；在 Codex 中使用 `$parax-upgrade`。
 
-升级会沿用 Setup 记录的安装方式：global npm 仍然使用 global npm，npx 会用新软件包刷新已经落盘的 Runtime，Git 继续使用原 checkout，并要求工作树干净、只做 fast-forward。修复宿主前会先备份已经安装的 Runtime；Repair 失败时恢复旧 Runtime，以非零状态退出，不会把失败说成成功。Codex 升级还会保留插件原来的启用或禁用状态。
+升级会沿用 Setup 记录的安装方式：global npm 仍然使用 global npm，npx 会用新软件包刷新已经落盘的 Runtime，Git 继续使用原 checkout，并要求工作树干净、只做 fast-forward。修复宿主前会先备份已经安装的 Runtime；Repair 失败时恢复旧 Runtime，以非零状态退出，不会把失败说成成功。Codex 升级会重建带前缀的规范 Skill 和平铺发现链接，只移除能够证明归 ParaX 所有的旧版注册。
 
 ## 卸载
 
@@ -273,7 +299,7 @@ parax uninstall
 | `--keep-state` | 保留配置和项目记录 |
 | `--force` | 供自动化使用，跳过交互确认 |
 
-Uninstall 只删除能够证明归 ParaX 所有的位置和注册；外来的同名 Skill、marketplace 或 plugin 不会被动。
+Uninstall 只删除能够证明归 ParaX 所有的目录、Skill 链接和 Hook 条目；外来的 Hook、同名 Skill、marketplace 或 plugin 都会保留。
 
 使用全局 npm 安装时，最后再删除软件包：
 

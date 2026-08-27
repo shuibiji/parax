@@ -2,7 +2,7 @@
  * @fileoverview 构建规划阶段主审后的独立复核流程
  */
 
-import type {BuildContext} from "./index.ts";
+import type {BuildContext} from ".";
 import {
     genPlanningVoicePass,
     genPlanningVoicePreflight,

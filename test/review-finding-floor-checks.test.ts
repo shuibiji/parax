@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证评审发现下限、报告形状和台账调用证据
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
@@ -92,18 +95,18 @@ describe("review finding-floor checks", () => {
         const verdictTail =
             "## PARAX REVIEW REPORT\n\nNO UNRESOLVED DECISIONS\n\n**VERDICT:** FAIL\n";
         expect(unresolvedStatusErrors(verdictTail).errors)
-            .toContain("最后一行是 VERDICT（契约点名的拖尾之一）");
+            .toContain("Last line is VERDICT");
         const codexTail =
             "## PARAX REVIEW REPORT\n\nNO UNRESOLVED DECISIONS\n\nCODEX absorbed: 2\n";
         expect(unresolvedStatusErrors(codexTail).errors)
-            .toContain("最后一行是 CODEX/CROSS-MODEL（契约点名的拖尾之一）");
+            .toContain("Last line is CODEX or CROSS-MODEL");
 
         const bolded =
             "## PARAX REVIEW REPORT\n\n**NO UNRESOLVED DECISIONS**\n";
         const boldedErrors = unresolvedStatusErrors(bolded).errors;
-        expect(boldedErrors).toContain("哨兵被加粗了（契约要求无加粗）");
+        expect(boldedErrors).toContain("Unresolved sentinel is bolded");
         expect(boldedErrors.some((error) =>
-            error.startsWith("最后一个非空行不是未决事项状态")
+            error.startsWith("Last non-empty line is not an unresolved status")
         )).toBe(true);
         expect(unresolvedStatusErrors(
             "## PARAX REVIEW REPORT\n\n| Runs |\n",
@@ -116,6 +119,12 @@ describe("review finding-floor checks", () => {
     });
 
     test("only successful review-ledger Bash commands are counted", () => {
+        /**
+         * 创建台账 Bash 工具调用
+         * @param command Bash 命令
+         * @param resultStatus 调用结果状态
+         * @returns 工具调用记录
+         */
         const bash = (
             command: string,
             resultStatus: ToolCall["resultStatus"] = "success",
@@ -173,6 +182,6 @@ describe("review finding-floor checks", () => {
         expect(reviewReportShapeErrors(report.replace(
             "**VERDICT:** FAIL — 6 findings at HIGH severity.",
             "",
-        ))).toContain("报告缺 VERDICT 行");
+        ))).toContain("Report lacks a VERDICT row");
     });
 });

@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证提问偏好和问题日志 Hook 的输入输出合同
+ */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
@@ -16,6 +19,12 @@ let state = "";
 const repoName = "hook-tests";
 const slug = `acme-${repoName}`;
 
+/**
+ * 运行指定提问 Hook
+ * @param hook Hook 路径
+ * @param input Hook 标准输入
+ * @returns 进程状态和输出
+ */
 function runHook(hook: string, input: unknown) {
     const result = spawnSync(hook, [], {
         input: typeof input === "string" ? input : JSON.stringify(input),
@@ -27,15 +36,30 @@ function runHook(hook: string, input: unknown) {
     return {status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? ""};
 }
 
+/**
+ * 解析提问 Hook 的 JSON 输出
+ * @param hook Hook 路径
+ * @param input Hook 标准输入
+ * @returns 解析后的输出对象
+ */
 function hookOutput(hook: string, input: unknown): Record<string, unknown> {
     return JSON.parse(runHook(hook, input).stdout) as Record<string, unknown>;
 }
 
+/**
+ * 写入提问调优开关
+ * @param questionTuning 开关值
+ */
 function writeConfig(questionTuning: "true" | "false") {
     mkdirSync(state, {recursive: true});
     writeFileSync(join(state, "config.json"), JSON.stringify({question_tuning: questionTuning}));
 }
 
+/**
+ * 写入指定问题的偏好
+ * @param questionId 问题编号
+ * @param preference 偏好值
+ */
 function writePreference(questionId: string, preference: string) {
     const projectDir = join(state, "projects", slug);
     mkdirSync(projectDir, {recursive: true});
@@ -50,6 +74,13 @@ function writePreference(questionId: string, preference: string) {
     writeFileSync(path, JSON.stringify(existing));
 }
 
+/**
+ * 构建带稳定编号的提问
+ * @param questionId 问题编号
+ * @param options 选项
+ * @param text 问题正文
+ * @returns 提问对象
+ */
 function question(questionId: string, options: Array<string | {label: string}>, text = "Choose an option") {
     return {
         question: `${text} <parax-qid:${questionId}>`,
@@ -57,16 +88,19 @@ function question(questionId: string, options: Array<string | {label: string}>, 
     };
 }
 
+/**
+ * 返回当前项目的问题日志路径
+ * @returns 问题日志路径
+ */
 function logFile(): string {
     return join(state, "projects", slug, "question-log.jsonl");
 }
 
 /**
- * 用改过的花名册跑真钩子。
- *
- * 钩子按自己所在目录往上找 scripts/question-registry.ts,所以要整棵树复制一份再改。
- * 每个锚点单独校验:多处替换里只要有一处漂了,测试就会拿半改的花名册跑出假绿,
- * 而整体比对("改后 !== 原文")挡不住这种情况。
+ * 使用修改后的问题注册表运行真实 Hook
+ * @param replacements 注册表源码替换项
+ * @param run Hook 执行函数
+ * @returns Hook 进程结果
  */
 function withRegistry(
     replacements: ReadonlyArray<readonly [string, string]>,
@@ -79,7 +113,7 @@ function withRegistry(
         }
         let source = readFileSync(join(ROOT, "scripts", "question-registry.ts"), "utf8");
         for (const [from, to] of replacements) {
-            expect(source, `锚点没匹配上: ${from.slice(0, 40)}`).toContain(from);
+            expect(source, `Mutation anchor did not match: ${from.slice(0, 40)}`).toContain(from);
             source = source.replace(from, to);
         }
         writeFileSync(join(tree, "scripts", "question-registry.ts"), source);
@@ -89,7 +123,11 @@ function withRegistry(
     }
 }
 
-/** 提问前钩子的标准输入:带标记、三个选项、唯一推荐项。 */
+/**
+ * 构建提问前 Hook 的标准输入
+ * @param overrides 顶层字段覆盖值
+ * @returns JSON 标准输入
+ */
 function preferenceInput(overrides: Record<string, unknown> = {}): string {
     return JSON.stringify({
         tool_name: "AskUserQuestion",
@@ -102,6 +140,10 @@ function preferenceInput(overrides: Record<string, unknown> = {}): string {
     });
 }
 
+/**
+ * 构建 Hook 子进程环境
+ * @returns 子进程选项
+ */
 function hookEnv() {
     return {encoding: "utf8" as const, timeout: 5000, cwd: repo, env: {...process.env, HOME: home, PARAX_STATE_ROOT: state}};
 }
@@ -229,9 +271,11 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("scrapes option keys from the registry whichever quote style it uses", () => {
-        // 钩子不 import 花名册,是读源码正则扒的。仓库里现在全是单引号,只认单引号
-        // 的正则会在有人改成双引号时扒出空清单——映射静默失效而测试照绿。
-        // 这里造一份双引号花名册跑真钩子,验代答记录仍按键落盘。
+        /*
+         * 钩子不 import 花名册，是读源码正则扒的。仓库里现在全是单引号，
+         * 只认单引号的正则会在有人改成双引号时扒出空清单，映射静默失效而测试照绿
+         * 这里造一份双引号花名册跑真钩子，验代答记录仍按键落盘
+         */
         const tree = mkdtempSync(join(tmpdir(), "parax-question-quote-"));
         try {
             for (const dir of ["scripts", "hosts", "lib", "bin"]) {
@@ -263,9 +307,11 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("defers instead of crashing when the registry file is unreadable", () => {
-        // 钩子刻意不 import 花名册模块,而是读文件 + 正则扒——import 会让 bun 在钩子
-        // 被调用那一刻解析模块,花名册一有语法错就在 main() 之前抛,连 defer 都输出
-        // 不了,用户的提问被卡死。这里把花名册换成坏文件,验它仍照常放行。
+        /*
+         * 钩子刻意不 import 花名册模块，而是读文件后用正则解析
+         * import 会让 Bun 在钩子被调用时解析模块，花名册有语法错就在 main() 前抛出，
+         * 连 defer 都无法输出。这里把花名册换成坏文件，验证提问仍会放行
+         */
         const tree = mkdtempSync(join(tmpdir(), "parax-question-tree-"));
         try {
             for (const dir of ["scripts", "hosts", "lib", "bin"]) {
@@ -294,9 +340,11 @@ describe("Claude AskUserQuestion hooks", () => {
 
     test("never auto-decides a question id that only exists on Object.prototype", () => {
         writeConfig("true");
-        // 花名册是普通对象字面量,带 Object.prototype。"constructor" 按下标能取到
-        // 原型上的函数(真值、无 door_type),会被兜成 two-way 代答掉——而它从没登记过,
-        // 门型未知的问题必须照常弹窗。
+        /*
+         * 花名册是普通对象字面量，带 Object.prototype
+         * "constructor" 按下标能取到原型上的函数，却从未登记过，
+         * 因此门型未知的问题必须照常弹窗
+         */
         writePreference("constructor", "never-ask");
         const input = {
             session_id: "session-proto",
@@ -331,8 +379,10 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_use_id: "real-shape-tool",
             cwd: repo,
             tool_input: {questions},
-            // Claude Code 2.1.220 真实 PTY 抓包:answers 是“问题原文 → 选择文字”的对象,
-            // 不是 gstack/parax 旧测试夹具假定的 [{option_label: ...}] 数组。
+            /*
+             * Claude Code 2.1.220 的真实 PTY 响应中，answers 是“问题原文 → 选择文字”的对象，
+             * 不是旧测试夹具假定的 [{option_label: ...}] 数组
+             */
             tool_response: {
                 questions,
                 answers: {[questionText]: "Accept (recommended)"},
@@ -361,8 +411,10 @@ describe("Claude AskUserQuestion hooks", () => {
         };
         expect(runHook(LOG_HOOK, input).status).toBe(0);
         const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
-        // 花名册给这题登记的选项键是 accept;用户看到的标签是 "Accept (recommended)"。
-        // 存标签会让下游按键查表的统计恒查不到,所以落盘必须是键。
+        /*
+         * 花名册给这题登记的选项键是 accept，用户看到的标签是 "Accept (recommended)"
+         * 存标签会让下游按键查表的统计恒查不到，所以落盘必须是键
+         */
         expect(line.user_choice).toBe("accept");
         expect(line.recommended).toBe("accept");
         expect(line.followed_recommendation).toBe(true);
@@ -412,8 +464,10 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_use_id: "reorder-tool",
             cwd: repo,
             tool_input: {
-                // 花名册键序是 accept/revise/reject,这里技能把 Reject 提到了首位。
-                // 按位置取键会记成 accept,即用户没选过的那一项。
+                /*
+                 * 花名册键序是 accept/revise/reject，这里技能把 Reject 提到了首位
+                 * 按位置取键会记成 accept，即用户没选过的那一项
+                 */
                 questions: [question("plan-premises-confirm", ["Reject (recommended)", "Revise", "Accept"])],
             },
             tool_response: {answers: [{option_label: "Reject (recommended)"}]},
@@ -478,9 +532,11 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("the preference hook honors a preference when the marker is uppercase", () => {
-        // 标记正则带 /i,大写标记能匹配。偏好表和花名册的键都只可能是小写,
-        // 不归一就两处都查不到:用户设过的 never-ask 静默失效,而日志钩子那边
-        // 归了小写——同一次提问,两个钩子算出不同的编号。
+        /*
+         * 标记正则带 /i，大写标记能匹配。偏好表和花名册的键都只可能是小写，
+         * 不归一就两处都查不到，用户设过的 never-ask 会静默失效，
+         * 而日志钩子会归一小写，导致同一次提问的两个钩子算出不同编号
+         */
         writeConfig("true");
         writePreference("plan-premises-confirm", "never-ask");
         const decision = hookOutput(PREFERENCE_HOOK, {
@@ -498,9 +554,10 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("the preference hook reads a prose recommendation that shares a line with the marker", () => {
-        // 散文推荐项只取 Recommendation 那行的前 12 个字来比。标记跟推荐词同行时,
-        // 12 个字里就混进了标记,短选项名一个都匹配不上——现有三道题的选项名
-        // (accept/revise/reject/continue/stop/switch)全都短于 12 字,即全部落在失效区。
+        /*
+         * 散文推荐项只取 Recommendation 那行的前 12 个字来比
+         * 标记跟推荐词同行时，12 个字里会混入标记，短选项名就都匹配不上
+         */
         writeConfig("true");
         writePreference("plan-premises-confirm", "never-ask");
         const decision = hookOutput(PREFERENCE_HOOK, {
@@ -516,8 +573,10 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("question-log does not claim the recommendation was followed when the label is ambiguous", () => {
-        // 推荐项剥掉 (recommended) 尾巴后,可能与另一个选项的文字撞上。
-        // 用户点的是那个没带推荐标记的同名项,却被记成"跟随了推荐"。
+        /*
+         * 推荐项剥掉 (recommended) 尾巴后，可能与另一个选项的文字撞上
+         * 用户点的是没带推荐标记的同名项时，不能记成跟随推荐
+         */
         writeConfig("true");
         const q = "Pick <parax-qid:plan-premises-confirm>";
         const input = {
@@ -539,8 +598,10 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("question-log picks up free-text notes from the real answers-object shape", () => {
-        // 自由文本在真实响应里走 annotations,按问题原文取,带一个 notes 字段。
-        // 只认旧的数组形状会让 auq-other 这个来源在真实链路上永远产生不了。
+        /*
+         * 自由文本在真实响应里走 annotations，按问题原文取，并带一个 notes 字段
+         * 只认旧数组形状会让 auq-other 这个来源在真实链路上永远无法产生
+         */
         writeConfig("true");
         const q = "Pick <parax-qid:plan-premises-confirm>";
         const input = {
@@ -563,8 +624,10 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("a registry rewritten in another legal style is still understood", () => {
-        // 花名册是常改的数据表。引号风格、把选项抽成常量都是合法写法差异,
-        // 认不出条目会让用户设过的 never-ask 静默失效——弹窗照旧,没有任何报错。
+        /*
+         * 花名册是常改的数据表，引号风格和把选项抽成常量都是合法写法差异
+         * 认不出条目会让用户设过的 never-ask 静默失效，却没有任何报错
+         */
         writeConfig("true");
         writePreference("plan-premises-confirm", "never-ask");
         const result = withRegistry(
@@ -602,8 +665,10 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("a registry that no longer parses stops auto-decide instead of using stale entries", () => {
-        // 整份文件已经不成立时,里面的门型就不可信了。拿它替用户做决定,
-        // 等于用一份坏数据决定"这题不用问了"。
+        /*
+         * 整份文件已经不成立时，里面的门型就不可信
+         * 不能拿坏数据替用户决定这题不用问
+         */
         writeConfig("true");
         writePreference("plan-premises-confirm", "never-ask");
         const result = withRegistry(
@@ -618,8 +683,10 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("the log hook stays fail-open when the registry file is unreadable", () => {
-        // 提问前钩子已经验过这条。提问后钩子承诺同样的"任何异常都不拦会话",
-        // 但它是静态 import 花名册的,解析失败发生在 main() 之前。
+        /*
+         * 提问前钩子已经验证过这条，提问后钩子也承诺任何异常都不拦会话
+         * 它静态 import 花名册时，解析失败会发生在 main() 之前
+         */
         writeConfig("true");
         const tree = mkdtempSync(join(tmpdir(), "parax-question-loghook-"));
         try {
@@ -644,8 +711,10 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("question-log leaves recommended unset when the prose line matches more than one option", () => {
-        // 提问前钩子对同样的输入判歧义并放行。提问后钩子若擅自选第一个,
-        // 会把"跟随推荐"记成真,而用户其实选的是另一项。
+        /*
+         * 提问前钩子对同样输入判歧义并放行
+         * 提问后钩子不能擅自选第一个，否则会错误记录用户跟随了推荐
+         */
         writeConfig("true");
         const input = {
             session_id: "session-ambiguous",
@@ -665,8 +734,10 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("question-log normalizes an uppercase marker instead of dropping the record", () => {
-        // 标记正则带 /i,大写编号能匹配;日志 CLI 只收小写 kebab。原样透传会让
-        // 整条记录被拒,钩子只剩一行错误日志,用户的选择丢了。
+        /*
+         * 标记正则带 /i，大写编号能匹配，但日志 CLI 只收小写 kebab
+         * 原样透传会让整条记录被拒，用户选择也会丢失
+         */
         writeConfig("true");
         const input = {
             session_id: "session-upper",
@@ -688,8 +759,10 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("question-log records a question whose text is nothing but a marker", () => {
-        // 剥掉标记后摘要为空,日志 CLI 要求非空。原样送过去整条被拒,
-        // 这次提问在账上就不存在了。
+        /*
+         * 剥掉标记后摘要为空，而日志 CLI 要求非空
+         * 原样送过去会拒绝整条记录，导致这次提问不在账上
+         */
         writeConfig("true");
         const input = {
             session_id: "session-marker-only",
@@ -712,8 +785,10 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("an auto-decided question whose text is only a marker still lands in the log", () => {
-        // 剥掉标记后摘要为空,日志 CLI 会拒收。代答已经发生却没有记录,
-        // 统计里这次决定就凭空消失了。
+        /*
+         * 剥掉标记后摘要为空时，日志 CLI 会拒收
+         * 代答已经发生却没有记录，统计里这次决定就会消失
+         */
         writeConfig("true");
         writePreference("plan-premises-confirm", "never-ask");
         const input = {
@@ -751,44 +826,68 @@ describe("Claude AskUserQuestion hooks", () => {
         expect(malformed.status).toBe(0);
     });
 
-    test("非 AskUserQuestion 的工具一律放过 —— 否则每次 Bash/Edit 都要过偏好拦截", () => {
-        // 钩子第一道判据是工具名(question-preference-hook.ts:194)。判据写反或漏掉,
-        // PreToolUse 会对**所有**工具调用生效 —— 一条 never-ask 偏好就能拒掉 Bash。
-        // 守卫一直在,但此前没有任何用例喂过非 AUQ 的工具名,它有没有效没人证明过。
-        // 对照上游 test/question-preference-hook.test.ts:174 的同名判据。
+    test("passes through every non-AskUserQuestion tool", () => {
         writeConfig("true");
         writePreference("plan-premises-confirm", "never-ask");
-        const payload = {tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]}};
-        for (const toolName of ["Bash", "Edit", "Read", "mcp__conductor__SomethingElse", "askuserquestion", ""]) {
+        const payload = {
+            tool_input: {
+                questions: [question(
+                    "plan-premises-confirm",
+                    ["Accept (recommended)", "Revise"],
+                )],
+            },
+        };
+        for (const toolName of [
+            "Bash",
+            "Edit",
+            "Read",
+            "mcp__conductor__SomethingElse",
+            "askuserquestion",
+            "",
+        ]) {
             expect(
                 hookOutput(PREFERENCE_HOOK, {tool_name: toolName, cwd: repo, ...payload}),
-                `工具名 "${toolName}" 没被放过`,
+                `Tool ${toolName} was not passed through`,
             ).toEqual({
                 hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
             });
         }
     });
 
-    test("tool_name 整个缺失时也放过,不是崩掉", () => {
+    test("passes through an input with no tool_name", () => {
         writeConfig("true");
         writePreference("plan-premises-confirm", "never-ask");
         expect(
-            hookOutput(PREFERENCE_HOOK, {cwd: repo, tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]}}),
+            hookOutput(PREFERENCE_HOOK, {
+                cwd: repo,
+                tool_input: {
+                    questions: [question(
+                        "plan-premises-confirm",
+                        ["Accept (recommended)", "Revise"],
+                    )],
+                },
+            }),
         ).toEqual({
             hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
         });
     });
 
-    test("MCP 变体必须仍被认作 AUQ（放过的判据不能宽到把它也放了）", () => {
-        // 上一条把非 AUQ 全放过。若判据宽到 mcp__*__AskUserQuestion 也算"非 AUQ",
-        // 那 MCP 宿主上偏好就整个失效了 —— 两条互为反面,一起才立得住。
+    test("still recognizes the MCP AskUserQuestion variant", () => {
         writeConfig("true");
         writePreference("plan-premises-confirm", "never-ask");
-        const out = hookOutput(PREFERENCE_HOOK, {
+        const output = hookOutput(PREFERENCE_HOOK, {
             tool_name: "mcp__conductor__AskUserQuestion",
             cwd: repo,
-            tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]},
+            tool_input: {
+                questions: [question(
+                    "plan-premises-confirm",
+                    ["Accept (recommended)", "Revise"],
+                )],
+            },
         }) as {hookSpecificOutput?: {permissionDecision?: string}};
-        expect(out.hookSpecificOutput?.permissionDecision, "MCP 变体被误当成非 AUQ 放过了").not.toBe("defer");
+        expect(
+            output.hookSpecificOutput?.permissionDecision,
+            "MCP AskUserQuestion was treated as a non-question tool",
+        ).not.toBe("defer");
     });
 });

@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: real finalized and audit CLI producer/consumer subprocesses.
+/**
+ * @fileoverview 验证设计终稿和审计产物的 CLI 读写流程
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -10,6 +12,12 @@ const TINY_PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=",
     "base64",
 );
+/**
+ * 创建指定尺寸的 PNG 夹具
+ * @param width 图片宽度
+ * @param height 图片高度
+ * @returns PNG 内容
+ */
 function png(width: number, height: number): Buffer {
     const bytes = Buffer.from(TINY_PNG);
     bytes.writeUInt32BE(width, 16);
@@ -18,6 +26,10 @@ function png(width: number, height: number): Buffer {
 }
 const roots: string[] = [];
 
+/**
+ * 创建设计 CLI 夹具
+ * @returns 临时目录和隔离环境
+ */
 function fixture() {
     const root = mkdtempSync(join(tmpdir(), "parax-design-cli-artifacts-"));
     roots.push(root);
@@ -32,6 +44,13 @@ function fixture() {
     };
 }
 
+/**
+ * 执行设计 CLI 并解析 JSON 输出
+ * @param fx CLI 夹具
+ * @param args CLI 参数
+ * @param env 环境覆盖值
+ * @returns JSON 输出
+ */
 function command(fx: ReturnType<typeof fixture>, args: string[], env: Record<string, string> = {}): Record<string, unknown> {
     const child = Bun.spawnSync([process.execPath, CLI, ...args], {
         cwd: fx.root,
@@ -43,7 +62,11 @@ function command(fx: ReturnType<typeof fixture>, args: string[], env: Record<str
     return JSON.parse(child.stdout.toString()) as Record<string, unknown>;
 }
 
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true}); });
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
 
 describe("design artifact CLI", () => {
     test("writes, reads, and lists one exact finalized prototype", () => {

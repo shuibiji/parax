@@ -298,8 +298,20 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
         runtimeVersion: options.runtimeVersion,
         controlToken,
         idleMs: options.idleMs,
+        /**
+         * 执行浏览器管理命令
+         * @param request 浏览器命令请求
+         * @returns 命令执行结果
+         */
         execute: (request) => options.manager.execute(request),
+        /**
+         * 判断浏览器管理器是否正在工作
+         * @returns 是否存在活动任务
+         */
         isActive: () => options.manager.isActive(),
+        /**
+         * 调度守护进程关闭
+         */
         onShutdown: () => setTimeout(() => void stop(0), 0),
     });
     server = Bun.serve({hostname: LOOPBACK, port: options.port ?? 0, fetch: runtime.fetch});

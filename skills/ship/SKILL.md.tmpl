@@ -101,18 +101,26 @@ Never skip a verification step because a prior `/ship` run already performed it.
 
 1. Run `bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status` before changing any file.
    - `detached: true` → STOP. Ship requires a named branch.
-   - `protected: false` → continue on the existing feature branch. Never rename it automatically.
-   - `protected: true` → Ship may not commit or push until a feature branch exists. Use
-     AskUserQuestion:
-     A) Create the suggested feature branch (recommended)
-     B) Use another branch name
-     C) Stop Ship
+   - `protected: false` → continue on the existing non-protected branch. Never rename it automatically.
+   - `protected: true` → Ship may not commit or push until a non-protected branch exists. Read
+     `naming.mode` from the same status result.
+     - `ask` → do not generate or imply a suggestion. Ask for the complete branch name, validate it
+       with `parax-branch-policy.ts validate --name "<name>"`, then ask whether to create that exact
+       branch or stop Ship.
+     - `smart` → classify the work and run
+       `parax-branch-policy.ts suggest --type <type> --text "<task>"`. Show the exact returned name,
+       then use AskUserQuestion:
+       A) Create that exact branch (recommended)
+       B) Use another complete branch name
+       C) Stop Ship
 
-   For A, classify the work and run `parax-branch-policy.ts suggest --type <type> --text "<task>"`.
-   For B, validate the exact supplied name with `parax-branch-policy.ts validate --name "<name>"`.
-   Report local and remote collisions before switching or creating. There is no stay-and-push option.
-   If C, stop before fetch, merge, release-file edits, commits, or pushes; leave the working tree
-   unchanged. Branch creation does not authorize merging the eventual PR/MR.
+   Validate every user-supplied name with `parax-branch-policy.ts validate --name "<name>"`. Exit 2
+   means the name is invalid. Exit 3 or `remote: "unknown"` means the live remote could not be checked:
+   STOP before switching, creating, fetching, or editing release files. `local: true` or
+   `remote: "exists"` is a collision; reuse that exact branch only after naming it to the user and
+   receiving explicit confirmation. Otherwise create the validated branch with `git switch -c <name>`.
+   There is no stay-and-push option. Stopping leaves the branch and working tree unchanged. Branch
+   creation does not authorize merging the eventual PR/MR.
 
 2. Run `git status` (never use `-uall`). Uncommitted changes are always included —
    no need to ask.

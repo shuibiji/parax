@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: execute extracted production Bash with synthetic task runs.
+/**
+ * @fileoverview 验证设计和工程评审任务的去重、排序和计划隔离
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -26,18 +28,31 @@ interface TaskRecord extends Record<string, unknown> {
     verify: string;
 }
 
+/**
+ * 在仓库中执行 Git 命令
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(...args: string[]): string {
     const result = spawnSync("git", args, {cwd: ROOT, encoding: "utf8", timeout: 15_000});
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
 }
 
+/**
+ * 提取任务聚合器的 Bash 脚本
+ * @returns 可执行脚本
+ */
 function aggregateBash(): string {
     const match = /```bash\n([\s\S]*?)\n```/.exec(genTasksSectionAggregate());
     expect(match, "task aggregator has no Bash block").not.toBeNull();
     return match![1]!.replaceAll("${PARAX_ROOT}", ROOT);
 }
 
+/**
+ * 计算当前分支的任务键
+ * @returns 分支任务键
+ */
 function branchKey(): string {
     const result = spawnSync(
         "bun",
@@ -48,10 +63,17 @@ function branchKey(): string {
     return result.stdout.trim();
 }
 
+/**
+ * 创建任务记录
+ * @param phase 评审阶段
+ * @param runId 运行编号
+ * @param overrides 覆盖字段
+ * @returns 任务记录
+ */
 function task(
     phase: TaskRecord["phase"],
     runId: string,
-    over: Partial<TaskRecord> = {},
+    overrides: Partial<TaskRecord> = {},
 ): TaskRecord {
     return {
         kind: "task",
@@ -67,10 +89,18 @@ function task(
         title: `implement ${phase}`,
         source_finding: `finding from ${phase}`,
         verify: "bun test",
-        ...over,
+        ...overrides,
     };
 }
 
+/**
+ * 创建阶段完成记录
+ * @param phase 评审阶段
+ * @param runId 运行编号
+ * @param taskCount 任务数量
+ * @param plan 计划文件
+ * @returns 阶段完成记录
+ */
 function complete(
     phase: TaskRecord["phase"],
     runId: string,
@@ -88,6 +118,12 @@ function complete(
     };
 }
 
+/**
+ * 执行任务聚合脚本
+ * @param files 各任务文件的记录
+ * @param selectedPlan 选定的计划文件
+ * @returns 聚合正文和覆盖标志
+ */
 function runAggregate(
     files: Record<string, unknown>[][],
     selectedPlan = "selected-plan.md",

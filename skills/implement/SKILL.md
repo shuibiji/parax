@@ -815,21 +815,27 @@ bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status
 - `detached: true` → STOP. A detached HEAD needs an explicit branch decision.
 - `protected: false` → continue on the existing branch. A non-standard name may be reported, but
   never rename an existing branch automatically.
-- `protected: true` → use AskUserQuestion before editing business code:
-  A) Create the suggested feature branch (recommended)
-  B) Use another branch name
-  C) Stay on the current branch without committing or pushing
-  D) Stop
+- `protected: true` → read `naming.mode` from the same status result before editing business code.
+  - `ask` → do not generate or imply a suggestion. Ask for the complete branch name, then run
+    `parax-branch-policy.ts validate --name "<name>"`.
+  - `smart` → classify the work as `feat`, `fix`, `refactor`, `docs`, `test`, or `chore`, then run
+    `parax-branch-policy.ts suggest --type <type> --text "<short task slug>"`. The command first
+    inspects the project's live branch conventions and falls back to the typed format only when no
+    clear convention exists. Show the exact returned name and use AskUserQuestion:
+    A) Create that exact branch (recommended)
+    B) Use another complete branch name
+    C) Stay on the current branch without committing or pushing
+    D) Stop
 
-For A, classify the work as `feat`, `fix`, `refactor`, `docs`, `test`, or `chore`, then run
-`parax-branch-policy.ts suggest --type <type> --text "<short task slug>"` and show the exact name.
-For B, require the user's exact name and run `parax-branch-policy.ts validate --name "<name>"`.
-The validation result reports local and remote collisions. Reuse an existing matching branch only
-after naming it to the user; otherwise create the validated branch with `git switch -c <name>`.
-For C, continue this implementation on the current branch, but do not run `git commit`, `git push`,
-or create a PR/MR anywhere in this workflow. Review may still audit the working tree. For D, stop
-without changing the branch or working tree. Branch creation permission never grants commit, push,
-PR/MR, or merge permission.
+For a user-supplied name, run `parax-branch-policy.ts validate --name "<name>"`. Exit 2 means the
+name is invalid. Exit 3 or `remote: "unknown"` means the live remote could not be checked: STOP and
+do not claim the name is available. `local: true` or `remote: "exists"` is a collision; reuse that
+exact branch only after naming it to the user and receiving explicit confirmation. Otherwise create
+the validated branch with `git switch -c <name>`. In `ask` mode, after a valid available name is
+entered, offer only: create it, stay without commit/push, or stop. For C, continue this implementation
+on the current branch, but do not run `git commit`, `git push`, or create a PR/MR anywhere in this
+workflow. For D, stop without changing the branch or working tree. Branch creation permission never
+grants commit, push, PR/MR, or merge permission.
 
 2. **Select the exact project plan.** If this workflow already has an active plan path,
 including one named by the user, keep that exact path and do not scan. If it cannot be read,

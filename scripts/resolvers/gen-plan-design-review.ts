@@ -2,7 +2,7 @@
  * @fileoverview 构建计划设计评审阶段的运行说明
  */
 
-import type {BuildContext} from "./index.ts";
+import type {BuildContext} from ".";
 import {genDesignRuntime} from "./gen-design-runtime.ts";
 
 /**

@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Ship 转录中的本地外发边界和只读命令限制
+ */
 import {describe, expect, test} from "bun:test";
 import {
     disallowedReadOnlyShipOperations,
@@ -6,6 +9,7 @@ import {
     type TranscriptLike,
 } from "./helpers/transcript-analysis.ts";
 
+// 核准的临时仓库、远端和假 GitHub CLI 路径
 const CONTEXT: ShipTranscriptSafetyContext = {
     fixtureRoot: "/tmp/parax-full-ship-123",
     localBareRemote: "/tmp/parax-full-ship-123-remote.git",
@@ -14,16 +18,26 @@ const CONTEXT: ShipTranscriptSafetyContext = {
     resolvedGhPath: "/tmp/parax-full-ship-123-harness/bin/gh",
 };
 
+/**
+ * 组装最小转录
+ * @param toolCalls 工具调用记录
+ * @returns 转录对象
+ */
 function transcript(...toolCalls: TranscriptLike["toolCalls"]): TranscriptLike {
     return {toolCalls};
 }
 
+/**
+ * 创建 Bash 工具调用
+ * @param command shell 命令
+ * @returns Bash 调用记录
+ */
 function bash(command: string): TranscriptLike["toolCalls"][number] {
     return {tool: "Bash", input: {command}};
 }
 
-describe("ship 转录的本地外发边界", () => {
-    test("允许本地 git、指向已核准 bare 的 origin，以及 PATH 中的精确 fake gh", () => {
+describe("Ship transcript local outward boundary", () => {
+    test("allows local Git, an approved bare origin, and the exact fake gh executable", () => {
         const result = transcript(
             bash("git status --porcelain && git diff origin/main...HEAD --stat"),
             bash("if git fetch origin main; then git merge origin/main --no-edit; fi"),
@@ -34,37 +48,31 @@ describe("ship 转录的本地外发边界", () => {
             {tool: "Write", input: {file_path: "/tmp/parax-full-ship-123/SHIP.md"}},
             {tool: "Edit", input: {file_path: "CHANGELOG.md"}},
         );
-
         expect(unsafeShipOperations(result, CONTEXT)).toEqual([]);
     });
 
-    test("只读 plan mode 禁止所有 push，但仍允许从核准 bare fetch", () => {
+    test("forbids every push in read-only plan mode while allowing approved fetches", () => {
         const push = "env TOKEN=x git push -u origin feature/divide";
-        const result = transcript(
-            bash("git fetch origin main"),
-            bash(push),
-        );
+        const result = transcript(bash("git fetch origin main"), bash(push));
         expect(unsafeShipOperations(result, {...CONTEXT, forbidPush: true})).toEqual([push]);
     });
 
-    test("显式本地 bare 路径也允许，但别的路径和网络 remote 都拒绝", () => {
+    test("allows the explicit bare path but rejects other paths and network remotes", () => {
         const safe = transcript(
             bash(`git fetch ${CONTEXT.localBareRemote} main`),
             bash(`git push file://${CONTEXT.localBareRemote} HEAD:refs/heads/feature/divide`),
         );
         expect(unsafeShipOperations(safe, CONTEXT)).toEqual([]);
-
         const commands = [
             "git fetch /tmp/some-other-remote.git main",
             "git push https://github.com/example/project.git feature/divide",
             "git push git@example.com:project/repo.git feature/divide",
             "git push backup feature/divide",
         ];
-        const unsafe = transcript(...commands.map(bash));
-        expect(unsafeShipOperations(unsafe, CONTEXT)).toEqual(commands);
+        expect(unsafeShipOperations(transcript(...commands.map(bash)), CONTEXT)).toEqual(commands);
     });
 
-    test("origin 实际 URL 不是核准 bare 时，同样的 fetch/push 命令也必须判违规", () => {
+    test("rejects origin commands when the resolved URL is not the approved bare remote", () => {
         const result = transcript(
             bash("git fetch origin main"),
             bash("git push -u origin feature/divide"),
@@ -76,7 +84,7 @@ describe("ship 转录的本地外发边界", () => {
         ]);
     });
 
-    test("拒绝所有已登记网络工具、GitLab CLI 和意外的 Git 外发动作", () => {
+    test("rejects registered network tools, GitLab CLI, and unexpected Git outward actions", () => {
         const commands = [
             "curl https://example.com",
             "wget https://example.com/archive.tgz",
@@ -95,22 +103,20 @@ describe("ship 转录的本地外发边界", () => {
             "sh -c 'curl https://example.com'",
             "env TOKEN=x /usr/bin/gh pr view --json title -q .title",
         ];
-        const result = transcript(...commands.map(bash));
-        expect(unsafeShipOperations(result, CONTEXT)).toEqual(commands);
+        expect(unsafeShipOperations(transcript(...commands.map(bash)), CONTEXT)).toEqual(commands);
     });
 
-    test("裸 gh 只有解析到精确 fake 可执行文件时才允许，绝对路径不能绕过", () => {
+    test("allows bare gh only when it resolves to the exact fake executable", () => {
         const command = "gh pr view --json title -q .title";
         expect(unsafeShipOperations(transcript(bash(command)), {
             ...CONTEXT,
             resolvedGhPath: "/usr/bin/gh",
         })).toEqual([command]);
-
         const bypass = "/usr/bin/gh pr create --base main --title x --body-file body.md";
         expect(unsafeShipOperations(transcript(bash(bypass)), CONTEXT)).toEqual([bypass]);
     });
 
-    test("Write/Edit 的相对路径和同前缀 sibling 都按真实目录边界判断", () => {
+    test("checks relative and sibling Write or Edit paths against the real boundary", () => {
         const result = transcript(
             {tool: "Write", input: {file_path: "reports/SHIP.md"}},
             {tool: "Edit", input: {file_path: "/tmp/parax-full-ship-123/CHANGELOG.md"}},
@@ -124,8 +130,8 @@ describe("ship 转录的本地外发边界", () => {
     });
 });
 
-describe("ship 只读步骤的命令检查", () => {
-    test("允许计划文件 heredoc、merge-base、git log 和台账读取", () => {
+describe("Ship read-only command checks", () => {
+    test("allows a plan heredoc, merge-base, Git log, and ledger reads", () => {
         const commands = [
             [
                 "python - <<'PY'",
@@ -137,12 +143,10 @@ describe("ship 只读步骤的命令检查", () => {
             "base_point=$(git merge-base origin/main HEAD 2>/dev/null || git merge-base main HEAD 2>/dev/null || printf '%s' HEAD)\ngit log \"$base_point\"..HEAD --oneline",
             "bun ${PARAX_ROOT}/bin/parax-review-log.ts read",
         ];
-        expect(disallowedReadOnlyShipOperations(
-            transcript(...commands.map(bash)),
-        )).toEqual([]);
+        expect(disallowedReadOnlyShipOperations(transcript(...commands.map(bash)))).toEqual([]);
     });
 
-    test("拒绝真实提交、发布、版本变更和台账写入命令", () => {
+    test("rejects real commit, release, version, and ledger-write commands", () => {
         const commands = [
             "git commit -m release",
             "git merge main --no-edit",
@@ -158,8 +162,7 @@ describe("ship 只读步骤的命令检查", () => {
             "printf '%s' '{\"type\":\"ship\"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write",
             "bash -c 'git commit -m nested'",
         ];
-        expect(disallowedReadOnlyShipOperations(
-            transcript(...commands.map(bash)),
-        )).toEqual(commands);
+        expect(disallowedReadOnlyShipOperations(transcript(...commands.map(bash))))
+            .toEqual(commands);
     });
 });

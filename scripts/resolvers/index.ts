@@ -72,99 +72,269 @@ export const RESOLVERS: Record<string, Resolver> = {
     // 通用前置检查与环境配置
     PREAMBLE: resolvePreamble,
 
-    // 平台与基线分支探测
+    /**
+     * 在模板渲染阶段生成平台与基线分支探测内容
+     * @param ctx 构建上下文
+     * @returns 供引用 BASE_BRANCH_DETECT 的 Skill 消费的正文
+     */
     BASE_BRANCH_DETECT: (ctx) => genBaseBranchDetect(ctx.skillName),
 
-    // 历史经验检索
+    /**
+     * 在模板渲染阶段生成历史经验检索内容
+     * @returns 供引用 PRIOR_LEARNINGS 的 Skill 消费的正文
+     */
     PRIOR_LEARNINGS: () => genPriorLearnings(),
-    // 外部复核派发
+    /**
+     * 在模板渲染阶段生成外部复核派发内容
+     * @param ctx 构建上下文
+     * @returns 供引用 OUTSIDE_VOICE 的 Skill 消费的正文
+     */
     OUTSIDE_VOICE: (ctx) => genOutsideVoice(ctx),
-    // Autoplan 跨模型复核规则
+    /**
+     * 在模板渲染阶段生成 Autoplan 跨模型复核规则
+     * @param ctx 构建上下文
+     * @param arg 占位符参数
+     * @returns 供 Autoplan 消费的正文
+     */
     AUTOPLAN_VOICE_RULES: (ctx, arg) => genAutoplanVoiceRules(ctx, arg),
-    // Plan Case 独立复核
+    /**
+     * 在模板渲染阶段生成 Plan Case 独立复核内容
+     * @param ctx 构建上下文
+     * @returns 供 Plan Case 消费的正文
+     */
     PLAN_CASE_ADVERSARIAL_REVIEW: (ctx) => genPlanCaseAdversarialReview(ctx),
-    // Plan 反证检查
+    /**
+     * 在模板渲染阶段生成 Plan 反证检查内容
+     * @param ctx 构建上下文
+     * @returns 供 Plan 消费的正文
+     */
     PLAN_FALSIFICATION_GATE: (ctx) => genPlanFalsificationGate(ctx),
-    // Plan 反证检查不可用时的处理
+    /**
+     * 在模板渲染阶段生成 Plan 反证检查不可用时的处理规则
+     * @param ctx 构建上下文
+     * @returns 供 Plan 消费的正文
+     */
     PLAN_GATE_UNAVAILABLE: (ctx) => genPlanGateUnavailable(ctx),
-    // Ship 独立审计派发与等待协议
+    /**
+     * 在模板渲染阶段生成 Ship 独立审计派发与等待协议
+     * @param ctx 构建上下文
+     * @param arg 占位符参数
+     * @returns 供 Ship 消费的正文
+     */
     SHIP_SUBAGENT_PROTOCOL: (ctx, arg) => genShipSubagentProtocol(ctx, arg),
-    // Plan Engineering Review 并行工作区建议
+    /**
+     * 在模板渲染阶段生成 Plan Engineering Review 并行工作区建议
+     * @param ctx 构建上下文
+     * @returns 供 Plan Engineering Review 消费的正文
+     */
     IMPLEMENTATION_PARALLELISM_ADVISORY: (ctx) =>
         genImplementationParallelismAdvisory(ctx),
-    // 项目级计划选择规则
+    /**
+     * 在模板渲染阶段生成项目级计划选择规则
+     * @param _ctx 未使用的构建上下文
+     * @param arg 占位符参数
+     * @returns 供引用 PLAN_SELECTION_POLICY 的 Skill 消费的正文
+     */
     PLAN_SELECTION_POLICY: (_ctx, arg) => genPlanSelectionPolicy(arg),
-    // 缺少前置产物时的继续方式
+    /**
+     * 在模板渲染阶段生成缺少前置产物时的继续方式
+     * @returns 供引用 BENEFITS_FROM 的 Skill 消费的正文
+     */
     BENEFITS_FROM: () => genBenefitsFrom(),
-    // 方案反证与外部证据检查
+    /**
+     * 在模板渲染阶段生成方案反证与外部证据检查内容
+     * @param ctx 构建上下文
+     * @returns 供引用 COUNTER_EVIDENCE 的 Skill 消费的正文
+     */
     COUNTER_EVIDENCE: (ctx) => genCounterEvidence(ctx),
-    // 可复用经验捕获
+    /**
+     * 在模板渲染阶段生成可复用经验捕获内容
+     * @param ctx 构建上下文
+     * @returns 供引用 CAPTURE_LEARNINGS 的 Skill 消费的正文
+     */
     CAPTURE_LEARNINGS: (ctx) => genCaptureLearnings(ctx.skillName),
 
-    // Codegraph 可用性和新鲜度探测
+    /**
+     * 在模板渲染阶段生成 Codegraph 可用性和新鲜度探测内容
+     * @returns 供 Codegraph Skill 消费的正文
+     */
     CODEGRAPH_PROBE: () => genCodegraphProbe(),
-    // Plan 诊断问题格式
+    /**
+     * 在模板渲染阶段生成 Plan 诊断问题格式
+     * @returns 供 Plan 系列 Skill 消费的正文
+     */
     PLAN_QUESTION_FORMAT: () => genPlanQuestionFormat(),
-    // Plan 正文章节模板
+    /**
+     * 在模板渲染阶段生成 Plan 正文章节模板
+     * @returns 供 Plan 消费的正文
+     */
     PLAN_SECTIONS: () => genPlanSections(),
-    // 置信度分级规则
+    /**
+     * 在模板渲染阶段生成置信度分级规则
+     * @returns 供引用 CONFIDENCE_CALIBRATION 的 Skill 消费的正文
+     */
     CONFIDENCE_CALIBRATION: () => genConfidenceCalibration(),
-    // 评审台账写入规则
+    /**
+     * 在模板渲染阶段生成评审台账写入规则
+     * @param ctx 构建上下文
+     * @returns 供评审系列 Skill 消费的正文
+     */
     PARAX_REVIEW_LOG: (ctx) => genParaxReviewLog(ctx.skillName),
-    // 评审范围漂移检查
+    /**
+     * 在模板渲染阶段生成评审范围漂移检查内容
+     * @returns 供 Review 消费的正文
+     */
     REVIEW_SCOPE_DRIFT: () => genReviewScopeDrift(),
-    // 无效评审发现抑制规则
+    /**
+     * 在模板渲染阶段生成无效评审发现抑制规则
+     * @returns 供 Review 消费的正文
+     */
     REVIEW_SUPPRESSIONS: () => genReviewSuppressions(),
-    // 常见实现捷径提醒
+    /**
+     * 在模板渲染阶段生成常见实现捷径提醒
+     * @param ctx 构建上下文
+     * @returns 供引用 ANTI_SHORTCUT 的 Skill 消费的正文
+     */
     ANTI_SHORTCUT: (ctx) => genAntiShortcut(ctx.skillName),
-    // 代码评审对抗步骤
+    /**
+     * 在模板渲染阶段生成代码评审对抗步骤
+     * @returns 供 Review 消费的正文
+     */
     REVIEW_ADVERSARIAL_STEP: () => genReviewAdversarialStep(),
-    // Review 完成度审计
+    /**
+     * 在模板渲染阶段生成 Review 完成度审计内容
+     * @returns 供 Review 消费的正文
+     */
     REVIEW_COMPLETION_AUDIT: () => genCompletionAudit("review"),
-    // Ship 完成度审计
+    /**
+     * 在模板渲染阶段生成 Ship 完成度审计内容
+     * @returns 供 Ship 消费的正文
+     */
     SHIP_COMPLETION_AUDIT: () => genCompletionAudit("ship"),
-    // Ship 计划验证
+    /**
+     * 在模板渲染阶段生成 Ship 计划验证内容
+     * @returns 供 Ship 消费的正文
+     */
     SHIP_PLAN_VERIFICATION: () => genShipPlanVerification(),
-    // 评审记录汇总表
+    /**
+     * 在模板渲染阶段生成评审记录汇总表
+     * @param ctx 构建上下文
+     * @returns 供评审系列 Skill 消费的正文
+     */
     REVIEW_DASHBOARD: (ctx) => genReviewDashboard(ctx.skillName),
-    // 测试失败分流
+    /**
+     * 在模板渲染阶段生成测试失败分流内容
+     * @returns 供引用 TEST_FAILURE_TRIAGE 的 Skill 消费的正文
+     */
     TEST_FAILURE_TRIAGE: () => genTestFailureTriage(),
-    // 跨评审发现去重
+    /**
+     * 在模板渲染阶段生成跨评审发现去重规则
+     * @returns 供评审系列 Skill 消费的正文
+     */
     REVIEW_CROSS_DEDUP: () => genReviewCrossDedup(),
-    // 并行清单审查
+    /**
+     * 在模板渲染阶段生成并行清单审查内容
+     * @param ctx 构建上下文
+     * @returns 供 Review 消费的正文
+     */
     REVIEW_PARALLEL_CHECKLISTS: (ctx) =>
         genReviewParallelChecklists(ctx.skillName, ctx.hostName ?? "claude"),
-    // 实现与评审清单选择
+    /**
+     * 在模板渲染阶段生成实现与评审清单选择内容
+     * @returns 供 Implement 和 Review 消费的正文
+     */
     CHECKLIST_SELECTION: () => genChecklistSelection(),
-    // Exit Plan Mode 前置门禁
+    /**
+     * 在模板渲染阶段生成 Exit Plan Mode 前置门禁
+     * @returns 供计划评审 Skill 消费的正文
+     */
     EXIT_PLAN_MODE_GATE: () => genExitPlanModeGate(),
-    // 计划文件评审报告
+    /**
+     * 在模板渲染阶段生成计划文件评审报告内容
+     * @returns 供计划评审 Skill 消费的正文
+     */
     PLAN_FILE_REVIEW_REPORT: () => genPlanFileReviewReport(),
-    // 宿主感知的按需分段
+    /**
+     * 在模板渲染阶段生成宿主感知的按需分段
+     * @param ctx 构建上下文
+     * @param arg 分段名称
+     * @returns 供引用 SECTION 的 Skill 消费的正文
+     */
     SECTION: (ctx, arg) => genSection(ctx, arg),
-    // 宿主感知的分段索引
+    /**
+     * 在模板渲染阶段生成宿主感知的分段索引
+     * @param ctx 构建上下文
+     * @param arg 分段索引参数
+     * @returns 供引用 SECTION_INDEX 的 Skill 消费的正文
+     */
     SECTION_INDEX: (ctx, arg) => genSectionIndex(ctx, arg),
-    // Plan Design Review 图片和运行模式规则
+    /**
+     * 在模板渲染阶段生成 Plan Design Review 图片和运行模式规则
+     * @param ctx 构建上下文
+     * @param arg 占位符参数
+     * @returns 供 Plan Design Review 消费的正文
+     */
     PLAN_DESIGN_REVIEW: (ctx, arg) => genPlanDesignReview(ctx, arg),
-    // 共用设计运行流程
+    /**
+     * 在模板渲染阶段生成共用设计运行流程
+     * @param ctx 构建上下文
+     * @param arg 占位符参数
+     * @returns 供设计系列 Skill 消费的正文
+     */
     DESIGN_RUNTIME: (ctx, arg) => genDesignRuntime(ctx, arg),
-    // 设计系统产物规则
+    /**
+     * 在模板渲染阶段生成设计系统产物规则
+     * @param _ctx 未使用的构建上下文
+     * @param arg 占位符参数
+     * @returns 供设计系列 Skill 消费的正文
+     */
     DESIGN_SYSTEM_POLICY: (_ctx, arg) => genDesignSystemPolicy(arg),
-    // 设计原型源文件和交付规则
+    /**
+     * 在模板渲染阶段生成设计原型源文件和交付规则
+     * @returns 供 Design HTML 消费的正文
+     */
     DESIGN_HTML_POLICY: () => genDesignHtmlPolicy(),
-    // 运行页面设计评审规则
+    /**
+     * 在模板渲染阶段生成运行页面设计评审规则
+     * @returns 供 Design Review 消费的正文
+     */
     DESIGN_REVIEW_POLICY: () => genDesignReviewPolicy(),
-    // Ship 静态前端检查规则
+    /**
+     * 在模板渲染阶段生成 Ship 静态前端检查规则
+     * @returns 供 Ship 消费的正文
+     */
     DESIGN_REVIEW_LITE: () => genDesignReviewLite(),
-    // QA 范围执行和问题处理规则
+    /**
+     * 在模板渲染阶段生成 QA 范围执行和问题处理规则
+     * @param _ctx 未使用的构建上下文
+     * @param arg 占位符参数
+     * @returns 供 QA 系列 Skill 消费的正文
+     */
     QA_METHODOLOGY: (_ctx, arg) => genQaMethodology(arg),
-    // 单阶段任务记录
+    /**
+     * 在模板渲染阶段生成单阶段任务记录内容
+     * @param _ctx 未使用的构建上下文
+     * @param arg 占位符参数
+     * @returns 供评审系列 Skill 消费的正文
+     */
     TASKS_SECTION_EMIT: (_ctx, arg) => genTasksSectionEmit(arg),
-    // Autoplan 跨阶段任务汇总
+    /**
+     * 在模板渲染阶段生成 Autoplan 跨阶段任务汇总内容
+     * @returns 供 Autoplan 消费的正文
+     */
     TASKS_SECTION_AGGREGATE: () => genTasksSectionAggregate(),
-    // 项目待办读写和发布维护规则
+    /**
+     * 在模板渲染阶段生成项目待办读写和发布维护规则
+     * @param _ctx 未使用的构建上下文
+     * @param arg 占位符参数
+     * @returns 供引用 TODOS_POLICY 的 Skill 消费的正文
+     */
     TODOS_POLICY: (_ctx, arg) => genTodosPolicy(arg),
-    // 提交合著者签名行
+    /**
+     * 在模板渲染阶段生成提交合著者签名行
+     * @param ctx 构建上下文
+     * @returns 供引用 CO_AUTHOR_TRAILER 的 Skill 消费的正文
+     */
     CO_AUTHOR_TRAILER: (ctx) => genCoAuthorTrailer(ctx),
 };
 

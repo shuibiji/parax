@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证问题日志命令的校验、去重和隔离写入
+ */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -22,6 +25,11 @@ afterEach(() => {
   rmSync(sandbox, {recursive: true, force: true});
 });
 
+/**
+ * 运行问题日志命令
+ * @param payload 可选 JSON 载荷
+ * @returns 命令结果
+ */
 function run(payload?: string): {exitCode: number; stdout: string; stderr: string} {
   const args = [process.execPath, BIN];
   if (payload !== undefined) {
@@ -40,6 +48,10 @@ function run(payload?: string): {exitCode: number; stdout: string; stderr: strin
   };
 }
 
+/**
+ * 返回隔离状态根中的唯一项目目录
+ * @returns 项目状态目录
+ */
 function projectDir(): string {
   const projects = join(stateRoot, "projects");
   const slugs = existsSync(projects) ? readdirSync(projects) : [];
@@ -47,6 +59,10 @@ function projectDir(): string {
   return join(projects, slugs[0]!);
 }
 
+/**
+ * 读取问题日志记录
+ * @returns 解析后的记录
+ */
 function records(): Array<Record<string, unknown>> {
   const projects = join(stateRoot, "projects");
   if (!existsSync(projects)) {
@@ -66,6 +82,11 @@ function records(): Array<Record<string, unknown>> {
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
+/**
+ * 构建有效问题日志载荷
+ * @param overrides 字段覆盖值
+ * @returns JSON 载荷
+ */
 function validPayload(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
     skill: "ship",
@@ -172,8 +193,9 @@ describe("parax-question-log", () => {
       const r = run(payload);
       expect(r.exitCode).not.toBe(0);
       expect(r.stderr.length).toBeGreaterThan(0);
-      // 必须走统一的报错格式,不能是未捕获异常:后者同样非零退出,只看退出码分不出来
-      expect(r.stderr, `payload ${String(payload)} 抛了未捕获异常`).toStartWith("parax-question-log:");
+      // 统一错误前缀可以区分受控拒绝与未捕获异常
+      expect(r.stderr, `payload ${String(payload)} threw an uncaught exception`)
+        .toStartWith("parax-question-log:");
       expect(r.stderr).not.toContain("TypeError");
     }
     expect(existsSync(join(stateRoot, "projects"))).toBe(false);

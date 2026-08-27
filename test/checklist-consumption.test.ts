@@ -1,6 +1,5 @@
 /**
- * @fileoverview 清单消费证据提取器的合成转录测试。
- * tier: gate | cost: free | method: synthetic tool-call transcript
+ * @fileoverview 验证清单消费证据提取器的合成转录
  */
 import {describe, expect, test} from "bun:test";
 import {join} from "node:path";
@@ -14,6 +13,11 @@ const ROOT = join(import.meta.dir, "..");
 
 type ChecklistCase = (typeof REVIEW_CHECKLIST_CASES)[number];
 
+/**
+ * 返回清单参考文件路径
+ * @param item 清单场景
+ * @returns 参考文件路径
+ */
 function referencePath(item: ChecklistCase): string {
     return join(
         ROOT,
@@ -24,6 +28,11 @@ function referencePath(item: ChecklistCase): string {
     );
 }
 
+/**
+ * 构造清单消费运行结果
+ * @param toolCalls 工具调用记录
+ * @returns Skill 运行结果
+ */
 function result(toolCalls: ToolCall[]): SkillRunResult {
     return {
         toolCalls,
@@ -38,6 +47,13 @@ function result(toolCalls: ToolCall[]): SkillRunResult {
     };
 }
 
+/**
+ * 构造清单文件读取记录
+ * @param path 清单路径
+ * @param subagentOf 父级 Agent 工具标识
+ * @param extraInput 额外读取参数
+ * @returns Read 工具记录
+ */
 function readCall(
     path: string,
     subagentOf?: string,
@@ -52,6 +68,14 @@ function readCall(
     };
 }
 
+/**
+ * 构造清单执行 Agent 记录
+ * @param path 清单路径
+ * @param output Agent 输出
+ * @param toolUseId Agent 工具标识
+ * @param prompt Agent 提示词
+ * @returns Agent 工具记录
+ */
 function agentCall(
     path: string,
     output: string,
@@ -67,6 +91,11 @@ function agentCall(
     };
 }
 
+/**
+ * 构造清单发现记录
+ * @param item 清单场景
+ * @returns 发现记录 JSON
+ */
 function finding(item: ChecklistCase): string {
     return JSON.stringify({
         severity: "CRITICAL",
@@ -78,6 +107,12 @@ function finding(item: ChecklistCase): string {
     });
 }
 
+/**
+ * 构造完整清单消费工具记录
+ * @param item 清单场景
+ * @param output Agent 输出
+ * @returns 工具调用记录
+ */
 function consumedCalls(item: ChecklistCase, output = finding(item)): ToolCall[] {
     const path = referencePath(item);
     return [

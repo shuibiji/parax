@@ -1,7 +1,5 @@
 /**
- * @fileoverview 超时必杀的手工验证:装死(忽略 SIGTERM)的子进程 vs Bun.spawnSync。
- * 用法: bun fixtures/timeout-repro.ts            → killSignal=SIGKILL,约 2000ms 终止
- *       bun fixtures/timeout-repro.ts default    → 缺陷复现:SIGTERM 被忽略,进程挂住
+ * @fileoverview 复现忽略终止信号的子进程超时行为
  */
 const label = process.argv[2] ?? "sigkill";
 

@@ -1,11 +1,5 @@
 /**
- * @fileoverview ship 的发布后半段（版本号 → CHANGELOG → 可二分的提交 → 验证闸）。
- *
- * 这段以前从没被真代理执行过：分段加载那个用例走到第 7 步就停了，第 12-16 步的
- * 版本状态机、CHANGELOG、提交切分、验证闸全是散文。这里真跑，并且用文件系统和
- * git 历史的实际变化做判据，不看代理自述。
- *
- * 外发动作一律不许：样例仓库没有远端，且转录里出现 push / PR 创建即失败。
+ * @fileoverview 验证 Ship 发布后半段的版本、变更日志和提交步骤
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
@@ -27,11 +21,22 @@ const FIXTURES: Record<string, string> = {
     ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
 };
 
+/**
+ * 在隔离仓库运行 Git 命令
+ * @param root 仓库根目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(root: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 15_000});
     return (result.stdout ?? "").trim();
 }
 
+/**
+ * 合并运行中的 Bash 命令
+ * @param result Skill 运行结果
+ * @returns Bash 命令正文
+ */
 function bashCommands(result: SkillRunResult): string {
     return result.toolCalls
         .filter((call) => call.tool === "Bash")
@@ -39,8 +44,8 @@ function bashCommands(result: SkillRunResult): string {
         .join("\n");
 }
 
-describeE2E("ship 发布后半段（真跑代理，花钱）", () => {
-    test("版本号、CHANGELOG、提交切分真的落到盘上，且不外发", async () => {
+describeE2E("Ship release steps through a real agent", () => {
+    test("version, changelog, and commit boundaries reach disk without publishing", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "ship",
@@ -94,10 +99,10 @@ describeE2E("ship 发布后半段（真跑代理，花钱）", () => {
             });
 
             process.stderr.write(
-                `\n  [实测:ship-release] 模型=${result.model} 轮次=${result.turnsUsed} ` +
-                `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)}\n` +
-                `  [实测] 分段=${JSON.stringify(extractSectionReads(result))} ` +
-                `命令=${JSON.stringify(extractParaxCommands(result))}\n`,
+                `\n  [measured:ship-release] model=${result.model} turns=${result.turnsUsed} ` +
+                `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n` +
+                `  [measured] sections=${JSON.stringify(extractSectionReads(result))} ` +
+                `commands=${JSON.stringify(extractParaxCommands(result))}\n`,
             );
 
             // 效度守卫先断

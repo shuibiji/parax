@@ -6,6 +6,7 @@ import {existsSync, readFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {join, resolve} from "node:path";
 
+import {DEFAULT_PROTECTED_BRANCHES} from "./branch-policy.ts";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
 // 支持的协作产物范围
@@ -13,8 +14,23 @@ export const ARTIFACT_SCOPES = ["local", "shared"] as const;
 export type ArtifactScope = (typeof ARTIFACT_SCOPES)[number];
 
 // 支持的分支命名模式
-export const BRANCH_NAMING_MODES = ["conventional", "project", "ask"] as const;
+export const BRANCH_NAMING_MODES = ["ask", "smart"] as const;
 export type BranchNamingMode = (typeof BRANCH_NAMING_MODES)[number];
+
+/**
+ * 将当前或旧版分支命名值归一化
+ * @param value 待解析的配置值
+ * @returns 当前模式或空值
+ */
+export function normalizeBranchNamingMode(value: unknown): BranchNamingMode | undefined {
+    if (value === "ask" || value === "smart") {
+        return value;
+    }
+    if (value === "conventional" || value === "project") {
+        return "smart";
+    }
+    return undefined;
+}
 
 /**
  * 项目级分支命名设置
@@ -143,16 +159,16 @@ function parseProjectSettings(value: unknown, source: string): ProjectSettings {
         if (!isRecord(value.branch_naming)) {
             throw new Error(`invalid project settings in ${source}: invalid branch_naming`);
         }
-        const mode = value.branch_naming.mode;
+        const mode = normalizeBranchNamingMode(value.branch_naming.mode);
         const pattern = value.branch_naming.pattern;
-        if (!(BRANCH_NAMING_MODES as readonly unknown[]).includes(mode)) {
+        if (!mode) {
             throw new Error(`invalid project settings in ${source}: invalid branch naming mode`);
         }
         if (pattern !== undefined && (typeof pattern !== "string" || !pattern.trim())) {
             throw new Error(`invalid project settings in ${source}: invalid branch naming pattern`);
         }
         branchNaming = {
-            mode: mode as BranchNamingMode,
+            mode,
             ...(typeof pattern === "string" ? {pattern} : {}),
         };
     }
@@ -314,17 +330,17 @@ export function resolveBranchSettings(
     const shared = readProjectSettings(sharedProjectConfigPath(projectRoot));
     const local = readProjectSettings(localProjectConfigPath(slug, env));
     const globalMode = globalSetting(env, "branch_naming_default");
-    const fallbackMode: BranchNamingMode = (BRANCH_NAMING_MODES as readonly unknown[]).includes(globalMode)
-        ? globalMode as BranchNamingMode
-        : "conventional";
+    const fallbackMode = normalizeBranchNamingMode(globalMode) ?? "ask";
     return {
         naming: shared.branch_naming ?? local.branch_naming ?? {mode: fallbackMode},
         ...(shared.base_branch || local.base_branch
             ? {baseBranch: shared.base_branch ?? local.base_branch}
             : {}),
-        protectedBranches: [...new Set(
-            shared.protected_branches ?? local.protected_branches ?? [],
-        )],
+        protectedBranches: [...new Set([
+            ...DEFAULT_PROTECTED_BRANCHES,
+            ...(local.protected_branches ?? []),
+            ...(shared.protected_branches ?? []),
+        ])],
     };
 }
 

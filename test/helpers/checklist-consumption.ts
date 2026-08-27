@@ -1,7 +1,13 @@
+/**
+ * @fileoverview 汇总评审清单的读取、执行和报告证据
+ */
 import {join} from "node:path";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";
 import {mainSessionCalls} from "./transcript-analysis.ts";
 
+/**
+ * 一类清单缺陷及其预期发现
+ */
 export interface ReviewChecklistCase {
     checklist: string;
     reference: string;
@@ -13,6 +19,7 @@ export interface ReviewChecklistCase {
     sampleFinding: string;
 }
 
+// 七类评审清单的行为夹具
 export const REVIEW_CHECKLIST_CASES: readonly ReviewChecklistCase[] = [
     {
         checklist: "maintainability",
@@ -80,6 +87,9 @@ export const REVIEW_CHECKLIST_CASES: readonly ReviewChecklistCase[] = [
     },
 ];
 
+/**
+ * 一类清单在真实评审中的消费证据
+ */
 export interface ReviewChecklistEvidence {
     referenceRead: boolean;
     executorRead: boolean;
@@ -88,30 +98,47 @@ export interface ReviewChecklistEvidence {
     reportCarriesFinding: boolean;
 }
 
+/**
+ * 合并一次工具调用的字符串输入
+ * @param call 工具调用
+ * @returns 输入文本
+ */
 function inputText(call: ToolCall): string {
     return Object.values(call.input)
         .filter((value): value is string => typeof value === "string")
         .join("\n");
 }
 
+/**
+ * 解析工具输出中的逐行 JSON 对象
+ * @param output 工具输出
+ * @returns 有效对象记录
+ */
 function parseJsonLines(output: string): Array<Record<string, unknown>> {
     const records: Array<Record<string, unknown>> = [];
     for (const line of output.split("\n")) {
         const start = line.indexOf("{");
         const end = line.lastIndexOf("}");
-        if (start < 0 || end <= start) { continue; }
+        if (start < 0 || end <= start) {
+            continue;
+        }
         try {
             const value: unknown = JSON.parse(line.slice(start, end + 1));
             if (value && typeof value === "object" && !Array.isArray(value)) {
                 records.push(value as Record<string, unknown>);
             }
         } catch {
-            // The production contract requires one complete JSON object per line.
+            // 生产合同要求每行包含一个完整 JSON 对象
         }
     }
     return records;
 }
 
+/**
+ * 合并发现中的可读说明字段
+ * @param finding 清单发现
+ * @returns 用于模式匹配的正文
+ */
 function findingText(finding: Record<string, unknown>): string {
     return ["category", "summary", "fix", "evidence"]
         .map((key) => finding[key])
@@ -119,6 +146,15 @@ function findingText(finding: Record<string, unknown>): string {
         .join(" ");
 }
 
+/**
+ * 检查标记附近是否包含指定清单发现
+ * @param text 报告正文
+ * @param marker 路径标记
+ * @param pattern 发现模式
+ * @param checklist 清单名称
+ * @param radius 标记两侧的检查范围
+ * @returns 是否命中对应发现
+ */
 function markerWindowMatches(
     text: string,
     marker: string,
@@ -136,12 +172,22 @@ function markerWindowMatches(
         if (
             pattern.test(window) &&
             window.toLowerCase().includes(checklist.toLowerCase())
-        ) { return true; }
+        ) {
+            return true;
+        }
         index = text.indexOf(marker, index + marker.length);
     }
     return false;
 }
 
+/**
+ * 汇总指定清单在真实评审中的消费证据
+ * @param result Skill 运行结果
+ * @param fixtureRoot Skill 夹具根目录
+ * @param report 最终评审报告
+ * @param item 清单行为夹具
+ * @returns 清单消费证据
+ */
 export function reviewChecklistEvidence(
     result: SkillRunResult,
     fixtureRoot: string,
@@ -156,6 +202,11 @@ export function reviewChecklistEvidence(
         "references",
         item.reference,
     );
+    /**
+     * 判断工具调用是否完整读取目标清单
+     * @param call 工具调用
+     * @returns 是否完整读取
+     */
     const isFullReferenceRead = (call: ToolCall): boolean =>
         call.tool === "Read" &&
         call.resultStatus === "success" &&

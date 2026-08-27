@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证卸载只移除能够确认归 ParaX 所有的宿主内容
+ */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -16,10 +19,7 @@ import {
     type LifecycleEnvironment,
 } from "./helpers/lifecycle-isolation.ts";
 
-/**
- * Tier: gate. Cost: free. Method: synthetic owned/foreign symlink and settings
- * layouts fed to the production uninstall subprocess, then filesystem inspection.
- */
+// 卸载入口和 Hook 所有权标记
 const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "bin", "parax-uninstall.ts");
 const HOOK_SOURCE = "parax-npm-setup";
@@ -51,6 +51,14 @@ afterEach(() => {
     rmSync(guardRoot, {recursive: true, force: true});
 });
 
+/**
+ * 在隔离环境中执行卸载命令
+ * @param args 卸载参数
+ * @param input 可选确认输入
+ * @param targetStateRoot 状态根目录
+ * @param overrides 环境变量覆盖值
+ * @returns 退出码和完整输出
+ */
 function run(
     args: string[] = [],
     input?: string,
@@ -73,12 +81,21 @@ function run(
     };
 }
 
+/**
+ * 创建目录并建立符号链接
+ * @param source 链接来源目录
+ * @param target 链接目标路径
+ */
 function symlinkDirectory(source: string, target: string): void {
     mkdirSync(source, {recursive: true});
     mkdirSync(dirname(target), {recursive: true});
     symlinkSync(source, target);
 }
 
+/**
+ * 创建包含自有和外部内容的宿主布局
+ * @returns 所有需要核对的路径
+ */
 function createLayout() {
     const runtime = join(home, ".parax", "runtime");
     const canonical = join(runtime, "claude-skills", "parax-review");
@@ -95,22 +112,36 @@ function createLayout() {
         '{"package":"parax-skills"}\n',
     );
 
-    const packageRoot = join(sandbox, "package");
-    const generated = join(packageRoot, ".agents", "skills", "parax-ship");
+    const codexRuntime = join(home, ".codex", "parax");
+    const codexCanonical = join(codexRuntime, "codex-skills", "parax-ship");
     const codexSkill = join(home, ".codex", "skills", "parax-ship");
     const codexForeign = join(home, ".codex", "skills", "parax-private");
-    mkdirSync(packageRoot, {recursive: true});
-    writeFileSync(join(packageRoot, "package.json"), '{"name":"parax-skills"}\n');
-    symlinkDirectory(generated, codexSkill);
+    symlinkDirectory(codexCanonical, codexSkill);
     mkdirSync(codexForeign, {recursive: true});
     writeFileSync(join(codexForeign, "SKILL.md"), "foreign\n");
-    const codexRuntime = join(home, ".codex", "skills", "parax");
-    mkdirSync(codexRuntime, {recursive: true});
-    writeFileSync(join(codexRuntime, "sentinel"), "runtime\n");
     writeFileSync(
         join(codexRuntime, ".parax-owned.json"),
         '{"package":"parax-skills"}\n',
     );
+    const codexHooks = join(env.CODEX_HOME, "hooks.json");
+    const codexHookCommand = JSON.stringify(join(
+        codexRuntime,
+        "hosts",
+        "codex",
+        "hooks",
+        "safety-hook",
+    ));
+    writeFileSync(codexHooks, JSON.stringify({
+        description: "keep",
+        hooks: {
+            PreToolUse: [
+                {matcher: "Bash", hooks: [{type: "command", command: "/company/hook"}]},
+                {matcher: "Bash", hooks: [{type: "command", command: codexHookCommand}]},
+                {matcher: "apply_patch", hooks: [{type: "command", command: codexHookCommand}]},
+            ],
+            SessionEnd: [{hooks: [{type: "command", command: codexHookCommand}]}],
+        },
+    }, null, 2) + "\n");
 
     mkdirSync(stateRoot, {recursive: true});
     writeFileSync(join(stateRoot, "sentinel"), "state\n");
@@ -135,6 +166,7 @@ function createLayout() {
         codexRuntime,
         codexSkill,
         codexForeign,
+        codexHooks,
         state: stateRoot,
         settings: join(configDir, "settings.json"),
     };
@@ -164,7 +196,7 @@ describe("parax-uninstall", () => {
         expect(result.exitCode).toBe(0);
         expect(result.stdout).toContain(paths.runtime);
         expect(result.stdout).toContain(paths.claudeOwned);
-        expect(result.stdout).toContain("1 owned Claude settings hook entries");
+        expect(result.stdout).toContain("4 ParaX-managed host hook entries");
         expect(result.stdout).toContain("Uninstall cancelled");
         for (const path of Object.values(paths)) {
             expect(existsSync(path)).toBe(true);
@@ -191,9 +223,35 @@ describe("parax-uninstall", () => {
         expect(Object.values(settings.hooks ?? {}).flat().some((entry) => entry._parax_source === HOOK_SOURCE))
             .toBe(false);
 
+        const codexConfig = JSON.parse(readFileSync(paths.codexHooks, "utf8")) as {
+            description?: string;
+            hooks?: Record<string, Array<{
+                matcher?: string;
+                hooks?: Array<{command?: string}>;
+            }>>;
+        };
+        expect(codexConfig.description).toBe("keep");
+        expect(codexConfig.hooks?.PreToolUse).toHaveLength(1);
+        expect(codexConfig.hooks?.PreToolUse?.[0]?.matcher).toBe("Bash");
+        expect(codexConfig.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command).toBe("/company/hook");
+        expect(codexConfig.hooks?.SessionEnd).toBeUndefined();
+
         const repeated = run(["--force"]);
-        expect(repeated.exitCode,repeated.stderr).toBe(0);
+        expect(repeated.exitCode, repeated.stderr).toBe(0);
         expect(repeated.stdout).toContain("Nothing to remove");
+    });
+
+    test("preserves malformed Codex Hooks while removing other owned targets", () => {
+        const paths = createLayout();
+        writeFileSync(paths.codexHooks, "{broken\n");
+
+        const result = run(["--force"]);
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("invalid Codex hooks file");
+        expect(readFileSync(paths.codexHooks, "utf8")).toBe("{broken\n");
+        expect(existsSync(paths.runtime)).toBe(false);
+        expect(existsSync(paths.codexRuntime)).toBe(false);
     });
 
     test("rejects a state root that contains HOME before deleting anything", () => {

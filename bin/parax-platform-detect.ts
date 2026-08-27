@@ -4,29 +4,13 @@
  */
 
 import {spawnSync} from "node:child_process";
-import {existsSync, readFileSync} from "node:fs";
+import {existsSync} from "node:fs";
 import {homedir} from "node:os";
 import {join} from "node:path";
-import {ALL_HOST_CONFIGS} from "../hosts/index.ts";
-import {
-    codexPluginId,
-    codexPluginPaths,
-    listCodexMarketplaces,
-    listInstalledCodexPlugins,
-    marketplaceMatches,
-    pluginManifestMatches,
-    pluginMatches,
-    pluginTreesMatch,
-    type CodexPluginIdentity,
-} from "../lib/codex-plugin.ts";
+import {ALL_HOST_CONFIGS} from "../hosts";
+import {isOwnedRuntime} from "../lib/runtime-ownership.ts";
 import {validateAllConfigs, type HostConfig} from "../scripts/host-config.ts";
-
-// 当前 ParaX 包根目录
-const ROOT = join(import.meta.dir, "..");
-// 当前 ParaX 包版本
-const PACKAGE_VERSION = (JSON.parse(
-    readFileSync(join(ROOT, "package.json"), "utf8"),
-) as {version: string}).version;
+import {generatedSkillName} from "../scripts/host-docs.ts";
 
 /**
  * 读取宿主命令行版本
@@ -44,19 +28,6 @@ function cliVersion(cmd: string): string | null {
 }
 
 /**
- * 返回 Codex 插件身份
- * @param host Codex 宿主配置
- * @returns 插件身份
- */
-function codexPluginIdentity(host: HostConfig): CodexPluginIdentity {
-    const plugin = host.install.plugin;
-    if (host.name !== "codex" || !plugin) {
-        throw new Error(`${host.displayName} does not declare a Codex plugin`);
-    }
-    return {...plugin, version: PACKAGE_VERSION};
-}
-
-/**
  * 计算宿主的 Skill 安装目录
  * @param host 宿主配置
  * @returns Skill 安装目录
@@ -65,15 +36,11 @@ function skillPath(host: HostConfig): string {
     if (host.name === "claude") {
         return join(process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"), "skills");
     }
-    const identity = codexPluginIdentity(host);
-    return join(
-        homedir(),
-        host.globalRoot,
-        "codex-marketplace",
-        "plugins",
-        identity.name,
-        "skills",
-    );
+    const root = host.install.globalSkillRoot;
+    if (!root) {
+        throw new Error(`${host.displayName} does not declare a global Skill root`);
+    }
+    return join(homedir(), root);
 }
 
 /**
@@ -85,35 +52,8 @@ function paraxInstalled(host: HostConfig): boolean {
     if (host.name === "claude") {
         return existsSync(join(skillPath(host), "parax", ".claude-plugin", "plugin.json"));
     }
-
-    const identity = codexPluginIdentity(host);
-    const runtime = join(homedir(), host.globalRoot);
-    const paths = codexPluginPaths(runtime, identity);
-    try {
-        const marketplace = listCodexMarketplaces(ROOT)
-            .find((row) => row.name === identity.marketplace);
-        const pluginId = codexPluginId(identity);
-        const plugin = listInstalledCodexPlugins(ROOT)
-            .find((row) => row.pluginId === pluginId);
-        return Boolean(
-            marketplace
-            && marketplaceMatches(marketplace, paths, identity)
-            && plugin
-            && pluginMatches(plugin, paths, identity)
-            && plugin.version === identity.version
-            && pluginManifestMatches(
-                join(paths.sourceRoot, ".codex-plugin", "plugin.json"),
-                identity,
-            )
-            && pluginManifestMatches(
-                join(paths.cacheRoot, ".codex-plugin", "plugin.json"),
-                identity,
-            )
-            && pluginTreesMatch(paths.sourceRoot, paths.cacheRoot),
-        );
-    } catch {
-        return false;
-    }
+    return isOwnedRuntime(host)
+        && existsSync(join(skillPath(host), generatedSkillName("plan", host), "SKILL.md"));
 }
 
 /**

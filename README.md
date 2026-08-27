@@ -151,10 +151,10 @@ Not sure where to start?
 
 | Host | Installed set | Boundary |
 |---|---:|---|
-| Claude Code | 28 Skills | Full Skill set through `parax@skills-dir` |
-| Codex | 24 Skills | Through `parax@parax-local`; excludes `codex`, `careful`, `freeze`, and `unfreeze` |
+| Claude Code | 28 Skills | Full Skill set through `parax@skills-dir`; invoke as `/parax:plan`, `/parax:review`, and the other `/parax:*` names |
+| Codex | 27 Skills | Flat `$parax-*` Skills under `$CODEX_HOME/skills`; excludes only `codex`, which would call Codex from inside Codex |
 
-The omitted Codex Skills depend on calling Codex from another host or on Claude Code confirmation and file-edit hooks that Codex cannot currently enforce in the same way. When Codex cannot obtain an external Claude review, ParaX completes the full single-host review and marks cross-model review unavailable. It never substitutes a second local Codex process and calls it another model.
+Codex includes `$parax-careful`, `$parax-freeze`, and `$parax-unfreeze`. Setup installs their user-level lifecycle Hooks in `$CODEX_HOME/hooks.json`. The only omitted Skill is `$parax-codex`, because its job is to request Codex from another host. When Codex cannot obtain an external Claude review, ParaX completes the full single-host review and marks cross-model review unavailable. It never substitutes a second local Codex process and calls it another model.
 
 ## Installation
 
@@ -225,18 +225,44 @@ parax setup --host auto --default --quiet
 
 </details>
 
-Claude Code receives the local `parax@skills-dir` plugin. Codex receives `parax@parax-local` from a ParaX-managed local marketplace. Setup performs both registrations; there is no separate plugin-install step. The visible commands are `/parax:plan`, `/parax:review`, and the other namespaced commands above, not bare `/plan` or legacy `/parax-plan` Skills.
+Default Setup shows the high-impact choices before and after installation. These are resolved defaults, not forced overrides; an existing explicit configuration remains unchanged on a rerun.
+
+| Setting | Default |
+|---|---|
+| Automatic routing | On in user-level instruction files |
+| Collaboration artifacts | Local to this machine |
+| Branch creation | Ask for the complete name each time |
+| Automatic update checks | On |
+| Automatic upgrades | Off |
+| Cross-project learnings | Off |
+| Question tuning | Off |
+
+Custom Setup lets you review every user-facing setting as well as the optional capabilities. Internal routing state is not shown as a preference. The normal `parax config` command exposes the same settings later.
+
+### Branch creation
+
+The default `ask` mode does not invent a name. When Implement or Ship needs to leave a protected branch, ParaX asks for the complete branch name and validates it before creating anything.
+
+Choose `smart` in Custom Setup or with `parax config set branch_naming_default smart` when you want suggestions. Smart mode reads the project's local branches and the current branches reported by `origin`. It follows a clear repeated convention when one exists; otherwise it falls back to `feat`, `fix`, `refactor`, `docs`, `test`, or `chore` plus a short slug. A project can still define an explicit `branch_naming.pattern` in `.parax/config.json`.
+
+`main`, `master`, `develop`, `developer`, `uat`, and `test` are protected by exact name. The detected base branch and project-configured protection entries are added to that set. For example, protecting `test` does not also protect `test/fixture`. Before reporting a candidate as available, ParaX queries the real remote. A failed remote query is reported as unknown and blocks automatic branch creation or shipping.
+
+Claude Code receives the local `parax@skills-dir` plugin and keeps the `/parax:*` invocation syntax used throughout this README. Codex keeps its durable Runtime at `~/.codex/parax`, stores the canonical generated Skills under `~/.codex/parax/codex-skills/parax-*`, and exposes one flat link per Skill under `$CODEX_HOME/skills/parax-*` (normally `~/.codex/skills/parax-*`). Codex invokes them as `$parax-plan`, `$parax-review`, `$parax-ship`, and the other `$parax-*` names. Setup creates only the selected host integrations; Codex does not use a ParaX marketplace or plugin registration.
+
+For Codex, Setup merges the Careful and Freeze safety entries into `$CODEX_HOME/hooks.json` without replacing unrelated Hooks. Re-running Setup updates one ParaX-owned set instead of appending duplicates; Uninstall removes only that set. Codex requires review and trust for new or changed non-managed Hooks, so open `/hooks` after Setup and trust the ParaX definitions before relying on the safety Skills.
 
 ### Routing scope
 
-On the first interactive Skill run without routing rules, ParaX asks where automatic routing should live:
+Default Setup enables automatic routing in the selected hosts' user-level instruction files: `~/.claude/CLAUDE.md` for Claude Code and `$CODEX_HOME/AGENTS.md` for Codex. It does not write a project `CLAUDE.md` or `AGENTS.md`, and it does not create project routing-decline state. Re-running Setup updates the single managed global block instead of duplicating it.
+
+Use the routing command when a repository should carry its own rules or when you want to manage either scope explicitly:
 
 | Scope | Claude Code | Codex | Use it when |
 |---|---|---|---|
-| Project | `<repo>/CLAUDE.md` | `<repo>/AGENTS.md` | The rules should travel with this repository; recommended |
-| Global | `~/.claude/CLAUDE.md` | `$CODEX_HOME/AGENTS.md` | You want the rules in every project on that host |
+| Project | `<repo>/CLAUDE.md` | `<repo>/AGENTS.md` | The rules should travel with this repository |
+| Global | `~/.claude/CLAUDE.md` | `$CODEX_HOME/AGENTS.md` | You want the rules in every project on that host; Default Setup uses this scope |
 
-Project instructions are more specific than global instructions. The choice is tracked separately for each host and project.
+Project instructions are more specific than global instructions. Explicit routing choices and declines are tracked separately for each host and project.
 
 ```bash
 parax routing status --host claude
@@ -258,9 +284,9 @@ parax routing decline --host claude --scope global
 parax upgrade
 ```
 
-Inside a supported host, use `/parax:parax-upgrade`.
+Inside Claude Code, use `/parax:parax-upgrade`. Inside Codex, use `$parax-upgrade`.
 
-Upgrade preserves the recorded installation mode: global npm stays global, npx refreshes the durable Runtime from a fresh package, and Git stays on its recorded checkout with a clean fast-forward requirement. Installed Runtimes are backed up before Repair. A failed Repair restores the previous Runtime and exits without claiming success. Codex upgrades also preserve the plugin's enabled or disabled state.
+Upgrade preserves the recorded installation mode: global npm stays global, npx refreshes the durable Runtime from a fresh package, and Git stays on its recorded checkout with a clean fast-forward requirement. Installed Runtimes are backed up before Repair. A failed Repair restores the previous Runtime and exits without claiming success. Codex upgrades rebuild the canonical prefixed Skills and flat discovery links, and remove only legacy registrations that ParaX can prove it owns.
 
 ## Uninstall
 
@@ -273,7 +299,7 @@ parax uninstall
 | `--keep-state` | Keep configuration and project records |
 | `--force` | Skip interactive confirmation for automation |
 
-Uninstall removes only locations and registrations that ParaX can prove it owns. Foreign same-name Skills, marketplaces, and plugins are left alone.
+Uninstall removes only locations, Skill links, and Hook entries that ParaX can prove it owns. Foreign Hooks, same-name Skills, marketplaces, and plugins are left alone.
 
 Remove the global package afterwards when applicable:
 

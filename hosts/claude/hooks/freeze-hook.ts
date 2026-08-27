@@ -4,57 +4,15 @@
 
 import {existsSync, readFileSync} from "node:fs";
 import {homedir} from "node:os";
-import {isAbsolute, relative, resolve} from "node:path";
+import {isAbsolute} from "node:path";
+
+import {
+    checkFreezeBoundary,
+    expandFreezeBoundary,
+} from "../../../lib/freeze-policy.ts";
 
 // 文件存在时表示当前会话已经冻结
 const FREEZE_STATE = `${homedir()}/.parax/freeze-dir.txt`;
-
-/**
- * 展开冻结边界中的用户主目录
- * @param boundary 原始冻结边界
- * @returns 展开后的边界
- */
-function expandBoundary(boundary: string): string {
-    if (boundary.startsWith("~/")) {
-        return `${homedir()}/${boundary.slice(2)}`;
-    }
-    if (boundary === "~") {
-        return homedir();
-    }
-    return boundary;
-}
-
-/**
- * 检查写入路径是否位于冻结边界内
- * @param boundary 冻结边界
- * @param filePath 写入文件路径
- * @returns 检查结果
- */
-function checkFreeze(
-    boundary: string | null,
-    filePath: string | null,
-): "PASS" | "DENY" {
-    if (!boundary) {
-        return "PASS";
-    }
-    const expanded = expandBoundary(boundary);
-    if (expanded === "/" || !isAbsolute(expanded)) {
-        return "DENY";
-    }
-    if (!filePath) {
-        return "DENY";
-    }
-    const resolvedBoundary = resolve(expanded);
-    const resolvedFile = resolve(filePath);
-    if (resolvedFile === resolvedBoundary) {
-        return "PASS";
-    }
-    const relativePath = relative(resolvedBoundary, resolvedFile);
-    const inside = relativePath.length > 0
-        && !relativePath.startsWith("..")
-        && !isAbsolute(relativePath);
-    return inside ? "PASS" : "DENY";
-}
 
 /**
  * 读取冻结状态和边界
@@ -103,9 +61,9 @@ async function main(): Promise<void> {
         return;
     }
     const filePath = input.tool_input?.file_path ?? null;
-    const expanded = expandBoundary(boundary);
+    const expanded = expandFreezeBoundary(boundary);
     const invalidBoundary = expanded === "/" || !isAbsolute(expanded);
-    const verdict = checkFreeze(boundary, filePath);
+    const verdict = checkFreezeBoundary(boundary, filePath);
     if (verdict === "DENY") {
         let message: string;
         if (invalidBoundary) {

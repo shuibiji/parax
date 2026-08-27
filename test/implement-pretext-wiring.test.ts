@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: production dependency installer with stub package managers and exact lock assertions.
+/**
+ * @fileoverview 验证 Implement 安装 Pretext 依赖及对应锁文件
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -8,6 +10,11 @@ const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-pretext-install.ts");
 const roots: string[] = [];
 
+/**
+ * 创建包管理器安装夹具
+ * @param manager 包管理器
+ * @returns 项目和命令替身路径
+ */
 function fixture(manager: "bun" | "pnpm" | "yarn" | "npm") {
     const root = mkdtempSync(join(tmpdir(), "parax-pretext-install-"));
     roots.push(root);
@@ -36,6 +43,12 @@ function fixture(manager: "bun" | "pnpm" | "yarn" | "npm") {
     return {root, project, source, bin, log, manager, lockName};
 }
 
+/**
+ * 执行 Pretext 安装命令
+ * @param fx 安装夹具
+ * @param command CLI 动作
+ * @returns 命令结果
+ */
 function run(fx: ReturnType<typeof fixture>, command = "install") {
     const child = Bun.spawnSync([process.execPath, CLI, command, fx.source], {
         cwd: fx.project,
@@ -43,11 +56,17 @@ function run(fx: ReturnType<typeof fixture>, command = "install") {
         stdout: "pipe",
         stderr: "pipe",
     });
-    return {exitCode: child.exitCode, stdout: child.stdout.toString(), stderr: child.stderr.toString()};
+    return {
+        exitCode: child.exitCode,
+        stdout: child.stdout.toString(),
+        stderr: child.stderr.toString(),
+    };
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("Implement Pretext dependency handoff", () => {

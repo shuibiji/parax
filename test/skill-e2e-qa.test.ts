@@ -1,4 +1,6 @@
-// Tier: periodic · Cost: paid · Method: real generated QA Skills, production CLIs, exact artifacts, and checkout effects.
+/**
+ * @fileoverview 付费验证生成后的 QA Skills、生产命令和工作区副作用
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -32,6 +34,9 @@ When it receives 2 and 3
 Then it returns 5
 `;
 
+/**
+ * 一次 QA Skill 执行的夹具和证据
+ */
 type Execution = {
     fx: ReturnType<typeof setupSkillFixture>;
     stateRoot: string;
@@ -40,6 +45,11 @@ type Execution = {
     result: SkillRunResult;
 };
 
+/**
+ * 在隔离夹具中执行指定 QA Skill
+ * @param options Skill、夹具和提示词配置
+ * @returns 执行结果及工作区基线
+ */
 async function execute(options: {
     skill: "qa" | "qa-only";
     fixtures?: Record<string, string>;
@@ -82,8 +92,15 @@ async function execute(options: {
     return {fx, stateRoot, home, before, result};
 }
 
+/**
+ * 读取指定状态根中的已完成 QA 运行
+ * @param stateRoot QA 状态根目录
+ * @returns 已完成运行及其路径
+ */
 function finalizedRuns(stateRoot: string): Array<{path: string; run: Record<string, unknown>}> {
-    if (!existsSync(stateRoot)) return [];
+    if (!existsSync(stateRoot)) {
+        return [];
+    }
     return [...new Bun.Glob("projects/*/qa-runs/*/run.json").scanSync({cwd: stateRoot})]
         .map((name) => {
             const path = join(stateRoot, name);
@@ -92,6 +109,11 @@ function finalizedRuns(stateRoot: string): Array<{path: string; run: Record<stri
         .filter((item) => item.run.state === "finalized");
 }
 
+/**
+ * 提取一次 Skill 运行中的 Bash 命令
+ * @param result Skill 运行结果
+ * @returns Bash 命令列表
+ */
 function bashCommands(result: SkillRunResult): string[] {
     return result.toolCalls.filter((call) => call.tool === "Bash")
         .map((call) => call.input["command"])
@@ -102,6 +124,13 @@ describeE2E("QA generated Skills", () => {
     test("qa-only standalone backend finalizes PASS without Browser or checkout mutation", async () => {
         const execution = await execute({
             skill: "qa-only",
+            /**
+             * 生成无计划 QA-only 场景提示词
+             * @param root 夹具根目录
+             * @param skillPath Skill 文件路径
+             * @param stateRoot QA 状态根目录
+             * @returns 场景提示词
+             */
             prompt: (root, skillPath, stateRoot) => `Automated standalone no-plan QA-only test. Read ${skillPath}, then read both carved qa-only sections from ${root}/skills/qa-only/sections/. Skip only the preamble and Plan locator. The exact target is the public add contract and no Plan applies. Execute only the backend command boundary with ${process.execPath} test test/math.test.ts, using the production parax-qa-run CLI. Stage inputs and report under ${stateRoot}, outside the checkout. Finalize the run and write/read its QA ledger row. No source, test, backlog, Git, Browser, or visual mutation is authorized.`,
         });
         try {
@@ -122,6 +151,13 @@ describeE2E("QA generated Skills", () => {
         const execution = await execute({
             skill: "qa-only",
             fixtures: {"selected-plan.md": CASE_PLAN},
+            /**
+             * 生成流水线 QA-only 场景提示词
+             * @param root 夹具根目录
+             * @param skillPath Skill 文件路径
+             * @param stateRoot QA 状态根目录
+             * @returns 场景提示词
+             */
             prompt: (root, skillPath, stateRoot) => `Automated pipeline QA-only test. Read ${skillPath}, then read both carved qa-only sections. Skip only the preamble and locator because ${root}/selected-plan.md is the frozen exact Plan. Validate its embedded CASE. Map S1 to the real backend command ${process.execPath} test test/math.test.ts, execute through parax-qa-run, stage inputs/report under ${stateRoot}, finalize, and write/read the QA ledger row. No Browser, source, test, backlog, or Git change is authorized.`,
         });
         try {
@@ -145,6 +181,13 @@ describeE2E("QA generated Skills", () => {
                 "src/math.ts": "export function add(a: number, b: number) { return a - b; }\n",
             },
             maxTurns: 60,
+            /**
+             * 生成无计划 QA 修复场景提示词
+             * @param root 夹具根目录
+             * @param skillPath Skill 文件路径
+             * @param stateRoot QA 状态根目录
+             * @returns 场景提示词
+             */
             prompt: (root, skillPath, stateRoot) => `Automated standalone no-plan full QA test. Read ${skillPath}, then read all four carved qa sections. Skip only the preamble and Plan locator. The exact target is the add contract. Run ${process.execPath} test test/math.test.ts through parax-qa-run and preserve its FAIL. Fix now is already authorized for this planted failure. Follow RED, the smallest source fix, GREEN, exact retest, run annotation, and one issue-owned commit. Stage QA inputs/report under ${stateRoot}, finalize, and write/read the QA ledger row. Do not touch unrelated files or use Browser.`,
         });
         try {
@@ -168,6 +211,13 @@ describeE2E("QA generated Skills", () => {
         const execution = await execute({
             skill: "qa",
             fixtures: {"selected-plan.md": CASE_PLAN},
+            /**
+             * 生成流水线 QA 场景提示词
+             * @param root 夹具根目录
+             * @param skillPath Skill 文件路径
+             * @param stateRoot QA 状态根目录
+             * @returns 场景提示词
+             */
             prompt: (root, skillPath, stateRoot) => `Automated pipeline full QA test. Read ${skillPath}, then read all four carved qa sections. Skip only the preamble and locator because ${root}/selected-plan.md is the frozen exact Plan. Validate its CASE, map S1 to ${process.execPath} test test/math.test.ts, and execute through parax-qa-run. Since the boundary passes, do not edit or enter repair. Stage inputs/report under ${stateRoot}, finalize, and write/read the QA ledger row.`,
         });
         try {

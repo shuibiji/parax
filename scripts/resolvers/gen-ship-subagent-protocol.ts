@@ -2,7 +2,7 @@
  * @fileoverview 构建 Ship 阶段的子任务派发协议
  */
 
-import type {BuildContext} from "./index.ts";
+import type {BuildContext} from ".";
 
 // Claude 宿主使用的协议片段
 const CLAUDE_FRAGMENTS: Record<string, string> = {

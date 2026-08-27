@@ -1,8 +1,5 @@
 /**
- * @fileoverview /implement 在 TDD 中途停止后，从第一个未完成单元恢复。
- *
- * 层级：periodic · 成本：付费 · 方法：真实代理完成一个 TDD 单元后按文件状态停止，
- * 再真实重跑，并要求继续写下一个单元前先检查现有差异和测试。
+ * @fileoverview 验证 Implement 在 TDD 中断后从首个未完成单元恢复
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -41,6 +38,12 @@ const TESTS = [
 
 afterAll(() => finalizeEvalCollector(collector));
 
+/**
+ * 执行成功的 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
     if (result.status !== 0) {
@@ -49,6 +52,11 @@ function git(cwd: string, ...args: string[]): string {
     return result.stdout.trim();
 }
 
+/**
+ * 执行夹具的真实测试
+ * @param root 夹具根目录
+ * @returns 合并后的测试输出
+ */
 function runTests(root: string): string {
     const result = spawnSync("bun", ["test", TEST_PATH], {
         cwd: root,
@@ -60,10 +68,20 @@ function runTests(root: string): string {
     return `${result.stdout}\n${result.stderr}`;
 }
 
+/**
+ * 读取 Bash 工具调用中的命令
+ * @param call 工具调用
+ * @returns Bash 命令或空串
+ */
 function callCommand(call: ToolCall): string {
     return call.tool === "Bash" ? String(call.input["command"] ?? "") : "";
 }
 
+/**
+ * 找出首次修改源码或测试的工具调用位置
+ * @param calls 工具调用列表
+ * @returns 首次修改位置
+ */
 function firstFileMutation(calls: readonly ToolCall[]): number {
     return calls.findIndex((call) =>
         (call.tool === "Write" || call.tool === "Edit") &&
@@ -71,6 +89,15 @@ function firstFileMutation(calls: readonly ToolCall[]): number {
     );
 }
 
+/**
+ * 运行 Implement 中断恢复场景
+ * @param root 夹具根目录
+ * @param skillPath Implement Skill 路径
+ * @param logDir 转录目录
+ * @param testName 测试运行名称
+ * @param stopWhen 提前停止条件
+ * @returns Skill 运行结果
+ */
 async function runImplement(
     root: string,
     skillPath: string,
@@ -203,6 +230,8 @@ periodic("implement interruption recovery", () => {
             }
             fx.cleanup();
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 1_560_000);
 });

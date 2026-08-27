@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: pure display decisions plus an isolated Xvfb process.
+/**
+ * @fileoverview 验证有界面浏览器的显示选择和隔离 Xvfb 进程
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 
 import {

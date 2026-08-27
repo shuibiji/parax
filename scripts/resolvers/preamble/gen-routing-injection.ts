@@ -47,7 +47,7 @@ Options:
 The exact managed block is:
 
 \`\`\`markdown
-${routingBlock()}
+${routingBlock(host)}
 \`\`\`
 
 For A, the target artifact scope is \`local\`; for B it is \`shared\`. If the reported current

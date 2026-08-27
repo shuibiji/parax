@@ -1,8 +1,5 @@
 /**
- * @fileoverview 全局配置的真实多进程写入不能互相覆盖。
- *
- * Tier: gate. Cost: free. Method: isolated HOME + real CLI subprocesses + real lock
- * contention + stale-owner recovery + deterministic no-lock mutation control.
+ * @fileoverview 验证全局配置的多进程写入、锁竞争和失效锁恢复
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
@@ -25,6 +22,7 @@ const SOURCE = join(ROOT, "bin", "parax-config.ts");
 const SLUG_SOURCE = join(ROOT, "bin", "parax-slug.ts");
 const UI_LOCALE_SOURCE = join(ROOT, "lib", "ui-locale.ts");
 const PROJECT_SETTINGS_SOURCE = join(ROOT, "lib", "project-settings.ts");
+const BRANCH_POLICY_SOURCE = join(ROOT, "lib", "branch-policy.ts");
 const FILE_TRANSACTION_SOURCE = join(ROOT, "lib", "file-transaction.ts");
 const LOCK_TIMEOUT_MS = 5_000;
 
@@ -40,6 +38,11 @@ interface RunResult {
   stderr: string;
 }
 
+/**
+ * 生成隔离环境变量
+ * @param overrides 覆盖项
+ * @returns 子进程环境变量
+ */
 function env(overrides: Record<string, string> = {}): Record<string, string> {
   return {
     ...process.env,
@@ -49,6 +52,13 @@ function env(overrides: Record<string, string> = {}): Record<string, string> {
   } as Record<string, string>;
 }
 
+/**
+ * 同步执行配置 CLI
+ * @param args CLI 参数
+ * @param overrides 环境变量覆盖项
+ * @param source CLI 源文件
+ * @returns 命令结果
+ */
 function run(
   args: readonly string[],
   overrides: Record<string, string> = {},
@@ -68,6 +78,11 @@ function run(
   };
 }
 
+/**
+ * 通过生产批量接口应用配置变更
+ * @param changes 配置变更
+ * @returns 命令结果
+ */
 function runBatch(changes: readonly Record<string, unknown>[]): RunResult {
   const code = [
     `import {applyConfigChanges} from ${JSON.stringify(pathToFileURL(SOURCE).href)};`,
@@ -87,6 +102,14 @@ function runBatch(changes: readonly Record<string, unknown>[]): RunResult {
   };
 }
 
+/**
+ * 异步启动单项配置写入
+ * @param key 配置键
+ * @param value 配置值
+ * @param overrides 环境变量覆盖项
+ * @param source CLI 源文件
+ * @returns 子进程
+ */
 function spawnSet(
   key: string,
   value: string,
@@ -101,15 +124,25 @@ function spawnSet(
   });
 }
 
-async function finish(p: ReturnType<typeof Bun.spawn>): Promise<RunResult> {
+/**
+ * 收集异步子进程结果
+ * @param child 子进程
+ * @returns 命令结果
+ */
+async function finish(child: ReturnType<typeof Bun.spawn>): Promise<RunResult> {
   const [exitCode, stdout, stderr] = await Promise.all([
-    p.exited,
-    new Response(p.stdout as ReadableStream<Uint8Array>).text(),
-    new Response(p.stderr as ReadableStream<Uint8Array>).text(),
+    child.exited,
+    new Response(child.stdout as ReadableStream<Uint8Array>).text(),
+    new Response(child.stderr as ReadableStream<Uint8Array>).text(),
   ]);
   return {exitCode, stdout, stderr};
 }
 
+/**
+ * 等待条件成立
+ * @param predicate 完成条件
+ * @param timeoutMs 超时时间
+ */
 async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!predicate()) {
@@ -120,10 +153,19 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<voi
   }
 }
 
+/**
+ * 读取已存配置
+ * @returns 配置键值
+ */
 function stored(): Record<string, string> {
   return JSON.parse(readFileSync(configFile, "utf8")) as Record<string, string>;
 }
 
+/**
+ * 写入锁拥有者元数据
+ * @param pid 进程编号
+ * @param token 拥有者令牌
+ */
 function writeOwner(pid: number, token: string): void {
   mkdirSync(lockDir, {recursive: true});
   writeFileSync(
@@ -132,6 +174,10 @@ function writeOwner(pid: number, token: string): void {
   );
 }
 
+/**
+ * 启动持有配置锁的辅助进程
+ * @returns 持锁进程和同步路径
+ */
 function startLiveHolder(): {
   process: ReturnType<typeof Bun.spawn>;
   ready: string;
@@ -149,12 +195,17 @@ mkdirSync(lockDir!);
 writeFileSync(join(lockDir!, "owner.json"), JSON.stringify({pid: process.pid, token, createdAt: Date.now()}) + "\\n");
 writeFileSync(ready!, "ready\\n");
 try {
-  while (!existsSync(release!)) Bun.sleepSync(10);
+  while (!existsSync(release!)) {
+    Bun.sleepSync(10);
+  }
 } finally {
   try {
     const owner = JSON.parse(readFileSync(join(lockDir!, "owner.json"), "utf8"));
-    if (owner.token === token) rmSync(lockDir!, {recursive: true, force: true});
-  } catch {}
+    if (owner.token === token) {
+      rmSync(lockDir!, {recursive: true, force: true});
+    }
+  } catch {
+  }
 }
 `);
   const child = Bun.spawn([process.execPath, holderSource, lockDir, ready, release], {
@@ -246,7 +297,9 @@ describe("parax-config real lock contention", () => {
       await waitFor(() => existsSync(holder.ready));
       writer = spawnSet("update_check", "false");
       let finished = false;
-      void writer.exited.then(() => { finished = true; });
+      void writer.exited.then(() => {
+        finished = true;
+      });
       await Bun.sleep(200);
       expect(finished, "writer finished while another live process held the lock").toBe(false);
       expect(readFileSync(configFile, "utf8"), "waiting writer changed config early").toBe(before);
@@ -259,7 +312,9 @@ describe("parax-config real lock contention", () => {
     } finally {
       writeFileSync(holder.release, "release\n");
       holder.process.kill();
-      if (writer) writer.kill();
+      if (writer) {
+        writer.kill();
+      }
       await Promise.allSettled([holder.process.exited, writer?.exited]);
     }
   });
@@ -340,6 +395,7 @@ describe("the contention guard bites when locking is removed", () => {
     copyFileSync(SLUG_SOURCE, join(fixtureBin, "parax-slug.ts"));
     copyFileSync(UI_LOCALE_SOURCE, join(fixtureLib, "ui-locale.ts"));
     copyFileSync(PROJECT_SETTINGS_SOURCE, join(fixtureLib, "project-settings.ts"));
+    copyFileSync(BRANCH_POLICY_SOURCE, join(fixtureLib, "branch-policy.ts"));
     copyFileSync(FILE_TRANSACTION_SOURCE, join(fixtureLib, "file-transaction.ts"));
 
     const fixtureSource = join(fixtureBin, "parax-config.ts");
@@ -372,7 +428,10 @@ describe("the contention guard bites when locking is removed", () => {
       PARAX_TEST_PEER_READY: readyA,
     }, fixtureSource);
     const results = await Promise.all([finish(a), finish(b)]);
-    expect(results.map((r) => r.exitCode)).toEqual([0, 0]);
+    expect(
+      results.map((result) => result.exitCode),
+      results.map((result) => result.stderr).join("\n"),
+    ).toEqual([0, 0]);
     const final = stored();
     const survived = ["update_check", "auto_upgrade"].filter((key) => key in final);
     expect(survived, `no-lock mutant unexpectedly preserved both: ${JSON.stringify(final)}`).toHaveLength(1);

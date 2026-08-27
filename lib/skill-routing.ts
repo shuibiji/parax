@@ -42,12 +42,14 @@ const ROUTING_END = "<!-- parax:routing:end -->";
 
 /**
  * 生成可写入宿主指令文件的路由段落
+ * @param host 目标宿主
  * @returns 带所有权标记的 Markdown 路由段落
  */
-export function routingBlock(): string {
-    const rules = ROUTING_RULES.map(
-        ([intent, skill]) => `- ${intent} → invoke /parax:${skill}`,
-    ).join("\n");
+export function routingBlock(host: RoutingHost): string {
+    const rules = ROUTING_RULES.map(([intent, skill]) => {
+        const invocation = host === "codex" ? `$parax-${skill}` : `/parax:${skill}`;
+        return `- ${intent} → invoke ${invocation}`;
+    }).join("\n");
     return `${ROUTING_START}
 ## Skill routing
 
@@ -200,7 +202,7 @@ export function installRoutingBlock(
     }
     const current = existsSync(file) ? readFileSync(file, "utf8") : "";
     const newline = current.includes("\r\n") ? "\r\n" : "\n";
-    const block = routingBlock().replaceAll("\n", newline);
+    const block = routingBlock(host).replaceAll("\n", newline);
     const start = current.indexOf(ROUTING_START);
     const endMarker = start < 0 ? -1 : current.indexOf(ROUTING_END, start + ROUTING_START.length);
     if (start >= 0) {

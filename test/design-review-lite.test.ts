@@ -1,12 +1,22 @@
-// Tier: gate · Cost: free · Method: Claude and Codex generated static-review contract plus mutation guards.
+/**
+ * @fileoverview 验证 Claude 与 Codex 的轻量设计评审静态合同
+ */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
+
+// 两个宿主的生产产物路径
 const ROOT = join(import.meta.dir, "..");
 const CLAUDE = join(ROOT, "skills/ship/sections/design-review-lite.md");
-const CODEX = join(ROOT, ".agents/skills/ship/SKILL.md");
+const CODEX = codexSkillPath("ship");
 
+/**
+ * 检查轻量设计评审正文中的必需规则
+ * @param text 评审正文
+ * @returns 缺失规则列表
+ */
 function problems(text: string): string[] {
     const issues: string[] = [];
     const normalized = text.replace(/\s+/g, " ");
@@ -26,7 +36,9 @@ function problems(text: string): string[] {
         '"unresolved_visual_recommendations":N',
         "must omit `plan`",
     ]) {
-        if (!normalized.includes(marker)) issues.push(`missing ${marker}`);
+        if (!normalized.includes(marker)) {
+            issues.push(`missing ${marker}`);
+        }
     }
     if (/browser, screenshot comparison, or full Design review ran/.test(normalized) === false) {
         issues.push("missing no-browser claim");

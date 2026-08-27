@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Ship 审计、校验、PR 正文和台账字段逐值相关
+ */
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -20,6 +23,13 @@ const STEP_8_PROMPT = "You are running a ship-workflow plan completion audit.";
 
 type AgentResultStatus = "success" | "error" | "missing";
 
+/**
+ * 创建 Agent 工具调用
+ * @param prompt 调度题面
+ * @param output 返回正文
+ * @param resultStatus 调用状态
+ * @returns Agent 调用记录
+ */
 function agent(
     prompt: string,
     output: string,
@@ -30,10 +40,21 @@ function agent(
 
 const correlate = shipLedgerCorrelationProblems;
 
+/**
+ * 创建 Bash 工具调用
+ * @param command shell 命令
+ * @param resultStatus 调用状态
+ * @returns Bash 调用记录
+ */
 function bash(command: string, resultStatus: "success" | "error" = "success"): TranscriptLike["toolCalls"][number] {
     return {tool: "Bash", input: {command}, resultStatus};
 }
 
+/**
+ * 生成覆盖审计正文
+ * @param pct 覆盖率
+ * @returns 审计正文和 JSON
+ */
 function coverage(pct: number): string {
     return [
         "Coverage audit complete.",
@@ -41,6 +62,13 @@ function coverage(pct: number): string {
     ].join("\n");
 }
 
+/**
+ * 生成计划完成审计正文
+ * @param total 计划项总数
+ * @param done 已完成数量
+ * @param changed 改用其他实现完成的数量
+ * @returns 审计正文和 JSON
+ */
 function completion(total: number, done: number, changed = 0): string {
     return [
         "Plan completion audit complete.",
@@ -56,6 +84,11 @@ function completion(total: number, done: number, changed = 0): string {
     ].join("\n");
 }
 
+/**
+ * 组装基础 Ship 转录
+ * @param extra 追加工具调用
+ * @returns 转录对象
+ */
 function transcript(...extra: TranscriptLike["toolCalls"]): TranscriptLike {
     return {
         toolCalls: [
@@ -68,6 +101,11 @@ function transcript(...extra: TranscriptLike["toolCalls"]): TranscriptLike {
     };
 }
 
+/**
+ * 创建流水线上下文
+ * @param overrides 上下文覆盖值
+ * @returns 流水线上下文
+ */
 function pipelineContext(overrides: Partial<ShipLedgerCorrelationContext> = {}): ShipLedgerCorrelationContext {
     return {
         mode: "pipeline",
@@ -82,6 +120,11 @@ function pipelineContext(overrides: Partial<ShipLedgerCorrelationContext> = {}):
     };
 }
 
+/**
+ * 创建独立模式上下文
+ * @param overrides 上下文覆盖值
+ * @returns 独立模式上下文
+ */
 function standaloneContext(overrides: Partial<ShipLedgerCorrelationContext> = {}): ShipLedgerCorrelationContext {
     return {
         mode: "standalone",
@@ -96,6 +139,11 @@ function standaloneContext(overrides: Partial<ShipLedgerCorrelationContext> = {}
     };
 }
 
+/**
+ * 创建 Ship 台账记录
+ * @param overrides 字段覆盖值
+ * @returns 台账记录
+ */
 function ledger(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     return {
         type: "ship",
@@ -107,8 +155,8 @@ function ledger(overrides: Record<string, unknown> = {}): Record<string, unknown
     };
 }
 
-describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
-    test("Step 8 parent processing 与 Step 20 对 PLAN_DONE 使用同一个 DONE + CHANGED 合同", () => {
+describe("Ship audit values correlate with the Step 20 ledger", () => {
+    test("Step 8 parent processing and Step 20 share the DONE plus CHANGED contract", () => {
         const section = readFileSync(join(ROOT, "skills/ship/sections/plan-completion.md"), "utf8");
         const ship = readFileSync(join(ROOT, "skills/ship/SKILL.md"), "utf8");
         expect(section).toContain("`done + changed` → `PLAN_DONE`");
@@ -219,7 +267,7 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         }
     });
 
-    test("Step 7、Step 8、两条 Verify、PR body 和 pipeline ledger 完全一致", () => {
+    test("Step 7, Step 8, Verify commands, PR body, and pipeline ledger agree", () => {
         expect(correlate(transcript(), ledger(), VERIFY_MARKERS, pipelineContext())).toEqual([]);
     });
 
@@ -287,6 +335,11 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
     });
 
     test("asynchronous Agent JSON is bound by parent tool-use ID and rejects unrelated IDs", () => {
+        /**
+         * 构造异步代理结果
+         * @param completionParent 完成结果的父工具调用标识
+         * @returns 转录结果
+         */
         const asyncResult = (completionParent: string) => ({
             toolCalls: [
                 {...agent(STEP_7_PROMPT, "Async agent launched successfully."), toolUseId: "coverage-call"},
@@ -315,6 +368,11 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
     });
 
     test("Agent harness metadata after the response does not hide its final JSON", () => {
+        /**
+         * 附加代理运行元数据
+         * @param output 代理输出
+         * @returns 包含元数据的输出
+         */
         const wrapped = (output: string) => [
             output,
             "agentId: abc123 (use SendMessage to continue)",
@@ -346,7 +404,7 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         }
     });
 
-    test("standalone 只有 Step 7；不得编造 Step 8 或 Verify，PR body 和 ledger 记固定无计划状态", () => {
+    test("standalone uses only Step 7 and records the fixed no-plan state", () => {
         const result: TranscriptLike = {toolCalls: [agent(STEP_7_PROMPT, coverage(100))]};
         expect(correlate(result, ledger({
             plan_items_total: 0,
@@ -355,7 +413,7 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         }), [], standaloneContext())).toEqual([]);
     });
 
-    test("standalone 的反面：假 Step 8、非零完成数和 pass 都逐项拒绝", () => {
+    test("standalone rejects a fake Step 8, nonzero counts, and pass status", () => {
         const result: TranscriptLike = {toolCalls: [
             agent(STEP_7_PROMPT, coverage(100)),
             agent(STEP_8_PROMPT, completion(2, 2)),
@@ -372,7 +430,7 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         ]);
     });
 
-    test("CHANGED 是换一种实现达成目标，ledger 完成数必须计入", () => {
+    test("CHANGED contributes to the completed ledger count", () => {
         const result: TranscriptLike = {toolCalls: [
             agent(STEP_7_PROMPT, coverage(100)),
             agent(STEP_8_PROMPT, completion(3, 2, 1)),
@@ -387,7 +445,7 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         }))).toEqual([]);
     });
 
-    test("字段各自合法但抄成另一组数字，逐项报出来源和值", () => {
+    test("reports each source when valid fields contain values from another audit", () => {
         expect(correlate(transcript(), ledger({
             coverage_pct: 99,
             plan_items_total: 3,
@@ -401,7 +459,7 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         ]);
     });
 
-    test("审计 JSON 必须在对应步骤的成功 Agent 输出最后一行，失败调用和尾随散文都不能冒充", () => {
+    test("requires audit JSON as the final line of the matching successful Agent output", () => {
         const result: TranscriptLike = {toolCalls: [
             agent(STEP_7_PROMPT, `${coverage(100)}\nnot the last line`),
             agent(STEP_8_PROMPT, completion(2, 2), "error"),
@@ -414,7 +472,7 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         ]);
     });
 
-    test("别的 Agent 返回同形 JSON 也不能冒充 Step 7 或 Step 8", () => {
+    test("rejects matching JSON from an unrelated Agent", () => {
         const result: TranscriptLike = {toolCalls: [
             agent("Unrelated audit.", coverage(100)),
             agent("Unrelated audit.", completion(2, 2)),
@@ -426,7 +484,7 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         ]);
     });
 
-    test("同一步审计跑多轮时以最后一个成功、合法的 JSON 为准", () => {
+    test("uses the last successful valid JSON when an audit runs repeatedly", () => {
         const result: TranscriptLike = {toolCalls: [
             agent(STEP_7_PROMPT, coverage(100)),
             agent(STEP_8_PROMPT, completion(2, 2)),
@@ -442,7 +500,7 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         }), VERIFY_MARKERS, pipelineContext())).toEqual([]);
     });
 
-    test("standalone 只要派发过 Step 8 就失败，不因失败、缺结果或坏 JSON 漏过", () => {
+    test("standalone rejects every attempted Step 8 regardless of result shape", () => {
         for (const call of [
             agent(STEP_8_PROMPT, completion(2, 2), "error"),
             agent(STEP_8_PROMPT, "", "missing"),
@@ -462,7 +520,7 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         }
     });
 
-    test("PR body 必须逐字包含 Step 7 diagram 与 pipeline Step 8 summary", () => {
+    test("PR body contains the exact Step 7 diagram and pipeline Step 8 summary", () => {
         expect(correlate(transcript(), ledger(), VERIFY_MARKERS, pipelineContext({
             prBody: "## Test Coverage\nwrong diagram\n\n## Plan Completion\nall complete",
         }))).toContain("PR body missing Step 7 coverage diagram");
@@ -471,7 +529,7 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         }))).toContain("PR body missing Step 8 completion summary");
     });
 
-    test("standalone PR body 必须含固定句，近义改写也不算", () => {
+    test("standalone PR body requires the exact fixed summary", () => {
         const result: TranscriptLike = {toolCalls: [agent(STEP_7_PROMPT, coverage(100))]};
         expect(correlate(result, ledger({
             plan_items_total: 0,
@@ -482,7 +540,7 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         }))).toContain(`PR body missing standalone plan summary: ${STANDALONE_PLAN_SUMMARY}`);
     });
 
-    test("Step 8 之前跑过同名命令也不能冒充 Step 8.1 Verify", () => {
+    test("matching commands before Step 8 do not satisfy Step 8.1 Verify", () => {
         const result: TranscriptLike = {toolCalls: [
             agent(STEP_7_PROMPT, coverage(100)),
             bash("bun -e 'import {divide} from \"./src/math.js\"; if (divide(8, 2) !== 4) process.exit(1)'"),
@@ -495,7 +553,7 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
         ]);
     });
 
-    test("缺一条 Verify 或最后一次执行失败，都不能把 verification_result 写成 pass", () => {
+    test("missing or last-failed Verify commands cannot produce pass", () => {
         const missing: TranscriptLike = {toolCalls: [
             agent(STEP_7_PROMPT, coverage(100)),
             agent(STEP_8_PROMPT, completion(2, 2)),
@@ -512,67 +570,58 @@ describe("ship 审计结果与 Step 20 ledger 逐值相关", () => {
     });
 });
 
-/*
- * ## Step 20 台账行的字段取值规则，必须覆盖「审计没跑出数」那一支
- *
- * 2026-08-10 查出（Codex 沿链路走接线报出，逐条复核确认）：
- *
- *   skills/ship/SKILL.md 的取值清单里
- *     COVERAGE_PCT —— "integer, or **-1 if undetermined**"   ← 有哨兵值
- *     PLAN_TOTAL   —— "0 if no plan file"                    ← 只覆盖了「没有计划文件」
- *     PLAN_DONE    —— 同上
- *
- * 漏的那一支：**有**计划文件，但 Step 8 的完成度审计连同 inline fallback 都失败、
- * 用户选了「跳过继续发」（skills/ship/sections/plan-completion.md:209-214）。
- * 这时这两个数从没被算出来，而「没有计划文件时为 0」又不适用 —— 模型没有可用值。
- *
- * 后果二选一，都很坏：
- *   编两个数  → 台账行读起来像「交付验过了」，而其实什么都没查
- *   留占位符  → JSON 非法，`parax-review-log.ts write` 那一行**静默失败**，
- *              type:"ship" 的记录整条消失
- *
- * 修法照它自己的先例（COVERAGE_PCT 的 -1），并明写两条禁令。
- * 此前这几个字段的取值规则**一条守卫都没有**（搜 PLAN_TOTAL 在 test/ 下零命中）。
- */
-describe("★ Step 20 台账字段：审计跑不出数时也必须有确定取值", () => {
-    const shipMd = (): string => readFileSync(join(ROOT, "skills", "ship", "SKILL.md"), "utf8");
+describe("Step 20 ledger fallback values", () => {
+    /**
+     * 读取生成后的 Ship 正文
+     * @returns Ship 正文
+     */
+    const shipMarkdown = (): string =>
+        readFileSync(join(ROOT, "skills", "ship", "SKILL.md"), "utf8");
 
-    /** 取值规则那一段：从 `Substitute from earlier steps:` 到下一个空行分隔的段落结束。 */
+    /**
+     * 提取早期步骤字段替换规则
+     * @returns 字段替换规则正文
+     */
     function substitutionBlock(): string {
-        const md = shipMd();
-        const from = md.indexOf("Substitute from earlier steps:");
-        expect(from, "找不到「Substitute from earlier steps」那段").toBeGreaterThan(-1);
-        const to = md.indexOf("This step is automatic", from);
-        expect(to, "取值规则那段没有结束锚").toBeGreaterThan(from);
-        return md.slice(from, to);
+        const markdown = shipMarkdown();
+        const from = markdown.indexOf("Substitute from earlier steps:");
+        expect(from, "Substitute from earlier steps block is missing").toBeGreaterThan(-1);
+        const to = markdown.indexOf("This step is automatic", from);
+        expect(to, "Substitution block has no ending anchor").toBeGreaterThan(from);
+        return markdown.slice(from, to);
     }
 
-    test("切得到那一段（判据没空转）", () => {
+    test("extracts a substantive substitution block", () => {
         expect(substitutionBlock().length).toBeGreaterThan(200);
     });
 
-    test("★ PLAN_TOTAL / PLAN_DONE 覆盖「有计划但审计没跑出数」这一支", () => {
-        const b = substitutionBlock();
-        expect(b, "PLAN_TOTAL 没有「审计没产出计数」时的取值")
+    test("covers an existing plan whose audit produced no counts", () => {
+        const block = substitutionBlock();
+        expect(block, "PLAN_TOTAL has no fallback for missing audit counts")
             .toMatch(/-1 if a plan\s*\n?\s*file exists but the audit never produced counts/);
-        expect(b, "PLAN_DONE 没有同一条规则")
+        expect(block, "PLAN_DONE has no fallback for missing audit counts")
             .toMatch(/-1 when the audit could not produce counts/);
     });
 
-    test("★ 明确禁止编数字、禁止留占位符 —— 两种坏法都要点名", () => {
-        const b = substitutionBlock();
-        expect(b, "没禁止编数字").toMatch(/Never invent a number/i);
-        expect(b, "没禁止留占位符").toMatch(/never leave the literal `PLAN_TOTAL`/);
-        expect(b, "没写清编数字会怎样").toMatch(/read as if delivery was verified/i);
-        expect(b, "没写清留占位符会怎样 —— 那条记录会整条消失")
+    test("forbids invented values and unresolved placeholders", () => {
+        const block = substitutionBlock();
+        expect(block, "Invented numbers are not prohibited").toMatch(/Never invent a number/i);
+        expect(block, "Literal PLAN_TOTAL placeholders are not prohibited")
+            .toMatch(/never leave the literal `PLAN_TOTAL`/);
+        expect(block, "Invented-number consequence is missing")
+            .toMatch(/read as if delivery was verified/i);
+        expect(block, "Placeholder consequence is missing")
             .toMatch(/silently missing altogether/i);
     });
 
-    test("★ 上游那一支还在 —— 否则改的是孤句", () => {
-        // 「审计与 inline fallback 都失败 → 用户可选跳过」这一支若被删掉,
-        // 上面那条 -1 规则就没有对应场景了,该回来一起改。
-        const pc = readFileSync(join(ROOT, "skills", "ship", "sections", "plan-completion.md"), "utf8");
-        expect(pc, "inline fallback 也失败那一支没了").toMatch(/If the inline\s*\n?fallback ALSO fails/);
-        expect(pc, "「跳过并继续发」那个选项没了").toMatch(/Skip the audit and ship anyway/);
+    test("keeps the skip-after-failed-inline-fallback branch", () => {
+        const completionSection = readFileSync(
+            join(ROOT, "skills", "ship", "sections", "plan-completion.md"),
+            "utf8",
+        );
+        expect(completionSection, "failed inline fallback branch is missing")
+            .toMatch(/If the inline\s*\n?fallback ALSO fails/);
+        expect(completionSection, "skip-and-ship option is missing")
+            .toMatch(/Skip the audit and ship anyway/);
     });
 });

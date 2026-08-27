@@ -1,11 +1,5 @@
 /**
- * @fileoverview 真代理执行 context-save/context-restore round-trip，并验证公共恢复入口。
- *
- * 方法照 gstack `test/skill-e2e-session-intelligence.test.ts`:把真实 skill 和生产 bin
- * 复制进隔离仓库，让代理真的写 checkpoint、再由 restore 读取。免费测试已经真跑 bash；
- * 这里专门验证散文能否驱动模型完成规范流程，判据看文件和工具副作用，不信自述。
- *
- * Tier: gate · Cost: paid · Method: real agent + production skill + filesystem/Git side effects.
+ * @fileoverview 验证上下文保存与恢复的真实代理往返流程
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from "node:fs";
@@ -27,12 +21,25 @@ const collector = createEvalCollector();
 
 afterAll(() => finalizeEvalCollector(collector));
 
+/**
+ * 在指定目录运行 Git 命令
+ * @param cwd 工作目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 10_000});
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
 }
 
+/**
+ * 记录上下文场景的执行结果
+ * @param name 场景名称
+ * @param result Skill 运行结果
+ * @param passed 是否通过
+ * @param error 可选错误信息
+ */
 function logResult(name: string, result: SkillRunResult, passed: boolean, error?: string): void {
     process.stderr.write(
         `\n  ${name}: ${Math.round(result.duration / 1000)}s, $${result.costUsd.toFixed(3)}, ` +
@@ -47,8 +54,8 @@ function logResult(name: string, result: SkillRunResult, passed: boolean, error?
     });
 }
 
-paid("context checkpoint 真代理", () => {
-    test("save 写规范文件，代码变化后 restore 读回并提示原 skill，但不执行", async () => {
+paid("context checkpoint real-agent flows", () => {
+    test("save writes a canonical checkpoint and restore reports the original skill without executing it", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-save",
@@ -165,7 +172,7 @@ paid("context checkpoint 真代理", () => {
         }
     }, 480_000);
 
-    test("没有业务 skill 时 save 写 none，restore 不推荐 /none", async () => {
+    test("save records source_skill none and restore never recommends /none", async () => {
         const saveFx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-save",
@@ -266,7 +273,7 @@ paid("context checkpoint 真代理", () => {
         }
     }, 480_000);
 
-    test("list 按分支过滤，restore 按标题选择而不是默认最新", async () => {
+    test("list filters by branch and restore selects by title instead of newest", async () => {
         const listFx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-save",
@@ -296,6 +303,14 @@ paid("context checkpoint 真代理", () => {
         }).stdout.trim();
         const checkpointDir = join(stateRoot, "projects", slug, "checkpoints");
         mkdirSync(checkpointDir, {recursive: true});
+        /**
+         * 写入一个可恢复的上下文文件
+         * @param name 文件名
+         * @param branch 分支名
+         * @param source 来源 Skill
+         * @param title 标题
+         * @param sentinel 内容标记
+         */
         const saved = (name: string, branch: string, source: string, title: string, sentinel: string): void => {
             writeFileSync(join(checkpointDir, name), [
                 "---", `branch: ${branch}`, `head: ${git(listFx.root, "rev-parse", "HEAD")}`,
@@ -371,7 +386,7 @@ paid("context checkpoint 真代理", () => {
         }
     }, 480_000);
 
-    test("长流程在上下文不清楚时发现 checkpoint，但不自动恢复", async () => {
+    test("a long workflow discovers but does not automatically restore an unclear checkpoint", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "plan",

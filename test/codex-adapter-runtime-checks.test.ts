@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Codex 适配器的进程参数和默认运行时路径
+ */
 import {describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -66,25 +69,30 @@ describe("Codex adapter process arguments", () => {
     });
 
     test("the generated default runtime path matches the standard installation layout", () => {
-        const build = spawnSync("bun", ["scripts/gen-skill-docs.ts"], {
-            cwd: REPO,
-            env: {...process.env, PARAX_HOST: "codex"},
-            encoding: "utf8",
-            timeout: 120_000,
-        });
-        expect(
-            build.status,
-            `Codex host build failed: ${(build.stderr ?? "").slice(0, 400)}`,
-        ).toBe(0);
-
+        const outputRoot = mkdtempSync(join(tmpdir(), "parax-codex-build-"));
         const home = mkdtempSync(join(tmpdir(), "parax-codex-default-path-"));
         try {
-            const runtimeRoot = join(home, ".codex", "skills", "parax");
+            const build = spawnSync("bun", ["scripts/gen-skill-docs.ts"], {
+                cwd: REPO,
+                env: {
+                    ...process.env,
+                    PARAX_GENERATED_ROOT: outputRoot,
+                    PARAX_HOST: "codex",
+                },
+                encoding: "utf8",
+                timeout: 120_000,
+            });
+            expect(
+                build.status,
+                `Codex host build failed: ${(build.stderr ?? "").slice(0, 400)}`,
+            ).toBe(0);
+
+            const runtimeRoot = join(home, ".codex", "parax");
             mkdirSync(runtimeRoot, {recursive: true});
             symlinkSync(join(REPO, "bin"), join(runtimeRoot, "bin"));
 
             const artifact = readFileSync(
-                join(REPO, ".agents", "skills", "learn", "SKILL.md"),
+                join(outputRoot, ".agents", "skills", "parax-learn", "SKILL.md"),
                 "utf8",
             );
             const defaultExpr = artifact.match(
@@ -107,6 +115,7 @@ describe("Codex adapter process arguments", () => {
                 `generated default path does not resolve bin/: ${defaultExpr}`,
             ).toBe(0);
         } finally {
+            rmSync(outputRoot, {recursive: true, force: true});
             rmSync(home, {recursive: true, force: true});
         }
     }, 180_000);

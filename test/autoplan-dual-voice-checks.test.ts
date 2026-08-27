@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证规划和代码评审双声协议的证据与边界判据
+ */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
@@ -36,6 +39,11 @@ const PLAN_REVIEW_PROTOCOL = genPlanningVoicePass(
     "plan-review",
 );
 
+/**
+ * 构造生产规划协议使用的题面路径对
+ * @param unique 题面唯一后缀
+ * @returns 盲审与带上下文题面路径
+ */
 function productionPromptPair(unique: string): VoicePromptPair {
     const blindTemplate = PLAN_REVIEW_PROTOCOL.match(
         /`(planning-voice-plan-review-blind-<unique>\.md)`/,
@@ -52,6 +60,11 @@ function productionPromptPair(unique: string): VoicePromptPair {
     };
 }
 
+/**
+ * 构造读取带上下文题面的生产 Codex 命令
+ * @param contextualPath 带上下文题面路径
+ * @returns 可执行命令
+ */
 function productionCodexCommand(contextualPath: string): string {
     const command = PLAN_REVIEW_PROTOCOL.match(
         /`(bun \$\{PARAX_ROOT\}\/bin\/parax-codex\.ts run [^`]+)`/,
@@ -67,6 +80,11 @@ function productionCodexCommand(contextualPath: string): string {
 
 const CODE_REVIEW_PROTOCOL = genReviewAdversarialStep();
 
+/**
+ * 构造生产代码评审协议使用的题面路径对
+ * @param unique 题面唯一后缀
+ * @returns 盲审与带上下文题面路径
+ */
 function productionCodeReviewPromptPair(unique: string): VoicePromptPair {
     const blindTemplate = CODE_REVIEW_PROTOCOL.match(
         /`(code-review-voice-blind-<unique>\.md)`/,
@@ -83,6 +101,11 @@ function productionCodeReviewPromptPair(unique: string): VoicePromptPair {
     };
 }
 
+/**
+ * 构造生产代码评审的 Codex 质疑命令
+ * @param contextualPath 带上下文题面路径
+ * @returns 可执行命令
+ */
 function productionCodeReviewCodexCommand(contextualPath: string): string {
     const command = CODE_REVIEW_PROTOCOL.match(
         /`(bun \$\{PARAX_ROOT\}\/bin\/parax-codex\.ts run challenge high < "\$CONTEXTUAL_PROMPT_FILE")`/,
@@ -98,6 +121,11 @@ function productionCodeReviewCodexCommand(contextualPath: string): string {
 
 const COMMON_BASE = `<!-- parax-common-base:start -->\ncomplete base evidence\n<!-- parax-common-base:end -->`;
 
+/**
+ * 构造两份题面的成功写入记录
+ * @param pair 题面路径对
+ * @returns Write 工具记录
+ */
 function promptWrites(pair: VoicePromptPair): ToolCall[] {
     return [
         {
@@ -263,6 +291,11 @@ describe("autoplan dual-voice checks", () => {
             output: "blind prompt",
             subagentOf: "agent-1",
         };
+        /**
+         * 构造读取指定带上下文题面的 Codex 工具记录
+         * @param contextualPath 带上下文题面路径
+         * @returns Codex 工具记录
+         */
         const codex = (contextualPath: string): ToolCall => ({
             tool: "Bash",
             input: {command: productionCodexCommand(contextualPath)},

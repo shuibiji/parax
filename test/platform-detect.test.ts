@@ -1,6 +1,5 @@
 /**
- * @fileoverview 多宿主探测 CLI 的隔离黑盒测试。PATH 只含临时 sh/宿主夹具，HOME
- * 只含临时安装树，因而不会读取当前机器实际安装的 Claude/Codex。
+ * @fileoverview 验证多宿主探测 CLI 只读取隔离的宿主安装状态
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
@@ -34,6 +33,10 @@ interface Result {
     stderr: string;
 }
 
+/**
+ * 创建平台探测隔离夹具
+ * @returns 隔离夹具
+ */
 function fixture(): Fixture {
     const root = mkdtempSync(join(tmpdir(), "parax-platform-"));
     dirs.push(root);
@@ -45,6 +48,12 @@ function fixture(): Fixture {
     return {bin, home, root};
 }
 
+/**
+ * 安装临时宿主命令
+ * @param fx 隔离夹具
+ * @param name 宿主名称
+ * @param body Shell 脚本正文
+ */
 function fakeCli(fx: Fixture, name: "claude" | "codex", body: string): void {
     const file = join(fx.bin, name);
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
@@ -113,6 +122,32 @@ function installCodexPluginFixture(fx: Fixture): void {
     ].join("\n"));
 }
 
+/**
+ * 安装平台探测使用的 Codex 扁平 Skill 夹具
+ * @param fx 隔离夹具
+ */
+function installCodexSkillFixture(fx: Fixture): void {
+    const runtime = join(fx.home, ".codex", "parax");
+    const canonical = join(runtime, "codex-skills", "parax-plan");
+    const exposedRoot = join(fx.home, ".codex", "skills");
+    mkdirSync(canonical, {recursive: true});
+    mkdirSync(exposedRoot, {recursive: true});
+    writeFileSync(join(runtime, ".parax-owned.json"), JSON.stringify({
+        package: "parax-skills",
+        version: PACKAGE_VERSION,
+        host: "codex",
+    }) + "\n");
+    writeFileSync(join(canonical, "SKILL.md"), "---\nname: parax-plan\n---\n");
+    symlinkSync(canonical, join(exposedRoot, "parax-plan"), "dir");
+    fakeCli(fx, "codex", "printf 'codex-cli 1.0\\n'");
+}
+
+/**
+ * 运行平台探测命令
+ * @param fx 隔离夹具
+ * @param env 附加环境变量
+ * @returns 命令结果
+ */
 function run(fx: Fixture, env: Record<string, string> = {}): Result {
     const result = Bun.spawnSync([process.execPath, SCRIPT], {
         cwd: fx.root,
@@ -127,6 +162,11 @@ function run(fx: Fixture, env: Record<string, string> = {}): Result {
     };
 }
 
+/**
+ * 提取平台探测数据行
+ * @param stdout 命令输出
+ * @returns 数据行
+ */
 function dataRows(stdout: string): string[] {
     return stdout.trimEnd().split("\n").slice(2);
 }
@@ -138,7 +178,7 @@ afterAll(() => {
 });
 
 describe("parax-platform-detect", () => {
-    test("没有宿主 CLI 时只输出表头并正常退出", () => {
+    test("prints only the header when no supported host CLI is available", () => {
         const result = run(fixture());
         expect(result.exitCode).toBe(0);
         expect(result.stderr).toBe("");
@@ -179,7 +219,7 @@ describe("parax-platform-detect", () => {
         expect(row).toContain("INSTALLED");
     });
 
-    test("Codex 命令存在但无版本文本时显示 unknown 和 NOT INSTALLED", () => {
+    test("shows unknown and NOT INSTALLED when Codex emits no version text", () => {
         const fx = fixture();
         fakeCli(fx, "codex", "exit 3");
         mkdirSync(join(fx.home, ".codex", "skills"), {recursive: true});
@@ -189,34 +229,13 @@ describe("parax-platform-detect", () => {
         expect(rows).toHaveLength(1);
         expect(rows[0]).toContain("codex");
         expect(rows[0]).toContain("unknown");
-        expect(rows[0]).toContain(join(
-            fx.home,
-            ".codex",
-            "skills",
-            "parax",
-            "codex-marketplace",
-            "plugins",
-            "parax",
-            "skills",
-        ));
+        expect(rows[0]).toContain(join(fx.home, ".codex", "skills"));
         expect(rows[0]).toContain("NOT INSTALLED");
     });
 
-    test("Codex reports NOT INSTALLED when the registered plugin cache is stale", () => {
+    test("Codex reports NOT INSTALLED for the legacy marketplace plugin", () => {
         const fx = fixture();
         installCodexPluginFixture(fx);
-        writeFileSync(join(
-            fx.home,
-            ".codex",
-            "plugins",
-            "cache",
-            "parax-local",
-            "parax",
-            PACKAGE_VERSION,
-            "skills",
-            "plan",
-            "SKILL.md",
-        ), "stale\n");
 
         const rows = dataRows(run(fx).stdout);
         expect(rows).toHaveLength(1);
@@ -224,10 +243,21 @@ describe("parax-platform-detect", () => {
         expect(rows[0]).toContain("NOT INSTALLED");
     });
 
-    test("两个宿主都在 PATH 时各输出一行并按各自安装根判断", () => {
+    test("Codex recognizes the owned runtime and prefixed global Skill", () => {
+        const fx = fixture();
+        installCodexSkillFixture(fx);
+
+        const rows = dataRows(run(fx).stdout);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toContain("codex");
+        expect(rows[0]).toContain(join(fx.home, ".codex", "skills"));
+        expect(rows[0]).toContain("INSTALLED");
+    });
+
+    test("prints one independently evaluated row for each available host", () => {
         const fx = fixture();
         fakeCli(fx, "claude", "printf 'claude-5\\n'");
-        installCodexPluginFixture(fx);
+        installCodexSkillFixture(fx);
 
         const result = run(fx);
         expect(result.exitCode).toBe(0);

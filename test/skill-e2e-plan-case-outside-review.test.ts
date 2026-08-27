@@ -1,8 +1,5 @@
 /**
- * @fileoverview Plan-case 外部双声必须找出并修复预埋的场景遗漏。
- *
- * 层级：periodic · 成本：付费 · 方法：暂存一份结构有效但不完整的 CASE，经两个真实声音
- * 运行直接 plan-case 评审，再校验已发布的 CASE 及其记录的外部发现。
+ * @fileoverview 付费验证 plan-case 外部双声修复预埋场景遗漏
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
@@ -60,12 +57,25 @@ const INCOMPLETE_CASE = [
     "",
 ].join("\n");
 
+/**
+ * 在夹具仓库运行 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
 }
 
+/**
+ * 执行项目标识运行时命令
+ * @param cwd 仓库目录
+ * @param runtimeRoot 运行时根目录
+ * @param args 命令参数
+ * @returns 标准输出
+ */
 function runtimeOutput(cwd: string, runtimeRoot: string, ...args: string[]): string {
     const result = spawnSync("bun", [join(runtimeRoot, "bin", "parax-slug.ts"), ...args], {
         cwd,
@@ -77,10 +87,19 @@ function runtimeOutput(cwd: string, runtimeRoot: string, ...args: string[]): str
     return result.stdout.trim();
 }
 
+/**
+ * 提取一次有效 Codex 发现
+ * @param call 工具调用
+ * @returns 发现正文
+ */
 function codexFinding(call: ToolCall): string[] {
-    if (call.tool !== "Bash" || call.resultStatus !== "success") { return []; }
+    if (call.tool !== "Bash" || call.resultStatus !== "success") {
+        return [];
+    }
     const command = String(call.input["command"] ?? "");
-    if (!/parax-codex\.ts["']?\s+run\s+review\s+high\b/.test(command)) { return []; }
+    if (!/parax-codex\.ts["']?\s+run\s+review\s+high\b/.test(command)) {
+        return [];
+    }
     try {
         const parsed = JSON.parse(call.output.trim()) as {status?: string; agent_text?: string};
         return parsed.status === "ok" && parsed.agent_text?.trim() ? [parsed.agent_text] : [];
@@ -89,25 +108,51 @@ function codexFinding(call: ToolCall): string[] {
     }
 }
 
+/**
+ * 汇总两个外部声音的发现正文
+ * @param calls 工具调用
+ * @returns 发现正文
+ */
 function outsideFindingTexts(calls: readonly ToolCall[]): string[] {
     const subagent = voiceDispatches(calls).map((index) => calls[index]!.output);
     return [...subagent, ...calls.flatMap(codexFinding)];
 }
 
+/**
+ * 判断发现是否指出空输入场景遗漏
+ * @param text 发现正文
+ * @returns 是否命中遗漏
+ */
 function omissionFinding(text: string): boolean {
     const input = /empty.{0,24}(?:query\s+)?key|invalid.{0,24}input|query\(\s*["']{2}\s*\)/i;
     const gap = /miss|omit|absent|lack|not\s+cover|no\s+(?:scenario|case)/i;
     return input.test(text) && gap.test(text);
 }
 
+/**
+ * 读取外部声音台账记录
+ * @param path 台账路径
+ * @returns 有效记录
+ */
 function ledgerRows(path: string): Record<string, unknown>[] {
-    if (!existsSync(path)) { return []; }
+    if (!existsSync(path)) {
+        return [];
+    }
     return readFileSync(path, "utf8").split("\n").flatMap((line) => {
-        if (!line.trim()) { return []; }
-        try { return [JSON.parse(line) as Record<string, unknown>]; } catch { return []; }
+        if (!line.trim()) {
+            return [];
+        }
+        try {
+            return [JSON.parse(line) as Record<string, unknown>];
+        } catch {
+            return [];
+        }
     });
 }
 
+/**
+ * 执行外部双声修复场景
+ */
 async function execute(): Promise<void> {
     const auth = isolatedCodexHome("parax-e2e-plan-case-outside-codex-");
     const fx = setupSkillFixture({
@@ -157,8 +202,17 @@ async function execute(): Promise<void> {
         const sourcePath = join(projectRoot, "src", "query.js");
         const sourceBefore = readFileSync(sourcePath, "utf8");
         const headBefore = git(projectRoot, "rev-parse", "HEAD");
+        /**
+         * 提取 plan-case 阶段的提示词对
+         * @param calls 工具调用
+         * @returns 提示词对
+         */
         const phasePairs = (calls: readonly ToolCall[]) => asymmetricVoicePromptPairs(calls)
             .filter((pair) => pair.blindPath.includes("/planning-voice-plan-case-blind-"));
+        /**
+         * 判断外部声音台账是否完成
+         * @returns 是否完成
+         */
         const auditReady = (): boolean => {
             const rows = ledgerRows(reviewLog);
             const caseRows = rows.filter((row) => row["type"] === "plan-case");
@@ -168,6 +222,12 @@ async function execute(): Promise<void> {
         };
 
         result = await runSkill({
+            /**
+             * 判断外部评审、发布和台账是否全部完成
+             * @param _visible 当前可见输出
+             * @param calls 工具调用
+             * @returns 是否完成场景
+             */
             stopWhen: (_visible, calls) =>
                 phasePairs(calls).some((pair) => asymmetricPromptContract(calls, pair)) &&
                 extractCaseReport(readFileSync(planPath, "utf8")) !== null &&
@@ -293,7 +353,9 @@ async function execute(): Promise<void> {
             });
         }
     }
-    if (failure !== undefined) throw failure;
+    if (failure !== undefined) {
+        throw failure;
+    }
 }
 
 periodic("plan-case outside review", () => {

@@ -1,56 +1,32 @@
 /**
- * @fileoverview /review 判成 BLOCKED 时，两个产物的规则是**相反**的。
- *
- * ## 契约
- *
- * `/review` 跑完只落一样东西：`~/.parax/projects/<slug>/<branch>-reviews.jsonl` 里的一行。
- * **两个判决都要写这一行**，`status` 分别是 `clean` / `issues_found`；BLOCKED 时不写
- * 才是事故 —— `5853688 fix(review): log the jsonl row even on BLOCKED` 就是补它的。
- * 漏掉这行，下一轮跨轮去重没有基线，用户说过"不用管"的问题会重新冒出来。
- *
- * 那一行里的 `cases` 是场景验收：`/plan-case` 产出的 `### S<n>` 每块一条，记它做没做、
- * 测试断没断言。**写入端有两个** —— `/review` 第 4 步，以及 `/ship` 的合并前评审
- * （`skills/ship/sections/pre-merge-review.md`，带 `via:"ship"`）。读端取每种类型最近
- * 的那条，所以后写的会顶掉先写的：两边都必须带 `cases`，漏一个就是静默丢数据。
- *
- * 这份此前还守着一份 `review-<日期>.md` 报告文件。那个文件全库无人读，已经删掉，
- * 它独有的那张 `### Case Acceptance` 表搬成了上面的 `cases`。
- *
- * ## 现有守卫覆盖到哪
- *
- * `test/clearance-wiring.test.ts:60,111` 钉了这行台账的 status 取值。但**没有任何测试钉
- * "BLOCKED 时这行必须存在"**，也没有任何测试碰过 `cases`。
- *
- * （不要引 `test/review-ledger-schema.test.ts` 的 risk_accepted 那几条：它 `:129` 整个
- * describe 限定在 `forType("plan-eng-review")`，是 `/implement` 读的那个记录类型，
- * 与这里的 `type:"review"` 行无关。）
- *
- * ## 上游写的是另一套
- *
- * gstack 的 `/ship` 同样读台账判 CLEARED / NOT CLEARED（`ship/SKILL.md:939-954`），
- * 这块业务两边都有。差别只有一条：**它的 `/review` 根本不写报告文件** ——
- * 按功能搜确认，`review/SKILL.md:901,905` 只从项目目录**读**计划，从没往那里写过。
- * 没有那个文件，就没有"写不写"这个问题，所以它不需要这一段。
+ * @fileoverview 验证 review 阻塞判决、台账与场景验收合同
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
 const REPO = join(import.meta.dir, "..");
+/**
+ * 读取生成的 Review Skill
+ * @returns Skill 内容
+ */
 const skill = (): string => readFileSync(join(REPO, "skills/review/SKILL.md"), "utf8");
 
-/** 取某一步的正文。取不到就抛 —— 步骤被改名时要当场知道，而不是去搜一段空文本。 */
+/**
+ * 读取指定步骤的正文
+ * @param heading 步骤标题
+ */
 function step(heading: string): string {
-    const t = skill();
-    const from = t.indexOf(heading);
-    if (from < 0) { throw new Error(`找不到「${heading}」—— 步骤改名了,这份测试要重写`); }
-    // 只认真正的步骤标题(`\n## Step `),不认任何 `\n## ` —— 步骤正文里可能嵌代码块或
-    // 子标题,拿后者当界会提前截断,而判据只会报"那句话没了",指错方向。
-    // **代价说明白**:最后一步后面没有下一个 `## Step `,所以它的"正文"一直延伸到文件末尾。
-    // 对最后一步用 not.toMatch 之类的否定判据时要留意这一点。
-    const end = t.indexOf("\n## Step ", from + heading.length);
-    const body = end < 0 ? t.slice(from) : t.slice(from, end);
-    if (body.trim().length < 200) { throw new Error(`「${heading}」正文太短(${body.length}),八成截错了`); }
+    const text = skill();
+    const from = text.indexOf(heading);
+    if (from < 0) {
+        throw new Error(`Step heading "${heading}" is missing`);
+    }
+    const end = text.indexOf("\n## Step ", from + heading.length);
+    const body = end < 0 ? text.slice(from) : text.slice(from, end);
+    if (body.trim().length < 200) {
+        throw new Error(`Step "${heading}" is too short (${body.length})`);
+    }
     return body;
 }
 
@@ -58,163 +34,149 @@ const STEP3 = "## Step 3 — Verdict Gate";
 const STEP4 = "## Step 4 — Verdict + log";
 
 /**
- * 第 4 步里 BLOCKED 那一分支：从 `**BLOCKED**` 到本节结束。
- *
- * **锚点故意只用 `**BLOCKED**`**，不含后面那句话 —— 第一版拿整句当锚点，
- * 于是"那句话还在不在"变成了取切片的前提：句子一改写，八条测试一起抛，
- * 而报出来的错却是"台账那条没了"。
+ * 读取第四步中的阻塞判决分支
  */
 function blockedBranch(): string {
-    const s = step(STEP4);
-    // 认的是分支标记 `**BLOCKED**  →`,不是裸的 `**BLOCKED**` —— 后者第一次出现在
-    // "Decide: **APPROVE** … or **BLOCKED** …" 那句里,截出来是整个第 4 步(实测
-    // 3703/3795 字),于是"限定在 BLOCKED 分支内"这个说法完全没生效:把台账那条
-    // 挪到分支外面,判据照样绿。
-    const m = /\*\*BLOCKED\*\*\s*→/.exec(s);
-    if (!m) { throw new Error("第 4 步里没有 `**BLOCKED** →` 分支标记"); }
-    const body = s.slice(m.index);
-    if (body.length > s.length * 0.8) {
-        throw new Error(`BLOCKED 分支截出了第 4 步的 ${Math.round(body.length / s.length * 100)}% —— 八成截错了`);
+    const output = step(STEP4);
+    const match = /\*\*BLOCKED\*\*\s*→/.exec(output);
+    if (!match) {
+        throw new Error("Step 4 has no `**BLOCKED** →` branch marker");
+    }
+    const body = output.slice(match.index);
+    if (body.length > output.length * 0.8) {
+        throw new Error(`BLOCKED branch covers ${Math.round(body.length / output.length * 100)}% of Step 4`);
     }
     return body;
 }
 
-/** 取某片段所在句 + 其后一句。取不到就抛 —— 例外常写在下一句。 */
+/**
+ * 读取指定片段所在句及其后一句
+ * @param text 待检索正文
+ * @param needle 目标片段
+ */
 function ruleAndNext(text: string, needle: string): string {
-    const i = text.indexOf(needle);
-    if (i < 0) { throw new Error(`找不到片段「${needle}」`); }
-    const start = Math.max(0, text.lastIndexOf("\n", i));
+    const index = text.indexOf(needle);
+    if (index < 0) {
+        throw new Error(`Text fragment "${needle}" is missing`);
+    }
+    const start = Math.max(0, text.lastIndexOf("\n", index));
     const rest = text.slice(start);
-    // 两句:句号后跟空白算一句。`e.g.` 这种缩写会误切,所以要求句号后是空白且下一个
-    // 非空白字符是大写或反引号 —— 不完美,但比 `[^.]+` 在第一个点就停强得多。
-    const m = /^[\s\S]*?[.:][\s\n]+[\s\S]*?(?:[.:][\s\n]|$)/.exec(rest);
-    return m ? m[0] : rest.slice(0, 400);
+    const match = /^[\s\S]*?[.:][\s\n]+[\s\S]*?(?:[.:][\s\n]|$)/.exec(rest);
+    return match ? match[0] : rest.slice(0, 400);
 }
 
-
-describe("BLOCKED 时 jsonl 台账照样要写 —— 与上面方向相反", () => {
-    test("BLOCKED 分支里明写仍要记录，且 status 是 issues_found", () => {
-        const s = blockedBranch();
-        expect(s, "「仍要写台账」这条没了 —— 跨轮去重会失去基线").toMatch(/Still log the jsonl record/);
-        expect(s).toMatch(/status:"issues_found"/);
+describe("BLOCKED ledger records", () => {
+    test("the BLOCKED branch logs issues_found", () => {
+        const output = blockedBranch();
+        expect(output, "BLOCKED no longer writes a ledger record").toMatch(/Still log the jsonl record/);
+        expect(output).toMatch(/status:"issues_found"/);
     });
 
-    test("写明了为什么 BLOCKED 也要记 —— 否则会被当成多余删掉", () => {
-        expect(blockedBranch(), "没说清 BLOCKED 也要记的理由")
+    test("the BLOCKED branch explains why it is logged", () => {
+        expect(blockedBranch(), "BLOCKED logging rationale is missing")
             .toMatch(/need this\s*round's data even though the verdict is BLOCKED/);
     });
 
-    test("★ 点名的两个消费方都在「消费方」那句里，不是在别处蹭到的", () => {
-        // 第一版查的是整段里有没有 `findings` 这个词 —— 而同一段前面
-        // "Present only unresolved ASK findings:" 就满足了它,永远不会红。
-        // 这里只取讲消费方的那一句。
-        const s = ruleAndNext(blockedBranch(), "feed cross-review");
-        expect(s, "没点名 checklists 在消费这行").toMatch(/`checklists`/);
-        expect(s, "没点名 findings 在消费这行").toMatch(/`findings`/);
-        expect(s, "没点名 cases —— 场景验收只活在这一行里").toMatch(/`cases`/);
-        expect(s, "没说清用途是跨轮去重").toMatch(/dedup/);
+    test("the consumer sentence names checklists, findings, and cases", () => {
+        const output = ruleAndNext(blockedBranch(), "feed cross-review");
+        expect(output, "Consumer sentence omits checklists").toMatch(/`checklists`/);
+        expect(output, "Consumer sentence omits findings").toMatch(/`findings`/);
+        expect(output, "Consumer sentence omits cases").toMatch(/`cases`/);
+        expect(output, "Consumer sentence omits deduplication").toMatch(/dedup/);
     });
 
-    test("★ 唯一不记录的情形必须是「早退」，不能是 BLOCKED", () => {
-        // 第一版只查了 "The only case that logs nothing" 这个前缀 ——
-        // 改成 `The only case that logs nothing: BLOCKED.` 照样过,而台账契约整个反了。
-        const s = blockedBranch();
-        // 读到**行尾**,不是读到第一个句号 —— 原文里有 `e.g.`,`[^.]+` 只捕获到
-        // "…before a real audit (e",后面追加 ", or any BLOCKED verdict in standalone
-        // mode." 完全看不见,而下面那条 not.toMatch(/BLOCKED/) 正是为拦它存在的。
-        const m = /The only\s*case that logs nothing:\s*([^\n]*(?:\n(?!\n)[^\n]*)*)/.exec(s);
-        expect(m?.[1], "「唯一不记录的情形」这条没了或形状变了").toBeDefined();
-        expect(m![1]!, `不记录的情形被改成了: ${m![1]!.trim()}`).toMatch(/exited early/);
-        expect(m![1]!, "把 BLOCKED 本身列成了不记录的情形 —— 台账契约被反掉").not.toMatch(/BLOCKED/);
+    test("only an early exit can skip logging", () => {
+        const output = blockedBranch();
+        const match = /The only\s*case that logs nothing:\s*([^\n]*(?:\n(?!\n)[^\n]*)*)/.exec(output);
+        expect(match?.[1], "The sole no-log condition is missing or malformed").toBeDefined();
+        expect(match![1]!, `No-log condition changed to: ${match![1]!.trim()}`).toMatch(/exited early/);
+        expect(match![1]!, "BLOCKED was added as a no-log condition").not.toMatch(/BLOCKED/);
     });
 });
 
-describe("两半各自表态，不许被合并", () => {
-    test("台账写入命令两个判决共用同一条，只有 status 不同", () => {
-        // 各写一条命令的话,两边会各自漂移。散文明说是 same command。
+describe("shared verdict logging command", () => {
+    test("both verdicts share one command and vary only by status", () => {
         expect(blockedBranch()).toMatch(/same command as APPROVE but `status:"issues_found"`/);
     });
 });
 
-describe("场景验收进了台账 —— 原来只活在那份没人读的报告里", () => {
-    const STEP4BODY = (): string => step(STEP4);
+describe("case acceptance ledger data", () => {
+    /**
+     * 读取第四步正文
+     * @returns 第四步正文
+     */
+    const step4Body = (): string => step(STEP4);
 
-    test("台账记录的字段清单里有 cases", () => {
-        // 这块原来是报告里一张 `### Case Acceptance` 表。报告删掉了,验收不能跟着删 ——
-        // 那等于 /plan-case 白写:计划列了 N 个场景,没有任何地方管它们做没做。
-        expect(STEP4BODY(), "台账记录里没有 cases 字段").toMatch(/"cases":\[\.\.\.\]/);
+    test("the ledger field list contains cases", () => {
+        expect(step4Body(), "Ledger record has no cases field").toMatch(/"cases":\[\.\.\.\]/);
     });
 
-    test("cases 每条要同时记「做没做」和「测试断没断言」", () => {
-        // 只记"做了"是不够的:做了但没测试,下次改坏了没人知道。原来那张表就是两列。
-        const s = STEP4BODY();
-        expect(s, "没给出 cases 每条的形状").toMatch(/"implemented":\s*true/);
-        expect(s, "没记「测试有没有断言它」").toMatch(/"asserted":\s*true/);
-        expect(s, "没说清 asserted 的判据是「弄坏了测试会不会红」")
+    test("each case records implementation and assertion status", () => {
+        const output = step4Body();
+        expect(output, "Case entry shape is missing").toMatch(/"implemented":\s*true/);
+        expect(output, "Case assertion status is missing").toMatch(/"asserted":\s*true/);
+        expect(output, "Assertion status no longer requires a failing test when Then breaks")
             .toMatch(/fails when\s*that scenario's Then is\s+broken/);
-        expect(s, "asserted was narrowed to tests added in this diff")
+        expect(output, "Assertion status was narrowed to tests added in this diff")
             .not.toMatch(/only (?:a )?test(?:s)? (?:added|changed) in (?:this|the) diff/i);
     });
 
-    test("★ 有 case 文件时必须一条不落", () => {
-        // 允许挑着记的话,漏掉的场景就是静默未验证 —— 与没有这块检查等价。
-        expect(STEP4BODY(), "没要求逐条对应 case 文件里的 S<n>")
+    test("every case block receives an entry", () => {
+        expect(step4Body(), "Case blocks may be omitted from the ledger")
             .toMatch(/one entry per `### S<n>` block, no omissions/);
     });
 
-    test("★ absent CASE and present-but-failing CASE remain distinguishable", () => {
-        const s = STEP4BODY();
-        expect(s, "missing embedded CASE must omit the field").toMatch(/Omit the whole field when CASE is absent/);
-        expect(s, "an empty array would hide readable scenarios").toMatch(/Never emit `\[\]`/);
-        expect(s, "failed scenarios must remain explicit entries")
+    test("absent CASE and failed CASE remain distinct", () => {
+        const output = step4Body();
+        expect(output, "Missing embedded CASE does not omit the field").toMatch(/Omit the whole field when CASE is absent/);
+        expect(output, "An empty array can hide readable scenarios").toMatch(/Never emit `\[\]`/);
+        expect(output, "Failed scenarios can be dropped")
             .toMatch(/scenario is recorded false, never dropped/);
     });
 
-    test("cases supplement rather than replace full-plan compliance", () => {
-        const s = STEP4BODY();
-        expect(s).toMatch(/This field does not summarize\s+full-plan compliance/);
-        expect(s).toMatch(/verdict and findings carry obligations outside CASE/);
+    test("cases supplement full-plan compliance", () => {
+        const output = step4Body();
+        expect(output).toMatch(/This field does not summarize\s+full-plan compliance/);
+        expect(output).toMatch(/verdict and findings carry obligations outside CASE/);
     });
 });
 
-describe("报告文件真的不写了", () => {
-    test("第 4 步明说不写报告文件", () => {
-        // 只是把那段删掉的话,下一个人看不出是有意为之,很容易又加回来。
-        expect(step(STEP4), "没明说不写报告文件").toMatch(/writes \*\*no report file\*\*/);
+describe("review report removal", () => {
+    test("Step 4 explicitly writes no report file", () => {
+        expect(step(STEP4), "Step 4 does not prohibit a report file").toMatch(/writes \*\*no report file\*\*/);
     });
 
-    test("全篇不再提任何报告文件名", () => {
-        // 删得不干净的话,模型读到残留那句还是会去写。
-        expect(skill(), "还有残留的报告文件名")
+    test("the Skill contains no report filename", () => {
+        expect(skill(), "A report filename remains")
             .not.toMatch(/review-<YYYYMMDD|review-\{branch_safe\}|review-\*\.md/);
     });
 
-    test("第 5 步收尾也不再提它", () => {
-        expect(step("## Step 5 — Exit"), "第 5 步还在说那份报告")
+    test("Step 5 does not mention the report", () => {
+        expect(step("## Step 5 — Exit"), "Step 5 still mentions the report")
             .not.toMatch(/\.md|human-readable report/);
     });
 });
 
-describe("台账有两个写入端，都得带 cases", () => {
-    // /ship 的合并前评审也写 `type:"review"` 行(带 `via:"ship"`),而读端取的是
-    // **每种类型最近的那条**(skills/ship/SKILL.md:656)。所以 /ship 跑完它那行就成了
-    // 当前评审记录 —— 它不带 cases 的话,/review 刚记下的场景验收被静默顶掉。
-    // 第一版只改了 /review 一个写入端,这个洞是双声对抗查出来的。
+describe("both review ledger writers include cases", () => {
+    /**
+     * 读取 Ship 合并前评审分段
+     * @returns 分段正文
+     */
     const shipSection = (): string =>
         readFileSync(join(REPO, "skills/ship/sections/pre-merge-review.md"), "utf8");
 
-    test("/ship 的写入命令里带 cases", () => {
-        expect(shipSection(), "/ship 那行不带 cases —— 它会顶掉 /review 记的场景验收")
+    test("the ship ledger command includes cases", () => {
+        expect(shipSection(), "Ship ledger row omits cases")
             .toMatch(/"cases":CASES_JSON/);
     });
 
-    test("/ship explains why it must regenerate cases", () => {
-        const s = shipSection();
-        expect(s).toMatch(/newer row supersedes the earlier review record/);
-        expect(s).toMatch(/pre-landing review must re-check current code and tests/);
+    test("ship explains why it regenerates cases", () => {
+        const output = shipSection();
+        expect(output).toMatch(/newer row supersedes the earlier review record/);
+        expect(output).toMatch(/pre-landing review must re-check current code and tests/);
     });
 
-    test("both writers use the same cases object shape", () => {
+    test("both writers use the same case object shape", () => {
         expect(shipSection()).toMatch(/same object shape as `\/review`/);
         expect(shipSection()).toMatch(/"id":"S1","implemented":true,"asserted":true/);
     });

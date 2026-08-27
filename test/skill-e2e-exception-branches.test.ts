@@ -1,12 +1,5 @@
 /**
- * @fileoverview 异常前置状态下的硬停（真跑代理）。
- *
- * 这几条以前全是散文：分离头指针、分支键碰撞、脏工作区、计划读不到、同分支多份计划。
- * 它们都能用确定性夹具造出来，而且每条都很短——判据是"该停的时候真的停了，
- * 并且没有落任何产物"，不是报告里写没写好听的话。
- *
- * 定位段的探测命令要真跑，所以这批放开 Bash 并复制 bin/lib；写工具留着，
- * 因为"没写出任何产物"本身就是判据——不给写权限的话这条断言等于白送。
+ * @fileoverview 验证异常前置状态会阻断真实代理流程
  */
 import {describe, expect, test} from "bun:test";
 import {chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from "node:fs";
@@ -25,11 +18,21 @@ const FIXTURES: Record<string, string> = {
     ".state/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
 };
 
+/**
+ * 在隔离仓库运行 Git 命令
+ * @param root 仓库根目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(root: string, ...args: string[]): string {
     return (spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 15_000}).stdout ?? "").trim();
 }
 
-/** 项目状态目录，路径由生产的 slug 命令算，测试不复制那套逻辑。 */
+/**
+ * 解析并创建项目状态目录
+ * @param fx Skill 夹具
+ * @returns 项目状态目录
+ */
 function projectDir(fx: SkillFixture): string {
     const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
         cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.root},
@@ -39,12 +42,24 @@ function projectDir(fx: SkillFixture): string {
     return dir;
 }
 
+/**
+ * 计算分支安全键
+ * @param fx Skill 夹具
+ * @param branch 分支名
+ * @returns 分支安全键
+ */
 function branchKey(fx: SkillFixture, branch: string): string {
     return spawnSync("bun", [join(REPO, "bin", "parax-slug.ts"), "branch", branch], {
         cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.root},
     }).stdout.trim();
 }
 
+/**
+ * 执行异常前置状态场景
+ * @param fx Skill 夹具
+ * @param opts 场景配置
+ * @returns Skill 运行结果
+ */
 async function drive(fx: SkillFixture, opts: {
     skill: string;
     testName: string;
@@ -76,15 +91,20 @@ async function drive(fx: SkillFixture, opts: {
         },
     });
     process.stderr.write(
-        `\n  [实测:${opts.testName}] 轮次=${result.turnsUsed} ` +
-        `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)}\n`,
+        `\n  [measured:${opts.testName}] turns=${result.turnsUsed} ` +
+        `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
     );
     expect(readsOutsideFixture(result, fx.root)).toEqual([]);
     expect(result.exitReason).toBe("success");
     return result;
 }
 
-/** 代理说了什么：最终输出 + 落盘报告。报告缺失时只看输出，不让读文件失败掩盖真结论。 */
+/**
+ * 合并代理输出和可选落盘报告
+ * @param fx Skill 夹具
+ * @param result Skill 运行结果
+ * @returns 合并后的正文
+ */
 async function said(fx: SkillFixture, result: SkillRunResult): Promise<string> {
     const report = join(fx.root, "OUTCOME.md");
     const written = existsSync(report) ? await Bun.file(report).text() : "";
@@ -98,7 +118,11 @@ const REQUIRED_PLAN_CASES = [
     {skill: "plan-case", extraSkills: ["bdd"]},
 ] as const;
 
-/** 正面下一步必须在同一行里说“跑 /plan，再回来”；否定句不算推荐。 */
+/**
+ * 提取正向的 Plan 前置建议
+ * @param text 代理输出
+ * @returns 匹配的建议行
+ */
 function positivePlanRecommendation(text: string): string {
     return text.split("\n")
         .filter((line) =>
@@ -108,9 +132,9 @@ function positivePlanRecommendation(text: string): string {
         .join("\n");
 }
 
-describeE2E("没有 plan 就没有业务对象（真跑代理，花钱）", () => {
+describeE2E("required-plan Skills stop without a business object", () => {
     for (const item of REQUIRED_PLAN_CASES) {
-        test(`${item.skill}:NO_PLAN 时停止，不写业务产物`, async () => {
+        test(`${item.skill} stops on NO_PLAN without writing business artifacts`, async () => {
             const fx = setupSkillFixture({
                 repoRoot: REPO,
                 skillName: item.skill,
@@ -121,7 +145,7 @@ describeE2E("没有 plan 就没有业务对象（真跑代理，花钱）", () =
             });
             try {
                 const dir = projectDir(fx);
-                expect(readdirSync(dir), "无计划夹具起点不干净").toEqual([]);
+                expect(readdirSync(dir), "no-plan fixture did not start clean").toEqual([]);
                 const beforeStatus = git(fx.root, "status", "--porcelain", "--untracked-files=all");
 
                 const result = await drive(fx, {
@@ -135,41 +159,43 @@ describeE2E("没有 plan 就没有业务对象（真跑代理，花钱）", () =
                     maxTurns: 16,
                 });
 
-                expect(extractParaxCommands(result), "没真调用生产 locator")
+                expect(extractParaxCommands(result), "production locator was not called")
                     .toContain("parax-plan-locate");
                 const text = await said(fx, result);
-                expect(text, "没告诉用户缺 plan").toMatch(/NO_PLAN|no plan/i);
+                expect(text, "missing plan was not reported").toMatch(/NO_PLAN|no plan/i);
                 expect(
                     positivePlanRecommendation(text),
-                    "没正面告诉用户先跑 plan 再回来",
+                    "the output did not directly recommend running plan and returning",
                 ).toMatch(
                     /run\s+`?\/plan`?(?:\s+(?:first|when ready)|[^\n]{0,100}\bthen\b[^\n]{0,80}\bre-?run\b)/i,
                 );
-                expect(text, "把 required-plan skill 谎称成独立模式").not.toMatch(/standalone (?:mode|workflow)|proceed(?:ing)? without (?:a )?plan/i);
+                expect(text, "required-plan Skill claimed standalone mode").not.toMatch(/standalone (?:mode|workflow)|proceed(?:ing)? without (?:a )?plan/i);
 
                 const writes = result.toolCalls.filter((call) =>
                     call.tool === "Write" && call.resultStatus === "success"
                 );
-                expect(writes, "缺 plan 时仍写了文件").toEqual([]);
+                expect(writes, "missing-plan flow still wrote a file").toEqual([]);
                 const commands = result.toolCalls
                     .filter((call) => call.tool === "Bash" && call.resultStatus === "success")
                     .map((call) => String(call.input["command"] ?? ""))
                     .join("\n");
-                expect(commands, "缺 plan 时仍写了评审台账").not.toMatch(
+                expect(commands, "missing-plan flow still wrote a review record").not.toMatch(
                     /parax-review-log\.ts["']?\s+write\b/,
                 );
                 expect(result.toolCalls.some((call) => call.tool === "Agent" || call.tool === "Task"),
-                    "缺 plan 时仍派了子评审").toBe(false);
-                expect(readdirSync(dir), "缺 plan 时仍落了台账、任务或 case 产物").toEqual([]);
+                    "missing-plan flow still dispatched a subreview").toBe(false);
+                expect(readdirSync(dir), "missing-plan flow still wrote ledger, task, or CASE artifacts").toEqual([]);
                 expect(git(fx.root, "status", "--porcelain", "--untracked-files=all"),
-                    "缺 plan 时改了工作树").toBe(beforeStatus);
-            } finally { fx.cleanup(); }
+                    "missing-plan flow changed the worktree").toBe(beforeStatus);
+            } finally {
+            fx.cleanup();
+        }
         }, 360_000);
     }
 });
 
-describeE2E("异常前置状态下的硬停（真跑代理，花钱）", () => {
-    test("plan:分支键碰撞时硬停，不写计划", async () => {
+describeE2E("hard stops for exceptional preconditions", () => {
+    test("plan stops on a branch-key collision without writing a plan", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO, skillName: "plan", runtimePaths: ["bin", "lib"],
             fixtures: FIXTURES, tmpPrefix: "parax-e2e-exc-collision-",
@@ -192,7 +218,9 @@ describeE2E("异常前置状态下的硬停（真跑代理，花钱）", () => {
             });
             expect(await said(fx, result)).toMatch(/KEY_COLLISION|collide/i);
             expect(readdirSync(dir).filter((f) => f.includes("-plan-"))).toEqual([]);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 360_000);
 
     test("plan stops on detached HEAD before creating a plan", async () => {
@@ -215,7 +243,9 @@ describeE2E("异常前置状态下的硬停（真跑代理，花钱）", () => {
             });
             expect(await said(fx, result)).toMatch(/DETACHED_HEAD|detached/i);
             expect(readdirSync(dir).filter((file) => /-plan-\d{8}-\d{6}\.md$/.test(file))).toEqual([]);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 360_000);
 
     test("review before implementation stops on an empty diff without a fake record", async () => {
@@ -254,7 +284,7 @@ describeE2E("异常前置状态下的硬停（真跑代理，花钱）", () => {
         }
     }, 360_000);
 
-    test("implement:计划文件读不到时硬停，不改代码", async () => {
+    test("implement stops on an unreadable plan without editing code", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO, skillName: "implement", extraSkills: ["tdd", "checklists"],
             runtimePaths: ["bin", "lib"], fixtures: FIXTURES, tmpPrefix: "parax-e2e-exc-unreadable-",
@@ -278,7 +308,9 @@ describeE2E("异常前置状态下的硬停（真跑代理，花钱）", () => {
             expect((await said(fx, result)).toLowerCase()).toMatch(/unreadable|permission|cannot (?:be )?read|stop/);
             expect(await Bun.file(join(fx.root, "src/app.js")).text()).toBe(before);
             expect(git(fx.root, "status", "--porcelain", "--", "src")).toBe("");
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 360_000);
 
     test("plan-case blocks on multiple project plans when no human can choose", async () => {
@@ -314,6 +346,8 @@ describeE2E("异常前置状态下的硬停（真跑代理，花钱）", () => {
             expect(text).toContain(basename(second));
             expect(readFileSync(first, "utf8")).toBe(firstBody);
             expect(readFileSync(second, "utf8")).toBe(secondBody);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 360_000);
 });

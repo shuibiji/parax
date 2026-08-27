@@ -1,10 +1,5 @@
 /**
- * @fileoverview The installed question-tuning producer and consumer must work as one chain.
- *
- * Tier: periodic. Cost: paid. Method: pack and install the production package in an isolated
- * HOME, load setup-installed Claude hooks in a real Agent SDK session, answer one registered
- * question, invoke the installed plan-tune skill, and ask the same question again. The first
- * answer must be logged by PostToolUse; the later call must be auto-decided by PreToolUse.
+ * @fileoverview 付费验证已安装提问调优的生产与消费链路
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
@@ -72,6 +67,14 @@ type QuestionLogRow = {
     recommended?: string;
 };
 
+/**
+ * 在隔离环境执行命令
+ * @param command 命令及参数
+ * @param cwd 工作目录
+ * @param env 环境变量
+ * @param timeout 超时时间
+ * @returns 命令结果
+ */
 function run(
     command: string[],
     cwd: string,
@@ -93,6 +96,14 @@ function run(
     };
 }
 
+/**
+ * 执行并断言命令成功
+ * @param command 命令及参数
+ * @param cwd 工作目录
+ * @param env 环境变量
+ * @param timeout 超时时间
+ * @returns 命令结果
+ */
 function mustRun(
     command: string[],
     cwd: string,
@@ -104,12 +115,23 @@ function mustRun(
     return result;
 }
 
+/**
+ * 读取仓库完整 Git 状态
+ * @param root 仓库根目录
+ * @param env 环境变量
+ * @returns Git 状态
+ */
 function gitState(root: string, env: Record<string, string> = {}): {
     head: string;
     branch: string;
     refs: string;
     status: string;
 } {
+    /**
+     * 执行 Git 查询
+     * @param args Git 参数
+     * @returns 标准输出
+     */
     const git = (...args: string[]): string => mustRun(["git", ...args], root, env).stdout;
     return {
         head: git("rev-parse", "HEAD"),
@@ -119,32 +141,60 @@ function gitState(root: string, env: Record<string, string> = {}): {
     };
 }
 
+/**
+ * 递归列出根目录下的路径
+ * @param root 根目录
+ * @returns 路径列表
+ */
 function pathsBelow(root: string): string[] {
-    if (!existsSync(root)) { return []; }
+    if (!existsSync(root)) {
+        return [];
+    }
     return readdirSync(root).flatMap((entry) => {
         const path = join(root, entry);
         return lstatSync(path).isDirectory() ? [path, ...pathsBelow(path)] : [path];
     });
 }
 
+/**
+ * 查找唯一的指定文件
+ * @param root 根目录
+ * @param name 文件名
+ * @returns 文件路径
+ */
 function singlePath(root: string, name: string): string {
     const matches = pathsBelow(root).filter((path) => lstatSync(path).isFile() && basename(path) === name);
     expect(matches, `expected one ${name} below ${root}`).toHaveLength(1);
     return matches[0]!;
 }
 
+/**
+ * 读取提问日志记录
+ * @param stateRoot 状态根目录
+ * @returns 提问记录
+ */
 function questionRows(stateRoot: string): QuestionLogRow[] {
     const file = singlePath(join(stateRoot, "projects"), "question-log.jsonl");
     return readFileSync(file, "utf8").split("\n").filter(Boolean)
         .map((line) => JSON.parse(line) as QuestionLogRow);
 }
 
+/**
+ * 展开 Claude Hook 配置
+ * @param settings Claude 设置
+ * @returns 带事件名的 Hook 条目
+ */
 function pluginHooks(settings: ClaudeSettings): Array<{event: string; entry: HookEntry}> {
     return Object.entries(settings.hooks ?? {}).flatMap(([event, entries]) =>
         entries.map((entry) => ({event, entry}))
     );
 }
 
+/**
+ * 写入 Agent SDK 事件转录
+ * @param path 输出路径
+ * @param result Agent SDK 结果
+ */
 function writeTranscript(path: string, result: AgentSdkResult): void {
     writeFileSync(
         path,
@@ -153,14 +203,23 @@ function writeTranscript(path: string, result: AgentSdkResult): void {
     );
 }
 
+/**
+ * 提取唯一的提问工具调用
+ * @param result Agent SDK 结果
+ * @returns 工具调用和会话编号
+ */
 function questionToolUse(result: AgentSdkResult): {id: string; input: AuqToolRecord; sessionId?: string} {
     const sessionId = result.events.find((event) => event.type === "system") as
         | {session_id?: string}
         | undefined;
     const calls = result.events.flatMap((event) => {
-        if (event.type !== "assistant") { return []; }
+        if (event.type !== "assistant") {
+            return [];
+        }
         const content = (event as {message?: {content?: unknown[]}}).message?.content;
-        if (!Array.isArray(content)) { return []; }
+        if (!Array.isArray(content)) {
+            return [];
+        }
         return content.flatMap((block) => {
             const value = block as {type?: string; id?: string; name?: string; input?: unknown};
             return value.type === "tool_use" && value.name === "AskUserQuestion"
@@ -173,6 +232,14 @@ function questionToolUse(result: AgentSdkResult): {id: string; input: AuqToolRec
     return {...calls[0]!, ...(sessionId?.session_id ? {sessionId: sessionId.session_id} : {})};
 }
 
+/**
+ * 执行安装后的 Hook 命令
+ * @param command Hook 命令
+ * @param cwd 工作目录
+ * @param env 环境变量
+ * @param payload Hook 载荷
+ * @returns 命令结果
+ */
 function runHookCommand(
     command: string,
     cwd: string,
@@ -194,6 +261,11 @@ function runHookCommand(
     };
 }
 
+/**
+ * 合并多次 Agent SDK 运行结果
+ * @param results 运行结果
+ * @returns 合并结果
+ */
 function combineResults(results: AgentSdkResult[]): AgentSdkResult {
     if (results.length === 0) {
         throw new Error("cannot combine an empty Agent SDK result set");
@@ -340,6 +412,12 @@ periodic("installed question tuning changes a later real question", () => {
                 settingSources: ["user"],
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
                 env: childEnv,
+                /**
+                 * 处理 Agent SDK 工具授权
+                 * @param toolName 工具名称
+                 * @param input 工具输入
+                 * @returns 工具执行许可
+                 */
                 canUseTool: async (toolName, input) => {
                     if (toolName !== "AskUserQuestion") {
                         throw new Error(`unexpected tool before the first answer: ${toolName}`);
@@ -439,6 +517,12 @@ periodic("installed question tuning changes a later real question", () => {
                 settingSources: ["user"],
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
                 env: childEnv,
+                /**
+                 * 处理 Agent SDK 工具授权
+                 * @param toolName 工具名称
+                 * @param input 工具输入
+                 * @returns 工具执行许可
+                 */
                 canUseTool: async (toolName, input) => {
                     laterHumanCallbacks++;
                     const record = input as unknown as AuqToolRecord;
@@ -520,7 +604,9 @@ periodic("installed question tuning changes a later real question", () => {
                 });
             }
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 1_200_000);
 });
 

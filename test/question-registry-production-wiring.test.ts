@@ -1,8 +1,5 @@
 /**
- * @fileoverview Stable question ids are wired into the skill decisions that emit them.
- *
- * Tier: gate. Cost: free. Method: derive the expected ids from the production registry,
- * then inspect each registered skill's source templates and generated Claude product.
+ * @fileoverview 验证问题注册表编号与生成 Skill 产物保持一致
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
@@ -15,6 +12,12 @@ const MARKER = /<parax-qid:([a-z0-9-]{1,64})>/g;
 
 type SkillProduct = "source" | "generated";
 
+/**
+ * 列出指定 Skill 产物的源文件
+ * @param skill Skill 名称
+ * @param product 产物类型
+ * @returns 文件路径列表
+ */
 function skillFiles(skill: string, product: SkillProduct): string[] {
     const dir = join(ROOT, "skills", skill);
     const source = product === "source";
@@ -31,6 +34,10 @@ function skillFiles(skill: string, product: SkillProduct): string[] {
     return files;
 }
 
+/**
+ * 列出包含源模板的生产 Skill
+ * @returns Skill 名称列表
+ */
 function productionSkills(): string[] {
     return readdirSync(join(ROOT, "skills"), {withFileTypes: true})
         .filter((entry) => entry.isDirectory())
@@ -39,6 +46,11 @@ function productionSkills(): string[] {
         .sort();
 }
 
+/**
+ * 提取文件中的问题编号标记
+ * @param files 文件路径列表
+ * @returns 问题编号列表
+ */
 function markers(files: readonly string[]): string[] {
     return files.flatMap((file) =>
         [...readFileSync(file, "utf8").matchAll(MARKER)].map((match) => match[1]!),

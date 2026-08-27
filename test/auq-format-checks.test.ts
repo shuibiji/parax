@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 AskUserQuestion 决策简报的格式评分规则
+ */
 import {describe, expect, test} from "bun:test";
 import {genAskUserFormat} from "../scripts/resolvers/preamble/gen-ask-user-format.ts";
 import {

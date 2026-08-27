@@ -1,8 +1,5 @@
 /**
- * @fileoverview Production decisions and their behavioral evidence form one exact set.
- *
- * Tier: gate. Cost: free. Method: discover decisions from production taxonomies and
- * rendered skill products, then require one covered or explicitly missing record each.
+ * @fileoverview 验证生产决策与行为证据的一一对应关系
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
@@ -17,6 +14,7 @@ import {
     extractDecisionMarkers,
     validateDecisionDiscovery,
 } from "./helpers/skill-decision-discovery.ts";
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -73,7 +71,7 @@ describe("production decision coverage", () => {
         for (const {hostName, skill, marker, sourceFile} of markers) {
             const product = hostName === "claude"
                 ? join(ROOT, sourceFile.replace(/\.tmpl$/, ""))
-                : join(ROOT, ".agents", "skills", skill, "SKILL.md");
+                : codexSkillPath(skill);
             expect(existsSync(product), product).toBe(true);
             expect(extractDecisionMarkers(readFileSync(product, "utf8")), product).toContain(marker);
         }

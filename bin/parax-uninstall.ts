@@ -15,7 +15,7 @@ import {
 import {homedir} from "node:os";
 import {basename, dirname, join, resolve, sep} from "node:path";
 
-import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts/index.ts";
+import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
 import {stopBrowserDaemon} from "../lib/browser-daemon-client.ts";
 import {
     isProcessAlive as isBrowserProcessAlive,
@@ -30,6 +30,10 @@ import {
     verifyDesignDaemonIdentity,
 } from "../lib/design-daemon-state.ts";
 import {
+    inspectCodexHooks,
+    removeCodexHooks,
+} from "../lib/codex-hooks.ts";
+import {
     codexPluginId,
     removeCodexPlugin,
     type CodexPluginIdentity,
@@ -38,6 +42,7 @@ import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {uiText} from "../lib/ui-locale.ts";
 import {
     isOwnedRuntime,
+    isOwnedRuntimeRoot,
     readParaxPackageName,
 } from "../lib/runtime-ownership.ts";
 import {validateAllConfigs} from "../scripts/host-config.ts";
@@ -96,21 +101,33 @@ const CLAUDE_SETTINGS = join(CLAUDE_CONFIG_DIR, "settings.json");
 const CLAUDE_HOST = getHostConfig("claude");
 // Codex 宿主配置
 const CODEX_HOST = getHostConfig("codex");
+// Codex 配置目录
+const CODEX_HOME = resolve(process.env["CODEX_HOME"] ?? join(HOME, ".codex"));
 // Claude 自管运行时目录
 const CLAUDE_RUNTIME = join(HOME, CLAUDE_HOST.globalRoot);
 // Codex 自管运行时目录
 const CODEX_RUNTIME = join(HOME, CODEX_HOST.globalRoot);
+// Codex 全局 Skill 发现目录
+const CODEX_SKILLS_DIR = codexSkillsDirectory();
+// 旧版 Codex 递归运行时目录
+const LEGACY_CODEX_RUNTIME = join(HOME, ".codex", "skills", "parax");
+// 旧版 Codex 插件身份
+const LEGACY_CODEX_PLUGIN_IDENTITY: CodexPluginIdentity = {
+    name: "parax",
+    marketplace: "parax-local",
+    version: PACKAGE_VERSION,
+};
 
 /**
- * 返回卸载目标的 Codex 插件身份
- * @returns Codex 插件身份
+ * 返回 Codex 全局 Skill 发现目录
+ * @returns 全局 Skill 目录
  */
-function codexPluginIdentity(): CodexPluginIdentity {
-    const plugin = CODEX_HOST.install.plugin;
-    if (!plugin) {
-        throw new Error("Codex host does not declare a plugin identity");
+function codexSkillsDirectory(): string {
+    const root = CODEX_HOST.install.globalSkillRoot;
+    if (!root) {
+        throw new Error("Codex host does not declare a global Skill root");
     }
-    return {...plugin, version: PACKAGE_VERSION};
+    return join(HOME, root);
 }
 
 /**
@@ -239,13 +256,12 @@ function ownedClaudeSkills(): string[] {
  * @returns 可安全删除的 Codex 技能路径
  */
 function ownedCodexSkills(): string[] {
-    const parent = resolve(CODEX_RUNTIME, "..");
-    if (!existsSync(parent)) {
+    if (!existsSync(CODEX_SKILLS_DIR)) {
         return [];
     }
-    return readdirSync(parent)
+    return readdirSync(CODEX_SKILLS_DIR)
         .filter((entry) => entry.startsWith("parax-") && entry !== "parax")
-        .map((entry) => join(parent, entry))
+        .map((entry) => join(CODEX_SKILLS_DIR, entry))
         .filter(isOwnedCodexSkill);
 }
 
@@ -511,6 +527,9 @@ function collectTargets(): string[] {
     if (isOwnedRuntime(CODEX_HOST)) {
         targets.push(CODEX_RUNTIME);
     }
+    if (isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME)) {
+        targets.push(LEGACY_CODEX_RUNTIME);
+    }
     if (!KEEP_STATE && existsSync(STATE_DIR)) {
         assertSafeStateRoot();
         targets.push(STATE_DIR);
@@ -534,10 +553,22 @@ async function main(): Promise<void> {
     }
 
     const daemons = collectDaemons();
-    const codexOwned = isOwnedRuntime(CODEX_HOST);
-    const codexIdentity = codexPluginIdentity();
+    const legacyCodexOwned = isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME);
     const targets = collectTargets();
-    const hookCount = ownedHookCount();
+    let codexHooksPath = join(CODEX_HOME, "hooks.json");
+    let codexHookCount = 0;
+    try {
+        const inspection = inspectCodexHooks(
+            CODEX_RUNTIME,
+            CODEX_HOME,
+            [LEGACY_CODEX_RUNTIME],
+        );
+        codexHooksPath = inspection.path;
+        codexHookCount = inspection.owned;
+    } catch {
+        // 配置损坏时仍继续移除能够确认所有权的其他目标
+    }
+    const hookCount = ownedHookCount() + codexHookCount;
     if (targets.length === 0 && hookCount === 0 && daemons.length === 0) {
         console.log(uiText("uninstall.nothing"));
         return;
@@ -548,9 +579,9 @@ async function main(): Promise<void> {
         path: daemon.stateFile,
     }));
     preview.push(...targets);
-    if (codexOwned) {
+    if (legacyCodexOwned) {
         preview.push(uiText("uninstall.codexPlugin", {
-            plugin: codexPluginId(codexIdentity),
+            plugin: codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY),
         }));
     }
     if (hookCount > 0) {
@@ -599,18 +630,22 @@ async function main(): Promise<void> {
 
     let removed = 0;
     let failed = 0;
-    if (codexOwned) {
+    if (legacyCodexOwned) {
         try {
-            const result = removeCodexPlugin(CODEX_RUNTIME, codexIdentity, ROOT);
+            const result = removeCodexPlugin(
+                LEGACY_CODEX_RUNTIME,
+                LEGACY_CODEX_PLUGIN_IDENTITY,
+                ROOT,
+            );
             if (result.foreignRegistration) {
                 throw new Error(
-                    `Codex registration ${codexPluginId(codexIdentity)} is foreign and was preserved`,
+                    `Codex registration ${codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY)} is foreign and was preserved`,
                 );
             }
             removed += Number(result.pluginRemoved) + Number(result.marketplaceRemoved);
         } catch (error) {
             console.error(uiText("uninstall.warning.remove", {
-                path: `Codex plugin ${codexPluginId(codexIdentity)}`,
+                path: `Codex plugin ${codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY)}`,
                 error: (error as Error).message,
             }));
             console.error(uiText("uninstall.incomplete", {
@@ -628,6 +663,18 @@ async function main(): Promise<void> {
         failed++;
         console.error(uiText("uninstall.warning.updateSettings", {
             path: CLAUDE_SETTINGS,
+            error: (error as Error).message,
+        }));
+    }
+    try {
+        removed += removeCodexHooks(
+            [CODEX_RUNTIME, LEGACY_CODEX_RUNTIME],
+            CODEX_HOME,
+        ).removed;
+    } catch (error) {
+        failed++;
+        console.error(uiText("uninstall.warning.updateSettings", {
+            path: codexHooksPath,
             error: (error as Error).message,
         }));
     }

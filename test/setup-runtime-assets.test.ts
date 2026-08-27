@@ -1,16 +1,29 @@
-// Tier: gate · Cost: free · Method: declarative host runtime wiring and mutation guards.
+/**
+ * @fileoverview 验证宿主运行时资源的声明式安装接线
+ */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {getHostConfig} from "../hosts/index.ts";
+import {getHostConfig} from "../hosts";
 import type {HostConfig} from "../scripts/host-config.ts";
 
+// 仓库根目录
 const ROOT = join(import.meta.dir, "..");
 
+/**
+ * 检查安装逻辑与宿主运行时声明是否一致
+ * @param setup Setup 源码
+ * @param hosts 宿主配置
+ * @returns 接线问题列表
+ */
 function runtimeProblems(setup: string, hosts: readonly HostConfig[]): string[] {
     const problems: string[] = [];
-    if (setup.includes("CLAUDE_RUNTIME_ASSETS")) problems.push("setup retains a second Claude runtime asset list");
-    if (!setup.includes("copyHostRuntimeAssets(host")) problems.push("setup does not copy assets from the selected host config");
+    if (setup.includes("CLAUDE_RUNTIME_ASSETS")) {
+        problems.push("setup retains a second Claude runtime asset list");
+    }
+    if (!setup.includes("copyHostRuntimeAssets(host")) {
+        problems.push("setup does not copy assets from the selected host config");
+    }
     for (const host of hosts) {
         for (const asset of ["assets", "bin", "lib", "package.json"]) {
             if (!host.runtimeRoot.globalSymlinks.includes(asset)) {

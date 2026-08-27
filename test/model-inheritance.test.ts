@@ -1,7 +1,5 @@
 /**
- * @fileoverview 付费评测默认继承当前 Claude Code 路由，只有显式覆盖才改用指定模型。
- *
- * 层级：gate · 成本：免费 · 方法：静态完整性守卫加生产辅助函数契约。
+ * @fileoverview 验证付费评测默认继承当前 Claude Code 模型路由
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -20,11 +18,19 @@ interface ModelArgument {
     initializer: string | null;
 }
 
+/**
+ * 收集付费测试传入的模型参数
+ * @returns 模型参数记录
+ */
 function paidModelArguments(): ModelArgument[] {
     const found: ModelArgument[] = [];
     for (const file of PAID_TESTS) {
         const source = readFileSync(join(ROOT, file), "utf8");
         const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+        /**
+         * 递归收集模型参数
+         * @param node 当前语法节点
+         */
         const visit = (node: ts.Node): void => {
             if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) &&
                 MODEL_CALLERS.has(node.expression.text)) {
@@ -52,7 +58,9 @@ describe("Claude Code model inheritance", () => {
     test("test sources use neutral fixture values instead of concrete provider model IDs", () => {
         const offenders: string[] = [];
         for (const file of [...new Bun.Glob("test/**/*.ts").scanSync({cwd: ROOT})].sort()) {
-            if (file === "test/model-inheritance.test.ts") { continue; }
+            if (file === "test/model-inheritance.test.ts") {
+                continue;
+            }
             const lines = readFileSync(join(ROOT, file), "utf8").split("\n");
             for (let index = 0; index < lines.length; index++) {
                 if (CONCRETE_PROVIDER_MODEL.test(lines[index]!)) {

@@ -1,8 +1,5 @@
 /**
- * @fileoverview Production Codex adapter status and subcommand decision branches.
- *
- * Tier: gate. Cost: free. Method: execute the production CLI against an isolated fake
- * Codex process, inspect its real argv/stdin/status JSON, and protect saved session state.
+ * @fileoverview 验证生产 Codex 适配器的状态和子命令决策分支
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
@@ -40,17 +37,32 @@ let fakeBin = UNINITIALIZED_DIR;
 let codexHome = UNINITIALIZED_DIR;
 let callLog = UNINITIALIZED_DIR;
 
+/**
+ * 在夹具仓库中执行 Git 命令
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(...args: string[]): string {
     const result = spawnSync("git", args, {cwd: repo, encoding: "utf8"});
     expect(result.status, result.stderr).toBe(0);
     return (result.stdout ?? "").trim();
 }
 
+/**
+ * 在夹具 PATH 中安装工具符号链接
+ * @param name 工具名称
+ * @param target 链接目标
+ */
 function installToolLink(name: string, target: string): void {
     const path = join(fakeBin, name);
-    if (!existsSync(path)) { symlinkSync(target, path); }
+    if (!existsSync(path)) {
+        symlinkSync(target, path);
+    }
 }
 
+/**
+ * 安装可配置行为的 Codex 夹具程序
+ */
 function installFakeCodex(): void {
     const fake = join(fakeBin, "codex");
     writeFileSync(fake, `#!${process.execPath}
@@ -106,6 +118,11 @@ process.exit(scenario === "failed-content" ? 9 : 0);
     chmodSync(fake, 0o755);
 }
 
+/**
+ * 构造 Codex 适配器夹具环境
+ * @param extra 环境变量覆盖值
+ * @returns 子进程环境变量
+ */
 function env(extra: Record<string, string> = {}): Record<string, string> {
     return {
         HOME: home,
@@ -122,6 +139,13 @@ function env(extra: Record<string, string> = {}): Record<string, string> {
     };
 }
 
+/**
+ * 执行 Codex 适配器命令
+ * @param args 适配器参数
+ * @param stdin 标准输入
+ * @param extraEnv 环境变量覆盖值
+ * @returns CLI 状态和输出
+ */
 function runCli(args: string[], stdin = "", extraEnv: Record<string, string> = {}): CliResult {
     const result = Bun.spawnSync([process.execPath, CLI, ...args], {
         cwd: repo,
@@ -140,10 +164,18 @@ function runCli(args: string[], stdin = "", extraEnv: Record<string, string> = {
     };
 }
 
+/**
+ * 返回 Codex 会话状态文件路径
+ * @returns 会话状态文件路径
+ */
 function sessionFile(): string {
     return join(home, ".parax", "projects", "acme-widget", "codex-session.json");
 }
 
+/**
+ * 写入可恢复的 Codex 会话状态
+ * @returns 写入的会话状态正文
+ */
 function seedSession(): string {
     mkdirSync(join(sessionFile(), ".."), {recursive: true});
     const content = `${JSON.stringify({
@@ -155,13 +187,19 @@ function seedSession(): string {
     return content;
 }
 
+/**
+ * 读取 Codex 夹具调用记录
+ * @returns Codex 调用参数、目录、输入和凭据环境
+ */
 function calls(): Array<{
     args: string[];
     cwd: string;
     stdin: string;
     auth: {codex: string | null; openai: string | null};
 }> {
-    if (!existsSync(callLog)) { return []; }
+    if (!existsSync(callLog)) {
+        return [];
+    }
     return readFileSync(callLog, "utf8").trim().split("\n")
         .filter(Boolean)
         .map((line) => JSON.parse(line) as {
@@ -184,7 +222,9 @@ beforeEach(() => {
     }
     installToolLink("bun", process.execPath);
     const gitPath = Bun.which("git");
-    if (!gitPath) { throw new Error("git is required for Codex adapter tests"); }
+    if (!gitPath) {
+        throw new Error("git is required for Codex adapter tests");
+    }
     installToolLink("git", gitPath);
     installFakeCodex();
 

@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 汇总并校验 Skill 生产决策的行为覆盖证据
+ */
 import {existsSync, readFileSync} from "node:fs";
 import {join, relative, resolve} from "node:path";
 import * as ts from "typescript";
@@ -16,6 +19,9 @@ const BEHAVIORAL_EVIDENCE_KINDS = new Set<string>([
     "cli-integration",
 ]);
 
+/**
+ * 已覆盖的生产决策及其行为证据
+ */
 export interface CoveredDecision {
     decision: string;
     status: "covered";
@@ -25,14 +31,29 @@ export interface CoveredDecision {
     observable: string;
 }
 
+/**
+ * 尚未覆盖的生产决策及其原因
+ */
 export interface MissingDecision {
     decision: string;
     status: "missing";
     reason: string;
 }
 
+/**
+ * 生产决策的覆盖分类
+ */
 export type DecisionCoverage = CoveredDecision | MissingDecision;
 
+/**
+ * 创建已覆盖的决策记录
+ * @param decision 生产决策标识
+ * @param evidenceKind 行为证据类型
+ * @param testFile 测试文件路径
+ * @param testName 测试名称
+ * @param observable 可观察结果
+ * @returns 已覆盖的决策记录
+ */
 function covered(
     decision: string,
     evidenceKind: SkillBehaviorKind,
@@ -43,16 +64,31 @@ function covered(
     return {decision, status: "covered", evidenceKind, testFile, testName, observable};
 }
 
+/**
+ * 创建尚未覆盖的决策记录
+ * @param decision 生产决策标识
+ * @param reason 尚未覆盖的原因
+ * @returns 尚未覆盖的决策记录
+ */
 function missing(decision: string, reason: string): MissingDecision {
     return {decision, status: "missing", reason};
 }
 
+/**
+ * 查找路由决策对应的行为证据
+ * @param decision 生产决策标识
+ * @returns 匹配的行为证据
+ */
 function routeBehaviorEvidence(decision: string): SkillBehaviorCoverage | undefined {
     const match = /^route:([^:]+):(.+)$/.exec(decision);
-    if (!match) return undefined;
+    if (!match) {
+        return undefined;
+    }
     const [, skill, mode] = match;
     return SKILL_BEHAVIOR_COVERAGE.find((entry) => {
-        if (entry.skill !== skill || entry.kind !== "agent-e2e") return false;
+        if (entry.skill !== skill || entry.kind !== "agent-e2e") {
+            return false;
+        }
         if (mode === "direct") {
             return entry.mode !== undefined && entry.mode !== "missing-plan-blocked";
         }
@@ -60,6 +96,11 @@ function routeBehaviorEvidence(decision: string): SkillBehaviorCoverage | undefi
     });
 }
 
+/**
+ * 生成路由决策的覆盖记录
+ * @param decisions 待匹配的生产决策
+ * @returns 已有行为证据的路由决策
+ */
 export function routeDecisionCoverage(
     decisions: readonly string[] = discoverProductionDecisionKeys(),
 ): CoveredDecision[] {
@@ -79,6 +120,7 @@ export function routeDecisionCoverage(
         });
 }
 
+// 非路由决策的固定行为证据
 const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
     covered(
         "careful:PASS",
@@ -112,14 +154,14 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "codegraph-exit:1",
         "agent-e2e",
         "test/skill-e2e-support-workflows.test.ts",
-        "codegraph 执行受控 unavailable probe 并降级报告",
+        "codegraph executes a controlled unavailable probe and reports fallback",
         "A real agent receives the unavailable probe result and follows the documented degraded path.",
     ),
     covered(
         "codegraph-exit:2",
         "cli-integration",
         "test/codegraph-cli.test.ts",
-        "源码新于 db 时 available 保持 true 但 exit 2",
+        "keeps available true but exits 2 when source is newer than the database",
         "The production CLI reports an available but stale graph and exits with the advisory stale code.",
     ),
     covered(
@@ -189,7 +231,7 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "codex-status:ok",
         "cli-integration",
         "test/skill-e2e-codex-real.test.ts",
-        "① 适配器:真起一次 codex，拿到结论、执行痕迹与用量，且沙箱下写不进东西",
+        "adapter runs real Codex with findings trace and usage while read-only sandbox blocks writes",
         "The production adapter runs the real Codex CLI and returns ok with agent text, trace, usage, and a session id.",
     ),
     covered(
@@ -231,14 +273,14 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "codex-subcommand:parse",
         "cli-integration",
         "test/codex-adapter.test.ts",
-        "ok:有 agent_text 与 session_id",
+        "ok includes agent_text and session_id",
         "The production parse subcommand consumes captured Codex JSONL and returns the recognized answer and session id.",
     ),
     covered(
         "codex-subcommand:probe",
         "agent-e2e",
         "test/skill-e2e-support-workflows.test.ts",
-        "codex 只执行受控 probe，未认证即停止",
+        "codex executes only the controlled probe and stops without authentication",
         "A real agent invokes the production probe command and stops on its controlled unauthenticated result.",
     ),
     covered(
@@ -252,14 +294,14 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "codex-subcommand:run",
         "cli-integration",
         "test/skill-e2e-codex-real.test.ts",
-        "① 适配器:真起一次 codex，拿到结论、执行痕迹与用量，且沙箱下写不进东西",
+        "adapter runs real Codex with findings trace and usage while read-only sandbox blocks writes",
         "The production run subcommand starts the real Codex CLI and returns a traced read-only result.",
     ),
     covered(
         "planning-phase:autoplan:plan-review",
         "agent-e2e",
         "test/skill-e2e-autoplan-dual-voice.test.ts",
-        "Claude 子代理与 codex 通道都被真的叫起来",
+        "Claude subagent and Codex channels both complete real calls",
         "Autoplan's plan-review phase sends the blind prompt to a foreground Claude subagent, then sends a contextual prompt with an exact common-base block to Codex; both return before synthesis.",
     ),
     covered(
@@ -322,7 +364,7 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "planning-source:codex+subagent",
         "agent-e2e",
         "test/skill-e2e-autoplan-dual-voice.test.ts",
-        "Claude 子代理与 codex 通道都被真的叫起来",
+        "Claude subagent and Codex channels both complete real calls",
         "Both outside voices receive one exact complete base block; blind Claude excludes conclusions, contextual Codex adds primary/prior findings, and both return before synthesis.",
     ),
     covered(
@@ -399,16 +441,24 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "tdd:standard",
         "consumer-agent-e2e",
         "test/skill-e2e-main-workflows.test.ts",
-        "implement standalone 应用 TDD 与 checklists 并让真实测试转绿",
+        "implement standalone applies TDD and checklists until the real tests pass",
         "A real Implement agent reads the TDD skill, runs a failing test, changes production code, and finishes green.",
     ),
 ];
 
+/**
+ * 当前生产决策的行为覆盖登记表
+ */
 export const SKILL_DECISION_COVERAGE: readonly DecisionCoverage[] = [
     ...routeDecisionCoverage(),
     ...NON_ROUTE_DECISION_COVERAGE,
 ];
 
+/**
+ * 判断表达式是否直接指向启用的测试函数
+ * @param expression 待检查的表达式
+ * @returns 是否为启用的测试函数
+ */
 function directEnabledTestTarget(expression: ts.Expression): boolean {
     if (ts.isIdentifier(expression)) {
         return expression.text === "test" || expression.text === "it";
@@ -418,14 +468,28 @@ function directEnabledTestTarget(expression: ts.Expression): boolean {
         directEnabledTestTarget(expression.expression);
 }
 
+/**
+ * 判断表达式是否直接指向禁用的测试函数
+ * @param expression 待检查的表达式
+ * @returns 是否为禁用的测试函数
+ */
 function directDisabledTestTarget(expression: ts.Expression): boolean {
     return ts.isPropertyAccessExpression(expression) &&
         (expression.name.text === "skip" || expression.name.text === "todo") &&
         directEnabledTestTarget(expression.expression);
 }
 
+/**
+ * 收集按运行条件切换启用状态的测试别名
+ * @param file 测试源文件
+ * @returns 测试别名集合
+ */
 function gatedTestAliases(file: ts.SourceFile): Set<string> {
     const aliases = new Set<string>();
+    /**
+     * 递归收集测试别名
+     * @param node 当前语法节点
+     */
     const visit = (node: ts.Node): void => {
         if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) &&
             node.initializer && ts.isConditionalExpression(node.initializer)) {
@@ -443,11 +507,22 @@ function gatedTestAliases(file: ts.SourceFile): Set<string> {
     return aliases;
 }
 
+/**
+ * 判断表达式是否指向当前可启用的测试函数
+ * @param expression 待检查的表达式
+ * @param aliases 受运行条件控制的测试别名
+ * @returns 是否为可启用的测试函数
+ */
 function enabledTestTarget(expression: ts.Expression, aliases: ReadonlySet<string>): boolean {
     return directEnabledTestTarget(expression) ||
         (ts.isIdentifier(expression) && aliases.has(expression.text));
 }
 
+/**
+ * 判断节点是否位于直接禁用的测试套件中
+ * @param node 待检查的语法节点
+ * @returns 是否位于禁用套件中
+ */
 function hasDirectlyDisabledSuite(node: ts.Node): boolean {
     for (let parent = node.parent; parent; parent = parent.parent) {
         if (!ts.isCallExpression(parent) || !ts.isPropertyAccessExpression(parent.expression)) {
@@ -463,15 +538,26 @@ function hasDirectlyDisabledSuite(node: ts.Node): boolean {
     return false;
 }
 
+/**
+ * 判断测试名称参数是否与覆盖记录匹配
+ * @param argument 测试名称表达式
+ * @param testName 覆盖记录中的测试名称
+ * @param decision 生产决策标识
+ * @returns 测试名称是否匹配
+ */
 function testNameArgumentMatches(
     argument: ts.Expression,
     testName: string,
     decision: string,
 ): boolean {
-    if (ts.isStringLiteralLike(argument)) return argument.text === testName;
+    if (ts.isStringLiteralLike(argument)) {
+        return argument.text === testName;
+    }
 
     const skill = /^route:([^:]+):/.exec(decision)?.[1];
-    if (!skill || !testName.startsWith(skill) || !ts.isTemplateExpression(argument)) return false;
+    if (!skill || !testName.startsWith(skill) || !ts.isTemplateExpression(argument)) {
+        return false;
+    }
     const suffix = testName.slice(skill.length);
     return argument.head.text === "" &&
         argument.templateSpans.length === 1 &&
@@ -479,6 +565,13 @@ function testNameArgumentMatches(
         argument.templateSpans[0]!.expression.getText() === "item.skill";
 }
 
+/**
+ * 检查测试源码中是否存在可启用的指定测试
+ * @param source 测试源码
+ * @param testName 目标测试名称
+ * @param decision 生产决策标识
+ * @returns 是否找到目标测试
+ */
 function testNameExists(source: string, testName: string, decision: string): boolean {
     const file = ts.createSourceFile(
         "decision-evidence.test.ts",
@@ -489,6 +582,10 @@ function testNameExists(source: string, testName: string, decision: string): boo
     );
     const aliases = gatedTestAliases(file);
     let found = false;
+    /**
+     * 递归查找目标测试调用
+     * @param node 当前语法节点
+     */
     const visit = (node: ts.Node): void => {
         if (
             !found &&
@@ -507,6 +604,13 @@ function testNameExists(source: string, testName: string, decision: string): boo
     return found;
 }
 
+/**
+ * 校验生产决策与行为证据登记是否完整一致
+ * @param root 仓库根目录
+ * @param productionDecisions 生产代码声明的决策标识
+ * @param registry 决策覆盖登记表
+ * @returns 校验错误列表
+ */
 export function validateDecisionCoverage(
     root: string = ROOT,
     productionDecisions: readonly string[] = discoverProductionDecisionKeys(root),

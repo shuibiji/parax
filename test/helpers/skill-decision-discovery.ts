@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 发现生成产物和生产代码中的决策键
+ */
 import {readdirSync, readFileSync, statSync} from "node:fs";
 import {join, relative} from "node:path";
 import {CODEGRAPH_EXIT} from "../../bin/parax-codegraph.ts";
@@ -5,7 +8,7 @@ import {
     CODEX_RUN_STATUS,
     CODEX_SUBCOMMANDS,
 } from "../../bin/parax-codex.ts";
-import {getHostConfig} from "../../hosts/index.ts";
+import {getHostConfig} from "../../hosts";
 import {CAREFUL_VERDICT} from "../../hosts/claude/hooks/careful-hook.ts";
 import {renderTemplate} from "../../scripts/gen-skill-docs.ts";
 import {
@@ -14,15 +17,21 @@ import {
 } from "../../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {listQuestions} from "../../scripts/question-registry.ts";
 
+// 仓库根目录
 const ROOT = join(import.meta.dir, "../..");
+// 生成产物中的决策标记格式
 const DECISION_MARKER = /<!-- parax-decision:([a-z0-9:+-]+) -->/g;
 
+// Skill 路由决策模式
 export type SkillRouteMode =
     | "direct"
     | "pipeline"
     | "standalone"
     | "missing-plan-blocked";
 
+/**
+ * 生成产物中的决策标记
+ */
 export interface RenderedDecisionMarker {
     hostName: string;
     skill: string;
@@ -30,6 +39,11 @@ export interface RenderedDecisionMarker {
     sourceFile: string;
 }
 
+/**
+ * 递归列出目录中的文件
+ * @param dir 目标目录
+ * @returns 文件绝对路径
+ */
 function filesBelow(dir: string): string[] {
     return readdirSync(dir, {withFileTypes: true}).flatMap((entry) => {
         const path = join(dir, entry.name);
@@ -37,10 +51,21 @@ function filesBelow(dir: string): string[] {
     });
 }
 
+/**
+ * 提取正文中的决策标记
+ * @param text 待扫描正文
+ * @returns 决策标记
+ */
 export function extractDecisionMarkers(text: string): string[] {
     return [...text.matchAll(DECISION_MARKER)].map((match) => match[1]!);
 }
 
+/**
+ * 发现指定宿主生成产物中的决策标记
+ * @param root 仓库根目录
+ * @param hostName 宿主名称
+ * @returns 带来源位置的决策标记
+ */
 export function discoverRenderedDecisionMarkers(
     root = ROOT,
     hostName = "claude",
@@ -56,7 +81,9 @@ export function discoverRenderedDecisionMarkers(
         .filter((file) => file.endsWith(".md.tmpl"))
         .flatMap((file) => {
             const skill = relative(skillsDir, file).split("/")[0]!;
-            if (skipped.has(skill) || (included && !included.has(skill))) return [];
+            if (skipped.has(skill) || (included && !included.has(skill))) {
+                return [];
+            }
             const rendered = renderTemplate(readFileSync(file, "utf8"), skill, host);
             return extractDecisionMarkers(rendered).map((marker) => ({
                 hostName,
@@ -67,6 +94,11 @@ export function discoverRenderedDecisionMarkers(
         });
 }
 
+/**
+ * 把生成标记转换为稳定的决策键
+ * @param marker 决策标记和所属 Skill
+ * @returns 稳定决策键
+ */
 function markerDecisionKey(
     {skill, marker}: Pick<RenderedDecisionMarker, "skill" | "marker">,
 ): string {
@@ -79,6 +111,11 @@ function markerDecisionKey(
     return marker;
 }
 
+/**
+ * 汇总生产代码和生成产物声明的决策键
+ * @param root 仓库根目录
+ * @returns 去重排序后的决策键
+ */
 export function discoverProductionDecisionKeys(root = ROOT): string[] {
     const questionKeys = listQuestions().flatMap((question) =>
         question.options?.length
@@ -98,6 +135,12 @@ export function discoverProductionDecisionKeys(root = ROOT): string[] {
     return [...new Set([...questionKeys, ...markerKeys, ...taxonomyKeys])].sort();
 }
 
+/**
+ * 返回指定路由模式对应的 Skill
+ * @param mode 路由模式
+ * @param root 仓库根目录
+ * @returns Skill 名称
+ */
 export function productionRouteSkills(
     mode: SkillRouteMode,
     root = ROOT,
@@ -109,6 +152,11 @@ export function productionRouteSkills(
         .sort();
 }
 
+/**
+ * 校验生成产物中的决策标记覆盖
+ * @param root 仓库根目录
+ * @returns 校验错误
+ */
 export function validateDecisionDiscovery(root = ROOT): string[] {
     const errors: string[] = [];
     const markersByHost = ["claude", "codex"].map((hostName) => ({
@@ -157,9 +205,16 @@ export function validateDecisionDiscovery(root = ROOT): string[] {
     return errors;
 }
 
+/**
+ * 发现模板正文中的字面决策键
+ * @param root 仓库根目录
+ * @returns 排序后的决策键
+ */
 export function discoverLiteralDecisionKeys(root: string): string[] {
     const skillsDir = join(root, "skills");
-    if (!statSync(skillsDir).isDirectory()) return [];
+    if (!statSync(skillsDir).isDirectory()) {
+        return [];
+    }
     return filesBelow(skillsDir)
         .filter((file) => file.endsWith(".md.tmpl"))
         .flatMap((file) => {

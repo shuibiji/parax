@@ -18,7 +18,10 @@ import type {
     InteractiveConfigChange,
     InteractiveConfigSpec,
 } from "../lib/interactive-prompts.ts";
-import {paraxStateRoot} from "../lib/project-settings.ts";
+import {
+    normalizeBranchNamingMode,
+    paraxStateRoot,
+} from "../lib/project-settings.ts";
 import {uiText} from "../lib/ui-locale.ts";
 
 // 单个配置键的默认值、取值范围和交互状态
@@ -56,10 +59,12 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
     artifact_scope_default: {
         default: "local",
         values: ["local", "shared"],
+        interactive: true,
     },
     branch_naming_default: {
-        default: "conventional",
-        values: ["conventional", "project", "ask"],
+        default: "ask",
+        values: ["ask", "smart"],
+        interactive: true,
     },
     update_check: {
         default: "true",
@@ -498,6 +503,13 @@ function loadStored(): Record<string, string> {
         for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
             if (typeof value !== "string") {
                 continue;
+            }
+            if (key === "branch_naming_default") {
+                const normalized = normalizeBranchNamingMode(value);
+                if (normalized) {
+                    stored[key] = normalized;
+                    continue;
+                }
             }
             // 已知键的非法值告警后按未设置处理
             if (isKnownKey(key) && !isValueValid(CONFIG_KEYS[key]!, value)) {

@@ -1,9 +1,26 @@
 /**
- * @fileoverview 校验受保护分支和分支命名建议
+ * @fileoverview 校验受保护分支并生成项目感知的分支名称
  */
 
+// 默认精确保护的分支名称
+export const DEFAULT_PROTECTED_BRANCHES = [
+    "main",
+    "master",
+    "develop",
+    "developer",
+    "uat",
+    "test",
+] as const;
+
 // 支持的分支类型
-export const BRANCH_TYPES = ["feat","fix","refactor","docs","test","chore"] as const;
+export const BRANCH_TYPES = [
+    "feat",
+    "fix",
+    "refactor",
+    "docs",
+    "test",
+    "chore",
+] as const;
 export type BranchType = (typeof BRANCH_TYPES)[number];
 
 /**
@@ -16,6 +33,32 @@ export interface BranchSuggestionOptions {
     user?: string;
     pattern?: string;
 }
+
+/**
+ * 智能分支名称建议参数
+ */
+export interface SmartBranchSuggestionOptions extends BranchSuggestionOptions {
+    observedBranches: readonly string[];
+}
+
+/**
+ * 智能分支名称建议结果
+ */
+export interface SmartBranchSuggestion {
+    name: string;
+    pattern: string;
+    source: "project" | "fallback";
+}
+
+// 分支类型在常见项目中的前缀别名
+const BRANCH_TYPE_ALIASES: Record<BranchType, readonly string[]> = {
+    feat: ["feat", "feature"],
+    fix: ["fix", "bug", "bugfix", "hotfix"],
+    refactor: ["refactor"],
+    docs: ["docs", "doc"],
+    test: ["test", "tests"],
+    chore: ["chore"],
+};
 
 /**
  * 将文本转换为安全分支片段
@@ -47,7 +90,7 @@ export function branchMatchesPattern(branch: string, pattern: string): boolean {
  * 检查分支是否属于受保护范围
  * @param branch 分支名称
  * @param base 基线分支
- * @param patterns 额外受保护模式
+ * @param patterns 额外受保护名称或模式
  * @returns 是否受保护
  */
 export function isProtectedBranch(
@@ -59,7 +102,7 @@ export function isProtectedBranch(
 }
 
 /**
- * 生成符合项目约定的分支建议
+ * 生成符合给定模式的分支名称
  * @param options 命名参数
  * @returns 分支名称
  */
@@ -85,6 +128,91 @@ export function suggestBranchName(options: BranchSuggestionOptions): string {
         throw new Error(`generated branch name is invalid: ${name}`);
     }
     return name;
+}
+
+/**
+ * 返回没有并列的重复项目习惯
+ * @param values 待统计的习惯键
+ * @returns 明确占优的习惯键
+ */
+function dominantConvention(values: readonly string[]): string | undefined {
+    const counts = new Map<string, number>();
+    for (const value of values) {
+        counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+    const ranked = [...counts.entries()].sort((left, right) => right[1] - left[1]);
+    const winner = ranked[0];
+    if (!winner || winner[1] < 2 || ranked[1]?.[1] === winner[1]) {
+        return undefined;
+    }
+    return winner[0];
+}
+
+/**
+ * 解析已有分支的类型前缀和分隔符
+ * @param branch 已有本地或远端分支名称
+ * @returns 识别出的类型前缀和分隔符
+ */
+function observedConvention(branch: string): {
+    type: BranchType;
+    prefix: string;
+    separator: "/" | "-" | "_";
+} | null {
+    const normalized = branch.replace(/^origin\//, "");
+    const match = normalized.match(/^([A-Za-z]+)([\/_-])(.+)$/);
+    if (!match) {
+        return null;
+    }
+    const prefix = match[1]!.toLowerCase();
+    for (const type of BRANCH_TYPES) {
+        if (BRANCH_TYPE_ALIASES[type].includes(prefix)) {
+            return {
+                type,
+                prefix,
+                separator: match[2] as "/" | "-" | "_",
+            };
+        }
+    }
+    return null;
+}
+
+/**
+ * 从项目已有分支推断命名习惯并生成建议
+ * @param options 命名参数和已有分支
+ * @returns 建议名称、采用模式和证据来源
+ */
+export function suggestSmartBranchName(
+    options: SmartBranchSuggestionOptions,
+): SmartBranchSuggestion {
+    const conventions = options.observedBranches
+        .map(observedConvention)
+        .filter((value): value is NonNullable<typeof value> => value !== null);
+    const sameType = conventions.filter(({type}) => type === options.type);
+    const exactStyle = dominantConvention(
+        sameType.map(({prefix, separator}) => `${prefix}\0${separator}`),
+    );
+    let prefix = "{type}";
+    let separator: "/" | "-" | "_" = "/";
+    let source: SmartBranchSuggestion["source"] = "fallback";
+    if (exactStyle) {
+        [prefix, separator] = exactStyle.split("\0") as [string, "/" | "-" | "_"];
+        source = "project";
+    } else {
+        const sharedSeparator = dominantConvention(
+            conventions.map(({separator: value}) => value),
+        );
+        if (sharedSeparator === "/" || sharedSeparator === "-" || sharedSeparator === "_") {
+            separator = sharedSeparator;
+            source = "project";
+        }
+    }
+    const ticket = options.ticket ? "{ticket}-" : "";
+    const pattern = `${prefix}${separator}${ticket}{slug}`;
+    return {
+        name: suggestBranchName({...options, pattern}),
+        pattern,
+        source,
+    };
 }
 
 /**

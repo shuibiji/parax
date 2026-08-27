@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Claude Careful Hook 的接线、放行和询问决策
+ */
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {readFileSync} from "node:fs";
@@ -8,6 +11,11 @@ const HOOK = join(ROOT, "hosts", "claude", "hooks", "careful-hook");
 
 type HookRun = {status: number | null; stdout: string; stderr: string};
 
+/**
+ * 执行真实 Careful Hook 包装器
+ * @param input Hook 标准输入
+ * @returns 退出码与输出
+ */
 function runHook(input: unknown): HookRun {
     const result = spawnSync(HOOK, [], {
         input: typeof input === "string" ? input : JSON.stringify(input),
@@ -21,6 +29,11 @@ function runHook(input: unknown): HookRun {
     };
 }
 
+/**
+ * 解析 Hook 的 JSON 输出
+ * @param input Hook 标准输入
+ * @returns Hook 结果对象
+ */
 function output(input: unknown): Record<string, unknown> {
     return JSON.parse(runHook(input).stdout) as Record<string, unknown>;
 }

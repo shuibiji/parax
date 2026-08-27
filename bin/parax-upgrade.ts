@@ -16,7 +16,7 @@ import {
 import {homedir} from "node:os";
 import {basename, dirname, join, resolve} from "node:path";
 
-import {ALL_HOST_CONFIGS} from "../hosts/index.ts";
+import {ALL_HOST_CONFIGS} from "../hosts";
 import {
     isOwnedRuntime,
     isParaxPackageName,

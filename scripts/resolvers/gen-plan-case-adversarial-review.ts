@@ -2,7 +2,7 @@
  * @fileoverview 构建 Plan Case 阶段的独立复核说明
  */
 
-import type {BuildContext} from "./index.ts";
+import type {BuildContext} from ".";
 import {
     genPlanningVoicePass,
     genPlanningVoicePreflight,

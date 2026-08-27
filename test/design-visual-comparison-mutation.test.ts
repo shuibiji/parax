@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: mutate a copied production module and run the real comparison tests against it.
+/**
+ * @fileoverview 验证视觉比较边界的反向变异守卫
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -8,9 +10,17 @@ const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
+/**
+ * 运行一份视觉比较源码变异
+ * @param anchor 原始源码锚点
+ * @param replacement 变异后的源码
+ * @returns 失败测试的完整输出
+ */
 function mutatedTest(anchor: string, replacement: string): string {
     const root = mkdtempSync(join(tmpdir(), "parax-visual-mutation-"));
     roots.push(root);

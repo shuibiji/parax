@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: static product contract plus isolated CLI execution.
+/**
+ * @fileoverview 验证计划设计评审的工作流和产物接线契约
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -27,10 +29,20 @@ const SECTION_TEMPLATE = join(
 );
 const temporaryRoots: string[] = [];
 
+/**
+ * 读取存在的文件
+ * @param path 文件路径
+ * @returns 文件内容或空字符串
+ */
 function readIfPresent(path: string): string {
     return existsSync(path) ? readFileSync(path, "utf8") : "";
 }
 
+/**
+ * 压缩文本空白
+ * @param text 原始文本
+ * @returns 压缩后的文本
+ */
 function flat(text: string): string {
     return text.replace(/\s+/g, " ");
 }
@@ -168,6 +180,11 @@ describe("initial design review artifact wiring", () => {
             HOME: home,
             PARAX_STATE_ROOT: join(home, ".parax"),
         };
+        /**
+         * 运行夹具仓库的 Git 命令
+         * @param args Git 参数
+         * @returns 子进程结果
+         */
         const git = (...args: string[]) => spawnSync("git", args, {
             cwd: repo,
             env,
@@ -186,6 +203,11 @@ describe("initial design review artifact wiring", () => {
         expect(git("add", "README.md").status).toBe(0);
         expect(git("commit", "-m", "fixture").status).toBe(0);
 
+        /**
+         * 写入计划设计评审台账
+         * @param plan 计划文件名
+         * @returns 子进程结果
+         */
         const run = (plan: string) => spawnSync(
             "bun",
             [join(ROOT, "bin", "parax-review-log.ts"), "write"],

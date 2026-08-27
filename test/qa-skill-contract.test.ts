@@ -1,25 +1,48 @@
-// Tier: gate · Cost: free · Method: template/resolver/generated-host contracts and forbidden-concept mutations.
+/**
+ * @fileoverview 验证 QA 与 QA-only 的生成合同和职责边界
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
-import {RESOLVERS} from "../scripts/resolvers/index.ts";
+import {RESOLVERS} from "../scripts/resolvers";
 import {TODOS_SKILL_ACCESS} from "../scripts/resolvers/gen-todos-policy.ts";
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
+// 仓库根目录
 const ROOT = join(import.meta.dir, "..");
+// 直接提供 QA 能力的 Skill
 const SKILLS = ["qa", "qa-only"] as const;
+
+/**
+ * 读取仓库中的文本文件
+ * @param path 仓库相对路径
+ * @returns 文件正文
+ */
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
+
+// QA 产物禁止使用的包装概念
 const FORBIDDEN = /\b(?:expert|army|persona|viewpoint|reviewer|role)\b/i;
 
+/**
+ * 返回指定 QA Skill 的模板和生成产物路径
+ * @param skill Skill 名称
+ * @returns 产物路径
+ */
 function products(skill: (typeof SKILLS)[number]): string[] {
     return [
-        `skills/${skill}/SKILL.md.tmpl`,
-        `skills/${skill}/SKILL.md`,
-        `.agents/skills/${skill}/SKILL.md`,
+        join(ROOT, "skills", skill, "SKILL.md.tmpl"),
+        join(ROOT, "skills", skill, "SKILL.md"),
+        codexSkillPath(skill),
     ];
 }
 
+/**
+ * 合并指定 QA Skill 的 Claude 主产物和分段
+ * @param skill Skill 名称
+ * @returns 完整 Claude 产物正文
+ */
 function completeClaudeProduct(skill: (typeof SKILLS)[number]): string {
     const manifest = JSON.parse(read(`skills/${skill}/sections/manifest.json`)) as {
         sections: Array<{file: string}>;
@@ -54,7 +77,9 @@ describe("QA generated contracts", () => {
         expect(ship).toContain("frozen `PLAN_PATH`");
         expect(ship).toContain("owner=ship");
         expect(() => genQaMethodology("missing")).toThrow(/baseline.*repair.*ship/i);
-        for (const body of [baseline, repair, ship]) expect(body).not.toMatch(FORBIDDEN);
+        for (const body of [baseline, repair, ship]) {
+            expect(body).not.toMatch(FORBIDDEN);
+        }
     });
 
     test("wires direct and Ship products without copying shared prose", () => {
@@ -71,7 +96,9 @@ describe("QA generated contracts", () => {
 
     test("generates Claude sections and inlined Codex products for both direct Skills", () => {
         for (const skill of SKILLS) {
-            for (const path of products(skill)) expect(existsSync(join(ROOT, path)), path).toBe(true);
+            for (const path of products(skill)) {
+                expect(existsSync(path), path).toBe(true);
+            }
             const manifest = JSON.parse(read(`skills/${skill}/sections/manifest.json`)) as {
                 skill: string;
                 sections: Array<{file: string}>;
@@ -83,7 +110,7 @@ describe("QA generated contracts", () => {
                 expect(existsSync(join(ROOT, "skills", skill, "sections", section.file))).toBe(true);
             }
             const claude = completeClaudeProduct(skill);
-            const codex = read(`.agents/skills/${skill}/SKILL.md`);
+            const codex = readFileSync(codexSkillPath(skill), "utf8");
             for (const body of [claude, codex]) {
                 expect(body).toContain("A missing Plan is valid");
                 expect(body).toContain("parax-qa-run.ts");
@@ -111,7 +138,9 @@ describe("QA generated contracts", () => {
             "skills/qa-only/sections/intake.md.tmpl",
             "skills/qa-only/sections/execute-and-report.md.tmpl",
         ];
-        for (const path of sources) expect(read(path), path).not.toMatch(FORBIDDEN);
+        for (const path of sources) {
+            expect(read(path), path).not.toMatch(FORBIDDEN);
+        }
         const mutated = genQaMethodology("baseline").replace("real observable boundary", "expert viewpoint");
         expect(mutated).toMatch(FORBIDDEN);
     });

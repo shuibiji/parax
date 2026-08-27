@@ -1,63 +1,107 @@
 /**
- * @fileoverview 可记录调用参数的 npm 桩，用于离线执行散文中的 registry 检查。
- *
- * 测试必须断言实际调用参数；否则查错包名、查错字段或先安装后校验都可能假绿。
+ * @fileoverview 提供可记录调用参数的离线 npm 命令桩
  */
-import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {
+    chmodSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-/** 一个装着 npm 桩的目录。用完调 `dispose()`。 */
+/**
+ * npm 命令桩及其控制接口
+ */
 export interface NpmStub {
-    /** 加到 PATH 最前面的目录。 */
+    // 添加到 PATH 首位的目录
     binDir: string;
-    /** 换掉桩的回答。`output` 原样写到 stdout，`exitCode` 是退出码。 */
+    // 更新标准输出和退出码
     set: (output: string, exitCode?: number) => void;
-    /** 桩被调用时收到的 argv，每次一行。 */
+    // 读取每次调用收到的参数
     calls: () => string[];
-    /** 给子进程用的 env：PATH 前置桩目录。 */
+    // 构建带有命令桩的子进程环境
     env: (base: NodeJS.ProcessEnv) => NodeJS.ProcessEnv;
+    // 删除命令桩目录
     dispose: () => void;
 }
 
 /**
- * 造一个 npm 桩。
- *
- * @param output 默认回答。留空表示 npm 什么也不输出。
- * @param exitCode 默认退出码。
+ * 创建可控制输出并记录参数的 npm 命令桩
+ * @param output 默认标准输出
+ * @param exitCode 默认退出码
+ * @returns npm 命令桩
  */
 export function npmStub(output = "", exitCode = 0): NpmStub {
     const binDir = mkdtempSync(join(tmpdir(), "parax-npm-stub-"));
     const argvLog = join(binDir, "npm.argv");
-    const write = (out: string, code: number): void => {
-        const p = join(binDir, "npm");
-        writeFileSync(p,
+
+    /**
+     * 写入当前命令桩脚本
+     * @param value 标准输出
+     * @param code 退出码
+     */
+    const write = (value: string, code: number): void => {
+        const path = join(binDir, "npm");
+        writeFileSync(
+            path,
             `#!/bin/sh\nprintf '%s\\n' "$*" >> ${JSON.stringify(argvLog)}\n` +
-            `printf '%s' ${JSON.stringify(out)}\nexit ${code}\n`);
-        chmodSync(p, 0o755);
+            `printf '%s' ${JSON.stringify(value)}\nexit ${code}\n`,
+        );
+        chmodSync(path, 0o755);
     };
     write(output, exitCode);
     return {
         binDir,
-        set: (out: string, code = 0) => { write(out, code); },
-        calls: () => {
-            try { return readFileSync(argvLog, "utf8").split("\n").filter(Boolean); }
-            catch { return []; }
+        /**
+         * 更新命令桩的标准输出和退出码
+         * @param value 标准输出
+         * @param code 退出码
+         */
+        set: (value: string, code = 0) => {
+            write(value, code);
         },
+        /**
+         * 读取命令桩收到的参数
+         * @returns 每次调用的参数
+         */
+        calls: () => {
+            try {
+                return readFileSync(argvLog, "utf8").split("\n").filter(Boolean);
+            } catch {
+                return [];
+            }
+        },
+        /**
+         * 构建带有命令桩路径的环境变量
+         * @param base 基础环境变量
+         * @returns 子进程环境变量
+         */
         env: (base) => ({...base, PATH: `${binDir}:${base["PATH"] ?? ""}`}),
-        dispose: () => { rmSync(binDir, {recursive: true, force: true}); },
+        /**
+         * 删除命令桩目录
+         */
+        dispose: () => {
+            rmSync(binDir, {recursive: true, force: true});
+        },
     };
 }
 
-/** 身份不匹配和远端版本较高的测试数据。 */
+// 身份不匹配和远端版本较高的测试数据
 export const FOREIGN_NPM_PACKAGE = {
     description: "A different package",
     version: "9.9.9",
 } as const;
 
-/** 建一个空目录当临时 HOME/仓库用，调用方自己删。 */
+/**
+ * 创建供临时 HOME 或仓库使用的空目录
+ * @param prefix 临时目录前缀
+ * @returns 临时目录路径
+ */
 export function tempDir(prefix: string): string {
-    const d = mkdtempSync(join(tmpdir(), prefix));
-    mkdirSync(d, {recursive: true});
-    return d;
+    const directory = mkdtempSync(join(tmpdir(), prefix));
+    mkdirSync(directory, {recursive: true});
+    return directory;
 }

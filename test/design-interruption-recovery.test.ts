@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: production artifact recovery from seeded interrupted states.
+/**
+ * @fileoverview 验证设计产物从中断状态恢复到完整元数据
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -38,6 +40,12 @@ const PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
     "base64",
 );
+/**
+ * 生成指定尺寸的 PNG 夹具
+ * @param width 图片宽度
+ * @param height 图片高度
+ * @returns PNG 内容
+ */
 function png(width: number, height: number): Buffer {
     const bytes = Buffer.from(PNG);
     bytes.writeUInt32BE(width, 16);
@@ -45,22 +53,36 @@ function png(width: number, height: number): Buffer {
     return bytes;
 }
 
+/**
+ * 创建并登记隔离状态根
+ * @returns 状态根路径
+ */
 function root(): string {
     const value = mkdtempSync(join(tmpdir(), "parax-design-recovery-"));
     roots.push(value);
     return value;
 }
 
+/**
+ * 覆盖运行会话中的中断状态
+ * @param runDir 运行目录
+ * @param status 会话状态
+ * @param variants 可选变体列表
+ */
 function overwriteSession(runDir: string, status: string, variants?: unknown[]): void {
     const path = join(runDir, "session.json");
     const session = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
     session.status = status;
-    if (variants !== undefined) session.variants = variants;
+    if (variants !== undefined) {
+        session.variants = variants;
+    }
     writeFileSync(path, `${JSON.stringify(session, null, 2)}\n`);
 }
 
 afterEach(() => {
-    for (const value of roots.splice(0)) rmSync(value, {recursive: true, force: true});
+    for (const value of roots.splice(0)) {
+        rmSync(value, {recursive: true, force: true});
+    }
 });
 
 describe("Design artifact interruption recovery", () => {

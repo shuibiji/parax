@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: generated board shape and synthetic browser payloads.
+/**
+ * @fileoverview 验证设计对比板的自包含页面和反馈载荷校验
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -15,7 +17,11 @@ const TINY_PNG = Buffer.from(
 );
 const dirs: string[] = [];
 
-function fixture() {
+/**
+ * 创建包含两张图片的设计板夹具
+ * @returns 临时目录和图片路径
+ */
+function fixture(): {dir: string; a: string; b: string} {
     const dir = mkdtempSync(join(tmpdir(), "parax-design-board-"));
     dirs.push(dir);
     const a = join(dir, "variant-A.png");
@@ -26,7 +32,9 @@ function fixture() {
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const directory of dirs.splice(0)) {
+        rmSync(directory, {recursive: true, force: true});
+    }
 });
 
 describe("design comparison board", () => {

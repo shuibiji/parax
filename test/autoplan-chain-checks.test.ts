@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Autoplan 阶段、台账、恢复和固定夹具合同
+ */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -30,6 +33,11 @@ const RECOVERY_E2E_FILE = join(
     "skill-e2e-autoplan-interruption-recovery.test.ts",
 );
 
+/**
+ * 检查恢复场景是否遵守 Autoplan 边界
+ * @param source 恢复场景源码
+ * @returns 合同问题
+ */
 function recoveryScenarioProblems(source: string): string[] {
     const problems: string[] = [];
     if (!source.includes("stopAfterPhase: 2 | 4")) {
@@ -59,7 +67,7 @@ function recoveryScenarioProblems(source: string): string[] {
 describe("autoplan chain checks", () => {
     test("the full-chain scenario delegates outside-voice coverage to its focused test", () => {
         const source = readFileSync(E2E_FILE, "utf8");
-        const from = source.indexOf('describeE2E("autoplan 阶段顺序');
+        const from = source.indexOf('describeE2E("Autoplan');
         expect(from, "real-model scenario is missing").toBeGreaterThan(-1);
         const paid = source.slice(from);
         const dualVoice = readFileSync(DUAL_VOICE_E2E_FILE, "utf8");
@@ -83,7 +91,7 @@ describe("autoplan chain checks", () => {
 
     test("the real-model prompt keeps no-UI design side effects and plan-case outside Autoplan", () => {
         const source = readFileSync(E2E_FILE, "utf8");
-        const from = source.indexOf('describeE2E("autoplan 阶段顺序');
+        const from = source.indexOf('describeE2E("Autoplan');
         expect(from, "real-model scenario is missing").toBeGreaterThan(-1);
         const paid = source.slice(from);
 
@@ -171,6 +179,11 @@ describe("autoplan chain checks", () => {
 
         expect(sameMessageToolGroups(parsed.transcript)).toEqual([]);
 
+        /**
+         * 查找工具调用中接触指定内容的位置
+         * @param needle 待查找内容
+         * @returns 匹配的工具调用位置
+         */
         const touched = (needle: string): number[] =>
             parsed.toolCalls.flatMap((call, index) =>
                 JSON.stringify(call.input).includes(needle) ? [index] : []);
@@ -201,6 +214,12 @@ describe("autoplan chain checks", () => {
     });
 
     test("ledger writes count successful commands rather than Bash calls", () => {
+        /**
+         * 构造带指定结果状态的 Bash 工具记录
+         * @param command Bash 命令
+         * @param resultStatus 工具结果状态
+         * @returns Bash 工具记录
+         */
         const bash = (
             command: string,
             resultStatus: ToolCall["resultStatus"],
@@ -231,6 +250,11 @@ describe("autoplan chain checks", () => {
     });
 
     test("parallel dispatch means multiple tools in one assistant message", () => {
+        /**
+         * 构造包含指定工具调用的助手消息
+         * @param names 工具名称
+         * @returns 助手消息记录
+         */
         const message = (...names: string[]): Record<string, unknown> => ({
             type: "assistant",
             message: {

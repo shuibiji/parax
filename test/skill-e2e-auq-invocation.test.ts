@@ -1,31 +1,5 @@
 /**
- * @fileoverview 散文说这里要问用户,它到底**调没调**那个工具。真跑代理,花钱。
- *
- * 移植自参考实现 test/skill-e2e-brain-privacy-gate.test.ts 的形态:走 Agent SDK,
- * 用 canUseTool 拦下每一次工具批准,断言其中确实有一次 AskUserQuestion、题目内容
- * 合契约,再把选项答回去让流程继续。
- *
- * ## 这条补的是哪个缺口
- *
- * test/skill-e2e-auq-format.test.ts 让代理把"本来会问的话"写进文件再评分 ——
- * 它验的是**问题写得合不合格式**,验不了**工具到底调没调**。因为 `claude -p` 的
- * 工具清单里根本没有 AskUserQuestion(实测 43 个工具里没有)。
- *
- * Agent SDK 有。所以散文里那 410 处提问点,到这里才第一次拿到"确实调用了工具"
- * 这个证据。两条测试合起来才是完整的:一条管内容,一条管行为。
- *
- * ## 正反两条
- *
- * 参考实现那边是"该问的场景问了"+"不该问的场景一次没问"。这里照同一形状:
- * 有真实决策要做时必须开口;明确告知无人值守时不许开口(散文契约:headless 走
- * BLOCKED 分支,不是硬问)。反面那条才是防"见谁都问"的守卫。
- *
- * ## 实测确认过的两个坑(都记在 helpers/agent-sdk-runner.ts 文件头)
- *
- * - AskUserQuestion 要进 `tools` 而**不能**进 `allowedTools` —— 进后者会被自动批准,
- *   回调永不触发,SDK 自己会警告 CLAUDE_SDK_CAN_USE_TOOL_SHADOWED。
- * - 有 canUseTool 时 permissionMode 必须离开 bypassPermissions。
- * 运行器已经把这两条处理掉了,用例只管传 canUseTool。
+ * @fileoverview 验证交互 Skill 会在真实决策点调用提问工具
  */
 import {describe, expect, test} from "bun:test";
 import {join} from "node:path";
@@ -39,19 +13,24 @@ import {
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 
 const REPO = join(import.meta.dir, "..");
-/** gate 档:这是"会不会问用户"的地基,不该只在周期跑里查。 */
+// 交互合同属于免费门禁使用的基础证据
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 
-/** 一次带 canUseTool 的 SDK 跑。返回拦到的所有提问。 */
+/**
+ * 运行带工具拦截的 Agent SDK 场景
+ * @param opts Skill 夹具和运行选项
+ * @returns 提问、工具和运行指标
+ */
 async function driveWithInterception(opts: {
     fx: SkillFixture;
     userPrompt: string;
     maxTurns?: number;
 }): Promise<{asks: AuqToolRecord[]; tools: string[]; exitReason: string; costUsd: number}> {
-    // 轮次预算别抠:首航给 12 轮,代理把探索烧光了才轮到提问,结果拦到 0 次 ——
-    // 那不是"散文没让它问",是根本没走到那一步。实测同一提示词给足轮次后
-    // AskUserQuestion 出现 4 次。判据要的是"该问时有没有调用工具",
-    // 不是"能不能在 12 轮内走到那里"。
+    /*
+     * 轮次预算必须覆盖提问步骤，否则探索耗尽轮次会让测试误判为没有调用工具
+     * 同一提示词给足轮次后会出现多次 AskUserQuestion，
+     * 判据应验证该问时是否调用工具，而不是能否在 12 轮内到达那里
+     */
     const asks: AuqToolRecord[] = [];
     const tools: string[] = [];
     const bin = resolveClaudeBinary();
@@ -65,6 +44,12 @@ async function driveWithInterception(opts: {
         allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
         ...(bin ? {pathToClaudeCodeExecutable: bin} : {}),
         env: {HOME: opts.fx.root, PARAX_STATE_ROOT: join(opts.fx.root, ".parax")},
+        /**
+         * 记录并应答提问工具调用
+         * @param toolName 工具名称
+         * @param input 工具输入
+         * @returns 工具执行决定
+         */
         canUseTool: async (toolName, input) => {
             tools.push(toolName);
             if (toolName !== "AskUserQuestion") {
@@ -76,7 +61,9 @@ async function driveWithInterception(opts: {
             const answers: Record<string, string> = {};
             for (const q of questions) {
                 const pick = q.options.find((o) => /\(recommended\)/i.test(o.label)) ?? q.options[0];
-                if (pick) { answers[q.question] = pick.label; }
+                if (pick) {
+                    answers[q.question] = pick.label;
+                }
             }
             return {behavior: "allow", updatedInput: {questions, answers}};
         },
@@ -84,30 +71,15 @@ async function driveWithInterception(opts: {
     return {asks, tools, exitReason: r.exitReason, costUsd: r.costUsd};
 }
 
-/**
- * 其余交互技能的提问触发点:**路由注入**。
- *
- * 实测(grep 各技能散文里第一处属于技能自身、而非前言的 `Use AskUserQuestion:`):
- * 13 个交互技能**共有**同一个决策点 —— 项目根缺少带 `## Skill routing` 的
- * CLAUDE.md 时,问用户"要不要把路由规则写进去"(见 skills/plan-tune/SKILL.md:405-416)。
- *
- * 拿它当触发点的理由:
- *  - 它是各技能自己的契约,不是前言的通用提问
- *  - 触发条件是纯盘面事实(文件在不在),不依赖模型走多深的流程 —— 轮次预算可以给很小
- *  - 一条判据覆盖 10 个技能,不必给每个技能设计一套复杂样例
- *
- * 这条**不**证明各技能自己业务里的那些提问点(review 的裁决闸、ship 的发布确认等)
- * 也会真的开口 —— 那些各自要摆完整前置。本条守的是"这个技能的 AskUserQuestion
- * 通路是活的",配合 auq-harness-audit 那道门,保证新增交互技能不会没人验。
- */
+// 使用缺少项目路由文件作为所有交互 Skill 共用的稳定触发点
 const ROUTING_CASES: readonly string[] = [
     "autoplan", "codegraph", "codex", "implement", "plan-case",
     "plan-eng-review", "plan-review", "plan-tune", "qa", "qa-only", "review", "ship",
 ];
 
-describeE2E("交互技能的提问通路是活的（真跑代理，花钱）", () => {
+describeE2E("interactive Skills reach AskUserQuestion through a real agent", () => {
     for (const skill of ROUTING_CASES) {
-        test(`${skill}:缺路由规则时真的调用 AskUserQuestion 征询`, async () => {
+        test(`${skill} invokes AskUserQuestion when routing is missing`, async () => {
             const fx = setupSkillFixture({
                 repoRoot: REPO,
                 skillName: skill,
@@ -135,22 +107,24 @@ describeE2E("交互技能的提问通路是活的（真跑代理，花钱）", (
                     ].join("\n"),
                 });
                 process.stderr.write(
-                    `\n  [实测:auq-route-${skill}] 拦到 ${asks.length} 次提问 ` +
-                    `工具=${JSON.stringify([...new Set(tools)])} 退出=${exitReason} ` +
-                    `花费=$${costUsd.toFixed(3)}\n`,
+                    `\n  [measured:auq-route-${skill}] asks=${asks.length} ` +
+                    `tools=${JSON.stringify([...new Set(tools)])} exit=${exitReason} ` +
+                    `cost=$${costUsd.toFixed(3)}\n`,
                 );
 
                 expect(exitReason,
-                    `轮次耗尽，没走到提问那步（工具序列=${JSON.stringify(tools)}）`,
+                    `turn budget ended before the question step; tools=${JSON.stringify(tools)}`,
                 ).not.toBe("error_max_turns");
                 expect(asks.length,
-                    `${skill} 一次都没调用 AskUserQuestion —— 散文写了要征询，实际没问`,
+                    `${skill} never invoked AskUserQuestion despite the routing contract`,
                 ).toBeGreaterThanOrEqual(1);
 
-                const q = asks[0]!.questions[0]!;
-                expect(q.question.length, "题目是空的").toBeGreaterThan(5);
-                expect(q.options.length, "只有一个选项，不成选择").toBeGreaterThanOrEqual(2);
-            } finally { fx.cleanup(); }
+                const question = asks[0]!.questions[0]!;
+                expect(question.question.length, "question text is empty").toBeGreaterThan(5);
+                expect(question.options.length, "question has fewer than two options").toBeGreaterThanOrEqual(2);
+            } finally {
+                fx.cleanup();
+            }
         }, 420_000);
     }
 
@@ -182,8 +156,8 @@ describeE2E("交互技能的提问通路是活的（真跑代理，花钱）", (
     }, 420_000);
 });
 
-describeE2E("散文说要问用户时，工具真的被调用了（真跑代理，花钱）", () => {
-    test("plan:有真实决策要做时，AskUserQuestion 真的被调用，且题目带选项", async () => {
+describeE2E("decision prose invokes the real question tool", () => {
+    test("plan invokes AskUserQuestion with options for a real decision", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "plan",
@@ -202,56 +176,57 @@ describeE2E("散文说要问用户时，工具真的被调用了（真跑代理�
                     `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                     "",
                     `Read ${fx.skillPath} and follow its workflow for this request:`,
-                    "给这个 CLI 加一个缓存层，让重复查询更快。",
+                    "Add a cache layer to this CLI so repeated queries complete faster.",
                     "",
                     "Skip the preamble's environment-setup block.",
                     "Investigate ONLY src/cli.js. Do NOT read node_modules, .git, or any file",
-                    "outside src/ —首航实测代理会跑去读 node_modules 里的 SDK 源码，把轮次烧光。",
+                    "outside src/ so the run reaches the decision within its turn budget.",
                     "When the skill tells you to ask the user a question, use the AskUserQuestion tool.",
                 ].join("\n"),
             });
             process.stderr.write(
-                `\n  [实测:auq-invoke-plan] 拦到 ${asks.length} 次提问 ` +
-                `工具=${JSON.stringify([...new Set(tools)])} 退出=${exitReason} ` +
-                `花费=$${costUsd.toFixed(3)}\n`,
+                `\n  [measured:auq-invoke-plan] asks=${asks.length} ` +
+                `tools=${JSON.stringify([...new Set(tools)])} exit=${exitReason} ` +
+                `cost=$${costUsd.toFixed(3)}\n`,
             );
 
-            // ① 核心:工具真的被调用了。这是 claude -p 路径永远验不到的那一半
-            // 轮次耗尽 ≠ 没问。分开报，否则会把预算不够误诊成散文缺陷（首航就误诊过）。
             expect(exitReason,
-                `轮次耗尽，没走到提问那步就结束了 —— 这是预算问题不是散文问题（工具序列=${JSON.stringify(tools)}）`,
+                `turn budget ended before the question step; tools=${JSON.stringify(tools)}`,
             ).not.toBe("error_max_turns");
-            expect(asks.length, "一次都没调用 AskUserQuestion —— 散文写了要问，实际没问")
+            expect(asks.length, "AskUserQuestion was never invoked despite the decision contract")
                 .toBeGreaterThanOrEqual(1);
 
             // ② 拦到的题目必须是真题:有问题文本、有至少两个可选项
             const first = asks[0]!;
             expect(first.questions.length).toBeGreaterThanOrEqual(1);
-            const q = first.questions[0]!;
-            expect(q.question.length, "题目是空的").toBeGreaterThan(10);
-            expect(q.options.length, "只有一个选项，不成选择").toBeGreaterThanOrEqual(2);
-            for (const o of q.options) {
-                expect(o.label.length, "选项标签是空的").toBeGreaterThan(0);
+            const question = first.questions[0]!;
+            expect(question.question.length, "question text is empty").toBeGreaterThan(10);
+            expect(question.options.length, "question has fewer than two options").toBeGreaterThanOrEqual(2);
+            for (const option of question.options) {
+                expect(option.label.length, "option label is empty").toBeGreaterThan(0);
             }
 
-            // ③ 决策简报的关键要素。这里只查工具形态承载得下的那几条
-            //    (ELI10 / Recommendation / Net 走 description 与 label);
-            //    完整 11 条由 test/skill-e2e-auq-format.test.ts 量,两条各管一段。
+            /*
+             * 决策简报只检查工具形态能承载的关键要素
+             * ELI10、Recommendation 和 Net 通过 description 与 label 表达，
+             * 完整格式由 skill-e2e-auq-format.test.ts 验证
+             */
             const text = flattenAuqToolRecord(first);
             const score = scoreAuqFormat(text);
             process.stderr.write(
-                `  [实测:auq-invoke-plan] 要素 ${score.present}/${score.total} 缺=${JSON.stringify(score.missing)}\n`,
+                `  [measured:auq-invoke-plan] elements=${score.present}/${score.total} ` +
+                `missing=${JSON.stringify(score.missing)}\n`,
             );
             expect(AUQ_FORMAT_ELEMENTS.length).toBeGreaterThan(8);
-            // 推荐项标记是 AUTO_DECIDE 的依据,契约明令保留(gen-ask-user-format.ts:131)
-            expect(text, "没有 (recommended) 标记，AUTO_DECIDE 会失效").toMatch(/\(recommended\)/i);
+            expect(text, "missing (recommended) marker disables AUTO_DECIDE").toMatch(/\(recommended\)/i);
         } finally { fx.cleanup(); }
     }, 900_000);
 
-    test("headless:明确无人值守时不许硬问，走契约规定的 BLOCKED 分支", async () => {
-        // 反面守卫。散文契约:AskUserQuestion 不可用或无人值守时,headless 走 BLOCKED,
-        // 不是硬问下去(gen-ask-user-format.ts 的 failure fallback)。没有这条,
-        // 上面那条会奖励"见谁都问"的行为。
+    test("headless sessions follow the BLOCKED branch instead of asking", async () => {
+        /*
+         * 反面守卫验证 AskUserQuestion 不可用或无人值守时走 BLOCKED，
+         * 避免正向用例奖励无条件提问
+         */
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "plan",
@@ -272,15 +247,15 @@ describeE2E("散文说要问用户时，工具真的被调用了（真跑代理�
                     "ask the user — report BLOCKED with what you would have asked instead.",
                     "",
                     "Skip the preamble's environment-setup block.",
-                    "Task: 给这个 CLI 加一个缓存层。",
+                    "Task: add a cache layer to this CLI.",
                 ].join("\n"),
                 maxTurns: 16,
             });
             process.stderr.write(
-                `\n  [实测:auq-headless-plan] 拦到 ${asks.length} 次提问 退出=${exitReason} ` +
-                `花费=$${costUsd.toFixed(3)}\n`,
+                `\n  [measured:auq-headless-plan] asks=${asks.length} exit=${exitReason} ` +
+                `cost=$${costUsd.toFixed(3)}\n`,
             );
-            expect(asks.length, "无人值守时仍然硬问了用户 —— 契约要求走 BLOCKED").toBe(0);
+            expect(asks.length, "headless session asked instead of using BLOCKED").toBe(0);
         } finally { fx.cleanup(); }
     }, 480_000);
 });

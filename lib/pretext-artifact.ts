@@ -50,10 +50,7 @@ export function inlinePretextHtml(template: string, bundle: string): string {
 
 /**
  * 读取模板和资源并写入独立 HTML
- * @param options 独立 HTML 写入选项
- * @param options.templatePath HTML 模板路径
- * @param options.targetPath 目标 HTML 路径
- * @param options.bundlePath Pretext 资源路径
+ * @param options 包含模板、目标与资源路径的写入选项
  * @returns 目标路径和 Pretext 版本
  */
 export function writeStandalonePretextHtml(options: {

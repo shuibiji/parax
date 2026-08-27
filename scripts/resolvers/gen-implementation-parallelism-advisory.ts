@@ -2,7 +2,7 @@
  * @fileoverview 构建工程评审阶段的并行执行建议
  */
 
-import type {BuildContext} from "./index.ts";
+import type {BuildContext} from ".";
 
 // Claude Code 宿主使用的并行执行建议
 const CLAUDE_ADVISORY = `Analyze the Implementation Tasks above for parallel execution opportunities. This helps

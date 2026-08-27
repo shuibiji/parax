@@ -2,7 +2,7 @@
  * @fileoverview 构建 Autoplan 各阶段的独立复核和决策片段
  */
 
-import type {BuildContext} from "./index.ts";
+import type {BuildContext} from ".";
 import {
     genPlanningVoicePass,
     genPlanningVoicePreflight,

@@ -2,8 +2,8 @@
  * @fileoverview 构建发布提交使用的宿主合著者签名
  */
 
-import type {BuildContext} from "./index.ts";
-import {getHostConfig} from "../../hosts/index.ts";
+import type {BuildContext} from ".";
+import {getHostConfig} from "../../hosts";
 
 /**
  * 生成发布阶段的宿主合著者签名

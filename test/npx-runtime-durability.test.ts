@@ -1,10 +1,5 @@
 /**
- * @fileoverview One-shot npx setup must leave a durable installation after npm deletes its cache.
- *
- * Tier: gate. Cost: free. Method: real npm tarball + real npx package execution in an isolated
- * HOME/cache, assert the package really lived under npm's _npx cache, delete that cache, then run
- * the installed runtime and resolve both hosts' skill links. Checkout HEAD, refs, and status stay
- * byte-identical.
+ * @fileoverview 验证一次性 npx 安装在缓存删除后仍可持续运行
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -22,7 +17,6 @@ const PACKAGE_METADATA = JSON.parse(readFileSync(join(ROOT, "package.json"), "ut
     version: string;
 };
 const PACKAGE_NAME = PACKAGE_METADATA.name;
-const PACKAGE_VERSION = PACKAGE_METADATA.version;
 const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("google-chrome")
     ?? Bun.which("chromium")
@@ -48,6 +42,12 @@ let afterRefs = "";
 let beforeStatus = "";
 let afterStatus = "";
 
+/**
+ * 在隔离环境中运行命令
+ * @param command 命令及参数
+ * @param cwd 工作目录
+ * @returns 命令结果
+ */
 function run(command: string[], cwd: string): Result {
     const child = Bun.spawnSync(command, {
         cwd,
@@ -66,6 +66,11 @@ function run(command: string[], cwd: string): Result {
     };
 }
 
+/**
+ * 在真实仓库运行只读 Git 命令
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(...args: string[]): string {
     const child = run(["git", ...args], ROOT);
     if (child.exitCode !== 0) {
@@ -109,21 +114,21 @@ beforeAll(() => {
         return;
     }
 
-    const configCli = join(home,".parax","runtime","bin","parax-config.ts");
-    const configSet = run([process.execPath,configCli,"set","explain_level","terse"],cwd);
+    const configCli = join(home, ".parax", "runtime", "bin", "parax-config.ts");
+    const configSet = run([process.execPath, configCli, "set", "explain_level", "terse"], cwd);
     if (configSet.exitCode !== 0) {
         npxRepeatResult = configSet;
         return;
     }
-    const configPath = join(home,".parax","config.json");
-    configBeforeRepeat = readFileSync(configPath,"utf8");
+    const configPath = join(home, ".parax", "config.json");
+    configBeforeRepeat = readFileSync(configPath, "utf8");
     npxRepeatResult = run([
-        "npx","--yes",`--package=${tarball}`,"parax","setup","--host","both","--quiet",
-    ],cwd);
+        "npx", "--yes", `--package=${tarball}`, "parax", "setup", "--host", "both", "--quiet",
+    ], cwd);
     if (npxRepeatResult.exitCode !== 0) {
         return;
     }
-    configAfterRepeat = readFileSync(configPath,"utf8");
+    configAfterRepeat = readFileSync(configPath, "utf8");
 
     cachedPackages = [
         ...new Bun.Glob(`_npx/*/node_modules/${PACKAGE_NAME}/package.json`).scanSync({cwd: npmCache}),
@@ -160,8 +165,8 @@ describe("npx setup survives one-shot package cleanup", () => {
         expect(existsSync(npmCache)).toBe(false);
     });
 
-    test("an identical npx setup rerun succeeds and preserves configuration",() => {
-        expect(npxRepeatResult.exitCode,`${npxRepeatResult.stdout}\n${npxRepeatResult.stderr}`).toBe(0);
+    test("an identical npx setup rerun succeeds and preserves configuration", () => {
+        expect(npxRepeatResult.exitCode, `${npxRepeatResult.stdout}\n${npxRepeatResult.stderr}`).toBe(0);
         expect(configAfterRepeat).toBe(configBeforeRepeat);
         expect(JSON.parse(configAfterRepeat)).toMatchObject({explain_level: "terse"});
     });
@@ -169,7 +174,7 @@ describe("npx setup survives one-shot package cleanup", () => {
     test("ownership markers do not retain the deleted _npx source path", () => {
         for (const marker of [
             join(home, ".parax", "runtime", ".parax-owned.json"),
-            join(home, ".codex", "skills", "parax", ".parax-owned.json"),
+            join(home, ".codex", "parax", ".parax-owned.json"),
         ]) {
             const parsed = JSON.parse(readFileSync(marker, "utf8")) as Record<string, unknown>;
             expect(parsed.package).toBe(PACKAGE_NAME);
@@ -185,26 +190,24 @@ describe("npx setup survives one-shot package cleanup", () => {
         expect(JSON.parse(browserProbe.stdout)).toMatchObject({ok: true, running: false, slug: expect.any(String)});
     });
 
-    test("Claude and Codex plugin Skills still resolve inside durable roots", () => {
+    test("Claude and Codex Skills still resolve inside durable roots", () => {
         const claudeSkill = join(home, ".claude", "skills", "parax", "skills", "plan", "SKILL.md");
         const claudeManifest = join(home, ".claude", "skills", "parax", ".claude-plugin", "plugin.json");
-        const codexSkill = join(
+        const codexCanonical = join(
             home,
             ".codex",
-            "plugins",
-            "cache",
-            "parax-local",
             "parax",
-            PACKAGE_VERSION,
-            "skills",
-            "plan",
+            "codex-skills",
+            "parax-plan",
             "SKILL.md",
         );
+        const codexExposed = join(home, ".codex", "skills", "parax-plan", "SKILL.md");
         expect(existsSync(claudeSkill)).toBe(true);
         expect(existsSync(claudeManifest)).toBe(true);
-        expect(existsSync(codexSkill)).toBe(true);
+        expect(existsSync(codexCanonical)).toBe(true);
+        expect(existsSync(codexExposed)).toBe(true);
         expect(realpathSync(claudeSkill).startsWith(realpathSync(home))).toBe(true);
-        expect(realpathSync(codexSkill).startsWith(realpathSync(home))).toBe(true);
+        expect(realpathSync(codexExposed)).toBe(realpathSync(codexCanonical));
     });
 
     test("the npx setup chain never mutates checkout HEAD, refs, or status", () => {

@@ -1,19 +1,29 @@
+/**
+ * @fileoverview 构建 Codex Skill 产物并检查 Claude 专用代理语法
+ */
 import {existsSync, readdirSync} from "node:fs";
 import {join} from "node:path";
-import {getHostConfig} from "../../hosts/index.ts";
+import {getHostConfig} from "../../hosts";
 import {buildExternalSkill} from "../../scripts/gen-skill-docs.ts";
 
+/**
+ * 生成后的 Skill 文档
+ */
 export interface GeneratedSkillDocument {
     skill: string;
     body: string;
 }
 
+/**
+ * Claude 代理语法违规位置
+ */
 export interface AgentSyntaxViolation {
     kind: string;
     line: number;
     match: string;
 }
 
+// Claude 宿主专用的代理调用语法
 const CLAUDE_AGENT_SYNTAX = [
     {kind: "agent-tool", pattern: /\bAgent tool\b/gi},
     {kind: "subagent-type", pattern: /\bsubagent_type\b/g},
@@ -24,6 +34,11 @@ const CLAUDE_AGENT_SYNTAX = [
     {kind: "claude-subagent", pattern: /\bClaude sub-?agent\b/gi},
 ] as const;
 
+/**
+ * 生成全部受支持的 Codex Skill 文档
+ * @param root 仓库根目录
+ * @returns 按名称排序的 Skill 文档
+ */
 export function generatedCodexSkillDocuments(root: string): GeneratedSkillDocument[] {
     const host = getHostConfig("codex");
     const skillsRoot = join(root, "skills");
@@ -56,6 +71,11 @@ export function generatedCodexSkillDocuments(root: string): GeneratedSkillDocume
     return documents.sort((a, b) => a.skill.localeCompare(b.skill));
 }
 
+/**
+ * 查找文档中的 Claude 代理专用语法
+ * @param body Skill 文档正文
+ * @returns 按行号排序的违规位置
+ */
 export function claudeAgentSyntaxViolations(body: string): AgentSyntaxViolation[] {
     const violations: AgentSyntaxViolation[] = [];
     for (const rule of CLAUDE_AGENT_SYNTAX) {

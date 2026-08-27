@@ -1,8 +1,5 @@
-/*
+/**
  * @fileoverview 使用真实 Claude CLI 验证 Setup 生成的本地 skills-dir 插件
- *
- * Tier: gate. Cost: free. Method: production Setup in an isolated HOME followed by real
- * `claude plugin validate` and `claude plugin list --json` subprocesses.
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {

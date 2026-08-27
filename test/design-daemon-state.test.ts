@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: isolated state files, locks, and live PID identity.
+/**
+ * @fileoverview 验证设计守护进程的状态文件、锁和进程身份
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -24,6 +26,10 @@ import {
 
 const dirs: string[] = [];
 
+/**
+ * 创建隔离的设计守护进程状态目录
+ * @returns 状态根目录和项目标识
+ */
 function fixture(): {stateRoot: string; slug: string} {
     const stateRoot = mkdtempSync(join(tmpdir(), "parax-design-daemon-state-"));
     dirs.push(stateRoot);
@@ -31,7 +37,9 @@ function fixture(): {stateRoot: string; slug: string} {
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const dir of dirs.splice(0)) {
+        rmSync(dir, {recursive: true, force: true});
+    }
 });
 
 describe("design daemon state", () => {

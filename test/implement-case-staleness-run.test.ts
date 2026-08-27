@@ -1,7 +1,5 @@
 /**
- * @fileoverview 用合成计划执行 implement 的嵌入式 CASE 消费代码块。
- *
- * 层级：gate · 成本：免费 · 方法：提取并运行生成散文中的 Bash。
+ * @fileoverview 验证 Implement 对计划内嵌 CASE 的读取和校验
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -20,6 +18,10 @@ const CASE = [
     "",
 ].join("\n");
 
+/**
+ * 提取 Implement 的 CASE 消费脚本
+ * @returns Bash 脚本
+ */
 function consumerBlock(): string {
     const text = readFileSync(SKILL, "utf8");
     const blocks = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
@@ -31,6 +33,11 @@ function consumerBlock(): string {
     return found[0]!;
 }
 
+/**
+ * 创建带可选 CASE 的计划文件
+ * @param caseBody CASE 正文
+ * @returns 计划文件路径
+ */
 function plan(caseBody: string | null): string {
     const dir = mkdtempSync(join(tmpdir(), "parax-implement-embedded-case-"));
     dirs.push(dir);
@@ -45,6 +52,11 @@ function plan(caseBody: string | null): string {
     return path;
 }
 
+/**
+ * 执行 CASE 消费脚本
+ * @param planPath 计划文件路径
+ * @returns 子进程结果
+ */
 function run(planPath: string) {
     return spawnSync("bash", ["-u", "-o", "pipefail", "-c", consumerBlock()], {
         encoding: "utf8",
@@ -54,7 +66,9 @@ function run(planPath: string) {
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const dir of dirs.splice(0)) {
+        rmSync(dir, {recursive: true, force: true});
+    }
 });
 
 describe("implement embedded CASE consumer", () => {

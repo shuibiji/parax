@@ -1,4 +1,3 @@
-// Tier: gate · Cost: free · Method: static paid-test source checks and synthetic transcript inputs
 /**
  * @fileoverview 验证付费产物接力测试的静态前提和读取判据
  */
@@ -63,7 +62,7 @@ describe("artifact handoff prerequisites", () => {
     });
 
     test("derives the content sentinel from the first-stage artifact", () => {
-        expect(paid).toContain("const scenarioHeading = caseBody!.split");
+        expect(paid).toContain("const scenarioHeading = caseBody!");
         expect(paid).toContain(".toContain(scenarioHeading!)");
     });
 

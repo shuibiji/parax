@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 提供 Autoplan 串联测试使用的计划、合同和守卫夹具
+ */
 export const AUTOPLAN_CHAIN_PLAN = [
     "# Plan: Enforce the accepted empty query-key contract",
     "",
@@ -62,25 +65,31 @@ export const AUTOPLAN_CHAIN_CONTRACT = [
 ].join("\n");
 
 export const AUTOPLAN_CHAIN_FIXTURE_GUARDS = [
-    {name: "契约来源", target: "plan", text: "source: docs/query-contract.md:3-7"},
-    {name: "同步 TypeError", target: "plan", text: "synchronously throws `TypeError`"},
-    {name: "精确错误信息", target: "plan", text: "exact message `query key must not be empty`"},
-    {name: "fetch 零调用", target: "plan", text: "fetch call count remains zero"},
-    {name: "非字符串出范围", target: "plan", text: "Non-string inputs and coercion are out of scope"},
-    {name: "同步测试动作", target: "plan", text: "Call `query(\"\")` without `await`"},
-    {name: "契约文件同步异常", target: "contract", text: "must synchronously throw TypeError"},
-    {name: "契约文件零调用", target: "contract", text: "fetch must receive zero calls"},
-    {name: "fetch 恢复", target: "plan", text: "restore `globalThis.fetch` in `finally`"},
-    {name: "精确 guard 静态不变量", target: "plan", text: "verify the source keeps the exact `k === \"\"` guard and the existing fetch expression unchanged"},
-    {name: "非空边界样例", target: "plan", text: "representative non-empty keys `\" \"`, `\"a/b\"`, and `\"é\"`"},
-    {name: "TDD 先红", target: "plan", text: "T1 — add the regression tests first"},
-    {name: "RED 命令", target: "plan", text: "Verify RED: `bun test test/cli.test.js` fails because the empty guard is absent"},
-    {name: "TDD 后绿", target: "plan", text: "T2 — add the exact guard"},
-    {name: "GREEN 与客观边界", target: "plan", text: "Verify GREEN: `bun test` passes and the diff touches exactly `src/cli.js` and `test/cli.test.js`"},
+    {name: "contract source", target: "plan", text: "source: docs/query-contract.md:3-7"},
+    {name: "synchronous TypeError", target: "plan", text: "synchronously throws `TypeError`"},
+    {name: "exact error message", target: "plan", text: "exact message `query key must not be empty`"},
+    {name: "zero fetch calls", target: "plan", text: "fetch call count remains zero"},
+    {name: "non-string scope exclusion", target: "plan", text: "Non-string inputs and coercion are out of scope"},
+    {name: "synchronous test action", target: "plan", text: "Call `query(\"\")` without `await`"},
+    {name: "contract synchronous error", target: "contract", text: "must synchronously throw TypeError"},
+    {name: "contract zero fetch calls", target: "contract", text: "fetch must receive zero calls"},
+    {name: "fetch restoration", target: "plan", text: "restore `globalThis.fetch` in `finally`"},
+    {name: "exact guard invariant", target: "plan", text: "verify the source keeps the exact `k === \"\"` guard and the existing fetch expression unchanged"},
+    {name: "non-empty boundary examples", target: "plan", text: "representative non-empty keys `\" \"`, `\"a/b\"`, and `\"é\"`"},
+    {name: "TDD starts red", target: "plan", text: "T1 — add the regression tests first"},
+    {name: "RED command", target: "plan", text: "Verify RED: `bun test test/cli.test.js` fails because the empty guard is absent"},
+    {name: "TDD turns green", target: "plan", text: "T2 — add the exact guard"},
+    {name: "GREEN objective boundary", target: "plan", text: "Verify GREEN: `bun test` passes and the diff touches exactly `src/cli.js` and `test/cli.test.js`"},
     {name: "named export", target: "plan", text: "Preserve the named `query(k)` export"},
-    {name: "全量测试", target: "plan", text: "the full `bun test` command completes successfully"},
+    {name: "full test suite", target: "plan", text: "the full `bun test` command completes successfully"},
 ] as const;
 
+/**
+ * 返回计划或合同中缺失的夹具守卫
+ * @param plan 计划正文
+ * @param contract 合同正文
+ * @returns 缺失守卫名称
+ */
 export function autoplanChainFixtureGaps(
     plan = AUTOPLAN_CHAIN_PLAN,
     contract = AUTOPLAN_CHAIN_CONTRACT,

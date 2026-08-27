@@ -1,18 +1,19 @@
 /**
- * @fileoverview 规划评审证据在写入中断后仍可恢复，且不依赖计划正文指纹。
- *
- * 层级：gate · 成本：免费 · 方法：执行生产台账 CLI，并检查所有宿主产物。
+ * @fileoverview 验证规划评审台账在写入中断后的恢复能力
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import {getHostConfig} from "../hosts/index.ts";
+import {getHostConfig} from "../hosts";
 import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
 
+/**
+ * 规划评审恢复测试夹具
+ */
 interface Fixture {
     home: string;
     repo: string;
@@ -21,6 +22,13 @@ interface Fixture {
     env: Record<string, string | undefined>;
 }
 
+/**
+ * 在夹具仓库中执行命令
+ * @param fx 测试夹具
+ * @param argv 命令及参数
+ * @param stdin 可选标准输入
+ * @returns 命令退出码和输出
+ */
 function run(fx: Fixture, argv: string[], stdin?: string) {
     const result = Bun.spawnSync(argv, {
         cwd: fx.repo,
@@ -36,6 +44,10 @@ function run(fx: Fixture, argv: string[], stdin?: string) {
     };
 }
 
+/**
+ * 创建隔离的评审恢复仓库
+ * @returns 完整测试夹具
+ */
 function fixture(): Fixture {
     const root = mkdtempSync(join(tmpdir(), "parax-plan-review-interruption-"));
     roots.push(root);
@@ -63,6 +75,12 @@ function fixture(): Fixture {
     return {...bare, plan, project};
 }
 
+/**
+ * 写入一条规划评审记录
+ * @param fx 测试夹具
+ * @param type 评审类型
+ * @returns 台账命令结果
+ */
 function writeReview(fx: Fixture, type = "plan-review") {
     const record = {
         type,
@@ -77,6 +95,11 @@ function writeReview(fx: Fixture, type = "plan-review") {
     return run(fx, ["bun", join(ROOT, "bin", "parax-review-log.ts"), "write"], JSON.stringify(record));
 }
 
+/**
+ * 读取评审台账中的记录
+ * @param fx 测试夹具
+ * @returns 解析后的评审记录
+ */
 function records(fx: Fixture): Array<Record<string, unknown>> {
     const result = run(fx, ["bun", join(ROOT, "bin", "parax-review-log.ts"), "read"]);
     expect(result.status, result.stderr).toBe(0);
@@ -84,7 +107,9 @@ function records(fx: Fixture): Array<Record<string, unknown>> {
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("planning-review interruption recovery without fingerprints", () => {

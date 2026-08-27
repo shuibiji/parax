@@ -1,4 +1,3 @@
-// Tier: gate · Cost: free · Method: isolated filesystem writes plus production CLI subprocesses
 /**
  * @fileoverview Skill 路由必须分别支持 Claude Code 与 Codex 的全局和项目级指令文件
  */
@@ -147,22 +146,32 @@ describe("routing scope files", () => {
         expect(projectRoutingDeclined("claude", "owner-repo", env)).toBe(false);
     });
 
-    test("generates the correct instruction file and command for each host", () => {
+    test("generates the correct instruction file command and Skill syntax for each host", () => {
         const claude = genRoutingInjection(2, "${PARAX_ROOT}/bin/", "claude");
         expect(claude).toContain("CLAUDE.md");
         expect(claude).toContain("--host claude --mode local");
+        expect(claude).toContain("invoke /parax:plan");
+        expect(claude).not.toContain("$parax-plan");
         expect(claude).not.toContain("AGENTS.md");
 
         const codex = genRoutingInjection(2, "${PARAX_ROOT}/bin/", "codex");
         expect(codex).toContain("AGENTS.md");
         expect(codex).toContain("--host codex --mode shared");
+        expect(codex).toContain("invoke $parax-plan");
+        expect(codex).not.toContain("/parax:plan");
         expect(codex).not.toContain("CLAUDE.md");
     });
 
     test("generated blocks use stable ownership markers", () => {
-        const block = routingBlock();
-        expect(block).toStartWith("<!-- parax:routing:start -->");
-        expect(block).toEndWith("<!-- parax:routing:end -->");
+        const claude = routingBlock("claude");
+        const codex = routingBlock("codex");
+        expect(claude).toStartWith("<!-- parax:routing:start -->");
+        expect(claude).toContain("invoke /parax:plan");
+        expect(claude).toEndWith("<!-- parax:routing:end -->");
+        expect(codex).toStartWith("<!-- parax:routing:start -->");
+        expect(codex).toContain("invoke $parax-plan");
+        expect(codex).not.toContain("/parax:plan");
+        expect(codex).toEndWith("<!-- parax:routing:end -->");
     });
 });
 

@@ -82,6 +82,8 @@ export interface HostConfig {
     install: {
         // Skill 名称是否添加 parax 前缀
         prefixable: boolean;
+        // 全局 Skill 发现目录
+        globalSkillRoot?: string;
         // Skill 目录安装方式
         linkingStrategy: "real-dir-symlink" | "symlink-generated" | "marketplace-plugin";
         // 宿主原生插件身份
@@ -155,6 +157,9 @@ export function validateHostConfig(config: HostConfig): string[] {
         ["globalRoot", config.globalRoot],
         ["localSkillRoot", config.localSkillRoot],
         ["hostSubdir", config.hostSubdir],
+        ...(config.install.globalSkillRoot
+            ? [["install.globalSkillRoot", config.install.globalSkillRoot] as const]
+            : []),
     ] as const) {
         if (!PATH_REGEX.test(value)) {
             errors.push(`${field} '${value}' contains invalid characters`);

@@ -11,7 +11,7 @@ const codex: HostConfig = {
     cliCommand: "codex",
     cliAliases: [],
 
-    globalRoot: ".codex/skills/parax",
+    globalRoot: ".codex/parax",
     localSkillRoot: ".agents/skills",
     hostSubdir: ".agents",
     usesEnvVars: true,
@@ -26,12 +26,12 @@ const codex: HostConfig = {
     generation: {
         generateMetadata: true,
         metadataFormat: "openai.yaml",
-        // 跳过会递归调用 Codex 或缺少等价确认和文件编辑钩子的 Skill
-        skipSkills: ["codex", "careful", "freeze", "unfreeze"],
+        // 跳过会在 Codex 内递归调用 Codex 的 Skill
+        skipSkills: ["codex"],
     },
 
     pathRewrites: [
-        {from: "${PARAX_ROOT}", to: "${PARAX_ROOT:-$HOME/.codex/skills/parax}"},
+        {from: "${PARAX_ROOT}", to: "${PARAX_ROOT:-$HOME/.codex/parax}"},
     ],
     toolRewrites: {},
     // Codex 宿主不生成调用 Codex 的代码评审对抗步骤
@@ -39,16 +39,13 @@ const codex: HostConfig = {
 
     runtimeRoot: {
         // 生成目录通过符号链接共享运行时资源
-        globalSymlinks: ["assets", "bin", "lib", "locales", "docs", "skills", "package.json", "PARAX.md"],
+        globalSymlinks: ["assets", "bin", "hosts", "lib", "locales", "docs", "skills", "package.json", "PARAX.md"],
     },
 
     install: {
-        prefixable: false,
-        linkingStrategy: "marketplace-plugin",
-        plugin: {
-            name: "parax",
-            marketplace: "parax-local",
-        },
+        prefixable: true,
+        globalSkillRoot: ".codex/skills",
+        linkingStrategy: "symlink-generated",
     },
 
     coAuthorTrailer: "Co-Authored-By: OpenAI Codex <noreply@openai.com>",

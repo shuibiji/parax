@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: bounded private JSONL writes in an isolated directory.
+/**
+ * @fileoverview 验证浏览器日志的私有权限和大小上限
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, statSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -9,7 +11,9 @@ import {appendBrowserLog} from "../lib/browser-logs.ts";
 const roots: string[] = [];
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("Browser persistent logs", () => {

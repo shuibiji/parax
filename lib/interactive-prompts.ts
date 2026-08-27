@@ -276,8 +276,11 @@ export async function promptForSetupProfile(
  */
 export interface SetupCapabilityPromptState {
     browserAvailable: boolean;
+    browserVersion?: string;
     codexAvailable: boolean;
+    codexVersion?: string;
     codegraphAvailable: boolean;
+    codegraphVersion?: string;
 }
 
 /**
@@ -298,6 +301,60 @@ function capabilityAvailable(
         case "codegraph":
             return state.codegraphAvailable;
     }
+}
+
+/**
+ * 读取能力当前安装版本
+ * @param name 能力名称
+ * @param state 能力探测状态
+ * @returns 已检测版本或空值
+ */
+function capabilityVersion(
+    name: SetupCapability,
+    state: SetupCapabilityPromptState,
+): string | undefined {
+    switch (name) {
+        case "browser":
+            return state.browserVersion;
+        case "codex":
+            return state.codexVersion;
+        case "codegraph":
+            return state.codegraphVersion;
+    }
+}
+
+/**
+ * 生成能力安装状态和选择含义提示
+ * @param name 能力名称
+ * @param required 是否为宿主必需能力
+ * @param profile 当前安装方案
+ * @param state 能力探测状态
+ * @returns 能力状态提示
+ */
+function capabilityHint(
+    name: SetupCapability,
+    required: boolean,
+    profile: SetupProfile,
+    state: SetupCapabilityPromptState,
+): string {
+    const available = capabilityAvailable(name, state);
+    const version = capabilityVersion(name, state);
+    const parts = [
+        available
+            ? version
+                ? uiText("setup.capabilities.installedVersion", {version})
+                : uiText("setup.capabilities.installed")
+            : uiText(`setup.capabilities.${name}InstallHint`),
+    ];
+    if (profile === "default" && name === "codex") {
+        parts.push(uiText("setup.capabilities.recommended"));
+    }
+    if (required) {
+        parts.push(uiText("setup.capabilities.requiredByHost"));
+    } else if (available) {
+        parts.push(uiText("setup.capabilities.leaveInstalled"));
+    }
+    return parts.join(" · ");
 }
 
 /**
@@ -323,18 +380,12 @@ export async function promptForSetupCapabilities(
         options: choices.map((choice) => ({
             value: choice.name,
             label: uiText(`setup.capability.${choice.name}`),
-            hint: choice.required
-                ? uiText("setup.capabilities.requiredByHost")
-                : capabilityAvailable(choice.name, state)
-                    ? uiText("setup.status.ready")
-                    : uiText(`setup.capabilities.${choice.name}InstallHint`),
+            hint: capabilityHint(choice.name, choice.required, profile, state),
             disabled: choice.required || undefined,
         })),
-        initialValues: profile === "custom"
-            ? optional
-                .filter(({name}) => capabilityAvailable(name, state))
-                .map(({name}) => name)
-            : [],
+        initialValues: choices
+            .filter(({name, required}) => required || capabilityAvailable(name, state))
+            .map(({name}) => name),
         required: false,
     });
     if (api.isCancel(selected)) {
@@ -344,12 +395,14 @@ export async function promptForSetupCapabilities(
     if (
         !Array.isArray(selected)
         || !selected.every((value) =>
-            typeof value === "string" && optional.some(({name}) => name === value),
+            typeof value === "string" && choices.some(({name}) => name === value),
         )
     ) {
         throw new Error(`invalid capability prompt result: ${String(selected)}`);
     }
-    return selected as SetupCapability[];
+    return selected.filter((value): value is SetupCapability =>
+        optional.some(({name}) => name === value),
+    );
 }
 
 /**

@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: static generated-prose guards.
+/**
+ * @fileoverview 验证共享待办策略在各业务模式中的边界
+ */
 import {describe, expect, test} from "bun:test";
 
 import {genTodosPolicy, TODOS_POLICY_MODES} from "../scripts/resolvers/gen-todos-policy.ts";

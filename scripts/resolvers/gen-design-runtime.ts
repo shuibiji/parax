@@ -2,7 +2,7 @@
  * @fileoverview 构建设计图片运行审批和对比页面流程
  */
 
-import type {BuildContext} from "./index.ts";
+import type {BuildContext} from ".";
 
 // 设计运行流程支持的模式
 export type DesignRuntimeMode = "plan-review" | "consultation" | "shotgun";

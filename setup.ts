@@ -8,6 +8,7 @@ import {
     existsSync,
     lstatSync,
     mkdirSync,
+    mkdtempSync,
     readFileSync,
     readlinkSync,
     readdirSync,
@@ -16,7 +17,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {createRequire} from "node:module";
-import {homedir} from "node:os";
+import {homedir, tmpdir} from "node:os";
 import {dirname, join, relative, resolve, sep} from "node:path";
 import {withFileLock, writeFileAtomic} from "./lib/file-transaction.ts";
 import {
@@ -27,6 +28,7 @@ import {
 } from "./lib/browser-setup.ts";
 import {
     isOwnedRuntime,
+    isOwnedRuntimeRoot,
     pathEntryExists,
     readParaxPackageName,
     runtimeRoot,
@@ -34,8 +36,11 @@ import {
     type RuntimeInstallation,
 } from "./lib/runtime-ownership.ts";
 import {validateAllConfigs, type HostConfig} from "./scripts/host-config.ts";
-import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts/index.ts";
+import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts";
 import {externalSkillName, generatedSkillName} from "./scripts/host-docs.ts";
+import {
+    installCodexHooks,
+} from "./lib/codex-hooks.ts";
 import {
     codexPluginId,
     codexPluginPaths,
@@ -43,7 +48,7 @@ import {
     listInstalledCodexPlugins,
     marketplaceMatches,
     pluginMatches,
-    syncCodexPlugin,
+    removeCodexPlugin,
     type CodexPluginIdentity,
 } from "./lib/codex-plugin.ts";
 import {
@@ -74,7 +79,12 @@ import {createSetupTui, type SetupTui} from "./lib/setup-tui.ts";
 import {
     applyConfigChanges,
     currentInteractiveConfigSpecs,
+    getConfigValue,
 } from "./bin/parax-config.ts";
+import {
+    installRoutingBlock,
+    type RoutingHost,
+} from "./lib/skill-routing.ts";
 import {uiText} from "./lib/ui-locale.ts";
 import {
     createSetupCapabilityPlan,
@@ -89,10 +99,14 @@ import {
 const REPO_ROOT = import.meta.dirname!;
 // 生成技能目录
 const SKILLS_DIR = join(REPO_ROOT, "skills");
-// 当前 ParaX 包版本
-const PACKAGE_VERSION = (JSON.parse(
+// ParaX 包清单
+const PACKAGE_MANIFEST = JSON.parse(
     readFileSync(join(REPO_ROOT, "package.json"), "utf8"),
-) as {version: string}).version;
+) as {version: string; dependencies?: Record<string, string>};
+// 当前 ParaX 包版本
+const PACKAGE_VERSION = PACKAGE_MANIFEST.version;
+// 当前 Playwright 自动化版本
+const PLAYWRIGHT_VERSION = PACKAGE_MANIFEST.dependencies?.playwright ?? "unknown";
 // Claude 宿主配置
 const CLAUDE_HOST = getHostConfig("claude");
 // Claude 持久运行时根目录
@@ -106,6 +120,16 @@ const CLAUDE_SKILLS_DIR = join(
 const CLAUDE_PLUGIN_ROOT = join(CLAUDE_SKILLS_DIR, "parax");
 // Claude 插件规范源目录
 const CLAUDE_CANONICAL_PLUGIN_ROOT = join(CLAUDE_RUNTIME_ROOT, "claude-plugin");
+// Codex 配置根目录
+const CODEX_HOME = resolve(process.env["CODEX_HOME"] ?? join(homedir(), ".codex"));
+// 旧版 Codex marketplace 运行时目录
+const LEGACY_CODEX_RUNTIME_ROOT = join(homedir(), ".codex", "skills", "parax");
+// 旧版 Codex marketplace 插件身份
+const LEGACY_CODEX_PLUGIN_IDENTITY: CodexPluginIdentity = {
+    name: "parax",
+    marketplace: "parax-local",
+    version: PACKAGE_VERSION,
+};
 // Claude Code 设置文件
 const CLAUDE_SETTINGS = join(
     process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"),
@@ -173,20 +197,16 @@ function runtimeInstallation(): RuntimeInstallation {
 const INSTALLATION = runtimeInstallation();
 
 /**
- * 返回 Codex 宿主声明的插件身份
+ * 返回 Codex 全局 Skill 发现目录
  * @param host Codex 宿主配置
- * @returns 插件身份
+ * @returns 全局 Skill 目录
  */
-function codexPluginIdentity(host: HostConfig): CodexPluginIdentity {
-    const plugin = host.install.plugin;
-    if (host.install.linkingStrategy !== "marketplace-plugin" || !plugin) {
-        throw new Error("Codex host is missing marketplace plugin configuration");
+function codexSkillsRoot(host: HostConfig): string {
+    const root = host.install.globalSkillRoot;
+    if (host.install.linkingStrategy !== "symlink-generated" || !root) {
+        throw new Error("Codex host is missing a global Skill root");
     }
-    return {
-        name: plugin.name,
-        marketplace: plugin.marketplace,
-        version: PACKAGE_VERSION,
-    };
+    return join(homedir(), root);
 }
 
 // Claude Hook 命令
@@ -328,6 +348,11 @@ function copyRuntimeDependencies(targetRoot: string): void {
             recursive: true,
             force: true,
             dereference: true,
+            /**
+             * 排除依赖包内部的嵌套依赖目录
+             * @param source 当前复制路径
+             * @returns 是否复制当前路径
+             */
             filter: (source) => !relative(packageRoot, source).split(sep).includes("node_modules"),
         });
 
@@ -382,24 +407,39 @@ function compareReleaseVersions(left: string, right: string): number {
  * @returns 包清单和所有权标记中的有效版本
  */
 function installedRuntimeVersions(host: HostConfig): string[] {
-    const root = runtimeRoot(host);
+    const roots = [runtimeRoot(host)];
+    if (host.name === "codex" && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT)) {
+        roots.push(LEGACY_CODEX_RUNTIME_ROOT);
+    }
     const versions: string[] = [];
-    for (const path of [
-        join(root, "package.json"),
-        join(root, ".parax-owned.json"),
-    ]) {
-        try {
-            const value = (
-                JSON.parse(readFileSync(path, "utf8")) as {version?: unknown}
-            ).version;
-            if (parseReleaseVersion(value)) {
-                versions.push(value as string);
+    for (const root of roots) {
+        for (const path of [
+            join(root, "package.json"),
+            join(root, ".parax-owned.json"),
+        ]) {
+            try {
+                const value = (
+                    JSON.parse(readFileSync(path, "utf8")) as {version?: unknown}
+                ).version;
+                if (parseReleaseVersion(value)) {
+                    versions.push(value as string);
+                }
+            } catch {
+                // 缺失或损坏的单个文件由现有所有权证据触发修复
             }
-        } catch {
-            // 缺失或损坏的单个文件由现有所有权证据触发修复
         }
     }
     return versions;
+}
+
+/**
+ * 判断宿主是否存在当前或可迁移的旧版运行时
+ * @param host 宿主配置
+ * @returns 是否存在归 ParaX 所有的安装
+ */
+function hasOwnedHostInstallation(host: HostConfig): boolean {
+    return isOwnedRuntime(host)
+        || (host.name === "codex" && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT));
 }
 
 /**
@@ -416,7 +456,7 @@ function assertRuntimeAvailable(host: HostConfig): void {
     if (!parseReleaseVersion(PACKAGE_VERSION)) {
         throw new Error(`invalid ParaX source version: ${PACKAGE_VERSION}`);
     }
-    if (isOwnedRuntime(host)) {
+    if (hasOwnedHostInstallation(host)) {
         const newer = installedRuntimeVersions(host)
             .find((version) => compareReleaseVersions(version, PACKAGE_VERSION) > 0);
         if (newer) {
@@ -598,6 +638,25 @@ function isLegacyCodexSkill(skillDir: string): boolean {
 }
 
 /**
+ * 在目标缺失或确属 ParaX 时建立 Codex Skill 链接
+ * @param src Skill 源路径
+ * @param dst Skill 目标路径
+ * @param host Codex 宿主配置
+ */
+function linkOwnedCodexSkill(src: string, dst: string, host: HostConfig): void {
+    if (
+        pathEntryExists(dst)
+        && !isCurrentCodexSkill(dst, host)
+        && !isLegacyCodexSkill(dst)
+    ) {
+        throw new Error(
+            `refusing to replace foreign Codex skill at ${dst}; move it before setup`,
+        );
+    }
+    linkForce(src, dst);
+}
+
+/**
  * 拒绝覆盖目标宿主中的外来同名技能
  * @param host 宿主配置
  */
@@ -627,26 +686,32 @@ function assertSkillsAvailable(host: HostConfig): void {
         return;
     }
 
-    const root = runtimeRoot(host);
-    const identity = codexPluginIdentity(host);
-    const paths = codexPluginPaths(root, identity);
-    const marketplace = listCodexMarketplaces(REPO_ROOT)
-        .find((row) => row.name === identity.marketplace);
-    if (marketplace && !marketplaceMatches(marketplace, paths, identity)) {
-        throw new Error(
-            `refusing to replace foreign Codex marketplace ${identity.marketplace} at ${String(marketplace.root)}`,
+    if (cliOnPath("codex")) {
+        const legacyPaths = codexPluginPaths(
+            LEGACY_CODEX_RUNTIME_ROOT,
+            LEGACY_CODEX_PLUGIN_IDENTITY,
         );
-    }
-    const pluginId = codexPluginId(identity);
-    const plugin = listInstalledCodexPlugins(REPO_ROOT)
-        .find((row) => row.pluginId === pluginId);
-    if (plugin && !pluginMatches(plugin, paths, identity)) {
-        throw new Error(`refusing to replace foreign Codex plugin ${pluginId}`);
+        const marketplace = listCodexMarketplaces(REPO_ROOT)
+            .find((row) => row.name === LEGACY_CODEX_PLUGIN_IDENTITY.marketplace);
+        if (
+            marketplace
+            && !marketplaceMatches(marketplace, legacyPaths, LEGACY_CODEX_PLUGIN_IDENTITY)
+        ) {
+            throw new Error(
+                `refusing to replace foreign Codex marketplace ${LEGACY_CODEX_PLUGIN_IDENTITY.marketplace} at ${String(marketplace.root)}`,
+            );
+        }
+        const pluginId = codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY);
+        const plugin = listInstalledCodexPlugins(REPO_ROOT)
+            .find((row) => row.pluginId === pluginId);
+        if (plugin && !pluginMatches(plugin, legacyPaths, LEGACY_CODEX_PLUGIN_IDENTITY)) {
+            throw new Error(`refusing to replace foreign Codex plugin ${pluginId}`);
+        }
     }
 
-    const hostSkills = resolve(root, "..");
-    for (const {name} of installableCodexSkills(host)) {
-        const target = join(hostSkills, externalSkillName(name));
+    const hostSkills = codexSkillsRoot(host);
+    for (const {externalName} of installableCodexSkills(host)) {
+        const target = join(hostSkills, externalName);
         if (
             pathEntryExists(target)
             && !isCurrentCodexSkill(target, host)
@@ -837,127 +902,139 @@ function installClaude(host: HostConfig): void {
 }
 
 /**
- * 写入 Codex 本地市场和插件源文件
+ * 删除 Setup 以前留在源码目录中的 Codex 生成文件
  * @param host Codex 宿主配置
- * @param root Codex 持久运行时根目录
- * @param identity 插件身份
- * @returns 插件包含的 Skill 数量
  */
-function writeCodexPluginSource(
-    host: HostConfig,
-    root: string,
-    identity: CodexPluginIdentity,
-): number {
-    const paths = codexPluginPaths(root, identity);
-    rmSync(paths.marketplaceRoot, {recursive: true, force: true});
-    const marketplaceManifest = join(paths.marketplaceRoot, ".agents", "plugins");
-    const pluginManifest = join(paths.sourceRoot, ".codex-plugin");
-    const pluginSkills = join(paths.sourceRoot, "skills");
-    mkdirSync(marketplaceManifest, {recursive: true});
-    mkdirSync(pluginManifest, {recursive: true});
-    mkdirSync(pluginSkills, {recursive: true});
-
-    writeFileSync(
-        join(marketplaceManifest, "marketplace.json"),
-        JSON.stringify({
-            name: identity.marketplace,
-            plugins: [{
-                name: identity.name,
-                source: {source: "local", path: `./plugins/${identity.name}`},
-                policy: {installation: "AVAILABLE", authentication: "ON_INSTALL"},
-                category: "Productivity",
-            }],
-        }, null, 2) + "\n",
-        "utf8",
-    );
-    writeFileSync(
-        join(pluginManifest, "plugin.json"),
-        JSON.stringify({
-            name: identity.name,
-            description: "PRD-driven, gated, traceable agent workflows for Codex.",
-            version: identity.version,
-            skills: "./skills/",
-        }, null, 2) + "\n",
-        "utf8",
-    );
-
-    const generatedDir = join(REPO_ROOT, host.hostSubdir, "skills");
-    let installed = 0;
-    for (const {externalName} of installableCodexSkills(host)) {
-        const generated = join(generatedDir, externalName);
-        if (existsSync(join(generated, "SKILL.md"))) {
-            copyForce(generated, join(pluginSkills, externalName));
-            installed++;
-        }
+function removeOwnedCodexBuildOutput(host: HostConfig): void {
+    const skillsRoot = join(REPO_ROOT, host.hostSubdir, "skills");
+    if (!existsSync(skillsRoot)) {
+        return;
     }
-    return installed;
+    for (const entry of readdirSync(skillsRoot, {withFileTypes: true})) {
+        if (!entry.isDirectory()) {
+            continue;
+        }
+        const skillFile = join(skillsRoot, entry.name, "SKILL.md");
+        if (!existsSync(skillFile)) {
+            continue;
+        }
+        const content = readFileSync(skillFile, "utf8");
+        const source = content.match(/<!-- AUTO-GENERATED from ([^/]+)\/SKILL\.md\.tmpl/);
+        if (!source) {
+            continue;
+        }
+        const sourceName = source[1]!;
+        if (
+            !existsSync(join(SKILLS_DIR, sourceName, "SKILL.md.tmpl"))
+            || (entry.name !== sourceName && entry.name !== externalSkillName(sourceName))
+        ) {
+            continue;
+        }
+        rmSync(join(skillsRoot, entry.name), {recursive: true, force: true});
+    }
+    if (readdirSync(skillsRoot).length === 0) {
+        rmSync(skillsRoot, {recursive: true, force: true});
+    }
+    const hostRoot = dirname(skillsRoot);
+    if (existsSync(hostRoot) && readdirSync(hostRoot).length === 0) {
+        rmSync(hostRoot, {recursive: true, force: true});
+    }
 }
 
 /**
- * 删除归 ParaX 所有的旧版 Codex 平铺 Skill
+ * 构建并安装 Codex 运行时和带前缀的 Skill
  * @param host Codex 宿主配置
  */
-function removeOwnedFlatCodexSkills(host: HostConfig): void {
-    const root = runtimeRoot(host);
-    const hostSkills = resolve(root, "..");
-    const runtimeBase = host.globalRoot.split("/").pop();
-    if (existsSync(hostSkills)) {
+function installCodex(host: HostConfig): void {
+    const buildRoot = mkdtempSync(join(tmpdir(), "parax-codex-build-"));
+    try {
+        log(`parax: building ${host.name} skills...`);
+        const build = spawnSync("bun", [join(REPO_ROOT, "scripts", "gen-skill-docs.ts")], {
+            cwd: REPO_ROOT,
+            env: {
+                ...process.env,
+                PARAX_GENERATED_ROOT: buildRoot,
+                PARAX_HOST: host.name,
+            },
+            encoding: "utf8",
+            stdio: QUIET || TUI_ACTIVE ? ["ignore", "pipe", "pipe"] : "inherit",
+        });
+        if (build.status !== 0) {
+            let details = "";
+            if (build.stderr?.trim()) {
+                details = `\n${build.stderr.trim()}`;
+            }
+            throw new Error(`${host.name} build exited ${build.status ?? "unknown"}${details}`);
+        }
+        if (isOwnedRuntime(host)) {
+            // 复制运行时前先保留所有权证据
+            writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
+        }
+
+        const root = runtimeRoot(host);
+        mkdirSync(root, {recursive: true});
+        copyHostRuntimeAssets(host, root);
+        copyRuntimeDependencies(root);
+        writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
+
+        const generatedDir = join(buildRoot, host.hostSubdir, "skills");
+        const canonicalRoot = join(root, "codex-skills");
+        rmSync(canonicalRoot, {recursive: true, force: true});
+        mkdirSync(canonicalRoot, {recursive: true});
+        const hostSkills = codexSkillsRoot(host);
+        mkdirSync(hostSkills, {recursive: true});
+
         for (const entry of readdirSync(hostSkills)) {
             const target = join(hostSkills, entry);
             if (
                 entry.startsWith("parax-")
-                && entry !== runtimeBase
-                && (
-                    isCurrentCodexSkill(target, host)
-                    || isLegacyCodexSkill(target)
-                )
+                && (isCurrentCodexSkill(target, host) || isLegacyCodexSkill(target))
             ) {
                 rmSync(target, {recursive: true, force: true});
             }
         }
-    }
-    rmSync(join(root, "codex-skills"), {recursive: true, force: true});
-}
 
-/**
- * 安装 Codex 本地市场插件并迁移旧版平铺 Skill
- * @param host Codex 宿主配置
- */
-function installCodex(host: HostConfig): void {
-    log(`parax: building ${host.name} skills...`);
-    const build = spawnSync("bun", [join(REPO_ROOT, "scripts", "gen-skill-docs.ts")], {
-        cwd: REPO_ROOT,
-        env: {...process.env, PARAX_HOST: host.name},
-        encoding: "utf8",
-        stdio: QUIET || TUI_ACTIVE ? ["ignore", "pipe", "pipe"] : "inherit",
-    });
-    if (build.status !== 0) {
-        let details = "";
-        if (build.stderr?.trim()) {
-            details = `\n${build.stderr.trim()}`;
+        let linked = 0;
+        for (const {externalName} of installableCodexSkills(host)) {
+            const generated = join(generatedDir, externalName);
+            if (!existsSync(join(generated, "SKILL.md"))) {
+                continue;
+            }
+            const canonical = join(canonicalRoot, externalName);
+            copyForce(generated, canonical);
+            linkOwnedCodexSkill(canonical, join(hostSkills, externalName), host);
+            linked++;
         }
-        throw new Error(`${host.name} build exited ${build.status ?? "unknown"}${details}`);
+
+        if (cliOnPath("codex")) {
+            const removed = removeCodexPlugin(
+                LEGACY_CODEX_RUNTIME_ROOT,
+                LEGACY_CODEX_PLUGIN_IDENTITY,
+                REPO_ROOT,
+            );
+            if (removed.foreignRegistration) {
+                throw new Error("refusing to remove a foreign Codex plugin registration");
+            }
+        }
+        if (
+            resolve(LEGACY_CODEX_RUNTIME_ROOT) !== resolve(root)
+            && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT)
+        ) {
+            rmSync(LEGACY_CODEX_RUNTIME_ROOT, {recursive: true, force: true});
+        }
+        removeOwnedCodexBuildOutput(host);
+        const hooks = installCodexHooks(
+            root,
+            CODEX_HOME,
+            [LEGACY_CODEX_RUNTIME_ROOT],
+        );
+
+        log(`parax: linked ${linked} ${host.name} skills into ${hostSkills}/parax-*`);
+        log(`  hooks: ${hooks.path}${hooks.changed ? " (updated)" : " (unchanged)"}`);
+        log(`  runtime root: ${root}`);
+    } finally {
+        rmSync(buildRoot, {recursive: true, force: true});
     }
-    if (isOwnedRuntime(host)) {
-        // 先写 ownership marker 再覆盖作为所有权证据的运行时资产
-        writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
-    }
-
-    const root = runtimeRoot(host);
-    mkdirSync(root, {recursive: true});
-    copyHostRuntimeAssets(host, root);
-    copyRuntimeDependencies(root);
-
-    const identity = codexPluginIdentity(host);
-    const installed = writeCodexPluginSource(host, root, identity);
-    const synced = syncCodexPlugin(root, identity, REPO_ROOT);
-    removeOwnedFlatCodexSkills(host);
-
-    writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
-    log(`parax: installed ${installed} Codex skills as ${codexPluginId(identity)}`);
-    log(`  plugin state: ${synced.enabled ? "enabled" : "disabled"}`);
-    log("  review plugin hooks in a new Codex session with /hooks");
-    log(`  runtime root: ${root}`);
 }
 
 /**
@@ -993,7 +1070,15 @@ async function ensureChromiumAvailable(
         uiText("setup.chromium.installed"),
         async () => {
             await ensureBrowserChromiumAsync({
+                /**
+                 * 探测 Chromium 当前状态
+                 * @returns Chromium 探测结果
+                 */
                 probe: () => probeBrowserChromiumDetailed(REPO_ROOT),
+                /**
+                 * 安装 Playwright Chromium
+                 * @returns 安装结果
+                 */
                 install: () => installBrowserChromiumDetailed(REPO_ROOT),
             });
         },
@@ -1185,6 +1270,78 @@ interface SetupSelection {
     configSpecs: InteractiveConfigSpec[];
 }
 
+// Default Setup 中需要明确展示的高影响配置
+const DEFAULT_SETUP_CONFIG_ROWS = [
+    ["artifact_scope_default", "setup.status.artifactScope"],
+    ["branch_naming_default", "setup.status.branchNaming"],
+    ["update_check", "config.label.update_check"],
+    ["auto_upgrade", "config.label.auto_upgrade"],
+    ["cross_project_learnings", "config.label.cross_project_learnings"],
+    ["question_tuning", "config.label.question_tuning"],
+] as const;
+
+/**
+ * 返回配置值的本地化展示文字
+ * @param value 配置值
+ * @returns 本地化值或原值
+ */
+function setupConfigValueLabel(value: string): string {
+    const key = `config.value.${value}`;
+    const label = uiText(key);
+    return label === key ? value : label;
+}
+
+/**
+ * 生成 Default Setup 的配置状态行
+ * @returns 路由和高影响配置的状态行
+ */
+function defaultSetupStatusRows(): Array<{
+    label: string;
+    value: string;
+    state: "action" | "ready";
+}> {
+    const rows: Array<{label: string; value: string; state: "action" | "ready"}> = [{
+        label: uiText("setup.status.routing"),
+        value: uiText("setup.value.routingGlobal"),
+        state: "action",
+    }];
+    for (const [configKey, labelKey] of DEFAULT_SETUP_CONFIG_ROWS) {
+        const value = getConfigValue(configKey);
+        if (value === null) {
+            throw new Error(`unknown Setup config key: ${configKey}`);
+        }
+        rows.push({
+            label: uiText(labelKey),
+            value: setupConfigValueLabel(value),
+            state: "ready",
+        });
+    }
+    return rows;
+}
+
+/**
+ * 将宿主配置缩窄为路由支持的宿主名称
+ * @param host 宿主配置
+ * @returns 路由宿主名称
+ */
+function setupRoutingHost(host: HostConfig): RoutingHost {
+    if (host.name === "claude" || host.name === "codex") {
+        return host.name;
+    }
+    throw new Error(`unsupported routing host: ${host.name}`);
+}
+
+/**
+ * 为宿主启用用户级自动路由
+ * @param host 宿主配置
+ * @returns 路由文件路径
+ */
+function installDefaultRouting(host: HostConfig): string {
+    const routingHost = setupRoutingHost(host);
+    const result = installRoutingBlock(routingHost, "global", process.cwd());
+    return result.file;
+}
+
 // 安装宿主时使用的模式和交互方案
 interface InstallTargetsOptions {
     repair?: boolean;
@@ -1232,6 +1389,9 @@ function setupStepCount(
         return targets.length;
     }
     let total = targets.length;
+    if (selection?.profile === "default") {
+        total += targets.length;
+    }
     if (selection.capabilities.browser && !chromium.ok) {
         total++;
     }
@@ -1263,10 +1423,6 @@ async function installTargets(
 ): Promise<void> {
     const repair = options.repair ?? false;
     const selection = options.selection;
-    for (const host of targets) {
-        assertRuntimeAvailable(host);
-        assertSkillsAvailable(host);
-    }
 
     const chromium = probeBrowserChromiumDetailed(REPO_ROOT);
     const codegraph = probeCodegraphCliSetup();
@@ -1288,6 +1444,9 @@ async function installTargets(
         codegraphValue = codegraph.version;
         codegraphState = "ready";
     }
+    const defaultStatusRows = selection?.profile === "default"
+        ? defaultSetupStatusRows()
+        : [];
     tui.status([
         {
             label: uiText("setup.status.hostTarget"),
@@ -1309,14 +1468,41 @@ async function installTargets(
             value: codegraphValue,
             state: codegraphState,
         },
+        ...defaultStatusRows,
     ]);
     tui.setStepTotal(setupStepCount(targets, selection, chromium, initialCodex, codegraph));
 
     const failures: string[] = [];
     const hostIntegration = new Map<string, boolean>();
+    let codexStatus = uiText("setup.status.skipped");
+    if (initialCodex.state === "ready" || initialCodex.state === "auth-required") {
+        codexStatus = codexSecondVoiceLabel(initialCodex);
+    }
+    let codexDependencyReady = selection?.capabilities.codex !== true
+        || initialCodex.state === "ready"
+        || initialCodex.state === "auth-required";
+    if (selection?.capabilities.codex) {
+        try {
+            codexStatus = await ensureCodexAvailable(tui, initialCodex);
+            codexDependencyReady = true;
+        } catch (error) {
+            const message = setupErrorMessage(error);
+            failures.push(`Codex CLI: ${message}`);
+            codexStatus = uiText("setup.status.failed");
+            codexDependencyReady = false;
+            process.stderr.write(`Codex CLI: ${message}\n`);
+        }
+    }
+
     for (const host of targets) {
         const label = uiText("setup.host.installing", {host: host.displayName});
+        if (host.name === "codex" && !codexDependencyReady) {
+            hostIntegration.set(host.name, false);
+            continue;
+        }
         try {
+            assertRuntimeAvailable(host);
+            assertSkillsAvailable(host);
             await tui.step(
                 label,
                 uiText("setup.host.ready", {host: host.displayName}),
@@ -1328,6 +1514,31 @@ async function installTargets(
             failures.push(`${host.displayName}: ${message}`);
             hostIntegration.set(host.name, false);
             process.stderr.write(`${label}: ${message}\n`);
+        }
+    }
+
+    const routingFiles: string[] = [];
+    let routingStatus = uiText("setup.status.unchanged");
+    if (selection?.profile === "default") {
+        routingStatus = uiText("setup.value.routingGlobal");
+        for (const host of targets) {
+            if (!hostIntegration.get(host.name)) {
+                continue;
+            }
+            try {
+                await tui.step(
+                    uiText("setup.routing.installing", {host: host.displayName}),
+                    uiText("setup.routing.installed", {host: host.displayName}),
+                    () => {
+                        routingFiles.push(installDefaultRouting(host));
+                    },
+                );
+            } catch (error) {
+                const message = setupErrorMessage(error);
+                failures.push(`${host.displayName} routing: ${message}`);
+                routingStatus = uiText("setup.status.failed");
+                process.stderr.write(`${host.displayName} routing: ${message}\n`);
+            }
         }
     }
 
@@ -1343,21 +1554,6 @@ async function installTargets(
             failures.push(`Browser automation: ${message}`);
             chromiumStatus = uiText("setup.status.failed");
             process.stderr.write(`Browser automation: ${message}\n`);
-        }
-    }
-
-    let codexStatus = uiText("setup.status.skipped");
-    if (initialCodex.state === "ready" || initialCodex.state === "auth-required") {
-        codexStatus = codexSecondVoiceLabel(initialCodex);
-    }
-    if (selection?.capabilities.codex) {
-        try {
-            codexStatus = await ensureCodexAvailable(tui, initialCodex);
-        } catch (error) {
-            const message = setupErrorMessage(error);
-            failures.push(`Codex CLI: ${message}`);
-            codexStatus = uiText("setup.status.failed");
-            process.stderr.write(`Codex CLI: ${message}\n`);
         }
     }
 
@@ -1439,6 +1635,21 @@ async function installTargets(
             value: uiText(`setup.profile.${selection.profile}`),
         }));
     }
+    if (selection?.profile === "default") {
+        summary.push(uiText("setup.summary.setting", {
+            label: uiText("setup.status.routing"),
+            value: routingStatus,
+        }));
+        for (const row of defaultStatusRows.slice(1)) {
+            summary.push(uiText("setup.summary.setting", {
+                label: row.label,
+                value: row.value,
+            }));
+        }
+        for (const file of routingFiles) {
+            summary.push(uiText("setup.summary.routingFile", {path: file}));
+        }
+    }
     summary.push(
         ...hostLines,
         ...hostRemediation,
@@ -1449,6 +1660,12 @@ async function installTargets(
         uiText("setup.summary.config", {value: configStatus}),
         uiText("setup.summary.settings"),
     );
+    if (
+        targets.some((host) => host.name === "codex")
+        && hostIntegration.get("codex")
+    ) {
+        summary.push(uiText("setup.summary.codexHooks"));
+    }
     if (finalCodex.state === "auth-required" && selection?.capabilities.codex) {
         summary.push(uiText("setup.summary.codexLogin"));
     }
@@ -1489,14 +1706,23 @@ function parseSetupCapabilities(value: string): SetupCapability[] {
  */
 function setupCapabilityPromptState(): {
     browserAvailable: boolean;
+    browserVersion?: string;
     codexAvailable: boolean;
+    codexVersion?: string;
     codegraphAvailable: boolean;
+    codegraphVersion?: string;
 } {
+    const chromium = probeBrowserChromiumDetailed(REPO_ROOT);
     const codex = probeCodexSecondVoice(REPO_ROOT, codexRuntimeEnvironment());
+    const codegraph = probeCodegraphCliSetup();
+    const codexAvailable = codex.state === "ready" || codex.state === "auth-required";
     return {
-        browserAvailable: probeBrowserChromiumDetailed(REPO_ROOT).ok,
-        codexAvailable: codex.state === "ready" || codex.state === "auth-required",
-        codegraphAvailable: probeCodegraphCliSetup().cliAvailable,
+        browserAvailable: chromium.ok,
+        browserVersion: chromium.ok ? `Playwright ${PLAYWRIGHT_VERSION}` : undefined,
+        codexAvailable,
+        codexVersion: codexAvailable ? codex.version : undefined,
+        codegraphAvailable: codegraph.cliAvailable,
+        codegraphVersion: codegraph.cliAvailable ? codegraph.version : undefined,
     };
 }
 
@@ -1553,7 +1779,7 @@ async function resolveSetupSelection(
     let configSpecs: InteractiveConfigSpec[] = [];
     let configChanges: InteractiveConfigChange[] | null = [];
     if (tui.active) {
-        configSpecs = currentInteractiveConfigSpecs(["tui_language"]);
+        configSpecs = currentInteractiveConfigSpecs();
         configChanges = await promptForConfigChanges(
             configSpecs,
             undefined,
@@ -1666,7 +1892,7 @@ async function main(): Promise<void> {
     tui.start();
 
     if (repair) {
-        const targets = ALL_HOST_CONFIGS.filter(isOwnedRuntime);
+        const targets = ALL_HOST_CONFIGS.filter(hasOwnedHostInstallation);
         if (targets.length === 0) {
             throw new Error("no parax-owned host installation found; run `parax setup --host <host>` first");
         }

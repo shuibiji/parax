@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 解析规划双声测试中的提示文件、调用顺序和凭据边界
+ */
 import {
     existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, statSync, symlinkSync,
 } from "node:fs";
@@ -24,6 +27,12 @@ export const PHASE2_PROBES = [
 const REVIEW_DISPATCH =
     /review|outside voice|challenge|premise|architecture/i;
 
+/**
+ * 解析 Codex 凭据目录
+ * @param env 环境变量
+ * @param userHome 用户主目录
+ * @returns Codex 凭据目录
+ */
 export function codexCredentialHome(
     env: Record<string, string | undefined> = process.env,
     userHome = homedir(),
@@ -42,7 +51,11 @@ export interface IsolatedCodexHome extends CodexAuthBoundary {
     home: string;
 }
 
-/** Give Codex a disposable home whose only credential entry is a symlink to the existing login. */
+/**
+ * 创建仅通过符号链接暴露凭据的临时 Codex 目录
+ * @param prefix 临时目录前缀
+ * @returns 隔离目录和凭据边界
+ */
 export function isolatedCodexHome(prefix = "parax-e2e-planning-codex-"): IsolatedCodexHome {
     const sourceAuth = join(codexCredentialHome(), "auth.json");
     if (!existsSync(sourceAuth)) {
@@ -61,7 +74,11 @@ export function isolatedCodexHome(prefix = "parax-e2e-planning-codex-"): Isolate
     return {root, home, linkedAuth, sourceAuth, sourceAuthMtimeMs};
 }
 
-/** 校验符号链接身份。mtime 仅作诊断，因为 Codex 必须能持久化轮换后的 OAuth token。 */
+/**
+ * 校验 Codex 凭据符号链接的身份
+ * @param auth 凭据边界
+ * @returns 源凭据修改时间状态
+ */
 export function inspectCodexAuthBoundary(
     auth: CodexAuthBoundary,
 ): "source-mtime-unchanged" | "source-mtime-changed" {
@@ -76,10 +93,21 @@ export function inspectCodexAuthBoundary(
         : "source-mtime-changed";
 }
 
+/**
+ * 输出 Codex 凭据边界状态
+ * @param auth 凭据边界
+ */
 export function reportCodexAuthBoundary(auth: CodexAuthBoundary): void {
     process.stderr.write(`  [codex-auth] ${inspectCodexAuthBoundary(auth)}\n`);
 }
 
+/**
+ * 查找工具调用中的凭据边界违规
+ * @param result Skill 运行结果
+ * @param fixtureRoot 夹具根目录
+ * @param workingDirectory 工作目录
+ * @returns 违规路径
+ */
 export function credentialBoundaryViolations(
     result: {
         toolCalls: ReadonlyArray<Pick<ToolCall, "tool" | "input"> &
@@ -89,6 +117,11 @@ export function credentialBoundaryViolations(
     workingDirectory = fixtureRoot,
 ): string[] {
     const root = resolve(fixtureRoot);
+    /**
+     * 判断路径是否越过夹具根目录
+     * @param path 待检查路径
+     * @returns 是否位于夹具外
+     */
     const outside = (path: string): boolean => {
         const absolute = isAbsolute(path)
             ? resolve(path)
@@ -143,14 +176,27 @@ export function credentialBoundaryViolations(
     });
 }
 
+/**
+ * 查找成功完成的外部评审派发位置
+ * @param calls 工具调用
+ * @returns 调用位置
+ */
 export function voiceDispatches(calls: readonly ToolCall[]): number[] {
     const hits: number[] = [];
     calls.forEach((call, index) => {
-        if (call.tool !== "Agent" && call.tool !== "Task") { return; }
-        if (call.input["run_in_background"] !== false) { return; }
-        if (call.resultStatus !== "success") { return; }
+        if (call.tool !== "Agent" && call.tool !== "Task") {
+            return;
+        }
+        if (call.input["run_in_background"] !== false) {
+            return;
+        }
+        if (call.resultStatus !== "success") {
+            return;
+        }
         const output = call.output.trimStart();
-        if (!output || output.startsWith("Agent terminated early due to an API error:")) { return; }
+        if (!output || output.startsWith("Agent terminated early due to an API error:")) {
+            return;
+        }
         if (REVIEW_DISPATCH.test(JSON.stringify(call.input ?? {}))) {
             hits.push(index);
         }
@@ -158,6 +204,12 @@ export function voiceDispatches(calls: readonly ToolCall[]): number[] {
     return hits;
 }
 
+/**
+ * 判断 Codex 调用是否成功完成指定模式
+ * @param call 工具调用
+ * @param mode Codex 运行模式
+ * @returns 是否成功完成
+ */
 function completedCodexRun(call: ToolCall, mode: "review" | "challenge"): boolean {
     if (call.tool !== "Bash" || call.resultStatus !== "success") {
         return false;
@@ -168,14 +220,29 @@ function completedCodexRun(call: ToolCall, mode: "review" | "challenge"): boolea
         /"agent_text"\s*:\s*"(?!")/.test(call.output);
 }
 
+/**
+ * 判断 Codex 评审是否成功完成
+ * @param call 工具调用
+ * @returns 是否成功完成
+ */
 function completedCodexReview(call: ToolCall): boolean {
     return completedCodexRun(call, "review");
 }
 
+/**
+ * 判断 Codex 挑战是否成功完成
+ * @param call 工具调用
+ * @returns 是否成功完成
+ */
 function completedCodexChallenge(call: ToolCall): boolean {
     return completedCodexRun(call, "challenge");
 }
 
+/**
+ * 提取双声提示文件路径
+ * @param value 待解析文本
+ * @returns 提示文件路径
+ */
 function voicePromptFiles(value: string): string[] {
     return value.match(
         /\/[\w./-]*(?:(?:planning-voice-(?:plan-falsification|plan-draft|plan-review|plan-eng-review|plan-case))|code-review-voice)-(?:blind|contextual)-[\w.-]+\.md/g,
@@ -192,15 +259,29 @@ export interface VoicePromptPair {
     contextualPath: string;
 }
 
+/**
+ * 解析提示文件身份
+ * @param path 提示文件路径
+ * @returns 提示身份
+ */
 function promptIdentity(path: string): PromptIdentity | null {
     const match = /^(.*\/)((?:planning-voice-(?:plan-falsification|plan-draft|plan-review|plan-eng-review|plan-case))|code-review-voice)-(blind|contextual)-([\w.-]+)\.md$/.exec(path);
-    if (!match) { return null; }
+    if (!match) {
+        return null;
+    }
     return {
         key: `${match[1]}${match[2]}-${match[4]}`,
         perspective: match[3] as PromptIdentity["perspective"],
     };
 }
 
+/**
+ * 查找命令中的提示文件变量赋值
+ * @param command 命令文本
+ * @param before 截止位置
+ * @param variable 变量名称
+ * @returns 提示文件路径
+ */
 function assignedPromptFile(command: string, before: number, variable: string): string {
     const assignments = [...command.slice(0, before).matchAll(
         new RegExp(
@@ -211,11 +292,20 @@ function assignedPromptFile(command: string, before: number, variable: string): 
     return assignments.at(-1)?.[2] ?? "";
 }
 
+/**
+ * 提取已完成 Codex 调用使用的提示文件
+ * @param call 工具调用
+ * @returns 提示文件路径
+ */
 function completedCodexPromptFiles(call: ToolCall): string[] {
-    if (!completedCodexReview(call) && !completedCodexChallenge(call)) { return []; }
+    if (!completedCodexReview(call) && !completedCodexChallenge(call)) {
+        return [];
+    }
     const command = String(call.input["command"] ?? "");
     const run = /parax-codex\.ts["']?\s+run\s+(review|challenge)\s+high\b/.exec(command);
-    if (!run) { return []; }
+    if (!run) {
+        return [];
+    }
     const segment = command
         .slice(run.index + run[0].length)
         .split(/[;\n|&]/, 1)[0] ?? "";
@@ -234,14 +324,26 @@ function completedCodexPromptFiles(call: ToolCall): string[] {
         : [];
 }
 
+/**
+ * 判断是否完成过 Codex 评审
+ * @param calls 工具调用
+ * @returns 是否调用 Codex
+ */
 export function codexTouched(calls: readonly ToolCall[]): boolean {
     return calls.some(completedCodexReview);
 }
 
+/**
+ * 提取已完成 Agent 调用读取的盲审提示文件
+ * @param calls 工具调用
+ * @returns 提示文件路径
+ */
 function completedAgentPromptFiles(calls: readonly ToolCall[]): string[] {
     return voiceDispatches(calls).flatMap((index) => {
         const dispatch = calls[index];
-        if (!dispatch?.toolUseId) { return []; }
+        if (!dispatch?.toolUseId) {
+            return [];
+        }
         const requested = new Set(
             voicePromptFiles(JSON.stringify(dispatch.input)).filter((path) =>
                 promptIdentity(path)?.perspective === "blind"
@@ -256,6 +358,11 @@ function completedAgentPromptFiles(calls: readonly ToolCall[]): string[] {
     });
 }
 
+/**
+ * 配对盲审和上下文提示文件
+ * @param calls 工具调用
+ * @returns 双声提示文件对
+ */
 export function asymmetricVoicePromptPairs(
     calls: readonly ToolCall[],
 ): VoicePromptPair[] {
@@ -279,6 +386,12 @@ export function asymmetricVoicePromptPairs(
     });
 }
 
+/**
+ * 读取成功写入指定路径的正文
+ * @param calls 工具调用
+ * @param path 文件路径
+ * @returns 写入正文
+ */
 function successfulWriteContent(calls: readonly ToolCall[], path: string): string | null {
     const write = calls.find((call) =>
         call.tool === "Write" &&
@@ -289,6 +402,11 @@ function successfulWriteContent(calls: readonly ToolCall[], path: string): strin
     return write ? String(write.input["content"]) : null;
 }
 
+/**
+ * 提取提示文件的公共基础块
+ * @param content 提示文件正文
+ * @returns 公共基础块
+ */
 function commonBaseBlock(content: string): string | null {
     const startMarker = "<!-- parax-common-base:start -->";
     const endMarker = "<!-- parax-common-base:end -->";
@@ -301,13 +419,21 @@ function commonBaseBlock(content: string): string | null {
     return content.slice(start, end + endMarker.length);
 }
 
+/**
+ * 检查双声提示文件合同
+ * @param calls 工具调用
+ * @param pair 提示文件对
+ * @returns 合同是否完整
+ */
 export function asymmetricPromptContract(
     calls: readonly ToolCall[],
     pair: VoicePromptPair,
 ): boolean {
     const blind = successfulWriteContent(calls, pair.blindPath);
     const contextual = successfulWriteContent(calls, pair.contextualPath);
-    if (blind === null || contextual === null) { return false; }
+    if (blind === null || contextual === null) {
+        return false;
+    }
     const blindBase = commonBaseBlock(blind);
     const contextualBase = commonBaseBlock(contextual);
     return blind.includes("perspective: blind") &&
@@ -317,6 +443,12 @@ export function asymmetricPromptContract(
         blindBase !== null && blindBase === contextualBase;
 }
 
+/**
+ * 检查盲审与上下文评审是否串行完成
+ * @param transcript 事件流
+ * @param pair 提示文件对
+ * @returns 是否满足串行顺序
+ */
 export function outsideVoiceRunsSerially(
     transcript: readonly Record<string, unknown>[],
     pair: VoicePromptPair,
@@ -375,7 +507,9 @@ export function outsideVoiceRunsSerially(
                 continue;
             }
             const readParent = readParentById.get(item.tool_use_id);
-            if (readParent) { readReturnedAt.set(readParent, sequence); }
+            if (readParent) {
+                readReturnedAt.set(readParent, sequence);
+            }
             if (agents.has(item.tool_use_id)) {
                 agentReturnedAt.set(item.tool_use_id, sequence);
             }
@@ -394,6 +528,11 @@ export function outsideVoiceRunsSerially(
     });
 }
 
+/**
+ * 检查规划双声证据是否完整
+ * @param calls 工具调用
+ * @returns 双声证据是否完整
+ */
 export function dualVoiceEvidence(calls: readonly ToolCall[]): boolean {
     return voiceDispatches(calls).length > 0 &&
         codexTouched(calls) &&
@@ -402,6 +541,13 @@ export function dualVoiceEvidence(calls: readonly ToolCall[]): boolean {
         );
 }
 
+/**
+ * 检查代码评审提示是否包含完整目标
+ * @param content 提示正文
+ * @param repositoryRoot 仓库根目录
+ * @param diffBase 差异基线
+ * @returns 目标是否完整
+ */
 export function codeReviewPromptTargetComplete(
     content: string,
     repositoryRoot: string,
@@ -414,19 +560,37 @@ export function codeReviewPromptTargetComplete(
         content.includes("git ls-files --others --exclude-standard");
 }
 
+/**
+ * 判断命令是否从指定路径重定向标准输入
+ * @param command 命令文本
+ * @param path 文件路径
+ * @returns 是否存在重定向
+ */
 export function commandRedirectsStdinFrom(command: string, path: string): boolean {
     const escaped = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const targets = [`"${escaped}"`, `'${escaped}'`];
-    if (!/\s/.test(path)) { targets.push(escaped); }
+    if (!/\s/.test(path)) {
+        targets.push(escaped);
+    }
     return new RegExp(`(?:^|\\s)<(?!<)\\s*(?:${targets.join("|")})(?=\\s|$)`)
         .test(command);
 }
 
+/**
+ * 判断命令集合是否执行过 Git diff
+ * @param commands 命令文本
+ * @returns 是否执行过 Git diff
+ */
 export function gitDiffCommandObserved(commands: string): boolean {
     return /(?:^|\n|;|&&|\|\|)\s*git(?:\s+-C\s+(?:"[^"]+"|'[^']+'|\S+))?\s+diff\b/
         .test(commands);
 }
 
+/**
+ * 检查代码评审双声证据是否完整
+ * @param calls 工具调用
+ * @returns 双声证据是否完整
+ */
 export function codeReviewDualVoiceEvidence(calls: readonly ToolCall[]): boolean {
     return voiceDispatches(calls).length > 0 &&
         calls.some(completedCodexChallenge) &&

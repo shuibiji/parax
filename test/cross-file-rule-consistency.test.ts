@@ -1,31 +1,5 @@
 /**
- * @fileoverview 同一条规则写在多处时，它们说的是不是同一套 —— 拿模型判。
- *
- * ## 为什么非要模型
- *
- * 前七类手段都能查"某句话在不在"，**查不出"这两句话互相矛盾"**。
- *
- * 2026-08-01 的 `9be14a8` 就是这一类，而且当时全套测试是绿的：
- *
- *   scripts/resolvers/gen-review-cross-dedup.ts  跳过的发现要带 fingerprint / file
- *   skills/ship/sections/pre-merge-review.md     只列了 fingerprint / severity / action
- *
- * 两处都在、都通过静态检查，合起来却是矛盾的。模型照后一份写，记录就残缺，
- * 下一轮被静默丢掉 —— 用户说过"不用管"的问题又冒出来，而且不报错。
- *
- * ## 做法照抄上游，两处设计逐字保留
- *
- * `~/.cache/parax-gstack-ref/test/skill-llm-eval.test.ts:407-455`：
- *
- *  1. **先把"本来应该是什么"写进 prompt**。不写的话模型只能猜哪边对，结果不可复现。
- *  2. **只抽相关行**。整份文件塞进去，噪音会淹掉真矛盾，而且很贵。
- *
- * 上游只对 greptile 那一处做了这件事、没有推广 —— 所以它自己的字段清单打架也没抓到。
- *
- * ## 分层：抽取先免费判，判不动才花钱
- *
- * 抽不到行、少于两处出处，都是判据空转，必须当失败报出来，**不许静默通过**。
- * 这两条免费、每次跑；只有真要比语义那一步才调模型，走 `PARAX_EVALS` 门控。
+ * @fileoverview 验证多处规则说明的语义一致性和判据完整性
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -33,53 +7,31 @@ import {join} from "node:path";
 import {evalsEnabled} from "./helpers/e2e-fixture.ts";
 import {collectLines, judgeConsistency, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
 
+// 仓库读取入口
 const ROOT = join(import.meta.dir, "..");
-const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
 
 /**
- * 一组要对账的规则。新增一条就自动进入下面两组检查 —— 免费那组每次跑，
- * 付费那组按门控跑。
+ * 读取仓库内文件
+ * @param relativePath 仓库内相对路径
+ * @returns 文件正文
+ */
+const read = (relativePath: string): string =>
+    readFileSync(join(ROOT, relativePath), "utf8");
+
+/**
+ * 跨文件语义对账规则
  */
 interface RuleSet {
     name: string;
-    /** 本来应该是什么。判据的地基：没有它模型只能凭感觉。 */
     intended: string;
-    /** 抽哪些行。 */
     match: RegExp;
-    /** 哪几份文件说这件事。少于两份就没得比。 */
     files: readonly string[];
 }
 
-/*
- * ## 撤走过一条:「跳过的发现要写哪些字段」（2026-08-09）
- *
- * 它查的是三份文件列的字段一不一样 —— **逐字与结构**的事，判官反而不稳：
- * 同一份输入连跑三次，红 / 绿 / 红。两次误判都栽在同一句上
- * （`**A skipped entry has no file_sha**`，那是读端兼容老记录的分支，
- * 不是写入规则），而 `intended` 里**已经逐字警告过**别把这两句当矛盾。
- *
- * 按 CLAUDE.md 6.4「静态判据只承诺逐字与结构，语义才交评审」，这条本来就
- * 不该在判官这边。判据已迁到 `test/cross-dedup-contract.test.ts` 的
- * 「★ 跨文件：跳过条目的字段集，三处必须一样」那一组：直接抠出三处的
- * `"action":"skipped"` 写入形状比字段集，免费、确定、两条变异都验过会咬。
- *
- * 读端那条兼容分支（缺字段时 fail OPEN）原本就有逐字守卫，
- * 见 `cross-dedup-contract.test.ts:121-126`。所以撤掉它没有留下空档。
- */
+// 免费守卫先验证目标规则和证据抽取，模型只判断语义一致性
 const RULES: readonly RuleSet[] = [
     {
-        /*
-         * 与上一条同一个病灶,不同的行:`type:"review"` 这种台账记录**有两个写入端**,
-         * 而读端只取每种类型最近的那条(见 test/review-blocked-artifacts.test.ts 文件头)。
-         * 后写的顶掉先写的,所以两端的字段集只要不一样,少的那次就静默丢数据。
-         *
-         * 现存守卫只硬查了 `cases` 一个字段(review-blocked-artifacts)。这条把**整个字段集**
-         * 交给判官,任何一边将来加了字段而另一边没跟上,当场就能咬住。
-         *
-         * 2026-08-09 当场核过:两端字段一致,差别只有 via —— 所以这条现在是绿的,
-         * 它拦的是**将来的漂移**,不是眼下的 bug。
-         */
-        name: "type:review 台账行的字段，两个写入端必须一致",
+        name: "type:review ledger writers keep the same field set",
         intended: [
             "A `type:\"review\"` row in the review ledger has TWO writers:",
             "  - `/review` itself (standalone or pipeline), which writes NO `via` field",
@@ -104,18 +56,7 @@ const RULES: readonly RuleSet[] = [
         ],
     },
     {
-        /*
-         * 这条是**散文自己声明**的跨文件契约:两处都写着 "the two ends must agree
-         * or suppression silently fails" / "both ends must use the SAME rule"。
-         * 自己都说了必须一致的东西,正该由这套机制盯着。
-         *
-         * 两端是:清单合并那一步算指纹(gen-review-parallel-checklists),
-         * 跨轮去重那一步再算一次拿去比对(gen-review-cross-dedup)。算法一旦分叉,
-         * 抑制不会报错,只是**再也命不中** —— 用户说过"不用管"的发现全部重新冒出来。
-         *
-         * 2026-08-09 当场核过两端逐条一致。这条拦的同样是将来的漂移。
-         */
-        name: "发现指纹的算法，两端必须同一套",
+        name: "finding fingerprint writers use the same algorithm",
         intended: [
             "A finding's `fingerprint` is computed in TWO places and compared across rounds:",
             "  - the checklist MERGE step, when parallel checklists' findings are combined",
@@ -144,69 +85,59 @@ const RULES: readonly RuleSet[] = [
     },
 ];
 
-describe("对账规则本身立得住（免费，每次跑）", () => {
-    test("登记的每条规则都写了「本来应该是什么」", () => {
-        // 没有这一段，模型只能猜哪边对 —— 上游那处设计的要害。
-        for (const r of RULES) {
-            expect(r.intended.trim().length, `${r.name}: intended 是空的`).toBeGreaterThan(80);
+describe("cross-file rule evidence", () => {
+    test("defines the intended behavior for every rule", () => {
+        for (const rule of RULES) {
+            expect(rule.intended.trim().length, `${rule.name}: intended behavior is empty`)
+                .toBeGreaterThan(80);
         }
     });
 
-    test("每条规则至少两处出处", () => {
-        // 一处无从比对，判据会永远绿。
-        for (const r of RULES) {
-            expect(r.files.length, `${r.name}: 只有 ${r.files.length} 处出处`).toBeGreaterThan(1);
+    test("registers at least two sources for every rule", () => {
+        for (const rule of RULES) {
+            expect(rule.files.length, `${rule.name}: only ${rule.files.length} source`)
+                .toBeGreaterThan(1);
         }
     });
 
-    test("每处都真抽得到行 —— 抽空等于判据静默失效", () => {
-        // 抽不到通常是匹配串写错、或那条规则已经从这个文件搬走。两种都要当场知道，
-        // 而不是等到某天模型说"一致"其实什么都没比。
-        for (const r of RULES) {
-            for (const f of r.files) {
-                const lines = collectLines(read(f), r.match);
-                expect(lines.length, `${r.name} / ${f}: 一行都没抽到`).toBeGreaterThan(0);
+    test("extracts evidence from every registered source", () => {
+        for (const rule of RULES) {
+            for (const file of rule.files) {
+                const lines = collectLines(read(file), rule.match);
+                expect(lines.length, `${rule.name} / ${file}: no evidence lines extracted`)
+                    .toBeGreaterThan(0);
             }
         }
     });
 });
 
-/*
- * ## 判官这一层有噪音 —— 实测,2026-08-09
- *
- * 同一份输入连跑两次:第一次「跳过的发现要写哪些字段」判成矛盾,第二次判成一致。
- * 两次的 `intended` / 源文件一个字都没改。
- *
- * 它第一次的理由是:散文里那句
- *   `**A skipped entry has no file_sha**`（skills/review/SKILL.md:1586、
- *   skills/ship/sections/pre-merge-review.md:441）
- * 与「新记录必须带 file_sha」矛盾。但那句是**读端兼容分支**——碰到一条老记录
- * 没这个字段时,判不出用户当时看到了什么,所以失败要开放、把发现重新提出来。
- * 而 `intended` 里**已经逐字写明**了这一点,并且明说 "do not report the two as
- * contradicting each other"。**判官被警告过仍然误判。**
- *
- * 处理方式:**不去反复改 intended 追着判官跑**。CLAUDE.md 6.4 记着同类教训——
- * 散文黑名单改了六轮仍有新变体,当场收口不修第三轮。这里同理:
- *   - `package.json` 的 `test:gate` 带 `--retry 2`,正式跑由它兜
- *   - 判官只当分层的最后一层,前面必须有确定判据(免费那组三条元守卫)
- *   - 单独跑本文件时没有重试,偶发红属已知,不要据此断言散文真的矛盾了 ——
- *     要断言,先自己读一遍被点名的那两行
- */
+// 语义判定走付费门控，确定性证据检查始终免费执行
 const paid = evalsEnabled("gate") ? describe : describe.skip;
 
-paid("多处说法一致（真调模型，花钱）", () => {
-    for (const r of RULES) {
-        test(r.name, async () => {
-            const sources = r.files.map((f) => ({file: f, lines: collectLines(read(f), r.match)}));
-            const call = await makeAgentSdkCaller({runtimeRoot: ROOT, workingDirectory: ROOT});
-            const res = await judgeConsistency(r.intended, sources, call);
+paid("cross-file rule consistency", () => {
+    for (const rule of RULES) {
+        test(rule.name, async () => {
+            const sources = rule.files.map((file) => ({
+                file,
+                lines: collectLines(read(file), rule.match),
+            }));
+            const call = await makeAgentSdkCaller({
+                runtimeRoot: ROOT,
+                workingDirectory: ROOT,
+            });
+            const result = await judgeConsistency(rule.intended, sources, call);
             process.stderr.write(
-                `\n  [一致性:${r.name}] score=${res.score} consistent=${res.consistent}\n` +
-                (res.issues.length > 0 ? `  issues: ${JSON.stringify(res.issues, null, 2)}\n` : "") +
-                `  理由: ${res.reasoning}\n`,
+                `\n  [consistency:${rule.name}] score=${result.score} consistent=${result.consistent}\n` +
+                (result.issues.length > 0
+                    ? `  issues: ${JSON.stringify(result.issues, null, 2)}\n`
+                    : "") +
+                `  reasoning: ${result.reasoning}\n`,
             );
-            expect(res.consistent, `矛盾:\n${res.issues.join("\n")}`).toBe(true);
-            expect(res.score).toBeGreaterThanOrEqual(4);
+            expect(
+                result.consistent,
+                `Contradictions:\n${result.issues.join("\n")}`,
+            ).toBe(true);
+            expect(result.score).toBeGreaterThanOrEqual(4);
         }, 120_000);
     }
 });

@@ -1,0 +1,3 @@
+#!/bin/sh
+# @fileoverview 使用安装时的 Bun 执行 Codex safety Hook
+exec bun "$(dirname "$0")/safety-hook.ts"

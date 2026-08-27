@@ -1,197 +1,172 @@
 /**
- * @fileoverview 放行判定必须看 `cases` —— 场景没建、或建了没测试守，都不许放行。
- *
- * ## 这个字段此前没有消费方
- *
- * `1310af3` 给评审账本加了 `cases`：计划里每个场景一条，记 `implemented`（建没建）
- * 与 `asserted`（有没有测试在它的 Then 被破坏时变红）。写入端有两处
- * （`skills/review/SKILL.md.tmpl:412` 的 Step 4、`skills/ship/sections/pre-merge-review.md.tmpl:52`），
- * **读取端一个都没有**。
- *
- * 后果不是"少了个统计"。放行判定原先只看三样：`status: "clean"`、7 天内、
- * `commit` 与 HEAD 一致。而 `status` 报的是**已经写出来的代码有没有问题** ——
- * 计划里要求的某个场景压根没人写，它产不出任何 finding，那份评审照样是 clean，
- * 于是一个没建完的分支被判 CLEARED 直接进 /ship。
- *
- * `asserted: false` 那一档同理：场景建了，但没有任何测试在它坏掉时变红。
- * 今天能用，下一个提交起就没人守。
- *
- * ## 判据落在哪
- *
- * 判定文字由 `scripts/resolvers/gen-review-dashboard.ts` 生成，渲染进
- * `{{REVIEW_DASHBOARD}}` 的每个消费方。所以这里从**resolver 的真实输出**取，
- * 再确认它逐字出现在每个消费方的产物里 —— 只查 resolver 而不查产物，
- * 中间被包一层或渲染丢失都发现不了。
+ * @fileoverview 验证评审放行同时检查场景完成度和测试覆盖
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {RESOLVERS} from "../scripts/resolvers/index.ts";
+import {RESOLVERS} from "../scripts/resolvers";
 import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
 
+// 仓库根目录
 const ROOT = join(import.meta.dir, "..");
 
-/** 判定段的真实输出。 */
+/**
+ * 生成 Ship 使用的评审状态面板
+ * @returns 评审状态面板正文
+ */
 const dashboard = (): string => genReviewDashboard("ship");
 
 /**
- * 用了 `{{REVIEW_DASHBOARD}}` 的模板文件 —— 从磁盘推，不写死名单。
- *
- * **必须连 `sections/` 一起扫。** 三个消费方里有两个（plan-review、plan-eng-review）
- * 的占位符写在分段模板里，只看 `SKILL.md.tmpl` 会一个都找不到（踩过）。
- * 返回的是渲染产物的路径：分段模板渲染成 `sections/*.md`，不是并进 SKILL.md。
+ * 发现使用评审状态面板的模板产物
+ * @returns Skill 名称和生成产物路径
  */
 function consumers(): Array<{skill: string; artifact: string}> {
     const out: Array<{skill: string; artifact: string}> = [];
     for (const rel of new Bun.Glob("skills/**/*.md.tmpl").scanSync({cwd: ROOT})) {
-        if (!readFileSync(join(ROOT, rel), "utf8").includes("{{REVIEW_DASHBOARD}}")) { continue; }
+        if (!readFileSync(join(ROOT, rel), "utf8").includes("{{REVIEW_DASHBOARD}}")) {
+            continue;
+        }
         out.push({skill: rel.split("/")[1]!, artifact: rel.replace(/\.tmpl$/, "")});
     }
     return out.sort((a, b) => a.artifact.localeCompare(b.artifact));
 }
 
-/** `## Review Status` 到判定段末尾。取不到就抛。 */
+/**
+ * 截取评审状态面板中的放行判定正文
+ * @returns 放行判定正文
+ */
 function verdictBlock(): string {
-    const t = dashboard();
-    const at = t.indexOf("**Verdict (two states)");
-    if (at < 0) { throw new Error("判定段的开头那句变了 —— 这份测试要重写"); }
-    const end = t.indexOf("**Staleness detection:**", at);
-    const body = end < 0 ? t.slice(at) : t.slice(at, end);
-    if (body.trim().length < 600) { throw new Error(`判定段太短(${body.length}),八成截错了`); }
+    const text = dashboard();
+    const start = text.indexOf("**Verdict (two states)");
+    if (start < 0) {
+        throw new Error("Cannot find the review verdict section");
+    }
+    const end = text.indexOf("**Staleness detection:**", start);
+    const body = end < 0 ? text.slice(start) : text.slice(start, end);
+    if (body.trim().length < 600) {
+        throw new Error(`Review verdict section is unexpectedly short: ${body.length}`);
+    }
     return body;
 }
 
-describe("★ 放行判定必须把 cases 算进去", () => {
-    test("★ embedded CASE requires a complete non-empty cases array", () => {
+describe("review clearance includes CASE coverage", () => {
+    test("embedded CASE requires a complete non-empty cases array", () => {
         expect(verdictBlock())
             .toMatch(/when CASE is present — its non-empty `cases` array has one entry per scenario with\s+both `implemented: true` and `asserted: true`/);
     });
 
-    test("★ 没建的场景要被点名，并说清为什么 clean 盖不住它", () => {
-        const v = verdictBlock();
-        expect(v, "没写「implemented: false 就不放行」")
+    test("unimplemented scenarios are named and cannot be hidden by clean status", () => {
+        const verdict = verdictBlock();
+        expect(verdict, "implemented:false does not block clearance")
             .toMatch(/some `cases` entry has `implemented: false`[\s\S]{0,120}never built/);
-        expect(v, "没要求把没建的场景按 id 点名 —— 只说「有问题」的话人不知道去看哪个")
+        expect(verdict, "unimplemented scenarios are not named by id")
             .toMatch(/implemented: false`\*\*[\s\S]{0,200}Name each one by its `id`/);
-        // 这句是这条规则的**理由**。没有它,后来的人会觉得"既然 status 是 clean 就够了"。
-        expect(v, "没说清 status:clean 为什么盖不住这一档")
+        // clean 只描述已存在代码中的发现，无法代表缺失场景
+        expect(verdict, "clean status is not distinguished from missing implementation")
             .toMatch(/that\s+field reports whether the code that EXISTS has findings, so a scenario nobody wrote\s+produces no finding at all/);
     });
 
-    test("★ 建了但没测试守的场景也不许放行", () => {
-        const v = verdictBlock();
-        expect(v, "没写「asserted: false 就不放行」")
+    test("implemented scenarios without regression assertions are not cleared", () => {
+        const verdict = verdictBlock();
+        expect(verdict, "asserted:false does not block clearance")
             .toMatch(/some `cases` entry has `asserted: false`[\s\S]{0,140}no test\s+fails when its Then is broken/);
-        expect(v, "没说清放它过去的后果")
+        expect(verdict, "the unguarded regression consequence is missing")
             .toMatch(/the\s+behaviour is unguarded from the next commit onward/);
     });
 
-    test("★ absent CASE differs from missing or empty evidence for a present CASE", () => {
-        const v = verdictBlock();
-        expect(v).toMatch(/A record with no `cases` field is allowed only when the selected plan has no embedded CASE/);
-        expect(v).toMatch(/When CASE exists, a missing or empty `cases` array is NOT CLEARED/);
-        expect(v).toMatch(/required scenario walk\s+did not happen/);
-        expect(v).toMatch(/CASE absence never waives the full-plan review/);
+    test("absent CASE differs from missing or empty evidence for a present CASE", () => {
+        const verdict = verdictBlock();
+        expect(verdict).toMatch(/A record with no `cases` field is allowed only when the selected plan has no embedded CASE/);
+        expect(verdict).toMatch(/When CASE exists, a missing or empty `cases` array is NOT CLEARED/);
+        expect(verdict).toMatch(/required scenario walk\s+did not happen/);
+        expect(verdict).toMatch(/CASE absence never waives the full-plan review/);
     });
 
-    test("★ 判定段里这一关在 CLEARED 那一条上，不是只写在 NOT CLEARED 里", () => {
-        // 只写在 NOT CLEARED 清单里的话,读的人按 CLEARED 那条的三个条件判完就放行了 ——
-        // 两边都写才闭合。这里比的是位置,不是两次独立的存在性。
-        const v = verdictBlock();
-        const cleared = v.indexOf("- **CLEARED**");
-        const notCleared = v.indexOf("- **NOT CLEARED**");
-        const casesInCleared = v.indexOf("`cases` array");
-        expect(cleared, "CLEARED 那条没了").toBeGreaterThanOrEqual(0);
-        expect(notCleared, "NOT CLEARED 那条没了").toBeGreaterThan(cleared);
-        expect(casesInCleared, "cases 这一关不在 CLEARED 那一条里").toBeGreaterThan(cleared);
-        expect(casesInCleared, "cases 这一关掉到 NOT CLEARED 后面去了").toBeLessThan(notCleared);
+    test("the CASE condition belongs to the CLEARED rule", () => {
+        const verdict = verdictBlock();
+        const cleared = verdict.indexOf("- **CLEARED**");
+        const notCleared = verdict.indexOf("- **NOT CLEARED**");
+        const casesInCleared = verdict.indexOf("`cases` array");
+        expect(cleared, "CLEARED rule is missing").toBeGreaterThanOrEqual(0);
+        expect(notCleared, "NOT CLEARED rule is missing").toBeGreaterThan(cleared);
+        expect(casesInCleared, "cases condition is outside the CLEARED rule").toBeGreaterThan(cleared);
+        expect(casesInCleared, "cases condition appears after NOT CLEARED").toBeLessThan(notCleared);
     });
 });
 
-describe("★ 这段判定真的渲染进了每个消费方", () => {
-    test("消费方不是空的", () => {
-        expect(consumers().length, "没有技能用 {{REVIEW_DASHBOARD}} —— 占位符改名了?")
+describe("the verdict reaches every generated consumer", () => {
+    test("at least three consumers are discovered", () => {
+        expect(consumers().length, "No Skill uses {{REVIEW_DASHBOARD}}")
             .toBeGreaterThanOrEqual(3);
     });
 
-    test("★ 每个消费方的产物里逐字含着这段判定", () => {
-        // 只查 resolver 不查产物的话,中间被包一层、或渲染时丢了,都发现不了。
-        const out = dashboard();
-        for (const c of consumers()) {
-            const t = readFileSync(join(ROOT, c.artifact), "utf8");
-            expect(t.includes(out), `${c.artifact} 里那段判定与 resolver 吐的对不上`).toBe(true);
+    test("every consumer contains the exact generated verdict", () => {
+        const output = dashboard();
+        for (const consumer of consumers()) {
+            const text = readFileSync(join(ROOT, consumer.artifact), "utf8");
+            expect(
+                text.includes(output),
+                `${consumer.artifact} does not match the resolver output`,
+            ).toBe(true);
         }
     });
 
-    test("★ 构建走的是这个函数，中间没被包一层", () => {
-        // 测试直接调 genReviewDashboard(),而构建走注册表。
-        // 注册表若包一层(比如把 cases 那一关删掉再输出),这里对着"好函数"检查会一片绿。
+    test("the resolver registry returns the unwrapped dashboard", () => {
         const viaRegistry = RESOLVERS["REVIEW_DASHBOARD"]!({
-            skillName: "ship", tier: 2, runtimeRootVar: "${PARAX_ROOT}",
-            binDir: "${PARAX_ROOT}/bin/", model: "claude", hostName: "claude",
+            skillName: "ship",
+            tier: 2,
+            runtimeRootVar: "${PARAX_ROOT}",
+            binDir: "${PARAX_ROOT}/bin/",
+            model: "claude",
+            hostName: "claude",
         });
-        expect(viaRegistry, "注册表吐出来的和函数本身不一样 —— 中间被包了一层")
+        expect(viaRegistry, "Resolver registry changed the dashboard output")
             .toBe(dashboard());
     });
 });
 
-describe("★ 写入端与读取端说的是同一件事", () => {
-    /** `/review` Step 4 对 `cases` 的定义。 */
-    const reviewTmpl = (): string =>
+describe("CASE producers and the clearance consumer use the same fields", () => {
+    /**
+     * 读取 Review 模板中的场景记录定义
+     * @returns Review 模板正文
+     */
+    const reviewTemplate = (): string =>
         readFileSync(join(ROOT, "skills/review/SKILL.md.tmpl"), "utf8");
 
-    test("★ 写入端定义的字段名，与判定里用的一致", () => {
-        // 两边字段名一旦漂开(比如写入端改叫 `covered`),判定永远取到 undefined,
-        // 而 undefined 不等于 false —— 闸会静默放行,两边测试都不红。
-        const t = reviewTmpl();
-        expect(t, "写入端不再定义 implemented 了").toMatch(/`implemented`/);
-        expect(t, "写入端不再定义 asserted 了").toMatch(/`asserted`/);
-        expect(verdictBlock(), "判定用的字段名与写入端对不上")
+    test("producer field names match the verdict", () => {
+        const template = reviewTemplate();
+        expect(template, "Producer no longer defines implemented").toMatch(/`implemented`/);
+        expect(template, "Producer no longer defines asserted").toMatch(/`asserted`/);
+        expect(verdictBlock(), "Verdict does not use the producer field names")
             .toMatch(/`implemented: false`/);
-        expect(verdictBlock(), "判定用的字段名与写入端对不上")
+        expect(verdictBlock(), "Verdict does not use the producer field names")
             .toMatch(/`asserted: false`/);
     });
 
-    test("★ 写入端仍然禁止发空数组 —— 判定那一条靠它成立", () => {
-        // 判定说"空数组当没走验收"。若写入端改成允许发空数组表示"没有用例文件",
-        // 那条就会把正常情况全拦死。两边必须同时改,所以这里钉住写入端的说法。
-        expect(reviewTmpl(), "写入端不再禁止空数组了 —— 判定里那条要跟着重想")
+    test("the producer still forbids an empty cases array", () => {
+        expect(reviewTemplate(), "Producer no longer forbids an empty cases array")
             .toMatch(/[Nn]ever emit `\[\]`|never emit an empty/);
     });
 });
 
-/*
- * 与上游 gstack 比对（2026-08-05）查出：parax 的放行判定比 gstack 多三条机制，
- * 其中两条此前**一条守卫都没有**（`cases` 那条已被上面几组钉住）。
- *
- * 这两条恰恰是最容易在下一次「向上游看齐」时被当成多余删掉的 ——
- * gstack `review.ts:21` 的看板里根本没有它们，因为它没有对应业务。
- */
-describe("★ 比 gstack 多出来的两条，不许被「对齐上游」删掉", () => {
-    const dash = genReviewDashboard("review");
-    const flat = dash.replace(/\s+/g, " ");
+describe("project-specific clearance rules remain active", () => {
+    const dashboardText = genReviewDashboard("review");
+    const flat = dashboardText.replace(/\s+/g, " ");
 
-    test("★ 带 plan 字段的记录按当前计划 basename 分域", () => {
-        // 本仓一个分支可挂多份计划。不按 basename 过滤，另一份计划的 clean 评审
-        // 就会把这一份判成已放行 —— 跨计划误配，且没有任何报错。
-        expect(flat, "没写按当前计划 basename 过滤")
+    test("records with a plan field are scoped by current plan basename", () => {
+        expect(flat, "Current plan basename filter is missing")
             .toContain("keep only records whose `plan` matches the current plan's basename");
     });
 
-    test("★ 不带 plan 字段的记录保持全分支取，不跟着一起过滤", () => {
-        // adversarial-review / outside-voice 记录里本来就没有 plan 字段。
-        // 拿同一套过滤去套，这两行的数据会被静默丢光 —— 表上显示「没跑过」，
-        // 而它们其实跑过。
-        expect(flat, "没区分两类记录的取数范围")
+    test("records without a plan field remain branch-scoped", () => {
+        expect(flat, "Branch-scoped records are not distinguished")
             .toContain("these carry NO `plan` field; they are branch-scoped by nature");
     });
 
-    test("★ 独立评审不授予计划级准入", () => {
-        // plan:"none" 的记录只是审计痕迹。少了这条，一次独立评审就能把
-        // 一个从没做过计划级评审的分支放行进 /ship。
-        expect(flat, "没写独立评审不授予准入")
+    test("standalone review does not grant plan-scoped clearance", () => {
+        expect(flat, "Standalone review clearance restriction is missing")
             .toContain("Standalone reviews grant no plan-scoped clearance");
-        expect(flat, "没写全是独立评审时该渲染什么")
+        expect(flat, "Missing plan-scoped review verdict is absent")
             .toContain("NOT CLEARED — no plan-scoped review on this branch");
     });
 });

@@ -1,4 +1,6 @@
-// Tier: periodic · Cost: paid · Method: real-agent Ship Step 13 recovery from a partial current-version entry.
+/**
+ * @fileoverview 验证 Ship 从未完成的当前版本变更日志条目恢复
+ */
 import {afterAll, describe, expect, test} from "bun:test";
 import {join} from "node:path";
 import {readFileSync, writeFileSync} from "node:fs";
@@ -24,6 +26,13 @@ const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 const AVAILABLE_TOOLS = ["Read", "Bash", "Edit", "Write"];
 
+/**
+ * 执行夹具命令并断言成功
+ * @param fixture Ship 夹具
+ * @param command 命令
+ * @param args 命令参数
+ * @returns 标准输出
+ */
 function checked(
     fixture: CompleteShipFixture,
     command: string,
@@ -34,10 +43,21 @@ function checked(
     return result.stdout.trim();
 }
 
+/**
+ * 执行夹具中的 Git 命令
+ * @param fixture Ship 夹具
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(fixture: CompleteShipFixture, ...args: string[]): string {
     return checked(fixture, "git", args);
 }
 
+/**
+ * 合并转录中的 Bash 命令
+ * @param result Skill 运行结果
+ * @returns Bash 命令正文
+ */
 function bashCommands(result: Awaited<ReturnType<typeof runSkill>>): string {
     return result.toolCalls.filter((call) => call.tool === "Bash")
         .map((call) => String(call.input.command ?? "")).join("\n");
@@ -151,6 +171,8 @@ describeE2E("Ship partial CHANGELOG recovery", () => {
             }
             fixture.cleanup();
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 780_000);
 });

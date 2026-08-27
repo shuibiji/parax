@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证共享计划选择散文的候选、无计划和非法模式合同
+ */
 import {describe, expect, test} from "bun:test";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 

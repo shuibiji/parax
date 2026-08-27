@@ -1,12 +1,19 @@
-// Tier: gate · Cost: free · Method: isolated on-disk mutations with generated-product reachability.
+/**
+ * @fileoverview 通过隔离变异验证 TODOS 规则的真实产物接线
+ */
 import {afterAll, describe, expect, test} from "bun:test";
 import {cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
+// 仓库根目录与隔离变异目录
 const ROOT = join(import.meta.dir, "..");
 const sandbox = mkdtempSync(join(tmpdir(), "parax-todos-mutation-"));
 
+/**
+ * 复制变异测试所需的仓库路径
+ * @param relative 仓库内相对路径
+ */
 function copy(relative: string): void {
     const source = join(ROOT, relative);
     const target = join(sandbox, relative);
@@ -23,7 +30,6 @@ for (const relative of [
     "scripts",
     "skills",
     "test",
-    ".agents",
     "package.json",
     "tsconfig.json",
     "eslint.config.mjs",
@@ -32,6 +38,12 @@ for (const relative of [
     copy(relative);
 }
 
+/**
+ * 在隔离目录中执行命令
+ * @param args 命令及参数
+ * @param env 环境变量覆盖值
+ * @returns 退出码和完整输出
+ */
 function run(args: string[], env: Record<string, string> = {}): {code: number; output: string} {
     const result = Bun.spawnSync(args, {
         cwd: sandbox,
@@ -45,6 +57,13 @@ function run(args: string[], env: Record<string, string> = {}): {code: number; o
     };
 }
 
+/**
+ * 应用并回读一处源码变异
+ * @param relative 目标相对路径
+ * @param anchor 唯一替换锚点
+ * @param replacement 替换正文
+ * @returns 变异前的原始正文
+ */
 function mutate(relative: string, anchor: string, replacement: string): string {
     const path = join(sandbox, relative);
     const original = readFileSync(path, "utf8");
@@ -56,17 +75,27 @@ function mutate(relative: string, anchor: string, replacement: string): string {
     return original;
 }
 
+/**
+ * 恢复并回读一份变异文件
+ * @param relative 目标相对路径
+ * @param original 原始正文
+ */
 function restore(relative: string, original: string): void {
     writeFileSync(join(sandbox, relative), original);
     expect(readFileSync(join(sandbox, relative), "utf8")).toBe(original);
 }
 
+/**
+ * 为两个宿主重建 Skill 产物
+ */
 function buildBoth(): void {
     const claude = run(["bun", "scripts/gen-skill-docs.ts"], {PARAX_HOST: "claude"});
     expect(claude.code, claude.output).toBe(0);
     const codex = run(["bun", "scripts/gen-skill-docs.ts"], {PARAX_HOST: "codex"});
     expect(codex.code, codex.output).toBe(0);
 }
+
+buildBoth();
 
 afterAll(() => rmSync(sandbox, {recursive: true, force: true}));
 
@@ -90,7 +119,7 @@ describe("TODOS mutation guards", () => {
         );
         buildBoth();
         const mutatedClaude = readFileSync(join(sandbox, "skills/plan/sections/plan-writing.md"), "utf8");
-        const mutatedCodex = readFileSync(join(sandbox, ".agents/skills/plan/SKILL.md"), "utf8");
+        const mutatedCodex = readFileSync(join(sandbox, ".agents/skills/parax-plan/SKILL.md"), "utf8");
         expect(mutatedClaude).not.toContain('parax-todos.ts add < "$TODO_INPUT"');
         expect(mutatedCodex).not.toContain('parax-todos.ts add < "$TODO_INPUT"');
         const missingAdd = run(["bun", "test", "test/todos-policy.test.ts", "test/todos-prose-commands.test.ts"]);
@@ -117,7 +146,7 @@ describe("TODOS mutation guards", () => {
         buildBoth();
         expect(readFileSync(join(sandbox, "skills/plan/sections/plan-writing.md"), "utf8"))
             .not.toContain('parax-todos.ts add < "$TODO_INPUT"');
-        expect(readFileSync(join(sandbox, ".agents/skills/plan/SKILL.md"), "utf8"))
+        expect(readFileSync(join(sandbox, ".agents/skills/parax-plan/SKILL.md"), "utf8"))
             .not.toContain('parax-todos.ts add < "$TODO_INPUT"');
         const missingWiring = run(["bun", "test", "test/todos-skill-matrix.test.ts", "test/todos-prose-commands.test.ts"]);
         expect(missingWiring.code, missingWiring.output).not.toBe(0);

@@ -59,15 +59,15 @@ export function setupCapabilityChoices(
     const hasCodex = hostNames.includes("codex");
     if (profile === "default") {
         return [
-            ...(hasClaude && !hasCodex
-                ? [{name: "codex" as const, required: false}]
+            ...(hasClaude
+                ? [{name: "codex" as const, required: hasCodex}]
                 : []),
             {name: "codegraph", required: false},
         ];
     }
     return [
         {name: "browser", required: false},
-        ...(hasClaude || hasCodex
+        ...(hasClaude
             ? [{name: "codex" as const, required: hasCodex}]
             : []),
         {name: "codegraph", required: false},

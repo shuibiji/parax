@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: real QA CLI subprocesses over an isolated repository and state root.
+/**
+ * @fileoverview 验证 QA CLI 在隔离仓库中的运行、恢复和证据合同
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -16,6 +18,11 @@ const PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
     "base64",
 );
+/**
+ * 构建 QA 报告夹具
+ * @param status 最终状态
+ * @returns 报告正文
+ */
 function qaReport(status: "PASS" | "FAIL" | "UNVERIFIED"): string {
     return [
         "# QA Report",
@@ -32,6 +39,10 @@ function qaReport(status: "PASS" | "FAIL" | "UNVERIFIED"): string {
     ].join("\n");
 }
 const roots: string[] = [];
+/**
+ * 创建隔离的 QA 仓库夹具
+ * @returns 仓库、状态根和环境
+ */
 function fixture(): {root: string; stateRoot: string; env: Record<string, string>} {
     const container = mkdtempSync(join(tmpdir(), "parax-qa-cli-"));
     roots.push(container);
@@ -56,9 +67,19 @@ function fixture(): {root: string; stateRoot: string; env: Record<string, string
     };
 }
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
+/**
+ * 执行 QA CLI
+ * @param fx QA 夹具
+ * @param args CLI 参数
+ * @param input 可选 JSON 输入
+ * @param env 环境覆盖值
+ * @returns 子进程结果
+ */
 function cli(
     fx: ReturnType<typeof fixture>,
     args: string[],

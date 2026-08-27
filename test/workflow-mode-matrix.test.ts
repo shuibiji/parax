@@ -1,12 +1,5 @@
 /**
- * @fileoverview 主链"有/无计划"的分流合同。
- *
- * 两条纪律：
- *  1. 只证明最终技能手册明确写了分流。代理是否照做由付费用例证明，这里不冒充行为验证。
- *  2. 匹配前把空白折叠。散文重排（换行、缩进变化）不该让测试变红——那不代表合同变了。
- *
- * 除了"文里提过"，还钉住**定位段的出口**：入口若从"去补跑 /plan"改回冷停，
- * 只查尾部那节提议段是查不出来的。
+ * @fileoverview 验证主工作流有无计划时的分流和证据时序
  */
 import {describe, test, expect} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -16,17 +9,30 @@ import {REQUIRED_PLAN_SKILLS} from "./helpers/skill-behavior-registry.ts";
 const ROOT = join(import.meta.dir, "..");
 
 /**
- * 折叠空白后再比对；反引号、星号、反斜杠一并归一。
- * 反斜杠必须去：模板里为了转义写的 \` 会原样进产物。
+ * 折叠并归一化散文空白和标记
+ * @param text 原始正文
+ * @returns 归一化正文
  */
 const flat = (text: string): string => text.replace(/\s+/g, " ").replace(/[`*\\]/g, "");
-const skill = (name: string): string => flat(readFileSync(join(ROOT, "skills", name, "SKILL.md"), "utf8"));
+
+/**
+ * 读取并归一化指定 Skill 正文
+ * @param name Skill 名称
+ * @returns 归一化正文
+ */
+const skill = (name: string): string =>
+    flat(readFileSync(join(ROOT, "skills", name, "SKILL.md"), "utf8"));
 
 const PREREQUISITE = [...REQUIRED_PLAN_SKILLS];
 const HEADLESS_NEXT_STEP =
     "headless follows the preamble's BLOCKED rule and must end its final response with: " +
     '"No plan on branch <branch> — run /plan first, then re-run this skill."';
 
+/**
+ * 找出缺少的计划前置分流规则
+ * @param text Skill 正文
+ * @returns 缺失规则
+ */
 function prerequisiteProblems(text: string): string[] {
     const required = [
         "NO_PLAN (no plan on this branch, or detached HEAD) → go to the Prerequisite Skill",
@@ -39,20 +45,20 @@ function prerequisiteProblems(text: string): string[] {
     return required.filter((part) => !text.includes(part));
 }
 
-describe("没有 plan 时的三类分流", () => {
+describe("no-plan routing by session type", () => {
     for (const name of PREREQUISITE) {
-        test(`${name}:定位段出口指向提议，spawned 选停，headless BLOCKED 后给正面下一步`, () => {
+        test(`${name}: locator offers plan, spawned stops, and headless reports the next step`, () => {
             expect(prerequisiteProblems(skill(name))).toEqual([]);
         });
     }
 
-    test("删掉 headless 的 /plan 下一步会让合同守卫失败", () => {
+    test("the contract guard fails when the headless plan next step is removed", () => {
         const text = skill("autoplan");
         const mutated = text.replace(
             "run /plan first, then re-run this skill",
             "stop without a next step",
         );
-        expect(mutated, "变异锚点没有命中产物").not.toBe(text);
+        expect(mutated, "Mutation anchor did not match the product").not.toBe(text);
         expect(prerequisiteProblems(mutated)).toContain(HEADLESS_NEXT_STEP);
     });
 
@@ -81,26 +87,26 @@ describe("没有 plan 时的三类分流", () => {
     });
 });
 
-describe("pipeline 与 standalone 的闸不能混用", () => {
+describe("pipeline and standalone gates remain separate", () => {
     test("implement standalone skips plan-scoped readiness without granting it", () => {
         const text = skill("implement");
         expect(text).toContain("skip Steps 1.1–1.3 (no plan, review-readiness check, or embedded CASE to consume)");
         expect(text).toContain("review clearance stays with the pipeline");
     });
 
-    test("review standalone 记录不授予 plan-scoped clearance", () => {
+    test("review standalone records do not grant plan-scoped clearance", () => {
         const text = skill("review");
         expect(text).toContain("it grants no plan-scoped clearance");
     });
 
-    test("ship standalone 台账 plan 字段必须是 none", () => {
+    test("ship standalone ledger records use none for plan", () => {
         const text = skill("ship");
         expect(text).toContain("plan is the located plan's basename (pipeline mode) or \"none\" (standalone)");
     });
 });
 
-describe("会话类型的处置在共享开场白里，只有一处真相", () => {
-    test("每个带开场白的 skill 都回显 SESSION_KIND 并限定三个合法值", () => {
+describe("session handling has one source in the shared preamble", () => {
+    test("every preamble consumer prints SESSION_KIND and validates three values", () => {
         const consumers = [...new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT})]
             .filter((rel) => /^preamble-tier:\s*\d+/m.test(readFileSync(join(ROOT, rel), "utf8")))
             .map((rel) => rel.split("/")[1]!);
@@ -108,8 +114,10 @@ describe("会话类型的处置在共享开场白里，只有一处真相", () =
         expect(consumers).toContain("plan-design-review");
         for (const name of consumers) {
             const text = skill(name);
-            expect(text, `${name} 没回显 SESSION_KIND`).toContain("echo \"SESSION_KIND: $_SESSION_KIND\"");
-            expect(text, `${name} 没有限定会话类型闭集`).toContain("in spawned|headless|interactive)");
+            expect(text, `${name} does not print SESSION_KIND`)
+                .toContain("echo \"SESSION_KIND: $_SESSION_KIND\"");
+            expect(text, `${name} does not constrain the session-kind enum`)
+                .toContain("in spawned|headless|interactive)");
         }
     });
 });
@@ -118,6 +126,12 @@ type PlanningReview = "R" | "D" | "E";
 type PlanningReadiness = "missing-engineering-decision" | "stale-design" | "stale-direction" | "current";
 type CaseReadiness = "missing-case-decision" | "invalid-case" | "stale-case" | "current";
 
+/**
+ * 计算规划评审序列的就绪状态
+ * @param sequence 评审阶段序列
+ * @param uiScope 是否包含界面范围
+ * @returns 规划就绪状态
+ */
 function planningReadiness(sequence: readonly PlanningReview[], uiScope = true): PlanningReadiness {
     let latestDirection = -1;
     let currentDesign: string | null = null;
@@ -125,27 +139,48 @@ function planningReadiness(sequence: readonly PlanningReview[], uiScope = true):
     let engineeringDesign: string | null = null;
 
     for (const [index, review] of sequence.entries()) {
-        if (review === "R") latestDirection = index;
-        if (review === "D" && uiScope) currentDesign = `design-${index}`;
+        if (review === "R") {
+            latestDirection = index;
+        }
+        if (review === "D" && uiScope) {
+            currentDesign = `design-${index}`;
+        }
         if (review === "E") {
             engineeringIndex = index;
             engineeringDesign = currentDesign;
         }
     }
-    if (engineeringIndex < 0) return "missing-engineering-decision";
-    if (engineeringDesign !== currentDesign) return "stale-design";
-    if (latestDirection > engineeringIndex) return "stale-direction";
+    if (engineeringIndex < 0) {
+        return "missing-engineering-decision";
+    }
+    if (engineeringDesign !== currentDesign) {
+        return "stale-design";
+    }
+    if (latestDirection > engineeringIndex) {
+        return "stale-direction";
+    }
     return "current";
 }
 
+/**
+ * 计算 CASE 证据的就绪状态
+ * @param input CASE 形状和设计身份
+ * @returns CASE 就绪状态
+ */
 function caseReadiness(input: {
     shape: "absent" | "malformed" | "valid";
     currentDesign: string | null;
     caseRow: "missing" | string;
 }): CaseReadiness {
-    if (input.shape === "malformed") return "invalid-case";
-    if (input.shape === "absent") return "missing-case-decision";
-    if (input.currentDesign !== null && input.caseRow !== input.currentDesign) return "stale-case";
+    if (input.shape === "malformed") {
+        return "invalid-case";
+    }
+    if (input.shape === "absent") {
+        return "missing-case-decision";
+    }
+    if (input.currentDesign !== null && input.caseRow !== input.currentDesign) {
+        return "stale-case";
+    }
     return "current";
 }
 

@@ -1,31 +1,13 @@
 /**
- * @fileoverview 按 diff 挑付费用例:只跑依赖被改动的那些。
- *
- * 机制移植自参考实现(gstack test/helpers/touchfiles.ts):每个用例声明自己依赖
- * 哪些源文件,跑之前对一遍 `git diff`,没被碰过的跳过;命中"全局依赖"则全跑。
- * `matchGlob` / `detectBaseBranch` / `getChangedFiles` / `selectTests` 四个函数
- * 与那边逐行同构。
- *
- * ## 一处有意的偏离:按**文件**为键,不按用例名
- *
- * 参考实现按 testName 建表(它的运行器按名字过滤)。parax 这边不这么做,原因是
- * 实测过的教训:本会话里用例名漂移已经咬过两次(改个名字,登记表当场找不到)。
- * parax 有 45+ 条用例名、其中若干是模板字面量拼出来的,按名字建表就是给漂移
- * 留门。付费文件本身只有 1-3 个用例,按文件挑的成本差很小。
- *
- * 代价说明白:同一文件里的用例共享一份依赖,任一依赖被改就整个文件都跑。
- *
- * ## 防漏登记
- *
- * 新增付费文件却忘了登记,会静默地永远不被挑中——比多跑几次糟得多。
- * test/touchfiles.test.ts 有一道完整性门:盘上每个 skill-e2e-*.test.ts
- * 都必须在表里,漏一个就红。
+ * @fileoverview 按改动文件选择需要运行的付费测试
  */
 import {spawnSync} from "node:child_process";
 
 /**
- * 路径对 glob。`**` 跨任意层级,`*` 只在单层内匹配。
- * 与参考实现同一份实现。
+ * 判断路径是否匹配简化 glob
+ * @param file 文件路径
+ * @param pattern glob 模式
+ * @returns 是否匹配
  */
 export function matchGlob(file: string, pattern: string): boolean {
     const regexStr = pattern
@@ -37,13 +19,10 @@ export function matchGlob(file: string, pattern: string): boolean {
 }
 
 /**
- * 付费用例文件 → 它依赖的源文件模式。
- *
- * 依赖是从每个文件真实的 `skillName` / `extraSkills` / `runtimePaths` 取出来的,
- * 不是按文件名猜的。改了哪个技能的散文,只有真驱动它的那些用例会被挑中。
+ * 记录每个付费测试文件依赖的源文件模式
  */
 export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
-    // AUQ:提问格式契约由 preamble 的子生成器产出,所以契约文件是它的直接依赖
+    // AUQ 格式契约依赖提问格式生成器
     "test/skill-e2e-auq-format.test.ts": [
         "skills/plan/**", "skills/plan-review/**", "skills/review/**",
         "scripts/resolvers/preamble/gen-ask-user-format.ts",
@@ -56,8 +35,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "scripts/resolvers/preamble/gen-ask-user-format.ts",
     ],
 
-    // AUQ 工具调用:验"散文说要问时，工具真的被调用了"。走 Agent SDK 的 canUseTool，
-    // 所以运行器与 SDK 依赖本身也是它的依赖。
+    // AUQ 工具调用依赖代理运行器、SDK 和提问记录
     "test/skill-e2e-auq-invocation.test.ts": [
         "skills/plan/**",
         "scripts/resolvers/preamble/gen-ask-user-format.ts",
@@ -138,7 +116,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/checkout-state.ts", "test/helpers/transcript-analysis.ts",
     ],
 
-    // autoplan 无 UI 全链:固定 Phase 0..4，设计阶段跳过，两个适用评审到最终批准后才落账
+    // Autoplan 无界面链覆盖固定阶段和适用评审
     "test/skill-e2e-autoplan-chain.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
         "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
@@ -149,14 +127,13 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/autoplan-chain.ts", "test/helpers/transcript-analysis.ts",
     ],
 
-    // autoplan 双声:两个通道都被真的叫起来。只跑到 Phase 1 派发就收工,
-    // 所以它盯的是双声接线本身,不含 plan-case / bdd。
+    // Autoplan 双声只覆盖计划评审的双通道接线
     "test/skill-e2e-autoplan-dual-voice.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**",
         "bin/parax-codex.ts", "bin/parax-plan-locate.ts", "bin/parax-slug.ts",
     ],
 
-    // 代码评审双声:共享题面依次交给 Claude subagent 与真实 Codex，并验证有无计划两条路径。
+    // 代码评审双声覆盖 Claude 子任务和真实 Codex 的两条计划路径
     "test/skill-e2e-review-dual-voice.test.ts": [
         "skills/review/**", "scripts/resolvers/gen-review-adversarial-step.ts",
         "bin/parax-base-branch.ts", "bin/parax-plan-locate.ts", "bin/parax-slug.ts",
@@ -179,23 +156,21 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/transcript-analysis.ts",
     ],
 
-    // 分段 A/B:分段版 vs 单体版,同一道题比产出。
-    // 依赖里必须有 gen-sections.ts —— 对照组就是照它的非 claude 分支造出来的,
-    // 那条分支一改,对照组跟着变,这条 A/B 的结论也就跟着变。
+    // 分段对照依赖内联夹具和生成器
     "test/skill-e2e-carve-ab.test.ts": [
         "skills/plan-review/**",
         "test/fixtures/carve-ab-plan.ts", "test/helpers/carve-inline.ts",
         "test/helpers/llm-judge.ts", "scripts/resolvers/gen-sections.ts",
     ],
 
-    // codex:适配器、宿主配置、宿主产物的生成链
+    // Codex 适配器、宿主配置和宿主产物生成链
     "test/skill-e2e-codex-real.test.ts": [
         "skills/codex/**", "skills/learn/**",
         "bin/parax-codex.ts", "bin/parax-learning.ts",
         "hosts/codex.ts", "scripts/host-docs.ts", "scripts/gen-skill-docs.ts",
     ],
 
-    // Codex planning host: generated single-host protocol, real local Codex, and production ledger write.
+    // Codex 计划宿主覆盖生成协议、真实执行和生产账本
     "test/skill-e2e-codex-planning-host.test.ts": [
         "skills/plan-review/**", "scripts/resolvers/gen-planning-voice-protocol.ts",
         "hosts/codex.ts", "scripts/gen-skill-docs.ts",
@@ -203,7 +178,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/autoplan-dual-voice.ts", "test/helpers/checkout-state.ts",
     ],
 
-    // Prior learning must change a plan, planning review, case, implementation, or finding.
+    // 既有学习必须改变一个下游交付阶段
     "test/skill-e2e-learning-consumption.test.ts": [
         "skills/plan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
         "skills/plan-case/**", "skills/implement/**", "skills/review/**",
@@ -269,14 +244,13 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/transcript-analysis.ts",
     ],
 
-    // ship 的各步
-    // 判官也要登记：它一改，覆盖判据的松紧就跟着变，而分数看不出来。
+    // Ship 变更日志覆盖同时依赖质量判定
     "test/skill-e2e-ship-changelog-coverage.test.ts": [
         "skills/ship/**", "test/helpers/ship-changelog-cases.ts", "test/helpers/llm-judge.ts",
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-ship-nudge.test.ts": ["skills/ship/**", "bin/parax-config.ts"],
-    // 真代理执行 ship 外发:本地 bare remote 收到 HEAD,fake gh 只允许开一次 PR。
+    // 真实代理外发到本地远端并通过伪造的 gh 创建一次 PR
     "test/skill-e2e-ship-outward.test.ts": [
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
@@ -304,8 +278,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
     "test/skill-e2e-ship-release-steps.test.ts": ["skills/ship/**"],
     "test/skill-e2e-ship-section-loading.test.ts": ["skills/ship/**", "sections/manifest.json"],
-    // 无计划分支：第 8 步靠定位命令判"真没有计划"，准入判决读台账。
-    // 这两个 bin 一改，这条用例的前提就变了，必须被挑中。
+    // 无计划 Ship 依赖计划定位和评审账本
     "test/skill-e2e-ship-subagent-steps.test.ts": [
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/parax-plan-locate.ts", "bin/parax-diff-scope.ts",
@@ -425,40 +398,45 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * 碰了这些就全跑。它们要么是每个付费用例都经手的地基,要么改错了会让"挑用例"
- * 这件事本身失灵——自指的那条尤其不能少:把 touchfiles 自己漏掉,分类错了没人知道。
+ * 记录命中后需要运行全部付费测试的全局依赖
  */
 export const GLOBAL_TOUCHFILES: readonly string[] = [
-    "test/helpers/session-runner.ts",   // 每个付费用例都用这个跑
-    "test/helpers/hermetic-env.ts",     // 改的是每个子进程的环境
-    "test/helpers/e2e-fixture.ts",      // 样例与档位闸门都在这
-    "test/helpers/touchfiles.ts",       // 自指:分类错了很危险
-    "scripts/resolvers/gen-preamble.ts", // 前言进每一个技能
-    "scripts/gen-skill-docs.ts",          // 产物怎么生成
+    "test/helpers/session-runner.ts",
+    "test/helpers/hermetic-env.ts",
+    "test/helpers/e2e-fixture.ts",
+    "test/helpers/touchfiles.ts",
+    "scripts/resolvers/gen-preamble.ts",
+    "scripts/gen-skill-docs.ts",
 ];
 
-/** 依次尝试,返回第一个存在的基线 ref;都没有返回 null。 */
+/**
+ * 查找首个存在的基线引用
+ * @param cwd 仓库目录
+ * @returns 基线引用或空值
+ */
 export function detectBaseBranch(cwd: string): string | null {
     for (const ref of ["origin/main", "origin/master", "main", "master"]) {
         const r = spawnSync("git", ["rev-parse", "--verify", ref], {cwd, stdio: "pipe", timeout: 3000});
-        if (r.status === 0) { return ref; }
+        if (r.status === 0) {
+            return ref;
+        }
     }
     return null;
 }
 
 /**
- * 基线到 HEAD 之间改了哪些文件。
- *
- * **git 失败返回 `null`,不是空数组。** 空数组的意思是「真的没改动」,
- * 那两件事的结论相反:前者是「算不出该跑哪些」,后者是「不用跑」。
- * 压成同一个值的话,一个打错的 ref 会让调用方打印「没有需要跑的」并退 0,
- * 而真相是它压根没算出来 —— 该跑的付费用例被静默跳过。
+ * 读取基线到 HEAD 的改动文件
+ * @param baseBranch 基线引用
+ * @param cwd 仓库目录
+ * @returns 改动文件或 Git 失败时的空值
  */
 export function getChangedFiles(baseBranch: string, cwd: string): string[] | null {
     const r = spawnSync("git", ["diff", "--name-only", `${baseBranch}...HEAD`], {
         cwd, stdio: "pipe", timeout: 5000, encoding: "utf8",
     });
-    if (r.status !== 0) { return null; }
+    if (r.status !== 0) {
+        return null;
+    }
     return (r.stdout ?? "").trim().split("\n").filter(Boolean);
 }
 
@@ -469,12 +447,13 @@ export interface Selection {
 }
 
 /**
- * 按改动挑用例:
- * 1. 改动里命中任一全局依赖 → 全跑
- * 2. 否则逐个用例对它自己的依赖模式
+ * 按改动文件选择付费测试
+ * @param changedFiles 改动文件
+ * @param touchfiles 测试依赖表
+ * @param globalTouchfiles 全局依赖
+ * @returns 选择结果
  */
-export function selectTests(
-    changedFiles: readonly string[],
+export function selectTests(    changedFiles: readonly string[],
     touchfiles: Readonly<Record<string, readonly string[]>> = E2E_TOUCHFILES,
     globalTouchfiles: readonly string[] = GLOBAL_TOUCHFILES,
 ): Selection {

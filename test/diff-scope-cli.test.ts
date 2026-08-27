@@ -1,6 +1,5 @@
 /**
- * @fileoverview diff 范围分类 CLI 的临时仓库黑盒测试。沿用 gstack 的文件路径夹具，
- * 另钉死 parax 的八行输出和 diff 失败降级契约。
+ * @fileoverview 验证差异范围 CLI 对真实 Git 路径和失败基线的分类
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
@@ -8,6 +7,7 @@ import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
+// 生产脚本、临时目录和固定输出键
 const SCRIPT = join(import.meta.dir, "..", "bin", "parax-diff-scope.ts");
 const dirs: string[] = [];
 const KEYS = ["FRONTEND", "BACKEND", "TESTS", "DOCS", "CONFIG", "MIGRATIONS", "API", "AUTH"];
@@ -18,6 +18,11 @@ interface ScopeResult {
     stderr: string;
 }
 
+/**
+ * 在指定仓库执行 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ */
 function git(cwd: string, ...args: string[]): void {
     const result = spawnSync("git", args, {cwd, stdio: "pipe", timeout: 5000});
     if (result.status !== 0) {
@@ -25,12 +30,22 @@ function git(cwd: string, ...args: string[]): void {
     }
 }
 
+/**
+ * 创建并登记临时目录
+ * @param prefix 目录名前缀
+ * @returns 临时目录
+ */
 function tempDir(prefix: string): string {
     const dir = mkdtempSync(join(tmpdir(), prefix));
     dirs.push(dir);
     return dir;
 }
 
+/**
+ * 创建带指定变更文件的临时仓库
+ * @param files 变更文件路径
+ * @returns 临时仓库目录
+ */
 function createRepo(files: string[]): string {
     const dir = tempDir("parax-diff-scope-");
     git(dir, "init", "-b", "main");
@@ -54,6 +69,12 @@ function createRepo(files: string[]): string {
     return dir;
 }
 
+/**
+ * 运行差异范围分类 CLI
+ * @param cwd 仓库目录
+ * @param base 基线分支
+ * @returns 分类结果
+ */
 function run(cwd: string, base = "main"): ScopeResult {
     const result = Bun.spawnSync([process.execPath, SCRIPT, base], {
         cwd,
@@ -78,7 +99,7 @@ afterAll(() => {
 });
 
 describe("parax-diff-scope", () => {
-    test("多类路径同时命中对应范围并恒定输出八个变量", () => {
+    test("classifies multiple paths and always prints eight variables", () => {
         const result = run(createRepo([
             "src/components/Card.tsx",
             "server.mts",
@@ -97,13 +118,13 @@ describe("parax-diff-scope", () => {
         }
     });
 
-    test("ESM/CJS 与显式模块扩展均归入 BACKEND", () => {
+    test("classifies every explicit ESM and CJS extension as backend", () => {
         for (const file of ["server.mjs", "worker.cjs", "config.mts", "legacy.cts"]) {
             expect(run(createRepo([file])).scope.SCOPE_BACKEND).toBe("true");
         }
     });
 
-    test("migrations 根目录、alembic 与 prisma 都触发 MIGRATIONS", () => {
+    test("classifies migration roots, Alembic, and Prisma as migrations", () => {
         for (const file of [
             "migrations/001.sql",
             "alembic/versions/001.py",
@@ -113,7 +134,7 @@ describe("parax-diff-scope", () => {
         }
     });
 
-    test("文档与配置改动不误报 migration/API/auth", () => {
+    test("does not classify docs and config as migration, API, or auth", () => {
         const scope = run(createRepo(["docs/readme.md", "config/app.yml"])).scope;
         expect(scope.SCOPE_DOCS).toBe("true");
         expect(scope.SCOPE_CONFIG).toBe("true");
@@ -122,13 +143,14 @@ describe("parax-diff-scope", () => {
         expect(scope.SCOPE_AUTH).toBe("false");
     });
 
-    test("锁文件算配置变更——依赖版本动了就是配置面动了", () => {
+    test("classifies dependency lock files as config changes", () => {
         for (const lock of ["bun.lock", "package-lock.json", "pnpm-lock.yaml", "Cargo.lock", "go.sum"]) {
-            expect(run(createRepo([lock])).scope.SCOPE_CONFIG, `${lock} 没被判为配置`).toBe("true");
+            expect(run(createRepo([lock])).scope.SCOPE_CONFIG, `${lock} was not classified as config`)
+                .toBe("true");
         }
     });
 
-    test("staged、unstaged 和 untracked 文件都进入范围分类", () => {
+    test("includes staged, unstaged, and untracked files", () => {
         const dir = createRepo([]);
         writeFileSync(join(dir, "settings.json"), '{"changed":true}\n');
         git(dir, "add", "settings.json");
@@ -141,31 +163,33 @@ describe("parax-diff-scope", () => {
         expect(scope.SCOPE_AUTH).toBe("true");
     });
 
-    test("仅有远端基线分支时仍按该基线分类", () => {
+    test("classifies against a remote-only base branch", () => {
         const dir = createRepo(["src/auth/session.ts"]);
         const remote = tempDir("parax-diff-origin-");
         git(remote, "init", "--bare");
         git(dir, "remote", "add", "origin", remote);
         git(dir, "push", "origin", "main");
         git(dir, "branch", "-D", "main");
-
         const scope = run(dir).scope;
         expect(scope.SCOPE_BACKEND).toBe("true");
         expect(scope.SCOPE_AUTH).toBe("true");
     });
 
-    test("空 diff 输出全 false 并正常退出", () => {
-        const dir = createRepo([]);
-        const result = run(dir);
+    test("prints all false for an empty diff and exits successfully", () => {
+        const result = run(createRepo([]));
         expect(result.exitCode).toBe(0);
         expect(result.stderr).toBe("");
-        expect(result.scope).toEqual(Object.fromEntries(KEYS.map((key) => [`SCOPE_${key}`, "false"])));
+        expect(result.scope).toEqual(
+            Object.fromEntries(KEYS.map((key) => [`SCOPE_${key}`, "false"])),
+        );
     });
 
-    test("无效 base 导致 diff 失败时也输出全 false 并正常退出", () => {
+    test("prints all false when an invalid base makes diff fail", () => {
         const result = run(createRepo(["app.ts"]), "missing-base");
         expect(result.exitCode).toBe(0);
         expect(result.stderr).toBe("");
-        expect(result.scope).toEqual(Object.fromEntries(KEYS.map((key) => [`SCOPE_${key}`, "false"])));
+        expect(result.scope).toEqual(
+            Object.fromEntries(KEYS.map((key) => [`SCOPE_${key}`, "false"])),
+        );
     });
 });

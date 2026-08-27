@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: extract generated Design Bash blocks and run the same bodies through production CLIs.
+/**
+ * @fileoverview 执行设计产物中的生成命令并验证真实 CLI 交接
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -27,6 +29,10 @@ type Fixture = {
     env: Record<string, string>;
 };
 
+/**
+ * 创建隔离的设计命令夹具
+ * @returns 命令夹具
+ */
 function fixture(): Fixture {
     const root = mkdtempSync(join(tmpdir(), "parax-design-prose-commands-"));
     roots.push(root);
@@ -50,10 +56,21 @@ function fixture(): Fixture {
     };
 }
 
+/**
+ * 读取仓库内产物
+ * @param relative 仓库相对路径
+ * @returns 文件正文
+ */
 function product(relative: string): string {
     return readFileSync(join(ROOT, relative), "utf8");
 }
 
+/**
+ * 提取唯一包含标记的 Bash 块
+ * @param text 产物正文
+ * @param marker 命令标记
+ * @returns Bash 正文
+ */
 function block(text: string, marker: string): string {
     const matches = [...text.matchAll(/```bash\n([\s\S]*?)\n```/g)]
         .map((match) => match[1]!)
@@ -62,13 +79,28 @@ function block(text: string, marker: string): string {
     return matches[0]!;
 }
 
+/**
+ * 替换生产命令中的占位符
+ * @param source 原始命令
+ * @param values 占位符映射
+ * @returns 可执行命令
+ */
 function substitute(source: string, values: Record<string, string>): string {
     let result = source;
-    for (const [from, to] of Object.entries(values)) result = result.replaceAll(from, to);
+    for (const [from, to] of Object.entries(values)) {
+        result = result.replaceAll(from, to);
+    }
     expect(result).not.toMatch(/<[^>]+>/);
     return result;
 }
 
+/**
+ * 在夹具仓库运行 Bash 命令
+ * @param fx 命令夹具
+ * @param command Bash 正文
+ * @param env 环境变量覆盖值
+ * @returns 子进程结果
+ */
 function run(fx: Fixture, command: string, env: Record<string, string> = {}) {
     const result = Bun.spawnSync(["bash", "-c", command], {
         cwd: fx.repo,
@@ -83,13 +115,20 @@ function run(fx: Fixture, command: string, env: Record<string, string> = {}) {
     };
 }
 
+/**
+ * 解析成功命令的 JSON 输出
+ * @param result 子进程结果
+ * @returns JSON 对象
+ */
 function json(result: ReturnType<typeof run>): Record<string, unknown> {
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     return JSON.parse(result.stdout.trim().split("\n").at(-1)!) as Record<string, unknown>;
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("generated Design prose commands", () => {
@@ -194,7 +233,15 @@ describe("generated Design prose commands", () => {
     test("audit creation, real Browser capture, screenshot registration, finalization, and listing execute as generated", async () => {
         const fx = fixture();
         const text = product("skills/design-review/SKILL.md");
-        const portProbe = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: () => new Response("probe")});
+        const portProbe = Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            /**
+             * 返回端口探测响应
+             * @returns 探测响应
+             */
+            fetch: () => new Response("probe")
+        });
         const port = portProbe.port;
         portProbe.stop(true);
         const server = Bun.spawn([
@@ -212,8 +259,13 @@ describe("generated Design prose commands", () => {
             for (let attempt = 0; attempt < 100; attempt++) {
                 try {
                     const response = await fetch(targetUrl);
-                    if (response.ok) {ready = true; break;}
-                } catch {}
+                    if (response.ok) {
+                        ready = true;
+                        break;
+                    }
+                } catch {
+                    // 重试尚未就绪的本地服务
+                }
                 await Bun.sleep(20);
             }
             expect(ready).toBe(true);

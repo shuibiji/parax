@@ -1,273 +1,221 @@
 /**
- * @fileoverview /plan-eng-review 第 0.5 步「反证」—— 一道跑在六维评审之前的范围闸。
- *
- * ## 它为什么必须在前面
- *
- * 散文自己写了理由（`skills/plan-eng-review/SKILL.md:686-689`）：如果框架本来就自带
- * 计划要手搓的东西，这个发现**必须在设计还砍得动的时候落地**。审完六个维度再说，
- * "arrives too late to reduce anything" —— 而那六个维度本身就是白审的。
- *
- * ## 三条 parax 独有的规矩
- *
- * gstack 有同一件事、也排在 Step 0（`~/.cache/parax-gstack-ref/plan-eng-review/SKILL.md:979`
- * `### Step 0: Scope Challenge`，搜索在 `:988`）。差别在三处，按功能搜确认它**一处都没有**：
- *
- *   `never exits silently`          gstack 0 处 —— 每条路径都要留下发现或 🟡，跳过也可审计
- *   `absence is a signal, not a proof`  gstack 0 处 —— 没搜到不等于不存在
- *   `Never state that no precedent EXISTS`  gstack 0 处
- *
- * 而对"框架自带"这一条，gstack 只说 "flag it as a scope reduction opportunity"，
- * parax 说的是 **STOP the review**。
- *
- * ## 都没测
- *
- * `Counter-evidence` 在 parax 的 `test/*.test.ts` 里零命中，在 gstack 那边也零命中。
- *
- * ## 失效方向
- *
- * 这一步最省事的走法是**静默跳过**：搜不到就当没事，接着审六个维度。散文用
- * "每条路径都以发现或 🟡 结束" 堵这个口子 —— 那句一旦松掉，跳过就不留痕，
- * 而下游（`/autoplan` 的共识表、`/implement`）看到的是一份"审过了"的报告。
- *
- * 第二个方向是**把没搜到说成不存在**。搜三条就断言"没有先例"，会让一个其实很常见
- * 的做法被当成创新放行；散文明确要求报成"这次搜索没找到，请你确认这是有意为之
- * 而不是编的"。
+ * @fileoverview 验证工程计划评审范围闸的顺序、审计痕迹和反证分支
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
 const REPO = join(import.meta.dir, "..");
-const skill = (): string => readFileSync(join(REPO, "skills/plan-eng-review/SKILL.md"), "utf8");
+const GATE = "## Step 0.5 — Counter-evidence";
+const DISPATCH = "> **STOP.** Before running the six-dimension review";
 
 /**
- * 扫全文，返回不在代码围栏里的 `## ` 段落边界。
- *
- * 认围栏是必须的：段落正文里可能嵌示例。按 CommonMark 记住开围栏用的字符与长度，
- * 闭合要同种且不短于开的那个；标题允许最多三个空格缩进。
+ * 读取工程计划评审技能正文
+ * @returns 技能正文
  */
-function sectionBounds(text: string): Array<{start: number; end: number}> {
-    const heads: number[] = [];
-    let fence: {char: string; len: number} | null = null;
-    let i = 0;
-    while (i <= text.length) {
-        const nl = text.indexOf("\n", i);
-        const line = text.slice(i, nl < 0 ? text.length : nl);
-        // 开围栏可以带 info string（```ts）；**闭合行只能跟空白** —— CommonMark 如此。
-        // 不区分的话，一段 ```text / ```ts 会被当成"开+闭"，后面的正文被误判成活文本。
-        const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-        if (f) {
-            const char = f[1]![0]!;
-            const len = f[1]!.length;
-            const info = f[2]!;
-            if (fence === null) { fence = {char, len}; }
-            else if (char === fence.char && len >= fence.len && info.trim() === "") { fence = null; }
-        } else if (fence === null && /^ {0,3}##[ \t]/.test(line)) {
-            heads.push(i);
-        }
-        if (nl < 0) { break; }
-        i = nl + 1;
-    }
-    return heads.map((start, idx) => ({start, end: idx + 1 < heads.length ? heads[idx + 1]! - 1 : text.length}));
+function skill(): string {
+    return readFileSync(join(REPO, "skills/plan-eng-review/SKILL.md"), "utf8");
 }
 
-/** 取某一节的正文。标题落在围栏里、或截出来太短，都抛。 */
+/**
+ * 查找代码围栏之外的二级标题边界
+ * @param text Markdown 正文
+ * @returns 二级标题对应的段落边界
+ */
+function sectionBounds(text: string): Array<{start: number; end: number}> {
+    const headings: number[] = [];
+    let fence: {char: string; len: number} | null = null;
+    let offset = 0;
+    while (offset <= text.length) {
+        const newline = text.indexOf("\n", offset);
+        const line = text.slice(offset, newline < 0 ? text.length : newline);
+        const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        if (match) {
+            const char = match[1]![0]!;
+            const len = match[1]!.length;
+            const info = match[2]!;
+            if (fence === null) {
+                fence = {char, len};
+            } else if (char === fence.char && len >= fence.len && info.trim() === "") {
+                fence = null;
+            }
+        } else if (fence === null && /^ {0,3}##[ \t]/.test(line)) {
+            headings.push(offset);
+        }
+        if (newline < 0) {
+            break;
+        }
+        offset = newline + 1;
+    }
+    return headings.map((start, index) => ({
+        start,
+        end: index + 1 < headings.length ? headings[index + 1]! - 1 : text.length,
+    }));
+}
+
+/**
+ * 提取代码围栏之外的指定二级标题段落
+ * @param headingPrefix 标题前缀
+ * @returns 段落正文
+ */
 function section(headingPrefix: string): string {
-    const t = skill();
-    const from = t.indexOf(headingPrefix);
-    if (from < 0) { throw new Error(`找不到「${headingPrefix}」—— 小节改名了,这份测试要重写`); }
-    const own = sectionBounds(t).find((b) => b.start === from);
-    if (!own) { throw new Error(`「${headingPrefix}」这一行落在代码围栏里 —— 它是示例文本,不是活的指令`); }
-    const body = t.slice(own.start, own.end);
-    if (body.trim().length < 400) { throw new Error(`「${headingPrefix}」正文太短(${body.length}),八成截错了`); }
+    const text = skill();
+    const from = text.indexOf(headingPrefix);
+    if (from < 0) {
+        throw new Error(`Missing section: ${headingPrefix}`);
+    }
+    const own = sectionBounds(text).find((bounds) => bounds.start === from);
+    if (!own) {
+        throw new Error(`Section heading is inside a code fence: ${headingPrefix}`);
+    }
+    const body = text.slice(own.start, own.end);
+    if (body.trim().length < 400) {
+        throw new Error(`Section is unexpectedly short: ${headingPrefix} (${body.length})`);
+    }
     return body;
 }
 
-const GATE = "## Step 0.5 — Counter-evidence";
-/** 六维评审的派发指针 —— 闸的正文到它为止。 */
-const DISPATCH = "> **STOP.** Before running the six-dimension review";
-
-describe("它必须排在六维评审之前 —— 排后面等于白审", () => {
-    test("标题本身就写着 BEFORE the six dimensions", () => {
-        // 标题里带顺序,是因为这一步的全部价值就在顺序上。
-        // **整行相等**,不是前缀:前缀匹配放得过
-        // "…run it BEFORE the six dimensions only in theory; operationally run it AFTER…"
-        expect(skill(), "标题不再声明它跑在六维之前,或后面被接了反话")
+describe("scope gate ordering", () => {
+    test("heading declares execution before the six dimensions", () => {
+        expect(skill(), "Gate heading no longer declares its ordering")
             .toMatch(/^## Step 0\.5 — Counter-evidence \(falsification\) — a SCOPE GATE, run it BEFORE the six dimensions$/m);
     });
 
-    test("★ 写清了排后面会怎样，不是光说「要先做」", () => {
-        // 只说"先做"的话,下一个人会觉得顺序无所谓。理由必须留着。
-        const s = section(GATE);
-        expect(s, "没说清排后面为什么不行")
+    test("explains why late scope findings waste review work", () => {
+        const output = section(GATE);
+        expect(output, "Late scope-reduction consequence is missing")
             .toMatch(/arrives after the review is written arrives too late to reduce anything/);
-        expect(s, "没说清审一个不该建的架构是白费")
+        expect(output, "Wasted-review consequence is missing")
             .toMatch(/reviewing six dimensions of an\s*architecture that shouldn't be built is wasted work/);
     });
 
-    test("★ 也要排在第二意见之前 —— 它的发现是那一步的弹药", () => {
-        // 顺序错了的话,对抗评审拿不到这些证据,只能凭空挑战。
-        expect(section(GATE), "没要求排在第二意见之前")
+    test("runs before the second opinion", () => {
+        expect(section(GATE), "Second-opinion ordering is missing")
             .toMatch(/Run BEFORE the second-opinion step \(Outside Voice \/ Adversarial Review\)/);
     });
 
-    test("★ 六维那道 STOP 在文件里排在 0.5 之后 —— 按位置比，不是靠两个串都在", () => {
-        // 只查"这句话在不在"有两个漏:(a) 同一句话在小节索引里也有一份,把真正的
-        // 派发指针删掉、索引那份仍然匹配;(b) 把派发指针整段挪到 0.5 前面,两个串
-        // 一字未动而执行顺序反了。所以按**位置**比。
-        const t = skill();
-        const gate = t.indexOf(GATE);
-        expect(gate, "找不到 0.5 那一节").toBeGreaterThan(-1);
-        const dispatch = t.indexOf("> **STOP.** Before running the six-dimension review");
-        expect(dispatch, "找不到六维评审的派发指针（那句 STOP）").toBeGreaterThan(-1);
-        expect(dispatch, "六维的派发指针排到了 0.5 前面 —— 闸被绕过").toBeGreaterThan(gate);
-        expect(t.slice(dispatch, dispatch + 400), "派发指针不再声明要在 0.5 之后")
+    test("places the six-dimension dispatch after the gate", () => {
+        const text = skill();
+        const gate = text.indexOf(GATE);
+        expect(gate, "Scope gate section is missing").toBeGreaterThan(-1);
+        const dispatch = text.indexOf(DISPATCH);
+        expect(dispatch, "Six-dimension dispatch pointer is missing").toBeGreaterThan(-1);
+        expect(dispatch, "Six-dimension dispatch precedes the scope gate").toBeGreaterThan(gate);
+        expect(text.slice(dispatch, dispatch + 400), "Dispatch does not require the completed gate")
             .toMatch(/only after Step 0 pre-flight and the Step 0\.5 scope gate/);
     });
 });
 
-describe("每条路径都要留痕 —— 静默跳过是这一步最省事的走法", () => {
-    test("★ 明写这一步绝不静默退出", () => {
-        // 这一句是整段的防线。松掉之后,搜不到就当没事、接着审六个维度,
-        // 而下游看到的是一份"审过了"的报告。
-        expect(section(GATE), "「绝不静默退出」这条没了")
+describe("auditable scope-gate exits", () => {
+    test("prohibits silent exits", () => {
+        expect(section(GATE), "No-silent-exit rule is missing")
             .toMatch(/this\s*step never exits silently, so a skip is always auditable/);
     });
 
-    test("★ 闸的正文一直到那道 STOP，中间不许插新标题", () => {
-        // 段落结尾原来是"下一个 ## 落在哪"。在 `---` 前插一个
-        // `## Fast path` + "For small plans this step is optional.",扫描范围当场缩水,
-        // 那句 optional 落到 section(GATE) 外面 —— 而正文仍有 3877 字,
-        // 离 400 字下限差十倍,"八成截错了"那道守卫根本不响。
-        const t = skill();
-        const gate = t.indexOf(GATE);
-        const dispatch = t.indexOf(DISPATCH);
-        expect(dispatch, "找不到六维派发指针").toBeGreaterThan(gate);
-        const between = t.slice(gate + GATE.length, dispatch);
-        const strayHeads = [...between.matchAll(/^ {0,3}## .*$/gm)].map((m) => m[0]);
-        expect(strayHeads, `闸与六维 STOP 之间冒出了新标题,扫描范围被缩小: ${strayHeads.join(" | ")}`)
+    test("keeps the gate contiguous through the dispatch pointer", () => {
+        const text = skill();
+        const gate = text.indexOf(GATE);
+        const dispatch = text.indexOf(DISPATCH);
+        expect(dispatch, "Six-dimension dispatch pointer is missing").toBeGreaterThan(gate);
+        const between = text.slice(gate + GATE.length, dispatch);
+        const strayHeadings = [...between.matchAll(/^ {0,3}## .*$/gm)].map((match) => match[0]);
+        expect(strayHeadings, `Unexpected headings truncate the gate: ${strayHeadings.join(" | ")}`)
             .toEqual([]);
-        // 正文长度也钉一个区间 —— 下限太松等于没有。
-        expect(section(GATE).length, "闸的正文短得反常,八成被新标题截断了").toBeGreaterThan(3800);
+        expect(section(GATE).length, "Gate body is unexpectedly short").toBeGreaterThan(3800);
     });
 
-    test("★ 每条路径的出口都写了 —— 六条一条不缺", () => {
-        // 少写一条,那条路径就成了不留痕的出口。逐条钉。
-        const s = section(GATE);
-        expect(s, "0 纯文档项目那条没了").toMatch(/counter-evidence skipped — document project/);
-        // 只钉"文档项目可以跳"是不够的 —— 把另一半改成
-        // "software / mixed project → proceed directly to Step 1" 就对**主要受众**
-        // 整个绕过了这道闸,而文档那条标记还在,判据全绿。
-        expect(s, "软件/混合项目不再被要求跑这道闸")
+    test("retains every exit path", () => {
+        const output = section(GATE);
+        expect(output, "Document-project exit is missing")
+            .toMatch(/counter-evidence skipped — document project/);
+        expect(output, "Software and mixed projects can bypass the gate")
             .toMatch(/Applicability: software \/ mixed project → run\./);
-        expect(s, "1 隐私拒绝那条没了").toMatch(/counter-evidence skipped — privacy/);
-        // 连 `mark 🟡` 一起钉:只钉文案的话,把 `mark 🟡 "..."` 换成 `report "..."`
-        // 照样过,而这条路径就没有它承诺的那个可审计标记了。
-        expect(s, "4 什么都没搜到那条没了或丢了 🟡 标记")
+        expect(output, "Privacy-decline exit is missing")
+            .toMatch(/counter-evidence skipped — privacy/);
+        expect(output, "No-precedent exit or marker is missing")
             .toMatch(/mark 🟡 "no precedent found in this search/);
-        expect(s, "5 搜索不可用那条没了").toMatch(/counter-evidence unavailable/);
-        expect(s, "3 搜到了要记成带来源的发现那条没了")
+        expect(output, "Unavailable-search exit is missing").toMatch(/counter-evidence unavailable/);
+        expect(output, "Sourced-finding exit is missing")
             .toMatch(/record it as a finding WITH its source URL/);
-        // **第六条出口**:什么都没触发时走的那条 —— 也是走得最多的一条。
-        // 删掉 "say what you searched and" 之后,最常见的一次运行就完全不留痕,
-        // 而"绝不静默退出"那句还在。
-        expect(s, "什么都没触发那条出口没了或不再要求说明搜了什么")
+        expect(output, "Default exit does not record the searches")
             .toMatch(/If none of the above fires, say what you searched and proceed to Step 1/);
     });
 
-    test("搜索不可用时降级但不阻塞", () => {
-        // 阻塞的话,内网项目永远走不完这一步 —— 于是有人会把整段删掉。
-        expect(section(GATE), "搜索不可用时的处理写错了方向")
+    test("degrades without blocking when search is unavailable", () => {
+        expect(section(GATE), "Unavailable-search handling is incorrect")
             .toMatch(/mark 🟡 "counter-evidence unavailable", do NOT block/);
     });
 
-    test("先问隐私再搜，且只许用泛化词", () => {
-        // 不问就搜的话,项目名和内部标识会被发到外面去。
-        const s = section(GATE);
-        expect(s, "没有先问隐私这一步").toMatch(/Privacy gate \(ask first\)/);
-        expect(s, "没限定只用泛化词")
+    test("runs the privacy gate before generalized searches", () => {
+        const output = section(GATE);
+        expect(output, "Privacy gate is missing").toMatch(/Privacy gate \(ask first\)/);
+        expect(output, "Generalized-term restriction is missing")
             .toMatch(/Search with generalized terms only — no project name, no\s*internal identifiers\?/);
-        // **位置也要钉**:把隐私闸整段挪到三条搜索后面,两个串一字未动,
-        // 而内部信息已经先被发出去了。
-        const privacy = s.indexOf("Privacy gate (ask first)");
-        const searches = s.indexOf("Three targeted searches");
-        expect(searches, "找不到三条搜索那一步").toBeGreaterThan(-1);
-        expect(privacy, "隐私闸排到了搜索后面 —— 先搜后问,信息已经出去了")
-            .toBeLessThan(searches);
+        const privacy = output.indexOf("Privacy gate (ask first)");
+        const searches = output.indexOf("Three targeted searches");
+        expect(searches, "Targeted-search step is missing").toBeGreaterThan(-1);
+        expect(privacy, "Privacy gate runs after external searches").toBeLessThan(searches);
     });
 });
 
-describe("没搜到 ≠ 不存在", () => {
-    test("★ 明写「没有」不是证明", () => {
-        // 搜三条就断言"没有先例",会让一个其实很常见的做法被当成创新放行。
-        expect(section(GATE), "「没搜到不等于不存在」这条没了")
+describe("search absence is not nonexistence", () => {
+    test("states that absence is not proof", () => {
+        expect(section(GATE), "Absence-versus-proof rule is missing")
             .toMatch(/Found NOTHING → absence is a signal, not a proof/);
     });
 
-    test("★ 明确禁止说「不存在」", () => {
-        // 上一条讲态度,这一条讲禁令 —— 态度还在而禁令没了,模型照样会写"无先例"。
-        expect(section(GATE), "「不许说不存在」这条禁令没了")
+    test("prohibits nonexistence claims", () => {
+        expect(section(GATE), "Nonexistence prohibition is missing")
             .toMatch(/Never state that no precedent EXISTS/);
     });
 
-    test("要把不确定交回用户，而不是自己下结论", () => {
-        const s = section(GATE);
-        expect(s, "没要求用户来定").toMatch(/let the user settle it/);
-        expect(s, "没提示可能是编的")
-            .toMatch(/confirm this is intended, not invented/);
+    test("returns uncertainty to the user", () => {
+        const output = section(GATE);
+        expect(output, "User decision requirement is missing").toMatch(/let the user settle it/);
+        expect(output, "Fabrication warning is missing").toMatch(/confirm this is intended, not invented/);
     });
 
-    test("写清了搜不到的三种可能，不是只有「不存在」一种", () => {
-        // 列出替代解释,模型才不会滑向"没搜到=没有"。
-        expect(section(GATE), "没列出搜不到的其它可能")
+    test("lists alternative explanations for missing results", () => {
+        expect(section(GATE), "Alternative explanations are missing")
             .toMatch(/the approach may be novel, niche,\s*or differently named, and it may equally be fabricated/);
     });
 });
 
-describe("查到框架自带 → 停下来问，不是记一笔继续审", () => {
-    test("★ 动作是 STOP the review，不是 flag", () => {
-        // 上游同一处只说 "flag it as a scope reduction opportunity"
-        // (~/.cache/parax-gstack-ref/plan-eng-review/SKILL.md:994) —— 记一笔然后
-        // 接着把手搓设计审一遍,而那个设计根本不该存在。parax 这里是停下来。
-        const s = section(GATE);
-        expect(s, "查到自带时不再停下来").toMatch(/\*\*A built-in already does this\*\* → STOP the review/);
-        expect(s, "停下来之后没要求问用户").toMatch(/Raise it as a \*\*scope reduction\*\* via\s*AskUserQuestion/);
+describe("built-in scope reduction", () => {
+    test("stops the review and asks the user", () => {
+        const output = section(GATE);
+        expect(output, "Built-in discovery does not stop the review")
+            .toMatch(/\*\*A built-in already does this\*\* → STOP the review/);
+        expect(output, "Scope-reduction question is missing")
+            .toMatch(/Raise it as a \*\*scope reduction\*\* via\s*AskUserQuestion/);
     });
 
-    test("★ 明写不许假装自带不存在地继续审", () => {
-        // 只写"停"不够 —— 得堵死"我先审完再说"这条路。
-        expect(section(GATE), "没堵死「当自带不存在继续审」")
+    test("prohibits reviewing as if the built-in did not exist", () => {
+        expect(section(GATE), "Hand-rolled review prohibition is missing")
             .toMatch(/Do not review the hand-rolled design as if the\s+built-in did not exist/);
     });
 
-    test("问用户时要摆清三件事", () => {
-        expect(section(GATE), "问用户时没要求摆清对比")
+    test("presents the built-in comparison before asking", () => {
+        expect(section(GATE), "Built-in comparison requirements are missing")
             .toMatch(/name what the framework provides, what the plan would hand-roll, and ask\s*whether to cut/);
     });
 
-    test("★ 三条处置分支都在 —— 少一条,那类发现就没有去处", () => {
-        // 前两条(框架自带 / CVE)原来钉了,第三条没钉。删掉它之后,footguns 那条
-        // 搜索照跑、也真能查出"过时做法",却没有任何维度接收 —— 这一步完整跑完,
-        // 然后把自己的产出悄悄丢掉。
-        expect(section(GATE), "「过时做法/反模式」那条处置分支没了")
+    test("routes documented anti-pattern findings", () => {
+        expect(section(GATE), "Anti-pattern routing is missing")
             .toMatch(/\*\*Documented anti-pattern \/ dated approach\*\* → fold into ② How to build it \+ reuse and\s*④ Impact & failure modes/);
     });
 
-    test("CVE / 弃用是关键级，不是提示级", () => {
-        // 降级成提示的话,一个已知漏洞的依赖会安静通过评审。
-        expect(section(GATE), "CVE/弃用不再是关键级")
+    test("treats CVEs and deprecations as critical", () => {
+        expect(section(GATE), "CVE and deprecation severity is not critical")
             .toMatch(/\*\*Known CVE \/ deprecated dependency\*\* → \*\*CRITICAL\*\* finding, not informational/);
     });
 
-    test("三类搜索都在，且各自问的问题写清了", () => {
-        const s = section(GATE);
-        expect(s, "少了「框架自带」那类搜索").toMatch(/\*\*built-in\*\*/);
-        expect(s, "少了「现在还这么做吗」那类搜索").toMatch(/\*\*current best practice\*\*/);
-        expect(s, "少了「有没有坑」那类搜索").toMatch(/\*\*footguns\*\*/);
-        // 只钉标签不够:把"什么时候跑"改成"只在计划引入全新框架时跑",三个标签
-        // 一字未动,而"框架自带"那条搜索几乎对任何计划都不触发 —— STOP 那条分支
-        // 随之变成不可达。
-        expect(s, "「每个引入的架构模式都要跑」这条触发条件被收窄了")
+    test("retains all three searches and their trigger", () => {
+        const output = section(GATE);
+        expect(output, "Built-in search is missing").toMatch(/\*\*built-in\*\*/);
+        expect(output, "Best-practice search is missing").toMatch(/\*\*current best practice\*\*/);
+        expect(output, "Footgun search is missing").toMatch(/\*\*footguns\*\*/);
+        expect(output, "Search trigger is too narrow")
             .toMatch(/run each for every architectural pattern,\s*infrastructure component, or concurrency approach the plan introduces/);
     });
 });
