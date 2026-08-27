@@ -1,7 +1,7 @@
 /**
- * @fileoverview Learning removal rewrites the JSONL ledger atomically without dropping unrelated lines.
+ * @fileoverview 验证经验删除以原子方式重写台账且保留无关记录
  *
- * Tier: gate · Cost: free · Method: run the production CLI in an isolated repository and HOME.
+ * Tier: gate · Cost: free · Method: production CLI subprocesses in an isolated repository and HOME.
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
@@ -22,11 +22,20 @@ let home: string;
 let repo: string;
 let file: string;
 
+/**
+ * 在夹具仓库中执行 Git 命令
+ * @param args Git 参数
+ */
 function git(...args: string[]): void {
     const result = spawnSync("git", args, {cwd: repo, encoding: "utf8", timeout: 10_000});
     expect(result.status, result.stderr).toBe(0);
 }
 
+/**
+ * 执行经验删除命令
+ * @param input 命令输入
+ * @returns 命令结果
+ */
 function remove(input: unknown): {status: number | null; stdout: string; stderr: string} {
     const result = spawnSync("bun", [CLI, "remove"], {
         cwd: repo,
@@ -38,6 +47,12 @@ function remove(input: unknown): {status: number | null; stdout: string; stderr:
     return {status: result.status, stdout: result.stdout, stderr: result.stderr};
 }
 
+/**
+ * 启动并发经验命令
+ * @param command 命令名称
+ * @param input 命令输入
+ * @returns 子进程和完成结果
+ */
 function start(command: "log" | "remove", input: unknown) {
     const inputFile = join(home, `${command}.stdin.json`);
     writeFileSync(inputFile, JSON.stringify(input));

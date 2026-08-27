@@ -1,18 +1,21 @@
 /**
- * @fileoverview Prior-learning consumers must turn relevant records into observable work,
- * not treat a successful search or a status sentence as application.
+ * @fileoverview 验证历史经验必须转化为可观察的实际工作
  *
  * Tier: gate | Cost: free | Method: generated resolver contract and consumer render matrix.
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {getHostConfig} from "../hosts/index.ts";
+import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {genPriorLearnings} from "../scripts/resolvers/gen-prior-learnings.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
+/**
+ * 查找消费历史经验合同的 Skill 模板
+ * @returns 模板相对路径
+ */
 function consumers(): string[] {
     return [...new Bun.Glob("skills/**/*.md.tmpl").scanSync({cwd: ROOT})]
         .filter((relative) =>

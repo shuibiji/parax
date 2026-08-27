@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Claude Freeze Hook 的注册、边界和失效保护
+ */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -12,6 +15,11 @@ const STATE = join(tmpdir(), "parax-freeze-home-");
 let home = "";
 let boundary = "";
 
+/**
+ * 执行 Freeze Hook
+ * @param input Hook 输入
+ * @returns 进程结果
+ */
 function runHook(input: unknown): {status: number | null; stdout: string; stderr: string} {
     const result = spawnSync(HOOK, [], {
         input: typeof input === "string" ? input : JSON.stringify(input),
@@ -26,10 +34,20 @@ function runHook(input: unknown): {status: number | null; stdout: string; stderr
     };
 }
 
+/**
+ * 解析 Hook JSON 输出
+ * @param input Hook 输入
+ * @returns 输出对象
+ */
 function output(input: unknown): Record<string, unknown> {
     return JSON.parse(runHook(input).stdout) as Record<string, unknown>;
 }
 
+/**
+ * 读取 Hook 拒绝原因
+ * @param input Hook 输入
+ * @returns 拒绝原因
+ */
 function denyReason(input: unknown): string {
     const result = output(input) as {
         hookSpecificOutput?: {permissionDecisionReason?: string};

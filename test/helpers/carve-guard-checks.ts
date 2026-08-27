@@ -1,5 +1,5 @@
 /**
- * @fileoverview 分段骨架的纯检查函数。root 可注入，真实仓库和反面样例走同一套逻辑。
+ * @fileoverview 校验分段 Skill 的骨架、清单和完整性
  */
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
@@ -7,33 +7,52 @@ import {CARVE_GUARDS, type CarveGuard} from "./skill-coverage-registry.ts";
 
 const STOP = "> **STOP.**";
 
+/**
+ * 查找仓库中已分段的 Skill
+ * @param root 仓库根目录
+ * @returns Skill 名称列表
+ */
 export function discoverCarvedSkills(root: string): string[] {
     const skillsDir = join(root, "skills");
     return readdirSync(skillsDir, {withFileTypes: true})
-        .filter((d) => d.isDirectory())
-        .map((d) => d.name)
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
         .filter((name) => existsSync(join(skillsDir, name, "sections", "manifest.json")))
         .sort();
 }
 
+/**
+ * 读取 Skill 骨架
+ * @param root 仓库根目录
+ * @param skill Skill 名称
+ * @returns 骨架正文
+ */
 function readSkeleton(root: string, skill: string): string {
     return readFileSync(join(root, "skills", skill, "SKILL.md"), "utf8");
 }
 
 /**
- * 骨架 + **登记在册的**分段。只并盘上存在的 .md 会漏一整类真缺陷：模板改名后旧
- * 渲染产物不会被删（构建器只写不删），正文只留在那个没人读的孤儿文件里也能算"没丢"。
+ * 合并骨架和登记在册的分段正文
+ * @param root 仓库根目录
+ * @param skill Skill 名称
+ * @param sections 分段文件名
+ * @returns 合并后的正文
  */
 function readUnion(root: string, skill: string, sections: readonly string[]): string {
     let text = readSkeleton(root, skill);
     const sectionsDir = join(root, "skills", skill, "sections");
     for (const file of sections) {
         const path = join(sectionsDir, file);
-        if (existsSync(path)) { text += `\n${readFileSync(path, "utf8")}`; }
+        if (existsSync(path)) {
+            text += `\n${readFileSync(path, "utf8")}`;
+        }
     }
     return text;
 }
 
+/**
+ * 分段清单行
+ */
 interface ManifestRow {
     id: string;
     file: string;
@@ -41,25 +60,22 @@ interface ManifestRow {
     trigger: string;
 }
 
-/**
- * manifest 是**被动**的:只描述"有哪些段、叫什么、什么时候读",不带机器判定谓词。
- * 移植自参考实现 test/section-manifest-consistency.test.ts:67-77 的 PASSIVE 契约。
- *
- * 为什么禁:一旦允许 `applies_when` / `required_for` 这类字段,"这一段该不该读"
- * 就有了两个事实来源 —— 骨架里的 STOP 指令一个、manifest 里的谓词一个。两者迟早
- * 分叉,而分叉时没有任何一方是权威。判定只归骨架,manifest 只管登记。
- */
+// 清单只负责登记分段，不承载机器判定谓词
 const FORBIDDEN_MANIFEST_KEYS = ["applies_when", "required_for"] as const;
 
 /**
- * manifest 的每一行都必须四个字段齐全且是字符串。坏行不能"过滤掉"——生成器
- * (gen-sections) 不过滤，它会把缺 file 的行渲染成指向 `sections/undefined` 的索引项。
+ * 读取并校验分段清单
+ * @param root 仓库根目录
+ * @param skill Skill 名称
+ * @returns 分段文件和校验错误
  */
 function readManifest(root: string, skill: string): {files: string[]; errors: string[]} {
     const raw = readFileSync(join(root, "skills", skill, "sections", "manifest.json"), "utf8");
     const parsed = JSON.parse(raw) as {skill?: unknown; sections?: unknown};
     const errors: string[] = [];
-    if (parsed.skill !== skill) { errors.push(`manifest skill field is not "${skill}"`); }
+    if (parsed.skill !== skill) {
+        errors.push(`manifest skill field is not "${skill}"`);
+    }
     if (!Array.isArray(parsed.sections)) {
         errors.push("manifest sections is not an array");
         return {files: [], errors};
@@ -68,70 +84,79 @@ function readManifest(root: string, skill: string): {files: string[]; errors: st
     const seen = new Set<string>();
     const seenIds = new Set<string>();
     parsed.sections.forEach((row, index) => {
-        const r = row as Partial<ManifestRow> & Record<string, unknown>;
+        const manifestRow = row as Partial<ManifestRow> & Record<string, unknown>;
         for (const field of ["id", "file", "title", "trigger"] as const) {
-            if (typeof r[field] !== "string" || r[field]!.length === 0) {
+            if (typeof manifestRow[field] !== "string" || manifestRow[field]!.length === 0) {
                 errors.push(`manifest row ${index} has malformed ${field}`);
             }
         }
-        // 被动契约:带上机器谓词就等于给"该不该读"开了第二个事实来源
         for (const key of FORBIDDEN_MANIFEST_KEYS) {
-            if (key in r) {
+            if (key in manifestRow) {
                 errors.push(`manifest row ${index} carries a machine predicate "${key}" — manifest is passive; the STOP directive in the skeleton is the only source of truth`);
             }
         }
-        if (typeof r.file === "string" && r.file.length > 0) {
-            if (seen.has(r.file)) { errors.push(`manifest lists ${r.file} twice`); }
-            seen.add(r.file);
-            files.push(r.file);
+        if (typeof manifestRow.file === "string" && manifestRow.file.length > 0) {
+            if (seen.has(manifestRow.file)) {
+                errors.push(`manifest lists ${manifestRow.file} twice`);
+            }
+            seen.add(manifestRow.file);
+            files.push(manifestRow.file);
         }
-        // id 唯一:索引表按 id 引用分段,重复 id 会让其中一段永远指不到
-        if (typeof r.id === "string" && r.id.length > 0) {
-            if (seenIds.has(r.id)) { errors.push(`manifest reuses section id "${r.id}"`); }
-            seenIds.add(r.id);
+        if (typeof manifestRow.id === "string" && manifestRow.id.length > 0) {
+            if (seenIds.has(manifestRow.id)) {
+                errors.push(`manifest reuses section id "${manifestRow.id}"`);
+            }
+            seenIds.add(manifestRow.id);
         }
     });
     return {files, errors};
 }
 
 /**
- * 生成孤儿:盘上有 `sections/X.md` 却没有 `sections/X.md.tmpl`。
- *
- * 移植自参考实现 test/section-manifest-consistency.test.ts:79-82(那边判 FAIL)。
- * 为什么会出现:构建器**只写不删**(scripts/gen-skill-docs.ts),模板改名或删除后,
- * 上一次渲染出的 .md 会原地留下。它不再被任何模板维护,却仍在 sections/ 目录里
- * 像一份正常分段 —— 读它的人拿到的是过时正文。
- *
- * 与 checkCarveOrdering 里那条"section file missing"是**反方向**的两件事:
- * 那条查"登记了但盘上没有",这条查"盘上有但没有来源"。
+ * 查找没有模板来源的已生成分段
+ * @param root 仓库根目录
+ * @returns 孤儿分段错误
  */
 export function checkSectionOrphans(root: string): string[] {
     const failures: string[] = [];
     for (const skill of discoverCarvedSkills(root)) {
         const dir = join(root, "skills", skill, "sections");
         const entries = readdirSync(dir);
-        const tmpls = new Set(entries.filter((f) => f.endsWith(".md.tmpl")));
-        for (const md of entries.filter((f) => f.endsWith(".md") && !f.endsWith(".md.tmpl"))) {
-            if (!tmpls.has(`${md}.tmpl`)) {
-                failures.push(`${skill}: generated orphan — sections/${md} has no ${md}.tmpl source`);
+        const templates = new Set(entries.filter((file) => file.endsWith(".md.tmpl")));
+        for (const markdown of entries.filter((file) =>
+            file.endsWith(".md") && !file.endsWith(".md.tmpl")
+        )) {
+            if (!templates.has(`${markdown}.tmpl`)) {
+                failures.push(`${skill}: generated orphan — sections/${markdown} has no ${markdown}.tmpl source`);
             }
         }
     }
     return failures;
 }
 
+/**
+ * 提取骨架 STOP 指令引用的分段文件
+ * @param skeleton Skill 骨架正文
+ * @returns 分段文件名
+ */
 function stopFiles(skeleton: string): string[] {
     return [...skeleton.matchAll(/^> \*\*STOP\.\*\*.*?\/sections\/([A-Za-z0-9._-]+)`/gm)]
-        .map((m) => m[1]!);
+        .map((match) => match[1]!);
 }
 
+/**
+ * 校验一个分段 Skill 的清单和执行顺序
+ * @param root 仓库根目录
+ * @param guard 分段守卫配置
+ * @returns 校验错误
+ */
 export function checkCarveOrdering(root: string, guard: CarveGuard): string[] {
     const failures: string[] = [];
     let skeleton: string;
     try {
         skeleton = readSkeleton(root, guard.skill);
-    } catch (err) {
-        return [`cannot read ${guard.skill}/SKILL.md: ${(err as Error).message}`];
+    } catch (error) {
+        return [`cannot read ${guard.skill}/SKILL.md: ${(error as Error).message}`];
     }
     const union = readUnion(root, guard.skill, guard.expectedSections);
 
@@ -148,14 +173,12 @@ export function checkCarveOrdering(root: string, guard: CarveGuard): string[] {
         const parsed = readManifest(root, guard.skill);
         manifest = parsed.files;
         failures.push(...parsed.errors);
-    } catch (err) {
-        failures.push(`cannot read manifest: ${(err as Error).message}`);
+    } catch (error) {
+        failures.push(`cannot read manifest: ${(error as Error).message}`);
     }
     if (JSON.stringify(manifest) !== JSON.stringify(guard.expectedSections)) {
         failures.push(`manifest section order differs: ${JSON.stringify(manifest)}`);
     }
-    // 骨架里的 STOP 指令必须条条落在登记的分段上。多一条指向未登记文件的 STOP，
-    // 代理就会去读一份没人维护的段。
     for (const file of actualStops) {
         if (!guard.expectedSections.includes(file)) {
             failures.push(`STOP-Read points at an unregistered section: ${file}`);
@@ -217,20 +240,33 @@ export function checkCarveOrdering(root: string, guard: CarveGuard): string[] {
     return failures;
 }
 
+/**
+ * 校验分段 Skill 与守卫登记表是否完整对应
+ * @param root 仓库根目录
+ * @returns 校验错误
+ */
 export function checkCarveCompleteness(root: string): string[] {
     const failures: string[] = [];
     const discovered = new Set(discoverCarvedSkills(root));
     const registered = new Set(Object.keys(CARVE_GUARDS));
 
     for (const skill of discovered) {
-        if (!registered.has(skill)) { failures.push(`carved on disk but not registered: ${skill}`); }
+        if (!registered.has(skill)) {
+            failures.push(`carved on disk but not registered: ${skill}`);
+        }
     }
     for (const skill of registered) {
-        if (!discovered.has(skill)) { failures.push(`registered but not carved on disk: ${skill}`); }
+        if (!discovered.has(skill)) {
+            failures.push(`registered but not carved on disk: ${skill}`);
+        }
     }
     for (const [skill, guard] of Object.entries(CARVE_GUARDS)) {
-        if (guard.expectedSections.length === 0) { failures.push(`${skill}: expectedSections is empty`); }
-        if (guard.requiredReads.length === 0) { failures.push(`${skill}: requiredReads is empty`); }
+        if (guard.expectedSections.length === 0) {
+            failures.push(`${skill}: expectedSections is empty`);
+        }
+        if (guard.requiredReads.length === 0) {
+            failures.push(`${skill}: requiredReads is empty`);
+        }
         for (const file of guard.requiredReads) {
             if (!guard.expectedSections.includes(file)) {
                 failures.push(`${skill}: requiredRead is not expected: ${file}`);

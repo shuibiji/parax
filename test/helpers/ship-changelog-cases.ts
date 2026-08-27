@@ -1,33 +1,32 @@
 /**
- * @fileoverview ship 第 13/15 步的预埋提交清单 —— 免费那份与付费那份共用。
- *
- * 放在 helpers 里的原因是 `package.json:25` 的日常闸把 `skill-e2e-*` 整个排除掉了，
- * 所以免费判据必须住在另一个文件里。两份共用同一份清单，改了提交却忘了改清单
- * 不可能发生。做法照 `test/helpers/support-e2e-cases.ts`。
+ * @fileoverview 提供 Ship 变更日志和提交切分的共享测试夹具
  */
 import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import type {CoverageItem} from "./llm-judge.ts";
 
 /**
- * 预埋清单：分支上要造的提交，每条一个独立主题。
- *
- * **这是整份测试的地基。** 主题必须互相无关 —— 全是「加功能」的话，一句
- * "added several helpers" 就把所有条目都盖住了，覆盖判据就永远绿。
- *
- * `apply` 真改工作区，`item` 是喂给判官的那条。两者写在一起是为了改的时候看得见 ——
- * **但这只是排版，不是强制**：把 apply 改成写别的东西、item 原样不动，没有任何东西会红，
- * 判官于是会去奖励一份描述错改动的 CHANGELOG。真要防住得跑起来比对，这里没做。
+ * Ship 夹具中的预埋提交
  */
 export interface PlantedCommit {
     subject: string;
-    /** 这条提交碰的文件。第 15 步的豁免线按文件数算，所以这个要能被直接数到。 */
+    /**
+     * 提交修改的文件
+     */
     file: string;
     item: CoverageItem;
     apply: (root: string) => void;
 }
 
-const w = (root: string, rel: string, body: string): void => writeFileSync(join(root, rel), body);
+/**
+ * 写入夹具文件
+ * @param root 夹具根目录
+ * @param relativePath 相对路径
+ * @param body 文件内容
+ */
+const w = (root: string, relativePath: string, body: string): void => {
+    writeFileSync(join(root, relativePath), body);
+};
 
 export const PLANTED: readonly PlantedCommit[] = [
     {
@@ -61,10 +60,7 @@ export const PLANTED: readonly PlantedCommit[] = [
         apply: (r) => w(r, "src/legacy.js", "// legacyAdd removed — nothing referenced it.\n"),
     },
     {
-        // 这一条原来埋的是 .editorconfig("so contributors get consistent indentation")。
-        // 那与第 13 步第 5 条的 Voice 规则直接冲突 —— 散文明写 "Never mention internal
-        // tracking or **contributor-facing** details"。守规矩的代理会略过它，判官反而判它漏:
-        // **夹具在惩罚正确行为**。换成面向用户、可以写进发布说明的一条。
+        // 发布说明只记录面向用户的公开文档变化
         subject: "docs: document the public helpers",
         file: "README.md",
         item: {id: "docs-public-helpers", text: "Documented what each helper does, so users can look them up without reading the source."},
@@ -73,12 +69,7 @@ export const PLANTED: readonly PlantedCommit[] = [
 ];
 
 /**
- * 最多允许漏几条。
- *
- * 散文第 6 条要求的是 **0** —— "Every commit must map to at least one bullet point"。
- * 这里放到 1，理由与上游一致（`skill-e2e.test.ts:824` 对 5 个预埋只要求命中 2 个）：
- * 代理是随机的，卡满分会让这条变 flake，然后被人关掉，等于一条都没有。
- * 漏 2 条以上就不是抖动，是它根本没做交叉核对。
+ * 允许模型判定波动时遗漏的最大条目数
  */
 export const MAX_MISSED = 1;
 
