@@ -1,15 +1,7 @@
 /**
- * @fileoverview npm tarball 安装后，Claude 端必须得到 npm 自管的完整运行时、
- * 冲突安全的个人技能和 settings hooks；不依赖 Claude 官方插件安装。
+ * @fileoverview 验证 npm 安装创建完整且可修复的 Claude 运行时
  *
- * Tier: gate. Cost: free. Method: real `npm pack` + inert npm package installation +
- * production setup subprocess + installed symlink/settings inspection. The reference setup tests and vercel-labs/skills
- * use the same outer-edge method: run the production installer in a temporary HOME, then
- * inspect and repair the installed artifacts rather than inferring behavior from source text.
- *
- * Isolation: HOME, CLAUDE_CONFIG_DIR, PARAX_STATE_ROOT, npm cache, cwd, and install prefix
- * all live below one temporary directory. The only operation in the real checkout is
- * `npm pack`; before/after HEAD, refs, and status must be byte-identical.
+ * 层级：gate · 成本：免费 · 方法：在隔离 HOME 中执行真实 npm 打包和安装
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -77,6 +69,13 @@ let afterRefs = "";
 let beforeStatus = "";
 let afterStatus = "";
 
+/**
+ * 执行测试命令
+ * @param command 命令及参数
+ * @param cwd 工作目录
+ * @param env 附加环境变量
+ * @returns 命令结果
+ */
 function run(command: string[], cwd: string, env: Record<string, string> = {}): RunResult {
     const p = Bun.spawnSync(command, {
         cwd,
@@ -91,6 +90,11 @@ function run(command: string[], cwd: string, env: Record<string, string> = {}): 
     };
 }
 
+/**
+ * 在真实仓库中执行 Git 命令
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(...args: string[]): string {
     const r = run(["git", ...args], ROOT);
     if (r.exitCode !== 0) {
@@ -99,6 +103,10 @@ function git(...args: string[]): string {
     return r.stdout;
 }
 
+/**
+ * 组装安装夹具的隔离环境
+ * @returns 隔离环境
+ */
 function isolatedEnv(): Record<string, string> {
     return {
         ...env,
@@ -106,10 +114,19 @@ function isolatedEnv(): Record<string, string> {
     };
 }
 
+/**
+ * 读取 Claude 设置文件
+ * @returns Claude 设置
+ */
 function readSettings(): ClaudeSettings {
     return JSON.parse(readFileSync(join(configDir, "settings.json"), "utf8")) as ClaudeSettings;
 }
 
+/**
+ * 收集 ParaX 管理的设置 Hook
+ * @param settings Claude 设置
+ * @returns 已管理 Hook
+ */
 function ownedHooks(settings: ClaudeSettings): Array<{event: string; entry: HookEntry}> {
     const rows: Array<{event: string; entry: HookEntry}> = [];
     for (const [event, entries] of Object.entries(settings.hooks ?? {})) {
@@ -254,8 +271,7 @@ beforeAll(() => {
     if (setupResult.exitCode === 0) {
         settingsAfterInstall = readFileSync(join(configDir, "settings.json"), "utf8");
 
-        // Destroy one copied runtime asset and one registration. A normal setup rerun must repair both
-        // without duplicating hooks or changing unrelated settings.
+        // 删除运行时资产和注册项以验证修复
         rmSync(join(runtimeRoot, "bin"), {recursive: true, force: true});
         rmSync(join(runtimeRoot, "node_modules", "playwright"), {recursive: true, force: true});
         unlinkSync(join(configDir, "skills", "parax"));
@@ -356,6 +372,26 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
         expect(rerunResult.stdout).toContain("Settings: parax config");
         expect(rerunResult.stdout).not.toContain("parax config defaults");
         expect(rerunResult.stdout).not.toContain("routing_declined");
+    });
+
+    test("Default Setup enables user-level Claude routing without project writes", () => {
+        const globalInstructions = join(configDir, "CLAUDE.md");
+        expect(existsSync(globalInstructions)).toBe(true);
+        const routing = readFileSync(globalInstructions, "utf8");
+        expect(routing).toContain("invoke /parax:plan");
+        expect(routing).not.toContain("$parax-plan");
+        expect(routing.split("<!-- parax:routing:start -->")).toHaveLength(2);
+        expect(existsSync(join(sandbox, "install-cwd", "CLAUDE.md"))).toBe(false);
+        expect(existsSync(join(sandbox, "install-cwd", "AGENTS.md"))).toBe(false);
+        expect(setupResult.stdout).toContain("Automatic routing: On (user-level instructions)");
+        expect(setupResult.stdout).toContain(
+            "Collaboration artifacts (TODOS.md, CLAUDE.md, design files): This machine only",
+        );
+        expect(setupResult.stdout).toContain("Branch creation: Ask each time");
+        expect(setupResult.stdout).toContain("Automatic update checks: On");
+        expect(setupResult.stdout).toContain("Automatic upgrades: Off");
+        expect(setupResult.stdout).toContain("Cross-project learnings: Off");
+        expect(setupResult.stdout).toContain("Question tuning: Off");
     });
 
     test("installs one local Claude plugin with original Skill names", () => {

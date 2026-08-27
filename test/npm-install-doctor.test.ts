@@ -1,10 +1,7 @@
 /**
- * @fileoverview `parax doctor` must diagnose the installed npm-managed runtime from the
- * filesystem without changing it.
+ * @fileoverview 验证 Doctor 只读诊断 npm 管理的已安装运行时
  *
- * Tier: gate. Cost: free. Method: real `npm pack` + inert npm install + production
- * setup/doctor subprocesses in an isolated HOME. Faults are injected into the installed
- * runtime, canonical copies, host links, generated metadata, ownership marker, and settings.
+ * 层级：gate · 成本：免费 · 方法：在隔离 HOME 中执行真实 npm 打包和安装
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -56,6 +53,13 @@ let beforeHead = "";
 let beforeRefs = "";
 let beforeStatus = "";
 
+/**
+ * 执行测试命令
+ * @param command 命令及参数
+ * @param cwd 工作目录
+ * @param env 附加环境变量
+ * @returns 命令结果
+ */
 function run(
     command: string[],
     cwd: string,
@@ -75,6 +79,11 @@ function run(
     };
 }
 
+/**
+ * 在真实仓库中执行 Git 命令
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(...args: string[]): string {
     const result = run(["git", ...args], ROOT, baseEnv);
     if (result.exitCode !== 0) {
@@ -83,6 +92,11 @@ function git(...args: string[]): string {
     return result.stdout;
 }
 
+/**
+ * 创建隔离的安装夹具
+ * @param name 夹具名称
+ * @returns 安装夹具
+ */
 function fixture(name: string): Fixture {
     const root = join(sandbox, name);
     const home = join(root, "home");
@@ -101,23 +115,50 @@ function fixture(name: string): Fixture {
     return {root, home, configDir, cwd, env};
 }
 
+/**
+ * 读取夹具隔离环境
+ * @param value 安装夹具
+ * @returns 隔离环境
+ */
 function isolatedEnv(value: Fixture): LifecycleEnvironment {
     return value.env;
 }
 
+/**
+ * 执行已安装的 ParaX 命令
+ * @param value 安装夹具
+ * @param args ParaX 参数
+ * @returns 命令结果
+ */
 function parax(value: Fixture, ...args: string[]): Result {
     return run([installedCli, ...args], value.cwd, isolatedEnv(value));
 }
 
+/**
+ * 安装指定宿主运行时
+ * @param value 安装夹具
+ * @param host 目标宿主
+ * @returns 命令结果
+ */
 function setup(value: Fixture, host: "claude" | "codex" | "both"): Result {
     return parax(value, "setup", "--host", host, "--quiet");
 }
 
+/**
+ * 采集目录树内容快照
+ * @param root 目录根路径
+ * @returns 目录快照
+ */
 function snapshotTree(root: string): string[] {
     if (!existsSync(root)) {
         return [];
     }
     const rows: string[] = [];
+    /**
+     * 递归记录目录条目
+     * @param path 当前绝对路径
+     * @param relative 当前相对路径
+     */
     const visit = (path: string, relative: string): void => {
         const stat = lstatSync(path);
         if (stat.isSymbolicLink()) {
@@ -137,6 +178,11 @@ function snapshotTree(root: string): string[] {
     return rows;
 }
 
+/**
+ * 执行 Doctor 并确认目录未被修改
+ * @param value 安装夹具
+ * @returns Doctor 结果
+ */
 function doctorWithoutWrites(value: Fixture): Result {
     const before = snapshotTree(value.root);
     const result = parax(value, "doctor");
@@ -145,6 +191,11 @@ function doctorWithoutWrites(value: Fixture): Result {
     return result;
 }
 
+/**
+ * 合并命令标准输出和错误输出
+ * @param result 命令结果
+ * @returns 合并输出
+ */
 function output(result: Result): string {
     return `${result.stdout}\n${result.stderr}`;
 }
@@ -260,13 +311,13 @@ describe("npm packaged parax doctor", () => {
         expect(result.exitCode, output(result)).toBe(0);
         expect(result.stdout).toContain("Installed hosts: codex");
         expect(result.stdout).toContain(`OpenAI Codex CLI runtime ${packageVersion}`);
-        expect(result.stdout).toContain("runtime assets 13/13");
-        expect(result.stdout).toContain("Codex marketplace parax-local");
-        expect(result.stdout).toContain("Codex plugin parax@parax-local (enabled)");
-        expect(result.stdout).toContain(`Codex plugin cache ${packageVersion}`);
-        expect(result.stdout).toContain("legacy flat skill registrations absent");
-        expect(result.stdout).toContain("skills 24/24");
-        expect(result.stdout).toContain("generated artifacts 24/24");
+        expect(result.stdout).toContain("runtime assets 14/14");
+        expect(result.stdout).toContain("Codex legacy recursive runtime absent");
+        expect(result.stdout).toContain("Codex legacy plugin registration absent");
+        expect(result.stdout).toContain("Codex unprefixed and stale skill registrations absent");
+        expect(result.stdout).toContain("skills 27/27");
+        expect(result.stdout).toContain("generated artifacts 27/27");
+        expect(result.stdout).toContain("OpenAI Codex CLI safety hooks 3/3");
         expect(result.stdout).toContain("HEALTHY");
     });
 
@@ -290,7 +341,7 @@ describe("npm packaged parax doctor", () => {
         expect(installed.exitCode, output(installed)).toBe(0);
 
         const claudeRuntime = join(value.home, ".parax", "runtime");
-        const codexRuntime = join(value.home, ".codex", "skills", "parax");
+        const codexRuntime = join(value.home, ".codex", "parax");
         const markerPath = join(claudeRuntime, ".parax-owned.json");
         const marker = JSON.parse(readFileSync(markerPath, "utf8")) as Record<string, unknown>;
         marker.version = "0.0.0.0";
@@ -307,25 +358,20 @@ describe("npm packaged parax doctor", () => {
             join(claudeRuntime, "claude-plugin", ".claude-plugin", "plugin.json"),
             '{"name":"parax","hooks":{}}\n',
         );
-        const codexPlugin = join(
-            codexRuntime,
-            "codex-marketplace",
-            "plugins",
-            "parax",
+        const codexCanonical = join(codexRuntime, "codex-skills");
+        const codexExposed = join(value.env.CODEX_HOME, "skills");
+        rmSync(
+            join(codexCanonical, "parax-review", "agents", "openai.yaml"),
+            {force: true},
         );
-        const codexCache = join(
-            value.env.CODEX_HOME,
-            "plugins",
-            "cache",
-            "parax-local",
-            "parax",
-            packageVersion,
-        );
-        rmSync(join(codexPlugin, "skills", "review", "agents", "openai.yaml"), {force: true});
-        rmSync(join(codexCache, ".codex-plugin", "plugin.json"), {force: true});
+        rmSync(join(codexExposed, "parax-plan"), {recursive: true, force: true});
         symlinkSync(
-            join(codexRuntime, "codex-skills", "parax-plan"),
-            join(value.env.CODEX_HOME, "skills", "parax-plan"),
+            join(codexCanonical, "parax-review"),
+            join(codexExposed, "parax-plan"),
+        );
+        symlinkSync(
+            join(codexCanonical, "parax-plan"),
+            join(codexExposed, "plan"),
         );
 
         symlinkSync(
@@ -344,6 +390,13 @@ describe("npm packaged parax doctor", () => {
         };
         pluginHooks.hooks.PreToolUse?.shift();
         writeFileSync(pluginHooksPath, JSON.stringify(pluginHooks, null, 2) + "\n");
+
+        const codexHooksPath = join(value.env.CODEX_HOME, "hooks.json");
+        const codexHooks = JSON.parse(readFileSync(codexHooksPath, "utf8")) as {
+            hooks: Record<string, unknown[]>;
+        };
+        codexHooks.hooks.PreToolUse?.pop();
+        writeFileSync(codexHooksPath, JSON.stringify(codexHooks, null, 2) + "\n");
 
         const settingsPath = join(value.configDir, "settings.json");
         const settings = existsSync(settingsPath)
@@ -368,10 +421,11 @@ describe("npm packaged parax doctor", () => {
         expect(text).toContain("canonical skill missing: plan/SKILL.md");
         expect(text).toContain("plugin manifest is missing, stale, or declares duplicate hooks");
         expect(text).toContain("legacy flat skill registration remains: parax-plan");
-        expect(text).toContain("generated artifact missing: review/agents/openai.yaml");
-        expect(text).toContain("Codex plugin cache manifest is missing or stale");
-        expect(text).toContain("Codex plugin cache differs from source");
+        expect(text).toContain("generated artifact missing: parax-review/agents/openai.yaml");
+        expect(text).toContain("exposed skill link is missing or stale: parax-plan");
+        expect(text).toContain("Codex unprefixed skill registration remains: plan");
         expect(text).toContain("plugin hook missing or stale");
+        expect(text).toContain("OpenAI Codex CLI safety hooks 2/3");
         expect(text).toContain("settings contain 1 legacy ParaX hooks");
         expect(text).toContain("Repair: parax setup --repair");
         expect(text).toContain("UNHEALTHY");

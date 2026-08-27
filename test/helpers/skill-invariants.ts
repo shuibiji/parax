@@ -1,36 +1,29 @@
 /**
- * @fileoverview 仓库一致性检查的纯逻辑与读盘器(供 test/ 断言与 skill-check 摘要共用)。
- *
- * 每条检查都是"读一份文本 → 返回违规清单"的纯函数,不自己下结论、不打印、不退出——
- * 判定与展示交给调用方(test 里断言清单为空,skill-check 里打印摘要)。读盘统一走
- * readRepo:一次读齐 bin 命令名、各 skill 的产物 SKILL.md 与模板 SKILL.md.tmpl、
- * bin/lib/scripts 全部 .ts 源码,各检查按需取用,不重复扫盘。
+ * @fileoverview 汇总仓库级 Skill 一致性检查的纯逻辑和读盘入口
  */
 import {readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
-/** 事实检查共享的仓库读物。 */
+/**
+ * 汇总一致性检查需要的仓库事实
+ */
 export interface RepoFacts {
-    /** bin/ 下全部命令名(去 .ts 后缀)。 */
+    // bin 目录中的命令名称
     binNames: string[];
-    /** 各 skill 的构建产物 SKILL.md 文本(缺文件 → 空串占位)。 */
+    // 各 Skill 的构建产物
     skillEntries: {skill: string; content: string}[];
-    /** 各 skill 的模板源 SKILL.md.tmpl 文本(无模板的目录不收)。 */
+    // 各 Skill 的模板源文件
     tmplEntries: {skill: string; content: string}[];
-    /** bin/lib/scripts 全部 .ts 源码(递归),带仓根相对路径。 */
+    // bin、lib 和 scripts 下的 TypeScript 源码
     tsFiles: {path: string; content: string}[];
 }
 
-// 节点层符合性:每个主链 skill 必须真实调用其流程契约里的命令(本表就是唯一事实源)。
-// 防的是"命令被改成散文 / 被删 / 脱钩"这类漂移。
-// 死命令检查管"命令有没有被人用",这条管"该用的地方还在不在用"——方向相反,互补。
+// 主链 Skill 必须真实调用登记的契约命令
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
     learn: ["learning.ts"],
 };
 
-// 注释三禁(对照 CLAUDE.md 代码风格):注释里不得有外部项目引用、历史/修复痕迹、规格编号。
-// 注释 = 业务逻辑本身怎样就写怎样,不带任何追加/变更记录。规格编号只准出现在代码的字符串
-// 字面量(契约示例数据),不准进注释——本扫描只看注释,故能安全硬禁。
+// 注释中禁止外部引用、历史痕迹和规格编号
 export const COMMENT_BANS: RegExp[] = [
     /gstack|garrytan|对标|上游参考|抄参考|参考.{0,4}照抄|Terraform|porcelain|\btailor\b/i, // 外部项目引用
     /回弹|已退役|双声音|原方案|修复|改名|重命名/,            // 历史 / 修复痕迹
@@ -39,7 +32,11 @@ export const COMMENT_BANS: RegExp[] = [
     /(?<!\[)\bP\d+\b/,                                       // 优先级/阶段号 P数字([P1] 标记除外)
 ];
 
-/** 读一次仓库事实。必须在构建产物已刷新后调用,否则读到陈旧 SKILL.md。 */
+/**
+ * 读取全部仓库事实
+ * @param root 仓库根目录
+ * @returns 一致性检查输入
+ */
 export function readRepo(root: string): RepoFacts {
     const binNames = readdirSync(join(root, "bin"))
         .filter((f) => f.endsWith(".ts"))
@@ -57,7 +54,8 @@ export function readRepo(root: string): RepoFacts {
     for (const d of skillDirs) {
         try {
             tmplEntries.push({skill: d.name, content: readFileSync(join(skillsDir, d.name, "SKILL.md.tmpl"), "utf8")});
-        } catch { /* 无模板的目录不收 */
+        } catch {
+            // 忽略没有模板的 Skill 目录
         }
     }
     // scripts/ 带子目录(resolvers/preamble),必须递归;bin/lib 平铺,递归对其无副作用。
@@ -72,10 +70,14 @@ export function readRepo(root: string): RepoFacts {
     return {binNames, skillEntries, tmplEntries, tsFiles};
 }
 
-/** bin 命令名里,没有任何 skill 内容以 `bin/<名>` 真实调用的 = 死命令。 */
-// 注意:必须匹配真实路径 bin/<名>,不是裸名——否则会被 preamble 里 "e.g. slug" 这种提及骗到。
+/**
+ * 查找没有被任何 Skill 调用的命令
+ * @param binNames 命令名称
+ * @param skillContents Skill 正文
+ * @returns 未被调用的命令
+ */
 export function deadCommands(binNames: string[], skillContents: string[]): string[] {
-    /** 基础设置类 bin,供 CLI 直接使用,不通过 skill 模板调用。 */
+    // 直接供 CLI 使用的基础命令
     const INFRA_BINS = new Set([
         "parax-config",
         "parax-doctor",
@@ -85,7 +87,12 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
     return binNames.filter((name) => !INFRA_BINS.has(name) && !skillContents.some((c) => c.includes(`bin/${name}`)));
 }
 
-/** 返回每个 skill 缺失的契约命令(以 `bin/<名>` 判在场)。空数组 = 全符合。 */
+/**
+ * 查找各 Skill 缺失的契约命令
+ * @param required Skill 到命令的合同
+ * @param getContent Skill 正文读取器
+ * @returns 缺失命令列表
+ */
 export function missingRequiredCalls(
     required: Record<string, string[]>,
     getContent: (skill: string) => string,
@@ -101,7 +108,11 @@ export function missingRequiredCalls(
     return gaps;
 }
 
-/** 扫一份源码的注释行,返回命中三禁的注释(只看注释,不看代码 / 字符串字面量)。 */
+/**
+ * 查找源码注释中的禁用表达
+ * @param text TypeScript 源码
+ * @returns 命中的注释行
+ */
 export function commentBanHits(text: string): string[] {
     const hits: string[] = [];
     let inBlockComment = false;
@@ -138,9 +149,11 @@ export function commentBanHits(text: string): string[] {
     return hits;
 }
 
-// 生成器接线:每个 gen-*.ts 必须被两个接线点之一引用——中央表 index.ts(普通 {{宏}})
-// 从 index.ts 和 gen-preamble.ts 沿相对 import 递归可达，才算真正接线。
-// 这既覆盖直接注册的生成器，也覆盖被这些生成器调用的共享生成模块。
+/**
+ * 查找未被生成器入口引用的生成模块
+ * @param root 仓库根目录
+ * @returns 悬空生成器
+ */
 export function danglingGenerators(root: string): string[] {
     const genDir = join(root, "scripts", "resolvers");
     const modules = new Map<string, string>();
@@ -152,10 +165,18 @@ export function danglingGenerators(root: string): string[] {
     }
 
     const reachable = new Set<string>();
+    /**
+     * 递归登记可达的生成模块
+     * @param file 模块相对路径
+     */
     const visit = (file: string): void => {
-        if (reachable.has(file)) return;
+        if (reachable.has(file)) {
+            return;
+        }
         const text = modules.get(file);
-        if (text === undefined) return;
+        if (text === undefined) {
+            return;
+        }
         reachable.add(file);
         const directory = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
         for (const match of text.matchAll(/\bfrom\s+["'](\.[^"']+\.ts)["']/g)) {
@@ -180,8 +201,11 @@ export function danglingGenerators(root: string): string[] {
     return dangling;
 }
 
-/** 除 parax-codex.ts 外,任何模板/构建占位符不得直接调 `codex exec`。
- *  统一适配器 parax-codex.ts 是唯一的 codex 调用点;裸调会绕过探活/解析/认证加固。 */
+/**
+ * 查找绕过 Codex 适配器的直接执行
+ * @param files TypeScript 源文件
+ * @returns 违规文件路径
+ */
 export function rawCodexExecOffenders(files: {path: string; content: string}[]): string[] {
     const out: string[] = [];
     for (const {path, content} of files) {
@@ -204,8 +228,11 @@ export function rawCodexExecOffenders(files: {path: string; content: string}[]):
     return out;
 }
 
-/** 只解析 frontmatter 块(首个与第二个 --- 之间),返回有顶层 version 键的 skill。
- *  正文里的 version: 示例不算(避免 false-red)。 */
+/**
+ * 查找带顶层 version 键的 Skill
+ * @param skills Skill 正文
+ * @returns 违规 Skill 名称
+ */
 export function topLevelVersionOffenders(
     skills: {skill: string; content: string}[],
 ): string[] {
@@ -224,9 +251,11 @@ export function topLevelVersionOffenders(
     return out;
 }
 
-/** preamble 接线一致性:tmpl 声明 preamble-tier ⟺ 正文恰有一个 {{PREAMBLE}} 占位符。
- *  单边在场是死配置:声明了 tier 没 token = 永不注入的谎言;有 token 没声明 = 走隐式默认档;
- *  token 出现两次 = split/join 会双倍注入。三种都判违规。 */
+/**
+ * 查找前言层级与占位符接线不一致的模板
+ * @param tmpls Skill 模板
+ * @returns 接线错误
+ */
 export function preambleWiringGaps(tmpls: {skill: string; content: string}[]): string[] {
     const out: string[] = [];
     for (const {skill, content} of tmpls) {
@@ -243,9 +272,11 @@ export function preambleWiringGaps(tmpls: {skill: string; content: string}[]): s
     return out;
 }
 
-/** preamble-tier ⟹ AskUserQuestion:声明了 preamble-tier 的 skill,frontmatter 的 allowed-tools
- *  必须授权 AskUserQuestion。preamble 注入的升级检查会调 AUQ;声明了 tier 却不授权 = 运行时说要用
- *  这个工具却没给权限。只看 frontmatter,避免正文提及误判。 */
+/**
+ * 查找缺少提问工具授权的前言模板
+ * @param tmpls Skill 模板
+ * @returns 违规 Skill 名称
+ */
 export function preambleAuqGaps(tmpls: {skill: string; content: string}[]): string[] {
     const out: string[] = [];
     for (const {skill, content} of tmpls) {
@@ -253,8 +284,7 @@ export function preambleAuqGaps(tmpls: {skill: string; content: string}[]): stri
         if (!/^preamble-tier:\s*\d/m.test(fm)) {
             continue;
         }
-        // 只认 allowed-tools 列表块里的授权:抽 allowed-tools: 到下一个顶层键之间的缩进列表项,
-        // 再查 AskUserQuestion——避免 description/triggers 里的字样蒙混过关。
+        // 只检查 allowed-tools 顶层列表中的授权
         const block = fm.match(/^allowed-tools:\n((?:[ \t]+-.*\n?)*)/m)?.[1] ?? "";
         if (!/^[ \t]+-\s*AskUserQuestion\s*$/m.test(block)) {
             out.push(skill);
@@ -263,8 +293,12 @@ export function preambleAuqGaps(tmpls: {skill: string; content: string}[]): stri
     return out;
 }
 
-/** skill 文档里引用的 bin/lib/scripts 文件若不存在即违规(防"文档指向幽灵文件"漂移)。
- *  只认明确路径 token(bin|lib|scripts)/<名>.ts;花括号展开是简写,跳过不查。 */
+/**
+ * 查找引用不存在源码文件的 Skill 文档
+ * @param docs Skill 文档
+ * @param fileExists 文件存在性检查器
+ * @returns 缺失引用
+ */
 export function docFileRefOffenders(
     docs: {skill: string; content: string}[],
     fileExists: (relPath: string) => boolean,
@@ -285,9 +319,11 @@ export function docFileRefOffenders(
     return out;
 }
 
-/** 构建产物里出现 `<base>` 占位符的 skill,必须同时含基线探测命令的真实调用行
- *  (`bun …bin/parax-base-branch.ts`)。`<base>` 是运行时代入的值;没有探测段提供值,
- *  命令里就是一个没人填的空,diff/merge-base 会拿错基线或直接失败。只认调用形态。 */
+/**
+ * 查找缺少基线探测命令的占位符
+ * @param skills Skill 正文
+ * @returns 违规 Skill 名称
+ */
 export function basePlaceholderGaps(
     skills: {skill: string; content: string}[],
 ): string[] {
