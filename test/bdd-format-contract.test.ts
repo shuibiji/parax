@@ -91,8 +91,10 @@ describe("BDD format contract", () => {
     });
 
     test("names all four coverage categories", () => {
-        // 只钉"这是自查目标"的话,把 failure 与 invalid-input 两类删掉照样绿 ——
-        // 而那两类正是验收用例最该覆盖、也最容易被省掉的。
+        /*
+         * 只钉“这是自查目标”的话，删除 failure 与 invalid-input 两类也会通过
+         * 而这两类正是验收用例最该覆盖、也最容易被省掉的
+         */
         const s = contract();
         for (const k of ["happy-path", "boundary", "failure", "invalid-input"]) {
             expect(s, `coverage category is missing: ${k}`).toContain(k);
@@ -138,8 +140,10 @@ describe("production case-shape validator", () => {
     }
 
     test("rejects split Given, When, and Then keywords across incomplete scenarios", () => {
-        // 这正是整篇匹配 /Given[\s\S]*When[\s\S]*Then/ 的漏洞:全文里三个词
-        // 依次出现过就算数,而没有任何一块是完整的。
+        /*
+         * 整篇匹配 /Given[\s\S]*When[\s\S]*Then/ 只会验证三个词依次出现，
+         * 即使没有任何一个完整场景也会通过
+         */
         const bad = "### S1: 只有 Given\nGiven a user\n\n### S2: 只有 When\nWhen they click\n\n### S3: 只有 Then\nThen it works\n";
         expect(/Given[\s\S]*When[\s\S]*Then/.test(bad), "precondition: the former whole-file check accepts this input").toBe(true);
         const p = checkCaseShape(bad);
@@ -172,23 +176,29 @@ describe("production case-shape validator", () => {
     });
 
     test("ignores headings inside supported Gherkin doc strings", () => {
-        // 不认文档字符串的话,一段合法的多行载荷里只要有 `### 标题` 就成了假场景 ——
-        // 而假场景没有 Given/When/Then,合格的用例文件被判成不合格。
+        /*
+         * 不识别文档字符串时，合法多行载荷里的 `### 标题` 会被当成假场景
+         * 假场景没有 Given/When/Then，最终会错误拒绝合格用例文件
+         */
         const withDoc = '### S1: 发一封信\nGiven a template:\n"""\n### Heading in the payload\nDear user,\n"""\nWhen it renders\nThen the heading survives\n';
         expect(checkCaseShape(withDoc), "doc-string heading was parsed as structure").toEqual([]);
     });
 
     test("ignores example steps inside inert regions", () => {
-        // 围栏或文档字符串里的 Given/When/Then 被当成本场景的步骤时,
-        // 一条没有真步骤的场景会蒙混过关。
+        /*
+         * 围栏或文档字符串里的 Given/When/Then 不能算作当前场景的步骤
+         * 否则没有真实步骤的场景也会蒙混过关
+         */
         const fakeSteps = '### S1: 没有真步骤\n说明一下:\n```gherkin\nGiven a\nWhen b\nThen c\n```\n';
         const p = checkCaseShape(fakeSteps);
         expect(p.some((x) => x.problem.startsWith("Missing")), "example steps were parsed as real steps").toBe(true);
     });
 
     test("rejects a Given stage after When", () => {
-        // 只看每个词第一次出现的话,`Given / When / Given / Then` 判成合格 ——
-        // 而它在 When 之后重新进入前置条件,那不是一条可执行的场景。
+        /*
+         * 只看每个词第一次出现会把 Given / When / Given / Then 判成合格
+         * 但在 When 之后重新进入前置条件不是可执行场景
+         */
         const reenter = "### S1: x\nGiven a\nWhen b\nGiven c\nThen d\n";
         const p = checkCaseShape(reenter);
         expect(p.some((x) => x.problem.includes("out of order")), "stage re-entry was not detected").toBe(true);

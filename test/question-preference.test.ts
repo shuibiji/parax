@@ -70,8 +70,10 @@ describe("parax-question-preference --check", () => {
   });
 
   test("treats prototype member names as unset, not as stored preferences", () => {
-    // 偏好表是 JSON.parse 出来的普通对象,带 Object.prototype。按下标取 constructor
-    // 会取到原型上的函数——真值,却不是任何合法偏好值。
+    /*
+     * 偏好表是 JSON.parse 出来的普通对象，带 Object.prototype
+     * 按下标取 constructor 会取到原型上的函数，却不是任何合法偏好值
+     */
     const check = run("--check", "constructor");
     expect(check.stdout.trim()).toBe("ASK_NORMALLY");
     expect(check.stdout).not.toContain("unknown preference value");
@@ -187,9 +189,11 @@ describe("parax-question-preference storage and origin gate", () => {
   });
 
   test("rejects a preference file whose root is not a plain object", () => {
-    // null 和 [] 都是合法 JSON,能通过 JSON.parse。当成偏好表用时:
-    // null 会让按 key 取值直接抛未捕获异常;数组能接受属性赋值但
-    // JSON.stringify 只输出 [],于是 --write 报成功而实际什么都没存。
+    /*
+     * null 和 [] 都是合法 JSON，能通过 JSON.parse
+     * null 会让按 key 取值直接抛未捕获异常，数组能接受属性赋值，
+     * 但 JSON.stringify 只输出 []，于是 --write 报成功而实际什么都没存
+     */
     expect(run("--read").exitCode).toBe(0);
     const file = prefFile();
 

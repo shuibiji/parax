@@ -48,10 +48,11 @@ async function driveWithInterception(opts: {
     userPrompt: string;
     maxTurns?: number;
 }): Promise<{asks: AuqToolRecord[]; tools: string[]; exitReason: string; costUsd: number}> {
-    // 轮次预算别抠:首航给 12 轮,代理把探索烧光了才轮到提问,结果拦到 0 次 ——
-    // 那不是"散文没让它问",是根本没走到那一步。实测同一提示词给足轮次后
-    // AskUserQuestion 出现 4 次。判据要的是"该问时有没有调用工具",
-    // 不是"能不能在 12 轮内走到那里"。
+    /*
+     * 轮次预算必须覆盖提问步骤，否则探索耗尽轮次会让测试误判为没有调用工具
+     * 同一提示词给足轮次后会出现多次 AskUserQuestion，
+     * 判据应验证该问时是否调用工具，而不是能否在 12 轮内到达那里
+     */
     const asks: AuqToolRecord[] = [];
     const tools: string[] = [];
     const bin = resolveClaudeBinary();
@@ -216,8 +217,10 @@ describeE2E("散文说要问用户时，工具真的被调用了（真跑代理�
                 `花费=$${costUsd.toFixed(3)}\n`,
             );
 
-            // ① 核心:工具真的被调用了。这是 claude -p 路径永远验不到的那一半
-            // 轮次耗尽 ≠ 没问。分开报，否则会把预算不够误诊成散文缺陷（首航就误诊过）。
+            /*
+             * 核心判据是工具确实被调用
+             * 轮次耗尽与没有提问要分开报告，避免把预算不足误诊成散文缺陷
+             */
             expect(exitReason,
                 `轮次耗尽，没走到提问那步就结束了 —— 这是预算问题不是散文问题（工具序列=${JSON.stringify(tools)}）`,
             ).not.toBe("error_max_turns");
@@ -234,9 +237,11 @@ describeE2E("散文说要问用户时，工具真的被调用了（真跑代理�
                 expect(o.label.length, "选项标签是空的").toBeGreaterThan(0);
             }
 
-            // ③ 决策简报的关键要素。这里只查工具形态承载得下的那几条
-            //    (ELI10 / Recommendation / Net 走 description 与 label);
-            //    完整 11 条由 test/skill-e2e-auq-format.test.ts 量,两条各管一段。
+            /*
+             * 决策简报只检查工具形态能承载的关键要素
+             * ELI10、Recommendation 和 Net 通过 description 与 label 表达，
+             * 完整格式由 skill-e2e-auq-format.test.ts 验证
+             */
             const text = flattenAuqToolRecord(first);
             const score = scoreAuqFormat(text);
             process.stderr.write(
@@ -249,9 +254,10 @@ describeE2E("散文说要问用户时，工具真的被调用了（真跑代理�
     }, 900_000);
 
     test("headless:明确无人值守时不许硬问，走契约规定的 BLOCKED 分支", async () => {
-        // 反面守卫。散文契约:AskUserQuestion 不可用或无人值守时,headless 走 BLOCKED,
-        // 不是硬问下去(gen-ask-user-format.ts 的 failure fallback)。没有这条,
-        // 上面那条会奖励"见谁都问"的行为。
+        /*
+         * 反面守卫验证 AskUserQuestion 不可用或无人值守时走 BLOCKED，
+         * 避免正向用例奖励无条件提问
+         */
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "plan",

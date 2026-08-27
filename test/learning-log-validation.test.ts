@@ -11,8 +11,10 @@ import {join} from "node:path";
 import {tmpdir} from "node:os";
 
 const ROOT = join(import.meta.dir, "..");
-// 工具自算 slug(对齐 gstack:调用方不传)。测试 cwd=ROOT 有 origin,桶名由 parax-slug
-// 动态推出(不硬编码,仓库改名也不挂);HOME 沙箱化,写临时目录不碰真实账本。
+/*
+ * 工具根据测试仓库的 origin 自行计算 slug
+ * HOME 使用沙箱，写入临时目录而不触碰真实账本
+ */
 const SLUG = Bun.spawnSync(["bun", "bin/parax-slug.ts"], {cwd: ROOT, stdout: "pipe", stderr: "ignore"}).stdout.toString().trim();
 let HOME = "";
 
