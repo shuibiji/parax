@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: loopback contract plus isolated real daemon subprocesses.
+/**
+ * @fileoverview 验证浏览器守护进程的请求边界、状态和恢复流程
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, statSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -32,12 +34,23 @@ const executablePath = [
     "/usr/bin/chromium",
 ].find((candidate): candidate is string => typeof candidate === "string" && existsSync(candidate));
 
+/**
+ * 创建浏览器守护进程测试夹具
+ * @returns 临时路径和项目标识
+ */
 function fixture(): {root: string; stateRoot: string; repo: string; slug: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-browser-daemon-"));
     roots.push(root);
     return {root, stateRoot: join(root, "state"), repo: join(root, "repo"), slug: "owner-repo"};
 }
 
+/**
+ * 构建带控制令牌的本地请求
+ * @param body 请求正文
+ * @param path 请求路径
+ * @param token 控制令牌
+ * @returns 本地请求
+ */
 function authorized(body: unknown, path = "/command", token = "control-secret"): Request {
     return new Request(`http://127.0.0.1${path}`, {
         method: "POST",
@@ -46,16 +59,25 @@ function authorized(body: unknown, path = "/command", token = "control-secret"):
     });
 }
 
+/**
+ * 等待同步条件成立
+ * @param check 条件函数
+ * @param timeoutMs 超时时间
+ */
 async function waitUntil(check: () => boolean, timeoutMs = 5000): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (!check()) {
-        if (Date.now() >= deadline) throw new Error("Timed out waiting for condition");
+        if (Date.now() >= deadline) {
+            throw new Error("Timed out waiting for condition");
+        }
         await Bun.sleep(20);
     }
 }
 
 afterEach(async () => {
-    for (const server of servers.splice(0)) server.stop(true);
+    for (const server of servers.splice(0)) {
+        server.stop(true);
+    }
     for (const statePath of daemonStates.splice(0)) {
         const state = readBrowserState(statePath);
         if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
@@ -65,7 +87,9 @@ afterEach(async () => {
             });
         }
     }
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("browser daemon runtime", () => {
@@ -74,6 +98,11 @@ describe("browser daemon runtime", () => {
         const runtime = createBrowserDaemonRuntime({
             runtimeVersion: "1.0.0",
             controlToken: "control-secret",
+            /**
+             * 记录收到的浏览器命令
+             * @param request 浏览器命令
+             * @returns 固定成功结果
+             */
             execute: async (request) => { calls.push(request); return {ok: true}; },
         });
         expect((await runtime.fetch(new Request("http://attacker.test/health"))).status).toBe(403);
@@ -92,6 +121,10 @@ describe("browser daemon runtime", () => {
             runtimeVersion: "1.0.0",
             controlToken: "control-secret",
             bodyLimitBytes: 64,
+            /**
+             * 返回固定成功结果
+             * @returns 成功结果
+             */
             execute: async () => ({ok: true}),
         });
         const headers = {"content-type": "application/json", "x-parax-browser-control": "control-secret"};
@@ -115,8 +148,19 @@ describe("browser daemon runtime", () => {
         const runtime = createBrowserDaemonRuntime({
             runtimeVersion: "1.0.0",
             controlToken: "control-secret",
+            /**
+             * 返回固定成功结果
+             * @returns 成功结果
+             */
             execute: async () => ({ok: true}),
+            /**
+             * 返回当前活动状态
+             * @returns 是否存在活动任务
+             */
             isActive: () => active,
+            /**
+             * 记录关闭请求
+             */
             onShutdown: () => { shutdowns++; },
         });
         expect((await runtime.fetch(authorized({}, "/stop"))).status).toBe(409);
@@ -138,9 +182,24 @@ describe("browser daemon runtime", () => {
             runtimeVersion: "1.0.0",
             controlToken: "control-secret",
             idleMs: 100,
+            /**
+             * 返回测试时钟
+             * @returns 当前时间
+             */
             now: () => now,
+            /**
+             * 返回固定成功结果
+             * @returns 成功结果
+             */
             execute: async () => ({ok: true}),
+            /**
+             * 返回当前活动状态
+             * @returns 是否存在活动任务
+             */
             isActive: () => active,
+            /**
+             * 记录关闭请求
+             */
             onShutdown: () => { shutdowns++; },
         });
         now = 99;
@@ -159,6 +218,10 @@ describe("browser daemon runtime", () => {
         const runtime = createBrowserDaemonRuntime({
             runtimeVersion: "1.0.0",
             controlToken: "control-secret",
+            /**
+             * 返回带授权值的 Cookie 结果
+             * @returns Cookie 结果
+             */
             execute: async () => ({cookies: [{name: "sid", value: "authorized-secret"}]}),
         });
         const response = await runtime.fetch(authorized({command: "cookies", valueAccessAuthorized: true}));
@@ -179,8 +242,20 @@ describe("browser daemon process", () => {
             stateFile: paths.daemonFile,
             runtimeVersion: "1.0.0",
             manager: {
+                /**
+                 * 回显浏览器命令名称
+                 * @param request 浏览器命令
+                 * @returns 命令结果
+                 */
                 execute: async (request) => ({command: request.command}),
+                /**
+                 * 返回固定空闲状态
+                 * @returns 是否存在活动任务
+                 */
                 isActive: () => false,
+                /**
+                 * 记录管理器关闭次数
+                 */
                 stop: async () => { stopped++; },
             },
         });
@@ -229,6 +304,10 @@ describe("browser daemon process", () => {
         const server = Bun.serve({
             hostname: "127.0.0.1",
             port: 0,
+            /**
+             * 返回恢复测试页面
+             * @returns 测试页面响应
+             */
             fetch: () => new Response("<!doctype html><title>Recovery</title>"),
         });
         servers.push(server);

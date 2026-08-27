@@ -1,4 +1,3 @@
-// Tier: gate · Cost: free · Method: injected Agent SDK event streams
 /**
  * @fileoverview 验证 Agent SDK 运行器的事件收集选项透传限流和超时处理
  */
@@ -376,6 +375,12 @@ describe("Agent SDK canUseTool safeguards", () => {
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
             ...BASE_OPTIONS,
+            /**
+             * 放行非提问工具
+             * @param toolName 工具名称
+             * @param input 工具输入
+             * @returns 工具使用决定
+             */
             canUseTool: async (toolName, input) => (
                 passThroughNonAskUserQuestion(toolName, input)
             ),
@@ -397,6 +402,12 @@ describe("Agent SDK canUseTool safeguards", () => {
         await runAgentSdkTest({
             ...BASE_OPTIONS,
             permissionMode: "plan",
+            /**
+             * 放行非提问工具
+             * @param toolName 工具名称
+             * @param input 工具输入
+             * @returns 工具使用决定
+             */
             canUseTool: async (toolName, input) => (
                 passThroughNonAskUserQuestion(toolName, input)
             ),
@@ -413,6 +424,12 @@ describe("Agent SDK canUseTool safeguards", () => {
         await runAgentSdkTest({
             ...BASE_OPTIONS,
             allowedTools: ["Read"],
+            /**
+             * 放行非提问工具
+             * @param toolName 工具名称
+             * @param input 工具输入
+             * @returns 工具使用决定
+             */
             canUseTool: async (toolName, input) => (
                 passThroughNonAskUserQuestion(toolName, input)
             ),
@@ -553,6 +570,10 @@ describe("Agent SDK rate-limit retries", () => {
         await runAgentSdkTest({
             ...BASE_OPTIONS,
             queryProvider: makeStub(stub),
+            /**
+             * 记录重试工作目录
+             * @param directory 工作目录
+             */
             onRetry: (directory) => retriedDirectories.push(directory),
         });
         // 前一次尝试可能已经修改工作区

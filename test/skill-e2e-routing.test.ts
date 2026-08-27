@@ -1,4 +1,3 @@
-// Tier: gate + periodic · Cost: paid · Method: real Claude routing with production-rewritten local Skills
 /**
  * @fileoverview 验证自然语言路由会选择真实安装的 ParaX Skill
  */
@@ -117,6 +116,12 @@ async function route(
         availableTools: ["Read", "Glob", "Grep", "Skill"],
         disallowedTools: ["Bash", "Agent", "Write", "Edit", "AskUserQuestion"],
         pluginDirs: [join(root, ".claude", "skills", "parax")],
+        /**
+         * 在成功选择 Skill 后停止运行
+         * @param _visible 可见输出
+         * @param calls 工具调用记录
+         * @returns 是否停止
+         */
         stopWhen: (_visible, calls) => calls.some(
             (call) => call.tool === "Skill" && call.resultStatus === "success",
         ),
