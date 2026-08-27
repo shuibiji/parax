@@ -1,6 +1,5 @@
-// Tier: gate · Cost: free · Method: production CLI subprocesses in isolated Git repositories
 /**
- * @fileoverview 验证分支策略命令的基线探测保护判断和引用冲突
+ * @fileoverview 验证分支策略命令的模式接线和实时远端检查
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
@@ -43,6 +42,19 @@ function git(cwd: string, ...args: string[]): string {
     });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     return result.stdout.toString().trim();
+}
+
+/**
+ * 写入隔离的全局分支命名模式
+ * @param mode ask 或 smart
+ */
+function configureGlobalMode(mode: "ask" | "smart"): void {
+    const stateRoot = env.PARAX_STATE_ROOT!;
+    mkdirSync(stateRoot, {recursive: true});
+    writeFileSync(
+        join(stateRoot, "config.json"),
+        `${JSON.stringify({branch_naming_default: mode})}\n`,
+    );
 }
 
 /**
@@ -96,7 +108,7 @@ afterEach(() => {
 });
 
 describe("branch policy CLI", () => {
-    test("uses origin HEAD and marks the default branch protected", () => {
+    test("uses origin HEAD and reports the complete protected set", () => {
         git(repo, "remote", "set-head", "origin", "main");
         const result = run("status");
         expect(result.exitCode, result.stderr).toBe(0);
@@ -105,19 +117,37 @@ describe("branch policy CLI", () => {
             detached: false,
             base: "main",
             protected: true,
+            protectedPatterns: [
+                "main",
+                "master",
+                "develop",
+                "developer",
+                "uat",
+                "test",
+            ],
+            naming: {mode: "ask"},
         });
     });
 
-    test("honors configured base wildcard protection and project naming", () => {
+    test("returns no suggestion in ask mode", () => {
+        const result = run("suggest", "--type", "feat", "--text", "routing scope");
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({
+            mode: "ask",
+            name: null,
+        });
+    });
+
+    test("honors a configured smart pattern and all configured protections", () => {
         mkdirSync(join(repo, ".parax"), {recursive: true});
         writeFileSync(
             join(repo, ".parax", "config.json"),
             JSON.stringify({
                 version: 1,
                 base_branch: "trunk",
-                protected_branches: ["develop", "release/*"],
+                protected_branches: ["release/*"],
                 branch_naming: {
-                    mode: "project",
+                    mode: "smart",
                     pattern: "{ticket}-{slug}",
                 },
             }),
@@ -130,7 +160,15 @@ describe("branch policy CLI", () => {
             current: "release/2.0",
             base: "trunk",
             protected: true,
-            protectedPatterns: ["develop", "release/*"],
+            protectedPatterns: [
+                "main",
+                "master",
+                "develop",
+                "developer",
+                "uat",
+                "test",
+                "release/*",
+            ],
         });
         const suggestion = run(
             "suggest",
@@ -143,9 +181,31 @@ describe("branch policy CLI", () => {
         );
         expect(suggestion.exitCode, suggestion.stderr).toBe(0);
         expect(JSON.parse(suggestion.stdout)).toEqual({
+            mode: "smart",
             name: "PROJ-42-routing-scope",
+            source: "configured",
+            pattern: "{ticket}-{slug}",
             local: false,
-            remote: false,
+            remote: "absent",
+        });
+    });
+
+    test("infers a convention from live remote branches without tracking refs", () => {
+        configureGlobalMode("smart");
+        git(repo, "push", "origin", "main:refs/heads/feature/login");
+        git(repo, "push", "origin", "main:refs/heads/feature/checkout");
+        git(repo, "update-ref", "-d", "refs/remotes/origin/feature/login");
+        git(repo, "update-ref", "-d", "refs/remotes/origin/feature/checkout");
+
+        const result = run("suggest", "--type", "feat", "--text", "routing scope");
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({
+            mode: "smart",
+            name: "feature/routing-scope",
+            source: "project",
+            pattern: "feature/{slug}",
+            local: false,
+            remote: "absent",
         });
     });
 
@@ -161,20 +221,40 @@ describe("branch policy CLI", () => {
         });
     });
 
-    test("reports local and remote collisions and rejects invalid names", () => {
+    test("finds a live remote collision after the tracking ref is removed", () => {
+        configureGlobalMode("smart");
         git(repo, "branch", "feat/routing-scope");
         git(repo, "push", "origin", "feat/routing-scope");
-        const suggestion = run("suggest", "--type", "feat", "--text", "routing scope");
-        expect(suggestion.exitCode, suggestion.stderr).toBe(0);
-        expect(JSON.parse(suggestion.stdout)).toEqual({
-            name: "feat/routing-scope",
-            local: true,
-            remote: true,
-        });
+        git(repo, "update-ref", "-d", "refs/remotes/origin/feat/routing-scope");
+        git(repo, "branch", "-D", "feat/routing-scope");
 
-        const invalid = run("validate", "--name", "bad name");
-        expect(invalid.exitCode).toBe(2);
-        expect(JSON.parse(invalid.stdout)).toMatchObject({
+        const result = run("validate", "--name", "feat/routing-scope");
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({
+            name: "feat/routing-scope",
+            valid: true,
+            local: false,
+            remote: "exists",
+        });
+    });
+
+    test("blocks availability claims when the live remote query is unknown", () => {
+        git(repo, "remote", "set-url", "origin", join(sandbox, "missing.git"));
+
+        const result = run("validate", "--name", "feat/routing-scope");
+        expect(result.exitCode).toBe(3);
+        expect(JSON.parse(result.stdout)).toEqual({
+            name: "feat/routing-scope",
+            valid: true,
+            local: false,
+            remote: "unknown",
+        });
+    });
+
+    test("rejects invalid exact names before they can be created", () => {
+        const result = run("validate", "--name", "bad name");
+        expect(result.exitCode).toBe(2);
+        expect(JSON.parse(result.stdout)).toMatchObject({
             name: "bad name",
             valid: false,
         });

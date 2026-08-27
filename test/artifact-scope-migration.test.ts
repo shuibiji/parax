@@ -1,4 +1,3 @@
-// Tier: gate · Cost: free · Method: production CLI subprocesses in an isolated repository and HOME
 /**
  * @fileoverview 协作产物范围切换必须安全迁移并支持中断后重跑
  */

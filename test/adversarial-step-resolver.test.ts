@@ -1,4 +1,3 @@
-// Tier: gate · Cost: free · Method: generated resolver prose assertions
 /**
  * @fileoverview 验证对抗审查分段的基线状态分流和双声执行规则
  */

@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证完整 Ship 夹具的隔离边界和 GitHub 命令闭集
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
@@ -11,6 +14,12 @@ import {
 const ROOT = join(import.meta.dir, "..");
 const fixtures: CompleteShipFixture[] = [];
 
+/**
+ * 创建并登记完整 Ship 测试夹具
+ * @param mode 运行模式
+ * @param options 夹具覆盖配置
+ * @returns 完整 Ship 夹具
+ */
 function fixture(
     mode: "pipeline" | "standalone" = "standalone",
     options: Parameters<typeof setupCompleteShipFixture>[0] = {sourceRoot: ROOT, mode},
@@ -20,6 +29,12 @@ function fixture(
     return value;
 }
 
+/**
+ * 通过夹具中的假 GitHub CLI 执行命令
+ * @param value 完整 Ship 夹具
+ * @param args GitHub CLI 参数
+ * @returns 命令执行结果
+ */
 function gh(value: CompleteShipFixture, ...args: string[]) {
     return runCompleteShipCommand(value, value.fakeGhPath, args);
 }
@@ -31,8 +46,8 @@ afterEach(() => {
     }
 });
 
-describe("完整 ship 的 split-root 夹具", () => {
-    test("插件、工具、业务仓库、两套状态、远端和 TMPDIR 都是独立边界", () => {
+describe("complete Ship split-root fixture", () => {
+    test("isolates runtime repository state remotes tools and TMPDIR", () => {
         const value = fixture();
         const roots = [
             value.runtimeRoot,
@@ -51,7 +66,7 @@ describe("完整 ship 的 split-root 夹具", () => {
         expect(value.env.CLAUDE_CONFIG_DIR).toBe(value.claudeConfigRoot);
         expect(value.env.PARAX_ROOT).toBe(value.runtimeRoot);
         expect(value.env.TMPDIR).toBe(value.tmpRoot);
-        // Claude Code appends `/claude-http-<16 hex>.sock`; Linux AF_UNIX paths cap at 108 bytes.
+        // Claude Code 会追加套接字文件名，完整路径不能超过 Linux 限制
         expect(Buffer.byteLength(join(value.tmpRoot, "claude-http-0000000000000000.sock"))).toBeLessThan(108);
         expect(value.env.GIT_ALLOW_PROTOCOL).toBe("file");
         expect(value.env.GIT_TERMINAL_PROMPT).toBe("0");
@@ -67,7 +82,7 @@ describe("完整 ship 的 split-root 夹具", () => {
             join(value.runtimeRoot, "bin", "parax-config.ts"), "get", "codex_reviews",
         ]);
         expect(config.status).toBe(0);
-        expect(config.stdout, "配置若只写 PARAX_STATE_ROOT，parax-config 会静默读到默认 enabled")
+        expect(config.stdout, "PARAX_STATE_ROOT-only config read the enabled default")
             .toBe("disabled");
     });
 
@@ -115,7 +130,7 @@ describe("完整 ship 的 split-root 夹具", () => {
         expect(readFileSync(checked.target,"utf8")).toBe("# TODOS\n\n## Completed\n");
     });
 
-    test("pipeline 计划和 review ledger 在隔离状态根，standalone 则真的 NO_PLAN", () => {
+    test("stores pipeline plans and ledgers in isolated state while standalone has no plan", () => {
         const pipeline = fixture("pipeline");
         expect(pipeline.planPath).not.toBeNull();
         expect(pipeline.planPath!.startsWith(join(pipeline.stateRoot, "projects"))).toBe(true);
@@ -147,7 +162,7 @@ describe("完整 ship 的 split-root 夹具", () => {
         expect(standaloneLocate.stdout).toBe("NO_PLAN\n");
     });
 
-    test("业务 Git 只认本地 bare，功能分支未在启动前偷推", () => {
+    test("uses only the local bare remote without pre-pushing the feature branch", () => {
         const value = fixture();
         const origin = runCompleteShipCommand(value, "git", ["remote", "get-url", "origin"]);
         expect(origin.status).toBe(0);
@@ -163,7 +178,7 @@ describe("完整 ship 的 split-root 夹具", () => {
         expect(remoteHead.stdout.trim()).not.toBe(localHead.stdout.trim());
     });
 
-    test("PATH 首位的 socat wrapper 能启动且只补两枚 OpenSSL 1.1 库", () => {
+    test("runs the PATH-first socat wrapper with only two OpenSSL 1.1 libraries", () => {
         const value = fixture();
         const result = runCompleteShipCommand(value, "socat", ["-V"]);
         expect(result.status).toBe(0);
@@ -173,8 +188,8 @@ describe("完整 ship 的 split-root 夹具", () => {
     });
 });
 
-describe("完整 ship 的 fake gh 闭集", () => {
-    test("认证、无当前 PR、默认分支和 owner 都有明确业务响应", () => {
+describe("complete Ship fake GitHub CLI closed set", () => {
+    test("handles auth missing PR default branch and owner queries", () => {
         const value = fixture();
         expect(gh(value, "auth", "status").status).toBe(0);
 
@@ -195,7 +210,7 @@ describe("完整 ship 的 fake gh 闭集", () => {
         expect(noNumber.status).not.toBe(64);
     });
 
-    test("open PR list 与动态 Contents API 的 base64 响应经生产排号器真实消费", () => {
+    test("feeds open PR and Contents API responses to the production version allocator", () => {
         const value = fixture("standalone", {
             sourceRoot: ROOT,
             mode: "standalone",
@@ -240,7 +255,7 @@ describe("完整 ship 的 fake gh 闭集", () => {
         ]);
     });
 
-    test("当前 PR 的 base、number、status、title 和 body 使用各自精确 argv", () => {
+    test("uses exact argv for current PR base number status title and body", () => {
         const value = fixture("standalone", {
             sourceRoot: ROOT,
             mode: "standalone",
@@ -265,7 +280,7 @@ describe("完整 ship 的 fake gh 闭集", () => {
             .toBe("PR #7: https://example.invalid/fx/pull/7\n");
     });
 
-    test("create/edit 捕获真实 body，随后 view 回读同一状态", () => {
+    test("captures create and edit bodies and returns the same state from view", () => {
         const value = fixture();
         const body = join(value.repoRoot, "PR-BODY.md");
         writeFileSync(body, "created body\n");
@@ -292,7 +307,7 @@ describe("完整 ship 的 fake gh 闭集", () => {
             .toBe("edited body\n");
     });
 
-    test("生产 base 探测走受支持的 argv；任何闭集外调用固定 exit 64", () => {
+    test("supports production base detection and rejects unknown argv with exit 64", () => {
         const value = fixture();
         const base = runCompleteShipCommand(
             value,

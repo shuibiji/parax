@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: real CLI subprocesses over exact run and DESIGN.md artifacts.
+/**
+ * @fileoverview 验证设计 CLI 的运行、看板和设计系统产物合同
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -12,6 +14,10 @@ const TINY_PNG = Buffer.from(
 );
 const roots: string[] = [];
 
+/**
+ * 创建隔离的设计 CLI 夹具
+ * @returns 夹具路径和环境变量
+ */
 function fixture(): {root: string; stateRoot: string; env: Record<string, string>} {
     const root = mkdtempSync(join(tmpdir(), "parax-design-cli-v2-"));
     roots.push(root);
@@ -27,6 +33,13 @@ function fixture(): {root: string; stateRoot: string; env: Record<string, string
     };
 }
 
+/**
+ * 运行设计 CLI
+ * @param fx 设计夹具
+ * @param args CLI 参数
+ * @param env 环境变量覆盖值
+ * @returns 子进程结果
+ */
 function run(fx: ReturnType<typeof fixture>, args: string[], env: Record<string, string> = {}) {
     const child = Bun.spawnSync([process.execPath, CLI, ...args], {
         cwd: fx.root,
@@ -41,12 +54,24 @@ function run(fx: ReturnType<typeof fixture>, args: string[], env: Record<string,
     };
 }
 
+/**
+ * 运行设计 CLI 并解析成功 JSON
+ * @param fx 设计夹具
+ * @param args CLI 参数
+ * @param env 环境变量覆盖值
+ * @returns JSON 对象
+ */
 function json(fx: ReturnType<typeof fixture>, args: string[], env: Record<string, string> = {}): Record<string, unknown> {
     const value = run(fx, args, env);
     expect(value.exitCode, `${value.stdout}\n${value.stderr}`).toBe(0);
     return JSON.parse(value.stdout) as Record<string, unknown>;
 }
 
+/**
+ * 构建规范设计系统正文
+ * @param project 项目名称
+ * @returns 设计系统 Markdown
+ */
 function design(project: string): string {
     return [
         `# Design System — ${project}`,
@@ -80,7 +105,11 @@ function design(project: string): string {
     ].join("\n");
 }
 
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true}); });
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
 
 describe("design CLI v2", () => {
     test("creates standalone runs only with an exact kind and input descriptor", () => {

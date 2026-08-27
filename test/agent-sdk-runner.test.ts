@@ -1,4 +1,3 @@
-// Tier: gate · Cost: free · Method: injected Agent SDK event streams
 /**
  * @fileoverview 验证 Agent SDK 运行器的事件收集选项透传限流和超时处理
  */

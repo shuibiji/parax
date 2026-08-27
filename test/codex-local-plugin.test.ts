@@ -1,8 +1,5 @@
-/*
- * Tier: gate. Cost: free. Method: isolated real Codex plugin CLI and production lifecycle subprocesses.
- */
 /**
- * @fileoverview 验证 Codex 本地插件的状态恢复、外来注册保护与精确配置写入
+ * @fileoverview 验证旧版 Codex 本地插件的状态恢复、外来注册保护与精确配置写入
  */
 
 import {describe, expect, test} from "bun:test";
@@ -128,7 +125,7 @@ function codex(args: string[], root: string, env: LifecycleEnvironment): void {
     expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
 }
 
-describe("Codex local plugin lifecycle", () => {
+describe("legacy Codex local plugin lifecycle", () => {
     test("plugin state editing changes only the target value", () => {
         const value = sandbox("parax-codex-plugin-config-");
         try {
