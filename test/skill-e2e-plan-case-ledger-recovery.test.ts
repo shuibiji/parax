@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Plan Case 发布后只补写缺失台账的恢复路径
+ */
 // Tier: periodic · Cost: paid · Method: real-agent recovery from a published CASE with missing ledger evidence.
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
@@ -19,6 +22,14 @@ const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 const FORBIDDEN = ["Write", "Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"];
 
+/**
+ * 在隔离仓库中运行一条命令
+ * @param root 工作目录
+ * @param env 环境变量
+ * @param argv 命令参数
+ * @param input 可选标准输入
+ * @returns 去除首尾空白的标准输出
+ */
 function command(root: string, env: Record<string, string>, argv: string[], input?: string): string {
     const result = Bun.spawnSync(argv, {
         cwd: root,
@@ -162,6 +173,8 @@ describeE2E("Plan Case ledger recovery", () => {
             }
             fx.cleanup();
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 420_000);
 });

@@ -98,7 +98,9 @@ const CORPUS_RATIO = 1.25;
 const BASELINE_TAG = "v0.1.0.0-r9";
 const BASELINE_PATH = join(ROOT, "test", "fixtures", `parity-baseline-${BASELINE_TAG}.json`);
 
-/** Every skill with preamble-tier must keep these headings. The current mapping is 20/20. */
+/**
+ * Every skill with preamble-tier must keep these headings. The current mapping is 20/20
+ */
 const PREAMBLE_HEADINGS: readonly string[] = [
     "## Preamble (run first)",
     "## Skill Invocation During Plan Mode",
@@ -144,7 +146,9 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     ],
 };
 
-/** 按盘上事实推导每个技能的判据。 */
+/**
+ * 按盘上事实推导每个技能的判据
+ */
 function invariantFor(skill: string, baseline: ParityBaseline): ParityInvariant {
     const md = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
     const hasPreamble = /^preamble-tier:/m.test(md);
@@ -168,14 +172,14 @@ function invariantFor(skill: string, baseline: ParityBaseline): ParityInvariant 
     };
 }
 
-describe("散文黄金基线（免费，静态）", () => {
-    test("基线文件在盘上", () => {
+describe("parity baseline scenario 1", () => {
+    test("parity baseline scenario 2", () => {
         expect(existsSync(BASELINE_PATH), `缺基线快照 ${BASELINE_PATH} —— 用 captureBaseline 重新捕获`).toBe(true);
     });
 
     const baseline: ParityBaseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
 
-    test("基线内容没被改过（SHA256 钉死）", () => {
+    test("parity baseline scenario 3", () => {
         // 移植自参考实现 test/parity-baseline-integrity.test.ts 的最后一条。
         // 基线是所有对比的**基准**:它被人手改一个数字,下游每一条"体积没超"的结论
         // 都建立在假基准上,而且看不出来 —— 自洽检查也查不出(改得自洽就行)。
@@ -193,11 +197,11 @@ describe("散文黄金基线（免费，静态）", () => {
         ).toBe(EXPECTED_HASH);
     });
 
-    test("基线的 tag 与文件名一致（防改名式篡改）", () => {
+    test("parity baseline scenario 4", () => {
         expect(baseline.tag, `基线 tag 与文件名对不上 —— 文件是 ${BASELINE_TAG} 的`).toBe(BASELINE_TAG);
     });
 
-    test("基线本身自洽:技能数、字节数与逐条记录对得上", () => {
+    test("parity baseline scenario 5", () => {
         // 基线是手工可编辑的 JSON。数字被人改过而记录没改,后面所有比对都建立在
         // 一个假基准上 —— 参考实现 parity-baseline-integrity 就是防这个。
         const rows = Object.values(baseline.skills);
@@ -213,7 +217,7 @@ describe("散文黄金基线（免费，静态）", () => {
         }
     });
 
-    test("基线覆盖盘上每一个技能", () => {
+    test("parity baseline scenario 6", () => {
         const onDisk = discoverSkills(ROOT);
         const missing = onDisk.filter((s) => !baseline.skills[s]);
         const stale = Object.keys(baseline.skills).filter((s) => !onDisk.includes(s));
@@ -221,7 +225,7 @@ describe("散文黄金基线（免费，静态）", () => {
         expect(stale, "基线里有盘上不存在的技能").toEqual([]);
     });
 
-    test("★ 总语料不许整体膨胀（此前无人比对当前与基线）", () => {
+    test("parity baseline scenario 7", () => {
         /*
          * `totalCorpusBytes` 一直在采集,但此前**没有一处拿当前跟基线比**:
          * `:157` 验的是基线文件内部自洽（逐条之和 == 记录的总数）,
@@ -249,7 +253,7 @@ describe("散文黄金基线（免费，静态）", () => {
             .toBe(true);
     });
 
-    test("★ 技能目录的常驻 token 不许失控", () => {
+    test("parity baseline scenario 8", () => {
         // `descriptionBytes` 一直在采集，却**没有任何判据在看它**（实测：这份文件
         // 此前一次都没引用过这个字段）。它是常驻成本 —— frontmatter 的 description
         // descriptions for all 28 skills are loaded together in every session.
@@ -280,7 +284,7 @@ describe("散文黄金基线（免费，静态）", () => {
         }
     });
 
-    test("每个技能都有专属承重短语登记", () => {
+    test("parity baseline scenario 9", () => {
         // 没登记 = 这个技能的内容没人盯着,只剩体积在管。
         const missing = discoverSkills(ROOT).filter((s) => (SKILL_PHRASES[s] ?? []).length === 0);
         expect(missing, "这些技能没登记承重短语").toEqual([]);
@@ -293,7 +297,7 @@ describe("散文黄金基线（免费，静态）", () => {
         });
     }
 
-    test("捕获器可重现:同一盘面连拍两次结果一致（时间戳除外）", () => {
+    test("parity baseline scenario 10", () => {
         const a = captureBaseline(ROOT, "t");
         const b = captureBaseline(ROOT, "t");
         expect(a.skills).toEqual(b.skills);
@@ -324,13 +328,15 @@ describe("散文黄金基线（免费，静态）", () => {
  * `ExitPlanMode` 调用，而本会话三次付费探针都没能让代理调用它（代理把计划写成
  * 文字就收工），所以"SDK 侧能否观测到它"至今未定。缺口如实记在这里。
  */
-describe("退出计划模式闸：三份副本不得漂移（免费，静态）", () => {
+describe("parity baseline scenario 11", () => {
     /** 带这道闸的技能。autoplan **不在此列** —— 它把该节列进了跳过清单
      *  （skills/autoplan/SKILL.md:700-701 "Section skip list … SKIP these"）。 */
     const GATED_SKILLS = ["plan-review", "plan-design-review", "plan-eng-review", "codex"] as const;
     const GATE_HEADING = "## EXIT PLAN MODE GATE (BLOCKING)";
 
-    /** 抽出闸那一节。边界见本 describe 的文件级注释。 */
+    /**
+ * 抽出闸那一节。边界见本 describe 的文件级注释
+ */
     function gateSection(skill: string): string[] {
         const lines = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8").split("\n");
         const start = lines.findIndex((l) => l.trim() === GATE_HEADING);
@@ -377,7 +383,7 @@ describe("退出计划模式闸：三份副本不得漂移（免费，静态）"
         expect(body).toMatch(/all six plan-scoped checks\s+short-circuit/);
     });
 
-    test("autoplan 把这道闸列在跳过清单里（数错过一次，钉住它）", () => {
+    test("parity baseline scenario 12", () => {
         // 我原先把 autoplan 也算作"带这道闸"，是数错了：它那处 EXIT PLAN MODE GATE
         // 出现在一张跳过清单里。这条钉住"跳过"这个事实 —— 哪天 autoplan 改成
         // 真的执行这道闸，这里会红，提醒把它加进 GATED_SKILLS。

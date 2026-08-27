@@ -61,8 +61,8 @@ function expectFields(site: WriteSite, required: string[]): void {
     }
 }
 
-describe("台账写入点", () => {
-    test("扫描器覆盖全部类型，含 resolver 注入的分支级记录", () => {
+describe("review ledger schema scenario 1", () => {
+    test("review ledger schema scenario 2", () => {
         expect(sites.length).toBeGreaterThanOrEqual(14);
         expect(new Set(sites.map((s) => s.type))).toEqual(new Set([
             "plan-review",
@@ -81,11 +81,11 @@ describe("台账写入点", () => {
         ]));
     });
 
-    test("每条记录都有 type、ts、status、commit", () => {
+    test("review ledger schema scenario 3", () => {
         for (const site of sites) { expectFields(site, ["type", "ts", "status", "commit"]); }
     });
 
-    test("计划评审记录按 plan 归属，且独立/编排两种来源都存在", () => {
+    test("review ledger schema scenario 4", () => {
         for (const type of ["plan-review", "plan-eng-review"]) {
             const matching = forType(type);
             expect(matching.length).toBeGreaterThanOrEqual(2);
@@ -155,7 +155,7 @@ describe("台账写入点", () => {
             .toBe(false);
     });
 
-    test("分支级记录不带 plan 字段（仪表盘按此决定不做计划过滤）", () => {
+    test("review ledger schema scenario 5", () => {
         for (const type of ["adversarial-review", "outside-voice"]) {
             const matching = forType(type);
             expect(matching.length).toBeGreaterThan(0);
@@ -166,7 +166,7 @@ describe("台账写入点", () => {
         }
     });
 
-    test("outside-voice 的生成命令能经生产 CLI 写入并读回", () => {
+    test("review ledger schema scenario 6", () => {
         const matching = forType("outside-voice");
         expect(matching.map((site) => site.file).sort()).toEqual([
             "skills/plan-case/SKILL.md",
@@ -254,7 +254,7 @@ describe("台账写入点", () => {
         }
     });
 
-    test("autoplan 双声记录带 phase/source/共识计数", () => {
+    test("review ledger schema scenario 7", () => {
         const matching = forType("autoplan-voices");
         expect(matching.map((site) =>
             site.payload.match(/"phase":"([^"]+)"/)?.[1]
@@ -267,7 +267,7 @@ describe("台账写入点", () => {
         }
     });
 
-    test("review 记录字段齐全；ship 内那份明写 via", () => {
+    test("review ledger schema scenario 8", () => {
         const reviews = forType("review");
         expect(reviews.length).toBe(2);
         for (const site of reviews) {
@@ -278,7 +278,7 @@ describe("台账写入点", () => {
         expect(shipReview!.payload).toContain('"via":"ship"');
     });
 
-    test("ship 记录保留覆盖、计划完成和验证结果", () => {
+    test("review ledger schema scenario 9", () => {
         const matching = forType("ship");
         expect(matching.length).toBe(1);
         expectFields(matching[0]!, [
@@ -286,7 +286,7 @@ describe("台账写入点", () => {
         ]);
     });
 
-    test("接受风险记录：写方两处都要给，读方要认，且不许拿它把红写成绿", () => {
+    test("review ledger schema scenario 10", () => {
         // 这是审计语义，不再是 implement 的硬闸。implement 读最近一条
         // plan-eng-review：clean 正常继续；issues_found + risk_accepted 带着既有的
         // 理由/缓解措施继续；其余形状强烈建议重审，并要求用户明确确认后才继续。
@@ -322,7 +322,7 @@ describe("台账写入点", () => {
             .toContain("risk_accepted");
     });
 
-    test("写 findings 的技能同时给出去重要用的四个条目字段", () => {
+    test("review ledger schema scenario 11", () => {
         // 去重靠 action / fingerprint / file / confidence；写 findings 的产物里必须讲清楚怎么写，
         // 否则下一轮抑制拿不到判据。
         for (const rel of ["skills/review/SKILL.md", "skills/ship/sections/pre-merge-review.md"]) {
@@ -342,8 +342,10 @@ describe("台账写入点", () => {
      * 所以这一组把判据锚到**那份清单本身**：紧跟 "`findings` = array of per-finding
      * records:" 之后的那个 JSON 例子。它是离真正落账命令最近的一份说明，模型照它写。
      */
-    describe("落账那份 findings 字段清单本身（不是整份文件）", () => {
-        /** 抽出紧跟在 findings 字段说明之后的 JSON 例子。抽不到就抛 —— 不许空转。 */
+    describe("review ledger schema scenario 12", () => {
+        /**
+ * 抽出紧跟在 findings 字段说明之后的 JSON 例子。抽不到就抛 —— 不许空转
+ */
         function findingsShape(rel: string): string {
             const text = readFileSync(join(ROOT, rel), "utf8");
             // 锚点只取到 "`findings` = array of per-finding records"，**不含后面的措辞** ——
@@ -365,13 +367,13 @@ describe("台账写入点", () => {
         // 现在只有 ship 在落账处另写了一份;review 那边形状由去重段自己给出。
         const SITES = ["skills/ship/sections/pre-merge-review.md"];
 
-        test("抽得到那份清单（判据没空转）", () => {
+        test("review ledger schema scenario 13", () => {
             for (const rel of SITES) {
                 expect(findingsShape(rel).length, `${rel} 抽出来是空的`).toBeGreaterThan(20);
             }
         });
 
-        test("清单里带齐下一轮去重要读的字段", () => {
+        test("review ledger schema scenario 14", () => {
             // 读端只收 fingerprint 与 file 都非空、且 action 为 skipped 的条目
             // (scripts/resolvers/gen-review-cross-dedup.ts:39-48)。清单漏掉 file,
             // 这条流程写出来的记录下一轮**全被过滤掉** —— 用户说过"不用管"的问题
@@ -399,7 +401,7 @@ describe("台账写入点", () => {
             }
         });
 
-        test("与去重段自己给的写法是同一套字段", () => {
+        test("review ledger schema scenario 15", () => {
             // 同一份产物里两处说法不一致时,模型照哪份写都有依据 —— 这次就是照后面那份
             // 写的。这条钉住两处同源。
             const src = readFileSync(

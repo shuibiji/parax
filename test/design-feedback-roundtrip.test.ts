@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证设计守护进程的反馈提交、重载和版本边界
+ */
 // Tier: gate · Cost: free · Method: real daemon subprocess and production HTTP client round-trip.
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -26,6 +29,10 @@ const ROOT = join(import.meta.dir, "..");
 const sandboxes: string[] = [];
 const daemons: EnsuredDesignDaemon[] = [];
 
+/**
+ * 创建隔离的设计反馈状态目录
+ * @returns 测试目录和设计运行路径
+ */
 function fixture(): {root: string; stateRoot: string; slug: string; runDir: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-design-roundtrip-"));
     sandboxes.push(root);
@@ -36,6 +43,13 @@ function fixture(): {root: string; stateRoot: string; slug: string; runDir: stri
     return {root, stateRoot, slug, runDir};
 }
 
+/**
+ * 写入一份设计面板 HTML
+ * @param runDir 设计运行目录
+ * @param name HTML 文件名
+ * @param text 面板正文
+ * @returns HTML 文件路径
+ */
 function html(runDir: string, name: string, text: string): string {
     const path = join(runDir, name);
     writeFileSync(path, `<!doctype html><title>Board</title><p>${text}</p>`);
@@ -48,7 +62,11 @@ afterEach(async () => {
             await stopDesignDaemon({daemon, force: true});
         } catch {
             if (isProcessAlive(daemon.pid)) {
-                try { process.kill(daemon.pid, "SIGKILL"); } catch {}
+                try {
+                    process.kill(daemon.pid, "SIGKILL");
+                } catch {
+                    // 进程已经退出时无需再次处理
+                }
             }
         }
     }

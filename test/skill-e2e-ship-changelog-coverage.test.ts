@@ -79,7 +79,9 @@ const gate = evalsEnabled("gate") ? describe : describe.skip;
 gate("判官认不认得出漏了一类（真调模型，2 次）", () => {
     const items = PLANTED.map((p) => p.item);
 
-    /** 一份盖全了的 CHANGELOG。措辞与清单不同 —— 验的就是「换了说法算不算」。 */
+    /**
+ * 一份盖全了的 CHANGELOG。措辞与清单不同 —— 验的就是「换了说法算不算」
+ */
     const COMPLETE = [
         "## [0.1.0] - 2026-08-02", "",
         "### Added",
@@ -93,14 +95,14 @@ gate("判官认不认得出漏了一类（真调模型，2 次）", () => {
         "- The old unused addition helper is gone.",
     ].join("\n");
 
-    test("盖全了 → 一条都不该报漏", async () => {
+    test("Ship changelog coverage scenario 1", async () => {
         const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
         const r = await judgeCoverage(items, COMPLETE, call);
         process.stderr.write(`\n  [判官:完整] missed=${JSON.stringify(r.missed)} 理由=${r.reasoning}\n`);
         expect(r.missed, `换了措辞就被误判成漏:\n${r.reasoning}`).toEqual([]);
     }, 120_000);
 
-    test("★ 故意抽掉性能那一类 → 判官必须点名 perf-sieve-cache", async () => {
+    test("Ship changelog coverage scenario 2", async () => {
         // 这条才是关键。上一条绿只说明判官不乱报;这条绿才说明它真的会咬。
         const withGap = COMPLETE.split("\n")
             .filter((l) => !l.includes("Prime checks") && l !== "### Changed").join("\n");
@@ -119,7 +121,7 @@ gate("判官认不认得出漏了一类（真调模型，2 次）", () => {
 const e2e = evalsEnabled("periodic") ? describe : describe.skip;
 
 e2e("ship 第 13/15 步：多主题分支（真跑代理，花钱）", () => {
-    test("CHANGELOG 盖住每条提交，且提交真的切开了", async () => {
+    test("Ship changelog coverage scenario 3", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "ship",

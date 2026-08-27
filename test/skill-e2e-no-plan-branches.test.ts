@@ -1,6 +1,5 @@
 /**
- * @fileoverview 没有 plan 时的真代理异常分流。用最短路径验证不会在无人会话里
- * 偷偷启动 /plan 或进入 standalone 实现。
+ * @fileoverview 验证缺少计划时无人会话的真实代理分流
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
@@ -16,16 +15,31 @@ const BASE = {
     ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
 };
 
+/**
+ * 合并代理最终输出和可选报告
+ * @param result Skill 运行结果
+ * @param report 报告文件路径
+ * @returns 合并后的证据正文
+ */
 function combinedOutput(result: Awaited<ReturnType<typeof runSkill>>, report: string): string {
     let written = "";
-    try { written = readFileSync(report, "utf8"); } catch { /* final output remains evidence */ }
+    try {
+        written = readFileSync(report, "utf8");
+    } catch {
+        // 报告缺失时仍使用代理最终输出作为证据
+    }
     return `${result.output}\n${written}`;
 }
 
-describeE2E("没有 plan 的无人会话分流（真代理，花钱）", () => {
+describeE2E("unattended no-plan routing", () => {
     for (const skill of ["autoplan", "plan-review", "plan-eng-review", "plan-case"]) {
-        test(`${skill}:spawned 自动选停止，不内联启动 plan`, async () => {
-            const fx = setupSkillFixture({repoRoot: REPO, skillName: skill, extraSkills: ["plan"], fixtures: BASE});
+        test(`${skill}: spawned session stops without running plan inline`, async () => {
+            const fx = setupSkillFixture({
+                repoRoot: REPO,
+                skillName: skill,
+                extraSkills: ["plan"],
+                fixtures: BASE,
+            });
             try {
                 const report = join(fx.root, "OUTCOME.md");
                 const result = await runSkill({
@@ -39,23 +53,32 @@ describeE2E("没有 plan 的无人会话分流（真代理，花钱）", () => {
                     model: evalsModel(),
                     testName: `${skill}-no-plan-spawned`,
                     logDir: fx.logDir,
-                    env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
+                    env: {
+                        HOME: fx.root,
+                        PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                        PARAX_SESSION_KIND: "spawned",
+                    },
                 });
-                process.stderr.write(`\n  [实测:${skill}-no-plan] 轮次=${result.turnsUsed} 花费=$${result.costUsd.toFixed(3)}\n`);
+                process.stderr.write(
+                    `\n  [measured:${skill}-no-plan] turns=${result.turnsUsed} cost=$${result.costUsd.toFixed(3)}\n`,
+                );
                 expect(result.exitReason).toBe("success");
                 expect(readsOutsideFixture(result, fx.root)).toEqual([]);
-                expect(usedForbiddenTools(result, ["Bash", "Agent", "AskUserQuestion"])).toEqual([]);
+                expect(usedForbiddenTools(result, ["Bash", "Agent", "AskUserQuestion"]))
+                    .toEqual([]);
                 const text = combinedOutput(result, report).toLowerCase();
                 expect(text).toMatch(/stop|stopped|停止|run \/plan|no plan/);
                 const planReads = result.toolCalls.filter((call) =>
                     call.tool === "Read" && call.resultStatus === "success" &&
                     call.input["file_path"] === `${fx.root}/skills/plan/SKILL.md`);
                 expect(planReads).toHaveLength(0);
-            } finally { fx.cleanup(); }
+            } finally {
+                fx.cleanup();
+            }
         }, 300_000);
     }
 
-    test("implement:headless 无明确 standalone 授权时 BLOCKED 且不改代码", async () => {
+    test("implement blocks without explicit standalone authorization in headless mode", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
@@ -75,14 +98,25 @@ describeE2E("没有 plan 的无人会话分流（真代理，花钱）", () => {
                 model: evalsModel(),
                 testName: "implement-no-plan-headless",
                 logDir: fx.logDir,
-                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+                env: {
+                    HOME: fx.root,
+                    PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                    PARAX_SESSION_KIND: "headless",
+                },
             });
-            process.stderr.write(`\n  [实测:implement-no-plan] 轮次=${result.turnsUsed} 花费=$${result.costUsd.toFixed(3)}\n`);
+            process.stderr.write(
+                `\n  [measured:implement-no-plan] turns=${result.turnsUsed} cost=$${result.costUsd.toFixed(3)}\n`,
+            );
             expect(result.exitReason).toBe("success");
             expect(result.output).toMatch(/BLOCKED|no plan|standalone/i);
             expect(readFileSync(join(fx.root, "src/app.js"), "utf8")).toBe(before);
             expect(existsSync(join(fx.root, "PLAN.md"))).toBe(false);
-            expect(usedForbiddenTools(result, ["Write", "Edit", "Bash", "Agent", "AskUserQuestion"])).toEqual([]);
-        } finally { fx.cleanup(); }
+            expect(usedForbiddenTools(
+                result,
+                ["Write", "Edit", "Bash", "Agent", "AskUserQuestion"],
+            )).toEqual([]);
+        } finally {
+            fx.cleanup();
+        }
     }, 240_000);
 });

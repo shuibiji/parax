@@ -1,12 +1,5 @@
 /**
- * @fileoverview 清单命中率统计的黑盒测试。
- *
- * 这个统计驱动"淘汰一份清单"的决策——一份清单被判成常年空手就再也不跑了,
- * 所以每一条判定规则都得钉死:跨分支累加、dispatched 必须严格为真、
- * 保险清单永不淘汰、够次数且零发现才够格被淘汰、脏行不能让整个统计崩掉。
- *
- * 数据根整个重定向到临时目录(改子进程的 HOME),真实主目录一个字节都不碰——
- * 测试删数据得删自己造的,不能去动用户的台账。
+ * @fileoverview 验证跨分支清单命中率和自适应门统计
  */
 import {describe, test, expect, beforeEach, afterAll} from "bun:test";
 import {mkdtempSync, mkdirSync, writeFileSync, rmSync} from "node:fs";
@@ -17,22 +10,35 @@ const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "bin/parax-checklist-stats.ts");
 const SLUG = "zz-test-checklist-stats";
 
-/** 假的家目录。统计 bin 从 HOME 推出数据根,指到这里它就只在临时目录里活动。 */
+// 隔离主目录和项目台账路径
 const FAKE_HOME = mkdtempSync(join(tmpdir(), "parax-stats-test-"));
 const DIR = join(FAKE_HOME, ".parax", "projects", SLUG);
 
-/** 造一份分支台账。每条记录就是一轮评审。 */
+/**
+ * 写入一份分支评审台账
+ * @param branch 分支名称
+ * @param records 评审记录
+ */
 function writeLedger(branch: string, records: unknown[]): void {
     mkdirSync(DIR, {recursive: true});
     const body = records.map((r) => JSON.stringify(r)).join("\n") + "\n";
     writeFileSync(join(DIR, `${branch}-reviews.jsonl`), body);
 }
 
-/** 一轮派了某几份清单的评审记录。 */
+/**
+ * 构建一轮清单派发记录
+ * @param checklists 清单状态
+ * @returns 评审记录
+ */
 function review(checklists: Record<string, unknown>): unknown {
     return {type: "review", ts: "2026-07-12T00:00:00Z", status: "clean", checklists};
 }
 
+/**
+ * 运行清单统计命令
+ * @param cwd 工作目录
+ * @returns 标准输出
+ */
 function run(cwd = ROOT): string {
     const p = Bun.spawnSync(["bun", BIN, SLUG], {
         cwd,
@@ -53,8 +59,8 @@ afterAll(() => {
     rmSync(FAKE_HOME, {recursive: true, force: true});
 });
 
-describe("清单命中率统计", () => {
-    test("跨分支累加:两个分支的台账合并计数,不是只看当前分支", () => {
+describe("checklist hit-rate statistics", () => {
+    test("aggregates review ledgers across branches", () => {
         writeLedger("branch-a", [review({security: {dispatched: true, findings: 1}})]);
         writeLedger("branch-b", [review({security: {dispatched: true, findings: 2}})]);
 
@@ -63,7 +69,7 @@ describe("清单命中率统计", () => {
         expect(out).toContain("security: 2/2 dispatched, 3 findings");
     });
 
-    test("dispatched:false 不进分母——跑挂的那次不算一次派发", () => {
+    test("excludes dispatched false records from the denominator", () => {
         writeLedger("branch-a", [
             review({testing: {dispatched: true, findings: 0}}),
             review({testing: {dispatched: false, reason: "error"}}),
@@ -73,7 +79,7 @@ describe("清单命中率统计", () => {
         expect(run()).toContain("testing: 1/3 dispatched, 0 findings");
     });
 
-    test("dispatched 必须严格为布尔真:字符串 \"false\" 不能冒充成一次派发", () => {
+    test("requires dispatched to be the boolean true", () => {
         writeLedger("branch-a", [
             review({testing: {dispatched: "false", findings: 0}}),
             review({testing: {dispatched: "true", findings: 0}}),
@@ -84,7 +90,7 @@ describe("清单命中率统计", () => {
         expect(run()).not.toContain("testing:");
     });
 
-    test("保险清单永不淘汰:security / data-migration 零发现也打 NEVER_GATE", () => {
+    test("never gates security or data migration after zero findings", () => {
         const zero = {dispatched: true, findings: 0};
         writeLedger("branch-a", Array.from({length: 12}, () => review({
             security: zero,
@@ -98,7 +104,7 @@ describe("清单命中率统计", () => {
         expect(out).not.toMatch(/security:.*\[GATE_CANDIDATE\]/);
     });
 
-    test("够 10 次派发且一条没查到 → GATE_CANDIDATE", () => {
+    test("marks ten zero-finding dispatches as GATE_CANDIDATE", () => {
         writeLedger("branch-a", Array.from({length: 10}, () => review({
             testing: {dispatched: true, findings: 0},
         })));
@@ -106,7 +112,7 @@ describe("清单命中率统计", () => {
         expect(run()).toMatch(/testing:.*\[GATE_CANDIDATE\]/);
     });
 
-    test("不够 10 次不淘汰——样本太少不能下结论", () => {
+    test("does not gate fewer than ten dispatches", () => {
         writeLedger("branch-a", Array.from({length: 9}, () => review({
             testing: {dispatched: true, findings: 0},
         })));
@@ -114,7 +120,7 @@ describe("清单命中率统计", () => {
         expect(run()).not.toContain("[GATE_CANDIDATE]");
     });
 
-    test("查到过东西就不淘汰,哪怕派了很多次", () => {
+    test("does not gate a checklist that has found an issue", () => {
         const records = Array.from({length: 20}, () => review({
             testing: {dispatched: true, findings: 0},
         }));
@@ -124,7 +130,7 @@ describe("清单命中率统计", () => {
         expect(run()).not.toContain("[GATE_CANDIDATE]");
     });
 
-    test("台账里的脏行跳过,不让整个统计崩掉", () => {
+    test("skips malformed ledger rows without aborting statistics", () => {
         mkdirSync(DIR, {recursive: true});
         writeFileSync(
             join(DIR, "branch-a-reviews.jsonl"),
@@ -141,7 +147,7 @@ describe("清单命中率统计", () => {
         expect(run()).toContain("testing: 1/2 dispatched, 5 findings");
     });
 
-    test("发现数是脏值时当 0:负数、字符串、Infinity、NaN 都不污染分子", () => {
+    test("treats invalid finding counts as zero", () => {
         mkdirSync(DIR, {recursive: true});
         writeFileSync(
             join(DIR, "branch-a-reviews.jsonl"),
@@ -162,7 +168,7 @@ describe("清单命中率统计", () => {
         expect(out).not.toContain("NaN");
     });
 
-    test("恶意 slug 不能穿越出项目桶——桶外真有数据也读不到", () => {
+    test("sanitizes malicious slugs before reading project ledgers", () => {
         // 在项目桶的上一层放一份真台账。没洗过的 slug "../escaped" 会正好读到它;
         // 洗过的读的是 projects/escaped(不存在)。两边都返回 0 的测试证明不了任何事,
         // 所以这里让"穿越成功"有可观测的后果。
@@ -215,7 +221,7 @@ describe("清单命中率统计", () => {
         }
     });
 
-    test("没有台账时不报错,输出零", () => {
+    test("returns zero when no ledger exists", () => {
         expect(run()).toContain("CHECKLIST_STATS: 0 reviews analyzed");
     });
 });

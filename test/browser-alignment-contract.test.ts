@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证浏览器配置、地址和不可信内容的安全合同
+ */
 // Tier: gate · Cost: free · Method: upstream-aligned profile, URL, and content-security contracts.
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
@@ -17,6 +20,10 @@ import {
 
 const roots: string[] = [];
 
+/**
+ * 创建隔离的浏览器测试目录
+ * @returns 临时目录路径
+ */
 function fixture(): string {
     const root = mkdtempSync(join(tmpdir(), "parax-browser-alignment-"));
     roots.push(root);
@@ -24,7 +31,9 @@ function fixture(): string {
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("gstack-aligned local Browser contract", () => {

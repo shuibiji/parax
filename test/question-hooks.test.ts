@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证提问偏好和问题日志 Hook 的输入输出合同
+ */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
@@ -16,6 +19,12 @@ let state = "";
 const repoName = "hook-tests";
 const slug = `acme-${repoName}`;
 
+/**
+ * 运行指定提问 Hook
+ * @param hook Hook 路径
+ * @param input Hook 标准输入
+ * @returns 进程状态和输出
+ */
 function runHook(hook: string, input: unknown) {
     const result = spawnSync(hook, [], {
         input: typeof input === "string" ? input : JSON.stringify(input),
@@ -27,15 +36,30 @@ function runHook(hook: string, input: unknown) {
     return {status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? ""};
 }
 
+/**
+ * 解析提问 Hook 的 JSON 输出
+ * @param hook Hook 路径
+ * @param input Hook 标准输入
+ * @returns 解析后的输出对象
+ */
 function hookOutput(hook: string, input: unknown): Record<string, unknown> {
     return JSON.parse(runHook(hook, input).stdout) as Record<string, unknown>;
 }
 
+/**
+ * 写入提问调优开关
+ * @param questionTuning 开关值
+ */
 function writeConfig(questionTuning: "true" | "false") {
     mkdirSync(state, {recursive: true});
     writeFileSync(join(state, "config.json"), JSON.stringify({question_tuning: questionTuning}));
 }
 
+/**
+ * 写入指定问题的偏好
+ * @param questionId 问题编号
+ * @param preference 偏好值
+ */
 function writePreference(questionId: string, preference: string) {
     const projectDir = join(state, "projects", slug);
     mkdirSync(projectDir, {recursive: true});
@@ -50,6 +74,13 @@ function writePreference(questionId: string, preference: string) {
     writeFileSync(path, JSON.stringify(existing));
 }
 
+/**
+ * 构建带稳定编号的提问
+ * @param questionId 问题编号
+ * @param options 选项
+ * @param text 问题正文
+ * @returns 提问对象
+ */
 function question(questionId: string, options: Array<string | {label: string}>, text = "Choose an option") {
     return {
         question: `${text} <parax-qid:${questionId}>`,
@@ -57,16 +88,19 @@ function question(questionId: string, options: Array<string | {label: string}>, 
     };
 }
 
+/**
+ * 返回当前项目的问题日志路径
+ * @returns 问题日志路径
+ */
 function logFile(): string {
     return join(state, "projects", slug, "question-log.jsonl");
 }
 
 /**
- * 用改过的花名册跑真钩子。
- *
- * 钩子按自己所在目录往上找 scripts/question-registry.ts,所以要整棵树复制一份再改。
- * 每个锚点单独校验:多处替换里只要有一处漂了,测试就会拿半改的花名册跑出假绿,
- * 而整体比对("改后 !== 原文")挡不住这种情况。
+ * 使用修改后的问题注册表运行真实 Hook
+ * @param replacements 注册表源码替换项
+ * @param run Hook 执行函数
+ * @returns Hook 进程结果
  */
 function withRegistry(
     replacements: ReadonlyArray<readonly [string, string]>,
@@ -79,7 +113,7 @@ function withRegistry(
         }
         let source = readFileSync(join(ROOT, "scripts", "question-registry.ts"), "utf8");
         for (const [from, to] of replacements) {
-            expect(source, `锚点没匹配上: ${from.slice(0, 40)}`).toContain(from);
+            expect(source, `Mutation anchor did not match: ${from.slice(0, 40)}`).toContain(from);
             source = source.replace(from, to);
         }
         writeFileSync(join(tree, "scripts", "question-registry.ts"), source);
@@ -89,7 +123,11 @@ function withRegistry(
     }
 }
 
-/** 提问前钩子的标准输入:带标记、三个选项、唯一推荐项。 */
+/**
+ * 构建提问前 Hook 的标准输入
+ * @param overrides 顶层字段覆盖值
+ * @returns JSON 标准输入
+ */
 function preferenceInput(overrides: Record<string, unknown> = {}): string {
     return JSON.stringify({
         tool_name: "AskUserQuestion",
@@ -102,6 +140,10 @@ function preferenceInput(overrides: Record<string, unknown> = {}): string {
     });
 }
 
+/**
+ * 构建 Hook 子进程环境
+ * @returns 子进程选项
+ */
 function hookEnv() {
     return {encoding: "utf8" as const, timeout: 5000, cwd: repo, env: {...process.env, HOME: home, PARAX_STATE_ROOT: state}};
 }
@@ -751,44 +793,68 @@ describe("Claude AskUserQuestion hooks", () => {
         expect(malformed.status).toBe(0);
     });
 
-    test("非 AskUserQuestion 的工具一律放过 —— 否则每次 Bash/Edit 都要过偏好拦截", () => {
-        // 钩子第一道判据是工具名(question-preference-hook.ts:194)。判据写反或漏掉,
-        // PreToolUse 会对**所有**工具调用生效 —— 一条 never-ask 偏好就能拒掉 Bash。
-        // 守卫一直在,但此前没有任何用例喂过非 AUQ 的工具名,它有没有效没人证明过。
-        // 对照上游 test/question-preference-hook.test.ts:174 的同名判据。
+    test("passes through every non-AskUserQuestion tool", () => {
         writeConfig("true");
         writePreference("plan-premises-confirm", "never-ask");
-        const payload = {tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]}};
-        for (const toolName of ["Bash", "Edit", "Read", "mcp__conductor__SomethingElse", "askuserquestion", ""]) {
+        const payload = {
+            tool_input: {
+                questions: [question(
+                    "plan-premises-confirm",
+                    ["Accept (recommended)", "Revise"],
+                )],
+            },
+        };
+        for (const toolName of [
+            "Bash",
+            "Edit",
+            "Read",
+            "mcp__conductor__SomethingElse",
+            "askuserquestion",
+            "",
+        ]) {
             expect(
                 hookOutput(PREFERENCE_HOOK, {tool_name: toolName, cwd: repo, ...payload}),
-                `工具名 "${toolName}" 没被放过`,
+                `Tool ${toolName} was not passed through`,
             ).toEqual({
                 hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
             });
         }
     });
 
-    test("tool_name 整个缺失时也放过,不是崩掉", () => {
+    test("passes through an input with no tool_name", () => {
         writeConfig("true");
         writePreference("plan-premises-confirm", "never-ask");
         expect(
-            hookOutput(PREFERENCE_HOOK, {cwd: repo, tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]}}),
+            hookOutput(PREFERENCE_HOOK, {
+                cwd: repo,
+                tool_input: {
+                    questions: [question(
+                        "plan-premises-confirm",
+                        ["Accept (recommended)", "Revise"],
+                    )],
+                },
+            }),
         ).toEqual({
             hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
         });
     });
 
-    test("MCP 变体必须仍被认作 AUQ（放过的判据不能宽到把它也放了）", () => {
-        // 上一条把非 AUQ 全放过。若判据宽到 mcp__*__AskUserQuestion 也算"非 AUQ",
-        // 那 MCP 宿主上偏好就整个失效了 —— 两条互为反面,一起才立得住。
+    test("still recognizes the MCP AskUserQuestion variant", () => {
         writeConfig("true");
         writePreference("plan-premises-confirm", "never-ask");
-        const out = hookOutput(PREFERENCE_HOOK, {
+        const output = hookOutput(PREFERENCE_HOOK, {
             tool_name: "mcp__conductor__AskUserQuestion",
             cwd: repo,
-            tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]},
+            tool_input: {
+                questions: [question(
+                    "plan-premises-confirm",
+                    ["Accept (recommended)", "Revise"],
+                )],
+            },
         }) as {hookSpecificOutput?: {permissionDecision?: string}};
-        expect(out.hookSpecificOutput?.permissionDecision, "MCP 变体被误当成非 AUQ 放过了").not.toBe("defer");
+        expect(
+            output.hookSpecificOutput?.permissionDecision,
+            "MCP AskUserQuestion was treated as a non-question tool",
+        ).not.toBe("defer");
     });
 });

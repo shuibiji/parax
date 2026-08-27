@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Design Consultation 的批准产物和写入边界
+ */
 // Tier: periodic · Cost: paid · Method: real-agent approved consultation artifact publication.
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, writeFileSync} from "node:fs";
@@ -62,6 +65,13 @@ const APPROVED_DESIGN = [
     "",
 ].join("\n");
 
+/**
+ * 调用隔离运行时的设计命令
+ * @param root 隔离运行时根目录
+ * @param args 设计命令参数
+ * @param env 命令环境变量
+ * @returns 解析后的命令输出
+ */
 function cli(root: string, args: string[], env: Record<string, string>) {
     const result = Bun.spawnSync(["bun", join(root, "bin/parax-design.ts"), ...args], {
         cwd: root,
@@ -73,6 +83,13 @@ function cli(root: string, args: string[], env: Record<string, string>) {
     return JSON.parse(result.stdout.toString()) as Record<string, unknown>;
 }
 
+/**
+ * 创建并批准一轮咨询设计
+ * @param root 隔离运行时根目录
+ * @param runId 设计运行编号
+ * @param direction 已批准方向
+ * @returns 设计运行目录
+ */
 function approvedRun(root: string, runId: string, direction: string): string {
     const created = cli(root, ["run", "create"], {
         DESIGN_SCREEN: "Dashboard",
@@ -106,6 +123,12 @@ function approvedRun(root: string, runId: string, direction: string): string {
     return runDir;
 }
 
+/**
+ * 创建 Design Consultation 测试夹具
+ * @param prefix 临时目录前缀
+ * @param files 额外夹具文件
+ * @returns Skill 测试夹具
+ */
 function consultationFixture(prefix: string, files: Record<string, string> = {}) {
     return setupSkillFixture({
         repoRoot: ROOT,
@@ -121,6 +144,13 @@ function consultationFixture(prefix: string, files: Record<string, string> = {})
     });
 }
 
+/**
+ * 执行一轮 Design Consultation 并校验必读文件
+ * @param fx Skill 测试夹具
+ * @param name 测试名称
+ * @param prompt 场景提示
+ * @returns Skill 运行结果
+ */
 async function executeConsultation(
     fx: ReturnType<typeof consultationFixture>,
     name: string,

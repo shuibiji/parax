@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 QA 命令、HTTP、浏览器和视觉执行边界
+ */
 // Tier: gate · Cost: free · Method: real command/HTTP execution plus injected Browser and visual process boundaries.
 import {afterEach, describe, expect, test} from "bun:test";
 import {createHash} from "node:crypto";
@@ -30,6 +33,12 @@ const PNG = Buffer.from(
 );
 
 const roots: string[] = [];
+
+/**
+ * 创建隔离的 QA 执行夹具
+ * @param withPlan 是否包含计划和 CASE 证据
+ * @returns 仓库根目录和 QA 运行目录
+ */
 function fixture(withPlan = false): {root: string; runDir: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-qa-execution-"));
     roots.push(root);
@@ -45,7 +54,9 @@ function fixture(withPlan = false): {root: string; runDir: string} {
     const planPath = join(repo, "plan.md");
     const caseBody = "### S1: Dashboard ready\nGiven the dashboard is open\nWhen data loads\nThen the summary is visible\n";
     const design = {designReviewRunId: "design-review-1", approvedMockups: [{runId: "approved-dashboard"}]};
-    if (withPlan) writeFileSync(planPath, `# Plan\n\n## PARAX CASE REPORT\n\n${caseBody}`);
+    if (withPlan) {
+        writeFileSync(planPath, `# Plan\n\n## PARAX CASE REPORT\n\n${caseBody}`);
+    }
     const created = createQaRun({
         stateRoot: join(root, "state"),
         slug: "owner-repo",
@@ -72,13 +83,19 @@ function fixture(withPlan = false): {root: string; runDir: string} {
     return {root: repo, runDir: created.runDir};
 }
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("QA typed execution", () => {
     test("rejects malformed or unasserted specs before starting an executor", async () => {
         const fx = fixture();
         let starts = 0;
+        /**
+         * 记录是否启动了命令执行器
+         * @returns 可断言的成功进程结果
+         */
         const runProcess = async (): Promise<QaProcessResult> => {
             starts += 1;
             return {started: true, exitCode: 0, stdout: "", stderr: "", timedOut: false, error: null};
@@ -187,6 +204,11 @@ describe("QA typed execution", () => {
         const fx = fixture();
         const server = Bun.serve({
             port: 0,
+            /**
+             * 返回请求方法和固定响应头
+             * @param request HTTP 请求
+             * @returns 测试响应
+             */
             fetch(request) {
                 return Response.json({method: request.method, ok: true}, {
                     headers: {"x-contract": "ready"},
@@ -247,6 +269,11 @@ describe("QA typed execution", () => {
     test("does not start Browser or visual execution for a backend-only selection", async () => {
         const fx = fixture();
         const calls: string[][] = [];
+        /**
+         * 收集后端选择实际启动的命令
+         * @param argv 命令参数
+         * @returns 固定成功结果
+         */
         const runProcess = async (argv: string[]): Promise<QaProcessResult> => {
             calls.push(argv);
             return {started: true, exitCode: 0, stdout: "ok", stderr: "", timedOut: false, error: null};
@@ -278,6 +305,12 @@ describe("QA typed execution", () => {
         writeFileSync(target, PNG);
         mkdirSync(join(visualDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG);
+        /**
+         * 模拟浏览器和视觉比较命令生命周期
+         * @param argv 命令参数
+         * @param options 命令环境
+         * @returns 对应阶段的进程结果
+         */
         const runProcess = async (
             argv: string[],
             options: {env: Record<string, string>},

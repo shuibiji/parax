@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证项目级计划候选的选择规则
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, rmSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -6,12 +9,22 @@ import {locate, selectPlan} from "../bin/parax-plan-locate.ts";
 
 const dirs: string[] = [];
 
+/**
+ * 创建隔离的计划目录
+ * @returns 临时目录路径
+ */
 function fixture(): string {
     const dir = mkdtempSync(join(tmpdir(), "parax-plan-selection-"));
     dirs.push(dir);
     return dir;
 }
 
+/**
+ * 写入一份最小计划文件
+ * @param dir 计划目录
+ * @param name 计划文件名
+ * @returns 计划文件路径
+ */
 function plan(dir: string, name: string): string {
     const path = join(dir, name);
     writeFileSync(path, "# Plan\n");
@@ -19,7 +32,9 @@ function plan(dir: string, name: string): string {
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const dir of dirs.splice(0)) {
+        rmSync(dir, {recursive: true, force: true});
+    }
 });
 
 describe("project-level plan fallback selection", () => {

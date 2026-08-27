@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证所有生产 Skill 的 TODO 访问分类和接线
+ */
 // Tier: gate · Cost: free · Method: completeness registry and mutation guard.
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
@@ -11,6 +14,10 @@ import {
 
 const ROOT = join(import.meta.dir, "..");
 
+/**
+ * 列出带模板的生产 Skill
+ * @returns 排序后的 Skill 名称
+ */
 function skills(): string[] {
     return readdirSync(join(ROOT, "skills"), {withFileTypes: true})
         .filter((entry) => entry.isDirectory())
@@ -19,9 +26,19 @@ function skills(): string[] {
         .sort();
 }
 
+/**
+ * 读取指定 Skill 的全部模板正文
+ * @param skill Skill 名称
+ * @returns 合并后的模板正文
+ */
 function templates(skill: string): string {
     const root = join(ROOT, "skills", skill);
     const paths: string[] = [];
+
+    /**
+     * 递归收集模板文件
+     * @param dir 当前目录
+     */
     const walk = (dir: string): void => {
         for (const entry of readdirSync(dir)) {
             const path = join(dir, entry);

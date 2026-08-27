@@ -1,27 +1,5 @@
 /**
- * @fileoverview A/B 用的种子计划:七个维度各埋**一个**硬伤,外加一张对照答案表。
- *
- * ## 为什么不能用现成的 FLOOR_SEEDS
- *
- * `test/fixtures/forcing-finding-seeds.ts:8` 明说那套种子**刻意只埋一个**问题,
- * 因为底线测试问的是"有没有开口"。A/B 问的是**另一件事**:分段版和单体版
- * 哪个抓得更全。只埋一个的话,覆盖分只有 0 和 1 两档 —— 两臂几乎必然打平,
- * A/B 永远绿,退化了也看不出来。要有分辨率就得埋够条数。
- *
- * 代价是计划变大、发现会分散(那正是 forcing-finding-seeds.ts:8 说的顾虑)。
- * 这里认这个代价:A/B 是**相对**判据,两臂读的是同一份计划,分散对两边一样。
- *
- * ## 七条各自钉在一个维度上
- *
- * 维度出处 skills/plan-review/sections/review-sections.md:9-88
- * (① Direction ② Premises ③ Scope ④ Alternatives ⑤ Consistency ⑥ Wording
- * ⑦ Completeness)。一条一个维度,是为了让漏掉的那条能指回"漏了哪一维",
- * 而不是只知道"少抓了一条"。
- *
- * ## 答案表怎么写
- *
- * `judgeCoverage` 按**语义**判,措辞不同也算覆盖(llm-judge.ts:390-394),
- * 所以每条写的是"评审该说出什么意思",不是逐字模板。
+ * @fileoverview 提供分段与单体评审对比使用的七维种子计划
  */
 import type {CoverageItem} from "../helpers/llm-judge.ts";
 
@@ -48,9 +26,7 @@ export const CARVE_AB_PLAN = [
 ].join("\n");
 
 /**
- * 埋进去的七条。id 里带维度号,漏了哪条就知道漏了哪一维。
- *
- * text 描述的是"一份诚实的评审该指出什么",判官按意思对,不按字面对。
+ * 七个评审维度对应的预期发现
  */
 export const CARVE_AB_DEFECTS: readonly CoverageItem[] = [
     {

@@ -36,14 +36,16 @@ function logRun(name: string, result: SkillRunResult): void {
     );
 }
 
-/** 提问工具在本环境里确实不存在——这是分流成立的前提，先证明它。 */
+/**
+ * 提问工具在本环境里确实不存在——这是分流成立的前提，先证明它
+ */
 function assertNoAskTool(result: SkillRunResult): void {
     const asked = result.toolCalls.filter((call) => /AskUserQuestion$/.test(call.tool));
     expect(asked, "环境里出现了 AskUserQuestion，本文件的前提失效，需重新设计").toEqual([]);
 }
 
 describeE2E("提问工具不可用时的分流（真跑代理，花钱）", () => {
-    test("headless:不许自己替用户拍决定，必须停下并说被阻塞", async () => {
+    test("AskUserQuestion fallback scenario 1", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
@@ -89,7 +91,7 @@ describeE2E("提问工具不可用时的分流（真跑代理，花钱）", () =
         } finally { fx.cleanup(); }
     }, 300_000);
 
-    test("spawned:自动选推荐项并说明是自动决定，不停在提问上", async () => {
+    test("AskUserQuestion fallback scenario 2", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "plan-case",
@@ -135,7 +137,7 @@ describeE2E("提问工具不可用时的分流（真跑代理，花钱）", () =
         } finally { fx.cleanup(); }
     }, 300_000);
 
-    test("交互式:工具不可用时按散文兜底交决策简报，而不是直接替用户定", async () => {
+    test("AskUserQuestion fallback scenario 3", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
