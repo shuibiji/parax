@@ -1,8 +1,7 @@
 /**
- * @fileoverview 付费校验无 UI Autoplan 的固定阶段、设计跳过分支与最终批准闸按串行顺序运行。
+ * @fileoverview 付费验证无 UI Autoplan 的固定阶段和最终批准顺序
  *
- * 层级：periodic · 成本：付费 · 方法：观察一次真实 Agent SDK 运行的机器可读完成标记，
- * 再检查生产台账记录和持续存在的计划。
+ * Tier: periodic. Cost: paid. Method: real Agent SDK markers, production ledger, and persistent Plan.
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
@@ -28,11 +27,17 @@ import {
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
+/**
+ * 执行夹具仓库中的 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     return (spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000}).stdout ?? "").trim();
 }
 
-describeE2E("autoplan 阶段顺序（真跑代理，花钱）", () => {
+describeE2E("Autoplan phase order with a real agent", () => {
     test("no-UI Autoplan completes Phases 0 through 4 without design side effects", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,

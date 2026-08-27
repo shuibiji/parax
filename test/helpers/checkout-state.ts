@@ -1,8 +1,14 @@
+/**
+ * @fileoverview 采集不保存文件正文的 Git 工作区快照
+ */
 import {createHash} from "node:crypto";
 import {lstatSync, readFileSync, readlinkSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
+/**
+ * 单个工作区路径的内容指纹
+ */
 export interface CheckoutFileFingerprint {
     path: string;
     kind: "file" | "symlink" | "other" | "missing";
@@ -12,6 +18,9 @@ export interface CheckoutFileFingerprint {
     target?: string;
 }
 
+/**
+ * Git 引用、索引和文件指纹快照
+ */
 export interface CheckoutStateSnapshot {
     head: string;
     symbolicHead: string;
@@ -26,10 +35,22 @@ export interface CheckoutStateSnapshot {
     untracked: CheckoutFileFingerprint[];
 }
 
+/**
+ * 计算输入内容的 SHA-256
+ * @param value 文本或字节内容
+ * @returns 十六进制摘要
+ */
 function sha256(value: string | Buffer): string {
     return createHash("sha256").update(value).digest("hex");
 }
 
+/**
+ * 执行 Git 命令并返回标准输出
+ * @param root 仓库根目录
+ * @param args Git 参数
+ * @param allowExitOne 是否接受退出码一
+ * @returns 标准输出字节
+ */
 function git(root: string, args: readonly string[], allowExitOne = false): Buffer {
     const result = spawnSync("git", args, {
         cwd: root,
@@ -45,6 +66,12 @@ function git(root: string, args: readonly string[], allowExitOne = false): Buffe
     return Buffer.from(result.stdout ?? "");
 }
 
+/**
+ * 读取并排序 Git 返回的零分隔路径
+ * @param root 仓库根目录
+ * @param args Git 参数
+ * @returns 排序后的路径
+ */
 function listedPaths(root: string, args: readonly string[]): string[] {
     return git(root, args).toString("utf8")
         .split("\0")
@@ -52,6 +79,12 @@ function listedPaths(root: string, args: readonly string[]): string[] {
         .sort();
 }
 
+/**
+ * 采集单个路径的类型和内容指纹
+ * @param root 仓库根目录
+ * @param path 仓库内路径
+ * @returns 路径指纹
+ */
 function fingerprint(root: string, path: string): CheckoutFileFingerprint {
     const absolute = join(root, path);
     try {
@@ -72,14 +105,19 @@ function fingerprint(root: string, path: string): CheckoutFileFingerprint {
         return {path, kind: "other", mode};
     } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
-        if (code === "ENOENT") return {path, kind: "missing"};
+        if (code === "ENOENT") {
+            return {path, kind: "missing"};
+        }
         throw error;
     }
 }
 
 /**
- * Capture refs, index state, and exact tracked/non-ignored-untracked bytes without storing contents.
- * Git-ignored files are intentionally outside the checkout comparison.
+ * 采集引用、索引和文件字节的完整工作区快照
+ *
+ * Git 忽略文件不属于工作区对比范围
+ * @param root 仓库根目录
+ * @returns 工作区快照
  */
 export function checkoutStateSnapshot(root: string): CheckoutStateSnapshot {
     const trackedPaths = listedPaths(root, ["ls-files", "-z"]);

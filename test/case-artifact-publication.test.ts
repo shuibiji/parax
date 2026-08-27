@@ -1,7 +1,7 @@
 /**
- * @fileoverview 对一个持续存在的计划执行 plan-case 发布命令。
+ * @fileoverview 验证持续计划中的 CASE 发布命令
  *
- * 层级：gate · 成本：免费 · 方法：从生成散文中提取 Bash，并在隔离 HOME 中运行。
+ * Tier: gate. Cost: free. Method: extracted production Bash in an isolated HOME.
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -22,6 +22,11 @@ const VALID_CASE = [
     "",
 ].join("\n");
 
+/**
+ * 提取唯一的 CASE 发布命令块
+ * @param text Skill 产物正文
+ * @returns CASE 发布命令
+ */
 function publicationBlock(text: string): string {
     const blocks = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
     const found = blocks.filter((block) => block.includes("parax-plan-artifact.ts case-replace"));
@@ -29,6 +34,10 @@ function publicationBlock(text: string): string {
     return found[0]!;
 }
 
+/**
+ * 创建隔离的计划和 CASE 暂存文件
+ * @returns 发布命令夹具
+ */
 function fixture(): {root: string; home: string; plan: string; body: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-case-publication-"));
     dirs.push(root);
@@ -51,6 +60,12 @@ function fixture(): {root: string; home: string; plan: string; body: string} {
     return {root, home, plan, body};
 }
 
+/**
+ * 在隔离目录中执行 CASE 发布命令
+ * @param fx 发布命令夹具
+ * @param block Bash 命令块
+ * @returns 子进程结果
+ */
 function run(fx: ReturnType<typeof fixture>, block: string) {
     return spawnSync("bash", ["-u", "-o", "pipefail", "-c", block], {
         cwd: fx.root,
@@ -67,7 +82,9 @@ function run(fx: ReturnType<typeof fixture>, block: string) {
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const dir of dirs.splice(0)) {
+        rmSync(dir, {recursive: true, force: true});
+    }
 });
 
 describe("embedded CASE publication", () => {

@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证当前会话路由上的 LLM 判官请求和失败策略
+ */
 import {describe, expect, test} from "bun:test";
 
 import {
@@ -8,10 +11,20 @@ import {
     type CurrentJudgeTransport,
 } from "./helpers/current-route-judge.ts";
 
+/**
+ * 构造判官传输层的文本响应
+ * @param text 响应正文
+ * @returns 最小响应对象
+ */
 function response(text: string): {content: Array<{type: "text"; text: string}>; model: string} {
     return {content: [{type: "text", text}], model: "route-response"};
 }
 
+/**
+ * 构造当前会话判官路由环境
+ * @param model 评测模型名称
+ * @returns 路由环境变量
+ */
 function routeEnv(model = "route-model"): Record<string, string> {
     return {
         PARAX_EVALS_MODEL: model,
@@ -110,7 +123,9 @@ describe("current-route LLM judge", () => {
         let calls = 0;
         const transport: CurrentJudgeTransport = async () => {
             calls++;
-            if (calls === 1) throw Object.assign(new Error("rate limited"), {status: 429});
+            if (calls === 1) {
+                throw Object.assign(new Error("rate limited"), {status: 429});
+            }
             return response("{\"passed\":true}");
         };
 

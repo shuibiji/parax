@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: approved run artifacts, real profile bytes, decay, and concurrent subprocesses.
+/**
+ * @fileoverview 验证设计偏好证据的记录、衰减和并发更新
+ *
+ * Tier: gate. Cost: free. Method: approved artifacts, profile bytes, decay, and concurrent processes.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -17,18 +21,28 @@ import {
     type DesignTasteEvidence,
 } from "../lib/design-taste.ts";
 
+// 最小有效 PNG 和临时目录登记
 const TINY_PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
     "base64",
 );
 const roots: string[] = [];
 
+/**
+ * 创建设计偏好测试目录
+ * @returns 状态根和项目标识
+ */
 function fixture(): {root: string; stateRoot: string; slug: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-design-taste-"));
     roots.push(root);
     return {root, stateRoot: join(root, "state"), slug: "owner-repo"};
 }
 
+/**
+ * 构造一组完整的设计偏好证据
+ * @param value 默认批准字体
+ * @returns 四个维度的偏好证据
+ */
 function evidence(value = "Geist"): DesignTasteEvidence {
     return {
         fonts: {approved: [value], rejected: []},
@@ -38,6 +52,11 @@ function evidence(value = "Geist"): DesignTasteEvidence {
     };
 }
 
+/**
+ * 创建并批准一条设计运行
+ * @param options 运行身份和时间
+ * @returns 运行目录
+ */
 function approvedRun(options: {
     stateRoot: string;
     slug: string;
@@ -81,6 +100,11 @@ function approvedRun(options: {
     return created.runDir;
 }
 
+/**
+ * 记录一条已批准运行的偏好证据
+ * @param options 运行身份、证据和记录时间
+ * @returns 偏好记录结果
+ */
 function record(options: {
     stateRoot: string;
     slug: string;
@@ -100,7 +124,9 @@ function record(options: {
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("design taste profile", () => {

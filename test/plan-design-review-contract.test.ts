@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: static product contract plus isolated CLI execution.
+/**
+ * @fileoverview 验证 Plan Design Review 的静态产物和台账接线
+ *
+ * Tier: gate. Cost: free. Method: static product contracts and isolated CLI execution.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -16,6 +20,7 @@ import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review
 import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
 import {genTasksSectionEmit} from "../scripts/resolvers/gen-tasks-section.ts";
 
+// Plan Design Review 生产模板与临时目录登记
 const ROOT = join(import.meta.dir, "..");
 const TEMPLATE = join(ROOT, "skills", "plan-design-review", "SKILL.md.tmpl");
 const SECTION_TEMPLATE = join(
@@ -27,10 +32,20 @@ const SECTION_TEMPLATE = join(
 );
 const temporaryRoots: string[] = [];
 
+/**
+ * 读取存在的产物文件
+ * @param path 产物路径
+ * @returns 文件正文或空字符串
+ */
 function readIfPresent(path: string): string {
     return existsSync(path) ? readFileSync(path, "utf8") : "";
 }
 
+/**
+ * 折叠产物正文中的空白
+ * @param text 原始正文
+ * @returns 折叠后的正文
+ */
 function flat(text: string): string {
     return text.replace(/\s+/g, " ");
 }
@@ -168,6 +183,7 @@ describe("initial design review artifact wiring", () => {
             HOME: home,
             PARAX_STATE_ROOT: join(home, ".parax"),
         };
+        // 执行夹具仓库的 Git 命令
         const git = (...args: string[]) => spawnSync("git", args, {
             cwd: repo,
             env,
@@ -186,6 +202,7 @@ describe("initial design review artifact wiring", () => {
         expect(git("add", "README.md").status).toBe(0);
         expect(git("commit", "-m", "fixture").status).toBe(0);
 
+        // 调用评审台账写入命令
         const run = (plan: string) => spawnSync(
             "bun",
             [join(ROOT, "bin", "parax-review-log.ts"), "write"],

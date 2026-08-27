@@ -1,4 +1,8 @@
-// Tier: periodic · Cost: paid · Method: real generated QA Skills, production CLIs, exact artifacts, and checkout effects.
+/**
+ * @fileoverview 付费验证生成后的 QA Skills、生产命令和工作区副作用
+ *
+ * Tier: periodic. Cost: paid. Method: real generated Skills, production CLIs, and exact artifacts.
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -32,6 +36,9 @@ When it receives 2 and 3
 Then it returns 5
 `;
 
+/**
+ * 一次 QA Skill 执行的夹具和证据
+ */
 type Execution = {
     fx: ReturnType<typeof setupSkillFixture>;
     stateRoot: string;
@@ -40,6 +47,11 @@ type Execution = {
     result: SkillRunResult;
 };
 
+/**
+ * 在隔离夹具中执行指定 QA Skill
+ * @param options Skill、夹具和提示词配置
+ * @returns 执行结果及工作区基线
+ */
 async function execute(options: {
     skill: "qa" | "qa-only";
     fixtures?: Record<string, string>;
@@ -82,8 +94,15 @@ async function execute(options: {
     return {fx, stateRoot, home, before, result};
 }
 
+/**
+ * 读取指定状态根中的已完成 QA 运行
+ * @param stateRoot QA 状态根目录
+ * @returns 已完成运行及其路径
+ */
 function finalizedRuns(stateRoot: string): Array<{path: string; run: Record<string, unknown>}> {
-    if (!existsSync(stateRoot)) return [];
+    if (!existsSync(stateRoot)) {
+        return [];
+    }
     return [...new Bun.Glob("projects/*/qa-runs/*/run.json").scanSync({cwd: stateRoot})]
         .map((name) => {
             const path = join(stateRoot, name);
@@ -92,6 +111,11 @@ function finalizedRuns(stateRoot: string): Array<{path: string; run: Record<stri
         .filter((item) => item.run.state === "finalized");
 }
 
+/**
+ * 提取一次 Skill 运行中的 Bash 命令
+ * @param result Skill 运行结果
+ * @returns Bash 命令列表
+ */
 function bashCommands(result: SkillRunResult): string[] {
     return result.toolCalls.filter((call) => call.tool === "Bash")
         .map((call) => call.input["command"])
