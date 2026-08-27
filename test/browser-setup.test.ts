@@ -1,4 +1,3 @@
-// 层级 gate，成本 free，方法为注入启动探针和安装顺序
 /**
  * @fileoverview 验证浏览器能力探测和 Chromium 安装流程
  */
@@ -23,25 +22,45 @@ describe("Browser setup prerequisite", () => {
         expect(resolveBrowserExecutablePath({
             env: {PARAX_BROWSER_EXECUTABLE_PATH: " /custom/chrome "},
             managedExecutablePath: "/managed/chrome",
+            /**
+             * 判断测试路径是否存在
+             * @returns 测试指定的存在状态
+             */
             executableExists: () => true,
             which,
         })).toBe("/custom/chrome");
         expect(resolveBrowserExecutablePath({
             env: {},
             managedExecutablePath: "/managed/chrome",
+            /**
+             * 判断测试路径是否存在
+             * @returns 测试指定的存在状态
+             */
             executableExists: () => true,
             which,
         })).toBe("/managed/chrome");
         expect(resolveBrowserExecutablePath({
             env: {},
             managedExecutablePath: "/missing/managed/chrome",
+            /**
+             * 判断测试路径是否存在
+             * @returns 测试指定的存在状态
+             */
             executableExists: () => false,
             which,
         })).toBe("/usr/bin/google-chrome");
         expect(resolveBrowserExecutablePath({
             env: {},
             managedExecutablePath: "/missing/managed/chrome",
+            /**
+             * 判断测试路径是否存在
+             * @returns 测试指定的存在状态
+             */
             executableExists: () => false,
+            /**
+             * 返回空的系统浏览器路径
+             * @returns 空值
+             */
             which: () => null,
         })).toBeUndefined();
     });
@@ -49,7 +68,15 @@ describe("Browser setup prerequisite", () => {
     test("keeps an already launchable Chromium without installing", () => {
         const calls: string[] = [];
         expect(ensureBrowserChromium({
+            /**
+             * 记录并返回成功的浏览器探测
+             * @returns 探测结果
+             */
             probe: () => {calls.push("probe"); return true;},
+            /**
+             * 记录安装调用
+             * @returns 安装结果
+             */
             install: () => {calls.push("install"); return true;},
         })).toEqual({installed: false});
         expect(calls).toEqual(["probe"]);
@@ -59,21 +86,59 @@ describe("Browser setup prerequisite", () => {
         const calls: string[] = [];
         let probes = 0;
         expect(ensureBrowserChromium({
+            /**
+             * 记录探测并让第二次探测成功
+             * @returns 当前探测结果
+             */
             probe: () => {calls.push("probe"); probes += 1; return probes === 2;},
+            /**
+             * 记录成功的安装调用
+             * @returns 安装结果
+             */
             install: () => {calls.push("install"); return true;},
         })).toEqual({installed: true});
         expect(calls).toEqual(["probe", "install", "probe"]);
 
-        expect(() => ensureBrowserChromium({probe: () => false, install: () => true}))
+        expect(() => ensureBrowserChromium({
+            /**
+             * 返回失败的浏览器探测
+             * @returns 探测结果
+             */
+            probe: () => false,
+            /**
+             * 返回成功的安装结果
+             * @returns 安装结果
+             */
+            install: () => true
+        }))
             .toThrow(/could not be launched/i);
         expect(() => ensureBrowserChromium({
+            /**
+             * 返回带错误详情的浏览器探测
+             * @returns 探测结果
+             */
             probe: () => ({
                 ok: false,
                 error: "error while loading shared libraries: libnss3.so",
             }),
+            /**
+             * 返回成功的安装结果
+             * @returns 安装结果
+             */
             install: () => true,
         })).toThrow(/libnss3\.so/);
-        expect(() => ensureBrowserChromium({probe: () => false, install: () => false}))
+        expect(() => ensureBrowserChromium({
+            /**
+             * 返回失败的浏览器探测
+             * @returns 探测结果
+             */
+            probe: () => false,
+            /**
+             * 返回失败的安装结果
+             * @returns 安装结果
+             */
+            install: () => false
+        }))
             .toThrow(/install/i);
     });
 

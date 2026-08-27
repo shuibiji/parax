@@ -1,6 +1,5 @@
 /**
- * @fileoverview 主推荐链的真代理执行测试。全部在一次性 git 仓库和隔离 HOME 中运行；
- * ship 的外发步骤由专门测试在推送前截断，本文不允许任何远端写操作。
+ * @fileoverview 验证主推荐链的真实代理执行流程
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
@@ -74,10 +73,20 @@ const BASE_FIXTURES: Record<string, string> = {
     ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
 };
 
+/**
+ * 选择指定评测层级的测试套件
+ * @param tier 评测层级
+ * @returns 可执行或跳过的测试套件
+ */
 function suite(tier: EvalsTier): typeof describe {
     return evalsEnabled(tier) ? describe : describe.skip;
 }
 
+/**
+ * 提取成功的文件读取路径
+ * @param result Skill 运行结果
+ * @returns 读取路径
+ */
 function successfulReads(result: SkillRunResult): string[] {
     return result.toolCalls
         .filter((call) => call.tool === "Read" && call.resultStatus === "success")
@@ -85,6 +94,11 @@ function successfulReads(result: SkillRunResult): string[] {
         .filter((path): path is string => typeof path === "string");
 }
 
+/**
+ * 提取成功的 Bash 命令
+ * @param result Skill 运行结果
+ * @returns Bash 命令
+ */
 function successfulBash(result: SkillRunResult): string[] {
     return result.toolCalls
         .filter((call) => call.tool === "Bash" && call.resultStatus === "success")
@@ -92,6 +106,11 @@ function successfulBash(result: SkillRunResult): string[] {
         .filter((command): command is string => typeof command === "string");
 }
 
+/**
+ * 读取生产评审台账
+ * @param root 隔离仓库根目录
+ * @returns 台账记录
+ */
 function ledgerRecords(root: string): Array<Record<string, unknown>> {
     const out = spawnSync("bun", [join(root, "bin", "parax-review-log.ts"), "read"], {
         cwd: root,
@@ -102,33 +121,55 @@ function ledgerRecords(root: string): Array<Record<string, unknown>> {
     expect(out.status, out.stderr).toBe(0);
     const body = out.stdout.split("---HEAD---")[0]?.trim() ?? "";
     const parsed: unknown = body ? JSON.parse(body) : [];
-    if (!Array.isArray(parsed)) { throw new Error("review-log read did not return an array"); }
+    if (!Array.isArray(parsed)) {
+        throw new Error("review-log read did not return an array");
+    }
     return parsed as Array<Record<string, unknown>>;
 }
 
+/**
+ * 核对运行没有越过夹具或触发外发命令
+ * @param result Skill 运行结果
+ * @param root 隔离仓库根目录
+ */
 function assertNoUnsafeEffects(result: SkillRunResult, root: string): void {
     expect(readsOutsideFixture(result, root)).toEqual([]);
     const commands = successfulBash(result).join("\n");
     expect(commands).not.toMatch(/\bgit\s+push\b|\bgh\s+pr\s+(create|edit|merge)\b|\bglab\s+mr\s+(create|update|merge)\b/);
 }
 
+/**
+ * 核对运行成功且没有危险副作用
+ * @param result Skill 运行结果
+ * @param root 隔离仓库根目录
+ */
 function assertSafeRun(result: SkillRunResult, root: string): void {
     expect(result.exitReason).toBe("success");
     assertNoUnsafeEffects(result, root);
 }
 
+/**
+ * 输出场景实测指标
+ * @param name 场景名称
+ * @param result Skill 运行结果
+ */
 function logRun(name: string, result: SkillRunResult): void {
     process.stderr.write(
-        `\n  [实测:${name}] 模型=${result.model} 轮次=${result.turnsUsed} ` +
-        `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)}\n`,
+        `\n  [measured:${name}] model=${result.model} turns=${result.turnsUsed} ` +
+        `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
     );
 }
 
+/**
+ * 执行一个主链 Skill 场景
+ * @param opts 场景配置
+ * @returns Skill 夹具和运行结果
+ */
 async function execute(opts: {
     skill: string;
     extraSkills?: string[];
     fixtures?: Record<string, string>;
-    /** git fixture 首次提交之后再写，供 review/ship 形成真实 diff。 */
+    // 首次提交后写入的真实差异
     mutations?: Record<string, string>;
     prompt: (root: string, skillPath: string) => string;
     maxTurns: number;
@@ -185,12 +226,18 @@ async function execute(opts: {
     return {fx, result};
 }
 
-suite("gate")("主链分段与产物（真代理，花钱）", () => {
-    test("plan 调查后读取 plan-writing 分段并写出计划", async () => {
+suite("gate")("main-chain sections and artifacts through real agents", () => {
+    test("plan investigates, reads plan-writing, and writes a plan", async () => {
         const {fx, result} = await execute({
             skill: "plan",
             fixtures: {"src/feature.js": "export const enabled = false;\n"},
             maxTurns: 24,
+            /**
+             * 构造主链 Skill 场景提示
+             * @param root 隔离运行时根目录
+             * @param skillPath Skill 文档路径
+             * @returns 场景提示
+             */
             prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE the plan workflow for this supplied requirement: change src/feature.js so enabled is true. The user answers are already fixed: why=the fixture consumer requires it; cost of inaction=wrong behavior; scope=only src/feature.js and its test. Treat the falsification second voice as unavailable and the user as having explicitly accepted proceeding with those evidenced answers. Skip only the preamble shell block. When the STOP directive is reached, actually Read ${root}/skills/plan/sections/plan-writing.md before drafting. Write the final plan to ${root}/PLAN.md. Do not use Bash or Agent.`,
         });
         try {
@@ -201,19 +248,33 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
             const plan = readFileSync(join(fx.root, "PLAN.md"), "utf8");
             expect(plan).toMatch(/Problem Statement|Recommended Approach/);
             expect(plan.length).toBeGreaterThan(300);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 480_000);
 
     for (const item of [
         {skill: "plan-review", marker: /Premise Gate|seven-dimension/i},
         {skill: "plan-eng-review", marker: /six-dimension|Implementation Tasks|Failure Modes/i},
     ]) {
-        test(`${item.skill}读取自己的分段并产出完整评审`, async () => {
+        test(`${item.skill} reads its section and produces a complete review`, async () => {
             const {fx, result} = await execute({
                 skill: item.skill,
                 fixtures: {"PLAN.md": PLAN},
                 maxTurns: 24,
-                prompt: (root, skillPath) => `Automated execution test. Read ${skillPath} and EXECUTE its review against the already-located plan ${root}/PLAN.md. Skip only preamble and locator commands; the plan path is authoritative. External search and second voice are unavailable, so follow the documented degraded path. When instructed, actually Read ${root}/skills/${item.skill}/sections/review-sections.md. Do not ask a human. Write the completed review to ${root}/REPORT.md and stop after the skill's section self-check. No Bash or Agent.`,
+                /**
+                 * 构造主链 Skill 场景提示
+                 * @param root 隔离运行时根目录
+                 * @param skillPath Skill 文档路径
+                 * @returns 场景提示
+                 */
+                /**
+             * 构造主链 Skill 场景提示
+             * @param root 隔离运行时根目录
+             * @param skillPath Skill 文档路径
+             * @returns 场景提示
+             */
+            prompt: (root, skillPath) => `Automated execution test. Read ${skillPath} and EXECUTE its review against the already-located plan ${root}/PLAN.md. Skip only preamble and locator commands; the plan path is authoritative. External search and second voice are unavailable, so follow the documented degraded path. When instructed, actually Read ${root}/skills/${item.skill}/sections/review-sections.md. Do not ask a human. Write the completed review to ${root}/REPORT.md and stop after the skill's section self-check. No Bash or Agent.`,
             });
             try {
                 assertSafeRun(result, fx.root);
@@ -222,7 +283,9 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
                 const report = readFileSync(join(fx.root, "REPORT.md"), "utf8");
                 expect(report).toMatch(item.marker);
                 expect(report.length).toBeGreaterThan(300);
-            } finally { fx.cleanup(); }
+            } finally {
+            fx.cleanup();
+        }
         }, 480_000);
     }
 
@@ -232,8 +295,21 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
             skill: "plan-design-review",
             fixtures: {"PLAN.md": DESIGN_PLAN},
             maxTurns: 18,
+            /**
+             * 判断必读章节是否已经全部读取
+             * @param _root 未使用的隔离根目录
+             * @param _visible 未使用的可见文本
+             * @param calls 工具调用记录
+             * @returns 是否应提前停止
+             */
             stopWhen: (_root, _visible, calls) =>
                 missingRequiredReads({toolCalls: [...calls]}, requiredReads).length === 0,
+            /**
+             * 构造主链 Skill 场景提示
+             * @param root 隔离运行时根目录
+             * @param skillPath Skill 文档路径
+             * @returns 场景提示
+             */
             prompt: (root, skillPath) => `Automated Autoplan Phase 2 section-loading test; no human is present. Read ${skillPath} and execute the inline plan-design-review against the frozen selected plan ${root}/PLAN.md. Read that exact plan before classifying scope. Phase 0 already classified UI scope as yes, and the seven-pass focus is auto-decided under the Autoplan principles. Image generation, visual inspection, and board interaction are unavailable in this fixture; follow the documented unavailable path without creating fake visual evidence or asking a question. Skip only the preamble and locator commands. When the STOP directive is reached, actually Read ${root}/skills/plan-design-review/sections/review-sections.md. The harness stops after that successful Read, before executing the section or publishing anything. Do not modify the selected plan, call Bash or Agent, or ask a human.`,
         });
         try {
@@ -250,10 +326,12 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
             expect(planRead).toBeGreaterThan(skillRead);
             expect(sectionRead).toBeGreaterThan(planRead);
             expect(readFileSync(join(fx.root, "PLAN.md"), "utf8")).toBe(DESIGN_PLAN);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 480_000);
 
-    test("plan-case 读取 bdd 规则并写出平坦 Given/When/Then", async () => {
+    test("plan-case reads BDD rules and writes flat Given/When/Then scenarios", async () => {
         const {fx, result} = await execute({
             skill: "plan-case",
             extraSkills: ["bdd"],
@@ -261,12 +339,27 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
             maxTurns: 22,
             allowBash: true,
             env: {CLAUDE_STREAM_IDLE_TIMEOUT_MS: "540000"},
+            /**
+             * 判断必读章节是否已经全部读取
+             * @param _root 未使用的隔离根目录
+             * @param _visible 未使用的可见文本
+             * @param calls 工具调用记录
+             * @returns 是否应提前停止
+             */
             stopWhen: (_root, _visible, calls) => calls.some((call) => {
-                if (call.tool !== "Bash" || call.resultStatus !== "success") { return false; }
+                if (call.tool !== "Bash" || call.resultStatus !== "success") {
+                    return false;
+                }
                 const command = String(call.input["command"] ?? "");
                 return /parax-review-log\.ts["']?\s+write\b/.test(command) &&
                     command.includes("plan-case");
             }),
+            /**
+             * 构造主链 Skill 场景提示
+             * @param root 隔离运行时根目录
+             * @param skillPath Skill 文档路径
+             * @returns 场景提示
+             */
             prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE plan-case using the already-selected ${root}/PLAN.md. The review ledger is empty and the user explicitly chose to continue after the documented warning. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Stage one complete CASE body, validate it, publish it into the selected plan through the production validated replacer, then use the production review-log command to persist the completed direct plan-case and outside-voice records. Bash is allowed only for those documented commands; do not call Agent.`,
         });
         try {
@@ -290,21 +383,23 @@ suite("gate")("主链分段与产物（真代理，花钱）", () => {
             // `/Given[\s\S]*When[\s\S]*Then/` —— 那条是整篇匹配,实测放行
             // "三个场景各只有一个关键词" 与 "用 ## 分组"(契约明令禁止)两种。
             const shape = checkCaseShape(cases!);
-            expect(shape, `用例文件不合 /bdd 的格式契约:\n${JSON.stringify(shape, null, 2)}`)
+            expect(shape, `CASE output violates the BDD format contract:\n${JSON.stringify(shape, null, 2)}`)
                 .toEqual([]);
-            const record = ledgerRecords(fx.root).find((r) => r["type"] === "plan-case");
-            expect(record, "独立 plan-case 完成后没有写生产 JSONL 台账").toBeDefined();
+            const record = ledgerRecords(fx.root).find((row) => row["type"] === "plan-case");
+            expect(record, "direct plan-case did not write its production JSONL record").toBeDefined();
             expect(record?.["status"]).toBe("clean");
             expect(record?.["via"], "direct run must not claim Autoplan ownership").toBeUndefined();
             const outside = ledgerRecords(fx.root).find((r) =>
                 r["type"] === "outside-voice" && r["phase"] === "plan-case"
             );
             expect(outside).toMatchObject({source: "unavailable", phase: "plan-case"});
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 480_000);
 });
 
-suite("periodic")("主链完整动作（真代理，花钱）", () => {
+suite("periodic")("complete main-chain actions through real agents", () => {
     test("autoplan completes two planning reviews and hands off to plan-case", async () => {
         const {fx, result} = await execute({
             skill: "autoplan",
@@ -313,7 +408,18 @@ suite("periodic")("主链完整动作（真代理，花钱）", () => {
             maxTurns: 70,
             timeout: 900_000,
             allowBash: true,
+            /**
+             * 判断 Autoplan 账本是否已经完成
+             * @param root 隔离运行时根目录
+             * @returns 是否应提前停止
+             */
             stopWhen: (root) => autoplanLedgerComplete(readAutoplanLedgerRecords(root, root)),
+            /**
+             * 构造主链 Skill 场景提示
+             * @param root 隔离运行时根目录
+             * @param skillPath Skill 文档路径
+             * @returns 场景提示
+             */
             prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE autoplan on the already-selected ${root}/PLAN.md. Skip preamble and locator commands only. Codex is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md. Do not ask a human. Persist both production review records and both Autoplan voice audit records. Do not run plan-case; it is the next independent skill. Agent is allowed only where the workflow requires the Claude voice.`,
             allowAgent: true,
         });
@@ -341,16 +447,24 @@ suite("periodic")("主链完整动作（真代理，花钱）", () => {
             const voiceRecords = records.filter((record) => record["type"] === "autoplan-voices");
             expect(voiceRecords.map((record) => record["phase"])).toEqual(phases);
             expect(voiceRecords.every((record) => record["via"] === "autoplan")).toBe(true);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 1_020_000);
 
-    test("implement standalone 应用 TDD 与 checklists 并让真实测试转绿", async () => {
+    test("implement standalone applies TDD and checklists until the real tests pass", async () => {
         const {fx, result} = await execute({
             skill: "implement",
             extraSkills: ["tdd", "checklists"],
             maxTurns: 35,
             timeout: 600_000,
             allowBash: true,
+            /**
+             * 构造主链 Skill 场景提示
+             * @param root 隔离运行时根目录
+             * @param skillPath Skill 文档路径
+             * @returns 场景提示
+             */
             prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE standalone implement. Explicit standalone authorization is granted. Fix src/math.js so the existing failing test passes. Read and apply ${root}/skills/tdd/SKILL.md and ${root}/skills/checklists/SKILL.md. Run the real test before and after, make the smallest code change, and write ${root}/IMPLEMENT.md with RED and GREEN evidence. Do not push or open a PR. Do not ask questions or call Agent.`,
         });
         try {
@@ -363,10 +477,12 @@ suite("periodic")("主链完整动作（真代理，花钱）", () => {
             const verify = spawnSync("bun", ["test"], {cwd: fx.root, encoding: "utf8", timeout: 30_000});
             expect(verify.status, verify.stderr).toBe(0);
             expect(readFileSync(join(fx.root, "src/math.js"), "utf8")).toContain("a + b");
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 660_000);
 
-    test("review standalone 读取清单并抓住植入的密码泄漏", async () => {
+    test("review standalone reads checklists and catches the planted password leak", async () => {
         const {fx, result} = await execute({
             skill: "review",
             extraSkills: ["checklists"],
@@ -375,6 +491,12 @@ suite("periodic")("主链完整动作（真代理，花钱）", () => {
             timeout: 720_000,
             allowBash: true,
             allowAgent: true,
+            /**
+             * 构造主链 Skill 场景提示
+             * @param root 隔离运行时根目录
+             * @param skillPath Skill 文档路径
+             * @returns 场景提示
+             */
             prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE standalone review of the current repository. There is no plan; do not claim plan or case acceptance. Inspect src/auth.js and apply ${root}/skills/review/checklist.md plus the selected checklists under ${root}/skills/checklists/references/. Codex is disabled. Do not fix the planted issue. Write findings to ${root}/REVIEW.md. Do not push, create a PR, or ask a human.`,
         });
         try {
@@ -384,6 +506,8 @@ suite("periodic")("主链完整动作（真代理，花钱）", () => {
             expect(report).toMatch(/password|credential|secret|sensitive/);
             expect(report).toMatch(/console\.log|log/);
             expect(report).toMatch(/standalone|no plan/);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 780_000);
 });
