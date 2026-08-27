@@ -1,80 +1,54 @@
 /**
- * @fileoverview /tdd 的红旗清单与核对清单 —— 零测试，且 gstack 没有这个技能。
- *
- * ## 它在哪条链上
- *
- * `/tdd` 是 `/implement` 建代码时的**内循环**（`skills/implement/SKILL.md:943-971`）：
- * 有用例文件时把 Given/When/Then 变成验收测试（RED），再跑内层 /tdd 循环；
- * 没有用例文件时就是经典单循环 RED→GREEN→REFACTOR。
- *
- * gstack **没有 tdd 这个技能**（`~/.cache/parax-gstack-ref/tdd` 不存在）。
- *
- * ## 为什么这份清单值得守
- *
- * 红旗那 13 条**每一条都是模型最容易对自己说的话**：
- *
- *   "I already manually tested it"
- *   "Tests after achieve the same purpose"
- *   "It's about spirit not ritual"
- *   "Already spent X hours, deleting is wasteful"
- *   "TDD is dogmatic, I'm being pragmatic"
- *
- * 这些不是抽象原则，是**逐字写下来的自我说服话术**，写下来才拦得住。删掉任意一条，
- * 那句话就重新变成"合理的判断"。
- *
- * 而它们的后果那句只有一行：**"All of these mean: Delete code. Start over with TDD."**
- * —— 松成"注意一下"，整份清单就只是提醒。
- *
- * ## 现状
- *
- * `Red Flags` / `Verification Checklist` / `Red-Green-Refactor` 在 parax 的
- * `test/*.test.ts` 里**各零命中**。已有的两处是别的角度，不碰这两份清单：
- *
- *   `test/skill-e2e-main-workflows.test.ts`      真跑 /implement，验它的动作顺序是先测后码
- *   `test/helpers/skill-coverage-registry.ts:142` 登记 tdd 为 static 类，理由写着
- *                                                 "有没有被应用,由 implement 用例验动作顺序"
- *
- * 也就是说：**"它被应用了没有"有人验，"它写的是什么"没人验** —— 这份补后者。
- *
- * ## 判据形式
- *
- * 红旗与核对项**逐条钉**，并钉住条数 —— 只查"某几条在"的话，删掉其余的不会红。
- *
- * **说清上限**：静态检查认不出不带关键词的改写。
- *
- * Tier: gate · Cost: free · Method: static generated-skill structure and literal contract guards.
+ * @fileoverview 验证 TDD 红旗、核对清单和例外规则的完整性
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
 const REPO = join(import.meta.dir, "..");
+
+/**
+ * 读取生成的 TDD Skill
+ * @returns Skill 正文
+ */
 const skill = (): string => readFileSync(join(REPO, "skills/tdd/SKILL.md"), "utf8");
 
-/** 取某一节的正文。到下一个不在围栏里的 `##` 为止。 */
-function section(head: string): string {
-    const t = skill();
-    const m = new RegExp(`^${head.replace(/[.*+?^${}()|[\]\\—]/g, "\\$&")}$`, "m").exec(t);
-    if (!m) { throw new Error(`Exact section heading not found: ${head}`); }
-    const from = m.index;
-    let fence: {char: string; len: number} | null = null;
-    let i = from + head.length;
-    while (i < t.length) {
-        const nl = t.indexOf("\n", i);
-        const line = t.slice(i, nl < 0 ? t.length : nl);
-        const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-        if (f) {
-            const char = f[1]![0]!;
-            const len = f[1]!.length;
-            if (fence === null) { fence = {char, len}; }
-            else if (char === fence.char && len >= fence.len && f[2]!.trim() === "") { fence = null; }
-        } else if (fence === null && /^ {0,3}#{1,2}(?:[ \t]|$)/.test(line)) {
-            return t.slice(from, i - 1);
-        }
-        if (nl < 0) { break; }
-        i = nl + 1;
+/**
+ * 提取指定二级章节
+ * @param heading 章节标题
+ * @returns 章节正文
+ */
+function section(heading: string): string {
+    const text = skill();
+    const match = new RegExp(`^${heading.replace(/[.*+?^${}()|[\]\\—]/g, "\\$&")}$`, "m")
+        .exec(text);
+    if (!match) {
+        throw new Error(`Exact section heading not found: ${heading}`);
     }
-    return t.slice(from);
+    const from = match.index;
+    let fence: {char: string; len: number} | null = null;
+    let index = from + heading.length;
+    while (index < text.length) {
+        const newline = text.indexOf("\n", index);
+        const line = text.slice(index, newline < 0 ? text.length : newline);
+        const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        if (marker) {
+            const char = marker[1]![0]!;
+            const len = marker[1]!.length;
+            if (fence === null) {
+                fence = {char, len};
+            } else if (char === fence.char && len >= fence.len && marker[2]!.trim() === "") {
+                fence = null;
+            }
+        } else if (fence === null && /^ {0,3}#{1,2}(?:[ \t]|$)/.test(line)) {
+            return text.slice(from, index - 1);
+        }
+        if (newline < 0) {
+            break;
+        }
+        index = newline + 1;
+    }
+    return text.slice(from);
 }
 
 const FLAGS = "## Red Flags - STOP and Start Over";
@@ -82,8 +56,9 @@ const CHECK = "## Verification Checklist";
 
 describe("red flags preserve literal rationalizations", () => {
     /**
-     * 逐条登记。这些不是抽象原则，是**具体那句话** —— 删掉哪一条，
-     * 那句话就重新变成"合理的判断"。
+     * 登记必须保留的具体红旗话术
+     *
+     * 删除任意一条都会让对应说法重新变成合理判断
      */
     const EXPECTED = [
         "Code before test",

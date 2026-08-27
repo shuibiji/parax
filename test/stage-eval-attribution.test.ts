@@ -1,13 +1,15 @@
 /**
- * @fileoverview Stage-level eval attribution after a later assertion fails.
- *
- * Tier: gate. Cost: free. Method: synthetic SkillRunResult values exercise the
- * same measurement helper used by the real five-stage E2E.
+ * @fileoverview 验证后续断言失败时的阶段级评测归因
  */
 import {describe, expect, test} from "bun:test";
 import {measureStages} from "./helpers/stage-eval-attribution.ts";
 import type {SkillRunResult} from "./helpers/session-runner.ts";
 
+/**
+ * 构造阶段评测运行结果
+ * @param name 模型名称
+ * @returns Skill 运行结果
+ */
 function result(name: string): SkillRunResult {
     return {
         toolCalls: [],

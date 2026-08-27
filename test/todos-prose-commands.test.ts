@@ -1,16 +1,25 @@
-// Tier: gate · Cost: free · Method: extract generated Bash and run the same data flow.
+/**
+ * @fileoverview 执行 Claude 与 Codex 产物中的 TODOS 生产命令
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
+
+// 生产命令路径与临时目录登记
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-todos.ts");
 const CLAUDE_PLAN_SECTION = join(ROOT, "skills", "plan", "sections", "plan-writing.md");
-const CODEX_PLAN = join(ROOT, ".agents", "skills", "plan", "SKILL.md");
+const CODEX_PLAN = codexSkillPath("plan");
 const dirs: string[] = [];
 
+/**
+ * 创建隔离的 TODOS 命令仓库
+ * @returns 临时仓库和状态路径
+ */
 function fixture(): {root: string; repo: string; input: string; home: string; state: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-todos-prose-"));
     dirs.push(root);
@@ -23,6 +32,12 @@ function fixture(): {root: string; repo: string; input: string; home: string; st
     return {root, repo, input: join(root, "todo.json"), home, state};
 }
 
+/**
+ * 提取指定 TODOS 动作的唯一生产命令
+ * @param text 生成产物正文
+ * @param action TODOS 动作
+ * @returns 完整命令行
+ */
 function command(text: string, action: "add" | "complete"): string {
     const suffix = `parax-todos.ts ${action} < "$TODO_INPUT"`;
     const matches = text.split("\n").map((line) => line.trim()).filter((line) => line.includes(suffix));
@@ -30,6 +45,12 @@ function command(text: string, action: "add" | "complete"): string {
     return matches[0]!;
 }
 
+/**
+ * 在隔离仓库中执行生成命令
+ * @param fx 测试夹具
+ * @param generated 生成命令
+ * @returns 子进程结果
+ */
 function runGenerated(fx: ReturnType<typeof fixture>, generated: string): ReturnType<typeof spawnSync> {
     const localized = generated.replace(/^bun\s+.+?\/bin\/parax-todos\.ts/, `bun '${CLI}'`);
     expect(localized).not.toBe(generated);
@@ -46,6 +67,11 @@ function runGenerated(fx: ReturnType<typeof fixture>, generated: string): Return
     });
 }
 
+/**
+ * 读取生产命令选中的 TODOS 文件
+ * @param fx 测试夹具
+ * @returns TODOS 文件路径
+ */
 function todosTarget(fx: ReturnType<typeof fixture>): string {
     const checked = spawnSync(process.execPath, [CLI, "check"], {
         cwd: fx.repo,
@@ -94,9 +120,9 @@ describe("generated TODOS prose commands", () => {
             join(ROOT, "skills", "implement", "SKILL.md"),
             join(ROOT, "skills", "review", "SKILL.md"),
             join(ROOT, "skills", "ship", "sections", "todos.md"),
-            join(ROOT, ".agents", "skills", "implement", "SKILL.md"),
-            join(ROOT, ".agents", "skills", "review", "SKILL.md"),
-            join(ROOT, ".agents", "skills", "ship", "SKILL.md"),
+            codexSkillPath("implement"),
+            codexSkillPath("review"),
+            codexSkillPath("ship"),
         ];
         for (const product of products) {
             const text = readFileSync(product, "utf8");

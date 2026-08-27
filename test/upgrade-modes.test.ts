@@ -1,7 +1,5 @@
-/*
- * @fileoverview Upgrade preserves npm, npx, or Git installation mode and restores durable runtimes on repair failure.
- *
- * Tier: gate. Cost: free. Method: production upgrade CLI with isolated npm/npx stubs and local Git remotes.
+/**
+ * @fileoverview 验证升级保留安装模式并在修复失败时恢复持久运行时
  */
 import {describe, expect, test} from "bun:test";
 import {

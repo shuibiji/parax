@@ -1,9 +1,11 @@
-// Tier: gate · Cost: free · Method: generated reference freshness and package-path guards.
+/**
+ * @fileoverview 验证 TODOS 格式文档的生成结果和安装路径
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {getHostConfig} from "../hosts/index.ts";
+import {getHostConfig} from "../hosts";
 import {TODO_OPTIONAL_FIELDS, TODO_REQUIRED_FIELDS} from "../lib/todos-artifact.ts";
 import {genTodosFormat} from "../scripts/resolvers/gen-todos-policy.ts";
 

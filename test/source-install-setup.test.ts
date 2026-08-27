@@ -1,7 +1,5 @@
 /**
  * @fileoverview Git clone 安装必须使用源码入口并把所有宿主状态留在临时 HOME
- *
- * Tier: gate. Cost: free. Method: local git clone, production ./setup, and installed artifact inspection.
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -22,9 +20,6 @@ import {chromium} from "playwright";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const PACKAGE_VERSION = (JSON.parse(
-    readFileSync(join(ROOT, "package.json"), "utf8"),
-) as {version: string}).version;
 const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("google-chrome")
     ?? Bun.which("chromium")
@@ -100,16 +95,24 @@ beforeAll(() => {
         "bin/parax-config.ts",
         "bin/parax-artifacts.ts",
         "bin/parax-branch-policy.ts",
+        "bin/parax-codex-safety.ts",
         "bin/parax-doctor.ts",
         "bin/parax-routing.ts",
+        "hosts/claude/hooks/careful-hook.ts",
+        "hosts/claude/hooks/freeze-hook.ts",
+        "hosts/codex/hooks/safety-hook",
+        "hosts/codex/hooks/safety-hook.ts",
         "hosts/claude.ts",
         "hosts/codex.ts",
         "lib/browser-setup.ts",
         "lib/artifact-migration.ts",
         "lib/branch-policy.ts",
+        "lib/careful-policy.ts",
         "lib/codegraph-setup.ts",
+        "lib/codex-hooks.ts",
         "lib/codex-plugin.ts",
         "lib/codex-setup.ts",
+        "lib/freeze-policy.ts",
         "lib/interactive-prompts.ts",
         "lib/project-settings.ts",
         "lib/runtime-ownership.ts",
@@ -132,6 +135,7 @@ beforeAll(() => {
         copyFileSync(join(ROOT, relative), target);
     }
     chmodSync(join(source, "setup"), 0o755);
+    chmodSync(join(source, "hosts", "codex", "hooks", "safety-hook"), 0o755);
     symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"));
 
     setupResult = run([join(source, "setup"), "--host", "both", "--default", "--quiet"], source);
@@ -165,22 +169,26 @@ describe("Git source installation", () => {
         expect(repairResult.exitCode, `${repairResult.stdout}\n${repairResult.stderr}`).toBe(0);
         expect(existsSync(join(env.HOME, ".parax", "runtime", "bin", "parax.ts"))).toBe(true);
         expect(existsSync(join(env.HOME, ".parax", "runtime", "PARAX.md"))).toBe(true);
-        expect(existsSync(join(env.HOME, ".codex", "skills", "parax", "bin", "parax.ts"))).toBe(true);
-        expect(existsSync(join(env.HOME, ".codex", "skills", "parax", "PARAX.md"))).toBe(true);
+        expect(existsSync(join(env.HOME, ".codex", "parax", "bin", "parax.ts"))).toBe(true);
+        expect(existsSync(join(env.HOME, ".codex", "parax", "PARAX.md"))).toBe(true);
         expect(existsSync(
             join(env.CLAUDE_CONFIG_DIR, "skills", "parax", "skills", "plan", "SKILL.md"),
         )).toBe(true);
         expect(existsSync(join(
             env.CODEX_HOME,
-            "plugins",
-            "cache",
-            "parax-local",
-            "parax",
-            PACKAGE_VERSION,
             "skills",
-            "plan",
+            "parax-plan",
             "SKILL.md",
         ))).toBe(true);
+        expect(existsSync(join(
+            env.CODEX_HOME,
+            "skills",
+            "parax-careful",
+            "SKILL.md",
+        ))).toBe(true);
+        const codexHooks = readFileSync(join(env.CODEX_HOME, "hooks.json"), "utf8");
+        expect(codexHooks.match(/hosts\/codex\/hooks\/safety-hook/g)).toHaveLength(3);
+        expect(existsSync(join(source, ".agents"))).toBe(false);
     });
 
     test("normal rerun preserves explicit user configuration",() => {
@@ -190,7 +198,7 @@ describe("Git source installation", () => {
     test("ownership records the verified Git source instead of guessing from the runtime path", () => {
         for (const marker of [
             join(env.HOME, ".parax", "runtime", ".parax-owned.json"),
-            join(env.CODEX_HOME, "skills", "parax", ".parax-owned.json"),
+            join(env.CODEX_HOME, "parax", ".parax-owned.json"),
         ]) {
             const value = JSON.parse(readFileSync(marker, "utf8")) as Record<string, unknown>;
             expect(value.installation).toEqual({method: "git", source});
