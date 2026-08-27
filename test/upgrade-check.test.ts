@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证升级检查的配置、缓存、包身份和隔离状态
+ */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -39,17 +42,14 @@ beforeEach(() => {
     PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`,
   });
   copyFileSync(SOURCE, join(fixtureRoot, "bin", "parax-upgrade-check.ts"));
-  // description 是身份校验的判据(bin/parax-upgrade-check.ts 的 remoteVersion):
-  // npm 上叫 parax 的包是别人的,远端 description 不等于本地就不报升级。
-  // fixture 不带这个字段的话,检测会在查版本之前就退空 —— 一条 npm 都不会调。
+  // 包描述用于确认远端条目与本地包身份一致
   writeFileSync(
     join(fixtureRoot, "package.json"),
     '{"name":"parax-fixture","version":"1.2.3","description":"fixture pkg"}\n',
   );
 
   const fakeNpm = join(binDir, "npm");
-  // 按字段作答:身份校验先问 description,通过了才问 version。
-  // FAKE_NPM_DESCRIPTION 默认与 fixture 的 description 一致(即"是同一个包")。
+  // 假 npm 按查询字段返回包描述或版本
   writeFileSync(
     fakeNpm,
     `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_NPM_LOG"\nif [ "\${FAKE_NPM_FAIL:-0}" = 1 ]; then exit 1; fi\ncase "$*" in\n  *description*) printf '%s\\n' "\${FAKE_NPM_DESCRIPTION-fixture pkg}" ;;\n  *) printf '%s\\n' "$FAKE_NPM_VERSION" ;;\nesac\n`,
@@ -65,6 +65,12 @@ afterEach(() => {
   rmSync(sandbox, {recursive: true, force: true});
 });
 
+/**
+ * 在隔离环境中执行升级检查
+ * @param args 命令行参数
+ * @param overrides 环境变量覆盖值
+ * @returns 子进程结果
+ */
 function run(
   args: string[] = [],
   overrides: Record<string, string> = {},
@@ -91,16 +97,30 @@ function run(
   };
 }
 
-/** 状态文件的真实落点:PARAX_STATE_ROOT 覆盖 HOME/.parax(与其余三个命令同约定)。 */
+/**
+ * 解析状态根中的文件路径
+ * @param file 状态文件名
+ * @returns 状态文件路径
+ */
 function homeState(file: string): string {
   return join(stateRoot, file);
 }
 
+/**
+ * 写入隔离状态文件
+ * @param file 状态文件名
+ * @param content 文件正文
+ */
 function writeHomeState(file: string, content: string): void {
   mkdirSync(stateRoot, {recursive: true});
   writeFileSync(homeState(file), content);
 }
 
+/**
+ * 读取假命令调用记录
+ * @param file 调用日志路径
+ * @returns 每次调用的参数行
+ */
 function invocations(file: string): string[] {
   return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean) : [];
 }
@@ -115,15 +135,11 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     expect(existsSync(join(home, ".parax"))).toBe(false);
   });
 
-  test("★ --force 是用户显式请求，不受 update_check=false 压制", () => {
-    // 「Never ask again」那一档写的就是 `parax-config set update_check false`
-    // (skills/parax-upgrade/SKILL.md.tmpl 的 Step 1)。而 --force 只删缓存和 snooze,
-    // 紧接着的 updateCheckEnabled() 仍会把它挡回去 —— 于是用户选过一次「别再问我」,
-    // 此后**手动**敲 /parax-upgrade 也永远升不了级,连 --force 都救不回来。
-    // update_check 管的是「要不要自动去查」;手动调用是显式意图,不该被它压制。
+  test("--force overrides update_check=false as an explicit user request", () => {
+    // 显式强制检查不受自动检查偏好限制
     const r = run(["--force"], {FAKE_CONFIG_VALUE: "false", FAKE_NPM_VERSION: "9.9.9"});
     expect(r.exitCode).toBe(0);
-    expect(r.stdout, "手动 --force 被 update_check=false 挡住了 —— 这是升级死路").toBe(
+    expect(r.stdout, "Manual --force was blocked by update_check=false").toBe(
       "UPGRADE_AVAILABLE 1.2.3 9.9.9\n",
     );
   });
@@ -138,7 +154,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
       local: "1.2.3",
       remote: "1.3.0",
     });
-    // 缓存落在状态根,不落进 HOME/.parax——后者是这条命令以前写死的位置
+    // 缓存只写入显式状态根
     expect(existsSync(join(home, ".parax", "last-update-check"))).toBe(false);
   });
 
@@ -217,11 +233,8 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     expect(existsSync(join(home, ".parax", "last-update-check"))).toBe(false);
   });
 
-  test("★ 检查失败保持沉默，但不许被记成「已是最新」", () => {
-    // 旧契约把一次**失败的**检查按 UP_TO_DATE 缓存 60 分钟:网络抖一下,升级检查
-    // 就哑一小时,而缓存上白纸黑字写着"已最新" —— 事后连"发生过失败"都查不出来,
-    // 散文那边也就顺理成章地把无输出报成"你已是最新"(那条已在 890b860 改掉)。
-    // 现在拆成两个 token,输出仍然是沉默(网络问题不该打扰用户)。
+  test("records silent registry failures separately from up-to-date results", () => {
+    // 网络失败保持静默但使用独立缓存状态
     const failed = run([], {FAKE_NPM_FAIL: "1"});
     expect(failed.exitCode).toBe(0);
     expect(failed.stdout).toBe("");
@@ -236,48 +249,45 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token).toBe("CHECK_FAILED");
   });
 
-  test("★ 身份不符记成 IDENTITY_MISMATCH，与「已是最新」分开", () => {
-    // 这一档是稳定状态(npm 上的 parax 是别人的包),不是暂时故障 —— 所以它
-    // 保持 60 分钟的缓存节奏,不多打 registry;但它同样不是"已是最新"。
+  test("records package identity mismatches separately from up-to-date results", () => {
+    // 身份不符属于稳定状态并沿用常规缓存期限
     const r = run([], {FAKE_NPM_DESCRIPTION: "> parallel exec", FAKE_NPM_VERSION: "9.9.9"});
     expect(r.stdout).toBe("");
     expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token)
       .toBe("IDENTITY_MISMATCH");
   });
 
-  test("★ 失败缓存 10 分钟就过期，不像「已最新」压满 60 分钟", () => {
+  test("expires failed-check caches after ten minutes", () => {
     writeHomeState("last-update-check", JSON.stringify({
       token: "CHECK_FAILED", local: "1.2.3", ts: Date.now() - 11 * 60_000,
     }));
     const r = run([], {FAKE_NPM_VERSION: "1.3.0"});
-    expect(r.stdout, "失败缓存过期后没有重试 —— 网络恢复了也发现不了新版")
+    expect(r.stdout, "Expired failed-check cache did not retry the registry")
       .toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
-    // 只看 stdout 是间接的:直接确认它真去打了 registry(身份先问 description,再问 version)。
-    expect(invocations(npmLog), "输出对了但没真去查 —— 那是从别处拿到的数")
+    // 直接核对身份查询与版本查询都已执行
+    expect(invocations(npmLog), "Upgrade output did not come from a real registry query")
       .toEqual(["view parax-fixture description", "view parax-fixture version"]);
   });
 
-  test("★ 失败缓存 10 分钟内保持沉默，不反复打 registry", () => {
-    // 另一头:网络断着的时候不该每跑一个技能就重试一次。
+  test("reuses failed-check caches for ten minutes", () => {
+    // 缓存有效时不重复查询仍不可用的网络
     writeHomeState("last-update-check", JSON.stringify({
       token: "CHECK_FAILED", local: "1.2.3", ts: Date.now() - 60_000,
     }));
     const r = run([], {FAKE_NPM_VERSION: "1.3.0"});
     expect(r.stdout).toBe("");
-    expect(invocations(npmLog), "失败缓存还新鲜时仍然去打了 registry").toEqual([]);
+    expect(invocations(npmLog), "Fresh failed-check cache still queried the registry").toEqual([]);
   });
 
-  test("远端是同名的别人的包(description 不同) → 不报升级,也不去问版本", () => {
-    // 这条是本项目 2026-07-30 的真实处境:npm 上的 parax 是别人的
-    // ("> parallel exec"),本地 0.1.0.0 恒小于它的 1.6.0。没有身份校验时
-    // 开场白每次都提示升级,用户一同意就把陌生包装进全局,而插件一点没升。
+  test("ignores a same-name package with a different description without querying version", () => {
+    // 身份不符时不查询或缓存其他包的版本
     const r = run([], {FAKE_NPM_DESCRIPTION: "> parallel exec", FAKE_NPM_VERSION: "9.9.9"});
     expect(r.stdout.trim()).toBe("");
-    // 身份都不对,连版本都不该去问 —— 省一次网络往返,也别让缓存记下别人的版本号。
+    // 身份不符时省略版本查询
     expect(invocations(npmLog)).toEqual(["view parax-fixture description"]);
   });
 
-  test("远端 description 为空(未发布) → 不报升级", () => {
+  test("ignores an unpublished package with an empty description", () => {
     const r = run([], {FAKE_NPM_DESCRIPTION: "", FAKE_NPM_VERSION: "9.9.9"});
     expect(r.stdout.trim()).toBe("");
   });

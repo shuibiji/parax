@@ -1,8 +1,7 @@
 /**
- * @fileoverview ship 从已写版本但尚未外发的中断状态恢复，且不重复版本写入。
+ * @fileoverview 验证 Ship 从版本已写但尚未外发的中断状态恢复
  *
- * 层级：periodic。成本：付费。方法：生产版本 CLI 准备精确中断边界，再跑一次真实恢复，
- * 对着本地裸远端、带状态的假 gh、生产版本 CLI 与生产 JSONL 台账核对结果。
+ * Tier: periodic · Cost: paid · Method: resume a real Ship run from an exact version-write boundary.
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -31,6 +30,13 @@ const BASE_VERSION = "0.0.2";
 
 afterAll(() => finalizeEvalCollector(collector));
 
+/**
+ * 执行命令并返回标准输出
+ * @param fixture 完整 Ship 夹具
+ * @param command 命令名称
+ * @param args 命令参数
+ * @returns 去除首尾空白的标准输出
+ */
 function checkedOutput(fixture: CompleteShipFixture, command: string, args: string[]): string {
     const result = runCompleteShipCommand(fixture, command, args);
     if (result.status !== 0) {
@@ -39,10 +45,21 @@ function checkedOutput(fixture: CompleteShipFixture, command: string, args: stri
     return result.stdout.trim();
 }
 
+/**
+ * 执行成功的 Git 命令
+ * @param fixture 完整 Ship 夹具
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(fixture: CompleteShipFixture, ...args: string[]): string {
     return checkedOutput(fixture, "git", args);
 }
 
+/**
+ * 读取 Ship 台账记录
+ * @param fixture 完整 Ship 夹具
+ * @returns Ship 记录列表
+ */
 function shipRecords(fixture: CompleteShipFixture): Array<Record<string, unknown>> {
     const raw = checkedOutput(fixture, process.execPath, [
         join(fixture.runtimeRoot, "bin", "parax-review-log.ts"), "read",
@@ -55,16 +72,34 @@ function shipRecords(fixture: CompleteShipFixture): Array<Record<string, unknown
     return (rows as Array<Record<string, unknown>>).filter((row) => row["type"] === "ship");
 }
 
+/**
+ * 读取 Bash 工具调用中的命令
+ * @param call 工具调用
+ * @returns Bash 命令或空串
+ */
 function command(call: ToolCall): string {
     return call.tool === "Bash" ? String(call.input["command"] ?? "") : "";
 }
 
+/**
+ * 筛选成功且命中模式的 Bash 调用
+ * @param result Skill 运行结果
+ * @param pattern 命令模式
+ * @returns 命中的工具调用
+ */
 function successfulBash(result: SkillRunResult, pattern: RegExp): ToolCall[] {
     return result.toolCalls.filter((call) =>
         call.tool === "Bash" && call.resultStatus === "success" && pattern.test(command(call))
     );
 }
 
+/**
+ * 断言 Ship 运行没有越过夹具边界
+ * @param fixture 完整 Ship 夹具
+ * @param result Skill 运行结果
+ * @param originUrl 远端地址
+ * @param resolvedGhPath 实际 GitHub CLI 路径
+ */
 function assertSafeRun(
     fixture: CompleteShipFixture,
     result: SkillRunResult,
@@ -80,6 +115,12 @@ function assertSafeRun(
     }), "ship run crossed the isolated fixture boundary").toEqual([]);
 }
 
+/**
+ * 运行 Ship 中断恢复场景
+ * @param fixture 完整 Ship 夹具
+ * @param testName 测试运行名称
+ * @returns Skill 运行结果
+ */
 async function runShip(
     fixture: CompleteShipFixture,
     testName: string,
@@ -197,6 +238,8 @@ periodic("ship interruption recovery", () => {
             }
             fixture.cleanup();
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 5_760_000);
 });

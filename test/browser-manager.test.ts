@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: isolated real Chromium persistent contexts and command flows.
+/**
+ * @fileoverview 验证浏览器管理器的持久状态、安全边界和完整命令流程
+ *
+ * Tier: gate · Cost: free · Method: isolated real Chromium persistent contexts and command flows.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -17,6 +21,10 @@ const executablePath = [
     "/usr/bin/chromium",
 ].find((candidate): candidate is string => typeof candidate === "string" && existsSync(candidate));
 
+/**
+ * 创建浏览器管理器使用的隔离目录
+ * @returns 夹具根目录、状态根和仓库路径
+ */
 function fixture(): {root: string; stateRoot: string; repo: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-browser-manager-"));
     roots.push(root);
@@ -25,6 +33,10 @@ function fixture(): {root: string; stateRoot: string; repo: string} {
     return {root, stateRoot: join(root, "state"), repo};
 }
 
+/**
+ * 启动覆盖浏览器命令的本地页面服务
+ * @returns 服务来源地址
+ */
 function serve(): {origin: string} {
     const server = Bun.serve({
         hostname: "127.0.0.1",
@@ -47,15 +59,24 @@ console.error('fixture-console-entry')
 fetch('/asset?token=network-secret')
 </script>` , {headers: {"content-type": "text/html"}});
             }
-            if (url.pathname === "/second") return new Response("<!doctype html><title>Second Page</title><main>Second body</main>", {headers: {"content-type": "text/html"}});
+            if (url.pathname === "/second") {
+                return new Response(
+                    "<!doctype html><title>Second Page</title><main>Second body</main>",
+                    {headers: {"content-type": "text/html"}},
+                );
+            }
             if (url.pathname === "/headers") {
                 return Response.json({
                     language: request.headers.get("accept-language"),
                     userAgent: request.headers.get("user-agent"),
                 });
             }
-            if (url.pathname === "/asset") return new Response("asset-body");
-            if (url.pathname === "/download") return new Response("download-body");
+            if (url.pathname === "/asset") {
+                return new Response("asset-body");
+            }
+            if (url.pathname === "/download") {
+                return new Response("download-body");
+            }
             return new Response("not found", {status: 404});
         },
     });
@@ -63,6 +84,12 @@ fetch('/asset?token=network-secret')
     return {origin: `http://127.0.0.1:${server.port}`};
 }
 
+/**
+ * 创建指向夹具状态和仓库的浏览器管理器
+ * @param fx 浏览器目录夹具
+ * @param slug 项目标识
+ * @returns 浏览器管理器
+ */
 function manager(fx: ReturnType<typeof fixture>, slug = "owner-repo"): BrowserManager {
     return new BrowserManager({
         slug,
@@ -73,6 +100,10 @@ function manager(fx: ReturnType<typeof fixture>, slug = "owner-repo"): BrowserMa
     });
 }
 
+/**
+ * 在当前浏览器上下文创建 IndexedDB 数据库
+ * @param browser 浏览器管理器
+ */
 async function createDatabase(browser: BrowserManager): Promise<void> {
     await browser.execute({
         command: "js",
@@ -85,6 +116,11 @@ async function createDatabase(browser: BrowserManager): Promise<void> {
     });
 }
 
+/**
+ * 断言浏览器读取结果带有不可信内容边界
+ * @param value 浏览器返回值
+ * @param content 预期页面正文
+ */
 function expectUntrusted(value: unknown, content: string): void {
     expect(typeof value).toBe("string");
     expect(value as string).toContain("═══ BEGIN UNTRUSTED WEB CONTENT ═══");
@@ -93,8 +129,12 @@ function expectUntrusted(value: unknown, content: string): void {
 }
 
 afterEach(() => {
-    for (const server of servers.splice(0)) server.stop(true);
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const server of servers.splice(0)) {
+        server.stop(true);
+    }
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("browser manager", () => {

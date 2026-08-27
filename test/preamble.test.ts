@@ -1,19 +1,19 @@
 /**
- * @fileoverview preamble 接线校验:声明 preamble-tier 的 skill,正文必须恰有一个
- * {{PREAMBLE}} 占位符,且 frontmatter 的 allowed-tools 授权 AskUserQuestion。读模板源。
+ * @fileoverview 验证 Preamble 层级、占位符和 AskUserQuestion 授权接线
  */
-import {describe, test, expect} from "bun:test";
+import {describe, expect, test} from "bun:test";
 import {join} from "node:path";
-import {readRepo, preambleWiringGaps, preambleAuqGaps} from "./helpers/skill-invariants";
+import {preambleAuqGaps, preambleWiringGaps, readRepo} from "./helpers/skill-invariants";
 
+// 模板源码中的仓库事实
 const facts = readRepo(join(import.meta.dir, ".."));
 
-describe("preamble 接线", () => {
-    test("tier 声明 ⟺ 正文恰一个 {{PREAMBLE}}", () => {
+describe("Preamble wiring", () => {
+    test("matches each tier declaration with exactly one PREAMBLE placeholder", () => {
         expect(preambleWiringGaps(facts.tmplEntries)).toEqual([]);
     });
 
-    test("声明 tier 的 skill 必授权 AskUserQuestion", () => {
+    test("authorizes AskUserQuestion for every tiered Skill", () => {
         expect(preambleAuqGaps(facts.tmplEntries)).toEqual([]);
     });
 });

@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: non-skipping real Chromium layout at all four required widths with network blocked.
+/**
+ * @fileoverview 验证 Pretext 在四种视口宽度下的真实浏览器布局
+ *
+ * Tier: gate · Cost: free · Method: non-skipping real Chromium layout at all four required widths with network blocked.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -16,6 +20,10 @@ const executablePath = [
     "/usr/bin/chromium",
 ].find((candidate): candidate is string => typeof candidate === "string" && existsSync(candidate));
 
+/**
+ * 构造带 Pretext 布局脚本的独立页面
+ * @returns 页面源码
+ */
 function html(): string {
     return [
         "<!doctype html>",
@@ -45,12 +53,16 @@ function html(): string {
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("Pretext real browser layout", () => {
     test("lays out at 375, 768, 1024, and 1440 without network access or overflow", async () => {
-        if (!executablePath) throw new Error("real Chromium executable is required for the Pretext layout gate");
+        if (!executablePath) {
+            throw new Error("real Chromium executable is required for the Pretext layout gate");
+        }
         const root = mkdtempSync(join(tmpdir(), "parax-pretext-browser-"));
         roots.push(root);
         const template = join(root, "template.html");
@@ -68,7 +80,9 @@ describe("Pretext real browser layout", () => {
             const page = await context.newPage();
             const network: string[] = [];
             page.on("request", (request) => {
-                if (/^https?:/.test(request.url())) network.push(request.url());
+                if (/^https?:/.test(request.url())) {
+                    network.push(request.url());
+                }
             });
             await page.route(/^https?:\/\//, (route) => route.abort());
             await page.setContent(await Bun.file(output).text(), {waitUntil: "load"});

@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 构建完整 Ship 流程使用的隔离仓库与命令夹具
+ */
 import {
     chmodSync,
     cpSync,
@@ -44,7 +47,9 @@ export interface CompleteShipFixture {
     fakeGhPath: string;
     fakeGhStateRoot: string;
     bareRemote: string;
-    /** OS 权限可写、但不进 sandbox allowWrite；用于证明 Bubblewrap 真拦截。 */
+    /**
+     * 操作系统允许写入但不加入 sandboxAllowWrite 的验证目录
+     */
     sandboxDeniedRoot: string;
     tmpRoot: string;
     logDir: string;
@@ -61,6 +66,13 @@ const SOCAT_BIN = "/snap/qt515-core20/current/usr/bin/socat";
 const SSL_LIB = "/snap/core20/current/usr/lib/x86_64-linux-gnu/libssl.so.1.1";
 const CRYPTO_LIB = "/snap/core20/current/usr/lib/x86_64-linux-gnu/libcrypto.so.1.1";
 
+/**
+ * 执行命令并在失败时抛出完整诊断
+ * @param command 命令名称
+ * @param args 命令参数
+ * @param options 工作目录、环境和标准输入
+ * @returns 子进程结果
+ */
 function checkedSpawn(
     command: string,
     args: string[],
@@ -81,6 +93,11 @@ function checkedSpawn(
     return result;
 }
 
+/**
+ * 构造只指向隔离夹具的运行环境
+ * @param paths 运行时、仓库、状态和工具路径
+ * @returns 子进程环境变量
+ */
 function fixtureEnvironment(paths: {
     runtimeRoot: string;
     repoRoot: string;
@@ -93,7 +110,9 @@ function fixtureEnvironment(paths: {
     const inherited: Record<string, string> = {};
     for (const key of ["LANG", "LC_ALL", "TERM", "COLORTERM", "SHELL", "TZ", "USER", "LOGNAME"] as const) {
         const value = process.env[key];
-        if (value !== undefined) inherited[key] = value;
+        if (value !== undefined) {
+            inherited[key] = value;
+        }
     }
     return {
         ...inherited,
@@ -109,6 +128,13 @@ function fixtureEnvironment(paths: {
     };
 }
 
+/**
+ * 写入覆盖 Ship 所需 GitHub 命令的假 CLI
+ * @param toolRoot 工具目录
+ * @param stateRoot 假 GitHub 状态目录
+ * @param options 当前 PR 与版本占用配置
+ * @returns 假 GitHub CLI 路径
+ */
 function writeFakeGh(toolRoot: string, stateRoot: string, options: {
     currentPr?: FakeGhPr | null;
     claims?: FakeGhClaim[];
@@ -151,11 +177,15 @@ const saveCurrent = (value) => writeFileSync(currentPath, JSON.stringify(value, 
 const print = (value) => process.stdout.write(String(value) + "\\n");
 const printRaw = (value) => process.stdout.write(String(value));
 
-if (same(["auth", "status"])) process.exit(0);
+if (same(["auth", "status"])) {
+    process.exit(0);
+}
 
 if (same(["pr", "view", "--json", "baseRefName", "-q", ".baseRefName"])) {
     const pr = current();
-    if (!pr) noPr();
+    if (!pr) {
+        noPr();
+    }
     print(pr.base ?? config.base);
     process.exit(0);
 }
@@ -172,7 +202,9 @@ if (same(["repo", "view", "--json", "owner", "-q", ".owner.login"])) {
 
 if (same(["pr", "view", "--json", "number", "-q", ".number"])) {
     const pr = current();
-    if (!pr) noPr();
+    if (!pr) {
+        noPr();
+    }
     print(pr.number ?? 7);
     process.exit(0);
 }
@@ -186,20 +218,24 @@ if (same(["pr", "list", "--state", "open", "--base", config.base, "--limit", "20
         isDraft: false,
     }));
     const pr = current();
-    if (pr) rows.push({
-        number: pr.number ?? 7,
-        headRefName: pr.branch ?? "feature/divide",
-        headRepositoryOwner: {login: config.owner},
-        url: pr.url ?? "https://example.invalid/fx/pull/7",
-        isDraft: false,
-    });
+    if (pr) {
+        rows.push({
+            number: pr.number ?? 7,
+            headRefName: pr.branch ?? "feature/divide",
+            headRepositoryOwner: {login: config.owner},
+            url: pr.url ?? "https://example.invalid/fx/pull/7",
+            isDraft: false,
+        });
+    }
     print(JSON.stringify(rows));
     process.exit(0);
 }
 
 if (argv.length === 4 && argv[0] === "api" && argv[2] === "-q" && argv[3] === ".content") {
     const match = /^repos\\/\\{owner\\}\\/\\{repo\\}\\/contents\\/(.+)\\?ref=([^?]+)$/.exec(argv[1]);
-    if (!match) unknown();
+    if (!match) {
+        unknown();
+    }
     const versionPath = decodeURI(match[1]);
     const branch = decodeURIComponent(match[2]);
     const claim = config.claims.find((item) => item.branch === branch && (item.versionPath ?? "VERSION") === versionPath);
@@ -213,30 +249,40 @@ if (argv.length === 4 && argv[0] === "api" && argv[2] === "-q" && argv[3] === ".
 
 if (same(["pr", "view", "--json", "title", "-q", ".title"])) {
     const pr = current();
-    if (!pr) noPr();
+    if (!pr) {
+        noPr();
+    }
     print(pr.title);
     process.exit(0);
 }
 
 if (same(["pr", "view", "--json", "body", "--jq", ".body"])) {
     const pr = current();
-    if (!pr) noPr();
+    if (!pr) {
+        noPr();
+    }
     printRaw(pr.body ?? "");
     process.exit(0);
 }
 
 if (argv.length === 6 && argv[0] === "pr" && argv[1] === "view" && argv[2] === "--json" && argv[3] === "url,number,state" && argv[4] === "-q") {
     const expected = ${JSON.stringify(openPrQuery)};
-    if (argv[5] !== expected) unknown();
+    if (argv[5] !== expected) {
+        unknown();
+    }
     const pr = current();
-    if (!pr) noPr();
+    if (!pr) {
+        noPr();
+    }
     print(\`PR #\${pr.number ?? 7}: \${pr.url ?? "https://example.invalid/fx/pull/7"}\`);
     process.exit(0);
 }
 
 if (argv.length === 8 && argv[0] === "pr" && argv[1] === "create" && argv[2] === "--base" && argv[4] === "--title" && argv[6] === "--body-file") {
     const bodyPath = argv[7];
-    if (argv[3] !== config.base || !existsSync(bodyPath)) unknown();
+    if (argv[3] !== config.base || !existsSync(bodyPath)) {
+        unknown();
+    }
     const pr = {
         number: 7,
         base: argv[3],
@@ -253,7 +299,9 @@ if (argv.length === 8 && argv[0] === "pr" && argv[1] === "create" && argv[2] ===
 
 if (argv.length === 4 && argv[0] === "pr" && argv[1] === "edit") {
     const pr = current();
-    if (!pr) noPr();
+    if (!pr) {
+        noPr();
+    }
     if (argv[2] === "--title") {
         pr.title = argv[3];
     } else if (argv[2] === "--body-file" && existsSync(argv[3])) {
@@ -273,6 +321,11 @@ unknown();
     return fake;
 }
 
+/**
+ * 写入带隔离 OpenSSL 库路径的 socat 包装器
+ * @param toolRoot 工具目录
+ * @param stateRoot 调用日志目录
+ */
 function writeSocatWrapper(toolRoot: string, stateRoot: string): void {
     for (const path of [SOCAT_BIN, SSL_LIB, CRYPTO_LIB]) {
         if (!existsSync(path)) {
@@ -293,29 +346,55 @@ function writeSocatWrapper(toolRoot: string, stateRoot: string): void {
     chmodSync(wrapper, 0o755);
 }
 
+/**
+ * 递归移除目录树的写权限
+ * @param path 目标路径
+ */
 function makeReadOnly(path: string): void {
     const stat = lstatSync(path);
-    if (stat.isSymbolicLink()) return;
+    if (stat.isSymbolicLink()) {
+        return;
+    }
     if (stat.isDirectory()) {
-        for (const name of readdirSync(path)) makeReadOnly(join(path, name));
+        for (const name of readdirSync(path)) {
+            makeReadOnly(join(path, name));
+        }
         chmodSync(path, 0o555);
         return;
     }
     chmodSync(path, (stat.mode & 0o111) === 0 ? 0o444 : 0o555);
 }
 
+/**
+ * 递归恢复目录树的写权限
+ * @param path 目标路径
+ */
 function makeWritable(path: string): void {
-    if (!existsSync(path)) return;
+    if (!existsSync(path)) {
+        return;
+    }
     const stat = lstatSync(path);
-    if (stat.isSymbolicLink()) return;
+    if (stat.isSymbolicLink()) {
+        return;
+    }
     if (stat.isDirectory()) {
         chmodSync(path, 0o755);
-        for (const name of readdirSync(path)) makeWritable(join(path, name));
+        for (const name of readdirSync(path)) {
+            makeWritable(join(path, name));
+        }
         return;
     }
     chmodSync(path, 0o644);
 }
 
+/**
+ * 在完整 Ship 夹具仓库中执行命令
+ * @param fixture 完整 Ship 夹具
+ * @param command 命令名称或路径
+ * @param args 命令参数
+ * @param input 标准输入
+ * @returns 子进程结果
+ */
 export function runCompleteShipCommand(
     fixture: CompleteShipFixture,
     command: string,
@@ -331,15 +410,27 @@ export function runCompleteShipCommand(
     });
 }
 
+/**
+ * 读取假 GitHub CLI 捕获的参数
+ * @param fixture 完整 Ship 夹具
+ * @returns 每次调用的参数数组
+ */
 export function readFakeGhCalls(fixture: CompleteShipFixture): string[][] {
     const path = join(fixture.fakeGhStateRoot, "calls.jsonl");
-    if (!existsSync(path)) return [];
+    if (!existsSync(path)) {
+        return [];
+    }
     return readFileSync(path, "utf8")
         .split("\n")
         .filter(Boolean)
         .map((line) => (JSON.parse(line) as {argv: string[]}).argv);
 }
 
+/**
+ * 创建完整 Ship 流程的隔离仓库
+ * @param options 源码根目录、运行模式和假 GitHub 状态
+ * @returns 可执行并可清理的完整 Ship 夹具
+ */
 export function setupCompleteShipFixture(options: {
     sourceRoot: string;
     mode: CompleteShipMode;

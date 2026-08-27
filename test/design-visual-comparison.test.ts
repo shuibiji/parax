@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: real image bytes, synthetic comparator output, and durable run artifacts.
+/**
+ * @fileoverview 验证视觉对比产物的身份、评分、定稿和防篡改合同
+ *
+ * Tier: gate · Cost: free · Method: real image bytes, synthetic comparator output, and durable run artifacts.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -21,6 +25,10 @@ const PNG_B = Buffer.from(
 );
 const roots: string[] = [];
 
+/**
+ * 创建视觉对比产物的隔离目录和批准图片
+ * @returns 运行目录与批准图片路径
+ */
 function fixture(): {root: string; runDir: string; target: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-visual-comparison-"));
     roots.push(root);
@@ -31,6 +39,12 @@ function fixture(): {root: string; runDir: string; target: string} {
     return {root, runDir, target};
 }
 
+/**
+ * 创建视觉对比产物
+ * @param fx 视觉对比夹具
+ * @param requirements 视觉目标要求
+ * @returns 创建后的视觉对比产物
+ */
 function create(fx: ReturnType<typeof fixture>, requirements = [{
     scenarioId: "S1",
     runId: "approved-dashboard",
@@ -54,6 +68,13 @@ function create(fx: ReturnType<typeof fixture>, requirements = [{
     });
 }
 
+/**
+ * 写入视觉对比截图
+ * @param fx 视觉对比夹具
+ * @param name 截图文件名
+ * @param bytes 图片字节
+ * @returns 截图路径
+ */
 function screenshot(fx: ReturnType<typeof fixture>, name: string, bytes: Buffer): string {
     const dir = join(fx.runDir, "screenshots");
     mkdirSync(dir, {recursive: true});
@@ -63,7 +84,9 @@ function screenshot(fx: ReturnType<typeof fixture>, name: string, bytes: Buffer)
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("visual comparison artifact", () => {

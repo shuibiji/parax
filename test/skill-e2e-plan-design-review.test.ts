@@ -1,4 +1,8 @@
-// Tier: gate · Cost: paid · Method: real-agent standalone no-UI and recovery branches.
+/**
+ * @fileoverview 验证 Plan Design Review 的无界面退出和发布后恢复流程
+ *
+ * Tier: gate · Cost: paid · Method: real-agent standalone no-UI and recovery branches.
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -55,6 +59,12 @@ a privacy-safe confirmation state, and a route back to sign in.
 - Add responsive and accessibility coverage.
 `;
 
+/**
+ * 创建带指定计划的 Plan Design Review 夹具
+ * @param plan 计划正文
+ * @param prefix 临时目录前缀
+ * @returns Skill E2E 夹具
+ */
 function fixture(plan: string, prefix: string) {
     return setupSkillFixture({
         repoRoot: ROOT,
@@ -70,11 +80,23 @@ function fixture(plan: string, prefix: string) {
     });
 }
 
+/**
+ * 列出状态根中的全部文件
+ * @param root 状态根目录
+ * @returns 排序后的相对路径
+ */
 function filesUnder(root: string): string[] {
-    if (!existsSync(root)) return [];
+    if (!existsSync(root)) {
+        return [];
+    }
     return [...new Bun.Glob("**/*").scanSync({cwd: root})].sort();
 }
 
+/**
+ * 读取隔离评审台账
+ * @param root 夹具根目录
+ * @returns 台账记录
+ */
 function ledgerRecords(root: string): Array<Record<string, unknown>> {
     const result = spawnSync("bun", [join(root, "bin", "parax-review-log.ts"), "read"], {
         cwd: root,

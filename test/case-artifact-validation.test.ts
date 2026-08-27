@@ -1,5 +1,5 @@
 /**
- * @fileoverview The plan-case producer and consumers share one production shape validator.
+ * @fileoverview 验证 Plan Case 生产方与消费方共用同一形状校验器
  *
  * Tier: gate · Cost: free · Method: run the real CLI in a subprocess, then guard producer/consumer wiring and order.
  */
@@ -15,6 +15,11 @@ const testUnreadableFile = process.platform !== "win32" &&
     ? test
     : test.skip;
 
+/**
+ * 运行生产 CASE 形状校验器
+ * @param text CASE 或完整计划正文
+ * @returns 校验命令结果
+ */
 function validate(text: string): {status: number; stdout: string; stderr: string} {
     const dir = mkdtempSync(join(tmpdir(), "parax-case-validate-"));
     const file = join(dir, "case-body.md");
@@ -26,7 +31,9 @@ function validate(text: string): {status: number; stdout: string; stderr: string
             stdout: result.stdout.toString(),
             stderr: result.stderr.toString(),
         };
-    } finally { rmSync(dir, {recursive: true, force: true}); }
+    } finally {
+        rmSync(dir, {recursive: true, force: true});
+    }
 }
 
 const VALID = `### S1 returns the saved value
@@ -93,7 +100,9 @@ describe("plan-case production shape validator", () => {
             expect(result.exitCode).toBe(2);
             expect(result.stderr.toString()).toContain("UNREADABLE_CASE");
         } finally {
-            if (existsSync(file)) chmodSync(file, 0o600);
+            if (existsSync(file)) {
+                chmodSync(file, 0o600);
+            }
             rmSync(dir, {recursive: true, force: true});
         }
     });

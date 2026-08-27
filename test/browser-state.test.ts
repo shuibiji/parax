@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: isolated state files and marked child processes.
+/**
+ * @fileoverview 验证浏览器守护进程状态、进程身份和 Profile 锁
+ *
+ * Tier: gate · Cost: free · Method: isolated state files and marked child processes.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -18,12 +22,21 @@ import {
 const roots: string[] = [];
 const children: Array<ReturnType<typeof Bun.spawn>> = [];
 
+/**
+ * 创建隔离浏览器状态根目录
+ * @returns 状态根目录
+ */
 function fixture(): string {
     const root = mkdtempSync(join(tmpdir(), "parax-browser-state-"));
     roots.push(root);
     return root;
 }
 
+/**
+ * 构造有效的浏览器守护进程状态
+ * @param overrides 状态字段覆盖值
+ * @returns 浏览器守护进程状态
+ */
 function daemonState(overrides: Partial<BrowserDaemonState> = {}): BrowserDaemonState {
     return {
         version: 1,
@@ -43,7 +56,9 @@ afterEach(async () => {
         child.kill("SIGKILL");
         await child.exited;
     }
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("browser state", () => {

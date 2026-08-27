@@ -1,6 +1,12 @@
+/**
+ * @fileoverview 调用生产 Codex 适配器并解析真实结果
+ */
 import {spawnSync} from "node:child_process";
 import {join} from "node:path";
 
+/**
+ * Codex 适配器返回的结果字段
+ */
 export interface CodexResult {
     status?: string;
     agent_text?: string;
@@ -11,6 +17,15 @@ export interface CodexResult {
     reason?: string;
 }
 
+/**
+ * 执行生产 Codex 适配器
+ * @param runtimeRoot ParaX 运行时根目录
+ * @param cwd 目标仓库目录
+ * @param env 环境变量覆盖值
+ * @param args 适配器参数
+ * @param prompt 标准输入题面
+ * @returns Codex 结果
+ */
 export function runCodexAdapter(
     runtimeRoot: string,
     cwd: string,
