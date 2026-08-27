@@ -1,8 +1,7 @@
 /**
- * @fileoverview 计划草稿在回读发布前保持不可发现。
- *
- * 层级：gate。成本：免费。方法：从生产模板提取 Bash，在隔离仓库里真实执行。
+ * @fileoverview 验证计划草稿在原子发布前保持不可发现
  */
+// 层级：gate · 成本：免费 · 方法：在隔离仓库运行散文中的生产 Bash
 import {afterAll, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -21,6 +20,12 @@ const TEMPLATE = join(ROOT, "skills", "plan", "sections", "plan-writing.md.tmpl"
 const GENERATED = join(ROOT, "skills", "plan", "sections", "plan-writing.md");
 const dirs: string[] = [];
 
+/**
+ * 提取带标记的生产 Bash 片段
+ * @param text 模板正文
+ * @param marker 片段标记
+ * @returns Bash 片段
+ */
 function markedBash(text: string, marker: string): string {
     const start = `# PARAX_${marker}_BEGIN`;
     const end = `# PARAX_${marker}_END`;
@@ -31,6 +36,11 @@ function markedBash(text: string, marker: string): string {
     return text.slice(from, to + end.length);
 }
 
+/**
+ * 解析键值输出
+ * @param stdout 标准输出
+ * @returns 键值映射
+ */
 function values(stdout: string): Record<string, string> {
     return Object.fromEntries(stdout.trim().split("\n").filter(Boolean).map((line) => {
         const at = line.indexOf("=");
@@ -38,11 +48,19 @@ function values(stdout: string): Record<string, string> {
     }));
 }
 
+/**
+ * 创建隔离 Git 计划夹具
+ * @returns 夹具路径
+ */
 function fixture(): {root: string; home: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-plan-publication-"));
     dirs.push(root);
     const home = join(root, "home");
     mkdirSync(home);
+    /**
+     * 运行夹具 Git 命令
+     * @param args Git 参数
+     */
     const git = (...args: string[]) => {
         const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 10_000});
         expect(result.status, result.stderr).toBe(0);
@@ -56,6 +74,13 @@ function fixture(): {root: string; home: string} {
     return {root, home};
 }
 
+/**
+ * 执行提取出的生产 Bash
+ * @param fx 隔离夹具
+ * @param block Bash 片段
+ * @param extraEnv 附加环境变量
+ * @returns 命令结果
+ */
 function runBlock(
     fx: {root: string; home: string},
     block: string,
@@ -70,6 +95,11 @@ function runBlock(
     return {status: result.status, stdout: result.stdout, stderr: result.stderr};
 }
 
+/**
+ * 创建固定失败的 mv 命令夹具
+ * @param fx 隔离夹具
+ * @returns 环境变量和调用轨迹路径
+ */
 function failingMv(
     fx: {root: string; home: string},
 ): {env: Record<string, string>; trace: string} {
@@ -87,6 +117,12 @@ function failingMv(
     };
 }
 
+/**
+ * 定位隔离仓库中的当前计划
+ * @param fx 隔离夹具
+ * @param dir 计划目录
+ * @returns 定位命令输出
+ */
 function locate(fx: {root: string; home: string}, dir: string): string {
     const result = spawnSync(
         "bun",

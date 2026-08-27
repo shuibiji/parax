@@ -1,8 +1,11 @@
+/**
+ * @fileoverview 验证规划阶段在 Claude 与 Codex 宿主中的外部审查协议
+ */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {getHostConfig} from "../hosts/index.ts";
-import type {BuildContext} from "../scripts/resolvers/index.ts";
+import {getHostConfig} from "../hosts";
+import type {BuildContext} from "../scripts/resolvers";
 import {
     genPlanningVoicePass,
     genPlanningVoicePreflight,
@@ -21,6 +24,11 @@ interface PlanningPhase {
     challenge: RegExp[];
 }
 
+/**
+ * 创建指定宿主的构建上下文
+ * @param host 宿主名称
+ * @returns 构建上下文
+ */
 function voiceContext(host: Host): BuildContext {
     return {
         skillName: "planning-voice-test",
@@ -32,15 +40,36 @@ function voiceContext(host: Host): BuildContext {
     };
 }
 
+/**
+ * 渲染指定宿主的模板文件
+ * @param relativePath 模板相对路径
+ * @param skill Skill 名称
+ * @param host 宿主名称
+ * @returns 渲染产物
+ */
 function renderFile(relativePath: string, skill: string, host: Host): string {
     const template = readFileSync(join(ROOT, relativePath), "utf8");
     return renderTemplate(template, skill, getHostConfig(host));
 }
 
+/**
+ * 渲染指定宿主的模板文本
+ * @param template 模板文本
+ * @param skill Skill 名称
+ * @param host 宿主名称
+ * @returns 渲染产物
+ */
 function renderText(template: string, skill: string, host: Host): string {
     return renderTemplate(template, skill, getHostConfig(host));
 }
 
+/**
+ * 提取两个标记之间的文本
+ * @param output 完整文本
+ * @param start 起始标记
+ * @param end 结束标记
+ * @returns 标记之间的文本
+ */
 function between(output: string, start: string, end: string): string {
     const from = output.indexOf(start);
     const to = output.indexOf(end, from + start.length);
@@ -50,6 +79,12 @@ function between(output: string, start: string, end: string): string {
     return output.slice(from, to);
 }
 
+/**
+ * 渲染 Autoplan 的指定外部审查阶段
+ * @param fragment 阶段片段
+ * @param host 宿主名称
+ * @returns 阶段产物
+ */
 function autoplanPhase(fragment: "plan-review" | "eng-review", host: Host): string {
     return renderText(
         `{{AUTOPLAN_VOICE_RULES:setup}}\n{{AUTOPLAN_VOICE_RULES:${fragment}}}\n{{AUTOPLAN_VOICE_RULES:audit}}`,
@@ -58,6 +93,11 @@ function autoplanPhase(fragment: "plan-review" | "eng-review", host: Host): stri
     );
 }
 
+/**
+ * 收集指定宿主的规划审查阶段
+ * @param host 宿主名称
+ * @returns 规划审查阶段
+ */
 function planningPhases(host: Host): PlanningPhase[] {
     const plan = renderFile("skills/plan/SKILL.md.tmpl", "plan", host);
     const planWriting = renderFile(
@@ -162,14 +202,32 @@ function planningPhases(host: Host): PlanningPhase[] {
     ];
 }
 
+/**
+ * 查找缺失的审查问题
+ * @param output 阶段产物
+ * @param challenge 必需问题
+ * @returns 缺失问题
+ */
 function missingChallenge(output: string, challenge: RegExp[]): string[] {
     return challenge.filter((pattern) => !pattern.test(output)).map((pattern) => pattern.source);
 }
 
+/**
+ * 检查 Claude 宿主的双声协议缺口
+ * @param output 阶段产物
+ * @returns 协议缺口
+ */
 function claudeProtocolGaps(output: string): string[] {
     const gaps: string[] = [];
+    /**
+     * 登记缺失的协议条件
+     * @param name 条件名称
+     * @param present 条件是否存在
+     */
     const requires = (name: string, present: boolean): void => {
-        if (!present) gaps.push(name);
+        if (!present) {
+            gaps.push(name);
+        }
     };
 
     requires("foreground Claude subagent", output.includes("Claude subagent (Agent tool, foreground)"));
@@ -233,10 +291,22 @@ function claudeProtocolGaps(output: string): string[] {
     return gaps;
 }
 
+/**
+ * 检查 Codex 宿主的单宿主协议缺口
+ * @param output 阶段产物
+ * @returns 协议缺口
+ */
 function codexProtocolGaps(output: string): string[] {
     const gaps: string[] = [];
+    /**
+     * 登记缺失的协议条件
+     * @param name 条件名称
+     * @param present 条件是否存在
+     */
     const requires = (name: string, present: boolean): void => {
-        if (!present) gaps.push(name);
+        if (!present) {
+            gaps.push(name);
+        }
     };
 
     requires("external-Claude-unavailable label", output.includes("[external-claude-unavailable]"));

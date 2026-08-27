@@ -1,8 +1,7 @@
-/*
- * @fileoverview Post-publish verification installs the immutable registry release without reading user npm credentials.
- *
- * Tier: gate. Cost: free. Method: isolated production verifier with an npm registry/install stub.
+/**
+ * @fileoverview 验证已发布包使用隔离 npm 配置完成身份核对和安装探测
  */
+// 层级：gate · 成本：免费 · 方法：隔离验证器和 npm 注册表安装桩
 import {describe, expect, test} from "bun:test";
 import {
     chmodSync,

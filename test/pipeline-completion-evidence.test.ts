@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证流水线缺失阶段提示和实现完成证据
+ */
 import {describe, expect, test} from "bun:test";
 import {
     confirmedImplementationEvidence,
@@ -9,6 +12,12 @@ import type {ToolCall} from "./helpers/session-runner.ts";
 describe("pipeline completion evidence", () => {
     const root = "/fixture";
     const testPath = `${root}/test/math.test.js`;
+    /**
+     * 创建读取工具调用
+     * @param file_path 文件路径
+     * @param resultStatus 调用结果状态
+     * @returns 工具调用记录
+     */
     const read = (
         file_path: string,
         resultStatus: ToolCall["resultStatus"],

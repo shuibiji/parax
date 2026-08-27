@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: pinned package metadata, deterministic esbuild output, and check-mode mutation.
+/**
+ * @fileoverview 验证 Pretext 浏览器资产的固定依赖和可重现构建
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {createHash} from "node:crypto";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -15,10 +17,19 @@ import {
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
-const hash = (value: string | Buffer): string => createHash("sha256").update(value).digest("hex");
+/**
+ * 计算内容的 SHA-256
+ * @param value 文本或二进制内容
+ * @returns 十六进制摘要
+ */
+const hash = (value: string | Buffer): string => {
+    return createHash("sha256").update(value).digest("hex");
+};
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("Pretext deterministic asset", () => {

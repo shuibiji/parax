@@ -1,14 +1,25 @@
-// Tier: gate · Cost: free · Method: generated consumer prose plus real review-ledger shape validation.
+/**
+ * @fileoverview 验证 QA 终态证据在 Review、Ship 和台账中的消费方式
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
+/**
+ * 读取仓库文件
+ * @param path 仓库相对路径
+ * @returns 文件内容
+ */
+const read = (path: string): string => {
+    return readFileSync(join(ROOT, path), "utf8");
+};
 const roots: string[] = [];
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("QA consumers", () => {
@@ -77,6 +88,11 @@ describe("QA consumers", () => {
             "git", "-C", root, "-c", "user.name=QA Test", "-c", "user.email=qa@example.test",
             "commit", "-qm", "initial",
         ]);
+        /**
+         * 写入一条 QA 台账记录
+         * @param record QA 记录
+         * @returns 子进程结果
+         */
         const command = (record: unknown) => Bun.spawnSync([
             process.execPath, join(ROOT, "bin", "parax-review-log.ts"), "write",
         ], {

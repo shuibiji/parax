@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: extract and execute production Bash in an isolated repository.
+/**
+ * @fileoverview 验证计划设计评审散文中的生产命令能够真实执行
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -13,7 +15,7 @@ import {spawnSync} from "node:child_process";
 
 import {checkPlanArtifactShape, extractDesignEvidence} from "../lib/plan-artifact.ts";
 import {genPlanDesignReview} from "../scripts/resolvers/gen-plan-design-review.ts";
-import type {BuildContext} from "../scripts/resolvers/index.ts";
+import type {BuildContext} from "../scripts/resolvers";
 
 const ROOT = join(import.meta.dir, "..");
 const TEMPLATE = join(ROOT, "skills", "plan-design-review", "SKILL.md.tmpl");
@@ -74,16 +76,32 @@ interface CommandResult {
     stderr: string;
 }
 
+/**
+ * 提取文档中的 Bash 代码块
+ * @param text 文档正文
+ * @returns Bash 代码块
+ */
 function bashBlocks(text: string): string[] {
     return [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
 }
 
+/**
+ * 选择唯一包含标记的代码块
+ * @param blocks Bash 代码块
+ * @param marker 目标标记
+ * @returns 唯一代码块
+ */
 function oneBlock(blocks: string[], marker: string): string {
     const found = blocks.filter((block) => block.includes(marker));
     expect(found, `expected one production Bash block containing ${marker}`).toHaveLength(1);
     return found[0]!;
 }
 
+/**
+ * 提取计划发布命令块
+ * @param text 文档正文
+ * @returns 发布命令块
+ */
 function publicationBlocks(text: string): PublicationBlocks {
     const blocks = bashBlocks(text);
     return {
@@ -93,10 +111,22 @@ function publicationBlocks(text: string): PublicationBlocks {
     };
 }
 
+/**
+ * 提取带指定标记的运行命令块
+ * @param text 文档正文
+ * @param marker 目标标记
+ * @returns 运行命令块
+ */
 function runtimeBlock(text: string, marker: string): string {
     return oneBlock(bashBlocks(text), marker);
 }
 
+/**
+ * 填充生产命令占位符
+ * @param block 命令块
+ * @param values 占位符值
+ * @returns 完成填充的命令
+ */
 function fill(block: string, values: Record<string, string>): string {
     let result = block.replaceAll("${PARAX_ROOT}", ROOT);
     for (const [placeholder, value] of Object.entries(values)) {
@@ -106,6 +136,10 @@ function fill(block: string, values: Record<string, string>): string {
     return result;
 }
 
+/**
+ * 创建设计评审命令夹具
+ * @returns 隔离夹具
+ */
 function fixture(): Fixture {
     const root = mkdtempSync(join(tmpdir(), "parax-design-prose-"));
     dirs.push(root);
@@ -119,6 +153,11 @@ function fixture(): Fixture {
     writeFileSync(mockups, MOCKUPS);
     writeFileSync(image, TINY_PNG);
 
+    /**
+     * 运行夹具仓库的 Git 命令
+     * @param args Git 参数
+     * @returns 子进程结果
+     */
     const git = (...args: string[]) => spawnSync("git", args, {
         cwd: root,
         encoding: "utf8",
@@ -154,6 +193,14 @@ function fixture(): Fixture {
     };
 }
 
+/**
+ * 运行计划发布命令序列
+ * @param fx 隔离夹具
+ * @param plan 计划路径
+ * @param designRunId 设计评审运行编号
+ * @param through 执行终点
+ * @returns 命令结果
+ */
 function runPublication(
     fx: Fixture,
     plan: string,
@@ -180,6 +227,12 @@ function runPublication(
     return {status: result.status, stdout: String(result.stdout), stderr: String(result.stderr)};
 }
 
+/**
+ * 运行隔离 Bash 命令
+ * @param fx 隔离夹具
+ * @param script Bash 脚本
+ * @returns 命令结果
+ */
 function runBash(fx: Fixture, script: string): CommandResult {
     const result = spawnSync("bash", ["-u", "-o", "pipefail", "-c", script], {
         cwd: fx.root,
@@ -190,17 +243,35 @@ function runBash(fx: Fixture, script: string): CommandResult {
     return {status: result.status, stdout: String(result.stdout), stderr: String(result.stderr)};
 }
 
+/**
+ * 解析成功命令的 JSON 输出
+ * @param result 命令结果
+ * @returns JSON 对象
+ */
 function commandJson(result: CommandResult): Record<string, unknown> {
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
+/**
+ * 读取键值输出中的指定值
+ * @param stdout 标准输出
+ * @param key 键名
+ * @returns 键值
+ */
 function outputValue(stdout: string, key: string): string {
     const line = stdout.split("\n").find((entry) => entry.startsWith(`${key}=`));
     expect(line, `missing ${key} in production command output`).toBeDefined();
     return line!.slice(key.length + 1);
 }
 
+/**
+ * 调用评审台账命令
+ * @param fx 隔离夹具
+ * @param command 台账子命令
+ * @param input 标准输入
+ * @returns 命令结果
+ */
 function reviewLog(
     fx: Fixture,
     command: "read" | "write",
@@ -216,6 +287,11 @@ function reviewLog(
     return {status: result.status, stdout: String(result.stdout), stderr: String(result.stderr)};
 }
 
+/**
+ * 解析评审台账记录
+ * @param stdout 台账命令输出
+ * @returns 台账记录
+ */
 function reviewRecords(stdout: string): Array<Record<string, unknown>> {
     const json = stdout.split("---HEAD---")[0]?.trim() ?? "";
     const parsed: unknown = json ? JSON.parse(json) : [];
