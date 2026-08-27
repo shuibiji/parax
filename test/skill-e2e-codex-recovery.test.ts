@@ -1,9 +1,5 @@
 /**
- * @fileoverview The generated Codex skill must consume production recovery statuses correctly.
- *
- * Tier: periodic. Cost: paid Claude, fake Codex. Method: a real Claude Code process reads the
- * generated skill and drives the production adapter against an isolated Codex process whose
- * raw JSONL selects one recovery state. Each scenario verifies adapter calls and saved state.
+ * @fileoverview 验证生成的 Codex Skill 正确处理生产恢复状态
  */
 import {randomUUID} from "node:crypto";
 import {
@@ -66,6 +62,11 @@ type ScenarioContext = {
     result: SkillRunResult;
 };
 
+/**
+ * 判断恢复场景是否启用
+ * @param scenario 恢复场景
+ * @returns 是否启用
+ */
 function recoveryEnabled(scenario: Scenario): boolean {
     return evalsEnabled("periodic") && (!SELECTED_CASE || SELECTED_CASE === scenario);
 }
@@ -75,6 +76,12 @@ const noContentTest = recoveryEnabled("no-content") ? test : test.skip;
 const staleTest = recoveryEnabled("stale") ? test : test.skip;
 const authTest = recoveryEnabled("auth") ? test : test.skip;
 
+/**
+ * 在夹具仓库中执行 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     const result = Bun.spawnSync(["git", ...args], {
         cwd,
@@ -85,6 +92,12 @@ function git(cwd: string, ...args: string[]): string {
     return result.stdout.toString().trim();
 }
 
+/**
+ * 计算夹具项目标识
+ * @param fx Skill 夹具
+ * @param home 隔离主目录
+ * @returns 项目标识
+ */
 function fixtureSlug(fx: SkillFixture, home: string): string {
     const result = Bun.spawnSync([process.execPath, join(fx.root, "bin", "parax-slug.ts")], {
         cwd: fx.root,
@@ -96,6 +109,10 @@ function fixtureSlug(fx: SkillFixture, home: string): string {
     return result.stdout.toString().trim();
 }
 
+/**
+ * 写入按场景返回结果的 Codex 命令桩
+ * @param options 命令桩路径、场景和证据
+ */
 function writeFakeCodex(options: {
     path: string;
     scenario: Scenario;
@@ -161,13 +178,25 @@ process.exit(${JSON.stringify(options.scenario)} === "partial" ? 9 : 0);
     chmodSync(options.path, 0o755);
 }
 
+/**
+ * 读取 Codex 命令桩调用记录
+ * @param path 调用记录路径
+ * @returns 调用记录
+ */
 function capturedCalls(path: string): CapturedCall[] {
-    if (!existsSync(path)) { return []; }
+    if (!existsSync(path)) {
+        return [];
+    }
     return readFileSync(path, "utf8").split("\n")
         .filter((line) => line.trim() !== "")
         .map((line) => JSON.parse(line) as CapturedCall);
 }
 
+/**
+ * 校验恢复调用参数和上下文
+ * @param call 捕获的调用
+ * @param root 夹具根目录
+ */
 function assertResumeCall(call: CapturedCall, root: string): void {
     expect(call.args).toEqual([
         "exec",
@@ -188,6 +217,12 @@ function assertResumeCall(call: CapturedCall, root: string): void {
     expect(call.pointerExists).toBe(true);
 }
 
+/**
+ * 构建恢复场景提示词
+ * @param fx Skill 夹具
+ * @param scenario 恢复场景
+ * @returns 提示词
+ */
 function userPrompt(fx: SkillFixture, scenario: Scenario): string {
     const finish = {
         partial: "Return PARTIAL_RESULT=<the usable partial agent_text received from Codex>.",
@@ -211,6 +246,11 @@ function userPrompt(fx: SkillFixture, scenario: Scenario): string {
     ].join("\n");
 }
 
+/**
+ * 执行并校验一个恢复场景
+ * @param scenario 恢复场景
+ * @param verify 场景专用校验
+ */
 async function runScenario(
     scenario: Scenario,
     verify: (context: ScenarioContext) => void,
@@ -341,7 +381,9 @@ async function runScenario(
             });
         }
     }
-    if (failure !== undefined) throw failure;
+    if (failure !== undefined) {
+        throw failure;
+    }
 }
 
 periodic("generated Codex skill recovery decisions", () => {

@@ -1,9 +1,5 @@
 /**
- * @fileoverview A successful production Codegraph probe must lead to a real MCP graph read.
- *
- * Tier: periodic. Cost: paid. Method: build a real Codegraph index for an isolated Git
- * fixture, run the production probe, register that fixture's stdio MCP server directly with
- * the Agent SDK, and require graph-only evidence to determine the final concrete result.
+ * @fileoverview 验证 Codegraph 成功探测会驱动真实图读取
  */
 import {createHash, randomUUID} from "node:crypto";
 import {
@@ -37,6 +33,14 @@ type PathFingerprint =
     | {kind: "link"; target: string; mtimeMs: number}
     | {kind: "other"; mtimeMs: number};
 
+/**
+ * 运行隔离测试命令
+ * @param command 命令参数
+ * @param cwd 工作目录
+ * @param env 环境变量
+ * @param timeout 超时时间
+ * @returns 命令结果
+ */
 function run(
     command: string[],
     cwd: string,
@@ -58,6 +62,14 @@ function run(
     };
 }
 
+/**
+ * 运行必须成功的隔离命令
+ * @param command 命令参数
+ * @param cwd 工作目录
+ * @param env 环境变量
+ * @param timeout 超时时间
+ * @returns 成功的命令结果
+ */
 function mustRun(
     command: string[],
     cwd: string,
@@ -69,12 +81,23 @@ function mustRun(
     return result;
 }
 
+/**
+ * 读取隔离仓库的 Git 状态
+ * @param root 仓库根目录
+ * @param env 环境变量
+ * @returns 提交、分支、引用和工作树状态
+ */
 function gitState(root: string, env: Record<string, string> = {}): {
     head: string;
     branch: string;
     refs: string;
     status: string;
 } {
+    /**
+     * 运行一条 Git 命令
+     * @param args Git 参数
+     * @returns 标准输出
+     */
     const git = (...args: string[]): string => mustRun(["git", ...args], root, env).stdout;
     return {
         head: git("rev-parse", "HEAD"),
@@ -84,13 +107,23 @@ function gitState(root: string, env: Record<string, string> = {}): {
     };
 }
 
+/**
+ * 记录路径的类型和内容指纹
+ * @param path 目标路径
+ * @param hashContent 是否计算文件内容摘要
+ * @returns 路径指纹
+ */
 function fingerprint(path: string, hashContent = true): PathFingerprint {
-    if (!existsSync(path)) { return {kind: "missing"}; }
+    if (!existsSync(path)) {
+        return {kind: "missing"};
+    }
     const stat = lstatSync(path);
     if (stat.isSymbolicLink()) {
         return {kind: "link", target: readlinkSync(path), mtimeMs: stat.mtimeMs};
     }
-    if (!stat.isFile()) { return {kind: "other", mtimeMs: stat.mtimeMs}; }
+    if (!stat.isFile()) {
+        return {kind: "other", mtimeMs: stat.mtimeMs};
+    }
     return {
         kind: "file",
         size: stat.size,
@@ -101,6 +134,11 @@ function fingerprint(path: string, hashContent = true): PathFingerprint {
     };
 }
 
+/**
+ * 记录真实用户配置的路径指纹
+ * @param realHome 真实用户主目录
+ * @returns 配置路径及其指纹
+ */
 function operatorConfigSnapshot(realHome: string): Record<string, PathFingerprint> {
     const ordinary = [
         join(realHome, ".claude.json"),
@@ -116,11 +154,21 @@ function operatorConfigSnapshot(realHome: string): Record<string, PathFingerprin
     return snapshot;
 }
 
+/**
+ * 提取指定名称的工具调用
+ * @param result Agent SDK 结果
+ * @param name 工具名称
+ * @returns 工具调用记录
+ */
 function toolUses(result: AgentSdkResult, name: string): ToolUse[] {
     return result.events.flatMap((event) => {
-        if (event.type !== "assistant") { return []; }
+        if (event.type !== "assistant") {
+            return [];
+        }
         const content = (event as {message?: {content?: unknown[]}}).message?.content;
-        if (!Array.isArray(content)) { return []; }
+        if (!Array.isArray(content)) {
+            return [];
+        }
         return content.flatMap((block) => {
             const value = block as {
                 type?: string;
@@ -135,11 +183,21 @@ function toolUses(result: AgentSdkResult, name: string): ToolUse[] {
     });
 }
 
+/**
+ * 查找指定工具调用对应的结果
+ * @param result Agent SDK 结果
+ * @param toolUseId 工具调用编号
+ * @returns 工具结果正文和错误状态
+ */
 function linkedToolResult(result: AgentSdkResult, toolUseId: string): {content: string; isError: boolean} {
     const matches = result.events.flatMap((event) => {
-        if (event.type !== "user") { return []; }
+        if (event.type !== "user") {
+            return [];
+        }
         const content = (event as {message?: {content?: unknown[]}}).message?.content;
-        if (!Array.isArray(content)) { return []; }
+        if (!Array.isArray(content)) {
+            return [];
+        }
         return content.flatMap((block) => {
             const value = block as {
                 type?: string;
@@ -147,7 +205,9 @@ function linkedToolResult(result: AgentSdkResult, toolUseId: string): {content: 
                 content?: unknown;
                 is_error?: boolean;
             };
-            if (value.type !== "tool_result" || value.tool_use_id !== toolUseId) { return []; }
+            if (value.type !== "tool_result" || value.tool_use_id !== toolUseId) {
+                return [];
+            }
             const rendered = typeof value.content === "string"
                 ? value.content
                 : JSON.stringify(value.content);
@@ -158,15 +218,27 @@ function linkedToolResult(result: AgentSdkResult, toolUseId: string): {content: 
     return matches[0]!;
 }
 
+/**
+ * 拼接最后一轮助手文本
+ * @param result Agent SDK 结果
+ * @returns 助手最终正文
+ */
 function finalAssistantText(result: AgentSdkResult): string {
     const lastTurn = result.assistantTurns.at(-1);
     const content = lastTurn?.message?.content;
-    if (!Array.isArray(content)) { return ""; }
+    if (!Array.isArray(content)) {
+        return "";
+    }
     return (content as Array<{type?: string; text?: string}>)
         .flatMap((block) => block.type === "text" && block.text ? [block.text] : [])
         .join("\n");
 }
 
+/**
+ * 写入 Agent SDK 原始转录
+ * @param path 转录文件路径
+ * @param result Agent SDK 结果
+ */
 function writeTranscript(path: string, result: AgentSdkResult): void {
     writeFileSync(
         path,
@@ -354,7 +426,9 @@ periodic("successful Codegraph probe changes a real agent result", () => {
                 });
             }
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 600_000);
 });
 

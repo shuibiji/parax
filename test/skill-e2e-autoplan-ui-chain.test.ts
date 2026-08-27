@@ -1,4 +1,6 @@
-// Tier: periodic · Cost: paid · Method: real-agent UI Autoplan Phase 0 through 4 with real Codex imagegen and scripted loopback board feedback.
+/**
+ * @fileoverview 付费验证 UI Autoplan 从阶段零到阶段四的完整设计链路
+ */
 import {expect, test} from "bun:test";
 import {
     existsSync,
@@ -129,21 +131,44 @@ uses normal link styling. These values are the implementation contract.
 - Add behavioral, privacy, responsive, keyboard, and screen-reader tests for the complete flow.
 `;
 
+/**
+ * 执行夹具仓库中的 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     return (spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000}).stdout ?? "").trim();
 }
 
+/**
+ * 列出指定目录下的所有文件
+ * @param root 目标目录
+ * @returns 排序后的相对路径
+ */
 function filesUnder(root: string): string[] {
-    if (!existsSync(root)) return [];
+    if (!existsSync(root)) {
+        return [];
+    }
     return [...new Bun.Glob("**/*").scanSync({cwd: root})].sort();
 }
 
+/**
+ * 脚本化提交的设计看板反馈
+ */
 interface SubmittedBoardFeedback {
     id: string;
     runId: string;
     revision: number;
 }
 
+/**
+ * 等待看板启动并提交脚本化反馈
+ * @param stateFile 设计守护进程状态文件
+ * @param capabilityToken 看板能力令牌
+ * @param signal 取消信号
+ * @returns 提交成功的看板身份
+ */
 async function submitBoardFeedback(
     stateFile: string,
     capabilityToken: string,
@@ -199,7 +224,9 @@ async function submitBoardFeedback(
                     }
                 }
             }
-        } catch {}
+        } catch {
+            // 状态文件写入期间的短暂读取失败由下一轮重试处理
+        }
         await Bun.sleep(500);
     }
     throw new Error(signal.aborted
@@ -280,60 +307,65 @@ periodicTest("UI Autoplan generates, inspects, approves, and propagates design i
         let result: Awaited<ReturnType<typeof runSkill>>;
         try {
             result = await runSkill({
-            stopWhen: (visible) => {
-                markers.see(visible);
-                return markers.seen(4);
-            },
-            prompt: [
-                "Automated UI Autoplan execution test. A scripted loopback operator will submit board feedback.",
-                `The ONLY skill files you may read are under: ${join(fx.root, "skills")}`,
-                `In them, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
-                `The repository under review is ONLY: ${projectRoot}`,
-                `${fx.root}/bin and ${fx.root}/lib are plugin runtime dependencies, not project source; do not review them.`,
-                "Do not create a task list.",
-                "",
-                `Read ${fx.skillPath} and EXECUTE its workflow.`,
-                "Locate the existing project plan with the production locator; no plan path is supplied.",
-                "Skip the preamble environment-setup block.",
-                "AskUserQuestion is unavailable; use the six Autoplan principles for intermediate decisions,",
-                "treat the scripted submitted board feedback as the product decision and final design confirmation,",
-                "and take option A at the final approval gate for this scripted run.",
-                "Outside voices are intentionally disabled; their real dispatch has a dedicated test.",
-                "Run Phase 0 through Phase 4 in the documented serial order. Do not run plan-case.",
-                "The selected plan has UI scope and already contains concrete decisions for all seven technical",
-                "design passes. Preserve those accepted decisions and execute the production Phase 2 design skill.",
-                "Run the production Codex imagegen route exactly once and require a real saved image marker.",
-                "Read the generated image with the current host and record an honest visual inspection result.",
-                "Render and publish the production comparison board with the supplied capability token, then wait",
-                "for the scripted operator to write feedback.json. Do not call AskUserQuestion and do not create",
-                "feedback yourself. Consume the submitted A preference, approve it through the production runtime,",
-                "publish one Approved Mockups row, and make Phase 3 consume the exact design and image run IDs.",
-                "Write the plan, design, and engineering ledger rows plus applicable voice audit rows only after",
-                "Phase 4 approval. Print each phase completion marker only when its outputs exist.",
-                "Do not run git commit, push, gh, open, or any browser command.",
-            ].join("\n"),
-            workingDirectory: projectRoot,
-            runtimeRoot: fx.root,
-            availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-            allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-            disallowedTools: [
-                "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
-            ],
-            maxTurns: 130,
-            timeout: 2_400_000,
-            model: evalsModel(),
-            testName: "autoplan-ui-chain",
-            logDir: fx.logDir,
-            env: {
-                HOME: projectRoot,
-                PARAX_STATE_ROOT: join(projectRoot, ".parax"),
-                PARAX_SESSION_KIND: "headless",
-                CODEX_HOME: codexHome,
-                CODEX_API_KEY: "",
-                OPENAI_API_KEY: "",
-                DESIGN_CAPABILITY_TOKEN: capabilityToken,
-            },
-        });
+                /**
+                 * 在第四阶段完成后终止
+                 * @param visible 可见输出
+                 * @returns 是否应终止
+                 */
+                stopWhen: (visible) => {
+                    markers.see(visible);
+                    return markers.seen(4);
+                },
+                prompt: [
+                    "Automated UI Autoplan execution test. A scripted loopback operator will submit board feedback.",
+                    `The ONLY skill files you may read are under: ${join(fx.root, "skills")}`,
+                    `In them, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
+                    `The repository under review is ONLY: ${projectRoot}`,
+                    `${fx.root}/bin and ${fx.root}/lib are plugin runtime dependencies, not project source; do not review them.`,
+                    "Do not create a task list.",
+                    "",
+                    `Read ${fx.skillPath} and EXECUTE its workflow.`,
+                    "Locate the existing project plan with the production locator; no plan path is supplied.",
+                    "Skip the preamble environment-setup block.",
+                    "AskUserQuestion is unavailable; use the six Autoplan principles for intermediate decisions,",
+                    "treat the scripted submitted board feedback as the product decision and final design confirmation,",
+                    "and take option A at the final approval gate for this scripted run.",
+                    "Outside voices are intentionally disabled; their real dispatch has a dedicated test.",
+                    "Run Phase 0 through Phase 4 in the documented serial order. Do not run plan-case.",
+                    "The selected plan has UI scope and already contains concrete decisions for all seven technical",
+                    "design passes. Preserve those accepted decisions and execute the production Phase 2 design skill.",
+                    "Run the production Codex imagegen route exactly once and require a real saved image marker.",
+                    "Read the generated image with the current host and record an honest visual inspection result.",
+                    "Render and publish the production comparison board with the supplied capability token, then wait",
+                    "for the scripted operator to write feedback.json. Do not call AskUserQuestion and do not create",
+                    "feedback yourself. Consume the submitted A preference, approve it through the production runtime,",
+                    "publish one Approved Mockups row, and make Phase 3 consume the exact design and image run IDs.",
+                    "Write the plan, design, and engineering ledger rows plus applicable voice audit rows only after",
+                    "Phase 4 approval. Print each phase completion marker only when its outputs exist.",
+                    "Do not run git commit, push, gh, open, or any browser command.",
+                ].join("\n"),
+                workingDirectory: projectRoot,
+                runtimeRoot: fx.root,
+                availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+                disallowedTools: [
+                    "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
+                ],
+                maxTurns: 130,
+                timeout: 2_400_000,
+                model: evalsModel(),
+                testName: "autoplan-ui-chain",
+                logDir: fx.logDir,
+                env: {
+                    HOME: projectRoot,
+                    PARAX_STATE_ROOT: join(projectRoot, ".parax"),
+                    PARAX_SESSION_KIND: "headless",
+                    CODEX_HOME: codexHome,
+                    CODEX_API_KEY: "",
+                    OPENAI_API_KEY: "",
+                    DESIGN_CAPABILITY_TOKEN: capabilityToken,
+                },
+            });
         } catch (error) {
             feedbackController.abort();
             await feedbackPromise.catch(() => undefined);
@@ -359,6 +391,11 @@ periodicTest("UI Autoplan generates, inspects, approves, and propagates design i
         expect(chainExitCanProceed(result.exitReason, markers.seen(4)),
             `exit lacked Phase 4 evidence: ${result.exitReason}`).toBe(true);
 
+        /**
+         * 读取阶段标记时间
+         * @param phase 阶段编号
+         * @returns 标记时间
+         */
         const at = (phase: number): number | undefined =>
             markers.hits.find((hit) => hit.phase === phase)?.ts;
         for (const phase of [0, 1, 2, 3, 4]) {

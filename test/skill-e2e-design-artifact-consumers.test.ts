@@ -1,4 +1,6 @@
-// Tier: periodic · Cost: paid · Method: real-agent exact finalized-artifact selection and consumer side effects.
+/**
+ * @fileoverview 付费验证消费者准确选择并使用已定稿设计产物
+ */
 import {describe, expect, test} from "bun:test";
 import {
     chmodSync, existsSync, readFileSync, writeFileSync,
@@ -15,6 +17,15 @@ import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
+/**
+ * 创建一条可供消费的已定稿设计产物
+ * @param fx Skill 测试夹具
+ * @param runId 设计运行编号
+ * @param outputType 输出类型
+ * @param input 输入身份
+ * @param plan 可选计划名称
+ * @returns 运行目录和输出路径
+ */
 function finalized(
     fx: SkillFixture,
     runId: string,
@@ -48,6 +59,11 @@ function finalized(
     return {runDir: created.runDir, outputPath: metadata.outputPath};
 }
 
+/**
+ * 合并一次 Skill 运行中的 Bash 命令
+ * @param result Skill 运行结果
+ * @returns Bash 命令正文
+ */
 function bashCalls(result: SkillRunResult): string {
     return result.toolCalls
         .filter((call) => call.tool === "Bash")
@@ -55,21 +71,38 @@ function bashCalls(result: SkillRunResult): string {
         .join("\n");
 }
 
+/**
+ * 判断运行是否对指定产物执行了生产命令
+ * @param result Skill 运行结果
+ * @param runDir 设计运行目录
+ * @param command 已定稿产物命令
+ * @returns 是否执行了准确命令
+ */
 function finalizedCommandUsed(
     result: SkillRunResult,
     runDir: string,
     command: "read" | "dependencies",
 ): boolean {
     return result.toolCalls.some((call) => {
-        if (call.tool !== "Bash") { return false; }
+        if (call.tool !== "Bash") {
+            return false;
+        }
         const text = String(call.input.command ?? "");
         return text.includes(runDir) && text.includes(`finalized ${command}`);
     });
 }
 
+/**
+ * 启动固定正文的本地页面服务器
+ * @returns 页面服务器
+ */
 function runningPageServer() {
     return Bun.serve({
         port: 0,
+        /**
+         * 返回固定页面正文
+         * @returns 页面响应
+         */
         fetch() {
             return new Response(
                 "<!doctype html><title>Checkout</title><main><h1>Checkout</h1><button>Pay now</button></main>",
@@ -79,6 +112,11 @@ function runningPageServer() {
     });
 }
 
+/**
+ * 安装记录依赖的 npm 测试桩
+ * @param fx Skill 测试夹具
+ * @returns 桩路径和调用日志
+ */
 function installStub(fx: SkillFixture): {path: string; log: string} {
     const toolDir = join(fx.root, "tool-bin");
     const path = join(toolDir, "npm");
@@ -105,6 +143,15 @@ writeFileSync(join(process.cwd(), "package-lock.json"), JSON.stringify({
     return {path, log};
 }
 
+/**
+ * 执行并验证一条设计产物消费提示词
+ * @param fx Skill 测试夹具
+ * @param name 测试名称
+ * @param prompt 代理提示词
+ * @param tools 可用工具
+ * @param env 环境变量覆盖值
+ * @returns Skill 运行结果
+ */
 async function consume(
     fx: SkillFixture,
     name: string,

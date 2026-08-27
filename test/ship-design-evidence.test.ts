@@ -1,19 +1,34 @@
-// Tier: gate · Cost: free · Method: generated Ship visual-evidence contract plus a literal mutation guard.
+/**
+ * @fileoverview 验证 Ship 对当前视觉证据的发布门禁
+ */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
+
+// Claude 与 Codex 的 Ship 生产产物
 const ROOT = join(import.meta.dir, "..");
 const CLAUDE = [
     join(ROOT, "skills", "ship", "SKILL.md"),
     join(ROOT, "skills", "ship", "sections", "design-review-lite.md"),
 ];
-const CODEX = [join(ROOT, ".agents", "skills", "ship", "SKILL.md")];
+const CODEX = [codexSkillPath("ship")];
 
+/**
+ * 合并指定宿主的 Ship 产物
+ * @param paths 产物路径
+ * @returns 合并后的正文
+ */
 function product(paths: readonly string[]): string {
     return paths.map((path) => readFileSync(path, "utf8")).join("\n");
 }
 
+/**
+ * 检查视觉发布门禁中的必需规则
+ * @param text Ship 产物正文
+ * @returns 缺失规则列表
+ */
 function problems(text: string): string[] {
     const normalized = text.replace(/\s+/g, " ");
     const missing: string[] = [];
@@ -27,7 +42,9 @@ function problems(text: string): string[] {
         '"visual_verification":"pass|fail_accepted|not_applicable"',
         '"visual_audit_id":"<audit-id|none>"',
     ]) {
-        if (!normalized.includes(marker)) missing.push(`missing ${marker}`);
+        if (!normalized.includes(marker)) {
+            missing.push(`missing ${marker}`);
+        }
     }
     return missing;
 }
