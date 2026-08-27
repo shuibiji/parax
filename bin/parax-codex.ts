@@ -327,8 +327,9 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
             continue;
         }
         if (event["type"] !== "item.completed") {
-            // codex 每做一件事会发两条消息:开始一条、做完一条。这里只认"做完"那条;
-            // 两条都收的话,过程记录里每条命令会重复出现两遍。
+            /*
+             * 每项会发送开始和完成事件，只处理完成事件，避免过程记录中的命令重复
+             */
             continue;
         }
         const item = event["item"] as Record<string, unknown> | undefined;
@@ -345,29 +346,27 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
             continue;
         }
         if (item["type"] === "command_execution") {
-            // 只记 codex 跑了哪条命令,不记这条命令打印出来的内容。原因:审查一段不怀好意的代码改动时,
-            // codex 可能被骗去读 .env、密钥这类敏感文件,那些内容会出现在命令输出里;把输出一并带回去,
-            // 等于把密钥送进调用它的 AI 和你的终端。只留命令本身,已经够看清 codex 做了什么。
+            /*
+             * 只记录 Codex 执行的命令，不记录可能包含环境变量或密钥等敏感值的命令输出
+             */
             const command = item["command"];
             if (typeof command === "string" && command.length > 0) {
                 traceParts.push(`[codex ran] ${command}`);
             }
             continue;
         }
-        // 其它类型的消息一律跳过:codex 以后升级可能多出新的消息种类,这样解析也不会报错。
-        // 怀疑它的输出格式变了,就按 test/fixtures/README.md 重新抓一份真实样本来对比。
+        /*
+         * 忽略其他事件类型以兼容后续扩展；若怀疑输出格式变化，按 test/fixtures/README.md 重新抓取真实样本
+         */
     }
 
     const has_content = assistant_messages > 0;
     const agent_text = contents.join("\n");
     const trace = capText(traceParts.join("\n\n"), TRACE_TOTAL_CAP);
-    // 这里判断 codex 有没有报出严重问题(它用 [P1] 标记严重问题)。宁可多报(你扫一眼原文就能自己否掉),
-    // 也绝不能漏报(把真严重问题静默放过),所以刻意从宽:
-    // ① 不去掉代码块的包裹——万一整段回复被一对代码块围栏(三个反引号)整个包住,去掉反而全看不见;
-    // ② 不要求 [P1] 出现在固定位置——它可能写成"先说事、末尾才标"(- foo [P1]);
-    // ③ 只精准删掉"no [P1]"(意思是"没有严重问题")这个词组本身,不连带删整行、也不跨行删,
-    //    否则同一行或下一行里真正的 [P1] 会被误伤。
-    // 删掉"没有严重问题"这种说法后,原文里但凡还出现 [P1],就判定有严重问题。
+    /*
+     * 严重问题采用宽松识别：保留代码围栏，不限制 [P1] 的位置，只删除表示“没有严重问题”的
+     * no [P1] 短语，避免误删同一行或后续真正的 [P1]
+     */
     const textForGate = agent_text.replace(/\bno[ \t]+\[P1\]/gi, "");
     const has_p1 = /\[P1\]/.test(textForGate);
 
@@ -384,8 +383,9 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
         }
     }
     const recommendation_valid = has_recommendation && has_because;
-    // 认证失败要从两个地方找:登录凭证续期失败,错误走"报错通道";而 API 密钥被服务端拒(401),
-    // 错误却夹在正常输出里、报错通道是空的。所以两处都扫——只看报错通道,用密钥的用户永远查不出来。
+    /*
+     * 认证失败既可能出现在错误通道中，也可能以 401 等内容夹在正常输出里，因此同时检查两处
+     */
     const auth_failed = detectAuthFailure(stderrContent) || detectAuthFailure(error_reason ?? "");
     const stderr: string | null = stderrContent.trim() ? stderrContent.trim() : null;
 
@@ -589,10 +589,9 @@ function execCodexToStdout(
     const startedAt = Date.now();
 
     try {
-        // 超时后必须用 SIGKILL 这个"强制结束"信号:温和些的默认信号(SIGTERM)能被 codex 忽略,
-        // 一旦它卡死,就会把你的整个会话永远吊在那里(test/fixtures/timeout-repro.ts 能复现这个坑);
-        // SIGKILL 没法被忽略,时间一到必被结束。被这样结束后,退出码会是空的(下面用 ?? -1 归成负数)、
-        // 并带上 "SIGKILL" 这个结束信号——后面判断是不是超时就靠这两点。
+        /*
+         * 超时使用 Codex 无法忽略的 SIGKILL，避免卡死持续占用会话；强制结束时的空退出码和信号供后续识别超时
+         */
         const result = Bun.spawnSync(codexArgv, {
             stdin: Buffer.from(prompt),
             stdout: "pipe",
@@ -622,8 +621,9 @@ function execCodexToStdout(
     const stderr_tail = stderrOut.trim() ? stderrOut.trim().slice(-STDERR_TAIL_CAP) : null;
 
     if (exitCode < 0 && signalCode) {
-        // 进程被信号结束分两种:真跑满了时限,那是超时;还没到时限就死了,那是被系统强杀或自己崩了
-        //(比如内存爆了、程序崩溃)。把"崩了"谎报成"超时",会误导调用方傻等着加时重试,所以如实说死因。
+        /*
+         * 只有达到时限才把信号结束判为超时，提前结束按外部强杀或崩溃报告，避免误导调用方加时重试
+         */
         const elapsedMs = Date.now() - startedAt;
         const timedOut = elapsedMs >= TIMEOUT_MS;
         let status: CodexRunStatus;
@@ -664,10 +664,10 @@ function execCodexToStdout(
         status = CODEX_RUN_STATUS.OK;
     }
 
-    // 失败原因按状态分别取:认证失败给对应的补救提示;普通失败优先用 codex 输出里那条错误原文
-    //(codex 调 API 出错时报错通道是空的、原因只在输出里;要是连这条也没有,就退回去看报错通道的尾巴);
-    //"有回应但没解析出内容"时带上诊断——出现读不懂的行,说明 codex 输出格式可能变了,调用方一看原因
-    // 就能分清是"它没答"还是"它答了但我们没认出来";其余状态,名字本身已说明问题。
+    /*
+     * 认证失败返回补救提示，普通失败优先采用 Codex 错误事件并在缺失时提示查看 stderr_tail；
+     * 无内容且存在无法解析的行时说明输出格式可能变化，其余状态直接使用状态名
+     */
     let reason: string;
     if (status === CODEX_RUN_STATUS.AUTH_FAILED) {
         if (hasApiKey) {
@@ -699,8 +699,9 @@ function execCodexToStdout(
         reason = status;
     }
 
-    // 存对话是"要明确打开才生效"(设 CODEX_SAVE_SESSION=1)。流水线里的自动调用,和你手动延续的
-    // 对话,走的是同一个入口;默认一律不存,否则流水线每跑一次,就会把你正接着聊的那次对话记录覆盖掉。
+    /*
+     * 仅在 CODEX_SAVE_SESSION=1 时保存会话，默认关闭以免自动调用覆盖手动续聊的记录
+     */
     let session_saved = false;
     if (
         process.env["CODEX_SAVE_SESSION"] === "1"
@@ -1135,8 +1136,9 @@ function dispatch(argv: readonly string[]): number {
         case "resume": {
             const prompt = readFileSync(0, "utf8");
             const repoRoot = process.env["REPO_ROOT"] ?? process.cwd();
-            // 恢复模式从标准输入接收提示并通过工作目录定位仓库
-            // 沙箱和联网能力仍逐次显式声明，不依赖旧会话配置
+            /*
+             * 恢复模式从标准输入接收提示并通过工作目录定位仓库，沙箱与联网能力仍逐次显式声明
+             */
             return execCodexToStdout(
                 [
                     "codex",

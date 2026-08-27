@@ -1,33 +1,5 @@
 /**
- * @fileoverview 付费跑的结果存下来、跟上次比。
- *
- * 移植自参考实现 `test/helpers/eval-store.ts`(786 行)。机制照抄:
- * 收集器边跑边原子落盘 → 收尾写正式文件 → 自动与上一次比 → 把数字翻成人话。
- *
- * ## 它补的洞
- *
- * 此前 parax 跑完一次付费用例,结果只在 stderr 打一行就没了。
- * 2026-07-28 那次 autoplan 串跑花了 $4.107、59 轮、767 秒,数据除了贴进对话里
- * **哪儿都没存** —— 下次再跑不知道是快了还是慢了、贵了还是便宜了、
- * 工具调用是不是悄悄翻倍。钱花了,证据没留下。
- *
- * ## 与参考实现的差异(都是 parax 侧的事实,不是随手改)
- *
- * 1. **项目目录直接用 `projectDir()`**。参考实现要起子进程跑 `gstack-slug`
- *    再正则抠 `SLUG=`(它那边 slug 是 bash 脚本);parax 的 `bin/parax-slug.ts`
- *    导出了纯函数,直接 import 即可,少一次进程、少一处解析失败点。
- * 2. **没有 llm-judge 档**。参考实现的 tier 是 `'e2e' | 'llm-judge'`,
- *    parax 还没有 LLM 评委(见 .notes/remaining-plan.md P1.2),所以 tier 取
- *    parax 自己的档位名 `gate | periodic | codex`,与 `PARAX_EVALS_TIER` 同源。
- * 3. **不存完整转录**。参考实现把 `transcript` 整个塞进结果文件,一次跑几 MB。
- *    parax 只存**工具调用计数**(比较需要的就是这个)+ 转录落点路径。
- *    完整转录已由 e2e-fixture 的 logDir 留在样例外(2026-07-28 加的),
- *    存两份是浪费,而且大文件会让 `eval:list` 之类的命令变慢。
- *
- * ## 落点
- *
- * `~/.parax/projects/<slug>/evals/{版本}-{分支}-{档位}-{时间戳}.json`
- * 跑到一半的增量写在同目录的 `_partial-<档位>.json`(原子写,崩了也留得住)。
+ * @fileoverview 持久化评测结果并与上一次运行对比
  */
 import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync} from "node:fs";
 import {hostname} from "node:os";
@@ -36,35 +8,37 @@ import {spawnSync} from "node:child_process";
 import {deriveSlug, projectDir} from "../../bin/parax-slug.ts";
 import {expandTilde} from "../../lib/jsonl-store.ts";
 
-/** 结果文件的格式版本。字段有增删时 +1,读取方按它判断能不能比。 */
+/**
+ * 评测结果文件格式版本
+ */
 export const EVAL_SCHEMA_VERSION = 2;
 
-/** parax 的档位。与 PARAX_EVALS_TIER 同源,不另造一套名字。 */
+/**
+ * ParaX 评测档位
+ */
 export type EvalTier = "gate" | "periodic" | "codex";
 
-/** 一条付费用例的结果。 */
+/**
+ * 单个评测用例的持久化结果
+ */
 export interface EvalTestEntry {
-    /** 用例名。**比较靠它配对**,所以改名等于换了一条用例(会显示为 removed + 新增)。 */
     name: string;
-    /** 来自哪个测试文件,便于回溯。 */
     suite: string;
     passed: boolean;
     durationMs: number;
     costUsd: number;
     turnsUsed?: number;
-    /** false means the CLI result event was unavailable, so costUsd/turnsUsed are not measurements. */
     usageReported?: boolean;
     model?: string;
-    /** success | timeout | error_max_turns | exit_code_N */
     exitReason?: string;
-    /** 工具名 → 调用次数。预算回归就看它。 */
     toolCounts?: Record<string, number>;
-    /** 转录落点(样例外的目录),挂了之后照着去查。 */
     transcriptDir?: string;
-    /** 失败时的错误摘要。 */
     error?: string;
 }
 
+/**
+ * 一次评测运行的持久化结果
+ */
 export interface EvalResult {
     schemaVersion: number;
     version: string;
@@ -77,32 +51,47 @@ export interface EvalResult {
     passed: number;
     failed: number;
     totalCostUsd: number;
-    /** false means totalCostUsd contains only reported entries and is not a complete total. */
     usageComplete?: boolean;
     totalDurationMs: number;
-    /** 从收集器建起到收尾的墙钟时间。与 totalDurationMs 的差反映并行度。 */
     wallClockMs?: number;
     tests: EvalTestEntry[];
-    /** 增量文件才有;正式文件没有这个字段。 */
     partial?: boolean;
 }
 
-// ─── 目录与元信息 ────────────────────────────────────────────────────────────
+// 评测目录与仓库元信息
 
-/** 本项目的 eval 目录。`~/.parax/projects/<slug>/evals/` */
+/**
+ * 返回当前项目的评测目录
+ * @returns 绝对评测目录
+ */
 export function evalDir(): string {
     return expandTilde(join(projectDir(deriveSlug()), "evals"));
 }
 
+/**
+ * 读取当前 Git 分支和提交
+ * @returns Git 元信息
+ */
 function gitInfo(): {branch: string; sha: string} {
-    const run = (...args: string[]): string =>
-        (spawnSync("git", args, {encoding: "utf8", timeout: 5000}).stdout ?? "").trim();
+    /**
+     * 执行只读 Git 查询
+     * @param args Git 参数
+     * @returns 标准输出
+     */
+    const run = (...args: string[]): string => {
+        return (spawnSync("git", args, {encoding: "utf8", timeout: 5000}).stdout ?? "").trim();
+    };
     return {
         branch: run("rev-parse", "--abbrev-ref", "HEAD") || "unknown",
         sha: run("rev-parse", "--short", "HEAD") || "unknown",
     };
 }
 
+/**
+ * 读取仓库版本号
+ * @param root 仓库根目录
+ * @returns 版本号或 unknown
+ */
 function repoVersion(root: string): string {
     try {
         const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {version?: string};
@@ -112,41 +101,70 @@ function repoVersion(root: string): string {
     }
 }
 
-// ─── 纯函数:比较 ────────────────────────────────────────────────────────────
+// 评测结果比较
 
-/** 从工具调用列表数出每个工具用了几次。 */
+/**
+ * 统计每个工具的调用次数
+ * @param calls 工具调用列表
+ * @returns 工具计数
+ */
 export function countTools(calls: readonly {tool: string}[]): Record<string, number> {
-    const out: Record<string, number> = {};
-    for (const c of calls) { out[c.tool] = (out[c.tool] ?? 0) + 1; }
-    return out;
+    const output: Record<string, number> = {};
+    for (const call of calls) {
+        output[call.tool] = (output[call.tool] ?? 0) + 1;
+    }
+    return output;
 }
 
 /**
- * 找上一次的结果文件。优先同分支,没有就取最近的任意分支。
- * `exclude` 传本次刚写的那个文件名,免得自己跟自己比。
+ * 查找上一次可比较的评测结果
+ * @param dir 评测目录
+ * @param tier 评测档位
+ * @param branch 当前分支
+ * @param exclude 本次结果路径
+ * @returns 上一次结果路径
  */
 export function findPreviousRun(
     dir: string, tier: EvalTier, branch: string, exclude: string,
 ): string | null {
     let files: string[];
-    try { files = readdirSync(dir).filter((f) => f.endsWith(".json") && !f.startsWith("_partial")); }
-    catch { return null; }
+    try {
+        files = readdirSync(dir)
+            .filter((file) => file.endsWith(".json") && !file.startsWith("_partial"));
+    } catch {
+        return null;
+    }
 
     const entries: {file: string; branch: string; timestamp: string}[] = [];
-    for (const f of files) {
-        const full = join(dir, f);
-        if (full === exclude) { continue; }
+    for (const file of files) {
+        const full = join(dir, file);
+        if (full === exclude) {
+            continue;
+        }
         try {
-            const d = JSON.parse(readFileSync(full, "utf8")) as Partial<EvalResult>;
-            if (d.tier !== tier) { continue; }
-            entries.push({file: full, branch: d.branch ?? "", timestamp: d.timestamp ?? ""});
-        } catch { continue; }
+            const result = JSON.parse(readFileSync(full, "utf8")) as Partial<EvalResult>;
+            if (result.tier !== tier) {
+                continue;
+            }
+            entries.push({
+                file: full,
+                branch: result.branch ?? "",
+                timestamp: result.timestamp ?? "",
+            });
+        } catch {
+            continue;
+        }
     }
-    if (entries.length === 0) { return null; }
-    entries.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-    return (entries.find((e) => e.branch === branch) ?? entries[0]!).file;
+    if (entries.length === 0) {
+        return null;
+    }
+    entries.sort((left, right) => right.timestamp.localeCompare(left.timestamp));
+    return (entries.find((entry) => entry.branch === branch) ?? entries[0]!).file;
 }
 
+/**
+ * 单个用例在两次运行间的变化
+ */
 export interface TestDelta {
     name: string;
     before: {
@@ -160,6 +178,9 @@ export interface TestDelta {
     change: "improved" | "regressed" | "unchanged";
 }
 
+/**
+ * 两次评测运行的完整对比
+ */
 export interface Comparison {
     beforeFile: string;
     afterFile: string;
@@ -174,17 +195,35 @@ export interface Comparison {
     unchanged: number;
     toolsBefore: number;
     toolsAfter: number;
-    /** 工具名 → [上次, 这次],只列变了的。 */
     toolBreakdown: Record<string, [number, number]>;
 }
 
-const sumTools = (t?: Record<string, number>): number =>
-    Object.values(t ?? {}).reduce((a, b) => a + b, 0);
+/**
+ * 汇总工具调用次数
+ * @param tools 工具调用计数
+ * @returns 总调用次数
+ */
+const sumTools = (tools?: Record<string, number>): number => {
+    return Object.values(tools ?? {}).reduce((total, count) => total + count, 0);
+};
 
-const hasReportedUsage = (entry: EvalTestEntry | undefined): boolean =>
-    entry !== undefined && entry.usageReported !== false;
+/**
+ * 判断用例是否报告了用量
+ * @param entry 评测用例
+ * @returns 是否报告用量
+ */
+const hasReportedUsage = (entry: EvalTestEntry | undefined): boolean => {
+    return entry !== undefined && entry.usageReported !== false;
+};
 
-/** 比较两次跑。**按用例名配对** —— 改了名字就成了"删一条 + 加一条"。 */
+/**
+ * 按用例名比较两次评测运行
+ * @param before 上一次结果
+ * @param after 本次结果
+ * @param beforeFile 上一次结果路径
+ * @param afterFile 本次结果路径
+ * @returns 完整对比结果
+ */
 export function compareRuns(
     before: EvalResult, after: EvalResult, beforeFile: string, afterFile: string,
 ): Comparison {
@@ -193,11 +232,16 @@ export function compareRuns(
     let toolsBefore = 0, toolsAfter = 0;
     const agg: Record<string, [number, number]> = {};
 
-    const track = (t: Record<string, number> | undefined, slot: 0 | 1): void => {
-        for (const [name, n] of Object.entries(t ?? {})) {
-            const cur = agg[name] ?? [0, 0];
-            cur[slot] += n;
-            agg[name] = cur;
+    /**
+     * 累加工具调用计数
+     * @param tools 工具调用计数
+     * @param slot 对比结果中的位置
+     */
+    const track = (tools: Record<string, number> | undefined, slot: 0 | 1): void => {
+        for (const [name, count] of Object.entries(tools ?? {})) {
+            const current = agg[name] ?? [0, 0];
+            current[slot] += count;
+            agg[name] = current;
         }
     };
 
@@ -210,10 +254,18 @@ export function compareRuns(
 
         let change: TestDelta["change"] = "unchanged";
         if (b) {
-            if (!b.passed && a.passed) { change = "improved"; improved++; }
-            else if (b.passed && !a.passed) { change = "regressed"; regressed++; }
-            else { unchanged++; }
-        } else { unchanged++; }
+            if (!b.passed && a.passed) {
+                change = "improved";
+                improved += 1;
+            } else if (b.passed && !a.passed) {
+                change = "regressed";
+                regressed += 1;
+            } else {
+                unchanged += 1;
+            }
+        } else {
+            unchanged += 1;
+        }
 
         deltas.push({
             name: a.name,
@@ -236,7 +288,7 @@ export function compareRuns(
         const bt = sumTools(b.toolCounts);
         toolsBefore += bt; track(b.toolCounts, 0); unchanged++;
         deltas.push({
-            name: `${name}（已消失）`,
+            name: `${name} (removed)`,
             before: {
                 passed: b.passed, costUsd: b.costUsd,
                 turnsUsed: hasReportedUsage(b) ? b.turnsUsed : undefined,
@@ -249,7 +301,9 @@ export function compareRuns(
 
     const toolBreakdown: Record<string, [number, number]> = {};
     for (const [name, pair] of Object.entries(agg)) {
-        if (pair[0] !== pair[1]) { toolBreakdown[name] = pair; }
+        if (pair[0] !== pair[1]) {
+            toolBreakdown[name] = pair;
+        }
     }
 
     return {
@@ -267,96 +321,151 @@ export function compareRuns(
 }
 
 /**
- * 把数字翻成人话。**回归排最前** —— 那是唯一需要立刻动手的信号。
- * 阈值都带下限,免得在小数字上刷噪音(1→3 是三倍但没意义)。
+ * 把对比结果转换成简短结论
+ * @param comparison 评测对比结果
+ * @returns 按优先级排列的结论
  */
-export function commentary(c: Comparison): string[] {
+export function commentary(comparison: Comparison): string[] {
     const notes: string[] = [];
-    for (const d of c.deltas.filter((x) => x.change === "regressed")) {
-        notes.push(`回归：「${d.name}」上次过、这次挂了。先查这个。`);
+    for (const delta of comparison.deltas.filter((item) => item.change === "regressed")) {
+        notes.push(`Regression: "${delta.name}" passed before and fails now. Check it first.`);
     }
-    for (const d of c.deltas.filter((x) => x.change === "improved")) {
-        notes.push(`修好了：「${d.name}」现在过了。`);
+    for (const delta of comparison.deltas.filter((item) => item.change === "improved")) {
+        notes.push(`Fixed: "${delta.name}" now passes.`);
     }
-    for (const d of c.deltas.filter((x) => x.change === "unchanged" && x.after.passed)) {
-        const bits: string[] = [];
-        if (d.before.turnsUsed !== undefined && d.after.turnsUsed !== undefined && d.before.turnsUsed > 0) {
-            const delta = d.after.turnsUsed - d.before.turnsUsed;
-            const pct = Math.round((delta / d.before.turnsUsed) * 100);
-            if (Math.abs(pct) >= 20 && Math.abs(delta) >= 2) {
-                bits.push(delta < 0 ? `少跑 ${-delta} 轮（省 ${-pct}%）` : `多跑 ${delta} 轮（多 ${pct}%）`);
+    for (const delta of comparison.deltas.filter(
+        (item) => item.change === "unchanged" && item.after.passed,
+    )) {
+        const details: string[] = [];
+        if (
+            delta.before.turnsUsed !== undefined &&
+            delta.after.turnsUsed !== undefined &&
+            delta.before.turnsUsed > 0
+        ) {
+            const turnDelta = delta.after.turnsUsed - delta.before.turnsUsed;
+            const percentage = Math.round((turnDelta / delta.before.turnsUsed) * 100);
+            if (Math.abs(percentage) >= 20 && Math.abs(turnDelta) >= 2) {
+                details.push(turnDelta < 0
+                    ? `${-turnDelta} fewer turns (${ -percentage}% less)`
+                    : `${turnDelta} more turns (${percentage}% more)`);
             }
         }
-        if (d.before.durationMs !== undefined && d.after.durationMs !== undefined && d.before.durationMs > 0) {
-            const delta = d.after.durationMs - d.before.durationMs;
-            const pct = Math.round((delta / d.before.durationMs) * 100);
-            if (Math.abs(pct) >= 20 && Math.abs(delta) >= 5000) {
-                bits.push(delta < 0 ? `快了 ${Math.round(-delta / 1000)} 秒` : `慢了 ${Math.round(delta / 1000)} 秒`);
+        if (
+            delta.before.durationMs !== undefined &&
+            delta.after.durationMs !== undefined &&
+            delta.before.durationMs > 0
+        ) {
+            const durationDelta = delta.after.durationMs - delta.before.durationMs;
+            const percentage = Math.round((durationDelta / delta.before.durationMs) * 100);
+            if (Math.abs(percentage) >= 20 && Math.abs(durationDelta) >= 5000) {
+                details.push(durationDelta < 0
+                    ? `${Math.round(-durationDelta / 1000)}s faster`
+                    : `${Math.round(durationDelta / 1000)}s slower`);
             }
         }
-        if (d.before.usageReported && d.after.usageReported && d.before.costUsd > 0) {
-            const delta = d.after.costUsd - d.before.costUsd;
-            const pct = Math.round((delta / d.before.costUsd) * 100);
-            if (Math.abs(pct) >= 30 && Math.abs(delta) >= 0.05) {
-                bits.push(delta < 0 ? `便宜 ${-pct}%` : `贵了 ${pct}%`);
+        if (
+            delta.before.usageReported &&
+            delta.after.usageReported &&
+            delta.before.costUsd > 0
+        ) {
+            const costDelta = delta.after.costUsd - delta.before.costUsd;
+            const percentage = Math.round((costDelta / delta.before.costUsd) * 100);
+            if (Math.abs(percentage) >= 30 && Math.abs(costDelta) >= 0.05) {
+                details.push(costDelta < 0
+                    ? `${-percentage}% cheaper`
+                    : `${percentage}% more expensive`);
             }
         }
-        if (bits.length > 0) { notes.push(`「${d.name}」：${bits.join("、")}。`); }
+        if (details.length > 0) {
+            notes.push(`"${delta.name}": ${details.join(", ")}.`);
+        }
     }
-    const stillFailing = c.deltas.filter((x) => x.change === "unchanged" && !x.after.passed).length;
+    const stillFailing = comparison.deltas
+        .filter((item) => item.change === "unchanged" && !item.after.passed)
+        .length;
     if (stillFailing > 0) {
-        notes.push(`这次仍有 ${stillFailing} 条未通过或已消失，不能算稳定。`);
+        notes.push(`${stillFailing} tests still fail or disappeared; the run is not stable.`);
     }
-    if (c.deltas.length >= 3 && c.regressed === 0 && notes.length === 0) {
-        notes.push("这轮很稳 —— 没有回归，效率也没明显变化。");
+    if (comparison.deltas.length >= 3 && comparison.regressed === 0 && notes.length === 0) {
+        notes.push("Stable run: no regressions or material efficiency changes.");
     }
     return notes;
 }
 
-/** 比较结果排成一段人能读的文字。 */
-export function formatComparison(c: Comparison): string {
-    const L: string[] = [];
-    const ts = c.beforeTimestamp ? c.beforeTimestamp.replace("T", " ").slice(0, 16) : "未知";
-    L.push(`\n对比上一次：${c.beforeBranch} @ ${ts}`);
-    L.push("─".repeat(72));
-    for (const d of c.deltas) {
-        const arrow = d.change === "improved" ? "↑" : d.change === "regressed" ? "↓" : "=";
-        const name = d.name.length > 32 ? `${d.name.slice(0, 29)}...` : d.name.padEnd(32);
-        const turns = d.before.turnsUsed !== undefined && d.after.turnsUsed !== undefined
-            ? ` ${d.before.turnsUsed}→${d.after.turnsUsed}轮` : "";
-        const dur = d.before.durationMs !== undefined && d.after.durationMs !== undefined
-            ? ` ${Math.round(d.before.durationMs / 1000)}→${Math.round(d.after.durationMs / 1000)}秒` : "";
-        const usage = d.before.usageReported && d.after.usageReported
-            ? ` $${d.before.costUsd.toFixed(2)}→$${d.after.costUsd.toFixed(2)}${turns}`
-            : " 用量未知";
-        L.push(`  ${name}  ${d.before.passed ? "过" : "挂"} → ${d.after.passed ? "过" : "挂"}  ${arrow}` +
-               `${usage}${dur}`);
+/**
+ * 格式化两次评测运行的详细对比
+ * @param comparison 评测对比结果
+ * @returns 可读对比正文
+ */
+export function formatComparison(comparison: Comparison): string {
+    const lines: string[] = [];
+    const timestamp = comparison.beforeTimestamp
+        ? comparison.beforeTimestamp.replace("T", " ").slice(0, 16)
+        : "unknown";
+    lines.push(`\nCompared with previous run: ${comparison.beforeBranch} @ ${timestamp}`);
+    lines.push("─".repeat(72));
+    for (const delta of comparison.deltas) {
+        const arrow = delta.change === "improved" ? "↑" : delta.change === "regressed" ? "↓" : "=";
+        const name = delta.name.length > 32
+            ? `${delta.name.slice(0, 29)}...`
+            : delta.name.padEnd(32);
+        const turns = delta.before.turnsUsed !== undefined && delta.after.turnsUsed !== undefined
+            ? ` ${delta.before.turnsUsed}→${delta.after.turnsUsed} turns`
+            : "";
+        const duration = delta.before.durationMs !== undefined && delta.after.durationMs !== undefined
+            ? ` ${Math.round(delta.before.durationMs / 1000)}→${Math.round(delta.after.durationMs / 1000)}s`
+            : "";
+        const usage = delta.before.usageReported && delta.after.usageReported
+            ? ` $${delta.before.costUsd.toFixed(2)}→$${delta.after.costUsd.toFixed(2)}${turns}`
+            : " Usage unknown";
+        lines.push(
+            `  ${name}  ${delta.before.passed ? "pass" : "fail"} → ` +
+            `${delta.after.passed ? "pass" : "fail"}  ${arrow}${usage}${duration}`,
+        );
     }
-    L.push("─".repeat(72));
+    lines.push("─".repeat(72));
     const parts: string[] = [];
-    if (c.improved > 0) { parts.push(`${c.improved} 条修好`); }
-    if (c.regressed > 0) { parts.push(`${c.regressed} 条回归`); }
-    if (c.unchanged > 0) { parts.push(`${c.unchanged} 条不变`); }
-    L.push(`  状态：${parts.join("，")}`);
-    L.push(c.costDelta === null
-        ? "  花费：用量未知"
-        : `  花费：${c.costDelta >= 0 ? "+" : ""}$${c.costDelta.toFixed(2)}`);
-    L.push(`  耗时：${c.durationDelta >= 0 ? "+" : ""}${Math.round(c.durationDelta / 1000)} 秒`);
-    L.push(`  工具调用：${c.toolsBefore} → ${c.toolsAfter}（${c.toolsAfter - c.toolsBefore >= 0 ? "+" : ""}${c.toolsAfter - c.toolsBefore}）`);
-    for (const [tool, [b, a]] of Object.entries(c.toolBreakdown).sort()) {
-        L.push(`    ${tool}: ${b} → ${a}（${a - b >= 0 ? "+" : ""}${a - b}）`);
+    if (comparison.improved > 0) {
+        parts.push(`${comparison.improved} fixed`);
     }
-    const notes = commentary(c);
+    if (comparison.regressed > 0) {
+        parts.push(`${comparison.regressed} regressed`);
+    }
+    if (comparison.unchanged > 0) {
+        parts.push(`${comparison.unchanged} unchanged`);
+    }
+    lines.push(`  Status: ${parts.join(", ")}`);
+    lines.push(comparison.costDelta === null
+        ? "  Cost: Usage unknown"
+        : `  Cost: ${comparison.costDelta >= 0 ? "+" : ""}$${comparison.costDelta.toFixed(2)}`);
+    lines.push(
+        `  Duration: ${comparison.durationDelta >= 0 ? "+" : ""}` +
+        `${Math.round(comparison.durationDelta / 1000)}s`,
+    );
+    lines.push(
+        `  Tool calls: ${comparison.toolsBefore} → ${comparison.toolsAfter} ` +
+        `(${comparison.toolsAfter - comparison.toolsBefore >= 0 ? "+" : ""}` +
+        `${comparison.toolsAfter - comparison.toolsBefore})`,
+    );
+    for (const [tool, [before, after]] of Object.entries(comparison.toolBreakdown).sort()) {
+        lines.push(`    ${tool}: ${before} → ${after} (${after - before >= 0 ? "+" : ""}${after - before})`);
+    }
+    const notes = commentary(comparison);
     if (notes.length > 0) {
-        L.push("");
-        L.push("  结论：");
-        for (const n of notes) { L.push(`    ${n}`); }
+        lines.push("");
+        lines.push("  Conclusion:");
+        for (const note of notes) {
+            lines.push(`    ${note}`);
+        }
     }
-    return L.join("\n");
+    return lines.join("\n");
 }
 
-// ─── 预算回归 ────────────────────────────────────────────────────────────────
+// 工具和轮次预算回归
 
+/**
+ * 单个用例的预算回归
+ */
 export interface BudgetRegression {
     testName: string;
     metric: "tools" | "turns";
@@ -366,9 +475,10 @@ export interface BudgetRegression {
 }
 
 /**
- * 工具调用或轮次比上次涨过 `ratioCap` 倍 = 预算回归。
- * 下限存在的意义:1→3 是三倍但毫无意义,不该报。
- * 倍数可用 `PARAX_BUDGET_RATIO` 覆盖。上次没数据的新用例跳过。
+ * 查找超过阈值的工具和轮次增长
+ * @param c 评测对比结果
+ * @param opts 阈值覆盖值
+ * @returns 预算回归列表
  */
 export function findBudgetRegressions(
     c: Comparison,
@@ -393,26 +503,40 @@ export function findBudgetRegressions(
     return out;
 }
 
-// ─── 收集器 ─────────────────────────────────────────────────────────────────
+// 评测结果收集器
 
+/**
+ * 增量持久化并汇总一次评测运行
+ */
 export class EvalCollector {
     private readonly tests: EvalTestEntry[] = [];
     private finalized = false;
     private readonly createdAt = Date.now();
 
+    /**
+     * 创建指定档位的评测收集器
+     * @param tier 评测档位
+     * @param dir 评测结果目录
+     * @param repoRoot 仓库根目录
+     */
     constructor(
         private readonly tier: EvalTier,
         private readonly dir: string = evalDir(),
         private readonly repoRoot: string = join(import.meta.dir, "..", ".."),
     ) {}
 
-    /** 加一条,并**立刻**增量落盘 —— 跑一半崩了也留得住。 */
+    /**
+     * 添加并立即持久化一条用例结果
+     * @param entry 用例结果
+     */
     add(entry: EvalTestEntry): void {
         this.tests.push(entry);
         this.savePartial();
     }
 
-    /** 原子写增量文件(tmp + rename)。失败不致命:留痕是尽力而为,不该拖垮测试。 */
+    /**
+     * 原子写入增量结果
+     */
     private savePartial(): void {
         try {
             mkdirSync(this.dir, {recursive: true});
@@ -420,9 +544,16 @@ export class EvalCollector {
             const tmp = `${path}.tmp`;
             writeFileSync(tmp, `${JSON.stringify(this.snapshot(true), null, 2)}\n`);
             renameSync(tmp, path);
-        } catch { /* 尽力而为 */ }
+        } catch {
+            // 评测留痕失败不能拖垮被测流程
+        }
     }
 
+    /**
+     * 构建当前收集状态的快照
+     * @param partial 是否为增量结果
+     * @returns 评测结果快照
+     */
     private snapshot(partial: boolean): EvalResult {
         const git = gitInfo();
         const passed = this.tests.filter((t) => t.passed).length;
@@ -442,28 +573,32 @@ export class EvalCollector {
             totalDurationMs: this.tests.reduce((s, t) => s + t.durationMs, 0),
             tests: this.tests,
         };
-        if (partial) { return {...base, partial: true}; }
+        if (partial) {
+            return {...base, partial: true};
+        }
         return {...base, wallClockMs: Date.now() - this.createdAt};
     }
 
-    /** 写正式文件、打印表格、自动与上次比。返回文件路径;没有用例时返回 null。 */
+    /**
+     * 写入正式结果并输出与上一次的对比
+     * @returns 正式结果路径，未收集用例时返回 null
+     */
     finalize(): string | null {
-        if (this.finalized || this.tests.length === 0) { return null; }
+        if (this.finalized || this.tests.length === 0) {
+            return null;
+        }
         this.finalized = true;
 
         const result = this.snapshot(false);
         mkdirSync(this.dir, {recursive: true});
-        // 时间戳到**秒**,并且撞了就加序号。
-        //
-        // 参考实现是 `.slice(0, 15)`,只到**分钟** —— 同一分钟内跑两次,
-        // 第二次直接覆盖第一次,而"跟上一次比"又恰好找不到被覆盖的那份,
-        // 于是显示"第一次跑,没有可比对象"。实测复现过(端到端验接线时一次撞上)。
-        // 它那边评测跑得稀疏所以没暴露;parax 一测就中,所以这里改深一级。
+        // 秒级时间戳避免同一分钟内的结果互相覆盖
         const stamp = result.timestamp.replace(/[:.]/g, "").replace("T", "-").slice(0, 17);
         const safeBranch = result.branch.replace(/[^a-zA-Z0-9._-]/g, "-");
         const base = `${result.version}-${safeBranch}-${this.tier}-${stamp}`;
         let file = join(this.dir, `${base}.json`);
-        for (let n = 2; existsSync(file); n++) { file = join(this.dir, `${base}-${n}.json`); }
+        for (let index = 2; existsSync(file); index += 1) {
+            file = join(this.dir, `${base}-${index}.json`);
+        }
         writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
 
         process.stderr.write(`${formatSummary(result, file)}\n`);
@@ -474,31 +609,53 @@ export class EvalCollector {
                 const before = JSON.parse(readFileSync(prev, "utf8")) as EvalResult;
                 process.stderr.write(`${formatComparison(compareRuns(before, result, prev, file))}\n`);
             } else {
-                process.stderr.write("\n第一次跑，没有可比对象。\n");
+                process.stderr.write("\nNo previous run is available for comparison.\n");
             }
-        } catch (e) {
-            process.stderr.write(`\n对比失败：${(e as Error).message}\n`);
+        } catch (error) {
+            process.stderr.write(`\nComparison failed: ${(error as Error).message}\n`);
         }
         return file;
     }
 }
 
-/** 一次跑的结果表。 */
-export function formatSummary(r: EvalResult, file: string): string {
-    const L: string[] = ["", `付费跑结果 — v${r.version} @ ${r.branch} (${r.gitSha}) — ${r.tier} 档`];
-    L.push("═".repeat(72));
-    for (const t of r.tests) {
-        const name = t.name.length > 36 ? `${t.name.slice(0, 33)}...` : t.name.padEnd(36);
-        const turns = t.usageReported === false
-            ? "未知"
-            : t.turnsUsed !== undefined ? `${t.turnsUsed}轮` : "";
-        const cost = t.usageReported === false ? "用量未知" : `$${t.costUsd.toFixed(2)}`;
-        const dur = t.durationMs ? `${Math.round(t.durationMs / 1000)}秒` : "";
-        L.push(`  ${name} ${t.passed ? " 过 " : " 挂 "} ${cost.padStart(8)} ${turns.padStart(5)} ${dur.padStart(6)}`);
+/**
+ * 格式化一次评测运行的结果表
+ * @param result 评测结果
+ * @param file 结果文件路径
+ * @returns 可读结果表
+ */
+export function formatSummary(result: EvalResult, file: string): string {
+    const lines: string[] = [
+        "",
+        `Evaluation results — v${result.version} @ ${result.branch} (${result.gitSha}) — ${result.tier}`,
+    ];
+    lines.push("═".repeat(72));
+    for (const testEntry of result.tests) {
+        const name = testEntry.name.length > 36
+            ? `${testEntry.name.slice(0, 33)}...`
+            : testEntry.name.padEnd(36);
+        const turns = testEntry.usageReported === false
+            ? "unknown"
+            : testEntry.turnsUsed !== undefined ? `${testEntry.turnsUsed} turns` : "";
+        const cost = testEntry.usageReported === false
+            ? "Usage unknown"
+            : `$${testEntry.costUsd.toFixed(2)}`;
+        const duration = testEntry.durationMs
+            ? `${Math.round(testEntry.durationMs / 1000)}s`
+            : "";
+        lines.push(
+            `  ${name} ${testEntry.passed ? "pass" : "fail"} ` +
+            `${cost.padStart(13)} ${turns.padStart(9)} ${duration.padStart(6)}`,
+        );
     }
-    L.push("─".repeat(72));
-    const totalCost = r.usageComplete === false ? "用量未知" : `$${r.totalCostUsd.toFixed(2)}`;
-    L.push(`  合计：${r.passed}/${r.totalTests} 过    ${totalCost}    ${Math.round(r.totalDurationMs / 1000)} 秒`);
-    L.push(`  已存：${file}`);
-    return L.join("\n");
+    lines.push("─".repeat(72));
+    const totalCost = result.usageComplete === false
+        ? "Usage unknown"
+        : `$${result.totalCostUsd.toFixed(2)}`;
+    lines.push(
+        `  Total: ${result.passed}/${result.totalTests} passed    ` +
+        `${totalCost}    ${Math.round(result.totalDurationMs / 1000)}s`,
+    );
+    lines.push(`  Saved: ${file}`);
+    return lines.join("\n");
 }
