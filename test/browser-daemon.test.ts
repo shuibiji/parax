@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证浏览器守护进程的请求边界、状态和恢复流程
+ */
 // Tier: gate · Cost: free · Method: loopback contract plus isolated real daemon subprocesses.
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, statSync} from "node:fs";
@@ -32,12 +35,23 @@ const executablePath = [
     "/usr/bin/chromium",
 ].find((candidate): candidate is string => typeof candidate === "string" && existsSync(candidate));
 
+/**
+ * 创建浏览器守护进程测试夹具
+ * @returns 临时路径和项目标识
+ */
 function fixture(): {root: string; stateRoot: string; repo: string; slug: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-browser-daemon-"));
     roots.push(root);
     return {root, stateRoot: join(root, "state"), repo: join(root, "repo"), slug: "owner-repo"};
 }
 
+/**
+ * 构建带控制令牌的本地请求
+ * @param body 请求正文
+ * @param path 请求路径
+ * @param token 控制令牌
+ * @returns 本地请求
+ */
 function authorized(body: unknown, path = "/command", token = "control-secret"): Request {
     return new Request(`http://127.0.0.1${path}`, {
         method: "POST",
@@ -46,16 +60,25 @@ function authorized(body: unknown, path = "/command", token = "control-secret"):
     });
 }
 
+/**
+ * 等待同步条件成立
+ * @param check 条件函数
+ * @param timeoutMs 超时时间
+ */
 async function waitUntil(check: () => boolean, timeoutMs = 5000): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (!check()) {
-        if (Date.now() >= deadline) throw new Error("Timed out waiting for condition");
+        if (Date.now() >= deadline) {
+            throw new Error("Timed out waiting for condition");
+        }
         await Bun.sleep(20);
     }
 }
 
 afterEach(async () => {
-    for (const server of servers.splice(0)) server.stop(true);
+    for (const server of servers.splice(0)) {
+        server.stop(true);
+    }
     for (const statePath of daemonStates.splice(0)) {
         const state = readBrowserState(statePath);
         if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
@@ -65,7 +88,9 @@ afterEach(async () => {
             });
         }
     }
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("browser daemon runtime", () => {

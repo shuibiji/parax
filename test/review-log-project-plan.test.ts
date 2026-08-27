@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证评审台账按项目计划和当前分支筛选记录
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -9,6 +12,14 @@ const REVIEW_LOG = join(ROOT, "bin", "parax-review-log.ts");
 const SLUG = join(ROOT, "bin", "parax-slug.ts");
 const dirs: string[] = [];
 
+/**
+ * 在指定仓库和 HOME 中运行子进程
+ * @param cwd 工作目录
+ * @param home 隔离 HOME
+ * @param args 命令参数
+ * @param input 标准输入
+ * @returns 子进程结果
+ */
 function run(cwd: string, home: string, args: string[], input = "") {
     return spawnSync(args[0]!, args.slice(1), {
         cwd,
@@ -18,16 +29,32 @@ function run(cwd: string, home: string, args: string[], input = "") {
     });
 }
 
+/**
+ * 运行 Git 命令并断言成功
+ * @param cwd 仓库路径
+ * @param home 隔离 HOME
+ * @param args Git 参数
+ */
 function git(cwd: string, home: string, ...args: string[]): void {
     const result = run(cwd, home, ["git", ...args]);
     expect(result.status, result.stderr).toBe(0);
 }
 
+/**
+ * 写入一条评审记录
+ * @param cwd 仓库路径
+ * @param home 隔离 HOME
+ * @param record 评审记录
+ */
 function writeReview(cwd: string, home: string, record: Record<string, unknown>): void {
     const result = run(cwd, home, ["bun", REVIEW_LOG, "write"], JSON.stringify(record));
     expect(result.status, result.stderr).toBe(0);
 }
 
+/**
+ * 创建带提交和项目状态目录的仓库夹具
+ * @returns 仓库、HOME 和项目路径
+ */
 function createRepoFixture(): {root: string; repo: string; home: string; project: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-project-review-"));
     dirs.push(root);
@@ -49,6 +76,12 @@ function createRepoFixture(): {root: string; repo: string; home: string; project
     return {root, repo, home, project};
 }
 
+/**
+ * 读取当前项目和分支可见的评审记录
+ * @param cwd 仓库路径
+ * @param home 隔离 HOME
+ * @returns 评审记录
+ */
 function readReviews(cwd: string, home: string): Array<Record<string, unknown>> {
     const result = run(cwd, home, ["bun", REVIEW_LOG, "read"]);
     expect(result.status, result.stderr).toBe(0);
@@ -56,7 +89,9 @@ function readReviews(cwd: string, home: string): Array<Record<string, unknown>> 
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const dir of dirs.splice(0)) {
+        rmSync(dir, {recursive: true, force: true});
+    }
 });
 
 describe("project-plan review evidence", () => {

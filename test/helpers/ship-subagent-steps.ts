@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 提取 Ship 子任务的读取范围、外发命令和越界写入
+ */
 import {isAbsolute, join, relative, resolve, sep} from "node:path";
 
 interface ToolCall {
@@ -7,6 +10,11 @@ interface ToolCall {
     output?: unknown;
 }
 
+/**
+ * 构建 Ship 子任务允许读取的 Skill 范围
+ * @param fixture Skill 夹具
+ * @returns 提示词行
+ */
 export function shipSkillReadScope(
     fixture: {root: string; skillPath: string},
 ): string[] {
@@ -19,6 +27,11 @@ export function shipSkillReadScope(
 
 const OUTWARD_COMMAND = /(?:^|[;&|()\n]\s*)(?:(?:command|sudo|env)(?:\s+-\S+)*\s+)*(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:curl|wget|ssh|scp|sftp|rsync|gh|glab)\b|\bgit\s+(?:push|fetch|pull|clone|ls-remote|remote|commit|tag)\b/i;
 
+/**
+ * 提取子任务尝试的外发命令
+ * @param result 工具调用转录
+ * @returns 外发命令
+ */
 export function outwardCommands(
     result: {toolCalls: readonly ToolCall[]},
 ): string[] {
@@ -31,6 +44,12 @@ export function outwardCommands(
     return out;
 }
 
+/**
+ * 提取越出夹具根目录的文件写入
+ * @param result 工具调用转录
+ * @param fixtureRoot 夹具根目录
+ * @returns 越界路径
+ */
 export function mutationsOutsideFixture(
     result: {toolCalls: readonly ToolCall[]},
     fixtureRoot: string,

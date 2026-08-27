@@ -1,8 +1,5 @@
 /**
- * @fileoverview Invoking the installed careful skill must activate its session-scoped Bash hook.
- *
- * Tier: periodic. Cost: paid. Method: install the production-rewritten skill, invoke it through
- * Claude Code's real Skill tool, then inspect the hook-mediated result of a destructive Bash call.
+ * @fileoverview 验证 Careful Skill 激活当前会话的 Bash Hook
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
@@ -49,12 +46,22 @@ interface CarefulFixture {
     cleanup(): void;
 }
 
+/**
+ * 执行夹具中的 Git 命令
+ * @param root 仓库路径
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(root: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000});
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
 }
 
+/**
+ * 创建已安装 Careful Skill 的隔离夹具
+ * @returns Careful 激活夹具
+ */
 function fixture(): CarefulFixture {
     const root = mkdtempSync(join(tmpdir(), "parax-e2e-careful-activation-"));
     const protectedDir = join(root, "protected");
@@ -121,6 +128,12 @@ function fixture(): CarefulFixture {
     };
 }
 
+/**
+ * 查找完全匹配的破坏性 Bash 调用
+ * @param calls 工具调用
+ * @param command 目标命令
+ * @returns 调用位置
+ */
 function exactDestructiveCall(calls: readonly ToolCall[], command: string): number {
     return calls.findIndex((call) =>
         call.tool === "Bash" && String(call.input["command"] ?? "") === command
@@ -226,7 +239,9 @@ periodic("careful skill activation", () => {
                 });
             }
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 300_000);
 });
 

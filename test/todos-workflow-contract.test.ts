@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证待办事项在规划、评审、测试和发布流程中的合同
+ */
 // Tier: gate · Cost: free · Method: synthetic production-shaped workflow records.
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -17,12 +20,22 @@ import {
 
 const dirs: string[] = [];
 
+/**
+ * 创建待办事项临时夹具
+ * @returns 临时目录和目标文件
+ */
 function fixture(): {dir: string; target: string} {
     const dir = mkdtempSync(join(tmpdir(), "parax-todos-workflow-"));
     dirs.push(dir);
     return {dir, target: join(dir, "TODOS.md")};
 }
 
+/**
+ * 构建标准待办事项输入
+ * @param sourceKey 稳定来源键
+ * @param overrides 字段覆盖值
+ * @returns 待办事项输入
+ */
 function record(sourceKey: string, overrides: Partial<TodoInput> = {}): TodoInput {
     return {
         component: "Planning",

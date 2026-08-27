@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证第二版设计会话和批准记录的兼容行为
+ */
 // Tier: gate · Cost: free · Method: isolated versioned session and approval round trips.
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -20,12 +23,20 @@ const TINY_PNG = Buffer.from(
     "base64",
 );
 const roots: string[] = [];
+/**
+ * 创建第二版设计会话临时夹具
+ * @returns 临时根目录和状态根目录
+ */
 function fixture(): {root: string; stateRoot: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-design-session-v2-"));
     roots.push(root);
     return {root, stateRoot: join(root, "state")};
 }
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true}); });
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
 
 describe("design session v2", () => {
     test("records an exact standalone input and carries it into approval", () => {

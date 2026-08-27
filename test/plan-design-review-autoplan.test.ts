@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Autoplan 条件设计评审阶段的顺序和产物边界
+ */
 // Tier: gate · Cost: free · Method: static workflow guard with mutation checks.
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
@@ -24,12 +27,22 @@ const MARKERS = [
     "**Phase 4 complete.**",
 ] as const;
 
-function read(rel: string): string {
-    const path = join(ROOT, rel);
-    expect(existsSync(path), `missing Autoplan product: ${rel}`).toBe(true);
+/**
+ * 读取并确认 Autoplan 产物
+ * @param relativePath 产物相对路径
+ * @returns 产物正文
+ */
+function read(relativePath: string): string {
+    const path = join(ROOT, relativePath);
+    expect(existsSync(path), `missing Autoplan product: ${relativePath}`).toBe(true);
     return existsSync(path) ? readFileSync(path, "utf8") : "";
 }
 
+/**
+ * 检查 Autoplan 阶段和完成标记顺序
+ * @param text Autoplan 正文
+ * @returns 顺序问题
+ */
 function orderingProblems(text: string): string[] {
     const problems: string[] = [];
     const headings = PHASES.map((heading) => text.indexOf(heading));

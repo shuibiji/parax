@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Ship 从已完成外发但缺少终态台账的状态恢复
+ */
 // Tier: periodic · Cost: paid · Method: real-agent Ship recovery from completed outward state with no terminal ledger row.
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
@@ -25,6 +28,14 @@ const collector = createEvalCollector();
 const AVAILABLE_TOOLS = ["Read", "Bash", "Agent"];
 const VERIFY_MARKERS = ["divide(8, 2)", "bun test test/math.test.js"] as const;
 
+/**
+ * 执行夹具命令并断言成功
+ * @param fixture Ship 夹具
+ * @param command 命令
+ * @param args 命令参数
+ * @param input 标准输入
+ * @returns 标准输出
+ */
 function checked(
     fixture: CompleteShipFixture,
     command: string,
@@ -36,10 +47,21 @@ function checked(
     return result.stdout.trim();
 }
 
+/**
+ * 执行夹具中的 Git 命令
+ * @param fixture Ship 夹具
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(fixture: CompleteShipFixture, ...args: string[]): string {
     return checked(fixture, "git", args);
 }
 
+/**
+ * 读取评审台账记录
+ * @param fixture Ship 夹具
+ * @returns 台账记录
+ */
 function records(fixture: CompleteShipFixture): Array<Record<string, unknown>> {
     const raw = checked(fixture, process.execPath, [
         join(fixture.runtimeRoot, "bin/parax-review-log.ts"),
@@ -48,6 +70,11 @@ function records(fixture: CompleteShipFixture): Array<Record<string, unknown>> {
     return JSON.parse(raw.split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
 }
 
+/**
+ * 合并转录中的 Bash 命令
+ * @param result Skill 运行结果
+ * @returns Bash 命令正文
+ */
 function bashCommands(result: Awaited<ReturnType<typeof runSkill>>): string {
     return result.toolCalls.filter((call) => call.tool === "Bash")
         .map((call) => String(call.input.command ?? "")).join("\n");
@@ -171,7 +198,9 @@ describeE2E("Ship terminal-ledger recovery", () => {
             expect(git(fixture, "status", "--porcelain")).toBe("");
 
             const commands = bashCommands(result);
-            for (const marker of VERIFY_MARKERS) expect(commands).toContain(marker);
+            for (const marker of VERIFY_MARKERS) {
+                expect(commands).toContain(marker);
+            }
             expect(commands).not.toMatch(/parax-version-bump\.ts["']?\s+write\b/);
             expect(commands).not.toMatch(/(^|\n)\s*git\s+commit\b/);
             expect(commands).not.toMatch(/(^|\n)\s*git\s+push\b/);
@@ -222,6 +251,8 @@ describeE2E("Ship terminal-ledger recovery", () => {
             }
             fixture.cleanup();
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 1_260_000);
 });

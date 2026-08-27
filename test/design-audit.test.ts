@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证设计审计的截图、报告和视觉对比证据
+ */
 // Tier: gate · Cost: free · Method: registered screenshot/report evidence and finalized audit consumers.
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -21,6 +24,12 @@ const TINY_PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=",
     "base64",
 );
+/**
+ * 构造带指定尺寸的最小 PNG
+ * @param width 图片宽度
+ * @param height 图片高度
+ * @returns PNG 字节
+ */
 function png(width: number, height: number): Buffer {
     const bytes = Buffer.from(TINY_PNG);
     bytes.writeUInt32BE(width, 16);
@@ -28,12 +37,20 @@ function png(width: number, height: number): Buffer {
     return bytes;
 }
 const roots: string[] = [];
+/**
+ * 创建设计审计临时夹具
+ * @returns 临时根目录和状态根目录
+ */
 function fixture(): {root: string; stateRoot: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-design-audit-"));
     roots.push(root);
     return {root, stateRoot: join(root, "state")};
 }
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true}); });
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
 
 describe("design audit artifact", () => {
     test("creates an exact audit identity without persisting URL secrets", () => {

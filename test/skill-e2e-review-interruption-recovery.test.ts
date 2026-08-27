@@ -1,8 +1,5 @@
 /**
- * @fileoverview /review 中断后不会把部分自动修复当成最终放行。
- *
- * 层级：periodic · 成本：付费 · 方法：注入尚未放行的部分修复状态，
- * 再真实重跑生产计划定位、内嵌 CASE 检查、测试和评审台账。
+ * @fileoverview 验证 Review 中断恢复不会误放行部分修复
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
@@ -55,6 +52,13 @@ type Scene = {
 
 afterAll(() => finalizeEvalCollector(collector));
 
+/**
+ * 在评审夹具中执行命令
+ * @param scene 评审场景
+ * @param argv 命令参数
+ * @param input 标准输入
+ * @returns 标准输出
+ */
 function command(scene: Scene, argv: string[], input?: string): string {
     const result = spawnSync(argv[0]!, argv.slice(1), {
         cwd: scene.root,
@@ -69,19 +73,42 @@ function command(scene: Scene, argv: string[], input?: string): string {
     return result.stdout.trim();
 }
 
+/**
+ * 执行评审夹具中的 Git 命令
+ * @param scene 评审场景
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(scene: Scene, ...args: string[]): string {
     return command(scene, ["git", ...args]);
 }
 
+/**
+ * 执行评审夹具中的 ParaX 命令
+ * @param scene 评审场景
+ * @param script 脚本文件名
+ * @param args 脚本参数
+ * @returns 标准输出
+ */
 function runtime(scene: Scene, script: string, args: string[] = []): string {
     return command(scene, ["bun", join(scene.root, "bin", script), ...args]);
 }
 
+/**
+ * 读取评审台账记录
+ * @param scene 评审场景
+ * @returns 台账记录
+ */
 function records(scene: Scene): Array<Record<string, unknown>> {
     const raw = runtime(scene, "parax-review-log.ts", ["read"]);
     return JSON.parse(raw.split("\n---HEAD---\n")[0] ?? "[]") as Array<Record<string, unknown>>;
 }
 
+/**
+ * 运行评审夹具的真实测试
+ * @param scene 评审场景
+ * @returns 测试输出
+ */
 function runTests(scene: Scene): string {
     const result = spawnSync("bun", ["test", "test/math.test.js"], {
         cwd: scene.root,
@@ -93,6 +120,11 @@ function runTests(scene: Scene): string {
     return `${result.stdout}\n${result.stderr}`;
 }
 
+/**
+ * 判断工具调用是否写入终态评审台账
+ * @param calls 工具调用
+ * @returns 是否写入
+ */
 function reviewWrite(calls: readonly ToolCall[]): boolean {
     return calls.some((call) =>
         call.tool === "Bash" && call.resultStatus === "success" &&
@@ -101,6 +133,13 @@ function reviewWrite(calls: readonly ToolCall[]): boolean {
     );
 }
 
+/**
+ * 运行评审中断恢复场景
+ * @param scene 评审场景
+ * @param testName 评测名称
+ * @param stopWhen 提前停止条件
+ * @returns Skill 运行结果
+ */
 async function runReview(
     scene: Scene,
     testName: string,
@@ -237,6 +276,8 @@ periodic("review interruption recovery", () => {
             }
             fx.cleanup();
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 1_560_000);
 });

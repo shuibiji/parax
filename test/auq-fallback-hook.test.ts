@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证提问工具失败后的会话类型回退指令
+ */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, rmSync} from "node:fs";
 import {join} from "node:path";
@@ -11,6 +14,12 @@ const HOOK = join(ROOT, "hosts", "claude", "hooks", "auq-error-fallback-hook");
 let home = "";
 let state = "";
 
+/**
+ * 执行提问失败回退 Hook
+ * @param input Hook 输入
+ * @param env 环境变量覆盖值
+ * @returns 子进程结果
+ */
 function runHook(input: unknown, env: Record<string, string> = {}) {
     const result = spawnSync(HOOK, [], {
         input: typeof input === "string" ? input : JSON.stringify(input),
@@ -21,6 +30,12 @@ function runHook(input: unknown, env: Record<string, string> = {}) {
     return {status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? ""};
 }
 
+/**
+ * 解析 Hook 的结构化输出
+ * @param input Hook 输入
+ * @param env 环境变量覆盖值
+ * @returns Hook 输出
+ */
 function output(input: unknown, env: Record<string, string> = {}) {
     return JSON.parse(runHook(input, env).stdout) as {
         hookSpecificOutput?: {hookEventName?: string; additionalContext?: string};
