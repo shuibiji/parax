@@ -1,4 +1,3 @@
-// 层级 gate，成本 free，方法为平台分支静态合同和可移植入口核对
 /**
  * @fileoverview 验证 Setup 的 Windows 入口和跨平台进程边界
  */
@@ -31,6 +30,20 @@ describe("Setup platform contract", () => {
         expect(setup).not.toContain("promptForSetupLanguage");
         expect(setup).not.toContain("shouldOfferSetupLanguage");
         expect(setup).not.toContain('setConfigValue("tui_language"');
+    });
+
+    test("installs a required Codex CLI before integrating the Codex host", () => {
+        const setup = source("setup.ts");
+        const start = setup.indexOf("async function installTargets(");
+        const end = setup.indexOf("function parseSetupCapabilities(", start);
+        const installTargets = setup.slice(start, end);
+        const dependency = installTargets.indexOf("codexStatus = await ensureCodexAvailable");
+        const ownership = installTargets.indexOf("assertSkillsAvailable(host)");
+        const integration = installTargets.indexOf("() => installFor(host)");
+        expect(dependency).toBeGreaterThan(-1);
+        expect(ownership).toBeGreaterThan(dependency);
+        expect(integration).toBeGreaterThan(ownership);
+        expect(setup).toContain('if (cliOnPath("codex"))');
     });
 
     test("uses Windows junctions and avoids Unix device paths in Codex", () => {

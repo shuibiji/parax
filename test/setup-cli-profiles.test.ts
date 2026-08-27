@@ -1,4 +1,3 @@
-// 层级 gate，成本 free，方法为隔离 HOME 中的真实 Setup CLI 场景
 /**
  * @fileoverview 验证非交互安装方案参数和 Config 保留行为
  */
@@ -117,6 +116,17 @@ describe("non-interactive Setup profiles", () => {
         expect(result.stderr).not.toContain("Playwright Chromium install failed");
     });
 
+    test("shows ask as the fresh Default branch creation method", () => {
+        const result = runSetup([
+            "--host",
+            "claude",
+            "--default",
+            "--quiet",
+        ]);
+        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+        expect(result.stdout).toContain("Branch creation: Ask each time");
+    });
+
     test("installs an explicitly selected missing host integration and reports it unavailable", () => {
         const fx = fixture();
         const emptyBin = join(fx.sandbox, "empty-bin");
@@ -205,7 +215,11 @@ describe("non-interactive Setup profiles", () => {
         const configDir = join(fx.home, ".parax");
         const configPath = join(configDir, "config.json");
         mkdirSync(configDir, {recursive: true});
-        writeFileSync(configPath, '{"question_tuning":"true"}\n');
+        writeFileSync(configPath, JSON.stringify({
+            artifact_scope_default: "shared",
+            branch_naming_default: "smart",
+            question_tuning: "true",
+        }));
         const child = Bun.spawnSync([
             process.execPath,
             SETUP,
@@ -230,6 +244,15 @@ describe("non-interactive Setup profiles", () => {
             stderr: "pipe",
         });
         expect(child.exitCode, `${child.stdout}\n${child.stderr}`).toBe(0);
-        expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({question_tuning: "true"});
+        expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
+            artifact_scope_default: "shared",
+            branch_naming_default: "smart",
+            question_tuning: "true",
+        });
+        expect(child.stdout.toString()).toContain(
+            "Collaboration artifacts (TODOS.md, CLAUDE.md, design files): Shared with the project",
+        );
+        expect(child.stdout.toString()).toContain("Branch creation: Smart suggestions");
+        expect(child.stdout.toString()).toContain("Question tuning: On");
     });
 });

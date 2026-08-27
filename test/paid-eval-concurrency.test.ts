@@ -1,8 +1,5 @@
 /**
- * @fileoverview Paid eval commands keep model traffic bounded and never retry deterministic failures.
- *
- * Tier: gate. Cost: free. Method: inspect package scripts and the Agent SDK runner's
- * process-wide concurrency default.
+ * @fileoverview 验证付费评测的并发上限、模型继承和失败停止策略
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -17,12 +14,22 @@ const E2E_FIXTURE = join(ROOT, "test/helpers/e2e-fixture.ts");
 const CLAUDE_SCRIPTS = ["test:e2e", "test:gate", "test:periodic"] as const;
 const PAID_SCRIPTS = [...CLAUDE_SCRIPTS, "test:codex"] as const;
 
+/**
+ * 读取指定付费测试脚本
+ * @param name 脚本名称
+ * @returns 脚本命令
+ */
 function script(name: typeof PAID_SCRIPTS[number]): string {
     const command = PACKAGE_JSON.scripts[name];
     expect(command, `package.json is missing ${name}`).toBeDefined();
     return command!;
 }
 
+/**
+ * 解析 Bun 测试命令的并发上限
+ * @param command 测试命令
+ * @returns 并发上限
+ */
 function bunConcurrency(command: string): number {
     const match = /--max-concurrency\s+\$\{PARAX_EVALS_CONCURRENCY:-(\d+)\}/
         .exec(command);
@@ -31,6 +38,11 @@ function bunConcurrency(command: string): number {
     return Number(match![1]);
 }
 
+/**
+ * 在子进程中探测评测模型配置
+ * @param model 显式模型值
+ * @returns 子进程结果
+ */
 function modelProbe(model?: string): {exitCode: number; stdout: string; stderr: string} {
     const env = {...process.env};
     if (model === undefined) {

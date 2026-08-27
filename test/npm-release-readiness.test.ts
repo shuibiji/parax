@@ -1,7 +1,5 @@
-/*
- * @fileoverview The first npm release has one version, a complete tarball, and no implicit publish side effects.
- *
- * Tier: gate. Cost: free. Method: manifest guards + real npm pack/install + isolated publish dry-run.
+/**
+ * @fileoverview 验证首次 npm 发布的版本、包内容和无副作用约束
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -32,6 +30,7 @@ let entries: string[] = [];
  * 在发布隔离环境运行命令
  * @param command 命令及参数
  * @param cwd 工作目录
+ * @returns 命令结果
  */
 function run(command: string[], cwd: string): Result {
     const child = Bun.spawnSync(command, {

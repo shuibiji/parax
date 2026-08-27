@@ -1,4 +1,3 @@
-// 层级 gate，成本 free，方法为伪造 CLI 的逐宿主真实子进程执行
 /**
  * @fileoverview 验证 Codegraph MCP 配置按宿主独立调用
  */

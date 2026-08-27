@@ -1,4 +1,3 @@
-// 层级 gate，成本 free，方法为隔离状态目录中的真实 Config CLI 读写
 /**
  * @fileoverview 验证 TUI 语言配置键迁移且不丢失已有选择
  */
