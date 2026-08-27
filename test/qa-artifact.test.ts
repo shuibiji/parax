@@ -415,7 +415,10 @@ describe("QA run artifact", () => {
             scopeLabels: ["cli"],
             baselineRunId: null,
         };
-        const created = createQaRun(input);
+        const created = createQaRun({
+            ...input,
+            runId: "00000000-0000-4000-8000-000000000001",
+        });
         expect(listQaRuns(fx.stateRoot, "owner-repo")).toHaveLength(1);
         const evidence = writeQaEvidence(created.runDir, "release-cli", "result.json", {exitCode: 0});
         recordQaExecution(created.runDir, {
@@ -439,7 +442,11 @@ describe("QA run artifact", () => {
             commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: "deploy-7",
         })).toMatchObject({current: false, reasons: [expect.stringMatching(/evidence/i)]});
 
-        const open = createQaRun({...input, owner: "qa-only" as const});
+        const open = createQaRun({
+            ...input,
+            owner: "qa-only" as const,
+            runId: "00000000-0000-4000-8000-000000000002",
+        });
         expect(listQaRuns(fx.stateRoot, "owner-repo").map((item) => item.run.state))
             .toEqual(["finalized", "open"]);
         discardQaRun(open.runDir);
