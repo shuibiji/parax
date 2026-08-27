@@ -293,7 +293,9 @@ async function execute(): Promise<void> {
             });
         }
     }
-    if (failure !== undefined) throw failure;
+    if (failure !== undefined) {
+        throw failure;
+    }
 }
 
 periodic("plan-case outside review", () => {

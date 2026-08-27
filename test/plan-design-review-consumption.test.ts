@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: plan helper execution and static downstream consumer guards.
+/**
+ * @fileoverview 验证计划设计证据的发布、替换和下游消费
+ *
+ * Tier: gate. Cost: free. Method: plan helper execution and consumer guards.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     mkdtempSync,
@@ -74,7 +78,9 @@ function product(skill: string, relative = "SKILL.md.tmpl"): string {
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const dir of dirs.splice(0)) {
+        rmSync(dir, {recursive: true, force: true});
+    }
 });
 
 describe("Approved Mockups plan artifact", () => {

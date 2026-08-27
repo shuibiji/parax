@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: isolated repository subprocess commands.
+/**
+ * @fileoverview 验证共享待办命令的解析、写入和路径边界
+ *
+ * Tier: gate. Cost: free. Method: isolated repository subprocess commands.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -13,6 +17,10 @@ const dirs: string[] = [];
 
 type Result = {status: number; stdout: string; stderr: string};
 
+/**
+ * 创建隔离待办仓库
+ * @returns 仓库、HOME 和目标路径
+ */
 function fixture(): {repo: string; home: string; target: string} {
     const dir = mkdtempSync(join(tmpdir(), "parax-todos-cli-"));
     dirs.push(dir);
@@ -26,6 +34,13 @@ function fixture(): {repo: string; home: string; target: string} {
     return {repo,home,target};
 }
 
+/**
+ * 运行待办命令
+ * @param fx 隔离夹具
+ * @param args 命令参数
+ * @param input 标准输入
+ * @returns 命令结果
+ */
 function run(
     fx: {repo: string; home: string},
     args: string[],
@@ -41,6 +56,10 @@ function run(
     return {status: result.status ?? -1, stdout: result.stdout ?? "", stderr: result.stderr ?? ""};
 }
 
+/**
+ * 构建完整待办项
+ * @returns 待办字段
+ */
 function item(): Record<string, string> {
     return {
         component: "Review",

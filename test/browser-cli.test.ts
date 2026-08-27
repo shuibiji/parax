@@ -101,16 +101,24 @@ function expectUntrusted(value: unknown, content: string): void {
 }
 
 afterEach(async () => {
-    for (const server of servers.splice(0)) server.stop(true);
+    for (const server of servers.splice(0)) {
+        server.stop(true);
+    }
     for (const root of roots) {
         const state = readBrowserState(browserPaths(join(root, "state"), "owner-repo").daemonFile);
         if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
             await stopBrowserDaemon(state, true).catch(() => {
-                try { process.kill(state.pid, "SIGKILL"); } catch {}
+                try {
+                    process.kill(state.pid, "SIGKILL");
+                } catch {
+                    // 进程已经结束时无需补救
+                }
             });
         }
     }
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 const VALID: Record<(typeof BROWSER_COMMANDS)[number], string[]> = {
@@ -276,12 +284,21 @@ document.querySelector('#prompt').onclick=()=>window.prompt('CLI prompt','defaul
 console.error('cli-console-entry');fetch('/asset?token=network-secret')
 </script>`, {headers: {"content-type": "text/html"}});
                 }
-                if (url.pathname === "/second") return new Response("<!doctype html><title>Second</title><main>Second body</main>", {headers: {"content-type": "text/html"}});
-                if (url.pathname === "/headers") return Response.json({
-                    language: request.headers.get("accept-language"),
-                    userAgent: request.headers.get("user-agent"),
-                });
-                if (url.pathname === "/download") return new Response("download-body");
+                if (url.pathname === "/second") {
+                    return new Response(
+                        "<!doctype html><title>Second</title><main>Second body</main>",
+                        {headers: {"content-type": "text/html"}},
+                    );
+                }
+                if (url.pathname === "/headers") {
+                    return Response.json({
+                        language: request.headers.get("accept-language"),
+                        userAgent: request.headers.get("user-agent"),
+                    });
+                }
+                if (url.pathname === "/download") {
+                    return new Response("download-body");
+                }
                 return new Response("asset-body");
             },
         });

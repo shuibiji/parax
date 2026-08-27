@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Claude Freeze Hook 的注册、边界和失效保护
+ */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";

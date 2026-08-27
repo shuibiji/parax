@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: real finalized run artifacts and dependency-manifest corruption.
+/**
+ * @fileoverview 验证最终设计产物的依赖清单和失效保护
+ *
+ * Tier: gate. Cost: free. Method: real finalized artifacts and manifest corruption.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -30,7 +34,9 @@ function fixture(runId: string) {
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("finalized design dependencies", () => {

@@ -1,4 +1,8 @@
-// Tier: gate · Cost: free · Method: real design CLI subprocess lifecycle.
+/**
+ * @fileoverview 验证设计产物命令的解析、生命周期和品味记录
+ *
+ * Tier: gate. Cost: free. Method: real design CLI subprocess lifecycle.
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -95,7 +99,9 @@ function createTasteRun(fx: Fixture, runId: string, kind: "consultation" | "shot
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const dir of dirs.splice(0)) {
+        rmSync(dir, {recursive: true, force: true});
+    }
 });
 
 describe("design artifact CLI", () => {

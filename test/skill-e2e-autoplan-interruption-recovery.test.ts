@@ -261,6 +261,8 @@ periodic("autoplan interruption recovery", () => {
             }
             scene.fx.cleanup();
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 2_400_000);
 });

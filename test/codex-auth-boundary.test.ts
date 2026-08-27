@@ -33,7 +33,9 @@ function fixture(): CodexAuthBoundary & {otherAuth: string} {
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("Codex auth boundary", () => {

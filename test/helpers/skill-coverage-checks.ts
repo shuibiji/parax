@@ -1,21 +1,20 @@
 /**
- * @fileoverview 覆盖登记表与结构地板的检查函数。
- *
- * 这里的每个函数都**返回失败清单,不做断言**。这是刻意的:能喂它一个故意弄坏的
- * 样例、验它真的会报错——一个自己坏掉的检查函数会在一片绿里什么都不验,而只有
- * 反面用例能抓到这种事。断言留给 .test.ts。
- *
- * 允许读文件。读不到就把错误变成清单里的一条,不往外抛——抛出去测试就断在半路,
- * 后面的检查一条都不跑,报告里也看不出到底哪些通过了。
+ * @fileoverview 检查 Skill 覆盖登记和分段结构的完整性
  */
 import {existsSync, readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {SKILL_COVERAGE, CARVED_SKILLS} from "./skill-coverage-registry.ts";
 
-/** 盘上有哪些 skill——以 skills/<名>/SKILL.md 存在为准。 */
+/**
+ * 发现生成后的 Skill 目录
+ * @param root 仓库根目录
+ * @returns Skill 名称
+ */
 export function discoverSkills(root: string): string[] {
     const dir = join(root, "skills");
-    if (!existsSync(dir)) { return []; }
+    if (!existsSync(dir)) {
+        return [];
+    }
     return readdirSync(dir, {withFileTypes: true})
         .filter((e) => e.isDirectory() && !e.name.startsWith("."))
         .filter((e) => existsSync(join(dir, e.name, "SKILL.md")))
@@ -23,12 +22,18 @@ export function discoverSkills(root: string): string[] {
         .sort();
 }
 
-/** 盘上哪些 skill 是分段化的——以 sections/ 目录里有 .md.tmpl 为准。 */
+/**
+ * 发现包含分段模板的 Skill
+ * @param root 仓库根目录
+ * @returns 分段 Skill 名称
+ */
 export function discoverCarvedSkills(root: string): string[] {
-    return discoverSkills(root).filter((s) => {
-        const sec = join(root, "skills", s, "sections");
-        if (!existsSync(sec)) { return false; }
-        return readdirSync(sec).some((f) => f.endsWith(".md.tmpl"));
+    return discoverSkills(root).filter((skill) => {
+        const sections = join(root, "skills", skill, "sections");
+        if (!existsSync(sections)) {
+            return false;
+        }
+        return readdirSync(sections).some((file) => file.endsWith(".md.tmpl"));
     });
 }
 
