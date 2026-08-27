@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: synthetic canonical artifact round trips.
+/**
+ * @fileoverview 验证 TODOS 规范产物的添加、更新、完成和替换规则
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -17,12 +19,21 @@ import {
 
 const dirs: string[] = [];
 
+/**
+ * 创建 TODOS 产物夹具
+ * @returns 临时目录和目标路径
+ */
 function fixture(): {dir: string; target: string} {
     const dir = mkdtempSync(join(tmpdir(), "parax-todos-artifact-"));
     dirs.push(dir);
     return {dir, target: join(dir, "TODOS.md")};
 }
 
+/**
+ * 创建待办输入
+ * @param overrides 字段覆盖值
+ * @returns 待办输入
+ */
 function input(overrides: Partial<TodoInput> = {}): TodoInput {
     return {
         component: "Review",
@@ -37,6 +48,11 @@ function input(overrides: Partial<TodoInput> = {}): TodoInput {
     };
 }
 
+/**
+ * 读取文件正文
+ * @param path 文件路径
+ * @returns 文件正文
+ */
 function text(path: string): string {
     return readFileSync(path, "utf8");
 }

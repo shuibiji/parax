@@ -1,8 +1,5 @@
 /**
- * @fileoverview The production decision coverage guard rejects omissions and fake evidence.
- *
- * Tier: gate. Cost: free. Method: feed production-shaped decision markers and mutated
- * registry records into the same validator used by the completeness gate.
+ * @fileoverview 验证决策覆盖守卫拒绝缺项和伪造证据
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
@@ -22,6 +19,10 @@ import {
 const ROOT = join(import.meta.dir, "..");
 const fixtures: string[] = [];
 
+/**
+ * 创建包含单个决策标记的夹具
+ * @returns 夹具根目录
+ */
 function decisionFixture(): string {
     const root = mkdtempSync(join(tmpdir(), "parax-decision-coverage-"));
     fixtures.push(root);
@@ -33,12 +34,19 @@ function decisionFixture(): string {
     return root;
 }
 
+/**
+ * 创建缺失覆盖记录
+ * @param decision 决策键
+ * @returns 缺失记录
+ */
 function missingDecision(decision: string): DecisionCoverage {
     return {decision, status: "missing", reason: "No behavioral execution reaches this branch."};
 }
 
 afterEach(() => {
-    for (const root of fixtures.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of fixtures.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("production decision coverage guard", () => {

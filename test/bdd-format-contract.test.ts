@@ -1,12 +1,5 @@
 /**
- * @fileoverview /bdd machine-shape contract shared by /plan-case, /implement, and /review.
- *
- * Tier: gate · Cost: free · Method: static prose guards plus synthetic inputs through the production validator.
- *
- * Static assertions pin the literal format contract. Behavioral cases feed valid and invalid Markdown
- * into `lib/bdd-case-shape.ts`, including fenced examples and triple-quoted docstrings. The paid
- * main-workflow test imports the same function through `test/helpers/bdd-case-shape.ts`, so it cannot
- * silently use a test-only validator that differs from production.
+ * @fileoverview 验证 BDD 场景格式的散文合同和生产解析器
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -14,35 +7,56 @@ import {join} from "node:path";
 import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
 
 const REPO = join(import.meta.dir, "..");
+
+/**
+ * 读取 BDD Skill 文档
+ * @returns Skill 正文
+ */
 const skill = (): string => readFileSync(join(REPO, "skills/bdd/SKILL.md"), "utf8");
+
+/**
+ * 读取 Plan Case Skill 文档
+ * @returns Skill 正文
+ */
 const planCaseSkill = (): string =>
     readFileSync(join(REPO, "skills/plan-case/SKILL.md"), "utf8");
 
-/** 取格式契约那一节。到下一个不在围栏里的 `## ` 为止。 */
+/**
+ * 提取 BDD 格式合同章节
+ * @returns 完整合同章节
+ */
 function contract(): string {
-    const t = skill();
-    const head = "## Format contract (our machine shape — do not change)";
-    const m = new RegExp(`^${head.replace(/[.*+?^${}()|[\]\\—]/g, "\\$&")}$`, "m").exec(t);
-    if (!m) { throw new Error("Exact format-contract heading not found; it may have been renamed or weakened"); }
-    const from = m.index;
-    let fence: {char: string; len: number} | null = null;
-    let i = from + head.length;
-    while (i < t.length) {
-        const nl = t.indexOf("\n", i);
-        const line = t.slice(i, nl < 0 ? t.length : nl);
-        const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-        if (f) {
-            const char = f[1]![0]!;
-            const len = f[1]!.length;
-            if (fence === null) { fence = {char, len}; }
-            else if (char === fence.char && len >= fence.len && f[2]!.trim() === "") { fence = null; }
-        } else if (fence === null && /^ {0,3}#{1,2}(?:[ \t]|$)/.test(line)) {
-            return t.slice(from, i - 1);
-        }
-        if (nl < 0) { break; }
-        i = nl + 1;
+    const text = skill();
+    const heading = "## Format contract (our machine shape — do not change)";
+    const match = new RegExp(`^${heading.replace(/[.*+?^${}()|[\]\\—]/g, "\\$&")}$`, "m")
+        .exec(text);
+    if (!match) {
+        throw new Error("Exact format-contract heading not found; it may have been renamed or weakened");
     }
-    return t.slice(from);
+    const from = match.index;
+    let fence: {char: string; len: number} | null = null;
+    let index = from + heading.length;
+    while (index < text.length) {
+        const newline = text.indexOf("\n", index);
+        const line = text.slice(index, newline < 0 ? text.length : newline);
+        const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        if (marker) {
+            const char = marker[1]![0]!;
+            const len = marker[1]!.length;
+            if (fence === null) {
+                fence = {char, len};
+            } else if (char === fence.char && len >= fence.len && marker[2]!.trim() === "") {
+                fence = null;
+            }
+        } else if (fence === null && /^ {0,3}#{1,2}(?:[ \t]|$)/.test(line)) {
+            return text.slice(from, index - 1);
+        }
+        if (newline < 0) {
+            break;
+        }
+        index = newline + 1;
+    }
+    return text.slice(from);
 }
 
 describe("BDD format contract", () => {

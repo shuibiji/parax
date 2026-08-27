@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证 Skill 行为覆盖守卫拒绝无效或借用的证据
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -13,6 +16,11 @@ import {
 const ROOT = join(import.meta.dir, "..");
 const fixtures: string[] = [];
 
+/**
+ * 创建最小 Skill 行为覆盖夹具
+ * @param testSource 可选测试源码
+ * @returns 临时仓库路径
+ */
 function fixture(testSource?: string): string {
     const root = mkdtempSync(join(tmpdir(), "parax-skill-behavior-"));
     fixtures.push(root);
@@ -25,6 +33,11 @@ function fixture(testSource?: string): string {
     return root;
 }
 
+/**
+ * 创建最小行为覆盖记录
+ * @param overrides 记录覆盖值
+ * @returns 行为覆盖记录
+ */
 function coverage(overrides: Partial<SkillBehaviorCoverage> = {}): SkillBehaviorCoverage {
     return {
         skill: "alpha",
@@ -37,40 +50,45 @@ function coverage(overrides: Partial<SkillBehaviorCoverage> = {}): SkillBehavior
 }
 
 afterEach(() => {
-    for (const root of fixtures.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of fixtures.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
-describe("skill behavior coverage guard rejects fake evidence", () => {
-    test("缺少 skill 登记会失败", () => {
+describe("skill behavior coverage rejects fake evidence", () => {
+    test("rejects a Skill without a registry entry", () => {
         expect(validateSkillBehaviorCoverage(fixture(), [])).toContain(
             "skill missing behavior coverage: alpha",
         );
     });
 
-    test("同一条证据登记两遍会失败", () => {
+    test("rejects a duplicate evidence entry", () => {
         const root = fixture('test("observes alpha", () => expect(1).toBe(1));\n');
         expect(validateSkillBehaviorCoverage(root, [coverage(), coverage()])).toContain(
             "duplicate behavior coverage entry: alpha::test/alpha.test.ts::observes alpha",
         );
     });
 
-    test("同一个 skill 的不同阶段可以各登记一条", () => {
+    test("allows separate evidence for distinct Skill stages", () => {
         const root = fixture(
             'test("observes alpha", () => expect(1).toBe(1));\ntest("observes alpha later", () => expect(2).toBe(2));\n',
         );
         expect(validateSkillBehaviorCoverage(root, [
             coverage(),
-            coverage({testName: "observes alpha later", observable: "后一阶段的独立观察点"}),
+            coverage({
+                testName: "observes alpha later",
+                observable: "the later stage has an independent observation",
+            }),
         ])).toEqual([]);
     });
 
-    test("登记指向不存在的测试文件会失败", () => {
+    test("rejects a missing test file", () => {
         expect(validateSkillBehaviorCoverage(fixture(), [coverage()])).toContain(
             "alpha: missing test file test/alpha.test.ts",
         );
     });
 
-    test("TODO 和 expect(true) 不能冒充行为断言", () => {
+    test("rejects TODO and expect true placeholders", () => {
         const root = fixture(`test("observes alpha", () => {
     // TODO: replace this placeholder with the real integration
     expect(true).toBe(true);
@@ -82,45 +100,44 @@ describe("skill behavior coverage guard rejects fake evidence", () => {
         );
     });
 
-    test("走 Agent SDK 的用例算真代理，不该被判成没跑代理", () => {
-        // 判据放宽到两条运行器之后，要确认放宽的那半真的生效：
-        // runAgentSdkTest 是验"该问时真调了 AskUserQuestion"的唯一路
-        // (`claude -p` 的工具清单里没有那个工具)，只认 runSkill 会把它误判。
+    test("accepts Agent SDK execution as a real agent runner", () => {
         const root = fixture(`test("observes alpha", async () => {
     const asks = [];
-    const r = await runAgentSdkTest({canUseTool: async () => { asks.push(1); return {}; }});
-    expect(r.exitReason).toBe("success");
+    const result = await runAgentSdkTest({canUseTool: async () => { asks.push(1); return {}; }});
+    expect(result.exitReason).toBe("success");
     expect(asks.length).toBeGreaterThan(0);
 });\n`);
-        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toEqual([]);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})]))
+            .toEqual([]);
     });
 
-    test("目标用例实际调用的本地 helper 可以提供行为断言", () => {
+    test("accepts assertions reached through a local helper", () => {
         const root = fixture(`async function drive() {
     const asks = [];
-    const r = await runAgentSdkTest({canUseTool: async () => { asks.push(1); return {}; }});
-    expect(r.exitReason).toBe("success");
+    const result = await runAgentSdkTest({canUseTool: async () => { asks.push(1); return {}; }});
+    expect(result.exitReason).toBe("success");
     expect(asks.length).toBeGreaterThan(0);
 }
 test("observes alpha", async () => {
     await drive();
 });
 `);
-        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toEqual([]);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})]))
+            .toEqual([]);
     });
 
-    test("放宽后仍要咬：两条运行器都没有的文件照样失败", () => {
+    test("rejects a file that reaches neither real agent runner", () => {
         const root = fixture(`test("observes alpha", async () => {
-    const r = await somethingElse();
-    expect(r.exitReason).toBe("success");
-    expect(r.output).toContain("artifact");
+    const result = await somethingElse();
+    expect(result.exitReason).toBe("success");
+    expect(result.output).toContain("artifact");
 });\n`);
         expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toContain(
             "alpha: agent test block reaches no real agent runner: observes alpha",
         );
     });
 
-    test("agent 文件没调用 runSkill 会失败", () => {
+    test("rejects an agent test without runSkill", () => {
         const root = fixture(`test("observes alpha", () => {
     const result = {exitReason: "success"};
     const report = "artifact";
@@ -132,9 +149,7 @@ test("observes alpha", async () => {
         );
     });
 
-    test("同文件里另一个用例跑了代理，不能替这个不跑代理的用例背书", () => {
-        // runSkill 只能按整文件找(多数用例把它包进本文件的 drive()/scene() 助手里),
-        // 于是同文件里一个同步用例能蹭到那道门——真发生过一次。块级 await 判据补的就是这个。
+    test("does not borrow an await from a sibling test", () => {
         const root = fixture(`test("real agent one", async () => {
     const result = await runSkill({});
     expect(result.exitReason).toBe("success");
@@ -146,11 +161,11 @@ test("observes alpha", () => {
     expect("artifact").toContain("artifact");
 });\n`);
         expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toContain(
-            "alpha: agent test block never awaits — 它没在跑代理: observes alpha",
+            "alpha: agent test block never awaits a real agent call: observes alpha",
         );
     });
 
-    test("同文件兄弟用例的工具和产物断言不能替目标用例背书", () => {
+    test("does not borrow tool and artifact assertions from a sibling test", () => {
         const root = fixture(`test("sibling evidence", async () => {
     const result = await runSkill({});
     expect(result.toolCalls).toHaveLength(1);
@@ -165,7 +180,7 @@ test("observes alpha", async () => {
         );
     });
 
-    test("同文件兄弟用例的 runSkill 不能替目标用例背书", () => {
+    test("does not borrow runSkill from a sibling test", () => {
         const root = fixture(`test("sibling agent", async () => {
     const result = await runSkill({});
     expect(result.exitReason).toBe("success");
@@ -181,17 +196,18 @@ test("observes alpha", async () => {
         );
     });
 
-    test("跨行工具断言算证据，不要求为了元守卫挤成一行", () => {
+    test("accepts a multiline tool assertion", () => {
         const root = fixture(`test("observes alpha", async () => {
     const result = await runSkill({});
     expect(result.exitReason).toBe("success");
     expect(extractParaxCommands(result), "must use production locator")
         .toContain("parax-plan-locate");
 });\n`);
-        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})])).toEqual([]);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})]))
+            .toEqual([]);
     });
 
-    test("autoplan 的消费证据即使手写 direct，也不能冒充 plan-review 直接执行", () => {
+    test("does not treat Autoplan consumer evidence as direct plan review", () => {
         const consumer = SKILL_BEHAVIOR_COVERAGE.find((entry) =>
             entry.skill === "autoplan" &&
             entry.testFile === "test/skill-e2e-autoplan-chain.test.ts"
@@ -215,7 +231,7 @@ test("observes alpha", async () => {
         );
     });
 
-    test("删掉任一 required-plan 无计划证据都会让业务矩阵失败", () => {
+    test("requires missing-plan evidence for every required-plan Skill", () => {
         for (const skill of REQUIRED_PLAN_SKILLS) {
             const mutated = SKILL_BEHAVIOR_COVERAGE.filter((entry) =>
                 !(entry.skill === skill && entry.mode === "missing-plan-blocked")
@@ -226,7 +242,7 @@ test("observes alpha", async () => {
         }
     });
 
-    test("required-plan 的拦截证据不能冒充有计划时的 direct 证据", () => {
+    test("does not treat blocked evidence as direct planned execution", () => {
         for (const skill of REQUIRED_PLAN_SKILLS) {
             const mutated = SKILL_BEHAVIOR_COVERAGE.filter((entry) =>
                 !(entry.skill === skill && entry.mode === "direct")
@@ -237,7 +253,7 @@ test("observes alpha", async () => {
         }
     });
 
-    test("只有 pipeline 证据不能冒充 implement 的 standalone", () => {
+    test("does not treat pipeline evidence as standalone Implement evidence", () => {
         const mutated = SKILL_BEHAVIOR_COVERAGE.filter((entry) =>
             !(entry.skill === "implement" && entry.mode === "standalone")
         );
@@ -246,7 +262,7 @@ test("observes alpha", async () => {
         );
     });
 
-    test("删掉任一双模式 skill 的 pipeline 证据都会让业务矩阵失败", () => {
+    test("requires pipeline evidence for every dual-mode Skill", () => {
         for (const skill of STANDALONE_MODE_SKILLS) {
             const mutated = SKILL_BEHAVIOR_COVERAGE.filter((entry) =>
                 !(entry.skill === skill && entry.mode === "pipeline")
@@ -257,7 +273,7 @@ test("observes alpha", async () => {
         }
     });
 
-    test("删掉一个必需 standalone skill 会让矩阵失败", () => {
+    test("requires every mandatory standalone Skill", () => {
         const mutated = SKILL_BEHAVIOR_COVERAGE.filter((entry) =>
             !(entry.skill === "ship" && entry.mode === "standalone")
         );

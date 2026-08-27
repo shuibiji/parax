@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证支持型 Skill 的执行登记和生产命令恢复
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, readFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
@@ -45,7 +48,7 @@ describe("support workflow execution registration", () => {
 
     test("plan-tune checks both actions without requiring separate Bash calls", () => {
         const source = readFileSync(join(REPO, SUPPORT_E2E_FILE), "utf8");
-        const start = source.indexOf('gateTest("plan-tune 检查预置问题日志并执行 stats"');
+        const start = source.indexOf("const tuneCase");
         const end = source.indexOf("\nconst codegraphCase", start);
         expect(start).toBeGreaterThanOrEqual(0);
         expect(end).toBeGreaterThan(start);
@@ -57,7 +60,7 @@ describe("support workflow execution registration", () => {
 
     test("codegraph declares its unavailable probe exit status", () => {
         const source = readFileSync(join(REPO, SUPPORT_E2E_FILE), "utf8");
-        const start = source.indexOf('gateTest("codegraph 执行受控 unavailable probe 并降级报告"');
+        const start = source.indexOf("const codegraphCase");
         const end = source.indexOf("\nconst upgradeCase", start);
         expect(start).toBeGreaterThanOrEqual(0);
         expect(end).toBeGreaterThan(start);
@@ -80,7 +83,7 @@ describe("support workflow execution registration", () => {
 
     test("upgrade check runs the production CLI without a shell wrapper", () => {
         const source = readFileSync(join(REPO, SUPPORT_E2E_FILE), "utf8");
-        const start = source.indexOf('gateTest("parax-upgrade 在 update_check=false 时不联网不升级"');
+        const start = source.indexOf("const upgradeCase");
         const end = source.indexOf("\nconst codexCase", start);
         expect(start).toBeGreaterThanOrEqual(0);
         expect(end).toBeGreaterThan(start);
@@ -91,6 +94,13 @@ describe("support workflow execution registration", () => {
     });
 });
 
+/**
+ * 创建带包装命令输出的 Skill 结果
+ * @param exitStatus 内层命令退出码
+ * @param command Bash 命令
+ * @param statusLine 状态行
+ * @returns Skill 运行结果
+ */
 function wrappedParaxCall(
     exitStatus: number,
     command = "bun bin/parax-question-preference.ts --stats",

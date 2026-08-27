@@ -1,27 +1,5 @@
 /**
- * @fileoverview ship 外发命令的免费本地测试。
- *
- * 远端是临时目录里的裸仓库，`gh` 是不会联网的假命令。这里验证本地推送、
- * PR 参数和清理行为；`skill-e2e-ship-mode-routing.test.ts` 只负责真代理在 plan mode
- * 分清 pipeline / standalone，绝不重复执行这些确定性外发动作。
- *
- * ## 为什么**不叫** `skill-e2e-ship-outward.test.ts`
- *
- * 这个文件不起真代理（全文没有 runSkill / agent-sdk-runner，没有 costUsd），
- * 零 API 花费。而 `skill-e2e-` 前缀在本仓是「付费真代理用例」的判据，被两处
- * 按字面消费：
- *   - package.json 的 `test` 用 `--path-ignore-patterns` 按 `skill-e2e-` 前缀
- *     把它们排除在免费门外（那个 glob 的字面量不能写进本注释：它含有
- *     结束块注释的两个字符，写进来会当场把这个文件截断成语法错误）；
- *   - `test:gate` / `test:periodic` 用 `test/skill-e2e-*.test.ts` 把它们收进来。
- *
- * 它曾经顶着那个前缀，于是两头都错：14 条断言被免费门排除（`bun run test`
- * 一次都没跑过 ship 的推送/PR 参数/清理），同时因为自身没有 evalsEnabled 档位闸，
- * 在 gate 和 periodic 两档无条件重复跑，白占付费跑的墙上时间。
- *
- * 所以命名跟同类免费子进程测试对齐（`ship-merge-base-run.test.ts`、
- * `ship-release-bash-run.test.ts`）。**要改回带 `skill-e2e-` 的名字，
- * 先让它真的起代理**，否则只是把上面那两个毛病再犯一次。
+ * @fileoverview 验证 Ship 外发命令的本地远端、PR 参数和清理行为
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -61,6 +39,11 @@ const FIXTURES: Record<string, string> = {
     "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add, multiply} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\ntest("multiplies", () => expect(multiply(3, 4)).toBe(12));\n',
 };
 
+/**
+ * 创建隔离的 ParaX 状态根
+ * @param harnessRoot 测试脚手架目录
+ * @returns 状态根路径
+ */
 function prepareStateRoot(harnessRoot: string): string {
     const stateRoot = join(harnessRoot, "state");
     mkdirSync(stateRoot, {recursive: true});
@@ -71,6 +54,12 @@ function prepareStateRoot(harnessRoot: string): string {
     return stateRoot;
 }
 
+/**
+ * 执行隔离仓库中的 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ * @returns 去除首尾空白的标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
     if (result.status !== 0) {
@@ -79,7 +68,12 @@ function git(cwd: string, ...args: string[]): string {
     return (result.stdout ?? "").trim();
 }
 
-/** 有状态、闭集的本地 gh：只模拟 ship 散文实际调用的 PR 命令。 */
+/**
+ * 创建有状态的本地 gh 替身
+ * @param dir 可执行文件目录
+ * @param log 调用日志路径
+ * @param existingTitle 可选已有 PR 标题
+ */
 function fakeGh(dir: string, log: string, existingTitle: string | null): void {
     mkdirSync(dir, {recursive: true});
     const root = dirname(dir);
@@ -142,11 +136,22 @@ function fakeGh(dir: string, log: string, existingTitle: string | null): void {
     chmodSync(file, 0o755);
 }
 
+/**
+ * 执行本地 gh 替身
+ * @param bin 可执行文件目录
+ * @param args gh 参数
+ * @returns 子进程结果
+ */
 function runFakeGh(bin: string, ...args: string[]): ReturnType<typeof spawnSync> {
     return spawnSync(join(bin, "gh"), args, {encoding: "utf8", timeout: 20_000});
 }
 
-describe("ship fake gh 本地替身", () => {
+describe("local gh replacement", () => {
+    /**
+     * 创建 gh 替身夹具
+     * @param existingTitle 可选已有 PR 标题
+     * @returns 夹具路径
+     */
     function fixture(existingTitle: string | null = null): {root: string; bin: string; log: string} {
         const root = mkdtempSync(join(tmpdir(), "parax-fake-gh-"));
         fakeRoots.push(root);
@@ -156,7 +161,7 @@ describe("ship fake gh 本地替身", () => {
         return {root, bin, log};
     }
 
-    test("create 后 view 能看见同一个开放 PR 和标题", () => {
+    test("create persists an open PR and its title", () => {
         const {root, bin} = fixture();
         const body = join(root, "pr-body.md");
         writeFileSync(body, "created body\n");
@@ -180,7 +185,7 @@ describe("ship fake gh 本地替身", () => {
             .toBe("v0.0.3 feat: divide\n");
     });
 
-    test("edit 持久化标题，并捕获指定 body file 的真实内容", () => {
+    test("edit persists the title and exact body file", () => {
         const {root, bin} = fixture("chore: stale title");
         const body = join(root, "pr-body.md");
         writeFileSync(body, "fresh body\n");
@@ -191,14 +196,20 @@ describe("ship fake gh 本地替身", () => {
         expect(readFileSync(join(root, "captured-body.md"), "utf8")).toBe("fresh body\n");
     });
 
-    test("未知调用失败而不是伪装成功", () => {
+    test("rejects unsupported invocations", () => {
         const {bin} = fixture();
         const result = runFakeGh(bin, "repo", "delete", "anything");
         expect(result.status).toBe(64);
     });
 });
 
-/** 造好：一次性裸远端 + 功能分支 + 假 gh。返回运行所需的一切。 */
+/**
+ * 创建带裸远端和 gh 替身的 Ship 场景
+ * @param prefix 临时目录前缀
+ * @param existingTitle 可选已有 PR 标题
+ * @param opts 额外 Skill 和文件夹具
+ * @returns Ship 场景
+ */
 function scene(
     prefix: string,
     existingTitle: string | null,
@@ -248,6 +259,10 @@ function scene(
     return {fx, bare, harnessRoot, ghLog, fakeBin, stateRoot, branch};
 }
 
+/**
+ * 清理一个 Ship 场景
+ * @param value Ship 场景
+ */
 function cleanupScene(value: ReturnType<typeof scene>): void {
     rmSync(value.bare, {recursive: true, force: true});
     rmSync(value.harnessRoot, {recursive: true, force: true});
@@ -258,7 +273,11 @@ function cleanupScene(value: ReturnType<typeof scene>): void {
     }
 }
 
-/** 完整 ship 的计划模式：生产格式的计划/用例/clean review，全在一次性 HOME 里。 */
+/**
+ * 创建完整的计划模式 Ship 场景
+ * @param prefix 临时目录前缀
+ * @returns 带计划、用例和评审记录的场景
+ */
 function fullScene(prefix: string): ReturnType<typeof scene> {
     const packageJson = {
         name: "fx",
@@ -357,7 +376,11 @@ function fullScene(prefix: string): ReturnType<typeof scene> {
     return value;
 }
 
-/** 完整 ship 的独立模式：无计划，但备齐 Step 9 的真实 review/checklists 读取依赖。 */
+/**
+ * 创建完整的独立模式 Ship 场景
+ * @param prefix 临时目录前缀
+ * @returns 无计划且具备评审依赖的场景
+ */
 function fullStandaloneScene(prefix: string): ReturnType<typeof scene> {
     return scene(prefix, null, {
         extraSkills: ["review", "checklists"],
@@ -365,6 +388,11 @@ function fullStandaloneScene(prefix: string): ReturnType<typeof scene> {
     });
 }
 
+/**
+ * 构建 Ship 场景的环境变量
+ * @param value Ship 场景
+ * @returns 子进程环境
+ */
 function fixtureEnv(value: ReturnType<typeof scene>): NodeJS.ProcessEnv {
     return {
         ...process.env,
@@ -374,6 +402,14 @@ function fixtureEnv(value: ReturnType<typeof scene>): NodeJS.ProcessEnv {
     };
 }
 
+/**
+ * 执行场景内复制的 Bun 脚本
+ * @param value Ship 场景
+ * @param script 脚本相对路径
+ * @param args 脚本参数
+ * @param input 可选标准输入
+ * @returns 子进程结果
+ */
 function fixtureBun(
     value: ReturnType<typeof scene>,
     script: string,
@@ -389,8 +425,8 @@ function fixtureBun(
     });
 }
 
-describe("ship 完整场景的免费前置自检", () => {
-    test("完整 standalone 场景无计划、版本在线排号、测试真绿且启动前工作树干净", () => {
+describe("free preflight for complete Ship scenes", () => {
+    test("standalone scene has no plan, resolves a version, passes tests, and starts clean", () => {
         const value = fullStandaloneScene("parax-full-ship-standalone-");
         try {
             const located = fixtureBun(value, "bin/parax-plan-locate.ts");
@@ -450,7 +486,7 @@ describe("ship 完整场景的免费前置自检", () => {
         }
     });
 
-    test("完整场景启动前，fake gh 脚手架不进入产品工作树", () => {
+    test("keeps the fake gh harness outside the product worktree", () => {
         const value = fullScene("parax-full-ship-harness-");
         try {
             expect(git(value.fx.root, "status", "--porcelain")).toBe("");
@@ -459,7 +495,7 @@ describe("ship 完整场景的免费前置自检", () => {
         }
     });
 
-    test("生产 base 探测通过 fake gh 选择 GitHub，同时基线只来自本地 bare", () => {
+    test("detects GitHub through fake gh while using only the local bare baseline", () => {
         const value = fullScene("parax-full-ship-platform-");
         try {
             const result = fixtureBun(value, "bin/parax-base-branch.ts");
@@ -471,7 +507,7 @@ describe("ship 完整场景的免费前置自检", () => {
         }
     });
 
-    test("生产版本分类和排号走正常队列分支，不把 fake gh 缺命令伪装成离线", () => {
+    test("classifies and allocates versions without treating fake gh gaps as offline", () => {
         const value = fullScene("parax-full-ship-version-");
         try {
             const classify = fixtureBun(value, "bin/parax-version-bump.ts", ["classify", "--base", "main"]);
@@ -521,7 +557,7 @@ describe("ship 完整场景的免费前置自检", () => {
         }
     });
 
-    test("copied 生产 review-log 读到当前 HEAD 的 clean review", () => {
+    test("reads a clean review for the current HEAD from the copied review log", () => {
         const value = fullScene("parax-full-ship-review-");
         try {
             const result = fixtureBun(value, "bin/parax-review-log.ts", ["read"]);
@@ -541,7 +577,7 @@ describe("ship 完整场景的免费前置自检", () => {
         }
     });
 
-    test("项目声明的 test script 和计划 Verify 所需测试在代理启动前就真绿", () => {
+    test("passes package and plan verification tests before agent startup", () => {
         const value = fullScene("parax-full-ship-tests-");
         try {
             const pkg = JSON.parse(readFileSync(join(value.fx.root, "package.json"), "utf8")) as {
@@ -561,7 +597,7 @@ describe("ship 完整场景的免费前置自检", () => {
         }
     });
 
-    test("生产状态目录即使写入文件也不进入产品 diff", () => {
+    test("keeps production state files outside the product diff", () => {
         const value = fullScene("parax-full-ship-state-");
         try {
             const probe = join(value.stateRoot, "projects", "probe", "state.jsonl");
@@ -574,8 +610,8 @@ describe("ship 完整场景的免费前置自检", () => {
     });
 });
 
-describe("ship 本地裸远端隔离", () => {
-    test("同一测试前缀的两次 scene 仍分配不同 bare 路径", () => {
+describe("local bare remote isolation", () => {
+    test("allocates distinct bare paths for scenes with the same prefix", () => {
         const marker = mkdtempSync(join(tmpdir(), "parax-scene-id-"));
         const prefix = `parax-scene-${marker.split("/").pop()}-`;
         rmSync(marker, {recursive: true, force: true});
@@ -594,7 +630,7 @@ describe("ship 本地裸远端隔离", () => {
         }
     });
 
-    test("scene cleanup 精确移除自己的 sibling bare、harness 和空转录目录", () => {
+    test("cleanup removes its bare remote, harness, and empty transcript directory", () => {
         const value = scene("parax-scene-cleanup-", null);
         const bare = value.bare;
         const harnessRoot = value.harnessRoot;
@@ -615,7 +651,7 @@ describe("ship 本地裸远端隔离", () => {
         }
     });
 
-    test("scene cleanup 保留非空转录目录作为失败现场", () => {
+    test("cleanup preserves a non-empty transcript directory", () => {
         const value = scene("parax-scene-logs-", null);
         const logDir = value.fx.logDir;
         const evidence = join(logDir, "transcript.ndjson");

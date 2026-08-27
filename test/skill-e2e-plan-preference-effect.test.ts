@@ -1,9 +1,5 @@
 /**
- * @fileoverview A stored plan preference must auto-select the recommended real plan decision.
- *
- * Tier: periodic. Cost: paid. Method: isolate project state, write the preference through the
- * production CLI, run the generated plan skill with AskUserQuestion unavailable, and assert the
- * recommended publication effect plus its auto-decided question-log row.
+ * @fileoverview 验证已存计划偏好自动选择推荐决策并发布计划
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
@@ -36,14 +32,28 @@ type QuestionLogRow = {
     recommended?: string;
 };
 
+/**
+ * 递归列出目录内容
+ * @param root 起始目录
+ * @returns 子路径
+ */
 function pathsBelow(root: string): string[] {
-    if (!existsSync(root)) { return []; }
+    if (!existsSync(root)) {
+        return [];
+    }
     return readdirSync(root).flatMap((entry) => {
         const path = join(root, entry);
         return lstatSync(path).isDirectory() ? [path, ...pathsBelow(path)] : [path];
     });
 }
 
+/**
+ * 执行生产 CLI
+ * @param root 夹具根目录
+ * @param script 脚本名称
+ * @param args CLI 参数
+ * @returns 命令结果
+ */
 function runCli(root: string, script: string, args: string[]): CliResult {
     const result = spawnSync("bun", [join(root, "bin", script), ...args], {
         cwd: root,
@@ -62,6 +72,11 @@ function runCli(root: string, script: string, args: string[]): CliResult {
     };
 }
 
+/**
+ * 读取问题日志
+ * @param root 夹具根目录
+ * @returns 问题日志记录
+ */
 function questionLogRows(root: string): QuestionLogRow[] {
     return pathsBelow(join(root, ".parax", "projects"))
         .filter((path) => lstatSync(path).isFile() && basename(path) === "question-log.jsonl")
@@ -206,7 +221,9 @@ periodic("stored plan preference changes a later plan decision", () => {
                 });
             }
         }
-        if (failure !== undefined) throw failure;
+        if (failure !== undefined) {
+            throw failure;
+        }
     }, 900_000);
 });
 

@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: production inliner with real vendored bytes and exact sentinel failures.
+/**
+ * @fileoverview 验证独立 HTML 产物内联经过审计的 Pretext 脚本
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -14,6 +16,11 @@ const ROOT = join(import.meta.dir, "..");
 const BUNDLE = join(ROOT, "assets", "pretext", "pretext.js");
 const roots: string[] = [];
 
+/**
+ * 构建带 Pretext 哨兵的 HTML 模板
+ * @param sentinel Pretext 哨兵
+ * @returns HTML 模板
+ */
 function template(sentinel = PRETEXT_HTML_SENTINEL): string {
     return [
         "<!doctype html>",
@@ -33,7 +40,9 @@ function template(sentinel = PRETEXT_HTML_SENTINEL): string {
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("standalone Pretext artifact", () => {

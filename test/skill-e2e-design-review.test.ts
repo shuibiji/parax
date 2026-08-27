@@ -1,4 +1,6 @@
-// Tier: periodic · Cost: paid · Method: real-agent full report flow and focused browser fix stage.
+/**
+ * @fileoverview 验证设计评审的页面审计、视觉证据和聚焦修复流程
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, symlinkSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -20,6 +22,11 @@ import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
+/**
+ * 读取评审账本
+ * @param root 夹具根目录
+ * @returns 账本记录
+ */
 function ledger(root: string): Array<Record<string, unknown>> {
     const result = Bun.spawnSync(["bun", join(root, "bin/parax-review-log.ts"), "read"], {
         cwd: root,
@@ -31,6 +38,12 @@ function ledger(root: string): Array<Record<string, unknown>> {
     return JSON.parse(result.stdout.toString().split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
 }
 
+/**
+ * 在夹具仓库中执行 Git 命令
+ * @param root 夹具根目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(root: string, ...args: string[]): string {
     const result = Bun.spawnSync(["git", ...args], {
         cwd: root,
@@ -41,6 +54,11 @@ function git(root: string, ...args: string[]): string {
     return result.stdout.toString().trim();
 }
 
+/**
+ * 生成夹具项目标识
+ * @param root 夹具根目录
+ * @returns 项目标识
+ */
 function projectSlug(root: string): string {
     const result = Bun.spawnSync(["bun", join(root, "bin/parax-slug.ts"), root], {
         cwd: root,
@@ -53,6 +71,11 @@ function projectSlug(root: string): string {
     return value;
 }
 
+/**
+ * 组装聚焦修复阶段的执行说明
+ * @param root 夹具根目录
+ * @returns 修复阶段说明
+ */
 function focusedFixStage(root: string): string {
     const skill = readFileSync(join(root, "skills/design-review/SKILL.md"), "utf8");
     const start = skill.indexOf("## Running-page Review Policy");
@@ -66,6 +89,10 @@ function focusedFixStage(root: string): string {
     return `${skill.slice(start, end)}\n${section}`;
 }
 
+/**
+ * 查找真实浏览器可执行文件
+ * @returns 浏览器路径
+ */
 function browserExecutable(): string {
     const configured = process.env["PARAX_TEST_BROWSER_EXECUTABLE"]?.trim();
     const executable = configured
@@ -116,6 +143,11 @@ describeE2E("Design Review", () => {
                 SLUG: project,
                 PARAX_PROJECT_SLUG: project,
             };
+            /**
+             * 执行浏览器 CLI
+             * @param args CLI 参数
+             * @returns 异步命令结果
+             */
             const runBrowser = async (...args: string[]) => {
                 const child = Bun.spawn([
                     "bun", join(fx.root, "bin/parax-browser.ts"), ...args,

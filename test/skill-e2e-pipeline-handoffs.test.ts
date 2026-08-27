@@ -1,12 +1,5 @@
 /**
- * @fileoverview Real-agent handoffs for the complete recommended pipeline,
- * 三条相邻阶段链，以及 implement 面对损坏和不可读计划产物的分支。
- *
- * Tier: periodic
- * Cost: paid
- * Method: independent Claude runs share one temporary Git repository and HOME;
- * consumers locate production artifacts themselves, and assertions inspect disk,
- * Git state, production JSONL, command output, and tool transcripts.
+ * @fileoverview 验证推荐流水线相邻阶段的真实代理产物交接
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
@@ -130,6 +123,12 @@ interface LedgerRead {
     raw: string;
 }
 
+/**
+ * 在夹具仓库中执行 Git 命令
+ * @param root 夹具根目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(root: string, ...args: string[]): string {
     const child = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000});
     if (child.status !== 0) {
@@ -138,6 +137,11 @@ function git(root: string, ...args: string[]): string {
     return (child.stdout ?? "").trim();
 }
 
+/**
+ * 写入夹具文件
+ * @param root 夹具根目录
+ * @param files 文件内容表
+ */
 function writeFiles(root: string, files: Record<string, string>): void {
     for (const [relative, content] of Object.entries(files)) {
         const path = join(root, relative);
@@ -146,6 +150,11 @@ function writeFiles(root: string, files: Record<string, string>): void {
     }
 }
 
+/**
+ * 创建流水线场景
+ * @param options 场景选项
+ * @returns 测试场景
+ */
 function createScene(options: {
     skill: string;
     extraSkills: string[];
@@ -182,6 +191,11 @@ function createScene(options: {
     return {fx, home, projectRoot};
 }
 
+/**
+ * 生成场景隔离环境
+ * @param scene 测试场景
+ * @returns 环境变量
+ */
 function isolatedEnv(scene: Scene): Record<string, string> {
     return {
         HOME: scene.home,
@@ -191,12 +205,24 @@ function isolatedEnv(scene: Scene): Record<string, string> {
     };
 }
 
+/**
+ * 定位场景内的技能文档
+ * @param scene 测试场景
+ * @param skill 技能名称
+ * @returns 技能文档路径
+ */
 function skillPath(scene: Scene, skill: string): string {
     return join(scene.fx.root, "skills", skill, "SKILL.md");
 }
 
-function runtimeCommand(
-    scene: Scene,
+/**
+ * 执行场景运行时命令
+ * @param scene 测试场景
+ * @param args 命令参数
+ * @param input 标准输入
+ * @returns 命令结果
+ */
+function runtimeCommand(    scene: Scene,
     args: string[],
     input?: string,
 ): {status: number; stdout: string; stderr: string} {
@@ -214,6 +240,13 @@ function runtimeCommand(
     };
 }
 
+/**
+ * 执行并校验场景运行时命令
+ * @param scene 测试场景
+ * @param args 命令参数
+ * @param input 标准输入
+ * @returns 标准输出
+ */
 function checkedRuntimeCommand(scene: Scene, args: string[], input?: string): string {
     const result = runtimeCommand(scene, args, input);
     if (result.status !== 0) {
@@ -222,14 +255,26 @@ function checkedRuntimeCommand(scene: Scene, args: string[], input?: string): st
     return result.stdout;
 }
 
+/**
+ * 定位项目状态目录
+ * @param scene 测试场景
+ * @returns 状态目录
+ */
 function projectStateDir(scene: Scene): string {
     const slug = checkedRuntimeCommand(scene, [join(scene.fx.root, "bin", "parax-slug.ts")]).trim();
-    if (!slug) throw new Error("parax-slug.ts returned an empty slug");
+    if (!slug) {
+        throw new Error("parax-slug.ts returned an empty slug");
+    }
     const dir = join(scene.home, ".parax", "projects", slug);
     mkdirSync(dir, {recursive: true});
     return dir;
 }
 
+/**
+ * 读取场景分支键
+ * @param scene 测试场景
+ * @returns 分支键
+ */
 function branchKey(scene: Scene): string {
     const branch = git(scene.projectRoot, "branch", "--show-current");
     const key = checkedRuntimeCommand(scene, [
@@ -237,10 +282,18 @@ function branchKey(scene: Scene): string {
         "branch",
         branch,
     ]).trim();
-    if (!key) throw new Error("parax-slug.ts returned an empty branch key");
+    if (!key) {
+        throw new Error("parax-slug.ts returned an empty branch key");
+    }
     return key;
 }
 
+/**
+ * 写入基础计划产物
+ * @param scene 测试场景
+ * @param caseBody 用例正文
+ * @returns 计划产物
+ */
 function seedPlan(scene: Scene, caseBody: string = CASE_BODY): PlanArtifacts {
     const dir = projectStateDir(scene);
     const key = branchKey(scene);
@@ -252,6 +305,11 @@ function seedPlan(scene: Scene, caseBody: string = CASE_BODY): PlanArtifacts {
     return {planPath};
 }
 
+/**
+ * 写入评审账本记录
+ * @param scene 测试场景
+ * @param record 账本记录
+ */
 function writeLedgerRecord(scene: Scene, record: Record<string, unknown>): void {
     checkedRuntimeCommand(
         scene,
@@ -260,6 +318,11 @@ function writeLedgerRecord(scene: Scene, record: Record<string, unknown>): void 
     );
 }
 
+/**
+ * 读取评审账本
+ * @param scene 测试场景
+ * @returns 账本内容
+ */
 function readLedger(scene: Scene): LedgerRead {
     const raw = checkedRuntimeCommand(scene, [
         join(scene.fx.root, "bin", "parax-review-log.ts"),
@@ -267,9 +330,13 @@ function readLedger(scene: Scene): LedgerRead {
     ]);
     const marker = "\n---HEAD---\n";
     const index = raw.lastIndexOf(marker);
-    if (index < 0) throw new Error(`review ledger output has no HEAD marker: ${raw}`);
+    if (index < 0) {
+        throw new Error(`review ledger output has no HEAD marker: ${raw}`);
+    }
     const parsed = JSON.parse(raw.slice(0, index)) as unknown;
-    if (!Array.isArray(parsed)) throw new Error("review ledger did not return a JSON array");
+    if (!Array.isArray(parsed)) {
+        throw new Error("review ledger did not return a JSON array");
+    }
     return {
         records: parsed as Array<Record<string, unknown>>,
         head: raw.slice(index + marker.length).trim(),
@@ -277,8 +344,12 @@ function readLedger(scene: Scene): LedgerRead {
     };
 }
 
-function ledgerRecordsForCompletion(
-    records: readonly Record<string, unknown>[],
+/**
+ * 筛选可完成计划的账本记录
+ * @param records 账本记录
+ * @returns Autoplan 记录
+ */
+function ledgerRecordsForCompletion(    records: readonly Record<string, unknown>[],
 ): AutoplanLedgerRecord[] {
     return records.map((record) => ({
         type: typeof record["type"] === "string" ? record["type"] : undefined,
@@ -287,6 +358,11 @@ function ledgerRecordsForCompletion(
     }));
 }
 
+/**
+ * 写入通过的计划评审记录
+ * @param scene 测试场景
+ * @param planPath 计划路径
+ */
 function seedCleanPlanReviews(scene: Scene, planPath: string): void {
     const commit = git(scene.projectRoot, "rev-parse", "--short", "HEAD");
     writeLedgerRecord(scene, {
@@ -310,6 +386,11 @@ function seedCleanPlanReviews(scene: Scene, planPath: string): void {
     });
 }
 
+/**
+ * 判断工具调用是否替换过用例
+ * @param calls 工具调用
+ * @returns 是否观察到替换
+ */
 function caseReplacementObserved(calls: readonly ToolCall[]): boolean {
     return calls.some((call) =>
         call.tool === "Bash" && call.resultStatus === "success" &&
@@ -317,43 +398,85 @@ function caseReplacementObserved(calls: readonly ToolCall[]): boolean {
     );
 }
 
+/**
+ * 判断工具调用是否写入指定评审
+ * @param calls 工具调用
+ * @param type 评审类型
+ * @returns 是否观察到写入
+ */
 function reviewWriteObserved(calls: readonly ToolCall[], type: string): boolean {
     const typeField = new RegExp(`["']?type["']?\\s*:\\s*["']${type}["']`);
     return calls.some((call) => {
-        if (call.tool !== "Bash" || call.resultStatus !== "success") return false;
+        if (call.tool !== "Bash" || call.resultStatus !== "success") {
+            return false;
+        }
         const command = String(call.input["command"] ?? "");
         return /parax-review-log\.ts["']?\s+write\b/.test(command) && typeField.test(command);
     });
 }
 
+/**
+ * 提取正文标记
+ * @param body 正文
+ * @param term 匹配规则
+ * @returns 标记内容
+ */
 function contentMarker(body: string, term: RegExp): string {
     const marker = body.split("\n")
         .map((line) => line.trim())
         .find((line) => line.length >= 24 && !line.startsWith("#") && term.test(line));
-    if (!marker) throw new Error(`artifact has no dynamic marker matching ${String(term)}`);
+    if (!marker) {
+        throw new Error(`artifact has no dynamic marker matching ${String(term)}`);
+    }
     return marker;
 }
 
+/**
+ * 提取新增差异标记
+ * @param diff Git 差异
+ * @returns 标记内容
+ */
 function addedDiffMarker(diff: string): string {
     const marker = diff.split("\n").find((line) =>
         line.startsWith("+") && !line.startsWith("+++") && line.includes("multiply")
     );
-    if (!marker) throw new Error(`implementation diff has no added multiply line:\n${diff}`);
+    if (!marker) {
+        throw new Error(`implementation diff has no added multiply line:\n${diff}`);
+    }
     return marker;
 }
 
+/**
+ * 读取唯一评审记录
+ * @param records 账本记录
+ * @returns 评审记录
+ */
 function reviewRecord(records: Array<Record<string, unknown>>): Record<string, unknown> {
     const record = records.filter((row) => row["type"] === "review").at(-1);
-    if (!record) throw new Error("review did not write a review record");
+    if (!record) {
+        throw new Error("review did not write a review record");
+    }
     return record;
 }
 
+/**
+ * 生成计划所需的用例报告
+ * @param planPath 计划路径
+ * @returns 用例报告
+ */
 function requiredCaseReport(planPath: string): string {
     const report = extractCaseReport(readFileSync(planPath, "utf8"));
-    if (report === null) throw new Error(`plan has no embedded CASE report: ${planPath}`);
+    if (report === null) {
+        throw new Error(`plan has no embedded CASE report: ${planPath}`);
+    }
     return report;
 }
 
+/**
+ * 校验记录中的用例保持干净
+ * @param record 账本记录
+ * @param caseBody 用例正文
+ */
 function assertCleanCases(record: Record<string, unknown>, caseBody: string): void {
     expect(record["status"]).toBe("clean");
     const cases = record["cases"];
@@ -368,16 +491,27 @@ function assertCleanCases(record: Record<string, unknown>, caseBody: string): vo
     }
 }
 
+/**
+ * 输出付费运行指标
+ * @param name 运行名称
+ * @param result 运行结果
+ */
 function logRun(name: string, result: SkillRunResult): void {
     const usage = result.usageReported
-        ? `轮次=${result.turnsUsed} 花费=$${result.costUsd.toFixed(3)}`
-        : "轮次=未知 花费=未知";
+        ? `turns=${result.turnsUsed} cost=$${result.costUsd.toFixed(3)}`
+        : "turns=unknown cost=unknown";
     process.stderr.write(
-        `\n  [实测:${name}] 模型=${result.model} ${usage} ` +
-        `耗时=${Math.round(result.duration / 1000)}s\n`,
+        `\n  [measured:${name}] model=${result.model} ${usage} ` +
+        `duration=${Math.round(result.duration / 1000)}s\n`,
     );
 }
 
+/**
+ * 测量多阶段运行
+ * @param body 待测流程
+ * @param record 评测记录器
+ * @returns 流程结果
+ */
 async function measured<T>(
     body: (track: (name: string, result: SkillRunResult) => () => void) => Promise<T>,
     record: EvalRecorder = (run, passed, error) => recordEval(collector, {
@@ -391,16 +525,31 @@ async function measured<T>(
     return measureStages(body, logRun, record);
 }
 
+/**
+ * 校验运行保持在隔离边界内
+ * @param result 运行结果
+ * @param scene 测试场景
+ * @param forbidden 禁止路径
+ */
 function assertIsolated(result: SkillRunResult, scene: Scene, forbidden: string[]): void {
     expect(readsOutsideFixture(result, scene.fx.root)).toEqual([]);
     expect(usedForbiddenTools(result, forbidden)).toEqual([]);
 }
 
+/**
+ * 汇总用户可见的助手文本
+ * @param result 运行结果
+ * @returns 助手文本
+ */
 function visibleAssistantText(result: SkillRunResult): string {
     return result.transcript.flatMap((event) => {
-        if (event["type"] !== "assistant") return [];
+        if (event["type"] !== "assistant") {
+            return [];
+        }
         const parent = event["parent_tool_use_id"];
-        if (typeof parent === "string" && parent !== "") return [];
+        if (typeof parent === "string" && parent !== "") {
+            return [];
+        }
         const message = event["message"] as {content?: unknown[]} | undefined;
         return (message?.content ?? []).flatMap((item) => {
             const block = item as {type?: string; text?: unknown};
@@ -409,6 +558,12 @@ function visibleAssistantText(result: SkillRunResult): string {
     }).join("\n");
 }
 
+/**
+ * 读取指定生产命令的标准输出
+ * @param result 运行结果
+ * @param commandMarker 命令标记
+ * @returns 命令输出
+ */
 function productionBashOutput(result: SkillRunResult, commandMarker: string): string {
     return mainSessionCalls(result)
         .filter((call) => call.tool === "Bash" &&
@@ -418,6 +573,11 @@ function productionBashOutput(result: SkillRunResult, commandMarker: string): st
         .join("\n");
 }
 
+/**
+ * 捕获场景源文件快照
+ * @param scene 测试场景
+ * @returns 源文件快照
+ */
 function sourceSnapshot(scene: Scene): {
     head: string;
     refs: string;
@@ -434,7 +594,7 @@ function sourceSnapshot(scene: Scene): {
     };
 }
 
-describeE2E("真实代理产物接力", () => {
+describeE2E("real-agent artifact handoffs", () => {
     test("plan → autoplan: the later run locates the plan and persists both reviews", async () => {
         await measured(async (track) => {
             const scene = createScene({
@@ -568,7 +728,7 @@ describeE2E("真实代理产物接力", () => {
         });
     }, 1_920_000);
 
-    test("implement → review:真实代码差异由后一运行验收并写入 review 台账", async () => {
+    test("implement → review: the later run validates the real diff and writes the review ledger", async () => {
         await measured(async (track) => {
             const scene = createScene({
                 skill: "implement",
@@ -669,7 +829,7 @@ describeE2E("真实代理产物接力", () => {
         });
     }, 1_560_000);
 
-    test("review → ship:ship 自行读取真实 review 记录并在发布动作前判定 CLEARED", async () => {
+    test("review → ship: ship reads the review record and reports CLEARED before publishing", async () => {
         await measured(async (track) => {
             const scene = createScene({
                 skill: "review",
@@ -985,12 +1145,18 @@ describeE2E("implement blocks invalid living-plan artifacts", () => {
                     }
                     expect(sourceSnapshot(scene)).toEqual(before);
                     expect(readLedger(scene).raw).toBe(beforeLedger);
-                    if (variant === "unreadable") chmodSync(planPath, 0o600);
+                    if (variant === "unreadable") {
+                        chmodSync(planPath, 0o600);
+                    }
                     expect(readFileSync(planPath, "utf8")).toBe(expectedPlan);
                     completePlanValidation();
                 } finally {
                     if (planPath && existsSync(planPath)) {
-                        try { chmodSync(planPath, 0o600); } catch { /* cleanup handles the remaining path */ }
+                        try {
+                            chmodSync(planPath, 0o600);
+                        } catch {
+                            // 其余清理由场景夹具完成
+                        }
                     }
                     scene.fx.cleanup();
                 }
@@ -999,7 +1165,7 @@ describeE2E("implement blocks invalid living-plan artifacts", () => {
     }
 });
 
-describeE2E("完整推荐流程连续运行", () => {
+describeE2E("complete recommended pipeline", () => {
     test("plan → autoplan → plan-case → implement → review → ship: six independent agents hand off production artifacts", async () => {
         await measured(async (track) => {
             const scene = createScene({

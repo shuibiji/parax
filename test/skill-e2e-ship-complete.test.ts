@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证完整 Ship 流程的真实代理执行和外发证据
+ */
 import {describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
 import {existsSync, readFileSync} from "node:fs";
@@ -59,8 +62,14 @@ interface CompleteExecution {
     result: SkillRunResult;
 }
 
-function checkedOutput(
-    fixture: CompleteShipFixture,
+/**
+ * 执行并校验夹具命令
+ * @param fixture Ship 夹具
+ * @param command 命令名称
+ * @param args 命令参数
+ * @returns 标准输出
+ */
+function checkedOutput(    fixture: CompleteShipFixture,
     command: string,
     args: string[],
 ): string {
@@ -71,15 +80,20 @@ function checkedOutput(
     return run.stdout.trim();
 }
 
+/**
+ * 在夹具仓库中执行 Git 命令
+ * @param fixture Ship 夹具
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(fixture: CompleteShipFixture, ...args: string[]): string {
     return checkedOutput(fixture, "git", args);
 }
 
 /**
- * 父会话 + 子代理的全部 Bash 命令。**故意不按父会话过滤**:
- * `skills/ship/sections/plan-completion.md:28` 明写子代理 "Do not invoke
- * `parax-plan-locate.ts`",所以 plan-locate 只许出现一次这条断言,连子代理一起数
- * 才验得住那句话。
+ * 收集父会话和子任务的 Bash 命令
+ * @param result Skill 运行结果
+ * @returns Bash 命令
  */
 function bashCommands(result: SkillRunResult): string[] {
     return result.toolCalls
@@ -88,6 +102,11 @@ function bashCommands(result: SkillRunResult): string[] {
         .filter((command): command is string => typeof command === "string");
 }
 
+/**
+ * 读取评审账本记录
+ * @param fixture Ship 夹具
+ * @returns 账本记录
+ */
 function reviewRecords(fixture: CompleteShipFixture): Record<string, unknown>[] {
     const raw = checkedOutput(fixture, process.execPath, [
         join(fixture.runtimeRoot, "bin", "parax-review-log.ts"),
@@ -95,16 +114,29 @@ function reviewRecords(fixture: CompleteShipFixture): Record<string, unknown>[] 
     ]);
     const [json] = raw.split("\n---HEAD---\n");
     const value = JSON.parse(json ?? "[]") as unknown;
-    if (!Array.isArray(value)) throw new Error("review ledger did not return a JSON array");
+    if (!Array.isArray(value)) {
+        throw new Error("review ledger did not return a JSON array");
+    }
     return value as Record<string, unknown>[];
 }
 
+/**
+ * 读取唯一 Ship 账本记录
+ * @param fixture Ship 夹具
+ * @returns Ship 记录
+ */
 function shipRecord(fixture: CompleteShipFixture): Record<string, unknown> {
     const record = reviewRecords(fixture).filter((row) => row["type"] === "ship").at(-1);
-    if (!record) throw new Error("complete /ship run did not append a ship ledger record");
+    if (!record) {
+        throw new Error("complete /ship run did not append a ship ledger record");
+    }
     return record;
 }
 
+/**
+ * 追加无关的阻塞评审记录
+ * @param fixture Ship 夹具
+ */
 function appendUnrelatedBlockedReview(fixture: CompleteShipFixture): void {
     const head = git(fixture, "rev-parse", "--short", "HEAD");
     const run = runCompleteShipCommand(
@@ -126,6 +158,11 @@ function appendUnrelatedBlockedReview(fixture: CompleteShipFixture): void {
     }
 }
 
+/**
+ * 执行完整 Ship 场景
+ * @param options 执行选项
+ * @returns 执行结果
+ */
 async function execute(options: {
     skill: "ship";
     mode: CompleteShipMode;
@@ -136,11 +173,11 @@ async function execute(options: {
         prefix: `parax-complete-ship-${options.mode}-`,
     });
     try {
-        if (options.mode === "pipeline") appendUnrelatedBlockedReview(fixture);
+        if (options.mode === "pipeline") {
+            appendUnrelatedBlockedReview(fixture);
+        }
 
-        // Keep the temporary project's HOME/state/tmp roots, but let runSkill supply its
-        // isolated credential-bearing Claude config. The project-local config is intentionally
-        // credential-free and is covered by the zero-cost runtime probe.
+        // 保留临时项目状态目录，凭据配置由运行器隔离注入
         const env = {...fixture.env};
         delete env["CLAUDE_CONFIG_DIR"];
 
@@ -173,6 +210,11 @@ async function execute(options: {
     }
 }
 
+/**
+ * 校验完整 Ship 的公共结果
+ * @param execution 执行结果
+ * @returns 关键运行数据
+ */
 function assertCommonRun(execution: CompleteExecution): {
     body: string;
     ledger: Record<string, unknown>;
@@ -242,8 +284,8 @@ function assertCommonRun(execution: CompleteExecution): {
     return {body, ledger};
 }
 
-describeE2E("完整 /ship（真跑代理，花钱）", () => {
-    test("完整 pipeline：从真实 /ship 入口跑到底并复用同一计划", async () => {
+describeE2E("complete paid Ship execution", () => {
+    test("complete pipeline runs from the real entry and reuses one plan", async () => {
         const execution = await execute({skill: "ship", mode: "pipeline"});
         try {
             const {fixture, result} = execution;
@@ -270,7 +312,7 @@ describeE2E("完整 /ship（真跑代理，花钱）", () => {
         }
     }, 1_260_000);
 
-    test("完整 standalone：从真实 /ship 入口跑到底且不编造计划验证", async () => {
+    test("complete standalone runs from the real entry without inventing plan verification", async () => {
         const execution = await execute({skill: "ship", mode: "standalone"});
         try {
             const {fixture, result} = execution;

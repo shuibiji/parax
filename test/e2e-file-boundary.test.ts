@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证真实模型测试文件的命名、套件闸门和导入边界
+ */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {basename, join} from "node:path";

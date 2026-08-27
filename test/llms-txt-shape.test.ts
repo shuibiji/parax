@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: generated shape/completeness, synthetic malformed input, and committed-output freshness.
+/**
+ * @fileoverview 验证 llms.txt 的生成形状、完整性和发布新鲜度
+ */
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -8,6 +10,11 @@ import {generateLlmsTxt} from "../scripts/gen-llms-txt.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
+/**
+ * 发现带模板的 Skill 名称
+ * @param root 仓库根目录
+ * @returns 排序后的 Skill 名称
+ */
 function templateNames(root: string): string[] {
     return readdirSync(join(root, "skills"), {withFileTypes: true})
         .filter((entry) => entry.isDirectory())
@@ -33,7 +40,10 @@ describe("gen-llms-txt — shape and completeness", () => {
         const expected = templateNames(ROOT);
         expect(generated.skills.map((skill) => skill.name)).toEqual(expected);
         for (const name of expected) {
-            expect(generated.content.split(`[/` + name + `]`).length - 1, `/${name} 出现次数不对`).toBe(1);
+            expect(
+                generated.content.split(`[/` + name + `]`).length - 1,
+                `/${name} occurrence count changed`,
+            ).toBe(1);
             expect(generated.content).toContain(`(skills/${name}/SKILL.md)`);
         }
     });

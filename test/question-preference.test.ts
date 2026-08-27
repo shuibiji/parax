@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证问题偏好 CLI 的存储、来源门和损坏数据处理
+ */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -22,6 +25,11 @@ afterEach(() => {
   rmSync(sandbox, {recursive: true, force: true});
 });
 
+/**
+ * 执行问题偏好 CLI
+ * @param args CLI 参数
+ * @returns 命令结果
+ */
 function run(...args: string[]): {exitCode: number; stdout: string; stderr: string} {
   const p = Bun.spawnSync([process.execPath, BIN, ...args], {
     cwd: ROOT,
@@ -36,6 +44,14 @@ function run(...args: string[]): {exitCode: number; stdout: string; stderr: stri
   };
 }
 
+/**
+ * 写入问题偏好
+ * @param questionId 问题编号
+ * @param preference 偏好值
+ * @param source 偏好来源
+ * @param extra 额外字段
+ * @returns 命令结果
+ */
 function writePref(
   questionId: string,
   preference: string,
@@ -45,6 +61,10 @@ function writePref(
   return run("--write", JSON.stringify({question_id: questionId, preference, source, ...extra}));
 }
 
+/**
+ * 定位偏好存储文件
+ * @returns 偏好文件路径
+ */
 function prefFile(): string {
   const projects = join(stateRoot, "projects");
   const slugs = readdirSync(projects);
@@ -197,13 +217,13 @@ describe("parax-question-preference storage and origin gate", () => {
       writeFileSync(file, root, "utf8");
 
       const check = run("--check", "q-one");
-      expect(check.exitCode, `root=${root} 的 --check`).toBe(1);
+      expect(check.exitCode, `root=${root} --check`).toBe(1);
       expect(check.stderr).toStartWith("parax-question-preference:");
       expect(check.stderr).not.toContain("TypeError");
 
       const write = run("--write", JSON.stringify({question_id: "q-one", preference: "never-ask", source: "plan-tune"}));
-      expect(write.exitCode, `root=${root} 的 --write`).toBe(1);
-      expect(readFileSync(file, "utf8"), `root=${root} 被静默改写`).toBe(root);
+      expect(write.exitCode, `root=${root} --write`).toBe(1);
+      expect(readFileSync(file, "utf8"), `root=${root} was rewritten`).toBe(root);
 
       expect(run("--stats").exitCode).toBe(1);
       expect(run("--clear", "q-one").exitCode).toBe(1);

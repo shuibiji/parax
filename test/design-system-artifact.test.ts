@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: real Plan/root artifact parsing, approval-bound writes, and conflict reruns.
+/**
+ * @fileoverview 验证设计系统产物的解析、冲突和批准写入规则
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -25,13 +27,27 @@ const TINY_PNG = Buffer.from(
     "base64",
 );
 const roots: string[] = [];
+/**
+ * 创建设计系统测试目录
+ * @returns 测试路径
+ */
 function fixture(): {root: string; stateRoot: string; target: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-design-system-"));
     roots.push(root);
     return {root, stateRoot: join(root, "state"), target: join(root, "DESIGN.md")};
 }
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true}); });
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
 
+/**
+ * 构建设计系统正文
+ * @param project 项目名称
+ * @param primary 主色
+ * @returns 设计系统正文
+ */
 function system(project: string, primary = "#0F766E"): string {
     return [
         `# Design System — ${project}`,
@@ -89,6 +105,11 @@ function system(project: string, primary = "#0F766E"): string {
     ].join("\n");
 }
 
+/**
+ * 创建已批准的设计运行
+ * @param stateRoot 隔离状态根
+ * @returns 运行目录
+ */
 function approvedRun(stateRoot: string): string {
     const created = createDesignRun({
         stateRoot,
