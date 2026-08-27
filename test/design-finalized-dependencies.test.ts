@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: real finalized run artifacts and dependency-manifest corruption.
+/**
+ * @fileoverview 验证最终设计产物的依赖清单和失效保护
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -13,6 +15,11 @@ import {
 
 const roots: string[] = [];
 
+/**
+ * 创建最终设计产物夹具
+ * @param runId 设计运行标识
+ * @returns 夹具根目录、运行目录和输入
+ */
 function fixture(runId: string) {
     const root = mkdtempSync(join(tmpdir(), "parax-finalized-deps-"));
     roots.push(root);
@@ -30,7 +37,9 @@ function fixture(runId: string) {
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("finalized design dependencies", () => {

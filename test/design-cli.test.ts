@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: real design CLI subprocess lifecycle.
+/**
+ * @fileoverview 验证设计产物命令的解析、生命周期和品味记录
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -30,6 +32,10 @@ interface Fixture {
     env: Record<string, string>;
 }
 
+/**
+ * 创建设计 CLI 隔离夹具
+ * @returns 夹具路径和环境变量
+ */
 function fixture(): Fixture {
     const root = mkdtempSync(join(tmpdir(), "parax-design-cli-"));
     dirs.push(root);
@@ -51,6 +57,13 @@ function fixture(): Fixture {
     };
 }
 
+/**
+ * 执行设计 CLI 命令
+ * @param fx 设计 CLI 夹具
+ * @param args 命令参数
+ * @param env 环境变量覆盖值
+ * @returns 子进程结果
+ */
 function run(fx: Fixture, args: string[], env: Record<string, string>): CommandResult {
     const result = spawnSync("bun", [CLI, ...args], {
         cwd: fx.root,
@@ -61,11 +74,21 @@ function run(fx: Fixture, args: string[], env: Record<string, string>): CommandR
     return {status: result.status, stdout: String(result.stdout), stderr: String(result.stderr)};
 }
 
+/**
+ * 解析成功命令的 JSON 输出
+ * @param result 子进程结果
+ * @returns 解析后的 JSON 对象
+ */
 function json(result: CommandResult): Record<string, unknown> {
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
+/**
+ * 构造设计品味证据
+ * @param value 字体品味值
+ * @returns 品味证据 JSON
+ */
 function tasteEvidence(value: string): string {
     return JSON.stringify({
         fonts: {approved: [value], rejected: []},
@@ -75,6 +98,13 @@ function tasteEvidence(value: string): string {
     });
 }
 
+/**
+ * 创建包含已检查图片的设计品味运行
+ * @param fx 设计 CLI 夹具
+ * @param runId 运行标识
+ * @param kind 设计运行类型
+ * @returns 运行目录
+ */
 function createTasteRun(fx: Fixture, runId: string, kind: "consultation" | "shotgun"): string {
     const created = json(run(fx, ["run", "create"], {
         DESIGN_SCREEN: `Taste ${runId}`,
@@ -95,7 +125,9 @@ function createTasteRun(fx: Fixture, runId: string, kind: "consultation" | "shot
 }
 
 afterEach(() => {
-    for (const dir of dirs.splice(0)) rmSync(dir, {recursive: true, force: true});
+    for (const dir of dirs.splice(0)) {
+        rmSync(dir, {recursive: true, force: true});
+    }
 });
 
 describe("design artifact CLI", () => {
@@ -142,10 +174,10 @@ describe("design artifact CLI", () => {
 
     test("treats repeated daemon stop without state as already stopped", () => {
         const fx = fixture();
-        for (let attempt = 0;attempt < 2;attempt++) {
-            const stopped = run(fx,["daemon","stop"],{});
-            expect(stopped.status,stopped.stderr).toBe(0);
-            expect(JSON.parse(stopped.stdout)).toEqual({stopped: false,running: false});
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const stopped = run(fx, ["daemon", "stop"], {});
+            expect(stopped.status, stopped.stderr).toBe(0);
+            expect(JSON.parse(stopped.stdout)).toEqual({stopped: false, running: false});
         }
     });
 

@@ -1,8 +1,5 @@
 /**
- * @fileoverview Codex 会话补录命令的黑盒测试。测试手造 rollout JSONL，运行真实 CLI，
- * 再检查项目 question-log.jsonl；HOME、状态根、会话目录和 cwd 都在临时目录内。
- *
- * Tier: gate. Cost: free. Method: synthetic Codex session JSONL + production CLI subprocess.
+ * @fileoverview 验证 Codex 会话补录命令和问题日志去重
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from "node:fs";
@@ -36,6 +33,12 @@ afterEach(() => {
     rmSync(sandbox, {recursive: true, force: true});
 });
 
+/**
+ * 写入合成 Codex 会话文件
+ * @param events 会话事件
+ * @param sessionId 会话标识
+ * @returns 会话文件路径
+ */
 function writeSessionFile(events: Array<Record<string, unknown>>, sessionId = "sess-fixture"): string {
     const path = join(sessionsRoot, `rollout-${sessionId}.jsonl`);
     const meta = {
@@ -47,6 +50,11 @@ function writeSessionFile(events: Array<Record<string, unknown>>, sessionId = "s
     return path;
 }
 
+/**
+ * 构造 Codex 助手消息事件
+ * @param text 消息正文
+ * @returns 会话事件
+ */
 function agentMessage(text: string): Record<string, unknown> {
     return {
         timestamp: "2026-08-16T00:00:01.000Z",
@@ -55,6 +63,11 @@ function agentMessage(text: string): Record<string, unknown> {
     };
 }
 
+/**
+ * 构造 Codex 用户消息事件
+ * @param text 消息正文
+ * @returns 会话事件
+ */
 function userMessage(text: string): Record<string, unknown> {
     return {
         timestamp: "2026-08-16T00:00:02.000Z",
@@ -63,6 +76,11 @@ function userMessage(text: string): Record<string, unknown> {
     };
 }
 
+/**
+ * 执行 Codex 会话补录命令
+ * @param args 命令参数
+ * @returns 子进程结果
+ */
 function runImport(args: string[]): {stdout: string; stderr: string; exitCode: number} {
     const result = Bun.spawnSync([process.execPath, BIN, ...args], {
         cwd: ROOT,
@@ -82,6 +100,11 @@ function runImport(args: string[]): {stdout: string; stderr: string; exitCode: n
     };
 }
 
+/**
+ * 执行问题日志写入命令
+ * @param payload 问题日志载荷
+ * @returns 子进程结果
+ */
 function runQuestionLog(payload: Record<string, unknown>): {stdout: string; stderr: string; exitCode: number} {
     const result = Bun.spawnSync([process.execPath, QUESTION_LOG_BIN, JSON.stringify(payload)], {
         cwd: fixtureCwd,
@@ -100,6 +123,10 @@ function runQuestionLog(payload: Record<string, unknown>): {stdout: string; stde
     };
 }
 
+/**
+ * 读取已补录的问题日志事件
+ * @returns 问题日志事件
+ */
 function importedEvents(): Array<Record<string, unknown>> {
     const file = join(stateRoot, "projects", "codex-fixture-slug", "question-log.jsonl");
     if (!existsSync(file)) {

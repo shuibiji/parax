@@ -1,8 +1,5 @@
 /**
- * @fileoverview Checkout snapshots distinguish dirty bytes even when porcelain status does not.
- *
- * Tier: gate. Cost: free. Method: mutate tracked and untracked bytes in an isolated Git repository
- * while their status shapes stay constant, then compare the shared E2E safety snapshots.
+ * @fileoverview 验证 Git 状态形状不变时检出快照仍能区分脏文件字节
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
@@ -12,6 +9,12 @@ import {spawnSync} from "node:child_process";
 
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 
+/**
+ * 在隔离仓库中执行 Git 命令
+ * @param root 仓库根目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(root: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd: root, encoding: "utf8"});
     expect(result.status, result.stderr).toBe(0);

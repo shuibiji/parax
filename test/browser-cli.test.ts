@@ -1,4 +1,3 @@
-// 层级 gate，成本 free，方法为隔离 HOME、Profile 和项目文件的真实 CLI 子进程
 /**
  * @fileoverview 验证浏览器命令解析、能力探测和真实守护进程调用
  */
@@ -44,6 +43,10 @@ interface CliFixture {
     env: Record<string, string>;
 }
 
+/**
+ * 创建隔离的浏览器 CLI 夹具
+ * @returns 夹具路径和环境变量
+ */
 function fixture(): CliFixture {
     const root = mkdtempSync(join(tmpdir(), "parax-browser-cli-"));
     roots.push(root);
@@ -67,6 +70,12 @@ function fixture(): CliFixture {
     };
 }
 
+/**
+ * 执行浏览器 CLI 子进程
+ * @param fx 浏览器 CLI 夹具
+ * @param args 命令参数
+ * @returns 子进程状态和输出
+ */
 async function run(fx: CliFixture, args: string[]): Promise<{status: number; stdout: string; stderr: string}> {
     const child = Bun.spawn([process.execPath, CLI, ...args], {
         cwd: fx.repo,
@@ -82,6 +91,12 @@ async function run(fx: CliFixture, args: string[]): Promise<{status: number; std
     return {status, stdout, stderr};
 }
 
+/**
+ * 执行浏览器 CLI 并解析成功的 JSON 输出
+ * @param fx 浏览器 CLI 夹具
+ * @param args 命令参数
+ * @returns 解析后的 JSON 对象
+ */
 async function runJson(fx: CliFixture, args: string[]): Promise<Record<string, unknown>> {
     const result = await run(fx, args);
     expect(result.status, `${args.join(" ")}\n${result.stdout}\n${result.stderr}`).toBe(0);
@@ -89,10 +104,20 @@ async function runJson(fx: CliFixture, args: string[]): Promise<Record<string, u
     return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
+/**
+ * 读取命令响应中的结果对象
+ * @param value 命令响应
+ * @returns 结果对象
+ */
 function result(value: Record<string, unknown>): Record<string, unknown> {
     return value.result as Record<string, unknown>;
 }
 
+/**
+ * 断言网页数据带有不可信内容边界
+ * @param value 待检查值
+ * @param content 预期正文
+ */
 function expectUntrusted(value: unknown, content: string): void {
     expect(typeof value).toBe("string");
     expect(value as string).toContain("═══ BEGIN UNTRUSTED WEB CONTENT ═══");
@@ -101,16 +126,24 @@ function expectUntrusted(value: unknown, content: string): void {
 }
 
 afterEach(async () => {
-    for (const server of servers.splice(0)) server.stop(true);
+    for (const server of servers.splice(0)) {
+        server.stop(true);
+    }
     for (const root of roots) {
         const state = readBrowserState(browserPaths(join(root, "state"), "owner-repo").daemonFile);
         if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
             await stopBrowserDaemon(state, true).catch(() => {
-                try { process.kill(state.pid, "SIGKILL"); } catch {}
+                try {
+                    process.kill(state.pid, "SIGKILL");
+                } catch {
+                    // 进程已经结束时无需补救
+                }
             });
         }
     }
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 const VALID: Record<(typeof BROWSER_COMMANDS)[number], string[]> = {
@@ -254,6 +287,11 @@ describe("browser CLI subprocess", () => {
     test.skipIf(!executablePath)("executes every user command as JSON through one real daemon", async () => {
         const fx = fixture();
         const invoked = new Set<string>();
+        /**
+         * 执行命令并登记命令名称
+         * @param args 浏览器命令参数
+         * @returns 解析后的 JSON 对象
+         */
         const invoke = async (...args: string[]): Promise<Record<string, unknown>> => {
             invoked.add(args[0]!);
             return runJson(fx, args);
@@ -261,6 +299,11 @@ describe("browser CLI subprocess", () => {
         const server = Bun.serve({
             hostname: "127.0.0.1",
             port: 0,
+            /**
+             * 返回浏览器测试页面和资源
+             * @param request HTTP 请求
+             * @returns HTTP 响应
+             */
             fetch(request) {
                 const url = new URL(request.url);
                 if (url.pathname === "/page") {
@@ -276,12 +319,21 @@ document.querySelector('#prompt').onclick=()=>window.prompt('CLI prompt','defaul
 console.error('cli-console-entry');fetch('/asset?token=network-secret')
 </script>`, {headers: {"content-type": "text/html"}});
                 }
-                if (url.pathname === "/second") return new Response("<!doctype html><title>Second</title><main>Second body</main>", {headers: {"content-type": "text/html"}});
-                if (url.pathname === "/headers") return Response.json({
-                    language: request.headers.get("accept-language"),
-                    userAgent: request.headers.get("user-agent"),
-                });
-                if (url.pathname === "/download") return new Response("download-body");
+                if (url.pathname === "/second") {
+                    return new Response(
+                        "<!doctype html><title>Second</title><main>Second body</main>",
+                        {headers: {"content-type": "text/html"}},
+                    );
+                }
+                if (url.pathname === "/headers") {
+                    return Response.json({
+                        language: request.headers.get("accept-language"),
+                        userAgent: request.headers.get("user-agent"),
+                    });
+                }
+                if (url.pathname === "/download") {
+                    return new Response("download-body");
+                }
                 return new Response("asset-body");
             },
         });

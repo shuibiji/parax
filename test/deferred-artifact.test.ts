@@ -1,8 +1,5 @@
 /**
- * @fileoverview Production deferred-ledger writer behavior and concurrent transaction safety.
- *
- * Tier: gate · Cost: free · Method: isolated git repositories + production CLI subprocesses
- * against one shared project ledger, including simultaneous writers released from one lock.
+ * @fileoverview 验证延期台账写入和并发事务安全
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -17,15 +14,28 @@ const CLI = join(ROOT, "bin", "parax-deferred.ts");
 let home = "";
 let repo = UNINITIALIZED_DIR;
 
+/**
+ * 在夹具仓库中执行 Git 命令
+ * @param args Git 参数
+ */
 function git(...args: string[]): void {
     const result = spawnSync("git", args, {cwd: repo, encoding: "utf8"});
     expect(result.status, result.stderr).toBe(0);
 }
 
+/**
+ * 构造延期台账子进程环境
+ * @returns 环境变量
+ */
 function env(): Record<string, string> {
     return {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")};
 }
 
+/**
+ * 写入延期台账记录
+ * @param record 台账记录
+ * @returns 子进程状态和输出
+ */
 function write(record: unknown): {status: number | null; stdout: string; stderr: string} {
     const result = spawnSync("bun", [CLI, "write"], {
         cwd: repo,
@@ -36,6 +46,10 @@ function write(record: unknown): {status: number | null; stdout: string; stderr:
     return {status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? ""};
 }
 
+/**
+ * 返回项目延期台账路径
+ * @returns 延期台账路径
+ */
 function deferredFile(): string {
     return join(home, ".parax", "projects", "acme-widget", "deferred.md");
 }
@@ -51,7 +65,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    for (const dir of [home, repo]) { rmSync(dir, {recursive: true, force: true}); }
+    for (const dir of [home, repo]) {
+        rmSync(dir, {recursive: true, force: true});
+    }
 });
 
 describe("DEFER deferred.md artifact", () => {

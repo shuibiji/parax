@@ -1,7 +1,5 @@
 /**
- * @fileoverview Codex 凭据隔离以符号链接使用 auth.json，并允许观察刷新写入。
- *
- * 层级：gate · 成本：免费 · 方法：把合成文件系统链接交给共享边界检查器。
+ * @fileoverview 验证 Codex auth.json 符号链接隔离与刷新观测
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -17,6 +15,10 @@ import {
 
 const roots: string[] = [];
 
+/**
+ * 创建 Codex 凭据边界夹具
+ * @returns 凭据链接边界和备用凭据路径
+ */
 function fixture(): CodexAuthBoundary & {otherAuth: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-codex-auth-boundary-"));
     roots.push(root);
@@ -33,7 +35,9 @@ function fixture(): CodexAuthBoundary & {otherAuth: string} {
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("Codex auth boundary", () => {

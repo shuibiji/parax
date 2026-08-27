@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证当前会话路由上的 LLM 判官请求和失败策略
+ */
 import {describe, expect, test} from "bun:test";
 
 import {
@@ -8,10 +11,20 @@ import {
     type CurrentJudgeTransport,
 } from "./helpers/current-route-judge.ts";
 
+/**
+ * 构造判官传输层的文本响应
+ * @param text 响应正文
+ * @returns 最小响应对象
+ */
 function response(text: string): {content: Array<{type: "text"; text: string}>; model: string} {
     return {content: [{type: "text", text}], model: "route-response"};
 }
 
+/**
+ * 构造当前会话判官路由环境
+ * @param model 评测模型名称
+ * @returns 路由环境变量
+ */
 function routeEnv(model = "route-model"): Record<string, string> {
     return {
         PARAX_EVALS_MODEL: model,
@@ -57,6 +70,11 @@ describe("current-route LLM judge", () => {
 
     test("sends the inherited route and parses the judge object", async () => {
         const calls: Array<Record<string, unknown>> = [];
+        /**
+         * 记录请求并返回有效判官响应
+         * @param request 判官请求
+         * @returns 判官响应
+         */
         const transport: CurrentJudgeTransport = async (request) => {
             calls.push({...request});
             return response("Judge result:\n```json\n{\"passed\":true,\"reasoning\":\"complete\"}\n```");
@@ -85,6 +103,11 @@ describe("current-route LLM judge", () => {
 
     test("aborts a request at the explicit deadline", async () => {
         let calls = 0;
+        /**
+         * 等待中止信号后报告超时
+         * @param signal 请求中止信号
+         * @returns 不返回成功响应
+         */
         const transport: CurrentJudgeTransport = async ({signal}) => {
             calls++;
             await new Promise<void>((resolve) => {
@@ -108,9 +131,15 @@ describe("current-route LLM judge", () => {
 
     test("retries HTTP 429 exactly once", async () => {
         let calls = 0;
+        /**
+         * 首次返回限流错误后返回成功响应
+         * @returns 判官响应
+         */
         const transport: CurrentJudgeTransport = async () => {
             calls++;
-            if (calls === 1) throw Object.assign(new Error("rate limited"), {status: 429});
+            if (calls === 1) {
+                throw Object.assign(new Error("rate limited"), {status: 429});
+            }
             return response("{\"passed\":true}");
         };
 
@@ -124,6 +153,10 @@ describe("current-route LLM judge", () => {
 
     test("does not retry deterministic request failures or fail open", async () => {
         let calls = 0;
+        /**
+         * 返回确定性的请求错误
+         * @returns 不返回成功响应
+         */
         const transport: CurrentJudgeTransport = async () => {
             calls++;
             throw Object.assign(new Error("invalid request"), {status: 400});
