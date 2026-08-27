@@ -1,8 +1,5 @@
 /**
- * @fileoverview 必须有计划的技能执行共享前置提议，并正确恢复原技能。
- *
- * 层级：gate/periodic · 成本：免费/付费 · 方法：生成散文守卫加真实代理执行，
- * 对着生产定位器、单文件计划发布和隔离文件系统核对结果。
+ * @fileoverview 验证需计划的 Skill 内联执行计划并恢复原流程
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -50,6 +47,11 @@ const PROJECT_FILES: Record<string, string> = {
     "package.json": '{"name":"inline-plan-fixture","private":true,"scripts":{"test":"bun test"}}\n',
 };
 
+/**
+ * 校验前置计划提议的关键契约
+ * @param text 生成散文
+ * @returns 缺失项
+ */
 function offerProblems(text: string): string[] {
     const normalized = text.replace(/\s+/g, " ");
     const problems: string[] = [];
@@ -60,17 +62,30 @@ function offerProblems(text: string): string[] {
         "re-run the plan check above",
         "continue this skill from the step after the plan check above",
     ]) {
-        if (!normalized.includes(phrase)) { problems.push(`missing prerequisite contract: ${phrase}`); }
+        if (!normalized.includes(phrase)) {
+            problems.push(`missing prerequisite contract: ${phrase}`);
+        }
     }
     return problems;
 }
 
+/**
+ * 在夹具仓库运行 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
 }
 
+/**
+ * 创建需要前置计划的 Skill 夹具
+ * @param skill Skill 名称
+ * @returns Skill 夹具及项目状态目录
+ */
 function setup(skill: RequiredPlanSkill): {
     fx: SkillFixture;
     projectRoot: string;
@@ -98,34 +113,64 @@ function setup(skill: RequiredPlanSkill): {
     return {fx, projectRoot, stateRoot};
 }
 
+/**
+ * 提取 Bash 工具调用的命令文本
+ * @param call 工具调用
+ * @returns 命令文本
+ */
 function command(call: ToolCall): string {
     return call.tool === "Bash" ? String(call.input["command"] ?? "") : "";
 }
 
+/**
+ * 查找成功发布的计划及其调用位置
+ * @param calls 工具调用
+ * @returns 计划路径和调用位置，未发布时返回空值
+ */
 function publishedPlan(calls: readonly ToolCall[]): {path: string; index: number} | null {
     for (let index = 0; index < calls.length; index++) {
         const call = calls[index]!;
-        if (call.tool !== "Bash" || call.resultStatus !== "success") { continue; }
+        if (call.tool !== "Bash" || call.resultStatus !== "success") {
+            continue;
+        }
         const match = /^PLAN_PUBLISHED=(.+)$/m.exec(call.output);
-        if (match?.[1]) { return {path: match[1].trim(), index}; }
+        if (match?.[1]) {
+            return {path: match[1].trim(), index};
+        }
     }
     return null;
 }
 
+/**
+ * 判断原 Skill 是否重新定位并读取已发布计划
+ * @param calls 工具调用
+ * @returns 是否恢复原 Skill
+ */
 function resumedOriginalSkill(calls: readonly ToolCall[]): boolean {
     const published = publishedPlan(calls);
-    if (!published) { return false; }
+    if (!published) {
+        return false;
+    }
     const locator = calls.findIndex((call, index) =>
         index > published.index && /parax-plan-locate\.ts/.test(command(call)) &&
         call.resultStatus === "success" && call.output.includes(`PLAN: ${published.path}`)
     );
-    if (locator < 0) { return false; }
+    if (locator < 0) {
+        return false;
+    }
     return calls.some((call, index) =>
         index > locator && call.tool === "Read" && call.resultStatus === "success" &&
         call.input["file_path"] === published.path
     );
 }
 
+/**
+ * 通过生产定位器读取当前计划路径
+ * @param projectRoot 项目根目录
+ * @param runtimeRoot 运行时根目录
+ * @param stateRoot 状态根目录
+ * @returns 已定位计划路径
+ */
 function locatedPlans(projectRoot: string, runtimeRoot: string, stateRoot: string): string[] {
     const result = spawnSync("bun", [join(runtimeRoot, "bin", "parax-plan-locate.ts")], {
         cwd: projectRoot,
@@ -139,6 +184,10 @@ function locatedPlans(projectRoot: string, runtimeRoot: string, stateRoot: strin
     );
 }
 
+/**
+ * 执行内联计划发布和原 Skill 恢复场景
+ * @param skill Skill 名称
+ */
 async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
     const {fx, projectRoot, stateRoot} = setup(skill);
     const checkoutBefore = checkoutStateSnapshot(ROOT);
@@ -152,6 +201,12 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
     try {
         const allowedTools = ["Read", "Grep", "Write", "Edit", "Bash"];
         result = await runSkill({
+            /**
+             * 判断原 Skill 是否已恢复
+             * @param _visible 当前可见输出
+             * @param calls 工具调用
+             * @returns 是否完成恢复
+             */
             stopWhen: (_visible, calls) => resumedOriginalSkill(calls),
             prompt: [
                 "Automated interactive execution test. Every user decision needed below is already answered in this message.",
@@ -245,9 +300,15 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
             });
         }
     }
-    if (failure !== undefined) { throw failure; }
+    if (failure !== undefined) {
+        throw failure;
+    }
 }
 
+/**
+ * 执行拒绝内联计划的停止场景
+ * @param skill Skill 名称
+ */
 async function executeDecline(skill: RequiredPlanSkill): Promise<void> {
     const {fx, projectRoot, stateRoot} = setup(skill);
     const checkoutBefore = checkoutStateSnapshot(ROOT);
@@ -327,7 +388,9 @@ async function executeDecline(skill: RequiredPlanSkill): Promise<void> {
             });
         }
     }
-    if (failure !== undefined) { throw failure; }
+    if (failure !== undefined) {
+        throw failure;
+    }
 }
 
 gate("required-plan prerequisite contract", () => {

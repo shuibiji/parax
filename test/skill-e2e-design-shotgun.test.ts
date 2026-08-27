@@ -1,4 +1,6 @@
-// Tier: periodic · Cost: paid · Method: real-agent exact Shotgun approval and Taste consumption.
+/**
+ * @fileoverview 验证 Design Shotgun 的批准、Taste 和真实图像生成流程
+ */
 import {describe, expect, test} from "bun:test";
 import {
     existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync,
@@ -24,6 +26,13 @@ const TINY_PNG = Buffer.from(
     "base64",
 );
 
+/**
+ * 执行 Design CLI 并解析 JSON 结果
+ * @param root 夹具根目录
+ * @param args CLI 参数
+ * @param env 环境变量覆盖值
+ * @returns CLI JSON 结果
+ */
 function cli(root: string, args: string[], env: Record<string, string>) {
     const result = Bun.spawnSync(["bun", join(root, "bin/parax-design.ts"), ...args], {
         cwd: root,
@@ -136,7 +145,9 @@ describeImagegen("Design Shotgun real image generation", () => {
         mkdirSync(codexHome, {recursive: true});
         symlinkSync(REAL_CODEX_AUTH, join(codexHome, "auth.json"));
         const realConfig = join(homedir(), ".codex", "config.toml");
-        if (existsSync(realConfig)) symlinkSync(realConfig, join(codexHome, "config.toml"));
+        if (existsSync(realConfig)) {
+            symlinkSync(realConfig, join(codexHome, "config.toml"));
+        }
         const authMtime = statSync(REAL_CODEX_AUTH).mtimeMs;
         const publishResult = join(fx.root, "published-board.json");
         try {

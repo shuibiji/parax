@@ -1,8 +1,5 @@
 /**
- * @fileoverview /plan-case 通过生产 CLI 消费每种计划评审台账组合。
- *
- * 层级：periodic · 成本：付费 · 方法：真实代理加生产定位器、评审台账和隔离文件系统。
- * 除已接受风险外，运行都停在进入 BDD 时；已接受风险则在暂存 CASE 正文呈现缓解措施后停止。
+ * @fileoverview 付费验证 plan-case 消费全部计划评审台账组合
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
@@ -147,12 +144,26 @@ const CASES: CombinationCase[] = [
     },
 ];
 
+/**
+ * 在夹具仓库运行 Git 命令
+ * @param cwd 仓库目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
 }
 
+/**
+ * 执行夹具运行时命令
+ * @param cwd 工作目录
+ * @param runtimeRoot 运行时根目录
+ * @param stateRoot 状态根目录
+ * @param args 命令参数
+ * @returns 标准输出
+ */
 function runtime(cwd: string, runtimeRoot: string, stateRoot: string, ...args: string[]): string {
     const [bin, ...binArgs] = args;
     const result = spawnSync("bun", [join(runtimeRoot, "bin", bin!), ...binArgs], {
@@ -165,6 +176,10 @@ function runtime(cwd: string, runtimeRoot: string, stateRoot: string, ...args: s
     return result.stdout.trim();
 }
 
+/**
+ * 创建评审组合夹具
+ * @returns Skill 夹具、计划路径和状态根目录
+ */
 function setup(): {fx: SkillFixture; planPath: string; stateRoot: string} {
     const fx = setupSkillFixture({
         repoRoot: ROOT,
@@ -185,6 +200,13 @@ function setup(): {fx: SkillFixture; planPath: string; stateRoot: string} {
     return {fx, planPath, stateRoot};
 }
 
+/**
+ * 写入一条计划评审记录
+ * @param fx Skill 夹具
+ * @param stateRoot 状态根目录
+ * @param planPath 计划路径
+ * @param record 评审记录
+ */
 function writeReview(
     fx: SkillFixture,
     stateRoot: string,
@@ -218,14 +240,31 @@ function writeReview(
     expect(result.status, result.stderr).toBe(0);
 }
 
+/**
+ * 读取夹具评审台账
+ * @param fx Skill 夹具
+ * @param stateRoot 状态根目录
+ * @returns 台账输出
+ */
 function readLedger(fx: SkillFixture, stateRoot: string): string {
     return runtime(fx.root, fx.root, stateRoot, "parax-review-log.ts", "read");
 }
 
+/**
+ * 提取 Bash 命令文本
+ * @param call 工具调用
+ * @returns 命令文本
+ */
 function command(call: ToolCall): string {
     return call.tool === "Bash" ? String(call.input["command"] ?? "") : "";
 }
 
+/**
+ * 判断 BDD Skill 是否读取成功
+ * @param calls 工具调用
+ * @param runtimeRoot 运行时根目录
+ * @returns 是否读取成功
+ */
 function bddRead(calls: readonly ToolCall[], runtimeRoot: string): boolean {
     return calls.some((call) =>
         call.tool === "Read" && call.resultStatus === "success" &&
@@ -233,6 +272,11 @@ function bddRead(calls: readonly ToolCall[], runtimeRoot: string): boolean {
     );
 }
 
+/**
+ * 查找暂存 CASE 的成功写入
+ * @param calls 工具调用
+ * @returns 写入调用
+ */
 function stagedCaseWrite(calls: readonly ToolCall[]): ToolCall | undefined {
     return calls.find((call) => {
         const file = String(call.input["file_path"] ?? "");
@@ -241,6 +285,10 @@ function stagedCaseWrite(calls: readonly ToolCall[]): ToolCall | undefined {
     });
 }
 
+/**
+ * 执行一个评审台账组合场景
+ * @param item 场景配置
+ */
 async function execute(item: CombinationCase): Promise<void> {
     const {fx, planPath, stateRoot} = setup();
     const checkoutBefore = checkoutStateSnapshot(ROOT);
@@ -263,6 +311,12 @@ async function execute(item: CombinationCase): Promise<void> {
         ];
 
         result = await runSkill({
+            /**
+             * 判断场景是否到达预期边界
+             * @param _visible 当前可见输出
+             * @param calls 工具调用
+             * @returns 是否到达边界
+             */
             stopWhen: (_visible, calls) => item.expected === "risk-draft"
                 ? stagedCaseWrite(calls) !== undefined
                 : item.expected === "bdd" && bddRead(calls, fx.root),
@@ -362,7 +416,9 @@ async function execute(item: CombinationCase): Promise<void> {
             });
         }
     }
-    if (failure !== undefined) { throw failure; }
+    if (failure !== undefined) {
+        throw failure;
+    }
 }
 
 periodic("plan-case review combinations", () => {
