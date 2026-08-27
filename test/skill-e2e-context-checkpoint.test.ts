@@ -131,7 +131,9 @@ paid("context checkpoint real-agent flows", () => {
                 body.includes("### Remaining Work") && body.includes("### Notes") &&
                 !readdirSync(checkpointDir).some((entry) => entry.endsWith(".lock")) &&
                 git(fx.root, "status", "--short") === beforeStatus &&
-                saveResult.toolCalls.every((call) => call.tool !== "Write" || call.input["file_path"] === checkpoint);
+                saveResult.toolCalls.every((call) =>
+                    call.tool !== "Write" || call.input["file_path"] === `${checkpoint}.partial`
+                );
             logResult("context-save roundtrip", saveResult, savePassed);
             expect(savePassed, `save output:\n${saveResult.output}`).toBe(true);
 
