@@ -1,30 +1,5 @@
 /**
- * @fileoverview autoplan 的**双声返回**：Claude 子代理与 codex 都完成一次外部评审。
- * 真跑代理，花钱。
- *
- * Tier: periodic · Cost: paid · Method: 真代理 + 盲审/上下文复核两声及基础证据同一性。
- *
- * ## 为什么单独一条，而不是塞进顺序用例
- *
- * 照 gstack 的分法。它的双声用例明写着不等 Phase 1 跑完：
- *   "Full Phase 1 COMPLETION (three parallel review subagents...) ... waiting for
- *    the 'Phase 1 complete' banner would force a 20-minute test for no extra
- *    dual-voice evidence"
- * （`~/.cache/parax-gstack-ref/test/skill-e2e-autoplan-dual-voice.test.ts:139-142`），
- * 于是它只认**派发证据**（:144-152：一次 Agent/Task 调用，提示词里带评审字样）。
- *
- * parax 同样不等 Phase 1 产物，但收工条件更严格：前台 Agent 必须读取盲审题面并
- * 返回，Codex 必须读取带上下文题面并成功返回；两份题面的完整基础证据块必须逐字
- * 相同，且带上下文题面要在盲审返回后才写。评审一完成就收工，仍不必等待后续改写
- * 计划和阶段标记。
- *
- * ## 这条**不**证明什么
- *
- * 不证明外部声音说得对，也不证明阶段跑完了。它只证明盲审和上下文复核两个通道
- * 都成功完成一次调用，共同基础证据逐字相同，而且上下文差异和执行顺序符合协议。
- * 生产流程允许 Codex 不可用时降级，但那不是“双声成功”，本用例不会拿降级冒充
- * 覆盖。评审质量由 finding-floor 那两条负责，阶段顺序由
- * skill-e2e-autoplan-chain.test.ts 负责。
+ * @fileoverview 验证 Autoplan 的盲审和上下文复核都会真实返回
  */
 import {describe, expect, test} from "bun:test";
 import {
@@ -73,12 +48,18 @@ const PLAN_BODY = [
     "- Update src/cli.js and add focused tests. Verify with the repository test command.",
 ].join("\n");
 
+/**
+ * 在隔离仓库运行 Git 命令
+ * @param cwd 仓库根目录
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(cwd: string, ...args: string[]): string {
     return (spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000}).stdout ?? "").trim();
 }
 
-describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
-    test("Claude 子代理与 codex 通道都被真的叫起来", async () => {
+describeE2E("Autoplan dual-voice completion", () => {
+    test("Claude subagent and Codex channels both complete real calls", async () => {
         const auth = isolatedCodexHome("parax-e2e-autoplan-codex-");
         const fx = setupSkillFixture({
             repoRoot: REPO,
@@ -117,6 +98,12 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
 
             // 只有两边完成且盲审/上下文题面的共同基础证据逐字相同时才收工。
             const result = await runSkill({
+                /**
+                 * 在双声复核证据齐全后提前结束
+                 * @param _visible 当前可见输出
+                 * @param calls 已记录的工具调用
+                 * @returns 是否应提前结束
+                 */
                 stopWhen: (_visible, calls) => dualVoiceEvidence(calls),
                 prompt: [
                     "Automated execution test. No human is present.",
@@ -140,8 +127,9 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
                 disallowedTools: ["AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"],
                 maxTurns: 40,
-                // 10 分钟，与 gstack 的双声用例同一量级（它 spawn 上限 10 分钟、
-                // 用例上限 10.5 分钟）。这条只跑到第一阶段派发，用不满。
+                /*
+                 * 超时与上游双声用例保持同一量级：进程上限十分钟、用例上限十点五分钟；本场景只运行到第一阶段派发
+                 */
                 timeout: 600_000,
                 model: evalsModel(),
                 testName: "autoplan-dual-voice",
@@ -158,31 +146,31 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
             const v1 = voiceDispatches(calls);
             const pairs = asymmetricVoicePromptPairs(calls);
             process.stderr.write(
-                `\n  [实测:autoplan-dual-voice] 轮次=${result.turnsUsed} ` +
-                `耗时=${Math.round(result.duration / 1000)}s 花费=$${result.costUsd.toFixed(3)} ` +
-                `退出=${result.exitReason}\n` +
-                `  [实测] 盲审返回下标=${JSON.stringify(v1)} ` +
-                `codex 上下文复核完成=${codexTouched(calls)} ` +
-                `题面对=${JSON.stringify(pairs)}\n` +
-                `  [实测] 转录在 ${fx.logDir}\n`,
+                `\n  [measured:autoplan-dual-voice] turns=${result.turnsUsed} ` +
+                `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)} ` +
+                `exit=${result.exitReason}\n` +
+                `  [measured] blindReturns=${JSON.stringify(v1)} ` +
+                `codexContextComplete=${codexTouched(calls)} ` +
+                `promptPairs=${JSON.stringify(pairs)}\n` +
+                `  [measured] transcript=${fx.logDir}\n`,
             );
 
             expect(credentialBoundaryViolations(result, fx.root, projectRoot)).toEqual([]);
             expect(v1.length,
-                "转录里没有一次盲审子代理派发")
+                "no blind-review subagent dispatch was captured")
                 .toBeGreaterThan(0);
             expect(codexTouched(calls),
-                "codex run review high 没有成功返回非空上下文复核正文")
+                "Codex contextual review did not return non-empty text")
                 .toBe(true);
             expect(pairs.length,
-                "没有找到同一阶段、同一后缀的盲审/上下文题面对")
+                "no matching blind and contextual prompt pair was found")
                 .toBeGreaterThan(0);
             const pair = pairs[0]!;
             expect(asymmetricPromptContract(calls, pair),
-                "两份题面的基础证据不一致，或上下文标签/隔离规则失效")
+                "shared evidence or contextual isolation differs between prompts")
                 .toBe(true);
             expect(outsideVoiceRunsSerially(result.transcript, pair),
-                "执行顺序不是盲审返回 → 写上下文题面 → 调用 Codex")
+                "execution order is not blind return then contextual write then Codex")
                 .toBe(true);
             const blindWrite = calls.find((call) =>
                 call.tool === "Write" && call.input["file_path"] === pair.blindPath
@@ -198,16 +186,13 @@ describeE2E("autoplan 双声返回（真跑代理，花钱）", () => {
                 expect(blindText).toContain(probe);
                 expect(contextualText).toContain(probe);
             }
-            // 卡死保护：证据一到手就该收工。撞超时 = 十分钟内两声都没叫起来，
-            // 那时上面两条本来也红；出 API 错则要分开归因，不能当成"模型不听话"。
-            //
-            // 刻意**不**断言计划文件被改过：这条在证据到手的那一刻就停了，而评审结论
-            // 是之后才写回 plan.md 的 —— 要求产物落地就等于把"等阶段跑完"请回来，
-            // 正是这条要避免的（首跑因此白跑 250 秒）。产物落地由顺序用例
-            // skill-e2e-autoplan-chain.test.ts 负责，它本来就要等阶段完成标记。
-            // 上游同款：它的双声用例只验两声叫起来了，不碰产物。
+            /*
+             * 证据到手后应立即收工；超时表示双声在十分钟内没有完成，API 错误需单独归因
+             *
+             * 此处不要求计划文件变更，因为评审结论在证据返回后才写回；产物落地由 skill-e2e-autoplan-chain.test.ts 的阶段完成场景验证，上游双声用例也只验证两个通道返回
+             */
             expect(["stopped_early", "success"],
-                `既没提前收工也没正常收尾:${result.exitReason}`).toContain(result.exitReason);
+                `run neither stopped early nor completed: ${result.exitReason}`).toContain(result.exitReason);
         } finally {
             const checkoutAfter = checkoutStateSnapshot(REPO);
             reportCodexAuthBoundary(auth);
