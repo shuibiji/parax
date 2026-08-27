@@ -296,6 +296,10 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "skills/careful/**", "hosts/claude/hooks/careful-hook*",
         "setup.ts", "scripts/host-docs.ts",
     ],
+    "test/skill-e2e-claude-recovery.test.ts": [
+        "bin/parax-claude-recovery.ts", "lib/claude-recovery.ts",
+        "hosts/claude/hooks/recovery-hook*", "hooks/hooks.json", "setup.ts",
+    ],
     "test/skill-e2e-codegraph-success.test.ts": [
         "skills/codegraph/**", "bin/parax-codegraph.ts",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/fixture-dirs.ts",

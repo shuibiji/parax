@@ -2,7 +2,7 @@
  * @fileoverview 验证工作流验收矩阵的覆盖范围和证据路径
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync} from "node:fs";
+import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
 
 // 生产验收矩阵
@@ -46,6 +46,13 @@ describe("workflow acceptance matrix", () => {
             "Pipeline CASE malformed",
             "Pipeline CASE valid but bound to an older design run",
             "Review runs before implementation and there is no diff",
+            "28 Claude Skills and 27 Codex Skills",
+            "Codex omits the `codex` Skill because invoking it from Codex would recursively call the same host",
+            "`bdd`, `checklists`, and `tdd`",
+            "`careful`, `freeze`, and `unfreeze`",
+            "Claude StopFailure recovery",
+            "Manual StopFailure injection",
+            "Repeated Setup",
         ]) {
             expect(text, `workflow matrix omits ${required}`).toContain(required);
         }
@@ -55,6 +62,15 @@ describe("workflow acceptance matrix", () => {
         const files = evidenceFiles(matrix());
         expect(files.length).toBeGreaterThan(20);
         expect(files.filter((file) => !existsSync(join(ROOT, file)))).toEqual([]);
+    });
+
+    test("the matrix accounts for every current Skill", () => {
+        const text = matrix();
+        const skills = readdirSync(join(ROOT, "skills"), {withFileTypes: true})
+            .filter((entry) => entry.isDirectory())
+            .map((entry) => entry.name)
+            .sort();
+        expect(skills.filter((skill) => !text.includes(`\`${skill}\``))).toEqual([]);
     });
 
     test("every four-column scenario row has an explicit covered status", () => {

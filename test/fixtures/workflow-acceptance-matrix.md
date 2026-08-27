@@ -17,6 +17,32 @@ This matrix records the current direct, partial-chain, complete-chain, and persi
 | `review` standalone | Reviews the effective diff without claiming plan-scope clearance; an empty branch/worktree diff reports nothing to review and writes no fake clean record | `test/skill-e2e-main-workflows.test.ts`, `test/skill-e2e-review-dual-voice.test.ts`, `test/skill-e2e-exception-branches.test.ts` | Covered |
 | `ship` standalone | Performs ordinary pre-landing review and delivery while skipping plan-scoped checks | `test/skill-e2e-ship-mode-routing.test.ts:260`, `test/skill-e2e-ship-outward.test.ts` | Covered |
 
+## Auxiliary and direct Skill coverage
+
+The full product currently installs 28 Claude Skills and 27 Codex Skills. Codex omits the `codex` Skill because invoking it from Codex would recursively call the same host; Codex still participates through the adapter inside supported dual-voice paths. The main workflow rows above cover the six recommended stages. These rows account for every remaining Skill without pretending a rule pack or Hook switch is an independent model workflow.
+
+| Skill family | Observable contract | Evidence | Status |
+|---|---|---|---|
+| `design-consultation`, `design-shotgun`, `design-html`, and `design-review` | Each direct run freezes one exact input, consumes every generated section, and publishes only its owned design artifact or report | `test/skill-e2e-design-consultation.test.ts`, `test/skill-e2e-design-shotgun.test.ts`, `test/skill-e2e-design-html.test.ts`, `test/skill-e2e-design-review.test.ts` | Covered |
+| `qa` and `qa-only`, with and without a Plan | QA may repair only reproduced failures; QA-only reports executable evidence without changing the checkout | `test/skill-e2e-qa.test.ts`, `test/qa-execution.test.ts` | Covered |
+| `context-save` and `context-restore` | A checkpoint is written in one workspace and restored from another without changing the original repository | `test/skill-e2e-context-checkpoint.test.ts`, `test/context-checkpoint-flow.test.ts` | Covered |
+| `learn`, `plan-tune`, `codegraph`, and `upgrade` | Direct runs consume their production CLIs; controlled missing, disabled, and read-only branches do not invent success or perform outward work | `test/skill-e2e-support-workflows.test.ts`, `test/skill-e2e-plan-tune-installed-chain.test.ts`, `test/skill-e2e-codegraph-success.test.ts` | Covered |
+| `codex` | A missing-auth probe stops cleanly; authenticated direct and contextual runs go through the ParaX adapter and preserve its exact result | `test/skill-e2e-support-workflows.test.ts`, `test/skill-e2e-codex-real.test.ts`, `test/skill-e2e-codex-continuity.test.ts` | Covered |
+| `bdd`, `checklists`, and `tdd` | These rule packs are consumed by plan-case, implement, review, and QA; TDD also has direct red/green and infeasible-branch runs | `test/skill-e2e-plan-case-outside-review.test.ts`, `test/skill-e2e-checklist-consumption.test.ts`, `test/skill-e2e-tdd-branches.test.ts` | Covered |
+| `careful`, `freeze`, and `unfreeze` | These Skills activate or remove deterministic Hook state; the actual write/destructive boundary is judged by the Hook, not by model prose | `test/freeze-hook.test.ts`, `test/codex-safety-hook.test.ts`, `test/skill-e2e-careful-activation.test.ts`, `test/skill-e2e-codex-real.test.ts` | Covered |
+
+## Host installation, naming, and recovery
+
+| Scenario | Observable contract | Evidence | Status |
+|---|---|---|---|
+| Claude discovery | Setup exposes one `parax@skills-dir` plugin with 28 unprefixed internal names, eight Hook events, and no flat duplicate registrations | `test/claude-local-plugin.test.ts`, `test/npm-install-setup.test.ts` | Covered |
+| Codex discovery and Repeated Setup | Four Setup runs still expose exactly 27 unique `$parax-*` Skills; the real Codex CLI discovers `$parax-learn`, executes its installed preamble, and consumes the real CLI result | `test/npm-install-codex.test.ts`, `test/skill-e2e-codex-real.test.ts` | Covered |
+| Claude and Codex safety Hooks | Installed Hooks preserve foreign entries, reject unsafe actions at the production boundary, and do not rely on a model claim that a command ran | `test/npm-install-uninstall.test.ts`, `test/codex-safety-hook.test.ts`, `test/skill-e2e-codex-real.test.ts` | Covered |
+| Claude StopFailure recovery, deterministic branches | Retry allowlist, permission modes, duplicate failures, three-attempt limit, user takeover, runtime disable, launch failure, timeout termination, Doctor, Setup, and Uninstall all run against production code with fake Claude processes | `test/claude-recovery-state.test.ts`, `test/claude-recovery-hook.test.ts`, `test/claude-recovery-lifecycle.test.ts` | Covered |
+| Manual StopFailure injection into a real Claude session | A paid run creates one real session, arms `/parax:implement`, sends a production `server_error` Hook payload, then proves the detached worker resumes the same session and the recovered reply lands in that transcript | `test/skill-e2e-claude-recovery.test.ts` | Covered |
+| Native provider failure emission | The paid recovery test does not corrupt the configured route or expose credentials just to force an API failure. Manual injection proves the recovery half after `StopFailure`; Claude Code's native event emission remains an upstream boundary. | Claude Code Hook contract | Not forced |
+| `Waiting for API response` or a hard hang without `StopFailure` | Waiting text alone does nothing. A hang that never emits `StopFailure` cannot start recovery. | `README.md`, `README.zh-CN.md` | Unsupported by this Hook |
+
 ## Planning review and CASE combinations
 
 | Selected-plan state | Required behavior | Evidence | Status |
