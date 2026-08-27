@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: real npm publish dry-run in an isolated HOME.
+/**
+ * @fileoverview 验证正式版本格式和 npm 发布包的完整性
+ */
 import {expect, test} from "bun:test";
 import {mkdtempSync, mkdirSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";

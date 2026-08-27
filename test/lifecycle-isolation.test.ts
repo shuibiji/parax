@@ -1,7 +1,5 @@
 /**
  * @fileoverview 生命周期测试必须拒绝真实 HOME、仓库和全局工具目录
- *
- * Tier: gate. Cost: free. Method: temporary paths plus deliberate escape attempts.
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, rmSync} from "node:fs";

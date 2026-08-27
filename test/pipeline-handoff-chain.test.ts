@@ -1,7 +1,5 @@
 /**
- * @fileoverview 校验完整项目计划工作流中的产物接力。
- *
- * 层级：gate · 成本：免费 · 方法：执行生产定位器、产物、校验器和台账 CLI。
+ * @fileoverview 验证完整项目计划工作流中的产物接力
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -27,6 +25,12 @@ let home = "";
 let repo = UNINITIALIZED_DIR;
 let projectDir = "";
 
+/**
+ * 在隔离仓库中执行命令
+ * @param argv 命令及参数
+ * @param stdin 标准输入
+ * @returns 命令结果
+ */
 function run(argv: string[], stdin?: string) {
     const result = Bun.spawnSync(argv, {
         cwd: repo,
@@ -42,12 +46,22 @@ function run(argv: string[], stdin?: string) {
     };
 }
 
+/**
+ * 执行成功的 Git 命令
+ * @param args Git 参数
+ * @returns 标准输出
+ */
 function git(...args: string[]): string {
     const result = run(["git", ...args]);
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
 }
 
+/**
+ * 写入最小有效项目计划
+ * @param name 计划文件名
+ * @returns 计划路径
+ */
 function createPlan(name = "wujq-main-plan-20260820-100000.md"): string {
     const plan = join(projectDir, name);
     writeFileSync(plan, [
@@ -63,11 +77,19 @@ function createPlan(name = "wujq-main-plan-20260820-100000.md"): string {
     return plan;
 }
 
+/**
+ * 写入评审台账记录
+ * @param record 台账记录
+ */
 function writeLedger(record: Record<string, unknown>): void {
     const result = run(["bun", LEDGER, "write"], JSON.stringify(record));
     expect(result.status, result.stderr).toBe(0);
 }
 
+/**
+ * 读取当前分支对应的评审台账
+ * @returns 台账记录和 HEAD
+ */
 function readLedger(): {records: Array<Record<string, unknown>>; head: string} {
     const result = run(["bun", LEDGER, "read"]);
     expect(result.status, result.stderr).toBe(0);
@@ -91,7 +113,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    for (const dir of [home, repo]) rmSync(dir, {recursive: true, force: true});
+    for (const directory of [home, repo]) {
+        rmSync(directory, {recursive: true, force: true});
+    }
 });
 
 describe("project-plan pipeline handoffs", () => {

@@ -1,4 +1,6 @@
-// Tier: gate · Cost: free · Method: real CLI processes, exact Design/Plan artifacts, and a fake Codex executable.
+/**
+ * @fileoverview 验证视觉对比 CLI 的初始化、比较、定稿和过期检测
+ */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -31,6 +33,10 @@ const PNG_B = Buffer.from(
 );
 const roots: string[] = [];
 
+/**
+ * 创建带批准设计和 CASE 的视觉对比夹具
+ * @returns 状态根、计划和批准图片路径
+ */
 function fixture(): {root: string; stateRoot: string; planPath: string; imagePath: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-visual-cli-"));
     roots.push(root);
@@ -67,6 +73,12 @@ function fixture(): {root: string; stateRoot: string; planPath: string; imagePat
     return {root, stateRoot, planPath, imagePath: variant.path};
 }
 
+/**
+ * 写入带批准 Mockup 和视觉场景的计划
+ * @param planPath 计划路径
+ * @param imagePath 批准图片路径
+ * @param outcome 场景结果正文
+ */
 function writePlan(planPath: string, imagePath: string, outcome: string): void {
     writeFileSync(planPath, `# Plan
 
@@ -88,6 +100,14 @@ ${outcome}
 `);
 }
 
+/**
+ * 执行视觉对比 CLI 动作
+ * @param fx 视觉对比夹具
+ * @param action CLI 动作
+ * @param runDir 对比运行目录
+ * @param extra 环境变量覆盖值
+ * @returns 子进程结果
+ */
 function command(
     fx: ReturnType<typeof fixture>,
     action: string,
@@ -112,10 +132,22 @@ function command(
     });
 }
 
+/**
+ * 初始化视觉对比运行
+ * @param fx 视觉对比夹具
+ * @param runDir 对比运行目录
+ */
 function init(fx: ReturnType<typeof fixture>, runDir: string): void {
     expect(command(fx, "init", runDir).exitCode).toBe(0);
 }
 
+/**
+ * 写入返回指定视觉评分的假 Codex CLI
+ * @param root 夹具根目录
+ * @param body 判官结果正文
+ * @param exitCode 退出码
+ * @returns 工具目录和参数日志路径
+ */
 function fakeCodex(root: string, body: string, exitCode = 0): {bin: string; argsPath: string} {
     const bin = join(root, "bin");
     mkdirSync(bin, {recursive: true});
@@ -136,7 +168,9 @@ exit ${exitCode}
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("visual comparison CLI", () => {

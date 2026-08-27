@@ -1,13 +1,10 @@
 /**
  * @fileoverview 验证 ParaX 根理念文档、精简前言和宿主分发合同
- *
- * Tier: gate. Cost: free. Method: root document inspection + production preamble assembly +
- * declarative package and host wiring + in-memory mutation control.
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
-import {getHostConfig} from "../hosts/index.ts";
+import {getHostConfig} from "../hosts";
 import type {HostConfig} from "../scripts/host-config.ts";
 import {generateLlmsTxt} from "../scripts/gen-llms-txt.ts";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
