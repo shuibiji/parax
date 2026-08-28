@@ -5,7 +5,10 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
-import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
+import {
+    missingFocusedRequiredReads,
+    missingRequiredReads,
+} from "./helpers/transcript-analysis.ts";
 import type {ToolCallLike} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -86,6 +89,53 @@ describe("missing required Read detection", () => {
     });
 });
 
+// 聚焦读取测试使用的生产分段
+const FOCUSED_PATH = "/tmp/fx-abc123/skills/qa/SKILL.md";
+const FOCUSED_SOURCE = {
+    path: "skills/qa/sections/intake.md",
+    body: "## Exact intake and run identity\n",
+};
+
+
+describe("focused required Read detection", () => {
+    test("accepts an exact source excerpt after the focused file is read", () => {
+        const transcript = {toolCalls: [readCall(FOCUSED_PATH)]};
+        const body = `<!-- Source excerpt: ${FOCUSED_SOURCE.path} -->\n${FOCUSED_SOURCE.body}`;
+        expect(missingFocusedRequiredReads(
+            transcript,
+            FOCUSED_PATH,
+            body,
+            [FOCUSED_SOURCE],
+        )).toEqual([]);
+    });
+
+    test("rejects an inlined excerpt when the focused Read failed", () => {
+        const transcript = {toolCalls: [readCall(FOCUSED_PATH, "error")]};
+        const body = `<!-- Source excerpt: ${FOCUSED_SOURCE.path} -->\n${FOCUSED_SOURCE.body}`;
+        expect(missingFocusedRequiredReads(
+            transcript,
+            FOCUSED_PATH,
+            body,
+            [FOCUSED_SOURCE],
+        )).toEqual(["intake.md"]);
+    });
+
+    test("rejects changed or mislabeled source excerpts", () => {
+        const transcript = {toolCalls: [readCall(FOCUSED_PATH)]};
+        for (const body of [
+            `<!-- Source excerpt: ${FOCUSED_SOURCE.path} -->\nchanged\n`,
+            `<!-- Source excerpt: skills/other/sections/intake.md -->\n${FOCUSED_SOURCE.body}`,
+        ]) {
+            expect(missingFocusedRequiredReads(
+                transcript,
+                FOCUSED_PATH,
+                body,
+                [FOCUSED_SOURCE],
+            )).toEqual(["intake.md"]);
+        }
+    });
+});
+
 describe("required Read registry wiring", () => {
     // 每个分段 Skill 对应一个验证真实转录的付费用例
     const VERIFIED_BY: Readonly<Record<string, string>> = {
@@ -139,10 +189,10 @@ describe("required Read registry wiring", () => {
         ).toEqual([]);
     });
 
-    test("requires paid tests to call missingRequiredReads", () => {
+    test("requires paid tests to call a registered required Read checker", () => {
         const offenders: string[] = [];
         for (const file of new Set(Object.values(VERIFIED_BY))) {
-            if (!/missingRequiredReads\(/.test(bodyOf(file))) {
+            if (!/(?:missingRequiredReads|missingFocusedRequiredReads)\(/.test(bodyOf(file))) {
                 offenders.push(file);
             }
         }

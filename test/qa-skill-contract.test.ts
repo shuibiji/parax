@@ -114,6 +114,8 @@ describe("QA generated contracts", () => {
             for (const body of [claude, codex]) {
                 expect(body).toContain("A missing Plan is valid");
                 expect(body).toContain("parax-qa-run.ts");
+                expect(body).toContain("parax-qa-run.ts help");
+                expect(body).toContain("do not inspect `bin/` or `lib/` to infer aliases");
                 expect(body).not.toMatch(FORBIDDEN);
                 expect(body).not.toMatch(/[㐀-鿿]/);
             }

@@ -1,7 +1,15 @@
 /**
  * @fileoverview 创建隔离的真实代理测试仓库并记录付费评测结果
  */
-import {cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {
+    cpSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -28,6 +36,8 @@ export function setupSkillFixture(options: {
     skillName: string;
     extraSkills?: string[];
     runtimePaths?: string[];
+    skillStartHeading?: string;
+    skillAppendPaths?: string[];
     fixtures?: Record<string, string>;
     tmpPrefix?: string;
 }): SkillFixture {
@@ -52,6 +62,37 @@ export function setupSkillFixture(options: {
     };
 
     const targetSkillDir = copySkill(options.skillName);
+    if (options.skillStartHeading) {
+        // 仅保留当前场景会执行的生成后 Skill 正文
+        const targetSkill = join(targetSkillDir, "SKILL.md");
+        const source = readFileSync(targetSkill, "utf8");
+        const frontmatterEnd = source.indexOf("\n---\n", 4);
+        const bodyStart = source.indexOf(`\n${options.skillStartHeading}\n`);
+        if (frontmatterEnd < 0 || bodyStart < 0) {
+            throw new Error(
+                `Cannot extract ${options.skillName}: heading not found: ${options.skillStartHeading}`,
+            );
+        }
+        writeFileSync(
+            targetSkill,
+            `${source.slice(0, frontmatterEnd + 4)}\n\n${source.slice(bodyStart + 1)}`,
+        );
+    }
+    if ((options.skillAppendPaths?.length ?? 0) > 0) {
+        // 将场景需要的生产分段合并成一次可读输入
+        const targetSkill = join(targetSkillDir, "SKILL.md");
+        const excerpts = options.skillAppendPaths!.map((relativePath) => {
+            const source = join(options.repoRoot, relativePath);
+            if (!existsSync(source)) {
+                throw new Error(`Cannot append missing Skill source: ${source}`);
+            }
+            return `<!-- Source excerpt: ${relativePath} -->\n${readFileSync(source, "utf8")}`;
+        });
+        writeFileSync(
+            targetSkill,
+            `${readFileSync(targetSkill, "utf8").trimEnd()}\n\n${excerpts.join("\n\n")}\n`,
+        );
+    }
     for (const extra of new Set(options.extraSkills ?? [])) {
         if (extra !== options.skillName) {
             copySkill(extra);

@@ -97,6 +97,9 @@ function cli(
 
 describe("QA run CLI", () => {
     test("parses only the closed command surface", () => {
+        expect(parseQaRunArgv(["help"])).toEqual({ok: true, command: "help"});
+        expect(parseQaRunArgv(["--help"])).toEqual({ok: true, command: "help"});
+        expect(parseQaRunArgv(["-h"])).toEqual({ok: true, command: "help"});
         expect(parseQaRunArgv(["init"])).toEqual({ok: true, command: "init"});
         expect(parseQaRunArgv(["record"])).toEqual({ok: true, command: "record"});
         expect(parseQaRunArgv(["annotate"])).toEqual({ok: true, command: "annotate"});
@@ -107,6 +110,36 @@ describe("QA run CLI", () => {
         expect(parseQaRunArgv(["discard"])).toEqual({ok: true, command: "discard"});
         expect(parseQaRunArgv(["unknown"])).toMatchObject({ok: false});
         expect(parseQaRunArgv(["init", "extra"])).toMatchObject({ok: false});
+    });
+
+    test("prints exact machine-readable input contracts without run state", () => {
+        const fx = fixture();
+        const result = cli(fx, ["--help"]);
+        expect(result.exitCode, result.stderr?.toString() ?? "").toBe(0);
+        const help = JSON.parse(result.stdout?.toString() ?? "") as {
+            commands: {
+                init: {stdin: Record<string, unknown>};
+                record: {executeCommand: {spec: Record<string, unknown>}};
+                finalize: {env: string[]};
+            };
+            notes: string[];
+        };
+        expect(help.commands.init.stdin).toMatchObject({
+            owner: expect.any(String),
+            scopeLabels: ["<scope-id>"],
+        });
+        expect(help.commands.record.executeCommand.spec).toMatchObject({
+            kind: "command",
+            scope: "<one init.scopeLabels value>",
+            required: true,
+            argv: expect.any(Array),
+            cwd: "<absolute-repository-path>",
+            effect: "read | write",
+            expected: {exitCode: 0},
+        });
+        expect(help.commands.finalize.env).toEqual(["QA_RUN_DIR", "QA_REPORT"]);
+        expect(help.notes).toContain("Use init.runDir as QA_RUN_DIR.");
+        expect(readFileSync(join(fx.root, "tracked.txt"), "utf8")).toBe("initial\n");
     });
 
     test("initializes, executes, finalizes, reads, and checks a standalone run", () => {

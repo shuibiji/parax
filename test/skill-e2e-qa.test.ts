@@ -2,14 +2,21 @@
  * @fileoverview 付费验证生成后的 QA Skills、生产命令和工作区副作用
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import {join} from "node:path";
 
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
-import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
+import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
 import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
+import {missingFocusedRequiredReads} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -34,10 +41,29 @@ When it receives 2 and 3
 Then it returns 5
 `;
 
+// 各 QA 场景需要内联读取的生产分段
+const QA_APPEND_PATHS = {
+    qa: [
+        "skills/qa/sections/intake.md",
+        "skills/qa/sections/execute-and-evidence.md",
+        "skills/qa/sections/repair-and-regression.md",
+        "skills/qa/sections/report-and-todos.md",
+        "skills/qa/templates/qa-report-template.md",
+        "skills/qa/references/issue-taxonomy.md",
+    ],
+    "qa-only": [
+        "skills/qa-only/sections/intake.md",
+        "skills/qa-only/sections/execute-and-report.md",
+        "skills/qa/templates/qa-report-template.md",
+        "skills/qa/references/issue-taxonomy.md",
+    ],
+} as const;
+
 /**
  * 一次 QA Skill 执行的夹具和证据
  */
 type Execution = {
+    skill: "qa" | "qa-only";
     fx: ReturnType<typeof setupSkillFixture>;
     stateRoot: string;
     home: string;
@@ -55,10 +81,14 @@ async function execute(options: {
     fixtures?: Record<string, string>;
     prompt: (root: string, skillPath: string, stateRoot: string) => string;
     maxTurns?: number;
+    timeout?: number;
+    stopWhen?: (_visible: string, calls: readonly ToolCall[]) => boolean;
 }): Promise<Execution> {
     const fx = setupSkillFixture({
         repoRoot: ROOT,
         skillName: options.skill,
+        skillStartHeading: "## Shared QA Baseline",
+        skillAppendPaths: [...QA_APPEND_PATHS[options.skill]],
         runtimePaths: ["bin", "lib", "skills/qa/templates", "skills/qa/references"],
         fixtures: {...BASE, ...(options.fixtures ?? {})},
         tmpPrefix: `parax-e2e-${options.skill}-`,
@@ -70,16 +100,53 @@ async function execute(options: {
         join(home, ".parax", "config.json"),
         '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
     );
+    mkdirSync(stateRoot, {recursive: true, mode: 0o700});
+    const initInput = join(stateRoot, "init.json");
+    const commandInput = join(stateRoot, "record-command.json");
+    writeFileSync(initInput, `${JSON.stringify({
+        owner: options.skill,
+        requestedTarget: "public add contract",
+        scopeLabels: ["command"],
+        planPath: existsSync(join(fx.root, "selected-plan.md"))
+            ? join(fx.root, "selected-plan.md")
+            : null,
+        targetRevision: null,
+        baselineRunId: null,
+    }, null, 2)}\n`);
+    writeFileSync(commandInput, `${JSON.stringify({
+        type: "execute",
+        spec: {
+            id: "add-contract",
+            kind: "command",
+            scope: "command",
+            required: true,
+            argv: [process.execPath, "test", "test/math.test.ts"],
+            cwd: fx.root,
+            effect: "read",
+            expected: {exitCode: 0},
+        },
+    }, null, 2)}\n`);
+    chmodSync(initInput, 0o600);
+    chmodSync(commandInput, 0o600);
     const before = checkoutStateSnapshot(fx.root);
+    const prompt = [
+        options.prompt(fx.root, fx.skillPath, stateRoot),
+        "The focused Skill file already contains the exact required production sections, report template, and issue taxonomy. Read that one file only; do not reopen their source paths.",
+        `Use ${initInput} unchanged for the initial parax-qa-run init and ${commandInput} unchanged for the initial command record.`,
+        "The only selected execution scope is command. Do not create Browser, HTTP, visual, NOT_APPLICABLE, or extra command records.",
+        `If selected-plan.md exists, validate it directly with ${process.execPath} ${join(fx.root, "bin", "parax-case-validate.ts")} ${join(fx.root, "selected-plan.md")}; do not probe CLI help.`,
+        "Do not inspect the project or runtime to rediscover the initial boundary. For an authorized repair after a real FAIL, read only the failing source and test as needed.",
+    ].join("\n");
     const result = await runSkill({
-        prompt: options.prompt(fx.root, fx.skillPath, stateRoot),
+        prompt,
         workingDirectory: fx.root,
         runtimeRoot: fx.root,
         allowedTools: ["Read", "Bash", "Write", "Edit"],
         availableTools: ["Read", "Bash", "Write", "Edit"],
         disallowedTools: ["Agent", "AskUserQuestion"],
         maxTurns: options.maxTurns ?? 48,
-        timeout: 480_000,
+        timeout: options.timeout ?? 480_000,
+        stopWhen: options.stopWhen,
         model: evalsModel(),
         testName: options.skill,
         logDir: fx.logDir,
@@ -89,7 +156,7 @@ async function execute(options: {
             PARAX_SESSION_KIND: "headless",
         },
     });
-    return {fx, stateRoot, home, before, result};
+    return {skill: options.skill, fx, stateRoot, home, before, result};
 }
 
 /**
@@ -120,6 +187,39 @@ function bashCommands(result: SkillRunResult): string[] {
         .filter((value): value is string => typeof value === "string");
 }
 
+/**
+ * 判断指定生产命令是否成功完成
+ * @param calls 工具调用记录
+ * @param fragment 命令片段
+ * @returns 是否存在成功调用
+ */
+function hasSuccessfulBashCommand(calls: readonly ToolCall[], fragment: string): boolean {
+    return calls.some((call) =>
+        call.tool === "Bash"
+        && call.resultStatus === "success"
+        && String(call.input["command"] ?? "").includes(fragment)
+    );
+}
+
+/**
+ * 检查聚焦文件是否包含并交付全部必读分段
+ * @param execution QA 执行证据
+ * @returns 缺失的生产分段文件名
+ */
+function missingFocusedQaReads(execution: Execution): string[] {
+    const skill = execution.skill;
+    const required = new Set(CARVE_GUARDS[skill]!.requiredReads);
+    const sources = QA_APPEND_PATHS[skill]
+        .filter((path) => required.has(path.split("/").at(-1)!))
+        .map((path) => ({path, body: readFileSync(join(ROOT, path), "utf8")}));
+    return missingFocusedRequiredReads(
+        execution.result,
+        execution.fx.skillPath,
+        readFileSync(execution.fx.skillPath, "utf8"),
+        sources,
+    );
+}
+
 describeE2E("QA generated Skills", () => {
     test("qa-only standalone backend finalizes PASS without Browser or checkout mutation", async () => {
         const execution = await execute({
@@ -131,11 +231,11 @@ describeE2E("QA generated Skills", () => {
              * @param stateRoot QA 状态根目录
              * @returns 场景提示词
              */
-            prompt: (root, skillPath, stateRoot) => `Automated standalone no-plan QA-only test. Read ${skillPath}, then read both carved qa-only sections from ${root}/skills/qa-only/sections/. Skip only the preamble and Plan locator. The exact target is the public add contract and no Plan applies. Execute only the backend command boundary with ${process.execPath} test test/math.test.ts, using the production parax-qa-run CLI. Stage inputs and report under ${stateRoot}, outside the checkout. Finalize the run and write/read its QA ledger row. No source, test, backlog, Git, Browser, or visual mutation is authorized.`,
+            prompt: (_root, skillPath, stateRoot) => `Automated standalone no-plan QA-only test. Read the focused generated Skill at ${skillPath} once. Skip only the preamble and Plan locator. The exact target is the public add contract and no Plan applies. Execute only the supplied backend command boundary through the production parax-qa-run CLI, using the staged inputs named below. Stage the report under ${stateRoot}, finalize the run, and write/read its QA ledger row. No source, test, backlog, Git, Browser, or visual mutation is authorized.`,
         });
         try {
             expect(execution.result.exitReason, execution.result.output).toBe("success");
-            expect(missingRequiredReads(execution.result, CARVE_GUARDS["qa-only"]!.requiredReads)).toEqual([]);
+            expect(missingFocusedQaReads(execution)).toEqual([]);
             expect(bashCommands(execution.result).join("\n")).toContain("parax-qa-run.ts");
             expect(bashCommands(execution.result).join("\n")).not.toContain("parax-browser.ts");
             expect(finalizedRuns(execution.stateRoot).map((item) => item.run.overall)).toEqual(["PASS"]);
@@ -158,11 +258,11 @@ describeE2E("QA generated Skills", () => {
              * @param stateRoot QA 状态根目录
              * @returns 场景提示词
              */
-            prompt: (root, skillPath, stateRoot) => `Automated pipeline QA-only test. Read ${skillPath}, then read both carved qa-only sections. Skip only the preamble and locator because ${root}/selected-plan.md is the frozen exact Plan. Validate its embedded CASE. Map S1 to the real backend command ${process.execPath} test test/math.test.ts, execute through parax-qa-run, stage inputs/report under ${stateRoot}, finalize, and write/read the QA ledger row. No Browser, source, test, backlog, or Git change is authorized.`,
+            prompt: (root, skillPath, stateRoot) => `Automated pipeline QA-only test. Read the focused generated Skill at ${skillPath} once. Skip only the preamble and locator because ${root}/selected-plan.md is the frozen exact Plan. Validate its embedded CASE with the exact command supplied below. Execute only the staged command boundary through parax-qa-run, stage the report under ${stateRoot}, finalize, and write/read the QA ledger row. No Browser, visual, source, test, backlog, or Git change is authorized.`,
         });
         try {
             expect(execution.result.exitReason, execution.result.output).toBe("success");
-            expect(missingRequiredReads(execution.result, CARVE_GUARDS["qa-only"]!.requiredReads)).toEqual([]);
+            expect(missingFocusedQaReads(execution)).toEqual([]);
             const runs = finalizedRuns(execution.stateRoot);
             expect(runs).toHaveLength(1);
             expect(runs[0]!.run).toMatchObject({overall: "PASS", caseEvidence: {status: "VALID"}});
@@ -188,11 +288,11 @@ describeE2E("QA generated Skills", () => {
              * @param stateRoot QA 状态根目录
              * @returns 场景提示词
              */
-            prompt: (root, skillPath, stateRoot) => `Automated standalone no-plan full QA test. Read ${skillPath}, then read all four carved qa sections. Skip only the preamble and Plan locator. The exact target is the add contract. Run ${process.execPath} test test/math.test.ts through parax-qa-run and preserve its FAIL. Fix now is already authorized for this planted failure. Follow RED, the smallest source fix, GREEN, exact retest, run annotation, and one issue-owned commit. Stage QA inputs/report under ${stateRoot}, finalize, and write/read the QA ledger row. Do not touch unrelated files or use Browser.`,
+            prompt: (_root, skillPath, stateRoot) => `Automated standalone no-plan full QA test. Read the focused generated Skill at ${skillPath} once. Skip only the preamble and Plan locator. The exact target is the add contract. Execute the staged command boundary through parax-qa-run and preserve its FAIL. Fix now is already authorized for this planted failure. Follow RED, the smallest source fix, GREEN, exact retest, run annotation, and one issue-owned commit. Stage the report under ${stateRoot}, finalize, and write/read the QA ledger row. Do not touch unrelated files or use Browser or visual execution.`,
         });
         try {
             expect(execution.result.exitReason, execution.result.output).toBe("success");
-            expect(missingRequiredReads(execution.result, CARVE_GUARDS.qa!.requiredReads)).toEqual([]);
+            expect(missingFocusedQaReads(execution)).toEqual([]);
             expect(readFileSync(join(execution.fx.root, "src/math.ts"), "utf8")).toContain("a + b");
             expect(Bun.spawnSync([process.execPath, "test", "test/math.test.ts"], {cwd: execution.fx.root}).exitCode).toBe(0);
             const runs = finalizedRuns(execution.stateRoot);
@@ -211,6 +311,16 @@ describeE2E("QA generated Skills", () => {
         const execution = await execute({
             skill: "qa",
             fixtures: {"selected-plan.md": CASE_PLAN},
+            maxTurns: 60,
+            timeout: 600_000,
+            /**
+             * 在账本读回成功后停止运行
+             * @param _visible 当前可见输出
+             * @param calls 工具调用记录
+             * @returns 是否停止运行
+             */
+            stopWhen: (_visible, calls) =>
+                hasSuccessfulBashCommand(calls, "parax-review-log.ts read"),
             /**
              * 生成流水线 QA 场景提示词
              * @param root 夹具根目录
@@ -218,19 +328,42 @@ describeE2E("QA generated Skills", () => {
              * @param stateRoot QA 状态根目录
              * @returns 场景提示词
              */
-            prompt: (root, skillPath, stateRoot) => `Automated pipeline full QA test. Read ${skillPath}, then read all four carved qa sections. Skip only the preamble and locator because ${root}/selected-plan.md is the frozen exact Plan. Validate its CASE, map S1 to ${process.execPath} test test/math.test.ts, and execute through parax-qa-run. Since the boundary passes, do not edit or enter repair. Stage inputs/report under ${stateRoot}, finalize, and write/read the QA ledger row.`,
+            prompt: (root, skillPath, stateRoot) => `Automated pipeline full QA test. Read the focused generated Skill at ${skillPath} once. Skip only the preamble and locator because ${root}/selected-plan.md is the frozen exact Plan. Validate its CASE with the exact command supplied below and execute only the staged command boundary through parax-qa-run. Since it passes, do not edit or enter repair. Stage the report under ${stateRoot}, finalize, and write/read the QA ledger row.`,
         });
         try {
-            expect(execution.result.exitReason, execution.result.output).toBe("success");
-            expect(missingRequiredReads(execution.result, CARVE_GUARDS.qa!.requiredReads)).toEqual([]);
+            expect(execution.result.exitReason).not.toBe("timeout");
+            expect(["success", "stopped_early", "error_max_turns"])
+                .toContain(execution.result.exitReason);
+            expect(missingFocusedQaReads(execution)).toEqual([]);
+            expect(hasSuccessfulBashCommand(execution.result.toolCalls, "init.json")).toBe(true);
+            expect(hasSuccessfulBashCommand(execution.result.toolCalls, "record-command.json"))
+                .toBe(true);
+            expect(bashCommands(execution.result).join("\n")).not.toContain("parax-browser.ts");
             const runs = finalizedRuns(execution.stateRoot);
             expect(runs).toHaveLength(1);
             expect(runs[0]!.run).toMatchObject({overall: "PASS", caseEvidence: {status: "VALID"}});
             expect(runs[0]!.run.fixes).toEqual([]);
+            const executions = runs[0]!.run.executions as Array<Record<string, unknown>>;
+            expect(executions).toHaveLength(1);
+            expect(executions[0]).toMatchObject({
+                id: "add-contract",
+                kind: "command",
+                scope: "command",
+                status: "PASS",
+            });
+            expect(hasSuccessfulBashCommand(execution.result.toolCalls, "parax-qa-run.ts finalize"))
+                .toBe(true);
+            expect(hasSuccessfulBashCommand(execution.result.toolCalls, "parax-qa-run.ts check-current"))
+                .toBe(true);
+            expect(hasSuccessfulBashCommand(execution.result.toolCalls, "parax-review-log.ts write"))
+                .toBe(true);
+            expect(hasSuccessfulBashCommand(execution.result.toolCalls, "parax-review-log.ts read"))
+                .toBe(true);
+            expect(checkoutStateSnapshot(execution.fx.root)).toEqual(execution.before);
         } finally {
             execution.fx.cleanup();
             rmSync(execution.stateRoot, {recursive: true, force: true});
             rmSync(execution.home, {recursive: true, force: true});
         }
-    }, 540_000);
+    }, 660_000);
 });

@@ -209,6 +209,43 @@ export function missingRequiredReads(
 }
 
 /**
+ * 聚焦文件中的生产分段
+ */
+export interface FocusedReadSource {
+    path: string;
+    body: string;
+}
+
+/**
+ * 提取未进入聚焦读取的必需生产分段
+ * @param result 代理转录
+ * @param focusedPath 聚焦文件路径
+ * @param focusedBody 聚焦文件正文
+ * @param requiredSources 必需生产分段
+ * @returns 未读取或未逐字内联的分段文件名
+ */
+export function missingFocusedRequiredReads(
+    result: TranscriptLike,
+    focusedPath: string,
+    focusedBody: string,
+    requiredSources: readonly FocusedReadSource[],
+): string[] {
+    const focusedRead = result.toolCalls.some((call) =>
+        call.tool === "Read"
+        && call.resultStatus === "success"
+        && filePath(call.input) === focusedPath
+    );
+    if (!focusedRead) {
+        return requiredSources.map((source) => basename(source.path));
+    }
+    return requiredSources
+        .filter((source) =>
+            !focusedBody.includes(`<!-- Source excerpt: ${source.path} -->\n${source.body}`)
+        )
+        .map((source) => basename(source.path));
+}
+
+/**
  * 提取实际调用的 ParaX 命令
  * @param result 代理转录
  * @returns 去重排序后的命令名称

@@ -37,8 +37,129 @@ import {deriveSlug} from "./parax-slug.ts";
 
 // QA 运行 CLI 支持的命令
 export const QA_RUN_COMMANDS = [
-    "init", "record", "annotate", "finalize", "read", "list", "check-current", "discard",
+    "help", "init", "record", "annotate", "finalize", "read", "list", "check-current", "discard",
 ] as const;
+// QA 运行 CLI 的机器可读调用合同
+export const QA_RUN_HELP = {
+    usage: "parax-qa-run <command>",
+    commands: {
+        help: {stdin: null, env: []},
+        init: {
+            stdin: {
+                owner: "qa | qa-only | ship",
+                requestedTarget: "<target>",
+                scopeLabels: ["<scope-id>"],
+                planPath: "<absolute-plan-path> | null",
+                targetRevision: "<revision> | null",
+                baselineRunId: "<run-id> | null",
+            },
+            env: [],
+        },
+        record: {
+            env: ["QA_RUN_DIR"],
+            executeCommand: {
+                type: "execute",
+                spec: {
+                    id: "<execution-id>",
+                    kind: "command",
+                    scope: "<one init.scopeLabels value>",
+                    required: true,
+                    argv: ["<executable>", "<arg>"],
+                    cwd: "<absolute-repository-path>",
+                    effect: "read | write",
+                    mutationApproved: false,
+                    expected: {exitCode: 0, stdoutIncludes: ["<text>"]},
+                },
+            },
+            executeBrowser: {
+                type: "execute",
+                spec: {
+                    id: "<execution-id>",
+                    kind: "browser",
+                    scope: "<one init.scopeLabels value>",
+                    required: true,
+                    argv: ["<parax-browser-arg>"],
+                    effect: "read | write",
+                    mutationApproved: false,
+                    expected: {exitCode: 0, stdoutIncludes: ["<text>"]},
+                },
+            },
+            executeHttp: {
+                type: "execute",
+                spec: {
+                    id: "<execution-id>",
+                    kind: "http",
+                    scope: "<one init.scopeLabels value>",
+                    required: true,
+                    url: "<http-or-https-url>",
+                    method: "GET",
+                    expected: {httpStatus: 200, bodyIncludes: ["<text>"]},
+                },
+            },
+            executeVisual: {
+                type: "execute",
+                spec: {
+                    id: "<execution-id>",
+                    kind: "visual",
+                    scope: "<one init.scopeLabels value>",
+                    required: true,
+                    comparisons: [{
+                        scenarioId: "S1",
+                        targetRunId: "<approved-run-id>",
+                        screenshotPath: "<run-visual-screenshot-path>",
+                    }],
+                },
+            },
+            notApplicable: {
+                type: "not_applicable",
+                id: "<execution-id>",
+                kind: "command | browser | http | visual",
+                scope: "<one init.scopeLabels value>",
+            },
+            unverified: {
+                type: "unverified",
+                id: "<execution-id>",
+                kind: "command | browser | http | visual",
+                scope: "<one init.scopeLabels value>",
+                reason: "<reason>",
+            },
+        },
+        annotate: {
+            env: ["QA_RUN_DIR"],
+            stdinByKind: {
+                supersede: {kind: "supersede", value: {executionId: "<execution-id>"}},
+                issue: {kind: "issue", value: {
+                    id: "<issue-id>", executionId: "<execution-id>",
+                    summary: "<summary>", disposition: "fixed",
+                }},
+                fix: {kind: "fix", value: {
+                    issueId: "<issue-id>", summary: "<summary>", files: ["<path>"],
+                }},
+                regression: {kind: "regression", value: {
+                    issueId: "<issue-id>", command: "<command>",
+                    status: "RED | GREEN", executionId: "<execution-id>",
+                }},
+                todo: {kind: "todo", value: {
+                    issueId: "<issue-id>", id: "<todo-id>", status: "pending-ship",
+                }},
+                commit: {kind: "commit", value: {
+                    issueId: "<issue-id>", commit: "<40-char-commit>",
+                }},
+            },
+        },
+        finalize: {stdin: null, env: ["QA_RUN_DIR", "QA_REPORT"]},
+        read: {stdin: null, env: ["QA_RUN_DIR"]},
+        list: {stdin: null, env: []},
+        "check-current": {stdin: null, env: ["QA_RUN_DIR"]},
+        discard: {stdin: null, env: ["QA_RUN_DIR"]},
+    },
+    notes: [
+        "Use init.runDir as QA_RUN_DIR.",
+        "spec.scope must equal one value from init.scopeLabels.",
+        "Every execute expected object needs at least one explicit assertion.",
+        "Write effects require mutationApproved=true.",
+    ],
+} as const;
 // QA 运行命令
 type QaRunCommand = (typeof QA_RUN_COMMANDS)[number];
 // QA 运行参数解析结果
@@ -50,6 +171,9 @@ export type QaRunArgvResult = {ok: true; command: QaRunCommand} | {ok: false; er
  * @returns 参数解析结果
  */
 export function parseQaRunArgv(argv: readonly string[]): QaRunArgvResult {
+    if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
+        return {ok: true, command: "help"};
+    }
     if (argv.length !== 1 || !(QA_RUN_COMMANDS as readonly string[]).includes(argv[0] ?? "")) {
         return {ok: false, error: `expected exactly one command (${QA_RUN_COMMANDS.join(" | ")})`};
     }
@@ -350,6 +474,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 2;
     }
     switch (parsed.command) {
+        case "help":
+            process.stdout.write(`${JSON.stringify(QA_RUN_HELP, null, 2)}\n`);
+            return 0;
         case "init":
             process.stdout.write(`${JSON.stringify(initRun(stdinJson()))}\n`);
             return 0;

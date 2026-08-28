@@ -10,6 +10,7 @@ import {
     buildClaudeSandboxSettings,
     runSkill,
 } from "./helpers/session-runner.ts";
+import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {
     buildHermeticEnv,
     getHermeticDirs,
@@ -121,9 +122,31 @@ describe("hermetic runner wiring", () => {
         expect(offenders, `Runner calls inherit operator environments: ${offenders.join(", ")}`)
             .toEqual([]);
     });
+
+    test("extracts only the requested generated Skill body for focused E2E fixtures", () => {
+        const fx = setupSkillFixture({
+            repoRoot: ROOT,
+            skillName: "qa",
+            skillStartHeading: "## Shared QA Baseline",
+            skillAppendPaths: ["skills/qa/sections/intake.md"],
+            tmpPrefix: "parax-e2e-focused-skill-",
+        });
+        try {
+            const skill = readFileSync(fx.skillPath, "utf8");
+            expect(skill).toMatch(/^---\n[\s\S]*?\n---\n/);
+            expect(skill).not.toContain("## Preamble (run first)");
+            expect(skill).toContain("## Shared QA Baseline");
+            expect(skill).toContain("<!-- Source excerpt: skills/qa/sections/intake.md -->");
+            expect(skill).toContain("## Exact intake and run identity");
+            expect(skill.split("\n").length).toBeLessThan(300);
+        } finally {
+            fx.cleanup();
+        }
+    });
 });
 
 describe("Claude Code Bash sandbox contract", () => {
+
     test("allows only explicit write roots and denies network access", () => {
         const fixture = join(tmpdir(), "fixture");
         const bare = join(tmpdir(), "fixture-remote.git");

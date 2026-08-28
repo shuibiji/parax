@@ -199,7 +199,7 @@ async function run(stopWhen?: (visible: string) => boolean): ReturnType<typeof r
             workingDirectory: cwd,
             runtimeRoot: cwd,
             model: "fake-model",
-            timeout: 20_000,
+            timeout: 2_000,
             ...(stopWhen === undefined ? {} : {stopWhen}),
             env: {PATH: `${bin}:${process.env["PATH"] ?? ""}`},
         });
