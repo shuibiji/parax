@@ -464,10 +464,11 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
 
         const pluginEntries = Object.entries(pluginHooks.hooks)
             .flatMap(([event, entries]) => entries.map((entry) => ({event, entry})));
-        expect(pluginEntries).toHaveLength(9);
+        expect(pluginEntries).toHaveLength(10);
         expect(pluginEntries.map(({event}) => event).sort()).toEqual([
             "PostToolUse",
             "PostToolUseFailure",
+            "PreToolUse",
             "PreToolUse",
             "PreToolUse",
             "SessionEnd",
@@ -479,9 +480,11 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
         const commands = pluginEntries
             .flatMap(({entry}) => entry.hooks ?? [])
             .map((hook) => hook.command ?? "");
-        expect(commands).toHaveLength(10);
+        expect(commands).toHaveLength(12);
         expect(commands.filter((command) => command.endsWith("/hosts/claude/hooks/recovery-hook")))
             .toHaveLength(5);
+        expect(commands.filter((command) => command.endsWith("/hosts/claude/hooks/careful-hook")))
+            .toHaveLength(2);
         for (const command of commands) {
             expect(command).toContain(runtimeRoot);
             expect(command).not.toContain("PARAX_ROOT");

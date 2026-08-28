@@ -299,9 +299,9 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
         );
         content = replaceRequired(
             content,
-            "The hook is registered in this skill's frontmatter `hooks` field:\n" +
-            "`PreToolUse(Bash)` → `${PARAX_ROOT}/hosts/claude/hooks/careful-hook`.\n" +
-            "After /careful is invoked, it fires on every Bash command for the rest of this conversation.",
+            "The plugin-level Hook records the current Claude session when the Skill tool invokes\n" +
+            "`parax:careful`. Later `PreToolUse(Bash)` events consult that private session state before\n" +
+            "calling `${PARAX_ROOT}/hosts/claude/hooks/careful-hook`. `SessionEnd` removes that session state.",
             "Setup registers a user-level Codex `PreToolUse(Bash)` Hook. At the start of this Skill, run:\n\n" +
             "```bash\n" +
             "bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable\n" +
@@ -376,42 +376,6 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
         );
     }
     return content;
-}
-
-/**
- * 把 Hook 声明转换为外部宿主可读的安全提示
- * @param tmplContent Skill 模板内容
- * @returns 安全提示或空值
- */
-export function extractHookSafetyProse(tmplContent: string): string | null {
-    if (!tmplContent.match(/^hooks:/m)) {
-        return null;
-    }
-
-    const matchers: string[] = [];
-    const matcherRegex = /matcher:\s*"(\w+)"/g;
-    let match: RegExpExecArray | null;
-    while ((match = matcherRegex.exec(tmplContent)) !== null) {
-        if (!matchers.includes(match[1]!)) {
-            matchers.push(match[1]!);
-        }
-    }
-
-    if (matchers.length === 0) {
-        return null;
-    }
-
-    const toolDescriptions: Record<string, string> = {
-        Bash: "check bash commands for destructive operations (rm -rf, DROP TABLE, force-push, git reset --hard, etc.) before execution",
-        Edit: "verify file edits are within the allowed scope boundary before applying",
-        Write: "verify file writes are within the allowed scope boundary before applying",
-    };
-
-    const safetyChecks = matchers
-        .map((tool) => toolDescriptions[tool] ?? `check ${tool} operations for safety`)
-        .join(", and ");
-
-    return `> **Safety Advisory:** This skill includes safety checks that ${safetyChecks}. When using this skill, always pause and verify before executing potentially destructive operations. If uncertain about a command's safety, ask the user for confirmation before proceeding.`;
 }
 
 // Codex 伴生元数据的短说明长度上限

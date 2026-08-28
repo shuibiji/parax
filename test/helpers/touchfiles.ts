@@ -293,7 +293,8 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
 
     "test/skill-e2e-careful-activation.test.ts": [
-        "skills/careful/**", "hosts/claude/hooks/careful-hook*",
+        "skills/careful/**", "hooks/hooks.json", "hosts/claude/hooks/careful-hook*",
+        "lib/careful-policy.ts", "lib/file-transaction.ts",
         "setup.ts", "scripts/host-docs.ts",
     ],
     "test/skill-e2e-claude-recovery.test.ts": [

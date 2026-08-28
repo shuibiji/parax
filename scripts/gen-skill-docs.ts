@@ -11,7 +11,6 @@ import {validateHostConfig, type HostConfig} from "./host-config.ts";
 import {
     applyPathRewrites,
     condenseOpenAIShortDescription,
-    extractHookSafetyProse,
     extractNameAndDescription,
     generatedSkillName,
     generateOpenAIYaml,
@@ -228,14 +227,8 @@ export function buildExternalSkill(
         );
     }
 
-    // 在 frontmatter 变换移除 hooks 字段前提取安全提示
-    const safetyProse = extractHookSafetyProse(templateContent);
     content = rewriteSkillFrontmatterName(content, extName);
     content = transformFrontmatter(content, host);
-    if (safetyProse) {
-        const bodyStart = content.indexOf("\n---") + 4;
-        content = content.slice(0, bodyStart) + "\n" + safetyProse + "\n" + content.slice(bodyStart);
-    }
 
     content = addGeneratedHeader(content, `${dirName}/SKILL.md.tmpl`, host.name);
 

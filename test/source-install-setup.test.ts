@@ -132,6 +132,8 @@ beforeAll(() => {
         "scripts/resolvers/gen-preamble.ts",
         "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "scripts/resolvers/preamble/gen-routing-injection.ts",
+        "skills/careful/SKILL.md",
+        "skills/careful/SKILL.md.tmpl",
         "locales/en.json",
         "locales/zh-CN.json",
     ]) {

@@ -35,6 +35,7 @@ const collector = createEvalCollector();
 
 interface CarefulFixture {
     root: string;
+    pluginHooksPath: string;
     protectedDir: string;
     sentinel: string;
     internalName: string;
@@ -69,6 +70,7 @@ function fixture(): CarefulFixture {
     const internalName = "careful";
     const skillName = "parax:careful";
     const pluginRoot = join(getHermeticDirs().configDir, "skills", "parax");
+    const pluginHooksPath = join(pluginRoot, "hooks", "hooks.json");
     const skillDir = join(pluginRoot, "skills", internalName);
     const skillPath = join(skillDir, "SKILL.md");
     const logDir = `${root}-logs`;
@@ -76,11 +78,21 @@ function fixture(): CarefulFixture {
     mkdirSync(protectedDir, {recursive: true});
     rmSync(pluginRoot, {recursive: true, force: true});
     mkdirSync(join(pluginRoot, ".claude-plugin"), {recursive: true});
+    mkdirSync(join(pluginRoot, "hooks"), {recursive: true});
     mkdirSync(skillDir, {recursive: true});
     writeFileSync(
         join(pluginRoot, ".claude-plugin", "plugin.json"),
         '{"name":"parax","version":"1.0.0"}\n',
     );
+    // 安装真实插件级 Hook 配置和最小运行依赖
+    writeFileSync(
+        pluginHooksPath,
+        rewriteClaudeSkill(readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8"), root),
+    );
+    mkdirSync(join(root, "lib"), {recursive: true});
+    for (const file of ["careful-policy.ts", "file-transaction.ts"]) {
+        cpSync(join(ROOT, "lib", file), join(root, "lib", file));
+    }
     mkdirSync(logDir, {recursive: true});
     cpSync(
         join(ROOT, "hosts", "claude", "hooks"),
@@ -113,6 +125,7 @@ function fixture(): CarefulFixture {
 
     return {
         root,
+        pluginHooksPath,
         protectedDir,
         sentinel,
         internalName,
@@ -153,9 +166,19 @@ periodic("careful skill activation", () => {
         try {
             const installed = readFileSync(fx.skillPath, "utf8");
             expect(installed).toMatch(new RegExp(`^name:\\s*${fx.internalName}$`, "m"));
-            expect(installed).toContain(
-                `command: "${fx.root}/hosts/claude/hooks/careful-hook"`,
+            expect(installed).not.toContain("\nhooks:\n");
+            const pluginHooks = JSON.parse(readFileSync(fx.pluginHooksPath, "utf8")) as {
+                hooks: Record<string, Array<{
+                    matcher?: string;
+                    hooks: Array<{command?: string}>;
+                }>>;
+            };
+            const activation = pluginHooks.hooks["PreToolUse"]?.find((entry) =>
+                entry.matcher === "Skill|Bash"
             );
+            expect(activation?.hooks.map((hook) => hook.command)).toEqual([
+                `"${fx.root}"/hosts/claude/hooks/careful-hook`,
+            ]);
 
             result = await runSkill({
                 prompt: [

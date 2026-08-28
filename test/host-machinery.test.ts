@@ -15,7 +15,6 @@ import {
     rewriteCodexSkillInvocations,
     extractNameAndDescription,
     transformFrontmatter,
-    extractHookSafetyProse,
     condenseOpenAIShortDescription,
     generateOpenAIYaml,
     applyPathRewrites,
@@ -83,14 +82,6 @@ Body text here.
     test("enforces the Codex description limit", () => {
         const long = FM.replace("Line one of the description.", "x".repeat(1100));
         expect(() => transformFrontmatter(long, getHostConfig("codex"))).toThrow(/1024/);
-    });
-
-    test("extracts hook safety prose and returns null without hooks", () => {
-        const careful = readFileSync(join(ROOT, "skills", "careful", "SKILL.md.tmpl"), "utf8");
-        const prose = extractHookSafetyProse(careful);
-        expect(prose).toContain("Safety Advisory");
-        expect(prose).toContain("bash commands");
-        expect(extractHookSafetyProse(FM)).toBeNull();
     });
 
     test("condenses short descriptions and generates openai metadata", () => {

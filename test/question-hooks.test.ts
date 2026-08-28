@@ -168,16 +168,23 @@ describe("Claude AskUserQuestion hooks", () => {
         const config = JSON.parse(readFileSync(HOOKS_CONFIG, "utf8")) as {
             hooks: Record<string, Array<{matcher: string; hooks: Array<{command: string; timeout: number}>}>>;
         };
+        const matcher = "(AskUserQuestion|mcp__.*__AskUserQuestion)";
         for (const event of ["PreToolUse", "PostToolUse", "PostToolUseFailure"]) {
-            expect(config.hooks[event]?.[0]?.matcher).toBe("(AskUserQuestion|mcp__.*__AskUserQuestion)");
-            expect(config.hooks[event]?.[0]?.hooks.every((hook) => hook.timeout === 5)).toBe(true);
+            const entry = config.hooks[event]?.find((candidate) => candidate.matcher === matcher);
+            expect(entry?.matcher).toBe(matcher);
+            expect(entry?.hooks.every((hook) => hook.timeout === 5)).toBe(true);
         }
-        expect(config.hooks.PreToolUse?.[0]?.hooks[0]?.command).toContain("question-preference-hook");
-        expect(config.hooks.PostToolUse?.[0]?.hooks.map((hook) => hook.command)).toEqual([
+        const preToolUse = config.hooks.PreToolUse?.find((entry) => entry.matcher === matcher);
+        const postToolUse = config.hooks.PostToolUse?.find((entry) => entry.matcher === matcher);
+        const postToolUseFailure = config.hooks.PostToolUseFailure?.find((entry) =>
+            entry.matcher === matcher
+        );
+        expect(preToolUse?.hooks[0]?.command).toContain("question-preference-hook");
+        expect(postToolUse?.hooks.map((hook) => hook.command)).toEqual([
             expect.stringContaining("question-log-hook"),
             expect.stringContaining("auq-error-fallback-hook"),
         ]);
-        expect(config.hooks.PostToolUseFailure?.[0]?.hooks[0]?.command).toContain("auq-error-fallback-hook");
+        expect(postToolUseFailure?.hooks[0]?.command).toContain("auq-error-fallback-hook");
     });
 
     test("malformed preference input fails open with deferred PreToolUse", () => {

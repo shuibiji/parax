@@ -230,7 +230,9 @@ describe("Claude recovery Hook wiring", () => {
             "StopFailure",
             "SessionEnd",
         ]) {
-            const commands = config.hooks[event]?.flatMap((entry) => entry.hooks.map((hook) => hook.command));
+            const commands = config.hooks[event]
+                ?.flatMap((entry) => entry.hooks.map((hook) => hook.command))
+                .filter((command) => command.endsWith("/hosts/claude/hooks/recovery-hook"));
             expect(commands, event).toEqual([
                 '"${PARAX_ROOT}"/hosts/claude/hooks/recovery-hook',
             ]);

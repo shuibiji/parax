@@ -2,7 +2,8 @@
  * @fileoverview 验证 Careful 散文承诺与真实 Hook 决策一致
  */
 import {describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -14,31 +15,56 @@ const HOOK = join(ROOT, "hosts/claude/hooks/careful-hook.ts");
  * @returns Hook 决策和原因
  */
 function ask(command: string): {decision: string; reason: string} {
-    const processResult = Bun.spawnSync(["bun", HOOK], {
-        stdin: Buffer.from(JSON.stringify({
-            tool_name: "Bash",
-            tool_input: {command},
-        })),
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    const output = new TextDecoder().decode(processResult.stdout).trim();
-    if (output === "") {
-        return {decision: "", reason: ""};
-    }
+    const state = mkdtempSync(join(tmpdir(), "parax-careful-parity-"));
+    const env = {...process.env, PARAX_STATE_ROOT: state};
+    const sessionId = "careful-prose-parity";
     try {
-        const parsed = JSON.parse(output) as {
-            hookSpecificOutput?: {
-                permissionDecision?: string;
-                permissionDecisionReason?: string;
+        // 先通过真实 Skill 事件激活同一会话
+        const activation = Bun.spawnSync(["bun", HOOK], {
+            stdin: Buffer.from(JSON.stringify({
+                session_id: sessionId,
+                hook_event_name: "PreToolUse",
+                tool_name: "Skill",
+                tool_input: {skill: "parax:careful"},
+            })),
+            stdout: "pipe",
+            stderr: "pipe",
+            env,
+        });
+        if (activation.exitCode !== 0) {
+            return {decision: "activation failed", reason: ""};
+        }
+        const processResult = Bun.spawnSync(["bun", HOOK], {
+            stdin: Buffer.from(JSON.stringify({
+                session_id: sessionId,
+                hook_event_name: "PreToolUse",
+                tool_name: "Bash",
+                tool_input: {command},
+            })),
+            stdout: "pipe",
+            stderr: "pipe",
+            env,
+        });
+        const output = new TextDecoder().decode(processResult.stdout).trim();
+        if (output === "") {
+            return {decision: "", reason: ""};
+        }
+        try {
+            const parsed = JSON.parse(output) as {
+                hookSpecificOutput?: {
+                    permissionDecision?: string;
+                    permissionDecisionReason?: string;
+                };
             };
-        };
-        return {
-            decision: parsed.hookSpecificOutput?.permissionDecision ?? "",
-            reason: parsed.hookSpecificOutput?.permissionDecisionReason ?? "",
-        };
-    } catch {
-        return {decision: `unparseable: ${output.slice(0, 80)}`, reason: ""};
+            return {
+                decision: parsed.hookSpecificOutput?.permissionDecision ?? "",
+                reason: parsed.hookSpecificOutput?.permissionDecisionReason ?? "",
+            };
+        } catch {
+            return {decision: `unparseable: ${output.slice(0, 80)}`, reason: ""};
+        }
+    } finally {
+        rmSync(state, {recursive: true, force: true});
     }
 }
 

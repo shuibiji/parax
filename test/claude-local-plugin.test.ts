@@ -191,7 +191,7 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
             description: "PRD-driven, gated, traceable agent workflows for Claude Code.",
             version: "1.0.0",
         });
-        expect(Object.values(pluginHooks.hooks ?? {}).flat()).toHaveLength(9);
+        expect(Object.values(pluginHooks.hooks ?? {}).flat()).toHaveLength(10);
         const owned = Object.values(settings.hooks ?? {}).flat()
             .filter((entry) => entry._parax_source === "parax-npm-setup");
         expect(owned).toHaveLength(0);

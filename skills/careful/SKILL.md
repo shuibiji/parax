@@ -9,13 +9,6 @@ triggers:
   - be careful
   - safety mode / prod mode
   - 小心一点 / 安全模式
-hooks:
-  PreToolUse:
-    - matcher: "Bash"
-      hooks:
-        - type: command
-          command: "${PARAX_ROOT}/hosts/claude/hooks/careful-hook"
-          statusMessage: "Checking for destructive commands..."
 metadata:
   version: "1.0.0"
 ---
@@ -32,9 +25,9 @@ docker rm -f, and similar destructive operations. Use when touching production,
 debugging, or working in a shared environment. Use when asked to "be careful",
 "safety mode", "prod mode", or "小心一点".
 
-The hook is registered in this skill's frontmatter `hooks` field:
-`PreToolUse(Bash)` → `${PARAX_ROOT}/hosts/claude/hooks/careful-hook`.
-After /careful is invoked, it fires on every Bash command for the rest of this conversation.
+The plugin-level Hook records the current Claude session when the Skill tool invokes
+`parax:careful`. Later `PreToolUse(Bash)` events consult that private session state before
+calling `${PARAX_ROOT}/hosts/claude/hooks/careful-hook`. `SessionEnd` removes that session state.
 
 ## What's protected
 
@@ -70,4 +63,4 @@ is a thin wrapper that handles JSON I/O and delegates to the shared library.
 
 - `--force-with-lease` is intentionally NOT flagged (safe git pattern).
 - Commands containing `..` or shell operators (`&&`/`||`/`;`) with rm → conservative: warn.
-- To deactivate it, end the conversation or start a new one; this skill's hook is session-scoped.
+- To deactivate it, end the conversation or start a new one; the plugin-level `SessionEnd` Hook clears the activation.
