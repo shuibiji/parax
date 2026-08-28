@@ -54,7 +54,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 - 范围、风险和不可逆操作仍由用户决定；
 - 所有改动都只能发生在当前任务范围内，并且只能写入已经确认归 ParaX 管理的位置。
 
-完整理念见 [PARAX.md](PARAX.md)。
+完整理念见 [PARAX 中文版](PARAX.zh-CN.md)，英文原文见 [PARAX.md](PARAX.md)。
 
 ## 从需求到发布
 
@@ -229,8 +229,6 @@ parax setup --host auto --default --quiet
 
 | 设置 | 默认值 |
 |---|---|
-| 自动路由 | 在用户级指令文件中开启 |
-| 协作产物 | 仅保存在本机 |
 | 分支创建方式 | 每次询问完整分支名 |
 | 自动检查更新 | 开启 |
 | 自动升级 | 关闭 |
@@ -252,31 +250,21 @@ Claude Code 使用本地插件 `parax@skills-dir`，并保持本 README 使用�
 
 安装 Codex 时，Setup 会把 Careful 和 Freeze 需要的条目合并进 `$CODEX_HOME/hooks.json`，不会覆盖其他 Hook。重复运行 Setup 只更新 ParaX 自己的那一组，不会越装越多；Uninstall 也只移除这一组。Codex 会要求用户审核并信任新增或变更的非托管 Hook，因此 Setup 完成后需要打开 `/hooks`，确认并信任 ParaX 的定义，再依赖这些安全 Skill。
 
-### 路由配置放在哪里
+### Skill 路由
 
-默认安装会在所选宿主的用户级指令文件中启用自动路由：Claude Code 使用 `~/.claude/CLAUDE.md`，Codex 使用 `$CODEX_HOME/AGENTS.md`。它不会写入项目 `CLAUDE.md` 或 `AGENTS.md`，也不会创建项目路由拒绝状态。重复运行 Setup 只更新同一个全局托管块，不会重复追加。
+生成后的 Skill 启动时，前言会先检查所选宿主的全局指令文件，再检查项目指令文件：
 
-如果某个仓库需要携带自己的规则，或者需要明确管理任一层级，可以使用路由命令：
+| 宿主 | 全局文件 | 项目文件 |
+|---|---|---|
+| Claude Code | `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md` | `<仓库>/CLAUDE.md` |
+| Codex | `${CODEX_HOME:-$HOME/.codex}/AGENTS.md` | `<仓库>/AGENTS.md` |
 
-| 层级 | Claude Code | Codex | 适合什么情况 |
-|---|---|---|---|
-| 项目级 | `<仓库>/CLAUDE.md` | `<仓库>/AGENTS.md` | 规则需要跟着仓库共享 |
-| 全局 | `~/.claude/CLAUDE.md` | `$CODEX_HOME/AGENTS.md` | 希望这个宿主的所有项目都使用同一套路由；默认安装使用这一层 |
+任一文件已经包含 `## Skill routing` 时，ParaX 不会再次提议添加规则。如果两个文件都没有路由，并且用户没有拒绝过，Skill 会询问是把规则追加到全局文件，还是继续手动调用 Skill。Setup 不会写入这两个指令文件。
 
-项目级指令比全局指令更具体。明确选择的路由层级和拒绝状态会按宿主与项目分别记录。
-
-```bash
-parax routing status --host claude
-parax routing install --host claude --scope project
-parax routing install --host claude --scope global
-```
-
-Codex 把 `--host claude` 换成 `--host codex`。拒绝项目级路由只会关闭当前项目的提示；全局拒绝才会关闭该宿主所有项目的提示：
+拒绝提议后只会记录一项用户级偏好。需要再次显示提议时运行：
 
 ```bash
-parax routing decline --host claude --scope project
-parax routing reset --host claude --scope project
-parax routing decline --host claude --scope global
+parax config set routing_declined false
 ```
 
 ### Claude API 中断恢复

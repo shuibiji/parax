@@ -7,11 +7,9 @@ allowed-tools:
   - Bash
   - Read
   - AskUserQuestion
-triggers:
-  - tune questions
-  - stop asking me that
-  - show my preferences
-  - question preferences
+when_to_use: |
+  Use when the user wants to inspect or change repeated AskUserQuestion preferences
+  and statistics, such as “do not ask this question again” or “show my question preferences”.
 preamble-tier: 2
 metadata:
   version: "1.0.0"

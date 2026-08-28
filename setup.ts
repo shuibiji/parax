@@ -19,7 +19,7 @@ import {
 import {createRequire} from "node:module";
 import {homedir, tmpdir} from "node:os";
 import {dirname, join, relative, resolve, sep} from "node:path";
-import {withFileLock, writeFileAtomic} from "./lib/file-transaction.ts";
+import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/file-transaction.ts";
 import {
     ensureBrowserChromiumAsync,
     installBrowserChromiumDetailed,
@@ -69,6 +69,12 @@ import {
     type CodegraphCliSetupStatus,
 } from "./lib/codegraph-setup.ts";
 import {
+    enableContextModeHost,
+    probeContextModeHost,
+    type ContextModeHost,
+    type ContextModeHostStatus,
+} from "./lib/context-mode-setup.ts";
+import {
     codexRuntimeEnvironment,
     installCodexCli,
     probeCodexSecondVoice,
@@ -82,10 +88,6 @@ import {
     currentInteractiveConfigSpecs,
     getConfigValue,
 } from "./bin/parax-config.ts";
-import {
-    installRoutingBlock,
-    type RoutingHost,
-} from "./lib/skill-routing.ts";
 import {uiText} from "./lib/ui-locale.ts";
 import {
     createSetupCapabilityPlan,
@@ -140,6 +142,10 @@ const CLAUDE_SETTINGS = join(
 const HOOK_SOURCE = "parax-npm-setup";
 // 仅在构建阶段需要的依赖
 const BUILD_ONLY_RUNTIME_DEPENDENCIES = new Set(["@chenglou/pretext"]);
+// Setup 安装事务的锁定目标
+const SETUP_TRANSACTION_TARGET = join(homedir(), ".parax", "setup");
+// 完整 Setup 安装事务的等待上限
+const SETUP_TRANSACTION_TIMEOUT_MS = 30 * 60_000;
 // Setup 命令帮助文本
 const SETUP_USAGE = [
     "Usage: parax setup [--host claude|codex|both|auto] [--default|--custom] [--with <capabilities>] [--quiet]",
@@ -148,7 +154,7 @@ const SETUP_USAGE = [
     "  --host <host>  install Claude Code, Codex, both, or every detected host",
     "  --default      install selected hosts and Browser automation",
     "  --custom       install only explicitly selected capabilities",
-    "  --with <list>  custom capabilities: browser,codex,codegraph or none",
+    "  --with <list>  custom capabilities: browser,codex,codegraph,context-mode or none",
     "  --repair       repair every existing parax-owned host installation",
     "  --quiet        suppress setup progress",
     "  -h, --help     show this help and exit",
@@ -1280,7 +1286,6 @@ interface SetupSelection {
 
 // Default Setup 中需要明确展示的高影响配置
 const DEFAULT_SETUP_CONFIG_ROWS = [
-    ["artifact_scope_default", "setup.status.artifactScope"],
     ["branch_naming_default", "setup.status.branchNaming"],
     ["update_check", "config.label.update_check"],
     ["auto_upgrade", "config.label.auto_upgrade"],
@@ -1302,53 +1307,109 @@ function setupConfigValueLabel(value: string): string {
 
 /**
  * 生成 Default Setup 的配置状态行
- * @returns 路由和高影响配置的状态行
+ * @returns 高影响配置的状态行
  */
 function defaultSetupStatusRows(): Array<{
     label: string;
     value: string;
-    state: "action" | "ready";
+    state: "ready";
 }> {
-    const rows: Array<{label: string; value: string; state: "action" | "ready"}> = [{
-        label: uiText("setup.status.routing"),
-        value: uiText("setup.value.routingGlobal"),
-        state: "action",
-    }];
-    for (const [configKey, labelKey] of DEFAULT_SETUP_CONFIG_ROWS) {
+    return DEFAULT_SETUP_CONFIG_ROWS.map(([configKey, labelKey]) => {
         const value = getConfigValue(configKey);
         if (value === null) {
             throw new Error(`unknown Setup config key: ${configKey}`);
         }
-        rows.push({
+        return {
             label: uiText(labelKey),
             value: setupConfigValueLabel(value),
             state: "ready",
-        });
-    }
-    return rows;
+        };
+    });
 }
 
 /**
- * 将宿主配置缩窄为路由支持的宿主名称
+ * 将宿主配置缩窄为 Context Mode 支持的宿主名称
  * @param host 宿主配置
- * @returns 路由宿主名称
+ * @returns Context Mode 宿主名称
  */
-function setupRoutingHost(host: HostConfig): RoutingHost {
+function setupContextModeHost(host: HostConfig): ContextModeHost {
     if (host.name === "claude" || host.name === "codex") {
         return host.name;
     }
-    throw new Error(`unsupported routing host: ${host.name}`);
+    throw new Error(`unsupported Context Mode host: ${host.name}`);
 }
 
 /**
- * 为宿主启用用户级自动路由
- * @param host 宿主配置
- * @returns 路由文件路径
+ * Context Mode 安装和宿主配置结果
  */
-function installDefaultRouting(host: HostConfig): string {
-    const routingHost = setupRoutingHost(host);
-    const result = installRoutingBlock(routingHost, "global", process.cwd());
-    return result.file;
+interface ContextModeEnableResult {
+    status: string;
+    hostLines: string[];
+    restartLines: string[];
+    failures: string[];
+}
+
+/**
+ * 为每个目标宿主启用 Context Mode
+ * @param tui 安装向导界面
+ * @param targets 选中的宿主
+ * @returns 总状态宿主状态和失败说明
+ */
+async function enableContextMode(
+    tui: SetupTui,
+    targets: readonly HostConfig[],
+): Promise<ContextModeEnableResult> {
+    const hostLines: string[] = [];
+    const restartLines: string[] = [];
+    const failures: string[] = [];
+    for (const host of targets) {
+        try {
+            let alreadyInstalled = false;
+            let version = "";
+            await tui.step(
+                uiText("setup.contextMode.enabling", {host: host.displayName}),
+                uiText("setup.contextMode.enabled", {host: host.displayName}),
+                async () => {
+                    const result = await enableContextModeHost(
+                        setupContextModeHost(host),
+                        process.cwd(),
+                    );
+                    if (!result.ok) {
+                        throw new Error(result.error);
+                    }
+                    alreadyInstalled = result.alreadyInstalled;
+                    version = result.version;
+                },
+            );
+            const value = alreadyInstalled && version
+                ? uiText("setup.status.unchangedVersion", {version})
+                : uiText("setup.status.installedVerified");
+            hostLines.push(uiText("setup.summary.contextModeHost", {
+                host: host.displayName,
+                value,
+            }));
+            if (!alreadyInstalled) {
+                restartLines.push(uiText("setup.summary.contextModeRestart", {
+                    host: host.displayName,
+                }));
+            }
+        } catch (error) {
+            const message = setupErrorMessage(error);
+            failures.push(`Context Mode ${host.displayName}: ${message}`);
+            hostLines.push(uiText("setup.summary.contextModeHost", {
+                host: host.displayName,
+                value: uiText("setup.status.failed"),
+            }));
+        }
+    }
+    return {
+        status: failures.length === 0
+            ? uiText("setup.status.ready")
+            : uiText("setup.status.failed"),
+        hostLines,
+        restartLines,
+        failures,
+    };
 }
 
 // 安装宿主时使用的模式和交互方案
@@ -1398,9 +1459,6 @@ function setupStepCount(
         return targets.length;
     }
     let total = targets.length;
-    if (selection?.profile === "default") {
-        total += targets.length;
-    }
     if (selection.capabilities.browser && !chromium.ok) {
         total++;
     }
@@ -1412,6 +1470,9 @@ function setupStepCount(
     }
     if (selection.capabilities.codegraph) {
         total += targets.length + (codegraph.cliAvailable ? 0 : 1);
+    }
+    if (selection.capabilities.contextMode) {
+        total += targets.length;
     }
     if (selection.configChanges.length > 0) {
         total++;
@@ -1425,7 +1486,7 @@ function setupStepCount(
  * @param tui 安装向导界面
  * @param options 安装模式和计划
  */
-async function installTargets(
+async function installTargetsUnlocked(
     targets: readonly HostConfig[],
     tui: SetupTui,
     options: InstallTargetsOptions = {},
@@ -1435,6 +1496,14 @@ async function installTargets(
 
     const chromium = probeBrowserChromiumDetailed(REPO_ROOT);
     const codegraph = probeCodegraphCliSetup();
+    const contextMode = selection?.capabilities.contextMode
+        ? new Map<string, ContextModeHostStatus>(
+            targets.map((host) => [
+                host.name,
+                probeContextModeHost(setupContextModeHost(host), process.cwd()),
+            ]),
+        )
+        : new Map<string, ContextModeHostStatus>();
     const codexEnvironment = codexRuntimeEnvironment();
     const initialCodex = probeCodexSecondVoice(REPO_ROOT, codexEnvironment);
     let codexState: "ready" | "optional" = "optional";
@@ -1452,6 +1521,23 @@ async function installTargets(
     if (codegraph.cliAvailable) {
         codegraphValue = codegraph.version;
         codegraphState = "ready";
+    }
+    const contextModeHosts = targets.filter((host) => {
+        const status = contextMode.get(host.name);
+        return status?.installed === true && status.enabled;
+    });
+    let contextModeValue = uiText("setup.status.notInstalled");
+    let contextModeState: "ready" | "optional" = "optional";
+    if (contextModeHosts.length === targets.length) {
+        const versions = [...new Set(contextModeHosts
+            .map((host) => contextMode.get(host.name)?.version)
+            .filter((version): version is string => Boolean(version)))];
+        contextModeValue = versions.length > 0
+            ? versions.join(", ")
+            : uiText("setup.status.ready");
+        contextModeState = "ready";
+    } else if (contextModeHosts.length > 0) {
+        contextModeValue = contextModeHosts.map(({displayName}) => displayName).join(", ");
     }
     const defaultStatusRows = selection?.profile === "default"
         ? defaultSetupStatusRows()
@@ -1476,6 +1562,11 @@ async function installTargets(
             label: uiText("setup.status.codegraph"),
             value: codegraphValue,
             state: codegraphState,
+        },
+        {
+            label: uiText("setup.status.contextMode"),
+            value: contextModeValue,
+            state: contextModeState,
         },
         ...defaultStatusRows,
     ]);
@@ -1526,31 +1617,6 @@ async function installTargets(
         }
     }
 
-    const routingFiles: string[] = [];
-    let routingStatus = uiText("setup.status.unchanged");
-    if (selection?.profile === "default") {
-        routingStatus = uiText("setup.value.routingGlobal");
-        for (const host of targets) {
-            if (!hostIntegration.get(host.name)) {
-                continue;
-            }
-            try {
-                await tui.step(
-                    uiText("setup.routing.installing", {host: host.displayName}),
-                    uiText("setup.routing.installed", {host: host.displayName}),
-                    () => {
-                        routingFiles.push(installDefaultRouting(host));
-                    },
-                );
-            } catch (error) {
-                const message = setupErrorMessage(error);
-                failures.push(`${host.displayName} routing: ${message}`);
-                routingStatus = uiText("setup.status.failed");
-                process.stderr.write(`${host.displayName} routing: ${message}\n`);
-            }
-        }
-    }
-
     let chromiumStatus = uiText("setup.status.skipped");
     if (chromium.ok) {
         chromiumStatus = uiText("setup.status.ready");
@@ -1577,6 +1643,23 @@ async function installTargets(
         const result = await enableCodegraph(tui, targets, codegraph);
         codegraphStatus = result.status;
         codegraphHostLines = result.hostLines;
+        for (const failure of result.failures) {
+            failures.push(failure);
+            process.stderr.write(`${failure}\n`);
+        }
+    }
+
+    let contextModeStatus = uiText("setup.status.skipped");
+    if (contextModeHosts.length === targets.length) {
+        contextModeStatus = contextModeValue;
+    }
+    let contextModeHostLines: string[] = [];
+    let contextModeRestartLines: string[] = [];
+    if (selection?.capabilities.contextMode) {
+        const result = await enableContextMode(tui, targets);
+        contextModeStatus = result.status;
+        contextModeHostLines = result.hostLines;
+        contextModeRestartLines = result.restartLines;
         for (const failure of result.failures) {
             failures.push(failure);
             process.stderr.write(`${failure}\n`);
@@ -1645,18 +1728,11 @@ async function installTargets(
         }));
     }
     if (selection?.profile === "default") {
-        summary.push(uiText("setup.summary.setting", {
-            label: uiText("setup.status.routing"),
-            value: routingStatus,
-        }));
-        for (const row of defaultStatusRows.slice(1)) {
+        for (const row of defaultStatusRows) {
             summary.push(uiText("setup.summary.setting", {
                 label: row.label,
                 value: row.value,
             }));
-        }
-        for (const file of routingFiles) {
-            summary.push(uiText("setup.summary.routingFile", {path: file}));
         }
     }
     summary.push(
@@ -1666,6 +1742,9 @@ async function installTargets(
         uiText("setup.summary.chromium", {value: chromiumStatus}),
         uiText("setup.summary.codegraph", {value: codegraphStatus}),
         ...codegraphHostLines,
+        uiText("setup.summary.contextMode", {value: contextModeStatus}),
+        ...contextModeHostLines,
+        ...contextModeRestartLines,
         uiText("setup.summary.config", {value: configStatus}),
         uiText("setup.summary.settings"),
     );
@@ -1694,6 +1773,25 @@ async function installTargets(
 }
 
 /**
+ * 串行安装 ParaX 到选中的宿主并配置运行依赖
+ * @param targets 选中的宿主
+ * @param tui 安装向导界面
+ * @param options 安装模式和计划
+ */
+async function installTargets(
+    targets: readonly HostConfig[],
+    tui: SetupTui,
+    options: InstallTargetsOptions = {},
+): Promise<void> {
+    await withFileLockAsync(
+        SETUP_TRANSACTION_TARGET,
+        "parax setup",
+        () => installTargetsUnlocked(targets, tui, options),
+        SETUP_TRANSACTION_TIMEOUT_MS,
+    );
+}
+
+/**
  * 解析逗号分隔的能力参数
  * @param value 参数原文
  * @returns 去重后的能力名称
@@ -1704,26 +1802,36 @@ function parseSetupCapabilities(value: string): SetupCapability[] {
     }
     const values = value.split(",").filter(Boolean);
     if (values.length === 0 || values.some((item) => !isSetupCapability(item))) {
-        throw new Error("--with expects browser,codex,codegraph or none");
+        throw new Error("--with expects browser,codex,codegraph,context-mode or none");
     }
     return [...new Set(values)] as SetupCapability[];
 }
 
 /**
  * 生成交互能力选择所需的探测状态
- * @returns Browser Codex 和 Codegraph 当前可用性
+ * @param targets 已选择的宿主
+ * @returns Browser Codex Codegraph 和 Context Mode 当前可用性
  */
-function setupCapabilityPromptState(): {
+function setupCapabilityPromptState(targets: readonly HostConfig[]): {
     browserAvailable: boolean;
     browserVersion?: string;
     codexAvailable: boolean;
     codexVersion?: string;
     codegraphAvailable: boolean;
     codegraphVersion?: string;
+    contextModeAvailable: boolean;
+    contextModeVersion?: string;
 } {
     const chromium = probeBrowserChromiumDetailed(REPO_ROOT);
     const codex = probeCodexSecondVoice(REPO_ROOT, codexRuntimeEnvironment());
     const codegraph = probeCodegraphCliSetup();
+    const contextModeStatuses = targets.map((host) =>
+        probeContextModeHost(setupContextModeHost(host), process.cwd()));
+    const contextModeAvailable = contextModeStatuses.some((status) =>
+        status.installed && status.enabled);
+    const contextModeVersions = [...new Set(contextModeStatuses
+        .map(({version}) => version)
+        .filter(Boolean))];
     const codexAvailable = codex.state === "ready" || codex.state === "auth-required";
     return {
         browserAvailable: chromium.ok,
@@ -1732,6 +1840,10 @@ function setupCapabilityPromptState(): {
         codexVersion: codexAvailable ? codex.version : undefined,
         codegraphAvailable: codegraph.cliAvailable,
         codegraphVersion: codegraph.cliAvailable ? codegraph.version : undefined,
+        contextModeAvailable,
+        contextModeVersion: contextModeAvailable
+            ? contextModeVersions.join(", ") || uiText("setup.status.ready")
+            : undefined,
     };
 }
 
@@ -1770,7 +1882,7 @@ async function resolveSetupSelection(
             selected = await promptForSetupCapabilities(
                 hostNames,
                 profile,
-                setupCapabilityPromptState(),
+                setupCapabilityPromptState(targets),
             );
         } else {
             selected = [];
@@ -1800,7 +1912,9 @@ async function resolveSetupSelection(
     }
     const enabled = Object.entries(capabilities)
         .filter(([, value]) => value)
-        .map(([name]) => uiText(`setup.capability.${name}`));
+        .map(([name]) => uiText(
+            `setup.capability.${name === "contextMode" ? "context-mode" : name}`,
+        ));
     let enabledValue = uiText("setup.status.none");
     if (enabled.length > 0) {
         enabledValue = enabled.join(", ");

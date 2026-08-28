@@ -18,6 +18,11 @@ export function genPreambleBash(
     binDir: string,
     hostName = "claude",
 ): string {
+    const host = hostName === "codex" ? "codex" : "claude";
+    const globalFile = host === "codex"
+        ? "${CODEX_HOME:-$HOME/.codex}/AGENTS.md"
+        : "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md";
+    const projectFile = host === "codex" ? "AGENTS.md" : "CLAUDE.md";
     return `## Preamble (run first)
 
 \`\`\`bash
@@ -28,34 +33,20 @@ fi
 SLUG=$(bun ${binDir}parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
-# Project git root: subagents and project-scoped routing must use the repository root.
+# Project git root: subagents must receive this as their cwd.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 echo "REPO_ROOT: $REPO_ROOT"
 
 mkdir -p ~/.parax/projects/"$SLUG"
 
-ROUTING_STATUS=$(bun ${binDir}parax-routing.ts status --host ${hostName} --project "$REPO_ROOT" --slug "$SLUG" 2>/dev/null || echo "missing")
-case "$ROUTING_STATUS" in
-  project|global)
+HAS_ROUTING="no"
+for ROUTING_FILE in "${globalFile}" "${projectFile}"; do
+  if [ -f "$ROUTING_FILE" ] && grep -q "## Skill routing" "$ROUTING_FILE" 2>/dev/null; then
     HAS_ROUTING="yes"
-    ROUTING_SCOPE="$ROUTING_STATUS"
-    ROUTING_DECLINED="false"
-    ;;
-  declined-project|declined-global)
-    HAS_ROUTING="no"
-    ROUTING_SCOPE="none"
-    ROUTING_DECLINED="true"
-    ;;
-  *)
-    ROUTING_STATUS="missing"
-    HAS_ROUTING="no"
-    ROUTING_SCOPE="none"
-    ROUTING_DECLINED="false"
-    ;;
-esac
-echo "ROUTING_STATUS: $ROUTING_STATUS"
+  fi
+done
+ROUTING_DECLINED=$(bun ${binDir}parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
-echo "ROUTING_SCOPE: $ROUTING_SCOPE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _EXPLAIN_LEVEL=$(bun ${binDir}parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi

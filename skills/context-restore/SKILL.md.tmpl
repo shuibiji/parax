@@ -6,17 +6,16 @@ description: |
 allowed-tools:
   - Bash
   - Read
-triggers:
-  - restore context
-  - resume where I left off
-  - where was I
-  - pick up where I left off
-  - context restore
+when_to_use: |
+  Use when the user wants to read and resume from a checkpoint created by context-save,
+  such as “where did I leave off?” or “restore the last saved work context”. Do not execute the remaining work.
 metadata:
   version: "1.0.0"
 ---
 
 <!-- parax-decision:route:direct -->
+
+{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}
 
 # /context-restore — Restore Saved Working Context
 

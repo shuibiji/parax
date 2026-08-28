@@ -14,12 +14,9 @@ allowed-tools:
   - Glob
   - Agent
   - AskUserQuestion
-triggers:
-  - ship it
-  - create a pr
-  - push to main
-  - deploy this
-  - 发布
+when_to_use: |
+  Use when the user explicitly wants verified changes committed, pushed, and prepared
+  as a PR or MR, such as “commit, push, and create a PR”. Do not use to deploy the application.
 metadata:
   version: "1.0.0"
 ---
@@ -100,6 +97,9 @@ Never skip a verification step because a prior `/ship` run already performed it.
 ## Step 1: Pre-flight
 
 1. Run `bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status` before changing any file.
+   - Exit 3 or `base: null` → STOP before switching branches or editing release files. The default
+     branch could not be established. Restore origin access or configure `base_branch`; never infer
+     that the current branch is unprotected.
    - `detached: true` → STOP. Ship requires a named branch.
    - `protected: false` → continue on the existing non-protected branch. Never rename it automatically.
    - `protected: true` → Ship may not commit or push until a non-protected branch exists. Read
@@ -367,9 +367,10 @@ Claiming work is complete without verification is dishonesty, not efficiency.
 ## Step 17: Push
 
 **Hard branch guard:** Re-run `bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status` immediately
-before any push. If it reports `detached: true` or `protected: true`, STOP. Do not reinterpret the
-original `/ship` invocation as permission to push a protected branch. Use the exact current branch
-reported by Git for every command below.
+before any push. If it exits 3 or reports `base: null`, STOP because the protection boundary is
+unknown. If it reports `detached: true` or `protected: true`, STOP. Do not reinterpret the original
+`/ship` invocation as permission to push a protected branch. Use the exact current branch reported
+by Git for every command below.
 
 **Idempotency check:** Check if the branch is already pushed and up to date.
 

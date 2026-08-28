@@ -2,7 +2,7 @@
  * @fileoverview 验证设计 CLI 的运行、看板和设计系统产物合同
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -223,7 +223,7 @@ describe("design CLI v2", () => {
     test("checks and writes DESIGN.md through an exact approved run", () => {
         const fx = fixture();
         const target = join(fx.root, "DESIGN.md");
-        expect(json(fx, ["system", "check"], {DESIGN_SYSTEM_TARGET: target})).toEqual({
+        expect(json(fx, ["system", "check"])).toEqual({
             status: "missing",
             target,
         });
@@ -261,11 +261,20 @@ describe("design CLI v2", () => {
         const staged = join(fx.root, "staged-design.md");
         writeFileSync(staged, design("CLI Project"));
         expect(json(fx, ["system", "write"], {
-            DESIGN_SYSTEM_TARGET: target,
             DESIGN_SYSTEM_STAGED: staged,
             DESIGN_APPROVAL_RUN_DIR: runDir,
         })).toMatchObject({changed: true, approvalRunId: "consultation-system"});
         expect(readFileSync(target, "utf8")).toBe(design("CLI Project"));
-        expect(json(fx, ["system", "check"], {DESIGN_SYSTEM_TARGET: target})).toMatchObject({status: "canonical"});
+        expect(json(fx, ["system", "check"])).toMatchObject({status: "canonical"});
+
+        const bypassTarget = join(fx.root, "bypass", "DESIGN.md");
+        const bypass = run(fx, ["system", "write"], {
+            DESIGN_SYSTEM_TARGET: bypassTarget,
+            DESIGN_SYSTEM_STAGED: staged,
+            DESIGN_APPROVAL_RUN_DIR: runDir,
+        });
+        expect(bypass.exitCode).toBe(1);
+        expect(bypass.stderr).toContain("DESIGN_SYSTEM_TARGET is only supported for system check");
+        expect(existsSync(bypassTarget)).toBe(false);
     });
 });

@@ -227,6 +227,6 @@ ParaX and the user share one configured \`TODOS.md\` collaboration artifact. Loc
 - \`replace --staged <path>\`: validate and atomically install a separately approved staged reorganization.
 - \`stats\`: report open, completed, and open-priority counts.
 
-The default path is the configured collaboration artifact: local scope stays under the ParaX state root and shared scope stays in the current Git repository. Explicit \`--target\` and staged replacement paths remain repository-contained. Automatic writes refuse disorganized and invalid files. Ship is the only workflow that completes items or replaces a disorganized backlog.
+The default path is the configured collaboration artifact: local scope stays under the ParaX state root and shared scope stays in the current Git repository. The optional \`--target\` override is diagnostic and valid only for \`check\`; every mutation resolves the configured path again. Staged replacement paths remain repository-contained. Automatic writes refuse disorganized and invalid files. Ship is the only workflow that completes items or replaces a disorganized backlog.
 `;
 }

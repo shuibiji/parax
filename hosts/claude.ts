@@ -18,7 +18,7 @@ const claude: HostConfig = {
 
     frontmatter: {
         mode: "denylist",
-        stripFields: [],
+        stripFields: ["preamble-tier"],
         descriptionLimit: null,
     },
 

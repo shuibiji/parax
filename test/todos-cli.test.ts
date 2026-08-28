@@ -27,9 +27,8 @@ function fixture(): {repo: string; home: string; target: string} {
     Bun.spawnSync(["mkdir", "-p", repo, home]);
     const initialized = Bun.spawnSync(["git", "init", "-q", repo], {stderr: "pipe"});
     expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
-    const target = join(home,".parax","projects","repo","TODOS.md");
-    mkdirSync(join(home,".parax","projects","repo"),{recursive: true});
-    return {repo,home,target};
+    const target = join(repo, "TODOS.md");
+    return {repo, home, target};
 }
 
 /**
@@ -80,8 +79,11 @@ afterEach(() => {
 describe("TODOS CLI", () => {
     test("parses only the six documented commands and their path flags", () => {
         expect(parseTodosArgv(["check"])).toEqual({ok: true, value: {command: "check", target: undefined, staged: undefined}});
-        expect(parseTodosArgv(["replace", "--staged", "staged.md", "--target", "TODOS.md"]))
-            .toEqual({ok: true, value: {command: "replace", staged: "staged.md", target: "TODOS.md"}});
+        expect(parseTodosArgv(["check", "--target", "TODOS.md"]))
+            .toEqual({ok: true, value: {command: "check", target: "TODOS.md", staged: undefined}});
+        expect(parseTodosArgv(["replace", "--staged", "staged.md"]))
+            .toEqual({ok: true, value: {command: "replace", target: undefined, staged: "staged.md"}});
+        expect(parseTodosArgv(["add", "--target", "TODOS.md"])).toMatchObject({ok: false});
         expect(parseTodosArgv(["unknown"])).toMatchObject({ok: false});
         expect(parseTodosArgv(["add", "extra"])).toMatchObject({ok: false});
         expect(parseTodosArgv(["replace"])).toMatchObject({ok: false});
@@ -113,6 +115,38 @@ describe("TODOS CLI", () => {
         expect(completed.status, completed.stderr).toBe(0);
         expect(readFileSync(fx.target, "utf8")).toContain("**Completed:** v2.4.1 (2026-08-25)");
         expect(JSON.parse(run(fx, ["stats"]).stdout)).toMatchObject({open: 0, completed: 1});
+    });
+
+    test("serializes TODO read-modify-write operations", async () => {
+        const fx = fixture();
+        const lockPath = `${fx.target}.lock`;
+        mkdirSync(lockPath);
+        writeFileSync(join(lockPath, "owner.json"), `${JSON.stringify({
+            pid: process.pid,
+            token: "todos-cli-test",
+            createdAt: Date.now(),
+        })}\n`);
+        const child = Bun.spawn([process.execPath, CLI, "add"], {
+            cwd: fx.repo,
+            env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax")},
+            stdin: "pipe",
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        child.stdin.write(JSON.stringify(item()));
+        child.stdin.end();
+        const error = new Response(child.stderr).text();
+        try {
+            const state = await Promise.race([
+                child.exited.then(() => "exited" as const),
+                Bun.sleep(100).then(() => "waiting" as const),
+            ]);
+            expect(state).toBe("waiting");
+        } finally {
+            rmSync(lockPath, {recursive: true, force: true});
+        }
+        expect(await child.exited, await error).toBe(0);
+        expect(readFileSync(fx.target, "utf8")).toContain("Preserve the recovery marker");
     });
 
     test("rejects malformed JSON and unknown fields before writing", () => {
@@ -158,7 +192,7 @@ describe("TODOS CLI", () => {
         expect(readFileSync(fx.target, "utf8")).toBe(readFileSync(staged, "utf8"));
     });
 
-    test("distinguishes a canonical-looking invalid file from a legacy layout", () => {
+    test("distinguishes an invalid canonical file from a disorganized layout", () => {
         const fx = fixture();
         writeFileSync(fx.target, "# TODOS\n\n## Review\n\n### Missing marker\n\n## Completed\n");
         const checked = run(fx, ["check"]);

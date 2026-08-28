@@ -68,7 +68,7 @@ describe("Claude recovery lifecycle ownership", () => {
     test("the public CLI exposes status and cancellation without changing Skill invocation", () => {
         const cli = source("bin/parax.ts");
         expect(cli).toContain('recovery: join(ROOT, "bin", "parax-claude-recovery.ts")');
-        expect(cli).toContain("parax <setup|config|routing|artifacts|branch|doctor|upgrade|uninstall|recovery>");
+        expect(cli).toContain("parax <setup|config|branch|doctor|upgrade|uninstall|recovery>");
         expect(cli).toContain("recovery status");
         expect(cli).toContain("recovery cancel <session-id>");
     });

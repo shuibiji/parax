@@ -181,6 +181,22 @@ describe("shared file transaction", () => {
     expect(existsSync(lockDir)).toBe(false);
   });
 
+  test("allows a same-process nested transaction to reuse the outer lock", () => {
+    const target = join(sandbox, "nested-lock.json");
+    const lockDir = `${target}.lock`;
+    const result = withFileLock(target, "outer transaction", () => {
+      expect(existsSync(lockDir)).toBe(true);
+      const inner = withFileLock(target, "inner transaction", () => {
+        expect(existsSync(lockDir)).toBe(true);
+        return "inner";
+      });
+      expect(existsSync(lockDir)).toBe(true);
+      return inner;
+    });
+    expect(result).toBe("inner");
+    expect(existsSync(lockDir)).toBe(false);
+  });
+
   test("release does not delete a lock whose owner token changed", () => {
     const target = join(sandbox, "changed-owner.json");
     const lockDir = `${target}.lock`;

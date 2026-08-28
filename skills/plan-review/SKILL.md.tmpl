@@ -6,17 +6,18 @@ description: |
 allowed-tools:
   - Bash
   - Read
+  - Glob
+  - Grep
   - Write
   - Edit
   - AskUserQuestion
   - Agent
-triggers:
-  - review the approach
-  - plan review
-  - 方案评审
+when_to_use: |
+  Use when the user wants one existing Plan reviewed for direction, premises, scope,
+  alternatives, or completeness, such as “review this Plan's direction”. Use autoplan for the complete chain.
 preamble-tier: 2
 metadata:
-  version: "4.0.0"
+  version: "1.0.0"
 ---
 
 <!-- parax-decision:route:direct -->

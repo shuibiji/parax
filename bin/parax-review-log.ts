@@ -7,7 +7,7 @@ import {existsSync,readFileSync,readdirSync} from "node:fs";
 import {basename,join,resolve} from "node:path";
 
 import {appendJsonl,readJsonl} from "../lib/jsonl-store.ts";
-import {collaborationPaths,resolveArtifactScope} from "../lib/project-settings.ts";
+import {collaborationPaths} from "../lib/project-settings.ts";
 import {deriveSlug,sanitizeBranch} from "./parax-slug.ts";
 
 /**
@@ -43,9 +43,7 @@ function repositoryRoot(): string {
  * @returns 评审记录目录
  */
 function reviewDir(slug: string): string {
-    const root = repositoryRoot();
-    const scope = resolveArtifactScope(root,slug);
-    return collaborationPaths(root,slug,scope).reviewDir;
+    return collaborationPaths(repositoryRoot(), slug).reviewDir;
 }
 
 /**

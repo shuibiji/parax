@@ -1,19 +1,38 @@
 ---
 name: unfreeze
 description: |
-  Removes the directory boundary created by freeze and takes effect immediately.
-  It is safe to run when no freeze is active. Claude Code only.
+  Use to remove the file-edit boundary created by freeze. Changes take effect immediately,
+  and no active freeze is a safe no-op. Claude Code only.
 allowed-tools:
   - Bash
   - Read
-triggers:
-  - unfreeze / unlock dir
-  - 解冻 / 取消冻结
+when_to_use: |
+  Use when the user wants to remove the file-edit boundary created by freeze, such as
+  “remove the directory freeze” or “allow edits everywhere again”. It is safe when no freeze is active.
 metadata:
   version: "1.0.0"
 ---
 <!-- AUTO-GENERATED from unfreeze/SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: PARAX_HOST=claude bun run build -->
+
+## Make AI Speak Like a Human
+
+AI knows a lot, but it is still a dumbass when it speaks. This rule governs every AI output. No
+task, language, format, or channel is exempt.
+
+Understand what the user actually means before choosing words. Then respond in clear, direct,
+natural language with a tone that fits the user, audience, purpose, and situation. Do not sound
+stiff, roundabout, ceremonial, promotional, or artificially casual.
+
+Preserve meaning instead of copying wording. Never translate sentence by sentence or carry the
+source language's structure into the target language. Rewrite the thought as a fluent speaker would
+naturally express it.
+
+Do not talk nonsense. Do not invent facts, change the user's position, add unsupported implications,
+or make the tone stronger or weaker without reason. Preserve factual claims and technical terms.
+
+Before returning an answer, read it once more. If it still sounds unnatural or AI-written, or if the
+wording changed the meaning, rewrite the complete thought instead of patching individual words.
 
 Remove the edit restriction set by `/freeze`, allowing Write/Edit to all directories
 again. Idempotent — no active freeze = no-op.

@@ -2,7 +2,7 @@
  * @fileoverview 验证项目计划定位选择命令和生成消费接线
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
@@ -213,13 +213,9 @@ describe("locator CLI", () => {
         expect(parsed.selection.selected).toEndWith("u-b-plan-20260820-100000.md");
     });
 
-    test("--print-dir follows local and shared artifact scope", () => {
+    test("--print-dir uses the slug state directory", () => {
         const stateRoot = join(repo, "state");
-        /**
-         * 读取当前范围对应的计划目录
-         * @returns 命令执行结果
-         */
-        const command = () => Bun.spawnSync([
+        const result = Bun.spawnSync([
             "bun",
             join(ROOT, "bin", "parax-plan-locate.ts"),
             "--slug",
@@ -235,20 +231,10 @@ describe("locator CLI", () => {
             stdout: "pipe",
             stderr: "pipe",
         });
-        const local = command();
-        expect(local.exitCode, new TextDecoder().decode(local.stderr)).toBe(0);
-        expect(new TextDecoder().decode(local.stdout).trim())
-            .toBe(join(stateRoot, "projects", "owner-repo"));
 
-        mkdirSync(join(repo, ".parax"), {recursive: true});
-        writeFileSync(
-            join(repo, ".parax", "config.json"),
-            '{"version":1,"artifact_scope":"shared"}\n',
-        );
-        const shared = command();
-        expect(shared.exitCode, new TextDecoder().decode(shared.stderr)).toBe(0);
-        expect(new TextDecoder().decode(shared.stdout).trim())
-            .toBe(join(repo, ".parax", "plans"));
+        expect(result.exitCode, new TextDecoder().decode(result.stderr)).toBe(0);
+        expect(new TextDecoder().decode(result.stdout).trim())
+            .toBe(join(stateRoot, "projects", "owner-repo"));
     });
 
     test("blocks a current branch whose normalized key collides", () => {

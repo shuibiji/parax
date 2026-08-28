@@ -1,18 +1,17 @@
 ---
 name: design-shotgun
 description: |
-  Generates materially different visual directions for one input, compares them, and
-  records the approved choice. Runs standalone and never edits application code.
+  Use to generate and compare materially different visual directions for one input,
+  then record the approved choice. It runs standalone and never edits application code.
 allowed-tools:
   - Bash
   - Read
   - Write
   - Edit
   - AskUserQuestion
-triggers:
-  - show several design directions
-  - try broader visual options
-  - design shotgun
+when_to_use: |
+  Use when the user wants materially different visual directions compared for one
+  input, such as “give me several distinct visual directions”. Do not use to build the selected direction.
 preamble-tier: 2
 metadata:
   version: "1.0.0"

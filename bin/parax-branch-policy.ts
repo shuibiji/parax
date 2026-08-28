@@ -138,14 +138,31 @@ function parseArgs(argv: readonly string[]): BranchArgs {
 }
 
 /**
- * 从本地引用确定默认分支
+ * 查询真实远端的默认分支
+ * @param root 仓库根目录
+ * @returns 默认分支或空字符串
+ */
+function remoteDefaultBranch(root: string): string {
+    const result = gitResult(["ls-remote", "--symref", "origin", "HEAD"], root);
+    if (result.exitCode !== 0) {
+        return "";
+    }
+    return result.stdout.match(/^ref:\s+refs\/heads\/(\S+)\s+HEAD$/m)?.[1] ?? "";
+}
+
+/**
+ * 从配置、真实远端和本地引用确定默认分支
  * @param root 仓库根目录
  * @param configured 明确配置的分支
- * @returns 默认分支
+ * @returns 默认分支或未知状态
  */
-function detectBase(root: string, configured?: string): string {
+function detectBase(root: string, configured?: string): string | null {
     if (configured) {
         return configured;
+    }
+    const remote = remoteDefaultBranch(root);
+    if (remote) {
+        return remote;
     }
     const symbolic = git(["symbolic-ref", "refs/remotes/origin/HEAD"], root);
     if (symbolic) {
@@ -159,7 +176,7 @@ function detectBase(root: string, configured?: string): string {
             return candidate;
         }
     }
-    return "main";
+    return null;
 }
 
 /**
@@ -218,23 +235,24 @@ function branchExistence(
  * @returns 进程退出码
  */
 function dispatch(args: BranchArgs): number {
-    const settings = resolveBranchSettings(args.projectRoot, args.slug);
+    const settings = resolveBranchSettings(args.slug);
     if (args.action === "status") {
         const current = git(["branch", "--show-current"], args.projectRoot);
         const base = detectBase(args.projectRoot, settings.baseBranch);
+        const protection = current === ""
+            ? false
+            : base === null
+                ? null
+                : isProtectedBranch(current, base, settings.protectedBranches);
         process.stdout.write(`${JSON.stringify({
             current: current || null,
             detached: current === "",
             base,
-            protected: current !== "" && isProtectedBranch(
-                current,
-                base,
-                settings.protectedBranches,
-            ),
+            protected: protection,
             protectedPatterns: settings.protectedBranches,
             naming: settings.naming,
         })}\n`);
-        return 0;
+        return base === null ? 3 : 0;
     }
     if (args.action === "suggest") {
         if (settings.naming.mode === "ask") {

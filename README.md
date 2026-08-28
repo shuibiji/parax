@@ -229,8 +229,6 @@ Default Setup shows the high-impact choices before and after installation. These
 
 | Setting | Default |
 |---|---|
-| Automatic routing | On in user-level instruction files |
-| Collaboration artifacts | Local to this machine |
 | Branch creation | Ask for the complete name each time |
 | Automatic update checks | On |
 | Automatic upgrades | Off |
@@ -252,31 +250,21 @@ Claude Code receives the local `parax@skills-dir` plugin and keeps the `/parax:*
 
 For Codex, Setup merges the Careful and Freeze safety entries into `$CODEX_HOME/hooks.json` without replacing unrelated Hooks. Re-running Setup updates one ParaX-owned set instead of appending duplicates; Uninstall removes only that set. Codex requires review and trust for new or changed non-managed Hooks, so open `/hooks` after Setup and trust the ParaX definitions before relying on the safety Skills.
 
-### Routing scope
+### Skill routing
 
-Default Setup enables automatic routing in the selected hosts' user-level instruction files: `~/.claude/CLAUDE.md` for Claude Code and `$CODEX_HOME/AGENTS.md` for Codex. It does not write a project `CLAUDE.md` or `AGENTS.md`, and it does not create project routing-decline state. Re-running Setup updates the single managed global block instead of duplicating it.
+When a generated Skill starts, its preamble checks the selected host's global instruction file first, then the project instruction file:
 
-Use the routing command when a repository should carry its own rules or when you want to manage either scope explicitly:
+| Host | Global file | Project file |
+|---|---|---|
+| Claude Code | `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md` | `<repo>/CLAUDE.md` |
+| Codex | `${CODEX_HOME:-$HOME/.codex}/AGENTS.md` | `<repo>/AGENTS.md` |
 
-| Scope | Claude Code | Codex | Use it when |
-|---|---|---|---|
-| Project | `<repo>/CLAUDE.md` | `<repo>/AGENTS.md` | The rules should travel with this repository |
-| Global | `~/.claude/CLAUDE.md` | `$CODEX_HOME/AGENTS.md` | You want the rules in every project on that host; Default Setup uses this scope |
+If either file already contains `## Skill routing`, ParaX does not offer to add the rules again. If neither file contains routing and routing has not been declined, the Skill offers to append the routing rules to the global file or keep manual Skill invocation. Setup does not write either instruction file.
 
-Project instructions are more specific than global instructions. Explicit routing choices and declines are tracked separately for each host and project.
-
-```bash
-parax routing status --host claude
-parax routing install --host claude --scope project
-parax routing install --host claude --scope global
-```
-
-Use `--host codex` for Codex. Declining project scope suppresses the prompt only in that project; a global decline suppresses it everywhere on that host:
+Declining the offer records one user-level preference. Re-enable the offer at any time with:
 
 ```bash
-parax routing decline --host claude --scope project
-parax routing reset --host claude --scope project
-parax routing decline --host claude --scope global
+parax config set routing_declined false
 ```
 
 ### Claude API recovery

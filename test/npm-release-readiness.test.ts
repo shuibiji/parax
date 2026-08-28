@@ -93,8 +93,10 @@ describe("npm 1.0.0 release readiness", () => {
         };
         expect(pkg.version).toBe(RELEASE_VERSION);
         expect(readFileSync(join(ROOT, "VERSION"), "utf8").trim()).toBe(RELEASE_VERSION);
-        expect(readFileSync(join(ROOT, "CHANGELOG.md"), "utf8"))
-            .toContain(`## [${RELEASE_VERSION}] - 2026-08-26`);
+        const changelog = readFileSync(join(ROOT, "CHANGELOG.md"), "utf8");
+        expect(changelog).toContain(`## [${RELEASE_VERSION}] - Unreleased`);
+        expect(changelog).not.toMatch(new RegExp(`## \\[${RELEASE_VERSION.replaceAll(".", "\\.")}\\] - \\d{4}-\\d{2}-\\d{2}`));
+        expect(changelog).not.toContain("First public npm release");
     });
 
     test("the manifest is public-ready without an automatic publish command", () => {
@@ -123,6 +125,8 @@ describe("npm 1.0.0 release readiness", () => {
         ]));
         expect(Object.keys(pkg.scripts ?? {})).not.toContain("postinstall");
         expect(Object.values(pkg.scripts ?? {}).join("\n")).not.toMatch(/npm\s+publish/);
+        expect(pkg.scripts?.test).toContain("bun test test/*.test.ts");
+        expect(pkg.scripts?.test).not.toMatch(/bun test test\/\s/);
     });
 
     test("a real tarball contains every release-critical runtime file and no repository state", () => {
@@ -131,6 +135,8 @@ describe("npm 1.0.0 release readiness", () => {
             "package/package.json",
             "package/README.md",
             "package/CHANGELOG.md",
+            "package/PARAX.md",
+            "package/PARAX.zh-CN.md",
             "package/VERSION",
             "package/setup",
             "package/setup.ps1",

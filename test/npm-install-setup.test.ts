@@ -319,6 +319,7 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
             "bin/parax-browser.ts",
             "bin/parax-claude-recovery.ts",
             "bin/parax-qa-run.ts",
+            "bin/parax-routing-write.ts",
             "hosts/claude/hooks/recovery-hook",
             "hosts/claude/hooks/recovery-hook.ts",
             "lib/browser-commands.ts",
@@ -333,8 +334,18 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
             "lib/claude-recovery.ts",
             "lib/qa-artifact.ts",
             "lib/qa-execution.ts",
+            "lib/routing-rules.ts",
+            "lib/routing-write.ts",
         ]) {
             expect(packedFiles).toContain(path);
+        }
+        for (const obsolete of [
+            "bin/parax-artifacts.ts",
+            "bin/parax-routing.ts",
+            "lib/artifact-migration.ts",
+            "lib/skill-routing.ts",
+        ]) {
+            expect(packedFiles).not.toContain(obsolete);
         }
         expect(packedFiles.some((path) => path.startsWith(".claude-plugin/"))).toBe(false);
         expect(existsSync(join(installedPackage, ".claude-plugin"))).toBe(false);
@@ -354,6 +365,7 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
         expect(readFileSync(join(runtimeRoot, "assets", "pretext", "LICENSE")))
             .toEqual(readFileSync(join(ROOT, "assets", "pretext", "LICENSE")));
         expect(existsSync(join(runtimeRoot, ".parax-owned.json"))).toBe(true);
+        expect(existsSync(join(runtimeRoot, "bin", "parax-routing-write.ts"))).toBe(true);
         for (const dependency of ["@clack/prompts", "playwright", "playwright-core"]) {
             const target = join(runtimeRoot, "node_modules", dependency);
             expect(existsSync(join(target, "package.json")), `${dependency} was not copied into the durable runtime`).toBe(true);
@@ -376,19 +388,12 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
         expect(rerunResult.stdout).not.toContain("routing_declined");
     });
 
-    test("Default Setup enables user-level Claude routing without project writes", () => {
-        const globalInstructions = join(configDir, "CLAUDE.md");
-        expect(existsSync(globalInstructions)).toBe(true);
-        const routing = readFileSync(globalInstructions, "utf8");
-        expect(routing).toContain("invoke /parax:plan");
-        expect(routing).not.toContain("$parax-plan");
-        expect(routing.split("<!-- parax:routing:start -->")).toHaveLength(2);
+    test("Setup leaves routing onboarding to the Skill preamble", () => {
+        expect(existsSync(join(configDir, "CLAUDE.md"))).toBe(false);
         expect(existsSync(join(sandbox, "install-cwd", "CLAUDE.md"))).toBe(false);
         expect(existsSync(join(sandbox, "install-cwd", "AGENTS.md"))).toBe(false);
-        expect(setupResult.stdout).toContain("Automatic routing: On (user-level instructions)");
-        expect(setupResult.stdout).toContain(
-            "Collaboration artifacts (TODOS.md, CLAUDE.md, design files): This machine only",
-        );
+        expect(setupResult.stdout).not.toContain("Automatic routing");
+        expect(setupResult.stdout).not.toContain("Collaboration artifacts");
         expect(setupResult.stdout).toContain("Branch creation: Ask each time");
         expect(setupResult.stdout).toContain("Automatic update checks: On");
         expect(setupResult.stdout).toContain("Automatic upgrades: Off");

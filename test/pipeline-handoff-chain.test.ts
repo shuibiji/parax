@@ -34,7 +34,11 @@ let projectDir = "";
 function run(argv: string[], stdin?: string) {
     const result = Bun.spawnSync(argv, {
         cwd: repo,
-        env: {...process.env, HOME: home},
+        env: {
+            ...process.env,
+            HOME: home,
+            PARAX_STATE_ROOT: join(home, ".parax"),
+        },
         stdin: stdin === undefined ? undefined : new TextEncoder().encode(stdin),
         stdout: "pipe",
         stderr: "pipe",

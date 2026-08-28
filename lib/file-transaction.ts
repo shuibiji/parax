@@ -4,6 +4,7 @@
 
 import {randomUUID} from "node:crypto";
 import {
+    chmodSync,
     mkdirSync,
     readFileSync,
     renameSync,
@@ -18,6 +19,9 @@ const LOCK_RETRY_MS = 25;
 
 // 目录锁的等待上限
 const LOCK_TIMEOUT_MS = 5_000;
+
+// 当前进程已持有的同步事务锁
+const ACTIVE_LOCKS = new Set<string>();
 
 // 无有效所有者锁的回收宽限时间
 const LOCK_OWNER_GRACE_MS = 1_000;
@@ -106,6 +110,44 @@ function reclaimStaleLock(lockDir: string): void {
 }
 
 /**
+ * 尝试创建并登记目录锁
+ * @param lockDir 锁目录
+ * @param token 本次获取使用的所有者令牌
+ * @returns 是否成功获取锁
+ */
+function tryAcquireFileLock(lockDir: string, token: string): boolean {
+    try {
+        mkdirSync(lockDir);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+            throw error;
+        }
+        reclaimStaleLock(lockDir);
+        return false;
+    }
+
+    const owner: LockOwner = {pid: process.pid, token, createdAt: Date.now()};
+    try {
+        writeFileSync(join(lockDir, "owner.json"), `${JSON.stringify(owner)}\n`, "utf8");
+        return true;
+    } catch (error) {
+        rmSync(lockDir, {recursive: true, force: true});
+        throw error;
+    }
+}
+
+/**
+ * 仅在所有者未变化时释放目录锁
+ * @param lockDir 锁目录
+ * @param token 当前持有者令牌
+ */
+function releaseFileLock(lockDir: string, token: string): void {
+    if (readLockOwner(lockDir)?.token === token) {
+        rmSync(lockDir, {recursive: true, force: true});
+    }
+}
+
+/**
  * 使用目录锁串行执行文件读改写事务
  * @param target 事务目标文件
  * @param label 超时错误标签
@@ -114,39 +156,59 @@ function reclaimStaleLock(lockDir: string): void {
  */
 export function withFileLock<T>(target: string, label: string, action: () => T): T {
     const lockDir = `${target}.lock`;
+    if (ACTIVE_LOCKS.has(lockDir)) {
+        return action();
+    }
     const token = `${process.pid}-${randomUUID()}`;
     const deadline = Date.now() + LOCK_TIMEOUT_MS;
     mkdirSync(dirname(target), {recursive: true});
 
-    while (true) {
-        try {
-            mkdirSync(lockDir);
-            const owner: LockOwner = {pid: process.pid, token, createdAt: Date.now()};
-            try {
-                writeFileSync(join(lockDir, "owner.json"), `${JSON.stringify(owner)}\n`, "utf8");
-            } catch (error) {
-                rmSync(lockDir, {recursive: true, force: true});
-                throw error;
-            }
-            break;
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-                throw error;
-            }
-            reclaimStaleLock(lockDir);
-            if (Date.now() >= deadline) {
-                throw new Error(`${label}: timed out waiting for lock ${lockDir}`);
-            }
-            Bun.sleepSync(LOCK_RETRY_MS);
+    while (!tryAcquireFileLock(lockDir, token)) {
+        if (Date.now() >= deadline) {
+            throw new Error(`${label}: timed out waiting for lock ${lockDir}`);
         }
+        Bun.sleepSync(LOCK_RETRY_MS);
     }
 
+    ACTIVE_LOCKS.add(lockDir);
     try {
         return action();
     } finally {
-        if (readLockOwner(lockDir)?.token === token) {
-            rmSync(lockDir, {recursive: true, force: true});
+        ACTIVE_LOCKS.delete(lockDir);
+        releaseFileLock(lockDir, token);
+    }
+}
+
+/**
+ * 使用目录锁串行执行异步文件事务
+ * @param target 事务目标文件
+ * @param label 超时错误标签
+ * @param action 锁内执行的异步操作
+ * @param timeoutMs 等待锁的最长毫秒数
+ * @returns 操作完成后的返回值
+ */
+export async function withFileLockAsync<T>(
+    target: string,
+    label: string,
+    action: () => Promise<T>,
+    timeoutMs = LOCK_TIMEOUT_MS,
+): Promise<T> {
+    const lockDir = `${target}.lock`;
+    const token = `${process.pid}-${randomUUID()}`;
+    const deadline = Date.now() + timeoutMs;
+    mkdirSync(dirname(target), {recursive: true});
+
+    while (!tryAcquireFileLock(lockDir, token)) {
+        if (Date.now() >= deadline) {
+            throw new Error(`${label}: timed out waiting for lock ${lockDir}`);
         }
+        await Bun.sleep(LOCK_RETRY_MS);
+    }
+
+    try {
+        return await action();
+    } finally {
+        releaseFileLock(lockDir, token);
     }
 }
 
@@ -154,12 +216,16 @@ export function withFileLock<T>(target: string, label: string, action: () => T):
  * 使用唯一临时路径原子替换目标文件
  * @param target 目标文件路径
  * @param content 文件内容
+ * @param mode 需要保留的文件权限
  */
-export function writeFileAtomic(target: string, content: string): void {
+export function writeFileAtomic(target: string, content: string, mode?: number): void {
     const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
     try {
         mkdirSync(dirname(target), {recursive: true});
         writeFileSync(temp, content, "utf8");
+        if (mode !== undefined) {
+            chmodSync(temp, mode);
+        }
         renameSync(temp, target);
     } catch (error) {
         rmSync(temp, {force: true});

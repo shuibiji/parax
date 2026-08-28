@@ -7,7 +7,7 @@ import {join} from "node:path";
 /**
  * 读取生成 Plan Skill 中的路由章节
  * @param runtimeRoot ParaX 运行时根目录
- * @returns 带边界标记的路由正文
+ * @returns 路由正文
  */
 export function readGeneratedRoutingSection(runtimeRoot: string): string {
     const artifact = readFileSync(
@@ -15,7 +15,7 @@ export function readGeneratedRoutingSection(runtimeRoot: string): string {
         "utf8",
     );
     const fence = artifact.match(
-        /```markdown\n(<!-- parax:routing:start -->\n## Skill routing[\s\S]*?<!-- parax:routing:end -->)\n```/,
+        /```markdown\n(## Skill routing[\s\S]*?)\n```/,
     );
     if (!fence?.[1]) {
         throw new Error(

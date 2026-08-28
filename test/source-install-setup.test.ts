@@ -71,7 +71,7 @@ function realGit(...args: string[]): string {
 }
 
 beforeAll(() => {
-    sandbox = mkdtempSync(join(tmpdir(), "parax-source-install-"));
+    sandbox = mkdtempSync(join(tmpdir(), "p-src-"));
     source = join(sandbox, "source");
     env = lifecycleEnvironment(sandbox, {
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
@@ -87,6 +87,14 @@ beforeAll(() => {
         return;
     }
     for (const relative of [
+        "bin/parax-artifacts.ts",
+        "bin/parax-routing.ts",
+        "lib/artifact-migration.ts",
+        "lib/skill-routing.ts",
+    ]) {
+        rmSync(join(source, relative), {force: true});
+    }
+    for (const relative of [
         "PARAX.md",
         "setup",
         "setup.ps1",
@@ -94,11 +102,10 @@ beforeAll(() => {
         "bin/parax.ts",
         "bin/parax-config.ts",
         "bin/parax-claude-recovery.ts",
-        "bin/parax-artifacts.ts",
         "bin/parax-branch-policy.ts",
         "bin/parax-codex-safety.ts",
         "bin/parax-doctor.ts",
-        "bin/parax-routing.ts",
+        "bin/parax-routing-write.ts",
         "hooks/hooks.json",
         "hosts/claude/hooks/careful-hook.ts",
         "hosts/claude/hooks/freeze-hook.ts",
@@ -109,10 +116,11 @@ beforeAll(() => {
         "hosts/claude.ts",
         "hosts/codex.ts",
         "lib/browser-setup.ts",
-        "lib/artifact-migration.ts",
         "lib/branch-policy.ts",
         "lib/careful-policy.ts",
         "lib/codegraph-setup.ts",
+        "lib/context-mode-setup.ts",
+        "lib/file-transaction.ts",
         "lib/claude-recovery.ts",
         "lib/codex-hooks.ts",
         "lib/codex-plugin.ts",
@@ -121,7 +129,8 @@ beforeAll(() => {
         "lib/interactive-prompts.ts",
         "lib/project-settings.ts",
         "lib/runtime-ownership.ts",
-        "lib/skill-routing.ts",
+        "lib/routing-rules.ts",
+        "lib/routing-write.ts",
         "lib/setup-command.ts",
         "lib/setup-plan.ts",
         "lib/setup-tui.ts",
@@ -130,10 +139,15 @@ beforeAll(() => {
         "scripts/host-config.ts",
         "scripts/host-docs.ts",
         "scripts/resolvers/gen-preamble.ts",
+        "scripts/resolvers/index.ts",
+        "scripts/resolvers/preamble/gen-ai-is-a-dumbass.ts",
+        "scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.ts",
         "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "scripts/resolvers/preamble/gen-routing-injection.ts",
+        "scripts/resolvers/preamble/gen-tool-selection.ts",
         "skills/careful/SKILL.md",
         "skills/careful/SKILL.md.tmpl",
+        "skills/unfreeze/SKILL.md.tmpl",
         "locales/en.json",
         "locales/zh-CN.json",
     ]) {
@@ -150,7 +164,7 @@ beforeAll(() => {
     if (setupResult.exitCode === 0) {
         const configPath = join(env.HOME,".parax","config.json");
         mkdirSync(dirname(configPath),{recursive: true});
-        writeFileSync(configPath,'{"artifact_scope_default":"local","branch_naming_default":"ask"}\n',"utf8");
+        writeFileSync(configPath,'{"branch_naming_default":"ask","routing_declined":"true"}\n',"utf8");
         rerunResult = run([join(source, "setup"), "--host", "both", "--default", "--quiet"], source);
         configAfterRerun = readFileSync(configPath,"utf8");
     }
@@ -181,6 +195,27 @@ describe("Git source installation", () => {
             ".parax",
             "runtime",
             "bin",
+            "parax-routing-write.ts",
+        ))).toBe(true);
+        expect(existsSync(join(
+            env.HOME,
+            ".parax",
+            "runtime",
+            "bin",
+            "parax-artifacts.ts",
+        ))).toBe(false);
+        expect(existsSync(join(
+            env.HOME,
+            ".parax",
+            "runtime",
+            "bin",
+            "parax-routing.ts",
+        ))).toBe(false);
+        expect(existsSync(join(
+            env.HOME,
+            ".parax",
+            "runtime",
+            "bin",
             "parax-claude-recovery.ts",
         ))).toBe(true);
         expect(existsSync(join(
@@ -194,6 +229,13 @@ describe("Git source installation", () => {
         ))).toBe(true);
         expect(existsSync(join(env.HOME, ".parax", "runtime", "PARAX.md"))).toBe(true);
         expect(existsSync(join(env.HOME, ".codex", "parax", "bin", "parax.ts"))).toBe(true);
+        expect(existsSync(join(
+            env.HOME,
+            ".codex",
+            "parax",
+            "bin",
+            "parax-routing-write.ts",
+        ))).toBe(true);
         expect(existsSync(join(env.HOME, ".codex", "parax", "PARAX.md"))).toBe(true);
         expect(existsSync(
             join(env.CLAUDE_CONFIG_DIR, "skills", "parax", "skills", "plan", "SKILL.md"),
@@ -225,7 +267,7 @@ describe("Git source installation", () => {
     });
 
     test("normal rerun preserves explicit user configuration",() => {
-        expect(configAfterRerun).toBe('{"artifact_scope_default":"local","branch_naming_default":"ask"}\n');
+        expect(configAfterRerun).toBe('{"branch_naming_default":"ask","routing_declined":"true"}\n');
     });
 
     test("ownership records the verified Git source instead of guessing from the runtime path", () => {

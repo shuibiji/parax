@@ -24,8 +24,11 @@ export function genDesignSystemPolicy(rawMode?: string): string {
     const mode: DesignSystemPolicyMode = rawMode;
     let writePolicy: string;
     if (mode === "consultation") {
-        writePolicy = `Outside Plan mode, stage the complete canonical system and write it only after the user approves
-the exact consultation run. The production CLI resolves local or shared storage from the project settings:
+        writePolicy = `Outside Plan mode, when a canonical DESIGN.md already exists, start from the complete current
+canonical DESIGN.md. Preserve every existing Decisions Log row in order and append a new decision row for the
+approved change; do not rebuild the file from only the latest run. Stage the complete canonical system and
+write it only after the user approves the exact consultation run. The production CLI resolves local or shared
+storage from the project settings:
 
 \`\`\`bash
 DESIGN_SYSTEM_STAGED="<staged-design-system.md>" \\

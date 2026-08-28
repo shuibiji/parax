@@ -7,13 +7,14 @@ allowed-tools:
   - Bash
   - Read
   - AskUserQuestion
-triggers:
-  - freeze dir / lock dir
-  - restrict writes
-  - 冻结目录 / 只允许改
+when_to_use: |
+  Use when the user wants a hard file-edit boundary restricted to one directory,
+  such as “only allow edits in this directory”. Use careful for warnings about destructive commands.
 metadata:
   version: "1.0.0"
 ---
+
+{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}
 
 Lock file edits to a specific directory. Any Write or Edit operation targeting a
 file outside the allowed path will be **blocked** (hard denial — user cannot override,

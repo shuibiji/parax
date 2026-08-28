@@ -356,8 +356,8 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
     if (skillName === "unfreeze") {
         content = replaceRequired(
             content,
-            "  It is safe to run when no freeze is active. Claude Code only.",
-            "  It is safe to run when no freeze is active.",
+            "  and no active freeze is a safe no-op. Claude Code only.",
+            "  and no active freeze is a safe no-op.",
             skillName,
         );
         content = replaceRequired(
@@ -378,38 +378,76 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
     return content;
 }
 
-// Codex 伴生元数据的短说明长度上限
-const OPENAI_SHORT_DESCRIPTION_LIMIT = 120;
+// Codex 展示名称中的固定品牌和缩写
+const OPENAI_DISPLAY_TERMS = new Map([
+    ["parax", "ParaX"],
+    ["bdd", "BDD"],
+    ["codegraph", "CodeGraph"],
+    ["html", "HTML"],
+    ["qa", "QA"],
+    ["tdd", "TDD"],
+    ["ux", "UX"],
+]);
+
+// Codex 伴生元数据的短说明长度范围
+const OPENAI_SHORT_DESCRIPTION_MIN = 25;
+const OPENAI_SHORT_DESCRIPTION_MAX = 64;
+
+/**
+ * 把 Skill 名称转换为 Codex 展示名称
+ * @param skillName Skill 调用名称
+ * @returns Codex 展示名称
+ */
+export function formatOpenAIDisplayName(skillName: string): string {
+    return skillName
+        .split("-")
+        .filter(Boolean)
+        .map((part) => OPENAI_DISPLAY_TERMS.get(part.toLowerCase())
+            ?? `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+        .join(" ");
+}
 
 /**
  * 把 Skill 说明压缩为 Codex 短说明
  * @param description Skill 说明
- * @returns 单行短说明
+ * @returns 符合 Codex 长度要求的单行短说明
  */
 export function condenseOpenAIShortDescription(description: string): string {
     const firstParagraph = description.split(/\n\s*\n/)[0] ?? description;
     const collapsed = firstParagraph.replace(/\s+/g, " ").trim();
-    if (collapsed.length <= OPENAI_SHORT_DESCRIPTION_LIMIT) {
+    if (collapsed.length < OPENAI_SHORT_DESCRIPTION_MIN) {
+        throw new Error(
+            `Codex short description must be at least ${OPENAI_SHORT_DESCRIPTION_MIN} characters after normalization`,
+        );
+    }
+    if (collapsed.length <= OPENAI_SHORT_DESCRIPTION_MAX) {
         return collapsed;
     }
 
-    const truncated = collapsed.slice(0, OPENAI_SHORT_DESCRIPTION_LIMIT - 3);
+    const truncated = collapsed.slice(0, OPENAI_SHORT_DESCRIPTION_MAX - 3);
     const lastSpace = truncated.lastIndexOf(" ");
-    const safe = lastSpace > 40 ? truncated.slice(0, lastSpace) : truncated;
-    return `${safe}...`;
+    const safe = lastSpace >= OPENAI_SHORT_DESCRIPTION_MIN
+        ? truncated.slice(0, lastSpace)
+        : truncated;
+    return `${safe.trimEnd()}...`;
 }
 
 /**
  * 生成 Codex 的 openai.yaml 伴生元数据
  * @param displayName Skill 展示名称
+ * @param invocationName Skill 调用名称
  * @param shortDescription Skill 短说明
  * @returns openai.yaml 内容
  */
-export function generateOpenAIYaml(displayName: string, shortDescription: string): string {
+export function generateOpenAIYaml(
+    displayName: string,
+    invocationName: string,
+    shortDescription: string,
+): string {
     return `interface:
   display_name: ${JSON.stringify(displayName)}
   short_description: ${JSON.stringify(shortDescription)}
-  default_prompt: ${JSON.stringify(`Use ${displayName} for this task.`)}
+  default_prompt: ${JSON.stringify(`Use $${invocationName} for this task.`)}
 policy:
   allow_implicit_invocation: true
 `;

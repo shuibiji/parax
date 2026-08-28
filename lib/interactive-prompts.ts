@@ -281,6 +281,8 @@ export interface SetupCapabilityPromptState {
     codexVersion?: string;
     codegraphAvailable: boolean;
     codegraphVersion?: string;
+    contextModeAvailable: boolean;
+    contextModeVersion?: string;
 }
 
 /**
@@ -300,6 +302,8 @@ function capabilityAvailable(
             return state.codexAvailable;
         case "codegraph":
             return state.codegraphAvailable;
+        case "context-mode":
+            return state.contextModeAvailable;
     }
 }
 
@@ -320,6 +324,8 @@ function capabilityVersion(
             return state.codexVersion;
         case "codegraph":
             return state.codegraphVersion;
+        case "context-mode":
+            return state.contextModeVersion;
     }
 }
 
@@ -346,6 +352,12 @@ function capabilityHint(
                 : uiText("setup.capabilities.installed")
             : uiText(`setup.capabilities.${name}InstallHint`),
     ];
+    if (name === "context-mode") {
+        parts.push(
+            uiText("setup.capabilities.thirdParty"),
+            uiText("setup.capabilities.longTasksRecommended"),
+        );
+    }
     if (profile === "default" && name === "codex") {
         parts.push(uiText("setup.capabilities.recommended"));
     }

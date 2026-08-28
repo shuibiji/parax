@@ -2,7 +2,7 @@
  * @fileoverview 验证固定英文产物结构与用户语义语言互不混淆
  */
 import {describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {existsSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {
@@ -43,7 +43,14 @@ function designSystem(): string {
 }
 
 describe("artifact language contract", () => {
-    test("injects the distinction into both preamble tiers", () => {
+    test("keeps ParaX artifact schemas out of the shared preamble", () => {
+        expect(existsSync(join(
+            ROOT,
+            "scripts",
+            "resolvers",
+            "preamble",
+            "gen-artifact-language.ts",
+        ))).toBe(false);
         for (const tier of [1, 2] as const) {
             const preamble = genPreamble(
                 tier,
@@ -52,16 +59,10 @@ describe("artifact language contract", () => {
                 "review",
                 "claude",
                 "claude",
-            ).replace(/\s+/g, " ");
-            expect(preamble).toContain("## Artifact Language");
-            expect(preamble).toContain("Keep schema-defined artifact structure in English");
-            expect(preamble).toContain("Write generated semantic content in the user's language");
-            expect(preamble).toContain(
-                "preserve that text unless the user explicitly requests translation or rewriting",
             );
-            expect(preamble).toContain(
-                "Dynamic headings may use the user's language when the heading itself is semantic content",
-            );
+            expect(preamble).toContain("## Make AI Speak Like a Human");
+            expect(preamble).not.toContain("## Artifact Language");
+            expect(preamble).not.toContain("Keep schema-defined artifact structure in English");
         }
     });
 

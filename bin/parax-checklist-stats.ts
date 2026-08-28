@@ -6,7 +6,7 @@
 import {existsSync, readdirSync} from "node:fs";
 import {resolve} from "node:path";
 import {readJsonl} from "../lib/jsonl-store.ts";
-import {collaborationPaths,resolveArtifactScope} from "../lib/project-settings.ts";
+import {collaborationPaths} from "../lib/project-settings.ts";
 import {slugify} from "./parax-slug.ts";
 
 // 永不自动淘汰的低概率高代价清单
@@ -118,8 +118,7 @@ function tallyChecklists(dir: string): [Map<string, ChecklistTally>, number] {
 function main(): void {
     const slug = resolveSlug(process.argv);
     const root = repositoryRoot();
-    const scope = resolveArtifactScope(root,slug);
-    const dir = collaborationPaths(root,slug,scope).reviewDir;
+    const dir = collaborationPaths(root, slug).reviewDir;
     const [tally, reviewsAnalyzed] = tallyChecklists(dir);
 
     process.stdout.write(`CHECKLIST_STATS: ${reviewsAnalyzed} reviews analyzed\n`);

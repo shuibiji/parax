@@ -10,12 +10,11 @@ allowed-tools:
   - Write
   - Edit
   - AskUserQuestion
-triggers:
-  - codex review / second opinion
-  - ask codex / challenge this
-  - 外部意见 / 第二意见
+when_to_use: |
+  Use only in Claude Code when the user explicitly requests a local Codex second opinion,
+  challenge, or consultation, such as “ask Codex to review this” or “have Codex take another look”.
 metadata:
-  version: "1.1.0"
+  version: "1.0.0"
 ---
 
 {{PREAMBLE}}

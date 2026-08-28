@@ -72,6 +72,7 @@ function shell(script: string): {out: string; code: number} {
         env: {
             ...globalThis.process.env,
             HOME: home,
+            PARAX_STATE_ROOT: join(home, ".parax"),
             PARAX_ROOT: ROOT,
             GIT_AUTHOR_NAME: "t",
             GIT_AUTHOR_EMAIL: "t@t",

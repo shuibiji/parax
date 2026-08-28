@@ -47,7 +47,37 @@ function fixture(): {sandbox: string; home: string; path: string} {
     mkdirSync(home, {recursive: true});
     mkdirSync(bin, {recursive: true});
     const claude = join(bin, "claude");
-    writeFileSync(claude, "#!/bin/sh\nexit 0\n");
+    const contextModePlugin = join(home, ".fake-context-mode-plugin");
+    const contextModeMarketplace = join(home, ".fake-context-mode-marketplace");
+    writeFileSync(claude, `#!/bin/sh
+set -eu
+args="$*"
+if [ -n "\${CM_FAIL_MATCH:-}" ]; then
+  case "$args" in *"$CM_FAIL_MATCH"*) printf '%s\\n' 'forced plugin failure' >&2; exit 7 ;; esac
+fi
+case "$args" in
+  "plugin list --json")
+    if [ -f "${contextModePlugin}" ]; then
+      printf '%s\\n' '[{"id":"context-mode@context-mode","version":"1.0.169","enabled":true}]'
+    else
+      printf '%s\\n' '[]'
+    fi
+    ;;
+  "plugin marketplace list --json")
+    if [ -f "${contextModeMarketplace}" ]; then
+      printf '%s\\n' '[{"name":"context-mode","repo":"mksglu/context-mode"}]'
+    else
+      printf '%s\\n' '[]'
+    fi
+    ;;
+  "plugin marketplace add --scope user mksglu/context-mode")
+    touch "${contextModeMarketplace}"
+    ;;
+  "plugin install --scope user --yes context-mode@context-mode")
+    touch "${contextModePlugin}"
+    ;;
+esac
+`);
     chmodSync(claude, 0o755);
     return {sandbox, home, path: `${bin}${delimiter}${process.env.PATH ?? ""}`};
 }
@@ -56,11 +86,13 @@ function fixture(): {sandbox: string; home: string; path: string} {
  * 在隔离环境运行 Setup
  * @param args Setup 参数
  * @param executablePath Browser 可执行文件
+ * @param extraEnv 额外测试环境
  * @returns 命令结果和 HOME
  */
 function runSetup(
     args: string[],
     executablePath = BROWSER_EXECUTABLE,
+    extraEnv: NodeJS.ProcessEnv = {},
 ): Result & {home: string} {
     const fx = fixture();
     const child = Bun.spawnSync([process.execPath, SETUP, ...args], {
@@ -74,6 +106,7 @@ function runSetup(
                 PARAX_BROWSER_EXECUTABLE_PATH: executablePath,
                 PATH: fx.path,
             }),
+            ...extraEnv,
         },
         stdin: "ignore",
         stdout: "pipe",
@@ -120,6 +153,94 @@ describe("non-interactive Setup profiles", () => {
         expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
         expect(result.stdout).toContain("Playwright Chromium: skipped");
         expect(result.stderr).not.toContain("Playwright Chromium install failed");
+    });
+
+    test("waits for the setup transaction before changing host files", async () => {
+        const fx = fixture();
+        const stateRoot = join(fx.home, ".parax");
+        const lockPath = join(stateRoot, "setup.lock");
+        mkdirSync(lockPath, {recursive: true});
+        writeFileSync(join(lockPath, "owner.json"), `${JSON.stringify({
+            pid: process.pid,
+            token: "setup-cli-profile-test",
+            createdAt: Date.now(),
+        })}\n`);
+        const child = Bun.spawn([
+            process.execPath,
+            SETUP,
+            "--host",
+            "claude",
+            "--custom",
+            "--with",
+            "none",
+            "--quiet",
+        ], {
+            cwd: ROOT,
+            env: {
+                ...process.env,
+                ...lifecycleEnvironment(fx.sandbox, {
+                    HOME: fx.home,
+                    CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
+                    PARAX_STATE_ROOT: stateRoot,
+                    PARAX_BROWSER_EXECUTABLE_PATH: "/missing/parax-custom-browser",
+                    PATH: fx.path,
+                }),
+            },
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        const runtimeFile = join(fx.home, ".parax", "runtime", "bin", "parax.ts");
+        let exited = false;
+        void child.exited.then(() => { exited = true; });
+        try {
+            for (let attempt = 0; attempt < 300 && !exited && !existsSync(runtimeFile); attempt++) {
+                await Bun.sleep(10);
+            }
+            expect(exited, "setup completed while another process held its transaction lock").toBe(false);
+            expect(existsSync(runtimeFile), "setup changed host files before lock release").toBe(false);
+        } finally {
+            rmSync(lockPath, {recursive: true, force: true});
+        }
+        const [exitCode, stdout, stderr] = await Promise.all([
+            child.exited,
+            new Response(child.stdout).text(),
+            new Response(child.stderr).text(),
+        ]);
+        expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
+        expect(existsSync(runtimeFile)).toBe(true);
+    });
+
+    test("installs an explicitly selected Context Mode add-on without Browser", () => {
+        const result = runSetup(
+            ["--host", "claude", "--custom", "--with", "context-mode", "--quiet"],
+            "/missing/parax-custom-browser",
+        );
+        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+        expect(result.stdout).toContain("Context Mode: ready");
+        expect(result.stdout).toContain("Context Mode for Claude Code: installed and verified");
+        expect(existsSync(join(result.home, ".fake-context-mode-plugin"))).toBe(true);
+        expect(JSON.parse(readFileSync(
+            join(result.home, ".parax", "context-mode-setup.json"),
+            "utf8",
+        ))).toMatchObject({managedHosts: ["claude"]});
+        expect(result.stdout).toContain("Playwright Chromium: skipped");
+    });
+
+    test("keeps the host installation when optional Context Mode fails", () => {
+        const result = runSetup(
+            ["--host", "claude", "--custom", "--with", "context-mode", "--quiet"],
+            "/missing/parax-custom-browser",
+            {CM_FAIL_MATCH: "plugin install"},
+        );
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout).toContain("Claude Code: ready");
+        expect(result.stdout).toContain("Context Mode: failed");
+        expect(result.stderr).toContain("forced plugin failure");
+        expect(existsSync(
+            join(result.home, ".claude", "skills", "parax", "skills", "plan", "SKILL.md"),
+        )).toBe(true);
+        expect(existsSync(join(result.home, ".parax", "context-mode-setup.json"))).toBe(false);
     });
 
     test("shows ask as the fresh Default branch creation method", () => {
@@ -308,7 +429,6 @@ describe("non-interactive Setup profiles", () => {
         const configPath = join(configDir, "config.json");
         mkdirSync(configDir, {recursive: true});
         writeFileSync(configPath, JSON.stringify({
-            artifact_scope_default: "shared",
             branch_naming_default: "smart",
             claude_api_recovery: "false",
             question_tuning: "true",
@@ -338,14 +458,10 @@ describe("non-interactive Setup profiles", () => {
         });
         expect(child.exitCode, `${child.stdout}\n${child.stderr}`).toBe(0);
         expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
-            artifact_scope_default: "shared",
             branch_naming_default: "smart",
             claude_api_recovery: "false",
             question_tuning: "true",
         });
-        expect(child.stdout.toString()).toContain(
-            "Collaboration artifacts (TODOS.md, CLAUDE.md, design files): Shared with the project",
-        );
         expect(child.stdout.toString()).toContain("Branch creation: Smart suggestions");
         expect(child.stdout.toString()).toContain("Claude API failure recovery: Off");
         expect(child.stdout.toString()).toContain("Question tuning: On");

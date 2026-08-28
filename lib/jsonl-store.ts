@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import {homedir} from "node:os";
 import {dirname} from "node:path";
-import {writeFileAtomic} from "./file-transaction.ts";
+import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
 // 检测回放自由文本中的指令注入片段
 const INJECTION_PATTERNS: readonly RegExp[] = [
@@ -144,8 +144,10 @@ export function appendJsonl(path: string, record: unknown): void {
         throw new Error("jsonl-store: record serialized to multiple lines (embedded newline)");
     }
     const real = expandTilde(path);
-    mkdirSync(dirname(real), {recursive: true});
-    appendFileSync(real, `${interruptedTailSeparator(real)}${line}\n`, "utf8");
+    withFileLock(real, "JSONL append", () => {
+        mkdirSync(dirname(real), {recursive: true});
+        appendFileSync(real, `${interruptedTailSeparator(real)}${line}\n`, "utf8");
+    });
 }
 
 /**

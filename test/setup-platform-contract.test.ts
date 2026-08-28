@@ -34,8 +34,8 @@ describe("Setup platform contract", () => {
 
     test("installs a required Codex CLI before integrating the Codex host", () => {
         const setup = source("setup.ts");
-        const start = setup.indexOf("async function installTargets(");
-        const end = setup.indexOf("function parseSetupCapabilities(", start);
+        const start = setup.indexOf("async function installTargetsUnlocked(");
+        const end = setup.indexOf("async function installTargets(", start);
         const installTargets = setup.slice(start, end);
         const dependency = installTargets.indexOf("codexStatus = await ensureCodexAvailable");
         const ownership = installTargets.indexOf("assertSkillsAvailable(host)");

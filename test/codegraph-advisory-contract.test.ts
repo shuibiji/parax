@@ -249,7 +249,7 @@ function resolverRules(): Array<{label: string; code: number; behavior: string; 
 const RESOLVER_TEXT: readonly string[] = [
     "**Codegraph Probe Rules**",
     "",
-    "Every fact must come from codegraph or Read, or be marked \"unverified\". Do not fabricate.",
+    "Every code claim must come from Codegraph or current repository evidence, or be marked \"unverified\". Do not fabricate.",
     "",
     "### Availability",
     "",
@@ -260,27 +260,39 @@ const RESOLVER_TEXT: readonly string[] = [
     "- Age unknown (exit 0 WITH a `reason` ending \"staleness check skipped\") → the probe could",
     "  not judge the index age (no git repo, no source files, or no readable mtime). This is NOT",
     "  \"current\". Treat it like exit 2: use the data, but cross-verify anything load-bearing",
-    "  with Read",
+    "  against the current working tree",
     "- Stale (exit 2) → data may be behind the working tree; use existing data with caution;",
-    "  cross-verify critical findings with Read",
-    "- Unavailable (exit 1) → codegraph outputs \"unavailable\", degrade to Glob + Read + grep",
+    "  cross-verify critical findings against the current working tree",
+    "- Unavailable (exit 1) → codegraph outputs \"unavailable\"; continue through the fallback ladder below",
     "- Do NOT re-run codegraph's own probe (but do execute the fallback below)",
     "",
-    "### Degrade path",
+    "### Fallback ladder",
     "",
-    "| Priority | Tool | Degrade |",
-    "|----------|------|---------|",
-    "| Module structure | codegraph files | Glob top-level dirs + build files |",
-    "| Related code | codegraph explore | Grep keywords + Read key files |",
-    "| Caller relationships | codegraph callers | grep class/method name across project |",
-    "| Deep read (fix) | codegraph explore full chain | Read file by file, grep calls |",
-    "| Deep read (refactor) | codegraph callers/impact/explore | grep every public method; Read core files |",
+    "1. When Context Mode is available and the source or output is large, use it to search,",
+    "   filter, aggregate, or extract only the needed evidence without loading all raw bytes.",
+    "2. Use host-native repository search and exact file access for current source and edits.",
+    "3. Use shell search only when the higher-capability repository tools are unavailable.",
+    "",
+    "Do not stop after one matching file. Follow imports, registrations, callers, and direct",
+    "dependencies until the claim has enough evidence for the task.",
+    "",
+    "### Required non-indexed evidence",
+    "",
+    "| Question | Evidence required |",
+    "|----------|-------------------|",
+    "| Module and build structure | Project manifests, top-level modules, and build entry points |",
+    "| Related code | Symbol and file matches plus current source |",
+    "| Call relationships | Callers, importers, registrations, and direct dependencies |",
+    "| Fix or refactor scope | Current source for every affected boundary and consumer |",
+    "| Critical claim | Cross-verification through a second search path or exact source |",
     "",
     "### Marking",
     "",
-    "- codegraph source → mark \"[source: codegraph]\"",
-    "- Degraded source → mark \"[source: Glob/Read, non-indexed]\" or \"🟡 callers from grep, may miss some\"",
-    "- Neither available → mark \"🟡 not obtained\"",
+    "- Current codegraph source → mark \"[source: codegraph, current]\"",
+    "- Stale or age-unknown codegraph source verified against current files → mark \"[source: codegraph, cross-verified against working tree]\"",
+    "- Non-indexed repository evidence → mark \"[source: repository search, non-indexed]\"",
+    "- Incomplete caller evidence → mark \"[confidence: partial call graph]\"",
+    "- Neither available → mark \"[source: not obtained]\"",
 ];
 
 // 当前隔离仓库和 HOME
@@ -437,8 +449,8 @@ describe("fallback table rows match the real CLI", () => {
          */
         const by = new Map(exitRows().map((r) => [r.code, r.behavior]));
         expect(by.get(0), "Exit 0 consumer behavior changed").toBe("may use codegraph MCP");
-        expect(by.get(1), "Exit 1 must fall back to Read and grep")
-            .toBe("warn; fallback to Read/grep");
+        expect(by.get(1), "Exit 1 must use the repository evidence fallback")
+            .toBe("warn; use repository evidence fallback");
         expect(by.get(2), "Exit 2 must use existing data with caution")
             .toBe('warn "run codegraph sync"; use with caution');
     });
@@ -462,7 +474,7 @@ describe("fallback table rows match the real CLI", () => {
         expect(fallbackSection(), "Exit 0 with a reason is not identified as age unknown")
             .toMatch(/means the age\s+of the index is UNKNOWN, not that it is current/);
         expect(fallbackSection(), "Age-unknown verification guidance is missing")
-            .toMatch(/cross-verify anything load-bearing with\s+Read, exactly as you would on exit 2/);
+            .toMatch(/cross-verify anything load-bearing against\s+the current working tree, exactly as you would on exit 2/);
 
         // 恒有的三个:连 db 都没有的裸仓库上也该带 —— 这一档最容易缺。
         const bare = probe().json;
@@ -593,7 +605,7 @@ describe("consumer mapping matches the table and real CLI", () => {
         expect(unknown!.behavior, "Age unknown is not distinguished from current")
             .toMatch(/This is NOT\s+"current"/);
         expect(unknown!.behavior, "Exit 2 verification guidance is missing")
-            .toMatch(/Treat it like exit 2[\s\S]*cross-verify anything load-bearing\s+with Read/);
+            .toMatch(/Treat it like exit 2[\s\S]*cross-verify anything load-bearing\s+against the current working tree/);
         /**
          * 年龄未知的触发条件必须位于该状态自己的正文中
          */
@@ -636,8 +648,14 @@ describe("consumer mapping matches the table and real CLI", () => {
         const by = new Map(resolverRules().map((r) => [r.label, r.behavior]));
         expect(by.get("Available"), "Current-index state must use all structured data")
             .toMatch(/index is current; use all codegraph structured data/);
-        expect(by.get("Unavailable"), "Unavailable state must degrade instead of stopping")
-            .toMatch(/degrade to Glob \+ Read \+ grep/);
+        expect(by.get("Unavailable"), "Unavailable state must continue through the fallback ladder")
+            .toMatch(/continue through the fallback ladder/);
+        expect(resolverOutput(), "Large non-indexed inputs do not prefer Context Mode")
+            .toMatch(/Context Mode[\s\S]*source or output is large/);
+        expect(resolverOutput(), "Host-native repository evidence is missing")
+            .toMatch(/host-native repository search and exact file access/);
+        expect(resolverOutput(), "Shell is not the final fallback")
+            .toMatch(/shell search only when the higher-capability repository tools are unavailable/);
         expect(by.get("Stale"), "Stale state must use existing data with caution")
             .toMatch(/use existing data with caution/);
     });
@@ -669,7 +687,7 @@ describe("load-bearing Codegraph prose remains exact", () => {
          * Core Principles 是最先出现的行为约束，必须保留 never-block 规则
          */
         expect(section("## Core Principles", 400, 1800), "Core Principles degrade rule changed")
-            .toMatch(/- Prefer codegraph when available; degrade to Read\/grep when unavailable;\n {2}never block the pipeline\./);
+            .toMatch(/- Prefer codegraph when available; use the repository evidence fallback when unavailable;\n {2}never block the pipeline\./);
     });
 
     test("Step 0 remains byte-exact", () => {
@@ -803,13 +821,14 @@ describe("nonzero exits remain advisory and never block", () => {
     test("every failure state has a degrade path", () => {
         // 没有退路的话,模型面对失败最可能的行为就是停下来。
         const s = fallbackSection();
-        expect(s, "Missing .codegraph fallback is absent").toMatch(/No \.codegraph\/ → prompt: run codegraph init; fallback to Read\/grep/);
+        expect(s, "Missing .codegraph fallback is absent")
+            .toMatch(/No \.codegraph\/ → prompt: run codegraph init; use repository evidence fallback/);
         expect(s, "Stale-index fallback does not preserve usable data")
             .toMatch(/Stale index[\s\S]{0,120}use existing data \(not broken\)/);
         expect(s, "Missing MCP tools fallback is absent")
-            .toMatch(/codegraph MCP tools absent from session[\s\S]{0,80}natural degrade to Read\/grep/);
+            .toMatch(/codegraph MCP tools absent from session[\s\S]{0,100}use repository evidence fallback/);
         expect(s, "Incomplete-results fallback is absent")
-            .toMatch(/Incomplete results[\s\S]{0,80}cross-verify critical call relationships with Read\/grep/);
+            .toMatch(/Incomplete results[\s\S]{0,120}cross-verify critical call relationships against current repository source/);
         expect(s, "MCP startup retry guidance is absent").toMatch(/MCP startup latency[\s\S]{0,120}retry codegraph_status on subsequent turns/);
     });
 });
@@ -831,7 +850,7 @@ describe("probe limitations remain explicit", () => {
         expect(s, "languages was turned into an availability verdict")
             .toMatch(/reports `languages` \(detected grammars\) for information only; it does\s*not judge/);
         expect(s, "Unsupported-language fallback is not explained")
-            .toMatch(/degrades naturally at query time \(codegraph MCP returns empty results → fall\s*back to Read\/grep\)/);
+            .toMatch(/degrades naturally at query time \(codegraph MCP returns empty results → use the\s*repository evidence fallback\)/);
     });
 });
 
@@ -890,17 +909,18 @@ describe("registered blocking phrases are absent from complete products", () => 
 
 describe("declared Codegraph callers match real callers", () => {
     /**
-     * 发现正文真实提到 Codegraph 的 Skill
+     * 发现模板中真实接入 Codegraph 探测规则的 Skill
      * @returns 按名称排序的 Skill
      */
     function realCallers(): string[] {
         const dir = join(ROOT, "skills");
         return readdirSync(dir, {withFileTypes: true})
-            .filter((d) => d.isDirectory() && d.name !== "codegraph")
-            .map((d) => d.name)
+            .filter((entry) => entry.isDirectory() && entry.name !== "codegraph")
+            .map((entry) => entry.name)
             .filter((name) => {
-                const p = join(dir, name, "SKILL.md");
-                return existsSync(p) && /codegraph/i.test(readFileSync(p, "utf8"));
+                const path = join(dir, name, "SKILL.md.tmpl");
+                return existsSync(path)
+                    && readFileSync(path, "utf8").includes("{{CODEGRAPH_PROBE}}");
             })
             .sort();
     }

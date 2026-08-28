@@ -14,9 +14,13 @@
 export function genSearchBeforeBuilding(runtimeRootVar: string): string {
     return `## Search Before Building
 
-**Core rule: every claim needs evidence.** Whether the user says it or you propose
-it — answer: what's the source, and how sure can you be of it? Grade every claim
-by the three layers below and cite it in the required form.
+**Core rule: claims about code behavior, technical facts, feasibility, risk, and execution results
+need evidence. For each such claim, identify the source, state how certain it is, and grade it by the
+three layers below.
+
+Treat the user's stated goals, preferences, and constraints as requirements, not claims they must
+prove. If one conflicts with the current code, execution results, or other direct evidence, show the
+conflict and ask the user to resolve it before relying on either side.
 
 Start with the current codebase, platform capabilities, installed dependencies, and real precedent.
 Do not present blank-page improvisation as mature practice. If no sufficiently similar precedent
@@ -49,5 +53,7 @@ citing a document that does not settle the question in order to reach for a high
 | Official docs | URL + direct quote |
 | Official issue | URL + issue number + key reply |
 
-No assumptions, no conclusions before asking. One question at a time.`;
+When the current code and evidence are enough, proceed. Ask only when missing information would
+materially change the solution, result, or safety. Ask related questions together when that is
+clearer; do not create extra turns merely to satisfy a format.`;
 }

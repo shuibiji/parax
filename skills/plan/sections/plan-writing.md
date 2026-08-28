@@ -340,9 +340,8 @@ Write the complete draft with the Write tool to the exact `$PLAN_TEMP` path prin
 preparation block. Never write directly to `$PLAN_FILE`.
 
 - **New mode:** the `.partial` file sits beside the final plan and stays invisible to project plan
-  discovery until readback succeeds. The plan is a flat file under the configured plan directory:
-  local scope uses the project SLUG state and shared scope uses `.parax/plans/` in the repository. It
-  is not a bare `plan.md`, has no frontmatter, and starts with optional `> Continues: <old-plan-file>` lineage only when Related Plan Discovery's
+  discovery until readback succeeds. The plan is a flat file under the project SLUG state at
+  `~/.parax/projects/<slug>/`. It is not a bare `plan.md`, has no frontmatter, and starts with optional `> Continues: <old-plan-file>` lineage only when Related Plan Discovery's
   "Build on" choice created this separate requirement.
 - **Revise mode:** stage the complete current file with the corrected requirement body. Preserve
   the existing `## PARAX REVIEW REPORT` and `## PARAX CASE REPORT` bodies unchanged and in their

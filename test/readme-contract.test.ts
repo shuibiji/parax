@@ -103,6 +103,11 @@ describe("split bilingual README contract", () => {
             expect(text).toContain("/hooks");
             expect(text).toContain("/parax:plan");
             expect(text).toContain("$parax-plan");
+            expect(text).toContain("${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md");
+            expect(text).toContain("${CODEX_HOME:-$HOME/.codex}/AGENTS.md");
+            expect(text).toContain("## Skill routing");
+            expect(text).toContain("parax config set routing_declined false");
+            expect(text).not.toContain("parax routing");
             expect(text).not.toContain("hooks/hooks.json");
             expect(text).not.toContain("Codex Freeze Hook");
         }
@@ -121,8 +126,7 @@ describe("split bilingual README contract", () => {
                 ".\\setup.ps1",
                 "parax setup --host claude --default --quiet",
                 "parax setup --host codex --default --quiet",
-                "parax routing install --host claude --scope project",
-                "parax routing install --host claude --scope global",
+                "parax config set routing_declined false",
                 "parax upgrade",
                 "parax uninstall",
                 "parax doctor",

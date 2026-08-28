@@ -2,7 +2,7 @@
  * @fileoverview 验证宿主配置、文档变换和隔离构建产物
  */
 import {describe, test, expect} from "bun:test";
-import {existsSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "../hosts";
@@ -16,6 +16,7 @@ import {
     extractNameAndDescription,
     transformFrontmatter,
     condenseOpenAIShortDescription,
+    formatOpenAIDisplayName,
     generateOpenAIYaml,
     applyPathRewrites,
 } from "../scripts/host-docs.ts";
@@ -59,7 +60,11 @@ description: |
   Line two with detail.
 allowed-tools:
   - Bash
+when_to_use: |
+  Use when the user wants a focused host transformation test.
 preamble-tier: 2
+metadata:
+  version: "1.0.0"
 ---
 Body text here.
 `;
@@ -70,13 +75,16 @@ Body text here.
         expect(out).toContain("name: demo");
         expect(out).toContain("Line one of the description.");
         expect(out).not.toContain("allowed-tools");
+        expect(out).not.toContain("when_to_use");
         expect(out).not.toContain("preamble-tier");
+        expect(out).not.toContain("metadata:");
         expect(out).toContain("Body text here.");
 
-        const denylist = {...getHostConfig("claude"), frontmatter: {mode: "denylist" as const, stripFields: ["preamble-tier"]}};
-        const out2 = transformFrontmatter(FM, denylist);
-        expect(out2).toContain("allowed-tools");
-        expect(out2).not.toContain("preamble-tier");
+        const claude = transformFrontmatter(FM, getHostConfig("claude"));
+        expect(claude).toContain("allowed-tools");
+        expect(claude).toContain("when_to_use");
+        expect(claude).toContain('version: "1.0.0"');
+        expect(claude).not.toContain("preamble-tier");
     });
 
     test("enforces the Codex description limit", () => {
@@ -84,12 +92,24 @@ Body text here.
         expect(() => transformFrontmatter(long, getHostConfig("codex"))).toThrow(/1024/);
     });
 
-    test("condenses short descriptions and generates openai metadata", () => {
-        const short = condenseOpenAIShortDescription("word ".repeat(60));
-        expect(short.length).toBeLessThanOrEqual(120);
-        expect(short.endsWith("...")).toBe(true);
-        const yaml = generateOpenAIYaml("parax-demo", "Does demo things.");
-        expect(yaml).toContain('display_name: "parax-demo"');
+    test("condenses valid Codex descriptions and generates invocable metadata", () => {
+        const unchanged = "Review an existing Plan through every required review gate.";
+        expect(condenseOpenAIShortDescription(unchanged)).toBe(unchanged);
+
+        const condensed = condenseOpenAIShortDescription("word ".repeat(60));
+        expect(condensed.length).toBeGreaterThanOrEqual(25);
+        expect(condensed.length).toBeLessThanOrEqual(64);
+        expect(condensed.endsWith("...")).toBe(true);
+        expect(() => condenseOpenAIShortDescription("Too short.")).toThrow(/at least 25/);
+
+        const yaml = generateOpenAIYaml(
+            formatOpenAIDisplayName("parax-demo"),
+            "parax-demo",
+            "Run a focused demo for the selected repository task.",
+        );
+        expect(yaml).toContain('display_name: "ParaX Demo"');
+        expect(yaml).toContain('short_description: "Run a focused demo for the selected repository task."');
+        expect(yaml).toContain('default_prompt: "Use $parax-demo for this task."');
         expect(yaml).toContain("allow_implicit_invocation: true");
     });
 
@@ -198,6 +218,7 @@ describe("external host end-to-end build", () => {
             const planMd = join(generatedSkills, "parax-plan", "SKILL.md");
             expect(existsSync(planMd)).toBe(true);
             const content = readFileSync(planMd, "utf8");
+            const inodeBefore = statSync(planMd).ino;
             expect(content).toContain("AUTO-GENERATED");
             expect(content).toContain("name: parax-plan");
             expect(content).not.toContain("${PARAX_ROOT}/");
@@ -205,12 +226,47 @@ describe("external host end-to-end build", () => {
             expect(content).toContain("invoke $parax-plan");
             expect(content).not.toContain("/parax:plan");
             expect(content).not.toContain("preamble-tier");
-            expect(existsSync(join(
+            expect(content).not.toContain("allowed-tools");
+            expect(content).not.toContain("when_to_use");
+            expect(content).not.toContain("metadata:");
+            const openAIPath = join(
                 generatedSkills,
                 "parax-plan",
                 "agents",
                 "openai.yaml",
-            ))).toBe(true);
+            );
+            expect(existsSync(openAIPath)).toBe(true);
+            const openAI = readFileSync(openAIPath, "utf8");
+            const shortDescription = openAI.match(/^  short_description: (.+)$/m)?.[1];
+            expect(shortDescription).toBeDefined();
+            const decodedShortDescription = JSON.parse(shortDescription!);
+            expect(decodedShortDescription.length).toBeGreaterThanOrEqual(25);
+            expect(decodedShortDescription.length).toBeLessThanOrEqual(64);
+            expect(openAI).toContain('display_name: "ParaX Plan"');
+            expect(openAI).toContain('default_prompt: "Use $parax-plan for this task."');
+
+            const builtSkills = readdirSync(generatedSkills).sort();
+            expect(builtSkills).toHaveLength(27);
+            for (const skill of builtSkills) {
+                const skillContent = readFileSync(join(generatedSkills, skill, "SKILL.md"), "utf8");
+                expect(skillContent, `${skill} retains Claude-only frontmatter`).not.toMatch(
+                    /^(?:allowed-tools|when_to_use|preamble-tier|metadata):/m,
+                );
+                const metadataContent = readFileSync(
+                    join(generatedSkills, skill, "agents", "openai.yaml"),
+                    "utf8",
+                );
+                const shortLine = metadataContent.match(/^  short_description: (.+)$/m)?.[1];
+                expect(shortLine, `${skill} short_description is missing`).toBeDefined();
+                const shortValue = JSON.parse(shortLine!) as string;
+                expect(shortValue.length, `${skill} short_description is too short`)
+                    .toBeGreaterThanOrEqual(25);
+                expect(shortValue.length, `${skill} short_description is too long`)
+                    .toBeLessThanOrEqual(64);
+                const promptLine = metadataContent.match(/^  default_prompt: (.+)$/m)?.[1];
+                expect(promptLine, `${skill} default_prompt is missing`).toBeDefined();
+                expect(JSON.parse(promptLine!)).toBe(`Use $${skill} for this task.`);
+            }
             expect(existsSync(join(
                 generatedSkills,
                 externalSkillName("codex"),
@@ -219,6 +275,21 @@ describe("external host end-to-end build", () => {
                 expect(existsSync(join(generatedSkills, externalSkillName(included)))).toBe(true);
             }
             expect(existsSync(join(generatedSkills, "plan"))).toBe(false);
+
+            const repeated = Bun.spawnSync(["bun", "scripts/gen-skill-docs.ts"], {
+                cwd: ROOT,
+                env: {
+                    ...process.env,
+                    PARAX_GENERATED_ROOT: outputRoot,
+                    PARAX_HOST: "codex",
+                },
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(repeated.exitCode, repeated.stderr.toString()).toBe(0);
+            expect(readFileSync(planMd, "utf8")).toBe(content);
+            expect(statSync(planMd).ino).not.toBe(inodeBefore);
+
             const after = Bun.spawnSync(["git", "status", "--short", "skills/"], {
                 cwd: ROOT,
                 stdout: "pipe",

@@ -181,6 +181,13 @@ describe("design artifact CLI", () => {
         }
     });
 
+    test("always resolves the design system target from the project root", () => {
+        const fx = fixture();
+        const result = json(run(fx, ["system", "check"], {}));
+
+        expect(result["target"]).toBe(join(fx.root, "DESIGN.md"));
+    });
+
     test("creates a plan-bound run, imports verified images, renders a board, and approves one variant", () => {
         const fx = fixture();
         const created = json(run(fx, ["run", "create"], {

@@ -11,9 +11,10 @@ import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PARAX_DOCUMENT = join(ROOT, "PARAX.md");
+const PARAX_ZH_DOCUMENT = join(ROOT, "PARAX.zh-CN.md");
 const EXPECTED_HEADINGS = [
     "# ParaX",
-    "## AI Knows a Lot. It Is Still a Dumbass.",
+    "## AI Looks Powerful. It Is Still a Dumbass.",
     "## Establish What Already Exists",
     "## Falsify First, Then Build the Whole Thing",
     "## The User Decides What to Build",
@@ -21,6 +22,17 @@ const EXPECTED_HEADINGS = [
     "## Fully Implement the Solution That Survives",
     "## No Evidence, No Completion",
     "## How These Principles Work Together",
+] as const;
+const EXPECTED_ZH_HEADINGS = [
+    "# ParaX",
+    "## AI 看似强大，但其实就是个傻逼",
+    "## 先弄清楚已经有什么",
+    "## 先找反例，再完整实现",
+    "## 做什么由用户决定",
+    "## 选择足够简单的方案",
+    "## 把最终选定的方案完整做好",
+    "## 没有实际结果，就不能说已经完成",
+    "## 这些原则怎样一起工作",
 ] as const;
 
 /**
@@ -45,6 +57,9 @@ function distributionProblems(
     const problems: string[] = [];
     if (!packageFiles.includes("PARAX.md")) {
         problems.push("npm package omits PARAX.md");
+    }
+    if (!packageFiles.includes("PARAX.zh-CN.md")) {
+        problems.push("npm package omits PARAX.zh-CN.md");
     }
     for (const host of hosts) {
         if (!host.runtimeRoot.globalSymlinks.includes("PARAX.md")) {
@@ -73,9 +88,57 @@ describe("ParaX philosophy contract", () => {
         expect(existsSync(PARAX_DOCUMENT)).toBe(true);
         const content = readFileSync(PARAX_DOCUMENT, "utf8");
         expect(headings(content)).toEqual([...EXPECTED_HEADINGS]);
+        expect(content).toContain("AI looks powerful, but it is still a dumbass");
+        expect(content).toContain("That appearance is not thought");
+        expect(content).toContain("newness is not proof of creation or innovation");
+        expect(content).toContain("An astonishing result can be a lucky hit");
         expect(content).toContain("Find the answer in reality. Try to prove it wrong.");
         expect(content).toContain("Fully implement what survives.");
+        expect(content).toContain("### Example: A New Result Is Not the Same as Innovation");
+        expect(content).toContain("### What This Means for ParaX");
+        expect(content).toContain("### AI Does Not Speak Like a Human");
+        expect(content).toContain("Before responding, AI must understand what the user actually means");
+        expect(content).toContain("Do not translate sentence by sentence");
+        expect(content).toContain("AI must not talk nonsense");
+        expect(content).toContain("rewrite the complete thought");
         expect(content).toContain("Then prove through real execution that it is done.");
+    });
+
+    test("ships a complete natural Chinese edition", () => {
+        expect(existsSync(PARAX_ZH_DOCUMENT)).toBe(true);
+        const content = readFileSync(PARAX_ZH_DOCUMENT, "utf8");
+        expect(headings(content)).toEqual([...EXPECTED_ZH_HEADINGS]);
+        expect(content).toContain("AI 看似强大，但其实就是个傻逼");
+        expect(content).toContain("但这种样子不是真正的思考");
+        expect(content).toContain("### 例子：以前没有出现过，不等于真正创新");
+        expect(content).toContain("### 这对 ParaX 意味着什么");
+        expect(content).toContain("### AI 也不会说人话");
+        expect(content).toContain("瞎猫碰上死耗子");
+        expect(content).toContain("ParaX 不认为 AI 具备真正的创造能力、创新能力和判断力");
+        expect(content).toContain("回复之前，AI 必须先弄清楚用户真正的意思");
+        expect(content).toContain("不能逐句翻译");
+        expect(content).toContain("不能为了显得自然就开始乱说话");
+        expect(content).toContain("一看就是 AI 写的");
+        expect(content).toContain("实际运行结果才算");
+        expect(content).not.toMatch(/夹具|门禁|闭环/);
+    });
+
+    test("routes the natural-expression rule into every Skill exactly once", () => {
+        const templates = [...new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT})].sort();
+        expect(templates).toHaveLength(28);
+        for (const relative of templates) {
+            const template = readFileSync(join(ROOT, relative), "utf8");
+            const viaPreamble = template.includes("{{PREAMBLE}}");
+            const directly = template.includes("{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}");
+            expect(
+                Number(viaPreamble) + Number(directly),
+                `${relative} must receive the rule through exactly one build path`,
+            ).toBe(1);
+
+            const product = readFileSync(join(ROOT, relative.replace(/\.tmpl$/, "")), "utf8");
+            const count = product.split("## Make AI Speak Like a Human").length - 1;
+            expect(count, `${relative} generated the rule ${count} times`).toBe(1);
+        }
     });
 
     test("keeps the complete document out of preamble extraction", () => {
@@ -84,17 +147,17 @@ describe("ParaX philosophy contract", () => {
             join(ROOT, "scripts", "resolvers", "gen-preamble.ts"),
             "utf8",
         );
-        const posture = readFileSync(
-            join(ROOT, "scripts", "resolvers", "preamble", "gen-ai-posture.ts"),
+        const capabilityRule = readFileSync(
+            join(ROOT, "scripts", "resolvers", "preamble", "gen-ai-is-a-dumbass.ts"),
             "utf8",
         );
         expect(builder).not.toContain("PARAX.md");
         expect(assembler).not.toContain("PARAX.md");
-        expect(posture).not.toContain("node:fs");
-        expect(posture).not.toContain("readFileSync");
+        expect(capabilityRule).not.toContain("node:fs");
+        expect(capabilityRule).not.toContain("readFileSync");
     });
 
-    test("injects a concise AI posture and a path to the complete document", () => {
+    test("injects the AI capability rules and a path to the complete document", () => {
         const preamble = genPreamble(
             1,
             "${PARAX_ROOT}",
@@ -104,10 +167,22 @@ describe("ParaX philosophy contract", () => {
             "claude",
         ).replace(/\s+/g, " ");
         expect(preamble).toContain("## AI Knows a Lot. It Is Still a Dumbass.");
-        expect(preamble).toContain(
-            "Convincing output does not prove understanding, judgment, invention, or correctness",
-        );
-        expect(preamble).toContain("Treat every AI-generated answer as a proposal to verify, never as truth");
+        expect(preamble).toContain("## Make AI Speak Like a Human");
+        expect(preamble).toContain("AI looks powerful, but it is still a dumbass");
+        expect(preamble).toContain("that appearance is an algorithmic simulation");
+        expect(preamble).toContain("novelty does not prove invention, understanding, or judgment");
+        expect(preamble).toContain("An impressive result may be a lucky recombination");
+        expect(preamble).toContain("ParaX must not begin by asking AI to invent a solution");
+        expect(preamble).toContain("search for evidence that could prove the proposed approach wrong");
+        expect(preamble).toContain("Explore only when the user explicitly authorizes experimentation");
+        expect(preamble).toContain("This rule governs every AI output");
+        expect(preamble).toContain("No task, language, format, or channel is exempt");
+        expect(preamble).toContain("Understand what the user actually means before choosing words");
+        expect(preamble).toContain("Never translate sentence by sentence");
+        expect(preamble).toContain("Do not talk nonsense");
+        expect(preamble).toContain("Do not invent facts, change the user's position");
+        expect(preamble).toContain("rewrite the complete thought instead of patching individual words");
+        expect(preamble).toContain("Fully implement only a solution that has a verified basis");
         expect(preamble).toContain("`${PARAX_ROOT}/PARAX.md`");
         expect(preamble).not.toContain("Ask AI to design an image");
     });
@@ -132,7 +207,10 @@ describe("ParaX philosophy contract", () => {
 
     test("links the philosophy from public discovery documents", () => {
         expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("[PARAX.md](PARAX.md)");
-        expect(readFileSync(join(ROOT, "README.zh-CN.md"), "utf8")).toContain("[PARAX.md](PARAX.md)");
+        expect(readFileSync(join(ROOT, "README.zh-CN.md"), "utf8"))
+            .toContain("[PARAX 中文版](PARAX.zh-CN.md)");
+        expect(readFileSync(PARAX_DOCUMENT, "utf8")).toContain("[简体中文版](PARAX.zh-CN.md)");
+        expect(readFileSync(PARAX_ZH_DOCUMENT, "utf8")).toContain("[English](PARAX.md)");
         expect(generateLlmsTxt().content).toContain("[PARAX.md](PARAX.md)");
     });
 });

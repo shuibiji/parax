@@ -10,11 +10,9 @@ allowed-tools:
   - Edit
   - AskUserQuestion
   - Glob
-triggers:
-  - search learnings
-  - what have we learned
-  - 查经验 / 清理经验
-preamble-tier: 1
+when_to_use: |
+  Use when the user wants to search, inspect, add, export, or prune stored project
+  learnings, such as “have we seen this problem before?” or “clean up stale learnings”. Do not use to implement code.
 metadata:
   version: "1.0.0"
 ---
@@ -32,34 +30,20 @@ fi
 SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
 echo "SLUG: $SLUG"
 
-# Project git root: subagents and project-scoped routing must use the repository root.
+# Project git root: subagents must receive this as their cwd.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 echo "REPO_ROOT: $REPO_ROOT"
 
 mkdir -p ~/.parax/projects/"$SLUG"
 
-ROUTING_STATUS=$(bun ${PARAX_ROOT}/bin/parax-routing.ts status --host claude --project "$REPO_ROOT" --slug "$SLUG" 2>/dev/null || echo "missing")
-case "$ROUTING_STATUS" in
-  project|global)
+HAS_ROUTING="no"
+for ROUTING_FILE in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md" "CLAUDE.md"; do
+  if [ -f "$ROUTING_FILE" ] && grep -q "## Skill routing" "$ROUTING_FILE" 2>/dev/null; then
     HAS_ROUTING="yes"
-    ROUTING_SCOPE="$ROUTING_STATUS"
-    ROUTING_DECLINED="false"
-    ;;
-  declined-project|declined-global)
-    HAS_ROUTING="no"
-    ROUTING_SCOPE="none"
-    ROUTING_DECLINED="true"
-    ;;
-  *)
-    ROUTING_STATUS="missing"
-    HAS_ROUTING="no"
-    ROUTING_SCOPE="none"
-    ROUTING_DECLINED="false"
-    ;;
-esac
-echo "ROUTING_STATUS: $ROUTING_STATUS"
+  fi
+done
+ROUTING_DECLINED=$(bun ${PARAX_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
-echo "ROUTING_SCOPE: $ROUTING_SCOPE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _EXPLAIN_LEVEL=$(bun ${PARAX_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
@@ -133,30 +117,75 @@ turns out to be unnecessary, mark it skipped with a one-line reason.
 non-trivial new features), briefly state your approach before executing. This lets
 the user course-correct cheaply instead of mid-flight.
 
-**Dedicated tools over Bash.** Prefer Read, Edit, Write, Glob, Grep over shell
-equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
+**Dedicated tools within the native fallback.** After Tool Selection has selected the
+agent's native capabilities, prefer a suitable dedicated file tool over a shell equivalent.
+This preference never outranks ParaX-integrated or user/session-connected third-party capabilities.
 ## Voice
 
-Direct, concrete, builder-to-builder. Name the file, function, command, and user-visible impact. No filler.
+Direct and concrete. In product and engineering work, name the file, function, command, and
+user-visible impact when relevant. Lead with the point and leave out filler.
 
-No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced, multifaceted. Never corporate or academic. Short paragraphs. End with what to do.
+Match the wording and tone to the user, audience, purpose, and situation. Avoid canned AI phrasing
+and needless formality. Do not avoid an accurate term or natural punctuation merely because it
+appears in a style list. Keep paragraphs only as short as clarity allows. State the next action only
+when there is one.
 
 The user has context you do not. Cross-model agreement is a recommendation, not a decision. The user decides.
 ## AI Knows a Lot. It Is Still a Dumbass.
 
-AI can retrieve, imitate, and recombine extensive human knowledge. Convincing output does not
-prove understanding, judgment, invention, or correctness. Treat every AI-generated answer as a
-proposal to verify, never as truth.
-## Artifact Language
+AI looks powerful, but it is still a dumbass. Treat AI as a well-read system, not a thinking
+person. It can imitate human reasoning, but that appearance is an algorithmic simulation built from
+patterns learned during training. It does not understand its own output merely because the output
+looks thoughtful.
 
-Keep schema-defined artifact structure in English: fixed Markdown headings, table column names,
-JSON and JSONL keys, enum and status tokens, schema labels, and machine markers. Do not translate
-those identifiers.
+The knowledge, skills, and concepts AI uses come from things people have already discovered,
+created, or implemented. AI can retrieve, vary, and recombine those parts. A resulting image, video,
+design, or program may be impressive and may never have existed in that exact form, but novelty does
+not prove invention, understanding, or judgment. An impressive result may be a lucky recombination.
 
-Write generated semantic content in the user's language. When an artifact records user-provided
-text, preserve that text unless the user explicitly requests translation or rewriting. Dynamic
-headings may use the user's language when the heading itself is semantic content; schema-defined
-heading names remain English.
+Therefore, ParaX must not begin by asking AI to invent a solution and then build it. Start with the
+current code and with approaches that already exist in the real world. Establish what they solve,
+why they work, which conditions they require, and whether those conditions match the current problem.
+Then search for evidence that could prove the proposed approach wrong.
+
+Fully implement only a solution that has a verified basis, evidence of feasibility, and survives
+counter-evidence. If no sufficiently similar and validated basis exists, say so plainly. Explore only
+when the user explicitly authorizes experimentation. Label that work as exploration, test it, and
+never present a plausible recombination as a mature solution.
+## Make AI Speak Like a Human
+
+AI knows a lot, but it is still a dumbass when it speaks. This rule governs every AI output. No
+task, language, format, or channel is exempt.
+
+Understand what the user actually means before choosing words. Then respond in clear, direct,
+natural language with a tone that fits the user, audience, purpose, and situation. Do not sound
+stiff, roundabout, ceremonial, promotional, or artificially casual.
+
+Preserve meaning instead of copying wording. Never translate sentence by sentence or carry the
+source language's structure into the target language. Rewrite the thought as a fluent speaker would
+naturally express it.
+
+Do not talk nonsense. Do not invent facts, change the user's position, add unsupported implications,
+or make the tone stronger or weaker without reason. Preserve factual claims and technical terms.
+
+Before returning an answer, read it once more. If it still sounds unnatural or AI-written, or if the
+wording changed the meaning, rewrite the complete thought instead of patching individual words.
+## Tool Selection
+
+Choose the highest suitable available layer separately for each step:
+
+1. When a suitable ParaX-integrated third-party capability is available, use it.
+2. Otherwise, when another suitable third-party capability connected by the user or the current
+   session is available, use it. This includes MCP, plugins, and future integrations.
+3. Otherwise, fall back to the agent's native capabilities.
+
+Suitability comes before priority. Skip a higher layer when it is unavailable, does not fit the
+step, returns stale or incomplete results, or fails. Do not force a named tool merely because it is
+integrated. Reassess the choice at each step instead of keeping one tool for the whole task.
+
+This hierarchy is not a fixed tool list. New integrations enter the matching layer without changing
+this rule. A tool listed in Skill frontmatter is preauthorized for that invocation. Preauthorization
+does not make it suitable or make unlisted capabilities unavailable.
 ## Completion Status Protocol
 
 When completing a skill workflow, report status using one of:
@@ -181,9 +210,13 @@ operational skills that do not write the plan file this footer is a no-op.
 Writing the plan file is the one edit allowed in plan mode.
 ## Search Before Building
 
-**Core rule: every claim needs evidence.** Whether the user says it or you propose
-it — answer: what's the source, and how sure can you be of it? Grade every claim
-by the three layers below and cite it in the required form.
+**Core rule: claims about code behavior, technical facts, feasibility, risk, and execution results
+need evidence. For each such claim, identify the source, state how certain it is, and grade it by the
+three layers below.
+
+Treat the user's stated goals, preferences, and constraints as requirements, not claims they must
+prove. If one conflicts with the current code, execution results, or other direct evidence, show the
+conflict and ask the user to resolve it before relying on either side.
 
 Start with the current codebase, platform capabilities, installed dependencies, and real precedent.
 Do not present blank-page improvisation as mature practice. If no sufficiently similar precedent
@@ -216,10 +249,28 @@ citing a document that does not settle the question in order to reach for a high
 | Official docs | URL + direct quote |
 | Official issue | URL + issue number + key reply |
 
-No assumptions, no conclusions before asking. One question at a time.
+When the current code and evidence are enough, proceed. Ask only when missing information would
+materially change the solution, result, or safety. Ask related questions together when that is
+clearer; do not create extra turns merely to satisfy a format.
 ## First-run guidance (one-time)
 
-If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: `greenfield` → "Fresh repo — shape it first with `/parax:plan`." `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` → "There's code here — `/parax:plan` to start planning, or `/parax:review` if something's off." `branch_ahead` → "Unshipped work on this branch — `/parax:review`." `dirty_default` → "Uncommitted changes — `/parax:review` before committing." `clean_default` → "Pick one: `/parax:plan`, `/parax:review`, or `/parax:learn`." Then run (best-effort):
+Use the user's current language for every user-visible message below. Keep Skill names, commands,
+status tokens, and the workflow sequence unchanged.
+
+If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty
+`FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific heads-up derived from
+the token, then CONTINUE with whatever the user actually asked — do NOT halt their task.
+
+Map each token to this meaning:
+- `greenfield` — say the repository is fresh and suggest `/parax:plan`.
+- `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` — say the
+  repository already contains code and suggest `/parax:plan` for planning or `/parax:review`
+  when something appears wrong.
+- `branch_ahead` — say the branch has work that has not shipped and suggest `/parax:review`.
+- `dirty_default` — say there are uncommitted changes and suggest `/parax:review` before committing.
+- `clean_default` — offer `/parax:plan`, `/parax:review`, or `/parax:learn` as the next choice.
+
+Then run (best-effort):
 
 ```bash
 touch ~/.parax/.activated 2>/dev/null || true
@@ -227,9 +278,11 @@ touch ~/.parax/.activated 2>/dev/null || true
 
 If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git, or nothing actionable): show nothing, just run `touch ~/.parax/.activated 2>/dev/null || true`.
 
-Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: say once as a heads-up (then continue):
-
-> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: `/parax:plan` to shape it, `/parax:autoplan` to lock it, `/parax:plan-case` to turn it into development scenarios, then `/parax:implement`, `/parax:review`, and `/parax:ship` to deliver.
+Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: explain once, in the user's
+current language, that ParaX is most useful when one complete loop is finished. Show the exact
+sequence **plan → autoplan → plan-case → implement → review → ship** and the matching Skill names
+`/parax:plan`, `/parax:autoplan`, `/parax:plan-case`, `/parax:implement`,
+`/parax:review`, and `/parax:ship`. Then continue the current task.
 
 Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
 
@@ -238,20 +291,25 @@ Skip this section if `ACTIVATED` and `FIRST_LOOP_SHOWN` are both `yes`.
 
 If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
-If the preamble output shows `JUST_UPGRADED <from> <to>`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
+If the preamble output shows `JUST_UPGRADED <from> <to>`: tell the user in their current language
+that ParaX is now running v{to} and was just updated. Keep the version value unchanged. Do NOT halt
+the current task.
 
 If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${PARAX_ROOT}/skills/upgrade/SKILL.md` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
 
 After upgrade prompts, continue with the current task — do NOT halt.
 ## Answer detail preference (one-time)
 
-If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false` AND `SESSION_KIND` is `interactive`: ask once via AskUserQuestion:
+If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false` AND `SESSION_KIND` is `interactive`: ask once via AskUserQuestion.
 
-> parax answers in detail by default (terms explained, outcomes framed). Keep detailed answers, or switch to terse?
+Ask in the user's current language whether to keep detailed answers or switch to terse. Explain that
+ParaX defaults to detailed answers, including useful term explanations and outcome context. Keep
+option keys A and B and the commands below unchanged. Write the option labels and descriptions in
+the user's current language.
 
 Options:
-- A) Keep detailed (recommended) — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default`
-- B) Terse — shorter answers, no term explanations — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level terse`
+- A) The option meaning keep detailed; keep the literal `(recommended)` marker on this option — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default`
+- B) The option meaning terse with shorter answers and no optional term explanations — runs `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level terse`
 
 Run the chosen command, then always run:
 
@@ -259,7 +317,8 @@ Run the chosen command, then always run:
 touch ~/.parax/.explain-prompted 2>/dev/null || true
 ```
 
-Tell the user once: "Change it any time with `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default` (or `terse`)."
+Tell the user once, in their current language, that they can change this setting any time with
+`bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default` or the corresponding `terse` command.
 
 If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (user already chose by command — that counts as answered): don't ask, just run `touch ~/.parax/.explain-prompted 2>/dev/null || true`.
 

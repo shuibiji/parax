@@ -16,7 +16,9 @@ export function genUpgradeCheck(runtimeRootVar: string): string {
 
 If \`SESSION_KIND\` is \`spawned\` or \`headless\`, skip this section silently.
 
-If the preamble output shows \`JUST_UPGRADED <from> <to>\`: print "Running parax v{to} (just updated!)." Do NOT halt the current task.
+If the preamble output shows \`JUST_UPGRADED <from> <to>\`: tell the user in their current language
+that ParaX is now running v{to} and was just updated. Keep the version value unchanged. Do NOT halt
+the current task.
 
 If the preamble output shows \`UPGRADE_AVAILABLE <old> <new>\`: read \`${runtimeRootVar}/skills/upgrade/SKILL.md\` and follow its "Inline upgrade flow" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).
 

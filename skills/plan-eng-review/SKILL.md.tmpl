@@ -6,17 +6,18 @@ description: |
 allowed-tools:
   - Bash
   - Read
+  - Glob
+  - Grep
   - Write
   - Edit
   - AskUserQuestion
   - Agent
-triggers:
-  - tech review
-  - review architecture
-  - 技术评审
+when_to_use: |
+  Use when the user wants a focused engineering review of how an existing Plan will
+  be built, including reuse, dependencies, failure modes, tests, and complexity.
 preamble-tier: 2
 metadata:
-  version: "4.0.0"
+  version: "1.0.0"
 ---
 
 <!-- parax-decision:route:direct -->

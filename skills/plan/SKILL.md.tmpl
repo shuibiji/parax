@@ -13,21 +13,20 @@ allowed-tools:
   - WebSearch
   - Agent
   - AskUserQuestion
-triggers:
-  - plan this feature
-  - break down the requirement
-  - 规划 / 需求拆解
+when_to_use: |
+  Use when the user wants a new or unclear requirement investigated and turned into
+  an evidence-backed Plan, such as “plan this feature” or “break down this requirement”.
 preamble-tier: 2
 metadata:
-  version: "3.0.0"
+  version: "1.0.0"
 ---
 
 <!-- parax-decision:route:direct -->
 
 {{PREAMBLE}}
 
-Turn a fuzzy request into a plan.md (a flat file in the configured project plan directory).
-Local scope uses the project SLUG state; shared scope uses repository `.parax/plans/`.
+Turn a fuzzy request into a plan.md (a flat file under the project SLUG state).
+Plan files always stay under `~/.parax/projects/<slug>/`.
 Downstream reads it as a why-snapshot; execution truth lives in the implementation.
 
 **HARD GATE:** plan produces a flat plan file as its primary artifact. Do NOT
@@ -104,8 +103,9 @@ search existing plans for content overlap BEFORE investing in deep investigation
 Good: "authentication", "JWT", "login", "OAuth", "session".
 Bad: "improve", "feature", "system".
 If fewer than 3 keywords can be extracted, search with what you have (minimum 1).
-Build the `-e` list only from non-empty keywords — never pass `-e ""`
-(empty pattern matches everything).
+Replace `<keyword-1>` through `<keyword-5>` below with those keywords and use an empty
+string for each unused slot. Build the `-e` list only from non-empty keywords — never
+pass `-e ""` (empty pattern matches everything).
 
 **Search (script, not by eye). Use FIXED-STRING, case-insensitive matching:**
 keywords can contain regex metacharacters (C++, OAuth 2.0, foo.bar) — using
@@ -119,11 +119,10 @@ if [ ! -d "$plan_dir" ]; then
   exit 0
 fi
 # rg preferred; degrade to grep. -F = fixed-string, -i = case-insensitive.
-# Build the -e list dynamically — number of keywords varies (1-5). Hardcoding
-# -e "$kw1" -e "$kw2" -e "$kw3" when fewer than 3 were extracted produces
-# -e "" which matches EVERYTHING (false-positive on every prior plan).
+# Build search arguments only from non-empty keyword slots.
+keywords=("<keyword-1>" "<keyword-2>" "<keyword-3>" "<keyword-4>" "<keyword-5>")
 args=()
-for kw in "$kw1" "$kw2" "$kw3" "$kw4" "$kw5"; do
+for kw in "${keywords[@]}"; do
   [ -n "$kw" ] && args+=(-e "$kw")
 done
 # Search only timestamped plan files; CASE is embedded in each selected plan.

@@ -330,22 +330,16 @@ describe("npm packaged installation selects Codex", () => {
         }
     });
 
-    test("Default Setup enables user-level Codex routing without project state", () => {
+    test("Setup leaves Codex routing onboarding to the Skill preamble", () => {
         const globalInstructions = join(env.CODEX_HOME, "AGENTS.md");
-        expect(existsSync(globalInstructions)).toBe(true);
-        const routing = readFileSync(globalInstructions, "utf8");
-        expect(routing).toContain("invoke $parax-plan");
-        expect(routing).not.toContain("/parax:plan");
-        expect(routing.split("<!-- parax:routing:start -->")).toHaveLength(2);
+        expect(existsSync(globalInstructions)).toBe(false);
         expect(existsSync(join(sandbox, "cwd", "CLAUDE.md"))).toBe(false);
         expect(existsSync(join(sandbox, "cwd", "AGENTS.md"))).toBe(false);
         const declineFiles = [
             ...new Bun.Glob("**/routing-declined-*").scanSync({cwd: env.PARAX_STATE_ROOT}),
         ];
         expect(declineFiles).toEqual([]);
-        expect(setupResults[0]?.stdout).toContain(
-            "Automatic routing: On (user-level instructions)",
-        );
+        expect(setupResults[0]?.stdout).not.toContain("Automatic routing");
         expect(setupResults[0]?.stdout).toContain(
             "Codex safety Hooks: open /hooks to review and trust the ParaX definitions",
         );
@@ -378,6 +372,7 @@ describe("npm packaged installation selects Codex", () => {
         expect(readFileSync(join(runtimeRoot, "assets", "pretext", "LICENSE")))
             .toEqual(readFileSync(join(ROOT, "assets", "pretext", "LICENSE")));
 
+        expect(existsSync(join(runtimeRoot, "bin", "parax-routing-write.ts"))).toBe(true);
         const canonicalRoot = join(runtimeRoot, "codex-skills");
         const exposedRoot = join(env.CODEX_HOME, "skills");
         const skills = readdirSync(canonicalRoot).sort();
@@ -400,7 +395,8 @@ describe("npm packaged installation selects Codex", () => {
         expect(plan).toContain("name: parax-plan");
         expect(plan).toContain("$parax-plan");
         expect(plan).not.toContain("/parax:plan");
-        expect(metadata).toContain("display_name: \"parax-plan\"");
+        expect(metadata).toContain("display_name: \"ParaX Plan\"");
+        expect(metadata).toContain("default_prompt: \"Use $parax-plan for this task.\"");
         expect(brokenCrossSkillReferences(canonicalRoot, skills, exposedRoot)).toEqual([]);
     });
 

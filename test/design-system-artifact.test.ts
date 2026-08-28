@@ -2,7 +2,7 @@
  * @fileoverview 验证设计系统产物的解析、冲突和批准写入规则
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -218,14 +218,94 @@ describe("design system artifact", () => {
         })).toThrow(/conflict|digest/i);
         expect(readFileSync(fx.target, "utf8")).toBe(before);
 
-        const replaced = writeDesignSystem({
+        expect(() => writeDesignSystem({
             target: fx.target,
             content: system("Approved Project", "#1D4ED8"),
+            approvalRunDir: runDir,
+            expectedCurrentDigest: designSystemDigest(before),
+        })).toThrow(/append.*Decisions Log/i);
+
+        const updated = system("Approved Project", "#1D4ED8").replace(
+            "| 2026-08-24 | Initial system | Approved consultation direction |",
+            [
+                "| 2026-08-24 | Initial system | Approved consultation direction |",
+                "| 2026-08-28 | Primary color | Approved the blue primary palette |",
+            ].join("\n"),
+        );
+        const replaced = writeDesignSystem({
+            target: fx.target,
+            content: updated,
             approvalRunDir: runDir,
             expectedCurrentDigest: designSystemDigest(before),
         });
         expect(replaced.changed).toBe(true);
         expect(readFileSync(fx.target, "utf8")).toContain("#1D4ED8");
+        expect(readFileSync(fx.target, "utf8")).toContain("Initial system");
+        expect(readFileSync(fx.target, "utf8")).toContain("Primary color");
+    });
+
+    test("serializes approved updates around the digest check and write", async () => {
+        const fx = fixture();
+        const runDir = approvedRun(fx.stateRoot);
+        writeDesignSystem({
+            target: fx.target,
+            content: system("Concurrent Project"),
+            approvalRunDir: runDir,
+        });
+        const before = readFileSync(fx.target, "utf8");
+        const updated = system("Concurrent Project", "#1D4ED8").replace(
+            "| 2026-08-24 | Initial system | Approved consultation direction |",
+            [
+                "| 2026-08-24 | Initial system | Approved consultation direction |",
+                "| 2026-08-28 | Primary color | Approved the blue primary palette |",
+            ].join("\n"),
+        );
+        const candidate = join(fx.root, "candidate.md");
+        writeFileSync(candidate, updated);
+        const lockPath = `${fx.target}.lock`;
+        mkdirSync(lockPath);
+        writeFileSync(join(lockPath, "owner.json"), `${JSON.stringify({
+            pid: process.pid,
+            token: "design-system-test",
+            createdAt: Date.now(),
+        })}\n`);
+        const runner = join(fx.root, "write-design-system.ts");
+        writeFileSync(runner, `
+import {readFileSync} from "node:fs";
+import {writeDesignSystem} from ${JSON.stringify(join(import.meta.dir, "..", "lib", "design-system-artifact.ts"))};
+const [target, candidate, approvalRunDir, expectedCurrentDigest] = process.argv.slice(2);
+writeDesignSystem({
+    target: target!,
+    content: readFileSync(candidate!, "utf8"),
+    approvalRunDir: approvalRunDir!,
+    expectedCurrentDigest,
+});
+`);
+        const child = Bun.spawn([
+            process.execPath,
+            runner,
+            fx.target,
+            candidate,
+            runDir,
+            designSystemDigest(before),
+        ], {
+            cwd: fx.root,
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        const error = new Response(child.stderr).text();
+        try {
+            const state = await Promise.race([
+                child.exited.then(() => "exited" as const),
+                Bun.sleep(100).then(() => "waiting" as const),
+            ]);
+            expect(state).toBe("waiting");
+        } finally {
+            rmSync(lockPath, {recursive: true, force: true});
+        }
+        expect(await child.exited, await error).toBe(0);
+        expect(readFileSync(fx.target, "utf8")).toBe(updated);
     });
 
     test("refuses missing approval and duplicate live Plan sections", () => {

@@ -112,8 +112,8 @@ afterAll(() => rmSync(sandbox, {recursive: true, force: true}));
 describe("repeatability mutation guards", () => {
     test("each load-bearing guard reaches a failing production test", () => {
         const baseline = runTests([
-            "test/routing-scope.test.ts",
-            "test/artifact-scope-migration.test.ts",
+            "test/routing-probe.test.ts",
+            "test/routing-write.test.ts",
             "test/branch-policy.test.ts",
             "test/setup-cli-profiles.test.ts",
             "test/qa-artifact.test.ts",
@@ -123,16 +123,16 @@ describe("repeatability mutation guards", () => {
         expect(baseline.exitCode, baseline.output).toBe(0);
 
         expectMutationFailure(
-            "lib/skill-routing.ts",
-            "        if (current.slice(start, end) === block) {\n            return {status: \"present\", file};\n        }",
-            "        if (false) {\n            return {status: \"present\", file};\n        }",
-            ["test/routing-scope.test.ts"],
+            "scripts/resolvers/preamble/gen-preamble-bash.ts",
+            "for ROUTING_FILE in \"${globalFile}\" \"${projectFile}\"; do",
+            "for ROUTING_FILE in \"${projectFile}\"; do",
+            ["test/routing-probe.test.ts"],
         );
         expectMutationFailure(
-            "lib/artifact-migration.ts",
-            "        if (existsSync(entry.target) && readFileSync(entry.target, \"utf8\") !== entry.content) {",
+            "lib/routing-write.ts",
+            "        if (existing.includes(\"## Skill routing\")) {",
             "        if (false) {",
-            ["test/artifact-scope-migration.test.ts"],
+            ["test/routing-write.test.ts"],
         );
         expectMutationFailure(
             "lib/branch-policy.ts",

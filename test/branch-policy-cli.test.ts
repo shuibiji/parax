@@ -129,8 +129,47 @@ describe("branch policy CLI", () => {
         });
     });
 
+    /**
+     * 验证本地远端头缺失时仍从真实远端保护默认分支
+     */
+    test("uses the live origin HEAD when the local symbolic ref is missing", () => {
+        git(repo, "push", "origin", "main:refs/heads/trunk");
+        git(remote, "symbolic-ref", "HEAD", "refs/heads/trunk");
+        git(repo, "remote", "set-head", "origin", "main");
+        git(repo, "remote", "set-head", "origin", "-d");
+        git(repo, "switch", "-c", "trunk");
+
+        const result = run("status");
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toMatchObject({
+            current: "trunk",
+            base: "trunk",
+            protected: true,
+        });
+    });
+
+    /**
+     * 验证无法确定默认分支时按未知状态停止
+     */
+    test("fails closed when the default branch cannot be established", () => {
+        git(repo, "switch", "-c", "trunk");
+        git(repo, "branch", "-D", "main");
+        git(repo, "update-ref", "-d", "refs/remotes/origin/main");
+        git(repo, "update-ref", "-d", "refs/remotes/origin/HEAD");
+        git(repo, "remote", "set-url", "origin", join(sandbox, "missing.git"));
+
+        const result = run("status");
+        expect(result.exitCode).toBe(3);
+        expect(JSON.parse(result.stdout)).toMatchObject({
+            current: "trunk",
+            detached: false,
+            base: null,
+            protected: null,
+        });
+    });
+
     test("returns no suggestion in ask mode", () => {
-        const result = run("suggest", "--type", "feat", "--text", "routing scope");
+        const result = run("suggest", "--type", "feat", "--text", "checkout flow");
         expect(result.exitCode, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toEqual({
             mode: "ask",
@@ -139,9 +178,15 @@ describe("branch policy CLI", () => {
     });
 
     test("honors a configured smart pattern and all configured protections", () => {
-        mkdirSync(join(repo, ".parax"), {recursive: true});
+        const projectConfig = join(
+            env.PARAX_STATE_ROOT!,
+            "projects",
+            "owner-repo",
+            "config.json",
+        );
+        mkdirSync(join(projectConfig, ".."), {recursive: true});
         writeFileSync(
-            join(repo, ".parax", "config.json"),
+            projectConfig,
             JSON.stringify({
                 version: 1,
                 base_branch: "trunk",
@@ -175,14 +220,14 @@ describe("branch policy CLI", () => {
             "--type",
             "feat",
             "--text",
-            "routing scope",
+            "checkout flow",
             "--ticket",
             "PROJ-42",
         );
         expect(suggestion.exitCode, suggestion.stderr).toBe(0);
         expect(JSON.parse(suggestion.stdout)).toEqual({
             mode: "smart",
-            name: "PROJ-42-routing-scope",
+            name: "PROJ-42-checkout-flow",
             source: "configured",
             pattern: "{ticket}-{slug}",
             local: false,
@@ -197,11 +242,11 @@ describe("branch policy CLI", () => {
         git(repo, "update-ref", "-d", "refs/remotes/origin/feature/login");
         git(repo, "update-ref", "-d", "refs/remotes/origin/feature/checkout");
 
-        const result = run("suggest", "--type", "feat", "--text", "routing scope");
+        const result = run("suggest", "--type", "feat", "--text", "checkout flow");
         expect(result.exitCode, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toEqual({
             mode: "smart",
-            name: "feature/routing-scope",
+            name: "feature/checkout-flow",
             source: "project",
             pattern: "feature/{slug}",
             local: false,
@@ -223,15 +268,15 @@ describe("branch policy CLI", () => {
 
     test("finds a live remote collision after the tracking ref is removed", () => {
         configureGlobalMode("smart");
-        git(repo, "branch", "feat/routing-scope");
-        git(repo, "push", "origin", "feat/routing-scope");
-        git(repo, "update-ref", "-d", "refs/remotes/origin/feat/routing-scope");
-        git(repo, "branch", "-D", "feat/routing-scope");
+        git(repo, "branch", "feat/checkout-flow");
+        git(repo, "push", "origin", "feat/checkout-flow");
+        git(repo, "update-ref", "-d", "refs/remotes/origin/feat/checkout-flow");
+        git(repo, "branch", "-D", "feat/checkout-flow");
 
-        const result = run("validate", "--name", "feat/routing-scope");
+        const result = run("validate", "--name", "feat/checkout-flow");
         expect(result.exitCode, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toEqual({
-            name: "feat/routing-scope",
+            name: "feat/checkout-flow",
             valid: true,
             local: false,
             remote: "exists",
@@ -241,14 +286,42 @@ describe("branch policy CLI", () => {
     test("blocks availability claims when the live remote query is unknown", () => {
         git(repo, "remote", "set-url", "origin", join(sandbox, "missing.git"));
 
-        const result = run("validate", "--name", "feat/routing-scope");
+        const result = run("validate", "--name", "feat/checkout-flow");
         expect(result.exitCode).toBe(3);
         expect(JSON.parse(result.stdout)).toEqual({
-            name: "feat/routing-scope",
+            name: "feat/checkout-flow",
             valid: true,
             local: false,
             remote: "unknown",
         });
+    });
+
+    /**
+     * 验证重复探测和校验不会修改仓库或远端状态
+     */
+    test("keeps local and remote Git state unchanged across repeated checks", () => {
+        configureGlobalMode("smart");
+        /**
+         * 捕获本地仓库和远端引用状态
+         * @returns 当前 Git 状态快照
+         */
+        const snapshot = () => ({
+            head: git(repo, "rev-parse", "HEAD"),
+            branch: git(repo, "branch", "--show-current"),
+            status: git(repo, "status", "--porcelain=v1", "--untracked-files=all"),
+            refs: git(repo, "for-each-ref", "--format=%(refname):%(objectname)", "refs/heads", "refs/remotes"),
+            config: git(repo, "config", "--local", "--list"),
+            remoteRefs: git(remote, "for-each-ref", "--format=%(refname):%(objectname)", "refs/heads"),
+        });
+        const before = snapshot();
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+            expect(run("status").exitCode).toBe(0);
+            expect(run("suggest", "--type", "fix", "--text", "retry safety").exitCode).toBe(0);
+            expect(run("validate", "--name", "fix/retry-safety").exitCode).toBe(0);
+        }
+
+        expect(snapshot()).toEqual(before);
     });
 
     test("rejects invalid exact names before they can be created", () => {

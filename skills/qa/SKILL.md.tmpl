@@ -1,18 +1,17 @@
 ---
 name: qa
 description: |
-  Executes behavior at its real Browser, HTTP, command, or test boundary and finalizes
-  QA evidence. It may repair only failures it actually reproduced; a Plan is optional.
+  Use to execute behavior at its real Browser, HTTP, command, or test boundary and
+  finalize QA evidence. It may repair only failures it actually reproduced; a Plan is optional.
 allowed-tools:
   - Bash
   - Read
   - Write
   - Edit
   - AskUserQuestion
-triggers:
-  - run QA
-  - test and fix this
-  - verify and repair
+when_to_use: |
+  Use when the user wants real behavior executed with durable QA evidence and permits
+  repair only after a failure is reproduced, such as “verify and repair this workflow”.
 preamble-tier: 2
 metadata:
   version: "1.0.0"

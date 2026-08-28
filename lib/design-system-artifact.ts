@@ -7,7 +7,7 @@ import {existsSync, readFileSync} from "node:fs";
 import {basename} from "node:path";
 
 import {readDesignApproval} from "./design-artifact.ts";
-import {writeFileAtomic} from "./file-transaction.ts";
+import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 import {extractProposedDesign} from "./plan-artifact.ts";
 
 // 设计系统产物要求的二级标题顺序
@@ -176,6 +176,19 @@ export function parseDesignSystem(content: string): ParsedDesignSystem {
 }
 
 /**
+ * 提取设计决策表中的数据行
+ * @param design 已解析设计系统
+ * @returns 保持原顺序的决策行
+ */
+function decisionRows(design: ParsedDesignSystem): string[] {
+    return design.sections.get("Decisions Log")!
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(2);
+}
+
+/**
  * 检查设计系统文件是否存在并符合结构
  * @param target 设计系统文件路径
  * @returns 检查结果
@@ -281,16 +294,26 @@ export function writeDesignSystem(options: {
         throw new Error(`design system approval cannot come from ${approval.kind}`);
     }
     const digest = designSystemDigest(design.content);
-    if (existsSync(options.target)) {
-        const current = readFileSync(options.target, "utf8");
-        const currentDigest = designSystemDigest(current);
-        if (currentDigest === digest) {
-            return {changed: false, digest, approvalRunId: approval.runId};
+    return withFileLock(options.target, "DESIGN.md", () => {
+        if (existsSync(options.target)) {
+            const current = readFileSync(options.target, "utf8");
+            const currentDigest = designSystemDigest(current);
+            if (currentDigest === digest) {
+                return {changed: false, digest, approvalRunId: approval.runId};
+            }
+            if (!options.expectedCurrentDigest || options.expectedCurrentDigest !== currentDigest) {
+                throw new Error("DESIGN.md conflicts with the approved content; the current digest must be confirmed");
+            }
+            const previousDecisions = decisionRows(parseDesignSystem(current));
+            const nextDecisions = decisionRows(design);
+            if (previousDecisions.some((row, index) => nextDecisions[index] !== row)) {
+                throw new Error("DESIGN.md must preserve existing Decisions Log rows in order");
+            }
+            if (nextDecisions.length === previousDecisions.length) {
+                throw new Error("DESIGN.md updates must append a Decisions Log row");
+            }
         }
-        if (!options.expectedCurrentDigest || options.expectedCurrentDigest !== currentDigest) {
-            throw new Error("DESIGN.md conflicts with the approved content; the current digest must be confirmed");
-        }
-    }
-    writeFileAtomic(options.target, design.content);
-    return {changed: true, digest, approvalRunId: approval.runId};
+        writeFileAtomic(options.target, design.content);
+        return {changed: true, digest, approvalRunId: approval.runId};
+    });
 }

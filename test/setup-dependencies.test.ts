@@ -97,12 +97,43 @@ describe("Setup profile prompts", () => {
         const result = await promptForSetupCapabilities(
             ["claude"],
             "default",
-            {browserAvailable: false, codexAvailable: false, codegraphAvailable: false},
+            {
+                browserAvailable: false,
+                codexAvailable: false,
+                codegraphAvailable: false,
+                contextModeAvailable: false,
+            },
             promptApi([[]], [], seen),
         );
         expect(result).toEqual([]);
         expect(seen[0]?.initialValues).toEqual([]);
         expect(seen[0]?.options.map(({value}) => value)).toEqual(["codex", "codegraph"]);
+    });
+
+    test("shows Context Mode only in Custom as an unchecked third-party add-on", async () => {
+        const seen: MultiselectOptions[] = [];
+        const state = {
+            browserAvailable: false,
+            codexAvailable: false,
+            codegraphAvailable: false,
+            contextModeAvailable: false,
+        };
+        await promptForSetupCapabilities(
+            ["claude"],
+            "custom",
+            state,
+            promptApi([[]], [], seen),
+        );
+        expect(seen[0]?.options.map(({value}) => value)).toEqual([
+            "browser",
+            "codex",
+            "codegraph",
+            "context-mode",
+        ]);
+        expect(seen[0]?.initialValues).not.toContain("context-mode");
+        const contextMode = seen[0]?.options.find(({value}) => value === "context-mode");
+        expect(contextMode?.hint).toMatch(/third-party/i);
+        expect(contextMode?.hint).toMatch(/long tasks/i);
     });
 
     test("shows required Codex with its installed version for both hosts", async () => {
@@ -112,6 +143,7 @@ describe("Setup profile prompts", () => {
             codexAvailable: true,
             codexVersion: "codex-cli 0.149.0",
             codegraphAvailable: false,
+            contextModeAvailable: false,
         };
         await promptForSetupCapabilities(
             ["claude", "codex"],
@@ -138,6 +170,7 @@ describe("Setup profile prompts", () => {
                 codexVersion: "codex-cli 0.149.0",
                 codegraphAvailable: true,
                 codegraphVersion: "codegraph 1.2.3",
+                contextModeAvailable: false,
             },
             promptApi([["codegraph"]], [], seen),
         );
@@ -152,7 +185,12 @@ describe("Setup profile prompts", () => {
         const result = await promptForSetupCapabilities(
             ["claude", "codex"],
             "custom",
-            {browserAvailable: true, codexAvailable: true, codegraphAvailable: true},
+            {
+                browserAvailable: true,
+                codexAvailable: true,
+                codegraphAvailable: true,
+                contextModeAvailable: false,
+            },
             promptApi([["browser", "codegraph"]], [], seen),
         );
         expect(result).toEqual(["browser", "codegraph"]);

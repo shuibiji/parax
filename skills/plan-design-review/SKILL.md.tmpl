@@ -6,13 +6,14 @@ description: |
 allowed-tools:
   - Bash
   - Read
+  - Glob
+  - Grep
   - Write
   - Edit
   - AskUserQuestion
-triggers:
-  - review the design plan
-  - review UX decisions
-  - design plan review
+when_to_use: |
+  Use when the user wants a focused pre-implementation review of UI, UX, interaction,
+  or visual decisions in an existing Plan, such as “review the interface design in this Plan”.
 preamble-tier: 2
 metadata:
   version: "1.0.0"

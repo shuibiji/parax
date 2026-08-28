@@ -4,7 +4,7 @@
 import {createHash} from "node:crypto";
 import {existsSync, readFileSync} from "node:fs";
 
-import {writeFileAtomic} from "./file-transaction.ts";
+import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
 // 待办工作量等级
 export type TodoEffort = "S" | "M" | "L" | "XL";
@@ -583,48 +583,50 @@ export function inspectTodos(target: string): TodosInspection {
 export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult {
     const input = validateInput(rawInput);
     const id = todoId(input.component, input.sourceKey);
-    if (!existsSync(target)) {
-        const lines = [
-            "# TODOS",
-            "",
-            `## ${input.component}`,
-            "",
-            ...itemLines(id, input),
-            "",
-            "## Completed",
-        ];
-        writeFileAtomic(target, serialize(lines, "\n"));
-        return {id, changed: true, state: "open"};
-    }
-
-    const {content, parsed} = ensureCanonical(target);
-    const existing = parsed.items.find((item) => item.id === id);
-    if (existing?.state === "completed") {
-        return {id, changed: false, state: "completed"};
-    }
-
-    let lines = [...parsed.lines];
-    if (existing) {
-        lines = updateExisting(lines, existing, input);
-    } else {
-        const bounds = componentBounds(parsed, input.component);
-        if (bounds) {
-            lines.splice(bounds.end, 0, ...itemLines(id, input), "");
-        } else {
-            lines.splice(parsed.completedLine, 0, `## ${input.component}`, "", ...itemLines(id, input), "");
+    return withFileLock(target, "TODOS.md", () => {
+        if (!existsSync(target)) {
+            const lines = [
+                "# TODOS",
+                "",
+                `## ${input.component}`,
+                "",
+                ...itemLines(id, input),
+                "",
+                "## Completed",
+            ];
+            writeFileAtomic(target, serialize(lines, "\n"));
+            return {id, changed: true, state: "open"};
         }
-    }
-    lines = sortComponent(lines, input.component, parsed.eol);
-    const next = serialize(lines, parsed.eol, true);
-    if (next === content) {
-        return {id, changed: false, state: "open"};
-    }
-    const checked = parseContent(next);
-    if (checked.errors.length > 0) {
-        throw new Error(`refusing invalid TODOS.md update: ${checked.errors.join("; ")}`);
-    }
-    writeFileAtomic(target, next);
-    return {id, changed: true, state: "open"};
+
+        const {content, parsed} = ensureCanonical(target);
+        const existing = parsed.items.find((item) => item.id === id);
+        if (existing?.state === "completed") {
+            return {id, changed: false, state: "completed"};
+        }
+
+        let lines = [...parsed.lines];
+        if (existing) {
+            lines = updateExisting(lines, existing, input);
+        } else {
+            const bounds = componentBounds(parsed, input.component);
+            if (bounds) {
+                lines.splice(bounds.end, 0, ...itemLines(id, input), "");
+            } else {
+                lines.splice(parsed.completedLine, 0, `## ${input.component}`, "", ...itemLines(id, input), "");
+            }
+        }
+        lines = sortComponent(lines, input.component, parsed.eol);
+        const next = serialize(lines, parsed.eol, true);
+        if (next === content) {
+            return {id, changed: false, state: "open"};
+        }
+        const checked = parseContent(next);
+        if (checked.errors.length > 0) {
+            throw new Error(`refusing invalid TODOS.md update: ${checked.errors.join("; ")}`);
+        }
+        writeFileAtomic(target, next);
+        return {id, changed: true, state: "open"};
+    });
 }
 
 /**
@@ -637,32 +639,34 @@ export function annotateTodoFixed(
     target: string,
     options: {id: string; skill: string; branch: string; date: string},
 ): TodoMutationResult {
-    const {content, parsed} = ensureCanonical(target);
-    const item = parsed.items.find((candidate) => candidate.id === options.id);
-    if (!item) {
-        throw new Error(`TODO '${options.id}' was not found`);
-    }
-    if (item.state === "completed") {
-        return {id: item.id, changed: false, state: "completed"};
-    }
-    const skill = validateText(options.skill, "skill");
-    const branch = validateText(options.branch, "branch");
-    const date = validateDate(options.date);
-    const value = `${skill} on ${branch} (${date}), pending ship`;
-    const line = `**Fixed:** ${value}`;
-    const lines = [...parsed.lines];
-    const existing = item.fields.get("Fixed");
-    if (existing) {
-        lines[existing.line] = line;
-    } else {
-        lines.splice(item.fields.get("Priority")!.line + 1, 0, line);
-    }
-    const next = serialize(lines, parsed.eol, true);
-    if (next === content) {
-        return {id: item.id, changed: false, state: "open"};
-    }
-    writeFileAtomic(target, next);
-    return {id: item.id, changed: true, state: "open"};
+    return withFileLock(target, "TODOS.md", () => {
+        const {content, parsed} = ensureCanonical(target);
+        const item = parsed.items.find((candidate) => candidate.id === options.id);
+        if (!item) {
+            throw new Error(`TODO '${options.id}' was not found`);
+        }
+        if (item.state === "completed") {
+            return {id: item.id, changed: false, state: "completed"};
+        }
+        const skill = validateText(options.skill, "skill");
+        const branch = validateText(options.branch, "branch");
+        const date = validateDate(options.date);
+        const value = `${skill} on ${branch} (${date}), pending ship`;
+        const line = `**Fixed:** ${value}`;
+        const lines = [...parsed.lines];
+        const existing = item.fields.get("Fixed");
+        if (existing) {
+            lines[existing.line] = line;
+        } else {
+            lines.splice(item.fields.get("Priority")!.line + 1, 0, line);
+        }
+        const next = serialize(lines, parsed.eol, true);
+        if (next === content) {
+            return {id: item.id, changed: false, state: "open"};
+        }
+        writeFileAtomic(target, next);
+        return {id: item.id, changed: true, state: "open"};
+    });
 }
 
 /**
@@ -692,53 +696,55 @@ export function completeTodo(
     target: string,
     options: {id: string; version: string; date: string},
 ): TodoMutationResult {
-    const version = validateText(options.version, "version");
-    if (!/^\d+\.\d+\.\d+$/.test(version)) {
-        throw new Error(`version must use X.Y.Z (got '${version}')`);
-    }
-    const date = validateDate(options.date);
-    const {content, parsed} = ensureCanonical(target);
-    const item = parsed.items.find((candidate) => candidate.id === options.id);
-    if (!item) {
-        throw new Error(`TODO '${options.id}' was not found`);
-    }
-    if (item.state === "completed") {
-        return {id: item.id, changed: false, state: "completed"};
-    }
+    return withFileLock(target, "TODOS.md", () => {
+        const version = validateText(options.version, "version");
+        if (!/^\d+\.\d+\.\d+$/.test(version)) {
+            throw new Error(`version must use X.Y.Z (got '${version}')`);
+        }
+        const date = validateDate(options.date);
+        const {content, parsed} = ensureCanonical(target);
+        const item = parsed.items.find((candidate) => candidate.id === options.id);
+        if (!item) {
+            throw new Error(`TODO '${options.id}' was not found`);
+        }
+        if (item.state === "completed") {
+            return {id: item.id, changed: false, state: "completed"};
+        }
 
-    let block = trimBlankEdges(parsed.lines.slice(item.start, item.end));
-    block = block.filter((line) => !/^\*\*(Fixed|Completed):\*\*/.test(line));
-    const priorityLine = block.findIndex((line) => line.startsWith("**Priority:**"));
-    block.splice(priorityLine + 1, 0, `**Completed:** v${version} (${date})`);
+        let block = trimBlankEdges(parsed.lines.slice(item.start, item.end));
+        block = block.filter((line) => !/^\*\*(Fixed|Completed):\*\*/.test(line));
+        const priorityLine = block.findIndex((line) => line.startsWith("**Priority:**"));
+        block.splice(priorityLine + 1, 0, `**Completed:** v${version} (${date})`);
 
-    const lines = [...parsed.lines];
-    lines.splice(item.start, item.end - item.start);
-    let reparsed = parseContent(serialize(lines, parsed.eol));
-    if (item.component) {
-        const oldBounds = componentBounds(reparsed, item.component);
-        if (oldBounds) {
-            const body = lines.slice(oldBounds.start + 1, oldBounds.end);
-            if (body.every((line) => line.trim() === "")) {
-                lines.splice(oldBounds.start, oldBounds.end - oldBounds.start);
+        const lines = [...parsed.lines];
+        lines.splice(item.start, item.end - item.start);
+        let reparsed = parseContent(serialize(lines, parsed.eol));
+        if (item.component) {
+            const oldBounds = componentBounds(reparsed, item.component);
+            if (oldBounds) {
+                const body = lines.slice(oldBounds.start + 1, oldBounds.end);
+                if (body.every((line) => line.trim() === "")) {
+                    lines.splice(oldBounds.start, oldBounds.end - oldBounds.start);
+                }
             }
         }
-    }
-    reparsed = parseContent(serialize(lines, parsed.eol));
-    const insertAt = lines.length;
-    if (lines.length > reparsed.completedLine + 1 && lines[lines.length - 1]!.trim() !== "") {
-        lines.push("");
-    }
-    lines.splice(insertAt > lines.length ? lines.length : insertAt, 0, ...block);
-    const next = serialize(lines, parsed.eol, true);
-    const checked = parseContent(next);
-    if (checked.errors.length > 0) {
-        throw new Error(`refusing invalid TODO completion: ${checked.errors.join("; ")}`);
-    }
-    if (next === content) {
-        return {id: item.id, changed: false, state: "completed"};
-    }
-    writeFileAtomic(target, next);
-    return {id: item.id, changed: true, state: "completed"};
+        reparsed = parseContent(serialize(lines, parsed.eol));
+        const insertAt = lines.length;
+        if (lines.length > reparsed.completedLine + 1 && lines[lines.length - 1]!.trim() !== "") {
+            lines.push("");
+        }
+        lines.splice(insertAt > lines.length ? lines.length : insertAt, 0, ...block);
+        const next = serialize(lines, parsed.eol, true);
+        const checked = parseContent(next);
+        if (checked.errors.length > 0) {
+            throw new Error(`refusing invalid TODO completion: ${checked.errors.join("; ")}`);
+        }
+        if (next === content) {
+            return {id: item.id, changed: false, state: "completed"};
+        }
+        writeFileAtomic(target, next);
+        return {id: item.id, changed: true, state: "completed"};
+    });
 }
 
 /**
@@ -748,20 +754,22 @@ export function completeTodo(
  * @returns 是否发生变更及最终状态
  */
 export function replaceTodos(target: string, staged: string): {changed: boolean; status: "canonical"} {
-    if (!existsSync(staged)) {
-        throw new Error(`staged TODOS.md does not exist: ${staged}`);
-    }
-    const stagedContent = readFileSync(staged, "utf8");
-    const parsed = parseContent(stagedContent);
-    if (parsed.errors.length > 0) {
-        throw new Error(`staged TODOS.md is not canonical: ${parsed.errors.join("; ")}`);
-    }
-    const current = existsSync(target) ? readFileSync(target, "utf8") : null;
-    if (current === stagedContent) {
-        return {changed: false, status: "canonical"};
-    }
-    writeFileAtomic(target, stagedContent);
-    return {changed: true, status: "canonical"};
+    return withFileLock(target, "TODOS.md", () => {
+        if (!existsSync(staged)) {
+            throw new Error(`staged TODOS.md does not exist: ${staged}`);
+        }
+        const stagedContent = readFileSync(staged, "utf8");
+        const parsed = parseContent(stagedContent);
+        if (parsed.errors.length > 0) {
+            throw new Error(`staged TODOS.md is not canonical: ${parsed.errors.join("; ")}`);
+        }
+        const current = existsSync(target) ? readFileSync(target, "utf8") : null;
+        if (current === stagedContent) {
+            return {changed: false, status: "canonical"};
+        }
+        writeFileAtomic(target, stagedContent);
+        return {changed: true, status: "canonical"};
+    });
 }
 
 /**

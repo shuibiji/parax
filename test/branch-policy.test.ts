@@ -56,8 +56,8 @@ describe("branch name suggestions", () => {
     test("uses conventional typed names as the smart fallback", () => {
         expect(suggestBranchName({
             type: "feat",
-            slug: "routing scope",
-        })).toBe("feat/routing-scope");
+            slug: "checkout flow",
+        })).toBe("feat/checkout-flow");
         expect(suggestBranchName({
             type: "fix",
             slug: "login timeout",
@@ -68,19 +68,19 @@ describe("branch name suggestions", () => {
     test("uses an explicit project template without adding a prefix", () => {
         expect(suggestBranchName({
             type: "feat",
-            slug: "routing scope",
+            slug: "checkout flow",
             ticket: "PROJ-42",
             pattern: "{ticket}-{slug}",
-        })).toBe("PROJ-42-routing-scope");
+        })).toBe("PROJ-42-checkout-flow");
     });
 
     test("infers a repeated project convention before using the fallback", () => {
         expect(suggestSmartBranchName({
             type: "feat",
-            slug: "routing scope",
+            slug: "checkout flow",
             observedBranches: ["feature/login", "feature/checkout", "fix/session"],
         })).toEqual({
-            name: "feature/routing-scope",
+            name: "feature/checkout-flow",
             pattern: "feature/{slug}",
             source: "project",
         });
@@ -98,17 +98,17 @@ describe("branch name suggestions", () => {
     test("falls back when the observed branches do not establish a convention", () => {
         expect(suggestSmartBranchName({
             type: "feat",
-            slug: "routing scope",
+            slug: "checkout flow",
             observedBranches: ["feature/login", "release/2.0", "main"],
         })).toEqual({
-            name: "feat/routing-scope",
+            name: "feat/checkout-flow",
             pattern: "{type}/{slug}",
             source: "fallback",
         });
     });
 
     test("validates exact user names and rejects invalid references", () => {
-        expect(validateBranchName("team/routing-scope")).toEqual({valid: true});
+        expect(validateBranchName("team/checkout-flow")).toEqual({valid: true});
         expect(validateBranchName("bad name").valid).toBe(false);
         expect(validateBranchName("main..next").valid).toBe(false);
     });

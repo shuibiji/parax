@@ -1,23 +1,23 @@
 ---
 name: implement
 description: |
-  Implements either a selected Plan or a direct request using TDD and shared checklists.
-  With a Plan, the Plan remains the primary requirement; engineering-review and CASE
-  decisions are checked before code is written.
+  Use to implement either a selected Plan or a direct request through TDD and shared
+  checklists. With a Plan, it checks engineering-review and CASE decisions before coding.
 allowed-tools:
   - Bash
   - Read
+  - Glob
+  - Grep
   - Write
   - Edit
   - Agent
   - AskUserQuestion
-triggers:
-  - implement
-  - build it
-  - 编码 / 实现
+when_to_use: |
+  Use when the user wants an existing Plan or a direct request built with tests,
+  such as “build this Plan” or “build this feature”. Do not use for planning or review alone.
 preamble-tier: 2
 metadata:
-  version: "2.0.0"
+  version: "1.0.0"
 ---
 
 <!-- parax-decision:route:direct -->
@@ -27,7 +27,7 @@ metadata:
 Two modes, keyed by whether an exact plan was selected — announce which one you are in.
 <!-- parax-decision:route:pipeline -->
 **Pipeline**: build one planned requirement into code or another deliverable. The selected plan is
-read-only during implementation and remains the primary contract. plan-eng-review is strongly
+read-only during implementation and remains the primary requirement. plan-eng-review is strongly
 recommended before code is written. A missing record requires a warning and explicit current-run
 decision. A clean or durably risk-accepted record proceeds; an issues-found record requires a
 warning and explicit acceptance for the current run. Its optional CASE section adds concrete
@@ -53,6 +53,9 @@ the pipeline (/review, then /ship). Progress is the branch diff — no notes fil
 bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status
 ```
 
+- Exit 3 or `base: null` → STOP before plan selection or business-code mutation. The default branch
+  could not be established. Restore origin access or configure `base_branch`; never infer that the
+  current branch is unprotected.
 - `detached: true` → STOP. A detached HEAD needs an explicit branch decision.
 - `protected: false` → continue on the existing branch. A non-standard name may be reported, but
   never rename an existing branch automatically.
@@ -126,9 +129,8 @@ grants commit, push, PR/MR, or merge permission.
    current-branch audit rows plus plan-bound records from every branch log, so a reviewed project
    plan remains attributable after switching to the implementation branch.
    - **Ledger integrity**: parax-review-log read skips malformed JSON lines (warned on stderr).
-     If records are missing or the output reports gaps, run
-     `bun ${PARAX_ROOT}/bin/parax-artifacts.ts status`, inspect the reported `reviewDir`,
-     repair the bad line, then re-run.
+     If records are missing or the output reports gaps, inspect the exact `*-reviews.jsonl` path named
+     by the warning under `~/.parax/projects/<slug>/`, repair the bad line, then re-run.
    - **Scope the evidence**: find the most recent records per type within the last 7 days whose
      `plan` exactly matches the selected plan's basename. Ignore records without `plan`; they
      cannot be attributed to this requirement. Do not require the record's storage branch to

@@ -112,6 +112,40 @@ describe("appendJsonl and readJsonl", () => {
         expect(warnings[0]).toContain("line 2: malformed JSON");
     });
 
+    test("serializes append and interrupted-tail repair across processes", async () => {
+        const file = join(sandbox, "concurrent.jsonl");
+        const lockPath = `${file}.lock`;
+        mkdirSync(lockPath);
+        writeFileSync(join(lockPath, "owner.json"), `${JSON.stringify({
+            pid: process.pid,
+            token: "jsonl-store-test",
+            createdAt: Date.now(),
+        })}\n`);
+        const runner = join(sandbox, "append-jsonl.ts");
+        writeFileSync(
+            runner,
+            `import {appendJsonl} from ${JSON.stringify(join(import.meta.dir, "..", "lib", "jsonl-store.ts"))};\n` +
+                `appendJsonl(${JSON.stringify(file)}, {id: 1, text: "concurrent"});\n`,
+        );
+        const child = Bun.spawn([process.execPath, runner], {
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        const error = new Response(child.stderr).text();
+        try {
+            const state = await Promise.race([
+                child.exited.then(() => "exited" as const),
+                Bun.sleep(100).then(() => "waiting" as const),
+            ]);
+            expect(state).toBe("waiting");
+        } finally {
+            rmSync(lockPath, {recursive: true, force: true});
+        }
+        expect(await child.exited, await error).toBe(0);
+        expect(readJsonl(file)).toEqual([{id: 1, text: "concurrent"}]);
+    });
+
     test("rejects values JSON.stringify cannot serialize as a record", () => {
         for (const value of [undefined, () => undefined, Symbol("x")]) {
             expect(() => appendJsonl(join(sandbox, "bad.jsonl"), value)).toThrow(TypeError);

@@ -14,13 +14,16 @@
 export function genExplainPrompt(binDir: string): string {
     return `## Answer detail preference (one-time)
 
-If \`EXPLAIN_PROMPTED\` is \`no\` AND \`EXPLAIN_LEVEL_SET\` is \`false\` AND \`SESSION_KIND\` is \`interactive\`: ask once via AskUserQuestion:
+If \`EXPLAIN_PROMPTED\` is \`no\` AND \`EXPLAIN_LEVEL_SET\` is \`false\` AND \`SESSION_KIND\` is \`interactive\`: ask once via AskUserQuestion.
 
-> parax answers in detail by default (terms explained, outcomes framed). Keep detailed answers, or switch to terse?
+Ask in the user's current language whether to keep detailed answers or switch to terse. Explain that
+ParaX defaults to detailed answers, including useful term explanations and outcome context. Keep
+option keys A and B and the commands below unchanged. Write the option labels and descriptions in
+the user's current language.
 
 Options:
-- A) Keep detailed (recommended) — runs \`bun ${binDir}parax-config.ts set explain_level default\`
-- B) Terse — shorter answers, no term explanations — runs \`bun ${binDir}parax-config.ts set explain_level terse\`
+- A) The option meaning keep detailed; keep the literal \`(recommended)\` marker on this option — runs \`bun ${binDir}parax-config.ts set explain_level default\`
+- B) The option meaning terse with shorter answers and no optional term explanations — runs \`bun ${binDir}parax-config.ts set explain_level terse\`
 
 Run the chosen command, then always run:
 
@@ -28,7 +31,8 @@ Run the chosen command, then always run:
 touch ~/.parax/.explain-prompted 2>/dev/null || true
 \`\`\`
 
-Tell the user once: "Change it any time with \`bun ${binDir}parax-config.ts set explain_level default\` (or \`terse\`)."
+Tell the user once, in their current language, that they can change this setting any time with
+\`bun ${binDir}parax-config.ts set explain_level default\` or the corresponding \`terse\` command.
 
 If \`EXPLAIN_PROMPTED\` is \`no\` but \`EXPLAIN_LEVEL_SET\` is \`true\` (user already chose by command — that counts as answered): don't ask, just run \`touch ~/.parax/.explain-prompted 2>/dev/null || true\`.
 

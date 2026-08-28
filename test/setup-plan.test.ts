@@ -15,6 +15,7 @@ describe("Setup capability plan", () => {
             browser: true,
             codex: false,
             codegraph: false,
+            contextMode: false,
         });
         expect(setupCapabilityChoices(["claude"], "default")).toEqual([
             {name: "codex", required: false},
@@ -27,6 +28,7 @@ describe("Setup capability plan", () => {
             browser: true,
             codex: true,
             codegraph: false,
+            contextMode: false,
         });
         expect(setupCapabilityChoices(["codex"], "default")).toEqual([
             {name: "codegraph", required: false},
@@ -34,11 +36,13 @@ describe("Setup capability plan", () => {
         expect(setupCapabilityChoices(["codex"], "custom")).toEqual([
             {name: "browser", required: false},
             {name: "codegraph", required: false},
+            {name: "context-mode", required: false},
         ]);
         expect(createSetupCapabilityPlan(["claude", "codex"], "custom", ["browser"])).toEqual({
             browser: true,
             codex: true,
             codegraph: false,
+            contextMode: false,
         });
         expect(setupCapabilityChoices(["claude", "codex"], "default")).toContainEqual({
             name: "codex",
@@ -54,12 +58,13 @@ describe("Setup capability plan", () => {
         expect(createSetupCapabilityPlan(
             ["claude"],
             "custom",
-            ["browser", "codex", "codegraph"],
-        )).toEqual({browser: true, codex: true, codegraph: true});
+            ["browser", "codex", "codegraph", "context-mode"],
+        )).toEqual({browser: true, codex: true, codegraph: true, contextMode: true});
         expect(createSetupCapabilityPlan(["claude"], "custom", [])).toEqual({
             browser: false,
             codex: false,
             codegraph: false,
+            contextMode: false,
         });
     });
 

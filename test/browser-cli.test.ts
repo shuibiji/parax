@@ -48,7 +48,7 @@ interface CliFixture {
  * @returns 夹具路径和环境变量
  */
 function fixture(): CliFixture {
-    const root = mkdtempSync(join(tmpdir(), "parax-browser-cli-"));
+    const root = mkdtempSync(join(tmpdir(), "p-br-"));
     roots.push(root);
     const home = join(root, "home");
     const repo = join(root, "repo");

@@ -56,9 +56,9 @@ substitute. Follow the **failure fallback** below.
 call.** Same information as the tool format below, different structure
 (paragraphs, not ✅/❌ bullets). It MUST surface this triad:
 
-1. **A clear ELI10 of the issue itself** — plain English on what's being decided
-   and why it matters (the question, not per-choice), naming the stakes. Lead
-   with it.
+1. **A clear ELI10 of the issue itself** — plain, natural language matching the user's current
+   language, explaining what's being decided and why it matters (the question, not per-choice),
+   and naming the stakes. Lead with it.
 2. **Completeness scores per choice** — explicit \`Completeness: X/10\` on EACH
    choice (10 complete, 7 happy-path, 3 shortcut); use the kind-note when
    options differ in kind not coverage, but never silently drop the score.
@@ -89,12 +89,14 @@ explicit choice as not-yet-confirmed.
 
 ### Format
 
-Every AskUserQuestion is a decision brief sent as tool_use, not prose:
+Every AskUserQuestion is a decision brief sent as tool_use, not prose. Keep the fixed labels and
+option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
+user's current language:
 
 \`\`\`
 D<N> — <one-line question title>
 Project/branch/task: <1 short grounding sentence using _BRANCH>
-ELI10: <plain English a 16-year-old could follow, 2-4 sentences, name the stakes>
+ELI10: <plain, natural language matching the user's current language; 2-4 sentences naming the stakes>
 Stakes if we pick wrong: <one sentence on what breaks, what user sees, what's lost>
 Recommendation: <choice> because <one-line reason>
 Completeness: A=X/10, B=Y/10   (or: Note: options differ in kind, not coverage — no completeness score)
@@ -110,7 +112,7 @@ Net: <one-line synthesis of what you're actually trading off>
 
 D-numbering: first question in a skill invocation is \`D1\`; increment yourself. This is a model-level instruction, not a runtime counter.
 
-ELI10 is always present, in plain English, not function names. Recommendation is ALWAYS present. Keep the \`(recommended)\` label; AUTO_DECIDE depends on it.
+ELI10 is always present, in the user's current language, not function names. Recommendation is ALWAYS present. Keep the \`(recommended)\` label; AUTO_DECIDE depends on it.
 
 Completeness: use \`Completeness: N/10\` only when options differ in coverage. 10 = complete, 7 = happy path, 3 = shortcut. If options differ in kind, write: \`Note: options differ in kind, not coverage — no completeness score.\`
 

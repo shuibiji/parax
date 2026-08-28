@@ -1,17 +1,19 @@
 ---
 name: unfreeze
 description: |
-  Removes the directory boundary created by freeze and takes effect immediately.
-  It is safe to run when no freeze is active. Claude Code only.
+  Use to remove the file-edit boundary created by freeze. Changes take effect immediately,
+  and no active freeze is a safe no-op. Claude Code only.
 allowed-tools:
   - Bash
   - Read
-triggers:
-  - unfreeze / unlock dir
-  - 解冻 / 取消冻结
+when_to_use: |
+  Use when the user wants to remove the file-edit boundary created by freeze, such as
+  “remove the directory freeze” or “allow edits everywhere again”. It is safe when no freeze is active.
 metadata:
   version: "1.0.0"
 ---
+
+{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}
 
 Remove the edit restriction set by `/freeze`, allowing Write/Edit to all directories
 again. Idempotent — no active freeze = no-op.

@@ -43,23 +43,9 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
         values: ["auto", "en", "zh-CN"],
         interactive: true,
     },
-    // 旧版共用拒绝值继续作为两个宿主尚未单独设置时的回退
     routing_declined: {
         default: "false",
         values: ["true", "false"],
-    },
-    routing_declined_claude: {
-        default: "false",
-        values: ["true", "false"],
-    },
-    routing_declined_codex: {
-        default: "false",
-        values: ["true", "false"],
-    },
-    artifact_scope_default: {
-        default: "local",
-        values: ["local", "shared"],
-        interactive: true,
     },
     branch_naming_default: {
         default: "ask",

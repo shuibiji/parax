@@ -41,9 +41,13 @@ export function genWritingStyle(): string {
 
 Applies to AskUserQuestion, user replies, and findings throughout this skill.
 
-- Gloss curated jargon on first use per skill invocation — even if the user
-  pasted the term. One short sentence. The canonical term list for this repo:
+- Explain a curated term on first use only when the user may not know it or ambiguity would matter.
+  Use the user's language and current context to decide. Do not explain a term merely because the
+  user used it. One short sentence is enough when an explanation helps.
+- ParaX-curated terms that may need explanation:
   ${jargonList()}.
+  This is guidance, not a vocabulary list for the current repository or a requirement to explain
+  every match.
 - Use short sentences, concrete nouns, active voice.
 - Frame questions in outcome terms: what pain is avoided, what capability
   unlocks, what user experience changes.

@@ -20,8 +20,9 @@ import {genQuestionTuning} from "./preamble/gen-question-tuning.ts";
 import {genPlanMode} from "./preamble/gen-plan-mode.ts";
 import {genModelOverlay} from "./preamble/gen-model-overlay.ts";
 import {genExplainPrompt} from "./preamble/gen-explain-prompt.ts";
-import {genAiPosture} from "./preamble/gen-ai-posture.ts";
-import {genArtifactLanguage} from "./preamble/gen-artifact-language.ts";
+import {genAiIsADumbass} from "./preamble/gen-ai-is-a-dumbass.ts";
+import {genMakeAiSpeakLikeAHuman} from "./preamble/gen-make-ai-speak-like-a-human.ts";
+import {genToolSelection} from "./preamble/gen-tool-selection.ts";
 
 /**
  * 组装所有前言 Skill 共用的第一层内容
@@ -49,8 +50,9 @@ function tier1(
         genSlugSetup(),
         genModelOverlay(model),
         genVoiceDirective(tier),
-        genAiPosture(),
-        genArtifactLanguage(),
+        genAiIsADumbass(),
+        genMakeAiSpeakLikeAHuman(),
+        genToolSelection(),
         genCompletionStatus(tier),
         genSearchBeforeBuilding(runtimeRootVar),
         genFirstRunGuidance(),
@@ -90,7 +92,7 @@ function tier2(
         genWritingStyle(),
         genContextRecovery(skillName, runtimeRootVar),
         genContextHealth(),
-        genQuestionTuning(skillName, binDir, hostName),
+        genQuestionTuning(skillName, runtimeRootVar, binDir, hostName),
     ].filter(Boolean).join("\n");
 }
 

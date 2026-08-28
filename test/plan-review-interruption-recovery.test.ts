@@ -55,7 +55,18 @@ function fixture(): Fixture {
     const repo = join(root, "repo");
     mkdirSync(home);
     mkdirSync(repo);
-    const bare: Fixture = {home, repo, plan: "", project: "", env: {...process.env, HOME: home, PARAX_ROOT: ROOT}};
+    const bare: Fixture = {
+        home,
+        repo,
+        plan: "",
+        project: "",
+        env: {
+            ...process.env,
+            HOME: home,
+            PARAX_ROOT: ROOT,
+            PARAX_STATE_ROOT: join(home, ".parax"),
+        },
+    };
     for (const args of [
         ["init", "-q", "-b", "main"],
         ["config", "user.name", "parax test"],

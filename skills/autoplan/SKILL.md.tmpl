@@ -7,18 +7,19 @@ description: |
 allowed-tools:
   - Bash
   - Read
+  - Glob
+  - Grep
   - Write
   - Edit
   - WebSearch
   - Agent
   - AskUserQuestion
-triggers:
-  - review the plan
-  - autoplan
-  - 计划评审
+when_to_use: |
+  Use when the user wants the complete review chain for one existing Plan, such as
+  “run every Plan review” or “review this Plan through every gate”. Do not use for one focused review.
 preamble-tier: 2
 metadata:
-  version: "5.0.0"
+  version: "1.0.0"
 ---
 
 <!-- parax-decision:route:direct -->

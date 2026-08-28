@@ -7,7 +7,7 @@ export const SETUP_PROFILES = ["default", "custom"] as const;
 export type SetupProfile = (typeof SETUP_PROFILES)[number];
 
 // Setup 管理的第三方能力
-export const SETUP_CAPABILITIES = ["browser", "codex", "codegraph"] as const;
+export const SETUP_CAPABILITIES = ["browser", "codex", "codegraph", "context-mode"] as const;
 export type SetupCapability = (typeof SETUP_CAPABILITIES)[number];
 
 /**
@@ -25,6 +25,7 @@ export interface SetupCapabilityPlan {
     browser: boolean;
     codex: boolean;
     codegraph: boolean;
+    contextMode: boolean;
 }
 
 /**
@@ -71,6 +72,7 @@ export function setupCapabilityChoices(
             ? [{name: "codex" as const, required: hasCodex}]
             : []),
         {name: "codegraph", required: false},
+        {name: "context-mode", required: false},
     ];
 }
 
@@ -96,5 +98,6 @@ export function createSetupCapabilityPlan(
         browser: profile === "default" || selected.includes("browser"),
         codex: hasCodexHost || selected.includes("codex"),
         codegraph: selected.includes("codegraph"),
+        contextMode: selected.includes("context-mode"),
     };
 }

@@ -104,6 +104,16 @@ describe("Design System workflow consumption", () => {
         expect(product("implement")).toContain("parax-design.ts system write");
     });
 
+    /**
+     * 验证设计系统更新保留现有决策并追加变更记录
+     */
+    test("requires canonical DESIGN updates to append decision history", () => {
+        const policy = genDesignSystemPolicy("consultation").replace(/\s+/g, " ");
+        expect(policy).toContain("start from the complete current canonical DESIGN.md");
+        expect(policy).toContain("Preserve every existing Decisions Log row in order");
+        expect(policy).toContain("append a new decision row for the approved change");
+    });
+
     test("standalone implementation does not search for a Design run", () => {
         const implement = product("implement");
         const normalized = implement.replace(/\s+/g, " ");

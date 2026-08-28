@@ -10,18 +10,19 @@ import {applyPathRewrites, rewriteCrossSkillPaths} from "../scripts/host-docs.ts
 import {getHostConfig} from "../hosts";
 
 const ROOT = join(import.meta.dir, "..");
+const RUNTIME_ROOT = "${PARAX_ROOT}";
 const BIN = "${PARAX_ROOT}/bin/";
 /**
  * 生成 Claude 宿主的提问调优内容
  * @returns 提问调优内容
  */
-const claude = (): string => genQuestionTuning("plan-tune", BIN, "claude");
+const claude = (): string => genQuestionTuning("plan-tune", RUNTIME_ROOT, BIN, "claude");
 
 /**
  * 生成 Codex 宿主的提问调优内容
  * @returns 提问调优内容
  */
-const codex = (): string => genQuestionTuning("plan-tune", BIN, "codex");
+const codex = (): string => genQuestionTuning("plan-tune", RUNTIME_ROOT, BIN, "codex");
 
 /**
  * 压平散文换行以便断言
@@ -91,6 +92,40 @@ describe("question tuning host distribution", () => {
         expect(out).toContain("not automatic");
     });
 
+    /**
+     * 验证两个宿主都从 ParaX 运行目录读取问题登记表
+     */
+    test("both hosts read the registry from the ParaX runtime", () => {
+        for (const [host, out] of [["Claude", claude()], ["Codex", codex()]] as const) {
+            expect(out, `${host} output is missing the runtime registry path`)
+                .toContain(`${RUNTIME_ROOT}/scripts/question-registry.ts`);
+            expect(out, `${host} output still points at the user repository`)
+                .not.toContain("`scripts/question-registry.ts`");
+        }
+    });
+
+    /**
+     * 验证用户可见的偏好提示跟随用户语言并保留固定命令值
+     */
+    test("keeps preference messages in the user's language", () => {
+        for (const [host, output] of [["Claude", claude()], ["Codex", codex()]] as const) {
+            const flattened = flat(output);
+            expect(flattened, `${host} output is missing the auto-decision language rule`).toContain(
+                "Tell the user in their current language that the question was auto-decided",
+            );
+            expect(flattened, `${host} output is missing the tuning language rule`).toContain(
+                "offer once in the user's current language to tune the question",
+            );
+            expect(flattened, `${host} output is missing the confirmation language rule`).toContain(
+                "confirm in the user's current language that `<id>` now uses `<preference>`",
+            );
+            expect(output).toContain("`tune: never-ask`");
+            expect(output).toContain("`tune: always-ask`");
+            expect(output).not.toContain('say: "Auto-decided');
+            expect(output).not.toContain('offer once after the answer: "Tune this question');
+        }
+    });
+
     test("Codex output shares one event id across direct and imported records", () => {
         const out = codex();
         expect(out).toContain("<parax-qevent:{question_event_id}>");
@@ -114,7 +149,7 @@ describe("question tuning host distribution", () => {
     });
 
     test("an unspecified host defaults to Claude", () => {
-        expect(genQuestionTuning("plan-tune", BIN)).toBe(claude());
+        expect(genQuestionTuning("plan-tune", RUNTIME_ROOT, BIN)).toBe(claude());
     });
 });
 
@@ -182,18 +217,29 @@ describe("generated Codex host products", () => {
         }
     });
 
-    test("generated command paths use the Codex runtime root", () => {
-        // 命令写错路径 = 每次调用都失败,而失败是静默的(|| true),功能悄悄归零。
+    /**
+     * 验证生成产物中的命令和登记表使用 Codex 运行目录
+     */
+    test("generated command and registry paths use the Codex runtime root", () => {
         for (const {skill, body} of withSection()) {
-            const line = body.split("\n").find((l) => l.includes("parax-question-preference.ts --check"));
-            expect(line, `${skill} is missing the --check command`).toBeDefined();
-            expect(line!, `${skill} did not rewrite the command path`).toContain("PARAX_ROOT:-$HOME/.codex/parax");
+            const command = body.split("\n").find((line) =>
+                line.includes("parax-question-preference.ts --check")
+            );
+            const registry = body.split("\n").find((line) =>
+                line.includes("scripts/question-registry.ts")
+            );
+            expect(command, `${skill} is missing the --check command`).toBeDefined();
+            expect(registry, `${skill} is missing the registry path`).toBeDefined();
+            expect(command!, `${skill} did not rewrite the command path`)
+                .toContain("PARAX_ROOT:-$HOME/.codex/parax");
+            expect(registry!, `${skill} did not rewrite the registry path`)
+                .toContain("PARAX_ROOT:-$HOME/.codex/parax");
         }
     });
 });
 
 describe("Claude question-tuning constraints", () => {
-    const flat = genQuestionTuning("review", "${PARAX_ROOT}/bin/", "claude")
+    const flat = genQuestionTuning("review", RUNTIME_ROOT, BIN, "claude")
         .replace(/\s+/g, " ");
 
     test("the Hook is the only writer for answered-question logs", () => {
@@ -215,8 +261,8 @@ describe("Claude question-tuning constraints", () => {
 
     test("registered logs use registry keys instead of display letters", () => {
         const outputs = [
-            genQuestionTuning("plan", BIN, "claude"),
-            genQuestionTuning("plan", BIN, "codex"),
+            genQuestionTuning("plan", RUNTIME_ROOT, BIN, "claude"),
+            genQuestionTuning("plan", RUNTIME_ROOT, BIN, "codex"),
         ].map((output) => output.replace(/\s+/g, " "));
         for (const output of outputs) {
             expect(output).toContain(

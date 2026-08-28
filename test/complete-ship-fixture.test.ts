@@ -126,8 +126,8 @@ describe("complete Ship split-root fixture", () => {
         expect(result.status, result.stderr).toBe(0);
         const checked = JSON.parse(result.stdout) as {status: string;target: string};
         expect(checked).toMatchObject({status: "canonical"});
-        expect(checked.target.startsWith(join(value.stateRoot,"projects"))).toBe(true);
-        expect(readFileSync(checked.target,"utf8")).toBe("# TODOS\n\n## Completed\n");
+        expect(checked.target).toBe(join(value.repoRoot, "TODOS.md"));
+        expect(readFileSync(checked.target, "utf8")).toBe("# TODOS\n\n## Completed\n");
     });
 
     test("stores pipeline plans and ledgers in isolated state while standalone has no plan", () => {

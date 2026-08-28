@@ -13,7 +13,23 @@
 export function genFirstRunGuidance(): string {
     return `## First-run guidance (one-time)
 
-If \`ACTIVATED\` is \`no\` (first skill run on this machine) AND the preamble printed a non-empty \`FIRST_TASK:\` value that is NOT \`nongit\`: show ONE short, project-specific line mapped from the token, as a heads-up, then CONTINUE with whatever the user actually asked — do NOT halt their task. Map the token: \`greenfield\` → "Fresh repo — shape it first with \`/parax-plan\`." \`code_node\`/\`code_python\`/\`code_rust\`/\`code_go\`/\`code_ruby\`/\`code_ios\` → "There's code here — \`/parax-plan\` to start planning, or \`/parax-review\` if something's off." \`branch_ahead\` → "Unshipped work on this branch — \`/parax-review\`." \`dirty_default\` → "Uncommitted changes — \`/parax-review\` before committing." \`clean_default\` → "Pick one: \`/parax-plan\`, \`/parax-review\`, or \`/parax-learn\`." Then run (best-effort):
+Use the user's current language for every user-visible message below. Keep Skill names, commands,
+status tokens, and the workflow sequence unchanged.
+
+If \`ACTIVATED\` is \`no\` (first skill run on this machine) AND the preamble printed a non-empty
+\`FIRST_TASK:\` value that is NOT \`nongit\`: show ONE short, project-specific heads-up derived from
+the token, then CONTINUE with whatever the user actually asked — do NOT halt their task.
+
+Map each token to this meaning:
+- \`greenfield\` — say the repository is fresh and suggest \`/parax-plan\`.
+- \`code_node\`/\`code_python\`/\`code_rust\`/\`code_go\`/\`code_ruby\`/\`code_ios\` — say the
+  repository already contains code and suggest \`/parax-plan\` for planning or \`/parax-review\`
+  when something appears wrong.
+- \`branch_ahead\` — say the branch has work that has not shipped and suggest \`/parax-review\`.
+- \`dirty_default\` — say there are uncommitted changes and suggest \`/parax-review\` before committing.
+- \`clean_default\` — offer \`/parax-plan\`, \`/parax-review\`, or \`/parax-learn\` as the next choice.
+
+Then run (best-effort):
 
 \`\`\`bash
 touch ~/.parax/.activated 2>/dev/null || true
@@ -21,9 +37,11 @@ touch ~/.parax/.activated 2>/dev/null || true
 
 If \`ACTIVATED\` is \`no\` but \`FIRST_TASK:\` is empty or \`nongit\` (headless, non-git, or nothing actionable): show nothing, just run \`touch ~/.parax/.activated 2>/dev/null || true\`.
 
-Else if \`ACTIVATED\` is \`yes\` AND \`FIRST_LOOP_SHOWN\` is \`no\`: say once as a heads-up (then continue):
-
-> Tip: parax pays off when you complete one loop — **plan → autoplan → plan-case → implement → review → ship**. A common first loop: \`/parax-plan\` to shape it, \`/parax-autoplan\` to lock it, \`/parax-plan-case\` to turn it into development scenarios, then \`/parax-implement\`, \`/parax-review\`, and \`/parax-ship\` to deliver.
+Else if \`ACTIVATED\` is \`yes\` AND \`FIRST_LOOP_SHOWN\` is \`no\`: explain once, in the user's
+current language, that ParaX is most useful when one complete loop is finished. Show the exact
+sequence **plan → autoplan → plan-case → implement → review → ship** and the matching Skill names
+\`/parax-plan\`, \`/parax-autoplan\`, \`/parax-plan-case\`, \`/parax-implement\`,
+\`/parax-review\`, and \`/parax-ship\`. Then continue the current task.
 
 Then run \`touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true\`.
 

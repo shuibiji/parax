@@ -5,6 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
+import {genToolSelection} from "../scripts/resolvers/preamble/gen-tool-selection.ts";
 import {RESOLVERS} from "../scripts/resolvers";
 
 // 真实构建传入的仓库和运行时路径
@@ -61,7 +62,97 @@ describe("preamble tier separation", () => {
     });
 });
 
+describe("generic tool selection", () => {
+    test("uses suitable and available integrations before native fallback", () => {
+        const output = genToolSelection();
+        expect(output).toContain("Choose the highest suitable available layer separately for each step");
+        expect(output).toContain(
+            "When a suitable ParaX-integrated third-party capability is available, use it",
+        );
+        expect(output).toMatch(
+            /when another suitable third-party capability connected by the user or the current\s+session is available/,
+        );
+        expect(output).toContain("This includes MCP, plugins, and future integrations");
+        expect(output).toContain("Otherwise, fall back to the agent's native capabilities");
+        expect(output).toContain("Suitability comes before priority");
+        expect(output).toContain("Reassess the choice at each step");
+    });
+
+    test("keeps the shared hierarchy open to current and future tools", () => {
+        const selection = genToolSelection();
+        expect(selection).toContain("This hierarchy is not a fixed tool list");
+        expect(selection).toContain("New integrations enter the matching layer");
+        expect(selection).not.toMatch(/CodeGraph|Context Mode|Claude native|Codex file-reading|apply_patch/);
+        for (const host of ["claude", "codex"]) {
+            expect(preamble(1, {host})).toContain(selection);
+        }
+    });
+
+    test("places tool selection before evidence rules", () => {
+        const output = preamble(1, {host: "claude"});
+        const selection = output.indexOf("## Tool Selection");
+        expect(selection).toBeGreaterThan(-1);
+        expect(selection).toBeLessThan(output.indexOf("## Search Before Building"));
+    });
+});
+
+describe("user-language guidance reaches generated products", () => {
+    /**
+     * 验证用户语言规则进入完整前言和真实 Skill 产物且运行标记保持不变
+     */
+    test("keeps semantic messages flexible without changing runtime contracts", () => {
+        const generated = readFileSync(join(ROOT, "skills", "plan", "SKILL.md"), "utf8");
+        for (const [name, content] of [["resolved preamble", preamble(2)], ["generated Skill", generated]] as const) {
+            const flattened = content.replace(/\s+/g, " ");
+            for (const phrase of [
+                "Ask in the user's current language whether to keep detailed answers or switch to terse",
+                "Use the user's current language for every user-visible message below",
+                "tell the user in their current language that ParaX is now running v{to}",
+                "Tell the user in their current language that the question was auto-decided",
+                "Ask in the user's current language whether to add global routing or invoke Skills manually",
+            ]) {
+                expect(flattened, `${name} is missing: ${phrase}`).toContain(phrase);
+            }
+            for (const fixed of [
+                "EXPLAIN_PROMPTED", "FIRST_TASK", "JUST_UPGRADED", "AUTO_DECIDE",
+                "parax-config.ts set explain_level", "parax-question-preference.ts --check",
+                "<parax-qid:{question_id}>",
+            ]) {
+                expect(content, `${name} lost runtime contract: ${fixed}`).toContain(fixed);
+            }
+            for (const oldCopy of [
+                "parax answers in detail by default",
+                "Fresh repo — shape it first",
+                "Running parax v{to} (just updated!)",
+                'say: "Auto-decided',
+                'offer once after the answer: "Tune this question',
+            ]) {
+                expect(content, `${name} still fixes user-facing English: ${oldCopy}`).not.toContain(oldCopy);
+            }
+        }
+    });
+});
+
 describe("model patch ordering", () => {
+    /**
+     * 验证 Claude 专用工具建议只在原生能力层内生效
+     */
+    test("scopes Claude dedicated tools to the native fallback", () => {
+        const raw = readFileSync(join(ROOT, "model-overlays", "claude.md"), "utf8");
+        const output = preamble(2, {model: "claude"});
+        const generated = readFileSync(join(ROOT, "skills", "plan", "SKILL.md"), "utf8");
+        for (const [name, content] of [["raw overlay", raw], ["resolved preamble", output], ["generated Skill", generated]] as const) {
+            const flattened = content.replace(/\s+/g, " ");
+            expect(flattened, `${name} is missing the native fallback boundary`)
+                .toContain("After Tool Selection has selected the agent's native capabilities");
+            expect(flattened, `${name} lets native tools outrank integrations`).toContain(
+                "This preference never outranks ParaX-integrated or user/session-connected third-party capabilities",
+            );
+            expect(flattened, `${name} still contains the unscoped native tool preference`)
+                .not.toContain("Prefer Read, Edit, Write, Glob, Grep over shell equivalents");
+        }
+    });
+
     test("tier 2 places one model patch after AskUserQuestion Format", () => {
         const output = preamble(2, {model: "claude"});
         const askUserQuestion = output.indexOf("## AskUserQuestion Format");
@@ -124,9 +215,12 @@ describe("preamble environment output", () => {
 });
 
 describe("Writing Style assembly", () => {
+    /**
+     * 验证写作规则保留术语解释和用户影响要求
+     */
     test("all four writing rules are present", () => {
         const output = preamble(2);
-        expect(output).toMatch(/Gloss curated jargon on first use/);
+        expect(output).toMatch(/Explain a curated term on first use only when/);
         expect(output).toMatch(/short sentences.*active voice/);
         expect(output).toMatch(/outcome terms/);
         expect(output).toMatch(/user impact/);
@@ -139,19 +233,26 @@ describe("Writing Style assembly", () => {
         expect(heading).toMatch(/user's current message/);
     });
 
-    test("the canonical term list is embedded in the product", () => {
+    /**
+     * 验证术语参考不会冒充用户项目的固定词表
+     */
+    test("the curated term reference is embedded without claiming the user repository", () => {
         const output = preamble(2);
-        expect(output).toContain("The canonical term list for this repo:");
+        expect(output).toContain("ParaX-curated terms that may need explanation:");
         expect(output).toContain("idempotent");
         expect(output).toContain("leader election");
+        expect(output).not.toContain("The canonical term list for this repo");
         expect(output).not.toContain("jargon-list.json");
     });
 
-    test("user-provided terms still receive a gloss", () => {
-        expect(
-            preamble(2).replace(/\s+/g, " "),
-            "The pasted-term exception is missing",
-        ).toContain("even if the user pasted the term");
+    /**
+     * 验证术语解释根据用户理解和当前语境决定
+     */
+    test("term explanations follow the user's context", () => {
+        const output = preamble(2).replace(/\s+/g, " ");
+        expect(output).toContain("Do not explain a term merely because the user used it");
+        expect(output).toContain("the user may not know it or ambiguity would matter");
+        expect(output).not.toContain("even if the user pasted the term");
     });
 
     /**
@@ -160,8 +261,8 @@ describe("Writing Style assembly", () => {
      */
     function terms(): string[] {
         const output = preamble(2);
-        const match = output.match(/The canonical term list for this repo:\s*([^.]+)\./s);
-        expect(match, "Canonical term list introduction is missing").not.toBeNull();
+        const match = output.match(/ParaX-curated terms that may need explanation:\s*([^.]+)\./s);
+        expect(match, "Curated term reference is missing").not.toBeNull();
         return match![1]!.split(",").map((term) => term.trim()).filter((term) => term.length > 0);
     }
 

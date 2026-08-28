@@ -7,7 +7,7 @@ import {existsSync, readFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {join, resolve} from "node:path";
 
-import {collaborationPaths, resolveArtifactScope} from "../lib/project-settings.ts";
+import {collaborationPaths} from "../lib/project-settings.ts";
 
 import {deriveSlug} from "./parax-slug.ts";
 import {
@@ -241,17 +241,18 @@ function repositoryRoot(): string {
 
 /**
  * 返回当前设计系统产物路径
- * @returns 显式目标或当前范围的设计系统路径
+ * @param action 设计系统操作
+ * @returns 显式检查目标或当前范围的设计系统路径
  */
-function designSystemTarget(): string {
+function designSystemTarget(action: "check" | "write"): string {
     const explicit = optionalEnv("DESIGN_SYSTEM_TARGET");
+    if (explicit && action === "write") {
+        throw new Error("DESIGN_SYSTEM_TARGET is only supported for system check");
+    }
     if (explicit) {
         return explicit;
     }
-    const root = repositoryRoot();
-    const projectSlug = slug();
-    const scope = resolveArtifactScope(root, projectSlug);
-    return collaborationPaths(root, projectSlug, scope).designSystem;
+    return collaborationPaths(repositoryRoot(), slug()).designSystem;
 }
 
 /**
@@ -488,7 +489,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 0;
     }
     if (args.cmd === "system") {
-        const target = designSystemTarget();
+        const target = designSystemTarget(args.action);
         if (args.action === "check") {
             process.stdout.write(`${JSON.stringify({
                 ...inspectDesignSystem(target),

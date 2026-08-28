@@ -33,7 +33,28 @@ const F2 = flat(T2);
  * @returns 标题文本列表
  */
 function headings(output: string): string[] {
-    return output.split("\n").filter((line) => line.startsWith("## ")).map((line) => line.slice(3));
+    const result: string[] = [];
+    let fence: {char: string; length: number} | null = null;
+    for (const line of output.split("\n")) {
+        const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        if (marker) {
+            const token = marker[1]!;
+            if (fence === null) {
+                fence = {char: token[0]!, length: token.length};
+            } else if (
+                token[0] === fence.char
+                && token.length >= fence.length
+                && marker[2]!.trim() === ""
+            ) {
+                fence = null;
+            }
+            continue;
+        }
+        if (fence === null && line.startsWith("## ")) {
+            result.push(line.slice(3));
+        }
+    }
+    return result;
 }
 
 // 前言段标题与层级的对应关系
@@ -44,7 +65,8 @@ const TIER_MAP: ReadonlyArray<readonly [prefix: string, tier: 1 | 2]> = [
     ["Model-Specific Behavioral Patch", 1],
     ["Voice", 1],
     ["AI Knows a Lot. It Is Still a Dumbass.", 1],
-    ["Artifact Language", 1],
+    ["Make AI Speak Like a Human", 1],
+    ["Tool Selection", 1],
     ["Completion Status Protocol", 1],
     ["Plan Status Footer", 1],
     ["Search Before Building", 1],
@@ -52,9 +74,7 @@ const TIER_MAP: ReadonlyArray<readonly [prefix: string, tier: 1 | 2]> = [
     ["Upgrade check", 1],
     ["Answer detail preference", 1],
     ["AskUserQuestion Format", 2],
-    ["Routing and Artifact Setup", 2],
-    // routing 段让代理往项目 CLAUDE.md 里贴的模板，内嵌标题，不是独立段。
-    ["Skill routing", 2],
+    ["Routing Setup", 2],
     ["Completeness", 2],
     ["Confusion Protocol", 2],
     ["Writing Style", 2],
@@ -64,6 +84,18 @@ const TIER_MAP: ReadonlyArray<readonly [prefix: string, tier: 1 | 2]> = [
 ];
 
 describe("tier mapping matches generated sections in both directions", () => {
+    test("ignores headings embedded in fenced examples", () => {
+        expect(headings([
+            "## Real section",
+            "",
+            "```markdown",
+            "## Embedded example",
+            "```",
+            "",
+            "## Next section",
+        ].join("\n"))).toEqual(["Real section", "Next section"]);
+    });
+
     test("every generated heading is registered", () => {
         const unmapped = [...new Set([...headings(T1), ...headings(T2)])]
             .filter((h) => !TIER_MAP.some(([p]) => h.startsWith(p)));
@@ -118,11 +150,20 @@ describe("Slug declares the durable path shape", () => {
     });
 });
 
-describe("Voice applies direct language and user sovereignty", () => {
-    test("bans the configured AI vocabulary in both tiers", () => {
+describe("Voice applies context-aware direct language and user sovereignty", () => {
+    /**
+     * 验证技术表达保持具体但不依赖固定词语黑名单
+     */
+    test("keeps technical communication concrete without a global word blacklist", () => {
         for (const [name, f] of [["tier1", F1], ["tier2", F2]] as const) {
-            expect(f, `${name} is missing the AI vocabulary ban`).toContain("No AI vocabulary");
-            expect(f, `${name} is missing the em dash ban`).toContain("No em dashes");
+            expect(f, `${name} is missing context-aware tone`).toContain(
+                "Match the wording and tone to the user, audience, purpose, and situation",
+            );
+            expect(f, `${name} is missing the accuracy boundary`).toContain(
+                "Do not avoid an accurate term or natural punctuation merely because it appears in a style list",
+            );
+            expect(f, `${name} still contains the global AI vocabulary ban`).not.toContain("No AI vocabulary");
+            expect(f, `${name} still contains the global em dash ban`).not.toContain("No em dashes");
         }
     });
 
@@ -169,6 +210,24 @@ describe("Completion Status defines outcomes and scope", () => {
 });
 
 describe("Search Before Building grades evidence without replacing counter-evidence", () => {
+    /**
+     * 验证技术判断需要查证而用户需求无需自证
+     */
+    test("requires evidence for technical claims without putting user requirements on trial", () => {
+        expect(F1).toContain(
+            "claims about code behavior, technical facts, feasibility, risk, and execution results need evidence",
+        );
+        expect(F1).toContain(
+            "Treat the user's stated goals, preferences, and constraints as requirements",
+        );
+        expect(F1).toContain(
+            "Ask only when missing information would materially change the solution, result, or safety",
+        );
+        expect(F1).not.toContain("Whether the user says it or you propose it");
+        expect(F1).not.toContain("No assumptions, no conclusions before asking");
+        expect(F1).not.toContain("One question at a time");
+    });
+
     test("includes all three evidence layers", () => {
         expect(F1).toContain("Layer 1 (Established convention)");
         expect(F1).toContain("Layer 2 (Emerging practice)");
@@ -216,6 +275,17 @@ describe("Search Before Building grades evidence without replacing counter-evide
 });
 
 describe("First-run and Upgrade guidance is one-time and non-blocking", () => {
+    /**
+     * 验证首次提示和升级提示跟随用户语言而命令名称保持稳定
+     */
+    test("keeps onboarding and upgrade messages in the user's language", () => {
+        expect(F1).toContain("Use the user's current language for every user-visible message below");
+        expect(F1).toContain("Keep Skill names, commands, status tokens, and the workflow sequence unchanged");
+        expect(F1).toContain("tell the user in their current language that ParaX is now running v{to}");
+        expect(F1).not.toContain("Fresh repo — shape it first");
+        expect(F1).not.toContain("Running parax v{to} (just updated!)");
+    });
+
     test("states that first-run guidance does not halt the task", () => {
         expect(F1).toContain("do NOT halt their task");
     });
@@ -235,6 +305,16 @@ describe("First-run and Upgrade guidance is one-time and non-blocking", () => {
 });
 
 describe("Answer detail asks once and persists both choices", () => {
+    /**
+     * 验证详略选择使用用户语言并保留固定配置命令
+     */
+    test("asks about answer detail in the user's language", () => {
+        expect(F1).toContain("Ask in the user's current language whether to keep detailed answers or switch to terse");
+        expect(F1).toContain("Keep option keys A and B and the commands below unchanged");
+        expect(F1).not.toContain("parax answers in detail by default");
+        expect(F1).not.toContain("Change it any time with");
+    });
+
     test("asks only when all three conditions hold", () => {
         expect(F1).toContain(
             "If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false` AND `SESSION_KIND` is `interactive`",
@@ -252,33 +332,46 @@ describe("Answer detail asks once and persists both choices", () => {
     });
 });
 
-describe("Routing maps user intent to host-scoped Skill configuration", () => {
-    test("keeps intent on the left and public Skill names on the right", () => {
-        // 左边写技能名等于要求用户先知道名字，而路由的意义正是不必知道。
+describe("Routing setup follows the gstack-aligned add-or-decline flow", () => {
+    test("probes the global instruction file before the project file", () => {
+        const global = "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md";
+        const project = "\"CLAUDE.md\"";
+        const probe = F1.indexOf("for ROUTING_FILE in");
+        const globalAt = F1.indexOf(global, probe);
+        const projectAt = F1.indexOf(project, globalAt);
+        expect(probe).toBeGreaterThan(-1);
+        expect(globalAt).toBeGreaterThan(probe);
+        expect(projectAt).toBeGreaterThan(globalAt);
+        expect(F1).toContain("parax-config.ts get routing_declined");
+        expect(F1).toContain("HAS_ROUTING: $HAS_ROUTING");
+        expect(F1).toContain("ROUTING_DECLINED: $ROUTING_DECLINED");
+        expect(F1).not.toContain("ROUTING_STATUS");
+        expect(F1).not.toContain("ROUTING_SCOPE");
+        expect(F1).not.toContain("parax-routing.ts");
+    });
+
+    test("offers global routing or the unchanged manual decline", () => {
+        expect(F2).toContain("Add routing rules to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`");
+        expect(F2).toContain("No thanks, I'll invoke skills manually");
+        expect(F2).toContain("parax-routing-write.ts --host claude");
+        expect(F2).toContain("parax-config.ts set routing_declined true");
+        expect(F2).toContain("parax-config.ts set routing_declined false");
         expect(F2).toContain("New requirement / break down a feature → invoke /parax:plan");
-        expect(F2).toContain("Code review / check my diff → invoke /parax:review");
     });
 
-    test("offers local shared and manual presets", () => {
-        expect(F2).toContain("This machine only (recommended)");
-        expect(F2).toContain("Share with the team");
-        expect(F2).toContain("Manual invocation");
-        expect(F2).toContain("--mode local");
-        expect(F2).toContain("--mode shared");
-        expect(F2).toContain("--mode manual");
-    });
-
-    test("keeps artifact migration explicit and separate from manual routing", () => {
-        expect(F2).toContain("parax-artifacts.ts status");
-        expect(F2).toContain("--scope local --migrate");
-        expect(F2).toContain("--scope shared --migrate");
-        expect(F2).toContain("C changes routing only");
-        expect(F2).toContain("creates or switches a branch, stages files, commits, pushes");
+    test("contains no Local Shared scope or migration behavior", () => {
+        const start = F2.indexOf("## Routing Setup");
+        const end = F2.indexOf("## Completeness", start);
+        const routing = F2.slice(start, end);
+        expect(routing).not.toMatch(/Local|Shared|artifact scope|migrat|parax-artifacts/i);
+        expect(routing).not.toContain("--mode local");
+        expect(routing).not.toContain("--mode shared");
+        expect(routing).not.toContain("--scope");
     });
 
     test("skips routing setup in unattended sessions", () => {
-        const at = F2.indexOf("## Routing and Artifact Setup");
-        expect(at, "Routing and Artifact Setup section is missing").toBeGreaterThan(-1);
+        const at = F2.indexOf("## Routing Setup");
+        expect(at, "Routing Setup section is missing").toBeGreaterThan(-1);
         expect(F2.slice(at, at + 200))
             .toContain("If `SESSION_KIND` is `spawned` or `headless`, skip this section silently");
     });

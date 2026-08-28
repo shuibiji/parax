@@ -2,7 +2,7 @@
  * @fileoverview 验证评审台账按项目计划和当前分支筛选记录
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -25,7 +25,11 @@ function run(cwd: string, home: string, args: string[], input = "") {
         cwd,
         encoding: "utf8",
         input,
-        env: {...process.env, HOME: home},
+        env: {
+            ...process.env,
+            HOME: home,
+            PARAX_STATE_ROOT: join(home, ".parax"),
+        },
     });
 }
 
@@ -207,6 +211,19 @@ describe("project-plan review evidence", () => {
             expect.objectContaining({type: "design-review", audit_id: "feature-audit"}),
             expect.objectContaining({type: "design-review-lite", mechanical_issues: 1}),
         ]));
+    });
+
+    test("writes the branch ledger directly below the slug state directory", () => {
+        const {repo, home, project} = createRepoFixture();
+        writeReview(repo, home, {
+            type: "review",
+            status: "clean",
+            commit: "fixed-path-record",
+        });
+
+        const ledger = join(project, "main-reviews.jsonl");
+        expect(existsSync(ledger)).toBe(true);
+        expect(readFileSync(ledger, "utf8")).toContain("fixed-path-record");
     });
 
     test("rejects unsafe full Design Plan bindings and every lite Plan binding", () => {

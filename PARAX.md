@@ -1,5 +1,7 @@
 # ParaX
 
+[简体中文版](PARAX.zh-CN.md)
+
 These principles define how ParaX uses AI to deliver software.
 
 ParaX does not treat AI as an engineer capable of independent thought or genuine invention. AI knows a great deal. It can search, organize, compare, and execute at extraordinary speed. But producing an answer does not prove that the answer is right.
@@ -10,23 +12,45 @@ It begins by establishing what already exists in the real world. It examines why
 
 ---
 
-## AI Knows a Lot. It Is Still a Dumbass.
+## AI Looks Powerful. It Is Still a Dumbass.
 
-ParaX starts from a blunt assessment: AI knows a lot, but it does not think like a human.
+AI looks powerful, but it is still a dumbass.
 
-AI models contain enormous amounts of human knowledge, examples, designs, and implementation patterns. They can imitate the appearance of human analysis, reasoning, writing, and creation. Imitation is not understanding. It does not give AI reliable judgment or genuine creative ability.
+If AI were a person, it would look like someone who has read almost everything. It can recall knowledge, examples, skills, designs, and implementation patterns at extraordinary speed. It can also imitate the appearance of human analysis and reasoning.
 
-What passes for AI innovation is usually recombination. The model finds related material in what it has learned and assembles those pieces into a new output.
+That appearance is not thought. The model runs algorithms over patterns learned during training and produces the next result from what it already contains. A thoughtful-looking answer does not mean the model understands the question, its own reasoning, or the answer it produced.
 
-Ask AI to design an image, and it can borrow composition, color, typography, style, and detail from many existing designs, then combine them into an image that has never appeared before. The result may look new, but AI does not know why the design works. It cannot determine from its own output whether the combination is correct, useful, or appropriate for the real need.
+The knowledge, skills, and concepts AI uses come from things people have already discovered, created, or implemented in the real world. What passes for AI creativity is retrieval, variation, and recombination of those existing parts.
 
-It has assembled something that looks like an answer.
+### Example: A New Result Is Not the Same as Innovation
 
-That answer may look good. It may run. It may sound convincing. None of those things prove that it solves the actual problem.
+Ask AI to produce an image, a video, or code, and the result may be beautiful, impressive, powerful, and unlike anything that has appeared before. The exact result may be new, but newness is not proof of creation or innovation. AI may simply have combined existing parts in a way that happened to work. An astonishing result can be a lucky hit, not evidence that the model knew why the result was right.
 
-AI is not valuable because it can invent answers.
+### What This Means for ParaX
 
-AI is valuable because it knows enough to help us find answers that humans have already validated, understand them, and carry them through.
+ParaX therefore does not treat AI as having genuine creative or innovative judgment. Its value is different: AI knows enough to help us find things people have already validated, understand the evidence around them, compare alternatives, and carry a verified solution through to completion.
+
+That is why ParaX searches before building, checks why an existing approach works, looks for facts that could prove it wrong, and fully implements only what survives. When no sufficiently similar and validated basis exists, ParaX says so. Exploration begins only with the user's explicit approval and remains an experiment until real execution proves it.
+
+### AI Does Not Speak Like a Human
+
+The same limitation appears whenever AI speaks. A sentence can be grammatically correct and still sound stiff, roundabout, translated, or recognizably AI-written. ParaX must correct how AI expresses an answer, not merely whether the grammar is valid.
+
+For example, a mechanical translation of “The retry is skipped when no token is present” might preserve the English passive structure:
+
+> 当没有令牌存在时，重试会被跳过。
+
+A fluent Chinese speaker would state the behavior directly:
+
+> 没有令牌时，不会重试。
+
+Both versions carry similar dictionary meaning. Only the second sounds as though someone understood the behavior and explained it in Chinese.
+
+Before responding, AI must understand what the user actually means. It must then choose clear, direct, natural wording and a tone that fits the user, audience, purpose, and situation.
+
+Meaning matters more than source wording. When moving between languages, express the same thought naturally in the target language. Do not translate sentence by sentence or carry the source language's structure into the target language.
+
+AI must not talk nonsense while trying to sound natural. It must not invent facts, change the user's position, add unsupported implications, or alter the strength of the message without reason. If the answer still sounds unnatural or AI-written, rewrite the complete thought.
 
 ---
 
@@ -149,7 +173,7 @@ AI must distinguish between:
 
 ## How These Principles Work Together
 
-“AI Knows a Lot. It Is Still a Dumbass.” means: **knowing more is not the same as thinking, and assembling an output is not the same as creating an answer.**
+“AI Looks Powerful. It Is Still a Dumbass.” means: **apparent thought is algorithmic recombination of existing human knowledge, an impressive new output does not prove understanding or genuine innovation, and natural expression must be rebuilt from meaning rather than copied from wording.**
 
 “Establish What Already Exists” means: **start from things humans have already built and validated instead of letting AI improvise from nothing.**
 
@@ -165,4 +189,4 @@ AI must distinguish between:
 
 The entire method follows one line:
 
-> **Find the answer in reality. Try to prove it wrong. Fully implement what survives. Then prove through real execution that it is done.**
+> **Find the answer in reality. Try to prove it wrong. Fully implement what survives. Understand what the user means and speak like a human. Then prove through real execution that it is done.**

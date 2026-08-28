@@ -37,6 +37,16 @@ describe("shared branch policy wiring", () => {
             expect(policy).toBeLessThan(plan);
         });
     }
+
+    for (const skill of WORKFLOWS) {
+        test(`${skill} stops when the default branch is unknown`, () => {
+            const text = template(skill);
+            const normalized = text.replace(/\s+/g, " ");
+            expect(normalized).toContain("Exit 3 or `base: null` → STOP");
+            expect(normalized).toContain("configure `base_branch`");
+            expect(normalized).toContain("never infer that the current branch is unprotected");
+        });
+    }
 });
 
 describe("Implement protected branch decision", () => {
@@ -82,6 +92,7 @@ describe("Ship protected branch boundary", () => {
         expect(guard).toBeGreaterThan(-1);
         expect(push).toBeGreaterThan(-1);
         expect(guard).toBeLessThan(push);
+        expect(text.slice(guard, push)).toContain("exits 3 or reports `base: null`, STOP");
         expect(text.slice(guard, push)).toContain("`protected: true`, STOP");
     });
 });

@@ -3,15 +3,16 @@ name: upgrade
 description: |
   Upgrades ParaX while preserving its recorded global npm, npx, or Git installation
   mode. Use to update ParaX itself; it does not release or upgrade the current project.
-triggers:
-  - upgrade parax
-  - update parax
-  - 升级
+when_to_use: |
+  Use when the user explicitly wants the installed ParaX runtime updated, such as
+  “upgrade ParaX”. Do not use to update project dependencies or prepare a ParaX release.
 allowed-tools:
   - Bash
   - Read
   - AskUserQuestion
 preamble-tier: 1
+metadata:
+  version: "1.0.0"
 ---
 
 {{PREAMBLE}}

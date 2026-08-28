@@ -13,16 +13,16 @@ Conventions:
 - [/bdd](skills/bdd/SKILL.md): Defines the Given/When/Then rules for clear, testable behavior scenarios.
 - [/careful](skills/careful/SKILL.md): Warns before destructive Bash commands for the rest of the current conversation; the user may still approve them.
 - [/checklists](skills/checklists/SKILL.md): Provides the shared domain coding standards used by both implement and review.
-- [/codegraph](skills/codegraph/SKILL.md): Queries code structure, callers, dependencies, and change impact through Codegraph MCP.
+- [/codegraph](skills/codegraph/SKILL.md): Use to query code structure, callers, dependencies, and change impact through Codegraph MCP.
 - [/codex](skills/codex/SKILL.md): Asks the local Codex CLI for a code review, adversarial challenge, or open consultation.
 - [/context-restore](skills/context-restore/SKILL.md): Restores a saved project checkpoint and shows its work, decisions, and next steps without executing them.
 - [/context-save](skills/context-save/SKILL.md): Saves the current project work, decisions, and next steps as a compact checkpoint.
 - [/design-consultation](skills/design-consultation/SKILL.md): Creates or updates a project design system from product context and explicit preferences.
 - [/design-html](skills/design-html/SKILL.md): Turns one approved direction, Plan, image, prototype, or description into validated HTML or framework output.
 - [/design-review](skills/design-review/SKILL.md): Audits a running page at multiple widths, records Browser evidence, and may fix confirmed issues.
-- [/design-shotgun](skills/design-shotgun/SKILL.md): Generates materially different visual directions for one input, compares them, and records the approved choice.
+- [/design-shotgun](skills/design-shotgun/SKILL.md): Use to generate and compare materially different visual directions for one input, then record the approved choice.
 - [/freeze](skills/freeze/SKILL.md): Restricts later Write and Edit operations to one directory until unfreeze removes the boundary.
-- [/implement](skills/implement/SKILL.md): Implements either a selected Plan or a direct request using TDD and shared checklists.
+- [/implement](skills/implement/SKILL.md): Use to implement either a selected Plan or a direct request through TDD and shared checklists.
 - [/learn](skills/learn/SKILL.md): Searches, summarizes, exports, or prunes project learning records.
 - [/plan](skills/plan/SKILL.md): Turns an unclear request into an evidence-backed Plan with explicit scope, decisions, risks, and verification.
 - [/plan-case](skills/plan-case/SKILL.md): Adds one current BDD/Gherkin behavior contract to the end of an existing Plan.
@@ -30,12 +30,12 @@ Conventions:
 - [/plan-eng-review](skills/plan-eng-review/SKILL.md): Reviews how to build an existing Plan: contract, reuse, dependencies, failure modes, tests, and complexity.
 - [/plan-review](skills/plan-review/SKILL.md): Reviews an existing Plan's direction, premises, scope, alternatives, consistency, and completeness.
 - [/plan-tune](skills/plan-tune/SKILL.md): Manages saved AskUserQuestion preferences and question statistics.
-- [/qa](skills/qa/SKILL.md): Executes behavior at its real Browser, HTTP, command, or test boundary and finalizes QA evidence.
+- [/qa](skills/qa/SKILL.md): Use to execute behavior at its real Browser, HTTP, command, or test boundary and finalize QA evidence.
 - [/qa-only](skills/qa-only/SKILL.md): Executes real behavior and finalizes QA evidence without changing project files or Git state.
-- [/review](skills/review/SKILL.md): Reviews the current branch diff, tests, completeness, and risk before Ship.
+- [/review](skills/review/SKILL.md): Use to review the current branch diff, tests, completeness, and risk before Ship.
 - [/ship](skills/ship/SKILL.md): Runs repository release gates, updates release files, commits, pushes, and manages a PR/MR when authorized.
 - [/tdd](skills/tdd/SKILL.md): Defines the RED → GREEN → REFACTOR discipline used by implement.
-- [/unfreeze](skills/unfreeze/SKILL.md): Removes the directory boundary created by freeze and takes effect immediately.
+- [/unfreeze](skills/unfreeze/SKILL.md): Use to remove the file-edit boundary created by freeze.
 - [/upgrade](skills/upgrade/SKILL.md): Upgrades ParaX while preserving its recorded global npm, npx, or Git installation mode.
 
 ## More

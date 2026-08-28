@@ -7,7 +7,7 @@ import {execFileSync} from "node:child_process";
 import {existsSync, readdirSync} from "node:fs";
 import {join, resolve} from "node:path";
 
-import {collaborationPaths, resolveArtifactScope} from "../lib/project-settings.ts";
+import {collaborationPaths} from "../lib/project-settings.ts";
 import {deriveSlug, sanitizeBranch} from "./parax-slug.ts";
 
 /**
@@ -251,8 +251,7 @@ if (import.meta.main) {
     const branchKey = rawBranch === "" ? "" : sanitizeBranch(rawBranch);
     const root = repositoryRoot();
     const slug = arg("slug") ?? deriveSlug();
-    const scope = resolveArtifactScope(root, slug);
-    const dir = arg("dir") ?? collaborationPaths(root, slug, scope).planDir;
+    const dir = arg("dir") ?? collaborationPaths(root, slug).planDir;
     const collision = repoBranchKeyCollisions(root)
         .find((item) => item.key === branchKey);
     if (collision) {

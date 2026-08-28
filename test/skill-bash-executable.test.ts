@@ -86,6 +86,19 @@ describe("generated Bash syntax", () => {
         });
     }
 
+    test("Plan related discovery uses explicit keyword placeholders", () => {
+        const block = bashBlocks("plan").find((value) =>
+            value.includes("parax-plan-locate.ts --slug")
+            && value.includes("keywords=("),
+        );
+        expect(block, "Plan related-discovery block is missing").toBeDefined();
+        for (let index = 1; index <= 5; index++) {
+            expect(block).toContain(`<keyword-${index}>`);
+        }
+        expect(block).not.toMatch(/\$kw[1-5]\b/);
+        expect(PLACEHOLDER.test(block!)).toBe(true);
+    });
+
     test("checks a substantive set of complete blocks", () => {
         let checked = 0;
         for (const skill of PHASES) {

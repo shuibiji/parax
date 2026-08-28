@@ -1,25 +1,24 @@
 ---
 name: review
 description: |
-  Reviews the current branch diff, tests, completeness, and risk before Ship. With a
-  Plan it checks planned scope and CASE; without one it performs a diff-first audit
+  Use to review the current branch diff, tests, completeness, and risk before Ship. With
+  a Plan it checks planned scope and CASE; without one it performs a diff-first audit
   without claiming Plan clearance.
 allowed-tools:
   - Bash
   - Read
   - Grep
+  - Glob
   - Write
   - Edit
   - AskUserQuestion
   - Agent
-triggers:
-  - review the code
-  - code review
-  - check my diff
-  - 代码评审
+when_to_use: |
+  Use when the user wants the current branch diff audited for correctness, tests,
+  completeness, and release risk, such as “review this code change”. Do not use for a Plan-only review.
 preamble-tier: 2
 metadata:
-  version: "3.0.0"
+  version: "1.0.0"
 ---
 
 <!-- parax-decision:route:direct -->
@@ -61,6 +60,9 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status
 ```
 
+- Exit 3 or `base: null` → STOP before selecting a plan or auditing the diff. The default branch
+  could not be established, so the review boundary is unknown. Restore origin access or configure
+  `base_branch`; never infer that the current branch is unprotected.
 - `detached: true` → STOP. The review target has no stable branch identity.
 - `protected: false` → continue with the feature-branch and worktree diff.
 - `protected: true` → continue when committed, staged, unstaged, or untracked work exists.

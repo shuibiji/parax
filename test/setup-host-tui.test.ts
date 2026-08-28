@@ -240,7 +240,6 @@ describe("public config prompt", () => {
         expect(specs.map((spec) => spec.key)).toEqual([
             "explain_level",
             "tui_language",
-            "artifact_scope_default",
             "branch_naming_default",
             "update_check",
             "auto_upgrade",
@@ -260,7 +259,6 @@ describe("public config prompt", () => {
         expect(keys).toEqual([
             "explain_level",
             "tui_language",
-            "artifact_scope_default",
             "branch_naming_default",
             "update_check",
             "auto_upgrade",
@@ -271,8 +269,6 @@ describe("public config prompt", () => {
             "workspace_root",
         ]);
         expect(keys).not.toContain("routing_declined");
-        expect(keys).not.toContain("routing_declined_claude");
-        expect(keys).not.toContain("routing_declined_codex");
     });
 
     test("returns a confirmed closed-value change", async () => {

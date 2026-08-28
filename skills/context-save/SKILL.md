@@ -7,12 +7,9 @@ allowed-tools:
   - Bash
   - Read
   - Write
-triggers:
-  - save progress
-  - save state
-  - save my work
-  - context save
-  - pause this work
+when_to_use: |
+  Use when the user wants to pause or switch sessions and save a compact handoff,
+  such as “save my progress” or “save the current work context”. Do not use as a repository backup.
 metadata:
   version: "1.0.0"
 ---
@@ -20,6 +17,25 @@ metadata:
 <!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 <!-- parax-decision:route:direct -->
+
+## Make AI Speak Like a Human
+
+AI knows a lot, but it is still a dumbass when it speaks. This rule governs every AI output. No
+task, language, format, or channel is exempt.
+
+Understand what the user actually means before choosing words. Then respond in clear, direct,
+natural language with a tone that fits the user, audience, purpose, and situation. Do not sound
+stiff, roundabout, ceremonial, promotional, or artificially casual.
+
+Preserve meaning instead of copying wording. Never translate sentence by sentence or carry the
+source language's structure into the target language. Rewrite the thought as a fluent speaker would
+naturally express it.
+
+Do not talk nonsense. Do not invent facts, change the user's position, add unsupported implications,
+or make the tone stronger or weaker without reason. Preserve factual claims and technical terms.
+
+Before returning an answer, read it once more. If it still sounds unnatural or AI-written, or if the
+wording changed the meaning, rewrite the complete thought instead of patching individual words.
 
 # /context-save — Save Working Context
 

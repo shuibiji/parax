@@ -21,10 +21,27 @@ describe("decision brief format", () => {
             .toMatch(/model-level instruction, not a runtime counter/);
     });
 
-    test("requires an ELI10 explanation without function names", () => {
+    /**
+     * 验证 ELI10 保留固定结构并跟随用户当前语言
+     */
+    test("requires an ELI10 explanation in the user's language", () => {
         expect(out).toContain("ELI10");
-        expect(out).toMatch(/plain English a 16-year-old could follow/);
+        expect(out).toMatch(/plain, natural language matching the user's current language/);
         expect(out, "The function-name prohibition is missing").toMatch(/not function names/);
+        expect(out, "The English-only instruction is still present").not.toContain("plain English");
+    });
+
+    /**
+     * 验证固定字段保持稳定而语义内容跟随用户语言
+     */
+    test("keeps fixed labels while matching semantic content to the user", () => {
+        const flattened = out.replace(/\s+/g, " ");
+        for (const label of ["D<N>", "ELI10:", "Recommendation:", "Completeness:", "Net:"]) {
+            expect(out, `Fixed label is missing: ${label}`).toContain(label);
+        }
+        expect(flattened).toContain(
+            "Write titles, explanations, recommendations, tradeoffs, and impacts in the user's current language",
+        );
     });
 
     test("includes the stakes line", () => {

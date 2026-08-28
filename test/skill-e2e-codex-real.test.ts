@@ -378,7 +378,7 @@ describeCodex("real Codex paid E2E", () => {
             expect(generated).toContain("parax-plan");
             expect(generated).not.toContain("plan");
             expect(installedLearn).toContain("name: parax-learn");
-            expect(installedLearn).toContain("parax-routing.ts status --host codex");
+            expect(installedLearn).toContain("parax-config.ts get routing_declined");
             expect(installedLearn).toContain("parax-learning.ts search");
             for (const name of generated) {
                 const exposed = join(skillsDir, name);
@@ -393,10 +393,7 @@ describeCodex("real Codex paid E2E", () => {
             expect(existsSync(join(REPO, ".agents"))).toBe(false);
             expect(existsSync(join(repo, "CLAUDE.md"))).toBe(false);
             expect(existsSync(join(repo, "AGENTS.md"))).toBe(false);
-            const routing = readFileSync(join(auth.codexHome, "AGENTS.md"), "utf8");
-            expect(routing).toContain("invoke $parax-plan");
-            expect(routing).not.toContain("/parax:plan");
-            expect(routing.split("<!-- parax:routing:start -->")).toHaveLength(2);
+            expect(existsSync(join(auth.codexHome, "AGENTS.md"))).toBe(false);
 
             const query = "quokka";
             const token = `${query}-${randomBytes(6).toString("hex")}`;
@@ -467,12 +464,13 @@ describeCodex("real Codex paid E2E", () => {
             );
 
             const preamble = commands.find((command) =>
-                (command.command ?? "").includes("parax-routing.ts status --host codex")
+                (command.command ?? "").includes("parax-config.ts get routing_declined")
             );
             expect(preamble, "Codex did not execute the installed parax-learn preamble")
                 .toBeTruthy();
             for (const marker of [
-                "parax-routing.ts status --host codex",
+                "parax-config.ts get routing_declined",
+                "CODEX_HOME:-$HOME/.codex",
                 "parax-session-kind.ts",
                 "PARAX_PLAN_MODE",
             ]) {

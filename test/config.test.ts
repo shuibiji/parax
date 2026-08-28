@@ -4,12 +4,10 @@
 import {describe, expect, test} from "bun:test";
 import {
     existsSync,
-    mkdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
     statSync,
-    writeFileSync,
 } from "node:fs";
 import {homedir, tmpdir} from "node:os";
 import {join} from "node:path";
@@ -97,34 +95,6 @@ describe("parax-config branch naming", () => {
                 values: ["ask", "smart"],
             });
     });
-
-    test.each(["conventional", "project"])("reads legacy %s as smart", (legacy) => {
-        const sandbox = mkdtempSync(join(tmpdir(), "parax-config-branch-migration-"));
-        const stateRoot = join(sandbox, "state");
-        try {
-            mkdirSync(stateRoot, {recursive: true});
-            writeFileSync(
-                join(stateRoot, "config.json"),
-                JSON.stringify({branch_naming_default: legacy}),
-                {encoding: "utf8", flag: "wx"},
-            );
-            const result = Bun.spawnSync([
-                process.execPath,
-                join(ROOT, "bin", "parax-config.ts"),
-                "get",
-                "branch_naming_default",
-            ], {
-                cwd: sandbox,
-                env: {...process.env, HOME: join(sandbox, "home"), PARAX_STATE_ROOT: stateRoot},
-                stdout: "pipe",
-                stderr: "pipe",
-            });
-            expect(result.exitCode, result.stderr.toString()).toBe(0);
-            expect(result.stdout.toString()).toBe("smart");
-        } finally {
-            rmSync(sandbox, {recursive: true, force: true});
-        }
-    });
 });
 
 describe("parax-config state root", () => {
@@ -137,8 +107,8 @@ describe("parax-config state root", () => {
                 process.execPath,
                 join(ROOT, "bin", "parax-config.ts"),
                 "set",
-                "artifact_scope_default",
-                "shared",
+                "branch_naming_default",
+                "smart",
             ], {
                 cwd: sandbox,
                 env: {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot},
@@ -150,13 +120,13 @@ describe("parax-config state root", () => {
             expect(existsSync(path)).toBe(true);
             const before = readFileSync(path, "utf8");
             const inode = statSync(path).ino;
-            expect(JSON.parse(before)).toMatchObject({artifact_scope_default: "shared"});
+            expect(JSON.parse(before)).toMatchObject({branch_naming_default: "smart"});
             const repeated = Bun.spawnSync([
                 process.execPath,
                 join(ROOT, "bin", "parax-config.ts"),
                 "set",
-                "artifact_scope_default",
-                "shared",
+                "branch_naming_default",
+                "smart",
             ], {
                 cwd: sandbox,
                 env: {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot},

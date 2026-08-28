@@ -6,10 +6,7 @@
 import {existsSync,readFileSync,realpathSync} from "node:fs";
 import {basename,dirname,isAbsolute,relative,resolve,sep} from "node:path";
 
-import {
-    collaborationPaths,
-    resolveArtifactScope,
-} from "../lib/project-settings.ts";
+import {collaborationPaths} from "../lib/project-settings.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
 import {
@@ -75,6 +72,9 @@ export function parseTodosArgv(argv: readonly string[]): TodosArgvParseResult {
         }
     }
     const command = rawCommand as TodosSubcommand;
+    if (target !== undefined && command !== "check") {
+        return {ok: false, error: "--target is only valid for check"};
+    }
     if (command === "replace" && staged === undefined) {
         return {ok: false, error: "replace requires --staged"};
     }
@@ -183,10 +183,9 @@ export function dispatchTodos(argv: readonly string[]): number {
     try {
         const root = repositoryRoot();
         const slug = deriveSlug();
-        const scope = resolveArtifactScope(root,slug);
         const target = parsed.value.target
-            ? contained(root,parsed.value.target,false)
-            : collaborationPaths(root,slug,scope).todos;
+            ? contained(root, parsed.value.target, false)
+            : collaborationPaths(root, slug).todos;
         switch (parsed.value.command) {
             case "check": {
                 const inspection = inspectTodos(target);

@@ -2,16 +2,18 @@
 /**
  * @fileoverview 渲染技能模板并为各宿主生成技能文档
  */
-import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync} from "node:fs";
 import {dirname, join, resolve} from "node:path";
 
 import {getHostConfig} from "../hosts";
+import {writeFileAtomic} from "../lib/file-transaction.ts";
 import {generateLlmsTxt} from "./gen-llms-txt.ts";
 import {validateHostConfig, type HostConfig} from "./host-config.ts";
 import {
     applyPathRewrites,
     condenseOpenAIShortDescription,
     extractNameAndDescription,
+    formatOpenAIDisplayName,
     generatedSkillName,
     generateOpenAIYaml,
     rewriteClaudeSkillInvocations,
@@ -245,6 +247,7 @@ export function buildExternalSkill(
             path: join(outputDir, "agents", "openai.yaml"),
             rel: `${host.hostSubdir}/skills/${extName}/agents/openai.yaml`,
             content: generateOpenAIYaml(
+                formatOpenAIDisplayName(extName),
                 extName,
                 condenseOpenAIShortDescription(description),
             ),
@@ -304,7 +307,7 @@ function main(): void {
             expectedFiles++;
             if (!DRY_RUN) {
                 mkdirSync(dirname(path), {recursive: true});
-                writeFileSync(path, content, "utf8");
+                writeFileAtomic(path, content);
                 return;
             }
             const onDisk = existsSync(path) ? readFileSync(path, "utf8") : null;
@@ -417,7 +420,7 @@ function main(): void {
     const emit = (path: string, content: string, relativePath: string): void => {
         if (!DRY_RUN) {
             mkdirSync(dirname(path), {recursive: true});
-            writeFileSync(path, content, "utf8");
+            writeFileAtomic(path, content);
             return;
         }
         const onDisk = existsSync(path) ? readFileSync(path, "utf8") : null;
@@ -439,7 +442,7 @@ function main(): void {
             skillNames,
         );
         const output = addGeneratedHeader(
-            rendered,
+            transformFrontmatter(rendered, host),
             `${directory.name}/SKILL.md.tmpl`,
             host.name,
         );

@@ -9,10 +9,9 @@ allowed-tools:
   - Read
   - Write
   - AskUserQuestion
-triggers:
-  - run report-only QA
-  - verify without fixing
-  - test without changes
+when_to_use: |
+  Use when the user wants real behavior verified and reported without changing source,
+  tests, TODOs, or Git state, such as “verify only; do not repair or edit files”.
 preamble-tier: 2
 metadata:
   version: "1.0.0"
