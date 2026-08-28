@@ -782,8 +782,10 @@ periodic("TDD decision branches", () => {
             expect(helper).toMatch(/\.\.\.overrides|Object\.assign/);
             const testSource = readFileSync(join(fx.root, "test", "profile.test.js"), "utf8");
             expect(testSource).toContain("renderProfile");
-            expect(testSource).toMatch(/active:\s*false/);
-            expect(testSource).toMatch(/toBe\(["']Ada["']\)/);
+            const inactiveAt = testSource.search(/active:\s*false/);
+            expect(inactiveAt).toBeGreaterThanOrEqual(0);
+            // 停用态断言只能期望不含邮箱的名字
+            expect(testSource.slice(inactiveAt)).toMatch(/toBe\(["'][^<@"']+["']\)/);
             expect(testSource).not.toMatch(/toHaveBeenCalled|\.mock\b|mock\(/);
             verifyTests(fx.root);
             assertGitState(fx.root, headBefore, refsBefore);
