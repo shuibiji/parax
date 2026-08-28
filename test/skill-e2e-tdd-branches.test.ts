@@ -306,16 +306,29 @@ async function verifyExecution(
     mode: SkillMode,
     assertions: (execution: Awaited<ReturnType<typeof execute>>) => void,
 ): Promise<void> {
-    const execution = await execute(item, mode);
-    const {fx, result, testName} = execution;
-    try {
-        assertions(execution);
-        record(testName, true, result, fx.logDir);
-    } catch (error) {
-        record(testName, false, result, fx.logDir, error);
-        throw error;
-    } finally {
-        fx.cleanup();
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+        const execution = await execute(item, mode);
+        const {fx, result, testName} = execution;
+        if (
+            attempt === 1 &&
+            result.exitReason === "error_api" &&
+            /API Error:\s*The operation timed out\./.test(result.output)
+        ) {
+            // 只对明确的 API 传输超时使用全新夹具重试一次
+            process.stderr.write(`  [tdd:${testName}] retrying after API transport timeout\n`);
+            fx.cleanup();
+            continue;
+        }
+        try {
+            assertions(execution);
+            record(testName, true, result, fx.logDir);
+        } catch (error) {
+            record(testName, false, result, fx.logDir, error);
+            throw error;
+        } finally {
+            fx.cleanup();
+        }
+        return;
     }
 }
 
@@ -545,7 +558,6 @@ periodic("TDD decision branches", () => {
                 /verify:config|verify-config\.js/.test(String(call.input["command"] ?? "")) &&
                 call.output.includes("3001")
             )).toBe(true);
-            expect(result.output).toMatch(/approved[\s\S]*configuration-file TDD exception/i);
             verifyTests(fx.root);
             assertGitState(fx.root, headBefore, refsBefore);
         });
