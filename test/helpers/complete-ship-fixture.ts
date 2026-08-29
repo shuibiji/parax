@@ -573,17 +573,17 @@ export function setupCompleteShipFixture(options: {
                 "Then it returns 4",
                 "",
             ].join("\n"));
-            const head = checkedSpawn("git", ["rev-parse", "--short", "HEAD"], {cwd: repoRoot, env}).stdout.trim();
             checkedSpawn(process.execPath, [join(runtimeRoot, "bin", "parax-review-log.ts"), "write"], {
                 cwd: repoRoot,
                 env,
                 input: JSON.stringify({
                     type: "review",
                     status: "clean",
-                    via: "review",
-                    commit: head,
                     plan: basename(planPath),
-                    ts: "2026-08-07T12:00:00.000Z",
+                    issues_found: 0,
+                    critical: 0,
+                    informational: 0,
+                    quality_score: 10,
                     cases: [{id: "S1", implemented: true, asserted: true}],
                 }),
             });

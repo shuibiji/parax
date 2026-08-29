@@ -2,11 +2,11 @@
  * @fileoverview 验证 llms.txt 的生成形状、完整性和发布新鲜度
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {generateLlmsTxt} from "../scripts/gen-llms-txt.ts";
+import {generateLlmsTxt, writeLlmsTxt} from "../scripts/gen-llms-txt.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -27,10 +27,21 @@ describe("gen-llms-txt — shape and completeness", () => {
     const generated = generateLlmsTxt({root: ROOT, strict: true});
 
     test("emits the parax capability index without gstack-only command sections", () => {
-        expect(generated.content).toContain("# parax");
-        expect(generated.content).toContain("## Skills");
+        expect(generated.skills).toHaveLength(28);
+        expect(generated.content.startsWith("# parax\n\n> ")).toBe(true);
+        expect(generated.content.endsWith("\n")).toBe(true);
+        expect(generated.content.endsWith("\n\n")).toBe(false);
+        expect(generated.content.includes("\r")).toBe(false);
+        expect(generated.content.match(/^# parax$/gm)).toHaveLength(1);
+        expect(generated.content.match(/^## Skills$/gm)).toHaveLength(1);
+        expect(generated.content.match(/^## More$/gm)).toHaveLength(1);
+        expect(generated.content.indexOf("Conventions:")).toBeLessThan(
+            generated.content.indexOf("## Skills"),
+        );
+        expect(generated.content.indexOf("## Skills")).toBeLessThan(
+            generated.content.indexOf("## More"),
+        );
         expect(generated.content).toContain("Skills are invoked by name");
-        expect(generated.content).toContain("## More");
         expect(generated.content).toContain("auto-generated");
         expect(generated.content).not.toContain("## Browse Commands");
         expect(generated.content).not.toContain("## Design Commands");
@@ -75,6 +86,25 @@ describe("gen-llms-txt — strict mode", () => {
 });
 
 describe("gen-llms-txt — published output", () => {
+    test("publishes through an atomic replacement with exact bytes", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-llms-publish-"));
+        const target = join(root, "llms.txt");
+        try {
+            writeFileSync(target, "stale\n");
+            const before = statSync(target).ino;
+            const generated = writeLlmsTxt({
+                root: ROOT,
+                strict: true,
+                outputPath: target,
+            });
+            expect(readFileSync(target, "utf8")).toBe(generated.content);
+            expect(statSync(target).ino).not.toBe(before);
+            expect(readdirSync(root)).toEqual(["llms.txt"]);
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     test("committed llms.txt matches the current templates", () => {
         const generated = generateLlmsTxt({root: ROOT, strict: true});
         expect(readFileSync(join(ROOT, "llms.txt"), "utf8")).toBe(generated.content);

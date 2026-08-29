@@ -31,6 +31,9 @@ export function genRoutingInjection(
 
 If \`SESSION_KIND\` is \`spawned\` or \`headless\`, skip this section silently.
 
+If \`HAS_ROUTING\` is \`error\`, the TypeScript parser rejected the global or project instruction
+file. Report \`ROUTING_STATUS\` and stop this setup; do not treat a malformed routing section as absent.
+
 If \`HAS_ROUTING\` is \`no\` AND \`ROUTING_DECLINED\` is \`false\`:
 The production writer creates the global host instruction file when needed.
 
@@ -51,13 +54,18 @@ If A: run:
 bun ${binDir}parax-routing-write.ts --host ${host}
 \`\`\`
 
-The writer appends these rules atomically and skips the write when the heading already exists:
+The writer appends the fixed block under a cross-process lock, publishes it atomically, and
+strictly reads the complete file back. A canonical existing block returns \`changed: false\`.
+A duplicate, noncanonical, linked, unreadable, or malformed instruction file stops without
+changing its bytes. The fixed block is:
 
 \`\`\`markdown
 ${routingBlock}
 \`\`\`
 
-If the writer fails, retry the same command once. If it still fails, report the error and do not say routing was enabled. After success, report the global instruction file path from the command's JSON output.
+The command must exit zero with one closed JSON object before its result is used. On any failure,
+report the error and do not say routing was enabled. After success, report the global instruction
+file path from the command's JSON output.
 
 If B: run \`bun ${binDir}parax-config.ts set routing_declined true\` and say they can re-enable with \`bun ${binDir}parax-config.ts set routing_declined false\`.
 

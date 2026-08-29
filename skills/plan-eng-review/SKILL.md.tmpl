@@ -24,8 +24,9 @@ metadata:
 
 {{PREAMBLE}}
 
-Technical review of any plan, before code is written. Edits plan.md directly
-(each finding → AskUserQuestion → Edit) and writes the ## PARAX REVIEW REPORT section.
+Technical review of any Plan before code is written. Every accepted finding is applied only to a
+complete staged revision. `PLAN_FILE` remains the immutable durable target until the final validated
+`plan-replace`; the ledger-backed `## PARAX REVIEW REPORT` is written only after that publication.
 
 **Scope:** plan-eng-review clarifies HOW to build the plan across six dimensions —
 implementation contract, how-to-build + reuse, dependencies & unknowns, impact &
@@ -50,39 +51,56 @@ each of its findings takes effect only when the user accepts it.
 ## Step 0 — Pre-flight (every run)
 
 1. {{PLAN_SELECTION_POLICY:required}}
-2. **Read the plan doc.** Read plan.md in full — it is the document under review; use it
+2. **Prepare one complete staged revision.** Set `PLAN_FILE` to the exact selected durable
+   Plan path, then run:
+
+   ```bash
+   bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256"
+   ```
+
+   Retain the returned `PLAN_TEMP` and `PLAN_BASE` paths. A non-zero exit means the durable
+   Plan was unreadable, malformed, or outside its canonical directory: STOP without editing it.
+   From this point until Step 5.5 succeeds, every Plan Read, Edit, and section writer MUST target
+   `PLAN_TEMP`. `PLAN_FILE` is the immutable publication target. Never copy, redirect, or rename
+   staged bytes onto `PLAN_FILE` yourself.
+
+3. **Read the staged Plan.** Read `PLAN_TEMP` in full — it is the frozen document under review; use it
    as the source of truth for the requirement, constraints, and chosen direction. Review
-   whatever it contains: a thin or partial plan (a missing or empty section) is itself a
+   whatever it contains: a thin or partial Plan (a missing or empty section) is itself a
    review finding to raise — never "BLOCKED (structurally broken)". The 10 sections are a
    writing template, not a presence gate.
-   - plan.md missing or unreadable → STOP (nothing to review — check path / permissions).
+   - `PLAN_TEMP` missing or unreadable → STOP. Preserve `PLAN_TEMP` and `PLAN_BASE` for diagnosis;
+     do not modify `PLAN_FILE`.
 
-3. **Freeze the design evidence reviewed by this run.** Set `PLAN_FILE` to the exact selected plan
-   path and run `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-read "$PLAN_FILE"`. Retain the
+4. **Freeze the design evidence reviewed by this run.** Run
+   `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-read "$PLAN_TEMP"`. Retain the
    returned `designReviewRunId` and every `approvedMockups[].runId` through the ledger write. This
    snapshot proves which design review run the engineering review covered. A plan with no design run
    returns `null` and an empty array; record those as `none` and `[]`, without inventing design evidence.
 
-4. **Repository commit staleness probe (STANDALONE runs only — skip when dispatched by
+5. **Repository commit staleness probe (STANDALONE runs only — skip when dispatched by
    autoplan, whose inline plan-review just completed and logs later).** Read the ledger with
-   `bun ${PARAX_ROOT}/bin/parax-review-log.ts read`. It includes plan-bound records from every
-   branch log, so evidence follows the selected project plan after a branch switch. Find the most
+   `bun ${PARAX_ROOT}/bin/parax-review-log.ts read`. A non-zero exit means an existing ledger is
+   malformed, ambiguous, or unreadable: STOP and report the concrete error. A validated empty array
+   means no prior review and follows the no-record branch below; never use partial rows. The command
+   includes plan-bound records from every branch log, so evidence follows the selected project plan
+   after a branch switch. Find the most
    recent `plan-review` record whose `plan` exactly matches the selected plan's basename; ignore
    records without `plan` because they cannot be attributed to this requirement. Compare that
    record's `commit` against current HEAD (`git rev-list --count <record-commit>..HEAD`).
    - > 0 commits → warn: "N commits since plan-review — repository changes may no longer
      match the reviewed direction. Consider running /plan-review." Proceed.
-   - = 0, or no plan-review record / no `commit` (legacy) → proceed (legacy → note it).
+   - = 0, or no plan-review record → proceed.
 
-5. **Probe /codegraph.** Use callers/callees/impact/explore for architecture
+6. **Probe /codegraph.** Use callers/callees/impact/explore for architecture
    and existing-code dimensions.
 
    {{CODEGRAPH_PROBE}}
 
-6. **Scan the relevant codebase areas** the plan touches.
+7. **Scan the relevant codebase areas** the plan touches.
 
-7. **Load prior learnings.**
-   `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
+8. **Apply prior learnings.** Use only the strictly parsed results loaded by `_Prior learnings_`
+   above. Do not rerun the search or treat a parser failure as an empty result.
 
 ---
 

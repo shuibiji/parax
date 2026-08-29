@@ -249,7 +249,7 @@ If **"Investigate and fix now"**:
 
 If **"Add as P0 TODO"**:
 
-Use this only after triage confirms that a real failing test or validation failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. Write one temporary JSON input with full context, then run the shared add command:
+Use this only after triage confirms that a real failing test or validation failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. Use the Write tool to create one temporary semantic JSON input with full context and exact documented field order:
 
 ```json
 {
@@ -264,11 +264,13 @@ Use this only after triage confirms that a real failing test or validation failu
 }
 ```
 
+Run:
+
 ```bash
-bun ${PARAX_ROOT}/bin/parax-todos.ts add < "$TODO_INPUT"
+bun ${PARAX_ROOT}/bin/parax-todos.ts add "$TODO_INPUT"
 ```
 
-Do not create a placeholder, a checkbox, or a partial entry. After the command returns an item ID, treat the pre-existing failure as non-blocking and continue.
+Do not create a placeholder, checkbox, or partial formal entry. Consume the returned ID and state. After a successful add, treat the pre-existing failure as non-blocking and continue.
 
 If **"Skip"**:
 - Continue with the workflow.

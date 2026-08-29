@@ -11,6 +11,7 @@ import {
     acquireBrowserProfileLock,
     browserPaths,
     readBrowserState,
+    removeBrowserState,
     removeStaleBrowserState,
     verifyBrowserProcessIdentity,
     writeBrowserState,
@@ -72,31 +73,88 @@ describe("browser state", () => {
         }
     });
 
-    test("atomically persists validated private daemon state", () => {
+    test("atomically persists canonical private daemon state and preserves exact retries", () => {
         const paths = browserPaths(fixture(), "owner-repo");
-        writeBrowserState(paths.daemonFile, daemonState());
-        expect(readBrowserState(paths.daemonFile)).toEqual(daemonState());
+        const state = daemonState();
+        writeBrowserState(paths.daemonFile, state);
+        const expected = `${JSON.stringify(state, null, 2)}\n`;
+        expect(readFileSync(paths.daemonFile, "utf8")).toBe(expected);
+        expect(readBrowserState(paths.daemonFile)).toEqual(state);
+        const temporary = `${paths.daemonFile}.123.123e4567-e89b-42d3-a456-426614174000.tmp`;
+        writeFileSync(temporary, "partial");
+        writeBrowserState(paths.daemonFile, state);
+        expect(existsSync(temporary)).toBe(false);
+        expect(readFileSync(paths.daemonFile, "utf8")).toBe(expected);
+        expect(() => writeBrowserState(
+            paths.daemonFile,
+            daemonState({port: 43124}),
+        )).toThrow(/identity|existing|state/i);
+        expect(readFileSync(paths.daemonFile, "utf8")).toBe(expected);
         expect(statSync(paths.browserDir).mode & 0o077).toBe(0);
         expect(statSync(paths.daemonFile).mode & 0o077).toBe(0);
     });
 
-    test("rejects malformed daemon state instead of trusting caller-controlled identity", () => {
+    test("returns null only for absent state and rejects malformed existing state", () => {
         const paths = browserPaths(fixture(), "owner-repo");
+        expect(readBrowserState(paths.daemonFile)).toBeNull();
         mkdirSync(paths.browserDir, {recursive: true});
         for (const value of [
             {...daemonState(), slug: ""},
+            {...daemonState(), slug: "other-repo"},
             {...daemonState(), pid: 0},
             {...daemonState(), port: 65536},
             {...daemonState(), startedAt: "not-a-date"},
             {...daemonState(), runtimeVersion: ""},
             {...daemonState(), commandMarker: "unrelated-process"},
             {...daemonState(), controlToken: "short"},
+            {...daemonState(), controlToken: "unsafe token value"},
+            {...daemonState(), controlToken: "x".repeat(129)},
             {...daemonState(), extra: true},
         ]) {
-            writeFileSync(paths.daemonFile, JSON.stringify(value));
-            expect(readBrowserState(paths.daemonFile), JSON.stringify(value)).toBeNull();
+            writeFileSync(paths.daemonFile, `${JSON.stringify(value, null, 2)}\n`);
+            expect(
+                () => readBrowserState(paths.daemonFile),
+                JSON.stringify(value),
+            ).toThrow(/state|schema/i);
         }
-        expect(() => writeBrowserState(paths.daemonFile, daemonState({commandMarker: "unrelated-process"}))).toThrow(/state/i);
+        expect(() => writeBrowserState(
+            paths.daemonFile,
+            daemonState({commandMarker: "unrelated-process"}),
+        )).toThrow(/state/i);
+        const alternate = join(paths.browserDir, "alternate.json");
+        expect(() => writeBrowserState(alternate, daemonState())).toThrow(/path|state/i);
+        expect(() => readBrowserState(alternate)).toThrow(/path|state/i);
+    });
+
+    test("rejects non-canonical daemon bytes without changing the stored file", () => {
+        const paths = browserPaths(fixture(), "owner-repo");
+        writeBrowserState(paths.daemonFile, daemonState());
+        const canonical = readFileSync(paths.daemonFile, "utf8");
+        const reordered = {
+            slug: "owner-repo",
+            version: 1,
+            pid: process.pid,
+            port: 43123,
+            startedAt: "2026-08-24T00:00:00.000Z",
+            runtimeVersion: "1.0.0",
+            commandMarker: BROWSER_DAEMON_MARKER,
+            controlToken: "secret-token-value",
+        };
+        const mutations = [
+            canonical.slice(0, -1),
+            `${canonical}\n`,
+            canonical.replaceAll("\n", "\r\n"),
+            `${JSON.stringify(reordered, null, 2)}\n`,
+            "{not-json}\n",
+        ];
+        for (const mutation of mutations) {
+            writeFileSync(paths.daemonFile, mutation);
+            expect(() => readBrowserState(paths.daemonFile)).toThrow(/state|JSON|canonical|newline|text/i);
+            expect(() => writeBrowserState(paths.daemonFile, daemonState())).toThrow();
+            expect(readFileSync(paths.daemonFile, "utf8")).toBe(mutation);
+        }
+        expect(removeStaleBrowserState(paths.daemonFile)).toBe(true);
+        expect(existsSync(paths.daemonFile)).toBe(false);
     });
 
     test("verifies process identity and reclaims dead daemon state", async () => {
@@ -113,6 +171,16 @@ describe("browser state", () => {
         writeBrowserState(paths.daemonFile, daemonState({pid: 999999998}));
         expect(removeStaleBrowserState(paths.daemonFile)).toBe(true);
         expect(existsSync(paths.daemonFile)).toBe(false);
+    });
+
+    test("does not delete daemon state replaced by another ParaX process", () => {
+        const paths = browserPaths(fixture(), "owner-repo");
+        const current = daemonState();
+        writeBrowserState(paths.daemonFile, current);
+        removeBrowserState(paths.daemonFile, daemonState({port: 43124}));
+        expect(readBrowserState(paths.daemonFile)).toEqual(current);
+        removeBrowserState(paths.daemonFile, current);
+        expect(readBrowserState(paths.daemonFile)).toBeNull();
     });
 
     test("serializes profile ownership and does not delete a replaced lock", () => {

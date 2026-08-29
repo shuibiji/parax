@@ -1,8 +1,18 @@
 /**
- * @fileoverview 验证 TODOS 规范产物的添加、更新、完成和替换规则
+ * @fileoverview 验证 TODOS 规范产物的严格解析和生命周期转换
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -10,11 +20,13 @@ import {
     addTodo,
     annotateTodoFixed,
     completeTodo,
+    initializeTodos,
     inspectTodos,
-    replaceTodos,
+    readTodosSnapshot,
     todoId,
     todoStats,
     type TodoInput,
+    type TodosInspection,
 } from "../lib/todos-artifact.ts";
 
 const dirs: string[] = [];
@@ -55,6 +67,24 @@ function input(overrides: Partial<TodoInput> = {}): TodoInput {
  */
 function text(path: string): string {
     return readFileSync(path, "utf8");
+}
+
+/**
+ * 写入并确认一份结构变异
+ * @param target 待办文件路径
+ * @param canonical 规范正文
+ * @param mutation 变异正文
+ * @returns 变异后的检查结果
+ */
+function inspectMutation(
+    target: string,
+    canonical: string,
+    mutation: string,
+): TodosInspection {
+    expect(mutation).not.toBe(canonical);
+    writeFileSync(target, mutation);
+    expect(text(target)).toBe(mutation);
+    return inspectTodos(target);
 }
 
 afterEach(() => {
@@ -102,6 +132,41 @@ describe("TODOS artifact", () => {
         expect(second).toEqual({...first, changed: false});
         expect(text(fx.target)).toBe(before);
         expect(text(fx.target).match(/parax-todo-id/g)).toHaveLength(1);
+    });
+
+    test("sorts components and open items by their fixed deterministic keys", () => {
+        const fx = fixture();
+        const low = addTodo(fx.target, input({
+            component: "Zulu",
+            title: "Later title",
+            priority: "P3",
+            sourceKey: "zulu:later",
+        }));
+        const high = addTodo(fx.target, input({
+            component: "Alpha",
+            title: "First component",
+            priority: "P2",
+            sourceKey: "alpha:first",
+        }));
+        const first = addTodo(fx.target, input({
+            component: "Zulu",
+            title: "Earlier priority",
+            priority: "P0",
+            sourceKey: "zulu:earlier",
+        }));
+        const body = text(fx.target);
+        expect(body.indexOf("## Alpha")).toBeLessThan(body.indexOf("## Zulu"));
+        expect(body.indexOf(first.id)).toBeLessThan(body.indexOf(low.id));
+        expect(body).toContain(high.id);
+    });
+
+    test("preserves an existing file mode across point updates", () => {
+        const fx = fixture();
+        addTodo(fx.target, input());
+        expect(statSync(fx.target).mode & 0o777).toBe(0o600);
+        chmodSync(fx.target, 0o640);
+        addTodo(fx.target, input({context: "Updated mode-preservation evidence."}));
+        expect(statSync(fx.target).mode & 0o777).toBe(0o640);
     });
 
     test("updates the same source item and reorders it without dropping user prose", () => {
@@ -157,29 +222,294 @@ describe("TODOS artifact", () => {
         expect(body).toContain("### 验证中文布局");
     });
 
-    test("preserves CRLF when changing a canonical file", () => {
+    test("rejects unclosed fences and noncanonical heading structure", () => {
         const fx = fixture();
-        writeFileSync(fx.target, "# TODOS\r\n\r\n## Completed\r\n");
         addTodo(fx.target, input());
-        const body = text(fx.target);
-        expect(body).toContain("\r\n");
-        expect(body.replaceAll("\r\n", "")).not.toContain("\n");
+        const canonical = text(fx.target);
+        const mutations = [
+            {
+                name: "unclosed fence",
+                body: `${canonical}\`\`\`markdown\nexample\n`,
+                status: "invalid",
+                error: "unclosed Markdown fence",
+            },
+            {
+                name: "short fence closer",
+                body: canonical.replace(
+                    "# TODOS\n",
+                    "# TODOS\n\n\`\`\`\`markdown\n## Hidden\n\`\`\`\n",
+                ),
+                status: "invalid",
+                error: "unclosed Markdown fence",
+            },
+            {
+                name: "extra H1",
+                body: `${canonical}# Other\n`,
+                status: "invalid",
+                error: "exactly one level-one heading",
+            },
+            {
+                name: "empty component",
+                body: canonical.replace("\n## Completed\n", "\n## Empty\n\n## Completed\n"),
+                status: "invalid",
+                error: "contains no TODO items",
+            },
+            {
+                name: "duplicate component",
+                body: canonical.replace("## Review\n", "## Review\n\n## Review\n"),
+                status: "invalid",
+                error: "duplicate component heading 'Review'",
+            },
+            {
+                name: "noncanonical component heading",
+                body: canonical.replace("## Review\n", "## Review \n"),
+                status: "invalid",
+                error: "component heading must contain one canonical name",
+            },
+        ] as const;
+
+        for (const mutation of mutations) {
+            const inspection = inspectMutation(fx.target, canonical, mutation.body);
+            expect(inspection.status, mutation.name).toBe(mutation.status);
+            expect(inspection.errors.join("; "), mutation.name).toContain(mutation.error);
+        }
+    });
+
+    test("rejects misplaced, empty, and unknown item nodes", () => {
+        const fx = fixture();
+        addTodo(fx.target, input({
+            dependsOn: "A stable plan.",
+            blockedBy: "A verified fixture.",
+        }));
+        const canonical = text(fx.target);
+        const requiredPair = [
+            "**Why:** A stale session can attach evidence to the wrong review run.",
+            "",
+            "**Context:** The review runtime reads session.json before restoring a saved run.",
+        ].join("\n");
+        const swappedRequiredPair = [
+            "**Context:** The review runtime reads session.json before restoring a saved run.",
+            "",
+            "**Why:** A stale session can attach evidence to the wrong review run.",
+        ].join("\n");
+        const mutations = [
+            {
+                name: "required field order",
+                body: canonical.replace(requiredPair, swappedRequiredPair),
+                error: "fields are out of order",
+            },
+            {
+                name: "optional field order",
+                body: canonical.replace(
+                    "**Depends on:** A stable plan.\n**Blocked by:** A verified fixture.",
+                    "**Blocked by:** A verified fixture.\n**Depends on:** A stable plan.",
+                ),
+                error: "fields are out of order",
+            },
+            {
+                name: "empty optional field",
+                body: canonical.replace("**Depends on:** A stable plan.", "**Depends on:**"),
+                error: "has empty 'Depends on'",
+            },
+            {
+                name: "unknown field",
+                body: canonical.replace(
+                    "**Priority:** P1",
+                    "**Priority:** P1\n**Owner:** release-team",
+                ),
+                error: "unknown field 'Owner'",
+            },
+            {
+                name: "marker boundary",
+                body: canonical.replace("-->\n### Handle", "-->\n\n### Handle"),
+                error: "immediately followed",
+            },
+            {
+                name: "empty title",
+                body: canonical.replace("### Handle stale sessions", "### "),
+                error: "non-empty canonical title",
+            },
+        ];
+
+        for (const mutation of mutations) {
+            const inspection = inspectMutation(fx.target, canonical, mutation.body);
+            expect(inspection.status, mutation.name).toBe("invalid");
+            expect(inspection.errors.join("; "), mutation.name).toContain(mutation.error);
+        }
+    });
+
+    test("rejects duplicate item identities and managed fields", () => {
+        const fx = fixture();
+        const added = addTodo(fx.target, input());
+        const canonical = text(fx.target);
+        const itemStart = canonical.indexOf(`<!-- parax-todo-id: ${added.id} -->`);
+        const itemEnd = canonical.indexOf("\n## Completed");
+        expect(itemStart).toBeGreaterThanOrEqual(0);
+        expect(itemEnd).toBeGreaterThan(itemStart);
+        const itemBlock = canonical.slice(itemStart, itemEnd);
+        const mutations = [
+            {
+                body: canonical.replace(
+                    "\n## Completed",
+                    `\n${itemBlock}\n\n## Completed`,
+                ),
+                error: `duplicate TODO id '${added.id}'`,
+            },
+            {
+                body: canonical.replace(
+                    "**Priority:** P1",
+                    "**Priority:** P1\n**Priority:** P1",
+                ),
+                error: "repeats the 'Priority' field",
+            },
+        ];
+
+        for (const mutation of mutations) {
+            const inspection = inspectMutation(fx.target, canonical, mutation.body);
+            expect(inspection.status).toBe("invalid");
+            expect(inspection.errors.join("; ")).toContain(mutation.error);
+        }
+    });
+
+    test("rejects noncanonical bytes and line endings", () => {
+        const fx = fixture();
+        addTodo(fx.target, input());
+        const canonical = text(fx.target);
+        const mutations = [
+            {
+                name: "CRLF",
+                body: canonical.replaceAll("\n", "\r\n"),
+                error: "LF line endings",
+            },
+            {
+                name: "missing final newline",
+                body: canonical.slice(0, -1),
+                error: "final newline",
+            },
+            {
+                name: "extra final blank line",
+                body: `${canonical}\n`,
+                error: "one final newline",
+            },
+            {
+                name: "NUL byte",
+                body: canonical.replace(
+                    "Reject stale session state before review resumes.",
+                    "Reject stale session state before review resumes.\0",
+                ),
+                error: "NUL",
+            },
+        ];
+
+        for (const mutation of mutations) {
+            const inspection = inspectMutation(fx.target, canonical, mutation.body);
+            expect(inspection.status, mutation.name).toBe("invalid");
+            expect(inspection.errors.join("; "), mutation.name).toContain(mutation.error);
+        }
+    });
+
+    test("rejects invalid UTF-8, symlinks, directories, and oversized candidates", () => {
+        const invalidUtf8 = fixture();
+        writeFileSync(invalidUtf8.target, Buffer.from([0xc3, 0x28]));
+        expect(inspectTodos(invalidUtf8.target)).toMatchObject({
+            status: "invalid",
+            errors: [expect.stringContaining("valid UTF-8")],
+        });
+
+        const linked = fixture();
+        const real = join(linked.dir, "real.md");
+        writeFileSync(real, "# TODOS\n\n## Completed\n");
+        symlinkSync(real, linked.target);
+        expect(inspectTodos(linked.target)).toMatchObject({
+            status: "invalid",
+            errors: [expect.stringContaining("regular file")],
+        });
+
+        const directory = fixture();
+        mkdirSync(directory.target);
+        expect(inspectTodos(directory.target)).toMatchObject({
+            status: "invalid",
+            errors: [expect.stringContaining("regular file")],
+        });
+
+        const oversized = fixture();
+        writeFileSync(oversized.target, Buffer.alloc(2 * 1024 * 1024 + 1, 0x61));
+        expect(inspectTodos(oversized.target)).toMatchObject({
+            status: "invalid",
+            errors: [expect.stringContaining("2 MiB")],
+        });
+    });
+
+    test("removes only recognized interrupted temporary files before publication", () => {
+        const fx = fixture();
+        const interrupted = join(
+            fx.dir,
+            "TODOS.md.123.00000000-0000-4000-8000-000000000000.tmp",
+        );
+        const unrelated = join(fx.dir, "TODOS.md.backup");
+        writeFileSync(interrupted, "partial");
+        writeFileSync(unrelated, "preserve");
+
+        addTodo(fx.target, input());
+        expect(existsSync(interrupted)).toBe(false);
+        expect(text(unrelated)).toBe("preserve");
+    });
+
+    test("returns a closed strictly parsed snapshot", () => {
+        const fx = fixture();
+        const added = addTodo(fx.target, input({dependsOn: "A plan."}));
+        const snapshot = readTodosSnapshot(fx.target);
+        expect(snapshot.content).toBe(text(fx.target));
+        expect(snapshot.open).toEqual([{
+            id: added.id,
+            component: "Review",
+            title: "Handle stale sessions",
+            what: "Reject stale session state before review resumes.",
+            why: "A stale session can attach evidence to the wrong review run.",
+            context: "The review runtime reads session.json before restoring a saved run.",
+            effort: "S",
+            priority: "P1",
+            depends_on: "A plan.",
+            blocked_by: null,
+            fixed: null,
+            completed: null,
+        }]);
+        expect(snapshot.completed).toEqual([]);
     });
 
     test("annotates a verified fix but only Ship completes it", () => {
         const fx = fixture();
-        const added = addTodo(fx.target, input());
+        const added = addTodo(fx.target, input({
+            dependsOn: "A stable plan.",
+            blockedBy: "A verified fixture.",
+        }));
         expect(annotateTodoFixed(fx.target, {
             id: added.id,
             skill: "design-review",
             branch: "feature/design",
             date: "2026-08-24",
         })).toMatchObject({changed: true, state: "open"});
-        expect(text(fx.target)).toContain(
-            "**Fixed:** design-review on feature/design (2026-08-24), pending ship",
+        const fixedBody = text(fx.target);
+        expect(fixedBody).toContain(
+            [
+                "**Priority:** P1",
+                "**Depends on:** A stable plan.",
+                "**Blocked by:** A verified fixture.",
+                "**Fixed:** design-review on feature/design (2026-08-24), pending ship",
+            ].join("\n"),
         );
-        expect(text(fx.target).indexOf("### Handle stale sessions"))
-            .toBeLessThan(text(fx.target).indexOf("## Completed"));
+        expect(fixedBody.indexOf("### Handle stale sessions"))
+            .toBeLessThan(fixedBody.indexOf("## Completed"));
+        expect(addTodo(fx.target, input({
+            dependsOn: "A stable plan.",
+            blockedBy: "A verified fixture.",
+        }))).toMatchObject({changed: false, state: "open"});
+        expect(() => addTodo(fx.target, input({
+            title: "Changed after Fixed",
+            dependsOn: "A stable plan.",
+            blockedBy: "A verified fixture.",
+        }))).toThrow("fixed TODO");
+        expect(text(fx.target)).toBe(fixedBody);
 
         expect(completeTodo(fx.target, {
             id: added.id,
@@ -189,59 +519,161 @@ describe("TODOS artifact", () => {
         const completed = text(fx.target);
         expect(completed.indexOf("## Completed")).toBeLessThan(completed.indexOf("### Handle stale sessions"));
         expect(completed).not.toContain("pending ship");
-        expect(completed).toContain("**Completed:** v1.2.3 (2026-08-25)");
+        expect(completed).toContain(
+            [
+                "**Priority:** P1",
+                "**Depends on:** A stable plan.",
+                "**Blocked by:** A verified fixture.",
+                "**Completed:** v1.2.3 (2026-08-25)",
+            ].join("\n"),
+        );
         expect(completeTodo(fx.target, {
             id: added.id,
             version: "1.2.3",
             date: "2026-08-25",
         }).changed).toBe(false);
+        expect(() => completeTodo(fx.target, {
+            id: added.id,
+            version: "1.2.4",
+            date: "2026-08-25",
+        })).toThrow("conflicts with version or date");
+        expect(() => addTodo(fx.target, input({title: "Conflicting completed title"})))
+            .toThrow("conflicts with the repeated source input");
+    });
+
+    test("requires a proven Fixed annotation before completion", () => {
+        const fx = fixture();
+        const added = addTodo(fx.target, input());
+        const before = text(fx.target);
+        expect(() => completeTodo(fx.target, {
+            id: added.id,
+            version: "1.2.3",
+            date: "2026-08-25",
+        })).toThrow("must be annotated fixed");
+        expect(text(fx.target)).toBe(before);
+    });
+
+    test("sorts completed items by Completed value, title, and ID", () => {
+        const fx = fixture();
+        const later = addTodo(fx.target, input({
+            title: "Later release",
+            sourceKey: "review:completed:later",
+        }));
+        const earlier = addTodo(fx.target, input({
+            title: "Earlier release",
+            sourceKey: "review:completed:earlier",
+        }));
+        for (const id of [later.id, earlier.id]) {
+            annotateTodoFixed(fx.target, {
+                id,
+                skill: "review",
+                branch: "main",
+                date: "2026-08-24",
+            });
+        }
+        completeTodo(fx.target, {id: later.id, version: "2.0.0", date: "2026-08-25"});
+        completeTodo(fx.target, {id: earlier.id, version: "1.0.0", date: "2026-08-26"});
+        const body = text(fx.target);
+        expect(body.indexOf(earlier.id)).toBeLessThan(body.indexOf(later.id));
+    });
+
+    test("rejects malformed lifecycle fields in stored content", () => {
+        const fx = fixture();
+        const added = addTodo(fx.target, input({
+            dependsOn: "A stable plan.",
+            blockedBy: "A verified fixture.",
+        }));
+        annotateTodoFixed(fx.target, {
+            id: added.id,
+            skill: "review",
+            branch: "feature/recovery",
+            date: "2026-08-24",
+        });
+        const fixed = text(fx.target);
+        const fixedMutations = [
+            fixed.replace(
+                "**Fixed:** review on feature/recovery (2026-08-24), pending ship",
+                "**Fixed:** Review on feature/recovery (2026-08-24), pending ship",
+            ),
+            fixed.replace("(2026-08-24), pending ship", "(2026-02-31), pending ship"),
+        ];
+        for (const mutation of fixedMutations) {
+            const inspection = inspectMutation(fx.target, fixed, mutation);
+            expect(inspection.status).toBe("invalid");
+            expect(inspection.errors.join("; ")).toContain("invalid 'Fixed' value");
+        }
+
+        writeFileSync(fx.target, fixed);
+        completeTodo(fx.target, {id: added.id, version: "1.2.3", date: "2026-08-25"});
+        const completed = text(fx.target);
+        const completedMutations = [
+            {
+                body: completed.replace("v1.2.3", "v01.2.3"),
+                error: "invalid 'Completed' value",
+            },
+            {
+                body: completed.replace("2026-08-25", "2026-02-31"),
+                error: "invalid 'Completed' value",
+            },
+            {
+                body: completed.replace(
+                    "**Completed:**",
+                    "**Fixed:** review on feature/recovery (2026-08-24), pending ship\n**Completed:**",
+                ),
+                error: "cannot contain 'Fixed'",
+            },
+        ];
+        for (const mutation of completedMutations) {
+            const inspection = inspectMutation(fx.target, completed, mutation.body);
+            expect(inspection.status).toBe("invalid");
+            expect(inspection.errors.join("; ")).toContain(mutation.error);
+        }
     });
 
     test("does not reopen or duplicate a completed source", () => {
         const fx = fixture();
         const added = addTodo(fx.target, input());
+        annotateTodoFixed(fx.target, {
+            id: added.id,
+            skill: "review",
+            branch: "main",
+            date: "2026-08-24",
+        });
         completeTodo(fx.target, {id: added.id, version: "1.2.3", date: "2026-08-25"});
         const before = text(fx.target);
         expect(addTodo(fx.target, input())).toMatchObject({changed: false, state: "completed"});
         expect(text(fx.target)).toBe(before);
     });
 
-    test("classifies an existing empty backlog as disorganized and preserves it", () => {
+    test("initializes only a missing backlog and keeps canonical retries unchanged", () => {
         const fx = fixture();
-        writeFileSync(fx.target, "");
+        expect(initializeTodos(fx.target)).toEqual({changed: true, status: "canonical"});
+        expect(text(fx.target)).toBe("# TODOS\n\n## Completed\n");
+        expect(statSync(fx.target).mode & 0o777).toBe(0o600);
 
-        expect(inspectTodos(fx.target)).toMatchObject({status: "disorganized"});
-        expect(() => addTodo(fx.target, input())).toThrow("disorganized");
-        expect(text(fx.target)).toBe("");
+        chmodSync(fx.target, 0o640);
+        expect(initializeTodos(fx.target)).toEqual({changed: false, status: "canonical"});
+        expect(statSync(fx.target).mode & 0o777).toBe(0o640);
     });
 
-    test("rejects invalid fields and disorganized automatic writes without changing bytes", () => {
+    test("rejects empty and legacy candidates without changing their bytes", () => {
+        for (const original of ["", "# TODO\n\n- [ ] P1: legacy item\n"]) {
+            const fx = fixture();
+            writeFileSync(fx.target, original);
+            expect(inspectTodos(fx.target).status).toBe("invalid");
+            expect(() => initializeTodos(fx.target)).toThrow("invalid");
+            expect(() => addTodo(fx.target, input())).toThrow("invalid");
+            expect(text(fx.target)).toBe(original);
+        }
+    });
+
+    test("rejects invalid semantic fields before creating a formal file", () => {
         const fx = fixture();
         expect(() => addTodo(fx.target, input({priority: "P9" as TodoInput["priority"]})))
             .toThrow("priority");
         expect(() => addTodo(fx.target, input({effort: "XXL" as TodoInput["effort"]})))
             .toThrow("effort");
-
-        const legacy = "# TODO\n\n- [ ] P1: legacy item\n";
-        writeFileSync(fx.target, legacy);
-        expect(inspectTodos(fx.target).status).toBe("disorganized");
-        expect(() => addTodo(fx.target, input())).toThrow("disorganized");
-        expect(text(fx.target)).toBe(legacy);
-    });
-
-    test("validates an approved staged replacement before one atomic target write", () => {
-        const fx = fixture();
-        const legacy = "# TODO\n\n- [ ] P1: legacy item\n";
-        writeFileSync(fx.target, legacy);
-        const invalid = join(fx.dir, "invalid.md");
-        writeFileSync(invalid, "# TODOS\n\n## Review\n\n### Missing fields\n\n## Completed\n");
-        expect(() => replaceTodos(fx.target, invalid)).toThrow("canonical");
-        expect(text(fx.target)).toBe(legacy);
-
-        const stagedTarget = join(fx.dir, "staged-target.md");
-        addTodo(stagedTarget, input({context: "Legacy item preserved: P1 legacy item."}));
-        expect(replaceTodos(fx.target, stagedTarget)).toEqual({changed: true, status: "canonical"});
-        expect(text(fx.target)).toBe(text(stagedTarget));
+        expect(existsSync(fx.target)).toBe(false);
     });
 
     test("rejects malformed dates and versions without changing the item", () => {
@@ -284,6 +716,12 @@ describe("TODOS artifact", () => {
         const fx = fixture();
         const first = addTodo(fx.target, input({priority: "P0"}));
         addTodo(fx.target, input({sourceKey: "review:plan-a:T2", title: "Second", priority: "P2"}));
+        annotateTodoFixed(fx.target, {
+            id: first.id,
+            skill: "review",
+            branch: "main",
+            date: "2026-08-24",
+        });
         completeTodo(fx.target, {id: first.id, version: "1.2.3", date: "2026-08-25"});
         expect(todoStats(fx.target)).toEqual({
             open: 1,

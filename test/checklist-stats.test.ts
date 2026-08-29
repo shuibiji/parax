@@ -1,47 +1,81 @@
 /**
- * @fileoverview 验证跨分支清单命中率和自适应门统计
+ * @fileoverview 验证清单统计只消费严格解析的跨分支评审台账
  */
-import {describe, test, expect, beforeEach, afterAll} from "bun:test";
-import {mkdtempSync, mkdirSync, writeFileSync, rmSync} from "node:fs";
+import {afterAll, beforeEach, describe, expect, test} from "bun:test";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "bin/parax-checklist-stats.ts");
 const SLUG = "zz-test-checklist-stats";
-
-// 隔离主目录和项目台账路径
 const FAKE_HOME = mkdtempSync(join(tmpdir(), "parax-stats-test-"));
 const DIR = join(FAKE_HOME, ".parax", "projects", SLUG);
 
 /**
- * 写入一份分支评审台账
+ * 构建已派发清单记录
+ * @param findings 发现数量
+ * @returns 规范清单记录
+ */
+function dispatched(findings: number): Record<string, unknown> {
+    return {
+        dispatched: true,
+        findings,
+        critical: 0,
+        informational: findings,
+    };
+}
+
+/**
+ * 构建跳过的清单记录
+ * @param reason 跳过原因
+ * @returns 规范清单记录
+ */
+function skipped(reason: "scope" | "gated" | "small-diff" | "error"): Record<string, unknown> {
+    return {dispatched: false, reason};
+}
+
+/**
+ * 构建规范代码评审记录
+ * @param checklists 清单状态
+ * @returns 评审记录
+ */
+function review(checklists: Record<string, unknown>): Record<string, unknown> {
+    return {
+        type: "review",
+        ts: "2026-08-29T00:00:00.000Z",
+        status: "clean",
+        commit: "abcdef0",
+        plan: "none",
+        issues_found: 0,
+        critical: 0,
+        informational: 0,
+        quality_score: 10,
+        checklists: Object.fromEntries(Object.entries(checklists).sort(([left], [right]) => (
+            left.localeCompare(right)
+        ))),
+    };
+}
+
+/**
+ * 写入一份规范分支评审台账
  * @param branch 分支名称
  * @param records 评审记录
  */
-function writeLedger(branch: string, records: unknown[]): void {
+function writeLedger(branch: string, records: Record<string, unknown>[]): void {
     mkdirSync(DIR, {recursive: true});
-    const body = records.map((r) => JSON.stringify(r)).join("\n") + "\n";
+    const body = `${records.map((record) => JSON.stringify(record)).join("\n")}\n`;
     writeFileSync(join(DIR, `${branch}-reviews.jsonl`), body);
 }
 
 /**
- * 构建一轮清单派发记录
- * @param checklists 清单状态
- * @returns 评审记录
- */
-function review(checklists: Record<string, unknown>): unknown {
-    return {type: "review", ts: "2026-07-12T00:00:00Z", status: "clean", checklists};
-}
-
-/**
  * 运行清单统计命令
- * @param cwd 工作目录
- * @returns 标准输出
+ * @param slug 项目标识
+ * @returns 命令结果
  */
-function run(cwd = ROOT): string {
-    const p = Bun.spawnSync(["bun", BIN, SLUG], {
-        cwd,
+function runFull(slug = SLUG): {exitCode: number; stdout: string; stderr: string} {
+    const processResult = Bun.spawnSync(["bun", BIN, slug], {
+        cwd: ROOT,
         stdout: "pipe",
         stderr: "pipe",
         env: {
@@ -50,12 +84,24 @@ function run(cwd = ROOT): string {
             PARAX_STATE_ROOT: join(FAKE_HOME, ".parax"),
         },
     });
-    expect(p.exitCode).toBe(0);
-    return p.stdout.toString();
+    return {
+        exitCode: processResult.exitCode,
+        stdout: processResult.stdout.toString(),
+        stderr: processResult.stderr.toString(),
+    };
+}
+
+/**
+ * 运行清单统计并返回标准输出
+ * @returns 标准输出
+ */
+function run(): string {
+    const result = runFull();
+    expect(result.exitCode, result.stderr).toBe(0);
+    return result.stdout;
 }
 
 beforeEach(() => {
-    // 每个用例从空台账起步,不继承上一个用例造的数据。
     rmSync(DIR, {recursive: true, force: true});
 });
 
@@ -64,140 +110,82 @@ afterAll(() => {
 });
 
 describe("checklist hit-rate statistics", () => {
-    test("aggregates review ledgers across branches", () => {
-        writeLedger("branch-a", [review({security: {dispatched: true, findings: 1}})]);
-        writeLedger("branch-b", [review({security: {dispatched: true, findings: 2}})]);
+    test("aggregates strictly parsed review ledgers across branches", () => {
+        writeLedger("branch-a", [review({security: dispatched(1)})]);
+        writeLedger("branch-b", [review({security: dispatched(2)})]);
 
-        const out = run();
-        expect(out).toContain("CHECKLIST_STATS: 2 reviews analyzed");
-        expect(out).toContain("security: 2/2 dispatched, 3 findings");
+        const output = run();
+        expect(output).toContain("CHECKLIST_STATS: 2 reviews analyzed");
+        expect(output).toContain("security: 2/2 dispatched, 3 findings");
     });
 
-    test("excludes dispatched false records from the denominator", () => {
+    test("counts skipped checklists in analyzed reviews but not dispatches", () => {
         writeLedger("branch-a", [
-            review({testing: {dispatched: true, findings: 0}}),
-            review({testing: {dispatched: false, reason: "error"}}),
-            review({testing: {dispatched: false, reason: "scope"}}),
+            review({testing: dispatched(0)}),
+            review({testing: skipped("error")}),
+            review({testing: skipped("scope")}),
         ]);
 
         expect(run()).toContain("testing: 1/3 dispatched, 0 findings");
     });
 
-    test("requires dispatched to be the boolean true", () => {
-        writeLedger("branch-a", [
-            review({testing: {dispatched: "false", findings: 0}}),
-            review({testing: {dispatched: "true", findings: 0}}),
-            review({testing: {dispatched: 1, findings: 0}}),
-        ]);
-
-        // 三条全是坏数据,一次真派发都没有。
-        expect(run()).not.toContain("testing:");
-    });
-
     test("never gates security or data migration after zero findings", () => {
-        const zero = {dispatched: true, findings: 0};
         writeLedger("branch-a", Array.from({length: 12}, () => review({
-            security: zero,
-            "data-migration": zero,
+            security: dispatched(0),
+            "data-migration": dispatched(0),
         })));
 
-        const out = run();
-        expect(out).toMatch(/security:.*\[NEVER_GATE\]/);
-        expect(out).toMatch(/data-migration:.*\[NEVER_GATE\]/);
-        // 保险清单绝不能被判成可淘汰。
-        expect(out).not.toMatch(/security:.*\[GATE_CANDIDATE\]/);
+        const output = run();
+        expect(output).toMatch(/security:.*\[NEVER_GATE\]/);
+        expect(output).toMatch(/data-migration:.*\[NEVER_GATE\]/);
+        expect(output).not.toMatch(/security:.*\[GATE_CANDIDATE\]/);
     });
 
-    test("marks ten zero-finding dispatches as GATE_CANDIDATE", () => {
+    test("marks only ten zero-finding dispatches as a gate candidate", () => {
         writeLedger("branch-a", Array.from({length: 10}, () => review({
-            testing: {dispatched: true, findings: 0},
+            testing: dispatched(0),
         })));
-
         expect(run()).toMatch(/testing:.*\[GATE_CANDIDATE\]/);
-    });
 
-    test("does not gate fewer than ten dispatches", () => {
         writeLedger("branch-a", Array.from({length: 9}, () => review({
-            testing: {dispatched: true, findings: 0},
+            testing: dispatched(0),
         })));
-
         expect(run()).not.toContain("[GATE_CANDIDATE]");
     });
 
-    test("does not gate a checklist that has found an issue", () => {
-        const records = Array.from({length: 20}, () => review({
-            testing: {dispatched: true, findings: 0},
-        }));
-        records.push(review({testing: {dispatched: true, findings: 1}}));
+    test("does not gate a checklist that found an issue", () => {
+        const records = Array.from({length: 20}, () => review({testing: dispatched(0)}));
+        records.push(review({testing: dispatched(1)}));
         writeLedger("branch-a", records);
 
         expect(run()).not.toContain("[GATE_CANDIDATE]");
     });
 
-    test("skips malformed ledger rows without aborting statistics", () => {
+    test("malformed ledger records stop statistics instead of producing partial counts", () => {
         mkdirSync(DIR, {recursive: true});
-        writeFileSync(
-            join(DIR, "branch-a-reviews.jsonl"),
-            [
-                "null",
-                "[1,2,3]",
-                '{"type":"review"}',
-                JSON.stringify({type: "review", checklists: {testing: null}}),
-                JSON.stringify(review({testing: {dispatched: true, findings: 5}})),
-            ].join("\n") + "\n",
-        );
+        const file = join(DIR, "branch-a-reviews.jsonl");
+        writeFileSync(file, `${JSON.stringify(review({testing: dispatched(5)}))}\nnot-json\n`);
 
-        // 前四行各有各的毛病,最后一行是好的:统计要活着跑完,并且只认那一行。
-        expect(run()).toContain("testing: 1/2 dispatched, 5 findings");
-    });
-
-    test("treats invalid finding counts as zero", () => {
-        mkdirSync(DIR, {recursive: true});
-        writeFileSync(
-            join(DIR, "branch-a-reviews.jsonl"),
-            [
-                JSON.stringify(review({testing: {dispatched: true, findings: -5}})),
-                JSON.stringify(review({testing: {dispatched: true, findings: "many"}})),
-                // 1e400 会解析为 Infinity，必须用 Number.isFinite 防止发现数和命中率失真
-                '{"type":"review","checklists":{"testing":{"dispatched":true,"findings":1e400}}}',
-                JSON.stringify(review({testing: {dispatched: true, findings: 3}})),
-            ].join("\n") + "\n",
-        );
-
-        // 四次都是真派发,但只有最后那个 3 算数。
-        const out = run();
-        expect(out).toContain("testing: 4/4 dispatched, 3 findings");
-        expect(out).not.toContain("Infinity");
-        expect(out).not.toContain("NaN");
+        const result = runFull();
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toContain("invalid JSON");
+        expect(result.stderr).toContain(file);
     });
 
     test("sanitizes malicious slugs before reading project ledgers", () => {
-        // 在项目桶上一层放置可观测台账，使路径穿越与清洗后的结果可区分
         const escapeTarget = join(FAKE_HOME, ".parax", "escaped");
         mkdirSync(escapeTarget, {recursive: true});
         writeFileSync(
             join(escapeTarget, "branch-x-reviews.jsonl"),
-            JSON.stringify(review({secret: {dispatched: true, findings: 42}})) + "\n",
+            `${JSON.stringify(review({secret: dispatched(42)}))}\n`,
         );
 
-        const p = Bun.spawnSync(["bun", BIN, "../escaped"], {
-            cwd: ROOT,
-            stdout: "pipe",
-            stderr: "pipe",
-            env: {
-            ...process.env,
-            HOME: FAKE_HOME,
-            PARAX_STATE_ROOT: join(FAKE_HOME, ".parax"),
-        },
-        });
-        expect(p.exitCode).toBe(0);
-        const out = p.stdout.toString();
-
-        // 穿越成功的话会读到那份台账,打印出 secret 和 42。洗干净了就什么都读不到。
-        expect(out).not.toContain("secret");
-        expect(out).not.toContain("42");
-        expect(out).toContain("0 reviews analyzed");
-
+        const result = runFull("../escaped");
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).not.toContain("secret");
+        expect(result.stdout).not.toContain("42");
+        expect(result.stdout).toContain("0 reviews analyzed");
         rmSync(escapeTarget, {recursive: true, force: true});
     });
 

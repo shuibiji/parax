@@ -37,7 +37,7 @@ the requirement is feature/acceptance level. When unsure, match the abstraction 
 
 CASE lives in the selected plan's optional terminal `## PARAX CASE REPORT`. The plan remains the
 primary requirement; CASE supplies product-authored behavior examples as additional development
-obligations. The CASE body is a FLAT sequence of `### S<n>` scenario blocks with no `##` grouping
+obligations. The CASE body is a FLAT sequence of `### S<n>: <title>` scenario blocks with no `##` grouping
 or review-record subsection. Cover happy-path, boundary, failure, and invalid-input behaviour across
 the sequence; that spread is a coverage goal checked by /plan-case, not mandatory group headings.
 Keep the fixed report heading and Given/When/Then keywords in English. Write scenario titles and
@@ -46,17 +46,15 @@ was requested.
 
 Each scenario is:
 
-- a `### S<n>: <title>` block (recommended title form; the structure check below accepts
-  any `### ` heading followed by Given/When/Then),
-- containing `Given` / `When` / `Then` in strict order.
+- one `### S<n>: <title>` block, numbered contiguously from `S1`,
+- containing exactly one `Given`, one `When`, and one `Then` in strict order.
 
 Machine shape is script-enforced by
 `bun ${PARAX_ROOT}/bin/parax-case-validate.ts <plan-or-case-body.md>`: it extracts an embedded
-CASE when a plan is supplied, then checks that at least one `### ` scenario exists, each scenario
-contains Given/When/Then in strict order, and every `##` grouping is absent. Semantic quality
-remains LLM-judged: verify the title, abstraction level, observable Then, and coverage against the
-primary plan. The `S<n>:` form is a convention, not enforced. The validator accepts any `### `
-heading; that does not relax the FLAT rule — grouping remains forbidden.
+CASE when a plan is supplied, then requires `### S<n>: <title>` scenario headings contiguous from
+`S1`, exactly one Given/When/Then phase in strict order per scenario, no body content before `S1`,
+and no `##` grouping. Semantic quality remains LLM-judged: verify the title, abstraction level,
+observable Then, and coverage against the primary plan.
 
 ## Guiding principles (universal)
 

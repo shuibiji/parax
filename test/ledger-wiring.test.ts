@@ -55,10 +55,7 @@ const LEDGER_TYPES: Record<string, {readers: string[]; note?: string}> = {
     "design-review": {readers: ["dashboard"]},
     "design-review-lite": {readers: ["dashboard"]},
     "plan-eng-review": {readers: ["implement", "codex", "dashboard"]},
-    "plan-case": {
-        readers: [],
-        note: "Audit history only; downstream reads the selected plan itself",
-    },
+    "plan-case": {readers: ["implement"]},
     "qa": {readers: ["review"]},
     "review": {readers: ["ship", "codex", "dashboard"]},
     "codex-review": {readers: ["codex", "dashboard"]},
@@ -119,10 +116,6 @@ describe("ledger writer and reader alignment", () => {
                 where: "scripts/resolvers/gen-review-dashboard.ts",
                 says: /audit-trail-only[\s\S]{0,200}no consumer gates on them/,
             },
-            "plan-case": {
-                where: "skills/plan-case/SKILL.md",
-                says: /rows are audit history;[\s\S]{0,100}downstream skills read the selected plan itself/i,
-            },
         };
         const missing: string[] = [];
         for (const type of AUDIT_ONLY) {
@@ -136,6 +129,14 @@ describe("ledger writer and reader alignment", () => {
             }
         }
         expect(missing.join(", "), "Audit-only prose declarations are missing").toBe("");
+    });
+
+    test("plan-case design identity is consumed by Implement", () => {
+        const implement = read("skills/implement/SKILL.md");
+        expect(implement).toContain("newest matching ledger row");
+        expect(implement).toContain("design_review_run_id");
+        expect(implement).toContain("approved_mockup_run_ids");
+        expect(read("skills/plan-case/SKILL.md")).toContain("`/implement` consumes its exact");
     });
 
     test("every audit-only type has a writer", () => {
@@ -158,13 +159,13 @@ describe("planning review ledger write contract", () => {
         (skill) => [skill, `skills/${skill}/sections/review-sections.md`] as const,
     );
 
-    test("CLI validates the plan basename while the instruction supplies the record", () => {
+    test("CLI validates semantic input and generates writer-owned fields", () => {
         for (const [skill, relativePath] of ledgerSections) {
             const text = read(relativePath);
             expect(text, `${skill} does not state the production basename validation`)
                 .toMatch(/requires planning-review records to carry a valid\s+plan basename/);
-            expect(text, `${skill} does not assign substitutions to the write step`)
-                .toMatch(/All substituted fields remain this instruction's job/);
+            expect(text, `${skill} does not assign common fields to the writer`)
+                .toMatch(/generates the timestamp and current commit before publication/);
             expect(text).not.toContain("plan_body_sha256");
         }
     });

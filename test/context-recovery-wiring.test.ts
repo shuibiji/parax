@@ -46,6 +46,12 @@ describe("Context Recovery wiring", () => {
                 .toContain("## Context Recovery (soft directive)");
             expect(body, `${skill} is missing the /context-save exit`)
                 .toContain("Consider `/context-save`");
+            expect(body, `${skill} must use the strict checkpoint list`)
+                .toContain("bin/parax-context-checkpoint.ts list --all");
+            expect(body, `${skill} must fail closed on an invalid candidate`)
+                .toContain("do not treat it as an empty list");
+            expect(body, `${skill} must not discover checkpoint files through shell`)
+                .not.toContain("find \"$CONTEXT_DIR\"");
         }
     });
 

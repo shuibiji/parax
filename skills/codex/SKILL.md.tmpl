@@ -1,6 +1,5 @@
 ---
 name: codex
-preamble-tier: 2
 description: |
   Asks the local Codex CLI for a code review, adversarial challenge, or open
   consultation. Use for an explicit cross-model second opinion. Claude Code only.
@@ -13,6 +12,7 @@ allowed-tools:
 when_to_use: |
   Use only in Claude Code when the user explicitly requests a local Codex second opinion,
   challenge, or consultation, such as “ask Codex to review this” or “have Codex take another look”.
+preamble-tier: 2
 metadata:
   version: "1.0.0"
 ---
@@ -173,7 +173,7 @@ ledger record so the plan file's review report can show that a codex review ran
 
 ```bash
 SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
-echo '{"type":"codex-review","ts":"<ISO-8601>","status":"<clean|issues_found>","gate":"<pass|fail>","findings":N,"findings_fixed":N,"commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"codex-review","status":"<clean|issues_found>","gate":"<pass|fail|advisory>","findings":N,"findings_fixed":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Substitute: status = "clean" if GATE PASS, "issues_found" if FAIL; findings = count of
@@ -339,8 +339,12 @@ Update the plan file so review status is visible to anyone reading the plan.
 
 ```bash
 SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
-bun ${PARAX_ROOT}/bin/parax-review-log.ts read
+bun ${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
 ```
+
+A validated empty array means the optional ledger family is absent. A non-zero read means an
+existing ledger is malformed, ambiguous, or unreadable: STOP and report the concrete error. Never
+build the Plan report from partial rows or reinterpret the failure as no prior reviews.
 
 {{PLAN_FILE_REVIEW_REPORT}}
 

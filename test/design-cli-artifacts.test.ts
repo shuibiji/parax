@@ -80,8 +80,9 @@ describe("design artifact CLI", () => {
             DESIGN_RUN_ID: "dashboard-html",
         });
         const runDir = created.runDir as string;
+        expect(command(fx, ["finalized", "list"])).toEqual({finalized: []});
         const staged = join(fx.root, "prototype.html");
-        writeFileSync(staged, "<!doctype html><title>Dashboard</title>");
+        writeFileSync(staged, "<!doctype html><title>Dashboard</title>\n");
         const written = command(fx, ["finalized", "write"], {
             DESIGN_RUN_DIR: runDir,
             DESIGN_FINALIZED_SOURCE_TYPE: "approved-run",
@@ -95,6 +96,51 @@ describe("design artifact CLI", () => {
         expect(command(fx, ["finalized", "list"])).toMatchObject({finalized: [
             expect.objectContaining({metadata: expect.objectContaining({runId: "dashboard-html"})}),
         ]});
+    });
+
+    test("serializes concurrent identical finalized writes", async () => {
+        const fx = fixture();
+        const created = command(fx, ["run", "create"], {
+            DESIGN_SCREEN: "Concurrent prototype",
+            DESIGN_BRANCH: "main",
+            DESIGN_KIND: "html",
+            DESIGN_INPUT_TYPE: "description",
+            DESIGN_INPUT_VALUE: "Concurrent finalized output",
+            DESIGN_RUN_ID: "concurrent-finalized",
+        });
+        const runDir = created.runDir as string;
+        const staged = join(fx.root, "concurrent.html");
+        writeFileSync(staged, "<!doctype html><title>Concurrent</title>\n");
+        const env = {
+            ...fx.env,
+            DESIGN_RUN_DIR: runDir,
+            DESIGN_FINALIZED_SOURCE_TYPE: "description",
+            DESIGN_FINALIZED_SOURCE_VALUE: "Concurrent finalized output",
+            DESIGN_FINALIZED_STAGED: staged,
+            DESIGN_FINALIZED_OUTPUT_TYPE: "html",
+        };
+        const children = [0, 1].map(() => Bun.spawn(
+            [process.execPath, CLI, "finalized", "write"],
+            {cwd: fx.root, env, stdout: "pipe", stderr: "pipe"},
+        ));
+        const results = await Promise.all(children.map(async (child) => {
+            const [exitCode, stdout, stderr] = await Promise.all([
+                child.exited,
+                new Response(child.stdout).text(),
+                new Response(child.stderr).text(),
+            ]);
+            return {exitCode, stdout, stderr};
+        }));
+        expect(results.map((result) => result.exitCode), JSON.stringify(results)).toEqual([0, 0]);
+        const outputs = results.map((result) => JSON.parse(result.stdout));
+        expect(outputs[0]).toEqual(outputs[1]);
+        expect(outputs[0]).toMatchObject({
+            runId: "concurrent-finalized",
+            outputType: "html",
+            outputPath: join(runDir, "finalized.html"),
+        });
+        expect(command(fx, ["finalized", "read"], {DESIGN_RUN_DIR: runDir}))
+            .toEqual(outputs[0]);
     });
 
     test("reads the exact framework dependency handoff", () => {
@@ -127,7 +173,7 @@ describe("design artifact CLI", () => {
         const created = command(fx, ["audit", "create"], {
             DESIGN_AUDIT_ID: "dashboard-review",
             DESIGN_AUDIT_URL: "https://example.test/dashboard",
-            DESIGN_AUDIT_COMPARE_PLAN: "tester-main-plan.md",
+            DESIGN_AUDIT_COMPARE_PLAN: "tester-main-plan-20260829-100000.md",
             DESIGN_AUDIT_COMPARE_FINALIZED: "dashboard-html",
         });
         const auditDir = created.auditDir as string;
@@ -138,6 +184,7 @@ describe("design artifact CLI", () => {
         writeFileSync(afterScreenshot, png(375, 900));
         expect(command(fx, ["audit", "add-screenshot"], {
             DESIGN_AUDIT_DIR: auditDir,
+            DESIGN_AUDIT_SCREENSHOT_ID: "before-375x900",
             DESIGN_AUDIT_SCREENSHOT_PHASE: "before",
             DESIGN_AUDIT_SCREENSHOT: screenshot,
             DESIGN_AUDIT_WIDTH: "375",
@@ -145,6 +192,7 @@ describe("design artifact CLI", () => {
         })).toMatchObject({changed: true});
         expect(command(fx, ["audit", "add-screenshot"], {
             DESIGN_AUDIT_DIR: auditDir,
+            DESIGN_AUDIT_SCREENSHOT_ID: "after-375x900",
             DESIGN_AUDIT_SCREENSHOT_PHASE: "after",
             DESIGN_AUDIT_SCREENSHOT: afterScreenshot,
             DESIGN_AUDIT_WIDTH: "375",

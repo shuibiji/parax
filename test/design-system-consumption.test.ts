@@ -2,14 +2,66 @@
  * @fileoverview 验证设计系统产物在规划评审和实现阶段的消费接线
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {
+    type DesignSystemInput,
+    renderDesignSystemInput,
+} from "../lib/design-system-artifact.ts";
 import {genDesignSystemPolicy} from "../scripts/resolvers/gen-design-system-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-plan-artifact.ts");
 const dirs: string[] = [];
+
+/**
+ * 隔离的规范计划仓库
+ */
+interface PlanFixture {
+    root: string;
+    repo: string;
+    home: string;
+    plan: string;
+}
+
+/**
+ * 创建规范计划产物夹具
+ * @param text 计划正文
+ * @returns 计划仓库和路径
+ */
+function planFixture(text: string): PlanFixture {
+    const root = mkdtempSync(join(tmpdir(), "parax-design-system-consumption-"));
+    dirs.push(root);
+    const repo = join(root, "repo");
+    const home = join(root, "home");
+    mkdirSync(repo);
+    mkdirSync(home);
+    for (const args of [
+        ["init", "-q", "-b", "main"],
+        ["config", "user.name", "design fixture"],
+        ["config", "user.email", "design@fixture.test"],
+    ]) {
+        const result = Bun.spawnSync(["git", ...args], {cwd: repo, stdout: "pipe", stderr: "pipe"});
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+    }
+    writeFileSync(join(repo, "README.md"), "fixture\n");
+    expect(Bun.spawnSync(["git", "add", "README.md"], {cwd: repo}).exitCode).toBe(0);
+    expect(Bun.spawnSync(["git", "commit", "-qm", "fixture"], {cwd: repo}).exitCode).toBe(0);
+    const env = {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")};
+    const slugResult = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
+        cwd: repo,
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    expect(slugResult.exitCode, slugResult.stderr.toString()).toBe(0);
+    const dir = join(home, ".parax", "projects", slugResult.stdout.toString().trim());
+    mkdirSync(dir, {recursive: true});
+    const plan = join(dir, "tester-main-plan-20260822-000000.md");
+    writeFileSync(plan, text);
+    return {root, repo, home, plan};
+}
 
 /**
  * 读取指定 Skill 的全部生成产物
@@ -40,10 +92,18 @@ function product(skill: string): string {
 /**
  * 执行计划产物命令
  * @param args 命令参数
+ * @param fixture 可选的规范计划仓库
  * @returns 命令结果
  */
-function run(args: string[]): {status: number; stdout: string; stderr: string} {
-    const result = Bun.spawnSync(["bun", CLI, ...args], {stdout: "pipe", stderr: "pipe"});
+function run(args: string[], fixture?: PlanFixture): {status: number; stdout: string; stderr: string} {
+    const result = Bun.spawnSync(["bun", CLI, ...args], {
+        cwd: fixture?.repo ?? ROOT,
+        env: fixture
+            ? {...process.env, HOME: fixture.home, PARAX_STATE_ROOT: join(fixture.home, ".parax")}
+            : process.env,
+        stdout: "pipe",
+        stderr: "pipe",
+    });
     return {
         status: result.exitCode,
         stdout: result.stdout.toString(),
@@ -59,35 +119,50 @@ afterEach(() => {
 
 describe("Design System workflow consumption", () => {
     test("consultation Plan output is read by planning review and implementation", () => {
-        const root = mkdtempSync(join(tmpdir(), "parax-design-system-consumption-"));
-        dirs.push(root);
-        const plan = join(root, "fixture-main-plan.md");
-        const proposal = join(root, "proposal.md");
-        const direction = join(root, "direction.md");
-        writeFileSync(plan, [
+        const fixture = planFixture([
             "# Plan",
             "",
             "## Problem Statement",
             "Build a dashboard.",
             "",
             "## Implementation Tasks",
-            "- Implement the dashboard.",
+            "- [ ] **T1 (P1)** — dashboard — Implement the dashboard",
+            "  - Surfaced by: plan-design-review — Dashboard requires implementation",
+            "  - Files: src/dashboard.ts",
+            "  - Verify: bun test test/dashboard.test.ts",
             "",
         ].join("\n"));
-        writeFileSync(proposal, "# Design System — Dashboard\n\n## Product Context\nDashboard\n");
+        const proposal = join(fixture.root, "proposal.json");
+        const direction = join(fixture.root, "direction.md");
+        const input: DesignSystemInput = {
+            project: "Dashboard",
+            product_context: "Dashboard",
+            aesthetic_direction: "Compact and utilitarian.",
+            typography: "Use a readable sans serif.",
+            color: "Use a restrained primary palette.",
+            spacing: "Use a 4px base unit.",
+            layout: "Use a disciplined grid.",
+            motion: "Use minimal functional motion.",
+            decision: {
+                date: "2026-08-30",
+                decision: "Initial system",
+                rationale: "Approved compact dashboard direction",
+            },
+        };
+        writeFileSync(proposal, `${JSON.stringify(input, null, 2)}\n`);
         writeFileSync(direction, "Use the approved compact dashboard direction.\n");
 
-        expect(run(["design-proposal-replace", plan, proposal])).toMatchObject({
+        expect(run(["design-proposal-replace", fixture.plan, proposal], fixture)).toMatchObject({
             status: 0,
             stdout: "DESIGN_PROPOSAL_REPLACED\n",
         });
-        expect(run(["design-direction-replace", plan, direction])).toMatchObject({
+        expect(run(["design-direction-replace", fixture.plan, direction], fixture)).toMatchObject({
             status: 0,
             stdout: "DESIGN_DIRECTION_REPLACED\n",
         });
-        expect(run(["design-proposal-read", plan]).stdout)
-            .toBe(readFileSync(proposal, "utf8"));
-        expect(run(["design-direction-read", plan]).stdout)
+        expect(run(["design-proposal-read", fixture.plan], fixture).stdout)
+            .toBe(renderDesignSystemInput(input).content);
+        expect(run(["design-direction-read", fixture.plan], fixture).stdout)
             .toBe(readFileSync(direction, "utf8"));
 
         const consultation = product("design-consultation");
@@ -96,10 +171,20 @@ describe("Design System workflow consumption", () => {
         expect(product("review")).toContain(genDesignSystemPolicy("consumer"));
         expect(consultation).toContain("design-proposal-replace");
         expect(consultation).toContain("design-direction-replace");
+        expect(consultation).toContain('revision-prepare "$PLAN_FILE" "$PLAN_SHA256"');
+        expect(consultation).toContain('design-proposal-replace-staged "$PLAN_TEMP"');
+        expect(consultation).toContain('design-direction-replace-staged "$PLAN_TEMP"');
+        expect(consultation).toContain(
+            'plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
+        );
+        expect(consultation).not.toContain('design-proposal-replace "$PLAN_FILE"');
+        expect(consultation).not.toContain('design-direction-replace "$PLAN_FILE"');
         for (const skill of ["plan-design-review", "implement"]) {
             const text = product(skill);
-            expect(text, skill).toContain('design-proposal-read "$PLAN_FILE"');
-            expect(text, skill).toContain('design-direction-read "$PLAN_FILE"');
+            expect(text, skill).toContain("PLAN_SNAPSHOT.proposedDesign");
+            expect(text, skill).toContain("PLAN_SNAPSHOT.approvedDesignDirection");
+            expect(text, skill).not.toContain('design-proposal-read "$PLAN_FILE"');
+            expect(text, skill).not.toContain('design-direction-read "$PLAN_FILE"');
         }
         expect(product("implement")).toContain("parax-design.ts system write");
     });
@@ -109,9 +194,13 @@ describe("Design System workflow consumption", () => {
      */
     test("requires canonical DESIGN updates to append decision history", () => {
         const policy = genDesignSystemPolicy("consultation").replace(/\s+/g, " ");
-        expect(policy).toContain("start from the complete current canonical DESIGN.md");
-        expect(policy).toContain("Preserve every existing Decisions Log row in order");
-        expect(policy).toContain("append a new decision row for the approved change");
+        expect(policy).toContain("start from the validated `system check` result");
+        expect(policy).toContain("Stage one temporary JSON object with exactly these fields in order");
+        expect(policy).toContain("TypeScript renders the fixed Markdown structure");
+        expect(policy).toContain("preserves every existing Decisions Log row in order");
+        expect(policy).toContain("appends the approved decision");
+        expect(policy).not.toContain("<staged-design-system.md>");
+        expect(policy).not.toContain("local or shared");
     });
 
     test("standalone implementation does not search for a Design run", () => {

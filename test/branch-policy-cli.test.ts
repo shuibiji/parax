@@ -2,10 +2,11 @@
  * @fileoverview 验证分支策略命令的模式接线和实时远端检查
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
+import {writeProjectSettings} from "../lib/project-settings.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {
     lifecycleEnvironment,
@@ -78,6 +79,38 @@ function run(...args: string[]): {
     ], {
         cwd: repo,
         env: {...process.env, ...env},
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {
+        exitCode: result.exitCode,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+    };
+}
+
+/**
+ * 通过标准输入更新项目分支设置
+ * @param input 设置补丁
+ * @returns 退出码和输出
+ */
+function configure(input: unknown): {
+    exitCode: number;
+    stdout: string;
+    stderr: string;
+} {
+    const result = Bun.spawnSync([
+        process.execPath,
+        CLI,
+        "configure",
+        "--project",
+        repo,
+        "--slug",
+        "owner-repo",
+    ], {
+        cwd: repo,
+        env: {...process.env, ...env},
+        stdin: Buffer.from(`${JSON.stringify(input)}\n`),
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -177,26 +210,57 @@ describe("branch policy CLI", () => {
         });
     });
 
-    test("honors a configured smart pattern and all configured protections", () => {
-        const projectConfig = join(
-            env.PARAX_STATE_ROOT!,
-            "projects",
-            "owner-repo",
-            "config.json",
-        );
-        mkdirSync(join(projectConfig, ".."), {recursive: true});
-        writeFileSync(
-            projectConfig,
-            JSON.stringify({
+    test("merges and clears project branch settings through the TypeScript writer", () => {
+        const first = configure({
+            branch_naming: {mode: "smart", pattern: "{ticket}-{slug}"},
+            base_branch: "trunk",
+            protected_branches: ["release/*"],
+        });
+        expect(first.exitCode, first.stderr).toBe(0);
+        expect(JSON.parse(first.stdout)).toMatchObject({
+            changed: true,
+            settings: {
                 version: 1,
+                branch_naming: {mode: "smart", pattern: "{ticket}-{slug}"},
                 base_branch: "trunk",
                 protected_branches: ["release/*"],
-                branch_naming: {
-                    mode: "smart",
-                    pattern: "{ticket}-{slug}",
-                },
-            }),
-        );
+            },
+        });
+
+        const cleared = configure({
+            branch_naming: null,
+            base_branch: null,
+        });
+        expect(cleared.exitCode, cleared.stderr).toBe(0);
+        expect(JSON.parse(cleared.stdout)).toMatchObject({
+            changed: true,
+            settings: {
+                version: 1,
+                protected_branches: ["release/*"],
+            },
+        });
+        expect(JSON.parse(cleared.stdout).settings).not.toHaveProperty("branch_naming");
+        expect(JSON.parse(cleared.stdout).settings).not.toHaveProperty("base_branch");
+
+        const reset = configure({protected_branches: null});
+        expect(reset.exitCode, reset.stderr).toBe(0);
+        expect(JSON.parse(reset.stdout).settings).toEqual({version: 1});
+        const before = readFileSync(JSON.parse(reset.stdout).path, "utf8");
+        const invalid = configure({unexpected: true});
+        expect(invalid.exitCode).not.toBe(0);
+        expect(invalid.stdout).toBe("");
+        expect(readFileSync(JSON.parse(reset.stdout).path, "utf8")).toBe(before);
+    });
+
+    test("honors a configured smart pattern and all configured protections", () => {
+        writeProjectSettings("owner-repo", {
+            branch_naming: {
+                mode: "smart",
+                pattern: "{ticket}-{slug}",
+            },
+            base_branch: "trunk",
+            protected_branches: ["release/*"],
+        }, env);
         git(repo, "switch", "-c", "release/2.0");
 
         const status = run("status");
@@ -233,6 +297,18 @@ describe("branch policy CLI", () => {
             local: false,
             remote: "absent",
         });
+    });
+
+    test("fails closed when the project branch settings artifact is malformed", () => {
+        const {path} = writeProjectSettings("owner-repo", {
+            base_branch: "trunk",
+        }, env);
+        writeFileSync(path, readFileSync(path, "utf8").trimEnd());
+
+        const result = run("status");
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toMatch(/project settings|final newline/i);
     });
 
     test("infers a convention from live remote branches without tracking refs", () => {

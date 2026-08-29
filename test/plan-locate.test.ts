@@ -96,6 +96,26 @@ describe("project-level plan selection", () => {
         ]);
     });
 
+    /**
+     * 验证格式错误的文件名不会成为计划候选
+     */
+    test("ignores files outside the canonical Plan filename format", () => {
+        plan(dir, "u-main-plan-not-a-timestamp.md");
+        plan(dir, "-plan-20260820-100000.md");
+        plan(dir, "u-main-plan-20260820-100000.md.backup");
+
+        const selected = selectPlan(locate({
+            dir,
+            branchKey: "main",
+            branchKeys: ["main"],
+        }));
+
+        expect(selected).toEqual({selected: null, candidates: [], reason: "none"});
+    });
+
+    /**
+     * 验证空项目没有计划选择
+     */
     test("an empty project has no selection", () => {
         const selected = selectPlan(locate({dir, branchKey: "main", branchKeys: ["main"]}));
         expect(selected).toEqual({selected: null, candidates: [], reason: "none"});

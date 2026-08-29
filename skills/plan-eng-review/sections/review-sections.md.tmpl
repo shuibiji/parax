@@ -95,7 +95,7 @@ here. An "obvious fix" is still an issue and still needs explicit approval.
   machine / pipeline; name the implementation files that should carry inline diagram comments.
 - **Failure modes** — the per-codepath failure table composed in dimension ④ (one realistic
   failure each; no-test-AND-no-handling-AND-silent → **critical gap**). Written to plan body
-  as `## Failure Modes` in Step 5.2.
+  as `## Failure Modes` in Step 5.1.
 
 ---
 
@@ -133,7 +133,7 @@ These formats are CONSUMER-SPECIFIC, not alternative versions of the same thing:
   finding in the review narrative.
 - **JSON schema** (`severity: CRITICAL|INFORMATIONAL`): the machine-readable format for
   checklist subagent output and task JSONL emit. Map P0→CRITICAL, P1-P3→INFORMATIONAL.
-- **Step 5.3 task format** (`T1 (P1)`): the aggregated task list
+- **Step 5.2 task format** (`T1 (P1)`): the aggregated task list
   for plan.md `## Implementation Tasks`.
 
 ### JSON finding schema (checklist subagent output)
@@ -225,63 +225,75 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 ---
 
 
-## Step 5 — Write findings to plan.md
+## Step 5 — Stage findings and publish the complete Plan revision
 
-Apply every accepted simplification to the existing plan body before emitting engineering-owned
-sections. Update `Recommended Approach`, `Narrowest Wedge`, `Non-goals`, and `Dependencies` where
-the accepted decision changes them; then make `Implementation Tasks` and `Failure Modes` describe
-the same simpler design. Remove the rejected heavier mechanism from current tasks and dependencies,
-but retain a short rejection reason where the Plan records alternatives. Do not add a Simplicity Ladder
-section or a second report: the chosen design belongs in the existing Plan sections.
+Apply every accepted simplification through the typed base writer before emitting engineering-owned
+nodes. Run `parax-plan-artifact.ts plan-base-read "$PLAN_TEMP"`, retain the closed object as
+`PLAN_BASE_STATE`, and write a temporary `PLAN_BASE_INPUT` with only the accepted semantic changes to
+Recommended Approach, Narrowest Wedge, Non-goals, Dependencies, or another existing base field. Then
+run `plan-base-replace-staged "$PLAN_TEMP" "$PLAN_BASE_INPUT"` and remove the semantic input after
+success. Do not edit fixed second-level headings with Edit. Make Implementation Tasks and Failure Modes
+describe the same simpler design. Remove the rejected heavier mechanism from current tasks and
+dependencies, but retain a short rejection reason in an applicable base body when the Plan records
+alternatives. Do not add a Simplicity Ladder section or a second report.
 
-### 5.1 Clean up prior plan-eng-review sections
+### 5.1 Stage `## Failure Modes` from semantic records
 
-**Read plan.md** in full. On re-run, plan-eng-review-written body sections accumulate.
-Delete these sections if they exist before writing new ones (match each
-heading through to the next `## ` or end of file). If an Edit fails (e.g. a
-concurrent edit changed the content), re-read plan.md and retry once:
-- `## Failure Modes`
-- `## Implementation Tasks`
-- `## Implementation Contract` — delete only. This section is no longer written; a plan
-  that still carries one predates the change, and leaving it would let a stale interface
-  spec outlive the decision to stop pinning interfaces at plan time.
-Do NOT delete `## PARAX REVIEW REPORT` or `## PARAX CASE REPORT` here. The shared
-Plan File Review Report step validates and replaces the report once while preserving terminal CASE.
-Deleting either section here would erase generated planning state on the `/autoplan` path,
-which runs this 5.1 cleanup but intentionally skips the report-write step (the report is rebuilt
-from the ledger by the next standalone review). A re-run overwrites its owned body sections in
-place and must never leave a second copy behind.
-	(Task JSONL files from prior runs are NOT deleted — the aggregator scopes to this
-	branch and keeps only the latest run per phase, so stale files are inert.)
+Compose one semantic record per new codepath introduced by the reviewed Plan. The model supplies the
+six values only. TypeScript owns the heading, table header, separators, row pipes, node position, and
+replacement behavior. Create a transient input path:
 
-### 5.2 Write `## Failure Modes` into plan body
-
-Write (or update) a `## Failure Modes` section in the plan body — this is engineering
-substance that downstream (plan-case, implement) reads directly:
-
-```markdown
-## Failure Modes
-| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |
-|-----------|-------------------|----------|---------------|-----------|-------|
+```bash
+: "${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
+PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
+mkdir -p "$PLAN_TMP_DIR"
+FAILURE_MODES_INPUT=$(mktemp "$PLAN_TMP_DIR/failure-modes.XXXXXXXX.json")
+printf 'FAILURE_MODES_INPUT=%s\n' "$FAILURE_MODES_INPUT"
 ```
 
-One row per new codepath the plan introduces. A failure mode with no test AND no error
-handling AND a silent user outcome → **critical gap**.
+Write a non-empty JSON array to `FAILURE_MODES_INPUT` with the Write tool. Do not use a heredoc,
+redirection, `jq`, or hand-written Markdown for this node. Every object has exactly these string fields:
 
-Place `## Failure Modes` above the plan's generated tail — before the FIRST existing of
-`## Implementation Tasks` / `## Decision Audit Trail` / `## PARAX REVIEW REPORT` /
-`## PARAX CASE REPORT` (none present → append at end of file). The ordered tail is:
-Implementation Tasks → Decision Audit Trail → optional PARAX REVIEW REPORT → optional terminal
-PARAX CASE REPORT. It is a body section — controlled planning reviews can edit it on re-run.
+```json
+[
+  {
+    "codePath": "create",
+    "failure": "Storage write fails",
+    "rescued": "yes",
+    "rescueAction": "Return a clear error",
+    "userSees": "The write failed and can be retried",
+    "test": "failure-path test"
+  }
+]
+```
 
-### 5.3 Write `## Implementation Tasks` into plan body + emit JSONL artifact
+`rescued` is only `yes | no | partial`. Every value must be one non-empty Markdown table cell: no
+pipe, CR, or LF. A failure mode with no test, no error handling, and a silent user outcome remains a
+critical gap; record what the review actually found rather than inventing rescue behavior. Then run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts failure-modes-replace-staged \
+  "$PLAN_TEMP" "$FAILURE_MODES_INPUT" || exit $?
+rm -f -- "$FAILURE_MODES_INPUT"
+```
+
+The writer replaces every prior Failure Modes node with exactly one canonical node before
+Implementation Tasks, Decision Audit Trail, the review report, and terminal CASE. Invalid input or an
+interrupted write leaves `PLAN_TEMP`, `PLAN_BASE`, and `FAILURE_MODES_INPUT` for diagnosis and leaves
+`PLAN_FILE` unchanged. An exact successful rerun produces the same canonical bytes.
+
+### 5.2 Stage `## Implementation Tasks` and defer the phase JSONL
+
+Prepare the typed semantic task input and run the staged Plan writer below. Determine and retain the
+exact task records, but do not publish `tasks-plan-eng-review-*.jsonl` yet: the phase artifact must
+not claim completion for a Plan revision that has not been published.
 
 {{TASKS_SECTION_EMIT:plan-eng-review}}
 
 The shared Plan File Review Report step below writes `## PARAX REVIEW REPORT` from the ledger
 and preserves optional terminal CASE — do not hand-write either generated section here.
 
-### 5.4 Implementation worktree split (advisory)
+### 5.3 Implementation worktree split (advisory)
 
 {{IMPLEMENTATION_PARALLELISM_ADVISORY}}
 
@@ -317,6 +329,28 @@ there are fewer than 2 independent workstreams. In that case, write:
 4. **Conflict flags** — if two parallel lanes share a directory, flag it:
    "Lanes X and Y both touch `db/` — potential merge conflict. Consider sequential
    execution or careful coordination."
+
+### 5.4 Validate and atomically publish the complete revision
+
+Run both commands in order:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+```
+
+`plan-replace` locks the durable Plan, verifies the original SHA-256 baseline, validates the
+complete staged Markdown and embedded CASE, and atomically replaces `PLAN_FILE`. A stale baseline,
+malformed staged Plan, or interrupted command leaves `PLAN_FILE` unchanged and preserves
+`PLAN_TEMP` plus `PLAN_BASE` for diagnosis. STOP on failure. Do not emit task JSONL, ledger rows,
+dashboard state, or a review report after a failed publication.
+
+### 5.5 Publish the deferred phase task artifact
+
+Only after Step 5.4 prints `PLAN_REPLACED`, run the phase publisher below. A publication failure
+STOPS completion; never report the phase artifact as written when the command failed.
+
+{{PHASE_TASKS_PUBLISH:plan-eng-review}}
 
 ---
 

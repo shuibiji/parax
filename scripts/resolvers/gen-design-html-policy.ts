@@ -23,8 +23,12 @@ bun \${PARAX_ROOT}/bin/parax-design.ts finalized list
 
 An exact user-supplied run or artifact wins. Otherwise present every validated candidate and a
 separate freeform option through AskUserQuestion, even when only one candidate is recommended. Never
-choose by mtime or use the newest result implicitly. For evolve, require an exact finalized run ID and
-read its metadata before creating a new run:
+choose by mtime or use the newest result implicitly. Every finalized command must exit zero before its
+JSON can drive the next action. An empty \`finalized list\` result means no run contains finalized
+state; a non-zero result means an existing candidate is incomplete, malformed, conflicting, or
+unreadable and must STOP the workflow. Never reinterpret that failure as no candidate or raw-read a
+finalized file to continue. For evolve, require an exact finalized run ID and read its metadata before
+creating a new run:
 
 \`\`\`bash
 DESIGN_RUN_DIR="<exact-finalized-run-dir>" \\
@@ -77,7 +81,8 @@ At every width, inspect Console and network output, text wrapping, positive line
 horizontal overflow, clipped controls, navigation, focus behavior, and the page's primary interaction.
 Fix and rerun until all four pass. Network fallback for Pretext is a failure.
 
-Finalize only through the exact run and exact source descriptor:
+Finalize only through the exact run and exact source descriptor. The staged text must be valid UTF-8,
+use LF only, contain no NUL byte, and end with exactly one newline:
 
 \`\`\`bash
 DESIGN_RUN_DIR="<exact-run-dir>" \\
@@ -86,6 +91,20 @@ DESIGN_FINALIZED_SOURCE_VALUE="<source-value-from-session>" \\
 DESIGN_FINALIZED_STAGED="<validated-staged-output>" \\
 DESIGN_FINALIZED_OUTPUT_TYPE="<html|tsx|svelte|vue>" \\
 bun \${PARAX_ROOT}/bin/parax-design.ts finalized write
+\`\`\`
+
+Strictly re-read the committed metadata before reporting completion:
+
+\`\`\`bash
+DESIGN_RUN_DIR="<exact-run-dir>" \\
+bun \${PARAX_ROOT}/bin/parax-design.ts finalized read
+\`\`\`
+
+Then read the dependency handoff through its own strict output:
+
+\`\`\`bash
+DESIGN_RUN_DIR="<exact-run-dir>" \\
+bun \${PARAX_ROOT}/bin/parax-design.ts finalized dependencies
 \`\`\`
 
 The returned \`finalized.json\`, canonical output, and framework \`dependencies.json\` are the only

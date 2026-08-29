@@ -38,7 +38,7 @@ export function genOutsideVoice(ctx: BuildContext): string {
 source and consensus counts; a single usable voice or a Codex-host run uses zero for both counts.
 
 \`\`\`bash
-echo '{"type":"outside-voice","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"${ctx.skillName}","consensus_confirmed":N,"consensus_disagree":N,"commit":"'"$(git rev-parse --short HEAD)"'"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"outside-voice","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"${ctx.skillName}","consensus_confirmed":N,"consensus_disagree":N}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
 \`\`\`
 
 \`status\` is \`clean\` only when no unresolved finding remains. When running under autoplan,

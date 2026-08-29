@@ -61,17 +61,21 @@ function writeConfig(questionTuning: "true" | "false") {
  * @param preference 偏好值
  */
 function writePreference(questionId: string, preference: string) {
-    const projectDir = join(state, "projects", slug);
-    mkdirSync(projectDir, {recursive: true});
-    const path = join(projectDir, "question-preferences.json");
-    let existing: Record<string, string> = {};
-    try {
-        existing = JSON.parse(readFileSync(path, "utf8")) as Record<string, string>;
-    } catch {
-        // fixture starts empty
-    }
-    existing[questionId] = preference;
-    writeFileSync(path, JSON.stringify(existing));
+    const bin = join(ROOT, "bin", "parax-question-preference.ts");
+    const result = spawnSync("bun", [
+        bin,
+        "--write",
+        JSON.stringify({
+            question_id: questionId,
+            preference,
+            source: "inline-user",
+        }),
+    ], {
+        cwd: repo,
+        encoding: "utf8",
+        env: {...process.env, HOME: home, PARAX_STATE_ROOT: state},
+    });
+    expect(result.status, result.stderr || result.stdout).toBe(0);
 }
 
 /**
@@ -229,6 +233,27 @@ describe("Claude AskUserQuestion hooks", () => {
         expect(decided.recommended).toBe("accept");
     });
 
+    test("malformed stored preferences stop auto-decision through the strict CLI", () => {
+        writeConfig("true");
+        writePreference("plan-premises-confirm", "never-ask");
+        const file = join(state, "projects", slug, "question-preferences.json");
+        writeFileSync(file, "{not-json\n");
+
+        const result = hookOutput(PREFERENCE_HOOK, {
+            tool_name: "AskUserQuestion",
+            cwd: repo,
+            tool_input: {
+                questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])],
+            },
+        });
+        expect(result).toEqual({
+            hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
+        });
+        expect(readFileSync(file, "utf8")).toBe("{not-json\n");
+        expect(readFileSync(join(state, "hook-errors.log"), "utf8"))
+            .toContain("corrupt preferences file");
+    });
+
     test("always-ask preference is deferred instead of denied", () => {
         writeConfig("true");
         writePreference("plan-premises-confirm", "always-ask");
@@ -246,7 +271,7 @@ describe("Claude AskUserQuestion hooks", () => {
             question("plan-premises-confirm", ["Accept (recommended)", "Keep (recommended)"]),
             question("plan-premises-confirm", ["Accept", "Revise"], "Recommendation: Neither option"),
         ]) {
-            writePreference(q.question.match(/parax-qid:([^)]+)/)?.[1] ?? "", "never-ask");
+            writePreference(q.question.match(/parax-qid:([a-z0-9-]{1,64})/i)?.[1]?.toLowerCase() ?? "", "never-ask");
             expect(hookOutput(PREFERENCE_HOOK, {tool_name: "AskUserQuestion", cwd: repo, tool_input: {questions: [q]}})).toEqual({
                 hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
             });

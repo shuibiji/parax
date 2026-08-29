@@ -247,7 +247,7 @@ After all passes complete, write the adversarial result to the review ledger so 
 review dashboard can programmatically verify that adversarial review ran:
 
 \`\`\`bash
-echo '{"type":"adversarial-review","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"<clean|issues_found>","source":"<codex+subagent|subagent-only|codex-only>","consensus_confirmed":<N>,"consensus_disagree":<N>,"gate":"<pass|fail|skipped|informational>","commit":"'"$(git rev-parse --short HEAD)"'"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"adversarial-review","status":"<clean|issues_found>","source":"<codex+subagent|subagent-only|codex-only>","consensus_confirmed":<N>,"consensus_disagree":<N>,"gate":"<pass|fail|skipped|informational>"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
 \`\`\`
 
 STATUS = "clean" if no findings across ALL usable passes, "issues_found" if any usable

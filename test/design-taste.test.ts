@@ -9,6 +9,7 @@ import {dirname, join, relative} from "node:path";
 import {
     createDesignRun,
     importGeneratedImage,
+    transitionDesignRun,
     writeDesignApproval,
 } from "../lib/design-artifact.ts";
 import {
@@ -85,6 +86,7 @@ function approvedRun(options: {
         savedPath: source,
         inspection: {status: "pass", issues: ""},
     });
+    transitionDesignRun(created.runDir, "board_ready", {revision: 1});
     writeDesignApproval(created.runDir, {
         runId: created.session.runId,
         revision: 1,
@@ -119,6 +121,21 @@ function record(options: {
         evidence: options.taste ?? evidence(),
         now: new Date(options.now ?? "2026-08-24T11:00:00.000Z"),
     });
+}
+
+/**
+ * 改写设计偏好档案以验证读取边界
+ * @param options 状态根和项目标识
+ * @param mutate 对原始对象执行的变异
+ */
+function mutateProfile(
+    options: {stateRoot: string; slug: string},
+    mutate: (value: Record<string, unknown>) => void,
+): void {
+    const path = designTasteProfilePath(options.stateRoot, options.slug);
+    const value = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    mutate(value);
+    writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 afterEach(() => {
@@ -253,14 +270,14 @@ describe("design taste profile", () => {
 
     test("derives confidence decay without rewriting stored bytes", () => {
         const fx = fixture();
-        record({...fx, runId: "decay", now: "2026-07-27T11:00:00.000Z"});
+        record({...fx, runId: "decay", now: "2026-08-24T11:00:00.000Z"});
         const target = designTasteProfilePath(fx.stateRoot, fx.slug);
         const before = readFileSync(target, "utf8");
-        const view = readDesignTasteProfile(fx.stateRoot, fx.slug, new Date("2026-08-24T11:00:00.000Z"));
+        const view = readDesignTasteProfile(fx.stateRoot, fx.slug, new Date("2026-09-21T11:00:00.000Z"));
         const aggregate = view.dimensions.fonts.approved[0]!;
         expect(aggregate.baseConfidence).toBe(0.5);
         expect(aggregate.effectiveConfidence).toBeCloseTo(0.5 * 0.95 ** 4, 12);
-        const future = readDesignTasteProfile(fx.stateRoot, fx.slug, new Date("2026-07-20T11:00:00.000Z"));
+        const future = readDesignTasteProfile(fx.stateRoot, fx.slug, new Date("2026-08-17T11:00:00.000Z"));
         expect(future.dimensions.fonts.approved[0]!.effectiveConfidence).toBe(0.5);
         expect(readFileSync(target, "utf8")).toBe(before);
     });
@@ -288,6 +305,109 @@ describe("design taste profile", () => {
         const weakRejected = evidence("Satoshi");
         weakRejected.fonts.rejected = ["Geist"];
         expect(record({...weak, runId: "two", taste: weakRejected}).conflicts).toEqual([]);
+    });
+
+    test("rejects cross-field timestamp, provenance, and value drift", () => {
+        const mutations: Array<{
+            label: string;
+            mutate: (value: Record<string, unknown>) => void;
+        }> = [
+            {
+                label: "profile-time",
+                mutate: (value) => {
+                    value.updatedAt = "2026-08-24T12:00:00.000Z";
+                },
+            },
+            {
+                label: "approval-after-record",
+                mutate: (value) => {
+                    const [history] = value.history as Array<Record<string, unknown>>;
+                    history!.sourceApprovedAt = "2026-08-24T12:00:00.000Z";
+                },
+            },
+            {
+                label: "aggregate-time",
+                mutate: (value) => {
+                    const dimensions = value.dimensions as Record<string, Record<string, unknown>>;
+                    const approved = dimensions.fonts!.approved as Array<Record<string, unknown>>;
+                    approved[0]!.lastSeenAt = "2026-08-24T12:00:00.000Z";
+                },
+            },
+            {
+                label: "aggregate-source",
+                mutate: (value) => {
+                    const dimensions = value.dimensions as Record<string, Record<string, unknown>>;
+                    const approved = dimensions.fonts!.approved as Array<Record<string, unknown>>;
+                    approved[0]!.lastSourceRunId = "different-run";
+                },
+            },
+            {
+                label: "oversized-value",
+                mutate: (value) => {
+                    const dimensions = value.dimensions as Record<string, Record<string, unknown>>;
+                    const approved = dimensions.fonts!.approved as Array<Record<string, unknown>>;
+                    approved[0]!.value = "x".repeat(1_025);
+                },
+            },
+        ];
+        const accepted: string[] = [];
+        for (const mutation of mutations) {
+            const fx = fixture();
+            record({...fx, runId: "provenance"});
+            mutateProfile(fx, mutation.mutate);
+            try {
+                readDesignTasteProfile(fx.stateRoot, fx.slug);
+                accepted.push(mutation.label);
+            } catch {
+                // 不一致的档案被拒绝即符合预期
+            }
+        }
+        expect(accepted).toEqual([]);
+    });
+
+    test("rejects a stored empty profile because absence is the only empty state", () => {
+        const fx = fixture();
+        const target = designTasteProfilePath(fx.stateRoot, fx.slug);
+        mkdirSync(dirname(target), {recursive: true});
+        writeFileSync(target, `${JSON.stringify({
+            version: 1,
+            updatedAt: "2026-08-24T11:00:00.000Z",
+            dimensions: Object.fromEntries(DESIGN_TASTE_DIMENSIONS.map((dimension) => [
+                dimension,
+                {approved: [], rejected: []},
+            ])),
+            history: [],
+        })}\n`);
+        expect(() => readDesignTasteProfile(fx.stateRoot, fx.slug))
+            .toThrow(/history|empty|profile/i);
+    });
+
+    test("rejects evidence recorded before approval or the current profile", () => {
+        const beforeApproval = fixture();
+        const beforeApprovalRun = approvedRun({...beforeApproval, runId: "before-approval"});
+        expect(() => recordApprovedDesignTaste({
+            ...beforeApproval,
+            runDir: beforeApprovalRun,
+            evidence: evidence(),
+            now: new Date("2026-08-24T09:30:00.000Z"),
+        })).toThrow(/approval|timestamp|time/i);
+        expect(existsSync(designTasteProfilePath(
+            beforeApproval.stateRoot,
+            beforeApproval.slug,
+        ))).toBe(false);
+
+        const backward = fixture();
+        record({...backward, runId: "first", now: "2026-08-24T11:00:00.000Z"});
+        const target = designTasteProfilePath(backward.stateRoot, backward.slug);
+        const before = readFileSync(target, "utf8");
+        const secondRun = approvedRun({...backward, runId: "second"});
+        expect(() => recordApprovedDesignTaste({
+            ...backward,
+            runDir: secondRun,
+            evidence: evidence("Satoshi"),
+            now: new Date("2026-08-24T10:30:00.000Z"),
+        })).toThrow(/timestamp|time|backward/i);
+        expect(readFileSync(target, "utf8")).toBe(before);
     });
 
     test("fails closed on malformed, invalid, and future profiles", () => {

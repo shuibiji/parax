@@ -2,9 +2,10 @@
 /**
  * @fileoverview 生成包根目录的 Skill 能力索引
  */
-import {existsSync, readFileSync, readdirSync, writeFileSync} from "node:fs";
+import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
 
+import {writeFileAtomic} from "../lib/file-transaction.ts";
 import {extractNameAndDescription} from "./host-docs.ts";
 
 // 仓库根目录和生成目标
@@ -128,7 +129,7 @@ export function writeLlmsTxt(
     options: GenerateLlmsOptions & {outputPath?: string} = {},
 ): GenerateLlmsResult {
     const result = generateLlmsTxt(options);
-    writeFileSync(options.outputPath ?? OUTPUT, result.content, "utf8");
+    writeFileAtomic(options.outputPath ?? OUTPUT, result.content);
     return result;
 }
 

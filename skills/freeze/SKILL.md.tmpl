@@ -37,26 +37,16 @@ Ask the user which directory to restrict edits to. Use AskUserQuestion:
 - Question: "Which directory should I restrict edits to? Write/Edit outside this path will be blocked."
 - Text input (not multiple choice) — the user types a path.
 
-Once the user provides a directory path:
+Once the user provides a directory path, pass that value to the TypeScript state command:
 
-1. Resolve it to an absolute path — STOP if the path is invalid (an empty result here
-   would otherwise be written as `/` and freeze the entire tree):
 ```bash
-FREEZE_DIR=$(cd "<user-provided-path>" 2>/dev/null && pwd)
-if [ -z "$FREEZE_DIR" ]; then
-  echo "Path not found — freeze NOT set. Check the directory and re-run." >&2
-  exit 1
-fi
-echo "$FREEZE_DIR"
+SLUG="$SLUG" bun ${PARAX_ROOT}/bin/parax-freeze.ts set "<user-provided-path>"
 ```
 
-2. Ensure trailing slash and save:
-```bash
-FREEZE_DIR="${FREEZE_DIR%/}/"
-mkdir -p ~/.parax
-echo "$FREEZE_DIR" > ~/.parax/freeze-dir.txt
-echo "Freeze boundary set: $FREEZE_DIR"
-```
+The command must exit zero before its JSON is used. It resolves the physical directory, rejects missing,
+non-directory, and filesystem-root targets, and owns the fixed path, canonical bytes, lock, and atomic
+replacement. A non-zero exit leaves the previous boundary unchanged; STOP and report the concrete error.
+Use the returned `boundary` only after success.
 
 Tell the user: "Write/Edit is now restricted to `<path>/`. To lift it, run `/unfreeze`."
 
@@ -67,9 +57,11 @@ including later turns after this skill finishes:
 `PreToolUse(Write|Edit)` → `${PARAX_ROOT}/hosts/claude/hooks/freeze-hook` →
 `hosts/claude/hooks/freeze-hook.ts checkFreeze()`.
 
-The hook reads the freeze boundary from `~/.parax/freeze-dir.txt`, then
-checks whether the target file_path starts with that directory. If not → DENY. The
-boundary persists until `/unfreeze` deletes the state file.
+The hook derives the current project slug and strictly reads the freeze boundary from
+`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/freeze-dir.txt`. It accepts only a regular UTF-8 file
+containing one physical absolute directory with one trailing slash and exactly one final newline. It then
+checks the target `file_path` by path-relative containment. If the state exists but cannot be parsed → DENY.
+The boundary persists until `/unfreeze` deletes this project's state file.
 
 Enforcement rules (checkFreeze, hosts/claude/hooks/freeze-hook.ts):
 - no state file → PASS (no freeze active)
@@ -83,5 +75,5 @@ Enforcement rules (checkFreeze, hosts/claude/hooks/freeze-hook.ts):
 - Freeze applies to Write and Edit tools only — Read, Bash, Glob, Grep are unaffected
 - Containment is path-relative (resolve + relative), so `/src` never matches `/src-old`
 - Bash writes (echo >, cp, sed -i) are NOT caught — this is an edit guard, not a security boundary
-- /freeze and /unfreeze update the state file through Bash, which this Write/Edit hook does not intercept
+- /freeze and /unfreeze call the TypeScript state command instead of writing the marker through shell text tools
 - To deactivate, run `/unfreeze`

@@ -37,8 +37,12 @@ function fail(message: string): never {
  * @returns 单行文本
  */
 function oneLine(value: unknown, field: keyof DeferredRecord): string {
-    if (typeof value !== "string" || value.trim().length === 0) {
-        fail(`${field} must be a non-empty string`);
+    if (
+        typeof value !== "string"
+        || value.trim().length === 0
+        || value.includes("\0")
+    ) {
+        fail(`${field} must be a non-empty string without NUL bytes`);
     }
     return value.replace(/\s+/g, " ").trim();
 }
@@ -59,6 +63,14 @@ function parseRecord(raw: string): DeferredRecord {
         fail("stdin must be a JSON object");
     }
     const record = value as Record<string, unknown>;
+    const fields = Object.keys(record).sort();
+    const expected = ["reason", "requirement", "unblocks_when"];
+    if (
+        fields.length !== expected.length
+        || fields.some((field, index) => field !== expected[index])
+    ) {
+        fail("stdin must contain exactly requirement, reason, and unblocks_when");
+    }
     return {
         requirement: oneLine(record["requirement"], "requirement"),
         reason: oneLine(record["reason"], "reason"),
@@ -86,21 +98,48 @@ function block(record: DeferredRecord): string {
  * @returns 是否符合结构
  */
 function validLedger(text: string): boolean {
-    if (!text.startsWith(`${HEADER}\n`)) {
+    if (
+        text.includes("\0")
+        || text.includes("\r")
+        || !text.endsWith("\n")
+        || text.endsWith("\n\n")
+        || !text.startsWith(`${HEADER}\n`)
+    ) {
         return false;
     }
-    const body = text.slice(HEADER.length + 1);
+    const body = text.slice(HEADER.length + 1, -1);
     if (body.length === 0) {
-        return true;
+        return false;
     }
-    const entries = body.split(/\n(?=## )/);
-    return entries.every((entry) => {
-        const lines = entry.trimEnd().split("\n");
-        return /^## \S/.test(lines[0] ?? "")
-            && /^- \*\*Why now is wrong:\*\* \S/.test(lines[1] ?? "")
-            && /^- \*\*Unblocks when:\*\* \S/.test(lines[2] ?? "")
-            && lines.length === 3;
-    });
+    const records: DeferredRecord[] = [];
+    const entries = body.split("\n## ").map((entry, index) =>
+        index === 0 ? entry : `## ${entry}`
+    );
+    for (const entry of entries) {
+        const lines = entry.split("\n");
+        if (
+            lines.length !== 3
+            || !lines[0]!.startsWith("## ")
+            || !lines[1]!.startsWith("- **Why now is wrong:** ")
+            || !lines[2]!.startsWith("- **Unblocks when:** ")
+        ) {
+            return false;
+        }
+        const record: DeferredRecord = {
+            requirement: lines[0]!.slice(3),
+            reason: lines[1]!.slice("- **Why now is wrong:** ".length),
+            unblocks_when: lines[2]!.slice("- **Unblocks when:** ".length),
+        };
+        if (Object.values(record).some((value) =>
+            value.length === 0
+            || value.includes("\0")
+            || value !== value.replace(/\s+/g, " ").trim()
+        )) {
+            return false;
+        }
+        records.push(record);
+    }
+    return `${HEADER}\n${records.map(block).join("")}` === text;
 }
 
 /**

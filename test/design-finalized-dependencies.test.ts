@@ -32,6 +32,7 @@ function fixture(runId: string) {
         kind: "html",
         input,
         runId,
+        now: new Date("2026-08-24T10:00:00.000Z"),
     });
     return {root, runDir: created.runDir, input};
 }
@@ -57,11 +58,14 @@ describe("finalized design dependencies", () => {
                 now: new Date("2026-08-24T12:00:00.000Z"),
             });
             expect(readFinalizedDependencies(fx.runDir)).toEqual({"@chenglou/pretext": "0.0.8"});
-            expect(JSON.parse(readFileSync(join(fx.runDir, "dependencies.json"), "utf8"))).toEqual({
+            const expectedManifest = {
                 version: 1,
                 runId: `framework-${type}`,
                 dependencies: {"@chenglou/pretext": "0.0.8"},
-            });
+            };
+            const manifest = readFileSync(join(fx.runDir, "dependencies.json"), "utf8");
+            expect(JSON.parse(manifest)).toEqual(expectedManifest);
+            expect(manifest).toBe(`${JSON.stringify(expectedManifest, null, 2)}\n`);
         }
     });
 
@@ -77,7 +81,14 @@ describe("finalized design dependencies", () => {
             pretextVersion: "0.0.8",
         });
         expect(readFinalizedDependencies(fx.runDir)).toEqual({});
-        expect(existsSync(join(fx.runDir, "dependencies.json"))).toBe(false);
+        const manifest = join(fx.runDir, "dependencies.json");
+        expect(existsSync(manifest)).toBe(false);
+        writeFileSync(manifest, `${JSON.stringify({
+            version: 1,
+            runId: "standalone-html",
+            dependencies: {"@chenglou/pretext": "0.0.8"},
+        })}\n`);
+        expect(() => readFinalizedDesign(fx.runDir)).toThrow(/dependencies|output/i);
     });
 
     test("fails closed when a framework manifest is missing or changed", () => {
@@ -97,5 +108,22 @@ describe("finalized design dependencies", () => {
         expect(() => readFinalizedDesign(fx.runDir)).toThrow(/dependencies/i);
         writeFileSync(manifest, valid.replace('"0.0.8"', '"0.0.7"'));
         expect(() => readFinalizedDesign(fx.runDir)).toThrow(/dependencies/i);
+
+        const reorderedTopLevel = Object.fromEntries(
+            Object.entries(JSON.parse(valid) as Record<string, unknown>).reverse(),
+        );
+        const mutations = [
+            {label: "missing-final-newline", value: valid.slice(0, -1)},
+            {label: "extra-final-newline", value: `${valid}\n`},
+            {label: "crlf", value: valid.replaceAll("\n", "\r\n")},
+            {label: "top-level-order", value: `${JSON.stringify(reorderedTopLevel, null, 2)}\n`},
+        ];
+        for (const mutation of mutations) {
+            writeFileSync(manifest, mutation.value);
+            expect(
+                () => readFinalizedDesign(fx.runDir),
+                mutation.label,
+            ).toThrow(/canonical|dependencies/i);
+        }
     });
 });

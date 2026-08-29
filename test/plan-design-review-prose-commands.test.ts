@@ -4,6 +4,7 @@
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
+    mkdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
@@ -61,6 +62,7 @@ interface Fixture {
     planB: string;
     mockups: string;
     image: string;
+    commit: string;
     env: Record<string, string>;
 }
 
@@ -106,7 +108,7 @@ function publicationBlocks(text: string): PublicationBlocks {
     const blocks = bashBlocks(text);
     return {
         setup: oneBlock(blocks, "approved-mockups.XXXXXXXX.md"),
-        render: oneBlock(blocks, "parax-plan-artifact.ts mockups-render"),
+        render: oneBlock(blocks, "parax-plan-artifact.ts mockups-replace"),
         publish: oneBlock(blocks, "parax-plan-artifact.ts plan-replace"),
     };
 }
@@ -144,14 +146,17 @@ function fixture(): Fixture {
     const root = mkdtempSync(join(tmpdir(), "parax-design-prose-"));
     dirs.push(root);
     const home = join(root, "home");
-    const planA = join(root, "plan-a.md");
-    const planB = join(root, "plan-b.md");
+    const planDir = join(home, ".parax", "projects", basename(root));
+    mkdirSync(planDir, {recursive: true});
+    const planA = join(planDir, "tester-main-checkout-plan-20260820-000000.md");
+    const planB = join(planDir, "tester-main-account-plan-20260820-000001.md");
     const mockups = join(root, "approved-mockups.md");
     const image = join(root, "generated.png");
     writeFileSync(planA, BASE_PLAN);
     writeFileSync(planB, BASE_PLAN.replace("Checkout refresh", "Account refresh"));
     writeFileSync(mockups, MOCKUPS);
     writeFileSync(image, TINY_PNG);
+    writeFileSync(join(root, "README.md"), "# Fixture\n");
 
     /**
      * 运行夹具仓库的 Git 命令
@@ -172,8 +177,10 @@ function fixture(): Fixture {
         },
     });
     expect(git("init", "-q", "-b", "main").status).toBe(0);
-    expect(git("add", "plan-a.md", "plan-b.md").status).toBe(0);
+    expect(git("add", "README.md").status).toBe(0);
     expect(git("commit", "-q", "-m", "seed plans").status).toBe(0);
+    const commit = String(git("rev-parse", "--short", "HEAD").stdout).trim();
+    expect(commit).toMatch(/^[a-f0-9]{7,40}$/);
 
     return {
         root,
@@ -182,6 +189,7 @@ function fixture(): Fixture {
         planB,
         mockups,
         image,
+        commit,
         env: {
             ...process.env,
             HOME: home,
@@ -208,37 +216,64 @@ function runPublication(
     through: "render" | "publish",
 ): CommandResult {
     const blocks = publicationBlocks(readFileSync(TEMPLATE, "utf8"));
-    const script = [
-        blocks.setup,
-        "cp -- \"$MOCKUPS_SOURCE\" \"$MOCKUPS_TEMP\"",
-        blocks.render,
-        ...(through === "publish" ? [blocks.publish] : []),
-    ].join("\n");
-    const result = spawnSync("bash", ["-u", "-o", "pipefail", "-c", script], {
-        cwd: fx.root,
-        encoding: "utf8",
-        timeout: 30_000,
-        env: {
-            ...fx.env,
-            PLAN_FILE: plan,
-            DESIGN_REVIEW_RUN_ID: designRunId,
-        },
+    const common = {
+        PLAN_FILE: plan,
+        DESIGN_REVIEW_RUN_ID: designRunId,
+    };
+    const setup = runBash(fx, blocks.setup, common);
+    if (setup.status !== 0) {
+        return setup;
+    }
+    const planTemp = outputValue(setup.stdout, "PLAN_TEMP");
+    const planBase = outputValue(setup.stdout, "PLAN_BASE");
+    const mockupsTemp = outputValue(setup.stdout, "MOCKUPS_TEMP");
+    writeFileSync(mockupsTemp, readFileSync(fx.mockups));
+
+    const render = runBash(fx, blocks.render, {
+        ...common,
+        PLAN_TEMP: planTemp,
+        PLAN_BASE: planBase,
+        MOCKUPS_TEMP: mockupsTemp,
     });
-    return {status: result.status, stdout: String(result.stdout), stderr: String(result.stderr)};
+    const rendered: CommandResult = {
+        status: render.status,
+        stdout: `${setup.stdout}${render.stdout}`,
+        stderr: `${setup.stderr}${render.stderr}`,
+    };
+    if (render.status !== 0 || through === "render") {
+        return rendered;
+    }
+
+    const publish = runBash(fx, blocks.publish, {
+        ...common,
+        PLAN_TEMP: planTemp,
+        PLAN_BASE: planBase,
+        MOCKUPS_TEMP: mockupsTemp,
+    });
+    return {
+        status: publish.status,
+        stdout: `${rendered.stdout}${publish.stdout}`,
+        stderr: `${rendered.stderr}${publish.stderr}`,
+    };
 }
 
 /**
  * 运行隔离 Bash 命令
  * @param fx 隔离夹具
  * @param script Bash 脚本
+ * @param extraEnv 附加环境变量
  * @returns 命令结果
  */
-function runBash(fx: Fixture, script: string): CommandResult {
+function runBash(
+    fx: Fixture,
+    script: string,
+    extraEnv: Record<string, string> = {},
+): CommandResult {
     const result = spawnSync("bash", ["-u", "-o", "pipefail", "-c", script], {
         cwd: fx.root,
         encoding: "utf8",
         timeout: 30_000,
-        env: fx.env,
+        env: {...fx.env, ...extraEnv},
     });
     return {status: result.status, stdout: String(result.stdout), stderr: String(result.stderr)};
 }
@@ -329,13 +364,15 @@ describe("plan-design-review production publication prose", () => {
             "parax-design.ts run create",
             "parax-design.ts image import",
             "parax-design.ts board render",
+            "parax-design.ts board publish",
+            "parax-design.ts board reload",
             "parax-design.ts run approve",
         ]) {
             expect(runtimeBlock(generated, marker)).toBe(runtimeBlock(resolver, marker));
         }
     });
 
-    test("the extracted runtime commands create, import, render, publish, and approve one run", () => {
+    test("the extracted runtime commands create, import, render, publish, reload, and approve one run", async () => {
         const fx = fixture();
         const source = readFileSync(GENERATED, "utf8");
         const created = commandJson(runBash(fx, fill(
@@ -363,21 +400,24 @@ describe("plan-design-review production publication prose", () => {
             expect(imported["label"]).toBe(label);
         }
 
-        const board = runtimeBlock(source, "parax-design.ts board render");
-        const publishStart = board.indexOf("\nDESIGN_HTML=");
-        expect(publishStart).toBeGreaterThan(0);
-        const rendered = commandJson(runBash(fx, fill(board.slice(0, publishStart), {
-            "run-dir": runDir,
-            "comparison-title": "Checkout directions",
-        })));
-        const published = commandJson(runBash(fx, fill(board.slice(publishStart + 1), {
-            "html-from-render": String(rendered["html"]),
-            "run-id-from-render": String(rendered["runId"]),
-            "revision-from-render": String(rendered["revision"]),
-            "comma-separated-labels-from-render": (rendered["labels"] as string[]).join(","),
-            "capability-token-from-render": String(rendered["capabilityToken"]),
-        })));
+        const rendered = commandJson(runBash(fx, fill(
+            runtimeBlock(source, "parax-design.ts board render"),
+            {
+                "run-dir": runDir,
+                "comparison-title": "Checkout directions",
+            },
+        )));
+        expect(rendered).toMatchObject({
+            runId: "image-run-prose",
+            revision: 1,
+            labels: ["A", "B", "C"],
+        });
+        const published = commandJson(runBash(fx, fill(
+            runtimeBlock(source, "parax-design.ts board publish"),
+            {"run-dir": runDir},
+        )));
         expect(String(published["url"])).toContain("127.0.0.1");
+        expect(published["sourceDir"]).toBe(runDir);
         const listed = commandJson(runBash(
             fx,
             `bun ${JSON.stringify(DESIGN_CLI)} board list`,
@@ -385,6 +425,27 @@ describe("plan-design-review production publication prose", () => {
         expect(listed["boards"]).toEqual([
             expect.objectContaining({runId: "image-run-prose", revision: 1, state: "serving"}),
         ]);
+
+        const revised = commandJson(runBash(fx, fill(
+            runtimeBlock(source, "parax-design.ts board render"),
+            {
+                "run-dir": runDir,
+                "comparison-title": "Checkout revised directions",
+            },
+        )));
+        expect(revised).toMatchObject({runId: "image-run-prose", revision: 2});
+        const reloaded = commandJson(runBash(fx, fill(
+            runtimeBlock(source, "parax-design.ts board reload"),
+            {"run-dir": runDir},
+        )));
+        expect(reloaded).toMatchObject({
+            reloaded: true,
+            runId: "image-run-prose",
+            revision: 2,
+        });
+        const revisedBoard = await fetch(String(published["url"]));
+        expect(revisedBoard.status).toBe(200);
+        expect(await revisedBoard.text()).toContain("Checkout revised directions");
 
         const approved = commandJson(runBash(fx, fill(
             runtimeBlock(source, "parax-design.ts run approve"),
@@ -402,7 +463,7 @@ describe("plan-design-review production publication prose", () => {
         expect(existsSync(join(runDir, "approved.json"))).toBe(true);
     });
 
-    test("staging through mockups-render leaves the selected plan unchanged", () => {
+    test("staging through the locked mockup replacement leaves the selected plan unchanged", () => {
         const fx = fixture();
         const before = readFileSync(fx.planA, "utf8");
         const result = runPublication(fx, fx.planA, "design-review-staged", "render");
@@ -432,6 +493,7 @@ describe("plan-design-review production publication prose", () => {
         expect(plan.match(/<!-- parax-design-review-run:/g)).toHaveLength(1);
         expect(existsSync(outputValue(result.stdout, "MOCKUPS_TEMP"))).toBe(false);
         expect(existsSync(outputValue(result.stdout, "PLAN_TEMP"))).toBe(false);
+        expect(existsSync(outputValue(result.stdout, "PLAN_BASE"))).toBe(false);
     });
 
     test("the selected plan target isolates publication when two plans share one branch", () => {
@@ -485,7 +547,7 @@ describe("plan-design-review production publication prose", () => {
             visual_status: "pass",
             design_review_run_id: "design-review-recovery",
             approved_mockup_run_ids: ["image-run-a"],
-            commit: "fixture",
+            commit: fx.commit,
         };
         const write = reviewLog(fx, "write", `${JSON.stringify(row)}\n`);
         expect(write.status, write.stderr).toBe(0);

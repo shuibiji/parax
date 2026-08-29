@@ -42,6 +42,49 @@ function read(): {exitCode: number; records: Array<Record<string, unknown>>} {
     return {exitCode: process.exitCode, records};
 }
 
+/**
+ * 返回当前仓库的短提交编号
+ * @returns 短提交编号
+ */
+function currentCommit(): string {
+    return Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], {
+        cwd: ROOT,
+        stdout: "pipe",
+        stderr: "ignore",
+    }).stdout.toString().trim();
+}
+
+/**
+ * 构造完整代码评审记录
+ * @param overrides 字段覆盖值
+ * @returns 评审记录
+ */
+function reviewRecord(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        type: "review",
+        plan: "none",
+        status: "clean",
+        issues_found: 0,
+        critical: 0,
+        informational: 0,
+        quality_score: 10,
+        ...overrides,
+    };
+}
+
+/**
+ * 构造评审记录的固定公共字段
+ * @param type 记录类型
+ * @param status 状态值
+ * @returns 公共字段
+ */
+function ledgerBase(type: string, status = "clean"): Record<string, unknown> {
+    return {
+        type,
+        status,
+    };
+}
+
 beforeAll(() => {
     HOME = mkdtempSync(join(tmpdir(), "parax-revlog-test-"));
 });
@@ -51,34 +94,155 @@ afterAll(() => {
 });
 
 describe("review-log write and read round trip", () => {
-    test("reads back a record written through stdin with an inferred slug", () => {
-        expect(write('{"type":"review","status":"clean","commit":"abc123"}').exitCode)
-            .toBe(0);
+    test("reads back a complete record with writer-owned common fields", () => {
+        expect(write(JSON.stringify(reviewRecord())).exitCode).toBe(0);
         const {exitCode, records} = read();
         expect(exitCode).toBe(0);
         expect(records.length).toBe(1);
-        expect(records[0]!.type).toBe("review");
+        expect(records[0]).toMatchObject({
+            type: "review",
+            commit: currentCommit(),
+        });
+        expect(records[0]?.ts).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    });
+
+    test("rejects caller-supplied writer-owned common fields", () => {
+        for (const field of ["ts", "commit"] as const) {
+            const result = write(JSON.stringify(reviewRecord({[field]: "caller-forged"})));
+            expect(result.exitCode, `${field} was accepted`).toBe(1);
+            expect(result.stderr).toContain(`${field} is writer-owned`);
+        }
     });
 
     test("appends repeated ship audits without identity deduplication", () => {
         const ship = JSON.stringify({
             type: "ship",
-            plan: "tester-main-plan-20260821-000000.md",
-            ts: "2026-08-21T00:00:00Z",
+            plan: "none",
             status: "shipped",
-            version: "0.1.0.0",
-            commit: "appendcontract",
+            version: "0.1.1",
+            coverage_pct: 100,
+            plan_items_total: 0,
+            plan_items_done: 0,
+            verification_result: "pass",
+            qa_run_id: "none",
+            qa_result: "NOT_APPLICABLE",
+            qa_unverified: 0,
+            visual_verification: "not_applicable",
+            visual_audit_id: "none",
         });
         expect(write(ship).exitCode).toBe(0);
         expect(write(ship).exitCode).toBe(0);
-        const records = read().records.filter((record) => record.commit === "appendcontract");
+        const records = read().records.filter((record) => record.version === "0.1.1");
         expect(records).toHaveLength(2);
     });
 
+    test("accepts advisory Codex records and rejects contradictory gates", () => {
+        const advisory = {
+            type: "codex-review",
+            status: "issues_found",
+            gate: "advisory",
+            findings: 2,
+            findings_fixed: 0,
+        };
+        expect(write(JSON.stringify(advisory)).exitCode).toBe(0);
+
+        for (const overrides of [
+            {status: "clean", gate: "fail", findings: 1},
+            {status: "issues_found", gate: "pass", findings: 1},
+            {status: "clean", gate: "advisory", findings: 1},
+            {status: "issues_found", gate: "advisory", findings: 0},
+            {status: "issues_found", gate: "fail", findings: 0},
+            {status: "issues_found", gate: "advisory", findings: 1, findings_fixed: 2},
+        ]) {
+            const result = write(JSON.stringify({
+                type: "codex-review",
+                findings_fixed: 0,
+                ...overrides,
+            }));
+            expect(result.exitCode, JSON.stringify(overrides)).toBe(1);
+        }
+    });
+
+    test("rejects contradictory planning and branch-review status fields", () => {
+        const plan = "tester-main-plan-20260829-010203.md";
+        const invalid = [
+            {
+                type: "plan-review",
+                plan,
+                status: "clean",
+                unresolved: 1,
+                issues_found: 1,
+            },
+            {
+                type: "plan-review",
+                plan,
+                status: "issues_found",
+                unresolved: 2,
+                issues_found: 1,
+            },
+            {
+                type: "plan-design-review",
+                plan,
+                status: "clean",
+                unresolved: 0,
+                issues_found: 1,
+                visual_status: "fail",
+                design_review_run_id: "run",
+                approved_mockup_run_ids: [],
+            },
+            {
+                type: "outside-voice",
+                status: "clean",
+                source: "subagent-only",
+                phase: "plan-review",
+                consensus_confirmed: 1,
+                consensus_disagree: 0,
+            },
+            {
+                type: "adversarial-review",
+                status: "clean",
+                source: "subagent-only",
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
+                gate: "fail",
+            },
+        ];
+        for (const record of invalid) {
+            const result = write(JSON.stringify(record));
+            expect(result.exitCode, JSON.stringify(record)).toBe(1);
+        }
+    });
+
+    test("rejects noncanonical Ship versions", () => {
+        const base = {
+            type: "ship",
+            plan: "none",
+            status: "shipped",
+            coverage_pct: 100,
+            plan_items_total: 0,
+            plan_items_done: 0,
+            verification_result: "pass",
+            qa_run_id: "none",
+            qa_result: "NOT_APPLICABLE",
+            qa_unverified: 0,
+            visual_verification: "not_applicable",
+            visual_audit_id: "none",
+        };
+        for (const version of ["1.0", "1.0.0.0", "v1.0.0", "latest", ""]) {
+            const result = write(JSON.stringify({...base, version}));
+            expect(result.exitCode, version).toBe(1);
+        }
+        expect(write(JSON.stringify({...base, version: "none"})).exitCode).toBe(0);
+    });
+
     test("rejects a planning review without a plan basename", () => {
-        const result = write('{"type":"plan-review","status":"issues_found"}');
+        const result = write(JSON.stringify({
+            ...ledgerBase("plan-review", "issues_found"),
+            unresolved: 1,
+            issues_found: 1,
+        }));
         expect(result.exitCode).toBe(1);
-        expect(result.stderr).toContain("requires a valid plan basename");
+        expect(result.stderr).toContain("requires plan");
         expect(read().records.some((record) => record.type === "plan-review")).toBe(false);
     });
 
@@ -128,6 +292,425 @@ describe("review-log write and read round trip", () => {
             expect(record).not.toBeNull();
         }
     });
+
+    test("rejects non-v4 QA attachment IDs", () => {
+        const result = write(JSON.stringify(reviewRecord({
+            qa_run_id: "00000000-0000-0000-0000-000000000000",
+            qa_result: "PASS",
+            qa_current: true,
+        })));
+        expect(result.exitCode, "Non-v4 QA attachment ID was accepted").toBe(1);
+        expect(result.stderr).toContain("qa_run_id");
+    });
+
+    test("accepts documented unknown Ship metrics", () => {
+        const result = write(JSON.stringify({
+            ...ledgerBase("ship", "shipped"),
+            plan: "tester-main-plan-20260829-010203.md",
+            version: "1.0.0",
+            coverage_pct: -1,
+            plan_items_total: -1,
+            plan_items_done: -1,
+            verification_result: "skipped",
+            qa_run_id: "11111111-1111-4111-8111-111111111111",
+            qa_result: "UNVERIFIED",
+            qa_unverified: 1,
+            visual_verification: "not_applicable",
+            visual_audit_id: "none",
+        }));
+        expect(result.exitCode, result.stderr).toBe(0);
+    });
+
+    test("rejects inconsistent unknown Ship metrics", () => {
+        const base = {
+            ...ledgerBase("ship", "shipped"),
+            plan: "tester-main-plan-20260829-010203.md",
+            version: "1.0.0",
+            coverage_pct: 100,
+            plan_items_total: 1,
+            plan_items_done: 1,
+            verification_result: "pass",
+            qa_run_id: "11111111-1111-4111-8111-111111111111",
+            qa_result: "PASS",
+            qa_unverified: 0,
+            visual_verification: "not_applicable",
+            visual_audit_id: "none",
+        };
+        for (const overrides of [
+            {coverage_pct: 99.5},
+            {coverage_pct: -2},
+            {plan_items_total: -1, plan_items_done: 0, verification_result: "skipped"},
+            {plan_items_total: 0, plan_items_done: -1, verification_result: "skipped"},
+            {plan_items_total: -1, plan_items_done: -1, verification_result: "pass"},
+        ]) {
+            const result = write(JSON.stringify({...base, ...overrides}));
+            expect(result.exitCode, JSON.stringify(overrides)).toBe(1);
+        }
+    });
+
+    test("accepts absent optional Review evidence and rejects empty placeholders", () => {
+        const absent = reviewRecord();
+        expect(write(JSON.stringify(absent)).exitCode).toBe(0);
+
+        const empty = write(JSON.stringify(reviewRecord({
+            checklists: {},
+            findings: [],
+            cases: [],
+        })));
+        expect(empty.exitCode, "Empty optional Review evidence was accepted").toBe(1);
+    });
+
+    test("rejects malformed Review checklist entries", () => {
+        const invalid = [
+            {security: {dispatched: "yes", findings: 0}},
+            {security: {dispatched: true, findings: -1, critical: 0, informational: 0}},
+            {security: {dispatched: false, reason: "unknown"}},
+            {security: {dispatched: false, reason: "scope", findings: 0}},
+        ];
+        for (const checklists of invalid) {
+            const result = write(JSON.stringify(reviewRecord({checklists})));
+            expect(result.exitCode, JSON.stringify(checklists)).toBe(1);
+        }
+    });
+
+    test("rejects contradictory Review status, score, and QA fields", () => {
+        const invalid = [
+            reviewRecord({status: "clean", critical: 1}),
+            reviewRecord({status: "issues_found", critical: 0, informational: 0}),
+            reviewRecord({status: "issues_found", issues_found: 0, critical: 1}),
+            reviewRecord({quality_score: 10.1}),
+            reviewRecord({
+                qa_run_id: "not_attached",
+                qa_result: "PASS",
+                qa_current: true,
+            }),
+            reviewRecord({
+                qa_run_id: "none",
+                qa_result: "NOT_APPLICABLE",
+                qa_current: false,
+            }),
+            reviewRecord({
+                qa_run_id: "11111111-1111-4111-8111-111111111111",
+                qa_result: "NOT_APPLICABLE",
+                qa_current: false,
+            }),
+        ];
+        for (const record of invalid) {
+            const result = write(JSON.stringify(record));
+            expect(result.exitCode, JSON.stringify(record)).toBe(1);
+        }
+    });
+
+    test("rejects contradictory Ship QA and visual fields", () => {
+        const base = {
+            ...ledgerBase("ship", "shipped"),
+            plan: "none",
+            version: "1.0.0",
+            coverage_pct: 100,
+            plan_items_total: 0,
+            plan_items_done: 0,
+            verification_result: "skipped",
+            qa_run_id: "none",
+            qa_result: "NOT_APPLICABLE",
+            qa_unverified: 0,
+            visual_verification: "not_applicable",
+            visual_audit_id: "none",
+        };
+        for (const overrides of [
+            {qa_run_id: "not_attached"},
+            {qa_result: "PASS"},
+            {qa_run_id: "11111111-1111-4111-8111-111111111111"},
+            {visual_verification: "pass"},
+            {visual_audit_id: "audit-1"},
+        ]) {
+            const result = write(JSON.stringify({...base, ...overrides}));
+            expect(result.exitCode, JSON.stringify(overrides)).toBe(1);
+        }
+    });
+
+    test("accepts complete CASE evidence and rejects duplicate scenario IDs", () => {
+        const complete = [{id: "S1", implemented: true, asserted: true}];
+        expect(write(JSON.stringify(reviewRecord({cases: complete}))).exitCode).toBe(0);
+
+        const duplicate = [
+            ...complete,
+            {id: "S1", implemented: false, asserted: false},
+        ];
+        const result = write(JSON.stringify(reviewRecord({cases: duplicate})));
+        expect(result.exitCode, "Duplicate CASE scenario ID was accepted").toBe(1);
+    });
+
+    test("rejects contradictory full Design review fields", () => {
+        const base = {
+            ...ledgerBase("design-review"),
+            visual_status: "PASS",
+            mode: "full",
+            audit_id: "audit-1",
+            report_path: "/audit/report.md",
+            issues_found: 1,
+            issues_fixed: 1,
+            unresolved: 0,
+        };
+        for (const overrides of [
+            {status: "issues_found"},
+            {status: "clean", visual_status: "FAIL"},
+            {status: "clean", unresolved: 1},
+            {issues_found: 0, issues_fixed: 1},
+            {issues_found: 0, unresolved: 1, status: "issues_found"},
+        ]) {
+            const result = write(JSON.stringify({...base, ...overrides}));
+            expect(result.exitCode, JSON.stringify(overrides)).toBe(1);
+        }
+    });
+
+    /**
+     * 验证全部固定记录类型可通过生产写入器
+     */
+    test("accepts one complete record for every fixed review type", () => {
+        const plan = "tester-main-plan-20260829-010203.md";
+        const records = [
+            {...ledgerBase("plan-review"), plan, unresolved: 0, issues_found: 0},
+            {
+                ...ledgerBase("plan-design-review"),
+                plan,
+                unresolved: 0,
+                issues_found: 0,
+                visual_status: "pass",
+                design_review_run_id: "design-run",
+                approved_mockup_run_ids: [],
+            },
+            {
+                ...ledgerBase("plan-eng-review"),
+                plan,
+                unresolved: 0,
+                issues_found: 0,
+                critical_gaps: 0,
+                design_review_run_id: "none",
+                approved_mockup_run_ids: [],
+            },
+            {
+                ...ledgerBase("plan-case"),
+                plan,
+                design_review_run_id: "none",
+                approved_mockup_run_ids: [],
+            },
+            {
+                ...ledgerBase("autoplan-voices"),
+                source: "subagent-only",
+                phase: "plan-review",
+                via: "autoplan",
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
+            },
+            {
+                ...ledgerBase("outside-voice"),
+                source: "subagent-only",
+                phase: "plan-eng-review",
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
+            },
+            {
+                ...ledgerBase("adversarial-review"),
+                source: "subagent-only",
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
+                gate: "pass",
+            },
+            {
+                ...ledgerBase("codex-review"),
+                gate: "pass",
+                findings: 0,
+                findings_fixed: 0,
+            },
+            {
+                ...ledgerBase("design-review"),
+                visual_status: "PASS",
+                mode: "full",
+                audit_id: "audit-1",
+                report_path: "/audit/report.md",
+                issues_found: 0,
+                issues_fixed: 0,
+                unresolved: 0,
+            },
+            {
+                ...ledgerBase("design-review-lite"),
+                frontend_files: 1,
+                mechanical_issues: 0,
+                unresolved_visual_recommendations: 0,
+            },
+            reviewRecord({plan}),
+            {
+                ...ledgerBase("qa"),
+                owner: "qa",
+                run_id: "11111111-1111-4111-8111-111111111111",
+                qa_result: "PASS",
+                unverified: 0,
+                current: true,
+            },
+            {
+                ...ledgerBase("ship", "shipped"),
+                plan: "none",
+                version: "1.0.0",
+                coverage_pct: 100,
+                plan_items_total: 0,
+                plan_items_done: 0,
+                verification_result: "pass",
+                qa_run_id: "none",
+                qa_result: "NOT_APPLICABLE",
+                qa_unverified: 0,
+                visual_verification: "not_applicable",
+                visual_audit_id: "none",
+            },
+        ];
+
+        for (const record of records) {
+            const result = write(JSON.stringify(record));
+            expect(result.exitCode, `${record.type}: ${result.stderr}`).toBe(0);
+        }
+
+        const expectedFields = [
+            ["type", "ts", "status", "commit", "plan", "unresolved", "issues_found"],
+            [
+                "type", "ts", "status", "commit", "plan", "unresolved", "issues_found",
+                "visual_status", "design_review_run_id", "approved_mockup_run_ids",
+            ],
+            [
+                "type", "ts", "status", "commit", "plan", "unresolved", "issues_found",
+                "critical_gaps", "design_review_run_id", "approved_mockup_run_ids",
+            ],
+            [
+                "type", "ts", "status", "commit", "plan", "design_review_run_id",
+                "approved_mockup_run_ids",
+            ],
+            [
+                "type", "ts", "status", "commit", "source", "phase", "via",
+                "consensus_confirmed", "consensus_disagree",
+            ],
+            [
+                "type", "ts", "status", "commit", "source", "phase",
+                "consensus_confirmed", "consensus_disagree",
+            ],
+            [
+                "type", "ts", "status", "commit", "source", "consensus_confirmed",
+                "consensus_disagree", "gate",
+            ],
+            ["type", "ts", "status", "commit", "gate", "findings", "findings_fixed"],
+            [
+                "type", "ts", "status", "commit", "visual_status", "mode", "audit_id",
+                "report_path", "issues_found", "issues_fixed", "unresolved",
+            ],
+            [
+                "type", "ts", "status", "commit", "frontend_files", "mechanical_issues",
+                "unresolved_visual_recommendations",
+            ],
+            [
+                "type", "ts", "status", "commit", "plan", "issues_found", "critical",
+                "informational", "quality_score",
+            ],
+            [
+                "type", "ts", "status", "commit", "owner", "run_id", "qa_result",
+                "unverified", "current",
+            ],
+            [
+                "type", "ts", "status", "commit", "plan", "version", "coverage_pct",
+                "plan_items_total", "plan_items_done", "verification_result", "qa_run_id",
+                "qa_result", "qa_unverified", "visual_verification", "visual_audit_id",
+            ],
+        ];
+        const persisted = read().records.slice(-records.length);
+        expect(persisted.map((record) => Object.keys(record))).toEqual(expectedFields);
+    });
+
+    /**
+     * 验证公共字段和类型专属字段不能缺失或伪造
+     */
+    test("rejects records outside the fixed per-type schemas", () => {
+        const plan = "tester-main-plan-20260829-010203.md";
+        const invalid = [
+            {...reviewRecord(), type: "unknown-review"},
+            {...reviewRecord(), status: "maybe"},
+            {...reviewRecord(), instructions: "unknown field"},
+            {...ledgerBase("plan-review"), plan, issues_found: 0},
+            {
+                ...ledgerBase("plan-design-review"),
+                plan,
+                unresolved: 0,
+                issues_found: 0,
+                visual_status: "maybe",
+                design_review_run_id: "run",
+                approved_mockup_run_ids: [],
+            },
+            {
+                ...ledgerBase("plan-eng-review"),
+                plan,
+                unresolved: 0,
+                issues_found: 0,
+                critical_gaps: 0,
+                design_review_run_id: "none",
+                approved_mockup_run_ids: "none",
+            },
+            {...ledgerBase("plan-case", "issues_found"), plan},
+            {
+                ...ledgerBase("outside-voice"),
+                source: "subagent-only",
+                phase: "unknown",
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
+            },
+            {
+                ...ledgerBase("adversarial-review"),
+                source: "subagent-only",
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
+                gate: "unknown",
+            },
+            {
+                ...ledgerBase("autoplan-voices"),
+                source: "subagent-only",
+                phase: "plan-review",
+                via: "manual",
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
+            },
+            {...ledgerBase("codex-review"), gate: "pass", findings: -1, findings_fixed: 0},
+            {
+                ...ledgerBase("design-review"),
+                visual_status: "PASS",
+                mode: "full",
+                audit_id: "",
+                report_path: "/audit/report.md",
+                issues_found: 0,
+                issues_fixed: 0,
+                unresolved: 0,
+            },
+            {
+                ...ledgerBase("design-review-lite"),
+                frontend_files: -1,
+                mechanical_issues: 0,
+                unresolved_visual_recommendations: 0,
+            },
+            reviewRecord({checklists: []}),
+            {
+                ...ledgerBase("ship", "shipped"),
+                plan: "none",
+                version: "1.0.0",
+                coverage_pct: 101,
+                plan_items_total: 0,
+                plan_items_done: 0,
+                verification_result: "pass",
+                qa_run_id: "none",
+                qa_result: "NOT_APPLICABLE",
+                qa_unverified: 0,
+                visual_verification: "not_applicable",
+                visual_audit_id: "none",
+            },
+        ];
+
+        for (const record of invalid) {
+            const result = write(JSON.stringify(record));
+            expect(result.exitCode, `${record.type} was accepted`).toBe(1);
+        }
+    });
 });
 
 describe("finding shapes consumed by cross-review deduplication", () => {
@@ -136,14 +719,7 @@ describe("finding shapes consumed by cross-review deduplication", () => {
      * @param findings 发现字段
      * @returns 序列化后的评审记录
      */
-    const record = (findings: unknown): string => JSON.stringify({
-        type: "review",
-        plan: "p.md",
-        ts: "2026-08-01T00:00:00Z",
-        status: "clean",
-        commit: "abc1234",
-        findings,
-    });
+    const record = (findings: unknown): string => JSON.stringify(reviewRecord({findings}));
 
     test("accepts a complete skipped finding", () => {
         expect(write(record([{
@@ -160,19 +736,30 @@ describe("finding shapes consumed by cross-review deduplication", () => {
             fingerprint: "a.ts:1:null",
             action: "skipped",
             file: "a.ts",
+            confidence: 7,
         }]));
         expect(result.exitCode, "Skipped finding without file_sha was accepted").not.toBe(0);
         expect(result.stderr).toContain("file_sha");
     });
 
     test("rejects a skipped finding without file", () => {
-        const result = write(record([{fingerprint: "a.ts:1:null", action: "skipped"}]));
+        const result = write(record([{
+            fingerprint: "a.ts:1:null",
+            action: "skipped",
+            file_sha: "ce013625030ba8dba906f756967f9e9ca394464a",
+            confidence: 7,
+        }]));
         expect(result.exitCode, "Skipped finding without file was accepted").not.toBe(0);
         expect(result.stderr).toContain("file");
     });
 
     test("rejects a skipped finding without fingerprint", () => {
-        expect(write(record([{action: "skipped", file: "a.ts"}])).exitCode).not.toBe(0);
+        expect(write(record([{
+            action: "skipped",
+            file: "a.ts",
+            file_sha: "ce013625030ba8dba906f756967f9e9ca394464a",
+            confidence: 7,
+        }])).exitCode).not.toBe(0);
     });
 
     test("rejects empty and whitespace-only file values", () => {
@@ -182,6 +769,8 @@ describe("finding shapes consumed by cross-review deduplication", () => {
                     fingerprint: "a.ts:1:x",
                     action: "skipped",
                     file: invalid,
+                    file_sha: "ce013625030ba8dba906f756967f9e9ca394464a",
+                    confidence: 7,
                 }])).exitCode,
                 `file=${JSON.stringify(invalid)} was accepted as non-empty`,
             ).not.toBe(0);
@@ -195,6 +784,8 @@ describe("finding shapes consumed by cross-review deduplication", () => {
                     fingerprint: "a.ts:1:x",
                     action: "skipped",
                     file: invalid,
+                    file_sha: "ce013625030ba8dba906f756967f9e9ca394464a",
+                    confidence: 7,
                 }])).exitCode,
                 `file=${JSON.stringify(invalid)} was accepted as a string`,
             ).not.toBe(0);
@@ -204,19 +795,21 @@ describe("finding shapes consumed by cross-review deduplication", () => {
     test("accepts fixed and auto-fixed findings without file", () => {
         for (const action of ["fixed", "auto-fixed"]) {
             expect(
-                write(record([{fingerprint: "a.ts:1:x", action}])).exitCode,
+                write(record([{
+                    fingerprint: "a.ts:1:x",
+                    action,
+                    confidence: 7,
+                }])).exitCode,
                 `${action} finding was incorrectly rejected`,
             ).toBe(0);
         }
     });
 
-    test("accepts records without findings and with an empty findings array", () => {
-        expect(write(JSON.stringify({
-            type: "review",
-            status: "clean",
-            commit: "abc",
-        })).exitCode).toBe(0);
-        expect(write(record([])).exitCode).toBe(0);
+    test("accepts missing findings and rejects an empty findings array", () => {
+        const missing = reviewRecord();
+        delete missing.findings;
+        expect(write(JSON.stringify(missing)).exitCode).toBe(0);
+        expect(write(record([])).exitCode).toBe(1);
     });
 
     test("rejects non-array findings", () => {
@@ -228,7 +821,9 @@ describe("finding shapes consumed by cross-review deduplication", () => {
         expect(write(JSON.stringify({
             type: "codex-review",
             status: "clean",
+            gate: "pass",
             findings: 3,
+            findings_fixed: 0,
         })).exitCode).toBe(0);
     });
 });

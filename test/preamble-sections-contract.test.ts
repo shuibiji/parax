@@ -333,19 +333,16 @@ describe("Answer detail asks once and persists both choices", () => {
 });
 
 describe("Routing setup follows the gstack-aligned add-or-decline flow", () => {
-    test("probes the global instruction file before the project file", () => {
-        const global = "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md";
-        const project = "\"CLAUDE.md\"";
-        const probe = F1.indexOf("for ROUTING_FILE in");
-        const globalAt = F1.indexOf(global, probe);
-        const projectAt = F1.indexOf(project, globalAt);
-        expect(probe).toBeGreaterThan(-1);
-        expect(globalAt).toBeGreaterThan(probe);
-        expect(projectAt).toBeGreaterThan(globalAt);
+    test("delegates global-first and project fallback checks to the strict parser", () => {
+        expect(F1).toContain(
+            "parax-routing-write.ts status --host claude --project-root \"$REPO_ROOT\"",
+        );
+        expect(F1).not.toContain("grep -q \"## Skill routing\"");
         expect(F1).toContain("parax-config.ts get routing_declined");
         expect(F1).toContain("HAS_ROUTING: $HAS_ROUTING");
         expect(F1).toContain("ROUTING_DECLINED: $ROUTING_DECLINED");
-        expect(F1).not.toContain("ROUTING_STATUS");
+        expect(F1).toContain("ROUTING_STATUS: $ROUTING_STATE");
+        expect(F1).toContain('HAS_ROUTING="error"');
         expect(F1).not.toContain("ROUTING_SCOPE");
         expect(F1).not.toContain("parax-routing.ts");
     });

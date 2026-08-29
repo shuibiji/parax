@@ -353,7 +353,7 @@ edit any `## Independent Review Evidence` section in plan.md here; plan creation
 source and consensus counts; a single usable voice or a Codex-host run uses zero for both counts.
 
 ```bash
-echo '{"type":"outside-voice","ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","consensus_confirmed":N,"consensus_disagree":N,"commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"outside-voice","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","consensus_confirmed":N,"consensus_disagree":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 `status` is `clean` only when no unresolved finding remains. When running under autoplan,
@@ -391,110 +391,138 @@ only path to verdict that bypasses AskUserQuestion. If you find yourself wanting
 to write the `## PARAX REVIEW REPORT` with findings before asking, stop and call
 AskUserQuestion now — recognize the pattern.
 
-## Step 4 — Write findings to plan.md
+## Step 4 — Stage findings and publish the complete Plan revision
 
-### 4.1 Edit plan body sections directly
+### 4.1 Stage accepted Plan body changes through the typed writer
 
-The plan-review's substance is direction/scope/premise work. Edit the plan body
-sections directly when findings demand a change (e.g. revise a premise, add a
-constraint, narrow the wedge). This is what "plan.md is the living design doc"
-means — reviews edit it in place.
+The plan-review's substance is direction, scope, and premises. First strictly read the current staged
+base nodes:
 
-The `## PARAX REVIEW REPORT` is written from the ledger by the Plan File Review Report
-step below — do not hand-write it here. It is terminal when CASE is absent and immediately
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-base-read "$PLAN_TEMP" || exit $?
+```
+
+Retain that JSON as `PLAN_BASE_STATE`. When accepted findings change a premise, constraint, wedge, or
+another base section, create `PLAN_BASE_INPUT` under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` and use
+the Write tool to write the same closed object shape with only those semantic values changed. Do not
+write, delete, rename, or reorder second-level headings with Edit. Then run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-base-replace-staged \
+  "$PLAN_TEMP" "$PLAN_BASE_INPUT" || exit $?
+rm -f -- "$PLAN_BASE_INPUT"
+```
+
+The writer preserves every unrelated base value and the machine-owned Design, Failure Modes,
+Implementation Tasks, Decision Audit Trail, report, and CASE tail. Invalid semantic input or an
+invalid staged Plan stops publication and leaves diagnostic staging intact; never fall back to editing
+`PLAN_FILE` or fixed Markdown. When no accepted finding changes base content, skip the write command.
+
+The `## PARAX REVIEW REPORT` is written from the ledger after the complete staged Plan
+is published — do not hand-write it here. It is terminal when CASE is absent and immediately
 precedes the terminal `## PARAX CASE REPORT` when CASE is present.
 
-### 4.2 Write `## Implementation Tasks` into the plan body and emit the phase artifact
+### 4.2 Stage `## Implementation Tasks`
 
 After every accepted body edit is complete, synthesize only the build-actionable work that this
 plan-review produced. Rejected and deferred findings do not become current implementation tasks.
+Prepare the typed semantic task input and run the staged Plan writer below. Determine and retain the
+exact task records, but do not publish `tasks-plan-review-*.jsonl` yet: the task artifact must not
+claim completion for a Plan revision that has not been published.
 
-Synthesize findings into build-actionable tasks. Write the markdown list into plan
-body AND emit a JSONL artifact that /autoplan can aggregate. Place the section before the
-first existing tail heading: `## Decision Audit Trail`, `## PARAX REVIEW REPORT`, or
-`## PARAX CASE REPORT`; when none exists, append it at end of file.
+Synthesize findings into build-actionable semantic task records. Rejected and deferred
+findings do not become tasks. The model supplies only the values; the Plan writer owns the
+node heading, ordering, checkbox grammar, task IDs, separators, and final Markdown bytes.
 
-**Markdown section** (write into plan body):
-
-```markdown
-## Implementation Tasks
-Synthesized from this review's findings. Each task derives from a specific
-finding above. Run with Claude Code or Codex; checkbox as each task lands.
-
-- [ ] **T1 (P1)** — <component> — <imperative title>
-  - Surfaced by: <dimension name> — <specific finding text>
-  - Files: <paths to touch>
-  - Verify: <test command or manual check>
-```
-
-Rules: P1 blocks ship — /review's completion audit marks an unfinished P1 as
-NOT DONE (a blocking finding at its verdict gate), and /ship's plan-completion
-audit re-checks it at delivery; P2 should land on this branch; P3 is a
-follow-up TODO. If a
-finding produced no actionable task, do not invent one. If a section had zero
-findings, emit `_No new tasks from <section>._`
-
-**JSONL artifact** (always write, even if zero tasks). Every record carries the exact
-selected plan basename so `/autoplan` cannot mix artifacts from another plan in the same
-project. `/autoplan` reads this file to aggregate across phases. Build each line with `jq -nc` so titles and source
-findings containing quotes, newlines, or backslashes serialize cleanly — never use
-hand-rolled `echo` / `printf`.
-
-Compute run identifiers and the exact task count once and run this entire block in one Bash
-invocation. Set `TASK_COUNT` to the number of task records, then repeat the marked `jq -nc`
-command once per task. All records first go to a hidden temporary file; only the final `mv`
-makes the completed run visible to `/autoplan`:
+Create one transient semantic input under the ParaX temporary directory:
 
 ```bash
-set -e
-if ! command -v jq >/dev/null 2>&1; then
-  echo "TASKS: jq is unavailable; skipping JSONL artifact" >&2
-  exit 0
-fi
-: "${TASK_COUNT:?set TASK_COUNT to the exact non-negative task count}"
-case "$TASK_COUNT" in ''|*[!0-9]*) echo "TASKS: TASK_COUNT must be a non-negative integer" >&2; exit 1 ;; esac
-: "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
-PLAN_BASE=$(basename -- "$PLAN_FILE")
-RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
-COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)
-BRANCH=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$(git branch --show-current 2>/dev/null || echo unknown)")
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo unknown)
-TASKS_DIR="$HOME/.parax/projects/$SLUG"
-mkdir -p "$TASKS_DIR"
-TASKS_FILE="$TASKS_DIR/tasks-plan-review-$(date +%Y%m%d-%H%M%S).jsonl"
-TASKS_TMP=$(mktemp "$TASKS_DIR/.tasks-plan-review.XXXXXX")
-trap 'rm -f -- "$TASKS_TMP"' EXIT
-trap 'exit 130' HUP INT TERM
-jq -nc \
-  --arg phase 'plan-review' --arg plan "$PLAN_BASE" --arg run_id "$RUN_ID" --arg branch "$BRANCH" --arg commit "$COMMIT" \
-  --argjson task_count "$TASK_COUNT" \
-  '{kind:"phase-complete",phase:$phase,plan:$plan,run_id:$run_id,branch:$branch,commit:$commit,task_count:$task_count}' \
-  >> "$TASKS_TMP"
-# PARAX_TASK_RECORD_BEGIN
-# Repeat ONE jq invocation per task; substitute the shell vars per task
-# (TASK_ID, PRIORITY, COMPONENT, FILES_JSON='["path"]', TITLE, SOURCE_FINDING, VERIFY).
-jq -nc \
-  --arg phase 'plan-review' \
-  --arg plan "$PLAN_BASE" \
-  --arg run_id "$RUN_ID" \
-  --arg branch "$BRANCH" \
-  --arg commit "$COMMIT" \
-  --arg source_id "$TASK_ID" --arg priority "$PRIORITY" --arg component "$COMPONENT" \
-  --argjson files "$FILES_JSON" --arg title "$TITLE" \
-  --arg source_finding "$SOURCE_FINDING" --arg verify "$VERIFY" \
-  '{kind:"task",phase:$phase,plan:$plan,run_id:$run_id,branch:$branch,commit:$commit,source_id:$source_id,priority:$priority,component:$component,files:$files,title:$title,source_finding:$source_finding,verify:$verify}' \
-  >> "$TASKS_TMP"
-# PARAX_TASK_RECORD_END
-# With zero tasks, set TASK_COUNT=0 and omit the marked task record block.
-mv -- "$TASKS_TMP" "$TASKS_FILE"
-trap - EXIT HUP INT TERM
+: "${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
+PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
+mkdir -p "$PLAN_TMP_DIR"
+IMPLEMENTATION_TASKS_INPUT=$(mktemp "$PLAN_TMP_DIR/implementation-tasks.XXXXXXXX.json")
+printf 'IMPLEMENTATION_TASKS_INPUT=%s\n' "$IMPLEMENTATION_TASKS_INPUT"
 ```
 
-An interruption before `mv` leaves no consumable `tasks-*.jsonl`; a SIGKILL may
-leave a hidden `.tasks-*` file, which the aggregator ignores. The final rename publishes one
-phase-complete record plus every task from that run. A completed zero-task run is a one-line
-artifact with `task_count:0`, so it can supersede an older non-empty run.
-`jq` not installed → the block warns and skips the JSONL artifact; never hand-roll JSONL.
+Write exactly one JSON object to `IMPLEMENTATION_TASKS_INPUT` with the Write tool. Do not use a
+heredoc, redirection, `jq`, or hand-written Markdown for this Plan node. With tasks, use:
+
+```json
+{
+  "tasks": [
+    {
+      "checked": false,
+      "priority": "P1",
+      "component": "storage",
+      "title": "Handle failed writes",
+      "surfacedBy": "plan-review — specific finding text",
+      "files": ["src/storage.ts", "test/storage.test.ts"],
+      "verify": "bun test test/storage.test.ts"
+    }
+  ],
+  "placeholder": null
+}
+```
+
+With no actionable task, write `{"tasks":[],"placeholder":"No new tasks from plan-review."}`.
+The root fields and every task field are closed. Priorities are only `P1 | P2 | P3`; `files`
+must be a non-empty string array for every task. Preserve array order: the TypeScript writer assigns
+`T1`, `T2`, and later IDs from that order. Then stage exactly one fixed node:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts implementation-tasks-replace-staged \
+  "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT" || exit $?
+```
+
+A parser, shape, or staged-write failure leaves both `PLAN_TEMP` and
+`IMPLEMENTATION_TASKS_INPUT` available for diagnosis and leaves `PLAN_FILE` unchanged. An exact
+successful retry replaces the one owned node with the same canonical bytes; it never duplicates the
+heading or task IDs. Retain the semantic input until the caller publishes the complete Plan. Do not
+publish the phase artifact before the Plan publication succeeds.
+
+Task priorities keep their business meaning: P1 blocks ship — /review's completion audit marks an
+unfinished P1 as NOT DONE at its verdict gate, and /ship re-checks it at delivery; P2 should land on
+this branch; P3 is a follow-up TODO. If a finding produced no actionable task, do not invent one.
+
+The caller publishes the phase task artifact only after the complete Plan transaction succeeds. The
+separate phase-publication rule performs that terminal step; this staging rule never writes JSONL.
+
+### 4.3 Validate and atomically publish the complete revision
+
+Run both commands in order:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+```
+
+`plan-replace` locks the durable Plan, verifies the original SHA-256 baseline, validates the
+complete staged Markdown and embedded CASE, and atomically replaces `PLAN_FILE`. A stale baseline,
+malformed staged Plan, or interrupted command leaves `PLAN_FILE` unchanged and preserves
+`PLAN_TEMP` plus `PLAN_BASE` for diagnosis. STOP on failure. Do not emit task JSONL, ledger rows,
+dashboard state, or a review report after a failed publication.
+
+### 4.4 Publish the deferred phase task artifact
+
+Only after Step 4.3 prints `PLAN_REPLACED`, run the phase publisher below. A publication failure
+STOPS completion; never report the phase artifact as written when the command failed.
+
+Run the production publisher only after the complete Plan command has reported success:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish 'plan-review' "$PLAN_FILE" || exit $?
+rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
+```
+
+The TypeScript publisher strictly re-reads the exact durable Plan under its Plan lock and derives the
+phase records from its validated `## Implementation Tasks` node. It rejects a missing node, a task
+whose `Surfaced by` value does not name plan-review, or a Plan changed to different task values. It owns
+the SLUG directory, `tasks-plan-review-{YYYYMMDD}-{HHMMSS}.jsonl` filename, collision allocation,
+`phase-complete` and `task` field sets and field order, common run identity, contiguous source IDs,
+LF bytes, one final newline, the cross-process family lock, and same-directory atomic publication.
+A successful zero-task run contains only the `phase-complete` record with `task_count:0`.
+A failed or interrupted publication never exposes a partial consumable JSONL file. Keep
+`IMPLEMENTATION_TASKS_INPUT` on failure for diagnosis and remove it only after success.
 
 ---
 
@@ -510,18 +538,15 @@ branch's JSONL file; `read` later merges plan-bound rows from every branch log s
 continues to match the selected project plan after a branch switch.
 
 ```bash
-echo '{"type":"plan-review","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>","unresolved":N,"issues_found":N,"commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-review","plan":"<basename>","status":"<clean|issues_found>","unresolved":N,"issues_found":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Substitute every placeholder from this run's actual findings:
 - `plan` — the plan-file basename this review ran against (a plan review always
   has one; downstream scopes records to their plan by this field).
-- `ts` — current ISO-8601 datetime.
 - `status` — "clean" if 0 unresolved decisions AND no blocking findings remain; otherwise "issues_found".
 - `unresolved` — count of open decisions the user has not resolved.
 - `issues_found` — total findings this round, including fixed ones.
-- `commit` — output of `git rev-parse --short HEAD` (downstream compares it
-  against the then-current HEAD to detect repository changes).
 - `via` — omit it: a run through this instruction is a standalone run, and absence
   of `via` means standalone. Reviews dispatched by autoplan are logged by autoplan's
   own block, which tags them `"via":"autoplan"`; the dashboard shows the tag when present.
@@ -529,8 +554,8 @@ Substitute every placeholder from this run's actual findings:
   fixing): `{by, reason, mitigations}`. `status` stays `issues_found` (the finding
   is real); this block records a gated acceptance so downstream sees controlled risk.
 
-parax-review-log write validates the JSON and requires planning-review records to carry a valid
-plan basename before appending. All substituted fields remain this instruction's job.
+parax-review-log write validates the semantic JSON, requires planning-review records to carry a valid
+plan basename, then generates the timestamp and current commit before publication.
 
 Write fails -> retry once. Still fails -> stop and tell user the ledger was not
 written. Downstream skills read the ledger record (not the REPORT) to decide
@@ -542,8 +567,12 @@ of what the REPORT says.
 After writing the review record, read the ledger and print a status table:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-review-log.ts read
+bun ${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
 ```
+
+The command returns a validated empty array when the optional ledger family is absent. A non-zero
+exit means an existing ledger is malformed, ambiguous, or unreadable: STOP and report the concrete
+error. Never turn that failure into an empty history or continue from partial records.
 
 The output is JSON records followed by a `---HEAD---` marker and the current HEAD
 commit hash. Parse the records BEFORE the marker as the ledger; take the line AFTER
@@ -604,11 +633,12 @@ consensus data). They get no table row and no consumer gates on them.
 clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
-Before judging a plan-scoped review row, determine whether the current selected plan has an
-embedded CASE by running `parax-plan-artifact.ts case-read` against that exact plan. Exit 0 means
-CASE is present; validate the same plan with `parax-case-validate.ts` before using the review row.
-Exit 3 means absent. Any other result or validation failure means the plan artifact is unreadable or
-invalid and therefore NOT CLEARED. Do not look for a separate case file.
+Before judging a plan-scoped review row, run `parax-plan-artifact.ts snapshot-durable` once against the
+exact current selected Plan and retain the object as `DASHBOARD_PLAN_SNAPSHOT`. A parser failure means
+the Plan is unreadable or malformed and therefore NOT CLEARED. Use only
+`DASHBOARD_PLAN_SNAPSHOT.caseReport`: non-null means a CASE is present and already passed CASE-shape
+and visual-target validation in that same parser call; null means absent. Do not reopen the Plan or
+look for a separate case file.
 
 - **CLEARED** — the most recent plan-scoped `review` record has `status: "clean"`, is
   within 7 days, its `commit` matches the current HEAD from the `---HEAD---` trailer,
@@ -643,12 +673,10 @@ branch."
 
 **Staleness detection:**
 After displaying the table, check whether any shown review may be stale:
-- For each row whose record has a `commit` field: compare it against the HEAD you read
-  from the `---HEAD---` trailer. If they differ, count the commits since:
+- For each shown row, compare its `commit` against the HEAD read from the
+  `---HEAD---` trailer. If they differ, count the commits since:
   `git rev-list --count <stored-commit>..HEAD`.
   Display: "Note: {type} review from {date} may be stale — {N} commits since review."
-- For records without a `commit` field (legacy rows): display "Note: {type} review from
-  {date} has no commit tracking — consider re-running for accurate staleness detection."
 - If every shown record matches the current HEAD, display no staleness notes.
 
 ## Plan File Review Report
@@ -749,19 +777,31 @@ back and confirm:
 - its final non-whitespace line is the unresolved-decisions status required above;
 - it contains no live `## ` heading.
 
-Then publish through the shared plan-artifact writer:
+Then read one current strict snapshot, prepare a complete revision bound to its digest, update only the
+staged Plan, and publish that full revision:
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts report-replace "$PLAN_FILE" "$REPORT_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts snapshot-durable "$PLAN_FILE" || exit $?
+: "${REPORT_PLAN_SHA256:?set REPORT_PLAN_SHA256 from the snapshot sha256 field}"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$REPORT_PLAN_SHA256" || exit $?
+: "${PLAN_TEMP:?set PLAN_TEMP from revision-prepare}"
+: "${PLAN_BASE:?set PLAN_BASE from revision-prepare}"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts report-replace-staged "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check-durable "$PLAN_FILE" || exit $?
 rm -f -- "$REPORT_TEMP"
 printf 'REVIEW_REPORT_PUBLISHED=%s\n' "$PLAN_FILE"
 ```
 
-`report-replace` reads and validates the selected plan, builds the complete next content, then
-replaces that one file once. It preserves an optional terminal `## PARAX CASE REPORT` and places the review report immediately
-before it; without CASE, the report remains terminal. Never delete, append, or reorder these
-sections with the Edit or Write tool. If publication fails, leave the selected plan unchanged and
-report the error.
+Retain the successful `snapshot-durable` object as `REPORT_PLAN_SNAPSHOT` and set
+`REPORT_PLAN_SHA256` only from its exact `sha256` field. `report-replace-staged` validates the complete
+snapshot and builds the next staged content. `plan-replace` rejects a concurrent durable change and
+atomically replaces that one file once. The report update preserves an optional terminal
+`## PARAX CASE REPORT` and places the review report immediately before it; without CASE, the report
+remains terminal. Never delete, append, or reorder these sections with the Edit or Write tool. A
+parser, stale-baseline, or publication failure leaves the durable Plan unchanged and preserves
+`REPORT_TEMP`, `PLAN_TEMP`, and `PLAN_BASE` for diagnosis. Never force a stale report onto a newer Plan;
+start again from its current snapshot. An exact successful rerun is a no-op and cleans its staging.

@@ -174,25 +174,68 @@ unevaluated".
 
 {{ANTI_SHORTCUT}}
 
-## Step 4 — Write findings to plan.md
+## Step 4 — Stage findings and publish the complete Plan revision
 
-### 4.1 Edit plan body sections directly
+### 4.1 Stage accepted Plan body changes through the typed writer
 
-The plan-review's substance is direction/scope/premise work. Edit the plan body
-sections directly when findings demand a change (e.g. revise a premise, add a
-constraint, narrow the wedge). This is what "plan.md is the living design doc"
-means — reviews edit it in place.
+The plan-review's substance is direction, scope, and premises. First strictly read the current staged
+base nodes:
 
-The `## PARAX REVIEW REPORT` is written from the ledger by the Plan File Review Report
-step below — do not hand-write it here. It is terminal when CASE is absent and immediately
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-base-read "$PLAN_TEMP" || exit $?
+```
+
+Retain that JSON as `PLAN_BASE_STATE`. When accepted findings change a premise, constraint, wedge, or
+another base section, create `PLAN_BASE_INPUT` under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` and use
+the Write tool to write the same closed object shape with only those semantic values changed. Do not
+write, delete, rename, or reorder second-level headings with Edit. Then run:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-base-replace-staged \
+  "$PLAN_TEMP" "$PLAN_BASE_INPUT" || exit $?
+rm -f -- "$PLAN_BASE_INPUT"
+```
+
+The writer preserves every unrelated base value and the machine-owned Design, Failure Modes,
+Implementation Tasks, Decision Audit Trail, report, and CASE tail. Invalid semantic input or an
+invalid staged Plan stops publication and leaves diagnostic staging intact; never fall back to editing
+`PLAN_FILE` or fixed Markdown. When no accepted finding changes base content, skip the write command.
+
+The `## PARAX REVIEW REPORT` is written from the ledger after the complete staged Plan
+is published — do not hand-write it here. It is terminal when CASE is absent and immediately
 precedes the terminal `## PARAX CASE REPORT` when CASE is present.
 
-### 4.2 Write `## Implementation Tasks` into the plan body and emit the phase artifact
+### 4.2 Stage `## Implementation Tasks`
 
 After every accepted body edit is complete, synthesize only the build-actionable work that this
 plan-review produced. Rejected and deferred findings do not become current implementation tasks.
+Prepare the typed semantic task input and run the staged Plan writer below. Determine and retain the
+exact task records, but do not publish `tasks-plan-review-*.jsonl` yet: the task artifact must not
+claim completion for a Plan revision that has not been published.
 
 {{TASKS_SECTION_EMIT:plan-review}}
+
+### 4.3 Validate and atomically publish the complete revision
+
+Run both commands in order:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+```
+
+`plan-replace` locks the durable Plan, verifies the original SHA-256 baseline, validates the
+complete staged Markdown and embedded CASE, and atomically replaces `PLAN_FILE`. A stale baseline,
+malformed staged Plan, or interrupted command leaves `PLAN_FILE` unchanged and preserves
+`PLAN_TEMP` plus `PLAN_BASE` for diagnosis. STOP on failure. Do not emit task JSONL, ledger rows,
+dashboard state, or a review report after a failed publication.
+
+### 4.4 Publish the deferred phase task artifact
+
+Only after Step 4.3 prints `PLAN_REPLACED`, run the phase publisher below. A publication failure
+STOPS completion; never report the phase artifact as written when the command failed.
+
+{{PHASE_TASKS_PUBLISH:plan-review}}
 
 ---
 

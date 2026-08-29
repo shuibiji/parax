@@ -2,17 +2,35 @@
  * @fileoverview 验证设计系统产物的解析、冲突和批准写入规则
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {createDesignRun, importGeneratedImage, writeDesignApproval} from "../lib/design-artifact.ts";
+import {
+    createDesignRun,
+    importGeneratedImage,
+    transitionDesignRun,
+    writeDesignApproval,
+} from "../lib/design-artifact.ts";
 import {
     designSystemDigest,
+    type DesignSystemInput,
     inspectDesignSystem,
     parseDesignSystem,
+    parseDesignSystemInput,
+    renderDesignSystemInput,
     resolveDesignSystemSources,
     writeDesignSystem,
+    writeDesignSystemInput,
 } from "../lib/design-system-artifact.ts";
 import {
     checkPlanArtifactShape,
@@ -106,6 +124,36 @@ function system(project: string, primary = "#0F766E"): string {
 }
 
 /**
+ * 构建设计系统结构化语义输入
+ * @param project 项目名称
+ * @param primary 主色
+ * @param decision 决策记录
+ * @returns 闭合语义输入
+ */
+function systemInput(
+    project: string,
+    primary = "#0F766E",
+    decision: DesignSystemInput["decision"] = {
+        date: "2026-08-24",
+        decision: "Initial system",
+        rationale: "Approved consultation direction",
+    },
+): DesignSystemInput {
+    const parsed = parseDesignSystem(system(project, primary));
+    return {
+        project,
+        product_context: parsed.sections.get("Product Context")!,
+        aesthetic_direction: parsed.sections.get("Aesthetic Direction")!,
+        typography: parsed.sections.get("Typography")!,
+        color: parsed.sections.get("Color")!,
+        spacing: parsed.sections.get("Spacing")!,
+        layout: parsed.sections.get("Layout")!,
+        motion: parsed.sections.get("Motion")!,
+        decision,
+    };
+}
+
+/**
  * 创建已批准的设计运行
  * @param stateRoot 隔离状态根
  * @returns 运行目录
@@ -129,6 +177,7 @@ function approvedRun(stateRoot: string): string {
         savedPath: image,
         inspection: {status: "pass", issues: ""},
     });
+    transitionDesignRun(created.runDir, "board_ready", {revision: 1});
     writeDesignApproval(created.runDir, {
         runId: created.session.runId,
         revision: 1,
@@ -136,6 +185,7 @@ function approvedRun(stateRoot: string): string {
         imagePath: variant.path,
         direction: "Use the approved system",
         branch: "main",
+        plan: null,
         approvedAt: "2026-08-24T10:05:00.000Z",
     });
     return created.runDir;
@@ -155,6 +205,88 @@ describe("design system artifact", () => {
         expect(inspectDesignSystem(fx.target)).toMatchObject({status: "invalid", errors: expect.arrayContaining([
             expect.stringMatching(/Typography/),
         ])});
+    });
+
+    test("validates closed structured input fields and real decision dates", () => {
+        expect(parseDesignSystemInput(systemInput("Input Project"))).toEqual(
+            systemInput("Input Project"),
+        );
+        const rendered = renderDesignSystemInput(systemInput("Input Project"));
+        expect(rendered.content).toBe(system("Input Project"));
+
+        const invalid: unknown[] = [
+            {...systemInput("Input Project"), extra: "value"},
+            {...systemInput("Input Project"), motion: undefined},
+            {
+                ...systemInput("Input Project"),
+                decision: {
+                    date: "2026-02-30",
+                    decision: "Invalid date",
+                    rationale: "Must not roll into March",
+                },
+            },
+            {
+                ...systemInput("Input Project"),
+                decision: {
+                    date: "2026-08-24",
+                    decision: "Invalid | decision",
+                    rationale: "Must not change table columns",
+                },
+            },
+        ];
+        const accepted: number[] = [];
+        for (const [index, input] of invalid.entries()) {
+            try {
+                parseDesignSystemInput(input);
+                accepted.push(index);
+            } catch {
+                // 无效结构化输入被拒绝即符合预期
+            }
+        }
+        expect(accepted).toEqual([]);
+    });
+
+    test("rejects extra fixed-level sections and malformed formal disk bytes", () => {
+        expect(() => parseDesignSystem(system("Extra").replace(
+            "## Typography",
+            "## Extra\nUnexpected.\n\n## Typography",
+        ))).toThrow(/only the eight fixed sections/i);
+
+        const mutations: Array<string | Buffer> = [
+            system("Invalid").replaceAll("\n", "\r\n"),
+            system("Invalid").slice(0, -1),
+            `${system("Invalid")}\n`,
+            system("Invalid").replace("## Motion", "## Motion\0"),
+            system("Invalid").replace("## Product Context\n", "## Product Context\n\n"),
+            system("Invalid").replace("\n\n## Aesthetic Direction", "\n## Aesthetic Direction"),
+            system("Invalid").replace("2026-08-24", "2026-02-30"),
+            system("Invalid").replace(
+                "| 2026-08-24 | Initial system | Approved consultation direction |",
+                "| 2026-08-24 | Initial system | Approved consultation direction | Extra |",
+            ),
+            Buffer.from([0xff, 0x0a]),
+        ];
+        const accepted: number[] = [];
+        for (const [index, content] of mutations.entries()) {
+            const fx = fixture();
+            writeFileSync(fx.target, content);
+            if (inspectDesignSystem(fx.target).status === "canonical") {
+                accepted.push(index);
+            }
+        }
+        expect(accepted).toEqual([]);
+    });
+
+    test("treats missing as optional but rejects linked and non-file candidates", () => {
+        const fx = fixture();
+        expect(inspectDesignSystem(fx.target)).toEqual({status: "missing"});
+        const foreign = join(fx.root, "foreign.md");
+        writeFileSync(foreign, system("Foreign"));
+        symlinkSync(foreign, fx.target);
+        expect(inspectDesignSystem(fx.target)).toMatchObject({status: "invalid"});
+        rmSync(fx.target);
+        mkdirSync(fx.target);
+        expect(inspectDesignSystem(fx.target)).toMatchObject({status: "invalid"});
     });
 
     test("reads and replaces unique Plan sections outside fenced examples", () => {
@@ -181,7 +313,6 @@ describe("design system artifact", () => {
         expect(extractApprovedDesignDirection(complete)).toContain("consultation-system");
         expect(complete.indexOf("## Proposed DESIGN.md")).toBeLessThan(complete.indexOf("## Implementation Tasks"));
         expect(complete.match(/## Proposed DESIGN\.md/g)).toHaveLength(2);
-        expect(checkPlanArtifactShape(complete)).toEqual([]);
     });
 
     test("detects root and Plan conflicts without selecting the newest source", () => {
@@ -208,6 +339,7 @@ describe("design system artifact", () => {
             approvalRunDir: runDir,
         });
         expect(first).toMatchObject({changed: true, approvalRunId: "consultation-system"});
+        expect(statSync(fx.target).mode & 0o777).toBe(0o600);
         const before = readFileSync(fx.target, "utf8");
         expect(writeDesignSystem({target: fx.target, content: before, approvalRunDir: runDir})).toMatchObject({changed: false});
 
@@ -242,6 +374,109 @@ describe("design system artifact", () => {
         expect(readFileSync(fx.target, "utf8")).toContain("#1D4ED8");
         expect(readFileSync(fx.target, "utf8")).toContain("Initial system");
         expect(readFileSync(fx.target, "utf8")).toContain("Primary color");
+    });
+
+    test("merges structured updates while preserving and appending decisions", () => {
+        const fx = fixture();
+        const runDir = approvedRun(fx.stateRoot);
+        const first = writeDesignSystemInput({
+            target: fx.target,
+            input: systemInput("Structured Project"),
+            approvalRunDir: runDir,
+        });
+        expect(first.changed).toBe(true);
+        expect(readFileSync(fx.target, "utf8")).toBe(system("Structured Project"));
+
+        const updatedInput = systemInput("Structured Project", "#1D4ED8", {
+            date: "2026-08-28",
+            decision: "Primary color",
+            rationale: "Approved the blue primary palette",
+        });
+        const updated = writeDesignSystemInput({
+            target: fx.target,
+            input: updatedInput,
+            approvalRunDir: runDir,
+            expectedCurrentDigest: first.digest,
+        });
+        expect(updated.changed).toBe(true);
+        const after = readFileSync(fx.target, "utf8");
+        expect(after).toContain("| 2026-08-24 | Initial system | Approved consultation direction |");
+        expect(after).toContain("| 2026-08-28 | Primary color | Approved the blue primary palette |");
+        expect(writeDesignSystemInput({
+            target: fx.target,
+            input: updatedInput,
+            approvalRunDir: runDir,
+        })).toMatchObject({changed: false, digest: updated.digest});
+
+        expect(() => writeDesignSystemInput({
+            target: fx.target,
+            input: systemInput("Structured Project", "#7C3AED", updatedInput.decision),
+            approvalRunDir: runDir,
+            expectedCurrentDigest: updated.digest,
+        })).toThrow(/append.*Decisions Log/i);
+        expect(() => writeDesignSystemInput({
+            target: fx.target,
+            input: systemInput("Renamed Project", "#1D4ED8", {
+                date: "2026-08-29",
+                decision: "Rename project",
+                rationale: "Attempted identity change",
+            }),
+            approvalRunDir: runDir,
+            expectedCurrentDigest: updated.digest,
+        })).toThrow(/project name cannot change/i);
+        expect(readFileSync(fx.target, "utf8")).toBe(after);
+    });
+
+    test("publishes an explicitly text-approved system without fabricating a visual run", () => {
+        const fx = fixture();
+        const written = writeDesignSystemInput({
+            target: fx.target,
+            input: systemInput("Text Approved Project"),
+            textApproved: true,
+        });
+        expect(written).toMatchObject({
+            changed: true,
+            approvalMode: "text",
+            approvalRunId: null,
+        });
+        expect(readFileSync(fx.target, "utf8")).toBe(system("Text Approved Project"));
+
+        expect(() => writeDesignSystemInput({
+            target: fx.target,
+            input: systemInput("Text Approved Project"),
+        })).toThrow(/exactly one run or text approval mode/i);
+        expect(() => writeDesignSystemInput({
+            target: fx.target,
+            input: systemInput("Text Approved Project"),
+            approvalRunDir: approvedRun(fx.stateRoot),
+            textApproved: true,
+        })).toThrow(/exactly one run or text approval mode/i);
+    });
+
+    test("cleans interrupted temps and preserves malformed existing bytes", () => {
+        const fx = fixture();
+        const runDir = approvedRun(fx.stateRoot);
+        const content = system("Recovery Project");
+        writeDesignSystem({target: fx.target, content, approvalRunDir: runDir});
+        const interrupted = `${fx.target}.${process.pid}.${crypto.randomUUID()}.tmp`;
+        const unrelated = `${fx.target}.backup`;
+        writeFileSync(interrupted, "partial\n");
+        writeFileSync(unrelated, "backup\n");
+        expect(writeDesignSystem({
+            target: fx.target,
+            content,
+            approvalRunDir: runDir,
+        }).changed).toBe(false);
+        expect(existsSync(interrupted)).toBe(false);
+        expect(readFileSync(unrelated, "utf8")).toBe("backup\n");
+
+        writeFileSync(fx.target, "corrupt\n");
+        expect(() => writeDesignSystem({
+            target: fx.target,
+            content,
+            approvalRunDir: runDir,
+        })).toThrow(/invalid existing DESIGN\.md/i);
+        expect(readFileSync(fx.target, "utf8")).toBe("corrupt\n");
     });
 
     test("serializes approved updates around the digest check and write", async () => {

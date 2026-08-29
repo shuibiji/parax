@@ -11,23 +11,13 @@ Review the diff for structural issues that tests don't catch.
 2. Run `git diff origin/<base>` to get the full diff (scoped to feature changes against
    the freshly-fetched base branch).
 
-3. **Check the selected plan and embedded CASE in pipeline mode.** Reuse Step 8's completion
-   evidence for full-plan obligations; CASE adds a per-scenario check and never replaces that audit.
-   Standalone mode has no plan or CASE and skips this item.
+3. **Check the selected Plan and embedded CASE in pipeline mode.** Reuse the one strict Plan read from
+   selection and Step 8's completion evidence for full-plan obligations; CASE adds a per-scenario check
+   and never replaces that audit. Standalone mode has no Plan or CASE and skips this item.
 
-   ```bash
-   : "${PLAN_PATH:?set PLAN_PATH to the frozen selected plan path}"
-   bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts case-read "$PLAN_PATH" >/dev/null
-   CASE_READ_STATUS=$?
-   case "$CASE_READ_STATUS" in
-     0) bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$PLAN_PATH" || exit $? ;;
-     3) echo "NO_CASE" ;;
-     *) exit "$CASE_READ_STATUS" ;;
-   esac
-   ```
-
-   `INVALID_CASE`, `INVALID_PLAN_ARTIFACT`, or unreadable plan → STOP; rerun `/plan-case` or
-   the affected planning stage. With valid CASE, walk every `### S<n>` against the diff and tests:
+   Use `PLAN_SNAPSHOT.caseReport`. A non-null value has already passed complete Plan, CASE-shape,
+   and visual-target validation in the single selection call. Walk every `### S<n>` against the diff
+   and tests:
    record whether its behavior is implemented and whether a real test asserts its Then outcome.
    Any false result is an ASK finding and follows the same fix-or-explicit-skip gate as other ASK
    findings. No CASE → continue against the full plan evidence from Step 8 and omit `cases` from
@@ -71,7 +61,7 @@ Review the diff for structural issues that tests don't catch.
    (pipeline mode) or `"none"` (standalone); `via:"ship"` distinguishes this from a
    standalone `/review` run:
 ```bash
-echo '{"type":"review","plan":"<basename|none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"cases":CASES_JSON,"commit":"'"$(git rev-parse --short HEAD)"'","via":"ship"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"review","plan":"<basename|none>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"cases":CASES_JSON,"via":"ship"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 Substitute real values from the summary counts above.
 - `quality_score` = the quality score from the parallel-checklist round (e.g., 7.5).

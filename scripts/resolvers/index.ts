@@ -27,7 +27,11 @@ import {genPriorLearnings} from "./gen-prior-learnings.ts";
 import {genCaptureLearnings} from "./gen-capture-learnings.ts";
 import {genSection, genSectionIndex} from "./gen-sections.ts";
 import {genCoAuthorTrailer} from "./gen-co-author-trailer.ts";
-import {genTasksSectionAggregate, genTasksSectionEmit} from "./gen-tasks-section.ts";
+import {
+    genPhaseTasksPublish,
+    genTasksSectionAggregate,
+    genTasksSectionEmit,
+} from "./gen-tasks-section.ts";
 import {genAutoplanVoiceRules} from "./gen-autoplan-voice-rules.ts";
 import {genPlanCaseAdversarialReview} from "./gen-plan-case-adversarial-review.ts";
 import {
@@ -325,6 +329,13 @@ export const RESOLVERS: Record<string, Resolver> = {
      * @returns 供评审系列 Skill 消费的正文
      */
     TASKS_SECTION_EMIT: (_ctx, arg) => genTasksSectionEmit(arg),
+    /**
+     * 在模板渲染阶段生成阶段任务产物发布内容
+     * @param _ctx 未使用的构建上下文
+     * @param arg 占位符参数
+     * @returns 供评审系列 Skill 在计划发布后消费的正文
+     */
+    PHASE_TASKS_PUBLISH: (_ctx, arg) => genPhaseTasksPublish(arg),
     /**
      * 在模板渲染阶段生成 Autoplan 跨阶段任务汇总内容
      * @returns 供 Autoplan 消费的正文

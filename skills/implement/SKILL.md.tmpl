@@ -53,6 +53,10 @@ the pipeline (/review, then /ship). Progress is the branch diff — no notes fil
 bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status
 ```
 
+Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON. Any other non-zero
+exit means the project branch settings are malformed or unreadable: STOP and report the parser error.
+Never read `~/.parax/projects/$SLUG/config.json` directly or recover partial settings with shell text tools.
+
 - Exit 3 or `base: null` → STOP before plan selection or business-code mutation. The default branch
   could not be established. Restore origin access or configure `base_branch`; never infer that the
   current branch is unprotected.
@@ -86,10 +90,11 @@ grants commit, push, PR/MR, or merge permission.
    a plan the user named is selected even when its filename carries another origin-branch
    hint. Step 0.2 selected a plan →
    **pipeline mode**:
-   read plan.md and build from whatever it contains — the 10 sections are a writing
-   template, not a presence gate, so a missing or empty section is never "structurally
-   broken" (the engineering-substance gate in Step 1.2 is a separate, real check that
-   stays). plan.md unreadable → STOP (check path / permissions).
+   use `PLAN_SNAPSHOT.body` and the typed fields returned by the shared selector. Build from whatever
+   the body contains — the 10 sections are a writing template, not a presence gate, so a missing or
+   empty base section is never "structurally broken". Do not separately read or parse `PLAN_FILE`; a
+   parser failure already STOPPED selection. The engineering-substance gate in Step 1.2 is a separate
+   real check.
    Step 0.2 selected no plan → first check
    the session: if \`SESSION_KIND\` is
    \`headless\`, BLOCKED — "no project plan selected — rerun after /plan, or
@@ -102,21 +107,25 @@ grants commit, push, PR/MR, or merge permission.
    If B: **standalone mode** — skip Steps 1.1–1.3 (no plan, review-readiness check, or
    embedded CASE to consume) and continue from Step 1.4.
 
-4. **Load prior learnings.**
-   `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
+4. **Apply prior learnings.** Use only the strictly parsed results loaded by `_Prior learnings_`
+   above. Do not rerun the search or treat a parser failure as an empty result.
 
 ---
 
 ## Step 1 — Consume the inputs
 
-1. **plan.md** (pipeline mode, read-only): read whichever of these the plan states and use
-   them — `## Narrowest Wedge` (which slice to build) · `## Constraints` (red lines) ·
-   `## Recommended Approach` · `## Risks & Drawbacks`. A section the plan does not carry
-   simply gives no guidance from that angle; it is not a blocker.
+1. **Validated Plan** (pipeline mode, read-only): use `PLAN_SNAPSHOT.body` for whichever base sections
+   the Plan states — `## Narrowest Wedge` (which slice to build) · `## Constraints` (red lines) ·
+   `## Recommended Approach` · `## Risks & Drawbacks`. A section the Plan does not carry simply gives
+   no guidance from that angle; it is not a blocker.
 
-   Set `PLAN_FILE` to the exact selected plan path and run
-   `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-read "$PLAN_FILE"`. Retain the returned
-   `designReviewRunId` and complete `approvedMockups[].runId` set for the downstream identity gates.
+   Use `PLAN_SNAPSHOT.failureModes` and `PLAN_SNAPSHOT.implementationTasks`; `null` means the optional
+   node is absent. Selection already rejected malformed complete bytes and owned-node bodies. Retain
+   these records for the review-readiness gate, checklist selection, implementation, and final summary;
+   never reopen `PLAN_FILE` or re-parse its Markdown nodes by hand.
+
+   Use `PLAN_SNAPSHOT.designEvidence` and retain its `designReviewRunId` and complete
+   `approvedMockups[].runId` set for the downstream identity gates.
    For every Approved Mockups row, expand a leading `~/` against the current home and use the Read
    tool on the exact mockup path when that file exists. Treat it as supplemental visual direction,
    not as review clearance. If a path is missing or unreadable, print
@@ -128,21 +137,20 @@ grants commit, push, PR/MR, or merge permission.
    The output is a JSON array followed by `---HEAD---` and the current commit. It includes
    current-branch audit rows plus plan-bound records from every branch log, so a reviewed project
    plan remains attributable after switching to the implementation branch.
-   - **Ledger integrity**: parax-review-log read skips malformed JSON lines (warned on stderr).
-     If records are missing or the output reports gaps, inspect the exact `*-reviews.jsonl` path named
-     by the warning under `~/.parax/projects/<slug>/`, repair the bad line, then re-run.
+   - **Ledger integrity**: `parax-review-log read` strictly parses every formal branch ledger before
+     selecting current-branch and plan-bound records. Any malformed ledger stops the command and names
+     the failing artifact. STOP and report that concrete error; never reinterpret malformed data as
+     absent evidence or continue from partial rows.
    - **Scope the evidence**: find the most recent records per type within the last 7 days whose
      `plan` exactly matches the selected plan's basename. Ignore records without `plan`; they
      cannot be attributed to this requirement. Do not require the record's storage branch to
      equal the current branch.
    - **Design identity gate**: compare the current `designReviewRunId` and full approved-run set from
-     `design-read` with the newest qualifying plan-eng-review row's `design_review_run_id` and
+     `PLAN_SNAPSHOT.designEvidence` with the newest qualifying plan-eng-review row's `design_review_run_id` and
      `approved_mockup_run_ids`. If the current design evidence does not match that
-     plan-eng-review row, or the plan has a design run and the row omits legacy fields, the
-     engineering review predates the current design. STOP before production code and require
-     `/plan-eng-review` (or `/autoplan`) again. This mismatch cannot be
-     waived for the current run. When the plan has no design run, missing legacy fields count as
-     `none` and `[]`.
+     plan-eng-review row, the engineering review predates the current design. STOP before production
+     code and require `/plan-eng-review` (or `/autoplan`) again. This mismatch cannot be
+     waived for the current run. A plan with no design run matches only `none` and `[]`.
    - **Planning review ordering gate**: if the newest qualifying `plan-review` row has a later `ts`
      than the newest qualifying `plan-eng-review` row, the engineering review predates the latest
      direction review. STOP before production code and require `/plan-eng-review` (or `/autoplan`)
@@ -178,30 +186,20 @@ grants commit, push, PR/MR, or merge permission.
      - More than 0 commits → warn that the review may no longer cover the plan and strongly
        recommend re-running `/plan-eng-review`; continue only after explicit confirmation.
      - 0 → proceed.
-     - No `commit` (legacy) → warn that staleness cannot be verified, then proceed.
-   - **Read reviewed substance from the plan body**, not from the thin REPORT table:
-     `## Failure Modes`, `## Implementation Tasks`, and `## Narrowest Wedge` +
-     `## Constraints`. When an engineering review has run and the classification above permits
-     this implementation run, but any of these is missing or empty, the reviewed body changed after the verdict. Strongly
-     recommend `/plan-eng-review` or `/autoplan` again, but do not hard-block: ask whether
-     to re-review or continue anyway with the current plan. Explicit confirmation proceeds
-     and records the missing substance in the final summary. When no qualifying review
-     record exists, absent review-appended sections are expected; use whatever the original
-     plan actually states and never fabricate their content.
+   - **Use reviewed substance from typed Plan data**, not from the thin REPORT table: the parsed
+     Failure Modes and Implementation Tasks records from item 1, plus `## Narrowest Wedge` and
+     `## Constraints` from the complete parsed Plan. When an engineering review has run and the
+     classification above permits this implementation run, but either typed result is absent or empty,
+     or either base section is missing or empty, the reviewed body changed after the verdict. Strongly
+     recommend `/plan-eng-review` or `/autoplan` again, but do not hard-block: ask whether to re-review
+     or continue anyway with the current Plan. Explicit confirmation proceeds and records the missing
+     substance in the final summary. When no qualifying review record exists, absent review-appended
+     sections are expected; use whatever the parsed original Plan states and never fabricate content.
 
-3. **Embedded CASE** (pipeline mode, optional): extract it from the exact selected plan through
-   the shared production helper; do not derive another path or look for a separate case file.
-
-```bash
-: "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts case-read "$PLAN_FILE" >/dev/null
-CASE_READ_STATUS=$?
-case "$CASE_READ_STATUS" in
-  0) bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$PLAN_FILE" || exit $? ;;
-  3) echo "NO_CASE" ;;
-  *) exit "$CASE_READ_STATUS" ;;
-esac
-```
+3. **Embedded CASE** (pipeline mode, optional): use `PLAN_SNAPSHOT.caseReport`; do not derive another
+   path, reopen the Plan, or look for a separate case file. `null` means no CASE. A non-null value has
+   already passed complete Plan parsing, CASE shape validation, and visual-target validation in the
+   same snapshot call.
 
    - A valid CASE body supplies concrete product-authored development scenarios. Build against
      both the primary plan and these additional obligations; passing CASE alone never proves the
@@ -210,11 +208,11 @@ esac
      `design_review_run_id` and full `approved_mockup_run_ids` set does not match the current
      design evidence, or no row exists, the latest plan-case predates the approved design. STOP and
      require `/plan-case` again after the current engineering review. The current-run risk option for
-     engineering findings cannot waive this identity mismatch. With no design run, missing legacy
-     fields count as `none` and `[]`.
-   - `INVALID_CASE`, `INVALID_PLAN_ARTIFACT`, or an unreadable plan → STOP and rerun `/plan-case`
-     or the affected planning stage. Never silently downgrade a damaged CASE to "no CASE".
-   - `NO_CASE` in pipeline mode → strongly recommend `/plan-case` before implementation because
+     engineering findings cannot waive this identity mismatch. With no design run, the row must carry
+     `none` and `[]`.
+   - Any invalid CASE, malformed Plan, or unreadable durable path already stops the single snapshot
+     call in selection. Never reinterpret that failure as `caseReport: null`.
+   - `PLAN_SNAPSHOT.caseReport === null` in pipeline mode → strongly recommend `/plan-case` before implementation because
      it turns the reviewed behavior and failure modes into concrete examples. Ask once:
      A) Run `/plan-case` first (recommended)
      B) Continue with classic TDD against the primary plan
@@ -224,21 +222,33 @@ esac
      this prompt.
 
 4. **Design artifact handoff** (optional in both modes):
-   - Pipeline mode reads the exact selected Plan's proposal and approved direction through:
+   - Pipeline mode uses `PLAN_SNAPSHOT.proposedDesign` and
+     `PLAN_SNAPSHOT.approvedDesignDirection`; do not reopen the Plan. A proposal without an approved
+     direction is context only and is never materialized. When both exist, resolve the direction's
+     exact run ID through `DESIGN_RUN_ID="<run-id>" bun
+     ${PARAX_ROOT}/bin/parax-design.ts run show`. Run `parax-design.ts system check`; use its output
+     only after exit zero. `status:"missing"` is the optional no-root state. A nonzero result means the
+     root candidate is malformed or unreadable: STOP instead of treating it as absent, and never read
+     root `DESIGN.md` directly.
+   - If root DESIGN is missing, or the validated root conflicts with the Plan and the user explicitly
+     chooses the Plan, stage one semantic JSON object with exactly `project`, `product_context`,
+     `aesthetic_direction`, `typography`, `color`, `spacing`, `layout`, `motion`, and `decision`. Copy
+     the seven semantic section bodies from `PLAN_SNAPSHOT.proposedDesign`; do not stage its formal
+     Markdown headings. The nested `decision` contains exactly `date`, `decision`, and `rationale` for
+     this materialization. Publish only through the approved run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-proposal-read "$PLAN_FILE"
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-direction-read "$PLAN_FILE"
+DESIGN_SYSTEM_STAGED="<design-system-input.json>" \
+DESIGN_APPROVAL_RUN_DIR="<approved-run-dir-from-run-show>" \
+DESIGN_SYSTEM_EXPECTED_DIGEST="<digest-from-system-check-when-canonical>" \
+bun ${PARAX_ROOT}/bin/parax-design.ts system write
 ```
 
-     A proposal without an approved direction is context only and is never materialized. When both
-     exist, resolve the direction's exact run ID through `DESIGN_RUN_ID="<run-id>" bun
-     ${PARAX_ROOT}/bin/parax-design.ts run show`. Run `parax-design.ts system check` and inspect its
-     resolved `target`. If the configured Design artifact is missing, stage the exact proposal and
-     materialize it only through `parax-design.ts system write` bound to that approved run. If the
-     configured artifact and Plan conflict, show the exact diff and ask which source governs this
-     implementation; replacement requires the writer's exact current digest. Never overwrite the
-     configured DESIGN artifact silently.
+     Omit `DESIGN_SYSTEM_EXPECTED_DIGEST` only when `system check` returned `status:"missing"`.
+     TypeScript renders the fixed root nodes, preserves existing root Decisions Log rows, appends the
+     new decision, and rejects stale or unapproved replacement. If root and Plan conflict, show the
+     exact diff before asking which source governs this implementation; never overwrite either source
+     silently.
    - Pipeline mode may inspect `parax-design.ts finalized list`, but only a finalized run whose
      validated session is bound to this exact Plan and whose run identity is explicitly referenced or
      selected is eligible. No reference means continue without a prototype. Never choose the newest.
@@ -327,8 +337,8 @@ domain checklists /review audits against later (one source of truth, read at
 write-time and review-time), so building to them means the review finds less.
 Use the selection rules in
 `${PARAX_ROOT}/skills/checklists/SKILL.md` (## The reference
-files) to determine which domain checklists apply. Feed the plan's file list
-(from `## Implementation Tasks` Files fields + `## Narrowest Wedge`)
+files) to determine which domain checklists apply. Feed the parsed Implementation Tasks `files`
+arrays plus `## Narrowest Wedge` from the complete parsed Plan
 against those rules; standalone mode has no plan — feed the expected touch-set
 instead (files implied by the user's request plus the current branch diff). Read each `${PARAX_ROOT}/skills/checklists/references/<name>.md`
 the rules select as LOAD. No file list or cannot determine → read ALL domain

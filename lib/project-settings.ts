@@ -1,9 +1,17 @@
 /**
  * @fileoverview 管理项目设置和固定产物路径
  */
-import {existsSync, readFileSync} from "node:fs";
+import {
+    chmodSync,
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+} from "node:fs";
 import {homedir} from "node:os";
-import {join, resolve} from "node:path";
+import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
 import {DEFAULT_PROTECTED_BRANCHES} from "./branch-policy.ts";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
@@ -11,6 +19,20 @@ import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 // 支持的分支命名模式
 export const BRANCH_NAMING_MODES = ["ask", "smart"] as const;
 export type BranchNamingMode = (typeof BRANCH_NAMING_MODES)[number];
+
+// 项目设置的固定顶层字段顺序
+const PROJECT_SETTING_FIELDS = [
+    "version",
+    "branch_naming",
+    "base_branch",
+    "protected_branches",
+] as const;
+// 分支命名设置的固定字段顺序
+const BRANCH_NAMING_FIELDS = ["mode", "pattern"] as const;
+// 项目设置原子替换临时文件的固定后缀
+const PROJECT_SETTING_TEMP_SUFFIX = /^\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
+// 项目标识允许的字符
+const PROJECT_SLUG = /^[A-Za-z0-9._-]+$/;
 
 /**
  * 解析当前支持的分支命名模式
@@ -74,7 +96,7 @@ export function paraxStateRoot(env: Readonly<NodeJS.ProcessEnv> = process.env): 
  * @returns 安全项目标识
  */
 function safeSlug(slug: string): string {
-    if (!/^[A-Za-z0-9._-]+$/.test(slug) || /^\.+$/.test(slug)) {
+    if (!PROJECT_SLUG.test(slug) || /^\.+$/.test(slug)) {
         throw new Error(`invalid project slug: ${slug}`);
     }
     return slug;
@@ -91,6 +113,49 @@ export function projectConfigPath(
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): string {
     return join(paraxStateRoot(env), "projects", safeSlug(slug), "config.json");
+}
+
+/**
+ * 校验并返回项目设置的固定绝对路径
+ * @param path 设置文件路径
+ * @returns 规范项目设置路径
+ */
+function canonicalProjectSettingsPath(path: string): string {
+    const canonical = resolve(path);
+    const projectDir = dirname(canonical);
+    const projectsDir = dirname(projectDir);
+    const slug = basename(projectDir);
+    if (
+        !isAbsolute(path)
+        || canonical !== path
+        || basename(canonical) !== "config.json"
+        || basename(projectsDir) !== "projects"
+        || !PROJECT_SLUG.test(slug)
+        || /^\.+$/.test(slug)
+    ) {
+        throw new Error(`invalid project settings path: ${path}`);
+    }
+    return canonical;
+}
+
+/**
+ * 清理项目设置原子替换留下的临时文件
+ * @param path 设置文件路径
+ */
+function cleanupProjectSettingTemps(path: string): void {
+    const parent = dirname(path);
+    if (!existsSync(parent)) {
+        return;
+    }
+    const prefix = `${basename(path)}.`;
+    for (const name of readdirSync(parent)) {
+        if (
+            name.startsWith(prefix)
+            && PROJECT_SETTING_TEMP_SUFFIX.test(name.slice(prefix.length))
+        ) {
+            rmSync(join(parent, name), {force: true});
+        }
+    }
 }
 
 /**
@@ -112,7 +177,7 @@ function parseProjectSettings(value: unknown, source: string): ProjectSettings {
     if (!isRecord(value)) {
         throw new Error(`invalid project settings in ${source}: expected an object`);
     }
-    const allowed = new Set(["version", "branch_naming", "base_branch", "protected_branches"]);
+    const allowed = new Set<string>(PROJECT_SETTING_FIELDS);
     for (const key of Object.keys(value)) {
         if (!allowed.has(key)) {
             throw new Error(`invalid project settings in ${source}: unknown field ${key}`);
@@ -127,6 +192,14 @@ function parseProjectSettings(value: unknown, source: string): ProjectSettings {
         if (!isRecord(value.branch_naming)) {
             throw new Error(`invalid project settings in ${source}: invalid branch_naming`);
         }
+        const allowedBranchFields = new Set<string>(BRANCH_NAMING_FIELDS);
+        for (const key of Object.keys(value.branch_naming)) {
+            if (!allowedBranchFields.has(key)) {
+                throw new Error(
+                    `invalid project settings in ${source}: unknown branch_naming field ${key}`,
+                );
+            }
+        }
         const mode = normalizeBranchNamingMode(value.branch_naming.mode);
         const pattern = value.branch_naming.pattern;
         if (!mode) {
@@ -137,7 +210,7 @@ function parseProjectSettings(value: unknown, source: string): ProjectSettings {
         }
         branchNaming = {
             mode,
-            ...(typeof pattern === "string" ? {pattern} : {}),
+            ...(typeof pattern === "string" ? {pattern: pattern.trim()} : {}),
         };
     }
     if (value.base_branch !== undefined && (typeof value.base_branch !== "string" || !value.base_branch.trim())) {
@@ -153,14 +226,87 @@ function parseProjectSettings(value: unknown, source: string): ProjectSettings {
         throw new Error(`invalid project settings in ${source}: invalid protected_branches`);
     }
 
+    const baseBranch = typeof value.base_branch === "string"
+        ? value.base_branch.trim()
+        : undefined;
+    const protectedBranches = Array.isArray(value.protected_branches)
+        ? [...new Set(value.protected_branches.map((item) => (item as string).trim()))]
+        : undefined;
     return {
         version: 1,
         ...(branchNaming ? {branch_naming: branchNaming} : {}),
-        ...(typeof value.base_branch === "string" ? {base_branch: value.base_branch} : {}),
-        ...(Array.isArray(value.protected_branches)
-            ? {protected_branches: value.protected_branches as string[]}
+        ...(baseBranch ? {base_branch: baseBranch} : {}),
+        ...(protectedBranches
+            ? {protected_branches: protectedBranches}
             : {}),
     };
+}
+
+/**
+ * 序列化固定字段顺序的项目设置
+ * @param settings 已校验项目设置
+ * @returns 带一个结尾换行的规范 JSON
+ */
+function serializeProjectSettings(settings: ProjectSettings): string {
+    return `${JSON.stringify(settings, null, 2)}\n`;
+}
+
+/**
+ * 严格读取已存在的项目设置
+ * @param path 设置文件路径
+ * @returns 已校验设置和规范文本，文件不存在时返回空值
+ */
+function readStoredProjectSettings(
+    path: string,
+): {settings: ProjectSettings; content: string} | null {
+    const canonicalPath = canonicalProjectSettingsPath(path);
+    let stats;
+    try {
+        stats = lstatSync(canonicalPath);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return null;
+        }
+        throw error;
+    }
+    if (!stats.isFile()) {
+        throw new Error(
+            `invalid project settings in ${canonicalPath}: expected a regular file, not a symlink`,
+        );
+    }
+    const bytes = readFileSync(canonicalPath);
+    if (bytes.byteLength === 0) {
+        throw new Error(`invalid project settings in ${canonicalPath}: file is empty`);
+    }
+    let content: string;
+    try {
+        content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+    } catch {
+        throw new Error(`invalid project settings in ${canonicalPath}: invalid UTF-8`);
+    }
+    if (content.includes("\0") || content.includes("\r")) {
+        throw new Error(`invalid project settings in ${canonicalPath}: invalid text bytes`);
+    }
+    if (!content.endsWith("\n") || content.endsWith("\n\n")) {
+        throw new Error(
+            `invalid project settings in ${canonicalPath}: expected exactly one final newline`,
+        );
+    }
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(content) as unknown;
+    } catch (error) {
+        throw new Error(
+            `invalid project settings in ${canonicalPath}: ${(error as Error).message}`,
+        );
+    }
+    const settings = parseProjectSettings(parsed, canonicalPath);
+    if (content !== serializeProjectSettings(settings)) {
+        throw new Error(
+            `invalid project settings in ${canonicalPath}: non-canonical JSON bytes`,
+        );
+    }
+    return {settings, content};
 }
 
 /**
@@ -169,16 +315,7 @@ function parseProjectSettings(value: unknown, source: string): ProjectSettings {
  * @returns 已校验设置或空设置
  */
 export function readProjectSettings(path: string): ProjectSettings {
-    if (!existsSync(path)) {
-        return {};
-    }
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(readFileSync(path, "utf8"));
-    } catch (error) {
-        throw new Error(`invalid project settings in ${path}: ${(error as Error).message}`);
-    }
-    return parseProjectSettings(parsed, path);
+    return readStoredProjectSettings(path)?.settings ?? {};
 }
 
 /**
@@ -193,16 +330,25 @@ export function writeProjectSettings(
     patch: ProjectSettings,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): {changed: boolean; path: string} {
-    const path = projectConfigPath(slug, env);
+    const path = canonicalProjectSettingsPath(projectConfigPath(slug, env));
+    const parent = dirname(path);
+    mkdirSync(parent, {recursive: true, mode: 0o700});
+    chmodSync(parent, 0o700);
     return withFileLock(path, "project settings", () => {
-        const before = existsSync(path) ? readFileSync(path, "utf8") : "";
-        const current = readProjectSettings(path);
+        cleanupProjectSettingTemps(path);
+        const stored = readStoredProjectSettings(path);
+        const current = stored?.settings ?? {};
         const next = parseProjectSettings({...current, ...patch, version: 1}, path);
-        const content = `${JSON.stringify(next, null, 2)}\n`;
-        if (before === content) {
+        const content = serializeProjectSettings(next);
+        if (stored?.content === content) {
             return {changed: false, path};
         }
-        writeFileAtomic(path, content);
+        writeFileAtomic(path, content, 0o600);
+        chmodSync(path, 0o600);
+        const persisted = readStoredProjectSettings(path);
+        if (persisted?.content !== content) {
+            throw new Error(`invalid project settings in ${path}: write verification failed`);
+        }
         return {changed: true, path};
     });
 }

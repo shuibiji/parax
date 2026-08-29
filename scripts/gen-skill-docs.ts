@@ -190,6 +190,82 @@ interface GeneratedFile {
     rel: string;
 }
 
+// 已生成 Markdown 的所有权标记
+const GENERATED_MARKER = "<!-- AUTO-GENERATED from ";
+
+/**
+ * 规范化生成文本的换行字节
+ * @param content 待发布的生成文本
+ * @returns 使用 LF 且只有一个末尾换行的文本
+ */
+function canonicalGeneratedContent(content: string): string {
+    return `${content.replace(/\r\n?/g, "\n").replace(/\n*$/, "")}\n`;
+}
+
+/**
+ * 清理 Claude 构建中失去模板来源的已生成文档
+ *
+ * 在 Skill 文档构建阶段由 main 调用，只处理带所有权标记的 SKILL.md 和 section
+ * @param skillsDir Skill 源目录
+ * @param dryRun 是否只报告而不删除
+ * @returns 相对 Skill 目录的孤立产物路径
+ */
+export function reconcileClaudeOrphans(
+    skillsDir: string,
+    dryRun: boolean,
+): string[] {
+    if (!existsSync(skillsDir)) {
+        return [];
+    }
+    const orphans: string[] = [];
+    const directories = readdirSync(skillsDir, {withFileTypes: true})
+        .filter((entry) => entry.isDirectory())
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+    /**
+     * 记录并按模式移除单个孤立产物
+     * @param path 产物绝对路径
+     * @param relativePath 相对 Skill 目录的路径
+     */
+    const reconcile = (path: string, relativePath: string): void => {
+        const owned = existsSync(path)
+            && readFileSync(path, "utf8").startsWith(GENERATED_MARKER);
+        if (!owned) {
+            return;
+        }
+        orphans.push(relativePath);
+        if (!dryRun) {
+            rmSync(path, {force: true});
+        }
+    };
+
+    for (const directory of directories) {
+        const skillDir = join(skillsDir, directory.name);
+        const skillOutput = join(skillDir, "SKILL.md");
+        if (!existsSync(join(skillDir, "SKILL.md.tmpl"))) {
+            reconcile(skillOutput, `${directory.name}/SKILL.md`);
+        }
+
+        const sectionsDir = join(skillDir, "sections");
+        if (!existsSync(sectionsDir)) {
+            continue;
+        }
+        const sections = readdirSync(sectionsDir, {withFileTypes: true})
+            .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+            .sort((a, b) => a.name.localeCompare(b.name));
+        for (const section of sections) {
+            if (existsSync(join(sectionsDir, `${section.name}.tmpl`))) {
+                continue;
+            }
+            reconcile(
+                join(sectionsDir, section.name),
+                `${directory.name}/sections/${section.name}`,
+            );
+        }
+    }
+    return orphans;
+}
+
 /**
  * 为外部宿主构建单个技能的完整文件集合
  *
@@ -305,13 +381,14 @@ function main(): void {
             rel: relativePath,
         }: GeneratedFile): void => {
             expectedFiles++;
+            const canonical = canonicalGeneratedContent(content);
             if (!DRY_RUN) {
                 mkdirSync(dirname(path), {recursive: true});
-                writeFileAtomic(path, content);
+                writeFileAtomic(path, canonical);
                 return;
             }
             const onDisk = existsSync(path) ? readFileSync(path, "utf8") : null;
-            if (onDisk !== content) {
+            if (onDisk !== canonical) {
                 stale.push(relativePath);
             }
         };
@@ -409,6 +486,10 @@ function main(): void {
     let sections = 0;
     // 收集只读模式下内容不一致的仓库相对路径
     const stale: string[] = [];
+    const claudeOrphans = reconcileClaudeOrphans(SKILLS_DIR, DRY_RUN);
+    if (DRY_RUN) {
+        stale.push(...claudeOrphans.map((path) => `orphan: skills/${path}`));
+    }
 
     /**
      * 写入 Claude 宿主文件，或在只读模式下记录过期产物
@@ -418,13 +499,14 @@ function main(): void {
      * @param relativePath 产物相对仓库根目录的路径
      */
     const emit = (path: string, content: string, relativePath: string): void => {
+        const canonical = canonicalGeneratedContent(content);
         if (!DRY_RUN) {
             mkdirSync(dirname(path), {recursive: true});
-            writeFileAtomic(path, content);
+            writeFileAtomic(path, canonical);
             return;
         }
         const onDisk = existsSync(path) ? readFileSync(path, "utf8") : null;
-        if (onDisk !== content) {
+        if (onDisk !== canonical) {
             stale.push(relativePath);
         }
     };

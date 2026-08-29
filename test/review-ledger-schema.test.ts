@@ -96,23 +96,39 @@ describe("review ledger schema scenario 1", () => {
         ]));
     });
 
-    test("review ledger schema scenario 3", () => {
+    test("writer-owned common fields stay out of every producer payload", () => {
         for (const site of sites) {
-            expectFields(site, ["type", "ts", "status", "commit"]);
+            expectFields(site, ["type", "status"]);
+            for (const field of ["ts", "commit"]) {
+                expect(site.keys.has(field), `${site.file}:${site.line} supplies writer-owned ${field}`)
+                    .toBe(false);
+            }
         }
     });
 
     test("review ledger schema scenario 4", () => {
-        for (const type of ["plan-review", "plan-eng-review"]) {
-            const matching = forType(type);
-            expect(matching.length).toBeGreaterThanOrEqual(2);
-            for (const site of matching) {
-                expectFields(site, ["plan", "issues_found", "unresolved"]);
-            }
-            // via 可选，无该字段表示独立运行；两种记录都必须存在才能覆盖独立与编排来源
-            expect(matching.some((s) => s.payload.includes('"via":"autoplan"')), `${type} lacks the Autoplan source`).toBe(true);
-            expect(matching.some((s) => !s.keys.has("via")), `${type} lacks a standalone record`).toBe(true);
+        const planReview = forType("plan-review");
+        expect(planReview.length).toBeGreaterThanOrEqual(2);
+        for (const site of planReview) {
+            expectFields(site, ["plan", "issues_found", "unresolved"]);
         }
+        expect(planReview.some((site) => site.payload.includes('"via":"autoplan"')),
+            "plan-review lacks the Autoplan source").toBe(true);
+        expect(planReview.some((site) => !site.keys.has("via")),
+            "plan-review lacks a standalone record").toBe(true);
+
+        const engineering = forType("plan-eng-review");
+        expect(engineering.length).toBeGreaterThanOrEqual(2);
+        for (const site of engineering) {
+            expectFields(site, [
+                "plan", "issues_found", "unresolved", "critical_gaps",
+                "design_review_run_id", "approved_mockup_run_ids",
+            ]);
+        }
+        expect(engineering.some((site) => site.payload.includes('"via":"autoplan"')),
+            "plan-eng-review lacks the Autoplan source").toBe(true);
+        expect(engineering.some((site) => !site.keys.has("via")),
+            "plan-eng-review lacks a standalone record").toBe(true);
     });
 
     test("plan-design-review records are plan-bound and preserve visual plus approved-run evidence", () => {
@@ -136,7 +152,7 @@ describe("review ledger schema scenario 1", () => {
         for (const site of full) {
             expectFields(site, [
                 "mode", "audit_id", "report_path", "issues_found", "issues_fixed",
-                "unresolved", "commit", "ts",
+                "unresolved",
             ]);
         }
 
@@ -144,7 +160,6 @@ describe("review ledger schema scenario 1", () => {
         expect(lite).toHaveLength(1);
         expectFields(lite[0]!, [
             "frontend_files", "mechanical_issues", "unresolved_visual_recommendations",
-            "commit", "ts",
         ]);
         expect(lite[0]!.keys.has("plan")).toBe(false);
         expect(lite[0]!.keys.has("audit_id")).toBe(false);
@@ -245,8 +260,7 @@ describe("review ledger schema scenario 1", () => {
                         '"source":"subagent-only"',
                     )
                     .replace('"consensus_confirmed":N', '"consensus_confirmed":0')
-                    .replace('"consensus_disagree":N', '"consensus_disagree":0')
-                    .replace('"commit":"<short-sha>"', `"commit":"${head}"`);
+                    .replace('"consensus_disagree":N', '"consensus_disagree":0');
                 expect(command, `${site.file}:${site.line} retained placeholder values`).not.toBe(site.command);
                 expect(command).not.toContain("clean|issues_found");
                 expect(command).not.toContain("codex+subagent|codex-only");
@@ -312,6 +326,26 @@ describe("review ledger schema scenario 1", () => {
         expectFields(matching[0]!, [
             "plan", "version", "coverage_pct", "plan_items_total", "plan_items_done", "verification_result",
         ]);
+    });
+
+    test("every Review Ledger consumer distinguishes absence from malformed data", () => {
+        const consumers = [
+            "scripts/resolvers/gen-review-dashboard.ts",
+            "scripts/resolvers/gen-review-cross-dedup.ts",
+            "scripts/resolvers/gen-exit-plan-mode-gate.ts",
+            "skills/plan-case/SKILL.md.tmpl",
+            "skills/plan-eng-review/SKILL.md.tmpl",
+            "skills/implement/SKILL.md.tmpl",
+            "skills/review/SKILL.md.tmpl",
+            "skills/codex/SKILL.md.tmpl",
+        ];
+        for (const rel of consumers) {
+            const text = readFileSync(join(ROOT, rel), "utf8");
+            expect(text, `${rel} does not stop on malformed Review Ledger data`)
+                .toMatch(/malformed/);
+            expect(text, `${rel} does not define the optional-absence state`)
+                .toMatch(/empty array|absent|no prior review/);
+        }
     });
 
     test("review ledger schema scenario 10", () => {

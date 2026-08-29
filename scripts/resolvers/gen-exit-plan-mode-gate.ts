@@ -30,7 +30,9 @@ missing work — do NOT call ExitPlanMode:
    bullet of a final \`**UNRESOLVED DECISIONS:**\` block. A bolded sentinel, trailing report
    prose, or a missing status fails this gate. CASE content after the report does not.
 6. If a plan file is in context for this skill invocation, confirm \`parax-review-log.ts write\`
-   was called and \`parax-review-log.ts read\` ran at least once. If no plan was selected (for
+   succeeded and \`parax-review-log.ts read\` succeeded at least once. A malformed, ambiguous, or
+   unreadable ledger blocks exit; it is never equivalent to an empty history. A successfully validated
+   empty array is the optional no-review state and does not fail this integrity check. If no plan was selected (for
    example, a standalone \`/codex consult\` against a diff), all six plan-scoped checks
    short-circuit.
 

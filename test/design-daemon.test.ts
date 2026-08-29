@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证设计看板守护进程的发布、反馈和安全边界
  */
+import {createHash} from "node:crypto";
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -12,10 +13,53 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
+import {
+    createDesignRun,
+    importGeneratedImage,
+    transitionDesignRun,
+} from "../lib/design-artifact.ts";
 import {createDesignDaemonRuntime} from "../lib/design-daemon.ts";
 
 let root = "";
 let runtime: ReturnType<typeof createDesignDaemonRuntime>;
+const PNG = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
+    "base64",
+);
+
+/**
+ * 创建带两个变体的设计运行目录
+ * @param stateRoot 设计状态根目录
+ * @param runId 设计运行标识
+ * @param now 设计运行创建时间
+ * @returns 设计运行目录
+ */
+function designRun(
+    stateRoot: string,
+    runId: string,
+    now = new Date("2026-08-24T10:00:00.000Z"),
+): string {
+    const created = createDesignRun({
+        stateRoot,
+        slug: "owner-repo",
+        screen: runId,
+        branch: "main",
+        runId,
+        now,
+    });
+    for (const label of ["A", "B"]) {
+        const source = join(stateRoot, `${runId}-${label}.png`);
+        writeFileSync(source, PNG);
+        importGeneratedImage({
+            runDir: created.runDir,
+            label,
+            savedPath: source,
+            inspection: {status: "pass", issues: ""},
+        });
+    }
+    transitionDesignRun(created.runDir, "board_ready", {revision: 1});
+    return created.runDir;
+}
 
 /**
  * 构建设计守护进程请求
@@ -52,6 +96,15 @@ function boardHtml(dir: string, name = "design-board.html", body = "round one"):
     return path;
 }
 
+/**
+ * 计算测试看板 HTML 的字节摘要
+ * @param path HTML 文件路径
+ * @returns SHA-256 小写十六进制摘要
+ */
+function htmlDigest(path: string): string {
+    return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
 interface BoardPublication {
     id: string;
     url: string;
@@ -70,13 +123,22 @@ async function publish(
     dir = root,
     overrides: Record<string, unknown> = {},
 ): Promise<BoardPublication> {
-    const response = await runtime.fetch(request("POST", "/api/boards", {
-        html: boardHtml(dir),
+    const html = boardHtml(dir);
+    const body: Record<string, unknown> = {
+        html,
+        htmlSha256: htmlDigest(html),
         runId: `run-${Math.random().toString(36).slice(2)}`,
         revision: 1,
         labels: ["A", "B"],
         ...overrides,
-    }));
+    };
+    if (
+        typeof body.html === "string"
+        && !Object.hasOwn(overrides, "htmlSha256")
+    ) {
+        body.htmlSha256 = htmlDigest(body.html);
+    }
+    const response = await runtime.fetch(request("POST", "/api/boards", body));
     expect(response.status, await response.clone().text()).toBe(200);
     return await response.json() as BoardPublication;
 }
@@ -126,9 +188,21 @@ describe("design daemon endpoints", () => {
         expect(listText).not.toContain(b.token);
     });
 
-    test("derives sourceDir from the HTML realpath and protects the board with a capability token", async () => {
+    test("derives sourceDir from the HTML realpath and rejects caller-owned path fields", async () => {
         const injected = join(root, "untrusted");
-        const board = await publish(root, {sourceDir: injected, runId: "run-secure"});
+        const html = boardHtml(root);
+        const rejected = await runtime.fetch(request("POST", "/api/boards", {
+            html,
+            htmlSha256: htmlDigest(html),
+            runId: "run-injected-source",
+            revision: 1,
+            labels: ["A", "B"],
+            sourceDir: injected,
+        }));
+        expect(rejected.status).toBe(400);
+        expect(await rejected.text()).toMatch(/unexpected.*field/i);
+
+        const board = await publish(root, {runId: "run-secure"});
         expect(board.sourceDir).toBe(root);
 
         expect((await runtime.fetch(request("GET", `/boards/${board.id}/`))).status).toBe(403);
@@ -152,6 +226,7 @@ describe("design daemon endpoints", () => {
         const html = boardHtml(root);
         const input = {
             html,
+            htmlSha256: htmlDigest(html),
             runId: "run-repeat",
             revision: 1,
             labels: ["A", "B"],
@@ -170,11 +245,12 @@ describe("design daemon endpoints", () => {
         writeFileSync(html, "<!doctype html><title>Changed</title>");
         const conflict = await runtime.fetch(request("POST", "/api/boards", input));
         expect(conflict.status).toBe(409);
-        expect(await conflict.text()).toMatch(/active board/i);
+        expect(await conflict.text()).toMatch(/HTML bytes changed/i);
     });
 
     test("runs regenerate, reload, stale-revision rejection, and submit in one board", async () => {
-        const board = await publish(root, {runId: "run-roundtrip"});
+        const runDir = designRun(root, "run-roundtrip");
+        const board = await publish(runDir, {runId: "run-roundtrip"});
         const regen = await runtime.fetch(request(
             "POST",
             `/boards/${board.id}/api/feedback`,
@@ -191,13 +267,25 @@ describe("design daemon endpoints", () => {
         ));
         expect(regen.status).toBe(200);
         expect((await regen.json() as any).action).toBe("regenerate");
-        expect(existsSync(join(root, "feedback-pending.json"))).toBe(true);
+        expect(existsSync(join(runDir, "feedback-pending.json"))).toBe(true);
 
-        const secondHtml = boardHtml(root, "design-board-v2.html", "round two");
+        const secondHtml = boardHtml(runDir, "design-board-v2.html", "round two");
+        const staleDigest = htmlDigest(secondHtml);
+        writeFileSync(secondHtml, "<!doctype html><title>Changed before reload</title>");
+        const changedBeforeReload = await runtime.fetch(request(
+            "POST",
+            `/boards/${board.id}/api/reload`,
+            {html: secondHtml, htmlSha256: staleDigest, revision: 1},
+            boardHeaders(board),
+        ));
+        expect(changedBeforeReload.status).toBe(409);
+        expect(await changedBeforeReload.text()).toMatch(/HTML bytes changed/i);
+        boardHtml(runDir, "design-board-v2.html", "round two");
+
         const reload = await runtime.fetch(request(
             "POST",
             `/boards/${board.id}/api/reload`,
-            {html: secondHtml, revision: 1},
+            {html: secondHtml, htmlSha256: htmlDigest(secondHtml), revision: 1},
             boardHeaders(board),
         ));
         expect(reload.status).toBe(200);
@@ -205,7 +293,7 @@ describe("design daemon endpoints", () => {
         const repeatedReload = await runtime.fetch(request(
             "POST",
             `/boards/${board.id}/api/reload`,
-            {html: secondHtml, revision: 1},
+            {html: secondHtml, htmlSha256: htmlDigest(secondHtml), revision: 1},
             boardHeaders(board),
         ));
         expect(repeatedReload.status).toBe(200);
@@ -227,7 +315,7 @@ describe("design daemon endpoints", () => {
         ));
         expect(stale.status).toBe(409);
         expect(await stale.text()).toMatch(/revision/i);
-        expect(existsSync(join(root, "feedback.json"))).toBe(false);
+        expect(existsSync(join(runDir, "feedback.json"))).toBe(false);
 
         const submit = await runtime.fetch(request(
             "POST",
@@ -245,7 +333,7 @@ describe("design daemon endpoints", () => {
         ));
         expect(submit.status).toBe(200);
         expect((await submit.json() as any).action).toBe("submitted");
-        const final = JSON.parse(readFileSync(join(root, "feedback.json"), "utf8"));
+        const final = JSON.parse(readFileSync(join(runDir, "feedback.json"), "utf8"));
         expect(final).toMatchObject({runId: "run-roundtrip", revision: 2, preferred: "B"});
     });
 
@@ -257,7 +345,7 @@ describe("design daemon endpoints", () => {
             const traversal = await runtime.fetch(request(
                 "POST",
                 `/boards/${board.id}/api/reload`,
-                {html: outside, revision: 1},
+                {html: outside, htmlSha256: htmlDigest(outside), revision: 1},
                 boardHeaders(board),
             ));
             expect(traversal.status).toBe(403);
@@ -298,8 +386,13 @@ describe("design daemon endpoints", () => {
         }
         const extra = join(root, "extra");
         mkdirSync(extra);
+        const extraHtml = boardHtml(extra);
         const full = await runtime.fetch(request("POST", "/api/boards", {
-            html: boardHtml(extra), runId: "run-extra", revision: 1, labels: ["A"],
+            html: extraHtml,
+            htmlSha256: htmlDigest(extraHtml),
+            runId: "run-extra",
+            revision: 1,
+            labels: ["A"],
         }));
         expect(full.status).toBe(503);
 
@@ -332,7 +425,8 @@ describe("design daemon endpoints", () => {
              */
             onShutdown: () => { shutdowns += 1; },
         });
-        const board = await publish(root, {runId: "run-idle"});
+        const runDir = designRun(root, "run-idle", new Date(0));
+        const board = await publish(runDir, {runId: "run-idle"});
         now = 1500;
         await runtime.fetch(request(
             "GET",

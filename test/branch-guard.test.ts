@@ -43,6 +43,9 @@ describe("shared branch policy wiring", () => {
             const text = template(skill);
             const normalized = text.replace(/\s+/g, " ");
             expect(normalized).toContain("Exit 3 or `base: null` → STOP");
+            expect(normalized).toContain("Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON");
+            expect(normalized).toContain("Any other non-zero exit means the project branch settings are malformed or unreadable: STOP");
+            expect(normalized).toContain("Never read `~/.parax/projects/$SLUG/config.json` directly");
             expect(normalized).toContain("configure `base_branch`");
             expect(normalized).toContain("never infer that the current branch is unprotected");
         });

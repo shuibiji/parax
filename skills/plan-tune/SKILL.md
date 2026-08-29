@@ -33,14 +33,18 @@ echo "REPO_ROOT: $REPO_ROOT"
 
 mkdir -p ~/.parax/projects/"$SLUG"
 
-HAS_ROUTING="no"
-for ROUTING_FILE in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md" "CLAUDE.md"; do
-  if [ -f "$ROUTING_FILE" ] && grep -q "## Skill routing" "$ROUTING_FILE" 2>/dev/null; then
-    HAS_ROUTING="yes"
-  fi
-done
+ROUTING_STATE=$(bun ${PARAX_ROOT}/bin/parax-routing-write.ts status --host claude --project-root "$REPO_ROOT")
+ROUTING_STATUS=$?
+if [ "$ROUTING_STATUS" -eq 0 ]; then
+  HAS_ROUTING="yes"
+elif [ "$ROUTING_STATUS" -eq 3 ]; then
+  HAS_ROUTING="no"
+else
+  HAS_ROUTING="error"
+fi
 ROUTING_DECLINED=$(bun ${PARAX_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
+echo "ROUTING_STATUS: $ROUTING_STATE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _EXPLAIN_LEVEL=$(bun ${PARAX_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
@@ -501,6 +505,9 @@ This preference never outranks ParaX-integrated or user/session-connected third-
 
 If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
+If `HAS_ROUTING` is `error`, the TypeScript parser rejected the global or project instruction
+file. Report `ROUTING_STATUS` and stop this setup; do not treat a malformed routing section as absent.
+
 If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`:
 The production writer creates the global host instruction file when needed.
 
@@ -521,7 +528,10 @@ If A: run:
 bun ${PARAX_ROOT}/bin/parax-routing-write.ts --host claude
 ```
 
-The writer appends these rules atomically and skips the write when the heading already exists:
+The writer appends the fixed block under a cross-process lock, publishes it atomically, and
+strictly reads the complete file back. A canonical existing block returns `changed: false`.
+A duplicate, noncanonical, linked, unreadable, or malformed instruction file stops without
+changing its bytes. The fixed block is:
 
 ```markdown
 ## Skill routing
@@ -538,7 +548,9 @@ Key routing rules:
 - Search or prune what past sessions recorded → invoke /parax:learn
 ```
 
-If the writer fails, retry the same command once. If it still fails, report the error and do not say routing was enabled. After success, report the global instruction file path from the command's JSON output.
+The command must exit zero with one closed JSON object before its result is used. On any failure,
+report the error and do not say routing was enabled. After success, report the global instruction
+file path from the command's JSON output.
 
 If B: run `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined true` and say they can re-enable with `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined false`.
 
@@ -672,76 +684,21 @@ Route based on what the user said:
 ## Review question log
 
 ```bash
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
-_LOG="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/question-log.jsonl"
-if [ ! -f "$_LOG" ]; then
-  echo "NO_LOG"
-else
-  # Hand the path through the environment, never by splicing it into the program text:
-  # a directory named O'Brien would close the string literal early and the whole block
-  # dies with a syntax error — printing neither statistics nor the corruption notice,
-  # which looks exactly like "no data yet".
-  _LOG="$_LOG" bun -e "
-    // Blank-only lines are separators, not records: counting them as malformed
-    // inflates the diagnostic and marks a whitespace-only file as corrupt.
-    const lines = require('fs').readFileSync(process.env._LOG,'utf-8').split('\n').filter(l => l.trim() !== '');
-    // Map, not a plain object: 'constructor' is a valid kebab-case question_id, and
-    // byId.constructor is truthy on a plain object — the row is never created, the
-    // record silently vanishes, and valid:0 below becomes a lie.
-    const byId = new Map();
-    let malformed = 0, valid = 0;
-    for (const l of lines) {
-      try {
-        const e = JSON.parse(l);
-        // Parsing is not validating. '{}', '42', '[]' all parse, and counting them as
-        // records prints a row of 'undefined' AND suppresses the corruption warning
-        // below. The writer guarantees these three (bin/parax-question-log.ts:78-106),
-        // so anything without them did not come from it.
-        if (!e || typeof e !== 'object' || typeof e.question_id !== 'string' || !e.question_id) {
-          malformed++; continue;
-        }
-        if (!byId.has(e.question_id)) byId.set(e.question_id, { count:0, skill:e.skill, summary:e.question_summary, followed:0, overridden:0, auto:0 });
-        const row = byId.get(e.question_id);
-        valid++;
-        row.count++;
-        if (e.source === 'auto-decided') row.auto++;
-        if (e.followed_recommendation === true) row.followed++;
-        else if (e.followed_recommendation === false) row.overridden++;
-      } catch { malformed++; }
-    }
-    const rows = [...byId].map(([id, v]) => ({id, ...v})).sort((a,b) => b.count - a.count);
-    // Three states, three signals. Silence is only correct when the file genuinely
-    // holds nothing; anything discarded must be said out loud, or the counts below
-    // are presented as complete when they are not.
-    if (malformed > 0) {
-      console.log(valid === 0
-        ? \`CORRUPT_LOG  malformed:\${malformed} valid:0\`
-        : \`PARTIAL_LOG  malformed:\${malformed} valid:\${valid}\`);
-    }
-    for (const r of rows.slice(0, 20)) {
-      console.log(\`\${r.count}x  \${r.id}  (\${r.skill})  followed:\${r.followed} overridden:\${r.overridden}\` + (r.auto ? \`  auto-decided:\${r.auto}\` : ''));
-      console.log(\`     \${r.summary}\`);
-    }
-  "
-fi
+bun ${PARAX_ROOT}/bin/parax-question-log.ts --stats || exit $?
 ```
 
-If `NO_LOG`: "No questions logged yet. As you use parax skills, questions will appear here."
+The command strictly parses the complete canonical Question Log before returning one JSON
+object. Use only that validated result:
 
-If `CORRUPT_LOG`: the log file exists but not one line parsed. This is NOT the same as
-having no questions yet — say so, print the path (`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/question-log.jsonl`)
-and the malformed count, and suggest inspecting or moving that file aside. Do not present
-it as "no data yet"; that sends the user to the wrong place.
-
-If `PARTIAL_LOG`: some lines parsed and some did not. Report the counts and the same path
-BEFORE the statistics, and say the numbers below cover only the readable records. Without
-that, partial counts are read as complete ones and a question the user overrode repeatedly
-can look rare.
-
-Empty output with no marker means the file exists but holds no records at all — say that,
-and do not invent statistics for it.
-
-Otherwise present with counts and follow-rate. Highlight questions the user overrode frequently — candidates for `never-ask`. Rows with `source:"auto-decided"` are enforcement hits — call those out separately so the user sees what was decided on their behalf.
+- `status:"absent"` means the optional log does not exist. Say: "No questions logged yet.
+  As you use parax skills, questions will appear here."
+- `status:"ready"` means every persisted record passed strict parsing. Present the rows by
+  `count`, include follow and override counts, and highlight frequently overridden questions
+  as candidates for `never-ask`.
+- `auto_decided` counts decisions made on the user's behalf. Call those out separately.
+- If the command fails, stop this inspection and report the concrete error and canonical path.
+  A present malformed log is never treated as absent, partially counted, or moved aside
+  automatically.
 
 ---
 

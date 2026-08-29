@@ -179,12 +179,12 @@ describe("coverage check behavior mapping", () => {
         const body = section(COVER);
         expect(body, "Count collection step is missing").toMatch(/1\. \*\*Get counts\.\*\*/);
         expect(body, "Counts are not identified as model readings")
-            .toMatch(/These counts are your own reading, not a script's output/);
+            .toMatch(/These counts are your own reading of validated inputs, not a script's output/);
         expect(body, "A nonexistent count script is referenced").not.toMatch(/The script provides COUNTS/);
         expect(body, "Counts are treated as traceability mapping")
-            .toMatch(/They give COUNTS only, not traceability mapping/);
+            .toMatch(/They give COUNTS\s*only, not traceability mapping/);
         expect(body, "Mapping is not assigned to model judgment and gate review")
-            .toMatch(/Matching case to\s*plan substance is LLM judgment — the completion gate cross-checks this/);
+            .toMatch(/Matching CASE to\s*Plan substance is LLM judgment — the completion\s*gate cross-checks this/);
     });
 });
 

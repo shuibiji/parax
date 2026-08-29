@@ -12,20 +12,34 @@ const ROOT = join(import.meta.dir, "..");
 let HOME = "";
 
 /**
+ * 在隔离目录中运行 Learning CLI 并保留输出
+ * @param args 命令参数
+ * @param stdin 可选标准输入
+ * @returns 子进程状态与输出
+ */
+function runResult(args: string[], stdin?: string): {status: number; stdout: string; stderr: string} {
+    const processResult = Bun.spawnSync(["bun", "bin/parax-learning.ts", ...args], {
+        cwd: ROOT,
+        env: {...process.env, HOME},
+        ...(stdin === undefined ? {} : {stdin: Buffer.from(stdin)}),
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {
+        status: processResult.exitCode,
+        stdout: processResult.stdout.toString(),
+        stderr: processResult.stderr.toString(),
+    };
+}
+
+/**
  * 在隔离目录中运行 Learning CLI
  * @param args 命令参数
  * @param stdin 可选标准输入
  * @returns 进程退出码
  */
 function run(args: string[], stdin?: string): number {
-    const processResult = Bun.spawnSync(["bun", "bin/parax-learning.ts", ...args], {
-        cwd: ROOT,
-        env: {...process.env, HOME},
-        ...(stdin === undefined ? {} : {stdin: Buffer.from(stdin)}),
-        stdout: "ignore",
-        stderr: "ignore",
-    });
-    return processResult.exitCode;
+    return runResult(args, stdin).status;
 }
 
 beforeAll(() => {
@@ -102,6 +116,39 @@ describe("search parses flags strictly", () => {
         expect(run(["search", "--type", "pitfall"])).toBe(0);
         expect(run(["search", "--type", "pitfall", "--query", "contract", "--limit", "3"]))
             .toBe(0);
+    });
+});
+
+describe("stats reads the strict ledger through the production parser", () => {
+    test("returns a closed summary and rejects positional arguments", () => {
+        expect(LEARNING_SUBCOMMANDS).toContain("stats");
+        expect(run(["stats", "legacy-slug"])).toBe(1);
+        expect(run([
+            "log",
+        ], '{"type":"pattern","key":"stats-row","insight":"summary contract","confidence":7,"source":"observed"}'))
+            .toBe(0);
+
+        const result = runResult(["stats"]);
+        expect(result.status, result.stderr).toBe(0);
+        const stats = JSON.parse(result.stdout) as Record<string, unknown>;
+        expect(Object.keys(stats)).toEqual([
+            "rawCount",
+            "visibleCount",
+            "averageConfidence",
+            "byType",
+        ]);
+        expect(stats.rawCount).toBeGreaterThanOrEqual(1);
+        expect(stats.visibleCount).toBeGreaterThanOrEqual(1);
+        expect(Object.keys(stats.byType as Record<string, number>)).toEqual([
+            "pattern",
+            "pitfall",
+            "preference",
+            "architecture",
+            "tool",
+            "operational",
+            "investigation",
+        ]);
+        expect((stats.byType as Record<string, number>).pattern).toBeGreaterThanOrEqual(1);
     });
 });
 

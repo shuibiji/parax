@@ -64,7 +64,7 @@ describe("BDD format contract", () => {
         // 分组之后 `/review` 的 `cases` 逐条对不上,而没有任何东西会报错。
         const s = contract();
         expect(s, "flat-sequence rule is missing")
-            .toMatch(/CASE body is a FLAT sequence of `### S<n>` scenario blocks with no `##` grouping/);
+            .toMatch(/CASE body is a FLAT sequence of `### S<n>: <title>` scenario blocks with no `##` grouping/);
     });
 
     test("forbids review or evidence subsections inside CASE", () => {
@@ -74,9 +74,9 @@ describe("BDD format contract", () => {
         expect(planCaseSkill()).toMatch(/Do not write an\s+`Independent Review Evidence` section into the CASE/i);
     });
 
-    test("requires complete Given, When, and Then stages in strict order", () => {
-        expect(contract(), "strict Given/When/Then ordering rule is missing")
-            .toMatch(/containing `Given` \/ `When` \/ `Then` in strict order/);
+    test("requires exactly one Given, When, and Then stage in strict order", () => {
+        expect(contract(), "strict Given/When/Then cardinality rule is missing")
+            .toMatch(/exactly one Given\/When\/Then phase in strict order/);
     });
 
     test("keeps the plan primary and CASE supplementary for development", () => {
@@ -86,18 +86,20 @@ describe("BDD format contract", () => {
         expect(s).not.toContain("CASE is the acceptance standard");
     });
 
-    test("★ `S<n>:` is a convention, not a validator requirement", () => {
+    test("requires canonical contiguous scenario identities", () => {
         const s = contract();
-        expect(s, "production validator no longer accepts arbitrary ### headings")
-            .toMatch(/validator accepts any `### `\s*heading/);
-        expect(s, "the numbering convention became an enforced requirement")
-            .toMatch(/`S<n>:`\s*form is a convention, not enforced/i);
+        expect(s, "canonical scenario heading rule is missing")
+            .toMatch(/requires `### S<n>: <title>`/);
+        expect(s, "contiguous scenario identity rule is missing")
+            .toMatch(/contiguous from\s*`S1`/);
+        expect(s).not.toContain("accepts any `### ` heading");
+        expect(s).not.toContain("convention, not enforced");
     });
 
     test("★ machine validation rejects grouping without replacing semantic review", () => {
         const s = contract();
         expect(s, "grouping prohibition disappeared")
-            .toMatch(/grouping remains forbidden/);
+            .toMatch(/and no `##` grouping/);
         expect(s, "machine validator is not wired into the contract")
             .toContain("parax-case-validate.ts");
         expect(s, "machine validation is claiming to judge semantic quality")
@@ -140,18 +142,27 @@ describe("production case-shape validator", () => {
     const ok = [
         "### S1: 正常\nGiven a user\nWhen they click\nThen it works\n",
         "### S1: 一个\nGiven a\nWhen b\nThen c\n\n### S2: 两个\nGiven d\nWhen e\nThen f\n",
-        // 编号形式不强制 —— 任何 `### ` 标题都算
-        "### 用户登录失败\nGiven a\nWhen b\nThen c\n",
         // 加粗写法也认
         "### S1: x\n**Given** a\n**When** b\n**Then** c\n",
-        // 一个场景可陈述多个同阶段的可观察结果
-        "### S1: x\nGiven a\nWhen b\nThen c\nThen d\n",
     ];
     for (const [i, t] of ok.entries()) {
         test(`accepts valid form ${i + 1}`, () => {
             expect(checkCaseShape(t), `false positive:\n${JSON.stringify(checkCaseShape(t), null, 2)}`).toEqual([]);
         });
     }
+
+    test("rejects noncanonical identities, gaps, and repeated phases", () => {
+        const invalid = [
+            "### 用户登录失败\nGiven a\nWhen b\nThen c\n",
+            "### S1: x\nGiven a\nWhen b\nThen c\n\n### S3: y\nGiven d\nWhen e\nThen f\n",
+            "### S1: x\nGiven a\nGiven b\nWhen c\nThen d\n",
+            "### S1: x\nGiven a\nWhen b\nWhen c\nThen d\n",
+            "### S1: x\nGiven a\nWhen b\nThen c\nThen d\n",
+        ];
+        for (const body of invalid) {
+            expect(checkCaseShape(body), body).not.toEqual([]);
+        }
+    });
 
     test("rejects split Given, When, and Then keywords across incomplete scenarios", () => {
         /*
@@ -179,7 +190,7 @@ describe("production case-shape validator", () => {
     });
 
     test("rejects files without scenario blocks", () => {
-        expect(checkCaseShape("# 标题\n\n一些散文。\n").some((x) => x.problem.includes("No `### ` scenario blocks found")))
+        expect(checkCaseShape("# 标题\n\n一些散文。\n").some((x) => x.problem.includes("No `### S<n>:` scenario blocks found")))
             .toBe(true);
     });
 

@@ -35,14 +35,18 @@ echo "REPO_ROOT: $REPO_ROOT"
 
 mkdir -p ~/.parax/projects/"$SLUG"
 
-HAS_ROUTING="no"
-for ROUTING_FILE in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md" "CLAUDE.md"; do
-  if [ -f "$ROUTING_FILE" ] && grep -q "## Skill routing" "$ROUTING_FILE" 2>/dev/null; then
-    HAS_ROUTING="yes"
-  fi
-done
+ROUTING_STATE=$(bun ${PARAX_ROOT}/bin/parax-routing-write.ts status --host claude --project-root "$REPO_ROOT")
+ROUTING_STATUS=$?
+if [ "$ROUTING_STATUS" -eq 0 ]; then
+  HAS_ROUTING="yes"
+elif [ "$ROUTING_STATUS" -eq 3 ]; then
+  HAS_ROUTING="no"
+else
+  HAS_ROUTING="error"
+fi
 ROUTING_DECLINED=$(bun ${PARAX_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
+echo "ROUTING_STATUS: $ROUTING_STATE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _EXPLAIN_LEVEL=$(bun ${PARAX_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
@@ -503,6 +507,9 @@ This preference never outranks ParaX-integrated or user/session-connected third-
 
 If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
+If `HAS_ROUTING` is `error`, the TypeScript parser rejected the global or project instruction
+file. Report `ROUTING_STATUS` and stop this setup; do not treat a malformed routing section as absent.
+
 If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`:
 The production writer creates the global host instruction file when needed.
 
@@ -523,7 +530,10 @@ If A: run:
 bun ${PARAX_ROOT}/bin/parax-routing-write.ts --host claude
 ```
 
-The writer appends these rules atomically and skips the write when the heading already exists:
+The writer appends the fixed block under a cross-process lock, publishes it atomically, and
+strictly reads the complete file back. A canonical existing block returns `changed: false`.
+A duplicate, noncanonical, linked, unreadable, or malformed instruction file stops without
+changing its bytes. The fixed block is:
 
 ```markdown
 ## Skill routing
@@ -540,7 +550,9 @@ Key routing rules:
 - Search or prune what past sessions recorded → invoke /parax:learn
 ```
 
-If the writer fails, retry the same command once. If it still fails, report the error and do not say routing was enabled. After success, report the global instruction file path from the command's JSON output.
+The command must exit zero with one closed JSON object before its result is used. On any failure,
+report the error and do not say routing was enabled. After success, report the global instruction
+file path from the command's JSON output.
 
 If B: run `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined true` and say they can re-enable with `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined false`.
 
@@ -818,7 +830,7 @@ ledger record so the plan file's review report can show that a codex review ran
 
 ```bash
 SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
-echo '{"type":"codex-review","ts":"<ISO-8601>","status":"<clean|issues_found>","gate":"<pass|fail>","findings":N,"findings_fixed":N,"commit":"'"$(git rev-parse --short HEAD)"'"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"codex-review","status":"<clean|issues_found>","gate":"<pass|fail|advisory>","findings":N,"findings_fixed":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Substitute: status = "clean" if GATE PASS, "issues_found" if FAIL; findings = count of
@@ -995,8 +1007,28 @@ Interpret its output once:
   interactive session use AskUserQuestion. In a spawned or headless session, report BLOCKED
   with the candidates so the parent or user can choose.
 
-Read the selected plan in full and confirm that its stated goal matches the current request or
-work. A filename, branch hint, timestamp, or mtime is not proof of relevance. On a mismatch,
+Read and validate the exact selected path through one production parser call before using any
+semantic content:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts snapshot-durable "<selected-plan>"
+```
+
+Replace `<selected-plan>` with the exact active, located, or user-selected path. A non-zero exit
+means the persisted Plan is outside the canonical directory or violates its fixed nodes, owned-node
+body grammar, or byte contract. STOP and report the parser error; never infer missing content or let
+malformed nodes influence this workflow.
+
+Exit 0 returns one canonical JSON object with fields in this order: `planPath`, `sha256`, `body`,
+`planBase`, `failureModes`, `implementationTasks`, `decisionAuditTrail`, `caseReport`,
+`designEvidence`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
+`PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its `body` and typed
+fields for this run. A nullable field is absent, not malformed. A workflow that will write the Plan
+also retains `PLAN_SHA256` from `sha256` as its write baseline; read-only workflows do not poll or
+recheck it. Do not reopen the durable file or call a second node parser.
+
+Confirm that the parsed Plan's stated goal matches the current request or work. A filename, branch hint,
+timestamp, or mtime is not proof of relevance. On a mismatch,
 do not switch silently: ask for the intended exact plan in an interactive session, or report
 BLOCKED in a spawned or headless session.
 
@@ -1005,8 +1037,12 @@ BLOCKED in a spawned or headless session.
 
 ```bash
 SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
-bun ${PARAX_ROOT}/bin/parax-review-log.ts read
+bun ${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
 ```
+
+A validated empty array means the optional ledger family is absent. A non-zero read means an
+existing ledger is malformed, ambiguous, or unreadable: STOP and report the concrete error. Never
+build the Plan report from partial rows or reinterpret the failure as no prior reviews.
 
 ## Plan File Review Report
 
@@ -1106,22 +1142,34 @@ back and confirm:
 - its final non-whitespace line is the unresolved-decisions status required above;
 - it contains no live `## ` heading.
 
-Then publish through the shared plan-artifact writer:
+Then read one current strict snapshot, prepare a complete revision bound to its digest, update only the
+staged Plan, and publish that full revision:
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts report-replace "$PLAN_FILE" "$REPORT_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts snapshot-durable "$PLAN_FILE" || exit $?
+: "${REPORT_PLAN_SHA256:?set REPORT_PLAN_SHA256 from the snapshot sha256 field}"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$REPORT_PLAN_SHA256" || exit $?
+: "${PLAN_TEMP:?set PLAN_TEMP from revision-prepare}"
+: "${PLAN_BASE:?set PLAN_BASE from revision-prepare}"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts report-replace-staged "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check-durable "$PLAN_FILE" || exit $?
 rm -f -- "$REPORT_TEMP"
 printf 'REVIEW_REPORT_PUBLISHED=%s\n' "$PLAN_FILE"
 ```
 
-`report-replace` reads and validates the selected plan, builds the complete next content, then
-replaces that one file once. It preserves an optional terminal `## PARAX CASE REPORT` and places the review report immediately
-before it; without CASE, the report remains terminal. Never delete, append, or reorder these
-sections with the Edit or Write tool. If publication fails, leave the selected plan unchanged and
-report the error.
+Retain the successful `snapshot-durable` object as `REPORT_PLAN_SNAPSHOT` and set
+`REPORT_PLAN_SHA256` only from its exact `sha256` field. `report-replace-staged` validates the complete
+snapshot and builds the next staged content. `plan-replace` rejects a concurrent durable change and
+atomically replaces that one file once. The report update preserves an optional terminal
+`## PARAX CASE REPORT` and places the review report immediately before it; without CASE, the report
+remains terminal. Never delete, append, or reorder these sections with the Edit or Write tool. A
+parser, stale-baseline, or publication failure leaves the durable Plan unchanged and preserves
+`REPORT_TEMP`, `PLAN_TEMP`, and `PLAN_BASE` for diagnosis. Never force a stale report onto a newer Plan;
+start again from its current snapshot. An exact successful rerun is a no-op and cleans its staging.
 
 ## EXIT PLAN MODE GATE (BLOCKING)
 
@@ -1143,7 +1191,9 @@ missing work — do NOT call ExitPlanMode:
    bullet of a final `**UNRESOLVED DECISIONS:**` block. A bolded sentinel, trailing report
    prose, or a missing status fails this gate. CASE content after the report does not.
 6. If a plan file is in context for this skill invocation, confirm `parax-review-log.ts write`
-   was called and `parax-review-log.ts read` ran at least once. If no plan was selected (for
+   succeeded and `parax-review-log.ts read` succeeded at least once. A malformed, ambiguous, or
+   unreadable ledger blocks exit; it is never equivalent to an empty history. A successfully validated
+   empty array is the optional no-review state and does not fail this integrity check. If no plan was selected (for
    example, a standalone `/codex consult` against a diff), all six plan-scoped checks
    short-circuit.
 

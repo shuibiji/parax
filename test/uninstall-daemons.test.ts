@@ -102,7 +102,7 @@ async function startControlledProcess(
  */
 function writeBrowserState(path: string, process: ControlledProcess): void {
     mkdirSync(dirname(path), {recursive: true});
-    writeFileSync(path, JSON.stringify({
+    writeFileSync(path, `${JSON.stringify({
         version: 1,
         slug: "browser-project",
         pid: process.pid,
@@ -111,7 +111,7 @@ function writeBrowserState(path: string, process: ControlledProcess): void {
         runtimeVersion: "test",
         commandMarker: "parax-browser-daemon",
         controlToken: TOKEN,
-    }));
+    }, null, 2)}\n`);
 }
 
 /**

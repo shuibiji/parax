@@ -2,6 +2,8 @@
  * @fileoverview 读取并改写同一份计划产物里的生成段落
  */
 
+// 规范计划文件名及其时间戳
+export const PLAN_FILE_PATTERN = /^.+-plan-(\d{8}-\d{6})\.md$/;
 // 计划评审报告的固定二级标题
 export const REVIEW_REPORT_HEADING = "## PARAX REVIEW REPORT";
 // 计划 CASE 报告的固定二级标题
@@ -14,6 +16,50 @@ export const PROPOSED_DESIGN_HEADING = "## Proposed DESIGN.md";
 export const APPROVED_DESIGN_DIRECTION_HEADING = "## Approved Design Direction";
 // 设计评审运行标记的固定名称
 export const DESIGN_REVIEW_RUN_MARKER = "parax-design-review-run";
+// 失败模式的固定二级标题
+export const FAILURE_MODES_HEADING = "## Failure Modes";
+// 实施任务的固定二级标题
+export const IMPLEMENTATION_TASKS_HEADING = "## Implementation Tasks";
+// 决策审计记录的固定二级标题
+export const DECISION_AUDIT_TRAIL_HEADING = "## Decision Audit Trail";
+// 独立评审证据的固定二级标题
+export const INDEPENDENT_REVIEW_EVIDENCE_HEADING = "## Independent Review Evidence";
+// 计划正文语义字段及固定标题
+export const PLAN_BASE_SECTION_FIELDS = [
+    ["problemStatement", "## Problem Statement"],
+    ["motivation", "## Motivation"],
+    ["constraints", "## Constraints"],
+    ["narrowestWedge", "## Narrowest Wedge"],
+    ["nonGoals", "## Non-goals"],
+    ["premises", "## Premises"],
+    ["recommendedApproach", "## Recommended Approach"],
+    ["risksAndDrawbacks", "## Risks & Drawbacks"],
+    ["dependencies", "## Dependencies"],
+    ["openQuestions", "## Open Questions"],
+] as const;
+// 计划门禁类型及固定标题
+export const PLAN_GATE_TYPES = [
+    ["reframe", "## Gate — Reframe"],
+    ["riskAccepted", "## Gate — Risk Accepted"],
+    ["unverified", "## Unverified — Gate Not Run"],
+] as const;
+// 计划正文固定章节的规范顺序
+const PLAN_BODY_HEADINGS = [
+    ...PLAN_BASE_SECTION_FIELDS.map(([, heading]) => heading),
+    INDEPENDENT_REVIEW_EVIDENCE_HEADING,
+    PROPOSED_DESIGN_HEADING,
+    APPROVED_DESIGN_DIRECTION_HEADING,
+    APPROVED_MOCKUPS_HEADING,
+    FAILURE_MODES_HEADING,
+    IMPLEMENTATION_TASKS_HEADING,
+    DECISION_AUDIT_TRAIL_HEADING,
+] as const;
+// 计划门禁结果的固定章节
+const PLAN_GATE_HEADINGS = PLAN_GATE_TYPES.map(([, heading]) => heading);
+// 条件生成且不得重复的计划章节
+const PLAN_SINGLETON_HEADINGS = [
+    INDEPENDENT_REVIEW_EVIDENCE_HEADING,
+] as const;
 
 // 计划中记录的一行已批准设计稿
 export interface ApprovedMockup {
@@ -28,6 +74,70 @@ export interface ApprovedMockup {
 export interface DesignEvidence {
     designReviewRunId: string | null;
     approvedMockups: ApprovedMockup[];
+}
+
+// 失败模式节点中的一行
+export interface FailureMode {
+    codePath: string;
+    failure: string;
+    rescued: "yes" | "no" | "partial";
+    rescueAction: string;
+    userSees: string;
+    test: string;
+}
+
+// 实施任务节点中的一条任务
+export interface ImplementationTask {
+    id: string;
+    checked: boolean;
+    priority: "P1" | "P2" | "P3";
+    component: string;
+    title: string;
+    surfacedBy: string;
+    files: string[];
+    verify: string;
+}
+
+// 由模型提供且由写入器补充编号的实施任务
+export type ImplementationTaskDraft = Omit<ImplementationTask, "id">;
+
+// 由模型提供且由写入器补充序号的决策审计记录
+export type DecisionAuditDraft = Omit<DecisionAuditRow, "index">;
+
+// 实施任务节点的解析结果
+export interface ImplementationTasks {
+    tasks: ImplementationTask[];
+    placeholder: string | null;
+}
+
+// 决策审计节点中的一行
+export interface DecisionAuditRow {
+    index: number;
+    phase: string;
+    decision: string;
+    classification: string;
+    principle: string;
+    rationale: string;
+}
+
+// 计划正文语义字段
+export type PlanBaseSectionField = (typeof PLAN_BASE_SECTION_FIELDS)[number][0];
+// 计划门禁类型
+export type PlanGateType = (typeof PLAN_GATE_TYPES)[number][0];
+
+// 计划门禁语义数据
+export interface PlanGateDraft {
+    type: PlanGateType;
+    body: string;
+}
+
+// 由模型提供且由写入器渲染的计划基础正文
+export interface PlanBaseDraft {
+    continues: string | null;
+    restorePoint: string | null;
+    gate: PlanGateDraft | null;
+    sections: Record<PlanBaseSectionField, string | null>;
+    independentReviewEvidence: string | null;
 }
 
 // Markdown 二级标题在原文中的位置范围
@@ -128,6 +238,510 @@ function sectionBody(text: string, heading: string): string | null {
     }
     const body = text.slice(section.bodyStart, section.end).trim();
     return body === "" ? "" : `${body}\n`;
+}
+
+/**
+ * 读取计划标题前缀中的固定元数据
+ * @param text 完整计划正文
+ * @param sections 已定位的二级节点
+ * @returns 关联计划和恢复点
+ */
+function planPrefixMetadata(
+    text: string,
+    sections: readonly MarkdownSection[],
+): {continues: string | null; restorePoint: string | null} {
+    const prefix = text.slice(0, sections[0]?.start ?? text.length).trimEnd();
+    const blocks = prefix.split("\n\n");
+    if (blocks.shift() !== "# Plan") {
+        throw new Error("Plan artifact must start with the fixed # Plan heading");
+    }
+    let continues: string | null = null;
+    let restorePoint: string | null = null;
+    for (const block of blocks) {
+        const lineage = /^> Continues: ([^/\\\r\n]+)$/.exec(block);
+        if (lineage !== null && continues === null && restorePoint === null) {
+            if (!PLAN_FILE_PATTERN.test(lineage[1]!)) {
+                throw new Error("Plan Continues metadata must name one canonical Plan filename");
+            }
+            continues = lineage[1]!;
+            continue;
+        }
+        const restore = /^<!-- \/autoplan restore point: ([^\r\n]+) -->$/.exec(block);
+        if (restore !== null && restorePoint === null) {
+            restorePoint = restore[1]!;
+            continue;
+        }
+        throw new Error("Plan artifact contains invalid or reordered title metadata");
+    }
+    return {continues, restorePoint};
+}
+
+/**
+ * 读取 TypeScript 所有的计划基础正文
+ * @param text 完整计划正文
+ * @returns 关联元数据、门禁和十个可选正文节点
+ */
+export function extractPlanBase(text: string): PlanBaseDraft {
+    const sections = secondLevelSections(text);
+    const metadata = planPrefixMetadata(text, sections);
+    const gates = PLAN_GATE_TYPES.flatMap(([type, heading]) => {
+        const body = sectionBody(text, heading);
+        return body === null ? [] : [{type, body: body.trimEnd()}];
+    });
+    if (gates.length > 1) {
+        throw new Error("Plan artifact may contain only one gate outcome");
+    }
+    const baseSections = Object.fromEntries(PLAN_BASE_SECTION_FIELDS.map(([field, heading]) => {
+        const body = sectionBody(text, heading);
+        return [field, body === null ? null : body.trimEnd()];
+    })) as Record<PlanBaseSectionField, string | null>;
+    const independent = sectionBody(text, INDEPENDENT_REVIEW_EVIDENCE_HEADING);
+    return {
+        ...metadata,
+        gate: gates[0] ?? null,
+        sections: baseSections,
+        independentReviewEvidence: independent === null ? null : independent.trimEnd(),
+    };
+}
+
+/**
+ * 校验模型提供的节点正文不会接管固定二级结构
+ * @param value 节点语义正文
+ * @param label 字段名称
+ * @returns 去除两端空白的正文
+ */
+function semanticSectionBody(value: string, label: string): string {
+    const body = value.trim();
+    if (body === "" || body.includes("\0") || body.includes("\r")) {
+        throw new Error(`${label} must be non-empty LF-only Markdown`);
+    }
+    if (secondLevelSections(`${body}\n`).length > 0 || /^#(?:[ \t]|$)/m.test(body)) {
+        throw new Error(`${label} cannot contain a first- or second-level heading`);
+    }
+    return body;
+}
+
+/**
+ * 用结构化语义数据替换计划基础正文并保留机器尾部
+ * @param text 完整计划正文
+ * @param draft 关联元数据、门禁和十个可选正文节点
+ * @returns 固定标题和固定顺序的完整计划正文
+ */
+export function replacePlanBase(text: string, draft: PlanBaseDraft): string {
+    const blocks = ["# Plan"];
+    if (draft.continues !== null) {
+        if (!PLAN_FILE_PATTERN.test(draft.continues) || /[/\\]/.test(draft.continues)) {
+            throw new Error("Plan continues must be one canonical Plan filename");
+        }
+        blocks.push(`> Continues: ${draft.continues}`);
+    }
+    if (draft.restorePoint !== null) {
+        const restorePoint = draft.restorePoint.trim();
+        if (restorePoint === "" || /[\r\n]|-->/.test(restorePoint)) {
+            throw new Error("Plan restorePoint must be one non-empty line");
+        }
+        blocks.push(`<!-- /autoplan restore point: ${restorePoint} -->`);
+    }
+    if (draft.gate !== null) {
+        const gate = PLAN_GATE_TYPES.find(([type]) => type === draft.gate!.type);
+        if (gate === undefined) {
+            throw new Error("Plan gate has invalid type");
+        }
+        blocks.push(`${gate[1]}\n\n${semanticSectionBody(draft.gate.body, "Plan gate body")}`);
+    }
+    for (const [field, heading] of PLAN_BASE_SECTION_FIELDS) {
+        const body = draft.sections[field];
+        if (body !== null) {
+            blocks.push(`${heading}\n\n${semanticSectionBody(body, `Plan ${field}`)}`);
+        }
+    }
+    if (draft.independentReviewEvidence !== null) {
+        blocks.push(
+            `${INDEPENDENT_REVIEW_EVIDENCE_HEADING}\n\n${semanticSectionBody(
+                draft.independentReviewEvidence,
+                "Plan independentReviewEvidence",
+            )}`,
+        );
+    }
+
+    const sections = secondLevelSections(text);
+    const tailHeadings = new Set([
+        PROPOSED_DESIGN_HEADING,
+        APPROVED_DESIGN_DIRECTION_HEADING,
+        APPROVED_MOCKUPS_HEADING,
+        FAILURE_MODES_HEADING,
+        IMPLEMENTATION_TASKS_HEADING,
+        DECISION_AUDIT_TRAIL_HEADING,
+        REVIEW_REPORT_HEADING,
+        CASE_REPORT_HEADING,
+    ]);
+    const tailStart = sections.find((section) => tailHeadings.has(section.heading));
+    if (tailStart !== undefined) {
+        blocks.push(text.slice(tailStart.start).trim());
+    }
+    return `${blocks.join("\n\n")}\n`;
+}
+
+/**
+ * 替换 Autoplan 恢复点并保留所有计划语义节点
+ * @param text 完整计划正文
+ * @param restorePoint 恢复点产物路径
+ * @returns 规范位置含恢复点的完整计划正文
+ */
+export function replacePlanRestorePoint(text: string, restorePoint: string): string {
+    return replacePlanBase(text, {
+        ...extractPlanBase(text),
+        restorePoint,
+    });
+}
+
+/**
+ * 解析固定列数的 Markdown 表格行
+ * @param line 表格行
+ * @param columns 固定列数
+ * @param label 错误中的节点名称
+ * @returns 去除两端空白的单元格
+ */
+function tableCells(line: string, columns: number, label: string): string[] {
+    if (!line.startsWith("|") || !line.endsWith("|")) {
+        throw new Error(`${label} contains a non-table row`);
+    }
+    const cells = line.slice(1, -1).split("|").map((cell) => cell.trim());
+    if (cells.length !== columns || cells.some((cell) => cell === "")) {
+        throw new Error(`${label} rows must contain ${columns} non-empty columns`);
+    }
+    return cells;
+}
+
+/**
+ * 解析失败模式节点的固定六列表格
+ * @param text 完整计划正文
+ * @returns 失败模式记录，不存在节点时返回空值
+ */
+export function extractFailureModes(text: string): FailureMode[] | null {
+    const body = sectionBody(text, FAILURE_MODES_HEADING);
+    if (body === null) {
+        return null;
+    }
+    const lines = body.trim().split("\n");
+    if (
+        lines.length < 3
+        || lines[0] !== "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |"
+        || lines[1] !== "|-----------|-------------------|----------|---------------|-----------|-------|"
+    ) {
+        throw new Error("Failure Modes must start with the fixed six-column table");
+    }
+    return lines.slice(2).map((line) => {
+        const cells = tableCells(line, 6, "Failure Modes");
+        if (!/^(yes|no|partial)$/.test(cells[2]!)) {
+            throw new Error("Failure Modes RESCUED? must be yes, no, or partial");
+        }
+        if (line !== `| ${cells.join(" | ")} |`) {
+            throw new Error("Failure Modes rows must use canonical Markdown table spacing");
+        }
+        return {
+            codePath: cells[0]!,
+            failure: cells[1]!,
+            rescued: cells[2] as FailureMode["rescued"],
+            rescueAction: cells[3]!,
+            userSees: cells[4]!,
+            test: cells[5]!,
+        };
+    });
+}
+
+/**
+ * 解析实施任务节点的固定任务语法
+ * @param text 完整计划正文
+ * @returns 实施任务和可选空任务说明，不存在节点时返回空值
+ */
+export function extractImplementationTasks(text: string): ImplementationTasks | null {
+    const body = sectionBody(text, IMPLEMENTATION_TASKS_HEADING);
+    if (body === null) {
+        return null;
+    }
+    const content = body.trim();
+    if (/^_[^\r\n]+_$/.test(content)) {
+        return {tasks: [], placeholder: content.slice(1, -1)};
+    }
+    const lines = content.split("\n");
+    const taskStart = lines.findIndex((line) => line.startsWith("- ["));
+    if (taskStart < 0) {
+        throw new Error(
+            "Implementation Tasks must contain task records or one italic placeholder",
+        );
+    }
+    const prefix = lines.slice(0, taskStart).filter((line) => line !== "");
+    const normalizedPrefix = prefix.join(" ");
+    if (
+        prefix.length > 0
+        && !normalizedPrefix.startsWith("Synthesized from this review's findings.")
+        && !(prefix.length === 1 && prefix[0]!.startsWith("**Scope:** "))
+    ) {
+        throw new Error("Implementation Tasks contains an unknown preamble");
+    }
+    const taskLines = lines.slice(taskStart);
+    if (taskLines.some((line) => line === "") || taskLines.length % 4 !== 0) {
+        throw new Error("Implementation Tasks records must use exactly four lines");
+    }
+    const tasks: ImplementationTask[] = [];
+    for (let offset = 0; offset < taskLines.length; offset += 4) {
+        const heading = /^- \[([ x])\] \*\*(T([1-9]\d*) \((P[123])\))\*\* — ([^—\n]+) — (.+)$/
+            .exec(taskLines[offset]!);
+        const surfaced = /^  - Surfaced by: (.+)$/.exec(taskLines[offset + 1]!);
+        const files = /^  - Files: (.+)$/.exec(taskLines[offset + 2]!);
+        const verify = /^  - Verify: (.+)$/.exec(taskLines[offset + 3]!);
+        if (!heading || !surfaced || !files || !verify) {
+            throw new Error("Implementation Tasks contains a malformed task record");
+        }
+        const id = `T${heading[3]!}`;
+        if (id !== `T${tasks.length + 1}`) {
+            throw new Error("Implementation Tasks IDs must be unique and sequential from T1");
+        }
+        const fileList = files[1]!.split(",").map((file) => file.trim());
+        if (fileList.some((file) => file === "")) {
+            throw new Error("Implementation Tasks Files must contain non-empty paths");
+        }
+        const checked = heading[1] === "x";
+        const priority = heading[4] as ImplementationTask["priority"];
+        const component = heading[5]!.trim();
+        const title = heading[6]!.trim();
+        const surfacedBy = surfaced[1]!.trim();
+        const verifyText = verify[1]!.trim();
+        if (
+            taskLines[offset] !== `- [${checked ? "x" : " "}] **${id} (${priority})** — ${component} — ${title}`
+            || taskLines[offset + 1] !== `  - Surfaced by: ${surfacedBy}`
+            || taskLines[offset + 2] !== `  - Files: ${fileList.join(", ")}`
+            || taskLines[offset + 3] !== `  - Verify: ${verifyText}`
+        ) {
+            throw new Error("Implementation Tasks records must use canonical spacing");
+        }
+        tasks.push({
+            id,
+            checked,
+            priority,
+            component,
+            title,
+            surfacedBy,
+            files: fileList,
+            verify: verifyText,
+        });
+    }
+    return {tasks, placeholder: null};
+}
+
+/**
+ * 解析决策审计节点的固定六列表格
+ * @param text 完整计划正文
+ * @returns 决策审计记录，不存在节点时返回空值
+ */
+export function extractDecisionAuditTrail(text: string): DecisionAuditRow[] | null {
+    const body = sectionBody(text, DECISION_AUDIT_TRAIL_HEADING);
+    if (body === null) {
+        return null;
+    }
+    const lines = body.trim().split("\n");
+    if (
+        lines.length < 3
+        || lines[0] !== "| # | Phase | Decision | Classification | Principle | Rationale |"
+        || lines[1] !== "|---|-------|----------|----------------|-----------|-----------|"
+    ) {
+        throw new Error("Decision Audit Trail must start with the fixed six-column table");
+    }
+    return lines.slice(2).map((line, index) => {
+        const cells = tableCells(line, 6, "Decision Audit Trail");
+        const rowIndex = Number(cells[0]);
+        if (!Number.isInteger(rowIndex) || rowIndex !== index + 1) {
+            throw new Error("Decision Audit Trail indexes must be sequential from 1");
+        }
+        if (line !== `| ${cells.join(" | ")} |`) {
+            throw new Error("Decision Audit Trail rows must use canonical Markdown table spacing");
+        }
+        return {
+            index: rowIndex,
+            phase: cells[1]!,
+            decision: cells[2]!,
+            classification: cells[3]!,
+            principle: cells[4]!,
+            rationale: cells[5]!,
+        };
+    });
+}
+
+/**
+ * 校验 Markdown 表格单元格的语义值
+ * @param value 待校验文本
+ * @param label 字段名称
+ * @returns 去除两端空白后的文本
+ */
+function markdownCell(value: string, label: string): string {
+    const normalized = value.trim();
+    if (normalized === "" || /[|\r\n]/.test(normalized)) {
+        throw new Error(`${label} must be one non-empty Markdown table cell`);
+    }
+    return normalized;
+}
+
+/**
+ * 用结构化记录替换失败模式节点
+ * @param text 完整计划正文
+ * @param rows 失败模式记录
+ * @returns 固定表头和固定位置的计划正文
+ */
+export function replaceFailureModes(
+    text: string,
+    rows: readonly FailureMode[],
+): string {
+    if (rows.length === 0) {
+        throw new Error("Failure Modes requires at least one record");
+    }
+    const body = [
+        "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |",
+        "|-----------|-------------------|----------|---------------|-----------|-------|",
+        ...rows.map((row, index) => {
+            const values = [
+                row.codePath,
+                row.failure,
+                row.rescued,
+                row.rescueAction,
+                row.userSees,
+                row.test,
+            ].map((value, column) => markdownCell(value, `Failure Modes row ${index + 1} column ${column + 1}`));
+            return `| ${values.join(" | ")} |`;
+        }),
+    ].join("\n");
+    const without = removeSections(text, new Set([FAILURE_MODES_HEADING]));
+    return insertSectionBefore(without, FAILURE_MODES_HEADING, body, [
+        IMPLEMENTATION_TASKS_HEADING,
+        DECISION_AUDIT_TRAIL_HEADING,
+        REVIEW_REPORT_HEADING,
+        CASE_REPORT_HEADING,
+    ]);
+}
+
+/**
+ * 用结构化记录替换实施任务节点
+ * @param text 完整计划正文
+ * @param tasks 实施任务记录
+ * @param placeholder 无任务时的说明
+ * @returns 固定任务语法和固定位置的计划正文
+ */
+export function replaceImplementationTasks(
+    text: string,
+    tasks: readonly ImplementationTaskDraft[],
+    placeholder: string | null,
+): string {
+    if ((tasks.length === 0) === (placeholder === null)) {
+        throw new Error("Implementation Tasks requires tasks or one placeholder");
+    }
+    let body: string;
+    if (placeholder !== null) {
+        const normalized = placeholder.trim();
+        if (normalized === "" || /[\r\n_]/.test(normalized)) {
+            throw new Error("Implementation Tasks placeholder must be one non-empty plain line");
+        }
+        body = `_${normalized}_`;
+    } else {
+        body = tasks.map((task, index) => {
+            if (!/^(P1|P2|P3)$/.test(task.priority)) {
+                throw new Error(`Implementation Tasks row ${index + 1} has invalid priority`);
+            }
+            const component = markdownCell(task.component, `Implementation Tasks row ${index + 1} component`);
+            if (component.includes("—")) {
+                throw new Error(`Implementation Tasks row ${index + 1} component cannot contain an em dash`);
+            }
+            const title = markdownCell(task.title, `Implementation Tasks row ${index + 1} title`);
+            const surfacedBy = markdownCell(task.surfacedBy, `Implementation Tasks row ${index + 1} surfacedBy`);
+            const verify = markdownCell(task.verify, `Implementation Tasks row ${index + 1} verify`);
+            if (!Array.isArray(task.files) || task.files.length === 0) {
+                throw new Error(`Implementation Tasks row ${index + 1} requires files`);
+            }
+            const files = task.files.map((file) => {
+                const normalized = markdownCell(
+                    file,
+                    `Implementation Tasks row ${index + 1} file`,
+                );
+                if (normalized.includes(",")) {
+                    throw new Error(`Implementation Tasks row ${index + 1} file cannot contain a comma`);
+                }
+                return normalized;
+            });
+            return [
+                `- [${task.checked ? "x" : " "}] **T${index + 1} (${task.priority})** — ${component} — ${title}`,
+                `  - Surfaced by: ${surfacedBy}`,
+                `  - Files: ${files.join(", ")}`,
+                `  - Verify: ${verify}`,
+            ].join("\n");
+        }).join("\n");
+    }
+    const without = removeSections(text, new Set([IMPLEMENTATION_TASKS_HEADING]));
+    return insertSectionBefore(without, IMPLEMENTATION_TASKS_HEADING, body, [
+        DECISION_AUDIT_TRAIL_HEADING,
+        REVIEW_REPORT_HEADING,
+        CASE_REPORT_HEADING,
+    ]);
+}
+
+/**
+ * 合并聚合任务并在空结果时保留现有有效节点
+ * @param text 完整计划正文
+ * @param tasks 聚合得到的任务
+ * @param placeholder 无任务时的说明
+ * @returns 合并后的计划正文
+ */
+export function mergeImplementationTasks(
+    text: string,
+    tasks: readonly ImplementationTaskDraft[],
+    placeholder: string | null,
+): string {
+    const rendered = replaceImplementationTasks(text, tasks, placeholder);
+    if (tasks.length === 0 && extractImplementationTasks(text) !== null) {
+        return text;
+    }
+    return rendered;
+}
+
+/**
+ * 追加一条结构化决策审计记录
+ * @param text 完整计划正文
+ * @param draft 不含序号的决策记录
+ * @returns 固定表头和连续序号的计划正文
+ */
+export function appendDecisionAuditRow(
+    text: string,
+    draft: DecisionAuditDraft,
+): string {
+    const existing = extractDecisionAuditTrail(text) ?? [];
+    const row: DecisionAuditRow = {
+        index: existing.length + 1,
+        phase: markdownCell(draft.phase, "Decision Audit Trail phase"),
+        decision: markdownCell(draft.decision, "Decision Audit Trail decision"),
+        classification: markdownCell(draft.classification, "Decision Audit Trail classification"),
+        principle: markdownCell(draft.principle, "Decision Audit Trail principle"),
+        rationale: markdownCell(draft.rationale, "Decision Audit Trail rationale"),
+    };
+    if (existing.some((entry) => (
+        entry.phase === row.phase
+        && entry.decision === row.decision
+        && entry.classification === row.classification
+        && entry.principle === row.principle
+        && entry.rationale === row.rationale
+    ))) {
+        return text;
+    }
+    const rows = [...existing, row];
+    const body = [
+        "| # | Phase | Decision | Classification | Principle | Rationale |",
+        "|---|-------|----------|----------------|-----------|-----------|",
+        ...rows.map((entry) => (
+            `| ${entry.index} | ${entry.phase} | ${entry.decision} | ${entry.classification} | ${entry.principle} | ${entry.rationale} |`
+        )),
+    ].join("\n");
+    const without = removeSections(text, new Set([DECISION_AUDIT_TRAIL_HEADING]));
+    return insertSectionBefore(without, DECISION_AUDIT_TRAIL_HEADING, body, [
+        REVIEW_REPORT_HEADING,
+        CASE_REPORT_HEADING,
+    ]);
 }
 
 /**
@@ -567,6 +1181,36 @@ export function replaceReviewReport(text: string, body: string): string {
 }
 
 /**
+ * 校验固定章节的唯一性和相对顺序
+ * @param sections 计划中的全部二级章节
+ * @param headings 按规范顺序排列的固定标题
+ * @returns 发现的结构问题
+ */
+function orderedSectionProblems(
+    sections: readonly MarkdownSection[],
+    headings: readonly string[],
+): string[] {
+    const problems: string[] = [];
+    let previous: MarkdownSection | null = null;
+    for (const heading of headings) {
+        const matches = sections.filter((section) => section.heading === heading);
+        if (matches.length > 1) {
+            problems.push(`${heading.slice(3)} appears ${matches.length} times`);
+        }
+        const current = matches[0];
+        if (current === undefined) {
+            continue;
+        }
+        if (previous !== null && current.start < previous.start) {
+            problems.push(`${heading.slice(3)} must follow ${previous.heading.slice(3)}`);
+            continue;
+        }
+        previous = current;
+    }
+    return problems;
+}
+
+/**
  * 检查计划生成段落的顺序、唯一性与内容结构
  *
  * @param text 完整的计划 Markdown
@@ -576,8 +1220,54 @@ export function checkPlanArtifactShape(text: string): string[] {
     if (!text.trim()) {
         return ["Plan artifact cannot be empty"];
     }
+    if (
+        text.includes("\0")
+        || text.includes("\r")
+        || !text.endsWith("\n")
+        || text.endsWith("\n\n")
+    ) {
+        return ["Plan artifact must use LF and exactly one final newline"];
+    }
     const problems: string[] = [];
     const sections = secondLevelSections(text);
+    try {
+        extractPlanBase(text);
+    } catch (error) {
+        problems.push((error as Error).message);
+    }
+    const knownHeadings = new Set<string>([
+        ...PLAN_BODY_HEADINGS,
+        ...PLAN_GATE_HEADINGS,
+        REVIEW_REPORT_HEADING,
+        CASE_REPORT_HEADING,
+    ]);
+    for (const section of sections) {
+        if (!knownHeadings.has(section.heading)) {
+            problems.push(`unknown Plan section: ${section.heading}`);
+        }
+    }
+    problems.push(...orderedSectionProblems(sections, PLAN_BODY_HEADINGS));
+    const problemStatement = sections.find(
+        (section) => section.heading === "## Problem Statement",
+    );
+    for (const heading of PLAN_GATE_HEADINGS) {
+        const matches = sections.filter((section) => section.heading === heading);
+        if (matches.length > 1) {
+            problems.push(`${heading.slice(3)} appears ${matches.length} times`);
+        }
+        if (
+            problemStatement !== undefined
+            && matches.some((section) => section.start > problemStatement.start)
+        ) {
+            problems.push(`${heading.slice(3)} must precede Problem Statement`);
+        }
+    }
+    for (const heading of PLAN_SINGLETON_HEADINGS) {
+        const matches = sections.filter((section) => section.heading === heading);
+        if (matches.length > 1) {
+            problems.push(`${heading.slice(3)} appears ${matches.length} times`);
+        }
+    }
     const mockups = sections.filter(
         (section) => section.heading === APPROVED_MOCKUPS_HEADING,
     );
@@ -594,13 +1284,29 @@ export function checkPlanArtifactShape(text: string): string[] {
         (section) => section.heading === CASE_REPORT_HEADING,
     );
     const markers = designRunMarkers(text);
-    if (proposedDesigns.length > 1) {
-        problems.push(`Proposed DESIGN.md appears ${proposedDesigns.length} times`);
+    const failureModes = sections.filter(
+        (section) => section.heading === FAILURE_MODES_HEADING,
+    );
+    const implementationTasks = sections.filter(
+        (section) => section.heading === IMPLEMENTATION_TASKS_HEADING,
+    );
+    const decisionAuditTrails = sections.filter(
+        (section) => section.heading === DECISION_AUDIT_TRAIL_HEADING,
+    );
+    const tasks = implementationTasks[0];
+    for (const [matches, parse] of [
+        [failureModes, extractFailureModes],
+        [implementationTasks, extractImplementationTasks],
+        [decisionAuditTrails, extractDecisionAuditTrail],
+    ] as const) {
+        if (matches.length === 1) {
+            try {
+                parse(text);
+            } catch (error) {
+                problems.push((error as Error).message);
+            }
+        }
     }
-    if (approvedDirections.length > 1) {
-        problems.push(`Approved Design Direction appears ${approvedDirections.length} times`);
-    }
-    const tasks = sections.find((section) => section.heading === "## Implementation Tasks");
     if (proposedDesigns.length === 1) {
         if (tasks && proposedDesigns[0]!.start > tasks.start) {
             problems.push("Proposed DESIGN.md must precede Implementation Tasks");
@@ -624,9 +1330,6 @@ export function checkPlanArtifactShape(text: string): string[] {
             problems.push("Approved Design Direction must follow Proposed DESIGN.md");
         }
     }
-    if (mockups.length > 1) {
-        problems.push(`Approved Mockups appears ${mockups.length} times`);
-    }
     if (markers.length > 1 || (mockups.length === 1 && markers.length !== 1)) {
         problems.push(`design review run marker appears ${markers.length} times`);
     }
@@ -640,6 +1343,22 @@ export function checkPlanArtifactShape(text: string): string[] {
         const tasks = sections.find((section) => section.heading === "## Implementation Tasks");
         if (tasks !== undefined && mockups[0]!.start > tasks.start) {
             problems.push("Approved Mockups must precede Implementation Tasks");
+        }
+        if (markers.length === 1) {
+            const mockupSection = mockups[0]!;
+            const tableStart = text.indexOf(
+                "| Screen/Section | Mockup Path | Run ID | Direction | Notes |",
+                mockupSection.bodyStart,
+            );
+            if (
+                markers[0]!.start < mockupSection.bodyStart
+                || markers[0]!.start >= mockupSection.end
+                || (tableStart >= 0 && markers[0]!.start > tableStart)
+            ) {
+                problems.push(
+                    "design review run marker must be inside Approved Mockups before its table",
+                );
+            }
         }
         try {
             extractDesignEvidence(text);
@@ -675,5 +1394,5 @@ export function checkPlanArtifactShape(text: string): string[] {
             }
         }
     }
-    return problems;
+    return [...new Set(problems)];
 }

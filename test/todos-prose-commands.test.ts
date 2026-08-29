@@ -39,7 +39,7 @@ function fixture(): {root: string; repo: string; input: string; home: string; st
  * @returns 完整命令行
  */
 function command(text: string, action: "add" | "complete"): string {
-    const suffix = `parax-todos.ts ${action} < "$TODO_INPUT"`;
+    const suffix = `parax-todos.ts ${action} "$TODO_INPUT"`;
     const matches = text.split("\n").map((line) => line.trim()).filter((line) => line.includes(suffix));
     expect(matches, `expected one generated ${action} command`).toHaveLength(1);
     return matches[0]!;
@@ -95,7 +95,7 @@ describe("generated TODOS prose commands", () => {
             const text = readFileSync(product, "utf8");
             const generated = command(text, "add");
             const fx = fixture();
-            writeFileSync(fx.input, JSON.stringify({
+            writeFileSync(fx.input, `${JSON.stringify({
                 component: "Plan",
                 title: "Record an approved deferred decision",
                 what: "Preserve the decision outside the selected plan scope.",
@@ -104,7 +104,7 @@ describe("generated TODOS prose commands", () => {
                 effort: "S",
                 priority: "P2",
                 sourceKey: `plan:${product.includes(".agents") ? "codex" : "claude"}:D1`,
-            }));
+            }, null, 2)}\n`);
             const first = runGenerated(fx, generated);
             expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0);
             const target = todosTarget(fx);

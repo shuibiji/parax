@@ -12,8 +12,8 @@ export function genPlanSections(): string {
     return `### Plan Sections
 
 plan.md is the living design doc: /plan writes the initial version,
-and downstream reviews — plan-review, plan-eng-review, autoplan — edit its body directly
-when they find problems, rather than routing back to /plan. There is no supersede
+and downstream reviews — plan-review, plan-eng-review, autoplan — stage a complete revision
+when they find problems, then publish it through the shared TypeScript writer. There is no supersede
 mechanism and no frontmatter. A standalone plan-review / plan-eng-review / codex run validates and
 replaces one \`## PARAX REVIEW REPORT\` section through the shared plan-artifact writer. It is
 terminal without CASE and immediately precedes terminal CASE when one exists.
@@ -69,16 +69,25 @@ behavior standards. The plan remains the primary requirement.
   staged revision through \`parax-plan-artifact.ts plan-replace\`; do not rename or duplicate it.
   The filename convention is \`{USER}-{ORIGIN_BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md\`;
   the branch segment records provenance and does not own the project plan.
-- Write the draft to the staged \`.md.partial\` path beside the final plan, NOT to the final
-  \`.md\` path or a bare \`plan.md\` in the cwd. Then Read the staged file back and confirm it
-  is readable and communicates an identifiable requirement and a chosen direction — as
-  CONCEPTS found anywhere in the body, NOT a checklist of the 10 headings. Include the
-  template sections that apply; a section with genuinely nothing to say may be marked
-  "none" or omitted rather than padded. A missing heading is never "structurally broken".
-- Publish with the Step 6.3 \`mv\` only after readback and user approval. Until that rename,
-  plan locators ignore the staged file; after publication, plan.md is the living design doc.
-- Downstream reviews (plan-review, plan-eng-review, autoplan) edit the plan body as
-  needed. A standalone plan-review / plan-eng-review / codex run replaces the
+- Write semantic Plan data only to the temporary JSON path reserved in Step 6.2. New mode starts
+  from all-null optional fields; revise mode starts from the one typed \`PLAN_SNAPSHOT.planBase\` value.
+  The model supplies section bodies and optional gate/evidence content only. The production
+  \`plan-base-replace-staged\` command owns \`# Plan\`, optional lineage, gate headings, all ten base
+  headings, independent-review heading, their order and cardinality. It renders into the exact staged
+  path returned by preparation. New mode uses a reserved \`.md.partial\` beside the final plan; revise
+  mode uses a unique \`plan-revision-<pid>-<uuid>.md\` under the ParaX state \`tmp/\` directory with its
+  matching strict baseline sidecar. Never write fixed Plan Markdown or the durable plan path directly.
+  Read the complete staged file back and confirm it communicates an identifiable requirement and
+  chosen direction as concepts found anywhere in the body, not as a checklist of the ten headings.
+  Include the template sections that apply; a section with genuinely nothing to say stays \`null\` or
+  carries an explicit semantic "none" value rather than padded prose. A missing optional heading is
+  never "structurally broken".
+- After complete readback and user approval, publish through the production TypeScript command:
+  \`new-publish\` creates the reserved new plan, while \`plan-replace\` validates the complete revision,
+  rejects a stale baseline, and atomically replaces the exact existing plan. Never publish with shell
+  redirection, \`mv\`, or another filesystem command.
+- Downstream reviews (plan-review, plan-eng-review, autoplan) stage complete Plan revisions as
+  needed and publish only through the shared writer. A standalone plan-review / plan-eng-review / codex run replaces the
   \`## PARAX REVIEW REPORT\`; it is terminal when CASE is absent and immediately precedes
   \`## PARAX CASE REPORT\` when CASE exists. Autoplan logs reviews to the ledger instead;
   the next standalone review rebuilds the report from that ledger. plan-eng-review also

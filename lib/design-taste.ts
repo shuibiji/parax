@@ -80,6 +80,8 @@ export interface DesignTasteConflict {
 
 // 一周对应的毫秒数
 const WEEK_MS = 7 * 24 * 60 * 60 * 1_000;
+// 设计运行标识允许的格式
+const DESIGN_RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /**
  * 将项目标识规范化为安全的路径片段
@@ -161,10 +163,16 @@ function validAggregate(value: unknown): value is DesignTasteAggregate {
     ) {
         return false;
     }
-    return typeof value.value === "string" && value.value.trim() === value.value && value.value.length > 0
-        && Number.isInteger(value.evidenceCount) && (value.evidenceCount as number) > 0
+    return typeof value.value === "string"
+        && value.value.trim() === value.value
+        && value.value.length > 0
+        && !value.value.includes("\0")
+        && Buffer.byteLength(value.value) <= 1_024
+        && Number.isInteger(value.evidenceCount)
+        && (value.evidenceCount as number) > 0
         && validIsoDate(value.lastSeenAt)
-        && typeof value.lastSourceRunId === "string" && value.lastSourceRunId.length > 0;
+        && typeof value.lastSourceRunId === "string"
+        && DESIGN_RUN_ID.test(value.lastSourceRunId);
 }
 
 /**
@@ -263,10 +271,12 @@ function validHistoryRecord(value: unknown): value is DesignTasteHistoryRecord {
     ])) {
         return false;
     }
-    return typeof value.sourceRunId === "string" && value.sourceRunId.length > 0
+    return typeof value.sourceRunId === "string"
+        && DESIGN_RUN_ID.test(value.sourceRunId)
         && (value.sourceKind === "consultation" || value.sourceKind === "shotgun")
         && validIsoDate(value.sourceApprovedAt)
         && validIsoDate(value.recordedAt)
+        && value.sourceApprovedAt <= value.recordedAt
         && validEvidence(value.evidence);
 }
 
@@ -289,6 +299,7 @@ function parseProfile(value: unknown): DesignTasteProfile {
         || !isRecord(value.dimensions)
         || !exactKeys(value.dimensions, DESIGN_TASTE_DIMENSIONS)
         || !Array.isArray(value.history)
+        || value.history.length === 0
         || value.history.length > DESIGN_TASTE_HISTORY_LIMIT
         || !value.history.every(validHistoryRecord)
     ) {
@@ -296,11 +307,19 @@ function parseProfile(value: unknown): DesignTasteProfile {
     }
     const history = value.history as DesignTasteHistoryRecord[];
     const sourceRunIds = new Set<string>();
+    let previousRecordedAt = "";
     for (const record of history) {
-        if (sourceRunIds.has(record.sourceRunId)) {
+        if (
+            sourceRunIds.has(record.sourceRunId)
+            || (previousRecordedAt !== "" && record.recordedAt < previousRecordedAt)
+        ) {
             throw new Error("invalid design taste profile history");
         }
         sourceRunIds.add(record.sourceRunId);
+        previousRecordedAt = record.recordedAt;
+    }
+    if (value.updatedAt !== history.at(-1)!.recordedAt) {
+        throw new Error("invalid design taste profile timestamp");
     }
     for (const dimension of DESIGN_TASTE_DIMENSIONS) {
         const bucket = value.dimensions[dimension];
@@ -315,13 +334,36 @@ function parseProfile(value: unknown): DesignTasteProfile {
             throw new Error(`invalid design taste profile dimension: ${dimension}`);
         }
         for (const signal of ["approved", "rejected"] as const) {
+            const retained = new Map<string, DesignTasteHistoryRecord[]>();
+            for (const record of history) {
+                for (const item of record.evidence[dimension][signal]) {
+                    const key = item.toLocaleLowerCase("en-US");
+                    retained.set(key, [...(retained.get(key) ?? []), record]);
+                }
+            }
             const seen = new Set<string>();
             for (const aggregate of bucket[signal] as DesignTasteAggregate[]) {
                 const key = aggregate.value.toLocaleLowerCase("en-US");
-                if (seen.has(key)) {
-                    throw new Error(`invalid duplicate design taste aggregate: ${dimension}.${signal}`);
+                const occurrences = retained.get(key) ?? [];
+                const latest = occurrences.at(-1);
+                if (
+                    seen.has(key)
+                    || aggregate.lastSeenAt > value.updatedAt
+                    || aggregate.evidenceCount < occurrences.length
+                    || (
+                        latest !== undefined
+                        && (
+                            aggregate.lastSourceRunId !== latest.sourceRunId
+                            || aggregate.lastSeenAt !== latest.recordedAt
+                        )
+                    )
+                ) {
+                    throw new Error(`invalid design taste aggregate: ${dimension}.${signal}`);
                 }
                 seen.add(key);
+            }
+            if ([...retained.keys()].some((key) => !seen.has(key))) {
+                throw new Error(`missing design taste aggregate: ${dimension}.${signal}`);
             }
         }
     }
@@ -500,9 +542,9 @@ export function recordApprovedDesignTaste(options: {
     conflicts: DesignTasteConflict[];
 } {
     const normalizedEvidence = normalizeDesignTasteEvidence(options.evidence);
-    const now = options.now ?? new Date();
-    assertNow(now);
-    const recordedAt = now.toISOString();
+    if (options.now !== undefined) {
+        assertNow(options.now);
+    }
     const session = readDesignSession(options.runDir);
     if (session.status !== "approved") {
         throw new Error("design taste requires an approved design run");
@@ -521,6 +563,9 @@ export function recordApprovedDesignTaste(options: {
 
     const target = designTasteProfilePath(options.stateRoot, options.slug);
     return withFileLock(target, "parax-design-taste", () => {
+        const now = options.now ?? new Date();
+        assertNow(now);
+        const recordedAt = now.toISOString();
         const existing = readStoredProfile(target);
         const previous = existing?.history.find((record) => record.sourceRunId === session.runId);
         if (previous) {
@@ -528,6 +573,12 @@ export function recordApprovedDesignTaste(options: {
                 throw new Error("same source run has different design taste evidence");
             }
             return {profile: existing!, changed: false, conflicts: []};
+        }
+        if (recordedAt < approval.approvedAt) {
+            throw new Error("design taste timestamp cannot predate approval");
+        }
+        if (existing !== null && recordedAt < existing.updatedAt) {
+            throw new Error("design taste timestamp cannot move backward");
         }
         const profile: DesignTasteProfile = existing ?? {
             version: DESIGN_TASTE_VERSION,

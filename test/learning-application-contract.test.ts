@@ -7,6 +7,8 @@ import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {genPriorLearnings} from "../scripts/resolvers/gen-prior-learnings.ts";
+import {genCompletionAudit} from "../scripts/resolvers/gen-review-completion-audit.ts";
+import {genReviewParallelChecklists} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -44,5 +46,33 @@ describe("prior learning application contract", () => {
                 );
             }
         }
+    });
+
+    test("shared consumers do not rerun an unguarded learning search", () => {
+        for (const relative of consumers().filter((file) => file !== "skills/learn/SKILL.md.tmpl")) {
+            const template = readFileSync(join(ROOT, relative), "utf8");
+            expect(template, relative).not.toContain("parax-learning.ts search");
+        }
+    });
+
+    test("business-specific learning commands stop on parser or writer failure", () => {
+        const shipAdversarial = readFileSync(
+            join(ROOT, "skills", "ship", "sections", "adversarial.md.tmpl"),
+            "utf8",
+        );
+        expect(shipAdversarial).not.toContain("2>/dev/null || true");
+        expect(shipAdversarial).toContain("parax-learning.ts search");
+        expect(shipAdversarial).toContain("|| exit $?");
+        expect(shipAdversarial).toContain("STOP");
+
+        const completionAudit = genCompletionAudit("review");
+        expect(completionAudit).toContain("parax-learning.ts log");
+        expect(completionAudit).toContain("|| exit $?");
+        expect(completionAudit).toContain("no learning record was written");
+
+        const checklistProse = genReviewParallelChecklists("review", "claude");
+        expect(checklistProse).toContain("parax-learning.ts search");
+        expect(checklistProse).toContain("STOP");
+        expect(checklistProse).toContain("must not influence checklist selection");
     });
 });

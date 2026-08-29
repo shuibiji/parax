@@ -52,6 +52,9 @@ function contractProblems(html: string, implement: string, review: string): stri
         "parax-design-html.ts inline",
         "375,768,1024,1440",
         "parax-design.ts finalized write",
+        "parax-design.ts finalized dependencies",
+        "Every finalized command",
+        "valid UTF-8",
         "result.lines.length",
     ]) {
         if (!html.includes(marker)) {
@@ -112,7 +115,7 @@ describe("Design HTML artifact consumption", () => {
 
     test("the guard fails when evolve stops reading exact metadata", () => {
         const html = product("design-html");
-        const mutated = html.replace(
+        const mutated = html.replaceAll(
             "parax-design.ts finalized read",
             "parax-design.ts finalized inspect",
         );

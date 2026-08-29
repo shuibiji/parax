@@ -80,6 +80,40 @@ describe("resolver registry matches template consumers", () => {
         expect(consumers.size).toBeGreaterThan(0);
     });
 
+    test("PLAN_SELECTION_POLICY reaches every intended Skill with the strict parser gate", () => {
+        const expected = [
+            "autoplan",
+            "codex",
+            "implement",
+            "plan-case",
+            "plan-design-review",
+            "plan-eng-review",
+            "plan-review",
+            "qa",
+            "qa-only",
+            "review",
+            "ship",
+        ];
+        const consumers = [...new Set(
+            (matrix.get("PLAN_SELECTION_POLICY") ?? []).map((use) => use.skill),
+        )].sort();
+        expect(consumers).toEqual(expected);
+        for (const skill of expected) {
+            const product = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
+            const parsedRead = product.indexOf(
+                "parax-plan-artifact.ts snapshot-durable \"<selected-plan>\"",
+            );
+            expect(parsedRead, `${skill} omits the strict Plan snapshot`).toBeGreaterThanOrEqual(0);
+            const normalized = product.replace(/\s+/g, " ");
+            expect(normalized).toContain("Retain that complete object as `PLAN_SNAPSHOT`");
+            expect(normalized).toContain("set `PLAN_FILE` from its exact `planPath`");
+            expect(normalized).toContain("read-only workflows do not poll or recheck it");
+            expect(normalized).toContain(
+                "Do not reopen the durable file or call a second node parser",
+            );
+        }
+    });
+
     test("parameterized tokens supply arguments and other resolvers reject them", () => {
         const requiringArg = new Set([
             "AUTOPLAN_VOICE_RULES",
@@ -87,6 +121,7 @@ describe("resolver registry matches template consumers", () => {
             "DESIGN_SYSTEM_POLICY",
             "PLAN_DESIGN_REVIEW",
             "PLAN_SELECTION_POLICY",
+            "PHASE_TASKS_PUBLISH",
             "QA_METHODOLOGY",
             "SECTION",
             "SECTION_INDEX",

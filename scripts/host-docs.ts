@@ -362,13 +362,13 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
         );
         content = replaceRequired(
             content,
-            "Tell the user the result. The plugin-level freeze hook remains registered through\n" +
+            "The plugin-level freeze hook remains registered through\n" +
             "`hooks/hooks.json`; with no state file it allows every path (PASS). To re-freeze,\n" +
             "run `/freeze` again.\n\n" +
             "The enforcement chain: PreToolUse(Write|Edit) → `hosts/claude/hooks/freeze-hook` →\n" +
             "`hosts/claude/hooks/freeze-hook.ts checkFreeze()`. Unfreeze removes the state file; the hook's\n" +
             "existing logic handles \"no state = no restriction\" without any change.",
-            "Tell the user the result. The user-level Codex Hook remains registered through `~/.codex/hooks.json`; " +
+            "The user-level Codex Hook remains registered through `~/.codex/hooks.json`; " +
             "with no state file it allows every edit. To freeze again, run $parax-freeze.\n\n" +
             "The enforcement chain is `PreToolUse(apply_patch)` → `hosts/codex/hooks/safety-hook` → shared freeze-boundary policy. " +
             "Unfreeze removes the state file, and no state means no restriction.",

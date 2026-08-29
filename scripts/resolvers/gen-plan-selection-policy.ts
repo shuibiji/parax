@@ -45,8 +45,28 @@ Interpret its output once:
   interactive session use AskUserQuestion. In a spawned or headless session, report BLOCKED
   with the candidates so the parent or user can choose.
 
-Read the selected plan in full and confirm that its stated goal matches the current request or
-work. A filename, branch hint, timestamp, or mtime is not proof of relevance. On a mismatch,
+Read and validate the exact selected path through one production parser call before using any
+semantic content:
+
+\`\`\`bash
+bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts snapshot-durable "<selected-plan>"
+\`\`\`
+
+Replace \`<selected-plan>\` with the exact active, located, or user-selected path. A non-zero exit
+means the persisted Plan is outside the canonical directory or violates its fixed nodes, owned-node
+body grammar, or byte contract. STOP and report the parser error; never infer missing content or let
+malformed nodes influence this workflow.
+
+Exit 0 returns one canonical JSON object with fields in this order: \`planPath\`, \`sha256\`, \`body\`,
+\`planBase\`, \`failureModes\`, \`implementationTasks\`, \`decisionAuditTrail\`, \`caseReport\`,
+\`designEvidence\`, \`proposedDesign\`, and \`approvedDesignDirection\`. Retain that complete object as
+\`PLAN_SNAPSHOT\`, set \`PLAN_FILE\` from its exact \`planPath\`, and use only its \`body\` and typed
+fields for this run. A nullable field is absent, not malformed. A workflow that will write the Plan
+also retains \`PLAN_SHA256\` from \`sha256\` as its write baseline; read-only workflows do not poll or
+recheck it. Do not reopen the durable file or call a second node parser.
+
+Confirm that the parsed Plan's stated goal matches the current request or work. A filename, branch hint,
+timestamp, or mtime is not proof of relevance. On a mismatch,
 do not switch silently: ask for the intended exact plan in an interactive session, or report
 BLOCKED in a spawned or headless session.`;
 }

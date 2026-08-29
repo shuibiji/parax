@@ -3,7 +3,7 @@
  */
 
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync, statSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -105,6 +105,79 @@ describe("Claude recovery state", () => {
         const invalid = session({failures: -1});
         expect(() => writeClaudeRecoverySession(invalid, env)).toThrow("Invalid Claude recovery state");
         expect(readClaudeRecoverySession("missing-session", env)).toBeNull();
+    });
+
+    test("rejects nested and cross-file recovery identity drift", () => {
+        const value = session({
+            status: "resuming",
+            worker: {
+                pid: process.pid,
+                token: "worker-token-value-001",
+                startedAt: "2026-08-28T00:00:00.000Z",
+            },
+        });
+        writeClaudeRecoverySession(value, env);
+        const path = recoveryPaths(env, value.sessionId).sessionFile!;
+        const original = readFileSync(path, "utf8");
+        const mutations: Array<{
+            label: string;
+            mutate: (stored: Record<string, unknown>) => void;
+        }> = [
+            {
+                label: "session-id",
+                mutate: (stored) => {
+                    stored.sessionId = "22222222-2222-4222-8222-222222222222";
+                },
+            },
+            {
+                label: "worker-field",
+                mutate: (stored) => {
+                    (stored.worker as Record<string, unknown>).unexpected = true;
+                },
+            },
+            {
+                label: "worker-token",
+                mutate: (stored) => {
+                    (stored.worker as Record<string, unknown>).token = "unsafe token value";
+                },
+            },
+            {
+                label: "worker-time",
+                mutate: (stored) => {
+                    (stored.worker as Record<string, unknown>).startedAt =
+                        "2026-08-29T00:00:00.000Z";
+                },
+            },
+            {
+                label: "active-worker",
+                mutate: (stored) => {
+                    stored.status = "active";
+                },
+            },
+            {
+                label: "resuming-without-worker",
+                mutate: (stored) => {
+                    stored.worker = null;
+                },
+            },
+        ];
+        const accepted: string[] = [];
+        for (const mutation of mutations) {
+            const stored = JSON.parse(original) as Record<string, unknown>;
+            mutation.mutate(stored);
+            writeFileSync(path, `${JSON.stringify(stored, null, 2)}\n`);
+            if (readClaudeRecoverySession(value.sessionId, env) !== null) {
+                accepted.push(mutation.label);
+            }
+        }
+        expect(accepted).toEqual([]);
+        expect(() => writeClaudeRecoverySession({
+            ...value,
+            worker: {
+                ...value.worker!,
+                token: "unsafe token value",
+            },
+        }, env)).toThrow(/state/i);
     });
 
     test("reports active stale and malformed session records separately", () => {

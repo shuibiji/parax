@@ -256,8 +256,12 @@ not a stated commitment.
 - Item source is \`plan\` → log a learning so future sessions know this pattern occurred:
 
 \`\`\`bash
-printf '%s' '{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}' | bun \${PARAX_ROOT}/bin/parax-learning.ts log
+printf '%s' '{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}' | bun \${PARAX_ROOT}/bin/parax-learning.ts log || exit $?
 \`\`\`
+
+The command must exit zero before the discrepancy can be reported as captured. A non-zero
+exit means no learning record was written: STOP and report the exact validation or ledger
+error instead of claiming the completion audit persisted it.
 
 Replace \`<kebab-summary>\` with a short kebab-case description of the gap.
 

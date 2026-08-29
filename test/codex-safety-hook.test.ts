@@ -6,14 +6,43 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
+import {
+    freezeStatePath,
+    writeFreezeBoundary,
+} from "../lib/freeze-policy.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const HOOK = join(ROOT, "hosts", "codex", "hooks", "safety-hook");
 const SAFETY_CLI = join(ROOT, "bin", "parax-codex-safety.ts");
+const SLUG = "fixture";
 
 let sandbox = UNINITIALIZED_DIR;
 let stateRoot = UNINITIALIZED_DIR;
+
+/**
+ * 返回当前项目的 Freeze 状态路径
+ * @returns Freeze 状态文件路径
+ */
+function marker(): string {
+    return freezeStatePath(SLUG, {
+        ...process.env,
+        HOME: join(sandbox, "home"),
+        PARAX_STATE_ROOT: stateRoot,
+    });
+}
+
+/**
+ * 通过生产写入器发布 Freeze 边界
+ * @param boundary 允许编辑的目录
+ */
+function publishBoundary(boundary: string): void {
+    writeFreezeBoundary(SLUG, boundary, sandbox, {
+        ...process.env,
+        HOME: join(sandbox, "home"),
+        PARAX_STATE_ROOT: stateRoot,
+    });
+}
 
 interface HookResult {
     status: number;
@@ -33,6 +62,7 @@ function runHook(input: Record<string, unknown>): HookResult {
             ...process.env,
             HOME: join(sandbox, "home"),
             PARAX_STATE_ROOT: stateRoot,
+            SLUG,
         },
         stdin: Buffer.from(JSON.stringify(input)),
         stdout: "pipe",
@@ -191,7 +221,7 @@ describe("Codex freeze hook", () => {
     test("blocks apply_patch paths outside the configured boundary", () => {
         const boundary = join(sandbox, "src");
         mkdirSync(boundary, {recursive: true});
-        writeFileSync(join(stateRoot, "freeze-dir.txt"), `${boundary}/\n`);
+        publishBoundary(boundary);
 
         expect(output(preTool(
             "session-a",
@@ -210,7 +240,7 @@ describe("Codex freeze hook", () => {
     test("checks every apply_patch target and blocks when any path leaves the boundary", () => {
         const boundary = join(sandbox, "src");
         mkdirSync(boundary, {recursive: true});
-        writeFileSync(join(stateRoot, "freeze-dir.txt"), `${boundary}/\n`);
+        publishBoundary(boundary);
 
         for (const patch of [
             "*** Begin Patch\n*** Add File: src/new.ts\n*** End Patch",
@@ -230,10 +260,37 @@ describe("Codex freeze hook", () => {
         }
     });
 
+    test("rejects noncanonical active freeze state", () => {
+        const boundary = join(sandbox, "src");
+        mkdirSync(boundary, {recursive: true});
+        const freezeState = marker();
+        mkdirSync(join(freezeState, ".."), {recursive: true});
+        const mutations = [
+            `${boundary}/`,
+            `${boundary}\n`,
+            `${boundary}/\n\n`,
+            `${sandbox}/other/../src/\n`,
+        ];
+        const accepted: number[] = [];
+        for (const [index, content] of mutations.entries()) {
+            writeFileSync(freezeState, content);
+            const result = output(preTool(
+                "session-a",
+                "apply_patch",
+                "*** Begin Patch\n*** Update File: src/app.ts\n*** End Patch",
+            ));
+            if (!("decision" in result)) {
+                accepted.push(index);
+            }
+        }
+        expect(accepted).toEqual([]);
+    });
+
     test("fails closed for empty or unparseable active freeze state", () => {
         const boundary = join(sandbox, "src");
         mkdirSync(boundary, {recursive: true});
-        const freezeState = join(stateRoot, "freeze-dir.txt");
+        const freezeState = marker();
+        mkdirSync(join(freezeState, ".."), {recursive: true});
         writeFileSync(freezeState, "\n");
         expect(output(preTool(
             "session-a",

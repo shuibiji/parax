@@ -37,23 +37,13 @@ instance different.
 2. Run `git diff origin/<base>` to get the full diff (scoped to feature changes against
    the freshly-fetched base branch).
 
-3. **Check the selected plan and embedded CASE in pipeline mode.** Reuse Step 8's completion
-   evidence for full-plan obligations; CASE adds a per-scenario check and never replaces that audit.
-   Standalone mode has no plan or CASE and skips this item.
+3. **Check the selected Plan and embedded CASE in pipeline mode.** Reuse the one strict Plan read from
+   selection and Step 8's completion evidence for full-plan obligations; CASE adds a per-scenario check
+   and never replaces that audit. Standalone mode has no Plan or CASE and skips this item.
 
-   ```bash
-   : "${PLAN_PATH:?set PLAN_PATH to the frozen selected plan path}"
-   bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts case-read "$PLAN_PATH" >/dev/null
-   CASE_READ_STATUS=$?
-   case "$CASE_READ_STATUS" in
-     0) bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$PLAN_PATH" || exit $? ;;
-     3) echo "NO_CASE" ;;
-     *) exit "$CASE_READ_STATUS" ;;
-   esac
-   ```
-
-   `INVALID_CASE`, `INVALID_PLAN_ARTIFACT`, or unreadable plan → STOP; rerun `/plan-case` or
-   the affected planning stage. With valid CASE, walk every `### S<n>` against the diff and tests:
+   Use `PLAN_SNAPSHOT.caseReport`. A non-null value has already passed complete Plan, CASE-shape,
+   and visual-target validation in the single selection call. Walk every `### S<n>` against the diff
+   and tests:
    record whether its behavior is implemented and whether a real test asserts its Then outcome.
    Any false result is an ASK finding and follows the same fix-or-explicit-skip gate as other ASK
    findings. No CASE → continue against the full plan evidence from Step 8 and omit `cases` from
@@ -295,7 +285,11 @@ On Claude, the subagent MUST call the `Read` tool on that exact path itself, wit
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
 	  `bun ${PARAX_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5`
-	  If learnings found, read and incorporate them — past pitfalls inform what to check.
+	  The command must exit zero before any returned record is used. On a non-zero exit,
+	  STOP this checklist and output one CRITICAL `review-integrity` finding naming the
+	  learning parser error. Malformed or partial learning rows must not influence checklist selection
+	  or the review result. If valid learnings are found, read and incorporate them — past pitfalls
+	  inform what to check.
 
 
 	  Review state: {baseState}. Diff base: {DIFF_BASE}.
@@ -460,9 +454,11 @@ rather than presenting it as new.
 
 1. Read the machine ledger:
    ```bash
-   bun ${PARAX_ROOT}/bin/parax-review-log.ts read
+   bun ${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
    ```
-   Parse the JSON array output (the records before `---HEAD---`).
+   Parse the JSON array output (the records before `---HEAD---`). A validated empty array means
+   the optional family is absent. Any non-zero read is malformed, ambiguous, or unreadable data:
+   STOP and report it; never treat the failure as "no prior reviews" or use partial rows.
 
    **If no prior reviews exist, or none of them carry a `findings` array: skip this
    step silently.** Print nothing and continue to Fix-First.
@@ -500,11 +496,10 @@ rather than presenting it as new.
    the actual question, and it works on untracked files too (no `git ls-files --others`
    special case needed).
 
-   **A skipped entry has no `file_sha`** (written before this field existed, or the
-   file is unreadable now) → what the user saw is unknowable. Fail OPEN: raise the
-   finding rather than suppress it. Silently suppressing on an unverifiable skip is how
-   a real defect disappears. Do NOT fall back to the record's `commit` — that is the
-   comparison this step exists to replace.
+   Every skipped entry has a strictly parsed `file_sha`. If the file is unreadable now,
+   what the user saw cannot be compared. Fail OPEN: raise the finding rather than suppress it.
+   Silently suppressing on an unverifiable skip is how a real defect disappears. Do NOT fall back
+   to the record's `commit` — that is the comparison this step exists to replace.
 
 4. Compute each of this round's findings' fingerprint with the SAME rule the checklist
    merge step uses — the two ends must agree or suppression silently fails:
@@ -580,7 +575,7 @@ are the same, raise rather than suppress.
    (pipeline mode) or `"none"` (standalone); `via:"ship"` distinguishes this from a
    standalone `/review` run:
 ```bash
-echo '{"type":"review","plan":"<basename|none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"cases":CASES_JSON,"commit":"'"$(git rev-parse --short HEAD)"'","via":"ship"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"review","plan":"<basename|none>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"cases":CASES_JSON,"via":"ship"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 Substitute real values from the summary counts above.
 - `quality_score` = the quality score from the parallel-checklist round (e.g., 7.5).

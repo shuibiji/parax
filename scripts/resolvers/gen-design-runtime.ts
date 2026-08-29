@@ -90,8 +90,12 @@ Create each ${binding} image run through the shared artifact runtime:
 ${createCommand(mode)}
 \`\`\`
 
-The JSON result is the only source for the run directory and normalized run ID. For every imagegen
-result, import the exact returned path and current-host inspection through the same runtime:
+The JSON result is the only source for the run directory and normalized run ID. Every Design Runtime
+command must exit zero before its JSON can drive the next action. A non-zero exit means a formal run
+candidate or present artifact is malformed, conflicting, or unreadable: STOP and report the concrete
+error. Never reinterpret that failure as no run, select partial candidates, or raw-read the durable
+files to continue. For every imagegen result, import the exact returned path and current-host
+inspection through the same runtime:
 
 \`\`\`bash
 DESIGN_RUN_DIR="<run-dir-from-create>" \\
@@ -110,24 +114,51 @@ Inspect each generated image with the current host model and record exactly one 
 \`pass | fail | unchecked\`. A failed image carries concrete problems into regeneration. If this
 host cannot inspect images, use \`unchecked\`; never turn missing inspection into a pass.
 
-Publish the self-contained comparison board through the shared artifact runtime. First render it
-from the imported variants, then pass only that JSON result into the daemon publication command:
+Publish the self-contained comparison board through the shared artifact runtime. First render the
+fixed board files, then publish that same run through a separate strict read:
 
 \`\`\`bash
 DESIGN_RUN_DIR="<run-dir>" DESIGN_TITLE="<comparison-title>" \\
 bun \${PARAX_ROOT}/bin/parax-design.ts board render
-DESIGN_HTML="<html-from-render>" \\
-DESIGN_RUN_ID="<run-id-from-render>" \\
-DESIGN_REVISION="<revision-from-render>" \\
-DESIGN_LABELS="<comma-separated-labels-from-render>" \\
-DESIGN_CAPABILITY_TOKEN="<capability-token-from-render>" \\
+\`\`\`
+
+The render JSON confirms the durable run ID, revision, labels, and capability token. Do not unpack
+those fields into shell variables or pass them back as publication authority. Publish by run directory
+only; the command strictly parses \`design-board.json\`, verifies \`design-board.html\`, and rejects a
+missing, malformed, stale, or incomplete render before contacting the daemon:
+
+\`\`\`bash
+DESIGN_RUN_DIR="<run-dir>" \\
 bun \${PARAX_ROOT}/bin/parax-design.ts board publish
 \`\`\`
 
 The design daemon binds only to \`127.0.0.1\` on a random port. Its browser endpoints collect
 ratings, comments, regenerate/remix requests, and Submit feedback; browser input never executes
 commands. Every publish returns a board URL, capability token, and revision. Feedback from an older
-revision is rejected.
+revision is rejected. Read durable feedback only through the strict runtime outputs:
+
+\`\`\`bash
+DESIGN_RUN_DIR="<run-dir>" bun \${PARAX_ROOT}/bin/parax-design.ts feedback pending
+DESIGN_RUN_DIR="<run-dir>" bun \${PARAX_ROOT}/bin/parax-design.ts feedback submitted
+\`\`\`
+
+Each command returns \`{"feedback":null}\` only when that optional artifact is absent. A present
+malformed artifact stops the command; never read either JSON file directly or treat that failure as no
+feedback.
+
+When the pending feedback action requests regeneration or remixing, use its strictly parsed semantic
+content to generate and import the revised variants. Render the next board revision through
+\`board render\`, then reload the existing browser board from the current durable run:
+
+\`\`\`bash
+DESIGN_RUN_DIR="<run-dir>" \\
+bun \${PARAX_ROOT}/bin/parax-design.ts board reload
+\`\`\`
+
+The reload command finds the active board by the validated run ID, requires the durable revision to be
+exactly the next revision or an identical retry, and verifies both fixed board files before updating the
+same browser URL. Do not call \`board publish\` for a regeneration round or construct the reload URL
+with shell code.
 ${taste}
 After confirming the submitted feedback summary, persist the approved imported variant through the
 shared runtime instead of writing \`approved.json\` by hand:
@@ -135,6 +166,16 @@ shared runtime instead of writing \`approved.json\` by hand:
 \`\`\`bash
 ${approvalCommand(mode)}
 \`\`\`
+
+Re-read the stored approval through the strict command:
+
+\`\`\`bash
+DESIGN_RUN_DIR="<run-dir>" bun \${PARAX_ROOT}/bin/parax-design.ts approval read
+\`\`\`
+
+Use only the strict \`{"approval":...}\` readback for plan publication, design-system updates, and
+later business actions. \`{"approval":null}\` means the optional approval is absent; a present
+malformed approval stops the command. Do not read or write \`approved.json\` directly.
 
 If image generation is unavailable, record \`visual_status:"unavailable"\` and complete every
 applicable text pass. If inspection is unavailable, record \`visual_status:"unchecked"\`. Neither

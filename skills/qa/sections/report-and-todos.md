@@ -19,7 +19,7 @@ After successful finalization and currentness checking, write one discoverable l
 Plan include its basename; without a Plan omit the `plan` field entirely:
 
 ```bash
-echo '{"type":"qa","plan":"<selected-plan-basename-only-when-present>","ts":"<ISO-8601>","status":"<clean|issues|unverified>","owner":"qa","run_id":"<exact-run-id>","qa_result":"<PASS|FAIL|UNVERIFIED>","unverified":N,"current":<true|false>,"commit":"<40-char-commit>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"qa","plan":"<selected-plan-basename-only-when-present>","status":"<clean|issues|unverified>","owner":"qa","run_id":"<exact-run-id>","qa_result":"<PASS|FAIL|UNVERIFIED>","unverified":N,"current":<true|false>}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Substitute every field from executable output. Map PASS to `status:"clean"`, FAIL to `status:"issues"`,

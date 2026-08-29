@@ -61,8 +61,9 @@ install it into the business project. Do not hand-copy the bundle or use a netwo
 ## Step 3 — Finalize the exact run
 
 Show the validated output, four-width evidence, source descriptor, output type, and remaining
-limitations. Obtain final approval, then call only `parax-design.ts finalized write`. Re-read
-`finalized.json` and framework dependencies when present. Report exact paths and run ID.
+limitations. Obtain final approval, then call only `parax-design.ts finalized write`. Re-read the
+committed metadata and dependencies only through `parax-design.ts finalized read` and
+`parax-design.ts finalized dependencies`. Report exact paths and run ID.
 
 An exact rerun with the same run identity resumes the open run or returns its existing finalized artifact.
 A different source or output identity requires a new explicitly identified run; never overwrite or select

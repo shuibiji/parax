@@ -3,13 +3,13 @@ name: upgrade
 description: |
   Upgrades ParaX while preserving its recorded global npm, npx, or Git installation
   mode. Use to update ParaX itself; it does not release or upgrade the current project.
-when_to_use: |
-  Use when the user explicitly wants the installed ParaX runtime updated, such as
-  “upgrade ParaX”. Do not use to update project dependencies or prepare a ParaX release.
 allowed-tools:
   - Bash
   - Read
   - AskUserQuestion
+when_to_use: |
+  Use when the user explicitly wants the installed ParaX runtime updated, such as
+  “upgrade ParaX”. Do not use to update project dependencies or prepare a ParaX release.
 metadata:
   version: "1.0.0"
 ---
@@ -33,14 +33,18 @@ echo "REPO_ROOT: $REPO_ROOT"
 
 mkdir -p ~/.parax/projects/"$SLUG"
 
-HAS_ROUTING="no"
-for ROUTING_FILE in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md" "CLAUDE.md"; do
-  if [ -f "$ROUTING_FILE" ] && grep -q "## Skill routing" "$ROUTING_FILE" 2>/dev/null; then
-    HAS_ROUTING="yes"
-  fi
-done
+ROUTING_STATE=$(bun ${PARAX_ROOT}/bin/parax-routing-write.ts status --host claude --project-root "$REPO_ROOT")
+ROUTING_STATUS=$?
+if [ "$ROUTING_STATUS" -eq 0 ]; then
+  HAS_ROUTING="yes"
+elif [ "$ROUTING_STATUS" -eq 3 ]; then
+  HAS_ROUTING="no"
+else
+  HAS_ROUTING="error"
+fi
 ROUTING_DECLINED=$(bun ${PARAX_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
+echo "ROUTING_STATUS: $ROUTING_STATE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _EXPLAIN_LEVEL=$(bun ${PARAX_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
@@ -388,19 +392,7 @@ Tell user: "Auto-upgrade enabled. Future updates will install automatically." Th
 
 **If "Not now":** Write snooze state with escalating backoff (first snooze = 24h, second = 48h, third+ = 1 week), then continue with the current skill. Do not mention the upgrade again.
 ```bash
-_SNOOZE_FILE="$HOME/.parax/update-snoozed"
-_REMOTE_VER="{new}"
-_CUR_LEVEL=0
-if [ -f "$_SNOOZE_FILE" ]; then
-  _SNOOZED_VER=$(awk '{print $1}' "$_SNOOZE_FILE")
-  if [ "$_SNOOZED_VER" = "$_REMOTE_VER" ]; then
-    _CUR_LEVEL=$(awk '{print $2}' "$_SNOOZE_FILE")
-    case "$_CUR_LEVEL" in *[!0-9]*) _CUR_LEVEL=0 ;; esac
-  fi
-fi
-_NEW_LEVEL=$((_CUR_LEVEL + 1))
-[ "$_NEW_LEVEL" -gt 3 ] && _NEW_LEVEL=3
-echo "$_REMOTE_VER $_NEW_LEVEL $(date +%s)" > "$_SNOOZE_FILE"
+bun ${PARAX_ROOT}/bin/parax-upgrade-check.ts --snooze "{new}" >/dev/null
 ```
 Note: `{new}` is the remote version from the `UPGRADE_AVAILABLE` output — substitute it from the update check result.
 

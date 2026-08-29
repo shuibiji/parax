@@ -357,7 +357,11 @@ ${parallelDispatch}
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
 	  \`bun \${PARAX_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5\`
-	  If learnings found, read and incorporate them — past pitfalls inform what to check.
+	  The command must exit zero before any returned record is used. On a non-zero exit,
+	  STOP this checklist and output one CRITICAL \`review-integrity\` finding naming the
+	  learning parser error. Malformed or partial learning rows must not influence checklist selection
+	  or the review result. If valid learnings are found, read and incorporate them — past pitfalls
+	  inform what to check.
 
 
 	  Review state: {baseState}. Diff base: {DIFF_BASE}.

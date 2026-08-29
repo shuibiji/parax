@@ -3,14 +3,14 @@
  */
 
 import {randomBytes} from "node:crypto";
-import {appendFileSync, existsSync, mkdirSync, renameSync, statSync} from "node:fs";
-import {dirname} from "node:path";
 
 import {parseBrowserRequest, type BrowserRequest} from "./browser-commands.ts";
+import {appendBrowserRuntimeLog} from "./browser-logs.ts";
 import {
     BROWSER_DAEMON_MARKER,
     removeBrowserState,
     writeBrowserState,
+    type BrowserDaemonState,
 } from "./browser-state.ts";
 
 /**
@@ -235,6 +235,7 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
     stop(code?: number): Promise<void>;
 } {
     const controlToken = randomBytes(24).toString("base64url");
+    let publishedState: BrowserDaemonState | null = null;
     let server: ReturnType<typeof Bun.serve>;
     let interval: ReturnType<typeof setInterval>;
     let stopPromise: Promise<void> | null = null;
@@ -248,16 +249,9 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
             return;
         }
         try {
-            mkdirSync(dirname(options.logPath), {recursive: true, mode: 0o700});
-            if (existsSync(options.logPath) && statSync(options.logPath).size > 1_000_000) {
-                renameSync(options.logPath, `${options.logPath}.1`);
-            }
-            appendFileSync(options.logPath, `[${new Date().toISOString()}] ${message}\n`, {
-                encoding: "utf8",
-                mode: 0o600,
-            });
+            appendBrowserRuntimeLog(options.logPath, message);
         } catch {
-            // 日志写入失败不影响守护进程运行
+            // 诊断日志失败不影响守护进程运行
         }
     };
 
@@ -287,7 +281,7 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
             } catch {
                 // 本地服务已经停止时继续清理持久状态
             }
-            removeBrowserState(options.stateFile);
+            removeBrowserState(options.stateFile, publishedState ?? undefined);
             log(`stopped code=${code}`);
             options.onExit?.(code);
         })();
@@ -321,17 +315,18 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
         throw new Error("Browser daemon did not receive a listening port");
     }
 
+    publishedState = {
+        version: 1,
+        slug: options.slug,
+        pid: process.pid,
+        port,
+        startedAt: new Date().toISOString(),
+        runtimeVersion: options.runtimeVersion,
+        commandMarker: BROWSER_DAEMON_MARKER,
+        controlToken,
+    };
     try {
-        writeBrowserState(options.stateFile, {
-            version: 1,
-            slug: options.slug,
-            pid: process.pid,
-            port,
-            startedAt: new Date().toISOString(),
-            runtimeVersion: options.runtimeVersion,
-            commandMarker: BROWSER_DAEMON_MARKER,
-            controlToken,
-        });
+        writeBrowserState(options.stateFile, publishedState);
     } catch (error) {
         server.stop(true);
         throw error;

@@ -10,6 +10,7 @@ import {parseQaRunArgv} from "../bin/parax-qa-run.ts";
 import {
     createDesignRun,
     importGeneratedImage,
+    transitionDesignRun,
     writeDesignApproval,
 } from "../lib/design-artifact.ts";
 
@@ -26,13 +27,28 @@ const PNG = Buffer.from(
 function qaReport(status: "PASS" | "FAIL" | "UNVERIFIED"): string {
     return [
         "# QA Report",
+        "",
         "## Run Identity",
+        "- Run: fixture",
+        "",
         "## Requested Behavior and Scope",
+        "- Scope: fixture",
+        "",
         "## Scenario Coverage",
+        "- Scenario: fixture",
+        "",
         "## Executions",
+        "- Execution: fixture",
+        "",
         "## Findings",
+        "- Findings: none",
+        "",
         "## Fixes and Regression",
+        "- Fixes: none",
+        "",
         "## Deferred Work",
+        "- Deferred: none",
+        "",
         "## Final Status",
         status,
         "",
@@ -192,9 +208,12 @@ describe("QA run CLI", () => {
 
     test("derives and validates exact Plan, CASE, and Design identities", () => {
         const fx = fixture();
-        const plan = join(fx.root, "selected-plan.md");
+        const plan = join(
+            fx.root,
+            "tester-main-plan-20260825-110000.md",
+        );
         writeFileSync(plan, [
-            "# Plan: API contract",
+            "# Plan",
             "",
             "## Approved Mockups",
             "",
@@ -219,12 +238,16 @@ describe("QA run CLI", () => {
         expect(initialized.exitCode, initialized.stderr?.toString() ?? "").toBe(0);
         const created = JSON.parse(initialized.stdout?.toString() ?? "") as {runDir: string; run: Record<string, unknown>};
         expect(created.run).toMatchObject({
-            plan: {path: plan, basename: "selected-plan.md", sha256: expect.any(String)},
+            plan: {
+                path: plan,
+                basename: "tester-main-plan-20260825-110000.md",
+                sha256: expect.any(String),
+            },
             caseEvidence: {status: "VALID", sha256: expect.any(String)},
             designEvidence: {sha256: expect.any(String), runIds: ["design-run"]},
         });
 
-        writeFileSync(plan, "# Plan: broken\n\n## PARAX CASE REPORT\n\nnot a valid case\n");
+        writeFileSync(plan, "# Plan\n\nBroken\n\n## PARAX CASE REPORT\n\nnot a valid case\n");
         const invalid = cli(fx, ["init"], {
             owner: "qa",
             requestedTarget: "API contract",
@@ -239,14 +262,15 @@ describe("QA run CLI", () => {
 
     test("owns an exact visual init, compare, finalize, and QA evidence reference", () => {
         const fx = fixture();
-        const plan = join(fx.root, "visual-plan.md");
+        const plan = join(fx.root, "tester-main-plan-20260825-100000.md");
         const design = createDesignRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             screen: "Dashboard",
             branch: "main",
-            plan: "visual-plan.md",
+            plan: "tester-main-plan-20260825-100000.md",
             runId: "approved-dashboard",
+            now: new Date("2026-08-25T10:00:00.000Z"),
         });
         const generated = join(fx.root, "approved.png");
         writeFileSync(generated, PNG);
@@ -256,6 +280,7 @@ describe("QA run CLI", () => {
             savedPath: generated,
             inspection: {status: "pass", issues: ""},
         });
+        transitionDesignRun(design.runDir, "board_ready", {revision: 1});
         writeDesignApproval(design.runDir, {
             runId: design.session.runId,
             revision: 1,
@@ -263,14 +288,14 @@ describe("QA run CLI", () => {
             imagePath: variant.path,
             direction: "Approved dashboard",
             branch: "main",
-            plan: "visual-plan.md",
+            plan: "tester-main-plan-20260825-100000.md",
             approvedAt: "2026-08-25T10:01:00.000Z",
         });
-        writeFileSync(plan, `# Plan: Dashboard visual
-
-<!-- parax-design-review-run: design-review-1 -->
+        writeFileSync(plan, `# Plan
 
 ## Approved Mockups
+
+<!-- parax-design-review-run: design-review-1 -->
 
 | Screen/Section | Mockup Path | Run ID | Direction | Notes |
 |----------------|-------------|--------|-----------|-------|
@@ -294,7 +319,13 @@ Then the approved dashboard is visible
         });
         expect(initialized.exitCode, initialized.stderr?.toString() ?? "").toBe(0);
         const created = JSON.parse(initialized.stdout?.toString() ?? "") as {runDir: string};
-        const screenshot = join(created.runDir, "evidence", "visual", "screenshots", "dashboard.png");
+        const screenshot = join(
+            created.runDir,
+            "evidence",
+            "visual",
+            "screenshots",
+            "S1-approved-dashboard.png",
+        );
         mkdirSync(join(created.runDir, "evidence", "visual", "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG);
 
@@ -340,9 +371,12 @@ Then the approved dashboard is visible
 
     test("resumes only an exact open Plan identity and gives a changed Plan a new run ID", () => {
         const fx = fixture();
-        const plan = join(fx.root, "resume-plan.md");
+        const plan = join(
+            fx.root,
+            "tester-main-plan-20260825-120000.md",
+        );
         const original = [
-            "# Plan: Resume contract",
+            "# Plan",
             "",
             "## PARAX CASE REPORT",
             "",
@@ -462,6 +496,41 @@ Then the approved dashboard is visible
             todos: [{id: "todo-1"}],
             commits: [{commit: "d".repeat(40)}],
         });
+    });
+
+    test("fails closed for incomplete or malformed QA run candidates", () => {
+        const fx = fixture();
+        const empty = cli(fx, ["list"]);
+        expect(empty.exitCode, empty.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(empty.stdout?.toString() ?? "")).toEqual({runs: []});
+
+        const runDir = join(
+            fx.stateRoot,
+            "projects",
+            "owner-repo",
+            "qa-runs",
+            crypto.randomUUID(),
+        );
+        mkdirSync(runDir, {recursive: true});
+        const incomplete = cli(fx, ["list"]);
+        expect(incomplete.exitCode).not.toBe(0);
+        expect(incomplete.stdout?.toString() ?? "").toBe("");
+        expect(incomplete.stderr?.toString() ?? "").toMatch(/incomplete|run\.json/i);
+
+        writeFileSync(join(runDir, "run.json"), "{}\n");
+        for (const command of ["list", "read", "check-current", "finalize"]) {
+            const env: Record<string, string> = command === "list"
+                ? {}
+                : {
+                    QA_RUN_DIR: runDir,
+                    QA_REPORT: join(fx.stateRoot, "staged-report.md"),
+                };
+            const result = cli(fx, [command], undefined, env);
+            expect(result.exitCode).not.toBe(0);
+            expect(result.stdout?.toString() ?? "").toBe("");
+            expect(result.stderr?.toString() ?? "").toMatch(/QA run|schema|run\.json/i);
+        }
+        expect(readFileSync(join(runDir, "run.json"), "utf8")).toBe("{}\n");
     });
 
     test("lists open recovery candidates and discards only the exact open run", () => {

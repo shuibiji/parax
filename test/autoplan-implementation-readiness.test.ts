@@ -86,7 +86,7 @@ function policyProblems(autoplan: string, implement: string): string[] {
 
     const caseEnd = implement.indexOf("4. **Design artifact handoff", caseStart);
     const caseBlock = caseStart < 0 || caseEnd < 0 ? "" : implement.slice(caseStart, caseEnd);
-    if (!/NO_CASE[\s\S]*\/plan-case[\s\S]*classic TDD[\s\S]*Missing CASE is not a hard prerequisite/i.test(caseBlock)) {
+    if (!/PLAN_SNAPSHOT\.caseReport === null[\s\S]*\/plan-case[\s\S]*classic TDD[\s\S]*Missing CASE is not a hard prerequisite/i.test(caseBlock)) {
         problems.push("implement does not require an explicit missing-CASE decision before classic TDD");
     }
 

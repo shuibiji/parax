@@ -81,10 +81,14 @@ describe("DEFER deferred.md artifact", () => {
         expect(existsSync(deferredFile())).toBe(true);
 
         const text = readFileSync(deferredFile(), "utf8");
-        expect(text).toStartWith("# Deferred Requirements\n");
-        expect(text).toContain("## Enable regional failover");
-        expect(text).toContain("- **Why now is wrong:** The secondary region has no replicated database yet");
-        expect(text).toContain("- **Unblocks when:** Replication is live and a failover drill passes");
+        expect(text).toBe([
+            "# Deferred Requirements",
+            "",
+            "## Enable regional failover",
+            "- **Why now is wrong:** The secondary region has no replicated database yet",
+            "- **Unblocks when:** Replication is live and a failover drill passes",
+            "",
+        ].join("\n"));
     });
 
     test("later records append and replaying the same record is idempotent", () => {
@@ -146,6 +150,66 @@ describe("DEFER deferred.md artifact", () => {
         expect(text.match(/^## Requirement /gm)).toHaveLength(12);
     });
 
+    /**
+     * 验证已有错误结构不会被覆盖
+     */
+    test("rejects a malformed existing ledger without changing it", () => {
+        const target = deferredFile();
+        mkdirSync(join(home, ".parax", "projects", "acme-widget"), {recursive: true});
+        const malformed = [
+            "# Deferred Requirements",
+            "",
+            "## Existing requirement",
+            "- **Why now is wrong:** Missing unblock field",
+            "",
+        ].join("\n");
+        writeFileSync(target, malformed);
+
+        const result = write({
+            requirement: "New requirement",
+            reason: "A dependency is missing",
+            unblocks_when: "The dependency is ready",
+        });
+
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("existing deferred.md is malformed");
+        expect(readFileSync(target, "utf8")).toBe(malformed);
+    });
+
+    test("rejects noncanonical existing ledger bytes without changing them", () => {
+        const target = deferredFile();
+        mkdirSync(join(home, ".parax", "projects", "acme-widget"), {recursive: true});
+        const valid = [
+            "# Deferred Requirements",
+            "",
+            "## Existing requirement",
+            "- **Why now is wrong:** A dependency is missing",
+            "- **Unblocks when:** The dependency is ready",
+            "",
+        ].join("\n");
+        const mutations = [
+            valid.slice(0, -1),
+            `${valid}\n`,
+            valid.replaceAll("\n", "\r\n"),
+            valid.replace("A dependency", "A\0dependency"),
+        ];
+        for (const malformed of mutations) {
+            expect(malformed, "DEFER byte mutation did not change the fixture").not.toBe(valid);
+            writeFileSync(target, malformed);
+            const result = write({
+                requirement: "New requirement",
+                reason: "Another dependency is missing",
+                unblocks_when: "The other dependency is ready",
+            });
+            expect(result.status).not.toBe(0);
+            expect(result.stderr).toContain("existing deferred.md is malformed");
+            expect(readFileSync(target, "utf8")).toBe(malformed);
+        }
+    });
+
+    /**
+     * 验证错误输入不会留下部分文件
+     */
     test("invalid JSON and missing, empty, or non-string fields leave no partial file", () => {
         const badJson = spawnSync("bun", [CLI, "write"], {
             cwd: repo,
@@ -160,6 +224,8 @@ describe("DEFER deferred.md artifact", () => {
             {requirement: "x", reason: "y"},
             {requirement: "", reason: "y", unblocks_when: "z"},
             {requirement: "x", reason: 1, unblocks_when: "z"},
+            {requirement: "x", reason: "y", unblocks_when: "z", unexpected: true},
+            {requirement: "x\0", reason: "y", unblocks_when: "z"},
         ]) {
             expect(write(bad).status).not.toBe(0);
             expect(existsSync(deferredFile())).toBe(false);

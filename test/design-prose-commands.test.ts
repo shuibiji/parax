@@ -152,6 +152,12 @@ describe("generated Design prose commands", () => {
             "<pass|fail|unchecked>": "pass",
             "<concrete-problems-or-empty>": "",
         })));
+        const renderCommand = block(text, "parax-design.ts board render")
+            .split("\nDESIGN_HTML=", 1)[0]!;
+        json(run(fx, substitute(renderCommand, {
+            "<run-dir>": runDir,
+            "<comparison-title>": "Dashboard directions",
+        })));
         const evidence = JSON.stringify({
             fonts: {approved: ["Satoshi"], rejected: []},
             colors: {approved: ["teal"], rejected: []},
@@ -273,25 +279,24 @@ describe("generated Design prose commands", () => {
             const created = json(run(fx, substitute(block(text, "parax-design.ts audit create"), {
                 "<stable-audit-id>": "dashboard-audit",
                 "<exact-running-url>": targetUrl,
-                "<optional-plan-basename>": "fixture-plan.md",
+                "<optional-plan-basename>": "tester-main-plan-20260829-100000.md",
                 "<one-approved-run-id-or-empty>": "",
                 "<optional-finalized-run-id>": "html-command-run",
             })));
             const auditDir = created.auditDir as string;
-            const screenshots = join(auditDir, "screenshots");
-            const captured = run(fx, substitute(block(text, "parax-browser.ts responsive"), {
+            const captured = run(fx, substitute(block(text, "DESIGN_AUDIT_VIEWPORT"), {
                 "<exact-running-url>": targetUrl,
-                "<audit-screenshot-directory>": screenshots,
+                "<audit-dir>": auditDir,
             }));
             expect(captured.status, `${captured.stdout}\n${captured.stderr}`).toBe(0);
-            const screenshot = join(screenshots, "375.png");
+            const screenshot = join(auditDir, "screenshots", "evidence-375x900.png");
             expect(existsSync(screenshot)).toBe(true);
             json(run(fx, substitute(block(text, "parax-design.ts audit add-screenshot"), {
                 "<audit-dir>": auditDir,
+                "<stable-screenshot-id>": "evidence-375x900",
                 "<evidence|before|after>": "evidence",
                 "<viewport-width>": "375",
                 "<viewport-height>": "900",
-                "<png-inside-audit-dir>": screenshot,
             })));
             const report = join(fx.root, "report.md");
             writeFileSync(report, "# Design Audit\n\nNo blocking findings.\n");

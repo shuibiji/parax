@@ -18,7 +18,12 @@ import {
     checkCareful,
 } from "../../../lib/careful-policy.ts";
 import {writeFileAtomic} from "../../../lib/file-transaction.ts";
-import {checkFreezeBoundary} from "../../../lib/freeze-policy.ts";
+import {
+    checkFreezeBoundary,
+    freezeStatePath,
+    readFreezeBoundary,
+} from "../../../lib/freeze-policy.ts";
+import {slugify} from "../../../bin/parax-slug.ts";
 
 /**
  * Codex Hook 输入字段
@@ -203,6 +208,24 @@ function patchPaths(patch: string, cwd: string): string[] {
 }
 
 /**
+ * 从 Hook 工作目录推导项目标识
+ * @param cwd Hook 当前工作目录
+ * @returns 当前项目标识
+ */
+function freezeSlug(cwd: string): string {
+    const explicit = process.env.SLUG?.trim();
+    if (explicit) {
+        return explicit;
+    }
+    const remote = Bun.spawnSync(["git", "-C", cwd, "remote", "get-url", "origin"], {
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    const url = remote.stdout.toString().trim();
+    return slugify(url || cwd);
+}
+
+/**
  * 检查已激活的 Freeze 边界
  * @param input Hook 输入
  * @param command apply_patch 输入
@@ -212,21 +235,19 @@ function enforceFreeze(input: CodexHookInput, command: string): boolean {
     if (input.tool_name !== "apply_patch") {
         return false;
     }
-    const freezePath = join(stateRoot(), "freeze-dir.txt");
-    if (!existsSync(freezePath)) {
-        return false;
-    }
-    let boundary: string | null = null;
+    const cwd = input.cwd ?? process.cwd();
+    const freezePath = freezeStatePath(freezeSlug(cwd));
+    let boundary: string | null;
     try {
-        boundary = readFileSync(freezePath, "utf8").trim() || null;
+        boundary = readFreezeBoundary(freezePath);
     } catch {
-        boundary = null;
-    }
-    if (!boundary) {
-        block("[freeze] freeze state is unreadable or empty; edit blocked fail-closed.");
+        block("[freeze] freeze state is unreadable or corrupt; edit blocked fail-closed.");
         return true;
     }
-    const paths = patchPaths(command, input.cwd ?? process.cwd());
+    if (boundary === null) {
+        return false;
+    }
+    const paths = patchPaths(command, cwd);
     if (paths.length === 0) {
         block("[freeze] apply_patch contains no parseable file path; edit blocked fail-closed.");
         return true;

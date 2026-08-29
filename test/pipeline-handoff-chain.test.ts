@@ -75,7 +75,7 @@ function createPlan(name = "wujq-main-plan-20260820-100000.md"): string {
         "Return the saved value.",
         "",
         "## Implementation Tasks",
-        "- Implement and test the behavior.",
+        "_No implementation tasks recorded._",
         "",
     ].join("\n"));
     return plan;
@@ -126,18 +126,18 @@ describe("project-plan pipeline handoffs", () => {
     test("one plan carries reviews and embedded CASE across a branch switch", () => {
         const plan = createPlan();
         const planName = basename(plan);
-        const shortHead = git("rev-parse", "--short", "HEAD");
         writeLedger({
             type: "plan-review", plan: planName, status: "clean", unresolved: 0,
-            issues_found: 0, commit: shortHead, ts: "2026-08-20T10:01:00Z",
+            issues_found: 0,
         });
         writeLedger({
             type: "plan-eng-review", plan: planName, status: "clean", unresolved: 0,
-            critical_gaps: 0, issues_found: 0, commit: shortHead, ts: "2026-08-20T10:02:00Z",
+            critical_gaps: 0, issues_found: 0, design_review_run_id: "none",
+            approved_mockup_run_ids: [],
         });
         writeLedger({
             type: "outside-voice", phase: "plan-eng-review", status: "clean",
-            source: "unavailable", ts: "2026-08-20T10:02:00Z",
+            source: "unavailable", consensus_confirmed: 0, consensus_disagree: 0,
         });
 
         const body = join(home, "case-body.md");
@@ -168,9 +168,9 @@ describe("project-plan pipeline handoffs", () => {
         git("commit", "-qm", "implement plan");
         const implementedHead = git("rev-parse", "--short", "HEAD");
         writeLedger({
-            type: "review", plan: planName, status: "clean", commit: implementedHead,
+            type: "review", plan: planName, status: "clean",
+            issues_found: 0, critical: 0, informational: 0, quality_score: 10,
             cases: [{id: "S1", implemented: true, asserted: true}],
-            ts: "2026-08-20T10:03:00Z",
         });
 
         const atShip = readLedger();
@@ -207,11 +207,16 @@ describe("project-plan pipeline handoffs", () => {
             "skills/plan-case/SKILL.md",
             "skills/implement/SKILL.md",
             "skills/review/SKILL.md",
-            "skills/ship/sections/pre-merge-review.md",
         ]) {
             const text = readFileSync(join(ROOT, rel), "utf8");
             expect(text, rel).not.toContain("plan-case.md");
             expect(text, rel).toContain("parax-plan-artifact.ts");
         }
+        const ship = readFileSync(
+            join(ROOT, "skills/ship/sections/pre-merge-review.md"),
+            "utf8",
+        );
+        expect(ship).not.toContain("plan-case.md");
+        expect(ship).toContain("PLAN_SNAPSHOT.caseReport");
     });
 });

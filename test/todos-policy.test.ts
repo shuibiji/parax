@@ -13,34 +13,40 @@ describe("shared TODOS policy", () => {
         expect(() => genTodosPolicy("unknown")).toThrow("TODOS_POLICY requires");
     });
 
-    test("read mode separates open work from Completed without writing", () => {
+    test("read mode consumes strict parser output without reading the formal file", () => {
         const text = genTodosPolicy("read");
         expect(text).toContain("bun ${PARAX_ROOT}/bin/parax-todos.ts check");
-        expect(text).toContain("Read that exact target only when the status is `canonical`");
-        expect(text).toContain("before `## Completed`");
+        expect(text).toContain("returned `content`, `open`, and `completed` fields");
+        expect(text).toContain("Do not read the returned `target` or root `TODOS.md` directly");
+        expect(text).toContain("Exit `3`");
+        expect(text).toContain("fixed optional no-data state");
+        expect(text).toContain("Any other exit");
         expect(text).toContain("Do not write");
         expect(text).not.toContain("parax-todos.ts add");
         expect(text).not.toMatch(roleWords);
     });
 
-    test("add mode writes only after one explicit Add decision and makes Skip a no-op", () => {
+    test("add mode writes one semantic JSON path only after an explicit decision", () => {
         const text = genTodosPolicy("add");
         expect(text).toContain("one item at a time");
         expect(text).toContain("Add");
-        expect(text).toContain("Skip");
         expect(text).toContain("Skip writes nothing");
         expect(text).toContain("stable `sourceKey`");
-        expect(text).toContain("parax-todos.ts add < \"$TODO_INPUT\"");
+        expect(text).toContain("Write tool");
+        expect(text).toContain('parax-todos.ts add "$TODO_INPUT"');
         expect(text.indexOf("explicit Add decision")).toBeLessThan(text.indexOf("parax-todos.ts add"));
+        expect(text).toContain("completed identity");
         expect(text).not.toContain("parax-todos.ts complete");
+        expect(text).not.toContain("< \"$TODO_INPUT\"");
         expect(text).not.toMatch(roleWords);
     });
 
-    test("review mode annotates proven fixes but leaves completion to Ship", () => {
+    test("review mode uses parsed IDs and leaves completion to Ship", () => {
         const text = genTodosPolicy("review");
-        expect(text).toContain("exact `parax-todo-id`");
-        expect(text).toContain("parax-todos.ts annotate-fixed");
-        expect(text).toContain("pending ship");
+        expect(text).toContain("returned `open` records");
+        expect(text).toContain("exact returned `id`");
+        expect(text).toContain('parax-todos.ts annotate-fixed "$TODO_INPUT"');
+        expect(text).toContain("pending-ship annotation");
         expect(text).toContain("Only Ship moves an item to `## Completed`");
         expect(text).toContain("each deferred finding");
         expect(text).not.toContain("parax-todos.ts complete");
@@ -54,26 +60,28 @@ describe("shared TODOS policy", () => {
             expect(text).toContain(`"${field}"`);
         }
         expect(text).toContain("only after triage confirms");
+        expect(text).toContain('parax-todos.ts add "$TODO_INPUT"');
         expect(text).not.toContain("standard header");
         expect(text).not.toMatch(roleWords);
     });
 
-    test("ship mode uses a two-confirmation replacement and conservative X.Y.Z completion", () => {
+    test("ship mode initializes missing state and completes only proven fixed IDs", () => {
         const text = genTodosPolicy("ship");
-        const prepare = text.indexOf("first confirmation");
-        const diff = text.indexOf("exact old-to-staged diff");
-        const replaceApproval = text.indexOf("second confirmation");
-        const replace = text.indexOf("parax-todos.ts replace", replaceApproval);
-        expect(prepare).toBeGreaterThan(-1);
-        expect(prepare).toBeLessThan(diff);
-        expect(diff).toBeLessThan(replaceApproval);
-        expect(replaceApproval).toBeLessThan(replace);
-        expect(text).toContain("byte-for-byte unchanged");
-        expect(text).toContain("npm-compatible `X.Y.Z`");
+        expect(text).toContain("fixed missing state");
+        expect(text).toContain("ask Create or Skip");
+        expect(text).toContain("parax-todos.ts init");
+        expect(text).toContain("do not stage or write formal Markdown");
+        expect(text).toContain("malformed existing candidate");
+        expect(text).toContain("no reorganization or whole-file replacement path");
+        expect(text).toContain("whose `fixed` field is present");
+        expect(text).toContain("exact `X.Y.Z` release version");
         expect(text).toContain("UTC `YYYY-MM-DD`");
-        expect(text).toContain("parax-todos.ts complete");
+        expect(text).toContain('parax-todos.ts complete "$TODO_INPUT"');
         expect(text).toContain("Uncertain items stay open");
-        expect(text).toContain("rerun is a no-op");
+        expect(text).toContain("exact completed retry is a no-op");
+        expect(text).toContain("different version or date");
+        expect(text).not.toContain("parax-todos.ts replace");
+        expect(text).not.toContain("disorganized");
         expect(text).not.toMatch(roleWords);
     });
 });

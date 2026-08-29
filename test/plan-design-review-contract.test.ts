@@ -16,7 +16,10 @@ import {spawnSync} from "node:child_process";
 
 import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
-import {genTasksSectionEmit} from "../scripts/resolvers/gen-tasks-section.ts";
+import {
+    genPhaseTasksPublish,
+    genTasksSectionEmit,
+} from "../scripts/resolvers/gen-tasks-section.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const TEMPLATE = join(ROOT, "skills", "plan-design-review", "SKILL.md.tmpl");
@@ -133,12 +136,14 @@ describe("plan-design-review workflow contract", () => {
 });
 
 describe("initial design review artifact wiring", () => {
-    test("design-review is an allowed task phase with a phase-complete record", () => {
-        const text = genTasksSectionEmit("design-review");
-        expect(text).toContain("tasks-design-review-$(date");
-        expect(text).toContain("kind:\"phase-complete\"");
-        expect(text).toContain("task_count");
-        expect(text).toContain("kind:\"task\"");
+    test("design-review is an allowed task phase with a TypeScript publisher", () => {
+        const staging = genTasksSectionEmit("design-review");
+        const publication = genPhaseTasksPublish("design-review");
+        expect(staging).toContain('"surfacedBy": "design-review — specific finding text"');
+        expect(staging).not.toContain("phase-complete");
+        expect(publication).toContain("parax-phase-tasks.ts publish 'design-review'");
+        expect(publication).toContain("phase-complete");
+        expect(publication).toContain("task_count:0");
     });
 
     test("the living-plan report has a Design Review row scoped to the current plan", () => {

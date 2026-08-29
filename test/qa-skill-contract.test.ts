@@ -65,7 +65,8 @@ describe("QA generated contracts", () => {
         expect(baseline).toContain("parax-qa-run.ts record");
         expect(baseline).toContain("parax-qa-run.ts finalize");
         expect(baseline).toContain('"comparisons"');
-        expect(baseline).toContain("evidence/visual/screenshots/");
+        expect(baseline).toContain("evidence/visual/screenshots/<scenarioId>-<targetRunId>.png");
+        expect(baseline).toContain("evidence/visual/screenshots/S1-approved-run-id.png");
         expect(baseline).toMatch(/initializes,\s+compares\s+every exact target, and finalizes/);
         expect(baseline).toContain("Tests and process exits determine status");
         expect(repair).toContain("RED");
@@ -115,6 +116,8 @@ describe("QA generated contracts", () => {
                 expect(body).toContain("A missing Plan is valid");
                 expect(body).toContain("parax-qa-run.ts");
                 expect(body).toContain("parax-qa-run.ts help");
+                expect(body).toContain("evidence/visual/screenshots/<scenarioId>-<targetRunId>.png");
+                expect(body).toContain("evidence/visual/screenshots/S1-approved-run-id.png");
                 expect(body).toContain("do not inspect `bin/` or `lib/` to infer aliases");
                 expect(body).not.toMatch(FORBIDDEN);
                 expect(body).not.toMatch(/[㐀-鿿]/);
@@ -124,7 +127,7 @@ describe("QA generated contracts", () => {
 
     test("keeps QA-only read-only and full QA decision-gated for TODO access", () => {
         expect(TODOS_SKILL_ACCESS).toMatchObject({qa: "read-write", "qa-only": "read"});
-        expect(completeClaudeProduct("qa-only")).toContain("Do not write, annotate, reorganize, or complete");
+        expect(completeClaudeProduct("qa-only")).toContain("Do not write, annotate, or complete any item");
         expect(completeClaudeProduct("qa")).toContain("Add or Skip");
     });
 

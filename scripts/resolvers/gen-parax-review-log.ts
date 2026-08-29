@@ -61,17 +61,14 @@ branch's JSONL file; \`read\` later merges plan-bound rows from every branch log
 continues to match the selected project plan after a branch switch.
 
 \`\`\`bash
-echo '{"type":"${skillName}","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>",${counts},"commit":"<short-sha>"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"${skillName}","plan":"<basename>","status":"<clean|issues_found>",${counts}}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
 \`\`\`
 
 Substitute every placeholder from this run's actual findings:
 - \`plan\` — the plan-file basename this review ran against (a plan review always
   has one; downstream scopes records to their plan by this field).
-- \`ts\` — current ISO-8601 datetime.
 ${statusRule}
 ${countLegend}
-- \`commit\` — output of \`git rev-parse --short HEAD\` (downstream compares it
-  against the then-current HEAD to detect repository changes).
 - \`via\` — omit it: a run through this instruction is a standalone run, and absence
   of \`via\` means standalone. Reviews dispatched by autoplan are logged by autoplan's
   own block, which tags them \`"via":"autoplan"\`; the dashboard shows the tag when present.
@@ -79,8 +76,8 @@ ${countLegend}
   fixing): \`{by, reason, mitigations}\`. \`status\` stays \`issues_found\` (the finding
   is real); this block records a gated acceptance so downstream sees controlled risk.
 
-parax-review-log write validates the JSON and requires planning-review records to carry a valid
-plan basename before appending. All substituted fields remain this instruction's job.
+parax-review-log write validates the semantic JSON, requires planning-review records to carry a valid
+plan basename, then generates the timestamp and current commit before publication.
 
 Write fails -> retry once. Still fails -> stop and tell user the ledger was not
 written. Downstream skills read the ledger record (not the REPORT) to decide

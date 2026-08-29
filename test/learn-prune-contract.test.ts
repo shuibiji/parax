@@ -39,6 +39,7 @@ const record = (key: string, insight: string, timestamp: string): string =>
         insight,
         confidence: 8,
         source: "user-stated",
+        trusted: true,
         ts: timestamp,
     });
 
@@ -47,7 +48,12 @@ const record = (key: string, insight: string, timestamp: string): string =>
  * @param lines JSONL 行
  */
 function write(lines: readonly string[]): void {
-    writeFileSync(join(dir, "learnings.jsonl"), `${lines.join("\n")}\n`);
+    const file = join(dir, "learnings.jsonl");
+    if (lines.length === 0) {
+        rmSync(file, {force: true});
+        return;
+    }
+    writeFileSync(file, `${lines.join("\n")}\n`);
 }
 
 /**
@@ -157,5 +163,11 @@ describe("Learn prune prose contract", () => {
 
     test("never uses confidence decay for automatic deletion", () => {
         expect(prose()).toMatch(/NEVER used to auto-delete/);
+    });
+
+    test("does not turn parser failures into an empty learning result", () => {
+        expect(prose()).not.toContain("2>/dev/null");
+        expect(prose()).not.toContain('|| echo "No learnings yet."');
+        expect(prose()).toContain("STOP");
     });
 });

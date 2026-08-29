@@ -3,7 +3,7 @@
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {createHash} from "node:crypto";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -58,6 +58,9 @@ describe("Pretext deterministic asset", () => {
         roots.push(root);
         const assetsRoot = join(root, "pretext");
         const first = await buildPretextAssets({repoRoot: ROOT, assetsRoot});
+        expect(first.jsPath).toBe(join(assetsRoot, "pretext.js"));
+        expect(first.licensePath).toBe(join(assetsRoot, "LICENSE"));
+        expect(readdirSync(assetsRoot).sort()).toEqual(["LICENSE", "pretext.js"]);
         const firstJs = readFileSync(first.jsPath);
         const firstLicense = readFileSync(first.licensePath);
         expect(firstJs.byteLength).toBe(51_251);

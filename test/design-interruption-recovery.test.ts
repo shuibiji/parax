@@ -4,6 +4,7 @@
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
+    mkdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
@@ -121,6 +122,7 @@ describe("Design artifact interruption recovery", () => {
         expect(readDesignSession(created.runDir).variants).toHaveLength(1);
 
         const feedback = {
+            version: 1 as const,
             runId: created.session.runId,
             revision: 1,
             action: "submit" as const,
@@ -128,6 +130,8 @@ describe("Design artifact interruption recovery", () => {
             ratings: {A: 5},
             comments: {A: "Keep this direction."},
             overall: "Use option A.",
+            boardId: "b-00000000-0000-4000-8000-000000000003",
+            publishedAt: "2026-08-24T10:02:00.000Z",
         };
         writeDesignFeedback(created.runDir, feedback);
         overwriteSession(created.runDir, "generating");
@@ -142,6 +146,7 @@ describe("Design artifact interruption recovery", () => {
             imagePath: recoveredVariant.path,
             direction: "Use option A",
             branch: "feature/design",
+            plan: null,
             approvedAt: "2026-08-24T10:05:00.000Z",
         };
         writeDesignApproval(created.runDir, approval);
@@ -201,9 +206,11 @@ describe("Design artifact interruption recovery", () => {
             compared: {},
             now: new Date("2026-08-24T12:00:00.000Z"),
         });
-        const screenshot = join(created.auditDir, "evidence-375.png");
+        const screenshot = join(created.auditDir, "screenshots", "evidence-375x800.png");
+        mkdirSync(join(created.auditDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, png(375, 800));
         addDesignAuditScreenshot(created.auditDir, {
+            id: "evidence-375x800",
             width: 375,
             height: 800,
             path: screenshot,

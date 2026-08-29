@@ -252,5 +252,6 @@ document.getElementById('remix').addEventListener('click', () => send({...collec
 document.querySelectorAll('.more').forEach(button => button.addEventListener('click', () => send({...collect('regenerate'), action: 'regenerate', overall:'More like variant ' + button.dataset.variant})));
 </script>
 </body>
-</html>`;
+</html>
+`;
 }

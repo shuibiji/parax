@@ -3,6 +3,7 @@
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
+    mkdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
@@ -23,6 +24,18 @@ const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-plan-artifact.ts");
 const dirs: string[] = [];
 
+/**
+ * 隔离的规范计划仓库
+ */
+interface PlanFixture {
+    root: string;
+    repo: string;
+    home: string;
+    plan: string;
+}
+
+const fixtures: PlanFixture[] = [];
+
 const MOCKUPS_ONE = [
     "| Screen/Section | Mockup Path | Run ID | Direction | Notes |",
     "|----------------|-------------|--------|-----------|-------|",
@@ -37,11 +50,15 @@ const BASE_PLAN = [
     "Improve checkout.",
     "",
     "## Implementation Tasks",
-    "- [ ] Build checkout.",
+    "- [ ] **T1 (P1)** — checkout — Build checkout",
+    "  - Surfaced by: plan-design-review — Checkout requires implementation",
+    "  - Files: src/checkout.ts",
+    "  - Verify: bun test test/checkout.test.ts",
     "",
     "## Decision Audit Trail",
-    "| # | Decision |",
-    "|---|----------|",
+    "| # | Phase | Decision | Classification | Principle | Rationale |",
+    "|---|-------|----------|----------------|-----------|-----------|",
+    "| 1 | plan-design-review | Keep errors inline | Mechanical | P5 | Preserve context |",
     "",
     "## PARAX REVIEW REPORT",
     "NO UNRESOLVED DECISIONS",
@@ -55,16 +72,42 @@ const BASE_PLAN = [
 ].join("\n");
 
 /**
- * 创建临时计划文件
+ * 创建规范计划产物夹具
  * @param text 计划正文
  * @returns 计划路径
  */
 function tempPlan(text = BASE_PLAN): string {
-    const dir = mkdtempSync(join(tmpdir(), "parax-design-consumption-"));
-    dirs.push(dir);
-    const path = join(dir, "tester-main-plan-20260822-000000.md");
-    writeFileSync(path, text);
-    return path;
+    const root = mkdtempSync(join(tmpdir(), "parax-design-consumption-"));
+    dirs.push(root);
+    const repo = join(root, "repo");
+    const home = join(root, "home");
+    mkdirSync(repo);
+    mkdirSync(home);
+    for (const args of [
+        ["init", "-q", "-b", "main"],
+        ["config", "user.name", "design fixture"],
+        ["config", "user.email", "design@fixture.test"],
+    ]) {
+        const result = Bun.spawnSync(["git", ...args], {cwd: repo, stdout: "pipe", stderr: "pipe"});
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+    }
+    writeFileSync(join(repo, "README.md"), "fixture\n");
+    expect(Bun.spawnSync(["git", "add", "README.md"], {cwd: repo}).exitCode).toBe(0);
+    expect(Bun.spawnSync(["git", "commit", "-qm", "fixture"], {cwd: repo}).exitCode).toBe(0);
+    const env = {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")};
+    const slugResult = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
+        cwd: repo,
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    expect(slugResult.exitCode, slugResult.stderr.toString()).toBe(0);
+    const dir = join(home, ".parax", "projects", slugResult.stdout.toString().trim());
+    mkdirSync(dir, {recursive: true});
+    const plan = join(dir, "tester-main-plan-20260822-000000.md");
+    writeFileSync(plan, text);
+    fixtures.push({root, repo, home, plan});
+    return plan;
 }
 
 /**
@@ -73,7 +116,17 @@ function tempPlan(text = BASE_PLAN): string {
  * @returns 命令结果
  */
 function runCli(...args: string[]): {status: number; stdout: string; stderr: string} {
-    const result = Bun.spawnSync(["bun", CLI, ...args], {stdout: "pipe", stderr: "pipe"});
+    const fixture = fixtures.find((candidate) =>
+        args.some((argument) => argument.startsWith(`${candidate.root}/`))
+    );
+    const result = Bun.spawnSync(["bun", CLI, ...args], {
+        cwd: fixture?.repo ?? ROOT,
+        env: fixture
+            ? {...process.env, HOME: fixture.home, PARAX_STATE_ROOT: join(fixture.home, ".parax")}
+            : process.env,
+        stdout: "pipe",
+        stderr: "pipe",
+    });
     return {
         status: result.exitCode,
         stdout: result.stdout.toString(),
@@ -92,6 +145,7 @@ function product(skill: string, relative = "SKILL.md.tmpl"): string {
 }
 
 afterEach(() => {
+    fixtures.splice(0);
     for (const dir of dirs.splice(0)) {
         rmSync(dir, {recursive: true, force: true});
     }
@@ -223,9 +277,14 @@ describe("Approved Mockups plan artifact", () => {
 describe("design evidence downstream consumers", () => {
     test("plan-design-review stages Approved Mockups through the shared helper", () => {
         const text = product("plan-design-review");
-        expect(text).toContain('parax-plan-artifact.ts mockups-render "$PLAN_FILE"');
-        expect(text).toContain('> "$PLAN_TEMP"');
-        expect(text).toContain('parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP"');
+        expect(text).toContain(
+            'parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256"',
+        );
+        expect(text).toContain('parax-plan-artifact.ts mockups-replace-staged "$PLAN_TEMP"');
+        expect(text).toContain(
+            'parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
+        );
+        expect(text).not.toContain('> "$PLAN_TEMP"');
     });
 
     test("plan-design-review resumes from durable facts without fabricating final rows", () => {
@@ -250,7 +309,7 @@ describe("design evidence downstream consumers", () => {
             product("plan-eng-review", "SKILL.md"),
             product("plan-eng-review", "sections/review-sections.md"),
         ].join("\n");
-        expect(text).toContain('parax-plan-artifact.ts design-read "$PLAN_FILE"');
+        expect(text).toContain('parax-plan-artifact.ts design-read "$PLAN_TEMP"');
         expect(text).toContain('"design_review_run_id":"<run-id-or-none>"');
         expect(text).toContain('"approved_mockup_run_ids":[]');
         expect(text).toMatch(/design review run[\s\S]{0,500}engineering review/i);
@@ -258,7 +317,7 @@ describe("design evidence downstream consumers", () => {
 
     test("plan-case carries the current design identity into its completion row", () => {
         const text = product("plan-case");
-        expect(text).toContain('parax-plan-artifact.ts design-read "$PLAN_FILE"');
+        expect(text).toContain("PLAN_SNAPSHOT.designEvidence");
         expect(text).toContain('"design_review_run_id":"<run-id-or-none>"');
         expect(text).toContain('"approved_mockup_run_ids":[]');
         expect(text).toMatch(/design evidence[\s\S]{0,500}case/i);
@@ -266,7 +325,7 @@ describe("design evidence downstream consumers", () => {
 
     test("implement blocks stale downstream evidence and handles present or missing mockups honestly", () => {
         const text = product("implement");
-        expect(text).toContain('parax-plan-artifact.ts design-read "$PLAN_FILE"');
+        expect(text).toContain("PLAN_SNAPSHOT.designEvidence");
         expect(text).toContain("design_review_run_id");
         expect(text).toContain("approved_mockup_run_ids");
         expect(text).toMatch(/does not match[\s\S]{0,500}plan-eng-review/i);

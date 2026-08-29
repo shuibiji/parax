@@ -63,6 +63,9 @@ describe("design comparison board", () => {
         expect(html).toContain('const runId = "run-board"');
         expect(html).toContain("let revision = 3");
         expect(html).toContain('"board-secret-token"');
+        expect(html).toEndWith("\n");
+        expect(html).not.toEndWith("\n\n");
+        expect(html).not.toContain("\r");
         expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+href=|https?:\/\//i);
     });
 

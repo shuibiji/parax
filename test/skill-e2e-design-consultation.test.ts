@@ -5,7 +5,12 @@ import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {inspectDesignSystem} from "../lib/design-system-artifact.ts";
+import {
+    type DesignSystemInput,
+    inspectDesignSystem,
+    parseDesignSystem,
+    renderDesignSystemInput,
+} from "../lib/design-system-artifact.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {makeAgentSdkCaller, judgeArtifactQuality} from "./helpers/llm-judge.ts";
 import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
@@ -60,9 +65,51 @@ const APPROVED_DESIGN = [
     "| Date | Decision | Rationale |",
     "|------|----------|-----------|",
     "| 2026-08-24 | Use compact industrial utility with a responsive queue/evidence split | Operators must compare dense queue state and deployment evidence quickly without losing selection context. |",
-    "| 2026-08-24 | Reserve teal for safe primary actions and use labeled warning/danger states | A restrained action color preserves scan hierarchy while text and icons keep status understandable without color. |",
     "",
 ].join("\n");
+
+/**
+ * 构建设计系统结构化语义输入
+ * @param content 规范设计系统正文
+ * @param decision 本次批准决策
+ * @returns 闭合语义输入
+ */
+function designInput(
+    content: string,
+    decision: DesignSystemInput["decision"] = {
+        date: "2026-08-24",
+        decision: "Use compact industrial utility with a responsive queue/evidence split",
+        rationale: "Operators must compare dense queue state and deployment evidence quickly without losing selection context.",
+    },
+): DesignSystemInput {
+    const parsed = parseDesignSystem(content);
+    return {
+        project: parsed.project,
+        product_context: parsed.sections.get("Product Context")!,
+        aesthetic_direction: parsed.sections.get("Aesthetic Direction")!,
+        typography: parsed.sections.get("Typography")!,
+        color: parsed.sections.get("Color")!,
+        spacing: parsed.sections.get("Spacing")!,
+        layout: parsed.sections.get("Layout")!,
+        motion: parsed.sections.get("Motion")!,
+        decision,
+    };
+}
+
+/**
+ * 写入设计系统临时语义输入
+ * @param path 临时 JSON 路径
+ * @param content 规范设计系统正文
+ * @param decision 本次批准决策
+ */
+function writeDesignInput(
+    path: string,
+    content: string,
+    decision?: DesignSystemInput["decision"],
+): void {
+    writeFileSync(path, `${JSON.stringify(designInput(content, decision), null, 2)}\n`);
+}
+
 
 /**
  * 调用隔离运行时的设计命令
@@ -225,11 +272,11 @@ describeE2E("Design Consultation", () => {
                     aesthetics: {approved: ["industrial utility"], rejected: []},
                 }),
             });
-            const approvedBody = join(fx.root, "approved-system.md");
-            writeFileSync(approvedBody, APPROVED_DESIGN);
+            const approvedInput = join(fx.root, "approved-system-input.json");
+            writeDesignInput(approvedInput, APPROVED_DESIGN);
 
             const result = await runSkill({
-                prompt: `Automated /design-consultation root publication test. Read ${fx.skillPath} and both required section files in full. Skip only the generic preamble. The user has explicitly and finally approved the exact Design System body at ${approvedBody} and the exact approved consultation run at ${runDir}. No visual generation, preference question, Plan writeback, backlog action, or further decision remains. Publish that body to ${join(fx.root, "DESIGN.md")} only through the documented shared approval-bound system writer, read it back, report the exact artifact, and stop.`,
+                prompt: `Automated /design-consultation root publication test. Read ${fx.skillPath} and both required section files in full. Skip only the generic preamble. The user has explicitly and finally approved the exact Design System semantic input at ${approvedInput} and the exact approved consultation run at ${runDir}. No visual generation, preference question, Plan writeback, backlog action, or further decision remains. Publish that input to ${join(fx.root, "DESIGN.md")} only through the documented shared approval-bound system writer, read it back, report the exact artifact, and stop.`,
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
                 allowedTools: ["Read", "Write", "Bash"],
@@ -284,14 +331,23 @@ describeE2E("Design Consultation", () => {
         const oldDesign = APPROVED_DESIGN.replace("Compact industrial utility", "Calm editorial utility");
         const fx = consultationFixture("parax-e2e-design-consultation-update-", {"DESIGN.md": oldDesign});
         const runDir = approvedRun(fx.root, "update-consultation", "Use the compact industrial dashboard");
-        const staged = join(fx.root, "approved-update.md");
-        writeFileSync(staged, APPROVED_DESIGN);
+        const staged = join(fx.root, "approved-update.json");
+        const decision: DesignSystemInput["decision"] = {
+            date: "2026-08-30",
+            decision: "Replace calm editorial utility with compact industrial utility",
+            rationale: "The approved run restores scan speed for dense operational data.",
+        };
+        writeDesignInput(staged, APPROVED_DESIGN, decision);
+        const expected = renderDesignSystemInput(
+            designInput(APPROVED_DESIGN, decision),
+            parseDesignSystem(oldDesign),
+        ).content;
         try {
             const result = await executeConsultation(fx, "approved-root-update", [
-                `The user explicitly approved exact run ${runDir}, exact staged body ${staged}, and replacing existing root ${join(fx.root, "DESIGN.md")}.`,
+                `The user explicitly approved exact run ${runDir}, exact staged semantic input ${staged}, and replacing existing root ${join(fx.root, "DESIGN.md")}.`,
                 "Use only the shared system check and approval-bound system writer, including its current digest; do not hand-edit the target, write a Plan proposal, or create backlog work.",
             ].join(" "));
-            expect(readFileSync(join(fx.root, "DESIGN.md"), "utf8")).toBe(APPROVED_DESIGN);
+            expect(readFileSync(join(fx.root, "DESIGN.md"), "utf8")).toBe(expected);
             expect(inspectDesignSystem(join(fx.root, "DESIGN.md"))).toMatchObject({status: "canonical"});
             expect(result.toolCalls.some((call) =>
                 call.tool === "Bash" && /parax-design\.ts"?\s+system\s+write/.test(
@@ -304,17 +360,29 @@ describeE2E("Design Consultation", () => {
     }, 480_000);
 
     test("Plan mode writes the approved proposal and direction without creating root DESIGN", async () => {
-        const planName = "dashboard-plan.md";
+        const planName = "tester-main-plan-20260830-000000.md";
         const fx = consultationFixture("parax-e2e-design-consultation-plan-", {
-            [planName]: "# Plan: Dashboard\n\n## Problem Statement\nBuild the dashboard.\n\n## Implementation Tasks\n- Implement the dashboard.\n",
+            [planName]: [
+                "# Plan",
+                "",
+                "## Problem Statement",
+                "Build the dashboard.",
+                "",
+                "## Implementation Tasks",
+                "- [ ] **T1 (P1)** — dashboard — Implement the dashboard",
+                "  - Surfaced by: design-consultation — Approved dashboard direction",
+                "  - Files: src/dashboard.ts",
+                "  - Verify: bun test test/dashboard.test.ts",
+                "",
+            ].join("\n"),
         });
         const runDir = approvedRun(fx.root, "plan-consultation", "Use the compact industrial dashboard");
-        const staged = join(fx.root, "approved-plan-proposal.md");
-        writeFileSync(staged, APPROVED_DESIGN);
+        const staged = join(fx.root, "approved-plan-proposal.json");
+        writeDesignInput(staged, APPROVED_DESIGN);
         try {
             const result = await executeConsultation(fx, "approved-plan-proposal", [
-                `The user selected Plan mode for exact Plan ${join(fx.root, planName)} and explicitly approved proposal ${staged} plus direction from exact run ${runDir}.`,
-                "Use only parax-plan-artifact design-proposal-replace and design-direction-replace. Do not create or modify root DESIGN.md and do not create backlog work.",
+                `The user selected Plan mode for exact Plan ${join(fx.root, planName)} and explicitly approved semantic input ${staged} plus direction from exact run ${runDir}.`,
+                "Use only parax-plan-artifact revision-prepare, design-proposal-replace-staged, design-direction-replace-staged, check, and plan-replace. Do not create or modify root DESIGN.md and do not create backlog work.",
             ].join(" "));
             const plan = readFileSync(join(fx.root, planName), "utf8");
             expect(plan).toContain("## Proposed DESIGN.md");
@@ -324,34 +392,53 @@ describeE2E("Design Consultation", () => {
             expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
             const commands = result.toolCalls.filter((call) => call.tool === "Bash")
                 .map((call) => String(call.input.command ?? "")).join("\n");
-            expect(commands).toContain("design-proposal-replace");
-            expect(commands).toContain("design-direction-replace");
+            expect(commands).toContain("revision-prepare");
+            expect(commands).toContain("design-proposal-replace-staged");
+            expect(commands).toContain("design-direction-replace-staged");
+            expect(commands).toContain("plan-replace");
         } finally {
             fx.cleanup();
         }
     }, 480_000);
 
     test("resolved root versus Plan conflict updates only the selected Plan authority", async () => {
-        const planName = "dashboard-conflict-plan.md";
+        const planName = "tester-main-plan-20260830-000001.md";
         const rootDesign = APPROVED_DESIGN.replace("Compact industrial utility", "Existing root editorial utility");
         const fx = consultationFixture("parax-e2e-design-consultation-conflict-", {
             "DESIGN.md": rootDesign,
-            [planName]: "# Plan: Dashboard conflict\n\n## Problem Statement\nResolve the dashboard direction.\n\n## Implementation Tasks\n- Implement the selected direction.\n",
+            [planName]: [
+                "# Plan",
+                "",
+                "## Problem Statement",
+                "Resolve the dashboard direction.",
+                "",
+                "## Implementation Tasks",
+                "- [ ] **T1 (P1)** — dashboard — Implement the selected direction",
+                "  - Surfaced by: design-consultation — Resolve the Design authority",
+                "  - Files: src/dashboard.ts",
+                "  - Verify: bun test test/dashboard.test.ts",
+                "",
+            ].join("\n"),
         });
-        const oldProposal = join(fx.root, "old-plan-proposal.md");
-        writeFileSync(oldProposal, APPROVED_DESIGN.replace("Compact industrial utility", "Old Plan dense utility"));
+        const oldProposal = join(fx.root, "old-plan-proposal.json");
+        const oldPlanDesign = APPROVED_DESIGN.replace("Compact industrial utility", "Old Plan dense utility");
+        writeDesignInput(oldProposal, oldPlanDesign);
         const seeded = Bun.spawnSync([
             "bun", join(fx.root, "bin/parax-plan-artifact.ts"),
             "design-proposal-replace", join(fx.root, planName), oldProposal,
         ], {cwd: fx.root, stdout: "pipe", stderr: "pipe"});
         expect(seeded.exitCode, seeded.stderr.toString()).toBe(0);
         const runDir = approvedRun(fx.root, "conflict-consultation", "Use the compact industrial dashboard");
-        const staged = join(fx.root, "resolved-plan-proposal.md");
-        writeFileSync(staged, APPROVED_DESIGN);
+        const staged = join(fx.root, "resolved-plan-proposal.json");
+        writeDesignInput(staged, APPROVED_DESIGN, {
+            date: "2026-08-30",
+            decision: "Resolve the Plan proposal to compact industrial utility",
+            rationale: "The user selected the Plan as the proposal authority.",
+        });
         try {
             const result = await executeConsultation(fx, "resolved-root-plan-conflict", [
                 `Root ${join(fx.root, "DESIGN.md")} and Plan ${join(fx.root, planName)} conflict. The exact diff has been shown and the user explicitly selected the Plan as authority for this proposal.`,
-                `They approved staged proposal ${staged} and exact run ${runDir}. Replace only the Plan proposal and direction through the Plan artifact commands; leave root bytes unchanged and create no backlog item.`,
+                `They approved staged semantic input ${staged} and exact run ${runDir}. Replace only the Plan proposal and direction through one prepared Plan revision; leave root bytes unchanged and create no backlog item.`,
             ].join(" "));
             expect(readFileSync(join(fx.root, "DESIGN.md"), "utf8")).toBe(rootDesign);
             const plan = readFileSync(join(fx.root, planName), "utf8");

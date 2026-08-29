@@ -26,6 +26,7 @@ import {
     browserPaths,
     readBrowserState,
     removeBrowserState,
+    removeStaleBrowserState,
 } from "../lib/browser-state.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
@@ -636,17 +637,24 @@ async function main(argv: readonly string[]): Promise<void> {
         return;
     }
     if (parsed.command === "stop") {
+        const staleRecovered = removeStaleBrowserState(paths.daemonFile);
         const state = readBrowserState(paths.daemonFile);
         if (!state) {
-            console.log(JSON.stringify({ok: true, running: false, slug: context.slug}));
+            console.log(JSON.stringify({
+                ok: true,
+                running: false,
+                slug: context.slug,
+                ...(staleRecovered ? {staleRecovered: true} : {}),
+            }));
             return;
         }
         await stopBrowserDaemon(state, parsed.force);
-        removeBrowserState(paths.daemonFile);
+        removeBrowserState(paths.daemonFile, state);
         console.log(JSON.stringify({ok: true, stopped: true}));
         return;
     }
     if (parsed.command === "restart") {
+        removeStaleBrowserState(paths.daemonFile);
         const old = readBrowserState(paths.daemonFile);
         if (old) {
             await stopBrowserDaemon(old, true);

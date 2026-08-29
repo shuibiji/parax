@@ -3,10 +3,7 @@
  * @fileoverview 统计项目评审清单的派发次数和发现数量
  */
 
-import {existsSync, readdirSync} from "node:fs";
-import {resolve} from "node:path";
-import {readJsonl} from "../lib/jsonl-store.ts";
-import {collaborationPaths} from "../lib/project-settings.ts";
+import {readAllProjectReviewRecords} from "./parax-review-log.ts";
 import {slugify} from "./parax-slug.ts";
 
 // 永不自动淘汰的低概率高代价清单
@@ -52,61 +49,31 @@ function resolveSlug(argv: string[]): string {
 }
 
 /**
- * 返回当前仓库根目录
- * @returns 仓库根目录或当前目录
- */
-function repositoryRoot(): string {
-    const result = Bun.spawnSync(["git","rev-parse","--show-toplevel"],{
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    return result.exitCode === 0
-        ? resolve(result.stdout.toString().trim())
-        : resolve(process.cwd());
-}
-
-/**
- * 汇总项目所有分支的评审清单数据
- * @param dir 项目状态目录
+ * 汇总严格评审记录中的清单数据
+ * @param records 已校验评审记录
  * @returns 清单累计数据和有效评审数量
  */
-function tallyChecklists(dir: string): [Map<string, ChecklistTally>, number] {
+function tallyChecklists(
+    records: readonly Record<string, unknown>[],
+): [Map<string, ChecklistTally>, number] {
     const tally = new Map<string, ChecklistTally>();
     let reviewsAnalyzed = 0;
 
-    if (!existsSync(dir)) {
-        return [tally, 0];
-    }
-
-    const ledgers = readdirSync(dir).filter((file) => file.endsWith("-reviews.jsonl"));
-    for (const file of ledgers) {
-        for (const raw of readJsonl(`${dir}/${file}`)) {
-            // 跳过格式损坏的历史台账行避免中断尽力统计
-            if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    for (const record of records) {
+        const checklists = record["checklists"];
+        if (typeof checklists !== "object" || checklists === null || Array.isArray(checklists)) {
+            continue;
+        }
+        reviewsAnalyzed++;
+        for (const [name, rawInfo] of Object.entries(checklists)) {
+            const info = rawInfo as ChecklistEntry;
+            if (info.dispatched !== true) {
                 continue;
             }
-            const checklists = (raw as {checklists?: unknown}).checklists;
-            if (typeof checklists !== "object" || checklists === null || Array.isArray(checklists)) {
-                continue;
-            }
-            reviewsAnalyzed++;
-            for (const [name, rawInfo] of Object.entries(checklists)) {
-                if (typeof rawInfo !== "object" || rawInfo === null || Array.isArray(rawInfo)) {
-                    continue;
-                }
-                const info = rawInfo as ChecklistEntry;
-                // 只把严格的布尔真计为一次派发
-                if (info.dispatched !== true) {
-                    continue;
-                }
-                const current = tally.get(name) ?? {dispatched: 0, findings: 0};
-                current.dispatched++;
-                // 非有限值和非正数发现数按零处理
-                const found = info.findings;
-                const safe = typeof found === "number" && Number.isFinite(found) && found > 0 ? found : 0;
-                current.findings += safe;
-                tally.set(name, current);
-            }
+            const current = tally.get(name) ?? {dispatched: 0, findings: 0};
+            current.dispatched++;
+            current.findings += info.findings ?? 0;
+            tally.set(name, current);
         }
     }
     return [tally, reviewsAnalyzed];
@@ -117,9 +84,15 @@ function tallyChecklists(dir: string): [Map<string, ChecklistTally>, number] {
  */
 function main(): void {
     const slug = resolveSlug(process.argv);
-    const root = repositoryRoot();
-    const dir = collaborationPaths(root, slug).reviewDir;
-    const [tally, reviewsAnalyzed] = tallyChecklists(dir);
+    let records: Record<string, unknown>[];
+    try {
+        records = readAllProjectReviewRecords(slug);
+    } catch (error) {
+        process.stderr.write(`parax-checklist-stats: ${(error as Error).message}\n`);
+        process.exitCode = 1;
+        return;
+    }
+    const [tally, reviewsAnalyzed] = tallyChecklists(records);
 
     process.stdout.write(`CHECKLIST_STATS: ${reviewsAnalyzed} reviews analyzed\n`);
 

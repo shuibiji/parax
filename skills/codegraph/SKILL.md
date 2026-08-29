@@ -37,14 +37,18 @@ echo "REPO_ROOT: $REPO_ROOT"
 
 mkdir -p ~/.parax/projects/"$SLUG"
 
-HAS_ROUTING="no"
-for ROUTING_FILE in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md" "CLAUDE.md"; do
-  if [ -f "$ROUTING_FILE" ] && grep -q "## Skill routing" "$ROUTING_FILE" 2>/dev/null; then
-    HAS_ROUTING="yes"
-  fi
-done
+ROUTING_STATE=$(bun ${PARAX_ROOT}/bin/parax-routing-write.ts status --host claude --project-root "$REPO_ROOT")
+ROUTING_STATUS=$?
+if [ "$ROUTING_STATUS" -eq 0 ]; then
+  HAS_ROUTING="yes"
+elif [ "$ROUTING_STATUS" -eq 3 ]; then
+  HAS_ROUTING="no"
+else
+  HAS_ROUTING="error"
+fi
 ROUTING_DECLINED=$(bun ${PARAX_ROOT}/bin/parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
+echo "ROUTING_STATUS: $ROUTING_STATE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _EXPLAIN_LEVEL=$(bun ${PARAX_ROOT}/bin/parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
@@ -505,6 +509,9 @@ This preference never outranks ParaX-integrated or user/session-connected third-
 
 If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.
 
+If `HAS_ROUTING` is `error`, the TypeScript parser rejected the global or project instruction
+file. Report `ROUTING_STATUS` and stop this setup; do not treat a malformed routing section as absent.
+
 If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`:
 The production writer creates the global host instruction file when needed.
 
@@ -525,7 +532,10 @@ If A: run:
 bun ${PARAX_ROOT}/bin/parax-routing-write.ts --host claude
 ```
 
-The writer appends these rules atomically and skips the write when the heading already exists:
+The writer appends the fixed block under a cross-process lock, publishes it atomically, and
+strictly reads the complete file back. A canonical existing block returns `changed: false`.
+A duplicate, noncanonical, linked, unreadable, or malformed instruction file stops without
+changing its bytes. The fixed block is:
 
 ```markdown
 ## Skill routing
@@ -542,7 +552,9 @@ Key routing rules:
 - Search or prune what past sessions recorded → invoke /parax:learn
 ```
 
-If the writer fails, retry the same command once. If it still fails, report the error and do not say routing was enabled. After success, report the global instruction file path from the command's JSON output.
+The command must exit zero with one closed JSON object before its result is used. On any failure,
+report the error and do not say routing was enabled. After success, report the global instruction
+file path from the command's JSON output.
 
 If B: run `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined true` and say they can re-enable with `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined false`.
 
@@ -880,6 +892,8 @@ _Capture learnings_: if you found a durable, non-generic insight this session, l
 ```bash
 printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"codegraph","files":["path/to/file"]}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log
 ```
+
+The command must exit zero before the capture can be reported as complete. A non-zero exit means no record was written: report the exact validation or ledger error and STOP instead of claiming the learning was saved.
 
 **key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** would this have saved 5+ minutes if a future session
 had known it? Below that bar it is filler — one real insight > ten generic notes.

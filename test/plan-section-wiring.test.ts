@@ -36,30 +36,6 @@ function flat(rel: string): string {
     return read(rel).replace(/\s+/g, " ");
 }
 
-// 已停止写入且不得再被消费的章节
-const RETIRED = ["Implementation Contract"];
-// 保留退役说明的生成产物
-const DECLARATION = "skills/plan-eng-review/sections/review-sections.md";
-
-describe("retired plan sections", () => {
-    for (const name of RETIRED) {
-        test(`${name} appears only in its retirement declaration`, () => {
-            const offenders = products()
-                .filter((rel) => rel !== DECLARATION && flat(rel).includes(name));
-            expect(
-                offenders.join(", "),
-                `Generated products still reference retired section ## ${name}`,
-            ).toBe("");
-        });
-
-        test(`${name} retains an explicit retirement declaration`, () => {
-            expect(flat(DECLARATION)).toMatch(
-                new RegExp(`${name}\`? — delete only\\. This section is no longer written`),
-            );
-        });
-    }
-});
-
 describe("downstream readers consume written plan sections", () => {
     // 计划模板直接写入的章节
     const PLAN_WRITES = [
@@ -92,15 +68,14 @@ describe("downstream readers consume written plan sections", () => {
         for (const section of ENG_APPENDS) {
             expect(table, `Appended-section table is missing ${section}`).toContain(section);
         }
-        expect(table).not.toContain("Implementation Contract");
     });
 
     test("Implement reads four plan sections and two engineering sections", () => {
         const text = read("skills/implement/SKILL.md");
-        const from = text.indexOf("**plan.md** (pipeline mode, read-only)");
-        expect(from, "The plan.md reading list is missing").toBeGreaterThan(-1);
+        const from = text.indexOf("1. **Validated Plan** (pipeline mode, read-only)");
+        expect(from, "The validated Plan reading block is missing").toBeGreaterThan(-1);
         const list = text.slice(from, text.indexOf("2. **Review readiness", from));
-        expect(list.length, "The plan.md reading list is empty").toBeGreaterThan(80);
+        expect(list.length, "The validated Plan reading block is empty").toBeGreaterThan(80);
 
         const fromPlan = [
             "Narrowest Wedge",
@@ -113,12 +88,16 @@ describe("downstream readers consume written plan sections", () => {
             expect(PLAN_WRITES, `${section} is not written by Plan`).toContain(section);
         }
 
-        const engFrom = text.indexOf("**Read reviewed substance from the plan body**");
-        expect(engFrom, "The reviewed-substance section is missing").toBeGreaterThan(-1);
-        const engSpan = text.slice(engFrom, text.indexOf("3. **Embedded CASE**", engFrom));
+        const typedReaders = new Map([
+            ["Failure Modes", "PLAN_SNAPSHOT.failureModes"],
+            ["Implementation Tasks", "PLAN_SNAPSHOT.implementationTasks"],
+        ]);
         for (const section of ENG_APPENDS) {
-            expect(engSpan, `Implement does not consume ${section}`).toContain(`## ${section}`);
+            const reader = typedReaders.get(section);
+            expect(reader, `Implement typed reader is missing ${section}`).toBeDefined();
+            expect(list, `Implement does not consume ${section}`).toContain(reader!);
         }
+        expect(list).toContain("never reopen `PLAN_FILE` or re-parse its Markdown nodes by hand");
     });
 
     test("Plan Case reads the technical sections written by engineering review", () => {

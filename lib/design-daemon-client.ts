@@ -49,6 +49,16 @@ export interface PublishedDesignBoard {
     runId: string;
 }
 
+// 守护进程返回的设计看板摘要
+export interface ListedDesignBoard {
+    id: string;
+    runId: string;
+    revision: number;
+    state: "serving" | "regenerating" | "done";
+    title?: string;
+    publishedAt: string;
+}
+
 // 守护进程健康检查结果
 interface Health {
     ok: true;
@@ -348,6 +358,63 @@ async function checkedJson(
 }
 
 /**
+ * 解析守护进程返回的看板摘要列表
+ * @param value 待解析的响应对象
+ * @returns 已校验的看板摘要
+ */
+function parseListedDesignBoards(value: Record<string, unknown>): ListedDesignBoard[] {
+    if (Object.keys(value).length !== 1 || !Array.isArray(value.boards)) {
+        throw new Error("list design boards returned an invalid response");
+    }
+    const boards: ListedDesignBoard[] = [];
+    const ids = new Set<string>();
+    for (const raw of value.boards) {
+        if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+            throw new Error("list design boards returned an invalid board");
+        }
+        const board = raw as Record<string, unknown>;
+        const allowed = new Set([
+            "id",
+            "runId",
+            "revision",
+            "state",
+            "title",
+            "publishedAt",
+        ]);
+        if (
+            Object.keys(board).some((field) => !allowed.has(field))
+            || typeof board.id !== "string"
+            || !/^b-[A-Za-z0-9-]+$/.test(board.id)
+            || ids.has(board.id)
+            || typeof board.runId !== "string"
+            || board.runId.length === 0
+            || !Number.isSafeInteger(board.revision)
+            || (board.revision as number) < 1
+            || (
+                board.state !== "serving"
+                && board.state !== "regenerating"
+                && board.state !== "done"
+            )
+            || (board.title !== undefined && typeof board.title !== "string")
+            || typeof board.publishedAt !== "string"
+            || Number.isNaN(Date.parse(board.publishedAt))
+        ) {
+            throw new Error("list design boards returned an invalid board");
+        }
+        ids.add(board.id);
+        boards.push({
+            id: board.id,
+            runId: board.runId,
+            revision: board.revision as number,
+            state: board.state,
+            ...(board.title === undefined ? {} : {title: board.title}),
+            publishedAt: board.publishedAt,
+        });
+    }
+    return boards;
+}
+
+/**
  * 将设计 HTML 发布为本地看板
  *
  * @param options 守护进程、设计产物与看板元数据
@@ -356,6 +423,7 @@ async function checkedJson(
 export async function publishDesignBoard(options: {
     daemon: EnsuredDesignDaemon;
     html: string;
+    htmlSha256: string;
     runId: string;
     revision: number;
     labels: string[];
@@ -367,6 +435,7 @@ export async function publishDesignBoard(options: {
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
             html: options.html,
+            htmlSha256: options.htmlSha256,
             runId: options.runId,
             revision: options.revision,
             labels: options.labels,
@@ -375,14 +444,50 @@ export async function publishDesignBoard(options: {
         }),
     });
     const body = await checkedJson(response, "publish design board");
+    const fields = Object.keys(body).sort();
+    if (
+        fields.length !== 5
+        || fields.join(",") !== "id,revision,sourceDir,token,url"
+        || typeof body.id !== "string"
+        || !/^b-[A-Za-z0-9-]+$/.test(body.id)
+        || typeof body.url !== "string"
+        || typeof body.token !== "string"
+        || !/^[A-Za-z0-9_-]{16,128}$/.test(body.token)
+        || body.revision !== options.revision
+        || typeof body.sourceDir !== "string"
+        || body.sourceDir.length === 0
+        || (
+            options.capabilityToken !== undefined
+            && body.token !== options.capabilityToken
+        )
+    ) {
+        throw new Error("publish design board returned an invalid response");
+    }
+    const url = new URL(body.url);
+    if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+        throw new Error("publish design board returned an invalid URL");
+    }
     return {
-        id: String(body.id),
-        url: String(body.url),
-        token: String(body.token),
-        revision: Number(body.revision),
-        sourceDir: String(body.sourceDir),
+        id: body.id,
+        url: body.url,
+        token: body.token,
+        revision: body.revision,
+        sourceDir: body.sourceDir,
         runId: options.runId,
     };
+}
+
+/**
+ * 列出守护进程当前托管的设计看板
+ * @param daemon 守护进程连接信息
+ * @returns 已严格校验的看板摘要
+ */
+export async function listDesignBoards(
+    daemon: EnsuredDesignDaemon,
+): Promise<ListedDesignBoard[]> {
+    const response = await fetch(`http://127.0.0.1:${daemon.port}/api/boards`);
+    const body = await checkedJson(response, "list design boards");
+    return parseListedDesignBoards(body);
 }
 
 /**
@@ -424,6 +529,7 @@ export async function reloadDesignBoard(options: {
     daemon: EnsuredDesignDaemon;
     board: PublishedDesignBoard;
     html: string;
+    htmlSha256: string;
     revision: number;
 }): Promise<{reloaded: true; revision: number}> {
     const response = await fetch(
@@ -434,13 +540,22 @@ export async function reloadDesignBoard(options: {
                 "Content-Type": "application/json",
                 "x-parax-design-token": options.board.token,
             },
-            body: JSON.stringify({html: options.html, revision: options.revision}),
+            body: JSON.stringify({
+                html: options.html,
+                htmlSha256: options.htmlSha256,
+                revision: options.revision,
+            }),
         },
     );
-    return await checkedJson(response, "reload design board") as unknown as {
-        reloaded: true;
-        revision: number;
-    };
+    const body = await checkedJson(response, "reload design board");
+    if (
+        Object.keys(body).sort().join(",") !== "reloaded,revision"
+        || body.reloaded !== true
+        || body.revision !== options.revision + 1
+    ) {
+        throw new Error("reload design board returned an invalid response");
+    }
+    return {reloaded: true, revision: body.revision};
 }
 
 /**

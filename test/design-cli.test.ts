@@ -8,7 +8,7 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {parseDesignArgv} from "../bin/parax-design.ts";
-import {readDesignSession} from "../lib/design-artifact.ts";
+import {readDesignSession, writeDesignFeedback} from "../lib/design-artifact.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-design.ts");
@@ -121,6 +121,10 @@ function createTasteRun(fx: Fixture, runId: string, kind: "consultation" | "shot
         DESIGN_IMAGE_PATH: fx.image,
         DESIGN_INSPECTION_STATUS: "pass",
     }));
+    json(run(fx, ["board", "render"], {
+        DESIGN_RUN_DIR: runDir,
+        DESIGN_TITLE: `Taste ${runId}`,
+    }));
     return runDir;
 }
 
@@ -138,6 +142,9 @@ describe("design artifact CLI", () => {
             ["run", "list"],
             ["run", "show"],
             ["image", "import"],
+            ["feedback", "pending"],
+            ["feedback", "submitted"],
+            ["approval", "read"],
             ["board", "render"],
             ["board", "publish"],
             ["board", "list"],
@@ -161,6 +168,8 @@ describe("design artifact CLI", () => {
         for (const args of [
             ["run", "unknown"],
             ["image", "unknown"],
+            ["feedback", "unknown"],
+            ["approval", "unknown"],
             ["board", "unknown"],
             ["system", "unknown"],
             ["finalized", "unknown"],
@@ -193,14 +202,14 @@ describe("design artifact CLI", () => {
         const created = json(run(fx, ["run", "create"], {
             DESIGN_SCREEN: "Checkout",
             DESIGN_BRANCH: "feature/checkout",
-            DESIGN_PLAN: "plan-checkout.md",
+            DESIGN_PLAN: "tester-feature-checkout-plan-20260829-100000.md",
             DESIGN_RUN_ID: "checkout-images",
         }));
         const runDir = String(created["runDir"]);
         expect(runDir).toContain(join("projects", "owner-repo", "designs"));
         expect(readDesignSession(runDir)).toMatchObject({
             runId: "checkout-images",
-            plan: "plan-checkout.md",
+            plan: "tester-feature-checkout-plan-20260829-100000.md",
             branch: "feature/checkout",
             status: "created",
         });
@@ -230,21 +239,41 @@ describe("design artifact CLI", () => {
         const html = String(rendered["html"]);
         expect(readFileSync(html, "utf8")).toContain("Checkout directions");
         expect(readDesignSession(runDir)).toMatchObject({status: "board_ready", revision: 1});
+        expect(json(run(fx, ["feedback", "pending"], {DESIGN_RUN_DIR: runDir})))
+            .toEqual({feedback: null});
+        expect(json(run(fx, ["approval", "read"], {DESIGN_RUN_DIR: runDir})))
+            .toEqual({approval: null});
+        const session = readDesignSession(runDir);
+        writeDesignFeedback(runDir, {
+            version: 1,
+            runId: "checkout-images",
+            revision: 1,
+            action: "submit",
+            preferred: "B",
+            ratings: {B: 5},
+            comments: {B: "Keep the hierarchy"},
+            overall: "Use B",
+            boardId: "b-00000000-0000-4000-8000-000000000004",
+            publishedAt: new Date(Date.parse(session.createdAt) + 1).toISOString(),
+        });
+        expect(json(run(fx, ["feedback", "submitted"], {DESIGN_RUN_DIR: runDir})))
+            .toMatchObject({feedback: {runId: "checkout-images", preferred: "B"}});
 
         const approved = json(run(fx, ["run", "approve"], {
             DESIGN_RUN_DIR: runDir,
             DESIGN_APPROVED_LABEL: "B",
             DESIGN_DIRECTION: "Use the compact B direction with inline errors.",
-            DESIGN_APPROVED_AT: "2026-08-22T00:00:00.000Z",
         }));
         expect(approved).toMatchObject({
             runId: "checkout-images",
             revision: 1,
             screen: "Checkout",
             branch: "feature/checkout",
-            plan: "plan-checkout.md",
+            plan: "tester-feature-checkout-plan-20260829-100000.md",
         });
         expect(String(approved["imagePath"])).toContain("variant-B.png");
+        expect(json(run(fx, ["approval", "read"], {DESIGN_RUN_DIR: runDir})))
+            .toEqual({approval: approved});
         expect(JSON.parse(readFileSync(join(runDir, "approved.json"), "utf8")))
             .toEqual(approved);
         expect(readDesignSession(runDir).status).toBe("approved");
@@ -264,7 +293,7 @@ describe("design artifact CLI", () => {
         const created = json(run(fx, ["run", "create"], {
             DESIGN_SCREEN: "Checkout",
             DESIGN_BRANCH: "main",
-            DESIGN_PLAN: "checkout.md",
+            DESIGN_PLAN: "tester-main-plan-20260829-100000.md",
             DESIGN_RUN_ID: "guarded-run",
         }));
         const runDir = String(created["runDir"]);
@@ -308,7 +337,6 @@ describe("design artifact CLI", () => {
             DESIGN_RUN_DIR: consultation,
             DESIGN_APPROVED_LABEL: "A",
             DESIGN_DIRECTION: "Use the approved consultation direction",
-            DESIGN_APPROVED_AT: "2026-08-24T10:00:00.000Z",
             DESIGN_TASTE_EVIDENCE: tasteEvidence("Geist"),
         }));
         const shotgun = createTasteRun(fx, "shotgun-taste", "shotgun");
@@ -316,7 +344,6 @@ describe("design artifact CLI", () => {
             DESIGN_RUN_DIR: shotgun,
             DESIGN_APPROVED_LABEL: "A",
             DESIGN_DIRECTION: "Use the approved shotgun direction",
-            DESIGN_APPROVED_AT: "2026-08-24T11:00:00.000Z",
             DESIGN_TASTE_EVIDENCE: tasteEvidence("GEIST"),
         }));
 

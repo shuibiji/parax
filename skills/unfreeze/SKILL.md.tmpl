@@ -25,21 +25,18 @@ Use when asked to "unfreeze", "unlock edits", "remove freeze", or "allow all edi
 
 ## Clear the boundary
 
-The freeze state lives at `~/.parax/freeze-dir.txt` (a single absolute path
-written by /freeze). Run:
+The current project's freeze state lives at
+`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/freeze-dir.txt`. Do not read or remove it with shell text
+tools. Run:
 
 ```bash
-STATE=~/.parax/freeze-dir.txt
-if [ -f "$STATE" ]; then
-  PREV=$(cat "$STATE")
-  rm -f "$STATE"
-  echo "Freeze boundary cleared (was: $PREV). Write/Edit allowed everywhere."
-else
-  echo "No freeze boundary was set."
-fi
+SLUG="$SLUG" bun ${PARAX_ROOT}/bin/parax-freeze.ts clear
 ```
 
-Tell the user the result. The plugin-level freeze hook remains registered through
+The command must exit zero before its JSON is used. `removed:"valid"` reports the previous boundary,
+`removed:"corrupt"` confirms that an existing malformed or symlink state was explicitly removed, and
+`removed:"absent"` is the idempotent no-op. Tell the user the exact result; never present corrupt state as
+if it had been absent. The plugin-level freeze hook remains registered through
 `hooks/hooks.json`; with no state file it allows every path (PASS). To re-freeze,
 run `/freeze` again.
 

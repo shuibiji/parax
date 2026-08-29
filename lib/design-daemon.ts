@@ -2,7 +2,7 @@
  * @fileoverview 提供本地设计看板守护进程及其 HTTP 运行时
  */
 
-import {randomBytes, randomUUID} from "node:crypto";
+import {createHash, randomBytes, randomUUID} from "node:crypto";
 import {
     appendFileSync,
     existsSync,
@@ -192,6 +192,15 @@ function safeRealFile(path: string): {file: string; dir: string} {
 }
 
 /**
+ * 计算设计看板 HTML 的字节摘要
+ * @param content HTML 正文
+ * @returns SHA-256 小写十六进制摘要
+ */
+function htmlSha256(content: string): string {
+    return createHash("sha256").update(content).digest("hex");
+}
+
+/**
  * 判断文件是否位于指定目录内
  *
  * @param path 文件路径
@@ -291,6 +300,18 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         } catch (error) {
             return jsonBodyError(error);
         }
+        const allowedFields = new Set([
+            "html",
+            "htmlSha256",
+            "runId",
+            "revision",
+            "labels",
+            "title",
+            "capabilityToken",
+        ]);
+        if (Object.keys(body).some((field) => !allowedFields.has(field))) {
+            return jsonError(400, "Unexpected board publication field");
+        }
         const html = typeof body.html === "string" ? body.html : "";
         let resolved: {file: string; dir: string};
         try {
@@ -325,7 +346,16 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
             requestedToken = body.capabilityToken;
         }
         const title = typeof body.title === "string" ? body.title : undefined;
+        const requestedHtmlSha256 = typeof body.htmlSha256 === "string"
+            ? body.htmlSha256
+            : "";
+        if (!/^[a-f0-9]{64}$/.test(requestedHtmlSha256)) {
+            return jsonError(400, "htmlSha256 must be a SHA-256 digest");
+        }
         const htmlContent = readFileSync(resolved.file, "utf8");
+        if (htmlSha256(htmlContent) !== requestedHtmlSha256) {
+            return jsonError(409, "HTML bytes changed before board publication");
+        }
         for (const board of boards.values()) {
             if (board.sourceDir === resolved.dir && board.state !== "done") {
                 const exact = board.runId === runId
@@ -413,6 +443,7 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
             return jsonError(/revision/i.test(message) ? 409 : 400, message);
         }
         const augmented = {
+            version: 1 as const,
             ...parsed,
             boardId: board.id,
             publishedAt: new Date(board.publishedAt).toISOString(),
@@ -460,6 +491,9 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         } catch (error) {
             return jsonBodyError(error);
         }
+        if (Object.keys(body).sort().join(",") !== "html,htmlSha256,revision") {
+            return jsonError(400, "Reload requires html, htmlSha256, and revision");
+        }
         const requestedRevision = body.revision;
         const html = typeof body.html === "string" ? body.html : "";
         let resolved: {file: string; dir: string};
@@ -472,6 +506,13 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
             return jsonError(403, `HTML path must stay within ${board.allowedDir}`);
         }
         const htmlContent = readFileSync(resolved.file, "utf8");
+        if (
+            typeof body.htmlSha256 !== "string"
+            || !/^[a-f0-9]{64}$/.test(body.htmlSha256)
+            || htmlSha256(htmlContent) !== body.htmlSha256
+        ) {
+            return jsonError(409, "HTML bytes changed before board reload");
+        }
         if (requestedRevision !== board.revision) {
             if (
                 requestedRevision === board.revision - 1

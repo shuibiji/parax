@@ -2,11 +2,20 @@
  * @fileoverview 验证浏览器守护进程的请求边界、状态和恢复流程
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdtempSync, readFileSync, rmSync, statSync} from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright";
 
+import {readBrowserRuntimeLog} from "../lib/browser-logs.ts";
 import {type BrowserRequest} from "../lib/browser-commands.ts";
 import {
     browserDaemonStatus,
@@ -233,6 +242,24 @@ describe("browser daemon runtime", () => {
 });
 
 describe("browser daemon process", () => {
+    test("removes malformed runtime state before reporting the daemon as stopped", async () => {
+        const fx = fixture();
+        const paths = browserPaths(fx.stateRoot, fx.slug);
+        mkdirSync(paths.browserDir, {recursive: true});
+        writeFileSync(paths.daemonFile, "{not-json}\n");
+        expect(await browserDaemonStatus({
+            stateRoot: fx.stateRoot,
+            slug: fx.slug,
+            runtimeVersion: "1.0.0",
+        })).toEqual({
+            ok: true,
+            running: false,
+            slug: fx.slug,
+            staleRecovered: true,
+        });
+        expect(existsSync(paths.daemonFile)).toBe(false);
+    });
+
     test("publishes private state, executes commands, and waits for shutdown", async () => {
         const fx = fixture();
         const paths = browserPaths(fx.stateRoot, fx.slug);
@@ -241,6 +268,7 @@ describe("browser daemon process", () => {
             slug: fx.slug,
             stateFile: paths.daemonFile,
             runtimeVersion: "1.0.0",
+            logPath: paths.logFile,
             manager: {
                 /**
                  * 回显浏览器命令名称
@@ -266,6 +294,9 @@ describe("browser daemon process", () => {
         await daemon.stop();
         expect(existsSync(paths.daemonFile)).toBe(false);
         expect(stopped).toBe(1);
+        expect(readBrowserRuntimeLog(paths.logFile)?.map((record) => record.message)).toEqual([
+            "stopped code=0",
+        ]);
     });
 
     test.skipIf(!executablePath)("starts one real project daemon under concurrent callers and rejects runtime drift", async () => {
@@ -289,6 +320,7 @@ describe("browser daemon process", () => {
         ]);
         expect(second.pid).toBe(first.pid);
         expect(second.port).toBe(first.port);
+        expect(existsSync(join(paths.browserDir, "startup.log"))).toBe(false);
         expect(await sendBrowserCommand(first, {command: "tabs"})).toMatchObject({tabs: expect.any(Array)});
         expect(await browserDaemonStatus(options)).toMatchObject({running: true, pid: first.pid, runtimeVersion});
         await expect(ensureBrowserDaemon({...options, runtimeVersion: "999.0.0"})).rejects.toThrow(/version/i);

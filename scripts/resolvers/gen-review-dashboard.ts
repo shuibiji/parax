@@ -20,8 +20,12 @@ export function genReviewDashboard(_skillName: string): string {
 After writing the review record, read the ledger and print a status table:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-review-log.ts read
+bun \${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
 \`\`\`
+
+The command returns a validated empty array when the optional ledger family is absent. A non-zero
+exit means an existing ledger is malformed, ambiguous, or unreadable: STOP and report the concrete
+error. Never turn that failure into an empty history or continue from partial records.
 
 The output is JSON records followed by a \`---HEAD---\` marker and the current HEAD
 commit hash. Parse the records BEFORE the marker as the ledger; take the line AFTER
@@ -82,11 +86,12 @@ consensus data). They get no table row and no consumer gates on them.
 clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
-Before judging a plan-scoped review row, determine whether the current selected plan has an
-embedded CASE by running \`parax-plan-artifact.ts case-read\` against that exact plan. Exit 0 means
-CASE is present; validate the same plan with \`parax-case-validate.ts\` before using the review row.
-Exit 3 means absent. Any other result or validation failure means the plan artifact is unreadable or
-invalid and therefore NOT CLEARED. Do not look for a separate case file.
+Before judging a plan-scoped review row, run \`parax-plan-artifact.ts snapshot-durable\` once against the
+exact current selected Plan and retain the object as \`DASHBOARD_PLAN_SNAPSHOT\`. A parser failure means
+the Plan is unreadable or malformed and therefore NOT CLEARED. Use only
+\`DASHBOARD_PLAN_SNAPSHOT.caseReport\`: non-null means a CASE is present and already passed CASE-shape
+and visual-target validation in that same parser call; null means absent. Do not reopen the Plan or
+look for a separate case file.
 
 - **CLEARED** — the most recent plan-scoped \`review\` record has \`status: "clean"\`, is
   within 7 days, its \`commit\` matches the current HEAD from the \`---HEAD---\` trailer,
@@ -121,11 +126,9 @@ branch."
 
 **Staleness detection:**
 After displaying the table, check whether any shown review may be stale:
-- For each row whose record has a \`commit\` field: compare it against the HEAD you read
-  from the \`---HEAD---\` trailer. If they differ, count the commits since:
+- For each shown row, compare its \`commit\` against the HEAD read from the
+  \`---HEAD---\` trailer. If they differ, count the commits since:
   \`git rev-list --count <stored-commit>..HEAD\`.
   Display: "Note: {type} review from {date} may be stale — {N} commits since review."
-- For records without a \`commit\` field (legacy rows): display "Note: {type} review from
-  {date} has no commit tracking — consider re-running for accurate staleness detection."
 - If every shown record matches the current HEAD, display no staleness notes.`;
 }

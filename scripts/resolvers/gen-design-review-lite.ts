@@ -14,11 +14,14 @@ export function genDesignReviewLite(): string {
 Run this inline section only when the Ship diff contains user-visible frontend files or design-system
 changes. Backend-only, docs-only, test-only, and generated metadata diffs skip it without a ledger row.
 
-This is a static diff pass, not a browser review. Run \`parax-design.ts system check\` and read the returned
-\`target\` only when its status is \`canonical\`. Then read the exact changed components/styles/templates
-and relevant tests. Check:
+This is a static diff pass, not a browser review. Run \`parax-design.ts system check\` and use the
+closed result only after exit zero. \`status:"missing"\` means there is no optional root Design
+constraint. \`status:"canonical"\` returns the validated \`content\` and eight fixed \`sections\` for
+this pass. Any nonzero result means the root candidate is malformed or unreadable: STOP instead of
+treating it as absent. Do not read the returned \`target\` or root \`DESIGN.md\` directly. Then read
+the exact changed components/styles/templates and relevant tests. Check:
 
-1. design-token and configured Design/Plan direction consistency;
+1. design-token and root Design/Plan direction consistency;
 2. semantic structure, labels, focus order, keyboard reachability, and obvious contrast defects;
 3. responsive rules, overflow, clipping, tap targets, fixed positioning, and reduced-motion handling;
 4. loading, empty, error, disabled, hover, focus, and validation states changed by the diff;
@@ -33,7 +36,7 @@ consistency, or rendered interaction judgment, report the exact surface and reco
 After the static pass and any Fix-First reruns, write exactly one branch-scoped row:
 
 \`\`\`bash
-echo '{"type":"design-review-lite","ts":"<ISO-8601>","status":"<clean|issues_found>","frontend_files":N,"mechanical_issues":N,"unresolved_visual_recommendations":N,"commit":"<short-sha>"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"design-review-lite","status":"<clean|issues_found>","frontend_files":N,"mechanical_issues":N,"unresolved_visual_recommendations":N}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
 \`\`\`
 
 Substitute every placeholder from this pass. \`status\` is \`clean\` only when no proven mechanical

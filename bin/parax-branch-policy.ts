@@ -3,6 +3,7 @@
  * @fileoverview 检查受保护分支并执行 ask 或 smart 命名策略
  */
 
+import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 
 import {
@@ -13,11 +14,17 @@ import {
     validateBranchName,
     type BranchType,
 } from "../lib/branch-policy.ts";
-import {resolveBranchSettings} from "../lib/project-settings.ts";
+import {
+    readProjectSettings,
+    resolveBranchSettings,
+    writeProjectSettings,
+    type BranchNamingSettings,
+    type ProjectSettings,
+} from "../lib/project-settings.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
 // 支持的分支策略操作
-const ACTIONS = ["status", "suggest", "validate"] as const;
+const ACTIONS = ["status", "suggest", "validate", "configure"] as const;
 type BranchAction = (typeof ACTIONS)[number];
 
 // 远端分支查询结果
@@ -41,11 +48,14 @@ interface BranchArgs {
 
 // 分支策略命令帮助文本
 const USAGE = [
-    "Usage: parax branch <status|suggest|validate> [options]",
+    "Usage: parax branch <status|suggest|validate|configure> [options]",
     "",
     "  status [--project <path>] [--slug <slug>]",
     "  suggest --type <feat|fix|refactor|docs|test|chore> --text <slug> [--ticket <id>]",
     "  validate --name <branch>",
+    "  configure [--project <path>] [--slug <slug>] < project-settings-patch.json",
+    "    fields: branch_naming, base_branch, protected_branches",
+    "    omitted fields are preserved; null removes one field",
 ].join("\n");
 
 /**
@@ -230,11 +240,74 @@ function branchExistence(
 }
 
 /**
+ * 读取并校验项目设置补丁输入
+ * @returns 省略字段保留且空值删除的设置补丁
+ */
+function projectSettingsPatch(): ProjectSettings {
+    const bytes = readFileSync(0);
+    if (bytes.byteLength === 0) {
+        throw new Error("configure requires one JSON object on stdin");
+    }
+    let content: string;
+    try {
+        content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+    } catch {
+        throw new Error("configure input is not valid UTF-8");
+    }
+    let value: unknown;
+    try {
+        value = JSON.parse(content) as unknown;
+    } catch (error) {
+        throw new Error(`configure input is not valid JSON: ${(error as Error).message}`);
+    }
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new Error("configure input must be one JSON object");
+    }
+    const input = value as Record<string, unknown>;
+    const allowed = new Set(["branch_naming", "base_branch", "protected_branches"]);
+    const keys = Object.keys(input);
+    if (keys.length === 0) {
+        throw new Error("configure input must contain at least one project setting");
+    }
+    for (const key of keys) {
+        if (!allowed.has(key)) {
+            throw new Error(`configure input contains unknown field ${key}`);
+        }
+    }
+    const patch: ProjectSettings = {};
+    if (Object.hasOwn(input, "branch_naming")) {
+        patch.branch_naming = input.branch_naming === null
+            ? undefined
+            : input.branch_naming as BranchNamingSettings;
+    }
+    if (Object.hasOwn(input, "base_branch")) {
+        patch.base_branch = input.base_branch === null
+            ? undefined
+            : input.base_branch as string;
+    }
+    if (Object.hasOwn(input, "protected_branches")) {
+        patch.protected_branches = input.protected_branches === null
+            ? undefined
+            : input.protected_branches as string[];
+    }
+    return patch;
+}
+
+/**
  * 执行分支策略命令
  * @param args 已解析参数
  * @returns 进程退出码
  */
 function dispatch(args: BranchArgs): number {
+    if (args.action === "configure") {
+        const result = writeProjectSettings(args.slug, projectSettingsPatch());
+        process.stdout.write(`${JSON.stringify({
+            changed: result.changed,
+            path: result.path,
+            settings: readProjectSettings(result.path),
+        })}\n`);
+        return 0;
+    }
     const settings = resolveBranchSettings(args.slug);
     if (args.action === "status") {
         const current = git(["branch", "--show-current"], args.projectRoot);

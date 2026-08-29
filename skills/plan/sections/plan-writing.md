@@ -9,9 +9,9 @@ Run:
 bun ${PARAX_ROOT}/bin/parax-todos.ts check
 ```
 
-The command returns JSON with `status` and the resolved `target` path. Read that exact target only when the status is `canonical`. Open work is in component sections before `## Completed`; completed entries are history, not current work.
+Treat exit `0` as the only canonical state and consume the returned `content`, `open`, and `completed` fields. Do not read the returned `target` or root `TODOS.md` directly. Exit `3` with `status: "missing"` is the fixed optional no-data state. Any other exit, malformed JSON, or existing malformed file stops this TODO flow; never treat it as missing or continue from partial content. Completed records are history, not current work.
 
-Do not write, annotate, reorganize, or complete any item in this mode.
+Do not write, annotate, or complete any item in this mode.
 
 ### 5.1 How to do it
 
@@ -43,8 +43,8 @@ with the user in Step 6.
 ### Plan Sections
 
 plan.md is the living design doc: /plan writes the initial version,
-and downstream reviews — plan-review, plan-eng-review, autoplan — edit its body directly
-when they find problems, rather than routing back to /plan. There is no supersede
+and downstream reviews — plan-review, plan-eng-review, autoplan — stage a complete revision
+when they find problems, then publish it through the shared TypeScript writer. There is no supersede
 mechanism and no frontmatter. A standalone plan-review / plan-eng-review / codex run validates and
 replaces one `## PARAX REVIEW REPORT` section through the shared plan-artifact writer. It is
 terminal without CASE and immediately precedes terminal CASE when one exists.
@@ -100,16 +100,25 @@ behavior standards. The plan remains the primary requirement.
   staged revision through `parax-plan-artifact.ts plan-replace`; do not rename or duplicate it.
   The filename convention is `{USER}-{ORIGIN_BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md`;
   the branch segment records provenance and does not own the project plan.
-- Write the draft to the staged `.md.partial` path beside the final plan, NOT to the final
-  `.md` path or a bare `plan.md` in the cwd. Then Read the staged file back and confirm it
-  is readable and communicates an identifiable requirement and a chosen direction — as
-  CONCEPTS found anywhere in the body, NOT a checklist of the 10 headings. Include the
-  template sections that apply; a section with genuinely nothing to say may be marked
-  "none" or omitted rather than padded. A missing heading is never "structurally broken".
-- Publish with the Step 6.3 `mv` only after readback and user approval. Until that rename,
-  plan locators ignore the staged file; after publication, plan.md is the living design doc.
-- Downstream reviews (plan-review, plan-eng-review, autoplan) edit the plan body as
-  needed. A standalone plan-review / plan-eng-review / codex run replaces the
+- Write semantic Plan data only to the temporary JSON path reserved in Step 6.2. New mode starts
+  from all-null optional fields; revise mode starts from the one typed `PLAN_SNAPSHOT.planBase` value.
+  The model supplies section bodies and optional gate/evidence content only. The production
+  `plan-base-replace-staged` command owns `# Plan`, optional lineage, gate headings, all ten base
+  headings, independent-review heading, their order and cardinality. It renders into the exact staged
+  path returned by preparation. New mode uses a reserved `.md.partial` beside the final plan; revise
+  mode uses a unique `plan-revision-<pid>-<uuid>.md` under the ParaX state `tmp/` directory with its
+  matching strict baseline sidecar. Never write fixed Plan Markdown or the durable plan path directly.
+  Read the complete staged file back and confirm it communicates an identifiable requirement and
+  chosen direction as concepts found anywhere in the body, not as a checklist of the ten headings.
+  Include the template sections that apply; a section with genuinely nothing to say stays `null` or
+  carries an explicit semantic "none" value rather than padded prose. A missing optional heading is
+  never "structurally broken".
+- After complete readback and user approval, publish through the production TypeScript command:
+  `new-publish` creates the reserved new plan, while `plan-replace` validates the complete revision,
+  rejects a stale baseline, and atomically replaces the exact existing plan. Never publish with shell
+  redirection, `mv`, or another filesystem command.
+- Downstream reviews (plan-review, plan-eng-review, autoplan) stage complete Plan revisions as
+  needed and publish only through the shared writer. A standalone plan-review / plan-eng-review / codex run replaces the
   `## PARAX REVIEW REPORT`; it is terminal when CASE is absent and immediately precedes
   `## PARAX CASE REPORT` when CASE exists. Autoplan logs reviews to the ledger instead;
   the next standalone review rebuilds the report from that ledger. plan-eng-review also
@@ -257,25 +266,26 @@ the user accepted or kept. If `source: unavailable`, do not write an empty secti
 
 Handle proposed backlog work one item at a time. Show the concrete item and ask for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
 
-After an explicit Add decision, create a temporary JSON file outside the repository with the fields documented in `${PARAX_ROOT}/docs/TODOS-format.md`. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
+After an explicit Add decision, use the Write tool to create a temporary semantic JSON file with the exact fields and order documented in `${PARAX_ROOT}/docs/TODOS-format.md`. Do not stage formal Markdown. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-todos.ts add < "$TODO_INPUT"
+bun ${PARAX_ROOT}/bin/parax-todos.ts add "$TODO_INPUT"
 ```
 
-Report the returned item ID and whether the file changed. An identical rerun is a no-op. Do not hand-edit a checkbox or invent another TODO format. This path never completes an item.
+Consume the returned item ID, state, and `changed` value. An identical open retry is a no-op. Once `Fixed` exists, the semantic fields are immutable: an exact retry is a no-op and changed content stops. A completed identity follows the same immutable rule. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
 
 ---
 
 ## Step 6 — Confirm and Write
 
-### 6.1 Prepare the complete draft
+### 6.1 Prepare the semantic draft
 
-Assemble the full plan.md draft — this includes any gate outcome sections drafted in Step 4
-plus the applicable template plan sections from Step 5. Do not ask a separate approval question
-before staging. Step 6.2 writes only the staged file, and Step 6.3 performs readback before the one
-publication decision. If the user volunteers a correction while the draft is being shown, apply it
-before staging; otherwise continue to 6.2.
+Assemble the Plan content data — any gate outcome from Step 4, the applicable ten section bodies from
+Step 5, and optional independent-review evidence. Do not assemble fixed Markdown headings or their
+order. Step 6.2 writes this semantic data to a temporary JSON input; TypeScript renders the complete
+staged Plan. Do not ask a separate approval question before staging. Step 6.3 reads the TypeScript
+result before the one publication decision. If the user volunteers a correction while the draft is
+being shown, update the semantic data before staging; otherwise continue to 6.2.
 
 ### 6.2 Write plan.md
 
@@ -288,14 +298,7 @@ The plan is a project-level requirement artifact. Choose the publication path fr
 ```bash
 # PARAX_PLAN_PREPARE_REVISION_BEGIN
 : "${PLAN_FILE:?set PLAN_FILE to the exact revision target selected in Step 0}"
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_FILE" || exit $?
-state_root="${PARAX_STATE_ROOT:-$HOME/.parax}"
-mkdir -p "$state_root/tmp"
-PLAN_TEMP="$state_root/tmp/plan-revision-${BASHPID:-$$}-$(date +%Y%m%d-%H%M%S)-$(date +%N).md"
-if [ -e "$PLAN_TEMP" ]; then
-  echo "PLAN: REVISION_TEMP_COLLISION $PLAN_TEMP"; exit 1
-fi
-printf 'PLAN_PUBLICATION_MODE=revise\nPLAN_FILE=%s\nPLAN_TEMP=%s\n' "$PLAN_FILE" "$PLAN_TEMP"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
 # PARAX_PLAN_PREPARE_REVISION_END
 ```
 
@@ -305,59 +308,78 @@ printf 'PLAN_PUBLICATION_MODE=revise\nPLAN_FILE=%s\nPLAN_TEMP=%s\n' "$PLAN_FILE"
 
 ```bash
 # PARAX_PLAN_PREPARE_WRITE_BEGIN
-branch=$(git branch --show-current)
-# On a detached HEAD the key degrades to "unknown", filing an orphan plan under a name
-# that collides with every other detached run. Stop hard instead.
-if [ -z "$branch" ]; then
-  echo "PLAN: DETACHED_HEAD"; exit 1
-fi
-user=$(git config user.name)
-branch_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$branch")
-slug=$(bun ${PARAX_ROOT}/bin/parax-slug.ts)
-plan_dir=$(bun ${PARAX_ROOT}/bin/parax-plan-locate.ts --slug "$slug" --print-dir) || exit $?
-mkdir -p "$plan_dir"
-user_safe=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$user")
-ts=$(date +%Y%m%d-%H%M%S)
-plan_id="${user_safe}-${branch_safe}-plan-${ts}"
-plan_file="$plan_dir/${plan_id}.md"
-plan_temp="$plan_file.partial"
-if [ -e "$plan_file" ] || [ -e "$plan_temp" ]; then
-  echo "PLAN: NAME_COLLISION $plan_file"; exit 1
-fi
-printf 'PLAN_PUBLICATION_MODE=new\nPLAN_FILE=%s\nPLAN_TEMP=%s\n' "$plan_file" "$plan_temp"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts new-prepare || exit $?
 # PARAX_PLAN_PREPARE_WRITE_END
 ```
 
 `PLAN: DETACHED_HEAD` printed → STOP: "Detached HEAD — switch to a branch so the plan
 filename can retain its origin provenance."
 
-The filename format is `{USER}-{ORIGIN_BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`. Creating another
+The filename format is `{USER}-{ORIGIN_BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md`. Creating another
 requirement creates another timestamped plan, including on `main` or on the same feature branch.
 The files are project alternatives until the active workflow or the user selects one; they are not
 automatically a revision chain and the newest file is not automatically authoritative.
 
-Write the complete draft with the Write tool to the exact `$PLAN_TEMP` path printed by the chosen
-preparation block. Never write directly to `$PLAN_FILE`.
+Create one transient semantic input after the preparation command:
 
-- **New mode:** the `.partial` file sits beside the final plan and stays invisible to project plan
-  discovery until readback succeeds. The plan is a flat file under the project SLUG state at
-  `~/.parax/projects/<slug>/`. It is not a bare `plan.md`, has no frontmatter, and starts with optional `> Continues: <old-plan-file>` lineage only when Related Plan Discovery's
-  "Build on" choice created this separate requirement.
-- **Revise mode:** stage the complete current file with the corrected requirement body. Preserve
-  the existing `## PARAX REVIEW REPORT` and `## PARAX CASE REPORT` bodies unchanged and in their
-  valid tail order; `/plan` owns neither generated section. The required follow-up reviews and
-  `/plan-case` replace them later. Do not add lineage, rename the plan, or create another plan.
+```bash
+PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
+mkdir -p "$PLAN_TMP_DIR"
+PLAN_BASE_INPUT=$(mktemp "$PLAN_TMP_DIR/plan-base.XXXXXXXX.json")
+printf 'PLAN_BASE_INPUT=%s\n' "$PLAN_BASE_INPUT"
+```
 
-If Step 4 drafted any gate outcome sections
-(`## Gate — Reframe`, `## Gate — Risk Accepted`, `## Unverified — Gate Not Run`),
-include them after the lineage line, before `## Problem Statement`. Then `## Problem Statement`.
-If the Outside Voice step ran and produced a second opinion, also write an
-`## Independent Review Evidence` section (its substance, per that step) into the plan body here —
-there is no `## PARAX REVIEW REPORT` yet (reviews create or replace it later through the shared
-plan-artifact writer), so it simply sits among
-the sections. If the outside voice did not run, omit the section.
-Controlled planning skills can edit applicable plan sections directly in place; there is no
-supersede mechanism for correcting the current requirement — one file, edited over time.
+Write exactly one JSON object to `PLAN_BASE_INPUT` with the Write tool. Do not write fixed Plan
+headings, ordering, lineage syntax, gate headings, or independent-review headings yourself:
+
+```json
+{
+  "continues": null,
+  "restorePoint": null,
+  "gate": null,
+  "sections": {
+    "problemStatement": null,
+    "motivation": null,
+    "constraints": null,
+    "narrowestWedge": null,
+    "nonGoals": null,
+    "premises": null,
+    "recommendedApproach": null,
+    "risksAndDrawbacks": null,
+    "dependencies": null,
+    "openQuestions": null
+  },
+  "independentReviewEvidence": null
+}
+```
+
+The root and `sections` fields are closed and always present. Each semantic body is a string or
+`null`; `null` omits that optional node. A body may contain normal Markdown, tables, diagrams, and
+third-level headings, but not a first- or second-level heading. TypeScript owns every second-level
+Plan node.
+
+- **New mode:** start from the JSON shape above. Set `continues` only to the canonical old Plan
+  filename when Related Plan Discovery's Build on choice created this separate requirement. Set one
+  optional `gate` as `{"type":"reframe|riskAccepted|unverified","body":"semantic body"}`. Set
+  `independentReviewEvidence` only when the outside voice ran.
+- **Revise mode:** start from `PLAN_SNAPSHOT.planBase`, change only the accepted semantic values, and
+  preserve unrelated values. Do not add lineage or change `continues`. `/plan` does not own the
+  report, CASE, Design, Failure Modes, Implementation Tasks, or Decision Audit Trail; the Plan writer
+  preserves that machine tail unchanged.
+
+Render the complete staged Plan through TypeScript:
+
+```bash
+: "${PLAN_TEMP:?set PLAN_TEMP to the prepared Plan draft path}"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-base-replace-staged \
+  "$PLAN_TEMP" "$PLAN_BASE_INPUT" || exit $?
+```
+
+The writer validates the closed input, writes the fixed `# Plan` title, optional lineage and gate,
+ten optional base nodes in canonical order, optional independent-review evidence, and preserves the
+existing machine tail. It locks and atomically replaces only `PLAN_TEMP`; it never changes
+`PLAN_FILE`. A failure preserves `PLAN_BASE_INPUT`, `PLAN_TEMP`, and any revision baseline for
+diagnosis. Correct the semantic JSON and rerun the command; never repair fixed Markdown with Edit.
 
 ### 6.3 Readback
 
@@ -374,14 +396,16 @@ marked "none" or omitted. A missing heading is never "structurally broken".
   `Premises confirmed — proceed, revise, or reject? <parax-qid:plan-premises-confirm>`
   - **Accept (recommended)** → publish with the block matching `PLAN_PUBLICATION_MODE` below.
     The exact plan path remains active for downstream reviews and CASE generation.
-  - **Revise** → edit `$PLAN_TEMP`, repeat readback, and ask this confirmation again.
-  - **Reject** → remove `$PLAN_TEMP`. In revise mode the current plan is unchanged; in new
-    mode no plan is published.
+  - **Revise** → edit semantic values in `$PLAN_BASE_INPUT`, rerun `plan-base-replace-staged`,
+    repeat readback, and ask this confirmation again.
+  - **Reject** → remove `$PLAN_BASE_INPUT`, `$PLAN_TEMP`, and, in revise mode, its matching
+    `$PLAN_BASE`. The current plan stays byte-identical in revise mode; new mode publishes no plan.
 - **too thin to identify a requirement or direction** → tell the user it is thin and ask
-  whether to revise or keep it. Revise `$PLAN_TEMP` and repeat readback, or return to the
-  confirmation above if the user explicitly keeps it. Do not reject it for missing headings.
-- **user walks away** → clean up the staged file. Revise mode leaves the current plan
-  unchanged; new mode publishes no plan.
+  whether to revise or keep it. Revise `$PLAN_BASE_INPUT`, rerun the typed writer, and repeat
+  readback, or return to the confirmation above if the user explicitly keeps it. Do not reject it
+  for missing headings.
+- **user walks away** → apply the same staging cleanup as Reject. Revise mode leaves the current
+  plan byte-identical; new mode publishes no plan.
 
 **New requirement publication:** run this block only with `PLAN_PUBLICATION_MODE=new` and the
 exact final/staged paths printed by Step 6.2:
@@ -392,26 +416,8 @@ exact final/staged paths printed by Step 6.2:
 [ "$PLAN_PUBLICATION_MODE" = "new" ] || { echo "PLAN: WRONG_PUBLICATION_MODE"; exit 1; }
 : "${PLAN_FILE:?set PLAN_FILE to the path printed by Step 6.2}"
 : "${PLAN_TEMP:?set PLAN_TEMP to the path printed by Step 6.2}"
-if [ "$PLAN_TEMP" != "$PLAN_FILE.partial" ]; then
-  echo "PLAN: PUBLISH_STATE_INVALID"; exit 1
-fi
-if [ -f "$PLAN_FILE" ] && [ ! -e "$PLAN_TEMP" ]; then
-  if grep -q '[^[:space:]]' "$PLAN_FILE"; then
-    printf 'PLAN_PUBLISHED=%s\n' "$PLAN_FILE"
-    exit 0
-  fi
-  echo "PLAN: PUBLISH_STATE_INVALID"; exit 1
-fi
-if [ ! -f "$PLAN_TEMP" ] || [ -e "$PLAN_FILE" ]; then
-  echo "PLAN: PUBLISH_STATE_INVALID"; exit 1
-fi
-if ! grep -q '[^[:space:]]' "$PLAN_TEMP"; then
-  echo "PLAN: EMPTY_DRAFT"; exit 1
-fi
-if ! mv -- "$PLAN_TEMP" "$PLAN_FILE"; then
-  echo "PLAN: PUBLISH_FAILED $PLAN_TEMP"; exit 1
-fi
-printf 'PLAN_PUBLISHED=%s\n' "$PLAN_FILE"
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts new-publish "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+if [ -n "${PLAN_BASE_INPUT:-}" ]; then rm -f -- "$PLAN_BASE_INPUT"; fi
 # PARAX_PLAN_PUBLISH_END
 ```
 
@@ -424,9 +430,10 @@ the exact current/staged paths printed by Step 6.2:
 [ "$PLAN_PUBLICATION_MODE" = "revise" ] || { echo "PLAN: WRONG_PUBLICATION_MODE"; exit 1; }
 : "${PLAN_FILE:?set PLAN_FILE to the exact revision target}"
 : "${PLAN_TEMP:?set PLAN_TEMP to the staged complete revision}"
-[ -f "$PLAN_FILE" ] && [ -f "$PLAN_TEMP" ] || { echo "PLAN: REVISION_STATE_INVALID"; exit 1; }
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-rm -f -- "$PLAN_TEMP"
+: "${PLAN_BASE:?set PLAN_BASE to the baseline record printed by Step 6.2}"
+[ -f "$PLAN_FILE" ] && [ -f "$PLAN_TEMP" ] && [ -f "$PLAN_BASE" ] || { echo "PLAN: REVISION_STATE_INVALID"; exit 1; }
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+if [ -n "${PLAN_BASE_INPUT:-}" ]; then rm -f -- "$PLAN_BASE_INPUT"; fi
 printf 'PLAN_REVISED=%s\n' "$PLAN_FILE"
 # PARAX_PLAN_REVISION_PUBLISH_END
 ```
@@ -444,4 +451,3 @@ Only if this session produced a durable insight (see Capture learnings below).
 plan.md passed readback and the user approved it. The plan file on disk is the project-level
 artifact; this workflow keeps its exact path. Later skills use that active/user-named path first,
 then the shared project locator only when no exact path is available.
-

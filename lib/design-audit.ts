@@ -2,11 +2,12 @@
  * @fileoverview 管理设计审计证据、截图与最终报告
  */
 
-import {randomUUID} from "node:crypto";
+import {createHash, randomUUID} from "node:crypto";
 import {
     chmodSync,
     copyFileSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     readdirSync,
     readFileSync,
@@ -24,7 +25,7 @@ import {
 } from "./browser-commands.ts";
 import {readImageMetadata} from "./image-metadata.ts";
 import {readVisualComparisonArtifact} from "./design-visual-comparison.ts";
-import {writeFileAtomic} from "./file-transaction.ts";
+import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
 // 设计审计所关联的计划与设计运行记录
 export interface DesignAuditComparison {
@@ -38,10 +39,12 @@ export type DesignAuditScreenshotPhase = "evidence" | "before" | "after";
 
 // 已登记截图的尺寸、路径与时间信息
 export interface DesignAuditScreenshot {
+    id: string;
     phase: DesignAuditScreenshotPhase;
     width: number;
     height: number;
     path: string;
+    sha256: string;
     addedAt: string;
 }
 
@@ -55,6 +58,8 @@ export interface DesignAuditState {
     status: "open" | "finalized";
     screenshots: DesignAuditScreenshot[];
     reportPath: string | null;
+    reportSha256: string | null;
+    reportBytes: number | null;
     summary: string | null;
     createdAt: string;
     updatedAt: string;
@@ -69,8 +74,149 @@ export interface ListedDesignAudit {
 
 // 审计标识符允许的格式
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+// 计划文件名的固定结构
+const PLAN_BASENAME = /^.+-plan-\d{8}-\d{6}\.md$/;
 // 需要从 URL 中遮蔽的敏感查询键
 const SENSITIVE_QUERY_KEY = /auth|code|credential|key|password|secret|session|signature|token/i;
+// 审计状态的固定字段
+const AUDIT_FIELDS = [
+    "version",
+    "auditId",
+    "slug",
+    "targetUrl",
+    "compared",
+    "status",
+    "screenshots",
+    "reportPath",
+    "reportSha256",
+    "reportBytes",
+    "summary",
+    "createdAt",
+    "updatedAt",
+    "finalizedAt",
+] as const;
+// 审计截图记录的固定字段
+const SCREENSHOT_FIELDS = ["id", "phase", "width", "height", "path", "sha256", "addedAt"] as const;
+// 审计原子写入临时文件的固定模式
+const AUDIT_TEMP_FILE = /^(?:audit\.json|report\.md)\.\d+\.[0-9a-f-]{36}\.tmp$/;
+
+// 尚未完成结构校验的审计 JSON
+interface RawJsonArtifact {
+    content: string;
+    value: unknown;
+}
+
+/**
+ * 序列化设计审计的规范 JSON 字节
+ * @param value 待序列化的值
+ * @returns 使用 LF 且仅含一个结尾换行的 JSON
+ */
+function serializeJson(value: unknown): string {
+    return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+/**
+ * 返回设计审计项目族的锁目标
+ * @param auditDir 单个审计目录
+ * @returns 位于项目目录中的锁目标
+ */
+function auditFamilyLockTarget(auditDir: string): string {
+    return join(dirname(dirname(auditDir)), ".parax-design-audits");
+}
+
+/**
+ * 串行执行设计审计项目族事务
+ * @param auditDir 单个审计目录
+ * @param label 事务操作名称
+ * @param action 锁内执行的操作
+ * @returns 操作结果
+ */
+function withAuditTransaction<T>(
+    auditDir: string,
+    label: string,
+    action: () => T,
+): T {
+    return withFileLock(auditFamilyLockTarget(auditDir), label, action);
+}
+
+/**
+ * 读取并校验设计审计状态的基础字节
+ * @param auditDir 审计目录
+ * @returns 原始字节和解析值
+ */
+function readAuditArtifact(auditDir: string): RawJsonArtifact {
+    const path = join(auditDir, "audit.json");
+    if (!existsSync(path)) {
+        throw new Error(`design audit state is missing in ${auditDir}`);
+    }
+    const file = lstatSync(path);
+    if (file.isSymbolicLink() || !file.isFile()) {
+        throw new Error(`design audit state must be a regular file in ${auditDir}`);
+    }
+    const content = readFileSync(path, "utf8");
+    if (
+        content.includes("\0")
+        || content.includes("\r")
+        || !content.endsWith("\n")
+        || content.endsWith("\n\n")
+    ) {
+        throw new Error(`invalid design audit canonical bytes in ${path}`);
+    }
+    try {
+        return {content, value: JSON.parse(content) as unknown};
+    } catch (error) {
+        throw new Error(`cannot parse design audit in ${auditDir}: ${(error as Error).message}`);
+    }
+}
+
+/**
+ * 读取规范的设计审计报告正文
+ * @param path 报告文件路径
+ * @param label 报告用途名称
+ * @returns 已校验的报告字节
+ */
+function readCanonicalReport(path: string, label: string): Buffer {
+    const file = lstatSync(path);
+    if (file.isSymbolicLink() || !file.isFile()) {
+        throw new Error(`${label} must be a regular file`);
+    }
+    const content = readFileSync(path);
+    const text = content.toString("utf8");
+    if (
+        content.length < 1
+        || content.length > 5 * 1024 * 1024
+        || !Buffer.from(text, "utf8").equals(content)
+        || text.includes("\0")
+        || text.includes("\r")
+        || !text.endsWith("\n")
+        || text.endsWith("\n\n")
+        || !text.trim()
+    ) {
+        throw new Error(`${label} must use canonical UTF-8 LF bytes and one final newline`);
+    }
+    return content;
+}
+
+/**
+ * 清理设计审计中断后留下的原子临时文件
+ * @param auditDir 审计目录
+ */
+function cleanupAuditTemps(auditDir: string): void {
+    if (!existsSync(auditDir)) {
+        return;
+    }
+    for (const name of readdirSync(auditDir)) {
+        if (!AUDIT_TEMP_FILE.test(name)) {
+            continue;
+        }
+        const path = join(auditDir, name);
+        const file = lstatSync(path);
+        if (file.isSymbolicLink() || !file.isFile()) {
+            throw new Error(`invalid design audit temporary file ${path}`);
+        }
+        rmSync(path, {force: true});
+    }
+}
 
 /**
  * 判断值是否为普通记录对象
@@ -164,19 +310,29 @@ function redactUrl(value: string): string {
  * @param value 待规范化的关联记录
  * @returns 仅包含有效字段的关联记录
  */
-function normalizeCompared(value: DesignAuditComparison): DesignAuditComparison {
+function normalizeCompared(value: unknown): DesignAuditComparison {
+    if (!isRecord(value)) {
+        throw new Error("design audit comparison must be an object");
+    }
+    const allowed = new Set(["plan", "mockupRunId", "finalizedRunId"]);
+    if (Object.keys(value).some((key) => !allowed.has(key))) {
+        throw new Error("design audit comparison has unknown fields");
+    }
     const result: DesignAuditComparison = {};
     if (value.plan !== undefined) {
-        const plan = value.plan.trim();
-        if (!plan || basename(plan) !== plan) {
-            throw new Error("compared Plan must be a basename");
+        if (
+            typeof value.plan !== "string"
+            || basename(value.plan) !== value.plan
+            || !PLAN_BASENAME.test(value.plan)
+        ) {
+            throw new Error("compared Plan must be a canonical Plan basename");
         }
-        result.plan = plan;
+        result.plan = value.plan;
     }
     for (const key of ["mockupRunId", "finalizedRunId"] as const) {
         const item = value[key];
         if (item !== undefined) {
-            if (!ID.test(item)) {
+            if (typeof item !== "string" || !ID.test(item)) {
                 throw new Error(`invalid compared ${key}`);
             }
             result[key] = item;
@@ -195,7 +351,7 @@ function writeState(auditDir: string, audit: DesignAuditState): void {
     mkdirSync(auditDir, {recursive: true, mode: 0o700});
     chmodSync(auditDir, 0o700);
     const target = join(auditDir, "audit.json");
-    writeFileAtomic(target, `${JSON.stringify(audit, null, 2)}\n`);
+    writeFileAtomic(target, serializeJson(audit));
     chmodSync(target, 0o600);
 }
 
@@ -254,32 +410,21 @@ function validPng(path: string, width: number, height: number): boolean {
 function parseAudit(value: unknown, auditDir: string): DesignAuditState | null {
     if (
         !isRecord(value)
-        || !exactKeys(value, [
-            "version",
-            "auditId",
-            "slug",
-            "targetUrl",
-            "compared",
-            "status",
-            "screenshots",
-            "reportPath",
-            "summary",
-            "createdAt",
-            "updatedAt",
-            "finalizedAt",
-        ])
+        || !exactKeys(value, AUDIT_FIELDS)
         || value.version !== 1
         || typeof value.auditId !== "string"
         || !ID.test(value.auditId)
         || value.auditId !== basename(auditDir)
         || typeof value.slug !== "string"
         || !ID.test(value.slug)
+        || value.slug !== basename(dirname(dirname(auditDir)))
         || typeof value.targetUrl !== "string"
         || !isRecord(value.compared)
         || !["open", "finalized"].includes(value.status as string)
         || !Array.isArray(value.screenshots)
         || !validDate(value.createdAt)
         || !validDate(value.updatedAt)
+        || value.updatedAt < value.createdAt
         || !(value.finalizedAt === null || validDate(value.finalizedAt))
     ) {
         return null;
@@ -301,78 +446,118 @@ function parseAudit(value: unknown, auditDir: string): DesignAuditState | null {
     }
 
     const screenshots: DesignAuditScreenshot[] = [];
-    const viewports = new Set<string>();
+    const screenshotIds = new Set<string>();
+    let lastAddedAt = value.createdAt;
     for (const item of value.screenshots) {
-        const hasLegacyKeys = isRecord(item)
-            && exactKeys(item, ["width", "height", "path", "addedAt"]);
-        const hasPhaseKeys = isRecord(item)
-            && exactKeys(item, ["phase", "width", "height", "path", "addedAt"]);
-        const phase = isRecord(item) && typeof item.phase === "string" ? item.phase : "evidence";
         if (
             !isRecord(item)
-            || (!hasLegacyKeys && !hasPhaseKeys)
-            || !(["evidence", "before", "after"] as const).includes(
-                phase as DesignAuditScreenshotPhase,
-            )
+            || !exactKeys(item, SCREENSHOT_FIELDS)
+        ) {
+            return null;
+        }
+        const phase = item.phase as DesignAuditScreenshotPhase;
+        if (
+            typeof item.id !== "string"
+            || !ID.test(item.id)
+            || !(["evidence", "before", "after"] as const).includes(phase)
             || !Number.isInteger(item.width)
             || (item.width as number) < 1
             || !Number.isInteger(item.height)
             || (item.height as number) < 1
             || (item.width as number) * (item.height as number) > MAX_SCREENSHOT_PIXELS
             || typeof item.path !== "string"
+            || typeof item.sha256 !== "string"
+            || !/^[a-f0-9]{64}$/.test(item.sha256)
             || !validDate(item.addedAt)
+            || item.addedAt < lastAddedAt
         ) {
             return null;
         }
-        const key = `${phase}:${item.width}x${item.height}`;
+        const expectedPath = join(auditDir, "screenshots", `${item.id}.png`);
         if (
-            viewports.has(key)
+            screenshotIds.has(item.id)
+            || resolve(item.path) !== resolve(expectedPath)
             || !existsSync(item.path)
+            || lstatSync(item.path).isSymbolicLink()
+            || !lstatSync(item.path).isFile()
             || !validPng(item.path, item.width as number, item.height as number)
         ) {
             return null;
         }
         try {
-            if (!inside(realpathSync(auditDir), realpathSync(item.path))) {
+            const metadata = readImageMetadata(item.path);
+            if (
+                metadata.sha256 !== item.sha256
+                || !inside(realpathSync(auditDir), realpathSync(item.path))
+            ) {
                 return null;
             }
         } catch {
             return null;
         }
-        viewports.add(key);
+        screenshotIds.add(item.id);
         screenshots.push({
-            phase: phase as DesignAuditScreenshotPhase,
+            id: item.id,
+            phase,
             width: item.width as number,
             height: item.height as number,
             path: item.path,
-            addedAt: item.addedAt as string,
+            sha256: item.sha256,
+            addedAt: item.addedAt,
         });
+        lastAddedAt = item.addedAt;
     }
 
     const status = value.status as DesignAuditState["status"];
     if (status === "open") {
-        if (value.reportPath !== null || value.summary !== null || value.finalizedAt !== null) {
+        if (
+            value.reportPath !== null
+            || value.reportSha256 !== null
+            || value.reportBytes !== null
+            || value.summary !== null
+            || value.finalizedAt !== null
+        ) {
             return null;
         }
     } else {
         if (
             screenshots.length === 0
             || typeof value.reportPath !== "string"
+            || resolve(value.reportPath) !== resolve(join(auditDir, "report.md"))
+            || typeof value.reportSha256 !== "string"
+            || !/^[a-f0-9]{64}$/.test(value.reportSha256)
+            || !Number.isInteger(value.reportBytes)
+            || (value.reportBytes as number) < 1
+            || (value.reportBytes as number) > 5 * 1024 * 1024
             || typeof value.summary !== "string"
-            || !value.summary.trim()
+            || value.summary.trim() !== value.summary
+            || value.summary.length === 0
             || !validDate(value.finalizedAt)
+            || value.finalizedAt !== value.updatedAt
+            || value.finalizedAt < lastAddedAt
         ) {
             return null;
         }
         try {
             if (
                 !existsSync(value.reportPath)
-                || !statSync(value.reportPath).isFile()
+                || lstatSync(value.reportPath).isSymbolicLink()
+                || !lstatSync(value.reportPath).isFile()
                 || !inside(realpathSync(auditDir), realpathSync(value.reportPath))
             ) {
                 return null;
             }
-        } catch {
+            const report = readCanonicalReport(value.reportPath, "design audit report");
+            if (
+                report.length !== value.reportBytes
+                || createHash("sha256").update(report).digest("hex") !== value.reportSha256
+            ) {
+                return null;
+            }
+        } catch (error) {
+            if ((error as Error).message.includes("canonical")) {
+                throw error;
+            }
             return null;
         }
     }
@@ -385,6 +570,8 @@ function parseAudit(value: unknown, auditDir: string): DesignAuditState | null {
         status,
         screenshots,
         reportPath: value.reportPath as string | null,
+        reportSha256: value.reportSha256 as string | null,
+        reportBytes: value.reportBytes as number | null,
         summary: value.summary as string | null,
         createdAt: value.createdAt,
         updatedAt: value.updatedAt,
@@ -398,7 +585,7 @@ function parseAudit(value: unknown, auditDir: string): DesignAuditState | null {
  * @param options 状态目录、审计标识、目标 URL 与关联记录
  * @returns 审计目录及初始状态
  */
-export function createDesignAudit(options: {
+function createDesignAuditUnlocked(options: {
     stateRoot: string;
     slug: string;
     auditId: string;
@@ -422,8 +609,9 @@ export function createDesignAudit(options: {
     const targetUrl = redactUrl(options.targetUrl);
     const compared = normalizeCompared(options.compared);
     if (existsSync(auditDir)) {
+        cleanupAuditTemps(auditDir);
         try {
-            const audit = readDesignAudit(auditDir);
+            const audit = readDesignAuditUnlocked(auditDir);
             const same = audit.slug === options.slug
                 && audit.targetUrl === targetUrl
                 && audit.compared.plan === compared.plan
@@ -449,6 +637,8 @@ export function createDesignAudit(options: {
         status: "open",
         screenshots: [],
         reportPath: null,
+        reportSha256: null,
+        reportBytes: null,
         summary: null,
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
@@ -459,23 +649,77 @@ export function createDesignAudit(options: {
 }
 
 /**
+ * 创建新的设计审计并写入初始状态
+ * @param options 状态目录、审计标识、目标 URL 与关联记录
+ * @returns 审计目录及严格读回的初始状态
+ */
+export function createDesignAudit(options: {
+    stateRoot: string;
+    slug: string;
+    auditId: string;
+    targetUrl: string;
+    compared: DesignAuditComparison;
+    now?: Date;
+}): {auditDir: string; audit: DesignAuditState} {
+    if (!ID.test(options.slug)) {
+        throw new Error("invalid design audit project slug");
+    }
+    if (!ID.test(options.auditId)) {
+        throw new Error("invalid design audit ID");
+    }
+    const auditDir = join(
+        options.stateRoot,
+        "projects",
+        options.slug,
+        "design-audits",
+        options.auditId,
+    );
+    return withAuditTransaction(
+        auditDir,
+        "design audit create",
+        () => {
+            const created = createDesignAuditUnlocked(options);
+            return {
+                auditDir: created.auditDir,
+                audit: readDesignAuditUnlocked(created.auditDir),
+            };
+        },
+    );
+}
+
+/**
  * 从审计目录读取并校验状态
  *
  * @param auditDir 审计目录
  * @returns 已校验的审计状态
  */
-export function readDesignAudit(auditDir: string): DesignAuditState {
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(readFileSync(join(auditDir, "audit.json"), "utf8"));
-    } catch (error) {
-        throw new Error(`cannot read design audit in ${auditDir}: ${(error as Error).message}`);
+function readDesignAuditUnlocked(auditDir: string): DesignAuditState {
+    const temp = readdirSync(auditDir).find((name) => AUDIT_TEMP_FILE.test(name));
+    if (temp) {
+        throw new Error(`interrupted design audit transaction in ${auditDir}: ${temp}`);
     }
-    const audit = parseAudit(parsed, auditDir);
+    const artifact = readAuditArtifact(auditDir);
+    const audit = parseAudit(artifact.value, auditDir);
     if (!audit) {
         throw new Error(`invalid design audit evidence in ${auditDir}`);
     }
+    if (artifact.content !== serializeJson(audit)) {
+        throw new Error(`invalid design audit canonical structure in ${auditDir}`);
+    }
     return audit;
+}
+
+/**
+ * 从审计目录读取并校验状态
+ * @param auditDir 审计目录
+ * @returns 已校验的审计状态
+ */
+export function readDesignAudit(auditDir: string): DesignAuditState {
+    return withAuditTransaction(
+        auditDir,
+        "design audit read",
+        () => readDesignAuditUnlocked(auditDir),
+    );
 }
 
 /**
@@ -485,9 +729,10 @@ export function readDesignAudit(auditDir: string): DesignAuditState {
  * @param input 截图阶段、视口、路径与时间信息
  * @returns 是否发生变更以及更新后的审计状态
  */
-export function addDesignAuditScreenshot(
+function addDesignAuditScreenshotUnlocked(
     auditDir: string,
     input: {
+        id: string;
         phase?: DesignAuditScreenshotPhase;
         width: number;
         height: number;
@@ -495,7 +740,15 @@ export function addDesignAuditScreenshot(
         addedAt?: string;
     },
 ): {changed: boolean; audit: DesignAuditState} {
-    const audit = readDesignAudit(auditDir);
+    cleanupAuditTemps(auditDir);
+    const audit = readDesignAuditUnlocked(auditDir);
+    const phase = input.phase ?? "evidence";
+    if (!ID.test(input.id)) {
+        throw new Error("invalid design audit screenshot ID");
+    }
+    if (!(["evidence", "before", "after"] as const).includes(phase)) {
+        throw new Error("invalid design audit screenshot phase");
+    }
     if (
         !Number.isInteger(input.width)
         || !Number.isInteger(input.height)
@@ -505,30 +758,38 @@ export function addDesignAuditScreenshot(
     ) {
         throw new Error("invalid design audit screenshot viewport");
     }
-    if (!validPng(input.path, input.width, input.height)) {
+    const expectedPath = join(auditDir, "screenshots", `${input.id}.png`);
+    if (resolve(input.path) !== resolve(expectedPath)) {
+        throw new Error("design audit screenshot filename does not match its phase and viewport");
+    }
+    if (
+        !existsSync(input.path)
+        || lstatSync(input.path).isSymbolicLink()
+        || !lstatSync(input.path).isFile()
+        || !validPng(input.path, input.width, input.height)
+    ) {
         throw new Error("design audit screenshot must be a valid PNG matching the declared viewport");
     }
+    let sha256: string;
     try {
         if (!inside(realpathSync(auditDir), realpathSync(input.path))) {
             throw new Error("design audit screenshot must be inside the audit directory");
         }
+        sha256 = readImageMetadata(input.path).sha256;
     } catch (error) {
         throw new Error(
             `design audit screenshot must be inside the audit directory: ${(error as Error).message}`,
         );
     }
-    const phase = input.phase ?? "evidence";
-    if (!(["evidence", "before", "after"] as const).includes(phase)) {
-        throw new Error("invalid design audit screenshot phase");
-    }
-    const existing = audit.screenshots.find((item) => (
-        item.phase === phase
-        && item.width === input.width
-        && item.height === input.height
-    ));
+    const existing = audit.screenshots.find((item) => item.id === input.id);
     if (existing) {
-        if (resolve(existing.path) !== resolve(input.path)) {
-            throw new Error("design audit phase and viewport already have different evidence");
+        if (
+            existing.phase !== phase
+            || existing.width !== input.width
+            || existing.height !== input.height
+            || resolve(existing.path) !== resolve(input.path)
+        ) {
+            throw new Error("design audit screenshot ID already has different evidence");
         }
         return {changed: false, audit};
     }
@@ -536,19 +797,51 @@ export function addDesignAuditScreenshot(
         throw new Error("finalized design audit cannot accept screenshots");
     }
     const addedAt = input.addedAt ?? new Date().toISOString();
-    if (!validDate(addedAt)) {
+    if (!validDate(addedAt) || addedAt < audit.updatedAt) {
         throw new Error("invalid screenshot timestamp");
     }
     audit.screenshots.push({
+        id: input.id,
         phase,
         width: input.width,
         height: input.height,
         path: input.path,
+        sha256,
         addedAt,
     });
     audit.updatedAt = addedAt;
     writeState(auditDir, audit);
     return {changed: true, audit};
+}
+
+/**
+ * 登记审计截图并更新审计状态
+ * @param auditDir 审计目录
+ * @param input 截图阶段、视口、路径与时间信息
+ * @returns 是否发生变更以及严格读回的审计状态
+ */
+export function addDesignAuditScreenshot(
+    auditDir: string,
+    input: {
+        id: string;
+        phase?: DesignAuditScreenshotPhase;
+        width: number;
+        height: number;
+        path: string;
+        addedAt?: string;
+    },
+): {changed: boolean; audit: DesignAuditState} {
+    return withAuditTransaction(
+        auditDir,
+        "design audit screenshot write",
+        () => {
+            const result = addDesignAuditScreenshotUnlocked(auditDir, input);
+            return {
+                changed: result.changed,
+                audit: readDesignAuditUnlocked(auditDir),
+            };
+        },
+    );
 }
 
 /**
@@ -558,7 +851,7 @@ export function addDesignAuditScreenshot(
  * @param options 暂存报告、摘要与完成时间
  * @returns 完成后的审计状态
  */
-export function finalizeDesignAudit(
+function finalizeDesignAuditUnlocked(
     auditDir: string,
     options: {
         stagedReportPath: string;
@@ -566,10 +859,8 @@ export function finalizeDesignAudit(
         finalizedAt?: string;
     },
 ): DesignAuditState {
-    const audit = readDesignAudit(auditDir);
-    if (audit.status === "finalized") {
-        return audit;
-    }
+    cleanupAuditTemps(auditDir);
+    const audit = readDesignAuditUnlocked(auditDir);
     if (audit.screenshots.length === 0) {
         throw new Error("design audit requires at least one registered screenshot");
     }
@@ -593,30 +884,82 @@ export function finalizeDesignAudit(
             throw new Error("design audit visual comparison evidence does not match the audit target");
         }
     }
-    if (!existsSync(options.stagedReportPath) || !statSync(options.stagedReportPath).isFile()) {
+    if (!existsSync(options.stagedReportPath)) {
         throw new Error("design audit report is missing");
     }
-    const report = readFileSync(options.stagedReportPath, "utf8");
-    if (!report.trim() || Buffer.byteLength(report) > 5 * 1024 * 1024) {
-        throw new Error("design audit report is invalid");
-    }
+    const stagedReport = readCanonicalReport(
+        options.stagedReportPath,
+        "staged design audit report",
+    );
     const summary = options.summary.trim();
-    if (!summary) {
-        throw new Error("design audit summary is required");
+    if (!summary || summary.includes("\0") || Buffer.byteLength(summary) > 20_000) {
+        throw new Error("design audit summary is required and must fit the size limit");
+    }
+    if (audit.status === "finalized") {
+        if (
+            audit.summary !== summary
+            || audit.reportPath === null
+            || !readCanonicalReport(audit.reportPath, "design audit report").equals(stagedReport)
+            || (
+                options.finalizedAt !== undefined
+                && options.finalizedAt !== audit.finalizedAt
+            )
+        ) {
+            throw new Error("design audit finalization identity conflict");
+        }
+        return audit;
     }
     const finalizedAt = options.finalizedAt ?? new Date().toISOString();
-    if (!validDate(finalizedAt)) {
+    if (!validDate(finalizedAt) || finalizedAt < audit.updatedAt) {
         throw new Error("invalid design audit finalization timestamp");
     }
     const reportPath = join(auditDir, "report.md");
-    copyFileAtomic(options.stagedReportPath, reportPath);
+    if (existsSync(reportPath)) {
+        const report = lstatSync(reportPath);
+        if (
+            report.isSymbolicLink()
+            || !report.isFile()
+            || !readCanonicalReport(reportPath, "design audit report").equals(stagedReport)
+        ) {
+            throw new Error("design audit report identity conflict");
+        }
+    } else {
+        copyFileAtomic(options.stagedReportPath, reportPath);
+    }
+    const reportBytes = readCanonicalReport(reportPath, "design audit report");
     audit.status = "finalized";
     audit.reportPath = reportPath;
+    audit.reportSha256 = createHash("sha256").update(reportBytes).digest("hex");
+    audit.reportBytes = reportBytes.length;
     audit.summary = summary;
     audit.finalizedAt = finalizedAt;
     audit.updatedAt = finalizedAt;
     writeState(auditDir, audit);
     return audit;
+}
+
+/**
+ * 校验审计证据并原子写入最终报告
+ * @param auditDir 审计目录
+ * @param options 暂存报告、摘要与完成时间
+ * @returns 严格读回的完成状态
+ */
+export function finalizeDesignAudit(
+    auditDir: string,
+    options: {
+        stagedReportPath: string;
+        summary: string;
+        finalizedAt?: string;
+    },
+): DesignAuditState {
+    return withAuditTransaction(
+        auditDir,
+        "design audit finalize",
+        () => {
+            finalizeDesignAuditUnlocked(auditDir, options);
+            return readDesignAuditUnlocked(auditDir);
+        },
+    );
 }
 
 /**
@@ -637,20 +980,31 @@ export function listFinalizedDesignAudits(
     if (!existsSync(root)) {
         return [];
     }
-    const found: ListedDesignAudit[] = [];
-    for (const name of new Bun.Glob("*/audit.json").scanSync({cwd: root})) {
-        const auditDir = dirname(join(root, name));
-        try {
-            const audit = readDesignAudit(auditDir);
-            if (audit.status === "finalized") {
-                found.push({auditDir, audit});
+    return withAuditTransaction(
+        join(root, "audit-family"),
+        "design audit family read",
+        () => {
+            const found: ListedDesignAudit[] = [];
+            for (const entry of readdirSync(root, {withFileTypes: true})) {
+                if (!ID.test(entry.name)) {
+                    continue;
+                }
+                const auditDir = join(root, entry.name);
+                if (!entry.isDirectory()) {
+                    throw new Error(`design audit candidate is not a directory: ${auditDir}`);
+                }
+                if (!existsSync(join(auditDir, "audit.json"))) {
+                    throw new Error(`incomplete design audit in ${auditDir}`);
+                }
+                const audit = readDesignAuditUnlocked(auditDir);
+                if (audit.status === "finalized") {
+                    found.push({auditDir, audit});
+                }
             }
-        } catch {
-            // 忽略无效或不完整的审计目录
-        }
-    }
-    return found.sort((left, right) => (
-        left.audit.finalizedAt!.localeCompare(right.audit.finalizedAt!)
-        || left.audit.auditId.localeCompare(right.audit.auditId)
-    ));
+            return found.sort((left, right) => (
+                left.audit.finalizedAt!.localeCompare(right.audit.finalizedAt!)
+                || left.audit.auditId.localeCompare(right.audit.auditId)
+            ));
+        },
+    );
 }

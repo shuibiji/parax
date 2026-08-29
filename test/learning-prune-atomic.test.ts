@@ -3,6 +3,7 @@
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -43,6 +44,35 @@ function remove(input: unknown): {status: number | null; stdout: string; stderr:
         env: {...process.env, HOME: home},
     });
     return {status: result.status, stdout: result.stdout, stderr: result.stderr};
+}
+
+/**
+ * 构造字段顺序固定的经验记录行
+ * @param type 经验类型
+ * @param key 经验键
+ * @param insight 经验正文
+ * @param confidence 置信度
+ * @param source 经验来源
+ * @param timestamp 记录日期
+ * @returns JSONL 行
+ */
+function record(
+    type: "pattern" | "pitfall",
+    key: string,
+    insight: string,
+    confidence: number,
+    source: "observed" | "user-stated",
+    timestamp: string,
+): string {
+    return JSON.stringify({
+        type,
+        key,
+        insight,
+        confidence,
+        source,
+        trusted: source === "user-stated",
+        ts: timestamp,
+    });
 }
 
 /**
@@ -95,33 +125,58 @@ afterEach(() => {
 
 describe("learning removal", () => {
     test("removes every matching type and key with one atomic replacement", () => {
-        const target1 = JSON.stringify({type: "pitfall", key: "stale-key", insight: "old", confidence: 4, ts: "2026-01-01"});
-        const keep = JSON.stringify({type: "pattern", key: "keep-key", insight: "keep", confidence: 8, ts: "2026-01-02"});
-        const target2 = JSON.stringify({type: "pitfall", key: "stale-key", insight: "new", confidence: 6, ts: "2026-01-03"});
-        writeFileSync(file, `${target1}\n${keep}\nnot-json\n${target2}\n`);
+        const target1 = record("pitfall", "stale-key", "old", 4, "observed", "2026-01-01");
+        const keep = record("pattern", "keep-key", "keep", 8, "user-stated", "2026-01-02");
+        const target2 = record("pitfall", "stale-key", "new", 6, "observed", "2026-01-03");
+        writeFileSync(file, `${target1}\n${keep}\n${target2}\n`);
         const inode = statSync(file).ino;
 
         const result = remove({type: "pitfall", key: "stale-key"});
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toContain("REMOVED: 2");
-        expect(readFileSync(file, "utf8")).toBe(`${keep}\nnot-json\n`);
+        expect(readFileSync(file, "utf8")).toBe(`${keep}\n`);
         expect(statSync(file).ino).not.toBe(inode);
     });
 
     test("rejects malformed identity without changing the ledger", () => {
-        const original = `${JSON.stringify({type: "pattern", key: "keep-key"})}\n`;
+        const original = `${record("pattern", "keep-key", "keep", 8, "user-stated", "2026-01-02")}\n`;
         writeFileSync(file, original);
 
-        for (const input of ["{", {type: "unknown", key: "keep-key"}, {type: "pattern", key: ""}]) {
+        for (const input of [
+            "{",
+            {type: "unknown", key: "keep-key"},
+            {type: "pattern", key: ""},
+            {type: "pattern", key: "keep-key", unexpected: true},
+        ]) {
             expect(remove(input).status).not.toBe(0);
             expect(readFileSync(file, "utf8")).toBe(original);
         }
     });
+    test("rejects a malformed existing ledger without changing it", () => {
+        const original = `${record("pattern", "keep-key", "keep", 8, "user-stated", "2026-01-02")}\nnot-json\n`;
+        writeFileSync(file, original);
 
+        const result = remove({type: "pattern", key: "keep-key"});
+
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("learning: malformed ledger");
+        expect(readFileSync(file, "utf8")).toBe(original);
+    });
+
+    test("removing the final record leaves no empty malformed ledger", () => {
+        const original = `${record("pattern", "last-key", "last", 8, "user-stated", "2026-01-02")}\n`;
+        writeFileSync(file, original);
+
+        const result = remove({type: "pattern", key: "last-key"});
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain("REMOVED: 1");
+        expect(existsSync(file)).toBe(false);
+    });
 
     test("serializes removal with a concurrent append", async () => {
-        const target = JSON.stringify({type: "pitfall", key: "stale-key"});
-        writeFileSync(file, `${target}\nnot-json\n`);
+        const target = record("pitfall", "stale-key", "stale", 4, "observed", "2026-01-01");
+        writeFileSync(file, `${target}\n`);
         const lock = `${file}.lock`;
         mkdirSync(lock);
         writeFileSync(join(lock, "owner.json"), JSON.stringify({
@@ -153,6 +208,5 @@ describe("learning removal", () => {
         const current = readFileSync(file, "utf8");
         expect(current).not.toContain('"key":"stale-key"');
         expect(current).toContain('"key":"concurrent-key"');
-        expect(current).toContain("not-json\n");
     });
 });

@@ -50,7 +50,7 @@ function fixture(withPlan = false): {root: string; runDir: string} {
         "commit", "-qm", "initial",
     ]);
     const checkout = captureQaCheckoutFingerprint(repo);
-    const planPath = join(repo, "plan.md");
+    const planPath = join(repo, "tester-main-plan-20260825-100000.md");
     const caseBody = "### S1: Dashboard ready\nGiven the dashboard is open\nWhen data loads\nThen the summary is visible\n";
     const design = {designReviewRunId: "design-review-1", approvedMockups: [{runId: "approved-dashboard"}]};
     if (withPlan) {
@@ -62,7 +62,7 @@ function fixture(withPlan = false): {root: string; runDir: string} {
         owner: withPlan ? "qa" : "qa-only",
         plan: withPlan ? {
             path: planPath,
-            basename: "plan.md",
+            basename: "tester-main-plan-20260825-100000.md",
             sha256: createHash("sha256").update(readFileSync(planPath)).digest("hex"),
         } : null,
         caseEvidence: withPlan ? {
@@ -312,7 +312,7 @@ describe("QA typed execution", () => {
         const run = readQaRun(fx.runDir);
         const visualDir = join(fx.runDir, "evidence", "visual");
         const target = join(fx.root, "target.png");
-        const screenshot = join(visualDir, "screenshots", "dashboard.png");
+        const screenshot = join(visualDir, "screenshots", "S1-approved-dashboard.png");
         writeFileSync(target, PNG);
         mkdirSync(join(visualDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG);
@@ -400,7 +400,7 @@ describe("QA typed execution", () => {
         const run = readQaRun(fx.runDir);
         const visualDir = join(fx.runDir, "evidence", "visual");
         const target = join(fx.root, "resume-target.png");
-        const screenshot = join(visualDir, "screenshots", "resume.png");
+        const screenshot = join(visualDir, "screenshots", "S1-approved-dashboard.png");
         writeFileSync(target, PNG);
         mkdirSync(join(visualDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG);
@@ -452,7 +452,7 @@ describe("QA typed execution", () => {
         const run = readQaRun(fx.runDir);
         const visualDir = join(fx.runDir, "evidence", "visual");
         const target = join(fx.root, "finalized-target.png");
-        const screenshot = join(visualDir, "screenshots", "finalized.png");
+        const screenshot = join(visualDir, "screenshots", "S1-approved-dashboard.png");
         writeFileSync(target, PNG);
         mkdirSync(join(visualDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG);

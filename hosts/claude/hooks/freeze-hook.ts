@@ -2,28 +2,27 @@
  * @fileoverview 在冻结状态下阻止写入边界外的文件
  */
 
-import {existsSync, readFileSync} from "node:fs";
-import {homedir} from "node:os";
-import {isAbsolute} from "node:path";
-
 import {
     checkFreezeBoundary,
-    expandFreezeBoundary,
+    freezeStatePath,
+    readFreezeBoundary,
 } from "../../../lib/freeze-policy.ts";
-
-// 文件存在时表示当前会话已经冻结
-const FREEZE_STATE = `${homedir()}/.parax/freeze-dir.txt`;
+import {deriveSlug} from "../../../bin/parax-slug.ts";
 
 /**
  * 读取冻结状态和边界
  * @returns 冻结状态和边界
  */
 function readFreezeState(): {frozen: boolean; boundary: string | null} {
-    if (!existsSync(FREEZE_STATE)) {
-        return {frozen: false, boundary: null};
+    try {
+        const slug = process.env.SLUG?.trim() || deriveSlug();
+        const boundary = readFreezeBoundary(freezeStatePath(slug));
+        return boundary === null
+            ? {frozen: false, boundary: null}
+            : {frozen: true, boundary};
+    } catch {
+        return {frozen: true, boundary: null};
     }
-    const boundary = readFileSync(FREEZE_STATE, "utf8").trim();
-    return {frozen: true, boundary: boundary.length > 0 ? boundary : null};
 }
 
 /**
@@ -61,18 +60,11 @@ async function main(): Promise<void> {
         return;
     }
     const filePath = input.tool_input?.file_path ?? null;
-    const expanded = expandFreezeBoundary(boundary);
-    const invalidBoundary = expanded === "/" || !isAbsolute(expanded);
     const verdict = checkFreezeBoundary(boundary, filePath);
     if (verdict === "DENY") {
-        let message: string;
-        if (invalidBoundary) {
-            message = `[freeze] write blocked (fail-closed): frozen boundary "${boundary}" is invalid. Use /unfreeze to lift.`;
-        } else if (!filePath) {
-            message = "[freeze] write blocked (fail-closed): hook payload has no file_path. Use /unfreeze to lift.";
-        } else {
-            message = `[freeze] write to "${filePath}" blocked: outside the frozen boundary "${boundary}". Use /unfreeze to lift.`;
-        }
+        const message = !filePath
+            ? "[freeze] write blocked (fail-closed): hook payload has no file_path. Use /unfreeze to lift."
+            : `[freeze] write to "${filePath}" blocked: outside the frozen boundary "${boundary}". Use /unfreeze to lift.`;
         deny(message);
     } else {
         process.stdout.write(JSON.stringify({}));

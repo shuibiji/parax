@@ -2,7 +2,7 @@
 /**
  * @fileoverview 管理每题的显式提问偏好
  */
-import {existsSync, mkdirSync, readFileSync} from "node:fs";
+import {existsSync, readFileSync} from "node:fs";
 import {homedir} from "node:os";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
@@ -13,12 +13,21 @@ import {slugify} from "./parax-slug.ts";
 /**
  * 表示问题编号到偏好值的映射
  */
-type Prefs = Record<string, string>;
+type Prefs = Record<string, Preference>;
 
 // 允许写入的偏好值
-const ALLOWED_PREFS = ["always-ask", "never-ask", "ask-only-for-one-way"];
+const ALLOWED_PREFS = ["always-ask", "never-ask", "ask-only-for-one-way"] as const;
+// 单条问题偏好
+type Preference = (typeof ALLOWED_PREFS)[number];
 // 允许写入偏好的用户来源
-const ALLOWED_SOURCES = ["plan-tune", "inline-user"];
+const ALLOWED_SOURCES = ["plan-tune", "inline-user"] as const;
+// 偏好写入请求允许的闭合字段
+const PREFERENCE_INPUT_FIELDS = new Set([
+  "question_id",
+  "preference",
+  "source",
+  "free_text",
+]);
 // 明确拒绝的非用户来源
 const REJECTED_SOURCES = ["inline-tool-output", "inline-file"];
 // 合法问题编号格式
@@ -90,29 +99,60 @@ function resolveSlug(): string {
 }
 
 /**
- * 定位偏好文件并确保项目目录存在
- *
+ * 定位当前项目的偏好文件
  * @returns 偏好文件绝对路径
  */
 function prefFile(): string {
-  const dir = `${stateRoot()}/projects/${resolveSlug()}`;
-  mkdirSync(dir, {recursive: true});
-  return `${dir}/question-preferences.json`;
+  return `${stateRoot()}/projects/${resolveSlug()}/question-preferences.json`;
 }
 
 /**
- * 确保偏好文件存在并读取偏好表
- *
+ * 按问题编号排序并序列化偏好表
+ * @param prefs 已校验偏好表
+ * @returns 带一个结尾换行的规范 JSON
+ */
+function serializePrefs(prefs: Prefs): string {
+  const sorted = Object.fromEntries(
+    Object.entries(prefs).sort(([left], [right]) => {
+      if (left < right) {
+        return -1;
+      }
+      if (left > right) {
+        return 1;
+      }
+      return 0;
+    }),
+  );
+  return `${JSON.stringify(sorted, null, 2)}\n`;
+}
+
+/**
+ * 严格读取偏好表且在缺失时返回空表
  * @param file 偏好文件路径
  * @returns 解析后的偏好表
  */
-function ensureAndRead(file: string): Prefs {
+function readPrefs(file: string): Prefs {
   if (!existsSync(file)) {
-    writeFileAtomic(file, "{}\n");
+    return {};
   }
+  let text: string;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(file, "utf8"));
+    text = readFileSync(file, "utf8");
+  } catch {
+    fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+  }
+  if (
+    text.length === 0
+    || text.includes("\0")
+    || text.includes("\r")
+    || !text.endsWith("\n")
+    || text.endsWith("\n\n")
+  ) {
+    fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+  }
+  try {
+    parsed = JSON.parse(text);
   } catch {
     fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
   }
@@ -120,7 +160,28 @@ function ensureAndRead(file: string): Prefs {
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
   }
-  return parsed as Prefs;
+  for (const [questionId, preference] of Object.entries(parsed)) {
+    if (!QID_RE.test(questionId) || questionId.length > 64) {
+      fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+    }
+    if (typeof preference !== "string" || !ALLOWED_PREFS.includes(preference as Preference)) {
+      fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+    }
+  }
+  const prefs = parsed as Prefs;
+  if (serializePrefs(prefs) !== text) {
+    fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+  }
+  return prefs;
+}
+
+/**
+ * 判断问题编号是否符合固定格式
+ * @param value 待校验值
+ * @returns 是否为有效问题编号
+ */
+function isQuestionId(value: unknown): value is string {
+  return typeof value === "string" && QID_RE.test(value) && value.length <= 64;
 }
 
 /**
@@ -134,8 +195,20 @@ function doCheck(qid: string, qsummary: string): void {
     process.stdout.write("ASK_NORMALLY\n");
     return;
   }
+  if (!isQuestionId(qid)) {
+    fail("invalid question_id");
+  }
+  if (
+    qsummary.length > 200
+    || qsummary.includes("\0")
+    || qsummary.includes("\r")
+    || qsummary.includes("\n")
+    || INJECTION.some((pattern) => pattern.test(qsummary))
+  ) {
+    fail("invalid question summary");
+  }
   const file = prefFile();
-  const prefs = withFileLock(file, "parax-question-preference", () => ensureAndRead(file));
+  const prefs = withFileLock(file, "parax-question-preference", () => readPrefs(file));
   // 仅读取自有属性，避免原型链键被误认为偏好
   const pref = Object.hasOwn(prefs, qid) ? prefs[qid] : undefined;
   const oneWay = isOneWayDoor({ question_id: qid, summary: qsummary || undefined });
@@ -182,58 +255,71 @@ function doWrite(input: string): void {
   if (!input) {
     fail("--write requires a JSON payload");
   }
-  let j: Record<string, unknown>;
+  let parsed: unknown;
   try {
-    j = JSON.parse(input) as Record<string, unknown>;
+    parsed = JSON.parse(input);
   } catch {
     fail("invalid JSON");
   }
-  if (
-    !j.question_id
-    || !QID_RE.test(String(j.question_id))
-    || String(j.question_id).length > 64
-  ) {
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    fail("payload must be a JSON object");
+  }
+  const request = parsed as Record<string, unknown>;
+  const unknown = Object.keys(request).filter((field) => !PREFERENCE_INPUT_FIELDS.has(field));
+  if (unknown.length > 0) {
+    fail(`unknown payload field: ${unknown.join(", ")}`);
+  }
+  for (const field of ["question_id", "preference", "source"] as const) {
+    if (!Object.hasOwn(request, field)) {
+      fail(`${field} field required`);
+    }
+  }
+  if (!isQuestionId(request.question_id)) {
     fail("invalid question_id");
   }
-  // 保留原始类型进行闭集校验，拒绝非字符串值
-  if (!ALLOWED_PREFS.includes(j.preference as string)) {
+  if (
+    typeof request.preference !== "string"
+    || !ALLOWED_PREFS.includes(request.preference as Preference)
+  ) {
     fail(`invalid preference (must be one of: ${ALLOWED_PREFS.join(", ")})`);
   }
-  if (!j.source) {
-    fail(`source field required (one of: ${ALLOWED_SOURCES.join(", ")})`);
+  if (typeof request.source !== "string") {
+    fail(`invalid source; allowed: ${ALLOWED_SOURCES.join(", ")}`);
   }
-  if (REJECTED_SOURCES.includes(j.source as string)) {
-    fail(`rejected — source "${j.source}" is not user-originated`, 2);
+  if (REJECTED_SOURCES.includes(request.source)) {
+    fail(`rejected — source "${request.source}" is not user-originated`, 2);
   }
-  if (!ALLOWED_SOURCES.includes(j.source as string)) {
-    fail(`invalid source "${j.source}"; allowed: ${ALLOWED_SOURCES.join(", ")}`);
+  if (!ALLOWED_SOURCES.includes(request.source as (typeof ALLOWED_SOURCES)[number])) {
+    fail(`invalid source "${request.source}"; allowed: ${ALLOWED_SOURCES.join(", ")}`);
   }
-  if (j.free_text !== undefined) {
-    if (typeof j.free_text !== "string") {
-      fail("free_text must be string");
+  if (request.free_text !== undefined) {
+    if (
+      typeof request.free_text !== "string"
+      || request.free_text.length > 300
+      || request.free_text.includes("\0")
+      || request.free_text.includes("\r")
+    ) {
+      fail("free_text must be a string of at most 300 LF-safe characters");
     }
-    if (j.free_text.length > 300) {
-      j.free_text = j.free_text.slice(0, 300);
-    }
-    j.free_text = (j.free_text as string).replace(/\n+/g, " ");
-    for (const pat of INJECTION) {
-      if (pat.test(j.free_text as string)) {
-        fail("free_text rejected (injection)");
-      }
+    const normalized = request.free_text.replace(/\n+/g, " ");
+    if (INJECTION.some((pattern) => pattern.test(normalized))) {
+      fail("free_text rejected (injection)");
     }
   }
+  const questionId = request.question_id;
+  const preference = request.preference as Preference;
   const file = prefFile();
   withFileLock(file, "parax-question-preference", () => {
-    const prefs = ensureAndRead(file);
-    const questionId = String(j.question_id);
-    const preference = String(j.preference);
+    const prefs = readPrefs(file);
     if (Object.hasOwn(prefs, questionId) && prefs[questionId] === preference) {
       return;
     }
     prefs[questionId] = preference;
-    writeFileAtomic(file, JSON.stringify(prefs, null, 2));
+    writeFileAtomic(file, serializePrefs(prefs));
   });
-  process.stdout.write(`OK: ${j.question_id} → ${j.preference} (source: ${j.source})\n`);
+  process.stdout.write(
+    `OK: ${questionId} → ${preference} (source: ${request.source})\n`,
+  );
   // 偏好始终落盘；总开关关闭时明确说明当前不生效
   if (getConfigValue("question_tuning") !== "true") {
     process.stdout.write(
@@ -248,13 +334,8 @@ function doWrite(input: string): void {
  */
 function doRead(): void {
   const file = prefFile();
-  const content = withFileLock(file, "parax-question-preference", () => {
-    if (!existsSync(file)) {
-      writeFileAtomic(file, "{}\n");
-    }
-    return readFileSync(file, "utf8");
-  });
-  process.stdout.write(content);
+  const prefs = withFileLock(file, "parax-question-preference", () => readPrefs(file));
+  process.stdout.write(serializePrefs(prefs));
 }
 
 /**
@@ -263,22 +344,25 @@ function doRead(): void {
  * @param qid 待清除的问题编号；空串表示全部
  */
 function doClear(qid: string): void {
+  if (qid && !isQuestionId(qid)) {
+    fail("invalid question_id");
+  }
   const file = prefFile();
   if (!qid) {
     withFileLock(file, "parax-question-preference", () => {
-      writeFileAtomic(file, "{}\n");
+      writeFileAtomic(file, serializePrefs({}));
     });
     process.stdout.write("OK: cleared all preferences\n");
     return;
   }
   const removed = withFileLock(file, "parax-question-preference", () => {
-    const prefs = ensureAndRead(file);
+    const prefs = readPrefs(file);
     // 仅读取自有属性，避免原型链键被误报为已删除
     if (!Object.hasOwn(prefs, qid)) {
       return false;
     }
     delete prefs[qid];
-    writeFileAtomic(file, JSON.stringify(prefs, null, 2));
+    writeFileAtomic(file, serializePrefs(prefs));
     return true;
   });
   if (removed) {
@@ -293,7 +377,7 @@ function doClear(qid: string): void {
  */
 function doStats(): void {
   const file = prefFile();
-  const prefs = withFileLock(file, "parax-question-preference", () => ensureAndRead(file));
+  const prefs = withFileLock(file, "parax-question-preference", () => readPrefs(file));
   const entries = Object.entries(prefs);
   const counts = {
     "always-ask": 0,
@@ -338,10 +422,10 @@ type QuestionPreferenceSubcommand = (typeof QUESTION_PREFERENCE_SUBCOMMANDS)[num
  * 偏好子命令的解析结果
  */
 type QuestionPreferenceArgs =
-  | {cmd: "--check"; questionId: string; summary: string; ignoredArgs: string[]}
-  | {cmd: "--write"; payload: string; ignoredArgs: string[]}
-  | {cmd: "--clear"; questionId: string; ignoredArgs: string[]}
-  | {cmd: "--read" | "--stats" | "--help" | "-h" | ""; ignoredArgs: string[]};
+  | {cmd: "--check"; questionId: string; summary: string}
+  | {cmd: "--write"; payload: string}
+  | {cmd: "--clear"; questionId: string}
+  | {cmd: "--read" | "--stats" | "--help" | "-h" | ""};
 
 /**
  * 描述偏好命令参数的解析结果
@@ -365,33 +449,44 @@ export function parseQuestionPreferenceArgv(
   }
   const cmd = rawCmd as QuestionPreferenceSubcommand;
   if (cmd === "--check") {
+    if (args.length > 2) {
+      return {ok: false, error: "--check accepts only <id> [<summary>]"};
+    }
     return {
       ok: true,
       value: {
         cmd,
         questionId: args[0] ?? "",
         summary: args[1] ?? "",
-        ignoredArgs: args.slice(2),
       },
     };
   }
   if (cmd === "--write") {
-    if (args[0] === undefined) {
+    if (args.length === 0) {
       return {ok: false, error: "--write requires a JSON payload"};
     }
-    return {ok: true, value: {cmd, payload: args[0], ignoredArgs: args.slice(1)}};
+    if (args.length > 1) {
+      return {ok: false, error: "--write accepts exactly one JSON payload"};
+    }
+    return {ok: true, value: {cmd, payload: args[0]!}};
   }
   if (cmd === "--clear") {
+    if (args.length > 1) {
+      return {ok: false, error: "--clear accepts at most one question id"};
+    }
     return {
       ok: true,
       value: {
         cmd,
         questionId: args[0] ?? "",
-        ignoredArgs: args.slice(1),
       },
     };
   }
-  return {ok: true, value: {cmd, ignoredArgs: args}};
+  if (args.length > 0) {
+    const display = cmd || "default command";
+    return {ok: false, error: `${display} does not accept arguments`};
+  }
+  return {ok: true, value: {cmd}};
 }
 
 /**

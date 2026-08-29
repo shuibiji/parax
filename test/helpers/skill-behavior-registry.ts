@@ -997,8 +997,8 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "ship",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-todos.test.ts",
-        testName: "Ship reorganizes only after two approvals and preserves bytes on second decline",
-        observable: "The agent stages a lossless canonical backlog, shows the diff, replaces only after the second approval, and preserves original bytes on decline.",
+        testName: "Ship initializes a missing backlog only after Create",
+        observable: "The agent asks the fixed Create or Skip gate for a missing root backlog, lets TypeScript create the exact empty structure only after Create, and leaves the file absent after Skip.",
     },
     {
         skill: "ship",

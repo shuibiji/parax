@@ -74,9 +74,10 @@ describe("review staleness detection", () => {
         expect(text).toMatch(/may be stale — \{N\} commits since review/);
     });
 
-    test("reports unknown staleness for legacy records without commit", () => {
+    test("requires commit-backed staleness for every shown record", () => {
         const text = read("skills/ship/SKILL.md");
-        expect(text).toMatch(/has no commit tracking — consider re-running/);
+        expect(text).toMatch(/For each shown row, compare its `commit`/);
+        expect(text).not.toContain("has no commit tracking");
     });
 
     test("suppresses staleness noise when every record matches HEAD", () => {
@@ -86,14 +87,16 @@ describe("review staleness detection", () => {
 });
 
 describe("review and ship field agreement", () => {
-    test("writes every field required by ship clearance", () => {
+    test("keeps writer-owned fields out of the Review producer payload", () => {
         const text = read("skills/review/SKILL.md");
         const start = text.indexOf('{"type":"review"');
         const write = text.slice(start, start + 400);
-        for (const field of ['"plan"', '"status"', '"commit"']) {
+        for (const field of ['"plan"', '"status"']) {
             expect(write, `Review ledger write omits ${field}`).toContain(field);
         }
+        expect(write).not.toMatch(/"(?:ts|commit)":/);
         expect(write).toMatch(/"status":"clean\|issues_found"/);
+        expect(read("bin/parax-review-log.ts")).toContain("WRITER_OWNED_FIELDS");
     });
 
     test("prints the HEAD trailer used by ship", () => {
@@ -134,10 +137,19 @@ describe("review ledger round trip", () => {
         const record = {
             type: "review",
             plan: "none",
-            ts: "2026-07-30T00:00:00Z",
             status: "clean",
-            commit: "abc1234",
-            checklists: {security: {dispatched: true, findings: 0}},
+            issues_found: 0,
+            critical: 0,
+            informational: 0,
+            quality_score: 10,
+            checklists: {
+                security: {
+                    dispatched: true,
+                    findings: 0,
+                    critical: 0,
+                    informational: 0,
+                },
+            },
         };
         run(["bin/parax-review-log.ts", "write"], JSON.stringify(record));
         const output = run(["bin/parax-review-log.ts", "read"]);
@@ -155,10 +167,10 @@ describe("review ledger round trip", () => {
 });
 
 describe("checklist statistics share one contract", () => {
-    test("reads statistics from the review checklist object", () => {
+    test("reads statistics from the strict Review Ledger parser", () => {
         const source = read("bin/parax-checklist-stats.ts");
-        expect(source).toContain("const checklists = (raw as {checklists?: unknown}).checklists;");
-        expect(source).not.toMatch(/writeFileSync|appendFileSync|appendJsonl/);
+        expect(source).toContain("readAllProjectReviewRecords");
+        expect(source).not.toMatch(/writeFileSync|appendFileSync|appendJsonl|readJsonl/);
     });
 
     test("uses zero findings across ten dispatches as the adaptive gate", () => {

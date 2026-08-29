@@ -25,9 +25,9 @@ function ledgerCommands(text: string, type: string): string[] {
 
 /**
  * 创建隔离的台账仓库
- * @returns 仓库、家目录和提交编号
+ * @returns 仓库和家目录
  */
-function fixture(): {repo: string; home: string; head: string} {
+function fixture(): {repo: string; home: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-design-review-ledger-"));
     dirs.push(root);
     const repo = join(root, "repo");
@@ -58,9 +58,7 @@ function fixture(): {repo: string; home: string; head: string} {
         const result = run(args);
         expect(result.exitCode, result.stderr.toString()).toBe(0);
     }
-    const head = run(["git", "rev-parse", "--short", "HEAD"]);
-    expect(head.exitCode, head.stderr.toString()).toBe(0);
-    return {repo, home, head: head.stdout.toString().trim()};
+    return {repo, home};
 }
 
 afterEach(() => {
@@ -76,9 +74,10 @@ describe("Design review ledger producers", () => {
         expect(commands.filter((command) => command.includes('"plan":"<basename>"'))).toHaveLength(1);
         expect(commands.filter((command) => !command.includes('"plan":'))).toHaveLength(1);
         for (const command of commands) {
-            for (const field of ["audit_id", "report_path", "mode", "issues_found", "issues_fixed", "unresolved", "commit", "ts"]) {
+            for (const field of ["audit_id", "report_path", "mode", "issues_found", "issues_fixed", "unresolved"]) {
                 expect(command).toContain(`"${field}":`);
             }
+            expect(command).not.toMatch(/"(?:ts|commit)":/);
         }
     });
 
@@ -87,9 +86,10 @@ describe("Design review ledger producers", () => {
         expect(commands).toHaveLength(1);
         const command = commands[0]!;
         expect(command).not.toContain('"plan":');
-        for (const field of ["frontend_files", "mechanical_issues", "unresolved_visual_recommendations", "commit", "ts"]) {
+        for (const field of ["frontend_files", "mechanical_issues", "unresolved_visual_recommendations"]) {
             expect(command).toContain(`"${field}":`);
         }
+        expect(command).not.toMatch(/"(?:ts|commit)":/);
         expect(command).not.toContain("audit_id");
         expect(command).not.toContain("report_path");
     });
@@ -103,14 +103,12 @@ describe("Design review ledger producers", () => {
         expect(commands).toHaveLength(3);
         for (const [index, source] of commands.entries()) {
             const command = source
-                .replace("<basename>", "fixture-plan.md")
-                .replace("<ISO-8601>", `2026-08-24T10:0${index}:00Z`)
+                .replace("<basename>", "tester-main-plan-20260829-010203.md")
                 .replace("<clean|issues_found>", "clean")
                 .replace("<PASS|FAIL|UNVERIFIED|not_applicable>", "not_applicable")
                 .replace("<full|quick|deep|diff-aware|regression>", "full")
                 .replace("<stable-audit-id>", `audit-${index}`)
                 .replace("<exact-report-path>", `/audit/report-${index}.md`)
-                .replace("<short-sha>", fx.head)
                 .replace(/:N\b/g, ":0");
             expect(command).not.toMatch(/<[^>]+>|:N\b/);
             const result = Bun.spawnSync(["bash", "-c", command], {
@@ -135,7 +133,10 @@ describe("Design review ledger producers", () => {
             "design-review",
             "design-review-lite",
         ]);
-        expect(records[0]).toMatchObject({plan: "fixture-plan.md", audit_id: "audit-0"});
+        expect(records[0]).toMatchObject({
+            plan: "tester-main-plan-20260829-010203.md",
+            audit_id: "audit-0",
+        });
         expect(records[1]).not.toHaveProperty("plan");
         expect(records[2]).not.toHaveProperty("plan");
     });

@@ -62,7 +62,7 @@ function contractProblems(skill: (typeof SKILLS)[number], body: string): string[
         problems.push("role packaging remains");
     }
     const required: Record<typeof skill, string[]> = {
-        "design-consultation": ["configured artifact or Plan mode", "taste show", "design-proposal-replace", "do not invoke"],
+        "design-consultation": ["root artifact or Plan mode", "taste show", "design-proposal-replace", "do not invoke"],
         "design-shotgun": ["standalone", "never use\nmtime", "DESIGN_TASTE_EVIDENCE", "mockups-replace"],
         "design-html": ["one exact source", "PARAX_PRETEXT_BUNDLE", "375,768,1024,1440", "bin/parax-design.ts finalized write"],
         "design-review": [

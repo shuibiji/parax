@@ -111,20 +111,32 @@ back and confirm:
 - its final non-whitespace line is the unresolved-decisions status required above;
 - it contains no live \`## \` heading.
 
-Then publish through the shared plan-artifact writer:
+Then read one current strict snapshot, prepare a complete revision bound to its digest, update only the
+staged Plan, and publish that full revision:
 
 \`\`\`bash
 : "\${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "\${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts report-replace "$PLAN_FILE" "$REPORT_TEMP" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_FILE" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts snapshot-durable "$PLAN_FILE" || exit $?
+: "\${REPORT_PLAN_SHA256:?set REPORT_PLAN_SHA256 from the snapshot sha256 field}"
+bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$REPORT_PLAN_SHA256" || exit $?
+: "\${PLAN_TEMP:?set PLAN_TEMP from revision-prepare}"
+: "\${PLAN_BASE:?set PLAN_BASE from revision-prepare}"
+bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts report-replace-staged "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts check-durable "$PLAN_FILE" || exit $?
 rm -f -- "$REPORT_TEMP"
 printf 'REVIEW_REPORT_PUBLISHED=%s\\n' "$PLAN_FILE"
 \`\`\`
 
-\`report-replace\` reads and validates the selected plan, builds the complete next content, then
-replaces that one file once. It preserves an optional terminal \`## PARAX CASE REPORT\` and places the review report immediately
-before it; without CASE, the report remains terminal. Never delete, append, or reorder these
-sections with the Edit or Write tool. If publication fails, leave the selected plan unchanged and
-report the error.`;
+Retain the successful \`snapshot-durable\` object as \`REPORT_PLAN_SNAPSHOT\` and set
+\`REPORT_PLAN_SHA256\` only from its exact \`sha256\` field. \`report-replace-staged\` validates the complete
+snapshot and builds the next staged content. \`plan-replace\` rejects a concurrent durable change and
+atomically replaces that one file once. The report update preserves an optional terminal
+\`## PARAX CASE REPORT\` and places the review report immediately before it; without CASE, the report
+remains terminal. Never delete, append, or reorder these sections with the Edit or Write tool. A
+parser, stale-baseline, or publication failure leaves the durable Plan unchanged and preserves
+\`REPORT_TEMP\`, \`PLAN_TEMP\`, and \`PLAN_BASE\` for diagnosis. Never force a stale report onto a newer Plan;
+start again from its current snapshot. An exact successful rerun is a no-op and cleans its staging.`;
 }

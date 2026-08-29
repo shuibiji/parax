@@ -7,6 +7,7 @@ import {execFileSync} from "node:child_process";
 import {existsSync, readdirSync} from "node:fs";
 import {join, resolve} from "node:path";
 
+import {PLAN_FILE_PATTERN} from "../lib/plan-artifact.ts";
 import {collaborationPaths} from "../lib/project-settings.ts";
 import {deriveSlug, sanitizeBranch} from "./parax-slug.ts";
 
@@ -114,7 +115,7 @@ export function explainingKeys(fileName: string, keys: readonly string[]): strin
  * @returns 十四位时间戳或空字符串
  */
 function planStamp(fileName: string): string {
-    return /-plan-(\d{8}-\d{6})\.md$/.exec(fileName)?.[1] ?? "";
+    return PLAN_FILE_PATTERN.exec(fileName)?.[1] ?? "";
 }
 
 /**
@@ -127,7 +128,7 @@ function planFiles(dir: string): string[] {
         return [];
     }
     return readdirSync(dir)
-        .filter((file) => file.includes("-plan-") && file.endsWith(".md"))
+        .filter((file) => PLAN_FILE_PATTERN.test(file))
         .sort((left, right) =>
             planStamp(right).localeCompare(planStamp(left)) || right.localeCompare(left)
         );

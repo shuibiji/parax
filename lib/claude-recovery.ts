@@ -37,6 +37,8 @@ export const CLAUDE_RECOVERY_WORKER_MARKER = "parax-claude-recovery-worker";
 const RECOVERY_PROMPT = "Continue the interrupted ParaX workflow after the transient Claude API failure. Read the current repository, artifacts, transcript context, and external state before acting. Do not repeat completed commits, pushes, releases, upgrades, writes, or reports. Preserve every user decision and permission boundary. If a new user answer, approval, or permission is required, stop and report exactly what is needed.";
 // 合法会话编号
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+// 恢复进程令牌格式
+const WORKER_TOKEN = /^[A-Za-z0-9_-]{16,128}$/;
 // 合法 Skill 名称
 const SKILL_NAME = /^[a-z][a-z0-9-]{0,63}$/;
 // 恢复状态闭集
@@ -199,18 +201,29 @@ function positiveInteger(value: unknown): value is number {
 /**
  * 判断恢复进程字段是否合法
  * @param value 待检查值
+ * @param updatedAt 会话最后更新时间
  * @returns 是否为有效进程状态
  */
-function validWorker(value: unknown): value is ClaudeRecoveryWorker | null {
+function validWorker(
+    value: unknown,
+    updatedAt: string,
+): value is ClaudeRecoveryWorker | null {
     if (value === null) {
         return true;
     }
     const worker = record(value);
-    return worker !== null
+    if (!worker) {
+        return false;
+    }
+    const keys = Object.keys(worker).sort();
+    const expected = ["pid", "token", "startedAt"].sort();
+    return keys.length === expected.length
+        && expected.every((key, index) => keys[index] === key)
         && positiveInteger(worker.pid)
         && typeof worker.token === "string"
-        && worker.token.length >= 16
-        && validIsoDate(worker.startedAt);
+        && WORKER_TOKEN.test(worker.token)
+        && validIsoDate(worker.startedAt)
+        && worker.startedAt <= updatedAt;
 }
 
 /**
@@ -255,7 +268,14 @@ function validSession(value: unknown): value is ClaudeRecoverySession {
         && (state.failures as number) <= MAX_FAILURES
         && (state.lastError === null || typeof state.lastError === "string")
         && validIsoDate(state.updatedAt)
-        && validWorker(state.worker);
+        && validWorker(state.worker, state.updatedAt)
+        && (
+            state.status === "resuming"
+                ? state.worker !== null
+                : !["active", "awaiting-user", "resumed"].includes(
+                    state.status as string,
+                ) || state.worker === null
+        );
 }
 
 /**
@@ -366,7 +386,9 @@ export function readClaudeRecoverySession(
     const path = recoveryPaths(env, sessionId).sessionFile!;
     try {
         const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
-        return validSession(parsed) ? parsed : null;
+        return validSession(parsed) && parsed.sessionId === sessionId
+            ? parsed
+            : null;
     } catch {
         return null;
     }
@@ -491,10 +513,16 @@ function readLaunchLock(lockFile: string): {pid: number; token: string} | null {
     try {
         const value = JSON.parse(readFileSync(lockFile, "utf8")) as unknown;
         const lock = record(value);
-        return lock
-            && positiveInteger(lock.pid)
+        if (!lock) {
+            return null;
+        }
+        const keys = Object.keys(lock).sort();
+        if (keys.length !== 2 || keys[0] !== "pid" || keys[1] !== "token") {
+            return null;
+        }
+        return positiveInteger(lock.pid)
             && typeof lock.token === "string"
-            && lock.token.length >= 16
+            && WORKER_TOKEN.test(lock.token)
             ? {pid: lock.pid, token: lock.token}
             : null;
     } catch {
@@ -1187,7 +1215,7 @@ export async function runClaudeRecoveryWorker(
     token: string,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): Promise<number> {
-    if (!SESSION_ID.test(sessionId) || token.length < 16) {
+    if (!SESSION_ID.test(sessionId) || !WORKER_TOKEN.test(token)) {
         return 2;
     }
     if (!await waitForWorkerOwnership(sessionId, token, env)) {

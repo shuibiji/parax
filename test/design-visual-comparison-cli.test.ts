@@ -17,6 +17,7 @@ import {join} from "node:path";
 import {
     createDesignRun,
     importGeneratedImage,
+    transitionDesignRun,
     writeDesignApproval,
 } from "../lib/design-artifact.ts";
 import {readVisualComparisonArtifact} from "../lib/design-visual-comparison.ts";
@@ -41,13 +42,13 @@ function fixture(): {root: string; stateRoot: string; planPath: string; imagePat
     const root = mkdtempSync(join(tmpdir(), "parax-visual-cli-"));
     roots.push(root);
     const stateRoot = join(root, "state");
-    const planPath = join(root, "tester-main-plan.md");
+    const planPath = join(root, "tester-main-plan-20260825-100000.md");
     const created = createDesignRun({
         stateRoot,
         slug: "owner-repo",
         screen: "Dashboard",
         branch: "main",
-        plan: "tester-main-plan.md",
+        plan: "tester-main-plan-20260825-100000.md",
         runId: "approved-dashboard",
         now: new Date("2026-08-25T10:00:00.000Z"),
     });
@@ -59,6 +60,7 @@ function fixture(): {root: string; stateRoot: string; planPath: string; imagePat
         savedPath: generated,
         inspection: {status: "pass", issues: ""},
     });
+    transitionDesignRun(created.runDir, "board_ready", {revision: 1});
     writeDesignApproval(created.runDir, {
         runId: created.session.runId,
         revision: 1,
@@ -66,7 +68,7 @@ function fixture(): {root: string; stateRoot: string; planPath: string; imagePat
         imagePath: variant.path,
         direction: "Compact dashboard",
         branch: "main",
-        plan: "tester-main-plan.md",
+        plan: "tester-main-plan-20260825-100000.md",
         approvedAt: "2026-08-25T10:01:00.000Z",
     });
     writePlan(planPath, variant.path, "Then the summary cards are visible");
@@ -82,9 +84,9 @@ function fixture(): {root: string; stateRoot: string; planPath: string; imagePat
 function writePlan(planPath: string, imagePath: string, outcome: string): void {
     writeFileSync(planPath, `# Plan
 
-<!-- parax-design-review-run: design-review-1 -->
-
 ## Approved Mockups
+
+<!-- parax-design-review-run: design-review-1 -->
 
 | Screen/Section | Mockup Path | Run ID | Direction | Notes |
 |----------------|-------------|--------|-----------|-------|
@@ -176,9 +178,12 @@ afterEach(() => {
 describe("visual comparison CLI", () => {
     test("initializes exact targets, passes identical bytes, finalizes, and detects stale CASE evidence", () => {
         const fx = fixture();
-        const runDir = join(fx.root, "audit-pass");
+        const runDir = join(
+            fx.stateRoot,
+            "projects/owner-repo/design-audits/dashboard-audit",
+        );
         init(fx, runDir);
-        const screenshot = join(runDir, "screenshots", "actual.png");
+        const screenshot = join(runDir, "screenshots", "S1-approved-dashboard.png");
         mkdirSync(join(runDir, "screenshots"), {recursive: true});
         copyFileSync(fx.imagePath, screenshot);
         const compared = command(fx, "compare", runDir, {
@@ -199,9 +204,12 @@ describe("visual comparison CLI", () => {
 
     test("uses two Codex image inputs and returns FAIL from the executable threshold", () => {
         const fx = fixture();
-        const runDir = join(fx.root, "audit-fail");
+        const runDir = join(
+            fx.stateRoot,
+            "projects/owner-repo/design-audits/dashboard-audit",
+        );
         init(fx, runDir);
-        const screenshot = join(runDir, "screenshots", "actual.png");
+        const screenshot = join(runDir, "screenshots", "S1-approved-dashboard.png");
         mkdirSync(join(runDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG_B);
         const fake = fakeCodex(fx.root, JSON.stringify({
@@ -227,9 +235,12 @@ describe("visual comparison CLI", () => {
 
     test("records Codex failure as UNVERIFIED and exits 3", () => {
         const fx = fixture();
-        const runDir = join(fx.root, "audit-unverified");
+        const runDir = join(
+            fx.stateRoot,
+            "projects/owner-repo/design-audits/dashboard-audit",
+        );
         init(fx, runDir);
-        const screenshot = join(runDir, "screenshots", "actual.png");
+        const screenshot = join(runDir, "screenshots", "S1-approved-dashboard.png");
         mkdirSync(join(runDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG_B);
         const fake = fakeCodex(fx.root, "", 9);

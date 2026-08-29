@@ -2,7 +2,13 @@
  * @fileoverview 解析、校验并原子更新项目待办产物
  */
 import {createHash} from "node:crypto";
-import {existsSync, readFileSync} from "node:fs";
+import {
+    lstatSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+} from "node:fs";
+import {basename, dirname, join} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
@@ -11,7 +17,7 @@ export type TodoEffort = "S" | "M" | "L" | "XL";
 // 待办优先级
 export type TodoPriority = "P0" | "P1" | "P2" | "P3" | "P4";
 // 待办文档检查状态
-export type TodosStatus = "missing" | "canonical" | "disorganized" | "invalid";
+export type TodosStatus = "missing" | "canonical" | "invalid";
 
 // 新增或更新待办所需的字段
 export interface TodoInput {
@@ -45,6 +51,33 @@ export interface TodoStats {
     open: number;
     completed: number;
     priorities: Record<TodoPriority, number>;
+}
+
+/**
+ * 严格解析后提供给下游的单条待办
+ */
+export interface TodoRecord {
+    id: string;
+    component: string | null;
+    title: string;
+    what: string;
+    why: string;
+    context: string;
+    effort: TodoEffort;
+    priority: TodoPriority;
+    depends_on: string | null;
+    blocked_by: string | null;
+    fixed: string | null;
+    completed: string | null;
+}
+
+/**
+ * 严格解析后提供给下游的完整待办状态
+ */
+export interface TodosSnapshot {
+    content: string;
+    open: TodoRecord[];
+    completed: TodoRecord[];
 }
 
 // 已解析待办在文档中的位置、字段和状态
@@ -82,8 +115,99 @@ export const TODO_REQUIRED_FIELDS = ["What", "Why", "Context", "Effort", "Priori
 export const TODO_OPTIONAL_FIELDS = ["Depends on", "Blocked by"] as const;
 // 解析器内部使用的必填字段列表
 const REQUIRED_FIELDS = TODO_REQUIRED_FIELDS;
+// 全部受管待办字段
+const TODO_FIELDS = [...TODO_REQUIRED_FIELDS, ...TODO_OPTIONAL_FIELDS, "Fixed", "Completed"] as const;
+// 受管待办字段查找表
+const TODO_FIELD_SET = new Set<string>(TODO_FIELDS);
+// 开放待办字段的固定顺序
+const OPEN_FIELD_ORDER = [...TODO_REQUIRED_FIELDS, ...TODO_OPTIONAL_FIELDS, "Fixed"] as const;
+// 已完成待办字段的固定顺序
+const COMPLETED_FIELD_ORDER = [...TODO_REQUIRED_FIELDS, ...TODO_OPTIONAL_FIELDS, "Completed"] as const;
 // 待办标识的格式约束
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{7,63}$/;
+// 三段发布版本的格式约束
+const RELEASE_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+// Skill 名称的格式约束
+const SKILL_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
+// 待办产物允许的最大字节数
+const MAX_TODOS_BYTES = 2 * 1024 * 1024;
+// 原子替换中断后可能留下的临时文件后缀
+const TODOS_TEMP_SUFFIX = /^TODOS\.md\.\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
+
+// 严格读取后的待办候选
+interface TodosFile {
+    content: string;
+    parsed: ParsedDocument;
+    mode: number;
+}
+
+/**
+ * 严格读取待办候选文件
+ * @param target 待办文件路径
+ * @returns 文件不存在时返回空值
+ */
+function readTodosFile(target: string): TodosFile | null {
+    let stat;
+    try {
+        stat = lstatSync(target);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return null;
+        }
+        throw error;
+    }
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+        throw new Error(`TODOS.md must be a regular file: ${target}`);
+    }
+    const bytes = readFileSync(target);
+    if (bytes.byteLength > MAX_TODOS_BYTES) {
+        throw new Error("TODOS.md exceeds the 2 MiB limit");
+    }
+    let content: string;
+    try {
+        content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+    } catch {
+        throw new Error(`TODOS.md is not valid UTF-8: ${target}`);
+    }
+    return {
+        content,
+        parsed: parseContent(content),
+        mode: stat.mode & 0o777,
+    };
+}
+
+/**
+ * 清理中断后留下的已知原子临时文件
+ * @param target 正式待办文件路径
+ */
+function cleanupTodosTemps(target: string): void {
+    if (basename(target) !== "TODOS.md") {
+        return;
+    }
+    for (const name of readdirSync(dirname(target))) {
+        if (TODOS_TEMP_SUFFIX.test(name)) {
+            rmSync(join(dirname(target), name), {force: true});
+        }
+    }
+}
+
+/**
+ * 原子发布并严格读回待办文件
+ * @param target 正式待办文件路径
+ * @param content 规范正文
+ * @param mode 需要保留的文件权限
+ */
+function publishTodos(target: string, content: string, mode: number): void {
+    writeFileAtomic(target, content, mode);
+    const verified = readTodosFile(target);
+    if (
+        verified === null
+        || verified.content !== content
+        || parsedStatus(verified.parsed) !== "canonical"
+    ) {
+        throw new Error(`TODOS.md failed strict readback: ${target}`);
+    }
+}
 
 /**
  * 拆分待办文档并保留换行风格
@@ -115,24 +239,34 @@ function serialize(lines: string[], eol: string, finalNewline = true): string {
 /**
  * 标记代码围栏之外可参与解析的行
  * @param lines 文档行
- * @returns 与行列表对应的活动状态
+ * @returns 活动行及围栏是否闭合
  */
-function activeLines(lines: string[]): boolean[] {
+function activeLines(lines: string[]): {active: boolean[]; balanced: boolean} {
     const active = new Array<boolean>(lines.length).fill(true);
-    let fence: "`" | "~" | null = null;
+    let fence: {marker: "`" | "~"; length: number} | null = null;
     for (let index = 0; index < lines.length; index++) {
-        const match = lines[index]!.match(/^\s{0,3}(`{3,}|~{3,})/);
+        const match = lines[index]!.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
         if (fence) {
             active[index] = false;
-            if (match?.[1]?.startsWith(fence)) {
+            const token = match?.[1];
+            const suffix = match?.[2] ?? "";
+            if (
+                token
+                && token[0] === fence.marker
+                && token.length >= fence.length
+                && suffix.trim() === ""
+            ) {
                 fence = null;
             }
-        } else if (match) {
+        } else if (match?.[1]) {
             active[index] = false;
-            fence = match[1]!.startsWith("`") ? "`" : "~";
+            fence = {
+                marker: match[1][0] as "`" | "~",
+                length: match[1].length,
+            };
         }
     }
-    return active;
+    return {active, balanced: fence === null};
 }
 
 /**
@@ -190,22 +324,68 @@ function nearestComponent(
 function parseContent(content: string): ParsedDocument {
     const split = splitDocument(content);
     const {lines} = split;
-    const active = activeLines(lines);
+    const activity = activeLines(lines);
+    const {active} = activity;
     const errors: string[] = [];
+    if (Buffer.byteLength(content, "utf8") > MAX_TODOS_BYTES) {
+        errors.push("the file exceeds the 2 MiB limit");
+    }
+    if (content.includes("\0")) {
+        errors.push("the file cannot contain NUL bytes");
+    }
+    if (content.includes("\r")) {
+        errors.push("the file must use LF line endings");
+    }
+    if (content && !split.finalNewline) {
+        errors.push("the file must end with a final newline");
+    } else if (content.endsWith("\n\n")) {
+        errors.push("the file must end with exactly one final newline");
+    }
+    if (!activity.balanced) {
+        errors.push("the file contains an unclosed Markdown fence");
+    }
     const roots = heading(lines, active, 1, "TODOS");
-    const firstContent = lines.findIndex((line) => line.trim() !== "");
-    if (roots.length !== 1 || roots[0] !== firstContent) {
+    const levelOneHeadings = heading(lines, active, 1);
+    if (roots.length !== 1 || roots[0] !== 0) {
         errors.push("the file must start with exactly one '# TODOS' heading");
+    } else if (lines[1] !== "") {
+        errors.push("'# TODOS' must be followed by one blank line");
+    }
+    if (levelOneHeadings.length !== 1) {
+        errors.push("the file must contain exactly one level-one heading");
     }
     const completedHeadings = heading(lines, active, 2, "Completed");
     if (completedHeadings.length !== 1) {
         errors.push("the file must contain exactly one '## Completed' heading");
     }
     const completedLine = completedHeadings[0] ?? lines.length;
+    const componentHeadings: Array<{line: number; name: string}> = [];
+    const componentNames = new Set<string>();
     for (const index of heading(lines, active, 2)) {
+        if (index === completedLine) {
+            continue;
+        }
         if (index > completedLine) {
             errors.push("component headings cannot appear after '## Completed'");
+            continue;
         }
+        const rawName = lines[index]!.slice(3);
+        const name = rawName.trim();
+        if (!name || rawName !== name) {
+            errors.push("each component heading must contain one canonical name");
+        }
+        if (componentNames.has(name)) {
+            errors.push(`duplicate component heading '${name}'`);
+        }
+        componentNames.add(name);
+        componentHeadings.push({line: index, name});
+    }
+    const orderedComponents = componentHeadings.map((component) => component.name);
+    const sortedComponents = [...orderedComponents].sort((left, right) =>
+        left === right ? 0 : left < right ? -1 : 1
+    );
+    if (orderedComponents.some((name, index) => name !== sortedComponents[index])) {
+        errors.push("component headings are out of order");
     }
 
     const markerLines: Array<{line: number; id: string}> = [];
@@ -234,14 +414,16 @@ function parseContent(content: string): ParsedDocument {
         ids.add(marker.id);
 
         let titleLine = marker.line + 1;
-        while (titleLine < lines.length && lines[titleLine]!.trim() === "") {
-            titleLine++;
-        }
         if (!active[titleLine] || !lines[titleLine]?.startsWith("### ")) {
-            errors.push(`TODO '${marker.id}' must be followed by a level-three title`);
+            errors.push(`TODO '${marker.id}' must be immediately followed by a level-three title`);
             titleLine = marker.line;
+        } else {
+            const rawTitle = lines[titleLine]!.slice(4);
+            if (!rawTitle || rawTitle !== rawTitle.trim()) {
+                errors.push(`TODO '${marker.id}' must have a non-empty canonical title`);
+            }
+            titleLines.add(titleLine);
         }
-        titleLines.add(titleLine);
 
         let end = lines.length;
         for (let index = marker.line + 1; index < lines.length; index++) {
@@ -259,19 +441,36 @@ function parseContent(content: string): ParsedDocument {
                 break;
             }
         }
+        const state = marker.line > completedLine ? "completed" : "open";
         const fields = new Map<string, {line: number; value: string}>();
+        const fieldOrder: string[] = [];
         for (let index = marker.line; index < end; index++) {
             if (!active[index]) {
                 continue;
             }
-            const field = lines[index]!.match(/^\*\*(What|Why|Context|Effort|Priority|Depends on|Blocked by|Fixed|Completed):\*\*\s*(.*)$/);
+            const field = lines[index]!.match(/^\*\*([^*:\r\n]+):\*\*\s*(.*)$/);
             if (!field) {
                 continue;
             }
-            if (fields.has(field[1]!)) {
-                errors.push(`TODO '${marker.id}' repeats the '${field[1]}' field`);
+            const rawName = field[1]!;
+            const name = rawName.trim();
+            if (rawName !== name) {
+                errors.push(`TODO '${marker.id}' has noncanonical field '${name}'`);
+                continue;
             }
-            fields.set(field[1]!, {line: index, value: field[2]!.trim()});
+            if (!TODO_FIELD_SET.has(name)) {
+                errors.push(`TODO '${marker.id}' has unknown field '${name}'`);
+                continue;
+            }
+            if (fields.has(name)) {
+                errors.push(`TODO '${marker.id}' repeats the '${name}' field`);
+            }
+            const value = field[2]!.trim();
+            if (!value) {
+                errors.push(`TODO '${marker.id}' has empty '${name}'`);
+            }
+            fields.set(name, {line: index, value});
+            fieldOrder.push(name);
         }
         for (const field of REQUIRED_FIELDS) {
             if (!fields.get(field)?.value) {
@@ -286,12 +485,35 @@ function parseContent(content: string): ParsedDocument {
         if (priority && !PRIORITY_RANK.has(priority as TodoPriority)) {
             errors.push(`TODO '${marker.id}' has invalid priority '${priority}'`);
         }
-        const state = marker.line > completedLine ? "completed" : "open";
         if (state === "completed" && !fields.get("Completed")?.value) {
             errors.push(`completed TODO '${marker.id}' is missing 'Completed'`);
         }
         if (state === "open" && fields.has("Completed")) {
             errors.push(`open TODO '${marker.id}' cannot contain 'Completed'`);
+        }
+        if (state === "completed" && fields.has("Fixed")) {
+            errors.push(`completed TODO '${marker.id}' cannot contain 'Fixed'`);
+        }
+        const fixed = fields.get("Fixed")?.value;
+        if (fixed && !isValidFixedValue(fixed)) {
+            errors.push(`TODO '${marker.id}' has invalid 'Fixed' value`);
+        }
+        const completed = fields.get("Completed")?.value;
+        if (completed && !isValidCompletedValue(completed)) {
+            errors.push(`TODO '${marker.id}' has invalid 'Completed' value`);
+        }
+        const expectedOrder = state === "open" ? OPEN_FIELD_ORDER : COMPLETED_FIELD_ORDER;
+        let previousRank = -1;
+        for (const field of fieldOrder) {
+            const rank = (expectedOrder as readonly string[]).indexOf(field);
+            if (rank < 0) {
+                continue;
+            }
+            if (rank < previousRank) {
+                errors.push(`TODO '${marker.id}' fields are out of order`);
+                break;
+            }
+            previousRank = rank;
         }
         const component = nearestComponent(lines, active, marker.line, completedLine);
         if (state === "open" && (!component || component === "Completed")) {
@@ -307,6 +529,50 @@ function parseContent(content: string): ParsedDocument {
             state,
             fields,
         });
+    }
+
+    for (const component of componentHeadings) {
+        const current = items.filter((item) =>
+            item.state === "open" && item.component === component.name
+        );
+        const sorted = [...current].sort((left, right) => {
+            const leftPriority = PRIORITY_RANK.get(
+                left.fields.get("Priority")?.value as TodoPriority,
+            ) ?? Number.POSITIVE_INFINITY;
+            const rightPriority = PRIORITY_RANK.get(
+                right.fields.get("Priority")?.value as TodoPriority,
+            ) ?? Number.POSITIVE_INFINITY;
+            return leftPriority - rightPriority
+                || (left.title === right.title ? 0 : left.title < right.title ? -1 : 1)
+                || (left.id === right.id ? 0 : left.id < right.id ? -1 : 1);
+        });
+        if (current.some((item, index) => item.id !== sorted[index]?.id)) {
+            errors.push(`TODO items in component '${component.name}' are out of order`);
+        }
+    }
+    const completedItems = items.filter((item) => item.state === "completed");
+    const sortedCompleted = [...completedItems].sort((left, right) => {
+        const leftCompleted = left.fields.get("Completed")?.value ?? "";
+        const rightCompleted = right.fields.get("Completed")?.value ?? "";
+        return (leftCompleted === rightCompleted ? 0 : leftCompleted < rightCompleted ? -1 : 1)
+            || (left.title === right.title ? 0 : left.title < right.title ? -1 : 1)
+            || (left.id === right.id ? 0 : left.id < right.id ? -1 : 1);
+    });
+    if (completedItems.some((item, index) => item.id !== sortedCompleted[index]?.id)) {
+        errors.push("completed TODO items are out of order");
+    }
+
+    for (let index = 0; index < componentHeadings.length; index++) {
+        const component = componentHeadings[index]!;
+        const nextLine = componentHeadings[index + 1]?.line ?? completedLine;
+        const containsItem = items.some((item) =>
+            item.state === "open"
+            && item.start > component.line
+            && item.start < nextLine
+        );
+        if (!containsItem) {
+            errors.push(`component heading '${component.name}' contains no TODO items`);
+        }
     }
 
     for (const index of heading(lines, active, 3)) {
@@ -326,7 +592,7 @@ function parseContent(content: string): ParsedDocument {
  */
 function validateText(value: string, field: string): string {
     const trimmed = value.trim();
-    if (!trimmed || /[\r\n]/.test(trimmed)) {
+    if (!trimmed || /[\0\r\n]/.test(trimmed)) {
         throw new Error(`${field} must be one non-empty line`);
     }
     return trimmed;
@@ -338,8 +604,12 @@ function validateText(value: string, field: string): string {
  * @returns 经过校验的待办输入
  */
 function validateInput(input: TodoInput): TodoInput {
+    const component = validateText(input.component, "component");
     const effort = validateText(input.effort, "effort") as TodoEffort;
     const priority = validateText(input.priority, "priority") as TodoPriority;
+    if (component === "Completed") {
+        throw new Error("component cannot use the reserved 'Completed' heading");
+    }
     if (!EFFORTS.has(effort)) {
         throw new Error(`invalid effort '${effort}'`);
     }
@@ -347,7 +617,7 @@ function validateInput(input: TodoInput): TodoInput {
         throw new Error(`invalid priority '${priority}'`);
     }
     return {
-        component: validateText(input.component, "component"),
+        component,
         title: validateText(input.title, "title"),
         what: validateText(input.what, "what"),
         why: validateText(input.why, "why"),
@@ -361,17 +631,62 @@ function validateInput(input: TodoInput): TodoInput {
 }
 
 /**
+ * 判断日期是否为真实的世界协调时日期
+ * @param value 待判断日期
+ * @returns 日期是否有效
+ */
+function isValidUtcDate(value: string): boolean {
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return /^\d{4}-\d{2}-\d{2}$/.test(value)
+        && !Number.isNaN(parsed.valueOf())
+        && parsed.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * 判断版本是否为规范的三段发布版本
+ * @param value 待判断版本
+ * @returns 版本是否有效
+ */
+function isValidReleaseVersion(value: string): boolean {
+    return value.length <= 127 && RELEASE_VERSION_PATTERN.test(value);
+}
+
+/**
+ * 判断已修复字段是否符合固定格式
+ * @param value 字段值
+ * @returns 字段值是否有效
+ */
+function isValidFixedValue(value: string): boolean {
+    const match = value.match(/^([a-z][a-z0-9-]{0,63}) on (.{1,255}) \((\d{4}-\d{2}-\d{2})\), pending ship$/);
+    return Boolean(
+        match
+        && SKILL_PATTERN.test(match[1]!)
+        && match[2] === match[2]!.trim()
+        && isValidUtcDate(match[3]!),
+    );
+}
+
+/**
+ * 判断已完成字段是否符合固定格式
+ * @param value 字段值
+ * @returns 字段值是否有效
+ */
+function isValidCompletedValue(value: string): boolean {
+    const match = value.match(/^v([^\s]+) \((\d{4}-\d{2}-\d{2})\)$/);
+    return Boolean(
+        match
+        && isValidReleaseVersion(match[1]!)
+        && isValidUtcDate(match[2]!),
+    );
+}
+
+/**
  * 校验严格的世界协调时日期
  * @param value 待校验的日期文本
  * @returns 通过校验的日期文本
  */
 function validateDate(value: string): string {
-    const parsed = new Date(`${value}T00:00:00Z`);
-    if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(value)
-        || Number.isNaN(parsed.valueOf())
-        || parsed.toISOString().slice(0, 10) !== value
-    ) {
+    if (!isValidUtcDate(value)) {
         throw new Error(`invalid UTC date '${value}'`);
     }
     return value;
@@ -412,14 +727,7 @@ function itemLines(id: string, input: TodoInput): string[] {
  * @returns 文档状态
  */
 function parsedStatus(parsed: ParsedDocument): Exclude<TodosStatus, "missing"> {
-    if (parsed.errors.length === 0) {
-        return "canonical";
-    }
-    return parsed.errors.some((error) =>
-        error.includes("'# TODOS'")
-        || error.includes("'## Completed'")
-        || error.includes("component headings"),
-    ) ? "disorganized" : "invalid";
+    return parsed.errors.length === 0 ? "canonical" : "invalid";
 }
 
 /**
@@ -427,17 +735,16 @@ function parsedStatus(parsed: ParsedDocument): Exclude<TodosStatus, "missing"> {
  * @param target 待办文档路径
  * @returns 原始内容和解析模型
  */
-function ensureCanonical(target: string): {content: string; parsed: ParsedDocument} {
-    if (!existsSync(target)) {
+function ensureCanonical(target: string): TodosFile {
+    const file = readTodosFile(target);
+    if (file === null) {
         throw new Error("TODOS.md is missing");
     }
-    const content = readFileSync(target, "utf8");
-    const parsed = parseContent(content);
-    const status = parsedStatus(parsed);
+    const status = parsedStatus(file.parsed);
     if (status !== "canonical") {
-        throw new Error(`TODOS.md is ${status}: ${parsed.errors.join("; ")}`);
+        throw new Error(`TODOS.md is invalid: ${file.parsed.errors.join("; ")}`);
     }
-    return {content, parsed};
+    return file;
 }
 
 /**
@@ -468,6 +775,22 @@ function componentBounds(parsed: ParsedDocument, component: string): {start: num
 }
 
 /**
+ * 用一个空行连接待办区块
+ * @param blocks 待办区块
+ * @param trailingBlank 最后一个区块后是否保留空行
+ * @returns 具有规范边界的行列表
+ */
+function joinItemBlocks(
+    blocks: ReadonlyArray<{lines: string[]}>,
+    trailingBlank: boolean,
+): string[] {
+    return blocks.flatMap((block, index) => [
+        ...trimBlankEdges(block.lines),
+        ...(index < blocks.length - 1 || trailingBlank ? [""] : []),
+    ]);
+}
+
+/**
  * 按优先级和标题排序组件内的开放待办
  * @param lines 文档行
  * @param component 组件名
@@ -493,13 +816,81 @@ function sortComponent(lines: string[], component: string, eol: "\n" | "\r\n"): 
         const leftPriority = left.item.fields.get("Priority")!.value as TodoPriority;
         const rightPriority = right.item.fields.get("Priority")!.value as TodoPriority;
         return PRIORITY_RANK.get(leftPriority)! - PRIORITY_RANK.get(rightPriority)!
-            || left.item.title.localeCompare(right.item.title);
+            || (left.item.title === right.item.title ? 0 : left.item.title < right.item.title ? -1 : 1)
+            || (left.item.id === right.item.id ? 0 : left.item.id < right.item.id ? -1 : 1);
     });
     if (sorted.every((block, index) => block.item.id === blocks[index]!.item.id)) {
         return lines;
     }
-    const replacement = sorted.flatMap((block) => block.lines);
+    const replacement = joinItemBlocks(sorted, true);
     return [...lines.slice(0, firstStart), ...replacement, ...lines.slice(bounds.end)];
+}
+
+/**
+ * 按名称排序全部开放组件区块
+ * @param lines 文档行
+ * @returns 排序后的文档行
+ */
+function sortComponents(lines: string[]): string[] {
+    const parsed = parseContent(serialize(lines, "\n"));
+    const starts = parsed.lines
+        .map((line, index) => ({line, index}))
+        .filter(({line, index}) =>
+            parsed.active[index]
+            && line.startsWith("## ")
+            && line !== "## Completed"
+            && index < parsed.completedLine
+        );
+    if (starts.length < 2) {
+        return lines;
+    }
+    const blocks = starts.map((start, index) => ({
+        name: start.line.slice(3),
+        lines: lines.slice(
+            start.index,
+            starts[index + 1]?.index ?? parsed.completedLine,
+        ),
+    }));
+    const sorted = [...blocks].sort((left, right) =>
+        left.name === right.name ? 0 : left.name < right.name ? -1 : 1
+    );
+    if (sorted.every((block, index) => block.name === blocks[index]!.name)) {
+        return lines;
+    }
+    return [
+        ...lines.slice(0, starts[0]!.index),
+        ...sorted.flatMap((block) => block.lines),
+        ...lines.slice(parsed.completedLine),
+    ];
+}
+
+/**
+ * 按完成值、标题和标识排序已完成待办
+ * @param lines 文档行
+ * @returns 排序后的文档行
+ */
+function sortCompletedItems(lines: string[]): string[] {
+    const parsed = parseContent(serialize(lines, "\n"));
+    const items = parsed.items.filter((item) => item.state === "completed");
+    if (items.length < 2) {
+        return lines;
+    }
+    const blocks = items.map((item) => ({
+        item,
+        lines: lines.slice(item.start, item.end),
+    }));
+    const sorted = [...blocks].sort((left, right) => {
+        const leftCompleted = left.item.fields.get("Completed")!.value;
+        const rightCompleted = right.item.fields.get("Completed")!.value;
+        return (leftCompleted === rightCompleted ? 0 : leftCompleted < rightCompleted ? -1 : 1)
+            || (left.item.title === right.item.title ? 0 : left.item.title < right.item.title ? -1 : 1)
+            || (left.item.id === right.item.id ? 0 : left.item.id < right.item.id ? -1 : 1);
+    });
+    if (sorted.every((block, index) => block.item.id === blocks[index]!.item.id)) {
+        return lines;
+    }
+    const first = Math.min(...items.map((item) => item.start));
+    return [...lines.slice(0, first), ...joinItemBlocks(sorted, false)];
 }
 
 /**
@@ -535,8 +926,17 @@ function updateExisting(lines: string[], item: ParsedItem, input: TodoInput): st
         } else if (!existing && value) {
             const reparsed = parseContent(serialize(updated, "\n"));
             const current = reparsed.items.find((candidate) => candidate.id === item.id)!;
-            const priorityLine = current.fields.get("Priority")!.line;
-            updated.splice(priorityLine + 1, 0, `**${field}:** ${value}`);
+            const managedOrder = [...TODO_REQUIRED_FIELDS, ...TODO_OPTIONAL_FIELDS] as readonly string[];
+            const fieldIndex = managedOrder.indexOf(field);
+            const previousField = managedOrder
+                .slice(0, fieldIndex)
+                .reverse()
+                .find((candidate) => current.fields.has(candidate));
+            const anchor = previousField ? current.fields.get(previousField) : undefined;
+            if (!anchor) {
+                throw new Error(`cannot place TODO field '${field}'`);
+            }
+            updated.splice(anchor.line + 1, 0, `**${field}:** ${value}`);
             const nextParsed = parseContent(serialize(updated, "\n"));
             const nextItem = nextParsed.items.find(
                 (candidate) => candidate.id === item.id,
@@ -545,6 +945,45 @@ function updateExisting(lines: string[], item: ParsedItem, input: TodoInput): st
         }
     }
     return updated;
+}
+
+/**
+ * 将已解析待办转换为闭合下游记录
+ * @param item 已解析待办
+ * @returns 固定字段顺序的待办记录
+ */
+function todoRecord(item: ParsedItem): TodoRecord {
+    return {
+        id: item.id,
+        component: item.component,
+        title: item.title,
+        what: item.fields.get("What")!.value,
+        why: item.fields.get("Why")!.value,
+        context: item.fields.get("Context")!.value,
+        effort: item.fields.get("Effort")!.value as TodoEffort,
+        priority: item.fields.get("Priority")!.value as TodoPriority,
+        depends_on: item.fields.get("Depends on")?.value ?? null,
+        blocked_by: item.fields.get("Blocked by")?.value ?? null,
+        fixed: item.fields.get("Fixed")?.value ?? null,
+        completed: item.fields.get("Completed")?.value ?? null,
+    };
+}
+
+/**
+ * 判断不可变的待办是否与重复输入一致
+ * @param item 已进入不可变生命周期的待办
+ * @param input 已校验输入
+ * @returns 内容是否一致
+ */
+function immutableItemMatchesInput(item: ParsedItem, input: TodoInput): boolean {
+    return item.title === input.title
+        && item.fields.get("What")?.value === input.what
+        && item.fields.get("Why")?.value === input.why
+        && item.fields.get("Context")?.value === input.context
+        && item.fields.get("Effort")?.value === input.effort
+        && item.fields.get("Priority")?.value === input.priority
+        && (item.fields.get("Depends on")?.value ?? undefined) === input.dependsOn
+        && (item.fields.get("Blocked by")?.value ?? undefined) === input.blockedBy;
 }
 
 /**
@@ -566,12 +1005,50 @@ export function todoId(component: string, sourceKey: string): string {
  * @returns 文档状态和错误列表
  */
 export function inspectTodos(target: string): TodosInspection {
-    if (!existsSync(target)) {
-        return {status: "missing", errors: []};
+    try {
+        const file = readTodosFile(target);
+        if (file === null) {
+            return {status: "missing", errors: []};
+        }
+        const status = parsedStatus(file.parsed);
+        return {status, errors: status === "canonical" ? [] : file.parsed.errors};
+    } catch (error) {
+        return {status: "invalid", errors: [(error as Error).message]};
     }
-    const parsed = parseContent(readFileSync(target, "utf8"));
-    const status = parsedStatus(parsed);
-    return {status, errors: status === "canonical" ? [] : parsed.errors};
+}
+
+/**
+ * 严格读取完整待办内容供下游消费
+ * @param target 待办文档路径
+ * @returns 规范正文及开放和已完成记录
+ */
+export function readTodosSnapshot(target: string): TodosSnapshot {
+    const {content, parsed} = ensureCanonical(target);
+    return {
+        content,
+        open: parsed.items.filter((item) => item.state === "open").map(todoRecord),
+        completed: parsed.items.filter((item) => item.state === "completed").map(todoRecord),
+    };
+}
+
+/**
+ * 在项目根目录初始化空待办文档
+ * @param target 待办文档路径
+ * @returns 是否发生变更及最终状态
+ */
+export function initializeTodos(target: string): {changed: boolean; status: "canonical"} {
+    return withFileLock(target, "TODOS.md", () => {
+        cleanupTodosTemps(target);
+        const inspection = inspectTodos(target);
+        if (inspection.status === "invalid") {
+            throw new Error(`TODOS.md is invalid: ${inspection.errors.join("; ")}`);
+        }
+        if (inspection.status === "canonical") {
+            return {changed: false, status: "canonical"};
+        }
+        publishTodos(target, "# TODOS\n\n## Completed\n", 0o600);
+        return {changed: true, status: "canonical"};
+    });
 }
 
 /**
@@ -584,7 +1061,9 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
     const input = validateInput(rawInput);
     const id = todoId(input.component, input.sourceKey);
     return withFileLock(target, "TODOS.md", () => {
-        if (!existsSync(target)) {
+        cleanupTodosTemps(target);
+        const file = readTodosFile(target);
+        if (file === null) {
             const lines = [
                 "# TODOS",
                 "",
@@ -594,14 +1073,28 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
                 "",
                 "## Completed",
             ];
-            writeFileAtomic(target, serialize(lines, "\n"));
+            const next = serialize(lines, "\n");
+            const checked = parseContent(next);
+            if (checked.errors.length > 0) {
+                throw new Error(`refusing invalid TODOS.md creation: ${checked.errors.join("; ")}`);
+            }
+            publishTodos(target, next, 0o600);
             return {id, changed: true, state: "open"};
         }
 
-        const {content, parsed} = ensureCanonical(target);
+        const {content, parsed, mode} = ensureCanonical(target);
         const existing = parsed.items.find((item) => item.id === id);
         if (existing?.state === "completed") {
+            if (!immutableItemMatchesInput(existing, input)) {
+                throw new Error(`completed TODO '${id}' conflicts with the repeated source input`);
+            }
             return {id, changed: false, state: "completed"};
+        }
+        if (existing?.fields.has("Fixed")) {
+            if (!immutableItemMatchesInput(existing, input)) {
+                throw new Error(`fixed TODO '${id}' conflicts with the repeated source input`);
+            }
+            return {id, changed: false, state: "open"};
         }
 
         let lines = [...parsed.lines];
@@ -615,8 +1108,9 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
                 lines.splice(parsed.completedLine, 0, `## ${input.component}`, "", ...itemLines(id, input), "");
             }
         }
-        lines = sortComponent(lines, input.component, parsed.eol);
-        const next = serialize(lines, parsed.eol, true);
+        lines = sortComponent(lines, input.component, "\n");
+        lines = sortComponents(lines);
+        const next = serialize(lines, "\n", true);
         if (next === content) {
             return {id, changed: false, state: "open"};
         }
@@ -624,7 +1118,7 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
         if (checked.errors.length > 0) {
             throw new Error(`refusing invalid TODOS.md update: ${checked.errors.join("; ")}`);
         }
-        writeFileAtomic(target, next);
+        publishTodos(target, next, mode);
         return {id, changed: true, state: "open"};
     });
 }
@@ -639,18 +1133,26 @@ export function annotateTodoFixed(
     target: string,
     options: {id: string; skill: string; branch: string; date: string},
 ): TodoMutationResult {
+    const id = validateText(options.id, "id");
+    if (!ID_PATTERN.test(id)) {
+        throw new Error(`invalid TODO id '${id}'`);
+    }
+    const skill = validateText(options.skill, "skill");
+    if (!SKILL_PATTERN.test(skill)) {
+        throw new Error(`invalid skill '${skill}'`);
+    }
+    const branch = validateText(options.branch, "branch");
+    const date = validateDate(options.date);
     return withFileLock(target, "TODOS.md", () => {
-        const {content, parsed} = ensureCanonical(target);
-        const item = parsed.items.find((candidate) => candidate.id === options.id);
+        cleanupTodosTemps(target);
+        const {content, parsed, mode} = ensureCanonical(target);
+        const item = parsed.items.find((candidate) => candidate.id === id);
         if (!item) {
-            throw new Error(`TODO '${options.id}' was not found`);
+            throw new Error(`TODO '${id}' was not found`);
         }
         if (item.state === "completed") {
             return {id: item.id, changed: false, state: "completed"};
         }
-        const skill = validateText(options.skill, "skill");
-        const branch = validateText(options.branch, "branch");
-        const date = validateDate(options.date);
         const value = `${skill} on ${branch} (${date}), pending ship`;
         const line = `**Fixed:** ${value}`;
         const lines = [...parsed.lines];
@@ -658,13 +1160,20 @@ export function annotateTodoFixed(
         if (existing) {
             lines[existing.line] = line;
         } else {
-            lines.splice(item.fields.get("Priority")!.line + 1, 0, line);
+            const anchorField = [...TODO_OPTIONAL_FIELDS]
+                .reverse()
+                .find((field) => item.fields.has(field)) ?? "Priority";
+            lines.splice(item.fields.get(anchorField)!.line + 1, 0, line);
         }
-        const next = serialize(lines, parsed.eol, true);
+        const next = serialize(lines, "\n", true);
+        const checked = parseContent(next);
+        if (checked.errors.length > 0) {
+            throw new Error(`refusing invalid TODO annotation: ${checked.errors.join("; ")}`);
+        }
         if (next === content) {
             return {id: item.id, changed: false, state: "open"};
         }
-        writeFileAtomic(target, next);
+        publishTodos(target, next, mode);
         return {id: item.id, changed: true, state: "open"};
     });
 }
@@ -696,29 +1205,40 @@ export function completeTodo(
     target: string,
     options: {id: string; version: string; date: string},
 ): TodoMutationResult {
+    const id = validateText(options.id, "id");
+    if (!ID_PATTERN.test(id)) {
+        throw new Error(`invalid TODO id '${id}'`);
+    }
+    const version = validateText(options.version, "version");
+    if (!isValidReleaseVersion(version)) {
+        throw new Error(`version must use canonical X.Y.Z (got '${version}')`);
+    }
+    const date = validateDate(options.date);
     return withFileLock(target, "TODOS.md", () => {
-        const version = validateText(options.version, "version");
-        if (!/^\d+\.\d+\.\d+$/.test(version)) {
-            throw new Error(`version must use X.Y.Z (got '${version}')`);
-        }
-        const date = validateDate(options.date);
-        const {content, parsed} = ensureCanonical(target);
-        const item = parsed.items.find((candidate) => candidate.id === options.id);
+        cleanupTodosTemps(target);
+        const {content, parsed, mode} = ensureCanonical(target);
+        const item = parsed.items.find((candidate) => candidate.id === id);
         if (!item) {
-            throw new Error(`TODO '${options.id}' was not found`);
+            throw new Error(`TODO '${id}' was not found`);
         }
         if (item.state === "completed") {
+            const expected = `v${version} (${date})`;
+            if (item.fields.get("Completed")?.value !== expected) {
+                throw new Error(`completed TODO '${item.id}' conflicts with version or date`);
+            }
             return {id: item.id, changed: false, state: "completed"};
+        }
+        if (!item.fields.has("Fixed")) {
+            throw new Error(`TODO '${item.id}' must be annotated fixed before completion`);
         }
 
         let block = trimBlankEdges(parsed.lines.slice(item.start, item.end));
         block = block.filter((line) => !/^\*\*(Fixed|Completed):\*\*/.test(line));
-        const priorityLine = block.findIndex((line) => line.startsWith("**Priority:**"));
-        block.splice(priorityLine + 1, 0, `**Completed:** v${version} (${date})`);
+        block.push(`**Completed:** v${version} (${date})`);
 
         const lines = [...parsed.lines];
         lines.splice(item.start, item.end - item.start);
-        let reparsed = parseContent(serialize(lines, parsed.eol));
+        let reparsed = parseContent(serialize(lines, "\n"));
         if (item.component) {
             const oldBounds = componentBounds(reparsed, item.component);
             if (oldBounds) {
@@ -728,13 +1248,18 @@ export function completeTodo(
                 }
             }
         }
-        reparsed = parseContent(serialize(lines, parsed.eol));
-        const insertAt = lines.length;
-        if (lines.length > reparsed.completedLine + 1 && lines[lines.length - 1]!.trim() !== "") {
+        reparsed = parseContent(serialize(lines, "\n"));
+        const existingCompleted = reparsed.items.filter((candidate) =>
+            candidate.state === "completed"
+        );
+        if (existingCompleted.length === 0 && lines[reparsed.completedLine + 1] !== "") {
+            lines.splice(reparsed.completedLine + 1, 0, "");
+        }
+        if (lines[lines.length - 1]!.trim() !== "") {
             lines.push("");
         }
-        lines.splice(insertAt > lines.length ? lines.length : insertAt, 0, ...block);
-        const next = serialize(lines, parsed.eol, true);
+        lines.push(...block);
+        const next = serialize(sortCompletedItems(lines), "\n", true);
         const checked = parseContent(next);
         if (checked.errors.length > 0) {
             throw new Error(`refusing invalid TODO completion: ${checked.errors.join("; ")}`);
@@ -742,33 +1267,8 @@ export function completeTodo(
         if (next === content) {
             return {id: item.id, changed: false, state: "completed"};
         }
-        writeFileAtomic(target, next);
+        publishTodos(target, next, mode);
         return {id: item.id, changed: true, state: "completed"};
-    });
-}
-
-/**
- * 用经过校验的暂存文档替换当前待办文档
- * @param target 当前待办文档路径
- * @param staged 暂存待办文档路径
- * @returns 是否发生变更及最终状态
- */
-export function replaceTodos(target: string, staged: string): {changed: boolean; status: "canonical"} {
-    return withFileLock(target, "TODOS.md", () => {
-        if (!existsSync(staged)) {
-            throw new Error(`staged TODOS.md does not exist: ${staged}`);
-        }
-        const stagedContent = readFileSync(staged, "utf8");
-        const parsed = parseContent(stagedContent);
-        if (parsed.errors.length > 0) {
-            throw new Error(`staged TODOS.md is not canonical: ${parsed.errors.join("; ")}`);
-        }
-        const current = existsSync(target) ? readFileSync(target, "utf8") : null;
-        if (current === stagedContent) {
-            return {changed: false, status: "canonical"};
-        }
-        writeFileAtomic(target, stagedContent);
-        return {changed: true, status: "canonical"};
     });
 }
 

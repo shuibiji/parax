@@ -1,6 +1,5 @@
 ---
 name: ship
-preamble-tier: 2
 description: |
   Runs repository release gates, updates release files, commits, pushes, and manages
   a PR/MR when authorized. It can use a Plan or ship a standalone diff; it updates
@@ -17,6 +16,7 @@ allowed-tools:
 when_to_use: |
   Use when the user explicitly wants verified changes committed, pushed, and prepared
   as a PR or MR, such as “commit, push, and create a PR”. Do not use to deploy the application.
+preamble-tier: 2
 metadata:
   version: "1.0.0"
 ---
@@ -30,7 +30,7 @@ metadata:
 # Ship: Fully Automated Ship Workflow
 
 You are running the `/ship` workflow. This is a **fully automated** workflow after branch safety
-is established, except for the shared backlog's explicit create or two-stage reorganization gates.
+is established, except for the shared backlog's explicit missing-file Create or Skip gate.
 Invoking `/ship` authorizes commits, a feature-branch push, and PR/MR creation. It never authorizes
 a protected-branch push or merge. Ask only at the explicit gates in this workflow, then run straight
 through and output the PR URL at the end.
@@ -97,6 +97,9 @@ Never skip a verification step because a prior `/ship` run already performed it.
 ## Step 1: Pre-flight
 
 1. Run `bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status` before changing any file.
+   Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON. Any other non-zero
+   exit means the project branch settings are malformed or unreadable: STOP and report the parser error.
+   Never read `~/.parax/projects/$SLUG/config.json` directly or recover partial settings with shell text tools.
    - Exit 3 or `base: null` → STOP before switching branches or editing release files. The default
      branch could not be established. Restore origin access or configure `base_branch`; never infer
      that the current branch is unprotected.
@@ -367,8 +370,9 @@ Claiming work is complete without verification is dishonesty, not efficiency.
 ## Step 17: Push
 
 **Hard branch guard:** Re-run `bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status` immediately
-before any push. If it exits 3 or reports `base: null`, STOP because the protection boundary is
-unknown. If it reports `detached: true` or `protected: true`, STOP. Do not reinterpret the original
+before any push. Use its JSON only after exit 0, or after exit 3 with the command's closed status JSON.
+Any other non-zero exit is a parser or read failure: STOP and report it.
+If it exits 3 or reports `base: null`, STOP because the protection boundary is unknown. If it reports `detached: true` or `protected: true`, STOP. Do not reinterpret the original
 `/ship` invocation as permission to push a protected branch. Use the exact current branch reported
 by Git for every command below.
 
@@ -419,7 +423,7 @@ Substitute REAL values from earlier steps; `plan` is the located plan's basename
 (pipeline mode) or `"none"` (standalone):
 
 ```bash
-echo '{"type":"ship","plan":"<basename|none>","ts":"<ISO-8601>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","qa_run_id":"<exact-run-id|none>","qa_result":"PASS|FAIL|UNVERIFIED|NOT_APPLICABLE","qa_unverified":N,"visual_verification":"pass|fail_accepted|not_applicable","visual_audit_id":"<audit-id|none>","commit":"<short-sha>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"ship","plan":"<basename|none>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","qa_run_id":"<exact-run-id|none>","qa_result":"PASS|FAIL|UNVERIFIED|NOT_APPLICABLE","qa_unverified":N,"visual_verification":"pass|fail_accepted|not_applicable","visual_audit_id":"<audit-id|none>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Each completed invocation appends one audit row. A rerun may therefore produce another row with the

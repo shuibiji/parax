@@ -1,8 +1,16 @@
 /**
- * @fileoverview 验证共享待办命令的解析、写入和路径边界
+ * @fileoverview 验证共享待办命令的固定路径、严格输入和真实生命周期
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -13,41 +21,49 @@ const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-todos.ts");
 const dirs: string[] = [];
 
+type Fixture = {root: string; repo: string; home: string; target: string};
 type Result = {status: number; stdout: string; stderr: string};
 
 /**
  * 创建隔离待办仓库
  * @returns 仓库、HOME 和目标路径
  */
-function fixture(): {repo: string; home: string; target: string} {
-    const dir = mkdtempSync(join(tmpdir(), "parax-todos-cli-"));
-    dirs.push(dir);
-    const repo = join(dir, "repo");
-    const home = join(dir, "home");
-    Bun.spawnSync(["mkdir", "-p", repo, home]);
+function fixture(): Fixture {
+    const root = mkdtempSync(join(tmpdir(), "parax-todos-cli-"));
+    dirs.push(root);
+    const repo = join(root, "repo");
+    const home = join(root, "home");
+    mkdirSync(repo, {recursive: true});
+    mkdirSync(home, {recursive: true});
     const initialized = Bun.spawnSync(["git", "init", "-q", repo], {stderr: "pipe"});
     expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
-    const target = join(repo, "TODOS.md");
-    return {repo, home, target};
+    return {root, repo, home, target: join(repo, "TODOS.md")};
+}
+
+/**
+ * 写入规范的临时语义 JSON
+ * @param fx 隔离夹具
+ * @param name 文件名
+ * @param value JSON 对象
+ * @returns 临时文件路径
+ */
+function writeInput(fx: Fixture, name: string, value: unknown): string {
+    const path = join(fx.root, name);
+    writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+    return path;
 }
 
 /**
  * 运行待办命令
  * @param fx 隔离夹具
  * @param args 命令参数
- * @param input 标准输入
  * @returns 命令结果
  */
-function run(
-    fx: {repo: string; home: string},
-    args: string[],
-    input?: unknown,
-): Result {
+function run(fx: Fixture, args: string[]): Result {
     const result = spawnSync("bun", [CLI, ...args], {
         cwd: fx.repo,
         encoding: "utf8",
         timeout: 20_000,
-        input: input === undefined ? undefined : typeof input === "string" ? input : JSON.stringify(input),
         env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax")},
     });
     return {status: result.status ?? -1, stdout: result.stdout ?? "", stderr: result.stderr ?? ""};
@@ -77,48 +93,84 @@ afterEach(() => {
 });
 
 describe("TODOS CLI", () => {
-    test("parses only the six documented commands and their path flags", () => {
-        expect(parseTodosArgv(["check"])).toEqual({ok: true, value: {command: "check", target: undefined, staged: undefined}});
-        expect(parseTodosArgv(["check", "--target", "TODOS.md"]))
-            .toEqual({ok: true, value: {command: "check", target: "TODOS.md", staged: undefined}});
-        expect(parseTodosArgv(["replace", "--staged", "staged.md"]))
-            .toEqual({ok: true, value: {command: "replace", target: undefined, staged: "staged.md"}});
-        expect(parseTodosArgv(["add", "--target", "TODOS.md"])).toMatchObject({ok: false});
+    test("parses only the six fixed commands and JSON path arguments", () => {
+        for (const command of ["check", "init", "stats"] as const) {
+            expect(parseTodosArgv([command])).toEqual({ok: true, value: {command}});
+            expect(parseTodosArgv([command, "extra"])).toMatchObject({ok: false});
+        }
+        for (const command of ["add", "annotate-fixed", "complete"] as const) {
+            expect(parseTodosArgv([command, "input.json"]))
+                .toEqual({ok: true, value: {command, input: "input.json"}});
+            expect(parseTodosArgv([command])).toMatchObject({ok: false});
+            expect(parseTodosArgv([command, "one.json", "two.json"]))
+                .toMatchObject({ok: false});
+        }
+        expect(parseTodosArgv(["replace", "staged.md"])).toMatchObject({ok: false});
+        expect(parseTodosArgv(["check", "--target", "TODOS.md"])).toMatchObject({ok: false});
         expect(parseTodosArgv(["unknown"])).toMatchObject({ok: false});
-        expect(parseTodosArgv(["add", "extra"])).toMatchObject({ok: false});
-        expect(parseTodosArgv(["replace"])).toMatchObject({ok: false});
     });
 
     test("creates, reads, annotates, completes, and counts through real subprocesses", () => {
         const fx = fixture();
-        expect(run(fx, ["check"])).toMatchObject({status: 3});
+        const missing = run(fx, ["check"]);
+        expect(missing.status).toBe(3);
+        expect(JSON.parse(missing.stdout)).toEqual({status: "missing", target: fx.target});
 
-        const added = run(fx, ["add"], item());
+        const addInput = writeInput(fx, "add.json", item());
+        const added = run(fx, ["add", addInput]);
         expect(added.status, `${added.stdout}\n${added.stderr}`).toBe(0);
         const id = (JSON.parse(added.stdout) as {id: string}).id;
         expect(readFileSync(fx.target, "utf8")).toContain(`parax-todo-id: ${id}`);
 
         const checked = run(fx, ["check"]);
-        expect(checked.status).toBe(0);
-        expect(JSON.parse(checked.stdout)).toMatchObject({status: "canonical"});
+        expect(checked.status, checked.stderr).toBe(0);
+        const snapshot = JSON.parse(checked.stdout) as Record<string, unknown>;
+        expect(Object.keys(snapshot)).toEqual(["status", "target", "content", "open", "completed"]);
+        expect(snapshot).toMatchObject({
+            status: "canonical",
+            target: fx.target,
+            open: [{id, component: "Review", completed: null}],
+            completed: [],
+        });
 
-        const fixed = run(fx, ["annotate-fixed"], {
+        const fixedInput = writeInput(fx, "fixed.json", {
             id,
             skill: "review",
             branch: "feature/recovery",
             date: "2026-08-24",
         });
+        const fixed = run(fx, ["annotate-fixed", fixedInput]);
         expect(fixed.status, fixed.stderr).toBe(0);
         expect(readFileSync(fx.target, "utf8")).toContain("pending ship");
 
-        const completed = run(fx, ["complete"], {id, version: "2.4.1", date: "2026-08-25"});
+        const completeInput = writeInput(fx, "complete.json", {
+            id,
+            version: "2.4.1",
+            date: "2026-08-25",
+        });
+        const completed = run(fx, ["complete", completeInput]);
         expect(completed.status, completed.stderr).toBe(0);
         expect(readFileSync(fx.target, "utf8")).toContain("**Completed:** v2.4.1 (2026-08-25)");
-        expect(JSON.parse(run(fx, ["stats"]).stdout)).toMatchObject({open: 0, completed: 1});
+        expect(JSON.parse(run(fx, ["stats"]).stdout)).toEqual({
+            open: 0,
+            completed: 1,
+            priorities: {P0: 0, P1: 0, P2: 0, P3: 0, P4: 0},
+        });
+    });
+
+    test("initializes the fixed root file idempotently", () => {
+        const fx = fixture();
+        expect(run(fx, ["init"])).toMatchObject({status: 0});
+        expect(readFileSync(fx.target, "utf8")).toBe("# TODOS\n\n## Completed\n");
+        expect(JSON.parse(run(fx, ["init"]).stdout)).toEqual({
+            changed: false,
+            status: "canonical",
+        });
     });
 
     test("serializes TODO read-modify-write operations", async () => {
         const fx = fixture();
+        const inputPath = writeInput(fx, "add.json", item());
         const lockPath = `${fx.target}.lock`;
         mkdirSync(lockPath);
         writeFileSync(join(lockPath, "owner.json"), `${JSON.stringify({
@@ -126,15 +178,12 @@ describe("TODOS CLI", () => {
             token: "todos-cli-test",
             createdAt: Date.now(),
         })}\n`);
-        const child = Bun.spawn([process.execPath, CLI, "add"], {
+        const child = Bun.spawn([process.execPath, CLI, "add", inputPath], {
             cwd: fx.repo,
             env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax")},
-            stdin: "pipe",
             stdout: "pipe",
             stderr: "pipe",
         });
-        child.stdin.write(JSON.stringify(item()));
-        child.stdin.end();
         const error = new Response(child.stderr).text();
         try {
             const state = await Promise.race([
@@ -149,54 +198,68 @@ describe("TODOS CLI", () => {
         expect(readFileSync(fx.target, "utf8")).toContain("Preserve the recovery marker");
     });
 
-    test("rejects malformed JSON and unknown fields before writing", () => {
+    test("accepts a regular temporary input outside the repository", () => {
         const fx = fixture();
-        expect(run(fx, ["add"], "{").status).toBe(2);
-        expect(run(fx, ["add"], {...item(), surprise: "no"}).status).toBe(2);
-        expect(run(fx, ["add"], {...item(), priority: 1}).status).toBe(2);
-        expect(existsSync(fx.target)).toBe(false);
+        const inputPath = writeInput(fx, "outside-repository.json", item());
+        expect(inputPath.startsWith(fx.repo)).toBe(false);
+        const result = run(fx, ["add", inputPath]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(existsSync(fx.target)).toBe(true);
     });
 
-    test("never resolves a target or staged file outside the repository", () => {
-        const fx = fixture();
-        const outside = join(fx.home, "outside.md");
-        writeFileSync(outside, "# TODOS\n\n## Completed\n");
-        expect(run(fx, ["add", "--target", outside], item())).toMatchObject({status: 2});
-        expect(readFileSync(outside, "utf8")).toBe("# TODOS\n\n## Completed\n");
-
-        const linked = join(fx.repo, "linked.md");
-        symlinkSync(outside, linked);
-        expect(run(fx, ["check", "--target", linked])).toMatchObject({status: 2});
-        expect(run(fx, ["replace", "--staged", outside])).toMatchObject({status: 2});
+    test("rejects malformed or noncanonical temporary inputs before writing", () => {
+        const cases: Array<{name: string; body: string | Buffer}> = [
+            {name: "invalid.json", body: "{\n"},
+            {name: "compact.json", body: `${JSON.stringify(item())}\n`},
+            {name: "unknown.json", body: `${JSON.stringify({...item(), surprise: "no"}, null, 2)}\n`},
+            {name: "wrong-type.json", body: `${JSON.stringify({...item(), priority: 1}, null, 2)}\n`},
+            {name: "crlf.json", body: `${JSON.stringify(item(), null, 2).replaceAll("\n", "\r\n")}\r\n`},
+            {name: "missing-newline.json", body: JSON.stringify(item(), null, 2)},
+            {name: "invalid-utf8.json", body: Buffer.from([0xc3, 0x28])},
+        ];
+        for (const entry of cases) {
+            const fx = fixture();
+            const path = join(fx.root, entry.name);
+            writeFileSync(path, entry.body);
+            const result = run(fx, ["add", path]);
+            expect(result.status, entry.name).toBe(2);
+            expect(result.stdout, entry.name).toBe("");
+            expect(existsSync(fx.target), entry.name).toBe(false);
+        }
     });
 
-    test("replaces only from one validated staged file and preserves failures", () => {
-        const fx = fixture();
-        const legacy = "# TODO\n\n- [ ] keep this item\n";
-        writeFileSync(fx.target, legacy);
-        const disorganized = run(fx, ["check"]);
-        expect(disorganized.status).toBe(4);
-        expect(JSON.parse(disorganized.stdout)).toMatchObject({status: "disorganized"});
+    test("rejects symlink and directory semantic inputs", () => {
+        const linked = fixture();
+        const real = writeInput(linked, "real.json", item());
+        const link = join(linked.root, "linked.json");
+        symlinkSync(real, link);
+        expect(run(linked, ["add", link])).toMatchObject({status: 2, stdout: ""});
+        expect(existsSync(linked.target)).toBe(false);
 
-        const invalid = join(fx.repo, "invalid.md");
-        writeFileSync(invalid, "# TODOS\n\n## Review\n\n### No marker\n\n## Completed\n");
-        expect(run(fx, ["replace", "--staged", invalid]).status).toBe(2);
-        expect(readFileSync(fx.target, "utf8")).toBe(legacy);
-
-        const stagedRepo = fixture();
-        expect(run(stagedRepo, ["add"], item()).status).toBe(0);
-        const staged = join(fx.repo, "staged.md");
-        writeFileSync(staged, readFileSync(stagedRepo.target, "utf8"));
-        const replaced = run(fx, ["replace", "--staged", staged]);
-        expect(replaced.status, replaced.stderr).toBe(0);
-        expect(readFileSync(fx.target, "utf8")).toBe(readFileSync(staged, "utf8"));
+        const directory = fixture();
+        const inputDir = join(directory.root, "input.json");
+        mkdirSync(inputDir);
+        expect(run(directory, ["add", inputDir])).toMatchObject({status: 2, stdout: ""});
+        expect(existsSync(directory.target)).toBe(false);
     });
 
-    test("distinguishes an invalid canonical file from a disorganized layout", () => {
-        const fx = fixture();
-        writeFileSync(fx.target, "# TODOS\n\n## Review\n\n### Missing marker\n\n## Completed\n");
-        const checked = run(fx, ["check"]);
-        expect(checked.status).toBe(5);
-        expect(JSON.parse(checked.stdout)).toMatchObject({status: "invalid"});
+    test("fails closed for malformed and non-regular formal candidates", () => {
+        const malformed = fixture();
+        const original = "# TODO\n\n- [ ] keep this item\n";
+        writeFileSync(malformed.target, original);
+        const checked = run(malformed, ["check"]);
+        expect(checked.status).toBe(2);
+        expect(checked.stdout).toBe("");
+        expect(checked.stderr).toContain("TODOS.md is invalid");
+        expect(readFileSync(malformed.target, "utf8")).toBe(original);
+
+        const linked = fixture();
+        const real = join(linked.root, "formal.md");
+        writeFileSync(real, "# TODOS\n\n## Completed\n");
+        symlinkSync(real, linked.target);
+        const linkedCheck = run(linked, ["check"]);
+        expect(linkedCheck.status).toBe(2);
+        expect(linkedCheck.stdout).toBe("");
+        expect(linkedCheck.stderr).toContain("regular file");
     });
 });

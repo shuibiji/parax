@@ -1,204 +1,213 @@
 /**
- * @fileoverview 验证 Autoplan 恢复快照仅在完整写入后发布
+ * @fileoverview 验证 Autoplan 恢复点由 TypeScript 原子捕获并严格读取
  */
-import {afterAll, describe, expect, test} from "bun:test";
+
+import {afterEach, describe, expect, test} from "bun:test";
 import {
-    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    readdirSync,
     rmSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {spawnSync} from "node:child_process";
 
 const ROOT = join(import.meta.dir, "..");
+const CLI = join(ROOT, "bin", "parax-plan-restore.ts");
 const TEMPLATE = join(ROOT, "skills", "autoplan", "SKILL.md.tmpl");
 const GENERATED = join(ROOT, "skills", "autoplan", "SKILL.md");
-const PLAN_BODY = "## Problem Statement\nKeep the saved requirement byte-for-byte.\n";
-const dirs: string[] = [];
+const roots: string[] = [];
 
 /**
- * 提取模板中的恢复快照脚本
- * @param text 模板正文
- * @returns Bash 片段
+ * 隔离的恢复点仓库
  */
-function markedBash(text: string): string {
-    const start = "# PARAX_AUTOPLAN_RESTORE_CAPTURE_BEGIN";
-    const end = "# PARAX_AUTOPLAN_RESTORE_CAPTURE_END";
-    const from = text.indexOf(start);
-    const to = text.indexOf(end);
-    expect(from, `${start} missing`).toBeGreaterThanOrEqual(0);
-    expect(to, `${end} missing`).toBeGreaterThan(from);
-    return text.slice(from, to + end.length);
+interface Fixture {
+    root: string;
+    repo: string;
+    home: string;
+    directory: string;
+    plan: string;
+    env: Record<string, string>;
 }
 
 /**
- * 解析脚本输出中的键值
- * @param stdout 标准输出
- * @returns 键值映射
+ * 在隔离仓库执行 Git 命令
+ * @param repo 仓库目录
+ * @param args Git 参数
  */
-function values(stdout: string): Record<string, string> {
-    return Object.fromEntries(stdout.trim().split("\n").filter((line) => line.includes("=")).map((line) => {
-        const at = line.indexOf("=");
-        return [line.slice(0, at), line.slice(at + 1)];
-    }));
+function git(repo: string, ...args: string[]): void {
+    const result = Bun.spawnSync(["git", ...args], {
+        cwd: repo,
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
 }
 
 /**
- * 创建隔离的 Autoplan 恢复仓库
- * @returns 仓库、家目录和计划路径
+ * 创建规范计划和 SLUG 目录
+ * @returns 隔离夹具
  */
-function fixture(): {root: string; home: string; plan: string} {
+function fixture(): Fixture {
     const root = mkdtempSync(join(tmpdir(), "parax-autoplan-restore-"));
-    dirs.push(root);
+    roots.push(root);
+    const repo = join(root, "repo");
     const home = join(root, "home");
+    mkdirSync(repo);
     mkdirSync(home);
-    /**
-     * 在夹具仓库中执行 Git 命令
-     * @param args Git 参数
-     */
-    const git = (...args: string[]) => {
-        const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 10_000});
-        expect(result.status, result.stderr).toBe(0);
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "config", "user.name", "autoplan fixture");
+    git(repo, "config", "user.email", "autoplan@fixture.test");
+    writeFileSync(join(repo, "README.md"), "fixture\n");
+    git(repo, "add", "README.md");
+    git(repo, "commit", "-qm", "fixture");
+    const env = {
+        ...process.env,
+        HOME: home,
+        PARAX_STATE_ROOT: join(home, ".parax"),
     };
-    git("init", "-b", "main");
-    git("config", "user.name", "autoplan fixture");
-    git("config", "user.email", "autoplan@fixture.test");
-    const plan = join(root, "plan.md");
-    writeFileSync(plan, PLAN_BODY);
-    git("add", "plan.md");
-    git("commit", "-m", "seed");
-    return {root, home, plan};
+    const slug = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
+        cwd: repo,
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+    }).stdout.toString().trim();
+    const directory = join(home, ".parax", "projects", slug);
+    mkdirSync(directory, {recursive: true});
+    const plan = join(directory, "tester-main-plan-20260829-010203.md");
+    writeFileSync(plan, "# Plan\n\n## Problem Statement\n\nKeep the saved requirement.\n");
+    return {root, repo, home, directory, plan, env};
 }
 
 /**
- * 执行模板中的 Bash 片段
- * @param fx 测试夹具
- * @param block Bash 正文
- * @param extraEnv 环境变量覆盖值
+ * 执行恢复点 CLI
+ * @param fx 隔离夹具
+ * @param args CLI 参数
  * @returns 子进程结果
  */
-function runBlock(
-    fx: {root: string; home: string; plan: string},
-    block: string,
-    extraEnv: Record<string, string> = {},
-): {status: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string} {
-    const result = spawnSync("bash", ["-u", "-o", "pipefail", "-c", block], {
-        cwd: fx.root,
-        encoding: "utf8",
-        timeout: 20_000,
-        env: {
-            ...process.env,
-            HOME: fx.home,
-            PARAX_ROOT: ROOT,
-            SLUG: "fixture-project",
-            PLAN_FILE: fx.plan,
-            ...extraEnv,
-        },
+function run(fx: Fixture, ...args: string[]): {status: number; stdout: string; stderr: string} {
+    const result = Bun.spawnSync([process.execPath, CLI, ...args], {
+        cwd: fx.repo,
+        env: fx.env,
+        stdout: "pipe",
+        stderr: "pipe",
     });
     return {
-        status: result.status,
-        signal: result.signal,
-        stdout: result.stdout,
-        stderr: result.stderr,
+        status: result.exitCode ?? -1,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
     };
 }
 
 /**
- * 创建会失败的 mv 命令
- * @param fx 测试夹具
- * @returns 环境变量和调用记录路径
+ * 列出正式恢复点文件
+ * @param fx 隔离夹具
+ * @returns 排序后的文件名
  */
-function failingMv(
-    fx: {root: string; home: string; plan: string},
-): {env: Record<string, string>; trace: string} {
-    const bin = join(fx.root, "failing-mv-bin");
-    const trace = join(fx.root, "mv.trace");
-    mkdirSync(bin);
-    writeFileSync(
-        join(bin, "mv"),
-        `#!/bin/sh\nprintf '%s\n' "$@" > "$PARAX_MV_TRACE"\nexit 73\n`,
-        {mode: 0o755},
-    );
-    return {
-        env: {PATH: `${bin}:${process.env.PATH ?? ""}`, PARAX_MV_TRACE: trace},
-        trace,
-    };
+function restoreFiles(fx: Fixture): string[] {
+    return readdirSync(fx.directory)
+        .filter((name) => name.includes("-autoplan-restore-") && name.endsWith(".md"))
+        .sort();
 }
 
-afterAll(() => {
-    for (const dir of dirs) {
-        rmSync(dir, {recursive: true, force: true});
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
     }
 });
 
 describe("autoplan restore publication", () => {
-    test("the template and generated skill execute one staged capture", () => {
+    test("the template delegates capture to one TypeScript command", () => {
         const template = readFileSync(TEMPLATE, "utf8");
         const generated = readFileSync(GENERATED, "utf8");
-        const capture = markedBash(template);
-        expect(markedBash(generated)).toBe(capture);
-
-        const fx = fixture();
-        const result = runBlock(fx, capture);
-        expect(result.status, result.stderr).toBe(0);
-        const output = values(result.stdout);
-        const restoreFile = output["RESTORE_FILE"]!;
-        const restoreTemp = output["RESTORE_TEMP"]!;
-        expect(restoreTemp).toBe(`${restoreFile}.partial`);
-        expect(existsSync(restoreTemp)).toBe(false);
-        expect(readFileSync(restoreFile, "utf8")).toContain(
-            `## Original Plan State\n${PLAN_BODY}`,
-        );
-        expect(readFileSync(fx.plan, "utf8")).toBe(PLAN_BODY);
+        for (const text of [template, generated]) {
+            expect(text).toContain('parax-plan-restore.ts capture "$PLAN_FILE"');
+            expect(text).toContain("immutable manual-recovery record");
+            expect(text).not.toContain("restore_temp=");
+            expect(text).not.toContain("printf '# /autoplan Restore Point");
+            expect(text).not.toContain('cat -- "$PLAN_FILE"');
+            expect(text).not.toContain('mv -- "$restore_temp"');
+        }
     });
 
-    test("termination before the production rename leaves no visible restore snapshot", () => {
-        const capture = markedBash(readFileSync(TEMPLATE, "utf8"));
-        const rename = 'mv -- "$restore_temp" "$restore_file"';
-        expect(capture.split(rename)).toHaveLength(2);
-        const interrupted = capture.replace(rename, "kill -TERM $$");
-        expect(interrupted).not.toBe(capture);
-
+    test("captures canonical bytes without modifying the Plan", () => {
         const fx = fixture();
-        const stopped = runBlock(fx, interrupted);
-        expect(stopped.status).not.toBe(0);
-        const output = values(stopped.stdout);
-        const restoreFile = output["RESTORE_FILE"]!;
-        const restoreTemp = output["RESTORE_TEMP"]!;
-        expect(existsSync(restoreFile)).toBe(false);
-        expect(readFileSync(restoreTemp, "utf8")).toContain(
-            `## Original Plan State\n${PLAN_BODY}`,
-        );
+        const before = readFileSync(fx.plan, "utf8");
 
-        rmSync(restoreTemp);
-        const recovered = runBlock(fx, capture);
-        expect(recovered.status, recovered.stderr).toBe(0);
-        const recoveredFile = values(recovered.stdout)["RESTORE_FILE"]!;
-        expect(readFileSync(recoveredFile, "utf8")).toContain(
-            `## Original Plan State\n${PLAN_BODY}`,
-        );
-    });
-    test("a failed production rename leaves only the complete partial snapshot", () => {
-        const capture = markedBash(readFileSync(TEMPLATE, "utf8"));
-        const fx = fixture();
-        const failure = failingMv(fx);
-        const result = runBlock(fx, capture, failure.env);
-        const output = values(result.stdout);
-        const restoreFile = output["RESTORE_FILE"]!;
-        const restoreTemp = output["RESTORE_TEMP"]!;
+        const captured = run(fx, "capture", fx.plan);
 
-        expect(readFileSync(failure.trace, "utf8")).toBe(`--\n${restoreTemp}\n${restoreFile}\n`);
-        expect(result.status).not.toBe(0);
-        expect(result.stdout).toContain("AUTOPLAN_RESTORE: PUBLISH_FAILED");
-        expect(result.stdout).not.toContain("RESTORE_PUBLISHED=");
-        expect(existsSync(restoreFile)).toBe(false);
-        expect(readFileSync(restoreTemp, "utf8")).toContain(
-            `## Original Plan State\n${PLAN_BODY}`,
-        );
+        expect(captured.status, captured.stderr).toBe(0);
+        const path = captured.stdout.trim().slice("RESTORE_FILE=".length);
+        expect(path).toBe(join(fx.directory, restoreFiles(fx)[0]!));
+        expect(path).toMatch(/main-autoplan-restore-\d{8}-\d{6}\.md$/);
+        const bytes = readFileSync(path, "utf8");
+        expect(bytes).toContain("# /autoplan Restore Point\nCaptured: ");
+        expect(bytes).toContain("\n\n## Re-run Instructions\n");
+        expect(bytes).toContain(`\n\n## Original Plan State\n${before}`);
+        expect(bytes.endsWith("\n")).toBe(true);
+        expect(bytes.endsWith("\n\n")).toBe(false);
+        expect(readFileSync(fx.plan, "utf8")).toBe(before);
+        const parsed = JSON.parse(run(fx, "read", path).stdout);
+        expect(parsed).toMatchObject({
+            restorePath: path,
+            branch: "main",
+            originalPlan: before,
+        });
+        expect(parsed.commit).toMatch(/^[a-f0-9]{40}$/);
+        expect(parsed.originalPlanSha256).toMatch(/^[a-f0-9]{64}$/);
     });
 
+    test("concurrent captures allocate distinct immutable restore files", async () => {
+        const fx = fixture();
+        const children = Array.from({length: 3}, () => Bun.spawn([
+            process.execPath,
+            CLI,
+            "capture",
+            fx.plan,
+        ], {
+            cwd: fx.repo,
+            env: fx.env,
+            stdout: "pipe",
+            stderr: "pipe",
+        }));
+        const results = await Promise.all(children.map(async (child) => ({
+            exitCode: await child.exited,
+            stderr: await new Response(child.stderr).text(),
+        })));
+
+        expect(results).toEqual(Array.from({length: 3}, () => ({exitCode: 0, stderr: ""})));
+        const files = restoreFiles(fx);
+        expect(files).toHaveLength(3);
+        expect(new Set(files).size).toBe(3);
+        for (const file of files) {
+            expect(run(fx, "read", join(fx.directory, file)).status).toBe(0);
+        }
+    });
+
+    test("rejects malformed and noncanonical restore files", () => {
+        const fx = fixture();
+        const captured = run(fx, "capture", fx.plan);
+        expect(captured.status, captured.stderr).toBe(0);
+        const path = captured.stdout.trim().slice("RESTORE_FILE=".length);
+        writeFileSync(path, readFileSync(path, "utf8").replace("## Re-run Instructions", "## Notes"));
+
+        const result = run(fx, "read", path);
+
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("fixed nodes are missing or duplicated");
+    });
+
+    test("rejects a Plan outside the current SLUG directory", () => {
+        const fx = fixture();
+        const outside = join(fx.root, "tester-main-plan-20260829-010203.md");
+        writeFileSync(outside, readFileSync(fx.plan, "utf8"));
+
+        const result = run(fx, "capture", outside);
+
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("AUTOPLAN_RESTORE: INVALID_PLAN_PATH");
+        expect(restoreFiles(fx)).toEqual([]);
+    });
 });

@@ -225,7 +225,12 @@ describe("question preferences", () => {
   test("write replaces the preference file instead of truncating it in place", async () => {
     const file = projectFile("question-preferences.json");
     mkdirSync(join(file, ".."), {recursive: true});
-    writeFileSync(file, `${JSON.stringify({existing: "always-ask"})}\n`);
+    writeFileSync(file, [
+      "{",
+      '  "existing": "always-ask"',
+      "}",
+      "",
+    ].join("\n"));
     const inodeBefore = statSync(file).ino;
 
     const result = await finish(spawnCli(PREFERENCE_SOURCE, [
@@ -260,13 +265,21 @@ describe("question preferences", () => {
     expect(finishedWhileLocked, "preference readers ignored a live owner lock").toEqual([false, false, false]);
     expect(initializedWhileLocked, "a reader initialized preferences before lock release").toBe(false);
     expect(results.map((result) => result.exitCode)).toEqual([0, 0, 0]);
-    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({});
+    expect(results[0]?.stdout).toBe("{}\n");
+    expect(results[1]?.stdout).toBe("ASK_NORMALLY\n");
+    expect(results[2]?.stdout).toContain("TOTAL: 0");
+    expect(existsSync(file)).toBe(false);
   });
 
   test("write/write/clear wait for one lock and preserve every independent update", async () => {
     const file = projectFile("question-preferences.json");
     mkdirSync(join(file, ".."), {recursive: true});
-    writeFileSync(file, `${JSON.stringify({"remove-me": "always-ask"})}\n`);
+    writeFileSync(file, [
+      "{",
+      '  "remove-me": "always-ask"',
+      "}",
+      "",
+    ].join("\n"));
     const release = holdLiveLock(file);
 
     const workers = [

@@ -4,12 +4,11 @@
  */
 
 import {spawnSync} from "node:child_process";
-import {appendFileSync, existsSync, mkdirSync, readFileSync} from "node:fs";
+import {appendFileSync, existsSync, mkdirSync} from "node:fs";
 import {homedir} from "node:os";
-import {basename, dirname, join, resolve as resolvePath} from "node:path";
+import {dirname, join, resolve as resolvePath} from "node:path";
 
 import {getConfigValue} from "../../../bin/parax-config.ts";
-import {slugify} from "../../../bin/parax-slug.ts";
 import {resolveOptionKey} from "../../../lib/option-key.ts";
 import {loadQuestionLookup, type QuestionLookup} from "../../../lib/registry-load.ts";
 
@@ -110,54 +109,35 @@ function deny(reason: string): void {
 }
 
 /**
- * 安全读取 JSON 对象
- * @param filePath JSON 文件路径
- * @returns JSON 对象或空值
- */
-function readJsonSafe(filePath: string): Record<string, unknown> | null {
-    try {
-        return JSON.parse(readFileSync(filePath, "utf-8"));
-    } catch {
-        return null;
-    }
-}
-
-/**
- * 解析工具调用所属的项目标识
+ * 通过严格 CLI 读取当前项目问题偏好
  * @param cwd 工具调用工作目录
- * @returns 项目标识
+ * @returns 已验证偏好表或空值
  */
-function resolveSlug(cwd: string | undefined): string {
+function readPreferences(cwd: string | undefined): Record<string, string> | null {
     try {
-        const result = spawnSync("git", ["remote", "get-url", "origin"], {
+        const here = dirname(new URL(import.meta.url).pathname);
+        const repoRoot = resolvePath(here, "..", "..", "..");
+        const bin = join(repoRoot, "bin", "parax-question-preference.ts");
+        const result = spawnSync("bun", [bin, "--read"], {
             cwd: cwd && existsSync(cwd) ? cwd : undefined,
             encoding: "utf-8",
-            timeout: 1500,
+            stdio: ["ignore", "pipe", "pipe"],
+            timeout: 3000,
         });
-        const remote = result.status === 0 ? (result.stdout || "").trim() : "";
-        return slugify(remote || cwd || "");
-    } catch {
-        return cwd ? basename(cwd) : "unknown";
+        if (result.status !== 0) {
+            logHookError(`preference read exited ${result.status}: ${result.stderr || result.stdout}`);
+            return null;
+        }
+        const parsed = JSON.parse(result.stdout) as unknown;
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+            logHookError("preference read returned a non-object result");
+            return null;
+        }
+        return parsed as Record<string, string>;
+    } catch (error) {
+        logHookError(`preference read failed: ${(error as Error).message}`);
+        return null;
     }
-}
-
-/**
- * 读取项目问题偏好
- * @param slug 项目标识
- * @param questionId 问题编号
- * @returns 偏好值和来源
- */
-function lookupPreference(
-    slug: string,
-    questionId: string,
-): {preference: string | undefined; source: "project" | "none"} {
-    const root = stateRoot();
-    const projectFile = join(root, "projects", slug, "question-preferences.json");
-    const project = readJsonSafe(projectFile);
-    if (project && typeof project[questionId] === "string") {
-        return {preference: project[questionId] as string, source: "project"};
-    }
-    return {preference: undefined, source: "none"};
 }
 
 /**
@@ -299,7 +279,11 @@ async function main(): Promise<void> {
 
     // 登记表不可用时所有问题都会按未登记处理并放行
     const lookup: QuestionLookup = await loadQuestionLookup(logHookError);
-    const slug = resolveSlug(stdin.cwd);
+    const preferences = readPreferences(stdin.cwd);
+    if (preferences === null) {
+        defer();
+        return;
+    }
 
     // 一次调用中的所有问题都通过安全检查后才能自动决定
     const autoDecisions: Array<{
@@ -319,8 +303,10 @@ async function main(): Promise<void> {
         // 问题编号统一为登记表和偏好文件使用的小写形式
         const questionId = marker[1]!.toLowerCase();
 
-        const preference = lookupPreference(slug, questionId);
-        if (!preference.preference || preference.preference === "always-ask") {
+        const preference = Object.hasOwn(preferences, questionId)
+            ? preferences[questionId]
+            : undefined;
+        if (!preference || preference === "always-ask") {
             fullyAutoDecidable = false;
             break;
         }
@@ -354,7 +340,7 @@ async function main(): Promise<void> {
         autoDecisions.push({
             id: questionId,
             recommended,
-            pref: preference.preference,
+            pref: preference,
             keys: entry.options,
         });
     }

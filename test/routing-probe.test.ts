@@ -6,6 +6,7 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
+import {routingBlockForHost, type RoutingHost} from "../lib/routing-rules.ts";
 import {genPreambleBash} from "../scripts/resolvers/preamble/gen-preamble-bash.ts";
 import {genRoutingInjection} from "../scripts/resolvers/preamble/gen-routing-injection.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -22,7 +23,7 @@ let home = UNINITIALIZED_DIR;
  */
 function routingProbe(host: "claude" | "codex"): string {
     const rendered = genPreambleBash("${PARAX_ROOT}", BIN, host);
-    const start = rendered.indexOf('HAS_ROUTING="no"');
+    const start = rendered.indexOf("ROUTING_STATE=");
     const endMarker = 'echo "ROUTING_DECLINED: $ROUTING_DECLINED"';
     const end = rendered.indexOf(endMarker, start);
     expect(start).toBeGreaterThan(-1);
@@ -39,7 +40,7 @@ function runProbe(host: "claude" | "codex"): string {
     const child = Bun.spawnSync([
         "bash",
         "-c",
-        `${routingProbe(host)}\nprintf 'RESULT: %s %s\\n' "$HAS_ROUTING" "$ROUTING_DECLINED"`,
+        `REPO_ROOT="$PWD"\n${routingProbe(host)}\nprintf 'RESULT: %s %s\\n' "$HAS_ROUTING" "$ROUTING_DECLINED"`,
     ], {
         cwd: sandbox,
         env: {
@@ -59,10 +60,11 @@ function runProbe(host: "claude" | "codex"): string {
 /**
  * 写入路由标题
  * @param file 目标文件
+ * @param host 目标宿主
  */
-function writeRouting(file: string): void {
+function writeRouting(file: string, host: RoutingHost): void {
     mkdirSync(dirname(file), {recursive: true});
-    writeFileSync(file, "## Skill routing\n\nRules\n", "utf8");
+    writeFileSync(file, `${routingBlockForHost(host)}\n`, "utf8");
 }
 
 /**
@@ -103,7 +105,7 @@ describe("routing probe", () => {
         ["claude", join(".claude", "CLAUDE.md")],
         ["codex", join(".codex", "AGENTS.md")],
     ] as const)("detects %s routing in the global instruction file", (host, relative) => {
-        writeRouting(join(home, relative));
+        writeRouting(join(home, relative), host);
         expect(runProbe(host)).toContain("RESULT: yes false");
     });
 
@@ -111,7 +113,7 @@ describe("routing probe", () => {
         ["claude", "CLAUDE.md"],
         ["codex", "AGENTS.md"],
     ] as const)("detects %s routing in the project instruction file", (host, file) => {
-        writeRouting(join(sandbox, file));
+        writeRouting(join(sandbox, file), host);
         expect(runProbe(host)).toContain("RESULT: yes false");
     });
 
@@ -136,8 +138,8 @@ describe("routing probe", () => {
         ["claude", join(".claude", "CLAUDE.md"), "CLAUDE.md"],
         ["codex", join(".codex", "AGENTS.md"), "AGENTS.md"],
     ] as const)("accepts duplicate %s routing markers without another offer", (host, global, project) => {
-        writeRouting(join(home, global));
-        writeRouting(join(sandbox, project));
+        writeRouting(join(home, global), host);
+        writeRouting(join(sandbox, project), host);
         expect(runProbe(host)).toContain("RESULT: yes false");
     });
 
@@ -149,6 +151,13 @@ describe("routing probe", () => {
         mkdirSync(dirname(file), {recursive: true});
         writeFileSync(file, "## Other routing\n\nRules\n", "utf8");
         expect(runProbe(host)).toContain("RESULT: no false");
+    });
+
+    test("reports malformed routing instead of treating it as absent", () => {
+        const file = join(home, ".claude", "CLAUDE.md");
+        mkdirSync(dirname(file), {recursive: true});
+        writeFileSync(file, "## Skill routing\n\nBroken\n", "utf8");
+        expect(runProbe("claude")).toContain("RESULT: error false");
     });
 
     test("falls back to an enabled offer when the config file is corrupt", () => {
@@ -166,8 +175,9 @@ describe("routing injection", () => {
         expect(claude).toContain("Add routing rules to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`");
         expect(claude).toContain("No thanks, I'll invoke skills manually");
         expect(claude).toContain("parax-routing-write.ts --host claude");
-        expect(claude).toContain("appends these rules atomically");
-        expect(claude).toContain("retry the same command once");
+        expect(claude).toContain("under a cross-process lock");
+        expect(claude).toContain("one closed JSON object");
+        expect(claude).toContain("do not treat a malformed routing section as absent");
         expect(claude).toContain("parax-config.ts set routing_declined true");
         expect(claude).toContain("invoke /parax:plan");
         expect(claude).not.toMatch(/Local|Shared|artifact scope|migrat|parax-artifacts/i);

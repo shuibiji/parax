@@ -14,6 +14,8 @@ const SLUG = Bun.spawnSync(["bun", "bin/parax-slug.ts"], {
 }).stdout.toString().trim();
 let HOME = "";
 let DIR = "";
+let OTHER_FILE = "";
+let OTHER_TEXT = "";
 
 /**
  * 计算指定天数前的 ISO 日期
@@ -25,19 +27,33 @@ function daysAgo(days: number): string {
 }
 
 /**
+ * 运行经验检索并保留退出状态
+ * @param args 检索命令参数
+ * @returns 子进程状态与输出
+ */
+function runSearch(...args: string[]): {status: number; stdout: string; stderr: string} {
+    const child = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", ...args], {
+        cwd: ROOT,
+        env: {...process.env, HOME},
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {
+        status: child.exitCode,
+        stdout: child.stdout.toString(),
+        stderr: child.stderr.toString(),
+    };
+}
+
+/**
  * 在隔离环境中运行经验检索
  * @param args 检索命令参数
  * @returns 解析后的检索结果
  */
 function search(...args: string[]): Array<Record<string, unknown>> {
-    const child = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", ...args], {
-        cwd: ROOT,
-        env: {...process.env, HOME},
-        stdout: "pipe",
-        stderr: "ignore",
-    });
-    expect(child.exitCode).toBe(0);
-    return JSON.parse(child.stdout.toString());
+    const child = runSearch(...args);
+    expect(child.status, child.stderr).toBe(0);
+    return JSON.parse(child.stdout);
 }
 
 beforeAll(() => {
@@ -45,18 +61,18 @@ beforeAll(() => {
     DIR = join(HOME, ".parax", "projects", SLUG);
     mkdirSync(DIR, {recursive: true});
     const rows = [
-        {skill: "plan", type: "pitfall", key: "race-window", insight: "watcher lags writes by a second", confidence: 9, source: "user-stated", ts: daysAgo(2)},
-        {skill: "implement", type: "pattern", key: "batch-probe", insight: "probe codegraph before editing", confidence: 7, source: "user-stated", ts: daysAgo(3)},
-        {type: "tool", key: "bun-flag", insight: "old wording", confidence: 5, source: "user-stated", ts: daysAgo(40)},
-        {type: "tool", key: "bun-flag", insight: "bun test needs explicit dir", confidence: 6, source: "user-stated", ts: daysAgo(1)},
-        {type: "operational", key: "stale-obs", insight: "ci cache misses on monday", confidence: 8, source: "observed", ts: daysAgo(60)},
-        {type: "architecture", key: "old-guess", insight: "maybe queue backs up", confidence: 7, source: "inferred", ts: daysAgo(90)},
-        {type: "tool", key: "dual-voice", insight: "both models flagged it", confidence: 7, source: "cross-model", ts: daysAgo(90), files: ["scripts/resolvers/gen-outside-voice.ts"]},
-        {type: "preference", key: "no-source", insight: "tabs over spaces here", confidence: 8, ts: daysAgo(90)},
+        {type: "pitfall", key: "race-window", insight: "watcher lags writes by a second", confidence: 9, source: "user-stated", skill: "plan", trusted: true, ts: daysAgo(2)},
+        {type: "pattern", key: "batch-probe", insight: "probe codegraph before editing", confidence: 7, source: "user-stated", skill: "implement", trusted: true, ts: daysAgo(3)},
+        {type: "tool", key: "bun-flag", insight: "old wording", confidence: 5, source: "user-stated", trusted: true, ts: daysAgo(40)},
+        {type: "tool", key: "bun-flag", insight: "bun test needs explicit dir", confidence: 6, source: "user-stated", trusted: true, ts: daysAgo(1)},
+        {type: "operational", key: "stale-obs", insight: "ci cache misses on monday", confidence: 8, source: "observed", trusted: false, ts: daysAgo(60)},
+        {type: "architecture", key: "old-guess", insight: "maybe queue backs up", confidence: 7, source: "inferred", trusted: false, ts: daysAgo(90)},
+        {type: "tool", key: "dual-voice", insight: "both models flagged it", confidence: 7, source: "cross-model", files: ["scripts/resolvers/gen-outside-voice.ts"], trusted: false, ts: daysAgo(90)},
+        {type: "preference", key: "no-source", insight: "tabs over spaces here", confidence: 8, trusted: false, ts: daysAgo(90)},
     ];
     writeFileSync(
         join(DIR, "learnings.jsonl"),
-        `${rows.map((row) => JSON.stringify(row)).join("\n")}\nnot-json-line\n`,
+        `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`,
     );
 
     const otherDir = join(HOME, ".parax", "projects", "acme-other-project");
@@ -64,14 +80,11 @@ beforeAll(() => {
     const otherRows = [
         {type: "pitfall", key: "other-user-stated", insight: "user said watcher lags here too", confidence: 8, source: "user-stated", trusted: true, ts: daysAgo(2)},
         {type: "pitfall", key: "other-observed", insight: "watcher lags observed elsewhere", confidence: 8, source: "observed", trusted: false, ts: daysAgo(2)},
-        {type: "tool", key: "other-trusted-missing", insight: "legacy row without the field", confidence: 8, source: "user-stated", ts: daysAgo(2)},
-        {type: "tool", key: "other-trusted-string", insight: "hand-edited row", confidence: 8, source: "user-stated", trusted: "true", ts: daysAgo(2)},
         {type: "tool", key: "other-project-fact", insight: "only visible with cross-project", confidence: 9, source: "user-stated", trusted: true, ts: daysAgo(2)},
     ];
-    writeFileSync(
-        join(otherDir, "learnings.jsonl"),
-        `${otherRows.map((row) => JSON.stringify(row)).join("\n")}\n`,
-    );
+    OTHER_FILE = join(otherDir, "learnings.jsonl");
+    OTHER_TEXT = `${otherRows.map((row) => JSON.stringify(row)).join("\n")}\n`;
+    writeFileSync(OTHER_FILE, OTHER_TEXT);
 });
 
 afterAll(() => {
@@ -146,8 +159,19 @@ describe("learning search semantics", () => {
         const keys = search("--cross-project").map((row) => row.key);
         expect(keys).toContain("other-user-stated");
         expect(keys).not.toContain("other-observed");
-        expect(keys).not.toContain("other-trusted-missing");
-        expect(keys).not.toContain("other-trusted-string");
+    });
+
+    test("rejects a malformed cross-project ledger instead of using partial results", () => {
+        const malformed = `${OTHER_TEXT}not-json\n`;
+        expect(malformed, "Cross-project mutation did not change the fixture").not.toBe(OTHER_TEXT);
+        writeFileSync(OTHER_FILE, malformed);
+        try {
+            const result = runSearch("--cross-project");
+            expect(result.status).not.toBe(0);
+            expect(result.stderr).toContain("learning: malformed ledger");
+        } finally {
+            writeFileSync(OTHER_FILE, OTHER_TEXT);
+        }
     });
 
     test("marks only cross-project results", () => {

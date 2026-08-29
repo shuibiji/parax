@@ -38,13 +38,24 @@ describe("QA consumers", () => {
             expect(body).toContain('"qa_result"');
             expect(body).toContain('"unverified"');
             expect(body).toContain("parax-review-log.ts write");
+            expect(body).toContain("The list command must exit zero before its JSON is used");
+            expect(body).toContain("A validated empty runs array means no QA run exists");
+            expect(body).toContain("an existing run candidate is incomplete, malformed, or unreadable");
+            expect(body).toContain("Never read run.json directly");
         }
     });
 
     test("Review checks exact finalized QA currentness without replacing code gates", () => {
         const review = read("skills/review/SKILL.md");
         expect(review).toContain("## QA evidence");
+        expect(review).toContain("parax-qa-run.ts list");
+        expect(review).toContain("The list command must exit zero before its JSON is used");
+        expect(review).toContain("A validated empty runs array means no QA run exists");
+        expect(review).toContain("an existing run candidate is incomplete, malformed, or unreadable");
+        expect(review).toContain("Never read run.json directly");
         expect(review).toContain("parax-qa-run.ts check-current");
+        expect(review).toContain("Exit 0 with validated JSON means current");
+        expect(review).toContain("Exit 3 with validated JSON means not current");
         expect(review).toContain("current PASS is supporting evidence");
         expect(review).toContain("current FAIL is a finding");
         const compactReview = review.replace(/\s+/g, " ").toLowerCase();
@@ -65,6 +76,8 @@ describe("QA consumers", () => {
         expect(ship).toContain("Pipeline Ship without CASE is also");
         expect(ship).toContain("Each Ship invocation runs fresh bounded QA");
         expect(ship).toContain("parax-qa-run.ts init");
+        expect(ship).toContain("Initialization must exit zero before its JSON is used");
+        expect(ship).toContain("Never read run.json directly");
         expect(ship).toContain("parax-qa-run.ts record");
         expect(ship).toContain("parax-qa-run.ts finalize");
         expect(ship).toContain("Functional, security, or data-integrity FAIL blocks Ship");
@@ -104,18 +117,19 @@ describe("QA consumers", () => {
         });
         const base = {
             type: "qa",
-            ts: "2026-08-25T10:00:00.000Z",
             owner: "qa-only",
             run_id: "123e4567-e89b-42d3-a456-426614174000",
             qa_result: "PASS",
             status: "clean",
             unverified: 0,
             current: true,
-            commit: "a".repeat(40),
         };
         expect(command(base).exitCode).toBe(0);
-        expect(command({...base, plan: "selected-plan.md", run_id: "123e4567-e89b-42d3-a456-426614174001"}).exitCode)
-            .toBe(0);
+        expect(command({
+            ...base,
+            plan: "qa-main-plan-20260825-100000.md",
+            run_id: "123e4567-e89b-42d3-a456-426614174001",
+        }).exitCode).toBe(0);
         expect(command({...base, status: "issues", run_id: "123e4567-e89b-42d3-a456-426614174002"}).exitCode)
             .not.toBe(0);
         const invalid = command({...base, plan: "/tmp/plan.md", run_id: "not-a-uuid", qa_result: "clean"});

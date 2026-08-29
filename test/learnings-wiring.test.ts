@@ -84,6 +84,12 @@ describe("learning metadata lists", () => {
 describe("learning prose validation", () => {
     let home = "";
 
+    test("requires successful persistence before capture is reported", () => {
+        expect(WRITE_PROSE).toContain("must exit zero");
+        expect(WRITE_PROSE).toContain("STOP");
+        expect(WRITE_PROSE).toContain("no record was written");
+    });
+
     beforeAll(() => {
         home = mkdtempSync(join(tmpdir(), "parax-learnings-wiring-"));
     });
@@ -159,6 +165,12 @@ describe("learning decay rules", () => {
 });
 
 describe("learning search fields", () => {
+    test("requires parser success before prior learnings affect the task", () => {
+        expect(READ_PROSE).toContain("non-zero");
+        expect(READ_PROSE).toContain("STOP");
+        expect(READ_PROSE).toContain("must not be treated as no learnings");
+    });
+
     test("keeps both prose generators aligned on Skill-name exclusion", () => {
         expect(WRITE_PROSE).toMatch(/search does not match on it/);
         expect(READ_PROSE).toMatch(/skill names are not searchable/);

@@ -31,7 +31,7 @@ function usage(exitCode: number): never {
         "  setup [--host claude|codex|both|auto] [--default|--custom] [--with <capabilities>] [--quiet]\n" +
         "  setup --repair [--quiet]\n" +
         "  config [list|defaults|get <key>|set <key> <value>|reset <key>|is-set <key>]\n" +
-        "  branch <status|suggest|validate> [options]\n" +
+        "  branch <status|suggest|validate|configure> [options]\n" +
         "  doctor\n" +
         "  upgrade\n" +
         "  uninstall [--force] [--keep-state]\n" +

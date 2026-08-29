@@ -60,6 +60,10 @@ Every finding cites `file:line` — "looks fine" is not a finding.
 bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status
 ```
 
+Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON. Any other non-zero
+exit means the project branch settings are malformed or unreadable: STOP and report the parser error.
+Never read `~/.parax/projects/$SLUG/config.json` directly or recover partial settings with shell text tools.
+
 - Exit 3 or `base: null` → STOP before selecting a plan or auditing the diff. The default branch
   could not be established, so the review boundary is unknown. Restore origin access or configure
   `base_branch`; never infer that the current branch is unprotected.
@@ -136,51 +140,53 @@ bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status
   \`git ls-files --others --exclude-standard\` and Read each one in full, or it is reviewed
   as if it did not exist.**
 - **Rendered Design audit context:** run
-  `bun ${PARAX_ROOT}/bin/parax-design.ts audit list`. For each finalized audit bound to the exact
+  `bun ${PARAX_ROOT}/bin/parax-design.ts audit list`. The command must exit zero before its JSON is
+  used. A validated empty list means no audit state exists; a non-zero result means an
+  existing audit candidate is incomplete, malformed, or unreadable, so STOP and report the parser error
+  rather than treating it as no evidence. For each finalized audit bound to the exact
   selected Plan or current implementation surface, show its audit ID, target, report path, compared
   run identities, summary, and timestamp. Read the exact report only when it is relevant to this
   review. In standalone mode, require an explicit audit choice when several candidates apply; do not
   select the newest. This static code review consumes existing browser evidence but must not claim it
   ran a browser, captured screenshots, or completed `/design-review` itself.
-  In pipeline mode, when the selected Plan has Approved Mockups, choose only a finalized audit bound
-  to that exact Plan and run:
+  In pipeline mode, when `PLAN_SNAPSHOT.designEvidence.approvedMockups` is non-empty, choose only a
+  finalized audit bound to that exact Plan and run:
   ```bash
   VISUAL_COMPARISON_RUN_DIR="<exact-audit-dir>" \
   VISUAL_COMPARISON_PLAN_FILE="$PLAN_FILE" \
   bun ${PARAX_ROOT}/bin/parax-visual-compare.ts check-current
   ```
-  Exit 0 is current PASS evidence. FAIL, UNVERIFIED, missing comparison evidence, changed CASE/Design
-  identity, a different commit, or dirty evidence is a blocking review finding. Do not replace this
-  executable check with the report's prose. A Plan without Approved Mockups skips only this visual
-  evidence check; the ordinary code and CASE review still runs.
-- **Pipeline mode** (plan selected):
-  - **Primary requirement**: read the complete selected plan. Review every actionable obligation,
-    not only Wedge/Constraints and not only CASE.
-  - **Embedded CASE**: detect it through the shared helper, then validate the selected plan:
-    ```bash
-    : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
-    bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts case-read "$PLAN_FILE" >/dev/null
-    CASE_READ_STATUS=$?
-    case "$CASE_READ_STATUS" in
-      0) bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$PLAN_FILE" || exit $? ;;
-      3) echo "NO_CASE" ;;
-      *) exit "$CASE_READ_STATUS" ;;
-    esac
-    ```
-    `INVALID_CASE`, `INVALID_PLAN_ARTIFACT`, or unreadable plan → STOP, name the selected plan,
-    and tell the user to rerun `/plan-case` or the affected planning stage. Never emit `cases`,
-    approve, or silently treat a damaged embedded CASE as absent. `NO_CASE` is allowed; the plan
-    remains the review authority.
+  Exit 0 is current PASS evidence. Exit 2 or 3 with the command's validated JSON means FAIL,
+  UNVERIFIED, missing comparison evidence, changed CASE/Design identity, a different commit, or dirty
+  evidence and is a blocking review finding. A non-zero exit without that closed JSON means the
+  existing artifact is malformed or unreadable: STOP and report the concrete parser error; never turn
+  it into absent evidence or continue from partial fields. Do not replace this executable check with
+  the report's prose. A Plan without Approved Mockups skips only this visual evidence check; the
+  ordinary code and CASE review still runs.
+- **Pipeline mode** (Plan selected):
+  - **Primary requirement**: use `PLAN_SNAPSHOT.body`. Review every actionable obligation, not only
+    Wedge/Constraints and not only CASE. Do not separately read or parse `PLAN_FILE`.
+  - **Review-owned engineering nodes**: use `PLAN_SNAPSHOT.failureModes` and
+    `PLAN_SNAPSHOT.implementationTasks`; `null` means the optional node is absent. Selection already
+    rejected malformed complete bytes and owned-node bodies. Never extract partial rows from Markdown,
+    invoke a second node reader, or reinterpret parser failure as node absence.
+  - **Embedded CASE**: use `PLAN_SNAPSHOT.caseReport`. A non-null value has already passed complete
+    Plan parsing, CASE shape validation, and visual-target validation in the same snapshot call.
+    `null` means no CASE and is allowed; the Plan remains the review authority. Never reinterpret a
+    failed snapshot call as an absent CASE.
   - **Boundaries**: use `## Narrowest Wedge` + `## Constraints` when present and the full plan body
     when either is absent. A missing heading is not itself a violation.
-  - **Prior findings**: `bun ${PARAX_ROOT}/bin/parax-review-log.ts read` merges plan-bound
+  - **Prior findings**: run `bun ${PARAX_ROOT}/bin/parax-review-log.ts read` once and retain the
+    validated JSON array plus HEAD trailer for every ledger use in this Review. A non-zero exit means
+    an existing ledger is malformed, ambiguous, or unreadable: STOP and report the concrete error.
+    A validated empty array means the optional family is absent; never continue from partial rows.
+    The result merges plan-bound
     records from every branch log. A matching plan-design-review row is preparation evidence only:
     review the design constraints from the complete plan and treat Approved Mockups as supplemental
     reference when locally available, never as proof that the implementation is correct. If a
     plan-eng-review record exists whose `plan` exactly matches
-    this plan's basename, read its substance from `## Failure Modes` and `## Implementation Tasks`
-    in the plan body and
-    confirm it was honoured. The `## PARAX REVIEW REPORT` is status, not the reviewed substance.
+    this Plan's basename, use the parsed Failure Modes and Implementation Tasks records above and
+    confirm they were honoured. The `## PARAX REVIEW REPORT` is status, not reviewed substance.
     If no plan-eng-review record matches this plan, warn that this implementation lacks that
     preparation evidence; continue the code review defensively.
 - **Standalone mode** (no selected plan — diff-first, reference-aligned):
@@ -191,20 +197,35 @@ bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status
 
 ### QA evidence
 
-Read `parax-review-log.ts read` and inspect `type:"qa"` rows. Use an exact run supplied by the user;
-otherwise in pipeline mode consider only rows whose `plan` equals `PLAN_BASE`, and in standalone mode
-consider only current-branch rows without `plan`. If several runs apply, require exact selection; never
-choose newest or mtime. For the selected run execute:
+First enumerate the formal QA run candidates through the strict parser:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-qa-run.ts list
+```
+
+The list command must exit zero before its JSON is used. A validated empty runs array means no QA run exists.
+A non-zero result means an existing run candidate is incomplete, malformed, or unreadable; STOP and report
+that parser error instead of treating the candidate as absent. Never read run.json directly or recover partial
+fields with shell text tools.
+
+Reuse the one validated Review Ledger output retained under Prior findings and inspect `type:"qa"` rows; do
+not invoke or parse the ledger a second time. Cross-reference each ledger `run_id` with the validated run list.
+Use an exact listed run supplied by the user; otherwise in pipeline mode consider only listed runs referenced by
+rows whose `plan` equals `PLAN_BASE`, and in standalone mode consider only listed runs referenced by current-
+branch rows without `plan`. If several runs apply, require exact selection; never choose newest or mtime. For
+the selected run execute:
 
 ```bash
 QA_RUN_DIR="<exact-qa-run-dir>" bun ${PARAX_ROOT}/bin/parax-qa-run.ts check-current
 ```
 
-Preserve the JSON and exit. A current PASS is supporting evidence, not a replacement for code, tests,
-checklists, full-Plan, CASE, or Design gates. A current FAIL is a finding. Open, stale, identity-mismatched,
-checkout-mutating, or UNVERIFIED evidence grants no clearance. Absent QA does not block Review unless the
-selected Plan explicitly requires that QA boundary. Standalone QA grants no Plan-scoped clearance. QA visual
-evidence never satisfies the separate Design Review evidence gate.
+Exit 0 with validated JSON means current. Exit 3 with validated JSON means not current. Any other non-zero exit
+or a response without the closed currentness JSON is a parser or read failure: STOP and report it.
+A current PASS is supporting evidence, not a replacement for code, tests, checklists, full-Plan, CASE, or
+Design gates. A current FAIL is a finding. Open, stale, identity-mismatched, checkout-mutating, or UNVERIFIED evidence grants
+no clearance. Absent QA does not block Review unless the selected Plan explicitly requires that QA boundary.
+Standalone QA grants no Plan-scoped clearance. QA visual evidence never satisfies the separate Design Review
+evidence gate.
 
 Freeze `QA_REVIEW_RUN_ID`, `QA_REVIEW_RESULT`, and `QA_REVIEW_CURRENT` for the final ledger row. When no run
 was selected, use `not_attached`, `NOT_APPLICABLE`, and `false`; do not invent a run ID.
@@ -463,7 +484,7 @@ downstream consumer reads.
 After the verdict, log the machine record (BOTH verdicts log it — see BLOCKED below).
 
 ```
-echo '{"type":"review","plan":"<basename-or-none>","ts":"<ISO-8601>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"qa_run_id":"<exact-run-id|not_attached>","qa_result":"<PASS|FAIL|UNVERIFIED|NOT_APPLICABLE>","qa_current":<true|false>,"commit":"<short-sha>","findings":[...],"cases":[...]}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"review","plan":"<basename-or-none>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":N,"checklists":{...},"qa_run_id":"<exact-run-id|not_attached>","qa_result":"<PASS|FAIL|UNVERIFIED|NOT_APPLICABLE>","qa_current":<true|false>,"findings":[...],"cases":[...]}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 - `status` = `clean` on APPROVE (no unresolved findings) · `issues_found` on BLOCKED (unresolved ASK findings remain).

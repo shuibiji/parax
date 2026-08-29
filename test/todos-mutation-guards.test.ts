@@ -111,7 +111,7 @@ describe("TODOS mutation guards", () => {
         expect(baseline.code, baseline.output).toBe(0);
 
         const policyFile = "scripts/resolvers/gen-todos-policy.ts";
-        const addAnchor = "Then run:\n\n\\`\\`\\`bash\nbun \\${PARAX_ROOT}/bin/parax-todos.ts add < \"$TODO_INPUT\"\n\\`\\`\\`";
+        const addAnchor = "Then run:\n\n\\`\\`\\`bash\nbun \\${PARAX_ROOT}/bin/parax-todos.ts add \"$TODO_INPUT\"\n\\`\\`\\`";
         const originalPolicy = mutate(
             policyFile,
             addAnchor,
@@ -120,8 +120,8 @@ describe("TODOS mutation guards", () => {
         buildBoth();
         const mutatedClaude = readFileSync(join(sandbox, "skills/plan/sections/plan-writing.md"), "utf8");
         const mutatedCodex = readFileSync(join(sandbox, ".agents/skills/parax-plan/SKILL.md"), "utf8");
-        expect(mutatedClaude).not.toContain('parax-todos.ts add < "$TODO_INPUT"');
-        expect(mutatedCodex).not.toContain('parax-todos.ts add < "$TODO_INPUT"');
+        expect(mutatedClaude).not.toContain('parax-todos.ts add "$TODO_INPUT"');
+        expect(mutatedCodex).not.toContain('parax-todos.ts add "$TODO_INPUT"');
         const missingAdd = run(["bun", "test", "test/todos-policy.test.ts", "test/todos-prose-commands.test.ts"]);
         expect(missingAdd.code, missingAdd.output).not.toBe(0);
         restore(policyFile, originalPolicy);
@@ -145,9 +145,9 @@ describe("TODOS mutation guards", () => {
         const originalTemplate = mutate(planTemplate, wiringAnchor, "TODO policy wiring removed");
         buildBoth();
         expect(readFileSync(join(sandbox, "skills/plan/sections/plan-writing.md"), "utf8"))
-            .not.toContain('parax-todos.ts add < "$TODO_INPUT"');
+            .not.toContain('parax-todos.ts add "$TODO_INPUT"');
         expect(readFileSync(join(sandbox, ".agents/skills/parax-plan/SKILL.md"), "utf8"))
-            .not.toContain('parax-todos.ts add < "$TODO_INPUT"');
+            .not.toContain('parax-todos.ts add "$TODO_INPUT"');
         const missingWiring = run(["bun", "test", "test/todos-skill-matrix.test.ts", "test/todos-prose-commands.test.ts"]);
         expect(missingWiring.code, missingWiring.output).not.toBe(0);
         restore(planTemplate, originalTemplate);

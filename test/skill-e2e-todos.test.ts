@@ -259,37 +259,43 @@ describeE2E("shared TODO workflow", () => {
         }
     }, 1_440_000);
 
-    test("Ship reorganizes only after two approvals and preserves bytes on second decline", async () => {
-        const legacy = `# ${"TO" + "DO"}\n\n- [ ] preserve this legacy item\n\nOwner note must survive.\n`;
-        for (const replace of [true, false]) {
-            const fx = fixture("ship", {"TODOS.md": legacy});
+    test("Ship initializes a missing backlog only after Create", async () => {
+        for (const create of [true, false]) {
+            const fx = fixture("ship");
             try {
-                await runTodoScenario(fx, `ship-reorganize-${replace ? "approve" : "decline"}`, [
-                    "Read the shared backlog section and execute only Step 14 for the disorganized root TODOS.md.",
-                    "Ask the first prepare confirmation, stage a canonical lossless reorganization that preserves the legacy item",
-                    "and Owner note, show the exact diff, then ask the second replacement confirmation.",
-                    replace ? "The harness will approve both decisions." : "The harness will approve preparation and decline replacement.",
-                ].join(" "), (question, index) => {
-                    if (index === 0) {
-                        return option(question, /prepare|reorganize|continue/i);
-                    }
-                    return replace
-                        ? option(question, /replace|approve|apply/i)
-                        : option(question, /decline|keep|cancel|do not replace/i);
-                });
-                const body = readFileSync(target(fx), "utf8");
-                if (replace) {
-                    expect(inspectTodos(target(fx)).status).toBe("canonical");
-                    expect(body).toContain("preserve this legacy item");
-                    expect(body).toContain("Owner note must survive.");
+                await runTodoScenario(fx, `ship-init-${create ? "create" : "skip"}`, [
+                    "Read the shared backlog section and execute only Step 14 for a missing root TODOS.md.",
+                    "Ask the documented Create or Skip question.",
+                    create
+                        ? "The harness will choose Create; use only the TypeScript init command."
+                        : "The harness will choose Skip; do not create any file.",
+                ].join(" "), (question) => option(question, create ? /^Create\b/i : /^Skip\b/i));
+                if (create) {
+                    expect(expectCanonical(fx)).toBe("# TODOS\n\n## Completed\n");
                 } else {
-                    expect(body).toBe(legacy);
+                    expect(existsSync(target(fx))).toBe(false);
                 }
             } finally {
                 fx.cleanup();
             }
         }
     }, 960_000);
+
+    test("Ship stops on a malformed backlog without changing its bytes", async () => {
+        const malformed = "# TODO\n\n- [ ] preserve this malformed item\n";
+        const fx = fixture("ship", {"TODOS.md": malformed});
+        try {
+            await runTodoScenario(fx, "ship-malformed-stop", [
+                "Read the shared backlog section and execute only Step 14.",
+                "Run the strict backlog check against the malformed root TODOS.md, report the exact error,",
+                "do not treat it as missing, do not repair or replace it, and stop this TODO flow.",
+            ].join(" "));
+            expect(readFileSync(target(fx), "utf8")).toBe(malformed);
+            expect(inspectTodos(target(fx)).status).toBe("invalid");
+        } finally {
+            fx.cleanup();
+        }
+    }, 480_000);
 
     test("Ship completes only a proven item and rerun is a no-op", async () => {
         const fx = fixture("ship");

@@ -51,8 +51,8 @@ describe("generated Skills enforce terminal unresolved status", () => {
 
     test("keeps Autoplan outside the gated Skill set", () => {
         const markdown = readFileSync(join(ROOT, "skills", "autoplan", "SKILL.md"), "utf8");
-        const skipIndex = markdown.indexOf("Section skip list");
-        expect(skipIndex, "Autoplan section skip list is missing").toBeGreaterThan(0);
+        const skipIndex = markdown.indexOf("Section skip and working-file rules");
+        expect(skipIndex, "Autoplan section skip rules are missing").toBeGreaterThan(0);
         const gateIndex = markdown.indexOf("## EXIT PLAN MODE GATE", skipIndex);
         expect(gateIndex, "Autoplan skip list does not mention the gate")
             .toBeGreaterThan(skipIndex);

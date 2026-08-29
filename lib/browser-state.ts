@@ -8,16 +8,21 @@ import {
     chmodSync,
     closeSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     openSync,
     readFileSync,
+    readdirSync,
     rmSync,
     unlinkSync,
     writeSync,
 } from "node:fs";
 import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
-import {writeFileAtomic} from "./file-transaction.ts";
+import {
+    withFileLock,
+    writeFileAtomic,
+} from "./file-transaction.ts";
 
 // 浏览器守护进程命令行身份标记
 export const BROWSER_DAEMON_MARKER = "parax-browser-daemon";
@@ -53,6 +58,21 @@ export interface BrowserDaemonState {
 
 // 项目标识允许的字符和长度
 const SLUG = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+// 守护进程控制令牌格式
+const CONTROL_TOKEN = /^[A-Za-z0-9_-]{16,128}$/;
+// 守护进程状态的固定字段顺序
+const DAEMON_STATE_FIELDS = [
+    "version",
+    "slug",
+    "pid",
+    "port",
+    "startedAt",
+    "runtimeVersion",
+    "commandMarker",
+    "controlToken",
+] as const;
+// 原子替换中断后可能遗留的临时文件后缀
+const DAEMON_TEMP_SUFFIX = /^\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
 
 /**
  * 检查项目标识是否合法
@@ -61,6 +81,25 @@ const SLUG = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
  */
 function validSlug(value: unknown): value is string {
     return typeof value === "string" && SLUG.test(value);
+}
+
+/**
+ * 从固定守护进程路径解析项目标识
+ * @param path 守护进程状态路径
+ * @returns 项目标识或空值
+ */
+function daemonStateSlug(path: string): string | null {
+    const browserDir = dirname(path);
+    const slugDir = dirname(browserDir);
+    const projectsDir = dirname(slugDir);
+    const slug = basename(slugDir);
+    return isAbsolute(path)
+        && basename(path) === "daemon.json"
+        && basename(browserDir) === "browser"
+        && basename(projectsDir) === "projects"
+        && validSlug(slug)
+        ? slug
+        : null;
 }
 
 /**
@@ -133,13 +172,13 @@ export function cleanBrowserSingletonLocks(profileDir: string): void {
 /**
  * 以私有权限写入 JSON 状态
  * @param path 状态文件路径
- * @param value 状态值
+ * @param content 规范状态文本
  */
-function privateWrite(path: string, value: unknown): void {
+function privateWrite(path: string, content: string): void {
     const parent = dirname(path);
     mkdirSync(parent, {recursive: true, mode: 0o700});
     chmodSync(parent, 0o700);
-    writeFileAtomic(path, `${JSON.stringify(value, null, 2)}\n`);
+    writeFileAtomic(path, content, 0o600);
     chmodSync(path, 0o600);
 }
 
@@ -192,62 +231,189 @@ function validIsoDate(value: unknown): value is string {
 }
 
 /**
- * 校验浏览器守护进程状态
+ * 校验并规范化浏览器守护进程状态
  * @param value 待检查值
- * @returns 是否为有效状态
+ * @param expectedSlug 状态路径对应的项目标识
+ * @returns 固定字段顺序的守护进程状态
  */
-function isDaemonState(value: unknown): value is BrowserDaemonState {
+function canonicalDaemonState(
+    value: unknown,
+    expectedSlug: string,
+): BrowserDaemonState {
     const state = object(value);
-    return state !== null
-        && exactKeys(state, [
-            "version", "slug", "pid", "port", "startedAt", "runtimeVersion",
-            "commandMarker", "controlToken",
-        ])
-        && state.version === 1
-        && validSlug(state.slug)
-        && positiveInt(state.pid)
-        && positiveInt(state.port)
-        && state.port <= 65535
-        && validIsoDate(state.startedAt)
-        && typeof state.runtimeVersion === "string"
-        && state.runtimeVersion.length > 0
-        && state.commandMarker === BROWSER_DAEMON_MARKER
-        && typeof state.controlToken === "string"
-        && state.controlToken.length >= 16;
+    if (
+        state === null
+        || !exactKeys(state, DAEMON_STATE_FIELDS)
+        || state.version !== 1
+        || !validSlug(state.slug)
+        || state.slug !== expectedSlug
+        || !positiveInt(state.pid)
+        || !positiveInt(state.port)
+        || state.port > 65535
+        || !validIsoDate(state.startedAt)
+        || typeof state.runtimeVersion !== "string"
+        || state.runtimeVersion.length === 0
+        || state.commandMarker !== BROWSER_DAEMON_MARKER
+        || typeof state.controlToken !== "string"
+        || !CONTROL_TOKEN.test(state.controlToken)
+    ) {
+        throw new Error("Invalid browser daemon state schema");
+    }
+    return {
+        version: 1,
+        slug: state.slug,
+        pid: state.pid,
+        port: state.port,
+        startedAt: state.startedAt,
+        runtimeVersion: state.runtimeVersion,
+        commandMarker: BROWSER_DAEMON_MARKER,
+        controlToken: state.controlToken,
+    };
 }
 
 /**
- * 读取浏览器守护进程状态
+ * 序列化规范浏览器守护进程状态
+ * @param state 守护进程状态
+ * @returns 带一个结尾换行的 JSON
+ */
+function serializeDaemonState(state: BrowserDaemonState): string {
+    return `${JSON.stringify(state, null, 2)}\n`;
+}
+
+/**
+ * 在锁内严格读取浏览器守护进程状态
  * @param path 状态文件路径
  * @returns 有效状态或空值
  */
-export function readBrowserState(path: string): BrowserDaemonState | null {
+function readBrowserStateUnlocked(path: string): BrowserDaemonState | null {
+    const slug = daemonStateSlug(path);
+    if (!slug) {
+        throw new Error("Invalid browser daemon state path");
+    }
+    let stats;
     try {
-        const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
-        return isDaemonState(parsed) ? parsed : null;
+        stats = lstatSync(path);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return null;
+        }
+        throw error;
+    }
+    if (!stats.isFile()) {
+        throw new Error("Browser daemon state must be a regular file, not a symlink");
+    }
+    const bytes = readFileSync(path);
+    if (bytes.byteLength === 0) {
+        throw new Error("Browser daemon state is empty");
+    }
+    let content: string;
+    try {
+        content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
     } catch {
-        return null;
+        throw new Error("Browser daemon state is not valid UTF-8");
+    }
+    if (content.includes("\0") || content.includes("\r")) {
+        throw new Error("Browser daemon state contains invalid text bytes");
+    }
+    if (!content.endsWith("\n") || content.endsWith("\n\n")) {
+        throw new Error("Browser daemon state must have exactly one final newline");
+    }
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(content) as unknown;
+    } catch {
+        throw new Error("Browser daemon state contains invalid JSON");
+    }
+    const state = canonicalDaemonState(parsed, slug);
+    if (content !== serializeDaemonState(state)) {
+        throw new Error("Browser daemon state contains non-canonical JSON bytes");
+    }
+    return state;
+}
+
+/**
+ * 清理守护进程状态的原子替换临时文件
+ * @param path 状态文件路径
+ */
+function cleanupDaemonStateTemps(path: string): void {
+    const parent = dirname(path);
+    if (!existsSync(parent)) {
+        return;
+    }
+    const prefix = `${basename(path)}.`;
+    for (const name of readdirSync(parent)) {
+        if (name.startsWith(prefix) && DAEMON_TEMP_SUFFIX.test(name.slice(prefix.length))) {
+            rmSync(join(parent, name), {force: true});
+        }
     }
 }
 
 /**
- * 写入浏览器守护进程状态
+ * 严格读取浏览器守护进程状态
+ * @param path 状态文件路径
+ * @returns 文件不存在时为空值，否则返回有效状态
+ */
+export function readBrowserState(path: string): BrowserDaemonState | null {
+    return readBrowserStateUnlocked(path);
+}
+
+/**
+ * 写入或重试同一浏览器守护进程状态
  * @param path 状态文件路径
  * @param state 守护进程状态
  */
 export function writeBrowserState(path: string, state: BrowserDaemonState): void {
-    if (!isDaemonState(state)) {
-        throw new Error("Invalid browser daemon state");
+    const slug = daemonStateSlug(path);
+    if (!slug) {
+        throw new Error("Invalid browser daemon state path");
     }
-    privateWrite(path, state);
+    const canonical = canonicalDaemonState(state, slug);
+    const parent = dirname(path);
+    mkdirSync(parent, {recursive: true, mode: 0o700});
+    chmodSync(parent, 0o700);
+    withFileLock(path, "browser daemon state write", () => {
+        cleanupDaemonStateTemps(path);
+        const existing = readBrowserStateUnlocked(path);
+        if (existing) {
+            if (serializeDaemonState(existing) === serializeDaemonState(canonical)) {
+                return;
+            }
+            throw new Error("Browser daemon state identity conflicts with existing state");
+        }
+        privateWrite(path, serializeDaemonState(canonical));
+        readBrowserStateUnlocked(path);
+    });
 }
 
 /**
- * 删除浏览器守护进程状态
+ * 删除仍匹配预期身份的浏览器守护进程状态
  * @param path 状态文件路径
+ * @param expected 可选的预期守护进程身份
  */
-export function removeBrowserState(path: string): void {
-    rmSync(path, {force: true});
+export function removeBrowserState(
+    path: string,
+    expected?: BrowserDaemonState,
+): void {
+    const slug = daemonStateSlug(path);
+    if (!slug) {
+        throw new Error("Invalid browser daemon state path");
+    }
+    const canonicalExpected = expected
+        ? canonicalDaemonState(expected, slug)
+        : null;
+    withFileLock(path, "browser daemon state removal", () => {
+        if (canonicalExpected) {
+            const current = readBrowserStateUnlocked(path);
+            if (
+                !current
+                || serializeDaemonState(current) !== serializeDaemonState(canonicalExpected)
+            ) {
+                return;
+            }
+        }
+        rmSync(path, {force: true});
+        cleanupDaemonStateTemps(path);
+    });
 }
 
 /**
@@ -324,15 +490,29 @@ export function verifyBrowserProcessIdentity(pid: number, marker: string): boole
  * @returns 是否删除了状态
  */
 export function removeStaleBrowserState(path: string): boolean {
-    if (!existsSync(path)) {
-        return false;
+    if (!daemonStateSlug(path)) {
+        throw new Error("Invalid browser daemon state path");
     }
-    const state = readBrowserState(path);
-    if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
-        return false;
-    }
-    removeBrowserState(path);
-    return true;
+    return withFileLock(path, "browser daemon stale-state recovery", () => {
+        let state: BrowserDaemonState | null;
+        try {
+            state = readBrowserStateUnlocked(path);
+        } catch {
+            rmSync(path, {force: true});
+            cleanupDaemonStateTemps(path);
+            return true;
+        }
+        if (!state) {
+            cleanupDaemonStateTemps(path);
+            return false;
+        }
+        if (verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
+            return false;
+        }
+        rmSync(path, {force: true});
+        cleanupDaemonStateTemps(path);
+        return true;
+    });
 }
 
 /**

@@ -3,7 +3,14 @@
  */
 
 import {spawn, type ChildProcess} from "node:child_process";
-import {closeSync, mkdirSync, openSync, readFileSync, writeFileSync} from "node:fs";
+import {
+    closeSync,
+    mkdirSync,
+    openSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import {join} from "node:path";
 
 import type {BrowserRequest} from "./browser-commands.ts";
@@ -110,13 +117,19 @@ export async function browserDaemonStatus(options: {
     runtimeVersion: string;
 }): Promise<Record<string, unknown>> {
     const paths = browserPaths(options.stateRoot, options.slug);
+    const staleRecovered = removeStaleBrowserState(paths.daemonFile);
     const state = readBrowserState(paths.daemonFile);
     if (!state) {
-        return {ok: true, running: false, slug: options.slug};
+        return {
+            ok: true,
+            running: false,
+            slug: options.slug,
+            ...(staleRecovered ? {staleRecovered: true} : {}),
+        };
     }
     const status = await health(state);
     if (!status || !verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
-        removeBrowserState(paths.daemonFile);
+        removeBrowserState(paths.daemonFile, state);
         return {ok: true, running: false, slug: options.slug, staleRecovered: true};
     }
     return {
@@ -208,7 +221,7 @@ export async function ensureBrowserDaemon(
         return matched;
     }
     if (existing) {
-        removeBrowserState(paths.daemonFile);
+        removeBrowserState(paths.daemonFile, existing);
     }
 
     const startupLock = `${paths.daemonFile}.startup.lock`;
@@ -225,7 +238,7 @@ export async function ensureBrowserDaemon(
             return freshMatch;
         }
         if (fresh) {
-            removeBrowserState(paths.daemonFile);
+            removeBrowserState(paths.daemonFile, fresh);
         }
 
         mkdirSync(paths.browserDir, {recursive: true, mode: 0o700});
@@ -255,7 +268,9 @@ export async function ensureBrowserDaemon(
         }
 
         try {
-            return await waitForState(paths.daemonFile);
+            const state = await waitForState(paths.daemonFile);
+            rmSync(startupLog, {force: true});
+            return state;
         } catch (error) {
             if (child) {
                 terminateChild(child);
@@ -266,9 +281,11 @@ export async function ensureBrowserDaemon(
             } catch {
                 // 启动日志不可读时保留原始启动错误
             }
+            rmSync(startupLog, {force: true});
             throw new Error(`${(error as Error).message}${details ? `\n${details}` : ""}`);
         }
     } finally {
+        rmSync(join(paths.browserDir, "startup.log"), {force: true});
         lock.release();
     }
 }

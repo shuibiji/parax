@@ -100,7 +100,11 @@ function writeReview(fx: Fixture, type = "plan-review") {
         status: "clean",
         issues_found: 0,
         unresolved: 0,
-        ...(type === "plan-eng-review" ? {critical_gaps: 0} : {}),
+        ...(type === "plan-eng-review" ? {
+            critical_gaps: 0,
+            design_review_run_id: "none",
+            approved_mockup_run_ids: [],
+        } : {}),
         commit: run(fx, ["git", "rev-parse", "--short", "HEAD"]).stdout.trim(),
     };
     return run(fx, ["bun", join(ROOT, "bin", "parax-review-log.ts"), "write"], JSON.stringify(record));
@@ -181,7 +185,15 @@ describe("planning-review interruption recovery without fingerprints", () => {
         const result = run(
             fx,
             ["bun", join(ROOT, "bin", "parax-review-log.ts"), "write"],
-            JSON.stringify({type: "plan-review", plan: "../plan.md", status: "clean"}),
+            JSON.stringify({
+                type: "plan-review",
+                plan: "../plan.md",
+                ts: "2026-08-20T10:00:00Z",
+                status: "clean",
+                commit: run(fx, ["git", "rev-parse", "--short", "HEAD"]).stdout.trim(),
+                unresolved: 0,
+                issues_found: 0,
+            }),
         );
         expect(result.status).not.toBe(0);
         expect(result.stderr).toContain("valid plan basename");

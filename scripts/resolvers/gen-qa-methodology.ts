@@ -51,6 +51,11 @@ List existing runs before opening another:
 bun \${PARAX_ROOT}/bin/parax-qa-run.ts list
 \`\`\`
 
+The list command must exit zero before its JSON is used. A validated empty runs array means no QA run exists.
+A non-zero result means an existing run candidate is incomplete, malformed, or unreadable; STOP and report
+the parser error instead of treating it as absent. Never read run.json directly or use shell text tools to
+recover partial fields; list, read, and check-current own the strict parser boundary.
+
 An open run satisfies no consumer. Resume one matching open run only after Plan, CASE, Design, commit,
 target, and checkout identities still match. Multiple matching runs require exact selection. A mismatch
 starts a new run; it is never silently resumed. Discard requires an explicit decision and an exact open
@@ -64,9 +69,8 @@ Then initialize:
 bun \${PARAX_ROOT}/bin/parax-qa-run.ts init < "$QA_INIT_INPUT"
 \`\`\`
 
-Parse the returned JSON and freeze \
-\`QA_RUN_DIR\` and \
-\`QA_RUN_ID\`. The executable derives Plan,
+Initialization must exit zero before its JSON is used. Parse the validated response and freeze
+\`QA_RUN_DIR\` and \`QA_RUN_ID\`. The executable derives Plan,
 CASE, Design, commit, dirty state, and checkout identities. Do not hand-author those hashes. Every rerun
 gets a new UUID. A baseline is selected by exact finalized run ID only, never newest or mtime.
 
@@ -77,6 +81,9 @@ For each selected boundary, write one private temporary JSON record outside the 
 \`\`\`bash
 QA_RUN_DIR="$QA_RUN_DIR" bun \${PARAX_ROOT}/bin/parax-qa-run.ts record < "$QA_RECORD_INPUT"
 \`\`\`
+
+The record command must exit zero before its validated JSON is used. A non-zero result leaves the open run
+unchanged for that record and must be reported rather than reconstructed from temporary input or evidence.
 
 Use \
 \`type=execute\` with one typed spec for real work, \
@@ -90,8 +97,10 @@ assertions. Omitted scenarios must remain visible as missing or UNVERIFIED.
 Browser execution copies only the referenced bounded, redacted command result and exact Console, network,
 dialog, and audit slices into \
 \`evidence/executions/<record-id>/\`. Mutable project Browser logs are inputs,
-not durable QA proof. For each approved visual mapping, capture the exact Browser state under
-\`$QA_RUN_DIR/evidence/visual/screenshots/\`, then record one visual spec shaped like this:
+not durable QA proof. For each approved visual mapping, capture the exact Browser state as a PNG under
+\`$QA_RUN_DIR/evidence/visual/screenshots/<scenarioId>-<targetRunId>.png\`. The case-sensitive filename is
+part of the visual evidence identity and must match the two fields in the record. Then record one visual
+spec shaped like this:
 
 \`\`\`json
 {
@@ -105,7 +114,7 @@ not durable QA proof. For each approved visual mapping, capture the exact Browse
       {
         "scenarioId": "S1",
         "targetRunId": "approved-run-id",
-        "screenshotPath": "/exact/qa-run/evidence/visual/screenshots/current.png"
+        "screenshotPath": "/exact/qa-run/evidence/visual/screenshots/S1-approved-run-id.png"
       }
     ]
   }
@@ -188,6 +197,10 @@ commands. Write a private temporary init JSON outside the checkout with \
 \`\`\`bash
 bun \${PARAX_ROOT}/bin/parax-qa-run.ts init < "$SHIP_QA_INIT_INPUT"
 \`\`\`
+
+Initialization must exit zero before its JSON is used. Never read run.json directly or use shell text tools
+to recover fields; use the validated CLI response and the read or check-current command when a later consumer
+needs the finalized state.
 
 Execute only the exact required CASE mappings. Write each typed record JSON outside the checkout and use
 the same \

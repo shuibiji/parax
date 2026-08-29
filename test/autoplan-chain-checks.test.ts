@@ -315,16 +315,31 @@ describe("autoplan chain checks", () => {
                 {cwd: home, encoding: "utf8", timeout: 20_000, env},
             );
             expect(slugResult.status, slugResult.stderr).toBe(0);
-            const plan = "main-plan.md";
+            const plan = "parax-main-plan-20260727-000000.md";
             const projectDir = join(home, ".parax", "projects", slugResult.stdout.trim());
             mkdirSync(projectDir, {recursive: true});
             writeFileSync(join(projectDir, plan), "# Plan\n\n## Problem Statement\nFixture.\n");
 
             for (const record of [
-                JSON.stringify({type: "plan-review", via: "autoplan", plan,
-                    ts: "2026-07-27T00:00:00Z"}),
-                JSON.stringify({type: "plan-eng-review", via: "autoplan", plan,
-                    ts: "2026-07-27T00:01:00Z"}),
+                JSON.stringify({
+                    type: "plan-review",
+                    via: "autoplan",
+                    plan,
+                    status: "clean",
+                    issues_found: 0,
+                    unresolved: 0,
+                }),
+                JSON.stringify({
+                    type: "plan-eng-review",
+                    via: "autoplan",
+                    plan,
+                    status: "clean",
+                    issues_found: 0,
+                    unresolved: 0,
+                    critical_gaps: 0,
+                    design_review_run_id: "none",
+                    approved_mockup_run_ids: [],
+                }),
             ]) {
                 const result = spawnSync(
                     "bun",
@@ -357,7 +372,9 @@ describe("autoplan chain checks", () => {
             join(REPO, "bin", "parax-review-log.ts"),
             "utf8",
         );
-        expect(source).toMatch(/appendJsonl/);
+        expect(source).toContain("serializeReviewLedger([...records, canonical])");
+        expect(source).toContain("writeFileAtomic");
+        expect(source).not.toContain("appendJsonl");
     });
 
     test("autoplan voice records retain both review phase fields", () => {

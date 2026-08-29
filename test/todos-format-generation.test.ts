@@ -23,9 +23,18 @@ describe("TODOS format generation", () => {
         for (const field of [...TODO_REQUIRED_FIELDS, ...TODO_OPTIONAL_FIELDS]) {
             expect(text).toContain(`**${field}:**`);
         }
-        expect(text.match(/^```/gm)?.length ?? 0).toBe(2);
+        const fences = text.match(/^```/gm)?.length ?? 0;
+        expect(fences).toBeGreaterThan(0);
+        expect(fences % 2).toBe(0);
+        expect(text.match(/^```(?:markdown|json)$/gm)?.length ?? 0).toBe(4);
         expect(text).toContain("parax-todo-id");
         expect(text).toContain("**Completed:** vX.Y.Z (YYYY-MM-DD)");
+        expect(text).toContain("**Fixed:** <skill> on <branch> (YYYY-MM-DD), pending ship");
+        expect(text).toContain("formal backlog at `<repository-root>/TODOS.md`");
+        expect(text).toContain("valid UTF-8, LF line endings, no NUL, and exactly one final newline");
+        expect(text).toContain("no target override, whole-file replacement");
+        expect(text).not.toContain("Local scope");
+        expect(text).not.toContain("shared scope");
     });
 
     test("npm and both host runtimes expose docs through their declared roots", () => {

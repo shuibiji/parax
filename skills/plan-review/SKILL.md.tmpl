@@ -24,9 +24,10 @@ metadata:
 
 {{PREAMBLE}}
 
-Review the plan doc's approach and write findings directly to plan.md.
-Every finding MUST cite a specific sentence from the plan doc. The file is
-the authority — reviews edit it in place.
+Review the Plan's approach and stage every accepted body change before publication.
+Every finding MUST cite a specific sentence from the staged Plan. `PLAN_FILE` remains the
+immutable durable target during review; only `PLAN_TEMP` is read or edited until the final
+validated `plan-replace` command succeeds.
 
 {{PRIOR_LEARNINGS}}
 
@@ -39,22 +40,36 @@ the authority — reviews edit it in place.
 ## Step 0 — Pre-flight (every run)
 
 1. {{PLAN_SELECTION_POLICY:required}}
-2. **Read the plan doc.** Read plan.md in full — it is the document under review; use it
+2. **Prepare one complete staged revision.** Set `PLAN_FILE` to the exact selected durable
+   Plan path, then run:
+
+   ```bash
+   bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256"
+   ```
+
+   Retain the returned `PLAN_TEMP` and `PLAN_BASE` paths. A non-zero exit means the durable
+   Plan was unreadable, malformed, or outside its canonical directory: STOP without editing it.
+   From this point until Step 4.3 succeeds, every Plan Read and Edit MUST target `PLAN_TEMP`.
+   `PLAN_FILE` is the immutable publication target. Never copy, redirect, or rename staged bytes
+   onto `PLAN_FILE` yourself.
+
+3. **Read the staged Plan.** Read `PLAN_TEMP` in full — it is the frozen document under review; use it
    as the source of truth for the requirement, constraints, and chosen direction. Review
-   whatever it contains: a thin or partial plan (a missing or empty section) is itself a
+   whatever it contains: a thin or partial Plan (a missing or empty section) is itself a
    review finding to raise — never "BLOCKED (structurally broken)". The 10 sections are a
    writing template, not a presence gate.
-   - plan.md missing or unreadable → STOP (nothing to review — check path / permissions).
+   - `PLAN_TEMP` missing or unreadable → STOP. Preserve `PLAN_TEMP` and `PLAN_BASE` for diagnosis;
+     do not modify `PLAN_FILE`.
 
-3. **Probe the codebase.** Without it you cannot judge whether the proposed work
+4. **Probe the codebase.** Without it you cannot judge whether the proposed work
    already exists, is half-built, or conflicts with existing code. These are key
    inputs to Direction and Scope dimensions.
 
    {{CODEGRAPH_PROBE}}
 
-4. **Load prior learnings.**
-   `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
-   └─ Match found → "Prior learning applied: [key] (confidence N/10, from [date])."
+4. **Apply prior learnings.** Use only the strictly parsed results loaded by `_Prior learnings_`
+   above. Do not rerun the search or treat a parser failure as an empty result. For an applied
+   match, use the completion line required by that shared contract.
 
 ---
 

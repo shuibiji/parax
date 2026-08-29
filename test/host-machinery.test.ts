@@ -2,12 +2,21 @@
  * @fileoverview 验证宿主配置、文档变换和隔离构建产物
  */
 import {describe, test, expect} from "bun:test";
-import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync} from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "../hosts";
 import {validateAllConfigs, validateHostConfig} from "../scripts/host-config.ts";
-import {renderTemplate} from "../scripts/gen-skill-docs.ts";
+import {reconcileClaudeOrphans, renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {
     externalSkillName,
     generatedSkillName,
@@ -107,10 +116,14 @@ Body text here.
             "parax-demo",
             "Run a focused demo for the selected repository task.",
         );
-        expect(yaml).toContain('display_name: "ParaX Demo"');
-        expect(yaml).toContain('short_description: "Run a focused demo for the selected repository task."');
-        expect(yaml).toContain('default_prompt: "Use $parax-demo for this task."');
-        expect(yaml).toContain("allow_implicit_invocation: true");
+        expect(yaml).toBe(
+            "interface:\n"
+            + "  display_name: \"ParaX Demo\"\n"
+            + "  short_description: \"Run a focused demo for the selected repository task.\"\n"
+            + "  default_prompt: \"Use $parax-demo for this task.\"\n"
+            + "policy:\n"
+            + "  allow_implicit_invocation: true\n",
+        );
     });
 
     test("prefixes external Skill names once and applies configured path rewrites", () => {
@@ -194,6 +207,61 @@ Body text here.
     });
 });
 
+describe("Claude generated artifact ownership", () => {
+    test("reports and removes only generated Skill and section orphans", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-claude-orphans-"));
+        const skillsRoot = join(root, "skills");
+        try {
+            const active = join(skillsRoot, "active");
+            const activeSections = join(active, "sections");
+            mkdirSync(activeSections, {recursive: true});
+            writeFileSync(join(active, "SKILL.md.tmpl"), "---\nname: active\n---\n");
+            writeFileSync(
+                join(active, "SKILL.md"),
+                "<!-- AUTO-GENERATED from active/SKILL.md.tmpl — do not edit directly -->\n",
+            );
+            writeFileSync(join(activeSections, "kept.md.tmpl"), "kept\n");
+            writeFileSync(
+                join(activeSections, "kept.md"),
+                "<!-- AUTO-GENERATED from active/sections/kept.md.tmpl — do not edit directly -->\n",
+            );
+            writeFileSync(
+                join(activeSections, "orphan.md"),
+                "<!-- AUTO-GENERATED from active/sections/orphan.md.tmpl — do not edit directly -->\n",
+            );
+            writeFileSync(join(activeSections, "notes.md"), "user-authored\n");
+
+            const legacy = join(skillsRoot, "legacy");
+            mkdirSync(legacy, {recursive: true});
+            writeFileSync(
+                join(legacy, "SKILL.md"),
+                "<!-- AUTO-GENERATED from legacy/SKILL.md.tmpl — do not edit directly -->\n",
+            );
+
+            const unowned = join(skillsRoot, "unowned");
+            mkdirSync(unowned, {recursive: true});
+            writeFileSync(join(unowned, "SKILL.md"), "user-authored\n");
+
+            const expected = ["active/sections/orphan.md", "legacy/SKILL.md"];
+            expect(reconcileClaudeOrphans(skillsRoot, true)).toEqual(expected);
+            for (const relative of expected) {
+                expect(existsSync(join(skillsRoot, relative))).toBe(true);
+            }
+
+            expect(reconcileClaudeOrphans(skillsRoot, false)).toEqual(expected);
+            for (const relative of expected) {
+                expect(existsSync(join(skillsRoot, relative))).toBe(false);
+            }
+            expect(existsSync(join(active, "SKILL.md"))).toBe(true);
+            expect(existsSync(join(activeSections, "kept.md"))).toBe(true);
+            expect(existsSync(join(activeSections, "notes.md"))).toBe(true);
+            expect(existsSync(join(unowned, "SKILL.md"))).toBe(true);
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+});
+
 describe("external host end-to-end build", () => {
     test("Codex output stays isolated and leaves canonical Skills unchanged", () => {
         const outputRoot = mkdtempSync(join(tmpdir(), "parax-host-build-"));
@@ -213,6 +281,9 @@ describe("external host end-to-end build", () => {
                 stderr: "pipe",
             });
             expect(build.exitCode).toBe(0);
+            expect(readdirSync(outputRoot).sort()).toEqual([".agents", "docs", "llms.txt"]);
+            expect(readdirSync(join(outputRoot, ".agents"))).toEqual(["skills"]);
+            expect(readdirSync(join(outputRoot, "docs"))).toEqual(["TODOS-format.md"]);
 
             const generatedSkills = join(outputRoot, ".agents", "skills");
             const planMd = join(generatedSkills, "parax-plan", "SKILL.md");
@@ -248,14 +319,44 @@ describe("external host end-to-end build", () => {
             const builtSkills = readdirSync(generatedSkills).sort();
             expect(builtSkills).toHaveLength(27);
             for (const skill of builtSkills) {
-                const skillContent = readFileSync(join(generatedSkills, skill, "SKILL.md"), "utf8");
+                const generatedSkillDir = join(generatedSkills, skill);
+                expect(readdirSync(generatedSkillDir).sort(), `${skill} file set changed`)
+                    .toEqual(["SKILL.md", "agents"]);
+                expect(readdirSync(join(generatedSkillDir, "agents")), `${skill} metadata file set changed`)
+                    .toEqual(["openai.yaml"]);
+                const skillContent = readFileSync(join(generatedSkillDir, "SKILL.md"), "utf8");
+                expect(skillContent.includes("\r"), `${skill} contains CR bytes`).toBe(false);
+                expect(skillContent.endsWith("\n"), `${skill} lacks final LF`).toBe(true);
+                expect(skillContent.endsWith("\n\n"), `${skill} has extra final LF`).toBe(false);
+                const frontmatterMatch = skillContent.match(/^---\n([\s\S]*?)\n---\n/);
+                expect(frontmatterMatch, `${skill} frontmatter is missing`).not.toBeNull();
+                const parsedFrontmatter = Bun.YAML.parse(frontmatterMatch![1]!) as Record<string, unknown>;
+                expect(Object.keys(parsedFrontmatter), `${skill} frontmatter field order changed`)
+                    .toEqual(["name", "description"]);
+                expect(parsedFrontmatter["name"]).toBe(skill);
+                expect(typeof parsedFrontmatter["description"]).toBe("string");
                 expect(skillContent, `${skill} retains Claude-only frontmatter`).not.toMatch(
                     /^(?:allowed-tools|when_to_use|preamble-tier|metadata):/m,
                 );
                 const metadataContent = readFileSync(
-                    join(generatedSkills, skill, "agents", "openai.yaml"),
+                    join(generatedSkillDir, "agents", "openai.yaml"),
                     "utf8",
                 );
+                expect(metadataContent.includes("\r"), `${skill} metadata contains CR bytes`).toBe(false);
+                expect(metadataContent.endsWith("\n"), `${skill} metadata lacks final LF`).toBe(true);
+                expect(metadataContent.endsWith("\n\n"), `${skill} metadata has extra final LF`).toBe(false);
+                const parsedMetadata = Bun.YAML.parse(metadataContent) as Record<string, unknown>;
+                expect(Object.keys(parsedMetadata), `${skill} metadata root field order changed`)
+                    .toEqual(["interface", "policy"]);
+                expect(
+                    Object.keys(parsedMetadata["interface"] as Record<string, unknown>),
+                    `${skill} interface field order changed`,
+                ).toEqual(["display_name", "short_description", "default_prompt"]);
+                expect(
+                    Object.keys(parsedMetadata["policy"] as Record<string, unknown>),
+                    `${skill} policy field order changed`,
+                ).toEqual(["allow_implicit_invocation"]);
+                expect(parsedMetadata["policy"]).toEqual({allow_implicit_invocation: true});
                 const shortLine = metadataContent.match(/^  short_description: (.+)$/m)?.[1];
                 expect(shortLine, `${skill} short_description is missing`).toBeDefined();
                 const shortValue = JSON.parse(shortLine!) as string;

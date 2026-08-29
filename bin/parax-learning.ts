@@ -1,11 +1,11 @@
 /**
  * @fileoverview 管理项目经验记录的写入、删除与检索
  */
-import {existsSync, readFileSync, readdirSync} from "node:fs";
+import {existsSync, readFileSync, readdirSync, rmSync} from "node:fs";
 import {dirname} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
-import {appendJsonl, expandTilde, hasInjection, readJsonl} from "../lib/jsonl-store.ts";
+import {expandTilde, hasInjection} from "../lib/jsonl-store.ts";
 import {deriveSlug, projectDir} from "./parax-slug.ts";
 
 // 支持的经验类型
@@ -28,15 +28,42 @@ type LearningSource = (typeof LEARNING_SOURCES)[number];
 
 // 持久化的经验记录
 interface Learning {
-    skill?: string;
     type: LearningType;
     key: string;
     insight: string;
     confidence: number;
     source?: LearningSource;
+    skill?: string;
     files?: string[];
-    trusted?: boolean;
+    trusted: boolean;
     ts: string;
+}
+
+// 写入请求不包含工具派生字段
+type LearningInput = Omit<Learning, "trusted" | "ts">;
+
+// 写入请求允许的闭合字段集合
+const LEARNING_INPUT_FIELDS = new Set([
+    "type",
+    "key",
+    "insight",
+    "confidence",
+    "source",
+    "skill",
+    "files",
+]);
+// 持久记录允许的闭合字段集合
+const LEARNING_STORED_FIELDS = new Set([...LEARNING_INPUT_FIELDS, "trusted", "ts"]);
+
+/**
+ * 拒绝学习记录写入请求中的未知或派生字段
+ * @param record 原始写入请求
+ */
+function validateLearningInputFields(record: Record<string, unknown>): void {
+    const unknown = Object.keys(record).filter((field) => !LEARNING_INPUT_FIELDS.has(field));
+    if (unknown.length > 0) {
+        throw new RangeError(`learning: unknown input field ${unknown[0]}`);
+    }
 }
 
 /**
@@ -54,7 +81,7 @@ function learningsPath(slug: string): string {
  *
  * @param record 不含时间戳的经验记录
  */
-function validateLearning(record: Omit<Learning, "ts">): void {
+function validateLearning(record: LearningInput | Learning): void {
     if (!LEARNING_TYPES.includes(record.type)) {
         throw new RangeError(`learning: illegal type "${record.type}"`);
     }
@@ -70,8 +97,12 @@ function validateLearning(record: Omit<Learning, "ts">): void {
     ) {
         throw new RangeError("learning: confidence must be int 1-10");
     }
-    if (typeof record.insight !== "string" || record.insight.trim().length === 0) {
-        throw new RangeError("learning: insight required");
+    if (
+        typeof record.insight !== "string"
+        || record.insight.trim().length === 0
+        || record.insight.includes("\0")
+    ) {
+        throw new RangeError("learning: insight must be non-empty and contain no NUL bytes");
     }
     if (record.source !== undefined && !LEARNING_SOURCES.includes(record.source)) {
         throw new RangeError("learning: illegal source");
@@ -81,13 +112,21 @@ function validateLearning(record: Omit<Learning, "ts">): void {
         record.files !== undefined
         && (
             !Array.isArray(record.files)
-            || record.files.some((file) => typeof file !== "string")
+            || record.files.some((file) =>
+                typeof file !== "string" || file.includes("\0")
+            )
         )
     ) {
         throw new RangeError("learning: files must be an array of strings");
     }
-    if (record.skill !== undefined && typeof record.skill !== "string") {
-        throw new RangeError("learning: skill must be a string");
+    if (
+        record.skill !== undefined
+        && (
+            typeof record.skill !== "string"
+            || record.skill.includes("\0")
+        )
+    ) {
+        throw new RangeError("learning: skill must be a string without NUL bytes");
     }
     // 检查所有会在检索结果中回放的自由文本字段
     if (hasInjection(record.insight)) {
@@ -104,32 +143,23 @@ function validateLearning(record: Omit<Learning, "ts">): void {
 }
 
 /**
- * 将经验记录投影到允许持久化和回放的字段
+ * 按固定字段顺序构造持久经验记录
  *
- * @param record 原始经验记录
- * @returns 仅包含已知字段的经验记录
+ * @param record 已校验的经验记录
+ * @returns 字段顺序固定的经验记录
  */
-function projectKnownFields(record: Learning): Learning {
-    const projected: Learning = {
+function canonicalLearning(record: Learning): Learning {
+    return {
         type: record.type,
         key: record.key,
         insight: record.insight,
         confidence: record.confidence,
+        ...(record.source === undefined ? {} : {source: record.source}),
+        ...(record.skill === undefined ? {} : {skill: record.skill}),
+        ...(record.files === undefined ? {} : {files: record.files}),
+        trusted: record.trusted,
         ts: record.ts,
     };
-    if (record.skill !== undefined) {
-        projected.skill = record.skill;
-    }
-    if (record.source !== undefined) {
-        projected.source = record.source;
-    }
-    if (record.files !== undefined) {
-        projected.files = record.files;
-    }
-    if (record.trusted !== undefined) {
-        projected.trusted = record.trusted;
-    }
-    return projected;
 }
 
 /**
@@ -156,22 +186,23 @@ function sameLearningContent(left: Learning, right: Learning): boolean {
  * @param file 经验文件路径
  * @param record 不含时间戳的经验记录
  */
-function logLearning(file: string, record: Omit<Learning, "ts">): void {
+function logLearning(file: string, record: LearningInput): void {
+    validateLearningInputFields(record as Record<string, unknown>);
     validateLearning(record);
     const timestamp = new Date().toISOString().slice(0, 10);
     // 跨项目信任只由记录来源决定
     const trusted = record.source === "user-stated";
     const target = expandTilde(file);
-    const next = projectKnownFields({...record, trusted, ts: timestamp});
+    const next = canonicalLearning({...record, trusted, ts: timestamp});
     withFileLock(target, "parax-learning", () => {
-        const previous = readJsonl(target)
-            .filter((value): value is Learning => isWellFormedLearning(value))
+        const records = readLearningLedger(target);
+        const previous = records
             .filter((value) => value.type === next.type && value.key === next.key)
             .at(-1);
-        if (previous && sameLearningContent(projectKnownFields(previous), next)) {
+        if (previous && sameLearningContent(previous, next)) {
             return;
         }
-        appendJsonl(target, next);
+        writeFileAtomic(target, serializeLearningLedger([...records, next]));
     });
 }
 
@@ -183,6 +214,14 @@ function logLearning(file: string, record: Omit<Learning, "ts">): void {
  * @returns 删除的记录数
  */
 function removeLearning(file: string, identity: {type: LearningType; key: string}): number {
+    const fields = Object.keys(identity).sort();
+    if (
+        fields.length !== 2
+        || fields[0] !== "key"
+        || fields[1] !== "type"
+    ) {
+        throw new RangeError("learning: remove identity must contain exactly type and key");
+    }
     if (!LEARNING_TYPES.includes(identity.type)) {
         throw new RangeError(`learning: illegal type "${identity.type}"`);
     }
@@ -196,26 +235,18 @@ function removeLearning(file: string, identity: {type: LearningType; key: string
         if (!existsSync(target)) {
             return 0;
         }
-        const current = readFileSync(target, "utf8");
-        let removed = 0;
-        const kept = current.split(/(?<=\n)/).filter((line) => {
-            try {
-                const value = JSON.parse(line) as unknown;
-                if (typeof value !== "object" || value === null || Array.isArray(value)) {
-                    return true;
-                }
-                const record = value as Record<string, unknown>;
-                if (record.type === identity.type && record.key === identity.key) {
-                    removed++;
-                    return false;
-                }
-            } catch {
-                // 保留格式错误的行，避免删除操作丢弃无关账本内容
-            }
-            return true;
-        }).join("");
-        if (removed > 0) {
-            writeFileAtomic(target, kept);
+        const records = readLearningLedger(target);
+        const kept = records.filter((record) =>
+            record.type !== identity.type || record.key !== identity.key
+        );
+        const removed = records.length - kept.length;
+        if (removed === 0) {
+            return 0;
+        }
+        if (kept.length === 0) {
+            rmSync(target, {force: true});
+        } else {
+            writeFileAtomic(target, serializeLearningLedger(kept));
         }
         return removed;
     });
@@ -228,10 +259,13 @@ function removeLearning(file: string, identity: {type: LearningType; key: string
  * @returns 符合基础结构时返回 true
  */
 function isWellFormedLearning(value: unknown): value is Learning {
-    if (typeof value !== "object" || value === null) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
         return false;
     }
     const record = value as Record<string, unknown>;
+    if (Object.keys(record).some((field) => !LEARNING_STORED_FIELDS.has(field))) {
+        return false;
+    }
     if (
         typeof record.type !== "string"
         || typeof record.key !== "string"
@@ -251,7 +285,123 @@ function isWellFormedLearning(value: unknown): value is Learning {
     ) {
         return false;
     }
+    if (typeof record.trusted !== "boolean") {
+        return false;
+    }
     return true;
+}
+
+/**
+ * 判断经验日期是否是有效日历日期
+ * @param value 待检查日期
+ * @returns 日期是否符合写侧格式
+ */
+function isLearningDate(value: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return false;
+    }
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * 将经验记录序列化为固定字段顺序的 JSONL 行
+ * @param record 经验记录
+ * @returns 不含结尾换行的 JSON 文本
+ */
+function serializeLearning(record: Learning): string {
+    return JSON.stringify(canonicalLearning(record));
+}
+
+/**
+ * 构造经验账本格式错误
+ * @param file 经验账本路径
+ * @param reason 错误原因
+ * @returns 带路径的格式错误
+ */
+function malformedLedger(file: string, reason: string): Error {
+    return new Error(`learning: malformed ledger ${file}: ${reason}`);
+}
+
+/**
+ * 严格解析经验账本字节和每条持久记录
+ * @param text 经验账本文本
+ * @param file 经验账本路径
+ * @returns 已校验记录
+ */
+function parseLearningLedger(text: string, file: string): Learning[] {
+    if (
+        text.length === 0
+        || text.includes("\0")
+        || text.includes("\r")
+        || !text.endsWith("\n")
+        || text.endsWith("\n\n")
+    ) {
+        throw malformedLedger(file, "must use LF and exactly one final newline");
+    }
+
+    const lines = text.slice(0, -1).split("\n");
+    const records: Learning[] = [];
+    for (let index = 0; index < lines.length; index++) {
+        const line = lines[index]!;
+        if (line.length === 0) {
+            throw malformedLedger(file, `line ${index + 1} is blank`);
+        }
+        let value: unknown;
+        try {
+            value = JSON.parse(line);
+        } catch {
+            throw malformedLedger(file, `line ${index + 1} is not valid JSON`);
+        }
+        if (!isWellFormedLearning(value)) {
+            throw malformedLedger(file, `line ${index + 1} has invalid or unknown fields`);
+        }
+        try {
+            validateLearning(value);
+        } catch (error) {
+            throw malformedLedger(file, `line ${index + 1}: ${(error as Error).message}`);
+        }
+        if (value.trusted !== (value.source === "user-stated")) {
+            throw malformedLedger(file, `line ${index + 1} has inconsistent trusted`);
+        }
+        if (!isLearningDate(value.ts)) {
+            throw malformedLedger(file, `line ${index + 1} has invalid ts`);
+        }
+        const canonical = canonicalLearning(value);
+        if (serializeLearning(canonical) !== line) {
+            throw malformedLedger(file, `line ${index + 1} is not canonical JSON`);
+        }
+        records.push(canonical);
+    }
+    return records;
+}
+
+/**
+ * 读取并严格解析经验账本
+ * @param file 经验账本路径
+ * @returns 已校验记录
+ */
+function readLearningLedger(file: string): Learning[] {
+    const target = expandTilde(file);
+    if (!existsSync(target)) {
+        return [];
+    }
+    let text: string;
+    try {
+        text = readFileSync(target, "utf8");
+    } catch (error) {
+        throw new Error(`learning: cannot read ledger ${target}: ${(error as Error).message}`);
+    }
+    return parseLearningLedger(text, target);
+}
+
+/**
+ * 将经验记录序列化为完整账本
+ * @param records 经验记录
+ * @returns 带一个结尾换行的 JSONL 文本
+ */
+function serializeLearningLedger(records: readonly Learning[]): string {
+    return `${records.map(serializeLearning).join("\n")}\n`;
 }
 
 // 检索结果附带的跨项目标记
@@ -289,38 +439,60 @@ function crossProjectFiles(currentSlug: string): string[] {
 }
 
 /**
+ * 按类型和键保留日期最新的经验记录
+ * @param records 已校验经验记录
+ * @returns 每个类型与键组合的最新记录
+ */
+function collapseLearnings(records: readonly Learning[]): Learning[] {
+    const byKey = new Map<string, Learning>();
+    for (const record of records) {
+        const identity = `${record.type}::${record.key}`;
+        const previous = byKey.get(identity);
+        if (!previous || record.ts >= previous.ts) {
+            byKey.set(identity, record);
+        }
+    }
+    return [...byKey.values()];
+}
+
+/**
  * 读取、校验并按类型与键去重经验记录
  *
  * @param file 经验文件路径
  * @returns 每个类型与键组合的最新有效记录
  */
 function loadLearnings(file: string): Learning[] {
-    const byKey = new Map<string, Learning>();
-    for (const raw of readJsonl(file)) {
-        if (!isWellFormedLearning(raw)) {
-            console.warn(`[learnings] ${file}: skipped malformed record`);
-            continue;
-        }
-        // 对外部写入的记录复用写侧校验
-        try {
-            validateLearning(raw);
-        } catch {
-            console.warn(`[learnings] ${file}: skipped record failing validation`);
-            continue;
-        }
-        // 时间戳必须符合写侧生成的日期格式
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.ts)) {
-            console.warn(`[learnings] ${file}: skipped record with malformed ts`);
-            continue;
-        }
-        const identity = `${raw.type}::${raw.key}`;
-        const previous = byKey.get(identity);
-        if (!previous || raw.ts >= previous.ts) {
-            // 仅保留允许回放的已知字段
-            byKey.set(identity, projectKnownFields(raw));
-        }
+    return collapseLearnings(readLearningLedger(file));
+}
+
+/**
+ * 汇总严格校验后的当前项目经验
+ * @param file 经验文件路径
+ * @returns 原始数量、可见数量、平均置信度和类型分布
+ */
+function learningStats(file: string): {
+    rawCount: number;
+    visibleCount: number;
+    averageConfidence: number;
+    byType: Record<LearningType, number>;
+} {
+    const records = readLearningLedger(file);
+    const byType = Object.fromEntries(
+        LEARNING_TYPES.map((type) => [type, 0]),
+    ) as Record<LearningType, number>;
+    let confidenceTotal = 0;
+    for (const record of records) {
+        byType[record.type]++;
+        confidenceTotal += record.confidence;
     }
-    return [...byKey.values()];
+    return {
+        rawCount: records.length,
+        visibleCount: collapseLearnings(records).length,
+        averageConfidence: records.length === 0
+            ? 0
+            : Number((confidenceTotal / records.length).toFixed(2)),
+        byType,
+    };
 }
 
 /**
@@ -416,13 +588,13 @@ function searchLearnings(
 }
 
 // CLI 支持的经验管理子命令
-export const LEARNING_SUBCOMMANDS = ["log", "remove", "search"] as const;
+export const LEARNING_SUBCOMMANDS = ["log", "remove", "search", "stats"] as const;
 // 经验管理子命令类型
 type LearningSubcommand = (typeof LEARNING_SUBCOMMANDS)[number];
 
 // 已解析的经验管理参数
 type LearningArgs =
-    | {cmd: "log" | "remove"}
+    | {cmd: "log" | "remove" | "stats"}
     | {
         cmd: "search";
         limit: number;
@@ -467,6 +639,15 @@ export function parseLearningArgv(
             return {
                 ok: false,
                 error: `learning ${cmd}: unexpected positional argument "${args[0]}" — slug is auto-derived, JSON must come from stdin (printf '%s' '<json>' | ... ${cmd})`,
+            };
+        }
+        return {ok: true, value: {cmd}};
+    }
+    if (cmd === "stats") {
+        if (args.length > 0) {
+            return {
+                ok: false,
+                error: `learning stats: unexpected positional argument "${args[0]}" — slug is auto-derived`,
             };
         }
         return {ok: true, value: {cmd}};
@@ -584,9 +765,9 @@ function dispatch(argv: readonly string[]): number {
             }
             const record = parsed as Record<string, unknown>;
             try {
-                logLearning(file, record as Parameters<typeof logLearning>[1]);
+                logLearning(file, record as LearningInput);
             } catch (error) {
-                process.stderr.write(`learning: ${(error as Error).message}\n`);
+                process.stderr.write(`${(error as Error).message}\n`);
                 return 1;
             }
             return 0;
@@ -624,19 +805,34 @@ function dispatch(argv: readonly string[]): number {
             }
             return 0;
         }
+        case "stats": {
+            const file = learningsPath(slug);
+            try {
+                process.stdout.write(JSON.stringify(learningStats(file)));
+            } catch (error) {
+                process.stderr.write(`${(error as Error).message}\n`);
+                return 1;
+            }
+            return 0;
+        }
         case "search": {
             const file = learningsPath(slug);
-            process.stdout.write(JSON.stringify(searchLearnings(
-                file,
-                {
-                    query: args.query,
-                    limit: args.limit,
-                    type: args.type,
-                    ...(args.crossProject
-                        ? {crossProjectFiles: crossProjectFiles(slug)}
-                        : {}),
-                },
-            )));
+            try {
+                process.stdout.write(JSON.stringify(searchLearnings(
+                    file,
+                    {
+                        query: args.query,
+                        limit: args.limit,
+                        type: args.type,
+                        ...(args.crossProject
+                            ? {crossProjectFiles: crossProjectFiles(slug)}
+                            : {}),
+                    },
+                )));
+            } catch (error) {
+                process.stderr.write(`${(error as Error).message}\n`);
+                return 1;
+            }
             return 0;
         }
     }

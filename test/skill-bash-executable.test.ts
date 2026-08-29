@@ -15,7 +15,7 @@ const PHASES = ["plan", "autoplan", "plan-case", "implement", "review", "ship"] 
 /**
  * 匹配需要在执行前填充的占位符
  */
-const PLACEHOLDER = /<[^>\s][^>]*>|\{[a-z_]+\}|\$\{[A-Z][A-Z0-9_]*:\?[^}]*\}|\$(?:TODO_INPUT|PLAN_FILE)\b|\b(?:TYPE|KEY|COVERAGE_PCT|NEW_VERSION)\b/;
+const PLACEHOLDER = /<[^>\s][^>]*>|\{[a-z_]+\}|\$\{[A-Z][A-Z0-9_]*:\?[^}]*\}|\$(?:TODO_INPUT|PLAN_FILE|PLAN_TEMP|RESTORE_FILE|DECISION_AUDIT_INPUT)\b|\b(?:TYPE|KEY|COVERAGE_PCT|NEW_VERSION)\b/;
 
 /**
  * 提取指定 Skill 的全部 Bash 代码块

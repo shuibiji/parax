@@ -69,8 +69,8 @@ Forensic only — no consumer gates on it. The \`type\` marks it as an audit ent
 (\`clean\` / \`issues_found\`), matching every other record — it is NOT a status of its own.
 
 \`\`\`
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N,"commit":"<short-sha>"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
 \`\`\`
 
 \`source\` = which usable outside voice results returned. \`consensus_confirmed\` / \`consensus_disagree\` =
@@ -141,8 +141,8 @@ No cross-model round ran. Write one forensic row per phase with \`source:"unavai
 and zero consensus counts. This records the downgrade without inventing a second voice.
 
 \`\`\`
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":0,"consensus_disagree":0,"commit":"<short-sha>"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
-echo '{"type":"autoplan-voices","ts":"<ISO-8601>","status":"clean|issues_found","source":"unavailable","phase":"plan-eng-review","via":"autoplan","consensus_confirmed":0,"consensus_disagree":0,"commit":"<short-sha>"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":0,"consensus_disagree":0}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"unavailable","phase":"plan-eng-review","via":"autoplan","consensus_confirmed":0,"consensus_disagree":0}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
 \`\`\`
 
 Print \`[external-claude-unavailable]\` with the completion summary so the user sees why

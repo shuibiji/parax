@@ -438,7 +438,7 @@ function collectDaemons(): DaemonShutdown[] {
                      */
                     async stop(): Promise<void> {
                         await stopBrowserDaemon(state, true);
-                        removeBrowserState(browserStateFile);
+                        removeBrowserState(browserStateFile, state);
                     },
                 });
             } else if (state && isBrowserProcessAlive(state.pid)) {

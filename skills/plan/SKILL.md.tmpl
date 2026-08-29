@@ -71,9 +71,9 @@ approving — never for a missing heading.
    Step 0 reads it but never consumes it, Step 1 picks it up verbatim.
    The codebase is scanned in Step 1 via /codegraph.
 
-5. **Load prior learnings.**
-   `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`
-   If matched → "Prior learning applied: [key] (confidence N/10, from [date])".
+5. **Apply prior learnings.** Use only the strictly parsed results loaded by `_Prior learnings_`
+   above. Do not rerun the search or treat a parser failure as an empty result. For an applied
+   match, use the completion line required by that shared contract.
 
 ### Check for an active requirement
 

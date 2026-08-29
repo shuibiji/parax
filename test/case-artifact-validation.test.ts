@@ -34,7 +34,7 @@ function validate(text: string): {status: number; stdout: string; stderr: string
     }
 }
 
-const VALID = `### S1 returns the saved value
+const VALID = `### S1: Returns the saved value
 Given a saved value exists
 When the value is requested
 Then the saved value is returned
@@ -69,13 +69,29 @@ describe("plan-case production shape validator", () => {
     test("rejects partial, empty, and grouped files with the concrete problem", () => {
         for (const [text, problem] of [
             ["### S1 partial\nGiven x\nWhen y\n", "Missing Then"],
-            ["# only a title\n", "No `### ` scenario blocks found"],
+            ["# only a title\n", "No `### S<n>:` scenario blocks found"],
             ["## Group\n\n" + VALID, "Unexpected `##` group"],
         ] as const) {
             const result = validate(text);
             expect(result.status).toBe(2);
             expect(result.stderr).toContain("INVALID_CASE");
             expect(result.stderr).toContain(problem);
+        }
+    });
+
+    test("rejects noncanonical scenario identities and repeated phases", () => {
+        const invalid = [
+            "### Saved value\nGiven x\nWhen y\nThen z\n",
+            "introductory prose\n\n" + VALID,
+            VALID + "\n### S3: Skips an identity\nGiven x\nWhen y\nThen z\n",
+            "### S1: Repeats setup\nGiven x\nGiven y\nWhen z\nThen done\n",
+            "### S1: Repeats action\nGiven x\nWhen y\nWhen z\nThen done\n",
+            "### S1: Repeats outcome\nGiven x\nWhen y\nThen z\nThen done\n",
+        ];
+        for (const body of invalid) {
+            const result = validate(body);
+            expect(result.status, body).toBe(2);
+            expect(result.stderr).toContain("INVALID_CASE");
         }
     });
 

@@ -7,16 +7,18 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    readdirSync,
     rmSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 const ROOT = join(import.meta.dir, "..");
 const TEMPLATE = join(ROOT, "skills", "plan", "sections", "plan-writing.md.tmpl");
 const GENERATED = join(ROOT, "skills", "plan", "sections", "plan-writing.md");
+const PLAN_CLI = join(ROOT, "bin", "parax-plan-artifact.ts");
 const dirs: string[] = [];
 
 /**
@@ -95,25 +97,22 @@ function runBlock(
 }
 
 /**
- * 创建固定失败的 mv 命令夹具
+ * 运行计划产物 CLI
  * @param fx 隔离夹具
- * @returns 环境变量和调用轨迹路径
+ * @param args CLI 参数
+ * @returns 命令结果
  */
-function failingMv(
+function runPlanCli(
     fx: {root: string; home: string},
-): {env: Record<string, string>; trace: string} {
-    const bin = join(fx.root, "failing-mv-bin");
-    const trace = join(fx.root, "mv.trace");
-    mkdirSync(bin);
-    writeFileSync(
-        join(bin, "mv"),
-        `#!/bin/sh\nprintf '%s\n' "$@" > "$PARAX_MV_TRACE"\nexit 73\n`,
-        {mode: 0o755},
-    );
-    return {
-        env: {PATH: `${bin}:${process.env.PATH ?? ""}`, PARAX_MV_TRACE: trace},
-        trace,
-    };
+    ...args: string[]
+): {status: number | null; stdout: string; stderr: string} {
+    const result = spawnSync("bun", [PLAN_CLI, ...args], {
+        cwd: fx.root,
+        encoding: "utf8",
+        timeout: 20_000,
+        env: {...process.env, HOME: fx.home, PARAX_ROOT: ROOT},
+    });
+    return {status: result.status, stdout: result.stdout, stderr: result.stderr};
 }
 
 /**
@@ -144,6 +143,132 @@ afterAll(() => {
 });
 
 describe("plan artifact publication", () => {
+    test("delegates canonical path allocation and durable publication to the production CLI", () => {
+        for (const source of [TEMPLATE, GENERATED]) {
+            const text = readFileSync(source, "utf8");
+            const prepare = markedBash(text, "PLAN_PREPARE_WRITE");
+            const publish = markedBash(text, "PLAN_PUBLISH");
+            expect(prepare).toContain("parax-plan-artifact.ts new-prepare");
+            expect(prepare).not.toContain("date +");
+            expect(prepare).not.toContain("plan_file=");
+            expect(text).toContain(
+                "`{USER}-{ORIGIN_BRANCH}-plan-{YYYYMMDD}-{HHMMSS}.md`",
+            );
+            expect(publish).toContain(
+                "parax-plan-artifact.ts new-publish \"$PLAN_FILE\" \"$PLAN_TEMP\"",
+            );
+            expect(text).toContain("plan-base-replace-staged");
+            expect(text).toContain("PLAN_BASE_INPUT");
+            expect(text).not.toContain("Write the complete draft with the Write tool");
+            expect(publish).not.toContain("mv --");
+            expect(publish).not.toContain("grep -q");
+        }
+    });
+
+    test("delegates revision snapshots and stale-write protection to the production CLI", () => {
+        for (const source of [TEMPLATE, GENERATED]) {
+            const text = readFileSync(source, "utf8");
+            const prepare = markedBash(text, "PLAN_PREPARE_REVISION");
+            const publish = markedBash(text, "PLAN_REVISION_PUBLISH");
+            expect(prepare).toContain(
+                "parax-plan-artifact.ts revision-prepare \"$PLAN_FILE\"",
+            );
+            expect(prepare).not.toContain("date +");
+            expect(publish).toContain(
+                "parax-plan-artifact.ts plan-replace \"$PLAN_FILE\" \"$PLAN_TEMP\" \"$PLAN_BASE\"",
+            );
+        }
+    });
+
+    test("rejection and abandonment remove the complete revision staging pair", () => {
+        for (const source of [TEMPLATE, GENERATED]) {
+            const text = readFileSync(source, "utf8").replace(/\s+/g, " ");
+            expect(text).toContain(
+                "Reject** → remove `$PLAN_BASE_INPUT`, `$PLAN_TEMP`, and, in revise mode, its matching `$PLAN_BASE`",
+            );
+            expect(text).toContain(
+                "user walks away** → apply the same staging cleanup as Reject",
+            );
+            expect(text).toContain("plan byte-identical");
+        }
+    });
+
+    test("rejects new Plan allocation from a detached HEAD", () => {
+        const template = readFileSync(TEMPLATE, "utf8");
+        const fx = fixture();
+        const detached = spawnSync("git", ["checkout", "--detach", "-q"], {
+            cwd: fx.root,
+            encoding: "utf8",
+            timeout: 10_000,
+        });
+        expect(detached.status, detached.stderr).toBe(0);
+
+        const result = runBlock(fx, markedBash(template, "PLAN_PREPARE_WRITE"));
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("PLAN: DETACHED_HEAD");
+        const planDir = join(fx.home, ".parax", "projects", basename(fx.root));
+        const files = existsSync(planDir) ? readdirSync(planDir) : [];
+        expect(files.filter((file) => file.endsWith(".partial"))).toEqual([]);
+    });
+
+    test("distinguishes durable path validation from staged content validation", () => {
+        const template = readFileSync(TEMPLATE, "utf8");
+        const fx = fixture();
+        const prepared = values(runBlock(
+            fx,
+            markedBash(template, "PLAN_PREPARE_WRITE"),
+        ).stdout);
+        const planFile = prepared["PLAN_FILE"]!;
+        const planTemp = prepared["PLAN_TEMP"]!;
+        const baseInput = join(fx.root, "plan-base.json");
+        const content = "# Plan\n\n## Problem Statement\n\nValidate the durable path.\n";
+        writeFileSync(baseInput, `${JSON.stringify({
+            continues: null,
+            restorePoint: null,
+            gate: null,
+            sections: {
+                problemStatement: "Validate the durable path.",
+                motivation: null,
+                constraints: null,
+                narrowestWedge: null,
+                nonGoals: null,
+                premises: null,
+                recommendedApproach: null,
+                risksAndDrawbacks: null,
+                dependencies: null,
+                openQuestions: null,
+            },
+            independentReviewEvidence: null,
+        })}\n`);
+        expect(runPlanCli(fx, "plan-base-replace-staged", planTemp, baseInput)).toEqual({
+            status: 0,
+            stdout: "PLAN_BASE_REPLACED\n",
+            stderr: "",
+        });
+        const published = runBlock(fx, markedBash(template, "PLAN_PUBLISH"), {
+            PLAN_PUBLICATION_MODE: prepared["PLAN_PUBLICATION_MODE"]!,
+            PLAN_FILE: planFile,
+            PLAN_TEMP: planTemp,
+        });
+        expect(published.status, published.stderr).toBe(0);
+        expect(runPlanCli(fx, "check-durable", planFile).status).toBe(0);
+        expect(runPlanCli(fx, "read-durable", planFile)).toEqual({
+            status: 0,
+            stdout: content,
+            stderr: "",
+        });
+
+        const outside = join(fx.root, basename(planFile));
+        writeFileSync(outside, content);
+        expect(runPlanCli(fx, "check", outside).status).toBe(0);
+        const rejected = runPlanCli(fx, "check-durable", outside);
+        expect(rejected.status).toBe(2);
+        expect(rejected.stderr).toContain("PLAN: INVALID_PLAN_PATH");
+        const rejectedRead = runPlanCli(fx, "read-durable", outside);
+        expect(rejectedRead.status).toBe(2);
+        expect(rejectedRead.stderr).toContain("PLAN: INVALID_PLAN_PATH");
+    });
+
     test("the production publish step rejects an empty staged draft", () => {
         const template = readFileSync(TEMPLATE, "utf8");
         const fx = fixture();
@@ -160,9 +285,10 @@ describe("plan artifact publication", () => {
             PLAN_FILE: planFile,
             PLAN_TEMP: planTemp,
         });
-        expect(result.status).toBe(1);
-        expect(result.stdout).toContain("PLAN: EMPTY_DRAFT");
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("Plan artifact cannot be empty");
         expect(existsSync(planFile)).toBe(false);
+        expect(readFileSync(planTemp, "utf8")).toBe("   \n");
         expect(locate(fx, dirname(planFile))).toBe("NO_PLAN");
     });
 
@@ -185,7 +311,7 @@ describe("plan artifact publication", () => {
         expect(existsSync(`${planFile}.lock`)).toBe(false);
         expect(existsSync(planFile)).toBe(false);
 
-        const interrupted = "## Problem Statement\nwrite stopped here";
+        const interrupted = "# Plan\n\n## Problem Statement\nWrite stopped here.\n";
         writeFileSync(planTemp, interrupted);
         expect(locate(fx, dirname(planFile))).toBe("NO_PLAN");
 
@@ -208,32 +334,48 @@ describe("plan artifact publication", () => {
         expect(repeated.stdout).toContain(`PLAN_PUBLISHED=${planFile}`);
         expect(readFileSync(planFile, "utf8")).toBe(interrupted);
     });
-    test("a failed production rename preserves the staged plan", () => {
+    test("concurrent preparation reserves distinct hidden paths", async () => {
         const template = readFileSync(TEMPLATE, "utf8");
+        const prepare = markedBash(template, "PLAN_PREPARE_WRITE");
         const fx = fixture();
-        const prepared = values(runBlock(
-            fx,
-            markedBash(template, "PLAN_PREPARE_WRITE"),
-        ).stdout);
-        const planFile = prepared["PLAN_FILE"]!;
-        const planTemp = prepared["PLAN_TEMP"]!;
-        const body = "## Problem Statement\nrename must finish before publication\n";
-        writeFileSync(planTemp, body);
-        const failure = failingMv(fx);
+        const children = Array.from({length: 5}, () => Bun.spawn([
+            "bash",
+            "-u",
+            "-o",
+            "pipefail",
+            "-c",
+            prepare,
+        ], {
+            cwd: fx.root,
+            env: {...process.env, HOME: fx.home, PARAX_ROOT: ROOT},
+            stdout: "pipe",
+            stderr: "pipe",
+        }));
+        const results = await Promise.all(children.map(async (child) => ({
+            status: await child.exited,
+            stdout: await new Response(child.stdout).text(),
+            stderr: await new Response(child.stderr).text(),
+        })));
+        expect(results.map(({status, stderr}) => ({status, stderr}))).toEqual(
+            Array.from({length: 5}, () => ({status: 0, stderr: ""})),
+        );
 
-        const result = runBlock(fx, markedBash(template, "PLAN_PUBLISH"), {
-            PLAN_PUBLICATION_MODE: prepared["PLAN_PUBLICATION_MODE"]!,
-            PLAN_FILE: planFile,
-            PLAN_TEMP: planTemp,
-            ...failure.env,
-        });
-        expect(readFileSync(failure.trace, "utf8")).toBe(`--\n${planTemp}\n${planFile}\n`);
-        expect(result.status).not.toBe(0);
-        expect(result.stdout).toContain("PLAN: PUBLISH_FAILED");
-        expect(result.stdout).not.toContain("PLAN_PUBLISHED=");
-        expect(existsSync(planFile)).toBe(false);
-        expect(readFileSync(planTemp, "utf8")).toBe(body);
-        expect(existsSync(`${planFile}.lock`)).toBe(false);
+        const prepared = results.map((result) => values(result.stdout));
+        const planFiles = prepared.map((result) => result["PLAN_FILE"]!);
+        const planTemps = prepared.map((result) => result["PLAN_TEMP"]!);
+        expect(new Set(planFiles).size).toBe(5);
+        expect(new Set(planTemps).size).toBe(5);
+        for (const [index, planFile] of planFiles.entries()) {
+            expect(dirname(planFile)).toBe(
+                join(fx.home, ".parax", "projects", basename(fx.root)),
+            );
+            expect(planFile).toMatch(/-plan-\d{8}-\d{6}\.md$/);
+            expect(planTemps[index]).toBe(`${planFile}.partial`);
+            expect(existsSync(planFile)).toBe(false);
+            expect(readFileSync(planTemps[index]!, "utf8")).toBe("# Plan\n");
+        }
+        expect(locate(fx, dirname(planFiles[0]!))).toBe("NO_PLAN");
+        expect(existsSync(join(dirname(planFiles[0]!), ".parax-plan-create.lock"))).toBe(false);
     });
 
     test("a final-path collision leaves both the staged draft and existing plan unchanged", () => {
@@ -245,8 +387,8 @@ describe("plan artifact publication", () => {
         ).stdout);
         const planFile = prepared["PLAN_FILE"]!;
         const planTemp = prepared["PLAN_TEMP"]!;
-        const body = "## Problem Statement\nnew staged requirement\n";
-        const existing = "## Problem Statement\nexisting requirement\n";
+        const body = "# Plan\n\n## Problem Statement\nNew staged requirement.\n";
+        const existing = "# Plan\n\n## Problem Statement\nExisting requirement.\n";
         writeFileSync(planTemp, body);
         writeFileSync(planFile, existing);
 
@@ -256,7 +398,7 @@ describe("plan artifact publication", () => {
             PLAN_TEMP: planTemp,
         });
         expect(result.status).not.toBe(0);
-        expect(result.stdout).toContain("PLAN: PUBLISH_STATE_INVALID");
+        expect(result.stderr).toContain("PLAN: PUBLISH_STATE_INVALID");
         expect(result.stdout).not.toContain("PLAN_PUBLISHED=");
         expect(readFileSync(planFile, "utf8")).toBe(existing);
         expect(readFileSync(planTemp, "utf8")).toBe(body);

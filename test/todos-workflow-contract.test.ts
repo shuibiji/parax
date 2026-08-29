@@ -11,8 +11,8 @@ import {
     addTodo,
     annotateTodoFixed,
     completeTodo,
+    initializeTodos,
     inspectTodos,
-    replaceTodos,
     todoStats,
     type TodoInput,
 } from "../lib/todos-artifact.ts";
@@ -112,30 +112,21 @@ describe("TODOS workflow contract", () => {
         expect(body).toContain("**Priority:** P0");
     });
 
-    test("Ship creates a missing empty backlog only from an approved staged file", () => {
+    test("Ship initializes a missing empty backlog through the TypeScript writer", () => {
         const fx = fixture();
-        const staged = join(fx.dir, "TODOS.staged.md");
-        writeFileSync(staged, "# TODOS\n\n## Completed\n");
         expect(inspectTodos(fx.target).status).toBe("missing");
-        expect(replaceTodos(fx.target, staged)).toEqual({changed: true, status: "canonical"});
+        expect(initializeTodos(fx.target)).toEqual({changed: true, status: "canonical"});
+        expect(initializeTodos(fx.target)).toEqual({changed: false, status: "canonical"});
         expect(readFileSync(fx.target, "utf8")).toBe("# TODOS\n\n## Completed\n");
     });
 
-    test("Ship preserves a disorganized original until the validated replacement is approved", () => {
+    test("Ship rejects a malformed existing backlog without changing it", () => {
         const fx = fixture();
         const legacy = "# TODO\n\n- [ ] preserve this legacy item\n";
         writeFileSync(fx.target, legacy);
-        const invalid = join(fx.dir, "invalid.md");
-        writeFileSync(invalid, "# TODOS\n\n## Planning\n\n### Missing marker\n\n## Completed\n");
-        expect(() => replaceTodos(fx.target, invalid)).toThrow("not canonical");
+        expect(inspectTodos(fx.target).status).toBe("invalid");
+        expect(() => initializeTodos(fx.target)).toThrow("invalid");
         expect(readFileSync(fx.target, "utf8")).toBe(legacy);
-
-        const staged = join(fx.dir, "staged.md");
-        addTodo(staged, record("ship:legacy:preserve-item", {
-            context: "Reorganized legacy entry: preserve this legacy item.",
-        }));
-        expect(replaceTodos(fx.target, staged).changed).toBe(true);
-        expect(readFileSync(fx.target, "utf8")).toContain("preserve this legacy item");
     });
 
     test("Ship completes only proven IDs with the real next-version contract", () => {
@@ -163,6 +154,12 @@ describe("TODOS workflow contract", () => {
         const fx = fixture();
         const completed = addTodo(fx.target, record("ship:summary:done", {priority: "P0"}));
         addTodo(fx.target, record("ship:summary:remaining", {title: "Remaining item", priority: "P2"}));
+        annotateTodoFixed(fx.target, {
+            id: completed.id,
+            skill: "review",
+            branch: "main",
+            date: "2026-08-24",
+        });
         completeTodo(fx.target, {id: completed.id, version: "3.0.1", date: "2026-08-25"});
         const stats = todoStats(fx.target);
         const summary = {completedIds: [completed.id], remaining: stats.open, priorities: stats.priorities};

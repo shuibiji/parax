@@ -90,9 +90,9 @@ Then the summary cards are visible
          */
         const plan = (caseBody: string): string => `# Plan
 
-<!-- parax-design-review-run: design-review-1 -->
-
 ## Approved Mockups
+
+<!-- parax-design-review-run: design-review-1 -->
 
 | Screen/Section | Mockup Path | Run ID | Direction | Notes |
 |----------------|-------------|--------|-----------|-------|
@@ -104,7 +104,7 @@ ${caseBody}`;
         const path = join(root, "plan.md");
         writeFileSync(path, plan(body));
         const valid = Bun.spawnSync(["bun", join(import.meta.dir, "..", "bin", "parax-case-validate.ts"), path]);
-        expect(valid.exitCode).toBe(0);
+        expect(valid.exitCode, valid.stderr.toString()).toBe(0);
         expect(valid.stdout.toString()).toContain("VALID_CASE");
 
         writeFileSync(path, plan(body.replace("<!-- parax-visual-target: dashboard-ready -->\n", "")));

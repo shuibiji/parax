@@ -14,7 +14,11 @@ import {
     type QaExecutionKind,
     type QaExecutionRecord,
 } from "./qa-artifact.ts";
-import {readVisualComparisonArtifact} from "./design-visual-comparison.ts";
+import {
+    readOptionalVisualComparisonArtifact,
+    readVisualComparisonArtifact,
+    visualComparisonArtifactPath,
+} from "./design-visual-comparison.ts";
 
 // 单次执行可声明的预期结果
 export interface QaExpectedResult {
@@ -661,8 +665,8 @@ async function visualRecord(
         return result;
     };
     const startedAt = timestamp(deps.now ?? (() => new Date()));
-    const artifactPath = join(visualDir, "visual-comparisons.json");
-    let artifact = existsSync(artifactPath) ? readVisualComparisonArtifact(visualDir) : null;
+    const artifactPath = visualComparisonArtifactPath(visualDir);
+    let artifact = readOptionalVisualComparisonArtifact(visualDir);
     if (artifact === null) {
         const initialized = await invoke("init");
         const unavailable = processUnverifiedReason(initialized);

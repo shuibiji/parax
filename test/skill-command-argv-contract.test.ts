@@ -128,7 +128,7 @@ describe("question-preference argv", () => {
     test("accepts documented commands and argument counts", () => {
         expect(parseQuestionPreferenceArgv(["--check", "question-id", "summary"])).toEqual({
             ok: true,
-            value: {cmd: "--check", questionId: "question-id", summary: "summary", ignoredArgs: []},
+            value: {cmd: "--check", questionId: "question-id", summary: "summary"},
         });
         ok(parseQuestionPreferenceArgv(["--write", '{"question_id":"q"}']));
         ok(parseQuestionPreferenceArgv(["--stats"]));
@@ -143,15 +143,12 @@ describe("question-preference argv", () => {
         bad(parseQuestionPreferenceArgv(["--write"]));
     });
 
-    test("preserves ignored trailing and second-flag behavior", () => {
-        expect(parseQuestionPreferenceArgv(["--stats", "extra"])).toEqual({
-            ok: true,
-            value: {cmd: "--stats", ignoredArgs: ["extra"]},
-        });
-        expect(parseQuestionPreferenceArgv(["--read", "--stats"])).toEqual({
-            ok: true,
-            value: {cmd: "--read", ignoredArgs: ["--stats"]},
-        });
+    test("rejects trailing arguments and a second subcommand", () => {
+        bad(parseQuestionPreferenceArgv(["--stats", "extra"]));
+        bad(parseQuestionPreferenceArgv(["--read", "--stats"]));
+        bad(parseQuestionPreferenceArgv(["--write", "{}", "extra"]));
+        bad(parseQuestionPreferenceArgv(["--check", "question-id", "summary", "extra"]));
+        bad(parseQuestionPreferenceArgv(["--clear", "question-id", "extra"]));
     });
 });
 

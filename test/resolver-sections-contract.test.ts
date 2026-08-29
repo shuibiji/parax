@@ -314,17 +314,22 @@ describe("review report replacement preserves terminal CASE ordering", () => {
     const output = flat(genPlanFileReviewReport());
 
     test("the shared writer owns replacement and ordering", () => {
-        expect(output).toContain("parax-plan-artifact.ts report-replace");
-        expect(output).toContain("reads and validates the selected plan");
-        expect(output).toContain("replaces that one file once");
+        expect(output).toContain("parax-plan-artifact.ts snapshot-durable");
+        expect(output).toContain("parax-plan-artifact.ts revision-prepare");
+        expect(output).toContain("parax-plan-artifact.ts report-replace-staged");
+        expect(output).toContain("parax-plan-artifact.ts plan-replace");
+        expect(output).toContain("rejects a concurrent durable change");
+        expect(output).toContain("atomically replaces that one file once");
         expect(output).toContain("preserves an optional terminal `## PARAX CASE REPORT`");
         expect(output).toContain("without CASE, the report remains terminal");
         expect(output).toContain("Never delete, append, or reorder these sections");
     });
 
     test("publication validates the complete plan artifact", () => {
-        expect(output).toContain("parax-plan-artifact.ts check");
-        expect(output).toContain("If publication fails, leave the selected plan unchanged");
+        expect(output).toContain('parax-plan-artifact.ts check "$PLAN_TEMP"');
+        expect(output).toContain("parax-plan-artifact.ts check-durable");
+        expect(output).toContain("leaves the durable Plan unchanged");
+        expect(output).toContain("preserves `REPORT_TEMP`, `PLAN_TEMP`, and `PLAN_BASE`");
     });
 
     test("historical rows come only from the ledger", () => {
@@ -368,8 +373,8 @@ describe("plan motivation fields", () => {
 describe("plan sections are not an admission checklist", () => {
     const output = flat(genPlanSections());
 
-    test("a missing heading is never structural corruption", () => {
-        expect(output).toContain('A missing heading is never "structurally broken"');
+    test("an absent optional heading is not structural corruption", () => {
+        expect(output).toContain('A missing optional heading is never "structurally broken"');
     });
 
     test("a thin plan is revised or kept by the user", () => {
@@ -377,6 +382,15 @@ describe("plan sections are not an admission checklist", () => {
         expect(output, "Unapproved draft handling is missing")
             .toContain("A user who walks away leaves no final plan; remove the staged file");
         expect(output).not.toContain("staged file and its lock");
+    });
+
+    test("publishes new and revised plans only through the TypeScript writer", () => {
+        expect(output).toContain("`new-publish` creates the reserved new plan");
+        expect(output).toContain("`plan-replace` validates the complete revision");
+        expect(output).toContain("rejects a stale baseline");
+        expect(output).toContain("atomically replaces the exact existing plan");
+        expect(output).not.toContain("Publish with the Step 6.3 `mv`");
+        expect(output).not.toContain("edit its body directly");
     });
 
     test("CASE remains supplementary to the complete plan", () => {

@@ -107,12 +107,27 @@ export function checkCaseShape(text: string): CaseShapeProblem[] {
     const lines = text.split("\n");
     const inert = inertLines(lines);
     const groups: string[] = [];
+    const scenarioHeadings: Array<{line: number; title: string; id: number | null}> = [];
     for (const [index, line] of lines.entries()) {
         if (inert[index]) {
             continue;
         }
         if (/^ {0,3}##(?:[ \t]|$)/.test(line) && !/^ {0,3}###/.test(line)) {
             groups.push(line.trim());
+        }
+        if (/^ {0,3}###(?:[ \t]|$)/.test(line)) {
+            const canonical = /^ {0,3}### S([1-9]\d*):\s+\S.*$/.exec(line);
+            scenarioHeadings.push({
+                line: index,
+                title: line.trim(),
+                id: canonical ? Number(canonical[1]) : null,
+            });
+            if (!canonical) {
+                problems.push({
+                    block: line.trim(),
+                    problem: "Scenario heading must use `### S<n>: <title>`",
+                });
+            }
         }
     }
     for (const group of groups) {
@@ -121,12 +136,28 @@ export function checkCaseShape(text: string): CaseShapeProblem[] {
             problem: `Unexpected \`##\` group; the case contract requires a flat sequence: ${group}`,
         });
     }
-
-    const parsed = blocks(text);
-    if (parsed.length === 0) {
-        problems.push({block: null, problem: "No `### ` scenario blocks found"});
+    if (scenarioHeadings.length === 0) {
+        problems.push({block: null, problem: "No `### S<n>:` scenario blocks found"});
         return problems;
     }
+    const prefix = lines.slice(0, scenarioHeadings[0]!.line);
+    if (prefix.some((line) => line.trim() !== "")) {
+        problems.push({
+            block: null,
+            problem: "CASE body must start with the first scenario block",
+        });
+    }
+    scenarioHeadings.forEach((heading, index) => {
+        const expected = index + 1;
+        if (heading.id !== null && heading.id !== expected) {
+            problems.push({
+                block: heading.title,
+                problem: `Scenario IDs must be contiguous from S1; expected S${expected}`,
+            });
+        }
+    });
+
+    const parsed = blocks(text);
     for (const block of parsed) {
         const bodyLines = block.body.split("\n");
         const inertBody = inertLines(bodyLines);
@@ -135,15 +166,20 @@ export function checkCaseShape(text: string): CaseShapeProblem[] {
             if (inertBody[index]) {
                 continue;
             }
-            const match = /^\s*(?:\*\*)?(Given|When|Then)\b/i.exec(line);
+            const match = /^\s*(?:\*\*)?(Given|When|Then)\b/.exec(line);
             if (match) {
-                sequence.push(match[1]![0]!.toUpperCase() + match[1]!.slice(1).toLowerCase());
+                sequence.push(match[1]!);
             }
         }
-        const missing = (["Given", "When", "Then"] as const).filter((key) => !sequence.includes(key));
+        const expected = ["Given", "When", "Then"] as const;
+        const missing = expected.filter((key) => !sequence.includes(key));
         if (missing.length > 0) {
             problems.push({block: block.title, problem: `Missing ${missing.join(" / ")}`});
-            continue;
+        }
+        for (const key of expected) {
+            if (sequence.filter((candidate) => candidate === key).length > 1) {
+                problems.push({block: block.title, problem: `${key} appears more than once`});
+            }
         }
         const rank: Record<string, number> = {Given: 0, When: 1, Then: 2};
         let worst = -1;

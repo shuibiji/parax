@@ -123,18 +123,20 @@ describe("project-plan review evidence", () => {
         writeReview(repo, home, {
             type: "plan-eng-review",
             plan,
-            ts: "2026-08-20T10:00:00Z",
             status: "clean",
             unresolved: 0,
             critical_gaps: 0,
             issues_found: 0,
-            commit: "seed",
+            design_review_run_id: "none",
+            approved_mockup_run_ids: [],
         });
         writeReview(repo, home, {
             type: "outside-voice",
-            ts: "2026-08-20T10:01:00Z",
             status: "clean",
+            source: "subagent-only",
             phase: "plan-eng-review",
+            consensus_confirmed: 0,
+            consensus_disagree: 0,
         });
 
         git(repo, home, "checkout", "-qb", "feature-auth");
@@ -153,28 +155,32 @@ describe("project-plan review evidence", () => {
         writeReview(repo, home, {
             type: "design-review",
             plan,
-            ts: "2026-08-20T10:00:00Z",
             status: "clean",
+            visual_status: "PASS",
+            mode: "full",
             audit_id: "plan-audit",
             report_path: "/audit/plan-report.md",
-            commit: "seed",
+            issues_found: 0,
+            issues_fixed: 0,
+            unresolved: 0,
         });
         writeReview(repo, home, {
             type: "design-review",
-            ts: "2026-08-20T10:01:00Z",
             status: "issues_found",
+            visual_status: "FAIL",
+            mode: "full",
             audit_id: "standalone-audit",
             report_path: "/audit/standalone-report.md",
-            commit: "seed",
+            issues_found: 1,
+            issues_fixed: 0,
+            unresolved: 1,
         });
         writeReview(repo, home, {
             type: "design-review-lite",
-            ts: "2026-08-20T10:02:00Z",
             status: "clean",
             frontend_files: 2,
             mechanical_issues: 0,
             unresolved_visual_recommendations: 1,
-            commit: "seed",
         });
 
         git(repo, home, "checkout", "-qb", "feature-auth");
@@ -189,20 +195,21 @@ describe("project-plan review evidence", () => {
 
         writeReview(repo, home, {
             type: "design-review",
-            ts: "2026-08-20T10:03:00Z",
             status: "clean",
+            visual_status: "PASS",
+            mode: "full",
             audit_id: "feature-audit",
             report_path: "/audit/feature-report.md",
-            commit: "seed",
+            issues_found: 0,
+            issues_fixed: 0,
+            unresolved: 0,
         });
         writeReview(repo, home, {
             type: "design-review-lite",
-            ts: "2026-08-20T10:04:00Z",
             status: "issues_found",
             frontend_files: 3,
             mechanical_issues: 1,
             unresolved_visual_recommendations: 0,
-            commit: "seed",
         });
         const featureRecords = readReviews(repo, home);
         expect(featureRecords).toHaveLength(3);
@@ -217,13 +224,17 @@ describe("project-plan review evidence", () => {
         const {repo, home, project} = createRepoFixture();
         writeReview(repo, home, {
             type: "review",
+            plan: "none",
             status: "clean",
-            commit: "fixed-path-record",
+            issues_found: 0,
+            critical: 0,
+            informational: 0,
+            quality_score: 10,
         });
 
         const ledger = join(project, "main-reviews.jsonl");
         expect(existsSync(ledger)).toBe(true);
-        expect(readFileSync(ledger, "utf8")).toContain("fixed-path-record");
+        expect(readFileSync(ledger, "utf8")).toContain('"type":"review"');
     });
 
     test("rejects unsafe full Design Plan bindings and every lite Plan binding", () => {
@@ -233,23 +244,40 @@ describe("project-plan review evidence", () => {
             {type: "design-review", plan: "none"},
             {type: "design-review-lite", plan: "valid-plan.md"},
         ]) {
+            const fields = record.type === "design-review-lite"
+                ? {
+                    frontend_files: 1,
+                    mechanical_issues: 0,
+                    unresolved_visual_recommendations: 0,
+                }
+                : {
+                    visual_status: "PASS",
+                    mode: "full",
+                    audit_id: "invalid-plan-audit",
+                    report_path: "/audit/invalid-plan.md",
+                    issues_found: 0,
+                    issues_fixed: 0,
+                    unresolved: 0,
+                };
             const result = run(repo, home, ["bun", REVIEW_LOG, "write"], JSON.stringify({
+                ...fields,
                 ...record,
-                ts: "2026-08-20T10:00:00Z",
-                status: "clean",
-                commit: "seed",
-            }));
+                    status: "clean",
+                }));
             expect(result.status).toBe(1);
             expect(result.stderr).toMatch(/plan/i);
         }
 
         writeReview(repo, home, {
             type: "design-review",
-            ts: "2026-08-20T10:01:00Z",
             status: "clean",
+            visual_status: "PASS",
+            mode: "full",
             audit_id: "standalone-audit",
             report_path: "/audit/report.md",
-            commit: "seed",
+            issues_found: 0,
+            issues_fixed: 0,
+            unresolved: 0,
         });
         expect(readReviews(repo, home)).toHaveLength(1);
     });

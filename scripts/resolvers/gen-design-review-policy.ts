@@ -52,6 +52,11 @@ DESIGN_AUDIT_COMPARE_FINALIZED="<optional-finalized-run-id>" \\
 bun \${PARAX_ROOT}/bin/parax-design.ts audit create
 \`\`\`
 
+Every Design audit command must exit zero before its JSON can drive the next action. An absent audit
+family may return an empty \`audit list\`; a non-zero result means an existing audit candidate or
+required file is incomplete, malformed, conflicting, or unreadable and must STOP the workflow. Never
+reinterpret that failure as no audit, choose partial candidates, or raw-read \`audit.json\` to continue.
+
 When approved mockups exist, the selected Plan's CASE must bind every target through exact
 \`parax-visual-target\` markers. Initialize the comparison artifact before capturing current-page
 screenshots. This command resolves each run against a verifiable approval, copies the approved target
@@ -77,7 +82,14 @@ production CLI, not ad-hoc Playwright scripts:
 
 \`\`\`bash
 bun \${PARAX_ROOT}/bin/parax-browser.ts goto "<exact-running-url>"
-bun \${PARAX_ROOT}/bin/parax-browser.ts responsive "<audit-screenshot-directory>" --widths "375,768,1024,1440"
+for DESIGN_AUDIT_VIEWPORT in 375x900 768x900 1024x900 1440x900
+do
+  DESIGN_AUDIT_WIDTH="\${DESIGN_AUDIT_VIEWPORT%x*}"
+  DESIGN_AUDIT_HEIGHT="\${DESIGN_AUDIT_VIEWPORT#*x}"
+  bun \${PARAX_ROOT}/bin/parax-browser.ts viewport "\${DESIGN_AUDIT_WIDTH}" "\${DESIGN_AUDIT_HEIGHT}"
+  bun \${PARAX_ROOT}/bin/parax-browser.ts screenshot \
+    "<audit-dir>/screenshots/evidence-\${DESIGN_AUDIT_WIDTH}x\${DESIGN_AUDIT_HEIGHT}.png"
+done
 bun \${PARAX_ROOT}/bin/parax-browser.ts snapshot
 bun \${PARAX_ROOT}/bin/parax-browser.ts console
 bun \${PARAX_ROOT}/bin/parax-browser.ts network
@@ -109,16 +121,20 @@ Register each valid screenshot by its exact viewport and file:
 
 \`\`\`bash
 DESIGN_AUDIT_DIR="<audit-dir>" \\
+DESIGN_AUDIT_SCREENSHOT_ID="<stable-screenshot-id>" \\
 DESIGN_AUDIT_SCREENSHOT_PHASE="<evidence|before|after>" \\
 DESIGN_AUDIT_WIDTH="<viewport-width>" \\
 DESIGN_AUDIT_HEIGHT="<viewport-height>" \\
-DESIGN_AUDIT_SCREENSHOT="<png-inside-audit-dir>" \\
+DESIGN_AUDIT_SCREENSHOT="<audit-dir>/screenshots/<stable-screenshot-id>.png" \\
 bun \${PARAX_ROOT}/bin/parax-design.ts audit add-screenshot
 \`\`\`
 
-Use \`evidence\` for ordinary report-only captures. Fix mode registers the original capture as
-\`before\` and the verified corrected capture as \`after\`; phase plus viewport is the durable
-identity, so both proofs may use the same width and height without overwriting each other.
+Use \`evidence\` for ordinary report-only captures. Name responsive evidence IDs
+\`evidence-<width>x<height>\`. Fix mode registers the original capture as \`before\` with ID
+\`before-<width>x<height>\` and the verified corrected capture as \`after\` with ID
+\`after-<width>x<height>\`. Visual CASE evidence uses \`<scenario-id>-<target-run-id>\`, so two
+scenarios may retain separate proof at the same viewport. The ID fixes the screenshot filename and
+is the durable identity; reusing it with a different phase, viewport, or file is a conflict.
 
 For every CASE scenario carrying a visual target, execute its Given/When steps against the real page,
 read the frozen target viewport from \`parax-visual-compare.ts read\`, set that exact viewport, capture
@@ -137,10 +153,14 @@ bun \${PARAX_ROOT}/bin/parax-visual-compare.ts compare || VISUAL_COMPARE_EXIT=$?
 printf 'VISUAL_COMPARE_EXIT=%s\\n' "$VISUAL_COMPARE_EXIT"
 \`\`\`
 
-Only exit 0 is PASS. Exit 2 is a completed FAIL. Exit 3, a missing result, invalid JSON, or any other
-exit is UNVERIFIED. The executable owns that classification; never rewrite it from visual judgment.
-A target scenario is complete only after its exact screenshot is registered in the Design audit and
-its comparison result is present in the visual artifact.
+Only exit 0 with a valid \`PASS\` JSON result is PASS. Exit 2 counts as a completed FAIL only when the
+command returns a valid \`FAIL\` result and the strict \`read\` command contains that exact result. Exit 3
+counts as UNVERIFIED only with a valid \`UNVERIFIED\` result and matching strict readback. A missing
+result, invalid JSON, malformed existing artifact, or unreadable evidence is a concrete runtime error:
+STOP and report it instead of reinterpreting it as absent or fabricating a status. The executable owns
+classification; never rewrite it from visual judgment. A target scenario is complete only after its
+exact screenshot is registered in the Design audit and its comparison result is present in the visual
+artifact.
 
 In fix mode, confirm an issue from browser evidence before editing. Fix one issue, add or update the
 smallest regression test when behavior can regress mechanically, rerun affected tests, reload the
@@ -166,13 +186,22 @@ printf 'VISUAL_FINAL_EXIT=%s\\n' "$VISUAL_FINAL_EXIT"
 Exit 0 means PASS, 2 means FAIL, and 3 means UNVERIFIED. If finalization produced no readable
 artifact, stop: the Design audit cannot be finalized with a comparison-required target.
 
-Write the final report inside the audit directory, then finalize through the artifact runtime:
+Write the staged report as temporary semantic content outside the fixed \`report.md\` path, using valid
+UTF-8, LF only, no NUL byte, and exactly one final newline. Then let the audit finalizer publish the
+fixed report and state:
 
 \`\`\`bash
 DESIGN_AUDIT_DIR="<audit-dir>" \\
 DESIGN_AUDIT_REPORT="<staged-report.md>" \\
 DESIGN_AUDIT_SUMMARY="<nonempty-summary>" \\
 bun \${PARAX_ROOT}/bin/parax-design.ts audit finalize
+\`\`\`
+
+Strictly re-read the committed audit before writing the ledger row:
+
+\`\`\`bash
+DESIGN_AUDIT_DIR="<audit-dir>" \\
+bun \${PARAX_ROOT}/bin/parax-design.ts audit read
 \`\`\`
 
 The report must link exact screenshots, findings, fixes, remaining decisions, score, regression
@@ -183,13 +212,13 @@ After successful finalization, write exactly one full Design review ledger row. 
 form only when this run was bound to that exact Plan:
 
 \`\`\`bash
-echo '{"type":"design-review","plan":"<basename>","ts":"<ISO-8601>","status":"<clean|issues_found>","visual_status":"<PASS|FAIL|UNVERIFIED|not_applicable>","mode":"<full|quick|deep|diff-aware|regression>","audit_id":"<stable-audit-id>","report_path":"<exact-report-path>","issues_found":N,"issues_fixed":N,"unresolved":N,"commit":"<short-sha>"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"design-review","plan":"<basename>","status":"<clean|issues_found>","visual_status":"<PASS|FAIL|UNVERIFIED|not_applicable>","mode":"<full|quick|deep|diff-aware|regression>","audit_id":"<stable-audit-id>","report_path":"<exact-report-path>","issues_found":N,"issues_fixed":N,"unresolved":N}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
 \`\`\`
 
 Without a Plan, use the branch-scoped form and omit \`plan\` entirely. Do not write \`plan:"none"\`:
 
 \`\`\`bash
-echo '{"type":"design-review","ts":"<ISO-8601>","status":"<clean|issues_found>","visual_status":"<PASS|FAIL|UNVERIFIED|not_applicable>","mode":"<full|quick|deep|diff-aware|regression>","audit_id":"<stable-audit-id>","report_path":"<exact-report-path>","issues_found":N,"issues_fixed":N,"unresolved":N,"commit":"<short-sha>"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"design-review","status":"<clean|issues_found>","visual_status":"<PASS|FAIL|UNVERIFIED|not_applicable>","mode":"<full|quick|deep|diff-aware|regression>","audit_id":"<stable-audit-id>","report_path":"<exact-report-path>","issues_found":N,"issues_fixed":N,"unresolved":N}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
 \`\`\`
 
 Substitute every placeholder from the finalized audit and current repository state. \`status\` is

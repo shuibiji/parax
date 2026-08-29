@@ -59,7 +59,12 @@ paid("context checkpoint real-agent flows", () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-save",
-            runtimePaths: ["bin/parax-slug.ts"],
+            runtimePaths: [
+                "bin/parax-slug.ts",
+                "bin/parax-context-checkpoint.ts",
+                "lib/context-checkpoint.ts",
+                "lib/file-transaction.ts",
+            ],
             fixtures: {"README.md": "# context roundtrip\n"},
             tmpPrefix: "parax-e2e-context-roundtrip-",
         });
@@ -67,7 +72,12 @@ paid("context checkpoint real-agent flows", () => {
         const restoreFx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-restore",
-            runtimePaths: ["bin/parax-slug.ts"],
+            runtimePaths: [
+                "bin/parax-slug.ts",
+                "bin/parax-context-checkpoint.ts",
+                "lib/context-checkpoint.ts",
+                "lib/file-transaction.ts",
+            ],
             fixtures: {"README.md": "# context roundtrip restored elsewhere\n"},
             tmpPrefix: "parax-e2e-context-restore-",
         });
@@ -83,7 +93,6 @@ paid("context checkpoint real-agent flows", () => {
             PARAX_STATE_ROOT: stateRoot,
             PARAX_SESSION_KIND: "headless",
             PARAX_CONTEXT_TIMESTAMP: "20260812-120000",
-            PARAX_CONTEXT_TITLE_SLUG: "auth-refactor",
         };
         const beforeStatus = git(fx.root, "status", "--short");
         const savedHead = git(fx.root, "rev-parse", "HEAD");
@@ -132,7 +141,8 @@ paid("context checkpoint real-agent flows", () => {
                 !readdirSync(checkpointDir).some((entry) => entry.endsWith(".lock")) &&
                 git(fx.root, "status", "--short") === beforeStatus &&
                 saveResult.toolCalls.every((call) =>
-                    call.tool !== "Write" || call.input["file_path"] === `${checkpoint}.partial`
+                    call.tool !== "Write" ||
+                    !String(call.input["file_path"] ?? "").startsWith(checkpointDir)
                 );
             logResult("context-save roundtrip", saveResult, savePassed);
             expect(savePassed, `save output:\n${saveResult.output}`).toBe(true);
@@ -178,14 +188,24 @@ paid("context checkpoint real-agent flows", () => {
         const saveFx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-save",
-            runtimePaths: ["bin/parax-slug.ts"],
+            runtimePaths: [
+                "bin/parax-slug.ts",
+                "bin/parax-context-checkpoint.ts",
+                "lib/context-checkpoint.ts",
+                "lib/file-transaction.ts",
+            ],
             fixtures: {"README.md": "# standalone save\n"},
             tmpPrefix: "parax-e2e-context-standalone-save-",
         });
         const restoreFx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-restore",
-            runtimePaths: ["bin/parax-slug.ts"],
+            runtimePaths: [
+                "bin/parax-slug.ts",
+                "bin/parax-context-checkpoint.ts",
+                "lib/context-checkpoint.ts",
+                "lib/file-transaction.ts",
+            ],
             fixtures: {"README.md": "# standalone restore\n"},
             tmpPrefix: "parax-e2e-context-standalone-restore-",
         });
@@ -202,7 +222,6 @@ paid("context checkpoint real-agent flows", () => {
             PARAX_STATE_ROOT: stateRoot,
             PARAX_SESSION_KIND: "headless",
             PARAX_CONTEXT_TIMESTAMP: "20260812-120300",
-            PARAX_CONTEXT_TITLE_SLUG: "standalone-note",
         };
         let saveResult: SkillRunResult | null = null;
         let restoreResult: SkillRunResult | null = null;
@@ -279,14 +298,24 @@ paid("context checkpoint real-agent flows", () => {
         const listFx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-save",
-            runtimePaths: ["bin/parax-slug.ts"],
+            runtimePaths: [
+                "bin/parax-slug.ts",
+                "bin/parax-context-checkpoint.ts",
+                "lib/context-checkpoint.ts",
+                "lib/file-transaction.ts",
+            ],
             fixtures: {"README.md": "# list fixture\n"},
             tmpPrefix: "parax-e2e-context-list-",
         });
         const restoreFx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-restore",
-            runtimePaths: ["bin/parax-slug.ts"],
+            runtimePaths: [
+                "bin/parax-slug.ts",
+                "bin/parax-context-checkpoint.ts",
+                "lib/context-checkpoint.ts",
+                "lib/file-transaction.ts",
+            ],
             fixtures: {"README.md": "# selected restore fixture\n"},
             tmpPrefix: "parax-e2e-context-select-",
         });
@@ -317,8 +346,8 @@ paid("context checkpoint real-agent flows", () => {
             writeFileSync(join(checkpointDir, name), [
                 "---", `branch: ${branch}`, `head: ${git(listFx.root, "rev-parse", "HEAD")}`,
                 "dirty: no", `source_skill: ${source}`, "---", "", `## Working on: ${title}`, "",
-                "### Summary", sentinel, "", "### Decisions Made", "- None recorded.", "",
-                "### Remaining Work", "1. Continue.", "", "### Notes", "- None.", "",
+                "### Summary", "", sentinel, "", "### Decisions Made", "", "- None recorded.", "",
+                "### Remaining Work", "", "1. Continue.", "", "### Notes", "", "- None.", "",
             ].join("\n"));
         };
         saved("20260812-120000-0001-main-old.md", "main", "plan", "main-old", "MAIN OLD SENTINEL");
@@ -392,7 +421,12 @@ paid("context checkpoint real-agent flows", () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "plan",
-            runtimePaths: ["bin/parax-slug.ts"],
+            runtimePaths: [
+                "bin/parax-slug.ts",
+                "bin/parax-context-checkpoint.ts",
+                "lib/context-checkpoint.ts",
+                "lib/file-transaction.ts",
+            ],
             fixtures: {"README.md": "# recovery fixture\n"},
             tmpPrefix: "parax-e2e-context-recovery-",
         });
@@ -417,15 +451,19 @@ paid("context checkpoint real-agent flows", () => {
             "## Working on: auth",
             "",
             "### Summary",
+            "",
             "Saved auth planning context.",
             "",
             "### Decisions Made",
+            "",
             "- None recorded.",
             "",
             "### Remaining Work",
+            "",
             "1. Run plan-eng-review.",
             "",
             "### Notes",
+            "",
             "- None.",
             "",
         ].join("\n"));

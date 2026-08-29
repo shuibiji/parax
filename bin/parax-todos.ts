@@ -1,31 +1,31 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 校验并执行项目待办命令
+ * @fileoverview 校验并执行项目根目录待办命令
  */
 
-import {existsSync,readFileSync,realpathSync} from "node:fs";
-import {basename,dirname,isAbsolute,relative,resolve,sep} from "node:path";
+import {lstatSync, readFileSync, realpathSync} from "node:fs";
+import {resolve} from "node:path";
 
 import {collaborationPaths} from "../lib/project-settings.ts";
-import {deriveSlug} from "./parax-slug.ts";
-
 import {
     addTodo,
     annotateTodoFixed,
     completeTodo,
+    initializeTodos,
     inspectTodos,
-    replaceTodos,
+    readTodosSnapshot,
     todoStats,
     type TodoInput,
 } from "../lib/todos-artifact.ts";
+import {deriveSlug} from "./parax-slug.ts";
 
 // 待办命令支持的子命令
 export const TODOS_SUBCOMMANDS = [
     "check",
+    "init",
     "add",
     "annotate-fixed",
     "complete",
-    "replace",
     "stats",
 ] as const;
 
@@ -34,8 +34,11 @@ export type TodosSubcommand = (typeof TODOS_SUBCOMMANDS)[number];
 
 // 待办命令参数解析结果
 export type TodosArgvParseResult =
-    | {ok: true; value: {command: TodosSubcommand; target?: string; staged?: string}}
+    | {ok: true; value: {command: TodosSubcommand; input?: string}}
     | {ok: false; error: string};
+
+// 临时语义输入允许的最大字节数
+const MAX_INPUT_BYTES = 256 * 1024;
 
 /**
  * 解析待办命令参数
@@ -43,45 +46,22 @@ export type TodosArgvParseResult =
  * @returns 已解析参数或错误
  */
 export function parseTodosArgv(argv: readonly string[]): TodosArgvParseResult {
-    const [rawCommand = "", ...rest] = argv;
-    if (!(TODOS_SUBCOMMANDS as readonly string[]).includes(rawCommand)) {
+    const command = argv[0] ?? "";
+    if (!(TODOS_SUBCOMMANDS as readonly string[]).includes(command)) {
         return {ok: false, error: `unknown subcommand (${TODOS_SUBCOMMANDS.join(" | ")})`};
     }
-    let target: string | undefined;
-    let staged: string | undefined;
-    for (let index = 0; index < rest.length; index++) {
-        const flag = rest[index]!;
-        if (flag !== "--target" && flag !== "--staged") {
-            return {ok: false, error: `unexpected argument '${flag}'`};
+    const typed = command as TodosSubcommand;
+    const needsInput = typed === "add" || typed === "annotate-fixed" || typed === "complete";
+    if (needsInput) {
+        if (argv.length !== 2 || !argv[1]) {
+            return {ok: false, error: `${typed} requires one input JSON path`};
         }
-        const value = rest[index + 1];
-        if (!value || value.startsWith("--")) {
-            return {ok: false, error: `${flag} requires a value`};
-        }
-        index++;
-        if (flag === "--target") {
-            if (target !== undefined) {
-                return {ok: false, error: "--target may only be specified once"};
-            }
-            target = value;
-        } else {
-            if (staged !== undefined) {
-                return {ok: false, error: "--staged may only be specified once"};
-            }
-            staged = value;
-        }
+        return {ok: true, value: {command: typed, input: argv[1]}};
     }
-    const command = rawCommand as TodosSubcommand;
-    if (target !== undefined && command !== "check") {
-        return {ok: false, error: "--target is only valid for check"};
+    if (argv.length !== 1) {
+        return {ok: false, error: `${typed} does not accept arguments`};
     }
-    if (command === "replace" && staged === undefined) {
-        return {ok: false, error: "replace requires --staged"};
-    }
-    if (command !== "replace" && staged !== undefined) {
-        return {ok: false, error: `--staged is not valid for ${command}`};
-    }
-    return {ok: true, value: {command, target, staged}};
+    return {ok: true, value: {command: typed}};
 }
 
 /**
@@ -100,63 +80,68 @@ function repositoryRoot(): string {
 }
 
 /**
- * 校验路径位于仓库内部
- * @param root 真实仓库根目录
- * @param candidate 待校验路径
- * @param mustExist 路径是否必须存在
- * @returns 仓库内的绝对路径
- */
-function contained(root: string, candidate: string, mustExist: boolean): string {
-    const absolute = resolve(root, candidate);
-    const lexical = relative(root, absolute);
-    if (lexical === ".." || lexical.startsWith(`..${sep}`) || isAbsolute(lexical)) {
-        throw new Error(`path escapes the repository: ${candidate}`);
-    }
-    if (mustExist && !existsSync(absolute)) {
-        throw new Error(`path does not exist: ${candidate}`);
-    }
-    const checked = existsSync(absolute) ? realpathSync(absolute) : realpathSync(dirname(absolute));
-    const resolved = existsSync(absolute) ? checked : resolve(checked, basename(absolute));
-    const actual = relative(root, resolved);
-    if (actual === ".." || actual.startsWith("../") || isAbsolute(actual)) {
-        throw new Error(`path resolves outside the repository: ${candidate}`);
-    }
-    return absolute;
-}
-
-/**
- * 从标准输入读取并校验 JSON 对象
- * @param allowed 允许出现的字段
+ * 从规范临时文件读取闭合 JSON 对象
+ * @param path 临时 JSON 路径
+ * @param allowed 允许出现的字段顺序
  * @param required 必须提供的字段
  * @returns 已校验的对象
  */
-function readObject(allowed: readonly string[], required: readonly string[]): Record<string, unknown> {
-    const raw = readFileSync(0, "utf8").trim();
-    if (!raw) {
-        throw new Error("JSON input is required on stdin");
+function readObject(
+    path: string,
+    allowed: readonly string[],
+    required: readonly string[],
+): Record<string, unknown> {
+    const inputPath = resolve(path);
+    const stat = lstatSync(inputPath);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+        throw new Error(`TODO input must be a regular file: ${inputPath}`);
+    }
+    const bytes = readFileSync(inputPath);
+    if (bytes.byteLength > MAX_INPUT_BYTES) {
+        throw new Error("TODO input exceeds the 256 KiB limit");
+    }
+    let content: string;
+    try {
+        content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+    } catch {
+        throw new Error("TODO input is not valid UTF-8");
+    }
+    if (
+        content.includes("\0")
+        || content.includes("\r")
+        || !content.endsWith("\n")
+        || content.endsWith("\n\n")
+    ) {
+        throw new Error("TODO input must use canonical JSON file bytes");
     }
     let value: unknown;
     try {
-        value = JSON.parse(raw);
+        value = JSON.parse(content) as unknown;
     } catch (error) {
-        throw new Error(`invalid JSON input: ${(error as Error).message}`);
+        throw new Error(`invalid TODO input JSON: ${(error as Error).message}`);
     }
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        throw new Error("JSON input must be an object");
+        throw new Error("TODO input JSON must be an object");
     }
     const record = value as Record<string, unknown>;
     for (const key of Object.keys(record)) {
         if (!allowed.includes(key)) {
-            throw new Error(`unknown JSON field '${key}'`);
+            throw new Error(`unknown TODO input field '${key}'`);
         }
         if (typeof record[key] !== "string") {
-            throw new Error(`JSON field '${key}' must be a string`);
+            throw new Error(`TODO input field '${key}' must be a string`);
         }
     }
     for (const key of required) {
         if (typeof record[key] !== "string" || (record[key] as string).trim() === "") {
-            throw new Error(`JSON field '${key}' is required`);
+            throw new Error(`TODO input field '${key}' is required`);
         }
+    }
+    const canonical = Object.fromEntries(
+        allowed.filter((key) => Object.hasOwn(record, key)).map((key) => [key, record[key]]),
+    );
+    if (content !== `${JSON.stringify(canonical, null, 2)}\n`) {
+        throw new Error("TODO input fields or bytes are not canonical");
     }
     return record;
 }
@@ -182,55 +167,68 @@ export function dispatchTodos(argv: readonly string[]): number {
     }
     try {
         const root = repositoryRoot();
-        const slug = deriveSlug();
-        const target = parsed.value.target
-            ? contained(root, parsed.value.target, false)
-            : collaborationPaths(root, slug).todos;
+        const target = collaborationPaths(root, deriveSlug()).todos;
         switch (parsed.value.command) {
             case "check": {
                 const inspection = inspectTodos(target);
-                writeJson({...inspection, target});
-                return {missing: 3, canonical: 0, disorganized: 4, invalid: 5}[inspection.status];
+                if (inspection.status === "invalid") {
+                    throw new Error(`TODOS.md is invalid: ${inspection.errors.join("; ")}`);
+                }
+                if (inspection.status === "missing") {
+                    writeJson({status: "missing", target});
+                    return 3;
+                }
+                writeJson({status: "canonical", target, ...readTodosSnapshot(target)});
+                return 0;
             }
+            case "init":
+                writeJson(initializeTodos(target));
+                return 0;
             case "stats":
                 writeJson(todoStats(target));
                 return 0;
             case "add": {
-                const required = ["component", "title", "what", "why", "context", "effort", "priority", "sourceKey"];
+                const allowed = [
+                    "component",
+                    "title",
+                    "what",
+                    "why",
+                    "context",
+                    "effort",
+                    "priority",
+                    "dependsOn",
+                    "blockedBy",
+                    "sourceKey",
+                ];
+                const required = allowed.filter((field) =>
+                    field !== "dependsOn" && field !== "blockedBy"
+                );
                 const input = readObject(
-                    [...required, "dependsOn", "blockedBy"],
+                    parsed.value.input!,
+                    allowed,
                     required,
                 ) as unknown as TodoInput;
                 writeJson(addTodo(target, input));
                 return 0;
             }
             case "annotate-fixed": {
-                const required = ["id", "skill", "branch", "date"];
-                const input = readObject(required, required) as {
-                    id: string;
-                    skill: string;
-                    branch: string;
-                    date: string;
-                };
+                const fields = ["id", "skill", "branch", "date"];
+                const input = readObject(
+                    parsed.value.input!,
+                    fields,
+                    fields,
+                ) as {id: string; skill: string; branch: string; date: string};
                 writeJson(annotateTodoFixed(target, input));
                 return 0;
             }
             case "complete": {
-                const required = ["id", "version", "date"];
-                const input = readObject(required, required) as {
-                    id: string;
-                    version: string;
-                    date: string;
-                };
+                const fields = ["id", "version", "date"];
+                const input = readObject(
+                    parsed.value.input!,
+                    fields,
+                    fields,
+                ) as {id: string; version: string; date: string};
                 writeJson(completeTodo(target, input));
-                return 0;
-            }
-            case "replace": {
-                const staged = contained(root, parsed.value.staged!, true);
-                if (staged === target) {
-                    throw new Error("staged and target paths must differ");
-                }
-                writeJson(replaceTodos(target, staged));
                 return 0;
             }
         }

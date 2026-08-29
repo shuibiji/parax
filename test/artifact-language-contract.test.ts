@@ -5,6 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {renderContextCheckpoint} from "../lib/context-checkpoint.ts";
 import {
     DESIGN_SYSTEM_HEADINGS,
     parseDesignSystem,
@@ -31,13 +32,12 @@ function designSystem(): string {
         if (heading === "Decisions Log") {
             return [
                 `## ${heading}`,
-                "",
                 "| Date | Decision | Rationale |",
-                "|---|---|---|",
+                "|------|----------|-----------|",
                 "| 2026-08-26 | 保留用户语言 | 用户要求中文内容原样记录 |",
             ];
         }
-        return [`## ${heading}`, "", `${heading} 的用户语义内容`];
+        return [`## ${heading}`, `${heading} 的用户语义内容`, ""];
     });
     return ["# Design System — 示例项目", "", ...sections, ""].join("\n");
 }
@@ -90,9 +90,25 @@ describe("artifact language contract", () => {
         );
         expect(bdd).toContain("Write scenario titles and semantic steps in the user's language");
         expect(contextSave).toContain(
-            "Keep the frontmatter keys and fixed headings below in English",
+            "Keep these keys in English. Values follow the user's language",
         );
-        expect(contextSave).toContain("Write the title and semantic body in the user's language");
+        expect(contextSave).toContain(
+            "TypeScript derives the filename slug; do not sanitize the title or construct a checkpoint filename",
+        );
+        const checkpoint = renderContextCheckpoint({
+            branch: "main",
+            head: "a".repeat(40),
+            dirty: "no",
+            source_skill: "implement",
+            title: "认证流程",
+            summary: "保留用户输入的摘要",
+            decisions_made: "- 保留现有会话边界。",
+            remaining_work: "1. 完成过期会话测试。",
+            notes: "- 无。",
+        });
+        expect(checkpoint).toContain("## Working on: 认证流程");
+        expect(checkpoint).toContain("### Decisions Made");
+        expect(checkpoint).not.toContain("### 已做决定");
     });
 
     test("accepts Chinese semantic content but rejects a translated fixed heading", () => {

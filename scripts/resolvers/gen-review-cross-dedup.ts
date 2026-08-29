@@ -25,9 +25,11 @@ rather than presenting it as new.
 
 1. Read the machine ledger:
    \`\`\`bash
-   bun \${PARAX_ROOT}/bin/parax-review-log.ts read
+   bun \${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
    \`\`\`
-   Parse the JSON array output (the records before \`---HEAD---\`).
+   Parse the JSON array output (the records before \`---HEAD---\`). A validated empty array means
+   the optional family is absent. Any non-zero read is malformed, ambiguous, or unreadable data:
+   STOP and report it; never treat the failure as "no prior reviews" or use partial rows.
 
    **If no prior reviews exist, or none of them carry a \`findings\` array: skip this
    step silently.** Print nothing and continue to Fix-First.
@@ -65,11 +67,10 @@ rather than presenting it as new.
    the actual question, and it works on untracked files too (no \`git ls-files --others\`
    special case needed).
 
-   **A skipped entry has no \`file_sha\`** (written before this field existed, or the
-   file is unreadable now) → what the user saw is unknowable. Fail OPEN: raise the
-   finding rather than suppress it. Silently suppressing on an unverifiable skip is how
-   a real defect disappears. Do NOT fall back to the record's \`commit\` — that is the
-   comparison this step exists to replace.
+   Every skipped entry has a strictly parsed \`file_sha\`. If the file is unreadable now,
+   what the user saw cannot be compared. Fail OPEN: raise the finding rather than suppress it.
+   Silently suppressing on an unverifiable skip is how a real defect disappears. Do NOT fall back
+   to the record's \`commit\` — that is the comparison this step exists to replace.
 
 4. Compute each of this round's findings' fingerprint with the SAME rule the checklist
    merge step uses — the two ends must agree or suppression silently fails:

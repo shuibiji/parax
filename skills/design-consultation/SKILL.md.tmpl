@@ -22,8 +22,8 @@ metadata:
 {{PREAMBLE}}
 
 Establish one coherent design direction and a canonical Design System artifact. This workflow may
-write the configured `DESIGN.md` artifact or the exact selected Plan, never both in one run. It does
-not edit application code or the configured `TODOS.md` artifact.
+write root `DESIGN.md` or the exact selected Plan, never both in one run. It does
+not edit application code or root `TODOS.md`.
 
 {{PRIOR_LEARNINGS}}
 
@@ -35,11 +35,14 @@ not edit application code or the configured `TODOS.md` artifact.
 
 ---
 
-## Step 0 — Select configured artifact or Plan mode
+## Step 0 — Select root artifact or Plan mode
 
-1. If the user supplied an exact Plan, freeze that absolute path as `PLAN_FILE`, validate it with
-   `parax-plan-artifact.ts check`, and use Plan mode.
-2. Otherwise use configured-artifact mode. Do not search for or select a Plan merely because Plan files exist.
+1. If the user supplied an exact Plan, freeze that absolute path as `PLAN_FILE`, run
+   `parax-plan-artifact.ts snapshot-durable "$PLAN_FILE"`, and use Plan mode. Retain the returned
+   object as `PLAN_SNAPSHOT`, set `PLAN_FILE` and `PLAN_SHA256` from its exact `planPath` and
+   `sha256`, and use only its parsed fields. Any parser failure stops this workflow; do not reopen
+   the durable file or substitute another Plan.
+2. Otherwise use root-artifact mode. Do not search for or select a Plan merely because Plan files exist.
 3. State the selected mode, repository root, branch, and exact output target before asking design
    questions.
 
@@ -53,7 +56,7 @@ not edit application code or the configured `TODOS.md` artifact.
 
 ## Step 2 — Resolve real preference decisions
 
-Ask one decision at a time. Ask only when product evidence, repository conventions, configured/Plan Design
+Ask one decision at a time. Ask only when product evidence, repository conventions, root/Plan Design
 sources, and the decayed taste view do not settle the choice. Cover product context, aesthetic
 direction, typography, color, spacing/density, layout, motion, accessibility, responsive behavior,
 and dark mode where relevant. A stored taste signal is prior evidence, not user approval for this run.
@@ -65,10 +68,20 @@ higher count.
 
 ## Step 3 — Draft the canonical system
 
-Produce the complete fixed English heading structure in the user's semantic language. Every section
-must contain concrete choices and rationale grounded in the repository and confirmed decisions.
-Include an initial Decisions Log row. Validate the staged artifact through `parax-design.ts system
-check` before showing it for approval.
+Stage one temporary semantic JSON object with the exact fields defined by the Design System Artifact
+Policy. Each of the seven section values contains semantic body text only; do not write formal
+Markdown headings. Include one decision for this approved change. In root-artifact mode, render the
+complete candidate through TypeScript before showing it for approval:
+
+```bash
+DESIGN_SYSTEM_STAGED="<design-system-input.json>" \
+bun ${PARAX_ROOT}/bin/parax-design.ts system render
+```
+
+The command must exit zero and return `status:"preview"`. Show its exact `content`, `target`, `digest`,
+and `base_digest`; do not treat the temporary JSON or a hand-built Markdown draft as the formal
+preview. In Plan mode, the baseline-protected `design-proposal-replace-staged` command renders and
+validates the same semantic input inside `PLAN_TEMP` before final approval.
 
 ---
 
@@ -84,9 +97,11 @@ Runtime; it does not invoke `/design-shotgun`.
 
 ## Step 5 — Publish after final approval
 
-Show the complete staged system, exact target, source run when visual evidence exists, and any configured-artifact vs
-Plan conflict. Obtain final approval. Configured-artifact mode uses only the shared approved writer. Plan mode uses
-only the two Plan artifact replacement commands. Reruns validate durable artifacts and no-op when the
+Show the complete TypeScript-rendered system, exact target, source run when visual evidence exists, and any root vs
+Plan conflict. Obtain final approval. Root-artifact mode uses only the shared approved writer. A
+visual consultation supplies its exact approved run directory. A text-only consultation supplies
+`DESIGN_SYSTEM_TEXT_APPROVED=true` and does not fabricate a run; never supply both approval modes.
+Plan mode uses one baseline-protected staged revision and one final `plan-replace` publication. Reruns validate durable artifacts and no-op when the
 approved content is already present.
 
 The approval command for a visual consultation requires structured taste evidence. Text-only

@@ -19,10 +19,6 @@ export function genPreambleBash(
     hostName = "claude",
 ): string {
     const host = hostName === "codex" ? "codex" : "claude";
-    const globalFile = host === "codex"
-        ? "${CODEX_HOME:-$HOME/.codex}/AGENTS.md"
-        : "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md";
-    const projectFile = host === "codex" ? "AGENTS.md" : "CLAUDE.md";
     return `## Preamble (run first)
 
 \`\`\`bash
@@ -39,14 +35,18 @@ echo "REPO_ROOT: $REPO_ROOT"
 
 mkdir -p ~/.parax/projects/"$SLUG"
 
-HAS_ROUTING="no"
-for ROUTING_FILE in "${globalFile}" "${projectFile}"; do
-  if [ -f "$ROUTING_FILE" ] && grep -q "## Skill routing" "$ROUTING_FILE" 2>/dev/null; then
-    HAS_ROUTING="yes"
-  fi
-done
+ROUTING_STATE=$(bun ${binDir}parax-routing-write.ts status --host ${host} --project-root "$REPO_ROOT")
+ROUTING_STATUS=$?
+if [ "$ROUTING_STATUS" -eq 0 ]; then
+  HAS_ROUTING="yes"
+elif [ "$ROUTING_STATUS" -eq 3 ]; then
+  HAS_ROUTING="no"
+else
+  HAS_ROUTING="error"
+fi
 ROUTING_DECLINED=$(bun ${binDir}parax-config.ts get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
+echo "ROUTING_STATUS: $ROUTING_STATE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _EXPLAIN_LEVEL=$(bun ${binDir}parax-config.ts get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
