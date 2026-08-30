@@ -1,7 +1,6 @@
 /**
  * @fileoverview 验证各工作流选择同一份明确的项目计划
  */
-// 层级：gate · 成本：免费 · 方法：检查解析器输出和生成产物
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";

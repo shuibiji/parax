@@ -1,7 +1,6 @@
 /**
  * @fileoverview 验证付费评测的并发上限、模型继承和失败停止策略
  */
-// 层级：gate · 成本：免费 · 方法：检查包脚本和运行器配置
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";

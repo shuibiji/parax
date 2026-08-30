@@ -1,7 +1,6 @@
 /**
  * @fileoverview 验证固定英文产物结构与用户语义语言互不混淆
  */
-// Tier: gate · Cost: free · Method: production preamble assembly, real artifact parsers, and JSONL round trips
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
