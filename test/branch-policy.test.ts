@@ -107,6 +107,39 @@ describe("branch name suggestions", () => {
         });
     });
 
+    test("infers a repeated project convention before using the fallback", () => {
+        expect(suggestSmartBranchName({
+            type: "feat",
+            slug: "routing scope",
+            observedBranches: ["feature/login", "feature/checkout", "fix/session"],
+        })).toEqual({
+            name: "feature/routing-scope",
+            pattern: "feature/{slug}",
+            source: "project",
+        });
+        expect(suggestSmartBranchName({
+            type: "docs",
+            slug: "routing guide",
+            observedBranches: ["feat-login", "fix-session", "chore-release"],
+        })).toEqual({
+            name: "docs-routing-guide",
+            pattern: "{type}-{slug}",
+            source: "project",
+        });
+    });
+
+    test("falls back when the observed branches do not establish a convention", () => {
+        expect(suggestSmartBranchName({
+            type: "feat",
+            slug: "routing scope",
+            observedBranches: ["feature/login", "release/2.0", "main"],
+        })).toEqual({
+            name: "feat/routing-scope",
+            pattern: "{type}/{slug}",
+            source: "fallback",
+        });
+    });
+
     test("validates exact user names and rejects invalid references", () => {
         expect(validateBranchName("team/checkout-flow")).toEqual({valid: true});
         expect(validateBranchName("bad name").valid).toBe(false);
