@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证一次性 npx 安装在缓存删除后仍可持续运行
  */
+// 层级：gate · 成本：免费 · 方法：隔离 HOME 中运行真实 tarball 和 npx
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
     existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,

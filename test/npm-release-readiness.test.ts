@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证首次 npm 发布的版本、包内容和无副作用约束
  */
+// 层级：gate · 成本：免费 · 方法：清单守卫和隔离 npm 打包安装
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
     existsSync,
