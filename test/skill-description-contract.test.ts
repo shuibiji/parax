@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证 Skill 发现页中的简介简短、可区分且符合行为边界
  */
+// Tier: gate. Cost: free. Method: metadata-derived completeness plus registered literal contracts.
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
