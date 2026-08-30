@@ -99,12 +99,6 @@ function autoplanPhase(fragment: "plan-review" | "eng-review", host: Host): stri
  * @returns 规划审查阶段
  */
 function planningPhases(host: Host): PlanningPhase[] {
-    const plan = renderFile("skills/plan/SKILL.md.tmpl", "plan", host);
-    const planWriting = renderFile(
-        "skills/plan/sections/plan-writing.md.tmpl",
-        "plan",
-        host,
-    );
     const planReview = renderFile(
         "skills/plan-review/sections/review-sections.md.tmpl",
         "plan-review",
@@ -122,25 +116,6 @@ function planningPhases(host: Host): PlanningPhase[] {
     );
 
     return [
-        {
-            name: "plan requirement falsification",
-            voicePhase: "plan-falsification",
-            output: between(plan, "## Step 3 — Falsification Gate", "## Step 4 — Gate Outcome"),
-            challenge: [/A: Wrong direction/i, /B: Wrong timing/i, /C: Blind spots/i],
-        },
-        {
-            name: "plan completed-draft review",
-            voicePhase: "plan-draft",
-            output: planWriting,
-            challenge: [
-                /logical gaps/i,
-                /unstated assumptions/i,
-                /overcomplexity/i,
-                /feasibility risks/i,
-                /missing dependencies or\s+sequencing issues/i,
-                /strategic miscalibration/i,
-            ],
-        },
         {
             name: "standalone plan-review",
             voicePhase: "plan-review",

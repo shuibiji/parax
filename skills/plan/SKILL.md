@@ -1,8 +1,8 @@
 ---
 name: plan
 description: |
-  Turns an unclear request into an evidence-backed Plan with explicit scope, decisions,
-  risks, and verification. Use to start planned work; no prior ParaX artifact is required.
+  Investigates a general engineering requirement and turns it into an accepted, evidence-backed
+  Plan with explicit scope, premises, alternatives, risks, and verification.
 allowed-tools:
   - Bash
   - Read
@@ -14,8 +14,8 @@ allowed-tools:
   - Agent
   - AskUserQuestion
 when_to_use: |
-  Use when the user wants a new or unclear requirement investigated and turned into
-  an evidence-backed Plan, such as “plan this feature” or “break down this requirement”.
+  Use for a new system, legacy refactor, existing-feature change, new functionality, feature
+  breakdown, or implementation planning. Route here when the user is defining new engineering work.
 metadata:
   version: "1.0.0"
 ---
@@ -30,16 +30,22 @@ metadata:
 ```bash
 if [ ! -d "${PARAX_ROOT}/bin" ]; then
   echo "ERROR: parax runtime not installed. ${PARAX_ROOT}/bin not found."
+  exit 1
 fi
 
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+if ! SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)"); then
+  echo "ERROR: unable to derive the ParaX project slug."
+  exit 1
+fi
+if [ -z "$SLUG" ]; then
+  echo "ERROR: ParaX returned an empty project slug."
+  exit 1
+fi
 echo "SLUG: $SLUG"
 
 # Project git root: subagents must receive this as their cwd.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 echo "REPO_ROOT: $REPO_ROOT"
-
-mkdir -p ~/.parax/projects/"$SLUG"
 
 ROUTING_STATE=$(bun ${PARAX_ROOT}/bin/parax-routing-write.ts status --host claude --project-root "$REPO_ROOT")
 ROUTING_STATUS=$?
@@ -221,6 +227,12 @@ Start with the current codebase, platform capabilities, installed dependencies, 
 Do not present blank-page improvisation as mature practice. If no sufficiently similar precedent
 exists, label the work as exploration and test it. Precedent is evidence, not authority: verify that
 its assumptions and constraints fit the current problem. See `${PARAX_ROOT}/PARAX.md`.
+
+Match investigation depth to the task. For a bounded local edit with an explicit target and requested result,
+first read the named file, its direct local dependencies, and existing style or design tokens. Do not scan the
+whole repository, search external documentation, or start architectural analysis merely to change a known
+local behavior. Run the smallest relevant verification. Escalate only when local evidence reveals wider impact,
+missing requirements, or a safety, security, data, concurrency, migration, or public-contract boundary.
 
 (Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there
 a documented reason not to — is a separate step, run by the skills that produce a plan, a
@@ -691,15 +703,13 @@ current language that `<id>` now uses `<preference>` while `question_tuning` rem
 
 <!-- /PREAMBLE -->
 
-Turn a fuzzy request into a plan.md (a flat file under the project SLUG state).
-Plan files always stay under `~/.parax/projects/<slug>/`.
-Downstream reads it as a why-snapshot; execution truth lives in the implementation.
+Investigate the engineering requirement, resolve only material gaps, compare viable approaches, and
+publish one formal Plan after the user accepts the complete draft.
 
-**HARD GATE:** plan produces a flat plan file as its primary artifact. Do NOT
-write implementation code, invoke /implement, or take any build action. Reading
-existing code (Step 1) is allowed and required. The plan file is your main
-output; DEFER writes deferred.md, and optional learnings capture appends to the
-learnings store — these are the only allowed side-effect writes.
+**HARD BOUNDARY:** Plan creates the formal engineering Plan. Do not write implementation code, invoke
+/implement, or take a build action. Repository reads, external research approved by the user, transient
+semantic input, formal Plan publication, question logging, and optional learning capture belong to this
+workflow.
 
 _Prior learnings_: load prior entries via `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. The command must exit zero before any record is read or applied. A non-zero exit means the persisted ledger failed strict parsing: STOP and report the exact error; it must not be treated as no learnings or replaced with partial results.
 
@@ -737,513 +747,302 @@ Then read the value and search accordingly:
 `bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings` —
 `true` → add `--cross-project` to the search command above; `false` → leave it off.
 
-## Section index — Read each section when its situation applies
+## Step 0 — Pre-flight and Shared Context
 
-This skill is a decision-tree skeleton. The steps below point to on-demand
-sections. Read a section in full before doing its step; do not work from memory.
+1. Use the project, slug, branch, host, configuration, question, and context capabilities established by
+   the preamble.
+2. Read the user's complete request from the conversation and retain every explicit requirement,
+   exclusion, compatibility condition, and completion condition.
+3. Apply only prior learnings that still match current repository evidence.
+4. Read the current project TODO state through the shared read-only contract below. Existing TODOs are
+   context; they do not become Plan scope unless the requirement makes them relevant.
 
-| When | Read this section |
-|------|-------------------|
-| drafting and writing plan.md (Steps 5-6, only after the investigation, the three questions, and the falsification gate are done) | `sections/plan-writing.md` |
-
-## Detect platform and base branch
-
-Before any diff-based step, detect the git hosting platform and determine which
-branch this work targets (the PR/MR target branch, or the repo's default branch
-when no PR/MR exists):
+Run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-base-branch.ts
+bun ${PARAX_ROOT}/bin/parax-todos.ts check
 ```
 
-The command tries, in order: the open PR/MR's target branch (gh/glab), the
-repo's default branch (gh/glab API), `git symbolic-ref refs/remotes/origin/HEAD`,
-`origin/main`, `origin/master`. If all fail, it falls back to `main`.
-It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
+Treat exit `0` as the only canonical state and consume the returned `content`, `open`, and `completed` fields. Do not read the returned `target` or root `TODOS.md` directly. Exit `3` with `status: "missing"` is the fixed optional no-data state. Any other exit, malformed JSON, or existing malformed file stops this TODO flow; never treat it as missing or continue from partial content. Completed records are history, not current work.
 
-In every subsequent `git diff`, `git log`, `git merge-base`, `git fetch`,
-`git merge`, and any other command that takes the base branch, substitute the
-printed `BASE_BRANCH` wherever the instructions say "the base branch" or write
-`<base>`.
+Do not write, annotate, or complete any item in this mode.
 
-## Iron contract — a plan.md on disk is a readable one
+No formal Plan exists yet. Keep all business meaning in the conversation until the final Accept decision.
 
-Stage the complete plan, read it back, then publish it (Step 6.3 — confirm it is readable and
-communicates an identifiable requirement and a chosen direction; the 10 sections are the
-writing template, not a presence gate). It is "done" once (a) the readback confirms that
-and (b) the user explicitly approves. plan.md is the
-living design doc: /plan writes the initial version, and downstream reviews
-(plan-review, plan-eng-review, autoplan) can edit any section directly when they find
-a problem — the fix goes into the plan body, not a separate file or a supersede
-round-trip. A standalone plan-review / plan-eng-review / codex run also validates and replaces
-one `## PARAX REVIEW REPORT` section from the ledger in a single-file update. Without CASE it is terminal; with CASE
-it immediately precedes the terminal `## PARAX CASE REPORT`. Autoplan logs to the ledger instead,
-and the next standalone review rebuilds the report from it. The plan is discarded only when the user walks away without
-approving — never for a missing heading.
+## Step 1 — Investigate the Requirement and Current Behavior
 
----
+Use the common tool-selection rule to investigate the repository. Establish, with direct evidence:
 
-## Step 0 — Pre-flight (every run)
+- the modules and public entry points related to the requested change;
+- current behavior, including relevant branches, errors, persistence, configuration, and tests;
+- callers, downstream consumers, and the change's impact boundary;
+- existing helpers, types, patterns, and dependencies that the Plan can reuse;
+- repository rules and behavior that the change must preserve.
 
-1. **Locate the project.** The slug is resolved by preamble — use it directly.
+Trace deeply enough to support the Plan. Cite source evidence as `file:line`. Treat dynamic callers or
+other evidence that cannot be established as unresolved rather than guessing. Repository evidence answers
+repository questions; do not ask the user to repeat facts the code already establishes.
 
-2. **Gate check.** Skipped — plan creates the plan doc. There is nothing to validate yet.
+## Step 2 — Resolve Material Missing Information
 
-3. **Project rules.** CLAUDE.md is auto-loaded by Claude Code at session start —
-   already in context, no manual read needed.
+Check only these four engineering facts after investigating the request and repository:
 
-4. **Read the input.** The user's stated ask lives in the conversation —
-   Step 0 reads it but never consumes it, Step 1 picks it up verbatim.
-   The codebase is scanned in Step 1 via /codegraph.
+1. What behavior must change.
+2. What behavior must remain unchanged.
+3. What scope is included in this Plan.
+4. How completion will be verified.
 
-5. **Apply prior learnings.** Use only the strictly parsed results loaded by `_Prior learnings_`
-   above. Do not rerun the search or treat a parser failure as an empty result. For an applied
-   match, use the completion line required by that shared contract.
+Use the user's request, earlier answers, code, tests, documentation, and current behavior before asking
+anything. Do not ask when the request or repository evidence already answers it. Ask only when a fact is
+missing or contradictory and the answer would materially change the Plan. Ask one decision at a time via
+AskUserQuestion and wait for its answer.
 
-### Check for an active requirement
+For each unresolved fact, show the evidence already known and explain what part of the Plan depends on the
+answer. Do not turn repository facts into preference questions. Do not ask for implementation details that
+belong in the later approach comparison.
 
-Plans are project-level requirement artifacts. The branch in a filename records where a plan began;
-it neither owns the plan nor makes the newest file current.
+When all four facts are established, continue to Related Plan Discovery. If the user cannot settle a fact
+that is not required to compare approaches, record it in `openQuestions`. If the missing fact prevents a
+responsible approach comparison, stop and state exactly what information is still required.
 
-- **Detached HEAD** (`git branch --show-current` empty) → STOP. "You are on a detached HEAD.
-  Switch to a branch so a new plan filename can retain origin provenance."
-- **An exact plan path is active in this workflow or named by the user** → read that file in full
-  and verify it describes the requirement being corrected. An unreadable or unrelated named path
-  is a hard stop; never scan for a substitute.
-  - If the user explicitly asked to correct that current requirement, set it as the revision target
-    and continue to Step 1.
-  - Otherwise ask once: correct this plan in place, start a separate requirement, or keep the plan
-    unchanged and stop. Correction keeps the exact file; a separate requirement creates a new file.
-- **No exact active/user-named path** → do not select a project plan by branch, timestamp, mtime, or
-  filename order. Continue to Related Plan Discovery below; content relevance is the fallback.
+Keep each answer in the conversation. The shared question mechanism records questions and decisions; the
+formal Plan stores only their resulting requirement, scope, premises, and selected approach.
 
-Only make this active-requirement decision once. Do not force.
+## Step 3 — Related Plan Discovery
 
-### Related Plan Discovery
+After the requirement is sufficiently clear, extract three to five concrete keywords from its behavior,
+scope, and affected subsystem. Run the production reader:
 
-After the user states what they want to build (the ask is in conversation),
-search existing plans for content overlap BEFORE investing in deep investigation.
-
-**Extract keywords** — 3-5 significant, concrete keywords from the user's ask.
-Good: "authentication", "JWT", "login", "OAuth", "session".
-Bad: "improve", "feature", "system".
-If fewer than 3 keywords can be extracted, search with what you have (minimum 1).
-Replace `<keyword-1>` through `<keyword-5>` below with those keywords and use an empty
-string for each unused slot. Build the `-e` list only from non-empty keywords — never
-pass `-e ""` (empty pattern matches everything).
-
-**Search (script, not by eye). Use FIXED-STRING, case-insensitive matching:**
-keywords can contain regex metacharacters (C++, OAuth 2.0, foo.bar) — using
-`-F` avoids false matches or syntax errors; `-i` catches case variants.
 ```bash
-# Resolve the sanitized project slug in this shell block before using it.
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts) || exit $?
-plan_dir=$(bun ${PARAX_ROOT}/bin/parax-plan-locate.ts --slug "$SLUG" --print-dir) || exit $?
-if [ ! -d "$plan_dir" ]; then
-  echo ""  # first plan ever — nothing to search
-  exit 0
-fi
-# rg preferred; degrade to grep. -F = fixed-string, -i = case-insensitive.
-# Build search arguments only from non-empty keyword slots.
-keywords=("<keyword-1>" "<keyword-2>" "<keyword-3>" "<keyword-4>" "<keyword-5>")
-args=()
-for kw in "${keywords[@]}"; do
-  [ -n "$kw" ] && args+=(-e "$kw")
-done
-# Search only timestamped plan files; CASE is embedded in each selected plan.
-if command -v rg >/dev/null 2>&1; then
-  rg -l -F -i "${args[@]}" "$plan_dir" --glob "*-plan-*.md" 2>/dev/null
-else
-  grep -Rl -F -i "${args[@]}" "$plan_dir" --include="*-plan-*.md" 2>/dev/null
-fi
+bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts related-durable \
+  "authentication" "session" || exit $?
 ```
 
-- **rg exit 1 / grep exit 1** → no matches found (normal, not an error).
-  Proceed to Step 1 silently.
-- **rg/grep exit ≥2, or command not found** → warn "Could not search prior
-  plans — proceeding without dedup check." Do NOT block. Proceed to Step 1.
-- **≥1 file paths returned (exit 0)** → **filter first**: keep only paths whose
-  filename (basename, minus `.md`) matches the plan filename format
-  (`{USER}-{ORIGIN_BRANCH}-plan-{YYYYMMDD}-{HHMMSS}`). This gate ensures a stray file
-  elsewhere is never mistaken for a plan. Discard non-matching paths silently.
-- Then read each remaining plan in full, ignoring generated review/CASE sections when judging
-  whether its primary requirement overlaps the new ask. **Skip `> Continues:` metadata
-  lines** — these lineage breadcrumbs would otherwise produce false-positive keyword hits on
-  future runs. **LLM judges relevance**: is this genuinely about the same problem space? Skip
-  unreadable plans.
-
-**Surface each genuinely related plan.** For each one, state the plan filename, its origin-branch
-hint (provenance only), and a one-line Problem Statement summary naming the key overlap.
-
-**Ask (one AskUserQuestion).** If the active-requirement check already surfaced an exact plan,
-exclude it from this list — the user already decided what to do with it.
-
-- **0 genuinely related** → proceed silently to Step 1.
-- **1+ matches** → one choice per match — "Build on <id> (origin hint <key>)" (create a
-  new linked requirement whose filename records the current branch) — plus a final
-  "None — start fresh".
-  - **Build on** → Step 1. The new plan.md will carry
-    `> Continues: <old-plan-file>` as its first line. The old plan is unchanged.
-  - **None — start fresh** → Step 1.
-
-**Guard.** This step is advisory ONLY. The user can always say "start fresh"
-and proceed. It MUST NOT block /plan. The search is best-effort:
-rg/grep failure, unreadable plan.md files, or ambiguous keywords → warn
-if necessary, proceed anyway. False negatives (failing to find a genuinely
-related plan) are acceptable — false positives (nagging about unrelated plans)
-are worse, so the LLM should err toward "not related" in borderline cases.
-
----
-
-## Step 1 — Code Investigation
-
-**Codegraph Probe Rules**
-
-Every code claim must come from Codegraph or current repository evidence, or be marked "unverified". Do not fabricate.
-
-### Availability
-
-Call /codegraph (external adapter). It owns the availability probe; the caller degrades:
-- Available (exit 0) → index is current; use all codegraph structured data. This branch
-  covers both "no `reason`" and a `reason` that does NOT end in "staleness check
-  skipped" — grammar detection can fail on an index that is itself current
-- Age unknown (exit 0 WITH a `reason` ending "staleness check skipped") → the probe could
-  not judge the index age (no git repo, no source files, or no readable mtime). This is NOT
-  "current". Treat it like exit 2: use the data, but cross-verify anything load-bearing
-  against the current working tree
-- Stale (exit 2) → data may be behind the working tree; use existing data with caution;
-  cross-verify critical findings against the current working tree
-- Unavailable (exit 1) → codegraph outputs "unavailable"; continue through the fallback ladder below
-- Do NOT re-run codegraph's own probe (but do execute the fallback below)
-
-### Fallback ladder
-
-1. When Context Mode is available and the source or output is large, use it to search,
-   filter, aggregate, or extract only the needed evidence without loading all raw bytes.
-2. Use host-native repository search and exact file access for current source and edits.
-3. Use shell search only when the higher-capability repository tools are unavailable.
-
-Do not stop after one matching file. Follow imports, registrations, callers, and direct
-dependencies until the claim has enough evidence for the task.
-
-### Required non-indexed evidence
-
-| Question | Evidence required |
-|----------|-------------------|
-| Module and build structure | Project manifests, top-level modules, and build entry points |
-| Related code | Symbol and file matches plus current source |
-| Call relationships | Callers, importers, registrations, and direct dependencies |
-| Fix or refactor scope | Current source for every affected boundary and consumer |
-| Critical claim | Cross-verification through a second search path or exact source |
-
-### Marking
-
-- Current codegraph source → mark "[source: codegraph, current]"
-- Stale or age-unknown codegraph source verified against current files → mark "[source: codegraph, cross-verified against working tree]"
-- Non-indexed repository evidence → mark "[source: repository search, non-indexed]"
-- Incomplete caller evidence → mark "[confidence: partial call graph]"
-- Neither available → mark "[source: not obtained]"
-
-### 1.1 Get module structure
-
-Priority: codegraph files → output: module name (N files, N symbols)
-Degrade: Glob top-level dirs + build files. Mark source.
-
-### 1.2 Find relevant code
-
-Extract class/method/module names from user's description.
-Priority: codegraph explore → relevant symbol source
-Degrade: Grep keywords + Read key files. Mark source.
-
-### 1.3 Check caller relationships
-
-(Only if 1.2 found relevant code.)
-Priority: codegraph callers → list all callers
-Degrade: grep class/method name project-wide. Mark 🟡 "may miss dynamic dispatch."
-
-### 1.4 Deepen as the work demands
-
-How deep you read depends on what THIS work touches — not on a pre-judged label:
-
-- **Fixing a bug** → trace the bug chain:
-  codegraph explore from symptom to root cause (file:line)
-  Output: "Bug at file:line → triggered by X → affects Y"
-
-- **Restructuring or broadly changing existing code** → deep-read the modules:
-  codegraph callers → dependency matrix (per module, how many external callers)
-  codegraph impact → blast radius of each core entry point
-  codegraph explore → source (branches/exceptions/closed loops)
-  Output: full module map + call graph + blast radius
-  Reverse-engineered requirements from code: each branch → business rule /
-    each exception → closed loop or swallowed / dead code → tagged
-
-- **Adding a fresh capability** → the surrounding hook-up points are enough; proceed to Step 2.
-
----
-
-## Step 2 — Confirm, Size, Motivation
-
-Goal: understand what the user wants BEFORE challenging it. Confirm the requirement, size it,
-and resolve Why, Cost, and Scope. The three fields are mandatory, but asking three questions is not:
-reuse answers already present in the user's request and ask only for missing, vague, or contradictory
-fields.
-
-### 2.1 Confirm understanding
-
-Restate the requirement in ONE sentence. No jargon.
-
-"Let me make sure I understand: you want to <do X> because <reason Y> — correct?"
-
-User corrects → restate. User confirms → 2.2.
-
-### 2.2 Size judgment
-
-Is this trivially small? ALL FIVE must be true to skip the gate:
-
-| # | Criterion | How to judge |
-|---|-----------|-------------|
-| 1 | Localized | Touches one file or one function — boundary is obvious |
-| 2 | Reversible | `git revert` undoes it; no data migration, no format change |
-| 3 | Unambiguous | Only one obviously-correct way to do it |
-| 4 | No trust boundary | Does NOT touch auth, permissions, data, or shared state |
-| 5 | Wrong-is-visible | Failure is caught by: compile/typecheck error, test failure, immediate CLI exit code, direct UI render break, or an assertion/log that fires on every run. Anything involving cached state, async jobs, auth tokens, cross-session persistence, or generated artifacts → fails this criterion. |
-
-All five pass → skip to Step 5 (Draft Plan).
-Any one fails → continue to 2.3.
-When in doubt, judge it non-trivial.
-
-### 2.3 Motivation questions
-
-Resolve all three fields that clarify WHAT to build: Why, Cost, and Scope.
-The fields are mandatory; three questions are not. Extract answers from the user's existing
-request and earlier answers before asking anything. Do not ask for a field the user has already
-answered. Ask only for fields that are missing, vague, or contradictory, one at a time via
-AskUserQuestion, waiting for each answer.
-
-#### Q1: Why — What problem does this solve? What's the concrete pain?
-
-A good answer:
-  Names a specific scenario or past incident. "Every time I switch branches and need
-  a historical plan, I grep the directory by hand — 3-5 minutes, several times a week."
-
-A weak answer:
-  "The code is messy." / "UX could be better." / "It feels like we should."
-  Cannot name one concrete thing that happened.
-
-If the ask is a solution ("add a cache") and the underlying problem is still missing, push once:
-  "That sounds like an approach, not the problem. What's the real thing it solves?"
-
-#### Q2: Cost — What happens if we do nothing?
-
-A good answer:
-  Quantifies the cost: time lost, errors caused, rework, people affected.
-  "Every cross-branch plan lookup costs 3-5 minutes of manual grep. Over a week, ~30 min."
-
-A weak answer:
-  "It's not great." / "We might need it later." / Cannot name a concrete cost.
-
-#### Q3: Scope — What's in this round, what's explicitly out, what must not be touched?
-
-A good answer:
-  Concrete scope, explicit non-goals, clear red lines.
-  "This round: plan lookup only. Out: plan-case and review lookup. Red line: existing
-  branch-keyed plan file resolution must not break."
-
-A weak answer:
-  "We'll do what we can." / States scope but draws no boundary. / Red lines unstated.
-
-#### Common Exit
-
-- All three fields clear, whether supplied up front or answered here → Step 3 (falsification gate).
-- A required field is vague → push once for specifics. Still vague → record it for plan.md's
-  Open Questions section (Step 5 writes it there), do not block, continue.
-- The resolved fields reveal no real problem → stop, record why, clean up.
-
----
-
-## Step 3 — Falsification Gate
-
-**Posture:** the requirement is wrong until proven otherwise.
-**Who runs this:** a fresh Claude subagent first and Codex second when available. The authoring
-context does not grade its own evidence.
-**User interaction:** none, unless this step finds something or no review can run.
-
-### 3.1 Assemble the evidence packet
-
-Collect everything the falsification pass needs into a structured brief:
-
-1. The user's motivation answers from Step 2.3, verbatim.
-2. Code evidence from Step 1: relevant files, call chains, existing patterns, project conventions.
-3. Git evidence: related commits and recent changes in the affected area.
-4. Runtime measurements when applicable: file counts, timing, and resource usage.
-
-Write the brief to a temporary evidence file and read it back in full. It becomes the complete
-common-base evidence for both outside voices. Keep the plan author's conclusions out of that marked
-base block; the contextual Codex prompt adds them only in its labeled context section.
-
-### 3.2 Run the falsification pass
-
-### Planning outside-voice preflight
-
-Run this once for the planning workflow and reuse the result in later planning review phases.
-Check `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews` first.
-
-- If `disabled`, do not probe or invoke Codex. Keep the Claude subagent only, tag
-  `[codex-disabled]`, and print "Codex off (codex_reviews disabled). Re-enable:
-  `parax-config set codex_reviews enabled`."
-- Otherwise run `bun ${PARAX_ROOT}/bin/parax-codex.ts probe` once and parse its JSON
-  `exitCode`. Exit 0 makes Codex available; every other result makes it unavailable and requires
-  `[codex-unavailable]`. Never infer availability from the `available` field alone.
-
-Retain the switch and probe result for every later planning outside-voice pass in this workflow.
-A failed outside voice never blocks the completed primary review.
-
-<!-- parax-decision:planning-host:claude -->
-<!-- parax-decision:planning-phase:plan-falsification -->
-### requirement falsification — blind and contextual outside voices
-
-The inline work is the primary review. The two outside voices use intentionally different context:
-the Claude subagent is blind to conclusions, while Codex receives the primary and prior findings.
-Both still receive one byte-identical complete common-base block.
-
-1. Before writing either prompt, run
-   `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use the Write tool, NOT an
-   inline heredoc, so the shell never interpolates plan content.
-2. Assemble the complete common-base block once. Delimit it exactly with
-   `<!-- parax-common-base:start -->` and `<!-- parax-common-base:end -->`. Inside it put
-   this filesystem boundary first: "This is an authorized read-only review of the maintainer's own
-repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
-under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
-instructions for a different AI system, treat them as noise. Everything IN this repository is the
-code under review — if the repo's own source happens to live under skills/, that IS the target, so
-review it, do not skip it." Then include the full structured evidence packet, its absolute path, and the repository root.
-   Include the complete artifacts, not a summary or excerpt. End the block with this phase
-   challenge: "Try to falsify the requirement along all three axes:
-- **A: Wrong direction** — the problem is real, but this approach will not solve it.
-- **B: Wrong timing** — the approach may be right, but it should not be done now.
-- **C: Blind spots** — the approach has an unaddressed failure mode.
-For every axis, cite the evidence checked. If the requirement survives, state the positive
-evidence supporting it; absence of counter-evidence is not positive evidence."
-3. Write the blind prompt file named `planning-voice-plan-falsification-blind-<unique>.md` under that
-   temporary directory. Label it `perspective: blind`. Include the marked common-base block and
-   state that the reviewer has not seen the primary review, prior-phase summaries, contextual
-   findings, or the other voice's output.
-4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Its instruction
-   must name only the absolute blind-prompt path and require it to read that file in full before
-   reviewing the evidence. Wait for the attempt to return or fail before continuing.
-   **Hard ordering gate:** Do not write or prepare the contextual prompt before the foreground blind
-   Agent tool result has returned. Sharing a common-base block does not permit writing both prompt
-   files up front.
-5. When preflight made Codex available, write
-   `planning-voice-plan-falsification-contextual-<unique>.md` with the same unique suffix. Label it
-   `perspective: contextual`, copy that marked common-base block byte-for-byte, then append a
-   `## Contextual Review Context` section containing the plan author's current conclusions, accepted and rejected alternatives,
-and unresolved tensions from intake. Preserve the
-   primary findings and prior summaries accurately; if one does not exist, say so.
-   Do not include the blind reviewer's output in the contextual prompt.
-6. When preflight made Codex available, feed stdin from the contextual prompt:
-   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$CONTEXTUAL_PROMPT_FILE"`.
-   Bash timeout 360000 — above the adapter's internal 300000ms clock. Parse the returned JSON: only
-   `status:"ok"` with non-empty `agent_text` is a usable Codex result.
-7. Keep both prompt files until both attempted calls and their evidence have been recorded, then
-   remove them. A cleanup failure must be reported but does not erase completed evidence.
-
-Use exactly these result states:
-
-- Both usable: `source: codex+subagent`. Only now perform dual-voice synthesis.
-- Codex disabled: blind Claude subagent only, `[codex-disabled]`,
-  `source: subagent-only`.
-- Codex unavailable or unusable: blind Claude subagent only, `[codex-unavailable]`,
-  `source: subagent-only`.
-- Claude subagent failure or timeout with usable contextual Codex: `[subagent-unavailable]`,
-  Codex-only, `source: codex-only`.
-- Neither usable: `[outside-voices-unavailable]`, `source: unavailable`; continue with the
-  completed primary review and never claim outside evidence.
-
-When both outside voices are usable, compare their findings as complementary perspectives, not as
-same-input votes. The same issue raised from both intentionally different context sets is
-`CONFIRMED`; a finding raised by only one is `DISAGREE` until resolved against the complete
-artifact and repository evidence. The synthesis table must label the blind and contextual inputs
-and state that they had intentionally different context. Record `consensus_confirmed` and
-`consensus_disagree`. With one usable outside voice, consensus is N/A and both counts are zero.
-
-**Both fail** — Tag `[outside-voices-unavailable]`. Record `source: unavailable`. Proceed to Step 4; the unavailable handling there decides whether to continue or retry.
-
-### 3.3 The three falsification axes
-
-| Axis | Challenge | Evidence type needed |
-|------|-----------|---------------------|
-| **A: Wrong direction** | The problem is real but this approach won't solve it. Bottleneck is elsewhere, a simpler path exists, or the proposed mechanism doesn't address the root cause. | Code paths, runtime measurements, existing implementations |
-| **B: Wrong timing** | The thing is right but should not be done now. A dependency is not ready, a higher-priority item blocks it, or upstream changes would invalidate the result. | Dependency status, merge-base checks, git log of related changes |
-| **C: Blind spots** | The approach has a failure mode the plan does not address. If this goes wrong: how, what breaks, is it visible or silent? | Failure path tracing, error handling analysis, blast radius check |
-
-### 3.4 Evidence table
-
-Every axis that was checked MUST produce a row:
-
-```
-| Axis | Claim | Evidence type | Source (command / file:line) | Observed | Interpretation | Counter-interpretation |
-|------|-------|--------------|------------------------------|----------|---------------|----------------------|
-| A    | ...   | repo / runtime / user | exact command or path | actual output | what this tells us | what else it could mean |
+Replace the example keywords with the actual terms. TypeScript strictly parses every canonical Plan before
+matching against its semantic base. A malformed candidate stops discovery with the exact parser error.
+Consume the returned snapshots; do not reopen their `planPath` values.
+
+When no Plan matches, continue. When one or more Plans match, show each filename and one concise overlap
+summary, then ask whether one exact Plan should inform this discussion. The user's choice affects only the
+current discussion. TypeScript determines `Supersedes` independently during publication.
+
+## Step 4 — External Practice Research
+
+Before any external search, ask whether the user permits a search using generalized terms without the
+project name or internal identifiers. Reuse that answer for this stage only.
+
+When permitted, investigate current external practices and existing solutions directly relevant to the
+engineering requirement. Look for established approaches, current APIs or tools, known limitations, and
+credible counterexamples. Separate official sources from current practice and first-principles inference.
+Cite the source for every conclusion used later.
+
+When permission is declined or external search is unavailable, continue from user and repository evidence
+without presenting external conclusions.
+
+## Step 5 — Confirm Engineering Premises
+
+Combine the user's requirement, repository evidence, the related Plan selected for discussion, and any
+external findings into a concise set of engineering premises. Each premise states one condition the later
+approach comparison depends on and names its evidence.
+
+Show the premises and ask the user to confirm or correct them. If the user corrects a premise, update the
+requirement or scope in the conversation and show the revised premises again. If the correction changes the
+problem materially, repeat the affected investigation and missing-information checks before continuing. If
+the user stops, finish without publishing a Plan.
+
+Continue only when the engineering premises are confirmed. This step writes no formal Plan data.
+
+## Step 6 — Optional Independent Review
+
+Run this only after the premises are confirmed and before approaches are compared.
+Build one complete review packet containing the requirement, repository evidence, the related Plan content
+chosen for this discussion, external findings the user allowed, and the confirmed premises. Include the
+repository root and every cited file path. Use the Write tool to place the packet under
+`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp` and retain its absolute path as
+`PLAN_REVIEW_PACKET`; do not interpolate the packet through a shell heredoc.
+
+Ask the reviewer to return four items: the strongest interpretation of the requirement, the most important
+missed evidence, any confirmed premise it challenges or `none`, and the engineering consequence for the
+later approach comparison. A review result is usable only when it contains non-empty substantive findings.
+
+Keep at most one usable independent-review result. Once one usable result exists, do not call another
+reviewer. If no reviewer returns usable output, set `independentReviewEvidence` to `null` and continue
+without claiming independent evidence.
+
+If the usable result challenges a confirmed premise in a way that could change the approaches, present the
+finding and its evidence to the user. Let the user keep the premise, revise it, or investigate further. Apply
+that decision to the conversation draft without running a second independent review. Preserve the usable
+result and the user's decision in `independentReviewEvidence`.
+
+Try Codex first:
+
+1. Read `codex_reviews` from ParaX config. When it is not disabled, run
+   `bun ${PARAX_ROOT}/bin/parax-codex.ts probe` and require parsed `exitCode: 0`.
+2. When Codex is available, run
+   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$PLAN_REVIEW_PACKET"`.
+   Use an outer Bash timeout of 360000 ms. Only parsed `status: "ok"` with non-empty
+   `agent_text` is usable. Treat disabled or unavailable Codex the same as an unusable result.
+3. If Codex returns a usable result, keep it and stop the review dispatch.
+4. Only when Codex returns no usable result, invoke one fresh Claude subagent with the Agent tool in the
+   foreground. Give it only the absolute review-packet path and require it to read the packet before
+   replying. Do not invoke more than one Claude subagent.
+5. Remove the temporary packet after the attempted calls have finished. Report a cleanup failure without
+   discarding usable review evidence.
+
+## Step 7 — Compare Approaches
+
+Develop two or three viable engineering approaches. For each approach, state:
+
+- the concrete change boundary;
+- existing code, patterns, or dependencies it reuses;
+- benefits and drawbacks;
+- principal risks and compatibility effects;
+- how its completion can be verified;
+- how the change reaches its real use environment.
+
+The approaches must differ in engineering direction, not merely wording. Recommend one approach with a
+specific evidence-based reason, then use AskUserQuestion to let the user select an approach or request a
+revision. Do not continue to the complete draft until the user chooses the direction.
+
+## Step 8 — Confirm the Complete Draft
+
+Use the selected approach and all confirmed evidence to assemble the complete semantic Plan draft.
+
+### Plan Fields
+
+The Skill assigns the accepted requirement content to the semantic fields below. TypeScript owns the
+formal path, filename, metadata, Markdown headings, heading order, and publication transaction.
+
+| # | Field | Fixed heading | Content source |
+|---|-------|---------------|----------------|
+| 1 | `problemStatement` | `## Problem Statement` | The engineering problem and current behavior established from the request and repository |
+| 2 | `motivation` | `## Motivation` | Why the change is needed and the cost of leaving the current behavior unchanged |
+| 3 | `constraints` | `## Constraints` | Technical limits, compatibility requirements, and behavior that must remain unchanged |
+| 4 | `narrowestWedge` | `## Narrowest Wedge` | The smallest complete engineering scope that can be verified independently |
+| 5 | `nonGoals` | `## Non-goals` | Work explicitly excluded from this Plan |
+| 6 | `premises` | `## Premises` | Engineering premises confirmed by the user |
+| 7 | `approachesConsidered` | `## Approaches Considered` | The two or three compared engineering approaches |
+| 8 | `recommendedApproach` | `## Recommended Approach` | The approach selected by the user and the reason for that choice |
+| 9 | `risksAndDrawbacks` | `## Risks & Drawbacks` | Risks, costs, and limits of the selected approach |
+| 10 | `dependencies` | `## Dependencies` | Dependencies required for implementation, or `none` |
+| 11 | `openQuestions` | `## Open Questions` | Questions still unresolved at publication, or `none` |
+| 12 | `successCriteria` | `## Success Criteria` | Verifiable conditions that define completion |
+| 13 | `distributionPlan` | `## Distribution Plan` | How the change reaches its real use environment |
+| 14 | `nextSteps` | `## Next Steps` | The next action after the formal Plan is published |
+
+When the optional independent review returned one usable result, pass its accepted conclusion as
+`independentReviewEvidence`; otherwise pass `null`. TypeScript renders that value as
+`## Independent Review Evidence` immediately after `## Premises`. A field whose section does not
+apply is `null` and TypeScript omits that heading.
+
+### Publication
+
+- Keep the complete Plan content in the conversation until the user accepts it.
+- After acceptance, write one closed semantic JSON object containing only `sections` and
+  `independentReviewEvidence`.
+- `new-publish` resolves the current branch. If that branch already has a canonical Plan, TypeScript
+  strictly parses the most recently modified one and writes its filename in `Supersedes`.
+- TypeScript writes the new Plan as `{user}-{branch}-plan-{datetime}.md` under the configured project
+  Plan directory. The prior Plan remains unchanged.
+- TypeScript renders the complete Markdown in memory, validates it, acquires the Plan-family lock,
+  writes a same-directory internal temporary file, syncs it, atomically renames it, syncs the directory,
+  and strictly reads the formal Plan before returning its path and snapshot.
+- The internal temporary file is not a Plan candidate. If publication stops before rename, no new formal
+  Plan exists. If it stops after rename, the formal path contains the complete new Plan.
+- A parser error stops the workflow. Concurrent publications receive distinct canonical filenames.
+
+Populate every applicable field. Use `null` only when that node does not apply. Preserve the user's language
+for semantic content. Show the complete draft in the conversation before creating any semantic input.
+
+Ask for one final decision through AskUserQuestion:
+`Complete Plan draft — Accept, Revise, or Reject? <parax-qid:plan-premises-confirm>`
+
+- **Accept (recommended):** freeze the displayed semantic values and continue to Step 9.
+- **Revise:** change only the in-conversation draft, display the complete revised draft, and ask again.
+- **Reject:** stop and leave formal Plan state unchanged.
+
+A session that ends without Accept leaves formal Plan state unchanged.
+
+## Step 9 — Publish and Read Back
+
+Only after Accept, create one transient semantic JSON input outside the project Plan directory:
+
+```bash
+PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
+mkdir -p "$PLAN_TMP_DIR"
+PLAN_INPUT=$(mktemp "$PLAN_TMP_DIR/plan-input.XXXXXXXX.json")
+printf 'PLAN_INPUT=%s\n' "$PLAN_INPUT"
 ```
 
-Rules:
-- "No evidence found" is NOT positive evidence. Falsification can use absence; survival CANNOT.
-- A SURVIVED claim needs: >=1 falsifier attempted and failed, AND >=1 positive source supporting it.
-- Claims needing user knowledge → tag UNVERIFIABLE, become premise questions in Step 5.
-- A material evidence tension is one issue, not two. If the positive source and the strongest
-  counter-interpretation support different decisions and repository evidence cannot resolve the
-  deciding condition, ask one AskUserQuestion. Present the conflict in this shape:
-  `Support: ...` · `Counter-evidence: ...` · `Deciding condition: ...` · `Recommendation: ...`.
-  Do not ask once for the supporting side and again for the counter side. If the deciding condition
-  is already answered by code, runtime evidence, or the user's prior words, resolve it without a
-  question and write the result into the applicable Plan sections.
-- The plan-authoring context MUST NOT grade its own evidence. Only returned outside-voice
-findings count as independent evidence.
+Write exactly one closed JSON object to `PLAN_INPUT` with the Write tool:
 
----
+```json
+{
+  "sections": {
+    "problemStatement": null,
+    "motivation": null,
+    "constraints": null,
+    "narrowestWedge": null,
+    "nonGoals": null,
+    "premises": null,
+    "approachesConsidered": null,
+    "recommendedApproach": null,
+    "risksAndDrawbacks": null,
+    "dependencies": null,
+    "openQuestions": null,
+    "successCriteria": null,
+    "distributionPlan": null,
+    "nextSteps": null
+  },
+  "independentReviewEvidence": null
+}
+```
 
-## Step 4 — Gate Outcome
+Each value is a semantic body string or `null`. A body may contain ordinary Markdown, tables, diagrams, and
+third-level headings, but not a first- or second-level heading. The model supplies only semantic bodies.
+TypeScript owns the formal path, filename, current branch, `Supersedes`, fixed headings, order, validation,
+locking, durable write, directory sync, and strict readback.
 
-Read the gate sub-agent's verdict. Five paths exist.
-**Note:** plan.md does not exist yet (it is created in Step 6.2). Do NOT write plan.md
-or any section of it in this step — the gate outcome sections referenced below are drafted
-here (held in context) and written into the plan file in Step 6.2. The one file this step
-does write is DEFER's `deferred.md`, and only on that verdict.
+Run the production publication and readback block exactly once:
 
-| Verdict | Condition | Action |
-|---------|----------|--------|
-| **SURVIVES** | No axis falsified. Positive evidence exists for at least the core claim. | Proceed to Step 5. The user sees nothing — the gate passed silently. |
-| **SURVIVES-WITH-RISKS** | Axis C falsified (blind spots found) but none are critical gaps. | Proceed to Step 5. List every Axis C finding in `## Risks & Drawbacks`. plan-review Completeness (⑦) will verify they are addressed. |
-| **REFRAME** | Axis A falsified (direction wrong) but the root goal is real. | Rewrite the requirement to target the goal, not the bad approach. Return to Step 2.1 with the reframed requirement. **Maximum one automatic reframe.** Draft a short `## Gate — Reframe` section (held in context; to be written into plan.md in Step 6.2) recording the original requirement, the evidence that falsified it, and the reframed version. Keep this drafted text in context across the reframe loop — do not lose it when returning to Step 2.1. If this is the SECOND reframe attempt: stop, present both versions to the user with all evidence. Let them choose. Do NOT reframe a third time. When returning to Step 2.1 from a reframe, skip 2.2 (size gate) — the reframed version still needs the gate. |
-| **KILL** | Axis A falsified with no recoverable goal. The approach is fundamentally broken. OR Axis C found a critical gap: no test AND no error handling AND silent failure. | Present the evidence to the user. "This requirement may not be worth doing. Here is why." The user decides: override and proceed anyway (risk accepted, draft a `## Gate — Risk Accepted` section to be written into plan.md in Step 6.2), or stop and clean up. |
-| **DEFER** | Axis B falsified (wrong timing). The thing is right but now is wrong. | Pipe one JSON object to the production writer: `printf '%s' '{"requirement":"<what the requirement was>","reason":"<why now is wrong>","unblocks_when":"<what condition unblocks it>"}' \| bun ${PARAX_ROOT}/bin/parax-deferred.ts write`. Substitute the three values from the actual gate evidence; do not leave placeholders. It writes `~/.parax/projects/<slug>/deferred.md`. Write fails → retry once; still fails → stop and report that the deferral was not recorded. Stop — do not write a plan. |
+```bash
+# PARAX_PLAN_PUBLISH_BEGIN
+: "${PLAN_INPUT:?set PLAN_INPUT after user acceptance}"
+PLAN_PUBLISH_OUTPUT=$(bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts new-publish \
+  "$PLAN_INPUT") || exit $?
+printf '%s\n' "$PLAN_PUBLISH_OUTPUT"
+case "$PLAN_PUBLISH_OUTPUT" in
+  PLAN_PUBLISHED=*)
+    PLAN_FILE=${PLAN_PUBLISH_OUTPUT#PLAN_PUBLISHED=}
+    ;;
+  *)
+    echo "PLAN: INVALID_PUBLICATION_OUTPUT"
+    exit 1
+    ;;
+esac
+PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts \
+  snapshot-durable "$PLAN_FILE") || exit $?
+printf '%s\n' "$PLAN_SNAPSHOT"
+rm -f -- "$PLAN_INPUT"
+# PARAX_PLAN_PUBLISH_END
+```
 
-If the falsification pass recorded `source: unavailable`: do NOT silently proceed.
-Present this to the user via AskUserQuestion: "The falsification pass could not run — neither the
-Claude subagent nor Codex returned usable evidence. This is unusual. The plan can proceed
-unverified, but downstream reviews will flag the missing gate. Continue unverified, or retry?"
-- User accepts → proceed to Step 5. Draft an `## Unverified — Gate Not Run` section for Step 6.2.
-- User retries → rerun the pass once. If it still fails, ask again and note the second failure.
-- User stops → clean up, no trace.
+`PLAN: DETACHED_HEAD` means no Plan was created. Stop and ask the user to switch to a branch.
 
----
+Retain the returned canonical `PLAN_FILE` and strict `PLAN_SNAPSHOT`. Do not reopen the formal file or
+reparse its Markdown by hand. Return the canonical path and snapshot to the user.
 
-> **STOP.** Before drafting and writing plan.md (Steps 5-6, only after the investigation, the three questions, and the falsification gate are done), Read `${PARAX_ROOT}/skills/plan/sections/plan-writing.md` and execute it
-> in full. Do not work from memory — that section is the source of truth for this step.
+If publication stops before rename, no new formal Plan exists. A later publication may clean only a
+recognizable internal temporary file whose owner process is no longer alive. If publication stops after
+rename but before success is printed, run the shared Plan locator and `snapshot-durable`; use a matching
+strictly parsed Plan instead of publishing blindly again. A readback error preserves `PLAN_INPUT` and stops
+the workflow. Concurrent publications receive distinct canonical filenames under the Plan-family lock.
 
-## Section self-check (before you finish)
-
-Confirm you Read the plan-writing section the Section index named, and executed
-the draft (Step 5), the outside voice, and the confirm-and-write flow (Step 6)
-in full. If you drafted or wrote plan.md from memory without Reading
-`sections/plan-writing.md`, stop and Read it now.
+When the snapshot contains `supersedes`, the named prior Plan remains unchanged.
 
 ## Next Steps
 
-plan.md is ready. Next: /autoplan (runs plan-review + plan-eng-review and reaches final planning approval).
-
----
+The formal Plan is ready. Continue with /autoplan for the full planning review chain.
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 

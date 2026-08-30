@@ -2,7 +2,17 @@
  * @fileoverview 验证计划产物 CLI 的替换、读取和完整性检查
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {
+    chmodSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
@@ -116,9 +126,9 @@ function captureRestore(plan: string): string {
  * 创建完整计划修订的生产暂存文件
  * @param plan 当前计划路径
  * @param content 修订正文
- * @returns 修订正文和基线记录路径
+ * @returns 修订正文路径
  */
-function stageRevision(plan: string, content: string): {body: string; base: string} {
+function stageRevision(plan: string, content: string): {body: string} {
     const prepared = run("revision-prepare", plan);
     expect(prepared.status, prepared.stderr).toBe(0);
     const values = Object.fromEntries(prepared.stdout.trim().split("\n").map((line) => {
@@ -126,9 +136,8 @@ function stageRevision(plan: string, content: string): {body: string; base: stri
         return [line.slice(0, index), line.slice(index + 1)];
     }));
     const body = values["PLAN_TEMP"]!;
-    const base = values["PLAN_BASE"]!;
     writeFileSync(body, content);
-    return {body, base};
+    return {body};
 }
 
 /**
@@ -275,7 +284,6 @@ describe("plan artifact CLI", () => {
         const snapshot = JSON.parse(snapshotResult.stdout);
         expect(Object.keys(snapshot)).toEqual([
             "planPath",
-            "sha256",
             "body",
             "planBase",
             "failureModes",
@@ -287,12 +295,10 @@ describe("plan artifact CLI", () => {
             "approvedDesignDirection",
         ]);
         expect(snapshot.planPath).toBe(plan);
-        expect(snapshot.sha256).toMatch(/^[a-f0-9]{64}$/);
         expect(snapshot.body).toBe(content);
         expect(snapshot.planBase).toEqual({
-            continues: null,
+            supersedes: null,
             restorePoint: null,
-            gate: null,
             sections: {
                 problemStatement: "Build it.",
                 motivation: null,
@@ -300,10 +306,14 @@ describe("plan artifact CLI", () => {
                 narrowestWedge: null,
                 nonGoals: null,
                 premises: null,
+                approachesConsidered: null,
                 recommendedApproach: null,
                 risksAndDrawbacks: null,
                 dependencies: null,
                 openQuestions: null,
+                successCriteria: null,
+                distributionPlan: null,
+                nextSteps: null,
             },
             independentReviewEvidence: null,
         });
@@ -318,24 +328,6 @@ describe("plan artifact CLI", () => {
         expect(snapshot.proposedDesign).toBeNull();
         expect(snapshot.approvedDesignDirection).toBeNull();
         expect(snapshotResult.stdout.endsWith("\n")).toBe(true);
-    });
-
-    test("binds revision preparation to the selected Plan write baseline", () => {
-        const {home, dir, plan} = fixture();
-        const snapshot = JSON.parse(run("snapshot-durable", plan).stdout);
-
-        const report = join(dir, "review.md");
-        writeFileSync(report, "NO UNRESOLVED DECISIONS\n");
-        expect(run("report-replace", plan, report).status).toBe(0);
-
-        const tempDir = join(home, ".parax", "tmp");
-        const before = existsSync(tempDir) ? readdirSync(tempDir) : [];
-        const stalePrepare = run("revision-prepare", plan, snapshot.sha256);
-        expect(stalePrepare.status).toBe(2);
-        expect(stalePrepare.stderr).toContain(
-            "STALE_PLAN_SELECTION: selected Plan changed before staging",
-        );
-        expect(existsSync(tempDir) ? readdirSync(tempDir) : []).toEqual(before);
     });
 
     test("rejects malformed embedded CASE data from a durable snapshot", () => {
@@ -420,53 +412,56 @@ describe("plan artifact CLI", () => {
         ].join("\n");
         const staged = stageRevision(plan, text);
 
-        expect(run("plan-replace", plan, staged.body, staged.base)).toEqual({
+        expect(run("plan-replace", plan, staged.body)).toEqual({
             status: 0,
             stdout: "PLAN_REPLACED\n",
             stderr: "",
         });
         expect(readFileSync(plan, "utf8")).toBe(text);
         expect(existsSync(staged.body)).toBe(false);
-        expect(existsSync(staged.base)).toBe(false);
         expect(statSync(plan).ino).not.toBe(before);
         expect(readdirSync(dir).some((name) => name.includes(".tmp") || name.endsWith(".lock")))
             .toBe(false);
     });
 
-    test("accepts an idempotent revision rerun and removes successful staging files", () => {
+    test("preserves the durable mode and creates private revision staging files", () => {
         const {plan} = fixture();
-        const current = readFileSync(plan, "utf8");
-        const staged = stageRevision(plan, current);
+        chmodSync(plan, 0o640);
+        const revised = "# Plan\n\n## Problem Statement\nPreserve the file mode.\n";
+        const staged = stageRevision(plan, revised);
 
-        expect(run("plan-replace", plan, staged.body, staged.base)).toEqual({
-            status: 0,
-            stdout: "PLAN_REPLACED\n",
-            stderr: "",
-        });
-        expect(readFileSync(plan, "utf8")).toBe(current);
-        expect(existsSync(staged.body)).toBe(false);
-        expect(existsSync(staged.base)).toBe(false);
+        expect(statSync(staged.body).mode & 0o777).toBe(0o600);
+        expect(run("plan-replace", plan, staged.body).status).toBe(0);
+        expect(statSync(plan).mode & 0o777).toBe(0o640);
+        expect(readFileSync(plan, "utf8")).toBe(revised);
     });
 
-    test("rejects a stale complete revision after a newer section write", () => {
-        const {dir, plan} = fixture();
-        const report = join(dir, "review.md");
-        const revision = "# Plan\n\n## Problem Statement\nBuild the revised requirement.\n";
-        const staged = stageRevision(plan, revision);
-        writeFileSync(report, "NO UNRESOLVED DECISIONS\n");
-        expect(run("report-replace", plan, report).status).toBe(0);
+    test("cleans only abandoned managed atomic temporary files", () => {
+        const {home, plan} = fixture();
+        const atomicId = "123e4567-e89b-42d3-a456-426614174000";
+        const durableTemp = `${plan}.99999999.${atomicId}.tmp`;
+        const unrelatedDurableTemp = `${plan}.manual.tmp`;
+        writeFileSync(durableTemp, "abandoned\n");
+        writeFileSync(unrelatedDurableTemp, "preserve\n");
 
-        const result = run("plan-replace", plan, staged.body, staged.base);
-        expect(result.status).toBe(2);
-        expect(result.stderr).toContain(
-            "STALE_PLAN_REVISION: selected Plan changed after staging",
-        );
-        const persisted = readFileSync(plan, "utf8");
-        expect(persisted).toContain("Build it.");
-        expect(persisted).toContain("NO UNRESOLVED DECISIONS");
-        expect(persisted).not.toContain("Build the revised requirement.");
-        expect(readFileSync(staged.body, "utf8")).toBe(revision);
-        expect(readFileSync(staged.base, "utf8")).toContain('"sha256"');
+        expect(run("snapshot-durable", plan).status).toBe(0);
+        expect(existsSync(durableTemp)).toBe(false);
+        expect(readFileSync(unrelatedDurableTemp, "utf8")).toBe("preserve\n");
+
+        const tempDir = join(home, ".parax", "tmp");
+        mkdirSync(tempDir, {recursive: true});
+        const stagedPrefix = `plan-revision-1-${atomicId}.md`;
+        const abandonedBody = join(tempDir, `${stagedPrefix}.99999999.${atomicId}.tmp`);
+        const activeWriter = join(tempDir, `${stagedPrefix}.${process.pid}.${atomicId}.tmp`);
+        const unrelatedStagedTemp = join(tempDir, `${stagedPrefix}.manual.tmp`);
+        for (const path of [abandonedBody, activeWriter, unrelatedStagedTemp]) {
+            writeFileSync(path, "temporary\n");
+        }
+
+        expect(run("revision-prepare", plan).status).toBe(0);
+        expect(existsSync(abandonedBody)).toBe(false);
+        expect(readFileSync(activeWriter, "utf8")).toBe("temporary\n");
+        expect(readFileSync(unrelatedStagedTemp, "utf8")).toBe("temporary\n");
     });
 
     test("serializes staged writers with final publication without losing successful edits", async () => {
@@ -498,7 +493,6 @@ describe("plan artifact CLI", () => {
             "plan-replace",
             fx.plan,
             staged.body,
-            staged.base,
         ], options);
         const [writerResult, publisherResult] = await Promise.all([
             Promise.all([
@@ -589,12 +583,11 @@ describe("plan artifact CLI", () => {
         const staged = stageRevision(plan, invalid);
 
         expect(locate(plan)).toBe(`PLAN: ${plan}`);
-        const rejected = run("plan-replace", plan, staged.body, staged.base);
+        const rejected = run("plan-replace", plan, staged.body);
         expect(rejected.status).toBe(2);
         expect(rejected.stderr).toContain("INVALID_PLAN_ARTIFACT");
         expect(readFileSync(plan, "utf8")).toBe(before);
         expect(readFileSync(staged.body, "utf8")).toBe(invalid);
-        expect(existsSync(staged.base)).toBe(true);
         expect(locate(plan)).toBe(`PLAN: ${plan}`);
 
         const corrected = [
@@ -612,14 +605,13 @@ describe("plan artifact CLI", () => {
             "",
         ].join("\n");
         writeFileSync(staged.body, corrected);
-        expect(run("plan-replace", plan, staged.body, staged.base)).toEqual({
+        expect(run("plan-replace", plan, staged.body)).toEqual({
             status: 0,
             stdout: "PLAN_REPLACED\n",
             stderr: "",
         });
         expect(readFileSync(plan, "utf8")).toBe(corrected);
         expect(existsSync(staged.body)).toBe(false);
-        expect(existsSync(staged.base)).toBe(false);
         expect(locate(plan)).toBe(`PLAN: ${plan}`);
     });
 
@@ -660,7 +652,7 @@ describe("plan artifact CLI", () => {
         });
         expect(readFileSync(plan, "utf8")).toBe(current);
         expect(readFileSync(staged.body, "utf8")).toContain("# Design System — Staged Fixture");
-        expect(run("plan-replace", plan, staged.body, staged.base).status).toBe(0);
+        expect(run("plan-replace", plan, staged.body).status).toBe(0);
         expect(readFileSync(plan, "utf8")).toContain("# Design System — Staged Fixture");
     });
 
@@ -670,9 +662,8 @@ describe("plan artifact CLI", () => {
         const input = join(root, "plan-base.json");
         const restore = captureRestore(plan);
         writeFileSync(input, `${JSON.stringify({
-            continues: null,
-            restorePoint: null,
-            gate: {type: "riskAccepted", body: "The user accepted the bounded risk."},
+            supersedes: null,
+            restorePoint: restore,
             sections: {
                 problemStatement: "Build the reliable behavior.",
                 motivation: "Users need deterministic results.",
@@ -680,28 +671,31 @@ describe("plan artifact CLI", () => {
                 narrowestWedge: "Publish one complete revision.",
                 nonGoals: null,
                 premises: "The repository is writable.",
+                approachesConsidered: "Compare the typed and ad hoc writers.",
                 recommendedApproach: "Use the typed Plan writer.",
                 risksAndDrawbacks: "Malformed drafts are rejected.",
                 dependencies: "None.",
                 openQuestions: null,
+                successCriteria: "The semantic input round-trips exactly.",
+                distributionPlan: "Ship the generated Skills.",
+                nextSteps: "Run the planning review chain.",
             },
             independentReviewEvidence: "The outside voice challenged the failure path.",
         })}\n`);
 
-        expect(run("plan-base-replace-staged", staged.body, input)).toEqual({
-            status: 0,
-            stdout: "PLAN_BASE_REPLACED\n",
-            stderr: "",
-        });
         expect(run("restore-point-replace-staged", staged.body, restore)).toEqual({
             status: 0,
             stdout: "PLAN_RESTORE_POINT_REPLACED\n",
             stderr: "",
         });
+        expect(run("plan-base-replace-staged", staged.body, input)).toEqual({
+            status: 0,
+            stdout: "PLAN_BASE_REPLACED\n",
+            stderr: "",
+        });
         expect(JSON.parse(run("plan-base-read", staged.body).stdout)).toEqual({
-            continues: null,
+            supersedes: null,
             restorePoint: restore,
-            gate: {type: "riskAccepted", body: "The user accepted the bounded risk."},
             sections: {
                 problemStatement: "Build the reliable behavior.",
                 motivation: "Users need deterministic results.",
@@ -709,10 +703,14 @@ describe("plan artifact CLI", () => {
                 narrowestWedge: "Publish one complete revision.",
                 nonGoals: null,
                 premises: "The repository is writable.",
+                approachesConsidered: "Compare the typed and ad hoc writers.",
                 recommendedApproach: "Use the typed Plan writer.",
                 risksAndDrawbacks: "Malformed drafts are rejected.",
                 dependencies: "None.",
                 openQuestions: null,
+                successCriteria: "The semantic input round-trips exactly.",
+                distributionPlan: "Ship the generated Skills.",
+                nextSteps: "Run the planning review chain.",
             },
             independentReviewEvidence: "The outside voice challenged the failure path.",
         });
@@ -720,7 +718,7 @@ describe("plan artifact CLI", () => {
         expect(readFileSync(plan, "utf8")).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
         const rendered = readFileSync(staged.body, "utf8");
         expect(rendered).toContain(
-            `# Plan\n\n<!-- /autoplan restore point: ${restore} -->\n\n## Gate — Risk Accepted`,
+            `# Plan\n\n<!-- /autoplan restore point: ${restore} -->\n\n## Problem Statement`,
         );
         expect(rendered).toContain(
             "## Problem Statement\n\nBuild the reliable behavior.",
@@ -729,7 +727,7 @@ describe("plan artifact CLI", () => {
             "## Independent Review Evidence\n\nThe outside voice challenged the failure path.",
         );
         expect(run("check", staged.body).status).toBe(0);
-        expect(run("plan-replace", plan, staged.body, staged.base).status).toBe(0);
+        expect(run("plan-replace", plan, staged.body).status).toBe(0);
         expect(readFileSync(plan, "utf8")).toBe(rendered);
     });
 
@@ -781,7 +779,7 @@ describe("plan artifact CLI", () => {
         const staleBefore = readFileSync(staleStage.body, "utf8");
         const stale = run("restore-point-replace-staged", staleStage.body, staleRestore);
         expect(stale.status).toBe(2);
-        expect(stale.stderr).toContain("PLAN: RESTORE_POINT_BASELINE_MISMATCH");
+        expect(stale.stderr).toContain("PLAN: RESTORE_POINT_MISMATCH");
         expect(readFileSync(staleStage.body, "utf8")).toBe(staleBefore);
     });
 
@@ -854,7 +852,7 @@ describe("plan artifact CLI", () => {
         expect(JSON.parse(run("decision-audit-read", staged.body).stdout)).toHaveLength(1);
         expect(run("check", staged.body).status).toBe(0);
 
-        expect(run("plan-replace", plan, staged.body, staged.base).status).toBe(0);
+        expect(run("plan-replace", plan, staged.body).status).toBe(0);
         expect(readFileSync(plan, "utf8")).toBe(rendered);
     });
 
@@ -866,14 +864,13 @@ describe("plan artifact CLI", () => {
             {
                 command: "plan-base-replace-staged",
                 value: {},
-                error: "expected only continues, restorePoint, gate, sections, independentReviewEvidence",
+                error: "expected only supersedes, restorePoint, sections, independentReviewEvidence",
             },
             {
                 command: "plan-base-replace-staged",
                 value: {
-                    continues: null,
+                    supersedes: null,
                     restorePoint: null,
-                    gate: null,
                     sections: {
                         problemStatement: "Body.\n\n## Injected\nInvalid.",
                         motivation: null,
@@ -881,10 +878,14 @@ describe("plan artifact CLI", () => {
                         narrowestWedge: null,
                         nonGoals: null,
                         premises: null,
+                        approachesConsidered: null,
                         recommendedApproach: null,
                         risksAndDrawbacks: null,
                         dependencies: null,
                         openQuestions: null,
+                        successCriteria: null,
+                        distributionPlan: null,
+                        nextSteps: null,
                     },
                     independentReviewEvidence: null,
                 },
@@ -1091,9 +1092,8 @@ describe("plan artifact CLI", () => {
         const baseInput = join(fx.root, "plan-base.json");
         const failureInput = join(fx.root, "failure-modes.json");
         writeFileSync(baseInput, `${JSON.stringify({
-            continues: null,
+            supersedes: null,
             restorePoint: null,
-            gate: null,
             sections: {
                 problemStatement: "Build the concurrent behavior.",
                 motivation: null,
@@ -1101,10 +1101,14 @@ describe("plan artifact CLI", () => {
                 narrowestWedge: null,
                 nonGoals: null,
                 premises: null,
+                approachesConsidered: null,
                 recommendedApproach: "Serialize every staged writer.",
                 risksAndDrawbacks: null,
                 dependencies: null,
                 openQuestions: null,
+                successCriteria: null,
+                distributionPlan: null,
+                nextSteps: null,
             },
             independentReviewEvidence: null,
         })}\n`);
@@ -1151,6 +1155,110 @@ describe("plan artifact CLI", () => {
         expect(readFileSync(fx.plan, "utf8")).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
     });
 
+    test("aggregates retained Autoplan task inputs in fixed phase order", () => {
+        const {root, plan} = fixture();
+        const staged = stageRevision(plan, readFileSync(plan, "utf8"));
+        const planReview = join(root, "plan-review-tasks.json");
+        const designReview = join(root, "design-review-tasks.json");
+        const engineeringReview = join(root, "plan-eng-review-tasks.json");
+        const task = (
+            surfacedBy: string,
+            priority: "P1" | "P2",
+            component: string,
+            title: string,
+            files: string[],
+        ) => ({
+            tasks: [{
+                checked: false,
+                priority,
+                component,
+                title,
+                surfacedBy,
+                files,
+                verify: "bun test",
+            }],
+            placeholder: null,
+        });
+        writeFileSync(
+            planReview,
+            `${JSON.stringify(task(
+                "plan-review — Shared finding",
+                "P2",
+                "shared",
+                "Implement shared behavior",
+                ["src/shared.ts"],
+            ))}\n`,
+        );
+        writeFileSync(
+            designReview,
+            `${JSON.stringify(task(
+                "design-review — Design finding",
+                "P1",
+                "shared",
+                "Implement shared behavior",
+                ["src/shared.ts"],
+            ))}\n`,
+        );
+        writeFileSync(
+            engineeringReview,
+            `${JSON.stringify(task(
+                "plan-eng-review — Engineering finding",
+                "P2",
+                "storage",
+                "Handle failed writes",
+                ["src/storage.ts"],
+            ))}\n`,
+        );
+
+        expect(run(
+            "implementation-tasks-aggregate-autoplan-staged",
+            staged.body,
+            planReview,
+            designReview,
+            engineeringReview,
+        )).toEqual({
+            status: 0,
+            stdout: "AUTOPLAN_IMPLEMENTATION_TASKS_AGGREGATED\n",
+            stderr: "",
+        });
+        const parsed = JSON.parse(run("implementation-tasks-read", staged.body).stdout);
+        expect(parsed.tasks).toHaveLength(2);
+        expect(parsed.tasks[0]).toMatchObject({
+            id: "T1",
+            priority: "P1",
+            surfacedBy: "design-review — Design finding",
+        });
+        expect(parsed.tasks[1]).toMatchObject({
+            id: "T2",
+            component: "storage",
+            surfacedBy: "plan-eng-review — Engineering finding",
+        });
+
+        const before = readFileSync(staged.body, "utf8");
+        writeFileSync(
+            engineeringReview,
+            `${JSON.stringify(task(
+                "plan-review — Wrong phase",
+                "P2",
+                "storage",
+                "Wrong lineage",
+                ["src/storage.ts"],
+            ))}\n`,
+        );
+        const rejected = run(
+            "implementation-tasks-aggregate-autoplan-staged",
+            staged.body,
+            planReview,
+            "none",
+            engineeringReview,
+        );
+        expect(rejected.status).toBe(2);
+        expect(rejected.stderr).toContain(
+            "PLAN: AUTOPLAN_TASK_PHASE_MISMATCH: plan-eng-review",
+        );
+        expect(readFileSync(staged.body, "utf8")).toBe(before);
+    });
+
     test("stages CASE and review report updates before one durable publication", () => {
         const {dir, plan, body} = fixture();
         const current = readFileSync(plan, "utf8");
@@ -1172,34 +1280,9 @@ describe("plan artifact CLI", () => {
         expect(readFileSync(staged.body, "utf8")).toContain("## PARAX REVIEW REPORT");
         expect(readFileSync(staged.body, "utf8")).toContain("## PARAX CASE REPORT");
 
-        expect(run("plan-replace", plan, staged.body, staged.base).status).toBe(0);
+        expect(run("plan-replace", plan, staged.body).status).toBe(0);
         expect(readFileSync(plan, "utf8")).toContain("## PARAX REVIEW REPORT");
         expect(readFileSync(plan, "utf8")).toContain("## PARAX CASE REPORT");
-    });
-
-    test("rejects staged lookalikes without a strict revision baseline", () => {
-        const {home, dir, plan} = fixture();
-        const proposal = join(dir, "proposal.json");
-        const tempDir = join(home, ".parax", "tmp");
-        const staged = join(
-            tempDir,
-            "plan-revision-123-123e4567-e89b-42d3-a456-426614174000.md",
-        );
-        mkdirSync(tempDir, {recursive: true});
-        writeFileSync(staged, readFileSync(plan, "utf8"));
-        writeDesignInput(proposal, "Fixture");
-
-        const missing = run("design-proposal-replace-staged", staged, proposal);
-        expect(missing.status).toBe(2);
-        expect(missing.stderr).toContain("PLAN: INVALID_STAGED_PLAN_PATH");
-
-        writeFileSync(`${staged}.base.json`, "{}\n");
-        const malformed = run("design-proposal-replace-staged", staged, proposal);
-        expect(malformed.status).toBe(2);
-        expect(malformed.stderr).toContain(
-            "INVALID_PLAN_BASE: expected only planPath and sha256",
-        );
-        expect(readFileSync(staged, "utf8")).toBe(readFileSync(plan, "utf8"));
     });
 
     test("replaces and reads approved Design proposal sections without hand-editing the Plan", () => {
@@ -1261,13 +1344,12 @@ describe("plan artifact CLI", () => {
         const before = readFileSync(plan, "utf8");
         const staged = stageRevision(plan, "  \n\t\n");
 
-        const result = run("plan-replace", plan, staged.body, staged.base);
+        const result = run("plan-replace", plan, staged.body);
 
         expect(result.status).toBe(2);
         expect(result.stderr).toContain("Plan artifact cannot be empty");
         expect(readFileSync(plan, "utf8")).toBe(before);
         expect(readFileSync(staged.body, "utf8")).toBe("  \n\t\n");
-        expect(existsSync(staged.base)).toBe(true);
     });
 
     test("rejects an empty review report without changing the selected Plan", () => {

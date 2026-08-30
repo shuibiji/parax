@@ -4,13 +4,24 @@
  */
 
 import {execFileSync} from "node:child_process";
-import {createHash, randomUUID} from "node:crypto";
-import {existsSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {randomUUID} from "node:crypto";
+import {
+    existsSync,
+    lstatSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+} from "node:fs";
 import {homedir} from "node:os";
 import {basename, dirname, join, resolve} from "node:path";
 import {checkCaseShape} from "../lib/bdd-case-shape.ts";
 import {checkCaseVisualTargets} from "../lib/case-visual-target.ts";
-import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
+import {
+    type DurableAtomicWriteLifecycle,
+    withFileLock,
+    writeFileAtomic,
+    writeFileAtomicDurable,
+} from "../lib/file-transaction.ts";
 import {
     parseDesignSystem,
     readDesignSystemInputFile,
@@ -22,9 +33,12 @@ import {
 } from "../lib/plan-restore-artifact.ts";
 import {collaborationPaths} from "../lib/project-settings.ts";
 import {
+    type DecisionAuditDraft,
+    type FailureMode,
+    type ImplementationTaskDraft,
     PLAN_BASE_SECTION_FIELDS,
     PLAN_FILE_PATTERN,
-    PLAN_GATE_TYPES,
+    type PlanBaseDraft,
     appendDecisionAuditRow,
     checkPlanArtifactShape,
     extractApprovedDesignDirection,
@@ -47,38 +61,41 @@ import {
     replaceReviewReport,
     upsertApprovedMockups,
 } from "../lib/plan-artifact.ts";
-import type {
-    DecisionAuditDraft,
-    FailureMode,
-    ImplementationTaskDraft,
-    PlanBaseDraft,
-} from "../lib/plan-artifact.ts";
 import {sanitizeBranch, slugify} from "./parax-slug.ts";
 
 // 同一秒内分配计划文件名的最大尝试次数
 const NEW_PLAN_ALLOCATION_ATTEMPTS = 60;
+// 计划和临时语义输入的最大字节数
+const MAX_PLAN_TEXT_BYTES = 16 * 1024 * 1024;
+// Autoplan 汇总任务时采用的固定阶段顺序
+const AUTOPLAN_TASK_PHASES = [
+    "plan-review",
+    "design-review",
+    "plan-eng-review",
+] as const;
+// 原子替换中断后可能遗留的临时文件后缀
+const PLAN_ATOMIC_TEMP_SUFFIX = /^\d+\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/i;
+// 计划修订暂存目录中受管的原子替换临时文件
+const PLAN_STAGED_ATOMIC_TEMP = /^plan-revision-[1-9]\d*-[0-9a-f-]{36}\.md\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/i;
+// 新计划发布中受管的持久化原子替换临时文件
+const PLAN_FAMILY_ATOMIC_TEMP = /^(.*-plan-\d{8}-\d{6}\.md)\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/i;
 
 /**
- * 新计划的最终路径和暂存路径
+ * 新计划发布测试使用的进程中断阶段
  */
-interface NewPlanPaths {
+type PlanPublishFailpoint =
+    | "before-write"
+    | "during-temp-write"
+    | "before-rename"
+    | "after-rename"
+    | "before-readback";
+
+/**
+ * 计划修订的正式路径和临时正文路径
+ */
+interface PlanRevisionPaths {
     planPath: string;
     bodyPath: string;
-}
-
-/**
- * 完整计划修订使用的基线记录
- */
-interface PlanRevisionBase {
-    planPath: string;
-    sha256: string;
-}
-
-/**
- * 完整计划修订的暂存路径
- */
-interface PlanRevisionPaths extends NewPlanPaths {
-    basePath: string;
 }
 
 /**
@@ -86,7 +103,6 @@ interface PlanRevisionPaths extends NewPlanPaths {
  */
 interface PlanSnapshot {
     planPath: string;
-    sha256: string;
     body: string;
     planBase: ReturnType<typeof extractPlanBase>;
     failureModes: ReturnType<typeof extractFailureModes>;
@@ -155,15 +171,6 @@ function projectPlanDir(root: string): string {
 }
 
 /**
- * 计算计划正文的字节摘要
- * @param content 计划正文
- * @returns 十六进制 SHA-256
- */
-function planSha256(content: string): string {
-    return createHash("sha256").update(content).digest("hex");
-}
-
-/**
  * 读取 ParaX 状态根目录
  * @returns 规范状态根目录
  */
@@ -171,6 +178,116 @@ function stateRoot(): string {
     return resolve(
         process.env["PARAX_STATE_ROOT"] ?? join(process.env.HOME ?? homedir(), ".parax"),
     );
+}
+
+/**
+ * 在测试指定的发布阶段终止当前进程
+ * @param point 当前发布阶段
+ */
+function interruptPlanPublish(point: PlanPublishFailpoint): void {
+    if (
+        process.env["NODE_ENV"] === "test"
+        && process.env["PARAX_TEST_PLAN_PUBLISH_FAIL_AT"] === point
+    ) {
+        process.kill(process.pid, "SIGKILL");
+    }
+}
+
+/**
+ * 构建新计划持久化写入的测试阶段回调
+ * @returns 测试启用时的阶段回调
+ */
+function planPublishLifecycle(): DurableAtomicWriteLifecycle | undefined {
+    if (process.env["NODE_ENV"] !== "test") {
+        return undefined;
+    }
+    const point = process.env["PARAX_TEST_PLAN_PUBLISH_FAIL_AT"];
+    if (
+        point !== "before-write"
+        && point !== "during-temp-write"
+        && point !== "before-rename"
+        && point !== "after-rename"
+        && point !== "before-readback"
+    ) {
+        return undefined;
+    }
+    return {
+        afterPartialWrite: () => interruptPlanPublish("during-temp-write"),
+        beforeRename: () => interruptPlanPublish("before-rename"),
+        afterRename: () => interruptPlanPublish("after-rename"),
+    };
+}
+
+/**
+ * 清理计划目录中已死亡进程遗留的发布临时文件
+ * @param directory 当前项目的计划目录
+ */
+function cleanupPlanFamilyAtomicTemps(directory: string): void {
+    if (!existsSync(directory)) {
+        return;
+    }
+    for (const name of readdirSync(directory)) {
+        const match = PLAN_FAMILY_ATOMIC_TEMP.exec(name);
+        if (!match || !PLAN_FILE_PATTERN.test(match[1]!)) {
+            continue;
+        }
+        const ownerPid = Number(match[2]);
+        try {
+            process.kill(ownerPid, 0);
+            continue;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+                continue;
+            }
+        }
+        rmSync(join(directory, name), {force: true});
+    }
+}
+
+/**
+ * 清理指定计划路径遗留的受管原子替换临时文件
+ * @param path 计划或暂存文件路径
+ */
+function cleanupPlanAtomicTemps(path: string): void {
+    const parent = dirname(path);
+    if (!existsSync(parent)) {
+        return;
+    }
+    const prefix = `${basename(path)}.`;
+    for (const name of readdirSync(parent)) {
+        if (
+            name.startsWith(prefix)
+            && PLAN_ATOMIC_TEMP_SUFFIX.test(name.slice(prefix.length))
+        ) {
+            rmSync(join(parent, name), {force: true});
+        }
+    }
+}
+
+/**
+ * 清理计划修订暂存目录中可识别的中断临时文件
+ */
+function cleanupPlanStagedAtomicTemps(): void {
+    const directory = join(stateRoot(), "tmp");
+    if (!existsSync(directory)) {
+        return;
+    }
+    for (const name of readdirSync(directory)) {
+        const match = PLAN_STAGED_ATOMIC_TEMP.exec(name);
+        if (!match) {
+            continue;
+        }
+        const ownerPid = Number(match[1]);
+        try {
+            process.kill(ownerPid, 0);
+            continue;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+                continue;
+            }
+        }
+        rmSync(join(directory, name), {force: true});
+    }
 }
 
 /**
@@ -191,12 +308,12 @@ function validateExistingPlanPath(rawPlanPath: string): string {
 }
 
 /**
- * 校验 Autoplan 恢复点位于当前项目且对应修订基线
+ * 校验 Autoplan 恢复点位于当前项目且保存了指定计划
  * @param rawRestorePath 待校验的恢复点路径
- * @param expectedSha256 修订基线中的原始计划摘要
+ * @param expectedPlan 恢复点应保存的完整计划正文
  * @returns 规范恢复点路径
  */
-function validateRestorePointPath(rawRestorePath: string, expectedSha256: string): string {
+function validateRestorePointPath(rawRestorePath: string, expectedPlan: string): string {
     const root = repositoryRoot();
     const restorePath = resolve(rawRestorePath);
     const filename = parsePlanRestoreFilename(basename(restorePath));
@@ -210,11 +327,27 @@ function validateRestorePointPath(rawRestorePath: string, expectedSha256: string
     const restore = parsePlanRestoreArtifact(read(restorePath, "RESTORE_POINT"));
     if (
         sanitizeBranch(restore.branch) !== filename.branch
-        || planSha256(restore.originalPlan) !== expectedSha256
+        || restore.originalPlan !== expectedPlan
     ) {
-        throw new Error("PLAN: RESTORE_POINT_BASELINE_MISMATCH");
+        throw new Error("PLAN: RESTORE_POINT_MISMATCH");
     }
     return restorePath;
+}
+
+/**
+ * 校验完整计划修订使用的临时正文路径身份
+ * @param rawPlanPath 待校验的临时计划路径
+ * @returns 规范临时计划路径
+ */
+function validateStagedPlanIdentity(rawPlanPath: string): string {
+    const planPath = resolve(rawPlanPath);
+    if (
+        dirname(planPath) !== join(stateRoot(), "tmp")
+        || !/^plan-revision-[1-9]\d*-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.md$/.test(basename(planPath))
+    ) {
+        throw new Error("PLAN: INVALID_STAGED_PLAN_PATH");
+    }
+    return planPath;
 }
 
 /**
@@ -223,204 +356,109 @@ function validateRestorePointPath(rawRestorePath: string, expectedSha256: string
  * @returns 规范临时计划路径
  */
 function validateStagedPlanPath(rawPlanPath: string): string {
-    const planPath = resolve(rawPlanPath);
-    const basePath = `${planPath}.base.json`;
-    if (
-        dirname(planPath) !== join(stateRoot(), "tmp")
-        || !/^plan-revision-[1-9]\d*-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.md$/.test(basename(planPath))
-        || !existsSync(planPath)
-        || !existsSync(basePath)
-    ) {
+    const planPath = validateStagedPlanIdentity(rawPlanPath);
+    if (!existsSync(planPath)) {
         throw new Error("PLAN: INVALID_STAGED_PLAN_PATH");
     }
-    validateExistingPlanPath(readRevisionBase(basePath).planPath);
     return planPath;
 }
 
 /**
- * 校验计划基础正文写入目标是新建草稿或完整修订
- * @param rawPlanPath 待校验的临时计划路径
- * @returns 规范临时计划路径
- */
-function validatePlanBaseTarget(rawPlanPath: string): string {
-    const planPath = resolve(rawPlanPath);
-    if (planPath.endsWith(".partial")) {
-        const finalPath = planPath.slice(0, -".partial".length);
-        if (
-            dirname(finalPath) !== projectPlanDir(repositoryRoot())
-            || !PLAN_FILE_PATTERN.test(basename(finalPath))
-            || !existsSync(planPath)
-            || existsSync(finalPath)
-        ) {
-            throw new Error("PLAN: INVALID_NEW_PLAN_DRAFT_PATH");
-        }
-        return planPath;
-    }
-    return validateStagedPlanPath(planPath);
-}
-
-/**
- * 在目标锁内保存计划修订的正文副本和基线摘要
+ * 在目标锁内保存计划修订的正文副本
  * @param rawPlanPath 当前计划路径
- * @param expectedSha256 选择快照的可选摘要
- * @returns 修订正文和基线记录路径
+ * @returns 正式计划和临时正文路径
  */
-function preparePlanRevision(
-    rawPlanPath: string,
-    expectedSha256?: string,
-): PlanRevisionPaths {
+function preparePlanRevision(rawPlanPath: string): PlanRevisionPaths {
     const planPath = validateExistingPlanPath(rawPlanPath);
-    if (expectedSha256 !== undefined && !/^[a-f0-9]{64}$/.test(expectedSha256)) {
-        throw new Error("PLAN: INVALID_EXPECTED_SHA256");
-    }
     return withFileLock(planPath, "parax plan revision", () => {
+        cleanupPlanStagedAtomicTemps();
         const current = read(planPath, "PLAN");
         assertPlanShape(current);
-        if (expectedSha256 !== undefined && planSha256(current) !== expectedSha256) {
-            throw new Error("STALE_PLAN_SELECTION: selected Plan changed before staging");
-        }
         const token = `${process.pid}-${randomUUID()}`;
         const bodyPath = join(stateRoot(), "tmp", `plan-revision-${token}.md`);
-        const basePath = `${bodyPath}.base.json`;
-        const base: PlanRevisionBase = {
-            planPath,
-            sha256: planSha256(current),
-        };
         try {
-            writeFileAtomic(bodyPath, current);
-            writeFileAtomic(basePath, `${JSON.stringify(base)}\n`);
+            writeFileAtomic(bodyPath, current, 0o600);
+            const persistedBody = read(bodyPath, "PLAN_REVISION");
+            assertPlanShape(persistedBody);
+            if (persistedBody !== current) {
+                throw new Error("PLAN: REVISION_PREPARATION_VERIFICATION_FAILED");
+            }
         } catch (error) {
             rmSync(bodyPath, {force: true});
-            rmSync(basePath, {force: true});
             throw error;
         }
-        return {planPath, bodyPath, basePath};
+        return {planPath, bodyPath};
     });
 }
 
 /**
- * 读取并严格校验计划修订基线
- * @param basePath 基线记录路径
- * @returns 计划路径和基线摘要
+ * 查找当前分支最近修改的规范计划
+ * @param planDir 当前项目的计划目录
+ * @param branchKey 文件名中的分支片段
+ * @returns 最近计划的文件名或空值
  */
-function readRevisionBase(basePath: string): PlanRevisionBase {
-    const content = read(basePath, "PLAN_BASE");
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(content);
-    } catch {
-        throw new Error("INVALID_PLAN_BASE: expected canonical JSON");
+function latestBranchPlanFilename(planDir: string, branchKey: string): string | null {
+    const candidates = readdirSync(planDir).flatMap((name) => {
+        const matched = PLAN_FILE_PATTERN.exec(name);
+        if (!matched) {
+            return [];
+        }
+        const suffix = `-plan-${matched[1]}.md`;
+        if (!name.slice(0, -suffix.length).endsWith(`-${branchKey}`)) {
+            return [];
+        }
+        const path = join(planDir, name);
+        const stats = lstatSync(path);
+        if (!stats.isFile()) {
+            throw new Error("PLAN: INVALID_PRIOR_PLAN");
+        }
+        return [{name, modifiedAt: stats.mtimeMs}];
+    }).sort((left, right) => (
+        right.modifiedAt - left.modifiedAt
+        || right.name.localeCompare(left.name)
+    ));
+    const prior = candidates[0];
+    if (!prior) {
+        return null;
     }
-    if (
-        typeof parsed !== "object"
-        || parsed === null
-        || Array.isArray(parsed)
-        || Object.keys(parsed).join(",") !== "planPath,sha256"
-    ) {
-        throw new Error("INVALID_PLAN_BASE: expected only planPath and sha256");
-    }
-    const base = parsed as Partial<PlanRevisionBase>;
-    if (
-        typeof base.planPath !== "string"
-        || typeof base.sha256 !== "string"
-        || !/^[a-f0-9]{64}$/.test(base.sha256)
-    ) {
-        throw new Error("INVALID_PLAN_BASE: invalid planPath or sha256");
-    }
-    const validated: PlanRevisionBase = {
-        planPath: resolve(base.planPath),
-        sha256: base.sha256,
-    };
-    if (`${JSON.stringify(validated)}\n` !== content) {
-        throw new Error("INVALID_PLAN_BASE: noncanonical bytes");
-    }
-    return validated;
+    snapshotDurablePlan(join(planDir, prior.name));
+    return prior.name;
 }
 
 /**
- * 在项目目录锁内分配并保留一个新计划路径
- * @returns 新计划的最终路径和暂存路径
+ * 校验语义输入并发布一个新计划
+ * @param inputPath 计划基础正文语义输入路径
+ * @returns 已发布的规范计划路径
  */
-function prepareNewPlan(): NewPlanPaths {
+function publishNewPlan(inputPath: string): string {
     const root = repositoryRoot();
     const branch = gitOutput(["branch", "--show-current"], root);
     if (!branch) {
         throw new Error("PLAN: DETACHED_HEAD");
     }
+    const draft = readPlanBaseDraft(inputPath, false);
     const user = slugify(gitOutput(["config", "user.name"], root) || "unknown");
     const branchKey = sanitizeBranch(branch);
     const planDir = projectPlanDir(root);
     const allocationLock = join(planDir, ".parax-plan-create");
 
     return withFileLock(allocationLock, "parax plan allocation", () => {
+        cleanupPlanFamilyAtomicTemps(planDir);
+        const supersedes = latestBranchPlanFilename(planDir, branchKey);
+        const content = replacePlanBase("# Plan\n", {...draft, supersedes});
+        assertPlanShape(content);
         const now = Date.now();
         for (let offset = 0; offset < NEW_PLAN_ALLOCATION_ATTEMPTS; offset++) {
             const stamp = planTimestamp(new Date(now + offset * 1_000));
             const planPath = join(planDir, `${user}-${branchKey}-plan-${stamp}.md`);
-            const bodyPath = `${planPath}.partial`;
-            if (existsSync(planPath) || existsSync(bodyPath)) {
+            if (existsSync(planPath)) {
                 continue;
             }
-            writeFileSync(bodyPath, "# Plan\n", {encoding: "utf8", flag: "wx"});
-            return {planPath, bodyPath};
+            writeVerifiedPlan(planPath, content);
+            return planPath;
         }
         throw new Error("PLAN: NAME_ALLOCATION_EXHAUSTED");
     });
-}
-
-/**
- * 校验新计划的目录文件名和暂存路径
- * @param planPath 最终计划路径
- * @param bodyPath 暂存计划路径
- * @returns 规范化后的路径
- */
-function validateNewPlanPaths(planPath: string, bodyPath: string): NewPlanPaths {
-    const root = repositoryRoot();
-    const canonicalPlan = resolve(planPath);
-    const canonicalBody = resolve(bodyPath);
-    if (
-        dirname(canonicalPlan) !== projectPlanDir(root)
-        || !PLAN_FILE_PATTERN.test(basename(canonicalPlan))
-        || canonicalBody !== `${canonicalPlan}.partial`
-    ) {
-        throw new Error("PLAN: PUBLISH_STATE_INVALID");
-    }
-    return {planPath: canonicalPlan, bodyPath: canonicalBody};
-}
-
-/**
- * 在锁内校验并原子发布一个新计划
- * @param rawPlanPath 最终计划路径
- * @param rawBodyPath 暂存计划路径
- * @returns 已发布的规范计划路径
- */
-function publishNewPlan(rawPlanPath: string, rawBodyPath: string): string {
-    const {planPath, bodyPath} = validateNewPlanPaths(rawPlanPath, rawBodyPath);
-    withFileLock(planPath, "parax plan publication", () => {
-        if (existsSync(planPath)) {
-            const persisted = read(planPath, "PLAN");
-            assertPlanShape(persisted);
-            if (!existsSync(bodyPath)) {
-                return;
-            }
-            const staged = read(bodyPath, "PLAN_DRAFT");
-            assertPlanShape(staged);
-            if (staged !== persisted) {
-                throw new Error("PLAN: PUBLISH_STATE_INVALID");
-            }
-            rmSync(bodyPath);
-            return;
-        }
-        if (!existsSync(bodyPath)) {
-            throw new Error("PLAN: PUBLISH_STATE_INVALID");
-        }
-        const staged = read(bodyPath, "PLAN_DRAFT");
-        assertPlanShape(staged);
-        writeFileAtomic(planPath, staged);
-        assertPlanShape(read(planPath, "PLAN"));
-        rmSync(bodyPath);
-    });
-    return planPath;
 }
 
 /**
@@ -430,11 +468,29 @@ function publishNewPlan(rawPlanPath: string, rawBodyPath: string): string {
  * @returns 文件内容
  */
 function read(path: string, label: string): string {
+    let stats;
     try {
-        return readFileSync(path, "utf8");
+        stats = lstatSync(path);
     } catch {
         throw new Error(`UNREADABLE_${label}: ${path}`);
     }
+    if (!stats.isFile()) {
+        throw new Error(`INVALID_${label}: expected a regular file`);
+    }
+    if (stats.size > MAX_PLAN_TEXT_BYTES) {
+        throw new Error(`INVALID_${label}: exceeds ${MAX_PLAN_TEXT_BYTES} bytes`);
+    }
+    let content: string;
+    try {
+        const bytes = readFileSync(path);
+        content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+    } catch {
+        throw new Error(`INVALID_${label}: invalid UTF-8`);
+    }
+    if (content.includes("\0") || content.includes("\r")) {
+        throw new Error(`INVALID_${label}: expected LF text without NUL`);
+    }
+    return content;
 }
 
 /**
@@ -444,12 +500,10 @@ function read(path: string, label: string): string {
  * @returns 已解析但尚未细化类型的值
  */
 function readJson(path: string, label: string): unknown {
+    const content = read(path, label);
     try {
-        return JSON.parse(read(path, label));
-    } catch (error) {
-        if ((error as Error).message.startsWith("UNREADABLE_")) {
-            throw error;
-        }
+        return JSON.parse(content);
+    } catch {
         throw new Error(`INVALID_${label}: expected JSON`);
     }
 }
@@ -545,6 +599,56 @@ function readImplementationTaskDrafts(
 }
 
 /**
+ * 汇总 Autoplan 三个阶段保留的任务语义输入
+ * @param planPath 完整暂存计划路径
+ * @param inputPaths 按固定阶段顺序排列的输入路径
+ */
+function aggregateAutoplanTaskInputs(
+    planPath: string,
+    inputPaths: readonly string[],
+): void {
+    if (inputPaths.length !== AUTOPLAN_TASK_PHASES.length) {
+        throw new Error("PLAN: INVALID_AUTOPLAN_TASK_INPUTS");
+    }
+    const priorityOrder = {P1: 0, P2: 1, P3: 2} as const;
+    const candidates = AUTOPLAN_TASK_PHASES.flatMap((phase, phaseIndex) => {
+        const inputPath = inputPaths[phaseIndex]!;
+        if (phase === "design-review" && inputPath === "none") {
+            return [];
+        }
+        if (inputPath === "none") {
+            throw new Error(`PLAN: AUTOPLAN_TASK_INPUT_REQUIRED: ${phase}`);
+        }
+        return readImplementationTaskDrafts(inputPath).tasks.map((task) => {
+            const prefix = `${phase} — `;
+            if (!task.surfacedBy.startsWith(prefix) || task.surfacedBy.slice(prefix.length).trim() === "") {
+                throw new Error(`PLAN: AUTOPLAN_TASK_PHASE_MISMATCH: ${phase}`);
+            }
+            return {task, phaseIndex};
+        });
+    }).sort((left, right) => (
+        priorityOrder[left.task.priority] - priorityOrder[right.task.priority]
+        || left.phaseIndex - right.phaseIndex
+        || left.task.component.localeCompare(right.task.component)
+        || left.task.title.localeCompare(right.task.title)
+    ));
+    const tasks: ImplementationTaskDraft[] = [];
+    const seen = new Set<string>();
+    for (const {task} of candidates) {
+        const key = JSON.stringify([task.component, [...task.files].sort(), task.title]);
+        if (!seen.has(key)) {
+            seen.add(key);
+            tasks.push(task);
+        }
+    }
+    rewritePlan(planPath, (plan) => replaceImplementationTasks(
+        plan,
+        tasks,
+        tasks.length === 0 ? "No tasks emitted from any Autoplan review phase." : null,
+    ));
+}
+
+/**
  * 解析决策审计的结构化临时数据
  * @param path 临时数据路径
  * @returns 不含序号的决策审计记录
@@ -565,42 +669,39 @@ function readDecisionAuditDraft(path: string): DecisionAuditDraft {
 /**
  * 解析计划基础正文的结构化临时数据
  * @param path 临时数据路径
- * @returns 关联元数据、门禁和十个可选正文节点
+ * @param includeMetadata 输入是否包含 TypeScript 管理的元数据
+ * @returns 关联元数据、独立复核证据和十四个可选正文节点
  */
-function readPlanBaseDraft(path: string): PlanBaseDraft {
+function readPlanBaseDraft(path: string, includeMetadata = true): PlanBaseDraft {
+    const fields = [
+        ...(includeMetadata ? ["supersedes", "restorePoint"] : []),
+        "sections",
+        "independentReviewEvidence",
+    ];
     const root = closedObject(
-        readJson(path, "PLAN_BASE_INPUT"),
-        ["continues", "restorePoint", "gate", "sections", "independentReviewEvidence"],
-        "PLAN_BASE_INPUT",
+        readJson(path, "PLAN_INPUT"),
+        fields,
+        "PLAN_INPUT",
     );
-    for (const field of ["continues", "restorePoint", "independentReviewEvidence"] as const) {
+    const stringFields = [
+        ...(includeMetadata ? ["supersedes", "restorePoint"] : []),
+        "independentReviewEvidence",
+    ];
+    for (const field of stringFields) {
         if (root[field] !== null && typeof root[field] !== "string") {
-            throw new Error(`INVALID_PLAN_BASE_INPUT: ${field} must be string or null`);
+            throw new Error(`INVALID_PLAN_INPUT: ${field} must be string or null`);
         }
-    }
-    let gate: PlanBaseDraft["gate"] = null;
-    if (root["gate"] !== null) {
-        const value = closedObject(root["gate"], ["type", "body"], "PLAN_BASE_INPUT_GATE");
-        if (
-            typeof value["type"] !== "string"
-            || !PLAN_GATE_TYPES.some(([type]) => type === value["type"])
-            || typeof value["body"] !== "string"
-        ) {
-            throw new Error("INVALID_PLAN_BASE_INPUT: gate has invalid fields");
-        }
-        gate = value as unknown as PlanBaseDraft["gate"];
     }
     const sectionFields = PLAN_BASE_SECTION_FIELDS.map(([field]) => field);
-    const sections = closedObject(root["sections"], sectionFields, "PLAN_BASE_INPUT_SECTIONS");
+    const sections = closedObject(root["sections"], sectionFields, "PLAN_INPUT_SECTIONS");
     for (const field of sectionFields) {
         if (sections[field] !== null && typeof sections[field] !== "string") {
-            throw new Error(`INVALID_PLAN_BASE_INPUT: sections.${field} must be string or null`);
+            throw new Error(`INVALID_PLAN_INPUT: sections.${field} must be string or null`);
         }
     }
     return {
-        continues: root["continues"] as string | null,
-        restorePoint: root["restorePoint"] as string | null,
-        gate,
+        supersedes: includeMetadata ? root["supersedes"] as string | null : null,
+        restorePoint: includeMetadata ? root["restorePoint"] as string | null : null,
         sections: sections as PlanBaseDraft["sections"],
         independentReviewEvidence: root["independentReviewEvidence"] as string | null,
     };
@@ -639,14 +740,45 @@ function assertPlanShape(text: string): void {
 }
 
 /**
- * 在锁内读取并解析一个不可混用版本的规范计划
- * @param rawPlanPath 规范计划路径
+ * 原子写入并严格回读完整计划
+ * @param path 计划路径
+ * @param content 规范计划正文
+ */
+function writeVerifiedPlan(path: string, content: string): void {
+    assertPlanShape(content);
+    cleanupPlanAtomicTemps(path);
+    let mode = 0o600;
+    try {
+        const stats = lstatSync(path);
+        if (!stats.isFile()) {
+            throw new Error("PLAN: WRITE_TARGET_NOT_REGULAR");
+        }
+        mode = stats.mode & 0o777;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            throw error;
+        }
+    }
+    interruptPlanPublish("before-write");
+    writeFileAtomicDurable(path, content, mode, planPublishLifecycle());
+    interruptPlanPublish("before-readback");
+    const persisted = read(path, "PLAN");
+    assertPlanShape(persisted);
+    if (persisted !== content) {
+        throw new Error("PLAN: WRITE_VERIFICATION_FAILED");
+    }
+}
+
+/**
+ * 在锁内读取并解析完整计划快照
+ * @param planPath 计划路径
  * @returns 固定字段顺序的计划快照
  */
-function snapshotDurablePlan(rawPlanPath: string): PlanSnapshot {
-    const planPath = validateExistingPlanPath(rawPlanPath);
-    return withFileLock(planPath, "parax plan snapshot", () => {
-        const body = read(planPath, "PLAN");
+function snapshotPlan(planPath: string): PlanSnapshot {
+    const resolvedPlanPath = resolve(planPath);
+    return withFileLock(resolvedPlanPath, "parax plan snapshot", () => {
+        cleanupPlanAtomicTemps(resolvedPlanPath);
+        const body = read(resolvedPlanPath, "PLAN");
         assertPlanShape(body);
         const caseReport = extractCaseReport(body);
         if (caseReport !== null) {
@@ -656,8 +788,7 @@ function snapshotDurablePlan(rawPlanPath: string): PlanSnapshot {
             }
         }
         return {
-            planPath,
-            sha256: planSha256(body),
+            planPath: resolvedPlanPath,
             body,
             planBase: extractPlanBase(body),
             failureModes: extractFailureModes(body),
@@ -668,6 +799,77 @@ function snapshotDurablePlan(rawPlanPath: string): PlanSnapshot {
             proposedDesign: extractProposedDesign(body),
             approvedDesignDirection: extractApprovedDesignDirection(body),
         };
+    });
+}
+
+/**
+ * 在锁内读取并解析当前项目中的规范计划
+ * @param rawPlanPath 规范计划路径
+ * @returns 固定字段顺序的计划快照
+ */
+function snapshotDurablePlan(rawPlanPath: string): PlanSnapshot {
+    return snapshotPlan(validateExistingPlanPath(rawPlanPath));
+}
+
+/**
+ * 校验相关计划搜索使用的关键词参数
+ * @param values 一至五个固定字符串关键词
+ * @returns 已校验的关键词
+ */
+function validateRelatedPlanKeywords(values: readonly string[]): string[] {
+    if (
+        values.length < 1
+        || values.length > 5
+        || values.some((keyword) => keyword.trim() === "" || keyword !== keyword.trim())
+    ) {
+        throw new Error("INVALID_RELATED_PLAN_KEYWORDS: expected 1-5 trimmed strings");
+    }
+    if (new Set(values.map((keyword) => keyword.toLocaleLowerCase("en-US"))).size !== values.length) {
+        throw new Error("INVALID_RELATED_PLAN_KEYWORDS: keywords must be unique");
+    }
+    return [...values];
+}
+
+/**
+ * 严格解析当前项目中的全部计划候选
+ * @returns 按文件名排序的完整计划快照
+ */
+function listDurablePlanSnapshots(): PlanSnapshot[] {
+    const root = repositoryRoot();
+    const planDir = projectPlanDir(root);
+    let stats;
+    try {
+        stats = lstatSync(planDir);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return [];
+        }
+        throw new Error(`PLAN: UNREADABLE_PLAN_DIRECTORY: ${planDir}`);
+    }
+    if (!stats.isDirectory()) {
+        throw new Error("PLAN: INVALID_PLAN_DIRECTORY");
+    }
+    return readdirSync(planDir)
+        .filter((name) => PLAN_FILE_PATTERN.test(name))
+        .sort()
+        .map((name) => snapshotDurablePlan(join(planDir, name)));
+}
+
+/**
+ * 严格解析后按固定字符串筛选相关计划
+ * @param values 一至五个关键词参数
+ * @returns 按文件名排序的相关计划快照
+ */
+function relatedDurablePlans(values: readonly string[]): PlanSnapshot[] {
+    const keywords = validateRelatedPlanKeywords(values)
+        .map((keyword) => keyword.toLocaleLowerCase("en-US"));
+    const plans = listDurablePlanSnapshots();
+    return plans.filter(({planBase}) => {
+        const searchable = JSON.stringify({
+            sections: planBase.sections,
+            independentReviewEvidence: planBase.independentReviewEvidence,
+        }).toLocaleLowerCase("en-US");
+        return keywords.some((keyword) => searchable.includes(keyword));
     });
 }
 
@@ -684,8 +886,7 @@ function rewritePlan(
         const plan = read(planPath, "PLAN");
         assertPlanShape(plan);
         const next = replace(plan);
-        assertPlanShape(next);
-        writeFileAtomic(planPath, next);
+        writeVerifiedPlan(planPath, next);
     });
 }
 
@@ -716,23 +917,18 @@ function replaceMockups(planPath: string, bodyPath: string, designRunId: string)
         const plan = read(planPath, "PLAN");
         assertPlanShape(plan);
         const next = replaceApprovedMockups(plan, body, designRunId);
-        assertPlanShape(next);
-        writeFileAtomic(planPath, next);
+        writeVerifiedPlan(planPath, next);
     });
 }
 
 /**
- * 使用完整修订正文替换计划文件
+ * 使用完整临时正文替换计划文件
  * @param planPath 计划文件路径
- * @param bodyPath 修订正文路径
+ * @param bodyPath 临时正文路径
  */
-function replacePlan(planPath: string, bodyPath: string, basePath: string): void {
+function replacePlan(planPath: string, bodyPath: string): void {
     const canonicalPlan = validateExistingPlanPath(planPath);
     const canonicalBody = validateStagedPlanPath(bodyPath);
-    const canonicalBase = resolve(basePath);
-    if (canonicalBase !== `${canonicalBody}.base.json`) {
-        throw new Error("PLAN: REVISION_STATE_INVALID");
-    }
     withFileLock(canonicalBody, "parax staged plan publication", () => {
         const revised = read(canonicalBody, "PLAN_REVISION");
         assertPlanShape(revised);
@@ -746,24 +942,10 @@ function replacePlan(planPath: string, bodyPath: string, basePath: string): void
         withFileLock(canonicalPlan, "parax plan revision", () => {
             const current = read(canonicalPlan, "PLAN");
             assertPlanShape(current);
-            if (current === revised) {
-                rmSync(canonicalBody, {force: true});
-                rmSync(canonicalBase, {force: true});
-                return;
+            if (current !== revised) {
+                writeVerifiedPlan(canonicalPlan, revised);
             }
-            if (!existsSync(canonicalBase)) {
-                throw new Error("PLAN: REVISION_STATE_INVALID");
-            }
-            const base = readRevisionBase(canonicalBase);
-            if (
-                base.planPath !== canonicalPlan
-                || base.sha256 !== planSha256(current)
-            ) {
-                throw new Error("STALE_PLAN_REVISION: selected Plan changed after staging");
-            }
-            writeFileAtomic(canonicalPlan, revised);
             rmSync(canonicalBody, {force: true});
-            rmSync(canonicalBase, {force: true});
         });
     });
 }
@@ -774,46 +956,58 @@ function replacePlan(planPath: string, bodyPath: string, basePath: string): void
  */
 function main(): number {
     const command = process.argv[2] ?? "";
-    if (command === "new-prepare") {
-        if (process.argv.length !== 3) {
-            throw new Error("usage: parax-plan-artifact.ts new-prepare");
-        }
-        const prepared = prepareNewPlan();
-        process.stdout.write(
-            `PLAN_PUBLICATION_MODE=new\nPLAN_FILE=${prepared.planPath}\nPLAN_TEMP=${prepared.bodyPath}\n`,
-        );
-        return 0;
-    }
     if (command === "new-publish") {
-        if (process.argv.length !== 5) {
+        if (process.argv.length !== 4) {
             throw new Error(
-                "usage: parax-plan-artifact.ts new-publish <plan.md> <body.md>",
+                "usage: parax-plan-artifact.ts new-publish <input.json>",
             );
         }
-        const published = publishNewPlan(process.argv[3]!, process.argv[4]!);
+        const published = publishNewPlan(process.argv[3]!);
         process.stdout.write(`PLAN_PUBLISHED=${published}\n`);
         return 0;
     }
     if (command === "revision-prepare") {
-        if (process.argv.length !== 4 && process.argv.length !== 5) {
+        if (process.argv.length !== 4) {
             throw new Error(
-                "usage: parax-plan-artifact.ts revision-prepare <plan.md> [expected-sha256]",
+                "usage: parax-plan-artifact.ts revision-prepare <plan.md>",
             );
         }
-        const prepared = preparePlanRevision(process.argv[3]!, process.argv[4]);
+        const prepared = preparePlanRevision(process.argv[3]!);
         process.stdout.write(
-            `PLAN_PUBLICATION_MODE=revise\nPLAN_FILE=${prepared.planPath}\nPLAN_TEMP=${prepared.bodyPath}\nPLAN_BASE=${prepared.basePath}\n`,
+            `PLAN_PUBLICATION_MODE=revise\nPLAN_FILE=${prepared.planPath}\nPLAN_TEMP=${prepared.bodyPath}\n`,
         );
+        return 0;
+    }
+    if (command === "related-durable") {
+        const keywords = process.argv.slice(3);
+        if (keywords.length < 1 || keywords.length > 5) {
+            throw new Error(
+                "usage: parax-plan-artifact.ts related-durable <keyword> [keyword...]",
+            );
+        }
+        process.stdout.write(`${JSON.stringify({plans: relatedDurablePlans(keywords)})}\n`);
         return 0;
     }
     const planPath = process.argv[3] ?? "";
     if (planPath === "") {
         throw new Error(
-            "usage: parax-plan-artifact.ts <new-prepare | new-publish <plan.md> <body.md> | revision-prepare <plan.md> [expected-sha256] | snapshot-durable|read|read-durable|check|check-durable|plan-base-read|case-read|design-read|failure-modes-read|implementation-tasks-read|decision-audit-read|design-proposal-read|design-direction-read|plan-base-replace-staged|restore-point-replace-staged|failure-modes-replace-staged|implementation-tasks-replace-staged|implementation-tasks-merge-staged|decision-audit-append-staged|case-replace|case-replace-staged|report-replace|report-replace-staged|design-proposal-replace|design-proposal-replace-staged|design-direction-replace|design-direction-replace-staged|mockups-render|mockups-replace|mockups-replace-staged|plan-replace> <plan.md> [body.md] [base-or-design-run-id]",
+            "usage: parax-plan-artifact.ts <new-publish <input.json> | revision-prepare <plan.md> | related-durable <keyword> [keyword...] | snapshot|snapshot-durable|read|read-durable|check|check-durable|plan-base-read|case-read|design-read|failure-modes-read|implementation-tasks-read|decision-audit-read|design-proposal-read|design-direction-read|plan-base-replace-staged|restore-point-replace-staged|failure-modes-replace-staged|implementation-tasks-replace-staged|implementation-tasks-merge-staged|implementation-tasks-aggregate-autoplan-staged|decision-audit-append-staged|case-replace|case-replace-staged|report-replace|report-replace-staged|design-proposal-replace|design-proposal-replace-staged|design-direction-replace|design-direction-replace-staged|mockups-render|mockups-replace|mockups-replace-staged|plan-replace> <plan.md> [body.md] [design-run-id]",
         );
     }
-    if (command === "snapshot-durable" && process.argv.length === 4) {
-        process.stdout.write(`${JSON.stringify(snapshotDurablePlan(planPath))}\n`);
+    if ((command === "snapshot" || command === "snapshot-durable") && process.argv.length === 4) {
+        const snapshot = command === "snapshot-durable"
+            ? snapshotDurablePlan(planPath)
+            : snapshotPlan(planPath);
+        process.stdout.write(`${JSON.stringify(snapshot)}\n`);
+        return 0;
+    }
+    if (
+        command === "implementation-tasks-aggregate-autoplan-staged"
+        && process.argv.length === 7
+    ) {
+        const target = validateStagedPlanPath(planPath);
+        aggregateAutoplanTaskInputs(target, process.argv.slice(4, 7));
+        process.stdout.write("AUTOPLAN_IMPLEMENTATION_TASKS_AGGREGATED\n");
         return 0;
     }
     if ((command === "check" || command === "check-durable") && process.argv.length === 4) {
@@ -909,9 +1103,10 @@ function main(): number {
         && process.argv.length === 5
     ) {
         const target = validateStagedPlanPath(planPath);
-        const baseline = readRevisionBase(`${target}.base.json`);
-        const restorePoint = validateRestorePointPath(bodyPath, baseline.sha256);
-        rewritePlan(target, (plan) => replacePlanRestorePoint(plan, restorePoint));
+        rewritePlan(target, (plan) => {
+            const restorePoint = validateRestorePointPath(bodyPath, plan);
+            return replacePlanRestorePoint(plan, restorePoint);
+        });
         process.stdout.write("PLAN_RESTORE_POINT_REPLACED\n");
         return 0;
     }
@@ -926,9 +1121,7 @@ function main(): number {
         && bodyPath !== ""
         && process.argv.length === 5
     ) {
-        const target = command === "plan-base-replace-staged"
-            ? validatePlanBaseTarget(planPath)
-            : validateStagedPlanPath(planPath);
+        const target = validateStagedPlanPath(planPath);
         if (command === "plan-base-replace-staged") {
             const input = readPlanBaseDraft(bodyPath);
             rewritePlan(target, (plan) => replacePlanBase(plan, input));
@@ -991,13 +1184,12 @@ function main(): number {
         return 0;
     }
     if (command === "plan-replace") {
-        const basePath = process.argv[5] ?? "";
-        if (bodyPath === "" || basePath === "" || process.argv.length !== 6) {
+        if (bodyPath === "" || process.argv.length !== 5) {
             throw new Error(
-                "usage: parax-plan-artifact.ts plan-replace <plan.md> <body.md> <base.json>",
+                "usage: parax-plan-artifact.ts plan-replace <plan.md> <body.md>",
             );
         }
-        replacePlan(planPath, bodyPath, basePath);
+        replacePlan(planPath, bodyPath);
         process.stdout.write("PLAN_REPLACED\n");
         return 0;
     }
@@ -1019,8 +1211,7 @@ function main(): number {
                 throw new Error(problems.join("\n"));
             }
             const next = replaceCaseReport(plan, body);
-            assertPlanShape(next);
-            writeFileAtomic(target, next);
+            writeVerifiedPlan(target, next);
         });
         process.stdout.write("CASE_REPLACED\n");
         return 0;

@@ -12,8 +12,8 @@ import {codexSkillPath} from "./helpers/generated-host-products.ts";
 // 生产命令路径与临时目录登记
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-todos.ts");
-const CLAUDE_PLAN_SECTION = join(ROOT, "skills", "plan", "sections", "plan-writing.md");
-const CODEX_PLAN = codexSkillPath("plan");
+const CLAUDE_TODO_PRODUCT = join(ROOT, "skills", "autoplan", "SKILL.md");
+const CODEX_TODO_PRODUCT = codexSkillPath("autoplan");
 const dirs: string[] = [];
 
 /**
@@ -90,20 +90,20 @@ afterEach(() => {
 });
 
 describe("generated TODOS prose commands", () => {
-    test("Claude and Codex plan products execute the generated add command", () => {
-        for (const product of [CLAUDE_PLAN_SECTION, CODEX_PLAN]) {
+    test("Claude and Codex TODO-owning products execute the generated add command", () => {
+        for (const product of [CLAUDE_TODO_PRODUCT, CODEX_TODO_PRODUCT]) {
             const text = readFileSync(product, "utf8");
             const generated = command(text, "add");
             const fx = fixture();
             writeFileSync(fx.input, `${JSON.stringify({
-                component: "Plan",
+                component: "Autoplan",
                 title: "Record an approved deferred decision",
-                what: "Preserve the decision outside the selected plan scope.",
+                what: "Preserve the decision outside the selected planning scope.",
                 why: "The user chose Add rather than silently dropping the work.",
                 context: `Generated command product=${product.includes(".agents") ? "codex" : "claude"}.`,
                 effort: "S",
                 priority: "P2",
-                sourceKey: `plan:${product.includes(".agents") ? "codex" : "claude"}:D1`,
+                sourceKey: `autoplan:${product.includes(".agents") ? "codex" : "claude"}:D1`,
             }, null, 2)}\n`);
             const first = runGenerated(fx, generated);
             expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0);

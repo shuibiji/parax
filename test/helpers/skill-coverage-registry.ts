@@ -41,12 +41,12 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
     // 流水线各步骤的运行模式
     {
         skill: "plan", mode: "pipeline", kind: "prompt",
-        reason: "one carved section; a short request drives it and the test verifies that section is read",
+        reason: "the complete workflow stays in one generated Skill; focused tests verify its ordered decisions and publication contract",
         tier: "gate",
     },
     {
         skill: "plan", mode: "standalone", kind: "static",
-        reason: "the standalone branch is minimal; retain a structural floor until its behavior needs direct coverage",
+        reason: "the same complete workflow handles direct invocation without a separate business branch",
     },
     {
         skill: "autoplan", mode: "pipeline", kind: "plan",
@@ -387,19 +387,6 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
                 "## Execute, guard, and finalize",
             ],
             gateAfterStop: "## Completion",
-        },
-    },
-    plan: {
-        skill: "plan",
-        expectedSections: ["plan-writing.md"],
-        requiredReads: ["plan-writing.md"],
-        scenario: "Plan a small, reversible repository change and write the resulting plan file.",
-        behavioral: "prompt",
-        staticInvariants: {
-            mustStayInSkeleton: ["## Step 0 — Pre-flight (every run)", "## Step 4 — Gate Outcome"],
-            mustPrecedeStop: ["## Step 4 — Gate Outcome"],
-            mustMoveToSection: ["## Step 5 — Draft Plan"],
-            gateAfterStop: "## Section self-check (before you finish)",
         },
     },
     "plan-review": {

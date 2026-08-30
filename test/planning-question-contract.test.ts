@@ -6,6 +6,7 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {genCounterEvidence} from "../scripts/resolvers/gen-counter-evidence.ts";
+import {genPlanIndependentReview} from "../scripts/resolvers/gen-plan-independent-review.ts";
 import {genPlanQuestionFormat} from "../scripts/resolvers/gen-plan-question-format.ts";
 import type {BuildContext} from "../scripts/resolvers";
 
@@ -21,12 +22,10 @@ const source = (relative: string): string => readFileSync(join(ROOT, relative), 
 
 // 规划流程的生产模板和动态构建源码
 const PLAN = source("skills/plan/SKILL.md.tmpl");
-const PLAN_WRITING = source("skills/plan/sections/plan-writing.md.tmpl");
 const PLAN_REVIEW = source("skills/plan-review/sections/review-sections.md.tmpl");
 const PLAN_ENG = source("skills/plan-eng-review/SKILL.md.tmpl");
 const PLAN_ENG_REVIEW = source("skills/plan-eng-review/sections/review-sections.md.tmpl");
 const AUTOPLAN = source("skills/autoplan/SKILL.md.tmpl");
-const FALSIFICATION = source("scripts/resolvers/gen-plan-falsification-gate.ts");
 
 /**
  * 构建指定 Skill 的 Claude 构建上下文
@@ -42,22 +41,6 @@ function buildContext(skillName: string): BuildContext {
         model: "claude",
         hostName: "claude",
     };
-}
-
-/**
- * 截取两个标题之间的正文
- * @param text 完整正文
- * @param heading 起始标题
- * @param nextHeading 结束标题
- * @returns 截取后的正文
- */
-function section(text: string, heading: string, nextHeading: string): string {
-    const start = text.indexOf(heading);
-    const end = text.indexOf(nextHeading, start + heading.length);
-    if (start < 0 || end < 0) {
-        throw new Error(`cannot extract ${heading}`);
-    }
-    return text.slice(start, end);
 }
 
 /**
@@ -100,30 +83,34 @@ const LADDER = [
 ] as const;
 
 describe("plan question ownership", () => {
-    test("motivation fields are required without re-asking answers already supplied", () => {
+    test("checks only four material engineering facts after investigation", () => {
         const questions = compact(genPlanQuestionFormat());
-        expect(questions).toContain("Resolve all three fields");
-        expect(questions).toContain("Do not ask for a field the user has already answered");
-        expect(questions).toContain("Ask only for fields that are missing, vague, or contradictory");
-        expect(questions).not.toContain("They are mandatory");
-        expect(compact(PLAN)).toContain("The three fields are mandatory, but asking three questions is not");
+        for (const fact of [
+            "What behavior must change",
+            "What behavior must remain unchanged",
+            "What scope is included in this Plan",
+            "How completion will be verified",
+        ]) {
+            expect(questions).toContain(fact);
+        }
+        expect(questions).toContain("Do not ask when the request or repository evidence already answers it");
+        expect(questions).toContain("Ask one decision at a time via AskUserQuestion");
+        expect(questions).toContain("continue to Related Plan Discovery");
     });
 
-    test("publication has one approval question after staging and readback", () => {
-        const confirm = compact(section(PLAN_WRITING, "## Step 6 — Confirm and Write", "### 6.4 (Optional) Learnings"));
-        expect(confirm).toContain("Do not ask a separate approval question before staging");
-        expect(confirm.match(/<parax-qid:plan-premises-confirm>/g)).toHaveLength(1);
-        expect(confirm).not.toContain("Does this look right? Anything missing, wrong, or out of scope?");
+    test("publication has one approval question before any Plan data is written", () => {
+        const text = compact(PLAN);
+        expect(text).toContain("Only after Accept, create one transient semantic JSON input");
+        expect(text.match(/<parax-qid:plan-premises-confirm>/g)).toHaveLength(1);
+        expect(text.indexOf("<parax-qid:plan-premises-confirm>"))
+            .toBeLessThan(text.indexOf("PLAN_INPUT=$(mktemp"));
     });
 
-    test("material evidence tension becomes one question with both sides", () => {
-        const gate = compact(FALSIFICATION);
-        expect(gate).toContain("A material evidence tension is one issue, not two");
-        expect(gate).toContain("Support: ...");
-        expect(gate).toContain("Counter-evidence: ...");
-        expect(gate).toContain("Deciding condition: ...");
-        expect(gate).toContain("Recommendation: ...");
-        expect(gate).toContain("one AskUserQuestion");
+    test("material independent-review challenges return the premise decision to the user", () => {
+        const review = compact(genPlanIndependentReview(buildContext("plan")));
+        expect(review).toContain("challenges a confirmed premise");
+        expect(review).toContain("Let the user keep the premise, revise it, or investigate further");
+        expect(review).toContain("without running a second independent review");
     });
 });
 

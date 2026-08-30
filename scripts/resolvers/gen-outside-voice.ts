@@ -11,7 +11,6 @@ import {
 
 // 支持独立复核的 Skill 与规划阶段映射
 const PHASES: Partial<Record<string, PlanningVoicePhase>> = {
-    plan: "plan-draft",
     "plan-review": "plan-review",
     "plan-eng-review": "plan-eng-review",
 };
@@ -19,7 +18,7 @@ const PHASES: Partial<Record<string, PlanningVoicePhase>> = {
 /**
  * 生成规划主审完成后的独立复核规则
  *
- * 由 plan plan-review 和 plan-eng-review Skills 在各自主审完成后消费
+ * 由 plan-review 和 plan-eng-review Skills 在各自主审完成后消费
  * @param ctx 构建上下文
  * @returns 当前规划阶段和宿主的独立复核规则
  */
@@ -29,10 +28,7 @@ export function genOutsideVoice(ctx: BuildContext): string {
         throw new Error(`OUTSIDE_VOICE is not defined for skill "${ctx.skillName}"`);
     }
 
-    const isReview = phase === "plan-review" || phase === "plan-eng-review";
-    const isCodex = (ctx.hostName ?? "claude") === "codex";
-    const persist = isReview
-        ? `
+    const persist = `
 
 **Ledger record.** After the pass completes, append one machine record. Substitute the actual
 source and consensus counts; a single usable voice or a Codex-host run uses zero for both counts.
@@ -42,30 +38,12 @@ echo '{"type":"outside-voice","status":"clean|issues_found","source":"codex+suba
 \`\`\`
 
 \`status\` is \`clean\` only when no unresolved finding remains. When running under autoplan,
-skip this record because autoplan owns its phase records.`
-        : "";
+skip this record because autoplan owns its phase records.`;
 
-    let artifactHandling: string;
-    if (isReview) {
-        artifactHandling = `
+    const artifactHandling = `
 
 **No document write.** Keep these findings in the conversation and ledger only. Do NOT write or
 edit any \`## Independent Review Evidence\` section in plan.md here; plan creation owns that section.`;
-    } else if (isCodex) {
-        artifactHandling = `
-
-**No false evidence section.** The single-host result stays in the conversation with
-\`[external-claude-unavailable]\` and \`Cross-model: N/A\`. Do not create an
-\`## Independent Review Evidence\` section without an actual external voice.`;
-    } else {
-        artifactHandling = `
-
-**Carry usable outside evidence into the plan.** plan.md is not written yet at this step. Do NOT try
-to Edit a file that does not exist. Hold the independent cold read in the draft and, when at least
-one outside voice returned usable findings, include an \`## Independent Review Evidence\` section when
-Step 6.2 writes plan.md. Capture its steelman, key insight, challenged premise, and which tensions
-the user accepted or kept. If \`source: unavailable\`, do not write an empty section.`;
-    }
 
     return `## Outside Voice — Independent Challenge
 

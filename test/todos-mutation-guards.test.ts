@@ -118,8 +118,8 @@ describe("TODOS mutation guards", () => {
             "Then run:\n\n\\`\\`\\`bash\ntrue # canonical add branch removed\n\\`\\`\\`",
         );
         buildBoth();
-        const mutatedClaude = readFileSync(join(sandbox, "skills/plan/sections/plan-writing.md"), "utf8");
-        const mutatedCodex = readFileSync(join(sandbox, ".agents/skills/parax-plan/SKILL.md"), "utf8");
+        const mutatedClaude = readFileSync(join(sandbox, "skills/autoplan/SKILL.md"), "utf8");
+        const mutatedCodex = readFileSync(join(sandbox, ".agents/skills/parax-autoplan/SKILL.md"), "utf8");
         expect(mutatedClaude).not.toContain('parax-todos.ts add "$TODO_INPUT"');
         expect(mutatedCodex).not.toContain('parax-todos.ts add "$TODO_INPUT"');
         const missingAdd = run(["bun", "test", "test/todos-policy.test.ts", "test/todos-prose-commands.test.ts"]);
@@ -140,17 +140,17 @@ describe("TODOS mutation guards", () => {
         expect(missingDedup.code, missingDedup.output).not.toBe(0);
         restore(artifactFile, originalArtifact);
 
-        const planTemplate = "skills/plan/sections/plan-writing.md.tmpl";
+        const consumerTemplate = "skills/autoplan/SKILL.md.tmpl";
         const wiringAnchor = "{{TODOS_POLICY:add}}";
-        const originalTemplate = mutate(planTemplate, wiringAnchor, "TODO policy wiring removed");
+        const originalTemplate = mutate(consumerTemplate, wiringAnchor, "TODO policy wiring removed");
         buildBoth();
-        expect(readFileSync(join(sandbox, "skills/plan/sections/plan-writing.md"), "utf8"))
+        expect(readFileSync(join(sandbox, "skills/autoplan/SKILL.md"), "utf8"))
             .not.toContain('parax-todos.ts add "$TODO_INPUT"');
-        expect(readFileSync(join(sandbox, ".agents/skills/parax-plan/SKILL.md"), "utf8"))
+        expect(readFileSync(join(sandbox, ".agents/skills/parax-autoplan/SKILL.md"), "utf8"))
             .not.toContain('parax-todos.ts add "$TODO_INPUT"');
         const missingWiring = run(["bun", "test", "test/todos-skill-matrix.test.ts", "test/todos-prose-commands.test.ts"]);
         expect(missingWiring.code, missingWiring.output).not.toBe(0);
-        restore(planTemplate, originalTemplate);
+        restore(consumerTemplate, originalTemplate);
         buildBoth();
 
         const recovered = run([

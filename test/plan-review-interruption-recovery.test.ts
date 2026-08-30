@@ -153,7 +153,7 @@ describe("planning-review interruption recovery without fingerprints", () => {
 
     test("Claude templates require corrective review reruns without hashes", () => {
         const files = [
-            "skills/plan/sections/plan-writing.md.tmpl",
+            "skills/plan/SKILL.md.tmpl",
             "skills/plan-eng-review/SKILL.md.tmpl",
             "skills/plan-case/SKILL.md.tmpl",
             "skills/implement/SKILL.md.tmpl",

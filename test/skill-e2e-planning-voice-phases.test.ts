@@ -33,17 +33,14 @@ const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
 type PlanningPhase =
-    | "plan-falsification"
-    | "plan-draft"
     | "plan-review"
     | "plan-eng-review";
 
 type PhaseCase = {
     name: string;
-    skill: "plan" | "plan-review" | "plan-eng-review" | "autoplan";
+    skill: "plan-review" | "plan-eng-review" | "autoplan";
     phase: PlanningPhase;
     probes: readonly string[];
-    section?: string;
     extraSkills?: string[];
 };
 
@@ -67,15 +64,6 @@ const PLAN_BODY = [
     "",
     "## Implementation Tasks",
     "- Add the guard and focused tests.",
-].join("\n");
-
-const EVIDENCE_BODY = [
-    "# Structured requirement evidence",
-    "",
-    "Repository observation: src/query.js calls fetch(`/api/${key}`) without validation.",
-    "Reproduction: query(\"\") calls /api/ instead of rejecting invalid input.",
-    "Constraint: preserve all non-empty key behavior.",
-    "Proposed requirement: reject the empty string before fetch.",
 ].join("\n");
 
 /**
@@ -156,7 +144,6 @@ async function execute(item: PhaseCase): Promise<void> {
             "export function query(key) { return fetch(`/api/${key}`); }\n",
             "utf8",
         );
-        writeFileSync(join(projectRoot, "requirements-evidence.md"), `${EVIDENCE_BODY}\n`, "utf8");
         git(projectRoot, "init", "-q", "-b", "main");
         git(projectRoot, "config", "user.email", "planning-voices@parax.test");
         git(projectRoot, "config", "user.name", "parax planning voices");
@@ -168,7 +155,6 @@ async function execute(item: PhaseCase): Promise<void> {
         const projectDir = join(projectRoot, ".parax", "projects", slug);
         mkdirSync(projectDir, {recursive: true});
         const planPath = join(projectDir, `tester-${branch}-plan-20260819-000000.md`);
-        const evidencePath = join(projectRoot, "requirements-evidence.md");
         writeFileSync(planPath, `${PLAN_BODY}\n`, "utf8");
 
         const headBefore = git(projectRoot, "rev-parse", "HEAD");
@@ -179,8 +165,7 @@ async function execute(item: PhaseCase): Promise<void> {
             "refs/heads",
         );
         const sourceBefore = readFileSync(join(projectRoot, "src", "query.js"), "utf8");
-        const sectionPath = item.section ? join(fx.root, "skills", item.skill, item.section) : "";
-        const phaseInput = item.phase === "plan-falsification" ? evidencePath : planPath;
+        const phaseInput = planPath;
 
         result = await runSkill({
             /**
@@ -203,7 +188,6 @@ async function execute(item: PhaseCase): Promise<void> {
                 "Do not create a task list.",
                 "",
                 `Read ${fx.skillPath} in full.`,
-                ...(sectionPath ? [`Then read ${sectionPath} in full.`] : []),
                 `Execute only the generated planning outside-voice pass for phase ${item.phase}.`,
                 "The phase's primary work is complete. Do not rerun it.",
                 `Put this primary/prior summary only in the contextual prompt: ${CONTEXT_MARKER}.`,
@@ -310,25 +294,6 @@ async function execute(item: PhaseCase): Promise<void> {
 }
 
 periodic("planning outside-voice phases", () => {
-    test("plan falsification uses blind and contextual voices in order", async () => {
-        await execute({
-            name: "plan-falsification-dual-voice",
-            skill: "plan",
-            phase: "plan-falsification",
-            probes: ["Wrong direction", "Wrong timing", "Blind spots"],
-        });
-    }, 700_000);
-
-    test("plan completed draft uses blind and contextual voices in order", async () => {
-        await execute({
-            name: "plan-draft-dual-voice",
-            skill: "plan",
-            phase: "plan-draft",
-            section: "sections/plan-writing.md",
-            probes: ["logical gaps", "right thing to build"],
-        });
-    }, 700_000);
-
     test("standalone plan-review uses blind and contextual voices in order", async () => {
         await execute({
             name: "plan-review-dual-voice",

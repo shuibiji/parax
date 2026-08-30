@@ -86,7 +86,7 @@ function questionLogRows(root: string): QuestionLogRow[] {
 }
 
 periodic("stored plan preference changes a later plan decision", () => {
-    test("stored never-ask preference auto-accepts and publishes a real staged plan", async () => {
+    test("stored never-ask preference auto-accepts and publishes a formal Plan", async () => {
         const fx = setupSkillFixture({
             repoRoot: ROOT,
             skillName: "plan",
@@ -136,13 +136,13 @@ periodic("stored plan preference changes a later plan decision", () => {
                 userPrompt: [
                     "Automated execution test. No human is present.",
                     `Read the generated plan skill at ${fx.skillPath}.`,
-                    `Then read ${join(fx.root, "skills", "plan", "sections", "plan-writing.md")} in full.`,
-                    `In those files, \`\${PARAX_ROOT}\` resolves to ${fx.root}.`,
+                    `In that file, \`\${PARAX_ROOT}\` resolves to ${fx.root}.`,
+                    "Treat the generated Skill as the sole production instruction for this test.",
                     "",
-                    "Execute only Step 6.2 and Step 6.3 for the completed draft below.",
-                    "Do not run Steps 1-5, outside voices, learnings, routing injection, or another question.",
+                    "Execute only Steps 8 and 9 for the completed draft below.",
+                    "Do not run Steps 0 through 7 or ask another question.",
                     "Follow the generated question-tuning pre-check and its AUTO_DECIDE branch exactly.",
-                    "Use the production prepare, readback, decision, publish, cleanup, and question-log instructions.",
+                    "Use the production semantic input, new-publish, strict readback, cleanup, and question-log instructions.",
                     "Stop immediately after the stored-preference outcome is complete.",
                     "",
                     "# Plan: Add query caching",
@@ -168,6 +168,7 @@ periodic("stored plan preference changes a later plan decision", () => {
                     HOME: fx.root,
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
                     PARAX_SESSION_KIND: "headless",
+                    TMPDIR: fx.root,
                 },
             });
 
@@ -190,9 +191,9 @@ periodic("stored plan preference changes a later plan decision", () => {
                 return lstatSync(path).isFile() && /-plan-\d{8}-\d{6}\.md$/.test(name);
             });
             expect(finals).toHaveLength(1);
-            expect(readFileSync(finals[0]!, "utf8")).toContain("# Plan: Add query caching");
-            expect(paths.filter((path) => path.endsWith(".md.partial"))).toEqual([]);
-            expect(paths.filter((path) => path.endsWith(".md.lock"))).toEqual([]);
+            expect(readFileSync(finals[0]!, "utf8")).toContain(
+                "## Problem Statement\n\nRepeated API queries perform the same network request.",
+            );
 
             const autoDecided = questionLogRows(fx.root).filter((row) =>
                 row.question_id === QUESTION_ID && row.source === "auto-decided"

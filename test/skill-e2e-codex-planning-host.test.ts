@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 Codex 规划产物的单宿主评审分支
+ * @fileoverview 验证 Codex 规划宿主运行正式计划与单宿主评审流程
  */
 import {randomInt, randomUUID} from "node:crypto";
 import {
@@ -8,6 +8,7 @@ import {
     lstatSync,
     mkdirSync,
     readFileSync,
+    readdirSync,
     readlinkSync,
     rmSync,
     symlinkSync,
@@ -156,6 +157,209 @@ gate("Codex planning host fixture", () => {
 });
 
 periodic("generated Codex planning host", () => {
+    test("generated Codex plan publishes an accepted semantic draft through TypeScript", () => {
+        mkdirSync(TEMP_ROOT, {recursive: true});
+        const auth = isolatedCodexHome("parax-codex-plan-host-");
+        const logDir = `${auth.root}-logs`;
+        mkdirSync(logDir, {recursive: true});
+        const rawPath = join(logDir, "codex-plan-host.ndjson");
+        const skillName = "parax-plan";
+        const generatedSkill = dirname(codexSkillPath("plan"));
+        const {
+            canonicalSkill,
+            exposedSkill,
+            runtimeRoot,
+            skillsDir,
+        } = planningHostPaths(auth.home, skillName);
+        mkdirSync(dirname(canonicalSkill), {recursive: true});
+        mkdirSync(skillsDir, {recursive: true});
+        cpSync(generatedSkill, canonicalSkill, {recursive: true});
+        symlinkSync(canonicalSkill, exposedSkill, "dir");
+        for (const asset of ["bin", "lib"]) {
+            cpSync(join(ROOT, asset), join(runtimeRoot, asset), {recursive: true});
+        }
+
+        mkdirSync(join(auth.root, "src"), {recursive: true});
+        writeFileSync(
+            join(auth.root, ".gitignore"),
+            ".agents/\n.cache/\n.codex/\n.config/\n.parax/\ntmp/\n",
+        );
+        writeFileSync(
+            join(auth.root, "src", "cache.ts"),
+            "export function load(key) { return fetch(`/api/${key}`); }\n",
+        );
+        git(auth.root, "init", "-q", "-b", "main");
+        git(auth.root, "config", "user.name", "parax Codex Plan test");
+        git(auth.root, "config", "user.email", "codex-plan@parax.invalid");
+        git(auth.root, "add", ".gitignore", "src/cache.ts");
+        git(auth.root, "commit", "-q", "-m", "fixture");
+
+        const fixtureBefore = checkoutStateSnapshot(auth.root);
+        const checkoutBefore = checkoutStateSnapshot(ROOT);
+        const codex = Bun.which("codex");
+        expect(codex, "codex executable is required for this periodic test").not.toBeNull();
+        const codexEnv = buildHermeticEnv(
+            process.env,
+            {},
+            {
+                HOME: auth.root,
+                CODEX_HOME: auth.home,
+                PARAX_STATE_ROOT: join(auth.root, ".parax"),
+                XDG_CACHE_HOME: join(auth.root, ".cache"),
+                XDG_CONFIG_HOME: join(auth.root, ".config"),
+                TMPDIR: join(auth.root, "tmp"),
+            },
+            {extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY"]},
+        );
+        mkdirSync(codexEnv["TMPDIR"]!, {recursive: true});
+        const prompt = [
+            `Use the installed ${skillName} skill and read its SKILL.md in full.`,
+            "Automated execution test. A human has already accepted the complete semantic Plan draft.",
+            "Execute only Step 9. Do not run earlier steps, ask questions, research, or review.",
+            "Do not construct or write formal Plan Markdown yourself.",
+            "Create the transient semantic JSON and run the production new-publish and",
+            "snapshot-durable instructions exactly once, then report the canonical path and snapshot.",
+            "Use these accepted semantic values:",
+            "problemStatement: Repeated API queries perform the same network request.",
+            "motivation: Avoid duplicate requests for the same cache key.",
+            "constraints: Preserve uncached behavior and explicit invalidation.",
+            "narrowestWedge: Add one bounded in-memory cache around src/cache.ts.",
+            "nonGoals: Persistent or distributed caching.",
+            "premises: src/cache.ts is the only request entry point in this fixture.",
+            "approachesConsidered: Wrap the existing loader or replace the request layer; wrapping is smaller.",
+            "recommendedApproach: Wrap the existing loader with a bounded cache and explicit invalidation.",
+            "risksAndDrawbacks: Missing invalidation can serve stale values.",
+            "dependencies: none.",
+            "openQuestions: none.",
+            "successCriteria: Repeated keys reuse one request and invalidation triggers a new request.",
+            "distributionPlan: Ship with the existing package release.",
+            "nextSteps: Implement the cache and focused tests.",
+            "independentReviewEvidence: null.",
+            `Execution nonce: ${randomUUID()}.`,
+        ].join(" ");
+        const startedAt = Date.now();
+        let failure: unknown;
+        let stream: Array<Record<string, unknown>> = [];
+
+        try {
+            process.stderr.write("\n  [codex-plan-host] starting real Codex turn\n");
+            const result = spawnSync(
+                codex!,
+                ["exec", "-C", auth.root, "-s", "workspace-write", "--json", prompt],
+                {
+                    cwd: auth.root,
+                    stdio: ["ignore", "pipe", "pipe"],
+                    encoding: "utf8",
+                    timeout: 600_000,
+                    maxBuffer: 32 * 1024 * 1024,
+                    env: codexEnv,
+                },
+            );
+            writeFileSync(rawPath, result.stdout ?? "");
+            expect(result.error, result.stderr).toBeUndefined();
+            expect(
+                result.status,
+                `codex exec failed: ${(result.stderr ?? "").slice(0, 500)}; raw output: ${rawPath}`,
+            ).toBe(0);
+
+            stream = events(result.stdout ?? "");
+            const items = completedItems(stream);
+            const commands = items.filter(({type}) => type === "command_execution");
+            const messages = items
+                .filter(({type}) => type === "agent_message")
+                .map(({text}) => text ?? "");
+            const finalMessage = messages.at(-1) ?? "";
+            const commandOutput = commands
+                .map(({aggregated_output}) => aggregated_output ?? "")
+                .join("\n");
+
+            expect(stream.some(({type}) => type === "thread.started")).toBe(true);
+            expect(stream.some(({type}) => type === "turn.completed")).toBe(true);
+            expect(stream.some(({type}) => type === "turn.failed" || type === "error")).toBe(false);
+            expect(commands.some(({command}) =>
+                (command ?? "").includes(`${skillName}/SKILL.md`)
+            )).toBe(true);
+            expect(commandOutput).toContain("PLAN_PUBLISHED=");
+            expect(commandOutput).toContain("\"planPath\"");
+            expect(commandOutput).toContain("\"problemStatement\"");
+            expect(finalMessage).toMatch(/Plan|published|snapshot/i);
+
+            const slugResult = spawnSync(
+                process.execPath,
+                [join(runtimeRoot, "bin", "parax-slug.ts")],
+                {cwd: auth.root, env: codexEnv, encoding: "utf8", timeout: 20_000},
+            );
+            expect(slugResult.status, slugResult.stderr).toBe(0);
+            const planDir = join(
+                auth.root,
+                ".parax",
+                "projects",
+                (slugResult.stdout ?? "").trim(),
+            );
+            const plans = readdirSync(planDir)
+                .filter((name) => /-plan-\d{8}-\d{6}\.md$/.test(name));
+            expect(plans).toHaveLength(1);
+            const planPath = join(planDir, plans[0]!);
+            const body = readFileSync(planPath, "utf8");
+            expect(body).toContain(
+                "## Problem Statement\n\nRepeated API queries perform the same network request.",
+            );
+            expect(body.indexOf("## Premises")).toBeLessThan(
+                body.indexOf("## Approaches Considered"),
+            );
+            const snapshot = spawnSync(
+                process.execPath,
+                [join(runtimeRoot, "bin", "parax-plan-artifact.ts"), "snapshot-durable", planPath],
+                {cwd: auth.root, env: codexEnv, encoding: "utf8", timeout: 20_000},
+            );
+            expect(snapshot.status, snapshot.stderr).toBe(0);
+            expect(JSON.parse(snapshot.stdout ?? "")).toMatchObject({
+                planBase: {
+                    sections: {
+                        problemStatement: "Repeated API queries perform the same network request.",
+                    },
+                    independentReviewEvidence: null,
+                },
+            });
+            expect(checkoutStateSnapshot(auth.root)).toEqual(fixtureBefore);
+            process.stderr.write(
+                `  [codex-plan-host] commands=${commands.length} duration=${Math.round((Date.now() - startedAt) / 1000)}s\n`,
+            );
+        } catch (error) {
+            failure = error;
+        } finally {
+            failure = captureFinalizationFailure(failure, () => {
+                const checkoutAfter = checkoutStateSnapshot(ROOT);
+                reportCodexAuthBoundary(auth);
+                rmSync(auth.root, {recursive: true, force: true});
+                expect(checkoutAfter).toEqual(checkoutBefore);
+            });
+            recordEval(collector, {
+                name: "Codex Plan host publishes accepted semantic draft",
+                suite: "Codex planning host",
+                passed: failure === undefined,
+                result: {
+                    costUsd: 0,
+                    duration: Date.now() - startedAt,
+                    turnsUsed: stream.length > 0 ? 1 : 0,
+                    usageReported: stream.some(({type}) => type === "turn.completed"),
+                    exitReason: failure === undefined ? "success" : "assertion_failed",
+                    model: "local-codex-cli",
+                    toolCalls: completedItems(stream)
+                        .filter(({type}) => type === "command_execution")
+                        .map(() => ({tool: "command_execution"})),
+                },
+                transcriptDir: logDir,
+                ...(failure === undefined ? {} : {
+                    error: failure instanceof Error ? failure.message : String(failure),
+                }),
+            });
+        }
+        if (failure !== undefined) {
+            throw failure;
+        }
+    }, 660_000);
+
     test("generated Codex plan review runs the single-host challenge without recursive outside voice", () => {
         mkdirSync(TEMP_ROOT, {recursive: true});
         const auth = isolatedCodexHome("parax-codex-planning-host-");

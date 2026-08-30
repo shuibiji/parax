@@ -227,32 +227,6 @@ async function execute(opts: {
 }
 
 suite("gate")("main-chain sections and artifacts through real agents", () => {
-    test("plan investigates, reads plan-writing, and writes a plan", async () => {
-        const {fx, result} = await execute({
-            skill: "plan",
-            fixtures: {"src/feature.js": "export const enabled = false;\n"},
-            maxTurns: 24,
-            /**
-             * 构造主链 Skill 场景提示
-             * @param root 隔离运行时根目录
-             * @param skillPath Skill 文档路径
-             * @returns 场景提示
-             */
-            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE the plan workflow for this supplied requirement: change src/feature.js so enabled is true. The user answers are already fixed: why=the fixture consumer requires it; cost of inaction=wrong behavior; scope=only src/feature.js and its test. Treat the falsification second voice as unavailable and the user as having explicitly accepted proceeding with those evidenced answers. Skip only the preamble shell block. When the STOP directive is reached, actually Read ${root}/skills/plan/sections/plan-writing.md before drafting. Write the final plan to ${root}/PLAN.md. Do not use Bash or Agent.`,
-        });
-        try {
-            assertSafeRun(result, fx.root);
-            // 名单从登记表取,不写字面量——写死了就与 CARVE_GUARDS 各说各话。
-            expect(missingRequiredReads(result, CARVE_GUARDS["plan"]!.requiredReads))
-                .toEqual([]);
-            const plan = readFileSync(join(fx.root, "PLAN.md"), "utf8");
-            expect(plan).toMatch(/Problem Statement|Recommended Approach/);
-            expect(plan.length).toBeGreaterThan(300);
-        } finally {
-            fx.cleanup();
-        }
-    }, 480_000);
-
     for (const item of [
         {skill: "plan-review", marker: /Premise Gate|seven-dimension/i},
         {skill: "plan-eng-review", marker: /six-dimension|Implementation Tasks|Failure Modes/i},

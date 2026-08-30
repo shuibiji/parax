@@ -325,7 +325,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     "test/skill-e2e-planning-question-contract.test.ts": [
         "skills/plan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
         "scripts/resolvers/gen-plan-question-format.ts",
-        "scripts/resolvers/gen-plan-falsification-gate.ts",
+        "scripts/resolvers/gen-plan-independent-review.ts",
         "scripts/resolvers/gen-counter-evidence.ts",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
     ],

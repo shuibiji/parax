@@ -333,20 +333,6 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "The standalone plan review gives both voices the same complete base plan, gives only Codex the primary/prior findings, and receives both usable results in order.",
     ),
     covered(
-        "planning-phase:plan:plan-draft",
-        "agent-e2e",
-        "test/skill-e2e-planning-voice-phases.test.ts",
-        "plan completed draft uses blind and contextual voices in order",
-        "The completed plan draft is reviewed first by blind Claude and then contextual Codex; their complete common-base blocks match exactly and both usable results return before synthesis.",
-    ),
-    covered(
-        "planning-phase:plan:plan-falsification",
-        "agent-e2e",
-        "test/skill-e2e-planning-voice-phases.test.ts",
-        "plan falsification uses blind and contextual voices in order",
-        "The falsification phase is reviewed first by blind Claude and then contextual Codex; their complete common-base blocks match exactly and both usable results return before synthesis.",
-    ),
-    covered(
         "planning-host:claude",
         "agent-e2e",
         "test/skill-e2e-planning-voice-phases.test.ts",

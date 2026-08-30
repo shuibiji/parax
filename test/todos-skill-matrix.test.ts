@@ -106,7 +106,7 @@ describe("TODOS Skill access matrix", () => {
         const expected: Record<string, string[]> = {
             autoplan: ["{{TODOS_POLICY:read}}", "{{TODOS_POLICY:add}}"],
             "design-review": ["{{TODOS_POLICY:review}}"],
-            plan: ["{{TODOS_POLICY:read}}", "{{TODOS_POLICY:add}}"],
+            plan: ["{{TODOS_POLICY:read}}"],
             "plan-review": ["{{TODOS_POLICY:read}}", "{{TODOS_POLICY:add}}"],
             "plan-eng-review": ["{{TODOS_POLICY:read}}", "{{TODOS_POLICY:add}}"],
             "plan-design-review": ["{{TODOS_POLICY:read}}", "{{TODOS_POLICY:add}}"],
@@ -152,7 +152,6 @@ describe("TODOS Skill access matrix", () => {
             "autoplan",
             "design-review",
             "implement",
-            "plan",
             "plan-design-review",
             "plan-eng-review",
             "plan-review",

@@ -125,17 +125,14 @@ describe("embedded plan CASE sections", () => {
     });
 
     /**
-     * 验证门禁结果和独立评审章节保持唯一位置
+     * 验证独立复核章节保持唯一
      */
-    test("reports misplaced gate outcomes and duplicate independent evidence", () => {
+    test("reports duplicate independent evidence", () => {
         const malformed = [
             "# Plan",
             "",
             "## Problem Statement",
             "Build the requirement.",
-            "",
-            "## Gate — Reframe",
-            "Reframed too late.",
             "",
             "## Independent Review Evidence",
             "First review.",
@@ -143,11 +140,13 @@ describe("embedded plan CASE sections", () => {
             "## Independent Review Evidence",
             "Second review.",
             "",
+            "## Approaches Considered",
+            "Compare two directions.",
+            "",
         ].join("\n");
 
         expect(checkPlanArtifactShape(malformed)).toEqual([
             "Independent Review Evidence appears 2 times",
-            "Gate — Reframe must precede Problem Statement",
         ]);
     });
 
@@ -350,17 +349,20 @@ describe("TypeScript-owned Plan base rendering", () => {
         narrowestWedge: "Publish one complete Plan.",
         nonGoals: null,
         premises: "The repository is writable.",
+        approachesConsidered: "Compare typed and ad hoc writers.",
         recommendedApproach: "Use the typed writer.",
         risksAndDrawbacks: "Strict input rejects malformed drafts.",
         dependencies: "None.",
         openQuestions: null,
+        successCriteria: "The writer round-trips every semantic field.",
+        distributionPlan: "Ship the generated Claude and Codex Skills.",
+        nextSteps: "Run the planning review chain.",
     };
 
-    test("renders metadata, gate, optional sections, and evidence in fixed order", () => {
+    test("renders metadata, optional sections, and evidence in fixed order", () => {
         const rendered = replacePlanBase("# Plan\n", {
-            continues: "tester-main-plan-20260820-000000.md",
+            supersedes: "tester-main-plan-20260820-000000.md",
             restorePoint: "/state/tester-main-autoplan-restore-20260820-000001.md",
-            gate: {type: "reframe", body: "The requirement was narrowed."},
             sections,
             independentReviewEvidence: "The outside voice challenged one premise.",
         });
@@ -368,13 +370,9 @@ describe("TypeScript-owned Plan base rendering", () => {
         expect(rendered).toBe([
             "# Plan",
             "",
-            "> Continues: tester-main-plan-20260820-000000.md",
+            "Supersedes: tester-main-plan-20260820-000000.md",
             "",
             "<!-- /autoplan restore point: /state/tester-main-autoplan-restore-20260820-000001.md -->",
-            "",
-            "## Gate — Reframe",
-            "",
-            "The requirement was narrowed.",
             "",
             "## Problem Statement",
             "",
@@ -392,6 +390,14 @@ describe("TypeScript-owned Plan base rendering", () => {
             "",
             "The repository is writable.",
             "",
+            "## Independent Review Evidence",
+            "",
+            "The outside voice challenged one premise.",
+            "",
+            "## Approaches Considered",
+            "",
+            "Compare typed and ad hoc writers.",
+            "",
             "## Recommended Approach",
             "",
             "Use the typed writer.",
@@ -404,15 +410,22 @@ describe("TypeScript-owned Plan base rendering", () => {
             "",
             "None.",
             "",
-            "## Independent Review Evidence",
+            "## Success Criteria",
             "",
-            "The outside voice challenged one premise.",
+            "The writer round-trips every semantic field.",
+            "",
+            "## Distribution Plan",
+            "",
+            "Ship the generated Claude and Codex Skills.",
+            "",
+            "## Next Steps",
+            "",
+            "Run the planning review chain.",
             "",
         ].join("\n"));
         expect(extractPlanBase(rendered)).toEqual({
-            continues: "tester-main-plan-20260820-000000.md",
+            supersedes: "tester-main-plan-20260820-000000.md",
             restorePoint: "/state/tester-main-autoplan-restore-20260820-000001.md",
-            gate: {type: "reframe", body: "The requirement was narrowed."},
             sections,
             independentReviewEvidence: "The outside voice challenged one premise.",
         });
@@ -426,9 +439,8 @@ describe("TypeScript-owned Plan base rendering", () => {
             "No new tasks from plan-review.",
         );
         const draft = {
-            continues: null,
+            supersedes: null,
             restorePoint: null,
-            gate: null,
             sections,
             independentReviewEvidence: null,
         };
@@ -447,9 +459,8 @@ describe("TypeScript-owned Plan base rendering", () => {
 
     test("replaces only the restore point through the typed base renderer", () => {
         const plan = replacePlanBase("# Plan\n", {
-            continues: null,
+            supersedes: null,
             restorePoint: null,
-            gate: null,
             sections,
             independentReviewEvidence: null,
         });
@@ -465,26 +476,13 @@ describe("TypeScript-owned Plan base rendering", () => {
         expect(checkPlanArtifactShape(updated)).toEqual([]);
     });
 
-    test("rejects unknown, duplicated, or model-owned fixed structure", () => {
+    test("rejects unknown or model-owned fixed structure", () => {
         expect(checkPlanArtifactShape("# Plan\n\n## Unknown\nValue.\n")).toContain(
             "unknown Plan section: ## Unknown",
         );
-        expect(checkPlanArtifactShape([
-            "# Plan",
-            "",
-            "## Gate — Reframe",
-            "",
-            "First.",
-            "",
-            "## Gate — Risk Accepted",
-            "",
-            "Second.",
-            "",
-        ].join("\n"))).toContain("Plan artifact may contain only one gate outcome");
         expect(() => replacePlanBase("# Plan\n", {
-            continues: null,
+            supersedes: null,
             restorePoint: null,
-            gate: null,
             sections: {...sections, problemStatement: "Body.\n\n## Injected\nOwned by model."},
             independentReviewEvidence: null,
         })).toThrow("cannot contain a first- or second-level heading");

@@ -1,56 +1,31 @@
 /**
- * @fileoverview 构建计划阶段的问题澄清格式
+ * @fileoverview 构建 Plan 阶段的工程需求补充规则
  */
 
 /**
- * 生成 Plan 阶段的需求澄清规则
+ * 生成 Plan 调查后的缺失信息检查规则
  *
- * 由 plan Skill 在反证检查前消费并落实原因代价和范围
- * @returns 需求澄清规则
+ * 由 plan Skill 在相关 Plan 搜索前消费，只补充会改变工程方案的信息
+ * @returns 四类缺失信息及提问边界
  */
 export function genPlanQuestionFormat(): string {
-    return `Resolve all three fields that clarify WHAT to build: Why, Cost, and Scope.
-The fields are mandatory; three questions are not. Extract answers from the user's existing
-request and earlier answers before asking anything. Do not ask for a field the user has already
-answered. Ask only for fields that are missing, vague, or contradictory, one at a time via
-AskUserQuestion, waiting for each answer.
+    return `Check only these four engineering facts after investigating the request and repository:
 
-#### Q1: Why — What problem does this solve? What's the concrete pain?
+1. What behavior must change.
+2. What behavior must remain unchanged.
+3. What scope is included in this Plan.
+4. How completion will be verified.
 
-A good answer:
-  Names a specific scenario or past incident. "Every time I switch branches and need
-  a historical plan, I grep the directory by hand — 3-5 minutes, several times a week."
+Use the user's request, earlier answers, code, tests, documentation, and current behavior before asking
+anything. Do not ask when the request or repository evidence already answers it. Ask only when a fact is
+missing or contradictory and the answer would materially change the Plan. Ask one decision at a time via
+AskUserQuestion and wait for its answer.
 
-A weak answer:
-  "The code is messy." / "UX could be better." / "It feels like we should."
-  Cannot name one concrete thing that happened.
+For each unresolved fact, show the evidence already known and explain what part of the Plan depends on the
+answer. Do not turn repository facts into preference questions. Do not ask for implementation details that
+belong in the later approach comparison.
 
-If the ask is a solution ("add a cache") and the underlying problem is still missing, push once:
-  "That sounds like an approach, not the problem. What's the real thing it solves?"
-
-#### Q2: Cost — What happens if we do nothing?
-
-A good answer:
-  Quantifies the cost: time lost, errors caused, rework, people affected.
-  "Every cross-branch plan lookup costs 3-5 minutes of manual grep. Over a week, ~30 min."
-
-A weak answer:
-  "It's not great." / "We might need it later." / Cannot name a concrete cost.
-
-#### Q3: Scope — What's in this round, what's explicitly out, what must not be touched?
-
-A good answer:
-  Concrete scope, explicit non-goals, clear red lines.
-  "This round: plan lookup only. Out: plan-case and review lookup. Red line: existing
-  branch-keyed plan file resolution must not break."
-
-A weak answer:
-  "We'll do what we can." / States scope but draws no boundary. / Red lines unstated.
-
-#### Common Exit
-
-- All three fields clear, whether supplied up front or answered here → Step 3 (falsification gate).
-- A required field is vague → push once for specifics. Still vague → record it for plan.md's
-  Open Questions section (Step 5 writes it there), do not block, continue.
-- The resolved fields reveal no real problem → stop, record why, clean up.`;
+When all four facts are established, continue to Related Plan Discovery. If the user cannot settle a fact
+that is not required to compare approaches, record it in \`openQuestions\`. If the missing fact prevents a
+responsible approach comparison, stop and state exactly what information is still required.`;
 }

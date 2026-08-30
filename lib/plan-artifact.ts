@@ -32,21 +32,20 @@ export const PLAN_BASE_SECTION_FIELDS = [
     ["narrowestWedge", "## Narrowest Wedge"],
     ["nonGoals", "## Non-goals"],
     ["premises", "## Premises"],
+    ["approachesConsidered", "## Approaches Considered"],
     ["recommendedApproach", "## Recommended Approach"],
     ["risksAndDrawbacks", "## Risks & Drawbacks"],
     ["dependencies", "## Dependencies"],
     ["openQuestions", "## Open Questions"],
-] as const;
-// 计划门禁类型及固定标题
-export const PLAN_GATE_TYPES = [
-    ["reframe", "## Gate — Reframe"],
-    ["riskAccepted", "## Gate — Risk Accepted"],
-    ["unverified", "## Unverified — Gate Not Run"],
+    ["successCriteria", "## Success Criteria"],
+    ["distributionPlan", "## Distribution Plan"],
+    ["nextSteps", "## Next Steps"],
 ] as const;
 // 计划正文固定章节的规范顺序
 const PLAN_BODY_HEADINGS = [
-    ...PLAN_BASE_SECTION_FIELDS.map(([, heading]) => heading),
+    ...PLAN_BASE_SECTION_FIELDS.slice(0, 6).map(([, heading]) => heading),
     INDEPENDENT_REVIEW_EVIDENCE_HEADING,
+    ...PLAN_BASE_SECTION_FIELDS.slice(6).map(([, heading]) => heading),
     PROPOSED_DESIGN_HEADING,
     APPROVED_DESIGN_DIRECTION_HEADING,
     APPROVED_MOCKUPS_HEADING,
@@ -54,8 +53,6 @@ const PLAN_BODY_HEADINGS = [
     IMPLEMENTATION_TASKS_HEADING,
     DECISION_AUDIT_TRAIL_HEADING,
 ] as const;
-// 计划门禁结果的固定章节
-const PLAN_GATE_HEADINGS = PLAN_GATE_TYPES.map(([, heading]) => heading);
 // 条件生成且不得重复的计划章节
 const PLAN_SINGLETON_HEADINGS = [
     INDEPENDENT_REVIEW_EVIDENCE_HEADING,
@@ -122,20 +119,11 @@ export interface DecisionAuditRow {
 
 // 计划正文语义字段
 export type PlanBaseSectionField = (typeof PLAN_BASE_SECTION_FIELDS)[number][0];
-// 计划门禁类型
-export type PlanGateType = (typeof PLAN_GATE_TYPES)[number][0];
-
-// 计划门禁语义数据
-export interface PlanGateDraft {
-    type: PlanGateType;
-    body: string;
-}
 
 // 由模型提供且由写入器渲染的计划基础正文
 export interface PlanBaseDraft {
-    continues: string | null;
+    supersedes: string | null;
     restorePoint: string | null;
-    gate: PlanGateDraft | null;
     sections: Record<PlanBaseSectionField, string | null>;
     independentReviewEvidence: string | null;
 }
@@ -249,21 +237,21 @@ function sectionBody(text: string, heading: string): string | null {
 function planPrefixMetadata(
     text: string,
     sections: readonly MarkdownSection[],
-): {continues: string | null; restorePoint: string | null} {
+): {supersedes: string | null; restorePoint: string | null} {
     const prefix = text.slice(0, sections[0]?.start ?? text.length).trimEnd();
     const blocks = prefix.split("\n\n");
     if (blocks.shift() !== "# Plan") {
         throw new Error("Plan artifact must start with the fixed # Plan heading");
     }
-    let continues: string | null = null;
+    let supersedes: string | null = null;
     let restorePoint: string | null = null;
     for (const block of blocks) {
-        const lineage = /^> Continues: ([^/\\\r\n]+)$/.exec(block);
-        if (lineage !== null && continues === null && restorePoint === null) {
+        const lineage = /^Supersedes: ([^/\\\r\n]+)$/.exec(block);
+        if (lineage !== null && supersedes === null && restorePoint === null) {
             if (!PLAN_FILE_PATTERN.test(lineage[1]!)) {
-                throw new Error("Plan Continues metadata must name one canonical Plan filename");
+                throw new Error("Plan Supersedes metadata must name one canonical Plan filename");
             }
-            continues = lineage[1]!;
+            supersedes = lineage[1]!;
             continue;
         }
         const restore = /^<!-- \/autoplan restore point: ([^\r\n]+) -->$/.exec(block);
@@ -273,24 +261,17 @@ function planPrefixMetadata(
         }
         throw new Error("Plan artifact contains invalid or reordered title metadata");
     }
-    return {continues, restorePoint};
+    return {supersedes, restorePoint};
 }
 
 /**
  * 读取 TypeScript 所有的计划基础正文
  * @param text 完整计划正文
- * @returns 关联元数据、门禁和十个可选正文节点
+ * @returns 关联元数据、独立复核证据和十四个可选正文节点
  */
 export function extractPlanBase(text: string): PlanBaseDraft {
     const sections = secondLevelSections(text);
     const metadata = planPrefixMetadata(text, sections);
-    const gates = PLAN_GATE_TYPES.flatMap(([type, heading]) => {
-        const body = sectionBody(text, heading);
-        return body === null ? [] : [{type, body: body.trimEnd()}];
-    });
-    if (gates.length > 1) {
-        throw new Error("Plan artifact may contain only one gate outcome");
-    }
     const baseSections = Object.fromEntries(PLAN_BASE_SECTION_FIELDS.map(([field, heading]) => {
         const body = sectionBody(text, heading);
         return [field, body === null ? null : body.trimEnd()];
@@ -298,7 +279,6 @@ export function extractPlanBase(text: string): PlanBaseDraft {
     const independent = sectionBody(text, INDEPENDENT_REVIEW_EVIDENCE_HEADING);
     return {
         ...metadata,
-        gate: gates[0] ?? null,
         sections: baseSections,
         independentReviewEvidence: independent === null ? null : independent.trimEnd(),
     };
@@ -324,16 +304,16 @@ function semanticSectionBody(value: string, label: string): string {
 /**
  * 用结构化语义数据替换计划基础正文并保留机器尾部
  * @param text 完整计划正文
- * @param draft 关联元数据、门禁和十个可选正文节点
+ * @param draft 关联元数据、独立复核证据和十四个可选正文节点
  * @returns 固定标题和固定顺序的完整计划正文
  */
 export function replacePlanBase(text: string, draft: PlanBaseDraft): string {
     const blocks = ["# Plan"];
-    if (draft.continues !== null) {
-        if (!PLAN_FILE_PATTERN.test(draft.continues) || /[/\\]/.test(draft.continues)) {
-            throw new Error("Plan continues must be one canonical Plan filename");
+    if (draft.supersedes !== null) {
+        if (!PLAN_FILE_PATTERN.test(draft.supersedes) || /[/\\]/.test(draft.supersedes)) {
+            throw new Error("Plan supersedes must be one canonical Plan filename");
         }
-        blocks.push(`> Continues: ${draft.continues}`);
+        blocks.push(`Supersedes: ${draft.supersedes}`);
     }
     if (draft.restorePoint !== null) {
         const restorePoint = draft.restorePoint.trim();
@@ -342,26 +322,19 @@ export function replacePlanBase(text: string, draft: PlanBaseDraft): string {
         }
         blocks.push(`<!-- /autoplan restore point: ${restorePoint} -->`);
     }
-    if (draft.gate !== null) {
-        const gate = PLAN_GATE_TYPES.find(([type]) => type === draft.gate!.type);
-        if (gate === undefined) {
-            throw new Error("Plan gate has invalid type");
-        }
-        blocks.push(`${gate[1]}\n\n${semanticSectionBody(draft.gate.body, "Plan gate body")}`);
-    }
     for (const [field, heading] of PLAN_BASE_SECTION_FIELDS) {
         const body = draft.sections[field];
         if (body !== null) {
             blocks.push(`${heading}\n\n${semanticSectionBody(body, `Plan ${field}`)}`);
         }
-    }
-    if (draft.independentReviewEvidence !== null) {
-        blocks.push(
-            `${INDEPENDENT_REVIEW_EVIDENCE_HEADING}\n\n${semanticSectionBody(
-                draft.independentReviewEvidence,
-                "Plan independentReviewEvidence",
-            )}`,
-        );
+        if (field === "premises" && draft.independentReviewEvidence !== null) {
+            blocks.push(
+                `${INDEPENDENT_REVIEW_EVIDENCE_HEADING}\n\n${semanticSectionBody(
+                    draft.independentReviewEvidence,
+                    "Plan independentReviewEvidence",
+                )}`,
+            );
+        }
     }
 
     const sections = secondLevelSections(text);
@@ -1237,7 +1210,6 @@ export function checkPlanArtifactShape(text: string): string[] {
     }
     const knownHeadings = new Set<string>([
         ...PLAN_BODY_HEADINGS,
-        ...PLAN_GATE_HEADINGS,
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
     ]);
@@ -1247,21 +1219,6 @@ export function checkPlanArtifactShape(text: string): string[] {
         }
     }
     problems.push(...orderedSectionProblems(sections, PLAN_BODY_HEADINGS));
-    const problemStatement = sections.find(
-        (section) => section.heading === "## Problem Statement",
-    );
-    for (const heading of PLAN_GATE_HEADINGS) {
-        const matches = sections.filter((section) => section.heading === heading);
-        if (matches.length > 1) {
-            problems.push(`${heading.slice(3)} appears ${matches.length} times`);
-        }
-        if (
-            problemStatement !== undefined
-            && matches.some((section) => section.start > problemStatement.start)
-        ) {
-            problems.push(`${heading.slice(3)} must precede Problem Statement`);
-        }
-    }
     for (const heading of PLAN_SINGLETON_HEADINGS) {
         const matches = sections.filter((section) => section.heading === heading);
         if (matches.length > 1) {

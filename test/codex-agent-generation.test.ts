@@ -5,10 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {getHostConfig} from "../hosts";
 import {genAutoplanVoiceRules} from "../scripts/resolvers/gen-autoplan-voice-rules.ts";
 import {genImplementationParallelismAdvisory} from "../scripts/resolvers/gen-implementation-parallelism-advisory.ts";
-import {
-    genPlanFalsificationGate,
-    genPlanGateUnavailable,
-} from "../scripts/resolvers/gen-plan-falsification-gate.ts";
+import {genPlanIndependentReview} from "../scripts/resolvers/gen-plan-independent-review.ts";
 import {genReviewParallelChecklists} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
 import {genShipSubagentProtocol} from "../scripts/resolvers/gen-ship-subagent-protocol.ts";
 import type {BuildContext} from "../scripts/resolvers";
@@ -52,18 +49,16 @@ function occurrences(body: string, phrase: string): number {
 }
 
 describe("host-aware agent resolvers", () => {
-    test("planning reviews use dual voice on Claude and single host on Codex", () => {
-        const claudeGate = genPlanFalsificationGate(CLAUDE_CONTEXT);
-        expect(claudeGate).toContain("Claude subagent (Agent tool, foreground)");
-        expect(claudeGate).toContain("planning-voice-plan-falsification-blind-<unique>.md");
-        expect(claudeGate).toContain("planning-voice-plan-falsification-contextual-<unique>.md");
+    test("Plan review uses Codex first with one Claude fallback", () => {
+        const claudeReview = genPlanIndependentReview(CLAUDE_CONTEXT);
+        expect(claudeReview).toContain("Try Codex first");
+        expect(claudeReview).toContain("Only when Codex returns no usable result");
+        expect(claudeReview).toContain("one fresh Claude subagent");
 
-        const codexGate = genPlanFalsificationGate(CODEX_CONTEXT);
-        expect(codexGate).toContain("[external-claude-unavailable]");
-        expect(codexGate).toContain("Cross-model: N/A");
-        expect(codexGate).not.toContain("Agent tool");
-        expect(genPlanGateUnavailable(CODEX_CONTEXT))
-            .toContain("no cross-model fallback is available");
+        const codexReview = genPlanIndependentReview(CODEX_CONTEXT);
+        expect(codexReview).toContain("Try a fresh Codex reviewer first");
+        expect(codexReview).toContain("spawn_agent");
+        expect(codexReview).toContain("wait_agent");
 
         const claudeSetup = genAutoplanVoiceRules(CLAUDE_CONTEXT, "setup");
         expect(claudeSetup).toContain("Keep the Claude subagent only");
@@ -125,6 +120,14 @@ describe("Codex generated skills use the native agent protocol", () => {
             })),
         );
         expect(violations).toEqual([]);
+    });
+
+    test("uses the Codex model family instead of the Claude behavior patch", () => {
+        expect((getHostConfig("codex") as {defaultModel?: string}).defaultModel).toBe("gpt");
+        for (const document of DOCUMENTS) {
+            expect(document.body, document.skill)
+                .not.toContain("## Model-Specific Behavioral Patch (claude)");
+        }
     });
 
     test("generates the Codex safety skills with real Hook activation", () => {
@@ -210,8 +213,8 @@ describe("Codex generated skills use the native agent protocol", () => {
             .not.toContain("REVIEW_PARALLEL_CHECKLISTS");
     });
 
-    test("planning skills mark external Claude unavailable without substituting local Codex", () => {
-        for (const name of ["plan", "plan-review", "plan-eng-review", "plan-case", "autoplan"]) {
+    test("review-chain skills mark external Claude unavailable without substituting local Codex", () => {
+        for (const name of ["plan-review", "plan-eng-review", "plan-case", "autoplan"]) {
             const out = skill(name);
             expect(out, name).toContain("[external-claude-unavailable]");
             expect(out, name).toContain("Cross-model: N/A");
@@ -224,11 +227,14 @@ describe("Codex generated skills use the native agent protocol", () => {
         expect(autoplan).toContain("Intake → cross-model availability");
     });
 
-    test("plan emits one host-aware falsification section", () => {
+    test("plan emits one host-aware independent review before approach comparison", () => {
         const out = skill("plan");
-        expect(occurrences(out, "## Step 3 — Falsification Gate")).toBe(1);
-        expect(occurrences(out, "### 3.3 The three falsification axes")).toBe(1);
-        expect(occurrences(out, "### 3.4 Evidence table")).toBe(1);
+        expect(occurrences(out, "## Step 6 — Optional Independent Review")).toBe(1);
+        expect(occurrences(out, "## Step 7 — Compare Approaches")).toBe(1);
+        expect(out.indexOf("## Step 6 — Optional Independent Review"))
+            .toBeLessThan(out.indexOf("## Step 7 — Compare Approaches"));
+        expect(out).toContain("spawn_agent");
+        expect(out).toContain("wait_agent");
     });
 
     test("plan engineering review uses host-neutral workspace guidance", () => {

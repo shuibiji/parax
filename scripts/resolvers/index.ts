@@ -34,10 +34,7 @@ import {
 } from "./gen-tasks-section.ts";
 import {genAutoplanVoiceRules} from "./gen-autoplan-voice-rules.ts";
 import {genPlanCaseAdversarialReview} from "./gen-plan-case-adversarial-review.ts";
-import {
-    genPlanFalsificationGate,
-    genPlanGateUnavailable,
-} from "./gen-plan-falsification-gate.ts";
+import {genPlanIndependentReview} from "./gen-plan-independent-review.ts";
 import {genShipSubagentProtocol} from "./gen-ship-subagent-protocol.ts";
 import {genImplementationParallelismAdvisory} from "./gen-implementation-parallelism-advisory.ts";
 import {genPlanSelectionPolicy} from "./gen-plan-selection-policy.ts";
@@ -115,17 +112,11 @@ export const RESOLVERS: Record<string, Resolver> = {
      */
     PLAN_CASE_ADVERSARIAL_REVIEW: (ctx) => genPlanCaseAdversarialReview(ctx),
     /**
-     * 在模板渲染阶段生成 Plan 反证检查内容
+     * 在模板渲染阶段生成 Plan 单次独立复核规则
      * @param ctx 构建上下文
      * @returns 供 Plan 消费的正文
      */
-    PLAN_FALSIFICATION_GATE: (ctx) => genPlanFalsificationGate(ctx),
-    /**
-     * 在模板渲染阶段生成 Plan 反证检查不可用时的处理规则
-     * @param ctx 构建上下文
-     * @returns 供 Plan 消费的正文
-     */
-    PLAN_GATE_UNAVAILABLE: (ctx) => genPlanGateUnavailable(ctx),
+    PLAN_INDEPENDENT_REVIEW: (ctx) => genPlanIndependentReview(ctx),
     /**
      * 在模板渲染阶段生成 Ship 独立审计派发与等待协议
      * @param ctx 构建上下文

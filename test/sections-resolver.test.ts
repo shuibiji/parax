@@ -188,8 +188,8 @@ describe("SECTION_INDEX follows the target host", () => {
     });
 
     test("the optional argument selects another Skill manifest", () => {
-        const output = genSectionIndex(context({skill: "ship"}), "plan");
-        expect(output).toContain("sections/plan-writing.md");
+        const output = genSectionIndex(context({skill: "ship"}), "plan-review");
+        expect(output).toContain("sections/review-sections.md");
     });
 });
 

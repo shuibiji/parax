@@ -6,8 +6,6 @@ import type {BuildContext} from ".";
 
 // 规划独立复核支持的阶段
 export const PLANNING_VOICE_PHASES = [
-    "plan-falsification",
-    "plan-draft",
     "plan-review",
     "plan-eng-review",
     "plan-case",
@@ -37,27 +35,6 @@ interface PhaseSpec {
 
 // 各规划复核阶段的证据输入和挑战重点
 const PHASES: Record<PlanningVoicePhase, PhaseSpec> = {
-    "plan-falsification": {
-        label: "requirement falsification",
-        baseInputs: `the full structured evidence packet, its absolute path, and the repository root`,
-        contextualInputs: `the plan author's current conclusions, accepted and rejected alternatives,
-and unresolved tensions from intake`,
-        challenge: `Try to falsify the requirement along all three axes:
-- **A: Wrong direction** — the problem is real, but this approach will not solve it.
-- **B: Wrong timing** — the approach may be right, but it should not be done now.
-- **C: Blind spots** — the approach has an unaddressed failure mode.
-For every axis, cite the evidence checked. If the requirement survives, state the positive
-evidence supporting it; absence of counter-evidence is not positive evidence`,
-    },
-    "plan-draft": {
-        label: "completed plan draft",
-        baseInputs: `the full completed plan draft, its path when one exists, and the repository root`,
-        contextualInputs: `the authoring context's current findings, the falsification summary,
-prior planning decisions, and explicit tensions that still need re-evaluation`,
-        challenge: `Find what the completed draft missed: logical gaps, unstated assumptions,
-overcomplexity, feasibility risks, missing dependencies or sequencing issues, and strategic miscalibration.
-Ask whether this is the right thing to build at all. Be direct and terse`,
-    },
     "plan-review": {
         label: "plan review",
         baseInputs: `the full plan, its absolute path, and the repository root`,
@@ -96,7 +73,7 @@ review it, do not skip it.`;
 /**
  * 生成规划工作流的独立复核可用性探测规则
  *
- * 由 plan plan-review plan-eng-review plan-case 和 autoplan Skills 经各自生成器消费
+ * 由 plan-review plan-eng-review plan-case 和 autoplan Skills 经各自生成器消费
  * @param ctx 构建上下文
  * @returns 当前宿主的独立复核预检规则
  */
@@ -131,7 +108,7 @@ A failed outside voice never blocks the completed primary review.`;
 /**
  * 生成指定规划阶段的独立复核执行规则
  *
- * 由 plan plan-review plan-eng-review plan-case 和 autoplan Skills 经各自生成器消费
+ * 由 plan-review plan-eng-review plan-case 和 autoplan Skills 经各自生成器消费
  * @param ctx 构建上下文
  * @param phase 规划复核阶段
  * @returns 当前宿主和阶段的复核执行规则

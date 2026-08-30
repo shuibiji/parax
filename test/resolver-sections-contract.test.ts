@@ -215,7 +215,7 @@ describe("counter-evidence absence is not proof", () => {
 });
 
 describe("planning outside-voice availability and independence", () => {
-    for (const skill of ["plan", "plan-review", "plan-eng-review"]) {
+    for (const skill of ["plan-review", "plan-eng-review"]) {
         const output = flat(genOutsideVoice(context({skillName: skill, hostName: "claude"})));
 
         test(`${skill} branches on exitCode instead of available`, () => {
@@ -260,19 +260,12 @@ describe("planning outside-voice availability and independence", () => {
             expect(output, `${skill} has no ledger write`).toContain('"type":"outside-voice"');
             expect(output).toContain('"source":"codex+subagent|codex-only|subagent-only|unavailable"');
         }
-        expect(flat(genOutsideVoice(context({skillName: "plan", hostName: "claude"}))))
-            .not.toContain('"type":"outside-voice"');
     });
 
     test("independent reviews do not modify plan.md evidence sections", () => {
         const output = flat(genOutsideVoice(context({skillName: "plan-review", hostName: "claude"})));
         expect(output).toContain("**No document write.**");
         expect(output).toContain("Do NOT write or edit any `## Independent Review Evidence` section");
-    });
-
-    test("plan does not edit a file that has not been written", () => {
-        const output = flat(genOutsideVoice(context({skillName: "plan", hostName: "claude"})));
-        expect(output).toContain("Do NOT try to Edit a file that does not exist");
     });
 });
 
@@ -346,66 +339,81 @@ describe("review report replacement preserves terminal CASE ordering", () => {
     });
 });
 
-describe("plan motivation fields", () => {
+describe("Plan material engineering facts", () => {
     const output = flat(genPlanQuestionFormat());
 
-    test("requires all three fields without re-asking supplied answers", () => {
-        expect(output).toContain("The fields are mandatory; three questions are not");
-        expect(output).toContain("Do not ask for a field the user has already answered");
-        expect(output).toContain("Ask only for fields that are missing, vague, or contradictory");
-        expect(output).toContain("one at a time via AskUserQuestion");
+    test("checks all four facts without re-asking established evidence", () => {
+        for (const fact of [
+            "What behavior must change",
+            "What behavior must remain unchanged",
+            "What scope is included in this Plan",
+            "How completion will be verified",
+        ]) {
+            expect(output).toContain(fact);
+        }
+        expect(output).toContain("Do not ask when the request or repository evidence already answers it");
+        expect(output).toContain("Ask one decision at a time via AskUserQuestion");
     });
 
-    test("pushes a proposed solution back to the underlying problem once", () => {
-        expect(output).toContain("That sounds like an approach, not the problem");
+    test("records a non-blocking unresolved fact in openQuestions", () => {
+        expect(output).toContain("record it in `openQuestions`");
+        expect(output).toContain("not required to compare approaches");
     });
 
-    test("records a still-vague field without blocking", () => {
-        expect(output).toContain("Still vague → record it for plan.md's Open Questions");
-        expect(output).toContain("do not block, continue");
-    });
-
-    test("stops when the resolved fields reveal no real problem", () => {
-        expect(output).toContain("The resolved fields reveal no real problem → stop, record why");
+    test("stops when missing information prevents approach comparison", () => {
+        expect(output).toContain("prevents a responsible approach comparison");
+        expect(output).toContain("state exactly what information is still required");
     });
 });
 
-describe("plan sections are not an admission checklist", () => {
+describe("Plan semantic field and publication mapping", () => {
     const output = flat(genPlanSections());
 
-    test("an absent optional heading is not structural corruption", () => {
-        expect(output).toContain('A missing optional heading is never "structurally broken"');
+    test("maps every accepted semantic field to one fixed heading", () => {
+        const mappings = [
+            ["problemStatement", "## Problem Statement"],
+            ["motivation", "## Motivation"],
+            ["constraints", "## Constraints"],
+            ["narrowestWedge", "## Narrowest Wedge"],
+            ["nonGoals", "## Non-goals"],
+            ["premises", "## Premises"],
+            ["approachesConsidered", "## Approaches Considered"],
+            ["recommendedApproach", "## Recommended Approach"],
+            ["risksAndDrawbacks", "## Risks & Drawbacks"],
+            ["dependencies", "## Dependencies"],
+            ["openQuestions", "## Open Questions"],
+            ["successCriteria", "## Success Criteria"],
+            ["distributionPlan", "## Distribution Plan"],
+            ["nextSteps", "## Next Steps"],
+        ];
+        for (const [field, heading] of mappings) {
+            expect(output).toContain(`\`${field}\``);
+            expect(output).toContain(`\`${heading}\``);
+        }
     });
 
-    test("a thin plan is revised or kept by the user", () => {
-        expect(output).toContain("do NOT delete it for missing headings");
-        expect(output, "Unapproved draft handling is missing")
-            .toContain("A user who walks away leaves no final plan; remove the staged file");
-        expect(output).not.toContain("staged file and its lock");
+    test("keeps formal structure and publication inside TypeScript", () => {
+        expect(output).toContain("TypeScript owns the formal path, filename, metadata, Markdown headings");
+        expect(output).toContain("write one closed semantic JSON object");
+        expect(output).toContain("containing only `sections` and `independentReviewEvidence`");
     });
 
-    test("publishes new and revised plans only through the TypeScript writer", () => {
-        expect(output).toContain("`new-publish` creates the reserved new plan");
-        expect(output).toContain("`plan-replace` validates the complete revision");
-        expect(output).toContain("rejects a stale baseline");
-        expect(output).toContain("atomically replaces the exact existing plan");
-        expect(output).not.toContain("Publish with the Step 6.3 `mv`");
-        expect(output).not.toContain("edit its body directly");
+    test("derives current-branch Supersedes without modifying the prior Plan", () => {
+        expect(output).toContain("strictly parses the most recently modified one");
+        expect(output).toContain("writes its filename in `Supersedes`");
+        expect(output).toContain("The prior Plan remains unchanged");
     });
 
-    test("CASE remains supplementary to the complete plan", () => {
-        expect(output).toContain("CASE is not a substitute for a Success Criteria section or any other plan content");
-        expect(output).toContain("supplementary product-to-development behavior standards");
-        expect(output).toContain("The plan remains the primary requirement");
+    test("records one optional independent review only when usable", () => {
+        expect(output).toContain("When the optional independent review returned one usable result");
+        expect(output).toContain("otherwise pass `null`");
     });
 
-    test("independent review evidence is omitted when unavailable", () => {
-        expect(output).toContain("do not write an empty one");
-    });
-
-    test("standalone review writes the report and Autoplan leaves ledger evidence", () => {
-        expect(output).toContain("Autoplan logs reviews to the ledger instead");
-        expect(output).toContain("the next standalone review rebuilds the report from that ledger");
+    test("publishes durably and strictly reads the formal Plan", () => {
+        expect(output).toContain("acquires the Plan-family lock");
+        expect(output).toContain("atomically renames it");
+        expect(output).toContain("strictly reads the formal Plan before returning its path");
+        expect(output).toContain("Concurrent publications receive distinct canonical filenames");
     });
 });
 
