@@ -1,3 +1,4 @@
+// * @fileoverview 验证设计偏好档案的读写与衰减
 // Tier: gate · Cost: free · Method: approved run artifacts, real profile bytes, decay, and concurrent subprocesses.
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
@@ -100,7 +101,9 @@ function record(options: {
 }
 
 afterEach(() => {
-    for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("design taste profile", () => {

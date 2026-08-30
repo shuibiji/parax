@@ -1,3 +1,4 @@
+// * @fileoverview 验证 Autoplan UI 全流程的真实代理接线
 // Tier: periodic · Cost: paid · Method: real-agent UI Autoplan Phase 0 through 4 with real Codex imagegen and scripted loopback board feedback.
 import {expect, test} from "bun:test";
 import {

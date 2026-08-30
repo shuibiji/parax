@@ -1,3 +1,4 @@
+// * @fileoverview 验证计划设计评审各轮的语义输出
 // Tier: gate · Cost: paid · Method: seven bounded current-route generations plus an independent judge.
 import {expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
@@ -80,11 +81,15 @@ type SemanticJudgment = Record<string, unknown> & {
 function extractPassInstructions(source: string, passNumber: number): string {
     const marker = `### Pass ${passNumber} —`;
     const start = source.indexOf(marker);
-    if (start < 0) throw new Error(`production review section is missing ${marker}`);
+    if (start < 0) {
+        throw new Error(`production review section is missing ${marker}`);
+    }
     const nextPass = source.indexOf("\n### Pass ", start + marker.length);
     const requiredOutputs = source.indexOf("\n## Required Plan Outputs", start + marker.length);
     const end = nextPass >= 0 ? nextPass : requiredOutputs;
-    if (end < 0) throw new Error(`production review section has no end for ${marker}`);
+    if (end < 0) {
+        throw new Error(`production review section has no end for ${marker}`);
+    }
     return source.slice(start, end).trim();
 }
 

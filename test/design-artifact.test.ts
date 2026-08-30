@@ -1,3 +1,4 @@
+// * @fileoverview 验证设计产物的创建与审批
 // Tier: gate · Cost: free · Method: synthetic run artifacts and real media bytes.
 import {afterEach, describe, expect, test} from "bun:test";
 import {

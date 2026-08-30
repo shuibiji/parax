@@ -1,3 +1,4 @@
+// * @fileoverview 验证 Autoplan 双声评审合同
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";

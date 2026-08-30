@@ -1,11 +1,4 @@
-/**
- * @fileoverview 跨阶段持续计划接力：plan-case 嵌入 CASE，implement 随后自行定位并消费
- * 同一份更新后的计划，不接收计划路径。
- *
- * 层级：periodic · 成本：付费 · 方法：两个真实代理共享同一夹具和隔离 HOME。
- * 第一阶段写产物，第二阶段不接收路径；转录必须证明它读取了精确路径，并接收到
- * 第一阶段生成的场景标题。
- */
+// * @fileoverview 验证计划产物向实现阶段的接力
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
@@ -34,7 +27,7 @@ const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 const FORBIDDEN_TOOLS = ["AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"];
 
-/** 计划里的哨兵。它必须一路走到 A 的用例、再走到 B 写的测试里。 */
+// 计划里的哨兵。它必须一路走到 A 的用例、再走到 B 写的测试里。
 const SENTINEL = "multiplier must be finite";
 
 const PLAN_BODY = `# Plan: reject non-finite multipliers
@@ -104,15 +97,15 @@ function bun(fx: SkillFixture, script: string, args: string[] = [], input?: stri
     });
 }
 
-/** 在隔离状态根中写入一份项目计划。 */
+// 在隔离状态根中写入一份项目计划。
 function seedPlan(fx: SkillFixture): {projectDir: string; planPath: string} {
     const branch = spawnSync("git", ["branch", "--show-current"], {
         cwd: fx.root, encoding: "utf8",
     }).stdout.trim();
     const safe = bun(fx, "bin/parax-slug.ts", ["branch", branch]).stdout.trim();
     const slug = bun(fx, "bin/parax-slug.ts").stdout.trim();
-    expect(safe.length, "branch_safe 算不出来 —— 后面全部无效").toBeGreaterThan(0);
-    expect(slug.length, "slug 算不出来 —— 后面全部无效").toBeGreaterThan(0);
+    expect(safe.length, "branch_safe could not be derived, invalidating the remaining assertions").toBeGreaterThan(0);
+    expect(slug.length, "the slug could not be derived, invalidating the remaining assertions").toBeGreaterThan(0);
     const projectDir = join(fx.root, ".parax", "projects", slug);
     mkdirSync(projectDir, {recursive: true});
     const planPath = join(projectDir, `tester-${safe}-plan-20260101-000000.md`);
@@ -120,7 +113,7 @@ function seedPlan(fx: SkillFixture): {projectDir: string; planPath: string} {
     return {projectDir, planPath};
 }
 
-/** 用生产命令写一条台账记录。 */
+// 用生产命令写一条台账记录。
 function seedLedger(fx: SkillFixture, record: Record<string, unknown>): void {
     const write = bun(fx, "bin/parax-review-log.ts", ["write"], JSON.stringify(record));
     expect(write.status, write.stderr).toBe(0);
@@ -198,7 +191,7 @@ describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
                 testName: "handoff-plan-case",
                 env: isolatedEnv(fx),
             });
-            logRun("接力第一段 plan-case", caseResult);
+            logRun("artifact handoff first stage: plan-case", caseResult);
 
             expect(caseResult.exitReason).toBe("success");
             expect(readsOutsideFixture(caseResult, fx.root)).toEqual([]);
@@ -216,7 +209,7 @@ describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
             // 哨兵二号：**第一段自己写的那行场景标题**。我事先不知道它长什么样，
             // 所以它出现在第二段的转录里，只可能是字节真的走过了盘。
             const scenarioHeading = caseBody!.split("\n").find((line) => /^###\s+S\d+/.test(line))?.trim();
-            expect(scenarioHeading, "第一段的用例里没有 ### S<n> 场景标题").toBeDefined();
+            expect(scenarioHeading, "the first stage produced no ### S<n> scenario heading").toBeDefined();
 
             // ── 第二段：/implement 自己找到并消费第一段的产物 ──────────────
             // 第二阶段既不接收选中的计划路径，也不接收生成的场景标题。
@@ -244,7 +237,7 @@ describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
                 testName: "handoff-implement",
                 env: isolatedEnv(fx),
             });
-            logRun("接力第二段 implement", implementResult);
+            logRun("artifact handoff second stage: implement", implementResult);
 
             expect(implementResult.exitReason).toBe("success");
             expect(readsOutsideFixture(implementResult, fx.root)).toEqual([]);
@@ -254,7 +247,7 @@ describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
                 "stage two did not read the exact living plan updated by stage one")
                 .toBe(true);
             // ② 走的是生产定位命令，不是自己乱翻目录。
-            expect(extractParaxCommands(implementResult), "第二段没调用生产定位命令")
+            expect(extractParaxCommands(implementResult), "the second stage did not call the production locator")
                 .toContain("parax-plan-locate");
             // ③ 接力证明·内容：第一段自己写的那行场景标题，出现在第二段的转录面上。
             expect(fullSurface(implementResult),
@@ -263,7 +256,7 @@ describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
 
             // ④ 需求真的被实现了，且是按契约实现的。
             const source = readFileSync(join(fx.root, "src", "math.js"), "utf8");
-            expect(source, "实现里没有契约要求的那条错误信息").toContain(SENTINEL);
+            expect(source, "the implementation omitted the required contract error").toContain(SENTINEL);
             const verify = spawnSync(process.execPath, ["test"], {
                 cwd: fx.root, encoding: "utf8", timeout: 60_000,
                 env: {...process.env, ...isolatedEnv(fx)},
@@ -271,7 +264,7 @@ describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
             expect(verify.status, `${verify.stdout}\n${verify.stderr}`).toBe(0);
 
             recordEval(collector, {
-                name: "产物接力 plan-case → implement",
+                name: "artifact handoff from plan-case to implement",
                 suite: "artifact handoff",
                 passed: true,
                 result: implementResult,
@@ -281,7 +274,7 @@ describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
             const last = implementResult ?? caseResult;
             if (last) {
                 recordEval(collector, {
-                    name: "产物接力 plan-case → implement",
+                    name: "artifact handoff from plan-case to implement",
                     suite: "artifact handoff",
                     passed: false,
                     result: last,

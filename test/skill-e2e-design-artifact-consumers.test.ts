@@ -1,3 +1,4 @@
+// * @fileoverview 验证设计产物消费方的真实链路
 // Tier: periodic · Cost: paid · Method: real-agent exact finalized-artifact selection and consumer side effects.
 import {describe, expect, test} from "bun:test";
 import {

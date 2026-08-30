@@ -1,3 +1,4 @@
+// * @fileoverview 验证浏览器命令的输入安全边界
 // Tier: gate · Cost: free · Method: malicious input partitions without real credentials.
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
@@ -17,7 +18,11 @@ function fixture(name: string): string {
     roots.push(root);
     return root;
 }
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true}); });
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
 
 describe("browser security", () => {
     test("allows local development URLs and rejects schemes and embedded credentials", () => {

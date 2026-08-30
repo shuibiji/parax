@@ -1,3 +1,4 @@
+// * @fileoverview 采集并比较仓库检出状态
 import {createHash} from "node:crypto";
 import {lstatSync, readFileSync, readlinkSync} from "node:fs";
 import {join} from "node:path";

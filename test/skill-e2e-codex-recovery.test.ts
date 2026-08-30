@@ -1,10 +1,4 @@
-/**
- * @fileoverview The generated Codex skill must consume production recovery statuses correctly.
- *
- * Tier: periodic. Cost: paid Claude, fake Codex. Method: a real Claude Code process reads the
- * generated skill and drives the production adapter against an isolated Codex process whose
- * raw JSONL selects one recovery state. Each scenario verifies adapter calls and saved state.
- */
+// * @fileoverview 验证 Codex 调用失败后的恢复链路
 import {randomUUID} from "node:crypto";
 import {
     chmodSync,

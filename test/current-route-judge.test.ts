@@ -1,3 +1,6 @@
+/**
+ * @fileoverview 验证当前模型路由判官的传输与解析
+ */
 import {describe, expect, test} from "bun:test";
 
 import {
@@ -110,7 +113,9 @@ describe("current-route LLM judge", () => {
         let calls = 0;
         const transport: CurrentJudgeTransport = async () => {
             calls++;
-            if (calls === 1) throw Object.assign(new Error("rate limited"), {status: 429});
+            if (calls === 1) {
+                throw Object.assign(new Error("rate limited"), {status: 429});
+            }
             return response("{\"passed\":true}");
         };
 

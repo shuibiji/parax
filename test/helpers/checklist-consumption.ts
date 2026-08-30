@@ -1,3 +1,4 @@
+// * @fileoverview 检查清单产物的读取与消费证据
 import {join} from "node:path";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";
 import {mainSessionCalls} from "./transcript-analysis.ts";

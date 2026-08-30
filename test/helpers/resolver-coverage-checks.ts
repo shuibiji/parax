@@ -1,18 +1,9 @@
-/**
- * @fileoverview 生成器覆盖登记表的对账函数。
- *
- * 每个函数**返回失败清单,不做断言** —— 照 `skill-coverage-checks.ts` 的规矩。
- * 这样才能喂它一份故意弄坏的登记表、验它真的会报错;一个自己坏掉的对账函数
- * 会在一片绿里什么都不验,只有反面用例抓得到。
- *
- * 读文件失败就变成清单里的一条,不往外抛 —— 抛出去测试断在半路,
- * 后面的检查一条都不跑,报告里也看不出哪些通过了。
- */
+// * @fileoverview 实现生成器覆盖登记表的对账检查
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
 import {RESOLVER_COVERAGE, type ResolverCoverage} from "./resolver-coverage-registry.ts";
 
-/** 盘上有哪些生成器 —— 以 `scripts/resolvers/**\/gen-*.ts` 为准。 */
+// 盘上有哪些生成器 —— 以 `scripts/resolvers/**\/gen-*.ts` 为准。
 export function discoverResolvers(root: string): string[] {
     const out: string[] = [];
     for (const sub of ["scripts/resolvers", "scripts/resolvers/preamble"]) {
@@ -25,7 +16,7 @@ export function discoverResolvers(root: string): string[] {
     return out.sort();
 }
 
-/** 一个生成器文件导出的生成函数名。 */
+// 一个生成器文件导出的生成函数名。
 function exportsOf(root: string, rel: string): string[] {
     try {
         const src = readFileSync(join(root, rel), "utf8");
@@ -33,7 +24,7 @@ function exportsOf(root: string, rel: string): string[] {
     } catch { return []; }
 }
 
-/** index.ts 里映射到这些函数的占位符 token。 */
+// index.ts 里映射到这些函数的占位符 token。
 function tokensOf(root: string, fns: string[]): string[] {
     let index: string;
     try { index = readFileSync(join(root, "scripts/resolvers/index.ts"), "utf8"); }
@@ -66,7 +57,7 @@ export function checkResolverRegistry(
         if (!registered.has(f)) {
             failures.push(
                 `盘上有生成器但登记表里没有(等于没人盯着): ${f} —— ` +
-                "去 test/helpers/resolver-coverage-registry.ts 加一条",
+                "add an entry to test/helpers/resolver-coverage-registry.ts",
             );
         }
     }
@@ -93,7 +84,7 @@ export function checkResolverRegistry(
             if (!r.todo?.trim()) {
                 failures.push(
                     `${r.file}: 没有守卫却也没写 todo —— ` +
-                    "欠账要写明欠什么,否则下一个人无从判断该补什么",
+                    "a todo must state the missing guard clearly",
                 );
             }
             continue;
@@ -120,8 +111,8 @@ export function checkResolverRegistry(
             if (!r.via) {
                 failures.push(
                     `${r.file}: 守卫 ${g} 里找不到 [${names.join(", ")}] 中的任何一个 —— ` +
-                    "登记是装饰性的,它并没有在守这个生成器。" +
-                    "若是经装配器间接守的,填 via 字段指向那个装配器",
+                    "the registration is decorative and does not guard this generator." +
+                    "use via to name the assembler when coverage is indirect",
                 );
                 continue;
             }
@@ -140,7 +131,7 @@ export function checkResolverRegistry(
             if (!real.some((n) => viaSrc.includes(n))) {
                 failures.push(
                     `${r.file}: 装配器 ${r.via} 里找不到 [${real.join(", ")}] —— ` +
-                    "这条间接路径不通,登记仍是装饰性的",
+                    "the indirect path is disconnected, leaving the registration decorative",
                 );
                 continue;
             }
@@ -149,7 +140,7 @@ export function checkResolverRegistry(
             if (!viaExports.some((n) => src.includes(n))) {
                 failures.push(
                     `${r.file}: 守卫 ${g} 里找不到装配器的导出 [${viaExports.join(", ")}] —— ` +
-                    "它并没有在走 via 声明的那条路径",
+                    "the guard does not follow the path declared by via",
                 );
             }
         }
@@ -158,7 +149,7 @@ export function checkResolverRegistry(
     return failures;
 }
 
-/** 当前还欠着守卫的生成器（供报表用，不是失败）。 */
+// 当前还欠着守卫的生成器（供报表用，不是失败）。
 export function resolversWithoutGuards(
     rows: readonly ResolverCoverage[] = RESOLVER_COVERAGE,
 ): string[] {

@@ -1,3 +1,4 @@
+// * @fileoverview 验证计划设计评审的静态合同
 // Tier: gate · Cost: free · Method: static product contract plus isolated CLI execution.
 import {afterEach, describe, expect, test} from "bun:test";
 import {

@@ -1,9 +1,4 @@
-/**
- * @fileoverview 经验检索契约:黑盒起子进程跑 parax-learning.ts search,核对旗标解析
- * 与检索语义。钉死的行为:纯旗标参数(--query/--type/--limit,无位置参数)、
- * 不带词按有效置信度取前 N、多词 token-OR、skill 字段不参与匹配、
- * 同 type+key 去重留最新、observed/inferred 随时间衰减、坏行跳过不炸。
- */
+// * @fileoverview 验证学习记录检索与过滤语义
 import {describe, test, expect, beforeAll, afterAll} from "bun:test";
 import {mkdtempSync, mkdirSync, writeFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
@@ -16,7 +11,7 @@ const SLUG = Bun.spawnSync(["bun", "bin/parax-slug.ts"], {cwd: ROOT, stdout: "pi
 let HOME = "";
 let DIR = "";
 
-/** 距今 days 天前的 ISO 日期(yyyy-mm-dd)。 */
+// 距今 days 天前的 ISO 日期(yyyy-mm-dd)。
 function daysAgo(days: number): string {
     return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 }
@@ -72,65 +67,65 @@ afterAll(() => {
     rmSync(HOME, {recursive: true, force: true});
 });
 
-describe("检索旗标解析", () => {
-    test("不带词:返回全部(去重后)按有效置信度降序,坏行跳过", () => {
+describe("search flag parsing", () => {
+    test("an empty query returns deduplicated valid records by effective confidence", () => {
         const all = search();
         // 有效置信度:race-window 9 > no-source 8(不衰减)> batch-probe 7 = dual-voice 7 > bun-flag 6 = stale-obs(8-2) 6 > old-guess(7-3) 4
         expect(all.map((r) => r.key)).toEqual(["race-window", "no-source", "batch-probe", "dual-voice", "bun-flag", "stale-obs", "old-guess"]);
     });
 
-    test("--limit 从第一个参数位就生效(不吃进查询词)", () => {
+    test("--limit works in the first argument position without entering the query", () => {
         expect(search("--limit", "100").length).toBe(7);
         expect(search("--limit", "2").length).toBe(2);
     });
 
-    test("--query 多词 token-OR:任一词命中即返回", () => {
+    test("--query uses token OR semantics for multiple terms", () => {
         const hits = search("--query", "watcher codegraph");
         expect(hits.map((r) => r.key).sort()).toEqual(["batch-probe", "race-window"]);
     });
 
-    test("--type 过滤与 --query 可组合", () => {
+    test("--type combines with --query", () => {
         const hits = search("--type", "pitfall", "--query", "watcher");
         expect(hits.length).toBe(1);
         expect(hits[0]!.key).toBe("race-window");
     });
 });
 
-describe("检索语义", () => {
-    test("skill 字段不参与匹配:按 skill 名查返回空", () => {
+describe("search semantics", () => {
+    test("the skill field does not participate in query matching", () => {
         expect(search("--query", "plan").length).toBe(0);
         expect(search("--query", "implement").length).toBe(0);
     });
 
-    test("同 type+key 去重留最新", () => {
+    test("duplicate type and key pairs keep the newest record", () => {
         const hits = search("--query", "bun");
         expect(hits.length).toBe(1);
         expect(hits[0]!.insight).toBe("bun test needs explicit dir");
     });
 
-    test("observed/inferred 随时间衰减;user-stated/cross-model 不衰减", () => {
+    test("observed and inferred records decay while durable sources do not", () => {
         expect(search("--query", "monday")[0]!._effectiveConfidence).toBe(6);   // observed 8-2
         expect(search("--query", "queue")[0]!._effectiveConfidence).toBe(4);    // inferred 7-3
         expect(search("--query", "watcher")[0]!._effectiveConfidence).toBe(9);  // user-stated 原样
         expect(search("--query", "flagged")[0]!._effectiveConfidence).toBe(7);  // cross-model 原样
     });
 
-    test("source 缺失不衰减(对齐参照实现:只有 observed/inferred 才掉分)", () => {
+    test("records without a source do not decay", () => {
         // 90 天前、置信 8。若把"无 source"也算进衰减,会掉到 5 —— 这正是移植时多写的那一支。
         expect(search("--query", "tabs")[0]!._effectiveConfidence).toBe(8);
     });
 
-    test("files 路径参与匹配", () => {
+    test("file paths participate in matching", () => {
         const hits = search("--query", "outside-voice");
         expect(hits.length).toBe(1);
         expect(hits[0]!.key).toBe("dual-voice");
     });
 
-    test("默认只看本项目,不碰别的项目", () => {
+    test("search defaults to the current project", () => {
         expect(search().every((r) => r.key !== "other-project-fact")).toBe(true);
     });
 
-    test("--cross-project 只放行别的项目里用户亲口说的那些", () => {
+    test("--cross-project admits only user-stated records from other projects", () => {
         // 信任门是白名单:必须严格等于布尔 true 才放行。
         // 只写"不等于 false"会让缺字段的老记录、手改的、别的工具写的全部混进来——
         // 那等于让某个项目里 AI 自己总结的经验去影响另一个项目的评审。
@@ -141,13 +136,13 @@ describe("检索语义", () => {
         expect(keys).not.toContain("other-trusted-string");
     });
 
-    test("跨项目的结果带标记,本项目的不带", () => {
+    test("cross-project results are marked while local results are not", () => {
         const rows = search("--cross-project");
         expect(rows.find((r) => r.key === "other-user-stated")?._crossProject).toBe(true);
         expect(rows.find((r) => r.key === "race-window")?._crossProject).toBeUndefined();
     });
 
-    test("排序按有效置信度降序", () => {
+    test("results sort by effective confidence descending", () => {
         const all = search();
         const confs = all.map((r) => r._effectiveConfidence as number);
         expect(confs).toEqual([...confs].sort((a, b) => b - a));

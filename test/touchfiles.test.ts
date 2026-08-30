@@ -1,10 +1,4 @@
-/**
- * @fileoverview 按 diff 挑付费用例这套机制本身对不对。
- *
- * 两类断言:选择算法的行为(glob、全局依赖优先、逐个匹配),以及一道完整性门——
- * 盘上每个付费用例文件都必须在表里。漏登记的后果是**静默永不被挑中**,
- * 那比多跑几次糟得多,所以这条要硬。
- */
+// * @fileoverview 验证按改动选择付费测试的规则
 import {describe, expect, test} from "bun:test";
 import {readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
@@ -15,38 +9,38 @@ import {
 
 const ROOT = join(import.meta.dir, "..");
 
-describe("glob 匹配", () => {
-    test("* 不跨目录分隔符，** 跨", () => {
+describe("glob matching", () => {
+    test("single stars stay within a path segment while double stars cross segments", () => {
         expect(matchGlob("skills/plan/SKILL.md", "skills/*/SKILL.md")).toBe(true);
         expect(matchGlob("skills/plan/sections/a.md", "skills/*/SKILL.md")).toBe(false);
         expect(matchGlob("skills/plan/sections/a.md", "skills/plan/**")).toBe(true);
         expect(matchGlob("skills/plan/SKILL.md", "skills/**/SKILL.md")).toBe(true);
     });
 
-    test("点号是字面量，不是任意字符", () => {
+    test("dots are literals rather than wildcard characters", () => {
         expect(matchGlob("bin/parax-codex.ts", "bin/parax-codex.ts")).toBe(true);
         // 判据必须**只在点号那一位**不同。早先写的是 "binXparax-codexYts",
         // 它在 bin 后面就断了,根本轮不到点号 —— 变异测试证明那条是假绿:
         // 把转义拿掉,它照样通过。
         expect(matchGlob("bin/parax-codexXts", "bin/parax-codex.ts"),
-            "点号没被转义,当成了任意字符").toBe(false);
+            "the dot was treated as a wildcard instead of being escaped").toBe(false);
     });
 
-    test("整串锚定，不是子串命中", () => {
+    test("patterns match the entire path rather than a substring", () => {
         expect(matchGlob("other/skills/plan/SKILL.md", "skills/**")).toBe(false);
         expect(matchGlob("skills/plan/SKILL.md.tmpl", "skills/*/SKILL.md")).toBe(false);
     });
 });
 
-describe("按改动挑用例", () => {
-    test("命中全局依赖就全跑，并说明是哪个文件触发的", () => {
+describe("change-based test selection", () => {
+    test("a global dependency selects every test and identifies the trigger", () => {
         const r = selectTests(["test/helpers/session-runner.ts"]);
         expect(r.selected.length).toBe(Object.keys(E2E_TOUCHFILES).length);
         expect(r.skipped).toEqual([]);
         expect(r.reason).toContain("session-runner");
     });
 
-    test("只改某个技能的散文，只挑真驱动它的那些", () => {
+    test("a prose-only Skill change selects only its actual dependents", () => {
         const r = selectTests(["skills/ship/SKILL.md"]);
         expect(r.selected).toContain("test/skill-e2e-ship-nudge.test.ts");
         // 要两个才证明"挑的是一组而不是碰巧一条"。原来第二个是 ship-outward，
@@ -58,24 +52,24 @@ describe("按改动挑用例", () => {
         expect(r.reason).toBe("diff");
     });
 
-    test("改了谁都不依赖的文件，一个都不挑", () => {
+    test("an unrelated file selects no tests", () => {
         const r = selectTests(["README.md"]);
         expect(r.selected).toEqual([]);
         expect(r.skipped.length).toBe(Object.keys(E2E_TOUCHFILES).length);
     });
 
-    test("改动为空时不挑任何用例（而不是悄悄全跑）", () => {
+    test("an empty diff selects no tests instead of silently selecting all", () => {
         expect(selectTests([]).selected).toEqual([]);
     });
 
-    test("适配器一改，codex 那批必被挑中", () => {
+    test("a Codex adapter change selects the Codex tests", () => {
         expect(selectTests(["bin/parax-codex.ts"]).selected)
             .toContain("test/skill-e2e-codex-real.test.ts");
     });
 });
 
-describe("登记完整性", () => {
-    test("盘上每个付费用例文件都在表里", () => {
+describe("registry completeness", () => {
+    test("every paid test on disk is registered", () => {
         const onDisk = readdirSync(join(ROOT, "test"))
             .filter((f) => f.startsWith("skill-e2e-") && f.endsWith(".test.ts"))
             .map((f) => `test/${f}`)
@@ -83,11 +77,11 @@ describe("登记完整性", () => {
         const registered = Object.keys(E2E_TOUCHFILES).sort();
         const missing = onDisk.filter((f) => !registered.includes(f));
         const stale = registered.filter((f) => !onDisk.includes(f));
-        expect(missing, "新增付费用例没登记 touchfiles，它将永远不被挑中").toEqual([]);
-        expect(stale, "表里登记了盘上不存在的用例文件").toEqual([]);
+        expect(missing, "a paid test is missing from touchfiles and will never be selected").toEqual([]);
+        expect(stale, "touchfiles contains a test that does not exist on disk").toEqual([]);
     });
 
-    test("每条登记至少一个模式，且全局依赖真实存在", () => {
+    test("each registration has a pattern and each global dependency exists", () => {
         for (const [name, patterns] of Object.entries(E2E_TOUCHFILES)) {
             expect(patterns.length, `${name} 没声明任何依赖`).toBeGreaterThan(0);
         }
@@ -99,7 +93,7 @@ describe("登记完整性", () => {
     });
 });
 
-describe("名字与花不花钱必须一致", () => {
+describe("test naming matches execution cost", () => {
     /*
      * 2026-08-08 撞到的**一类**问题,不是一条。
      *
@@ -116,23 +110,23 @@ describe("名字与花不花钱必须一致", () => {
      * 合法地引用了跑代理的那套东西来测它自己,却并不真花钱。
      * 靠读文件分不清"引用它"和"用它花钱",硬写会误伤。
      */
-    test("叫 skill-e2e- 的文件必须带花钱开关", () => {
+    test("skill-e2e files include the paid-test switch", () => {
         const noSwitch = readdirSync(join(ROOT, "test"))
             .filter((f) => f.startsWith("skill-e2e-") && f.endsWith(".test.ts"))
             .filter((f) => !readFileSync(join(ROOT, "test", f), "utf8").includes("evalsEnabled("));
         expect(
             noSwitch,
-            "顶着要花钱的名字却没有花钱开关：它会在 gate 和 periodic 两档都无条件跑",
+            "a paid-test file lacks the cost switch and would run unconditionally in both tiers",
         ).toEqual([]);
     });
 });
 
-describe("基线与改动清单（真跑 git）", () => {
-    test("在本仓库能定出基线 ref", () => {
+describe("base refs and changed files through real git", () => {
+    test("the repository resolves a base ref", () => {
         expect(detectBaseBranch(ROOT)).toBeTruthy();
     });
 
-    test("★ 不存在的 ref 返回 null，不是空清单", () => {
+    test("a missing ref returns null rather than an empty list", () => {
         // 这条原先断的是 `toEqual([])` —— **把缺陷一起钉死了**。
         // 空清单的意思是「真的没改动」，而 git 失败的意思是「算不出该跑哪些」，
         // 两者结论相反。压成同一个值时，一个打错的 --base 会让
@@ -141,7 +135,7 @@ describe("基线与改动清单（真跑 git）", () => {
         expect(getChangedFiles("definitely-not-a-ref-xyz", ROOT)).toBeNull();
     });
 
-    test("★ 真的没改动时返回空数组，不是 null", () => {
+    test("a real empty diff returns an empty list rather than null", () => {
         // 反向也要钉住：拿 HEAD 跟自己比，git 成功且没有改动。
         // 少了这条，把 null 和 [] 反过来实现也能过上面那条。
         expect(getChangedFiles("HEAD", ROOT)).toEqual([]);

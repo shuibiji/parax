@@ -1,8 +1,4 @@
-/**
- * @fileoverview 分支来源键重叠时，项目计划选择仍保持安全。
- *
- * 层级：gate · 成本：免费 · 方法：将合成候选传给生产定位器。
- */
+// * @fileoverview 验证计划冲突守卫的执行合同
 import {describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";

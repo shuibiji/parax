@@ -1,3 +1,4 @@
+// * @fileoverview 验证 QA 技能的真实生产链路
 // Tier: periodic · Cost: paid · Method: real generated QA Skills, production CLIs, exact artifacts, and checkout effects.
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";

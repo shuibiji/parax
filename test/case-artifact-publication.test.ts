@@ -1,8 +1,4 @@
-/**
- * @fileoverview 对一个持续存在的计划执行 plan-case 发布命令。
- *
- * 层级：gate · 成本：免费 · 方法：从生成散文中提取 Bash，并在隔离 HOME 中运行。
- */
+// * @fileoverview 验证用例产物的发布规则
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
