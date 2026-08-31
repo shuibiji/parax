@@ -12,6 +12,7 @@ import {
     replacePlanBase,
 } from "../lib/plan-artifact.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
+import {getQuestion} from "../scripts/question-registry.ts";
 import {
     RESOLVERS,
     type BuildContext,
@@ -123,6 +124,8 @@ describe("confirmed Plan workflow", () => {
         expect(PLAN_TEMPLATE).toContain("{{SECTION_INDEX:plan}}");
         expect(PLAN_TEMPLATE).toContain("{{PLAN_SECTIONS}}");
         expect(PLAN_TEMPLATE.match(/\{\{TODOS_POLICY:read}}/g)).toHaveLength(1);
+        expect(PLAN_TEMPLATE).toContain("This skill produces an engineering Plan, not implementation");
+        expect(PLAN_TEMPLATE).toContain("Do not write code, scaffold a");
         expect(PLAN_TEMPLATE).not.toContain("parax-plan.ts publish");
     });
 
@@ -134,7 +137,19 @@ describe("confirmed Plan workflow", () => {
         expect(PLAN_WRITING).not.toContain("## Phase 4: Alternatives Generation");
         expect(PLAN_WRITING).not.toContain("## Phase 4.5: Plan Synthesis");
         expect(PLAN_WRITING).not.toContain("{{PLAN_SECTIONS}}");
+        expect(PLAN_WRITING).toContain("Show the complete formal Plan exactly as it will be written");
+        expect(PLAN_WRITING).toContain("Complete Plan draft — Accept, Revise, or Restart?");
+        expect(PLAN_WRITING).toContain("Only Accept advances to publication and Phase 6");
+        expect(PLAN_WRITING).toContain("return to Phase 2: Requirement Clarification");
         expect(PLAN_WRITING).toContain("parax-plan.ts publish");
+        expect(getQuestion("plan-publication-approve")).toEqual({
+            id: "plan-publication-approve",
+            skill: "plan",
+            category: "approval",
+            door_type: "two-way",
+            options: ["accept", "revise", "restart"],
+            description: "Approve the complete Plan for publication, revise it, or restart planning?",
+        });
         expectOrder(PLAN_TEMPLATE, ["{{SECTION:plan-writing}}", "{{CAPTURE_LEARNINGS}}"]);
 
         const manifest = JSON.parse(readFileSync(PLAN_MANIFEST_PATH, "utf8")) as {
@@ -208,6 +223,37 @@ describe("confirmed Plan semantic contract", () => {
         expectOrder(output, FIELDS.map((field) => `\`${field}\``));
         expect(output).toContain("`independentReviewEvidence`");
         expect(output).not.toContain("### Publication");
+    });
+
+    test("omits every unconfirmed optional node without changing fixed order", () => {
+        const sections = Object.fromEntries(FIELDS.map((field) => [field, null])) as Record<
+            (typeof FIELDS)[number],
+            string | null
+        >;
+        sections.problemStatement = "One confirmed problem.";
+        sections.recommendedApproach = "One accepted approach.";
+
+        const rendered = replacePlanBase("# Plan\n", {
+            supersedes: null,
+            restorePoint: null,
+            sections,
+            independentReviewEvidence: null,
+        });
+
+        expect(rendered).toBe([
+            "# Plan",
+            "",
+            "## Problem Statement",
+            "",
+            "One confirmed problem.",
+            "",
+            "## Recommended Approach",
+            "",
+            "One accepted approach.",
+            "",
+        ].join("\n"));
+        expect(extractPlanBase(rendered).sections).toEqual(sections);
+        expect(rendered).not.toContain("## Independent Review Evidence");
     });
 
     test("renders and strictly reads every fixed node in canonical order", () => {

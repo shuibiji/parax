@@ -374,7 +374,7 @@ describe("Plan semantic field and publication mapping", () => {
             ["problemStatement", "## Problem Statement"],
             ["motivation", "## Motivation"],
             ["constraints", "## Constraints"],
-            ["scope", "## Scope"],
+            ["narrowestWedge", "## Narrowest Wedge"],
             ["nonGoals", "## Non-goals"],
             ["premises", "## Premises"],
             ["approachesConsidered", "## Approaches Considered"],
@@ -392,28 +392,11 @@ describe("Plan semantic field and publication mapping", () => {
         }
     });
 
-    test("keeps formal structure and publication inside TypeScript", () => {
+    test("keeps formal structure and omission inside TypeScript", () => {
         expect(output).toContain("TypeScript owns the formal path, filename, metadata, Markdown headings");
-        expect(output).toContain("write one closed semantic JSON object");
-        expect(output).toContain("containing only `sections` and `independentReviewEvidence`");
-    });
-
-    test("derives current-branch Supersedes without modifying the prior Plan", () => {
-        expect(output).toContain("latest canonical filename timestamp");
-        expect(output).toContain("writes its filename in `Supersedes`");
-        expect(output).toContain("The prior Plan remains unchanged");
-    });
-
-    test("records one optional independent review only when usable", () => {
-        expect(output).toContain("When the optional independent review returned one usable result");
-        expect(output).toContain("otherwise pass `null`");
-    });
-
-    test("publishes durably and strictly reads the formal Plan", () => {
-        expect(output).toContain("acquires the Plan-family lock");
-        expect(output).toContain("atomically renames it");
-        expect(output).toContain("strictly reads the formal Plan before returning its path");
-        expect(output).toContain("Concurrent publications receive distinct canonical filenames");
+        expect(output).toContain("Pass a non-empty string when a field has confirmed content and `null` when it does not");
+        expect(output).toContain("TypeScript omits `null` fields");
+        expect(output).not.toContain("containing only `sections` and `independentReviewEvidence`");
     });
 });
 

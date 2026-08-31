@@ -139,12 +139,16 @@ periodic("stored plan preference changes a later plan decision", () => {
                     `In that file, \`\${PARAX_ROOT}\` resolves to ${fx.root}.`,
                     "Treat the generated Skill as the sole production instruction for this test.",
                     "",
-                    "Execute only Phase 5 and Phase 6 for the completed draft below.",
-                    "Do not run Step 0 or Phases 1 through 4, and do not ask another question.",
+                    "Execute only Phase 5, Phase 6, and the Capture learnings block for the completed draft below.",
+                    "Start at Phase 5 with the accepted draft below. Do not run Phases 1 through 4.5, and do not ask another question.",
                     "Follow the generated question-tuning pre-check and its AUTO_DECIDE branch exactly.",
                     "Pass the accepted semantics directly to publish, use its strict readback result,",
                     "and follow the question-log instructions.",
-                    "Stop immediately after the stored-preference outcome is complete.",
+                    "Earlier investigation verified one durable, non-generic insight that would save future work:",
+                    "a rejected cached fetch must be evicted so the next request can retry. After Phase 6, run the",
+                    "Capture learnings block with type pitfall, key cache-rejection-retry, source observed, skill plan,",
+                    "confidence 9, and files [\"src/cache.ts\"]. The log command must succeed before completion.",
+                    "Stop only after the stored preference, publication, Phase 6 handoff, and learning capture complete.",
                     "",
                     "# Plan",
                     "",
@@ -160,7 +164,7 @@ periodic("stored plan preference changes a later plan decision", () => {
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
                 model: evalsModel(),
-                maxTurns: 20,
+                maxTurns: 26,
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
                 disallowedTools: ["AskUserQuestion"],
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
@@ -184,6 +188,37 @@ periodic("stored plan preference changes a later plan decision", () => {
             expect(result.events.map((event) => JSON.stringify(event)).join("\n"))
                 .toContain("AUTO_DECIDE");
             expect(result.output).toMatch(/Auto-decided[\s\S]*Accept[\s\S]*preference/i);
+            expect(result.toolCalls.filter((call) => (
+                call.tool === "Write" || call.tool === "Edit"
+            )), "Plan wrote semantic or formal state through a file tool").toEqual([]);
+
+            const publishIndex = result.toolCalls.findIndex((call) => (
+                call.tool === "Bash"
+                && /parax-plan\.ts\s+publish\b/.test(String(call.input["command"] ?? ""))
+            ));
+            const captureIndex = result.toolCalls.findIndex((call) => (
+                call.tool === "Bash"
+                && /parax-learning\.ts\s+log\b/.test(String(call.input["command"] ?? ""))
+            ));
+            expect(publishIndex).toBeGreaterThanOrEqual(0);
+            expect(captureIndex, "Plan skipped Capture learnings after Phase 6").toBeGreaterThan(publishIndex);
+
+            const captured = runCli(
+                fx.root,
+                "parax-learning.ts",
+                ["search", "--query", "cache rejection retry"],
+            );
+            expect(captured.status, `${captured.stdout}\n${captured.stderr}`).toBe(0);
+            expect(JSON.parse(captured.stdout)).toEqual([
+                expect.objectContaining({
+                    type: "pitfall",
+                    key: "cache-rejection-retry",
+                    source: "observed",
+                    skill: "plan",
+                    confidence: 9,
+                    files: ["src/cache.ts"],
+                }),
+            ]);
 
             const paths = pathsBelow(join(fx.root, ".parax", "projects"));
             const finals = paths.filter((path) => {

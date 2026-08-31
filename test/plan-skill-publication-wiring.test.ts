@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 Plan Skill 只消费 TypeScript 严格解析后的正式产物
+ * @fileoverview 验证 Plan Skill 通过 TypeScript 检索相关计划并发布正式产物
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -22,7 +22,7 @@ function template(): string {
     return `${readFileSync(TEMPLATE, "utf8")}\n${readFileSync(WRITING_TEMPLATE, "utf8")}`;
 }
 
-describe("Plan Skill artifact consumption", () => {
+describe("Plan Skill publication wiring", () => {
     test("routes related Plan discovery and accepted publication through TypeScript", () => {
         const text = template().replace(/\s+/g, " ");
         expect(text).toContain("parax-plan.ts find-related");

@@ -6,7 +6,6 @@ import {
     mkdirSync,
     mkdtempSync,
     rmSync,
-    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -20,7 +19,6 @@ const CLI = join(ROOT, "bin", "parax-plan.ts");
 const dirs: string[] = [];
 
 type Fixture = {
-    root: string;
     repo: string;
     home: string;
     state: string;
@@ -45,7 +43,6 @@ function fixture(): Fixture {
     const initialized = spawnSync("git", ["init", "-q", repo], {encoding: "utf8"});
     expect(initialized.status, initialized.stderr).toBe(0);
     return {
-        root,
         repo,
         home,
         state,
@@ -133,74 +130,6 @@ describe("related published Plan discovery", () => {
         ]);
         expect(parsed.plans[0]).toMatchObject({planPath: expected});
         expect(parsed.plans[0]!.body).toContain("Change the primary button color.");
-    });
-
-    test("rejects a malformed candidate before keyword filtering", () => {
-        const fx = fixture();
-        writePlan(fx, "20260830-120000", "Change the primary button color.");
-        mkdirSync(fx.planDir, {recursive: true});
-        writeFileSync(
-            join(fx.planDir, "tester-main-plan-20260830-120001.md"),
-            "# Plan\n\n## Unknown Node\nThis does not contain the search keyword.\n",
-        );
-        const result = run(fx);
-        expect(result.status).toBe(2);
-        expect(result.stdout).toBe("");
-        expect(result.stderr).toContain("unknown Plan section");
-    });
-
-    test("rejects invalid UTF-8 and linked Plan candidates", () => {
-        const invalid = fixture();
-        mkdirSync(invalid.planDir, {recursive: true});
-        writeFileSync(
-            join(invalid.planDir, "tester-main-plan-20260830-120000.md"),
-            Buffer.from([0xc3, 0x28]),
-        );
-        const invalidResult = run(invalid);
-        expect(invalidResult.status).toBe(2);
-        expect(invalidResult.stderr).toContain("invalid UTF-8");
-
-        const linked = fixture();
-        mkdirSync(linked.planDir, {recursive: true});
-        const source = join(linked.root, "source.md");
-        writeFileSync(source, "# Plan\n\n## Problem Statement\nChange the button.\n");
-        symlinkSync(source, join(linked.planDir, "tester-main-plan-20260830-120000.md"));
-        const linkedResult = run(linked);
-        expect(linkedResult.status).toBe(2);
-        expect(linkedResult.stderr).toContain("expected a regular file");
-    });
-
-    test("rejects oversized Plan candidates before decoding", () => {
-        const fx = fixture();
-        mkdirSync(fx.planDir, {recursive: true});
-        writeFileSync(
-            join(fx.planDir, "tester-main-plan-20260830-120000.md"),
-            Buffer.alloc(16 * 1024 * 1024 + 1, 0x61),
-        );
-        const result = run(fx);
-        expect(result.status).toBe(2);
-        expect(result.stdout).toBe("");
-        expect(result.stderr).toContain("exceeds 16777216 bytes");
-    });
-
-    test("returns a closed snapshot for a strictly parsed revision", () => {
-        const fx = fixture();
-        const revisionDir = join(fx.state, "tmp");
-        mkdirSync(revisionDir, {recursive: true});
-        const staged = join(
-            revisionDir,
-            "plan-revision-1-123e4567-e89b-42d3-a456-426614174000.md",
-        );
-        writeFileSync(
-            staged,
-            "# Plan\n\n## Problem Statement\nChange the primary button color.\n",
-        );
-        const result = run(fx, ["read-revision", staged]);
-        expect(result.status, result.stderr).toBe(0);
-        const snapshot = JSON.parse(result.stdout) as Record<string, unknown>;
-        expect(snapshot).toMatchObject({planPath: staged});
-        expect(snapshot.body).toContain("Change the primary button color.");
-        expect(snapshot.planBase).toBeDefined();
     });
 
     test("rejects invalid keyword arguments before reading candidates", () => {

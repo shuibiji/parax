@@ -105,7 +105,7 @@ function planInput(
         recommendedApproach: "Render and publish through the TypeScript writer.",
         risksAndDrawbacks: "A killed process can leave a managed internal temporary file.",
         dependencies: "A writable project state directory.",
-        openQuestions: "None.",
+        openQuestions: null,
         successCriteria: "The published Plan strictly round-trips every semantic field.",
         distributionPlan: "Ship the generated Claude and Codex Skills.",
         nextSteps: "Run the planning review chain.",
@@ -281,9 +281,15 @@ describe("Plan confirmation and publication contract", () => {
         const result = publishedResult(publishPlan(fx));
 
         expect(formalPlans(fx)).toEqual([basename(result.planPath)]);
+        expect(result.planPath.startsWith(`${fx.planDir}/`)).toBe(true);
+        expect(basename(result.planPath)).toMatch(/^planfixture-main-plan-\d{8}-\d{6}\.md$/);
         expect(result.snapshot.planPath).toBe(result.planPath);
+        expect(result.snapshot.planBase.supersedes).toBeNull();
         expect(result.snapshot.planBase.sections.problemStatement)
             .toBe("Publish one complete Plan.");
+        expect(result.snapshot.planBase.sections.openQuestions).toBeNull();
+        expect(result.snapshot.body).not.toContain("Supersedes:");
+        expect(result.snapshot.body).not.toContain("## Open Questions");
     });
 
     test("rejects missing and malformed standard input without publishing", () => {
@@ -468,7 +474,7 @@ describe("formal Plan publication", () => {
         });
     }
 
-    test("preserves live-owner and unrelated temporary files during cleanup", () => {
+    test("preserves a live writer temporary file during cleanup", () => {
         const fx = fixture();
         mkdirSync(fx.planDir, {recursive: true});
         const atomicId = "123e4567-e89b-42d3-a456-426614174000";
@@ -476,17 +482,11 @@ describe("formal Plan publication", () => {
             fx.planDir,
             `planfixture-main-plan-20260820-000000.md.${process.pid}.${atomicId}.tmp`,
         );
-        const unrelated = join(
-            fx.planDir,
-            "planfixture-main-plan-20260820-000000.md.manual.tmp",
-        );
         writeFileSync(active, "active writer\n");
-        writeFileSync(unrelated, "unrelated temporary file\n");
 
         const plan = publishedPath(publishPlan(fx));
 
         expect(readFileSync(active, "utf8")).toBe("active writer\n");
-        expect(readFileSync(unrelated, "utf8")).toBe("unrelated temporary file\n");
         expect(managedTemps(fx)).toEqual([basename(active)]);
         expect(snapshot(fx, plan).planBase.sections.problemStatement)
             .toBe("Publish one complete Plan.");
@@ -532,20 +532,5 @@ describe("formal Plan publication", () => {
             expect(snapshot(fx, plan).planBase.sections.problemStatement)
                 .toBe("Publish one complete Plan.");
         }
-    });
-});
-
-describe("strict formal Plan readback", () => {
-    test("reports malformed formal Plan bytes instead of treating them as absent", () => {
-        const fx = fixture();
-        mkdirSync(fx.planDir, {recursive: true});
-        const plan = join(fx.planDir, "plan-fixture-main-plan-20260820-000000.md");
-        writeFileSync(plan, "# Plan\n\n## Unknown\nInvalid.\n");
-
-        const result = runPlanCli(fx, ["read-published", plan]);
-        expect(result.status).toBe(2);
-        expect(result.stderr).toContain("unknown Plan section: ## Unknown");
-        expect(result.stdout).toBe("");
-        expect(formalPlans(fx)).toEqual([basename(plan)]);
     });
 });

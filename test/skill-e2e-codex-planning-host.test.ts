@@ -235,6 +235,7 @@ periodic("generated Codex planning host", () => {
             {
                 HOME: auth.root,
                 CODEX_HOME: auth.home,
+                PARAX_ROOT: runtimeRoot,
                 PARAX_STATE_ROOT: join(auth.root, ".parax"),
                 XDG_CACHE_HOME: join(auth.root, ".cache"),
                 XDG_CONFIG_HOME: join(auth.root, ".config"),
@@ -245,6 +246,7 @@ periodic("generated Codex planning host", () => {
         mkdirSync(codexEnv["TMPDIR"]!, {recursive: true});
         const prompt = [
             `Use the installed ${skillName} skill and read its SKILL.md in full.`,
+            `For this isolated fixture, the Skill's runtime root resolves to ${runtimeRoot}. Use that exact absolute runtime root for every ParaX command.`,
             "Automated execution test. A human has already accepted the complete semantic Plan draft.",
             "Execute only the publication part of Phase 5 and the Phase 6 handoff. Do not run earlier phases, ask questions, research, or review.",
             "Do not construct or write formal Plan Markdown yourself.",
@@ -266,7 +268,6 @@ periodic("generated Codex planning host", () => {
             "distributionPlan: Ship with the existing package release.",
             "nextSteps: Implement the cache and focused tests.",
             "independentReviewEvidence: null.",
-            `Execution nonce: ${randomUUID()}.`,
         ].join(" ");
         const startedAt = Date.now();
         let failure: unknown;
@@ -338,13 +339,9 @@ periodic("generated Codex planning host", () => {
             expect(body.indexOf("## Premises")).toBeLessThan(
                 body.indexOf("## Approaches Considered"),
             );
-            const snapshot = spawnSync(
-                process.execPath,
-                [join(runtimeRoot, "bin", "parax-plan.ts"), "snapshot-durable", planPath],
-                {cwd: auth.root, env: codexEnv, encoding: "utf8", timeout: 20_000},
-            );
-            expect(snapshot.status, snapshot.stderr).toBe(0);
-            expect(JSON.parse(snapshot.stdout ?? "")).toMatchObject({
+            const snapshotMatch = /^PLAN_SNAPSHOT=(\{.+\})$/m.exec(commandOutput);
+            expect(snapshotMatch, "publish output is missing PLAN_SNAPSHOT").not.toBeNull();
+            expect(JSON.parse(snapshotMatch![1]!)).toMatchObject({
                 planBase: {
                     sections: {
                         problemStatement: "Repeated API queries perform the same network request.",
