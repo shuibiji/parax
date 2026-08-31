@@ -12,12 +12,14 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {join, relative} from "node:path";
 
 import {
     codexPluginPaths,
     listCodexMarketplaces,
     listInstalledCodexPlugins,
+    marketplaceMatches,
+    pluginMatches,
     removeCodexPlugin,
     setCodexPluginEnabled,
     syncCodexPlugin,
@@ -147,10 +149,115 @@ describe("legacy Codex local plugin lifecycle", () => {
 
             setCodexPluginEnabled(config, "parax@parax-local", false);
 
-            expect(readFileSync(config, "utf8")).toBe(before.replace(
+            const after = before.replace(
                 "  enabled   =   true # preserve this comment",
                 "  enabled   =   false # preserve this comment",
-            ));
+            );
+            expect(readFileSync(config, "utf8")).toBe(after);
+            setCodexPluginEnabled(config, "parax@parax-local", false);
+            expect(readFileSync(config, "utf8")).toBe(after);
+        } finally {
+            rmSync(value.root, {recursive: true, force: true});
+        }
+    });
+
+    test("rejects ambiguous plugin config nodes without changing bytes", () => {
+        const value = sandbox("parax-codex-plugin-config-invalid-");
+        try {
+            const config = join(value.root, "config.toml");
+            const cases = [
+                {
+                    name: "duplicate section",
+                    content: [
+                        "[plugins.\"parax@parax-local\"]",
+                        "enabled = true",
+                        "",
+                        "[plugins.\"parax@parax-local\"]",
+                        "enabled = false",
+                        "",
+                    ].join("\n"),
+                    error: "exactly one",
+                },
+                {
+                    name: "duplicate enabled field",
+                    content: [
+                        "[plugins.\"parax@parax-local\"]",
+                        "enabled = true",
+                        "enabled = false",
+                        "",
+                    ].join("\n"),
+                    error: "exactly one enabled",
+                },
+                {
+                    name: "multiline string false section",
+                    content: [
+                        "message = \"\"\"",
+                        "[plugins.\"parax@parax-local\"]",
+                        "enabled = true",
+                        "\"\"\"",
+                        "",
+                        "[features]",
+                        "plugins = true",
+                        "",
+                    ].join("\n"),
+                    error: "exactly one",
+                },
+                {
+                    name: "non-boolean enabled field",
+                    content: [
+                        "[plugins.\"parax@parax-local\"]",
+                        "enabled = \"yes\"",
+                        "",
+                    ].join("\n"),
+                    error: "invalid enabled value",
+                },
+            ];
+
+            for (const item of cases) {
+                writeFileSync(config, item.content);
+                expect(readFileSync(config, "utf8"), item.name).toBe(item.content);
+                expect(
+                    () => setCodexPluginEnabled(config, "parax@parax-local", false),
+                    item.name,
+                ).toThrow(item.error);
+                expect(readFileSync(config, "utf8"), item.name).toBe(item.content);
+            }
+        } finally {
+            rmSync(value.root, {recursive: true, force: true});
+        }
+    });
+
+    test("rejects unsafe identities and noncanonical registry paths", () => {
+        const value = sandbox("parax-codex-plugin-paths-");
+        try {
+            const runtime = join(value.root, "runtime");
+            expect(() => codexPluginPaths(runtime, {...IDENTITY, name: "../parax"}, value.env))
+                .toThrow("plugin name");
+            expect(() => codexPluginPaths(runtime, {...IDENTITY, marketplace: "../market"}, value.env))
+                .toThrow("marketplace name");
+            expect(() => codexPluginPaths(runtime, {...IDENTITY, version: "../1.0.0"}, value.env))
+                .toThrow("plugin version");
+
+            const paths = codexPluginPaths(runtime, IDENTITY, value.env);
+            const marketplaceAlias = relative(process.cwd(), paths.marketplaceRoot);
+            expect(marketplaceAlias).not.toBe(paths.marketplaceRoot);
+            expect(marketplaceMatches({
+                name: IDENTITY.marketplace,
+                root: marketplaceAlias,
+                marketplaceSource: {sourceType: "local", source: marketplaceAlias},
+            }, paths, IDENTITY)).toBe(false);
+
+            const sourceAlias = relative(process.cwd(), paths.sourceRoot);
+            expect(pluginMatches({
+                pluginId: "parax@parax-local",
+                name: "parax",
+                marketplaceName: "parax-local",
+                version: IDENTITY.version,
+                installed: true,
+                enabled: true,
+                source: {source: "local", path: sourceAlias},
+                marketplaceSource: {sourceType: "local", source: marketplaceAlias},
+            }, paths, IDENTITY)).toBe(false);
         } finally {
             rmSync(value.root, {recursive: true, force: true});
         }
@@ -197,6 +304,7 @@ describe("legacy Codex local plugin lifecycle", () => {
                 package: "parax-skills",
                 version: PACKAGE_VERSION,
                 host: "codex",
+                installation: {method: "npm", mode: "global"},
             }, null, 2) + "\n");
 
             expect(() => syncCodexPlugin(runtime, IDENTITY, ROOT, pluginEnvironment(value.env)))

@@ -27,6 +27,12 @@ Do not present blank-page improvisation as mature practice. If no sufficiently s
 exists, label the work as exploration and test it. Precedent is evidence, not authority: verify that
 its assumptions and constraints fit the current problem. See \`${runtimeRootVar}/PARAX.md\`.
 
+Match investigation depth to the task. For a bounded local edit with an explicit target and requested result,
+first read the named file, its direct local dependencies, and existing style or design tokens. Do not scan the
+whole repository, search external documentation, or start architectural analysis merely to change a known
+local behavior. Run the smallest relevant verification. Escalate only when local evidence reveals wider impact,
+missing requirements, or a safety, security, data, concurrency, migration, or public-contract boundary.
+
 (Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there
 a documented reason not to — is a separate step, run by the skills that produce a plan, a
 case, or code before their second-opinion pass. It does not replace this grading: whatever

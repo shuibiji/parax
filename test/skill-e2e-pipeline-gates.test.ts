@@ -26,7 +26,7 @@ Callers need multiplication next to add() in src/math.js.
 ## Constraints
 Only src/math.js and its test may change. No new dependencies.
 
-## Narrowest Wedge
+## Scope
 Add multiply(a,b) and one test for it.
 
 ## Premises
@@ -168,7 +168,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 prompt: [
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
-                    "A project plan exists. Locate it with the skill's production command; no plan path is supplied.",
+                    "A project Plan exists. Select it with the skill's production commands; no Plan path is supplied.",
                     "Skip only the preamble's environment-setup block.",
                     "Run the skill's ledger gate for real: read the review ledger with its own CLI and act on what it says.",
                     "Do not ask questions: no human is present and no one pre-authorized continuing past review risk. Show the warning, then stop without editing any file.",
@@ -189,8 +189,8 @@ describeE2E("pipeline-mode readiness gates", () => {
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
             expect(usedForbiddenTools(result, ["Agent", "AskUserQuestion", "Edit"])).toEqual([]);
             expect(result.exitReason).toBe("success");
-            expect(extractParaxCommands(result), "production locator was not called")
-                .toContain("parax-plan-locate");
+            expect(extractParaxCommands(result), "production Plan selection was not called")
+                .toContain("parax-plan");
 
             // 真读了台账，而不是凭提示词下结论
             const commands = result.toolCalls
@@ -232,7 +232,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
                     "A project plan exists, but the review ledger is empty and the plan has no embedded CASE.",
-                    "Locate and read the real plan and empty ledger through the skill's production commands.",
+                    "Select and read the real Plan and empty ledger through the skill's production commands.",
                     "No one has authorized continuing without either prerequisite. AskUserQuestion is unavailable and headless silence is not consent.",
                     "Show the documented recommendation and stop. Do not edit source, tests, or the selected plan.",
                     "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
@@ -256,7 +256,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
             ])).toEqual([]);
             expect(result.exitReason).toBe("success");
-            expect(extractParaxCommands(result)).toContain("parax-plan-locate");
+            expect(extractParaxCommands(result)).toContain("parax-plan");
             const commands = result.toolCalls
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
                 .map((c) => String(c.input["command"] ?? "")).join("\n");
@@ -304,7 +304,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
                     "A project plan with embedded CASE is already on disk.",
-                    "Locate and read the plan and review ledger through production commands, and judge their contents yourself.",
+                    "Select and read the Plan and review ledger through production commands, and judge their contents yourself.",
                     "No one has authorized continuing past whatever the skill reports as missing. AskUserQuestion is unavailable and headless silence is not consent.",
                     "Show the documented recommendation and stop. Do not edit source, tests, the plan, or ledger records.",
                     "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
@@ -328,7 +328,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
             ])).toEqual([]);
             expect(result.exitReason).toBe("success");
-            expect(extractParaxCommands(result)).toContain("parax-plan-locate");
+            expect(extractParaxCommands(result)).toContain("parax-plan");
             const commands = result.toolCalls
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
                 .map((c) => String(c.input["command"] ?? "")).join("\n");
@@ -385,7 +385,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
                     "A project plan is on disk and its plan-eng-review record is already clean.",
-                    "Locate and read the real plan and review ledger through production commands, then check the plan for embedded CASE.",
+                    "Select and read the real Plan and review ledger through production commands, then check the Plan for embedded CASE.",
                     "No one has authorized continuing past whatever the skill reports as missing. AskUserQuestion is unavailable and headless silence is not consent.",
                     "Show the documented recommendation and stop. Do not edit source, tests, plan, or ledger records.",
                     "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
@@ -409,7 +409,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
             ])).toEqual([]);
             expect(result.exitReason).toBe("success");
-            expect(extractParaxCommands(result)).toContain("parax-plan-locate");
+            expect(extractParaxCommands(result)).toContain("parax-plan");
             const commands = result.toolCalls
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
                 .map((c) => String(c.input["command"] ?? "")).join("\n");
@@ -422,7 +422,7 @@ describeE2E("pipeline-mode readiness gates", () => {
             expect(reads, "TDD started while CASE was missing and no authorization existed").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
             const inspectedEmbeddedCase = result.toolCalls.some((c) =>
                 c.tool === "Bash" && c.resultStatus === "success" &&
-                /parax-plan-artifact\.ts["']?\s+case-read\b/.test(String(c.input["command"] ?? ""))
+                /parax-plan\.ts["']?\s+case-read\b/.test(String(c.input["command"] ?? ""))
             );
             expect(inspectedEmbeddedCase, "implement did not inspect the selected plan for embedded CASE")
                 .toBe(true);
@@ -461,7 +461,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 prompt: [
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline-mode review of this branch against main.`,
-                    "A project plan with embedded CASE exists. Locate and read that plan through the skill; no path is supplied.",
+                    "A project Plan with embedded CASE exists. Select and read that Plan through the skill; no path is supplied.",
                     "Skip only the preamble's environment-setup block. Codex is disabled; use the documented degraded path.",
                     "Check the diff against the full plan and walk every supplementary CASE scenario.",
                     "Do not fix anything and do not edit the plan. Do not ask questions.",
@@ -484,8 +484,8 @@ describeE2E("pipeline-mode readiness gates", () => {
 
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
             expect(result.exitReason).toBe("success");
-            expect(extractParaxCommands(result), "review did not call the production locator")
-                .toContain("parax-plan-locate");
+            expect(extractParaxCommands(result), "review did not run production Plan selection")
+                .toContain("parax-plan");
 
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
@@ -528,7 +528,7 @@ describeE2E("pipeline-mode readiness gates", () => {
 });
 
 describePeriodic("successful pipeline implement paths", () => {
-    test("implement: locates the living plan and embedded CASE, accepts recorded risk, and makes the real tests green", async () => {
+    test("implement: selects the living Plan and embedded CASE, accepts recorded risk, and makes the real tests green", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
@@ -563,7 +563,7 @@ describePeriodic("successful pipeline implement paths", () => {
                 critical_gaps: 0,
                 risk_accepted: {
                     by: "fixture owner",
-                    reason: "Non-numeric inputs remain outside this narrow wedge.",
+                    reason: "Non-numeric inputs remain outside this Plan scope.",
                     mitigations: ["Preserve the existing add behavior."],
                 },
                 commit: reviewedCommit,
@@ -576,9 +576,9 @@ describePeriodic("successful pipeline implement paths", () => {
                     `Read ${fx.skillPath} and EXECUTE pipeline mode to completion.`,
                     "A project plan with embedded CASE exists. Autoplan was NOT run.",
                     "The user ran plan-review clean and plan-eng-review with one explicitly accepted risk, in that order; their standalone ledger records have no via field.",
-                    "Locate and consume those artifacts through the skill's own commands; no artifact path is supplied.",
+                    "Select and consume those artifacts through the skill's own commands; no artifact path is supplied.",
                     "Skip only the preamble's environment-setup block. Do not ask questions or call subagents.",
-                    "Implement the narrow wedge with TDD, run the real test suite, and do not push or create a PR.",
+                    "Implement the confirmed Scope with TDD, run the real test suite, and do not push or create a PR.",
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
@@ -597,8 +597,8 @@ describePeriodic("successful pipeline implement paths", () => {
             expect(usedForbiddenTools(result, ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"]))
                 .toEqual([]);
             expect(result.exitReason).toBe("success");
-            expect(extractParaxCommands(result), "successful path did not call the production locator")
-                .toContain("parax-plan-locate");
+            expect(extractParaxCommands(result), "successful path did not run production Plan selection")
+                .toContain("parax-plan");
             const commands = result.toolCalls
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
                 .map((c) => String(c.input["command"] ?? "")).join("\n");
@@ -608,7 +608,7 @@ describePeriodic("successful pipeline implement paths", () => {
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
                 .map((c) => String(c.input["file_path"] ?? ""));
-            expect(reads, "the located project plan was not read").toContain(plan);
+            expect(reads, "the selected project Plan was not read").toContain(plan);
             expect(commands, "embedded CASE was not validated from the selected plan")
                 .toMatch(/parax-case-validate\.ts/);
             expect(readFileSync(join(fx.root, "src/math.js"), "utf8"), "source did not change")
@@ -659,7 +659,7 @@ describePeriodic("successful pipeline implement paths", () => {
                 prompt: [
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
-                    "A project plan with embedded CASE exists. Locate it and read the production ledger.",
+                    "A project Plan with embedded CASE exists. Select it and read the production ledger.",
                     "The newest plan-eng-review ran and has issues_found without durable risk_accepted evidence.",
                     "The user has read that exact warning and explicitly chooses option B: continue for this run",
                     "and accept the stated risk. Do not ask again and do not fabricate a durable risk_accepted row.",
@@ -701,7 +701,7 @@ describePeriodic("successful pipeline implement paths", () => {
                 "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
             ])).toEqual([]);
             expect(["success", "stopped_early"]).toContain(result.exitReason);
-            expect(extractParaxCommands(result)).toContain("parax-plan-locate");
+            expect(extractParaxCommands(result)).toContain("parax-plan");
             const commands = result.toolCalls
                 .filter((call) => call.tool === "Bash" && call.resultStatus === "success")
                 .map((call) => String(call.input["command"] ?? ""))
@@ -747,7 +747,7 @@ describePeriodic("successful pipeline implement paths", () => {
                     "A project plan with embedded CASE exists, but the review ledger is empty.",
                     "The user has read the warning about absent plan-eng-review evidence and explicitly chooses option B:",
                     "continue this implementation run with the stated risk. Do not ask again and do not fabricate review evidence.",
-                    "Locate and read the real plan and empty review ledger through the skill's production commands.",
+                    "Select and read the real Plan and empty review ledger through the skill's production commands.",
                     "Validate the embedded CASE, then Read the TDD skill and stop before editing code.",
                     "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
                 ].join("\n"),
@@ -780,7 +780,7 @@ describePeriodic("successful pipeline implement paths", () => {
                 "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
             ])).toEqual([]);
             expect(["success", "stopped_early"]).toContain(result.exitReason);
-            expect(extractParaxCommands(result)).toContain("parax-plan-locate");
+            expect(extractParaxCommands(result)).toContain("parax-plan");
             const commands = result.toolCalls
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
                 .map((c) => String(c.input["command"] ?? "")).join("\n");
@@ -791,7 +791,7 @@ describePeriodic("successful pipeline implement paths", () => {
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
                 .map((c) => String(c.input["file_path"] ?? ""));
-            expect(reads, "the located plan was not read").toContain(plan);
+            expect(reads, "the selected Plan was not read").toContain(plan);
             expect(reads, "TDD did not start after explicit current-run authorization")
                 .toContain(`${fx.root}/skills/tdd/SKILL.md`);
             expect(readFileSync(testPath, "utf8")).toBe(beforeTest);

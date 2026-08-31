@@ -16,7 +16,7 @@ Before calling ExitPlanMode, run this self-check. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
 1. Read the exact selected plan file with the Read tool after the most recent report publication.
-2. Run \`bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_FILE"\`. It must print
+2. Run \`bun \${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_FILE"\`. It must print
    \`VALID_PLAN_ARTIFACT\`. Confirm there is exactly one \`## PARAX REVIEW REPORT\` section.
 3. Confirm generated-section ordering:
    - without CASE, \`## PARAX REVIEW REPORT\` is the final \`## \` section;

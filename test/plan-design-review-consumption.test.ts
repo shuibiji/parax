@@ -21,7 +21,7 @@ import {
 } from "../lib/plan-artifact.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const CLI = join(ROOT, "bin", "parax-plan-artifact.ts");
+const CLI = join(ROOT, "bin", "parax-plan.ts");
 const dirs: string[] = [];
 
 /**
@@ -278,11 +278,11 @@ describe("design evidence downstream consumers", () => {
     test("plan-design-review stages Approved Mockups through the shared helper", () => {
         const text = product("plan-design-review");
         expect(text).toContain(
-            'parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256"',
+            'parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256"',
         );
-        expect(text).toContain('parax-plan-artifact.ts mockups-replace-staged "$PLAN_TEMP"');
+        expect(text).toContain('parax-plan.ts mockups-replace-staged "$PLAN_TEMP"');
         expect(text).toContain(
-            'parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
+            'parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
         );
         expect(text).not.toContain('> "$PLAN_TEMP"');
     });
@@ -309,7 +309,7 @@ describe("design evidence downstream consumers", () => {
             product("plan-eng-review", "SKILL.md"),
             product("plan-eng-review", "sections/review-sections.md"),
         ].join("\n");
-        expect(text).toContain('parax-plan-artifact.ts design-read "$PLAN_TEMP"');
+        expect(text).toContain('parax-plan.ts design-read "$PLAN_TEMP"');
         expect(text).toContain('"design_review_run_id":"<run-id-or-none>"');
         expect(text).toContain('"approved_mockup_run_ids":[]');
         expect(text).toMatch(/design review run[\s\S]{0,500}engineering review/i);

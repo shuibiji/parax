@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证生成 Skill 的评审台账写入契约
+ * @fileoverview 验证生成 Skill 和类型化 Autoplan 写入器的评审台账契约
  */
 import {describe, test, expect} from "bun:test";
 import {
@@ -56,7 +56,83 @@ function writeSites(): WriteSite[] {
     return sites;
 }
 
-const sites = writeSites();
+/**
+ * 收集 Autoplan 类型化输入到台账记录的固定映射点
+ * @returns Autoplan 台账映射点
+ */
+function autoplanWriteSites(): WriteSite[] {
+    const file = "bin/parax-review-log.ts";
+    const text = readFileSync(join(ROOT, file), "utf8");
+    const start = text.indexOf("function readAutoplanReviewInput(");
+    const end = text.indexOf("function validateReviewPlan(", start);
+    if (start < 0 || end < 0) {
+        throw new Error("Autoplan Review Ledger mapping is missing");
+    }
+    const section = text.slice(start, end);
+    const planBound = new Set([
+        "plan-review",
+        "plan-design-review",
+        "plan-eng-review",
+    ]);
+    return [...section.matchAll(
+        /\{\s*type: "(plan-review|plan-design-review|plan-eng-review|autoplan-voices)"[\s\S]*?\n\s*\}/g,
+    )].map((match) => {
+        const type = match[1]!;
+        const source = match[0];
+        const keys = new Set(
+            [...source.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*):/gm)]
+                .map((field) => field[1]!),
+        );
+        if (planBound.has(type)) {
+            keys.add("plan");
+        }
+        return {
+            file,
+            line: text.slice(0, start + match.index).split("\n").length,
+            type,
+            keys,
+            payload: source
+                .replace(/([A-Za-z_][A-Za-z0-9_]*):/g, '"$1":')
+                .replace(/\s+/g, ""),
+            command: "parax-review-log.ts write-autoplan",
+        };
+    });
+}
+
+/**
+ * 收集 Plan Case 类型化完成事务的固定映射点
+ * @returns Plan Case 台账映射点
+ */
+function planCaseWriteSites(): WriteSite[] {
+    const file = "bin/parax-review-log.ts";
+    const text = readFileSync(join(ROOT, file), "utf8");
+    const start = text.indexOf('"Plan Case final review ledger"');
+    const end = text.indexOf("if (cmd === \"write-autoplan\"", start);
+    if (start < 0 || end < 0) {
+        throw new Error("Plan Case Review Ledger mapping is missing");
+    }
+    const section = text.slice(start, end);
+    return [...section.matchAll(
+        /\{\s*type: "(plan-case|outside-voice)"[\s\S]*?\n\s*\}/g,
+    )].map((match) => {
+        const source = match[0];
+        return {
+            file,
+            line: text.slice(0, start + match.index).split("\n").length,
+            type: match[1]!,
+            keys: new Set(
+                [...source.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*):/gm)]
+                    .map((field) => field[1]!),
+            ),
+            payload: source
+                .replace(/([A-Za-z_][A-Za-z0-9_]*):/g, '"$1":')
+                .replace(/\s+/g, ""),
+            command: "parax-review-log.ts write-plan-case",
+        };
+    });
+}
+
+const sites = [...writeSites(), ...autoplanWriteSites(), ...planCaseWriteSites()];
 
 /**
  * 筛选指定类型的台账写入点
@@ -181,7 +257,12 @@ describe("review ledger schema scenario 1", () => {
     test("plan-case has one direct plan-bound completion record", () => {
         const matching = forType("plan-case");
         expect(matching.length).toBe(1);
-        expectFields(matching[0]!, ["plan"]);
+        expectFields(matching[0]!, [
+            "plan",
+            "plan_sha256",
+            "design_review_run_id",
+            "approved_mockup_run_ids",
+        ]);
         expect(matching[0]!.payload, `${matching[0]!.file}:${matching[0]!.line} only completed CASE can be recorded`)
             .toContain('"status":"clean"');
         expect(matching[0]!.keys.has("via"), "direct plan-case must not claim an orchestrator")
@@ -200,9 +281,9 @@ describe("review ledger schema scenario 1", () => {
     });
 
     test("review ledger schema scenario 6", () => {
-        const matching = forType("outside-voice");
+        const matching = forType("outside-voice")
+            .filter((site) => site.command.startsWith("echo "));
         expect(matching.map((site) => site.file).sort()).toEqual([
-            "skills/plan-case/SKILL.md",
             "skills/plan-eng-review/sections/review-sections.md",
             "skills/plan-review/sections/review-sections.md",
         ]);
@@ -279,7 +360,6 @@ describe("review ledger schema scenario 1", () => {
             const [recordsText] = output(readResult.stdout).split("\n---HEAD---\n", 1);
             const records = JSON.parse(recordsText ?? "") as Array<Record<string, unknown>>;
             expect(records.map((record) => record["phase"]).sort()).toEqual([
-                "plan-case",
                 "plan-eng-review",
                 "plan-review",
             ]);

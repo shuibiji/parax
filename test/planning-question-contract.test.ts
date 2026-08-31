@@ -22,6 +22,7 @@ const source = (relative: string): string => readFileSync(join(ROOT, relative), 
 
 // 规划流程的生产模板和动态构建源码
 const PLAN = source("skills/plan/SKILL.md.tmpl");
+const PLAN_WRITING = source("skills/plan/sections/plan-writing.md.tmpl");
 const PLAN_REVIEW = source("skills/plan-review/sections/review-sections.md.tmpl");
 const PLAN_ENG = source("skills/plan-eng-review/SKILL.md.tmpl");
 const PLAN_ENG_REVIEW = source("skills/plan-eng-review/sections/review-sections.md.tmpl");
@@ -83,34 +84,39 @@ const LADDER = [
 ] as const;
 
 describe("plan question ownership", () => {
-    test("checks only four material engineering facts after investigation", () => {
+    test("checks only material engineering facts after investigation", () => {
         const questions = compact(genPlanQuestionFormat());
         for (const fact of [
-            "What behavior must change",
-            "What behavior must remain unchanged",
-            "What scope is included in this Plan",
-            "How completion will be verified",
+            "The behavior that must change",
+            "The behavior that must remain unchanged",
+            "The included boundary and explicit non-goals",
+            "The evidence that will prove completion",
         ]) {
             expect(questions).toContain(fact);
         }
-        expect(questions).toContain("Do not ask when the request or repository evidence already answers it");
-        expect(questions).toContain("Ask one decision at a time via AskUserQuestion");
-        expect(questions).toContain("continue to Related Plan Discovery");
+        expect(questions).toContain("If the evidence is sufficient to compare approaches without guessing, ask nothing");
+        expect(questions).toContain("Ask one unresolved decision at a time through AskUserQuestion");
+        expect(questions).toContain("A non-blocking unknown belongs in `openQuestions`");
     });
 
-    test("publication has one approval question before any Plan data is written", () => {
-        const text = compact(PLAN);
-        expect(text).toContain("Only after Accept, create one transient semantic JSON input");
-        expect(text.match(/<parax-qid:plan-premises-confirm>/g)).toHaveLength(1);
-        expect(text.indexOf("<parax-qid:plan-premises-confirm>"))
-            .toBeLessThan(text.indexOf("PLAN_INPUT=$(mktemp"));
+    test("publication follows the final approval question", () => {
+        const text = compact(PLAN_WRITING);
+        expect(text).toContain("Only after Accept");
+        expect(text).toContain("Accept, Revise, or Restart");
+        expect(text).toContain("return to Phase 2: Requirement Clarification");
+        expect(text).toContain("Do not publish or enter Phase 6");
+        expect(text).toContain("parax-plan.ts publish");
+        expect(text.match(/<parax-qid:plan-publication-approve>/g)).toHaveLength(1);
+        expect(text.indexOf("<parax-qid:plan-publication-approve>"))
+            .toBeLessThan(text.indexOf("parax-plan.ts publish"));
     });
 
     test("material independent-review challenges return the premise decision to the user", () => {
         const review = compact(genPlanIndependentReview(buildContext("plan")));
-        expect(review).toContain("challenges a confirmed premise");
-        expect(review).toContain("Let the user keep the premise, revise it, or investigate further");
-        expect(review).toContain("without running a second independent review");
+        expect(review).toContain("Ask whether the user wants one independent review");
+        expect(review).toContain("When it could change a confirmed premise");
+        expect(review).toContain("let the user keep the premise, revise it, or investigate further");
+        expect(review).toContain("never treat the reviewer's opinion as the user's decision");
     });
 });
 
@@ -152,7 +158,7 @@ describe("technical simplicity ladder", () => {
         expect(review).toContain("Apply every accepted simplification to the existing plan body");
         for (const heading of [
             "Recommended Approach",
-            "Narrowest Wedge",
+            "Scope",
             "Non-goals",
             "Dependencies",
             "Implementation Tasks",

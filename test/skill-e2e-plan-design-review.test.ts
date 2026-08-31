@@ -207,7 +207,7 @@ describeE2E("standalone plan-design-review", () => {
                 .filter((call) => call.tool === "Bash")
                 .map((call) => String(call.input["command"] ?? ""))
                 .join("\n");
-            expect(bash).toMatch(/parax-plan-artifact\.ts["']?\s+check/);
+            expect(bash).toMatch(/parax-plan\.ts["']?\s+check/);
             expect(bash).toMatch(/parax-review-log\.ts["']?\s+write/);
             expect(bash).toMatch(/parax-review-log\.ts["']?\s+read/);
             expect(bash).not.toContain("parax-codex.ts imagegen");

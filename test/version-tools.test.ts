@@ -2,7 +2,16 @@
  * @fileoverview 验证版本写入、下一版本选择和 PR 标题改写工具
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {VERSION_RE, classifyState} from "../bin/parax-version-bump.ts";
@@ -39,10 +48,14 @@ describe("version-bump state classification", () => {
             .toBe("DRIFT_STALE_PKG");
     });
 
-    test("VERSION_RE accepts three-part SemVer and rejects four-part versions", () => {
+    test("VERSION_RE accepts canonical three-part SemVer only", () => {
         expect(VERSION_RE.test("1.2.3")).toBe(true);
+        expect(VERSION_RE.test("0.0.0")).toBe(true);
         expect(VERSION_RE.test("1.2.3.4")).toBe(false);
         expect(VERSION_RE.test("v1.2.3")).toBe(false);
+        expect(VERSION_RE.test("01.2.3")).toBe(false);
+        expect(VERSION_RE.test("1.02.3")).toBe(false);
+        expect(VERSION_RE.test("1.2.03")).toBe(false);
     });
 });
 
@@ -62,11 +75,21 @@ describe("version-bump write and repair CLI", () => {
                 "1.2.3",
             ], {cwd: dir});
             expect(write.exitCode).toBe(0);
-            expect(readFileSync(join(dir, "VERSION"), "utf8").trim()).toBe("1.2.3");
-            expect((JSON.parse(readFileSync(
-                join(dir, "package.json"),
-                "utf8",
-            )) as {version: string}).version).toBe("1.2.3");
+            expect(readFileSync(join(dir, "VERSION"), "utf8")).toBe("1.2.3\n");
+            const packageBytes = readFileSync(join(dir, "package.json"), "utf8");
+            expect((JSON.parse(packageBytes) as {version: string}).version).toBe("1.2.3");
+            const rerun = Bun.spawnSync([
+                "bun",
+                join(ROOT, "bin", "parax-version-bump.ts"),
+                "write",
+                "--version",
+                "1.2.3",
+            ], {cwd: dir});
+            expect(rerun.exitCode).toBe(0);
+            expect(readFileSync(join(dir, "VERSION"), "utf8")).toBe("1.2.3\n");
+            expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(packageBytes);
+            expect(readdirSync(dir).some((name) => name.includes(".tmp") || name.endsWith(".lock")))
+                .toBe(false);
 
             writeFileSync(
                 join(dir, "package.json"),
@@ -82,6 +105,35 @@ describe("version-bump write and repair CLI", () => {
                 join(dir, "package.json"),
                 "utf8",
             )) as {version: string}).version).toBe("1.2.3");
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
+    });
+
+    test("concurrent identical writes preserve canonical version artifacts", async () => {
+        const dir = mkdtempSync(join(tmpdir(), "parax-vb-concurrent-"));
+        try {
+            writeFileSync(join(dir, "VERSION"), "1.2.2\n");
+            writeFileSync(
+                join(dir, "package.json"),
+                `${JSON.stringify({name: "x", version: "1.2.2"}, null, 2)}\n`,
+            );
+            const children = Array.from({length: 5}, () => Bun.spawn([
+                "bun",
+                join(ROOT, "bin", "parax-version-bump.ts"),
+                "write",
+                "--version",
+                "1.2.3",
+            ], {cwd: dir, stdout: "pipe", stderr: "pipe"}));
+            const exitCodes = await Promise.all(children.map((child) => child.exited));
+            expect(exitCodes).toEqual([0, 0, 0, 0, 0]);
+            expect(readFileSync(join(dir, "VERSION"), "utf8")).toBe("1.2.3\n");
+            expect((JSON.parse(readFileSync(
+                join(dir, "package.json"),
+                "utf8",
+            )) as {version: string}).version).toBe("1.2.3");
+            expect(readdirSync(dir).some((name) => name.includes(".tmp") || name.endsWith(".lock")))
+                .toBe(false);
         } finally {
             rmSync(dir, {recursive: true, force: true});
         }
@@ -113,6 +165,193 @@ describe("version-bump write and repair CLI", () => {
             rmSync(dir, {recursive: true, force: true});
         }
     });
+
+    test("repair rejects noncanonical VERSION bytes without changing package.json", () => {
+        const dir = mkdtempSync(join(tmpdir(), "parax-vb-bytes-"));
+        try {
+            const mutations = [
+                "1.2.3",
+                "1.2.3\r\n",
+                "1.2.3\n\n",
+                " 1.2.3\n",
+                "1.2.3 \n",
+                "1. 2.3\n",
+                "01.2.3\n",
+                "1.02.3\n",
+                "1.2.03\n",
+            ];
+            for (const mutation of mutations) {
+                writeFileSync(join(dir, "VERSION"), mutation);
+                writeFileSync(
+                    join(dir, "package.json"),
+                    `${JSON.stringify({name: "x", version: "9.9.9"})}\n`,
+                );
+                expect(readFileSync(join(dir, "VERSION"), "utf8")).toBe(mutation);
+                const result = Bun.spawnSync([
+                    "bun",
+                    join(ROOT, "bin", "parax-version-bump.ts"),
+                    "repair",
+                ], {cwd: dir, stdout: "pipe", stderr: "pipe"});
+                expect(result.exitCode, mutation).toBe(2);
+                expect((JSON.parse(readFileSync(
+                    join(dir, "package.json"),
+                    "utf8",
+                )) as {version: string}).version).toBe("9.9.9");
+            }
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
+    });
+
+    test("repair refuses to invent a version when VERSION is missing", () => {
+        const dir = mkdtempSync(join(tmpdir(), "parax-vb-missing-"));
+        try {
+            writeFileSync(
+                join(dir, "package.json"),
+                `${JSON.stringify({name: "x", version: "9.9.9"})}\n`,
+            );
+            expect(existsSync(join(dir, "VERSION"))).toBe(false);
+            const result = Bun.spawnSync([
+                "bun",
+                join(ROOT, "bin", "parax-version-bump.ts"),
+                "repair",
+            ], {cwd: dir, stdout: "pipe", stderr: "pipe"});
+            expect(result.exitCode).toBe(2);
+            expect((JSON.parse(readFileSync(
+                join(dir, "package.json"),
+                "utf8",
+            )) as {version: string}).version).toBe("9.9.9");
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
+    });
+
+    test("version-path pins cannot escape the repository", () => {
+        const outer = mkdtempSync(join(tmpdir(), "parax-vb-contained-"));
+        const dir = join(outer, "repo");
+        const victimDir = join(outer, "victim");
+        try {
+            mkdirSync(join(dir, ".parax"), {recursive: true});
+            mkdirSync(victimDir, {recursive: true});
+            writeFileSync(join(dir, ".parax", "version-path"), "../victim/VERSION\n");
+            writeFileSync(join(dir, "package.json"), `${JSON.stringify({version: "0.0.0"})}\n`);
+            writeFileSync(join(victimDir, "VERSION"), "9.9.9\n");
+            const result = Bun.spawnSync([
+                "bun",
+                join(ROOT, "bin", "parax-version-bump.ts"),
+                "write",
+                "--version",
+                "1.2.3",
+            ], {cwd: dir, stdout: "pipe", stderr: "pipe"});
+            expect(result.exitCode).toBe(2);
+            expect(readFileSync(join(victimDir, "VERSION"), "utf8")).toBe("9.9.9\n");
+            expect((JSON.parse(readFileSync(
+                join(dir, "package.json"),
+                "utf8",
+            )) as {version: string}).version).toBe("0.0.0");
+        } finally {
+            rmSync(outer, {recursive: true, force: true});
+        }
+    });
+
+    test("version-path pins cannot follow a symlink outside the repository", () => {
+        if (process.platform === "win32") {
+            return;
+        }
+        const outer = mkdtempSync(join(tmpdir(), "parax-vb-symlink-"));
+        const dir = join(outer, "repo");
+        const victimDir = join(outer, "victim");
+        try {
+            mkdirSync(join(dir, ".parax"), {recursive: true});
+            mkdirSync(victimDir, {recursive: true});
+            symlinkSync(victimDir, join(dir, "linked"));
+            writeFileSync(join(dir, ".parax", "version-path"), "linked/VERSION\n");
+            writeFileSync(join(dir, "package.json"), `${JSON.stringify({version: "0.0.0"})}\n`);
+            writeFileSync(join(victimDir, "VERSION"), "9.9.9\n");
+            const result = Bun.spawnSync([
+                "bun",
+                join(ROOT, "bin", "parax-version-bump.ts"),
+                "write",
+                "--version",
+                "1.2.3",
+            ], {cwd: dir, stdout: "pipe", stderr: "pipe"});
+            expect(result.exitCode).toBe(2);
+            expect(readFileSync(join(victimDir, "VERSION"), "utf8")).toBe("9.9.9\n");
+        } finally {
+            rmSync(outer, {recursive: true, force: true});
+        }
+    });
+
+    test("classify reads the base and current versions from the same pinned path", () => {
+        const dir = mkdtempSync(join(tmpdir(), "parax-vb-pin-base-"));
+        /**
+         * 运行必须成功的夹具 Git 命令
+         * @param args Git 参数
+         */
+        const git = (...args: string[]): void => {
+            const result = Bun.spawnSync(["git", ...args], {
+                cwd: dir,
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+        };
+        try {
+            mkdirSync(join(dir, ".parax"), {recursive: true});
+            mkdirSync(join(dir, "sub"), {recursive: true});
+            writeFileSync(join(dir, ".parax", "version-path"), "sub/VERSION\n");
+            writeFileSync(join(dir, "sub", "VERSION"), "1.2.3\n");
+            writeFileSync(join(dir, "package.json"), `${JSON.stringify({version: "1.2.3"})}\n`);
+            git("init", "--quiet", "--initial-branch=main");
+            git("-c", "user.name=parax test", "-c", "user.email=parax@test.invalid", "add", ".");
+            git(
+                "-c",
+                "user.name=parax test",
+                "-c",
+                "user.email=parax@test.invalid",
+                "commit",
+                "--quiet",
+                "-m",
+                "base",
+            );
+            const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], {
+                cwd: dir,
+                stdout: "pipe",
+            }).stdout.toString().trim();
+            mkdirSync(join(dir, ".git", "refs", "remotes", "origin"), {recursive: true});
+            writeFileSync(join(dir, ".git", "refs", "remotes", "origin", "main"), `${head}\n`);
+            writeFileSync(join(dir, "sub", "VERSION"), "1.2.4\n");
+            writeFileSync(join(dir, "package.json"), `${JSON.stringify({version: "1.2.4"})}\n`);
+
+            const result = Bun.spawnSync([
+                "bun",
+                join(ROOT, "bin", "parax-version-bump.ts"),
+                "classify",
+                "--base",
+                "main",
+            ], {cwd: dir, stdout: "pipe", stderr: "pipe"});
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(JSON.parse(result.stdout.toString())).toMatchObject({
+                state: "ALREADY_BUMPED",
+                baseVersion: "1.2.3",
+                currentVersion: "1.2.4",
+            });
+
+            const invalidPackage = `${JSON.stringify({version: "01.2.4"})}\n`;
+            writeFileSync(join(dir, "package.json"), invalidPackage);
+            const invalid = Bun.spawnSync([
+                "bun",
+                join(ROOT, "bin", "parax-version-bump.ts"),
+                "classify",
+                "--base",
+                "main",
+            ], {cwd: dir, stdout: "pipe", stderr: "pipe"});
+            expect(invalid.exitCode).toBe(2);
+            expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(invalidPackage);
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
+    });
 });
 
 describe("next-version component calculations", () => {
@@ -138,9 +377,11 @@ describe("next-version component calculations", () => {
         expect(reason).toContain("bumped past claimed 1.2.5");
     });
 
-    test("parseVersion accepts three components and cmpVersion compares each component", () => {
+    test("parseVersion accepts canonical three-part values and cmpVersion compares each component", () => {
         expect(parseVersion("1.2.3")).toEqual([1, 2, 3]);
         expect(parseVersion("1.2.3.4")).toBeNull();
+        expect(parseVersion("01.2.3")).toBeNull();
+        expect(parseVersion("1.2.3\n")).toBeNull();
         expect(parseVersion("a.b.c")).toBeNull();
         expect(cmpVersion([1, 2, 3], [1, 2, 4])).toBeLessThan(0);
         expect(cmpVersion([2, 0, 0], [1, 9, 9])).toBeGreaterThan(0);
@@ -181,6 +422,10 @@ describe("next-version component calculations", () => {
             mkdirSync(join(dir, ".parax"), {recursive: true});
             writeFileSync(join(dir, ".parax", "version-path"), "packages/core/VERSION\n");
             expect(resolveVersionPath(undefined, dir)).toBe("packages/core/VERSION");
+            expect(() => resolveVersionPath("../VERSION", dir)).toThrow("outside");
+            expect(() => resolveVersionPath("./VERSION", dir)).toThrow("alias");
+            writeFileSync(join(dir, ".parax", "version-path"), "packages/core/VERSION");
+            expect(() => resolveVersionPath(undefined, dir)).toThrow("followed by LF");
         } finally {
             rmSync(dir, {recursive: true, force: true});
         }

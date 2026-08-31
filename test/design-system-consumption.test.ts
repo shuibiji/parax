@@ -12,7 +12,7 @@ import {
 import {genDesignSystemPolicy} from "../scripts/resolvers/gen-design-system-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const CLI = join(ROOT, "bin", "parax-plan-artifact.ts");
+const CLI = join(ROOT, "bin", "parax-plan.ts");
 const dirs: string[] = [];
 
 /**

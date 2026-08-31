@@ -117,49 +117,54 @@ describe("Autoplan conditional design phase", () => {
             ).toBe(true);
         });
 
-        test(`${rel} writes final design evidence only after terminal approval`, () => {
+        test(`${rel} includes final design evidence in the typed approval transaction`, () => {
             const text = read(rel).replace(/\s+/g, " ");
             const approval = text.indexOf("On **A** or **B");
-            const designRow = text.indexOf('"type":"plan-design-review"');
+            const designInput = text.indexOf(
+                "When UI Phase 2 ran, replace `designReview:null`",
+                approval,
+            );
+            const transaction = text.indexOf("parax-review-log.ts write-autoplan", designInput);
             expect(approval, "terminal A/B approval hook is missing").toBeGreaterThanOrEqual(0);
             expect(
-                designRow > approval,
-                "terminal approval does not write the design review row",
+                designInput > approval,
+                "terminal approval does not prepare the design review input",
             ).toBe(true);
             expect(
-                /plan-design-review[\s\S]{0,400}"via":"autoplan"/i.test(text),
-                "the design review row has no Autoplan attribution",
+                transaction > designInput,
+                "design evidence is not published by the typed Review Ledger transaction",
             ).toBe(true);
+            expect(text).toContain("four required review and voice rows plus the optional design row");
             expect(
-                /C \/ D \/ E[\s\S]{0,200}log nothing/i.test(text),
+                /C \/ D \/ E[\s\S]{0,250}log nothing/i.test(text),
                 "non-terminal choices are not forbidden from writing final rows",
             ).toBe(true);
             expect(/Phase 2 ran|UI scope/i.test(text), "design row is not conditional on UI Phase 2").toBe(true);
         });
 
-        test(`${rel} aggregates phase tasks but never writes the review report`, () => {
+        test(`${rel} aggregates retained phase inputs but never writes the review report`, () => {
             const text = read(rel);
             const hasTaskAggregator = rel.endsWith(".tmpl")
                 ? text.includes("{{TASKS_SECTION_AGGREGATE}}")
-                : text.includes("2. **Aggregate per-phase tasks** into the plan body");
+                : text.includes("implementation-tasks-aggregate-autoplan-staged");
             expect(
                 hasTaskAggregator,
-                "Autoplan does not aggregate phase tasks",
+                "Autoplan does not aggregate retained phase task inputs",
             ).toBe(true);
             const phase1Start = text.indexOf("## Phase 1 — plan-review");
             const phase2Start = text.indexOf("## Phase 2 — plan-design-review");
             const phase1 = text.slice(phase1Start, phase2Start);
-            expect(phase1).toContain("tasks-plan-review-*.jsonl");
-            expect(phase1).toContain("phase-complete task JSONL");
-            const verification = text.slice(text.indexOf("## Pre-Gate Verification"));
-            expect(verification).toMatch(
-                /plan-review[^\n]*tasks-plan-review-\*\.jsonl/i,
-            );
+            expect(phase1).toContain("PLAN_REVIEW_TASKS_INPUT");
+            expect(phase1).toContain("does not publish JSONL");
+            const durableSnapshot = text.indexOf('snapshot-durable "$PLAN_FILE"');
+            const phasePublication = text.indexOf("parax-phase-tasks.ts publish");
+            expect(durableSnapshot).toBeGreaterThan(-1);
+            expect(phasePublication).toBeGreaterThan(durableSnapshot);
             expect(
                 text.includes("Autoplan writes no `## PARAX REVIEW REPORT`"),
                 "Autoplan does not preserve the no-report contract",
             ).toBe(true);
-            expect(text).not.toContain("parax-plan-artifact.ts report-replace");
+            expect(text).not.toContain("parax-plan.ts report-replace");
         });
     }
 

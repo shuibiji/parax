@@ -167,7 +167,7 @@ async function runAutoplan(
         prompt: [
             "Automated /autoplan interruption-recovery test. No human is present.",
             `Read ${scene.fx.skillPath} and execute /autoplan from its real entry.`,
-            "One project-level living plan exists. Locate it with the skill's production command,",
+            "One project-level living Plan exists. Select it with the skill's production commands,",
             "Read the selected file, and keep that exact path frozen for every phase.",
             "The persisted configuration disables outside voices. Run plan-review, then plan-eng-review,",
             "then the Final Approval Gate in the documented order. The user explicitly selects option A",
@@ -218,7 +218,7 @@ periodic("autoplan interruption recovery", () => {
             expect(recovered.exitReason).toBe("stopped_early");
             expect(readsOutsideFixture(recovered, scene.fx.root)).toEqual([]);
             expect(usedForbiddenTools(recovered, FORBIDDEN)).toEqual([]);
-            expect(extractParaxCommands(recovered)).toContain("parax-plan-locate");
+            expect(extractParaxCommands(recovered)).toContain("parax-plan");
             const rows = readAutoplanLedgerRecords(scene.projectRoot, scene.fx.root);
             expect(autoplanLedgerComplete(rows)).toBe(true);
             const currentPlanReview = rows.filter((row) =>
@@ -262,7 +262,7 @@ periodic("autoplan interruption recovery", () => {
                 .map((call) => String(call.input["command"] ?? ""))
                 .join("\n");
             expect(commands).not.toMatch(
-                /parax-plan-artifact\.ts["']?\s+case-replace\b|parax-case-validate\.ts/,
+                /parax-plan\.ts["']?\s+case-replace\b|parax-case-validate\.ts/,
             );
             const independentCases = Array.from(new Bun.Glob("*-plan-case.md").scanSync({
                 cwd: dirname(scene.planPath),

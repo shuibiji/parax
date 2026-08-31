@@ -84,9 +84,9 @@ doing the work behind it.
   meant 4 or 40, and this gate decides whether implementation tasks are emitted at all.
 - Too big → this is a **scope error, not an acceptable risk**: do NOT emit implementation
   tasks for the oversized plan (tasks for the complexity finding itself make no sense —
-  the fix is narrowing the wedge). Other findings' tasks are still emitted normally.
-  Do NOT waive this. FAIL — narrow the Narrowest Wedge directly in plan.md. Decomposition
-  belongs to plan's wedge and to plan-case, never here.
+  the fix is narrowing the scope). Other findings' tasks are still emitted normally.
+  Do NOT waive this. FAIL — narrow `## Scope` directly in plan.md. Decomposition
+  belongs to the Plan's scope and to plan-case, never here.
 
 **For each issue found in any dimension, call AskUserQuestion individually — one issue per
 call.** Present 2-3 options (include "do nothing" where reasonable), state your recommendation
@@ -414,9 +414,9 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 ## Step 5 — Stage findings and publish the complete Plan revision
 
 Apply every accepted simplification through the typed base writer before emitting engineering-owned
-nodes. Run `parax-plan-artifact.ts plan-base-read "$PLAN_TEMP"`, retain the closed object as
+nodes. Run `parax-plan.ts plan-base-read "$PLAN_TEMP"`, retain the closed object as
 `PLAN_BASE_STATE`, and write a temporary `PLAN_BASE_INPUT` with only the accepted semantic changes to
-Recommended Approach, Narrowest Wedge, Non-goals, Dependencies, or another existing base field. Then
+Recommended Approach, Scope, Non-goals, Dependencies, or another existing base field. Then
 run `plan-base-replace-staged "$PLAN_TEMP" "$PLAN_BASE_INPUT"` and remove the semantic input after
 success. Do not edit fixed second-level headings with Edit. Make Implementation Tasks and Failure Modes
 describe the same simpler design. Remove the rejected heavier mechanism from current tasks and
@@ -458,7 +458,7 @@ pipe, CR, or LF. A failure mode with no test, no error handling, and a silent us
 critical gap; record what the review actually found rather than inventing rescue behavior. Then run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts failure-modes-replace-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts failure-modes-replace-staged \
   "$PLAN_TEMP" "$FAILURE_MODES_INPUT" || exit $?
 rm -f -- "$FAILURE_MODES_INPUT"
 ```
@@ -514,7 +514,7 @@ must be a non-empty string array for every task. Preserve array order: the TypeS
 `T1`, `T2`, and later IDs from that order. Then stage exactly one fixed node:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts implementation-tasks-replace-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts implementation-tasks-replace-staged \
   "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT" || exit $?
 ```
 
@@ -581,8 +581,8 @@ there are fewer than 2 independent workstreams. In that case, write:
 Run both commands in order:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
 ```
 
 `plan-replace` locks the durable Plan, verifies the original SHA-256 baseline, validates the
@@ -603,12 +603,15 @@ bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish 'plan-eng-review' "$PLAN_FILE
 rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 ```
 
-The TypeScript publisher strictly re-reads the exact durable Plan under its Plan lock and derives the
-phase records from its validated `## Implementation Tasks` node. It rejects a missing node, a task
-whose `Surfaced by` value does not name plan-eng-review, or a Plan changed to different task values. It owns
+The TypeScript publisher strictly re-reads the exact durable Plan under its Plan lock and derives only
+the requested phase records from its validated `## Implementation Tasks` node. It rejects a missing
+node or any task whose `Surfaced by` value does not name one of the three planning phases. A combined
+Plan may contain tasks from other phases; those valid rows are ignored for this phase rather than
+misclassified. It owns
 the SLUG directory, `tasks-plan-eng-review-{YYYYMMDD}-{HHMMSS}.jsonl` filename, collision allocation,
-`phase-complete` and `task` field sets and field order, common run identity, contiguous source IDs,
-LF bytes, one final newline, the cross-process family lock, and same-directory atomic publication.
+`phase-complete` and `task` field sets and field order, common run identity, contiguous phase-local
+source IDs, LF bytes, one final newline, private mode, the cross-process family lock, same-directory
+atomic publication, strict readback, and exact-retry deduplication.
 A successful zero-task run contains only the `phase-complete` record with `task_count:0`.
 A failed or interrupted publication never exposes a partial consumable JSONL file. Keep
 `IMPLEMENTATION_TASKS_INPUT` on failure for diagnosis and remove it only after success.
@@ -725,7 +728,7 @@ consensus data). They get no table row and no consumer gates on them.
 clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
-Before judging a plan-scoped review row, run `parax-plan-artifact.ts snapshot-durable` once against the
+Before judging a plan-scoped review row, run `parax-plan.ts snapshot-durable` once against the
 exact current selected Plan and retain the object as `DASHBOARD_PLAN_SNAPSHOT`. A parser failure means
 the Plan is unreadable or malformed and therefore NOT CLEARED. Use only
 `DASHBOARD_PLAN_SNAPSHOT.caseReport`: non-null means a CASE is present and already passed CASE-shape
@@ -875,15 +878,15 @@ staged Plan, and publish that full revision:
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts snapshot-durable "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts snapshot-durable "$PLAN_FILE" || exit $?
 : "${REPORT_PLAN_SHA256:?set REPORT_PLAN_SHA256 from the snapshot sha256 field}"
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$REPORT_PLAN_SHA256" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$REPORT_PLAN_SHA256" || exit $?
 : "${PLAN_TEMP:?set PLAN_TEMP from revision-prepare}"
 : "${PLAN_BASE:?set PLAN_BASE from revision-prepare}"
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts report-replace-staged "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check-durable "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts report-replace-staged "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts check-durable "$PLAN_FILE" || exit $?
 rm -f -- "$REPORT_TEMP"
 printf 'REVIEW_REPORT_PUBLISHED=%s\n' "$PLAN_FILE"
 ```

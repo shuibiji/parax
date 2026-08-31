@@ -182,7 +182,7 @@ function taskPublicationObserved(calls: readonly ToolCall[]): boolean {
 function reportReplacement(calls: readonly ToolCall[]): boolean {
     return calls.some((call) =>
         call.tool === "Bash" && call.resultStatus === "success" &&
-        /parax-plan-artifact\.ts["']?\s+report-replace\b/.test(String(call.input["command"] ?? ""))
+        /parax-plan\.ts["']?\s+report-replace\b/.test(String(call.input["command"] ?? ""))
     );
 }
 

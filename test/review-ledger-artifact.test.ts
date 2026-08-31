@@ -3,16 +3,19 @@
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
     statSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
+import {createHash} from "node:crypto";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const REVIEW_LOG = join(ROOT, "bin", "parax-review-log.ts");
@@ -24,6 +27,7 @@ let repo = "";
 let home = "";
 let stateRoot = "";
 let slug = "";
+let planFile = "";
 
 /**
  * 构建子进程环境
@@ -70,6 +74,49 @@ function reviewInput(overrides: Record<string, unknown> = {}): Record<string, un
 }
 
 /**
+ * 构建固定的 Autoplan 评审语义输入
+ * @returns 三个评审阶段及两条声音记录的语义数据
+ */
+function autoplanInput(): Record<string, unknown> {
+    return {
+        planReview: {
+            status: "clean",
+            unresolved: 0,
+            issuesFound: 1,
+        },
+        planReviewVoice: {
+            status: "clean",
+            source: "unavailable",
+            consensusConfirmed: 0,
+            consensusDisagree: 0,
+        },
+        designReview: {
+            status: "clean",
+            unresolved: 0,
+            issuesFound: 1,
+            visualStatus: "pass",
+            designReviewRunId: "design-run",
+            approvedMockupRunIds: ["mockup-run"],
+        },
+        engineeringReview: {
+            status: "clean",
+            unresolved: 0,
+            issuesFound: 1,
+            criticalGaps: 0,
+            designReviewRunId: "design-run",
+            approvedMockupRunIds: ["mockup-run"],
+            riskAccepted: null,
+        },
+        engineeringReviewVoice: {
+            status: "clean",
+            source: "unavailable",
+            consensusConfirmed: 0,
+            consensusDisagree: 0,
+        },
+    };
+}
+
+/**
  * 写入一条评审记录
  * @param record 评审输入
  * @returns 命令结果
@@ -82,6 +129,31 @@ function writeReview(record: Record<string, unknown> = reviewInput()) {
         stdout: "pipe",
         stderr: "pipe",
     });
+}
+
+/**
+ * 原子写入 Autoplan 评审语义记录
+ * @param input 三个固定评审阶段及两条声音记录的语义输入
+ * @returns 命令结果和输入路径
+ */
+function writeAutoplan(input: Record<string, unknown>) {
+    const path = join(sandbox, "autoplan-review.json");
+    writeFileSync(path, `${JSON.stringify(input, null, 2)}\n`);
+    const sha256 = createHash("sha256").update(readFileSync(planFile)).digest("hex");
+    const result = Bun.spawnSync([
+        process.execPath,
+        REVIEW_LOG,
+        "write-autoplan",
+        planFile,
+        sha256,
+        path,
+    ], {
+        cwd: repo,
+        env: childEnv(),
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {result, input: path};
 }
 
 /**
@@ -136,6 +208,10 @@ beforeEach(() => {
     });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     slug = result.stdout.toString().trim();
+    const projectDir = join(stateRoot, "projects", slug);
+    mkdirSync(projectDir, {recursive: true});
+    planFile = join(projectDir, "tester-main-plan-20260830-010203.md");
+    writeFileSync(planFile, "# Plan\n\n## Problem Statement\nBuild it.\n");
 });
 
 afterEach(() => {
@@ -154,6 +230,7 @@ describe("Review Ledger artifact", () => {
         expect(result.exitCode, result.stderr.toString()).toBe(0);
 
         const content = readFileSync(ledgerFile(), "utf8");
+        expect(statSync(ledgerFile()).mode & 0o777).toBe(0o600);
         expect(content.endsWith("\n")).toBe(true);
         expect(content.endsWith("\n\n")).toBe(false);
         expect(content).not.toContain("\r");
@@ -180,6 +257,116 @@ describe("Review Ledger artifact", () => {
 
         expect(statSync(file).ino).not.toBe(firstInode);
         expect(parseRead(readReviews().stdout.toString()).records).toHaveLength(2);
+    });
+
+    test("atomically appends an Autoplan batch and deduplicates its exact retry", () => {
+        const input = autoplanInput();
+
+        const first = writeAutoplan(input);
+        expect(first.result.exitCode, first.result.stderr.toString()).toBe(0);
+        const written = JSON.parse(first.result.stdout.toString());
+        expect(Object.keys(written)).toEqual(["ledgerPath", "records"]);
+        expect(written.ledgerPath).toBe(ledgerFile());
+        expect(written.records.map((record: Record<string, unknown>) => record.type)).toEqual([
+            "plan-review",
+            "autoplan-voices",
+            "plan-design-review",
+            "plan-eng-review",
+            "autoplan-voices",
+        ]);
+        expect(existsSync(first.input)).toBe(true);
+        const inode = statSync(ledgerFile()).ino;
+        const firstRecords = parseRead(readReviews().stdout.toString()).records;
+        expect(firstRecords).toHaveLength(5);
+        expect(firstRecords.map((record) => record.type)).toEqual([
+            "plan-review",
+            "autoplan-voices",
+            "plan-design-review",
+            "plan-eng-review",
+            "autoplan-voices",
+        ]);
+        const planBoundRecords = firstRecords.filter((record) =>
+            record.type !== "autoplan-voices"
+        );
+        const voiceRecords = firstRecords.filter((record) =>
+            record.type === "autoplan-voices"
+        );
+        expect(planBoundRecords.every((record) => record.plan === basename(planFile)))
+            .toBe(true);
+        expect(voiceRecords.map((record) => ({
+            phase: record.phase,
+            source: record.source,
+            hasPlan: Object.hasOwn(record, "plan"),
+        }))).toEqual([
+            {phase: "plan-review", source: "unavailable", hasPlan: false},
+            {phase: "plan-eng-review", source: "unavailable", hasPlan: false},
+        ]);
+        expect(firstRecords.every((record) => record.via === "autoplan")).toBe(true);
+
+        const repeated = writeAutoplan(input);
+        expect(repeated.result.exitCode, repeated.result.stderr.toString()).toBe(0);
+        expect(statSync(ledgerFile()).ino).toBe(inode);
+        expect(parseRead(readReviews().stdout.toString()).records).toHaveLength(5);
+    });
+
+    test("omits the design row for the fixed no-UI input state", () => {
+        const input = autoplanInput();
+        input.designReview = null;
+        const {result} = writeAutoplan(input);
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(parseRead(readReviews().stdout.toString()).records.map((record) => record.type))
+            .toEqual([
+                "plan-review",
+                "autoplan-voices",
+                "plan-eng-review",
+                "autoplan-voices",
+            ]);
+    });
+
+    test("rejects a stale final Plan snapshot before writing any review row", () => {
+        const inputPath = join(sandbox, "autoplan-review.json");
+        writeFileSync(inputPath, `${JSON.stringify(autoplanInput(), null, 2)}\n`);
+        const staleSha = createHash("sha256").update(readFileSync(planFile)).digest("hex");
+        writeFileSync(planFile, "# Plan\n\n## Problem Statement\nChanged concurrently.\n");
+        const result = Bun.spawnSync([
+            process.execPath,
+            REVIEW_LOG,
+            "write-autoplan",
+            planFile,
+            staleSha,
+            inputPath,
+        ], {
+            cwd: repo,
+            env: childEnv(),
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.toString()).toContain("stale Plan snapshot");
+        expect(existsSync(ledgerFile())).toBe(false);
+        expect(existsSync(inputPath)).toBe(true);
+    });
+
+    test("rejects the whole batch before writing when one semantic record is invalid", () => {
+        const input = autoplanInput();
+        (input.engineeringReview as Record<string, unknown>).unresolved = 1;
+        const {result, input: inputPath} = writeAutoplan(input);
+
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.toString()).toContain(
+            "plan-eng-review status must be issues_found",
+        );
+        expect(existsSync(inputPath)).toBe(true);
+        expect(existsSync(ledgerFile())).toBe(false);
+    });
+
+    test("preserves an existing ledger mode on batch replacement", () => {
+        expect(writeReview().exitCode).toBe(0);
+        chmodSync(ledgerFile(), 0o640);
+        const {result} = writeAutoplan(autoplanInput());
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(statSync(ledgerFile()).mode & 0o777).toBe(0o640);
     });
 
     test("malformed persisted bytes block reads writes and checklist consumption", () => {
@@ -214,6 +401,46 @@ describe("Review Ledger artifact", () => {
             expect(stats.exitCode).toBe(1);
             expect(readFileSync(file, "utf8")).toBe(malformed);
         }
+    });
+
+    test("rejects invalid UTF-8, oversized ledgers, and linked ledger files", () => {
+        expect(writeReview().exitCode).toBe(0);
+        const file = ledgerFile();
+        const valid = readFileSync(file, "utf8");
+
+        writeFileSync(file, Buffer.from([0xc3, 0x28]));
+        const invalid = readReviews();
+        expect(invalid.exitCode).toBe(1);
+        expect(invalid.stderr.toString()).toContain("must be valid UTF-8");
+
+        writeFileSync(file, Buffer.alloc(32 * 1024 * 1024 + 1, 0x61));
+        const oversized = readReviews();
+        expect(oversized.exitCode).toBe(1);
+        expect(oversized.stderr.toString()).toContain("exceeds 33554432 bytes");
+
+        const source = join(sandbox, "ledger-source.jsonl");
+        writeFileSync(source, valid);
+        rmSync(file);
+        symlinkSync(source, file);
+        const linkedRead = readReviews();
+        expect(linkedRead.exitCode).toBe(1);
+        expect(linkedRead.stderr.toString()).toContain("must be a regular file");
+        const linkedWrite = writeReview();
+        expect(linkedWrite.exitCode).toBe(1);
+        expect(linkedWrite.stderr.toString()).toContain("must be a regular file");
+    });
+
+    test("cleans abandoned ledger atomic temps and preserves active writers", () => {
+        expect(writeReview().exitCode).toBe(0);
+        const atomicId = "123e4567-e89b-42d3-a456-426614174000";
+        const abandoned = `${ledgerFile()}.99999999.${atomicId}.tmp`;
+        const active = `${ledgerFile()}.${process.pid}.${atomicId}.tmp`;
+        writeFileSync(abandoned, "abandoned\n");
+        writeFileSync(active, "active\n");
+
+        expect(readReviews().exitCode).toBe(0);
+        expect(existsSync(abandoned)).toBe(false);
+        expect(readFileSync(active, "utf8")).toBe("active\n");
     });
 
     test("strictly parses every formal branch candidate before selecting visible rows", () => {

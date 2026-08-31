@@ -139,6 +139,37 @@ function planningHostPaths(codexHome: string, skillName: string): PlanningHostPa
     };
 }
 
+/**
+ * 为隔离 Codex 主目录生成规划 Skill
+ * @param root 隔离仓库和用户主目录
+ * @param codexHome 隔离 Codex 配置目录
+ * @param skillName 带 ParaX 前缀的 Skill 名称
+ * @returns 与隔离运行时路径一致的生成目录
+ */
+function generatePlanningSkill(root: string, codexHome: string, skillName: string): string {
+    const outputRoot = join(root, "generated-skills");
+    const generated = spawnSync(
+        process.execPath,
+        [join(ROOT, "scripts", "gen-skill-docs.ts")],
+        {
+            cwd: ROOT,
+            encoding: "utf8",
+            timeout: 120_000,
+            env: {
+                ...process.env,
+                HOME: root,
+                CODEX_HOME: codexHome,
+                PARAX_HOST: "codex",
+                PARAX_GENERATED_ROOT: outputRoot,
+            },
+        },
+    );
+    expect(generated.status, `${generated.stdout}\n${generated.stderr}`).toBe(0);
+    const skill = join(outputRoot, ".agents", "skills", skillName);
+    expect(existsSync(join(skill, "SKILL.md"))).toBe(true);
+    return skill;
+}
+
 gate("Codex planning host fixture", () => {
     test("uses transient generation and the current canonical runtime layout", () => {
         const generatedSkill = dirname(codexSkillPath("plan-review"));
@@ -164,7 +195,7 @@ periodic("generated Codex planning host", () => {
         mkdirSync(logDir, {recursive: true});
         const rawPath = join(logDir, "codex-plan-host.ndjson");
         const skillName = "parax-plan";
-        const generatedSkill = dirname(codexSkillPath("plan"));
+        const generatedSkill = generatePlanningSkill(auth.root, auth.home, skillName);
         const {
             canonicalSkill,
             exposedSkill,
@@ -215,10 +246,10 @@ periodic("generated Codex planning host", () => {
         const prompt = [
             `Use the installed ${skillName} skill and read its SKILL.md in full.`,
             "Automated execution test. A human has already accepted the complete semantic Plan draft.",
-            "Execute only Step 9. Do not run earlier steps, ask questions, research, or review.",
+            "Execute only the publication part of Phase 5 and the Phase 6 handoff. Do not run earlier phases, ask questions, research, or review.",
             "Do not construct or write formal Plan Markdown yourself.",
-            "Create the transient semantic JSON and run the production new-publish and",
-            "snapshot-durable instructions exactly once, then report the canonical path and snapshot.",
+            "Pass the accepted semantic fields directly to the production publish instruction",
+            "exactly once, then report the canonical path and returned snapshot.",
             "Use these accepted semantic values:",
             "problemStatement: Repeated API queries perform the same network request.",
             "motivation: Avoid duplicate requests for the same cache key.",
@@ -309,7 +340,7 @@ periodic("generated Codex planning host", () => {
             );
             const snapshot = spawnSync(
                 process.execPath,
-                [join(runtimeRoot, "bin", "parax-plan-artifact.ts"), "snapshot-durable", planPath],
+                [join(runtimeRoot, "bin", "parax-plan.ts"), "snapshot-durable", planPath],
                 {cwd: auth.root, env: codexEnv, encoding: "utf8", timeout: 20_000},
             );
             expect(snapshot.status, snapshot.stderr).toBe(0);
@@ -367,7 +398,7 @@ periodic("generated Codex planning host", () => {
         mkdirSync(logDir, {recursive: true});
         const rawPath = join(logDir, "codex-planning-host.ndjson");
         const skillName = "parax-plan-review";
-        const generatedSkill = dirname(codexSkillPath("plan-review"));
+        const generatedSkill = generatePlanningSkill(auth.root, auth.home, skillName);
         const {
             canonicalSkill,
             exposedSkill,

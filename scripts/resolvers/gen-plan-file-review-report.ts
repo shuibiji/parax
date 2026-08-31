@@ -117,15 +117,15 @@ staged Plan, and publish that full revision:
 \`\`\`bash
 : "\${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "\${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts snapshot-durable "$PLAN_FILE" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts snapshot-durable "$PLAN_FILE" || exit $?
 : "\${REPORT_PLAN_SHA256:?set REPORT_PLAN_SHA256 from the snapshot sha256 field}"
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$REPORT_PLAN_SHA256" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$REPORT_PLAN_SHA256" || exit $?
 : "\${PLAN_TEMP:?set PLAN_TEMP from revision-prepare}"
 : "\${PLAN_BASE:?set PLAN_BASE from revision-prepare}"
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts report-replace-staged "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts check-durable "$PLAN_FILE" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts report-replace-staged "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts check-durable "$PLAN_FILE" || exit $?
 rm -f -- "$REPORT_TEMP"
 printf 'REVIEW_REPORT_PUBLISHED=%s\\n' "$PLAN_FILE"
 \`\`\`

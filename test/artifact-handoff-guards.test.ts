@@ -42,7 +42,7 @@ describe("artifact handoff prerequisites", () => {
         expect(prompt, "second-stage prompt contains casePath").not.toContain("casePath");
         expect(prompt, "second-stage prompt contains planPath").not.toContain("planPath");
         expect(prompt, "second stage does not require production plan discovery")
-            .toContain("Locate the plan with the skill's production command");
+            .toContain("Select the Plan with the skill's production commands");
     });
 
     test("uses one RED to GREEN cycle before verifying every scenario", () => {
@@ -56,9 +56,9 @@ describe("artifact handoff prerequisites", () => {
             );
     });
 
-    test("requires a successful read of the exact artifact path", () => {
-        expect(paid).toContain("successfulReadOf(implementResult, planPath)");
-        expect(paid).toContain("parax-plan-locate");
+    test("requires a successful strict snapshot of the exact artifact path", () => {
+        expect(paid).toContain("successfulPlanSnapshot(implementResult, planPath)");
+        expect(source).toContain("snapshot-durable");
     });
 
     test("derives the content sentinel from the first-stage artifact", () => {

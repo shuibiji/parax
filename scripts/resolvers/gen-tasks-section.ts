@@ -58,7 +58,7 @@ must be a non-empty string array for every task. Preserve array order: the TypeS
 \`T1\`, \`T2\`, and later IDs from that order. Then stage exactly one fixed node:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts implementation-tasks-replace-staged \\
+bun \${PARAX_ROOT}/bin/parax-plan.ts implementation-tasks-replace-staged \\
   "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT" || exit $?
 \`\`\`
 
@@ -96,12 +96,15 @@ bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts publish '${phase}' "$PLAN_FILE" || e
 rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 \`\`\`
 
-The TypeScript publisher strictly re-reads the exact durable Plan under its Plan lock and derives the
-phase records from its validated \`## Implementation Tasks\` node. It rejects a missing node, a task
-whose \`Surfaced by\` value does not name ${phase}, or a Plan changed to different task values. It owns
+The TypeScript publisher strictly re-reads the exact durable Plan under its Plan lock and derives only
+the requested phase records from its validated \`## Implementation Tasks\` node. It rejects a missing
+node or any task whose \`Surfaced by\` value does not name one of the three planning phases. A combined
+Plan may contain tasks from other phases; those valid rows are ignored for this phase rather than
+misclassified. It owns
 the SLUG directory, \`tasks-${phase}-{YYYYMMDD}-{HHMMSS}.jsonl\` filename, collision allocation,
-\`phase-complete\` and \`task\` field sets and field order, common run identity, contiguous source IDs,
-LF bytes, one final newline, the cross-process family lock, and same-directory atomic publication.
+\`phase-complete\` and \`task\` field sets and field order, common run identity, contiguous phase-local
+source IDs, LF bytes, one final newline, private mode, the cross-process family lock, same-directory
+atomic publication, strict readback, and exact-retry deduplication.
 A successful zero-task run contains only the \`phase-complete\` record with \`task_count:0\`.
 A failed or interrupted publication never exposes a partial consumable JSONL file. Keep
 \`IMPLEMENTATION_TASKS_INPUT\` on failure for diagnosis and remove it only after success.`;
@@ -118,26 +121,26 @@ export function genTasksSectionAggregate(): string {
    \`## PARAX REVIEW REPORT\` or \`## PARAX CASE REPORT\` sections. The TypeScript Plan writer owns
    the Decision Audit Trail and Implementation Tasks headings, order, cardinality, and Markdown grammar.
 
-2. **Strictly aggregate the phase task family and merge its typed result.** Run one production command:
+2. **Strictly aggregate the three retained semantic inputs.** Run one production command:
 
 \`\`\`bash
-: "\${PLAN_FILE:?set PLAN_FILE to the exact selected durable Plan path}"
 : "\${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
-bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts aggregate-staged \\
-  "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+: "\${PLAN_REVIEW_TASKS_INPUT:?retain the Phase 1 task input}"
+: "\${DESIGN_REVIEW_TASKS_INPUT:?retain the Phase 2 task input or none}"
+: "\${PLAN_ENG_REVIEW_TASKS_INPUT:?retain the Phase 3 task input}"
+bun \${PARAX_ROOT}/bin/parax-plan.ts \\
+  implementation-tasks-aggregate-autoplan-staged \\
+  "$PLAN_TEMP" "$PLAN_REVIEW_TASKS_INPUT" \\
+  "$DESIGN_REVIEW_TASKS_INPUT" "$PLAN_ENG_REVIEW_TASKS_INPUT" || exit $?
 \`\`\`
 
-The TypeScript command computes the current SLUG directory and strictly parses every canonical
-\`tasks-*.jsonl\` candidate before selection. It rejects malformed bytes, filenames, fields, field order,
-types, enums, common-identity drift, noncontiguous task IDs, count mismatches, and ambiguous duplicate
-run IDs. It then selects only the exact Plan basename, current safe branch, recent five-commit window,
-and latest run per phase. A later zero-task run supersedes an older non-empty run for that phase.
-
-Selected tasks are ordered by priority and phase, then deduplicated only by exact component, sorted
-files, and title. The command passes one closed semantic object directly to
-\`implementation-tasks-merge-staged\`. A real task list replaces the one owned node. An empty aggregate
-preserves an existing valid node; when no node exists, TypeScript writes the explicit empty placeholder.
-The model and shell never parse JSONL, assign task IDs, render Markdown, choose files, or decide the
-merge transition. Any strict-read or staged-write failure stops Autoplan and preserves \`PLAN_TEMP\`,
-\`PLAN_BASE\`, and the generated aggregate input path named in the error for diagnosis.`;
+The three argument positions have fixed identities: plan-review, design-review, then plan-eng-review.
+Only the design position may be the literal \`none\`, and only when Phase 2 was skipped. TypeScript strictly
+parses every present closed semantic input, rejects tasks whose \`surfacedBy\` phase disagrees with that
+position, sorts by priority then phase, and deduplicates only by exact component, sorted files, and title.
+It atomically replaces one canonical Implementation Tasks node in \`PLAN_TEMP\`; an all-empty run writes
+the fixed explicit placeholder. The model and shell never parse JSONL, assign final task IDs, render
+Markdown, choose files, or decide the merge transition. Any strict-read or staged-write failure stops
+Autoplan and preserves \`PLAN_TEMP\`, \`PLAN_BASE\`, and all three semantic inputs for diagnosis. Do not
+publish phase JSONL until the complete reviewed Plan has been published.`;
 }

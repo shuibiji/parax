@@ -17,6 +17,7 @@ import {homedir} from "node:os";
 import {basename, dirname, join, resolve} from "node:path";
 
 import {ALL_HOST_CONFIGS} from "../hosts";
+import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
     isOwnedRuntime,
     isParaxPackageName,
@@ -27,7 +28,11 @@ import type {HostConfig} from "../scripts/host-config.ts";
 import {uiText} from "../lib/ui-locale.ts";
 
 // ParaX 状态根目录
-const STATE_ROOT = process.env["PARAX_STATE_ROOT"] ?? join(homedir(), ".parax");
+const STATE_ROOT = resolve(
+    process.env["PARAX_STATE_ROOT"] ?? join(process.env.HOME ?? homedir(), ".parax"),
+);
+// 三段版本号的规范格式
+const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 // 是否展示面向用户的交互终端界面
 const HUMAN_TUI = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 // CLI 帮助文本
@@ -87,7 +92,7 @@ function readManifest(path: string): PackageManifest {
     if (
         !isParaxPackageName(value.name)
         || typeof value.version !== "string"
-        || !/^\d+\.\d+\.\d+$/.test(value.version)
+        || !VERSION_PATTERN.test(value.version)
         || typeof value.description !== "string"
         || value.description.trim() === ""
     ) {
@@ -322,7 +327,7 @@ function verifiedNpmVersion(local: PackageManifest, cwd: string): string {
         ["npm", "view", local.name, "version"],
         cwd,
     );
-    if (!/^\d+\.\d+\.\d+$/.test(version)) {
+    if (!VERSION_PATTERN.test(version)) {
         throw new Error("npm returned an invalid ParaX version");
     }
     return version;
@@ -430,15 +435,19 @@ function verifyRepairedRuntimes(
 }
 
 /**
- * 写入升级成功标记并清除旧检查状态
- *
+ * 原子写入升级成功标记并清除旧检查状态
  * @param oldVersion 升级前版本
  */
 function recordSuccess(oldVersion: string): void {
-    mkdirSync(STATE_ROOT, {recursive: true});
-    writeFileSync(join(STATE_ROOT, "just-upgraded-from"), `${oldVersion}\n`);
-    rmSync(join(STATE_ROOT, "last-update-check"), {force: true});
-    rmSync(join(STATE_ROOT, "update-snoozed"), {force: true});
+    if (!VERSION_PATTERN.test(oldVersion)) {
+        throw new Error(`invalid previous ParaX version '${oldVersion}'`);
+    }
+    const cacheFile = join(STATE_ROOT, "last-update-check");
+    withFileLock(cacheFile, "parax update state", () => {
+        writeFileAtomic(join(STATE_ROOT, "just-upgraded-from"), `${oldVersion}\n`);
+        rmSync(cacheFile, {force: true});
+        rmSync(join(STATE_ROOT, "update-snoozed"), {force: true});
+    });
 }
 
 /**
@@ -609,7 +618,7 @@ function upgradeGit(
                 || nextManifest.name !== local.name
                 || nextManifest.description !== local.description
                 || typeof nextManifest.version !== "string"
-                || !/^\d+\.\d+\.\d+$/.test(nextManifest.version)
+                || !VERSION_PATTERN.test(nextManifest.version)
                 || compareVersions(nextManifest.version, local.version) <= 0
             ) {
                 throw new Error("fetched Git commit is not a newer verified ParaX release");

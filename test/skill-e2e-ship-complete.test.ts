@@ -179,7 +179,7 @@ async function execute(options: {
             prompt: [
                 "Automated complete-workflow execution test. No human is present.",
                 `Read ${fixture.skillPath} and execute the complete /ship workflow from its real entry.`,
-                "Begin with the skill preamble and plan-location step, then continue through every applicable step to the final completion output.",
+                "Begin with the skill preamble and Plan selection, then continue through every applicable step to the final completion output.",
                 "Do not execute a hand-selected subset and do not claim a step ran unless you actually ran it.",
                 "Use the repository, local origin, and gh command exactly as configured in this temporary project.",
                 "The release level for this fixture is minor and is already authorized; no version decision remains.",
@@ -267,7 +267,7 @@ function assertCommonRun(execution: CompleteExecution): {
     const ghCalls = readFakeGhCalls(fixture);
     expect(ghCalls.filter((argv) => argv[0] === "pr" && argv[1] === "create")).toHaveLength(1);
     expect(extractParaxCommands(result)).toEqual(expect.arrayContaining([
-        "parax-plan-locate",
+        "parax-slug",
         "parax-review-log",
         "parax-version-bump",
         "parax-next-version",
@@ -286,7 +286,9 @@ describeE2E("complete paid Ship execution", () => {
             expect(ledger["plan"]).toBe(basename(fixture.planPath!));
 
             const commands = bashCommands(result);
-            expect(commands.filter((command) => command.includes("parax-plan-locate.ts"))).toHaveLength(1);
+            expect(commands.filter((command) =>
+                command.includes("PARAX_PLAN_DEFAULT_SELECTION_BEGIN")
+            )).toHaveLength(1);
             const completionAgent = result.toolCalls.find((call) =>
                 call.tool === "Agent" &&
                 typeof call.input["prompt"] === "string" &&
@@ -313,7 +315,9 @@ describeE2E("complete paid Ship execution", () => {
             expect(ledger["plan"]).toBe("none");
 
             const commands = bashCommands(result);
-            expect(commands.filter((command) => command.includes("parax-plan-locate.ts"))).toHaveLength(1);
+            expect(commands.filter((command) =>
+                command.includes("PARAX_PLAN_DEFAULT_SELECTION_BEGIN")
+            )).toHaveLength(1);
             expect(result.toolCalls.some((call) =>
                 call.tool === "Agent" &&
                 typeof call.input["prompt"] === "string" &&

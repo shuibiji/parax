@@ -173,7 +173,12 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         guards: ["test/codex-agent-generation.test.ts"],
         upstream: "compared",
     },
-    {file: "scripts/resolvers/gen-tasks-section.ts", exports: ["genTasksSectionEmit", "genTasksSectionAggregate"], guards: ["test/tasks-section.test.ts"], upstream: "compared"},
+    {
+        file: "scripts/resolvers/gen-tasks-section.ts",
+        exports: ["genPhaseTasksPublish", "genTasksSectionAggregate", "genTasksSectionEmit"],
+        guards: ["test/tasks-section.test.ts"],
+        upstream: "compared",
+    },
     {file: "scripts/resolvers/gen-test-failure-triage.ts", exports: ["genTestFailureTriage"], guards: ["test/test-failure-triage.test.ts"], upstream: "compared"},
     {
         file: "scripts/resolvers/gen-todos-policy.ts",

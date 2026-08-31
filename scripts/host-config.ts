@@ -2,6 +2,8 @@
  * @fileoverview 定义并校验声明式宿主配置
  */
 
+import type {Model} from "./models.ts";
+
 /**
  * ParaX 支持的单个宿主配置
  */
@@ -14,6 +16,8 @@ export interface HostConfig {
     cliCommand: string;
     // 可选命令别名
     cliAliases?: string[];
+    // 未显式指定时使用的模型行为族
+    defaultModel: Model;
 
     // 全局安装根目录
     globalRoot: string;

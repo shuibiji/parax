@@ -116,22 +116,28 @@ what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-liste
 
    ```bash
    # PARAX_AUTOPLAN_PLAN_PREPARE_BEGIN
-   bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
+   bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" || exit $?
    # PARAX_AUTOPLAN_PLAN_PREPARE_END
    ```
 
-   Retain the returned `PLAN_TEMP` and `PLAN_BASE` paths through Phase 4. A non-zero exit means
+   Retain the returned `PLAN_TEMP` path through Phase 4. A non-zero exit means
    the durable Plan was unreadable, malformed, or outside its canonical directory: STOP without
    editing it. `PLAN_FILE` remains the immutable publication target. Every Plan Read, Edit, and
    section writer in every inline review must target `PLAN_TEMP`; commands that only need durable
    identity, such as deriving the selected Plan basename, continue to use `PLAN_FILE`.
 
-3. **Read the staged Plan.** Read `PLAN_TEMP` in full — it is the frozen document under review and
-   the source of truth for all phases. Review whatever it contains: a thin or partial Plan (a missing
-   or empty section) is itself a finding the inline reviews raise — never "BLOCKED (structurally
-   broken)". The 10 sections are a writing template, not a presence gate. `PLAN_TEMP` missing or
-   unreadable → STOP and preserve `PLAN_TEMP` plus `PLAN_BASE` for diagnosis; do not modify
-   `PLAN_FILE`.
+3. **Parse the staged Plan once for intake.** Run the production staged parser:
+
+   ```bash
+   bun ${PARAX_ROOT}/bin/parax-plan.ts snapshot "$PLAN_TEMP" || exit $?
+   ```
+
+   Retain the returned closed object as `AUTOPLAN_PLAN_SNAPSHOT`. Its `body` and typed fields are the
+   frozen source of truth for Phase 0; do not read `PLAN_TEMP` directly. Review whatever the parsed
+   snapshot contains: a thin or partial Plan is itself a finding the inline reviews raise, never
+   "BLOCKED (structurally broken)". The 10 sections are a writing template, not a presence gate. A
+   missing, unreadable, linked, oversized, invalid UTF-8, or malformed `PLAN_TEMP` stops the run and
+   preserves `PLAN_TEMP` for diagnosis without modifying `PLAN_FILE`.
 
 2b. **Capture restore point.** Before any modification, set `PLAN_FILE` to the exact plan
    path selected above and call the production writer:
@@ -157,16 +163,16 @@ bun ${PARAX_ROOT}/bin/parax-plan-restore.ts capture "$PLAN_FILE" || exit $?
    after `RESTORE_FILE` is printed, ask the TypeScript Plan writer to record that artifact:
 
    ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts restore-point-replace-staged \
+   bun ${PARAX_ROOT}/bin/parax-plan.ts restore-point-replace-staged \
      "$PLAN_TEMP" "$RESTORE_FILE" || exit $?
    ```
 
-   The Plan writer strictly parses the complete restore, verifies its original Plan SHA-256 equals the
-   revision baseline, places one fixed restore comment after optional lineage, and atomically replaces
-   only `PLAN_TEMP`. A malformed restore, wrong branch filename, wrong project directory, stale source
-   Plan, or invalid staged Plan stops the transaction and preserves `PLAN_FILE`, `PLAN_TEMP`,
-   `PLAN_BASE`, and the restore record for diagnosis. On an interrupted rerun, reuse the exact already
-   published restore path and rerun only this metadata writer; do not recreate the restore, hand-edit
+   The Plan writer strictly parses the complete restore, verifies that its Original Plan State exactly
+   equals the complete staged Plan before any review edit, places one fixed restore comment after
+   optional lineage, and atomically replaces only `PLAN_TEMP`. A malformed restore, wrong branch
+   filename, wrong project directory, mismatched original Plan, or invalid staged Plan stops the
+   transaction and preserves `PLAN_FILE`, `PLAN_TEMP`, and the restore record for diagnosis. On an
+   interrupted rerun, reuse the exact already published restore path and rerun only this metadata writer; do not recreate the restore, hand-edit
    the comment, or modify `PLAN_FILE`.
 
 3. **Detect UI scope.** Classify the frozen plan and repository evidence using the same gate as
@@ -191,11 +197,14 @@ bun ${PARAX_ROOT}/bin/parax-plan-restore.ts capture "$PLAN_FILE" || exit $?
    - `${PARAX_ROOT}/skills/plan-eng-review/SKILL.md` (always)
 
    **Section skip and working-file rules for inline review phases:**
-   - Whenever a loaded review says to read plan content, use `PLAN_TEMP`. Whenever accepted semantic
-     changes affect fixed base nodes, use `plan-base-read` plus `plan-base-replace-staged`; never use
-     Edit to create, delete, rename, or reorder second-level Plan headings. Keep `PLAN_FILE` only as
-     the durable identity and final publication target. Design, Failure Modes, Implementation Tasks,
-     Decision Audit Trail, report, CASE, and restore metadata use their dedicated staged writers.
+   - Whenever a loaded review says to read Plan content, use the current `AUTOPLAN_PLAN_SNAPSHOT`
+     fields. After any staged writer changes `PLAN_TEMP`, rerun `snapshot "$PLAN_TEMP"` once and
+     replace that object before making the next semantic decision; never reopen the Markdown with
+     Read, Grep, or another raw-file tool. Whenever accepted semantic changes affect fixed base nodes,
+     use `plan-base-read` plus `plan-base-replace-staged`; never use Edit to create, delete, rename, or
+     reorder second-level Plan headings. Keep `PLAN_FILE` only as the durable identity and final
+     publication target. Design, Failure Modes, Implementation Tasks, Decision Audit Trail, report,
+     CASE, and restore metadata use their dedicated staged writers.
    - Skip every loaded review's standalone `revision-prepare` and `plan-replace` step. Phase 0 already
      prepared the one shared revision; only terminal Phase 4 may publish it.
    - the Preamble block (its routing/format is already in your context)
@@ -206,18 +215,20 @@ bun ${PARAX_ROOT}/bin/parax-plan-restore.ts capture "$PLAN_FILE" || exit $?
 {{AUTOPLAN_VOICE_RULES:outside-skip}}
    - plan-review Step 4 is PARTIALLY followed:
      - RUN 4.1 and 4.2 against `PLAN_TEMP`;
-     - SKIP standalone 4.3 `plan-replace`;
-     - after `parax-plan-artifact.ts check "$PLAN_TEMP"` succeeds, RUN the 4.4 task JSONL block so
-       `tasks-plan-review-*.jsonl` records the completed Phase 1 analysis. It does not mean the Plan
-       has final Autoplan approval.
-   - plan-design-review reuses `PLAN_TEMP` and `PLAN_BASE`; skip its standalone Plan preparation and
-     publication. Its Step 7 task emission still RUNS after its staged design sections pass the Plan
-     checker. Skip only its Step 8 standalone ledger/dashboard/report/ExitPlanMode footer and Next Steps handoff.
+     - SKIP standalone 4.3 `plan-replace` and its phase JSONL publisher;
+     - retain the exact successful `IMPLEMENTATION_TASKS_INPUT` path as
+       `PLAN_REVIEW_TASKS_INPUT`. Do not publish a durable phase artifact before the final Plan exists.
+   - plan-design-review reuses `PLAN_TEMP`; skip its standalone Plan preparation and publication. Its Step 7 semantic task input and staged Plan-node write still RUN after the staged
+     design sections pass the Plan checker, but its phase JSONL publisher does not. Retain that exact
+     input path as `DESIGN_REVIEW_TASKS_INPUT`. For `UI_SCOPE=no`, retain the fixed no-input state
+     `DESIGN_REVIEW_TASKS_INPUT=none`. Skip the standalone ledger/dashboard/report/ExitPlanMode footer
+     and Next Steps handoff.
    - plan-eng-review Step 5 is PARTIALLY followed:
      - RUN 5.1 through 5.4 against `PLAN_TEMP`;
-     - SKIP standalone 5.5 `plan-replace`;
-     - after `parax-plan-artifact.ts check "$PLAN_TEMP"` succeeds, RUN the 5.6 task JSONL block. These
-       records are phase evidence used by Phase 4.1; they do not claim final Autoplan approval.
+     - SKIP standalone 5.5 `plan-replace` and its phase JSONL publisher;
+     - retain the exact successful `IMPLEMENTATION_TASKS_INPUT` path as
+       `PLAN_ENG_REVIEW_TASKS_INPUT`. Phase 4 combines the three retained semantic inputs before the
+       only durable Plan publication.
    - each review's counter-evidence privacy gate — on the first applicable WebSearch in this
      Autoplan run, ask the generalized-terms permission and retain the answer in context. Every
      later inline planning review must reuse it; do not ask the privacy question again. A decline
@@ -227,7 +238,7 @@ bun ${PARAX_ROOT}/bin/parax-plan-restore.ts capture "$PLAN_FILE" || exit $?
      the single Phase 4 aggregation below
    - the "### Ledger write" / "## Review Status" / "## Plan File Review Report" /
      "## EXIT PLAN MODE GATE" standalone sections of every review — autoplan logs the ledger
-     itself in 4.4 (via:"autoplan"); the report is written from the ledger by the
+     itself in 4.5 (via:"autoplan"); the report is written from the ledger by the
      next standalone review
    - Completion / Exit scaffolding
 
@@ -278,10 +289,9 @@ tiebreakers: P1 + P2).
 
 {{AUTOPLAN_VOICE_RULES:plan-review}}
 
-After the accepted direction, premise, and scope edits are in `PLAN_TEMP`, run the plan-review
-Step 4 overrides from Phase 0. Publish `tasks-plan-review-*.jsonl` with a phase-complete task JSONL
-record even when Phase 1 produced zero build-actionable tasks; this records Phase 1 completion, not final
-Autoplan approval.
+After the accepted direction, premise, and scope edits are in `PLAN_TEMP`, retain the exact
+`PLAN_REVIEW_TASKS_INPUT` described in Phase 0. A zero-task input still records the completed Phase 1
+analysis for the later typed aggregate; it does not publish JSONL or claim final Autoplan approval.
 
 **Premise gate must pass** (≥1 confirmed premise) before final approval — the
 Final Gate cannot resolve to Approve or Override until ≥1 premise is confirmed.
@@ -292,7 +302,7 @@ viable premise looks like).
 
 Once every Phase 1 output above exists in `PLAN_TEMP`, print exactly:
 
-> **Phase 1 complete.** Premise gate resolved; plan-review findings and tasks are staged in `PLAN_TEMP`, and the phase artifact is published.
+> **Phase 1 complete.** Premise gate resolved; plan-review findings and tasks are staged in `PLAN_TEMP`, and the phase task input is retained.
 
 ---
 
@@ -320,12 +330,12 @@ P5 + P1).
 - If board feedback or a later design override changes the direction, create a new design run and
   rerun this Phase 2 before Phase 3. Never leave an older approved image attached to a contradictory
   plan direction.
-- Stage the revised design sections in `PLAN_TEMP`, validate that complete staged Plan, and publish
-  `tasks-design-review-*.jsonl`. Do not publish `PLAN_FILE` in Phase 2. Skip the standalone design ledger,
-  dashboard, Plan report, ExitPlanMode gate, and Next Steps handoff.
+- Stage the revised design sections in `PLAN_TEMP`, validate that complete staged Plan, and retain
+  `DESIGN_REVIEW_TASKS_INPUT`. Do not publish `PLAN_FILE` or a durable phase JSONL in Phase 2. Skip the
+  standalone design ledger, dashboard, Plan report, ExitPlanMode gate, and Next Steps handoff.
 
 Do not begin Phase 3 until the seven-pass completion summary, current design-run marker, approved
-mockup table when applicable, and phase-complete task JSONL are written. Then print exactly:
+mockup table when applicable, and retained phase task input exist. Then print exactly:
 
 > **Phase 2 complete.** Design findings, visual status, approved mockups, and design tasks are staged in `PLAN_TEMP`.
 
@@ -339,7 +349,7 @@ tiebreakers: P5 + P3).
 
 **Override rules:**
 - Before engineering analysis, run
-  `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-read "$PLAN_TEMP"`. Retain the current
+  `bun ${PARAX_ROOT}/bin/parax-plan.ts design-read "$PLAN_TEMP"`. Retain the current
   `designReviewRunId` and every approved mockup run ID. The final Phase 3
   `design_review_run_id` and `approved_mockup_run_ids` ledger fields must reproduce this exact
   snapshot; use `none` and `[]` only when the plan has no design run.
@@ -390,7 +400,7 @@ string without a pipe, CR, or LF:
 Then run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts decision-audit-append-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts decision-audit-append-staged \
   "$PLAN_TEMP" "$DECISION_AUDIT_INPUT" || exit $?
 rm -f -- "$DECISION_AUDIT_INPUT"
 ```
@@ -407,19 +417,18 @@ resolves them at the final gate.
 
 ## Pre-Gate Verification
 
-Before the final gate, verify these were actually produced in `PLAN_TEMP` and the phase task
-artifacts (Autoplan writes no
-`## PARAX REVIEW REPORT`; the next standalone review builds it from the ledger).
-Any missing → go back and produce it.
-Max 2 attempts, then proceed noting what's incomplete.
+Before the final gate, run `parax-plan.ts snapshot "$PLAN_TEMP"` and replace
+`AUTOPLAN_PLAN_SNAPSHOT` with that closed result. Verify the required typed nodes from that object and
+the three retained task inputs; do not inspect Markdown or JSON files directly. Any missing → go back
+and produce it. Max 2 attempts, then proceed noting what's incomplete.
 
 {{AUTOPLAN_VOICE_RULES:verification}}
-- [ ] plan-review: `tasks-plan-review-*.jsonl` contains phase-complete metadata for the frozen plan
+- [ ] plan-review: `PLAN_REVIEW_TASKS_INPUT` exists and strictly represents the Phase 1 result
 - [ ] plan-design-review: seven pass scores + current design-run marker + visual status +
-  `tasks-design-review-*.jsonl`, or exact `Phase 2 skipped — no UI scope` evidence
-- [ ] plan-eng-review: `## Failure Modes` body section written
-  + task JSONL emitted (`tasks-plan-eng-review-*.jsonl` exists in plan-dir, or genuinely zero tasks)
-- [ ] Scratch `## Decision Audit Trail` has ≥1 row per auto-decision (not empty)
+  `DESIGN_REVIEW_TASKS_INPUT`, or the exact no-UI marker with the fixed `none` input state
+- [ ] plan-eng-review: `failureModes` is present in `AUTOPLAN_PLAN_SNAPSHOT` and
+  `PLAN_ENG_REVIEW_TASKS_INPUT` strictly represents the Phase 3 result
+- [ ] `decisionAuditTrail` in `AUTOPLAN_PLAN_SNAPSHOT` has at least one row per auto-decision
 
 ---
 
@@ -450,23 +459,24 @@ Phase 2, or Phase 3 artifacts exist. Resume this gate instead.
 8+ taste → group by phase and warn "high ambiguity — review carefully."
 
 Options:
-- **A) Approve** — accept all recommendations; verdict final; run 4.1-4.4 in order, then hand off to plan-case.
+- **A) Approve** — accept all recommendations; verdict final; run 4.1-4.5 in order, then hand off to plan-case.
 - **B) Approve with overrides** — user names which taste decisions to flip; apply; re-present.
 - **B2) Approve with challenge responses** — user accepts or rejects each user challenge
   individually; apply; re-present. (Separate from B: challenges change the user's own
   direction, so each is resolved on its own, not lumped with taste flips.)
   ⚠️ B2 is NOT a terminal state. After applying challenge responses, the gate re-presents
   with updated counts. The user MUST then choose A or B (explicitly) for persistence
-  (ledger records + final Plan publication) to happen. Picking B2 again without reaching
-  A or B means the durable Plan, aggregated implementation tasks, and ledger records remain
-  unchanged; all review-phase Plan edits remain only in `PLAN_TEMP`.
+  (review records + final Plan publication) to happen. On B2, no aggregated implementation tasks and
+  no ledger records are written. Picking B2 again without reaching A or B means the durable Plan,
+  phase task JSONL, TODO writes, and review records remain unchanged; all review-phase Plan edits
+  remain only in `PLAN_TEMP`.
 - **C) Interrogate** — answer freeform about any decision; re-present the gate.
 - **D) Revise** — the staged Plan's semantic content needs changing → read the current typed base,
   change only its semantic JSON values, and rerun `plan-base-replace-staged`. A design override returns
   to Phase 2 with a new design run, then reruns Phase 3 before this gate reappears. Never edit or
   publish `PLAN_FILE` on D.
 - **E) Reject** — design unsound → leave `PLAN_FILE` byte-identical and return to /plan. Remove only
-  this run's `PLAN_TEMP` and `PLAN_BASE` after the explicit rejection; never remove the durable Plan.
+  this run's `PLAN_TEMP` after the explicit rejection; never remove the durable Plan.
 
 ---
 
@@ -485,43 +495,120 @@ After every accepted override and the final task aggregation are present in `PLA
 
 ```bash
 # PARAX_AUTOPLAN_PLAN_PUBLISH_BEGIN
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts snapshot "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts snapshot-durable "$PLAN_FILE" || exit $?
 # PARAX_AUTOPLAN_PLAN_PUBLISH_END
 ```
 
-A stale baseline, malformed staged Plan, or interruption leaves `PLAN_FILE` unchanged and preserves
-`PLAN_TEMP` plus `PLAN_BASE`. STOP on failure. Do not write TODOs, review ledger rows, completion
-output, or the `/plan-case` handoff after a failed publication. Only `PLAN_REPLACED` authorizes 4.3.
+Retain the first closed result as the final staged `AUTOPLAN_PLAN_SNAPSHOT`, inspect its aggregated
+`implementationTasks`, and publish only when it matches the accepted Phase 4 state. After publication,
+retain the second closed result as `FINAL_PLAN_SNAPSHOT`; do not reopen either Markdown file. A
+malformed temporary Plan, interrupted write, or strict durable readback failure stops the run and
+preserves diagnosis state. Do not write TODOs, phase JSONL, review ledger rows,
+completion output, or the `/plan-case` handoff after a failed publication or readback. Only the final
+`FINAL_PLAN_SNAPSHOT` authorizes 4.3.
 
-### 4.3 Persist accepted backlog deferrals (A or B only)
+### 4.3 Publish the phase task artifacts (A or B only)
+
+Publish the three phase views only from the exact final Plan snapshot. The no-UI path omits the design
+artifact entirely:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish \
+  plan-review "$PLAN_FILE" || exit $?
+if [ "$UI_SCOPE" = "yes" ]; then
+  bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish \
+    design-review "$PLAN_FILE" || exit $?
+fi
+bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish \
+  plan-eng-review "$PLAN_FILE" || exit $?
+rm -f -- "$PLAN_REVIEW_TASKS_INPUT" "$PLAN_ENG_REVIEW_TASKS_INPUT"
+if [ "$DESIGN_REVIEW_TASKS_INPUT" != "none" ]; then
+  rm -f -- "$DESIGN_REVIEW_TASKS_INPUT"
+fi
+```
+
+The TypeScript publisher strictly re-reads the locked final Plan, parses the complete canonical
+Implementation Tasks node, filters only the requested phase, and publishes one private `0600`
+`tasks-{phase}-{YYYYMMDD}-{HHMMSS}.jsonl`. Its metadata and task fields, order, common identity, local
+contiguous source IDs, filename allocation, lock, atomic write, and readback are fixed. An exact retry
+on the same plan, commit, phase, and task values returns the existing path instead of appending a
+duplicate. Any malformed candidate in the family, interrupted write, or readback failure stops
+Autoplan. Remove semantic inputs only after every required phase command succeeds.
+
+### 4.4 Persist accepted backlog deferrals (A or B only)
 
 Write only backlog deferrals that an inline phase already decided to Add. Use each phase and finding
 identity as the stable source key, write each item once, and report every returned item ID:
 
 {{TODOS_POLICY:add}}
 
-### 4.4 Persist the review records (A or B only, after 4.3)
+### 4.5 Persist the review records (A or B only, after 4.4)
 
-On **A** or **B (after applying overrides and completing 4.3)**, log one record per review that ran,
-reading status from that phase's findings, tagging `via:"autoplan"`:
+On **A** or **B (after applying overrides and completing 4.4)**, create one transient semantic input:
 
-```
-# Substitute REAL counts and values from this run. Plan-review records are counts-only —
-# no findings[] (they have no dedup consumer; only code-review /review carries findings[]).
-echo '{"type":"plan-review","plan":"<basename>","status":"clean|issues_found","issues_found":N,"unresolved":N,"via":"autoplan"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
-# Write this row only when UI Phase 2 ran; no-UI Phase 2 writes no design row.
-echo '{"type":"plan-design-review","plan":"<basename>","status":"clean|issues_found","issues_found":N,"unresolved":N,"visual_status":"pass|fail|unchecked|unavailable","design_review_run_id":"<run-id>","approved_mockup_run_ids":[],"via":"autoplan"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
-echo '{"type":"plan-eng-review","plan":"<basename>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"design_review_run_id":"<run-id-or-none>","approved_mockup_run_ids":[],"via":"autoplan"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+```bash
+PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
+mkdir -p "$PLAN_TMP_DIR"
+AUTOPLAN_REVIEW_INPUT=$(mktemp "$PLAN_TMP_DIR/autoplan-review.XXXXXXXX.json")
+printf 'AUTOPLAN_REVIEW_INPUT=%s\n' "$AUTOPLAN_REVIEW_INPUT"
 ```
 
-(plan-eng-review line always written — Phase 3 always runs. plan-design-review is written only when
-UI Phase 2 ran.) Replace each displayed empty approved-run array with the real JSON array. The design
-row uses the current Phase 2 marker and approvals; the engineering row uses the exact `design-read`
-snapshot retained at the start of Phase 3. Autoplan writes NO record
-under its own name — these plan-bound sub-review entries are what downstream reads, including
-after the selected plan moves to another branch.
-On **C / D / E**, log nothing.
+Write exactly one canonical two-space JSON object with the Write tool. Use `designReview:null` when
+Phase 2 was skipped. The model supplies only phase outcomes; do not add `type`, `plan`, `via`, `ts`,
+`commit`, snake-case ledger fields, or JSONL syntax:
+
+```json
+{
+  "planReview": {
+    "status": "clean",
+    "unresolved": 0,
+    "issuesFound": 0
+  },
+  "planReviewVoice": {
+    "status": "clean",
+    "source": "unavailable",
+    "consensusConfirmed": 0,
+    "consensusDisagree": 0
+  },
+  "designReview": null,
+  "engineeringReview": {
+    "status": "clean",
+    "unresolved": 0,
+    "issuesFound": 0,
+    "criticalGaps": 0,
+    "designReviewRunId": "none",
+    "approvedMockupRunIds": [],
+    "riskAccepted": null
+  },
+  "engineeringReviewVoice": {
+    "status": "clean",
+    "source": "unavailable",
+    "consensusConfirmed": 0,
+    "consensusDisagree": 0
+  }
+}
+```
+
+When UI Phase 2 ran, replace `designReview:null` with exactly `status`, `unresolved`, `issuesFound`,
+`visualStatus`, `designReviewRunId`, and `approvedMockupRunIds` in that order. Then run one transaction:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-review-log.ts write-autoplan \
+  "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT" || exit $?
+rm -f -- "$AUTOPLAN_REVIEW_INPUT"
+```
+
+TypeScript strictly binds the input to the exact final Plan path, writes the four required review and
+voice rows plus the optional design row in fixed order, and returns one closed `ledgerPath` plus `records` object. Retain
+that output as `AUTOPLAN_REVIEW_RECORDS` and confirm its record types are exactly the phases that ran;
+do not reopen the JSONL. TypeScript owns every `type`, `plan`, `via:"autoplan"`, `ts`, `commit`,
+snake-case field name, field order, JSONL byte, branch-ledger filename, lock, atomic replacement, mode,
+and strict family readback. It validates every row before writing any row, so one invalid phase leaves
+the ledger unchanged. An exact batch retry on the same commit is a no-op; the legacy one-record `write`
+command remains append-only for genuinely repeated audits. On **C / D / E**, create no input and log
+nothing.
 
 **`status` uses the same rule the standalone reviews use** — one field, one meaning,
 whoever writes it:
@@ -545,25 +632,27 @@ protect the delivered diff. The durable way to record a knowingly waived risk is
 `risk_accepted` block below.
 
 **Accepted risk — required on option B when the user waived a blocking finding.**
-Same field the standalone reviews document (they get it from the shared ledger-write
-instruction; this hand-written block must match it): `risk_accepted` is
-`{by, reason, mitigations}`, written only when the user knowingly accepts a risk
-without fixing. `status` stays `issues_found` — the finding is real; this block
-records an audited acceptance that downstream can explain precisely.
+Set `engineeringReview.riskAccepted` in the typed input to exactly:
 
-```
-echo '{"type":"plan-eng-review","plan":"<basename>","status":"issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"design_review_run_id":"<run-id-or-none>","approved_mockup_run_ids":[],"via":"autoplan","risk_accepted":{"by":"<who waived it>","reason":"<their stated reason>","mitigations":"<what limits the blast radius, or \"none\">"}}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+```json
+{
+  "by": "<who waived it>",
+  "reason": "<their stated reason>",
+  "mitigations": "<what limits the blast radius, or none>"
+}
 ```
 
-Load-bearing, not bookkeeping: `/implement` reads `risk_accepted` to distinguish an
-already-audited waiver from an unreviewed or unresolved plan. The former proceeds with
-its exact reason and mitigations; the latter receives the stronger re-review warning and
-requires a fresh explicit continue decision. Never write it when nothing was actually
-waived, and never use it to make a red review look green.
+Leave it `null` when no blocking finding was knowingly waived. TypeScript maps this semantic value to
+the canonical `risk_accepted` ledger field only on an `issues_found` plan-eng-review row. `status` stays
+`issues_found`: the finding is real and this value records an audited acceptance that downstream can
+explain precisely. `/implement` reads it to distinguish an already-audited waiver from an unreviewed or
+unresolved plan. The former proceeds with its exact reason and mitigations; the latter receives the
+stronger re-review warning and requires a fresh explicit continue decision. Never write it when nothing
+was actually waived, and never use it to make a red review look green.
 
 {{AUTOPLAN_VOICE_RULES:audit}}
 
-After the Plan publication, accepted TODO writes, and all required review/audit rows succeed, print exactly:
+After the Plan publication, phase task publication, accepted TODO writes, and all required review/audit rows succeed, print exactly:
 
 > **Phase 4 complete.** Final approval is persisted; the reviewed plan is ready for plan-case.
 

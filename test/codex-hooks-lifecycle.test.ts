@@ -20,9 +20,27 @@ import {
 } from "../lib/codex-hooks.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
+const ROOT = join(import.meta.dir, "..");
 let sandbox = UNINITIALIZED_DIR;
 let codexHome = UNINITIALIZED_DIR;
 let runtimeRoot = UNINITIALIZED_DIR;
+
+/**
+ * Codex Hook 结构变异夹具
+ */
+interface HookFixture {
+    hooks: {
+        PreToolUse: Array<{
+            matcher: string;
+            hooks: Array<Record<string, unknown>>;
+            [key: string]: unknown;
+        }>;
+        SessionEnd: Array<{
+            hooks: Array<Record<string, unknown>>;
+            [key: string]: unknown;
+        }>;
+    };
+}
 
 beforeEach(() => {
     sandbox = mkdtempSync(join(tmpdir(), "parax-codex-hooks-lifecycle-"));
@@ -77,6 +95,50 @@ describe("Codex Hook lifecycle", () => {
         });
     });
 
+    test("serializes concurrent installation into one exact ParaX hook set", async () => {
+        mkdirSync(codexHome, {recursive: true});
+        writeFileSync(join(codexHome, "hooks.json"), `${JSON.stringify({
+            description: "user hooks",
+            hooks: {
+                PreToolUse: [{
+                    matcher: "mcp__docs__search",
+                    hooks: [{type: "command", command: "/opt/user-hook"}],
+                }],
+            },
+        }, null, 2)}\n`);
+        const runner = join(sandbox, "install-codex-hooks.ts");
+        writeFileSync(runner, `
+import {installCodexHooks} from ${JSON.stringify(join(ROOT, "lib", "codex-hooks.ts"))};
+installCodexHooks(process.argv[2], process.argv[3]);
+`);
+        const children = [0, 1].map(() => Bun.spawn([
+            process.execPath,
+            runner,
+            runtimeRoot,
+            codexHome,
+        ], {
+            cwd: sandbox,
+            stdin: "ignore",
+            stdout: "pipe",
+            stderr: "pipe",
+        }));
+        const results = await Promise.all(children.map(async (child) => ({
+            exitCode: await child.exited,
+            stderr: await new Response(child.stderr).text(),
+        })));
+        expect(
+            results.map((result) => result.exitCode),
+            results.map((result) => result.stderr).join("\n"),
+        ).toEqual([0, 0]);
+        const content = readFileSync(join(codexHome, "hooks.json"), "utf8");
+        expect(content.match(/hosts\/codex\/hooks\/safety-hook/g)).toHaveLength(3);
+        expect(JSON.parse(content)).toHaveProperty("description", "user hooks");
+        expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({
+            owned: 3,
+            expected: 3,
+        });
+    });
+
     test("removes only ParaX entries and keeps the foreign configuration", () => {
         mkdirSync(codexHome, {recursive: true});
         writeFileSync(join(codexHome, "hooks.json"), JSON.stringify({
@@ -110,6 +172,54 @@ describe("Codex Hook lifecycle", () => {
         expect(removeCodexHooks([runtimeRoot], codexHome))
             .toMatchObject({changed: true, removed: 3, fileRemoved: true});
         expect(existsSync(join(codexHome, "hooks.json"))).toBe(false);
+    });
+
+    test("does not count structurally invalid ParaX entries as expected", () => {
+        const mutations: Array<(config: HookFixture) => void> = [
+            (config) => {
+                config.hooks.PreToolUse[0]!.hooks[0]!.type = "prompt";
+            },
+            (config) => {
+                config.hooks.PreToolUse[0]!.hooks[0]!.timeout = 11;
+            },
+            (config) => {
+                config.hooks.PreToolUse[0]!.hooks[0]!.statusMessage = "Other status";
+            },
+            (config) => {
+                config.hooks.PreToolUse[0]!.hooks[0]!.unexpected = true;
+            },
+            (config) => {
+                config.hooks.PreToolUse[0]!.unexpected = true;
+            },
+            (config) => {
+                config.hooks.PreToolUse[0]!.hooks.push({
+                    type: "command",
+                    command: "/opt/user-hook",
+                });
+            },
+            (config) => {
+                config.hooks.SessionEnd[0]!.matcher = "Bash";
+            },
+            (config) => {
+                const [bash, applyPatch] = config.hooks.PreToolUse;
+                config.hooks.PreToolUse = [applyPatch!, bash!];
+            },
+        ];
+        const accepted: number[] = [];
+        for (const [index, mutate] of mutations.entries()) {
+            installCodexHooks(runtimeRoot, codexHome);
+            const config = hooksConfig() as unknown as HookFixture;
+            mutate(config);
+            writeFileSync(
+                join(codexHome, "hooks.json"),
+                `${JSON.stringify(config, null, 2)}\n`,
+            );
+            const inspection = inspectCodexHooks(runtimeRoot, codexHome);
+            if (inspection.owned === 3 && inspection.expected === 3) {
+                accepted.push(index);
+            }
+        }
+        expect(accepted).toEqual([]);
     });
 
     test("refuses to overwrite malformed user Hook configuration", () => {

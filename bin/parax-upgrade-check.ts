@@ -2,17 +2,22 @@
  * @fileoverview 检测并缓存 ParaX 的 npm 更新状态
  */
 import {execFileSync} from "node:child_process";
-import {existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync} from "node:fs";
+import {existsSync, readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
-import {dirname, join} from "node:path";
+import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+
+import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 
 // 当前脚本目录
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 // 本地包清单路径
 const PKG_PATH = join(SCRIPT_DIR, "..", "package.json");
 // 更新检查使用的状态目录
-const STATE_DIR = process.env["PARAX_STATE_ROOT"] ?? join(homedir(), ".parax");
+const STATE_DIR = resolve(
+    process.env["PARAX_STATE_ROOT"]
+        ?? join(process.env.HOME ?? homedir(), ".parax"),
+);
 // 最近一次检查的缓存文件
 const CACHE_FILE = join(STATE_DIR, "last-update-check");
 // 升级前版本标记文件
@@ -35,6 +40,27 @@ interface CacheEntry {
     // 写入时的毫秒时间戳
     ts: number;
 }
+
+/**
+ * 更新提醒暂缓条目
+ */
+interface SnoozeEntry {
+    version: string;
+    level: 1 | 2 | 3;
+    epoch: number;
+}
+
+// 三段版本号的规范格式
+const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+// 更新缓存支持的结果分类
+const CACHE_TOKENS = new Set<CacheEntry["token"]>([
+    "UP_TO_DATE",
+    "UPGRADE_AVAILABLE",
+    "CHECK_FAILED",
+    "IDENTITY_MISMATCH",
+]);
+// 各暂缓级别的持续秒数
+const SNOOZE_DURATIONS = {1: 86400, 2: 172800, 3: 604800} as const;
 
 // 已是最新状态的缓存分钟数
 const CACHE_TTL_UP_TO_DATE = 60;
@@ -151,7 +177,7 @@ function remoteVersion(): RemoteProbe {
  * @returns 文本是否以数字版本段开头
  */
 function looksLikeVersion(s: string): boolean {
-    return /^\d+\.\d[\d.]*$/.test(s);
+    return VERSION_PATTERN.test(s);
 }
 
 /**
@@ -179,84 +205,234 @@ function remoteIsNewer(local: string, remote: string): boolean {
 }
 
 /**
- * 判断指定远端版本的暂缓提醒是否过期
- *
- * @param remoteVer 远端版本
- * @returns 暂缓记录不存在、失效或过期时返回 true
+ * 判断值是否为普通对象
+ * @param value 待判断值
+ * @returns 是否为普通对象
  */
-function snoozeExpired(remoteVer: string): boolean {
-    if (!existsSync(SNOOZE_FILE)) {
-        return true;
-    }
-    try {
-        const raw = readFileSync(SNOOZE_FILE, "utf8").trim();
-        const [ver, lvlStr, epochStr] = raw.split(/\s+/);
-        if (!ver || !lvlStr || !epochStr) {
-            return true;
-        }
-        const level = parseInt(lvlStr, 10);
-        const epoch = parseInt(epochStr, 10);
-        if (isNaN(level) || isNaN(epoch)) {
-            return true;
-        }
-        // 远端版本变化会使原暂缓记录失效
-        if (ver !== remoteVer) {
-            return true;
-        }
-        let duration = 604800;
-        if (level === 1) {
-            duration = 86400;
-        } else if (level === 2) {
-            duration = 172800;
-        }
-        return (Math.floor(Date.now() / 1000) - epoch) >= duration;
-    } catch {
-        return true;
-    }
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
- * 写入指定版本的暂缓提醒记录
- *
- * @param remoteVer 远端版本
- * @param level 暂缓级别
+ * 判断对象字段是否与闭集完全一致
+ * @param value 待判断对象
+ * @param fields 固定字段名
+ * @returns 字段是否一致
  */
-function writeSnooze(remoteVer: string, level: number): void {
-    try {
-        mkdirSync(STATE_DIR, {recursive: true});
-        writeFileSync(SNOOZE_FILE, `${remoteVer} ${level} ${Math.floor(Date.now() / 1000)}\n`);
-    } catch {
-        // 暂缓记录写入失败不阻塞更新检查
-    }
+function exactFields(value: Record<string, unknown>, fields: readonly string[]): boolean {
+    const expected = new Set(fields);
+    return Object.keys(value).length === expected.size
+        && Object.keys(value).every((field) => expected.has(field));
 }
 
 /**
- * 读取更新检查缓存
- *
- * @returns 缓存条目；文件不存在或损坏时返回 null
+ * 解析规范的暂缓提醒正文
+ * @param content 状态文件正文
+ * @returns 暂缓条目，正文非法时返回 null
  */
-function readCache(): CacheEntry | null {
+function parseSnooze(content: string): SnoozeEntry | null {
+    if (content.includes("\0") || content.includes("\r") || !content.endsWith("\n") || content.endsWith("\n\n")) {
+        return null;
+    }
+    const match = content.match(/^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)) ([123]) (0|[1-9]\d*)\n$/);
+    if (!match) {
+        return null;
+    }
+    const epoch = Number(match[3]);
+    if (!Number.isSafeInteger(epoch) || epoch < 0) {
+        return null;
+    }
+    return {
+        version: match[1]!,
+        level: Number(match[2]) as SnoozeEntry["level"],
+        epoch,
+    };
+}
+
+/**
+ * 读取规范的暂缓提醒条目
+ * @returns 暂缓条目，文件不存在或非法时返回 null
+ */
+function readSnooze(): SnoozeEntry | null {
     try {
-        if (!existsSync(CACHE_FILE)) {
-            return null;
-        }
-        return JSON.parse(readFileSync(CACHE_FILE, "utf8")) as CacheEntry;
+        return parseSnooze(readFileSync(SNOOZE_FILE, "utf8"));
     } catch {
         return null;
     }
 }
 
 /**
- * 写入更新检查缓存
- *
+ * 判断指定远端版本的暂缓提醒是否过期
+ * @param remoteVer 远端版本
+ * @returns 暂缓记录不存在、失效或过期时返回 true
+ */
+function snoozeExpired(remoteVer: string): boolean {
+    const entry = readSnooze();
+    if (!entry || entry.version !== remoteVer) {
+        return true;
+    }
+    return Math.floor(Date.now() / 1000) - entry.epoch >= SNOOZE_DURATIONS[entry.level];
+}
+
+/**
+ * 原子写入指定版本的下一档暂缓提醒
+ * @param remoteVer 远端版本
+ * @returns 写入后的暂缓条目
+ */
+function writeSnooze(remoteVer: string): SnoozeEntry {
+    if (!looksLikeVersion(remoteVer)) {
+        throw new Error(`invalid snooze version '${remoteVer}'`);
+    }
+    return withFileLock(CACHE_FILE, "parax update state", () => {
+        const current = readSnooze();
+        const level = current?.version === remoteVer
+            ? Math.min(current.level + 1, 3) as SnoozeEntry["level"]
+            : 1;
+        const entry: SnoozeEntry = {
+            version: remoteVer,
+            level,
+            epoch: Math.floor(Date.now() / 1000),
+        };
+        writeFileAtomic(SNOOZE_FILE, `${entry.version} ${entry.level} ${entry.epoch}\n`);
+        return entry;
+    });
+}
+
+/**
+ * 序列化规范的更新缓存
+ * @param entry 缓存条目
+ * @returns 带唯一末尾换行的 JSON
+ */
+function serializeCache(entry: CacheEntry): string {
+    return `${JSON.stringify(entry)}\n`;
+}
+
+/**
+ * 解析规范的更新缓存正文
+ * @param content 状态文件正文
+ * @returns 缓存条目，正文非法时返回 null
+ */
+function parseCache(content: string): CacheEntry | null {
+    if (content.includes("\0") || content.includes("\r") || !content.endsWith("\n") || content.endsWith("\n\n")) {
+        return null;
+    }
+    let value: unknown;
+    try {
+        value = JSON.parse(content);
+    } catch {
+        return null;
+    }
+    if (!isRecord(value) || typeof value.token !== "string" || !CACHE_TOKENS.has(value.token as CacheEntry["token"])) {
+        return null;
+    }
+    const token = value.token as CacheEntry["token"];
+    const fields = token === "UPGRADE_AVAILABLE"
+        ? ["token", "local", "remote", "ts"]
+        : ["token", "local", "ts"];
+    if (
+        !exactFields(value, fields)
+        || typeof value.local !== "string"
+        || !looksLikeVersion(value.local)
+        || typeof value.ts !== "number"
+        || !Number.isSafeInteger(value.ts)
+        || value.ts < 0
+    ) {
+        return null;
+    }
+    let entry: CacheEntry;
+    if (token === "UPGRADE_AVAILABLE") {
+        if (
+            typeof value.remote !== "string"
+            || !looksLikeVersion(value.remote)
+            || !remoteIsNewer(value.local, value.remote)
+        ) {
+            return null;
+        }
+        entry = {token, local: value.local, remote: value.remote, ts: value.ts};
+    } else {
+        entry = {token, local: value.local, ts: value.ts};
+    }
+    return serializeCache(entry) === content ? entry : null;
+}
+
+/**
+ * 读取更新检查缓存
+ * @returns 缓存条目，文件不存在或正文非法时返回 null
+ */
+function readCache(): CacheEntry | null {
+    try {
+        return parseCache(readFileSync(CACHE_FILE, "utf8"));
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 原子写入更新检查缓存
  * @param entry 缓存条目
  */
 function writeCache(entry: CacheEntry): void {
     try {
-        mkdirSync(STATE_DIR, {recursive: true});
-        writeFileSync(CACHE_FILE, JSON.stringify(entry));
+        withFileLock(CACHE_FILE, "parax update state", () => {
+            writeFileAtomic(CACHE_FILE, serializeCache(entry));
+        });
     } catch {
         // 缓存写入失败不阻塞更新检查
+    }
+}
+
+/**
+ * 解析规范的升级前版本标记
+ * @param content 标记文件正文
+ * @returns 升级前版本，正文非法时返回 null
+ */
+function parseVersionMarker(content: string): string | null {
+    if (content.includes("\0") || content.includes("\r")) {
+        return null;
+    }
+    const match = content.match(/^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\n$/);
+    return match?.[1] ?? null;
+}
+
+/**
+ * 在更新状态锁内消费一次性升级标记
+ * @returns 规范的升级前版本，标记不存在或非法时返回 null
+ */
+function consumeUpgradeMarker(): string | null {
+    try {
+        return withFileLock(CACHE_FILE, "parax update state", () => {
+            if (!existsSync(MARKER_FILE)) {
+                return null;
+            }
+            let content: string;
+            try {
+                content = readFileSync(MARKER_FILE, "utf8");
+            } catch {
+                return null;
+            }
+            const oldVersion = parseVersionMarker(content);
+            rmSync(MARKER_FILE, {force: true});
+            if (oldVersion) {
+                rmSync(SNOOZE_FILE, {force: true});
+            }
+            return oldVersion;
+        });
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 在更新状态锁内清除检查缓存和暂缓提醒
+ */
+function clearCheckState(): void {
+    try {
+        withFileLock(CACHE_FILE, "parax update state", () => {
+            rmSync(CACHE_FILE, {force: true});
+            rmSync(SNOOZE_FILE, {force: true});
+        });
+    } catch {
+        // 清理失败时后续仍可按现有状态继续检查
     }
 }
 
@@ -293,38 +469,40 @@ function updateCheckEnabled(): boolean {
     }
 }
 
-// CLI 接受的参数闭集
-const UPGRADE_CHECK_FLAGS = ["--force", "--help", "-h"] as const;
+// CLI 帮助文本
+const UPGRADE_CHECK_USAGE = "Usage: parax-upgrade-check [--force | --snooze <version>]\n";
 
 /**
  * 执行更新检查并输出状态
  */
 function main(): void {
     const args = process.argv.slice(2);
-    const unknown = args.filter((a) => !(UPGRADE_CHECK_FLAGS as readonly string[]).includes(a));
-    if (unknown.length > 0) {
+    if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
+        process.stdout.write(UPGRADE_CHECK_USAGE);
+        return;
+    }
+    if (args[0] === "--snooze") {
+        if (args.length !== 2 || !looksLikeVersion(args[1]!)) {
+            process.stderr.write(`${UPGRADE_CHECK_USAGE.trimEnd()}\n`);
+            process.exit(2);
+        }
+        const entry = writeSnooze(args[1]!);
+        process.stdout.write(
+            `SNOOZED ${entry.version} ${entry.level} ${SNOOZE_DURATIONS[entry.level]}\n`,
+        );
+        return;
+    }
+    if (args.length > 1 || (args.length === 1 && args[0] !== "--force")) {
+        const argument = args.find((value) => value !== "--force") ?? args[1] ?? args[0];
         process.stderr.write(
-            `parax-upgrade-check: unknown argument "${unknown[0]}" (accepts ${UPGRADE_CHECK_FLAGS.join(" | ")})\n`,
+            `parax-upgrade-check: unknown argument "${argument}"\n${UPGRADE_CHECK_USAGE}`,
         );
         process.exit(2);
     }
-    if (args.includes("--help") || args.includes("-h")) {
-        process.stdout.write("Usage: parax-upgrade-check [--force]\n");
-        process.exit(0);
-    }
 
-    const force = args.includes("--force");
+    const force = args[0] === "--force";
     if (force) {
-        try {
-            unlinkSync(CACHE_FILE);
-        } catch {
-            // 文件不存在时无需处理
-        }
-        try {
-            unlinkSync(SNOOZE_FILE);
-        } catch {
-            // 文件不存在时无需处理
-        }
+        clearCheckState();
     }
 
     // 手动强制检查不受自动更新开关限制
@@ -338,22 +516,10 @@ function main(): void {
     }
 
     // 先消费一次性升级标记
-    if (existsSync(MARKER_FILE)) {
-        try {
-            const oldVer = readFileSync(MARKER_FILE, "utf8").trim();
-            unlinkSync(MARKER_FILE);
-            try {
-                unlinkSync(SNOOZE_FILE);
-            } catch {
-                // 暂缓文件不存在时无需处理
-            }
-            if (oldVer && looksLikeVersion(oldVer)) {
-                process.stdout.write(`JUST_UPGRADED ${oldVer} ${local}\n`);
-                // 升级标记不替代本次远端检查
-            }
-        } catch {
-            // 标记读取失败时继续执行更新检查
-        }
+    const oldVersion = consumeUpgradeMarker();
+    if (oldVersion) {
+        process.stdout.write(`JUST_UPGRADED ${oldVersion} ${local}\n`);
+        // 升级标记不替代本次远端检查
     }
 
     // 优先使用仍在有效期内的缓存

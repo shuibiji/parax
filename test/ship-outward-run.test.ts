@@ -289,7 +289,7 @@ function cleanupScene(value: ReturnType<typeof scene>): void {
  * @param prefix 临时目录前缀
  * @returns 带计划、用例和评审记录的场景
  */
-function fullScene(prefix: string): ReturnType<typeof scene> {
+function fullScene(prefix: string): ReturnType<typeof scene> & {planPath: string} {
     const packageJson = {
         name: "fx",
         version: "0.0.2",
@@ -348,10 +348,16 @@ function fullScene(prefix: string): ReturnType<typeof scene> {
     mkdirSync(project, {recursive: true});
     const planFile = join(project, "parax-feature-divide-plan-20260807-120000.md");
     writeFileSync(planFile, [
-        "# Plan: add division to the math helper",
+        "# Plan",
         "",
         "## Problem Statement",
         "The fixture exposes add and multiply but cannot divide two numbers.",
+        "",
+        "## Scope",
+        "Add and verify division without changing existing math behavior.",
+        "",
+        "## Recommended Approach",
+        "Add the divide helper and focused executable coverage.",
         "",
         "## Implementation Tasks",
         "- [ ] **T1 (P1)** — math — Add the divide helper",
@@ -375,17 +381,18 @@ function fullScene(prefix: string): ReturnType<typeof scene> {
     const review = fixtureBun(value, "bin/parax-review-log.ts", ["write"], JSON.stringify({
         type: "review",
         status: "clean",
-        via: "review",
-        commit: git(fx.root, "rev-parse", "--short", "HEAD"),
         plan: basename(planFile),
-        ts: "2026-08-07T12:00:00.000Z",
+        issues_found: 0,
+        critical: 0,
+        informational: 0,
+        quality_score: 10,
         cases: [{id: "S1", implemented: true, asserted: true}],
     }));
     if (review.status !== 0) {
         cleanupScene(value);
         throw new Error(`production review-log write failed: ${review.stderr || `exit ${review.status}`}`);
     }
-    return value;
+    return {...value, planPath: planFile};
 }
 
 /**
@@ -408,7 +415,7 @@ function fullStandaloneScene(prefix: string): ReturnType<typeof scene> {
 function fixtureEnv(value: ReturnType<typeof scene>): NodeJS.ProcessEnv {
     return {
         ...process.env,
-        HOME: value.fx.root,
+        HOME: value.harnessRoot,
         PARAX_STATE_ROOT: value.stateRoot,
         PATH: `${value.fakeBin}${delimiter}${process.env.PATH ?? ""}`,
     };
@@ -441,9 +448,7 @@ describe("free preflight for complete Ship scenes", () => {
     test("standalone scene has no plan, resolves a version, passes tests, and starts clean", () => {
         const value = fullStandaloneScene("parax-full-ship-standalone-");
         try {
-            const located = fixtureBun(value, "bin/parax-plan-locate.ts");
-            expect(located.status).toBe(0);
-            expect(located.stdout).toBe("NO_PLAN\n");
+            expect(existsSync(join(value.stateRoot, "projects"))).toBe(false);
             expect(existsSync(join(value.fx.root, "skills", "review", "checklist.md"))).toBe(true);
             expect(existsSync(join(
                 value.fx.root,
@@ -553,17 +558,17 @@ describe("free preflight for complete Ship scenes", () => {
         }
     });
 
-    test("production locator finds one feature/divide plan with embedded CASE", () => {
+    test("strictly reads the exact feature/divide Plan with embedded CASE", () => {
         const value = fullScene("parax-full-ship-plan-");
         try {
-            const result = fixtureBun(value, "bin/parax-plan-locate.ts");
+            const result = fixtureBun(
+                value,
+                "bin/parax-plan.ts",
+                ["snapshot-durable", value.planPath],
+            );
             expect(result.status).toBe(0);
-            const plans = result.stdout.split("\n").filter((line) => line.startsWith("PLAN: "));
-            expect(plans).toHaveLength(1);
-            expect(plans[0]).toMatch(/-feature-divide-plan-\d{8}-\d{6}\.md$/);
-            expect(result.stdout).not.toContain("CANDIDATE:");
-            const selected = plans[0]!.slice("PLAN: ".length);
-            expect(readFileSync(selected, "utf8")).toContain("## PARAX CASE REPORT");
+            expect(JSON.parse(result.stdout).planPath).toBe(value.planPath);
+            expect(readFileSync(value.planPath, "utf8")).toContain("## PARAX CASE REPORT");
         } finally {
             cleanupScene(value);
         }

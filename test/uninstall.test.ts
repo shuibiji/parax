@@ -140,7 +140,12 @@ function createLayout() {
     writeFileSync(join(claudeOther, "SKILL.md"), "company\n");
     writeFileSync(
         join(runtime, ".parax-owned.json"),
-        '{"package":"parax-skills"}\n',
+        `${JSON.stringify({
+            package: "parax-skills",
+            version: "1.0.0",
+            host: "claude",
+            installation: {method: "npm", mode: "global"},
+        })}\n`,
     );
 
     const codexRuntime = join(home, ".codex", "parax");
@@ -152,7 +157,12 @@ function createLayout() {
     writeFileSync(join(codexForeign, "SKILL.md"), "foreign\n");
     writeFileSync(
         join(codexRuntime, ".parax-owned.json"),
-        '{"package":"parax-skills"}\n',
+        `${JSON.stringify({
+            package: "parax-skills",
+            version: "1.0.0",
+            host: "codex",
+            installation: {method: "npm", mode: "global"},
+        })}\n`,
     );
     const codexHooks = join(env.CODEX_HOME, "hooks.json");
     const codexHookCommand = JSON.stringify(join(

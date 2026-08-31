@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "parax",
+      "name": "parax-skills",
       "dependencies": {
         "@chenglou/pretext": "0.0.8",
         "@clack/prompts": "^1.2.0",

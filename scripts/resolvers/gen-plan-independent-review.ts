@@ -4,26 +4,22 @@
 
 import type {BuildContext} from ".";
 
-// 独立复核共用的完整输入和结果边界
-const COMMON_REVIEW = `Run this only after the premises are confirmed and before approaches are compared.
-Build one complete review packet containing the requirement, repository evidence, the related Plan content
-chosen for this discussion, external findings the user allowed, and the confirmed premises. Include the
-repository root and every cited file path. Use the Write tool to place the packet under
-\`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp\` and retain its absolute path as
-\`PLAN_REVIEW_PACKET\`; do not interpolate the packet through a shell heredoc.
+// 独立复核共用的输入和决定边界
+const COMMON_REVIEW = `Ask whether the user wants one independent review before approaches are compared.
+If they decline, set \`independentReviewEvidence\` to \`null\` and continue.
 
-Ask the reviewer to return four items: the strongest interpretation of the requirement, the most important
-missed evidence, any confirmed premise it challenges or \`none\`, and the engineering consequence for the
-later approach comparison. A review result is usable only when it contains non-empty substantive findings.
+If they accept, give the reviewer one complete structured summary containing the requirement, repository
+evidence, the related Plan selected for this discussion, external findings the user allowed, and the
+confirmed premises. Include the repository root and every cited file path.
 
-Keep at most one usable independent-review result. Once one usable result exists, do not call another
-reviewer. If no reviewer returns usable output, set \`independentReviewEvidence\` to \`null\` and continue
-without claiming independent evidence.
+Ask the reviewer for four things: the strongest interpretation of the requirement, the most important
+missed evidence, any confirmed premise it challenges or \`none\`, and the consequence for the approach
+comparison. Keep at most one usable review result. If no reviewer returns substantive findings, set
+\`independentReviewEvidence\` to \`null\` and continue without claiming independent evidence.
 
-If the usable result challenges a confirmed premise in a way that could change the approaches, present the
-finding and its evidence to the user. Let the user keep the premise, revise it, or investigate further. Apply
-that decision to the conversation draft without running a second independent review. Preserve the usable
-result and the user's decision in \`independentReviewEvidence\`.`;
+Show a usable result before applying it. When it could change a confirmed premise, let the user keep the
+premise, revise it, or investigate further. Record the review and the user's decision in
+\`independentReviewEvidence\`; never treat the reviewer's opinion as the user's decision.`;
 
 /**
  * 生成 Claude 宿主的 Codex 优先复核规则
@@ -32,20 +28,9 @@ result and the user's decision in \`independentReviewEvidence\`.`;
 function claudeReview(): string {
     return `${COMMON_REVIEW}
 
-Try Codex first:
-
-1. Read \`codex_reviews\` from ParaX config. When it is not disabled, run
-   \`bun \${PARAX_ROOT}/bin/parax-codex.ts probe\` and require parsed \`exitCode: 0\`.
-2. When Codex is available, run
-   \`bun \${PARAX_ROOT}/bin/parax-codex.ts run review high < "$PLAN_REVIEW_PACKET"\`.
-   Use an outer Bash timeout of 360000 ms. Only parsed \`status: "ok"\` with non-empty
-   \`agent_text\` is usable. Treat disabled or unavailable Codex the same as an unusable result.
-3. If Codex returns a usable result, keep it and stop the review dispatch.
-4. Only when Codex returns no usable result, invoke one fresh Claude subagent with the Agent tool in the
-   foreground. Give it only the absolute review-packet path and require it to read the packet before
-   replying. Do not invoke more than one Claude subagent.
-5. Remove the temporary packet after the attempted calls have finished. Report a cleanup failure without
-   discarding usable review evidence.`;
+When the user accepts the review, prefer one fresh Codex review when Codex reviews are enabled and
+available. If it returns no usable result, use one fresh Claude subagent. Stop dispatching as soon as one
+usable result returns, and never call more than one reviewer of either kind.`;
 }
 
 /**
@@ -55,18 +40,10 @@ Try Codex first:
 function codexReview(): string {
     return `${COMMON_REVIEW}
 
-Try a fresh Codex reviewer first:
-
-1. Call \`spawn_agent\` with the complete review instruction as \`message\` and
-   \`fork_context: false\`. Save the returned id as \`PLAN_REVIEW_AGENT_ID\`.
-2. Call \`wait_agent\` with \`targets: [PLAN_REVIEW_AGENT_ID]\` and
-   \`timeout_ms: 300000\`. If the task is still active after a timeout, wait again instead of polling.
-3. If the terminal output is usable, keep it and stop the review dispatch.
-4. Only when Codex returns no usable result, use one Claude-capable subagent supplied by the current
-   session when such a connected capability exists. If no Claude-capable subagent is available, retain
-   \`independentReviewEvidence: null\`; do not substitute the authoring context or a second Codex call.
-5. Remove the temporary packet after the attempted calls have finished. Report a cleanup failure without
-   discarding usable review evidence.`;
+When the user accepts the review, use one fresh Codex reviewer. If it returns no usable result, use one
+connected Claude reviewer when the current session provides that capability. Otherwise continue with
+\`independentReviewEvidence\` set to \`null\`; do not substitute the authoring context or another Codex
+reviewer.`;
 }
 
 /**

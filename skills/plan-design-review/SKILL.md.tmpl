@@ -179,7 +179,7 @@ base digest, then reserve only the mockup-body staging file:
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "${DESIGN_REVIEW_RUN_ID:?set the unique design review run ID}"
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR"
 MOCKUPS_TEMP=$(mktemp "$PLAN_TMP_DIR/approved-mockups.XXXXXXXX.md")
@@ -191,16 +191,16 @@ body to `$MOCKUPS_TEMP` with the Write tool, then update only the staged Plan th
 section writer:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts mockups-replace-staged "$PLAN_TEMP" "$MOCKUPS_TEMP" "$DESIGN_REVIEW_RUN_ID" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts mockups-replace-staged "$PLAN_TEMP" "$MOCKUPS_TEMP" "$DESIGN_REVIEW_RUN_ID" || exit $?
 ```
 
 Apply accepted hierarchy, state, journey, design-system, responsive/accessibility, and resolved decision
 content through the ten typed base nodes, not by editing fixed Markdown. Run
-`parax-plan-artifact.ts plan-base-read "$PLAN_TEMP"`, retain the closed JSON as `PLAN_BASE_STATE`,
+`parax-plan.ts plan-base-read "$PLAN_TEMP"`, retain the closed JSON as `PLAN_BASE_STATE`,
 write `PLAN_BASE_INPUT` with only the accepted semantic values changed, then run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-base-replace-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts plan-base-replace-staged \
   "$PLAN_TEMP" "$PLAN_BASE_INPUT" || exit $?
 rm -f -- "$PLAN_BASE_INPUT"
 ```
@@ -222,9 +222,9 @@ Read the complete staged plan and validate its section order. Then publish it th
 single-file writer:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_FILE" || exit $?
 rm -f -- "$MOCKUPS_TEMP" "$PLAN_TEMP"
 printf 'PLAN_DESIGN_REVIEW_PUBLISHED=%s\n' "$PLAN_FILE"
 ```

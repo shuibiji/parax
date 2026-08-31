@@ -22,7 +22,7 @@ export const AUTOPLAN_CHAIN_PLAN = [
     "- Change only src/cli.js and test/cli.test.js. Add no dependency.",
     "- Mechanically verify the source keeps the exact `k === \"\"` guard and the existing fetch expression unchanged.",
     "",
-    "## Narrowest Wedge",
+    "## Scope",
     "Add one exact empty-string guard before fetch and one focused regression test; retain the existing non-empty test.",
     "",
     "## Recommended Approach",

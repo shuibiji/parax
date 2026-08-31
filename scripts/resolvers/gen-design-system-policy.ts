@@ -60,11 +60,11 @@ system, preserves the existing proposed Decisions Log, updates only the staging 
 and publishes once:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts design-proposal-replace-staged "$PLAN_TEMP" "<design-system-input.json>" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts design-direction-replace-staged "$PLAN_TEMP" "<staged-direction.md>" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts design-proposal-replace-staged "$PLAN_TEMP" "<design-system-input.json>" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts design-direction-replace-staged "$PLAN_TEMP" "<staged-direction.md>" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
 \`\`\`
 
 Use the exact \`PLAN_TEMP\` and \`PLAN_BASE\` paths printed by \`revision-prepare\`. A malformed

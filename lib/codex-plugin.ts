@@ -9,7 +9,7 @@ import {
     readdirSync,
 } from "node:fs";
 import {homedir} from "node:os";
-import {join, resolve} from "node:path";
+import {isAbsolute, join, resolve} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
@@ -92,13 +92,45 @@ interface CodexCommandResult {
     stdout: string;
 }
 
+// Codex 插件名称和市场名称的格式约束
+const PLUGIN_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+// Codex 插件选择器的格式约束
+const PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}@[a-z0-9][a-z0-9._-]{0,63}$/;
+// Codex 插件版本的格式约束
+const PLUGIN_VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$/;
+
+/**
+ * 校验 Codex 插件身份
+ * @param identity 插件身份
+ */
+function validateCodexPluginIdentity(identity: CodexPluginIdentity): void {
+    if (!PLUGIN_NAME_PATTERN.test(identity.name)) {
+        throw new Error(`invalid Codex plugin name '${identity.name}'`);
+    }
+    if (!PLUGIN_NAME_PATTERN.test(identity.marketplace)) {
+        throw new Error(`invalid Codex marketplace name '${identity.marketplace}'`);
+    }
+    if (!PLUGIN_VERSION_PATTERN.test(identity.version)) {
+        throw new Error(`invalid Codex plugin version '${identity.version}'`);
+    }
+}
+
+/**
+ * 判断路径是否为规范绝对路径
+ * @param value 待判断路径
+ * @returns 路径是否规范
+ */
+function isCanonicalAbsolutePath(value: string): boolean {
+    return isAbsolute(value) && resolve(value) === value;
+}
+
 /**
  * 返回 Codex 配置目录
  * @param env 进程环境
  * @returns Codex 配置目录
  */
 export function codexHome(env: NodeJS.ProcessEnv = process.env): string {
-    return env.CODEX_HOME ?? join(homedir(), ".codex");
+    return resolve(env.CODEX_HOME ?? join(homedir(), ".codex"));
 }
 
 /**
@@ -113,8 +145,10 @@ export function codexPluginPaths(
     identity: CodexPluginIdentity,
     env: NodeJS.ProcessEnv = process.env,
 ): CodexPluginPaths {
+    validateCodexPluginIdentity(identity);
     const home = codexHome(env);
-    const marketplaceRoot = join(runtimeRoot, "codex-marketplace");
+    const canonicalRuntimeRoot = resolve(runtimeRoot);
+    const marketplaceRoot = join(canonicalRuntimeRoot, "codex-marketplace");
     return {
         codexHome: home,
         configFile: join(home, "config.toml"),
@@ -237,6 +271,7 @@ export function listInstalledCodexPlugins(
  * @returns 插件选择器
  */
 export function codexPluginId(identity: CodexPluginIdentity): string {
+    validateCodexPluginIdentity(identity);
     return `${identity.name}@${identity.marketplace}`;
 }
 
@@ -255,9 +290,11 @@ export function marketplaceMatches(
     return row.name === identity.marketplace
         && row.marketplaceSource?.sourceType === "local"
         && typeof row.marketplaceSource.source === "string"
-        && resolve(row.marketplaceSource.source) === resolve(paths.marketplaceRoot)
+        && isCanonicalAbsolutePath(row.marketplaceSource.source)
+        && row.marketplaceSource.source === paths.marketplaceRoot
         && typeof row.root === "string"
-        && resolve(row.root) === resolve(paths.marketplaceRoot);
+        && isCanonicalAbsolutePath(row.root)
+        && row.root === paths.marketplaceRoot;
 }
 
 /**
@@ -275,13 +312,17 @@ export function pluginMatches(
     return row.pluginId === codexPluginId(identity)
         && row.name === identity.name
         && row.marketplaceName === identity.marketplace
+        && typeof row.version === "string"
         && row.installed === true
+        && typeof row.enabled === "boolean"
         && row.source?.source === "local"
         && typeof row.source.path === "string"
-        && resolve(row.source.path) === resolve(paths.sourceRoot)
+        && isCanonicalAbsolutePath(row.source.path)
+        && row.source.path === paths.sourceRoot
         && row.marketplaceSource?.sourceType === "local"
         && typeof row.marketplaceSource.source === "string"
-        && resolve(row.marketplaceSource.source) === resolve(paths.marketplaceRoot);
+        && isCanonicalAbsolutePath(row.marketplaceSource.source)
+        && row.marketplaceSource.source === paths.marketplaceRoot;
 }
 
 /**
@@ -353,6 +394,115 @@ export function pluginTreesMatch(sourceRoot: string, cacheRoot: string): boolean
     return true;
 }
 
+// TOML 多行字符串分隔符
+const TOML_MULTILINE_DELIMITERS = ["\"\"\"", "'''"] as const;
+type TomlMultilineDelimiter = (typeof TOML_MULTILINE_DELIMITERS)[number];
+
+/**
+ * 查找 TOML 多行字符串的未转义结束位置
+ * @param line 当前物理行
+ * @param delimiter 多行字符串分隔符
+ * @param start 搜索起点
+ * @returns 结束位置，不存在时返回负一
+ */
+function findTomlMultilineEnd(
+    line: string,
+    delimiter: TomlMultilineDelimiter,
+    start: number,
+): number {
+    let index = line.indexOf(delimiter, start);
+    while (index >= 0 && delimiter === "\"\"\"") {
+        let backslashes = 0;
+        for (let cursor = index - 1; cursor >= 0 && line[cursor] === "\\"; cursor--) {
+            backslashes++;
+        }
+        if (backslashes % 2 === 0) {
+            return index;
+        }
+        index = line.indexOf(delimiter, index + delimiter.length);
+    }
+    return index;
+}
+
+/**
+ * 推进一行 TOML 的多行字符串状态
+ * @param line 当前物理行
+ * @param current 当前多行字符串分隔符
+ * @returns 下一行开始前的分隔符状态
+ */
+function nextTomlMultilineDelimiter(
+    line: string,
+    current: TomlMultilineDelimiter | null,
+): TomlMultilineDelimiter | null {
+    if (current) {
+        return findTomlMultilineEnd(line, current, 0) >= 0 ? null : current;
+    }
+
+    let quote: "single" | "double" | null = null;
+    let escaped = false;
+    for (let index = 0; index < line.length; index++) {
+        const character = line[index]!;
+        if (quote === "double") {
+            if (escaped) {
+                escaped = false;
+            } else if (character === "\\") {
+                escaped = true;
+            } else if (character === "\"") {
+                quote = null;
+            }
+            continue;
+        }
+        if (quote === "single") {
+            if (character === "'") {
+                quote = null;
+            }
+            continue;
+        }
+        if (character === "#") {
+            break;
+        }
+        const delimiter = TOML_MULTILINE_DELIMITERS.find((candidate) =>
+            line.startsWith(candidate, index)
+        );
+        if (delimiter) {
+            const end = findTomlMultilineEnd(line, delimiter, index + delimiter.length);
+            if (end < 0) {
+                return delimiter;
+            }
+            index = end + delimiter.length - 1;
+        } else if (character === "\"") {
+            quote = "double";
+        } else if (character === "'") {
+            quote = "single";
+        }
+    }
+    return null;
+}
+
+/**
+ * 标记 TOML 多行字符串之外的物理行
+ * @param lines 保留换行符的物理行
+ * @returns 可参与节点解析的行
+ */
+function activeTomlLines(lines: string[]): boolean[] {
+    const active = new Array<boolean>(lines.length).fill(true);
+    let multiline: TomlMultilineDelimiter | null = null;
+    for (let index = 0; index < lines.length; index++) {
+        active[index] = multiline === null;
+        multiline = nextTomlMultilineDelimiter(lines[index]!, multiline);
+    }
+    return active;
+}
+
+/**
+ * 判断物理行是否为 TOML 表头
+ * @param line 物理行
+ * @returns 是否为表头
+ */
+function isTomlTableHeader(line: string): boolean {
+    return /^\s*\[\[?[^\]\r\n]+\]\]?\s*(?:#.*)?(?:\r?\n)?$/.test(line);
+}
+
 /**
  * 精确恢复 ParaX 插件的启用状态
  * @param configFile Codex 配置文件
@@ -364,29 +514,44 @@ export function setCodexPluginEnabled(
     pluginId: string,
     enabled: boolean,
 ): void {
+    if (!PLUGIN_ID_PATTERN.test(pluginId)) {
+        throw new Error(`invalid Codex plugin selector '${pluginId}'`);
+    }
     withFileLock(configFile, "parax codex plugin state", () => {
         const content = readFileSync(configFile, "utf8");
         const lines = content.split(/(?<=\n)/);
+        const active = activeTomlLines(lines);
         const header = `[plugins.${JSON.stringify(pluginId)}]`;
-        const sectionStart = lines.findIndex((line) => line.trim() === header);
-        if (sectionStart === -1) {
-            throw new Error(`Codex config is missing ${header}`);
+        const sectionStarts: number[] = [];
+        for (let index = 0; index < lines.length; index++) {
+            if (active[index] && lines[index]!.trim() === header) {
+                sectionStarts.push(index);
+            }
         }
+        if (sectionStarts.length !== 1) {
+            throw new Error(`Codex config must contain exactly one ${header}`);
+        }
+        const sectionStart = sectionStarts[0]!;
         let sectionEnd = lines.length;
         for (let index = sectionStart + 1; index < lines.length; index++) {
-            if (/^\s*\[/.test(lines[index]!)) {
+            if (active[index] && isTomlTableHeader(lines[index]!)) {
                 sectionEnd = index;
                 break;
             }
         }
-        const enabledLine = lines.findIndex((line, index) => (
-            index > sectionStart
-            && index < sectionEnd
-            && /^\s*enabled\s*=/.test(line)
-        ));
-        if (enabledLine === -1) {
+        const enabledLines: number[] = [];
+        for (let index = sectionStart + 1; index < sectionEnd; index++) {
+            if (active[index] && /^\s*enabled\s*=/.test(lines[index]!)) {
+                enabledLines.push(index);
+            }
+        }
+        if (enabledLines.length === 0) {
             throw new Error(`Codex config ${header} is missing enabled`);
         }
+        if (enabledLines.length !== 1) {
+            throw new Error(`Codex config ${header} must contain exactly one enabled field`);
+        }
+        const enabledLine = enabledLines[0]!;
         const current = lines[enabledLine]!;
         const match = current.match(
             /^(\s*enabled\s*=\s*)(?:true|false)([^\r\n]*)(\r?\n)?$/,

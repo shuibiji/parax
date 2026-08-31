@@ -10,6 +10,7 @@ const codex: HostConfig = {
     displayName: "OpenAI Codex CLI",
     cliCommand: "codex",
     cliAliases: [],
+    defaultModel: "gpt",
 
     globalRoot: ".codex/parax",
     localSkillRoot: ".agents/skills",

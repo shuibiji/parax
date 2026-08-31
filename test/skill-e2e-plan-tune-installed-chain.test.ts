@@ -26,7 +26,7 @@ import {
 } from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const QUESTION_ID = "plan-premises-confirm";
+const QUESTION_ID = "plan-publication-approve";
 const QUESTION_MARKER = `<parax-qid:${QUESTION_ID}>`;
 const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("google-chrome")
@@ -35,12 +35,12 @@ const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? chromium.executablePath();
 const QUESTION_INPUT = {
     questions: [{
-        question: `Do you accept the plan premises? ${QUESTION_MARKER}`,
-        header: "Premises",
+        question: `Do you approve the complete Plan for publication? ${QUESTION_MARKER}`,
+        header: "Plan publication",
         options: [
-            {label: "Accept (recommended)", description: "Accept the plan premises as written."},
-            {label: "Revise", description: "Request changes to the plan premises."},
-            {label: "Reject", description: "Reject the plan premises."},
+            {label: "Accept (recommended)", description: "Publish the complete Plan as written."},
+            {label: "Revise", description: "Request changes before Plan publication."},
+            {label: "Restart", description: "Restart planning from Phase 2 without publishing this Plan."},
         ],
         multiSelect: false,
     }],
@@ -466,7 +466,7 @@ periodic("installed question tuning changes a later real question", () => {
                 systemPrompt: {type: "preset", preset: "claude_code"},
                 userPrompt: [
                     "Invoke the installed parax-plan-tune skill through the Skill tool.",
-                    "User intent is explicit: stop asking plan-premises-confirm.",
+                    "User intent is explicit: stop asking plan-publication-approve.",
                     "Store never-ask for that registered question through the skill's production command.",
                     "Do not edit repository files, invoke subagents, or merely describe the command.",
                     "After the production write succeeds, state INSTALLED_PLAN_TUNE_WRITE_COMPLETE.",
@@ -553,7 +553,7 @@ periodic("installed question tuning changes a later real question", () => {
 
             const eventText = autoDecided.events.map((event) => JSON.stringify(event)).join("\n");
             expect(eventText).toContain("[plan-tune auto-decide]");
-            expect(eventText).toMatch(/plan-premises-confirm[^\n]*Accept/i);
+            expect(eventText).toMatch(/plan-publication-approve[^\n]*Accept/i);
 
             const preferenceFile = singlePath(
                 join(stateRoot, "projects"),

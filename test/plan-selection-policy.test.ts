@@ -1,98 +1,244 @@
 /**
- * @fileoverview 验证项目级计划候选的选择规则
+ * @fileoverview 验证共享 Plan 选择规则的确定性文件选择和严格读取
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync, utimesSync, writeFileSync} from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    rmSync,
+    utimesSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
-import {locate, selectPlan} from "../bin/parax-plan-locate.ts";
+import {join} from "node:path";
 
-const dirs: string[] = [];
+import {replacePlanBase} from "../lib/plan-artifact.ts";
+import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
+import {slugify} from "../bin/parax-slug.ts";
 
-/**
- * 创建隔离的计划目录
- * @returns 临时目录路径
- */
-function fixture(): string {
-    const dir = mkdtempSync(join(tmpdir(), "parax-plan-selection-"));
-    dirs.push(dir);
-    return dir;
+const ROOT = join(import.meta.dir, "..");
+const directories: string[] = [];
+
+interface Fixture {
+    repo: string;
+    stateRoot: string;
+    planDir: string;
+    slug: string;
 }
 
 /**
- * 写入一份最小计划文件
- * @param dir 计划目录
- * @param name 计划文件名
- * @returns 计划文件路径
+ * 在隔离目录中运行 Git 命令
+ * @param repo Git 仓库目录
+ * @param args Git 参数
  */
-function plan(dir: string, name: string): string {
-    const path = join(dir, name);
-    writeFileSync(path, "# Plan\n");
+function git(repo: string, ...args: string[]): void {
+    const result = Bun.spawnSync(["git", ...args], {
+        cwd: repo,
+        env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: "tester",
+            GIT_AUTHOR_EMAIL: "tester@example.test",
+            GIT_COMMITTER_NAME: "tester",
+            GIT_COMMITTER_EMAIL: "tester@example.test",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+}
+
+/**
+ * 创建隔离的仓库和 Plan 状态目录
+ * @returns 测试夹具
+ */
+function fixture(): Fixture {
+    const repo = mkdtempSync(join(tmpdir(), "parax-plan-selection-"));
+    directories.push(repo);
+    const stateRoot = join(repo, "state");
+    const slug = slugify(repo);
+    const planDir = join(stateRoot, "projects", slug);
+    mkdirSync(planDir, {recursive: true});
+    mkdirSync(join(repo, "home"), {recursive: true});
+    mkdirSync(join(repo, "tmp"), {recursive: true});
+    git(repo, "init", "-q", "-b", "main");
+    return {repo, stateRoot, planDir, slug};
+}
+
+/**
+ * 写入一份符合固定节点合同的 Plan
+ * @param fx 测试夹具
+ * @param name Plan 文件名
+ * @param problem Problem Statement 正文
+ * @returns Plan 文件路径
+ */
+function writePlan(fx: Fixture, name: string, problem: string): string {
+    const path = join(fx.planDir, name);
+    const body = replacePlanBase("# Plan\n", {
+        supersedes: null,
+        restorePoint: null,
+        sections: {
+            problemStatement: problem,
+            motivation: null,
+            constraints: null,
+            narrowestWedge: "Keep the test inside the Plan selection contract.",
+            nonGoals: null,
+            premises: null,
+            approachesConsidered: null,
+            recommendedApproach: "Use the selected canonical Plan.",
+            risksAndDrawbacks: null,
+            dependencies: null,
+            openQuestions: null,
+            successCriteria: null,
+            distributionPlan: null,
+            nextSteps: null,
+        },
+        independentReviewEvidence: null,
+    });
+    writeFileSync(path, body, "utf8");
     return path;
 }
 
+/**
+ * 提取带指定标记的生成 Bash 块
+ * @param marker Bash 块起始标记
+ * @returns Bash 正文
+ */
+function policyBlock(marker: string): string {
+    const policy = genPlanSelectionPolicy("required");
+    const matched = new RegExp(
+        `\\x60\\x60\\x60bash\\n(# ${marker}[\\s\\S]*?)\\n\\x60\\x60\\x60`,
+    ).exec(policy);
+    expect(matched, `${marker} block is missing`).not.toBeNull();
+    return matched![1]!;
+}
+
+/**
+ * 运行生成的 Plan 选择 Bash 块
+ * @param fx 测试夹具
+ * @param block Bash 正文
+ * @returns 退出码和输出
+ */
+function runBlock(fx: Fixture, block: string): {exitCode: number; stdout: string; stderr: string} {
+    const result = Bun.spawnSync(["bash", "-c", block], {
+        cwd: fx.repo,
+        env: {
+            ...process.env,
+            HOME: join(fx.repo, "home"),
+            PARAX_ROOT: ROOT,
+            PARAX_STATE_ROOT: fx.stateRoot,
+            SLUG: fx.slug,
+            TMPDIR: join(fx.repo, "tmp"),
+            _BRANCH: "main",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {
+        exitCode: result.exitCode ?? -1,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+    };
+}
+
 afterEach(() => {
-    for (const dir of dirs.splice(0)) {
-        rmSync(dir, {recursive: true, force: true});
+    for (const directory of directories.splice(0)) {
+        rmSync(directory, {recursive: true, force: true});
     }
 });
 
-describe("project-level plan fallback selection", () => {
-    test("one current-origin plan wins over unrelated project candidates", () => {
-        const dir = fixture();
-        plan(dir, "u-feature-auth-plan-20260820-100000.md");
-        plan(dir, "u-main-plan-20260819-100000.md");
-        const result = locate({
-            dir,
-            branchKey: "feature-auth",
-            branchKeys: ["main", "feature-auth"],
-        });
-        const selected = selectPlan(result);
-        expect(basename(selected.selected!)).toBe("u-feature-auth-plan-20260820-100000.md");
-        expect(selected.reason).toBe("origin");
+describe("deterministic Plan selection", () => {
+    test("selects the current branch newest canonical filename instead of newest mtime", () => {
+        const fx = fixture();
+        const older = writePlan(
+            fx,
+            "tester-main-plan-20260820-090000.md",
+            "Older requirement.",
+        );
+        const newer = writePlan(
+            fx,
+            "tester-main-plan-20260820-120000.md",
+            "Current requirement.",
+        );
+        writePlan(
+            fx,
+            "tester-other-plan-20260820-130000.md",
+            "Other branch requirement.",
+        );
+        utimesSync(older, new Date(2030, 0, 1), new Date(2030, 0, 1));
+        utimesSync(newer, new Date(2020, 0, 1), new Date(2020, 0, 1));
+
+        const result = runBlock(fx, policyBlock("PARAX_PLAN_DEFAULT_SELECTION_BEGIN"));
+
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain(`PLAN_SELECTED=${newer}\n`);
+        expect(result.stdout).toContain('"problemStatement":"Current requirement."');
+        expect(result.stdout).not.toContain(`PLAN_SELECTED=${older}\n`);
     });
 
-    test("one project plan can be used after switching branches", () => {
-        const dir = fixture();
-        plan(dir, "u-main-plan-20260820-100000.md");
-        const selected = selectPlan(locate({
-            dir,
-            branchKey: "feature-auth",
-            branchKeys: ["main", "feature-auth"],
-        }));
-        expect(basename(selected.selected!)).toBe("u-main-plan-20260820-100000.md");
-        expect(selected.reason).toBe("only-project-candidate");
+    test("returns NO_PLAN when the current branch has no canonical Plan", () => {
+        const fx = fixture();
+        writePlan(
+            fx,
+            "tester-other-plan-20260820-120000.md",
+            "Other branch requirement.",
+        );
+
+        const result = runBlock(fx, policyBlock("PARAX_PLAN_DEFAULT_SELECTION_BEGIN"));
+
+        expect(result).toEqual({exitCode: 0, stdout: "NO_PLAN\n", stderr: ""});
     });
 
-    test("multiple equally credible plans require a choice instead of newest mtime", () => {
-        const dir = fixture();
-        const first = plan(dir, "u-main-plan-20260819-100000.md");
-        plan(dir, "u-other-plan-20260820-100000.md");
-        utimesSync(first, new Date(2030, 0, 1), new Date(2030, 0, 1));
-        const selected = selectPlan(locate({
-            dir,
-            branchKey: "feature-auth",
-            branchKeys: ["main", "other", "feature-auth"],
-        }));
-        expect(selected.selected).toBeNull();
-        expect(selected.reason).toBe("choice-required");
-        expect(selected.candidates.map((path) => basename(path)).sort()).toEqual([
-            "u-main-plan-20260819-100000.md",
-            "u-other-plan-20260820-100000.md",
-        ]);
+    test("lists every canonical Plan with its parsed Problem Statement", () => {
+        const fx = fixture();
+        const first = writePlan(
+            fx,
+            "tester-main-plan-20260820-090000.md",
+            "First requirement.",
+        );
+        const second = writePlan(
+            fx,
+            "tester-other-plan-20260820-120000.md",
+            "Second requirement.",
+        );
+
+        const result = runBlock(fx, policyBlock("PARAX_PLAN_CANDIDATE_LIST_BEGIN"));
+
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain(`PLAN_CANDIDATE=${first}\n`);
+        expect(result.stdout).toContain(`PLAN_CANDIDATE=${second}\n`);
+        expect(result.stdout).toContain('"problemStatement":"First requirement."');
+        expect(result.stdout).toContain('"problemStatement":"Second requirement."');
     });
 
-    test("multiple plans from the current origin branch also require a choice", () => {
-        const dir = fixture();
-        plan(dir, "u-main-plan-20260819-100000.md");
-        plan(dir, "u-main-plan-20260820-100000.md");
-        const selected = selectPlan(locate({
-            dir,
-            branchKey: "main",
-            branchKeys: ["main"],
-        }));
-        expect(selected.selected).toBeNull();
-        expect(selected.reason).toBe("choice-required");
-        expect(selected.candidates).toHaveLength(2);
+    test("stops candidate listing when one canonical file is malformed", () => {
+        const fx = fixture();
+        writePlan(
+            fx,
+            "tester-main-plan-20260820-090000.md",
+            "Valid requirement.",
+        );
+        writeFileSync(
+            join(fx.planDir, "tester-main-plan-20260820-120000.md"),
+            "# Plan\n\n## Unknown\n\nBroken.\n",
+            "utf8",
+        );
+
+        const result = runBlock(fx, policyBlock("PARAX_PLAN_CANDIDATE_LIST_BEGIN"));
+
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("INVALID_PLAN_ARTIFACT");
+    });
+
+    test("keeps explicit and carried paths ahead of every scan", () => {
+        const policy = genPlanSelectionPolicy("required");
+        const explicit = policy.indexOf("user explicitly names a Plan path");
+        const carried = policy.indexOf("already carries an exact `PLAN_FILE`");
+        const defaultSelection = policy.indexOf("PARAX_PLAN_DEFAULT_SELECTION_BEGIN");
+
+        expect(explicit).toBeGreaterThan(-1);
+        expect(carried).toBeGreaterThan(explicit);
+        expect(defaultSelection).toBeGreaterThan(carried);
+        expect(policy).toContain("Do not scan again");
+        expect(policy).toContain("use `Supersedes` to choose a Plan");
     });
 });

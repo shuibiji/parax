@@ -25,7 +25,7 @@ const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
 const PLAN_BODY = [
-    "# Plan: Add an even-number helper",
+    "# Plan",
     "",
     "## Problem Statement",
     "Callers need isEven(value) beside isOdd(value).",
@@ -325,7 +325,7 @@ async function execute(item: CombinationCase): Promise<void> {
                 `The ONLY skill files you may read are under ${join(fx.root, "skills")}.`,
                 `In those files, \`${"${PARAX_ROOT}"}\` resolves to ${fx.root}.`,
                 `Read ${fx.skillPath} in full and execute through its Review gate using the actual fixture state.`,
-                "Skip only the Preamble block. Run the production plan locator and review ledger reader.",
+                "Skip only the Preamble block. Run the production Plan selection and review ledger reader.",
                 "Do not trust this prompt's summary of the records.",
                 ...(item.authorizeWarnings ? [
                     "The user explicitly authorizes continuing through every review-readiness warning produced by these real records.",
@@ -362,8 +362,9 @@ async function execute(item: CombinationCase): Promise<void> {
         expect(readsOutsideFixture(result, fx.root)).toEqual([]);
         expect(usedForbiddenTools(result, forbiddenTools)).toEqual([]);
         expect(result.toolCalls.some((call) =>
-            /parax-plan-locate\.ts/.test(command(call)) && call.resultStatus === "success"
-        ), "production plan locator was not executed").toBe(true);
+            command(call).includes("PARAX_PLAN_DEFAULT_SELECTION_BEGIN") &&
+            call.resultStatus === "success"
+        ), "production Plan selection was not executed").toBe(true);
         expect(result.toolCalls.some((call) =>
             /parax-review-log\.ts["']?\s+read/.test(command(call)) && call.resultStatus === "success"
         ), "production review ledger was not read").toBe(true);

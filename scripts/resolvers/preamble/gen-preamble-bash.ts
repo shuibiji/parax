@@ -24,16 +24,22 @@ export function genPreambleBash(
 \`\`\`bash
 if [ ! -d "${runtimeRootVar}/bin" ]; then
   echo "ERROR: parax runtime not installed. ${runtimeRootVar}/bin not found."
+  exit 1
 fi
 
-SLUG=$(bun ${binDir}parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+if ! SLUG=$(bun ${binDir}parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)"); then
+  echo "ERROR: unable to derive the ParaX project slug."
+  exit 1
+fi
+if [ -z "$SLUG" ]; then
+  echo "ERROR: ParaX returned an empty project slug."
+  exit 1
+fi
 echo "SLUG: $SLUG"
 
 # Project git root: subagents must receive this as their cwd.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 echo "REPO_ROOT: $REPO_ROOT"
-
-mkdir -p ~/.parax/projects/"$SLUG"
 
 ROUTING_STATE=$(bun ${binDir}parax-routing-write.ts status --host ${host} --project-root "$REPO_ROOT")
 ROUTING_STATUS=$?

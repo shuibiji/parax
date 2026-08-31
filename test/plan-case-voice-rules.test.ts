@@ -341,7 +341,7 @@ describe("planning outside-voice protocol", () => {
             expect(output).toContain("Next: /plan-case");
             expect(output).not.toContain("Follow `${PARAX_ROOT}/skills/plan-case/SKILL.md`");
             expect(output).not.toContain("Run plan-case Steps 2, 3, 4, and 4.5");
-            expect(output).not.toContain("parax-plan-artifact.ts case-replace");
+            expect(output).not.toContain("parax-plan.ts case-replace");
         });
     }
 });

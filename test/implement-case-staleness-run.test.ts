@@ -26,7 +26,7 @@ function consumerBlock(): string {
     const text = readFileSync(SKILL, "utf8");
     const blocks = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
     const found = blocks.filter((block) =>
-        block.includes('parax-plan-artifact.ts case-read "$PLAN_FILE"') &&
+        block.includes('parax-plan.ts case-read "$PLAN_FILE"') &&
         block.includes('parax-case-validate.ts "$PLAN_FILE"')
     );
     expect(found).toHaveLength(1);

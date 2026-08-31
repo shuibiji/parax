@@ -325,7 +325,7 @@ periodicTest("UI Autoplan generates, inspects, approves, and propagates design i
                     "Do not create a task list.",
                     "",
                     `Read ${fx.skillPath} and EXECUTE its workflow.`,
-                    "Locate the existing project plan with the production locator; no plan path is supplied.",
+                    "Select the existing project Plan with the production selection commands; no Plan path is supplied.",
                     "Skip the preamble environment-setup block.",
                     "AskUserQuestion is unavailable; use the six Autoplan principles for intermediate decisions,",
                     "treat the scripted submitted board feedback as the product decision and final design confirmation,",
@@ -414,7 +414,7 @@ periodicTest("UI Autoplan generates, inspects, approves, and propagates design i
         expect(commands).toMatch(/parax-design\.ts["']?\s+board\s+publish\b/);
         expect(commands).not.toMatch(/api\.openai\.com|OPENAI_API_KEY=|--model\b/);
         expect(extractParaxCommands(result)).toEqual(expect.arrayContaining([
-            "parax-plan-locate", "parax-codex", "parax-design", "parax-plan-artifact",
+            "parax-slug", "parax-codex", "parax-design", "parax-plan",
         ]));
 
         const successfulReads = result.toolCalls

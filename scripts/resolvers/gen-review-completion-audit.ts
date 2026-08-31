@@ -326,9 +326,8 @@ const REVIEW_GATE = `### Gate
 // 定义发布阶段的计划读取与条目提取说明
 const SHIP_HEAD = `**Use the frozen plan from the parent workflow.** The parent selected
 \`PLAN_PATH\` before Step 1 and passed that exact path in this prompt. Read only that file.
-Do not invoke \`parax-plan-locate.ts\`, scan for plans, or substitute a different path —
-Step 1 already scoped review clearance to \`PLAN_BASE\`, so changing plans here would make
-the clearance check and completion audit disagree.
+Do not rescan for Plans or substitute a different path — Step 1 already scoped review clearance to
+\`PLAN_BASE\`, so changing Plans here would make the clearance check and completion audit disagree.
 
 **Plan UNREADABLE** (permissions, encoding, parse failure) → do NOT emit a count object.
 Report the failure and its reason; the parent handles the \`audit_failed\` path. Emitting

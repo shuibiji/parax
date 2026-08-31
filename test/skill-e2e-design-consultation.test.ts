@@ -382,7 +382,7 @@ describeE2E("Design Consultation", () => {
         try {
             const result = await executeConsultation(fx, "approved-plan-proposal", [
                 `The user selected Plan mode for exact Plan ${join(fx.root, planName)} and explicitly approved semantic input ${staged} plus direction from exact run ${runDir}.`,
-                "Use only parax-plan-artifact revision-prepare, design-proposal-replace-staged, design-direction-replace-staged, check, and plan-replace. Do not create or modify root DESIGN.md and do not create backlog work.",
+                "Use only parax-plan revision-prepare, design-proposal-replace-staged, design-direction-replace-staged, check, and plan-replace. Do not create or modify root DESIGN.md and do not create backlog work.",
             ].join(" "));
             const plan = readFileSync(join(fx.root, planName), "utf8");
             expect(plan).toContain("## Proposed DESIGN.md");
@@ -424,7 +424,7 @@ describeE2E("Design Consultation", () => {
         const oldPlanDesign = APPROVED_DESIGN.replace("Compact industrial utility", "Old Plan dense utility");
         writeDesignInput(oldProposal, oldPlanDesign);
         const seeded = Bun.spawnSync([
-            "bun", join(fx.root, "bin/parax-plan-artifact.ts"),
+            "bun", join(fx.root, "bin/parax-plan.ts"),
             "design-proposal-replace", join(fx.root, planName), oldProposal,
         ], {cwd: fx.root, stdout: "pipe", stderr: "pipe"});
         expect(seeded.exitCode, seeded.stderr.toString()).toBe(0);

@@ -4,7 +4,14 @@
  */
 
 import {randomUUID} from "node:crypto";
-import {existsSync, mkdirSync, readFileSync, readdirSync, rmSync} from "node:fs";
+import {
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+} from "node:fs";
 import {homedir} from "node:os";
 import {basename, dirname, join, resolve} from "node:path";
 
@@ -31,8 +38,10 @@ const TASK_FIELDS = [
 ] as const;
 // 阶段任务产物的固定文件名
 const ARTIFACT_BASENAME = /^tasks-(plan-review|design-review|plan-eng-review)-(\d{8})-(\d{6})\.jsonl$/;
-// 原子写入可能遗留且不得参与消费的临时文件
-const ATOMIC_TEMP_BASENAME = /^tasks-.*\.jsonl\.\d+\.[0-9a-f-]+\.tmp$/;
+// 阶段任务和计划输入的最大字节数
+const MAX_PHASE_TASK_BYTES = 16 * 1024 * 1024;
+// 原子写入中断后可能遗留的受管临时文件
+const ATOMIC_TEMP_BASENAME = /^tasks-(?:plan-review|design-review|plan-eng-review)-\d{8}-\d{6}\.jsonl\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/i;
 // 阶段运行编号
 const RUN_ID = /^(\d{8})T(\d{6})Z-([1-9]\d*)$/;
 // 同一秒发生文件名冲突时的最大分配次数
@@ -129,6 +138,66 @@ function stateRoot(): string {
 }
 
 /**
+ * 严格读取阶段任务机制使用的文本文件
+ * @param path 文件路径
+ * @param label 错误标签
+ * @returns 经过字节合同校验的文本
+ */
+function readText(path: string, label: string): string {
+    let stats;
+    try {
+        stats = lstatSync(path);
+    } catch {
+        throw new Error(`${label} is unreadable: ${path}`);
+    }
+    if (!stats.isFile()) {
+        throw new Error(`${label} must be a regular file: ${path}`);
+    }
+    if (stats.size > MAX_PHASE_TASK_BYTES) {
+        throw new Error(`${label} exceeds ${MAX_PHASE_TASK_BYTES} bytes: ${path}`);
+    }
+    let bytes: Buffer;
+    try {
+        bytes = readFileSync(path);
+    } catch {
+        throw new Error(`${label} is unreadable: ${path}`);
+    }
+    let text: string;
+    try {
+        text = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+    } catch {
+        throw new Error(`${label} must be valid UTF-8: ${path}`);
+    }
+    if (text.includes("\0") || text.includes("\r")) {
+        throw new Error(`${label} must use LF text without NUL: ${path}`);
+    }
+    return text;
+}
+
+/**
+ * 清理当前项目目录中可确认已中断的原子临时文件
+ * @param directory 当前项目产物目录
+ */
+function cleanupAtomicTemps(directory: string): void {
+    for (const name of readdirSync(directory)) {
+        const match = ATOMIC_TEMP_BASENAME.exec(name);
+        if (!match) {
+            continue;
+        }
+        const ownerPid = Number(match[1]);
+        try {
+            process.kill(ownerPid, 0);
+            continue;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+                continue;
+            }
+        }
+        rmSync(join(directory, name), {force: true});
+    }
+}
+
+/**
  * 返回当前项目的规范产物目录
  * @param root 仓库根目录
  * @returns SLUG 项目目录
@@ -163,7 +232,11 @@ function validatePlanPath(rawPath: string, root: string): string {
  * @returns 清理后的分支名
  */
 function currentBranch(root: string): string {
-    return sanitizeBranch(gitOutput(["branch", "--show-current"], root) || "unknown");
+    const branch = gitOutput(["branch", "--show-current"], root);
+    if (!branch) {
+        throw new Error("PHASE_TASKS: DETACHED_HEAD");
+    }
+    return sanitizeBranch(branch);
 }
 
 /**
@@ -173,7 +246,10 @@ function currentBranch(root: string): string {
  */
 function currentCommit(root: string): string {
     const commit = gitOutput(["rev-parse", "HEAD"], root) || "";
-    return /^[a-f0-9]{40}$/.test(commit) ? commit : "unknown";
+    if (!/^[a-f0-9]{40}$/.test(commit)) {
+        throw new Error("PHASE_TASKS: INVALID_COMMIT");
+    }
+    return commit;
 }
 
 /**
@@ -262,12 +338,11 @@ function oneLine(value: unknown, label: string): string {
  * @returns 按物理顺序排列的记录
  */
 function readRecords(path: string): Array<Record<string, unknown>> {
-    const content = readFileSync(path, "utf8");
+    const content = readText(path, "phase task artifact");
     if (
         content.length === 0
         || !content.endsWith("\n")
         || content.endsWith("\n\n")
-        || content.includes("\r")
     ) {
         throw new Error("artifact must use LF and exactly one final newline");
     }
@@ -416,9 +491,19 @@ function readArtifact(rawPath: string, expectedDirectory: string): PhaseTaskArti
  * @returns 按文件名排列的完整阶段运行
  */
 function readArtifactFamily(directory: string): PhaseTaskArtifact[] {
-    if (!existsSync(directory)) {
-        return [];
+    let stats;
+    try {
+        stats = lstatSync(directory);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return [];
+        }
+        throw new Error(`phase task directory is unreadable: ${directory}`);
     }
+    if (!stats.isDirectory()) {
+        throw new Error(`phase task directory must be a directory: ${directory}`);
+    }
+    cleanupAtomicTemps(directory);
     const files: string[] = [];
     for (const entry of readdirSync(directory, {withFileTypes: true})) {
         if (!entry.name.startsWith("tasks-")) {
@@ -441,7 +526,10 @@ function readArtifactFamily(directory: string): PhaseTaskArtifact[] {
  * @param phase 当前评审阶段
  * @returns 阶段任务记录值
  */
-function tasksFromPlan(planPath: string, phase: PhaseTaskPhase): Array<{
+function tasksFromPlan(
+    planPath: string,
+    phase: PhaseTaskPhase,
+): Array<{
     sourceId: string;
     priority: "P1" | "P2" | "P3";
     component: string;
@@ -450,7 +538,7 @@ function tasksFromPlan(planPath: string, phase: PhaseTaskPhase): Array<{
     sourceFinding: string;
     verify: string;
 }> {
-    const body = readFileSync(planPath, "utf8");
+    const body = readText(planPath, "Plan");
     const problems = checkPlanArtifactShape(body);
     if (problems.length > 0) {
         throw new Error(problems.map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
@@ -459,24 +547,32 @@ function tasksFromPlan(planPath: string, phase: PhaseTaskPhase): Array<{
     if (node === null) {
         throw new Error("Plan has no Implementation Tasks node for phase publication");
     }
+    const prefixes = PHASES.map((candidate) => `${candidate} — `);
+    for (const task of node.tasks) {
+        if (!prefixes.some((prefix) => (
+            task.surfacedBy.startsWith(prefix)
+            && task.surfacedBy.slice(prefix.length).trim() !== ""
+        ))) {
+            throw new Error("Plan task has an invalid planning review source");
+        }
+    }
     const prefix = `${phase} — `;
-    return node.tasks.map((task, index) => {
-        if (task.checked) {
-            throw new Error(`Plan task T${index + 1} must be unchecked during phase publication`);
-        }
-        if (!task.surfacedBy.startsWith(prefix) || task.surfacedBy.slice(prefix.length).trim() === "") {
-            throw new Error(`Plan task T${index + 1} must be surfaced by ${phase} with a finding`);
-        }
-        return {
-            sourceId: task.id,
-            priority: task.priority,
-            component: task.component,
-            files: task.files,
-            title: task.title,
-            sourceFinding: task.surfacedBy.slice(prefix.length),
-            verify: task.verify,
-        };
-    });
+    return node.tasks
+        .filter((task) => task.surfacedBy.startsWith(prefix))
+        .map((task, index) => {
+            if (task.checked) {
+                throw new Error(`Plan task ${task.id} must be unchecked during phase publication`);
+            }
+            return {
+                sourceId: `T${index + 1}`,
+                priority: task.priority,
+                component: task.component,
+                files: task.files,
+                title: task.title,
+                sourceFinding: task.surfacedBy.slice(prefix.length),
+                verify: task.verify,
+            };
+        });
 }
 
 /**
@@ -502,6 +598,45 @@ function allocateArtifact(
 }
 
 /**
+ * 判断既有阶段产物是否等于本次发布内容
+ * @param artifact 已严格解析的阶段产物
+ * @param phase 当前阶段
+ * @param plan 计划文件名
+ * @param branch 当前分支
+ * @param commit 当前提交
+ * @param tasks 当前阶段任务
+ * @returns 是否为同一发布身份和内容
+ */
+function artifactMatches(
+    artifact: PhaseTaskArtifact,
+    phase: PhaseTaskPhase,
+    plan: string,
+    branch: string,
+    commit: string,
+    tasks: ReturnType<typeof tasksFromPlan>,
+): boolean {
+    if (
+        artifact.metadata.phase !== phase
+        || artifact.metadata.plan !== plan
+        || artifact.metadata.branch !== branch
+        || artifact.metadata.commit !== commit
+        || artifact.tasks.length !== tasks.length
+    ) {
+        return false;
+    }
+    return artifact.tasks.every((record, index) => {
+        const task = tasks[index]!;
+        return record.source_id === task.sourceId
+            && record.priority === task.priority
+            && record.component === task.component
+            && JSON.stringify(record.files) === JSON.stringify(task.files)
+            && record.title === task.title
+            && record.source_finding === task.sourceFinding
+            && record.verify === task.verify;
+    });
+}
+
+/**
  * 生成一个完整阶段任务产物
  * @param phase 评审阶段
  * @param planPath 规范计划路径
@@ -516,15 +651,32 @@ function publishArtifact(
     const directory = projectDirectory(root);
     return withFileLock(planPath, "parax phase tasks plan read", () => {
         const tasks = tasksFromPlan(planPath, phase);
+        const plan = basename(planPath);
+        const branch = currentBranch(root);
+        const commit = currentCommit(root);
         return withFileLock(join(directory, ".phase-tasks"), "parax phase tasks publish", () => {
+            const existing = readArtifactFamily(directory).filter((artifact) => artifactMatches(
+                artifact,
+                phase,
+                plan,
+                branch,
+                commit,
+                tasks,
+            ));
+            if (existing.length > 1) {
+                throw new Error("PHASE_TASKS: DUPLICATE_PUBLICATION_IDENTITY");
+            }
+            if (existing.length === 1) {
+                return existing[0]!.path;
+            }
             const allocated = allocateArtifact(directory, phase, new Date());
             const metadata: PhaseCompleteRecord = {
                 kind: "phase-complete",
                 phase,
-                plan: basename(planPath),
+                plan,
                 run_id: allocated.runId,
-                branch: currentBranch(root),
-                commit: currentCommit(root),
+                branch,
+                commit,
                 task_count: tasks.length,
             };
             const records: Array<PhaseCompleteRecord | PhaseTaskRecord> = [metadata];
@@ -546,7 +698,7 @@ function publishArtifact(
                 });
             }
             const content = `${records.map((record) => JSON.stringify(record)).join("\n")}\n`;
-            writeFileAtomic(allocated.path, content);
+            writeFileAtomic(allocated.path, content, 0o600);
             readArtifact(allocated.path, directory);
             return allocated.path;
         });
@@ -638,7 +790,11 @@ function aggregateArtifacts(planPath: string, root: string): AggregateResult {
         tempDirectory,
         `implementation-tasks-aggregate-${process.pid}-${randomUUID()}.json`,
     );
-    writeFileAtomic(inputPath, `${JSON.stringify(input, null, 2)}\n`);
+    const content = `${JSON.stringify(input, null, 2)}\n`;
+    writeFileAtomic(inputPath, content, 0o600);
+    if (readText(inputPath, "phase task aggregate input") !== content) {
+        throw new Error("PHASE_TASKS: AGGREGATE_INPUT_VERIFICATION_FAILED");
+    }
     return {status: tasks.length > 0 ? "tasks" : "empty", inputPath};
 }
 
@@ -657,7 +813,7 @@ function aggregateIntoPlan(
     const result = aggregateArtifacts(planPath, root);
     const merged = Bun.spawnSync([
         process.execPath,
-        join(import.meta.dir, "parax-plan-artifact.ts"),
+        join(import.meta.dir, "parax-plan.ts"),
         "implementation-tasks-merge-staged",
         stagedPath,
         result.inputPath,

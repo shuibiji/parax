@@ -8,9 +8,8 @@ import {basename, join} from "node:path";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const LOCATE = join(ROOT, "bin", "parax-plan-locate.ts");
 const SLUG = join(ROOT, "bin", "parax-slug.ts");
-const ARTIFACT = join(ROOT, "bin", "parax-plan-artifact.ts");
+const ARTIFACT = join(ROOT, "bin", "parax-plan.ts");
 const VALIDATE = join(ROOT, "bin", "parax-case-validate.ts");
 const LEDGER = join(ROOT, "bin", "parax-review-log.ts");
 const CASE_BODY = [
@@ -146,9 +145,9 @@ describe("project-plan pipeline handoffs", () => {
         expect(publication.status, publication.stderr).toBe(0);
 
         git("checkout", "-qb", "feature-auth");
-        const located = run(["bun", LOCATE]);
-        expect(located.status, located.stderr).toBe(0);
-        expect(located.stdout.trim()).toBe(`PLAN: ${plan}`);
+        const snapshot = run(["bun", ARTIFACT, "snapshot-durable", plan]);
+        expect(snapshot.status, snapshot.stderr).toBe(0);
+        expect(JSON.parse(snapshot.stdout).planPath).toBe(plan);
 
         const afterSwitch = readLedger();
         expect(afterSwitch.records.map((record) => record.type))
@@ -181,27 +180,6 @@ describe("project-plan pipeline handoffs", () => {
             .toEqual([{id: "S1", implemented: true, asserted: true}]);
     });
 
-    test("multiple project plans produce candidates instead of a guessed current plan", () => {
-        const first = createPlan();
-        const second = createPlan("wujq-main-plan-20260820-110000.md");
-        git("checkout", "-qb", "feature-auth");
-        const result = run(["bun", LOCATE]);
-        expect(result.status, result.stderr).toBe(0);
-        expect(result.stdout).toContain(`CANDIDATE: ${first}`);
-        expect(result.stdout).toContain(`CANDIDATE: ${second}`);
-        expect(result.stdout).not.toContain("PLAN:");
-    });
-
-    test("the origin branch segment is provenance, not plan ownership", () => {
-        git("checkout", "-qb", "feat/login");
-        const plan = createPlan("wujq-feat-login-plan-20260820-120000.md");
-        git("checkout", "main");
-        const result = run(["bun", LOCATE]);
-        expect(result.status, result.stderr).toBe(0);
-        expect(result.stdout.trim()).toBe(`PLAN: ${plan}`);
-        expect(readFileSync(plan, "utf8")).toContain("## Problem Statement");
-    });
-
     test("consumers do not recreate an independent CASE file handoff", () => {
         for (const rel of [
             "skills/plan-case/SKILL.md",
@@ -210,7 +188,7 @@ describe("project-plan pipeline handoffs", () => {
         ]) {
             const text = readFileSync(join(ROOT, rel), "utf8");
             expect(text, rel).not.toContain("plan-case.md");
-            expect(text, rel).toContain("parax-plan-artifact.ts");
+            expect(text, rel).toContain("parax-plan.ts");
         }
         const ship = readFileSync(
             join(ROOT, "skills/ship/sections/pre-merge-review.md"),

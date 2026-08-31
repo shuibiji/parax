@@ -27,16 +27,22 @@ metadata:
 ```bash
 if [ ! -d "${PARAX_ROOT}/bin" ]; then
   echo "ERROR: parax runtime not installed. ${PARAX_ROOT}/bin not found."
+  exit 1
 fi
 
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+if ! SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)"); then
+  echo "ERROR: unable to derive the ParaX project slug."
+  exit 1
+fi
+if [ -z "$SLUG" ]; then
+  echo "ERROR: ParaX returned an empty project slug."
+  exit 1
+fi
 echo "SLUG: $SLUG"
 
 # Project git root: subagents must receive this as their cwd.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 echo "REPO_ROOT: $REPO_ROOT"
-
-mkdir -p ~/.parax/projects/"$SLUG"
 
 ROUTING_STATE=$(bun ${PARAX_ROOT}/bin/parax-routing-write.ts status --host claude --project-root "$REPO_ROOT")
 ROUTING_STATUS=$?
@@ -105,7 +111,7 @@ In plan mode, allowed because they inform the plan: Bash, Read, `codex exec`/`co
 
 ## Skill Invocation During Plan Mode
 
-If the user invokes a skill in plan mode, the skill takes precedence over generic plan mode behavior. **Treat the skill file as executable instructions, not reference.** Follow it step by step starting from Step 0; the first AskUserQuestion is the workflow entering plan mode, not a violation of it. AskUserQuestion (any variant — `mcp__*__AskUserQuestion` or native; see "AskUserQuestion Format → Tool resolution") satisfies plan mode's end-of-turn requirement. If AskUserQuestion is unavailable or a call fails, follow the AskUserQuestion Format failure fallback: `headless` → BLOCKED; `interactive` → the prose fallback (also satisfies end-of-turn). At a STOP point, stop immediately. Do not continue the workflow or call ExitPlanMode there. Commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" execute. Call ExitPlanMode only after the skill workflow completes, or if the user tells you to cancel the skill or leave plan mode.
+If the user invokes a skill in plan mode, the skill takes precedence over generic plan mode behavior. **Treat the skill file as executable instructions, not reference.** Follow it in its documented order; the first AskUserQuestion is the workflow entering plan mode, not a violation of it. AskUserQuestion (any variant — `mcp__*__AskUserQuestion` or native; see "AskUserQuestion Format → Tool resolution") satisfies plan mode's end-of-turn requirement. If AskUserQuestion is unavailable or a call fails, follow the AskUserQuestion Format failure fallback: `headless` → BLOCKED; `interactive` → the prose fallback (also satisfies end-of-turn). At a STOP point, stop immediately. Do not continue the workflow or call ExitPlanMode there. Commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" execute. Call ExitPlanMode only after the skill workflow completes, or if the user tells you to cancel the skill or leave plan mode.
 Preamble bash has verified the plugin and set `$SLUG` (project slug).
 Use `$SLUG` for all per-project store paths: `~/.parax/projects/$SLUG/`.
 ## Voice
@@ -218,6 +224,12 @@ Start with the current codebase, platform capabilities, installed dependencies, 
 Do not present blank-page improvisation as mature practice. If no sufficiently similar precedent
 exists, label the work as exploration and test it. Precedent is evidence, not authority: verify that
 its assumptions and constraints fit the current problem. See `${PARAX_ROOT}/PARAX.md`.
+
+Match investigation depth to the task. For a bounded local edit with an explicit target and requested result,
+first read the named file, its direct local dependencies, and existing style or design tokens. Do not scan the
+whole repository, search external documentation, or start architectural analysis merely to change a known
+local behavior. Run the smallest relevant verification. Escalate only when local evidence reveals wider impact,
+missing requirements, or a safety, security, data, concurrency, migration, or public-contract boundary.
 
 (Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there
 a documented reason not to — is a separate step, run by the skills that produce a plan, a
@@ -731,53 +743,108 @@ Then read the value and search accordingly:
 
 ## Step 0 — Pre-flight
 
-1. **Select the exact project plan.** If this workflow already has an active plan path,
-including one named by the user, keep that exact path and do not scan. If it cannot be read,
-STOP and report the path; silently substituting another plan would act on the wrong requirement.
-Otherwise run the shared project locator:
+1. **Select the exact project Plan once.** Apply this precedence in order:
+
+1. If the user explicitly names a Plan path for this invocation, set `PLAN_FILE` to that exact path.
+2. Otherwise, if this workflow already carries an exact `PLAN_FILE` from an upstream step or the
+   current session, keep it. Do not scan again.
+3. If neither path exists and the user asks for an older Plan, says the default is wrong, or asks to
+   list Plans, skip the default and use the candidate-listing block below.
+4. Otherwise run the deterministic default-selection block. It selects the newest canonical filename
+   for the current branch, not the newest mtime, and then strictly reads that exact path.
+
+An explicit or carried path that cannot be read is an error. STOP and report it; silently replacing it
+would act on a different requirement.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
+# PARAX_PLAN_DEFAULT_SELECTION_BEGIN
+PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
+PLAN_BRANCH="${_BRANCH:-$(git branch --show-current 2>/dev/null || true)}"
+PLAN_FILE=""
+if [ -n "$PLAN_BRANCH" ] && [ -d "$PLAN_DIR" ]; then
+  PLAN_BRANCH_KEY=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$PLAN_BRANCH") || exit $?
+  PLAN_FILE=$(
+    find "$PLAN_DIR" -maxdepth 1 -type f -name "*-$PLAN_BRANCH_KEY-plan-*.md" -print 2>/dev/null |
+      LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\.md$' |
+      LC_ALL=C sort -r |
+      while IFS= read -r _PLAN_CANDIDATE; do
+        printf '%s\n' "$_PLAN_CANDIDATE"
+        break
+      done
+  )
+fi
+if [ -z "$PLAN_FILE" ]; then
+  printf 'NO_PLAN\n'
+else
+  PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
+    snapshot-durable "$PLAN_FILE") || exit $?
+  printf 'PLAN_SELECTED=%s\n' "$PLAN_FILE"
+  printf '%s\n' "$PLAN_SNAPSHOT"
+fi
+# PARAX_PLAN_DEFAULT_SELECTION_END
 ```
 
-Interpret its output once:
-- `NO_PLAN` → go to the Prerequisite Skill Offer; this stage requires a plan.
-- One `PLAN: <path>` → use that exact path. The branch segment in its filename is an origin
-  hint, not ownership; a sole project plan may remain active after a branch switch.
-- One or more `CANDIDATE: <path>` lines → no automatic choice is safe. Show every candidate
-  and ask the user which exact plan applies; never select the first or newest candidate. In an
-  interactive session use AskUserQuestion. In a spawned or headless session, report BLOCKED
-  with the candidates so the parent or user can choose.
+Interpret `NO_PLAN` as follows: `NO_PLAN` → go to the Prerequisite Skill Offer; this stage requires a plan.
 
-Read and validate the exact selected path through one production parser call before using any
-semantic content:
+When the default selects a Plan, tell the user the exact filename and its parsed
+`planBase.sections.problemStatement` before continuing. This is a notice, not another approval gate.
+Confirm that the parsed Problem Statement and goal match the current request or work. A filename,
+branch, timestamp, or mtime is not proof of relevance.
+
+If the user requests an older Plan, asks to list Plans, rejects the default, or the parsed goal does not
+match, run this block once. It strictly parses every canonical project Plan before displaying choices:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts snapshot-durable "<selected-plan>"
+# PARAX_PLAN_CANDIDATE_LIST_BEGIN
+PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
+_PLAN_FOUND=false
+if [ -d "$PLAN_DIR" ]; then
+  while IFS= read -r _PLAN_CANDIDATE; do
+    _PLAN_FOUND=true
+    _PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
+      snapshot-durable "$_PLAN_CANDIDATE") || exit $?
+    printf 'PLAN_CANDIDATE=%s\n' "$_PLAN_CANDIDATE"
+    printf '%s\n' "$_PLAN_SNAPSHOT"
+  done < <(
+    find "$PLAN_DIR" -maxdepth 1 -type f -name '*-plan-*.md' -print 2>/dev/null |
+      LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\.md$' |
+      LC_ALL=C sort -r
+  )
+fi
+if [ "$_PLAN_FOUND" = false ]; then
+  printf 'NO_PLAN\n'
+fi
+# PARAX_PLAN_CANDIDATE_LIST_END
 ```
 
-Replace `<selected-plan>` with the exact active, located, or user-selected path. A non-zero exit
-means the persisted Plan is outside the canonical directory or violates its fixed nodes, owned-node
-body grammar, or byte contract. STOP and report the parser error; never infer missing content or let
-malformed nodes influence this workflow.
+Show every returned exact path with its parsed `planBase.sections.problemStatement`. In an
+interactive session ask the user which exact Plan applies. In a spawned or headless session report
+BLOCKED with the candidates so the parent or user can choose. Never choose a candidate by position.
 
-Exit 0 returns one canonical JSON object with fields in this order: `planPath`, `sha256`, `body`,
+After an exact path is chosen, strictly read that selected path:
+
+```bash
+PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
+  snapshot-durable "$PLAN_FILE") || exit $?
+printf '%s\n' "$PLAN_SNAPSHOT"
+```
+
+A non-zero exit means the persisted Plan is outside the canonical directory or violates its fixed
+nodes, semantic body grammar, or byte contract. STOP and report the parser error; never infer missing
+content or let malformed nodes influence this workflow.
+
+Exit 0 returns one canonical JSON object with fields in this order: `planPath`, `body`,
 `planBase`, `failureModes`, `implementationTasks`, `decisionAuditTrail`, `caseReport`,
 `designEvidence`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
 `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its `body` and typed
-fields for this run. A nullable field is absent, not malformed. A workflow that will write the Plan
-also retains `PLAN_SHA256` from `sha256` as its write baseline; read-only workflows do not poll or
-recheck it. Do not reopen the durable file or call a second node parser.
-
-Confirm that the parsed Plan's stated goal matches the current request or work. A filename, branch hint,
-timestamp, or mtime is not proof of relevance. On a mismatch,
-do not switch silently: ask for the intended exact plan in an interactive session, or report
-BLOCKED in a spawned or headless session.
+fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a
+second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
+`PLAN_FILE` through every remaining stage and downstream handoff.
 2. **Use the parsed Plan snapshot returned by selection.** `PLAN_SNAPSHOT.body` is the complete
    primary source for the cases; its typed fields are the only owned-node inputs. Do not separately
    read or parse `PLAN_FILE`. Material a section would have carried but that is absent simply yields
    no cases for it — do not fabricate, and never treat a missing section as "structurally broken".
-   The 10 sections are a writing template, not a presence gate. A parser failure already STOPPED
+   The 14 sections are a writing template, not a presence gate. A parser failure already STOPPED
    selection and must not be reinterpreted as missing content.
 
 3. **Apply prior learnings.** Use only the strictly parsed results loaded by `_Prior learnings_`
@@ -817,11 +884,15 @@ Read `${PARAX_ROOT}/skills/plan/SKILL.md` and follow it inline to
 produce the plan — skip plan's Preamble block (already in your context) and
 its Next Steps section (that's /plan's hand-off to its own next stage; you're
 only borrowing /plan here, so resume this skill's work instead).
-When it completes, re-run the plan check above.
 
-If a plan is now found, read it and continue this skill from the step after
-the plan check above. If none was produced (the user may have cancelled),
-stop — without a plan there is nothing for this skill to work on.
+When /plan completes, keep its exact canonical `PLAN_FILE` and strict
+`PLAN_SNAPSHOT`. Do not re-run default selection or scan the Plan directory.
+Continue the plan check above through its carried exact-path branch: run
+`snapshot-durable` against that same `PLAN_FILE`, replace `PLAN_SNAPSHOT` with
+the complete returned object, and continue this skill from the step after the
+plan check above. If /plan returned no canonical `PLAN_FILE` and
+`PLAN_SNAPSHOT` (the user may have cancelled), stop — without a plan there is
+nothing for this skill to work on.
 
 If they choose B: stop cleanly. "Run /plan when ready, then re-run this skill."
 Do not re-offer later in the session — if the plan check finds no plan
@@ -835,7 +906,7 @@ first."
    - `## Problem Statement` → the core behaviors to cover
    - `## Premises` → confirmed premises that state observable system behavior
    - `## Constraints` → behavior-level red lines and denial / boundary cases
-   - `## Narrowest Wedge` → behavior in scope for this round
+   - `## Scope` → behavior in scope for this round
    - `## Risks & Drawbacks` → failure and edge-case material
    - `## Approved Mockups` → supplemental visual direction and its design run identity; the Plan's
      semantic constraints remain authoritative when a local image is unavailable
@@ -859,64 +930,55 @@ first."
    `<!-- parax-visual-target: <approved-run-id> -->`. If the plan does not establish which scenario
    reaches a mockup state, ask one AskUserQuestion for that unresolved mapping instead of guessing.
 
-3. **Review gate** (LLM-judged from raw records — no pre-computed fields). Run
-   `bun ${PARAX_ROOT}/bin/parax-review-log.ts read`; a non-zero exit means an existing ledger is
-   malformed, ambiguous, or unreadable, so STOP and report the concrete error. A validated empty array
-   is the documented no-review state. Never reinterpret read failure as no records or use partial rows.
-   Read the raw JSON array. The command
-   returns current-branch audit rows plus plan-bound rows from every branch log, so planning
-   evidence follows the selected project plan after a branch switch. Find the most recent record
-   per type (`plan-review` / `plan-eng-review` ONLY — strictly exclude `type: "review"` records),
-   scoped to records whose `plan` exactly matches the selected plan's basename. Ignore records
-   without `plan`; they cannot be attributed to one project requirement.
-   Before applying the combinations below, classify each current record:
-   - `status: "clean"` → ready evidence.
-   - `status: "issues_found"` with a complete `risk_accepted: {by, reason, mitigations}`
-     object (all three fields non-empty) → risk-accepted evidence. State who accepted it and why,
-     retain its mitigations as case inputs, and carry every behavior-level mitigation into case coverage;
-     implementation-only mitigations remain plan requirements for code review.
-   - `status: "issues_found"` without a complete `risk_accepted` object remains unresolved.
-   In the combinations below, risk-accepted evidence counts as ready wherever `status: "clean"`
-   appears, but its accepted risk and mitigations must remain visible in the case work.
-   Before those combinations, compare the newest matching plan-eng-review row with the design
-   evidence snapshot from item 2. Both `design_review_run_id` and the complete
-   `approved_mockup_run_ids` set must match exactly. A different identity means the engineering
-   review predates the current design: STOP and rerun `/plan-eng-review` (or `/autoplan`) before
-   writing CASE. A plan with no design run matches only `none` and `[]`.
-   Within the last 7 days, judge:
-   - Both `plan-review` AND `plan-eng-review` records exist with `status: "clean"`, and
-     the latest plan-eng-review `ts` is not older than the latest plan-review `ts` →
-     reviews passed; proceed.
-   - Both records have `status: "clean"`, but the latest plan-review record has a later `ts`
-     than the latest plan-eng-review record → Warn: "The plan-review ran after the latest
-     plan-eng-review — the engineering review may not cover the final reviewed plan.
-     Re-run /plan-eng-review (or /autoplan), or continue anyway?"
-   - `plan-eng-review` has `status: "clean"` but the most recent `plan-review` record is
-     absent → Warn: "No plan-review yet — the plan's direction and premises have not had
-     their dedicated review. Run /plan-review (or /autoplan) first, or continue anyway?"
-   - `plan-review` has `status: "clean"` but the most recent `plan-eng-review` record is
-     absent → plan-eng-review has NOT been run. Warn: "No plan-eng-review yet — Failure Modes
-     and Implementation Tasks are not written. Case from the
-     design alone may miss error paths. Run /plan-eng-review (or /autoplan) first, or
-     continue anyway?"
-   - `plan-review` has `status: "clean"` but the most recent `plan-eng-review` record has
-     `status: "issues_found"` without complete risk acceptance → plan-eng-review ran but
-     findings remain. Warn: "The plan-eng-review found unresolved issues — the gaps may not
-     be covered by case written now. Re-run /plan-eng-review (or /autoplan) to resolve them,
+3. **Review gate from one typed state.** Run:
+
+   ```bash
+   : "${PLAN_FILE:?set PLAN_FILE from PLAN_SNAPSHOT.planPath}"
+   : "${PLAN_SHA256:?set PLAN_SHA256 from PLAN_SNAPSHOT.sha256}"
+   bun ${PARAX_ROOT}/bin/parax-review-log.ts read-plan-case \
+     "$PLAN_FILE" "$PLAN_SHA256" || exit $?
+   ```
+
+   Retain the returned closed object as `PLAN_CASE_REVIEW_STATE`. TypeScript strictly reads every
+   Review Ledger candidate before selection, binds the result to the selected Plan path and SHA,
+   selects the newest exact-plan `plan-review` and `plan-eng-review` records across branch ledgers,
+   classifies each as `absent | ready | risk-accepted | unresolved`, checks seven-day age, computes
+   commits since the newest review, and rejects engineering evidence whose design run or complete
+   approved-mockup set differs from `PLAN_SNAPSHOT.designEvidence`. A non-zero exit means the Plan or
+   ledger state is malformed, stale, ambiguous, unreadable, or design-incompatible, so STOP and
+   report the concrete error. Never reopen the ledger, parse JSONL, select rows, run `git rev-list`,
+   or reinterpret parser failure as the fixed `absent` state.
+
+   Use only `PLAN_CASE_REVIEW_STATE.planReview`, `.engineeringReview`, and `.newestReview` for the
+   combinations below. A `risk-accepted` engineering state counts as ready, but retain the complete
+   `record.risk_accepted` values: state who accepted the risk and why, carry every behavior-level
+   mitigation into CASE coverage, and leave implementation-only mitigations as Plan requirements for
+   code review.
+
+   - Both planning states are ready or risk-accepted, and the engineering `record.ts` is not older
+     than the plan-review `record.ts` → reviews passed; proceed.
+   - Both planning states are ready or risk-accepted, but the plan-review `record.ts` is later than
+     the engineering `record.ts` → Warn: "The plan-review ran after the latest plan-eng-review — the
+     engineering review may not cover the final reviewed plan. Re-run /plan-eng-review (or /autoplan),
      or continue anyway?"
-   - Either review has `status: "issues_found"` and remains unresolved after the risk-accepted
-     classification above (non-plan-eng-review case) → Warn:
-     "A review left unresolved findings on this plan — the gaps may not be covered
-     by case written now. Re-review or continue anyway?"
-   - No review records at all → Warn: "No review has been run on this design.
-     Case from the design alone may miss edge cases and failure modes. Continue anyway?"
-   Then — if AT LEAST ONE plan-review OR plan-eng-review record was found (skip this
-   probe when the "No review records at all" bullet matched) — run the staleness
-   probe on the single NEWEST (by `ts`) plan-review/plan-eng-review record:
-   `git rev-list --count <record-commit>..HEAD`. More than 0 commits → Warn:
-   "N commits since the newest plan review — the review may no longer cover this
-   plan. Re-run /autoplan (or /plan-eng-review), or continue anyway?"
-   If the user says proceed → continue.
+   - Engineering is ready or risk-accepted but plan-review is `absent` → Warn: "No plan-review yet —
+     the plan's direction and premises have not had their dedicated review. Run /plan-review (or
+     /autoplan) first, or continue anyway?"
+   - Plan-review is ready but engineering is `absent` → Warn: "No plan-eng-review yet — Failure Modes
+     and Implementation Tasks are not written. CASE from the design alone may miss error paths. Run
+     /plan-eng-review (or /autoplan) first, or continue anyway?"
+   - Either state is `unresolved` → Warn: "A review left unresolved findings on this plan — the gaps
+     may not be covered by CASE written now. Re-review or continue anyway?"
+   - Both states are `absent` → Warn: "No review has been run on this design. CASE from the design
+     alone may miss edge cases and failure modes. Continue anyway?"
+   - Either present state has `olderThanSevenDays:true` → Warn that the named review is older than
+     seven days and may not cover the current Plan; offer the matching re-review or continuation.
+   - `newestReview.commitsSince` greater than zero → Warn: "N commits since the newest plan review —
+     the review may no longer cover this plan. Re-run /autoplan (or /plan-eng-review), or continue
+     anyway?"
+
+   If the user says proceed, continue. The model owns that semantic decision; TypeScript owns every
+   path, candidate, field, ordering, identity, freshness value, and cross-artifact check above.
 
 ---
 
@@ -940,7 +1002,7 @@ body outside that Plan revision:
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE from PLAN_SNAPSHOT.planPath}"
 : "${PLAN_SHA256:?set PLAN_SHA256 from PLAN_SNAPSHOT.sha256}"
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
 CASE_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$CASE_TMP_DIR"
 CASE_TEMP=$(mktemp "$CASE_TMP_DIR/plan-case-body.XXXXXXXX.md")
@@ -1214,10 +1276,11 @@ CASE remains visible until `plan-replace` succeeds.
 : "${PLAN_BASE:?set PLAN_BASE to the matching baseline path}"
 : "${CASE_TEMP:?set CASE_TEMP to the staged CASE body path}"
 bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$CASE_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts case-replace-staged "$PLAN_TEMP" "$CASE_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts case-replace-staged "$PLAN_TEMP" "$CASE_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
 bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts snapshot-durable "$PLAN_FILE" || exit $?
 rm -f -- "$CASE_TEMP"
 printf 'CASE_PUBLISHED_IN_PLAN=%s\n' "$PLAN_FILE"
 ```
@@ -1229,22 +1292,53 @@ the CASE against that one version, and prepare a new baseline. If the command pr
 `CASE_PUBLISHED_IN_PLAN` but a later ledger write failed, validate the durable Plan and retry only the
 missing ledger write; do not regenerate or republish the CASE.
 
-**Ledger writes.** After publication succeeds, append the business completion row and the
-retained outside-voice audit to the existing branch review log:
+Retain the strict final snapshot as `FINAL_CASE_PLAN_SNAPSHOT` and its `sha256` as
+`FINAL_CASE_PLAN_SHA256`. Do not reopen the Plan after this readback. If final validation or snapshot
+fails, STOP before any ledger write and do not claim a completed handoff.
+
+**Ledger transaction.** After publication and strict final readback succeed, create one temporary
+semantic input under the ParaX temporary directory:
 
 ```bash
-echo '{"type":"plan-case","plan":"<basename>","status":"clean","design_review_run_id":"<run-id-or-none>","approved_mockup_run_ids":[]}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
-echo '{"type":"outside-voice","status":"clean","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-case","consensus_confirmed":N,"consensus_disagree":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+PLAN_CASE_REVIEW_INPUT=$(mktemp "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/plan-case-review.XXXXXXXX.json")
+printf 'PLAN_CASE_REVIEW_INPUT=%s\n' "$PLAN_CASE_REVIEW_INPUT"
 ```
 
-Use the real plan basename, source, counts, and exact design evidence snapshot retained in Step 1. Replace `approved_mockup_run_ids:[]` with the real JSON array when
-approved runs exist. The plan-case row has no
-`via` because plan-case is an independent required-plan stage. `/implement` consumes its exact
-`design_review_run_id` and `approved_mockup_run_ids` to reject CASE evidence that predates the
-current approved design. The outside-voice row is audit history only. Both rows retain review
-lineage; downstream semantic work reads the selected Plan through the shared strict parser. A write
-failure may be retried once; a second
-failure is BLOCKED and must not claim a completed handoff.
+Write exactly one canonical two-space JSON object to that path with the Write tool:
+
+```json
+{
+  "source": "unavailable",
+  "consensusConfirmed": 0,
+  "consensusDisagree": 0
+}
+```
+
+Use the real retained outside-voice source and consensus counts. Single-source or unavailable
+results require both counts to be zero. Do not add `type`, `status`, `plan`, `plan_sha256`, design
+evidence, `phase`, `ts`, or `commit`; those are writer-owned. Then run one production transaction:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-review-log.ts write-plan-case \
+  "$PLAN_FILE" "$FINAL_CASE_PLAN_SHA256" "$PLAN_CASE_REVIEW_INPUT" || exit $?
+rm -f -- "$PLAN_CASE_REVIEW_INPUT"
+```
+
+TypeScript holds the final Plan lock, verifies its path, SHA, complete CASE, and visual-target mapping,
+derives the exact plan basename, final Plan SHA, and current design evidence, validates the closed
+semantic input, then atomically writes one `plan-case` completion row and one `outside-voice` audit row in fixed order.
+It supplies every common field, the fixed `phase:"plan-case"`, canonical JSONL field order, branch
+ledger filename, family lock, private mode, atomic replacement, strict family readback, and exact-retry
+deduplication. Retain the returned closed `ledgerPath` and `records` object as
+`PLAN_CASE_REVIEW_RECORDS`; do not reopen or parse JSONL. The plan-case row has no `via` because this is
+an independent required-plan stage. `/implement` consumes its exact `plan_sha256`,
+`design_review_run_id`, and `approved_mockup_run_ids` to reject CASE evidence that predates either
+the selected Plan bytes or the current approved design. The outside-voice row is audit history only.
+
+A write failure preserves `PLAN_CASE_REVIEW_INPUT` and the already published Plan. Retry the same
+transaction once against the unchanged final SHA; exact retry does not duplicate either row. A stale
+Plan, malformed input, missing or invalid CASE, or second write failure is BLOCKED and must not claim
+a completed handoff.
 
 ---
 

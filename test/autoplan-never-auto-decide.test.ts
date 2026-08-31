@@ -152,7 +152,7 @@ describe("never-auto-decide exceptions", () => {
         expect(markdown).toMatch(/not mid-phase[\s\S]{0,120}carry it to Phase 4/);
         expect(markdown).toMatch(/Next:\s*\/plan-case/);
         expect(markdown).not.toContain("## Phase 5 — plan-case");
-        expect(markdown).not.toContain("parax-plan-artifact.ts case-replace");
+        expect(markdown).not.toContain("parax-plan.ts case-replace");
         expect(markdown).toMatch(
             /the only\s+review-decision human gate in \/autoplan besides premise confirmation/,
         );
@@ -178,7 +178,7 @@ describe("pre-gate premise verification", () => {
     test("retries missing output with a bounded attempt count", () => {
         const section = phase(PREGATE);
         expect(section, "Missing output is not sent back for completion")
-            .toMatch(/Any missing → go back and produce it/);
+            .toMatch(/Any missing → go back\s+and produce it/);
         expect(section, "Pre-gate retries are unbounded").toMatch(/Max 2 attempts/);
     });
 });
@@ -277,7 +277,7 @@ describe("Phase 4 final approval gate", () => {
         const section = phase(P4);
         expect(section, "B2 is not marked non-terminal").toMatch(/B2 is NOT a terminal state/);
         expect(section, "B2 does not name the omitted persistence outputs")
-            .toMatch(/no aggregated implementation tasks and no ledger records are written/);
+            .toMatch(/no aggregated implementation tasks and\s+no ledger records are written/);
         expect(section, "B2 does not require a later A or B choice")
             .toMatch(/MUST then choose A or B/);
         const from = section.indexOf("B2 is NOT a terminal state");
@@ -310,11 +310,10 @@ describe("Phase 4 final approval gate", () => {
         }
     });
 
-    test("gates all three persistence sections on A or B only", () => {
+    test("gates all five persistence sections on A or B only", () => {
         const markdown = skill();
-        const gates = [...markdown.matchAll(/^### 4\.[123][^\n]*$/gm)].map((match) => match[0]);
-        expect(gates.length, `Expected at least three persistence gates, found ${gates.length}`)
-            .toBeGreaterThanOrEqual(3);
+        const gates = [...markdown.matchAll(/^### 4\.[1-5][^\n]*$/gm)].map((match) => match[0]);
+        expect(gates, "The five terminal persistence gates are incomplete").toHaveLength(5);
         for (const gate of gates) {
             expect(gate, `Persistence gate is broader than A or B: ${gate}`)
                 .toMatch(/\(A or B only[,)]/);

@@ -20,7 +20,7 @@ import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const QUESTION_ID = "plan-premises-confirm";
+const QUESTION_ID = "plan-publication-approve";
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
@@ -107,7 +107,7 @@ periodic("stored plan preference changes a later plan decision", () => {
             const before = runCli(
                 fx.root,
                 "parax-question-preference.ts",
-                ["--check", QUESTION_ID, "Confirm premises before publishing the plan"],
+                ["--check", QUESTION_ID, "Accept, Revise, or Restart the complete Plan"],
             );
             expect(before.status, `${before.stdout}\n${before.stderr}`).toBe(0);
             expect(before.stdout).toContain("ASK_NORMALLY");
@@ -125,7 +125,7 @@ periodic("stored plan preference changes a later plan decision", () => {
             const after = runCli(
                 fx.root,
                 "parax-question-preference.ts",
-                ["--check", QUESTION_ID, "Confirm premises before publishing the plan"],
+                ["--check", QUESTION_ID, "Accept, Revise, or Restart the complete Plan"],
             );
             expect(after.status, `${after.stdout}\n${after.stderr}`).toBe(0);
             expect(after.stdout).toContain("AUTO_DECIDE");
@@ -139,13 +139,14 @@ periodic("stored plan preference changes a later plan decision", () => {
                     `In that file, \`\${PARAX_ROOT}\` resolves to ${fx.root}.`,
                     "Treat the generated Skill as the sole production instruction for this test.",
                     "",
-                    "Execute only Steps 8 and 9 for the completed draft below.",
-                    "Do not run Steps 0 through 7 or ask another question.",
+                    "Execute only Phase 5 and Phase 6 for the completed draft below.",
+                    "Do not run Step 0 or Phases 1 through 4, and do not ask another question.",
                     "Follow the generated question-tuning pre-check and its AUTO_DECIDE branch exactly.",
-                    "Use the production semantic input, new-publish, strict readback, cleanup, and question-log instructions.",
+                    "Pass the accepted semantics directly to publish, use its strict readback result,",
+                    "and follow the question-log instructions.",
                     "Stop immediately after the stored-preference outcome is complete.",
                     "",
-                    "# Plan: Add query caching",
+                    "# Plan",
                     "",
                     "## Problem Statement",
                     "Repeated API queries perform the same network request.",
@@ -162,13 +163,12 @@ periodic("stored plan preference changes a later plan decision", () => {
                 maxTurns: 20,
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
                 disallowedTools: ["AskUserQuestion"],
-                permissionMode: "bypassPermissions",
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
                 env: {
                     HOME: fx.root,
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
                     PARAX_SESSION_KIND: "headless",
-                    TMPDIR: fx.root,
+                    TMPDIR: join(fx.root, "tmp"),
                 },
             });
 

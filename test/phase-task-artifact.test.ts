@@ -11,6 +11,8 @@ import {
     readFileSync,
     readdirSync,
     rmSync,
+    statSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -18,7 +20,7 @@ import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-phase-tasks.ts");
-const PLAN_CLI = join(ROOT, "bin", "parax-plan-artifact.ts");
+const PLAN_CLI = join(ROOT, "bin", "parax-plan.ts");
 const roots: string[] = [];
 
 /**
@@ -205,6 +207,7 @@ describe("phase task artifact publication", () => {
         expect(files[0]).toMatch(/^tasks-plan-eng-review-\d{8}-\d{6}\.jsonl$/);
         const path = join(fx.directory, files[0]!);
         const bytes = readFileSync(path, "utf8");
+        expect(statSync(path).mode & 0o777).toBe(0o600);
         expect(bytes).not.toContain("\r");
         expect(bytes.endsWith("\n")).toBe(true);
         expect(bytes.endsWith("\n\n")).toBe(false);
@@ -243,6 +246,48 @@ describe("phase task artifact publication", () => {
         expect(JSON.parse(lines[0]!)).toMatchObject({kind: "phase-complete", task_count: 0});
     });
 
+    test("publishes each phase from one combined final Plan and deduplicates exact retries", () => {
+        const fx = fixture();
+        writeFileSync(fx.plan, [
+            "# Plan",
+            "",
+            "## Problem Statement",
+            "",
+            "Build it.",
+            "",
+            "## Implementation Tasks",
+            "",
+            "- [ ] **T1 (P1)** — product — Confirm the requirement",
+            "  - Surfaced by: plan-review — Requirement finding",
+            "  - Files: src/product.ts",
+            "  - Verify: bun test",
+            "- [ ] **T2 (P2)** — ui — Preserve the state",
+            "  - Surfaced by: design-review — Design finding",
+            "  - Files: src/ui.ts",
+            "  - Verify: bun test",
+            "- [ ] **T3 (P1)** — storage — Handle failed writes",
+            "  - Surfaced by: plan-eng-review — Engineering finding",
+            "  - Files: src/storage.ts",
+            "  - Verify: bun test",
+            "",
+        ].join("\n"));
+
+        for (const phase of ["plan-review", "design-review", "plan-eng-review"] as const) {
+            const first = run(fx, "publish", phase, fx.plan);
+            expect(first.status, first.stderr).toBe(0);
+            const repeated = run(fx, "publish", phase, fx.plan);
+            expect(repeated.status, repeated.stderr).toBe(0);
+            expect(repeated.stdout).toBe(first.stdout);
+        }
+        const files = taskFiles(fx);
+        expect(files).toHaveLength(3);
+        for (const file of files) {
+            const artifact = JSON.parse(run(fx, "read", join(fx.directory, file)).stdout);
+            expect(artifact.metadata.task_count).toBe(1);
+            expect(artifact.tasks[0].source_id).toBe("T1");
+        }
+    });
+
     test("rejects invalid Plan identity and phase lineage without publishing", () => {
         const fx = fixture();
         const outside = join(fx.root, "tester-main-plan-20260829-010203.md");
@@ -257,9 +302,16 @@ describe("phase task artifact publication", () => {
             files: ["src/storage.ts"],
             verify: "bun test",
         }]);
+        writeFileSync(
+            fx.plan,
+            readFileSync(fx.plan, "utf8").replace(
+                "plan-review — Storage can fail",
+                "unknown-review — Storage can fail",
+            ),
+        );
         const wrongPhase = run(fx, "publish", "plan-eng-review", fx.plan);
         expect(wrongPhase.status).toBe(1);
-        expect(wrongPhase.stderr).toContain("must be surfaced by plan-eng-review");
+        expect(wrongPhase.stderr).toContain("invalid planning review source");
 
         writeFileSync(fx.plan, "# Plan\n\n## Unknown\nBroken.\n");
         const malformed = run(fx, "publish", "plan-eng-review", fx.plan);
@@ -268,7 +320,7 @@ describe("phase task artifact publication", () => {
         expect(taskFiles(fx)).toEqual([]);
     });
 
-    test("allocates unique files for concurrent ParaX publishers", async () => {
+    test("deduplicates concurrent publishers with the same phase identity and content", async () => {
         const fx = fixture();
         const children = Array.from({length: 3}, () => Bun.spawn([
             process.execPath,
@@ -289,11 +341,8 @@ describe("phase task artifact publication", () => {
 
         expect(results).toEqual(Array.from({length: 3}, () => ({exitCode: 0, stderr: ""})));
         const files = taskFiles(fx);
-        expect(files).toHaveLength(3);
-        expect(new Set(files).size).toBe(3);
-        for (const file of files) {
-            expect(run(fx, "read", join(fx.directory, file)).status).toBe(0);
-        }
+        expect(files).toHaveLength(1);
+        expect(run(fx, "read", join(fx.directory, files[0]!)).status).toBe(0);
     });
 });
 
@@ -398,16 +447,47 @@ describe("phase task artifact strict reads", () => {
         expect(readFileSync(staged, "utf8")).toBe(before);
     });
 
-    test("ignores an interrupted atomic temp but rejects other malformed candidates", () => {
+    test("rejects invalid UTF-8, oversized files, and linked formal inputs", () => {
+        const invalid = fixture();
+        expect(run(invalid, "publish", "plan-eng-review", invalid.plan).status).toBe(0);
+        const invalidArtifact = join(invalid.directory, taskFiles(invalid)[0]!);
+        writeFileSync(invalidArtifact, Buffer.from([0xc3, 0x28]));
+        const invalidRead = run(invalid, "read", invalidArtifact);
+        expect(invalidRead.status).toBe(1);
+        expect(invalidRead.stderr).toContain("must be valid UTF-8");
+
+        writeFileSync(invalidArtifact, Buffer.alloc(16 * 1024 * 1024 + 1, 0x61));
+        const oversized = run(invalid, "read", invalidArtifact);
+        expect(oversized.status).toBe(1);
+        expect(oversized.stderr).toContain("exceeds 16777216 bytes");
+
+        const linked = fixture();
+        const source = join(linked.root, "linked-plan.md");
+        writeFileSync(source, readFileSync(linked.plan, "utf8"));
+        rmSync(linked.plan);
+        symlinkSync(source, linked.plan);
+        const linkedPublish = run(linked, "publish", "plan-eng-review", linked.plan);
+        expect(linkedPublish.status).toBe(1);
+        expect(linkedPublish.stderr).toContain("Plan must be a regular file");
+    });
+
+    test("cleans abandoned atomic temps, preserves active writers, and rejects other candidates", () => {
         const fx = fixture();
         const staged = stagePlan(fx);
-        const leftover = join(
+        const atomicId = "123e4567-e89b-42d3-a456-426614174000";
+        const abandoned = join(
             fx.directory,
-            "tasks-plan-review-20260829-010203.jsonl.123.123e4567-e89b-12d3-a456-426614174000.tmp",
+            `tasks-plan-review-20260829-010203.jsonl.99999999.${atomicId}.tmp`,
         );
-        writeFileSync(leftover, "partial");
+        const active = join(
+            fx.directory,
+            `tasks-plan-review-20260829-010204.jsonl.${process.pid}.${atomicId}.tmp`,
+        );
+        writeFileSync(abandoned, "partial");
+        writeFileSync(active, "active");
         expect(run(fx, "aggregate-staged", fx.plan, staged).status).toBe(0);
-        expect(existsSync(leftover)).toBe(true);
+        expect(existsSync(abandoned)).toBe(false);
+        expect(readFileSync(active, "utf8")).toBe("active");
 
         writeFileSync(join(fx.directory, "tasks-broken.jsonl"), "broken\n");
         const rejected = run(fx, "aggregate-staged", fx.plan, staged);

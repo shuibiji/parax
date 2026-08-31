@@ -72,13 +72,13 @@ describe("real-agent short-chain handoff contracts", () => {
         expect(reviewShip).toContain("expect(shipPrompt).not.toContain(reviewTimestamp)");
     });
 
-    test("handoffs use production locators and exact artifact reads", () => {
-        expect(planAutoplan).toContain("parax-plan-locate");
-        expect(planAutoplan).toContain("successfulArtifactHandoffRead(autoplanResult, planPath)");
-        expect(implementReview).toContain("successfulArtifactHandoffRead(reviewResult, planPath)");
+    test("handoffs use production Plan selection and strict snapshots", () => {
+        expect(planAutoplan).toContain("parax-plan");
+        expect(planAutoplan).toContain("successfulPlanSnapshot(autoplanResult, planPath)");
+        expect(implementReview).toContain("successfulPlanSnapshot(reviewResult, planPath)");
         expect(implementReview).toContain('productionBashOutput(reviewResult, "git diff")');
         expect(reviewShip).toContain("parax-review-log");
-        expect(reviewShip).toContain("successfulArtifactHandoffRead(shipResult, planPath)");
+        expect(reviewShip).toContain("successfulPlanSnapshot(shipResult, planPath)");
     });
 
     test("later transcripts contain dynamic plan diff and review evidence", () => {
@@ -152,11 +152,11 @@ describe("complete recommended pipeline contract", () => {
     });
 
     test("each stage reads the canonical plan CASE diff and production ledger", () => {
-        expect(fullPipeline).toContain("successfulArtifactHandoffRead(autoplanResult, planPath)");
-        expect(fullPipeline).toContain("successfulArtifactHandoffRead(planCaseResult, planPath)");
-        expect(fullPipeline).toContain("successfulArtifactHandoffRead(implementResult, planPath)");
-        expect(fullPipeline).toContain("successfulArtifactHandoffRead(reviewResult, planPath)");
-        expect(fullPipeline).toContain("successfulArtifactHandoffRead(shipResult, planPath)");
+        expect(fullPipeline).toContain("successfulPlanSnapshot(autoplanResult, planPath)");
+        expect(fullPipeline).toContain("successfulPlanSnapshot(planCaseResult, planPath)");
+        expect(fullPipeline).toContain("successfulPlanSnapshot(implementResult, planPath)");
+        expect(fullPipeline).toContain("successfulPlanSnapshot(reviewResult, planPath)");
+        expect(fullPipeline).toContain("successfulPlanSnapshot(shipResult, planPath)");
         expect(fullPipeline).not.toContain("casePath");
         expect(fullPipeline).toContain('productionBashOutput(reviewResult, "git diff")');
         expect(fullPipeline).toContain('productionBashOutput(shipResult, "parax-review-log.ts")');
@@ -280,9 +280,9 @@ describe("implement invalid living-plan artifact contract", () => {
         expect(invalidPlanVariants).not.toContain("STALE:");
     });
 
-    test("both cases use production discovery without prompt-supplied paths", () => {
+    test("both cases use production Plan selection without prompt-supplied paths", () => {
         expect(invalidPlanVariants).toContain("expect(prompt).not.toContain(planPath)");
-        expect(invalidPlanVariants).toContain('toContain("parax-plan-locate")');
+        expect(invalidPlanVariants).toContain('toContain("parax-plan")');
         expect(invalidPlanVariants).toContain('toContain("parax-case-validate")');
     });
 

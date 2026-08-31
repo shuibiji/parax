@@ -188,6 +188,44 @@ describe("Context Mode runtime detection", () => {
 });
 
 describe("Context Mode host integration", () => {
+    test("rejects open duplicate and noncanonical ownership markers", async () => {
+        const mutations = [
+            {
+                schemaVersion: 1,
+                package: "context-mode",
+                managedHosts: ["claude"],
+                unexpected: true,
+            },
+            {
+                schemaVersion: 1,
+                package: "context-mode",
+                managedHosts: ["claude", "claude"],
+            },
+            {
+                schemaVersion: 1,
+                package: "context-mode",
+                managedHosts: ["codex", "claude"],
+            },
+        ];
+        const accepted: number[] = [];
+        for (const [index, marker] of mutations.entries()) {
+            const fx = fixture();
+            writeFileSync(fx.plugin("claude"), "");
+            const path = contextModeOwnershipPath(fx.env);
+            mkdirSync(join(path, ".."), {recursive: true});
+            const before = `${JSON.stringify(marker, null, 2)}\n`;
+            writeFileSync(path, before);
+            try {
+                await enableContextModeHost("claude", fx.root, fx.env);
+                accepted.push(index);
+            } catch {
+                // 无效所有权标记被拒绝即符合预期
+            }
+            expect(readFileSync(path, "utf8")).toBe(before);
+        }
+        expect(accepted).toEqual([]);
+    });
+
     test("detects an existing installation without claiming or reinstalling it", async () => {
         const fx = fixture();
         writeFileSync(fx.plugin("claude"), "");

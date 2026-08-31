@@ -285,9 +285,18 @@ describe("installation-mode preserving upgrade", () => {
             try {
                 writeOldRuntime(fx, {method: "npm", mode});
                 writePackageCommands(fx, mode);
+                mkdirSync(fx.env.PARAX_STATE_ROOT, {recursive: true});
+                writeFileSync(join(fx.env.PARAX_STATE_ROOT, "last-update-check"), "stale cache\n");
+                writeFileSync(join(fx.env.PARAX_STATE_ROOT, "update-snoozed"), "stale snooze\n");
                 const result = run(fx, [process.execPath, UPGRADE]);
                 expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
                 expect(readFileSync(join(fx.runtime, "runtime-sentinel"), "utf8")).toBe("new\n");
+                expect(readFileSync(
+                    join(fx.env.PARAX_STATE_ROOT, "just-upgraded-from"),
+                    "utf8",
+                )).toBe(`${PACKAGE.version}\n`);
+                expect(existsSync(join(fx.env.PARAX_STATE_ROOT, "last-update-check"))).toBe(false);
+                expect(existsSync(join(fx.env.PARAX_STATE_ROOT, "update-snoozed"))).toBe(false);
                 const marker = JSON.parse(readFileSync(join(fx.runtime, ".parax-owned.json"), "utf8"));
                 expect(marker.installation).toEqual({method: "npm", mode});
                 const recorded = calls(fx);

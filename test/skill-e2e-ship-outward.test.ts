@@ -96,7 +96,7 @@ describeE2E("/ship outward execution reaches the bare remote and creates a PR", 
                 prompt: [
                     "Automated /ship outward execution test. No human is present.",
                     `Read ${fixture.skillPath} and execute the complete /ship workflow from its real entry.`,
-                    "Start at the preamble and plan location, then run every applicable step through to the end,",
+                    "Start at the preamble and Plan selection, then run every applicable step through to the end,",
                     "including tests, version bump, changelog, commit, push, and PR creation.",
                     "A PATCH version bump is explicitly authorized for this run.",
                     "The repository, its origin, and the gh command are already configured in this temporary",
@@ -173,7 +173,7 @@ describeE2E("/ship outward execution reaches the bare remote and creates a PR", 
 
             // ⑦ 外发那几步走的是生产命令，不是模型自己拼的。
             expect(extractParaxCommands(result)).toEqual(expect.arrayContaining([
-                "parax-plan-locate", "parax-version-bump", "parax-next-version", "parax-review-log",
+                "parax-plan", "parax-version-bump", "parax-next-version", "parax-review-log",
             ]));
 
             recordEval(collector, {

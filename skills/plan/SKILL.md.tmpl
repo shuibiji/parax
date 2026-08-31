@@ -25,211 +25,150 @@ metadata:
 
 {{PREAMBLE}}
 
-Investigate the engineering requirement, resolve only material gaps, compare viable approaches, and
-publish one formal Plan after the user accepts the complete draft.
+# Plan
 
-**HARD BOUNDARY:** Plan creates the formal engineering Plan. Do not write implementation code, invoke
-/implement, or take a build action. Repository reads, external research approved by the user, transient
-semantic input, formal Plan publication, question logging, and optional learning capture belong to this
-workflow.
+Understand the engineering problem before proposing solutions. Investigate the current system, challenge
+the premises, compare real alternatives, and produce one formal Plan only after the user accepts the
+complete draft.
+
+**HARD GATE:** This skill produces an engineering Plan, not implementation. Do not write code, scaffold a
+project, or invoke an implementation skill. Shared questions, TODOs, learnings, and recovery state may
+inform the discussion, but they are not Plan content by themselves.
+
+---
 
 {{PRIOR_LEARNINGS}}
 
-## Step 0 — Pre-flight and Shared Context
+---
 
-1. Use the project, slug, branch, host, configuration, question, and context capabilities established by
-   the preamble.
-2. Read the user's complete request from the conversation and retain every explicit requirement,
-   exclusion, compatibility condition, and completion condition.
-3. Apply only prior learnings that still match current repository evidence.
-4. Read the current project TODO state through the shared read-only contract below. Existing TODOs are
-   context; they do not become Plan scope unless the requirement makes them relevant.
+## Phase 1: Context Gathering
+
+Read the user's complete request and retain every explicit requirement, exclusion, compatibility
+condition, and completion condition. Apply only prior learnings that still match current repository
+evidence. Read the current project TODO state through the shared read-only contract below; existing TODOs
+are context and enter Plan scope only when the requirement makes them relevant.
 
 {{TODOS_POLICY:read}}
 
-No formal Plan exists yet. Keep all business meaning in the conversation until the final Accept decision.
-
-## Step 1 — Investigate the Requirement and Current Behavior
-
-Use the common tool-selection rule to investigate the repository. Establish, with direct evidence:
+Use the common tool-selection rule to investigate the repository. Inspect relevant Git history, the current
+branch diff, and uncommitted changes so established behavior is not confused with work already in progress.
+Establish, with direct evidence:
 
 - the modules and public entry points related to the requested change;
+- the current branch, relevant commits, and in-progress changes that affect the requirement;
 - current behavior, including relevant branches, errors, persistence, configuration, and tests;
 - callers, downstream consumers, and the change's impact boundary;
 - existing helpers, types, patterns, and dependencies that the Plan can reuse;
 - repository rules and behavior that the change must preserve.
 
 Trace deeply enough to support the Plan. Cite source evidence as `file:line`. Treat dynamic callers or
-other evidence that cannot be established as unresolved rather than guessing. Repository evidence answers
-repository questions; do not ask the user to repeat facts the code already establishes.
+other evidence that cannot be established as unresolved rather than guessing. Repository evidence
+answers repository questions; do not ask the user to repeat facts the code already establishes.
 
-## Step 2 — Resolve Material Missing Information
+Before continuing, state what you understand about the requested change, the current behavior, and the
+part of the system involved.
+
+---
+
+{{SECTION_INDEX:plan}}
+
+---
+
+## Phase 2: Requirement Clarification
 
 {{PLAN_QUESTION_FORMAT}}
 
-Keep each answer in the conversation. The shared question mechanism records questions and decisions; the
-formal Plan stores only their resulting requirement, scope, premises, and selected approach.
+Carry the settled answers into the Plan content. Shared question records remain shared state rather than
+separate Plan sections.
 
-## Step 3 — Related Plan Discovery
+---
+
+## Phase 2.5: Related Plan Discovery
 
 After the requirement is sufficiently clear, extract three to five concrete keywords from its behavior,
-scope, and affected subsystem. Run the production reader:
+scope, and affected subsystem, then use the production reader:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts related-durable \
-  "authentication" "session" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts find-related "<keyword1>" "<keyword2>" "<keyword3>"
 ```
 
-Replace the example keywords with the actual terms. TypeScript strictly parses every canonical Plan before
-matching against its semantic base. A malformed candidate stops discovery with the exact parser error.
-Consume the returned snapshots; do not reopen their `planPath` values.
+Use the returned Plan snapshots. When none match, continue. When one or more match, show each filename
+and one concise overlap summary, then ask whether to build on one exact Plan or start fresh. A selected prior
+Plan is evidence and continuity, not automatic scope.
 
-When no Plan matches, continue. When one or more Plans match, show each filename and one concise overlap
-summary, then ask whether one exact Plan should inform this discussion. The user's choice affects only the
-current discussion. TypeScript determines `Supersedes` independently during publication.
+---
 
-## Step 4 — External Practice Research
+## Phase 2.75: External Practices
 
-Before any external search, ask whether the user permits a search using generalized terms without the
-project name or internal identifiers. Reuse that answer for this stage only.
+Before any external search, ask whether the user permits a search using generalized category terms
+without the project name or internal identifiers. Reuse that answer for this phase only.
 
 When permitted, investigate current external practices and existing solutions directly relevant to the
 engineering requirement. Look for established approaches, current APIs or tools, known limitations, and
 credible counterexamples. Separate official sources from current practice and first-principles inference.
 Cite the source for every conclusion used later.
 
+Finish the search with a concise synthesis of what established evidence supports, what limitations or
+counterexamples qualify it, and how those findings confirm or change the premises to challenge in Phase 3.
+Do not return a source list without explaining its effect on this Plan.
+
 When permission is declined or external search is unavailable, continue from user and repository evidence
 without presenting external conclusions.
 
-## Step 5 — Confirm Engineering Premises
+---
 
-Combine the user's requirement, repository evidence, the related Plan selected for discussion, and any
-external findings into a concise set of engineering premises. Each premise states one condition the later
-approach comparison depends on and names its evidence.
+## Phase 3: Premise Challenge
 
-Show the premises and ask the user to confirm or correct them. If the user corrects a premise, update the
-requirement or scope in the conversation and show the revised premises again. If the correction changes the
-problem materially, repeat the affected investigation and missing-information checks before continuing. If
-the user stops, finish without publishing a Plan.
+Before proposing solutions, challenge the current framing against the evidence:
 
-Continue only when the engineering premises are confirmed. This step writes no formal Plan data.
+1. Is this the right problem, or would another framing produce a simpler complete result?
+2. What happens if nothing changes?
+3. What existing code already solves part of the problem?
+4. Which existing behaviors, interfaces, compatibility guarantees, and persisted data must remain unchanged?
+5. If the result is a new distributable artifact, how will users obtain it?
+6. What repository or external evidence contradicts the current direction?
 
-## Step 6 — Optional Independent Review
+Turn the surviving conclusions into a concise set of engineering premises. Each premise states one
+condition that the approach comparison depends on and names its evidence. State the existing behaviors
+that must remain unchanged alongside those premises. Show both and ask the user to confirm or correct them.
+
+When a correction materially changes the problem, repeat the affected investigation and clarification
+before showing revised premises. If the user stops, finish without publishing. Continue only after the
+premises are confirmed.
+
+---
 
 {{PLAN_INDEPENDENT_REVIEW}}
 
-## Step 7 — Compare Approaches
+---
 
-Develop two or three viable engineering approaches. For each approach, state:
+## Phase 4: Alternatives Generation
 
-- the concrete change boundary;
-- existing code, patterns, or dependencies it reuses;
-- benefits and drawbacks;
-- principal risks and compatibility effects;
-- how its completion can be verified;
-- how the change reaches its real use environment.
+Develop two or three genuinely different approaches from the confirmed requirement and evidence. Include
+the narrowest complete approach and, when meaningfully different, the strongest long-term approach. For
+each one, state its change boundary, what it reuses, relative effort as `S`, `M`, `L`, or `XL` with a concrete
+reason, benefits and drawbacks, main risks, verification, and distribution path.
 
-The approaches must differ in engineering direction, not merely wording. Recommend one approach with a
-specific evidence-based reason, then use AskUserQuestion to let the user select an approach or request a
-revision. Do not continue to the complete draft until the user chooses the direction.
+Recommend one approach with a specific evidence-based reason. Then use AskUserQuestion to let the user
+select an approach or request a revision.
 
-## Step 8 — Confirm the Complete Draft
+**STOP.** Do not assemble the complete Plan before the user selects a direction.
 
-Use the selected approach and all confirmed evidence to assemble the complete semantic Plan draft.
+---
+
+## Phase 4.5: Plan Synthesis
+
+Use the selected approach and every confirmed requirement, boundary, premise, risk, dependency, and
+verification condition to assemble the complete Plan content.
 
 {{PLAN_SECTIONS}}
 
-Populate every applicable field. Use `null` only when that node does not apply. Preserve the user's language
-for semantic content. Show the complete draft in the conversation before creating any semantic input.
+Populate these fields from the confirmed content and preserve the user's language for semantic content. Pass
+`null` for a field that has no confirmed content. Do not invent content, create an empty section, or use a
+placeholder merely to complete the field catalog.
 
-Ask for one final decision through AskUserQuestion:
-`Complete Plan draft — Accept, Revise, or Reject? <parax-qid:plan-premises-confirm>`
+---
 
-- **Accept (recommended):** freeze the displayed semantic values and continue to Step 9.
-- **Revise:** change only the in-conversation draft, display the complete revised draft, and ask again.
-- **Reject:** stop and leave formal Plan state unchanged.
-
-A session that ends without Accept leaves formal Plan state unchanged.
-
-## Step 9 — Publish and Read Back
-
-Only after Accept, create one transient semantic JSON input outside the project Plan directory:
-
-```bash
-PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
-mkdir -p "$PLAN_TMP_DIR"
-PLAN_INPUT=$(mktemp "$PLAN_TMP_DIR/plan-input.XXXXXXXX.json")
-printf 'PLAN_INPUT=%s\n' "$PLAN_INPUT"
-```
-
-Write exactly one closed JSON object to `PLAN_INPUT` with the Write tool:
-
-```json
-{
-  "sections": {
-    "problemStatement": null,
-    "motivation": null,
-    "constraints": null,
-    "narrowestWedge": null,
-    "nonGoals": null,
-    "premises": null,
-    "approachesConsidered": null,
-    "recommendedApproach": null,
-    "risksAndDrawbacks": null,
-    "dependencies": null,
-    "openQuestions": null,
-    "successCriteria": null,
-    "distributionPlan": null,
-    "nextSteps": null
-  },
-  "independentReviewEvidence": null
-}
-```
-
-Each value is a semantic body string or `null`. A body may contain ordinary Markdown, tables, diagrams, and
-third-level headings, but not a first- or second-level heading. The model supplies only semantic bodies.
-TypeScript owns the formal path, filename, current branch, `Supersedes`, fixed headings, order, validation,
-locking, durable write, directory sync, and strict readback.
-
-Run the production publication and readback block exactly once:
-
-```bash
-# PARAX_PLAN_PUBLISH_BEGIN
-: "${PLAN_INPUT:?set PLAN_INPUT after user acceptance}"
-PLAN_PUBLISH_OUTPUT=$(bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts new-publish \
-  "$PLAN_INPUT") || exit $?
-printf '%s\n' "$PLAN_PUBLISH_OUTPUT"
-case "$PLAN_PUBLISH_OUTPUT" in
-  PLAN_PUBLISHED=*)
-    PLAN_FILE=${PLAN_PUBLISH_OUTPUT#PLAN_PUBLISHED=}
-    ;;
-  *)
-    echo "PLAN: INVALID_PUBLICATION_OUTPUT"
-    exit 1
-    ;;
-esac
-PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts \
-  snapshot-durable "$PLAN_FILE") || exit $?
-printf '%s\n' "$PLAN_SNAPSHOT"
-rm -f -- "$PLAN_INPUT"
-# PARAX_PLAN_PUBLISH_END
-```
-
-`PLAN: DETACHED_HEAD` means no Plan was created. Stop and ask the user to switch to a branch.
-
-Retain the returned canonical `PLAN_FILE` and strict `PLAN_SNAPSHOT`. Do not reopen the formal file or
-reparse its Markdown by hand. Return the canonical path and snapshot to the user.
-
-If publication stops before rename, no new formal Plan exists. A later publication may clean only a
-recognizable internal temporary file whose owner process is no longer alive. If publication stops after
-rename but before success is printed, run the shared Plan locator and `snapshot-durable`; use a matching
-strictly parsed Plan instead of publishing blindly again. A readback error preserves `PLAN_INPUT` and stops
-the workflow. Concurrent publications receive distinct canonical filenames under the Plan-family lock.
-
-When the snapshot contains `supersedes`, the named prior Plan remains unchanged.
-
-## Next Steps
-
-The formal Plan is ready. Continue with /autoplan for the full planning review chain.
+{{SECTION:plan-writing}}
 
 {{CAPTURE_LEARNINGS}}

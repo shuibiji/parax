@@ -144,7 +144,7 @@ Body text here.
             "/parax-plan",
             "/parax-plan-review",
             "/parax-upgrade",
-            "${PARAX_ROOT}/bin/parax-plan-artifact.ts",
+            "${PARAX_ROOT}/bin/parax-plan.ts",
             "${PARAX_ROOT}/bin/parax-codex.ts",
         ].join("\n");
         expect(rewriteClaudeSkillInvocations(
@@ -154,7 +154,7 @@ Body text here.
             "/parax:plan",
             "/parax:plan-review",
             "/parax:upgrade",
-            "${PARAX_ROOT}/bin/parax-plan-artifact.ts",
+            "${PARAX_ROOT}/bin/parax-plan.ts",
             "${PARAX_ROOT}/bin/parax-codex.ts",
         ].join("\n"));
     });
@@ -164,7 +164,7 @@ Body text here.
             "/parax-plan",
             "/parax-plan-review",
             "/parax-upgrade",
-            "${PARAX_ROOT}/bin/parax-plan-artifact.ts",
+            "${PARAX_ROOT}/bin/parax-plan.ts",
         ].join("\n");
         expect(rewriteCodexSkillInvocations(
             content,
@@ -173,7 +173,7 @@ Body text here.
             "$parax-plan",
             "$parax-plan-review",
             "$parax-upgrade",
-            "${PARAX_ROOT}/bin/parax-plan-artifact.ts",
+            "${PARAX_ROOT}/bin/parax-plan.ts",
         ].join("\n"));
     });
 

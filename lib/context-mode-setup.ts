@@ -100,16 +100,30 @@ function readContextModeOwnership(
     if (!existsSync(path)) {
         return new Set();
     }
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<ContextModeOwnership>;
+    const value = JSON.parse(readFileSync(path, "utf8")) as unknown;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new Error(`invalid Context Mode ownership marker ${path}`);
+    }
+    const parsed = value as Record<string, unknown>;
+    const keys = Object.keys(parsed).sort();
+    const expected = ["schemaVersion", "package", "managedHosts"].sort();
+    const managedHosts = parsed.managedHosts;
     if (
-        parsed.schemaVersion !== 1
+        keys.length !== expected.length
+        || !expected.every((key, index) => keys[index] === key)
+        || parsed.schemaVersion !== 1
         || parsed.package !== "context-mode"
-        || !Array.isArray(parsed.managedHosts)
-        || !parsed.managedHosts.every((host) => host === "claude" || host === "codex")
+        || !Array.isArray(managedHosts)
+        || !managedHosts.every((host) => host === "claude" || host === "codex")
+        || new Set(managedHosts).size !== managedHosts.length
+        || managedHosts.some((host, index) => (
+            index > 0
+            && (managedHosts[index - 1] as string).localeCompare(host as string) >= 0
+        ))
     ) {
         throw new Error(`invalid Context Mode ownership marker ${path}`);
     }
-    return new Set(parsed.managedHosts);
+    return new Set(managedHosts as ContextModeHost[]);
 }
 
 /**

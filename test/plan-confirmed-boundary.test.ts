@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证已确认的 Plan 工作流、动态构建和正式语义合同
+ * @fileoverview 验证已确认的 Plan 工作流、动态分段和正式语义合同
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -21,7 +21,16 @@ import {genPlanSections} from "../scripts/resolvers/gen-plan-sections.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PLAN_TEMPLATE_PATH = join(ROOT, "skills", "plan", "SKILL.md.tmpl");
+const PLAN_WRITING_PATH = join(
+    ROOT,
+    "skills",
+    "plan",
+    "sections",
+    "plan-writing.md.tmpl",
+);
+const PLAN_MANIFEST_PATH = join(ROOT, "skills", "plan", "sections", "manifest.json");
 const PLAN_TEMPLATE = readFileSync(PLAN_TEMPLATE_PATH, "utf8");
+const PLAN_WRITING = readFileSync(PLAN_WRITING_PATH, "utf8");
 
 const FIELDS = [
     "problemStatement",
@@ -89,8 +98,8 @@ function expectOrder(text: string, markers: readonly string[]): void {
 }
 
 /**
- * 构建完整的计划语义字段
- * @returns 每个字段都有正文的计划语义
+ * 构建完整的 Plan 语义字段
+ * @returns 每个字段都有正文的 Plan 语义
  */
 function sectionBodies(): Record<(typeof FIELDS)[number], string> {
     return Object.fromEntries(FIELDS.map((field) => [field, `Body for ${field}.`])) as Record<
@@ -100,62 +109,91 @@ function sectionBodies(): Record<(typeof FIELDS)[number], string> {
 }
 
 describe("confirmed Plan workflow", () => {
-    test("keeps the complete workflow in the Plan business template", () => {
+    test("keeps the gstack-aligned investigation phases in the main template", () => {
         expectOrder(PLAN_TEMPLATE, [
-            "## Step 0 — Pre-flight",
-            "## Step 1 — Investigate the Requirement and Current Behavior",
-            "## Step 2 — Resolve Material Missing Information",
-            "## Step 3 — Related Plan Discovery",
-            "## Step 4 — External Practice Research",
-            "## Step 5 — Confirm Engineering Premises",
-            "## Step 6 — Optional Independent Review",
-            "## Step 7 — Compare Approaches",
-            "## Step 8 — Confirm the Complete Draft",
-            "## Step 9 — Publish and Read Back",
+            "## Phase 1: Context Gathering",
+            "## Phase 2: Requirement Clarification",
+            "## Phase 2.5: Related Plan Discovery",
+            "## Phase 2.75: External Practices",
+            "## Phase 3: Premise Challenge",
+            "## Phase 4: Alternatives Generation",
+            "## Phase 4.5: Plan Synthesis",
+            "{{SECTION:plan-writing}}",
         ]);
+        expect(PLAN_TEMPLATE).toContain("{{SECTION_INDEX:plan}}");
+        expect(PLAN_TEMPLATE).toContain("{{PLAN_SECTIONS}}");
         expect(PLAN_TEMPLATE.match(/\{\{TODOS_POLICY:read}}/g)).toHaveLength(1);
+        expect(PLAN_TEMPLATE).not.toContain("parax-plan.ts publish");
     });
 
-    test("asks only for four material engineering gaps", () => {
+    test("keeps alternatives, formal publication, and handoff in the writing section", () => {
+        expectOrder(PLAN_WRITING, [
+            "## Phase 5: Formal Plan",
+            "## Phase 6: Handoff",
+        ]);
+        expect(PLAN_WRITING).not.toContain("## Phase 4: Alternatives Generation");
+        expect(PLAN_WRITING).not.toContain("## Phase 4.5: Plan Synthesis");
+        expect(PLAN_WRITING).not.toContain("{{PLAN_SECTIONS}}");
+        expect(PLAN_WRITING).toContain("parax-plan.ts publish");
+        expectOrder(PLAN_TEMPLATE, ["{{SECTION:plan-writing}}", "{{CAPTURE_LEARNINGS}}"]);
+
+        const manifest = JSON.parse(readFileSync(PLAN_MANIFEST_PATH, "utf8")) as {
+            skill: string;
+            sections: Array<{id: string; file: string; title: string; trigger: string}>;
+        };
+        expect(manifest.skill).toBe("plan");
+        expect(manifest.sections).toEqual([{
+            id: "plan-writing",
+            file: "plan-writing.md",
+            title: "Confirm and publish the formal Plan, then hand off",
+            trigger: "confirming and publishing the formal Plan through handoff (Phases 5-6, after Plan synthesis is complete)",
+        }]);
+    });
+
+    test("resolves only material engineering gaps", () => {
         const output = genPlanQuestionFormat();
-        expect(output).toContain("What behavior must change");
-        expect(output).toContain("What behavior must remain unchanged");
-        expect(output).toContain("What scope is included");
-        expect(output).toContain("How completion will be verified");
-        expect(output).toContain("Do not ask when the request or repository evidence already answers it");
+        expect(output).toContain("The behavior that must change");
+        expect(output).toContain("The behavior that must remain unchanged");
+        expect(output).toContain("The included boundary and explicit non-goals");
+        expect(output).toContain("The evidence that will prove completion");
+        expect(output).toContain("If the evidence is sufficient to compare");
     });
 
-    test("registers one Codex-first independent review with one-result semantics", () => {
+    test("registers one optional Codex-first independent review", () => {
         expect(Object.hasOwn(RESOLVERS, "PLAN_INDEPENDENT_REVIEW")).toBe(true);
 
         const resolver = RESOLVERS["PLAN_INDEPENDENT_REVIEW"]!;
         const claude = resolver(context("claude"));
         const codex = resolver(context("codex"));
         for (const output of [claude, codex]) {
-            expect(output).toContain("at most one usable independent-review result");
-            expect(output).toContain("after the premises are confirmed");
-            expect(output).toContain("before approaches are compared");
+            expect(output).toContain("Ask whether the user wants one independent review");
+            expect(output).toContain("Keep at most one usable review result");
+            expect(output).toContain("never treat the reviewer's opinion as the user's decision");
         }
-        expect(claude.indexOf("parax-codex.ts run review high"))
-            .toBeLessThan(claude.indexOf("Claude subagent"));
-        expect(claude).toContain("Only when Codex returns no usable result");
-        expect(codex).toContain("Call `spawn_agent`");
+        expect(claude.indexOf("fresh Codex review"))
+            .toBeLessThan(claude.indexOf("fresh Claude subagent"));
+        expect(claude).toContain("If it returns no usable result");
+        expect(codex).toContain("use one fresh Codex reviewer");
     });
 
-    test("renders the same workflow and semantic contract for Claude and Codex", () => {
-        const claude = renderTemplate(PLAN_TEMPLATE, "plan", getHostConfig("claude"));
+    test("renders the same ordered workflow and semantic fields for both hosts", () => {
+        const claudeMain = renderTemplate(PLAN_TEMPLATE, "plan", getHostConfig("claude"));
+        const claudeWriting = renderTemplate(PLAN_WRITING, "plan", getHostConfig("claude"));
         const codex = renderTemplate(PLAN_TEMPLATE, "plan", getHostConfig("codex"));
+        const claude = `${claudeMain}\n${claudeWriting}`;
+        const workflowHeadings = [
+            "## Phase 1: Context Gathering",
+            "## Phase 2: Requirement Clarification",
+            "## Phase 2.5: Related Plan Discovery",
+            "## Phase 2.75: External Practices",
+            "## Phase 3: Premise Challenge",
+            "## Phase 4: Alternatives Generation",
+            "## Phase 4.5: Plan Synthesis",
+            "## Phase 5: Formal Plan",
+            "## Phase 6: Handoff",
+        ];
         for (const output of [claude, codex]) {
-            expectOrder(output, [
-                "## Step 1 — Investigate the Requirement and Current Behavior",
-                "## Step 3 — Related Plan Discovery",
-                "## Step 4 — External Practice Research",
-                "## Step 5 — Confirm Engineering Premises",
-                "## Step 6 — Optional Independent Review",
-                "## Step 7 — Compare Approaches",
-                "## Step 8 — Confirm the Complete Draft",
-                "## Step 9 — Publish and Read Back",
-            ]);
+            expectOrder(output, workflowHeadings);
             for (const field of FIELDS) {
                 expect(output).toContain(`\`${field}\``);
             }
@@ -168,8 +206,8 @@ describe("confirmed Plan semantic contract", () => {
         expect(PLAN_BASE_SECTION_FIELDS.map(([field]) => field)).toEqual([...FIELDS]);
         const output = genPlanSections();
         expectOrder(output, FIELDS.map((field) => `\`${field}\``));
-        expect(output).toContain("closed semantic JSON object containing only `sections`");
         expect(output).toContain("`independentReviewEvidence`");
+        expect(output).not.toContain("### Publication");
     });
 
     test("renders and strictly reads every fixed node in canonical order", () => {

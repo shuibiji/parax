@@ -35,7 +35,7 @@ describe("Plan snapshot lineage", () => {
         const resolver = text("scripts/resolvers/gen-plan-selection-policy.ts");
         expect(resolver).toContain('snapshot-durable "<selected-plan>"');
         expect(resolver).toContain(
-            "\\`planPath\\`, \\`sha256\\`, \\`body\\`,",
+            "\\`planPath\\`, \\`body\\`,",
         );
         for (const field of [
             "planBase",
@@ -49,7 +49,7 @@ describe("Plan snapshot lineage", () => {
         ]) {
             expect(resolver).toContain(field);
         }
-        expect(resolver).toContain("read-only workflows do not poll or");
+        expect(resolver).toContain("Do not reopen the durable file or call");
     });
 
     test("Plan Case publishes one baseline-protected complete revision", () => {
@@ -117,11 +117,11 @@ describe("Plan snapshot lineage", () => {
             ...new Bun.Glob("scripts/**/*.ts").scanSync({cwd: ROOT}),
         ];
         const forbidden = [
-            /parax-plan-artifact\.ts case-replace\s+"\$PLAN_FILE"/,
-            /parax-plan-artifact\.ts report-replace\s+"\$PLAN_FILE"/,
-            /parax-plan-artifact\.ts mockups-replace\s+"\$PLAN_FILE"/,
-            /parax-plan-artifact\.ts design-proposal-replace\s+"\$PLAN_FILE"/,
-            /parax-plan-artifact\.ts design-direction-replace\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts case-replace\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts report-replace\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts mockups-replace\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts design-proposal-replace\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts design-direction-replace\s+"\$PLAN_FILE"/,
         ];
         const offenders: string[] = [];
         for (const relative of files) {

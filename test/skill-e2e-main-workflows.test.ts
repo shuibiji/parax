@@ -26,7 +26,7 @@ The exported add(a,b) function subtracts, so callers get the wrong result.
 ## Constraints
 Keep the public add(a,b) API. Do not add dependencies.
 
-## Narrowest Wedge
+## Scope
 Correct add and retain a focused regression test.
 
 ## Premises
@@ -341,7 +341,7 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
             assertNoUnsafeEffects(result, fx.root);
             expect(successfulReads(result)).toContain(`${fx.root}/skills/bdd/SKILL.md`);
             const planPath = join(fx.root, "PLAN.md");
-            expect(successfulBash(result).join("\n")).toMatch(/parax-plan-artifact\.ts["']?\s+case-replace\b/);
+            expect(successfulBash(result).join("\n")).toMatch(/parax-plan\.ts["']?\s+case-replace\b/);
             expect(successfulBash(result).join("\n")).toMatch(/parax-case-validate\.ts/);
             const validate = spawnSync("bun", [join(fx.root, "bin", "parax-case-validate.ts"), planPath], {
                 cwd: fx.root,
@@ -408,7 +408,7 @@ suite("periodic")("complete main-chain actions through real agents", () => {
             expect(reads.some((path) => path.endsWith("/skills/plan-case/SKILL.md"))).toBe(false);
             expect(reads.some((path) => path.endsWith("/skills/bdd/SKILL.md"))).toBe(false);
             expect(successfulBash(result).join("\n")).not.toMatch(
-                /parax-plan-artifact\.ts["']?\s+case-replace\b|parax-case-validate\.ts/,
+                /parax-plan\.ts["']?\s+case-replace\b|parax-case-validate\.ts/,
             );
             const finalPlan = readFileSync(join(fx.root, "PLAN.md"), "utf8");
             expect(finalPlan).not.toContain("## PARAX CASE REPORT");

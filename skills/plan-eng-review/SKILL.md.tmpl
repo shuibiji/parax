@@ -55,7 +55,7 @@ each of its findings takes effect only when the user accepts it.
    Plan path, then run:
 
    ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256"
+   bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256"
    ```
 
    Retain the returned `PLAN_TEMP` and `PLAN_BASE` paths. A non-zero exit means the durable
@@ -73,7 +73,7 @@ each of its findings takes effect only when the user accepts it.
      do not modify `PLAN_FILE`.
 
 4. **Freeze the design evidence reviewed by this run.** Run
-   `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts design-read "$PLAN_TEMP"`. Retain the
+   `bun ${PARAX_ROOT}/bin/parax-plan.ts design-read "$PLAN_TEMP"`. Retain the
    returned `designReviewRunId` and every `approvedMockups[].runId` through the ledger write. This
    snapshot proves which design review run the engineering review covered. A plan with no design run
    returns `null` and an empty array; record those as `none` and `[]`, without inventing design evidence.

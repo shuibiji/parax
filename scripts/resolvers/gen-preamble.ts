@@ -46,7 +46,7 @@ function tier1(
 ): string {
     return [
         genPreambleBash(runtimeRootVar, binDir, hostName),
-        genPlanMode(),
+        genPlanMode(tier),
         genSlugSetup(),
         genModelOverlay(model),
         genVoiceDirective(tier),

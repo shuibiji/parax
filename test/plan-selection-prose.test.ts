@@ -1,46 +1,54 @@
 /**
- * @fileoverview 验证共享计划选择散文的候选、无计划和非法模式合同
+ * @fileoverview 验证共享 Plan 选择散文的路径优先级和无计划合同
  */
 import {describe, expect, test} from "bun:test";
+
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 
-describe("shared project-plan selection prose", () => {
-    test("requires an explicit choice instead of selecting the newest candidate", () => {
+describe("shared project Plan selection prose", () => {
+    test("defaults to the current branch newest filename and reports the choice", () => {
         const prose = genPlanSelectionPolicy("required");
-        expect(prose).toContain("CANDIDATE: <path>");
-        expect(prose).toContain("never select the first or newest candidate");
-        expect(prose).toContain("headless");
-        expect(prose).toContain("Prerequisite Skill Offer");
-        expect(prose).not.toContain("AMBIGUOUS:");
+        expect(prose).toContain("newest canonical filename");
+        expect(prose).toContain("PLAN_SELECTED=%s");
+        expect(prose).toContain("tell the user the exact filename");
+        expect(prose).toContain("planBase.sections.problemStatement");
     });
 
-    test("reads the exact selected Plan through one strict parser call", () => {
+    test("lists every Plan when the default cannot be used", () => {
+        const prose = genPlanSelectionPolicy("required");
+        expect(prose).toContain("PARAX_PLAN_CANDIDATE_LIST_BEGIN");
+        expect(prose).toContain("PLAN_CANDIDATE=%s");
+        expect(prose).toContain("Show every returned exact path");
+        expect(prose).toContain("Never choose a candidate by position");
+        expect(prose).toContain("headless");
+        expect(prose).toContain("Prerequisite Skill Offer");
+    });
+
+    test("reads the exact selected Plan through the strict parser", () => {
         const prose = genPlanSelectionPolicy("required");
         const normalized = prose.replace(/\s+/g, " ");
-        const parsedRead = "parax-plan-artifact.ts snapshot-durable \"<selected-plan>\"";
-        expect(prose).toContain(parsedRead);
+        expect(normalized).toContain(
+            "PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \\ snapshot-durable \"$PLAN_FILE\")",
+        );
         expect(normalized).toContain("Retain that complete object as `PLAN_SNAPSHOT`");
         expect(normalized).toContain("set `PLAN_FILE` from its exact `planPath`");
         expect(normalized).toContain("`planBase`, `failureModes`, `implementationTasks`");
         expect(normalized).toContain("use only its `body` and typed fields for this run");
-        expect(normalized).toContain("read-only workflows do not poll or recheck it");
-        expect(normalized).toContain(
-            "Do not reopen the durable file or call a second node parser",
-        );
+        expect(normalized).toContain("Pass the same exact `PLAN_FILE`");
         expect(prose).toContain("STOP and report the parser error");
     });
 
-    test("defers implement's no-plan decision to its explicit mode fork", () => {
+    test("defers implement's no-Plan decision to its explicit mode fork", () => {
         const prose = genPlanSelectionPolicy("choose");
         expect(prose).toContain("`NO_PLAN` → continue to the consumer's explicit no-plan mode fork");
     });
 
-    test("keeps optional consumers on their standalone path when no plan exists", () => {
+    test("keeps optional consumers on their standalone path when no Plan exists", () => {
         const prose = genPlanSelectionPolicy("standalone");
         expect(prose).toContain("`NO_PLAN` → continue in standalone mode");
     });
 
-    test("lets standalone Codex runs skip the plan report", () => {
+    test("lets standalone Codex runs skip the Plan report", () => {
         const prose = genPlanSelectionPolicy("skip");
         expect(prose).toContain("`NO_PLAN` → skip this plan-file report");
     });

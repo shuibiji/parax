@@ -92,7 +92,11 @@ describe("npm 1.0.0 release readiness", () => {
             version: string;
         };
         expect(pkg.version).toBe(RELEASE_VERSION);
-        expect(readFileSync(join(ROOT, "VERSION"), "utf8").trim()).toBe(RELEASE_VERSION);
+        expect(readFileSync(join(ROOT, "VERSION"), "utf8")).toBe(`${RELEASE_VERSION}\n`);
+        const lock = Bun.JSONC.parse(readFileSync(join(ROOT, "bun.lock"), "utf8")) as {
+            workspaces?: {""?: {name?: unknown}};
+        };
+        expect(lock.workspaces?.[""]?.name).toBe("parax-skills");
         const changelog = readFileSync(join(ROOT, "CHANGELOG.md"), "utf8");
         expect(changelog).toContain(`## [${RELEASE_VERSION}] - Unreleased`);
         expect(changelog).not.toMatch(new RegExp(`## \\[${RELEASE_VERSION.replaceAll(".", "\\.")}\\] - \\d{4}-\\d{2}-\\d{2}`));

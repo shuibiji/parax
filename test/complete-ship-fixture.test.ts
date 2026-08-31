@@ -135,13 +135,17 @@ describe("complete Ship split-root fixture", () => {
         expect(pipeline.planPath).not.toBeNull();
         expect(pipeline.planPath!.startsWith(join(pipeline.stateRoot, "projects"))).toBe(true);
         expect(pipeline.planPath!.startsWith(pipeline.repoRoot)).toBe(false);
-        const pipelineLocate = runCompleteShipCommand(
+        const pipelineSnapshot = runCompleteShipCommand(
             pipeline,
             process.execPath,
-            [join(pipeline.runtimeRoot, "bin", "parax-plan-locate.ts")],
+            [
+                join(pipeline.runtimeRoot, "bin", "parax-plan.ts"),
+                "snapshot-durable",
+                pipeline.planPath!,
+            ],
         );
-        expect(pipelineLocate.status).toBe(0);
-        expect(pipelineLocate.stdout).toContain(`PLAN: ${pipeline.planPath}`);
+        expect(pipelineSnapshot.status, pipelineSnapshot.stderr).toBe(0);
+        expect(JSON.parse(pipelineSnapshot.stdout).planPath).toBe(pipeline.planPath);
         const ledger = runCompleteShipCommand(
             pipeline,
             process.execPath,
@@ -153,13 +157,6 @@ describe("complete Ship split-root fixture", () => {
 
         const standalone = fixture("standalone");
         expect(standalone.planPath).toBeNull();
-        const standaloneLocate = runCompleteShipCommand(
-            standalone,
-            process.execPath,
-            [join(standalone.runtimeRoot, "bin", "parax-plan-locate.ts")],
-        );
-        expect(standaloneLocate.status).toBe(0);
-        expect(standaloneLocate.stdout).toBe("NO_PLAN\n");
     });
 
     test("uses only the local bare remote without pre-pushing the feature branch", () => {

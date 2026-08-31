@@ -109,7 +109,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
                     "Do not create a task list.",
                     "",
                     `Read ${fx.skillPath} and EXECUTE its workflow.`,
-                    "A project plan exists. Locate it with the skill's own command; no plan path is supplied.",
+                    "A project Plan exists. Select it with the skill's own commands; no Plan path is supplied.",
                     "",
                     "Skip the preamble's environment-setup block.",
                     "AskUserQuestion is unavailable; take option A at the final gate for this scripted run.",
@@ -158,7 +158,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
             expect(result.exitReason).not.toBe("error_max_turns");
             expect(chainExitCanProceed(result.exitReason, markers.seen(4)),
                 `exit lacked Phase 4 evidence: ${result.exitReason}`).toBe(true);
-            expect(extractParaxCommands(result)).toContain("parax-plan-locate");
+            expect(extractParaxCommands(result)).toContain("parax-plan");
 
             /**
              * 读取阶段标记时间
@@ -212,7 +212,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
                 .map((call) => String(call.input["command"] ?? ""))
                 .join("\n");
             expect(commands).not.toMatch(
-                /parax-plan-artifact\.ts["']?\s+case-replace\b|parax-case-validate\.ts|parax-codex\.ts["']?\s+imagegen\b|parax-design\.ts/,
+                /parax-plan\.ts["']?\s+case-replace\b|parax-case-validate\.ts|parax-codex\.ts["']?\s+imagegen\b|parax-design\.ts/,
             );
         } finally {
             fx.cleanup();

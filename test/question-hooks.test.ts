@@ -138,7 +138,7 @@ function preferenceInput(overrides: Record<string, unknown> = {}): string {
         tool_use_id: "registry-tool",
         cwd: repo,
         tool_input: {
-            questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise", "Reject"])],
+            questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise", "Restart"])],
         },
         ...overrides,
     });
@@ -200,7 +200,7 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("question_tuning off keeps the preference hook deferred and log hook silent", () => {
-        const input = {tool_name: "AskUserQuestion", tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]}};
+        const input = {tool_name: "AskUserQuestion", tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])]}};
         expect(hookOutput(PREFERENCE_HOOK, input)).toEqual({
             hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
         });
@@ -210,20 +210,20 @@ describe("Claude AskUserQuestion hooks", () => {
 
     test("auto-decides a registered two-way recommendation and logs an auto-decided record", () => {
         writeConfig("true");
-        writePreference("plan-premises-confirm", "never-ask");
+        writePreference("plan-publication-approve", "never-ask");
         const input = {
             session_id: "session-1",
             tool_name: "mcp__parax__AskUserQuestion",
             tool_use_id: "tool-1",
             cwd: repo,
-            tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]},
+            tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])]},
         };
         const hook = hookOutput(PREFERENCE_HOOK, input) as {
             hookSpecificOutput?: {hookEventName?: string; permissionDecision?: string; permissionDecisionReason?: string};
         };
         expect(hook.hookSpecificOutput?.hookEventName).toBe("PreToolUse");
         expect(hook.hookSpecificOutput?.permissionDecision).toBe("deny");
-        expect(hook.hookSpecificOutput?.permissionDecisionReason).toContain("plan-premises-confirm");
+        expect(hook.hookSpecificOutput?.permissionDecisionReason).toContain("plan-publication-approve");
         expect(hook.hookSpecificOutput?.permissionDecisionReason).toContain("your never-ask preference");
         expect(readFileSync(logFile(), "utf8")).toContain('"source":"auto-decided"');
         expect(readFileSync(logFile(), "utf8")).toContain('"tool_use_id":"tool-1-q1"');
@@ -235,7 +235,7 @@ describe("Claude AskUserQuestion hooks", () => {
 
     test("malformed stored preferences stop auto-decision through the strict CLI", () => {
         writeConfig("true");
-        writePreference("plan-premises-confirm", "never-ask");
+        writePreference("plan-publication-approve", "never-ask");
         const file = join(state, "projects", slug, "question-preferences.json");
         writeFileSync(file, "{not-json\n");
 
@@ -243,7 +243,7 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_name: "AskUserQuestion",
             cwd: repo,
             tool_input: {
-                questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])],
+                questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])],
             },
         });
         expect(result).toEqual({
@@ -256,8 +256,8 @@ describe("Claude AskUserQuestion hooks", () => {
 
     test("always-ask preference is deferred instead of denied", () => {
         writeConfig("true");
-        writePreference("plan-premises-confirm", "always-ask");
-        const input = {tool_name: "AskUserQuestion", cwd: repo, tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]}};
+        writePreference("plan-publication-approve", "always-ask");
+        const input = {tool_name: "AskUserQuestion", cwd: repo, tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])]}};
         expect(hookOutput(PREFERENCE_HOOK, input)).toEqual({
             hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
         });
@@ -267,9 +267,9 @@ describe("Claude AskUserQuestion hooks", () => {
         writeConfig("true");
         for (const q of [
             question("not-registered-one-way", ["Delete (recommended)", "Keep"]),
-            question("plan-premises-confirm-split-1", ["Accept (recommended)", "Revise"]),
-            question("plan-premises-confirm", ["Accept (recommended)", "Keep (recommended)"]),
-            question("plan-premises-confirm", ["Accept", "Revise"], "Recommendation: Neither option"),
+            question("plan-publication-approve-split-1", ["Accept (recommended)", "Revise"]),
+            question("plan-publication-approve", ["Accept (recommended)", "Keep (recommended)"]),
+            question("plan-publication-approve", ["Accept", "Revise"], "Recommendation: Neither option"),
         ]) {
             writePreference(q.question.match(/parax-qid:([a-z0-9-]{1,64})/i)?.[1]?.toLowerCase() ?? "", "never-ask");
             expect(hookOutput(PREFERENCE_HOOK, {tool_name: "AskUserQuestion", cwd: repo, tool_input: {questions: [q]}})).toEqual({
@@ -287,7 +287,7 @@ describe("Claude AskUserQuestion hooks", () => {
             cwd: repo,
             tool_input: {
                 questions: [
-                    question("plan-premises-confirm", ["Accept (recommended)", "Revise"]),
+                    question("plan-publication-approve", ["Accept (recommended)", "Revise"]),
                     {question: "Unregistered question", options: [{label: "Yes"}, {label: "No"}]},
                 ],
             },
@@ -296,7 +296,7 @@ describe("Claude AskUserQuestion hooks", () => {
         expect(runHook(LOG_HOOK, input).status).toBe(0);
         const lines = readFileSync(logFile(), "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
         expect(lines).toHaveLength(2);
-        expect(lines[0]).toMatchObject({question_id: "plan-premises-confirm", user_choice: "accept", recommended: "accept", source: "hook", tool_use_id: "log-tool-q1"});
+        expect(lines[0]).toMatchObject({question_id: "plan-publication-approve", user_choice: "accept", recommended: "accept", source: "hook", tool_use_id: "log-tool-q1"});
         expect(lines[0]?.question_summary).toBe("Choose an option");
         expect(lines[1]?.question_id).toMatch(/^hook-[0-9a-f]{10}$/);
         expect(lines[1]?.user_choice).toBe("__unknown__");
@@ -304,9 +304,8 @@ describe("Claude AskUserQuestion hooks", () => {
 
     test("scrapes option keys from the registry whichever quote style it uses", () => {
         /*
-         * 钩子不 import 花名册，是读源码正则扒的。仓库里现在全是单引号，
-         * 只认单引号的正则会在有人改成双引号时扒出空清单，映射静默失效而测试照绿
-         * 这里造一份双引号花名册跑真钩子，验代答记录仍按键落盘
+         * 钩子不 import 花名册，而是从源码解析选项键。仓库当前使用双引号，测试改成
+         * 单引号后运行真实钩子，确保引号风格不会让选项键映射静默失效
          */
         const tree = mkdtempSync(join(tmpdir(), "parax-question-quote-"));
         try {
@@ -314,16 +313,20 @@ describe("Claude AskUserQuestion hooks", () => {
                 cpSync(join(ROOT, dir), join(tree, dir), {recursive: true});
             }
             const registry = readFileSync(join(ROOT, "scripts", "question-registry.ts"), "utf8")
-                .replace("options: ['accept', 'revise', 'reject'],", 'options: ["accept", "revise", "reject"],');
+                .replace(
+                    'options: ["accept", "revise", "restart"],',
+                    "options: ['accept', 'revise', 'restart'],",
+                );
+            expect(registry).toContain("options: ['accept', 'revise', 'restart'],");
             writeFileSync(join(tree, "scripts", "question-registry.ts"), registry);
             writeConfig("true");
-            writePreference("plan-premises-confirm", "never-ask");
+            writePreference("plan-publication-approve", "never-ask");
             const result = spawnSync(join(tree, "hosts", "claude", "hooks", "question-preference-hook"), [], {
                 input: JSON.stringify({
                     tool_name: "AskUserQuestion",
                     tool_use_id: "quote-tool",
                     cwd: repo,
-                    tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise", "Reject"])]},
+                    tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise", "Restart"])]},
                 }),
                 encoding: "utf8",
                 timeout: 5000,
@@ -354,7 +357,7 @@ describe("Claude AskUserQuestion hooks", () => {
             const result = spawnSync(join(tree, "hosts", "claude", "hooks", "question-preference-hook"), [], {
                 input: JSON.stringify({
                     tool_name: "AskUserQuestion",
-                    tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]},
+                    tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])]},
                 }),
                 encoding: "utf8",
                 timeout: 5000,
@@ -393,14 +396,14 @@ describe("Claude AskUserQuestion hooks", () => {
 
     test("question-log accepts the real Claude Code answers-object response shape", () => {
         writeConfig("true");
-        const questionText = "Choose a plan premise <parax-qid:plan-premises-confirm>?";
+        const questionText = "Approve the complete Plan for publication <parax-qid:plan-publication-approve>?";
         const questions = [{
             question: questionText,
-            header: "Plan premise",
+            header: "Plan publication",
             options: [
-                {label: "Accept (recommended)", description: "Proceed with these premises."},
-                {label: "Revise", description: "Change them first."},
-                {label: "Reject", description: "Stop."},
+                {label: "Accept (recommended)", description: "Publish the complete Plan as written."},
+                {label: "Revise", description: "Change the complete Plan before publication."},
+                {label: "Restart", description: "Restart planning from Phase 2 without publishing this Plan."},
             ],
             multiSelect: false,
         }];
@@ -423,7 +426,7 @@ describe("Claude AskUserQuestion hooks", () => {
         };
         expect(runHook(LOG_HOOK, input).status).toBe(0);
         const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
-        expect(line.question_id).toBe("plan-premises-confirm");
+        expect(line.question_id).toBe("plan-publication-approve");
         expect(line.user_choice).toBe("accept");
         expect(line.recommended).toBe("accept");
         expect(line.followed_recommendation).toBe(true);
@@ -437,7 +440,7 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_use_id: "key-tool",
             cwd: repo,
             tool_input: {
-                questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise", "Reject"])],
+                questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise", "Restart"])],
             },
             tool_response: {answers: [{option_label: "Accept (recommended)"}]},
         };
@@ -460,7 +463,7 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_use_id: "letter-tool",
             cwd: repo,
             tool_input: {
-                questions: [question("plan-premises-confirm", ["Accept", "Revise", "Reject"])],
+                questions: [question("plan-publication-approve", ["Accept", "Revise", "Restart"])],
             },
             // 散文兜底路径下用户只打一个字母,宿主原样回传
             tool_response: {answers: [{option_label: "B"}]},
@@ -478,7 +481,7 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_use_id: "prefix-tool",
             cwd: repo,
             tool_input: {
-                questions: [question("plan-premises-confirm", ["A) Accept (recommended)", "B) Revise", "C) Reject"])],
+                questions: [question("plan-publication-approve", ["A) Accept (recommended)", "B) Revise", "C) Restart"])],
             },
             tool_response: {answers: [{option_label: "A) Accept (recommended)"}]},
         };
@@ -497,17 +500,17 @@ describe("Claude AskUserQuestion hooks", () => {
             cwd: repo,
             tool_input: {
                 /*
-                 * 花名册键序是 accept/revise/reject，这里技能把 Reject 提到了首位
+                 * 花名册键序是 accept/revise/restart，这里技能把 Restart 提到了首位
                  * 按位置取键会记成 accept，即用户没选过的那一项
                  */
-                questions: [question("plan-premises-confirm", ["Reject (recommended)", "Revise", "Accept"])],
+                questions: [question("plan-publication-approve", ["Restart (recommended)", "Revise", "Accept"])],
             },
-            tool_response: {answers: [{option_label: "Reject (recommended)"}]},
+            tool_response: {answers: [{option_label: "Restart (recommended)"}]},
         };
         expect(runHook(LOG_HOOK, input).status).toBe(0);
         const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
-        expect(line.user_choice).toBe("reject");
-        expect(line.recommended).toBe("reject");
+        expect(line.user_choice).toBe("restart");
+        expect(line.recommended).toBe("restart");
         expect(line.followed_recommendation).toBe(true);
     });
 
@@ -519,14 +522,14 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_use_id: "letter-reorder-tool",
             cwd: repo,
             tool_input: {
-                questions: [question("plan-premises-confirm", ["Reject (recommended)", "Revise", "Accept"])],
+                questions: [question("plan-publication-approve", ["Restart (recommended)", "Revise", "Accept"])],
             },
-            // 用户打 A,界面上 A 是 Reject
+            // 用户打 A,界面上 A 是 Restart
             tool_response: {answers: [{option_label: "A"}]},
         };
         expect(runHook(LOG_HOOK, input).status).toBe(0);
         const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
-        expect(line.user_choice).toBe("reject");
+        expect(line.user_choice).toBe("restart");
     });
 
     test("question-log keeps the raw label when a letter answer has no matching option", () => {
@@ -536,7 +539,7 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_name: "AskUserQuestion",
             tool_use_id: "oob-tool",
             cwd: repo,
-            tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]},
+            tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])]},
             // 界面只有两项,用户打了 D:还原不到任何一行,不猜
             tool_response: {answers: [{option_label: "D"}]},
         };
@@ -570,14 +573,14 @@ describe("Claude AskUserQuestion hooks", () => {
          * 而日志钩子会归一小写，导致同一次提问的两个钩子算出不同编号
          */
         writeConfig("true");
-        writePreference("plan-premises-confirm", "never-ask");
+        writePreference("plan-publication-approve", "never-ask");
         const decision = hookOutput(PREFERENCE_HOOK, {
             tool_name: "AskUserQuestion",
             tool_use_id: "upper-pref-tool",
             cwd: repo,
             tool_input: {
                 questions: [{
-                    question: "Choose an option <parax-qid:PLAN-PREMISES-CONFIRM>",
+                    question: "Choose an option <parax-qid:PLAN-PUBLICATION-APPROVE>",
                     options: ["Accept (recommended)", "Revise"],
                 }],
             },
@@ -591,13 +594,13 @@ describe("Claude AskUserQuestion hooks", () => {
          * 标记跟推荐词同行时，12 个字里会混入标记，短选项名就都匹配不上
          */
         writeConfig("true");
-        writePreference("plan-premises-confirm", "never-ask");
+        writePreference("plan-publication-approve", "never-ask");
         const decision = hookOutput(PREFERENCE_HOOK, {
             tool_name: "AskUserQuestion",
             tool_use_id: "prose-pref-tool",
             cwd: repo,
             tool_input: {
-                questions: [question("plan-premises-confirm", ["Accept", "Revise", "Reject"], "Recommendation: Accept")],
+                questions: [question("plan-publication-approve", ["Accept", "Revise", "Restart"], "Recommendation: Accept")],
             },
         }) as {hookSpecificOutput?: {permissionDecisionReason?: string; permissionDecision?: string}};
         expect(decision.hookSpecificOutput?.permissionDecision).toBe("deny");
@@ -610,7 +613,7 @@ describe("Claude AskUserQuestion hooks", () => {
          * 用户点的是没带推荐标记的同名项时，不能记成跟随推荐
          */
         writeConfig("true");
-        const q = "Pick <parax-qid:plan-premises-confirm>";
+        const q = "Pick <parax-qid:plan-publication-approve>";
         const input = {
             session_id: "session-collide",
             tool_name: "AskUserQuestion",
@@ -619,7 +622,7 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_input: {
                 questions: [{
                     question: q,
-                    options: [{label: "Accept (recommended)"}, {label: "Accept"}, {label: "Reject"}],
+                    options: [{label: "Accept (recommended)"}, {label: "Accept"}, {label: "Restart"}],
                 }],
             },
             tool_response: {answers: {[q]: "Accept"}},
@@ -635,7 +638,7 @@ describe("Claude AskUserQuestion hooks", () => {
          * 只认旧数组形状会让 auq-other 这个来源在真实链路上永远无法产生
          */
         writeConfig("true");
-        const q = "Pick <parax-qid:plan-premises-confirm>";
+        const q = "Pick <parax-qid:plan-publication-approve>";
         const input = {
             session_id: "session-notes",
             tool_name: "AskUserQuestion",
@@ -661,12 +664,12 @@ describe("Claude AskUserQuestion hooks", () => {
          * 认不出条目会让用户设过的 never-ask 静默失效，却没有任何报错
          */
         writeConfig("true");
-        writePreference("plan-premises-confirm", "never-ask");
+        writePreference("plan-publication-approve", "never-ask");
         const result = withRegistry(
             [
-                ["'plan-premises-confirm': {", '"plan-premises-confirm": {'],
-                ["door_type: 'two-way',\n    options: ['accept'", 'door_type: "two-way",\n    options: ["accept"'],
-                ["'revise', 'reject'],", '"revise", "reject"],'],
+                ["\"plan-publication-approve\": {", "'plan-publication-approve': {"],
+                ["door_type: \"two-way\",\n        options: [\"accept\"", "door_type: 'two-way',\n        options: ['accept'"],
+                ["\"revise\", \"restart\"],", "'revise', 'restart'],"],
             ],
             (hook) => spawnSync(hook, [], {input: preferenceInput(), ...hookEnv()}),
         );
@@ -680,13 +683,13 @@ describe("Claude AskUserQuestion hooks", () => {
     test("option keys survive when the registry references them through a constant", () => {
         // 键写成变量后仍要能落成键:退回界面文字会让下游按键取值的统计查空。
         writeConfig("true");
-        writePreference("plan-premises-confirm", "never-ask");
+        writePreference("plan-publication-approve", "never-ask");
         const result = withRegistry(
             [
-                ["    options: ['accept', 'revise', 'reject'],", "    options: PREMISE_OPTIONS,"],
+                ["        options: [\"accept\", \"revise\", \"restart\"],", "        options: PUBLICATION_OPTIONS,"],
                 [
                     "const REGISTRY: Record<string, QuestionDef> = {",
-                    "const PREMISE_OPTIONS = ['accept', 'revise', 'reject'];\n\nconst REGISTRY: Record<string, QuestionDef> = {",
+                    "const PUBLICATION_OPTIONS = [\"accept\", \"revise\", \"restart\"];\n\nconst REGISTRY: Record<string, QuestionDef> = {",
                 ],
             ],
             (hook) => spawnSync(hook, [], {input: preferenceInput(), ...hookEnv()}),
@@ -702,7 +705,7 @@ describe("Claude AskUserQuestion hooks", () => {
          * 不能拿坏数据替用户决定这题不用问
          */
         writeConfig("true");
-        writePreference("plan-premises-confirm", "never-ask");
+        writePreference("plan-publication-approve", "never-ask");
         const result = withRegistry(
             [["export function getQuestion", "this is not valid typescript {{{\n\nexport function getQuestion"]],
             (hook) => spawnSync(hook, [], {input: preferenceInput(), ...hookEnv()}),
@@ -731,7 +734,7 @@ describe("Claude AskUserQuestion hooks", () => {
                     tool_name: "AskUserQuestion",
                     tool_use_id: "loghook-broken",
                     cwd: repo,
-                    tool_input: {questions: [question("plan-premises-confirm", ["Accept (recommended)", "Revise"])]},
+                    tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])]},
                     tool_response: {answers: [{option_label: "Accept (recommended)"}]},
                 }),
                 ...hookEnv(),
@@ -754,7 +757,7 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_use_id: "ambiguous-tool",
             cwd: repo,
             tool_input: {
-                questions: [question("plan-premises-confirm", ["Revise", "Reject", "Accept"], "Recommendation: Re")],
+                questions: [question("plan-publication-approve", ["Revise", "Restart", "Accept"], "Recommendation: Re")],
             },
             tool_response: {answers: [{option_label: "Revise"}]},
         };
@@ -778,15 +781,15 @@ describe("Claude AskUserQuestion hooks", () => {
             cwd: repo,
             tool_input: {
                 questions: [{
-                    question: "Choose an option <parax-qid:PLAN-PREMISES-CONFIRM>",
-                    options: ["Accept (recommended)", "Revise", "Reject"],
+                    question: "Choose an option <parax-qid:PLAN-PUBLICATION-APPROVE>",
+                    options: ["Accept (recommended)", "Revise", "Restart"],
                 }],
             },
             tool_response: {answers: [{option_label: "Accept (recommended)"}]},
         };
         expect(runHook(LOG_HOOK, input).status).toBe(0);
         const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
-        expect(line.question_id).toBe("plan-premises-confirm");
+        expect(line.question_id).toBe("plan-publication-approve");
         expect(line.user_choice).toBe("accept");
     });
 
@@ -803,7 +806,7 @@ describe("Claude AskUserQuestion hooks", () => {
             cwd: repo,
             tool_input: {
                 questions: [{
-                    question: "<parax-qid:plan-premises-confirm>",
+                    question: "<parax-qid:plan-publication-approve>",
                     options: ["Accept (recommended)", "Revise"],
                 }],
             },
@@ -811,7 +814,7 @@ describe("Claude AskUserQuestion hooks", () => {
         };
         expect(runHook(LOG_HOOK, input).status).toBe(0);
         const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
-        expect(line.question_id).toBe("plan-premises-confirm");
+        expect(line.question_id).toBe("plan-publication-approve");
         expect(line.user_choice).toBe("accept");
         expect(String(line.question_summary).length).toBeGreaterThan(0);
     });
@@ -822,7 +825,7 @@ describe("Claude AskUserQuestion hooks", () => {
          * 代答已经发生却没有记录，统计里这次决定就会消失
          */
         writeConfig("true");
-        writePreference("plan-premises-confirm", "never-ask");
+        writePreference("plan-publication-approve", "never-ask");
         const input = {
             session_id: "session-empty-summary",
             tool_name: "AskUserQuestion",
@@ -830,7 +833,7 @@ describe("Claude AskUserQuestion hooks", () => {
             cwd: repo,
             tool_input: {
                 questions: [{
-                    question: "<parax-qid:plan-premises-confirm>",
+                    question: "<parax-qid:plan-publication-approve>",
                     options: ["Accept (recommended)", "Revise"],
                 }],
             },
@@ -849,7 +852,7 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_name: "mcp__parax__AskUserQuestion",
             tool_use_id: "other-tool",
             cwd: repo,
-            tool_input: {questions: [question("plan-premises-confirm", ["Other", "Accept"])]},
+            tool_input: {questions: [question("plan-publication-approve", ["Other", "Accept"])]},
             tool_response: {answers: [{option_label: "Other", free_text: "custom answer"}]},
         };
         runHook(LOG_HOOK, input);
@@ -860,11 +863,11 @@ describe("Claude AskUserQuestion hooks", () => {
 
     test("passes through every non-AskUserQuestion tool", () => {
         writeConfig("true");
-        writePreference("plan-premises-confirm", "never-ask");
+        writePreference("plan-publication-approve", "never-ask");
         const payload = {
             tool_input: {
                 questions: [question(
-                    "plan-premises-confirm",
+                    "plan-publication-approve",
                     ["Accept (recommended)", "Revise"],
                 )],
             },
@@ -888,13 +891,13 @@ describe("Claude AskUserQuestion hooks", () => {
 
     test("passes through an input with no tool_name", () => {
         writeConfig("true");
-        writePreference("plan-premises-confirm", "never-ask");
+        writePreference("plan-publication-approve", "never-ask");
         expect(
             hookOutput(PREFERENCE_HOOK, {
                 cwd: repo,
                 tool_input: {
                     questions: [question(
-                        "plan-premises-confirm",
+                        "plan-publication-approve",
                         ["Accept (recommended)", "Revise"],
                     )],
                 },
@@ -906,13 +909,13 @@ describe("Claude AskUserQuestion hooks", () => {
 
     test("still recognizes the MCP AskUserQuestion variant", () => {
         writeConfig("true");
-        writePreference("plan-premises-confirm", "never-ask");
+        writePreference("plan-publication-approve", "never-ask");
         const output = hookOutput(PREFERENCE_HOOK, {
             tool_name: "mcp__conductor__AskUserQuestion",
             cwd: repo,
             tool_input: {
                 questions: [question(
-                    "plan-premises-confirm",
+                    "plan-publication-approve",
                     ["Accept (recommended)", "Revise"],
                 )],
             },

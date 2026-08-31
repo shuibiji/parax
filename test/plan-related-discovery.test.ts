@@ -16,7 +16,7 @@ import {spawnSync} from "node:child_process";
 import {slugify} from "../bin/parax-slug.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const CLI = join(ROOT, "bin", "parax-plan-artifact.ts");
+const CLI = join(ROOT, "bin", "parax-plan.ts");
 const dirs: string[] = [];
 
 type Fixture = {
@@ -78,7 +78,7 @@ function writePlan(fx: Fixture, stamp: string, problem: string): string {
  */
 function run(
     fx: Fixture,
-    args: string[] = ["related-durable", "button"],
+    args: string[] = ["find-related", "button"],
 ): Result {
     const result = spawnSync("bun", [CLI, ...args], {
         cwd: fx.repo,
@@ -103,7 +103,7 @@ afterEach(() => {
     }
 });
 
-describe("related durable Plan discovery", () => {
+describe("related published Plan discovery", () => {
     test("returns a fixed empty list when the project has no Plan directory", () => {
         const fx = fixture();
         const result = run(fx);
@@ -115,7 +115,7 @@ describe("related durable Plan discovery", () => {
         const fx = fixture();
         const expected = writePlan(fx, "20260830-120000", "Change the primary button color.");
         writePlan(fx, "20260830-120001", "Add a background worker.");
-        const result = run(fx, ["related-durable", "button", "rounded"]);
+        const result = run(fx, ["find-related", "button", "rounded"]);
         expect(result.status, result.stderr).toBe(0);
         const parsed = JSON.parse(result.stdout) as {plans: Array<Record<string, unknown>>};
         expect(parsed.plans).toHaveLength(1);
@@ -183,14 +183,19 @@ describe("related durable Plan discovery", () => {
         expect(result.stderr).toContain("exceeds 16777216 bytes");
     });
 
-    test("returns a closed snapshot for a strictly parsed staged Plan", () => {
+    test("returns a closed snapshot for a strictly parsed revision", () => {
         const fx = fixture();
-        const staged = join(fx.root, "staged-plan.md");
+        const revisionDir = join(fx.state, "tmp");
+        mkdirSync(revisionDir, {recursive: true});
+        const staged = join(
+            revisionDir,
+            "plan-revision-1-123e4567-e89b-42d3-a456-426614174000.md",
+        );
         writeFileSync(
             staged,
             "# Plan\n\n## Problem Statement\nChange the primary button color.\n",
         );
-        const result = run(fx, ["snapshot", staged]);
+        const result = run(fx, ["read-revision", staged]);
         expect(result.status, result.stderr).toBe(0);
         const snapshot = JSON.parse(result.stdout) as Record<string, unknown>;
         expect(snapshot).toMatchObject({planPath: staged});
@@ -200,10 +205,10 @@ describe("related durable Plan discovery", () => {
 
     test("rejects invalid keyword arguments before reading candidates", () => {
         for (const args of [
-            ["related-durable"],
-            ["related-durable", "button", "BUTTON"],
-            ["related-durable", " button"],
-            ["related-durable", "a", "b", "c", "d", "e", "f"],
+            ["find-related"],
+            ["find-related", "button", "BUTTON"],
+            ["find-related", " button"],
+            ["find-related", "a", "b", "c", "d", "e", "f"],
         ]) {
             const fx = fixture();
             writePlan(fx, "20260830-120000", "Change the primary button color.");

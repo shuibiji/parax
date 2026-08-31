@@ -38,7 +38,7 @@ not edit application code or root `TODOS.md`.
 ## Step 0 — Select root artifact or Plan mode
 
 1. If the user supplied an exact Plan, freeze that absolute path as `PLAN_FILE`, run
-   `parax-plan-artifact.ts snapshot-durable "$PLAN_FILE"`, and use Plan mode. Retain the returned
+   `parax-plan.ts snapshot-durable "$PLAN_FILE"`, and use Plan mode. Retain the returned
    object as `PLAN_SNAPSHOT`, set `PLAN_FILE` and `PLAN_SHA256` from its exact `planPath` and
    `sha256`, and use only its parsed fields. Any parser failure stops this workflow; do not reopen
    the durable file or substitute another Plan.

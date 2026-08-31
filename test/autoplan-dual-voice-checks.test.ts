@@ -213,13 +213,14 @@ describe("autoplan dual-voice checks", () => {
         expect(protocol).not.toContain("one evidence packet for both outside voices");
     });
 
-    test("every completed phase records degraded and unavailable outside voices", () => {
+    test("every completed phase contributes its voice state to the typed transaction", () => {
         const audit = genAutoplanVoiceRules(VOICE_CONTEXT, "audit");
-        expect(audit).toContain(
-            "Write one audit entry for every completed phase, including single-voice and unavailable results.",
-        );
-        expect(audit).toContain("usable outside voice results");
-        expect(audit).not.toContain("per phase that ran dual voices");
+        expect(audit).toContain("Do not publish separate voice rows");
+        expect(audit).toContain("planReviewVoice");
+        expect(audit).toContain("engineeringReviewVoice");
+        expect(audit).toContain("codex+subagent");
+        expect(audit).toMatch(/single\s+`write-autoplan` transaction/);
+        expect(audit).not.toContain("parax-review-log.ts write");
     });
 
     test("a foreground review dispatch can refer only to a prompt file", () => {

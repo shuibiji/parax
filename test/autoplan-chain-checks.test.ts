@@ -367,24 +367,35 @@ describe("autoplan chain checks", () => {
         }
     });
 
-    test("the review ledger remains append-only", () => {
+    test("legacy review writes preserve events while typed Autoplan retries deduplicate", () => {
         const source = readFileSync(
             join(REPO, "bin", "parax-review-log.ts"),
             "utf8",
         );
-        expect(source).toContain("serializeReviewLedger([...records, canonical])");
+        expect(source).toContain("serializeReviewLedger([...records, ...additions])");
+        expect(source).toContain("if (!dedupeExact || !identities.has(identity))");
+        expect(source).toContain("writeReviewRecords(slug, [readReviewStdin()], false)");
+        expect(source).toContain("writeReviewRecords(slug, inputs, true)");
         expect(source).toContain("writeFileAtomic");
         expect(source).not.toContain("appendJsonl");
     });
 
-    test("autoplan voice records retain both review phase fields", () => {
+    test("Autoplan voice state is part of the typed Review Ledger transaction", () => {
         const skill = readFileSync(
             join(REPO, "skills", "autoplan", "SKILL.md"),
             "utf8",
         );
-        expect(skill).toContain('"phase":"plan-review"');
-        expect(skill).toContain('"phase":"plan-eng-review"');
-        expect(skill).not.toContain('"phase":"plan-case"');
+        const writer = readFileSync(
+            join(REPO, "bin", "parax-review-log.ts"),
+            "utf8",
+        );
+        expect(skill).toContain("planReviewVoice");
+        expect(skill).toContain("engineeringReviewVoice");
+        expect(skill).toContain("parax-review-log.ts write-autoplan");
+        expect(skill).not.toContain("echo '{\"type\":\"autoplan-voices\"");
+        expect(writer).toContain('phase: "plan-review"');
+        expect(writer).toContain('phase: "plan-eng-review"');
+        expect(writer).not.toContain('phase: "plan-case"');
     });
 
     test("the scenario plan describes one closed behavior", () => {
@@ -392,7 +403,7 @@ describe("autoplan chain checks", () => {
             "## Problem Statement",
             "## Success metric",
             "## Constraints",
-            "## Narrowest Wedge",
+            "## Scope",
             "## Recommended Approach",
             "## Failure Modes",
             "## Implementation Tasks",

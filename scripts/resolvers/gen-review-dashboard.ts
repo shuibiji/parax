@@ -86,7 +86,7 @@ consensus data). They get no table row and no consumer gates on them.
 clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
-Before judging a plan-scoped review row, run \`parax-plan-artifact.ts snapshot-durable\` once against the
+Before judging a plan-scoped review row, run \`parax-plan.ts snapshot-durable\` once against the
 exact current selected Plan and retain the object as \`DASHBOARD_PLAN_SNAPSHOT\`. A parser failure means
 the Plan is unreadable or malformed and therefore NOT CLEARED. Use only
 \`DASHBOARD_PLAN_SNAPSHOT.caseReport\`: non-null means a CASE is present and already passed CASE-shape

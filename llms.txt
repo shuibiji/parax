@@ -24,7 +24,7 @@ Conventions:
 - [/freeze](skills/freeze/SKILL.md): Restricts later Write and Edit operations to one directory until unfreeze removes the boundary.
 - [/implement](skills/implement/SKILL.md): Use to implement either a selected Plan or a direct request through TDD and shared checklists.
 - [/learn](skills/learn/SKILL.md): Searches, summarizes, exports, or prunes project learning records.
-- [/plan](skills/plan/SKILL.md): Turns an unclear request into an evidence-backed Plan with explicit scope, decisions, risks, and verification.
+- [/plan](skills/plan/SKILL.md): Investigates a general engineering requirement and turns it into an accepted, evidence-backed Plan with explicit scope, premises, alternatives, risks, and verification.
 - [/plan-case](skills/plan-case/SKILL.md): Adds one current BDD/Gherkin behavior contract to the end of an existing Plan.
 - [/plan-design-review](skills/plan-design-review/SKILL.md): Reviews UI and UX decisions in an existing Plan and writes approved constraints back before implementation.
 - [/plan-eng-review](skills/plan-eng-review/SKILL.md): Reviews how to build an existing Plan: contract, reuse, dependencies, failure modes, tests, and complexity.

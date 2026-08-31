@@ -2,7 +2,7 @@
  * @fileoverview 验证升级检查的配置、缓存、包身份和隔离状态
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -33,6 +33,7 @@ beforeEach(() => {
   npmLog = join(sandbox, "npm.log");
   bunLog = join(sandbox, "bun.log");
   mkdirSync(join(fixtureRoot, "bin"), {recursive: true});
+  mkdirSync(join(fixtureRoot, "lib"), {recursive: true});
   mkdirSync(home, {recursive: true});
   mkdirSync(stateRoot, {recursive: true});
   mkdirSync(binDir, {recursive: true});
@@ -42,6 +43,10 @@ beforeEach(() => {
     PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`,
   });
   copyFileSync(SOURCE, join(fixtureRoot, "bin", "parax-upgrade-check.ts"));
+  copyFileSync(
+    join(ROOT, "lib", "file-transaction.ts"),
+    join(fixtureRoot, "lib", "file-transaction.ts"),
+  );
   // 包描述用于确认远端条目与本地包身份一致
   writeFileSync(
     join(fixtureRoot, "package.json"),
@@ -66,15 +71,11 @@ afterEach(() => {
 });
 
 /**
- * 在隔离环境中执行升级检查
- * @param args 命令行参数
+ * 生成升级检查子进程的隔离环境
  * @param overrides 环境变量覆盖值
- * @returns 子进程结果
+ * @returns 子进程环境
  */
-function run(
-  args: string[] = [],
-  overrides: Record<string, string> = {},
-): {exitCode: number; stdout: string; stderr: string} {
+function childEnvironment(overrides: Record<string, string> = {}): Record<string, string> {
   const childEnv = {
     ...env,
     FAKE_NPM_LOG: npmLog,
@@ -84,6 +85,20 @@ function run(
     ...overrides,
   };
   assertLifecycleIsolation(sandbox, childEnv, [fixtureRoot, npmLog, bunLog]);
+  return childEnv;
+}
+
+/**
+ * 在隔离环境中执行升级检查
+ * @param args 命令行参数
+ * @param overrides 环境变量覆盖值
+ * @returns 子进程结果
+ */
+function run(
+  args: string[] = [],
+  overrides: Record<string, string> = {},
+): {exitCode: number; stdout: string; stderr: string} {
+  const childEnv = childEnvironment(overrides);
   const p = Bun.spawnSync([process.execPath, join(fixtureRoot, "bin", "parax-upgrade-check.ts"), ...args], {
     cwd: fixtureRoot,
     env: {...process.env, ...childEnv},
@@ -125,6 +140,15 @@ function invocations(file: string): string[] {
   return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean) : [];
 }
 
+/**
+ * 序列化规范更新缓存
+ * @param entry 缓存字段
+ * @returns 带唯一末尾换行的 JSON
+ */
+function cacheContent(entry: Record<string, unknown>): string {
+  return `${JSON.stringify(entry)}\n`;
+}
+
 describe("parax-upgrade-check with fake registry and local fixture", () => {
   test("respects update_check=false without invoking the registry", () => {
     const r = run([], {FAKE_CONFIG_VALUE: "false", FAKE_NPM_VERSION: "9.9.9"});
@@ -149,7 +173,12 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
     expect(invocations(npmLog)).toEqual(["view parax-fixture description", "view parax-fixture version"]);
-    expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8"))).toMatchObject({
+    const cacheBytes = readFileSync(homeState("last-update-check"), "utf8");
+    expect(cacheBytes.endsWith("\n")).toBe(true);
+    expect(cacheBytes.endsWith("\n\n")).toBe(false);
+    const cached = JSON.parse(cacheBytes) as Record<string, unknown>;
+    expect(Object.keys(cached)).toEqual(["token", "local", "remote", "ts"]);
+    expect(cached).toMatchObject({
       token: "UPGRADE_AVAILABLE",
       local: "1.2.3",
       remote: "1.3.0",
@@ -159,7 +188,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
   });
 
   test("fresh cache takes precedence over the registry and malformed cache falls back to it", () => {
-    writeHomeState("last-update-check", JSON.stringify({token: "UP_TO_DATE", local: "1.2.3", ts: Date.now()}));
+    writeHomeState("last-update-check", cacheContent({token: "UP_TO_DATE", local: "1.2.3", ts: Date.now()}));
     expect(run([], {FAKE_NPM_VERSION: "9.9.9"}).stdout).toBe("");
     expect(invocations(npmLog)).toEqual([]);
 
@@ -168,8 +197,37 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     expect(invocations(npmLog)).toEqual(["view parax-fixture description", "view parax-fixture version"]);
   });
 
+  test("rejects noncanonical cache bytes and closed-schema mutations", () => {
+    const now = Date.now();
+    const mutations = [
+      JSON.stringify({token: "UP_TO_DATE", local: "1.2.3", ts: now}),
+      `${JSON.stringify({token: "UP_TO_DATE", local: "1.2.3", ts: now})}\r\n`,
+      cacheContent({token: "UP_TO_DATE", local: "1.2.3", ts: now, extra: true}),
+      cacheContent({token: "UPGRADE_AVAILABLE", local: "1.2.3", ts: now}),
+      cacheContent({token: "UP_TO_DATE", local: "1.2.3", remote: "1.4.0", ts: now}),
+      cacheContent({token: "UP_TO_DATE", local: "1.2.3", ts: String(now)}),
+      cacheContent({token: "UNKNOWN", local: "1.2.3", ts: now}),
+      cacheContent({token: "UP_TO_DATE", local: "01.2.3", ts: now}),
+    ];
+
+    for (const mutation of mutations) {
+      writeHomeState("last-update-check", mutation);
+      expect(readFileSync(homeState("last-update-check"), "utf8")).toBe(mutation);
+      rmSync(npmLog, {force: true});
+      const result = run([], {FAKE_NPM_VERSION: "1.4.0"});
+      expect(result.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
+      expect(invocations(npmLog)).toEqual([
+        "view parax-fixture description",
+        "view parax-fixture version",
+      ]);
+      const repaired = readFileSync(homeState("last-update-check"), "utf8");
+      expect(repaired.endsWith("\n")).toBe(true);
+      expect(Object.keys(JSON.parse(repaired))).toEqual(["token", "local", "remote", "ts"]);
+    }
+  });
+
   test("snooze suppresses a cached upgrade until the version changes or expires", () => {
-    writeHomeState("last-update-check", JSON.stringify({
+    writeHomeState("last-update-check", cacheContent({
       token: "UPGRADE_AVAILABLE",
       local: "1.2.3",
       remote: "1.3.0",
@@ -183,10 +241,88 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     expect(run().stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
   });
 
+  test("writes and increments canonical snooze state through the production CLI", () => {
+    const first = run(["--snooze", "1.3.0"]);
+    expect(first.exitCode).toBe(0);
+    expect(first.stdout).toBe("SNOOZED 1.3.0 1 86400\n");
+    const firstBytes = readFileSync(homeState("update-snoozed"), "utf8");
+    expect(firstBytes).toMatch(/^1\.3\.0 1 (0|[1-9]\d*)\n$/);
+    expect(invocations(npmLog)).toEqual([]);
+    expect(invocations(bunLog)).toEqual([]);
+
+    const second = run(["--snooze", "1.3.0"]);
+    expect(second.stdout).toBe("SNOOZED 1.3.0 2 172800\n");
+    expect(readFileSync(homeState("update-snoozed"), "utf8"))
+      .toMatch(/^1\.3\.0 2 (0|[1-9]\d*)\n$/);
+
+    const nextVersion = run(["--snooze", "1.4.0"]);
+    expect(nextVersion.stdout).toBe("SNOOZED 1.4.0 1 86400\n");
+    expect(readFileSync(homeState("update-snoozed"), "utf8"))
+      .toMatch(/^1\.4\.0 1 (0|[1-9]\d*)\n$/);
+  });
+
+  test("serializes concurrent snooze writes without leaving transaction files", async () => {
+    const childEnv = childEnvironment();
+    const children = Array.from({length: 5}, () => Bun.spawn([
+      process.execPath,
+      join(fixtureRoot, "bin", "parax-upgrade-check.ts"),
+      "--snooze",
+      "1.3.0",
+    ], {
+      cwd: fixtureRoot,
+      env: {...process.env, ...childEnv},
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    }));
+    const results = await Promise.all(children.map(async (child) => {
+      const [exitCode, stdout, stderr] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      return {exitCode, stdout, stderr};
+    }));
+
+    expect(results.every((result) => result.exitCode === 0), JSON.stringify(results)).toBe(true);
+    const levels = results.map((result) => Number(result.stdout.split(" ")[2])).sort();
+    expect(levels).toEqual([1, 2, 3, 3, 3]);
+    expect(readFileSync(homeState("update-snoozed"), "utf8"))
+      .toMatch(/^1\.3\.0 3 (0|[1-9]\d*)\n$/);
+    expect(readdirSync(stateRoot).some((name) => name.includes(".tmp") || name.endsWith(".lock")))
+      .toBe(false);
+  });
+
+  test("rejects noncanonical snooze bytes without suppressing an upgrade", () => {
+    writeHomeState("last-update-check", cacheContent({
+      token: "UPGRADE_AVAILABLE",
+      local: "1.2.3",
+      remote: "1.3.0",
+      ts: Date.now(),
+    }));
+    const epoch = Math.floor(Date.now() / 1000);
+    const mutations = [
+      `1.3.0 1 ${epoch}`,
+      `1.3.0 1 ${epoch}\r\n`,
+      `1.3.0 0 ${epoch}\n`,
+      `1.3.0 4 ${epoch}\n`,
+      `1.3.0 1 0${epoch}\n`,
+      `1.3.0 1 ${epoch} extra\n`,
+      `01.3.0 1 ${epoch}\n`,
+      `1.3.0 1 ${epoch}\n\n`,
+    ];
+
+    for (const mutation of mutations) {
+      writeHomeState("update-snoozed", mutation);
+      expect(readFileSync(homeState("update-snoozed"), "utf8")).toBe(mutation);
+      expect(run().stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
+    }
+  });
+
   test("consumes a valid just-upgraded marker before a fresh cache short-circuits", () => {
     writeHomeState("just-upgraded-from", "1.1.0\n");
     writeHomeState("update-snoozed", `1.3.0 3 ${Math.floor(Date.now() / 1000)}\n`);
-    writeHomeState("last-update-check", JSON.stringify({token: "UP_TO_DATE", local: "1.2.3", ts: Date.now()}));
+    writeHomeState("last-update-check", cacheContent({token: "UP_TO_DATE", local: "1.2.3", ts: Date.now()}));
 
     const r = run([], {FAKE_NPM_VERSION: "9.9.9"});
     expect(r.stdout).toBe("JUST_UPGRADED 1.1.0 1.2.3\n");
@@ -195,8 +331,31 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     expect(invocations(npmLog)).toEqual([]);
   });
 
+  test("consumes malformed just-upgraded markers without presenting partial values", () => {
+    writeHomeState("last-update-check", cacheContent({
+      token: "UP_TO_DATE",
+      local: "1.2.3",
+      ts: Date.now(),
+    }));
+    const mutations = [
+      "1.1.0",
+      "1.1.0\r\n",
+      "1.1.0\n\n",
+      " 1.1.0\n",
+      "01.1.0\n",
+      "1.1\n",
+    ];
+
+    for (const mutation of mutations) {
+      writeHomeState("just-upgraded-from", mutation);
+      expect(readFileSync(homeState("just-upgraded-from"), "utf8")).toBe(mutation);
+      expect(run().stdout).toBe("");
+      expect(existsSync(homeState("just-upgraded-from"))).toBe(false);
+    }
+  });
+
   test("--force clears cache and snooze before consulting the fake registry", () => {
-    writeHomeState("last-update-check", JSON.stringify({token: "UP_TO_DATE", local: "1.2.3", ts: Date.now()}));
+    writeHomeState("last-update-check", cacheContent({token: "UP_TO_DATE", local: "1.2.3", ts: Date.now()}));
     writeHomeState("update-snoozed", `1.3.0 1 ${Math.floor(Date.now() / 1000)}\n`);
 
     const r = run(["--force"], {FAKE_NPM_VERSION: "1.3.0"});
@@ -206,7 +365,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
   });
 
   test("an unknown argument is rejected instead of silently accepted", () => {
-    const cache = JSON.stringify({token: "UP_TO_DATE", local: "1.2.3", ts: Date.now()});
+    const cache = cacheContent({token: "UP_TO_DATE", local: "1.2.3", ts: Date.now()});
     writeHomeState("last-update-check", cache);
     writeHomeState("update-snoozed", "sentinel\n");
 
@@ -258,7 +417,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
   });
 
   test("expires failed-check caches after ten minutes", () => {
-    writeHomeState("last-update-check", JSON.stringify({
+    writeHomeState("last-update-check", cacheContent({
       token: "CHECK_FAILED", local: "1.2.3", ts: Date.now() - 11 * 60_000,
     }));
     const r = run([], {FAKE_NPM_VERSION: "1.3.0"});
@@ -271,7 +430,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
 
   test("reuses failed-check caches for ten minutes", () => {
     // 缓存有效时不重复查询仍不可用的网络
-    writeHomeState("last-update-check", JSON.stringify({
+    writeHomeState("last-update-check", cacheContent({
       token: "CHECK_FAILED", local: "1.2.3", ts: Date.now() - 60_000,
     }));
     const r = run([], {FAKE_NPM_VERSION: "1.3.0"});

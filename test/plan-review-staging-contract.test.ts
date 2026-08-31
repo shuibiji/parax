@@ -89,8 +89,8 @@ describe("standalone Plan review staging", () => {
 describe("Autoplan Plan revision staging", () => {
     test("uses one Phase 0 baseline and one terminal Phase 4 publication", () => {
         const skill = text("skills/autoplan/SKILL.md.tmpl");
-        const prepare = 'parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256"';
-        const publish = 'parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"';
+        const prepare = 'parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256"';
+        const publish = 'parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"';
 
         expect(occurrences(skill, prepare)).toBe(1);
         expect(occurrences(skill, publish)).toBe(1);

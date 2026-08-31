@@ -40,7 +40,7 @@ const PLAN_BODY = `# Plan: Preserve private-record authorization
 ## Problem Statement
 Private records are available only to administrators and members. Guest accounts must remain denied.
 
-## Narrowest Wedge
+## Scope
 Keep the authorization decision in src/access.ts and preserve the existing role boundary.
 
 ## Constraints

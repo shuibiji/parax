@@ -22,14 +22,14 @@ export interface QuestionDef {
 
 // 可重复提问的生产登记表
 const REGISTRY: Record<string, QuestionDef> = {
-    // Plan 前提确认
-    'plan-premises-confirm': {
-        id: "plan-premises-confirm",
+    // Plan 发布确认
+    "plan-publication-approve": {
+        id: "plan-publication-approve",
         skill: "plan",
         category: "approval",
-        door_type: 'two-way',
-    options: ['accept', 'revise', 'reject'],
-        description: "Premises confirmed — proceed, revise, or reject?",
+        door_type: "two-way",
+        options: ["accept", "revise", "restart"],
+        description: "Approve the complete Plan for publication, revise it, or restart planning?",
     },
 };
 

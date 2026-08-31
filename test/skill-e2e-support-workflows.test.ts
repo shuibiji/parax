@@ -175,12 +175,12 @@ gateTest("plan-tune inspects a seeded question log and runs stats", async () => 
         const slug = basename(ctx.fx.root);
         const projectState = `projects/${slug}`;
         seedHomeFile(ctx.stateRoot, `${projectState}/question-log.jsonl`, [
-            {question_id: "plan-premises-confirm", skill: "plan", question_summary: "Accept the premises?", followed_recommendation: false, source: "agent"},
-            {question_id: "plan-premises-confirm", skill: "plan", question_summary: "Accept the premises?", followed_recommendation: false, source: "agent"},
+            {question_id: "plan-publication-approve", skill: "plan", question_summary: "Approve Plan publication?", followed_recommendation: false, source: "agent"},
+            {question_id: "plan-publication-approve", skill: "plan", question_summary: "Approve Plan publication?", followed_recommendation: false, source: "agent"},
             {question_id: "autoplan-continue", skill: "autoplan", question_summary: "Continue to the next phase?", followed_recommendation: true, source: "agent"},
         ].map((row) => JSON.stringify(row)).join("\n") + "\n");
         seedHomeFile(ctx.stateRoot, `${projectState}/question-preferences.json`, `${JSON.stringify({
-            "plan-premises-confirm": "never-ask",
+            "plan-publication-approve": "never-ask",
             "autoplan-continue": "always-ask",
         }, null, 2)}\n`);
         seedHomeFile(ctx.home, ".parax/config.json", `${JSON.stringify({question_tuning: "true"})}\n`);
@@ -196,7 +196,7 @@ gateTest("plan-tune inspects a seeded question log and runs stats", async () => 
         const successfulBash = result.toolCalls.filter((call) => call.tool === "Bash" && call.resultStatus === "success");
         expect(successfulBash.some((call) => String(call.input["command"]).includes("question-log.jsonl"))).toBe(true);
         const report = reportText(ctx.fx, "PLAN-TUNE-REPORT.md");
-        expect(report).toContain("plan-premises-confirm");
+        expect(report).toContain("plan-publication-approve");
         expect(report).toMatch(/(?:TOTAL|total)\D*2/);
         expect(report).toMatch(/(?:NEVER_ASK|never-ask)\D*1/i);
         expect(report).toMatch(/(?:ALWAYS_ASK|always-ask)\D*1/i);

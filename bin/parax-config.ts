@@ -12,16 +12,13 @@ import {
     writeFileSync,
 } from "node:fs";
 import {homedir} from "node:os";
-import {dirname} from "node:path";
+import {dirname, isAbsolute, resolve} from "node:path";
 
 import type {
     InteractiveConfigChange,
     InteractiveConfigSpec,
 } from "../lib/interactive-prompts.ts";
-import {
-    normalizeBranchNamingMode,
-    paraxStateRoot,
-} from "../lib/project-settings.ts";
+import {paraxStateRoot} from "../lib/project-settings.ts";
 import {uiText} from "../lib/ui-locale.ts";
 
 // 单个配置键的默认值、取值范围和交互状态
@@ -114,7 +111,7 @@ export function setConfigValue(key: string, value: string): void {
     }
     withConfigLock(() => {
         const stored = loadStored();
-        stored[key] = value;
+        stored[key] = normalizeConfigValue(key, value);
         saveStored(stored);
     });
 }
@@ -142,7 +139,10 @@ export function applyConfigChanges(changes: readonly InteractiveConfigChange[]):
             if (change.action === "reset") {
                 delete stored[change.key];
             } else {
-                stored[change.key] = change.value;
+                stored[change.key] = normalizeConfigValue(
+                    change.key,
+                    change.value,
+                );
             }
         }
         saveStored(stored);
@@ -173,6 +173,19 @@ function expand(path: string): string {
         return `${homedir()}/${path.slice(2)}`;
     }
     return path;
+}
+
+/**
+ * 规范化需要固定存储的配置值
+ * @param key 配置键
+ * @param value 配置值
+ * @returns 规范存储值
+ */
+function normalizeConfigValue(key: string, value: string): string {
+    if (key === "workspace_root" && value !== "null") {
+        return resolve(expand(value));
+    }
+    return value;
 }
 
 /**
@@ -211,6 +224,13 @@ export function validateSet(key: string, value: string): string | null {
         return `unknown key "${key}" (known: ${Object.keys(CONFIG_KEYS).join(", ")})`;
     }
     const spec = CONFIG_KEYS[key]!;
+    if (
+        key === "workspace_root"
+        && value !== "null"
+        && !isAbsolute(expand(value))
+    ) {
+        return `illegal value "${value}" for "${key}" (expected an absolute path, or "null" to disable)`;
+    }
     if (!isValueValid(spec, value)) {
         if (spec.values === "freeform") {
             return `illegal value "${value}" for "${key}" (expected a non-empty path, or "null" to disable)`;
@@ -479,56 +499,40 @@ function loadStored(): Record<string, string> {
     let raw: string;
     try {
         raw = readFileSync(target, "utf8");
-    } catch {
-        process.stderr.write(
-            `[warn] config: cannot read ${target} — falling back to defaults\n`,
+    } catch (error) {
+        throw new Error(
+            `config: cannot read ${target}: ${(error as Error).message}`,
         );
-        return {};
     }
+    let parsed: unknown;
     try {
-        const parsed = JSON.parse(raw) as unknown;
-        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-            return {};
-        }
-        const stored: Record<string, string> = {};
-        for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-            if (typeof value !== "string") {
-                continue;
-            }
-            if (key === "branch_naming_default") {
-                const normalized = normalizeBranchNamingMode(value);
-                if (normalized) {
-                    stored[key] = normalized;
-                    continue;
-                }
-            }
-            // 已知键的非法值告警后按未设置处理
-            if (isKnownKey(key) && !isValueValid(CONFIG_KEYS[key]!, value)) {
-                // 序列化非法值，避免控制字符伪造额外告警行
-                const defaultValue = CONFIG_KEYS[key]!.default;
-                process.stderr.write(
-                    `[warn] config: illegal value ${JSON.stringify(value)} for "${key}" — using default "${defaultValue}"\n`,
-                );
-                continue;
-            }
-            stored[key] = value;
-        }
-        const legacyLanguage = stored.ui_language;
-        delete stored.ui_language;
-        if (
-            !Object.prototype.hasOwnProperty.call(stored, "tui_language")
-            && legacyLanguage !== undefined
-            && isValueValid(CONFIG_KEYS.tui_language!, legacyLanguage)
-        ) {
-            stored.tui_language = legacyLanguage;
-        }
-        return stored;
-    } catch {
-        process.stderr.write(
-            `[warn] config: ${target} is not valid JSON — falling back to defaults\n`,
+        parsed = JSON.parse(raw) as unknown;
+    } catch (error) {
+        throw new Error(
+            `config: ${target} is not valid JSON: ${(error as Error).message}`,
         );
-        return {};
     }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        throw new Error(`config: ${target} must contain one JSON object`);
+    }
+    const stored: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!isKnownKey(key)) {
+            throw new Error(`config: unknown stored key "${key}"`);
+        }
+        if (typeof value !== "string") {
+            throw new Error(`config: stored value for "${key}" must be a string`);
+        }
+        const error = validateSet(key, value);
+        if (error) {
+            throw new Error(`config: ${error}`);
+        }
+        if (normalizeConfigValue(key, value) !== value) {
+            throw new Error(`config: stored value for "${key}" is not canonical`);
+        }
+        stored[key] = value;
+    }
+    return stored;
 }
 
 /**
@@ -702,7 +706,10 @@ function dispatch(argv: readonly string[]): number {
         case "set": {
             withConfigLock(() => {
                 const stored = loadStored();
-                stored[args.key] = args.value;
+                stored[args.key] = normalizeConfigValue(
+                    args.key,
+                    args.value,
+                );
                 saveStored(stored);
             });
             return 0;

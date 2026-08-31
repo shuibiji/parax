@@ -2,7 +2,7 @@
  * @fileoverview 验证核心阶段产物中的 Bash 语法和可执行命令
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -32,6 +32,7 @@ let repo = UNINITIALIZED_DIR;
 
 beforeAll(() => {
     home = mkdtempSync(join(tmpdir(), "parax-bash-home-"));
+    mkdirSync(join(home, ".parax"), {recursive: true});
     repo = mkdtempSync(join(tmpdir(), "parax-bash-repo-"));
     const env = {
         ...process.env,
@@ -86,16 +87,12 @@ describe("generated Bash syntax", () => {
         });
     }
 
-    test("Plan related discovery uses explicit keyword placeholders", () => {
+    test("Plan related discovery uses the strict artifact command", () => {
         const block = bashBlocks("plan").find((value) =>
-            value.includes("parax-plan-locate.ts --slug")
-            && value.includes("keywords=("),
+            value.includes("parax-plan.ts find-related"),
         );
         expect(block, "Plan related-discovery block is missing").toBeDefined();
-        for (let index = 1; index <= 5; index++) {
-            expect(block).toContain(`<keyword-${index}>`);
-        }
-        expect(block).not.toMatch(/\$kw[1-5]\b/);
+        expect(block).toContain('"<keyword1>" "<keyword2>" "<keyword3>"');
         expect(PLACEHOLDER.test(block!)).toBe(true);
     });
 

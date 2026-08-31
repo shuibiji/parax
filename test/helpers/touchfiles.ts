@@ -80,14 +80,14 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     "test/skill-e2e-design-consultation.test.ts": [
         "skills/design-consultation/**", "scripts/resolvers/gen-design-runtime.ts",
         "scripts/resolvers/gen-design-system-policy.ts", "bin/parax-design.ts",
-        "bin/parax-plan-artifact.ts", "lib/design-artifact.ts", "lib/design-system-artifact.ts",
+        "bin/parax-plan.ts", "lib/design-artifact.ts", "lib/design-system-artifact.ts",
         "lib/design-taste.ts", "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
         "test/helpers/llm-judge.ts",
     ],
     "test/skill-e2e-design-shotgun.test.ts": [
         "skills/design-shotgun/**", "scripts/resolvers/gen-design-runtime.ts",
         "scripts/resolvers/gen-design-system-policy.ts", "bin/parax-design.ts",
-        "bin/parax-codex.ts", "bin/parax-plan-artifact.ts", "lib/design-artifact.ts", "lib/design-board.ts",
+        "bin/parax-codex.ts", "bin/parax-plan.ts", "lib/design-artifact.ts", "lib/design-board.ts",
         "lib/design-daemon*.ts", "lib/design-taste.ts", "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
     ],
     "test/skill-e2e-design-html.test.ts": [
@@ -99,7 +99,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
     "test/skill-e2e-design-review.test.ts": [
         "skills/design-review/**", "scripts/resolvers/gen-design-review-policy.ts",
-        "bin/parax-design.ts", "bin/parax-browser.ts", "bin/parax-plan-artifact.ts",
+        "bin/parax-design.ts", "bin/parax-browser.ts", "bin/parax-plan.ts",
         "bin/parax-review-log.ts", "bin/parax-todos.ts", "bin/parax-visual-compare.ts",
         "lib/design-artifact.ts", "lib/design-audit.ts", "lib/design-visual-comparison.ts",
         "lib/image-metadata.ts", "lib/case-visual-target.ts", "lib/plan-artifact.ts",
@@ -119,7 +119,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     // Autoplan 无界面链覆盖固定阶段和适用评审
     "test/skill-e2e-autoplan-chain.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
-        "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
     ],
     "test/skill-e2e-autoplan-ui-chain.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-design-review/**",
@@ -130,13 +130,13 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     // Autoplan 双声只覆盖计划评审的双通道接线
     "test/skill-e2e-autoplan-dual-voice.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**",
-        "bin/parax-codex.ts", "bin/parax-plan-locate.ts", "bin/parax-slug.ts",
+        "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-slug.ts",
     ],
 
     // 代码评审双声覆盖 Claude 子任务和真实 Codex 的两条计划路径
     "test/skill-e2e-review-dual-voice.test.ts": [
         "skills/review/**", "scripts/resolvers/gen-review-adversarial-step.ts",
-        "bin/parax-base-branch.ts", "bin/parax-plan-locate.ts", "bin/parax-slug.ts",
+        "bin/parax-base-branch.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-slug.ts",
         "bin/parax-case-validate.ts", "bin/parax-config.ts", "bin/parax-codex.ts",
         "lib/bdd-case-shape.ts", "test/helpers/autoplan-dual-voice.ts",
     ],
@@ -151,7 +151,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     "test/skill-e2e-checklist-consumption.test.ts": [
         "skills/implement/**", "skills/review/**", "skills/tdd/**", "skills/checklists/**",
         "bin/parax-base-branch.ts", "bin/parax-case-validate.ts", "bin/parax-config.ts",
-        "bin/parax-diff-scope.ts", "bin/parax-plan-locate.ts", "bin/parax-review-log.ts",
+        "bin/parax-diff-scope.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts",
         "bin/parax-slug.ts", "test/helpers/checklist-consumption.ts",
         "test/helpers/transcript-analysis.ts",
     ],
@@ -201,13 +201,13 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
     "test/skill-e2e-pipeline-gates.test.ts": [
         "skills/implement/**", "skills/review/**", "skills/tdd/**", "skills/checklists/**",
-        "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
         "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
     ],
     "test/skill-e2e-no-plan-branches.test.ts": ["skills/implement/**", "skills/plan/**"],
     "test/skill-e2e-exception-branches.test.ts": [
         "skills/implement/**", "skills/plan/**", "skills/plan-case/**", "skills/plan-review/**",
-        "skills/tdd/**", "skills/checklists/**", "bin/parax-plan-locate.ts",
+        "skills/tdd/**", "skills/checklists/**", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts",
         "bin/parax-slug.ts", "bin/parax-base-branch.ts",
     ],
 
@@ -221,7 +221,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     "test/skill-e2e-artifact-handoff.test.ts": [
         "skills/plan-case/**", "skills/implement/**", "skills/bdd/**",
         "skills/tdd/**", "skills/checklists/**",
-        "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
         "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
         "test/helpers/bdd-case-shape.ts",
     ],
@@ -232,13 +232,13 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "skills/plan-eng-review/**", "skills/plan-case/**", "skills/bdd/**",
         "skills/implement/**", "skills/tdd/**", "skills/checklists/**",
         "skills/review/**", "skills/ship/**",
-        "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
         "bin/parax-case-validate.ts", "bin/parax-base-branch.ts", "lib/bdd-case-shape.ts",
         "test/helpers/artifact-handoff.ts", "test/helpers/bdd-case-shape.ts",
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-plan-case-ledger-recovery.test.ts": [
-        "skills/plan-case/**", "bin/parax-plan-artifact.ts", "bin/parax-plan-locate.ts",
+        "skills/plan-case/**", "bin/parax-plan.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts",
         "bin/parax-case-validate.ts", "bin/parax-review-log.ts", "lib/plan-artifact.ts",
         "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
         "test/helpers/transcript-analysis.ts",
@@ -281,7 +281,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     // 无计划 Ship 依赖计划定位和评审账本
     "test/skill-e2e-ship-subagent-steps.test.ts": [
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
-        "bin/parax-plan-locate.ts", "bin/parax-diff-scope.ts",
+        "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-diff-scope.ts",
         "bin/parax-review-log.ts", "bin/parax-learning.ts",
     ],
 
@@ -315,7 +315,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     "test/skill-e2e-plan-case-outside-review.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
         "skills/plan-case/**", "skills/bdd/**",
-        "bin/parax-codex.ts", "bin/parax-plan-locate.ts", "bin/parax-review-log.ts",
+        "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts",
         "bin/parax-slug.ts", "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
         "test/helpers/autoplan-dual-voice.ts",
     ],
@@ -345,13 +345,13 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
     "test/skill-e2e-planning-voice-degradation.test.ts": [
         "skills/plan-review/**", "bin/parax-codex.ts", "bin/parax-config.ts",
-        "bin/parax-plan-locate.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
         "test/helpers/autoplan-dual-voice.ts",
     ],
     "test/skill-e2e-planning-voice-phases.test.ts": [
         "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
         "skills/plan-eng-review/**", "skills/plan-case/**", "skills/bdd/**",
-        "bin/parax-codex.ts", "bin/parax-plan-locate.ts", "bin/parax-review-log.ts",
+        "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts",
         "bin/parax-slug.ts", "bin/parax-case-validate.ts",
         "test/helpers/autoplan-dual-voice.ts",
     ],

@@ -5,12 +5,16 @@
 import {randomUUID} from "node:crypto";
 import {
     chmodSync,
+    closeSync,
+    fsyncSync,
     mkdirSync,
+    openSync,
     readFileSync,
     renameSync,
     rmSync,
     statSync,
     writeFileSync,
+    writeSync,
 } from "node:fs";
 import {dirname, join} from "node:path";
 
@@ -228,6 +232,70 @@ export function writeFileAtomic(target: string, content: string, mode?: number):
         }
         renameSync(temp, target);
     } catch (error) {
+        rmSync(temp, {force: true});
+        throw error;
+    }
+}
+
+/**
+ * 可测试的持久化原子写入阶段回调
+ */
+export interface DurableAtomicWriteLifecycle {
+    afterPartialWrite?: () => void;
+    beforeRename?: () => void;
+    afterRename?: () => void;
+}
+
+/**
+ * 持久化写入完整临时文件后原子替换目标文件
+ * @param target 目标文件路径
+ * @param content 文件内容
+ * @param mode 需要保留的文件权限
+ * @param lifecycle 可选写入阶段回调
+ */
+export function writeFileAtomicDurable(
+    target: string,
+    content: string,
+    mode?: number,
+    lifecycle: DurableAtomicWriteLifecycle = {},
+): void {
+    const parent = dirname(target);
+    const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
+    let descriptor: number | null = null;
+    try {
+        mkdirSync(parent, {recursive: true});
+        descriptor = openSync(temp, "wx", mode);
+        const bytes = Buffer.from(content, "utf8");
+        if (lifecycle.afterPartialWrite && bytes.length > 1) {
+            const splitAt = Math.floor(bytes.length / 2);
+            writeSync(descriptor, bytes.subarray(0, splitAt));
+            lifecycle.afterPartialWrite();
+            writeSync(descriptor, bytes.subarray(splitAt));
+        } else {
+            writeSync(descriptor, bytes);
+            lifecycle.afterPartialWrite?.();
+        }
+        if (mode !== undefined) {
+            chmodSync(temp, mode);
+        }
+        fsyncSync(descriptor);
+        closeSync(descriptor);
+        descriptor = null;
+        lifecycle.beforeRename?.();
+        renameSync(temp, target);
+        lifecycle.afterRename?.();
+        if (process.platform !== "win32") {
+            const directoryDescriptor = openSync(parent, "r");
+            try {
+                fsyncSync(directoryDescriptor);
+            } finally {
+                closeSync(directoryDescriptor);
+            }
+        }
+    } catch (error) {
+        if (descriptor !== null) {
+            closeSync(descriptor);
+        }
         rmSync(temp, {force: true});
         throw error;
     }

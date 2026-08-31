@@ -59,20 +59,13 @@ import {
     replacePlanRestorePoint,
     replaceProposedDesign,
     replaceReviewReport,
-    upsertApprovedMockups,
 } from "../lib/plan-artifact.ts";
 import {sanitizeBranch, slugify} from "./parax-slug.ts";
 
 // 同一秒内分配计划文件名的最大尝试次数
-const NEW_PLAN_ALLOCATION_ATTEMPTS = 60;
-// 计划和临时语义输入的最大字节数
+const PLAN_ALLOCATION_ATTEMPTS = 60;
+// 计划和语义输入的最大字节数
 const MAX_PLAN_TEXT_BYTES = 16 * 1024 * 1024;
-// Autoplan 汇总任务时采用的固定阶段顺序
-const AUTOPLAN_TASK_PHASES = [
-    "plan-review",
-    "design-review",
-    "plan-eng-review",
-] as const;
 // 原子替换中断后可能遗留的临时文件后缀
 const PLAN_ATOMIC_TEMP_SUFFIX = /^\d+\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/i;
 // 计划修订暂存目录中受管的原子替换临时文件
@@ -392,7 +385,7 @@ function preparePlanRevision(rawPlanPath: string): PlanRevisionPaths {
 }
 
 /**
- * 查找当前分支最近修改的规范计划
+ * 查找当前分支文件名时间戳最新的规范计划
  * @param planDir 当前项目的计划目录
  * @param branchKey 文件名中的分支片段
  * @returns 最近计划的文件名或空值
@@ -408,13 +401,12 @@ function latestBranchPlanFilename(planDir: string, branchKey: string): string | 
             return [];
         }
         const path = join(planDir, name);
-        const stats = lstatSync(path);
-        if (!stats.isFile()) {
+        if (!lstatSync(path).isFile()) {
             throw new Error("PLAN: INVALID_PRIOR_PLAN");
         }
-        return [{name, modifiedAt: stats.mtimeMs}];
+        return [{name, stamp: matched[1]!}];
     }).sort((left, right) => (
-        right.modifiedAt - left.modifiedAt
+        right.stamp.localeCompare(left.stamp)
         || right.name.localeCompare(left.name)
     ));
     const prior = candidates[0];
@@ -426,29 +418,29 @@ function latestBranchPlanFilename(planDir: string, branchKey: string): string | 
 }
 
 /**
- * 校验语义输入并发布一个新计划
- * @param inputPath 计划基础正文语义输入路径
- * @returns 已发布的规范计划路径
+ * 根据用户接受的语义内容发布正式计划
+ * @param input 用户接受的闭合语义 JSON
+ * @returns 发布后严格读回的完整计划快照
  */
-function publishNewPlan(inputPath: string): string {
+function publishPlan(input: string): PlanSnapshot {
+    const draft = parseAcceptedPlanInput(parseJsonText(input, "PLAN_INPUT"));
     const root = repositoryRoot();
     const branch = gitOutput(["branch", "--show-current"], root);
     if (!branch) {
         throw new Error("PLAN: DETACHED_HEAD");
     }
-    const draft = readPlanBaseDraft(inputPath, false);
     const user = slugify(gitOutput(["config", "user.name"], root) || "unknown");
     const branchKey = sanitizeBranch(branch);
     const planDir = projectPlanDir(root);
     const allocationLock = join(planDir, ".parax-plan-create");
 
-    return withFileLock(allocationLock, "parax plan allocation", () => {
+    const planPath = withFileLock(allocationLock, "parax plan allocation", () => {
         cleanupPlanFamilyAtomicTemps(planDir);
         const supersedes = latestBranchPlanFilename(planDir, branchKey);
         const content = replacePlanBase("# Plan\n", {...draft, supersedes});
         assertPlanShape(content);
         const now = Date.now();
-        for (let offset = 0; offset < NEW_PLAN_ALLOCATION_ATTEMPTS; offset++) {
+        for (let offset = 0; offset < PLAN_ALLOCATION_ATTEMPTS; offset++) {
             const stamp = planTimestamp(new Date(now + offset * 1_000));
             const planPath = join(planDir, `${user}-${branchKey}-plan-${stamp}.md`);
             if (existsSync(planPath)) {
@@ -459,6 +451,7 @@ function publishNewPlan(inputPath: string): string {
         }
         throw new Error("PLAN: NAME_ALLOCATION_EXHAUSTED");
     });
+    return snapshotDurablePlan(planPath);
 }
 
 /**
@@ -494,18 +487,63 @@ function read(path: string, label: string): string {
 }
 
 /**
+ * 从标准输入读取有界 UTF-8 文本
+ * @param label 错误标签
+ * @returns 完整标准输入
+ */
+async function readStandardInput(label: string): Promise<string> {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of process.stdin) {
+        const bytes = typeof chunk === "string"
+            ? new TextEncoder().encode(chunk)
+            : new Uint8Array(chunk);
+        size += bytes.byteLength;
+        if (size > MAX_PLAN_TEXT_BYTES) {
+            throw new Error(`INVALID_${label}: exceeds ${MAX_PLAN_TEXT_BYTES} bytes`);
+        }
+        chunks.push(bytes);
+    }
+    const merged = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    let content: string;
+    try {
+        content = new TextDecoder("utf-8", {fatal: true}).decode(merged);
+    } catch {
+        throw new Error(`INVALID_${label}: invalid UTF-8`);
+    }
+    if (content.includes("\0") || content.includes("\r")) {
+        throw new Error(`INVALID_${label}: expected LF text without NUL`);
+    }
+    return content;
+}
+
+/**
+ * 解析 JSON 文本
+ * @param content JSON 文本
+ * @param label 错误标签
+ * @returns 已解析但尚未细化类型的值
+ */
+function parseJsonText(content: string, label: string): unknown {
+    try {
+        return JSON.parse(content);
+    } catch {
+        throw new Error(`INVALID_${label}: expected JSON`);
+    }
+}
+
+/**
  * 读取临时语义数据中的 JSON 值
  * @param path 临时数据路径
  * @param label 错误标签
  * @returns 已解析但尚未细化类型的值
  */
 function readJson(path: string, label: string): unknown {
-    const content = read(path, label);
-    try {
-        return JSON.parse(content);
-    } catch {
-        throw new Error(`INVALID_${label}: expected JSON`);
-    }
+    return parseJsonText(read(path, label), label);
 }
 
 /**
@@ -599,56 +637,6 @@ function readImplementationTaskDrafts(
 }
 
 /**
- * 汇总 Autoplan 三个阶段保留的任务语义输入
- * @param planPath 完整暂存计划路径
- * @param inputPaths 按固定阶段顺序排列的输入路径
- */
-function aggregateAutoplanTaskInputs(
-    planPath: string,
-    inputPaths: readonly string[],
-): void {
-    if (inputPaths.length !== AUTOPLAN_TASK_PHASES.length) {
-        throw new Error("PLAN: INVALID_AUTOPLAN_TASK_INPUTS");
-    }
-    const priorityOrder = {P1: 0, P2: 1, P3: 2} as const;
-    const candidates = AUTOPLAN_TASK_PHASES.flatMap((phase, phaseIndex) => {
-        const inputPath = inputPaths[phaseIndex]!;
-        if (phase === "design-review" && inputPath === "none") {
-            return [];
-        }
-        if (inputPath === "none") {
-            throw new Error(`PLAN: AUTOPLAN_TASK_INPUT_REQUIRED: ${phase}`);
-        }
-        return readImplementationTaskDrafts(inputPath).tasks.map((task) => {
-            const prefix = `${phase} — `;
-            if (!task.surfacedBy.startsWith(prefix) || task.surfacedBy.slice(prefix.length).trim() === "") {
-                throw new Error(`PLAN: AUTOPLAN_TASK_PHASE_MISMATCH: ${phase}`);
-            }
-            return {task, phaseIndex};
-        });
-    }).sort((left, right) => (
-        priorityOrder[left.task.priority] - priorityOrder[right.task.priority]
-        || left.phaseIndex - right.phaseIndex
-        || left.task.component.localeCompare(right.task.component)
-        || left.task.title.localeCompare(right.task.title)
-    ));
-    const tasks: ImplementationTaskDraft[] = [];
-    const seen = new Set<string>();
-    for (const {task} of candidates) {
-        const key = JSON.stringify([task.component, [...task.files].sort(), task.title]);
-        if (!seen.has(key)) {
-            seen.add(key);
-            tasks.push(task);
-        }
-    }
-    rewritePlan(planPath, (plan) => replaceImplementationTasks(
-        plan,
-        tasks,
-        tasks.length === 0 ? "No tasks emitted from any Autoplan review phase." : null,
-    ));
-}
-
-/**
  * 解析决策审计的结构化临时数据
  * @param path 临时数据路径
  * @returns 不含序号的决策审计记录
@@ -667,44 +655,89 @@ function readDecisionAuditDraft(path: string): DecisionAuditDraft {
 }
 
 /**
- * 解析计划基础正文的结构化临时数据
- * @param path 临时数据路径
- * @param includeMetadata 输入是否包含 TypeScript 管理的元数据
+ * 校验可选计划正文节点
+ * @param value 待校验的正文值
+ * @param field 错误中使用的字段名
+ * @returns 空值或经过校验的非空正文
+ */
+function parseNullablePlanSection(value: unknown, field: string): string | null {
+    if (value === null) {
+        return null;
+    }
+    if (typeof value !== "string" || value.trim() === "") {
+        throw new Error(`INVALID_PLAN_INPUT: ${field} must be a non-empty string or null`);
+    }
+    return value;
+}
+
+/**
+ * 解析计划基础正文的结构化语义
+ * @param value 待校验的语义值
  * @returns 关联元数据、独立复核证据和十四个可选正文节点
  */
-function readPlanBaseDraft(path: string, includeMetadata = true): PlanBaseDraft {
-    const fields = [
-        ...(includeMetadata ? ["supersedes", "restorePoint"] : []),
-        "sections",
-        "independentReviewEvidence",
-    ];
+function parsePlanBaseDraft(value: unknown): PlanBaseDraft {
     const root = closedObject(
-        readJson(path, "PLAN_INPUT"),
-        fields,
+        value,
+        ["supersedes", "restorePoint", "sections", "independentReviewEvidence"],
         "PLAN_INPUT",
     );
-    const stringFields = [
-        ...(includeMetadata ? ["supersedes", "restorePoint"] : []),
-        "independentReviewEvidence",
-    ];
-    for (const field of stringFields) {
+    for (const field of ["supersedes", "restorePoint"]) {
         if (root[field] !== null && typeof root[field] !== "string") {
             throw new Error(`INVALID_PLAN_INPUT: ${field} must be string or null`);
         }
     }
     const sectionFields = PLAN_BASE_SECTION_FIELDS.map(([field]) => field);
     const sections = closedObject(root["sections"], sectionFields, "PLAN_INPUT_SECTIONS");
-    for (const field of sectionFields) {
-        if (sections[field] !== null && typeof sections[field] !== "string") {
-            throw new Error(`INVALID_PLAN_INPUT: sections.${field} must be string or null`);
-        }
-    }
+    const parsedSections = Object.fromEntries(
+        sectionFields.map((field) => [
+            field,
+            parseNullablePlanSection(sections[field], `sections.${field}`),
+        ]),
+    ) as PlanBaseDraft["sections"];
     return {
-        supersedes: includeMetadata ? root["supersedes"] as string | null : null,
-        restorePoint: includeMetadata ? root["restorePoint"] as string | null : null,
-        sections: sections as PlanBaseDraft["sections"],
-        independentReviewEvidence: root["independentReviewEvidence"] as string | null,
+        supersedes: root["supersedes"] as string | null,
+        restorePoint: root["restorePoint"] as string | null,
+        sections: parsedSections,
+        independentReviewEvidence: parseNullablePlanSection(
+            root["independentReviewEvidence"],
+            "independentReviewEvidence",
+        ),
     };
+}
+
+/**
+ * 解析用户接受的新计划语义
+ * @param value 待校验的扁平语义值
+ * @returns 不含发布元数据的计划基础正文
+ */
+function parseAcceptedPlanInput(value: unknown): PlanBaseDraft {
+    const sectionFields = PLAN_BASE_SECTION_FIELDS.map(([field]) => field);
+    const fields = [...sectionFields, "independentReviewEvidence"];
+    const root = closedObject(value, fields, "PLAN_INPUT");
+    const sections = Object.fromEntries(
+        sectionFields.map((field) => [
+            field,
+            parseNullablePlanSection(root[field], field),
+        ]),
+    ) as PlanBaseDraft["sections"];
+    return {
+        supersedes: null,
+        restorePoint: null,
+        sections,
+        independentReviewEvidence: parseNullablePlanSection(
+            root["independentReviewEvidence"],
+            "independentReviewEvidence",
+        ),
+    };
+}
+
+/**
+ * 从文件读取计划基础正文语义
+ * @param path 语义输入路径
+ * @returns 关联元数据、独立复核证据和十四个可选正文节点
+ */
+function readPlanBaseDraft(path: string): PlanBaseDraft {
+    return parsePlanBaseDraft(readJson(path, "PLAN_INPUT"));
 }
 
 /**
@@ -860,7 +893,7 @@ function listDurablePlanSnapshots(): PlanSnapshot[] {
  * @param values 一至五个关键词参数
  * @returns 按文件名排序的相关计划快照
  */
-function relatedDurablePlans(values: readonly string[]): PlanSnapshot[] {
+function relatedPlans(values: readonly string[]): PlanSnapshot[] {
     const keywords = validateRelatedPlanKeywords(values)
         .map((keyword) => keyword.toLocaleLowerCase("en-US"));
     const plans = listDurablePlanSnapshots();
@@ -922,11 +955,11 @@ function replaceMockups(planPath: string, bodyPath: string, designRunId: string)
 }
 
 /**
- * 使用完整临时正文替换计划文件
- * @param planPath 计划文件路径
- * @param bodyPath 临时正文路径
+ * 使用完整工作副本发布计划修订
+ * @param planPath 已发布计划路径
+ * @param bodyPath 修订工作副本路径
  */
-function replacePlan(planPath: string, bodyPath: string): void {
+function publishPlanRevision(planPath: string, bodyPath: string): void {
     const canonicalPlan = validateExistingPlanPath(planPath);
     const canonicalBody = validateStagedPlanPath(bodyPath);
     withFileLock(canonicalBody, "parax staged plan publication", () => {
@@ -954,22 +987,26 @@ function replacePlan(planPath: string, bodyPath: string): void {
  * 执行计划产物读取校验或替换命令
  * @returns 进程退出码
  */
-function main(): number {
+async function main(): Promise<number> {
     const command = process.argv[2] ?? "";
-    if (command === "new-publish") {
-        if (process.argv.length !== 4) {
+    // 发布用户确认的新计划
+    if (command === "publish") {
+        if (process.argv.length !== 3) {
             throw new Error(
-                "usage: parax-plan-artifact.ts new-publish <input.json>",
+                "usage: parax-plan.ts publish",
             );
         }
-        const published = publishNewPlan(process.argv[3]!);
-        process.stdout.write(`PLAN_PUBLISHED=${published}\n`);
+        const snapshot = publishPlan(await readStandardInput("PLAN_INPUT"));
+        process.stdout.write(
+            `PLAN_PUBLISHED=${snapshot.planPath}\nPLAN_SNAPSHOT=${JSON.stringify(snapshot)}\n`,
+        );
         return 0;
     }
-    if (command === "revision-prepare") {
+    // 从已发布计划创建修订工作副本
+    if (command === "prepare-revision") {
         if (process.argv.length !== 4) {
             throw new Error(
-                "usage: parax-plan-artifact.ts revision-prepare <plan.md>",
+                "usage: parax-plan.ts prepare-revision <plan.md>",
             );
         }
         const prepared = preparePlanRevision(process.argv[3]!);
@@ -978,127 +1015,38 @@ function main(): number {
         );
         return 0;
     }
-    if (command === "related-durable") {
+    // 按关键词查找相关的已发布计划
+    if (command === "find-related") {
         const keywords = process.argv.slice(3);
         if (keywords.length < 1 || keywords.length > 5) {
             throw new Error(
-                "usage: parax-plan-artifact.ts related-durable <keyword> [keyword...]",
+                "usage: parax-plan.ts find-related <keyword> [keyword...]",
             );
         }
-        process.stdout.write(`${JSON.stringify({plans: relatedDurablePlans(keywords)})}\n`);
+        process.stdout.write(`${JSON.stringify({plans: relatedPlans(keywords)})}\n`);
         return 0;
     }
     const planPath = process.argv[3] ?? "";
     if (planPath === "") {
         throw new Error(
-            "usage: parax-plan-artifact.ts <new-publish <input.json> | revision-prepare <plan.md> | related-durable <keyword> [keyword...] | snapshot|snapshot-durable|read|read-durable|check|check-durable|plan-base-read|case-read|design-read|failure-modes-read|implementation-tasks-read|decision-audit-read|design-proposal-read|design-direction-read|plan-base-replace-staged|restore-point-replace-staged|failure-modes-replace-staged|implementation-tasks-replace-staged|implementation-tasks-merge-staged|implementation-tasks-aggregate-autoplan-staged|decision-audit-append-staged|case-replace|case-replace-staged|report-replace|report-replace-staged|design-proposal-replace|design-proposal-replace-staged|design-direction-replace|design-direction-replace-staged|mockups-render|mockups-replace|mockups-replace-staged|plan-replace> <plan.md> [body.md] [design-run-id]",
+            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|replace-base|replace-failure-modes|replace-tasks|merge-tasks|append-decision|replace-case-report|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan.md> [body.md] [design-run-id]",
         );
     }
-    if ((command === "snapshot" || command === "snapshot-durable") && process.argv.length === 4) {
-        const snapshot = command === "snapshot-durable"
-            ? snapshotDurablePlan(planPath)
-            : snapshotPlan(planPath);
-        process.stdout.write(`${JSON.stringify(snapshot)}\n`);
+    // 读取并校验已发布计划
+    if (command === "read-published" && process.argv.length === 4) {
+        process.stdout.write(`${JSON.stringify(snapshotDurablePlan(planPath))}\n`);
         return 0;
     }
-    if (
-        command === "implementation-tasks-aggregate-autoplan-staged"
-        && process.argv.length === 7
-    ) {
-        const target = validateStagedPlanPath(planPath);
-        aggregateAutoplanTaskInputs(target, process.argv.slice(4, 7));
-        process.stdout.write("AUTOPLAN_IMPLEMENTATION_TASKS_AGGREGATED\n");
-        return 0;
-    }
-    if ((command === "check" || command === "check-durable") && process.argv.length === 4) {
-        const checkedPath = command === "check-durable"
-            ? validateExistingPlanPath(planPath)
-            : planPath;
-        assertPlanShape(read(checkedPath, "PLAN"));
-        process.stdout.write("VALID_PLAN_ARTIFACT\n");
-        return 0;
-    }
-    if ((command === "read" || command === "read-durable") && process.argv.length === 4) {
-        const readablePath = command === "read-durable"
-            ? validateExistingPlanPath(planPath)
-            : planPath;
-        const plan = read(readablePath, "PLAN");
-        assertPlanShape(plan);
-        process.stdout.write(plan);
-        return 0;
-    }
-    if (command === "plan-base-read" && process.argv.length === 4) {
-        const base = withFileLock(planPath, "parax plan base read", () => {
-            const plan = read(planPath, "PLAN");
-            assertPlanShape(plan);
-            return extractPlanBase(plan);
-        });
-        process.stdout.write(`${JSON.stringify(base)}\n`);
-        return 0;
-    }
-    if (
-        (
-            command === "failure-modes-read"
-            || command === "implementation-tasks-read"
-            || command === "decision-audit-read"
-        )
-        && process.argv.length === 4
-    ) {
-        const plan = read(planPath, "PLAN");
-        assertPlanShape(plan);
-        const value = command === "failure-modes-read"
-            ? extractFailureModes(plan)
-            : command === "implementation-tasks-read"
-                ? extractImplementationTasks(plan)
-                : extractDecisionAuditTrail(plan);
-        if (value === null) {
-            const marker = command === "failure-modes-read"
-                ? "NO_FAILURE_MODES"
-                : command === "implementation-tasks-read"
-                    ? "NO_IMPLEMENTATION_TASKS"
-                    : "NO_DECISION_AUDIT_TRAIL";
-            process.stdout.write(`${marker}\n`);
-            return 3;
-        }
-        process.stdout.write(`${JSON.stringify(value)}\n`);
-        return 0;
-    }
-    if (command === "case-read" && process.argv.length === 4) {
-        const plan = read(planPath, "PLAN");
-        assertPlanShape(plan);
-        const body = extractCaseReport(plan);
-        if (body === null) {
-            process.stdout.write("NO_CASE\n");
-            return 3;
-        }
-        process.stdout.write(body);
-        return 0;
-    }
-    if (command === "design-read" && process.argv.length === 4) {
-        const plan = read(planPath, "PLAN");
-        assertPlanShape(plan);
-        process.stdout.write(`${JSON.stringify(extractDesignEvidence(plan))}\n`);
-        return 0;
-    }
-    if (
-        (command === "design-proposal-read" || command === "design-direction-read")
-        && process.argv.length === 4
-    ) {
-        const plan = read(planPath, "PLAN");
-        assertPlanShape(plan);
-        const body = command === "design-proposal-read"
-            ? extractProposedDesign(plan)
-            : extractApprovedDesignDirection(plan);
-        if (body === null) {
-            process.stdout.write(command === "design-proposal-read" ? "NO_DESIGN_PROPOSAL\n" : "NO_DESIGN_DIRECTION\n");
-            return 3;
-        }
-        process.stdout.write(body);
+    // 读取并校验修订工作副本
+    if (command === "read-revision" && process.argv.length === 4) {
+        const revisionPath = validateStagedPlanPath(planPath);
+        process.stdout.write(`${JSON.stringify(snapshotPlan(revisionPath))}\n`);
         return 0;
     }
     const bodyPath = process.argv[4] ?? "";
+    // 设置修订工作副本关联的恢复点
     if (
-        command === "restore-point-replace-staged"
+        command === "set-restore-point"
         && bodyPath !== ""
         && process.argv.length === 5
     ) {
@@ -1107,101 +1055,92 @@ function main(): number {
             const restorePoint = validateRestorePointPath(bodyPath, plan);
             return replacePlanRestorePoint(plan, restorePoint);
         });
-        process.stdout.write("PLAN_RESTORE_POINT_REPLACED\n");
+        process.stdout.write("PLAN_RESTORE_POINT_SET\n");
         return 0;
     }
+    // 更新修订工作副本中的结构化节点
     if (
         (
-            command === "plan-base-replace-staged"
-            || command === "failure-modes-replace-staged"
-            || command === "implementation-tasks-replace-staged"
-            || command === "implementation-tasks-merge-staged"
-            || command === "decision-audit-append-staged"
+            command === "replace-base"
+            || command === "replace-failure-modes"
+            || command === "replace-tasks"
+            || command === "merge-tasks"
+            || command === "append-decision"
         )
         && bodyPath !== ""
         && process.argv.length === 5
     ) {
         const target = validateStagedPlanPath(planPath);
-        if (command === "plan-base-replace-staged") {
+        // 替换基础计划节点
+        if (command === "replace-base") {
             const input = readPlanBaseDraft(bodyPath);
             rewritePlan(target, (plan) => replacePlanBase(plan, input));
             process.stdout.write("PLAN_BASE_REPLACED\n");
             return 0;
         }
-        if (command === "failure-modes-replace-staged") {
+        // 替换失败模式节点
+        if (command === "replace-failure-modes") {
             const rows = readFailureModeDrafts(bodyPath);
             rewritePlan(target, (plan) => replaceFailureModes(plan, rows));
             process.stdout.write("FAILURE_MODES_REPLACED\n");
             return 0;
         }
+        // 完整替换或合并实施任务
         if (
-            command === "implementation-tasks-replace-staged"
-            || command === "implementation-tasks-merge-staged"
+            command === "replace-tasks"
+            || command === "merge-tasks"
         ) {
             const input = readImplementationTaskDrafts(bodyPath);
             rewritePlan(
                 target,
-                (plan) => command === "implementation-tasks-merge-staged"
+                (plan) => command === "merge-tasks"
                     ? mergeImplementationTasks(plan, input.tasks, input.placeholder)
                     : replaceImplementationTasks(plan, input.tasks, input.placeholder),
             );
             process.stdout.write(
-                command === "implementation-tasks-merge-staged"
+                command === "merge-tasks"
                     ? "IMPLEMENTATION_TASKS_MERGED\n"
                     : "IMPLEMENTATION_TASKS_REPLACED\n",
             );
             return 0;
         }
+        // 追加决策审计记录
         const draft = readDecisionAuditDraft(bodyPath);
         rewritePlan(target, (plan) => appendDecisionAuditRow(plan, draft));
         process.stdout.write("DECISION_AUDIT_APPENDED\n");
         return 0;
     }
-    if (
-        command === "mockups-render"
-        || command === "mockups-replace"
-        || command === "mockups-replace-staged"
-    ) {
+    // 替换已批准原型节点
+    if (command === "replace-mockups") {
         const designRunId = process.argv[5] ?? "";
         if (bodyPath === "" || designRunId === "" || process.argv.length !== 6) {
             throw new Error(
-                `usage: parax-plan-artifact.ts ${command} <plan.md> <body.md> <design-run-id>`,
+                "usage: parax-plan.ts replace-mockups <revision.md> <body.md> <design-run-id>",
             );
         }
-        if (command === "mockups-render") {
-            const plan = read(planPath, "PLAN");
-            assertPlanShape(plan);
-            const next = upsertApprovedMockups(plan, read(bodyPath, "APPROVED_MOCKUPS"), designRunId);
-            assertPlanShape(next);
-            process.stdout.write(next);
-            return 0;
-        }
-        const target = command === "mockups-replace-staged"
-            ? validateStagedPlanPath(planPath)
-            : validateExistingPlanPath(planPath);
-        replaceMockups(target, bodyPath, designRunId);
+        replaceMockups(validateStagedPlanPath(planPath), bodyPath, designRunId);
         process.stdout.write("APPROVED_MOCKUPS_REPLACED\n");
         return 0;
     }
-    if (command === "plan-replace") {
+    // 将修订工作副本发布回正式计划
+    if (command === "publish-revision") {
         if (bodyPath === "" || process.argv.length !== 5) {
             throw new Error(
-                "usage: parax-plan-artifact.ts plan-replace <plan.md> <body.md>",
+                "usage: parax-plan.ts publish-revision <published-plan.md> <revision.md>",
             );
         }
-        replacePlan(planPath, bodyPath);
-        process.stdout.write("PLAN_REPLACED\n");
+        publishPlanRevision(planPath, bodyPath);
+        process.stdout.write("PLAN_REVISION_PUBLISHED\n");
         return 0;
     }
     if (bodyPath === "" || process.argv.length !== 5) {
         throw new Error(
-            "usage: parax-plan-artifact.ts <case-replace|case-replace-staged|report-replace|report-replace-staged|design-proposal-replace|design-proposal-replace-staged|design-direction-replace|design-direction-replace-staged> <plan.md> <body.md>",
+            "usage: parax-plan.ts <replace-case-report|replace-review-report|replace-design-proposal|replace-design-direction> <revision.md> <body.md>",
         );
     }
-    if (command === "case-replace" || command === "case-replace-staged") {
-        const target = command.endsWith("-staged")
-            ? validateStagedPlanPath(planPath)
-            : validateExistingPlanPath(planPath);
+    // 替换验收案例报告
+    if (command === "replace-case-report") {
+        const target = validateStagedPlanPath(planPath);
         const body = read(bodyPath, "CASE");
         withFileLock(target, "parax plan artifact", () => {
             const plan = read(target, "PLAN");
@@ -1216,18 +1155,15 @@ function main(): number {
         process.stdout.write("CASE_REPLACED\n");
         return 0;
     }
-    if (command === "report-replace" || command === "report-replace-staged") {
-        const target = command.endsWith("-staged")
-            ? validateStagedPlanPath(planPath)
-            : validateExistingPlanPath(planPath);
-        rewrite(target, bodyPath, replaceReviewReport);
+    // 替换计划评审报告
+    if (command === "replace-review-report") {
+        rewrite(validateStagedPlanPath(planPath), bodyPath, replaceReviewReport);
         process.stdout.write("REVIEW_REPORT_REPLACED\n");
         return 0;
     }
-    if (command === "design-proposal-replace" || command === "design-proposal-replace-staged") {
-        const target = command.endsWith("-staged")
-            ? validateStagedPlanPath(planPath)
-            : validateExistingPlanPath(planPath);
+    // 替换设计方案节点
+    if (command === "replace-design-proposal") {
+        const target = validateStagedPlanPath(planPath);
         const input = readDesignSystemInputFile(bodyPath, "DESIGN_PROPOSAL_INPUT");
         rewritePlan(target, (plan) => {
             const current = extractProposedDesign(plan);
@@ -1240,11 +1176,13 @@ function main(): number {
         process.stdout.write("DESIGN_PROPOSAL_REPLACED\n");
         return 0;
     }
-    if (command === "design-direction-replace" || command === "design-direction-replace-staged") {
-        const target = command.endsWith("-staged")
-            ? validateStagedPlanPath(planPath)
-            : validateExistingPlanPath(planPath);
-        rewrite(target, bodyPath, replaceApprovedDesignDirection);
+    // 替换已批准设计方向节点
+    if (command === "replace-design-direction") {
+        rewrite(
+            validateStagedPlanPath(planPath),
+            bodyPath,
+            replaceApprovedDesignDirection,
+        );
         process.stdout.write("DESIGN_DIRECTION_REPLACED\n");
         return 0;
     }
@@ -1253,7 +1191,7 @@ function main(): number {
 
 if (import.meta.main) {
     try {
-        process.exitCode = main();
+        process.exitCode = await main();
     } catch (error) {
         process.stderr.write(`${(error as Error).message}\n`);
         process.exitCode = 2;

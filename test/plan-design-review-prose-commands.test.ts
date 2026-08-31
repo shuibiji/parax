@@ -21,7 +21,7 @@ import type {BuildContext} from "../scripts/resolvers";
 const ROOT = join(import.meta.dir, "..");
 const TEMPLATE = join(ROOT, "skills", "plan-design-review", "SKILL.md.tmpl");
 const GENERATED = join(ROOT, "skills", "plan-design-review", "SKILL.md");
-const PLAN_CLI = join(ROOT, "bin", "parax-plan-artifact.ts");
+const PLAN_CLI = join(ROOT, "bin", "parax-plan.ts");
 const REVIEW_LOG_CLI = join(ROOT, "bin", "parax-review-log.ts");
 const DESIGN_CLI = join(ROOT, "bin", "parax-design.ts");
 const TINY_PNG = Buffer.from(
@@ -108,8 +108,8 @@ function publicationBlocks(text: string): PublicationBlocks {
     const blocks = bashBlocks(text);
     return {
         setup: oneBlock(blocks, "approved-mockups.XXXXXXXX.md"),
-        render: oneBlock(blocks, "parax-plan-artifact.ts mockups-replace"),
-        publish: oneBlock(blocks, "parax-plan-artifact.ts plan-replace"),
+        render: oneBlock(blocks, "parax-plan.ts mockups-replace"),
+        publish: oneBlock(blocks, "parax-plan.ts plan-replace"),
     };
 }
 

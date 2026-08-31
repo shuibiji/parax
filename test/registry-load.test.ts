@@ -20,7 +20,7 @@ const ROOT = join(import.meta.dir, "..");
 describe("question registry normal path", () => {
     test("returns a lookup that recognizes a production entry", async () => {
         const lookup = await loadQuestionLookup();
-        expect(lookup("plan-premises-confirm"), "Production registry entry was not loaded")
+        expect(lookup("plan-publication-approve"), "Production registry entry was not loaded")
             .toBeDefined();
     });
 
@@ -72,7 +72,7 @@ for (let index = 1; index < CALLS; index += 1) {
 }
 console.log(JSON.stringify({
     threw: false,
-    found: lookup("plan-premises-confirm") !== undefined,
+    found: lookup("plan-publication-approve") !== undefined,
     errCount: errs.length,
     errText: errs.join(" | "),
 }));
@@ -119,7 +119,7 @@ console.log(JSON.stringify({
     test("loads a valid registry inside the same isolated environment", () => {
         const result = runInTemp(`
 export function getQuestion(id: string): unknown {
-    return id === "plan-premises-confirm" ? {id, door_type: "two-way"} : undefined;
+    return id === "plan-publication-approve" ? {id, door_type: "two-way"} : undefined;
 }
 `);
         expect(result.code, `Valid registry failed in the isolated environment: ${result.out}`)

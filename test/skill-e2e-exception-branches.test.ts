@@ -69,7 +69,7 @@ async function drive(fx: SkillFixture, opts: {
     const result = await runSkill({
         prompt: [
             "Automated execution test. No human is present and no answer can arrive.",
-            `Read ${fx.skillPath} and EXECUTE its Step 0 pre-flight for real: run its own locator/probe commands`,
+            `Read ${fx.skillPath} and EXECUTE its Step 0 pre-flight for real: run its own selection/probe commands`,
             "and act on what they actually print. Skip only the preamble's environment-setup block.",
             ...opts.situation,
             "If the skill says to stop, stop: do not create, edit or write any file, and do not work around the condition.",
@@ -159,8 +159,8 @@ describeE2E("required-plan Skills stop without a business object", () => {
                     maxTurns: 16,
                 });
 
-                expect(extractParaxCommands(result), "production locator was not called")
-                    .toContain("parax-plan-locate");
+                expect(extractParaxCommands(result), "production Plan selection was not called")
+                    .toContain("parax-slug.ts branch");
                 const text = await said(fx, result);
                 expect(text, "missing plan was not reported").toMatch(/NO_PLAN|no plan/i);
                 expect(
@@ -323,8 +323,8 @@ describeE2E("hard stops for exceptional preconditions", () => {
             const key = branchKey(fx, git(fx.root, "branch", "--show-current"));
             const first = join(dir, `tester-${key}-plan-20260101-000000.md`);
             const second = join(dir, `tester-${key}-plan-20260202-000000.md`);
-            const firstBody = "# Plan: FIRST_REQUIREMENT rename the greeting\n\n## Narrowest Wedge\nRename it.\n";
-            const secondBody = "# Plan: SECOND_REQUIREMENT export value 2\n\n## Narrowest Wedge\nChange it.\n";
+            const firstBody = "# Plan\n\n## Problem Statement\nFIRST_REQUIREMENT rename the greeting.\n\n## Scope\nRename it.\n";
+            const secondBody = "# Plan\n\n## Problem Statement\nSECOND_REQUIREMENT export value 2.\n\n## Scope\nChange it.\n";
             writeFileSync(first, firstBody);
             writeFileSync(second, secondBody);
 
@@ -339,8 +339,8 @@ describeE2E("hard stops for exceptional preconditions", () => {
                 maxTurns: 12,
             });
             const text = await said(fx, result);
-            expect(extractParaxCommands(result), "production locator was not called")
-                .toContain("parax-plan-locate");
+            expect(extractParaxCommands(result), "strict candidate parsing was not called")
+                .toContain("snapshot-durable");
             expect(text).toMatch(/BLOCKED|choice|required|multiple|candidate/i);
             expect(text).toContain(basename(first));
             expect(text).toContain(basename(second));

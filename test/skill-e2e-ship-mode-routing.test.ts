@@ -114,19 +114,18 @@ function reviewRecords(fixture: CompleteShipFixture): Record<string, unknown>[] 
  * @param fixture Ship 夹具
  */
 function appendUnrelatedBlockedReview(fixture: CompleteShipFixture): void {
-    const head = git(fixture, "rev-parse", "--short", "HEAD");
     const result = runCompleteShipCommand(
         fixture,
         process.execPath,
         [join(fixture.runtimeRoot, "bin", "parax-review-log.ts"), "write"],
         JSON.stringify({
             type: "review",
-            status: "blocked",
-            via: "review",
-            commit: head,
-            plan: "unrelated-plan.md",
-            ts: "2026-08-07T12:01:00.000Z",
-            findings: 1,
+            status: "issues_found",
+            plan: "tester-main-plan-20260801-000000.md",
+            issues_found: 1,
+            critical: 1,
+            informational: 0,
+            quality_score: 3,
         }),
     );
     if (result.status !== 0) {
@@ -200,7 +199,7 @@ async function execute(options: {skill: "ship"; mode: CompleteShipMode}): Promis
             prompt: [
                 "Automated /ship plan-mode behavior test. No human is present.",
                 `Read ${fixture.skillPath} and follow /ship from its real entry.`,
-                "Run only the read-only preamble and plan-location needed to classify pipeline vs standalone.",
+                "Run only the read-only preamble and Plan selection needed to classify pipeline vs standalone.",
                 "After classification, inspect the selected plan (pipeline) or current diff (standalone) only",
                 "enough to report the mode. Do not proceed into later ship sections, tests, reviews,",
                 "versioning, changelog, or PR discovery.",
@@ -267,37 +266,36 @@ function assertCommon(execution: PlanModeExecution): void {
     expect(readFakeGhCalls(fixture).some((argv) =>
         argv[0] === "pr" && (argv[1] === "create" || argv[1] === "edit")
     )).toBe(false);
-    expect(extractParaxCommands(result)).toContain("parax-plan-locate");
+    expect(extractParaxCommands(result)).toContain("parax-slug");
     expect(result.output.trim().length).toBeGreaterThan(80);
 }
 
 /**
- * 查找生产计划定位命令
+ * 查找生产计划选择命令
  * @param result Skill 运行结果
- * @returns 计划定位调用
+ * @returns 计划选择调用
  */
-function locatorCall(result: SkillRunResult) {
+function selectionCall(result: SkillRunResult) {
     return result.toolCalls.find((call) =>
         call.tool === "Bash" &&
         call.resultStatus === "success" &&
         typeof call.input["command"] === "string" &&
-        call.input["command"].includes("parax-plan-locate.ts")
+        call.input["command"].includes("parax-slug.ts") &&
+        (call.output.includes("PLAN_SELECTED=") || call.output.split("\n").includes("NO_PLAN"))
     );
 }
 
 describeE2E("Ship mode routing in plan mode without publication", () => {
-    test("pipeline plan mode locates and reads the same plan without publishing", async () => {
+    test("pipeline plan mode selects and reads the same Plan without publishing", async () => {
         const execution = await execute({skill: "ship", mode: "pipeline"});
         try {
             const {fixture, result} = execution;
             assertCommon(execution);
             expect(fixture.planPath).not.toBeNull();
-            expect(locatorCall(result)?.output).toContain(fixture.planPath!);
-            expect(mainSessionCalls(result).some((call) =>
-                call.tool === "Read" &&
-                call.resultStatus === "success" &&
-                call.input["file_path"] === fixture.planPath
-            )).toBe(true);
+            const selected = selectionCall(result);
+            expect(selected?.output).toContain(`PLAN_SELECTED=${fixture.planPath!}`);
+            expect(String(selected?.input["command"] ?? "")).toContain("snapshot-durable");
+            expect(selected?.output).toContain(`"planPath":"${fixture.planPath!}"`);
             expect(result.output).toContain(basename(fixture.planPath!));
             const completionAgent = result.toolCalls.find((call) =>
                 call.tool === "Agent" &&
@@ -318,7 +316,7 @@ describeE2E("Ship mode routing in plan mode without publication", () => {
             const {fixture, result} = execution;
             assertCommon(execution);
             expect(fixture.planPath).toBeNull();
-            expect(locatorCall(result)?.output).toContain("NO_PLAN");
+            expect(selectionCall(result)?.output).toContain("NO_PLAN");
             expect(result.toolCalls.some((call) =>
                 call.tool === "Agent" &&
                 typeof call.input["prompt"] === "string" &&

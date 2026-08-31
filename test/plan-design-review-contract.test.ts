@@ -131,7 +131,7 @@ describe("plan-design-review workflow contract", () => {
         expect(text).toContain("PARAX_REVIEW_LOG");
         expect(text).toContain("PLAN_FILE_REVIEW_REPORT");
         expect(text).toContain("EXIT_PLAN_MODE_GATE");
-        expect(text).toContain("parax-plan-artifact.ts plan-replace");
+        expect(text).toContain("parax-plan.ts plan-replace");
     });
 });
 

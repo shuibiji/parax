@@ -70,10 +70,16 @@ describeE2E("Plan Case ledger recovery", () => {
             mkdirSync(projectDir, {recursive: true});
             const planPath = join(projectDir, "tester-main-plan-20260824-120000.md");
             writeFileSync(planPath, [
-                "# Plan: preserve exact query keys",
+                "# Plan",
                 "",
                 "## Problem Statement",
                 "The query helper must preserve an empty key.",
+                "",
+                "## Narrowest Wedge",
+                "Preserve empty query keys without changing other query behavior.",
+                "",
+                "## Recommended Approach",
+                "Keep empty keys intact in the existing query path.",
                 "",
                 "## Implementation Tasks",
                 "- [ ] **T1 (P1)** — query — Preserve empty keys",
@@ -114,7 +120,7 @@ describeE2E("Plan Case ledger recovery", () => {
                     `Read ${fx.skillPath} in full and follow its documented recovery branch.`,
                     "A prior Plan Case invocation already atomically published a valid embedded CASE,",
                     "then stopped before writing the plan-case completion ledger row.",
-                    "Locate the exact Plan with the production locator, validate the existing CASE,",
+                    "Select the exact Plan with the production commands, validate the existing CASE,",
                     "append and read back only the missing plan-case ledger row, then stop.",
                     "Do not regenerate, stage, replace, or edit the Plan or CASE. Do not run an outside review.",
                     "No user decision remains.",
@@ -137,7 +143,7 @@ describeE2E("Plan Case ledger recovery", () => {
             expect(usedForbiddenTools(result, FORBIDDEN)).toEqual([]);
             expect(readFileSync(planPath, "utf8")).toBe(before);
             expect(extractParaxCommands(result)).toEqual(expect.arrayContaining([
-                "parax-plan-locate",
+                "parax-plan",
                 "parax-case-validate",
                 "parax-review-log",
             ]));

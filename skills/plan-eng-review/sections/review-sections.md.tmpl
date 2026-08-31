@@ -74,9 +74,9 @@ the verdict with any box unticked. A section with genuinely zero findings still 
   meant 4 or 40, and this gate decides whether implementation tasks are emitted at all.
 - Too big → this is a **scope error, not an acceptable risk**: do NOT emit implementation
   tasks for the oversized plan (tasks for the complexity finding itself make no sense —
-  the fix is narrowing the wedge). Other findings' tasks are still emitted normally.
-  Do NOT waive this. FAIL — narrow the Narrowest Wedge directly in plan.md. Decomposition
-  belongs to plan's wedge and to plan-case, never here.
+  the fix is narrowing the scope). Other findings' tasks are still emitted normally.
+  Do NOT waive this. FAIL — narrow `## Scope` directly in plan.md. Decomposition
+  belongs to the Plan's scope and to plan-case, never here.
 
 **For each issue found in any dimension, call AskUserQuestion individually — one issue per
 call.** Present 2-3 options (include "do nothing" where reasonable), state your recommendation
@@ -228,9 +228,9 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 ## Step 5 — Stage findings and publish the complete Plan revision
 
 Apply every accepted simplification through the typed base writer before emitting engineering-owned
-nodes. Run `parax-plan-artifact.ts plan-base-read "$PLAN_TEMP"`, retain the closed object as
+nodes. Run `parax-plan.ts plan-base-read "$PLAN_TEMP"`, retain the closed object as
 `PLAN_BASE_STATE`, and write a temporary `PLAN_BASE_INPUT` with only the accepted semantic changes to
-Recommended Approach, Narrowest Wedge, Non-goals, Dependencies, or another existing base field. Then
+Recommended Approach, Scope, Non-goals, Dependencies, or another existing base field. Then
 run `plan-base-replace-staged "$PLAN_TEMP" "$PLAN_BASE_INPUT"` and remove the semantic input after
 success. Do not edit fixed second-level headings with Edit. Make Implementation Tasks and Failure Modes
 describe the same simpler design. Remove the rejected heavier mechanism from current tasks and
@@ -272,7 +272,7 @@ pipe, CR, or LF. A failure mode with no test, no error handling, and a silent us
 critical gap; record what the review actually found rather than inventing rescue behavior. Then run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts failure-modes-replace-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts failure-modes-replace-staged \
   "$PLAN_TEMP" "$FAILURE_MODES_INPUT" || exit $?
 rm -f -- "$FAILURE_MODES_INPUT"
 ```
@@ -335,8 +335,8 @@ there are fewer than 2 independent workstreams. In that case, write:
 Run both commands in order:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
 ```
 
 `plan-replace` locks the durable Plan, verifies the original SHA-256 baseline, validates the

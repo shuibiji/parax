@@ -126,27 +126,29 @@ describe("the producer and consumers use the same case validator", () => {
     test("plan-case completes review before validating and atomically publishing the staged body", () => {
         const text = readFileSync(join(ROOT, "skills", "plan-case", "SKILL.md"), "utf8");
         const stagedValidation = text.indexOf('parax-case-validate.ts "$CASE_TEMP"');
-        const publication = text.indexOf('parax-plan-artifact.ts case-replace "$PLAN_FILE" "$CASE_TEMP"');
+        const publication = text.indexOf('parax-plan.ts case-replace-staged "$PLAN_TEMP" "$CASE_TEMP"');
         const planValidation = text.indexOf('parax-case-validate.ts "$PLAN_FILE"', publication);
-        const planCaseAudit = text.indexOf(`echo '{"type":"plan-case"`, planValidation);
-        const outsideVoiceAudit = text.indexOf(`echo '{"type":"outside-voice"`, planCaseAudit);
+        const finalSnapshot = text.indexOf('parax-plan.ts snapshot-durable "$PLAN_FILE"', planValidation);
+        const ledgerTransaction = text.indexOf("parax-review-log.ts write-plan-case", finalSnapshot);
         const completionGate = text.indexOf("## Step 4.5 — Completion Gate");
         expect(stagedValidation).toBeGreaterThan(-1);
         expect(completionGate).toBeGreaterThan(stagedValidation);
         expect(publication).toBeGreaterThan(completionGate);
         expect(planValidation).toBeGreaterThan(publication);
-        expect(planCaseAudit).toBeGreaterThan(planValidation);
-        expect(outsideVoiceAudit).toBeGreaterThan(planCaseAudit);
+        expect(finalSnapshot).toBeGreaterThan(planValidation);
+        expect(ledgerTransaction).toBeGreaterThan(finalSnapshot);
+        expect(text).not.toContain("echo '{\"type\":\"plan-case\"");
+        expect(text).not.toContain("echo '{\"type\":\"outside-voice\"");
     });
 
     for (const skill of ["implement", "review"] as const) {
-        test(`${skill} reads and validates the embedded CASE from the exact plan`, () => {
+        test(`${skill} consumes the validated CASE from the selected Plan snapshot`, () => {
             const text = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
-            expect(text).toContain("parax-plan-artifact.ts case-read");
-            expect(text).toContain("parax-case-validate.ts");
-            expect(text).toContain("INVALID_CASE");
-            expect(text).toMatch(/rerun `?\/plan-case`?/);
-            expect(text).toMatch(/STOP|BLOCKED/);
+            expect(text).toContain("PLAN_SNAPSHOT.caseReport");
+            expect(text).toContain("PLAN_SNAPSHOT");
+            expect(text).toContain("/plan-case");
+            expect(text).toMatch(/STOP|BLOCKED|strongly recommend/);
+            expect(text).not.toContain("parax-plan.ts case-read");
             expect(text).not.toMatch(/\$CASE(?:\"|\s)/);
         });
     }
@@ -157,8 +159,9 @@ describe("the producer and consumers use the same case validator", () => {
             "utf8",
         );
         expect(review).toContain("## Step 9: Pre-Landing Review");
-        expect(review).toContain("parax-plan-artifact.ts case-read");
-        expect(review).toContain("parax-case-validate.ts");
+        expect(review).toContain("PLAN_SNAPSHOT.caseReport");
+        expect(review).toContain("already passed complete Plan, CASE-shape");
         expect(review).toContain("Any false result is an ASK finding");
+        expect(review).not.toContain("parax-plan.ts case-read");
     });
 });

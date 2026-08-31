@@ -91,7 +91,7 @@ grants commit, push, PR/MR, or merge permission.
    hint. Step 0.2 selected a plan →
    **pipeline mode**:
    use `PLAN_SNAPSHOT.body` and the typed fields returned by the shared selector. Build from whatever
-   the body contains — the 10 sections are a writing template, not a presence gate, so a missing or
+   the body contains — the 14 sections are a writing template, not a presence gate, so a missing or
    empty base section is never "structurally broken". Do not separately read or parse `PLAN_FILE`; a
    parser failure already STOPPED selection. The engineering-substance gate in Step 1.2 is a separate
    real check.
@@ -115,7 +115,7 @@ grants commit, push, PR/MR, or merge permission.
 ## Step 1 — Consume the inputs
 
 1. **Validated Plan** (pipeline mode, read-only): use `PLAN_SNAPSHOT.body` for whichever base sections
-   the Plan states — `## Narrowest Wedge` (which slice to build) · `## Constraints` (red lines) ·
+   the Plan states — `## Scope` (which slice to build) · `## Constraints` (red lines) ·
    `## Recommended Approach` · `## Risks & Drawbacks`. A section the Plan does not carry simply gives
    no guidance from that angle; it is not a blocker.
 
@@ -187,7 +187,7 @@ grants commit, push, PR/MR, or merge permission.
        recommend re-running `/plan-eng-review`; continue only after explicit confirmation.
      - 0 → proceed.
    - **Use reviewed substance from typed Plan data**, not from the thin REPORT table: the parsed
-     Failure Modes and Implementation Tasks records from item 1, plus `## Narrowest Wedge` and
+     Failure Modes and Implementation Tasks records from item 1, plus `## Scope` and
      `## Constraints` from the complete parsed Plan. When an engineering review has run and the
      classification above permits this implementation run, but either typed result is absent or empty,
      or either base section is missing or empty, the reviewed body changed after the verdict. Strongly
@@ -338,7 +338,7 @@ write-time and review-time), so building to them means the review finds less.
 Use the selection rules in
 `${PARAX_ROOT}/skills/checklists/SKILL.md` (## The reference
 files) to determine which domain checklists apply. Feed the parsed Implementation Tasks `files`
-arrays plus `## Narrowest Wedge` from the complete parsed Plan
+arrays plus `## Scope` from the complete parsed Plan
 against those rules; standalone mode has no plan — feed the expected touch-set
 instead (files implied by the user's request plus the current branch diff). Read each `${PARAX_ROOT}/skills/checklists/references/<name>.md`
 the rules select as LOAD. No file list or cannot determine → read ALL domain
@@ -363,7 +363,7 @@ Then build:
 - **No CASE** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
   triangulation (generalise only on the second example); commit each logical unit.
 - Pipeline mode: honour the plan-eng-review reuse / failure-modes / data-flow / security findings,
-  and stay inside the plan's Wedge + Constraints. (Codebase structure was already probed in Step 1.5 — use those findings here.)
+  and stay inside the Plan's Scope + Constraints. (Codebase structure was already probed in Step 1.5 — use those findings here.)
 - **A planning-level hole surfaces while building** — standalone mode: the work has outgrown a
   bare prompt; STOP and recommend `/plan`. Pipeline mode: do not force the gap into code and do
   not edit the plan or CASE from `/implement`; both are read-only inputs here.

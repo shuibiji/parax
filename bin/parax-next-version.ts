@@ -8,6 +8,12 @@ import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
 import {homedir} from "node:os";
 import {join, resolve} from "node:path";
 
+import {
+    parseVersionContent,
+    parseVersionValue,
+    resolveVersionArtifactPath,
+} from "../lib/version-artifact.ts";
+
 // 版本提升级别
 type Bump = "major" | "minor" | "patch";
 // 三段式版本元组
@@ -59,11 +65,12 @@ const GH_API_CONCURRENCY = 10;
  * @returns 版本元组；格式无效时返回 null
  */
 function parseVersion(value: string): Version | null {
-    const match = value.trim().match(/^(\d+)\.(\d+)\.(\d+)$/);
-    if (!match) {
+    const parsed = parseVersionValue(value);
+    if (!parsed) {
         return null;
     }
-    return [Number(match[1]), Number(match[2]), Number(match[3])];
+    const [major, minor, patch] = parsed.split(".").map(Number);
+    return [major!, minor!, patch!];
 }
 
 /**
@@ -172,21 +179,7 @@ function runCommand(
  * @returns 相对仓库根目录的版本文件路径
  */
 function resolveVersionPath(override: string | undefined, repoRoot: string): string {
-    if (override) {
-        return override.trim();
-    }
-    const configFile = join(repoRoot, ".parax", "version-path");
-    if (existsSync(configFile)) {
-        try {
-            const firstLine = readFileSync(configFile, "utf8").split("\n")[0]?.trim() ?? "";
-            if (firstLine) {
-                return firstLine;
-            }
-        } catch {
-            // 读失败回落默认
-        }
-    }
-    return "VERSION";
+    return resolveVersionArtifactPath(repoRoot, override).relativePath;
 }
 
 /**
@@ -245,7 +238,12 @@ function readBaseVersion(base: string, versionPath: string, warnings: string[]):
         warnings.push(`could not read ${versionPath} at origin/${base}; assuming 0.0.0`);
         return "0.0.0";
     }
-    return result.stdout.trim();
+    const version = parseVersionContent(result.stdout);
+    if (!version) {
+        warnings.push(`${versionPath} at origin/${base} is not a canonical VERSION artifact`);
+        return "";
+    }
+    return version;
 }
 
 /**
@@ -334,17 +332,16 @@ async function fetchGithubClaimed(
                 ].join(" "));
                 continue;
             }
-            let version: string;
+            let version: string | null;
             try {
-                version = Buffer.from(content.stdout.trim(), "base64")
-                    .toString("utf8")
-                    .trim();
+                const decoded = Buffer.from(content.stdout.trim(), "base64").toString("utf8");
+                version = parseVersionContent(decoded);
             } catch {
                 warnings.push(`PR #${pullRequest.number}: VERSION is not valid base64`);
                 continue;
             }
-            if (!parseVersion(version)) {
-                warnings.push(`PR #${pullRequest.number}: VERSION is malformed (${version})`);
+            if (!version) {
+                warnings.push(`PR #${pullRequest.number}: VERSION is not canonical`);
                 continue;
             }
             results.push({
@@ -419,11 +416,10 @@ async function fetchGitlabClaimed(
         }
         try {
             const response = JSON.parse(content.stdout) as {content: string};
-            const version = Buffer.from(response.content, "base64")
-                .toString("utf8")
-                .trim();
-            if (!parseVersion(version)) {
-                warnings.push(`MR !${mergeRequest.iid}: VERSION malformed (${version})`);
+            const decoded = Buffer.from(response.content, "base64").toString("utf8");
+            const version = parseVersionContent(decoded);
+            if (!version) {
+                warnings.push(`MR !${mergeRequest.iid}: VERSION is not canonical`);
                 continue;
             }
             results.push({
@@ -542,10 +538,11 @@ function scanSiblings(
         }
         let version: string;
         try {
-            version = readFileSync(versionFile, "utf8").trim();
-            if (!parseVersion(version)) {
+            const parsed = parseVersionContent(readFileSync(versionFile, "utf8"));
+            if (!parsed) {
                 continue;
             }
+            version = parsed;
         } catch {
             continue;
         }
@@ -773,8 +770,14 @@ async function main(): Promise<void> {
         process.exit(0);
     }
     const warnings: string[] = [];
+    let versionPath: string;
+    try {
+        versionPath = resolveVersionPath(args.versionPath, repoToplevel());
+    } catch (error) {
+        console.error(`Error: ${(error as Error).message}`);
+        process.exit(2);
+    }
     const host = detectHost();
-    const versionPath = resolveVersionPath(args.versionPath, repoToplevel());
     const baseVersion = args.current || readBaseVersion(args.base, versionPath, warnings);
     const baseParsed = parseVersion(baseVersion);
     if (!baseParsed) {

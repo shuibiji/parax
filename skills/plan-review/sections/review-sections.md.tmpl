@@ -73,7 +73,7 @@
   Neither is available here, so do not chase them. Quote both sides of any contradiction. Check: Problem says X is the root
   cause, but Recommended Approach solves Y. Check: the goal in Problem Statement
   describes behaviour the Approach does not produce. Check: Recommended Approach
-  reaches past a stated Constraint or the Narrowest Wedge (silent scope broadening).
+  reaches past a stated Constraint or Scope boundary (silent scope broadening).
   Check: a dependency the Approach relies on is missing from `## Dependencies`, or a
   listed dependency no approach uses.
 
@@ -182,16 +182,16 @@ The plan-review's substance is direction, scope, and premises. First strictly re
 base nodes:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-base-read "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts plan-base-read "$PLAN_TEMP" || exit $?
 ```
 
-Retain that JSON as `PLAN_BASE_STATE`. When accepted findings change a premise, constraint, wedge, or
+Retain that JSON as `PLAN_BASE_STATE`. When accepted findings change a premise, constraint, scope, or
 another base section, create `PLAN_BASE_INPUT` under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` and use
 the Write tool to write the same closed object shape with only those semantic values changed. Do not
 write, delete, rename, or reorder second-level headings with Edit. Then run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-base-replace-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts plan-base-replace-staged \
   "$PLAN_TEMP" "$PLAN_BASE_INPUT" || exit $?
 rm -f -- "$PLAN_BASE_INPUT"
 ```
@@ -220,8 +220,8 @@ claim completion for a Plan revision that has not been published.
 Run both commands in order:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
 ```
 
 `plan-replace` locks the durable Plan, verifies the original SHA-256 baseline, validates the

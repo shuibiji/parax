@@ -4,7 +4,7 @@
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {npmStub, FOREIGN_NPM_PACKAGE, type NpmStub} from "./helpers/npm-stub.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
-import {mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {existsSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -87,6 +87,35 @@ describe("preamble Bash execution", () => {
         for (const skill of ["plan", "implement", "ship", "codex", "learn", "plan-tune", "upgrade"]) {
             expect(extractPreambleBash(skill), `${skill} preamble differs from review`)
                 .toBe(base);
+        }
+    });
+
+    test("leaves formal project-directory creation to TypeScript writers", () => {
+        const slug = echoed("SLUG");
+        expect(slug).toBeDefined();
+        expect(extractPreambleBash("review")).not.toContain("mkdir -p ~/.parax/projects");
+        expect(existsSync(join(home, ".parax", "projects", slug!))).toBe(false);
+    });
+
+    test("stops when the ParaX runtime is missing", () => {
+        const isolatedHome = mkdtempSync(join(tmpdir(), "parax-preamble-missing-runtime-"));
+        try {
+            const child = Bun.spawnSync(["bash", "-c", extractPreambleBash("review")], {
+                cwd: repo,
+                env: {
+                    ...process.env,
+                    HOME: isolatedHome,
+                    PARAX_ROOT: join(isolatedHome, "missing-runtime"),
+                    PARAX_STATE_ROOT: join(isolatedHome, ".parax"),
+                },
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(child.exitCode).not.toBe(0);
+            expect(child.stdout.toString()).toContain("ERROR: parax runtime not installed");
+            expect(existsSync(join(isolatedHome, ".parax", "projects"))).toBe(false);
+        } finally {
+            rmSync(isolatedHome, {recursive: true, force: true});
         }
     });
 });

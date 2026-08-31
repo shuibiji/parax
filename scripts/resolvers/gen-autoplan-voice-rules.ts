@@ -62,19 +62,14 @@ believe this is a security/feasibility risk, not just a preference."`,
 - plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
 - plan-design-review: <summary or "skipped — no UI scope"> · visual status <…>
 - plan-eng-review: <summary>`,
-    audit: `### 4.3 Persist the dual-voice audit log (A or B only, after 4.2)
+    audit: `### Dual-voice audit values for the Phase 4.5 transaction
 
-Write one audit entry for every completed phase, including single-voice and unavailable results.
-Forensic only — no consumer gates on it. The \`type\` marks it as an audit entry; \`status\` carries the phase's real verdict
-(\`clean\` / \`issues_found\`), matching every other record — it is NOT a status of its own.
-
-\`\`\`
-echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
-echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-eng-review","via":"autoplan","consensus_confirmed":N,"consensus_disagree":N}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
-\`\`\`
-
-\`source\` = which usable outside voice results returned. \`consensus_confirmed\` / \`consensus_disagree\` =
-counts from the consensus tables.`,
+Do not publish separate voice rows. Fill the fixed \`planReviewVoice\` and
+\`engineeringReviewVoice\` objects in \`AUTOPLAN_REVIEW_INPUT\` from the completed phase results.
+Set \`status\` to that phase's real verdict (\`clean\` or \`issues_found\`), \`source\` to the
+usable outside returns (\`codex+subagent\`, \`codex-only\`, \`subagent-only\`, or \`unavailable\`),
+and the two consensus counts to the exact totals from that phase's consensus table. The single
+\`write-autoplan\` transaction validates and publishes both voice records with the review records.`,
     "important-gates": `- **Two review-decision gates only:** premise confirmation (Phase 1) and the Phase 4 Final
   Approval Gate — user challenges are decided AT that gate, not mid-phase. Do not stop the
   review phases to raise one; carry it to Phase 4. Everything else is auto-decided with the
@@ -135,18 +130,15 @@ for change, not the other way around.
 - plan-review: <summary> · Voices: host-only · Cross-model: N/A \`[external-claude-unavailable]\`
 - plan-design-review: <summary or "skipped — no UI scope"> · visual status <…>
 - plan-eng-review: <summary> · Voices: host-only · Cross-model: N/A`,
-    audit: `### 4.3 Persist the cross-model availability audit (A or B only, after 4.2)
+    audit: `### Cross-model availability values for the Phase 4.5 transaction
 
-No cross-model round ran. Write one forensic row per phase with \`source:"unavailable"\`
-and zero consensus counts. This records the downgrade without inventing a second voice.
+Do not publish separate voice rows. Fill both fixed voice objects in \`AUTOPLAN_REVIEW_INPUT\`
+with the phase's real \`status\`, \`source: "unavailable"\`, \`consensusConfirmed: 0\`, and
+\`consensusDisagree: 0\`. The single \`write-autoplan\` transaction validates and publishes these
+voice records with the review records without inventing a second voice.
 
-\`\`\`
-echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"unavailable","phase":"plan-review","via":"autoplan","consensus_confirmed":0,"consensus_disagree":0}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
-echo '{"type":"autoplan-voices","status":"clean|issues_found","source":"unavailable","phase":"plan-eng-review","via":"autoplan","consensus_confirmed":0,"consensus_disagree":0}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
-\`\`\`
-
-Print \`[external-claude-unavailable]\` with the completion summary so the user sees why
-both consensus counts are zero.`,
+Print \`[external-claude-unavailable]\` with the completion summary so the user sees why both
+consensus counts are zero.`,
     "important-gates": `- **Two review-decision gates only:** premise confirmation (Phase 1) and the Phase 4 Final
   Approval Gate — user challenges are decided AT that gate, not mid-phase. In this host,
   every single-host recommendation that would change the user's stated direction is a User

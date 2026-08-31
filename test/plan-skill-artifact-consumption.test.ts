@@ -9,58 +9,67 @@ import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const TEMPLATE = join(ROOT, "skills", "plan", "SKILL.md.tmpl");
+const WRITING_TEMPLATE = join(ROOT, "skills", "plan", "sections", "plan-writing.md.tmpl");
 const CLAUDE_PRODUCT = join(ROOT, "skills", "plan", "SKILL.md");
+const CLAUDE_WRITING = join(ROOT, "skills", "plan", "sections", "plan-writing.md");
 const CODEX_PRODUCT = codexSkillPath("plan");
 
 /**
- * 读取 Plan 主模板
+ * 读取 Plan 主模板和写作分段
  * @returns Plan 模板正文
  */
 function template(): string {
-    return readFileSync(TEMPLATE, "utf8");
+    return `${readFileSync(TEMPLATE, "utf8")}\n${readFileSync(WRITING_TEMPLATE, "utf8")}`;
 }
 
 describe("Plan Skill artifact consumption", () => {
-    test("routes related Plan discovery and published Plan readback through TypeScript", () => {
+    test("routes related Plan discovery and accepted publication through TypeScript", () => {
         const text = template().replace(/\s+/g, " ");
-        expect(text).toContain("parax-plan-artifact.ts related-durable");
-        expect(text).toContain("snapshot-durable \"$PLAN_FILE\"");
-        expect(text).toContain("Retain the returned canonical `PLAN_FILE` and strict `PLAN_SNAPSHOT`");
-        expect(text).toContain("TypeScript strictly parses every canonical Plan");
-        expect(text).toContain("do not reopen their `planPath` values");
+        expect(text).toContain("parax-plan.ts find-related");
+        expect(text).toContain("parax-plan.ts publish");
+        expect(text).toContain("Retain that exact path as `PLAN_FILE`");
+        expect(text).toContain("use the returned snapshot");
+        expect(text).toContain("Return the canonical `PLAN_FILE` and `PLAN_SNAPSHOT`");
     });
 
-    test("publishes one accepted semantic input as a new formal Plan", () => {
+    test("publishes accepted Plan fields only after approval", () => {
         const text = template().replace(/\s+/g, " ");
-        expect(text).toContain("Only after Accept, create one transient semantic JSON input");
-        expect(text).toContain("PLAN_INPUT=$(mktemp");
-        expect(text).toContain("parax-plan-artifact.ts new-publish");
-        expect(text).toContain("snapshot-durable \"$PLAN_FILE\"");
-        expect(text).toContain("TypeScript owns the formal path, filename, current branch, `Supersedes`");
-        expect(text).toContain("A readback error preserves `PLAN_INPUT` and stops the workflow");
+        const approval = text.indexOf("Ask for one final decision through AskUserQuestion");
+        const publication = text.indexOf("parax-plan.ts publish");
+        expect(text).toContain("serialize the accepted complete Plan fields as one JSON string");
+        expect(text).toContain("parax-plan.ts publish");
+        expect(text).toContain("through standard input");
+        expect(text).toContain("Do not write an intermediate semantic file");
+        expect(text).not.toContain("exactly two top-level fields");
+        expect(approval).toBeGreaterThan(-1);
+        expect(publication).toBeGreaterThan(approval);
+        expect(text).toContain("returns both `PLAN_PUBLISHED` and `PLAN_SNAPSHOT`");
     });
 
-    test("preserves the typed read chain in both host products", () => {
+    test("preserves the typed publication chain in both host products", () => {
         const products = [
-            {name: "claude", text: readFileSync(CLAUDE_PRODUCT, "utf8")},
+            {
+                name: "claude",
+                text: `${readFileSync(CLAUDE_PRODUCT, "utf8")}\n${readFileSync(CLAUDE_WRITING, "utf8")}`,
+            },
             {name: "codex", text: readFileSync(CODEX_PRODUCT, "utf8")},
         ];
         for (const {name, text} of products) {
-            expect(text, name).toContain("parax-plan-artifact.ts related-durable");
-            expect(text, name).toContain("snapshot-durable \"$PLAN_FILE\"");
-            expect(text, name).toContain("parax-plan-artifact.ts new-publish");
-            expect(text, name).toContain("TypeScript owns the formal path, filename, current branch, `Supersedes`");
+            expect(text, name).toContain("parax-plan.ts find-related");
+            expect(text, name).toContain("parax-plan.ts publish");
+            expect(text, name).toContain("returns both `PLAN_PUBLISHED` and `PLAN_SNAPSHOT`");
+            expect(text, name).toContain("Return the canonical `PLAN_FILE` and `PLAN_SNAPSHOT`");
         }
     });
 
-    test("orders investigation and missing information before related Plan discovery", () => {
+    test("orders context and clarification before related Plan discovery", () => {
         const text = template();
-        const investigate = text.indexOf("## Step 1 — Investigate the Requirement and Current Behavior");
-        const questions = text.indexOf("## Step 2 — Resolve Material Missing Information");
-        const discover = text.indexOf("## Step 3 — Related Plan Discovery");
-        const premises = text.indexOf("## Step 5 — Confirm Engineering Premises");
-        expect(investigate).toBeGreaterThan(-1);
-        expect(investigate).toBeLessThan(questions);
+        const context = text.indexOf("## Phase 1: Context Gathering");
+        const questions = text.indexOf("## Phase 2: Requirement Clarification");
+        const discover = text.indexOf("## Phase 2.5: Related Plan Discovery");
+        const premises = text.indexOf("## Phase 3: Premise Challenge");
+        expect(context).toBeGreaterThan(-1);
+        expect(context).toBeLessThan(questions);
         expect(questions).toBeLessThan(discover);
         expect(discover).toBeLessThan(premises);
     });

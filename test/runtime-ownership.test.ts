@@ -1,0 +1,202 @@
+/**
+ * @fileoverview 验证宿主运行时所有权标记的闭集身份合同
+ */
+
+import {afterEach, describe, expect, test} from "bun:test";
+import {
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+
+import {isOwnedRuntimeRoot} from "../lib/runtime-ownership.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const roots: string[] = [];
+
+/**
+ * 创建隔离的临时目录
+ * @param prefix 临时目录前缀
+ * @returns 临时目录
+ */
+function temporaryRoot(prefix = "parax-runtime-ownership-"): string {
+    const root = mkdtempSync(join(tmpdir(), prefix));
+    roots.push(root);
+    return root;
+}
+
+/**
+ * 创建带指定所有权标记的运行时目录
+ * @param marker 所有权标记
+ * @returns 运行时目录
+ */
+function runtime(marker: Record<string, unknown>): string {
+    const root = temporaryRoot();
+    mkdirSync(root, {recursive: true});
+    writeFileSync(
+        join(root, ".parax-owned.json"),
+        `${JSON.stringify(marker, null, 2)}\n`,
+    );
+    return root;
+}
+
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
+
+describe("runtime ownership marker", () => {
+    test("accepts exact npm and git installation identities", () => {
+        expect(isOwnedRuntimeRoot(runtime({
+            package: "parax-skills",
+            version: "1.0.0",
+            host: "claude",
+            installation: {method: "npm", mode: "global"},
+        }))).toBe(true);
+        expect(isOwnedRuntimeRoot(runtime({
+            package: "parax",
+            version: "1.0.0",
+            host: "codex",
+            installation: {method: "git", source: "/srv/parax"},
+        }))).toBe(true);
+    });
+
+    test("rejects open missing and contradictory marker fields", () => {
+        const mutations = [
+            {
+                package: "parax",
+                version: "1.0.0",
+                host: "claude",
+                installation: {method: "npm", mode: "global"},
+                unexpected: true,
+            },
+            {package: "parax"},
+            {
+                package: "parax",
+                version: "1.0.0",
+                host: "other",
+                installation: {method: "npm", mode: "global"},
+            },
+            {
+                package: "parax",
+                version: "1.0.0",
+                host: "claude",
+                installation: {method: "npm", mode: "global", unexpected: true},
+            },
+            {
+                package: "parax",
+                version: "1.0.0",
+                host: "claude",
+                installation: {method: "git", source: "relative/path"},
+            },
+            {
+                package: "other",
+                version: "1.0.0",
+                host: "claude",
+                installation: {method: "npm", mode: "global"},
+            },
+            {
+                package: "parax",
+                version: "",
+                host: "claude",
+                installation: {method: "npm", mode: "global"},
+            },
+            {
+                package: "parax",
+                version: `1${"a".repeat(128)}`,
+                host: "claude",
+                installation: {method: "npm", mode: "global"},
+            },
+            {
+                package: "parax",
+                version: "1.0.0",
+                host: "claude",
+                installation: {method: "npm", mode: "local"},
+            },
+            {
+                package: "parax",
+                version: "1.0.0",
+                host: "claude",
+                installation: {method: "git", source: "/srv/../srv/parax"},
+            },
+        ];
+        const accepted = mutations
+            .map((marker, index) => ({index, owned: isOwnedRuntimeRoot(runtime(marker))}))
+            .filter((item) => item.owned)
+            .map((item) => item.index);
+        expect(accepted).toEqual([]);
+    });
+
+    test("does not infer ownership from a markerless legacy symlink", () => {
+        const root = temporaryRoot();
+        const source = join(root, "source");
+        mkdirSync(join(source, "bin"), {recursive: true});
+        writeFileSync(
+            join(source, "package.json"),
+            `${JSON.stringify({name: "parax", version: "1.0.0"})}\n`,
+        );
+        symlinkSync(join(source, "bin"), join(root, "bin"));
+        expect(isOwnedRuntimeRoot(root)).toBe(false);
+    });
+
+    test("publishes a validated canonical marker and preserves it after rejection", () => {
+        const root = temporaryRoot("parax-runtime-ownership-writer-");
+        const home = join(root, "home");
+        const source = join(root, "source");
+        const runner = join(root, "write-runtime-ownership.ts");
+        mkdirSync(source, {recursive: true});
+        writeFileSync(
+            join(source, "package.json"),
+            `${JSON.stringify({name: "parax-skills", version: "1.0.0"})}\n`,
+        );
+        writeFileSync(runner, `
+import {mkdirSync} from "node:fs";
+import {getHostConfig} from ${JSON.stringify(join(ROOT, "hosts", "index.ts"))};
+import {
+    runtimeRoot,
+    writeRuntimeOwnership,
+} from ${JSON.stringify(join(ROOT, "lib", "runtime-ownership.ts"))};
+const sourceRoot = process.argv[2];
+const host = getHostConfig("claude");
+mkdirSync(runtimeRoot(host), {recursive: true});
+writeRuntimeOwnership(host, sourceRoot, {method: "git", source: sourceRoot});
+process.stdout.write(runtimeRoot(host));
+`);
+        const env = {...process.env, HOME: home};
+        const first = Bun.spawnSync([process.execPath, runner, source], {
+            cwd: root,
+            env,
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        const decoder = new TextDecoder();
+        expect(first.exitCode, decoder.decode(first.stderr)).toBe(0);
+        const markerPath = join(decoder.decode(first.stdout), ".parax-owned.json");
+        const before = readFileSync(markerPath, "utf8");
+        expect(JSON.parse(before)).toEqual({
+            package: "parax-skills",
+            version: "1.0.0",
+            host: "claude",
+            installation: {method: "git", source},
+        });
+
+        writeFileSync(
+            join(source, "package.json"),
+            `${JSON.stringify({name: "parax-skills", version: "bad version"})}\n`,
+        );
+        const rejected = Bun.spawnSync([process.execPath, runner, source], {
+            cwd: root,
+            env,
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        expect(rejected.exitCode).not.toBe(0);
+        expect(readFileSync(markerPath, "utf8")).toBe(before);
+    });
+});

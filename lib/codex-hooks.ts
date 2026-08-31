@@ -99,6 +99,82 @@ function isOwnedCommand(command: unknown, runtimeRoots: readonly string[]): bool
 }
 
 /**
+ * 检查对象是否只含固定字段
+ * @param value 待检查对象
+ * @param fields 固定字段名
+ * @returns 字段是否完全一致
+ */
+function exactFields(
+    value: Record<string, unknown>,
+    fields: readonly string[],
+): boolean {
+    const actual = Object.keys(value).sort();
+    const expected = [...fields].sort();
+    return actual.length === expected.length
+        && actual.every((field, index) => field === expected[index]);
+}
+
+/**
+ * 检查条目是否包含当前 ParaX Hook 命令
+ * @param value 待检查条目
+ * @param command 当前 Hook 命令
+ * @returns 是否包含当前命令
+ */
+function containsHookCommand(value: unknown, command: string): boolean {
+    return isRecord(value)
+        && Array.isArray(value.hooks)
+        && value.hooks.some((hook) => (
+            isRecord(hook) && hook.command === command
+        ));
+}
+
+/**
+ * 检查 ParaX Hook 命令的固定结构
+ * @param value 待检查命令
+ * @param command 当前 Hook 命令
+ * @returns 是否为固定命令结构
+ */
+function isExpectedHookCommand(value: unknown, command: string): boolean {
+    return isRecord(value)
+        && exactFields(value, ["type", "command", "timeout", "statusMessage"])
+        && value.type === "command"
+        && value.command === command
+        && value.timeout === 10
+        && value.statusMessage === "Checking ParaX safety mode";
+}
+
+/**
+ * 检查 ParaX Hook 事件条目的固定结构
+ * @param value 待检查条目
+ * @param event Hook 事件名称
+ * @param matcher 预期匹配器
+ * @param command 当前 Hook 命令
+ * @returns 是否为固定事件条目
+ */
+function isExpectedHookEntry(
+    value: unknown,
+    event: string,
+    matcher: unknown,
+    command: string,
+): boolean {
+    if (!isRecord(value) || !Array.isArray(value.hooks) || value.hooks.length !== 1) {
+        return false;
+    }
+    if (event === "PreToolUse") {
+        if (!exactFields(value, ["matcher", "hooks"]) || value.matcher !== matcher) {
+            return false;
+        }
+    } else if (event === "SessionEnd") {
+        if (!exactFields(value, ["hooks"]) || matcher !== undefined) {
+            return false;
+        }
+    } else {
+        return false;
+    }
+    return isExpectedHookCommand(value.hooks[0], command);
+}
+
+/**
  * 从配置中删除指定 ParaX 运行时的 Hook 命令
  * @param config Codex Hook 配置
  * @param runtimeRoots 可确认所有权的运行时根目录
@@ -209,20 +285,21 @@ function countExpectedHooks(config: CodexHooksConfig, runtimeRoot: string): numb
         if (!Array.isArray(actualEntries)) {
             continue;
         }
-        for (const expectedEntry of expectedEntries) {
-            if (!isRecord(expectedEntry)) {
-                continue;
+        const ownedEntries = actualEntries.filter((entry) => (
+            containsHookCommand(entry, command)
+        ));
+        for (const [index, expectedEntry] of expectedEntries.entries()) {
+            const matcher = isRecord(expectedEntry)
+                ? expectedEntry.matcher
+                : undefined;
+            if (isExpectedHookEntry(
+                ownedEntries[index],
+                event,
+                matcher,
+                command,
+            )) {
+                count++;
             }
-            const expectedMatcher = expectedEntry.matcher;
-            const matched = actualEntries.some((actualEntry) => (
-                isRecord(actualEntry)
-                && actualEntry.matcher === expectedMatcher
-                && Array.isArray(actualEntry.hooks)
-                && actualEntry.hooks.some((actualHook) => (
-                    isRecord(actualHook) && actualHook.command === command
-                ))
-            ));
-            count += Number(matched);
         }
     }
     return count;

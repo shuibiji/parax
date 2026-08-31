@@ -28,7 +28,7 @@ const PLAN_BODY = `# Plan: rate limiter
 ## Problem Statement
 The API accepts unlimited requests per client.
 
-## Narrowest Wedge
+## Scope
 A per-client counter with a fixed window.
 
 ## Implementation Tasks
@@ -220,7 +220,7 @@ describeE2E("Ship steps that use subagents", () => {
                 steps: "Step 8 (the plan completion audit)",
                 situation: [
                     "- Branch feature/rate-limiter against base main. Steps 1-7 already ran and were clean.",
-                    "- A project-level living plan exists; locate it the way the section says.",
+                    "- A project-level living Plan exists; select it the way the section says.",
                     "- The branch implements the rejection path and a unit test.",
                 ],
                 report: "STEP8.md",
@@ -231,8 +231,8 @@ describeE2E("Ship steps that use subagents", () => {
             expect(subagentCalls(result), "Step 8 must dispatch exactly one subagent").toBe(1);
             expect(extractSectionReads(result), "the run read another step beyond Step 8")
                 .toEqual(["plan-completion.md"]);
-            expect(extractParaxCommands(result), "the section did not call the production locator")
-                .toContain("parax-plan-locate");
+            expect(extractParaxCommands(result), "the section did not strictly read the selected Plan")
+                .toContain("parax-plan");
 
             expect(git(fx.root, "rev-parse", "HEAD"), "Step 8 must not create a commit").toBe(headBefore);
             const statusAfter = git(fx.root, "status", "--porcelain")

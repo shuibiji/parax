@@ -141,6 +141,15 @@ describe("Plan Mode gives invoked Skills precedence", () => {
         // 少了这句，模型会因为"计划模式不该有交互"而不敢提问，流程第一步就卡死。
         expect(F1).toContain("the first AskUserQuestion is the workflow entering plan mode, not a violation");
     });
+
+    test("gives tier-one Skills a complete question failure fallback", () => {
+        expect(F1).not.toContain("see \"AskUserQuestion Format → Tool resolution\"");
+        expect(F1).toContain("For a tier-1 Skill, if AskUserQuestion is unavailable or a call fails");
+        expect(F1).toContain("`spawned` → choose the recommended reversible option");
+        expect(F1).toContain("`headless` → report `BLOCKED`");
+        expect(F1).toContain("`interactive` → present the same choices in prose and stop");
+        expect(F2).toContain("see \"AskUserQuestion Format → Tool resolution\"");
+    });
 });
 
 describe("Slug declares the durable path shape", () => {
@@ -271,6 +280,14 @@ describe("Search Before Building grades evidence without replacing counter-evide
         expect(F1).toContain("Precedent is evidence, not authority");
         expect(F1).toContain("label the work as exploration and test it");
         expect(F1).toContain("`${PARAX_ROOT}/PARAX.md`");
+    });
+
+    test("keeps explicit local edits on a bounded path", () => {
+        expect(F1).toContain("For a bounded local edit with an explicit target and requested result");
+        expect(F1).toContain("the named file, its direct local dependencies, and existing style or design tokens");
+        expect(F1).toContain("Do not scan the whole repository, search external documentation, or start architectural analysis");
+        expect(F1).toContain("Escalate only when local evidence reveals wider impact");
+        expect(F1).toContain("Run the smallest relevant verification");
     });
 });
 

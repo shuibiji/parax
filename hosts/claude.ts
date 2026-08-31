@@ -10,6 +10,7 @@ const claude: HostConfig = {
     displayName: "Claude Code",
     cliCommand: "claude",
     cliAliases: [],
+    defaultModel: "claude",
 
     globalRoot: ".parax/runtime",
     localSkillRoot: ".claude/skills",

@@ -4,11 +4,20 @@
  */
 
 import {execFileSync} from "node:child_process";
-import {existsSync, readFileSync, writeFileSync} from "node:fs";
+import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
+import {
+    parseVersionContent,
+    parseVersionValue,
+    resolveVersionArtifactPath,
+    VERSION_PATTERN,
+    type VersionArtifactPath,
+} from "../lib/version-artifact.ts";
+
 // 三段式版本格式
-export const VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+export const VERSION_RE = VERSION_PATTERN;
 // 缺少版本文件时使用的初始版本
 const DEFAULT = "0.0.0";
 
@@ -29,34 +38,40 @@ function fail(message: string, code = 2): never {
  * 解析 VERSION 文件路径
  * @param cwd 仓库目录
  * @param explicit 显式相对路径
- * @returns VERSION 文件绝对路径
+ * @returns VERSION 文件路径
  */
-function resolveVersionPath(cwd: string, explicit?: string): string {
-    if (explicit) {
-        return join(cwd, explicit);
+function resolveVersionPath(cwd: string, explicit?: string): VersionArtifactPath {
+    try {
+        return resolveVersionArtifactPath(cwd, explicit);
+    } catch (error) {
+        fail((error as Error).message, 2);
     }
-    const pin = join(cwd, ".parax", "version-path");
-    if (existsSync(pin)) {
-        const path = readFileSync(pin, "utf8").trim();
-        if (path) {
-            return join(cwd, path);
-        }
-    }
-    return join(cwd, "VERSION");
 }
 
 /**
- * 读取 VERSION 文件
+ * 读取严格的 VERSION 文件
  * @param path VERSION 文件路径
+ * @param allowMissing 是否允许文件缺失并使用初始版本
  * @returns 当前版本或初始版本
  */
-function readVersionFile(path: string): string {
-    try {
-        const version = readFileSync(path, "utf8").replace(/[\r\n\s]/g, "");
-        return version || DEFAULT;
-    } catch {
-        return DEFAULT;
+function readVersionFile(path: string, allowMissing: boolean): string {
+    if (!existsSync(path)) {
+        if (allowMissing) {
+            return DEFAULT;
+        }
+        throw new Error(`VERSION file not found at ${path}`);
     }
+    let content: string;
+    try {
+        content = readFileSync(path, "utf8");
+    } catch {
+        throw new Error(`cannot read VERSION file at ${path}`);
+    }
+    const version = parseVersionContent(content);
+    if (!version) {
+        throw new Error(`VERSION file at ${path} must contain canonical MAJOR.MINOR.PATCH followed by LF`);
+    }
+    return version;
 }
 
 /**
@@ -73,29 +88,43 @@ function readPkgVersion(cwd: string): {exists: boolean; version: string} {
     try {
         raw = readFileSync(pkgPath, "utf8");
     } catch {
-        return {exists: true, version: ""};
+        throw new Error("cannot read package.json");
     }
     let parsed: unknown;
     try {
         parsed = JSON.parse(raw);
     } catch {
-        fail("package.json is not valid JSON. Fix the file before re-running /ship.", 2);
+        throw new Error("package.json is not valid JSON. Fix the file before re-running /ship.");
     }
-    const version = (parsed as {version?: unknown})?.version;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        throw new Error("package.json root must be an object");
+    }
+    const version = (parsed as {version?: unknown}).version;
+    if (version !== undefined && (typeof version !== "string" || !parseVersionValue(version))) {
+        throw new Error("package.json version must be canonical MAJOR.MINOR.PATCH");
+    }
     return {exists: true, version: typeof version === "string" ? version : ""};
 }
 
 /**
- * 写入 package.json 版本
+ * 生成更新版本后的 package.json 正文
  * @param cwd 仓库目录
  * @param version 新版本
+ * @returns package.json 路径和规范正文
  */
-function writePkgVersion(cwd: string, version: string): void {
+function packageVersionWrite(
+    cwd: string,
+    version: string,
+): {path: string; content: string} {
     const pkgPath = join(cwd, "package.json");
     const raw = readFileSync(pkgPath, "utf8");
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    parsed.version = version;
-    writeFileSync(pkgPath, JSON.stringify(parsed, null, 2) + "\n");
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        throw new Error("package.json root must be an object");
+    }
+    const record = parsed as Record<string, unknown>;
+    record.version = version;
+    return {path: pkgPath, content: `${JSON.stringify(record, null, 2)}\n`};
 }
 
 /**
@@ -112,14 +141,18 @@ function baseVersion(cwd: string, base: string, versionRel: string): string {
     } catch {
         fail(`Unable to resolve origin/${base}. Run 'git fetch origin' or verify the base branch exists.`, 2);
     }
+    let output: string;
     try {
-        const output = execFileSync("git", ["show", `origin/${base}:${versionRel}`], {cwd}).toString();
-        const version = output.replace(/[\r\n\s]/g, "");
-        return version || DEFAULT;
+        output = execFileSync("git", ["show", `origin/${base}:${versionRel}`], {cwd}).toString();
     } catch {
         // 基线没有 VERSION 时按新仓库处理
         return DEFAULT;
     }
+    const version = parseVersionContent(output);
+    if (!version) {
+        fail(`origin/${base}:${versionRel} is not a canonical VERSION artifact`, 2);
+    }
+    return version;
 }
 
 /**
@@ -246,11 +279,18 @@ function cmdClassify(
     args: Extract<VersionBumpArgs, {subcommand: "classify"}>,
     cwd: string,
 ): void {
-    const versionPath = resolveVersionPath(cwd, args.versionPath);
-    const versionRel = args.versionPath ?? "VERSION";
-    const current = readVersionFile(versionPath);
-    const base = baseVersion(cwd, args.base, versionRel);
-    const pkg = readPkgVersion(cwd);
+    const artifact = resolveVersionPath(cwd, args.versionPath);
+    const base = baseVersion(cwd, args.base, artifact.relativePath);
+    let current: string;
+    let pkg: {exists: boolean; version: string};
+    try {
+        ({current, pkg} = withFileLock(artifact.absolutePath, "parax version state", () => ({
+            current: readVersionFile(artifact.absolutePath, true),
+            pkg: readPkgVersion(cwd),
+        })));
+    } catch (error) {
+        fail((error as Error).message, 2);
+    }
     const state = classifyState(current, base, pkg.exists, pkg.version);
     process.stdout.write(
         JSON.stringify({
@@ -274,20 +314,32 @@ function cmdWrite(
     cwd: string,
 ): void {
     const version = args.version;
-    const versionPath = resolveVersionPath(cwd, args.versionPath);
-    writeFileSync(versionPath, version + "\n");
-    if (existsSync(join(cwd, "package.json"))) {
-        try {
-            writePkgVersion(cwd, version!);
-        } catch {
+    const artifact = resolveVersionPath(cwd, args.versionPath);
+    let versionWritten = false;
+    let packageJson = false;
+    try {
+        withFileLock(artifact.absolutePath, "parax version state", () => {
+            packageJson = existsSync(join(cwd, "package.json"));
+            const packageWrite = packageJson
+                ? packageVersionWrite(cwd, version)
+                : null;
+            writeFileAtomic(artifact.absolutePath, `${version}\n`);
+            versionWritten = true;
+            if (packageWrite) {
+                writeFileAtomic(packageWrite.path, packageWrite.content);
+            }
+        });
+    } catch {
+        if (versionWritten) {
             fail(
                 "failed to update package.json. VERSION was written but package.json is now stale. "
                     + "Re-run — classify will report DRIFT_STALE_PKG and repair will sync it.",
                 3,
             );
         }
+        fail("failed to prepare or write the version artifacts", 3);
     }
-    process.stdout.write(JSON.stringify({wrote: version, packageJson: existsSync(join(cwd, "package.json"))}) + "\n");
+    process.stdout.write(JSON.stringify({wrote: version, packageJson}) + "\n");
 }
 
 /**
@@ -299,21 +351,23 @@ function cmdRepair(
     args: Extract<VersionBumpArgs, {subcommand: "repair"}>,
     cwd: string,
 ): void {
-    const versionPath = resolveVersionPath(cwd, args.versionPath);
-    const current = readVersionFile(versionPath);
-    if (!VERSION_RE.test(current)) {
-        fail(
-            `VERSION file contents (${current}) do not match MAJOR.MINOR.PATCH. `
-                + "Refusing to propagate invalid semver into package.json. Fix VERSION, then re-run /ship.",
-            2,
-        );
-    }
+    const artifact = resolveVersionPath(cwd, args.versionPath);
     if (!existsSync(join(cwd, "package.json"))) {
         fail("repair: no package.json to sync.", 2);
     }
+    let current = "";
+    let prepared = false;
     try {
-        writePkgVersion(cwd, current);
-    } catch {
+        withFileLock(artifact.absolutePath, "parax version state", () => {
+            current = readVersionFile(artifact.absolutePath, false);
+            const packageWrite = packageVersionWrite(cwd, current);
+            prepared = true;
+            writeFileAtomic(packageWrite.path, packageWrite.content);
+        });
+    } catch (error) {
+        if (!prepared) {
+            fail((error as Error).message, 2);
+        }
         fail("drift repair failed — could not update package.json.", 3);
     }
     process.stdout.write(JSON.stringify({repaired: current}) + "\n");

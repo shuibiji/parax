@@ -550,10 +550,16 @@ export function setupCompleteShipFixture(options: {
         if (options.mode === "pipeline") {
             planPath = join(project, "parax-feature-divide-plan-20260807-120000.md");
             writeFileSync(planPath, [
-                "# Plan: add division to the math helper",
+                "# Plan",
                 "",
                 "## Problem Statement",
                 "The fixture exposes add and multiply but cannot divide two numbers.",
+                "",
+                "## Scope",
+                "Add and verify division without changing existing math behavior.",
+                "",
+                "## Recommended Approach",
+                "Add the divide helper and focused executable coverage.",
                 "",
                 "## Implementation Tasks",
                 "- [ ] **T1 (P1)** — math — Add the divide helper",

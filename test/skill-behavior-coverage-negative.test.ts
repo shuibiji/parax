@@ -200,8 +200,8 @@ test("observes alpha", async () => {
         const root = fixture(`test("observes alpha", async () => {
     const result = await runSkill({});
     expect(result.exitReason).toBe("success");
-    expect(extractParaxCommands(result), "must use production locator")
-        .toContain("parax-plan-locate");
+    expect(extractParaxCommands(result), "must use strict Plan read")
+        .toContain("snapshot-durable");
 });\n`);
         expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})]))
             .toEqual([]);

@@ -6,7 +6,7 @@ This matrix records the current direct, partial-chain, complete-chain, and persi
 
 | Invocation | Observable contract | Evidence | Status |
 |---|---|---|---|
-| `plan` | Publishes a new or revised project-level plan only after explicit Accept; Revise re-asks; Reject leaves no final plan; a later separate requirement preserves the earlier plan | `test/skill-e2e-plan-confirmation-effects.test.ts`, `test/skill-e2e-plan-preference-effect.test.ts` | Covered |
+| `plan` | Publishes a new or revised project-level plan only after explicit Accept; Revise re-asks; Restart abandons the current draft and selected direction, returns to Phase 2, and publishes nothing; a later separate requirement preserves the earlier plan | `test/skill-e2e-plan-confirmation-effects.test.ts`, `test/skill-e2e-plan-preference-effect.test.ts` | Covered |
 | `autoplan` with a plan | Runs plan-review, conditional plan-design-review, plan-eng-review, then the Final Approval Gate; hands the reviewed plan to plan-case | `test/plan-design-review-autoplan.test.ts`, `test/skill-e2e-autoplan-chain.test.ts` | Covered |
 | `plan-review` with a plan | Reviews premises/direction and updates the selected plan/report | `test/skill-e2e-planning-voice-phases.test.ts`, `test/skill-e2e-plan-review-interruption-recovery.test.ts` | Covered |
 | `plan-design-review` with a plan | Classifies UI scope; no-UI exits without design side effects, while UI scope loads all seven technical passes and publishes one plan-bound design revision | `test/plan-design-review-contract.test.ts`, `test/skill-e2e-main-workflows.test.ts`, `test/plan-design-review-prose-commands.test.ts` | Covered |
@@ -117,7 +117,7 @@ The direction/design/engineering review order has 16 subset and permutation stat
 |---|---|---|---|
 | Any subset or ordering of plan-review, plan-design-review, and plan-eng-review | Missing engineering evidence blocks; later direction/design evidence invalidates earlier engineering evidence; rerunning engineering last restores readiness | `test/workflow-mode-matrix.test.ts` | Covered; all 16 subset/permutation states enumerated |
 | Review runs before implementation and there is no diff | Report nothing to review, write no clean review record, and leave state unchanged | `test/skill-e2e-exception-branches.test.ts` | Covered; paid rerun passed on 2026-08-21 |
-| A proposed plan is rejected | Remove the staged file; publish no final plan | `test/skill-e2e-plan-confirmation-effects.test.ts` | Covered |
+| A proposed plan is restarted | Abandon the current in-conversation draft and selected direction, return to Phase 2, and publish no final plan | `test/skill-e2e-plan-confirmation-effects.test.ts` | Covered |
 | A later separate requirement is created | Read the earlier plan, choose separate-requirement mode, publish a second plan, and preserve the earlier plan byte for byte | `test/skill-e2e-plan-confirmation-effects.test.ts` | Covered; paid rerun passed on 2026-08-21 |
 | Multiple credible plans exist | Show every candidate and require an exact choice; never pick newest filename or mtime | `test/plan-selection-policy.test.ts`, `test/skill-e2e-exception-branches.test.ts` | Covered |
 | Two selected plans on one branch receive separate design reviews | Each production publication targets only `PLAN_FILE`; publishing or rerunning one leaves the other byte-identical | `test/plan-design-review-prose-commands.test.ts` | Covered |
@@ -134,7 +134,7 @@ Autoplan includes plan-review, conditional plan-design-review, plan-eng-review, 
 
 | Workflow | Current behavior | Evidence |
 |---|---|---|
-| Direct `plan` | The completed staged plan is not published until Accept. Revise edits and re-asks; Reject removes staging and publishes nothing. | `test/skill-e2e-plan-confirmation-effects.test.ts` |
+| Direct `plan` | The completed in-conversation draft is not published until Accept. Revise updates the draft and re-asks; Restart abandons the draft and selected direction, then returns to Phase 2 without publishing. | `test/skill-e2e-plan-confirmation-effects.test.ts` |
 | Direct `plan-review` / `plan-eng-review` | Findings are presented as user decisions before the selected plan is edited. The real-agent format suite reaches each skill's first decision; finding-floor tests verify the resulting accepted/rejected record shape. | `test/skill-e2e-auq-format.test.ts`, `test/skill-e2e-review-finding-floor.test.ts` |
 | Direct `plan-design-review` | UI scope is classified first. Board feedback interpretation is confirmed before `approved.json`; each technical design decision is confirmed before it enters the one staged plan revision. An abandoned staged revision never replaces the selected plan. | `test/skill-e2e-auq-invocation.test.ts`, `test/plan-design-review-contract.test.ts`, `test/plan-design-review-prose-commands.test.ts` |
 | `autoplan` | Intermediate review questions are auto-decided by the six principles. Premise confirmation and the Phase 4 Final Approval Gate remain user decisions and cannot be silently auto-approved. | `test/autoplan-never-auto-decide.test.ts`, `test/plan-design-review-autoplan.test.ts`, `test/skill-e2e-autoplan-chain.test.ts` |

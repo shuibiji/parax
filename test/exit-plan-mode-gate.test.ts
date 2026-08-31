@@ -68,7 +68,7 @@ describe("gate generator remains blocking", () => {
         expect(gate, "Check 1 selected-plan read is missing")
             .toContain("Read the exact selected plan file with the Read tool");
         expect(gate, "Check 2 artifact validation is missing")
-            .toContain("parax-plan-artifact.ts check");
+            .toContain("parax-plan.ts check");
         expect(gate, "Check 2 exact review-report count is missing")
             .toContain("exactly one `## PARAX REVIEW REPORT` section");
         expect(gate, "Check 3 no-CASE ordering is missing")

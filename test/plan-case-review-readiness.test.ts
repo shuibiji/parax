@@ -24,7 +24,7 @@ const read = (relativePath: string): string =>
  * @returns 评审门禁正文
  */
 function reviewGate(body: string): string {
-    const from = body.indexOf("3. **Review gate**");
+    const from = body.indexOf("3. **Review gate from one typed state.**");
     const to = body.indexOf("\n## Step 2 —", from);
     if (from < 0 || to < 0 || to <= from) {
         throw new Error("plan-case review gate boundaries are missing");
@@ -40,32 +40,31 @@ function reviewGate(body: string): string {
 function readinessProblems(body: string): string[] {
     const gate = reviewGate(body).replace(/\s+/g, " ");
     const problems: string[] = [];
-    const existingCombinations = [
-        "latest plan-eng-review `ts` is not older than the latest plan-review `ts`",
-        "`plan-review` has `status: \"clean\"` but the most recent `plan-eng-review` record is absent",
-        "`plan-review` has `status: \"clean\"` but the most recent `plan-eng-review` record has `status: \"issues_found\"`",
-        "Either review has `status: \"issues_found\"`",
-        "No review records at all",
-    ];
-    for (const marker of existingCombinations) {
+    const required = [
+        ["typed Review Ledger reader", "parax-review-log.ts read-plan-case"],
+        ["closed review state", "PLAN_CASE_REVIEW_STATE"],
+        ["review selection ownership", "selects the newest exact-plan `plan-review` and `plan-eng-review` records"],
+        ["ready review pair", "engineering `record.ts` is not older than the plan-review `record.ts`"],
+        ["reverse review order", "plan-review `record.ts` is later than the engineering `record.ts`"],
+        ["standalone engineering review", "Engineering is ready or risk-accepted but plan-review is `absent`"],
+        ["missing engineering review", "Plan-review is ready but engineering is `absent`"],
+        ["unresolved review", "Either state is `unresolved`"],
+        ["no review state", "Both states are `absent`"],
+        ["seven-day age", "olderThanSevenDays:true"],
+        ["commit distance", "newestReview.commitsSince"],
+        ["risk acceptance", "risk-accepted"],
+        ["accepted mitigation coverage", "carry every behavior-level mitigation into CASE coverage"],
+    ] as const;
+    for (const [name, marker] of required) {
         if (!gate.includes(marker)) {
-            problems.push(`review combination is missing: ${marker}`);
+            problems.push(`${name} is missing`);
         }
     }
-    if (!gate.includes("No plan-review yet — the plan's direction and premises have not had their dedicated review")) {
-        problems.push("clean plan-eng-review without plan-review has no warning");
+    if (gate.includes("Read the raw JSON array")) {
+        problems.push("model still parses the raw Review Ledger array");
     }
-    if (!gate.includes("latest plan-review record has a later `ts` than the latest plan-eng-review record")) {
-        problems.push("a later plan-review does not stale the earlier engineering review");
-    }
-    if (!gate.includes("complete `risk_accepted: {by, reason, mitigations}`")) {
-        problems.push("explicitly accepted review risk is not classified");
-    }
-    if (!gate.includes("carry every behavior-level mitigation into case coverage")) {
-        problems.push("accepted review mitigations do not feed case coverage");
-    }
-    if (!gate.includes("without a complete `risk_accepted` object remains unresolved")) {
-        problems.push("unaccepted review findings are not kept unresolved");
+    if (gate.includes("git rev-list --count <record-commit>..HEAD")) {
+        problems.push("shell still computes Review Ledger freshness");
     }
     if (!gate.includes("engineering review may not cover the final reviewed plan")) {
         problems.push("reverse review order does not explain the coverage risk");
@@ -99,33 +98,35 @@ describe("Plan Case planning-review combinations", () => {
 
     test("rejects removal of the standalone engineering-review branch", () => {
         const body = read(PRODUCTS[0]).replace(
-            "No plan-review yet",
-            "No direction-review warning",
+            "Engineering is ready or risk-accepted but plan-review is `absent`",
+            "Engineering review has another state",
         );
         expect(readinessProblems(body)).toContain(
-            "clean plan-eng-review without plan-review has no warning",
+            "standalone engineering review is missing",
         );
     });
 
     test("rejects removal of the reverse-order check", () => {
-        const body = read(PRODUCTS[0]).replace(
-            "latest plan-review record has a later `ts`",
-            "reviews were recorded in another order",
+        const source = read(PRODUCTS[0]);
+        const body = source.replace(
+            /plan-review `record\.ts` is later than\s+the engineering `record\.ts`/,
+            "the reviews have another order",
         );
+        expect(body, "mutation did not reach the reverse-order branch").not.toBe(source);
         expect(readinessProblems(body)).toContain(
-            "a later plan-review does not stale the earlier engineering review",
+            "reverse review order is missing",
         );
     });
 
     test("rejects loss of accepted-risk case coverage", () => {
         const source = read(PRODUCTS[0]);
         const body = source.replace(
-            "carry every behavior-level mitigation into case coverage",
+            /carry every behavior-level\s+mitigation into CASE coverage/,
             "mention the accepted risk in conversation",
         );
         expect(body, "mutation did not reach the plan-case template").not.toBe(source);
         expect(readinessProblems(body)).toContain(
-            "accepted review mitigations do not feed case coverage",
+            "accepted mitigation coverage is missing",
         );
     });
 });

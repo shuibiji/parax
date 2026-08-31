@@ -29,16 +29,22 @@ metadata:
 ```bash
 if [ ! -d "${PARAX_ROOT}/bin" ]; then
   echo "ERROR: parax runtime not installed. ${PARAX_ROOT}/bin not found."
+  exit 1
 fi
 
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+if ! SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)"); then
+  echo "ERROR: unable to derive the ParaX project slug."
+  exit 1
+fi
+if [ -z "$SLUG" ]; then
+  echo "ERROR: ParaX returned an empty project slug."
+  exit 1
+fi
 echo "SLUG: $SLUG"
 
 # Project git root: subagents must receive this as their cwd.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 echo "REPO_ROOT: $REPO_ROOT"
-
-mkdir -p ~/.parax/projects/"$SLUG"
 
 ROUTING_STATE=$(bun ${PARAX_ROOT}/bin/parax-routing-write.ts status --host claude --project-root "$REPO_ROOT")
 ROUTING_STATUS=$?
@@ -107,7 +113,7 @@ In plan mode, allowed because they inform the plan: Bash, Read, `codex exec`/`co
 
 ## Skill Invocation During Plan Mode
 
-If the user invokes a skill in plan mode, the skill takes precedence over generic plan mode behavior. **Treat the skill file as executable instructions, not reference.** Follow it step by step starting from Step 0; the first AskUserQuestion is the workflow entering plan mode, not a violation of it. AskUserQuestion (any variant — `mcp__*__AskUserQuestion` or native; see "AskUserQuestion Format → Tool resolution") satisfies plan mode's end-of-turn requirement. If AskUserQuestion is unavailable or a call fails, follow the AskUserQuestion Format failure fallback: `headless` → BLOCKED; `interactive` → the prose fallback (also satisfies end-of-turn). At a STOP point, stop immediately. Do not continue the workflow or call ExitPlanMode there. Commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" execute. Call ExitPlanMode only after the skill workflow completes, or if the user tells you to cancel the skill or leave plan mode.
+If the user invokes a skill in plan mode, the skill takes precedence over generic plan mode behavior. **Treat the skill file as executable instructions, not reference.** Follow it in its documented order; the first AskUserQuestion is the workflow entering plan mode, not a violation of it. AskUserQuestion (any variant — `mcp__*__AskUserQuestion` or native; see "AskUserQuestion Format → Tool resolution") satisfies plan mode's end-of-turn requirement. If AskUserQuestion is unavailable or a call fails, follow the AskUserQuestion Format failure fallback: `headless` → BLOCKED; `interactive` → the prose fallback (also satisfies end-of-turn). At a STOP point, stop immediately. Do not continue the workflow or call ExitPlanMode there. Commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" execute. Call ExitPlanMode only after the skill workflow completes, or if the user tells you to cancel the skill or leave plan mode.
 Preamble bash has verified the plugin and set `$SLUG` (project slug).
 Use `$SLUG` for all per-project store paths: `~/.parax/projects/$SLUG/`.
 ## Voice
@@ -220,6 +226,12 @@ Start with the current codebase, platform capabilities, installed dependencies, 
 Do not present blank-page improvisation as mature practice. If no sufficiently similar precedent
 exists, label the work as exploration and test it. Precedent is evidence, not authority: verify that
 its assumptions and constraints fit the current problem. See `${PARAX_ROOT}/PARAX.md`.
+
+Match investigation depth to the task. For a bounded local edit with an explicit target and requested result,
+first read the named file, its direct local dependencies, and existing style or design tokens. Do not scan the
+whole repository, search external documentation, or start architectural analysis merely to change a known
+local behavior. Run the smallest relevant verification. Escalate only when local evidence reveals wider impact,
+missing requirements, or a safety, security, data, concurrency, migration, or public-contract boundary.
 
 (Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there
 a documented reason not to — is a separate step, run by the skills that produce a plan, a
@@ -752,53 +764,108 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 ## Step 0 — Pre-flight (every run)
 
-1. **Select the exact project plan.** If this workflow already has an active plan path,
-including one named by the user, keep that exact path and do not scan. If it cannot be read,
-STOP and report the path; silently substituting another plan would act on the wrong requirement.
-Otherwise run the shared project locator:
+1. **Select the exact project Plan once.** Apply this precedence in order:
+
+1. If the user explicitly names a Plan path for this invocation, set `PLAN_FILE` to that exact path.
+2. Otherwise, if this workflow already carries an exact `PLAN_FILE` from an upstream step or the
+   current session, keep it. Do not scan again.
+3. If neither path exists and the user asks for an older Plan, says the default is wrong, or asks to
+   list Plans, skip the default and use the candidate-listing block below.
+4. Otherwise run the deterministic default-selection block. It selects the newest canonical filename
+   for the current branch, not the newest mtime, and then strictly reads that exact path.
+
+An explicit or carried path that cannot be read is an error. STOP and report it; silently replacing it
+would act on a different requirement.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-locate.ts
+# PARAX_PLAN_DEFAULT_SELECTION_BEGIN
+PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
+PLAN_BRANCH="${_BRANCH:-$(git branch --show-current 2>/dev/null || true)}"
+PLAN_FILE=""
+if [ -n "$PLAN_BRANCH" ] && [ -d "$PLAN_DIR" ]; then
+  PLAN_BRANCH_KEY=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$PLAN_BRANCH") || exit $?
+  PLAN_FILE=$(
+    find "$PLAN_DIR" -maxdepth 1 -type f -name "*-$PLAN_BRANCH_KEY-plan-*.md" -print 2>/dev/null |
+      LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\.md$' |
+      LC_ALL=C sort -r |
+      while IFS= read -r _PLAN_CANDIDATE; do
+        printf '%s\n' "$_PLAN_CANDIDATE"
+        break
+      done
+  )
+fi
+if [ -z "$PLAN_FILE" ]; then
+  printf 'NO_PLAN\n'
+else
+  PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
+    snapshot-durable "$PLAN_FILE") || exit $?
+  printf 'PLAN_SELECTED=%s\n' "$PLAN_FILE"
+  printf '%s\n' "$PLAN_SNAPSHOT"
+fi
+# PARAX_PLAN_DEFAULT_SELECTION_END
 ```
 
-Interpret its output once:
-- `NO_PLAN` → go to the Prerequisite Skill Offer; this stage requires a plan.
-- One `PLAN: <path>` → use that exact path. The branch segment in its filename is an origin
-  hint, not ownership; a sole project plan may remain active after a branch switch.
-- One or more `CANDIDATE: <path>` lines → no automatic choice is safe. Show every candidate
-  and ask the user which exact plan applies; never select the first or newest candidate. In an
-  interactive session use AskUserQuestion. In a spawned or headless session, report BLOCKED
-  with the candidates so the parent or user can choose.
+Interpret `NO_PLAN` as follows: `NO_PLAN` → go to the Prerequisite Skill Offer; this stage requires a plan.
 
-Read and validate the exact selected path through one production parser call before using any
-semantic content:
+When the default selects a Plan, tell the user the exact filename and its parsed
+`planBase.sections.problemStatement` before continuing. This is a notice, not another approval gate.
+Confirm that the parsed Problem Statement and goal match the current request or work. A filename,
+branch, timestamp, or mtime is not proof of relevance.
+
+If the user requests an older Plan, asks to list Plans, rejects the default, or the parsed goal does not
+match, run this block once. It strictly parses every canonical project Plan before displaying choices:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts snapshot-durable "<selected-plan>"
+# PARAX_PLAN_CANDIDATE_LIST_BEGIN
+PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
+_PLAN_FOUND=false
+if [ -d "$PLAN_DIR" ]; then
+  while IFS= read -r _PLAN_CANDIDATE; do
+    _PLAN_FOUND=true
+    _PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
+      snapshot-durable "$_PLAN_CANDIDATE") || exit $?
+    printf 'PLAN_CANDIDATE=%s\n' "$_PLAN_CANDIDATE"
+    printf '%s\n' "$_PLAN_SNAPSHOT"
+  done < <(
+    find "$PLAN_DIR" -maxdepth 1 -type f -name '*-plan-*.md' -print 2>/dev/null |
+      LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\.md$' |
+      LC_ALL=C sort -r
+  )
+fi
+if [ "$_PLAN_FOUND" = false ]; then
+  printf 'NO_PLAN\n'
+fi
+# PARAX_PLAN_CANDIDATE_LIST_END
 ```
 
-Replace `<selected-plan>` with the exact active, located, or user-selected path. A non-zero exit
-means the persisted Plan is outside the canonical directory or violates its fixed nodes, owned-node
-body grammar, or byte contract. STOP and report the parser error; never infer missing content or let
-malformed nodes influence this workflow.
+Show every returned exact path with its parsed `planBase.sections.problemStatement`. In an
+interactive session ask the user which exact Plan applies. In a spawned or headless session report
+BLOCKED with the candidates so the parent or user can choose. Never choose a candidate by position.
 
-Exit 0 returns one canonical JSON object with fields in this order: `planPath`, `sha256`, `body`,
+After an exact path is chosen, strictly read that selected path:
+
+```bash
+PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
+  snapshot-durable "$PLAN_FILE") || exit $?
+printf '%s\n' "$PLAN_SNAPSHOT"
+```
+
+A non-zero exit means the persisted Plan is outside the canonical directory or violates its fixed
+nodes, semantic body grammar, or byte contract. STOP and report the parser error; never infer missing
+content or let malformed nodes influence this workflow.
+
+Exit 0 returns one canonical JSON object with fields in this order: `planPath`, `body`,
 `planBase`, `failureModes`, `implementationTasks`, `decisionAuditTrail`, `caseReport`,
 `designEvidence`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
 `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its `body` and typed
-fields for this run. A nullable field is absent, not malformed. A workflow that will write the Plan
-also retains `PLAN_SHA256` from `sha256` as its write baseline; read-only workflows do not poll or
-recheck it. Do not reopen the durable file or call a second node parser.
-
-Confirm that the parsed Plan's stated goal matches the current request or work. A filename, branch hint,
-timestamp, or mtime is not proof of relevance. On a mismatch,
-do not switch silently: ask for the intended exact plan in an interactive session, or report
-BLOCKED in a spawned or headless session.
+fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a
+second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
+`PLAN_FILE` through every remaining stage and downstream handoff.
 2. **Prepare one complete staged revision.** Set `PLAN_FILE` to the exact selected durable
    Plan path, then run:
 
    ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256"
+   bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE"
    ```
 
    Retain the returned `PLAN_TEMP` and `PLAN_BASE` paths. A non-zero exit means the durable
@@ -904,11 +971,15 @@ Read `${PARAX_ROOT}/skills/plan/SKILL.md` and follow it inline to
 produce the plan — skip plan's Preamble block (already in your context) and
 its Next Steps section (that's /plan's hand-off to its own next stage; you're
 only borrowing /plan here, so resume this skill's work instead).
-When it completes, re-run the plan check above.
 
-If a plan is now found, read it and continue this skill from the step after
-the plan check above. If none was produced (the user may have cancelled),
-stop — without a plan there is nothing for this skill to work on.
+When /plan completes, keep its exact canonical `PLAN_FILE` and strict
+`PLAN_SNAPSHOT`. Do not re-run default selection or scan the Plan directory.
+Continue the plan check above through its carried exact-path branch: run
+`snapshot-durable` against that same `PLAN_FILE`, replace `PLAN_SNAPSHOT` with
+the complete returned object, and continue this skill from the step after the
+plan check above. If /plan returned no canonical `PLAN_FILE` and
+`PLAN_SNAPSHOT` (the user may have cancelled), stop — without a plan there is
+nothing for this skill to work on.
 
 If they choose B: stop cleanly. "Run /plan when ready, then re-run this skill."
 Do not re-offer later in the session — if the plan check finds no plan
@@ -976,7 +1047,7 @@ Before calling ExitPlanMode, run this self-check. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
 1. Read the exact selected plan file with the Read tool after the most recent report publication.
-2. Run `bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_FILE"`. It must print
+2. Run `bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_FILE"`. It must print
    `VALID_PLAN_ARTIFACT`. Confirm there is exactly one `## PARAX REVIEW REPORT` section.
 3. Confirm generated-section ordering:
    - without CASE, `## PARAX REVIEW REPORT` is the final `## ` section;

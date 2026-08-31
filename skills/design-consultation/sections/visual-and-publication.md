@@ -19,7 +19,7 @@ when evidence is missing or malformed.
 Use the approved direction to finish the staged semantic JSON. In root-artifact mode, render the
 candidate through `parax-design.ts system render`, then write only through `parax-design.ts system
 write` using the approved consultation run directory. In Plan mode, pass the semantic JSON and
-confirmed direction only through the baseline-protected `parax-plan-artifact.ts` commands; do not
+confirmed direction only through the baseline-protected `parax-plan.ts` commands; do not
 materialize root `DESIGN.md`.
 
 After publication, use `parax-design.ts system check` for root mode or `snapshot-durable` for Plan

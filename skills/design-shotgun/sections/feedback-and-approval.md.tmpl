@@ -14,7 +14,7 @@ Re-read the stored approval through `parax-design.ts approval read`, then read `
 run ID, image path, direction, taste changes, and any retained opposite-signal conflict.
 
 If an exact Plan was supplied as optional context, first run
-`bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts snapshot-durable "$PLAN_FILE"`. A parser failure blocks
+`bun ${PARAX_ROOT}/bin/parax-plan.ts snapshot-durable "$PLAN_FILE"`. A parser failure blocks
 writeback. Retain the object as `PLAN_SNAPSHOT`, set `PLAN_FILE` and `PLAN_SHA256` from its exact
 `planPath` and `sha256`, and ask a separate writeback question against that parsed Plan after approval.
 A decline writes nothing and removes only any standalone mockup-body staging. An acceptance stages
@@ -23,13 +23,13 @@ the Approved Mockups body, then runs one baseline-protected complete Plan transa
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE from PLAN_SNAPSHOT.planPath}"
 : "${PLAN_SHA256:?set PLAN_SHA256 from PLAN_SNAPSHOT.sha256}"
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts mockups-replace-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts mockups-replace-staged \
   "$PLAN_TEMP" "<staged-approved-mockups.md>" "<approved-run-id>" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts plan-replace \
+bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace \
   "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts check-durable "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts check-durable "$PLAN_FILE" || exit $?
 ```
 
 A stale selection or publication leaves the durable Plan unchanged and preserves staging for

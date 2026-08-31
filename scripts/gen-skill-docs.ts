@@ -24,7 +24,7 @@ import {
     rewriteSkillFrontmatterName,
     transformFrontmatter,
 } from "./host-docs.ts";
-import {ALL_MODEL_NAMES, resolveModel} from "./models.ts";
+import {ALL_MODEL_NAMES, resolveModel, type Model} from "./models.ts";
 import {genTodosFormat} from "./resolvers/gen-todos-policy.ts";
 import {RESOLVERS, type BuildContext} from "./resolvers";
 
@@ -33,10 +33,10 @@ const DRY_RUN = process.argv.includes("--dry-run");
 
 // 读取可选的模型族参数
 const MODEL_ARG = process.argv.find((argument) => argument.startsWith("--model"));
-// 解析技能文档应使用的模型族
-const MODEL_VALUE: string = (() => {
+// 解析显式指定的模型族，未指定时由宿主配置决定
+const MODEL_OVERRIDE: Model | null = (() => {
     if (!MODEL_ARG) {
-        return "claude";
+        return null;
     }
     const value = MODEL_ARG.includes("=")
         ? MODEL_ARG.split("=")[1]
@@ -63,6 +63,65 @@ const SKILLS_DIR = join(import.meta.dir, "..", "skills");
 // 限制递归占位符解析的最大轮数
 const MAX_PASSES = 6;
 
+// 固定每个生产 Skill 使用的前言层级
+export const SKILL_PREAMBLE_TIERS = {
+    autoplan: 2,
+    bdd: null,
+    careful: null,
+    checklists: null,
+    codegraph: 2,
+    codex: 2,
+    "context-restore": null,
+    "context-save": null,
+    "design-consultation": 2,
+    "design-html": 2,
+    "design-review": 2,
+    "design-shotgun": 2,
+    freeze: null,
+    implement: 2,
+    learn: 1,
+    plan: 2,
+    "plan-case": 2,
+    "plan-design-review": 2,
+    "plan-eng-review": 2,
+    "plan-review": 2,
+    "plan-tune": 2,
+    qa: 2,
+    "qa-only": 2,
+    review: 2,
+    ship: 2,
+    tdd: null,
+    unfreeze: null,
+    upgrade: 1,
+} as const satisfies Readonly<Record<string, 1 | 2 | null>>;
+
+/**
+ * 核验单个生产 Skill 的固定前言层级和占位符
+ * @param template Skill 主模板文本
+ * @param skillName Skill 目录名
+ * @returns 前言合同错误
+ */
+export function skillPreambleContractErrors(
+    template: string,
+    skillName: string,
+): string[] {
+    if (!Object.hasOwn(SKILL_PREAMBLE_TIERS, skillName)) {
+        return [`${skillName}: missing fixed preamble assignment`];
+    }
+    const expected = SKILL_PREAMBLE_TIERS[skillName as keyof typeof SKILL_PREAMBLE_TIERS];
+    const actual = readTier(template);
+    const placeholders = template.match(/\{\{PREAMBLE\}\}/g)?.length ?? 0;
+    const errors: string[] = [];
+    if (actual !== expected) {
+        errors.push(`${skillName}: expected preamble-tier ${expected ?? "absent"}, found ${actual ?? "absent"}`);
+    }
+    const expectedPlaceholders = expected === null ? 0 : 1;
+    if (placeholders !== expectedPlaceholders) {
+        errors.push(`${skillName}: expected ${expectedPlaceholders} PREAMBLE placeholder, found ${placeholders}`);
+    }
+    return errors;
+}
+
 /**
  * 将单个技能模板渲染为指定宿主的最终内容
  *
@@ -83,7 +142,7 @@ export function renderTemplate(
         tier: readTier(template),
         runtimeRootVar,
         binDir: `${runtimeRootVar}/bin/`,
-        model: MODEL_VALUE,
+        model: MODEL_OVERRIDE ?? host.defaultModel,
         hostName: host.name,
     };
     const suppressed = new Set(host.suppressedResolvers ?? []);
@@ -354,6 +413,21 @@ function main(): void {
     const skillNames = directories
         .filter((directory) => existsSync(join(SKILLS_DIR, directory.name, "SKILL.md.tmpl")))
         .map((directory) => directory.name);
+    const preambleErrors = [
+        ...skillNames.flatMap((skillName) => skillPreambleContractErrors(
+            readFileSync(join(SKILLS_DIR, skillName, "SKILL.md.tmpl"), "utf8"),
+            skillName,
+        )),
+        ...Object.keys(SKILL_PREAMBLE_TIERS)
+            .filter((skillName) => !skillNames.includes(skillName))
+            .map((skillName) => `${skillName}: fixed preamble assignment has no production template`),
+    ];
+    if (preambleErrors.length > 0) {
+        for (const error of preambleErrors) {
+            console.error(`preamble-contract: ${error}`);
+        }
+        process.exit(1);
+    }
 
     // 将非 Claude 宿主产物写入独立目录
     if (host.name !== "claude") {

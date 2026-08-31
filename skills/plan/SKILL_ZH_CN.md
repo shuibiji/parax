@@ -114,7 +114,7 @@ echo "PARAX_PLAN_MODE: $PARAX_PLAN_MODE"
 
 ## 在 Plan 模式中调用 Skill
 
-如果用户在 Plan 模式中调用 Skill，应优先执行 Skill，而不是遵循 Plan 模式的一般行为。**Skill 文件是要逐步执行的指令，不是参考资料。** 从 Step 0 开始依次执行；第一次 AskUserQuestion 表示工作流进入 Plan 模式，不算违反 Plan 模式。AskUserQuestion 的任何形式都满足 Plan 模式对回合结束的要求，包括 `mcp__*__AskUserQuestion` 和原生工具，具体见“AskUserQuestion 格式 → 工具选择”。如果 AskUserQuestion 不可用或调用失败，按照 AskUserQuestion 格式中的失败处理执行：`headless` → BLOCKED；`interactive` → 改用文字提问，同样满足回合结束要求。遇到 STOP 点必须立即停止，不能继续执行工作流，也不能在那里调用 ExitPlanMode。标有“PLAN MODE EXCEPTION — ALWAYS RUN”的命令仍要执行。只有 Skill 工作流完成，或用户要求取消 Skill、退出 Plan 模式时，才能调用 ExitPlanMode。
+如果用户在 Plan 模式中调用 Skill，应优先执行 Skill，而不是遵循 Plan 模式的一般行为。**Skill 文件是要逐步执行的指令，不是参考资料。** 按照 Skill 写明的顺序执行；第一次 AskUserQuestion 表示工作流进入 Plan 模式，不算违反 Plan 模式。AskUserQuestion 的任何形式都满足 Plan 模式对回合结束的要求，包括 `mcp__*__AskUserQuestion` 和原生工具，具体见“AskUserQuestion 格式 → 工具选择”。如果 AskUserQuestion 不可用或调用失败，按照 AskUserQuestion 格式中的失败处理执行：`headless` → BLOCKED；`interactive` → 改用文字提问，同样满足回合结束要求。遇到 STOP 点必须立即停止，不能继续执行工作流，也不能在那里调用 ExitPlanMode。标有“PLAN MODE EXCEPTION — ALWAYS RUN”的命令仍要执行。只有 Skill 工作流完成，或用户要求取消 Skill、退出 Plan 模式时，才能调用 ExitPlanMode。
 
 前言中的 Bash 已经确认插件可用，并设置了 `$SLUG`（项目 slug）。
 所有项目级状态路径都使用 `$SLUG`：`~/.parax/projects/$SLUG/`。
@@ -481,7 +481,7 @@ bun ${PARAX_ROOT}/bin/parax-question-preference.ts --check "<question_id>" "<one
 
 对于已登记的问题，`user_choice` 和 `recommended` 都使用 registry 条目中对应的选项键，不能使用展示给用户的选项字母。
 当前 Skill 登记的选项键：
-- `plan-premises-confirm`：`accept`、`revise`、`reject`
+- `plan-publication-approve`：`accept`、`revise`、`restart`
 
 记录规则：PostToolUse hook 会捕获每次真正执行的 AskUserQuestion。不能自行记录已经提问的问题，因为额外写入无法与 hook 的行去重，会重复统计；hook 是已提问问题的唯一写入方。
 
@@ -503,9 +503,13 @@ bun ${PARAX_ROOT}/bin/parax-question-preference.ts --write '{"question_id":"<id>
 
 <!-- /PREAMBLE -->
 
-调查工程需求，只补齐会实质影响方案的信息，比较可行的工程方向，并在用户接受完整草稿后发布一份正式 Plan。
+# Plan
 
-**明确边界：** Plan 负责形成正式工程 Plan。不编写实现代码，不调用 `/implement`，也不执行构建工作。本流程可以读取仓库、在用户允许后调查外部资料、创建一次性语义输入、发布正式 Plan、记录问题，并在确有可复用经验时追加学习记录。
+先理解工程问题，再提出方案。调查当前系统，质疑工程前提，比较真实可行的方向；只有用户接受完整草稿后，才形成一份正式 Plan。
+
+**硬性关口：** 本 Skill 只产出工程 Plan，不进入实现。不能编写代码、搭建项目骨架或调用任何实施 Skill。共享问题、TODO、学习记录和恢复状态可以为讨论提供背景，但它们本身不是 Plan 内容。
+
+---
 
 _历史学习_：运行 `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10`，读取按有效置信度排列的前 10 条记录。需要缩小范围时，增加 `--query "content keywords"`；关键词应该是会出现在学习记录的 key、insight 或 files 中的词，Skill 名称不能用于搜索。只有命令退出码为 0，才能读取或采用任何记录。非零退出表示持久账本未通过严格解析，必须 STOP 并报告准确错误，不能把它当作没有学习记录，也不能使用部分结果代替。
 
@@ -536,12 +540,13 @@ bun ${PARAX_ROOT}/bin/parax-config.ts is-set cross_project_learnings
 
 然后读取设置并据此搜索：运行 `bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings`。结果为 `true` 时，在上面的搜索命令中加入 `--cross-project`；为 `false` 时不加。
 
-## Step 0 — 执行前检查并读取共享上下文
+---
 
-1. 使用前言已经提供的项目、slug、分支、宿主、配置、提问和上下文能力。
-2. 从当前会话读取用户的完整需求，保留每一项明确要求、排除项、兼容条件和完成条件。
-3. 只采用仍与当前仓库证据相符的历史学习。
-4. 通过下面的共享只读规则读取项目当前 TODO。已有 TODO 只作为背景，除非本次需求使它相关，否则不能自动进入 Plan 范围。
+## Phase 1：收集需求和项目背景
+
+1. 从当前会话读取用户的完整需求，保留每一项明确要求、排除项、兼容条件和完成条件。
+2. 只采用仍与当前仓库证据相符的历史学习。
+3. 通过下面的共享只读规则读取项目当前 TODO。已有 TODO 只作为背景，除非本次需求使它相关，否则不能自动进入 Plan 范围。
 
 运行：
 
@@ -553,13 +558,10 @@ bun ${PARAX_ROOT}/bin/parax-todos.ts check
 
 本模式下不能写入、标注或完成任何 TODO。
 
-此时还没有正式 Plan。在最终 Accept 之前，所有业务内容都保留在会话中。
-
-## Step 1 — 调查需求和当前行为
-
-按照通用工具选择规则调查仓库，并用直接证据查清：
+按照通用工具选择规则继续调查仓库。先检查相关 Git 历史、当前分支差异和未提交改动，避免把已经进行中的工作误认为稳定现状。用直接证据查清：
 
 - 与本次改动有关的模块和公开入口；
+- 会影响本次需求的当前分支、相关提交和进行中改动；
 - 当前行为，包括相关分支、错误处理、持久化、配置和测试；
 - 调用方、下游消费者和改动影响边界；
 - Plan 可以复用的现有辅助函数、类型、模式和依赖；
@@ -567,205 +569,154 @@ bun ${PARAX_ROOT}/bin/parax-todos.ts check
 
 调查深度必须足以支撑 Plan。源码证据使用 `file:line` 标注。动态调用方或其他无法确认的内容保留为未解决问题，不能猜测。仓库证据能够回答的问题直接使用仓库证据，不让用户重复说明代码已经证明的事实。
 
-## Step 2 — 补齐会实质影响方案的缺失信息
+继续前，先说明目前对需求改动、当前行为和相关系统范围的理解。
 
-调查需求和仓库后，只检查以下四项工程事实：
+---
 
-1. 必须改变什么行为。
-2. 哪些行为必须保持不变。
-3. 这份 Plan 包含哪些范围。
-4. 怎样验证已经完成。
+## 动态分段索引
 
-提问前先使用用户需求、前面的回答、代码、测试、文档和当前行为。已有需求或仓库证据能够回答时不能提问。只有某项事实缺失或互相矛盾，并且答案会实质改变 Plan 时才提问。每次通过 AskUserQuestion 只问一个决定，并等待回答。
+- `plan-writing.md`：确认并发布正式 Plan，然后完成交接。在 Phase 4.5 整理完完整 Plan 内容后读取。
 
-每个未解决事实都要展示已经掌握的证据，并说明 Plan 的哪部分依赖这个答案。不能把仓库事实包装成偏好问题，也不能提前询问应在后续方案比较中决定的实现细节。
+---
 
-四项事实全部明确后，继续查找相关旧 Plan。如果某项事实不影响负责任地比较方案，而用户暂时无法确定，就记录到 `openQuestions`。如果缺失事实使方案比较无法负责地进行，就停止并准确说明还需要什么信息。
+## Phase 2：补齐会影响方案的重要信息
 
-每个回答都保留在会话中。共享提问机制负责记录问题和决定；正式 Plan 只保存这些问答最终形成的需求、范围、前提和选定方案。
+提问前先使用用户需求、前面的回答、仓库证据、测试和文档。已经确认的信息不能重复询问。现有证据已经足以比较方案、不需要猜测时，不再提问。
 
-## Step 3 — 查找相关旧 Plan
+只处理会实质改变以下内容的缺失或冲突信息：
 
-需求足够清楚后，从行为、范围和受影响的子系统中提取三到五个具体关键词，然后运行正式读取命令：
+1. 必须改变的行为。
+2. 必须保持不变的行为。
+3. 纳入范围的边界和明确排除项。
+4. 能够证明完成的证据。
+
+每次通过 AskUserQuestion 只问一个尚未解决的决定。说明已经掌握的证据，以及 Plan 的哪部分依赖这个答案。每次提问后立即 STOP，等待用户回答后才能提出下一个问题。不能把仓库事实包装成偏好问题，也不能在方案比较前让用户选择实现细节。
+
+不影响方案比较的问题放入 `openQuestions`。如果用户不希望继续补充，就把所有不阻碍比较的问题放到这里。只有剩余信息会让方案比较只能靠猜测时才停止，并准确说明仍缺什么。
+
+已确认的答案进入 Plan 语义。共享问题记录仍是共享状态，不会变成额外的 Plan 节点。
+
+---
+
+## Phase 2.5：查找相关旧 Plan
+
+需求足够清楚后，从行为、范围和受影响子系统中提取三到五个具体关键词，然后使用正式读取入口：
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts related-durable \
-  "authentication" "session" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts find-related "<keyword1>" "<keyword2>" "<keyword3>"
 ```
 
-把示例关键词替换成当前需求的实际关键词。TypeScript 会先严格解析每一份规范 Plan，再根据其基础语义进行匹配。只要有一个候选文件损坏，就立即停止查找并返回准确的解析错误。直接使用命令返回的快照，不能重新打开其中的 `planPath`。
+直接使用返回的 Plan 快照。没有匹配时继续。找到一份或多份相关 Plan 时，展示每个文件名和一段简短的重合说明，再询问用户是基于某一份明确的 Plan 继续，还是从头开始。用户选中的旧 Plan 提供已有证据和延续依据，但不会自动增加本次范围。
 
-没有匹配时继续。找到一份或多份相关 Plan 时，展示每个文件名和一段简短的重合说明，然后询问用户是否要选择其中一份作为本次讨论的参考。这个选择只影响当前讨论；发布时的 `Supersedes` 仍由 TypeScript 独立确定。
+---
 
-## Step 4 — 调查外部现行做法
+## Phase 2.75：在用户允许后调查外部做法
 
 进行任何外部搜索前，先询问用户是否允许使用不含项目名称和内部标识的通用关键词进行搜索。这个回答只在当前阶段使用一次。
 
 用户允许时，直接调查与当前工程需求有关的现行做法和已有方案，包括成熟做法、当前 API 或工具、已知限制和可信反例。明确区分官方资料、当前实践和第一性推理。后续使用的每项结论都必须注明来源。
 
+搜索结束时，用简短结论说明可靠证据支持什么、哪些限制或反例会缩小这个结论，以及这些发现怎样确认或改变 Phase 3 需要检查的工程前提。不能只列来源而不说明它们对本 Plan 的影响。
+
 用户拒绝或外部搜索不可用时，只根据用户需求和仓库证据继续，不能声称取得了外部结论。
 
-## Step 5 — 确认工程前提
+---
 
-综合用户需求、仓库证据、用户选作当前讨论参考的相关旧 Plan，以及允许使用的外部调查结果，整理一组简洁的工程前提。每条前提只说明一个后续方案比较依赖的条件，并注明证据。
+## Phase 3：质疑并确认工程前提
 
-向用户展示这些前提，让用户确认或纠正。用户纠正某条前提时，在会话中更新相应需求或范围，再次展示修改后的前提。如果纠正使问题发生实质变化，应重新执行受影响的调查和缺失信息检查。用户决定停止时，结束流程，不发布 Plan。
+提出方案前，先用证据检查当前问题定义：
 
-只有工程前提得到确认后才能继续。本阶段不写入任何正式 Plan 数据。
+1. 这是否是正确的问题，还是换一种定义能得到更简单的完整结果？
+2. 如果什么都不改，会发生什么？
+3. 现有代码已经解决了哪些部分？
+4. 哪些现有行为、接口、兼容保证和持久化数据必须保持不变？
+5. 如果结果是新的可分发产物，用户怎样获得它？
+6. 哪些仓库证据或外部证据与当前方向相冲突？
 
-## Step 6 — 可选独立复核
+把经得起检查的结论整理成一组简洁的工程前提。每条前提只说明一个后续方案比较依赖的条件，并注明证据。同时明确列出必须保持不变的现有行为。把两部分一起展示，让用户确认或纠正。
 
-只有前提已经确认，并且还没有开始比较方案时，才执行本阶段。
+如果纠正使问题发生实质变化，就重新执行受影响的调查和缺失信息检查，再展示修改后的前提。用户决定停止时，不发布 Plan。只有前提得到确认后才能继续。
 
-创建一份完整复核材料，内容包括需求、仓库证据、用户为当前讨论选择的相关旧 Plan 内容、用户允许取得的外部调查结果，以及已经确认的工程前提。材料中写明仓库根目录和所有引用文件路径。使用 Write 工具把材料写入 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp`，并把绝对路径保存为 `PLAN_REVIEW_PACKET`；不能通过 shell heredoc 插入材料。
+---
 
-要求复核者返回四项内容：对需求最有力的解释、遗漏的最重要证据、它质疑了哪项已确认前提或 `none`，以及这会给后续方案比较带来什么工程影响。只有包含非空、有实质内容的发现时，复核结果才可用。
+前提得到确认后，询问用户是否需要一次独立复核。用户拒绝时，把 `independentReviewEvidence` 设为 `null` 并继续。
 
-最多保留一份可用的独立复核结果。一旦取得一份可用结果，不能再调用其他复核者。如果所有复核都没有可用输出，把 `independentReviewEvidence` 设为 `null` 并继续，也不能声称已经取得独立证据。
+用户接受时，向复核者提供一份完整的结构化摘要，包括需求、仓库证据、用户选作参考的旧 Plan、用户允许取得的外部调查结果、已经确认的工程前提、仓库根目录和所有引用文件路径。
 
-如果可用结果对已确认前提提出了可能改变方案的实质质疑，就向用户展示发现和证据，让用户选择保留该前提、修改前提或继续调查。把用户决定应用到会话草稿，不再运行第二次独立复核。把可用结果和用户决定都保存在 `independentReviewEvidence` 中。
+要求复核者返回四项内容：对需求最有力的解释、遗漏的最重要证据、它质疑了哪项已确认前提或 `none`，以及这会怎样影响后续方案比较。最多保留一份有实质内容的结果。没有复核者返回可用结果时，把 `independentReviewEvidence` 设为 `null` 并继续，不能声称已经取得独立证据。
 
-先尝试 Codex：
+用户接受复核后，在 Codex 评审已启用且可用时，优先请求一次新的 Codex 复核。Codex 没有返回可用结果时，再请求一次新的 Claude 子 Agent 复核。一旦取得一份可用结果就停止分派，每类复核者最多调用一次。
 
-1. 从 ParaX 配置读取 `codex_reviews`。没有被禁用时，运行 `bun ${PARAX_ROOT}/bin/parax-codex.ts probe`，并要求解析后的 `exitCode: 0`。
-2. Codex 可用时，运行 `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$PLAN_REVIEW_PACKET"`。Bash 外层超时设为 360000 ms。只有解析结果为 `status: "ok"`，并带有非空 `agent_text` 时才可使用。Codex 被禁用或不可用都按没有可用结果处理。
-3. Codex 返回可用结果后，保留它并停止分派复核。
-4. 只有 Codex 没有返回可用结果时，才在前台通过 Agent 工具调用一个全新的 Claude 子 Agent。只把复核材料的绝对路径交给它，并要求它读取材料后再回答。最多调用一个 Claude 子 Agent。
-5. 所有尝试结束后删除临时材料。清理失败需要报告，但不能因此丢弃已经取得的可用复核证据。
+应用结果前先向用户展示。结果可能改变已确认前提时，让用户选择保留前提、修改前提或继续调查。把复核结果和用户决定记录在 `independentReviewEvidence` 中，不能用复核者的意见替用户做决定。
 
-## Step 7 — 比较方案
+---
 
-整理两到三个可行的工程方案。每个方案都要说明：
+## Phase 4：提出方案并等待用户选择
 
-- 具体改动边界；
-- 可以复用的现有代码、模式或依赖；
-- 优点和缺点；
-- 主要风险和兼容影响；
-- 怎样验证已经完成；
-- 改动怎样进入真实使用环境。
+根据已经确认的需求和证据，提出两到三个真正不同的方案。至少包括最小但完整的方案；如果长期最合适的方向确实不同，也要单独列出。每个方案说明改动边界、复用内容、按 `S`、`M`、`L` 或 `XL` 表示的相对工作量及其具体理由、优缺点、主要风险、验证方式和发布路径。
 
-这些方案必须在工程方向上真正不同，不能只是换一种说法。根据证据推荐一个方案并说明具体理由，然后通过 AskUserQuestion 让用户选择方案或要求修改。用户没有选定方向前，不能进入完整草稿阶段。
+根据证据推荐一个方案，并说明具体理由。然后通过 AskUserQuestion 让用户选择方案，或要求修改方案。
 
-## Step 8 — 确认完整草稿
+**STOP。** 用户没有选择方向前，不能整理完整 Plan。
 
-根据用户选定的方案和所有已确认的证据，整理完整的 Plan 语义草稿。
+---
+
+## Phase 4.5：整理完整 Plan 内容
+
+根据用户选定的方案，以及已经确认的需求、边界、前提、风险、依赖和验证条件，整理完整的 Plan 语义草稿。
 
 ### Plan 字段
 
-Skill 把用户接受的需求内容分别放入下面的语义字段。正式路径、文件名、元数据、Markdown 标题、标题顺序和发布事务都由 TypeScript 负责。
+Skill 把用户接受的需求内容分别放入下面的语义字段。TypeScript 把这些字段转换成固定的正式 Plan 节点。
 
 | # | Field | Fixed heading | Content source |
 |---|-------|---------------|----------------|
 | 1 | `problemStatement` | `## Problem Statement` | 已根据用户需求和仓库查明的工程问题与当前行为 |
 | 2 | `motivation` | `## Motivation` | 为什么需要改动，以及保持当前行为会付出什么代价 |
 | 3 | `constraints` | `## Constraints` | 技术限制、兼容要求和必须保持不变的行为 |
-| 4 | `narrowestWedge` | `## Narrowest Wedge` | 可以独立验证的最小完整工程范围 |
+| 4 | `narrowestWedge` | `## Narrowest Wedge` | 能解决已确认问题的最小完整实现 |
 | 5 | `nonGoals` | `## Non-goals` | 明确排除在本 Plan 之外的工作 |
 | 6 | `premises` | `## Premises` | 用户已经确认的工程前提 |
-| 7 | `approachesConsidered` | `## Approaches Considered` | 已比较的两到三个工程方案 |
-| 8 | `recommendedApproach` | `## Recommended Approach` | 用户选定的方案及其理由 |
-| 9 | `risksAndDrawbacks` | `## Risks & Drawbacks` | 所选方案的风险、代价和限制 |
-| 10 | `dependencies` | `## Dependencies` | 实施所需依赖，或 `none` |
-| 11 | `openQuestions` | `## Open Questions` | 发布时仍未解决的问题，或 `none` |
-| 12 | `successCriteria` | `## Success Criteria` | 定义完成状态的可验证条件 |
-| 13 | `distributionPlan` | `## Distribution Plan` | 改动怎样进入真实使用环境 |
-| 14 | `nextSteps` | `## Next Steps` | 正式 Plan 发布后的下一项操作 |
+| 7 | `independentReviewEvidence` | `## Independent Review Evidence` | 用户接受的一份可用独立复核结论 |
+| 8 | `approachesConsidered` | `## Approaches Considered` | 已比较的两到三个工程方案，包括相对工作量 |
+| 9 | `recommendedApproach` | `## Recommended Approach` | 用户选定的方案及其理由 |
+| 10 | `risksAndDrawbacks` | `## Risks & Drawbacks` | 所选方案的风险、代价和限制 |
+| 11 | `dependencies` | `## Dependencies` | 实施所需依赖 |
+| 12 | `openQuestions` | `## Open Questions` | 发布时仍未解决的问题 |
+| 13 | `successCriteria` | `## Success Criteria` | 定义完成状态的可验证条件 |
+| 14 | `distributionPlan` | `## Distribution Plan` | 改动怎样进入真实使用环境 |
+| 15 | `nextSteps` | `## Next Steps` | 正式 Plan 发布后的下一项操作 |
 
-可选独立复核返回一份可用结果时，把用户接受的结论传入 `independentReviewEvidence`；否则传入 `null`。TypeScript 会把该值渲染为紧跟在 `## Premises` 后面的 `## Independent Review Evidence`。某个字段对应的节点不适用时，把它设为 `null`，TypeScript 会省略对应标题。
+这十五个字段规定的是 Plan 可能出现的节点及其固定顺序，不表示正式 Plan 必须生成十五个 Markdown 节点。字段有已经确认的内容时传入非空字符串，没有内容时传入 `null`。TypeScript 会省略值为 `null` 的节点，并把所有实际存在的节点放在固定位置；后续修订中新增的节点也必须回到该位置。不能编造内容、生成空节点，也不能使用 `None.` 一类占位文字。
 
-### 发布
+根据已经确认的内容填写这些字段，语义正文沿用用户使用的语言。没有确认内容的字段传入 `null`，不能为了补齐字段目录而编造正文或占位文字。
 
-- 用户接受前，完整 Plan 内容始终保留在会话中。
-- 接受后，只写入一个闭合的语义 JSON 对象，根对象只能包含 `sections` 和 `independentReviewEvidence`。
-- `new-publish` 负责解析当前分支。如果该分支已有规范 Plan，TypeScript 会严格解析最近修改的一份，并把它的文件名写入 `Supersedes`。
-- TypeScript 在配置的项目 Plan 目录下，以 `{user}-{branch}-plan-{datetime}.md` 作为新文件名。旧 Plan 保持不变。
-- TypeScript 在内存中渲染完整 Markdown，完成校验，取得 Plan 文件族锁，在同目录写入内部临时文件并同步，原子重命名后同步目录，最后严格读取正式 Plan，再返回路径和快照。
-- 内部临时文件不是 Plan 候选。如果发布在重命名前停止，就没有新的正式 Plan；如果在重命名后停止，正式路径中已经是完整的新 Plan。
-- 解析错误会停止工作流。并发发布会取得不同的规范文件名。
+---
 
-填写所有适用字段。只有对应节点确实不适用时才使用 `null`。语义内容沿用用户使用的语言。创建任何语义输入前，先在会话中展示完整草稿。
+## Phase 5：确认并发布正式 Plan
+
+按照正式写入时的样子展示完整 Plan：所有具有确认内容的节点都位于固定的最终位置，没有内容的节点则完全省略。这必须是完整草稿，不是摘要。此时不能发布。
 
 通过 AskUserQuestion 询问最终决定：
-`Complete Plan draft — Accept, Revise, or Reject? <parax-qid:plan-premises-confirm>`
+`Complete Plan draft — Accept, Revise, or Restart? <parax-qid:plan-publication-approve>`
 
-- **Accept (recommended)：** 冻结已经展示的语义值，继续执行 Step 9。
-- **Revise：** 只修改会话中的草稿，展示完整的修改结果，然后再次询问。
-- **Reject：** 停止流程，正式 Plan 状态保持不变。
+- **Accept (recommended)：** 冻结已经展示的 Plan 内容并发布。
+- **Revise：** 按要求修改，再次展示完整草稿并重新询问。
+- **Restart：** 放弃已经展示的草稿和选定方向，返回 Phase 2 重新澄清需求。不能发布，也不能进入 Phase 6。
 
-会话在没有 Accept 的情况下结束时，正式 Plan 状态保持不变。
+只有 Accept 才能进入发布和 Phase 6。会话在没有 Accept 的情况下结束时，正式 Plan 状态保持不变。
 
-## Step 9 — 发布并严格读回
+只有用户 Accept 后，才能把已经确认的完整 Plan 字段组成一段 JSON 字符串，通过标准输入直接交给 `bun ${PARAX_ROOT}/bin/parax-plan.ts publish`。不能先写中间语义文件。该命令把这些准确内容写成正式 Plan。
 
-只有用户 Accept 后，才能在项目正式 Plan 目录之外创建一个一次性语义 JSON 输入：
+发布失败时，停止并报告准确错误。原因没有解决前不能重试。
 
-```bash
-PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
-mkdir -p "$PLAN_TMP_DIR"
-PLAN_INPUT=$(mktemp "$PLAN_TMP_DIR/plan-input.XXXXXXXX.json")
-printf 'PLAN_INPUT=%s\n' "$PLAN_INPUT"
-```
+只有同一次调用在严格读回后同时返回 `PLAN_PUBLISHED` 和 `PLAN_SNAPSHOT`，发布才算成功。把准确路径保留为 `PLAN_FILE`，并直接使用返回的快照；不能改选另一份 Plan，也不能根据 Markdown 自行重建快照。
 
-使用 Write 工具向 `PLAN_INPUT` 写入且只写入下面这个闭合 JSON 对象：
+---
 
-```json
-{
-  "sections": {
-    "problemStatement": null,
-    "motivation": null,
-    "constraints": null,
-    "narrowestWedge": null,
-    "nonGoals": null,
-    "premises": null,
-    "approachesConsidered": null,
-    "recommendedApproach": null,
-    "risksAndDrawbacks": null,
-    "dependencies": null,
-    "openQuestions": null,
-    "successCriteria": null,
-    "distributionPlan": null,
-    "nextSteps": null
-  },
-  "independentReviewEvidence": null
-}
-```
+## Phase 6：交接
 
-每个值只能是语义正文字符串或 `null`。正文可以包含普通 Markdown、表格、图和三级标题，但不能包含一级或二级标题。模型只提供语义正文。正式路径、文件名、当前分支、`Supersedes`、固定标题、顺序、校验、文件锁、完整写入、目录同步和严格读回全部由 TypeScript 负责。
-
-正式发布和读回命令只能执行一次：
-
-```bash
-# PARAX_PLAN_PUBLISH_BEGIN
-: "${PLAN_INPUT:?set PLAN_INPUT after user acceptance}"
-PLAN_PUBLISH_OUTPUT=$(bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts new-publish \
-  "$PLAN_INPUT") || exit $?
-printf '%s\n' "$PLAN_PUBLISH_OUTPUT"
-case "$PLAN_PUBLISH_OUTPUT" in
-  PLAN_PUBLISHED=*)
-    PLAN_FILE=${PLAN_PUBLISH_OUTPUT#PLAN_PUBLISHED=}
-    ;;
-  *)
-    echo "PLAN: INVALID_PUBLICATION_OUTPUT"
-    exit 1
-    ;;
-esac
-PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan-artifact.ts \
-  snapshot-durable "$PLAN_FILE") || exit $?
-printf '%s\n' "$PLAN_SNAPSHOT"
-rm -f -- "$PLAN_INPUT"
-# PARAX_PLAN_PUBLISH_END
-```
-
-`PLAN: DETACHED_HEAD` 表示没有创建 Plan。停止流程，并让用户先切换到一个分支。
-
-保留命令返回的规范 `PLAN_FILE` 和严格解析后的 `PLAN_SNAPSHOT`。不能重新打开正式文件，也不能自行再次解析其中的 Markdown。向用户返回规范路径和快照。
-
-如果发布在重命名前停止，就没有新的正式 Plan。后续发布只能清理能够识别、且所属进程已经结束的内部临时文件。如果重命名已经完成，但成功结果还没有输出，应先运行共享 Plan 定位器和 `snapshot-durable`；找到严格解析后内容相符的 Plan 时，直接使用它，不能盲目重复发布。读回失败时保留 `PLAN_INPUT` 并停止流程。并发发布由 Plan 文件族锁分配不同的规范文件名。
-
-快照中存在 `supersedes` 时，它指向的旧 Plan 保持不变。
-
-## 下一步
-
-正式 Plan 已经完成。继续运行 `/autoplan`，执行完整的规划评审流程。
+把规范 `PLAN_FILE` 和 `PLAN_SNAPSHOT` 返回给用户，然后结束 `/plan`。建议下一步运行 `/autoplan` 完成规划评审，但不能自动开始。
 
 _记录学习_：如果本次会话确实发现了持久、具体、可复用的经验，运行：
 

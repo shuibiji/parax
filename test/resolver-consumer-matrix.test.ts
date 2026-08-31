@@ -101,7 +101,7 @@ describe("resolver registry matches template consumers", () => {
         for (const skill of expected) {
             const product = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
             const parsedRead = product.indexOf(
-                "parax-plan-artifact.ts snapshot-durable \"<selected-plan>\"",
+                "parax-plan.ts snapshot-durable \"<selected-plan>\"",
             );
             expect(parsedRead, `${skill} omits the strict Plan snapshot`).toBeGreaterThanOrEqual(0);
             const normalized = product.replace(/\s+/g, " ");

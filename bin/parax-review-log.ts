@@ -3,10 +3,25 @@
  * @fileoverview 校验并读写项目评审记录
  */
 
-import {existsSync, readFileSync, readdirSync} from "node:fs";
-import {basename, join, resolve} from "node:path";
+import {createHash} from "node:crypto";
+import {
+    existsSync,
+    lstatSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+} from "node:fs";
+import {basename, dirname, join, resolve} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
+import {checkCaseShape} from "../lib/bdd-case-shape.ts";
+import {checkCaseVisualTargets} from "../lib/case-visual-target.ts";
+import {
+    PLAN_FILE_PATTERN,
+    checkPlanArtifactShape,
+    extractCaseReport,
+    extractDesignEvidence,
+} from "../lib/plan-artifact.ts";
 import {collaborationPaths} from "../lib/project-settings.ts";
 import {deriveSlug, sanitizeBranch} from "./parax-slug.ts";
 
@@ -28,6 +43,12 @@ const ISO_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d{1,9})?Z$/
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 // 分支评审台账固定文件名
 const REVIEW_LOG_FILENAME = /^[a-z0-9]+(?:-[a-z0-9]+)*-reviews\.jsonl$/;
+// 单个分支评审台账和批量语义输入的最大字节数
+const MAX_REVIEW_TEXT_BYTES = 32 * 1024 * 1024;
+// Autoplan 绑定的正式计划最大字节数
+const MAX_PLAN_TEXT_BYTES = 16 * 1024 * 1024;
+// 台账原子写入中断后可能遗留的受管临时文件
+const REVIEW_ATOMIC_TEMP = /^[a-z0-9]+(?:-[a-z0-9]+)*-reviews\.jsonl\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/i;
 // 各类评审记录的字段和状态闭集
 const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
     "plan-review": {
@@ -52,7 +73,9 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
         statuses: ["clean", "issues_found"],
     },
     "plan-case": {
-        required: ["plan", "design_review_run_id", "approved_mockup_run_ids"],
+        required: [
+            "plan", "plan_sha256", "design_review_run_id", "approved_mockup_run_ids",
+        ],
         statuses: ["clean"],
     },
     "autoplan-voices": {
@@ -271,6 +294,71 @@ function reviewFamilyLockPath(slug: string): string {
 }
 
 /**
+ * 严格读取评审台账机制使用的文本文件
+ * @param path 文件路径
+ * @param label 错误标签
+ * @param maxBytes 最大字节数
+ * @returns 经过字节合同校验的文本
+ */
+function readStrictText(
+    path: string,
+    label: string,
+    maxBytes: number = MAX_REVIEW_TEXT_BYTES,
+): string {
+    let stats;
+    try {
+        stats = lstatSync(path);
+    } catch {
+        throw new Error(`${label} is unreadable: ${path}`);
+    }
+    if (!stats.isFile()) {
+        throw new Error(`${label} must be a regular file: ${path}`);
+    }
+    if (stats.size > maxBytes) {
+        throw new Error(`${label} exceeds ${maxBytes} bytes: ${path}`);
+    }
+    let bytes: Buffer;
+    try {
+        bytes = readFileSync(path);
+    } catch {
+        throw new Error(`${label} is unreadable: ${path}`);
+    }
+    let text: string;
+    try {
+        text = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+    } catch {
+        throw new Error(`${label} must be valid UTF-8: ${path}`);
+    }
+    if (text.includes("\0") || text.includes("\r")) {
+        throw new Error(`${label} must use LF text without NUL: ${path}`);
+    }
+    return text;
+}
+
+/**
+ * 清理当前项目中可确认已中断的台账原子临时文件
+ * @param directory 当前项目产物目录
+ */
+function cleanupReviewAtomicTemps(directory: string): void {
+    for (const name of readdirSync(directory)) {
+        const match = REVIEW_ATOMIC_TEMP.exec(name);
+        if (!match) {
+            continue;
+        }
+        const ownerPid = Number(match[1]);
+        try {
+            process.kill(ownerPid, 0);
+            continue;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+                continue;
+            }
+        }
+        rmSync(join(directory, name), {force: true});
+    }
+}
+
+/**
  * 返回当前分支的评审记录路径
  * @param slug 项目标识
  * @returns 评审记录路径
@@ -342,15 +430,33 @@ interface ReviewLedgerFile {
 }
 
 /**
+ * 评审写入后返回的严格状态
+ */
+interface ReviewWriteResult {
+    ledgerPath: string;
+    records: Record<string, unknown>[];
+}
+
+/**
  * 严格读取项目全部分支评审台账
  * @param slug 项目标识
  * @returns 已验证分支台账
  */
 function projectReviewLedgers(slug: string): ReviewLedgerFile[] {
     const dir = reviewDir(slug);
-    if (!existsSync(dir)) {
-        return [];
+    let stats;
+    try {
+        stats = lstatSync(dir);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return [];
+        }
+        throw new Error(`review ledger directory is unreadable: ${dir}`);
     }
+    if (!stats.isDirectory()) {
+        throw new Error(`review ledger directory must be a directory: ${dir}`);
+    }
+    cleanupReviewAtomicTemps(dir);
     const candidates: string[] = [];
     const collisions = branchKeyCollisions();
     for (const file of readdirSync(dir).sort()) {
@@ -414,7 +520,13 @@ function projectReviewRecords(slug: string): Record<string, unknown>[] {
 }
 
 // CLI 接受的评审记录子命令
-export const REVIEW_LOG_SUBCOMMANDS = ["write", "read"] as const;
+export const REVIEW_LOG_SUBCOMMANDS = [
+    "write",
+    "write-autoplan",
+    "read-plan-case",
+    "write-plan-case",
+    "read",
+] as const;
 // 评审记录子命令
 type ReviewLogSubcommand = (typeof REVIEW_LOG_SUBCOMMANDS)[number];
 
@@ -615,6 +727,12 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         ) {
             return `${field} must be a non-negative integer`;
         }
+    }
+    if (
+        record["plan_sha256"] !== undefined
+        && (typeof record["plan_sha256"] !== "string" || !/^[a-f0-9]{64}$/.test(record["plan_sha256"]))
+    ) {
+        return "plan_sha256 must be a lowercase SHA-256 digest";
     }
     const qualityScore = record["quality_score"];
     if (
@@ -1171,16 +1289,9 @@ function readReviewLedger(path: string): Record<string, unknown>[] {
     if (!existsSync(path)) {
         return [];
     }
-    let text: string;
-    try {
-        text = readFileSync(path, "utf8");
-    } catch {
-        throw new Error(`cannot read review ledger ${path}`);
-    }
+    const text = readStrictText(path, "review ledger");
     if (
         text.length === 0
-        || text.includes("\0")
-        || text.includes("\r")
         || !text.endsWith("\n")
         || text.endsWith("\n\n")
     ) {
@@ -1207,7 +1318,12 @@ function readReviewLedger(path: string): Record<string, unknown>[] {
 
 // 评审记录 CLI 参数解析结果
 export type ReviewLogArgvParseResult =
-    | {ok: true; value: {cmd: ReviewLogSubcommand}}
+    | {ok: true; value: {
+        cmd: ReviewLogSubcommand;
+        inputPath?: string;
+        planPath?: string;
+        expectedSha256?: string;
+    }}
     | {ok: false; error: string};
 
 /**
@@ -1220,6 +1336,47 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
     if (!(REVIEW_LOG_SUBCOMMANDS as readonly string[]).includes(rawCmd)) {
         return {ok: false, error: `unknown subcommand (${REVIEW_LOG_SUBCOMMANDS.join(" | ")})`};
     }
+    if (rawCmd === "write-autoplan" || rawCmd === "write-plan-case") {
+        if (
+            args.length !== 3
+            || args.some((arg) => arg === "")
+            || !/^[a-f0-9]{64}$/.test(args[1] ?? "")
+        ) {
+            return {
+                ok: false,
+                error: `${rawCmd} requires <plan.md> <expected-sha256> <input.json>`,
+            };
+        }
+        return {
+            ok: true,
+            value: {
+                cmd: rawCmd,
+                planPath: resolve(args[0]!),
+                expectedSha256: args[1]!,
+                inputPath: resolve(args[2]!),
+            },
+        };
+    }
+    if (rawCmd === "read-plan-case") {
+        if (
+            args.length !== 2
+            || args.some((arg) => arg === "")
+            || !/^[a-f0-9]{64}$/.test(args[1] ?? "")
+        ) {
+            return {
+                ok: false,
+                error: "read-plan-case requires <plan.md> <expected-sha256>",
+            };
+        }
+        return {
+            ok: true,
+            value: {
+                cmd: rawCmd,
+                planPath: resolve(args[0]!),
+                expectedSha256: args[1]!,
+            },
+        };
+    }
     if (args.length > 0) {
         return {
             ok: false,
@@ -1227,6 +1384,478 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
         };
     }
     return {ok: true, value: {cmd: rawCmd as ReviewLogSubcommand}};
+}
+
+/**
+ * 校验调用方提供的一条评审语义记录
+ * @param value 待校验值
+ * @param source 错误来源
+ * @returns 尚未补充写入器字段的记录
+ */
+function validateReviewInput(value: unknown, source: string): Record<string, unknown> {
+    if (!isRecord(value)) {
+        throw new Error(`${source}: record must be a JSON object`);
+    }
+    const writerOwnedField = WRITER_OWNED_FIELDS.find((field) => Object.hasOwn(value, field));
+    if (writerOwnedField) {
+        throw new Error(`${source}: ${writerOwnedField} is writer-owned and must not be supplied`);
+    }
+    validateCompleteReviewRecord(
+        {...value, ts: "1970-01-01T00:00:00.000Z", commit: "abcdef0"},
+        source,
+    );
+    return value;
+}
+
+/**
+ * 校验语义输入对象的固定字段和物理顺序
+ * @param value 待校验值
+ * @param fields 固定字段顺序
+ * @param label 错误标签
+ * @returns 经过收窄的对象
+ */
+function strictInputObject(
+    value: unknown,
+    fields: readonly string[],
+    label: string,
+): Record<string, unknown> {
+    if (!isRecord(value) || Object.keys(value).join(",") !== fields.join(",")) {
+        throw new Error(`${label} fields must appear exactly in this order: ${fields.join(", ")}`);
+    }
+    return value;
+}
+
+/**
+ * 严格读取 Autoplan 评审批量语义输入
+ * @param path 临时 JSON 输入路径
+ * @returns 由写入器补齐固定身份后的评审记录
+ */
+function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
+    const text = readStrictText(path, "Autoplan review input");
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch {
+        throw new Error("Autoplan review input must be valid JSON");
+    }
+    const root = strictInputObject(
+        parsed,
+        [
+            "planReview", "planReviewVoice", "designReview",
+            "engineeringReview", "engineeringReviewVoice",
+        ],
+        "Autoplan review input",
+    );
+    if (`${JSON.stringify(parsed, null, 2)}\n` !== text) {
+        throw new Error("Autoplan review input must use canonical two-space JSON and one final newline");
+    }
+    const planReview = strictInputObject(
+        root["planReview"],
+        ["status", "unresolved", "issuesFound"],
+        "Autoplan planReview",
+    );
+    const planReviewVoice = strictInputObject(
+        root["planReviewVoice"],
+        ["status", "source", "consensusConfirmed", "consensusDisagree"],
+        "Autoplan planReviewVoice",
+    );
+    const engineeringReview = strictInputObject(
+        root["engineeringReview"],
+        [
+            "status", "unresolved", "issuesFound", "criticalGaps",
+            "designReviewRunId", "approvedMockupRunIds", "riskAccepted",
+        ],
+        "Autoplan engineeringReview",
+    );
+    const engineeringReviewVoice = strictInputObject(
+        root["engineeringReviewVoice"],
+        ["status", "source", "consensusConfirmed", "consensusDisagree"],
+        "Autoplan engineeringReviewVoice",
+    );
+    let riskAccepted: Record<string, unknown> | undefined;
+    if (engineeringReview["riskAccepted"] !== null) {
+        riskAccepted = strictInputObject(
+            engineeringReview["riskAccepted"],
+            ["by", "reason", "mitigations"],
+            "Autoplan riskAccepted",
+        );
+    }
+    const records: Record<string, unknown>[] = [{
+        type: "plan-review",
+        status: planReview["status"],
+        unresolved: planReview["unresolved"],
+        issues_found: planReview["issuesFound"],
+        via: "autoplan",
+    }, {
+        type: "autoplan-voices",
+        status: planReviewVoice["status"],
+        source: planReviewVoice["source"],
+        phase: "plan-review",
+        via: "autoplan",
+        consensus_confirmed: planReviewVoice["consensusConfirmed"],
+        consensus_disagree: planReviewVoice["consensusDisagree"],
+    }];
+    if (root["designReview"] !== null) {
+        const designReview = strictInputObject(
+            root["designReview"],
+            [
+                "status", "unresolved", "issuesFound", "visualStatus",
+                "designReviewRunId", "approvedMockupRunIds",
+            ],
+            "Autoplan designReview",
+        );
+        records.push({
+            type: "plan-design-review",
+            status: designReview["status"],
+            unresolved: designReview["unresolved"],
+            issues_found: designReview["issuesFound"],
+            visual_status: designReview["visualStatus"],
+            design_review_run_id: designReview["designReviewRunId"],
+            approved_mockup_run_ids: designReview["approvedMockupRunIds"],
+            via: "autoplan",
+        });
+    }
+    records.push({
+        type: "plan-eng-review",
+        status: engineeringReview["status"],
+        unresolved: engineeringReview["unresolved"],
+        issues_found: engineeringReview["issuesFound"],
+        critical_gaps: engineeringReview["criticalGaps"],
+        design_review_run_id: engineeringReview["designReviewRunId"],
+        approved_mockup_run_ids: engineeringReview["approvedMockupRunIds"],
+        via: "autoplan",
+        ...(riskAccepted === undefined ? {} : {risk_accepted: riskAccepted}),
+    }, {
+        type: "autoplan-voices",
+        status: engineeringReviewVoice["status"],
+        source: engineeringReviewVoice["source"],
+        phase: "plan-eng-review",
+        via: "autoplan",
+        consensus_confirmed: engineeringReviewVoice["consensusConfirmed"],
+        consensus_disagree: engineeringReviewVoice["consensusDisagree"],
+    });
+    return records;
+}
+
+interface BoundReviewPlan {
+    planPath: string;
+    sha256: string;
+    planBasename: string;
+    designReviewRunId: string;
+    approvedMockupRunIds: string[];
+    caseReport: string | null;
+}
+
+/**
+ * 严格校验评审记录绑定的最终计划
+ * @param slug 项目标识
+ * @param rawPlanPath 正式计划路径
+ * @param expectedSha256 最终计划快照摘要
+ * @returns 规范计划状态
+ */
+function validateReviewPlan(
+    slug: string,
+    rawPlanPath: string,
+    expectedSha256: string,
+): BoundReviewPlan {
+    const planPath = resolve(rawPlanPath);
+    if (
+        dirname(planPath) !== collaborationPaths(repositoryRoot(), slug).planDir
+        || !PLAN_FILE_PATTERN.test(basename(planPath))
+    ) {
+        throw new Error("Review Ledger input has an invalid Plan path");
+    }
+    const plan = readStrictText(planPath, "Review Ledger Plan", MAX_PLAN_TEXT_BYTES);
+    const problems = checkPlanArtifactShape(plan);
+    if (problems.length > 0) {
+        throw new Error(problems.map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
+    }
+    const sha256 = createHash("sha256").update(plan).digest("hex");
+    if (sha256 !== expectedSha256) {
+        throw new Error("Review Ledger input has a stale Plan snapshot");
+    }
+    const designEvidence = extractDesignEvidence(plan);
+    return {
+        planPath,
+        sha256,
+        planBasename: basename(planPath),
+        designReviewRunId: designEvidence.designReviewRunId ?? "none",
+        approvedMockupRunIds: designEvidence.approvedMockups.map((mockup) => mockup.runId),
+        caseReport: extractCaseReport(plan),
+    };
+}
+
+/**
+ * 校验已发布计划中的 CASE 正文和视觉目标
+ * @param plan 规范计划状态
+ */
+function assertPublishedPlanCase(plan: BoundReviewPlan): void {
+    if (plan.caseReport === null) {
+        throw new Error("PLAN_CASE: MISSING_CASE_REPORT");
+    }
+    const problems = [
+        ...checkCaseShape(plan.caseReport).map((problem) =>
+            `INVALID_CASE${problem.block ? ` ${problem.block}` : ""}: ${problem.problem}`
+        ),
+        ...checkCaseVisualTargets(plan.caseReport, plan.approvedMockupRunIds).map((problem) =>
+            `INVALID_CASE_VISUAL_TARGET: ${problem}`
+        ),
+    ];
+    if (problems.length > 0) {
+        throw new Error(problems.join("\n"));
+    }
+}
+
+interface PlanCaseReviewState {
+    state: "absent" | "ready" | "risk-accepted" | "unresolved";
+    olderThanSevenDays: boolean;
+    record: Record<string, unknown> | null;
+}
+
+/**
+ * 返回指定计划和类型的最新严格评审记录
+ * @param records 已严格解析的全部记录
+ * @param planBasename 计划文件名
+ * @param type 评审类型
+ * @returns 最新匹配记录或空值
+ */
+function latestPlanReviewRecord(
+    records: readonly Record<string, unknown>[],
+    planBasename: string,
+    type: "plan-review" | "plan-eng-review",
+): Record<string, unknown> | null {
+    return records
+        .filter((record) => record["type"] === type && record["plan"] === planBasename)
+        .sort((left, right) => String(left["ts"]).localeCompare(String(right["ts"])))
+        .at(-1) ?? null;
+}
+
+/**
+ * 将最新规划评审记录归类为固定就绪状态
+ * @param record 最新评审记录
+ * @returns 就绪状态和严格记录
+ */
+function planCaseReviewState(record: Record<string, unknown> | null): PlanCaseReviewState {
+    if (record === null) {
+        return {state: "absent", olderThanSevenDays: false, record: null};
+    }
+    const riskAccepted = record["type"] === "plan-eng-review"
+        && record["risk_accepted"] !== undefined;
+    const state = record["status"] === "clean"
+        ? "ready"
+        : riskAccepted
+            ? "risk-accepted"
+            : "unresolved";
+    return {
+        state,
+        olderThanSevenDays: Date.now() - Date.parse(String(record["ts"])) > 7 * 24 * 60 * 60 * 1000,
+        record,
+    };
+}
+
+/**
+ * 计算最新评审提交落后当前提交的数量
+ * @param commit 评审记录提交编号
+ * @returns 提交差数量
+ */
+function commitsSinceReview(commit: string): number {
+    const result = Bun.spawnSync(["git", "rev-list", "--count", `${commit}..HEAD`], {
+        cwd: repositoryRoot(),
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    const count = result.exitCode === 0 ? result.stdout.toString().trim() : "";
+    if (!/^\d+$/.test(count)) {
+        throw new Error("PLAN_CASE: CANNOT_CHECK_REVIEW_COMMIT");
+    }
+    return Number(count);
+}
+
+/**
+ * 严格读取 Plan Case 使用的规划评审状态
+ * @param slug 项目标识
+ * @param plan 规范计划状态
+ * @returns 固定字段顺序的评审状态
+ */
+function readPlanCaseState(
+    slug: string,
+    plan: BoundReviewPlan,
+): Record<string, unknown> {
+    const records = readProjectReviewLedgers(slug).flatMap((ledger) => ledger.records);
+    const planReview = latestPlanReviewRecord(records, plan.planBasename, "plan-review");
+    const engineeringReview = latestPlanReviewRecord(
+        records,
+        plan.planBasename,
+        "plan-eng-review",
+    );
+    if (engineeringReview !== null) {
+        const recordedRunId = engineeringReview["design_review_run_id"];
+        const recordedMockups = [...engineeringReview["approved_mockup_run_ids"] as string[]].sort();
+        const currentMockups = [...plan.approvedMockupRunIds].sort();
+        if (
+            recordedRunId !== plan.designReviewRunId
+            || JSON.stringify(recordedMockups) !== JSON.stringify(currentMockups)
+        ) {
+            throw new Error("PLAN_CASE: STALE_DESIGN_REVIEW");
+        }
+    }
+    const newestReview = [planReview, engineeringReview]
+        .filter((record): record is Record<string, unknown> => record !== null)
+        .sort((left, right) => String(left["ts"]).localeCompare(String(right["ts"])))
+        .at(-1) ?? null;
+    return {
+        planPath: plan.planPath,
+        sha256: plan.sha256,
+        planBasename: plan.planBasename,
+        designReviewRunId: plan.designReviewRunId,
+        approvedMockupRunIds: plan.approvedMockupRunIds,
+        planReview: planCaseReviewState(planReview),
+        engineeringReview: planCaseReviewState(engineeringReview),
+        newestReview: newestReview === null
+            ? null
+            : {
+                ts: newestReview["ts"],
+                commit: newestReview["commit"],
+                commitsSince: commitsSinceReview(String(newestReview["commit"])),
+            },
+    };
+}
+
+/**
+ * 严格读取 Plan Case 完成记录的语义输入
+ * @param path 临时 JSON 输入路径
+ * @returns 外部复核语义值
+ */
+function readPlanCaseWriteInput(path: string): Record<string, unknown> {
+    const text = readStrictText(path, "Plan Case review input");
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch {
+        throw new Error("Plan Case review input must be valid JSON");
+    }
+    const root = strictInputObject(
+        parsed,
+        ["source", "consensusConfirmed", "consensusDisagree"],
+        "Plan Case review input",
+    );
+    if (`${JSON.stringify(parsed, null, 2)}\n` !== text) {
+        throw new Error("Plan Case review input must use canonical two-space JSON and one final newline");
+    }
+    return root;
+}
+
+/**
+ * 读取旧版单条标准输入
+ * @returns 一条评审语义记录
+ */
+function readReviewStdin(): Record<string, unknown> {
+    const bytes = readFileSync(0);
+    if (bytes.length > MAX_REVIEW_TEXT_BYTES) {
+        throw new Error(`review-log write: input exceeds ${MAX_REVIEW_TEXT_BYTES} bytes`);
+    }
+    let text: string;
+    try {
+        text = new TextDecoder("utf-8", {fatal: true}).decode(bytes).trim();
+    } catch {
+        throw new Error("review-log write: input must be valid UTF-8");
+    }
+    if (!text) {
+        throw new Error("review-log write: empty input");
+    }
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch (error) {
+        throw new Error(`review-log write: invalid JSON — ${(error as Error).message}`);
+    }
+    return validateReviewInput(parsed, "review-log write");
+}
+
+/**
+ * 生成忽略事件时间的评审记录身份
+ * @param record 已规范化的完整记录
+ * @returns 可用于精确重跑去重的身份
+ */
+function reviewSemanticIdentity(record: Record<string, unknown>): string {
+    return JSON.stringify(Object.fromEntries(
+        Object.entries(record).filter(([field]) => field !== "ts"),
+    ));
+}
+
+/**
+ * 原子追加一批评审记录并去重精确重跑
+ * @param slug 项目标识
+ * @param inputs 调用方提供的语义记录
+ * @param dedupeExact 是否去重同一批量发布的精确重跑
+ * @returns 台账路径和本次请求对应的严格记录
+ */
+function writeReviewRecords(
+    slug: string,
+    inputs: readonly Record<string, unknown>[],
+    dedupeExact: boolean,
+): ReviewWriteResult {
+    const path = reviewLogPath(slug);
+    return withFileLock(reviewFamilyLockPath(slug), "review ledger family write", () => {
+        const lockedPath = reviewLogPath(slug);
+        if (lockedPath !== path) {
+            throw new Error("current branch changed during review ledger write");
+        }
+        const commit = currentCommit();
+        if (!commit) {
+            throw new Error("cannot resolve current Git commit");
+        }
+        const ledgers = projectReviewLedgers(slug);
+        const records = ledgers.find((ledger) => ledger.path === path)?.records ?? [];
+        const identities = new Set(records.map(reviewSemanticIdentity));
+        const requestedIdentities: string[] = [];
+        const firstTimestamp = Date.parse(nextReviewTimestamp(ledgers));
+        const additions: Record<string, unknown>[] = [];
+        for (const input of inputs) {
+            const canonical = validateCompleteReviewRecord(
+                {
+                    ...input,
+                    ts: new Date(firstTimestamp + additions.length).toISOString(),
+                    commit,
+                },
+                "review-log write",
+            );
+            const identity = reviewSemanticIdentity(canonical);
+            requestedIdentities.push(identity);
+            if (!dedupeExact || !identities.has(identity)) {
+                identities.add(identity);
+                additions.push(canonical);
+            }
+        }
+        let persisted = records;
+        if (additions.length > 0) {
+            let mode = 0o600;
+            if (existsSync(path)) {
+                const stats = lstatSync(path);
+                if (!stats.isFile()) {
+                    throw new Error(`review ledger must be a regular file: ${path}`);
+                }
+                mode = stats.mode & 0o777;
+            }
+            const content = serializeReviewLedger([...records, ...additions]);
+            writeFileAtomic(path, content, mode);
+            persisted = readReviewLedger(path);
+            if (serializeReviewLedger(persisted) !== content) {
+                throw new Error("review ledger strict readback mismatch");
+            }
+            projectReviewLedgers(slug);
+        }
+        const selected = requestedIdentities.map((identity) => {
+            const record = [...persisted].reverse().find((candidate) => (
+                reviewSemanticIdentity(candidate) === identity
+            ));
+            if (!record) {
+                throw new Error("review ledger could not recover the requested strict record");
+            }
+            return record;
+        });
+        return {ledgerPath: path, records: selected};
+    });
 }
 
 /**
@@ -1243,80 +1872,84 @@ function dispatch(argv: readonly string[]): number {
     const cmd = parsed.value.cmd;
     const slug = deriveSlug();
 
-    if (cmd === "write") {
-        let text = "";
+    if (cmd === "read-plan-case") {
         try {
-            text = readFileSync(0, "utf8").trim();
-        } catch {
-            process.stderr.write("review-log write: cannot read stdin\n");
-            return 1;
-        }
-        if (!text) {
-            process.stderr.write("review-log write: empty input, skipping\n");
-            return 1;
-        }
-
-        let record: unknown;
-        try {
-            record = JSON.parse(text);
-        } catch (error) {
-            process.stderr.write(`review-log write: invalid JSON — ${(error as Error).message}\n`);
-            return 1;
-        }
-        if (typeof record !== "object" || record === null || Array.isArray(record)) {
-            process.stderr.write("review-log write: record must be a JSON object\n");
-            return 1;
-        }
-        const object = record as Record<string, unknown>;
-        const writerOwnedField = WRITER_OWNED_FIELDS.find((field) => Object.hasOwn(object, field));
-        if (writerOwnedField) {
-            process.stderr.write(
-                `review-log write: ${writerOwnedField} is writer-owned and must not be supplied\n`,
+            const state = withFileLock(
+                parsed.value.planPath!,
+                "Plan Case review readiness",
+                () => {
+                    const plan = validateReviewPlan(
+                        slug,
+                        parsed.value.planPath!,
+                        parsed.value.expectedSha256!,
+                    );
+                    return readPlanCaseState(slug, plan);
+                },
             );
-            return 1;
-        }
-        try {
-            validateCompleteReviewRecord(
-                {...object, ts: "1970-01-01T00:00:00.000Z", commit: "abcdef0"},
-                "review-log write",
-            );
-        } catch (error) {
-            process.stderr.write(`${(error as Error).message}\n`);
-            return 1;
-        }
-        let path: string;
-        try {
-            path = reviewLogPath(slug);
-        } catch (error) {
-            process.stderr.write(`review-log write: ${(error as Error).message}\n`);
-            return 1;
-        }
-        try {
-            withFileLock(reviewFamilyLockPath(slug), "review ledger family write", () => {
-                const lockedPath = reviewLogPath(slug);
-                if (lockedPath !== path) {
-                    throw new Error("current branch changed during review ledger write");
-                }
-                const commit = currentCommit();
-                if (!commit) {
-                    throw new Error("cannot resolve current Git commit");
-                }
-                const ledgers = projectReviewLedgers(slug);
-                const records = ledgers.find((ledger) => ledger.path === path)?.records ?? [];
-                const canonical = validateCompleteReviewRecord(
-                    {
-                        ...object,
-                        ts: nextReviewTimestamp(ledgers),
-                        commit,
-                    },
-                    "review-log write",
-                );
-                writeFileAtomic(path, serializeReviewLedger([...records, canonical]));
-                projectReviewLedgers(slug);
-            });
+            process.stdout.write(`${JSON.stringify(state)}\n`);
             return 0;
         } catch (error) {
-            process.stderr.write(`review-log write: failed to publish — ${(error as Error).message}\n`);
+            process.stderr.write(`review-log ${cmd}: ${(error as Error).message}\n`);
+            return 1;
+        }
+    }
+
+    if (cmd === "write" || cmd === "write-autoplan" || cmd === "write-plan-case") {
+        try {
+            let written: ReviewWriteResult;
+            if (cmd === "write") {
+                written = writeReviewRecords(slug, [readReviewStdin()], false);
+            } else if (cmd === "write-autoplan") {
+                written = withFileLock(
+                    parsed.value.planPath!,
+                    "Autoplan final Plan review ledger",
+                    () => {
+                        const plan = validateReviewPlan(
+                            slug,
+                            parsed.value.planPath!,
+                        );
+                        const inputs = readAutoplanReviewInput(parsed.value.inputPath!)
+                            .map((record) => record["type"] === "autoplan-voices"
+                                ? record
+                                : {...record, plan: plan.planBasename});
+                        return writeReviewRecords(slug, inputs, true);
+                    },
+                );
+            } else {
+                written = withFileLock(
+                    parsed.value.planPath!,
+                    "Plan Case final review ledger",
+                    () => {
+                        const plan = validateReviewPlan(
+                            slug,
+                            parsed.value.planPath!,
+                        );
+                        assertPublishedPlanCase(plan);
+                        const input = readPlanCaseWriteInput(parsed.value.inputPath!);
+                        return writeReviewRecords(slug, [{
+                            type: "plan-case",
+                            status: "clean",
+                            plan: plan.planBasename,
+                            plan_sha256: plan.sha256,
+                            design_review_run_id: plan.designReviewRunId,
+                            approved_mockup_run_ids: plan.approvedMockupRunIds,
+                        }, {
+                            type: "outside-voice",
+                            status: "clean",
+                            source: input["source"],
+                            phase: "plan-case",
+                            consensus_confirmed: input["consensusConfirmed"],
+                            consensus_disagree: input["consensusDisagree"],
+                        }], true);
+                    },
+                );
+            }
+            if (cmd === "write-autoplan" || cmd === "write-plan-case") {
+                process.stdout.write(`${JSON.stringify(written)}\n`);
+            }
+            return 0;
+        } catch (error) {
+            process.stderr.write(`review-log ${cmd}: ${(error as Error).message}\n`);
             return 1;
         }
     }

@@ -269,7 +269,7 @@ describe("Claude question-tuning constraints", () => {
                 "For a registered question, both `user_choice` and `recommended` use the matching option key",
             );
             expect(output).toContain(
-                "`plan-premises-confirm`: `accept`, `revise`, `reject`",
+                "`plan-publication-approve`: `accept`, `revise`, `restart`",
             );
         }
     });

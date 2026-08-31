@@ -18,26 +18,10 @@ import {spawnSync} from "node:child_process";
 
 const ROOT = join(import.meta.dir, "..");
 const TEMPLATE = join(ROOT, "skills", "plan", "SKILL.md.tmpl");
-const GENERATED = join(ROOT, "skills", "plan", "SKILL.md");
-const PLAN_CLI = join(ROOT, "bin", "parax-plan-artifact.ts");
-const LOCATE_CLI = join(ROOT, "bin", "parax-plan-locate.ts");
+const WRITING_TEMPLATE = join(ROOT, "skills", "plan", "sections", "plan-writing.md.tmpl");
+const WRITING_GENERATED = join(ROOT, "skills", "plan", "sections", "plan-writing.md");
+const PLAN_CLI = join(ROOT, "bin", "parax-plan.ts");
 const dirs: string[] = [];
-
-/**
- * 提取带固定标记的生产 Bash 片段
- * @param text 模板正文
- * @param marker 片段标记
- * @returns 完整 Bash 片段
- */
-function markedBash(text: string, marker: string): string {
-    const start = `# PARAX_${marker}_BEGIN`;
-    const end = `# PARAX_${marker}_END`;
-    const from = text.indexOf(start);
-    const to = text.indexOf(end);
-    expect(from, `${start} missing`).toBeGreaterThanOrEqual(0);
-    expect(to, `${end} missing`).toBeGreaterThan(from);
-    return text.slice(from, to + end.length);
-}
 
 /**
  * 隔离计划发布测试使用的仓库和状态目录
@@ -111,53 +95,42 @@ function planInput(
     problem = "Publish one complete Plan.",
 ): Record<string, unknown> {
     return {
-        sections: {
-            problemStatement: problem,
-            motivation: "Users need deterministic Plan state.",
-            constraints: "Do not expose partial formal files.",
-            narrowestWedge: "Publish one accepted Plan.",
-            nonGoals: "Do not add document fingerprints.",
-            premises: "The user accepted the complete semantic draft.",
-            approachesConsidered: "Compare typed publication with direct file writes.",
-            recommendedApproach: "Render and publish through the TypeScript writer.",
-            risksAndDrawbacks: "A killed process can leave a managed internal temporary file.",
-            dependencies: "A writable project state directory.",
-            openQuestions: "None.",
-            successCriteria: "The published Plan strictly round-trips every semantic field.",
-            distributionPlan: "Ship the generated Claude and Codex Skills.",
-            nextSteps: "Run the planning review chain.",
-        },
+        problemStatement: problem,
+        motivation: "Users need deterministic Plan state.",
+        constraints: "Do not expose partial formal files.",
+        narrowestWedge: "Publish one accepted Plan.",
+        nonGoals: "Do not add document fingerprints.",
+        premises: "The user accepted the complete semantic draft.",
+        approachesConsidered: "Compare typed publication with direct file writes.",
+        recommendedApproach: "Render and publish through the TypeScript writer.",
+        risksAndDrawbacks: "A killed process can leave a managed internal temporary file.",
+        dependencies: "A writable project state directory.",
+        openQuestions: "None.",
+        successCriteria: "The published Plan strictly round-trips every semantic field.",
+        distributionPlan: "Ship the generated Claude and Codex Skills.",
+        nextSteps: "Run the planning review chain.",
         independentReviewEvidence: null,
     };
-}
-
-/**
- * 写入计划语义输入
- * @param fx 隔离夹具
- * @param value 语义输入
- * @returns 输入路径
- */
-function writeInput(fx: Fixture, value: unknown = planInput()): string {
-    const path = join(fx.root, `plan-input-${crypto.randomUUID()}.json`);
-    writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
-    return path;
 }
 
 /**
  * 运行计划产物命令
  * @param fx 隔离夹具
  * @param args CLI 参数
+ * @param input 标准输入字节
  * @param extraEnv 附加环境变量
  * @returns 子进程结果
  */
 function runPlanCli(
     fx: Fixture,
     args: string[],
+    input?: string | Uint8Array,
     extraEnv: Record<string, string> = {},
 ): CommandResult {
     const result = spawnSync("bun", [PLAN_CLI, ...args], {
         cwd: fx.repo,
         encoding: "utf8",
+        input,
         timeout: 20_000,
         env: {
             ...process.env,
@@ -175,34 +148,37 @@ function runPlanCli(
 }
 
 /**
- * 原样执行 Plan Skill 中的生产 Bash 片段
+ * 通过标准输入发布计划语义
  * @param fx 隔离夹具
- * @param block 生产 Bash 片段
+ * @param value 计划语义输入
  * @param extraEnv 附加环境变量
  * @returns 子进程结果
  */
-function runBashBlock(
+function publishPlan(
     fx: Fixture,
-    block: string,
-    extraEnv: Record<string, string>,
+    value: unknown = planInput(),
+    extraEnv: Record<string, string> = {},
 ): CommandResult {
-    const result = spawnSync("bash", ["-u", "-o", "pipefail", "-c", block], {
-        cwd: fx.repo,
-        encoding: "utf8",
-        timeout: 20_000,
-        env: {
-            ...process.env,
-            HOME: fx.home,
-            PARAX_STATE_ROOT: fx.stateRoot,
-            PARAX_ROOT: ROOT,
-            ...extraEnv,
-        },
-    });
+    return runPlanCli(fx, ["publish"], `${JSON.stringify(value)}\n`, extraEnv);
+}
+
+/**
+ * 解析成功发布输出中的正式计划和严格快照
+ * @param result 发布命令结果
+ * @returns 正式计划路径和快照
+ */
+function publishedResult(
+    result: CommandResult,
+): {planPath: string; snapshot: Record<string, any>} {
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.signal).toBeNull();
+    const lines = result.stdout.trimEnd().split("\n");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/^PLAN_PUBLISHED=.+$/);
+    expect(lines[1]).toMatch(/^PLAN_SNAPSHOT=\{.+\}$/);
     return {
-        status: result.status,
-        signal: result.signal,
-        stdout: result.stdout,
-        stderr: result.stderr,
+        planPath: lines[0]!.slice("PLAN_PUBLISHED=".length),
+        snapshot: JSON.parse(lines[1]!.slice("PLAN_SNAPSHOT=".length)) as Record<string, any>,
     };
 }
 
@@ -212,10 +188,7 @@ function runBashBlock(
  * @returns 正式计划路径
  */
 function publishedPath(result: CommandResult): string {
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.signal).toBeNull();
-    expect(result.stdout).toMatch(/^PLAN_PUBLISHED=.+\n$/);
-    return result.stdout.trim().slice("PLAN_PUBLISHED=".length);
+    return publishedResult(result).planPath;
 }
 
 /**
@@ -247,33 +220,13 @@ function managedTemps(fx: Fixture): string[] {
 }
 
 /**
- * 运行共享计划定位器
- * @param fx 隔离夹具
- * @returns 定位器输出
- */
-function locate(fx: Fixture): string {
-    const result = spawnSync(
-        "bun",
-        [LOCATE_CLI, "--dir", fx.planDir, "--branch", "main"],
-        {
-            cwd: fx.repo,
-            encoding: "utf8",
-            timeout: 20_000,
-            env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: fx.stateRoot},
-        },
-    );
-    expect(result.status, result.stderr).toBe(0);
-    return result.stdout.trim();
-}
-
-/**
  * 严格读取正式计划快照
  * @param fx 隔离夹具
  * @param plan 正式计划路径
  * @returns 解析后的计划快照
  */
 function snapshot(fx: Fixture, plan: string): Record<string, any> {
-    const result = runPlanCli(fx, ["snapshot-durable", plan]);
+    const result = runPlanCli(fx, ["read-published", plan]);
     expect(result.status, result.stderr).toBe(0);
     return JSON.parse(result.stdout) as Record<string, any>;
 }
@@ -286,52 +239,103 @@ afterAll(() => {
 
 describe("Plan confirmation and publication contract", () => {
     test("publishes the accepted Plan only after the final decision", () => {
-        for (const source of [TEMPLATE, GENERATED]) {
+        for (const source of [WRITING_TEMPLATE, WRITING_GENERATED]) {
             const text = readFileSync(source, "utf8").replace(/\s+/g, " ");
             const decision = text.indexOf("Ask for one final decision through AskUserQuestion");
-            const input = text.indexOf("PLAN_INPUT=$(mktemp");
-            const publish = text.indexOf("parax-plan-artifact.ts new-publish");
+            const publish = text.indexOf("parax-plan.ts publish");
             expect(decision).toBeGreaterThanOrEqual(0);
-            expect(input).toBeGreaterThan(decision);
-            expect(publish).toBeGreaterThan(input);
+            expect(publish).toBeGreaterThan(decision);
+            expect(text).toContain("Only Accept advances to publication and Phase 6");
             expect(text).toContain("A session that ends without Accept leaves formal Plan state unchanged");
-            expect(text).toContain("TypeScript owns the formal path, filename, current branch, `Supersedes`");
+            expect(text).toContain("returns both `PLAN_PUBLISHED` and `PLAN_SNAPSHOT`");
         }
-        const generated = readFileSync(GENERATED, "utf8").replace(/\s+/g, " ");
-        expect(generated).toContain("strictly parses the most recently modified one and writes its filename in `Supersedes`");
-        expect(generated).toContain("The prior Plan remains unchanged");
     });
 
-    test("preserves Plan questions and decisions before the final write step", () => {
-        const text = readFileSync(TEMPLATE, "utf8");
-        expect(text).toContain("Develop two or three viable engineering approaches");
-        expect(text).toContain("Do not continue to the complete draft until the user chooses the direction");
-        expect(text).toContain("Show the premises and ask the user to confirm or correct them");
-        expect(text).toContain("Complete Plan draft — Accept, Revise, or Reject?");
-        expect(text).toContain("change only the in-conversation draft");
+    test("preserves Plan questions and decisions before publication", () => {
+        const text = `${readFileSync(TEMPLATE, "utf8")}\n${readFileSync(WRITING_TEMPLATE, "utf8")}`
+            .replace(/\s+/g, " ");
+        expect(text).toContain("Develop two or three genuinely different approaches");
+        expect(text).toContain("Do not assemble the complete Plan before the user selects a direction");
+        expect(text).toContain("Show both and ask the user to confirm or correct them");
+        expect(text).toContain("Complete Plan draft — Accept, Revise, or Restart?");
+        expect(text).toContain("show the complete draft again, and repeat this decision");
+        expect(text).toContain("return to Phase 2: Requirement Clarification");
+        expect(text).toContain("Do not publish or enter Phase 6");
     });
-    test("executes the exact accepted new-publication Bash block", () => {
-        const templateBlock = markedBash(readFileSync(TEMPLATE, "utf8"), "PLAN_PUBLISH");
-        expect(markedBash(readFileSync(GENERATED, "utf8"), "PLAN_PUBLISH"))
-            .toBe(templateBlock);
+
+    test("rejects arguments for stdin-only publication", () => {
         const fx = fixture();
-        const input = writeInput(fx);
+        const result = runPlanCli(
+            fx,
+            ["publish", join(fx.root, "unexpected.json")],
+            `${JSON.stringify(planInput())}\n`,
+        );
 
-        const result = runBashBlock(fx, templateBlock, {PLAN_INPUT: input});
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("usage: parax-plan.ts publish");
+        expect(formalPlans(fx)).toEqual([]);
+    });
 
-        expect(result.status, result.stderr).toBe(0);
-        expect(result.signal).toBeNull();
-        const published = /^PLAN_PUBLISHED=(.+)$/m.exec(result.stdout)?.[1];
-        expect(published).toBeDefined();
-        expect(existsSync(input)).toBe(false);
-        expect(formalPlans(fx)).toEqual([basename(published!)]);
-        expect(snapshot(fx, published!).planBase.sections.problemStatement)
+    test("publishes and strictly reads back accepted semantics from standard input", () => {
+        const fx = fixture();
+        const result = publishedResult(publishPlan(fx));
+
+        expect(formalPlans(fx)).toEqual([basename(result.planPath)]);
+        expect(result.snapshot.planPath).toBe(result.planPath);
+        expect(result.snapshot.planBase.sections.problemStatement)
             .toBe("Publish one complete Plan.");
-        expect(result.stdout).toContain(`"planPath":"${published}"`);
+    });
+
+    test("rejects missing and malformed standard input without publishing", () => {
+        for (const input of [undefined, "{not-json}\n"]) {
+            const fx = fixture();
+            const result = runPlanCli(fx, ["publish"], input);
+
+            expect(result.status).toBe(2);
+            expect(result.stderr).toContain("INVALID_PLAN_INPUT: expected JSON");
+            expect(formalPlans(fx)).toEqual([]);
+        }
+    });
+
+    test("rejects invalid standard-input bytes without publishing", () => {
+        const cases = [
+            {
+                input: new Uint8Array([0xc3, 0x28]),
+                error: "INVALID_PLAN_INPUT: invalid UTF-8",
+            },
+            {
+                input: "{}\r\n",
+                error: "INVALID_PLAN_INPUT: expected LF text without NUL",
+            },
+            {
+                input: new Uint8Array(16 * 1024 * 1024 + 1).fill(0x20),
+                error: "INVALID_PLAN_INPUT: exceeds 16777216 bytes",
+            },
+        ];
+        for (const entry of cases) {
+            const fx = fixture();
+            const result = runPlanCli(fx, ["publish"], entry.input);
+
+            expect(result.status).toBe(2);
+            expect(result.stderr).toContain(entry.error);
+            expect(formalPlans(fx)).toEqual([]);
+        }
+    });
+
+    test("leaves a complete formal Plan when strict readback is interrupted", () => {
+        const fx = fixture();
+        const result = publishPlan(fx, planInput(), {
+            NODE_ENV: "test",
+            PARAX_TEST_PLAN_PUBLISH_FAIL_AT: "before-readback",
+        });
+
+        expect(result.status).toBeNull();
+        expect(result.signal).toBe("SIGKILL");
+        expect(formalPlans(fx)).toHaveLength(1);
     });
 });
 
-describe("new Plan durable publication", () => {
+describe("formal Plan publication", () => {
     test("publishes one accepted Plan and links the latest Plan on the current branch", () => {
         const fx = fixture();
         const prior = "planfixture-main-plan-20260820-000000.md";
@@ -339,29 +343,29 @@ describe("new Plan durable publication", () => {
         const priorBody = "# Plan\n\n## Problem Statement\nPrior requirement.\n";
         mkdirSync(fx.planDir, {recursive: true});
         writeFileSync(priorPath, priorBody);
-        const input = writeInput(fx);
         expect(formalPlans(fx)).toEqual([prior]);
 
-        const plan = publishedPath(runPlanCli(fx, ["new-publish", input]));
+        const published = publishedResult(publishPlan(fx));
+        const plan = published.planPath;
         expect(plan.startsWith(`${fx.planDir}/`)).toBe(true);
         expect(basename(plan)).toMatch(/^planfixture-main-plan-\d{8}-\d{6}\.md$/);
         expect(formalPlans(fx)).toEqual([prior, basename(plan)].sort());
         expect(readFileSync(priorPath, "utf8")).toBe(priorBody);
         expect(managedTemps(fx)).toEqual([]);
-        const parsed = snapshot(fx, plan);
-        expect(parsed.planPath).toBe(plan);
-        expect(parsed.planBase.supersedes).toBe(prior);
-        expect(parsed.planBase.sections.problemStatement).toBe("Publish one complete Plan.");
-        expect(parsed.body).toContain(`Supersedes: ${prior}`);
+        expect(published.snapshot.planPath).toBe(plan);
+        expect(published.snapshot.planBase.supersedes).toBe(prior);
+        expect(published.snapshot.planBase.sections.problemStatement)
+            .toBe("Publish one complete Plan.");
+        expect(published.snapshot.body).toContain(`Supersedes: ${prior}`);
     });
 
-    test("selects the most recently modified Plan from the current branch", () => {
+    test("selects the current branch latest canonical filename for Supersedes", () => {
         const fx = fixture();
         mkdirSync(fx.planDir, {recursive: true});
         const plans = [
-            ["planfixture-main-plan-20260820-000000.md", 1],
-            ["planfixture-main-plan-20260820-000001.md", 2],
-            ["planfixture-feature-plan-20260820-000002.md", 3],
+            ["planfixture-main-plan-20260820-000000.md", 3],
+            ["planfixture-main-plan-20260820-000001.md", 1],
+            ["planfixture-feature-plan-20260820-000002.md", 4],
         ] as const;
         for (const [name, modifiedAt] of plans) {
             const path = join(fx.planDir, name);
@@ -369,7 +373,7 @@ describe("new Plan durable publication", () => {
             utimesSync(path, modifiedAt, modifiedAt);
         }
 
-        const published = publishedPath(runPlanCli(fx, ["new-publish", writeInput(fx)]));
+        const published = publishedPath(publishPlan(fx));
         const parsed = snapshot(fx, published);
 
         expect(parsed.planBase.supersedes)
@@ -380,25 +384,31 @@ describe("new Plan durable publication", () => {
         const cases = [
             {
                 value: {...planInput(), extra: true},
-                error: "expected only sections, independentReviewEvidence",
+                error: "expected only problemStatement",
+            },
+            {
+                value: {
+                    sections: planInput(),
+                    independentReviewEvidence: null,
+                },
+                error: "expected only problemStatement",
             },
             {
                 value: planInput("Body.\n\n## Injected\nInvalid."),
                 error: "cannot contain a first- or second-level heading",
             },
             {
-                value: {...planInput(), sections: null},
-                error: "PLAN_INPUT_SECTIONS: expected object",
+                value: {...planInput(), problemStatement: false},
+                error: "problemStatement must be a non-empty string or null",
             },
         ];
         for (const entry of cases) {
             const fx = fixture();
-            const result = runPlanCli(fx, ["new-publish", writeInput(fx, entry.value)]);
+            const result = publishPlan(fx, entry.value);
             expect(result.status).toBe(2);
             expect(result.stderr).toContain(entry.error);
             expect(formalPlans(fx)).toEqual([]);
             expect(managedTemps(fx)).toEqual([]);
-            expect(locate(fx)).toBe("NO_PLAN");
         }
     });
 
@@ -409,7 +419,7 @@ describe("new Plan durable publication", () => {
             encoding: "utf8",
         });
         expect(detached.status, detached.stderr).toBe(0);
-        const result = runPlanCli(fx, ["new-publish", writeInput(fx)]);
+        const result = publishPlan(fx);
         expect(result.status).toBe(2);
         expect(result.stderr).toContain("PLAN: DETACHED_HEAD");
         expect(formalPlans(fx)).toEqual([]);
@@ -419,22 +429,20 @@ describe("new Plan durable publication", () => {
     for (const point of ["before-write", "during-temp-write", "before-rename"] as const) {
         test(`keeps the formal path absent after interruption at ${point}`, () => {
             const fx = fixture();
-            const input = writeInput(fx);
-            const interrupted = runPlanCli(fx, ["new-publish", input], {
+            const interrupted = publishPlan(fx, planInput(), {
                 NODE_ENV: "test",
                 PARAX_TEST_PLAN_PUBLISH_FAIL_AT: point,
             });
             expect(interrupted.status).toBeNull();
             expect(interrupted.signal).toBe("SIGKILL");
             expect(formalPlans(fx)).toEqual([]);
-            expect(locate(fx)).toBe("NO_PLAN");
             if (point === "before-write") {
                 expect(managedTemps(fx)).toEqual([]);
             } else {
                 expect(managedTemps(fx)).toHaveLength(1);
             }
 
-            const recovered = publishedPath(runPlanCli(fx, ["new-publish", input]));
+            const recovered = publishedPath(publishPlan(fx));
             expect(existsSync(recovered)).toBe(true);
             expect(managedTemps(fx)).toEqual([]);
             expect(snapshot(fx, recovered).planBase.sections.problemStatement)
@@ -445,7 +453,7 @@ describe("new Plan durable publication", () => {
     for (const point of ["after-rename", "before-readback"] as const) {
         test(`recovers the complete formal Plan after interruption at ${point}`, () => {
             const fx = fixture();
-            const interrupted = runPlanCli(fx, ["new-publish", writeInput(fx)], {
+            const interrupted = publishPlan(fx, planInput(), {
                 NODE_ENV: "test",
                 PARAX_TEST_PLAN_PUBLISH_FAIL_AT: point,
             });
@@ -454,7 +462,6 @@ describe("new Plan durable publication", () => {
             const plans = formalPlans(fx);
             expect(plans).toHaveLength(1);
             const plan = join(fx.planDir, plans[0]!);
-            expect(locate(fx)).toBe(`PLAN: ${plan}`);
             expect(snapshot(fx, plan).planBase.sections.recommendedApproach)
                 .toBe("Render and publish through the TypeScript writer.");
             expect(managedTemps(fx)).toEqual([]);
@@ -476,7 +483,7 @@ describe("new Plan durable publication", () => {
         writeFileSync(active, "active writer\n");
         writeFileSync(unrelated, "unrelated temporary file\n");
 
-        const plan = publishedPath(runPlanCli(fx, ["new-publish", writeInput(fx)]));
+        const plan = publishedPath(publishPlan(fx));
 
         expect(readFileSync(active, "utf8")).toBe("active writer\n");
         expect(readFileSync(unrelated, "utf8")).toBe("unrelated temporary file\n");
@@ -487,15 +494,19 @@ describe("new Plan durable publication", () => {
 
     test("serializes concurrent publications into distinct complete Plans", async () => {
         const fx = fixture();
-        const input = writeInput(fx);
-        const children = Array.from({length: 5}, () => Bun.spawn([
+        const inputs = Array.from({length: 5}, () => `${JSON.stringify(planInput())}\n`);
+        const children = inputs.map((input) => Bun.spawn([
             "bun",
             PLAN_CLI,
-            "new-publish",
-            input,
+            "publish",
         ], {
             cwd: fx.repo,
-            env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: fx.stateRoot},
+            env: {
+                ...process.env,
+                HOME: fx.home,
+                PARAX_STATE_ROOT: fx.stateRoot,
+            },
+            stdin: new Blob([input]),
             stdout: "pipe",
             stderr: "pipe",
         }));
@@ -507,7 +518,13 @@ describe("new Plan durable publication", () => {
         expect(results.map(({status, stderr}) => ({status, stderr}))).toEqual(
             Array.from({length: 5}, () => ({status: 0, stderr: ""})),
         );
-        const paths = results.map(({stdout}) => stdout.trim().slice("PLAN_PUBLISHED=".length));
+        const paths = results.map(({stdout}) => {
+            const lines = stdout.trimEnd().split("\n");
+            expect(lines).toHaveLength(2);
+            expect(lines[0]).toMatch(/^PLAN_PUBLISHED=.+$/);
+            expect(lines[1]).toMatch(/^PLAN_SNAPSHOT=\{.+\}$/);
+            return lines[0]!.slice("PLAN_PUBLISHED=".length);
+        });
         expect(new Set(paths).size).toBe(5);
         expect(formalPlans(fx)).toHaveLength(5);
         expect(managedTemps(fx)).toEqual([]);
@@ -525,10 +542,10 @@ describe("strict formal Plan readback", () => {
         const plan = join(fx.planDir, "plan-fixture-main-plan-20260820-000000.md");
         writeFileSync(plan, "# Plan\n\n## Unknown\nInvalid.\n");
 
-        const result = runPlanCli(fx, ["snapshot-durable", plan]);
+        const result = runPlanCli(fx, ["read-published", plan]);
         expect(result.status).toBe(2);
         expect(result.stderr).toContain("unknown Plan section: ## Unknown");
         expect(result.stdout).toBe("");
-        expect(locate(fx)).toBe(`PLAN: ${plan}`);
+        expect(formalPlans(fx)).toEqual([basename(plan)]);
     });
 });

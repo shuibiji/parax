@@ -307,10 +307,10 @@ describe("review report replacement preserves terminal CASE ordering", () => {
     const output = flat(genPlanFileReviewReport());
 
     test("the shared writer owns replacement and ordering", () => {
-        expect(output).toContain("parax-plan-artifact.ts snapshot-durable");
-        expect(output).toContain("parax-plan-artifact.ts revision-prepare");
-        expect(output).toContain("parax-plan-artifact.ts report-replace-staged");
-        expect(output).toContain("parax-plan-artifact.ts plan-replace");
+        expect(output).toContain("parax-plan.ts snapshot-durable");
+        expect(output).toContain("parax-plan.ts revision-prepare");
+        expect(output).toContain("parax-plan.ts report-replace-staged");
+        expect(output).toContain("parax-plan.ts plan-replace");
         expect(output).toContain("rejects a concurrent durable change");
         expect(output).toContain("atomically replaces that one file once");
         expect(output).toContain("preserves an optional terminal `## PARAX CASE REPORT`");
@@ -319,8 +319,8 @@ describe("review report replacement preserves terminal CASE ordering", () => {
     });
 
     test("publication validates the complete plan artifact", () => {
-        expect(output).toContain('parax-plan-artifact.ts check "$PLAN_TEMP"');
-        expect(output).toContain("parax-plan-artifact.ts check-durable");
+        expect(output).toContain('parax-plan.ts check "$PLAN_TEMP"');
+        expect(output).toContain("parax-plan.ts check-durable");
         expect(output).toContain("leaves the durable Plan unchanged");
         expect(output).toContain("preserves `REPORT_TEMP`, `PLAN_TEMP`, and `PLAN_BASE`");
     });
@@ -374,7 +374,7 @@ describe("Plan semantic field and publication mapping", () => {
             ["problemStatement", "## Problem Statement"],
             ["motivation", "## Motivation"],
             ["constraints", "## Constraints"],
-            ["narrowestWedge", "## Narrowest Wedge"],
+            ["scope", "## Scope"],
             ["nonGoals", "## Non-goals"],
             ["premises", "## Premises"],
             ["approachesConsidered", "## Approaches Considered"],
@@ -399,7 +399,7 @@ describe("Plan semantic field and publication mapping", () => {
     });
 
     test("derives current-branch Supersedes without modifying the prior Plan", () => {
-        expect(output).toContain("strictly parses the most recently modified one");
+        expect(output).toContain("latest canonical filename timestamp");
         expect(output).toContain("writes its filename in `Supersedes`");
         expect(output).toContain("The prior Plan remains unchanged");
     });

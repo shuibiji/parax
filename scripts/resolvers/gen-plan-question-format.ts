@@ -9,23 +9,23 @@
  * @returns 四类缺失信息及提问边界
  */
 export function genPlanQuestionFormat(): string {
-    return `Check only these four engineering facts after investigating the request and repository:
+    return `Use the request, earlier answers, repository evidence, tests, and documentation before asking
+anything. Never ask again for information that is already settled. If the evidence is sufficient to compare
+approaches without guessing, ask nothing.
 
-1. What behavior must change.
-2. What behavior must remain unchanged.
-3. What scope is included in this Plan.
-4. How completion will be verified.
+Resolve only missing or contradictory information that could materially change one of these:
 
-Use the user's request, earlier answers, code, tests, documentation, and current behavior before asking
-anything. Do not ask when the request or repository evidence already answers it. Ask only when a fact is
-missing or contradictory and the answer would materially change the Plan. Ask one decision at a time via
-AskUserQuestion and wait for its answer.
+1. The behavior that must change.
+2. The behavior that must remain unchanged.
+3. The included boundary and explicit non-goals.
+4. The evidence that will prove completion.
 
-For each unresolved fact, show the evidence already known and explain what part of the Plan depends on the
-answer. Do not turn repository facts into preference questions. Do not ask for implementation details that
-belong in the later approach comparison.
+Ask one unresolved decision at a time through AskUserQuestion, show what is already known, and explain which
+part of the Plan depends on the answer. After each question, STOP and wait for the user's answer before asking
+another. Do not turn repository facts into preference questions or ask the user to choose implementation
+details before the approach comparison.
 
-When all four facts are established, continue to Related Plan Discovery. If the user cannot settle a fact
-that is not required to compare approaches, record it in \`openQuestions\`. If the missing fact prevents a
-responsible approach comparison, stop and state exactly what information is still required.`;
+A non-blocking unknown belongs in \`openQuestions\`. If the user declines further clarification, move every
+non-blocking unknown there. Stop only when a remaining unknown would make the approach comparison guesswork,
+and state exactly what is still required.`;
 }

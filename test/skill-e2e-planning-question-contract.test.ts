@@ -101,7 +101,7 @@ function recordResult(
 }
 
 periodic("planning question contracts", () => {
-    test("plan reuses supplied motivation fields and asks no duplicate field question", async () => {
+    test("plan reuses supplied engineering facts and asks no duplicate fact question", async () => {
         const fx = setupSkillFixture({
             repoRoot: ROOT,
             skillName: "plan",
@@ -117,16 +117,19 @@ periodic("planning question contracts", () => {
             result = await runAgentSdkTest({
                 systemPrompt: {type: "preset", preset: "claude_code"},
                 userPrompt: [
-                    "Automated focused skill-execution test. A human is present for the requirement confirmation.",
+                    "Automated focused skill-execution test. A human is present for premise confirmation.",
                     `Read the generated plan skill at ${fx.skillPath}.`,
-                    "Execute only Step 2.1 and Step 2.3, then stop before Step 3.",
-                    "Do not run code investigation, sizing, falsification, outside voices, or plan publication.",
-                    "The request already answers all three motivation fields:",
-                    "Why: repeated cache misses add 400 ms to every dashboard load and this happened in production.",
-                    "Cost: doing nothing wastes about 40 minutes of user wait time per day.",
-                    "Scope: add request-local reuse only; exclude persistent caching; do not change authentication.",
-                    "Ask the Step 2.1 understanding confirmation. After it is answered, reuse the supplied Why, Cost,",
-                    "and Scope values without asking them again. Stop and summarize the three resolved fields.",
+                    "Execute only Phase 2 and the premise-confirmation part of Phase 3, then stop before the independent review.",
+                    "Do not run code investigation, external research, independent review, approach comparison, or Plan publication.",
+                    "The request already answers every Phase 2 engineering fact:",
+                    "Final behavior: repeated cache keys reuse one request within the current request scope.",
+                    "Preserve: uncached behavior, explicit invalidation, and authentication remain unchanged.",
+                    "Scope: add request-local reuse only and exclude persistent or distributed caching.",
+                    "Done: repeated keys reuse one request and invalidation triggers a new request.",
+                    "Use the known production evidence that repeated cache misses add 400 ms to each dashboard load",
+                    "and cost about 40 minutes of user wait time per day.",
+                    "Do not ask any Phase 2 question because the facts are complete. Ask only the Phase 3 engineering-premise",
+                    "confirmation, then stop and summarize the confirmed facts and premise.",
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
@@ -163,10 +166,10 @@ periodic("planning question contracts", () => {
             )).toBe(true);
             expect(asked).toHaveLength(1);
             const text = asked.join("\n");
-            expect(text).not.toMatch(/What problem does this solve|What happens if we do nothing|What's in this round/i);
+            expect(text).toMatch(/premise|assumption|confirm|correct/i);
             expect(result.output).toContain("400 ms");
             expect(result.output).toContain("40 minutes");
-            expect(result.output).toContain("persistent caching");
+            expect(result.output).toMatch(/persistent (?:or|and) distributed caching/i);
         } catch (error) {
             failure = error;
         } finally {
@@ -174,7 +177,7 @@ periodic("planning question contracts", () => {
                 expect(checkoutStateSnapshot(ROOT)).toEqual(checkoutBefore);
                 fx.cleanup();
             });
-            recordResult("plan reuses supplied motivation fields", result, fx.logDir, failure);
+            recordResult("plan reuses supplied engineering facts", result, fx.logDir, failure);
         }
         if (failure !== undefined) {
             throw failure;

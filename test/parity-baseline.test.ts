@@ -258,7 +258,7 @@ describe("shared exit-plan-mode gate", () => {
     test("the six blocking checks remain complete", () => {
         const body = gateSection("plan-review").join("\n");
         expect(body).toContain("Read the exact selected plan file with the Read tool");
-        expect(body).toContain("parax-plan-artifact.ts check");
+        expect(body).toContain("parax-plan.ts check");
         expect(body).toContain("exactly one `## PARAX REVIEW REPORT` section");
         expect(body).toContain("without CASE, `## PARAX REVIEW REPORT` is the final `## ` section");
         expect(body).toContain("with CASE, `## PARAX CASE REPORT` is final");
