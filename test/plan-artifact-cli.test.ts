@@ -224,11 +224,6 @@ describe("plan artifact CLI", () => {
             "  - Files: src/storage.ts",
             "  - Verify: bun test test/storage.test.ts",
             "",
-            "## Decision Audit Trail",
-            "| # | Phase | Decision | Classification | Principle | Rationale |",
-            "|---|-------|----------|----------------|-----------|-----------|",
-            "| 1 | plan-review | Keep errors explicit | Mechanical | P5 | Users need clarity |",
-            "",
         ].join("\n");
         writeFileSync(plan, content);
 
@@ -241,7 +236,6 @@ describe("plan artifact CLI", () => {
             "planBase",
             "failureModes",
             "implementationTasks",
-            "decisionAuditTrail",
             "caseReport",
             "designEvidence",
             "proposedDesign",
@@ -272,7 +266,6 @@ describe("plan artifact CLI", () => {
         });
         expect(snapshot.failureModes[0].codePath).toBe("create");
         expect(snapshot.implementationTasks.tasks[0].id).toBe("T1");
-        expect(snapshot.decisionAuditTrail[0].index).toBe(1);
         expect(snapshot.caseReport).toBeNull();
         expect(snapshot.designEvidence).toEqual({
             designReviewRunId: null,
@@ -735,7 +728,6 @@ describe("plan artifact CLI", () => {
         const staged = stageRevision(plan, readFileSync(plan, "utf8"));
         const failureInput = join(root, "failure-modes.json");
         const taskInput = join(root, "implementation-tasks.json");
-        const decisionInput = join(root, "decision-audit.json");
         writeFileSync(failureInput, `${JSON.stringify([{
             codePath: "create",
             failure: "Storage fails",
@@ -755,13 +747,6 @@ describe("plan artifact CLI", () => {
                 verify: "bun test test/storage.test.ts",
             }],
             placeholder: null,
-        })}\n`);
-        writeFileSync(decisionInput, `${JSON.stringify({
-            phase: "plan-review",
-            decision: "Keep errors explicit",
-            classification: "Mechanical",
-            principle: "P5",
-            rationale: "Users need clear failures",
         })}\n`);
 
         expect(run("replace-failure-modes", staged.body, failureInput)).toEqual({
@@ -783,22 +768,10 @@ describe("plan artifact CLI", () => {
             stdout: "IMPLEMENTATION_TASKS_MERGED\n",
             stderr: "",
         });
-        expect(run("append-decision", staged.body, decisionInput)).toEqual({
-            status: 0,
-            stdout: "DECISION_AUDIT_APPENDED\n",
-            stderr: "",
-        });
-        expect(run("append-decision", staged.body, decisionInput)).toEqual({
-            status: 0,
-            stdout: "DECISION_AUDIT_APPENDED\n",
-            stderr: "",
-        });
-
         expect(readFileSync(plan, "utf8")).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
         const rendered = readFileSync(staged.body, "utf8");
         expect(rendered.match(/^## Failure Modes$/gm)).toHaveLength(1);
         expect(rendered.match(/^## Implementation Tasks$/gm)).toHaveLength(1);
-        expect(rendered.match(/^## Decision Audit Trail$/gm)).toHaveLength(1);
         expect(rendered).toContain(
             "- [ ] **T1 (P1)** — storage — Handle failed writes\n" +
             "  - Surfaced by: plan-eng-review\n" +
@@ -809,7 +782,6 @@ describe("plan artifact CLI", () => {
         expect(engineeringSnapshot.implementationTasks.tasks).toMatchObject([
             {id: "T1", title: "Handle failed writes"},
         ]);
-        expect(engineeringSnapshot.decisionAuditTrail).toHaveLength(1);
         expect(run("read-revision", staged.body).status).toBe(0);
 
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
@@ -947,27 +919,6 @@ describe("plan artifact CLI", () => {
                 }], placeholder: "No tasks."},
                 error: "requires tasks or one placeholder",
             },
-            {
-                command: "append-decision",
-                value: {
-                    phase: "plan-review",
-                    decision: "Decision",
-                    classification: "Mechanical",
-                    principle: "P5",
-                },
-                error: "expected only phase, decision, classification, principle, rationale",
-            },
-            {
-                command: "append-decision",
-                value: {
-                    phase: "plan-review",
-                    decision: "Decision\ncontinued",
-                    classification: "Mechanical",
-                    principle: "P5",
-                    rationale: "Reason",
-                },
-                error: "must be one non-empty Markdown table cell",
-            },
         ];
         const durableBefore = readFileSync(plan, "utf8");
         for (const entry of cases) {
@@ -979,71 +930,6 @@ describe("plan artifact CLI", () => {
             expect(readFileSync(staged.body, "utf8"), entry.command).toBe(stagedBefore);
             expect(readFileSync(plan, "utf8"), entry.command).toBe(durableBefore);
         }
-
-        writeFileSync(input, "{\n");
-        const invalidJson = run("append-decision", staged.body, input);
-        expect(invalidJson.status).toBe(2);
-        expect(invalidJson.stderr).toContain("INVALID_DECISION_AUDIT_INPUT: expected JSON");
-        expect(readFileSync(staged.body, "utf8")).toBe(durableBefore);
-    });
-
-    test("preserves concurrent decision audit appends and deduplicates an exact retry", async () => {
-        const fx = fixture();
-        const staged = stageRevision(fx.plan, readFileSync(fx.plan, "utf8"));
-        const firstInput = join(fx.root, "decision-first.json");
-        const secondInput = join(fx.root, "decision-second.json");
-        const first = {
-            phase: "plan-review",
-            decision: "Keep errors explicit",
-            classification: "Mechanical",
-            principle: "P5",
-            rationale: "Users need clear failures",
-        };
-        const second = {
-            phase: "plan-eng-review",
-            decision: "Keep atomic publication",
-            classification: "Judgment",
-            principle: "P2",
-            rationale: "Concurrent writes must survive",
-        };
-        writeFileSync(firstInput, `${JSON.stringify(first)}\n`);
-        writeFileSync(secondInput, `${JSON.stringify(second)}\n`);
-        const options = {
-            cwd: fx.repo,
-            env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax")},
-            stdout: "pipe" as const,
-            stderr: "pipe" as const,
-        };
-        const children = [firstInput, secondInput, firstInput].map((input) => Bun.spawn([
-            process.execPath,
-            CLI,
-            "append-decision",
-            staged.body,
-            input,
-        ], options));
-        const results = await Promise.all(children.map(async (child) => ({
-            exitCode: await child.exited,
-            stdout: await new Response(child.stdout).text(),
-            stderr: await new Response(child.stderr).text(),
-        })));
-
-        expect(results).toEqual(Array.from({length: 3}, () => ({
-            exitCode: 0,
-            stdout: "DECISION_AUDIT_APPENDED\n",
-            stderr: "",
-        })));
-        const rows = JSON.parse(run("read-revision", staged.body).stdout).decisionAuditTrail as Array<{
-            index: number;
-            decision: string;
-        }>;
-        expect(rows).toHaveLength(2);
-        expect(rows.map((row) => row.index)).toEqual([1, 2]);
-        expect(rows.map((row) => row.decision).sort()).toEqual([
-            "Keep atomic publication",
-            "Keep errors explicit",
-        ]);
-        expect(run("read-revision", staged.body).status).toBe(0);
-        expect(readFileSync(fx.plan, "utf8")).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
     });
 
     test("preserves concurrent base and tail staged writes", async () => {

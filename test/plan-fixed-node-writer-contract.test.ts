@@ -69,22 +69,18 @@ describe("TypeScript-owned Plan nodes", () => {
         expect(generated).not.toContain("```markdown\n## Failure Modes");
     });
 
-    test("Autoplan appends semantic decisions and aggregates semantic tasks", () => {
+    test("Autoplan aggregates semantic tasks without the removed audit writer", () => {
         const template = text("skills/autoplan/SKILL.md.tmpl");
-        expect(template).toContain("DECISION_AUDIT_INPUT");
-        expect(template).toContain("append-decision");
+        expect(template).not.toContain("DECISION_AUDIT_INPUT");
+        expect(template).not.toContain("append-decision");
         expect(template).toContain("{{TASKS_SECTION_AGGREGATE}}");
-        expect(template).not.toContain('decision-audit-read "$PLAN_TEMP"');
-        expect(template).not.toContain("append a row to the `## Decision Audit Trail` section in `PLAN_TEMP`\nvia Edit");
 
         const generated = text("skills/autoplan/SKILL.md");
-        expect(generated).toContain("DECISION_AUDIT_INPUT");
-        expect(generated).toContain("append-decision");
+        expect(generated).not.toContain("DECISION_AUDIT_INPUT");
+        expect(generated).not.toContain("append-decision");
         expect(generated).not.toContain("AUTOPLAN_TASKS_INPUT");
         expect(generated).toContain("parax-phase-tasks.ts aggregate-staged");
         expect(generated).toContain("parax-plan.ts replace-tasks");
-        expect(generated).not.toContain('decision-audit-read "$PLAN_TEMP"');
-        expect(generated).not.toContain("append a row to the `## Decision Audit Trail` section in `PLAN_TEMP`\nvia Edit");
         expect(generated).not.toContain('map("- [ ] **T');
     });
 

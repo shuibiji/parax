@@ -32,10 +32,9 @@ is the immutable durable target; `PLAN_TEMP` is the only Plan read/write target 
 approval publishes once through `publish-revision`. Every applicable review runs its methodology IN ITS
 OWN context (it does NOT dispatch a subagent for the primary review), auto-deciding every intermediate
 question with the six principles below. It does not generate CASE;
-plan-case remains the next independent required-plan stage. The summary, decision audit trail, and
-review findings are written into the ledger (via:"autoplan") only after the Plan publication succeeds. The standalone `## Decision Audit Trail`
-section is staged in `PLAN_TEMP`. The `## PARAX REVIEW REPORT` is written from the ledger by whichever
-standalone plan review or codex run comes next.
+plan-case remains the next independent required-plan stage. Review findings are written into the ledger
+(via:"autoplan") only after the Plan publication succeeds. The `## PARAX REVIEW REPORT` is written from
+the ledger by whichever standalone plan review or codex run comes next.
 
 Running `/plan-review` or `/plan-eng-review` standalone uses its own complete staged revision, then
 writes the ledger-backed `## PARAX REVIEW REPORT`. Only this orchestrated path reuses one staged Plan
@@ -99,7 +98,7 @@ question: you do, using the six principles, instead of the user.
 **You MUST still:** read the actual code/diff/files each section references; produce
 every output the section requires (tables, diagrams, registries); identify every
 issue the section is designed to catch; decide each issue with the six principles;
-log each decision in the audit trail.
+retain every auto-decision for the final approval gate.
 
 **You MUST NOT:** compress a review section to a one-line row; write "no issues found"
 without showing what you examined; skip a section because "it doesn't apply" without
@@ -203,8 +202,8 @@ bun ${PARAX_ROOT}/bin/parax-plan-restore.ts capture "$PLAN_FILE" || exit $?
      Read, Grep, or another raw-file tool. Whenever accepted semantic changes affect fixed base nodes,
      use `read-revision` and its `planBase` plus `replace-base`; never use Edit to create, delete, rename, or
      reorder second-level Plan headings. Keep `PLAN_FILE` only as the durable identity and final
-     publication target. Design, Failure Modes, Implementation Tasks, Decision Audit Trail, report,
-     CASE, and restore metadata use their dedicated staged writers.
+     publication target. Design, Failure Modes, Implementation Tasks, report, CASE, and restore metadata
+     use their dedicated staged writers.
    - Skip every loaded review's standalone `prepare-revision` and `publish-revision` step. Phase 0 already
      prepared the one shared revision; only terminal Phase 4 may publish it.
    - the Preamble block (its routing/format is already in your context)
@@ -285,7 +284,7 @@ tiebreakers: P1 + P2).
 - Alternatives: pick highest completeness (P1); tie → simplest (P5); top two close → TASTE.
 - Scope: in blast radius + small → approve (P2); outside → defer to follow-up (P3);
   duplicate → reject (P4); borderline 3-5 files → TASTE.
-- Every audit dimension: run fully, auto-decide each finding, log every decision.
+- Every audit dimension: run fully, auto-decide each finding, and retain each decision for Phase 4.
 
 {{AUTOPLAN_VOICE_RULES:plan-review}}
 
@@ -363,54 +362,6 @@ Once every Phase 3 output above exists in `PLAN_TEMP`, print exactly:
 
 ---
 
-## Decision Audit Trail
-
-After each auto-decision, supply one semantic decision object to the staged Plan writer. Do not read,
-create, renumber, append, or position the Markdown table with Edit. TypeScript owns the fixed heading,
-table header, row pipes, sequential index, tail position, duplicate handling, and final bytes.
-
-For each decision, create a transient input path:
-
-```bash
-: "${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
-PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
-mkdir -p "$PLAN_TMP_DIR"
-DECISION_AUDIT_INPUT=$(mktemp "$PLAN_TMP_DIR/decision-audit.XXXXXXXX.json")
-printf 'DECISION_AUDIT_INPUT=%s\n' "$DECISION_AUDIT_INPUT"
-```
-
-Write exactly one JSON object to `DECISION_AUDIT_INPUT` with the Write tool. Do not use a heredoc,
-redirection, `jq`, or hand-written Markdown. The object is closed and every value is one non-empty
-string without a pipe, CR, or LF:
-
-```json
-{
-  "phase": "plan-review",
-  "decision": "Keep the complete failure behavior",
-  "classification": "Mechanical",
-  "principle": "P1",
-  "rationale": "The narrower choice omits a required user-visible state"
-}
-```
-
-Then run:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts append-decision \
-  "$PLAN_TEMP" "$DECISION_AUDIT_INPUT" || exit $?
-rm -f -- "$DECISION_AUDIT_INPUT"
-```
-
-The writer locks and strictly parses the complete staged Plan, assigns the next sequential index,
-inserts the node before the review report and terminal CASE, validates the complete result, and
-atomically replaces `PLAN_TEMP`. A malformed existing audit trail, invalid input, interruption, or
-staged-path failure stops the phase, preserves diagnostic staging, and leaves `PLAN_FILE` unchanged.
-An exact successful retry is a semantic no-op, including when another decision was appended between
-attempts. Mechanical and Taste decisions each get one record; User Challenges get one after the user
-resolves them at the final gate.
-
----
-
 ## Pre-Gate Verification
 
 Before the final gate, run `parax-plan.ts read-revision "$PLAN_TEMP"` and replace
@@ -424,7 +375,6 @@ and produce it. Max 2 attempts, then proceed noting what's incomplete.
   `DESIGN_REVIEW_TASKS_INPUT`, or the exact no-UI marker with the fixed `none` input state
 - [ ] plan-eng-review: `failureModes` is present in `AUTOPLAN_PLAN_SNAPSHOT` and
   `PLAN_ENG_REVIEW_TASKS_INPUT` strictly represents the Phase 3 result
-- [ ] `decisionAuditTrail` in `AUTOPLAN_PLAN_SNAPSHOT` has at least one row per auto-decision
 
 ---
 
@@ -624,13 +574,13 @@ After the Plan publication, phase task publication, accepted TODO writes, and al
   user challenges; never silently redirect to interactive review. Only the Final Approval
   Gate may reject or return the plan for revision.
 {{AUTOPLAN_VOICE_RULES:important-gates}}
-- **Log every decision.** No silent auto-decisions — each gets an audit-trail row.
+- **No silent auto-decisions.** Retain each one and present it at the final approval gate.
 - **Full depth means full depth.** Do not compress or skip a non-skip-listed section. Fewer
   than 3 sentences for a review section usually means you compressed.
 - **Sequential order.** {{AUTOPLAN_VOICE_RULES:phase-order}}. Each phase builds on the last; no `/plan-case` handoff before Phase 4 approval is persisted.
 - **The Plan stays staged until final approval.** Reviewed substance (`## Failure Modes`,
-  `## Implementation Tasks`, premise/constraint/wedge edits, and Decision Audit Trail) goes only
-  into `PLAN_TEMP` during Phases 1-4. `PLAN_FILE` changes once, through 4.2 `publish-revision`. The thin `## PARAX REVIEW REPORT`
+  `## Implementation Tasks`, and premise/constraint/wedge edits) goes only into `PLAN_TEMP` during
+  Phases 1-4. `PLAN_FILE` changes once, through 4.2 `publish-revision`. The thin `## PARAX REVIEW REPORT`
   is not autoplan's to write — the next standalone review rebuilds it from the ledger.
 
 ---

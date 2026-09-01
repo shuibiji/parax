@@ -120,8 +120,9 @@ describe("Autoplan Plan revision staging", () => {
     test("keeps nonterminal decisions and every inline review off the durable Plan", () => {
         const skill = text("skills/autoplan/SKILL.md.tmpl");
 
-        expect(skill).toContain('append-decision \\\n  "$PLAN_TEMP" "$DECISION_AUDIT_INPUT"');
-        expect(skill).toContain("Do not read,\ncreate, renumber, append, or position the Markdown table with Edit");
+        expect(skill).not.toContain("append-decision");
+        expect(skill).not.toContain("DECISION_AUDIT_INPUT");
+        expect(skill).toContain("retain every auto-decision for the final approval gate");
         expect(skill).toContain("Never edit or\n  publish `PLAN_FILE` on D");
         expect(skill).toContain("leave `PLAN_FILE` byte-identical");
         expect(skill).toContain("Do not publish `PLAN_FILE` or a durable phase JSONL in Phase 2");

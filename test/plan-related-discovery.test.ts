@@ -122,7 +122,6 @@ describe("related published Plan discovery", () => {
             "planBase",
             "failureModes",
             "implementationTasks",
-            "decisionAuditTrail",
             "caseReport",
             "designEvidence",
             "proposedDesign",

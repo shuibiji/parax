@@ -41,7 +41,6 @@ describe("Plan snapshot lineage", () => {
             "planBase",
             "failureModes",
             "implementationTasks",
-            "decisionAuditTrail",
             "caseReport",
             "designEvidence",
             "proposedDesign",

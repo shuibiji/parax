@@ -38,7 +38,7 @@ describe("Plan Skill publication wiring", () => {
         const publication = text.indexOf("parax-plan.ts publish");
         expect(text).toContain("serialize the accepted complete Plan fields as one JSON string");
         expect(text).toContain("parax-plan.ts publish");
-        expect(text).toContain("through standard input");
+        expect(text).toContain("printf '%s' \"$PLAN_JSON\" | bun ${PARAX_ROOT}/bin/parax-plan.ts publish");
         expect(text).toContain("Do not write an intermediate semantic file");
         expect(text).not.toContain("exactly two top-level fields");
         expect(approval).toBeGreaterThan(-1);

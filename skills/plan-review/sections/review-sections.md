@@ -407,7 +407,7 @@ rm -f -- "$PLAN_BASE_INPUT"
 ```
 
 The writer preserves every unrelated base value and the machine-owned Design, Failure Modes,
-Implementation Tasks, Decision Audit Trail, report, and CASE tail. Invalid semantic input or an
+Implementation Tasks, report, and CASE tail. Invalid semantic input or an
 invalid staged Plan stops publication and leaves diagnostic staging intact; never fall back to editing
 `PLAN_FILE` or fixed Markdown. When no accepted finding changes base content, skip the write command.
 

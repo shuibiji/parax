@@ -871,8 +871,7 @@ nodes, semantic body grammar, or byte contract. STOP and report the parser error
 content or let malformed nodes influence this workflow.
 
 Exit 0 returns one canonical JSON object with fields in this order: `planPath`, `body`,
-`planBase`, `failureModes`, `implementationTasks`, `decisionAuditTrail`, `caseReport`,
-`designEvidence`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
+`planBase`, `failureModes`, `implementationTasks`, `caseReport`, `designEvidence`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
 `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its `body` and typed
 fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a
 second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact

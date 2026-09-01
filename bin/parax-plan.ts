@@ -33,17 +33,14 @@ import {
 } from "../lib/plan-restore-artifact.ts";
 import {collaborationPaths} from "../lib/project-settings.ts";
 import {
-    type DecisionAuditDraft,
     type FailureMode,
     type ImplementationTaskDraft,
     PLAN_BASE_SECTION_FIELDS,
     PLAN_FILE_PATTERN,
     type PlanBaseDraft,
-    appendDecisionAuditRow,
     checkPlanArtifactShape,
     extractApprovedDesignDirection,
     extractCaseReport,
-    extractDecisionAuditTrail,
     extractDesignEvidence,
     extractFailureModes,
     extractImplementationTasks,
@@ -100,7 +97,6 @@ interface PlanSnapshot {
     planBase: ReturnType<typeof extractPlanBase>;
     failureModes: ReturnType<typeof extractFailureModes>;
     implementationTasks: ReturnType<typeof extractImplementationTasks>;
-    decisionAuditTrail: ReturnType<typeof extractDecisionAuditTrail>;
     caseReport: ReturnType<typeof extractCaseReport>;
     designEvidence: ReturnType<typeof extractDesignEvidence>;
     proposedDesign: ReturnType<typeof extractProposedDesign>;
@@ -637,24 +633,6 @@ function readImplementationTaskDrafts(
 }
 
 /**
- * 解析决策审计的结构化临时数据
- * @param path 临时数据路径
- * @returns 不含序号的决策审计记录
- */
-function readDecisionAuditDraft(path: string): DecisionAuditDraft {
-    const fields = ["phase", "decision", "classification", "principle", "rationale"];
-    const row = closedObject(
-        readJson(path, "DECISION_AUDIT_INPUT"),
-        fields,
-        "DECISION_AUDIT_INPUT",
-    );
-    if (fields.some((field) => typeof row[field] !== "string")) {
-        throw new Error("INVALID_DECISION_AUDIT_INPUT: expected string fields");
-    }
-    return row as unknown as DecisionAuditDraft;
-}
-
-/**
  * 校验可选计划正文节点
  * @param value 待校验的正文值
  * @param field 错误中使用的字段名
@@ -826,7 +804,6 @@ function snapshotPlan(planPath: string): PlanSnapshot {
             planBase: extractPlanBase(body),
             failureModes: extractFailureModes(body),
             implementationTasks: extractImplementationTasks(body),
-            decisionAuditTrail: extractDecisionAuditTrail(body),
             caseReport,
             designEvidence: extractDesignEvidence(body),
             proposedDesign: extractProposedDesign(body),
@@ -1029,7 +1006,7 @@ async function main(): Promise<number> {
     const planPath = process.argv[3] ?? "";
     if (planPath === "") {
         throw new Error(
-            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|replace-base|replace-failure-modes|replace-tasks|merge-tasks|append-decision|replace-case-report|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan.md> [body.md] [design-run-id]",
+            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|replace-base|replace-failure-modes|replace-tasks|merge-tasks|replace-case-report|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan.md> [body.md] [design-run-id]",
         );
     }
     // 读取并校验已发布计划
@@ -1065,7 +1042,6 @@ async function main(): Promise<number> {
             || command === "replace-failure-modes"
             || command === "replace-tasks"
             || command === "merge-tasks"
-            || command === "append-decision"
         )
         && bodyPath !== ""
         && process.argv.length === 5
@@ -1104,11 +1080,6 @@ async function main(): Promise<number> {
             );
             return 0;
         }
-        // 追加决策审计记录
-        const draft = readDecisionAuditDraft(bodyPath);
-        rewritePlan(target, (plan) => appendDecisionAuditRow(plan, draft));
-        process.stdout.write("DECISION_AUDIT_APPENDED\n");
-        return 0;
     }
     // 替换已批准原型节点
     if (command === "replace-mockups") {

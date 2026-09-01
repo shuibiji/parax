@@ -20,8 +20,6 @@ export const DESIGN_REVIEW_RUN_MARKER = "parax-design-review-run";
 export const FAILURE_MODES_HEADING = "## Failure Modes";
 // 实施任务的固定二级标题
 export const IMPLEMENTATION_TASKS_HEADING = "## Implementation Tasks";
-// 决策审计记录的固定二级标题
-export const DECISION_AUDIT_TRAIL_HEADING = "## Decision Audit Trail";
 // 独立评审证据的固定二级标题
 export const INDEPENDENT_REVIEW_EVIDENCE_HEADING = "## Independent Review Evidence";
 // 计划正文语义字段及固定标题
@@ -51,7 +49,6 @@ const PLAN_BODY_HEADINGS = [
     APPROVED_MOCKUPS_HEADING,
     FAILURE_MODES_HEADING,
     IMPLEMENTATION_TASKS_HEADING,
-    DECISION_AUDIT_TRAIL_HEADING,
 ] as const;
 // 条件生成且不得重复的计划章节
 const PLAN_SINGLETON_HEADINGS = [
@@ -98,23 +95,10 @@ export interface ImplementationTask {
 // 由模型提供且由写入器补充编号的实施任务
 export type ImplementationTaskDraft = Omit<ImplementationTask, "id">;
 
-// 由模型提供且由写入器补充序号的决策审计记录
-export type DecisionAuditDraft = Omit<DecisionAuditRow, "index">;
-
 // 实施任务节点的解析结果
 export interface ImplementationTasks {
     tasks: ImplementationTask[];
     placeholder: string | null;
-}
-
-// 决策审计节点中的一行
-export interface DecisionAuditRow {
-    index: number;
-    phase: string;
-    decision: string;
-    classification: string;
-    principle: string;
-    rationale: string;
 }
 
 // 计划正文语义字段
@@ -344,7 +328,6 @@ export function replacePlanBase(text: string, draft: PlanBaseDraft): string {
         APPROVED_MOCKUPS_HEADING,
         FAILURE_MODES_HEADING,
         IMPLEMENTATION_TASKS_HEADING,
-        DECISION_AUDIT_TRAIL_HEADING,
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
     ]);
@@ -504,44 +487,6 @@ export function extractImplementationTasks(text: string): ImplementationTasks | 
 }
 
 /**
- * 解析决策审计节点的固定六列表格
- * @param text 完整计划正文
- * @returns 决策审计记录，不存在节点时返回空值
- */
-export function extractDecisionAuditTrail(text: string): DecisionAuditRow[] | null {
-    const body = sectionBody(text, DECISION_AUDIT_TRAIL_HEADING);
-    if (body === null) {
-        return null;
-    }
-    const lines = body.trim().split("\n");
-    if (
-        lines.length < 3
-        || lines[0] !== "| # | Phase | Decision | Classification | Principle | Rationale |"
-        || lines[1] !== "|---|-------|----------|----------------|-----------|-----------|"
-    ) {
-        throw new Error("Decision Audit Trail must start with the fixed six-column table");
-    }
-    return lines.slice(2).map((line, index) => {
-        const cells = tableCells(line, 6, "Decision Audit Trail");
-        const rowIndex = Number(cells[0]);
-        if (!Number.isInteger(rowIndex) || rowIndex !== index + 1) {
-            throw new Error("Decision Audit Trail indexes must be sequential from 1");
-        }
-        if (line !== `| ${cells.join(" | ")} |`) {
-            throw new Error("Decision Audit Trail rows must use canonical Markdown table spacing");
-        }
-        return {
-            index: rowIndex,
-            phase: cells[1]!,
-            decision: cells[2]!,
-            classification: cells[3]!,
-            principle: cells[4]!,
-            rationale: cells[5]!,
-        };
-    });
-}
-
-/**
  * 校验 Markdown 表格单元格的语义值
  * @param value 待校验文本
  * @param label 字段名称
@@ -586,7 +531,6 @@ export function replaceFailureModes(
     const without = removeSections(text, new Set([FAILURE_MODES_HEADING]));
     return insertSectionBefore(without, FAILURE_MODES_HEADING, body, [
         IMPLEMENTATION_TASKS_HEADING,
-        DECISION_AUDIT_TRAIL_HEADING,
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
     ]);
@@ -649,7 +593,6 @@ export function replaceImplementationTasks(
     }
     const without = removeSections(text, new Set([IMPLEMENTATION_TASKS_HEADING]));
     return insertSectionBefore(without, IMPLEMENTATION_TASKS_HEADING, body, [
-        DECISION_AUDIT_TRAIL_HEADING,
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
     ]);
@@ -672,49 +615,6 @@ export function mergeImplementationTasks(
         return text;
     }
     return rendered;
-}
-
-/**
- * 追加一条结构化决策审计记录
- * @param text 完整计划正文
- * @param draft 不含序号的决策记录
- * @returns 固定表头和连续序号的计划正文
- */
-export function appendDecisionAuditRow(
-    text: string,
-    draft: DecisionAuditDraft,
-): string {
-    const existing = extractDecisionAuditTrail(text) ?? [];
-    const row: DecisionAuditRow = {
-        index: existing.length + 1,
-        phase: markdownCell(draft.phase, "Decision Audit Trail phase"),
-        decision: markdownCell(draft.decision, "Decision Audit Trail decision"),
-        classification: markdownCell(draft.classification, "Decision Audit Trail classification"),
-        principle: markdownCell(draft.principle, "Decision Audit Trail principle"),
-        rationale: markdownCell(draft.rationale, "Decision Audit Trail rationale"),
-    };
-    if (existing.some((entry) => (
-        entry.phase === row.phase
-        && entry.decision === row.decision
-        && entry.classification === row.classification
-        && entry.principle === row.principle
-        && entry.rationale === row.rationale
-    ))) {
-        return text;
-    }
-    const rows = [...existing, row];
-    const body = [
-        "| # | Phase | Decision | Classification | Principle | Rationale |",
-        "|---|-------|----------|----------------|-----------|-----------|",
-        ...rows.map((entry) => (
-            `| ${entry.index} | ${entry.phase} | ${entry.decision} | ${entry.classification} | ${entry.principle} | ${entry.rationale} |`
-        )),
-    ].join("\n");
-    const without = removeSections(text, new Set([DECISION_AUDIT_TRAIL_HEADING]));
-    return insertSectionBefore(without, DECISION_AUDIT_TRAIL_HEADING, body, [
-        REVIEW_REPORT_HEADING,
-        CASE_REPORT_HEADING,
-    ]);
 }
 
 /**
@@ -831,7 +731,6 @@ export function replaceProposedDesign(text: string, body: string): string {
     return insertSectionBefore(without, PROPOSED_DESIGN_HEADING, fenced, [
         APPROVED_DESIGN_DIRECTION_HEADING,
         "## Implementation Tasks",
-        "## Decision Audit Trail",
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
     ]);
@@ -862,7 +761,6 @@ export function replaceApprovedDesignDirection(text: string, body: string): stri
     const without = removeSections(text, new Set([APPROVED_DESIGN_DIRECTION_HEADING]));
     return insertSectionBefore(without, APPROVED_DESIGN_DIRECTION_HEADING, content, [
         "## Implementation Tasks",
-        "## Decision Audit Trail",
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
     ]);
@@ -1037,7 +935,6 @@ export function replaceApprovedMockups(
     const marker = `<!-- ${DESIGN_REVIEW_RUN_MARKER}: ${designRunId} -->`;
     const anchors = [
         "## Implementation Tasks",
-        "## Decision Audit Trail",
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
     ];
@@ -1247,14 +1144,10 @@ export function checkPlanArtifactShape(text: string): string[] {
     const implementationTasks = sections.filter(
         (section) => section.heading === IMPLEMENTATION_TASKS_HEADING,
     );
-    const decisionAuditTrails = sections.filter(
-        (section) => section.heading === DECISION_AUDIT_TRAIL_HEADING,
-    );
     const tasks = implementationTasks[0];
     for (const [matches, parse] of [
         [failureModes, extractFailureModes],
         [implementationTasks, extractImplementationTasks],
-        [decisionAuditTrails, extractDecisionAuditTrail],
     ] as const) {
         if (matches.length === 1) {
             try {

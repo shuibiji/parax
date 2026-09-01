@@ -446,7 +446,7 @@ rm -f -- "$FAILURE_MODES_INPUT"
 ```
 
 The writer replaces every prior Failure Modes node with exactly one canonical node before
-Implementation Tasks, Decision Audit Trail, the review report, and terminal CASE. Invalid input or an
+Implementation Tasks, the review report, and terminal CASE. Invalid input or an
 interrupted write leaves `PLAN_TEMP` and `FAILURE_MODES_INPUT` for diagnosis and leaves
 `PLAN_FILE` unchanged. An exact successful rerun produces the same canonical bytes.
 

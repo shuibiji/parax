@@ -1,0 +1,71 @@
+/*
+ * @fileoverview 验证决定日志敏感信息扫描的固定模式和规范化合同
+ */
+
+import {describe, expect, test} from "bun:test";
+
+import {SENSITIVE_PATTERNS} from "../lib/redact-patterns.ts";
+import {scanSensitive} from "../lib/sensitive-scan.ts";
+
+/**
+ * 生成合成 Anthropic 密钥形状
+ * @param prefix 可选前缀
+ * @returns 合成密钥文本
+ */
+function anthropicKey(prefix = "sk-ant-"): string {
+    return `${prefix}api03-${"A".repeat(80)}`;
+}
+
+describe("sensitive pattern taxonomy", () => {
+    test("keeps the fixed 41-pattern severity distribution", () => {
+        expect(SENSITIVE_PATTERNS).toHaveLength(41);
+        expect(SENSITIVE_PATTERNS.filter((pattern) => pattern.tier === "HIGH")).toHaveLength(24);
+        expect(SENSITIVE_PATTERNS.filter((pattern) => pattern.tier === "MEDIUM")).toHaveLength(15);
+        expect(SENSITIVE_PATTERNS.filter((pattern) => pattern.tier === "LOW")).toHaveLength(2);
+        expect(new Set(SENSITIVE_PATTERNS.map((pattern) => pattern.id)).size).toBe(41);
+        for (const id of ["google.oauth_client_secret", "telegram.bot_token"]) {
+            expect(SENSITIVE_PATTERNS.find((pattern) => pattern.id === id)?.validate)
+                .toBeFunction();
+        }
+    });
+});
+
+describe("sensitive scan normalization", () => {
+    test("detects NFKC, zero-width, and HTML-entity evasions", () => {
+        const nfkc = scanSensitive(anthropicKey("ｓｋ-ant-"));
+        const zeroWidth = scanSensitive(anthropicKey("sk-​ant-"));
+        const entity = scanSensitive([
+            "https://user",
+            "secr&amp;et@private.invalid/path",
+        ].join(":"));
+
+        expect(nfkc.counts.HIGH).toBe(1);
+        expect(zeroWidth.counts.HIGH).toBe(1);
+        expect(entity.counts.HIGH).toBe(1);
+    });
+
+    test("allows known email identities and preserves low findings", () => {
+        const result = scanSensitive([
+            "decision-fixture@example.com",
+            "noreply@service.test",
+            "/home/alice/.local/state",
+        ].join("\n"));
+
+        expect(result.counts).toEqual({HIGH: 0, MEDIUM: 0, LOW: 1});
+        expect(result.findings[0]?.id).toBe("internal.user_path");
+    });
+
+    test("fails closed above one MiB without retaining a preview", () => {
+        const result = scanSensitive("x".repeat(1024 * 1024 + 1));
+
+        expect(result.oversize).toBe(true);
+        expect(result.counts).toEqual({HIGH: 1, MEDIUM: 0, LOW: 0});
+        expect(result.findings).toEqual([{
+            id: "scanner.input_too_large",
+            tier: "HIGH",
+            line: 1,
+            column: 1,
+            preview: "",
+        }]);
+    });
+});

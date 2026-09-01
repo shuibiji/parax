@@ -4,14 +4,11 @@
 import {describe, expect, test} from "bun:test";
 import {
     CASE_REPORT_HEADING,
-    DECISION_AUDIT_TRAIL_HEADING,
     FAILURE_MODES_HEADING,
     IMPLEMENTATION_TASKS_HEADING,
     REVIEW_REPORT_HEADING,
-    appendDecisionAuditRow,
     checkPlanArtifactShape,
     extractCaseReport,
-    extractDecisionAuditTrail,
     extractFailureModes,
     extractImplementationTasks,
     extractPlanBase,
@@ -160,11 +157,6 @@ describe("embedded plan CASE sections", () => {
             "## Problem Statement",
             "Build the requirement.",
             "",
-            "## Decision Audit Trail",
-            "| # | Phase | Decision | Classification | Principle | Rationale |",
-            "|---|-------|----------|----------------|-----------|-----------|",
-            "| 1 | plan-review | Keep it | Mechanical | P5 | Clear behavior |",
-            "",
             "## Implementation Tasks",
             "- [ ] **T1 (P1)** — storage — Handle failures",
             "  - Surfaced by: plan-review — Failure found",
@@ -186,7 +178,6 @@ describe("embedded plan CASE sections", () => {
         expect(checkPlanArtifactShape(malformed)).toEqual([
             "Failure Modes appears 2 times",
             "Implementation Tasks must follow Failure Modes",
-            "Decision Audit Trail must follow Failure Modes",
         ]);
     });
 
@@ -255,14 +246,9 @@ describe("review-owned Plan node bodies", () => {
         "  - Files: src/storage.ts",
         "  - Verify: bun test test/storage.test.ts",
         "",
-        DECISION_AUDIT_TRAIL_HEADING,
-        "| # | Phase | Decision | Classification | Principle | Rationale |",
-        "|---|-------|----------|----------------|-----------|-----------|",
-        "| 1 | plan-review | Keep explicit failure output | Mechanical | P5 | Users need a clear error |",
-        "",
     ].join("\n");
 
-    test("parses the fixed Failure Modes, Implementation Tasks, and Decision Audit Trail bodies", () => {
+    test("parses the fixed Failure Modes and Implementation Tasks bodies", () => {
         expect(checkPlanArtifactShape(body)).toEqual([]);
         expect(extractFailureModes(body)).toEqual([{
             codePath: "create",
@@ -282,25 +268,16 @@ describe("review-owned Plan node bodies", () => {
             files: ["src/storage.ts"],
             verify: "bun test test/storage.test.ts",
         }]);
-        expect(extractDecisionAuditTrail(body)).toEqual([{
-            index: 1,
-            phase: "plan-review",
-            decision: "Keep explicit failure output",
-            classification: "Mechanical",
-            principle: "P5",
-            rationale: "Users need a clear error",
-        }]);
     });
 
     test("allows the optional review-owned nodes to be absent", () => {
         const plan = "# Plan\n\n## Problem Statement\nBuild it.\n";
         expect(extractFailureModes(plan)).toBeNull();
         expect(extractImplementationTasks(plan)).toBeNull();
-        expect(extractDecisionAuditTrail(plan)).toBeNull();
         expect(checkPlanArtifactShape(plan)).toEqual([]);
     });
 
-    test("rejects malformed table headers, task records, and decision indexes", () => {
+    test("rejects malformed table headers and task records", () => {
         const mutations = [
             body.replace("| CODE PATH | WHAT CAN GO WRONG |", "| PATH | FAILURE |"),
             body.replace("| create | Storage fails | yes |", "| create | Storage fails | maybe |"),
@@ -311,11 +288,6 @@ describe("review-owned Plan node bodies", () => {
             body.replace("- [ ] **T1 (P1)**", "- [X] **T1 (P1)**"),
             body.replace("  - Files: src/storage.ts", "  - Files: src/storage.ts,test/storage.test.ts"),
             body.replace("  - Verify: bun test test/storage.test.ts", "  - Check: bun test test/storage.test.ts"),
-            body.replace("| 1 | plan-review |", "| 2 | plan-review |"),
-            body.replace(
-                "| 1 | plan-review | Keep explicit failure output | Mechanical | P5 | Users need a clear error |",
-                "|1|plan-review|Keep explicit failure output|Mechanical|P5|Users need a clear error|",
-            ),
         ];
         for (const mutation of mutations) {
             expect(mutation, "Plan node mutation did not change the fixture").not.toBe(body);
@@ -325,7 +297,7 @@ describe("review-owned Plan node bodies", () => {
 
     test("accepts one explicit no-task placeholder but rejects arbitrary task prose", () => {
         const withoutTasks = body.replace(
-            /## Implementation Tasks[\s\S]*?(?=\n## Decision Audit Trail)/,
+            /## Implementation Tasks[\s\S]*$/,
             "## Implementation Tasks\n_No new tasks from plan-review._\n",
         );
         expect(checkPlanArtifactShape(withoutTasks)).toEqual([]);
@@ -493,14 +465,7 @@ describe("TypeScript-owned Plan node rendering", () => {
     const base = "# Plan\n\n## Problem Statement\nBuild it.\n";
 
     test("renders fixed engineering nodes in canonical order from semantic records", () => {
-        const withAudit = appendDecisionAuditRow(base, {
-            phase: "plan-review",
-            decision: "Keep errors explicit",
-            classification: "Mechanical",
-            principle: "P5",
-            rationale: "Users need clear failures",
-        });
-        const withTasks = replaceImplementationTasks(withAudit, [{
+        const withTasks = replaceImplementationTasks(base, [{
             checked: false,
             priority: "P1",
             component: "storage",
@@ -527,17 +492,12 @@ describe("TypeScript-owned Plan node rendering", () => {
             "  - Files: src/storage.ts, test/storage.test.ts\n" +
             "  - Verify: bun test test/storage.test.ts",
         );
-        expect(rendered).toContain(
-            "| 1 | plan-review | Keep errors explicit | Mechanical | P5 | Users need clear failures |",
-        );
         expect(rendered.indexOf(FAILURE_MODES_HEADING))
             .toBeLessThan(rendered.indexOf(IMPLEMENTATION_TASKS_HEADING));
-        expect(rendered.indexOf(IMPLEMENTATION_TASKS_HEADING))
-            .toBeLessThan(rendered.indexOf(DECISION_AUDIT_TRAIL_HEADING));
         expect(checkPlanArtifactShape(rendered)).toEqual([]);
     });
 
-    test("replaces owned nodes and assigns task and audit indexes", () => {
+    test("replaces the owned task node and assigns task indexes", () => {
         const firstTasks = replaceImplementationTasks(base, [{
             checked: false,
             priority: "P3",
@@ -567,28 +527,11 @@ describe("TypeScript-owned Plan node rendering", () => {
                 verify: "bun test test/ui.test.ts",
             },
         ], null);
-        const firstAudit = appendDecisionAuditRow(replacedTasks, {
-            phase: "plan-review",
-            decision: "First decision",
-            classification: "Mechanical",
-            principle: "P1",
-            rationale: "First reason",
-        });
-        const secondAudit = appendDecisionAuditRow(firstAudit, {
-            phase: "plan-eng-review",
-            decision: "Second decision",
-            classification: "Judgment",
-            principle: "P2",
-            rationale: "Second reason",
-        });
-
-        expect(secondAudit.match(/^## Implementation Tasks$/gm)).toHaveLength(1);
-        expect(secondAudit).not.toContain("Old task");
-        expect(extractImplementationTasks(secondAudit)?.tasks.map((task) => task.id))
+        expect(replacedTasks.match(/^## Implementation Tasks$/gm)).toHaveLength(1);
+        expect(replacedTasks).not.toContain("Old task");
+        expect(extractImplementationTasks(replacedTasks)?.tasks.map((task) => task.id))
             .toEqual(["T1", "T2"]);
-        expect(extractDecisionAuditTrail(secondAudit)?.map((row) => row.index))
-            .toEqual([1, 2]);
-        expect(checkPlanArtifactShape(secondAudit)).toEqual([]);
+        expect(checkPlanArtifactShape(replacedTasks)).toEqual([]);
     });
 
     test("renders one no-task placeholder", () => {
@@ -644,12 +587,5 @@ describe("TypeScript-owned Plan node rendering", () => {
             [{...task, files: ["src/storage,legacy.ts"]}],
             null,
         )).toThrow("file cannot contain a comma");
-        expect(() => appendDecisionAuditRow(base, {
-            phase: "plan-review",
-            decision: "Invalid | decision",
-            classification: "Mechanical",
-            principle: "P5",
-            rationale: "Reason",
-        })).toThrow("must be one non-empty Markdown table cell");
     });
 });

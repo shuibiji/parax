@@ -25,6 +25,8 @@ import {genChecklistSelection, genReviewParallelChecklists} from "./gen-review-p
 import {genTestFailureTriage} from "./gen-test-failure-triage.ts";
 import {genPriorLearnings} from "./gen-prior-learnings.ts";
 import {genCaptureLearnings} from "./gen-capture-learnings.ts";
+import {genPriorDecisions} from "./gen-prior-decisions.ts";
+import {genCaptureDecisions} from "./gen-capture-decisions.ts";
 import {genSection, genSectionIndex} from "./gen-sections.ts";
 import {genCoAuthorTrailer} from "./gen-co-author-trailer.ts";
 import {
@@ -93,6 +95,11 @@ export const RESOLVERS: Record<string, Resolver> = {
      */
     PRIOR_LEARNINGS: () => genPriorLearnings(),
     /**
+     * 在模板渲染阶段生成项目决定读取内容
+     * @returns 供 Plan 消费的历史决定规则
+     */
+    PRIOR_DECISIONS: () => genPriorDecisions(),
+    /**
      * 在模板渲染阶段生成外部复核派发内容
      * @param ctx 构建上下文
      * @returns 供引用 OUTSIDE_VOICE 的 Skill 消费的正文
@@ -155,6 +162,12 @@ export const RESOLVERS: Record<string, Resolver> = {
      * @returns 供引用 CAPTURE_LEARNINGS 的 Skill 消费的正文
      */
     CAPTURE_LEARNINGS: (ctx) => genCaptureLearnings(ctx.skillName),
+    /**
+     * 在模板渲染阶段生成项目决定记录内容
+     * @param ctx 构建上下文
+     * @returns 供 Plan 消费的长期决定规则
+     */
+    CAPTURE_DECISIONS: (ctx) => genCaptureDecisions(ctx.skillName),
 
     /**
      * 在模板渲染阶段生成 Codegraph 可用性和新鲜度探测内容

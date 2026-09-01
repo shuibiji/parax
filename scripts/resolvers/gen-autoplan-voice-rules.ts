@@ -56,7 +56,7 @@ believe this is a security/feasibility risk, not just a preference."`,
 ### Your Choices  (taste decisions)
 <per taste: I recommend X (principle). Y is also viable: [1-line downstream impact]>
 
-### Auto-Decided: M decisions  [see scratch \`## Decision Audit Trail\`]
+### Auto-Decided: M decisions
 
 ### Review Scores
 - plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
@@ -124,7 +124,7 @@ for change, not the other way around.
 ### Your Choices  (taste decisions)
 <per taste: I recommend X (principle). Y is also viable: [1-line downstream impact]>
 
-### Auto-Decided: M decisions  [see scratch \`## Decision Audit Trail\`]
+### Auto-Decided: M decisions
 
 ### Review Scores
 - plan-review: <summary> · Voices: host-only · Cross-model: N/A \`[external-claude-unavailable]\`
@@ -184,8 +184,8 @@ raised by only one voice remains a disagreement to resolve against evidence.`;
 
 ${decisionRule}
 
-**Phase 1 outputs:** premise result · seven-dimension findings written into the plan body · scratch
-Decision Audit Trail rows · NOT-in-scope · What-already-exists · ${isCodex ? "host-only findings table" : "consensus table"}.`;
+**Phase 1 outputs:** premise result · seven-dimension findings written into the plan body · auto-decision
+list retained for Phase 4 · NOT-in-scope · What-already-exists · ${isCodex ? "host-only findings table" : "consensus table"}.`;
     }
 
     if (fragment === "eng-review") {
@@ -201,8 +201,8 @@ A concern raised by only one voice remains a disagreement to resolve against evi
 
 ${decisionRule}
 
-**Phase 3 outputs:** architecture findings written to the plan body · scratch Decision Audit Trail
-rows · failure modes and data flow · test-gap decisions · NOT-in-scope · What-already-exists ·
+**Phase 3 outputs:** architecture findings written to the plan body · auto-decision list retained for
+Phase 4 · failure modes and data flow · test-gap decisions · NOT-in-scope · What-already-exists ·
 ${isCodex ? "host-only findings table" : "engineering consensus table"}.`;
     }
 
