@@ -88,14 +88,18 @@ describe("standalone Plan review staging", () => {
 
 describe("Autoplan Plan revision staging", () => {
     test("uses one Phase 0 baseline and one terminal Phase 4 publication", () => {
-        const skill = text("skills/autoplan/SKILL.md.tmpl");
+        const template = text("skills/autoplan/SKILL.md.tmpl");
+        const skill = text("skills/autoplan/SKILL.md");
         const prepare = 'parax-plan.ts prepare-revision "$PLAN_FILE"';
         const publish = 'parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP"';
 
-        expect(occurrences(skill, prepare)).toBe(1);
-        expect(occurrences(skill, publish)).toBe(1);
-        expect(skill).toContain("Every Plan Read, Edit, and\n   section writer in every inline review must target `PLAN_TEMP`");
-        expect(skill).toContain("Skip every loaded review's standalone `prepare-revision` and `publish-revision`");
+        expect(occurrences(template, prepare)).toBe(1);
+        expect(occurrences(template, publish)).toBe(1);
+        expect(template).toContain("Every Plan Read, Edit, and\n   section writer in every inline review must target `PLAN_TEMP`");
+        expect(template).toContain("Skip every loaded review's standalone `prepare-revision` and `publish-revision`");
+        expect(template).toContain("{{TASKS_SECTION_AGGREGATE}}");
+        expect(skill).toContain("parax-phase-tasks.ts aggregate-staged");
+        expect(skill).not.toContain("AUTOPLAN_TASKS_INPUT");
         expectOrder(
             skill,
             "# PARAX_AUTOPLAN_PLAN_PREPARE_BEGIN",
@@ -103,7 +107,9 @@ describe("Autoplan Plan revision staging", () => {
             "## Phase 2 — plan-design-review",
             "## Phase 3 — plan-eng-review",
             "## Phase 4 — Final Approval Gate",
-            "### 4.1 Aggregate Implementation Tasks",
+            "### 4.1 Publish and aggregate Implementation Tasks",
+            "parax-phase-tasks.ts publish",
+            "parax-phase-tasks.ts aggregate-staged",
             "# PARAX_AUTOPLAN_PLAN_PUBLISH_BEGIN",
             "### 4.4 Persist accepted backlog deferrals",
             "### 4.5 Persist the review records",

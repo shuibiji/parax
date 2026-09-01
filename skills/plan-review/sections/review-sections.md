@@ -502,20 +502,19 @@ STOPS completion; never report the phase artifact as written when the command fa
 Run the production publisher only after the complete Plan command has reported success:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish 'plan-review' "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish 'plan-review' "$PLAN_FILE" "$PLAN_FILE" || exit $?
 rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 ```
 
-The TypeScript publisher strictly re-reads the exact durable Plan under its Plan lock and derives only
-the requested phase records from its validated `## Implementation Tasks` node. It rejects a missing
-node or any task whose `Surfaced by` value does not name one of the three planning phases. A combined
-Plan may contain tasks from other phases; those valid rows are ignored for this phase rather than
-misclassified. It owns
-the SLUG directory, `tasks-plan-review-{YYYYMMDD}-{HHMMSS}.jsonl` filename, collision allocation,
-`phase-complete` and `task` field sets and field order, common run identity, contiguous phase-local
-source IDs, LF bytes, one final newline, private mode, the cross-process family lock, same-directory
-atomic publication, strict readback, and exact-retry deduplication.
-A successful zero-task run contains only the `phase-complete` record with `task_count:0`.
+The TypeScript publisher strictly reads the supplied complete Plan task source and binds the result to
+that exact durable Plan identity. Standalone reviews pass the published Plan as both paths; Autoplan
+passes its one staged Plan while phase outputs are still separate. The publisher rejects a missing node
+or a task whose `Surfaced by` value names a different planning phase. It owns the SLUG directory,
+`tasks-plan-review-{YYYYMMDD}-{HHMMSS}.jsonl` filename, collision allocation, the compact file-level
+`phase-complete` record, the task field set and order, LF bytes, one final newline, private mode, the
+cross-process family lock, same-directory atomic publication, strict readback, and exact-retry
+deduplication. A task row contains only its task values; phase, Plan, commit, and task count appear once
+in the file-level record. A successful zero-task run contains only that record with `task_count:0`.
 A failed or interrupted publication never exposes a partial consumable JSONL file. Keep
 `IMPLEMENTATION_TASKS_INPUT` on failure for diagnosis and remove it only after success.
 

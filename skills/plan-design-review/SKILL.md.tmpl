@@ -216,7 +216,7 @@ After all accepted body and mockup updates, prepare the typed task input and run
 `replace-tasks` portion below against the same `PLAN_TEMP`. Retain the semantic
 input until the complete Plan publication and separate phase publication both succeed:
 
-{{TASKS_SECTION_EMIT:design-review}}
+{{TASKS_SECTION_EMIT:plan-design-review}}
 
 Read the complete staged plan and validate its section order. Then publish it through the existing
 single-file writer:
@@ -238,7 +238,7 @@ write a clean review record.
 Only after Step 6 prints `PLAN_DESIGN_REVIEW_PUBLISHED`, run the phase publisher below. A publication
 failure stops completion; never report the phase artifact as written when the command failed.
 
-{{PHASE_TASKS_PUBLISH:design-review}}
+{{PHASE_TASKS_PUBLISH:plan-design-review}}
 
 ## Step 8 — Standalone completion
 

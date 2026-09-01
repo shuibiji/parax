@@ -17,7 +17,7 @@ const PRODUCERS = [
         planPublished: "PLAN_REVISION_PUBLISHED",
     },
     {
-        phase: "design-review",
+        phase: "plan-design-review",
         path: "skills/plan-design-review/SKILL.md",
         planPublished: "PLAN_DESIGN_REVIEW_PUBLISHED",
     },
@@ -43,7 +43,7 @@ describe("phase task producer wiring", () => {
             const text = product(producer.path);
             const planPublication = text.indexOf(producer.planPublished);
             const phasePublication = text.indexOf(
-                `parax-phase-tasks.ts publish '${producer.phase}' "$PLAN_FILE"`,
+                `parax-phase-tasks.ts publish '${producer.phase}' "$PLAN_FILE" "$PLAN_FILE"`,
             );
             expect(planPublication, `${producer.path} omits Plan publication`).toBeGreaterThanOrEqual(0);
             expect(phasePublication, `${producer.path} omits phase publication`)

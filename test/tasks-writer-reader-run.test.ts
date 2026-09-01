@@ -32,7 +32,7 @@ function expectOrder(source: string, ...markers: string[]): void {
 }
 
 describe("phase task producer to consumer lineage", () => {
-    test("publisher derives records from one strictly parsed durable Plan", () => {
+    test("publisher derives records from one strictly parsed task-source Plan", () => {
         const source = text("bin/parax-phase-tasks.ts");
         expectOrder(
             source,
@@ -40,9 +40,9 @@ describe("phase task producer to consumer lineage", () => {
             "checkPlanArtifactShape(body)",
             "extractImplementationTasks(body)",
             "function publishArtifact",
-            "const tasks = tasksFromPlan(planPath, phase)",
-            "writeFileAtomic(allocated.path, content, 0o600)",
-            "readArtifact(allocated.path, directory)",
+            "const tasks = tasksFromPlan(sourcePath, phase)",
+            "writeFileAtomic(path, content, 0o600)",
+            "readArtifact(path, directory)",
         );
         expect(source).toContain("Plan task has an invalid planning review source");
     });
@@ -64,18 +64,21 @@ describe("phase task producer to consumer lineage", () => {
         expectOrder(
             source.slice(source.indexOf("function selectTasks"), source.indexOf("function aggregateArtifacts")),
             "artifact.metadata.plan === plan",
-            "artifact.metadata.branch === branch",
             "commits.has(artifact.metadata.commit)",
         );
+        expect(source).not.toContain("artifact.metadata.branch === branch");
+        expect(source).not.toContain("metadata.run_id");
+        expect(source).not.toContain("source_id");
     });
 
-    test("typed task flows use supported Plan writers without shell parsing", () => {
+    test("Autoplan consumes the strict phase family through the supported Plan writer", () => {
         const source = text("bin/parax-phase-tasks.ts");
-        expect(source).toContain('"merge-tasks"');
+        expect(source).toContain('"replace-tasks"');
+        expect(source).not.toContain('"merge-tasks"');
         expect(source).toContain("phase task aggregate could not update staged Plan");
         const autoplan = text("skills/autoplan/SKILL.md");
-        expect(autoplan).toContain("parax-plan.ts replace-tasks");
-        expect(autoplan).not.toContain("parax-phase-tasks.ts aggregate-staged");
+        expect(autoplan).toContain("parax-phase-tasks.ts aggregate-staged");
+        expect(autoplan).toContain("reads the published phase JSONL family");
         expect(autoplan).not.toContain('find "$TASKS_DIR"');
         expect(autoplan).not.toContain("jq -Rc 'fromjson?");
     });

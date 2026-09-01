@@ -80,7 +80,8 @@ describe("TypeScript-owned Plan nodes", () => {
         const generated = text("skills/autoplan/SKILL.md");
         expect(generated).toContain("DECISION_AUDIT_INPUT");
         expect(generated).toContain("append-decision");
-        expect(generated).toContain("AUTOPLAN_TASKS_INPUT");
+        expect(generated).not.toContain("AUTOPLAN_TASKS_INPUT");
+        expect(generated).toContain("parax-phase-tasks.ts aggregate-staged");
         expect(generated).toContain("parax-plan.ts replace-tasks");
         expect(generated).not.toContain('decision-audit-read "$PLAN_TEMP"');
         expect(generated).not.toContain("append a row to the `## Decision Audit Trail` section in `PLAN_TEMP`\nvia Edit");
@@ -92,11 +93,12 @@ describe("TypeScript-owned Plan nodes", () => {
         expectOrder(
             template,
             "replace-mockups",
-            "{{TASKS_SECTION_EMIT:design-review}}",
+            "{{TASKS_SECTION_EMIT:plan-design-review}}",
             'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
             "## Step 7 — Publish implementation tasks",
         );
-        expect(template.split("{{TASKS_SECTION_EMIT:design-review}}")).toHaveLength(2);
+        expect(template.split("{{TASKS_SECTION_EMIT:plan-design-review}}")).toHaveLength(2);
+        expect(template).not.toContain("{{TASKS_SECTION_EMIT:design-review}}");
 
         const generated = text("skills/plan-design-review/SKILL.md");
         expectOrder(
@@ -105,7 +107,7 @@ describe("TypeScript-owned Plan nodes", () => {
             "replace-tasks",
             'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
             "## Step 7 — Publish implementation tasks",
-            "parax-phase-tasks.ts publish 'design-review'",
+            "parax-phase-tasks.ts publish 'plan-design-review'",
         );
         expect(generated).not.toContain("{{TASKS_SECTION_EMIT:design-review}}");
     });

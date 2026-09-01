@@ -23,12 +23,14 @@ describe("TASKS_SECTION_EMIT generator", () => {
         expect(output).toContain('"surfacedBy": "plan-eng-review — specific finding text"');
         expect(output).toContain("parax-plan.ts replace-tasks");
         expect(output).not.toContain("parax-phase-tasks.ts publish");
-        expect(publication).toContain("parax-phase-tasks.ts publish 'plan-eng-review' \"$PLAN_FILE\"");
+        expect(publication).toContain(
+            "parax-phase-tasks.ts publish 'plan-eng-review' \"$PLAN_FILE\" \"$PLAN_FILE\"",
+        );
     });
 
     test("leaves the JSONL path fields locking and publication to TypeScript", () => {
         expect(publication).toContain("tasks-plan-eng-review-{YYYYMMDD}-{HHMMSS}.jsonl");
-        expect(publication).toContain("strictly re-reads the exact durable Plan");
+        expect(publication).toContain("strictly reads the supplied complete Plan task source");
         for (const forbidden of ["jq -nc", "TASKS_FILE=", "TASK_COUNT=", 'mv -- "$TASKS_TMP"', '>> "$TASKS_TMP"']) {
             expect(`${output}\n${publication}`, forbidden).not.toContain(forbidden);
         }
@@ -36,7 +38,7 @@ describe("TASKS_SECTION_EMIT generator", () => {
 
     test("supports only the three existing review phases", () => {
         expect(genPhaseTasksPublish("plan-review")).toContain("publish 'plan-review'");
-        expect(genPhaseTasksPublish("design-review")).toContain("publish 'design-review'");
+        expect(genPhaseTasksPublish("plan-design-review")).toContain("publish 'plan-design-review'");
         expect(() => genTasksSectionEmit()).toThrow();
         expect(() => genTasksSectionEmit("plan-ceo-review")).toThrow();
         expect(() => genPhaseTasksPublish("plan-ceo-review")).toThrow();
@@ -61,14 +63,23 @@ describe("TASKS_SECTION_EMIT generator", () => {
 describe("TASKS_SECTION_AGGREGATE generator", () => {
     const output = genTasksSectionAggregate();
 
-    test("combines retained task records through one supported Plan command", () => {
-        expect(output).toContain("AUTOPLAN_TASKS_INPUT");
-        expect(output).toContain('parax-plan.ts replace-tasks \\\n  "$PLAN_TEMP" "$AUTOPLAN_TASKS_INPUT"');
-        expect(output).toContain("same task shape as the three phase inputs");
-        expect(output).toContain("Include each actionable task once");
+    test("publishes each retained phase input before consuming the JSONL family", () => {
+        expect(output).toContain(
+            'parax-plan.ts replace-tasks \\\n  "$PLAN_TEMP" "$PLAN_REVIEW_TASKS_INPUT"',
+        );
+        expect(output).toContain(
+            'parax-phase-tasks.ts publish \\\n  plan-review "$PLAN_FILE" "$PLAN_TEMP"',
+        );
+        expect(output).toContain('if [ "$UI_SCOPE" = "yes" ]; then');
+        expect(output).toContain(
+            'parax-phase-tasks.ts publish \\\n  plan-eng-review "$PLAN_FILE" "$PLAN_TEMP"',
+        );
+        expect(output).toContain(
+            'parax-phase-tasks.ts aggregate-staged "$PLAN_FILE" "$PLAN_TEMP"',
+        );
     });
 
-    test("does not parse or construct the durable family in shell", () => {
+    test("leaves JSONL discovery parsing and Plan rendering to TypeScript", () => {
         for (const forbidden of [
             "find \"$TASKS_DIR\"",
             "jq -R",
@@ -78,15 +89,16 @@ describe("TASKS_SECTION_AGGREGATE generator", () => {
             "TASK_FILES=",
             "COMMITS_RECENT=",
             "AGG=$(",
+            "AUTOPLAN_TASKS_INPUT",
         ]) {
             expect(output, forbidden).not.toContain(forbidden);
         }
     });
 
-    test("states empty-task and strict-write behavior", () => {
+    test("keeps failed publication and aggregation diagnostic inputs", () => {
         const normalized = output.replace(/\s+/g, " ");
-        expect(normalized).toContain('{"tasks":[],"placeholder":"No new tasks from planning reviews."}');
-        expect(normalized).toContain("strictly parses the closed input");
-        expect(normalized).toContain("Any strict-read or staged-write failure stops Autoplan");
+        expect(normalized).toContain("reads the published phase JSONL family");
+        expect(normalized).toContain("leaves every retained semantic input and `PLAN_TEMP` available");
+        expect(normalized).toContain("does not construct JSONL or Markdown in shell");
     });
 });

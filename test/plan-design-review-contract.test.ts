@@ -129,7 +129,7 @@ describe("plan-design-review workflow contract", () => {
 
     test("standalone completion writes the plan, task artifact, ledger, report, and exit gate", () => {
         const text = flat(`${readIfPresent(TEMPLATE)}\n${readIfPresent(SECTION_TEMPLATE)}`);
-        expect(text).toContain("TASKS_SECTION_EMIT:design-review");
+        expect(text).toContain("TASKS_SECTION_EMIT:plan-design-review");
         expect(text).toContain("PARAX_REVIEW_LOG");
         expect(text).toContain("PLAN_FILE_REVIEW_REPORT");
         expect(text).toContain("EXIT_PLAN_MODE_GATE");
@@ -139,11 +139,11 @@ describe("plan-design-review workflow contract", () => {
 
 describe("initial design review artifact wiring", () => {
     test("design-review is an allowed task phase with a TypeScript publisher", () => {
-        const staging = genTasksSectionEmit("design-review");
-        const publication = genPhaseTasksPublish("design-review");
-        expect(staging).toContain('"surfacedBy": "design-review — specific finding text"');
+        const staging = genTasksSectionEmit("plan-design-review");
+        const publication = genPhaseTasksPublish("plan-design-review");
+        expect(staging).toContain('"surfacedBy": "plan-design-review — specific finding text"');
         expect(staging).not.toContain("phase-complete");
-        expect(publication).toContain("parax-phase-tasks.ts publish 'design-review'");
+        expect(publication).toContain("parax-phase-tasks.ts publish 'plan-design-review'");
         expect(publication).toContain("phase-complete");
         expect(publication).toContain("task_count:0");
     });

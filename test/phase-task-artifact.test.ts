@@ -98,7 +98,7 @@ function fixture(): Fixture {
  */
 function writePlan(
     fx: Pick<Fixture, "plan">,
-    phase: "plan-review" | "design-review" | "plan-eng-review",
+    phase: "plan-review" | "plan-design-review" | "plan-eng-review",
     tasks: Array<{
         priority: "P1" | "P2" | "P3";
         component: string;
@@ -199,7 +199,7 @@ afterEach(() => {
 describe("phase task artifact publication", () => {
     test("publishes canonical records derived from the strict durable Plan", () => {
         const fx = fixture();
-        const result = run(fx, "publish", "plan-eng-review", fx.plan);
+        const result = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
 
         expect(result.status, result.stderr).toBe(0);
         const files = taskFiles(fx);
@@ -213,11 +213,10 @@ describe("phase task artifact publication", () => {
         expect(bytes.endsWith("\n\n")).toBe(false);
         const lines = bytes.trimEnd().split("\n");
         expect(Object.keys(JSON.parse(lines[0]!))).toEqual([
-            "kind", "phase", "plan", "run_id", "branch", "commit", "task_count",
+            "kind", "phase", "plan", "commit", "task_count",
         ]);
         expect(Object.keys(JSON.parse(lines[1]!))).toEqual([
-            "kind", "phase", "plan", "run_id", "branch", "commit", "source_id",
-            "priority", "component", "files", "title", "source_finding", "verify",
+            "kind", "priority", "component", "files", "title", "source_finding", "verify",
         ]);
         const parsed = JSON.parse(run(fx, "read", path).stdout);
         expect(parsed.metadata).toMatchObject({
@@ -226,10 +225,42 @@ describe("phase task artifact publication", () => {
             plan: "tester-main-plan-20260829-010203.md",
             task_count: 1,
         });
+        expect(parsed.metadata).not.toHaveProperty("run_id");
+        expect(parsed.metadata).not.toHaveProperty("branch");
         expect(parsed.tasks[0]).toMatchObject({
-            source_id: "T1",
             source_finding: "Storage can fail",
             files: ["src/storage.ts"],
+        });
+        expect(parsed.tasks[0]).not.toHaveProperty("phase");
+        expect(parsed.tasks[0]).not.toHaveProperty("plan");
+        expect(parsed.tasks[0]).not.toHaveProperty("commit");
+    });
+
+    test("publishes a staged phase view under the selected durable Plan identity", () => {
+        const fx = fixture();
+        const staged = stagePlan(fx);
+        writePlan({plan: staged}, "plan-review", [{
+            priority: "P2",
+            component: "product",
+            title: "Clarify the requirement",
+            finding: "Requirement needs evidence",
+            files: ["src/product.ts"],
+            verify: "bun test test/product.test.ts",
+        }]);
+
+        const result = run(fx, "publish", "plan-review", fx.plan, staged);
+
+        expect(result.status, result.stderr).toBe(0);
+        const path = join(fx.directory, taskFiles(fx)[0]!);
+        const artifact = JSON.parse(run(fx, "read", path).stdout);
+        expect(artifact.metadata).toMatchObject({
+            phase: "plan-review",
+            plan: "tester-main-plan-20260829-010203.md",
+            task_count: 1,
+        });
+        expect(artifact.tasks[0]).toMatchObject({
+            title: "Clarify the requirement",
+            source_finding: "Requirement needs evidence",
         });
     });
 
@@ -237,7 +268,7 @@ describe("phase task artifact publication", () => {
         const fx = fixture();
         writePlan(fx, "plan-eng-review", []);
 
-        const result = run(fx, "publish", "plan-eng-review", fx.plan);
+        const result = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
 
         expect(result.status, result.stderr).toBe(0);
         const lines = readFileSync(join(fx.directory, taskFiles(fx)[0]!), "utf8")
@@ -262,7 +293,7 @@ describe("phase task artifact publication", () => {
             "  - Files: src/product.ts",
             "  - Verify: bun test",
             "- [ ] **T2 (P2)** — ui — Preserve the state",
-            "  - Surfaced by: design-review — Design finding",
+            "  - Surfaced by: plan-design-review — Design finding",
             "  - Files: src/ui.ts",
             "  - Verify: bun test",
             "- [ ] **T3 (P1)** — storage — Handle failed writes",
@@ -272,10 +303,10 @@ describe("phase task artifact publication", () => {
             "",
         ].join("\n"));
 
-        for (const phase of ["plan-review", "design-review", "plan-eng-review"] as const) {
-            const first = run(fx, "publish", phase, fx.plan);
+        for (const phase of ["plan-review", "plan-design-review", "plan-eng-review"] as const) {
+            const first = run(fx, "publish", phase, fx.plan, fx.plan);
             expect(first.status, first.stderr).toBe(0);
-            const repeated = run(fx, "publish", phase, fx.plan);
+            const repeated = run(fx, "publish", phase, fx.plan, fx.plan);
             expect(repeated.status, repeated.stderr).toBe(0);
             expect(repeated.stdout).toBe(first.stdout);
         }
@@ -284,7 +315,7 @@ describe("phase task artifact publication", () => {
         for (const file of files) {
             const artifact = JSON.parse(run(fx, "read", join(fx.directory, file)).stdout);
             expect(artifact.metadata.task_count).toBe(1);
-            expect(artifact.tasks[0].source_id).toBe("T1");
+            expect(artifact.tasks[0]).not.toHaveProperty("source_id");
         }
     });
 
@@ -292,7 +323,7 @@ describe("phase task artifact publication", () => {
         const fx = fixture();
         const outside = join(fx.root, "tester-main-plan-20260829-010203.md");
         writeFileSync(outside, readFileSync(fx.plan, "utf8"));
-        expect(run(fx, "publish", "plan-eng-review", outside).status).toBe(1);
+        expect(run(fx, "publish", "plan-eng-review", outside, outside).status).toBe(1);
 
         writePlan(fx, "plan-review", [{
             priority: "P1",
@@ -309,12 +340,12 @@ describe("phase task artifact publication", () => {
                 "unknown-review — Storage can fail",
             ),
         );
-        const wrongPhase = run(fx, "publish", "plan-eng-review", fx.plan);
+        const wrongPhase = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
         expect(wrongPhase.status).toBe(1);
         expect(wrongPhase.stderr).toContain("invalid planning review source");
 
         writeFileSync(fx.plan, "# Plan\n\n## Unknown\nBroken.\n");
-        const malformed = run(fx, "publish", "plan-eng-review", fx.plan);
+        const malformed = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
         expect(malformed.status).toBe(1);
         expect(malformed.stderr).toContain("unknown Plan section");
         expect(taskFiles(fx)).toEqual([]);
@@ -327,6 +358,7 @@ describe("phase task artifact publication", () => {
             CLI,
             "publish",
             "plan-eng-review",
+            fx.plan,
             fx.plan,
         ], {
             cwd: fx.repo,
@@ -357,8 +389,8 @@ describe("phase task aggregation", () => {
             files: ["src/shared.ts"],
             verify: "bun test",
         }]);
-        expect(run(fx, "publish", "plan-review", fx.plan).status).toBe(0);
-        writePlan(fx, "design-review", [{
+        expect(run(fx, "publish", "plan-review", fx.plan, fx.plan).status).toBe(0);
+        writePlan(fx, "plan-design-review", [{
             priority: "P1",
             component: "shared",
             title: "Implement shared behavior",
@@ -366,7 +398,7 @@ describe("phase task aggregation", () => {
             files: ["src/shared.ts"],
             verify: "bun test",
         }]);
-        expect(run(fx, "publish", "design-review", fx.plan).status).toBe(0);
+        expect(run(fx, "publish", "plan-design-review", fx.plan, fx.plan).status).toBe(0);
         writePlan(fx, "plan-eng-review", [{
             priority: "P2",
             component: "storage",
@@ -375,7 +407,7 @@ describe("phase task aggregation", () => {
             files: ["src/storage.ts"],
             verify: "bun test",
         }]);
-        expect(run(fx, "publish", "plan-eng-review", fx.plan).status).toBe(0);
+        expect(run(fx, "publish", "plan-eng-review", fx.plan, fx.plan).status).toBe(0);
         const staged = stagePlan(fx);
 
         const aggregate = run(fx, "aggregate-staged", fx.plan, staged);
@@ -389,7 +421,7 @@ describe("phase task aggregation", () => {
             id: "T1",
             priority: "P1",
             component: "shared",
-            surfacedBy: "design-review — Design finding",
+            surfacedBy: "plan-design-review — Design finding",
         });
         expect(parsed.tasks[1]).toMatchObject({
             id: "T2",
@@ -398,33 +430,29 @@ describe("phase task aggregation", () => {
         });
     });
 
-    test("a latest zero-task run supersedes older phase records without erasing a valid node", () => {
+    test("a latest zero-task run supersedes older phase records and clears the stale node", () => {
         const fx = fixture();
-        const existing = readFileSync(fx.plan, "utf8");
-        expect(run(fx, "publish", "plan-eng-review", fx.plan).status).toBe(0);
+        expect(run(fx, "publish", "plan-eng-review", fx.plan, fx.plan).status).toBe(0);
         writePlan(fx, "plan-eng-review", []);
-        expect(run(fx, "publish", "plan-eng-review", fx.plan).status).toBe(0);
+        expect(run(fx, "publish", "plan-eng-review", fx.plan, fx.plan).status).toBe(0);
         const staged = stagePlan(fx);
-        writeFileSync(staged, existing);
 
         const aggregate = run(fx, "aggregate-staged", fx.plan, staged);
 
         expect(aggregate.status, aggregate.stderr).toBe(0);
         expect(aggregate.stdout).toBe("PHASE_TASKS_AGGREGATED=empty\n");
         const revision = JSON.parse(runPlan(fx, "read-revision", staged).stdout);
-        const parsed = revision.implementationTasks;
-        expect(parsed.tasks).toHaveLength(1);
-        expect(parsed.tasks[0]).toMatchObject({
-            component: "storage",
-            title: "Handle failed writes",
-        });
+        expect(revision.implementationTasks.tasks).toEqual([]);
+        expect(revision.implementationTasks.placeholder).toBe(
+            "No tasks emitted from any review phase for this Plan.",
+        );
     });
 });
 
 describe("phase task artifact strict reads", () => {
     test("rejects reordered fields and blocks aggregation", () => {
         const fx = fixture();
-        expect(run(fx, "publish", "plan-eng-review", fx.plan).status).toBe(0);
+        expect(run(fx, "publish", "plan-eng-review", fx.plan, fx.plan).status).toBe(0);
         const path = join(fx.directory, taskFiles(fx)[0]!);
         const rows = readFileSync(path, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
         const metadata = rows[0];
@@ -432,8 +460,6 @@ describe("phase task artifact strict reads", () => {
             phase: metadata.phase,
             kind: metadata.kind,
             plan: metadata.plan,
-            run_id: metadata.run_id,
-            branch: metadata.branch,
             commit: metadata.commit,
             task_count: metadata.task_count,
         };
@@ -451,7 +477,7 @@ describe("phase task artifact strict reads", () => {
 
     test("rejects invalid UTF-8, oversized files, and linked formal inputs", () => {
         const invalid = fixture();
-        expect(run(invalid, "publish", "plan-eng-review", invalid.plan).status).toBe(0);
+        expect(run(invalid, "publish", "plan-eng-review", invalid.plan, invalid.plan).status).toBe(0);
         const invalidArtifact = join(invalid.directory, taskFiles(invalid)[0]!);
         writeFileSync(invalidArtifact, Buffer.from([0xc3, 0x28]));
         const invalidRead = run(invalid, "read", invalidArtifact);
@@ -468,7 +494,7 @@ describe("phase task artifact strict reads", () => {
         writeFileSync(source, readFileSync(linked.plan, "utf8"));
         rmSync(linked.plan);
         symlinkSync(source, linked.plan);
-        const linkedPublish = run(linked, "publish", "plan-eng-review", linked.plan);
+        const linkedPublish = run(linked, "publish", "plan-eng-review", linked.plan, linked.plan);
         expect(linkedPublish.status).toBe(1);
         expect(linkedPublish.stderr).toContain("Plan must be a regular file");
     });

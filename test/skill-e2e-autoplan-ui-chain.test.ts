@@ -468,7 +468,7 @@ periodicTest("UI Autoplan generates, inspects, approves, and propagates design i
         expect(ledgerWriteInvocations(result.toolCalls)).toBeGreaterThanOrEqual(3);
 
         const stateFiles = filesUnder(join(projectRoot, ".parax"));
-        expect(stateFiles.some((file) => /tasks-design-review-.*\.jsonl$/.test(file))).toBe(true);
+        expect(stateFiles.some((file) => /tasks-plan-design-review-.*\.jsonl$/.test(file))).toBe(true);
         expect(stateFiles.some((file) => /feedback\.json$/.test(file))).toBe(true);
         expect(stateFiles.some((file) => /approved\.json$/.test(file))).toBe(true);
         expect(stateFiles.some((file) => /variant-A\.(png|jpe?g|webp)$/.test(file))).toBe(true);

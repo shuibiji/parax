@@ -142,24 +142,34 @@ describe("Autoplan conditional design phase", () => {
             expect(/Phase 2 ran|UI scope/i.test(text), "design row is not conditional on UI Phase 2").toBe(true);
         });
 
-        test(`${rel} aggregates retained phase inputs but never writes the review report`, () => {
+        test(`${rel} publishes and consumes retained phase tasks but never writes the review report`, () => {
             const text = read(rel);
             const hasTaskAggregator = rel.endsWith(".tmpl")
                 ? text.includes("{{TASKS_SECTION_AGGREGATE}}")
-                : text.includes("AUTOPLAN_TASKS_INPUT") && text.includes("parax-plan.ts replace-tasks");
+                : text.includes("parax-phase-tasks.ts aggregate-staged")
+                    && text.includes("parax-plan.ts replace-tasks")
+                    && !text.includes("AUTOPLAN_TASKS_INPUT");
             expect(
                 hasTaskAggregator,
-                "Autoplan does not aggregate retained phase task inputs",
+                "Autoplan does not consume retained phase task inputs through JSONL",
             ).toBe(true);
             const phase1Start = text.indexOf("## Phase 1 — plan-review");
             const phase2Start = text.indexOf("## Phase 2 — plan-design-review");
             const phase1 = text.slice(phase1Start, phase2Start);
             expect(phase1).toContain("PLAN_REVIEW_TASKS_INPUT");
             expect(phase1).toContain("does not publish JSONL");
-            const durableSnapshot = text.indexOf('read-published "$PLAN_FILE"');
-            const phasePublication = text.indexOf("parax-phase-tasks.ts publish");
+            const aggregation = rel.endsWith(".tmpl")
+                ? text.indexOf("{{TASKS_SECTION_AGGREGATE}}")
+                : text.indexOf("parax-phase-tasks.ts aggregate-staged");
+            const durableSnapshot = text.indexOf('read-published "$PLAN_FILE"', aggregation);
             expect(durableSnapshot).toBeGreaterThan(-1);
-            expect(phasePublication).toBeGreaterThan(durableSnapshot);
+            expect(aggregation).toBeGreaterThan(-1);
+            expect(aggregation).toBeLessThan(durableSnapshot);
+            if (!rel.endsWith(".tmpl")) {
+                const phasePublication = text.indexOf("parax-phase-tasks.ts publish");
+                expect(phasePublication).toBeGreaterThan(-1);
+                expect(phasePublication).toBeLessThan(aggregation);
+            }
             expect(
                 text.includes("Autoplan writes no `## PARAX REVIEW REPORT`"),
                 "Autoplan does not preserve the no-report contract",

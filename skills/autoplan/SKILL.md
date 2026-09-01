@@ -1103,9 +1103,9 @@ dependencies until the claim has enough evidence for the task.
      - RUN 4.1 and 4.2 against `PLAN_TEMP`;
      - SKIP standalone 4.3 `publish-revision` and its phase JSONL publisher;
      - retain the exact successful `IMPLEMENTATION_TASKS_INPUT` path as
-       `PLAN_REVIEW_TASKS_INPUT`. Do not publish a durable phase artifact before the final Plan exists.
+       `PLAN_REVIEW_TASKS_INPUT`. Phase 4 publishes this phase from `PLAN_TEMP` before aggregation.
    - plan-design-review reuses `PLAN_TEMP`; skip its standalone Plan preparation and publication. Its Step 7 semantic task input and staged Plan-node write still RUN after the staged
-     design sections pass the Plan checker, but its phase JSONL publisher does not. Retain that exact
+     design sections pass the Plan checker, but its standalone phase JSONL publisher does not. Retain that exact
      input path as `DESIGN_REVIEW_TASKS_INPUT`. For `UI_SCOPE=no`, retain the fixed no-input state
      `DESIGN_REVIEW_TASKS_INPUT=none`. Skip the standalone ledger/dashboard/report/ExitPlanMode footer
      and Next Steps handoff.
@@ -1113,8 +1113,8 @@ dependencies until the claim has enough evidence for the task.
      - RUN 5.1 through 5.4 against `PLAN_TEMP`;
      - SKIP standalone 5.5 `publish-revision` and its phase JSONL publisher;
      - retain the exact successful `IMPLEMENTATION_TASKS_INPUT` path as
-       `PLAN_ENG_REVIEW_TASKS_INPUT`. Phase 4 combines the three retained semantic inputs before the
-       only durable Plan publication.
+       `PLAN_ENG_REVIEW_TASKS_INPUT`. Phase 4 publishes each applicable retained phase, consumes those
+       JSONL artifacts, and writes the aggregate into `PLAN_TEMP` before the only durable Plan publication.
    - each review's counter-evidence privacy gate — on the first applicable WebSearch in this
      Autoplan run, ask the generalized-terms permission and retain the answer in context. Every
      later inline planning review must reuse it; do not ask the privacy question again. A decline
@@ -1315,7 +1315,7 @@ Decision Audit Trail rows · NOT-in-scope · What-already-exists · consensus ta
 
 After the accepted direction, premise, and scope edits are in `PLAN_TEMP`, retain the exact
 `PLAN_REVIEW_TASKS_INPUT` described in Phase 0. A zero-task input still records the completed Phase 1
-analysis for the later typed aggregate; it does not publish JSONL or claim final Autoplan approval.
+analysis for the Phase 4 task artifact; it does not publish JSONL or claim final Autoplan approval.
 
 Premise confirmation records the actual confirmed, revised, and rejected counts. Final approval depends
 on resolving rejected or uncertain premises before the final gate.
@@ -1591,43 +1591,58 @@ Options:
 
 ---
 
-### 4.1 Aggregate Implementation Tasks (A or B only)
+### 4.1 Publish and aggregate Implementation Tasks (A or B only)
 
 On **A** or **B (after applying overrides)**:
 
-1. **Use only the staged Plan transaction.** Do not touch existing
-   `## PARAX REVIEW REPORT` or `## PARAX CASE REPORT` sections. The TypeScript Plan writer owns
-   the Decision Audit Trail and Implementation Tasks headings, order, cardinality, and Markdown grammar.
-
-2. **Combine the retained task records into one typed input.** Use the exact task records retained in
-   context from plan-review, optional design-review, and plan-eng-review, in that order. Do not parse or
-   merge the temporary JSON files with shell tools. Create one aggregate semantic input:
+1. **Publish each applicable phase from its retained typed input.** Rebuild only the staged
+   `## Implementation Tasks` node before each publication. The retained inputs remain the semantic
+   source for their own phases; the durable Plan path supplies the shared Plan identity.
 
 ```bash
+: "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
 : "${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
-PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
-mkdir -p "$PLAN_TMP_DIR"
-AUTOPLAN_TASKS_INPUT=$(mktemp "$PLAN_TMP_DIR/autoplan-tasks.XXXXXXXX.json")
-printf 'AUTOPLAN_TASKS_INPUT=%s\n' "$AUTOPLAN_TASKS_INPUT"
+: "${PLAN_REVIEW_TASKS_INPUT:?retain the plan-review task input}"
+: "${PLAN_ENG_REVIEW_TASKS_INPUT:?retain the plan-eng-review task input}"
+
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \
+  "$PLAN_TEMP" "$PLAN_REVIEW_TASKS_INPUT" || exit $?
+bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish \
+  plan-review "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+
+if [ "$UI_SCOPE" = "yes" ]; then
+  : "${DESIGN_REVIEW_TASKS_INPUT:?retain the plan-design-review task input}"
+  bun ${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \
+    "$PLAN_TEMP" "$DESIGN_REVIEW_TASKS_INPUT" || exit $?
+  bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish \
+    plan-design-review "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+elif [ "$DESIGN_REVIEW_TASKS_INPUT" != "none" ]; then
+  printf '%s\n' 'ERROR: no-UI Autoplan requires DESIGN_REVIEW_TASKS_INPUT=none' >&2
+  exit 1
+fi
+
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \
+  "$PLAN_TEMP" "$PLAN_ENG_REVIEW_TASKS_INPUT" || exit $?
+bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish \
+  plan-eng-review "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 ```
 
-Write one closed `{tasks, placeholder}` object to `AUTOPLAN_TASKS_INPUT` with the Write tool, using
-exactly the same task shape as the three phase inputs. Include each actionable task once. With tasks,
-set `placeholder` to `null`; when all applicable phases produced no tasks, use
-`{"tasks":[],"placeholder":"No new tasks from planning reviews."}`. Then run:
+2. **Aggregate only through the TypeScript consumer.** After every required phase artifact succeeds,
+   read the strict JSONL family and replace the staged task node in one command:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \
-  "$PLAN_TEMP" "$AUTOPLAN_TASKS_INPUT" || exit $?
+bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 ```
 
-The TypeScript writer strictly parses the closed input, assigns final task IDs from array order, and
-atomically replaces one canonical Implementation Tasks node in `PLAN_TEMP`. The model and shell never
-parse JSONL, assign final task IDs, or render Markdown. Any strict-read or staged-write failure stops
-Autoplan and preserves `PLAN_TEMP` plus every semantic input for diagnosis. Retain
-`AUTOPLAN_TASKS_INPUT` until the complete reviewed Plan and phase artifacts have been published.
+The TypeScript consumer reads the published phase JSONL family and owns JSONL parsing, Plan and
+recent-commit selection, latest applicable artifact selection, exact deduplication, priority and phase
+ordering, final task IDs, placeholder selection, and the canonical Plan-node write. The shell does not
+construct JSONL or Markdown in shell, and the model never parses the phase files. A zero-task artifact is still the latest completed result
+for its phase and therefore clears older tasks from that phase. Any strict-read, publication,
+aggregation, or staged-write failure leaves every retained semantic input and `PLAN_TEMP` available
+for diagnosis. Remove those inputs only after the final durable Plan publication succeeds.
 
-Write the resulting `## Implementation Tasks` body only into `PLAN_TEMP`, preserving the fixed
+The resulting `## Implementation Tasks` body now exists only in `PLAN_TEMP`, preserving the fixed
 tail order. Do not write TODOs or review ledger rows yet.
 
 ### 4.2 Validate and atomically publish the complete reviewed Plan (A or B only)
@@ -1646,37 +1661,24 @@ Retain the first closed result as the final staged `AUTOPLAN_PLAN_SNAPSHOT`, ins
 `implementationTasks`, and publish only when it matches the accepted Phase 4 state. After publication,
 retain the second closed result as `FINAL_PLAN_SNAPSHOT`; do not reopen either Markdown file. A
 malformed temporary Plan, interrupted write, or strict durable readback failure stops the run and
-preserves diagnosis state. Do not write TODOs, phase JSONL, review ledger rows,
-completion output, or the `/plan-case` handoff after a failed publication or readback. Only the final
-`FINAL_PLAN_SNAPSHOT` authorizes 4.3.
+preserves diagnosis state. The phase JSONL from 4.1 remains available for an exact retry; do not write
+TODOs, review ledger rows, completion output, or the `/plan-case` handoff after a failed publication or
+readback. Only the final `FINAL_PLAN_SNAPSHOT` authorizes 4.3.
 
-### 4.3 Publish the phase task artifacts (A or B only)
+### 4.3 Remove consumed task inputs (A or B only)
 
-Publish the three phase views only from the exact final Plan snapshot. The no-UI path omits the design
-artifact entirely:
+After the complete reviewed Plan has been published and strictly read back, remove only the retained
+semantic task inputs consumed by 4.1:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish \
-  plan-review "$PLAN_FILE" || exit $?
-if [ "$UI_SCOPE" = "yes" ]; then
-  bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish \
-    design-review "$PLAN_FILE" || exit $?
-fi
-bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish \
-  plan-eng-review "$PLAN_FILE" || exit $?
-rm -f -- "$AUTOPLAN_TASKS_INPUT" "$PLAN_REVIEW_TASKS_INPUT" "$PLAN_ENG_REVIEW_TASKS_INPUT"
+rm -f -- "$PLAN_REVIEW_TASKS_INPUT" "$PLAN_ENG_REVIEW_TASKS_INPUT" || exit $?
 if [ "$DESIGN_REVIEW_TASKS_INPUT" != "none" ]; then
-  rm -f -- "$DESIGN_REVIEW_TASKS_INPUT"
+  rm -f -- "$DESIGN_REVIEW_TASKS_INPUT" || exit $?
 fi
 ```
 
-The TypeScript publisher strictly re-reads the locked final Plan, parses the complete canonical
-Implementation Tasks node, filters only the requested phase, and publishes one private `0600`
-`tasks-{phase}-{YYYYMMDD}-{HHMMSS}.jsonl`. Its metadata and task fields, order, common identity, local
-contiguous source IDs, filename allocation, lock, atomic write, and readback are fixed. An exact retry
-on the same plan, commit, phase, and task values returns the existing path instead of appending a
-duplicate. Any malformed candidate in the family, interrupted write, or readback failure stops
-Autoplan. Remove semantic inputs only after every required phase command succeeds.
+Do not remove any retained input before 4.2 succeeds. The phase JSONL files are durable handoff
+artifacts and remain in the project state directory.
 
 ### 4.4 Persist accepted backlog deferrals (A or B only)
 

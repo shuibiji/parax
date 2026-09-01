@@ -3,7 +3,7 @@
  */
 
 // 允许发射任务的规划评审阶段
-const EMIT_PHASES = ["plan-review", "design-review", "plan-eng-review"] as const;
+const EMIT_PHASES = ["plan-review", "plan-design-review", "plan-eng-review"] as const;
 
 /**
  * 生成单个规划评审阶段的任务发射规则
@@ -92,20 +92,19 @@ export function genPhaseTasksPublish(phase?: string): string {
     return `Run the production publisher only after the complete Plan command has reported success:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts publish '${phase}' "$PLAN_FILE" || exit $?
+bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts publish '${phase}' "$PLAN_FILE" "$PLAN_FILE" || exit $?
 rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 \`\`\`
 
-The TypeScript publisher strictly re-reads the exact durable Plan under its Plan lock and derives only
-the requested phase records from its validated \`## Implementation Tasks\` node. It rejects a missing
-node or any task whose \`Surfaced by\` value does not name one of the three planning phases. A combined
-Plan may contain tasks from other phases; those valid rows are ignored for this phase rather than
-misclassified. It owns
-the SLUG directory, \`tasks-${phase}-{YYYYMMDD}-{HHMMSS}.jsonl\` filename, collision allocation,
-\`phase-complete\` and \`task\` field sets and field order, common run identity, contiguous phase-local
-source IDs, LF bytes, one final newline, private mode, the cross-process family lock, same-directory
-atomic publication, strict readback, and exact-retry deduplication.
-A successful zero-task run contains only the \`phase-complete\` record with \`task_count:0\`.
+The TypeScript publisher strictly reads the supplied complete Plan task source and binds the result to
+that exact durable Plan identity. Standalone reviews pass the published Plan as both paths; Autoplan
+passes its one staged Plan while phase outputs are still separate. The publisher rejects a missing node
+or a task whose \`Surfaced by\` value names a different planning phase. It owns the SLUG directory,
+\`tasks-${phase}-{YYYYMMDD}-{HHMMSS}.jsonl\` filename, collision allocation, the compact file-level
+\`phase-complete\` record, the task field set and order, LF bytes, one final newline, private mode, the
+cross-process family lock, same-directory atomic publication, strict readback, and exact-retry
+deduplication. A task row contains only its task values; phase, Plan, commit, and task count appear once
+in the file-level record. A successful zero-task run contains only that record with \`task_count:0\`.
 A failed or interrupted publication never exposes a partial consumable JSONL file. Keep
 \`IMPLEMENTATION_TASKS_INPUT\` on failure for diagnosis and remove it only after success.`;
 }
@@ -117,35 +116,50 @@ A failed or interrupted publication never exposes a partial consumable JSONL fil
  * @returns 严格任务选择和计划合并规则
  */
 export function genTasksSectionAggregate(): string {
-    return `1. **Use only the staged Plan transaction.** Do not touch existing
-   \`## PARAX REVIEW REPORT\` or \`## PARAX CASE REPORT\` sections. The TypeScript Plan writer owns
-   the Decision Audit Trail and Implementation Tasks headings, order, cardinality, and Markdown grammar.
-
-2. **Combine the retained task records into one typed input.** Use the exact task records retained in
-   context from plan-review, optional design-review, and plan-eng-review, in that order. Do not parse or
-   merge the temporary JSON files with shell tools. Create one aggregate semantic input:
+    return `1. **Publish each applicable phase from its retained typed input.** Rebuild only the staged
+   \`## Implementation Tasks\` node before each publication. The retained inputs remain the semantic
+   source for their own phases; the durable Plan path supplies the shared Plan identity.
 
 \`\`\`bash
+: "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
 : "\${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
-PLAN_TMP_DIR="\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
-mkdir -p "$PLAN_TMP_DIR"
-AUTOPLAN_TASKS_INPUT=$(mktemp "$PLAN_TMP_DIR/autoplan-tasks.XXXXXXXX.json")
-printf 'AUTOPLAN_TASKS_INPUT=%s\\n' "$AUTOPLAN_TASKS_INPUT"
+: "\${PLAN_REVIEW_TASKS_INPUT:?retain the plan-review task input}"
+: "\${PLAN_ENG_REVIEW_TASKS_INPUT:?retain the plan-eng-review task input}"
+
+bun \${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \\
+  "$PLAN_TEMP" "$PLAN_REVIEW_TASKS_INPUT" || exit $?
+bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts publish \\
+  plan-review "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+
+if [ "$UI_SCOPE" = "yes" ]; then
+  : "\${DESIGN_REVIEW_TASKS_INPUT:?retain the plan-design-review task input}"
+  bun \${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \\
+    "$PLAN_TEMP" "$DESIGN_REVIEW_TASKS_INPUT" || exit $?
+  bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts publish \\
+    plan-design-review "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+elif [ "$DESIGN_REVIEW_TASKS_INPUT" != "none" ]; then
+  printf '%s\\n' 'ERROR: no-UI Autoplan requires DESIGN_REVIEW_TASKS_INPUT=none' >&2
+  exit 1
+fi
+
+bun \${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \\
+  "$PLAN_TEMP" "$PLAN_ENG_REVIEW_TASKS_INPUT" || exit $?
+bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts publish \\
+  plan-eng-review "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 \`\`\`
 
-Write one closed \`{tasks, placeholder}\` object to \`AUTOPLAN_TASKS_INPUT\` with the Write tool, using
-exactly the same task shape as the three phase inputs. Include each actionable task once. With tasks,
-set \`placeholder\` to \`null\`; when all applicable phases produced no tasks, use
-\`{"tasks":[],"placeholder":"No new tasks from planning reviews."}\`. Then run:
+2. **Aggregate only through the TypeScript consumer.** After every required phase artifact succeeds,
+   read the strict JSONL family and replace the staged task node in one command:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \\
-  "$PLAN_TEMP" "$AUTOPLAN_TASKS_INPUT" || exit $?
+bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 \`\`\`
 
-The TypeScript writer strictly parses the closed input, assigns final task IDs from array order, and
-atomically replaces one canonical Implementation Tasks node in \`PLAN_TEMP\`. The model and shell never
-parse JSONL, assign final task IDs, or render Markdown. Any strict-read or staged-write failure stops
-Autoplan and preserves \`PLAN_TEMP\` plus every semantic input for diagnosis. Retain
-\`AUTOPLAN_TASKS_INPUT\` until the complete reviewed Plan and phase artifacts have been published.`;
+The TypeScript consumer reads the published phase JSONL family and owns JSONL parsing, Plan and
+recent-commit selection, latest applicable artifact selection, exact deduplication, priority and phase
+ordering, final task IDs, placeholder selection, and the canonical Plan-node write. The shell does not
+construct JSONL or Markdown in shell, and the model never parses the phase files. A zero-task artifact is still the latest completed result
+for its phase and therefore clears older tasks from that phase. Any strict-read, publication,
+aggregation, or staged-write failure leaves every retained semantic input and \`PLAN_TEMP\` available
+for diagnosis. Remove those inputs only after the final durable Plan publication succeeds.`;
 }

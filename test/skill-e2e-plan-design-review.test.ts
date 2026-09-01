@@ -146,7 +146,7 @@ describeE2E("standalone plan-design-review", () => {
             expect(readFileSync(join(fx.root, "PLAN.md"), "utf8")).toBe(before);
             expect(result.toolCalls.some((call) => ["Bash", "Write", "Edit"].includes(call.tool))).toBe(false);
             const stateFiles = filesUnder(join(fx.root, ".parax"));
-            expect(stateFiles.some((file) => /designs|tasks-design-review|reviews\.jsonl/.test(file))).toBe(false);
+            expect(stateFiles.some((file) => /designs|tasks-plan-design-review|reviews\.jsonl/.test(file))).toBe(false);
             expect(ledgerRecords(fx.root)).toEqual([]);
         } finally {
             fx.cleanup();
@@ -206,7 +206,7 @@ describeE2E("standalone plan-design-review", () => {
                 approved_mockup_run_ids: [],
             });
             const stateFiles = filesUnder(join(fx.root, ".parax"));
-            const taskFile = stateFiles.find((file) => /tasks-design-review-.*\.jsonl$/.test(file));
+            const taskFile = stateFiles.find((file) => /tasks-plan-design-review-.*\.jsonl$/.test(file));
             expect(taskFile).toBeDefined();
             const tasks = readFileSync(join(fx.root, ".parax", taskFile!), "utf8");
             expect(tasks).toContain('"kind":"phase-complete"');
