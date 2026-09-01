@@ -15,9 +15,9 @@ export function genExitPlanModeGate(): string {
 Before calling ExitPlanMode, run this self-check. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
-1. Read the exact selected plan file with the Read tool after the most recent report publication.
-2. Run \`bun \${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_FILE"\`. It must print
-   \`VALID_PLAN_ARTIFACT\`. Confirm there is exactly one \`## PARAX REVIEW REPORT\` section.
+1. Run \`bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"\` after the most
+   recent report publication and retain the returned strict snapshot.
+2. Use that snapshot's \`body\` to confirm there is exactly one \`## PARAX REVIEW REPORT\` section.
 3. Confirm generated-section ordering:
    - without CASE, \`## PARAX REVIEW REPORT\` is the final \`## \` section;
    - with CASE, \`## PARAX CASE REPORT\` is final and \`## PARAX REVIEW REPORT\` immediately

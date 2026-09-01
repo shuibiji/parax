@@ -152,39 +152,51 @@ describe("Design System workflow consumption", () => {
         writeFileSync(proposal, `${JSON.stringify(input, null, 2)}\n`);
         writeFileSync(direction, "Use the approved compact dashboard direction.\n");
 
-        expect(run(["design-proposal-replace", fixture.plan, proposal], fixture)).toMatchObject({
+        const prepared = run(["prepare-revision", fixture.plan], fixture);
+        expect(prepared.status, prepared.stderr).toBe(0);
+        const planTemp = prepared.stdout.split("\n")
+            .find((line) => line.startsWith("PLAN_TEMP="))
+            ?.slice("PLAN_TEMP=".length);
+        expect(planTemp).toBeDefined();
+        expect(run(["replace-design-proposal", planTemp!, proposal], fixture)).toMatchObject({
             status: 0,
             stdout: "DESIGN_PROPOSAL_REPLACED\n",
         });
-        expect(run(["design-direction-replace", fixture.plan, direction], fixture)).toMatchObject({
+        expect(run(["replace-design-direction", planTemp!, direction], fixture)).toMatchObject({
             status: 0,
             stdout: "DESIGN_DIRECTION_REPLACED\n",
         });
-        expect(run(["design-proposal-read", fixture.plan], fixture).stdout)
-            .toBe(renderDesignSystemInput(input).content);
-        expect(run(["design-direction-read", fixture.plan], fixture).stdout)
-            .toBe(readFileSync(direction, "utf8"));
+        const snapshot = run(["read-revision", planTemp!], fixture);
+        expect(snapshot.status, snapshot.stderr).toBe(0);
+        const parsed = JSON.parse(snapshot.stdout) as {
+            proposedDesign: string;
+            approvedDesignDirection: string;
+        };
+        expect(parsed.proposedDesign).toBe(renderDesignSystemInput(input).content);
+        expect(parsed.approvedDesignDirection).toBe(readFileSync(direction, "utf8"));
+        expect(run(["publish-revision", fixture.plan, planTemp!], fixture)).toMatchObject({
+            status: 0,
+            stdout: "PLAN_REVISION_PUBLISHED\n",
+        });
 
         const consultation = product("design-consultation");
         expect(consultation).toContain(genDesignSystemPolicy("consultation"));
         expect(product("plan-design-review")).toContain(genDesignSystemPolicy("plan-review"));
         expect(product("review")).toContain(genDesignSystemPolicy("consumer"));
-        expect(consultation).toContain("design-proposal-replace");
-        expect(consultation).toContain("design-direction-replace");
-        expect(consultation).toContain('revision-prepare "$PLAN_FILE" "$PLAN_SHA256"');
-        expect(consultation).toContain('design-proposal-replace-staged "$PLAN_TEMP"');
-        expect(consultation).toContain('design-direction-replace-staged "$PLAN_TEMP"');
+        expect(consultation).toContain("replace-design-proposal");
+        expect(consultation).toContain("replace-design-direction");
+        expect(consultation).toContain('prepare-revision "$PLAN_FILE"');
+        expect(consultation).toContain('replace-design-proposal "$PLAN_TEMP"');
+        expect(consultation).toContain('replace-design-direction "$PLAN_TEMP"');
         expect(consultation).toContain(
-            'plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
+            'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
         );
-        expect(consultation).not.toContain('design-proposal-replace "$PLAN_FILE"');
-        expect(consultation).not.toContain('design-direction-replace "$PLAN_FILE"');
+        expect(consultation).not.toContain('replace-design-proposal "$PLAN_FILE"');
+        expect(consultation).not.toContain('replace-design-direction "$PLAN_FILE"');
         for (const skill of ["plan-design-review", "implement"]) {
             const text = product(skill);
             expect(text, skill).toContain("PLAN_SNAPSHOT.proposedDesign");
             expect(text, skill).toContain("PLAN_SNAPSHOT.approvedDesignDirection");
-            expect(text, skill).not.toContain('design-proposal-read "$PLAN_FILE"');
-            expect(text, skill).not.toContain('design-direction-read "$PLAN_FILE"');
         }
         expect(product("implement")).toContain("parax-design.ts system write");
     });

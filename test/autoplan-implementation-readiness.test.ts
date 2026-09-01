@@ -65,11 +65,8 @@ function policyProblems(autoplan: string, implement: string): string[] {
     if (/hard gate|STOP before writing\s+production code|cannot substitute/i.test(missingReviewBlock)) {
         problems.push("implement still absolutely blocks an explicitly authorized run without plan-eng-review");
     }
-    if (!/status: "issues_found"[\s\S]*risk_accepted:[\s\S]*proceed/i.test(review)) {
-        problems.push("implement does not consume durable accepted-risk evidence");
-    }
-    if (!/status: "issues_found"`? without `risk_accepted`[\s\S]*warn[\s\S]*AskUserQuestion[\s\S]*continue for this run/i.test(review)) {
-        problems.push("implement does not offer explicit current-run acceptance after a review found issues");
+    if (!/status: "issues_found"[\s\S]*unresolved decisions or current[\s\S]*STOP before production code[\s\S]*require `\/plan-eng-review` or `\/autoplan`/i.test(review)) {
+        problems.push("implement does not block on a non-clean engineering review");
     }
     if (/plan_body_sha256|parax-plan-fingerprint/.test(review)) {
         problems.push("implement still depends on the retired plan fingerprint mechanism");
@@ -161,14 +158,14 @@ describe("autoplan order and implement readiness policy", () => {
             .toContain("implement does not invalidate engineering evidence after a later direction review");
     });
 
-    test("the guard rejects silently continuing after engineering issues", () => {
+    test("the guard rejects allowing a non-clean engineering review", () => {
         const source = read("skills/implement/SKILL.md");
         const implement = source.replace(
-            "`status: \"issues_found\"` without `risk_accepted`",
-            "`status: \"issues_found\"` with no decision needed",
+            "STOP before production code and require `/plan-eng-review` or `/autoplan`",
+            "Continue into production code without another engineering review",
         );
         expect(implement, "mutation did not reach the generated implement skill").not.toBe(source);
         expect(policyProblems(read("skills/autoplan/SKILL.md"), implement))
-            .toContain("implement does not offer explicit current-run acceptance after a review found issues");
+            .toContain("implement does not block on a non-clean engineering review");
     });
 });

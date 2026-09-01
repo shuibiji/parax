@@ -555,7 +555,7 @@ export function setupCompleteShipFixture(options: {
                 "## Problem Statement",
                 "The fixture exposes add and multiply but cannot divide two numbers.",
                 "",
-                "## Scope",
+                "## Narrowest Wedge",
                 "Add and verify division without changing existing math behavior.",
                 "",
                 "## Recommended Approach",

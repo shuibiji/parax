@@ -45,12 +45,12 @@ type PhaseCase = {
 };
 
 const PLAN_BODY = [
-    "# Plan: Validate query keys",
+    "# Plan",
     "",
     "## Problem Statement",
     "An empty query key currently sends an unintended request to /api/.",
     "",
-    "## Success Metric",
+    "## Success Criteria",
     "query(\"\") throws TypeError before fetch and query(\"abc\") still fetches /api/abc.",
     "",
     "## Premises",
@@ -63,7 +63,10 @@ const PLAN_BODY = [
     "The guard must not reject valid non-empty keys.",
     "",
     "## Implementation Tasks",
-    "- Add the guard and focused tests.",
+    "- [ ] **T1 (P1)** — query — Add the empty-key guard and focused tests",
+    "  - Surfaced by: plan — empty keys currently send an unintended request",
+    "  - Files: src/query.js, test/query.test.js",
+    "  - Verify: bun test test/query.test.js",
 ].join("\n");
 
 /**

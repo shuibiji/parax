@@ -46,12 +46,6 @@ doing the work behind it.
   **deferred** (known, non-blocking, recorded). A blocking, still-unresolved item is a finding —
   you cannot start coding on an open blocker. A missing heading is not itself a finding; an
   undisclosed dependency or unresolved blocker is.
-- [ ] **Falsification gate awareness:** if plan.md contains timing concerns the gate flagged as
-  deferred but the user chose to proceed anyway (KILL-override or gate-unavailable path with
-  accepted risk), tag them as **deferred (known, non-blocking, risk accepted)**. Do NOT flag a
-  user-accepted timing concern as a new finding. Flag only if the deferral condition has since
-  been met but the plan was not updated. Items the gate deferred to `deferred.md` (DEFER verdict
-  — no plan written) are outside this review's scope; they live in the deferral ledger.
 
 ### ④ Impact & failure modes
 - [ ] **Blast radius:** which callers/modules the change affects (codegraph callers/impact);
@@ -85,7 +79,7 @@ doing the work behind it.
 - Too big → this is a **scope error, not an acceptable risk**: do NOT emit implementation
   tasks for the oversized plan (tasks for the complexity finding itself make no sense —
   the fix is narrowing the scope). Other findings' tasks are still emitted normally.
-  Do NOT waive this. FAIL — narrow `## Scope` directly in plan.md. Decomposition
+  Do NOT waive this. FAIL — narrow `## Narrowest Wedge` directly in plan.md. Decomposition
   belongs to the Plan's scope and to plan-case, never here.
 
 **For each issue found in any dimension, call AskUserQuestion individually — one issue per
@@ -212,7 +206,6 @@ These formats are CONSUMER-SPECIFIC, not alternative versions of the same thing:
   "category": "N+1 query",
   "summary": "Unscoped eager-load in UserService.list",
   "fix": "Add .includes(:posts) before the map",
-  "fingerprint": "src/services/user.rb:42:N+1 query",
   "checklist": "performance",
   "evidence": "The map call at line 47 triggers N queries",
   "test_stub": "it 'does not emit N queries' do ... end"
@@ -220,7 +213,7 @@ These formats are CONSUMER-SPECIFIC, not alternative versions of the same thing:
 ```
 
 Required: severity, confidence, path, category, summary, checklist.
-Optional: line, fix, fingerprint, evidence, test_stub.
+Optional: line, fix, evidence, test_stub.
 
 ### Display format
 
@@ -235,12 +228,6 @@ For findings from the 6-dimension audit (Step 1):
 [SEVERITY] (confidence: N/10) <dimension> — <description>
 Plan: "<exact sentence>" | Code: `file:line`
 ```
-
-### Fingerprint format
-
-`{path}:{line}:{category}` when line is present, or `{path}:{category}` when
-line is absent. Used for deduplication across checklists and cross-review
-suppression.
 
 ---
 
@@ -378,23 +365,18 @@ skip this record because autoplan owns its phase records.
     Step 1 dimension ④; the gate verifies it was done, Step 5.2 writes it to plan.md)
 - [ ] Data Flow ASCII diagram present when the plan introduces a non-trivial flow → proceed
 - [ ] Any required box unticked → go back, complete the missing section, re-check
-- [ ] 0 findings across all dimensions → verdict = **PASS**
-- [ ] Findings exist, all with confidence >= 5 → verdict = **FAIL**
+- [ ] No unresolved findings and 0 current critical gaps → verdict = **PASS**
+- [ ] Any unresolved finding with confidence >= 5 or any current critical gap → verdict = **FAIL**
 - [ ] Failure Modes table empty for a new codepath → verdict = **FAIL** (LLM-enforced:
     YOU must check this; no script will catch it for you.)
 - [ ] Complexity-brake (⑥) FAIL → verdict = **FAIL**, narrow it directly in plan.md — NOT waivable
 - [ ] Confidence < 5 findings properly suppressed to appendix
 
 **Verdict logic:**
-- **PASS**: the plan is technically sound enough to proceed.
-- **FAIL**: the plan has open technical issues. A confirmed design hole should be fixed directly in plan.md.
-- **Proceed under accepted risk** (a specific technical finding the user knowingly accepts
-  instead of fixing): the plan moves forward, but this is NOT a clean pass — the finding is real
-  and unresolved. Log it as `status:"issues_found"` plus a `risk_accepted` block (who accepted,
-  why, mitigations) so plan-case/implement and a later /review see it proceeded under protest,
-  not clean.
-  - This applies ONLY to a specific technical finding. An oversized slice (⑥ complexity brake)
-    is a scope error, NOT a risk you can accept — it always FAILs; narrow it directly in plan.md.
+- **PASS**: no unresolved technical finding or current critical gap remains after fixes are applied and rechecked.
+  Findings fixed during this run remain in `issues_found` as history but do not force a failed verdict.
+- **FAIL**: the plan still has open technical issues or current critical gaps.
+- An oversized slice (⑥ complexity brake) is a scope error; narrow it before passing.
 - This is a plan-stage review. Do not run post-implementation review machinery here.
 
 If the gate fails: go back to the unchecked dimension, evaluate it, return here.
@@ -414,10 +396,10 @@ Max 2 retries. After 2 retries with unresolved gaps → FAIL with note
 ## Step 5 — Stage findings and publish the complete Plan revision
 
 Apply every accepted simplification through the typed base writer before emitting engineering-owned
-nodes. Run `parax-plan.ts plan-base-read "$PLAN_TEMP"`, retain the closed object as
+nodes. Run `parax-plan.ts read-revision "$PLAN_TEMP"`, retain its `planBase` as
 `PLAN_BASE_STATE`, and write a temporary `PLAN_BASE_INPUT` with only the accepted semantic changes to
-Recommended Approach, Scope, Non-goals, Dependencies, or another existing base field. Then
-run `plan-base-replace-staged "$PLAN_TEMP" "$PLAN_BASE_INPUT"` and remove the semantic input after
+Recommended Approach, Narrowest Wedge, Non-goals, Dependencies, or another existing base field. Then
+run `replace-base "$PLAN_TEMP" "$PLAN_BASE_INPUT"` and remove the semantic input after
 success. Do not edit fixed second-level headings with Edit. Make Implementation Tasks and Failure Modes
 describe the same simpler design. Remove the rejected heavier mechanism from current tasks and
 dependencies, but retain a short rejection reason in an applicable base body when the Plan records
@@ -454,18 +436,18 @@ redirection, `jq`, or hand-written Markdown for this node. Every object has exac
 ```
 
 `rescued` is only `yes | no | partial`. Every value must be one non-empty Markdown table cell: no
-pipe, CR, or LF. A failure mode with no test, no error handling, and a silent user outcome remains a
-critical gap; record what the review actually found rather than inventing rescue behavior. Then run:
+pipe, CR, or LF. A failure mode with no test, no error handling, and a silent user outcome is a
+critical gap until the Plan records a real rescue or test and the review rechecks that current state. Then run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts failure-modes-replace-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-failure-modes \
   "$PLAN_TEMP" "$FAILURE_MODES_INPUT" || exit $?
 rm -f -- "$FAILURE_MODES_INPUT"
 ```
 
 The writer replaces every prior Failure Modes node with exactly one canonical node before
 Implementation Tasks, Decision Audit Trail, the review report, and terminal CASE. Invalid input or an
-interrupted write leaves `PLAN_TEMP`, `PLAN_BASE`, and `FAILURE_MODES_INPUT` for diagnosis and leaves
+interrupted write leaves `PLAN_TEMP` and `FAILURE_MODES_INPUT` for diagnosis and leaves
 `PLAN_FILE` unchanged. An exact successful rerun produces the same canonical bytes.
 
 ### 5.2 Stage `## Implementation Tasks` and defer the phase JSONL
@@ -514,7 +496,7 @@ must be a non-empty string array for every task. Preserve array order: the TypeS
 `T1`, `T2`, and later IDs from that order. Then stage exactly one fixed node:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts implementation-tasks-replace-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \
   "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT" || exit $?
 ```
 
@@ -581,19 +563,18 @@ there are fewer than 2 independent workstreams. In that case, write:
 Run both commands in order:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 ```
 
-`plan-replace` locks the durable Plan, verifies the original SHA-256 baseline, validates the
-complete staged Markdown and embedded CASE, and atomically replaces `PLAN_FILE`. A stale baseline,
-malformed staged Plan, or interrupted command leaves `PLAN_FILE` unchanged and preserves
-`PLAN_TEMP` plus `PLAN_BASE` for diagnosis. STOP on failure. Do not emit task JSONL, ledger rows,
-dashboard state, or a review report after a failed publication.
+`publish-revision` validates the complete revision and atomically replaces `PLAN_FILE`. A malformed
+revision or interrupted command leaves the published Plan unchanged when publication has not begun and
+preserves `PLAN_TEMP` for diagnosis. STOP on failure. Do not emit task JSONL, ledger rows, dashboard
+state, or a review report after a failed publication.
 
 ### 5.5 Publish the deferred phase task artifact
 
-Only after Step 5.4 prints `PLAN_REPLACED`, run the phase publisher below. A publication failure
+Only after Step 5.4 prints `PLAN_REVISION_PUBLISHED`, run the phase publisher below. A publication failure
 STOPS completion; never report the phase artifact as written when the command failed.
 
 Run the production publisher only after the complete Plan command has reported success:
@@ -638,16 +619,13 @@ Substitute every placeholder from this run's actual findings:
   has one; downstream scopes records to their plan by this field).
 - `status` — "clean" if 0 unresolved decisions AND 0 critical gaps; otherwise "issues_found".
 - `unresolved` — count of open decisions the user has not resolved.
-- `critical_gaps` — count of critical gaps flagged in the Failure Modes dimension.
+- `critical_gaps` — count of critical gaps still present after fixes are applied and rechecked.
 - `issues_found` — total findings this round, including fixed ones.
-- `design_review_run_id` — the run ID from the exact `design-read` snapshot taken before engineering review, or `none` when the plan has no design run.
+- `design_review_run_id` — the run ID from the exact `read-revision` snapshot's `designEvidence`, or `none` when the plan has no design run.
 - `approved_mockup_run_ids` — the exact array from that same snapshot; replace the displayed empty array rather than leaving it empty when approved runs exist.
 - `via` — omit it: a run through this instruction is a standalone run, and absence
   of `via` means standalone. Reviews dispatched by autoplan are logged by autoplan's
   own block, which tags them `"via":"autoplan"`; the dashboard shows the tag when present.
-- `risk_accepted` (optional; only when the user knowingly accepts a risk without
-  fixing): `{by, reason, mitigations}`. `status` stays `issues_found` (the finding
-  is real); this block records a gated acceptance so downstream sees controlled risk.
 
 parax-review-log write validates the semantic JSON, requires planning-review records to carry a valid
 plan basename, then generates the timestamp and current commit before publication.
@@ -728,7 +706,7 @@ consensus data). They get no table row and no consumer gates on them.
 clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
-Before judging a plan-scoped review row, run `parax-plan.ts snapshot-durable` once against the
+Before judging a plan-scoped review row, run `parax-plan.ts read-published` once against the
 exact current selected Plan and retain the object as `DASHBOARD_PLAN_SNAPSHOT`. A parser failure means
 the Plan is unreadable or malformed and therefore NOT CLEARED. Use only
 `DASHBOARD_PLAN_SNAPSHOT.caseReport`: non-null means a CASE is present and already passed CASE-shape
@@ -872,31 +850,27 @@ back and confirm:
 - its final non-whitespace line is the unresolved-decisions status required above;
 - it contains no live `## ` heading.
 
-Then read one current strict snapshot, prepare a complete revision bound to its digest, update only the
-staged Plan, and publish that full revision:
+Then strictly read the current published Plan, prepare one complete revision, update only the staged Plan,
+and publish that full revision:
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts snapshot-durable "$PLAN_FILE" || exit $?
-: "${REPORT_PLAN_SHA256:?set REPORT_PLAN_SHA256 from the snapshot sha256 field}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$REPORT_PLAN_SHA256" || exit $?
-: "${PLAN_TEMP:?set PLAN_TEMP from revision-prepare}"
-: "${PLAN_BASE:?set PLAN_BASE from revision-prepare}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts report-replace-staged "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts check-durable "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+: "${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-review-report "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
 rm -f -- "$REPORT_TEMP"
 printf 'REVIEW_REPORT_PUBLISHED=%s\n' "$PLAN_FILE"
 ```
 
-Retain the successful `snapshot-durable` object as `REPORT_PLAN_SNAPSHOT` and set
-`REPORT_PLAN_SHA256` only from its exact `sha256` field. `report-replace-staged` validates the complete
-snapshot and builds the next staged content. `plan-replace` rejects a concurrent durable change and
-atomically replaces that one file once. The report update preserves an optional terminal
+Retain the successful `read-published` object as `REPORT_PLAN_SNAPSHOT`.
+`replace-review-report` validates the complete revision and builds the next staged content.
+`publish-revision` atomically replaces that one published Plan. The report update preserves an optional terminal
 `## PARAX CASE REPORT` and places the review report immediately before it; without CASE, the report
 remains terminal. Never delete, append, or reorder these sections with the Edit or Write tool. A
-parser, stale-baseline, or publication failure leaves the durable Plan unchanged and preserves
-`REPORT_TEMP`, `PLAN_TEMP`, and `PLAN_BASE` for diagnosis. Never force a stale report onto a newer Plan;
-start again from its current snapshot. An exact successful rerun is a no-op and cleans its staging.
+parser or publication failure leaves the published Plan unchanged when publication has not begun and preserves
+`REPORT_TEMP` plus `PLAN_TEMP` for diagnosis. An exact successful rerun is a no-op and cleans its staging.

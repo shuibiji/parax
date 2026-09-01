@@ -61,7 +61,7 @@ if [ -z "$PLAN_FILE" ]; then
   printf 'NO_PLAN\\n'
 else
   PLAN_SNAPSHOT=$(bun \${PARAX_ROOT}/bin/parax-plan.ts \\
-    snapshot-durable "$PLAN_FILE") || exit $?
+    read-published "$PLAN_FILE") || exit $?
   printf 'PLAN_SELECTED=%s\\n' "$PLAN_FILE"
   printf '%s\\n' "$PLAN_SNAPSHOT"
 fi
@@ -86,7 +86,7 @@ if [ -d "$PLAN_DIR" ]; then
   while IFS= read -r _PLAN_CANDIDATE; do
     _PLAN_FOUND=true
     _PLAN_SNAPSHOT=$(bun \${PARAX_ROOT}/bin/parax-plan.ts \\
-      snapshot-durable "$_PLAN_CANDIDATE") || exit $?
+      read-published "$_PLAN_CANDIDATE") || exit $?
     printf 'PLAN_CANDIDATE=%s\\n' "$_PLAN_CANDIDATE"
     printf '%s\\n' "$_PLAN_SNAPSHOT"
   done < <(
@@ -109,7 +109,7 @@ After an exact path is chosen, strictly read that selected path:
 
 \`\`\`bash
 PLAN_SNAPSHOT=$(bun \${PARAX_ROOT}/bin/parax-plan.ts \\
-  snapshot-durable "$PLAN_FILE") || exit $?
+  read-published "$PLAN_FILE") || exit $?
 printf '%s\\n' "$PLAN_SNAPSHOT"
 \`\`\`
 

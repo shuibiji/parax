@@ -21,7 +21,7 @@ describe("TASKS_SECTION_EMIT generator", () => {
     test("stages closed semantic tasks and publishes the parsed durable node", () => {
         expect(output).toContain('"tasks": [');
         expect(output).toContain('"surfacedBy": "plan-eng-review — specific finding text"');
-        expect(output).toContain("implementation-tasks-replace-staged");
+        expect(output).toContain("parax-plan.ts replace-tasks");
         expect(output).not.toContain("parax-phase-tasks.ts publish");
         expect(publication).toContain("parax-phase-tasks.ts publish 'plan-eng-review' \"$PLAN_FILE\"");
     });
@@ -52,8 +52,8 @@ describe("TASKS_SECTION_EMIT generator", () => {
             "utf8",
         );
         expect(template.indexOf("{{TASKS_SECTION_EMIT:plan-review}}"))
-            .toBeLessThan(template.indexOf('plan-replace "$PLAN_FILE"'));
-        expect(generated.indexOf('plan-replace "$PLAN_FILE"'))
+            .toBeLessThan(template.indexOf('publish-revision "$PLAN_FILE"'));
+        expect(generated.indexOf('publish-revision "$PLAN_FILE"'))
             .toBeLessThan(generated.indexOf("parax-phase-tasks.ts publish 'plan-review'"));
     });
 });
@@ -61,12 +61,11 @@ describe("TASKS_SECTION_EMIT generator", () => {
 describe("TASKS_SECTION_AGGREGATE generator", () => {
     const output = genTasksSectionAggregate();
 
-    test("delegates strict selection and staged merging to one TypeScript command", () => {
-        expect(output).toContain("parax-phase-tasks.ts aggregate-staged");
-        expect(output).toContain('"$PLAN_FILE" "$PLAN_TEMP"');
-        expect(output).toContain("implementation-tasks-merge-staged");
-        expect(output).toContain("latest run per phase");
-        expect(output).toContain("later zero-task run supersedes");
+    test("combines retained task records through one supported Plan command", () => {
+        expect(output).toContain("AUTOPLAN_TASKS_INPUT");
+        expect(output).toContain('parax-plan.ts replace-tasks \\\n  "$PLAN_TEMP" "$AUTOPLAN_TASKS_INPUT"');
+        expect(output).toContain("same task shape as the three phase inputs");
+        expect(output).toContain("Include each actionable task once");
     });
 
     test("does not parse or construct the durable family in shell", () => {
@@ -84,10 +83,10 @@ describe("TASKS_SECTION_AGGREGATE generator", () => {
         }
     });
 
-    test("states the empty merge and malformed-family behavior", () => {
+    test("states empty-task and strict-write behavior", () => {
         const normalized = output.replace(/\s+/g, " ");
-        expect(normalized).toContain("An empty aggregate preserves an existing valid node");
-        expect(normalized).toContain("rejects malformed bytes, filenames, fields, field order");
+        expect(normalized).toContain('{"tasks":[],"placeholder":"No new tasks from planning reviews."}');
+        expect(normalized).toContain("strictly parses the closed input");
         expect(normalized).toContain("Any strict-read or staged-write failure stops Autoplan");
     });
 });

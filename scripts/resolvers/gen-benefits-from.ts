@@ -45,7 +45,7 @@ only borrowing /plan here, so resume this skill's work instead).
 When /plan completes, keep its exact canonical \`PLAN_FILE\` and strict
 \`PLAN_SNAPSHOT\`. Do not re-run default selection or scan the Plan directory.
 Continue the plan check above through its carried exact-path branch: run
-\`snapshot-durable\` against that same \`PLAN_FILE\`, replace \`PLAN_SNAPSHOT\` with
+\`read-published\` against that same \`PLAN_FILE\`, replace \`PLAN_SNAPSHOT\` with
 the complete returned object, and continue this skill from the step after the
 plan check above. If /plan returned no canonical \`PLAN_FILE\` and
 \`PLAN_SNAPSHOT\` (the user may have cancelled), stop — without a plan there is

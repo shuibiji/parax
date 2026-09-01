@@ -212,7 +212,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
                 .map((call) => String(call.input["command"] ?? ""))
                 .join("\n");
             expect(commands).not.toMatch(
-                /parax-plan\.ts["']?\s+case-replace\b|parax-case-validate\.ts|parax-codex\.ts["']?\s+imagegen\b|parax-design\.ts/,
+                /parax-plan\.ts["']?\s+replace-case-report\b|parax-case-validate\.ts|parax-codex\.ts["']?\s+imagegen\b|parax-design\.ts/,
             );
         } finally {
             fx.cleanup();

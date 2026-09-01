@@ -38,13 +38,10 @@ const RESOLVER_CONTEXT: BuildContext = {
 const dirs: string[] = [];
 
 const BASE_PLAN = [
-    "# Plan: Checkout refresh",
+    "# Plan",
     "",
     "## Problem Statement",
     "Checkout needs complete interaction states.",
-    "",
-    "## Implementation Tasks",
-    "- Build checkout.",
     "",
 ].join("\n");
 
@@ -108,8 +105,8 @@ function publicationBlocks(text: string): PublicationBlocks {
     const blocks = bashBlocks(text);
     return {
         setup: oneBlock(blocks, "approved-mockups.XXXXXXXX.md"),
-        render: oneBlock(blocks, "parax-plan.ts mockups-replace"),
-        publish: oneBlock(blocks, "parax-plan.ts plan-replace"),
+        render: oneBlock(blocks, "parax-plan.ts replace-mockups"),
+        publish: oneBlock(blocks, "PLAN_DESIGN_REVIEW_PUBLISHED"),
     };
 }
 
@@ -153,7 +150,7 @@ function fixture(): Fixture {
     const mockups = join(root, "approved-mockups.md");
     const image = join(root, "generated.png");
     writeFileSync(planA, BASE_PLAN);
-    writeFileSync(planB, BASE_PLAN.replace("Checkout refresh", "Account refresh"));
+    writeFileSync(planB, BASE_PLAN.replace("Checkout needs", "Account needs"));
     writeFileSync(mockups, MOCKUPS);
     writeFileSync(image, TINY_PNG);
     writeFileSync(join(root, "README.md"), "# Fixture\n");
@@ -225,14 +222,12 @@ function runPublication(
         return setup;
     }
     const planTemp = outputValue(setup.stdout, "PLAN_TEMP");
-    const planBase = outputValue(setup.stdout, "PLAN_BASE");
     const mockupsTemp = outputValue(setup.stdout, "MOCKUPS_TEMP");
     writeFileSync(mockupsTemp, readFileSync(fx.mockups));
 
     const render = runBash(fx, blocks.render, {
         ...common,
         PLAN_TEMP: planTemp,
-        PLAN_BASE: planBase,
         MOCKUPS_TEMP: mockupsTemp,
     });
     const rendered: CommandResult = {
@@ -247,7 +242,6 @@ function runPublication(
     const publish = runBash(fx, blocks.publish, {
         ...common,
         PLAN_TEMP: planTemp,
-        PLAN_BASE: planBase,
         MOCKUPS_TEMP: mockupsTemp,
     });
     return {
@@ -493,7 +487,6 @@ describe("plan-design-review production publication prose", () => {
         expect(plan.match(/<!-- parax-design-review-run:/g)).toHaveLength(1);
         expect(existsSync(outputValue(result.stdout, "MOCKUPS_TEMP"))).toBe(false);
         expect(existsSync(outputValue(result.stdout, "PLAN_TEMP"))).toBe(false);
-        expect(existsSync(outputValue(result.stdout, "PLAN_BASE"))).toBe(false);
     });
 
     test("the selected plan target isolates publication when two plans share one branch", () => {
@@ -540,14 +533,12 @@ describe("plan-design-review production publication prose", () => {
         const row = {
             type: "plan-design-review",
             plan: basename(fx.planA),
-            ts: "2026-08-22T00:00:00.000Z",
             status: "clean",
             unresolved: 0,
             issues_found: 0,
             visual_status: "pass",
             design_review_run_id: "design-review-recovery",
             approved_mockup_run_ids: ["image-run-a"],
-            commit: fx.commit,
         };
         const write = reviewLog(fx, "write", `${JSON.stringify(row)}\n`);
         expect(write.status, write.stderr).toBe(0);
@@ -555,7 +546,10 @@ describe("plan-design-review production publication prose", () => {
 
         const afterLedger = reviewLog(fx, "read");
         expect(afterLedger.status, afterLedger.stderr).toBe(0);
-        expect(reviewRecords(afterLedger.stdout)).toEqual([row]);
+        const records = reviewRecords(afterLedger.stdout);
+        expect(records).toHaveLength(1);
+        expect(records[0]).toMatchObject({...row, commit: fx.commit});
+        expect(records[0]?.["ts"]).toEqual(expect.any(String));
         const design = extractDesignEvidence(readFileSync(fx.planA, "utf8"));
         expect(design.designReviewRunId).toBe(row.design_review_run_id);
         expect(design.approvedMockups.map((mockup) => mockup.runId))
@@ -565,7 +559,7 @@ describe("plan-design-review production publication prose", () => {
     test("the production plan checker accepts the published result", () => {
         const fx = fixture();
         expect(runPublication(fx, fx.planA, "design-review-check", "publish").status).toBe(0);
-        const rawCheck = spawnSync("bun", [PLAN_CLI, "check", fx.planA], {
+        const rawCheck = spawnSync("bun", [PLAN_CLI, "read-published", fx.planA], {
             cwd: fx.root,
             encoding: "utf8",
             timeout: 20_000,

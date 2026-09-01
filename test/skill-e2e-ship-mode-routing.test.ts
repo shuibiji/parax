@@ -294,7 +294,7 @@ describeE2E("Ship mode routing in plan mode without publication", () => {
             expect(fixture.planPath).not.toBeNull();
             const selected = selectionCall(result);
             expect(selected?.output).toContain(`PLAN_SELECTED=${fixture.planPath!}`);
-            expect(String(selected?.input["command"] ?? "")).toContain("snapshot-durable");
+            expect(String(selected?.input["command"] ?? "")).toContain("read-published");
             expect(selected?.output).toContain(`"planPath":"${fixture.planPath!}"`);
             expect(result.output).toContain(basename(fixture.planPath!));
             const completionAgent = result.toolCalls.find((call) =>

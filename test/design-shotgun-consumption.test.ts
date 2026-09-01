@@ -54,8 +54,10 @@ describe("Design Shotgun artifact consumption", () => {
 
     test("keeps optional Plan writeback separate and never chooses newest", () => {
         const text = `${main()}\n${feedback()}`;
-        expect(text).toContain("ask a separate writeback question after approval");
-        expect(text).toContain("parax-plan.ts mockups-replace");
+        expect(text).toContain(
+            "ask a separate writeback question against that parsed Plan after approval",
+        );
+        expect(text).toContain("parax-plan.ts replace-mockups");
         expect(text).toContain("does not create or replace Proposed DESIGN.md");
         expect(text).toContain("never choose the newest file");
         expect(text).toContain("never edits application code");

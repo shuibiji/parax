@@ -60,16 +60,15 @@ system, preserves the existing proposed Decisions Log, updates only the staging 
 and publishes once:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts design-proposal-replace-staged "$PLAN_TEMP" "<design-system-input.json>" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts design-direction-replace-staged "$PLAN_TEMP" "<staged-direction.md>" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts replace-design-proposal "$PLAN_TEMP" "<design-system-input.json>" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts replace-design-direction "$PLAN_TEMP" "<staged-direction.md>" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 \`\`\`
 
-Use the exact \`PLAN_TEMP\` and \`PLAN_BASE\` paths printed by \`revision-prepare\`. A malformed
-semantic input, section, or stale durable Plan leaves \`PLAN_FILE\` unchanged and preserves staging
-for diagnosis.`;
+Use the exact \`PLAN_TEMP\` path printed by \`prepare-revision\`. A malformed semantic input,
+section, or revision leaves \`PLAN_FILE\` unchanged and preserves staging for diagnosis.`;
     } else if (mode === "review") {
         writePolicy = `A review may stage a structured semantic system update, but it must not overwrite root \`DESIGN.md\`.
 Show the exact rendered diff, obtain approval, and apply it only with \`parax-design.ts system write\` bound

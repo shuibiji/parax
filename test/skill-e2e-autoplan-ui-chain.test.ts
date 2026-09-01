@@ -34,12 +34,12 @@ import {
 
 const ROOT = join(import.meta.dir, "..");
 const periodicTest = evalsEnabled("periodic") ? test : test.skip;
-const UI_PLAN = `# Plan: Add account recovery UI
+const UI_PLAN = `# Plan
 
 ## Problem Statement
 Users who forget their password cannot regain access without contacting support.
 
-## Success Metric
+## Success Criteria
 A user can submit an email, receive privacy-safe status, recover from validation or network failure,
 and return to sign in without the page disclosing whether the account exists.
 
@@ -120,15 +120,15 @@ uses normal link styling. These values are the implementation contract.
 - Clearing the email after a network failure destroys recoverable user context.
 - Moving focus without an announced error leaves keyboard and screen-reader users disoriented.
 
-## Test Strategy
-- Test idle, invalid, sending, network error, retry, neutral success, and return navigation.
-- Assert identical visible success for registered and unregistered fixture responses.
-- Test keyboard order, focus restoration, accessible names and error association, live status, reflow,
-  reduced motion, contrast, and 44px targets.
-
 ## Implementation Tasks
-- Build the documented recovery route and every state with FormField and existing tokens.
-- Add behavioral, privacy, responsive, keyboard, and screen-reader tests for the complete flow.
+- [ ] **T1 (P1)** — recovery — Build the documented recovery route and every state
+  - Surfaced by: design — the complete recovery flow requires idle, invalid, sending, error, retry, success, and return states
+  - Files: src/routes/account-recovery.js
+  - Verify: Test idle, invalid, sending, network error, retry, neutral success, and return navigation
+- [ ] **T2 (P1)** — tests — Cover privacy, responsive, keyboard, and screen-reader behavior
+  - Surfaced by: design — the recovery flow must preserve privacy and accessibility across viewports and input methods
+  - Files: test/account-recovery.test.js
+  - Verify: Assert identical success responses, keyboard order, focus restoration, accessible names, error association, live status, reflow, reduced motion, contrast, and 44px targets
 `;
 
 /**

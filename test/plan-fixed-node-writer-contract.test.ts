@@ -36,7 +36,7 @@ describe("TypeScript-owned Plan nodes", () => {
 
         expect(resolver).toContain('"tasks": [');
         expect(resolver).toContain('"placeholder": null');
-        expect(resolver).toContain("implementation-tasks-replace-staged");
+        expect(resolver).toContain("parax-plan.ts replace-tasks");
         expect(resolver).toContain("TypeScript writer assigns");
         expect(resolver).not.toContain("**Markdown section** (write into plan body)");
         expect(resolver).not.toContain('map("- [ ] **T');
@@ -46,9 +46,9 @@ describe("TypeScript-owned Plan nodes", () => {
         const template = text("skills/plan-eng-review/sections/review-sections.md.tmpl");
         expectOrder(
             template,
-            "failure-modes-replace-staged",
+            "replace-failure-modes",
             "{{TASKS_SECTION_EMIT:plan-eng-review}}",
-            'plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
+            'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
         );
         expect(template).not.toContain("eng-sections-clean-staged");
         expect(template).toContain("FAILURE_MODES_INPUT");
@@ -58,9 +58,9 @@ describe("TypeScript-owned Plan nodes", () => {
         const generated = text("skills/plan-eng-review/sections/review-sections.md");
         expectOrder(
             generated,
-            "failure-modes-replace-staged",
-            "implementation-tasks-replace-staged",
-            'plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
+            "replace-failure-modes",
+            "replace-tasks",
+            'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
         );
         expect(generated).not.toContain("eng-sections-clean-staged");
         expect(generated).toContain("FAILURE_MODES_INPUT");
@@ -72,16 +72,16 @@ describe("TypeScript-owned Plan nodes", () => {
     test("Autoplan appends semantic decisions and aggregates semantic tasks", () => {
         const template = text("skills/autoplan/SKILL.md.tmpl");
         expect(template).toContain("DECISION_AUDIT_INPUT");
-        expect(template).toContain("decision-audit-append-staged");
+        expect(template).toContain("append-decision");
         expect(template).toContain("{{TASKS_SECTION_AGGREGATE}}");
         expect(template).not.toContain('decision-audit-read "$PLAN_TEMP"');
         expect(template).not.toContain("append a row to the `## Decision Audit Trail` section in `PLAN_TEMP`\nvia Edit");
 
         const generated = text("skills/autoplan/SKILL.md");
         expect(generated).toContain("DECISION_AUDIT_INPUT");
-        expect(generated).toContain("decision-audit-append-staged");
-        expect(generated).toContain("parax-phase-tasks.ts aggregate-staged");
-        expect(generated).toContain("implementation-tasks-merge-staged");
+        expect(generated).toContain("append-decision");
+        expect(generated).toContain("AUTOPLAN_TASKS_INPUT");
+        expect(generated).toContain("parax-plan.ts replace-tasks");
         expect(generated).not.toContain('decision-audit-read "$PLAN_TEMP"');
         expect(generated).not.toContain("append a row to the `## Decision Audit Trail` section in `PLAN_TEMP`\nvia Edit");
         expect(generated).not.toContain('map("- [ ] **T');
@@ -91,9 +91,9 @@ describe("TypeScript-owned Plan nodes", () => {
         const template = text("skills/plan-design-review/SKILL.md.tmpl");
         expectOrder(
             template,
-            "mockups-replace-staged",
+            "replace-mockups",
             "{{TASKS_SECTION_EMIT:design-review}}",
-            'plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
+            'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
             "## Step 7 — Publish implementation tasks",
         );
         expect(template.split("{{TASKS_SECTION_EMIT:design-review}}")).toHaveLength(2);
@@ -101,9 +101,9 @@ describe("TypeScript-owned Plan nodes", () => {
         const generated = text("skills/plan-design-review/SKILL.md");
         expectOrder(
             generated,
-            "mockups-replace-staged",
-            "implementation-tasks-replace-staged",
-            'plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
+            "replace-mockups",
+            "replace-tasks",
+            'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
             "## Step 7 — Publish implementation tasks",
             "parax-phase-tasks.ts publish 'design-review'",
         );

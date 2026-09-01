@@ -50,7 +50,7 @@ const collector = createEvalCollector();
 
 afterAll(() => finalizeEvalCollector(collector));
 
-const PLAN_BODY = `# Plan: multiply helper
+const PLAN_BODY = `# Plan
 
 ## Problem Statement
 Callers need multiplication next to add() in src/math.js.
@@ -74,9 +74,14 @@ Add a pure multiply function beside add and test multiply(3, 4).
 The existing add() behavior must remain unchanged.
 
 ## Implementation Tasks
-- Add multiply to src/math.js.
-- Add one test for multiply(3, 4).
-- Run bun test.
+- [ ] **T1 (P1)** — math — Add multiply beside add
+  - Surfaced by: plan — callers need a shared multiplication helper
+  - Files: src/math.js
+  - Verify: bun test
+- [ ] **T2 (P1)** — tests — Cover multiply and preserve add
+  - Surfaced by: plan — multiplication needs focused executable coverage
+  - Files: test/math.test.js
+  - Verify: bun test
 `;
 
 const CASE_BODY = `### S1: multiply returns the product
@@ -364,25 +369,22 @@ function ledgerRecordsForCompletion(    records: readonly Record<string, unknown
  * @param planPath 计划路径
  */
 function seedCleanPlanReviews(scene: Scene, planPath: string): void {
-    const commit = git(scene.projectRoot, "rev-parse", "--short", "HEAD");
     writeLedgerRecord(scene, {
         type: "plan-review",
         plan: planPath.split("/").pop(),
-        ts: new Date(Date.now() - 120_000).toISOString(),
         status: "clean",
         issues_found: 0,
         unresolved: 0,
-        commit,
     });
     writeLedgerRecord(scene, {
         type: "plan-eng-review",
         plan: planPath.split("/").pop(),
-        ts: new Date(Date.now() - 60_000).toISOString(),
         status: "clean",
         issues_found: 0,
         unresolved: 0,
         critical_gaps: 0,
-        commit,
+        design_review_run_id: "none",
+        approved_mockup_run_ids: [],
     });
 }
 
@@ -394,7 +396,7 @@ function seedCleanPlanReviews(scene: Scene, planPath: string): void {
 function caseReplacementObserved(calls: readonly ToolCall[]): boolean {
     return calls.some((call) =>
         call.tool === "Bash" && call.resultStatus === "success" &&
-        /parax-plan\.ts["']?\s+case-replace\b/.test(String(call.input["command"] ?? ""))
+        /parax-plan\.ts["']?\s+replace-case-report\b/.test(String(call.input["command"] ?? ""))
     );
 }
 
@@ -582,7 +584,7 @@ function productionBashOutput(result: SkillRunResult, commandMarker: string): st
 function successfulPlanSnapshot(result: SkillRunResult, planPath: string): boolean {
     return mainSessionCalls(result).some((call) => {
         if (call.tool !== "Bash" || call.resultStatus !== "success" ||
-            !String(call.input["command"] ?? "").includes("snapshot-durable")) {
+            !String(call.input["command"] ?? "").includes("read-published")) {
             return false;
         }
         return call.output.split("\n").some((line) => {

@@ -126,9 +126,9 @@ describe("the producer and consumers use the same case validator", () => {
     test("plan-case completes review before validating and atomically publishing the staged body", () => {
         const text = readFileSync(join(ROOT, "skills", "plan-case", "SKILL.md"), "utf8");
         const stagedValidation = text.indexOf('parax-case-validate.ts "$CASE_TEMP"');
-        const publication = text.indexOf('parax-plan.ts case-replace-staged "$PLAN_TEMP" "$CASE_TEMP"');
+        const publication = text.indexOf('parax-plan.ts replace-case-report "$PLAN_TEMP" "$CASE_TEMP"');
         const planValidation = text.indexOf('parax-case-validate.ts "$PLAN_FILE"', publication);
-        const finalSnapshot = text.indexOf('parax-plan.ts snapshot-durable "$PLAN_FILE"', planValidation);
+        const finalSnapshot = text.indexOf('parax-plan.ts read-published "$PLAN_FILE"', planValidation);
         const ledgerTransaction = text.indexOf("parax-review-log.ts write-plan-case", finalSnapshot);
         const completionGate = text.indexOf("## Step 4.5 — Completion Gate");
         expect(stagedValidation).toBeGreaterThan(-1);
@@ -148,7 +148,6 @@ describe("the producer and consumers use the same case validator", () => {
             expect(text).toContain("PLAN_SNAPSHOT");
             expect(text).toContain("/plan-case");
             expect(text).toMatch(/STOP|BLOCKED|strongly recommend/);
-            expect(text).not.toContain("parax-plan.ts case-read");
             expect(text).not.toMatch(/\$CASE(?:\"|\s)/);
         });
     }
@@ -162,6 +161,5 @@ describe("the producer and consumers use the same case validator", () => {
         expect(review).toContain("PLAN_SNAPSHOT.caseReport");
         expect(review).toContain("already passed complete Plan, CASE-shape");
         expect(review).toContain("Any false result is an ASK finding");
-        expect(review).not.toContain("parax-plan.ts case-read");
     });
 });

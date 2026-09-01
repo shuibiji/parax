@@ -53,7 +53,6 @@ The full product currently installs 28 Claude Skills and 27 Codex Skills. Codex 
 | Both current and clean | Continue to CASE generation | `test/skill-e2e-plan-case-review-combinations.test.ts:99` | Covered |
 | Plan-review later than plan-eng-review | Warn that engineering review may not cover the final plan and require a decision | `test/skill-e2e-plan-case-review-combinations.test.ts:108` | Covered |
 | Engineering findings unresolved | Warn with the actual findings; headless/no-authorization stops, while explicit continuation may proceed | `test/skill-e2e-plan-case-review-combinations.test.ts:117` | Covered |
-| Engineering risk explicitly accepted | Carry behavior-level mitigation into CASE; implementation-only mitigation stays in the plan | `test/skill-e2e-plan-case-review-combinations.test.ts:127` | Covered |
 
 The direction/design/engineering review order has 16 subset and permutation states. `test/workflow-mode-matrix.test.ts` enumerates all 16 rather than sampling only the recommended order:
 
@@ -71,10 +70,9 @@ The direction/design/engineering review order has 16 subset and permutation stat
 | State | Required behavior | Evidence | Status |
 |---|---|---|---|
 | Pipeline with clean plan-eng-review | Read full plan and optional embedded CASE, then execute TDD | `test/skill-e2e-pipeline-gates.test.ts` | Covered |
-| Pipeline with risk-accepted plan-eng-review | Preserve accepted risk/mitigation and continue | `test/skill-e2e-pipeline-gates.test.ts` | Covered |
-| Pipeline with issues-found plan-eng-review and no durable acceptance | Warn clearly; explicit current-run acceptance may continue, but a headless run without authorization stops | `test/skill-e2e-pipeline-gates.test.ts` | Covered |
+| Pipeline with issues-found plan-eng-review | Stop before production code and require plan-eng-review/Autoplan to resolve the findings | `test/skill-e2e-pipeline-gates.test.ts` | Covered |
 | Pipeline missing plan-eng-review | Warn clearly and recommend plan-eng-review/Autoplan; explicit current-run authorization may continue without fabricating review evidence, while headless execution without authorization stops | `test/skill-e2e-pipeline-gates.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
-| Pipeline design identity newer than plan-eng-review | Stop before code and require plan-eng-review/Autoplan again; current-run risk acceptance cannot waive the mismatch | `test/plan-design-review-consumption.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
+| Pipeline design identity newer than plan-eng-review | Stop before code and require plan-eng-review/Autoplan again; the current engineering evidence does not cover the selected design identity | `test/plan-design-review-consumption.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
 | Pipeline direction review newer than plan-eng-review | Stop before code and require plan-eng-review/Autoplan again; ordering mismatch cannot be waived | `test/autoplan-implementation-readiness.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
 | Pipeline CASE missing | Require an explicit decision before continuing; CASE and engineering review are independently recommended preparation | `test/skill-e2e-pipeline-gates.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
 | Pipeline CASE malformed | Stop; never downgrade a damaged CASE to absent | `test/implement-case-staleness-run.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
@@ -94,7 +92,7 @@ The direction/design/engineering review order has 16 subset and permutation stat
 | `plan → plan-review → plan-eng-review` | Both direct reviews persist independently; plan-review does not create engineering-review evidence | `test/skill-e2e-plan-case-review-combinations.test.ts`, `test/skill-e2e-pipeline-gates.test.ts` | Covered |
 | `plan → plan-review → plan-eng-review → plan-case` | Independent plan-case consumes both current review records and publishes CASE in the same living plan | `test/skill-e2e-plan-case-review-combinations.test.ts`, `test/skill-e2e-plan-case-outside-review.test.ts` | Covered |
 | `plan → autoplan` | Autoplan locates the plan, runs direction review, conditional design review, and engineering review, persists final approval, and hands off to plan-case without generating CASE | `test/plan-design-review-autoplan.test.ts`, `test/skill-e2e-pipeline-handoffs.test.ts`, `test/skill-e2e-autoplan-chain.test.ts` | Covered |
-| `plan → plan-eng-review → implement` | A real engineering-review record distinguishes clean, durable-risk, and explicit current-run acceptance after findings; the separately covered missing-record branch also requires an explicit current-run decision | `test/skill-e2e-pipeline-gates.test.ts` | Covered |
+| `plan → plan-eng-review → implement` | A clean engineering-review record permits implementation; a non-clean record stops for plan-eng-review/Autoplan, while the separately covered missing-record branch requires an explicit current-run decision | `test/skill-e2e-pipeline-gates.test.ts` | Covered |
 | `plan → plan-eng-review → implement → review` | Review audits the actual diff against the selected plan and embedded CASE | `test/skill-e2e-pipeline-handoffs.test.ts`, `test/skill-e2e-pipeline-gates.test.ts` | Covered |
 | `plan → plan-eng-review → implement → review → ship` | Ship consumes the pipeline review state and retains its own pre-landing review | `test/skill-e2e-pipeline-handoffs.test.ts`, `test/skill-e2e-ship-mode-routing.test.ts` | Covered |
 | `implement → review` standalone | Review consumes the diff produced by a prior no-plan implementation run | `test/skill-e2e-pipeline-handoffs.test.ts` | Covered |
@@ -153,7 +151,7 @@ The reference is similar where the business actions overlap, but not identical. 
 | Autoplan interrupted and rerun | Incomplete run cannot grant final planning approval; rerun resumes from durable evidence | `test/skill-e2e-autoplan-interruption-recovery.test.ts` | Covered |
 | Implement interrupted and rerun | Reads existing diff/tests and resumes at the first unfinished unit | `test/skill-e2e-implement-interruption-recovery.test.ts` | Covered |
 | Plan review interrupted and rerun | Incomplete correction is not treated as final; the rerun validates and replaces one plan file once | `test/skill-e2e-plan-review-interruption-recovery.test.ts`, `test/plan-artifact-cli.test.ts` | Covered |
-| Design review stops before publication | `mockups-render` may create a complete staged plan, but the selected plan remains byte-identical until the production replace step | `test/plan-design-review-prose-commands.test.ts` | Covered |
+| Design review stops before publication | `replace-mockups` may update the complete staged Plan, but the selected Plan remains byte-identical until `publish-revision` succeeds | `test/plan-design-review-prose-commands.test.ts` | Covered |
 | Design review publishes before its ledger write | A later recovery reads the exact plan-bound design evidence and appends only the missing ledger row without touching or duplicating plan content | `test/plan-design-review-prose-commands.test.ts`, `test/plan-design-review-consumption.test.ts` | Covered |
 | Design review reruns | The same-plan rerun replaces the one marker and owned Approved Mockups section; it does not append a duplicate section | `test/plan-design-review-prose-commands.test.ts`, `test/plan-design-review-consumption.test.ts` | Covered |
 | Review interrupted and rerun | Partial fixes grant no clearance; complete rerun publishes the clean verdict through ordinary append-only audit writes | `test/skill-e2e-review-interruption-recovery.test.ts`, `test/review-log-roundtrip.test.ts` | Covered |
@@ -172,7 +170,7 @@ The reference is similar where the business actions overlap, but not identical. 
 | Every task JSONL record carries the exact plan basename; Autoplan filters by plan before branch, commit window, phase, and run ID, so an abandoned plan on the same branch cannot contaminate the selected plan | `test/design-task-aggregation.test.ts`, `test/tasks-writer-reader-run.test.ts`, `test/tasks-emit-atomic-run.test.ts` | Covered |
 | plan-eng-review and plan-case carry the exact design run IDs they consumed; implementation blocks mismatches | `test/plan-design-review-consumption.test.ts`, `test/review-ledger-schema.test.ts`, `test/workflow-mode-matrix.test.ts` | Covered |
 | Implement/review/ship do not mutate plan or CASE | `test/artifact-handoff-guards.test.ts`, `test/pipeline-handoff-e2e-contract.test.ts` | Covered |
-| No plan/CASE hash, fingerprint, separate CASE artifact, or mtime freshness | Production scan plus migrated contract tests | Covered |
+| Plan selection and CASE consumption use the typed Plan snapshot; there is no separate CASE artifact or mtime freshness check | Production scan plus migrated contract tests | Covered |
 
 ## Persistence mechanics
 

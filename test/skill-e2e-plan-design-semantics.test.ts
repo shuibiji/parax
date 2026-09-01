@@ -11,7 +11,7 @@ import {evalsEnabled, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 const ROOT = join(import.meta.dir, "..");
 const gateTest = evalsEnabled("gate") ? test : test.skip;
 
-const PLAN_BASE = `# Plan: Account recovery page
+const PLAN_BASE = `# Plan
 
 ## Problem Statement
 Users who forget their password cannot regain access.
@@ -273,8 +273,14 @@ gateTest("seven bounded passes produce a plan that independently satisfies all d
             ...acceptedDecisions.map((decision) => `- ${decision}`),
             ...sections,
             "## Implementation Tasks",
-            "- Implement every documented state, responsive rule, accessibility behavior, and resolved design decision.",
-            "- Verify the state and journey tables with component, keyboard, screen-reader, reflow, and failure-path tests.",
+            "- [ ] **T1 (P1)** — recovery — Implement every documented state and resolved design decision",
+            "  - Surfaced by: design — the seven design passes define the complete interaction contract",
+            "  - Files: src/routes/account-recovery.tsx",
+            "  - Verify: Run component, keyboard, screen-reader, reflow, and failure-path tests",
+            "- [ ] **T2 (P1)** — tests — Verify state, journey, responsive, and accessibility behavior",
+            "  - Surfaced by: design — the state and journey tables require executable coverage",
+            "  - Files: test/account-recovery.test.tsx",
+            "  - Verify: Run component, keyboard, screen-reader, reflow, and failure-path tests",
             "",
             "## Design Review Completion",
             `- Resolved decisions: ${resolved}`,

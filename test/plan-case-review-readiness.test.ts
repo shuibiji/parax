@@ -46,14 +46,12 @@ function readinessProblems(body: string): string[] {
         ["review selection ownership", "selects the newest exact-plan `plan-review` and `plan-eng-review` records"],
         ["ready review pair", "engineering `record.ts` is not older than the plan-review `record.ts`"],
         ["reverse review order", "plan-review `record.ts` is later than the engineering `record.ts`"],
-        ["standalone engineering review", "Engineering is ready or risk-accepted but plan-review is `absent`"],
+        ["standalone engineering review", "Engineering is ready but plan-review is `absent`"],
         ["missing engineering review", "Plan-review is ready but engineering is `absent`"],
         ["unresolved review", "Either state is `unresolved`"],
         ["no review state", "Both states are `absent`"],
         ["seven-day age", "olderThanSevenDays:true"],
         ["commit distance", "newestReview.commitsSince"],
-        ["risk acceptance", "risk-accepted"],
-        ["accepted mitigation coverage", "carry every behavior-level mitigation into CASE coverage"],
     ] as const;
     for (const [name, marker] of required) {
         if (!gate.includes(marker)) {
@@ -98,7 +96,7 @@ describe("Plan Case planning-review combinations", () => {
 
     test("rejects removal of the standalone engineering-review branch", () => {
         const body = read(PRODUCTS[0]).replace(
-            "Engineering is ready or risk-accepted but plan-review is `absent`",
+            "Engineering is ready but plan-review is `absent`",
             "Engineering review has another state",
         );
         expect(readinessProblems(body)).toContain(
@@ -115,18 +113,6 @@ describe("Plan Case planning-review combinations", () => {
         expect(body, "mutation did not reach the reverse-order branch").not.toBe(source);
         expect(readinessProblems(body)).toContain(
             "reverse review order is missing",
-        );
-    });
-
-    test("rejects loss of accepted-risk case coverage", () => {
-        const source = read(PRODUCTS[0]);
-        const body = source.replace(
-            /carry every behavior-level\s+mitigation into CASE coverage/,
-            "mention the accepted risk in conversation",
-        );
-        expect(body, "mutation did not reach the plan-case template").not.toBe(source);
-        expect(readinessProblems(body)).toContain(
-            "accepted mitigation coverage is missing",
         );
     });
 });

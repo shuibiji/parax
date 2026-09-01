@@ -33,7 +33,7 @@ function expectOrder(source: string, ...markers: string[]): void {
 describe("Plan snapshot lineage", () => {
     test("selection returns one closed typed snapshot", () => {
         const resolver = text("scripts/resolvers/gen-plan-selection-policy.ts");
-        expect(resolver).toContain('snapshot-durable "<selected-plan>"');
+        expect(resolver).toContain('read-published "$PLAN_FILE"');
         expect(resolver).toContain(
             "\\`planPath\\`, \\`body\\`,",
         );
@@ -49,66 +49,55 @@ describe("Plan snapshot lineage", () => {
         ]) {
             expect(resolver).toContain(field);
         }
-        expect(resolver).toContain("Do not reopen the durable file or call");
+        expect(resolver).toContain("Do not reopen the durable file, call");
     });
 
-    test("Plan Case publishes one baseline-protected complete revision", () => {
+    test("Plan Case publishes one complete typed revision", () => {
         const skill = text("skills/plan-case/SKILL.md.tmpl");
         expectOrder(
             skill,
-            'revision-prepare "$PLAN_FILE" "$PLAN_SHA256"',
-            'case-replace-staged "$PLAN_TEMP" "$CASE_TEMP"',
-            'check "$PLAN_TEMP"',
-            'plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
-            '"type":"plan-case"',
+            'prepare-revision "$PLAN_FILE"',
+            'replace-case-report "$PLAN_TEMP" "$CASE_TEMP"',
+            'read-revision "$PLAN_TEMP"',
+            'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
+            "parax-review-log.ts write-plan-case",
         );
-        expect(skill).toContain("A stale selected SHA stops");
-        expect(skill).toContain("stale `plan-replace`");
-        expect(skill).not.toContain('case-replace "$PLAN_FILE"');
     });
 
     test("review report publication uses a fresh staged transaction", () => {
         const resolver = text("scripts/resolvers/gen-plan-file-review-report.ts");
         expectOrder(
             resolver,
-            'snapshot-durable "$PLAN_FILE"',
-            'revision-prepare "$PLAN_FILE" "$REPORT_PLAN_SHA256"',
-            'report-replace-staged "$PLAN_TEMP" "$REPORT_TEMP"',
-            'check "$PLAN_TEMP"',
-            'plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
+            'read-published "$PLAN_FILE"',
+            'prepare-revision "$PLAN_FILE"',
+            'replace-review-report "$PLAN_TEMP" "$REPORT_TEMP"',
+            'read-revision "$PLAN_TEMP"',
+            'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
         );
-        expect(resolver).toContain("Never force a stale report onto a newer Plan");
-        expect(resolver).not.toContain('report-replace "$PLAN_FILE"');
     });
 
-    test("Design Shotgun writeback uses the selected snapshot baseline", () => {
+    test("Design Shotgun writeback uses the selected typed revision", () => {
         const section = text("skills/design-shotgun/sections/feedback-and-approval.md.tmpl");
         expectOrder(
             section,
-            'snapshot-durable "$PLAN_FILE"',
-            'revision-prepare "$PLAN_FILE" "$PLAN_SHA256"',
-            "mockups-replace-staged",
-            'plan-replace \\\n  "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
+            'read-published "$PLAN_FILE"',
+            'prepare-revision "$PLAN_FILE"',
+            "replace-mockups",
+            'publish-revision \\\n  "$PLAN_FILE" "$PLAN_TEMP"',
         );
-        expect(section).toContain("never force the approved row onto a newer Plan");
-        expect(section).not.toContain('mockups-replace \\\n  "$PLAN_FILE"');
     });
 
     test("read-only consumers use the one strict Plan result without polling the source", () => {
         const implement = text("skills/implement/SKILL.md.tmpl");
         expect(implement).toContain("PLAN_SNAPSHOT.body");
         expect(implement).toContain("PLAN_SNAPSHOT.failureModes");
-        expect(implement).not.toContain("snapshot-check");
 
         const review = text("skills/review/SKILL.md.tmpl");
         expect(review).toContain("PLAN_SNAPSHOT.body");
         expect(review).toContain("PLAN_SNAPSHOT.implementationTasks");
-        expect(review).not.toContain("snapshot-check");
 
         const ship = text("skills/ship/sections/pre-merge-review.md.tmpl");
         expect(ship).toContain("PLAN_SNAPSHOT.caseReport");
-        expect(ship).not.toContain("snapshot-check");
-        expect(ship).not.toContain('case-read "$PLAN_PATH"');
     });
 
     test("production prose has no durable partial Plan writer", () => {
@@ -117,11 +106,11 @@ describe("Plan snapshot lineage", () => {
             ...new Bun.Glob("scripts/**/*.ts").scanSync({cwd: ROOT}),
         ];
         const forbidden = [
-            /parax-plan\.ts case-replace\s+"\$PLAN_FILE"/,
-            /parax-plan\.ts report-replace\s+"\$PLAN_FILE"/,
-            /parax-plan\.ts mockups-replace\s+"\$PLAN_FILE"/,
-            /parax-plan\.ts design-proposal-replace\s+"\$PLAN_FILE"/,
-            /parax-plan\.ts design-direction-replace\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts replace-case-report\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts replace-review-report\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts replace-mockups\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts replace-design-proposal\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts replace-design-direction\s+"\$PLAN_FILE"/,
         ];
         const offenders: string[] = [];
         for (const relative of files) {

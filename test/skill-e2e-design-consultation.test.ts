@@ -382,7 +382,7 @@ describeE2E("Design Consultation", () => {
         try {
             const result = await executeConsultation(fx, "approved-plan-proposal", [
                 `The user selected Plan mode for exact Plan ${join(fx.root, planName)} and explicitly approved semantic input ${staged} plus direction from exact run ${runDir}.`,
-                "Use only parax-plan revision-prepare, design-proposal-replace-staged, design-direction-replace-staged, check, and plan-replace. Do not create or modify root DESIGN.md and do not create backlog work.",
+                "Use only parax-plan prepare-revision, replace-design-proposal, replace-design-direction, read-revision, publish-revision, and read-published. Do not create or modify root DESIGN.md and do not create backlog work.",
             ].join(" "));
             const plan = readFileSync(join(fx.root, planName), "utf8");
             expect(plan).toContain("## Proposed DESIGN.md");
@@ -392,10 +392,10 @@ describeE2E("Design Consultation", () => {
             expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
             const commands = result.toolCalls.filter((call) => call.tool === "Bash")
                 .map((call) => String(call.input.command ?? "")).join("\n");
-            expect(commands).toContain("revision-prepare");
-            expect(commands).toContain("design-proposal-replace-staged");
-            expect(commands).toContain("design-direction-replace-staged");
-            expect(commands).toContain("plan-replace");
+            expect(commands).toContain("prepare-revision");
+            expect(commands).toContain("replace-design-proposal");
+            expect(commands).toContain("replace-design-direction");
+            expect(commands).toContain("publish-revision");
         } finally {
             fx.cleanup();
         }
@@ -423,11 +423,25 @@ describeE2E("Design Consultation", () => {
         const oldProposal = join(fx.root, "old-plan-proposal.json");
         const oldPlanDesign = APPROVED_DESIGN.replace("Compact industrial utility", "Old Plan dense utility");
         writeDesignInput(oldProposal, oldPlanDesign);
+        const prepared = Bun.spawnSync([
+            "bun", join(fx.root, "bin/parax-plan.ts"),
+            "prepare-revision", join(fx.root, planName),
+        ], {cwd: fx.root, stdout: "pipe", stderr: "pipe"});
+        expect(prepared.exitCode, prepared.stderr.toString()).toBe(0);
+        const planTemp = prepared.stdout.toString().split("\n")
+            .find((line) => line.startsWith("PLAN_TEMP="))
+            ?.slice("PLAN_TEMP=".length);
+        expect(planTemp).toBeDefined();
         const seeded = Bun.spawnSync([
             "bun", join(fx.root, "bin/parax-plan.ts"),
-            "design-proposal-replace", join(fx.root, planName), oldProposal,
+            "replace-design-proposal", planTemp!, oldProposal,
         ], {cwd: fx.root, stdout: "pipe", stderr: "pipe"});
         expect(seeded.exitCode, seeded.stderr.toString()).toBe(0);
+        const published = Bun.spawnSync([
+            "bun", join(fx.root, "bin/parax-plan.ts"),
+            "publish-revision", join(fx.root, planName), planTemp!,
+        ], {cwd: fx.root, stdout: "pipe", stderr: "pipe"});
+        expect(published.exitCode, published.stderr.toString()).toBe(0);
         const runDir = approvedRun(fx.root, "conflict-consultation", "Use the compact industrial dashboard");
         const staged = join(fx.root, "resolved-plan-proposal.json");
         writeDesignInput(staged, APPROVED_DESIGN, {
@@ -447,7 +461,7 @@ describeE2E("Design Consultation", () => {
             expect(plan).toContain("Use the compact industrial dashboard");
             expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
             expect(result.toolCalls.some((call) =>
-                call.tool === "Bash" && String(call.input.command ?? "").includes("design-proposal-replace")
+                call.tool === "Bash" && String(call.input.command ?? "").includes("replace-design-proposal")
             )).toBe(true);
         } finally {
             fx.cleanup();

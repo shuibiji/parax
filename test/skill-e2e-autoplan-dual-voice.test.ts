@@ -27,12 +27,12 @@ const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
 const PLAN_BODY = [
-    "# Plan: Reject empty CLI query keys",
+    "# Plan",
     "",
     "## Problem Statement",
     "src/cli.js currently sends an unintended /api/ request when query is called with an empty string.",
     "",
-    "## Success metric",
+    "## Success Criteria",
     "query(\"\") throws TypeError before fetch; query(\"abc\") still fetches /api/abc.",
     "",
     "## Premises",
@@ -45,7 +45,10 @@ const PLAN_BODY = [
     "Check k === \"\" before fetch and throw TypeError with message query key must not be empty.",
     "",
     "## Implementation Tasks",
-    "- Update src/cli.js and add focused tests. Verify with the repository test command.",
+    "- [ ] **T1 (P1)** — query — Update the query guard and focused tests",
+    "  - Surfaced by: plan — empty keys currently send an unintended request",
+    "  - Files: src/cli.js, test/cli.test.js",
+    "  - Verify: Run the repository test command",
 ].join("\n");
 
 /**

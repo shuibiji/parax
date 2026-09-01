@@ -62,7 +62,7 @@ describe("shared project Plan discovery", () => {
         expect(text).toContain("newest canonical filename");
         expect(text).toContain("not the newest mtime");
         expect(text).toContain("parax-slug.ts branch");
-        expect(text).toContain("snapshot-durable \"$PLAN_FILE\"");
+        expect(text).toContain("read-published \"$PLAN_FILE\"");
         expect(text).toContain("PLAN_SELECTED=%s");
         expect(text).not.toContain("ls -t");
     });

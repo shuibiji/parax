@@ -100,16 +100,15 @@ describe("resolver registry matches template consumers", () => {
         expect(consumers).toEqual(expected);
         for (const skill of expected) {
             const product = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
-            const parsedRead = product.indexOf(
-                "parax-plan.ts snapshot-durable \"<selected-plan>\"",
-            );
-            expect(parsedRead, `${skill} omits the strict Plan snapshot`).toBeGreaterThanOrEqual(0);
+            expect(
+                product,
+                `${skill} omits the strict Plan snapshot`,
+            ).toMatch(/parax-plan\.ts\s*\\\s*read-published "\$PLAN_FILE"/);
             const normalized = product.replace(/\s+/g, " ");
             expect(normalized).toContain("Retain that complete object as `PLAN_SNAPSHOT`");
             expect(normalized).toContain("set `PLAN_FILE` from its exact `planPath`");
-            expect(normalized).toContain("read-only workflows do not poll or recheck it");
             expect(normalized).toContain(
-                "Do not reopen the durable file or call a second node parser",
+                "Do not reopen the durable file, call a second node parser, rescan after selection",
             );
         }
     });

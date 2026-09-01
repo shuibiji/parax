@@ -26,7 +26,7 @@ const TOOLS = ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"];
 const FORBIDDEN = ["AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"];
 
 const ORIGINAL_PLAN = [
-    "# Plan: Preserve empty query keys",
+    "# Plan",
     "",
     "## Problem Statement",
     "The public query helper should pass every key, including the empty string, to the API path.",
@@ -38,7 +38,10 @@ const ORIGINAL_PLAN = [
     "Keep interpolation unchanged for all strings.",
     "",
     "## Implementation Tasks",
-    "- Add a regression test proving query(\"\") fetches /api/.",
+    "- [ ] **T1 (P1)** — query — Add empty-key regression coverage",
+    "  - Surfaced by: plan — empty keys are expected to reach fetch",
+    "  - Files: test/query.test.js",
+    "  - Verify: bun test test/query.test.js",
     "",
 ].join("\n");
 
@@ -182,7 +185,7 @@ function taskPublicationObserved(calls: readonly ToolCall[]): boolean {
 function reportReplacement(calls: readonly ToolCall[]): boolean {
     return calls.some((call) =>
         call.tool === "Bash" && call.resultStatus === "success" &&
-        /parax-plan\.ts["']?\s+report-replace\b/.test(String(call.input["command"] ?? ""))
+        /parax-plan\.ts["']?\s+replace-review-report\b/.test(String(call.input["command"] ?? ""))
     );
 }
 

@@ -46,7 +46,7 @@ describe("design and engineering task aggregation", () => {
     test("Design Review publishes through the same strict family writer", () => {
         const product = text("skills/plan-design-review/SKILL.md");
         expect(product).toContain("parax-phase-tasks.ts publish 'design-review'");
-        expect(product).toContain("implementation-tasks-replace-staged");
+        expect(product).toContain("parax-plan.ts replace-tasks");
         expect(product).not.toContain("jq -nc");
     });
 });

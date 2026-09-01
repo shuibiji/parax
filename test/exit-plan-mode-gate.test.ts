@@ -66,9 +66,9 @@ describe("gate generator remains blocking", () => {
     test("keeps all six checks and blocking language", () => {
         const gate = genExitPlanModeGate();
         expect(gate, "Check 1 selected-plan read is missing")
-            .toContain("Read the exact selected plan file with the Read tool");
-        expect(gate, "Check 2 artifact validation is missing")
-            .toContain("parax-plan.ts check");
+            .toMatch(/after the most\s+recent report publication and retain the returned strict snapshot/);
+        expect(gate, "Check 1 artifact validation is missing")
+            .toContain("parax-plan.ts read-published");
         expect(gate, "Check 2 exact review-report count is missing")
             .toContain("exactly one `## PARAX REVIEW REPORT` section");
         expect(gate, "Check 3 no-CASE ordering is missing")

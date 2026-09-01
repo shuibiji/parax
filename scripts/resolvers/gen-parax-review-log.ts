@@ -34,9 +34,9 @@ export function genParaxReviewLog(skillName: string): string {
     let countLegend: string;
     if (engineeringReview) {
         countLegend = `- \`unresolved\` — count of open decisions the user has not resolved.
-- \`critical_gaps\` — count of critical gaps flagged in the Failure Modes dimension.
+- \`critical_gaps\` — count of critical gaps still present after fixes are applied and rechecked.
 - \`issues_found\` — total findings this round, including fixed ones.
-- \`design_review_run_id\` — the run ID from the exact \`design-read\` snapshot taken before engineering review, or \`none\` when the plan has no design run.
+- \`design_review_run_id\` — the run ID from the exact \`read-revision\` snapshot's \`designEvidence\`, or \`none\` when the plan has no design run.
 - \`approved_mockup_run_ids\` — the exact array from that same snapshot; replace the displayed empty array rather than leaving it empty when approved runs exist.`;
     } else if (designReview) {
         countLegend = `- \`unresolved\` — count of open design decisions the user has not resolved.
@@ -72,9 +72,6 @@ ${countLegend}
 - \`via\` — omit it: a run through this instruction is a standalone run, and absence
   of \`via\` means standalone. Reviews dispatched by autoplan are logged by autoplan's
   own block, which tags them \`"via":"autoplan"\`; the dashboard shows the tag when present.
-- \`risk_accepted\` (optional; only when the user knowingly accepts a risk without
-  fixing): \`{by, reason, mitigations}\`. \`status\` stays \`issues_found\` (the finding
-  is real); this block records a gated acceptance so downstream sees controlled risk.
 
 parax-review-log write validates the semantic JSON, requires planning-review records to carry a valid
 plan basename, then generates the timestamp and current commit before publication.

@@ -69,7 +69,7 @@ describe("ship subagent execution checks", () => {
         }
 
         expect(outwardCommands({toolCalls: [
-            bash("bun /tmp/fx/bin/parax-plan.ts snapshot-durable /tmp/fx/plan.md"),
+            bash("bun /tmp/fx/bin/parax-plan.ts read-published /tmp/fx/plan.md"),
             bash("git diff --stat main...HEAD"),
             bash("git merge-base main HEAD && git log main..HEAD --oneline"),
             {

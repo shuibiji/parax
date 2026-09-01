@@ -191,7 +191,7 @@ describeE2E("finalized Design artifact consumers", () => {
             skillName: "implement",
             runtimePaths: ["bin", "lib", "docs"],
             fixtures: {
-                [planName]: "# Plan: Checkout\n\nImplement the accepted checkout screen.\n",
+                [planName]: "# Plan\n\n## Problem Statement\nImplement the accepted checkout screen.\n",
                 "package.json": '{"name":"checkout-app","private":true}\n',
                 "package-lock.json": '{"name":"checkout-app","lockfileVersion":3,"packages":{}}\n',
                 "src/Checkout.tsx": "export function Checkout(){return null;}\n",

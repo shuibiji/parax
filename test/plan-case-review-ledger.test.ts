@@ -68,11 +68,10 @@ function writeReview(record: Record<string, unknown>): void {
 
 /**
  * 读取 Plan Case 使用的严格评审状态
- * @param sha256 计划摘要
  * @returns 子进程结果
  */
-function readPlanCase(sha256: string = planSha()) {
-    return run([process.execPath, REVIEW_LOG, "read-plan-case", plan, sha256]);
+function readPlanCase() {
+    return run([process.execPath, REVIEW_LOG, "read-plan-case", plan]);
 }
 
 /**
@@ -93,16 +92,14 @@ function planCaseInput(input: Record<string, unknown> = {
 /**
  * 发布 Plan Case 完成记录
  * @param inputPath 语义输入路径
- * @param sha256 计划摘要
  * @returns 子进程结果
  */
-function writePlanCase(inputPath: string, sha256: string = planSha()) {
+function writePlanCase(inputPath: string) {
     return run([
         process.execPath,
         REVIEW_LOG,
         "write-plan-case",
         plan,
-        sha256,
         inputPath,
     ]);
 }
@@ -145,7 +142,6 @@ describe("Plan Case typed Review Ledger chain", () => {
         const state = JSON.parse(result.stdout.toString());
         expect(Object.keys(state)).toEqual([
             "planPath",
-            "sha256",
             "planBasename",
             "designReviewRunId",
             "approvedMockupRunIds",
@@ -163,7 +159,7 @@ describe("Plan Case typed Review Ledger chain", () => {
         expect(existsSync(join(projectDir, "main-reviews.jsonl"))).toBe(false);
     });
 
-    test("selects exact-plan records and classifies accepted engineering risk", () => {
+    test("selects exact-plan records and classifies non-clean engineering review as unresolved", () => {
         writeReview({
             type: "plan-review",
             status: "clean",
@@ -180,23 +176,13 @@ describe("Plan Case typed Review Ledger chain", () => {
             critical_gaps: 0,
             design_review_run_id: "none",
             approved_mockup_run_ids: [],
-            risk_accepted: {
-                by: "operator",
-                reason: "Known compatibility limit",
-                mitigations: "Return a clear error",
-            },
         });
 
         const result = readPlanCase();
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const state = JSON.parse(result.stdout.toString());
         expect(state.planReview.state).toBe("ready");
-        expect(state.engineeringReview.state).toBe("risk-accepted");
-        expect(state.engineeringReview.record.risk_accepted).toEqual({
-            by: "operator",
-            reason: "Known compatibility limit",
-            mitigations: "Return a clear error",
-        });
+        expect(state.engineeringReview.state).toBe("unresolved");
         expect(state.newestReview.commitsSince).toBe(0);
     });
 
@@ -246,7 +232,7 @@ describe("Plan Case typed Review Ledger chain", () => {
             caseBody,
             "### S1: Build it\nGiven valid input\nWhen it runs\nThen it returns HTTP 200\n",
         );
-        const prepared = run([process.execPath, PLAN_CLI, "revision-prepare", plan]);
+        const prepared = run([process.execPath, PLAN_CLI, "prepare-revision", plan]);
         expect(prepared.exitCode, prepared.stderr.toString()).toBe(0);
         const revision = Object.fromEntries(
             prepared.stdout.toString().trim().split("\n").map((line) => {
@@ -254,11 +240,10 @@ describe("Plan Case typed Review Ledger chain", () => {
                 return [line.slice(0, separator), line.slice(separator + 1)];
             }),
         );
-        writeFileSync(revision["PLAN_TEMP"]!, readFileSync(plan));
         const staged = run([
             process.execPath,
             PLAN_CLI,
-            "case-replace-staged",
+            "replace-case-report",
             revision["PLAN_TEMP"]!,
             caseBody,
         ]);
@@ -266,26 +251,26 @@ describe("Plan Case typed Review Ledger chain", () => {
         const published = run([
             process.execPath,
             PLAN_CLI,
-            "plan-replace",
+            "publish-revision",
             plan,
             revision["PLAN_TEMP"]!,
-            revision["PLAN_BASE"]!,
         ]);
         expect(published.exitCode, published.stderr.toString()).toBe(0);
-        const snapshotResult = run([process.execPath, PLAN_CLI, "snapshot-durable", plan]);
+        const snapshotResult = run([process.execPath, PLAN_CLI, "read-published", plan]);
         expect(snapshotResult.exitCode, snapshotResult.stderr.toString()).toBe(0);
         const snapshot = JSON.parse(snapshotResult.stdout.toString());
+        const finalSha = planSha();
         expect(snapshot.caseReport).toContain("### S1: Build it");
 
         const input = planCaseInput();
-        const first = writePlanCase(input, snapshot.sha256);
+        const first = writePlanCase(input);
         expect(first.exitCode, first.stderr.toString()).toBe(0);
         const written = JSON.parse(first.stdout.toString());
         expect(written.records.map((record: Record<string, unknown>) => record.type))
             .toEqual(["plan-case", "outside-voice"]);
         expect(written.records[0]).toMatchObject({
             plan: basename(plan),
-            plan_sha256: snapshot.sha256,
+            plan_sha256: finalSha,
             design_review_run_id: "none",
             approved_mockup_run_ids: [],
         });
@@ -293,13 +278,13 @@ describe("Plan Case typed Review Ledger chain", () => {
         expect(statSync(written.ledgerPath).mode & 0o777).toBe(0o600);
         const inode = statSync(written.ledgerPath).ino;
 
-        const repeated = writePlanCase(input, snapshot.sha256);
+        const repeated = writePlanCase(input);
         expect(repeated.exitCode, repeated.stderr.toString()).toBe(0);
         expect(statSync(written.ledgerPath).ino).toBe(inode);
         expect(readFileSync(written.ledgerPath, "utf8").trim().split("\n")).toHaveLength(2);
     });
 
-    test("rejects missing CASE stale SHA and malformed input without a ledger", () => {
+    test("rejects missing CASE and malformed input without a ledger", () => {
         const input = planCaseInput();
         const missing = writePlanCase(input);
         expect(missing.exitCode).toBe(1);
@@ -312,11 +297,6 @@ describe("Plan Case typed Review Ledger chain", () => {
             "## PARAX CASE REPORT\n\n" +
             "### S1: Build it\nGiven valid input\nWhen it runs\nThen it returns HTTP 200\n",
         );
-        const stale = writePlanCase(input, "0".repeat(64));
-        expect(stale.exitCode).toBe(1);
-        expect(stale.stderr.toString()).toContain("stale Plan snapshot");
-        expect(existsSync(join(projectDir, "main-reviews.jsonl"))).toBe(false);
-
         writeFileSync(input, '{"source":"unavailable"}\n');
         const malformed = writePlanCase(input);
         expect(malformed.exitCode).toBe(1);

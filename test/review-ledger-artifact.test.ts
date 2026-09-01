@@ -13,7 +13,6 @@ import {
     symlinkSync,
     writeFileSync,
 } from "node:fs";
-import {createHash} from "node:crypto";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
@@ -105,7 +104,6 @@ function autoplanInput(): Record<string, unknown> {
             criticalGaps: 0,
             designReviewRunId: "design-run",
             approvedMockupRunIds: ["mockup-run"],
-            riskAccepted: null,
         },
         engineeringReviewVoice: {
             status: "clean",
@@ -139,13 +137,11 @@ function writeReview(record: Record<string, unknown> = reviewInput()) {
 function writeAutoplan(input: Record<string, unknown>) {
     const path = join(sandbox, "autoplan-review.json");
     writeFileSync(path, `${JSON.stringify(input, null, 2)}\n`);
-    const sha256 = createHash("sha256").update(readFileSync(planFile)).digest("hex");
     const result = Bun.spawnSync([
         process.execPath,
         REVIEW_LOG,
         "write-autoplan",
         planFile,
-        sha256,
         path,
     ], {
         cwd: repo,
@@ -321,31 +317,6 @@ describe("Review Ledger artifact", () => {
                 "plan-eng-review",
                 "autoplan-voices",
             ]);
-    });
-
-    test("rejects a stale final Plan snapshot before writing any review row", () => {
-        const inputPath = join(sandbox, "autoplan-review.json");
-        writeFileSync(inputPath, `${JSON.stringify(autoplanInput(), null, 2)}\n`);
-        const staleSha = createHash("sha256").update(readFileSync(planFile)).digest("hex");
-        writeFileSync(planFile, "# Plan\n\n## Problem Statement\nChanged concurrently.\n");
-        const result = Bun.spawnSync([
-            process.execPath,
-            REVIEW_LOG,
-            "write-autoplan",
-            planFile,
-            staleSha,
-            inputPath,
-        ], {
-            cwd: repo,
-            env: childEnv(),
-            stdout: "pipe",
-            stderr: "pipe",
-        });
-
-        expect(result.exitCode).toBe(1);
-        expect(result.stderr.toString()).toContain("stale Plan snapshot");
-        expect(existsSync(ledgerFile())).toBe(false);
-        expect(existsSync(inputPath)).toBe(true);
     });
 
     test("rejects the whole batch before writing when one semantic record is invalid", () => {

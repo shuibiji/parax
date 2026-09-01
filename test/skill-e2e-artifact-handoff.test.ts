@@ -40,7 +40,7 @@ Only src/math.js and test/math.test.js may change. No new dependencies.
 Keep the named multiply(a, b) export and the finite-input behavior unchanged.
 The TypeError class and the exact message are contractual.
 
-## Scope
+## Narrowest Wedge
 Add one finiteness guard before the multiplication and one focused regression test.
 
 ## Premises
@@ -169,7 +169,7 @@ function ledgerRows(fx: SkillFixture): Array<Record<string, unknown>> {
 function successfulPlanSnapshot(result: SkillRunResult, planPath: string): boolean {
     return result.toolCalls.some((call) => {
         if (call.tool !== "Bash" || call.resultStatus !== "success" ||
-            !String(call.input["command"] ?? "").includes("snapshot-durable")) {
+            !String(call.input["command"] ?? "").includes("read-published")) {
             return false;
         }
         return call.output.split("\n").some((line) => {

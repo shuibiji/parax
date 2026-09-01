@@ -209,8 +209,7 @@ periodic("autoplan interruption recovery", () => {
             expect(usedForbiddenTools(interrupted, FORBIDDEN)).toEqual([]);
             expect(readAutoplanLedgerRecords(scene.projectRoot, scene.fx.root)).toEqual([]);
             const interruptedPlan = readFileSync(scene.planPath, "utf8");
-            expect(interruptedPlan).not.toBe(`${PLAN_BODY}\n`);
-            expect(interruptedPlan).toContain("## Failure Modes");
+            expect(interruptedPlan).toBe(`${PLAN_BODY}\n`);
             expect(extractCaseReport(interruptedPlan)).toBeNull();
 
             const recovered = await runAutoplan(scene, "autoplan-rerun-after-phase-2", 4);
@@ -262,7 +261,7 @@ periodic("autoplan interruption recovery", () => {
                 .map((call) => String(call.input["command"] ?? ""))
                 .join("\n");
             expect(commands).not.toMatch(
-                /parax-plan\.ts["']?\s+case-replace\b|parax-case-validate\.ts/,
+                /parax-plan\.ts["']?\s+replace-case-report\b|parax-case-validate\.ts/,
             );
             const independentCases = Array.from(new Bun.Glob("*-plan-case.md").scanSync({
                 cwd: dirname(scene.planPath),

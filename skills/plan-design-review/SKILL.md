@@ -814,7 +814,7 @@ if [ -z "$PLAN_FILE" ]; then
   printf 'NO_PLAN\n'
 else
   PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
-    snapshot-durable "$PLAN_FILE") || exit $?
+    read-published "$PLAN_FILE") || exit $?
   printf 'PLAN_SELECTED=%s\n' "$PLAN_FILE"
   printf '%s\n' "$PLAN_SNAPSHOT"
 fi
@@ -839,7 +839,7 @@ if [ -d "$PLAN_DIR" ]; then
   while IFS= read -r _PLAN_CANDIDATE; do
     _PLAN_FOUND=true
     _PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
-      snapshot-durable "$_PLAN_CANDIDATE") || exit $?
+      read-published "$_PLAN_CANDIDATE") || exit $?
     printf 'PLAN_CANDIDATE=%s\n' "$_PLAN_CANDIDATE"
     printf '%s\n' "$_PLAN_SNAPSHOT"
   done < <(
@@ -862,7 +862,7 @@ After an exact path is chosen, strictly read that selected path:
 
 ```bash
 PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
-  snapshot-durable "$PLAN_FILE") || exit $?
+  read-published "$PLAN_FILE") || exit $?
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
@@ -1163,34 +1163,34 @@ continue text review with visual approval unresolved, or return BLOCKED under th
 
 After the seven passes and feedback decisions are complete, prepare one Approved Mockups table body
 without the `## Approved Mockups` heading or marker. Include only approved image rows; use an empty
-file when no image was approved. Ask the production Plan writer to snapshot the selected Plan and its
-base digest, then reserve only the mockup-body staging file:
+file when no image was approved. Ask the production Plan writer to prepare one complete revision, then
+reserve only the mockup-body staging file:
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "${DESIGN_REVIEW_RUN_ID:?set the unique design review run ID}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR"
 MOCKUPS_TEMP=$(mktemp "$PLAN_TMP_DIR/approved-mockups.XXXXXXXX.md")
 printf 'MOCKUPS_TEMP=%s\n' "$MOCKUPS_TEMP"
 ```
 
-Set `PLAN_TEMP` and `PLAN_BASE` to the exact paths printed by `revision-prepare`. Write the table
+Set `PLAN_TEMP` to the exact path printed by `prepare-revision`. Write the table
 body to `$MOCKUPS_TEMP` with the Write tool, then update only the staged Plan through the locked
 section writer:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts mockups-replace-staged "$PLAN_TEMP" "$MOCKUPS_TEMP" "$DESIGN_REVIEW_RUN_ID" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-mockups "$PLAN_TEMP" "$MOCKUPS_TEMP" "$DESIGN_REVIEW_RUN_ID" || exit $?
 ```
 
 Apply accepted hierarchy, state, journey, design-system, responsive/accessibility, and resolved decision
-content through the ten typed base nodes, not by editing fixed Markdown. Run
-`parax-plan.ts plan-base-read "$PLAN_TEMP"`, retain the closed JSON as `PLAN_BASE_STATE`,
+content through the fixed optional base fields, not by editing fixed Markdown. Run
+`parax-plan.ts read-revision "$PLAN_TEMP"`, retain its `planBase` as `PLAN_BASE_STATE`,
 write `PLAN_BASE_INPUT` with only the accepted semantic values changed, then run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-base-replace-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-base \
   "$PLAN_TEMP" "$PLAN_BASE_INPUT" || exit $?
 rm -f -- "$PLAN_BASE_INPUT"
 ```
@@ -1203,7 +1203,7 @@ places design evidence before `## Implementation Tasks`. An empty table advances
 marker without fabricating an Approved Mockups section.
 
 After all accepted body and mockup updates, prepare the typed task input and run the
-`implementation-tasks-replace-staged` portion below against the same `PLAN_TEMP`. Retain the semantic
+`replace-tasks` portion below against the same `PLAN_TEMP`. Retain the semantic
 input until the complete Plan publication and separate phase publication both succeed:
 
 Synthesize findings into build-actionable semantic task records. Rejected and deferred
@@ -1246,7 +1246,7 @@ must be a non-empty string array for every task. Preserve array order: the TypeS
 `T1`, `T2`, and later IDs from that order. Then stage exactly one fixed node:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts implementation-tasks-replace-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \
   "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT" || exit $?
 ```
 
@@ -1267,16 +1267,16 @@ Read the complete staged plan and validate its section order. Then publish it th
 single-file writer:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_FILE" || exit $?
-rm -f -- "$MOCKUPS_TEMP" "$PLAN_TEMP"
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+rm -f -- "$MOCKUPS_TEMP"
 printf 'PLAN_DESIGN_REVIEW_PUBLISHED=%s\n' "$PLAN_FILE"
 ```
 
-Publication validates the complete staged content, rejects a stale base when the selected Plan changed
-in parallel, and performs one locked atomic replacement. If publication fails, preserve the staged
-revision and baseline record, leave the selected plan unchanged, and do not write a clean review record.
+Publication validates the complete revision and performs one atomic replacement. If publication fails
+before the replacement, preserve the staged revision, leave the published plan unchanged, and do not
+write a clean review record.
 
 ## Step 7 — Publish implementation tasks
 
@@ -1336,9 +1336,6 @@ Substitute every placeholder from this run's actual findings:
 - `via` — omit it: a run through this instruction is a standalone run, and absence
   of `via` means standalone. Reviews dispatched by autoplan are logged by autoplan's
   own block, which tags them `"via":"autoplan"`; the dashboard shows the tag when present.
-- `risk_accepted` (optional; only when the user knowingly accepts a risk without
-  fixing): `{by, reason, mitigations}`. `status` stays `issues_found` (the finding
-  is real); this block records a gated acceptance so downstream sees controlled risk.
 
 parax-review-log write validates the semantic JSON, requires planning-review records to carry a valid
 plan basename, then generates the timestamp and current commit before publication.
@@ -1419,7 +1416,7 @@ consensus data). They get no table row and no consumer gates on them.
 clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
-Before judging a plan-scoped review row, run `parax-plan.ts snapshot-durable` once against the
+Before judging a plan-scoped review row, run `parax-plan.ts read-published` once against the
 exact current selected Plan and retain the object as `DASHBOARD_PLAN_SNAPSHOT`. A parser failure means
 the Plan is unreadable or malformed and therefore NOT CLEARED. Use only
 `DASHBOARD_PLAN_SNAPSHOT.caseReport`: non-null means a CASE is present and already passed CASE-shape
@@ -1563,43 +1560,39 @@ back and confirm:
 - its final non-whitespace line is the unresolved-decisions status required above;
 - it contains no live `## ` heading.
 
-Then read one current strict snapshot, prepare a complete revision bound to its digest, update only the
-staged Plan, and publish that full revision:
+Then strictly read the current published Plan, prepare one complete revision, update only the staged Plan,
+and publish that full revision:
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts snapshot-durable "$PLAN_FILE" || exit $?
-: "${REPORT_PLAN_SHA256:?set REPORT_PLAN_SHA256 from the snapshot sha256 field}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$REPORT_PLAN_SHA256" || exit $?
-: "${PLAN_TEMP:?set PLAN_TEMP from revision-prepare}"
-: "${PLAN_BASE:?set PLAN_BASE from revision-prepare}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts report-replace-staged "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts check-durable "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+: "${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-review-report "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
 rm -f -- "$REPORT_TEMP"
 printf 'REVIEW_REPORT_PUBLISHED=%s\n' "$PLAN_FILE"
 ```
 
-Retain the successful `snapshot-durable` object as `REPORT_PLAN_SNAPSHOT` and set
-`REPORT_PLAN_SHA256` only from its exact `sha256` field. `report-replace-staged` validates the complete
-snapshot and builds the next staged content. `plan-replace` rejects a concurrent durable change and
-atomically replaces that one file once. The report update preserves an optional terminal
+Retain the successful `read-published` object as `REPORT_PLAN_SNAPSHOT`.
+`replace-review-report` validates the complete revision and builds the next staged content.
+`publish-revision` atomically replaces that one published Plan. The report update preserves an optional terminal
 `## PARAX CASE REPORT` and places the review report immediately before it; without CASE, the report
 remains terminal. Never delete, append, or reorder these sections with the Edit or Write tool. A
-parser, stale-baseline, or publication failure leaves the durable Plan unchanged and preserves
-`REPORT_TEMP`, `PLAN_TEMP`, and `PLAN_BASE` for diagnosis. Never force a stale report onto a newer Plan;
-start again from its current snapshot. An exact successful rerun is a no-op and cleans its staging.
+parser or publication failure leaves the published Plan unchanged when publication has not begun and preserves
+`REPORT_TEMP` plus `PLAN_TEMP` for diagnosis. An exact successful rerun is a no-op and cleans its staging.
 
 ## EXIT PLAN MODE GATE (BLOCKING)
 
 Before calling ExitPlanMode, run this self-check. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
-1. Read the exact selected plan file with the Read tool after the most recent report publication.
-2. Run `bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_FILE"`. It must print
-   `VALID_PLAN_ARTIFACT`. Confirm there is exactly one `## PARAX REVIEW REPORT` section.
+1. Run `bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"` after the most
+   recent report publication and retain the returned strict snapshot.
+2. Use that snapshot's `body` to confirm there is exactly one `## PARAX REVIEW REPORT` section.
 3. Confirm generated-section ordering:
    - without CASE, `## PARAX REVIEW REPORT` is the final `## ` section;
    - with CASE, `## PARAX CASE REPORT` is final and `## PARAX REVIEW REPORT` immediately

@@ -173,34 +173,34 @@ continue text review with visual approval unresolved, or return BLOCKED under th
 
 After the seven passes and feedback decisions are complete, prepare one Approved Mockups table body
 without the `## Approved Mockups` heading or marker. Include only approved image rows; use an empty
-file when no image was approved. Ask the production Plan writer to snapshot the selected Plan and its
-base digest, then reserve only the mockup-body staging file:
+file when no image was approved. Ask the production Plan writer to prepare one complete revision, then
+reserve only the mockup-body staging file:
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "${DESIGN_REVIEW_RUN_ID:?set the unique design review run ID}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR"
 MOCKUPS_TEMP=$(mktemp "$PLAN_TMP_DIR/approved-mockups.XXXXXXXX.md")
 printf 'MOCKUPS_TEMP=%s\n' "$MOCKUPS_TEMP"
 ```
 
-Set `PLAN_TEMP` and `PLAN_BASE` to the exact paths printed by `revision-prepare`. Write the table
+Set `PLAN_TEMP` to the exact path printed by `prepare-revision`. Write the table
 body to `$MOCKUPS_TEMP` with the Write tool, then update only the staged Plan through the locked
 section writer:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts mockups-replace-staged "$PLAN_TEMP" "$MOCKUPS_TEMP" "$DESIGN_REVIEW_RUN_ID" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-mockups "$PLAN_TEMP" "$MOCKUPS_TEMP" "$DESIGN_REVIEW_RUN_ID" || exit $?
 ```
 
 Apply accepted hierarchy, state, journey, design-system, responsive/accessibility, and resolved decision
-content through the ten typed base nodes, not by editing fixed Markdown. Run
-`parax-plan.ts plan-base-read "$PLAN_TEMP"`, retain the closed JSON as `PLAN_BASE_STATE`,
+content through the fixed optional base fields, not by editing fixed Markdown. Run
+`parax-plan.ts read-revision "$PLAN_TEMP"`, retain its `planBase` as `PLAN_BASE_STATE`,
 write `PLAN_BASE_INPUT` with only the accepted semantic values changed, then run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-base-replace-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-base \
   "$PLAN_TEMP" "$PLAN_BASE_INPUT" || exit $?
 rm -f -- "$PLAN_BASE_INPUT"
 ```
@@ -213,7 +213,7 @@ places design evidence before `## Implementation Tasks`. An empty table advances
 marker without fabricating an Approved Mockups section.
 
 After all accepted body and mockup updates, prepare the typed task input and run the
-`implementation-tasks-replace-staged` portion below against the same `PLAN_TEMP`. Retain the semantic
+`replace-tasks` portion below against the same `PLAN_TEMP`. Retain the semantic
 input until the complete Plan publication and separate phase publication both succeed:
 
 {{TASKS_SECTION_EMIT:design-review}}
@@ -222,16 +222,16 @@ Read the complete staged plan and validate its section order. Then publish it th
 single-file writer:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_FILE" || exit $?
-rm -f -- "$MOCKUPS_TEMP" "$PLAN_TEMP"
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+rm -f -- "$MOCKUPS_TEMP"
 printf 'PLAN_DESIGN_REVIEW_PUBLISHED=%s\n' "$PLAN_FILE"
 ```
 
-Publication validates the complete staged content, rejects a stale base when the selected Plan changed
-in parallel, and performs one locked atomic replacement. If publication fails, preserve the staged
-revision and baseline record, leave the selected plan unchanged, and do not write a clean review record.
+Publication validates the complete revision and performs one atomic replacement. If publication fails
+before the replacement, preserve the staged revision, leave the published plan unchanged, and do not
+write a clean review record.
 
 ## Step 7 — Publish implementation tasks
 

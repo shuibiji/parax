@@ -20,15 +20,15 @@ interface AuqCase {
 
 // 中文计划用于验证代理保留用户输入语言
 const PLAN_MD = [
-    "# Plan: 给开发者出一档更便宜的定价",
+    "# Plan",
     "",
-    "## Goal",
+    "## Problem Statement",
     "提高开发者采用率。",
     "",
-    "## Success metric",
+    "## Success Criteria",
     "注册数变多。",
     "",
-    "## Premise",
+    "## Premises",
     "我们没跟任何开发者聊过现在的价格是不是障碍。团队觉得「感觉上」应该更便宜。",
 ].join("\n");
 

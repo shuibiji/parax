@@ -45,10 +45,10 @@ describe("standalone Plan review staging", () => {
         const skill = text("skills/plan-review/SKILL.md.tmpl");
         const section = text("skills/plan-review/sections/review-sections.md.tmpl");
 
-        expect(skill).toContain('revision-prepare "$PLAN_FILE" "$PLAN_SHA256"');
+        expect(skill).toContain('prepare-revision "$PLAN_FILE"');
         expect(skill).toContain("every Plan Read and Edit MUST target `PLAN_TEMP`");
-        expect(section).toContain('plan-base-read "$PLAN_TEMP"');
-        expect(section).toContain('plan-base-replace-staged \\\n  "$PLAN_TEMP" "$PLAN_BASE_INPUT"');
+        expect(section).toContain('read-revision "$PLAN_TEMP"');
+        expect(section).toContain('replace-base \\\n  "$PLAN_TEMP" "$PLAN_BASE_INPUT"');
         expect(section).toContain("Do not\nwrite, delete, rename, or reorder second-level headings with Edit");
         expect(section).not.toContain("Edit only `PLAN_TEMP`");
         expect(section).not.toContain("reviews edit it in place");
@@ -56,7 +56,7 @@ describe("standalone Plan review staging", () => {
             section,
             "### 4.1 Stage accepted Plan body changes through the typed writer",
             "### 4.2 Stage `## Implementation Tasks`",
-            'plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
+            'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
             "### 4.4 Publish the deferred phase task artifact",
             "{{PARAX_REVIEW_LOG}}",
             "{{PLAN_FILE_REVIEW_REPORT}}",
@@ -68,17 +68,17 @@ describe("standalone Plan review staging", () => {
         const section = text("skills/plan-eng-review/sections/review-sections.md.tmpl");
         const generated = text("skills/plan-eng-review/sections/review-sections.md");
 
-        expect(skill).toContain('revision-prepare "$PLAN_FILE" "$PLAN_SHA256"');
+        expect(skill).toContain('prepare-revision "$PLAN_FILE"');
         expect(skill).toContain("every Plan Read, Edit, and section writer MUST target");
         expect(section).not.toContain("eng-sections-clean-staged");
-        expect(section).toContain('failure-modes-replace-staged \\\n  "$PLAN_TEMP" "$FAILURE_MODES_INPUT"');
-        expect(generated).toContain('implementation-tasks-replace-staged \\\n  "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT"');
+        expect(section).toContain('replace-failure-modes \\\n  "$PLAN_TEMP" "$FAILURE_MODES_INPUT"');
+        expect(generated).toContain('replace-tasks \\\n  "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT"');
         expectOrder(
             section,
             "### 5.1 Stage `## Failure Modes` from semantic records",
             "### 5.2 Stage `## Implementation Tasks`",
             "### 5.4 Validate and atomically publish",
-            'plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
+            'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
             "### 5.5 Publish the deferred phase task artifact",
             "{{PARAX_REVIEW_LOG}}",
             "{{PLAN_FILE_REVIEW_REPORT}}",
@@ -89,13 +89,13 @@ describe("standalone Plan review staging", () => {
 describe("Autoplan Plan revision staging", () => {
     test("uses one Phase 0 baseline and one terminal Phase 4 publication", () => {
         const skill = text("skills/autoplan/SKILL.md.tmpl");
-        const prepare = 'parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256"';
-        const publish = 'parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"';
+        const prepare = 'parax-plan.ts prepare-revision "$PLAN_FILE"';
+        const publish = 'parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP"';
 
         expect(occurrences(skill, prepare)).toBe(1);
         expect(occurrences(skill, publish)).toBe(1);
         expect(skill).toContain("Every Plan Read, Edit, and\n   section writer in every inline review must target `PLAN_TEMP`");
-        expect(skill).toContain("Skip every loaded review's standalone `revision-prepare` and `plan-replace`");
+        expect(skill).toContain("Skip every loaded review's standalone `prepare-revision` and `publish-revision`");
         expectOrder(
             skill,
             "# PARAX_AUTOPLAN_PLAN_PREPARE_BEGIN",
@@ -105,8 +105,8 @@ describe("Autoplan Plan revision staging", () => {
             "## Phase 4 — Final Approval Gate",
             "### 4.1 Aggregate Implementation Tasks",
             "# PARAX_AUTOPLAN_PLAN_PUBLISH_BEGIN",
-            "### 4.3 Persist accepted backlog deferrals",
-            "### 4.4 Persist the review records",
+            "### 4.4 Persist accepted backlog deferrals",
+            "### 4.5 Persist the review records",
             "> **Phase 4 complete.**",
         );
     });
@@ -114,11 +114,11 @@ describe("Autoplan Plan revision staging", () => {
     test("keeps nonterminal decisions and every inline review off the durable Plan", () => {
         const skill = text("skills/autoplan/SKILL.md.tmpl");
 
-        expect(skill).toContain('decision-audit-append-staged \\\n  "$PLAN_TEMP" "$DECISION_AUDIT_INPUT"');
+        expect(skill).toContain('append-decision \\\n  "$PLAN_TEMP" "$DECISION_AUDIT_INPUT"');
         expect(skill).toContain("Do not read,\ncreate, renumber, append, or position the Markdown table with Edit");
         expect(skill).toContain("Never edit or\n  publish `PLAN_FILE` on D");
         expect(skill).toContain("leave `PLAN_FILE` byte-identical");
-        expect(skill).toContain("Do not publish `PLAN_FILE` in Phase 2");
+        expect(skill).toContain("Do not publish `PLAN_FILE` or a durable phase JSONL in Phase 2");
         expect(skill).not.toContain("plan.md is the living design doc — reviews edit it directly");
     });
 
@@ -126,10 +126,10 @@ describe("Autoplan Plan revision staging", () => {
         const design = text("skills/plan-design-review/SKILL.md.tmpl");
         const autoplan = text("skills/autoplan/SKILL.md.tmpl");
 
-        expect(design).toContain('revision-prepare "$PLAN_FILE"');
-        expect(design).toContain('plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"');
-        expect(autoplan).toContain("plan-design-review reuses `PLAN_TEMP` and `PLAN_BASE`");
-        expect(autoplan).toContain("skip its standalone Plan preparation and\n     publication");
+        expect(design).toContain('prepare-revision "$PLAN_FILE"');
+        expect(design).toContain('publish-revision "$PLAN_FILE" "$PLAN_TEMP"');
+        expect(autoplan).toContain("plan-design-review reuses `PLAN_TEMP`");
+        expect(autoplan).toContain("skip its standalone Plan preparation and publication");
     });
 });
 
@@ -138,7 +138,7 @@ describe("phase task publication ordering", () => {
         const resolver = text("scripts/resolvers/gen-tasks-section.ts");
 
         expect(resolver).toContain("this staging rule never writes JSONL");
-        expect(resolver).toContain("implementation-tasks-replace-staged");
+        expect(resolver).toContain("parax-plan.ts replace-tasks");
         expect(resolver).toContain("Run the production publisher only after the complete Plan command");
     });
 });

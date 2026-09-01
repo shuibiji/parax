@@ -140,7 +140,7 @@ describe("complete Ship split-root fixture", () => {
             process.execPath,
             [
                 join(pipeline.runtimeRoot, "bin", "parax-plan.ts"),
-                "snapshot-durable",
+                "read-published",
                 pipeline.planPath!,
             ],
         );

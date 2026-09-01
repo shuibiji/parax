@@ -288,7 +288,9 @@ describe("review ledger write contract", () => {
 
         test(`${skill} requires a valid plan basename`, () => {
             expect(output).toContain("requires planning-review records to carry a valid plan basename");
-            expect(output).toContain("All substituted fields remain this instruction's job");
+            expect(output).toContain(
+                "then generates the timestamp and current commit before publication",
+            );
             expect(output).not.toContain("plan_body_sha256");
         });
 
@@ -307,22 +309,21 @@ describe("review report replacement preserves terminal CASE ordering", () => {
     const output = flat(genPlanFileReviewReport());
 
     test("the shared writer owns replacement and ordering", () => {
-        expect(output).toContain("parax-plan.ts snapshot-durable");
-        expect(output).toContain("parax-plan.ts revision-prepare");
-        expect(output).toContain("parax-plan.ts report-replace-staged");
-        expect(output).toContain("parax-plan.ts plan-replace");
-        expect(output).toContain("rejects a concurrent durable change");
-        expect(output).toContain("atomically replaces that one file once");
+        expect(output).toContain("parax-plan.ts read-published");
+        expect(output).toContain("parax-plan.ts prepare-revision");
+        expect(output).toContain("parax-plan.ts replace-review-report");
+        expect(output).toContain("parax-plan.ts publish-revision");
+        expect(output).toContain("atomically replaces that one published Plan");
         expect(output).toContain("preserves an optional terminal `## PARAX CASE REPORT`");
         expect(output).toContain("without CASE, the report remains terminal");
         expect(output).toContain("Never delete, append, or reorder these sections");
     });
 
     test("publication validates the complete plan artifact", () => {
-        expect(output).toContain('parax-plan.ts check "$PLAN_TEMP"');
-        expect(output).toContain("parax-plan.ts check-durable");
-        expect(output).toContain("leaves the durable Plan unchanged");
-        expect(output).toContain("preserves `REPORT_TEMP`, `PLAN_TEMP`, and `PLAN_BASE`");
+        expect(output).toContain('parax-plan.ts read-revision "$PLAN_TEMP"');
+        expect(output).toContain('parax-plan.ts read-published "$PLAN_FILE"');
+        expect(output).toContain("leaves the published Plan unchanged when publication has not begun");
+        expect(output).toContain("preserves `REPORT_TEMP` plus `PLAN_TEMP`");
     });
 
     test("historical rows come only from the ledger", () => {
@@ -344,25 +345,25 @@ describe("Plan material engineering facts", () => {
 
     test("checks all four facts without re-asking established evidence", () => {
         for (const fact of [
-            "What behavior must change",
-            "What behavior must remain unchanged",
-            "What scope is included in this Plan",
-            "How completion will be verified",
+            "The behavior that must change",
+            "The behavior that must remain unchanged",
+            "The included boundary and explicit non-goals",
+            "The evidence that will prove completion",
         ]) {
             expect(output).toContain(fact);
         }
-        expect(output).toContain("Do not ask when the request or repository evidence already answers it");
-        expect(output).toContain("Ask one decision at a time via AskUserQuestion");
+        expect(output).toContain("Never ask again for information that is already settled");
+        expect(output).toContain("Ask one unresolved decision at a time through AskUserQuestion");
     });
 
     test("records a non-blocking unresolved fact in openQuestions", () => {
-        expect(output).toContain("record it in `openQuestions`");
-        expect(output).toContain("not required to compare approaches");
+        expect(output).toContain("A non-blocking unknown belongs in `openQuestions`");
+        expect(output).toContain("move every non-blocking unknown there");
     });
 
     test("stops when missing information prevents approach comparison", () => {
-        expect(output).toContain("prevents a responsible approach comparison");
-        expect(output).toContain("state exactly what information is still required");
+        expect(output).toContain("would make the approach comparison guesswork");
+        expect(output).toContain("state exactly what is still required");
     });
 });
 

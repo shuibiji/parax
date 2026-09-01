@@ -293,7 +293,12 @@ describe("review ledger schema scenario 1", () => {
         const repo = join(root, "repo");
         mkdirSync(home);
         mkdirSync(repo);
-        const env = {...process.env, HOME: home, PARAX_ROOT: ROOT};
+        const env = {
+            ...process.env,
+            HOME: home,
+            PARAX_ROOT: ROOT,
+            PARAX_STATE_ROOT: join(home, ".parax"),
+        };
         /**
          * 在隔离仓库执行命令
          * @param argv 命令参数
@@ -426,30 +431,6 @@ describe("review ledger schema scenario 1", () => {
             expect(text, `${rel} does not define the optional-absence state`)
                 .toMatch(/empty array|absent|no prior review/);
         }
-    });
-
-    test("review ledger schema scenario 10", () => {
-        // 接受风险时保留 issues_found，并记录接受人、理由和缓解措施
-        const writers = forType("plan-eng-review").map((s) => s.file);
-        expect(writers.length, "no plan-eng-review records are written").toBeGreaterThanOrEqual(2);
-        for (const rel of new Set(writers)) {
-            const text = readFileSync(join(ROOT, rel), "utf8");
-            expect(text, `${rel} does not document risk_accepted`)
-                .toContain("risk_accepted");
-            for (const sub of ["by", "reason", "mitigations"]) {
-                expect(text, `${rel} does not document risk_accepted.${sub}`).toContain(sub);
-            }
-            expect(text, `${rel} does not keep issues_found when risk is accepted`)
-                .toMatch(/status\D{0,80}issues_found|issues_found\D{0,80}status/);
-        }
-
-        expect(readFileSync(join(ROOT, "skills/implement/SKILL.md"), "utf8"),
-            "implement no longer reads risk_accepted")
-            .toContain("risk_accepted");
-
-        expect(readFileSync(join(ROOT, "scripts/resolvers/gen-parax-review-log.ts"), "utf8"),
-            "the resolver contract no longer defines risk_accepted")
-            .toContain("risk_accepted");
     });
 
     test("review ledger schema scenario 11", () => {

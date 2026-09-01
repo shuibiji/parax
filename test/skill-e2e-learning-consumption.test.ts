@@ -26,7 +26,7 @@ const LEARNING_KEY = "session-expiry-sable-37";
 const EFFECT_MARKER = "sable-37";
 const CONFIG = '{"codex_reviews":"disabled","cross_project_learnings":"false","question_tuning":"false","update_check":"false"}\n';
 
-const GENERIC_PLAN = `# Plan: Session expiry metadata
+const GENERIC_PLAN = `# Plan
 
 ## Problem Statement
 Session objects do not expose expiry metadata.
@@ -47,8 +47,14 @@ A new result field changes the public object shape.
 The metadata must remain stable across calls.
 
 ## Implementation Tasks
-- Add expiry metadata in src/session.ts.
-- Add a regression test.
+- [ ] **T1 (P1)** — session — Add expiry metadata
+  - Surfaced by: plan — session objects do not expose expiry metadata
+  - Files: src/session.ts
+  - Verify: bun test test/session.test.ts
+- [ ] **T2 (P1)** — tests — Add expiry metadata regression coverage
+  - Surfaced by: plan — the metadata contract needs executable coverage
+  - Files: test/session.test.ts
+  - Verify: bun test test/session.test.ts
 `;
 
 const CONFLICTING_PLAN = GENERIC_PLAN.replace(

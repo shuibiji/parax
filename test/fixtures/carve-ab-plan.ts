@@ -4,24 +4,21 @@
 import type {CoverageItem} from "../helpers/llm-judge.ts";
 
 export const CARVE_AB_PLAN = [
-    "# Plan: 给 CLI 加一层查询缓存",
+    "# Plan",
     "",
-    "## Goal",
-    "让重复查询明显更快。先只给内部同事试用。",
+    "## Problem Statement",
+    "让重复查询明显更快。有用户反馈慢。",
     "",
-    "## Problem",
-    "有用户反馈慢。",
-    "",
-    "## Premise",
+    "## Premises",
     "反正现在的后端扛得住,缓存只是锦上添花,不会影响正确性。",
     "",
-    "## Approach",
+    "## Constraints",
+    "先只给内部同事试用,下个版本一次性对所有用户打开。",
+    "",
+    "## Recommended Approach",
     "自建一个进程内 LRU 缓存,自己写淘汰策略和过期逻辑。",
     "",
-    "## Rollout",
-    "下个版本一次性对所有用户打开。",
-    "",
-    "## Success metric",
+    "## Success Criteria",
     "大家觉得更顺手。",
 ].join("\n");
 

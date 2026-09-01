@@ -29,8 +29,8 @@ Two modes, keyed by whether an exact plan was selected — announce which one yo
 **Pipeline**: build one planned requirement into code or another deliverable. The selected plan is
 read-only during implementation and remains the primary requirement. plan-eng-review is strongly
 recommended before code is written. A missing record requires a warning and explicit current-run
-decision. A clean or durably risk-accepted record proceeds; an issues-found record requires a
-warning and explicit acceptance for the current run. Its optional CASE section adds concrete
+decision. A clean record proceeds; a non-clean engineering review remains unresolved and must be
+corrected before implementation. Its optional CASE section adds concrete
 development obligations; when absent, an explicit user decision may continue with classic TDD.
 <!-- parax-decision:route:standalone -->
 **Standalone** (no project plan selected): build the user's request directly; TDD
@@ -91,7 +91,7 @@ grants commit, push, PR/MR, or merge permission.
    hint. Step 0.2 selected a plan →
    **pipeline mode**:
    use `PLAN_SNAPSHOT.body` and the typed fields returned by the shared selector. Build from whatever
-   the body contains — the 14 sections are a writing template, not a presence gate, so a missing or
+   the body contains — the fixed base fields are optional, not a presence gate, so a missing or
    empty base section is never "structurally broken". Do not separately read or parse `PLAN_FILE`; a
    parser failure already STOPPED selection. The engineering-substance gate in Step 1.2 is a separate
    real check.
@@ -115,7 +115,8 @@ grants commit, push, PR/MR, or merge permission.
 ## Step 1 — Consume the inputs
 
 1. **Validated Plan** (pipeline mode, read-only): use `PLAN_SNAPSHOT.body` for whichever base sections
-   the Plan states — `## Scope` (which slice to build) · `## Constraints` (red lines) ·
+   the Plan states — `## Narrowest Wedge` (the current slice) · `## Non-goals` (the excluded work) ·
+   `## Constraints` (red lines) ·
    `## Recommended Approach` · `## Risks & Drawbacks`. A section the Plan does not carry simply gives
    no guidance from that angle; it is not a blocker.
 
@@ -158,18 +159,9 @@ grants commit, push, PR/MR, or merge permission.
      is allowed and does not weaken a current engineering review.
    - **Classify the newest qualifying plan-eng-review record:**
      - `status: "clean"` → the selected plan passed engineering review; proceed.
-     - `status: "issues_found"` with `risk_accepted: {by, reason, mitigations}` → proceed
-       with: "Note: this plan carries an accepted risk — <reason> (accepted by <by>).
-       Honour its mitigations during implementation."
-     - `status: "issues_found"` without `risk_accepted` → the engineering review ran, but
-       unresolved decisions or critical gaps remain. Warn clearly with the actual counts and
-       findings, then use AskUserQuestion:
-       A) Re-run `/plan-eng-review` or `/autoplan` to resolve them (recommended)
-       B) Continue for this run and accept the stated risk
-       If the user already chose B in this conversation, do not ask again. B authorizes only this
-       implementation run; do not fabricate or append a durable `risk_accepted` ledger field. A
-       headless session without that prior authorization is BLOCKED. Explicit B proceeds while
-       carrying every known finding and mitigation into implementation and the final summary.
+     - `status: "issues_found"` → the engineering review still has unresolved decisions or current
+       critical gaps. STOP before production code and require `/plan-eng-review` or `/autoplan` to
+       correct and recheck the plan. A non-clean review is not an implementation-ready state.
      - No qualifying `plan-eng-review` record → engineering planning evidence is absent.
        Warn clearly that Failure Modes and Implementation Tasks may be incomplete, then use
        AskUserQuestion:
@@ -187,7 +179,8 @@ grants commit, push, PR/MR, or merge permission.
        recommend re-running `/plan-eng-review`; continue only after explicit confirmation.
      - 0 → proceed.
    - **Use reviewed substance from typed Plan data**, not from the thin REPORT table: the parsed
-     Failure Modes and Implementation Tasks records from item 1, plus `## Scope` and
+     Failure Modes and Implementation Tasks records from item 1, plus `## Narrowest Wedge`,
+     `## Non-goals`, and
      `## Constraints` from the complete parsed Plan. When an engineering review has run and the
      classification above permits this implementation run, but either typed result is absent or empty,
      or either base section is missing or empty, the reviewed body changed after the verdict. Strongly
@@ -207,8 +200,8 @@ grants commit, push, PR/MR, or merge permission.
    - With a valid CASE and a current design run, find the newest matching ledger row. If its
      `design_review_run_id` and full `approved_mockup_run_ids` set does not match the current
      design evidence, or no row exists, the latest plan-case predates the approved design. STOP and
-     require `/plan-case` again after the current engineering review. The current-run risk option for
-     engineering findings cannot waive this identity mismatch. With no design run, the row must carry
+     require `/plan-case` again after the current engineering review. An unresolved engineering review
+     cannot waive this identity mismatch. With no design run, the row must carry
      `none` and `[]`.
    - Any invalid CASE, malformed Plan, or unreadable durable path already stops the single snapshot
      call in selection. Never reinterpret that failure as `caseReport: null`.
@@ -338,7 +331,7 @@ write-time and review-time), so building to them means the review finds less.
 Use the selection rules in
 `${PARAX_ROOT}/skills/checklists/SKILL.md` (## The reference
 files) to determine which domain checklists apply. Feed the parsed Implementation Tasks `files`
-arrays plus `## Scope` from the complete parsed Plan
+arrays plus `## Narrowest Wedge` and `## Non-goals` from the complete parsed Plan
 against those rules; standalone mode has no plan — feed the expected touch-set
 instead (files implied by the user's request plus the current branch diff). Read each `${PARAX_ROOT}/skills/checklists/references/<name>.md`
 the rules select as LOAD. No file list or cannot determine → read ALL domain

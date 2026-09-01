@@ -61,7 +61,7 @@ function offerProblems(text: string): string[] {
         "its Next Steps section",
         "keep its exact canonical `PLAN_FILE` and strict `PLAN_SNAPSHOT`",
         "Do not re-run default selection or scan the Plan directory",
-        "`snapshot-durable` against that same `PLAN_FILE`",
+        "`read-published` against that same `PLAN_FILE`",
         "continue this skill from the step after the plan check above",
     ]) {
         if (!normalized.includes(phrase)) {
@@ -158,7 +158,7 @@ function resumedOriginalSkill(calls: readonly ToolCall[]): boolean {
         index > published.index &&
         call.tool === "Bash" &&
         call.resultStatus === "success" &&
-        command(call).includes("snapshot-durable") &&
+        command(call).includes("read-published") &&
         command(call).includes(published.path) &&
         call.output.includes(`"planPath":"${published.path}"`)
     );
@@ -181,7 +181,7 @@ function strictPlanPath(
 ): string {
     const result = spawnSync(
         "bun",
-        [join(runtimeRoot, "bin", "parax-plan.ts"), "snapshot-durable", planPath],
+        [join(runtimeRoot, "bin", "parax-plan.ts"), "read-published", planPath],
         {
             cwd: projectRoot,
             encoding: "utf8",

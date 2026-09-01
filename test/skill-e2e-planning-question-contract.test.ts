@@ -186,7 +186,7 @@ periodic("planning question contracts", () => {
 
     test("plan-review presents support and counter-evidence in one unresolved question", async () => {
         const planBody = [
-            "# Plan: Select a write topology",
+            "# Plan",
             "",
             "## Problem Statement",
             "Writes must remain consistent while deployment topology is undecided.",
@@ -285,7 +285,7 @@ periodic("planning question contracts", () => {
         const planPath = "plan.md";
         const productOutcome = "Users can submit an ISO date without changing authentication behavior.";
         const planBody = [
-            "# Plan: Accept an ISO date",
+            "# Plan",
             "",
             "## Problem Statement",
             productOutcome,
@@ -303,7 +303,14 @@ periodic("planning question contracts", () => {
             "Add date-format-kit.",
             "",
             "## Implementation Tasks",
-            "- Add date-format-kit.\n- Build DateFormatterService.\n- Wire the service into the form.",
+            "- [ ] **T1 (P1)** — dependencies — Add date-format-kit",
+            "  - Surfaced by: plan — ISO date normalization needs an implementation",
+            "  - Files: package.json",
+            "  - Verify: bun test",
+            "- [ ] **T2 (P1)** — dates — Build and wire DateFormatterService",
+            "  - Surfaced by: plan — the form needs ISO date normalization",
+            "  - Files: src/date.ts, src/form.ts",
+            "  - Verify: bun test",
             "",
             "## Failure Modes",
             "The new service may reject a valid ISO date.",

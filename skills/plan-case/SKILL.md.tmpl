@@ -38,7 +38,7 @@ not replace the rest of the requirement.
    primary source for the cases; its typed fields are the only owned-node inputs. Do not separately
    read or parse `PLAN_FILE`. Material a section would have carried but that is absent simply yields
    no cases for it — do not fabricate, and never treat a missing section as "structurally broken".
-   The 14 sections are a writing template, not a presence gate. A parser failure already STOPPED
+   The fixed base fields are optional, not a presence gate. A parser failure already STOPPED
    selection and must not be reinterpreted as missing content.
 
 3. **Apply prior learnings.** Use only the strictly parsed results loaded by `_Prior learnings_`
@@ -55,7 +55,7 @@ not replace the rest of the requirement.
    - `## Problem Statement` → the core behaviors to cover
    - `## Premises` → confirmed premises that state observable system behavior
    - `## Constraints` → behavior-level red lines and denial / boundary cases
-   - `## Scope` → behavior in scope for this round
+   - `## Narrowest Wedge` and `## Non-goals` → behavior in and out of scope for this round
    - `## Risks & Drawbacks` → failure and edge-case material
    - `## Approved Mockups` → supplemental visual direction and its design run identity; the Plan's
      semantic constraints remain authoritative when a local image is unavailable
@@ -83,15 +83,14 @@ not replace the rest of the requirement.
 
    ```bash
    : "${PLAN_FILE:?set PLAN_FILE from PLAN_SNAPSHOT.planPath}"
-   : "${PLAN_SHA256:?set PLAN_SHA256 from PLAN_SNAPSHOT.sha256}"
    bun ${PARAX_ROOT}/bin/parax-review-log.ts read-plan-case \
-     "$PLAN_FILE" "$PLAN_SHA256" || exit $?
+     "$PLAN_FILE" || exit $?
    ```
 
    Retain the returned closed object as `PLAN_CASE_REVIEW_STATE`. TypeScript strictly reads every
-   Review Ledger candidate before selection, binds the result to the selected Plan path and SHA,
+   Review Ledger candidate before selection, strictly reads the current selected Plan path,
    selects the newest exact-plan `plan-review` and `plan-eng-review` records across branch ledgers,
-   classifies each as `absent | ready | risk-accepted | unresolved`, checks seven-day age, computes
+   classifies each as `absent | ready | unresolved`, checks seven-day age, computes
    commits since the newest review, and rejects engineering evidence whose design run or complete
    approved-mockup set differs from `PLAN_SNAPSHOT.designEvidence`. A non-zero exit means the Plan or
    ledger state is malformed, stale, ambiguous, unreadable, or design-incompatible, so STOP and
@@ -99,18 +98,15 @@ not replace the rest of the requirement.
    or reinterpret parser failure as the fixed `absent` state.
 
    Use only `PLAN_CASE_REVIEW_STATE.planReview`, `.engineeringReview`, and `.newestReview` for the
-   combinations below. A `risk-accepted` engineering state counts as ready, but retain the complete
-   `record.risk_accepted` values: state who accepted the risk and why, carry every behavior-level
-   mitigation into CASE coverage, and leave implementation-only mitigations as Plan requirements for
-   code review.
+   combinations below.
 
-   - Both planning states are ready or risk-accepted, and the engineering `record.ts` is not older
+   - Both planning states are ready, and the engineering `record.ts` is not older
      than the plan-review `record.ts` → reviews passed; proceed.
-   - Both planning states are ready or risk-accepted, but the plan-review `record.ts` is later than
+   - Both planning states are ready, but the plan-review `record.ts` is later than
      the engineering `record.ts` → Warn: "The plan-review ran after the latest plan-eng-review — the
      engineering review may not cover the final reviewed plan. Re-run /plan-eng-review (or /autoplan),
      or continue anyway?"
-   - Engineering is ready or risk-accepted but plan-review is `absent` → Warn: "No plan-review yet —
+   - Engineering is ready but plan-review is `absent` → Warn: "No plan-review yet —
      the plan's direction and premises have not had their dedicated review. Run /plan-review (or
      /autoplan) first, or continue anyway?"
    - Plan-review is ready but engineering is `absent` → Warn: "No plan-eng-review yet — Failure Modes
@@ -145,26 +141,24 @@ An existing CASE section remains valid and visible while this run is in progress
 passes every check below; the invocation itself authorizes that same-plan replacement, so do not
 ask a second overwrite question.
 
-Prepare one complete Plan revision bound to the selected snapshot, then reserve a unique staged CASE
+Prepare one complete Plan revision from the selected published Plan, then reserve a unique staged CASE
 body outside that Plan revision:
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE from PLAN_SNAPSHOT.planPath}"
-: "${PLAN_SHA256:?set PLAN_SHA256 from PLAN_SNAPSHOT.sha256}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
 CASE_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$CASE_TMP_DIR"
 CASE_TEMP=$(mktemp "$CASE_TMP_DIR/plan-case-body.XXXXXXXX.md")
 printf 'CASE_TEMP=%s\n' "$CASE_TEMP"
 ```
 
-Retain the exact `PLAN_TEMP` and `PLAN_BASE` printed by `revision-prepare`. A stale selected SHA stops
-before either staging file is created. Write the complete CASE draft with the Write tool to the exact
-`$CASE_TEMP` path. Coverage and adversarial fixes operate on this staged body; `PLAN_TEMP` remains the
-unpublished complete Plan target. A write failure leaves the durable selected plan unchanged. If the
-run stops, report all staging paths; a rerun may continue them only after confirming they belong to
-the same selected plan and baseline. Explicit abandonment removes `CASE_TEMP`, `PLAN_TEMP`, and
-`PLAN_BASE`; interruption or validation failure preserves them for diagnosis.
+Retain the exact `PLAN_TEMP` printed by `prepare-revision`. Write the complete CASE draft with the Write
+tool to the exact `$CASE_TEMP` path. Coverage and adversarial fixes operate on this staged body;
+`PLAN_TEMP` remains the unpublished complete Plan target. A write failure leaves the published selected
+plan unchanged. If the run stops, report both staging paths; a rerun may continue them only after
+confirming they belong to the same selected plan. Explicit abandonment removes `CASE_TEMP` and
+`PLAN_TEMP`; interruption or validation failure preserves them for diagnosis.
 
 ```markdown
 ### S1: <descriptive title in the user's language>
@@ -216,8 +210,6 @@ Then <verifiable outcome in the user's language>
      its rescue action / user-visible outcome
    - Every `## Implementation Tasks` Verify field that states observable system behavior → maps
      to at least one scenario; build/lint/typecheck commands remain plan verification for code review
-   - Every behavior-level mitigation retained from risk-accepted planning-review evidence → maps
-     to at least one scenario; implementation-only mitigations remain requirements for code review
    - Every `## Approved Mockups` run ID → maps to at least one scenario that reaches that exact
      visual state, and that scenario carries the matching `parax-visual-target` marker
    - A scenario that maps to NO behavior-level premise, constraint, failure-mode row,
@@ -269,8 +261,8 @@ Then <verifiable outcome in the user's language>
    ```
 
    `VALID_CASE` → continue. On a staged body, this validates scenario shape and marker syntax;
-   `case-replace-staged` validates every marker against the complete staged Plan before changing
-   `PLAN_TEMP`, and `plan-replace` repeats that mapping check before durable publication. `INVALID_CASE`,
+   `replace-case-report` validates every marker against the complete revision before changing
+   `PLAN_TEMP`, and `publish-revision` repeats that mapping check before publication. `INVALID_CASE`,
    `INVALID_CASE_VISUAL_TARGET`, or `UNREADABLE_CASE` → repair the staged file and run the same
    validator once more. A second failure → BLOCKED: report the path and validator output, and do not
    enter the completion gate or write a clean ledger row.
@@ -292,7 +284,7 @@ CASE completion — <plan-file>
 - [ ] Structure valid: every scenario block has Given + When + Then in order
 - [ ] Coverage walk-through done: the plan's goal, every confirmed behavior premise,
   behavior-level constraint, Failure Modes row, behavior-level Implementation Tasks Verify
-  field, behavior-level accepted-risk mitigation, and every Approved Mockups run ID trace to at
+  field, and every Approved Mockups run ID trace to at
   least one scenario; each visual scenario carries the exact `parax-visual-target` marker;
   implementation-only requirements remain in the primary plan for code review
 - [ ] Independent CASE review done; every scenario-level finding is resolved and the
@@ -302,37 +294,35 @@ CASE completion — <plan-file>
 Any unticked box → go back and complete it. The validator checks machine shape only; this
 checklist and the independent pass establish development coverage.
 
-**Publish into the selected plan.** Use the exact `PLAN_FILE`, `PLAN_TEMP`, and `PLAN_BASE` retained
+**Publish into the selected plan.** Use the exact `PLAN_FILE` and `PLAN_TEMP` retained
 from Step 2 and `CASE_TEMP` from the staged CASE body. The staged section writer validates the CASE
-again and updates only the complete unpublished Plan. The final writer then validates the full Plan,
-checks the selected baseline under lock, and atomically replaces the durable file once. An existing
-CASE remains visible until `plan-replace` succeeds.
+again and updates only the complete unpublished Plan. The final writer then validates the full Plan
+and atomically replaces the published file once. An existing CASE remains visible until
+`publish-revision` succeeds.
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
-: "${PLAN_BASE:?set PLAN_BASE to the matching baseline path}"
 : "${CASE_TEMP:?set CASE_TEMP to the staged CASE body path}"
 bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$CASE_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts case-replace-staged "$PLAN_TEMP" "$CASE_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-case-report "$PLAN_TEMP" "$CASE_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 bun ${PARAX_ROOT}/bin/parax-case-validate.ts "$PLAN_FILE" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts snapshot-durable "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
 rm -f -- "$CASE_TEMP"
 printf 'CASE_PUBLISHED_IN_PLAN=%s\n' "$PLAN_FILE"
 ```
 
-A CASE validation or staged-section failure leaves the durable Plan unchanged and preserves all
-staging. Repair `CASE_TEMP` and repeat the staged replacement. A stale `plan-replace` also leaves the
-durable Plan unchanged but must not be forced: select and parse the current Plan again, re-evaluate
-the CASE against that one version, and prepare a new baseline. If the command printed
+A CASE validation or staged-section failure leaves the published Plan unchanged and preserves all
+staging. Repair `CASE_TEMP` and repeat the staged replacement. If publication fails before replacement,
+select and parse the current Plan again before preparing a new revision. If the command printed
 `CASE_PUBLISHED_IN_PLAN` but a later ledger write failed, validate the durable Plan and retry only the
 missing ledger write; do not regenerate or republish the CASE.
 
-Retain the strict final snapshot as `FINAL_CASE_PLAN_SNAPSHOT` and its `sha256` as
-`FINAL_CASE_PLAN_SHA256`. Do not reopen the Plan after this readback. If final validation or snapshot
-fails, STOP before any ledger write and do not claim a completed handoff.
+Retain the strict final snapshot as `FINAL_CASE_PLAN_SNAPSHOT`. Do not reopen the Plan after this
+readback. If final validation or readback fails, STOP before any ledger write and do not claim a
+completed handoff.
 
 **Ledger transaction.** After publication and strict final readback succeed, create one temporary
 semantic input under the ParaX temporary directory:
@@ -358,12 +348,12 @@ evidence, `phase`, `ts`, or `commit`; those are writer-owned. Then run one produ
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-review-log.ts write-plan-case \
-  "$PLAN_FILE" "$FINAL_CASE_PLAN_SHA256" "$PLAN_CASE_REVIEW_INPUT" || exit $?
+  "$PLAN_FILE" "$PLAN_CASE_REVIEW_INPUT" || exit $?
 rm -f -- "$PLAN_CASE_REVIEW_INPUT"
 ```
 
-TypeScript holds the final Plan lock, verifies its path, SHA, complete CASE, and visual-target mapping,
-derives the exact plan basename, final Plan SHA, and current design evidence, validates the closed
+TypeScript holds the final Plan lock, verifies its path, complete CASE, and visual-target mapping,
+derives the exact plan basename, current Plan SHA, and current design evidence, validates the closed
 semantic input, then atomically writes one `plan-case` completion row and one `outside-voice` audit row in fixed order.
 It supplies every common field, the fixed `phase:"plan-case"`, canonical JSONL field order, branch
 ledger filename, family lock, private mode, atomic replacement, strict family readback, and exact-retry
@@ -374,7 +364,7 @@ an independent required-plan stage. `/implement` consumes its exact `plan_sha256
 the selected Plan bytes or the current approved design. The outside-voice row is audit history only.
 
 A write failure preserves `PLAN_CASE_REVIEW_INPUT` and the already published Plan. Retry the same
-transaction once against the unchanged final SHA; exact retry does not duplicate either row. A stale
+transaction once against the unchanged final Plan; exact retry does not duplicate either row. A changed
 Plan, malformed input, missing or invalid CASE, or second write failure is BLOCKED and must not claim
 a completed handoff.
 

@@ -165,7 +165,7 @@ Never read `~/.parax/projects/$SLUG/config.json` directly or recover partial set
   ordinary code and CASE review still runs.
 - **Pipeline mode** (Plan selected):
   - **Primary requirement**: use `PLAN_SNAPSHOT.body`. Review every actionable obligation, not only
-    Scope/Constraints and not only CASE. Do not separately read or parse `PLAN_FILE`.
+    the Narrowest Wedge, Non-goals, and Constraints and not only CASE. Do not separately read or parse `PLAN_FILE`.
   - **Review-owned engineering nodes**: use `PLAN_SNAPSHOT.failureModes` and
     `PLAN_SNAPSHOT.implementationTasks`; `null` means the optional node is absent. Selection already
     rejected malformed complete bytes and owned-node bodies. Never extract partial rows from Markdown,
@@ -174,7 +174,7 @@ Never read `~/.parax/projects/$SLUG/config.json` directly or recover partial set
     Plan parsing, CASE shape validation, and visual-target validation in the same snapshot call.
     `null` means no CASE and is allowed; the Plan remains the review authority. Never reinterpret a
     failed snapshot call as an absent CASE.
-  - **Boundaries**: use `## Scope` + `## Constraints` when present and the full plan body
+  - **Boundaries**: use `## Narrowest Wedge`, `## Non-goals`, and `## Constraints` when present and the full plan body
     when either is absent. A missing heading is not itself a violation.
   - **Prior findings**: run `bun ${PARAX_ROOT}/bin/parax-review-log.ts read` once and retain the
     validated JSON array plus HEAD trailer for every ledger use in this Review. A non-zero exit means
@@ -191,7 +191,7 @@ Never read `~/.parax/projects/$SLUG/config.json` directly or recover partial set
     preparation evidence; continue the code review defensively.
 - **Standalone mode** (no selected plan — diff-first, reference-aligned):
   - Requirement artifact → none; infer intent from the effective diff and conversation.
-  - Boundaries → none (no plan, no Scope/Constraints).
+  - Boundaries → none (no plan, no Narrowest Wedge / Non-goals / Constraints).
   - Prior findings → read the ledger only for forensic/dedup/adaptive data; planning-review
     substance is inaccessible without a selected plan.
 
@@ -211,7 +211,7 @@ fields with shell text tools.
 Reuse the one validated Review Ledger output retained under Prior findings and inspect `type:"qa"` rows; do
 not invoke or parse the ledger a second time. Cross-reference each ledger `run_id` with the validated run list.
 Use an exact listed run supplied by the user; otherwise in pipeline mode consider only listed runs referenced by
-rows whose `plan` equals `PLAN_BASE`, and in standalone mode consider only listed runs referenced by current-
+rows whose `plan` equals the selected Plan basename, and in standalone mode consider only listed runs referenced by current-
 branch rows without `plan`. If several runs apply, require exact selection; never choose newest or mtime. For
 the selected run execute:
 
@@ -253,7 +253,7 @@ Audit — <plan-file | "standalone — branch <X>">
 - [ ] 2.1 Requirement: every actionable plan obligation checked; when CASE exists, every scenario walked with one `cases` entry; standalone → skip plan/CASE checks
 - [ ] 2.1b Visual evidence: a Plan with Approved Mockups has current executable PASS evidence for the exact CASE, Design identity, and commit; no approved targets → skip
 - [ ] QA evidence checked through `parax-qa-run.ts check-current` when an exact run applies; absent QA is allowed unless the Plan explicitly requires it
-- [ ] 2.2 Boundaries: checked against plan Scope + Constraints; standalone → skip (no plan)
+- [ ] 2.2 Boundaries: checked against plan Narrowest Wedge + Non-goals + Constraints; standalone → skip (no plan)
 - [ ] 2.3 Critical pass: read `skills/review/checklist.md` (STOP if unreadable), then applied its Pass 1 + Pass 2 categories against the diff BEFORE dispatching the checklist subagents
 - [ ] 2.4 Quality checklists: dispatched the parallel checklist subagents (see below), then read & walked every loaded checklist (cite file:line) — or skipped (small diff < 50 lines: checklists not run unless force-flagged on; the Step 2.3 critical pass covers a skip). **If section 2.4 below is empty, this host cannot dispatch subagents: tick this box N/A and rely on the Step 2.3 critical pass.**
 - [ ] 2.4b Counter-evidence: the fixes you are about to recommend were falsified against current practice — or skipped, and you NAMED which of the two routes applied: (i) **triviality** — the only skip that is yours to judge, allowed ONLY when BOTH hold: (a) every finding is a typo / dead import / formatting / obvious rename / missing null check, AND (b) not one proposed fix touches concurrency, caching, auth, or a framework API; or (ii) **the mechanism ruled itself out** — one of the numbered degrade paths written into the 2.4b block itself; each ends in its own 🟡 mark, and that mark IS the evidence, so cite it. "Nothing worth searching" is not a route. If neither applies, run the step.
@@ -286,10 +286,10 @@ verdict: "No CASE — reviewed against the primary plan only."
 
 ### 2.2 Boundaries
 
-**Standalone mode:** No plan → skip. Note: "No plan — no Scope/Constraints to check."
+**Standalone mode:** No plan → skip. Note: "No plan — no Narrowest Wedge / Non-goals / Constraints to check."
 
 Against plan.md: did the implementation stay inside the boundary the plan sets — its
-Scope + Constraints when stated, otherwise the intent derived from the full plan body? A
+Narrowest Wedge + Non-goals + Constraints when stated, otherwise the intent derived from the full plan body? A
 deviation — is it a justified improvement, or a problematic departure? Flag departures for
 the user. (A boundary the plan never stated is not a violation to flag.)
 

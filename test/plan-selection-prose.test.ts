@@ -28,7 +28,7 @@ describe("shared project Plan selection prose", () => {
         const prose = genPlanSelectionPolicy("required");
         const normalized = prose.replace(/\s+/g, " ");
         expect(normalized).toContain(
-            "PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \\ snapshot-durable \"$PLAN_FILE\")",
+            "PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \\ read-published \"$PLAN_FILE\")",
         );
         expect(normalized).toContain("Retain that complete object as `PLAN_SNAPSHOT`");
         expect(normalized).toContain("set `PLAN_FILE` from its exact `planPath`");

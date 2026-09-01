@@ -13,14 +13,6 @@
   MUST cite the specific sentence(s) from plan.md that establish the problem.
   If the problem is inferred rather than observed, flag that explicitly.
 
-  **Falsification gate awareness:** if plan.md contains an evidence table from
-  plan Step 3 (the falsification gate), start there. Claims with SURVIVED verdict
-  already passed adversarial verification — do NOT re-verify them. Claims tagged
-  UNVERIFIABLE were deferred to the user as premise questions — check whether
-  the user's answers appear in the plan body. Focus your review on what the gate
-  COULD NOT verify: user-reported evidence quality, external claims, inferred
-  pain, and whether the direction conclusion follows from the evidence.
-
 - [ ] **② Premises** — Cross-check Step 1's premise classification. Read the
   Premise Gate output (confirmed/revised/rejected counts from Step 1); verify
   every claim in Problem and Approach is accounted for. Catch any premise Step 1
@@ -30,8 +22,9 @@
   count too — name them.
 
 - [ ] **③ Scope** — What are we building AND what are we explicitly NOT building?
-  The boundaries must be written down. MUST quote the exact text that defines
-  scope. If boundaries are absent: flag as a finding. Track scope negotiation
+  Read the exact `## Narrowest Wedge` and `## Non-goals` text when present. The boundaries must be
+  clear enough to separate this round from later work. If the current boundary is absent or ambiguous:
+  flag it as a finding. Track scope negotiation
   explicitly:
   - **proposed** — expansions surfaced during review (N items)
   - **accepted** — added to plan (N items; each with one-line rationale)
@@ -43,7 +36,7 @@
   unrelated to the stated problem → flag under this dimension.
 
 - [ ] **④ Alternatives** — judged by whether THIS work has genuine alternatives,
-  read from the plan body (the problem + the `## Recommended Approach (includes rejected alternatives)` section), not
+  read from the plan body (the problem, `## Approaches Considered`, and `## Recommended Approach`), not
   from a stored label.
 
   **Work with real alternatives** (a new capability where the product or requirement direction is
@@ -63,7 +56,7 @@
   **Work with one sound path** (a bug has one root-cause fix; a refactor has one
   target structure) — a single path is correct BY DESIGN. Do NOT flag the absence of a
   second alternative, a missing "ideal architecture" pole, or a single-entry
-  `## Recommended Approach (includes rejected alternatives)` — that is what /plan prescribes, not a defect. Judge
+  `## Approaches Considered` — that is what /plan prescribes, not a defect. Judge
   instead that the ONE path is the right one: the root-cause fix and not a symptom
   patch, or a structure-only target with behaviour preserved. Flag ONLY if a
   genuinely cheaper/safer alternative was overlooked, and then cite it concretely.
@@ -74,7 +67,7 @@
   Neither is available here, so do not chase them. Quote both sides of any contradiction. Check: Problem says X is the root
   cause, but Recommended Approach solves Y. Check: the goal in Problem Statement
   describes behaviour the Approach does not produce. Check: Recommended Approach
-  reaches past a stated Constraint or Scope boundary (silent scope broadening).
+  reaches past `## Narrowest Wedge` or violates a stated `## Non-goals` boundary (silent scope broadening).
   Check: a dependency the Approach relies on is missing from `## Dependencies`, or a
   listed dependency no approach uses.
 
@@ -399,16 +392,16 @@ The plan-review's substance is direction, scope, and premises. First strictly re
 base nodes:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-base-read "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
 ```
 
-Retain that JSON as `PLAN_BASE_STATE`. When accepted findings change a premise, constraint, scope, or
+Retain the returned snapshot's `planBase` as `PLAN_BASE_STATE`. When accepted findings change a premise, constraint, wedge, or
 another base section, create `PLAN_BASE_INPUT` under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` and use
 the Write tool to write the same closed object shape with only those semantic values changed. Do not
 write, delete, rename, or reorder second-level headings with Edit. Then run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-base-replace-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-base \
   "$PLAN_TEMP" "$PLAN_BASE_INPUT" || exit $?
 rm -f -- "$PLAN_BASE_INPUT"
 ```
@@ -470,7 +463,7 @@ must be a non-empty string array for every task. Preserve array order: the TypeS
 `T1`, `T2`, and later IDs from that order. Then stage exactly one fixed node:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts implementation-tasks-replace-staged \
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \
   "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT" || exit $?
 ```
 
@@ -492,19 +485,18 @@ separate phase-publication rule performs that terminal step; this staging rule n
 Run both commands in order:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 ```
 
-`plan-replace` locks the durable Plan, verifies the original SHA-256 baseline, validates the
-complete staged Markdown and embedded CASE, and atomically replaces `PLAN_FILE`. A stale baseline,
-malformed staged Plan, or interrupted command leaves `PLAN_FILE` unchanged and preserves
-`PLAN_TEMP` plus `PLAN_BASE` for diagnosis. STOP on failure. Do not emit task JSONL, ledger rows,
-dashboard state, or a review report after a failed publication.
+`publish-revision` validates the complete revision and atomically replaces `PLAN_FILE`. A malformed
+revision or interrupted command leaves the published Plan unchanged when publication has not begun and
+preserves `PLAN_TEMP` for diagnosis. STOP on failure. Do not emit task JSONL, ledger rows, dashboard
+state, or a review report after a failed publication.
 
 ### 4.4 Publish the deferred phase task artifact
 
-Only after Step 4.3 prints `PLAN_REPLACED`, run the phase publisher below. A publication failure
+Only after Step 4.3 prints `PLAN_REVISION_PUBLISHED`, run the phase publisher below. A publication failure
 STOPS completion; never report the phase artifact as written when the command failed.
 
 Run the production publisher only after the complete Plan command has reported success:
@@ -553,9 +545,6 @@ Substitute every placeholder from this run's actual findings:
 - `via` — omit it: a run through this instruction is a standalone run, and absence
   of `via` means standalone. Reviews dispatched by autoplan are logged by autoplan's
   own block, which tags them `"via":"autoplan"`; the dashboard shows the tag when present.
-- `risk_accepted` (optional; only when the user knowingly accepts a risk without
-  fixing): `{by, reason, mitigations}`. `status` stays `issues_found` (the finding
-  is real); this block records a gated acceptance so downstream sees controlled risk.
 
 parax-review-log write validates the semantic JSON, requires planning-review records to carry a valid
 plan basename, then generates the timestamp and current commit before publication.
@@ -636,7 +625,7 @@ consensus data). They get no table row and no consumer gates on them.
 clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
-Before judging a plan-scoped review row, run `parax-plan.ts snapshot-durable` once against the
+Before judging a plan-scoped review row, run `parax-plan.ts read-published` once against the
 exact current selected Plan and retain the object as `DASHBOARD_PLAN_SNAPSHOT`. A parser failure means
 the Plan is unreadable or malformed and therefore NOT CLEARED. Use only
 `DASHBOARD_PLAN_SNAPSHOT.caseReport`: non-null means a CASE is present and already passed CASE-shape
@@ -780,31 +769,27 @@ back and confirm:
 - its final non-whitespace line is the unresolved-decisions status required above;
 - it contains no live `## ` heading.
 
-Then read one current strict snapshot, prepare a complete revision bound to its digest, update only the
-staged Plan, and publish that full revision:
+Then strictly read the current published Plan, prepare one complete revision, update only the staged Plan,
+and publish that full revision:
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts snapshot-durable "$PLAN_FILE" || exit $?
-: "${REPORT_PLAN_SHA256:?set REPORT_PLAN_SHA256 from the snapshot sha256 field}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$REPORT_PLAN_SHA256" || exit $?
-: "${PLAN_TEMP:?set PLAN_TEMP from revision-prepare}"
-: "${PLAN_BASE:?set PLAN_BASE from revision-prepare}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts report-replace-staged "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts check-durable "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+: "${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-review-report "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
 rm -f -- "$REPORT_TEMP"
 printf 'REVIEW_REPORT_PUBLISHED=%s\n' "$PLAN_FILE"
 ```
 
-Retain the successful `snapshot-durable` object as `REPORT_PLAN_SNAPSHOT` and set
-`REPORT_PLAN_SHA256` only from its exact `sha256` field. `report-replace-staged` validates the complete
-snapshot and builds the next staged content. `plan-replace` rejects a concurrent durable change and
-atomically replaces that one file once. The report update preserves an optional terminal
+Retain the successful `read-published` object as `REPORT_PLAN_SNAPSHOT`.
+`replace-review-report` validates the complete revision and builds the next staged content.
+`publish-revision` atomically replaces that one published Plan. The report update preserves an optional terminal
 `## PARAX CASE REPORT` and places the review report immediately before it; without CASE, the report
 remains terminal. Never delete, append, or reorder these sections with the Edit or Write tool. A
-parser, stale-baseline, or publication failure leaves the durable Plan unchanged and preserves
-`REPORT_TEMP`, `PLAN_TEMP`, and `PLAN_BASE` for diagnosis. Never force a stale report onto a newer Plan;
-start again from its current snapshot. An exact successful rerun is a no-op and cleans its staging.
+parser or publication failure leaves the published Plan unchanged when publication has not begun and preserves
+`REPORT_TEMP` plus `PLAN_TEMP` for diagnosis. An exact successful rerun is a no-op and cleans its staging.

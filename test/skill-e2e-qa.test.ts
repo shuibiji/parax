@@ -25,7 +25,7 @@ const BASE = {
     "src/math.ts": "export function add(a: number, b: number) { return a + b; }\n",
     "test/math.test.ts": 'import {expect, test} from "bun:test";\nimport {add} from "../src/math.ts";\ntest("adds", () => expect(add(2, 3)).toBe(5));\n',
 };
-const CASE_PLAN = `# Plan: Verify addition
+const CASE_PLAN = `# Plan
 
 ## Problem Statement
 The public addition contract must return the sum.

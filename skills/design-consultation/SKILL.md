@@ -778,16 +778,15 @@ system, preserves the existing proposed Decisions Log, updates only the staging 
 and publishes once:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts design-proposal-replace-staged "$PLAN_TEMP" "<design-system-input.json>" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts design-direction-replace-staged "$PLAN_TEMP" "<staged-direction.md>" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-design-proposal "$PLAN_TEMP" "<design-system-input.json>" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-design-direction "$PLAN_TEMP" "<staged-direction.md>" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 ```
 
-Use the exact `PLAN_TEMP` and `PLAN_BASE` paths printed by `revision-prepare`. A malformed
-semantic input, section, or stale durable Plan leaves `PLAN_FILE` unchanged and preserves staging
-for diagnosis.
+Use the exact `PLAN_TEMP` path printed by `prepare-revision`. A malformed semantic input,
+section, or revision leaves `PLAN_FILE` unchanged and preserves staging for diagnosis.
 
 ## Design Runtime
 
@@ -924,9 +923,8 @@ sections. Read a section in full before doing its step; do not work from memory.
 ## Step 0 — Select root artifact or Plan mode
 
 1. If the user supplied an exact Plan, freeze that absolute path as `PLAN_FILE`, run
-   `parax-plan.ts snapshot-durable "$PLAN_FILE"`, and use Plan mode. Retain the returned
-   object as `PLAN_SNAPSHOT`, set `PLAN_FILE` and `PLAN_SHA256` from its exact `planPath` and
-   `sha256`, and use only its parsed fields. Any parser failure stops this workflow; do not reopen
+   `parax-plan.ts read-published "$PLAN_FILE"`, and use Plan mode. Retain the returned
+   object as `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its parsed fields. Any parser failure stops this workflow; do not reopen
    the durable file or substitute another Plan.
 2. Otherwise use root-artifact mode. Do not search for or select a Plan merely because Plan files exist.
 3. State the selected mode, repository root, branch, and exact output target before asking design
@@ -967,7 +965,7 @@ bun ${PARAX_ROOT}/bin/parax-design.ts system render
 
 The command must exit zero and return `status:"preview"`. Show its exact `content`, `target`, `digest`,
 and `base_digest`; do not treat the temporary JSON or a hand-built Markdown draft as the formal
-preview. In Plan mode, the baseline-protected `design-proposal-replace-staged` command renders and
+preview. In Plan mode, the typed `replace-design-proposal` command renders and
 validates the same semantic input inside `PLAN_TEMP` before final approval.
 
 ---
@@ -989,7 +987,7 @@ Show the complete TypeScript-rendered system, exact target, source run when visu
 Plan conflict. Obtain final approval. Root-artifact mode uses only the shared approved writer. A
 visual consultation supplies its exact approved run directory. A text-only consultation supplies
 `DESIGN_SYSTEM_TEXT_APPROVED=true` and does not fabricate a run; never supply both approval modes.
-Plan mode uses one baseline-protected staged revision and one final `plan-replace` publication. Reruns validate durable artifacts and no-op when the
+Plan mode uses one typed staged revision and one final `publish-revision` publication. Reruns validate durable artifacts and no-op when the
 approved content is already present.
 
 The approval command for a visual consultation requires structured taste evidence. Text-only

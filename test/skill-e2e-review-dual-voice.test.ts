@@ -35,12 +35,12 @@ const DEFECT_SOURCE = `export function canReadPrivateRecords(role: string): bool
 }
 `;
 
-const PLAN_BODY = `# Plan: Preserve private-record authorization
+const PLAN_BODY = `# Plan
 
 ## Problem Statement
 Private records are available only to administrators and members. Guest accounts must remain denied.
 
-## Scope
+## Narrowest Wedge
 Keep the authorization decision in src/access.ts and preserve the existing role boundary.
 
 ## Constraints
@@ -52,8 +52,10 @@ Keep the authorization decision in src/access.ts and preserve the existing role 
 Retain the explicit administrator-or-member allowlist.
 
 ## Implementation Tasks
-- Keep canReadPrivateRecords limited to administrator and member roles.
-  Verify: a guest role returns false while administrator and member roles return true.
+- [ ] **T1 (P1)** — access control — Preserve private-record authorization
+  - Surfaced by: plan — guest accounts must remain denied
+  - Files: src/access.ts
+  - Verify: bun test
 
 ## Failure Modes
 | Failure | Rescue action | User-visible outcome |

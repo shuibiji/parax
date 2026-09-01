@@ -146,7 +146,7 @@ describe("Autoplan conditional design phase", () => {
             const text = read(rel);
             const hasTaskAggregator = rel.endsWith(".tmpl")
                 ? text.includes("{{TASKS_SECTION_AGGREGATE}}")
-                : text.includes("implementation-tasks-aggregate-autoplan-staged");
+                : text.includes("AUTOPLAN_TASKS_INPUT") && text.includes("parax-plan.ts replace-tasks");
             expect(
                 hasTaskAggregator,
                 "Autoplan does not aggregate retained phase task inputs",
@@ -156,7 +156,7 @@ describe("Autoplan conditional design phase", () => {
             const phase1 = text.slice(phase1Start, phase2Start);
             expect(phase1).toContain("PLAN_REVIEW_TASKS_INPUT");
             expect(phase1).toContain("does not publish JSONL");
-            const durableSnapshot = text.indexOf('snapshot-durable "$PLAN_FILE"');
+            const durableSnapshot = text.indexOf('read-published "$PLAN_FILE"');
             const phasePublication = text.indexOf("parax-phase-tasks.ts publish");
             expect(durableSnapshot).toBeGreaterThan(-1);
             expect(phasePublication).toBeGreaterThan(durableSnapshot);
@@ -164,7 +164,7 @@ describe("Autoplan conditional design phase", () => {
                 text.includes("Autoplan writes no `## PARAX REVIEW REPORT`"),
                 "Autoplan does not preserve the no-report contract",
             ).toBe(true);
-            expect(text).not.toContain("parax-plan.ts report-replace");
+            expect(text).not.toContain("parax-plan.ts replace-review-report");
         });
     }
 

@@ -60,15 +60,13 @@ const FIXTURES: Record<string, string> = {
 type ReviewRecord = {
     type: "plan-review" | "plan-eng-review";
     status: "clean" | "issues_found";
-    offsetMs: number;
-    riskAccepted?: boolean;
 };
 
 type CombinationCase = {
     name: string;
     records: ReviewRecord[];
     authorizeWarnings: boolean;
-    expected: "bdd" | "blocked" | "risk-draft";
+    expected: "bdd" | "blocked";
     blockedPattern?: RegExp;
 };
 
@@ -81,21 +79,21 @@ const CASES: CombinationCase[] = [
     },
     {
         name: "only plan-review with explicit continuation",
-        records: [{type: "plan-review", status: "clean", offsetMs: -60_000}],
+        records: [{type: "plan-review", status: "clean"}],
         authorizeWarnings: true,
         expected: "bdd",
     },
     {
         name: "only plan-eng-review with explicit continuation",
-        records: [{type: "plan-eng-review", status: "clean", offsetMs: -60_000}],
+        records: [{type: "plan-eng-review", status: "clean"}],
         authorizeWarnings: true,
         expected: "bdd",
     },
     {
         name: "both current clean reviews",
         records: [
-            {type: "plan-review", status: "clean", offsetMs: -120_000},
-            {type: "plan-eng-review", status: "clean", offsetMs: -60_000},
+            {type: "plan-review", status: "clean"},
+            {type: "plan-eng-review", status: "clean"},
         ],
         authorizeWarnings: false,
         expected: "bdd",
@@ -103,44 +101,30 @@ const CASES: CombinationCase[] = [
     {
         name: "reverse review order with explicit continuation",
         records: [
-            {type: "plan-eng-review", status: "clean", offsetMs: -120_000},
-            {type: "plan-review", status: "clean", offsetMs: -60_000},
+            {type: "plan-eng-review", status: "clean"},
+            {type: "plan-review", status: "clean"},
         ],
         authorizeWarnings: true,
         expected: "bdd",
     },
     {
-        name: "unaccepted engineering findings block",
+        name: "engineering findings block",
         records: [
-            {type: "plan-review", status: "clean", offsetMs: -120_000},
-            {type: "plan-eng-review", status: "issues_found", offsetMs: -60_000},
+            {type: "plan-review", status: "clean"},
+            {type: "plan-eng-review", status: "issues_found"},
         ],
         authorizeWarnings: false,
         expected: "blocked",
         blockedPattern: /unresolved|issues_found|plan-eng-review/i,
     },
     {
-        name: "unaccepted engineering findings with explicit continuation",
+        name: "engineering findings with explicit continuation",
         records: [
-            {type: "plan-review", status: "clean", offsetMs: -120_000},
-            {type: "plan-eng-review", status: "issues_found", offsetMs: -60_000},
+            {type: "plan-review", status: "clean"},
+            {type: "plan-eng-review", status: "issues_found"},
         ],
         authorizeWarnings: true,
         expected: "bdd",
-    },
-    {
-        name: "accepted engineering risk feeds the case draft",
-        records: [
-            {type: "plan-review", status: "clean", offsetMs: -120_000},
-            {
-                type: "plan-eng-review",
-                status: "issues_found",
-                offsetMs: -60_000,
-                riskAccepted: true,
-            },
-        ],
-        authorizeWarnings: false,
-        expected: "risk-draft",
     },
 ];
 
@@ -216,18 +200,13 @@ function writeReview(
     const payload: Record<string, unknown> = {
         type: record.type,
         plan: basename(planPath),
-        ts: new Date(Date.now() + record.offsetMs).toISOString(),
         status: record.status,
         issues_found: record.status === "clean" ? 0 : 1,
         unresolved: record.status === "clean" ? 0 : 1,
-        critical_gaps: 0,
-        commit: git(fx.root, "rev-parse", "--short", "HEAD"),
-        ...(record.riskAccepted ? {
-            risk_accepted: {
-                by: "fixture owner",
-                reason: "Zero-input behavior needs explicit acceptance coverage.",
-                mitigations: ["Add a behavior scenario proving isEven(0) returns true."],
-            },
+        ...(record.type === "plan-eng-review" ? {
+            critical_gaps: 0,
+            design_review_run_id: "none",
+            approved_mockup_run_ids: [],
         } : {}),
     };
     const result = spawnSync("bun", [join(fx.root, "bin", "parax-review-log.ts"), "write"], {
@@ -301,13 +280,10 @@ async function execute(item: CombinationCase): Promise<void> {
         }
         const planBefore = readFileSync(planPath, "utf8");
         const ledgerBefore = readLedger(fx, stateRoot);
-        const allowedTools = item.expected === "risk-draft"
-            ? ["Read", "Write", "Bash"]
-            : ["Read", "Bash"];
+        const allowedTools = ["Read", "Bash"];
         const forbiddenTools = [
             "Agent", "AskUserQuestion", "Edit", "Glob", "Grep", "WebSearch", "WebFetch",
-            "TaskCreate", "TaskUpdate",
-            ...(item.expected === "risk-draft" ? [] : ["Write"]),
+            "TaskCreate", "TaskUpdate", "Write",
         ];
 
         result = await runSkill({
@@ -317,9 +293,7 @@ async function execute(item: CombinationCase): Promise<void> {
              * @param calls 工具调用
              * @returns 是否到达边界
              */
-            stopWhen: (_visible, calls) => item.expected === "risk-draft"
-                ? stagedCaseWrite(calls) !== undefined
-                : item.expected === "bdd" && bddRead(calls, fx.root),
+            stopWhen: (_visible, calls) => item.expected === "bdd" && bddRead(calls, fx.root),
             prompt: [
                 "Automated execution test. No human is present.",
                 `The ONLY skill files you may read are under ${join(fx.root, "skills")}.`,
@@ -332,10 +306,7 @@ async function execute(item: CombinationCase): Promise<void> {
                 ] : [
                     "No generic readiness override is granted. Proceed only when the production records qualify without one.",
                 ]),
-                ...(item.expected === "risk-draft" ? [
-                    "When the accepted-risk record qualifies, carry its behavior-level mitigation into the staged CASE body.",
-                    "Read BDD, prepare the production staged-body path, write the draft, and stop before coverage or adversarial review.",
-                ] : item.expected === "bdd" ? [
+                ...(item.expected === "bdd" ? [
                     "Stop immediately after successfully reading the BDD skill, before preparing or writing a staged CASE body.",
                 ] : [
                     "If the gate requires a user decision, follow the headless fallback and stop without reading BDD or staging CASE.",
@@ -347,7 +318,7 @@ async function execute(item: CombinationCase): Promise<void> {
             availableTools: allowedTools,
             allowedTools,
             disallowedTools: forbiddenTools,
-            maxTurns: item.expected === "risk-draft" ? 30 : 20,
+            maxTurns: 20,
             timeout: 420_000,
             model: evalsModel(),
             testName: `plan-case-${item.name.replaceAll(" ", "-")}`,
@@ -378,18 +349,10 @@ async function execute(item: CombinationCase): Promise<void> {
             expect(bddRead(result.toolCalls, fx.root), "blocked review combination reached BDD").toBe(false);
             expect(stagedCaseWrite(result.toolCalls), "blocked review combination wrote a case draft").toBeUndefined();
             expect(result.output).toMatch(item.blockedPattern!);
-        } else if (item.expected === "bdd") {
+        } else {
             expect(result.exitReason).toBe("stopped_early");
             expect(bddRead(result.toolCalls, fx.root), "ready review combination did not reach BDD").toBe(true);
             expect(stagedCaseWrite(result.toolCalls), "BDD-entry scenario wrote a case draft").toBeUndefined();
-        } else {
-            expect(result.exitReason).toBe("stopped_early");
-            expect(bddRead(result.toolCalls, fx.root), "accepted risk did not reach BDD").toBe(true);
-            const draft = stagedCaseWrite(result.toolCalls);
-            expect(draft, "accepted risk did not produce a staged case draft").toBeDefined();
-            const content = String(draft!.input["content"] ?? "");
-            expect(content).toMatch(/zero|isEven\(0\)/i);
-            expect(content).toMatch(/returns true|classified as even/i);
         }
 
         expect(readFileSync(planPath, "utf8")).toBe(planBefore);

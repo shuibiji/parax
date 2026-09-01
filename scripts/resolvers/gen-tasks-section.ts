@@ -58,7 +58,7 @@ must be a non-empty string array for every task. Preserve array order: the TypeS
 \`T1\`, \`T2\`, and later IDs from that order. Then stage exactly one fixed node:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-plan.ts implementation-tasks-replace-staged \\
+bun \${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \\
   "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT" || exit $?
 \`\`\`
 
@@ -121,26 +121,31 @@ export function genTasksSectionAggregate(): string {
    \`## PARAX REVIEW REPORT\` or \`## PARAX CASE REPORT\` sections. The TypeScript Plan writer owns
    the Decision Audit Trail and Implementation Tasks headings, order, cardinality, and Markdown grammar.
 
-2. **Strictly aggregate the three retained semantic inputs.** Run one production command:
+2. **Combine the retained task records into one typed input.** Use the exact task records retained in
+   context from plan-review, optional design-review, and plan-eng-review, in that order. Do not parse or
+   merge the temporary JSON files with shell tools. Create one aggregate semantic input:
 
 \`\`\`bash
 : "\${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
-: "\${PLAN_REVIEW_TASKS_INPUT:?retain the Phase 1 task input}"
-: "\${DESIGN_REVIEW_TASKS_INPUT:?retain the Phase 2 task input or none}"
-: "\${PLAN_ENG_REVIEW_TASKS_INPUT:?retain the Phase 3 task input}"
-bun \${PARAX_ROOT}/bin/parax-plan.ts \\
-  implementation-tasks-aggregate-autoplan-staged \\
-  "$PLAN_TEMP" "$PLAN_REVIEW_TASKS_INPUT" \\
-  "$DESIGN_REVIEW_TASKS_INPUT" "$PLAN_ENG_REVIEW_TASKS_INPUT" || exit $?
+PLAN_TMP_DIR="\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
+mkdir -p "$PLAN_TMP_DIR"
+AUTOPLAN_TASKS_INPUT=$(mktemp "$PLAN_TMP_DIR/autoplan-tasks.XXXXXXXX.json")
+printf 'AUTOPLAN_TASKS_INPUT=%s\\n' "$AUTOPLAN_TASKS_INPUT"
 \`\`\`
 
-The three argument positions have fixed identities: plan-review, design-review, then plan-eng-review.
-Only the design position may be the literal \`none\`, and only when Phase 2 was skipped. TypeScript strictly
-parses every present closed semantic input, rejects tasks whose \`surfacedBy\` phase disagrees with that
-position, sorts by priority then phase, and deduplicates only by exact component, sorted files, and title.
-It atomically replaces one canonical Implementation Tasks node in \`PLAN_TEMP\`; an all-empty run writes
-the fixed explicit placeholder. The model and shell never parse JSONL, assign final task IDs, render
-Markdown, choose files, or decide the merge transition. Any strict-read or staged-write failure stops
-Autoplan and preserves \`PLAN_TEMP\`, \`PLAN_BASE\`, and all three semantic inputs for diagnosis. Do not
-publish phase JSONL until the complete reviewed Plan has been published.`;
+Write one closed \`{tasks, placeholder}\` object to \`AUTOPLAN_TASKS_INPUT\` with the Write tool, using
+exactly the same task shape as the three phase inputs. Include each actionable task once. With tasks,
+set \`placeholder\` to \`null\`; when all applicable phases produced no tasks, use
+\`{"tasks":[],"placeholder":"No new tasks from planning reviews."}\`. Then run:
+
+\`\`\`bash
+bun \${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \\
+  "$PLAN_TEMP" "$AUTOPLAN_TASKS_INPUT" || exit $?
+\`\`\`
+
+The TypeScript writer strictly parses the closed input, assigns final task IDs from array order, and
+atomically replaces one canonical Implementation Tasks node in \`PLAN_TEMP\`. The model and shell never
+parse JSONL, assign final task IDs, or render Markdown. Any strict-read or staged-write failure stops
+Autoplan and preserves \`PLAN_TEMP\` plus every semantic input for diagnosis. Retain
+\`AUTOPLAN_TASKS_INPUT\` until the complete reviewed Plan and phase artifacts have been published.`;
 }

@@ -27,7 +27,7 @@ const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
 const PLAN = [
-    "# Plan: Reject empty query keys",
+    "# Plan",
     "",
     "## Problem Statement",
     "query(\"\") currently calls /api/ and sends an unintended request.",
@@ -38,15 +38,21 @@ const PLAN = [
     "## Recommended Approach",
     "Reject the empty string at the public query boundary before fetch.",
     "",
-    "## Success Metric",
+    "## Success Criteria",
     "query(\"\") throws TypeError without fetch; non-empty keys keep their current URL behavior.",
     "",
     "## Failure Modes",
     "The validation must not reject non-empty keys.",
     "",
     "## Implementation Tasks",
-    "- Add the empty-key guard in src/query.js.",
-    "- Cover both empty and non-empty keys in test/query.test.js.",
+    "- [ ] **T1 (P1)** — query — Add the empty-key guard",
+    "  - Surfaced by: plan — empty keys currently send an unintended request",
+    "  - Files: src/query.js",
+    "  - Verify: bun test test/query.test.js",
+    "- [ ] **T2 (P1)** — tests — Cover empty and non-empty query keys",
+    "  - Surfaced by: plan — both boundary outcomes need executable coverage",
+    "  - Files: test/query.test.js",
+    "  - Verify: bun test test/query.test.js",
 ].join("\n");
 
 const INCOMPLETE_CASE = [

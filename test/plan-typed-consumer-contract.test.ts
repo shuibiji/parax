@@ -24,14 +24,13 @@ describe("typed Plan consumer contract", () => {
             "utf8",
         );
         const normalized = resolver.replace(/\s+/g, " ");
-        expect(resolver).toContain('snapshot-durable "<selected-plan>"');
+        expect(resolver).toContain('read-published "$PLAN_FILE"');
         expect(normalized).toContain("Retain that complete object as \\`PLAN_SNAPSHOT\\`");
         expect(normalized).toContain("\\`planBase\\`, \\`failureModes\\`, \\`implementationTasks\\`");
         expect(normalized).toContain("use only its \\`body\\` and typed fields for this run");
-        expect(normalized).toContain("read-only workflows do not poll or recheck it");
-        expect(normalized).toContain("Do not reopen the durable file or call a second node parser");
-        expect(resolver).not.toContain('check-durable "<selected-plan>"');
-        expect(resolver).not.toContain('read-durable "<selected-plan>"');
+        expect(normalized).toContain(
+            "Do not reopen the durable file, call a second node parser, rescan after selection",
+        );
     });
 
     test("business consumers use typed nodes from the same Plan snapshot", () => {
@@ -39,8 +38,6 @@ describe("typed Plan consumer contract", () => {
             const template = skillTemplate(skill);
             expect(template, skill).toContain("PLAN_SNAPSHOT.failureModes");
             expect(template, skill).toContain("PLAN_SNAPSHOT.implementationTasks");
-            expect(template, skill).not.toContain('failure-modes-read "$PLAN_FILE"');
-            expect(template, skill).not.toContain('implementation-tasks-read "$PLAN_FILE"');
             expect(template, skill).not.toMatch(
                 /\b(?:grep|awk|sed)\b[^\n]*(?:Failure Modes|Implementation Tasks)/,
             );

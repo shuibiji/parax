@@ -702,7 +702,7 @@ current language that `<id>` now uses `<preference>` while `question_tuning` rem
 
 Technical review of any Plan before code is written. Every accepted finding is applied only to a
 complete staged revision. `PLAN_FILE` remains the immutable durable target until the final validated
-`plan-replace`; the ledger-backed `## PARAX REVIEW REPORT` is written only after that publication.
+`publish-revision`; the ledger-backed `## PARAX REVIEW REPORT` is written only after that publication.
 
 **Scope:** plan-eng-review clarifies HOW to build the plan across six dimensions —
 implementation contract, how-to-build + reuse, dependencies & unknowns, impact &
@@ -809,7 +809,7 @@ if [ -z "$PLAN_FILE" ]; then
   printf 'NO_PLAN\n'
 else
   PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
-    snapshot-durable "$PLAN_FILE") || exit $?
+    read-published "$PLAN_FILE") || exit $?
   printf 'PLAN_SELECTED=%s\n' "$PLAN_FILE"
   printf '%s\n' "$PLAN_SNAPSHOT"
 fi
@@ -834,7 +834,7 @@ if [ -d "$PLAN_DIR" ]; then
   while IFS= read -r _PLAN_CANDIDATE; do
     _PLAN_FOUND=true
     _PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
-      snapshot-durable "$_PLAN_CANDIDATE") || exit $?
+      read-published "$_PLAN_CANDIDATE") || exit $?
     printf 'PLAN_CANDIDATE=%s\n' "$_PLAN_CANDIDATE"
     printf '%s\n' "$_PLAN_SNAPSHOT"
   done < <(
@@ -857,7 +857,7 @@ After an exact path is chosen, strictly read that selected path:
 
 ```bash
 PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
-  snapshot-durable "$PLAN_FILE") || exit $?
+  read-published "$PLAN_FILE") || exit $?
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
@@ -876,10 +876,10 @@ second node parser, rescan after selection, or use `Supersedes` to choose a Plan
    Plan path, then run:
 
    ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256"
+   bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE"
    ```
 
-   Retain the returned `PLAN_TEMP` and `PLAN_BASE` paths. A non-zero exit means the durable
+   Retain the returned `PLAN_TEMP` path. A non-zero exit means the published
    Plan was unreadable, malformed, or outside its canonical directory: STOP without editing it.
    From this point until Step 5.5 succeeds, every Plan Read, Edit, and section writer MUST target
    `PLAN_TEMP`. `PLAN_FILE` is the immutable publication target. Never copy, redirect, or rename
@@ -888,14 +888,14 @@ second node parser, rescan after selection, or use `Supersedes` to choose a Plan
 3. **Read the staged Plan.** Read `PLAN_TEMP` in full — it is the frozen document under review; use it
    as the source of truth for the requirement, constraints, and chosen direction. Review
    whatever it contains: a thin or partial Plan (a missing or empty section) is itself a
-   review finding to raise — never "BLOCKED (structurally broken)". The 10 sections are a
-   writing template, not a presence gate.
-   - `PLAN_TEMP` missing or unreadable → STOP. Preserve `PLAN_TEMP` and `PLAN_BASE` for diagnosis;
+   review finding to raise when the missing content matters to the requirement. The fixed base
+   fields are optional, not a presence gate.
+   - `PLAN_TEMP` missing or unreadable → STOP. Preserve `PLAN_TEMP` for diagnosis;
      do not modify `PLAN_FILE`.
 
 4. **Freeze the design evidence reviewed by this run.** Run
-   `bun ${PARAX_ROOT}/bin/parax-plan.ts design-read "$PLAN_TEMP"`. Retain the
-   returned `designReviewRunId` and every `approvedMockups[].runId` through the ledger write. This
+   `bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP"`. Retain the returned
+   `designEvidence.designReviewRunId` and every `designEvidence.approvedMockups[].runId` through the ledger write. This
    snapshot proves which design review run the engineering review covered. A plan with no design run
    returns `null` and an empty array; record those as `none` and `[]`, without inventing design evidence.
 
@@ -1008,7 +1008,7 @@ only borrowing /plan here, so resume this skill's work instead).
 When /plan completes, keep its exact canonical `PLAN_FILE` and strict
 `PLAN_SNAPSHOT`. Do not re-run default selection or scan the Plan directory.
 Continue the plan check above through its carried exact-path branch: run
-`snapshot-durable` against that same `PLAN_FILE`, replace `PLAN_SNAPSHOT` with
+`read-published` against that same `PLAN_FILE`, replace `PLAN_SNAPSHOT` with
 the complete returned object, and continue this skill from the step after the
 plan check above. If /plan returned no canonical `PLAN_FILE` and
 `PLAN_SNAPSHOT` (the user may have cancelled), stop — without a plan there is
@@ -1128,9 +1128,9 @@ Standalone review done.
 Before calling ExitPlanMode, run this self-check. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
-1. Read the exact selected plan file with the Read tool after the most recent report publication.
-2. Run `bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_FILE"`. It must print
-   `VALID_PLAN_ARTIFACT`. Confirm there is exactly one `## PARAX REVIEW REPORT` section.
+1. Run `bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"` after the most
+   recent report publication and retain the returned strict snapshot.
+2. Use that snapshot's `body` to confirm there is exactly one `## PARAX REVIEW REPORT` section.
 3. Confirm generated-section ordering:
    - without CASE, `## PARAX REVIEW REPORT` is the final `## ` section;
    - with CASE, `## PARAX CASE REPORT` is final and `## PARAX REVIEW REPORT` immediately

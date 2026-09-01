@@ -14,7 +14,7 @@ const PRODUCERS = [
     {
         phase: "plan-review",
         path: "skills/plan-review/sections/review-sections.md",
-        planPublished: "PLAN_REPLACED",
+        planPublished: "PLAN_REVISION_PUBLISHED",
     },
     {
         phase: "design-review",
@@ -24,7 +24,7 @@ const PRODUCERS = [
     {
         phase: "plan-eng-review",
         path: "skills/plan-eng-review/sections/review-sections.md",
-        planPublished: "PLAN_REPLACED",
+        planPublished: "PLAN_REVISION_PUBLISHED",
     },
 ] as const;
 
@@ -48,7 +48,7 @@ describe("phase task producer wiring", () => {
             expect(planPublication, `${producer.path} omits Plan publication`).toBeGreaterThanOrEqual(0);
             expect(phasePublication, `${producer.path} omits phase publication`)
                 .toBeGreaterThan(planPublication);
-            expect(text).toContain("implementation-tasks-replace-staged");
+            expect(text).toContain("parax-plan.ts replace-tasks");
         });
     }
 

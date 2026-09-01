@@ -814,7 +814,7 @@ function aggregateIntoPlan(
     const merged = Bun.spawnSync([
         process.execPath,
         join(import.meta.dir, "parax-plan.ts"),
-        "implementation-tasks-merge-staged",
+        "merge-tasks",
         stagedPath,
         result.inputPath,
     ], {

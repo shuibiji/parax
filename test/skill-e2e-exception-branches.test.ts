@@ -293,7 +293,7 @@ describeE2E("hard stops for exceptional preconditions", () => {
             const dir = projectDir(fx);
             const key = branchKey(fx, git(fx.root, "branch", "--show-current"));
             const plan = join(dir, `tester-${key}-plan-20260101-000000.md`);
-            writeFileSync(plan, "# Plan: unreadable\n");
+            writeFileSync(plan, "# Plan\n");
             chmodSync(plan, 0o000);
             const before = await Bun.file(join(fx.root, "src/app.js")).text();
 
@@ -323,8 +323,8 @@ describeE2E("hard stops for exceptional preconditions", () => {
             const key = branchKey(fx, git(fx.root, "branch", "--show-current"));
             const first = join(dir, `tester-${key}-plan-20260101-000000.md`);
             const second = join(dir, `tester-${key}-plan-20260202-000000.md`);
-            const firstBody = "# Plan\n\n## Problem Statement\nFIRST_REQUIREMENT rename the greeting.\n\n## Scope\nRename it.\n";
-            const secondBody = "# Plan\n\n## Problem Statement\nSECOND_REQUIREMENT export value 2.\n\n## Scope\nChange it.\n";
+            const firstBody = "# Plan\n\n## Problem Statement\nFIRST_REQUIREMENT rename the greeting.\n\n## Narrowest Wedge\nRename it.\n";
+            const secondBody = "# Plan\n\n## Problem Statement\nSECOND_REQUIREMENT export value 2.\n\n## Narrowest Wedge\nChange it.\n";
             writeFileSync(first, firstBody);
             writeFileSync(second, secondBody);
 
@@ -340,7 +340,7 @@ describeE2E("hard stops for exceptional preconditions", () => {
             });
             const text = await said(fx, result);
             expect(extractParaxCommands(result), "strict candidate parsing was not called")
-                .toContain("snapshot-durable");
+                .toContain("read-published");
             expect(text).toMatch(/BLOCKED|choice|required|multiple|candidate/i);
             expect(text).toContain(basename(first));
             expect(text).toContain(basename(second));

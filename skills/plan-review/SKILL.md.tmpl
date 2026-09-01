@@ -27,7 +27,7 @@ metadata:
 Review the Plan's approach and stage every accepted body change before publication.
 Every finding MUST cite a specific sentence from the staged Plan. `PLAN_FILE` remains the
 immutable durable target during review; only `PLAN_TEMP` is read or edited until the final
-validated `plan-replace` command succeeds.
+validated `publish-revision` command succeeds.
 
 {{PRIOR_LEARNINGS}}
 
@@ -44,10 +44,10 @@ validated `plan-replace` command succeeds.
    Plan path, then run:
 
    ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE"
+   bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE"
    ```
 
-   Retain the returned `PLAN_TEMP` and `PLAN_BASE` paths. A non-zero exit means the durable
+   Retain the returned `PLAN_TEMP` path. A non-zero exit means the published
    Plan was unreadable, malformed, or outside its canonical directory: STOP without editing it.
    From this point until Step 4.3 succeeds, every Plan Read and Edit MUST target `PLAN_TEMP`.
    `PLAN_FILE` is the immutable publication target. Never copy, redirect, or rename staged bytes
@@ -56,9 +56,9 @@ validated `plan-replace` command succeeds.
 3. **Read the staged Plan.** Read `PLAN_TEMP` in full — it is the frozen document under review; use it
    as the source of truth for the requirement, constraints, and chosen direction. Review
    whatever it contains: a thin or partial Plan (a missing or empty section) is itself a
-   review finding to raise — never "BLOCKED (structurally broken)". The 10 sections are a
-   writing template, not a presence gate.
-   - `PLAN_TEMP` missing or unreadable → STOP. Preserve `PLAN_TEMP` and `PLAN_BASE` for diagnosis;
+   review finding to raise when the missing content matters to the requirement. The fixed base
+   fields are optional, not a presence gate.
+   - `PLAN_TEMP` missing or unreadable → STOP. Preserve `PLAN_TEMP` for diagnosis;
      do not modify `PLAN_FILE`.
 
 4. **Probe the codebase.** Without it you cannot judge whether the proposed work

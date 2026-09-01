@@ -69,7 +69,7 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
             "plan", "unresolved", "issues_found", "critical_gaps",
             "design_review_run_id", "approved_mockup_run_ids",
         ],
-        optional: ["via", "risk_accepted"],
+        optional: ["via"],
         statuses: ["clean", "issues_found"],
     },
     "plan-case": {
@@ -654,34 +654,6 @@ function casesShapeError(record: Record<string, unknown>): string {
 }
 
 /**
- * 校验接受风险的字段组合
- * @param record 评审记录
- * @returns 校验错误或空值
- */
-function riskAcceptedError(record: Record<string, unknown>): string {
-    if (record["risk_accepted"] === undefined) {
-        return "";
-    }
-    if (record["type"] !== "plan-eng-review" || record["status"] !== "issues_found") {
-        return "risk_accepted is only valid on issues_found plan-eng-review records";
-    }
-    const risk = record["risk_accepted"];
-    if (!isRecord(risk)) {
-        return "risk_accepted must be an object";
-    }
-    const allowed = new Set(["by", "reason", "mitigations"]);
-    if (Object.keys(risk).some((field) => !allowed.has(field))) {
-        return "risk_accepted contains an unknown field";
-    }
-    for (const field of ["by", "reason", "mitigations"]) {
-        if (typeof risk[field] !== "string" || risk[field].trim() === "") {
-            return `risk_accepted.${field} must be a non-empty string`;
-        }
-    }
-    return "";
-}
-
-/**
  * 校验评审记录的固定字段和值
  * @param record 评审记录
  * @returns 校验错误或空值
@@ -1030,8 +1002,7 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
             return "Ship visual verification and visual_audit_id do not describe the same evidence";
         }
     }
-    return riskAcceptedError(record)
-        || casesShapeError(record)
+    return casesShapeError(record)
         || checklistsShapeError(record);
 }
 
@@ -1190,20 +1161,6 @@ function canonicalCases(value: unknown): Record<string, unknown>[] {
 }
 
 /**
- * 按固定顺序整理接受风险记录
- * @param value 接受风险对象
- * @returns 固定顺序的接受风险对象
- */
-function canonicalRiskAccepted(value: unknown): Record<string, unknown> {
-    const risk = value as Record<string, unknown>;
-    return {
-        by: risk["by"],
-        reason: risk["reason"],
-        mitigations: risk["mitigations"],
-    };
-}
-
-/**
  * 按类型固定字段顺序整理评审记录
  * @param record 已校验评审记录
  * @returns 规范评审记录
@@ -1228,9 +1185,6 @@ function canonicalReviewRecord(record: Record<string, unknown>): Record<string, 
             }
             if (field === "cases") {
                 return [field, canonicalCases(value)];
-            }
-            if (field === "risk_accepted") {
-                return [field, canonicalRiskAccepted(value)];
             }
             return [field, value];
         }));
@@ -1322,7 +1276,6 @@ export type ReviewLogArgvParseResult =
         cmd: ReviewLogSubcommand;
         inputPath?: string;
         planPath?: string;
-        expectedSha256?: string;
     }}
     | {ok: false; error: string};
 
@@ -1337,14 +1290,10 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
         return {ok: false, error: `unknown subcommand (${REVIEW_LOG_SUBCOMMANDS.join(" | ")})`};
     }
     if (rawCmd === "write-autoplan" || rawCmd === "write-plan-case") {
-        if (
-            args.length !== 3
-            || args.some((arg) => arg === "")
-            || !/^[a-f0-9]{64}$/.test(args[1] ?? "")
-        ) {
+        if (args.length !== 2 || args.some((arg) => arg === "")) {
             return {
                 ok: false,
-                error: `${rawCmd} requires <plan.md> <expected-sha256> <input.json>`,
+                error: `${rawCmd} requires <plan.md> <input.json>`,
             };
         }
         return {
@@ -1352,20 +1301,15 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
             value: {
                 cmd: rawCmd,
                 planPath: resolve(args[0]!),
-                expectedSha256: args[1]!,
-                inputPath: resolve(args[2]!),
+                inputPath: resolve(args[1]!),
             },
         };
     }
     if (rawCmd === "read-plan-case") {
-        if (
-            args.length !== 2
-            || args.some((arg) => arg === "")
-            || !/^[a-f0-9]{64}$/.test(args[1] ?? "")
-        ) {
+        if (args.length !== 1 || args[0] === "") {
             return {
                 ok: false,
-                error: "read-plan-case requires <plan.md> <expected-sha256>",
+                error: "read-plan-case requires <plan.md>",
             };
         }
         return {
@@ -1373,7 +1317,6 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
             value: {
                 cmd: rawCmd,
                 planPath: resolve(args[0]!),
-                expectedSha256: args[1]!,
             },
         };
     }
@@ -1463,7 +1406,7 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
         root["engineeringReview"],
         [
             "status", "unresolved", "issuesFound", "criticalGaps",
-            "designReviewRunId", "approvedMockupRunIds", "riskAccepted",
+            "designReviewRunId", "approvedMockupRunIds",
         ],
         "Autoplan engineeringReview",
     );
@@ -1472,14 +1415,6 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
         ["status", "source", "consensusConfirmed", "consensusDisagree"],
         "Autoplan engineeringReviewVoice",
     );
-    let riskAccepted: Record<string, unknown> | undefined;
-    if (engineeringReview["riskAccepted"] !== null) {
-        riskAccepted = strictInputObject(
-            engineeringReview["riskAccepted"],
-            ["by", "reason", "mitigations"],
-            "Autoplan riskAccepted",
-        );
-    }
     const records: Record<string, unknown>[] = [{
         type: "plan-review",
         status: planReview["status"],
@@ -1524,7 +1459,6 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
         design_review_run_id: engineeringReview["designReviewRunId"],
         approved_mockup_run_ids: engineeringReview["approvedMockupRunIds"],
         via: "autoplan",
-        ...(riskAccepted === undefined ? {} : {risk_accepted: riskAccepted}),
     }, {
         type: "autoplan-voices",
         status: engineeringReviewVoice["status"],
@@ -1550,13 +1484,11 @@ interface BoundReviewPlan {
  * 严格校验评审记录绑定的最终计划
  * @param slug 项目标识
  * @param rawPlanPath 正式计划路径
- * @param expectedSha256 最终计划快照摘要
  * @returns 规范计划状态
  */
 function validateReviewPlan(
     slug: string,
     rawPlanPath: string,
-    expectedSha256: string,
 ): BoundReviewPlan {
     const planPath = resolve(rawPlanPath);
     if (
@@ -1571,9 +1503,6 @@ function validateReviewPlan(
         throw new Error(problems.map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
     }
     const sha256 = createHash("sha256").update(plan).digest("hex");
-    if (sha256 !== expectedSha256) {
-        throw new Error("Review Ledger input has a stale Plan snapshot");
-    }
     const designEvidence = extractDesignEvidence(plan);
     return {
         planPath,
@@ -1607,7 +1536,7 @@ function assertPublishedPlanCase(plan: BoundReviewPlan): void {
 }
 
 interface PlanCaseReviewState {
-    state: "absent" | "ready" | "risk-accepted" | "unresolved";
+    state: "absent" | "ready" | "unresolved";
     olderThanSevenDays: boolean;
     record: Record<string, unknown> | null;
 }
@@ -1639,13 +1568,7 @@ function planCaseReviewState(record: Record<string, unknown> | null): PlanCaseRe
     if (record === null) {
         return {state: "absent", olderThanSevenDays: false, record: null};
     }
-    const riskAccepted = record["type"] === "plan-eng-review"
-        && record["risk_accepted"] !== undefined;
-    const state = record["status"] === "clean"
-        ? "ready"
-        : riskAccepted
-            ? "risk-accepted"
-            : "unresolved";
+    const state = record["status"] === "clean" ? "ready" : "unresolved";
     return {
         state,
         olderThanSevenDays: Date.now() - Date.parse(String(record["ts"])) > 7 * 24 * 60 * 60 * 1000,
@@ -1705,7 +1628,6 @@ function readPlanCaseState(
         .at(-1) ?? null;
     return {
         planPath: plan.planPath,
-        sha256: plan.sha256,
         planBasename: plan.planBasename,
         designReviewRunId: plan.designReviewRunId,
         approvedMockupRunIds: plan.approvedMockupRunIds,
@@ -1881,7 +1803,6 @@ function dispatch(argv: readonly string[]): number {
                     const plan = validateReviewPlan(
                         slug,
                         parsed.value.planPath!,
-                        parsed.value.expectedSha256!,
                     );
                     return readPlanCaseState(slug, plan);
                 },

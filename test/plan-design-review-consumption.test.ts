@@ -71,12 +71,17 @@ const BASE_PLAN = [
     "",
 ].join("\n");
 
+const REVISION_PLAN = `${BASE_PLAN.slice(
+    0,
+    BASE_PLAN.indexOf("\n## PARAX REVIEW REPORT"),
+).trimEnd()}\n`;
+
 /**
  * 创建规范计划产物夹具
  * @param text 计划正文
  * @returns 计划路径
  */
-function tempPlan(text = BASE_PLAN): string {
+function tempPlan(text = REVISION_PLAN): string {
     const root = mkdtempSync(join(tmpdir(), "parax-design-consumption-"));
     dirs.push(root);
     const repo = join(root, "repo");
@@ -226,16 +231,24 @@ describe("Approved Mockups plan artifact", () => {
         expect(revised).not.toContain("image-run-a");
     });
 
-    test("mockups-render produces a staged plan without changing the selected source plan", () => {
+    test("replace-mockups updates a revision without changing the published plan", () => {
         const plan = tempPlan();
         const before = readFileSync(plan, "utf8");
         const body = join(dirs.at(-1)!, "mockups.md");
         writeFileSync(body, MOCKUPS_ONE);
-        const rendered = runCli("mockups-render", plan, body, "design-run-staged");
+        const prepared = runCli("prepare-revision", plan);
+        expect(prepared.status, prepared.stderr).toBe(0);
+        const planTemp = prepared.stdout.split("\n")
+            .find((line) => line.startsWith("PLAN_TEMP="))
+            ?.slice("PLAN_TEMP=".length);
+        expect(planTemp).toBeDefined();
+        const rendered = runCli("replace-mockups", planTemp!, body, "design-run-staged");
         expect(rendered.status, rendered.stderr).toBe(0);
         expect(readFileSync(plan, "utf8")).toBe(before);
-        expect(extractDesignEvidence(rendered.stdout).designReviewRunId).toBe("design-run-staged");
-        expect(checkPlanArtifactShape(rendered.stdout)).toEqual([]);
+        const snapshot = runCli("read-revision", planTemp!);
+        expect(snapshot.status, snapshot.stderr).toBe(0);
+        expect((JSON.parse(snapshot.stdout) as {designEvidence: unknown})["designEvidence"])
+            .toMatchObject({designReviewRunId: "design-run-staged"});
     });
 
     test("rejects duplicate sections, duplicate markers, and malformed rows", () => {
@@ -250,18 +263,24 @@ describe("Approved Mockups plan artifact", () => {
         expect(() => extractDesignEvidence(valid.replace("| Checkout |", "| broken | row |"))).toThrow(/mockup|row|column/i);
     });
 
-    test("CLI reads the exact current design evidence and atomically replaces staged mockups", () => {
+    test("CLI reads current revision design evidence after replacing mockups", () => {
         const plan = tempPlan();
         const body = join(dirs.at(-1)!, "mockups.md");
         writeFileSync(body, MOCKUPS_ONE);
-        expect(runCli("mockups-replace", plan, body, "design-run-cli")).toEqual({
+        const prepared = runCli("prepare-revision", plan);
+        expect(prepared.status, prepared.stderr).toBe(0);
+        const planTemp = prepared.stdout.split("\n")
+            .find((line) => line.startsWith("PLAN_TEMP="))
+            ?.slice("PLAN_TEMP=".length);
+        expect(planTemp).toBeDefined();
+        expect(runCli("replace-mockups", planTemp!, body, "design-run-cli")).toEqual({
             status: 0,
             stdout: "APPROVED_MOCKUPS_REPLACED\n",
             stderr: "",
         });
-        const read = runCli("design-read", plan);
+        const read = runCli("read-revision", planTemp!);
         expect(read.status, read.stderr).toBe(0);
-        expect(JSON.parse(read.stdout)).toEqual({
+        expect((JSON.parse(read.stdout) as {designEvidence: unknown}).designEvidence).toEqual({
             designReviewRunId: "design-run-cli",
             approvedMockups: [{
                 screen: "Checkout",
@@ -278,11 +297,11 @@ describe("design evidence downstream consumers", () => {
     test("plan-design-review stages Approved Mockups through the shared helper", () => {
         const text = product("plan-design-review");
         expect(text).toContain(
-            'parax-plan.ts revision-prepare "$PLAN_FILE" "$PLAN_SHA256"',
+            'parax-plan.ts prepare-revision "$PLAN_FILE"',
         );
-        expect(text).toContain('parax-plan.ts mockups-replace-staged "$PLAN_TEMP"');
+        expect(text).toContain('parax-plan.ts replace-mockups "$PLAN_TEMP"');
         expect(text).toContain(
-            'parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE"',
+            'parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
         );
         expect(text).not.toContain('> "$PLAN_TEMP"');
     });
@@ -290,7 +309,7 @@ describe("design evidence downstream consumers", () => {
     test("plan-design-review resumes from durable facts without fabricating final rows", () => {
         const design = product("plan-design-review");
         const autoplan = product("autoplan");
-        expect(design).toMatch(/approved\.json[\s\S]{0,400}no matching plan marker[\s\S]{0,400}publish/i);
+        expect(design).toMatch(/validated approval[\s\S]{0,500}no matching plan marker[\s\S]{0,500}publish/i);
         expect(design).toMatch(/plan marker[\s\S]{0,400}no standalone ledger row[\s\S]{0,400}missing ledger/i);
         expect(design).toMatch(/do not regenerate[\s\S]{0,300}(image|mockup)/i);
         expect(autoplan).toMatch(/Phase 4[\s\S]{0,500}not[\s\S]{0,100}write[\s\S]{0,100}final ledger/i);
@@ -298,9 +317,8 @@ describe("design evidence downstream consumers", () => {
 
     test("Autoplan records the design identity covered by its engineering phase", () => {
         const text = product("autoplan");
-        expect(text).toContain(
-            '"type":"plan-eng-review","plan":"<basename>","ts":"<ISO-8601>","status":"clean|issues_found","unresolved":N,"issues_found":N,"critical_gaps":N,"design_review_run_id":"<run-id-or-none>","approved_mockup_run_ids":[],"via":"autoplan"',
-        );
+        expect(text).toContain('"designReviewRunId": "none"');
+        expect(text).toContain('"approvedMockupRunIds": []');
         expect(text).toMatch(/Phase 3[\s\S]{0,700}design_review_run_id/i);
     });
 
@@ -309,7 +327,8 @@ describe("design evidence downstream consumers", () => {
             product("plan-eng-review", "SKILL.md"),
             product("plan-eng-review", "sections/review-sections.md"),
         ].join("\n");
-        expect(text).toContain('parax-plan.ts design-read "$PLAN_TEMP"');
+        expect(text).toContain('parax-plan.ts read-revision "$PLAN_TEMP"');
+        expect(text).toContain("designEvidence.designReviewRunId");
         expect(text).toContain('"design_review_run_id":"<run-id-or-none>"');
         expect(text).toContain('"approved_mockup_run_ids":[]');
         expect(text).toMatch(/design review run[\s\S]{0,500}engineering review/i);
@@ -318,8 +337,9 @@ describe("design evidence downstream consumers", () => {
     test("plan-case carries the current design identity into its completion row", () => {
         const text = product("plan-case");
         expect(text).toContain("PLAN_SNAPSHOT.designEvidence");
-        expect(text).toContain('"design_review_run_id":"<run-id-or-none>"');
-        expect(text).toContain('"approved_mockup_run_ids":[]');
+        expect(text).toContain("plan_sha256");
+        expect(text).toContain("design_review_run_id");
+        expect(text).toContain("approved_mockup_run_ids");
         expect(text).toMatch(/design evidence[\s\S]{0,500}case/i);
     });
 

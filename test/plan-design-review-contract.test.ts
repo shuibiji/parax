@@ -107,7 +107,9 @@ describe("plan-design-review workflow contract", () => {
         ]) {
             expect(text, `missing visual workflow term: ${term}`).toContain(term);
         }
-        expect(text).toMatch(/read `feedback\.json`[\s\S]*do not ask.*which/i);
+        expect(text).toContain("parax-design.ts feedback pending");
+        expect(text).toContain("parax-design.ts feedback submitted");
+        expect(text).toMatch(/Do not ask the user which image they chose/i);
     });
 
     test("the skill avoids persona, expert, role-play, and viewpoint framing", () => {
@@ -131,7 +133,7 @@ describe("plan-design-review workflow contract", () => {
         expect(text).toContain("PARAX_REVIEW_LOG");
         expect(text).toContain("PLAN_FILE_REVIEW_REPORT");
         expect(text).toContain("EXIT_PLAN_MODE_GATE");
-        expect(text).toContain("parax-plan.ts plan-replace");
+        expect(text).toContain("parax-plan.ts publish-revision");
     });
 });
 
@@ -224,14 +226,12 @@ describe("initial design review artifact wiring", () => {
                 input: JSON.stringify({
                     type: "plan-design-review",
                     plan,
-                    ts: "2026-08-22T00:00:00Z",
                     status: "clean",
                     unresolved: 0,
                     issues_found: 0,
                     visual_status: "unchecked",
                     design_review_run_id: "design-run-1",
                     approved_mockup_run_ids: [],
-                    commit: "fixture",
                 }),
             },
         );

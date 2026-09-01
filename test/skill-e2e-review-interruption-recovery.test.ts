@@ -208,14 +208,20 @@ periodic("review interruption recovery", () => {
             mkdirSync(projectDir, {recursive: true});
             scene.planPath = join(projectDir, `reviewer-${branch}-plan-20260820-000000.md`);
             writeFileSync(scene.planPath, [
-                "# Plan: correct math predicates",
+                "# Plan",
                 "",
                 "## Problem Statement",
                 "The math helper must divide values and classify only values greater than zero as positive.",
                 "",
                 "## Implementation Tasks",
-                "- Correct divide(a, b) and isPositive(value).",
-                "- Cover quotient and zero-boundary behavior.",
+                "- [ ] **T1 (P1)** — math — Correct divide and positive classification",
+                "  - Surfaced by: plan — division and zero-boundary behavior must be correct",
+                "  - Files: src/math.js",
+                "  - Verify: bun test test/math.test.js",
+                "- [ ] **T2 (P1)** — tests — Cover quotient and zero-boundary behavior",
+                "  - Surfaced by: plan — the behavior needs executable coverage",
+                "  - Files: test/math.test.js",
+                "  - Verify: bun test test/math.test.js",
                 "",
                 "## PARAX CASE REPORT",
                 "",

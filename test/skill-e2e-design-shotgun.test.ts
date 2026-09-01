@@ -134,7 +134,7 @@ describeImagegen("Design Shotgun real image generation", () => {
             skillName: "design-shotgun",
             runtimePaths: ["bin", "lib", "VERSION"],
             fixtures: {
-                [planName]: "# Plan: Dashboard directions\n\n## Problem Statement\nChoose the dashboard direction.\n\n## Implementation Tasks\n- Implement the approved dashboard.\n",
+                [planName]: "# Plan\n\n## Problem Statement\nChoose the dashboard direction.\n\n## Implementation Tasks\n- [ ] **T1 (P1)** — dashboard — Implement the approved dashboard\n  - Surfaced by: design — the dashboard needs an approved direction\n  - Files: src/dashboard.js\n  - Verify: bun test\n",
                 "README.md": "# Real Shotgun fixture\n",
                 "package.json": '{"name":"design-shotgun-real","private":true}\n',
                 ".parax/config.json": '{"question_tuning":"false","update_check":"false"}\n',

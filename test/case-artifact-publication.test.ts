@@ -32,7 +32,6 @@ interface Fixture {
     plan: string;
     body: string;
     planTemp: string;
-    planBase: string;
 }
 
 /**
@@ -42,7 +41,7 @@ interface Fixture {
  */
 function publicationBlock(text: string): string {
     const blocks = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
-    const found = blocks.filter((block) => block.includes("parax-plan.ts case-replace"));
+    const found = blocks.filter((block) => block.includes("parax-plan.ts replace-case-report"));
     expect(found, "expected one production CASE publication block").toHaveLength(1);
     return found[0]!;
 }
@@ -71,15 +70,13 @@ function command(fixture: Fixture, command: string[]) {
  * @param fixture 发布命令夹具
  */
 function prepareRevision(fixture: Fixture): void {
-    const result = command(fixture, [process.execPath, PLAN_CLI, "revision-prepare", fixture.plan]);
+    const result = command(fixture, [process.execPath, PLAN_CLI, "prepare-revision", fixture.plan]);
     expect(result.status, result.stderr).toBe(0);
     const values = Object.fromEntries(result.stdout.trim().split("\n").map((line) => {
         const separator = line.indexOf("=");
         return [line.slice(0, separator), line.slice(separator + 1)];
     }));
     fixture.planTemp = values["PLAN_TEMP"]!;
-    fixture.planBase = values["PLAN_BASE"]!;
-    writeFileSync(fixture.planTemp, readFileSync(fixture.plan));
 }
 
 /**
@@ -102,7 +99,6 @@ function fixture(): Fixture {
         plan: "",
         body: join(root, "case-body.md"),
         planTemp: "",
-        planBase: "",
     };
     for (const args of [
         ["git", "init", "-q", "-b", "main"],
@@ -154,7 +150,6 @@ function run(fixture: Fixture, block: string) {
             PARAX_ROOT: ROOT,
             PLAN_FILE: fixture.plan,
             PLAN_TEMP: fixture.planTemp,
-            PLAN_BASE: fixture.planBase,
             CASE_TEMP: fixture.body,
         },
     });

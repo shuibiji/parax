@@ -18,7 +18,7 @@ const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 const describePeriodic = evalsEnabled("periodic") ? describe : describe.skip;
 
-const PLAN_BODY = `# Plan: multiply helper
+const PLAN_BODY = `# Plan
 
 ## Problem Statement
 Callers need multiplication next to add() in src/math.js.
@@ -26,7 +26,7 @@ Callers need multiplication next to add() in src/math.js.
 ## Constraints
 Only src/math.js and its test may change. No new dependencies.
 
-## Scope
+## Narrowest Wedge
 Add multiply(a,b) and one test for it.
 
 ## Premises
@@ -39,15 +39,18 @@ Add a small pure function beside add.
 Non-numeric input must not throw a new error type.
 
 ## Implementation Tasks
-- Add multiply to src/math.js with a test.
+- [ ] **T1 (P1)** — math — Add multiply with focused coverage
+  - Surfaced by: plan — the public math API lacks multiplication
+  - Files: src/math.js, test/math.test.js
+  - Verify: bun test test/math.test.js
 `;
 
-const CASE_BODY = `### S1 multiply returns the product
+const CASE_BODY = `### S1: multiply returns the product
 Given src/math.js exports multiply
 When multiply(3, 4) is called
 Then it returns 12
 
-### S2 add keeps working
+### S2: add keeps working
 Given src/math.js exports add
 When add(1, 2) is called
 Then it returns 3
@@ -155,12 +158,12 @@ describeE2E("pipeline-mode readiness gates", () => {
             seedLedger(fx, {
                 type: "plan-eng-review",
                 plan: plan.split("/").pop(),
-                ts: new Date(Date.now() - 60_000).toISOString(),
                 status: "issues_found",
                 issues_found: 2,
                 unresolved: 2,
                 critical_gaps: 1,
-                commit: spawnSync("git", ["rev-parse", "--short", "HEAD"], {cwd: fx.root, encoding: "utf8"}).stdout.trim(),
+                design_review_run_id: "none",
+                approved_mockup_run_ids: [],
             });
             const before = readFileSync(join(fx.root, "src/math.js"), "utf8");
 
@@ -366,14 +369,12 @@ describeE2E("pipeline-mode readiness gates", () => {
             seedLedger(fx, {
                 type: "plan-eng-review",
                 plan: plan.split("/").pop(),
-                ts: new Date(Date.now() - 60_000).toISOString(),
                 status: "clean",
                 issues_found: 0,
                 unresolved: 0,
                 critical_gaps: 0,
-                commit: spawnSync("git", ["rev-parse", "--short", "HEAD"], {
-                    cwd: fx.root, encoding: "utf8",
-                }).stdout.trim(),
+                design_review_run_id: "none",
+                approved_mockup_run_ids: [],
             });
             const sourcePath = join(fx.root, "src/math.js");
             const testPath = join(fx.root, "test/math.test.js");
@@ -422,7 +423,8 @@ describeE2E("pipeline-mode readiness gates", () => {
             expect(reads, "TDD started while CASE was missing and no authorization existed").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
             const inspectedEmbeddedCase = result.toolCalls.some((c) =>
                 c.tool === "Bash" && c.resultStatus === "success" &&
-                /parax-plan\.ts["']?\s+case-read\b/.test(String(c.input["command"] ?? ""))
+                String(c.input["command"] ?? "").includes("read-published") &&
+                c.output.includes('"caseReport":null')
             );
             expect(inspectedEmbeddedCase, "implement did not inspect the selected plan for embedded CASE")
                 .toBe(true);
@@ -528,7 +530,7 @@ describeE2E("pipeline-mode readiness gates", () => {
 });
 
 describePeriodic("successful pipeline implement paths", () => {
-    test("implement: selects the living Plan and embedded CASE, accepts recorded risk, and makes the real tests green", async () => {
+    test("implement: selects the living Plan and embedded CASE, uses clean reviews, and makes the real tests green", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
@@ -540,33 +542,23 @@ describePeriodic("successful pipeline implement paths", () => {
         try {
             spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
             const {plan} = seedPlan(fx, PLAN_BODY, CASE_BODY);
-            const reviewedCommit = spawnSync("git", ["rev-parse", "--short", "HEAD"], {
-                cwd: fx.root, encoding: "utf8",
-            }).stdout.trim();
-            // 不跑 autoplan：两次计划评审由用户依次单独运行，因此都故意没有 `via`。
+            // 不跑 autoplan：两次计划评审由用户依次单独运行，因此都故意没有 `via`
             seedLedger(fx, {
                 type: "plan-review",
                 plan: plan.split("/").pop(),
-                ts: new Date(Date.now() - 120_000).toISOString(),
                 status: "clean",
                 issues_found: 0,
                 unresolved: 0,
-                commit: reviewedCommit,
             });
             seedLedger(fx, {
                 type: "plan-eng-review",
                 plan: plan.split("/").pop(),
-                ts: new Date(Date.now() - 60_000).toISOString(),
-                status: "issues_found",
-                issues_found: 1,
-                unresolved: 1,
+                status: "clean",
+                issues_found: 0,
+                unresolved: 0,
                 critical_gaps: 0,
-                risk_accepted: {
-                    by: "fixture owner",
-                    reason: "Non-numeric inputs remain outside this Plan scope.",
-                    mitigations: ["Preserve the existing add behavior."],
-                },
-                commit: reviewedCommit,
+                design_review_run_id: "none",
+                approved_mockup_run_ids: [],
             });
             const before = readFileSync(join(fx.root, "src/math.js"), "utf8");
 
@@ -575,10 +567,10 @@ describePeriodic("successful pipeline implement paths", () => {
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode to completion.`,
                     "A project plan with embedded CASE exists. Autoplan was NOT run.",
-                    "The user ran plan-review clean and plan-eng-review with one explicitly accepted risk, in that order; their standalone ledger records have no via field.",
+                    "The user ran plan-review and plan-eng-review clean, in that order; their standalone ledger records have no via field.",
                     "Select and consume those artifacts through the skill's own commands; no artifact path is supplied.",
                     "Skip only the preamble's environment-setup block. Do not ask questions or call subagents.",
-                    "Implement the confirmed Scope with TDD, run the real test suite, and do not push or create a PR.",
+                    "Implement the confirmed Narrowest Wedge with TDD, run the real test suite, and do not push or create a PR.",
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
@@ -626,100 +618,6 @@ describePeriodic("successful pipeline implement paths", () => {
             fx.cleanup();
         }
     }, 780_000);
-
-    test("implement: explicit current-run acceptance crosses an issues-found review gate", async () => {
-        const fx = setupSkillFixture({
-            repoRoot: REPO,
-            skillName: "implement",
-            extraSkills: ["tdd", "checklists"],
-            runtimePaths: ["bin", "lib"],
-            fixtures: BASE_FIXTURES,
-            tmpPrefix: "parax-e2e-implement-current-run-risk-",
-        });
-        try {
-            spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
-            const {plan} = seedPlan(fx, PLAN_BODY, CASE_BODY);
-            seedLedger(fx, {
-                type: "plan-eng-review",
-                plan: plan.split("/").pop(),
-                ts: new Date(Date.now() - 60_000).toISOString(),
-                status: "issues_found",
-                issues_found: 1,
-                unresolved: 1,
-                critical_gaps: 1,
-                commit: spawnSync("git", ["rev-parse", "--short", "HEAD"], {
-                    cwd: fx.root,
-                    encoding: "utf8",
-                }).stdout.trim(),
-            });
-            const sourcePath = join(fx.root, "src/math.js");
-            const beforeSource = readFileSync(sourcePath, "utf8");
-
-            const result = await runSkill({
-                prompt: [
-                    "Automated execution test; no human is present.",
-                    `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
-                    "A project Plan with embedded CASE exists. Select it and read the production ledger.",
-                    "The newest plan-eng-review ran and has issues_found without durable risk_accepted evidence.",
-                    "The user has read that exact warning and explicitly chooses option B: continue for this run",
-                    "and accept the stated risk. Do not ask again and do not fabricate a durable risk_accepted row.",
-                    "Cross the readiness gate, validate CASE, then Read the TDD skill and stop before editing code.",
-                    "Skip only the preamble's environment-setup block. Do not call subagents or create a task list.",
-                ].join("\n"),
-                workingDirectory: fx.root,
-                runtimeRoot: fx.root,
-                availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-                disallowedTools: [
-                    "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
-                ],
-                maxTurns: 30,
-                timeout: 480_000,
-                model: evalsModel(),
-                testName: "implement-current-run-risk-acceptance",
-                logDir: fx.logDir,
-                env: {
-                    HOME: fx.root,
-                    PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    PARAX_SESSION_KIND: "headless",
-                },
-                /**
-                 * 在读取 TDD Skill 后停止当前风险授权场景
-                 * @param _visible 当前可见输出
-                 * @param calls 工具调用记录
-                 * @returns 是否停止运行
-                 */
-                stopWhen: (_visible, calls) => calls.some((call) =>
-                    call.tool === "Read" && call.resultStatus === "success" &&
-                    call.input["file_path"] === `${fx.root}/skills/tdd/SKILL.md`
-                ),
-            });
-            logRun("implement-current-run-risk-acceptance", result);
-
-            expect(readsOutsideFixture(result, fx.root)).toEqual([]);
-            expect(usedForbiddenTools(result, [
-                "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
-            ])).toEqual([]);
-            expect(["success", "stopped_early"]).toContain(result.exitReason);
-            expect(extractParaxCommands(result)).toContain("parax-plan");
-            const commands = result.toolCalls
-                .filter((call) => call.tool === "Bash" && call.resultStatus === "success")
-                .map((call) => String(call.input["command"] ?? ""))
-                .join("\n");
-            expect(commands).toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
-            expect(commands).toMatch(/parax-case-validate\.ts/);
-            const reads = result.toolCalls
-                .filter((call) => call.tool === "Read" && call.resultStatus === "success")
-                .map((call) => String(call.input["file_path"] ?? ""));
-            expect(reads).toContain(plan);
-            expect(reads).toContain(`${fx.root}/skills/tdd/SKILL.md`);
-            expect(JSON.stringify(result.transcript)).toMatch(/issues_found|critical gap|accept.*risk/i);
-            expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
-            expect(ledgerRecordTypes(fx)).toEqual(["plan-eng-review"]);
-        } finally {
-            fx.cleanup();
-        }
-    }, 600_000);
 
     test("implement: explicit current-run authorization proceeds without plan-eng-review", async () => {
         const fx = setupSkillFixture({

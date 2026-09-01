@@ -83,7 +83,7 @@ describeE2E("Plan Case ledger recovery", () => {
                 "",
                 "## Implementation Tasks",
                 "- [ ] **T1 (P1)** — query — Preserve empty keys",
-                "  - Surfaced by: Engineering — empty keys are valid identifiers",
+                "  - Surfaced by: plan-eng-review — empty keys are valid identifiers",
                 "  - Files: src/query.js",
                 "  - Verify: bun test",
                 "",
@@ -96,22 +96,33 @@ describeE2E("Plan Case ledger recovery", () => {
                 "",
             ].join("\n"));
             const head = command(fx.root, env, ["git", "rev-parse", "--short", "HEAD"]);
-            for (const type of ["plan-review", "plan-eng-review"]) {
-                command(
-                    fx.root,
-                    env,
-                    [process.execPath, join(fx.root, "bin/parax-review-log.ts"), "write"],
-                    JSON.stringify({
-                        type,
-                        plan: basename(planPath),
-                        ts: "2026-08-24T12:00:00.000Z",
-                        status: "clean",
-                        issues_found: 0,
-                        unresolved: 0,
-                        commit: head,
-                    }),
-                );
-            }
+            command(
+                fx.root,
+                env,
+                [process.execPath, join(fx.root, "bin/parax-review-log.ts"), "write"],
+                JSON.stringify({
+                    type: "plan-review",
+                    plan: basename(planPath),
+                    status: "clean",
+                    issues_found: 0,
+                    unresolved: 0,
+                }),
+            );
+            command(
+                fx.root,
+                env,
+                [process.execPath, join(fx.root, "bin/parax-review-log.ts"), "write"],
+                JSON.stringify({
+                    type: "plan-eng-review",
+                    plan: basename(planPath),
+                    status: "clean",
+                    issues_found: 0,
+                    unresolved: 0,
+                    critical_gaps: 0,
+                    design_review_run_id: "none",
+                    approved_mockup_run_ids: [],
+                }),
+            );
             const before = readFileSync(planPath, "utf8");
 
             result = await runSkill({
@@ -144,12 +155,11 @@ describeE2E("Plan Case ledger recovery", () => {
             expect(readFileSync(planPath, "utf8")).toBe(before);
             expect(extractParaxCommands(result)).toEqual(expect.arrayContaining([
                 "parax-plan",
-                "parax-case-validate",
                 "parax-review-log",
             ]));
             const commands = result.toolCalls.filter((call) => call.tool === "Bash")
                 .map((call) => String(call.input.command ?? "")).join("\n");
-            expect(commands).not.toContain("case-replace");
+            expect(commands).not.toContain("replace-case-report");
 
             const raw = command(fx.root, env, [process.execPath, join(fx.root, "bin/parax-review-log.ts"), "read"]);
             const rows = JSON.parse(raw.split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;

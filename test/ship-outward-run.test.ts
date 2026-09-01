@@ -353,7 +353,7 @@ function fullScene(prefix: string): ReturnType<typeof scene> & {planPath: string
         "## Problem Statement",
         "The fixture exposes add and multiply but cannot divide two numbers.",
         "",
-        "## Scope",
+        "## Narrowest Wedge",
         "Add and verify division without changing existing math behavior.",
         "",
         "## Recommended Approach",
@@ -564,7 +564,7 @@ describe("free preflight for complete Ship scenes", () => {
             const result = fixtureBun(
                 value,
                 "bin/parax-plan.ts",
-                ["snapshot-durable", value.planPath],
+                ["read-published", value.planPath],
             );
             expect(result.status).toBe(0);
             expect(JSON.parse(result.stdout).planPath).toBe(value.planPath);

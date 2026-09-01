@@ -152,7 +152,6 @@ describe("never-auto-decide exceptions", () => {
         expect(markdown).toMatch(/not mid-phase[\s\S]{0,120}carry it to Phase 4/);
         expect(markdown).toMatch(/Next:\s*\/plan-case/);
         expect(markdown).not.toContain("## Phase 5 — plan-case");
-        expect(markdown).not.toContain("parax-plan.ts case-replace");
         expect(markdown).toMatch(
             /the only\s+review-decision human gate in \/autoplan besides premise confirmation/,
         );
@@ -189,27 +188,10 @@ describe("premise confirmation gate", () => {
             .toMatch(/\*\*GATE — NOT auto-decided:\*\* present the premises to the user for confirmation/);
     });
 
-    test("requires at least one confirmed premise before approval", () => {
+    test("records actual premise outcomes for the final gate", () => {
         const section = phase(P1);
-        expect(section, "The premise gate has no minimum confirmation count")
-            .toMatch(/\*\*Premise gate must pass\*\* \(≥1 confirmed premise\)/);
-        expect(section, "The minimum is not connected to final approval")
-            .toMatch(/Final Gate cannot resolve to Approve or Override until ≥1 premise is confirmed/);
-    });
-
-    test("defines the action for zero confirmed premises", () => {
-        const section = phase(P1);
-        expect(section, "Zero confirmed premises has no explicit branch")
-            .toMatch(/If \*\*0 premises are confirmed\*\*/);
-        expect(section, "Zero confirmed premises has no severity")
-            .toMatch(/HIGH-severity issue/);
-        expect(section, "Zero confirmed premises has no recommended action")
-            .toMatch(/Revise \(D\)/);
-    });
-
-    test("continues to Phase 3 after zero confirmed premises", () => {
-        expect(phase(P1), "Phase 3 continuation and rationale are missing")
-            .toMatch(/Phase 3 still runs \(plan-eng-review can inform what a\s*viable premise looks like\)/);
+        expect(section).toMatch(/records the actual confirmed, revised, and rejected counts/);
+        expect(section).toMatch(/Final approval depends\s+on resolving rejected or uncertain premises before the final gate/);
     });
 });
 
@@ -321,13 +303,6 @@ describe("Phase 4 final approval gate", () => {
         }
     });
 
-    test("offers the Phase 1 Revise recommendation in Phase 4", () => {
-        expect(phase(P1), "Zero-premise branch no longer recommends D")
-            .toMatch(/Revise \(D\)/);
-        expect(phase(P4), "Phase 4 no longer offers option D")
-            .toMatch(/\*\*D\) Revise\*\*/);
-    });
-
     test("shows premise gate counts in the final presentation", () => {
         expect(phase(P4), "Final presentation omits premise gate counts")
             .toMatch(/### Premise Gate\s*\n- confirmed N · revised N · rejected N/);
@@ -345,15 +320,13 @@ describe("Autoplan review status contract", () => {
             .toContain("0 unresolved decisions AND `critical_gaps` is 0");
     });
 
-    test("does not clear a critical gap fixed during the run", () => {
-        expect(auto).toContain("does NOT clear by fixing it in this run");
-    });
-
-    test("recommends a fresh review without blocking Implement globally", () => {
-        expect(auto, "Fresh engineering review is not recommended")
-            .toContain("strongly recommends a fresh `/plan-eng-review`");
-        expect(auto, "The recommendation became a global prerequisite")
-            .toContain("does not turn the recommendation into a global prerequisite");
+    test("records only critical gaps still present after recheck", () => {
+        expect(auto).toContain(
+            "`critical_gaps` records the gaps still present after accepted fixes are applied and rechecked",
+        );
+        expect(auto).toContain(
+            "does not force another review merely because it was found earlier",
+        );
     });
 
     test("treats issues_found as history rather than state", () => {

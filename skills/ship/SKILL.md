@@ -774,7 +774,7 @@ if [ -z "$PLAN_FILE" ]; then
   printf 'NO_PLAN\n'
 else
   PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
-    snapshot-durable "$PLAN_FILE") || exit $?
+    read-published "$PLAN_FILE") || exit $?
   printf 'PLAN_SELECTED=%s\n' "$PLAN_FILE"
   printf '%s\n' "$PLAN_SNAPSHOT"
 fi
@@ -799,7 +799,7 @@ if [ -d "$PLAN_DIR" ]; then
   while IFS= read -r _PLAN_CANDIDATE; do
     _PLAN_FOUND=true
     _PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
-      snapshot-durable "$_PLAN_CANDIDATE") || exit $?
+      read-published "$_PLAN_CANDIDATE") || exit $?
     printf 'PLAN_CANDIDATE=%s\n' "$_PLAN_CANDIDATE"
     printf '%s\n' "$_PLAN_SNAPSHOT"
   done < <(
@@ -822,7 +822,7 @@ After an exact path is chosen, strictly read that selected path:
 
 ```bash
 PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
-  snapshot-durable "$PLAN_FILE") || exit $?
+  read-published "$PLAN_FILE") || exit $?
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
@@ -1009,7 +1009,7 @@ consensus data). They get no table row and no consumer gates on them.
 clearance; /ship delivers (merge base, version, push, PR).**
 Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
 
-Before judging a plan-scoped review row, run `parax-plan.ts snapshot-durable` once against the
+Before judging a plan-scoped review row, run `parax-plan.ts read-published` once against the
 exact current selected Plan and retain the object as `DASHBOARD_PLAN_SNAPSHOT`. A parser failure means
 the Plan is unreadable or malformed and therefore NOT CLEARED. Use only
 `DASHBOARD_PLAN_SNAPSHOT.caseReport`: non-null means a CASE is present and already passed CASE-shape

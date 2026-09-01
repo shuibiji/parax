@@ -17,7 +17,7 @@ import {runSkill} from "./helpers/session-runner.ts";
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 
-const BACKEND_PLAN = `# Plan: Rotate internal cache keys
+const BACKEND_PLAN = `# Plan
 
 ## Problem Statement
 The worker cache key needs a version prefix.
@@ -26,10 +26,13 @@ The worker cache key needs a version prefix.
 Update the internal key builder and its unit tests. No page, component, navigation, form, or user interaction changes.
 
 ## Implementation Tasks
-- Update the key builder and unit tests.
+- [ ] **T1 (P1)** — cache — Update the key builder and unit tests
+  - Surfaced by: plan — the worker cache key needs a version prefix
+  - Files: src/cache-key.ts, test/cache-key.test.ts
+  - Verify: bun test test/cache-key.test.ts
 `;
 
-const UI_PLAN = `# Plan: Account recovery page
+const UI_PLAN = `# Plan
 
 ## Problem Statement
 Users who forget their password cannot regain access.
@@ -53,8 +56,14 @@ a privacy-safe confirmation state, and a route back to sign in.
 - Image generation was unavailable, so the completed review approved no visual mockup.
 
 ## Implementation Tasks
-- Build every account-recovery interaction state.
-- Add responsive and accessibility coverage.
+- [ ] **T1 (P1)** — recovery — Build every account-recovery interaction state
+  - Surfaced by: design — the recovery page needs complete interaction-state coverage
+  - Files: src/routes/account-recovery.ts
+  - Verify: bun test test/account-recovery.test.ts
+- [ ] **T2 (P1)** — tests — Add responsive and accessibility coverage
+  - Surfaced by: design — the recovery flow has responsive and accessibility requirements
+  - Files: test/account-recovery.test.ts
+  - Verify: bun test test/account-recovery.test.ts
 `;
 
 /**
@@ -207,7 +216,7 @@ describeE2E("standalone plan-design-review", () => {
                 .filter((call) => call.tool === "Bash")
                 .map((call) => String(call.input["command"] ?? ""))
                 .join("\n");
-            expect(bash).toMatch(/parax-plan\.ts["']?\s+check/);
+            expect(bash).toMatch(/parax-plan\.ts["']?\s+read-published\b/);
             expect(bash).toMatch(/parax-review-log\.ts["']?\s+write/);
             expect(bash).toMatch(/parax-review-log\.ts["']?\s+read/);
             expect(bash).not.toContain("parax-codex.ts imagegen");

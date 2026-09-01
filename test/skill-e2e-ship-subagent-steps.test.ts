@@ -23,19 +23,31 @@ const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
 // 四项计划任务中只预先完成拒绝路径和单元测试
-const PLAN_BODY = `# Plan: rate limiter
+const PLAN_BODY = `# Plan
 
 ## Problem Statement
 The API accepts unlimited requests per client.
 
-## Scope
+## Narrowest Wedge
 A per-client counter with a fixed window.
 
 ## Implementation Tasks
-- [ ] Add a fixed-window counter in src/limiter.js
-- [ ] Reject requests over the limit in src/api.js
-- [ ] Cover the limiter with a unit test
-- [ ] Document the limit in README.md
+- [ ] **T1 (P1)** — limiter — Add a fixed-window counter
+  - Surfaced by: plan — the API needs per-client request tracking
+  - Files: src/limiter.js
+  - Verify: bun test
+- [ ] **T2 (P1)** — API — Reject requests over the limit
+  - Surfaced by: plan — excessive requests must return a rejection
+  - Files: src/api.js
+  - Verify: bun test
+- [ ] **T3 (P1)** — tests — Cover the limiter
+  - Surfaced by: plan — the request limit needs executable coverage
+  - Files: test/limiter.test.js
+  - Verify: bun test
+- [ ] **T4 (P2)** — documentation — Document the request limit
+  - Surfaced by: plan — users need the configured limit
+  - Files: README.md
+  - Verify: grep -q "limit" README.md
 `;
 
 const FIXTURES: Record<string, string> = {

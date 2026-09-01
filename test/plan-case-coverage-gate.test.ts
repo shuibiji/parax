@@ -242,7 +242,7 @@ describe("completion gate", () => {
         expect(body).toMatch(/- \[ \] Structure valid: every scenario block has Given \+ When \+ Then in order/);
         expect(body).toMatch(/- \[ \] Coverage walk-through done/);
         expect(body.replace(/\s+/g, " ")).toContain(
-            "behavior-level accepted-risk mitigation, and every Approved Mockups run ID trace to at least one scenario",
+            "behavior-level Implementation Tasks Verify field, and every Approved Mockups run ID trace to at least one scenario",
         );
         expect(body).toMatch(/implementation-only requirements remain in the primary plan for code review/);
         expect(body).toMatch(/- \[ \] Independent CASE review done/);
@@ -265,7 +265,6 @@ describe("completion gate", () => {
             "behavior-level constraint",
             "Failure Modes row",
             "behavior-level Implementation Tasks Verify field",
-            "behavior-level accepted-risk mitigation",
             "every Approved Mockups run ID",
         ]) {
             expect(body).toContain(source);

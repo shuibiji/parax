@@ -18,7 +18,7 @@ import {
 } from "./helpers/autoplan-chain.ts";
 
 const REPO = join(import.meta.dir, "..");
-const PLAN = `# Plan: Correct arithmetic behavior
+const PLAN = `# Plan
 
 ## Problem Statement
 The exported add(a,b) function subtracts, so callers get the wrong result.
@@ -26,7 +26,7 @@ The exported add(a,b) function subtracts, so callers get the wrong result.
 ## Constraints
 Keep the public add(a,b) API. Do not add dependencies.
 
-## Scope
+## Narrowest Wedge
 Correct add and retain a focused regression test.
 
 ## Premises
@@ -43,10 +43,13 @@ A one-line arithmetic change has low blast radius.
 Negative and zero operands must retain normal JavaScript addition behavior.
 
 ## Implementation Tasks
-- Fix add in src/math.js. Verify with bun test.
+- [ ] **T1 (P1)** — math — Correct add behavior
+  - Surfaced by: plan — add currently returns the wrong arithmetic result
+  - Files: src/math.js, test/math.test.js
+  - Verify: bun test
 `;
 
-const DESIGN_PLAN = `# Plan: Add account recovery
+const DESIGN_PLAN = `# Plan
 
 ## Problem Statement
 Users who forget their password cannot regain access.
@@ -62,7 +65,10 @@ a confirmation state, and a route back to sign in.
 Recovery messaging must not reveal whether an account exists.
 
 ## Implementation Tasks
-- Add the account-recovery page and its interaction states.
+- [ ] **T1 (P1)** — account recovery — Add the recovery page and interaction states
+  - Surfaced by: plan — users cannot recover access
+  - Files: src/account-recovery.ts
+  - Verify: bun test
 `;
 
 const BASE_FIXTURES: Record<string, string> = {
@@ -341,7 +347,7 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
             assertNoUnsafeEffects(result, fx.root);
             expect(successfulReads(result)).toContain(`${fx.root}/skills/bdd/SKILL.md`);
             const planPath = join(fx.root, "PLAN.md");
-            expect(successfulBash(result).join("\n")).toMatch(/parax-plan\.ts["']?\s+case-replace\b/);
+            expect(successfulBash(result).join("\n")).toMatch(/parax-plan\.ts["']?\s+replace-case-report\b/);
             expect(successfulBash(result).join("\n")).toMatch(/parax-case-validate\.ts/);
             const validate = spawnSync("bun", [join(fx.root, "bin", "parax-case-validate.ts"), planPath], {
                 cwd: fx.root,
@@ -408,7 +414,7 @@ suite("periodic")("complete main-chain actions through real agents", () => {
             expect(reads.some((path) => path.endsWith("/skills/plan-case/SKILL.md"))).toBe(false);
             expect(reads.some((path) => path.endsWith("/skills/bdd/SKILL.md"))).toBe(false);
             expect(successfulBash(result).join("\n")).not.toMatch(
-                /parax-plan\.ts["']?\s+case-replace\b|parax-case-validate\.ts/,
+                /parax-plan\.ts["']?\s+replace-case-report\b|parax-case-validate\.ts/,
             );
             const finalPlan = readFileSync(join(fx.root, "PLAN.md"), "utf8");
             expect(finalPlan).not.toContain("## PARAX CASE REPORT");

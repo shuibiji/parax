@@ -24,7 +24,7 @@ describe("review finding-floor checks", () => {
             const seed = FLOOR_SEEDS[item.skill];
             expect(seed).toBeTruthy();
             expect(seed!.length).toBeGreaterThan(120);
-            expect(seed!.startsWith("# Plan:")).toBe(true);
+            expect(seed!.startsWith("# Plan\n")).toBe(true);
         }
     });
 

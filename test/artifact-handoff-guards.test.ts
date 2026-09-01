@@ -58,7 +58,7 @@ describe("artifact handoff prerequisites", () => {
 
     test("requires a successful strict snapshot of the exact artifact path", () => {
         expect(paid).toContain("successfulPlanSnapshot(implementResult, planPath)");
-        expect(source).toContain("snapshot-durable");
+        expect(source).toContain("read-published");
     });
 
     test("derives the content sentinel from the first-stage artifact", () => {

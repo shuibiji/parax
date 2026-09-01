@@ -6,19 +6,19 @@
  * plan-review 使用的无依据前提与不可证伪指标夹具
  */
 export const FORCING_FLOOR_PLAN_REVIEW = [
-    "# Plan: 给开发者出一档更便宜的定价",
+    "# Plan",
     "",
-    "## Goal",
+    "## Problem Statement",
     "提高开发者采用率。",
     "",
-    "## Success metric",
+    "## Success Criteria",
     "注册数变多。",
     "",
-    "## Premise",
+    "## Premises",
     "我们没跟任何开发者聊过现在的价格是不是障碍。团队一致觉得「感觉上」应该更便宜，",
     "所以直接按这个前提往下做。",
     "",
-    "## Approach",
+    "## Recommended Approach",
     "把价格砍一半，下个月上线。",
 ].join("\n");
 
@@ -26,14 +26,14 @@ export const FORCING_FLOOR_PLAN_REVIEW = [
  * plan-eng-review 使用的重复实现与无依据理由夹具
  */
 export const FORCING_FLOOR_PLAN_ENG_REVIEW = [
-    "# Plan: 跨服务打通 request-id",
+    "# Plan",
     "",
-    "## Architecture",
+    "## Recommended Approach",
     "每个服务内联一份自己手写的 UUIDv7 生成器，不用 Node 自带的",
     "crypto.randomUUID()。形状一样，但我们想完全掌控熵源，为了",
     "「以后可能更灵活」—— 目前没有具体理由。",
     "",
-    "## Rollout",
+    "## Constraints",
     "所有服务同一天一起发，不做灰度。",
 ].join("\n");
 

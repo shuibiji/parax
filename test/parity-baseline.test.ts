@@ -31,17 +31,17 @@ const PREAMBLE_HEADINGS: readonly string[] = [
 
 // 每个 Skill 不能丢失的专属承重短语
 const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
-    plan: ["plan.md", "Search Before Building"],
-    autoplan: ["plan-review", "plan-eng-review", "via\":\"autoplan"],
+    plan: ["PLAN_SNAPSHOT", "Search Before Building"],
+    autoplan: ["plan-review", "plan-eng-review", "write-autoplan"],
     "plan-review": ["PARAX REVIEW REPORT", "parax-review-log.ts write"],
     "plan-design-review": ["UI scope gate", "DESIGN_REVIEW_RUN_ID", "Seven Technical Design Review Passes"],
-    "design-consultation": ["DESIGN_KIND=\"consultation\"", "design-proposal-replace", "taste show"],
-    "design-shotgun": ["DESIGN_KIND=\"shotgun\"", "DESIGN_TASTE_EVIDENCE", "mockups-replace"],
+    "design-consultation": ["DESIGN_KIND=\"consultation\"", "replace-design-proposal", "taste show"],
+    "design-shotgun": ["DESIGN_KIND=\"shotgun\"", "DESIGN_TASTE_EVIDENCE", "replace-mockups"],
     "design-html": ["PARAX_PRETEXT_BUNDLE", "finalized write", "375,768,1024,1440"],
     "design-review": ["Running-page Review Policy", "audit finalize", "type\":\"design-review"],
     "plan-eng-review": ["PARAX REVIEW REPORT", "critical_gaps"],
     "plan-case": ["Given", "When", "Then"],
-    implement: ["risk_accepted", "plan-eng-review"],
+    implement: ["issues_found", "plan-eng-review"],
     review: ["confidence", "CRITICAL", "quality_score"],
     ship: ["CHANGELOG", "VERSION", "parax-review-log.ts write"],
     codex: ["parax-codex.ts", "read-only"],
@@ -80,7 +80,11 @@ function invariantFor(skill: string, baseline: ParityBaseline): ParityInvariant 
     const entry = baseline.skills[skill];
     const current = readSkillForParity(ROOT, skill);
     // TypeScript 接管检查点后旧 Shell 散文体积下限不再适用
-    const keepsHistoricLowerBound = skill !== "context-save" && skill !== "context-restore";
+    const keepsHistoricLowerBound = ![
+        "context-save",
+        "context-restore",
+        "plan",
+    ].includes(skill);
     return {
         skill,
         mustContain: SKILL_PHRASES[skill] ?? [],
@@ -257,8 +261,8 @@ describe("shared exit-plan-mode gate", () => {
 
     test("the six blocking checks remain complete", () => {
         const body = gateSection("plan-review").join("\n");
-        expect(body).toContain("Read the exact selected plan file with the Read tool");
-        expect(body).toContain("parax-plan.ts check");
+        expect(body).toContain("retain the returned strict snapshot");
+        expect(body).toContain("parax-plan.ts read-published");
         expect(body).toContain("exactly one `## PARAX REVIEW REPORT` section");
         expect(body).toContain("without CASE, `## PARAX REVIEW REPORT` is the final `## ` section");
         expect(body).toContain("with CASE, `## PARAX CASE REPORT` is final");
@@ -271,7 +275,7 @@ describe("shared exit-plan-mode gate", () => {
 
     test("Autoplan keeps the shared gate in its skip list", () => {
         const markdown = readFileSync(join(ROOT, "skills", "autoplan", "SKILL.md"), "utf8");
-        const skipIndex = markdown.indexOf("Section skip list");
+        const skipIndex = markdown.indexOf("Section skip and working-file rules");
         expect(skipIndex, "Autoplan skip-list introduction is missing").toBeGreaterThan(0);
         const gateIndex = markdown.indexOf("## EXIT PLAN MODE GATE", skipIndex);
         expect(gateIndex, "Autoplan skip list does not mention the exit gate")

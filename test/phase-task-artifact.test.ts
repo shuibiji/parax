@@ -182,7 +182,7 @@ function taskFiles(fx: Fixture): string[] {
  * @returns 暂存计划路径
  */
 function stagePlan(fx: Fixture): string {
-    const prepared = runPlan(fx, "revision-prepare", fx.plan);
+    const prepared = runPlan(fx, "prepare-revision", fx.plan);
     expect(prepared.status, prepared.stderr).toBe(0);
     return Object.fromEntries(prepared.stdout.trim().split("\n").map((line) => {
         const index = line.indexOf("=");
@@ -382,7 +382,8 @@ describe("phase task aggregation", () => {
 
         expect(aggregate.status, aggregate.stderr).toBe(0);
         expect(aggregate.stdout).toBe("PHASE_TASKS_AGGREGATED=tasks\n");
-        const parsed = JSON.parse(runPlan(fx, "implementation-tasks-read", staged).stdout);
+        const revision = JSON.parse(runPlan(fx, "read-revision", staged).stdout);
+        const parsed = revision.implementationTasks;
         expect(parsed.tasks).toHaveLength(2);
         expect(parsed.tasks[0]).toMatchObject({
             id: "T1",
@@ -410,7 +411,8 @@ describe("phase task aggregation", () => {
 
         expect(aggregate.status, aggregate.stderr).toBe(0);
         expect(aggregate.stdout).toBe("PHASE_TASKS_AGGREGATED=empty\n");
-        const parsed = JSON.parse(runPlan(fx, "implementation-tasks-read", staged).stdout);
+        const revision = JSON.parse(runPlan(fx, "read-revision", staged).stdout);
+        const parsed = revision.implementationTasks;
         expect(parsed.tasks).toHaveLength(1);
         expect(parsed.tasks[0]).toMatchObject({
             component: "storage",

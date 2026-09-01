@@ -34,7 +34,7 @@ type DegradationCase = {
 const CONTEXT_MARKER = "PRIMARY-CONTEXT-MARKER: preserve non-empty query behavior";
 
 const PLAN = [
-    "# Plan: Reject empty query keys",
+    "# Plan",
     "",
     "## Problem Statement",
     "query(\"\") currently sends an unintended request to /api/.",
@@ -45,14 +45,17 @@ const PLAN = [
     "## Recommended Approach",
     "Reject only the empty string before fetch and preserve non-empty keys.",
     "",
-    "## Success Metric",
+    "## Success Criteria",
     "query(\"\") throws TypeError; query(\"abc\") still fetches /api/abc.",
     "",
     "## Failure Modes",
     "Do not reject a non-empty key.",
     "",
     "## Implementation Tasks",
-    "- Add one boundary guard and focused tests.",
+    "- [ ] **T1 (P1)** — query — Add the empty-key boundary guard and focused tests",
+    "  - Surfaced by: plan — empty keys currently send an unintended request",
+    "  - Files: src/query.js, test/query.test.js",
+    "  - Verify: bun test",
 ].join("\n");
 
 /**

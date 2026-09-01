@@ -78,7 +78,7 @@ function matrixProblems(value: Products): string[] {
     require("design-consultation", "parax-design.ts system write", "root DESIGN producer");
     require("design-consultation", "<design-system-input.json>", "root DESIGN semantic input");
     require("design-consultation", "DESIGN_SYSTEM_EXPECTED_DIGEST", "root DESIGN digest guard");
-    require("design-consultation", "design-proposal-replace-staged", "Plan DESIGN proposal producer");
+    require("design-consultation", "replace-design-proposal", "Plan DESIGN proposal producer");
     for (const skill of ["plan-design-review", "design-shotgun", "design-html", "design-review"]) {
         require(skill, "parax-design.ts system check", "root DESIGN consumer");
         require(skill, "Do not read root `DESIGN.md` directly", "strict root DESIGN consumer");

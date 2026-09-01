@@ -141,13 +141,22 @@ describe("project-plan pipeline handoffs", () => {
 
         const body = join(home, "case-body.md");
         writeFileSync(body, CASE_BODY);
-        const publication = run(["bun", ARTIFACT, "case-replace", plan, body]);
+        const prepared = run(["bun", ARTIFACT, "prepare-revision", plan]);
+        expect(prepared.status, prepared.stderr).toBe(0);
+        const planTemp = prepared.stdout.split("\n")
+            .find((line) => line.startsWith("PLAN_TEMP="))
+            ?.slice("PLAN_TEMP=".length);
+        expect(planTemp).toBeDefined();
+        const staged = run(["bun", ARTIFACT, "replace-case-report", planTemp!, body]);
+        expect(staged.status, staged.stderr).toBe(0);
+        const publication = run(["bun", ARTIFACT, "publish-revision", plan, planTemp!]);
         expect(publication.status, publication.stderr).toBe(0);
 
         git("checkout", "-qb", "feature-auth");
-        const snapshot = run(["bun", ARTIFACT, "snapshot-durable", plan]);
+        const snapshot = run(["bun", ARTIFACT, "read-published", plan]);
         expect(snapshot.status, snapshot.stderr).toBe(0);
-        expect(JSON.parse(snapshot.stdout).planPath).toBe(plan);
+        const selected = JSON.parse(snapshot.stdout);
+        expect(selected.planPath).toBe(plan);
 
         const afterSwitch = readLedger();
         expect(afterSwitch.records.map((record) => record.type))
@@ -155,9 +164,7 @@ describe("project-plan pipeline handoffs", () => {
         expect(afterSwitch.records.every((record) => record.plan === planName)).toBe(true);
         expect(afterSwitch.records.some((record) => record.type === "outside-voice")).toBe(false);
 
-        const caseRead = run(["bun", ARTIFACT, "case-read", plan]);
-        expect(caseRead.status, caseRead.stderr).toBe(0);
-        expect(caseRead.stdout).toBe(CASE_BODY);
+        expect(selected.caseReport).toBe(CASE_BODY);
         const validation = run(["bun", VALIDATE, plan]);
         expect(validation.status, validation.stderr).toBe(0);
         expect(validation.stdout.trim()).toBe("VALID_CASE");

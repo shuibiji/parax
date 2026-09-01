@@ -1035,7 +1035,7 @@ if [ -z "$PLAN_FILE" ]; then
   printf 'NO_PLAN\n'
 else
   PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
-    snapshot-durable "$PLAN_FILE") || exit $?
+    read-published "$PLAN_FILE") || exit $?
   printf 'PLAN_SELECTED=%s\n' "$PLAN_FILE"
   printf '%s\n' "$PLAN_SNAPSHOT"
 fi
@@ -1060,7 +1060,7 @@ if [ -d "$PLAN_DIR" ]; then
   while IFS= read -r _PLAN_CANDIDATE; do
     _PLAN_FOUND=true
     _PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
-      snapshot-durable "$_PLAN_CANDIDATE") || exit $?
+      read-published "$_PLAN_CANDIDATE") || exit $?
     printf 'PLAN_CANDIDATE=%s\n' "$_PLAN_CANDIDATE"
     printf '%s\n' "$_PLAN_SNAPSHOT"
   done < <(
@@ -1083,7 +1083,7 @@ After an exact path is chosen, strictly read that selected path:
 
 ```bash
 PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
-  snapshot-durable "$PLAN_FILE") || exit $?
+  read-published "$PLAN_FILE") || exit $?
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
@@ -1209,43 +1209,39 @@ back and confirm:
 - its final non-whitespace line is the unresolved-decisions status required above;
 - it contains no live `## ` heading.
 
-Then read one current strict snapshot, prepare a complete revision bound to its digest, update only the
-staged Plan, and publish that full revision:
+Then strictly read the current published Plan, prepare one complete revision, update only the staged Plan,
+and publish that full revision:
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts snapshot-durable "$PLAN_FILE" || exit $?
-: "${REPORT_PLAN_SHA256:?set REPORT_PLAN_SHA256 from the snapshot sha256 field}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts revision-prepare "$PLAN_FILE" "$REPORT_PLAN_SHA256" || exit $?
-: "${PLAN_TEMP:?set PLAN_TEMP from revision-prepare}"
-: "${PLAN_BASE:?set PLAN_BASE from revision-prepare}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts report-replace-staged "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts plan-replace "$PLAN_FILE" "$PLAN_TEMP" "$PLAN_BASE" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts check-durable "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+: "${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-review-report "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
 rm -f -- "$REPORT_TEMP"
 printf 'REVIEW_REPORT_PUBLISHED=%s\n' "$PLAN_FILE"
 ```
 
-Retain the successful `snapshot-durable` object as `REPORT_PLAN_SNAPSHOT` and set
-`REPORT_PLAN_SHA256` only from its exact `sha256` field. `report-replace-staged` validates the complete
-snapshot and builds the next staged content. `plan-replace` rejects a concurrent durable change and
-atomically replaces that one file once. The report update preserves an optional terminal
+Retain the successful `read-published` object as `REPORT_PLAN_SNAPSHOT`.
+`replace-review-report` validates the complete revision and builds the next staged content.
+`publish-revision` atomically replaces that one published Plan. The report update preserves an optional terminal
 `## PARAX CASE REPORT` and places the review report immediately before it; without CASE, the report
 remains terminal. Never delete, append, or reorder these sections with the Edit or Write tool. A
-parser, stale-baseline, or publication failure leaves the durable Plan unchanged and preserves
-`REPORT_TEMP`, `PLAN_TEMP`, and `PLAN_BASE` for diagnosis. Never force a stale report onto a newer Plan;
-start again from its current snapshot. An exact successful rerun is a no-op and cleans its staging.
+parser or publication failure leaves the published Plan unchanged when publication has not begun and preserves
+`REPORT_TEMP` plus `PLAN_TEMP` for diagnosis. An exact successful rerun is a no-op and cleans its staging.
 
 ## EXIT PLAN MODE GATE (BLOCKING)
 
 Before calling ExitPlanMode, run this self-check. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
-1. Read the exact selected plan file with the Read tool after the most recent report publication.
-2. Run `bun ${PARAX_ROOT}/bin/parax-plan.ts check "$PLAN_FILE"`. It must print
-   `VALID_PLAN_ARTIFACT`. Confirm there is exactly one `## PARAX REVIEW REPORT` section.
+1. Run `bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"` after the most
+   recent report publication and retain the returned strict snapshot.
+2. Use that snapshot's `body` to confirm there is exactly one `## PARAX REVIEW REPORT` section.
 3. Confirm generated-section ordering:
    - without CASE, `## PARAX REVIEW REPORT` is the final `## ` section;
    - with CASE, `## PARAX CASE REPORT` is final and `## PARAX REVIEW REPORT` immediately

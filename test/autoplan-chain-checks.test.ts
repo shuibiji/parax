@@ -58,7 +58,7 @@ function recoveryScenarioProblems(source: string): string[] {
     if (!source.includes("expect(extractCaseReport(finalPlan)).toBeNull();")) {
         problems.push("recovery does not prove that Autoplan leaves CASE unpublished");
     }
-    if (!/expect\(commands\)\.not\.toMatch\([\s\S]{0,160}case-replace/.test(source)) {
+    if (!/expect\(commands\)\.not\.toMatch\([\s\S]{0,160}replace-case-report/.test(source)) {
         problems.push("recovery does not reject CASE publication commands");
     }
     return problems;
@@ -393,17 +393,21 @@ describe("autoplan chain checks", () => {
         expect(skill).toContain("engineeringReviewVoice");
         expect(skill).toContain("parax-review-log.ts write-autoplan");
         expect(skill).not.toContain("echo '{\"type\":\"autoplan-voices\"");
-        expect(writer).toContain('phase: "plan-review"');
-        expect(writer).toContain('phase: "plan-eng-review"');
-        expect(writer).not.toContain('phase: "plan-case"');
+        const autoplanInput = writer.slice(
+            writer.indexOf("function readAutoplanReviewInput"),
+            writer.indexOf("\ninterface BoundReviewPlan"),
+        );
+        expect(autoplanInput).toContain('phase: "plan-review"');
+        expect(autoplanInput).toContain('phase: "plan-eng-review"');
+        expect(autoplanInput).not.toContain('phase: "plan-case"');
     });
 
     test("the scenario plan describes one closed behavior", () => {
         for (const heading of [
             "## Problem Statement",
-            "## Success metric",
+            "## Success Criteria",
             "## Constraints",
-            "## Scope",
+            "## Narrowest Wedge",
             "## Recommended Approach",
             "## Failure Modes",
             "## Implementation Tasks",
