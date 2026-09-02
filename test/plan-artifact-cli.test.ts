@@ -103,6 +103,35 @@ function run(...args: string[]): {status: number; stdout: string; stderr: string
 }
 
 /**
+ * 通过标准输入运行计划产物 CLI
+ * @param input 标准输入正文
+ * @param args CLI 参数
+ * @returns 子进程结果
+ */
+function runWithInput(
+    input: string,
+    ...args: string[]
+): {status: number; stdout: string; stderr: string} {
+    const fx = fixtures.find((candidate) =>
+        args.some((argument) => argument.startsWith(`${candidate.root}/`))
+    );
+    const result = Bun.spawnSync(["bun", CLI, ...args], {
+        cwd: fx?.repo ?? ROOT,
+        env: fx
+            ? {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax")}
+            : process.env,
+        stdin: Buffer.from(input),
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {
+        status: result.exitCode ?? -1,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+    };
+}
+
+/**
  * 通过生产命令捕获规范恢复点
  * @param plan 规范计划路径
  * @returns 恢复点路径
@@ -669,6 +698,99 @@ describe("plan artifact CLI", () => {
         expect(run("read-revision", staged.body).status).toBe(0);
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
         expect(readFileSync(plan, "utf8")).toBe(rendered);
+    });
+
+    test("updates only supplied Plan base fields from standard input", () => {
+        const {plan} = fixture();
+        const original = [
+            "# Plan",
+            "",
+            "## Problem Statement",
+            "Build the original behavior.",
+            "",
+            "## Motivation",
+            "Preserve this motivation.",
+            "",
+            "## Implementation Tasks",
+            "_No new tasks from plan-review._",
+            "",
+            "## PARAX REVIEW REPORT",
+            "",
+            "NO UNRESOLVED DECISIONS",
+            "",
+        ].join("\n");
+        writeFileSync(plan, original);
+        const staged = stageRevision(plan, original);
+        const input = JSON.stringify({
+            problemStatement: "Build the revised behavior.",
+            constraints: "Keep publication atomic.",
+            independentReviewEvidence: "The independent check confirmed the boundary.",
+        });
+
+        expect(runWithInput(input, "update-base", staged.body)).toEqual({
+            status: 0,
+            stdout: "PLAN_BASE_UPDATED\n",
+            stderr: "",
+        });
+        expect(readFileSync(plan, "utf8")).toBe(original);
+        const revised = JSON.parse(run("read-revision", staged.body).stdout);
+        expect(revised.planBase.sections).toMatchObject({
+            problemStatement: "Build the revised behavior.",
+            motivation: "Preserve this motivation.",
+            constraints: "Keep publication atomic.",
+        });
+        expect(revised.planBase.independentReviewEvidence).toBe(
+            "The independent check confirmed the boundary.",
+        );
+        expect(revised.body).not.toContain("Build the original behavior.");
+        expect(revised.body.indexOf("## Constraints"))
+            .toBeLessThan(revised.body.indexOf("## Implementation Tasks"));
+        expect(revised.implementationTasks).toEqual({
+            tasks: [],
+            placeholder: "No new tasks from plan-review.",
+        });
+        expect(revised.body).toContain(
+            "## PARAX REVIEW REPORT\n\nNO UNRESOLVED DECISIONS",
+        );
+        expect(run("publish-revision", plan, staged.body).status).toBe(0);
+        expect(readFileSync(plan, "utf8")).toBe(revised.body);
+    });
+
+    test("rejects invalid partial Plan base input without changing either Plan copy", () => {
+        const {plan} = fixture();
+        const original = readFileSync(plan, "utf8");
+        const staged = stageRevision(plan, original);
+        const cases = [
+            {input: "{}", error: "requires at least one field"},
+            {input: "null", error: "expected object"},
+            {input: JSON.stringify({motivation: null}), error: "must be a non-empty string"},
+            {input: JSON.stringify({motivation: "  "}), error: "must be a non-empty string"},
+            {input: JSON.stringify({motivation: 1}), error: "must be a non-empty string"},
+            {input: JSON.stringify({unknown: "value"}), error: "expected only"},
+            {
+                input: JSON.stringify({motivation: "Body.\n\n## Injected\nInvalid."}),
+                error: "cannot contain a first- or second-level heading",
+            },
+            {input: "not-json", error: "expected JSON"},
+        ];
+
+        for (const entry of cases) {
+            const result = runWithInput(entry.input, "update-base", staged.body);
+            expect(result.status, entry.input).toBe(2);
+            expect(result.stderr, entry.input).toContain(entry.error);
+            expect(readFileSync(staged.body, "utf8"), entry.input).toBe(original);
+            expect(readFileSync(plan, "utf8"), entry.input).toBe(original);
+        }
+
+        const durableTarget = runWithInput(
+            JSON.stringify({motivation: "Valid body."}),
+            "update-base",
+            plan,
+        );
+        expect(durableTarget.status).toBe(2);
+        expect(durableTarget.stderr).toContain("PLAN: INVALID_STAGED_PLAN_PATH");
+        expect(readFileSync(plan, "utf8")).toBe(original);
+        expect(readFileSync(staged.body, "utf8")).toBe(original);
     });
 
     test("rejects invalid restore metadata paths without changing either Plan copy", () => {

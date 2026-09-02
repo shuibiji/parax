@@ -112,6 +112,12 @@ export interface PlanBaseDraft {
     independentReviewEvidence: string | null;
 }
 
+// 现有计划可局部更新的基础正文字段
+export type PlanBaseUpdateField = PlanBaseSectionField | "independentReviewEvidence";
+
+// 现有计划中由模型提供的基础正文变更
+export type PlanBaseUpdate = Partial<Record<PlanBaseUpdateField, string>>;
+
 // Markdown 二级标题在原文中的位置范围
 interface MarkdownSection {
     heading: string;
@@ -336,6 +342,38 @@ export function replacePlanBase(text: string, draft: PlanBaseDraft): string {
         blocks.push(text.slice(tailStart.start).trim());
     }
     return `${blocks.join("\n\n")}\n`;
+}
+
+/**
+ * 局部更新现有计划的基础正文
+ * @param text 完整计划正文
+ * @param update 只包含待修改字段的基础正文
+ * @returns 保留未提供字段和机器尾部的完整计划正文
+ */
+export function updatePlanBase(text: string, update: PlanBaseUpdate): string {
+    const current = extractPlanBase(text);
+    const sections = {...current.sections};
+    for (const [field] of PLAN_BASE_SECTION_FIELDS) {
+        if (Object.hasOwn(update, field)) {
+            const value = update[field];
+            if (typeof value !== "string") {
+                throw new Error(`Plan ${field} must be a non-empty string`);
+            }
+            sections[field] = value;
+        }
+    }
+    let independentReviewEvidence = current.independentReviewEvidence;
+    if (Object.hasOwn(update, "independentReviewEvidence")) {
+        if (typeof update.independentReviewEvidence !== "string") {
+            throw new Error("Plan independentReviewEvidence must be a non-empty string");
+        }
+        independentReviewEvidence = update.independentReviewEvidence;
+    }
+    return replacePlanBase(text, {
+        ...current,
+        sections,
+        independentReviewEvidence,
+    });
 }
 
 /**

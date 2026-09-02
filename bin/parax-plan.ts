@@ -38,6 +38,8 @@ import {
     PLAN_BASE_SECTION_FIELDS,
     PLAN_FILE_PATTERN,
     type PlanBaseDraft,
+    type PlanBaseUpdate,
+    type PlanBaseUpdateField,
     checkPlanArtifactShape,
     extractApprovedDesignDirection,
     extractCaseReport,
@@ -56,6 +58,7 @@ import {
     replacePlanRestorePoint,
     replaceProposedDesign,
     replaceReviewReport,
+    updatePlanBase,
 } from "../lib/plan-artifact.ts";
 import {sanitizeBranch, slugify} from "./parax-slug.ts";
 
@@ -684,6 +687,35 @@ function parsePlanBaseDraft(value: unknown): PlanBaseDraft {
 }
 
 /**
+ * 解析现有计划的局部基础正文变更
+ * @param value 待校验的局部语义值
+ * @returns 至少包含一个非空正文的基础字段变更
+ */
+function parsePlanBaseUpdate(value: unknown): PlanBaseUpdate {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new Error("INVALID_PLAN_BASE_UPDATE: expected object");
+    }
+    const fields: PlanBaseUpdateField[] = [
+        ...PLAN_BASE_SECTION_FIELDS.map(([field]) => field),
+        "independentReviewEvidence",
+    ];
+    const record = value as Record<string, unknown>;
+    const actual = Object.keys(record);
+    if (actual.length === 0) {
+        throw new Error("INVALID_PLAN_BASE_UPDATE: requires at least one field");
+    }
+    if (actual.some((field) => !fields.includes(field as PlanBaseUpdateField))) {
+        throw new Error(`INVALID_PLAN_BASE_UPDATE: expected only ${fields.join(", ")}`);
+    }
+    for (const field of actual) {
+        if (typeof record[field] !== "string" || record[field].trim() === "") {
+            throw new Error(`INVALID_PLAN_BASE_UPDATE: ${field} must be a non-empty string`);
+        }
+    }
+    return record as PlanBaseUpdate;
+}
+
+/**
  * 解析用户接受的新计划语义
  * @param value 待校验的扁平语义值
  * @returns 不含发布元数据的计划基础正文
@@ -1006,7 +1038,7 @@ async function main(): Promise<number> {
     const planPath = process.argv[3] ?? "";
     if (planPath === "") {
         throw new Error(
-            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|replace-base|replace-failure-modes|replace-tasks|merge-tasks|replace-case-report|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan.md> [body.md] [design-run-id]",
+            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|update-base|replace-base|replace-failure-modes|replace-tasks|merge-tasks|replace-case-report|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan.md> [body.md] [design-run-id]",
         );
     }
     // 读取并校验已发布计划
@@ -1018,6 +1050,21 @@ async function main(): Promise<number> {
     if (command === "read-revision" && process.argv.length === 4) {
         const revisionPath = validateStagedPlanPath(planPath);
         process.stdout.write(`${JSON.stringify(snapshotPlan(revisionPath))}\n`);
+        return 0;
+    }
+    // 从标准输入局部更新修订工作副本的基础正文
+    if (command === "update-base") {
+        if (process.argv.length !== 4) {
+            throw new Error(
+                "usage: parax-plan.ts update-base <revision.md>",
+            );
+        }
+        const target = validateStagedPlanPath(planPath);
+        const update = parsePlanBaseUpdate(
+            parseJsonText(await readStandardInput("PLAN_BASE_UPDATE"), "PLAN_BASE_UPDATE"),
+        );
+        rewritePlan(target, (plan) => updatePlanBase(plan, update));
+        process.stdout.write("PLAN_BASE_UPDATED\n");
         return 0;
     }
     const bodyPath = process.argv[4] ?? "";

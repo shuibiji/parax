@@ -18,6 +18,7 @@ import {
     replacePlanBase,
     replacePlanRestorePoint,
     replaceReviewReport,
+    updatePlanBase,
 } from "../lib/plan-artifact.ts";
 
 const PLAN = `# Plan
@@ -446,6 +447,64 @@ describe("TypeScript-owned Plan base rendering", () => {
         );
         expect(updated).toContain("## Problem Statement\n\nBuild a reliable flow.");
         expect(checkPlanArtifactShape(updated)).toEqual([]);
+    });
+
+    test("updates only supplied base nodes and inserts missing nodes in fixed order", () => {
+        const initial = replaceReviewReport(
+            replaceImplementationTasks(
+                replacePlanBase("# Plan\n", {
+                    supersedes: "tester-main-plan-20260820-000000.md",
+                    restorePoint: "/state/tester-main-autoplan-restore-20260820-000001.md",
+                    sections,
+                    independentReviewEvidence: null,
+                }),
+                [],
+                "No new tasks from plan-review.",
+            ),
+            "NO UNRESOLVED DECISIONS",
+        );
+
+        const updated = updatePlanBase(initial, {
+            problemStatement: "Build the revised reliable flow.",
+            constraints: "Keep the existing publication boundary.",
+            independentReviewEvidence: "The independent check confirmed the boundary.",
+        });
+        const parsed = extractPlanBase(updated);
+
+        expect(parsed.supersedes).toBe("tester-main-plan-20260820-000000.md");
+        expect(parsed.restorePoint).toBe(
+            "/state/tester-main-autoplan-restore-20260820-000001.md",
+        );
+        expect(parsed.sections.problemStatement).toBe("Build the revised reliable flow.");
+        expect(parsed.sections.motivation).toBe("Users need deterministic state.");
+        expect(parsed.sections.constraints).toBe("Keep the existing publication boundary.");
+        expect(parsed.sections.nonGoals).toBeNull();
+        expect(parsed.independentReviewEvidence).toBe(
+            "The independent check confirmed the boundary.",
+        );
+        expect(updated).not.toContain("Build a reliable flow.");
+        expect(updated.indexOf("## Constraints"))
+            .toBeLessThan(updated.indexOf("## Narrowest Wedge"));
+        expect(extractImplementationTasks(updated)).toEqual({
+            tasks: [],
+            placeholder: "No new tasks from plan-review.",
+        });
+        expect(updated).toContain(
+            "## PARAX REVIEW REPORT\n\nNO UNRESOLVED DECISIONS",
+        );
+        expect(checkPlanArtifactShape(updated)).toEqual([]);
+    });
+
+    test("rejects invalid partial base update bodies", () => {
+        const plan = "# Plan\n\n## Problem Statement\nBuild it.\n";
+        expect(() => updatePlanBase(
+            plan,
+            {problemStatement: "Revised body.\n\n## Injected\nInvalid."},
+        )).toThrow("cannot contain a first- or second-level heading");
+        expect(() => updatePlanBase(
+            plan,
+            {problemStatement: null as never},
+        )).toThrow("must be a non-empty string");
     });
 
     test("rejects unknown or model-owned fixed structure", () => {
