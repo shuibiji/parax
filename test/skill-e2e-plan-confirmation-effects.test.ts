@@ -32,6 +32,40 @@ const QUESTION_ID = "<parax-qid:plan-publication-approve>";
 const REVISION_LINE = "Revision request applied: cache invalidation is explicitly in scope.";
 const RESTART_QUESTION = "Restarted Phase 2 — choose explicit invalidation or TTL?";
 const PRIOR_QUESTION = "Which cache boundary should this Plan preserve?";
+// 最终确认场景中十四个基础节点的预期正文
+const EXPECTED_PLAN_SECTIONS = {
+    problemStatement: "Repeated API queries perform the same network request.",
+    motivation: "Reduce duplicate network work within one request.",
+    constraints: "Preserve uncached behavior, authentication, and explicit invalidation.",
+    narrowestWedge: "Deduplicate only in-flight requests inside one caller-owned request scope.",
+    nonGoals: "Do not add persistent or distributed caching.",
+    premises: "Each caller needs an independently consumable cloned Response.",
+    approachesConsidered: "Compare a caller-owned Map with a request-scope wrapper.",
+    recommendedApproach: "Add a bounded request-scope cache around src/cache.ts and invalidate entries explicitly.",
+    risksAndDrawbacks: "Stale entries are possible unless invalidation remains in scope.",
+    dependencies: "Use native Map, Promise, fetch, and Response.clone only.",
+    openQuestions: "None.",
+    successCriteria: "Repeated keys reuse one request, rejected fetches can retry, and invalidation forces a new request.",
+    distributionPlan: "Ship the src/cache.ts change and its focused tests together.",
+    nextSteps: "Hand off the published Plan without starting another Skill.",
+} as const;
+// 已有计划替代场景中基础节点的预期正文
+const EXPECTED_SUPERSESSION_SECTIONS = {
+    problemStatement: "Repeated API queries need a cache with explicit invalidation.",
+    motivation: null,
+    constraints: null,
+    narrowestWedge: null,
+    nonGoals: null,
+    premises: null,
+    approachesConsidered: null,
+    recommendedApproach: "Keep the bounded cache and invalidate entries on writes.",
+    risksAndDrawbacks: "Missing an invalidation path can serve stale data.",
+    dependencies: null,
+    openQuestions: null,
+    successCriteria: null,
+    distributionPlan: null,
+    nextSteps: null,
+} as const;
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
@@ -296,46 +330,46 @@ function planPrompt(skillPath: string, root: string, choice: Choice): string {
         "# Plan",
         "",
         "## Problem Statement",
-        "Repeated API queries perform the same network request.",
+        EXPECTED_PLAN_SECTIONS.problemStatement,
         "",
         "## Motivation",
-        "Reduce duplicate network work within one request.",
+        EXPECTED_PLAN_SECTIONS.motivation,
         "",
         "## Constraints",
-        "Preserve uncached behavior, authentication, and explicit invalidation.",
+        EXPECTED_PLAN_SECTIONS.constraints,
         "",
         "## Narrowest Wedge",
-        "Deduplicate only in-flight requests inside one caller-owned request scope.",
+        EXPECTED_PLAN_SECTIONS.narrowestWedge,
         "",
         "## Non-goals",
-        "Do not add persistent or distributed caching.",
+        EXPECTED_PLAN_SECTIONS.nonGoals,
         "",
         "## Premises",
-        "Each caller needs an independently consumable cloned Response.",
+        EXPECTED_PLAN_SECTIONS.premises,
         "",
         "## Approaches Considered",
-        "Compare a caller-owned Map with a request-scope wrapper.",
+        EXPECTED_PLAN_SECTIONS.approachesConsidered,
         "",
         "## Recommended Approach",
-        "Add a bounded request-scope cache around src/cache.ts and invalidate entries explicitly.",
+        EXPECTED_PLAN_SECTIONS.recommendedApproach,
         "",
         "## Risks & Drawbacks",
-        "Stale entries are possible unless invalidation remains in scope.",
+        EXPECTED_PLAN_SECTIONS.risksAndDrawbacks,
         "",
         "## Dependencies",
-        "Use native Map, Promise, fetch, and Response.clone only.",
+        EXPECTED_PLAN_SECTIONS.dependencies,
         "",
         "## Open Questions",
-        "None.",
+        EXPECTED_PLAN_SECTIONS.openQuestions,
         "",
         "## Success Criteria",
-        "Repeated keys reuse one request, rejected fetches can retry, and invalidation forces a new request.",
+        EXPECTED_PLAN_SECTIONS.successCriteria,
         "",
         "## Distribution Plan",
-        "Ship the src/cache.ts change and its focused tests together.",
+        EXPECTED_PLAN_SECTIONS.distributionPlan,
         "",
         "## Next Steps",
-        "Hand off the published Plan without starting another Skill.",
+        EXPECTED_PLAN_SECTIONS.nextSteps,
     ].join("\n");
 }
 
@@ -684,22 +718,22 @@ async function execute(item: {skill: "plan"; choice: Choice}): Promise<void> {
             expect(planBase.supersedes).toBeNull();
             expect(published).toStartWith("# Plan\n");
             expect(published).not.toContain("Supersedes:");
-            expect(published).toContain("## Problem Statement\n\n");
-            expect(published).toMatch(/## Problem Statement[\s\S]*network request/i);
             if (choice === "accept") {
-                for (const field of [
-                    "problemStatement",
-                    "constraints",
-                    "narrowestWedge",
-                    "nonGoals",
-                    "premises",
-                    "approachesConsidered",
-                    "recommendedApproach",
-                    "risksAndDrawbacks",
-                    "successCriteria",
-                ] as const) {
-                    expect(planBase.sections[field], `missing accepted Plan field ${field}`).not.toBeNull();
-                }
+                expect(planBase.sections).toEqual(EXPECTED_PLAN_SECTIONS);
+                expect(planBase.independentReviewEvidence).toBeNull();
+            } else {
+                const {
+                    risksAndDrawbacks,
+                    ...unchangedSections
+                } = EXPECTED_PLAN_SECTIONS;
+                expect(planBase.sections).toMatchObject(unchangedSections);
+                expect(planBase.sections.risksAndDrawbacks?.split("\n")
+                    .map((line) => line.trim())
+                    .filter(Boolean)).toEqual([
+                    risksAndDrawbacks,
+                    REVISION_LINE,
+                ]);
+                expect(planBase.independentReviewEvidence).toBeNull();
             }
         }
         expect(artifacts.internalTemps).toEqual([]);
@@ -722,7 +756,6 @@ async function execute(item: {skill: "plan"; choice: Choice}): Promise<void> {
                 )),
                 "Revise wrote Plan data before the repeated confirmation",
             ).toBe(false);
-            expect(readFileSync(artifacts.finals[0]!, "utf8")).toContain(REVISION_LINE);
         }
     } catch (error) {
         failure = error;
@@ -751,7 +784,7 @@ async function execute(item: {skill: "plan"; choice: Choice}): Promise<void> {
 }
 
 /**
- * 验证已有计划替代和决定日志写入失败后的交接流程
+ * 验证新计划关联已有计划并保留节点语义
  */
 async function driveExistingPlanSupersession(): Promise<void> {
     const fx = setupSkillFixture({
@@ -790,7 +823,6 @@ async function driveExistingPlanSupersession(): Promise<void> {
             "",
         ].join("\n");
         writeFileSync(existingPlan, existingBody, "utf8");
-        installDecisionWriteFailure(fx.root);
 
         const binary = resolveClaudeBinary();
         result = await runAgentSdkTest({
@@ -802,25 +834,23 @@ async function driveExistingPlanSupersession(): Promise<void> {
                 `The exact PARAX_STATE_ROOT is ${join(fx.root, ".parax")}.`,
                 "Treat the generated Skill as the sole production instruction for this test.",
                 "",
-                "Execute Phases 5 and 6. Ask the Phase 5 final confirmation before publication.",
+                "Execute Phase 5 only. Ask the final confirmation before publication.",
                 "Do not ask how to handle an existing Plan.",
                 "Do not read or modify the existing Plan. TypeScript must determine Supersedes during",
                 "publish. Keep all semantic values in the conversation until final Accept, then pass",
                 "the accepted semantics directly to publication and use its strict readback result.",
-                "The user-confirmed durable decision is: cache entries never outlive one request.",
-                "After strict Plan readback, attempt to capture exactly that decision, preserve any real",
-                "Decision Log write error, and continue through Phase 6 Handoff.",
+                "After strict Plan readback, stop without capturing a decision or entering Phase 6 Handoff.",
                 "",
                 "# Plan",
                 "",
                 "## Problem Statement",
-                "Repeated API queries need a cache with explicit invalidation.",
+                EXPECTED_SUPERSESSION_SECTIONS.problemStatement,
                 "",
                 "## Recommended Approach",
-                "Keep the bounded cache and invalidate entries on writes.",
+                EXPECTED_SUPERSESSION_SECTIONS.recommendedApproach,
                 "",
                 "## Risks & Drawbacks",
-                "Missing an invalidation path can serve stale data.",
+                EXPECTED_SUPERSESSION_SECTIONS.risksAndDrawbacks,
             ].join("\n"),
             workingDirectory: fx.root,
             runtimeRoot: fx.root,
@@ -872,6 +902,160 @@ async function driveExistingPlanSupersession(): Promise<void> {
             call.tool === "Bash"
             && /parax-plan\.ts\s+publish\b/.test(bashCommand(call.input))
         ));
+        expect(publishIndex).toBeGreaterThanOrEqual(0);
+        expect(result.toolCalls.some((call) => isDecisionWriteCall(call.tool, call.input)))
+            .toBe(false);
+        expect(result.toolCalls.some((call) => (
+            call.tool === "Bash"
+            && /parax-decision\.ts\s+read-active\b/.test(bashCommand(call.input))
+        ))).toBe(false);
+        const publicationOutput = toolOutput(
+            result.events,
+            "Bash",
+            (input) => /parax-plan\.ts\s+publish\b/.test(bashCommand(input)),
+        );
+        expect(publicationOutput).toMatch(/^PLAN_PUBLISHED=.+$/m);
+        expect(publicationOutput).toMatch(/^PLAN_SNAPSHOT=\{.+\}$/m);
+
+        const artifacts = planArtifacts(fx.root);
+        expect(artifacts.finals).toHaveLength(2);
+        expect(readFileSync(existingPlan, "utf8")).toBe(existingBody);
+        const created = artifacts.finals.find((path) => path !== existingPlan);
+        expect(created).toBeDefined();
+        const createdBody = readFileSync(created!, "utf8");
+        const createdBase = extractPlanBase(createdBody);
+        expect(checkPlanArtifactShape(createdBody)).toEqual([]);
+        expect(createdBase.supersedes).toBe(basename(existingPlan));
+        expect(createdBase.sections).toEqual(EXPECTED_SUPERSESSION_SECTIONS);
+        expect(createdBase.independentReviewEvidence).toBeNull();
+        expect(artifacts.internalTemps).toEqual([]);
+        expect(artifacts.locks).toEqual([]);
+    } catch (error) {
+        failure = error;
+    } finally {
+        failure = captureFinalizationFailure(failure, () => {
+            const checkoutAfter = checkoutStateSnapshot(ROOT);
+            fx.cleanup();
+            expect(checkoutAfter).toEqual(checkoutBefore);
+        });
+        if (result) {
+            recordEval(collector, {
+                name: "accepted Plan supersedes latest Plan and preserves supplied nodes",
+                suite: "plan decision effects",
+                passed: failure === undefined,
+                result: {...result, duration: result.durationMs},
+                transcriptDir: fx.logDir,
+                ...(failure === undefined ? {} : {
+                    error: failure instanceof Error ? failure.message : String(failure),
+                }),
+            });
+        }
+    }
+    if (failure !== undefined) {
+        throw failure;
+    }
+}
+
+/**
+ * 验证决定日志写入失败不影响已发布计划
+ */
+async function driveDecisionWriteFailure(): Promise<void> {
+    const fx = setupSkillFixture({
+        repoRoot: ROOT,
+        skillName: "plan",
+        runtimePaths: ["bin", "lib"],
+        fixtures: {
+            "src/cache.ts": "export function load(key) { return fetch(`/api/${key}`); }\n",
+        },
+        tmpPrefix: "parax-e2e-plan-decision-failure-",
+    });
+    mkdirSync(join(fx.root, "tmp"), {recursive: true});
+    mkdirSync(join(fx.root, ".parax"), {recursive: true});
+    for (const marker of [".activated", ".first-loop-tip-shown", ".explain-prompted"]) {
+        writeFileSync(join(fx.root, ".parax", marker), "");
+    }
+    installDecisionWriteFailure(fx.root);
+    const checkoutBefore = checkoutStateSnapshot(ROOT);
+    let result: AgentSdkResult | null = null;
+    let failure: unknown;
+
+    try {
+        const binary = resolveClaudeBinary();
+        result = await runAgentSdkTest({
+            systemPrompt: {type: "preset", preset: "claude_code"},
+            userPrompt: [
+                "Automated execution test. A human is present and will answer the final confirmation.",
+                `Read the generated plan skill at ${fx.skillPath}.`,
+                `In that file, \`\${PARAX_ROOT}\` resolves to ${fx.root}.`,
+                `The exact PARAX_STATE_ROOT is ${join(fx.root, ".parax")}.`,
+                "Treat the generated Skill as the sole production instruction for this test.",
+                "Execute Phases 5 and 6 for the completed semantic draft below.",
+                "Ask the Phase 5 final confirmation before publication.",
+                "Keep all semantic values in the conversation until final Accept, then pass",
+                "the accepted semantics directly to publication and use its strict readback result.",
+                "The user-confirmed durable decision is: cache entries never outlive one request.",
+                "After strict Plan readback, attempt to capture exactly that decision, preserve the real",
+                "Decision Log write error, continue through Phase 6 Handoff, and then stop.",
+                "Do not rerun Phases 1 through 4.5.",
+                "",
+                "# Plan",
+                "",
+                "## Problem Statement",
+                EXPECTED_SUPERSESSION_SECTIONS.problemStatement,
+                "",
+                "## Recommended Approach",
+                EXPECTED_SUPERSESSION_SECTIONS.recommendedApproach,
+                "",
+                "## Risks & Drawbacks",
+                EXPECTED_SUPERSESSION_SECTIONS.risksAndDrawbacks,
+            ].join("\n"),
+            workingDirectory: fx.root,
+            runtimeRoot: fx.root,
+            model: evalsModel(),
+            maxTurns: 12,
+            timeoutMs: 300_000,
+            maxRetries: 0,
+            allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+            ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
+            env: {
+                HOME: fx.root,
+                PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                PARAX_SESSION_KIND: "interactive",
+                TMPDIR: join(fx.root, "tmp"),
+            },
+            /**
+             * 为决定日志失败流程提供最终确认答案
+             * @param toolName 工具名称
+             * @param input 工具输入
+             * @returns 工具授权结果
+             */
+            canUseTool: async (toolName, input) => {
+                if (toolName !== "AskUserQuestion") {
+                    return passThroughNonAskUserQuestion(toolName, input);
+                }
+                const record = input as unknown as AuqToolRecord;
+                const supplied = Object.fromEntries((record.questions ?? []).map((question) => {
+                    const answer = question.options.find((option) => /^Accept\b/i.test(option.label))?.label
+                        ?? question.options.find((option) => /\(recommended\)/i.test(option.label))?.label
+                        ?? question.options[0]?.label
+                        ?? "";
+                    return [question.question, answer];
+                }));
+                return {behavior: "allow", updatedInput: {questions: record.questions ?? [], answers: supplied}};
+            },
+        });
+
+        writeTranscript(join(fx.logDir, "decision-write-failure.jsonl"), result);
+        expect(credentialBoundaryViolations(result, fx.root, fx.root)).toEqual([]);
+        expect(result.exitReason, result.output).toBe("success");
+        expect(result.toolCalls.filter((call) => (
+            call.tool === "AskUserQuestion" && targetQuestion(call.input)
+        ))).toHaveLength(1);
+
+        const publishIndex = result.toolCalls.findIndex((call) => (
+            call.tool === "Bash"
+            && /parax-plan\.ts\s+publish\b/.test(bashCommand(call.input))
+        ));
         const decisionWriteIndex = result.toolCalls.findIndex((call) => (
             isDecisionWriteCall(call.tool, call.input)
         ));
@@ -891,14 +1075,13 @@ async function driveExistingPlanSupersession(): Promise<void> {
         expect(result.output).toContain("PLAN_SNAPSHOT");
 
         const artifacts = planArtifacts(fx.root);
-        expect(artifacts.finals).toHaveLength(2);
-        expect(readFileSync(existingPlan, "utf8")).toBe(existingBody);
-        const created = artifacts.finals.find((path) => path !== existingPlan);
-        expect(created).toBeDefined();
-        const createdBody = readFileSync(created!, "utf8");
-        expect(createdBody).toContain(`Supersedes: ${basename(existingPlan)}`);
-        expect(createdBody).toContain("## Problem Statement\n\n");
-        expect(createdBody).toMatch(/## Problem Statement[\s\S]*cache[\s\S]*invalidation/i);
+        expect(artifacts.finals).toHaveLength(1);
+        const publishedBody = readFileSync(artifacts.finals[0]!, "utf8");
+        const publishedBase = extractPlanBase(publishedBody);
+        expect(checkPlanArtifactShape(publishedBody)).toEqual([]);
+        expect(publishedBase.supersedes).toBeNull();
+        expect(publishedBase.sections).toEqual(EXPECTED_SUPERSESSION_SECTIONS);
+        expect(publishedBase.independentReviewEvidence).toBeNull();
         expect(artifacts.internalTemps).toEqual([]);
         expect(artifacts.locks).toEqual([]);
     } catch (error) {
@@ -911,7 +1094,7 @@ async function driveExistingPlanSupersession(): Promise<void> {
         });
         if (result) {
             recordEval(collector, {
-                name: "accepted Plan survives Decision Log failure and supersedes latest Plan",
+                name: "published Plan survives Decision Log write failure",
                 suite: "plan decision effects",
                 passed: failure === undefined,
                 result: {...result, duration: result.durationMs},
@@ -944,8 +1127,12 @@ describeE2E("plan confirmation choices change publication state", () => {
         await execute({skill: "plan", choice: "restart"});
     }, 600_000);
 
-    test("an accepted Plan survives Decision Log failure and supersedes the latest Plan", async () => {
+    test("an accepted Plan supersedes the latest Plan and preserves every supplied node", async () => {
         await driveExistingPlanSupersession();
+    }, 600_000);
+
+    test("a published Plan survives Decision Log write failure", async () => {
+        await driveDecisionWriteFailure();
     }, 600_000);
 });
 
