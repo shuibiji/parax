@@ -243,13 +243,15 @@ describe("plan artifact CLI", () => {
             "Build it.",
             "",
             "## Failure Modes",
-            "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |",
-            "|-----------|-------------------|----------|---------------|-----------|-------|",
-            "| create | Storage fails | yes | Show error | Clear error | failure test |",
+            "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |",
+            "|-----------|-------------------|----------|---------------|-----------|-------|---------|",
+            "| create | Storage fails | yes | Show error | Clear error | failure test | partial |",
             "",
             "## Implementation Tasks",
             "- [ ] **T1 (P1)** — storage — Handle failed writes",
             "  - Surfaced by: plan-eng-review — Storage can fail",
+            "  - Human effort: ~2h",
+            "  - Claude Code effort: ~45min",
             "  - Files: src/storage.ts",
             "  - Verify: bun test test/storage.test.ts",
             "",
@@ -293,7 +295,10 @@ describe("plan artifact CLI", () => {
             },
             independentReviewEvidence: null,
         });
-        expect(snapshot.failureModes[0].codePath).toBe("create");
+        expect(snapshot.failureModes[0]).toMatchObject({
+            codePath: "create",
+            logged: "partial",
+        });
         expect(snapshot.implementationTasks.tasks[0].id).toBe("T1");
         expect(snapshot.caseReport).toBeNull();
         expect(snapshot.designEvidence).toEqual({
@@ -857,6 +862,7 @@ describe("plan artifact CLI", () => {
             rescueAction: "Show error",
             userSees: "Clear error",
             test: "failure test",
+            logged: "partial",
         }])}\n`);
         writeFileSync(taskInput, `${JSON.stringify({
             tasks: [{
@@ -865,6 +871,8 @@ describe("plan artifact CLI", () => {
                 component: "storage",
                 title: "Handle failed writes",
                 surfacedBy: "plan-eng-review",
+                effortHuman: "~2h",
+                effortCc: "~45min",
                 files: ["src/storage.ts", "test/storage.test.ts"],
                 verify: "bun test test/storage.test.ts",
             }],
@@ -897,12 +905,19 @@ describe("plan artifact CLI", () => {
         expect(rendered).toContain(
             "- [ ] **T1 (P1)** — storage — Handle failed writes\n" +
             "  - Surfaced by: plan-eng-review\n" +
+            "  - Human effort: ~2h\n" +
+            "  - Claude Code effort: ~45min\n" +
             "  - Files: src/storage.ts, test/storage.test.ts\n" +
             "  - Verify: bun test test/storage.test.ts",
         );
         const engineeringSnapshot = JSON.parse(run("read-revision", staged.body).stdout);
         expect(engineeringSnapshot.implementationTasks.tasks).toMatchObject([
-            {id: "T1", title: "Handle failed writes"},
+            {
+                id: "T1",
+                title: "Handle failed writes",
+                effortHuman: "~2h",
+                effortCc: "~45min",
+            },
         ]);
         expect(run("read-revision", staged.body).status).toBe(0);
 
@@ -955,10 +970,23 @@ describe("plan artifact CLI", () => {
                 value: [{
                     codePath: "create",
                     failure: "Fails",
+                    rescued: "yes",
+                    rescueAction: "Show error",
+                    userSees: "Error",
+                    test: "failure test",
+                }],
+                error: "expected only codePath, failure, rescued, rescueAction, userSees, test, logged",
+            },
+            {
+                command: "replace-failure-modes",
+                value: [{
+                    codePath: "create",
+                    failure: "Fails",
                     rescued: "maybe",
                     rescueAction: "Show error",
                     userSees: "Error",
                     test: "failure test",
+                    logged: "partial",
                 }],
                 error: "invalid rescued value",
             },
@@ -971,9 +999,23 @@ describe("plan artifact CLI", () => {
                     rescueAction: "Show error",
                     userSees: "Error",
                     test: "failure test",
+                    logged: "maybe",
+                }],
+                error: "invalid logged value",
+            },
+            {
+                command: "replace-failure-modes",
+                value: [{
+                    codePath: "create",
+                    failure: "Fails",
+                    rescued: "yes",
+                    rescueAction: "Show error",
+                    userSees: "Error",
+                    test: "failure test",
+                    logged: "partial",
                     extra: "unknown",
                 }],
-                error: "expected only codePath, failure, rescued, rescueAction, userSees, test",
+                error: "expected only codePath, failure, rescued, rescueAction, userSees, test, logged",
             },
             {
                 command: "replace-failure-modes",
@@ -984,6 +1026,7 @@ describe("plan artifact CLI", () => {
                     rescueAction: "Show error",
                     userSees: "Error",
                     test: "failure test",
+                    logged: "partial",
                 }],
                 error: "must be one non-empty Markdown table cell",
             },
@@ -1005,6 +1048,8 @@ describe("plan artifact CLI", () => {
                     component: "storage",
                     title: "Task",
                     surfacedBy: "review",
+                    effortHuman: "~15min",
+                    effortCc: "~10min",
                     files: ["src/storage.ts"],
                     verify: "bun test",
                 }], placeholder: null},
@@ -1018,10 +1063,71 @@ describe("plan artifact CLI", () => {
                     component: "storage",
                     title: "Task",
                     surfacedBy: "review",
+                    effortHuman: "~15min",
+                    effortCc: "~10min",
                     files: [],
                     verify: "bun test",
                 }], placeholder: null},
                 error: "row 1 requires files",
+            },
+            {
+                command: "replace-tasks",
+                value: {tasks: [{
+                    checked: false,
+                    priority: "P1",
+                    component: "storage",
+                    title: "Task",
+                    surfacedBy: "review",
+                    effortHuman: "S",
+                    effortCc: "~10min",
+                    files: ["src/storage.ts"],
+                    verify: "bun test",
+                }], placeholder: null},
+                error: "row 1 has invalid fields",
+            },
+            {
+                command: "replace-tasks",
+                value: {tasks: [{
+                    checked: false,
+                    priority: "P1",
+                    component: "storage",
+                    title: "Task",
+                    surfacedBy: "review",
+                    effortHuman: "~1.5h",
+                    effortCc: "~10min",
+                    files: ["src/storage.ts"],
+                    verify: "bun test",
+                }], placeholder: null},
+                error: "row 1 has invalid fields",
+            },
+            {
+                command: "replace-tasks",
+                value: {tasks: [{
+                    checked: false,
+                    priority: "P1",
+                    component: "storage",
+                    title: "Task",
+                    surfacedBy: "review",
+                    effortHuman: "~15min",
+                    effortCc: "~0h",
+                    files: ["src/storage.ts"],
+                    verify: "bun test",
+                }], placeholder: null},
+                error: "row 1 has invalid fields",
+            },
+            {
+                command: "replace-tasks",
+                value: {tasks: [{
+                    checked: false,
+                    priority: "P1",
+                    component: "storage",
+                    title: "Task",
+                    surfacedBy: "review",
+                    effortHuman: "~2h",
+                    files: ["src/storage.ts"],
+                    verify: "bun test",
+                }], placeholder: null},
+                error: "expected only",
             },
             {
                 command: "replace-tasks",
@@ -1036,6 +1142,8 @@ describe("plan artifact CLI", () => {
                     component: "storage",
                     title: "Task",
                     surfacedBy: "review",
+                    effortHuman: "~15min",
+                    effortCc: "~10min",
                     files: ["src/storage.ts"],
                     verify: "bun test",
                 }], placeholder: "No tasks."},
@@ -1087,6 +1195,7 @@ describe("plan artifact CLI", () => {
             rescueAction: "Keep both staged changes",
             userSees: "The complete revision",
             test: "concurrent writer test",
+            logged: "yes",
         }])}\n`);
         const options = {
             cwd: fx.repo,

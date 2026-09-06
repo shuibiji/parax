@@ -100,6 +100,21 @@ describe("Plan common mechanism wiring", () => {
             "printf '%s' \"$PLAN_JSON\" | bun ${PARAX_ROOT}/bin/parax-plan.ts publish",
             "## Phase 6: Handoff",
         ]);
+        expect(PLAN_TEMPLATE).toContain(
+            "Before any external search, ask whether the user permits a search using generalized category terms",
+        );
+        expect(PLAN_TEMPLATE).toContain("without the project name or internal identifiers");
+        expect(PLAN_TEMPLATE).toContain("Cite the source for every conclusion used later");
+        expect(PLAN_TEMPLATE).toContain(
+            "how those findings confirm or change the premises to challenge in Phase 3",
+        );
+        expect(PLAN_TEMPLATE).toContain(
+            "Do not return a source list without explaining its effect on this Plan",
+        );
+        expect(PLAN_TEMPLATE).toContain(
+            "When permission is declined or external search is unavailable, continue from user and repository evidence",
+        );
+        expect(PLAN_TEMPLATE).toContain("without presenting external conclusions");
     });
 
     test("keeps Plan-specific read, filter, and capture failure rules", () => {

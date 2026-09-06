@@ -28,7 +28,7 @@ Conventions:
 - [/plan-case](skills/plan-case/SKILL.md): Adds one current BDD/Gherkin behavior contract to the end of an existing Plan.
 - [/plan-design-review](skills/plan-design-review/SKILL.md): Reviews UI and UX decisions in an existing Plan and writes approved constraints back before implementation.
 - [/plan-eng-review](skills/plan-eng-review/SKILL.md): Reviews how to build an existing Plan: contract, reuse, dependencies, failure modes, tests, and complexity.
-- [/plan-review](skills/plan-review/SKILL.md): Reviews an existing Plan's direction, premises, scope, alternatives, consistency, and completeness.
+- [/plan-review](skills/plan-review/SKILL.md): Reviews one existing formal Plan as a standalone workflow.
 - [/plan-tune](skills/plan-tune/SKILL.md): Manages saved AskUserQuestion preferences and question statistics.
 - [/qa](skills/qa/SKILL.md): Use to execute behavior at its real Browser, HTTP, command, or test boundary and finalize QA evidence.
 - [/qa-only](skills/qa-only/SKILL.md): Executes real behavior and finalizes QA evidence without changing project files or Git state.

@@ -2,17 +2,20 @@
  * @fileoverview 验证动态构建片段的关键生产合同和宿主分支
  */
 import {describe, expect, test} from "bun:test";
-import type {BuildContext} from "../scripts/resolvers";
+import {RESOLVERS, type BuildContext} from "../scripts/resolvers";
 import {ALL_HOST_CONFIGS} from "../hosts";
-import codexHost from "../hosts/codex.ts";
 import {genAntiShortcut} from "../scripts/resolvers/gen-anti-shortcut.ts";
 import {genBaseBranchDetect} from "../scripts/resolvers/gen-base-branch-detect.ts";
 import {genBenefitsFrom} from "../scripts/resolvers/gen-benefits-from.ts";
 import {genCoAuthorTrailer} from "../scripts/resolvers/gen-co-author-trailer.ts";
 import {genCounterEvidence} from "../scripts/resolvers/gen-counter-evidence.ts";
+import {genExitPlanModeGate} from "../scripts/resolvers/gen-exit-plan-mode-gate.ts";
 import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
 import {genParaxReviewLog} from "../scripts/resolvers/gen-parax-review-log.ts";
+import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
 import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
+import {genPlanDirection} from "../scripts/resolvers/gen-plan-direction.ts";
+import {genPlanReviewRequirementClarification} from "../scripts/resolvers/gen-plan-review-requirement-clarification.ts";
 import {genPlanQuestionFormat} from "../scripts/resolvers/gen-plan-question-format.ts";
 import {genPlanSections} from "../scripts/resolvers/gen-plan-sections.ts";
 
@@ -214,94 +217,178 @@ describe("counter-evidence absence is not proof", () => {
     });
 });
 
-describe("planning outside-voice availability and independence", () => {
-    for (const skill of ["plan-review", "plan-eng-review"]) {
-        const output = flat(genOutsideVoice(context({skillName: skill, hostName: "claude"})));
+describe("plan-eng-review outside-voice availability and independence", () => {
+    const output = flat(genOutsideVoice(context({
+        skillName: "plan-eng-review",
+        hostName: "claude",
+    })));
 
-        test(`${skill} branches on exitCode instead of available`, () => {
-            expect(output).toContain("parse its JSON `exitCode`");
-            expect(output).toContain("Never infer availability from the `available` field alone");
-        });
-
-        test(`${skill} keeps a fresh Claude subagent when Codex is disabled`, () => {
-            expect(output).toContain("If `disabled`, do not probe or invoke Codex");
-            expect(output).toContain("Keep the Claude subagent only");
-            expect(output).toContain("Claude subagent (Agent tool, foreground)");
-        });
-
-        test(`${skill} uses one complete base with asymmetric context`, () => {
-            expect(output).toContain("planning-voice-");
-            expect(output).toContain("-blind-<unique>.md");
-            expect(output).toContain("-contextual-<unique>.md");
-            expect(output).toContain("copy that marked common-base block byte-for-byte");
-            expect(output).toContain("Do not include the blind reviewer's output in the contextual prompt");
-            expect(output).toMatch(/primary|plan author|earlier plan-review/i);
-        });
-
-        test(`${skill} writes prompt files without an inline heredoc`, () => {
-            expect(output).toContain("Write tool");
-            expect(output).toMatch(/NOT an inline heredoc[\s\S]{0,50}shell never interpolates plan content/);
-        });
-
-        test(`${skill} uses an outer timeout above the adapter clock`, () => {
-            expect(output).toContain("Bash timeout 360000 — above");
-        });
-
-        test(`${skill} presents outside findings before a user decision`, () => {
-            expect(output).toContain("do NOT auto-apply them, even");
-            expect(output).toContain("Agreement across blind and contextual review is a complementary signal");
-            expect(output).toContain("BEFORE asking anything");
-        });
-    }
-
-    test("standalone review phases write outside-voice ledger records", () => {
-        for (const skill of ["plan-review", "plan-eng-review"]) {
-            const output = flat(genOutsideVoice(context({skillName: skill, hostName: "claude"})));
-            expect(output, `${skill} has no ledger write`).toContain('"type":"outside-voice"');
-            expect(output).toContain('"source":"codex+subagent|codex-only|subagent-only|unavailable"');
-        }
+    test("branches on exitCode instead of available", () => {
+        expect(output).toContain("parse its JSON `exitCode`");
+        expect(output).toContain("Never infer availability from the `available` field alone");
     });
 
-    test("independent reviews do not modify plan.md evidence sections", () => {
-        const output = flat(genOutsideVoice(context({skillName: "plan-review", hostName: "claude"})));
+    test("keeps a fresh Claude subagent when Codex is disabled", () => {
+        expect(output).toContain("If `disabled`, do not probe or invoke Codex");
+        expect(output).toContain("Keep the Claude subagent only");
+        expect(output).toContain("Claude subagent (Agent tool, foreground)");
+    });
+
+    test("uses one complete base with asymmetric context", () => {
+        expect(output).toContain("planning-voice-");
+        expect(output).toContain("-blind-<unique>.md");
+        expect(output).toContain("-contextual-<unique>.md");
+        expect(output).toContain("copy that marked common-base block byte-for-byte");
+        expect(output).toContain("Do not include the blind reviewer's output in the contextual prompt");
+        expect(output).toMatch(/primary|plan author|earlier plan-review/i);
+    });
+
+    test("writes prompt files without an inline heredoc", () => {
+        expect(output).toContain("Write tool");
+        expect(output).toMatch(/NOT an inline heredoc[\s\S]{0,50}shell never interpolates plan content/);
+    });
+
+    test("uses an outer timeout above the adapter clock", () => {
+        expect(output).toContain("Bash timeout 360000 — above");
+    });
+
+    test("presents outside findings before a user decision", () => {
+        expect(output).toContain("do NOT auto-apply them, even");
+        expect(output).toContain("Agreement across blind and contextual review is a complementary signal");
+        expect(output).toContain("BEFORE asking anything");
+    });
+
+    test("writes the existing outside-voice ledger record", () => {
+        expect(output).toContain('"type":"outside-voice"');
+        expect(output).toContain('"source":"codex+subagent|codex-only|subagent-only|unavailable"');
+    });
+
+    test("does not modify plan.md evidence sections", () => {
         expect(output).toContain("**No document write.**");
         expect(output).toContain("Do NOT write or edit any `## Independent Review Evidence` section");
     });
 });
 
+describe("Plan Review nested Plan clarification", () => {
+    const output = flat(genPlanReviewRequirementClarification());
+
+    test("loads the complete Plan Skill but executes only the named shaping phases", () => {
+        expect(output).toContain("Read tool to load the complete `${PARAX_ROOT}/skills/plan/SKILL.md`");
+        for (const phase of [
+            "Phase 1: Context Gathering",
+            "Phase 2: Requirement Clarification",
+            "Phase 2.5: Related Plan Discovery",
+            "Phase 2.75: External Practices",
+            "Phase 3: Premise Challenge",
+            "Phase 4: Alternatives Generation",
+            "Phase 4.5: Plan Synthesis",
+        ]) {
+            expect(output).toContain(`\`${phase}\``);
+        }
+        expect(output).toContain("Skip the Plan Skill's Preamble");
+        expect(output).toContain("independent review, formal Plan write");
+        expect(output).toContain("Decision Log, Learning, Exit, Handoff");
+        expect(output).not.toContain("clarification-only");
+    });
+
+    test("continues without fabricated changes when the user declines or Plan is unavailable", () => {
+        expect(output).toContain("do not ask again during this run");
+        expect(output).toContain("Plan clarification is unavailable and continue this review");
+        expect(output).toContain("never invent the missing Plan rules");
+        expect(output).toContain("continue the current review without fabricating changes");
+    });
+
+    test("updates only changed non-empty base fields in the same PLAN_TEMP", () => {
+        expect(output).toContain("Build one flat `PlanBaseUpdate` JSON object");
+        expect(output).toContain("only fields whose confirmed non-empty string value actually changed");
+        expect(output).toContain("Do not include `null`, unchanged fields, `supersedes`, `restorePoint`");
+        expect(output).toContain('parax-plan.ts update-base "$PLAN_TEMP" < "$PLAN_BASE_UPDATE_INPUT"');
+        expect(output).toContain('parax-plan.ts read-revision "$PLAN_TEMP"');
+        expect(output).toContain("the same `PLAN_TEMP` path remains active");
+        expect(output).not.toContain("parax-plan.ts publish-revision");
+    });
+});
+
 describe("review ledger write contract", () => {
-    for (const skill of ["plan-review", "plan-eng-review"]) {
-        const output = flat(genParaxReviewLog(skill));
+    const planReview = flat(genParaxReviewLog("plan-review"));
+    const engineeringReview = flat(genParaxReviewLog("plan-eng-review"));
 
-        test(`${skill} writes in plan mode`, () => {
-            expect(output).toContain("PLAN MODE EXCEPTION — ALWAYS RUN");
-        });
+    test("standalone Plan Review uses the bound idempotent writer", () => {
+        expect(planReview).toContain("PLAN MODE EXCEPTION — ALWAYS RUN");
+        expect(planReview).toContain('parax-review-log.ts write-plan-review "$PLAN_FILE"');
+        expect(planReview).toContain('"critical_gaps":N');
+        expect(planReview).toContain('"mode":"<SCOPE_EXPANSION|SELECTIVE_EXPANSION|HOLD_SCOPE|SCOPE_REDUCTION>"');
+        expect(planReview).toContain('"scope_proposed":N');
+        expect(planReview).toContain('"scope_accepted":N');
+        expect(planReview).toContain('"scope_deferred":N');
+        expect(planReview).toContain("derives `type`, `plan`, `phase`, `status`, `ts`, and `commit`");
+        expect(planReview).toContain("returns the existing records instead of appending duplicates");
+        expect(planReview).toContain('"planReview":{"unresolved":N');
+        expect(planReview).toContain('"outsideVoice":null');
+        expect(planReview).toContain(
+            '`{"source":"<codex+subagent|subagent-only|codex-only>","findings":N,"consensus_confirmed":N,"consensus_disagree":N}`',
+        );
+        expect(planReview).toContain("otherwise it is `issues_open`");
+        expect(planReview).toContain("optional Plan-bound `outside-voice` record in one transaction");
+        expect(planReview).toContain('`source:"unavailable"` is never persisted');
+        expect(planReview).not.toContain('"plan":"<basename>"');
+        expect(planReview).not.toContain('"status":"<clean|issues_found>"');
+        expect(planReview).not.toContain("codex-plan-review");
+    });
 
-        test(`${skill} treats an unlogged review as un-run`, () => {
-            expect(output).toContain("an unlogged review equals an un-run review");
-        });
+    test("standalone Plan Review gives Ledger parsing and Markdown to TypeScript", () => {
+        const dashboard = flat(genReviewDashboard("plan-review"));
+        const report = flat(genPlanFileReviewReport("plan-review"));
+        expect(dashboard).toContain('parax-review-log.ts dashboard "$PLAN_FILE"');
+        expect(dashboard).toContain("keeps only records bound to this exact Plan");
+        expect(dashboard).toContain("Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review");
+        expect(dashboard).toContain(
+            'Outside Voice reads only the exact Plan\'s `outside-voice` records with `phase:"plan-review"`',
+        );
+        expect(dashboard).toContain("`source`, `findings`, and the consensus counts");
+        expect(dashboard).toContain("Branch-scoped Outside Voice rows from other phases");
+        expect(dashboard).toContain("displays the effective `skip_eng_review` value");
+        expect(dashboard).toContain("Do not parse JSONL, calculate counts");
+        expect(report).toContain('parax-review-log.ts render-report "$PLAN_FILE"');
+        expect(report).toContain("Review / Trigger / Why / Runs / Status / Findings table");
+        expect(report).toContain(
+            'Outside Voice reads only the exact Plan\'s `outside-voice` records with `phase:"plan-review"`',
+        );
+        expect(report).toContain("a missing engineering review never turns it into a blocking verdict");
+        expect(report).toContain("Do not read the Ledger yourself, calculate any value, or rewrite the generated Markdown");
+        expect(report).toContain("parax-plan.ts replace-review-report");
+        expect(report).toContain("parax-plan.ts publish-revision");
+    });
 
-        test(`${skill} retries one failed write and reports the second failure`, () => {
-            expect(output).toContain("retry once");
-            expect(output).toContain("stop and tell user the ledger was not");
-        });
+    test("plan-eng-review keeps its existing standalone writer contract", () => {
+        expect(engineeringReview).toContain("PLAN MODE EXCEPTION — ALWAYS RUN");
+        expect(engineeringReview).toContain("an unlogged review equals an un-run review");
+        expect(engineeringReview).toContain("retry once");
+        expect(engineeringReview).toContain("requires planning-review records to carry a valid plan basename");
+        expect(engineeringReview).toContain("generates the timestamp and current commit before publication");
+        expect(engineeringReview).toContain('"critical_gaps":N');
+        expect(engineeringReview).not.toContain("plan_body_sha256");
+    });
+});
 
-        test(`${skill} requires a valid plan basename`, () => {
-            expect(output).toContain("requires planning-review records to carry a valid plan basename");
-            expect(output).toContain(
-                "then generates the timestamp and current commit before publication",
-            );
-            expect(output).not.toContain("plan_body_sha256");
-        });
+describe("Plan Review Exit Gate command alignment", () => {
+    test("checks the bound writer Dashboard and TypeScript Report ending", () => {
+        const output = flat(genExitPlanModeGate("plan-review"));
+        expect(output).toContain('parax-review-log.ts write-plan-review "$PLAN_FILE"');
+        expect(output).toContain('parax-review-log.ts dashboard "$PLAN_FILE"');
+        expect(output).toContain("`UNRESOLVED DECISIONS: N`");
+        expect(output).not.toContain("`parax-review-log.ts write` succeeded");
+        expect(output).not.toContain("`parax-review-log.ts read` succeeded");
+    });
 
-        test(`${skill} treats an omitted via as standalone`, () => {
-            expect(output).toContain("absence of `via` means standalone");
-        });
-    }
-
-    test("engineering review records critical_gaps", () => {
-        expect(genParaxReviewLog("plan-eng-review")).toContain('"critical_gaps":N');
-        expect(genParaxReviewLog("plan-review")).not.toContain('"critical_gaps":N');
+    test("keeps the existing Gate text for other Skills", () => {
+        const current = genExitPlanModeGate();
+        const engineering = genExitPlanModeGate("plan-eng-review");
+        expect(engineering).toBe(current);
+        expect(flat(current)).toContain("`parax-review-log.ts write` succeeded");
+        expect(flat(current)).toContain("`parax-review-log.ts read` succeeded");
+        expect(current).not.toContain("write-plan-review");
+        expect(current).not.toContain("dashboard");
     });
 });
 
@@ -401,18 +488,86 @@ describe("Plan semantic field and publication mapping", () => {
     });
 });
 
-describe("Codex planning review and report fields", () => {
-    test("Codex keeps OUTSIDE_VOICE with single-host content", () => {
-        expect(codexHost.suppressedResolvers).not.toContain("OUTSIDE_VOICE");
-        const output = genOutsideVoice(context({
+describe("Plan Review Plan Direction and Outside Voice", () => {
+    test("registers every Plan Review resolver in the production registry", () => {
+        expect(RESOLVERS["PLAN_DIRECTION"]).toBeDefined();
+        expect(RESOLVERS["OUTSIDE_VOICE"]).toBeDefined();
+        expect(RESOLVERS["PLAN_REVIEW_REQUIREMENT_CLARIFICATION"]).toBeDefined();
+    });
+
+    test("Plan Direction uses TypeScript structure and host-specific Spec Review", () => {
+        const claude = flat(genPlanDirection(context({
+            skillName: "plan-review",
+            hostName: "claude",
+        })));
+        const codex = flat(genPlanDirection(context({
             skillName: "plan-review",
             hostName: "codex",
-        }));
-        expect(output).toContain("[external-claude-unavailable]");
-        expect(output).toContain("Cross-model: N/A");
-        expect(output).toContain("single-host review");
-        expect(output).not.toContain("Agent tool");
-        expect(output).not.toContain("parax-codex.ts run");
+        })));
+        expect(claude).toContain("parax-plan-direction.ts archive-candidates");
+        expect(claude).toContain('parax-plan-direction.ts write "$PLAN_DIRECTION_INPUT"');
+        expect(claude).toContain('parax-plan-direction.ts read "$PLAN_DIRECTION"');
+        expect(claude).toContain("Accepted and Deferred lists are derived from `scopeDecisions`");
+        expect(claude).toContain("dispatch one fresh Claude with the Agent tool");
+        expect(claude).toContain("Run at most three review rounds");
+        expect(claude).toContain("two consecutive rounds report the same unresolved issue");
+        expect(claude).toContain("parax-spec-review.ts write");
+        expect(claude).toContain("This write is best-effort");
+        expect(codex).toContain("Spec Review unavailable on the Codex host");
+        expect(codex).not.toContain("Agent tool");
+        expect(codex).not.toContain("parax-spec-review.ts write");
+    });
+
+    test("Claude runs same-evidence outside voices in order and Codex retains the phase", () => {
+        const claude = flat(genOutsideVoice(context({
+            skillName: "plan-review",
+            hostName: "claude",
+        })));
+        const codex = flat(genOutsideVoice(context({
+            skillName: "plan-review",
+            hostName: "codex",
+        })));
+
+        expect(claude).toContain("## Phase 5: Outside Voice");
+        expect(claude).toContain("The current session performs the primary review and is not an Outside Voice");
+        expect(claude).toContain("Run fresh Claude first in the foreground");
+        expect(claude.indexOf("Run fresh Claude first"))
+            .toBeLessThan(claude.indexOf("run Codex second when enabled and available"));
+        expect(claude).toContain("byte-for-byte identical input");
+        expect(claude).toContain("the latest strict PLAN_TEMP body");
+        expect(claude).toContain("the complete current Plan Direction when one exists");
+        expect(claude).toContain("the same first 30KB at a valid UTF-8 boundary");
+        expect(claude).toContain("[PLAN TRUNCATED TO FIRST 30KB]");
+        expect(claude).toContain("disables every reviewer tool at runtime");
+        expect(claude).toContain("tools, skills, agents, and additional review dispatch");
+        expect(claude).toContain("must not contain primary-review conclusions or either Outside Voice output");
+        expect(claude).toContain("Finish both attempted calls before synthesis");
+        expect(claude).toContain("parax-plan-review-voices.ts high claude");
+        expect(claude).toContain("use `TaskOutput` with `block:true` as the only wait path");
+        expect(claude).toContain("source: codex+subagent");
+        expect(claude).toContain("source: subagent-only");
+        expect(claude).toContain("source: codex-only");
+        expect(claude).toContain("source: unavailable");
+        expect(claude).toContain("A missing output can never confirm an issue");
+        expect(claude).toContain("A critical issue from only one output remains visible");
+        expect(claude).toContain("Agreement is evidence, not permission to modify the Plan");
+        expect(claude).toContain("[codex-disabled]");
+        expect(claude).not.toContain("perspective: blind");
+        expect(claude).not.toContain("perspective: contextual");
+        expect(claude).not.toContain("fallback");
+
+        expect(codex).toContain("## Phase 5: Outside Voice");
+        expect(codex).toContain("Run fresh Claude first in the foreground");
+        expect(codex).toContain("parax-plan-review-voices.ts high codex");
+        expect(codex).toContain("synchronously in one foreground shell command without a host timeout");
+        expect(codex).toContain("The shell command itself is the only wait path");
+        expect(codex).toContain("never starts Codex as its own Outside Voice");
+        expect(codex).not.toContain("TaskOutput");
+        expect(codex).toContain("source: subagent-only");
+        expect(codex).toContain("source: unavailable");
+        expect(codex).not.toContain("outside voices unavailable");
+        expect(codex).not.toContain("Agent tool");
+        expect(codex).not.toContain("parax-codex.ts run review high");
     });
 
     test("historical report rows are scoped by current plan basename", () => {

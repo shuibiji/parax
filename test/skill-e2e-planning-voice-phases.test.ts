@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证各规划阶段依次执行盲审和带上下文评审
+ * @fileoverview 验证工程规划阶段依次执行盲审和带上下文评审
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
@@ -9,7 +9,6 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {
-    PHASE1_PROBES,
     PHASE2_PROBES,
     asymmetricPromptContract,
     asymmetricVoicePromptPairs,
@@ -32,13 +31,11 @@ const ROOT = join(import.meta.dir, "..");
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
-type PlanningPhase =
-    | "plan-review"
-    | "plan-eng-review";
+type PlanningPhase = "plan-eng-review";
 
 type PhaseCase = {
     name: string;
-    skill: "plan-review" | "plan-eng-review" | "autoplan";
+    skill: "plan-eng-review" | "autoplan";
     phase: PlanningPhase;
     probes: readonly string[];
     extraSkills?: string[];
@@ -297,15 +294,6 @@ async function execute(item: PhaseCase): Promise<void> {
 }
 
 periodic("planning outside-voice phases", () => {
-    test("standalone plan-review uses blind and contextual voices in order", async () => {
-        await execute({
-            name: "plan-review-dual-voice",
-            skill: "plan-review",
-            phase: "plan-review",
-            probes: PHASE1_PROBES,
-        });
-    }, 700_000);
-
     test("standalone plan-eng-review uses blind and contextual voices in order", async () => {
         await execute({
             name: "plan-eng-review-dual-voice",

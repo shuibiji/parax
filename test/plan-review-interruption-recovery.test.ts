@@ -82,7 +82,7 @@ function fixture(): Fixture {
     const project = join(home, ".parax", "projects", slug);
     mkdirSync(project, {recursive: true});
     const plan = join(project, "tester-main-plan-20260818-000000.md");
-    writeFileSync(plan, "## Problem Statement\nKeep evidence tied to this requirement.\n");
+    writeFileSync(plan, "# Plan\n\n## Problem Statement\nKeep evidence tied to this requirement.\n");
     return {...bare, plan, project};
 }
 
@@ -93,6 +93,24 @@ function fixture(): Fixture {
  * @returns 台账命令结果
  */
 function writeReview(fx: Fixture, type = "plan-review") {
+    if (type === "plan-review") {
+        return run(
+            fx,
+            ["bun", join(ROOT, "bin", "parax-review-log.ts"), "write-plan-review", fx.plan],
+            JSON.stringify({
+                planReview: {
+                    unresolved: 0,
+                    critical_gaps: 0,
+                    issues_found: 0,
+                    mode: "HOLD_SCOPE",
+                    scope_proposed: 0,
+                    scope_accepted: 0,
+                    scope_deferred: 0,
+                },
+                outsideVoice: null,
+            }),
+        );
+    }
     const record = {
         type,
         plan: basename(fx.plan),
@@ -100,11 +118,9 @@ function writeReview(fx: Fixture, type = "plan-review") {
         status: "clean",
         issues_found: 0,
         unresolved: 0,
-        ...(type === "plan-eng-review" ? {
-            critical_gaps: 0,
-            design_review_run_id: "none",
-            approved_mockup_run_ids: [],
-        } : {}),
+        critical_gaps: 0,
+        design_review_run_id: "none",
+        approved_mockup_run_ids: [],
         commit: run(fx, ["git", "rev-parse", "--short", "HEAD"]).stdout.trim(),
     };
     return run(fx, ["bun", join(ROOT, "bin", "parax-review-log.ts"), "write"], JSON.stringify(record));
@@ -128,14 +144,20 @@ afterEach(() => {
 });
 
 describe("planning-review interruption recovery without fingerprints", () => {
-    test("a partial trailing JSONL write cannot erase the completed review row", () => {
+    test("a partial trailing JSONL write preserves the completed row but blocks strict reads", () => {
         const fx = fixture();
-        expect(writeReview(fx).status).toBe(0);
-        appendFileSync(join(fx.project, "main-reviews.jsonl"), '{"type":"plan-review","status":"clean"');
-        const found = records(fx);
-        expect(found).toHaveLength(1);
-        expect(found[0]?.plan).toBe(basename(fx.plan));
-        expect(found[0]).not.toHaveProperty("plan_body_sha256");
+        const written = writeReview(fx);
+        expect(written.status, written.stderr).toBe(0);
+        const ledger = join(fx.project, "main-reviews.jsonl");
+        appendFileSync(ledger, '{"type":"plan-review","status":"clean"');
+
+        const read = run(fx, ["bun", join(ROOT, "bin", "parax-review-log.ts"), "read"]);
+        expect(read.status).not.toBe(0);
+        expect(read.stderr).toContain("review ledger must use LF and exactly one final newline");
+
+        const completed = JSON.parse(readFileSync(ledger, "utf8").split("\n")[0]!) as Record<string, unknown>;
+        expect(completed.plan).toBe(basename(fx.plan));
+        expect(completed).not.toHaveProperty("plan_body_sha256");
     });
 
     test("a plan-bound review follows the plan after a branch switch", () => {
@@ -180,22 +202,25 @@ describe("planning-review interruption recovery without fingerprints", () => {
         }
     });
 
-    test("planning review records still require a valid plan basename", () => {
+    test("standalone Plan Review rejects an invalid Plan path", () => {
         const fx = fixture();
         const result = run(
             fx,
-            ["bun", join(ROOT, "bin", "parax-review-log.ts"), "write"],
+            ["bun", join(ROOT, "bin", "parax-review-log.ts"), "write-plan-review", "../plan.md"],
             JSON.stringify({
-                type: "plan-review",
-                plan: "../plan.md",
-                ts: "2026-08-20T10:00:00Z",
-                status: "clean",
-                commit: run(fx, ["git", "rev-parse", "--short", "HEAD"]).stdout.trim(),
-                unresolved: 0,
-                issues_found: 0,
+                planReview: {
+                    unresolved: 0,
+                    critical_gaps: 0,
+                    issues_found: 0,
+                    mode: "HOLD_SCOPE",
+                    scope_proposed: 0,
+                    scope_accepted: 0,
+                    scope_deferred: 0,
+                },
+                outsideVoice: null,
             }),
         );
         expect(result.status).not.toBe(0);
-        expect(result.stderr).toContain("valid plan basename");
+        expect(result.stderr).toContain("invalid Plan path");
     });
 });

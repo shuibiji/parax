@@ -5,8 +5,12 @@ Show the complete formal Plan exactly as it will be written: every section with 
 final position, with sections that have no content omitted entirely. This is the complete draft, not a summary.
 Do not publish it yet.
 
-Ask for one final decision through AskUserQuestion:
+Ask for one final decision through AskUserQuestion. After displaying the Plan, emit ONE AskUserQuestion in the same response:
 `Complete Plan draft — Accept, Revise, or Restart? <parax-qid:plan-publication-approve>`
+
+The confirmation is a tool call, not prose. Displaying the Plan without making the call does not complete Phase 5.
+STOP after the AskUserQuestion call and wait for the user's response. Do not publish, end the workflow, or enter
+Phase 6 while the decision is pending.
 
 - **Accept (recommended):** freeze the displayed Plan content and publish it.
 - **Revise:** apply the requested changes, show the complete draft again, and repeat this decision.

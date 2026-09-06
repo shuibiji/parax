@@ -5,6 +5,7 @@
 // 找不到计划时各模式采用的动作
 const NO_PLAN_ACTIONS = {
     required: "`NO_PLAN` → go to the Prerequisite Skill Offer; this stage requires a plan.",
+    "plan-review": "`NO_PLAN` → STOP, report that standalone Plan Review requires one existing formal Plan, and recommend `/plan`.",
     choose: "`NO_PLAN` → continue to the consumer's explicit no-plan mode fork; do not assume a mode.",
     standalone: "`NO_PLAN` → continue in standalone mode; no plan-scoped checks apply.",
     skip: "`NO_PLAN` → skip this plan-file report; the run remains valid without a plan.",
@@ -26,6 +27,9 @@ export function genPlanSelectionPolicy(mode: string | undefined): string {
         throw new Error(`unknown plan selection mode "${mode ?? ""}"`);
     }
     const noPlan = NO_PLAN_ACTIONS[mode as PlanSelectionMode];
+    const finalUse = mode === "plan-review"
+        ? "Pass the same exact\n`PLAN_FILE` through every remaining phase."
+        : "Pass the same exact\n`PLAN_FILE` through every remaining stage and downstream handoff.";
 
     return `**Select the exact project Plan once.** Apply this precedence in order:
 
@@ -121,6 +125,5 @@ Exit 0 returns one canonical JSON object with fields in this order: \`planPath\`
 \`planBase\`, \`failureModes\`, \`implementationTasks\`, \`caseReport\`, \`designEvidence\`, \`proposedDesign\`, and \`approvedDesignDirection\`. Retain that complete object as
 \`PLAN_SNAPSHOT\`, set \`PLAN_FILE\` from its exact \`planPath\`, and use only its \`body\` and typed
 fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a
-second node parser, rescan after selection, or use \`Supersedes\` to choose a Plan. Pass the same exact
-\`PLAN_FILE\` through every remaining stage and downstream handoff.`;
+second node parser, rescan after selection, or use \`Supersedes\` to choose a Plan. ${finalUse}`;
 }

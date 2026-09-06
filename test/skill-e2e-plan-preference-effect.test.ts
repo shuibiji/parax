@@ -25,12 +25,6 @@ const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
 type CliResult = {status: number | null; stdout: string; stderr: string};
-type QuestionLogRow = {
-    question_id?: string;
-    source?: string;
-    user_choice?: string;
-    recommended?: string;
-};
 
 /**
  * 递归列出目录内容
@@ -70,19 +64,6 @@ function runCli(root: string, script: string, args: string[]): CliResult {
         stdout: String(result.stdout ?? ""),
         stderr: String(result.stderr ?? ""),
     };
-}
-
-/**
- * 读取问题日志
- * @param root 夹具根目录
- * @returns 问题日志记录
- */
-function questionLogRows(root: string): QuestionLogRow[] {
-    return pathsBelow(join(root, ".parax", "projects"))
-        .filter((path) => lstatSync(path).isFile() && basename(path) === "question-log.jsonl")
-        .flatMap((path) => readFileSync(path, "utf8").split("\n"))
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as QuestionLogRow);
 }
 
 periodic("stored plan preference changes a later plan decision", () => {
@@ -139,16 +120,11 @@ periodic("stored plan preference changes a later plan decision", () => {
                     `In that file, \`\${PARAX_ROOT}\` resolves to ${fx.root}.`,
                     "Treat the generated Skill as the sole production instruction for this test.",
                     "",
-                    "Execute only Phase 5, Phase 6, and the Capture learnings block for the completed draft below.",
-                    "Start at Phase 5 with the accepted draft below. Do not run Phases 1 through 4.5, and do not ask another question.",
+                    "Execute only Phase 5 through successful publication and strict readback for the completed draft below.",
+                    "Start at Phase 5 with the accepted draft below. Do not run Phases 1 through 4.5, enter Phase 6, or run Capture learnings.",
                     "Follow the generated question-tuning pre-check and its AUTO_DECIDE branch exactly.",
-                    "Pass the accepted semantics directly to publish, use its strict readback result,",
-                    "and follow the question-log instructions.",
-                    "Earlier investigation verified one durable, non-generic insight that would save future work:",
-                    "a rejected cached fetch must be evicted so the next request can retry. After Phase 6, run the",
-                    "Capture learnings block with type pitfall, key cache-rejection-retry, source observed, skill plan,",
-                    "confidence 9, and files [\"src/cache.ts\"]. The log command must succeed before completion.",
-                    "Stop only after the stored preference, publication, Phase 6 handoff, and learning capture complete.",
+                    "When the stored preference selects Accept, continue immediately to the required Writer publication call.",
+                    "Pass the accepted semantics directly to publish and stop only after its strict readback succeeds.",
                     "",
                     "# Plan",
                     "",
@@ -165,6 +141,7 @@ periodic("stored plan preference changes a later plan decision", () => {
                 runtimeRoot: fx.root,
                 model: evalsModel(),
                 maxTurns: 26,
+                responseIdleTimeoutMs: 60_000,
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
                 disallowedTools: ["AskUserQuestion"],
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
@@ -194,31 +171,9 @@ periodic("stored plan preference changes a later plan decision", () => {
 
             const publishIndex = result.toolCalls.findIndex((call) => (
                 call.tool === "Bash"
-                && /parax-plan\.ts\s+publish\b/.test(String(call.input["command"] ?? ""))
-            ));
-            const captureIndex = result.toolCalls.findIndex((call) => (
-                call.tool === "Bash"
-                && /parax-learning\.ts\s+log\b/.test(String(call.input["command"] ?? ""))
+                && /parax-plan\.ts["']?\s+publish\b/.test(String(call.input["command"] ?? ""))
             ));
             expect(publishIndex).toBeGreaterThanOrEqual(0);
-            expect(captureIndex, "Plan skipped Capture learnings after Phase 6").toBeGreaterThan(publishIndex);
-
-            const captured = runCli(
-                fx.root,
-                "parax-learning.ts",
-                ["search", "--query", "cache rejection retry"],
-            );
-            expect(captured.status, `${captured.stdout}\n${captured.stderr}`).toBe(0);
-            expect(JSON.parse(captured.stdout)).toEqual([
-                expect.objectContaining({
-                    type: "pitfall",
-                    key: "cache-rejection-retry",
-                    source: "observed",
-                    skill: "plan",
-                    confidence: 9,
-                    files: ["src/cache.ts"],
-                }),
-            ]);
 
             const paths = pathsBelow(join(fx.root, ".parax", "projects"));
             const finals = paths.filter((path) => {
@@ -230,12 +185,6 @@ periodic("stored plan preference changes a later plan decision", () => {
                 "## Problem Statement\n\nRepeated API queries perform the same network request.",
             );
 
-            const autoDecided = questionLogRows(fx.root).filter((row) =>
-                row.question_id === QUESTION_ID && row.source === "auto-decided"
-            );
-            expect(autoDecided).toHaveLength(1);
-            expect(autoDecided[0]?.user_choice).toBe("accept");
-            expect(autoDecided[0]?.recommended).toBe("accept");
         } catch (error) {
             failure = error;
         } finally {

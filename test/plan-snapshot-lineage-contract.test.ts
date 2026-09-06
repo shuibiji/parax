@@ -4,6 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -64,7 +65,7 @@ describe("Plan snapshot lineage", () => {
     });
 
     test("review report publication uses a fresh staged transaction", () => {
-        const resolver = text("scripts/resolvers/gen-plan-file-review-report.ts");
+        const resolver = genPlanFileReviewReport();
         expectOrder(
             resolver,
             'read-published "$PLAN_FILE"',

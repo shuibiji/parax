@@ -1,238 +1,383 @@
-## Step 2 — Seven-dimension Audit
+## Phase 2: Foundation Analysis
 
-**Copy this checklist into your response. Tick each box as you finish.**
-**You MUST NOT move to verdict with any box unticked.**
+Use the latest strict `PLAN_SNAPSHOT`, repository evidence, and relevant prior Plan Direction. The fixed
+Plan base fields are `problemStatement`, `motivation`, `constraints`, `narrowestWedge`, `nonGoals`,
+`premises`, `approachesConsidered`, `recommendedApproach`, `risksAndDrawbacks`, `dependencies`,
+`openQuestions`, `successCriteria`, `distributionPlan`, `nextSteps`, and
+`independentReviewEvidence`.
 
-### Dimension checklist
+For every finding, name the exact field and quote its current text when present. If content is absent,
+name the missing field. When code contradicts the Plan, cite both the field and `file:line` evidence.
 
-- [ ] **① Direction** — Is this a real problem or a guessed one? Does the plan
-  cite user evidence (bug reports, support tickets, user interviews, analytics)?
-  Is there a fundamentally simpler path to the same outcome — something the plan
-  didn't consider because it was too deep in its own framing?
-  MUST cite the specific sentence(s) from plan.md that establish the problem.
-  If the problem is inferred rather than observed, flag that explicitly.
+### Premise Challenge
 
-- [ ] **② Premises** — Cross-check Step 1's premise classification. Read the
-  Premise Gate output (confirmed/revised/rejected counts from Step 1); verify
-  every claim in Problem and Approach is accounted for. Catch any premise Step 1
-  missed (unstated assumptions, claims passed without evidence). Use Step 1's
-  classification rules. Unstated assumptions that
-  the plan takes for granted ("we already have a database," "the API is fast")
-  count too — name them.
+Confirm that the Plan addresses the real problem and user outcome, what happens if nothing changes,
+and which existing behaviors, interfaces, compatibility guarantees, and persisted data must remain
+unchanged. Classify every material premise as confirmed, revised, or rejected from evidence. Agreement
+alone does not confirm it and suspicion alone does not reject it.
 
-- [ ] **③ Scope** — What are we building AND what are we explicitly NOT building?
-  Read the exact `## Narrowest Wedge` and `## Non-goals` text when present. The boundaries must be
-  clear enough to separate this round from later work. If the current boundary is absent or ambiguous:
-  flag it as a finding. Track scope negotiation
-  explicitly:
-  - **proposed** — expansions surfaced during review (N items)
-  - **accepted** — added to plan (N items; each with one-line rationale)
-  - **deferred** — moved to TODOs or future work (N items; each with one-line
-    rationale)
-  - **held** — original scope unchanged (record as "held" when no changes
-    were accepted or deferred)
-  Scope creep detection: any file or work item described in the plan that is
-  unrelated to the stated problem → flag under this dimension.
+{{PLAN_REVIEW_REQUIREMENT_CLARIFICATION}}
 
-- [ ] **④ Alternatives** — judged by whether THIS work has genuine alternatives,
-  read from the plan body (the problem, `## Approaches Considered`, and `## Recommended Approach`), not
-  from a stored label.
+### Existing Code Leverage
 
-  **Work with real alternatives** (a new capability where the product or requirement direction is
-  open — several defensible outcomes exist) — require ≥2 genuine alternatives. Are they real, or is
-  one a strawman? Compare product-level choices: (a) doing nothing, (b) a narrower user outcome,
-  and (c) a fundamentally different user-facing workflow or requirement direction. MUST name each
-  alternative considered and why it was rejected or deferred. If every alternative looks like a
-  weaker version of the chosen direction, the plan has not done real tradeoff analysis — flag the
-  missing category. For each: record accepted / rejected (with reason) / deferred (with criteria for
-  revisiting). Two should anchor the outcome range — one minimal viable result and one more complete
-  product result — with equal evidentiary weight. Flag it if the plan defaulted to the smaller one
-  just because it is smaller, with no case made on the goal.
+Map every sub-problem to existing production code, types, scripts, configuration, documents, tests, and
+prior artifacts. State what can be reused, what would be duplicated, and why replacement is justified.
+Do not propose a parallel mechanism when the current production path can be extended safely.
 
-  Do not choose concrete libraries, helpers, platform primitives, or dependency mechanisms here;
-  those implementation choices belong to plan-eng-review after the product direction is settled.
+### Dream State Mapping
 
-  **Work with one sound path** (a bug has one root-cause fix; a refactor has one
-  target structure) — a single path is correct BY DESIGN. Do NOT flag the absence of a
-  second alternative, a missing "ideal architecture" pole, or a single-entry
-  `## Approaches Considered` — that is what /plan prescribes, not a defect. Judge
-  instead that the ONE path is the right one: the root-cause fix and not a symptom
-  patch, or a structure-only target with behaviour preserved. Flag ONLY if a
-  genuinely cheaper/safer alternative was overlooked, and then cite it concretely.
+Describe the technically ideal state twelve months from now and the exact delta delivered by this Plan:
 
-- [ ] **⑤ Consistency** — Do the plan's sections describe one coherent plan?
-  Cross-check ONLY sections that exist at this point in plan-review. Failure Modes are written later
-  by plan-eng-review; this review's Implementation Tasks are synthesized in Step 4.2 after the audit.
-  Neither is available here, so do not chase them. Quote both sides of any contradiction. Check: Problem says X is the root
-  cause, but Recommended Approach solves Y. Check: the goal in Problem Statement
-  describes behaviour the Approach does not produce. Check: Recommended Approach
-  reaches past `## Narrowest Wedge` or violates a stated `## Non-goals` boundary (silent scope broadening).
-  Check: a dependency the Approach relies on is missing from `## Dependencies`, or a
-  listed dependency no approach uses.
+```text
+CURRENT STATE -> THIS PLAN -> 12-MONTH IDEAL
+```
 
-- [ ] **⑥ Wording** — Can every promise be verified? "Make it faster" is not
-  verifiable. "From 2 hours to 5 minutes" is (IEEE 29148 standard).
-  Quote any unverifiable promise. Check every goal and premise in plan.md: does it
-  name a specific, measurable outcome? Check every "should" / "must" /
-  "will" statement in the Approach: can someone who didn't write the plan
-  determine whether it was achieved? Verifiability is binary — a statement
-  either names a measurable outcome or it doesn't.
+Keep the ideal tied to the requirement. It is evidence for the later scope decision, not permission to
+expand the Plan silently.
 
-- [ ] **⑦ Completeness** — Does the plan account for the user-visible requirement cases beyond
-  the happy path? This dimension owns missing product behavior; technical rescue and test mechanics
-  belong to plan-eng-review. A plan that handles only the success case is incomplete (IEEE 830: a
-  spec must respond to all realizable input classes, including invalid inputs). Walk the plan and
-  check whether it addresses:
-  - **invalid / malformed input** — empty, out-of-range, wrong-type, missing fields
-  - **failure paths** — the thing it depends on is down / errors / times out
-  - **boundary cases** — zero items, one item, the maximum, concurrent access
-  For each gap, quote the plan section that should have covered it and name what is missing.
-  **Boundary with ③ Scope:** this dimension flags only cases the plan never mentions (a real
-  omission). A case the plan *explicitly* declares out of scope ("this round does not handle X")
-  is a scope decision — that belongs to ③, do NOT double-report it here.
+### Implementation Alternatives
 
-### Evidence rule
+Compare at least two genuinely different, implementable approaches when two exist. Include the narrowest
+complete approach and the best long-term structure, with equal consideration. For each approach state the
+change boundary, existing code reused, overall effort as `S | M | L | XL`, benefits, drawbacks, main risk,
+dependency order, and verification. This effort describes the whole approach, not individual tasks.
 
-- Every finding MUST quote the specific sentence from plan.md that triggered it.
-- "Looks fine" / "Seems reasonable" is NOT a finding — it is a skipped
-  evaluation. If you cannot articulate what is wrong AND cite the plan text,
-  do not log a finding.
-- For Direction findings: the plan sentence PLUS the counter-evidence (code
-  path, doc URL, data point) that contradicts or strengthens it.
-- Confidence < 5 → suppress to appendix only. These are hunches, not findings.
-- Confidence ≥ 7 → gate on severity: HIGH severity + confidence ≥ 7 = FAIL.
-- If you find yourself wanting to write a finding without a plan quote, stop —
-  you are reviewing your own inference, not the plan.
+When only one approach survives, name the rejected alternatives and the concrete reason each is not
+viable; do not manufacture a fake option. Recommend the approach that best serves the requirement, not
+automatically the smallest. Any change to the accepted Plan direction is a substantive finding and needs
+its own AskUserQuestion.
 
-### Finding format
-
-`[SEVERITY] (confidence: N/10) <dimension> — <description>`
-Quote: "<exact plan.md sentence>"
-
-### Mandatory outputs (regardless of findings)
-
-- **Premise Gate**: confirmed N · revised N · rejected N (from Step 1)
-- **Scope negotiation**: proposed N / accepted N / deferred N (from ③ Scope)
-- **NOT in scope**: work considered and explicitly deferred, with one-line
-  rationale per item.
-- **What already exists**: existing work / documents / code that already
-  partially solve sub-problems. Cite file paths or artifact names.
-
----
-
-## Step 2.5 — Counter-evidence (falsification)
+### Counter-evidence and Confidence
 
 {{COUNTER_EVIDENCE}}
 
-Aim it at claims the plan presents as industry fact ("the standard approach is X,"
-"everyone uses Y," "Z is the best practice") — those are the ones a targeted search can test.
-Grading source strength (Layer 1/2/3, citation form) remains the preamble's Search Before Building;
-do not re-grade it here. For claims the Plan falsification gate already settled, reuse that result.
-For an uncovered, stale, or newly challenged claim, record the strongest support the search surfaces
-and the strongest counter-case before deciding whether the conclusion still follows.
-
-Fold what you find into the Direction, Premises, and Alternatives findings before writing
-the verdict:
-- **Contradicted** → "plan claims X is standard, but industry evidence shows Y is now
-  dominant" (cite the source URL).
-- **No precedent found in this search** → a signal, not a proof: the approach may be
-  novel, niche, differently named — or fabricated. Surface it for the user to confirm it
-  is intended; do not report it as "no precedent exists".
-
----
-
 {{CONFIDENCE_CALIBRATION}}
 
-{{OUTSIDE_VOICE}}
+Apply counter-evidence and confidence to the premise, reuse, ideal-state, and alternative conclusions.
+For every substantive foundation finding, show `CRITICAL GAP`, `WARNING`, or `OK`, call AskUserQuestion
+once, and wait. Accepted changes join the staged Plan update; deferred work joins the later TODO proposals;
+rejected findings do not change formal state. Finish every question before entering Phase 3.
 
 ---
 
-## Step 3 — Verdict Gate
+## Phase 3: Scope Review and Plan Direction
 
-**BLOCKING: You MUST pass this gate before writing the `## PARAX REVIEW REPORT`.**
+### Select one scope mode
 
-- [ ] ALL 7 dimension boxes ticked above → proceed
-- [ ] Any box unticked → go back, complete the missing dimension, re-check
-- [ ] Premise Gate counted (confirmed + revised + rejected) → proceed
-- [ ] Scope negotiation tracked (proposed / accepted / deferred) → proceed
-- [ ] Completeness walked (invalid input / failure paths / boundary cases) → proceed
-- [ ] 0 findings across all dimensions → verdict = **PASS**
-- [ ] Any finding with confidence ≥ 7 AND severity = HIGH → verdict = **FAIL** (check this BEFORE PASS_WITH_CONCERNS)
-- [ ] Findings exist, none meeting FAIL criteria, all with confidence ≥ 5 → verdict = **PASS_WITH_CONCERNS**
-- [ ] Confidence < 5 findings properly suppressed to appendix (not in main report)
+Use exactly one mode:
 
-If the gate fails: go back to the unchecked dimension, evaluate it, return here.
-Max 2 retries. After 2 retries with unresolved gaps → FAIL with note "dimension(s)
-unevaluated".
+- `SCOPE_EXPANSION`: propose a more valuable complete version and decide every addition separately
+- `SELECTIVE_EXPANSION`: keep the current Plan as the baseline and offer optional additions separately
+- `HOLD_SCOPE`: add no functionality and make the accepted scope technically complete
+- `SCOPE_REDUCTION`: find the smallest scope that still delivers the core user value
+
+Recommend `SCOPE_EXPANSION` for a new feature, `SELECTIVE_EXPANSION` for an iteration on an existing
+system, and `HOLD_SCOPE` for a bug fix or refactor. When the Plan touches more than 15 files, recommend
+`SCOPE_REDUCTION`. If the user already explicitly asked to expand, selectively expand, hold, or reduce
+scope, adopt that mode without asking again. Otherwise present the four modes through one
+AskUserQuestion. These choices differ in kind, not completeness; do not score them as shortcuts.
+
+Once selected, do not drift to another mode silently.
+
+### Run the selected scope review
+
+For `SCOPE_EXPANSION`, describe the 10x version, the Platonic Ideal, and at least five concrete value
+opportunities. For `SELECTIVE_EXPANSION`, first run the Hold Scope complexity check, then surface optional
+expansions; when more than eight exist, show the most important five or six first and state that the rest
+are available on request. For `HOLD_SCOPE`, test whether the same result needs fewer files or components;
+when it touches more than eight files or adds more than two classes or services, raise a complexity
+challenge. For `SCOPE_REDUCTION`, identify the minimum that ships user value and distinguish work that
+must land together from work that can follow.
+
+For each concrete addition or removal proposal, use one AskUserQuestion and record exactly one result:
+`ACCEPTED`, `DEFERRED`, or `SKIPPED`. Accepted proposals enter the current Plan. Deferred proposals enter
+the Phase 6 TODO write without being asked again. In expansion modes, skipped proposals remain only in
+Plan Direction. Hold and Reduction create no Plan Direction and do not persist skipped proposals
+elsewhere. A skipped Reduction removal stays in the original formal Plan scope.
+
+Track `scope_proposed`, `scope_accepted`, and `scope_deferred` from explicit expansion-mode decisions.
+All three values are zero for Hold and Reduction. Before proceeding, walk foundations, core logic,
+integration, and tests or rollout for Expansion, Selective Expansion, and Hold, then ask each unresolved
+implementation decision now. Reduction already defines its minimum boundary and skips this extra walk.
+
+{{PLAN_DIRECTION}}
+
+The exact Plan Direction from this run is input to every later Phase 4 scope check. If a Phase 4 or Phase 5
+user decision changes Vision, Proposal, Effort, Decision, Accepted, Deferred, Skipped, or Reviewer Concerns,
+rewrite the full semantic input through `parax-plan-direction.ts write` and strictly read the returned exact
+path before continuing.
+
+---
+
+## Phase 4: Review Sections
+
+Use the latest strict `PLAN_SNAPSHOT`, all accepted scope decisions, and the exact current Plan Direction
+when one exists. Sections 1-10 always run. Run Section 11 only when `UI_SCOPE=yes`; otherwise state
+`OK: skipped because the Plan has no UI scope`. Never combine sections or save all questions for the end.
+
+Use this finding shape:
+
+```text
+[CRITICAL GAP | WARNING | OK] (confidence: N/10) <section> — <problem and impact>
+Plan field: <field name>
+Plan evidence: "<exact text>" | MISSING
+Code evidence: <file:line> | N/A
+Recommendation: <specific correction and reason>
+```
+
+Every substantive finding receives its own AskUserQuestion. After each Section, finish all its questions,
+state the result, and pause before moving to the next Section. Count every substantive primary-review
+finding in `issues_found`, including findings fixed later. Outside Voice findings never enter this count.
+
+### 1. Architecture
+
+Evaluate and diagram component boundaries, dependencies, the happy, missing, empty, and upstream-error
+paths of each new flow, state transitions including invalid transitions, coupling, 10x and 100x pressure,
+single points of failure, security boundaries, integration failures, and rollback posture. Check every
+accepted scope change for architectural fit. Produce the full system architecture diagram. Resolve each
+finding, state the Section result, and pause.
+
+### 2. Error & Rescue
+
+Map every fallible method, service, command, and code path to the exact failure or error type, whether it
+is rescued, the rescue action, what the user sees, the proving test, and whether diagnostic evidence is
+logged. Flag catch-all handling, swallowed errors, unsafe retries, malformed or empty external responses,
+partial writes, and failure reported as success. For model calls, treat malformed output, empty output,
+invalid JSON, refusal, and timeout as distinct paths. Resolve each finding, state the Section result, and
+pause.
+
+### 3. Security
+
+Evaluate attack surfaces, input validation, authorization and object ownership, IDOR, secrets,
+dependencies, data classification, command, SQL, template and prompt injection, and audit logging. For each
+finding state threat, likelihood, impact, and mitigation status. Use concrete inputs and paths. Resolve each
+finding, state the Section result, and pause.
+
+### 4. Data Flow & Interaction
+
+Trace every flow as `input -> validate -> transform -> persist -> output`, including nil, empty, wrong type,
+oversized input, stale data, duplicate work, timeout, OOM, conflict, lock, encoding, and partial success.
+For visible interactions, check repeated actions, navigation during work, slow connections, retries while
+in flight, back navigation, zero or huge results, stale state, and partial background completion. Produce
+the Data Flow and applicable State Machine diagrams. Resolve each finding, state the Section result, and
+pause.
+
+### 5. Code Quality
+
+Check organization, current module conventions, reuse, duplication, naming, error placement, branch
+complexity, over-design, and under-design. Cite the current production pattern whenever the Plan conflicts
+with it. Resolve each finding, state the Section result, and pause.
+
+### 6. Tests
+
+Inventory every new UX flow, data flow, code branch, asynchronous operation, integration, recovery path,
+and failure mode. Map each to unit, integration, system, E2E, malicious-input, chaos, or load coverage as
+applicable. Require the happy path, specific failure, boundary values, and concurrency where the behavior
+allows it. Identify time, randomness, ordering, network, and external-service flakiness. For prompt or
+model work, name the repository's actual eval suite and baseline. Resolve each finding, state the Section
+result, and pause.
+
+### 7. Performance
+
+Check query multiplication, maximum memory, indexes, cache validity, expensive recomputation, background
+work size and retries, slow paths, p99 behavior, and connection-pool pressure. State what breaks first at
+10x and 100x. Do not invent numeric targets without evidence. Resolve each finding, state the Section
+result, and pause.
+
+### 8. Observability
+
+For every production path, identify structured logs, metrics, traces, alerts, Dashboard panels, debugging
+evidence, administrative tools, and Runbook response. Check that sensitive values are not logged and that
+partial success differs from full success. `logged:no` or `logged:partial` in a Failure Mode creates an
+Observability finding even when it does not independently create a Critical Gap. Resolve each finding,
+state the Section result, and pause.
+
+### 9. Deployment
+
+Check migration safety, compatibility, feature controls, rollout order, mixed-version behavior, rollback,
+environment parity, pre-release verification, smoke tests, and the first post-deploy checks. Map failed
+migration, partial rollout, and rollback data compatibility. Produce Deployment and Rollback diagrams.
+Resolve each finding, state the Section result, and pause.
+
+### 10. Long-Term Trajectory
+
+Identify technical, operational, test, and documentation debt, path dependence, knowledge concentration,
+ecosystem fit, and one-year readability. Rate reversibility from 1 to 5. For expansion modes, verify that
+accepted additions form one coherent direction and that the architecture supports likely follow-up work.
+Resolve each finding, state the Section result, and pause.
+
+### 11. Design & UX
+
+When `UI_SCOPE=yes`, check information order, loading, empty, error, success, and partial states; the user
+journey; design-system fit; responsive behavior; keyboard and screen-reader behavior; contrast; touch
+targets; and trust-sensitive actions. Produce the applicable user-flow or state-transition diagram. This
+is Plan-level intent, not a rendered-pixel audit. Resolve each finding, state the Section result, and pause.
 
 {{ANTI_SHORTCUT}}
 
-## Step 4 — Stage findings and publish the complete Plan revision
+### Stage every accepted primary change
 
-### 4.1 Stage accepted Plan body changes through the typed writer
+Before Outside Voice, apply all user-accepted Phase 2-4 changes to the same `PLAN_TEMP`.
 
-The plan-review's substance is direction, scope, and premises. First strictly read the current staged
-base nodes:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-```
-
-Retain the returned snapshot's `planBase` as `PLAN_BASE_STATE`. When accepted findings change a premise, constraint, wedge, or
-another base section, create `PLAN_BASE_INPUT` under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` and use
-the Write tool to write the same closed object shape with only those semantic values changed. Do not
-write, delete, rename, or reorder second-level headings with Edit. Then run:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-base \
-  "$PLAN_TEMP" "$PLAN_BASE_INPUT" || exit $?
-rm -f -- "$PLAN_BASE_INPUT"
-```
-
-The writer preserves every unrelated base value and the machine-owned Design, Failure Modes,
-Implementation Tasks, report, and CASE tail. Invalid semantic input or an
-invalid staged Plan stops publication and leaves diagnostic staging intact; never fall back to editing
-`PLAN_FILE` or fixed Markdown. When no accepted finding changes base content, skip the write command.
-
-The `## PARAX REVIEW REPORT` is written from the ledger after the complete staged Plan
-is published — do not hand-write it here. It is terminal when CASE is absent and immediately
-precedes the terminal `## PARAX CASE REPORT` when CASE is present.
-
-### 4.2 Stage `## Implementation Tasks`
-
-After every accepted body edit is complete, synthesize only the build-actionable work that this
-plan-review produced. Rejected and deferred findings do not become current implementation tasks.
-Prepare the typed semantic task input and run the staged Plan writer below. Determine and retain the
-exact task records, but do not publish `tasks-plan-review-*.jsonl` yet: the task artifact must not
-claim completion for a Plan revision that has not been published.
+1. Strictly read the latest complete revision. Build one flat `PlanBaseUpdate` containing only changed,
+   non-empty base-field strings. Each value is the complete new field body. Omit unchanged fields; never
+   provide `null`, an empty object, headings, unknown fields, or tail-node content. Stage the JSON with the
+   Write tool, then pass it to `parax-plan.ts update-base "$PLAN_TEMP"` through stdin. Skip only this command
+   when no base field changed. Strictly read `PLAN_TEMP` immediately after a successful update.
+2. Stage the complete accepted Failure Modes array with objects containing exactly `codePath`, `failure`,
+   `rescued`, `rescueAction`, `userSees`, `test`, and `logged`. Both `rescued` and `logged` allow only
+   `yes | no | partial`. Use `parax-plan.ts replace-failure-modes "$PLAN_TEMP" "$FAILURE_MODES_INPUT"`,
+   then strictly read `PLAN_TEMP`. A row with `rescued:no`, no test, and a silent user result is a
+   `CRITICAL GAP`; logging status contributes to Observability rather than deciding that gap alone.
+3. Create the complete accepted Implementation Tasks through the typed rule below. Task-level human and
+   Claude Code effort use only `~<positive integer><min|h|d|w>` such as `~15min`, `~2h`, `~3d`, or `~1w`.
+   Scheme-level `S/M/L/XL` and proposal-level `S/M/L` never enter a task.
 
 {{TASKS_SECTION_EMIT:plan-review}}
 
-### 4.3 Validate and atomically publish the complete revision
-
-Run both commands in order:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-```
-
-`publish-revision` validates the complete revision and atomically replaces `PLAN_FILE`. A malformed
-revision or interrupted command leaves the published Plan unchanged when publication has not begun and
-preserves `PLAN_TEMP` for diagnosis. STOP on failure. Do not emit task JSONL, ledger rows, dashboard
-state, or a review report after a failed publication.
-
-### 4.4 Publish the deferred phase task artifact
-
-Only after Step 4.3 prints `PLAN_REVISION_PUBLISHED`, run the phase publisher below. A publication failure
-STOPS completion; never report the phase artifact as written when the command failed.
-
-{{PHASE_TASKS_PUBLISH:plan-review}}
+After the task writer succeeds, run `parax-plan.ts read-revision "$PLAN_TEMP"` and retain the result as the
+latest `PLAN_SNAPSHOT`. Preserve all semantic input files until the durable Plan publishes. Any writer or
+strict-read failure stops here, leaves `PLAN_FILE` unchanged, and preserves the staged inputs for diagnosis.
 
 ---
 
+{{OUTSIDE_VOICE}}
+
+## Phase 6: Finalize and Publish
+
+### Required Outputs
+
+Before formal publication, display all of the following in the session using the user's language for
+semantic content and the fixed English labels shown here:
+
+- `NOT in scope`
+- `What already exists`
+- `Dream state delta`
+- `Error & Rescue Registry`
+- `Failure Modes Registry`
+- `TODO proposals`
+- `Scope Expansion Decisions`
+- `Architecture`, `Data Flow`, `State Machine`, `Error Flow`, `Deployment`, and `Rollback` diagrams
+- `Stale Diagram Audit`
+- `Implementation Tasks`
+- `Completion Summary`
+- `Unresolved Decisions`
+
+Audit every existing diagram in files the Plan touches and state whether it remains accurate. Mark a
+required diagram `N/A` only when that flow truly does not exist and give the reason.
+
+Persist accepted semantic content only in existing owned locations. `NOT in scope` goes to `nonGoals`.
+Existing code that changed the choice goes to `approachesConsidered`; implementation that must be reused
+goes to `recommendedApproach`. Dream-state delta goes to `recommendedApproach`, `successCriteria`, or
+`nextSteps`. Architecture, Data Flow, and State Machine go to `recommendedApproach`. Error Flow and Error
+& Rescue go to typed Failure Modes and `risksAndDrawbacks`. Deployment and Rollback go to
+`distributionPlan`. Unresolved decisions go to `openQuestions` and the Ledger count. Scope proposals and
+their reasons stay in Plan Direction. Accepted scope enters the relevant base fields and Implementation
+Tasks. Deferred work goes to `TODOS.md`. Do not add a new second-level Plan heading.
+
+### TODO proposals
+
+Do not ask again about an item already marked `DEFERRED` in Phase 3; it is already approved for the TODO
+write. For every other candidate, show What, Why, Pros, Cons, Context, `S | M | L | XL` effort, priority,
+and dependencies, then ask separately:
+
+- A. Add to TODOS.md
+- B. Skip
+- C. Build it in the current Plan
+
+Choice C adds the work to the current Plan and Implementation Tasks; it never writes implementation code
+inside this review. If any choice changes a completed Section, re-run that Section. Update the Plan
+Direction through its TypeScript writer when Vision or scope changed. Then rebuild the affected base field,
+Failure Modes, or complete task input through the same TypeScript writers and strictly read `PLAN_TEMP`
+after every write.
+
+### Lake Score
+
+Display exactly `Lake Score: X/Y recommendations chose complete option`. Count only recommendations in
+this run that explicitly offered a complete solution and a shortcut. Do not count the scope mode or normal
+TODO choices. This score is session-only, is not a gate, and is not written to the Plan, Plan Direction,
+Ledger, Dashboard, or Review Report.
+
+### Final staging check and durable publication
+
+1. Strictly read the complete latest revision:
+
+   ```bash
+   bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+   ```
+
+2. Confirm accepted base changes, the complete seven-field Failure Modes Registry, and complete
+   Implementation Tasks are present, with no new second-level heading and no change to Plan identity.
+3. Atomically publish the same Plan:
+
+   ```bash
+   bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+   bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+   ```
+
+Retain the successful strict published object as `PLAN_SNAPSHOT`. A failure stops before every later
+business record. Never repair the durable Plan with a direct edit, shell redirection, copy, or rename.
+
+### Publish phase tasks
+
+{{PHASE_TASKS_PUBLISH:plan-review}}
+
+A failure preserves the published Plan and retained task input so an exact rerun can finish this boundary.
+
+### Persist approved TODOs
+
+{{TODOS_POLICY:add}}
+
+Write only the Phase 3 deferrals and later additions the user approved. A failed TODO write stops, reports
+the actual error, and does not claim later outputs succeeded.
+
+### Persist the strict Review Ledger transaction
+
 {{PARAX_REVIEW_LOG}}
+
+Supply `outsideVoice:null` only when neither Outside Voice produced usable evidence. Otherwise supply
+exactly `source`, `findings`, `consensus_confirmed`, and `consensus_disagree`. Persisted `source` allows
+only `codex+subagent`, `subagent-only`, or `codex-only`; a single usable output requires both consensus
+counts to be zero. The one transaction writes the optional Outside Voice record and main Plan Review
+record together; an invalid member writes neither.
+
+{{CAPTURE_DECISIONS}}
+
+### Display the Dashboard
 
 {{REVIEW_DASHBOARD}}
 
+### Publish the Review Report
+
 {{PLAN_FILE_REVIEW_REPORT}}
+
+The Report writer creates the only `## PARAX REVIEW REPORT`. It is terminal in a normal run and remains
+immediately before an existing `## PARAX CASE REPORT` on a manual rerun. It does not move or delete CASE.
+A Report failure preserves its temporary input and the already published earlier results.
+
+### Capture reusable Learning
+
+{{CAPTURE_LEARNINGS}}
+
+Write a Learning only for a durable, non-generic insight that will help a later session. Ordinary findings,
+scope choices, tasks, risks, and Review Ledger values are not Learning records.
+
+### Completion Summary and next review choice
+
+Display the current mode and System Audit summary; every Section's finding or gap count; counts for NOT in
+scope, existing implementation, Dream state delta, Error & Rescue, Failure Modes, TODOs, diagrams, stale
+diagrams, and unresolved decisions; expansion proposal, accepted, and deferred counts when applicable;
+Plan Direction status; Outside Voice as `codex+subagent`, `subagent-only`, `codex-only`, or
+`unavailable`; whether Claude and Codex were each usable; consensus counts when both were usable;
+Implementation Task count; and the Lake Score.
+
+Use the strict Dashboard to decide which optional next review to show. If the current Plan already has a
+fresh engineering review, do not ask for it again. If it does not and `skip_eng_review=false`, strongly
+recommend `/parax:plan-eng-review` but do not block or alter this Plan Review's `clean | issues_open`
+status. When `skip_eng_review=true`, do not ask about engineering review. Recommend
+`/parax:plan-design-review` when `UI_SCOPE=yes`, except in `SCOPE_REDUCTION`. If both apply, present
+engineering review first. Always include an option to finish here.
+
+Show options only and do not start another Skill. Finish with `DONE` only after every required boundary
+above succeeded; otherwise report the exact completed boundary and actual failure without inventing later
+success.

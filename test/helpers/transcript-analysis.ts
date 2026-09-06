@@ -19,7 +19,7 @@ export interface ToolCallLike {
     subagentOf?: string;
 }
 export interface TranscriptLike {
-    toolCalls: ToolCallLike[];
+    toolCalls: readonly ToolCallLike[];
     output?: string;
     transcript?: Record<string, unknown>[];
 }
@@ -163,6 +163,51 @@ function filePath(input: Record<string, unknown>): string | null {
 function bashCommand(input: Record<string, unknown>): string | null {
     const cmd = input["command"];
     return typeof cmd === "string" ? cmd : null;
+}
+
+// standalone Plan Review 双声 runner 的后台启动标记
+const PLAN_REVIEW_VOICE_RUNNER = "parax-plan-review-voices.ts high";
+
+/**
+ * 提取双声 runner 派发后用于等待进程的 Shell 轮询命令
+ * @param result 代理转录
+ * @returns 违规轮询命令
+ */
+export function planReviewRunnerPollingCommands(result: TranscriptLike): string[] {
+    const polling: string[] = [];
+    let dispatched = false;
+    for (const call of mainSessionCalls(result)) {
+        if (call.tool !== "Bash") {
+            continue;
+        }
+        const command = bashCommand(call.input);
+        if (command === null) {
+            continue;
+        }
+        const startsRunner = command.includes(PLAN_REVIEW_VOICE_RUNNER)
+            && call.input["run_in_background"] === true;
+        const pollsProcess = shellSegments(command).some((words) => {
+            const shellCall = invocation(words);
+            if (shellCall === null) {
+                return false;
+            }
+            const executable = basename(shellCall.executable);
+            return executable === "pgrep"
+                || executable === "ps"
+                || (executable === "kill" && shellCall.args[0] === "-0");
+        });
+        if (startsRunner) {
+            dispatched = true;
+            if (pollsProcess) {
+                polling.push(command);
+            }
+            continue;
+        }
+        if (dispatched && pollsProcess) {
+            polling.push(command);
+        }
+    }
+    return polling;
 }
 
 /**

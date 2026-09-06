@@ -10,6 +10,29 @@
  * @returns 决定筛选、写入和失败报告规则
  */
 export function genCaptureDecisions(skillName: string): string {
+    if (skillName === "plan-review") {
+        return `### Decision Log
+
+After the accepted Plan and strict Plan Review Ledger transaction are published, prepare one branch-scoped
+summary of the settled review direction:
+
+\`\`\`json
+{"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","alternatives_considered":"<APPROACH_SUMMARY>","scope":"branch","source":"skill","confidence":8}
+\`\`\`
+
+Use the actual mode, accepted scope count or held/reduced scope result, final verdict, and compared
+approaches. Then write it best-effort:
+
+\`\`\`bash
+if ! printf '%s' "$DECISION_JSON" | bun \${PARAX_ROOT}/bin/parax-decision.ts write; then
+  printf '%s\n' 'Decision Log write failed; the published Plan remains valid.' >&2
+fi
+\`\`\`
+
+Show the command's actual error when it fails. Do not claim the decision was saved and do not roll back,
+block, or invalidate the already published Plan. This summary is the only routine Decision Log entry for
+the completed Plan Review; ordinary findings, risks, and tasks stay in their owned outputs.`;
+    }
     return `## Capture Decisions
 
 After ${skillName} has published the accepted Plan and received its strict \`PLAN_SNAPSHOT\`, select only user-confirmed decisions that should constrain future Plans or sessions. Do not copy every Plan section, alternative, task, risk, draft choice, or review finding into the Decision Log. If nothing crosses that durability boundary, write nothing.

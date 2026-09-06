@@ -41,25 +41,54 @@ function occurrences(source: string, value: string): number {
 }
 
 describe("standalone Plan review staging", () => {
-    test("plan-review stages all body edits before business records", () => {
+    test("plan-review stages the complete revision before ordered business records", () => {
         const skill = text("skills/plan-review/SKILL.md.tmpl");
         const section = text("skills/plan-review/sections/review-sections.md.tmpl");
 
         expect(skill).toContain('prepare-revision "$PLAN_FILE"');
-        expect(skill).toContain("every Plan Read and Edit MUST target `PLAN_TEMP`");
-        expect(section).toContain('read-revision "$PLAN_TEMP"');
-        expect(section).toContain('replace-base \\\n  "$PLAN_TEMP" "$PLAN_BASE_INPUT"');
-        expect(section).toContain("Do not\nwrite, delete, rename, or reorder second-level headings with Edit");
-        expect(section).not.toContain("Edit only `PLAN_TEMP`");
-        expect(section).not.toContain("reviews edit it in place");
+        expect(occurrences(skill, "{{EXIT_PLAN_MODE_GATE}}"))
+            .toBe(1);
+        expect(skill).toContain("The model never edits the durable Plan");
+        expect(section).toContain('parax-plan.ts update-base "$PLAN_TEMP"');
+        expect(section).toContain(
+            'parax-plan.ts replace-failure-modes "$PLAN_TEMP" "$FAILURE_MODES_INPUT"',
+        );
+        expect(section).toContain("{{TASKS_SECTION_EMIT:plan-review}}");
+        expect(section).not.toContain("PLAN_BASE_INPUT");
+        expect(section).not.toContain("replace-base");
         expectOrder(
             section,
-            "### 4.1 Stage accepted Plan body changes through the typed writer",
-            "### 4.2 Stage `## Implementation Tasks`",
-            'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
-            "### 4.4 Publish the deferred phase task artifact",
+            "### Stage every accepted primary change",
+            "{{TASKS_SECTION_EMIT:plan-review}}",
+            "{{OUTSIDE_VOICE}}",
+            "## Phase 6: Finalize and Publish",
+            "### Final staging check and durable publication",
+            'publish-revision \"$PLAN_FILE\" \"$PLAN_TEMP\"',
+            "{{PHASE_TASKS_PUBLISH:plan-review}}",
+            "{{TODOS_POLICY:add}}",
             "{{PARAX_REVIEW_LOG}}",
+            "{{CAPTURE_DECISIONS}}",
+            "{{REVIEW_DASHBOARD}}",
             "{{PLAN_FILE_REVIEW_REPORT}}",
+            "{{CAPTURE_LEARNINGS}}",
+            "### Completion Summary and next review choice",
+        );
+        const publication = section.slice(
+            section.indexOf("### Final staging check and durable publication"),
+            section.indexOf("### Publish phase tasks"),
+        );
+        expectOrder(
+            publication,
+            'read-revision \"$PLAN_TEMP\"',
+            'publish-revision \"$PLAN_FILE\" \"$PLAN_TEMP\"',
+            'read-published \"$PLAN_FILE\"',
+        );
+        expectOrder(
+            skill,
+            "## Phase 1: Context Gathering",
+            "{{SECTION:review-sections}}",
+            "## Section self-check",
+            "{{EXIT_PLAN_MODE_GATE}}",
         );
     });
 

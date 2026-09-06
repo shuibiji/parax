@@ -2,13 +2,23 @@
  * @fileoverview 验证评审台账命令的写读往返和发现字段校验
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 // 仓库根目录与隔离主目录
 const ROOT = join(import.meta.dir, "..");
 let HOME = "";
+let PARAX_STATE_ROOT = "";
+let TMPDIR = "";
+
+/**
+ * 构建台账命令的隔离环境
+ * @returns 隔离后的进程环境
+ */
+function testEnv(): Record<string, string | undefined> {
+    return {...globalThis.process.env, HOME, PARAX_STATE_ROOT, TMPDIR};
+}
 
 /**
  * 调用评审台账写入命令
@@ -18,7 +28,7 @@ let HOME = "";
 function write(json: string): {exitCode: number; stderr: string} {
     const process = Bun.spawnSync(["bun", "bin/parax-review-log.ts", "write"], {
         cwd: ROOT,
-        env: {...globalThis.process.env, HOME},
+        env: testEnv(),
         stdin: Buffer.from(json),
         stdout: "ignore",
         stderr: "pipe",
@@ -33,7 +43,7 @@ function write(json: string): {exitCode: number; stderr: string} {
 function read(): {exitCode: number; records: Array<Record<string, unknown>>} {
     const process = Bun.spawnSync(["bun", "bin/parax-review-log.ts", "read"], {
         cwd: ROOT,
-        env: {...globalThis.process.env, HOME},
+        env: testEnv(),
         stdout: "pipe",
         stderr: "ignore",
     });
@@ -85,8 +95,51 @@ function ledgerBase(type: string, status = "clean"): Record<string, unknown> {
     };
 }
 
+/**
+ * 构造完整规划评审记录
+ * @param overrides 字段覆盖值
+ * @returns 规划评审记录
+ */
+function planReviewRecord(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        ...ledgerBase("plan-review"),
+        plan: "tester-main-plan-20260829-010203.md",
+        unresolved: 0,
+        critical_gaps: 0,
+        issues_found: 0,
+        mode: "HOLD_SCOPE",
+        scope_proposed: 0,
+        scope_accepted: 0,
+        scope_deferred: 0,
+        ...overrides,
+    };
+}
+
+/**
+ * 构造 Plan Review 绑定的 Outside Voice 记录
+ * @param overrides 字段覆盖值
+ * @returns Outside Voice 记录
+ */
+function planReviewOutsideVoiceRecord(
+    overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+    return {
+        ...ledgerBase("outside-voice", "issues_found"),
+        plan: "tester-main-plan-20260829-010203.md",
+        phase: "plan-review",
+        source: "codex+subagent",
+        findings: 1,
+        consensus_confirmed: 0,
+        consensus_disagree: 0,
+        ...overrides,
+    };
+}
+
 beforeAll(() => {
     HOME = mkdtempSync(join(tmpdir(), "parax-revlog-test-"));
+    PARAX_STATE_ROOT = join(HOME, ".parax");
+    TMPDIR = join(HOME, "tmp");
+    mkdirSync(TMPDIR);
 });
 
 afterAll(() => {
@@ -166,20 +219,16 @@ describe("review-log write and read round trip", () => {
     test("rejects contradictory planning and branch-review status fields", () => {
         const plan = "tester-main-plan-20260829-010203.md";
         const invalid = [
-            {
-                type: "plan-review",
-                plan,
+            planReviewRecord({
                 status: "clean",
                 unresolved: 1,
                 issues_found: 1,
-            },
-            {
-                type: "plan-review",
-                plan,
+            }),
+            planReviewRecord({
                 status: "issues_found",
                 unresolved: 2,
                 issues_found: 1,
-            },
+            }),
             {
                 type: "plan-design-review",
                 plan,
@@ -192,9 +241,11 @@ describe("review-log write and read round trip", () => {
             },
             {
                 type: "outside-voice",
-                status: "clean",
+                status: "issues_found",
+                plan,
                 source: "subagent-only",
                 phase: "plan-review",
+                findings: 1,
                 consensus_confirmed: 1,
                 consensus_disagree: 0,
             },
@@ -205,6 +256,39 @@ describe("review-log write and read round trip", () => {
                 consensus_confirmed: 0,
                 consensus_disagree: 0,
                 gate: "fail",
+            },
+        ];
+        for (const record of invalid) {
+            const result = write(JSON.stringify(record));
+            expect(result.exitCode, JSON.stringify(record)).toBe(1);
+        }
+    });
+
+    test("rejects invalid Plan Review Outside Voice bindings", () => {
+        const missingPlan = planReviewOutsideVoiceRecord();
+        delete missingPlan.plan;
+        const missingFindings = planReviewOutsideVoiceRecord();
+        delete missingFindings.findings;
+        const invalid = [
+            missingPlan,
+            missingFindings,
+            planReviewOutsideVoiceRecord({source: "unavailable"}),
+            planReviewOutsideVoiceRecord({status: "clean"}),
+            {
+                ...ledgerBase("outside-voice"),
+                plan: "tester-main-plan-20260829-010203.md",
+                source: "subagent-only",
+                phase: "plan-eng-review",
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
+            },
+            {
+                ...ledgerBase("outside-voice"),
+                source: "subagent-only",
+                phase: "plan-case",
+                findings: 1,
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
             },
         ];
         for (const record of invalid) {
@@ -259,7 +343,7 @@ describe("review-log write and read round trip", () => {
             ["bun", "bin/parax-review-log.ts", "write", "some-slug"],
             {
                 cwd: ROOT,
-                env: {...globalThis.process.env, HOME},
+                env: testEnv(),
                 stdin: Buffer.from('{"type":"review"}'),
                 stdout: "ignore",
                 stderr: "ignore",
@@ -273,7 +357,7 @@ describe("review-log write and read round trip", () => {
             ["bun", "bin/parax-review-log.ts", "read", "some-slug"],
             {
                 cwd: ROOT,
-                env: {...globalThis.process.env, HOME},
+                env: testEnv(),
                 stdout: "ignore",
                 stderr: "ignore",
             },
@@ -469,7 +553,7 @@ describe("review-log write and read round trip", () => {
     test("accepts one complete record for every fixed review type", () => {
         const plan = "tester-main-plan-20260829-010203.md";
         const records = [
-            {...ledgerBase("plan-review"), plan, unresolved: 0, issues_found: 0},
+            planReviewRecord(),
             {
                 ...ledgerBase("plan-design-review"),
                 plan,
@@ -501,6 +585,15 @@ describe("review-log write and read round trip", () => {
                 via: "autoplan",
                 consensus_confirmed: 0,
                 consensus_disagree: 0,
+            },
+            {
+                ...ledgerBase("outside-voice", "issues_found"),
+                plan,
+                source: "codex+subagent",
+                phase: "plan-review",
+                findings: 2,
+                consensus_confirmed: 1,
+                consensus_disagree: 1,
             },
             {
                 ...ledgerBase("outside-voice"),
@@ -569,7 +662,11 @@ describe("review-log write and read round trip", () => {
         }
 
         const expectedFields = [
-            ["type", "ts", "status", "commit", "plan", "unresolved", "issues_found"],
+            [
+                "type", "ts", "status", "commit", "plan", "unresolved",
+                "critical_gaps", "issues_found", "mode", "scope_proposed",
+                "scope_accepted", "scope_deferred",
+            ],
             [
                 "type", "ts", "status", "commit", "plan", "unresolved", "issues_found",
                 "visual_status", "design_review_run_id", "approved_mockup_run_ids",
@@ -584,6 +681,10 @@ describe("review-log write and read round trip", () => {
             ],
             [
                 "type", "ts", "status", "commit", "source", "phase", "via",
+                "consensus_confirmed", "consensus_disagree",
+            ],
+            [
+                "type", "ts", "status", "commit", "plan", "phase", "source", "findings",
                 "consensus_confirmed", "consensus_disagree",
             ],
             [

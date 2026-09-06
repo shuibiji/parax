@@ -161,18 +161,20 @@ describe("embedded plan CASE sections", () => {
             "## Implementation Tasks",
             "- [ ] **T1 (P1)** — storage — Handle failures",
             "  - Surfaced by: plan-review — Failure found",
+            "  - Human effort: ~2h",
+            "  - Claude Code effort: ~45min",
             "  - Files: src/storage.ts",
             "  - Verify: bun test test/storage.test.ts",
             "",
             "## Failure Modes",
-            "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |",
-            "|-----------|-------------------|----------|---------------|-----------|-------|",
-            "| create | Storage fails | yes | Show error | Clear error | failure test |",
+            "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |",
+            "|-----------|-------------------|----------|---------------|-----------|-------|---------|",
+            "| create | Storage fails | yes | Show error | Clear error | failure test | yes |",
             "",
             "## Failure Modes",
-            "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |",
-            "|-----------|-------------------|----------|---------------|-----------|-------|",
-            "| update | Storage fails | yes | Show error | Clear error | failure test |",
+            "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |",
+            "|-----------|-------------------|----------|---------------|-----------|-------|---------|",
+            "| update | Storage fails | yes | Show error | Clear error | failure test | partial |",
             "",
         ].join("\n");
 
@@ -235,15 +237,17 @@ describe("review-owned Plan node bodies", () => {
         "Build the requirement.",
         "",
         FAILURE_MODES_HEADING,
-        "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |",
-        "|-----------|-------------------|----------|---------------|-----------|-------|",
-        "| create | Storage fails | yes | Show an error | Clear error | failure test |",
+        "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |",
+        "|-----------|-------------------|----------|---------------|-----------|-------|---------|",
+        "| create | Storage fails | yes | Show an error | Clear error | failure test | partial |",
         "",
         IMPLEMENTATION_TASKS_HEADING,
         "**Scope:** 1 task · 1 P1 / 0 P2 / 0 P3 · 1 file touched",
         "",
         "- [ ] **T1 (P1)** — storage — Handle failed writes",
         "  - Surfaced by: plan-eng-review — Storage can fail",
+        "  - Human effort: ~2h",
+        "  - Claude Code effort: ~45min",
         "  - Files: src/storage.ts",
         "  - Verify: bun test test/storage.test.ts",
         "",
@@ -258,6 +262,7 @@ describe("review-owned Plan node bodies", () => {
             rescueAction: "Show an error",
             userSees: "Clear error",
             test: "failure test",
+            logged: "partial",
         }]);
         expect(extractImplementationTasks(body)?.tasks).toEqual([{
             id: "T1",
@@ -266,6 +271,8 @@ describe("review-owned Plan node bodies", () => {
             component: "storage",
             title: "Handle failed writes",
             surfacedBy: "plan-eng-review — Storage can fail",
+            effortHuman: "~2h",
+            effortCc: "~45min",
             files: ["src/storage.ts"],
             verify: "bun test test/storage.test.ts",
         }]);
@@ -279,14 +286,29 @@ describe("review-owned Plan node bodies", () => {
     });
 
     test("rejects malformed table headers and task records", () => {
+        const currentFailureModesTable = [
+            "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |",
+            "|-----------|-------------------|----------|---------------|-----------|-------|---------|",
+            "| create | Storage fails | yes | Show an error | Clear error | failure test | partial |",
+        ].join("\n");
+        const oldFailureModesTable = [
+            "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |",
+            "|-----------|-------------------|----------|---------------|-----------|-------|",
+            "| create | Storage fails | yes | Show an error | Clear error | failure test |",
+        ].join("\n");
         const mutations = [
             body.replace("| CODE PATH | WHAT CAN GO WRONG |", "| PATH | FAILURE |"),
             body.replace("| create | Storage fails | yes |", "| create | Storage fails | maybe |"),
-            body.replace(
-                "| create | Storage fails | yes | Show an error | Clear error | failure test |",
-                "|create|Storage fails|yes|Show an error|Clear error|failure test|",
-            ),
+            body.replace("failure test | partial |", "failure test | maybe |"),
+            body.replace(currentFailureModesTable, oldFailureModesTable),
             body.replace("- [ ] **T1 (P1)**", "- [X] **T1 (P1)**"),
+            body.replace("  - Human effort: ~2h", "  - Human effort: S"),
+            body.replace("  - Human effort: ~2h", "  - Human effort: ~0h"),
+            body.replace("  - Human effort: ~2h", "  - Human effort: ~01h"),
+            body.replace("  - Human effort: ~2h", "  - Human effort: ~1.5h"),
+            body.replace("  - Human effort: ~2h", "  - Human effort: 2h"),
+            body.replace("  - Human effort: ~2h", "  - Human effort: ~2mo"),
+            body.replace("  - Claude Code effort: ~45min\n", ""),
             body.replace("  - Files: src/storage.ts", "  - Files: src/storage.ts,test/storage.test.ts"),
             body.replace("  - Verify: bun test test/storage.test.ts", "  - Check: bun test test/storage.test.ts"),
         ];
@@ -530,6 +552,8 @@ describe("TypeScript-owned Plan node rendering", () => {
             component: "storage",
             title: "Handle failed writes",
             surfacedBy: "plan-eng-review",
+            effortHuman: "~2h",
+            effortCc: "~45min",
             files: ["src/storage.ts", "test/storage.test.ts"],
             verify: "bun test test/storage.test.ts",
         }], null);
@@ -540,14 +564,17 @@ describe("TypeScript-owned Plan node rendering", () => {
             rescueAction: "Show error",
             userSees: "Clear error",
             test: "failure test",
+            logged: "partial",
         }]);
 
         expect(rendered).toContain(
-            "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |",
+            "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |",
         );
         expect(rendered).toContain(
             "- [ ] **T1 (P1)** — storage — Handle failed writes\n" +
             "  - Surfaced by: plan-eng-review\n" +
+            "  - Human effort: ~2h\n" +
+            "  - Claude Code effort: ~45min\n" +
             "  - Files: src/storage.ts, test/storage.test.ts\n" +
             "  - Verify: bun test test/storage.test.ts",
         );
@@ -563,6 +590,8 @@ describe("TypeScript-owned Plan node rendering", () => {
             component: "old",
             title: "Old task",
             surfacedBy: "plan-review",
+            effortHuman: "~15min",
+            effortCc: "~10min",
             files: ["old.ts"],
             verify: "bun test old.test.ts",
         }], null);
@@ -573,6 +602,8 @@ describe("TypeScript-owned Plan node rendering", () => {
                 component: "api",
                 title: "First task",
                 surfacedBy: "plan-eng-review",
+                effortHuman: "~1h",
+                effortCc: "~10min",
                 files: ["src/api.ts"],
                 verify: "bun test test/api.test.ts",
             },
@@ -582,6 +613,8 @@ describe("TypeScript-owned Plan node rendering", () => {
                 component: "ui",
                 title: "Second task",
                 surfacedBy: "plan-design-review",
+                effortHuman: "~1h",
+                effortCc: "~10min",
                 files: ["src/ui.ts"],
                 verify: "bun test test/ui.test.ts",
             },
@@ -620,7 +653,17 @@ describe("TypeScript-owned Plan node rendering", () => {
             rescueAction: "Show error",
             userSees: "Clear error",
             test: "failure test",
+            logged: "partial",
         }])).toThrow("must be one non-empty Markdown table cell");
+        expect(() => replaceFailureModes(base, [{
+            codePath: "create",
+            failure: "Storage fails",
+            rescued: "yes",
+            rescueAction: "Show error",
+            userSees: "Clear error",
+            test: "failure test",
+            logged: "maybe" as never,
+        }])).toThrow("invalid logged value");
         expect(() => replaceImplementationTasks(base, [], null)).toThrow(
             "Implementation Tasks requires tasks or one placeholder",
         );
@@ -633,9 +676,18 @@ describe("TypeScript-owned Plan node rendering", () => {
             component: "storage",
             title: "Handle writes",
             surfacedBy: "plan-eng-review",
+            effortHuman: "~2h" as const,
+            effortCc: "~45min" as const,
             files: ["src/storage.ts"],
             verify: "bun test",
         };
+        for (const effort of ["S", "~0h", "~01h", "~1.5h", "2h", "~2mo"]) {
+            expect(() => replaceImplementationTasks(
+                base,
+                [{...task, effortHuman: effort as never}],
+                null,
+            )).toThrow("invalid human effort");
+        }
         expect(() => replaceImplementationTasks(
             base,
             [{...task, component: "storage — cache"}],

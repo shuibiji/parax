@@ -17,6 +17,8 @@ const EXISTING = replaceImplementationTasks(BASE, [{
     component: "existing",
     title: "Keep existing task",
     surfacedBy: "plan-review — Existing finding",
+    effortHuman: "~1h",
+    effortCc: "~15min",
     files: ["src/existing.ts"],
     verify: "bun test test/existing.test.ts",
 }], null);
@@ -29,6 +31,8 @@ describe("phase task aggregate merge", () => {
             component: "storage",
             title: "Handle failed writes",
             surfacedBy: "plan-eng-review — Storage can fail",
+            effortHuman: "~2h",
+            effortCc: "~45min",
             files: ["src/storage.ts"],
             verify: "bun test test/storage.test.ts",
         }], null);
@@ -41,6 +45,8 @@ describe("phase task aggregate merge", () => {
                 component: "storage",
                 title: "Handle failed writes",
                 surfacedBy: "plan-eng-review — Storage can fail",
+                effortHuman: "~2h",
+                effortCc: "~45min",
                 files: ["src/storage.ts"],
                 verify: "bun test test/storage.test.ts",
             }],

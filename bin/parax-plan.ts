@@ -48,6 +48,7 @@ import {
     extractImplementationTasks,
     extractPlanBase,
     extractProposedDesign,
+    isImplementationEffort,
     mergeImplementationTasks,
     replaceApprovedDesignDirection,
     replaceApprovedMockups,
@@ -579,14 +580,20 @@ function readFailureModeDrafts(path: string): FailureMode[] {
     if (!Array.isArray(value) || value.length === 0) {
         throw new Error("INVALID_FAILURE_MODES_INPUT: expected non-empty array");
     }
-    const fields = ["codePath", "failure", "rescued", "rescueAction", "userSees", "test"];
+    const fields = [
+        "codePath", "failure", "rescued", "rescueAction", "userSees", "test", "logged",
+    ];
     return value.map((entry, index) => {
         const row = closedObject(entry, fields, "FAILURE_MODES_INPUT");
         if (fields.some((field) => typeof row[field] !== "string")) {
             throw new Error(`INVALID_FAILURE_MODES_INPUT: row ${index + 1} requires string fields`);
         }
-        if (!/^(yes|no|partial)$/.test(row["rescued"] as string)) {
-            throw new Error(`INVALID_FAILURE_MODES_INPUT: row ${index + 1} has invalid rescued value`);
+        for (const field of ["rescued", "logged"] as const) {
+            if (!/^(yes|no|partial)$/.test(row[field] as string)) {
+                throw new Error(
+                    `INVALID_FAILURE_MODES_INPUT: row ${index + 1} has invalid ${field} value`,
+                );
+            }
         }
         return row as unknown as FailureMode;
     });
@@ -611,7 +618,10 @@ function readImplementationTaskDrafts(
     if (root["placeholder"] !== null && typeof root["placeholder"] !== "string") {
         throw new Error("INVALID_IMPLEMENTATION_TASKS_INPUT: placeholder must be string or null");
     }
-    const fields = ["checked", "priority", "component", "title", "surfacedBy", "files", "verify"];
+    const fields = [
+        "checked", "priority", "component", "title", "surfacedBy",
+        "effortHuman", "effortCc", "files", "verify",
+    ];
     const tasks = root["tasks"].map((entry, index) => {
         const row = closedObject(entry, fields, "IMPLEMENTATION_TASKS_INPUT");
         if (
@@ -621,6 +631,8 @@ function readImplementationTaskDrafts(
             || typeof row["component"] !== "string"
             || typeof row["title"] !== "string"
             || typeof row["surfacedBy"] !== "string"
+            || !isImplementationEffort(row["effortHuman"])
+            || !isImplementationEffort(row["effortCc"])
             || !Array.isArray(row["files"])
             || row["files"].some((file) => typeof file !== "string")
             || typeof row["verify"] !== "string"

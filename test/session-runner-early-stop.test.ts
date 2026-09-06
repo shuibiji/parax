@@ -2,10 +2,11 @@
  * @fileoverview 用免费假进程验证代理运行器的提前终止与超时归因
  */
 import {describe, expect, test} from "bun:test";
-import {chmodSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {runSkill} from "./helpers/session-runner.ts";
+import {planReviewRunnerPollingCommands} from "./helpers/transcript-analysis.ts";
 
 /**
  * 创建按阶段输出事件后保持运行的假 Claude 命令
@@ -97,6 +98,60 @@ function fakeToolResultClaudeDir(): string {
     writeFileSync(path, script);
     chmodSync(path, 0o755);
     return dir;
+}
+
+/**
+ * 创建先派发双声 runner 再尝试 Shell 轮询的假 Claude 命令
+ * @returns 假命令目录和后代进程标记
+ */
+function fakePlanReviewPollingClaudeDir(): {bin: string; descendantMarker: string} {
+    const bin = mkdtempSync(join(tmpdir(), "parax-fake-plan-review-polling-"));
+    const descendantMarker = join(bin, "descendant-survived");
+    const runnerCommand = 'bun /runtime/bin/parax-plan-review-voices.ts high < "$OUTSIDE_VOICE_PROMPT_FILE"';
+    const pollingCommand = 'while kill -0 "$(pgrep -f parax-plan-review-voices.ts)"; do sleep 1; done';
+    const dispatch = JSON.stringify({
+        type: "assistant",
+        message: {
+            content: [{
+                type: "tool_use",
+                id: "runner-dispatch",
+                name: "Bash",
+                input: {command: runnerCommand, run_in_background: true},
+            }],
+        },
+    });
+    const dispatchResult = JSON.stringify({
+        type: "user",
+        message: {
+            content: [{type: "tool_result", tool_use_id: "runner-dispatch", content: "task-1"}],
+        },
+    });
+    const polling = JSON.stringify({
+        type: "assistant",
+        message: {
+            content: [{
+                type: "tool_use",
+                id: "runner-polling",
+                name: "Bash",
+                input: {command: pollingCommand},
+            }],
+        },
+    });
+    const script = [
+        "#!/bin/sh",
+        "cat >/dev/null",
+        `echo '${dispatch}'`,
+        `echo '${dispatchResult}'`,
+        `(sleep 2; printf survived > ${JSON.stringify(descendantMarker)}) &`,
+        "sleep 0.2",
+        `echo '${polling}'`,
+        "exec sleep 30",
+        "",
+    ].join("\n");
+    const path = join(bin, "claude");
+    writeFileSync(path, script);
+    chmodSync(path, 0o755);
+    return {bin, descendantMarker};
 }
 
 /**
@@ -258,6 +313,52 @@ describe("runSkill early termination", () => {
             toolUseId: "tool-1",
         });
     }, 10_000);
+
+    test("stops when Plan Review waits through shell process polling", async () => {
+        const fx = fakePlanReviewPollingClaudeDir();
+        const cwd = mkdtempSync(join(tmpdir(), "parax-plan-review-polling-cwd-"));
+        const legalDispatch = {
+            toolCalls: [{
+                tool: "Bash",
+                input: {
+                    command: 'bun /runtime/bin/parax-plan-review-voices.ts high < "$OUTSIDE_VOICE_PROMPT_FILE"',
+                    run_in_background: true,
+                },
+                resultStatus: "success" as const,
+            }],
+        };
+        expect(planReviewRunnerPollingCommands(legalDispatch)).toEqual([]);
+
+        let detected: string[] = [];
+        const started = Date.now();
+        try {
+            const result = await runSkill({
+                prompt: "irrelevant — the fake binary ignores it",
+                workingDirectory: cwd,
+                runtimeRoot: cwd,
+                model: "fake-model",
+                timeout: 5_000,
+                stopWhen: (_visible, calls) => {
+                    detected = planReviewRunnerPollingCommands({toolCalls: calls});
+                    return detected.length > 0;
+                },
+                env: {PATH: `${fx.bin}:${process.env["PATH"] ?? ""}`},
+            });
+            const elapsed = Date.now() - started;
+
+            expect(result.exitReason).toBe("stopped_early");
+            expect(elapsed, `Polling did not stop promptly: ${elapsed}ms`).toBeLessThan(15_000);
+            expect(detected).toEqual([
+                'while kill -0 "$(pgrep -f parax-plan-review-voices.ts)"; do sleep 1; done',
+            ]);
+            await Bun.sleep(2_500);
+            expect(existsSync(fx.descendantMarker), "The stopped session left its descendant alive")
+                .toBe(false);
+        } finally {
+            rmSync(fx.bin, {recursive: true, force: true});
+            rmSync(cwd, {recursive: true, force: true});
+        }
+    }, 20_000);
 
     test("retains complete lines already received in the triggering chunk", async () => {
         const result = await runFake(

@@ -65,8 +65,10 @@ export interface RunAgentSdkOptions {
     runtimeRoot: string;
     model?: string;
     maxTurns?: number;
-    // SDK 查询超时
+    // SDK 查询总超时
     timeoutMs?: number;
+    // 等待模型继续响应时允许的最大静默时间
+    responseIdleTimeoutMs?: number;
     allowedTools?: string[];
     disallowedTools?: string[];
     permissionMode?: PermissionMode;
@@ -163,7 +165,7 @@ export function isRateLimitEvent(msg: SDKMessage): boolean {
  */
 export function isMaxTurnsError(err: unknown): boolean {
     const msg = err instanceof Error ? err.message : String(err ?? "");
-    return /max turns/i.test(msg);
+    return /\b(?:max turns|maximum number of turns)\b/i.test(msg);
 }
 
 /**
@@ -251,6 +253,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
         let terminalResult: SDKResultMessage | null = null;
         let timedOut = false;
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        let responseIdleTimeoutId: ReturnType<typeof setTimeout> | undefined;
 
         try {
             // 工具批准回调需要由默认权限模式接管
@@ -266,12 +269,39 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
             // 有回调时不预先批准任何工具
             const autoApproved = hasCanUseTool ? [] : tools;
             const abortController = new AbortController();
+            let pendingToolResults = 0;
+
+            /**
+             * 暂停等待模型响应的静默计时
+             */
+            const pauseResponseIdleTimeout = (): void => {
+                if (responseIdleTimeoutId !== undefined) {
+                    clearTimeout(responseIdleTimeoutId);
+                    responseIdleTimeoutId = undefined;
+                }
+            };
+
+            /**
+             * 开始等待模型响应的静默计时
+             */
+            const armResponseIdleTimeout = (): void => {
+                pauseResponseIdleTimeout();
+                if (opts.responseIdleTimeoutMs === undefined || pendingToolResults > 0) {
+                    return;
+                }
+                responseIdleTimeoutId = setTimeout(() => {
+                    timedOut = true;
+                    abortController.abort();
+                }, opts.responseIdleTimeoutMs);
+            };
+
             if (opts.timeoutMs !== undefined) {
                 timeoutId = setTimeout(() => {
                     timedOut = true;
                     abortController.abort();
                 }, opts.timeoutMs);
             }
+            armResponseIdleTimeout();
 
             const sdkOpts: Options = {
                 ...(requestedModel === undefined ? {} : {model: requestedModel}),
@@ -301,6 +331,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 if (ev.type === "system" && (ev as SDKSystemMessage).subtype === "init") {
                     claudeCodeVersion = (ev as SDKSystemMessage).claude_code_version ?? "unknown";
                 } else if (ev.type === "assistant") {
+                    pauseResponseIdleTimeout();
                     const am = ev as SDKAssistantMessage;
                     assistantTurns.push(am);
                     const content = am.message?.content;
@@ -309,6 +340,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                             if (block.type === "text" && block.text) {
                                 textParts.push(block.text);
                             } else if (block.type === "tool_use") {
+                                pendingToolResults++;
                                 toolCalls.push({
                                     tool: block.name ?? "unknown",
                                     input: (block.input ?? {}) as Record<string, unknown>,
@@ -316,9 +348,22 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                             }
                         }
                     }
+                    armResponseIdleTimeout();
+                } else if (ev.type === "user") {
+                    const content = (ev as {message?: {content?: unknown}}).message?.content;
+                    if (Array.isArray(content)) {
+                        const completedTools = content.filter((block) => (
+                            (block as {type?: string}).type === "tool_result"
+                        )).length;
+                        if (completedTools > 0) {
+                            pendingToolResults = Math.max(0, pendingToolResults - completedTools);
+                            armResponseIdleTimeout();
+                        }
+                    }
                 } else if (isRateLimitEvent(ev)) {
                     rateLimited = new Error(`mid-stream rate limit: ${JSON.stringify((ev as {rate_limit_info?: unknown}).rate_limit_info)}`);
                 } else if (ev.type === "result") {
+                    pauseResponseIdleTimeout();
                     terminalResult = ev as SDKResultMessage;
                     if (isRateLimitResult(ev)) {
                         rateLimited = new Error(`result-message rate limit: ${JSON.stringify((ev as {errors?: unknown}).errors)}`);
@@ -411,6 +456,9 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
         } finally {
             if (timeoutId !== undefined) {
                 clearTimeout(timeoutId);
+            }
+            if (responseIdleTimeoutId !== undefined) {
+                clearTimeout(responseIdleTimeoutId);
             }
             sem.release();
         }

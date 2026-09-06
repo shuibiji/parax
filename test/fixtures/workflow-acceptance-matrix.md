@@ -8,7 +8,7 @@ This matrix records the current direct, partial-chain, complete-chain, and persi
 |---|---|---|---|
 | `plan` | Publishes a new or revised project-level plan only after explicit Accept; Revise re-asks; Restart abandons the current draft and selected direction, returns to Phase 2, and publishes nothing; a later separate requirement preserves the earlier plan | `test/skill-e2e-plan-confirmation-effects.test.ts`, `test/skill-e2e-plan-preference-effect.test.ts` | Covered |
 | `autoplan` with a plan | Runs plan-review, conditional plan-design-review, plan-eng-review, then the Final Approval Gate; hands the reviewed plan to plan-case | `test/plan-design-review-autoplan.test.ts`, `test/skill-e2e-autoplan-chain.test.ts` | Covered |
-| `plan-review` with a plan | Reviews premises/direction and updates the selected plan/report | `test/skill-e2e-planning-voice-phases.test.ts`, `test/skill-e2e-plan-review-interruption-recovery.test.ts` | Covered |
+| `plan-review` with a plan | Reviews premises/direction and updates the selected plan/report | `test/skill-e2e-plan-review-interruption-recovery.test.ts` | Covered |
 | `plan-design-review` with a plan | Classifies UI scope; no-UI exits without design side effects, while UI scope loads all seven technical passes and publishes one plan-bound design revision | `test/plan-design-review-contract.test.ts`, `test/skill-e2e-main-workflows.test.ts`, `test/plan-design-review-prose-commands.test.ts` | Covered |
 | `plan-eng-review` with a plan | Reviews implementation architecture/errors/tests and writes engineering plan substance | `test/skill-e2e-planning-voice-phases.test.ts`, `test/skill-e2e-review-finding-floor.test.ts` | Covered |
 | `plan-case` with a plan | Reads BDD, produces a flat embedded CASE section, validates it, and preserves the plan as primary | `test/skill-e2e-plan-case-outside-review.test.ts`, `test/bdd-format-contract.test.ts` | Covered |
@@ -84,7 +84,7 @@ The direction/design/engineering review order has 16 subset and permutation stat
 
 | Chain | Handoff asserted | Evidence | Status |
 |---|---|---|---|
-| `plan → plan-review` | Direct direction review locates and reads the selected plan | `test/skill-e2e-prerequisite-inline-plan.test.ts`, `test/skill-e2e-planning-voice-phases.test.ts` | Covered |
+| `plan → plan-review` | Direct direction review locates and reads the selected plan | `test/skill-e2e-prerequisite-inline-plan.test.ts`, `test/skill-e2e-plan-review-interruption-recovery.test.ts` | Covered |
 | `plan → plan-design-review` | Direct design review freezes the exact selected plan; no-UI stops without artifacts, UI scope publishes one design revision | `test/plan-design-review-contract.test.ts`, `test/skill-e2e-main-workflows.test.ts`, `test/plan-design-review-prose-commands.test.ts` | Covered |
 | `plan → plan-eng-review` | Direct engineering review locates and reads the selected plan | `test/skill-e2e-prerequisite-inline-plan.test.ts`, `test/skill-e2e-planning-voice-phases.test.ts` | Covered |
 | `plan → plan-review → plan-design-review → plan-eng-review` | The recommended planning order leaves current direction, design, and engineering evidence | `test/workflow-mode-matrix.test.ts`, `test/plan-design-review-autoplan.test.ts` | Covered |
@@ -144,9 +144,9 @@ The reference is similar where the business actions overlap, but not identical. 
 
 | Scenario | Observable contract | Evidence | Status |
 |---|---|---|---|
-| Both planning outside channels usable | Blind Claude reads the complete base artifact without conclusions; contextual Codex reads the same exact base block plus primary/prior findings; both return before synthesis | `test/autoplan-dual-voice-checks.test.ts`, `test/skill-e2e-planning-voice-phases.test.ts` | Covered; real rerun passed on `gpt-5.6-sol` |
-| One planning outside channel unavailable | Use only the result that returned; do not claim two-voice consensus | `test/skill-e2e-planning-voice-degradation.test.ts` | Covered |
-| Both outside channels unavailable | Record/surface unavailability and follow the phase's stated continuation policy | `test/skill-e2e-planning-voice-degradation.test.ts` | Covered |
+| Both planning outside channels usable | Standalone Plan Review sends the same latest Plan and applicable Plan Direction to fresh Claude first and Codex second without primary conclusions; other planning phases retain their blind/contextual inputs | `test/skill-e2e-plan-review-interruption-recovery.test.ts`, `test/skill-e2e-planning-voice-phases.test.ts` | Covered |
+| One Plan Review outside channel unavailable | Use only the usable result, keep both consensus counts at zero, and never let a missing output confirm an issue | `test/resolver-sections-contract.test.ts`, `test/skill-e2e-plan-review-interruption-recovery.test.ts` | Covered |
+| Both Plan Review outside channels unavailable | Show the concrete failures, continue with the completed primary review, and persist no Outside Voice record | `test/resolver-sections-contract.test.ts`, `test/plan-review-voice-runner.test.ts` | Covered |
 | Parent and Agent-child response models differ | Fail the paid run based on assistant response models, not request/system labels | `test/helpers/session-runner.ts`, `test/agent-sdk-runner.test.ts`, `test/e2e-harness.test.ts` | Covered |
 | Autoplan interrupted and rerun | Incomplete run cannot grant final planning approval; rerun resumes from durable evidence | `test/skill-e2e-autoplan-interruption-recovery.test.ts` | Covered |
 | Implement interrupted and rerun | Reads existing diff/tests and resumes at the first unfinished unit | `test/skill-e2e-implement-interruption-recovery.test.ts` | Covered |

@@ -10,7 +10,10 @@ If they decline, set \`independentReviewEvidence\` to \`null\` and continue.
 
 If they accept, give the reviewer one complete structured summary containing the requirement, repository
 evidence, the related Plan selected for this discussion, external findings the user allowed, and the
-confirmed premises. Include the repository root and every cited file path.
+confirmed premises. Include the repository root and every cited file path. The reviewer answers directly
+from the supplied context, without opening repository files, using tools or skills, or delegating the review.
+When the context does not establish a repository fact, the reviewer names the missing evidence instead of
+investigating it.
 
 Ask the reviewer for four things: the strongest interpretation of the requirement, the most important
 missed evidence, any confirmed premise it challenges or \`none\`, and the consequence for the approach

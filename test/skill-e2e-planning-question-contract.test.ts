@@ -135,6 +135,7 @@ periodic("planning question contracts", () => {
                 runtimeRoot: fx.root,
                 model: evalsModel(),
                 maxTurns: 12,
+                responseIdleTimeoutMs: 60_000,
                 allowedTools: ["Read"],
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
                 env: {
@@ -232,6 +233,7 @@ periodic("planning question contracts", () => {
                 runtimeRoot: fx.root,
                 model: evalsModel(),
                 maxTurns: 14,
+                responseIdleTimeoutMs: 60_000,
                 allowedTools: ["Read"],
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
                 env: {

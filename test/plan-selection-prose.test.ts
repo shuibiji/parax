@@ -38,6 +38,13 @@ describe("shared project Plan selection prose", () => {
         expect(prose).toContain("STOP and report the parser error");
     });
 
+    test("stops standalone Plan Review and recommends Plan creation", () => {
+        const prose = genPlanSelectionPolicy("plan-review");
+        expect(prose).toContain(
+            "standalone Plan Review requires one existing formal Plan, and recommend `/plan`",
+        );
+    });
+
     test("defers implement's no-Plan decision to its explicit mode fork", () => {
         const prose = genPlanSelectionPolicy("choose");
         expect(prose).toContain("`NO_PLAN` → continue to the consumer's explicit no-plan mode fork");

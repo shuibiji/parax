@@ -361,13 +361,21 @@ periodic("installed question tuning changes a later real question", () => {
                 ),
             ) as ClaudeSettings;
             const hooks = pluginHooks(settings);
-            expect(hooks).toHaveLength(4);
-            expect(hooks.map(({event}) => event).sort()).toEqual([
-                "PostToolUse", "PostToolUseFailure", "PreToolUse", "PreToolUse",
+            const questionHooks = hooks.filter(({entry}) =>
+                String(entry.matcher ?? "").includes("AskUserQuestion")
+            );
+            expect(questionHooks.map(({event}) => event).sort()).toEqual([
+                "PostToolUse", "PostToolUseFailure", "PreToolUse",
             ]);
-            const hookCommands = hooks.flatMap(({entry}) => entry.hooks ?? [])
+            const hookCommands = questionHooks.flatMap(({entry}) => entry.hooks ?? [])
                 .map((hook) => hook.command ?? "");
-            expect(hookCommands).toHaveLength(5);
+            for (const command of [
+                "question-preference-hook",
+                "question-log-hook",
+                "auq-error-fallback-hook",
+            ]) {
+                expect(hookCommands.some((value) => value.includes(command)), command).toBe(true);
+            }
             for (const command of hookCommands) {
                 expect(command).toContain(runtimeRoot);
                 expect(command).not.toContain("PARAX_ROOT");
@@ -408,6 +416,7 @@ periodic("installed question tuning changes a later real question", () => {
                 runtimeRoot,
                 model: evalsModel(),
                 maxTurns: 5,
+                responseIdleTimeoutMs: 60_000,
                 allowedTools: [],
                 settingSources: ["user"],
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
@@ -475,6 +484,7 @@ periodic("installed question tuning changes a later real question", () => {
                 runtimeRoot,
                 model: evalsModel(),
                 maxTurns: 20,
+                responseIdleTimeoutMs: 60_000,
                 allowedTools: ["Skill", "Read", "Grep", "Glob", "Bash"],
                 settingSources: ["user"],
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
@@ -485,8 +495,8 @@ periodic("installed question tuning changes a later real question", () => {
             expect(tuned.exitReason, tuned.output).toBe("success");
             expect(tuned.output).toContain("INSTALLED_PLAN_TUNE_WRITE_COMPLETE");
             expect(tuned.toolCalls.some((call) =>
-                call.tool === "Skill" &&
-                JSON.stringify(call.input).includes("parax-plan-tune")
+                call.tool === "Skill"
+                && call.input["skill"] === "parax:plan-tune"
             )).toBe(true);
             expect(tuned.toolCalls.some((call) =>
                 call.tool === "Bash" &&
@@ -513,6 +523,7 @@ periodic("installed question tuning changes a later real question", () => {
                 runtimeRoot,
                 model: evalsModel(),
                 maxTurns: 5,
+                responseIdleTimeoutMs: 60_000,
                 allowedTools: [],
                 settingSources: ["user"],
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),

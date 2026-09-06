@@ -10,6 +10,41 @@
  * @returns 当前评审类型的台账字段和写入规则
  */
 export function genParaxReviewLog(skillName: string): string {
+    if (skillName === "plan-review") {
+        return `### Ledger write
+
+**PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
+\`~/.parax/\` after the selected Plan, phase tasks, and accepted TODOs have been published.
+
+Pass one closed batch object in this exact field order. \`planReview\` contains the seven main-review
+values. Set \`outsideVoice\` to \`null\` only when neither Outside Voice produced usable evidence;
+otherwise provide exactly \`source\`, \`findings\`, \`consensus_confirmed\`, and
+\`consensus_disagree\`:
+
+\`\`\`bash
+printf '%s' '{"planReview":{"unresolved":N,"critical_gaps":N,"issues_found":N,"mode":"<SCOPE_EXPANSION|SELECTIVE_EXPANSION|HOLD_SCOPE|SCOPE_REDUCTION>","scope_proposed":N,"scope_accepted":N,"scope_deferred":N},"outsideVoice":null}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write-plan-review "$PLAN_FILE" || exit $?
+\`\`\`
+
+A usable Outside Voice replaces \`null\` with
+\`{"source":"<codex+subagent|subagent-only|codex-only>","findings":N,"consensus_confirmed":N,"consensus_disagree":N}\`.
+Only \`codex+subagent\` may have non-zero consensus counts; both counts are zero for either
+single-source value. The main \`issues_found\` count excludes Outside Voice findings. All counts are
+non-negative integers. Accepted plus deferred scope cannot exceed proposed scope, and \`HOLD_SCOPE\`
+plus \`SCOPE_REDUCTION\` require all three scope counts to be zero.
+
+TypeScript validates the selected \`PLAN_FILE\`, derives \`type\`, \`plan\`, \`phase\`, \`status\`,
+\`ts\`, and \`commit\`, then atomically writes the main \`plan-review\` record and optional Plan-bound
+\`outside-voice\` record in one transaction. Main status is \`clean\` only when both \`unresolved\` and
+\`critical_gaps\` are zero; otherwise it is \`issues_open\`. Outside Voice status is \`clean\` when
+\`findings\` is zero and \`issues_found\` otherwise. Standalone records never carry \`via\`, and
+\`source:"unavailable"\` is never persisted.
+
+An exact retry with the same Plan, commit, and semantic values returns the existing records instead
+of appending duplicates. Any invalid main or Outside Voice value rejects the whole batch before
+publication. Retry a failed write once, then STOP and report the concrete error. Downstream
+consumers use the Ledger rather than the Plan report to determine whether Plan Review ran.`;
+    }
+
     const engineeringReview = skillName === "plan-eng-review";
     const designReview = skillName === "plan-design-review";
 

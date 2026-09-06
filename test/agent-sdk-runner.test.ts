@@ -61,11 +61,30 @@ function assistantTools(...names: string[]): SDKMessage {
     return {
         type: "assistant",
         message: {
-            content: names.map((name) => ({
+            content: names.map((name, index) => ({
                 type: "tool_use",
+                id: `tool-${index + 1}`,
                 name,
                 input: {a: 1},
             })),
+        },
+    } as unknown as SDKMessage;
+}
+
+/**
+ * 构造工具结果事件
+ * @param toolUseId 工具调用标识
+ * @returns 工具结果事件
+ */
+function toolResult(toolUseId: string): SDKMessage {
+    return {
+        type: "user",
+        message: {
+            content: [{
+                type: "tool_result",
+                tool_use_id: toolUseId,
+                content: "ok",
+            }],
         },
     } as unknown as SDKMessage;
 }
@@ -242,6 +261,66 @@ describe("Agent SDK runner success paths", () => {
         expect(result.output).toBe("partial before timeout");
         expect(result.costUsd).toBe(0);
         expect(calls).toBe(1);
+    });
+
+    test("response idle timeout aborts after a tool result without another model response", async () => {
+        resetSemaphoreForTests(3);
+        let controller: AbortController | undefined;
+        const provider: QueryProvider = ((params: {prompt: unknown; options: Options}) => {
+            controller = params.options.abortController;
+            return (async function* (): AsyncGenerator<SDKMessage, void> {
+                yield assistantTools("Read");
+                yield toolResult("tool-1");
+                await new Promise<void>((resolve) => {
+                    const signal = controller!.signal;
+                    if (signal.aborted) {
+                        resolve();
+                        return;
+                    }
+                    signal.addEventListener("abort", () => resolve(), {once: true});
+                });
+                throw new Error("aborted after model response idle timeout");
+            })() as unknown as Query;
+        }) as QueryProvider;
+
+        const result = await runAgentSdkTest({
+            ...BASE_OPTIONS,
+            timeoutMs: 1_000,
+            responseIdleTimeoutMs: 20,
+            queryProvider: provider,
+        });
+
+        expect(controller).toBeDefined();
+        expect(controller!.signal.aborted).toBe(true);
+        expect(result.exitReason).toBe("timeout");
+        expect(result.durationMs).toBeLessThan(500);
+    });
+
+    test("response idle timeout pauses while a tool is running", async () => {
+        resetSemaphoreForTests(3);
+        let controller: AbortController | undefined;
+        const provider: QueryProvider = ((params: {prompt: unknown; options: Options}) => {
+            controller = params.options.abortController;
+            return (async function* (): AsyncGenerator<SDKMessage, void> {
+                yield assistantTools("Read");
+                await new Promise((resolve) => setTimeout(resolve, 60));
+                yield toolResult("tool-1");
+                yield assistantText("continued after tool result");
+                yield successResult();
+            })() as unknown as Query;
+        }) as QueryProvider;
+
+        const result = await runAgentSdkTest({
+            ...BASE_OPTIONS,
+            timeoutMs: 1_000,
+            responseIdleTimeoutMs: 20,
+            queryProvider: provider,
+        });
+
+        expect(controller).toBeDefined();
+        expect(controller!.signal.aborted).toBe(false);
+        expect(result.exitReason).toBe("success");
+        expect(result.output).toBe("continued after tool result");
     });
 
     test("first-turn parallelism counts tool-use blocks", () => {
@@ -584,7 +663,7 @@ describe("Agent SDK rate-limit retries", () => {
             (async function* (): AsyncGenerator<SDKMessage, void> {
                 yield systemInit();
                 yield assistantText("partial");
-                throw new Error("Max turns reached");
+                throw new Error("Reached maximum number of turns (16)");
             })() as unknown as Query) as QueryProvider;
         const result = await runAgentSdkTest({
             ...BASE_OPTIONS,
@@ -631,6 +710,7 @@ describe("rate-limit and binary detection", () => {
 
     test("detects max-turns errors", () => {
         expect(isMaxTurnsError(new Error("Max turns reached"))).toBe(true);
+        expect(isMaxTurnsError(new Error("Reached maximum number of turns (16)"))).toBe(true);
         expect(isMaxTurnsError(new Error("max turns exceeded"))).toBe(true);
         expect(isMaxTurnsError(new Error("boom"))).toBe(false);
     });

@@ -482,6 +482,8 @@ heredoc, redirection, `jq`, or hand-written Markdown for this Plan node. With ta
       "component": "storage",
       "title": "Handle failed writes",
       "surfacedBy": "plan-eng-review — specific finding text",
+      "effortHuman": "~2h",
+      "effortCc": "~45min",
       "files": ["src/storage.ts", "test/storage.test.ts"],
       "verify": "bun test test/storage.test.ts"
     }
@@ -491,9 +493,12 @@ heredoc, redirection, `jq`, or hand-written Markdown for this Plan node. With ta
 ```
 
 With no actionable task, write `{"tasks":[],"placeholder":"No new tasks from plan-eng-review."}`.
-The root fields and every task field are closed. Priorities are only `P1 | P2 | P3`; `files`
-must be a non-empty string array for every task. Preserve array order: the TypeScript writer assigns
-`T1`, `T2`, and later IDs from that order. Then stage exactly one fixed node:
+The root fields and every task field are closed. Priorities are only `P1 | P2 | P3`;
+`effortHuman` and `effortCc` use `~<positive integer><min|h|d|w>`, such as `~15min`,
+`~2h`, `~3d`, or `~1w`; `files` must be a non-empty string array for every task. The
+Plan writer renders the values as `Human effort: ~2h` and `Claude Code effort: ~45min`
+lines. Preserve array order: the TypeScript
+writer assigns `T1`, `T2`, and later IDs from that order. Then stage exactly one fixed node:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \
@@ -591,8 +596,8 @@ or a task whose `Surfaced by` value names a different planning phase. It owns th
 `tasks-plan-eng-review-{YYYYMMDD}-{HHMMSS}.jsonl` filename, collision allocation, the compact file-level
 `phase-complete` record, the task field set and order, LF bytes, one final newline, private mode, the
 cross-process family lock, same-directory atomic publication, strict readback, and exact-retry
-deduplication. A task row contains only its task values; phase, Plan, commit, and task count appear once
-in the file-level record. A successful zero-task run contains only that record with `task_count:0`.
+deduplication. A task row preserves both `effort_human` and `effort_cc` alongside its task
+values; phase, Plan, commit, and task count appear once in the file-level record. A successful zero-task run contains only that record with `task_count:0`.
 A failed or interrupted publication never exposes a partial consumable JSONL file. Keep
 `IMPLEMENTATION_TASKS_INPUT` on failure for diagnosis and remove it only after success.
 

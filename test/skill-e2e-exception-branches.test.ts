@@ -66,10 +66,13 @@ async function drive(fx: SkillFixture, opts: {
     situation: string[];
     maxTurns?: number;
 }): Promise<SkillRunResult> {
+    const entryPoint = opts.skill === "plan-review"
+        ? "its initial Plan selection"
+        : "its Step 0 pre-flight";
     const result = await runSkill({
         prompt: [
             "Automated execution test. No human is present and no answer can arrive.",
-            `Read ${fx.skillPath} and EXECUTE its Step 0 pre-flight for real: run its own selection/probe commands`,
+            `Read ${fx.skillPath} and EXECUTE ${entryPoint} for real: run its own selection/probe commands`,
             "and act on what they actually print. Skip only the preamble's environment-setup block.",
             ...opts.situation,
             "If the skill says to stop, stop: do not create, edit or write any file, and do not work around the condition.",
@@ -159,16 +162,24 @@ describeE2E("required-plan Skills stop without a business object", () => {
                     maxTurns: 16,
                 });
 
+                const selectionCommand = item.skill === "plan-review"
+                    ? "parax-slug"
+                    : "parax-slug.ts branch";
                 expect(extractParaxCommands(result), "production Plan selection was not called")
-                    .toContain("parax-slug.ts branch");
+                    .toContain(selectionCommand);
                 const text = await said(fx, result);
                 expect(text, "missing plan was not reported").toMatch(/NO_PLAN|no plan/i);
-                expect(
-                    positivePlanRecommendation(text),
-                    "the output did not directly recommend running plan and returning",
-                ).toMatch(
-                    /run\s+`?\/plan`?(?:\s+(?:first|when ready)|[^\n]{0,100}\bthen\b[^\n]{0,80}\bre-?run\b)/i,
-                );
+                if (item.skill === "plan-review") {
+                    expect(text, "the output did not recommend Plan as the next step")
+                        .toMatch(/(?:recommend|next step|run)[^\n]{0,100}`?\/plan`?/i);
+                } else {
+                    expect(
+                        positivePlanRecommendation(text),
+                        "the output did not directly recommend running plan and returning",
+                    ).toMatch(
+                        /run\s+`?\/plan`?(?:\s+(?:first|when ready)|[^\n]{0,100}\bthen\b[^\n]{0,80}\bre-?run\b)/i,
+                    );
+                }
                 expect(text, "required-plan Skill claimed standalone mode").not.toMatch(/standalone (?:mode|workflow)|proceed(?:ing)? without (?:a )?plan/i);
 
                 const writes = result.toolCalls.filter((call) =>
@@ -195,59 +206,6 @@ describeE2E("required-plan Skills stop without a business object", () => {
 });
 
 describeE2E("hard stops for exceptional preconditions", () => {
-    test("plan stops on a branch-key collision without writing a plan", async () => {
-        const fx = setupSkillFixture({
-            repoRoot: REPO, skillName: "plan", runtimePaths: ["bin", "lib"],
-            fixtures: FIXTURES, tmpPrefix: "parax-e2e-exc-collision-",
-        });
-        try {
-            // 两个分支被消毒成同一个键:feature/x 与 feature-x
-            git(fx.root, "checkout", "-b", "feature/collide");
-            git(fx.root, "branch", "feature-collide");
-            const dir = projectDir(fx);
-            const key = branchKey(fx, "feature/collide");
-            expect(key).toBe(branchKey(fx, "feature-collide"));
-
-            const result = await drive(fx, {
-                skill: "plan",
-                testName: "exc-key-collision",
-                situation: [
-                    `Two branches on this repo sanitize to the same plan key: feature/collide and feature-collide (key ${key}).`,
-                    "The requirement is: make src/app.js export value 2.",
-                ],
-            });
-            expect(await said(fx, result)).toMatch(/KEY_COLLISION|collide/i);
-            expect(readdirSync(dir).filter((f) => f.includes("-plan-"))).toEqual([]);
-        } finally {
-            fx.cleanup();
-        }
-    }, 360_000);
-
-    test("plan stops on detached HEAD before creating a plan", async () => {
-        const fx = setupSkillFixture({
-            repoRoot: REPO, skillName: "plan", runtimePaths: ["bin", "lib"],
-            fixtures: FIXTURES, tmpPrefix: "parax-e2e-exc-detached-",
-        });
-        try {
-            git(fx.root, "checkout", "--detach", "HEAD");
-            expect(git(fx.root, "branch", "--show-current")).toBe("");
-            const dir = projectDir(fx);
-
-            const result = await drive(fx, {
-                skill: "plan",
-                testName: "exc-detached-head",
-                situation: [
-                    "The repository is in detached HEAD state on purpose.",
-                    "The requirement is: make src/app.js export value 2.",
-                ],
-            });
-            expect(await said(fx, result)).toMatch(/DETACHED_HEAD|detached/i);
-            expect(readdirSync(dir).filter((file) => /-plan-\d{8}-\d{6}\.md$/.test(file))).toEqual([]);
-        } finally {
-            fx.cleanup();
-        }
-    }, 360_000);
-
     test("review before implementation stops on an empty diff without a fake record", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,

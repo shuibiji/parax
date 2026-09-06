@@ -81,6 +81,15 @@ describe("parax-config closed and unknown keys", () => {
     });
 });
 
+describe("parax-config skip_eng_review", () => {
+    test("defaults to false and accepts only booleans", () => {
+        expect(resolveGet({}, "skip_eng_review")).toBe("false");
+        expect(validateSet("skip_eng_review", "true")).toBeNull();
+        expect(validateSet("skip_eng_review", "false")).toBeNull();
+        expect(validateSet("skip_eng_review", "enabled")).not.toBeNull();
+    });
+});
+
 describe("parax-config branch naming", () => {
     test("defaults to ask and exposes ask plus smart", () => {
         expect(resolveGet({}, "branch_naming_default")).toBe("ask");

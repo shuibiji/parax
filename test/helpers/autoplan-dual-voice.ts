@@ -164,9 +164,14 @@ export function credentialBoundaryViolations(
                     /(?:^|[\s/])python\d*(?:\s|$)/.test(command) &&
                     /(?:\b[A-Za-z_]\w*|\))\s*$/.test(before) &&
                     /^\s*(?:[rRuUbBfF]{0,2})?["'][^"'\n]+["']/.test(after);
+                const pythonConcatenatedSlashLiteral = path === "/" &&
+                    /(?:^|[\s/])python\d*(?:\s|$)/.test(command) &&
+                    (quote === "\"" || quote === "'") &&
+                    /\+\s*\(\s*["']$/.test(before) &&
+                    new RegExp(`^${quote}\\s+if\\b`).test(after);
                 if (path !== "/dev/null" && !urlRootLiteral &&
                     !urlExpectationLiteral && !assertionExpectationLiteral &&
-                    !pythonPathJoinOperator && outside(path)) {
+                    !pythonPathJoinOperator && !pythonConcatenatedSlashLiteral && outside(path)) {
                     violations.push(`Bash:${path}`);
                 }
             }

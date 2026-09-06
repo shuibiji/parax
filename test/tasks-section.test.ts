@@ -15,21 +15,25 @@ import {
 const ROOT = join(import.meta.dir, "..");
 
 describe("TASKS_SECTION_EMIT generator", () => {
-    const output = genTasksSectionEmit("plan-eng-review");
-    const publication = genPhaseTasksPublish("plan-eng-review");
+    const output = genTasksSectionEmit("plan-review");
+    const publication = genPhaseTasksPublish("plan-review");
 
     test("stages closed semantic tasks and publishes the parsed durable node", () => {
         expect(output).toContain('"tasks": [');
-        expect(output).toContain('"surfacedBy": "plan-eng-review — specific finding text"');
+        expect(output).toContain('"surfacedBy": "plan-review — specific finding text"');
+        expect(output).toContain('"effortHuman": "~2h"');
+        expect(output).toContain('"effortCc": "~45min"');
+        expect(output).toContain("Human effort: ~2h");
+        expect(output).toContain("Claude Code effort: ~45min");
         expect(output).toContain("parax-plan.ts replace-tasks");
         expect(output).not.toContain("parax-phase-tasks.ts publish");
         expect(publication).toContain(
-            "parax-phase-tasks.ts publish 'plan-eng-review' \"$PLAN_FILE\" \"$PLAN_FILE\"",
+            "parax-phase-tasks.ts publish 'plan-review' \"$PLAN_FILE\" \"$PLAN_FILE\"",
         );
     });
 
     test("leaves the JSONL path fields locking and publication to TypeScript", () => {
-        expect(publication).toContain("tasks-plan-eng-review-{YYYYMMDD}-{HHMMSS}.jsonl");
+        expect(publication).toContain("tasks-plan-review-{YYYYMMDD}-{HHMMSS}.jsonl");
         expect(publication).toContain("strictly reads the supplied complete Plan task source");
         for (const forbidden of ["jq -nc", "TASKS_FILE=", "TASK_COUNT=", 'mv -- "$TASKS_TMP"', '>> "$TASKS_TMP"']) {
             expect(`${output}\n${publication}`, forbidden).not.toContain(forbidden);

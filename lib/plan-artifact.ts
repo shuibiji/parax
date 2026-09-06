@@ -78,6 +78,19 @@ export interface FailureMode {
     rescueAction: string;
     userSees: string;
     test: string;
+    logged: "yes" | "no" | "partial";
+}
+
+// 实施任务的具体时间
+export type ImplementationEffort = `~${number}${"min" | "h" | "d" | "w"}`;
+
+/**
+ * 判断实施任务时间是否符合固定格式
+ * @param value 待检查值
+ * @returns 是否为有效实施任务时间
+ */
+export function isImplementationEffort(value: unknown): value is ImplementationEffort {
+    return typeof value === "string" && /^~[1-9]\d*(?:min|h|d|w)$/.test(value);
 }
 
 // 实施任务节点中的一条任务
@@ -88,6 +101,8 @@ export interface ImplementationTask {
     component: string;
     title: string;
     surfacedBy: string;
+    effortHuman: ImplementationEffort;
+    effortCc: ImplementationEffort;
     files: string[];
     verify: string;
 }
@@ -408,7 +423,7 @@ function tableCells(line: string, columns: number, label: string): string[] {
 }
 
 /**
- * 解析失败模式节点的固定六列表格
+ * 解析失败模式节点的固定七列表格
  * @param text 完整计划正文
  * @returns 失败模式记录，不存在节点时返回空值
  */
@@ -420,15 +435,18 @@ export function extractFailureModes(text: string): FailureMode[] | null {
     const lines = body.trim().split("\n");
     if (
         lines.length < 3
-        || lines[0] !== "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |"
-        || lines[1] !== "|-----------|-------------------|----------|---------------|-----------|-------|"
+        || lines[0] !== "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |"
+        || lines[1] !== "|-----------|-------------------|----------|---------------|-----------|-------|---------|"
     ) {
-        throw new Error("Failure Modes must start with the fixed six-column table");
+        throw new Error("Failure Modes must start with the fixed seven-column table");
     }
     return lines.slice(2).map((line) => {
-        const cells = tableCells(line, 6, "Failure Modes");
+        const cells = tableCells(line, 7, "Failure Modes");
         if (!/^(yes|no|partial)$/.test(cells[2]!)) {
             throw new Error("Failure Modes RESCUED? must be yes, no, or partial");
+        }
+        if (!/^(yes|no|partial)$/.test(cells[6]!)) {
+            throw new Error("Failure Modes LOGGED? must be yes, no, or partial");
         }
         if (line !== `| ${cells.join(" | ")} |`) {
             throw new Error("Failure Modes rows must use canonical Markdown table spacing");
@@ -440,6 +458,7 @@ export function extractFailureModes(text: string): FailureMode[] | null {
             rescueAction: cells[3]!,
             userSees: cells[4]!,
             test: cells[5]!,
+            logged: cells[6] as FailureMode["logged"],
         };
     });
 }
@@ -475,17 +494,19 @@ export function extractImplementationTasks(text: string): ImplementationTasks | 
         throw new Error("Implementation Tasks contains an unknown preamble");
     }
     const taskLines = lines.slice(taskStart);
-    if (taskLines.some((line) => line === "") || taskLines.length % 4 !== 0) {
-        throw new Error("Implementation Tasks records must use exactly four lines");
+    if (taskLines.some((line) => line === "") || taskLines.length % 6 !== 0) {
+        throw new Error("Implementation Tasks records must use exactly six lines");
     }
     const tasks: ImplementationTask[] = [];
-    for (let offset = 0; offset < taskLines.length; offset += 4) {
+    for (let offset = 0; offset < taskLines.length; offset += 6) {
         const heading = /^- \[([ x])\] \*\*(T([1-9]\d*) \((P[123])\))\*\* — ([^—\n]+) — (.+)$/
             .exec(taskLines[offset]!);
         const surfaced = /^  - Surfaced by: (.+)$/.exec(taskLines[offset + 1]!);
-        const files = /^  - Files: (.+)$/.exec(taskLines[offset + 2]!);
-        const verify = /^  - Verify: (.+)$/.exec(taskLines[offset + 3]!);
-        if (!heading || !surfaced || !files || !verify) {
+        const effortHuman = /^  - Human effort: (~[1-9]\d*(?:min|h|d|w))$/.exec(taskLines[offset + 2]!);
+        const effortCc = /^  - Claude Code effort: (~[1-9]\d*(?:min|h|d|w))$/.exec(taskLines[offset + 3]!);
+        const files = /^  - Files: (.+)$/.exec(taskLines[offset + 4]!);
+        const verify = /^  - Verify: (.+)$/.exec(taskLines[offset + 5]!);
+        if (!heading || !surfaced || !effortHuman || !effortCc || !files || !verify) {
             throw new Error("Implementation Tasks contains a malformed task record");
         }
         const id = `T${heading[3]!}`;
@@ -501,12 +522,16 @@ export function extractImplementationTasks(text: string): ImplementationTasks | 
         const component = heading[5]!.trim();
         const title = heading[6]!.trim();
         const surfacedBy = surfaced[1]!.trim();
+        const effortHumanValue = effortHuman[1] as ImplementationEffort;
+        const effortCcValue = effortCc[1] as ImplementationEffort;
         const verifyText = verify[1]!.trim();
         if (
             taskLines[offset] !== `- [${checked ? "x" : " "}] **${id} (${priority})** — ${component} — ${title}`
             || taskLines[offset + 1] !== `  - Surfaced by: ${surfacedBy}`
-            || taskLines[offset + 2] !== `  - Files: ${fileList.join(", ")}`
-            || taskLines[offset + 3] !== `  - Verify: ${verifyText}`
+            || taskLines[offset + 2] !== `  - Human effort: ${effortHumanValue}`
+            || taskLines[offset + 3] !== `  - Claude Code effort: ${effortCcValue}`
+            || taskLines[offset + 4] !== `  - Files: ${fileList.join(", ")}`
+            || taskLines[offset + 5] !== `  - Verify: ${verifyText}`
         ) {
             throw new Error("Implementation Tasks records must use canonical spacing");
         }
@@ -517,6 +542,8 @@ export function extractImplementationTasks(text: string): ImplementationTasks | 
             component,
             title,
             surfacedBy,
+            effortHuman: effortHumanValue,
+            effortCc: effortCcValue,
             files: fileList,
             verify: verifyText,
         });
@@ -552,9 +579,15 @@ export function replaceFailureModes(
         throw new Error("Failure Modes requires at least one record");
     }
     const body = [
-        "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? |",
-        "|-----------|-------------------|----------|---------------|-----------|-------|",
+        "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |",
+        "|-----------|-------------------|----------|---------------|-----------|-------|---------|",
         ...rows.map((row, index) => {
+            if (!/^(yes|no|partial)$/.test(row.rescued)) {
+                throw new Error(`Failure Modes row ${index + 1} has invalid rescued value`);
+            }
+            if (!/^(yes|no|partial)$/.test(row.logged)) {
+                throw new Error(`Failure Modes row ${index + 1} has invalid logged value`);
+            }
             const values = [
                 row.codePath,
                 row.failure,
@@ -562,6 +595,7 @@ export function replaceFailureModes(
                 row.rescueAction,
                 row.userSees,
                 row.test,
+                row.logged,
             ].map((value, column) => markdownCell(value, `Failure Modes row ${index + 1} column ${column + 1}`));
             return `| ${values.join(" | ")} |`;
         }),
@@ -607,6 +641,12 @@ export function replaceImplementationTasks(
             }
             const title = markdownCell(task.title, `Implementation Tasks row ${index + 1} title`);
             const surfacedBy = markdownCell(task.surfacedBy, `Implementation Tasks row ${index + 1} surfacedBy`);
+            if (!isImplementationEffort(task.effortHuman)) {
+                throw new Error(`Implementation Tasks row ${index + 1} has invalid human effort`);
+            }
+            if (!isImplementationEffort(task.effortCc)) {
+                throw new Error(`Implementation Tasks row ${index + 1} has invalid Claude Code effort`);
+            }
             const verify = markdownCell(task.verify, `Implementation Tasks row ${index + 1} verify`);
             if (!Array.isArray(task.files) || task.files.length === 0) {
                 throw new Error(`Implementation Tasks row ${index + 1} requires files`);
@@ -624,6 +664,8 @@ export function replaceImplementationTasks(
             return [
                 `- [${task.checked ? "x" : " "}] **T${index + 1} (${task.priority})** — ${component} — ${title}`,
                 `  - Surfaced by: ${surfacedBy}`,
+                `  - Human effort: ${task.effortHuman}`,
+                `  - Claude Code effort: ${task.effortCc}`,
                 `  - Files: ${files.join(", ")}`,
                 `  - Verify: ${verify}`,
             ].join("\n");

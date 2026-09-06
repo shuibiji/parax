@@ -34,15 +34,23 @@ function writeSites(): WriteSite[] {
             if (!line.includes("parax-review-log.ts write")) {
                 return;
             }
-            const payload = line.match(/echo\s+'(\{.*?\})'/)?.[1];
+            const payload = line.match(/(?:echo|printf '%s')\s+'(\{.*?\})'/)?.[1];
             if (!payload) {
                 return;
             }
-            const type = payload.match(/"type"\s*:\s*"([^"]+)"/)?.[1];
+            const boundPlanReview = line.includes("parax-review-log.ts write-plan-review");
+            const type = boundPlanReview
+                ? "plan-review"
+                : payload.match(/"type"\s*:\s*"([^"]+)"/)?.[1];
             if (!type) {
                 return;
             }
             const keys = new Set([...payload.matchAll(/"([A-Za-z_][A-Za-z0-9_]*)"\s*:/g)].map((m) => m[1]!));
+            if (boundPlanReview) {
+                for (const field of ["type", "status", "plan"]) {
+                    keys.add(field);
+                }
+            }
             sites.push({
                 file: rel,
                 line: index + 1,
@@ -132,7 +140,45 @@ function planCaseWriteSites(): WriteSite[] {
     });
 }
 
-const sites = [...writeSites(), ...autoplanWriteSites(), ...planCaseWriteSites()];
+/**
+ * 收集 standalone Plan Review 事务中的 Outside Voice 映射点
+ * @returns Plan Review Outside Voice 台账映射点
+ */
+function planReviewOutsideVoiceWriteSites(): WriteSite[] {
+    const file = "bin/parax-review-log.ts";
+    const text = readFileSync(join(ROOT, file), "utf8");
+    const start = text.indexOf("if (input.outsideVoice !== null)");
+    const end = text.indexOf("return writeReviewRecords", start);
+    if (start < 0 || end < 0) {
+        throw new Error("Plan Review Outside Voice Ledger mapping is missing");
+    }
+    const section = text.slice(start, end);
+    const match = /\{\s*type: "outside-voice"[\s\S]*?\n\s*\}/.exec(section);
+    if (!match) {
+        throw new Error("Plan Review Outside Voice record is missing");
+    }
+    const source = match[0];
+    return [{
+        file,
+        line: text.slice(0, start + match.index).split("\n").length,
+        type: "outside-voice",
+        keys: new Set(
+            [...source.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*):/gm)]
+                .map((field) => field[1]!),
+        ),
+        payload: source
+            .replace(/([A-Za-z_][A-Za-z0-9_]*):/g, '"$1":')
+            .replace(/\s+/g, ""),
+        command: "parax-review-log.ts write-plan-review",
+    }];
+}
+
+const sites = [
+    ...writeSites(),
+    ...autoplanWriteSites(),
+    ...planCaseWriteSites(),
+    ...planReviewOutsideVoiceWriteSites(),
+];
 
 /**
  * 筛选指定类型的台账写入点
@@ -184,14 +230,27 @@ describe("review ledger schema scenario 1", () => {
 
     test("review ledger schema scenario 4", () => {
         const planReview = forType("plan-review");
+        const autoplan = planReview.filter((site) => site.payload.includes('"via":"autoplan"'));
+        const standalone = planReview.filter((site) => !site.keys.has("via"));
         expect(planReview.length).toBeGreaterThanOrEqual(2);
         for (const site of planReview) {
             expectFields(site, ["plan", "issues_found", "unresolved"]);
         }
-        expect(planReview.some((site) => site.payload.includes('"via":"autoplan"')),
-            "plan-review lacks the Autoplan source").toBe(true);
-        expect(planReview.some((site) => !site.keys.has("via")),
-            "plan-review lacks a standalone record").toBe(true);
+        expect(autoplan.length, "plan-review lacks the Autoplan source").toBeGreaterThan(0);
+        for (const site of autoplan) {
+            for (const field of [
+                "critical_gaps", "mode", "scope_proposed", "scope_accepted", "scope_deferred",
+            ]) {
+                expect(site.keys.has(field), `${site.file}:${site.line} changes the Autoplan schema`)
+                    .toBe(false);
+            }
+        }
+        expect(standalone.length, "plan-review lacks a standalone record").toBeGreaterThan(0);
+        for (const site of standalone) {
+            expectFields(site, [
+                "critical_gaps", "mode", "scope_proposed", "scope_accepted", "scope_deferred",
+            ]);
+        }
 
         const engineering = forType("plan-eng-review");
         expect(engineering.length).toBeGreaterThanOrEqual(2);
@@ -269,15 +328,31 @@ describe("review ledger schema scenario 1", () => {
             .toBe(false);
     });
 
-    test("review ledger schema scenario 5", () => {
-        for (const type of ["adversarial-review", "outside-voice"]) {
-            const matching = forType(type);
-            expect(matching.length).toBeGreaterThan(0);
-            for (const site of matching) {
-                expectFields(site, ["source"]);
-                expect(site.keys.has("plan"), `${site.file}:${site.line} branch records must not include plan`).toBe(false);
+    test("Outside Voice bindings differ only for standalone Plan Review", () => {
+        const adversarial = forType("adversarial-review");
+        expect(adversarial.length).toBeGreaterThan(0);
+        for (const site of adversarial) {
+            expectFields(site, ["source"]);
+            expect(site.keys.has("plan"), `${site.file}:${site.line} branch records must not include plan`)
+                .toBe(false);
+        }
+
+        const outside = forType("outside-voice");
+        expect(outside.length).toBeGreaterThanOrEqual(3);
+        for (const site of outside) {
+            expectFields(site, ["source", "phase", "consensus_confirmed", "consensus_disagree"]);
+            const planReview = site.payload.includes('"phase":"plan-review"');
+            if (planReview) {
+                expectFields(site, ["plan", "findings"]);
+            } else {
+                expect(site.keys.has("plan"), `${site.file}:${site.line} branch records must not include plan`)
+                    .toBe(false);
+                expect(site.keys.has("findings"), `${site.file}:${site.line} branch records must not include findings`)
+                    .toBe(false);
             }
         }
+        expect(outside.filter((site) => site.payload.includes('"phase":"plan-review"')))
+            .toHaveLength(1);
     });
 
     test("review ledger schema scenario 6", () => {
@@ -285,7 +360,6 @@ describe("review ledger schema scenario 1", () => {
             .filter((site) => site.command.startsWith("echo "));
         expect(matching.map((site) => site.file).sort()).toEqual([
             "skills/plan-eng-review/sections/review-sections.md",
-            "skills/plan-review/sections/review-sections.md",
         ]);
 
         const root = mkdtempSync(join(tmpdir(), "parax-review-ledger-"));
@@ -364,9 +438,8 @@ describe("review ledger schema scenario 1", () => {
             expect(readResult.exitCode, output(readResult.stderr)).toBe(0);
             const [recordsText] = output(readResult.stdout).split("\n---HEAD---\n", 1);
             const records = JSON.parse(recordsText ?? "") as Array<Record<string, unknown>>;
-            expect(records.map((record) => record["phase"]).sort()).toEqual([
+            expect(records.map((record) => record["phase"])).toEqual([
                 "plan-eng-review",
-                "plan-review",
             ]);
             for (const record of records) {
                 expect(record["type"]).toBe("outside-voice");

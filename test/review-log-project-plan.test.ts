@@ -2,12 +2,22 @@
  * @fileoverview 验证评审台账按项目计划和当前分支筛选记录
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 const ROOT = join(import.meta.dir, "..");
+const CONFIG_CLI = join(ROOT, "bin", "parax-config.ts");
+const PLAN_CLI = join(ROOT, "bin", "parax-plan.ts");
 const REVIEW_LOG = join(ROOT, "bin", "parax-review-log.ts");
 const SLUG = join(ROOT, "bin", "parax-slug.ts");
 const dirs: string[] = [];
@@ -29,8 +39,24 @@ function run(cwd: string, home: string, args: string[], input = "") {
             ...process.env,
             HOME: home,
             PARAX_STATE_ROOT: join(home, ".parax"),
+            TMPDIR: join(home, "tmp"),
         },
     });
+}
+
+/**
+ * 读取命令输出中的固定键值
+ * @param output 命令标准输出
+ * @param key 固定字段名
+ * @returns 字段值
+ */
+function outputValue(output: string, key: string): string {
+    const prefix = `${key}=`;
+    const line = output.split("\n").find((candidate) => candidate.startsWith(prefix));
+    if (!line) {
+        throw new Error(`missing ${key} in command output`);
+    }
+    return line.slice(prefix.length);
 }
 
 /**
@@ -56,6 +82,53 @@ function writeReview(cwd: string, home: string, record: Record<string, unknown>)
 }
 
 /**
+ * 构建 standalone Plan Review 的严格批量语义输入
+ * @param overrides 主评审字段覆盖值
+ * @param outsideVoice 可选独立复核语义
+ * @returns 主评审和可选独立复核输入
+ */
+function planReviewInput(
+    overrides: Record<string, unknown> = {},
+    outsideVoice: Record<string, unknown> | null = null,
+): Record<string, unknown> {
+    return {
+        planReview: {
+            unresolved: 0,
+            critical_gaps: 0,
+            issues_found: 3,
+            mode: "HOLD_SCOPE",
+            scope_proposed: 0,
+            scope_accepted: 0,
+            scope_deferred: 0,
+            ...overrides,
+        },
+        outsideVoice,
+    };
+}
+
+/**
+ * 写入绑定正式计划的 standalone Plan Review 记录
+ * @param cwd 仓库路径
+ * @param home 隔离 HOME
+ * @param plan 正式计划路径
+ * @param input 主评审和可选独立复核输入
+ * @returns 子进程结果
+ */
+function writePlanReview(
+    cwd: string,
+    home: string,
+    plan: string,
+    input: Record<string, unknown> = planReviewInput(),
+) {
+    return run(
+        cwd,
+        home,
+        ["bun", REVIEW_LOG, "write-plan-review", plan],
+        JSON.stringify(input),
+    );
+}
+
+/**
  * 创建带提交和项目状态目录的仓库夹具
  * @returns 仓库、HOME 和项目路径
  */
@@ -66,6 +139,7 @@ function createRepoFixture(): {root: string; repo: string; home: string; project
     const home = join(root, "home");
     mkdirSync(repo);
     mkdirSync(home);
+    mkdirSync(join(home, "tmp"));
     git(repo, home, "init", "-q", "-b", "main");
     git(repo, home, "config", "user.name", "review fixture");
     git(repo, home, "config", "user.email", "review@fixture.test");
@@ -98,6 +172,403 @@ afterEach(() => {
     }
 });
 
+describe("standalone Plan Review records", () => {
+    test("atomically binds the main review and optional outside voice to one Plan", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
+        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const input = planReviewInput({}, {
+            source: "codex+subagent",
+            findings: 2,
+            consensus_confirmed: 1,
+            consensus_disagree: 1,
+        });
+
+        const first = writePlanReview(repo, home, plan, input);
+        expect(first.status, first.stderr).toBe(0);
+        const ledger = join(project, "main-reviews.jsonl");
+        const inode = statSync(ledger).ino;
+        const repeated = writePlanReview(repo, home, plan, input);
+        expect(repeated.status, repeated.stderr).toBe(0);
+        expect(repeated.stdout).toBe(first.stdout);
+        expect(statSync(ledger).ino).toBe(inode);
+
+        const matching = readReviews(repo, home)
+            .filter((record) => (
+                record["type"] === "plan-review"
+                || (
+                    record["type"] === "outside-voice"
+                    && record["phase"] === "plan-review"
+                )
+            ));
+        expect(matching).toHaveLength(2);
+        expect(Object.keys(matching[0]!)).toEqual([
+            "type", "ts", "status", "commit", "plan", "unresolved",
+            "critical_gaps", "issues_found", "mode", "scope_proposed",
+            "scope_accepted", "scope_deferred",
+        ]);
+        expect(matching[0]).toMatchObject({
+            type: "plan-review",
+            status: "clean",
+            plan: basename(plan),
+            ...(input["planReview"] as Record<string, unknown>),
+        });
+        expect(Object.keys(matching[1]!)).toEqual([
+            "type", "ts", "status", "commit", "plan", "phase", "source", "findings",
+            "consensus_confirmed", "consensus_disagree",
+        ]);
+        expect(matching[1]).toMatchObject({
+            type: "outside-voice",
+            status: "issues_found",
+            plan: basename(plan),
+            phase: "plan-review",
+            source: "codex+subagent",
+            findings: 2,
+            consensus_confirmed: 1,
+            consensus_disagree: 1,
+        });
+        expect(matching.every((record) => !Object.hasOwn(record, "via"))).toBe(true);
+    });
+
+    test("derives issues_open status from unresolved decisions and critical gaps", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
+        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+
+        const unresolved = writePlanReview(
+            repo,
+            home,
+            plan,
+            planReviewInput({unresolved: 1}),
+        );
+        expect(unresolved.status, unresolved.stderr).toBe(0);
+        const critical = writePlanReview(
+            repo,
+            home,
+            plan,
+            planReviewInput({critical_gaps: 1}),
+        );
+        expect(critical.status, critical.stderr).toBe(0);
+
+        expect(readReviews(repo, home).map((record) => record["status"]))
+            .toEqual(["issues_open", "issues_open"]);
+    });
+
+    test("rejects incomplete or invalid semantic input before writing", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
+        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const planReview = planReviewInput()["planReview"] as Record<string, unknown>;
+        const invalid = [
+            planReviewInput({mode: "full"}),
+            planReviewInput({unresolved: -1}),
+            planReviewInput({scope_proposed: "0"}),
+            planReviewInput({
+                mode: "SELECTIVE_EXPANSION",
+                scope_proposed: 1,
+                scope_accepted: 1,
+                scope_deferred: 1,
+            }),
+            planReviewInput({critical_gaps: 4, issues_found: 3}),
+            planReviewInput({status: "clean"}),
+            planReviewInput({unknown: 0}),
+            {
+                planReview: Object.fromEntries(
+                    Object.entries(planReview).filter(([field]) => field !== "critical_gaps"),
+                ),
+                outsideVoice: null,
+            },
+            planReviewInput({scope_proposed: 1}),
+            planReviewInput({}, {
+                source: "subagent",
+                findings: 1,
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
+            }),
+            planReviewInput({}, {
+                source: "unavailable",
+                findings: 0,
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
+            }),
+            planReviewInput({}, {
+                source: "codex+subagent",
+                findings: 1,
+                consensus_disagree: 0,
+            }),
+            planReviewInput({}, {
+                source: "codex+subagent",
+                findings: 1,
+                consensus_confirmed: 0,
+            }),
+            planReviewInput({}, {
+                source: "codex-only",
+                findings: 1,
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
+                extra: true,
+            }),
+            planReviewInput({}, {
+                source: "codex+subagent",
+                findings: -1,
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
+            }),
+            planReviewInput({}, {
+                source: "subagent-only",
+                findings: 1,
+                consensus_confirmed: 1,
+                consensus_disagree: 0,
+            }),
+            {...planReviewInput(), unknown: true},
+            {planReview},
+        ];
+
+        for (const input of invalid) {
+            const result = writePlanReview(repo, home, plan, input);
+            expect(result.status, JSON.stringify(input)).toBe(1);
+        }
+        expect(readReviews(repo, home)).toEqual([]);
+    });
+
+    test("renders deterministic Dashboard and Review Report bytes from the strict Ledger", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
+        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(writePlanReview(repo, home, plan).status).toBe(0);
+
+        const firstDashboard = run(repo, home, ["bun", REVIEW_LOG, "dashboard", plan]);
+        const secondDashboard = run(repo, home, ["bun", REVIEW_LOG, "dashboard", plan]);
+        expect(firstDashboard.status, firstDashboard.stderr).toBe(0);
+        expect(secondDashboard.stdout).toBe(firstDashboard.stdout);
+        expect(firstDashboard.stdout).toContain("| Review | Runs | Last Run | Status | Commit Drift |");
+        expect(firstDashboard.stdout).toContain("| Plan Review | 1 |");
+        expect(firstDashboard.stdout).toContain("| Mode | HOLD_SCOPE |");
+        expect(firstDashboard.stdout).toContain("| Skip Eng Review | false |");
+
+        const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        expect(report.status, report.stderr).toBe(0);
+        const reportPath = report.stdout.trim().slice("REVIEW_REPORT_TEMP=".length);
+        const body = readFileSync(reportPath, "utf8");
+        expect(statSync(reportPath).mode & 0o777).toBe(0o600);
+        expect(body).toContain(
+            "| Review | Trigger | Why | Runs | Status | Findings |",
+        );
+        expect(body).toContain(
+            "| Plan Review | /parax:plan-review | Scope and product direction | 1 | clean | 3 issues · 0 critical gaps |",
+        );
+        expect(body).toContain(
+            "| Outside Voice | automatic | Independent dual review | 0 | not run | — |",
+        );
+        expect(body).not.toContain("**OUTSIDE VOICE:**");
+        expect(body).toContain("**VERDICT:** CLEAN");
+        expect(body).toContain("**MODE:** HOLD_SCOPE");
+        expect(body).toContain("**SCOPE:** proposed 0 · accepted 0 · deferred 0");
+        expect(body.trimEnd().endsWith("NO UNRESOLVED DECISIONS")).toBe(true);
+    });
+
+    test("shows the effective skip_eng_review value without changing review status", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
+        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(writePlanReview(repo, home, plan).status).toBe(0);
+
+        const configured = run(repo, home, [
+            "bun",
+            CONFIG_CLI,
+            "set",
+            "skip_eng_review",
+            "true",
+        ]);
+        expect(configured.status, configured.stderr).toBe(0);
+
+        const dashboard = run(repo, home, ["bun", REVIEW_LOG, "dashboard", plan]);
+        expect(dashboard.status, dashboard.stderr).toBe(0);
+        expect(dashboard.stdout).toContain("| Skip Eng Review | true |");
+        expect(dashboard.stdout).toContain("| Plan Review | 1 |");
+        expect(dashboard.stdout).toContain("| clean | current |");
+    });
+
+    test("shows the selected Outside Voice source without changing main issue counts", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
+        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const written = writePlanReview(
+            repo,
+            home,
+            plan,
+            planReviewInput({}, {
+                source: "codex+subagent",
+                findings: 2,
+                consensus_confirmed: 1,
+                consensus_disagree: 1,
+            }),
+        );
+        expect(written.status, written.stderr).toBe(0);
+
+        const dashboard = run(repo, home, ["bun", REVIEW_LOG, "dashboard", plan]);
+        expect(dashboard.status, dashboard.stderr).toBe(0);
+        expect(dashboard.stdout).toContain("| Outside Voice | 1 |");
+        expect(dashboard.stdout).toContain(
+            "issues_found (codex+subagent; 2 findings; 1 confirmed; 1 disagree)",
+        );
+
+        const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        expect(report.status, report.stderr).toBe(0);
+        const reportPath = outputValue(report.stdout, "REVIEW_REPORT_TEMP");
+        const body = readFileSync(reportPath, "utf8");
+        expect(body).toContain(
+            "| Outside Voice | automatic | Independent dual review | 1 | issues_found | 2 findings · 1 confirmed · 1 disagree |",
+        );
+        expect(body).toContain(
+            "**OUTSIDE VOICE:** codex+subagent · 2 findings · 1 confirmed · 1 disagree",
+        );
+        expect(body).toContain("| Plan Review | /parax:plan-review | Scope and product direction | 1 | clean | 3 issues · 0 critical gaps |");
+    });
+
+    test("publishes the TypeScript Report through a complete Plan revision and reuses an exact rerun", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
+        const caseBody = [
+            "### S1: Existing behavior",
+            "Given an existing record",
+            "When the user reads it",
+            "Then the service returns HTTP 200",
+        ].join("\n");
+        const original = [
+            "# Plan",
+            "",
+            "## Problem Statement",
+            "Build the selected behavior.",
+            "",
+            "## PARAX CASE REPORT",
+            "",
+            caseBody,
+            "",
+        ].join("\n");
+        writeFileSync(plan, original);
+        expect(writePlanReview(repo, home, plan, planReviewInput({
+            unresolved: 2,
+            critical_gaps: 1,
+            issues_found: 4,
+            mode: "SELECTIVE_EXPANSION",
+            scope_proposed: 3,
+            scope_accepted: 2,
+            scope_deferred: 1,
+        })).status).toBe(0);
+
+        let firstPublished = "";
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const rendered = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+            expect(rendered.status, rendered.stderr).toBe(0);
+            const reportPath = outputValue(rendered.stdout, "REVIEW_REPORT_TEMP");
+            const prepared = run(repo, home, ["bun", PLAN_CLI, "prepare-revision", plan]);
+            expect(prepared.status, prepared.stderr).toBe(0);
+            const revision = outputValue(prepared.stdout, "PLAN_TEMP");
+            const replaced = run(
+                repo,
+                home,
+                ["bun", PLAN_CLI, "replace-review-report", revision, reportPath],
+            );
+            expect(replaced.status, replaced.stderr).toBe(0);
+            const staged = run(repo, home, ["bun", PLAN_CLI, "read-revision", revision]);
+            expect(staged.status, staged.stderr).toBe(0);
+            const published = run(
+                repo,
+                home,
+                ["bun", PLAN_CLI, "publish-revision", plan, revision],
+            );
+            expect(published.status, published.stderr).toBe(0);
+            const readback = run(repo, home, ["bun", PLAN_CLI, "read-published", plan]);
+            expect(readback.status, readback.stderr).toBe(0);
+            const snapshot = JSON.parse(readback.stdout) as {
+                body: string;
+                planBase: {sections: {problemStatement: string}};
+                caseReport: string;
+            };
+            expect(snapshot.planBase.sections.problemStatement)
+                .toBe("Build the selected behavior.");
+            expect(snapshot.caseReport).toBe(`${caseBody}\n`);
+            expect(snapshot.body.match(/^## PARAX REVIEW REPORT$/gm)).toHaveLength(1);
+            expect(snapshot.body).toContain(
+                "| Plan Review | /parax:plan-review | Scope and product direction | 1 | issues_open | 4 issues · 1 critical gaps |",
+            );
+            expect(snapshot.body).toContain("**MODE:** SELECTIVE_EXPANSION");
+            expect(snapshot.body).toContain(
+                "**SCOPE:** proposed 3 · accepted 2 · deferred 1",
+            );
+            expect(snapshot.body).toContain("UNRESOLVED DECISIONS: 2");
+            expect(snapshot.body.indexOf("## PARAX REVIEW REPORT"))
+                .toBeLessThan(snapshot.body.indexOf("## PARAX CASE REPORT"));
+            if (attempt === 0) {
+                firstPublished = snapshot.body;
+            } else {
+                expect(snapshot.body).toBe(firstPublished);
+            }
+        }
+
+        expect(readReviews(repo, home).filter((record) => record["type"] === "plan-review"))
+            .toHaveLength(1);
+    });
+
+    test("reports commit drift and ignores records older than seven days", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
+        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(writePlanReview(repo, home, plan).status).toBe(0);
+        writeFileSync(join(repo, "changed.txt"), "changed\n");
+        git(repo, home, "add", "changed.txt");
+        git(repo, home, "commit", "-qm", "change after review");
+
+        const drifted = run(repo, home, ["bun", REVIEW_LOG, "dashboard", plan]);
+        expect(drifted.status, drifted.stderr).toBe(0);
+        expect(drifted.stdout).toContain("| Plan Review | 1 |");
+        expect(drifted.stdout).toContain("| 1 commits |");
+
+        const ledger = join(project, "main-reviews.jsonl");
+        const record = JSON.parse(readFileSync(ledger, "utf8")) as Record<string, unknown>;
+        record["ts"] = "2020-01-01T00:00:00.000Z";
+        writeFileSync(ledger, `${JSON.stringify(record)}\n`);
+        const stale = run(repo, home, ["bun", REVIEW_LOG, "dashboard", plan]);
+        expect(stale.status, stale.stderr).toBe(0);
+        expect(stale.stdout).toContain("| Plan Review | 0 | — | not run | — |");
+    });
+
+    test("uses the Ledger count as the final unresolved Report status", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
+        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(writePlanReview(
+            repo,
+            home,
+            plan,
+            planReviewInput({unresolved: 2}),
+        ).status).toBe(0);
+
+        const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        expect(report.status, report.stderr).toBe(0);
+        const reportPath = report.stdout.trim().slice("REVIEW_REPORT_TEMP=".length);
+        expect(readFileSync(reportPath, "utf8").trimEnd().endsWith(
+            "UNRESOLVED DECISIONS: 2",
+        )).toBe(true);
+    });
+
+    test("blocks Dashboard and Report when the Ledger is malformed", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
+        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(writePlanReview(repo, home, plan).status).toBe(0);
+        writeFileSync(join(project, "main-reviews.jsonl"), "not-json\n");
+
+        for (const command of ["dashboard", "render-report"]) {
+            const result = run(repo, home, ["bun", REVIEW_LOG, command, plan]);
+            expect(result.status, command).toBe(1);
+            expect(result.stderr, command).toContain("review ledger has invalid JSON");
+            expect(result.stdout, command).toBe("");
+        }
+    });
+});
+
 describe("project-plan review evidence", () => {
     test("follows a selected plan across a branch switch without importing branch-only rows", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-project-review-"));
@@ -106,6 +577,7 @@ describe("project-plan review evidence", () => {
         const home = join(root, "home");
         mkdirSync(repo);
         mkdirSync(home);
+        mkdirSync(join(home, "tmp"));
         git(repo, home, "init", "-q", "-b", "main");
         git(repo, home, "config", "user.name", "review fixture");
         git(repo, home, "config", "user.email", "review@fixture.test");
@@ -118,8 +590,16 @@ describe("project-plan review evidence", () => {
         const project = join(home, ".parax", "projects", slugResult.stdout.trim());
         mkdirSync(project, {recursive: true});
         const plan = "review-fixture-main-plan-20260820-100000.md";
-        writeFileSync(join(project, plan), "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const planPath = join(project, plan);
+        writeFileSync(planPath, "# Plan\n\n## Problem Statement\nBuild it.\n");
 
+        const planReview = writePlanReview(repo, home, planPath, planReviewInput({}, {
+            source: "subagent-only",
+            findings: 1,
+            consensus_confirmed: 0,
+            consensus_disagree: 0,
+        }));
+        expect(planReview.status, planReview.stderr).toBe(0);
         writeReview(repo, home, {
             type: "plan-eng-review",
             plan,
@@ -143,8 +623,19 @@ describe("project-plan review evidence", () => {
         const read = run(repo, home, ["bun", REVIEW_LOG, "read"]);
         expect(read.status, read.stderr).toBe(0);
         const records = JSON.parse(read.stdout.split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
-        expect(records.some((record) => record.type === "plan-eng-review" && record.plan === plan)).toBe(true);
-        expect(records.some((record) => record.type === "outside-voice")).toBe(false);
+        expect(records.some((record) => record.type === "plan-review" && record.plan === plan))
+            .toBe(true);
+        expect(records.some((record) => (
+            record.type === "outside-voice"
+            && record.plan === plan
+            && record.phase === "plan-review"
+        ))).toBe(true);
+        expect(records.some((record) => record.type === "plan-eng-review" && record.plan === plan))
+            .toBe(true);
+        expect(records.some((record) => (
+            record.type === "outside-voice"
+            && record.phase === "plan-eng-review"
+        ))).toBe(false);
     });
 
     test("keeps full Design review Plan evidence separate from branch-only Design rows", () => {

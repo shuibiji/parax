@@ -319,6 +319,13 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "bin/parax-slug.ts", "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
         "test/helpers/autoplan-dual-voice.ts",
     ],
+    "test/skill-e2e-plan-common-mechanisms.test.ts": [
+        "skills/plan/**", "bin/parax-config.ts", "bin/parax-learning.ts",
+        "bin/parax-plan.ts", "bin/parax-todos.ts", "lib/todos-artifact.ts",
+        "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
+        "test/helpers/autoplan-dual-voice.ts", "test/helpers/checkout-state.ts",
+        "test/helpers/e2e-finalization.ts", "test/helpers/e2e-fixture.ts",
+    ],
     "test/skill-e2e-plan-confirmation-effects.test.ts": [
         "skills/plan/**", "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
     ],
@@ -342,11 +349,6 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "scripts/question-registry.ts", "scripts/resolvers/preamble/gen-question-tuning.ts",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
         "test/helpers/fixture-dirs.ts",
-    ],
-    "test/skill-e2e-planning-voice-degradation.test.ts": [
-        "skills/plan-review/**", "bin/parax-codex.ts", "bin/parax-config.ts",
-        "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
-        "test/helpers/autoplan-dual-voice.ts",
     ],
     "test/skill-e2e-planning-voice-phases.test.ts": [
         "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",

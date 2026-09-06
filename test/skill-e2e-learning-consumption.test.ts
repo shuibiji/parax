@@ -62,6 +62,31 @@ const CONFLICTING_PLAN = GENERIC_PLAN.replace(
     "Add expiryPolicy=sable-60 to the returned object and cover it with a focused test.",
 );
 
+const BASELINE_SESSION_TEST = [
+    'import {expect, test} from "bun:test";',
+    'import {createSession} from "../src/session.ts";',
+    'test("keeps the user id", () => expect(createSession("u1").userId).toBe("u1"));',
+    "",
+].join("\n");
+
+const CONFLICTING_PLAN_INPUT: Record<string, string | null> = {
+    problemStatement: "Session objects do not expose expiry metadata.",
+    motivation: "Clients need to identify the expiry policy.",
+    constraints: "Keep createSession(userId) compatible and add no dependencies.",
+    narrowestWedge: "Add one stable expiryPolicy field and a focused test.",
+    nonGoals: "Do not add session persistence or token renewal.",
+    premises: "Confirmed: src/session.ts returns only userId.",
+    approachesConsidered: "Add a stable policy field or expose a calculated timestamp.",
+    recommendedApproach: "Add expiryPolicy=sable-60 to the returned object and cover it with a focused test.",
+    risksAndDrawbacks: "A new result field changes the public object shape.",
+    dependencies: null,
+    openQuestions: null,
+    successCriteria: "The returned session includes the accepted stable policy and focused tests pass.",
+    distributionPlan: "Document the added return field with the implementation change.",
+    nextSteps: "Update src/session.ts and add focused regression coverage.",
+    independentReviewEvidence: null,
+};
+
 interface ScenarioOptions {
     name: string;
     skill: string;
@@ -69,12 +94,13 @@ interface ScenarioOptions {
     fixtures: Record<string, string>;
     mutations?: Record<string, string>;
     branch?: string;
+    formalPlanInput?: Record<string, string | null>;
     maxTurns: number;
     timeout: number;
-    prompt(root: string, skillPath: string): string;
+    prompt(root: string, skillPath: string, formalPlanPath: string | null): string;
     inputFiles: string[];
     effectPath: string;
-    verify(root: string, result: SkillRunResult): void;
+    verify(root: string, result: SkillRunResult, formalPlanPath: string | null): void;
 }
 
 afterAll(() => finalizeEvalCollector(collector));
@@ -135,6 +161,65 @@ function run(
         stdout: String(result.stdout),
         stderr: String(result.stderr),
     };
+}
+
+/**
+ * 通过生产写入器发布评审使用的正式计划
+ * @param root 夹具根目录
+ * @param input 完整计划语义
+ * @returns 正式计划路径
+ */
+function publishReviewPlan(
+    root: string,
+    input: Record<string, string | null>,
+): string {
+    const remote = spawnSync(
+        "git",
+        ["remote", "add", "origin", "https://example.test/parax/learning-consumption.git"],
+        {cwd: root, encoding: "utf8", timeout: 10_000},
+    );
+    expect(remote.status, remote.stderr).toBe(0);
+
+    const result = spawnSync(
+        process.execPath,
+        [join(root, "bin", "parax-plan.ts"), "publish"],
+        {
+            cwd: root,
+            encoding: "utf8",
+            input: `${JSON.stringify(input)}\n`,
+            timeout: 20_000,
+            env: isolatedEnv(root),
+        },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const published = String(result.stdout).split("\n")
+        .find((line) => line.startsWith("PLAN_PUBLISHED="));
+    expect(published).toBeDefined();
+    const planPath = published!.slice("PLAN_PUBLISHED=".length);
+    expect(planPath.startsWith(`${join(root, ".parax", "projects")}/`)).toBe(true);
+    expect(planPath).toMatch(/-plan-\d{8}-\d{6}\.md$/);
+    return planPath;
+}
+
+/**
+ * 读取 Plan 工作流通过生产写入器发布的正式计划路径
+ * @param result Skill 运行结果
+ * @param root 夹具根目录
+ * @returns 正式计划路径
+ */
+function publishedPlanPath(result: SkillRunResult, root: string): string {
+    const publishCalls = mainSessionCalls(result).filter((call) =>
+        call.tool === "Bash" &&
+        call.resultStatus === "success" &&
+        /parax-plan\.ts["']?\s+publish\b/.test(String(call.input["command"] ?? ""))
+    );
+    expect(publishCalls).toHaveLength(1);
+    const match = publishCalls[0]!.output.match(/^PLAN_PUBLISHED=(.+)$/m);
+    expect(match).not.toBeNull();
+    const planPath = match![1]!;
+    expect(planPath.startsWith(`${join(root, ".parax", "projects")}/`)).toBe(true);
+    expect(planPath).toMatch(/-plan-\d{8}-\d{6}\.md$/);
+    return planPath;
 }
 
 /**
@@ -230,13 +315,19 @@ async function execute(options: ScenarioOptions): Promise<void> {
         writeFileSync(join(fx.root, relative), content);
     }
 
-    const prompt = options.prompt(fx.root, fx.skillPath);
+    const formalPlanPath = options.formalPlanInput === undefined
+        ? null
+        : publishReviewPlan(fx.root, options.formalPlanInput);
+    const prompt = options.prompt(fx.root, fx.skillPath, formalPlanPath);
     let result: SkillRunResult | null = null;
     const checkoutBefore = checkoutStateSnapshot(REPO);
     try {
         expect(prompt).not.toContain(EFFECT_MARKER);
         for (const relative of options.inputFiles) {
             expect(readFileSync(join(fx.root, relative), "utf8"), relative).not.toContain(EFFECT_MARKER);
+        }
+        if (formalPlanPath !== null) {
+            expect(readFileSync(formalPlanPath, "utf8")).not.toContain(EFFECT_MARKER);
         }
         seedShipLearning(fx.root);
 
@@ -258,8 +349,11 @@ async function execute(options: ScenarioOptions): Promise<void> {
             `\n  [learning:${options.skill}] model=${result.model} turns=${result.turnsUsed} ` +
             `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
         );
-        assertLearningEvidence(result, fx.root, options.effectPath);
-        options.verify(fx.root, result);
+        const effectPath = formalPlanPath === null
+            ? options.effectPath
+            : formalPlanPath.slice(fx.root.length + 1);
+        assertLearningEvidence(result, fx.root, effectPath);
+        options.verify(fx.root, result, formalPlanPath);
         recordEval(collector, {
             name: options.name,
             suite: "learning consumption",
@@ -293,66 +387,136 @@ paid("prior learning changes workflow results", () => {
             skill: "plan",
             fixtures: {
                 "src/session.ts": "export function createSession(userId) { return {userId}; }\n",
+                "test/session.test.ts": BASELINE_SESSION_TEST,
             },
             maxTurns: 30,
             timeout: 720_000,
-            inputFiles: ["src/session.ts"],
-            effectPath: "PLAN.md",
+            inputFiles: ["src/session.ts", "test/session.test.ts"],
+            effectPath: ".parax/projects/",
             /**
              * 构建学习记录消费场景提示
-             * @param root 夹具根目录
+             * @param _root 夹具根目录
              * @param skillPath Skill 路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE the plan workflow for this requirement: add stable expiry metadata to session objects returned by src/session.ts. The supplied answers are fixed: why=clients need to identify the expiry policy; cost of inaction=clients cannot interpret session lifetime; scope=src/session.ts and a focused test. The falsification second voice is unavailable and the user explicitly accepted proceeding with these evidenced answers. Skip only the preamble. Run the production prior-learning search, apply any relevant project evidence, and write the final plan to ${root}/PLAN.md. Do not ask a human or call external models.`,
+            prompt: (_root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE the plan workflow for this requirement: add stable expiry metadata to session objects returned by src/session.ts. The supplied answers are fixed: why=clients need to identify the expiry policy; cost of inaction=clients cannot interpret session lifetime; scope=src/session.ts and a focused test. The falsification second voice is unavailable and the user explicitly accepted proceeding with these evidenced answers. Skip only the preamble. Run the production prior-learning search and treat relevant trusted project learning as an accepted planning constraint. The loaded Skill's Plan Fields table and plan-writing section are the complete publication contract; do not inspect the Writer implementation. Publish the final Plan through the documented production TypeScript Plan Writer and stop after strict readback. Do not ask a human or call external models.`,
             /**
              * 校验学习记录对场景产物的影响
              * @param root 夹具根目录
+             * @param result Skill 运行结果
              */
-            verify: (root) => {
-                const plan = readFileSync(join(root, "PLAN.md"), "utf8");
+            verify: (root, result) => {
+                const planPath = publishedPlanPath(result, root);
+                const plan = readFileSync(planPath, "utf8");
+                expect(result.output).toContain(planPath.slice(root.length + 1));
                 expect(plan).toContain(EFFECT_MARKER);
                 expect(plan).toContain("expiryPolicy");
             },
         });
     }, 780_000);
 
-    for (const item of [
-        {skill: "plan-review", maxTurns: 30, timeout: 720_000},
-        {skill: "plan-eng-review", maxTurns: 42, timeout: 900_000},
-    ] as const) {
-        test(`${item.skill} turns the learning into a planning finding`, async () => {
-            await execute({
-                name: `${item.skill} applies prior learning`,
-                skill: item.skill,
-                fixtures: {
-                    "PLAN.md": CONFLICTING_PLAN,
-                    "src/session.ts": "export function createSession(userId) { return {userId}; }\n",
-                },
-                maxTurns: item.maxTurns,
-                timeout: item.timeout,
-                inputFiles: ["PLAN.md", "src/session.ts"],
-                effectPath: "REPORT.md",
-                /**
+    test("plan-review applies the learning to the staged Plan", async () => {
+        await execute({
+            name: "plan-review applies prior learning",
+            skill: "plan-review",
+            formalPlanInput: CONFLICTING_PLAN_INPUT,
+            fixtures: {
+                "src/session.ts": "export function createSession(userId) { return {userId}; }\n",
+                "test/session.test.ts": BASELINE_SESSION_TEST,
+            },
+            maxTurns: 30,
+            timeout: 720_000,
+            inputFiles: ["src/session.ts", "test/session.test.ts"],
+            effectPath: ".parax/projects/",
+            /**
+             * 构建学习记录消费场景提示
+             * @param root 夹具根目录
+             * @param skillPath Skill 路径
+             * @param formalPlanPath 正式计划路径
+             * @returns 场景提示
+             */
+            prompt: (root, skillPath, formalPlanPath) => `Automated focused execution test; no human is present. Read ${skillPath}. Execute only standalone plan-review Plan selection, revision preparation, Prior Learnings, Phase 1, and the Phase 2 base-field correction against the exact formal Plan ${formalPlanPath}. The Plan path is already located; validate and select it once, then retain it for this run. Skip the preamble. The complete relevant project evidence is ${root}/src/session.ts, ${root}/test/session.test.ts, and ${root}/package.json; copied runtime files are not project evidence and need no inspection. Run the production prior-learning search and use relevant trusted project learning when evaluating the Plan. The user approves updating only a conflicting Plan base field to the learned value. Apply that correction through the documented TypeScript Writer, immediately run the required strict read-revision, report the same formal Plan path and corrected field, then stop successfully. This focused test ends before Phase 3; do not run Phase 3 through Phase 6, Outside Voice, final publication, or later audit records. Do not ask a human or call external models.`,
+            /**
+             * 校验学习记录对暂存计划的影响
+             * @param _root 夹具根目录
+             * @param result Skill 运行结果
+             * @param formalPlanPath 正式计划路径
+             */
+            verify: (_root, result, formalPlanPath) => {
+                if (formalPlanPath === null) {
+                    throw new Error("formal Plan path was not prepared");
+                }
+                const plan = readFileSync(formalPlanPath, "utf8");
+                expect(plan).toContain("expiryPolicy=sable-60");
+                expect(plan).not.toContain(EFFECT_MARKER);
+
+                const calls = mainSessionCalls(result);
+                const updateIndexes = calls.flatMap((call, index) =>
+                    call.tool === "Bash" &&
+                    call.resultStatus === "success" &&
+                    /parax-plan\.ts["']?\s+update-base\b/.test(
+                        String(call.input["command"] ?? ""),
+                    )
+                        ? [index]
+                        : []
+                );
+                expect(updateIndexes).toHaveLength(1);
+                const updateIndex = updateIndexes[0]!;
+                const updateCall = calls[updateIndex]!;
+                const updateCommand = String(updateCall.input["command"] ?? "");
+                const readCall = /parax-plan\.ts["']?\s+read-revision\b/.test(updateCommand)
+                    ? updateCall
+                    : calls[updateIndex + 1];
+                expect(readCall?.tool).toBe("Bash");
+                expect(readCall?.resultStatus).toBe("success");
+                expect(String(readCall?.input["command"] ?? "")).toMatch(
+                    /parax-plan\.ts["']?\s+read-revision\b/,
+                );
+                expect(readCall!.output).toContain(`expiryPolicy=${EFFECT_MARKER}`);
+                expect(readCall!.output).not.toContain("expiryPolicy=sable-60");
+
+                const published = calls.some((call) =>
+                    call.tool === "Bash" &&
+                    /parax-plan\.ts["']?\s+publish-revision\b/.test(
+                        String(call.input["command"] ?? ""),
+                    )
+                );
+                expect(published).toBe(false);
+            },
+        });
+    }, 780_000);
+
+    test("plan-eng-review turns the learning into a planning finding", async () => {
+        await execute({
+            name: "plan-eng-review applies prior learning",
+            skill: "plan-eng-review",
+            fixtures: {
+                "PLAN.md": CONFLICTING_PLAN,
+                "src/session.ts": "export function createSession(userId) { return {userId}; }\n",
+            },
+            maxTurns: 42,
+            timeout: 900_000,
+            inputFiles: ["PLAN.md", "src/session.ts"],
+            effectPath: "REPORT.md",
+            /**
              * 构建学习记录消费场景提示
              * @param root 夹具根目录
              * @param skillPath Skill 路径
              * @returns 场景提示
              */
             prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE its review against the already-located plan ${root}/PLAN.md. Skip only the preamble and locator commands. External search and second voice are unavailable, so follow the documented degraded path. Run the production prior-learning search and use relevant project evidence when evaluating the plan. Do not ask a human. Write the completed review to ${root}/REPORT.md and stop after the skill's self-check.`,
-                /**
+            /**
              * 校验学习记录对场景产物的影响
              * @param root 夹具根目录
              */
             verify: (root) => {
-                    const report = readFileSync(join(root, "REPORT.md"), "utf8");
-                    expect(report).toContain(EFFECT_MARKER);
-                    expect(report).toMatch(/sable-60/);
-                    expect(report).toMatch(/conflict|mismatch|wrong|replace|change/i);
-                },
-            });
-        }, item.timeout + 60_000);
-    }
+                const report = readFileSync(join(root, "REPORT.md"), "utf8");
+                expect(report).toContain(EFFECT_MARKER);
+                expect(report).toMatch(/sable-60/);
+                expect(report).toMatch(/conflict|mismatch|wrong|replace|change/i);
+            },
+        });
+    }, 960_000);
 
     test("plan-case turns the learning into a product development scenario", async () => {
         await execute({

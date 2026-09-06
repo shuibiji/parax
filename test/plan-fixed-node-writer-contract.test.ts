@@ -37,7 +37,7 @@ describe("TypeScript-owned Plan nodes", () => {
         expect(resolver).toContain('"tasks": [');
         expect(resolver).toContain('"placeholder": null');
         expect(resolver).toContain("parax-plan.ts replace-tasks");
-        expect(resolver).toContain("TypeScript writer assigns");
+        expect(resolver.replace(/\s+/g, " ")).toContain("TypeScript writer assigns");
         expect(resolver).not.toContain("**Markdown section** (write into plan body)");
         expect(resolver).not.toContain('map("- [ ] **T');
     });

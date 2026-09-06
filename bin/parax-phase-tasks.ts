@@ -17,11 +17,13 @@ import {basename, dirname, join, resolve} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
+    type ImplementationEffort,
+    type ImplementationTaskDraft,
     PLAN_FILE_PATTERN,
     checkPlanArtifactShape,
     extractImplementationTasks,
+    isImplementationEffort,
 } from "../lib/plan-artifact.ts";
-import type {ImplementationTaskDraft} from "../lib/plan-artifact.ts";
 import {collaborationPaths} from "../lib/project-settings.ts";
 import {slugify} from "./parax-slug.ts";
 
@@ -33,7 +35,8 @@ const METADATA_FIELDS = [
 ] as const;
 // 单条任务记录的固定字段顺序
 const TASK_FIELDS = [
-    "kind", "priority", "component", "files", "title", "source_finding", "verify",
+    "kind", "priority", "component", "files", "effort_human", "effort_cc",
+    "title", "source_finding", "verify",
 ] as const;
 // 阶段任务产物的固定文件名
 const ARTIFACT_BASENAME = /^tasks-(plan-review|plan-design-review|plan-eng-review)-(\d{8})-(\d{6})\.jsonl$/;
@@ -68,6 +71,8 @@ interface PhaseTaskRecord {
     priority: "P1" | "P2" | "P3";
     component: string;
     files: string[];
+    effort_human: ImplementationEffort;
+    effort_cc: ImplementationEffort;
     title: string;
     source_finding: string;
     verify: string;
@@ -412,6 +417,13 @@ function parseTask(
     if (record.priority !== "P1" && record.priority !== "P2" && record.priority !== "P3") {
         throw new Error(`task record ${index} priority must be P1, P2, or P3`);
     }
+    for (const field of ["effort_human", "effort_cc"] as const) {
+        if (!isImplementationEffort(record[field])) {
+            throw new Error(
+                `task record ${index} ${field} must match ~<positive integer><min|h|d|w>`,
+            );
+        }
+    }
     for (const field of ["component", "title", "source_finding", "verify"] as const) {
         oneLine(record[field], `task record ${index} ${field}`);
     }
@@ -502,6 +514,8 @@ function tasksFromPlan(
     priority: "P1" | "P2" | "P3";
     component: string;
     files: string[];
+    effortHuman: ImplementationEffort;
+    effortCc: ImplementationEffort;
     title: string;
     sourceFinding: string;
     verify: string;
@@ -535,6 +549,8 @@ function tasksFromPlan(
                 priority: task.priority,
                 component: task.component,
                 files: task.files,
+                effortHuman: task.effortHuman,
+                effortCc: task.effortCc,
                 title: task.title,
                 sourceFinding: task.surfacedBy.slice(prefix.length),
                 verify: task.verify,
@@ -593,6 +609,8 @@ function artifactMatches(
         return record.priority === task.priority
             && record.component === task.component
             && JSON.stringify(record.files) === JSON.stringify(task.files)
+            && record.effort_human === task.effortHuman
+            && record.effort_cc === task.effortCc
             && record.title === task.title
             && record.source_finding === task.sourceFinding
             && record.verify === task.verify;
@@ -648,6 +666,8 @@ function publishArtifact(
                         priority: task.priority,
                         component: task.component,
                         files: task.files,
+                        effort_human: task.effortHuman,
+                        effort_cc: task.effortCc,
                         title: task.title,
                         source_finding: task.sourceFinding,
                         verify: task.verify,
@@ -715,6 +735,8 @@ function selectTasks(
         component: task.component,
         title: task.title,
         surfacedBy: `${task.phase} — ${task.source_finding}`,
+        effortHuman: task.effort_human,
+        effortCc: task.effort_cc,
         files: task.files,
         verify: task.verify,
     }));

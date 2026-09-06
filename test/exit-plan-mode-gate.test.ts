@@ -12,7 +12,6 @@ const GATE_SKILLS = ["plan-review", "plan-eng-review", "codex"] as const;
 // 消费评审报告写入规则的产物
 const REPORT_CONSUMERS: readonly {skill: string; file: string}[] = [
     {skill: "codex", file: "skills/codex/SKILL.md"},
-    {skill: "plan-review", file: "skills/plan-review/sections/review-sections.md"},
     {skill: "plan-eng-review", file: "skills/plan-eng-review/sections/review-sections.md"},
 ];
 
@@ -123,9 +122,9 @@ describe("gate generator remains blocking", () => {
             .toMatch(/bolded one\s+does NOT count/);
     });
 
-    test("embeds the exact generator output in every gated Skill", () => {
-        const gate = genExitPlanModeGate();
+    test("embeds each Skill's exact generator output", () => {
         for (const skill of GATE_SKILLS) {
+            const gate = genExitPlanModeGate(skill === "plan-review" ? skill : undefined);
             const markdown = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
             expect(
                 markdown.includes(gate),

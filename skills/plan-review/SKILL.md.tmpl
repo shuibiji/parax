@@ -1,20 +1,20 @@
 ---
 name: plan-review
 description: |
-  Reviews an existing Plan's direction, premises, scope, alternatives, consistency,
-  and completeness. Use for this focused review; use autoplan for the full review chain.
+  Reviews one existing formal Plan as a standalone workflow. Challenges its premises,
+  scope, alternatives, technical completeness, and delivery risks before implementation.
 allowed-tools:
   - Bash
   - Read
   - Glob
   - Grep
   - Write
-  - Edit
-  - AskUserQuestion
+  - WebSearch
   - Agent
+  - AskUserQuestion
 when_to_use: |
-  Use when the user wants one existing Plan reviewed for direction, premises, scope,
-  alternatives, or completeness, such as “review this Plan's direction”. Use autoplan for the complete chain.
+  Use when the user wants one existing Plan reviewed directly for direction, scope,
+  alternatives, risks, or completeness.
 preamble-tier: 2
 metadata:
   version: "1.0.0"
@@ -24,113 +24,100 @@ metadata:
 
 {{PREAMBLE}}
 
-Review the Plan's approach and stage every accepted body change before publication.
-Every finding MUST cite a specific sentence from the staged Plan. `PLAN_FILE` remains the
-immutable durable target during review; only `PLAN_TEMP` is read or edited until the final
-validated `publish-revision` command succeeds.
+# Plan Review
+
+Review one selected formal Plan. Do not implement code. Keep the Plan's identity and update that same
+file only after the user has decided every proposed change.
+
+Every formal Plan change goes through the existing TypeScript writers and the one staged revision.
+Never use Write, Edit, shell redirection, copy, or rename to modify `PLAN_FILE` or construct its fixed
+headings. The Write tool may create only the semantic JSON and prompt inputs explicitly required below.
+Whenever a writer modifies `PLAN_TEMP`, immediately run `parax-plan.ts read-revision "$PLAN_TEMP"` and
+retain the successful complete object as the new `PLAN_SNAPSHOT`. The model never edits the durable Plan.
+
+---
+
+{{PRIOR_DECISIONS}}
+
+---
 
 {{PRIOR_LEARNINGS}}
 
+---
+
+## Phase 1: Context Gathering
+
+### Select and stage the formal Plan
+
+1. {{PLAN_SELECTION_POLICY:plan-review}}
+2. Set `PLAN_FILE` to the exact selected durable Plan path and prepare one complete revision:
+
+   ```bash
+   bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+   ```
+
+   Retain all three identities:
+
+   - `PLAN_FILE`: the selected durable Plan
+   - `PLAN_TEMP`: the exact staged revision path returned by TypeScript
+   - `PLAN_SNAPSHOT`: the latest strict complete readback object
+
+3. Strictly read the staged revision:
+
+   ```bash
+   bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+   ```
+
+A non-zero prepare or read means the Plan is unreadable, malformed, or outside its canonical directory.
+STOP without writing any later artifact or record. Preserve `PLAN_TEMP` when it exists. A thin Plan is
+still reviewable: name a missing field instead of inventing text.
+
+### Gather the review evidence
+
+Load the current project TODO state before the first business question:
+
 {{TODOS_POLICY:read}}
+
+{{CODEGRAPH_PROBE}}
+
+Read the user's complete request, repository instructions, `CLAUDE.md`, `TODOS.md`, relevant architecture
+documents, prior decisions and learnings, and any retrospective records related to this Plan. Inspect the
+latest 30 commits, current branch difference, stash list, recently touched files, and relevant
+`TODO | FIXME | HACK | XXX` markers. Trace the current production entry points, callers, downstream
+consumers, persisted paths, configuration, and tests for every behavior the Plan proposes to change.
+
+Ask TypeScript for the newest strict Plan Direction matching this Repo and Branch:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan-direction.ts latest || exit $?
+```
+
+When it returns a path, retain that exact path and run
+`parax-plan-direction.ts read "<exact-path>"`; use the content as historical direction evidence. When it
+returns `none`, continue with no prior Plan Direction. Do not derive another path or bind that artifact to
+the selected Plan.
+
+Determine whether the Plan changes screens, components, visible states, interaction flows, responsive
+behavior, accessibility, or the design system. Retain this as `UI_SCOPE=yes|no` for the Design & UX check
+and the final recommendation. Collect credible counter-evidence to the Plan's premise and direction under
+the preamble's search-permission and evidence rules. A search that finds nothing is not proof that no
+counterexample exists.
+
+Before Phase 2, state the current behavior, the requested outcome, the Plan's affected boundary, what
+already exists, and which evidence remains uncertain. Every code claim uses `file:line` evidence.
+
+---
 
 {{SECTION_INDEX:plan-review}}
 
----
-
-## Step 0 — Pre-flight (every run)
-
-1. {{PLAN_SELECTION_POLICY:required}}
-2. **Prepare one complete staged revision.** Set `PLAN_FILE` to the exact selected durable
-   Plan path, then run:
-
-   ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE"
-   ```
-
-   Retain the returned `PLAN_TEMP` path. A non-zero exit means the published
-   Plan was unreadable, malformed, or outside its canonical directory: STOP without editing it.
-   From this point until Step 4.3 succeeds, every Plan Read and Edit MUST target `PLAN_TEMP`.
-   `PLAN_FILE` is the immutable publication target. Never copy, redirect, or rename staged bytes
-   onto `PLAN_FILE` yourself.
-
-3. **Read the staged Plan.** Read `PLAN_TEMP` in full — it is the frozen document under review; use it
-   as the source of truth for the requirement, constraints, and chosen direction. Review
-   whatever it contains: a thin or partial Plan (a missing or empty section) is itself a
-   review finding to raise when the missing content matters to the requirement. The fixed base
-   fields are optional, not a presence gate.
-   - `PLAN_TEMP` missing or unreadable → STOP. Preserve `PLAN_TEMP` for diagnosis;
-     do not modify `PLAN_FILE`.
-
-4. **Probe the codebase.** Without it you cannot judge whether the proposed work
-   already exists, is half-built, or conflicts with existing code. These are key
-   inputs to Direction and Scope dimensions.
-
-   {{CODEGRAPH_PROBE}}
-
-4. **Apply prior learnings.** Use only the strictly parsed results loaded by `_Prior learnings_`
-   above. Do not rerun the search or treat a parser failure as an empty result. For an applied
-   match, use the completion line required by that shared contract.
-
----
-
-{{BENEFITS_FROM}}
-
-## Step 1 — Premise Gate
-
-**Before auditing any dimension, isolate every claim in the plan doc that is
-presented as fact without evidence.** A premise is any statement that, if
-false, collapses the plan's reasoning. Go sentence by sentence through the
-Problem and Approach sections.
-
-For EACH premise, classify into exactly one bucket:
-
-- **confirmed** — the plan cites evidence (code path, doc reference, data,
-  prior artifact) that supports the claim. Quote BOTH the premise AND the
-  evidence.
-- **revised** — the claim needed adjustment after review. Record the original
-  text, the revision, and the reason.
-- **rejected** — the claim is contradicted by codebase evidence, external
-  sources, or internal inconsistency. Cite the counter-evidence.
-
-A premise that you merely agree with is NOT confirmed — only cite it as
-confirmed when the plan itself provides the evidence. A premise you
-merely suspect is wrong is NOT rejected — only when you have counter-evidence.
-
-**Premise Gate output (mandatory):**
-```
-Premise Gate: confirmed N · revised N · rejected N
-```
-
-If rejected > 0: this blocks the review. Use AskUserQuestion for each rejected
-premise. "Plan claims X, but counter-evidence shows Y. Revise the premise or
-keep it?" Options: Revise / Keep (user bears the risk). When one premise has both
-credible support and credible counter-evidence, present both in that same question with
-the deciding condition and recommendation; never ask one question per side.
-
-If confirmed == 0 AND revised == 0 AND rejected == 0: the plan contains no
-testable claims — flag as a finding (Direction dimension, HIGH severity).
-A plan with zero premises is a wishlist, not an engineering plan.
-
----
-
 {{SECTION:review-sections}}
 
-## Section self-check (before you finish)
+## Section self-check
 
-Confirm you Read the review section the Section index named, and executed every
-audit dimension (all seven), the counter-evidence pass, the outside voice, the
-verdict gate, and the review report in full. If you produced findings or the
-review report from memory without Reading `sections/review-sections.md`, stop
-and Read it now.
-
-## Next Steps
-
-Standalone review done.
-- FAIL → fix the problem in plan.md directly, then re-run this review.
-- PASS → Next: /plan-eng-review (technical review, recommended) or /autoplan (complete summary).
+Confirm that you read the generated `sections/review-sections.md` named by the Section index and executed
+its Phases 2-6 in order. Confirm every applicable review section ran, every substantive finding received
+its own AskUserQuestion, all accepted main-review changes reached the latest strict `PLAN_TEMP` before
+Outside Voice, the durable Plan published before later business records, and the Ledger-backed Report
+published before Learning and completion. If any check fails, stop at that exact boundary and report it.
 
 {{EXIT_PLAN_MODE_GATE}}
-
-{{TODOS_POLICY:add}}
-
-{{CAPTURE_LEARNINGS}}

@@ -69,6 +69,10 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
         values: ["enabled", "disabled"],
         interactive: true,
     },
+    skip_eng_review: {
+        default: "false",
+        values: ["true", "false"],
+    },
     question_tuning: {
         default: "false",
         values: ["true", "false"],

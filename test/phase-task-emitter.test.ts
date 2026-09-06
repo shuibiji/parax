@@ -14,7 +14,7 @@ const PRODUCERS = [
     {
         phase: "plan-review",
         path: "skills/plan-review/sections/review-sections.md",
-        planPublished: "PLAN_REVISION_PUBLISHED",
+        planPublished: "parax-plan.ts publish-revision",
     },
     {
         phase: "plan-design-review",
@@ -51,6 +51,14 @@ describe("phase task producer wiring", () => {
             expect(text).toContain("parax-plan.ts replace-tasks");
         });
     }
+
+    test("plan-review publishes both effort values from its typed task node", () => {
+        const text = product("skills/plan-review/sections/review-sections.md");
+        expect(text).toContain('"effortHuman": "~2h"');
+        expect(text).toContain('"effortCc": "~45min"');
+        expect(text).toContain("Human effort: ~2h");
+        expect(text).toContain("Claude Code effort: ~45min");
+    });
 
     test("no producer constructs or publishes JSONL in shell", () => {
         for (const producer of PRODUCERS) {

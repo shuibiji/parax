@@ -6,10 +6,41 @@
  * 生成计划评审结束阶段的退出检查
  *
  * 由 codex plan-review plan-eng-review 和 plan-design-review Skills 消费
+ * @param skillName 当前 Skill 名称
  * @returns 计划产物台账和章节顺序的阻断检查
  */
 
-export function genExitPlanModeGate(): string {
+export function genExitPlanModeGate(skillName?: string): string {
+    if (skillName === "plan-review") {
+        return `## EXIT PLAN MODE GATE (BLOCKING)
+
+Before calling ExitPlanMode, run this self-check. If any item fails, do the
+missing work — do NOT call ExitPlanMode:
+
+1. Run \`bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"\` after the most
+   recent report publication and retain the returned strict snapshot.
+2. Use that snapshot's \`body\` to confirm there is exactly one \`## PARAX REVIEW REPORT\` section.
+3. Confirm generated-section ordering:
+   - without CASE, \`## PARAX REVIEW REPORT\` is the final \`## \` section;
+   - with CASE, \`## PARAX CASE REPORT\` is final and \`## PARAX REVIEW REPORT\` immediately
+     precedes it.
+4. Confirm the review-report section has a Runs / Status / Findings table plus VERDICT, MODE, and
+   SCOPE lines.
+5. Confirm the review-report BODY'S final non-whitespace line, before the optional CASE heading, is
+   exactly \`NO UNRESOLVED DECISIONS\` or \`UNRESOLVED DECISIONS: N\`, where N is a positive integer.
+   A bolded status, trailing report prose, or a missing status fails this gate. CASE content after the
+   report does not.
+6. Confirm \`parax-review-log.ts write-plan-review "$PLAN_FILE"\` succeeded and
+   \`parax-review-log.ts dashboard "$PLAN_FILE"\` succeeded. A malformed, ambiguous, or unreadable
+   Ledger blocks exit; it is never equivalent to an empty history.
+
+Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the Plan
+body is not the report; only the structured table-bearing section in the valid generated section
+order satisfies the gate.
+
+<!-- END EXIT PLAN MODE GATE -->`;
+    }
+
     return `## EXIT PLAN MODE GATE (BLOCKING)
 
 Before calling ExitPlanMode, run this self-check. If any item fails, do the

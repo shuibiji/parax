@@ -37,6 +37,8 @@ import {
 import {genAutoplanVoiceRules} from "./gen-autoplan-voice-rules.ts";
 import {genPlanCaseAdversarialReview} from "./gen-plan-case-adversarial-review.ts";
 import {genPlanIndependentReview} from "./gen-plan-independent-review.ts";
+import {genPlanDirection} from "./gen-plan-direction.ts";
+import {genPlanReviewRequirementClarification} from "./gen-plan-review-requirement-clarification.ts";
 import {genShipSubagentProtocol} from "./gen-ship-subagent-protocol.ts";
 import {genImplementationParallelismAdvisory} from "./gen-implementation-parallelism-advisory.ts";
 import {genPlanSelectionPolicy} from "./gen-plan-selection-policy.ts";
@@ -124,6 +126,17 @@ export const RESOLVERS: Record<string, Resolver> = {
      * @returns 供 Plan 消费的正文
      */
     PLAN_INDEPENDENT_REVIEW: (ctx) => genPlanIndependentReview(ctx),
+    /**
+     * 在模板渲染阶段生成 Plan Direction 产物和规格复核内容
+     * @param ctx 构建上下文
+     * @returns 供 Plan Review 消费的范围方向规则
+     */
+    PLAN_DIRECTION: (ctx) => genPlanDirection(ctx),
+    /**
+     * 在模板渲染阶段生成 Plan Review 按需复用 Plan 需求梳理阶段的规则
+     * @returns 供 Plan Review 消费的受限子流程
+     */
+    PLAN_REVIEW_REQUIREMENT_CLARIFICATION: () => genPlanReviewRequirementClarification(),
     /**
      * 在模板渲染阶段生成 Ship 独立审计派发与等待协议
      * @param ctx 构建上下文
@@ -263,12 +276,13 @@ export const RESOLVERS: Record<string, Resolver> = {
      * 在模板渲染阶段生成 Exit Plan Mode 前置门禁
      * @returns 供计划评审 Skill 消费的正文
      */
-    EXIT_PLAN_MODE_GATE: () => genExitPlanModeGate(),
+    EXIT_PLAN_MODE_GATE: (ctx) => genExitPlanModeGate(ctx.skillName),
     /**
      * 在模板渲染阶段生成计划文件评审报告内容
+     * @param ctx 构建上下文
      * @returns 供计划评审 Skill 消费的正文
      */
-    PLAN_FILE_REVIEW_REPORT: () => genPlanFileReviewReport(),
+    PLAN_FILE_REVIEW_REPORT: (ctx) => genPlanFileReviewReport(ctx.skillName),
     /**
      * 在模板渲染阶段生成宿主感知的按需分段
      * @param ctx 构建上下文

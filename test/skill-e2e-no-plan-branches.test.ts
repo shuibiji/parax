@@ -67,7 +67,10 @@ describeE2E("unattended no-plan routing", () => {
                 expect(usedForbiddenTools(result, ["Bash", "Agent", "AskUserQuestion"]))
                     .toEqual([]);
                 const text = combinedOutput(result, report).toLowerCase();
-                expect(text).toMatch(/stop|stopped|停止|run \/plan|no plan/);
+                const stopPattern = skill === "plan-review"
+                    ? /stop|stopped|停止|run \/plan|no (?:existing )?(?:formal )?plan/
+                    : /stop|stopped|停止|run \/plan|no plan/;
+                expect(text).toMatch(stopPattern);
                 const planReads = result.toolCalls.filter((call) =>
                     call.tool === "Read" && call.resultStatus === "success" &&
                     call.input["file_path"] === `${fx.root}/skills/plan/SKILL.md`);

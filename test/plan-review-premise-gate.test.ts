@@ -1,229 +1,274 @@
 /**
- * @fileoverview 验证 Plan Review 前提闸的证据门槛和输出合同
+ * @fileoverview 验证 standalone Plan Review 六阶段流程和深度评审合同
  */
+
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
+import {genPlanReviewRequirementClarification}
+    from "../scripts/resolvers/gen-plan-review-requirement-clarification.ts";
+import {genPlanningVoicePass} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
-const REPO = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "..");
+const TEMPLATE = "skills/plan-review/SKILL.md.tmpl";
+const SECTION_TEMPLATE = "skills/plan-review/sections/review-sections.md.tmpl";
 
 /**
- * 读取生成后的 Plan Review Skill
- * @returns Skill 正文
+ * 读取仓库中的固定文本
+ * @param path 仓库相对路径
+ * @returns 文件正文
  */
-const skill = (): string => {
-    return readFileSync(join(REPO, "skills/plan-review/SKILL.md"), "utf8");
-};
-
-/**
- * 查找代码围栏外的二级标题边界
- * @param text Skill 正文
- * @returns 标题边界
- */
-function sectionBounds(text: string): Array<{start: number; end: number}> {
-    const heads: number[] = [];
-    let fence: {char: string; len: number} | null = null;
-    let index = 0;
-    while (index <= text.length) {
-        const newline = text.indexOf("\n", index);
-        const line = text.slice(index, newline < 0 ? text.length : newline);
-        const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-        if (match) {
-            const char = match[1]![0]!;
-            const len = match[1]!.length;
-            if (fence === null) {
-                fence = {char, len};
-            } else if (char === fence.char && len >= fence.len && match[2]!.trim() === "") {
-                fence = null;
-            }
-        } else if (fence === null && /^ {0,3}##[ \t]/.test(line)) {
-            heads.push(index);
-        }
-        if (newline < 0) {
-            break;
-        }
-        index = newline + 1;
-    }
-    return heads.map((start, index) => ({
-        start,
-        end: index + 1 < heads.length ? heads[index + 1]! - 1 : text.length,
-    }));
+function text(path: string): string {
+    return readFileSync(join(ROOT, path), "utf8");
 }
 
 /**
- * 提取标题整行匹配且未被围栏遮蔽的小节
- * @param headingPrefix 小节标题
- * @returns 小节正文
+ * 拼接主模板和 Claude 宿主的评审分段
+ * @returns 可检查阶段顺序的模板正文
  */
-function section(headingPrefix: string): string {
-    const text = skill();
-    const match = new RegExp(`^${headingPrefix.replace(/[.*+?^${}()|[\]\\—]/g, "\\$&")}$`, "m").exec(text);
-    const from = match ? match.index : -1;
-    if (from < 0) {
-        throw new Error(`Missing exact heading line: ${headingPrefix}`);
+function assembledTemplate(): string {
+    const outsideVoice = genOutsideVoice({
+        skillName: "plan-review",
+        tier: 2,
+        runtimeRootVar: "${PARAX_ROOT}",
+        binDir: "${PARAX_ROOT}/bin",
+        hostName: "claude",
+    });
+    return text(TEMPLATE)
+        .replace("{{SECTION:review-sections}}", text(SECTION_TEMPLATE))
+        .replace("{{OUTSIDE_VOICE}}", outsideVoice);
+}
+
+/**
+ * 断言标记按固定顺序出现
+ * @param source 待检查正文
+ * @param markers 有序标记
+ */
+function expectOrder(source: string, ...markers: string[]): void {
+    let previous = -1;
+    for (const marker of markers) {
+        const current = source.indexOf(marker);
+        expect(current, `${marker} missing`).toBeGreaterThan(previous);
+        previous = current;
     }
-    const own = sectionBounds(text).find((boundary) => boundary.start === from);
-    if (!own) {
-        throw new Error(`Heading is inside a code fence: ${headingPrefix}`);
-    }
-    const body = text.slice(own.start, own.end);
-    if (body.trim().length < 400) {
-        throw new Error(`Section is too short: ${headingPrefix} (${body.length})`);
-    }
-    const fenced = body.split("\n").slice(1).filter((line) => line.trim() !== "");
-    const inFence = (() => {
-        let fence: {char: string; len: number} | null = null;
-        let count = 0;
-        for (const line of fenced) {
-            const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-            if (fenceMatch) {
-                const char = fenceMatch[1]![0]!;
-                const len = fenceMatch[1]!.length;
-                if (fence === null) {
-                    fence = {char, len};
-                } else if (char === fence.char && len >= fence.len && fenceMatch[2]!.trim() === "") {
-                    fence = null;
-                }
-                continue;
-            }
-            if (fence !== null) {
-                count += 1;
-            }
-        }
-        return count;
-    })();
-    if (inFence > fenced.length * 0.5) {
-        throw new Error(
-            `Section is mostly fenced example text: ${headingPrefix} (${inFence}/${fenced.length})`,
+}
+
+/**
+ * 统计固定字面量出现次数
+ * @param source 待检查正文
+ * @param value 目标字面量
+ * @returns 出现次数
+ */
+function occurrences(source: string, value: string): number {
+    return source.split(value).length - 1;
+}
+
+describe("standalone Plan Review workflow", () => {
+    test("keeps the six phases in their fixed order", () => {
+        const skill = assembledTemplate();
+        expectOrder(
+            skill,
+            "## Phase 1: Context Gathering",
+            "## Phase 2: Foundation Analysis",
+            "## Phase 3: Scope Review and Plan Direction",
+            "## Phase 4: Review Sections",
+            "## Phase 5: Outside Voice",
+            "## Phase 6: Finalize and Publish",
         );
-    }
-    return body;
-}
+    });
 
-const GATE = "## Step 1 — Premise Gate";
+    test("generates both host-specific Outside Voice stages", () => {
+        const claude = `${text("skills/plan-review/SKILL.md")}\n${text("skills/plan-review/sections/review-sections.md")}`;
+        const codex = readFileSync(codexSkillPath("plan-review"), "utf8");
 
-describe("Plan Review premise gate source parity", () => {
-    /**
-     * 读取 Plan Review 模板
-     * @returns 模板正文
-     */
-    const template = (): string => {
-        return readFileSync(join(REPO, "skills/plan-review/SKILL.md.tmpl"), "utf8");
-    };
+        expect(claude).not.toContain("{{");
+        expect(claude).toContain(
+            "standalone Plan Review requires one existing formal Plan, and recommend `/plan`",
+        );
+        expect(claude).toContain("parax-spec-review.ts write");
+        expect(claude).toContain("## Phase 5: Outside Voice");
+        expect(claude).toMatch(/Run fresh Claude first in the foreground/);
+        expect(claude).toContain("parax-plan-review-voices.ts high claude");
+        expect(claude).toContain("use `TaskOutput` with `block:true` as the only wait path");
+        expect(claude).toContain("call `TaskOutput` again with the same task ID");
+        expect(claude.replace(/\s+/g, " ")).toContain(
+            "Starting the runner is dispatch, not completion",
+        );
+        expect(claude).toContain("byte-for-byte identical");
+        expect(claude).toContain("300000ms without model progress");
+        expect(claude).toContain("disables every reviewer tool at runtime");
+        expect(claude).not.toContain("Invoke one fresh Claude Agent");
+        expect(claude).not.toContain("parax-codex.ts run review high");
+        expect(codex).not.toContain("{{");
+        expect(codex).toContain("Spec Review unavailable on the Codex host");
+        expect(codex).not.toContain("parax-spec-review.ts write");
+        expect(codex).toContain("## Phase 5: Outside Voice");
+        expect(codex).toMatch(/Run fresh Claude first in the foreground/);
+        expect(codex).toContain("parax-plan-review-voices.ts high codex");
+        expect(codex).toContain("synchronously in one foreground shell command without a host timeout");
+        expect(codex.replace(/\s+/g, " ")).toContain(
+            "The shell command itself is the only wait path",
+        );
+        expect(codex).toContain("never starts Codex as its own Outside Voice");
+        expect(codex).not.toContain("TaskOutput");
+        expect(codex).not.toContain("outside voices unavailable");
+        expect(codex).not.toContain("Agent tool");
+        expect(codex).not.toContain("parax-codex.ts run review high");
+    });
 
-    for (const rule of [
-        "A premise that you merely agree with is NOT confirmed",
-        "merely suspect is wrong is NOT rejected",
-        "For EACH premise, classify into exactly one bucket",
-        "If rejected > 0: this blocks the review",
-        "A plan with zero premises is a wishlist, not an engineering plan",
-    ]) {
-        test(`template keeps rule: ${rule.slice(0, 34)}…`, () => {
-            expect(template(), `Template is missing rule: ${rule}`).toContain(rule);
-        });
-    }
+    test("does not replace the Autoplan review pass", () => {
+        const autoplan = genPlanningVoicePass({
+            skillName: "autoplan",
+            tier: 2,
+            runtimeRootVar: "${PARAX_ROOT}",
+            binDir: "${PARAX_ROOT}/bin",
+            hostName: "claude",
+        }, "plan-review");
+
+        expect(autoplan).toContain("blind and contextual outside voices");
+        expect(autoplan).toContain("parax-codex.ts run review high");
+        expect(autoplan).not.toContain("parax-plan-review-voices.ts");
+    });
+
+    test("limits nested Plan shaping and updates only the retained revision", () => {
+        const clarification = genPlanReviewRequirementClarification();
+        expectOrder(
+            clarification,
+            "Phase 1: Context Gathering",
+            "Phase 2: Requirement Clarification",
+            "Phase 2.5: Related Plan Discovery",
+            "Phase 2.75: External Practices",
+            "Phase 3: Premise Challenge",
+            "Phase 4: Alternatives Generation",
+            "Phase 4.5: Plan Synthesis",
+            "Skip the Plan Skill's Preamble",
+            'update-base "$PLAN_TEMP"',
+            'read-revision "$PLAN_TEMP"',
+        );
+        expect(clarification).toContain("Follow only these named sections");
+        expect(clarification).toContain("cannot replace `PLAN_FILE`, create a successor Plan");
+        expect(clarification.replace(/\s+/g, " ")).toContain(
+            "the same `PLAN_TEMP` path remains active",
+        );
+        expect(clarification).toContain("The model never edits `PLAN_FILE` directly");
+    });
+
+    test("runs foundation analysis before scope review", () => {
+        const section = text(SECTION_TEMPLATE);
+        expectOrder(
+            section,
+            "## Phase 2: Foundation Analysis",
+            "### Premise Challenge",
+            "### Existing Code Leverage",
+            "### Dream State Mapping",
+            "### Implementation Alternatives",
+            "### Counter-evidence and Confidence",
+            "## Phase 3: Scope Review and Plan Direction",
+        );
+        expect(section).toContain("Compare at least two genuinely different, implementable approaches");
+        expect(section).toContain("When only one approach survives");
+        expect(section).toContain("overall effort as `S | M | L | XL`");
+    });
+
+    test("uses the fixed scope modes and direct explicit-mode selection", () => {
+        const section = text(SECTION_TEMPLATE);
+        expectOrder(
+            section,
+            "## Phase 3: Scope Review and Plan Direction",
+            "SCOPE_EXPANSION",
+            "SELECTIVE_EXPANSION",
+            "HOLD_SCOPE",
+            "SCOPE_REDUCTION",
+            "### Run the selected scope review",
+        );
+        expect(section).toContain("adopt that mode without asking again");
+        expect(section).toContain("Once selected, do not drift to another mode silently");
+        expect(section).toContain("All three values are zero for Hold and Reduction");
+    });
 });
 
-describe("confirmed premise threshold", () => {
-    test("agreement alone does not confirm a premise", () => {
-        expect(section(GATE), "Agreement can confirm a premise")
-            .toMatch(/A premise that you merely agree with is NOT confirmed/);
-    });
-
-    test("confirmation evidence comes from the plan", () => {
-        expect(section(GATE), "Confirmation does not require plan evidence")
-            .toMatch(/only cite it as\s*confirmed when the plan itself provides the evidence/);
-    });
-
-    test("confirmation quotes both the premise and evidence", () => {
-        expect(section(GATE), "Confirmation does not quote both premise and evidence")
-            .toMatch(/Quote BOTH the premise AND the\s*evidence/);
-    });
-});
-
-describe("rejected premise threshold", () => {
-    test("suspicion alone does not reject a premise", () => {
-        expect(section(GATE), "Suspicion can reject a premise")
-            .toMatch(/A premise you\s*merely suspect is wrong is NOT rejected/);
-    });
-
-    test("rejection requires counter-evidence", () => {
-        expect(section(GATE), "Rejection does not require counter-evidence")
-            .toMatch(/only when you have counter-evidence/);
-    });
-
-    test("rejection blocks review and asks about each premise", () => {
-        const body = section(GATE);
-        expect(body, "Rejected premises do not block review")
-            .toMatch(/If rejected > 0: this blocks the review/);
-        expect(body, "Rejected premises are not asked individually")
-            .toMatch(/Use AskUserQuestion for each rejected\s*premise/);
-        expect(body, "Risk acceptance is unavailable")
-            .toMatch(/Options: Revise \/ Keep \(user bears the risk\)/);
+describe("standalone Plan Review field evidence", () => {
+    test("names every current Plan semantic field", () => {
+        const source = `${text(TEMPLATE)}\n${text(SECTION_TEMPLATE)}`;
+        for (const field of [
+            "problemStatement",
+            "motivation",
+            "constraints",
+            "narrowestWedge",
+            "nonGoals",
+            "premises",
+            "approachesConsidered",
+            "recommendedApproach",
+            "risksAndDrawbacks",
+            "dependencies",
+            "openQuestions",
+            "successCriteria",
+            "distributionPlan",
+            "nextSteps",
+            "independentReviewEvidence",
+        ]) {
+            expect(source, `${field} is not addressed`).toContain(`\`${field}\``);
+        }
+        expect(source).toContain("`PLAN_SNAPSHOT`");
+        expect(source).toContain("quote its current text when present");
+        expect(source).toContain("name the missing field");
     });
 });
 
-describe("zero-premise handling", () => {
-    test("creates a HIGH finding when every premise bucket is empty", () => {
-        const body = section(GATE);
-        expect(body, "Zero-premise branch is missing")
-            .toMatch(/If confirmed == 0 AND revised == 0 AND rejected == 0/);
-        expect(body, "Zero-premise finding is missing or downgraded")
-            .toMatch(/flag as a finding \(Direction dimension, HIGH severity\)/);
+describe("standalone Plan Review deep review", () => {
+    test("keeps all eleven technical sections", () => {
+        const section = text(SECTION_TEMPLATE);
+        for (const heading of [
+            "### 1. Architecture",
+            "### 2. Error & Rescue",
+            "### 3. Security",
+            "### 4. Data Flow & Interaction",
+            "### 5. Code Quality",
+            "### 6. Tests",
+            "### 7. Performance",
+            "### 8. Observability",
+            "### 9. Deployment",
+            "### 10. Long-Term Trajectory",
+            "### 11. Design & UX",
+        ]) {
+            expect(section, `${heading} missing`).toContain(heading);
+        }
+        expect(section).toContain("Sections 1-10 always run");
+        expect(section).toContain("Run Section 11 only when `UI_SCOPE=yes`");
     });
 
-    test("explains why a zero-premise plan is invalid", () => {
-        expect(section(GATE), "Zero-premise rationale is missing")
-            .toMatch(/A plan with zero premises is a wishlist, not an engineering plan/);
-    });
-});
-
-describe("premise bucket and output contract", () => {
-    test("places every premise in exactly one of three buckets", () => {
-        const body = section(GATE);
-        expect(body, "Premises are not assigned to exactly one bucket")
-            .toMatch(/For EACH premise, classify into exactly one bucket/);
-        const buckets = body.split("\n").filter((line) => /^- \*\*[a-z-]+\*\* — /.test(line));
-        expect(
-            buckets.length,
-            `Expected three buckets, found ${buckets.length}: ` +
-            buckets.map((line) => /\*\*([a-z-]+)\*\*/.exec(line)?.[1]).join("/"),
-        ).toBe(3);
+    test("requires one user decision and pause for every section", () => {
+        const section = text(SECTION_TEMPLATE);
+        const flattened = section.replace(/\s+/g, " ");
+        expect(section).toContain("Every substantive finding receives its own AskUserQuestion");
+        expect(occurrences(
+            flattened,
+            "Resolve each finding, state the Section result, and pause.",
+        )).toBe(11);
     });
 
-    test("keeps the recording requirements for all three buckets", () => {
-        const body = section(GATE);
-        expect(body, "Confirmed bucket no longer requires supporting evidence")
-            .toMatch(/\*\*confirmed\*\* — the plan cites evidence[\s\S]{0,80}that supports the claim/);
-        expect(body, "Revised bucket no longer records text and reason")
-            .toMatch(/\*\*revised\*\* — .*\n.*text, the revision, and the reason/);
-        expect(body, "Rejected bucket no longer cites counter-evidence")
-            .toMatch(/\*\*rejected\*\* — the claim is contradicted[\s\S]{0,120}Cite the counter-evidence/);
-    });
-
-    test("keeps mandatory output with all three counts", () => {
-        const body = section(GATE);
-        expect(body, "Premise Gate output is no longer mandatory")
-            .toMatch(/\*\*Premise Gate output \(mandatory\):\*\*/);
-        expect(body, "Premise Gate output differs from the three-count contract")
-            .toMatch(/^Premise Gate: confirmed N · revised N · rejected N$/m);
-    });
-
-    test("reviews every sentence in Problem and Approach", () => {
-        const body = section(GATE);
-        expect(body, "Premise review is no longer sentence-by-sentence")
-            .toMatch(/Go sentence by sentence through the\s*Problem and Approach sections/);
-        expect(body, "Premise definition is missing")
-            .toMatch(/A premise is any statement that, if\s*false, collapses the plan's reasoning/);
-    });
-
-    test("runs before the seven-dimension audit", () => {
-        const text = skill();
-        expect(section(GATE), "Premise Gate no longer precedes dimensional audit")
-            .toMatch(/\*\*Before auditing any dimension/);
-        const gate = text.indexOf(GATE);
-        const dispatch = text.indexOf("> **STOP.** Before running the seven-dimension audit");
-        expect(dispatch, "Seven-dimension audit dispatch is missing").toBeGreaterThan(-1);
-        expect(dispatch, "Premise Gate appears after audit dispatch").toBeGreaterThan(gate);
+    test("keeps every required output and the critical-gap rule", () => {
+        const section = text(SECTION_TEMPLATE);
+        for (const output of [
+            "NOT in scope",
+            "What already exists",
+            "Dream state delta",
+            "Error & Rescue Registry",
+            "Failure Modes Registry",
+            "TODO proposals",
+            "Scope Expansion Decisions",
+            "Architecture`, `Data Flow`, `State Machine`, `Error Flow`, `Deployment`, and `Rollback`",
+            "Stale Diagram Audit",
+            "Implementation Tasks",
+            "Completion Summary",
+            "Unresolved Decisions",
+        ]) {
+            expect(section, `${output} output missing`).toContain(output);
+        }
+        expect(section.replace(/\s+/g, " ")).toContain(
+            "A row with `rescued:no`, no test, and a silent user result is a `CRITICAL GAP`",
+        );
     });
 });

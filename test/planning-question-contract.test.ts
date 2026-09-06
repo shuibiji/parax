@@ -115,18 +115,28 @@ describe("plan question ownership", () => {
         const review = compact(genPlanIndependentReview(buildContext("plan")));
         expect(review).toContain("Ask whether the user wants one independent review");
         expect(review).toContain("When it could change a confirmed premise");
+        expect(review).toContain("answers directly from the supplied context");
+        expect(review).toContain(
+            "without opening repository files, using tools or skills, or delegating the review",
+        );
+        expect(review).toContain("names the missing evidence instead of investigating it");
         expect(review).toContain("let the user keep the premise, revise it, or investigate further");
         expect(review).toContain("never treat the reviewer's opinion as the user's decision");
     });
 });
 
 describe("review boundary ownership", () => {
-    test("plan-review owns product direction rather than implementation mechanisms", () => {
+    test("plan-review evaluates Plan direction and technical evidence", () => {
         const review = compact(PLAN_REVIEW);
-        expect(review).toContain("product or requirement direction");
-        expect(review).toContain("Do not choose concrete libraries, helpers, platform primitives, or dependency mechanisms here");
-        expect(review).toContain("user-visible requirement cases");
-        expect(review).toContain("technical rescue and test mechanics belong to plan-eng-review");
+        expect(review).toContain("Map every sub-problem to existing production code");
+        expect(review).toContain(
+            "Compare at least two genuinely different, implementable approaches when two exist",
+        );
+        expect(review).toContain("### 1. Architecture");
+        expect(review).toContain("### 3. Security");
+        expect(review).toContain("### 6. Tests");
+        expect(review).toContain("### 7. Performance");
+        expect(review).toContain("Every substantive finding receives its own AskUserQuestion");
     });
 
     test("plan-eng-review challenges technical components without deleting requested outcomes", () => {

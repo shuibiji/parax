@@ -62,12 +62,19 @@ describe("Codex host resolver suppression", () => {
         expect(codex()).not.toContain("parax-codex.ts probe");
     });
 
-    test("keeps planning review as a single-host Codex review", () => {
+    test("keeps runtime Plan Review Outside Voice without recursive Codex", () => {
         expect(getHostConfig("codex").suppressedResolvers).not.toContain("OUTSIDE_VOICE");
         const output = codexPlanReview();
-        expect(output).toContain("[external-claude-unavailable]");
-        expect(output).toContain("Cross-model: N/A");
-        expect(output).toContain("single-host review");
+        expect(output).toContain("Run fresh Claude first in the foreground");
+        expect(output).toContain("parax-plan-review-voices.ts high codex");
+        expect(output).toContain("synchronously in one foreground shell command without a host timeout");
+        expect(output.replace(/\s+/g, " ")).toContain(
+            "The shell command itself is the only wait path",
+        );
+        expect(output).toContain("never starts Codex as its own Outside Voice");
+        expect(output).not.toContain("TaskOutput");
+        expect(output).not.toContain("[external-claude-unavailable]");
+        expect(output).not.toContain("single-host review");
         expect(output).not.toContain("Agent tool");
         expect(output).not.toContain("parax-codex.ts run");
     });

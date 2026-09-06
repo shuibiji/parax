@@ -10,9 +10,54 @@
  * - plan-design-review
  * - plan-eng-review
  * - codex
+ * @param skillName Skill 名称
  * @returns 台账汇总报告结构和原子替换规则
  */
-export function genPlanFileReviewReport(): string {
+export function genPlanFileReviewReport(skillName?: string): string {
+    if (skillName === "plan-review") {
+        return `## Plan File Review Report
+
+After the Dashboard succeeds, have TypeScript render the fixed report body from the same strict
+Ledger family:
+
+\`\`\`bash
+: "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
+bun \${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" || exit $?
+\`\`\`
+
+Retain the printed \`REVIEW_REPORT_TEMP\` path. The renderer validates the selected Plan, keeps only
+records bound to its basename, applies the seven-day window, selects the latest record per type, and
+writes private canonical Markdown. It owns the fixed Review / Trigger / Why / Runs / Status /
+Findings table with Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review rows.
+Outside Voice reads only the exact Plan's \`outside-voice\` records with \`phase:"plan-review"\` and
+renders \`source\`, \`findings\`, and applicable consensus counts. It also owns the optional
+\`OUTSIDE VOICE\` line, verdict, mode, scope counts, and final unresolved-decisions line. The verdict
+reflects only the standalone Plan Review result; a missing engineering review never turns it into a
+blocking verdict or adds \`eng review required\`. Do not read the Ledger yourself, calculate any
+value, or rewrite the generated Markdown.
+
+Publish that body through one new complete Plan revision:
+
+\`\`\`bash
+: "\${REVIEW_REPORT_TEMP:?set REVIEW_REPORT_TEMP from render-report}"
+bun \${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+: "\${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
+bun \${PARAX_ROOT}/bin/parax-plan.ts replace-review-report \\
+  "$PLAN_TEMP" "$REVIEW_REPORT_TEMP" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts publish-revision \\
+  "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+rm -f -- "$REVIEW_REPORT_TEMP"
+printf 'REVIEW_REPORT_PUBLISHED=%s\\n' "$PLAN_FILE"
+\`\`\`
+
+The existing Plan writer owns the \`## PARAX REVIEW REPORT\` heading and preserves an optional
+terminal \`## PARAX CASE REPORT\`. A render or revision failure preserves the durable Plan and the
+report input needed for diagnosis. An exact rerun renders identical report bytes from the reused
+Ledger record and completes the missing publication without duplicating the heading.`;
+    }
+
     return `## Plan File Review Report
 
 After the ledger has been read back in the step above (the Review Status dashboard

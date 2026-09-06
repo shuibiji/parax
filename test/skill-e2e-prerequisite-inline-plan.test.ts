@@ -27,7 +27,6 @@ const collector = createEvalCollector();
 
 const REQUIRED_PLAN_CASES = [
     {skill: "autoplan"},
-    {skill: "plan-review"},
     {skill: "plan-eng-review"},
     {skill: "plan-case"},
 ] as const;

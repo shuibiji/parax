@@ -3,10 +3,11 @@
  * @fileoverview 校验并读写项目评审记录
  */
 
-import {createHash} from "node:crypto";
+import {createHash, randomUUID} from "node:crypto";
 import {
     existsSync,
     lstatSync,
+    mkdirSync,
     readFileSync,
     readdirSync,
     rmSync,
@@ -22,7 +23,8 @@ import {
     extractCaseReport,
     extractDesignEvidence,
 } from "../lib/plan-artifact.ts";
-import {collaborationPaths} from "../lib/project-settings.ts";
+import {collaborationPaths, paraxStateRoot} from "../lib/project-settings.ts";
+import {getConfigValue} from "./parax-config.ts";
 import {deriveSlug, sanitizeBranch} from "./parax-slug.ts";
 
 interface ReviewContract {
@@ -52,9 +54,12 @@ const REVIEW_ATOMIC_TEMP = /^[a-z0-9]+(?:-[a-z0-9]+)*-reviews\.jsonl\.([1-9]\d*)
 // 各类评审记录的字段和状态闭集
 const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
     "plan-review": {
-        required: ["plan", "unresolved", "issues_found"],
+        required: [
+            "plan", "unresolved", "critical_gaps", "issues_found", "mode",
+            "scope_proposed", "scope_accepted", "scope_deferred",
+        ],
         optional: ["via"],
-        statuses: ["clean", "issues_found"],
+        statuses: ["clean", "issues_open"],
     },
     "plan-design-review": {
         required: [
@@ -86,6 +91,7 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
     },
     "outside-voice": {
         required: ["source", "phase", "consensus_confirmed", "consensus_disagree"],
+        optional: ["plan", "findings"],
         statuses: ["clean", "issues_found"],
     },
     "adversarial-review": {
@@ -140,6 +146,9 @@ const COUNT_FIELDS = new Set([
     "unresolved",
     "issues_found",
     "critical_gaps",
+    "scope_proposed",
+    "scope_accepted",
+    "scope_deferred",
     "consensus_confirmed",
     "consensus_disagree",
     "findings_fixed",
@@ -392,6 +401,16 @@ function reviewPlanError(record: Record<string, unknown>): string {
             ? ""
             : "planning review record requires a valid plan basename in canonical *-plan-YYYYMMDD-HHMMSS.md format";
     }
+    if (type === "outside-voice") {
+        if (record["phase"] === "plan-review") {
+            return validPlan
+                ? ""
+                : "plan-review outside-voice record requires a valid plan basename";
+        }
+        return hasPlan
+            ? "branch-scoped outside-voice record must not carry a plan"
+            : "";
+    }
     if (type === "review" || type === "ship") {
         return plan === "none" || validPlan
             ? ""
@@ -522,9 +541,12 @@ function projectReviewRecords(slug: string): Record<string, unknown>[] {
 // CLI 接受的评审记录子命令
 export const REVIEW_LOG_SUBCOMMANDS = [
     "write",
+    "write-plan-review",
     "write-autoplan",
     "read-plan-case",
     "write-plan-case",
+    "dashboard",
+    "render-report",
     "read",
 ] as const;
 // 评审记录子命令
@@ -664,9 +686,16 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         return "type must be a known review record type";
     }
     const contract = REVIEW_CONTRACTS[type]!;
+    const autoplanPlanReview = type === "plan-review" && record["via"] === "autoplan";
+    const required = autoplanPlanReview
+        ? ["plan", "unresolved", "issues_found"]
+        : contract.required;
+    const statuses = autoplanPlanReview
+        ? ["clean", "issues_found"]
+        : contract.statuses;
     const allowed = new Set([
         ...COMMON_REVIEW_FIELDS,
-        ...contract.required,
+        ...required,
         ...(contract.optional ?? []),
     ]);
     for (const key of Object.keys(record)) {
@@ -674,7 +703,7 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
             return `${type} record contains unknown field ${key}`;
         }
     }
-    for (const field of ["type", "ts", "status", ...contract.required]) {
+    for (const field of ["type", "ts", "status", ...required]) {
         if (!Object.hasOwn(record, field)) {
             return `${type} record requires ${field}`;
         }
@@ -685,8 +714,8 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         return "ts must be a valid UTC ISO 8601 timestamp";
     }
     record["ts"] = timestamp;
-    if (enumFieldError(record, "status", contract.statuses)) {
-        return `${type} ${enumFieldError(record, "status", contract.statuses)}`;
+    if (enumFieldError(record, "status", statuses)) {
+        return `${type} ${enumFieldError(record, "status", statuses)}`;
     }
     if (typeof record["commit"] !== "string" || !/^[a-f0-9]{7,40}$/.test(record["commit"])) {
         return "commit must be the current Git commit";
@@ -767,6 +796,20 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
             return error;
         }
     }
+    if (type === "outside-voice") {
+        const planReview = record["phase"] === "plan-review";
+        const hasPlan = Object.hasOwn(record, "plan");
+        const hasFindings = Object.hasOwn(record, "findings");
+        if (planReview && (!hasPlan || !hasFindings)) {
+            return "plan-review outside-voice record requires plan and findings";
+        }
+        if (!planReview && (hasPlan || hasFindings)) {
+            return "branch-scoped outside-voice record must not carry plan or findings";
+        }
+        if (planReview && record["source"] === "unavailable") {
+            return "plan-review outside-voice record cannot persist unavailable source";
+        }
+    }
     if (record["via"] !== undefined) {
         const expected = type === "review" ? ["ship"] : ["autoplan"];
         const error = enumFieldError(record, "via", expected);
@@ -793,11 +836,15 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         }
     }
     if (record["mode"] !== undefined) {
-        const error = enumFieldError(
-            record,
-            "mode",
-            ["full", "quick", "deep", "diff-aware", "regression"],
-        );
+        const modes = type === "plan-review"
+            ? [
+                "SCOPE_EXPANSION",
+                "SELECTIVE_EXPANSION",
+                "HOLD_SCOPE",
+                "SCOPE_REDUCTION",
+            ]
+            : ["full", "quick", "deep", "diff-aware", "regression"];
+        const error = enumFieldError(record, "mode", modes);
         if (error) {
             return error;
         }
@@ -899,8 +946,39 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
             return `${type} unresolved must not exceed issues_found`;
         }
     }
-    if (type === "plan-review" && record["status"] === "clean" && record["unresolved"] !== 0) {
-        return "clean plan-review requires zero unresolved decisions";
+    if (type === "plan-review") {
+        if (autoplanPlanReview) {
+            if (record["status"] === "clean" && record["unresolved"] !== 0) {
+                return "clean plan-review requires zero unresolved decisions";
+            }
+        } else {
+            if ((record["critical_gaps"] as number) > (record["issues_found"] as number)) {
+                return "plan-review critical_gaps must not exceed issues_found";
+            }
+            if (
+                (record["scope_accepted"] as number)
+                + (record["scope_deferred"] as number)
+                > (record["scope_proposed"] as number)
+            ) {
+                return "plan-review accepted and deferred scope must not exceed proposed scope";
+            }
+            if (
+                (record["mode"] === "HOLD_SCOPE" || record["mode"] === "SCOPE_REDUCTION")
+                && (
+                    record["scope_proposed"] !== 0
+                    || record["scope_accepted"] !== 0
+                    || record["scope_deferred"] !== 0
+                )
+            ) {
+                return "HOLD_SCOPE and SCOPE_REDUCTION require zero scope counts";
+            }
+            const expected = record["unresolved"] === 0 && record["critical_gaps"] === 0
+                ? "clean"
+                : "issues_open";
+            if (record["status"] !== expected) {
+                return `plan-review status must be ${expected} for its unresolved and critical_gaps counts`;
+            }
+        }
     }
     if (type === "plan-design-review") {
         if (record["status"] === "clean" && record["unresolved"] !== 0) {
@@ -919,6 +997,12 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
             : "issues_found";
         if (record["status"] !== expected) {
             return `plan-eng-review status must be ${expected} for its unresolved and critical_gaps counts`;
+        }
+    }
+    if (type === "outside-voice" && record["phase"] === "plan-review") {
+        const expected = record["findings"] === 0 ? "clean" : "issues_found";
+        if (record["status"] !== expected) {
+            return `plan-review outside-voice status must be ${expected} for its findings count`;
         }
     }
     if (
@@ -1016,10 +1100,13 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
 function findingsShapeError(record: Record<string, unknown>): string {
     const type = record["type"];
     const findings = record["findings"];
-    if (type === "codex-review") {
+    if (
+        type === "codex-review"
+        || (type === "outside-voice" && record["phase"] === "plan-review")
+    ) {
         return Number.isInteger(findings) && (findings as number) >= 0
             ? ""
-            : "codex-review findings must be a non-negative integer";
+            : `${type} findings must be a non-negative integer`;
     }
     if (type !== "review" || findings === undefined) {
         return "";
@@ -1168,11 +1255,17 @@ function canonicalCases(value: unknown): Record<string, unknown>[] {
 function canonicalReviewRecord(record: Record<string, unknown>): Record<string, unknown> {
     const type = record["type"] as string;
     const contract = REVIEW_CONTRACTS[type]!;
-    const fields = [
-        ...COMMON_REVIEW_FIELDS,
-        ...contract.required,
-        ...(contract.optional ?? []),
-    ];
+    const fields = type === "outside-voice" && record["phase"] === "plan-review"
+        ? [
+            ...COMMON_REVIEW_FIELDS,
+            "plan", "phase", "source", "findings",
+            "consensus_confirmed", "consensus_disagree",
+        ]
+        : [
+            ...COMMON_REVIEW_FIELDS,
+            ...contract.required,
+            ...(contract.optional ?? []),
+        ];
     return Object.fromEntries(fields
         .filter((field) => Object.hasOwn(record, field))
         .map((field) => {
@@ -1305,11 +1398,16 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
             },
         };
     }
-    if (rawCmd === "read-plan-case") {
+    if (
+        rawCmd === "read-plan-case"
+        || rawCmd === "write-plan-review"
+        || rawCmd === "dashboard"
+        || rawCmd === "render-report"
+    ) {
         if (args.length !== 1 || args[0] === "") {
             return {
                 ok: false,
-                error: "read-plan-case requires <plan.md>",
+                error: `${rawCmd} requires <plan.md>`,
             };
         }
         return {
@@ -1366,6 +1464,91 @@ function strictInputObject(
         throw new Error(`${label} fields must appear exactly in this order: ${fields.join(", ")}`);
     }
     return value;
+}
+
+/**
+ * 严格读取 standalone Plan Review 的批量语义输入
+ * @returns 主评审和可选独立复核语义
+ */
+function readPlanReviewInput(): {
+    planReview: Record<string, unknown>;
+    outsideVoice: Record<string, unknown> | null;
+} {
+    const bytes = readFileSync(0);
+    if (bytes.length > MAX_REVIEW_TEXT_BYTES) {
+        throw new Error(`Plan Review input exceeds ${MAX_REVIEW_TEXT_BYTES} bytes`);
+    }
+    let text: string;
+    try {
+        text = new TextDecoder("utf-8", {fatal: true}).decode(bytes).trim();
+    } catch {
+        throw new Error("Plan Review input must be valid UTF-8");
+    }
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch {
+        throw new Error("Plan Review input must be valid JSON");
+    }
+    const root = strictInputObject(
+        parsed,
+        ["planReview", "outsideVoice"],
+        "Plan Review input",
+    );
+    const fields = [
+        "unresolved", "critical_gaps", "issues_found", "mode",
+        "scope_proposed", "scope_accepted", "scope_deferred",
+    ];
+    const planReview = strictInputObject(
+        root["planReview"],
+        fields,
+        "Plan Review input planReview",
+    );
+    for (const field of fields.filter((field) => field !== "mode")) {
+        if (!Number.isInteger(planReview[field]) || (planReview[field] as number) < 0) {
+            throw new Error(`Plan Review input ${field} must be a non-negative integer`);
+        }
+    }
+    const modeError = enumFieldError(planReview, "mode", [
+        "SCOPE_EXPANSION",
+        "SELECTIVE_EXPANSION",
+        "HOLD_SCOPE",
+        "SCOPE_REDUCTION",
+    ]);
+    if (modeError) {
+        throw new Error(`Plan Review input ${modeError}`);
+    }
+    if (root["outsideVoice"] === null) {
+        return {planReview, outsideVoice: null};
+    }
+    const outsideVoiceFields = [
+        "source", "findings", "consensus_confirmed", "consensus_disagree",
+    ];
+    const outsideVoice = strictInputObject(
+        root["outsideVoice"],
+        outsideVoiceFields,
+        "Plan Review input outsideVoice",
+    );
+    const sourceError = enumFieldError(
+        outsideVoice,
+        "source",
+        ["codex+subagent", "subagent-only", "codex-only"],
+    );
+    if (sourceError) {
+        throw new Error(`Plan Review input outsideVoice ${sourceError}`);
+    }
+    for (const field of outsideVoiceFields.filter((field) => field !== "source")) {
+        if (!Number.isInteger(outsideVoice[field]) || (outsideVoice[field] as number) < 0) {
+            throw new Error(`Plan Review input outsideVoice ${field} must be a non-negative integer`);
+        }
+    }
+    if (
+        outsideVoice["source"] !== "codex+subagent"
+        && (outsideVoice["consensus_confirmed"] !== 0 || outsideVoice["consensus_disagree"] !== 0)
+    ) {
+        throw new Error("Plan Review input single-source Outside Voice requires zero consensus counts");
+    }
+    return {planReview, outsideVoice};
 }
 
 /**
@@ -1512,6 +1695,246 @@ function validateReviewPlan(
         approvedMockupRunIds: designEvidence.approvedMockups.map((mockup) => mockup.runId),
         caseReport: extractCaseReport(plan),
     };
+}
+
+// Dashboard 和 Report 采用的评审有效期
+const REVIEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * 读取当前计划可消费的严格评审记录
+ * @param slug 项目标识
+ * @param planBasename 当前计划文件名
+ * @returns 当前分支记录和匹配计划记录
+ */
+function recordsForPlan(slug: string, planBasename: string): Record<string, unknown>[] {
+    return projectReviewRecords(slug).filter((record) => record["plan"] === planBasename);
+}
+
+/**
+ * 过滤七天有效期内的评审记录
+ * @param records 严格评审记录
+ * @returns 未过期记录
+ */
+function freshReviewRecords(
+    records: readonly Record<string, unknown>[],
+): Record<string, unknown>[] {
+    const cutoff = Date.now() - REVIEW_WINDOW_MS;
+    return records.filter((record) => Date.parse(String(record["ts"])) >= cutoff);
+}
+
+/**
+ * 返回时间最新的评审记录
+ * @param records 评审记录
+ * @returns 最新记录或空值
+ */
+function latestReviewRecord(
+    records: readonly Record<string, unknown>[],
+): Record<string, unknown> | null {
+    return [...records]
+        .sort((left, right) => String(left["ts"]).localeCompare(String(right["ts"])))
+        .at(-1) ?? null;
+}
+
+/**
+ * 将评审时间转换为固定显示格式
+ * @param value 规范 ISO 时间
+ * @returns UTC 日期和分钟
+ */
+function reviewDisplayTime(value: unknown): string {
+    return String(value).slice(0, 16).replace("T", " ");
+}
+
+/**
+ * 计算评审提交与当前提交的距离
+ * @param commit 评审绑定的提交编号
+ * @param head 当前提交编号
+ * @returns 固定提交漂移说明
+ */
+function reviewCommitDrift(commit: unknown, head: string): string {
+    if (commit === head) {
+        return "current";
+    }
+    const result = Bun.spawnSync(
+        ["git", "rev-list", "--count", `${String(commit)}..HEAD`],
+        {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"},
+    );
+    const count = result.exitCode === 0 ? result.stdout.toString().trim() : "";
+    if (!/^\d+$/.test(count)) {
+        throw new Error("REVIEW_DASHBOARD: CANNOT_CHECK_COMMIT_DRIFT");
+    }
+    return `${count} commits`;
+}
+
+/**
+ * 生成严格台账对应的 Dashboard
+ * @param slug 项目标识
+ * @param plan 当前计划
+ * @returns 固定状态表
+ */
+function renderReviewDashboard(slug: string, plan: BoundReviewPlan): string {
+    const records = freshReviewRecords(recordsForPlan(slug, plan.planBasename));
+    const head = currentCommit();
+    if (!head) {
+        throw new Error("cannot resolve current Git commit");
+    }
+    const rows = [
+        ["Plan Review", "plan-review"],
+        ["Outside Voice", "outside-voice"],
+        ["Plan Eng Review", "plan-eng-review"],
+        ["Plan Design Review", "plan-design-review"],
+    ] as const;
+    const lines = [
+        "REVIEW STATUS",
+        "",
+        "| Review | Runs | Last Run | Status | Commit Drift |",
+        "|--------|------|----------|--------|--------------|",
+    ];
+    for (const [label, type] of rows) {
+        const matching = records.filter((record) => (
+            record["type"] === type
+            && (type !== "outside-voice" || record["phase"] === "plan-review")
+        ));
+        const latest = latestReviewRecord(matching);
+        const outside = type === "outside-voice" && latest !== null
+            ? ` (${String(latest["source"])}; ${String(latest["findings"])} findings; ${String(latest["consensus_confirmed"])} confirmed; ${String(latest["consensus_disagree"])} disagree)`
+            : "";
+        const via = latest?.["via"] ? ` (via /${String(latest["via"])})` : "";
+        const status = latest === null
+            ? "not run"
+            : `${String(latest["status"])}${outside}${via}`;
+        lines.push(
+            `| ${label} | ${matching.length} | ${latest ? reviewDisplayTime(latest["ts"]) : "—"} | ${status} | ${latest ? reviewCommitDrift(latest["commit"], head) : "—"} |`,
+        );
+    }
+    const planReview = latestReviewRecord(
+        records.filter((record) => record["type"] === "plan-review"),
+    );
+    lines.push(
+        "",
+        `| Mode | ${planReview?.["mode"] ?? "not run"} |`,
+        `| Skip Eng Review | ${getConfigValue("skip_eng_review")} |`,
+    );
+    return `${lines.join("\n")}\n`;
+}
+
+/**
+ * 汇总指定记录类型的 Report 表格行
+ * @param label 展示名称
+ * @param trigger 触发方式
+ * @param why 评审用途
+ * @param records 匹配记录
+ * @param findings 发现摘要生成器
+ * @returns 固定 Markdown 表格行
+ */
+function reportRow(
+    label: string,
+    trigger: string,
+    why: string,
+    records: readonly Record<string, unknown>[],
+    findings: (record: Record<string, unknown>) => string,
+): string {
+    const latest = latestReviewRecord(records);
+    if (latest === null) {
+        return `| ${label} | ${trigger} | ${why} | 0 | not run | — |`;
+    }
+    return `| ${label} | ${trigger} | ${why} | ${records.length} | ${latest["status"]} | ${findings(latest)} |`;
+}
+
+/**
+ * 生成当前计划的固定评审报告正文
+ * @param slug 项目标识
+ * @param plan 当前计划
+ * @returns 不含二级标题的 Markdown 正文
+ */
+function renderReviewReport(slug: string, plan: BoundReviewPlan): string {
+    const records = freshReviewRecords(recordsForPlan(slug, plan.planBasename));
+    const byType = (type: string) => records.filter((record) => record["type"] === type);
+    const planReviews = byType("plan-review");
+    const outsideReviews = byType("outside-voice")
+        .filter((record) => record["phase"] === "plan-review");
+    const engineeringReviews = byType("plan-eng-review");
+    const designReviews = byType("plan-design-review");
+    const latestPlan = latestReviewRecord(planReviews);
+    const latestOutside = latestReviewRecord(outsideReviews);
+    const lines = [
+        "| Review | Trigger | Why | Runs | Status | Findings |",
+        "|--------|---------|-----|------|--------|----------|",
+        reportRow(
+            "Plan Review",
+            "/parax:plan-review",
+            "Scope and product direction",
+            planReviews,
+            (record) => (
+                `${record["issues_found"]} issues · ${record["critical_gaps"]} critical gaps`
+            ),
+        ),
+        reportRow(
+            "Outside Voice",
+            "automatic",
+            "Independent dual review",
+            outsideReviews,
+            (record) => (
+                `${record["findings"]} findings · ${record["consensus_confirmed"]} confirmed · ${record["consensus_disagree"]} disagree`
+            ),
+        ),
+        reportRow(
+            "Plan Eng Review",
+            "/parax:plan-eng-review",
+            "Architecture and tests",
+            engineeringReviews,
+            (record) => (
+                `${record["issues_found"]} issues · ${record["critical_gaps"]} critical gaps`
+            ),
+        ),
+        reportRow(
+            "Plan Design Review",
+            "/parax:plan-design-review",
+            "UI and UX",
+            designReviews,
+            (record) => `${record["issues_found"]} issues`,
+        ),
+        "",
+    ];
+    if (latestOutside !== null) {
+        lines.push(
+            `**OUTSIDE VOICE:** ${latestOutside["source"]} · ${latestOutside["findings"]} findings · ${latestOutside["consensus_confirmed"]} confirmed · ${latestOutside["consensus_disagree"]} disagree`,
+            "",
+        );
+    }
+    const verdict = latestPlan === null
+        ? "NOT RUN"
+        : latestPlan["status"] === "clean"
+            ? "CLEAN"
+            : "ISSUES OPEN";
+    lines.push(
+        `**VERDICT:** ${verdict}`,
+        `**MODE:** ${latestPlan?.["mode"] ?? "not run"}`,
+        `**SCOPE:** proposed ${latestPlan?.["scope_proposed"] ?? 0} · accepted ${latestPlan?.["scope_accepted"] ?? 0} · deferred ${latestPlan?.["scope_deferred"] ?? 0}`,
+        "",
+    );
+    const unresolved = Number(latestPlan?.["unresolved"] ?? 0);
+    lines.push(unresolved === 0
+        ? "NO UNRESOLVED DECISIONS"
+        : `UNRESOLVED DECISIONS: ${unresolved}`);
+    return `${lines.join("\n")}\n`;
+}
+
+/**
+ * 将固定评审报告写入私有临时文件
+ * @param slug 项目标识
+ * @param plan 当前计划
+ * @returns 临时报告路径
+ */
+function writeReviewReportTemp(slug: string, plan: BoundReviewPlan): string {
+    const directory = join(paraxStateRoot(), "tmp");
+    mkdirSync(directory, {recursive: true});
+    const path = join(directory, `review-report-${process.pid}-${randomUUID()}.md`);
+    const content = renderReviewReport(slug, plan);
+    writeFileAtomic(path, content, 0o600);
+    if (readStrictText(path, "Review Report") !== content) {
+        throw new Error("REVIEW_REPORT: STRICT_READBACK_MISMATCH");
+    }
+    return path;
 }
 
 /**
@@ -1793,6 +2216,71 @@ function dispatch(argv: readonly string[]): number {
     }
     const cmd = parsed.value.cmd;
     const slug = deriveSlug();
+
+    if (cmd === "write-plan-review") {
+        try {
+            const input = readPlanReviewInput();
+            const written = withFileLock(
+                parsed.value.planPath!,
+                "standalone Plan Review ledger",
+                () => {
+                    const plan = validateReviewPlan(slug, parsed.value.planPath!);
+                    const status = input.planReview["unresolved"] === 0
+                        && input.planReview["critical_gaps"] === 0
+                        ? "clean"
+                        : "issues_open";
+                    const records: Record<string, unknown>[] = [{
+                        type: "plan-review",
+                        status,
+                        plan: plan.planBasename,
+                        ...input.planReview,
+                    }];
+                    if (input.outsideVoice !== null) {
+                        records.push({
+                            type: "outside-voice",
+                            status: input.outsideVoice["findings"] === 0
+                                ? "clean"
+                                : "issues_found",
+                            plan: plan.planBasename,
+                            phase: "plan-review",
+                            source: input.outsideVoice["source"],
+                            findings: input.outsideVoice["findings"],
+                            consensus_confirmed: input.outsideVoice["consensus_confirmed"],
+                            consensus_disagree: input.outsideVoice["consensus_disagree"],
+                        });
+                    }
+                    return writeReviewRecords(slug, records, true);
+                },
+            );
+            process.stdout.write(`${JSON.stringify(written)}\n`);
+            return 0;
+        } catch (error) {
+            process.stderr.write(`review-log ${cmd}: ${(error as Error).message}\n`);
+            return 1;
+        }
+    }
+
+    if (cmd === "dashboard" || cmd === "render-report") {
+        try {
+            const output = withFileLock(
+                parsed.value.planPath!,
+                `Plan Review ${cmd}`,
+                () => {
+                    const plan = validateReviewPlan(slug, parsed.value.planPath!);
+                    return cmd === "dashboard"
+                        ? renderReviewDashboard(slug, plan)
+                        : writeReviewReportTemp(slug, plan);
+                },
+            );
+            process.stdout.write(cmd === "dashboard"
+                ? output
+                : `REVIEW_REPORT_TEMP=${output}\n`);
+            return 0;
+        } catch (error) {
+            process.stderr.write(`review-log ${cmd}: ${(error as Error).message}\n`);
+            return 1;
+        }
+    }
 
     if (cmd === "read-plan-case") {
         try {

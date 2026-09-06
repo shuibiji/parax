@@ -62,6 +62,17 @@ boundary, failure, and invalid-input coverage, and cite the plan evidence for ev
     },
 };
 
+// standalone Plan Review 的封闭证据输入
+const STANDALONE_PLAN_REVIEW_PHASE: PhaseSpec = {
+    label: "plan review",
+    baseInputs: `the repository root; the latest strict PLAN_TEMP body, complete when its UTF-8 length
+is at most 30KB or the same first 30KB at a valid UTF-8 boundary followed by
+[PLAN TRUNCATED TO FIRST 30KB] when larger; and the complete current Plan Direction when one exists`,
+    contextualInputs: `not used: both Plan Review outside voices receive the same evidence without
+primary conclusions or the other outside output`,
+    challenge: PHASES["plan-review"].challenge,
+};
+
 // 独立复核读取仓库时使用的文件系统边界
 const FILESYSTEM_BOUNDARY = `This is an authorized read-only review of the maintainer's own
 repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
@@ -78,6 +89,14 @@ review it, do not skip it.`;
  * @returns 当前宿主的独立复核预检规则
  */
 export function genPlanningVoicePreflight(ctx: BuildContext): string {
+    if (ctx.skillName === "plan-review") {
+        return `### Planning outside-voice availability
+
+The standalone Plan Review runner owns the current-host boundary, Codex enablement, and reviewer
+availability. Do not run a separate probe. The runner always attempts fresh Claude first, never starts
+Codex as its own Outside Voice when the current host is Codex, reports both concrete result states,
+and continues after either permitted reviewer fails.`;
+    }
     if ((ctx.hostName ?? "claude") === "codex") {
         return `### Planning outside-voice availability
 
@@ -106,6 +125,93 @@ A failed outside voice never blocks the completed primary review.`;
 }
 
 /**
+ * 生成 standalone Plan Review 的宿主等待规则
+ *
+ * 由 plan-review Skill 在 Phase 5 消费，确保 Claude 与 Codex 宿主都等待同一 runner 完成
+ * @param hostName 当前宿主
+ * @returns 当前宿主的 runner 启动和等待规则
+ */
+function genPlanReviewVoiceExecution(hostName: string): string {
+    if (hostName === "codex") {
+        return `4. Write the complete prompt once to
+   \`planning-voice-plan-review-closed-<unique>.md\`. Run
+   \`bun \${PARAX_ROOT}/bin/parax-plan-review-voices.ts high codex < "$OUTSIDE_VOICE_PROMPT_FILE"\`
+   synchronously in one foreground shell command without a host timeout. Wait for that command to
+   return its one terminal JSON result before continuing. The shell command itself is the only wait
+   path; do not poll the process, synthesize, or enter Phase 6 before it returns. The runner preserves
+   the prompt bytes and gives every attempted reviewer byte-for-byte identical input.`;
+    }
+    return `4. Write the complete prompt once to
+   \`planning-voice-plan-review-closed-<unique>.md\`. Start
+   \`bun \${PARAX_ROOT}/bin/parax-plan-review-voices.ts high claude < "$OUTSIDE_VOICE_PROMPT_FILE"\` as
+   one background Bash task so the host adds no fixed total generation timeout. After Bash returns
+   the background task ID, use \`TaskOutput\` with \`block:true\` as the only wait path. If it reports
+   that the task is still running, call \`TaskOutput\` again with the same task ID. Starting the runner
+   is dispatch, not completion. Treat the task as a foreground workflow gate: do not synthesize or
+   enter Phase 6 until TaskOutput returns one terminal JSON result. The runner preserves the prompt
+   bytes and gives every attempted reviewer byte-for-byte identical input.`;
+}
+
+/**
+ * 生成 standalone Plan Review 的同证据双声复核规则
+ * @param ctx 构建上下文
+ * @param spec Plan Review 输入和挑战说明
+ * @returns 当前宿主的 Plan Review 复核规则
+ */
+function genPlanReviewVoicePass(ctx: BuildContext, spec: PhaseSpec): string {
+    const hostName = ctx.hostName ?? "claude";
+    const execution = genPlanReviewVoiceExecution(hostName);
+    return `<!-- parax-decision:planning-host:${hostName} -->
+<!-- parax-decision:planning-phase:plan-review -->
+### ${spec.label} — outside voices
+
+The current session performs the primary review and is not an Outside Voice. Run fresh Claude first in the foreground.
+After Claude returns, fails, or reaches its real inactivity timeout, run Codex second when enabled and available unless the current host is Codex.
+When the current host is Codex, the runner still attempts fresh Claude first and never starts Codex as its own Outside Voice.
+Finish both attempted calls before synthesis when both reviewers are permitted; otherwise finish every permitted call before synthesis.
+
+1. Run \`mkdir -p "\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"\` in Bash. Use the Write tool, NOT an
+   inline heredoc, so the shell never interpolates Plan content.
+2. Assemble one closed-evidence prompt. Delimit its evidence exactly with
+   \`<!-- parax-common-base:start -->\` and \`<!-- parax-common-base:end -->\`. Include
+   ${spec.baseInputs}. The repository root is identification and filesystem-boundary metadata only;
+   it is not permission to inspect repository files. Include this challenge: "${spec.challenge}."
+3. The prompt must require one direct review answer and state that the reviewer may use only the
+   supplied evidence. It must prohibit repository files, Git history, tests, external sources,
+   web access, tools, skills, agents, and additional review dispatch. It must not contain
+   primary-review conclusions or either Outside Voice output.
+${execution}
+5. The runner disables every reviewer tool at runtime. It terminates a reviewer and all descendants
+   after 300000ms without model progress, resets that reviewer's timer only for attributable model
+   stream events, and does not impose a fixed total timeout while valid progress continues. Logs,
+   process liveness, keepalives, and system events do not reset the timer. Partial, failed,
+   tool-using, incomplete, and multi-answer output is unusable.
+6. Parse the returned JSON. Only reviewer \`status:"ok"\` with non-empty \`agent_text\` is usable.
+   Record both concrete result states and the runner's \`source\`. Remove the prompt file only after
+   the runner finishes and its evidence is recorded. Report cleanup failure without erasing
+   completed evidence.
+
+Use exactly these result states:
+
+- Both usable: \`source: ${PLANNING_VOICE_SOURCE.DUAL}\`. Synthesis may calculate consensus.
+- Codex disabled: \`[codex-disabled]\` and \`source: ${PLANNING_VOICE_SOURCE.SUBAGENT}\` when Claude
+  is usable.
+- Codex unavailable or unusable: \`[codex-unavailable]\` and
+  \`source: ${PLANNING_VOICE_SOURCE.SUBAGENT}\` when Claude is usable.
+- Claude failure or timeout with usable Codex: \`[subagent-unavailable]\` and
+  \`source: ${PLANNING_VOICE_SOURCE.CODEX}\`.
+- Neither usable: \`[outside-voices-unavailable]\` and
+  \`source: ${PLANNING_VOICE_SOURCE.UNAVAILABLE}\`. Display the concrete failures, continue with
+  the primary review, persist no Outside Voice record, and fabricate no outside evidence.
+
+When both outputs are usable, compare them against the identical Plan evidence and Plan Direction.
+The same issue in both is \`CONFIRMED\`. A substantive difference is \`DISAGREE\`. A missing output
+can never confirm an issue. A critical issue from only one output remains visible. Present every
+substantive outside finding and cross-model tension for a user decision. Agreement is evidence, not
+permission to modify the Plan. With one usable output, both consensus counts are zero.`;
+}
+
+/**
  * 生成指定规划阶段的独立复核执行规则
  *
  * 由 plan-review plan-eng-review plan-case 和 autoplan Skills 经各自生成器消费
@@ -118,6 +224,9 @@ export function genPlanningVoicePass(
     phase: PlanningVoicePhase,
 ): string {
     const spec = PHASES[phase];
+    if (phase === "plan-review" && ctx.skillName === "plan-review") {
+        return genPlanReviewVoicePass(ctx, STANDALONE_PLAN_REVIEW_PHASE);
+    }
     if ((ctx.hostName ?? "claude") === "codex") {
         return `<!-- parax-decision:planning-host:codex -->
 <!-- parax-decision:planning-phase:${phase} -->

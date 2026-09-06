@@ -84,6 +84,8 @@ function fixture(): Fixture {
         component: "storage",
         title: "Handle failed writes",
         finding: "Storage can fail",
+        effortHuman: "~2h",
+        effortCc: "~45min",
         files: ["src/storage.ts"],
         verify: "bun test test/storage.test.ts",
     }]);
@@ -104,6 +106,8 @@ function writePlan(
         component: string;
         title: string;
         finding: string;
+        effortHuman: `~${number}${"min" | "h" | "d" | "w"}`;
+        effortCc: `~${number}${"min" | "h" | "d" | "w"}`;
         files: string[];
         verify: string;
     }>,
@@ -117,6 +121,8 @@ function writePlan(
             lines.push(
                 `- [ ] **T${index + 1} (${task.priority})** — ${task.component} — ${task.title}`,
                 `  - Surfaced by: ${phase} — ${task.finding}`,
+                `  - Human effort: ${task.effortHuman}`,
+                `  - Claude Code effort: ${task.effortCc}`,
                 `  - Files: ${task.files.join(", ")}`,
                 `  - Verify: ${task.verify}`,
             );
@@ -216,7 +222,8 @@ describe("phase task artifact publication", () => {
             "kind", "phase", "plan", "commit", "task_count",
         ]);
         expect(Object.keys(JSON.parse(lines[1]!))).toEqual([
-            "kind", "priority", "component", "files", "title", "source_finding", "verify",
+            "kind", "priority", "component", "files", "effort_human", "effort_cc",
+            "title", "source_finding", "verify",
         ]);
         const parsed = JSON.parse(run(fx, "read", path).stdout);
         expect(parsed.metadata).toMatchObject({
@@ -230,6 +237,8 @@ describe("phase task artifact publication", () => {
         expect(parsed.tasks[0]).toMatchObject({
             source_finding: "Storage can fail",
             files: ["src/storage.ts"],
+            effort_human: "~2h",
+            effort_cc: "~45min",
         });
         expect(parsed.tasks[0]).not.toHaveProperty("phase");
         expect(parsed.tasks[0]).not.toHaveProperty("plan");
@@ -244,6 +253,8 @@ describe("phase task artifact publication", () => {
             component: "product",
             title: "Clarify the requirement",
             finding: "Requirement needs evidence",
+            effortHuman: "~15min",
+            effortCc: "~15min",
             files: ["src/product.ts"],
             verify: "bun test test/product.test.ts",
         }]);
@@ -261,7 +272,17 @@ describe("phase task artifact publication", () => {
         expect(artifact.tasks[0]).toMatchObject({
             title: "Clarify the requirement",
             source_finding: "Requirement needs evidence",
+            effort_human: "~15min",
+            effort_cc: "~15min",
         });
+        expect(Object.keys(artifact.tasks[0])).toEqual([
+            "kind", "priority", "component", "files", "effort_human", "effort_cc",
+            "title", "source_finding", "verify",
+        ]);
+        expect(artifact.tasks[0]).not.toHaveProperty("id");
+        expect(artifact.tasks[0]).not.toHaveProperty("run_id");
+        expect(artifact.tasks[0]).not.toHaveProperty("branch");
+        expect(artifact.tasks[0]).not.toHaveProperty("source_id");
     });
 
     test("publishes one explicit zero-task record", () => {
@@ -290,14 +311,20 @@ describe("phase task artifact publication", () => {
             "",
             "- [ ] **T1 (P1)** — product — Confirm the requirement",
             "  - Surfaced by: plan-review — Requirement finding",
+            "  - Human effort: ~15min",
+            "  - Claude Code effort: ~15min",
             "  - Files: src/product.ts",
             "  - Verify: bun test",
             "- [ ] **T2 (P2)** — ui — Preserve the state",
             "  - Surfaced by: plan-design-review — Design finding",
+            "  - Human effort: ~1h",
+            "  - Claude Code effort: ~15min",
             "  - Files: src/ui.ts",
             "  - Verify: bun test",
             "- [ ] **T3 (P1)** — storage — Handle failed writes",
             "  - Surfaced by: plan-eng-review — Engineering finding",
+            "  - Human effort: ~2h",
+            "  - Claude Code effort: ~45min",
             "  - Files: src/storage.ts",
             "  - Verify: bun test",
             "",
@@ -319,6 +346,42 @@ describe("phase task artifact publication", () => {
         }
     });
 
+    test("publishes a new artifact when only an effort value changes", () => {
+        const fx = fixture();
+        writePlan(fx, "plan-review", [{
+            priority: "P1",
+            component: "storage",
+            title: "Handle failed writes",
+            finding: "Storage can fail",
+            effortHuman: "~2h",
+            effortCc: "~45min",
+            files: ["src/storage.ts"],
+            verify: "bun test test/storage.test.ts",
+        }]);
+        const first = run(fx, "publish", "plan-review", fx.plan, fx.plan);
+        expect(first.status, first.stderr).toBe(0);
+        const repeated = run(fx, "publish", "plan-review", fx.plan, fx.plan);
+        expect(repeated.status, repeated.stderr).toBe(0);
+        expect(repeated.stdout).toBe(first.stdout);
+        expect(taskFiles(fx)).toHaveLength(1);
+
+        writePlan(fx, "plan-review", [{
+            priority: "P1",
+            component: "storage",
+            title: "Handle failed writes",
+            finding: "Storage can fail",
+            effortHuman: "~2h",
+            effortCc: "~2h",
+            files: ["src/storage.ts"],
+            verify: "bun test test/storage.test.ts",
+        }]);
+        const changed = run(fx, "publish", "plan-review", fx.plan, fx.plan);
+
+        expect(changed.status, changed.stderr).toBe(0);
+        expect(changed.stdout).not.toBe(first.stdout);
+        expect(taskFiles(fx)).toHaveLength(2);
+    });
+
     test("rejects invalid Plan identity and phase lineage without publishing", () => {
         const fx = fixture();
         const outside = join(fx.root, "tester-main-plan-20260829-010203.md");
@@ -330,6 +393,8 @@ describe("phase task artifact publication", () => {
             component: "storage",
             title: "Handle failed writes",
             finding: "Storage can fail",
+            effortHuman: "~2h",
+            effortCc: "~45min",
             files: ["src/storage.ts"],
             verify: "bun test",
         }]);
@@ -379,6 +444,39 @@ describe("phase task artifact publication", () => {
 });
 
 describe("phase task aggregation", () => {
+    test("preserves plan-review effort values through aggregation", () => {
+        const fx = fixture();
+        writePlan(fx, "plan-review", [{
+            priority: "P2",
+            component: "product",
+            title: "Clarify the requirement",
+            finding: "Requirement needs evidence",
+            effortHuman: "~45min",
+            effortCc: "~15min",
+            files: ["src/product.ts"],
+            verify: "bun test test/product.test.ts",
+        }]);
+        expect(run(fx, "publish", "plan-review", fx.plan, fx.plan).status).toBe(0);
+        const staged = stagePlan(fx);
+
+        const aggregate = run(fx, "aggregate-staged", fx.plan, staged);
+
+        expect(aggregate.status, aggregate.stderr).toBe(0);
+        const revision = JSON.parse(runPlan(fx, "read-revision", staged).stdout);
+        expect(revision.implementationTasks.tasks).toEqual([{
+            id: "T1",
+            checked: false,
+            priority: "P2",
+            component: "product",
+            title: "Clarify the requirement",
+            surfacedBy: "plan-review — Requirement needs evidence",
+            effortHuman: "~45min",
+            effortCc: "~15min",
+            files: ["src/product.ts"],
+            verify: "bun test test/product.test.ts",
+        }]);
+    });
+
     test("selects latest phase runs and deduplicates exact tasks by priority", () => {
         const fx = fixture();
         writePlan(fx, "plan-review", [{
@@ -386,6 +484,8 @@ describe("phase task aggregation", () => {
             component: "shared",
             title: "Implement shared behavior",
             finding: "Plan finding",
+            effortHuman: "~45min",
+            effortCc: "~15min",
             files: ["src/shared.ts"],
             verify: "bun test",
         }]);
@@ -395,6 +495,8 @@ describe("phase task aggregation", () => {
             component: "shared",
             title: "Implement shared behavior",
             finding: "Design finding",
+            effortHuman: "~2h",
+            effortCc: "~45min",
             files: ["src/shared.ts"],
             verify: "bun test",
         }]);
@@ -404,6 +506,8 @@ describe("phase task aggregation", () => {
             component: "storage",
             title: "Handle failed writes",
             finding: "Engineering finding",
+            effortHuman: "~2d",
+            effortCc: "~2h",
             files: ["src/storage.ts"],
             verify: "bun test",
         }]);
@@ -422,11 +526,15 @@ describe("phase task aggregation", () => {
             priority: "P1",
             component: "shared",
             surfacedBy: "plan-design-review — Design finding",
+            effortHuman: "~2h",
+            effortCc: "~45min",
         });
         expect(parsed.tasks[1]).toMatchObject({
             id: "T2",
             priority: "P2",
             component: "storage",
+            effortHuman: "~2d",
+            effortCc: "~2h",
         });
     });
 
@@ -473,6 +581,32 @@ describe("phase task artifact strict reads", () => {
         const aggregate = run(fx, "aggregate-staged", fx.plan, staged);
         expect(aggregate.status).toBe(1);
         expect(readFileSync(staged, "utf8")).toBe(before);
+    });
+
+    test("rejects invalid effort values in persisted task records", () => {
+        const fx = fixture();
+        writePlan(fx, "plan-review", [{
+            priority: "P1",
+            component: "storage",
+            title: "Handle failed writes",
+            finding: "Storage can fail",
+            effortHuman: "~2h",
+            effortCc: "~45min",
+            files: ["src/storage.ts"],
+            verify: "bun test test/storage.test.ts",
+        }]);
+        expect(run(fx, "publish", "plan-review", fx.plan, fx.plan).status).toBe(0);
+        const path = join(fx.directory, taskFiles(fx)[0]!);
+        const rows = readFileSync(path, "utf8").trimEnd().split("\n")
+            .map((line) => JSON.parse(line) as Record<string, unknown>);
+        rows[1]!["effort_human"] = "~0h";
+        writeFileSync(path, `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`);
+
+        const read = run(fx, "read", path);
+        expect(read.status).toBe(1);
+        expect(read.stderr).toContain(
+            "effort_human must match ~<positive integer><min|h|d|w>",
+        );
     });
 
     test("rejects invalid UTF-8, oversized files, and linked formal inputs", () => {
