@@ -4,8 +4,9 @@
 
 import {execFileSync} from "node:child_process";
 import {existsSync, readFileSync, realpathSync, statSync} from "node:fs";
-import {isAbsolute, resolve, sep} from "node:path";
+import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 
+import {readImageMetadata} from "../lib/image-metadata.ts";
 import {getConfigValue} from "./parax-config.ts";
 import {projectDir, slugify} from "./parax-slug.ts";
 import {writeJson} from "../lib/jsonl-store.ts";
@@ -736,11 +737,11 @@ function execCodexToStdout(
 /**
  * 执行 Codex 图片生成并输出标准化结果
  * @param prompt 图片需求
- * @param outputDir 允许写入的输出目录
+ * @param outputPath 最终图片的准确路径
  * @param repoRoot 仓库根目录
  * @returns 成功时为零，否则为一
  */
-function execCodexImagegenToStdout(prompt: string, outputDir: string, repoRoot: string): number {
+export function execCodexImagegenToStdout(prompt: string, outputPath: string, repoRoot: string): number {
     const probe = probeCodex();
     if (!probe.available || probe.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD) {
         let status: CodexRunStatus;
@@ -759,24 +760,29 @@ function execCodexImagegenToStdout(prompt: string, outputDir: string, repoRoot: 
         return 1;
     }
     let resolvedOutput: string;
+    let exactOutput: string;
     try {
-        resolvedOutput = realpathSync(resolve(outputDir));
-        if (!statSync(resolvedOutput).isDirectory()) {
-            throw new Error("not a directory");
+        if (!isAbsolute(outputPath) || outputPath !== resolve(outputPath) || !outputPath.endsWith(".png")) {
+            throw new Error("imagegen requires an absolute PNG output path");
         }
-    } catch {
+        resolvedOutput = realpathSync(dirname(outputPath));
+        if (!statSync(resolvedOutput).isDirectory()) {
+            throw new Error("imagegen output parent is not a directory");
+        }
+        exactOutput = join(resolvedOutput, basename(outputPath));
+    } catch (error) {
         process.stdout.write(JSON.stringify({
             status: CODEX_RUN_STATUS.FAILED,
             image_path: null,
-            reason: "imagegen output directory does not exist",
+            reason: (error as Error).message,
         }));
         return 1;
     }
     const wrappedPrompt = [
         "Use the current Codex host's built-in $imagegen skill for this request.",
-        `Save exactly one final image inside this output directory: ${resolvedOutput}`,
-        "Do not save the final image anywhere else and do not choose an existing file.",
-        `Your final completed response must contain exactly one line in this form: PARAX_IMAGE_SAVED=<absolute-path-inside-${resolvedOutput}>`,
+        `Generate one new PNG image, then move or copy the selected result to this exact path: ${exactOutput}`,
+        "Replace the file at that path if it already exists; do not select an old image as the generated result.",
+        `Your final completed response must contain exactly one line: PARAX_IMAGE_SAVED=${exactOutput}`,
         "Do not emit that marker until the image file exists.",
         "",
         "Image brief:",
@@ -818,6 +824,12 @@ function execCodexImagegenToStdout(prompt: string, outputDir: string, repoRoot: 
     }
     try {
         const parsed = parseCodexImagegenOutput(stdout, resolvedOutput);
+        if (parsed.imagePath !== exactOutput) {
+            throw new Error("Codex imagegen did not save the exact requested output path");
+        }
+        if (readImageMetadata(parsed.imagePath).mimeType !== "image/png") {
+            throw new Error("Codex imagegen output is not a PNG image");
+        }
         process.stdout.write(JSON.stringify({
             status: CODEX_RUN_STATUS.OK,
             image_path: parsed.imagePath,
@@ -893,7 +905,6 @@ export const CODEX_SUBCOMMANDS = [
     "parse",
     "run",
     "resume",
-    "imagegen",
 ] as const;
 // 单个 Codex 子命令
 type CodexSubcommand = (typeof CODEX_SUBCOMMANDS)[number];
@@ -906,8 +917,7 @@ type CodexArgs =
     | {cmd: "probe" | "detect"; ignoredArgs: string[]}
     | {cmd: "parse"; stderrPath: string; ignoredArgs: string[]}
     | {cmd: "run"; mode: string; effort: string; ignoredArgs: string[]}
-    | {cmd: "resume"; sessionId: string; ignoredArgs: string[]}
-    | {cmd: "imagegen"; outputDir: string; ignoredArgs: string[]};
+    | {cmd: "resume"; sessionId: string; ignoredArgs: string[]};
 
 // Codex 参数解析的成功或失败结果
 export type CodexArgvParseResult =
@@ -952,17 +962,6 @@ export function parseCodexArgv(
                 stderrPath: args[0] ?? "",
                 ignoredArgs: args.slice(1),
             },
-        };
-    }
-    if (command === "imagegen") {
-        const outputDir = args[0] ?? "";
-        const placeholderAllowed = options.allowPlaceholders && isPlaceholder(outputDir);
-        if (!placeholderAllowed && !isAbsolute(outputDir)) {
-            return {ok: false, error: "imagegen requires an absolute output directory"};
-        }
-        return {
-            ok: true,
-            value: {cmd: command, outputDir, ignoredArgs: args.slice(1)},
         };
     }
     if (command === "run") {
@@ -1103,11 +1102,6 @@ function dispatch(argv: readonly string[]): number {
             const analysis = analyzeCodexStreams(stdin, stderr);
             process.stdout.write(JSON.stringify(analysis));
             return analysis.exitCode;
-        }
-        case "imagegen": {
-            const prompt = readFileSync(0, "utf8");
-            const repoRoot = process.env["REPO_ROOT"] ?? process.cwd();
-            return execCodexImagegenToStdout(prompt, args.outputDir, repoRoot);
         }
         case "run": {
             const prompt = readFileSync(0, "utf8");

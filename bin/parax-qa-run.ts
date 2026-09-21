@@ -31,7 +31,7 @@ import {
 import {
     checkPlanArtifactShape,
     extractCaseReport,
-    extractDesignEvidence,
+    extractApprovedMockups,
 } from "../lib/plan-artifact.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
@@ -105,7 +105,7 @@ export const QA_RUN_HELP = {
                     required: true,
                     comparisons: [{
                         scenarioId: "S1",
-                        targetRunId: "<approved-run-id>",
+                        sourcePath: "<absolute-approved-image-path>",
                         screenshotPath: "<run-visual-screenshot-path>",
                     }],
                 },
@@ -280,13 +280,13 @@ function nullableString(value: unknown, name: string): string | null {
 function planEvidence(pathValue: string | null): {
     plan: {path: string; basename: string; sha256: string} | null;
     caseEvidence: {status: "VALID" | "NOT_PROVIDED"; sha256: string | null};
-    designEvidence: {sha256: string | null; runIds: string[]};
+    designEvidence: {sha256: string | null; paths: string[]};
 } {
     if (pathValue === null) {
         return {
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
         };
     }
     const path = realpathSync(pathValue);
@@ -298,12 +298,12 @@ function planEvidence(pathValue: string | null): {
     if (artifactProblems.length > 0) {
         throw new Error(`invalid selected Plan: ${artifactProblems.join("; ")}`);
     }
-    const design = extractDesignEvidence(text);
-    const approvedRunIds = design.approvedMockups.map((item) => item.runId);
+    const design = extractApprovedMockups(text);
+    const paths = [...new Set(design.map((item) => item.path))];
     const caseBody = extractCaseReport(text);
     if (caseBody !== null) {
         const caseProblems = checkCaseShape(caseBody);
-        const visualProblems = checkCaseVisualTargets(caseBody, approvedRunIds);
+        const visualProblems = checkCaseVisualTargets(caseBody, paths);
         if (caseProblems.length > 0 || visualProblems.length > 0) {
             throw new Error([
                 ...caseProblems.map((item) => `invalid CASE${item.block ? ` ${item.block}` : ""}: ${item.problem}`),
@@ -311,19 +311,14 @@ function planEvidence(pathValue: string | null): {
             ].join("; "));
         }
     }
-    const runIds = [...new Set([
-        ...(design.designReviewRunId ? [design.designReviewRunId] : []),
-        ...approvedRunIds,
-    ])];
-    const hasDesign = runIds.length > 0;
     return {
         plan: {path, basename: basename(path), sha256: sha256(text)},
         caseEvidence: caseBody === null
             ? {status: "NOT_PROVIDED", sha256: null}
             : {status: "VALID", sha256: sha256(caseBody)},
         designEvidence: {
-            sha256: hasDesign ? sha256(JSON.stringify(design)) : null,
-            runIds,
+            sha256: paths.length > 0 ? sha256(JSON.stringify(design)) : null,
+            paths,
         },
     };
 }
@@ -378,8 +373,8 @@ function assertOpenRunIdentity(runDir: string): ReturnType<typeof readQaRun> {
         (identities.plan?.sha256 ?? null) !== (run.plan?.sha256 ?? null)
         || identities.caseEvidence.sha256 !== run.caseEvidence.sha256
         || identities.designEvidence.sha256 !== run.designEvidence.sha256
-        || identities.designEvidence.runIds.length !== run.designEvidence.runIds.length
-        || identities.designEvidence.runIds.some((id) => !run.designEvidence.runIds.includes(id))
+        || identities.designEvidence.paths.length !== run.designEvidence.paths.length
+        || identities.designEvidence.paths.some((id) => !run.designEvidence.paths.includes(id))
     ) {
         throw new Error("QA open run Plan/CASE/Design identity is not current");
     }

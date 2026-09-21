@@ -4,14 +4,17 @@
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
+import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 import {genExitPlanModeGate} from "../scripts/resolvers/gen-exit-plan-mode-gate.ts";
 
 const ROOT = join(import.meta.dir, "..");
 // 真实消费退出计划模式门禁的 Skill
-const GATE_SKILLS = ["plan-review", "plan-eng-review", "codex"] as const;
+const GATE_SKILLS = ["plan-review", "plan-design-review", "plan-eng-review", "codex"] as const;
 // 消费评审报告写入规则的产物
 const REPORT_CONSUMERS: readonly {skill: string; file: string}[] = [
     {skill: "codex", file: "skills/codex/SKILL.md"},
+    {skill: "plan-review", file: "skills/plan-review/sections/review-sections.md"},
+    {skill: "plan-design-review", file: "skills/plan-design-review/sections/review-sections.md"},
     {skill: "plan-eng-review", file: "skills/plan-eng-review/sections/review-sections.md"},
 ];
 
@@ -26,11 +29,18 @@ describe("review report consumers require terminal unresolved status", () => {
             const content = readFileSync(path, "utf8");
             expect(content, "Unresolved sentinel is missing")
                 .toContain("NO UNRESOLVED DECISIONS");
-            expect(content, "Mandatory unresolved-status contract is missing")
-                .toContain("Unresolved-decisions status (MANDATORY");
-            expect(content, "Never-omitted requirement is missing").toMatch(/never omitted/);
-            expect(content, "Final non-whitespace requirement is missing")
-                .toMatch(/final\s+non-whitespace/);
+            expect(content).toContain(genPlanFileReviewReport(skill));
+            if (skill === "codex") {
+                expect(content, "Mandatory unresolved-status contract is missing")
+                    .toContain("Unresolved-decisions status (MANDATORY");
+                expect(content, "Never-omitted requirement is missing").toMatch(/never omitted/);
+                expect(content, "Final non-whitespace requirement is missing")
+                    .toMatch(/final\s+non-whitespace/);
+            } else {
+                expect(content).toContain("`NO UNRESOLVED DECISIONS` or `UNRESOLVED DECISIONS: N` line");
+                expect(content).toContain("REVIEW_OUTPUT.reportPath");
+                expect(content).toContain('read-published "$PLAN_FILE"');
+            }
         });
     }
 });
@@ -124,7 +134,7 @@ describe("gate generator remains blocking", () => {
 
     test("embeds each Skill's exact generator output", () => {
         for (const skill of GATE_SKILLS) {
-            const gate = genExitPlanModeGate(skill === "plan-review" ? skill : undefined);
+            const gate = genExitPlanModeGate(skill);
             const markdown = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
             expect(
                 markdown.includes(gate),

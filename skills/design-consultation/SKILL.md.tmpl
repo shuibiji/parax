@@ -1,17 +1,20 @@
 ---
 name: design-consultation
 description: |
-  Creates or updates a project design system from product context and explicit
-  preferences. Use before choosing a design direction or when DESIGN.md needs revision.
+  Establishes or revises a design system for a requirement or task from project
+  context, optional research, and confirmed preferences, with three visual previews.
 allowed-tools:
   - Bash
   - Read
+  - Glob
+  - Grep
   - Write
-  - Edit
   - AskUserQuestion
+  - WebSearch
+  - Agent
 when_to_use: |
-  Use when the user needs to establish or revise a design system and one coherent
-  direction before exploring variants or building output, such as “set the project's design direction”.
+  Use when the user needs a coherent visual direction and design system before
+  implementation, or wants to revise the existing system for a concrete requirement.
 preamble-tier: 2
 metadata:
   version: "1.0.0"
@@ -21,103 +24,54 @@ metadata:
 
 {{PREAMBLE}}
 
-Establish one coherent design direction and a canonical Design System artifact. This workflow may
-write root `DESIGN.md` or the exact selected Plan, never both in one run. It does
-not edit application code or root `TODOS.md`.
+Establish a coherent design system for the current requirement or task. This standalone workflow
+publishes either root `DESIGN.md` or the exact selected Plan, never both. It does not edit application
+code or root `TODOS.md`.
 
 {{PRIOR_LEARNINGS}}
 
-{{DESIGN_SYSTEM_POLICY:consultation}}
-
-{{DESIGN_RUNTIME:consultation}}
-
 {{SECTION_INDEX:design-consultation}}
 
----
+## Step 0 — Select the output target
 
-## Step 0 — Select root artifact or Plan mode
+If the user directly supplied an exact Plan, explain that Plan output is the default and name its
+exact path. If they explicitly said reference only, keep root DESIGN.md as the output and read that
+same Plan as context. If they request Plan publication, confirm the exact selected Plan. Otherwise
+use root output; do not search for or select a Plan merely because files exist.
 
-1. If the user supplied an exact Plan, freeze that absolute path as `PLAN_FILE`, run
-   `parax-plan.ts read-published "$PLAN_FILE"`, and use Plan mode. Retain the returned
-   object as `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its parsed fields. Any parser failure stops this workflow; do not reopen
-   the durable file or substitute another Plan.
-2. Otherwise use root-artifact mode. Do not search for or select a Plan merely because Plan files exist.
-3. State the selected mode, repository root, branch, and exact output target before asking design
-   questions.
+For every explicitly selected Plan:
 
----
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+```
 
-## Step 1 — Read product and design context
+Retain the complete object as `PLAN_SNAPSHOT` and its exact `planPath` as `PLAN_FILE`. A failed read
+stops at this input. State the output mode, repository root, current branch, and exact target before
+design questions. Do not create a revision during intake or proposal; publication prepares it only
+after final document confirmation.
+
+## Step 1 — Context and optional research
 
 {{SECTION:intake-and-system}}
 
----
+## Step 2 — Independent suggestions and complete proposal
 
-## Step 2 — Resolve real preference decisions
-
-Ask one decision at a time. Ask only when product evidence, repository conventions, root/Plan Design
-sources, and the decayed taste view do not settle the choice. Cover product context, aesthetic
-direction, typography, color, spacing/density, layout, motion, accessibility, responsive behavior,
-and dark mode where relevant. A stored taste signal is prior evidence, not user approval for this run.
-
-State conflicts explicitly. Keep both sides of a taste conflict visible; do not silently follow the
-higher count.
-
----
-
-## Step 3 — Draft the canonical system
-
-Stage one temporary semantic JSON object with the exact fields defined by the Design System Artifact
-Policy. Each of the seven section values contains semantic body text only; do not write formal
-Markdown headings. Include one decision for this approved change. In root-artifact mode, render the
-complete candidate through TypeScript before showing it for approval:
-
-```bash
-DESIGN_SYSTEM_STAGED="<design-system-input.json>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts system render
-```
-
-The command must exit zero and return `status:"preview"`. Show its exact `content`, `target`, `digest`,
-and `base_digest`; do not treat the temporary JSON or a hand-built Markdown draft as the formal
-preview. In Plan mode, the typed `replace-design-proposal` command renders and
-validates the same semantic input inside `PLAN_TEMP` before final approval.
-
----
-
-## Step 4 — Optional visual comparison
-
-Ask whether a visual comparison would make the unresolved direction easier to decide. Declining
-continues with the text system. Accepting runs one consultation image run through the shared Design
-Runtime; it does not invoke `/design-shotgun`.
+{{DESIGN_OUTSIDE_VOICES}}
 
 {{SECTION:visual-and-publication}}
 
----
-
-## Step 5 — Publish after final approval
-
-Show the complete TypeScript-rendered system, exact target, source run when visual evidence exists, and any root vs
-Plan conflict. Obtain final approval. Root-artifact mode uses only the shared approved writer. A
-visual consultation supplies its exact approved run directory. A text-only consultation supplies
-`DESIGN_SYSTEM_TEXT_APPROVED=true` and does not fabricate a run; never supply both approval modes.
-Plan mode uses one typed staged revision and one final `publish-revision` publication. Reruns validate durable artifacts and no-op when the
-approved content is already present.
-
-The approval command for a visual consultation requires structured taste evidence. Text-only
-consultation does not fabricate an approved image or taste update.
-
-## Section self-check (before you finish)
-
-Confirm you Read both sections named by the Section index and completed the intake, evidence,
-optional visual comparison, and publication flow from those files. If any carved step was executed
-from memory, stop, Read the missing section, and redo that step.
-
----
-
-## Next Steps
-
-- If the user wants broader alternatives, recommend `/design-shotgun`; do not invoke it.
-- If the direction is accepted and a working prototype would help, recommend `/design-html`; do not
-  invoke it.
+## Step 3 — Completion and handoff
 
 {{CAPTURE_LEARNINGS}}
+
+Deliver the exact published path, confirmed direction, approved image path when one exists, and
+remaining constraints. Recommend `/design-shotgun` for broader alternatives or `/design-html` for
+a working page when useful; do not invoke either here.
+
+## Section self-check
+
+Confirm Claude read both indexed Sections or Codex executed their complete inline content. Verify
+the selected output, strict inputs, context and memorable characteristic, Taste, opted-in research,
+applicable independent suggestions, full proposal, adjustments, three previews or established text
+path, approved-image values, final document confirmation, publication/readback, Learning, and handoff.
+Report the actual unfinished boundary instead of calling a partially published workflow complete.

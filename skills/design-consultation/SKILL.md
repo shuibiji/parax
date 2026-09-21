@@ -1,17 +1,20 @@
 ---
 name: design-consultation
 description: |
-  Creates or updates a project design system from product context and explicit
-  preferences. Use before choosing a design direction or when DESIGN.md needs revision.
+  Establishes or revises a design system for a requirement or task from project
+  context, optional research, and confirmed preferences, with three visual previews.
 allowed-tools:
   - Bash
   - Read
+  - Glob
+  - Grep
   - Write
-  - Edit
   - AskUserQuestion
+  - WebSearch
+  - Agent
 when_to_use: |
-  Use when the user needs to establish or revise a design system and one coherent
-  direction before exploring variants or building output, such as “set the project's design direction”.
+  Use when the user needs a coherent visual direction and design system before
+  implementation, or wants to revise the existing system for a concrete requirement.
 metadata:
   version: "1.0.0"
 ---
@@ -204,11 +207,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-`/plan-review`, `/plan-eng-review`, and `/codex review` include the EXIT PLAN
-MODE GATE blocking checklist at the end of the skill, which verifies the plan
-file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called. For
-operational skills that do not write the plan file this footer is a no-op.
-Writing the plan file is the one edit allowed in plan mode.
+`/plan-review`, `/plan-design-review`, `/plan-eng-review`, and `/codex review`
+include the EXIT PLAN MODE GATE blocking checklist. Before ExitPlanMode, it verifies the unique
+`## PARAX REVIEW REPORT` is the final Review section; an existing `## PARAX CASE REPORT`
+remains after it in the fixed Plan order. For operational skills that do not write the Plan report,
+this footer is a no-op. Plan changes use the shared staged revision and publication commands.
 ## Search Before Building
 
 **Core rule: claims about code behavior, technical facts, feasibility, risk, and execution results
@@ -677,9 +680,9 @@ current language that `<id>` now uses `<preference>` while `question_tuning` rem
 
 <!-- /PREAMBLE -->
 
-Establish one coherent design direction and a canonical Design System artifact. This workflow may
-write root `DESIGN.md` or the exact selected Plan, never both in one run. It does
-not edit application code or root `TODOS.md`.
+Establish a coherent design system for the current requirement or task. This standalone workflow
+publishes either root `DESIGN.md` or the exact selected Plan, never both. It does not edit application
+code or root `TODOS.md`.
 
 _Prior learnings_: load prior entries via `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. The command must exit zero before any record is read or applied. A non-zero exit means the persisted ledger failed strict parsing: STOP and report the exact error; it must not be treated as no learnings or replaced with partial results.
 
@@ -717,197 +720,6 @@ Then read the value and search accordingly:
 `bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings` —
 `true` → add `--cross-project` to the search command above; `false` → leave it off.
 
-## Design System Artifact Policy
-
-Check the project-root artifact through the production parser:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts system check
-```
-
-Exit zero with `status:"missing"` is the optional no-data state. Exit zero with
-`status:"canonical"` returns the validated `digest`, `project`, complete `content`, and all eight
-fixed `sections`. Any nonzero result means an existing candidate is malformed or unreadable: stop instead
-of treating it as absent. Do not read root `DESIGN.md` directly.
-
-When a Plan is selected, use `PLAN_SNAPSHOT.proposedDesign` and
-`PLAN_SNAPSHOT.approvedDesignDirection` from the shared one-call parser. `null` means that exact
-source is absent. Do not reopen the durable Plan or call separate section readers because that could
-mix concurrent Plan versions.
-
-The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typography`,
-`Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order. Semantic body
-text follows the user's language. Root and Plan sources may match, differ, or be independently
-absent. A conflict requires an explicit source decision; never choose the newest file or silently
-overwrite either source. Replacing root `DESIGN.md` requires the exact current SHA-256 digest
-returned by `system check`.
-
-Outside Plan mode, start from the validated `system check` result. If it is canonical,
-use its complete section bodies as the semantic baseline and pass its `digest` as
-`DESIGN_SYSTEM_EXPECTED_DIGEST`. If it is missing, create a new system without that variable.
-Stage one temporary JSON object with exactly these fields in order:
-`project`, `product_context`, `aesthetic_direction`, `typography`, `color`, `spacing`,
-`layout`, `motion`, and `decision`. The nested `decision` object contains exactly `date`,
-`decision`, and `rationale`. The seven section values are semantic bodies only: do not include
-formal `#` or `##` headings. TypeScript renders the fixed Markdown structure, preserves every
-existing Decisions Log row in order, and appends the approved decision. Write only after the user
-approves the exact consultation result. For a visual consultation, bind the approved run:
-
-```bash
-DESIGN_SYSTEM_STAGED="<design-system-input.json>" \
-DESIGN_APPROVAL_RUN_DIR="<approved-consultation-run-dir>" \
-DESIGN_SYSTEM_EXPECTED_DIGEST="<digest-from-system-check-when-canonical>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts system write
-```
-
-For an explicitly approved text-only consultation, do not fabricate a visual run:
-
-```bash
-DESIGN_SYSTEM_STAGED="<design-system-input.json>" \
-DESIGN_SYSTEM_TEXT_APPROVED=true \
-DESIGN_SYSTEM_EXPECTED_DIGEST="<digest-from-system-check-when-canonical>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts system write
-```
-
-Use exactly one approval mode. Omit `DESIGN_SYSTEM_EXPECTED_DIGEST` only when `system check`
-returned `status:"missing"`.
-
-In Plan mode, never write root `DESIGN.md`. Stage the same semantic JSON input and the confirmed
-direction body, then prepare one complete Plan revision. The Plan CLI renders the fixed design
-system, preserves the existing proposed Decisions Log, updates only the staging Plan, validates it,
-and publishes once:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-design-proposal "$PLAN_TEMP" "<design-system-input.json>" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-design-direction "$PLAN_TEMP" "<staged-direction.md>" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-```
-
-Use the exact `PLAN_TEMP` path printed by `prepare-revision`. A malformed semantic input,
-section, or revision leaves `PLAN_FILE` unchanged and preserves staging for diagnosis.
-
-## Design Runtime
-
-Write the complete image brief to a file, then feed that file to
-`bun ${PARAX_ROOT}/bin/parax-codex.ts imagegen "<absolute-design-run-dir>"` on stdin.
-This subcommand uses Codex's built-in `$imagegen` skill and accepts only its unique
-`PARAX_IMAGE_SAVED=<absolute-path>` result marker. It does not use the review-second-voice switch.
-
-Create each consultation image run through the shared artifact runtime:
-
-```bash
-DESIGN_SCREEN="<screen-or-coherent-screen-set>" \
-DESIGN_BRANCH="<frozen-branch>" \
-DESIGN_KIND="consultation" \
-DESIGN_INPUT_TYPE="<approved-run|image|prototype|description>" \
-DESIGN_INPUT_VALUE="<exact-input-identity>" \
-DESIGN_RUN_ID="<unique-image-run-id>" \
-  bun ${PARAX_ROOT}/bin/parax-design.ts run create
-```
-
-The JSON result is the only source for the run directory and normalized run ID. Every Design Runtime
-command must exit zero before its JSON can drive the next action. A non-zero exit means a formal run
-candidate or present artifact is malformed, conflicting, or unreadable: STOP and report the concrete
-error. Never reinterpret that failure as no run, select partial candidates, or raw-read the durable
-files to continue. For every imagegen result, import the exact returned path and current-host
-inspection through the same runtime:
-
-```bash
-DESIGN_RUN_DIR="<run-dir-from-create>" \
-DESIGN_LABEL="<A|B|C>" \
-DESIGN_IMAGE_PATH="<exact-imagegen-result-path>" \
-DESIGN_INSPECTION_STATUS="<pass|fail|unchecked>" \
-DESIGN_INSPECTION_ISSUES="<concrete-problems-or-empty>" \
-  bun ${PARAX_ROOT}/bin/parax-design.ts image import
-```
-
-For every returned path, pass it to the shared design artifact runtime. Never choose an image by
-mtime, rename unrelated bytes to PNG, call an OpenAI HTTP API, read `OPENAI_API_KEY`, or name a
-provider image model. Generate variants sequentially within one run.
-
-Inspect each generated image with the current host model and record exactly one visual result:
-`pass | fail | unchecked`. A failed image carries concrete problems into regeneration. If this
-host cannot inspect images, use `unchecked`; never turn missing inspection into a pass.
-
-Publish the self-contained comparison board through the shared artifact runtime. First render the
-fixed board files, then publish that same run through a separate strict read:
-
-```bash
-DESIGN_RUN_DIR="<run-dir>" DESIGN_TITLE="<comparison-title>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts board render
-```
-
-The render JSON confirms the durable run ID, revision, labels, and capability token. Do not unpack
-those fields into shell variables or pass them back as publication authority. Publish by run directory
-only; the command strictly parses `design-board.json`, verifies `design-board.html`, and rejects a
-missing, malformed, stale, or incomplete render before contacting the daemon:
-
-```bash
-DESIGN_RUN_DIR="<run-dir>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts board publish
-```
-
-The design daemon binds only to `127.0.0.1` on a random port. Its browser endpoints collect
-ratings, comments, regenerate/remix requests, and Submit feedback; browser input never executes
-commands. Every publish returns a board URL, capability token, and revision. Feedback from an older
-revision is rejected. Read durable feedback only through the strict runtime outputs:
-
-```bash
-DESIGN_RUN_DIR="<run-dir>" bun ${PARAX_ROOT}/bin/parax-design.ts feedback pending
-DESIGN_RUN_DIR="<run-dir>" bun ${PARAX_ROOT}/bin/parax-design.ts feedback submitted
-```
-
-Each command returns `{"feedback":null}` only when that optional artifact is absent. A present
-malformed artifact stops the command; never read either JSON file directly or treat that failure as no
-feedback.
-
-When the pending feedback action requests regeneration or remixing, use its strictly parsed semantic
-content to generate and import the revised variants. Render the next board revision through
-`board render`, then reload the existing browser board from the current durable run:
-
-```bash
-DESIGN_RUN_DIR="<run-dir>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts board reload
-```
-
-The reload command finds the active board by the validated run ID, requires the durable revision to be
-exactly the next revision or an identical retry, and verifies both fixed board files before updating the
-same browser URL. Do not call `board publish` for a regeneration round or construct the reload URL
-with shell code.
-
-For approval, provide all four taste dimensions as structured JSON. Record only explicit approved
-and rejected evidence; a non-selected variant is not automatically rejected. The approval command
-validates the evidence before writing `approved.json`, then updates the project taste profile from
-the exact approved consultation run. Read later taste through
-`bun ${PARAX_ROOT}/bin/parax-design.ts taste show`; never raw-read `taste-profile.json`.
-
-After confirming the submitted feedback summary, persist the approved imported variant through the
-shared runtime instead of writing `approved.json` by hand:
-
-```bash
-DESIGN_RUN_DIR="<run-dir>" \
-DESIGN_APPROVED_LABEL="<A|B|C>" \
-DESIGN_DIRECTION="<confirmed-feedback-summary>" \
-DESIGN_TASTE_EVIDENCE='<complete fonts/colors/layouts/aesthetics JSON>' \
-bun ${PARAX_ROOT}/bin/parax-design.ts run approve
-```
-
-Re-read the stored approval through the strict command:
-
-```bash
-DESIGN_RUN_DIR="<run-dir>" bun ${PARAX_ROOT}/bin/parax-design.ts approval read
-```
-
-Use only the strict `{"approval":...}` readback for plan publication, design-system updates, and
-later business actions. `{"approval":null}` means the optional approval is absent; a present
-malformed approval stops the command. Do not read or write `approved.json` directly.
-
-If image generation is unavailable, record `visual_status:"unavailable"` and complete every
-applicable text pass. If inspection is unavailable, record `visual_status:"unchecked"`. Neither
-path creates a fake image approval.
-
 ## Section index — Read each section when its situation applies
 
 This skill is a decision-tree skeleton. The steps below point to on-demand
@@ -915,97 +727,106 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 | When | Read this section |
 |------|-------------------|
-| reading product context, repository conventions, Design sources, and taste evidence | `sections/intake-and-system.md` |
-| running the optional visual comparison and preparing the approved artifact publication | `sections/visual-and-publication.md` |
+| reading task context, existing Design sources, Taste, and optional research | `sections/intake-and-system.md` |
+| forming the complete proposal after research and independent suggestions, then confirming previews and publication | `sections/visual-and-publication.md` |
 
----
+## Step 0 — Select the output target
 
-## Step 0 — Select root artifact or Plan mode
+If the user directly supplied an exact Plan, explain that Plan output is the default and name its
+exact path. If they explicitly said reference only, keep root DESIGN.md as the output and read that
+same Plan as context. If they request Plan publication, confirm the exact selected Plan. Otherwise
+use root output; do not search for or select a Plan merely because files exist.
 
-1. If the user supplied an exact Plan, freeze that absolute path as `PLAN_FILE`, run
-   `parax-plan.ts read-published "$PLAN_FILE"`, and use Plan mode. Retain the returned
-   object as `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its parsed fields. Any parser failure stops this workflow; do not reopen
-   the durable file or substitute another Plan.
-2. Otherwise use root-artifact mode. Do not search for or select a Plan merely because Plan files exist.
-3. State the selected mode, repository root, branch, and exact output target before asking design
-   questions.
-
----
-
-## Step 1 — Read product and design context
-
-> **STOP.** Before reading product context, repository conventions, Design sources, and taste evidence, Read `${PARAX_ROOT}/skills/design-consultation/sections/intake-and-system.md` and execute it
-> in full. Do not work from memory — that section is the source of truth for this step.
-
----
-
-## Step 2 — Resolve real preference decisions
-
-Ask one decision at a time. Ask only when product evidence, repository conventions, root/Plan Design
-sources, and the decayed taste view do not settle the choice. Cover product context, aesthetic
-direction, typography, color, spacing/density, layout, motion, accessibility, responsive behavior,
-and dark mode where relevant. A stored taste signal is prior evidence, not user approval for this run.
-
-State conflicts explicitly. Keep both sides of a taste conflict visible; do not silently follow the
-higher count.
-
----
-
-## Step 3 — Draft the canonical system
-
-Stage one temporary semantic JSON object with the exact fields defined by the Design System Artifact
-Policy. Each of the seven section values contains semantic body text only; do not write formal
-Markdown headings. Include one decision for this approved change. In root-artifact mode, render the
-complete candidate through TypeScript before showing it for approval:
+For every explicitly selected Plan:
 
 ```bash
-DESIGN_SYSTEM_STAGED="<design-system-input.json>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts system render
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
 ```
 
-The command must exit zero and return `status:"preview"`. Show its exact `content`, `target`, `digest`,
-and `base_digest`; do not treat the temporary JSON or a hand-built Markdown draft as the formal
-preview. In Plan mode, the typed `replace-design-proposal` command renders and
-validates the same semantic input inside `PLAN_TEMP` before final approval.
+Retain the complete object as `PLAN_SNAPSHOT` and its exact `planPath` as `PLAN_FILE`. A failed read
+stops at this input. State the output mode, repository root, current branch, and exact target before
+design questions. Do not create a revision during intake or proposal; publication prepares it only
+after final document confirmation.
 
----
+## Step 1 — Context and optional research
 
-## Step 4 — Optional visual comparison
-
-Ask whether a visual comparison would make the unresolved direction easier to decide. Declining
-continues with the text system. Accepting runs one consultation image run through the shared Design
-Runtime; it does not invoke `/design-shotgun`.
-
-> **STOP.** Before running the optional visual comparison and preparing the approved artifact publication, Read `${PARAX_ROOT}/skills/design-consultation/sections/visual-and-publication.md` and execute it
+> **STOP.** Before reading task context, existing Design sources, Taste, and optional research, Read `${PARAX_ROOT}/skills/design-consultation/sections/intake-and-system.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
----
+## Step 2 — Independent suggestions and complete proposal
 
-## Step 5 — Publish after final approval
+### Optional Independent Design Suggestions
 
-Show the complete TypeScript-rendered system, exact target, source run when visual evidence exists, and any root vs
-Plan conflict. Obtain final approval. Root-artifact mode uses only the shared approved writer. A
-visual consultation supplies its exact approved run directory. A text-only consultation supplies
-`DESIGN_SYSTEM_TEXT_APPROVED=true` and does not fabricate a run; never supply both approval modes.
-Plan mode uses one typed staged revision and one final `publish-revision` publication. Reruns validate durable artifacts and no-op when the
-approved content is already present.
+After context and optional research, before the complete proposal, offer independent design
+suggestions with one AskUserQuestion. Supply both calls with complete task context, the confirmed
+memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output
+mode also supply the exact Plan path and applicable constraints. Each call proposes a concrete visual
+direction, specific fonts, hex colors, CSS variables, layout, and at least two deliberate departures
+from domain conventions with reasons tied to the task. The Claude subagent receives those complete
+inputs independently, without the main proposal or Codex's output.
 
-The approval command for a visual consultation requires structured taste evidence. Text-only
-consultation does not fabricate an approved image or taste update.
+If declined, continue to the proposal without a check log. If accepted,
+check availability with `command -v codex`. When available, dispatch Codex through Bash and the Claude
+subagent through the Agent tool simultaneously. Prepare both complete inputs before dispatch.
+In one assistant turn, submit the Agent call first with `run_in_background:true`, then the Codex
+Bash call with `run_in_background:false`. Both use the current repository root and read-only
+access. Assign the fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and set the Bash tool timeout to `300000ms`:
 
-## Section self-check (before you finish)
+```bash
+TMPERR_DESIGN=$(mktemp "${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")
+_REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
+codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only \
+  -c 'model_reasoning_effort="medium"' < /dev/null 2>"$TMPERR_DESIGN"
+```
 
-Confirm you Read both sections named by the Section index and completed the intake, evidence,
-optional visual comparison, and publication flow from those files. If any carved step was executed
-from memory, stop, Read the missing section, and redo that step.
+Wait for the Agent's native completion notification; its launch receipt is not a check result.
+Retain the actual exit and output, then read the actual stderr and remove its temporary file. Report
+authentication failures, timeouts, and empty responses separately. Keep the existing model, provider,
+and authentication boundary. Wait for both dispatched calls to reach success, failure, timeout, or
+empty response before synthesizing. Missing results are not findings. If Codex is unavailable, report
+the reason and continue with source `unavailable`; optional execution failures do not block the
+main proposal.
 
----
+Use actual agreements in the complete proposal. Present differing font, color, layout, and
+other suggestions as concrete alternatives with the current recommendation and reasons. One usable
+output remains single-model evidence. With none, continue the proposal from existing evidence.
 
-## Next Steps
+Use `codex+subagent` for two usable outputs, `codex-only` or `subagent-only` for one, and
+`unavailable` for none. After an accepted attempt write exactly one audit row. Set `issues_found`
+when any usable output raised a design issue, otherwise `clean`:
 
-- If the user wants broader alternatives, recommend `/design-shotgun`; do not invoke it.
-- If the direction is accepted and a working prototype would help, recommend `/design-html`; do not
-  invoke it.
+```bash
+DESIGN_OUTSIDE_VOICES_INPUT='{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}'
+printf '%s' "$DESIGN_OUTSIDE_VOICES_INPUT" |
+  bun ${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices || exit $?
+```
+
+The command above is for root output. In Plan-output mode, use this command instead with the same
+closed input; execute exactly one of the two:
+
+```bash
+printf '%s' "$DESIGN_OUTSIDE_VOICES_INPUT" |
+  bun ${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices "$PLAN_FILE" || exit $?
+```
+
+Consume the writer's strict readback. TypeScript derives type, timestamp, and current short commit,
+plus the verified Plan basename when the command has a Plan argument. The same branch Review Log
+holds this ordinary audit row. It is not a Dashboard, Report, or completion-gate result.
+
+If a confirmed write lacks its read result, finish the shared reader:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
+```
+
+Match the retained source, status, and applicable Plan. Do not replay a successful or unconfirmed
+append. A log failure preserves obtained suggestions but stops before publication; report the exact
+failed step. After successful consumption, continue to the complete proposal.
+
+> **STOP.** Before forming the complete proposal after research and independent suggestions, then confirming previews and publication, Read `${PARAX_ROOT}/skills/design-consultation/sections/visual-and-publication.md` and execute it
+> in full. Do not work from memory — that section is the source of truth for this step.
+
+## Step 3 — Completion and handoff
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
@@ -1017,3 +838,15 @@ The command must exit zero before the capture can be reported as complete. A non
 
 **key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** would this have saved 5+ minutes if a future session
 had known it? Below that bar it is filler — one real insight > ten generic notes.
+
+Deliver the exact published path, confirmed direction, approved image path when one exists, and
+remaining constraints. Recommend `/design-shotgun` for broader alternatives or `/design-html` for
+a working page when useful; do not invoke either here.
+
+## Section self-check
+
+Confirm Claude read both indexed Sections or Codex executed their complete inline content. Verify
+the selected output, strict inputs, context and memorable characteristic, Taste, opted-in research,
+applicable independent suggestions, full proposal, adjustments, three previews or established text
+path, approved-image values, final document confirmation, publication/readback, Learning, and handoff.
+Report the actual unfinished boundary instead of calling a partially published workflow complete.

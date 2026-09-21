@@ -15,10 +15,6 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const TINY_PNG = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=",
-    "base64",
-);
 const roots: string[] = [];
 
 type Fixture = {
@@ -132,52 +128,6 @@ afterEach(() => {
 });
 
 describe("generated Design prose commands", () => {
-    test("Shotgun create, import, approval, and Taste commands execute as generated", () => {
-        const fx = fixture();
-        const text = product("skills/design-shotgun/SKILL.md");
-        const created = json(run(fx, substitute(block(text, "parax-design.ts run create"), {
-            "<screen-or-coherent-screen-set>": "Dashboard",
-            "<frozen-branch>": "main",
-            "<approved-run|image|prototype|description>": "description",
-            "<exact-input-identity>": "Compact dashboard directions",
-            "<unique-image-run-id>": "shotgun-command-run",
-        })));
-        const runDir = created.runDir as string;
-        const image = join(fx.root, "approved.png");
-        writeFileSync(image, TINY_PNG);
-        json(run(fx, substitute(block(text, "parax-design.ts image import"), {
-            "<run-dir-from-create>": runDir,
-            "<A|B|C>": "A",
-            "<exact-imagegen-result-path>": image,
-            "<pass|fail|unchecked>": "pass",
-            "<concrete-problems-or-empty>": "",
-        })));
-        const renderCommand = block(text, "parax-design.ts board render")
-            .split("\nDESIGN_HTML=", 1)[0]!;
-        json(run(fx, substitute(renderCommand, {
-            "<run-dir>": runDir,
-            "<comparison-title>": "Dashboard directions",
-        })));
-        const evidence = JSON.stringify({
-            fonts: {approved: ["Satoshi"], rejected: []},
-            colors: {approved: ["teal"], rejected: []},
-            layouts: {approved: ["dense grid"], rejected: []},
-            aesthetics: {approved: ["industrial"], rejected: []},
-        });
-        json(run(fx, substitute(block(text, "parax-design.ts run approve"), {
-            "<run-dir>": runDir,
-            "<A|B|C>": "A",
-            "<confirmed-feedback-summary>": "Use the compact dashboard",
-            "<complete fonts/colors/layouts/aesthetics JSON>": evidence,
-        })));
-        const tasteLine = text.split("\n").find((line) => line.includes("parax-design.ts taste show"));
-        expect(tasteLine).toBeDefined();
-        const taste = json(run(fx, tasteLine!.match(/bun \$\{PARAX_ROOT\}\/bin\/parax-design\.ts taste show/)![0]));
-        expect(taste).toMatchObject({
-            history: [expect.objectContaining({sourceRunId: "shotgun-command-run", sourceKind: "shotgun"})],
-        });
-    });
-
     test("HTML inlining, finalization, dependency reads, and project installation execute as generated", () => {
         const fx = fixture();
         const htmlText = product("skills/design-html/SKILL.md");

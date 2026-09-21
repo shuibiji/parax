@@ -15,27 +15,36 @@
  * @returns 评审记录范围状态表和发布准入规则
  */
 export function genReviewDashboard(skillName: string): string {
-    if (skillName === "plan-review") {
+    if (["plan-review", "plan-design-review", "plan-eng-review"].includes(skillName)) {
         return `## Review Status
 
-After the bound Plan Review record has been written, print the TypeScript-owned Dashboard:
+After writing the current review record, generate the Dashboard and Review Report together:
 
 \`\`\`bash
 : "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
-bun \${PARAX_ROOT}/bin/parax-review-log.ts dashboard "$PLAN_FILE" || exit $?
+bun \${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" || exit $?
 \`\`\`
+
+Retain the complete returned object as \`REVIEW_OUTPUT\`. Its closed shape is
+\`{"dashboard":"<complete generated text>","reportPath":"<exact managed report path>"}\`.
+Display \`REVIEW_OUTPUT.dashboard\` verbatim before the Plan File Review Report step publishes
+\`REVIEW_OUTPUT.reportPath\`. Both outputs come from one strict Ledger read and the same filtered records;
+the report file has already passed strict readback. A failure stops both outputs; never use a partial result.
 
 The command strictly reads every Review Ledger candidate, keeps only records bound to this exact Plan,
 ignores records older than seven days, selects the latest record per type, counts runs, and computes
 commit drift. The four rows are Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review.
 Outside Voice reads only the exact Plan's \`outside-voice\` records with \`phase:"plan-review"\`. Its
 status displays \`source\`, \`findings\`, and the consensus counts for \`codex+subagent\`; single-source
-records display zero consensus counts. Branch-scoped Outside Voice rows from other phases and
-\`autoplan-voices\` do not feed this standalone Dashboard. The Dashboard also displays the effective
-\`skip_eng_review\` value without changing any review status.
-TypeScript owns the table headings, row order, status labels, mode, configuration value, and final
-bytes. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild the Dashboard in
-model output.
+records display zero consensus counts. Branch-scoped Outside Voice rows from other phases do not feed
+this Dashboard. \`autoplan-voices\` and \`design-outside-voices\` are audit-only and do not feed the
+Dashboard, Report, or gates. The Dashboard also displays the effective \`skip_eng_review\` value
+without changing any review status.
+
+Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and
+decisions made. TypeScript owns the five table columns, row order, status labels, mode, configuration
+value, and final bytes. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild
+the Dashboard in model output.
 
 A missing Ledger family is a valid empty history. A malformed, ambiguous, or unreadable Ledger is a
 hard failure: STOP and report the concrete error. Never turn malformed history into an empty table.`;

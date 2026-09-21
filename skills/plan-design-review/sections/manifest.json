@@ -7,8 +7,8 @@
     {
       "id": "review-sections",
       "file": "review-sections.md",
-      "title": "7 technical design review passes and required outputs",
-      "trigger": "running the 7 technical design review passes and publishing their outputs"
+      "title": "Technical design review, publication, and completion",
+      "trigger": "starting Phase 4–6 after all visual choices and optional independent checks"
     }
   ]
 }

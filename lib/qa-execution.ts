@@ -3,7 +3,7 @@
  */
 import {spawnSync} from "node:child_process";
 import {existsSync, realpathSync} from "node:fs";
-import {basename, dirname, join, relative, sep} from "node:path";
+import {basename, dirname, isAbsolute, join, relative, sep} from "node:path";
 
 import {validateBrowserNavigationUrl} from "./browser-commands.ts";
 import {
@@ -71,7 +71,7 @@ export type QaExecutionSpec =
         kind: "visual";
         comparisons: Array<{
             scenarioId: string;
-            targetRunId: string;
+            sourcePath: string;
             screenshotPath: string;
         }>;
         timeoutMs?: number;
@@ -287,7 +287,7 @@ function assertExecutionSpec(spec: unknown, context: QaExecutionContext): assert
                     const comparison = object(item);
                     return comparison !== null
                         && typeof comparison.scenarioId === "string"
-                        && typeof comparison.targetRunId === "string"
+                        && typeof comparison.sourcePath === "string"
                         && typeof comparison.screenshotPath === "string";
                 })) {
                 throw new Error("invalid QA visual spec");
@@ -606,8 +606,8 @@ async function visualRecord(
     const visualDir = join(context.runDir, "evidence", "visual");
     const screenshotRoot = join(visualDir, "screenshots");
     for (const comparison of spec.comparisons) {
-        const pair = `${comparison.scenarioId.toUpperCase()}:${comparison.targetRunId}`;
-        if (!identity.test(comparison.scenarioId) || !identity.test(comparison.targetRunId)
+        const pair = `${comparison.scenarioId.toUpperCase()}:${comparison.sourcePath}`;
+        if (!identity.test(comparison.scenarioId) || !isAbsolute(comparison.sourcePath)
             || pairs.has(pair) || !existsSync(comparison.screenshotPath)) {
             throw new Error(`invalid QA visual comparison: ${pair}`);
         }
@@ -700,7 +700,7 @@ async function visualRecord(
         || artifact.context.designSha256 !== run.designEvidence.sha256) {
         throw new Error("QA visual artifact identity does not match the run");
     }
-    const requiredPairs = new Set(artifact.requirements.map((item) => `${item.scenarioId}:${item.runId}`));
+    const requiredPairs = new Set(artifact.requirements.map((item) => `${item.scenarioId}:${item.sourcePath}`));
     if (requiredPairs.size !== pairs.size || [...requiredPairs].some((pair) => !pairs.has(pair))) {
         throw new Error("QA visual comparisons do not cover the exact CASE visual targets");
     }
@@ -725,9 +725,9 @@ async function visualRecord(
     }
 
     if (artifact.status === "open") {
-        const completed = new Map(artifact.results.map((item) => [`${item.scenarioId}:${item.runId}`, item]));
+        const completed = new Map(artifact.results.map((item) => [`${item.scenarioId}:${item.sourcePath}`, item]));
         for (const comparison of spec.comparisons) {
-            const pair = `${comparison.scenarioId.toUpperCase()}:${comparison.targetRunId}`;
+            const pair = `${comparison.scenarioId.toUpperCase()}:${comparison.sourcePath}`;
             const existing = completed.get(pair);
             if (existing) {
                 if (realpathSync(existing.screenshotPath) !== comparison.screenshotPath) {
@@ -737,7 +737,7 @@ async function visualRecord(
             }
             const compared = await invoke("compare", {
                 VISUAL_COMPARISON_SCENARIO_ID: comparison.scenarioId.toUpperCase(),
-                VISUAL_COMPARISON_TARGET_RUN_ID: comparison.targetRunId,
+                VISUAL_COMPARISON_TARGET_PATH: comparison.sourcePath,
                 VISUAL_COMPARISON_SCREENSHOT: comparison.screenshotPath,
             });
             const unavailable = processUnverifiedReason(compared);

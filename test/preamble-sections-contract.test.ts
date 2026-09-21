@@ -204,11 +204,9 @@ describe("Completion Status defines outcomes and scope", () => {
     });
 
     test("limits the Plan footer gate to Plan-writing Skills", () => {
-        /*
-         * 少了这句，别的技能在计划模式里会以为自己也得先产出评审报告才能退出，
-         * 要么卡死，要么凭空编一份
-         */
-        expect(F1).toContain("For operational skills that do not write the plan file this footer is a no-op");
+        expect(F1).toContain("For operational skills that do not write the Plan report, this footer is a no-op");
+        expect(F1).toContain("`/plan-review`, `/plan-design-review`, `/plan-eng-review`, and `/codex review`");
+        expect(F1).toContain("an existing `## PARAX CASE REPORT` remains after it in the fixed Plan order");
     });
 
     test("requires execution evidence instead of treating files as completion", () => {

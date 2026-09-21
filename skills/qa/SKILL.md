@@ -204,11 +204,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-`/plan-review`, `/plan-eng-review`, and `/codex review` include the EXIT PLAN
-MODE GATE blocking checklist at the end of the skill, which verifies the plan
-file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called. For
-operational skills that do not write the plan file this footer is a no-op.
-Writing the plan file is the one edit allowed in plan mode.
+`/plan-review`, `/plan-design-review`, `/plan-eng-review`, and `/codex review`
+include the EXIT PLAN MODE GATE blocking checklist. Before ExitPlanMode, it verifies the unique
+`## PARAX REVIEW REPORT` is the final Review section; an existing `## PARAX CASE REPORT`
+remains after it in the fixed Plan order. For operational skills that do not write the Plan report,
+this footer is a no-op. Plan changes use the shared staged revision and publication commands.
 ## Search Before Building
 
 **Core rule: claims about code behavior, technical facts, feasibility, risk, and execution results
@@ -807,7 +807,7 @@ nodes, semantic body grammar, or byte contract. STOP and report the parser error
 content or let malformed nodes influence this workflow.
 
 Exit 0 returns one canonical JSON object with fields in this order: `planPath`, `body`,
-`planBase`, `failureModes`, `implementationTasks`, `caseReport`, `designEvidence`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
+`planBase`, `failureModes`, `implementationTasks`, `caseReport`, `approvedMockups`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
 `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its `body` and typed
 fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a
 second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
@@ -930,9 +930,9 @@ assertions. Omitted scenarios must remain visible as missing or UNVERIFIED.
 Browser execution copies only the referenced bounded, redacted command result and exact Console, network,
 dialog, and audit slices into `evidence/executions/<record-id>/`. Mutable project Browser logs are inputs,
 not durable QA proof. For each approved visual mapping, capture the exact Browser state as a PNG under
-`$QA_RUN_DIR/evidence/visual/screenshots/<scenarioId>-<targetRunId>.png`. The case-sensitive filename is
-part of the visual evidence identity and must match the two fields in the record. Then record one visual
-spec shaped like this:
+`$QA_RUN_DIR/evidence/visual/screenshots/<scenarioId>.png`. The case-sensitive filename must match
+`scenarioId`. Set `sourcePath` to the exact Approved Mockups path named by that CASE marker.
+Then record one visual spec shaped like this:
 
 ```json
 {
@@ -945,8 +945,8 @@ spec shaped like this:
     "comparisons": [
       {
         "scenarioId": "S1",
-        "targetRunId": "approved-run-id",
-        "screenshotPath": "/exact/qa-run/evidence/visual/screenshots/S1-approved-run-id.png"
+        "sourcePath": "/exact/designs/dashboard-20260908/variant-A.png",
+        "screenshotPath": "/exact/qa-run/evidence/visual/screenshots/S1.png"
       }
     ]
   }

@@ -1,183 +1,375 @@
 /**
- * @fileoverview 构建设计图片运行审批和对比页面流程
+ * @fileoverview 构建设计图片生成与反馈批准流程
  */
-
 import type {BuildContext} from ".";
 
-// 设计运行流程支持的模式
-export type DesignRuntimeMode = "plan-review" | "consultation" | "shotgun";
-
 /**
- * 生成当前宿主的图片生成说明
- * @param ctx 构建上下文
- * @returns 图片生成说明
- */
-function imagegenInstructions(ctx: BuildContext): string {
-    return (ctx.hostName ?? "claude") === "codex"
-        ? `Use the current Codex host's built-in \`$imagegen\` skill. Do not launch another Codex
-session from this host. Save the result inside the current design run and report its exact absolute
-path.`
-        : `Write the complete image brief to a file, then feed that file to
-\`bun \${PARAX_ROOT}/bin/parax-codex.ts imagegen "<absolute-design-run-dir>"\` on stdin.
-This subcommand uses Codex's built-in \`$imagegen\` skill and accepts only its unique
-\`PARAX_IMAGE_SAVED=<absolute-path>\` result marker. It does not use the review-second-voice switch.`;
-}
-
-/**
- * 生成设计运行创建命令
- * @param mode 设计运行模式
- * @returns 运行创建命令
- */
-function createCommand(mode: DesignRuntimeMode): string {
-    if (mode === "plan-review") {
-        return `DESIGN_SCREEN="<screen-or-coherent-screen-set>" \\
-DESIGN_BRANCH="<frozen-branch>" \\
-DESIGN_PLAN="<selected-plan-basename>" \\
-DESIGN_RUN_ID="<unique-image-run-id>" \\
-  bun \${PARAX_ROOT}/bin/parax-design.ts run create`;
-    }
-    return `DESIGN_SCREEN="<screen-or-coherent-screen-set>" \\
-DESIGN_BRANCH="<frozen-branch>" \\
-DESIGN_KIND="${mode}" \\
-DESIGN_INPUT_TYPE="<approved-run|image|prototype|description>" \\
-DESIGN_INPUT_VALUE="<exact-input-identity>" \\
-DESIGN_RUN_ID="<unique-image-run-id>" \\
-  bun \${PARAX_ROOT}/bin/parax-design.ts run create`;
-}
-
-/**
- * 生成设计方案批准命令
- * @param mode 设计运行模式
- * @returns 方案批准命令
- */
-function approvalCommand(mode: DesignRuntimeMode): string {
-    const taste = mode === "plan-review" ? "" : `DESIGN_TASTE_EVIDENCE='<complete fonts/colors/layouts/aesthetics JSON>' \\
-`;
-    return `DESIGN_RUN_DIR="<run-dir>" \\
-DESIGN_APPROVED_LABEL="<A|B|C>" \\
-DESIGN_DIRECTION="<confirmed-feedback-summary>" \\
-${taste}bun \${PARAX_ROOT}/bin/parax-design.ts run approve`;
-}
-
-/**
- * 生成设计生产阶段的共享图片运行流程
- *
- * 由 design-consultation design-shotgun 和 plan-design-review Skills 消费
- * @param ctx 构建上下文
- * @param rawMode 设计运行模式
- * @returns 图片生成导入对比和批准规则
+ * 生成 design-consultation 和 design-shotgun 在视觉阶段使用的公共流程
+ * @param ctx 包含父技能和宿主的构建上下文
+ * @param rawMode 设计入口名称
  */
 export function genDesignRuntime(ctx: BuildContext, rawMode?: string): string {
-    if (rawMode !== "plan-review" && rawMode !== "consultation" && rawMode !== "shotgun") {
-        throw new Error(`DESIGN_RUNTIME requires plan-review, consultation, or shotgun — got ${rawMode ?? "(none)"}`);
+    if (rawMode !== "consultation" && rawMode !== "shotgun") {
+        throw new Error(`DESIGN_RUNTIME requires consultation or shotgun — got ${rawMode ?? "(none)"}`);
     }
-    const mode: DesignRuntimeMode = rawMode;
-    const binding = mode === "plan-review" ? "plan-bound" : mode;
-    const taste = mode === "plan-review" ? "" : `
-For approval, provide all four taste dimensions as structured JSON. Record only explicit approved
-and rejected evidence; a non-selected variant is not automatically rejected. The approval command
-validates the evidence before writing \`approved.json\`, then updates the project taste profile from
-the exact approved ${mode} run. Read later taste through
-\`bun \${PARAX_ROOT}/bin/parax-design.ts taste show\`; never raw-read \`taste-profile.json\`.
-`;
-    return `## Design Runtime
+    return `${genDesignSetup(ctx)}\n\n${genDesignShotgunLoop(ctx)}`;
+}
 
-${imagegenInstructions(ctx)}
-
-Create each ${binding} image run through the shared artifact runtime:
-
-\`\`\`bash
-${createCommand(mode)}
-\`\`\`
-
-The JSON result is the only source for the run directory and normalized run ID. Every Design Runtime
-command must exit zero before its JSON can drive the next action. A non-zero exit means a formal run
-candidate or present artifact is malformed, conflicting, or unreadable: STOP and report the concrete
-error. Never reinterpret that failure as no run, select partial candidates, or raw-read the durable
-files to continue. For every imagegen result, import the exact returned path and current-host
-inspection through the same runtime:
+/**
+ * 生成三个设计入口在视觉阶段使用的后端与检查规则
+ * @param ctx 包含父技能和宿主的构建上下文
+ */
+export function genDesignSetup(ctx: BuildContext): string {
+    const backend = (ctx.hostName ?? "claude") === "codex"
+        ? `Use the current Codex host's \`$imagegen\` with each complete confirmed brief. Check that
+this built-in skill is available. Save or copy its selected result to that item's exact target path
+before starting the next item.`
+        : `Check the Codex image backend with \`command -v codex\`. For each complete brief, run:
 
 \`\`\`bash
-DESIGN_RUN_DIR="<run-dir-from-create>" \\
-DESIGN_LABEL="<A|B|C>" \\
-DESIGN_IMAGE_PATH="<exact-imagegen-result-path>" \\
-DESIGN_INSPECTION_STATUS="<pass|fail|unchecked>" \\
-DESIGN_INSPECTION_ISSUES="<concrete-problems-or-empty>" \\
-  bun \${PARAX_ROOT}/bin/parax-design.ts image import
+bun \${PARAX_ROOT}/bin/parax-design.ts imagegen \\
+  --brief "<complete confirmed brief>" \\
+  --output "<exact target image path>" || exit $?
 \`\`\`
 
-For every returned path, pass it to the shared design artifact runtime. Never choose an image by
-mtime, rename unrelated bytes to PNG, call an OpenAI HTTP API, read \`OPENAI_API_KEY\`, or name a
-provider image model. Generate variants sequentially within one run.
+This command uses Codex \`$imagegen\`, saves and validates the selected image, and returns its exact path.`;
+    const failure = ctx.skillName === "design-shotgun"
+        ? `Only after explicit user agreement, remove a failed item from the current list. Keep a nonempty
+list and preserve every retained original label and exact target path. Leave existing PNGs on disk.
+For example, removing failed B from A/B/C leaves A/C, and selecting C still means variant-C.png.`
+        : `A/B/C must all succeed and complete inspection before the Board. A failed item stays unfinished;
+report it and offer regeneration rather than publishing a smaller comparison.`;
+    const unavailable = ctx.skillName === "design-shotgun"
+        ? "Retain the confirmed briefs and stop at the unfinished visual step. Without images, there is no completed design selection."
+        : ctx.skillName === "design-consultation"
+            ? "Continue to full document confirmation without a new image approval or approved Taste."
+            : "Continue the complete text review without a new image approval.";
+    return `### Design Setup
 
-Inspect each generated image with the current host model and record exactly one visual result:
-\`pass | fail | unchecked\`. A failed image carries concrete problems into regeneration. If this
-host cannot inspect images, use \`unchecked\`; never turn missing inspection into a pass.
+Use the entry's complete confirmed briefs, exact design directory, and current original-label/path list.
+Keep those inputs and every actual command result through this loop. The entry determines its count
+and direction differences. All formal images are \`variant-<LABEL>.png\` in the selected directory under
+\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/\`.
 
-Publish the self-contained comparison board through the shared artifact runtime. First render the
-fixed board files, then publish that same run through a separate strict read:
+${backend}
+
+Keep the current Codex authentication boundary. An explicit text-only choice skips this visual loop.
+If the backend is unavailable, report the actual reason. ${unavailable}
+Revisit starts from its explicitly confirmed and checked existing image list, without initial generation.
+
+A same-day image write takes effect immediately at that path. Later failure does not undo earlier
+successful images; an existing reference to that path sees the new bytes. The old approval records
+its choice and feedback, not proof that old image bytes remain. An older Board's embedded images do
+not establish the current disk contents. Report changed paths and the first unfinished step on failure.
+
+### Generate and Inspect
+
+Generate serially from the confirmed list, finishing each output before the next. Preserve labels even
+when the input order changes. A file left by an earlier call is not proof of this call's success.
+Use only exact successful output paths from this round, or the explicit Revisit list. ${failure}
+
+Read every actual image and compare it with its full brief: legible and correctly spelled headings,
+labels and body copy; required elements in a complete layout; coherent hierarchy and a usable interface
+rather than a collage. Retain one inspection result for every item:
+
+\`\`\`json
+{"pass":true,"issues":""}
+\`\`\`
+
+Use \`{"pass":false,"issues":"<concrete issue>"}\` for a failed inspection and offer regeneration.
+Apply the same failed-item rule to generation and inspection failures. If inspection is unavailable,
+use \`pass:true\` with an explicit skipped warning in \`issues\`; continuation proves no image quality.
+An output path or successful generation never substitutes for this inspection.`;
+}
+
+/**
+ * 生成三个设计入口使用的 Board 反馈与批准流程
+ * @param ctx 包含父技能和宿主的构建上下文
+ */
+export function genDesignShotgunLoop(ctx: BuildContext): string {
+    const taste = ctx.skillName === "design-consultation" || ctx.skillName === "design-shotgun";
+    const rejection = taste ? `
+When the user explicitly rejects an exact displayed image, confirm the rejection and any reason before
+updating Taste. The same confirmation can cover rejection and its reason; reuse that answer rather
+than asking again. This may happen before any final choice, including before regeneration:
 
 \`\`\`bash
-DESIGN_RUN_DIR="<run-dir>" DESIGN_TITLE="<comparison-title>" \\
-bun \${PARAX_ROOT}/bin/parax-design.ts board render
+bun \${PARAX_ROOT}/bin/parax-design.ts taste rejected "<exact rejected image path>" --reason "<confirmed reason>" || exit $?
+bun \${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
 \`\`\`
 
-The render JSON confirms the durable run ID, revision, labels, and capability token. Do not unpack
-those fields into shell variables or pass them back as publication authority. Publish by run directory
-only; the command strictly parses \`design-board.json\`, verifies \`design-board.html\`, and rejects a
-missing, malformed, stale, or incomplete render before contacting the daemon:
+Omit \`--reason\` when no reason was confirmed. Only actual \`fonts: ...; colors: ...; layouts: ...;
+aesthetics: ...\` clauses supply dimensions; ordinary text or no reason records only the session.
+Non-selection, low ratings, failed images, and regeneration do not by themselves mean rejection.
+The writer retains both sides of a strong preference conflict. Show its actual conflict and confirm
+the current choice, then continue the pending regeneration or final approval step.
+` : "";
+    const approved = taste ? `
+Only after this round's strict approval read succeeds, update Taste using the exact selected PNG:
 
 \`\`\`bash
-DESIGN_RUN_DIR="<run-dir>" \\
-bun \${PARAX_ROOT}/bin/parax-design.ts board publish
+bun \${PARAX_ROOT}/bin/parax-design.ts taste approved "<exact approved image path>" --reason "<confirmed reason>" || exit $?
+bun \${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
 \`\`\`
 
-The design daemon binds only to \`127.0.0.1\` on a random port. Its browser endpoints collect
-ratings, comments, regenerate/remix requests, and Submit feedback; browser input never executes
-commands. Every publish returns a board URL, capability token, and revision. Feedback from an older
-revision is rejected. Read durable feedback only through the strict runtime outputs:
+The same optional-reason and actual-dimension rules apply. Reading an existing approval as input does
+not record another approval session. A Taste write or read failure preserves previous successful
+steps and stops this loop or subsequent publication. If the write succeeded, finish only \`taste show\`;
+if its result is unconfirmed, report that and do not replay the update. Keep and resolve both sides
+of any reported conflict with the user before returning to the entry's next step.
+` : "";
+    return `### Comparison Board
+
+Set \`_DESIGN_IMAGES\` to the comma-separated exact paths of the current retained list, in display
+order. This list alone supplies the Board's images. Labels come from their filenames; ratings and
+selection retain those identities. Publish only after each listed item passed the steps above:
 
 \`\`\`bash
-DESIGN_RUN_DIR="<run-dir>" bun \${PARAX_ROOT}/bin/parax-design.ts feedback pending
-DESIGN_RUN_DIR="<run-dir>" bun \${PARAX_ROOT}/bin/parax-design.ts feedback submitted
+bun \${PARAX_ROOT}/bin/parax-design.ts compare \\
+  --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" --serve || exit $?
 \`\`\`
 
-Each command returns \`{"feedback":null}\` only when that optional artifact is absent. A present
-malformed artifact stops the command; never read either JSON file directly or treat that failure as no
-feedback.
+The CLI writes self-contained HTML, starts or attaches to the project's background daemon, publishes
+this Board, opens its URL, and returns. Stdout has two separate JSON objects: the render result
+\`{"outputPath":"...","variants":<actual count>}\`, then the publication result
+\`{"id":"...","url":"...","sourceDir":"..."}\`. Retain the exact \`id\` as \`BOARD_ID\`,
+\`url\` as \`BOARD_URL\`, and verify \`sourceDir\` equals this directory. HTML alone is not publication.
 
-When the pending feedback action requests regeneration or remixing, use its strictly parsed semantic
-content to generate and import the revised variants. Render the next board revision through
-\`board render\`, then reload the existing browser board from the current durable run:
+Successful publication replaces older Boards for this directory only after full validation. Other
+directories remain available. Capacity, active-version conflicts, invalid discovery, and HTML or
+publication errors stop at their actual failure. An old URL is not evidence of new publication.
+If the Board server cannot start, Read the actual images and collect a chat choice and feedback with
+AskUserQuestion, then follow the same confirmation and approval below.
+
+### Wait and Read Feedback
+
+The Board is the chooser: Large/Grid views, original-label selection, 0–5 ratings, comments, More like
+this, overall feedback, Totally different, Match my design, custom regeneration, and final Submit.
+Use AskUserQuestion to show the exact \`BOARD_URL\` and wait for the user to rate, comment, regenerate,
+or submit there and tell this conversation when finished. Include the URL on every wait; while the
+Board works, do not ask for another chat preference. After the user responds, read:
 
 \`\`\`bash
-DESIGN_RUN_DIR="<run-dir>" \\
-bun \${PARAX_ROOT}/bin/parax-design.ts board reload
+DESIGN_FEEDBACK=$(bun \${PARAX_ROOT}/bin/parax-design.ts feedback read "$_DESIGN_DIR" "$BOARD_ID") || exit $?
+printf '%s\\n' "$DESIGN_FEEDBACK"
 \`\`\`
 
-The reload command finds the active board by the validated run ID, requires the durable revision to be
-exactly the next revision or an identical retry, and verifies both fixed board files before updating the
-same browser URL. Do not call \`board publish\` for a regeneration round or construct the reload URL
-with shell code.
-${taste}
-After confirming the submitted feedback summary, persist the approved imported variant through the
-shared runtime instead of writing \`approved.json\` by hand:
+The reader returns current submitted feedback, otherwise current pending feedback, otherwise JSON
+\`null\`. It strictly parses other-Board files before ignoring them and does not delete them. A bad
+file stops the loop. Consume only this reader result. Its ratings keys must exactly match the current retained label set;
+stop on a mismatch. Preferred, comment keys, and \`more_like_<variant>\` references must belong to that set.
+
+- \`regenerated:false\`: consume \`preferred\`, all ratings (0 means unscored), actual comments,
+  and \`overall\`; proceed to final confirmation.
+- \`regenerated:true\`: retain the complete request, including \`regenerateAction\`; preferred may
+  be null. Actions include \`different\`, \`match\`, \`more_like_<variant>\`, \`custom\`, and user text.
+- JSON \`null\`: use an explicit choice or regeneration request from the direct reply. Otherwise keep
+  waiting. A direct reply needs no feedback file.
+${rejection}
+For a pending regeneration, consume and delete only the current request after retaining its full
+feedback, original briefs, original labels, and any explicitly agreed removal:
 
 \`\`\`bash
-${approvalCommand(mode)}
+rm -- "$_DESIGN_DIR/feedback-pending.json" || exit $?
 \`\`\`
 
-Re-read the stored approval through the strict command:
+A direct regeneration reply has no file to delete. Merge confirmed feedback into each complete brief,
+retain the same source analysis, regenerate serially at the same retained target paths, and inspect
+again. Update \`_DESIGN_IMAGES\` only from the resulting retained list. Render without a new publication:
 
 \`\`\`bash
-DESIGN_RUN_DIR="<run-dir>" bun \${PARAX_ROOT}/bin/parax-design.ts approval read
+bun \${PARAX_ROOT}/bin/parax-design.ts compare \\
+  --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" || exit $?
+bun \${PARAX_ROOT}/bin/parax-design.ts board reload \\
+  "$_DESIGN_DIR" "$BOARD_ID" --open "$BOARD_URL" || exit $?
 \`\`\`
 
-Use only the strict \`{"approval":...}\` readback for plan publication, design-system updates, and
-later business actions. \`{"approval":null}\` means the optional approval is absent; a present
-malformed approval stops the command. Do not read or write \`approved.json\` directly.
+Reload must return confirmed \`{"reloaded":true}\` before opening the same URL. A refused or unconfirmed
+reload stops; do not replay it. Opening failure preserves reload success: show the actual error and
+exact URL for manual opening, without another reload or generation. If there is no Board because its
+server could not start, show the new actual images and use chat feedback again.
 
-If image generation is unavailable, record \`visual_status:"unavailable"\` and complete every
-applicable text pass. If inspection is unavailable, record \`visual_status:"unchecked"\`. Neither
-path creates a fake image approval.`;
+The page disables inputs after acknowledged feedback. Without acknowledgment it offers the same
+payload for copying. A done Board returns HTTP 409 and \`This Board has already received a final choice.\`
+for later final or regenerate requests without changing files or state. During regeneration it polls
+every two seconds, refreshes the same page on \`serving\`, and stops at tick 150 or a connection failure.
+This does not replace the user wait and strict reader. Expiry or reader failure stops this loop.
+
+### Confirm and Save Approval
+
+For submitted feedback, a direct final choice after reader null, or server-start-failure chat feedback,
+show the actual summary with \`Preferred\`, \`Ratings\`, \`Comments\`, and \`Direction\`. Preserve missing
+ratings or comments as not supplied. Use AskUserQuestion to confirm before saving. Confirm the exact
+retained label and its PNG; no wait or summary is itself a design finding or counted design decision.
+
+Reserve a managed semantic input:
+
+\`\`\`bash
+PLAN_TMP_DIR="\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
+mkdir -p "$PLAN_TMP_DIR"
+DESIGN_APPROVAL_INPUT=$(mktemp "$PLAN_TMP_DIR/design-approval.XXXXXXXX.json")
+printf 'DESIGN_APPROVAL_INPUT=%s\\n' "$DESIGN_APPROVAL_INPUT"
+\`\`\`
+
+Use Write at that exact path with only these three fields:
+
+\`\`\`json
+{"approved_variant":"<retained A–H label>","feedback":"<confirmed feedback>","screen":"<screen>"}
+\`\`\`
+
+Then write and strictly read:
+
+\`\`\`bash
+bun \${PARAX_ROOT}/bin/parax-design.ts approval write "$_DESIGN_DIR" "$DESIGN_APPROVAL_INPUT" || exit $?
+DESIGN_APPROVAL=$(bun \${PARAX_ROOT}/bin/parax-design.ts approval read "$_DESIGN_DIR") || exit $?
+printf '%s\\n' "$DESIGN_APPROVAL"
+\`\`\`
+
+TypeScript validates the selected image, derives the date and branch, atomically writes, and strictly
+reads the five fields \`approved_variant\`, \`feedback\`, \`date\`, \`screen\`, and \`branch\`. Verify that
+readback matches the confirmed label, feedback, and screen; combine it with the exact directory to
+identify \`variant-<approved_variant>.png\`. Only then remove \`DESIGN_APPROVAL_INPUT\`.
+${approved}
+Return the strict approval, exact selected PNG, confirmed direction and still-valid constraints to
+the entry. On any write/read failure preserve the actual successful steps and stop before its next
+action. If a writer succeeded and only readback is unfinished, run that reader rather than replaying
+the writer. An unconfirmed write result is not permission to repeat it.`;
+}
+
+/**
+ * 生成 PDR 视觉后的独立检查和设计咨询提案前的独立建议
+ * @param ctx 包含父技能和宿主的构建上下文
+ */
+export function genDesignOutsideVoices(ctx: BuildContext): string {
+    if ((ctx.hostName ?? "claude") === "codex") {
+        return "";
+    }
+    const consultation = ctx.skillName === "design-consultation";
+    const input = consultation
+        ? `After context and optional research, before the complete proposal, offer independent design
+suggestions with one AskUserQuestion. Supply both calls with complete task context, the confirmed
+memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output
+mode also supply the exact Plan path and applicable constraints. Each call proposes a concrete visual
+direction, specific fonts, hex colors, CSS variables, layout, and at least two deliberate departures
+from domain conventions with reasons tied to the task. The Claude subagent receives those complete
+inputs independently, without the main proposal or Codex's output.`
+        : `After every visual target is settled, or the established text path ends the visual step, offer
+independent design checks with one AskUserQuestion before the seven passes. Both calls read the
+complete current Plan at the exact \`PLAN_TEMP\` path. Codex receives the full Hard Rejections, Seven
+Litmus Checks, and Page Type Rules and returns explicit litmus answers, concrete issues, user impact,
+and corrections. The Claude subagent reads only that full Plan independently, without main or Codex
+conclusions, and checks hierarchy, loading/empty/error/success/partial states, the user journey,
+specific design choices, and ambiguity affecting implementation. Ask for issue, impact, severity,
+and correction.`;
+    const synthesis = consultation
+        ? `Use actual agreements in the complete proposal. Present differing font, color, layout, and
+other suggestions as concrete alternatives with the current recommendation and reasons. One usable
+output remains single-model evidence. With none, continue the proposal from existing evidence.`
+        : `If both outputs are usable, fill this table from their actual answers:
+
+\`\`\`text
+INDEPENDENT DESIGN CHECKS — LITMUS SCORECARD
+
+Check                                         Claude  Codex  Consensus
+Application or screen purpose unmistakable     —       —      —
+One strong visual anchor                      —       —      —
+Scannable by headlines only                    —       —      —
+Each section has one job                       —       —      —
+Cards actually necessary                       —       —      —
+Motion improves hierarchy                      —       —      —
+Works without decorative shadows               —       —      —
+Hard rejections triggered                      —       —      —
+\`\`\`
+
+Use \`CONFIRMED\` for agreement, \`DISAGREE\` for different judgments, and \`NOT SPEC'D\` when the
+outputs lack enough information. Unanswered checks are not passes. Carry agreed issues into the
+appropriate pass, show both actual judgments for disagreements, and put Hard Rejections first in
+Pass 1. These checks neither replace the seven passes nor authorize a Plan edit.
+Present the completed scorecard and findings to the user before invoking the audit writer.
+A promise to summarize later is not this synthesis.`;
+    return `### Optional Independent Design ${consultation ? "Suggestions" : "Checks"}
+
+${input}
+
+If declined, continue to ${consultation ? "the proposal" : "Phase 4"} without a check log. If accepted,
+check availability with \`command -v codex\`. When available, dispatch Codex through Bash and the Claude
+subagent through the Agent tool simultaneously. Prepare both complete inputs before dispatch.
+In one assistant turn, submit the Agent call first with \`run_in_background:true\`, then the Codex
+Bash call with \`run_in_background:false\`. Both use the current repository root and read-only
+access. Assign the fully serialized Codex input to \`DESIGN_CHECK_PROMPT\`, and set the Bash tool timeout to \`300000ms\`:
+
+\`\`\`bash
+TMPERR_DESIGN=$(mktemp "\${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")
+_REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
+codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only \\
+  -c 'model_reasoning_effort="${consultation ? "medium" : "high"}"' < /dev/null 2>"$TMPERR_DESIGN"
+\`\`\`
+
+Wait for the Agent's native completion notification; its launch receipt is not a check result.
+Retain the actual exit and output, then read the actual stderr and remove its temporary file. Report
+authentication failures, timeouts, and empty responses separately. Keep the existing model, provider,
+and authentication boundary. Wait for both dispatched calls to reach success, failure, timeout, or
+empty response before synthesizing. Missing results are not findings. If Codex is unavailable, report
+the reason and continue with source \`unavailable\`; optional execution failures do not block the
+main ${consultation ? "proposal" : "review"}.
+
+${synthesis}
+
+Use \`codex+subagent\` for two usable outputs, \`codex-only\` or \`subagent-only\` for one, and
+\`unavailable\` for none. After an accepted attempt write exactly one audit row. Set \`issues_found\`
+when any usable output raised a design issue, otherwise \`clean\`:
+
+\`\`\`bash
+DESIGN_OUTSIDE_VOICES_INPUT='{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}'
+printf '%s' "$DESIGN_OUTSIDE_VOICES_INPUT" |
+  bun \${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices${consultation ? "" : ' "$PLAN_FILE"'} || exit $?
+\`\`\`
+${consultation ? `
+The command above is for root output. In Plan-output mode, use this command instead with the same
+closed input; execute exactly one of the two:
+
+\`\`\`bash
+printf '%s' "$DESIGN_OUTSIDE_VOICES_INPUT" |
+  bun \${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices "$PLAN_FILE" || exit $?
+\`\`\`
+` : ""}
+Consume the writer's strict readback. TypeScript derives type, timestamp, and current short commit,
+plus the verified Plan basename when the command has a Plan argument. The same branch Review Log
+holds this ordinary audit row. It is not a Dashboard, Report, or completion-gate result.
+
+If a confirmed write lacks its read result, finish the shared reader:
+
+\`\`\`bash
+bun \${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
+\`\`\`
+
+Match the retained source, status, and applicable Plan. Do not replay a successful or unconfirmed
+append. A log failure preserves obtained suggestions but stops before publication; report the exact
+failed step. After successful consumption, continue to ${consultation ? "the complete proposal" : "Phase 4"}.`;
+}
+
+/**
+ * 生成 PDR 评审规则和 Shotgun 概念形成前的共用交互规则
+ */
+export function genUXPrinciples(): string {
+    return `### User Behavior Rules
+
+- Make the interface self-evident. Needing an explanation is evidence of a design gap.
+- Users scan rather than read: headings, grouping, and emphasis must carry the meaning.
+- Users pick the first plausible option: make the correct action easiest to find.
+- Users reuse the first method that worked instead of learning the whole system: make every step clear.
+- Guidance must be brief, timely, and at the point of action. Long instructions will not be read.
+- Thinking matters more than click count: several obvious steps beat one ambiguous choice.
+- Remove half the words when that improves clarity, then repeat. Remove welcome copy and promotional
+  filler rather than using instructions to compensate for a confusing interaction.
+- Use familiar logo, navigation, search, and clickable affordances. Every region should explain its
+  purpose within two seconds. Controls must be discoverable without hover.
+- Reduce competing emphasis, reorganize related content, and delete clutter. Clarity beats consistency
+  when the two conflict.
+- Keep navigation visible, mark the current section, and use breadcrumbs for deep pages. Users should
+  know the application, page, major sections, options at this level, location, and search entry.
+- Hidden prices or limits, punitive formatting requirements, irrelevant questions, forced tours, and
+  careless presentation damage trust. Make the task obvious, disclose limits, save steps, explain
+  errors, and provide recovery to restore it.
+- Mobile retains discoverable actions and touch targets of at least 44px.`;
 }

@@ -17,7 +17,7 @@ Conventions:
 - [/codex](skills/codex/SKILL.md): Asks the local Codex CLI for a code review, adversarial challenge, or open consultation.
 - [/context-restore](skills/context-restore/SKILL.md): Restores a saved project checkpoint and shows its work, decisions, and next steps without executing them.
 - [/context-save](skills/context-save/SKILL.md): Saves the current project work, decisions, and next steps as a compact checkpoint.
-- [/design-consultation](skills/design-consultation/SKILL.md): Creates or updates a project design system from product context and explicit preferences.
+- [/design-consultation](skills/design-consultation/SKILL.md): Establishes or revises a design system for a requirement or task from project context, optional research, and confirmed preferences, with three visual previews.
 - [/design-html](skills/design-html/SKILL.md): Turns one approved direction, Plan, image, prototype, or description into validated HTML or framework output.
 - [/design-review](skills/design-review/SKILL.md): Audits a running page at multiple widths, records Browser evidence, and may fix confirmed issues.
 - [/design-shotgun](skills/design-shotgun/SKILL.md): Use to generate and compare materially different visual directions for one input, then record the approved choice.

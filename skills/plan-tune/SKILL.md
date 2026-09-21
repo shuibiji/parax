@@ -200,11 +200,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-`/plan-review`, `/plan-eng-review`, and `/codex review` include the EXIT PLAN
-MODE GATE blocking checklist at the end of the skill, which verifies the plan
-file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called. For
-operational skills that do not write the plan file this footer is a no-op.
-Writing the plan file is the one edit allowed in plan mode.
+`/plan-review`, `/plan-design-review`, `/plan-eng-review`, and `/codex review`
+include the EXIT PLAN MODE GATE blocking checklist. Before ExitPlanMode, it verifies the unique
+`## PARAX REVIEW REPORT` is the final Review section; an existing `## PARAX CASE REPORT`
+remains after it in the fixed Plan order. For operational skills that do not write the Plan report,
+this footer is a no-op. Plan changes use the shared staged revision and publication commands.
 ## Search Before Building
 
 **Core rule: claims about code behavior, technical facts, feasibility, risk, and execution results

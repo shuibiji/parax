@@ -348,20 +348,23 @@ describe("standalone Plan Review records", () => {
 
         const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
         expect(report.status, report.stderr).toBe(0);
-        const reportPath = report.stdout.trim().slice("REVIEW_REPORT_TEMP=".length);
+        const rendered = JSON.parse(report.stdout);
+        expect(Object.keys(rendered)).toEqual(["dashboard", "reportPath"]);
+        expect(rendered.dashboard).toBe(firstDashboard.stdout);
+        const reportPath = rendered.reportPath;
         const body = readFileSync(reportPath, "utf8");
         expect(statSync(reportPath).mode & 0o777).toBe(0o600);
         expect(body).toContain(
             "| Review | Trigger | Why | Runs | Status | Findings |",
         );
         expect(body).toContain(
-            "| Plan Review | /parax:plan-review | Scope and product direction | 1 | clean | 3 issues · 0 critical gaps |",
+            "| Plan Review | /parax:plan-review | Scope and technical direction | 1 | clean | 3 issues · 0 critical gaps |",
         );
         expect(body).toContain(
-            "| Outside Voice | automatic | Independent dual review | 0 | not run | — |",
+            "| Outside Voice | automatic | Independent plan challenge | 0 | not run | — |",
         );
         expect(body).not.toContain("**OUTSIDE VOICE:**");
-        expect(body).toContain("**VERDICT:** CLEAN");
+        expect(body).toContain("**VERDICT:** Plan Review clean; eng review required");
         expect(body).toContain("**MODE:** HOLD_SCOPE");
         expect(body).toContain("**SCOPE:** proposed 0 · accepted 0 · deferred 0");
         expect(body.trimEnd().endsWith("NO UNRESOLVED DECISIONS")).toBe(true);
@@ -415,15 +418,15 @@ describe("standalone Plan Review records", () => {
 
         const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
         expect(report.status, report.stderr).toBe(0);
-        const reportPath = outputValue(report.stdout, "REVIEW_REPORT_TEMP");
+        const reportPath = JSON.parse(report.stdout).reportPath;
         const body = readFileSync(reportPath, "utf8");
         expect(body).toContain(
-            "| Outside Voice | automatic | Independent dual review | 1 | issues_found | 2 findings · 1 confirmed · 1 disagree |",
+            "| Outside Voice | automatic | Independent plan challenge | 1 | issues_found | 2 findings · 1 confirmed · 1 disagree |",
         );
         expect(body).toContain(
             "**OUTSIDE VOICE:** codex+subagent · 2 findings · 1 confirmed · 1 disagree",
         );
-        expect(body).toContain("| Plan Review | /parax:plan-review | Scope and product direction | 1 | clean | 3 issues · 0 critical gaps |");
+        expect(body).toContain("| Plan Review | /parax:plan-review | Scope and technical direction | 1 | clean | 3 issues · 0 critical gaps |");
     });
 
     test("publishes the TypeScript Report through a complete Plan revision and reuses an exact rerun", () => {
@@ -461,7 +464,7 @@ describe("standalone Plan Review records", () => {
         for (let attempt = 0; attempt < 2; attempt++) {
             const rendered = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
             expect(rendered.status, rendered.stderr).toBe(0);
-            const reportPath = outputValue(rendered.stdout, "REVIEW_REPORT_TEMP");
+            const reportPath = JSON.parse(rendered.stdout).reportPath;
             const prepared = run(repo, home, ["bun", PLAN_CLI, "prepare-revision", plan]);
             expect(prepared.status, prepared.stderr).toBe(0);
             const revision = outputValue(prepared.stdout, "PLAN_TEMP");
@@ -491,7 +494,7 @@ describe("standalone Plan Review records", () => {
             expect(snapshot.caseReport).toBe(`${caseBody}\n`);
             expect(snapshot.body.match(/^## PARAX REVIEW REPORT$/gm)).toHaveLength(1);
             expect(snapshot.body).toContain(
-                "| Plan Review | /parax:plan-review | Scope and product direction | 1 | issues_open | 4 issues · 1 critical gaps |",
+                "| Plan Review | /parax:plan-review | Scope and technical direction | 1 | issues_open | 4 issues · 1 critical gaps |",
             );
             expect(snapshot.body).toContain("**MODE:** SELECTIVE_EXPANSION");
             expect(snapshot.body).toContain(
@@ -547,7 +550,7 @@ describe("standalone Plan Review records", () => {
 
         const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
         expect(report.status, report.stderr).toBe(0);
-        const reportPath = report.stdout.trim().slice("REVIEW_REPORT_TEMP=".length);
+        const reportPath = JSON.parse(report.stdout).reportPath;
         expect(readFileSync(reportPath, "utf8").trimEnd().endsWith(
             "UNRESOLVED DECISIONS: 2",
         )).toBe(true);
@@ -771,5 +774,99 @@ describe("project-plan review evidence", () => {
             unresolved: 0,
         });
         expect(readReviews(repo, home)).toHaveLength(1);
+    });
+});
+
+describe("design outside suggestions audit", () => {
+    test("writes root-output suggestions with five fields and strict readback", () => {
+        const {repo, home, project} = createRepoFixture();
+        const commit = run(repo, home, ["git", "rev-parse", "--short", "HEAD"]).stdout.trim();
+        const expected: Array<Record<string, unknown>> = [];
+        for (const source of ["codex+subagent", "codex-only", "subagent-only", "unavailable"]) {
+            for (const status of ["clean", "issues_found"]) {
+                const result = run(repo, home, ["bun", REVIEW_LOG, "write-design-outside-voices"], JSON.stringify({
+                    designOutsideVoices: {status, source},
+                }));
+                expect(result.status, result.stderr).toBe(0);
+                const written = JSON.parse(result.stdout);
+                expect(written.ledgerPath).toBe(join(project, "main-reviews.jsonl"));
+                expect(written.records).toHaveLength(1);
+                const record = written.records[0];
+                expect(Object.keys(record)).toEqual(["type", "ts", "status", "source", "commit"]);
+                expect(record).toEqual({type: "design-outside-voices", ts: expect.any(String), status, source, commit});
+                expected.push(record);
+            }
+        }
+        expect(readReviews(repo, home)).toEqual(expected);
+        expect(readFileSync(join(project, "main-reviews.jsonl"), "utf8"))
+            .toBe(`${expected.map((record) => JSON.stringify(record)).join("\n")}\n`);
+        const repeated = run(repo, home, ["bun", REVIEW_LOG, "write-design-outside-voices"], JSON.stringify({
+            designOutsideVoices: {status: "clean", source: "unavailable"},
+        }));
+        expect(repeated.status, repeated.stderr).toBe(0);
+        expect(readReviews(repo, home)).toHaveLength(9);
+    });
+
+    test("binds only explicitly supplied Plans and keeps root rows on their branch", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = join(project, "design-main-plan-20260820-100000.md");
+        const body = "# Plan\n\n## Problem Statement\nBuild it.\n";
+        writeFileSync(plan, body);
+        const input = JSON.stringify({designOutsideVoices: {status: "clean", source: "codex-only"}});
+        const root = run(repo, home, ["bun", REVIEW_LOG, "write-design-outside-voices"], input);
+        expect(root.status, root.stderr).toBe(0);
+        const bound = run(repo, home, ["bun", REVIEW_LOG, "write-design-outside-voices", plan], input);
+        expect(bound.status, bound.stderr).toBe(0);
+        const record = JSON.parse(bound.stdout).records[0];
+        expect(Object.keys(record)).toEqual(["type", "ts", "status", "source", "plan", "commit"]);
+        expect(record.plan).toBe(basename(plan));
+        expect(readFileSync(plan, "utf8")).toBe(body);
+        expect(readReviews(repo, home)).toHaveLength(2);
+        git(repo, home, "checkout", "-qb", "other");
+        expect(readReviews(repo, home)).toEqual([record]);
+    });
+
+    test("rejects invalid inputs and Plan arguments before adding an audit row", () => {
+        const {repo, home, project} = createRepoFixture();
+        const valid = {designOutsideVoices: {status: "clean", source: "unavailable"}};
+        for (const value of [
+            {},
+            {designOutsideVoices: {status: "clean"}},
+            {designOutsideVoices: {status: "invalid", source: "unavailable"}},
+            {designOutsideVoices: {status: "clean", source: "invalid"}},
+            {designOutsideVoices: {status: "clean", source: "unavailable", extra: true}},
+            {...valid, plan: "design-main-plan-20260820-100000.md"},
+            {...valid, ts: "2026-09-10T00:00:00.000Z"},
+        ]) {
+            const result = run(repo, home, ["bun", REVIEW_LOG, "write-design-outside-voices"], JSON.stringify(value));
+            expect(result.status, JSON.stringify(value)).toBe(1);
+            expect(result.stdout).toBe("");
+        }
+        for (const args of [[""], ["one", "two"], [join(project, "missing-plan-20260820-100000.md")]]) {
+            const result = run(repo, home, ["bun", REVIEW_LOG, "write-design-outside-voices", ...args], JSON.stringify(valid));
+            expect(result.status, JSON.stringify(args)).toBe(1);
+        }
+        const pdr = run(repo, home, ["bun", REVIEW_LOG, "write-plan-design-review"], JSON.stringify({
+            planDesignReview: {initial_score: 6, overall_score: 8, unresolved: 0, decisions_made: 1},
+        }));
+        expect(pdr.status).toBe(1);
+        expect(pdr.stderr).toContain("requires <plan.md>");
+        expect(existsSync(join(project, "main-reviews.jsonl"))).toBe(false);
+    });
+
+    test("preserves invalid stored root audit bytes on read and write failure", () => {
+        const {repo, home, project} = createRepoFixture();
+        const input = JSON.stringify({designOutsideVoices: {status: "clean", source: "unavailable"}});
+        const first = run(repo, home, ["bun", REVIEW_LOG, "write-design-outside-voices"], input);
+        expect(first.status, first.stderr).toBe(0);
+        const path = join(project, "main-reviews.jsonl");
+        const row = JSON.parse(first.stdout).records[0];
+        const malformed = `${JSON.stringify({...row, plan: "none"})}\n`;
+        writeFileSync(path, malformed);
+        expect(run(repo, home, ["bun", REVIEW_LOG, "read"]).status).toBe(1);
+        const result = run(repo, home, ["bun", REVIEW_LOG, "write-design-outside-voices"], input);
+        expect(result.status).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(readFileSync(path, "utf8")).toBe(malformed);
     });
 });

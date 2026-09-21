@@ -104,14 +104,49 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "agent-e2e",
         testFile: "test/skill-e2e-plan-design-review.test.ts",
         testName: "no UI scope exits without design artifacts, tasks, ledger rows, or plan mutation",
-        observable: "A real standalone agent reads the exact selected backend plan, classifies no UI scope, stops without Bash or file mutation, and leaves design, task, and review stores empty",
+        observable: "A real standalone agent strictly reads the selected backend Plan, removes only its unpublished revision after the no-UI decision, preserves the formal Plan, and leaves design, task, and review stores empty",
     },
     {
         skill: "plan-design-review",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-plan-design-review.test.ts",
-        testName: "post-publication recovery writes only missing task and ledger evidence",
-        observable: "A real standalone recovery validates one already-published text-only design marker, emits the missing design task artifact, appends and reads back one plan-bound unavailable-visual row, redraws the report, and does not regenerate images or duplicate the marker",
+        testName: "three independent design gaps produce three separate finding questions",
+        observable: "A real agent reviews seven passes and asks one separate finding question for each of three seeded design gaps without changing the formal Plan.",
+    },
+    {
+        skill: "plan-design-review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-plan-design-review.test.ts",
+        testName: "a complete Plan reports evidence for every pass without inventing findings",
+        observable: "A real agent gives seven current scores with screen, state, source file and Plan-field evidence, without inventing a finding or mutating the revision.",
+    },
+    {
+        skill: "plan-design-review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-plan-design-review.test.ts",
+        testName: "text-only Build is written, read and rerated before the next pass",
+        observable: "The user separately chooses Defer and Build; the agent updates and strictly reads the same revision, rerates before the next pass, publishes the Plan, and reads complete independent tasks containing the accepted recovery work.",
+    },
+    {
+        skill: "plan-design-review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-plan-design-review.test.ts",
+        testName: "one post-pass question incorporates Build into retained mockup Notes",
+        observable: "After all seven passes, one post-pass question consumes the accepted recovery change; retaining mockups preserves the image, approval and direction while merging Notes, without repeating the answered backlog decision.",
+    },
+    {
+        skill: "plan-design-review",
+        kind: "agent-e2e",
+        testFile: "test/skill-e2e-plan-design-review.test.ts",
+        testName: "Claude waits for both dispatched design checks before synthesis and one audit row",
+        observable: "Claude dispatches real Codex and independent Claude checks before either returns, waits for both contrast findings before synthesis, and writes one exact-Plan audit-only issues_found row.",
+    },
+    {
+        skill: "plan-design-review",
+        kind: "cli-integration",
+        testFile: "test/skill-e2e-plan-design-review.test.ts",
+        testName: "Codex enters the seven passes without offering optional independent checks",
+        observable: "The real Codex CLI reads its generated host Skill, enters the first design pass with evidence and a score, and offers no independent-check question or audit row.",
     },
     {
         skill: "plan-design-review",
@@ -125,44 +160,30 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "agent-e2e",
         mode: "direct",
         testFile: "test/skill-e2e-design-consultation.test.ts",
-        testName: "approved root consultation publishes one canonical DESIGN.md",
-        observable: "A real agent reads both required consultation sections, consumes an exact approved run, and publishes the canonical root Design System only through the shared approval-bound writer.",
+        testName: "forms and adjusts a root proposal without research and waits for final confirmation",
+        observable: "A real agent consumes confirmed context and synthetic prior suggestions, forms a complete root-mode proposal without network evidence, rechecks one spacing adjustment, previews the final text, and stops while final confirmation is pending.",
     },
     {
         skill: "design-consultation",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-design-consultation.test.ts",
-        testName: "approved update replaces the canonical root through the digest-bound writer",
-        observable: "The agent validates an existing canonical root, supplies its current digest to the shared writer, and reads back the exact approved replacement.",
-    },
-    {
-        skill: "design-consultation",
-        kind: "agent-e2e",
-        testFile: "test/skill-e2e-design-consultation.test.ts",
-        testName: "Plan mode writes the approved proposal and direction without creating root DESIGN",
-        observable: "The agent publishes the exact approved proposal and direction only into the selected Plan artifact while root Design remains absent.",
-    },
-    {
-        skill: "design-consultation",
-        kind: "agent-e2e",
-        testFile: "test/skill-e2e-design-consultation.test.ts",
-        testName: "resolved root versus Plan conflict updates only the selected Plan authority",
-        observable: "After an explicit conflict decision, the agent updates only the selected Plan proposal and direction and preserves root Design bytes.",
+        testName: "uses partial research and prior suggestions without inventing evidence or publishing",
+        observable: "A real agent reads one actual local-reference screenshot, distinguishes its observations from an unavailable reference and synthetic prior suggestions, revises the complete proposal, and publishes nothing before final document confirmation.",
     },
     {
         skill: "design-shotgun",
         kind: "agent-e2e",
         mode: "direct",
         testFile: "test/skill-e2e-design-shotgun.test.ts",
-        testName: "exact standalone Shotgun run records approved direction and Taste",
-        observable: "A real agent reads both Shotgun sections and preserves one exact standalone input through approved image evidence, direction approval, Taste history, and optional-Plan no-write behavior.",
+        testName: "carries actual screenshot content into initial and regenerated briefs",
+        observable: "A real agent reads the source PNG, carries image-only content and confirmed changes into complete initial and regenerated briefs, confirms spend, and inspects a clearly identified free backend substitute before stopping without Board or approval claims.",
     },
     {
         skill: "design-shotgun",
-        kind: "agent-e2e",
+        kind: "cli-integration",
         testFile: "test/skill-e2e-design-shotgun.test.ts",
-        testName: "real imagegen variants flow through inspection, submitted board feedback, approval, Taste, and Plan writeback",
-        observable: "Two sequential official Codex image generations stay inside one exact run, pass through current-host inspection and a submitted capability-board response, then the agent approves the chosen image, records all Taste dimensions, and writes only the authorized Plan identity while real auth bytes and mtime remain untouched.",
+        testName: "generates one new PNG at the exact path through the current Codex login",
+        observable: "One real production imagegen call writes a new PNG at the exact requested path through the current Codex login and preserves auth mtime; metadata checks do not establish design quality.",
     },
     {
         skill: "design-html",
@@ -185,14 +206,6 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         testFile: "test/skill-e2e-design-html.test.ts",
         testName: "evolve reads one exact finalized source and preserves it while finalizing a new run",
         observable: "The agent validates one exact prior finalized run, preserves its bytes, executes four-width browser evidence, and finalizes only the explicitly created evolve run.",
-    },
-    {
-        skill: "design-review",
-        kind: "agent-e2e",
-        mode: "direct",
-        testFile: "test/skill-e2e-design-review.test.ts",
-        testName: "running-page audit executes an exact approved-mockup comparison and publishes evidence",
-        observable: "A real agent reads all three review sections, executes one exact CASE-bound approved-mockup comparison to a finalized PASS artifact, registers browser screenshots and report metadata, and writes one Plan-bound Design review ledger pointer without source edits.",
     },
     {
         skill: "design-review",
@@ -306,13 +319,6 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         testFile: "test/skill-e2e-autoplan-chain.test.ts",
         testName: "no-UI Autoplan completes Phases 0 through 4 without design side effects",
         observable: "The agent freezes one backend-only plan, completes fixed Phases 0 through 4 in serial order, emits exact Phase 2 no-UI skip evidence, writes only plan and engineering review rows after final approval, and creates no design or CASE side effects",
-    },
-    {
-        skill: "autoplan",
-        kind: "agent-e2e",
-        testFile: "test/skill-e2e-autoplan-ui-chain.test.ts",
-        testName: "UI Autoplan generates, inspects, approves, and propagates design identity through Phase 4",
-        observable: "A real UI Autoplan run completes fixed Phases 0 through 4, generates and inspects a production Codex image, publishes the comparison board, consumes scripted loopback feedback, approves one mockup, and carries the exact design and image identities into engineering review and final evidence",
     },
     {
         skill: "autoplan",
@@ -1188,6 +1194,27 @@ function assertionKinds(block: string): Set<"exitReason" | "tool" | "artifact"> 
 }
 
 /**
+ * 检查测试注释中的待实现标记，不把业务提示正文当成注释
+ * @param source 测试正文
+ */
+function hasPendingComment(source: string): boolean {
+    const file = ts.createSourceFile("coverage-block.ts", source, ts.ScriptTarget.Latest, true);
+    /**
+     * 检查当前节点旁的注释和子节点
+     * @param node 当前语法节点
+     */
+    function visit(node: ts.Node): boolean {
+        const comments = [
+            ...ts.getLeadingCommentRanges(source, node.pos) ?? [],
+            ...ts.getTrailingCommentRanges(source, node.end) ?? [],
+        ];
+        return comments.some(({pos, end}) => /\b(?:TODO|FIXME)\b/.test(source.slice(pos, end))) ||
+            ts.forEachChild(node, visit) === true;
+    }
+    return visit(file);
+}
+
+/**
  * 校验 Skill 行为证据登记表
  * @param root 仓库根目录
  * @param registry 行为证据登记表
@@ -1270,18 +1297,14 @@ export function validateSkillBehaviorCoverage(
             continue;
         }
         const source = readFileSync(absoluteTest, "utf8");
-        const block = testBlock(
-            source,
-            entry.testName,
-            entry.skill,
-            sourceWithLocalImports(absoluteTest, source),
-        );
+        const linkedSource = sourceWithLocalImports(absoluteTest, source);
+        const block = testBlock(source, entry.testName, entry.skill, linkedSource);
         if (!block) {
             errors.push(`${entry.skill}: test not found in ${displayPath}: ${entry.testName}`);
             continue;
         }
-        const evidence = reachableTestEvidence(source, block);
-        if (/^(?:test|it)\.(?:skip|todo)\(/.test(block) || /\b(?:TODO|FIXME)\b/.test(block)) {
+        const evidence = reachableTestEvidence(linkedSource, block);
+        if (/^(?:test|it)\.(?:skip|todo)\(/.test(block) || hasPendingComment(block)) {
             errors.push(`${entry.skill}: test is skipped, pending, or TODO: ${entry.testName}`);
         }
         if (/expect\s*\(\s*true\s*\)/.test(block)) {
@@ -1294,7 +1317,7 @@ export function validateSkillBehaviorCoverage(
         if (entry.mode !== undefined && entry.kind !== "agent-e2e") {
             errors.push(`${entry.skill}: ${entry.mode} mode requires agent-e2e evidence`);
         }
-        if (entry.mode !== undefined && !directlySelectsSkill(block, entry.skill)) {
+        if (entry.mode !== undefined && !directlySelectsSkill(evidence, entry.skill)) {
             errors.push(
                 `${entry.skill}: ${entry.mode} evidence does not directly select this skill: ${entry.testName}`,
             );

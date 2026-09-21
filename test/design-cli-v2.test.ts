@@ -1,10 +1,11 @@
 /**
- * @fileoverview 验证设计 CLI 的运行、看板和设计系统产物合同
+ * @fileoverview 验证设计 CLI 的运行记录和设计系统发布
  */
 import {createHash} from "node:crypto";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
+    mkdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
@@ -13,8 +14,6 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-
-import {generateDesignBoardHtml} from "../lib/design-board.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-design.ts");
@@ -31,12 +30,16 @@ const roots: string[] = [];
 function fixture(): {root: string; stateRoot: string; env: Record<string, string>} {
     const root = mkdtempSync(join(tmpdir(), "parax-design-cli-v2-"));
     roots.push(root);
+    for (const directory of ["home", "tmp", "state/tmp"]) {
+        mkdirSync(join(root, directory), {recursive: true});
+    }
     return {
         root,
         stateRoot: join(root, "state"),
         env: {
             ...process.env,
             HOME: join(root, "home"),
+            TMPDIR: join(root, "tmp"),
             PARAX_STATE_ROOT: join(root, "state"),
             SLUG: "owner-repo",
         },
@@ -75,6 +78,41 @@ function json(fx: ReturnType<typeof fixture>, args: string[], env: Record<string
     const value = run(fx, args, env);
     expect(value.exitCode, `${value.stdout}\n${value.stderr}`).toBe(0);
     return JSON.parse(value.stdout) as Record<string, unknown>;
+}
+
+/**
+ * 通过 CLI 写入并回读准确设计目录的批准记录
+ * @param fx 设计夹具
+ * @returns 已批准的设计目录
+ */
+function approvedDirectory(fx: ReturnType<typeof fixture>): string {
+    const initialized = Bun.spawnSync(["git", "init", "-q", "-b", "main", fx.root], {
+        cwd: fx.root,
+        env: fx.env,
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
+    const designDir = join(fx.stateRoot, "projects/owner-repo/designs/design-system-20260824");
+    mkdirSync(designDir, {recursive: true});
+    writeFileSync(join(designDir, "variant-A.png"), TINY_PNG);
+    const input = join(fx.stateRoot, "tmp", "approval.json");
+    writeFileSync(input, `${JSON.stringify({
+        approved_variant: "A",
+        feedback: "Use the confirmed system",
+        screen: "Design system",
+    })}\n`);
+    const approved = json(fx, ["approval", "write", designDir, input]);
+    expect(Object.keys(approved)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
+    expect(approved).toMatchObject({
+        approved_variant: "A",
+        feedback: "Use the confirmed system",
+        screen: "Design system",
+        branch: "main",
+    });
+    expect(new Date(approved.date as string).toISOString()).toBe(approved.date as string);
+    expect(json(fx, ["approval", "read", designDir])).toEqual(approved);
+    return designDir;
 }
 
 /**
@@ -145,19 +183,19 @@ afterEach(() => {
 });
 
 describe("design CLI v2", () => {
-    test("creates standalone runs only with an exact kind and input descriptor", () => {
+    test("creates HTML runs with an exact input descriptor", () => {
         const fx = fixture();
         const created = json(fx, ["run", "create"], {
             DESIGN_SCREEN: "Dashboard",
             DESIGN_BRANCH: "main",
-            DESIGN_KIND: "shotgun",
+            DESIGN_KIND: "html",
             DESIGN_INPUT_TYPE: "description",
             DESIGN_INPUT_VALUE: "Explore a compact dashboard",
-            DESIGN_RUN_ID: "standalone-shotgun",
+            DESIGN_RUN_ID: "html-dashboard",
         });
         expect(created.session).toMatchObject({
             version: 2,
-            kind: "shotgun",
+            kind: "html",
             input: {type: "description", value: "Explore a compact dashboard"},
             plan: null,
         });
@@ -165,26 +203,11 @@ describe("design CLI v2", () => {
         const rejected = run(fx, ["run", "create"], {
             DESIGN_SCREEN: "Missing input",
             DESIGN_BRANCH: "main",
-            DESIGN_KIND: "shotgun",
+            DESIGN_KIND: "html",
             DESIGN_RUN_ID: "missing-input",
         });
         expect(rejected.exitCode).toBe(1);
         expect(rejected.stderr).toMatch(/DESIGN_INPUT/i);
-    });
-
-    test("keeps the current plan-bound invocation exact", () => {
-        const fx = fixture();
-        const created = json(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Checkout",
-            DESIGN_BRANCH: "feature/checkout",
-            DESIGN_PLAN: "tester-main-plan-20260829-100000.md",
-            DESIGN_RUN_ID: "plan-review-run",
-        });
-        expect(created.session).toMatchObject({
-            kind: "plan-review",
-            input: {type: "plan", value: "tester-main-plan-20260829-100000.md"},
-            plan: "tester-main-plan-20260829-100000.md",
-        });
     });
 
     test("lists and shows validated identities without selecting the newest run", () => {
@@ -193,7 +216,7 @@ describe("design CLI v2", () => {
             json(fx, ["run", "create"], {
                 DESIGN_SCREEN: screen,
                 DESIGN_BRANCH: "main",
-                DESIGN_KIND: "consultation",
+                DESIGN_KIND: "html",
                 DESIGN_INPUT_TYPE: "description",
                 DESIGN_INPUT_VALUE: `${screen} direction`,
                 DESIGN_RUN_ID: id,
@@ -208,431 +231,7 @@ describe("design CLI v2", () => {
         expect(missing.stderr).toMatch(/not found/i);
     });
 
-    test("reuses an identical board render and rejects a changed explicit revision", () => {
-        const fx = fixture();
-        const created = json(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Dashboard",
-            DESIGN_BRANCH: "main",
-            DESIGN_KIND: "shotgun",
-            DESIGN_INPUT_TYPE: "description",
-            DESIGN_INPUT_VALUE: "Explore dashboard directions",
-            DESIGN_RUN_ID: "repeatable-board",
-        });
-        const runDir = created.runDir as string;
-        const image = join(fx.root, "variant.png");
-        writeFileSync(image, TINY_PNG);
-        json(fx, ["image", "import"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_LABEL: "A",
-            DESIGN_IMAGE_PATH: image,
-            DESIGN_INSPECTION_STATUS: "pass",
-        });
-
-        const orphanHtml = join(runDir, "design-board.html");
-        writeFileSync(orphanHtml, "<!doctype html><title>Interrupted render</title>\n");
-        const first = json(fx, ["board", "render"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_TITLE: "Dashboard directions",
-        });
-        const html = first.html as string;
-        expect(html).toBe(orphanHtml);
-        const metadataPath = join(runDir, "design-board.json");
-        const htmlBefore = readFileSync(html, "utf8");
-        const metadataBefore = readFileSync(metadataPath, "utf8");
-        expect(htmlBefore).toEndWith("\n");
-        expect(htmlBefore).not.toEndWith("\n\n");
-        expect(htmlBefore).not.toContain("\r");
-        const expectedMetadata = {
-            version: 2,
-            html,
-            htmlSha256: createHash("sha256").update(htmlBefore).digest("hex"),
-            htmlBytes: Buffer.byteLength(htmlBefore),
-            runId: "repeatable-board",
-            revision: 1,
-            title: "Dashboard directions",
-            capabilityToken: first.capabilityToken,
-            variants: [{
-                label: "A",
-                imagePath: join(runDir, "variant-A.png"),
-                mimeType: "image/png",
-                imageSha256: createHash("sha256").update(TINY_PNG).digest("hex"),
-                imageBytes: TINY_PNG.byteLength,
-            }],
-        };
-        expect(JSON.parse(metadataBefore)).toEqual(expectedMetadata);
-        expect(metadataBefore).toBe(`${JSON.stringify(expectedMetadata, null, 2)}\n`);
-        const repeated = json(fx, ["board", "render"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_TITLE: "Dashboard directions",
-        });
-        expect(repeated).toEqual(first);
-        expect(readFileSync(html, "utf8")).toBe(htmlBefore);
-        expect(readFileSync(metadataPath, "utf8")).toBe(metadataBefore);
-
-        rmSync(html);
-        const recovered = json(fx, ["board", "render"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_TITLE: "Dashboard directions",
-        });
-        expect(recovered).toEqual(first);
-        expect(readFileSync(html, "utf8")).toBe(htmlBefore);
-        expect(readFileSync(metadataPath, "utf8")).toBe(metadataBefore);
-
-        const conflict = run(fx, ["board", "render"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_REVISION: String(first.revision),
-            DESIGN_TITLE: "Changed title",
-        });
-        expect(conflict.exitCode).toBe(1);
-        expect(conflict.stderr).toMatch(/board.*conflict/i);
-    });
-
-    test("serializes concurrent identical board renders into one revision", async () => {
-        const fx = fixture();
-        const created = json(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Concurrent",
-            DESIGN_BRANCH: "main",
-            DESIGN_KIND: "shotgun",
-            DESIGN_INPUT_TYPE: "description",
-            DESIGN_INPUT_VALUE: "Render one board from concurrent retries",
-            DESIGN_RUN_ID: "concurrent-board",
-        });
-        const runDir = created.runDir as string;
-        const image = join(fx.root, "concurrent.png");
-        writeFileSync(image, TINY_PNG);
-        json(fx, ["image", "import"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_LABEL: "A",
-            DESIGN_IMAGE_PATH: image,
-            DESIGN_INSPECTION_STATUS: "pass",
-        });
-
-        const children = [0, 1].map(() => Bun.spawn(
-            [process.execPath, CLI, "board", "render"],
-            {
-                cwd: fx.root,
-                env: {
-                    ...fx.env,
-                    DESIGN_RUN_DIR: runDir,
-                    DESIGN_TITLE: "Concurrent board",
-                },
-                stdout: "pipe",
-                stderr: "pipe",
-            },
-        ));
-        const results = await Promise.all(children.map(async (child) => {
-            const [exitCode, stdout, stderr] = await Promise.all([
-                child.exited,
-                new Response(child.stdout).text(),
-                new Response(child.stderr).text(),
-            ]);
-            return {exitCode, stdout, stderr};
-        }));
-        expect(results.map((result) => result.exitCode), JSON.stringify(results)).toEqual([0, 0]);
-        const outputs = results.map((result) => JSON.parse(result.stdout));
-        expect(outputs[0]).toEqual(outputs[1]);
-        expect(outputs[0]).toMatchObject({
-            runId: "concurrent-board",
-            revision: 1,
-            labels: ["A"],
-        });
-        expect(JSON.parse(readFileSync(join(runDir, "session.json"), "utf8"))).toMatchObject({
-            status: "board_ready",
-            revision: 1,
-        });
-        expect(JSON.parse(readFileSync(join(runDir, "design-board.json"), "utf8")))
-            .toMatchObject({
-                runId: "concurrent-board",
-                revision: 1,
-                capabilityToken: outputs[0]!.capabilityToken,
-            });
-    });
-
-    test("recovers a changed render interrupted between HTML and metadata publication", () => {
-        const fx = fixture();
-        const created = json(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Recovery",
-            DESIGN_BRANCH: "main",
-            DESIGN_KIND: "shotgun",
-            DESIGN_INPUT_TYPE: "description",
-            DESIGN_INPUT_VALUE: "Recover an interrupted board replacement",
-            DESIGN_RUN_ID: "interrupted-board",
-        });
-        const runDir = created.runDir as string;
-        const image = join(fx.root, "recovery.png");
-        writeFileSync(image, TINY_PNG);
-        json(fx, ["image", "import"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_LABEL: "A",
-            DESIGN_IMAGE_PATH: image,
-            DESIGN_INSPECTION_STATUS: "pass",
-        });
-        const first = json(fx, ["board", "render"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_TITLE: "Original board",
-        });
-        const metadataPath = join(runDir, "design-board.json");
-        const stored = JSON.parse(readFileSync(metadataPath, "utf8")) as {
-            html: string;
-            capabilityToken: string;
-            variants: Array<{
-                label: string;
-                imagePath: string;
-                mimeType: "image/png" | "image/jpeg" | "image/webp";
-            }>;
-        };
-        const interruptedHtml = generateDesignBoardHtml({
-            title: "Recovered board",
-            runId: "interrupted-board",
-            revision: 2,
-            capabilityToken: stored.capabilityToken,
-            variants: stored.variants,
-        });
-        writeFileSync(stored.html, interruptedHtml);
-
-        const recovered = json(fx, ["board", "render"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_TITLE: "Recovered board",
-        });
-        expect(recovered).toEqual({
-            html: stored.html,
-            runId: "interrupted-board",
-            revision: 2,
-            labels: ["A"],
-            capabilityToken: first.capabilityToken,
-        });
-        const recoveredMetadata = readFileSync(metadataPath, "utf8");
-        expect(recoveredMetadata).toEndWith("\n");
-        expect(recoveredMetadata).not.toEndWith("\n\n");
-        expect(recoveredMetadata).not.toContain("\r");
-        expect(JSON.parse(recoveredMetadata)).toMatchObject({
-            revision: 2,
-            title: "Recovered board",
-            capabilityToken: first.capabilityToken,
-        });
-    });
-
-    test("publishes only through the strict persisted board identity", () => {
-        const fx = fixture();
-        const created = json(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Publish",
-            DESIGN_BRANCH: "main",
-            DESIGN_KIND: "shotgun",
-            DESIGN_INPUT_TYPE: "description",
-            DESIGN_INPUT_VALUE: "Publish a validated board",
-            DESIGN_RUN_ID: "strict-board-publish",
-        });
-        const runDir = created.runDir as string;
-        const image = join(fx.root, "publish.png");
-        writeFileSync(image, TINY_PNG);
-        json(fx, ["image", "import"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_LABEL: "A",
-            DESIGN_IMAGE_PATH: image,
-            DESIGN_INSPECTION_STATUS: "pass",
-        });
-
-        const missing = run(fx, ["board", "publish"], {DESIGN_RUN_DIR: runDir});
-        expect(missing.exitCode).toBe(1);
-        expect(missing.stderr).toMatch(/render metadata.*missing/i);
-
-        json(fx, ["board", "render"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_TITLE: "Strict publication",
-        });
-        const metadataPath = join(runDir, "design-board.json");
-        const malformed = readFileSync(metadataPath, "utf8").slice(0, -1);
-        writeFileSync(metadataPath, malformed);
-        const rejected = run(fx, ["board", "publish"], {DESIGN_RUN_DIR: runDir});
-        expect(rejected.exitCode).toBe(1);
-        expect(rejected.stderr).toMatch(/non-canonical render metadata/i);
-        expect(readFileSync(metadataPath, "utf8")).toBe(malformed);
-    });
-
-    test("rejects damaged board identity without rewriting durable evidence", () => {
-        const fx = fixture();
-        const created = json(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Audit",
-            DESIGN_BRANCH: "main",
-            DESIGN_KIND: "shotgun",
-            DESIGN_INPUT_TYPE: "description",
-            DESIGN_INPUT_VALUE: "Audit board identity",
-            DESIGN_RUN_ID: "closed-board",
-        });
-        const runDir = created.runDir as string;
-        const image = join(fx.root, "closed.png");
-        writeFileSync(image, TINY_PNG);
-        json(fx, ["image", "import"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_LABEL: "A",
-            DESIGN_IMAGE_PATH: image,
-            DESIGN_INSPECTION_STATUS: "pass",
-        });
-        const rendered = json(fx, ["board", "render"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_TITLE: "Closed board",
-        });
-        const html = rendered.html as string;
-        const metadataPath = join(runDir, "design-board.json");
-        const originalHtml = readFileSync(html, "utf8");
-        const originalMetadata = readFileSync(metadataPath, "utf8");
-        const accepted: string[] = [];
-        const rewritten: string[] = [];
-
-        const tamperedHtml = `${originalHtml}\n<!-- changed -->\n`;
-        writeFileSync(html, tamperedHtml);
-        const tamperedResult = run(fx, ["board", "render"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_TITLE: "Closed board",
-        });
-        if (tamperedResult.exitCode === 0) {
-            accepted.push("html-bytes");
-        }
-        if (readFileSync(html, "utf8") !== tamperedHtml) {
-            rewritten.push("html-bytes");
-        }
-        writeFileSync(html, originalHtml);
-        writeFileSync(metadataPath, originalMetadata);
-
-        const outside = join(fx.root, "outside-board.html");
-        const mutations: Array<{
-            label: string;
-            mutate: (value: Record<string, unknown>) => void;
-        }> = [
-            {
-                label: "top-level-field",
-                mutate: (value) => {
-                    value.unexpected = true;
-                },
-            },
-            {
-                label: "legacy-version",
-                mutate: (value) => {
-                    value.version = 1;
-                },
-            },
-            {
-                label: "html-digest",
-                mutate: (value) => {
-                    value.htmlSha256 = "0".repeat(64);
-                },
-            },
-            {
-                label: "html-length",
-                mutate: (value) => {
-                    value.htmlBytes = 1;
-                },
-            },
-            {
-                label: "external-html-path",
-                mutate: (value) => {
-                    value.html = outside;
-                },
-            },
-            {
-                label: "unsafe-capability-token",
-                mutate: (value) => {
-                    value.capabilityToken = "</script><script>alert(1)</script>";
-                },
-            },
-            {
-                label: "variant-image-digest",
-                mutate: (value) => {
-                    const variants = value.variants as Array<Record<string, unknown>>;
-                    variants[0]!.imageSha256 = "0".repeat(64);
-                },
-            },
-            {
-                label: "variant-field",
-                mutate: (value) => {
-                    const variants = value.variants as Array<Record<string, unknown>>;
-                    variants[0]!.unexpected = true;
-                },
-            },
-            {
-                label: "revision-drift",
-                mutate: (value) => {
-                    value.revision = 99;
-                },
-            },
-        ];
-        for (const mutation of mutations) {
-            const value = JSON.parse(originalMetadata) as Record<string, unknown>;
-            mutation.mutate(value);
-            const before = `${JSON.stringify(value, null, 2)}\n`;
-            writeFileSync(metadataPath, before);
-            const result = run(fx, ["board", "render"], {
-                DESIGN_RUN_DIR: runDir,
-                DESIGN_TITLE: "Closed board",
-            });
-            if (result.exitCode === 0) {
-                accepted.push(mutation.label);
-            }
-            if (readFileSync(metadataPath, "utf8") !== before) {
-                rewritten.push(mutation.label);
-            }
-        }
-
-        const reorderedTopLevel = Object.fromEntries(
-            Object.entries(JSON.parse(originalMetadata) as Record<string, unknown>).reverse(),
-        );
-        const reorderedVariant = JSON.parse(originalMetadata) as Record<string, unknown>;
-        reorderedVariant.variants = (reorderedVariant.variants as Array<Record<string, unknown>>)
-            .map((variant) => Object.fromEntries(Object.entries(variant).reverse()));
-        const canonicalMutations = [
-            {label: "missing-final-newline", value: originalMetadata.slice(0, -1)},
-            {label: "extra-final-newline", value: `${originalMetadata}\n`},
-            {label: "crlf", value: originalMetadata.replaceAll("\n", "\r\n")},
-            {label: "top-level-order", value: `${JSON.stringify(reorderedTopLevel, null, 2)}\n`},
-            {label: "variant-order", value: `${JSON.stringify(reorderedVariant, null, 2)}\n`},
-        ];
-        for (const mutation of canonicalMutations) {
-            expect(mutation.value).not.toBe(originalMetadata);
-            writeFileSync(metadataPath, mutation.value);
-            const result = run(fx, ["board", "render"], {
-                DESIGN_RUN_DIR: runDir,
-                DESIGN_TITLE: "Closed board",
-            });
-            if (result.exitCode === 0) {
-                accepted.push(mutation.label);
-            }
-            if (readFileSync(metadataPath, "utf8") !== mutation.value) {
-                rewritten.push(mutation.label);
-            }
-        }
-        expect(accepted).toEqual([]);
-        expect(rewritten).toEqual([]);
-        expect(existsSync(outside)).toBe(false);
-
-        const unsafe = fixture();
-        const unsafeCreated = json(unsafe, ["run", "create"], {
-            DESIGN_SCREEN: "Unsafe",
-            DESIGN_BRANCH: "main",
-            DESIGN_KIND: "shotgun",
-            DESIGN_INPUT_TYPE: "description",
-            DESIGN_INPUT_VALUE: "Unsafe token",
-            DESIGN_RUN_ID: "unsafe-token-board",
-        });
-        const unsafeRunDir = unsafeCreated.runDir as string;
-        const unsafeImage = join(unsafe.root, "unsafe.png");
-        writeFileSync(unsafeImage, TINY_PNG);
-        json(unsafe, ["image", "import"], {
-            DESIGN_RUN_DIR: unsafeRunDir,
-            DESIGN_LABEL: "A",
-            DESIGN_IMAGE_PATH: unsafeImage,
-            DESIGN_INSPECTION_STATUS: "pass",
-        });
-        const unsafeResult = run(unsafe, ["board", "render"], {
-            DESIGN_RUN_DIR: unsafeRunDir,
-            DESIGN_TITLE: "Unsafe token board",
-            DESIGN_CAPABILITY_TOKEN: "</script><script>alert(1)</script>",
-        });
-        expect(unsafeResult.exitCode).toBe(1);
-        expect(existsSync(join(unsafeRunDir, "design-board.html"))).toBe(false);
-        expect(existsSync(join(unsafeRunDir, "design-board.json"))).toBe(false);
-    });
-
-    test("checks and writes DESIGN.md through an exact approved run", () => {
+    test("checks and writes DESIGN.md through the exact five-field approval", () => {
         const fx = fixture();
         const target = join(fx.root, "DESIGN.md");
         expect(json(fx, ["system", "check"])).toEqual({
@@ -640,38 +239,7 @@ describe("design CLI v2", () => {
             target,
         });
 
-        const created = json(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Design system",
-            DESIGN_BRANCH: "main",
-            DESIGN_KIND: "consultation",
-            DESIGN_INPUT_TYPE: "description",
-            DESIGN_INPUT_VALUE: "Define the project system",
-            DESIGN_RUN_ID: "consultation-system",
-        });
-        const runDir = created.runDir as string;
-        const image = join(fx.root, "approved.png");
-        writeFileSync(image, TINY_PNG);
-        json(fx, ["image", "import"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_LABEL: "A",
-            DESIGN_IMAGE_PATH: image,
-            DESIGN_INSPECTION_STATUS: "pass",
-        });
-        json(fx, ["board", "render"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_TITLE: "Design system direction",
-        });
-        json(fx, ["run", "approve"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_APPROVED_LABEL: "A",
-            DESIGN_DIRECTION: "Use A",
-            DESIGN_TASTE_EVIDENCE: JSON.stringify({
-                fonts: {approved: ["Inter"], rejected: []},
-                colors: {approved: ["slate"], rejected: []},
-                layouts: {approved: ["structured grid"], rejected: []},
-                aesthetics: {approved: ["quiet utility"], rejected: []},
-            }),
-        });
+        const designDir = approvedDirectory(fx);
 
         const staged = join(fx.root, "staged-design.json");
         writeFileSync(staged, `${JSON.stringify(designInput("CLI Project"), null, 2)}\n`);
@@ -687,8 +255,12 @@ describe("design CLI v2", () => {
         expect(existsSync(target)).toBe(false);
         expect(json(fx, ["system", "write"], {
             DESIGN_SYSTEM_STAGED: staged,
-            DESIGN_APPROVAL_RUN_DIR: runDir,
-        })).toMatchObject({changed: true, approvalRunId: "consultation-system"});
+            DESIGN_APPROVAL_RUN_DIR: designDir,
+        })).toEqual({
+            changed: true,
+            digest: createHash("sha256").update(design("CLI Project")).digest("hex"),
+            approvalMode: "run",
+        });
         expect(readFileSync(target, "utf8")).toBe(design("CLI Project"));
         expect(json(fx, ["system", "check"])).toEqual({
             status: "canonical",
@@ -716,7 +288,7 @@ describe("design CLI v2", () => {
         const bypass = run(fx, ["system", "write"], {
             DESIGN_SYSTEM_TARGET: bypassTarget,
             DESIGN_SYSTEM_STAGED: staged,
-            DESIGN_APPROVAL_RUN_DIR: runDir,
+            DESIGN_APPROVAL_RUN_DIR: designDir,
         });
         expect(bypass.exitCode).toBe(1);
         expect(bypass.stderr).toContain("DESIGN_SYSTEM_TARGET is not supported");
@@ -739,7 +311,7 @@ describe("design CLI v2", () => {
             writeFileSync(path, content);
             const result = run(fx, ["system", "write"], {
                 DESIGN_SYSTEM_STAGED: path,
-                DESIGN_APPROVAL_RUN_DIR: runDir,
+                DESIGN_APPROVAL_RUN_DIR: designDir,
             });
             if (result.exitCode === 0) {
                 accepted.push(index);
@@ -751,7 +323,7 @@ describe("design CLI v2", () => {
         symlinkSync(staged, linked);
         const linkedResult = run(fx, ["system", "write"], {
             DESIGN_SYSTEM_STAGED: linked,
-            DESIGN_APPROVAL_RUN_DIR: runDir,
+            DESIGN_APPROVAL_RUN_DIR: designDir,
         });
         expect(linkedResult.exitCode).toBe(1);
         expect(linkedResult.stdout).toBe("");
@@ -766,6 +338,105 @@ describe("design CLI v2", () => {
         expect(readFileSync(target, "utf8")).toBe("corrupt\n");
     });
 
+    test("binds replacement to the confirmed preview and preserves a changed document", () => {
+        const fx = fixture();
+        const designDir = approvedDirectory(fx);
+        const staged = join(fx.root, "design-input.json");
+        writeFileSync(staged, `${JSON.stringify(designInput("Initial Project"), null, 2)}\n`);
+        const initial = json(fx, ["system", "write"], {
+            DESIGN_SYSTEM_STAGED: staged,
+            DESIGN_APPROVAL_RUN_DIR: designDir,
+        });
+        writeFileSync(staged, `${JSON.stringify({
+            ...designInput("Initial Project"),
+            color: "- **Primary:** #164E63",
+            decision: {date: "2026-08-25", decision: "Updated system", rationale: "Confirmed preview"},
+        }, null, 2)}\n`);
+        const preview = json(fx, ["system", "render"], {DESIGN_SYSTEM_STAGED: staged});
+        expect(preview.base_digest).toBe(initial.digest);
+        expect(preview.content).toContain("Initial system | Approved consultation");
+        expect(preview.content).toContain("Updated system | Confirmed preview");
+        const written = json(fx, ["system", "write"], {
+            DESIGN_SYSTEM_STAGED: staged,
+            DESIGN_APPROVAL_RUN_DIR: designDir,
+            DESIGN_SYSTEM_EXPECTED_DIGEST: preview.base_digest as string,
+        });
+        expect(written).toEqual({changed: true, digest: preview.digest, approvalMode: "run"});
+        const checked = json(fx, ["system", "check"]);
+        expect(checked).toEqual({
+            status: "canonical",
+            target: preview.target,
+            digest: preview.digest,
+            project: preview.project,
+            content: preview.content,
+            sections: preview.sections,
+        });
+        expect(readFileSync(join(fx.root, "DESIGN.md"), "utf8")).toBe(preview.content as string);
+        const competing = join(fx.root, "competing-input.json");
+        writeFileSync(competing, `${JSON.stringify({
+            ...designInput("Initial Project"),
+            color: "- **Primary:** #155E75",
+            decision: {date: "2026-08-26", decision: "Other update", rationale: "Separate confirmation"},
+        }, null, 2)}\n`);
+        json(fx, ["system", "write"], {
+            DESIGN_SYSTEM_STAGED: competing,
+            DESIGN_SYSTEM_TEXT_APPROVED: "true",
+            DESIGN_SYSTEM_EXPECTED_DIGEST: checked.digest as string,
+        });
+        const before = readFileSync(join(fx.root, "DESIGN.md"), "utf8");
+        const stale = run(fx, ["system", "write"], {
+            DESIGN_SYSTEM_STAGED: staged,
+            DESIGN_APPROVAL_RUN_DIR: designDir,
+            DESIGN_SYSTEM_EXPECTED_DIGEST: preview.base_digest as string,
+        });
+        expect(stale.exitCode).toBe(1);
+        expect(stale.stdout).toBe("");
+        expect(stale.stderr).toMatch(/digest/i);
+        expect(readFileSync(join(fx.root, "DESIGN.md"), "utf8")).toBe(before);
+    });
+
+    test("preserves the document on malformed approval, missing PNG, and conflicting modes", () => {
+        const fx = fixture();
+        const designDir = approvedDirectory(fx);
+        const staged = join(fx.root, "design-input.json");
+        writeFileSync(staged, `${JSON.stringify(designInput("Protected Project"), null, 2)}\n`);
+        const written = json(fx, ["system", "write"], {
+            DESIGN_SYSTEM_STAGED: staged,
+            DESIGN_APPROVAL_RUN_DIR: designDir,
+        });
+        const target = join(fx.root, "DESIGN.md");
+        const before = readFileSync(target, "utf8");
+        const approvalPath = join(designDir, "approved.json");
+        const approval = readFileSync(approvalPath, "utf8");
+        const env = {
+            DESIGN_SYSTEM_STAGED: staged,
+            DESIGN_APPROVAL_RUN_DIR: designDir,
+            DESIGN_SYSTEM_EXPECTED_DIGEST: written.digest as string,
+        };
+        const both = run(fx, ["system", "write"], {...env, DESIGN_SYSTEM_TEXT_APPROVED: "true"});
+        expect(both.exitCode).toBe(1);
+        expect(both.stdout).toBe("");
+        expect(both.stderr).toMatch(/exactly one run or text approval mode/i);
+        expect(readFileSync(target, "utf8")).toBe(before);
+
+        writeFileSync(approvalPath, "{}\n");
+        const malformed = run(fx, ["system", "write"], env);
+        expect(malformed.exitCode).toBe(1);
+        expect(malformed.stdout).toBe("");
+        expect(malformed.stderr).toMatch(/invalid design approval/i);
+        expect(readFileSync(approvalPath, "utf8")).toBe("{}\n");
+        expect(readFileSync(target, "utf8")).toBe(before);
+
+        writeFileSync(approvalPath, approval);
+        rmSync(join(designDir, "variant-A.png"));
+        const missing = run(fx, ["system", "write"], env);
+        expect(missing.exitCode).toBe(1);
+        expect(missing.stdout).toBe("");
+        expect(missing.stderr).toMatch(/ENOENT|image/i);
+        expect(readFileSync(approvalPath, "utf8")).toBe(approval);
+        expect(readFileSync(target, "utf8")).toBe(before);
+    });
+
     test("publishes a text-only approved Design system through the typed writer", () => {
         const fx = fixture();
         const staged = join(fx.root, "text-approved-design.json");
@@ -775,10 +446,10 @@ describe("design CLI v2", () => {
             DESIGN_SYSTEM_STAGED: staged,
             DESIGN_SYSTEM_TEXT_APPROVED: "true",
         });
-        expect(written).toMatchObject({
+        expect(written).toEqual({
             changed: true,
+            digest: createHash("sha256").update(design("Text Project")).digest("hex"),
             approvalMode: "text",
-            approvalRunId: null,
         });
         expect(readFileSync(join(fx.root, "DESIGN.md"), "utf8")).toBe(
             design("Text Project"),

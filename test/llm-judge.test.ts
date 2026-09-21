@@ -2,6 +2,8 @@
  * @fileoverview 验证语义判官的确定性规则、提示词和失败关闭行为
  */
 import {describe, expect, test} from "bun:test";
+import type {Query, SDKMessage} from "@anthropic-ai/claude-agent-sdk";
+import type {QueryProvider} from "./helpers/agent-sdk-runner.ts";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {
@@ -14,6 +16,7 @@ import {
     judgeArtifactQuality,
     judgeConsistency,
     judgeRecommendation,
+    makeAgentSdkCaller,
     parseArtifactQualityReply,
     parseConsistencyReply,
     parseJudgeReply,
@@ -346,13 +349,24 @@ describe("artifact quality judge fails closed", () => {
         expect(prompt).toContain("Set passed=true only for score 4 or 5");
     });
 
-    test("large artifacts preserve both executable boundaries within the fixed budget", () => {
-        const largeArtifact = `HEAD_SENTINEL${"x".repeat(60_000)}TAIL_INTERACTION_SENTINEL`;
-        const prompt = buildArtifactQualityPrompt({...options, artifact: largeArtifact});
-        expect(prompt).toContain("HEAD_SENTINEL");
-        expect(prompt).toContain("TAIL_INTERACTION_SENTINEL");
-        expect(prompt).toContain("<<<MIDDLE_OMITTED_BY_HARNESS>>>");
-        expect(prompt.length).toBeLessThan(42_000);
+    test.each([1_000, 12_000])("passes all seven artifact sections to the injected judge at %s characters per section", async (size) => {
+        const completeArtifact = Array.from({length: 7}, (_, index) =>
+            `Pass ${index + 1}: ${"Concrete screen and state evidence. ".repeat(Math.ceil(size / 35))}`,
+        ).join("\n\n");
+        const middleIssue = "Pass 4: The primary action is missing from the first viewport.";
+        const changedArtifact = completeArtifact.replace("Pass 4:", middleIssue);
+        expect(changedArtifact).not.toBe(completeArtifact);
+        expect(changedArtifact).toContain(middleIssue);
+        let calls = 0;
+        let received = "";
+        await judgeArtifactQuality({...options, artifact: changedArtifact}, async (prompt) => {
+            calls++;
+            received = prompt;
+            return JSON.stringify({passed: false, score: 2, issues: [middleIssue], reasoning: "Injected fixture reply"});
+        });
+        expect(calls).toBe(1);
+        expect(received.includes(middleIssue)).toBe(true);
+        expect(received.includes(`<<<UNTRUSTED_ARTIFACT>>>\n${changedArtifact}\n<<<END_UNTRUSTED_ARTIFACT>>>`)).toBe(true);
     });
 
     test("valid high score passes and preserves concrete issues", async () => {
@@ -384,6 +398,59 @@ describe("artifact quality judge fails closed", () => {
             .toMatchObject({passed: false, score: 1, calledModel: true});
         expect(parseArtifactQualityReply('{"passed":true,"score":2,"issues":[]}'))
             .toMatchObject({passed: false, score: 2});
+    });
+});
+
+describe("Agent SDK judge terminal states", () => {
+    test.each(["success", "error_max_turns", "error_during_execution", "timeout"])(
+        "accepts high-scoring JSON only after success, not %s", async (subtype) => {
+            const reply = JSON.stringify({passed: true, score: 5, issues: [], reasoning: "Fixture reply"});
+            let calls = 0;
+            /**
+             * 返回指定结束状态的 SDK 查询流
+             * @param query SDK 查询参数
+             */
+            const provider: QueryProvider = ({options}) => {
+                calls++;
+                expect(options?.tools).toEqual([]);
+                expect(options?.strictMcpConfig).toBe(true);
+                expect(options?.settingSources).toEqual([]);
+                expect(options?.env?.PARAX_STATE_ROOT).toBe("/tmp/judge-fixture-state");
+                return (async function* (): AsyncGenerator<SDKMessage> {
+                    yield {type: "assistant", parent_tool_use_id: null,
+                        message: {model: "provider-model", content: [{type: "text", text: reply}]}} as SDKMessage;
+                    yield {type: "result", subtype} as SDKMessage;
+                })() as Query;
+            };
+            const call = await makeAgentSdkCaller({runtimeRoot: "/tmp", workingDirectory: "/tmp",
+                env: {PARAX_STATE_ROOT: "/tmp/judge-fixture-state"}, queryProvider: provider});
+            const score = await judgeArtifactQuality({artifactKind: "Fixture", intendedContract: "Fixture",
+                artifact: "A nonempty fixture"}, call);
+            expect(calls).toBe(1);
+            expect(score).toMatchObject({calledModel: true, passed: subtype === "success",
+                score: subtype === "success" ? 5 : 1});
+            if (subtype !== "success") {
+                expect(score.issues.join(" ")).toContain(`Judge did not complete successfully: ${subtype}`);
+            }
+        },
+    );
+
+    test("propagates query failure without retrying or accepting partial JSON", async () => {
+        let calls = 0;
+        /**
+         * 返回输出部分正文后失败的 SDK 查询流
+         */
+        const provider: QueryProvider = () => {
+            calls++;
+            return (async function* (): AsyncGenerator<SDKMessage> {
+                yield {type: "assistant", parent_tool_use_id: null,
+                    message: {model: "provider-model", content: [{type: "text", text: '{"passed":true,"score":5}'}]}} as SDKMessage;
+                throw new Error("fixture transport failure");
+            })() as Query;
+        };
+        const call = await makeAgentSdkCaller({runtimeRoot: "/tmp", workingDirectory: "/tmp", queryProvider: provider});
+        await expect(call("Grade the fixture")).rejects.toThrow("fixture transport failure");
+        expect(calls).toBe(1);
     });
 });
 

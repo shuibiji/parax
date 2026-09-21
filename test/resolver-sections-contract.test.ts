@@ -336,29 +336,35 @@ describe("review ledger write contract", () => {
         expect(planReview).not.toContain("codex-plan-review");
     });
 
-    test("standalone Plan Review gives Ledger parsing and Markdown to TypeScript", () => {
-        const dashboard = flat(genReviewDashboard("plan-review"));
-        const report = flat(genPlanFileReviewReport("plan-review"));
-        expect(dashboard).toContain('parax-review-log.ts dashboard "$PLAN_FILE"');
-        expect(dashboard).toContain("keeps only records bound to this exact Plan");
-        expect(dashboard).toContain("Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review");
-        expect(dashboard).toContain(
-            'Outside Voice reads only the exact Plan\'s `outside-voice` records with `phase:"plan-review"`',
-        );
-        expect(dashboard).toContain("`source`, `findings`, and the consensus counts");
-        expect(dashboard).toContain("Branch-scoped Outside Voice rows from other phases");
-        expect(dashboard).toContain("displays the effective `skip_eng_review` value");
-        expect(dashboard).toContain("Do not parse JSONL, calculate counts");
-        expect(report).toContain('parax-review-log.ts render-report "$PLAN_FILE"');
-        expect(report).toContain("Review / Trigger / Why / Runs / Status / Findings table");
-        expect(report).toContain(
-            'Outside Voice reads only the exact Plan\'s `outside-voice` records with `phase:"plan-review"`',
-        );
-        expect(report).toContain("a missing engineering review never turns it into a blocking verdict");
-        expect(report).toContain("Do not read the Ledger yourself, calculate any value, or rewrite the generated Markdown");
-        expect(report).toContain("parax-plan.ts replace-review-report");
-        expect(report).toContain("parax-plan.ts publish-revision");
-    });
+    for (const skill of ["plan-review", "plan-design-review", "plan-eng-review"]) {
+        test(`${skill} displays and publishes one TypeScript report result`, () => {
+            const dashboard = flat(genReviewDashboard(skill));
+            const report = flat(genPlanFileReviewReport(skill));
+            expect(dashboard).toContain('parax-review-log.ts render-report "$PLAN_FILE"');
+            expect(dashboard).toContain("`REVIEW_OUTPUT`");
+            expect(dashboard).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");
+            expect(dashboard).toContain("keeps only records bound to this exact Plan");
+            expect(dashboard).toContain("Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review");
+            expect(dashboard).toContain(
+                'Outside Voice reads only the exact Plan\'s `outside-voice` records with `phase:"plan-review"`',
+            );
+            expect(dashboard).toContain("`source`, `findings`, and the consensus counts");
+            expect(dashboard).toContain("displays the effective `skip_eng_review` value");
+            expect(dashboard).toContain("Do not parse JSONL, calculate counts");
+            expect(dashboard).toContain("`design-outside-voices` are audit-only");
+            expect(report).toContain("`REVIEW_OUTPUT.reportPath`");
+            expect(report).toContain("Review / Trigger / Why / Runs / Status / Findings table");
+            expect(report).toContain("latest fresh Plan Review, Plan Design Review, and Plan Eng Review");
+            expect(report).toContain("`eng review required`");
+            expect(report).toContain("Do not read the Ledger again or regenerate the report");
+            expect(report).toContain('"$REPORT_PLAN_TEMP" "$REVIEW_REPORT_TEMP"');
+            expect(report).toContain('"$PLAN_FILE" "$REPORT_PLAN_TEMP"');
+            expect(report).toContain("REPORT_PLAN_SNAPSHOT");
+            expect(report).toContain("preserves an optional terminal `## PARAX CASE REPORT`");
+            expect((dashboard + report).match(/parax-review-log\.ts render-report/g)).toHaveLength(1);
+            expect((dashboard + report).match(/parax-review-log\.ts (?:dashboard|read)\b/g) ?? []).toHaveLength(0);
+        });
+    }
 
     test("plan-eng-review keeps its existing standalone writer contract", () => {
         expect(engineeringReview).toContain("PLAN MODE EXCEPTION — ALWAYS RUN");
@@ -371,24 +377,29 @@ describe("review ledger write contract", () => {
     });
 });
 
-describe("Plan Review Exit Gate command alignment", () => {
-    test("checks the bound writer Dashboard and TypeScript Report ending", () => {
-        const output = flat(genExitPlanModeGate("plan-review"));
-        expect(output).toContain('parax-review-log.ts write-plan-review "$PLAN_FILE"');
-        expect(output).toContain('parax-review-log.ts dashboard "$PLAN_FILE"');
-        expect(output).toContain("`UNRESOLVED DECISIONS: N`");
-        expect(output).not.toContain("`parax-review-log.ts write` succeeded");
-        expect(output).not.toContain("`parax-review-log.ts read` succeeded");
-    });
+describe("Plan review Exit Gate command alignment", () => {
+    for (const [skill, writer] of [
+        ["plan-review", 'write-plan-review "$PLAN_FILE"'],
+        ["plan-design-review", 'write-plan-design-review "$PLAN_FILE"'],
+        ["plan-eng-review", "write"],
+    ]) {
+        test(`${skill} checks the writer and the same report publication`, () => {
+            const output = flat(genExitPlanModeGate(skill));
+            expect(output).toContain(`parax-review-log.ts ${writer}`);
+            expect(output).toContain('parax-review-log.ts render-report "$PLAN_FILE"');
+            expect(output).toContain("`REVIEW_OUTPUT.dashboard` was displayed");
+            expect(output).toContain("`REVIEW_OUTPUT.reportPath` was published");
+            expect(output).toContain("`UNRESOLVED DECISIONS: N`");
+            expect(output).toContain("VERDICT, MODE, and SCOPE");
+            expect(output).not.toContain('parax-review-log.ts dashboard "$PLAN_FILE"');
+        });
+    }
 
-    test("keeps the existing Gate text for other Skills", () => {
+    test("keeps the existing Gate text for Codex", () => {
         const current = genExitPlanModeGate();
-        const engineering = genExitPlanModeGate("plan-eng-review");
-        expect(engineering).toBe(current);
+        expect(genExitPlanModeGate("codex")).toBe(current);
         expect(flat(current)).toContain("`parax-review-log.ts write` succeeded");
         expect(flat(current)).toContain("`parax-review-log.ts read` succeeded");
-        expect(current).not.toContain("write-plan-review");
-        expect(current).not.toContain("dashboard");
     });
 });
 

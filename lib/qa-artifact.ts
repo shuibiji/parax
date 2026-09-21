@@ -131,7 +131,7 @@ export interface QaRun {
     finalizedAt: string | null;
     plan: QaPlanIdentity | null;
     caseEvidence: {status: QaCaseStatus; sha256: string | null};
-    designEvidence: {sha256: string | null; runIds: string[]};
+    designEvidence: {sha256: string | null; paths: string[]};
     source: {commit: string; dirtyFingerprint: string; targetRevision: string | null};
     checkout: {start: QaCheckoutFingerprint; end: QaCheckoutFingerprint | null};
     target: {requested: string; redacted: string};
@@ -203,7 +203,7 @@ const QA_RUN_FIELDS = [
 // QA 清单各嵌套对象允许的字段
 const QA_PLAN_FIELDS = ["path", "basename", "sha256"] as const;
 const QA_CASE_FIELDS = ["status", "sha256"] as const;
-const QA_DESIGN_FIELDS = ["sha256", "runIds"] as const;
+const QA_DESIGN_FIELDS = ["sha256", "paths"] as const;
 const QA_SOURCE_FIELDS = ["commit", "dirtyFingerprint", "targetRevision"] as const;
 const QA_CHECKOUT_FIELDS = ["start", "end"] as const;
 const QA_FINGERPRINT_FIELDS = [
@@ -861,7 +861,7 @@ function canonicalQaRun(value: QaRun): QaRun {
         },
         designEvidence: {
             sha256: value.designEvidence.sha256,
-            runIds: [...value.designEvidence.runIds],
+            paths: [...value.designEvidence.paths],
         },
         source: {
             commit: value.source.commit,
@@ -967,12 +967,12 @@ function parseQaRun(value: unknown, runDir: string): QaRun | null {
                 && SHA256.test(value.designEvidence.sha256)
             )
         )
-        || !Array.isArray(value.designEvidence.runIds)
-        || !value.designEvidence.runIds.every(
-            (item) => typeof item === "string" && ID.test(item),
+        || !Array.isArray(value.designEvidence.paths)
+        || !value.designEvidence.paths.every(
+            (item) => typeof item === "string" && isAbsolute(item),
         )
-        || (value.designEvidence.sha256 === null) !== (value.designEvidence.runIds.length === 0)
-        || new Set(value.designEvidence.runIds).size !== value.designEvidence.runIds.length
+        || (value.designEvidence.sha256 === null) !== (value.designEvidence.paths.length === 0)
+        || new Set(value.designEvidence.paths).size !== value.designEvidence.paths.length
     ) {
         return null;
     }
@@ -1157,7 +1157,7 @@ function validateQaBaseline(options: {
     target: string;
     plan: QaPlanIdentity | null;
     caseEvidence: {status: QaCaseStatus; sha256: string | null};
-    designEvidence: {sha256: string | null; runIds: string[]};
+    designEvidence: {sha256: string | null; paths: string[]};
     scopeLabels: string[];
 }): void {
     const baselineDir = join(options.stateRoot, "projects", options.slug, "qa-runs", options.baselineRunId);
@@ -1185,7 +1185,7 @@ export function createQaRun(options: {
     owner: QaOwner;
     plan: QaPlanIdentity | null;
     caseEvidence: {status: QaCaseStatus; sha256: string | null};
-    designEvidence: {sha256: string | null; runIds: string[]};
+    designEvidence: {sha256: string | null; paths: string[]};
     source: {commit: string; dirtyFingerprint: string; targetRevision: string | null};
     startCheckout: QaCheckoutFingerprint;
     requestedTarget: string;
@@ -1231,14 +1231,14 @@ export function createQaRun(options: {
     }
     if (
         (options.designEvidence.sha256 === null)
-        !== (options.designEvidence.runIds.length === 0)
+        !== (options.designEvidence.paths.length === 0)
         || (
             options.designEvidence.sha256 !== null
             && !SHA256.test(options.designEvidence.sha256)
         )
-        || options.designEvidence.runIds.some((item) => !ID.test(item))
-        || new Set(options.designEvidence.runIds).size
-            !== options.designEvidence.runIds.length
+        || options.designEvidence.paths.some((item) => typeof item !== "string" || !isAbsolute(item))
+        || new Set(options.designEvidence.paths).size
+            !== options.designEvidence.paths.length
     ) {
         throw new Error("invalid QA Design identity");
     }
@@ -1269,7 +1269,7 @@ export function createQaRun(options: {
                 && existing.caseEvidence.status === options.caseEvidence.status
                 && existing.caseEvidence.sha256 === options.caseEvidence.sha256
                 && existing.designEvidence.sha256 === options.designEvidence.sha256
-                && sameStrings(existing.designEvidence.runIds, options.designEvidence.runIds)
+                && sameStrings(existing.designEvidence.paths, options.designEvidence.paths)
                 && existing.source.commit === options.source.commit
                 && existing.source.dirtyFingerprint === options.source.dirtyFingerprint
                 && existing.source.targetRevision === options.source.targetRevision

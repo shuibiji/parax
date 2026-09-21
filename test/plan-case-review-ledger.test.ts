@@ -143,8 +143,6 @@ describe("Plan Case typed Review Ledger chain", () => {
         expect(Object.keys(state)).toEqual([
             "planPath",
             "planBasename",
-            "designReviewRunId",
-            "approvedMockupRunIds",
             "planReview",
             "engineeringReview",
             "newestReview",
@@ -165,7 +163,12 @@ describe("Plan Case typed Review Ledger chain", () => {
             status: "clean",
             plan: basename(plan),
             unresolved: 0,
+            critical_gaps: 0,
             issues_found: 1,
+            mode: "HOLD_SCOPE",
+            scope_proposed: 0,
+            scope_accepted: 0,
+            scope_deferred: 0,
         });
         writeReview({
             type: "plan-eng-review",
@@ -186,20 +189,42 @@ describe("Plan Case typed Review Ledger chain", () => {
         expect(state.newestReview.commitsSince).toBe(0);
     });
 
-    test("rejects engineering evidence from another design identity", () => {
-        writeReview({
-            type: "plan-eng-review",
-            status: "clean",
-            plan: basename(plan),
-            unresolved: 0,
-            issues_found: 0,
-            critical_gaps: 0,
-            design_review_run_id: "older-design",
-            approved_mockup_run_ids: [],
-        });
-        const result = readPlanCase();
-        expect(result.exitCode).toBe(1);
-        expect(result.stderr.toString()).toContain("PLAN_CASE: STALE_DESIGN_REVIEW");
+    test("validates CASE coverage against the current exact approved image path", () => {
+        const imagePath = join(projectDir, "designs", "dashboard-20260908", "variant-A.png");
+        const body = [
+            "# Plan",
+            "",
+            "## Problem Statement",
+            "Build it.",
+            "",
+            "## Approved Mockups",
+            "",
+            "| Screen/Section | Mockup Path | Direction | Notes |",
+            "|----------------|-------------|-----------|-------|",
+            `| Dashboard | ${imagePath} | Keep layout | Preserve labels |`,
+            "",
+            "## PARAX CASE REPORT",
+            "",
+            "### S1: Build it",
+            "Given valid input",
+            "When it runs",
+            "Then it returns HTTP 200",
+            "",
+        ].join("\n");
+        writeFileSync(plan, body);
+        const readiness = readPlanCase();
+        expect(readiness.exitCode, readiness.stderr.toString()).toBe(0);
+
+        const input = planCaseInput();
+        const uncovered = writePlanCase(input);
+        expect(uncovered.exitCode).toBe(1);
+        expect(uncovered.stderr.toString()).toContain("INVALID_CASE_VISUAL_TARGET");
+        expect(existsSync(join(projectDir, "main-reviews.jsonl"))).toBe(false);
+
+        writeFileSync(plan, `${body}<!-- parax-visual-target: ${imagePath} -->\n`);
+        const covered = writePlanCase(input);
+        expect(covered.exitCode, covered.stderr.toString()).toBe(0);
+        expect(JSON.parse(covered.stdout.toString()).records[0].plan_sha256).toBe(planSha());
     });
 
     test("reports review age and commits since the newest matching record", () => {
@@ -213,7 +238,12 @@ describe("Plan Case typed Review Ledger chain", () => {
             commit: head,
             plan: basename(plan),
             unresolved: 0,
+            critical_gaps: 0,
             issues_found: 0,
+            mode: "HOLD_SCOPE",
+            scope_proposed: 0,
+            scope_accepted: 0,
+            scope_deferred: 0,
         })}\n`);
         writeFileSync(join(repo, "later.txt"), "later\n");
         expect(run(["git", "add", "later.txt"]).exitCode).toBe(0);
@@ -268,11 +298,13 @@ describe("Plan Case typed Review Ledger chain", () => {
         const written = JSON.parse(first.stdout.toString());
         expect(written.records.map((record: Record<string, unknown>) => record.type))
             .toEqual(["plan-case", "outside-voice"]);
-        expect(written.records[0]).toMatchObject({
+        expect(written.records[0]).toEqual({
+            type: "plan-case",
+            ts: expect.any(String),
+            status: "clean",
+            commit: run(["git", "rev-parse", "--short", "HEAD"]).stdout.toString().trim(),
             plan: basename(plan),
             plan_sha256: finalSha,
-            design_review_run_id: "none",
-            approved_mockup_run_ids: [],
         });
         expect(Object.hasOwn(written.records[1], "plan")).toBe(false);
         expect(statSync(written.ledgerPath).mode & 0o777).toBe(0o600);

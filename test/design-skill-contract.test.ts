@@ -62,8 +62,8 @@ function contractProblems(skill: (typeof SKILLS)[number], body: string): string[
         problems.push("role packaging remains");
     }
     const required: Record<typeof skill, string[]> = {
-        "design-consultation": ["root artifact or Plan mode", "taste show", "replace-design-proposal", "do not invoke"],
-        "design-shotgun": ["standalone", "never use\nmtime", "DESIGN_TASTE_EVIDENCE", "replace-mockups"],
+        "design-consultation": ["publishes either root `DESIGN.md` or the exact selected Plan, never both", "taste show", "replace-design-proposal", "do not invoke"],
+        "design-shotgun": ["standalone", "select by mtime or skip broken candidates", "parax-design.ts approval read", "parax-design.ts taste approved", "replace-mockups"],
         "design-html": ["one exact source", "PARAX_PRETEXT_BUNDLE", "375,768,1024,1440", "bin/parax-design.ts finalized write"],
         "design-review": [
             "running real page",
@@ -111,7 +111,7 @@ describe("Design skill contracts", () => {
                 expect(contractProblems(skill, productBody(skill, path)), path).toEqual([]);
             }
         }
-        expect(read("skills/design-consultation/SKILL.md.tmpl")).toContain("never both in one run");
+        expect(read("skills/design-consultation/SKILL.md.tmpl")).toContain("never both");
         expect(read("skills/design-shotgun/SKILL.md.tmpl")).not.toContain("requires a Plan");
         expect(read("skills/design-html/SKILL.md.tmpl")).not.toContain("requires a Plan");
         expect(read("skills/design-review/SKILL.md.tmpl")).toContain("A missing Plan is valid");
@@ -127,7 +127,11 @@ describe("Design skill contracts", () => {
         for (const skill of ["design-consultation", "design-shotgun", "design-html"] as const) {
             const template = read(`skills/${skill}/SKILL.md.tmpl`);
             expect(template).toContain("`TODOS.md`");
-            expect(template).toMatch(/(?:does\s+not|never)[\s\S]{0,120}`TODOS\.md`/);
+            if (skill === "design-shotgun") {
+                expect(template).toContain("root `TODOS.md` is not an output");
+            } else {
+                expect(template).toMatch(/(?:does\s+not|never)[\s\S]{0,120}`TODOS\.md`/);
+            }
         }
         expect(read("skills/design-review/SKILL.md")).toContain("parax-todos.ts annotate-fixed");
         expect(read("skills/design-review/SKILL.md")).toContain("Add or Skip");
@@ -136,11 +140,11 @@ describe("Design skill contracts", () => {
     test("the contract guard catches lost machine consumers", () => {
         for (const [skill, marker] of [
             ["design-consultation", "taste show"],
-            ["design-shotgun", "DESIGN_TASTE_EVIDENCE"],
+            ["design-shotgun", "parax-design.ts approval read"],
             ["design-html", "bin/parax-design.ts finalized write"],
             ["design-review", "audit finalize"],
         ] as const) {
-            const source = read(`skills/${skill}/SKILL.md`);
+            const source = productBody(skill, join(ROOT, "skills", skill, "SKILL.md"));
             const mutated = source.replaceAll(marker, "removed-consumer");
             expect(mutated, `${skill} mutation did not apply`).not.toBe(source);
             expect(contractProblems(skill, mutated)).toContain(`missing ${marker}`);

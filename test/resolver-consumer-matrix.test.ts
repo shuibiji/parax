@@ -118,7 +118,6 @@ describe("resolver registry matches template consumers", () => {
             "AUTOPLAN_VOICE_RULES",
             "DESIGN_RUNTIME",
             "DESIGN_SYSTEM_POLICY",
-            "PLAN_DESIGN_REVIEW",
             "PLAN_SELECTION_POLICY",
             "PHASE_TASKS_PUBLISH",
             "QA_METHODOLOGY",

@@ -47,8 +47,8 @@ describe("design daemon state", () => {
         const {stateRoot, slug} = fixture();
         expect(designDaemonPaths(stateRoot, slug)).toEqual({
             projectDir: join(stateRoot, "projects", slug),
-            stateFile: join(stateRoot, "projects", slug, "design-daemon.json"),
-            lockFile: join(stateRoot, "projects", slug, "design-daemon.lock"),
+            stateFile: join(stateRoot, "projects", slug, "design.json"),
+            lockFile: join(stateRoot, "projects", slug, "design.json.lock"),
         });
     });
 
@@ -56,13 +56,12 @@ describe("design daemon state", () => {
         const {stateRoot, slug} = fixture();
         const paths = designDaemonPaths(stateRoot, slug);
         const state = {
-            version: 1 as const,
             pid: process.pid,
             port: 41234,
             startedAt: "2026-08-22T12:00:00.000Z",
-            runtimeVersion: "1.2.3",
-            commandMarker: "parax-design-daemon",
-            controlToken: "control-secret-123",
+            version: "1.2.3",
+            serverPath: join(import.meta.dir, "..", "bin", "parax-design.ts"),
+            cmdlineMarker: "parax-design-daemon",
         };
 
         writeDesignDaemonState(paths.stateFile, state);
@@ -74,12 +73,18 @@ describe("design daemon state", () => {
         expect(readDesignDaemonState(paths.stateFile)).toBeNull();
     });
 
-    test("rejects malformed state instead of trusting partial PID and port fields", () => {
+    test.each(["fields", "json", "directory"])("rejects malformed or unreadable discovery without changing it: %s", (kind) => {
         const {stateRoot, slug} = fixture();
         const {stateFile} = designDaemonPaths(stateRoot, slug);
         mkdirSync(join(stateRoot, "projects", slug), {recursive: true});
-        writeFileSync(stateFile, JSON.stringify({pid: process.pid, port: "41234"}));
-        expect(readDesignDaemonState(stateFile)).toBeNull();
+        if (kind === "directory") {
+            mkdirSync(stateFile);
+        } else {
+            writeFileSync(stateFile, kind === "json" ? "{" : JSON.stringify({pid: process.pid, port: "41234"}));
+        }
+        const before = kind === "directory" ? readdirSync(stateFile) : readFileSync(stateFile);
+        expect(() => readDesignDaemonState(stateFile)).toThrow();
+        expect(kind === "directory" ? readdirSync(stateFile) : readFileSync(stateFile)).toEqual(before);
     });
 
     test("uses an exclusive startup lock and reclaims only dead owners", () => {

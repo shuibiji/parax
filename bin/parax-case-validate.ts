@@ -6,7 +6,7 @@
 import {readFileSync} from "node:fs";
 import {checkCaseShape} from "../lib/bdd-case-shape.ts";
 import {checkCaseVisualTargets} from "../lib/case-visual-target.ts";
-import {checkPlanArtifactShape, extractCaseReport, extractDesignEvidence} from "../lib/plan-artifact.ts";
+import {checkPlanArtifactShape, extractApprovedMockups, extractCaseReport} from "../lib/plan-artifact.ts";
 
 /**
  * 输出校验错误并终止进程
@@ -31,7 +31,7 @@ function main(): void {
         fail(`UNREADABLE_CASE: ${process.argv[2]}`);
     }
     let caseBody: string;
-    let approvedRunIds: string[] | undefined;
+    let approvedPaths: string[] | undefined;
     try {
         const embedded = extractCaseReport(text);
         if (embedded === null) {
@@ -45,7 +45,7 @@ function main(): void {
                 process.exit(2);
             }
             caseBody = embedded;
-            approvedRunIds = extractDesignEvidence(text).approvedMockups.map((mockup) => mockup.runId);
+            approvedPaths = extractApprovedMockups(text).map((mockup) => mockup.path);
         }
     } catch (error) {
         fail(`INVALID_PLAN_ARTIFACT: ${(error as Error).message}`);
@@ -59,7 +59,7 @@ function main(): void {
         }
         process.exit(2);
     }
-    const visualProblems = checkCaseVisualTargets(caseBody, approvedRunIds);
+    const visualProblems = checkCaseVisualTargets(caseBody, approvedPaths);
     if (visualProblems.length > 0) {
         for (const problem of visualProblems) {
             process.stderr.write(`INVALID_CASE_VISUAL_TARGET: ${problem}\n`);

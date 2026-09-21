@@ -52,6 +52,15 @@ describe("skill behavior coverage", () => {
         expect(validateSkillBehaviorCoverage(ROOT)).toEqual([]);
     });
 
+    test("three design entry registrations resolve to their current behavioral tests", () => {
+        const skills = ["plan-design-review", "design-consultation", "design-shotgun"];
+        const entries = SKILL_BEHAVIOR_COVERAGE.filter((entry) => skills.includes(entry.skill));
+        expect(new Set(entries.map((entry) => entry.skill)).size).toBe(3);
+        const errors = validateSkillBehaviorCoverage(ROOT);
+        expect(errors.filter((error) => skills.some((skill) => error.startsWith(`${skill}:`))))
+            .toEqual([]);
+    });
+
     test("unfreeze removes active state and is idempotent", () => {
         const home = mkdtempSync(join(tmpdir(), "parax-unfreeze-home-"));
         homes.push(home);

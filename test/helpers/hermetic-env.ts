@@ -2,20 +2,18 @@
  * @fileoverview 为真实代理子进程构建隔离的环境和状态目录
  */
 import {
-    existsSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
     rmSync,
     statSync,
-    symlinkSync,
 } from "node:fs";
-import {homedir, tmpdir} from "node:os";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 // 子进程允许原样继承的环境变量
 const ALLOW_EXACT: ReadonlySet<string> = new Set([
-    "PATH", "TMPDIR", "TERM", "COLORTERM", "LANG", "LC_ALL", "SHELL",
+    "PATH", "TERM", "COLORTERM", "LANG", "LC_ALL", "SHELL",
     "USER", "LOGNAME", "TZ", "NODE_ENV", "CI",
     "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
     "http_proxy", "https_proxy", "no_proxy",
@@ -131,14 +129,6 @@ let cachedDirs: HermeticDirs | null = null;
 let cachedCredentialFreeDirs: HermeticDirs | null = null;
 
 /**
- * 返回操作者凭据文件路径但不读取内容
- * @returns 凭据文件路径
- */
-function operatorCredentialsPath(): string {
-    return join(homedir(), ".claude", ".credentials.json");
-}
-
-/**
  * 创建或复用当前进程的隔离目录
  * @param credentials 凭据模式
  * @returns 隔离目录
@@ -159,10 +149,7 @@ export function getHermeticDirs(
     try {
         mkdirSync(configDir, {recursive: true});
         mkdirSync(stateRoot, {recursive: true});
-        const credentialsPath = operatorCredentialsPath();
-        if (credentials === "operator" && existsSync(credentialsPath)) {
-            symlinkSync(credentialsPath, join(configDir, ".credentials.json"));
-        }
+        mkdirSync(join(runRoot, "tmp"));
     } catch (error) {
         try {
             rmSync(runRoot, {recursive: true, force: true});
@@ -270,6 +257,7 @@ export function hermeticChildEnv(
         process.env,
         {
             HOME: dirs.home,
+            TMPDIR: join(dirs.home, "tmp"),
             CLAUDE_CONFIG_DIR: dirs.configDir,
             PARAX_STATE_ROOT: dirs.stateRoot,
             PARAX_ROOT: runtimeRoot,

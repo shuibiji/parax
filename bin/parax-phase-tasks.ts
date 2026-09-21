@@ -23,8 +23,10 @@ import {
     checkPlanArtifactShape,
     extractImplementationTasks,
     isImplementationEffort,
+    replaceImplementationTasks,
 } from "../lib/plan-artifact.ts";
 import {collaborationPaths} from "../lib/project-settings.ts";
+import {readImplementationTaskDrafts} from "./parax-plan.ts";
 import {slugify} from "./parax-slug.ts";
 
 // 允许发布阶段任务产物的规划评审阶段
@@ -223,13 +225,24 @@ function validatePlanPath(rawPath: string, root: string): string {
 }
 
 /**
- * 校验阶段任务读取的完整计划来源
+ * 校验当前阶段的受管任务输入路径
  * @param rawPath 待检查路径
  * @param planPath 绑定的正式计划路径
- * @returns 正式计划或规范修订工作副本路径
+ * @param phase 当前评审阶段
+ * @returns 规范任务来源路径
  */
-function validateTaskSourcePath(rawPath: string, planPath: string): string {
+function validateTaskSourcePath(
+    rawPath: string,
+    planPath: string,
+    phase: PhaseTaskPhase,
+): string {
     const sourcePath = resolve(rawPath);
+    if (phase === "plan-design-review") {
+        if (dirname(sourcePath) !== join(stateRoot(), "tmp") || !sourcePath.endsWith(".json")) {
+            throw new Error("PHASE_TASKS: INVALID_TASK_INPUT_PATH");
+        }
+        return sourcePath;
+    }
     if (sourcePath === planPath) {
         return sourcePath;
     }
@@ -502,13 +515,13 @@ function readArtifactFamily(directory: string): PhaseTaskArtifact[] {
 }
 
 /**
- * 从规范计划中读取当前阶段要发布的任务
- * @param planPath 规范计划路径
+ * 从当前阶段的受管来源读取任务
+ * @param sourcePath 任务来源路径
  * @param phase 当前评审阶段
  * @returns 阶段任务记录值
  */
-function tasksFromPlan(
-    planPath: string,
+function tasksFromSource(
+    sourcePath: string,
     phase: PhaseTaskPhase,
 ): Array<{
     priority: "P1" | "P2" | "P3";
@@ -520,7 +533,17 @@ function tasksFromPlan(
     sourceFinding: string;
     verify: string;
 }> {
-    const body = readText(planPath, "Plan");
+    let body: string;
+    if (phase === "plan-design-review") {
+        const input = readImplementationTaskDrafts(sourcePath);
+        if (input.tasks.length === 0 && input.placeholder !== "No new tasks from plan-design-review.") {
+            throw new Error("PHASE_TASKS: INVALID_EMPTY_DESIGN_TASKS");
+        }
+        // 在内存中复用共享任务语法校验，不改写正式计划
+        body = replaceImplementationTasks("# Plan\n", input.tasks, input.placeholder);
+    } else {
+        body = readText(sourcePath, "Plan");
+    }
     const problems = checkPlanArtifactShape(body);
     if (problems.length > 0) {
         throw new Error(problems.map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
@@ -529,7 +552,8 @@ function tasksFromPlan(
     if (node === null) {
         throw new Error("Plan has no Implementation Tasks node for phase publication");
     }
-    const prefixes = PHASES.map((candidate) => `${candidate} — `);
+    const prefixes = (phase === "plan-design-review" ? [phase] : PHASES)
+        .map((candidate) => `${candidate} — `);
     for (const task of node.tasks) {
         if (!prefixes.some((prefix) => (
             task.surfacedBy.startsWith(prefix)
@@ -594,7 +618,7 @@ function artifactMatches(
     phase: PhaseTaskPhase,
     plan: string,
     commit: string,
-    tasks: ReturnType<typeof tasksFromPlan>,
+    tasks: ReturnType<typeof tasksFromSource>,
 ): boolean {
     if (
         artifact.metadata.phase !== phase
@@ -621,7 +645,7 @@ function artifactMatches(
  * 生成一个完整阶段任务产物
  * @param phase 评审阶段
  * @param planPath 绑定的规范计划路径
- * @param sourcePath 提供本阶段任务的完整计划路径
+ * @param sourcePath 当前阶段的受管任务来源路径
  * @param root 仓库根目录
  * @returns 已发布路径
  */
@@ -634,7 +658,13 @@ function publishArtifact(
     const directory = projectDirectory(root);
     return withFileLock(planPath, "parax phase tasks plan identity", () => (
         withFileLock(sourcePath, "parax phase tasks source read", () => {
-            const tasks = tasksFromPlan(sourcePath, phase);
+            if (phase === "plan-design-review") {
+                const problems = checkPlanArtifactShape(readText(planPath, "Plan"));
+                if (problems.length > 0) {
+                    throw new Error(problems.map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
+                }
+            }
+            const tasks = tasksFromSource(sourcePath, phase);
             const plan = basename(planPath);
             const commit = currentCommit(root);
             return withFileLock(join(directory, ".phase-tasks"), "parax phase tasks publish", () => {
@@ -833,7 +863,7 @@ function dispatch(argv: readonly string[]): number {
         if (command === "publish" && argv.length === 4) {
             const phase = parsePhase(argv[1]);
             const planPath = validatePlanPath(argv[2]!, root);
-            const sourcePath = validateTaskSourcePath(argv[3]!, planPath);
+            const sourcePath = validateTaskSourcePath(argv[3]!, planPath, phase);
             const path = publishArtifact(phase, planPath, sourcePath, root);
             process.stdout.write(`PHASE_TASKS_PUBLISHED=${path}\n`);
             return 0;
@@ -855,7 +885,7 @@ function dispatch(argv: readonly string[]): number {
             return 0;
         }
         process.stderr.write(
-            "Usage: parax-phase-tasks <publish <phase> <plan.md> <task-source-plan.md> | aggregate-staged <plan.md> <staged-plan.md> | read <tasks.jsonl>>\n",
+            "Usage: parax-phase-tasks <publish <phase> <plan.md> <task-source> | aggregate-staged <plan.md> <staged-plan.md> | read <tasks.jsonl>>\n",
         );
         return 1;
     } catch (error) {

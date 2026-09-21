@@ -25,13 +25,12 @@ export const DESIGN_DAEMON_MARKER = "parax-design-daemon";
  * 设计守护进程的持久状态
  */
 export interface DesignDaemonState {
-    version: 1;
     pid: number;
     port: number;
     startedAt: string;
-    runtimeVersion: string;
-    commandMarker: string;
-    controlToken: string;
+    version: string;
+    serverPath: string;
+    cmdlineMarker: string;
 }
 
 /**
@@ -61,8 +60,8 @@ export function designDaemonPaths(stateRoot: string, slug: string): {
     const projectDir = join(stateRoot, "projects", safeSlug(slug));
     return {
         projectDir,
-        stateFile: join(projectDir, "design-daemon.json"),
-        lockFile: join(projectDir, "design-daemon.lock"),
+        stateFile: join(projectDir, "design.json"),
+        lockFile: join(projectDir, "design.json.lock"),
     };
 }
 
@@ -76,13 +75,13 @@ function isState(value: unknown): value is DesignDaemonState {
         return false;
     }
     const state = value as Partial<DesignDaemonState>;
-    return state.version === 1
+    return Object.keys(state).sort().join(",") === "cmdlineMarker,pid,port,serverPath,startedAt,version"
         && Number.isInteger(state.pid) && state.pid! > 0
         && Number.isInteger(state.port) && state.port! > 0 && state.port! <= 65535
-        && typeof state.startedAt === "string" && state.startedAt.length > 0
-        && typeof state.runtimeVersion === "string" && state.runtimeVersion.length > 0
-        && state.commandMarker === DESIGN_DAEMON_MARKER
-        && typeof state.controlToken === "string" && state.controlToken.length >= 16;
+        && typeof state.startedAt === "string" && Number.isFinite(Date.parse(state.startedAt))
+        && typeof state.version === "string" && state.version.length > 0
+        && typeof state.serverPath === "string" && state.serverPath.length > 0
+        && state.cmdlineMarker === DESIGN_DAEMON_MARKER;
 }
 
 /**
@@ -93,9 +92,15 @@ function isState(value: unknown): value is DesignDaemonState {
 export function readDesignDaemonState(stateFile: string): DesignDaemonState | null {
     try {
         const parsed = JSON.parse(readFileSync(stateFile, "utf8")) as unknown;
-        return isState(parsed) ? parsed : null;
-    } catch {
-        return null;
+        if (!isState(parsed)) {
+            throw new Error(`invalid design daemon state: ${stateFile}`);
+        }
+        return parsed;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return null;
+        }
+        throw error;
     }
 }
 

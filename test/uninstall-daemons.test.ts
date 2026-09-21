@@ -13,6 +13,7 @@ import {
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
+import {writeDesignDaemonState} from "../lib/design-daemon-state.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -83,7 +84,7 @@ async function startControlledProcess(
     const ready = join(sandbox, `ready-${kind}-${crypto.randomUUID()}.json`);
     const child = Bun.spawn([process.execPath, script, kind, ready, marker], {
         cwd: sandbox,
-        env: {...process.env},
+        env: {...process.env, ...lifecycleEnvironment(sandbox)},
         stdin: "ignore",
         stdout: "ignore",
         stderr: "ignore",
@@ -120,16 +121,14 @@ function writeBrowserState(path: string, process: ControlledProcess): void {
  * @param process 受控进程
  */
 function writeDesignState(path: string, process: ControlledProcess): void {
-    mkdirSync(dirname(path), {recursive: true});
-    writeFileSync(path, JSON.stringify({
-        version: 1,
+    writeDesignDaemonState(path, {
         pid: process.pid,
         port: process.port,
         startedAt: new Date().toISOString(),
-        runtimeVersion: "test",
-        commandMarker: "parax-design-daemon",
-        controlToken: TOKEN,
-    }));
+        version: "test",
+        serverPath: join(ROOT, "bin", "parax-design.ts"),
+        cmdlineMarker: "parax-design-daemon",
+    });
 }
 
 /**
@@ -174,8 +173,8 @@ describe("uninstall daemon shutdown", () => {
         const script = join(sandbox, "controlled-daemon.ts");
         const env = lifecycleEnvironment(sandbox);
         const browserState = join(env.PARAX_STATE_ROOT, "projects", "browser-project", "browser", "daemon.json");
-        const designState = join(env.PARAX_STATE_ROOT, "projects", "design-project", "design-daemon.json");
-        const foreignState = join(env.PARAX_STATE_ROOT, "projects", "foreign-project", "design-daemon.json");
+        const designState = join(env.PARAX_STATE_ROOT, "projects", "design-project", "design.json");
+        const foreignState = join(env.PARAX_STATE_ROOT, "projects", "foreign-project", "design.json");
         const cacheSentinel = join(env.PLAYWRIGHT_BROWSERS_PATH, "shared-cache-sentinel");
         const pids: number[] = [];
 

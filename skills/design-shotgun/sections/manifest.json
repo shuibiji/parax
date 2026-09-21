@@ -13,8 +13,8 @@
     {
       "id": "feedback-and-approval",
       "file": "feedback-and-approval.md",
-      "title": "Board feedback, approval, taste, and optional Plan writeback",
-      "trigger": "processing final board feedback and publishing the approved direction"
+      "title": "Visual comparison, approval, Taste, and optional Plan writeback",
+      "trigger": "generating or reusing confirmed images, comparing them, and publishing the approved direction"
     }
   ]
 }

@@ -189,7 +189,10 @@ describe("learning search fields", () => {
 
 describe("learning Skill consumers", () => {
     test("keeps the current write-side consumer set explicit", () => {
-        const writers = skillConsumers("skills/*/SKILL.md", "_Capture learnings_");
+        const writers = new Set([
+            ...skillConsumers("skills/*/SKILL.md", "_Capture learnings_"),
+            ...skillConsumers("skills/*/sections/*.md", "_Capture learnings_"),
+        ]);
         expect([...writers].sort()).toEqual([
             "autoplan",
             "codegraph",
@@ -211,7 +214,10 @@ describe("learning Skill consumers", () => {
     });
 
     test("keeps codegraph write-only and learn read-only", () => {
-        const writers = skillConsumers("skills/*/SKILL.md", "_Capture learnings_");
+        const writers = new Set([
+            ...skillConsumers("skills/*/SKILL.md", "_Capture learnings_"),
+            ...skillConsumers("skills/*/sections/*.md", "_Capture learnings_"),
+        ]);
         const readers = new Set([
             ...skillConsumers("skills/*/SKILL.md", "_Prior learnings_"),
             ...skillConsumers("skills/*/sections/*.md", "_Prior learnings_"),

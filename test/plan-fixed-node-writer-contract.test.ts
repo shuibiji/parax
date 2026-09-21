@@ -84,27 +84,28 @@ describe("TypeScript-owned Plan nodes", () => {
         expect(generated).not.toContain('map("- [ ] **T');
     });
 
-    test("Design Review stages tasks before consuming its complete revision", () => {
-        const template = text("skills/plan-design-review/SKILL.md.tmpl");
+    test("Design Review publishes independent tasks after the business Plan", () => {
+        const template = text("skills/plan-design-review/sections/review-sections.md.tmpl");
         expectOrder(
             template,
             "replace-mockups",
+            'publish-revision \\\n  "$PLAN_FILE" "$PLAN_TEMP"',
+            "### Publish Independent Phase Tasks",
             "{{TASKS_SECTION_EMIT:plan-design-review}}",
-            'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
-            "## Step 7 — Publish implementation tasks",
+            "{{PHASE_TASKS_PUBLISH:plan-design-review}}",
         );
         expect(template.split("{{TASKS_SECTION_EMIT:plan-design-review}}")).toHaveLength(2);
-        expect(template).not.toContain("{{TASKS_SECTION_EMIT:design-review}}");
+        expect(template).toContain("Preserve the formal Plan's Implementation Tasks unchanged.");
 
-        const generated = text("skills/plan-design-review/SKILL.md");
+        const generated = text("skills/plan-design-review/sections/review-sections.md");
         expectOrder(
             generated,
             "replace-mockups",
-            "replace-tasks",
-            'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
-            "## Step 7 — Publish implementation tasks",
+            'publish-revision \\\n  "$PLAN_FILE" "$PLAN_TEMP"',
+            "### Publish Independent Phase Tasks",
             "parax-phase-tasks.ts publish 'plan-design-review'",
+            "parax-phase-tasks.ts read",
         );
-        expect(generated).not.toContain("{{TASKS_SECTION_EMIT:design-review}}");
+        expect(generated).not.toContain("parax-plan.ts replace-tasks");
     });
 });

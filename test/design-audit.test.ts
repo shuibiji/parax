@@ -66,7 +66,7 @@ describe("design audit artifact", () => {
             targetUrl: "https://example.test/dashboard?token=secret#session=also-secret",
             compared: {
                 plan: "tester-main-plan-20260824-100000.md",
-                mockupRunId: "approved-dashboard",
+                mockupPath: join(fx.root, "approved image\\part|dashboard.png"),
                 finalizedRunId: "dashboard-html",
             },
             now: new Date("2026-08-24T10:00:00.000Z"),
@@ -82,7 +82,7 @@ describe("design audit artifact", () => {
             targetUrl: "https://example.test/dashboard?token=%5BREDACTED%5D#session=%5BREDACTED%5D",
             compared: {
                 plan: "tester-main-plan-20260824-100000.md",
-                mockupRunId: "approved-dashboard",
+                mockupPath: join(fx.root, "approved image\\part|dashboard.png"),
                 finalizedRunId: "dashboard-html",
             },
             status: "open",
@@ -100,6 +100,40 @@ describe("design audit artifact", () => {
         expect(serialized).toContain("%5BREDACTED%5D");
     });
 
+    test("creates and strictly reads an audit through the CLI with an exact mockup path", () => {
+        const fx = fixture();
+        const mockupPath = join(fx.root, "approved image\\part|dashboard.png");
+        writeFileSync(mockupPath, TINY_PNG);
+        const result = Bun.spawnSync([process.execPath, CLI, "audit", "create"], {
+            cwd: fx.root,
+            env: {
+                ...process.env,
+                HOME: fx.root,
+                TMPDIR: fx.root,
+                PARAX_STATE_ROOT: fx.stateRoot,
+                SLUG: "owner-repo",
+                DESIGN_AUDIT_ID: "exact-path-review",
+                DESIGN_AUDIT_URL: "https://example.test/dashboard",
+                DESIGN_AUDIT_COMPARE_PLAN: "tester-main-plan-20260824-100000.md",
+                DESIGN_AUDIT_COMPARE_MOCKUP: mockupPath,
+                DESIGN_AUDIT_COMPARE_FINALIZED: "",
+            },
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        const created = JSON.parse(result.stdout.toString());
+        expect(created.audit.compared.mockupPath).toBe(mockupPath);
+        expect(readDesignAudit(created.auditDir)).toEqual(created.audit);
+        expect(() => createDesignAudit({
+            stateRoot: fx.stateRoot,
+            slug: "owner-repo",
+            auditId: "relative-path-review",
+            targetUrl: "https://example.test/dashboard",
+            compared: {mockupPath: "designs/variant-A.png"},
+        })).toThrow(/mockupPath/i);
+    });
+
     test("requires canonical audit state bytes and fails family reads closed", () => {
         const fx = fixture();
         const created = createDesignAudit({
@@ -109,7 +143,7 @@ describe("design audit artifact", () => {
             targetUrl: "https://example.test",
             compared: {
                 plan: "tester-main-plan-20260824-100000.md",
-                mockupRunId: "approved-dashboard",
+                mockupPath: join(fx.root, "approved image\\part|dashboard.png"),
                 finalizedRunId: "dashboard-html",
             },
             now: new Date("2026-08-24T10:00:00.000Z"),
@@ -148,7 +182,7 @@ describe("design audit artifact", () => {
             slug: "owner-repo",
             auditId: "repeat-review",
             targetUrl: "https://example.test/dashboard",
-            compared: {plan: "tester-main-plan-20260824-100000.md",mockupRunId: "approved-dashboard"},
+            compared: {plan: "tester-main-plan-20260824-100000.md",mockupPath: join(fx.root, "approved image\\part|dashboard.png")},
             now: new Date("2026-08-24T10:00:00.000Z"),
         };
         const first = createDesignAudit(options);
@@ -445,19 +479,19 @@ describe("design audit artifact", () => {
             targetUrl: "https://example.test/dashboard",
             compared: {
                 plan: "tester-main-plan-20260824-100000.md",
-                mockupRunId: "approved-dashboard",
+                mockupPath: join(fx.root, "approved image\\part|dashboard.png"),
             },
             now: new Date("2026-08-24T10:00:00.000Z"),
         });
         const screenshot = join(
             created.auditDir,
             "screenshots",
-            "S1-approved-dashboard.png",
+            "S1.png",
         );
         mkdirSync(join(created.auditDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, TINY_PNG);
         addDesignAuditScreenshot(created.auditDir, {
-            id: "S1-approved-dashboard",
+            id: "S1",
             width: 1,
             height: 1,
             path: screenshot,
@@ -469,7 +503,7 @@ describe("design audit artifact", () => {
             summary: "Visual result recorded",
         })).toThrow(/visual comparison/i);
 
-        const target = join(fx.root, "approved.png");
+        const target = created.audit.compared.mockupPath!;
         writeFileSync(target, TINY_PNG);
         createVisualComparisonArtifact({
             runDir: created.auditDir,
@@ -483,8 +517,6 @@ describe("design audit artifact", () => {
             },
             requirements: [{
                 scenarioId: "S1",
-                runId: "approved-dashboard",
-                revision: 1,
                 sourcePath: target,
                 width: 1,
                 height: 1,
@@ -492,10 +524,21 @@ describe("design audit artifact", () => {
         });
         recordVisualComparison(created.auditDir, {
             scenarioId: "S1",
-            runId: "approved-dashboard",
+            sourcePath: target,
             screenshotPath: screenshot,
         });
         finalizeVisualComparisonArtifact(created.auditDir);
+        const current = readDesignAudit(created.auditDir);
+        const auditPath = join(created.auditDir, "audit.json");
+        writeFileSync(auditPath, `${JSON.stringify({
+            ...current,
+            compared: {...current.compared, mockupPath: join(fx.root, "different.png")},
+        }, null, 2)}\n`);
+        expect(() => finalizeDesignAudit(created.auditDir, {
+            stagedReportPath: report,
+            summary: "Visual result recorded",
+        })).toThrow(/does not match/i);
+        writeFileSync(auditPath, `${JSON.stringify(current, null, 2)}\n`);
         expect(finalizeDesignAudit(created.auditDir, {
             stagedReportPath: report,
             summary: "Visual result recorded",

@@ -1,166 +1,77 @@
 /**
- * @fileoverview 验证设计看板守护进程的发布、反馈和安全边界
+ * @fileoverview 验证设计看板的目录替换、反馈、重新加载和空闲关闭
  */
-import {createHash} from "node:crypto";
-import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {
-    existsSync,
-    mkdtempSync,
-    readFileSync,
-    rmSync,
-    writeFileSync,
-} from "node:fs";
+import {afterEach, beforeEach, describe, expect, spyOn, test} from "bun:test";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {
-    createDesignRun,
-    importGeneratedImage,
-    transitionDesignRun,
-} from "../lib/design-artifact.ts";
+import {readDesignFeedback} from "../lib/design-artifact.ts";
 import {createDesignDaemonRuntime} from "../lib/design-daemon.ts";
 
 let root = "";
 let runtime: ReturnType<typeof createDesignDaemonRuntime>;
-const PNG = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
-    "base64",
-);
 
 /**
- * 创建带两个变体的设计运行目录
- * @param stateRoot 设计状态根目录
- * @param runId 设计运行标识
- * @param now 设计运行创建时间
- * @returns 设计运行目录
- */
-function designRun(
-    stateRoot: string,
-    runId: string,
-    now = new Date("2026-08-24T10:00:00.000Z"),
-): string {
-    const created = createDesignRun({
-        stateRoot,
-        slug: "owner-repo",
-        screen: runId,
-        branch: "main",
-        runId,
-        now,
-    });
-    for (const label of ["A", "B"]) {
-        const source = join(stateRoot, `${runId}-${label}.png`);
-        writeFileSync(source, PNG);
-        importGeneratedImage({
-            runDir: created.runDir,
-            label,
-            savedPath: source,
-            inspection: {status: "pass", issues: ""},
-        });
-    }
-    transitionDesignRun(created.runDir, "board_ready", {revision: 1});
-    return created.runDir;
-}
-
-/**
- * 构建设计守护进程请求
+ * 构建本地守护进程请求
  * @param method HTTP 方法
  * @param path 请求路径
  * @param body 请求正文
  * @param headers 请求头
- * @returns 本地请求
  */
-function request(
-    method: string,
-    path: string,
-    body?: unknown,
-    headers: Record<string, string> = {},
-): Request {
-    const init: RequestInit = {method, headers: {...headers}};
-    if (body !== undefined) {
-        init.body = typeof body === "string" ? body : JSON.stringify(body);
-        (init.headers as Record<string, string>)["Content-Type"] = "application/json";
-    }
-    return new Request(`http://127.0.0.1:43123${path}`, init);
+function request(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Request {
+    return new Request(`http://127.0.0.1:43123${path}`, {
+        method,
+        headers: {"Content-Type": "application/json", ...headers},
+        ...(body === undefined ? {} : {body: JSON.stringify(body)}),
+    });
 }
 
 /**
- * 写入看板 HTML 文件
- * @param dir 输出目录
- * @param name 文件名
- * @param body 页面正文
- * @returns 文件路径
+ * 创建固定文件名的看板
+ * @param screen 界面名称
+ * @param text 页面正文
  */
-function boardHtml(dir: string, name = "design-board.html", body = "round one"): string {
-    const path = join(dir, name);
-    writeFileSync(path, `<!doctype html><title>Board</title><p>${body}</p>`);
-    return path;
+function boardHtml(screen: string, text = "round one"): string {
+    const directory = join(root, "projects", "owner-repo", "designs", `${screen}-20260908`);
+    mkdirSync(directory, {recursive: true});
+    const html = join(directory, "design-board.html");
+    writeFileSync(html, `<!doctype html><title>Board</title><p>${text}</p>`);
+    return html;
 }
 
 /**
- * 计算测试看板 HTML 的字节摘要
- * @param path HTML 文件路径
- * @returns SHA-256 小写十六进制摘要
+ * 发布看板并检查成功响应的完整结构
+ * @param html 页面路径
  */
-function htmlDigest(path: string): string {
-    return createHash("sha256").update(readFileSync(path)).digest("hex");
-}
-
-interface BoardPublication {
-    id: string;
-    url: string;
-    token: string;
-    revision: number;
-    sourceDir: string;
-}
-
-/**
- * 发布测试看板
- * @param dir 看板源目录
- * @param overrides 发布字段覆盖值
- * @returns 看板发布信息
- */
-async function publish(
-    dir = root,
-    overrides: Record<string, unknown> = {},
-): Promise<BoardPublication> {
-    const html = boardHtml(dir);
-    const body: Record<string, unknown> = {
-        html,
-        htmlSha256: htmlDigest(html),
-        runId: `run-${Math.random().toString(36).slice(2)}`,
-        revision: 1,
-        labels: ["A", "B"],
-        ...overrides,
-    };
-    if (
-        typeof body.html === "string"
-        && !Object.hasOwn(overrides, "htmlSha256")
-    ) {
-        body.htmlSha256 = htmlDigest(body.html);
-    }
-    const response = await runtime.fetch(request("POST", "/api/boards", body));
+async function publish(html: string): Promise<{id: string; url: string; sourceDir: string}> {
+    const response = await runtime.fetch(request("POST", "/api/boards", {html}));
     expect(response.status, await response.clone().text()).toBe(200);
-    return await response.json() as BoardPublication;
+    const board = await response.json() as {id: string; url: string; sourceDir: string};
+    expect(Object.keys(board)).toEqual(["id", "url", "sourceDir"]);
+    expect(board.id).toMatch(/^b-\d{8}-\d{6}-[a-z0-9]+$/);
+    expect(board.url).toBe(`http://127.0.0.1:43123/boards/${board.id}/`);
+    return board;
 }
 
 /**
- * 构建看板能力令牌请求头
- * @param board 看板发布信息
- * @returns 请求头
+ * 生成正式提交或重新生成的反馈
+ * @param regenerated 是否重新生成
  */
-function boardHeaders(board: {token: string}): Record<string, string> {
-    return {"x-parax-design-token": board.token};
+function feedback(regenerated = false) {
+    return {
+        preferred: regenerated ? null : "A",
+        ratings: {A: 4, B: 3, C: 2},
+        comments: {A: "Keep the spacing"},
+        overall: "Increase contrast",
+        regenerated,
+        ...(regenerated ? {regenerateAction: "different"} : {}),
+    };
 }
 
 beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "parax-design-daemon-"));
-    runtime = createDesignDaemonRuntime({
-        runtimeVersion: "test-version",
-        controlToken: "control-token",
-        maxBoards: 3,
-        bodyLimitBytes: 4096,
-        idleMs: 1000,
-    });
+    runtime = createDesignDaemonRuntime({runtimeVersion: "test-version", maxBoards: 3});
 });
 
 afterEach(() => {
@@ -168,283 +79,322 @@ afterEach(() => {
 });
 
 describe("design daemon endpoints", () => {
-    test("reports health and lists multiple isolated boards without leaking tokens", async () => {
-        const aDir = join(root, "a");
-        const bDir = join(root, "b");
-        const {mkdirSync} = await import("node:fs");
-        mkdirSync(aDir);
-        mkdirSync(bDir);
-        const a = await publish(aDir, {runId: "run-a"});
-        const b = await publish(bDir, {runId: "run-b"});
-
-        const health = await (await runtime.fetch(request("GET", "/health"))).json() as any;
-        expect(health).toMatchObject({ok: true, runtimeVersion: "test-version", boards: 2, activeBoards: 2});
-
-        const listResponse = await runtime.fetch(request("GET", "/api/boards"));
-        const listText = await listResponse.text();
-        const list = JSON.parse(listText) as any;
-        expect(list.boards.map((entry: any) => entry.id).sort()).toEqual([a.id, b.id].sort());
-        expect(listText).not.toContain(a.token);
-        expect(listText).not.toContain(b.token);
+    test("hosts independent boards and derives sourceDir from the HTML realpath", async () => {
+        const html = boardHtml("dashboard");
+        const linked = join(root, "linked.html");
+        symlinkSync(html, linked);
+        const first = await publish(linked);
+        const second = await publish(boardHtml("settings"));
+        expect(first.sourceDir).toBe(join(root, "projects", "owner-repo", "designs", "dashboard-20260908"));
+        expect(runtime.counts()).toEqual({boards: 2, activeBoards: 2});
+        const health = await runtime.fetch(request("GET", "/health"));
+        expect(await health.json()).toMatchObject({ok: true, version: "test-version", boards: 2, activeBoards: 2});
+        const listed = await runtime.fetch(request("GET", "/api/boards"));
+        expect((await listed.json() as {boards: {id: string}[]}).boards.map((board) => board.id))
+            .toEqual([first.id, second.id]);
+        const bare = await runtime.fetch(request("GET", `/boards/${first.id}`));
+        expect(bare.status).toBe(301);
+        expect(bare.headers.get("Location")).toBe(`/boards/${first.id}/`);
+        const page = await runtime.fetch(request("GET", `/boards/${first.id}/`));
+        expect(await page.text()).toContain("round one");
     });
 
-    test("derives sourceDir from the HTML realpath and rejects caller-owned path fields", async () => {
-        const injected = join(root, "untrusted");
-        const html = boardHtml(root);
-        const rejected = await runtime.fetch(request("POST", "/api/boards", {
-            html,
-            htmlSha256: htmlDigest(html),
-            runId: "run-injected-source",
-            revision: 1,
-            labels: ["A", "B"],
-            sourceDir: injected,
-        }));
-        expect(rejected.status).toBe(400);
-        expect(await rejected.text()).toMatch(/unexpected.*field/i);
+    test("replaces both active and done boards in the same directory", async () => {
+        const html = boardHtml("dashboard");
+        const first = await publish(html);
+        const second = await publish(html);
+        expect(second.id).not.toBe(first.id);
+        expect(runtime.counts()).toEqual({boards: 1, activeBoards: 1});
+        const submitted = await runtime.fetch(request("POST", `/boards/${second.id}/api/feedback`, feedback()));
+        expect(submitted.status).toBe(200);
+        const third = await publish(html);
+        expect(third.id).not.toBe(second.id);
+        for (const old of [first, second]) {
+            for (const suffix of ["/", "/api/progress", "/api/feedback", "/api/reload"]) {
+                const method = suffix === "/" || suffix === "/api/progress" ? "GET" : "POST";
+                const response = await runtime.fetch(request(method, `/boards/${old.id}${suffix}`, method === "POST" ? {} : undefined));
+                expect(response.status).toBe(404);
+            }
+        }
+        expect(runtime.counts()).toEqual({boards: 1, activeBoards: 1});
+    });
 
-        const board = await publish(root, {runId: "run-secure"});
-        expect(board.sourceDir).toBe(root);
-
-        expect((await runtime.fetch(request("GET", `/boards/${board.id}/`))).status).toBe(403);
-        const page = await runtime.fetch(request(
-            "GET",
-            `/boards/${board.id}/?token=${encodeURIComponent(board.token)}`,
-        ));
+    test("keeps the hosted HTML when a publication cannot read its input", async () => {
+        const html = boardHtml("dashboard");
+        const board = await publish(html);
+        rmSync(html);
+        const failed = await runtime.fetch(request("POST", "/api/boards", {html}));
+        expect(failed.status).toBe(400);
+        const page = await runtime.fetch(request("GET", `/boards/${board.id}/`));
         expect(page.status).toBe(200);
         expect(await page.text()).toContain("round one");
-
-        const progress = await runtime.fetch(request(
-            "GET",
-            `/boards/${board.id}/api/progress`,
-            undefined,
-            boardHeaders(board),
-        ));
-        expect(await progress.json()).toEqual({status: "serving", revision: 1});
-    });
-
-    test("reuses an exact active-board publication and rejects changed content", async () => {
-        const html = boardHtml(root);
-        const input = {
-            html,
-            htmlSha256: htmlDigest(html),
-            runId: "run-repeat",
-            revision: 1,
-            labels: ["A", "B"],
-            title: "Repeatable board",
-            capabilityToken: "repeatable-board-token",
-        };
-        const firstResponse = await runtime.fetch(request("POST", "/api/boards", input));
-        expect(firstResponse.status).toBe(200);
-        const first = await firstResponse.json() as BoardPublication;
-
-        const repeatedResponse = await runtime.fetch(request("POST", "/api/boards", input));
-        expect(repeatedResponse.status).toBe(200);
-        expect(await repeatedResponse.json()).toEqual(first);
         expect(runtime.counts()).toEqual({boards: 1, activeBoards: 1});
-
-        writeFileSync(html, "<!doctype html><title>Changed</title>");
-        const conflict = await runtime.fetch(request("POST", "/api/boards", input));
-        expect(conflict.status).toBe(409);
-        expect(await conflict.text()).toMatch(/HTML bytes changed/i);
     });
 
-    test("runs regenerate, reload, stale-revision rejection, and submit in one board", async () => {
-        const runDir = designRun(root, "run-roundtrip");
-        const board = await publish(runDir, {runId: "run-roundtrip"});
-        const regen = await runtime.fetch(request(
-            "POST",
-            `/boards/${board.id}/api/feedback`,
-            {
-                runId: "run-roundtrip",
-                revision: 1,
-                action: "regenerate",
-                preferred: "A",
-                ratings: {A: 4},
-                comments: {},
-                overall: "More contrast",
-            },
-            boardHeaders(board),
-        ));
+    test("subtracts same-directory active boards before checking capacity", async () => {
+        const html = boardHtml("dashboard");
+        await publish(html);
+        const settings = await publish(boardHtml("settings"));
+        const account = await publish(boardHtml("account"));
+        await publish(html);
+        const rejected = await runtime.fetch(request("POST", "/api/boards", {html: boardHtml("extra")}));
+        expect(rejected.status).toBe(503);
+        expect(runtime.counts()).toEqual({boards: 3, activeBoards: 3});
+        for (const board of [settings, account]) {
+            expect((await runtime.fetch(request("GET", `/boards/${board.id}/`))).status).toBe(200);
+        }
+    });
+
+    test("evicts the least recently used completed board when another directory needs capacity", async () => {
+        let now = 0;
+        runtime = createDesignDaemonRuntime({
+            runtimeVersion: "test-version",
+            maxBoards: 3,
+            /**
+             * 返回测试时钟
+             */
+            now: () => now,
+        });
+        const first = await publish(boardHtml("first"));
+        expect((await runtime.fetch(request("POST", `/boards/${first.id}/api/feedback`, feedback()))).status).toBe(200);
+        now = 10;
+        const second = await publish(boardHtml("second"));
+        expect((await runtime.fetch(request("POST", `/boards/${second.id}/api/feedback`, feedback()))).status).toBe(200);
+        const active = await publish(boardHtml("active"));
+        now = 20;
+        await runtime.fetch(request("GET", `/boards/${first.id}/`));
+        now = 30;
+        await publish(boardHtml("fourth"));
+        expect((await runtime.fetch(request("GET", `/boards/${second.id}/`))).status).toBe(404);
+        expect((await runtime.fetch(request("GET", `/boards/${first.id}/`))).status).toBe(200);
+        expect((await runtime.fetch(request("GET", `/boards/${active.id}/`))).status).toBe(200);
+        expect(runtime.counts()).toEqual({boards: 3, activeBoards: 2});
+    });
+
+    test("regenerates and reloads the same board before final submission", async () => {
+        const html = boardHtml("dashboard");
+        const board = await publish(html);
+        const pending = await runtime.fetch(request("POST", `/boards/${board.id}/api/feedback`, feedback(true)));
+        expect(await pending.json()).toEqual({received: true, action: "regenerate"});
+        const storedPending = JSON.parse(readFileSync(join(board.sourceDir, "feedback-pending.json"), "utf8"));
+        expect(storedPending).toEqual({...feedback(true), boardId: board.id, publishedAt: expect.any(String)});
+        rmSync(join(board.sourceDir, "feedback-pending.json"));
+        boardHtml("dashboard", "round two");
+        const reloaded = await runtime.fetch(request("POST", `/boards/${board.id}/api/reload`, {html}));
+        expect(await reloaded.json()).toEqual({reloaded: true});
+        expect(await (await runtime.fetch(request("GET", `/boards/${board.id}/api/progress`))).json()).toEqual({status: "serving"});
+        expect(await (await runtime.fetch(request("GET", `/boards/${board.id}/`))).text()).toContain("round two");
+        const submitted = await runtime.fetch(request("POST", `/boards/${board.id}/api/feedback`, feedback()));
+        expect(await submitted.json()).toEqual({received: true, action: "submitted"});
+        expect(JSON.parse(readFileSync(join(board.sourceDir, "feedback.json"), "utf8")))
+            .toEqual({...feedback(), boardId: board.id, publishedAt: storedPending.publishedAt});
+        expect(runtime.counts()).toEqual({boards: 1, activeBoards: 0});
+    });
+
+    test.each([[false, false], [true, false], [false, true], [true, true]])(
+        "rejects done-board feedback (regenerated=%s, delayed=%s)",
+        async (regenerated, delayed) => {
+            const board = await publish(boardHtml("dashboard"));
+            const other = await publish(boardHtml("settings"));
+            const endpoint = `/boards/${board.id}/api/feedback`;
+            expect((await runtime.fetch(request("POST", endpoint, feedback(true)))).status).toBe(200);
+            const later = {...feedback(regenerated), overall: "Use the later request"};
+            let finishBody: (() => void) | undefined;
+            let pending: Promise<Response> | undefined;
+            if (delayed) {
+                let bodyStarted!: () => void;
+                const ready = new Promise<void>((resolve) => {
+                    bodyStarted = resolve;
+                });
+                const wait = new Promise<void>((resolve) => {
+                    finishBody = resolve;
+                });
+                const incoming = request("POST", endpoint);
+                /**
+                 * 等最终选择保存后再返回先到达的请求体
+                 */
+                spyOn(incoming, "text").mockImplementation(async () => {
+                    bodyStarted();
+                    await wait;
+                    return JSON.stringify(later);
+                });
+                pending = runtime.fetch(incoming);
+                await ready;
+            }
+            const submitted = await runtime.fetch(request("POST", endpoint, feedback()));
+            expect(await submitted.json()).toEqual({received: true, action: "submitted"});
+            const files = ["feedback.json", "feedback-pending.json"].map((name) => join(board.sourceDir, name));
+            const saved = files.map((file) => readFileSync(file, "utf8"));
+            finishBody?.();
+            const rejected = await (pending ?? runtime.fetch(request("POST", endpoint, later)));
+            expect(rejected.status).toBe(409);
+            expect(await rejected.json()).toEqual({error: "This Board has already received a final choice."});
+            expect(files.map((file) => readFileSync(file, "utf8"))).toEqual(saved);
+            const progress = await runtime.fetch(request("GET", `/boards/${board.id}/api/progress`));
+            expect(await progress.json()).toEqual({status: "done"});
+            expect((await runtime.fetch(request("POST", `/boards/${other.id}/api/feedback`, feedback(true)))).status).toBe(200);
+            expect(runtime.counts()).toEqual({boards: 2, activeBoards: 1});
+        },
+    );
+
+    test("keeps reload available after a final submission", async () => {
+        const html = boardHtml("dashboard");
+        const board = await publish(html);
+        const endpoint = `/boards/${board.id}/api/feedback`;
+        expect((await runtime.fetch(request("POST", endpoint, feedback()))).status).toBe(200);
+        boardHtml("dashboard", "updated after submission");
+        const reloaded = await runtime.fetch(request("POST", `/boards/${board.id}/api/reload`, {html}));
+        expect(await reloaded.json()).toEqual({reloaded: true});
+        const page = await runtime.fetch(request("GET", `/boards/${board.id}/`));
+        expect(await page.text()).toContain("updated after submission");
+        const submitted = await runtime.fetch(request("POST", endpoint, {...feedback(), preferred: "B"}));
+        expect(await submitted.json()).toEqual({received: true, action: "submitted"});
+        expect(JSON.parse(readFileSync(join(board.sourceDir, "feedback.json"), "utf8")).preferred).toBe("B");
+    });
+
+    test.each(["feedback", "reload"])("rejects an expired %s request after waiting for its body", async (action) => {
+        const html = boardHtml("dashboard");
+        const old = await publish(html);
+        let finish!: () => void;
+        let started!: () => void;
+        const ready = new Promise<void>((resolve) => { started = resolve; });
+        const wait = new Promise<void>((resolve) => { finish = resolve; });
+        const delayed = request("POST", `/boards/${old.id}/api/${action}`);
+        /**
+         * 等新看板发布后再返回旧看板的请求体
+         */
+        spyOn(delayed, "text").mockImplementation(async () => {
+            started();
+            await wait;
+            return JSON.stringify(action === "feedback" ? feedback() : {html});
+        });
+        const stale = runtime.fetch(delayed);
+        await ready;
+        const current = await publish(html);
+        finish();
+        expect((await stale).status).toBe(404);
+        expect(existsSync(join(old.sourceDir, "feedback.json"))).toBe(false);
+        expect(await (await runtime.fetch(request("GET", `/boards/${current.id}/api/progress`))).json()).toEqual({status: "serving"});
+    });
+
+    test("preserves complete multiline feedback through storage and strict readback", async () => {
+        const board = await publish(boardHtml("dashboard"));
+        const text = "Keep the navigation labels and explain the empty state.\n".repeat(600);
+        const submitted = {
+            preferred: null,
+            ratings: {A: 4, B: 3, C: 2},
+            comments: {A: text, B: text, C: text},
+            overall: text,
+            regenerated: true as const,
+            regenerateAction: text,
+        };
+        const response = await runtime.fetch(request("POST", `/boards/${board.id}/api/feedback`, submitted));
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({received: true, action: "regenerate"});
+        const stored = readDesignFeedback(board.sourceDir, board.id);
+        expect(stored).toEqual({...submitted, boardId: board.id, publishedAt: expect.any(String)});
+        expect(readFileSync(join(board.sourceDir, "feedback-pending.json"), "utf8"))
+            .toBe(`${JSON.stringify(stored, null, 2)}\n`);
+    });
+
+    test("requires a preferred variant for submit but not for regeneration", async () => {
+        const board = await publish(boardHtml("dashboard"));
+        const missing = await runtime.fetch(request("POST", `/boards/${board.id}/api/feedback`, {...feedback(), preferred: null}));
+        expect(missing.status).toBe(400);
+        expect(existsSync(join(board.sourceDir, "feedback.json"))).toBe(false);
+        const regen = await runtime.fetch(request("POST", `/boards/${board.id}/api/feedback`, feedback(true)));
         expect(regen.status).toBe(200);
-        expect((await regen.json() as any).action).toBe("regenerate");
-        expect(existsSync(join(runDir, "feedback-pending.json"))).toBe(true);
-
-        const secondHtml = boardHtml(runDir, "design-board-v2.html", "round two");
-        const staleDigest = htmlDigest(secondHtml);
-        writeFileSync(secondHtml, "<!doctype html><title>Changed before reload</title>");
-        const changedBeforeReload = await runtime.fetch(request(
-            "POST",
-            `/boards/${board.id}/api/reload`,
-            {html: secondHtml, htmlSha256: staleDigest, revision: 1},
-            boardHeaders(board),
-        ));
-        expect(changedBeforeReload.status).toBe(409);
-        expect(await changedBeforeReload.text()).toMatch(/HTML bytes changed/i);
-        boardHtml(runDir, "design-board-v2.html", "round two");
-
-        const reload = await runtime.fetch(request(
-            "POST",
-            `/boards/${board.id}/api/reload`,
-            {html: secondHtml, htmlSha256: htmlDigest(secondHtml), revision: 1},
-            boardHeaders(board),
-        ));
-        expect(reload.status).toBe(200);
-        expect(await reload.json()).toEqual({reloaded: true, revision: 2});
-        const repeatedReload = await runtime.fetch(request(
-            "POST",
-            `/boards/${board.id}/api/reload`,
-            {html: secondHtml, htmlSha256: htmlDigest(secondHtml), revision: 1},
-            boardHeaders(board),
-        ));
-        expect(repeatedReload.status).toBe(200);
-        expect(await repeatedReload.json()).toEqual({reloaded: true, revision: 2});
-
-        const stale = await runtime.fetch(request(
-            "POST",
-            `/boards/${board.id}/api/feedback`,
-            {
-                runId: "run-roundtrip",
-                revision: 1,
-                action: "submit",
-                preferred: "B",
-                ratings: {B: 5},
-                comments: {},
-                overall: "Use B",
-            },
-            boardHeaders(board),
-        ));
-        expect(stale.status).toBe(409);
-        expect(await stale.text()).toMatch(/revision/i);
-        expect(existsSync(join(runDir, "feedback.json"))).toBe(false);
-
-        const submit = await runtime.fetch(request(
-            "POST",
-            `/boards/${board.id}/api/feedback`,
-            {
-                runId: "run-roundtrip",
-                revision: 2,
-                action: "submit",
-                preferred: "B",
-                ratings: {B: 5},
-                comments: {},
-                overall: "Use B",
-            },
-            boardHeaders(board),
-        ));
-        expect(submit.status).toBe(200);
-        expect((await submit.json() as any).action).toBe("submitted");
-        const final = JSON.parse(readFileSync(join(runDir, "feedback.json"), "utf8"));
-        expect(final).toMatchObject({runId: "run-roundtrip", revision: 2, preferred: "B"});
     });
 
-    test("rejects traversal, wrong origin, oversized bodies, and missing tokens", async () => {
-        const board = await publish(root, {runId: "run-negative"});
-        const outside = join(root, "..", `outside-${Date.now()}.html`);
-        writeFileSync(outside, "outside");
-        try {
-            const traversal = await runtime.fetch(request(
-                "POST",
-                `/boards/${board.id}/api/reload`,
-                {html: outside, htmlSha256: htmlDigest(outside), revision: 1},
-                boardHeaders(board),
-            ));
-            expect(traversal.status).toBe(403);
-
-            const wrongOrigin = await runtime.fetch(request(
-                "POST",
-                `/boards/${board.id}/api/feedback`,
-                {runId: "run-negative", revision: 1, action: "submit", preferred: "A", ratings: {}, comments: {}, overall: null},
-                {...boardHeaders(board), Origin: "https://attacker.example"},
-            ));
-            expect(wrongOrigin.status).toBe(403);
-
-            const noToken = await runtime.fetch(request(
-                "POST",
-                `/boards/${board.id}/api/feedback`,
-                {runId: "run-negative", revision: 1, action: "submit", preferred: "A", ratings: {}, comments: {}, overall: null},
-            ));
-            expect(noToken.status).toBe(403);
-
-            const oversized = await runtime.fetch(request(
-                "POST",
-                `/boards/${board.id}/api/feedback`,
-                "x".repeat(5000),
-                boardHeaders(board),
-            ));
-            expect(oversized.status).toBe(413);
-        } finally {
-            rmSync(outside, {force: true});
-        }
+    test("rejects outside reload paths and cross-origin requests", async () => {
+        const board = await publish(boardHtml("dashboard"));
+        const outside = boardHtml("settings");
+        expect((await runtime.fetch(request("POST", `/boards/${board.id}/api/reload`, {html: outside}))).status).toBe(403);
+        expect((await runtime.fetch(request("POST", `/boards/${board.id}/api/feedback`, feedback(), {Origin: "https://other.example"}))).status).toBe(403);
+        expect(existsSync(join(board.sourceDir, "feedback.json"))).toBe(false);
     });
 
-    test("enforces active-board capacity and protects shutdown with the control token", async () => {
-        const {mkdirSync} = await import("node:fs");
-        for (const name of ["a", "b", "c"]) {
-            const dir = join(root, name);
-            mkdirSync(dir);
-            await publish(dir, {runId: `run-${name}`});
-        }
-        const extra = join(root, "extra");
-        mkdirSync(extra);
-        const extraHtml = boardHtml(extra);
-        const full = await runtime.fetch(request("POST", "/api/boards", {
-            html: extraHtml,
-            htmlSha256: htmlDigest(extraHtml),
-            runId: "run-extra",
-            revision: 1,
-            labels: ["A"],
-        }));
-        expect(full.status).toBe(503);
-
-        expect((await runtime.fetch(request("POST", "/shutdown"))).status).toBe(403);
-        const active = await runtime.fetch(request(
-            "POST",
-            "/shutdown",
-            undefined,
-            {"x-parax-design-control": "control-token"},
-        ));
-        expect(active.status).toBe(409);
+    test("refuses normal shutdown with active boards and permits it after submit", async () => {
+        const board = await publish(boardHtml("dashboard"));
+        expect((await runtime.fetch(request("POST", "/shutdown"))).status).toBe(409);
+        expect((await runtime.fetch(request("POST", `/boards/${board.id}/api/feedback`, feedback()))).status).toBe(200);
+        expect((await runtime.fetch(request("POST", "/shutdown"))).status).toBe(200);
     });
 
-    test("idle shutdown ignores progress polling but waits for active boards", async () => {
+    test("extends active-board idle time four times and closes at 28 hours", async () => {
         let now = 0;
         let shutdowns = 0;
         runtime = createDesignDaemonRuntime({
             runtimeVersion: "test-version",
-            controlToken: "control-token",
-            maxBoards: 3,
-            bodyLimitBytes: 4096,
-            idleMs: 1000,
             /**
              * 返回测试时钟
-             * @returns 当前时间
              */
             now: () => now,
             /**
-             * 记录关闭请求
+             * 记录关闭次数
              */
             onShutdown: () => { shutdowns += 1; },
         });
-        const runDir = designRun(root, "run-idle", new Date(0));
-        const board = await publish(runDir, {runId: "run-idle"});
-        now = 1500;
-        await runtime.fetch(request(
-            "GET",
-            `/boards/${board.id}/api/progress`,
-            undefined,
-            boardHeaders(board),
-        ));
-        expect(runtime.idleCheck()).toBe(false);
-        expect(shutdowns).toBe(0);
-
-        await runtime.fetch(request(
-            "POST",
-            `/boards/${board.id}/api/feedback`,
-            {runId: "run-idle", revision: 1, action: "submit", preferred: "A", ratings: {}, comments: {}, overall: null},
-            boardHeaders(board),
-        ));
-        now = 3000;
+        const board = await publish(boardHtml("dashboard"));
+        for (const hour of [24, 25, 26, 27]) {
+            now = hour * 60 * 60 * 1000;
+            await runtime.fetch(request("GET", `/boards/${board.id}/api/progress`));
+            expect(runtime.idleCheck()).toBe(false);
+        }
+        now = 28 * 60 * 60 * 1000;
         expect(runtime.idleCheck()).toBe(true);
+        expect(runtime.idleCheck()).toBe(false);
         expect(shutdowns).toBe(1);
+    });
+
+    test.each(["publish", "feedback", "reload"])("successful %s restarts idle time and all four extensions", async (action) => {
+        const hour = 60 * 60 * 1000;
+        let now = 0;
+        runtime = createDesignDaemonRuntime({
+            runtimeVersion: "test-version",
+            /**
+             * 返回测试时钟
+             */
+            now: () => now,
+        });
+        const html = boardHtml("dashboard");
+        let board = await publish(html);
+        for (const age of [24, 25, 26, 27]) {
+            now = age * hour;
+            expect(runtime.idleCheck()).toBe(false);
+        }
+        now += 1;
+        if (action === "publish") {
+            board = await publish(html);
+        } else {
+            const payload = action === "feedback" ? feedback(true) : {html};
+            const response = await runtime.fetch(request("POST", `/boards/${board.id}/api/${action}`, payload));
+            expect(response.status).toBe(200);
+        }
+        now = 28 * hour;
+        expect(runtime.idleCheck()).toBe(false);
+        for (const age of [51, 52, 53, 54]) {
+            now = age * hour + 1;
+            expect((await runtime.fetch(request("GET", `/boards/${board.id}/`))).status).toBe(200);
+            expect((await runtime.fetch(request("GET", `/boards/${board.id}/api/progress`))).status).toBe(200);
+            expect(runtime.idleCheck()).toBe(false);
+        }
+        now = 55 * hour + 1;
+        expect(runtime.idleCheck()).toBe(true);
+    });
+
+    test("closes after 24 idle hours with no active boards", () => {
+        let now = 0;
+        runtime = createDesignDaemonRuntime({
+            runtimeVersion: "test-version",
+            /**
+             * 返回测试时钟
+             */
+            now: () => now,
+        });
+        now = 24 * 60 * 60 * 1000 - 1;
+        expect(runtime.idleCheck()).toBe(false);
+        now += 1;
+        expect(runtime.idleCheck()).toBe(true);
     });
 });

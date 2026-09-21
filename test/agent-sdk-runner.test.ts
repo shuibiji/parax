@@ -181,6 +181,19 @@ describe("Agent SDK runner success paths", () => {
         expect(result.claudeCodeVersion).toBe("9.9.9");
     });
 
+    test("does not report an error-marked success terminal as successful or retry it", async () => {
+        resetSemaphoreForTests(3);
+        const error = "API Error: Stream error: error decoding response body";
+        const terminal = successResult({is_error: true, result: error});
+        const stub: Stub = {calls: [], streams: [[assistantText(error), terminal]]};
+        const result = await runAgentSdkTest({...BASE_OPTIONS, queryProvider: makeStub(stub)});
+        expect(result.exitReason).toBe("error_during_execution");
+        expect(result.events.at(-1)).toBe(terminal);
+        expect(result.output).toBe(error);
+        expect(result.costUsd).toBe(0.05);
+        expect(stub.calls).toHaveLength(1);
+    });
+
     test("attributes the model from the parent response only", async () => {
         resetSemaphoreForTests(3);
         const init = {
@@ -342,6 +355,7 @@ describe("Agent SDK option forwarding", () => {
             allowedTools: ["Read"],
             disallowedTools: ["Bash"],
             pathToClaudeCodeExecutable: "/opt/claude",
+            debugFile: "/tmp/fixture-sdk-debug.log",
             queryProvider: makeStub(stub),
         });
         const options = stub.calls[0]!.options;
@@ -353,6 +367,7 @@ describe("Agent SDK option forwarding", () => {
         expect(options.allowedTools).toEqual(["Read"]);
         expect(options.disallowedTools).toEqual(["Bash"]);
         expect(options.pathToClaudeCodeExecutable).toBe("/opt/claude");
+        expect(options.debugFile).toBe("/tmp/fixture-sdk-debug.log");
         // 运行器不继承操作者和项目的本机设置
         expect(options.settingSources).toEqual([]);
     });
@@ -389,6 +404,7 @@ describe("Agent SDK option forwarding", () => {
             queryProvider: makeStub(stub),
         });
         expect(stub.calls[0]!.options).not.toHaveProperty("model");
+        expect(stub.calls[0]!.options.debugFile).toBeUndefined();
         expect(result.model).toBe("unknown");
     });
 

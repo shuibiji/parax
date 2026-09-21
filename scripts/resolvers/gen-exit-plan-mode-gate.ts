@@ -11,7 +11,9 @@
  */
 
 export function genExitPlanModeGate(skillName?: string): string {
-    if (skillName === "plan-review") {
+    if (["plan-review", "plan-design-review", "plan-eng-review"].includes(skillName ?? "")) {
+        // 工程评审沿用共享写入命令，其余评审使用绑定 Plan 的入口
+        const writer = skillName === "plan-eng-review" ? "write" : `write-${skillName} "$PLAN_FILE"`;
         return `## EXIT PLAN MODE GATE (BLOCKING)
 
 Before calling ExitPlanMode, run this self-check. If any item fails, do the
@@ -30,8 +32,10 @@ missing work — do NOT call ExitPlanMode:
    exactly \`NO UNRESOLVED DECISIONS\` or \`UNRESOLVED DECISIONS: N\`, where N is a positive integer.
    A bolded status, trailing report prose, or a missing status fails this gate. CASE content after the
    report does not.
-6. Confirm \`parax-review-log.ts write-plan-review "$PLAN_FILE"\` succeeded and
-   \`parax-review-log.ts dashboard "$PLAN_FILE"\` succeeded. A malformed, ambiguous, or unreadable
+6. Confirm \`parax-review-log.ts ${writer}\` succeeded and this run's
+   \`parax-review-log.ts render-report "$PLAN_FILE"\` succeeded. Confirm
+   \`REVIEW_OUTPUT.dashboard\` was displayed before \`REVIEW_OUTPUT.reportPath\` was published through
+   the shared Plan revision chain and strictly read back. A malformed, ambiguous, or unreadable
    Ledger blocks exit; it is never equivalent to an empty history.
 
 Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the Plan

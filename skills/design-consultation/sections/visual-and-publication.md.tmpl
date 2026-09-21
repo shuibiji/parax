@@ -1,28 +1,70 @@
-## Optional visual comparison and publication
+## Complete Proposal
 
-If visual comparison is accepted, define two or three materially distinct directions. Each brief must
-name the same product scope, exact screen set, hierarchy, typography, palette, spacing/density,
-layout, key states, accessibility constraints, and what differs from the other directions. Confirm
-the briefs before any paid image generation.
+Use confirmed context, the memorable characteristic, existing system and source decisions, Taste,
+actual research, and any usable independent suggestions. Present one complete coherent proposal:
+aesthetic direction, decoration level, layout, palette, typography, spacing, motion, and why these
+choices work together. Use concrete font roles, color hex candidates, and implementation constraints.
+List 2–3 choices that follow domain conventions and at least two deliberate differences. For each,
+explain the benefit, cost, and relationship to the characteristic the user wants remembered.
 
-Create one `consultation` run through the shared runtime. Generate and import variants sequentially,
-inspect every returned image, publish the comparison board, and wait for submitted feedback. A
-regenerate or remix response advances the same run revision. It does not create a new run or imply
-approval.
+## Focused Adjustments
 
-Before `run approve`, summarize the exact preferred variant and ask the user to confirm every taste
-value that will be recorded. Supply all four dimensions. Keep rejected arrays empty unless the user
-explicitly rejected those exact values. The approval command stops before publishing `approved.json`
-when evidence is missing or malformed.
+Offer acceptance with previews, a focused change, other deliberate differences, a fresh direction,
+or an explicit text-only choice. Resolve one adjustment at a time. Provide 3–5 specific font candidates
+with intended roles, or 2–3 complete palettes with hex values and usage. Explain concrete layout,
+spacing, and motion tradeoffs. After a decision, check its fit with every other part and update the
+complete proposal. Explain the impact of an unconventional pairing and honor the final choice.
+Keep answers already confirmed instead of asking again.
 
-Use the approved direction to finish the staged semantic JSON. In root-artifact mode, render the
-candidate through `parax-design.ts system render`, then write only through `parax-design.ts system
-write` using the approved consultation run directory. In Plan mode, pass the semantic JSON and
-confirmed direction only through the typed `parax-plan.ts` commands; do not
-materialize root `DESIGN.md`.
+## Three Preview Briefs
 
-After publication, use `parax-design.ts system check` for root mode or `read-published` for Plan
-mode. Compare the returned validated content with the approved rendered preview; in root mode also
-compare the returned digest. Then
-report the exact path and source run. Do not raw-read the formal artifact, write a TODO, edit
-application source, or start a follow-on prototype.
+Visual previews are the default when the backend is available. Prepare three different previews of the same complete proposal,
+labeled A/B/C. Each has
+its own fully specified screen or composition, content, primary action, hierarchy, layout, typography,
+colors, spacing, states, accessibility, responsive behavior, and motion constraints. These show the
+same system in different uses, not three competing systems. Confirm the complete proposal and all
+three briefs before paid generation. An explicit text-only choice or unavailable backend continues
+to final document confirmation without a new image approval or approved Taste.
+
+Retain the exact directory and the A/B/C target list:
+
+```bash
+_DESIGN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/design-system-$(date +%Y%m%d)"
+mkdir -p "$_DESIGN_DIR"
+printf 'DESIGN_DIR: %s\n' "$_DESIGN_DIR"
+```
+
+The paths are `$_DESIGN_DIR/variant-A.png`, `$_DESIGN_DIR/variant-B.png`, and
+`$_DESIGN_DIR/variant-C.png`. Supply their original labels, exact paths, and complete briefs:
+
+{{DESIGN_RUNTIME:consultation}}
+
+## Confirmed Image Values
+
+On the visual path, after strict approval and approved Taste, Read the exact selected PNG. Identify
+observable typography, color, spacing, and other design values, then merge them with the proposal's
+reasons and task context. Ask about font names, exact colors, spacing, or other values that a raster
+image cannot establish accurately. Write user-confirmed values as decisions, not claims of precise
+image extraction. Retain the exact approved directory, PNG, and confirmed feedback. The text path
+uses the full proposal directly and adds no new image direction.
+
+## Final Document and Publication
+
+Complete every semantic section before presenting the final document. Describe the task's purpose,
+users, domain, and interface type. Explain the aesthetic direction, decoration, intended feel, and
+references actually obtained during research.
+
+Specify fonts for display, body text, labels, data, and code, including loading and type scale.
+Define primary, secondary, neutral, and semantic colors with their usage and dark-mode treatment.
+State the spacing base unit, density, and scale. Describe the layout, columns at each breakpoint,
+maximum content width, and radius scale. Explain motion's purpose, easing, durations, and reduced-motion
+behavior. Record the confirmed decision and its rationale.
+
+Preserve still-valid existing content and Decisions Log rows in order. Root and Plan use the same
+closed semantic input, and only the selected target is published.
+
+{{DESIGN_SYSTEM_POLICY:consultation}}
+
+After the applicable writer and strict reader succeed, return to the main template for Learning
+and exact-path handoff. A pending final confirmation or failure keeps earlier images, approvals,
+and Taste intact and leaves publication unfinished.

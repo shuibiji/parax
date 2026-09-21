@@ -27,10 +27,10 @@ import {readImageMetadata} from "./image-metadata.ts";
 import {readVisualComparisonArtifact} from "./design-visual-comparison.ts";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
-// 设计审计所关联的计划与设计运行记录
+// 设计审计所关联的计划、批准图片与成品记录
 export interface DesignAuditComparison {
     plan?: string;
-    mockupRunId?: string;
+    mockupPath?: string;
     finalizedRunId?: string;
 }
 
@@ -314,7 +314,7 @@ function normalizeCompared(value: unknown): DesignAuditComparison {
     if (!isRecord(value)) {
         throw new Error("design audit comparison must be an object");
     }
-    const allowed = new Set(["plan", "mockupRunId", "finalizedRunId"]);
+    const allowed = new Set(["plan", "mockupPath", "finalizedRunId"]);
     if (Object.keys(value).some((key) => !allowed.has(key))) {
         throw new Error("design audit comparison has unknown fields");
     }
@@ -329,10 +329,10 @@ function normalizeCompared(value: unknown): DesignAuditComparison {
         }
         result.plan = value.plan;
     }
-    for (const key of ["mockupRunId", "finalizedRunId"] as const) {
+    for (const key of ["mockupPath", "finalizedRunId"] as const) {
         const item = value[key];
         if (item !== undefined) {
-            if (typeof item !== "string" || !ID.test(item)) {
+            if (typeof item !== "string" || (key === "mockupPath" ? !isAbsolute(item) : !ID.test(item))) {
                 throw new Error(`invalid compared ${key}`);
             }
             result[key] = item;
@@ -615,7 +615,7 @@ function createDesignAuditUnlocked(options: {
             const same = audit.slug === options.slug
                 && audit.targetUrl === targetUrl
                 && audit.compared.plan === compared.plan
-                && audit.compared.mockupRunId === compared.mockupRunId
+                && audit.compared.mockupPath === compared.mockupPath
                 && audit.compared.finalizedRunId === compared.finalizedRunId;
             if (same) {
                 return {auditDir, audit};
@@ -864,7 +864,7 @@ function finalizeDesignAuditUnlocked(
     if (audit.screenshots.length === 0) {
         throw new Error("design audit requires at least one registered screenshot");
     }
-    if (audit.compared.mockupRunId !== undefined) {
+    if (audit.compared.mockupPath !== undefined) {
         let visual: ReturnType<typeof readVisualComparisonArtifact>;
         try {
             visual = readVisualComparisonArtifact(auditDir);
@@ -878,7 +878,7 @@ function finalizeDesignAuditUnlocked(
             || visual.owner.id !== audit.auditId
             || visual.status !== "finalized"
             || !visual.requirements.some(
-                (item) => item.runId === audit.compared.mockupRunId,
+                (item) => item.sourcePath === audit.compared.mockupPath,
             )
         ) {
             throw new Error("design audit visual comparison evidence does not match the audit target");

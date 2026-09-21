@@ -446,10 +446,10 @@ function collectDaemons(): DaemonShutdown[] {
             }
         }
 
-        const designStateFile = join(project, "design-daemon.json");
+        const designStateFile = join(project, "design.json");
         if (regularFile(designStateFile)) {
             const state = readDesignDaemonState(designStateFile);
-            if (state && verifyDesignDaemonIdentity(state.pid, state.commandMarker)) {
+            if (state && verifyDesignDaemonIdentity(state.pid, state.cmdlineMarker)) {
                 daemons.push({
                     label: uiText("uninstall.designDaemon", {project: entry.name}),
                     stateFile: designStateFile,
@@ -463,8 +463,7 @@ function collectDaemons(): DaemonShutdown[] {
                             daemon: {
                                 pid: state.pid,
                                 port: state.port,
-                                runtimeVersion: state.runtimeVersion,
-                                controlToken: state.controlToken,
+                                version: state.version,
                                 stateFile: designStateFile,
                                 spawned: false,
                             },

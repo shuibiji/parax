@@ -15,12 +15,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {
-    createDesignRun,
-    importGeneratedImage,
-    transitionDesignRun,
-    writeDesignApproval,
-} from "../lib/design-artifact.ts";
+import {writeDesignApproval} from "../lib/design-artifact.ts";
 import {
     designSystemDigest,
     type DesignSystemInput,
@@ -28,7 +23,6 @@ import {
     parseDesignSystem,
     parseDesignSystemInput,
     renderDesignSystemInput,
-    resolveDesignSystemSources,
     writeDesignSystem,
     writeDesignSystemInput,
 } from "../lib/design-system-artifact.ts";
@@ -37,6 +31,8 @@ import {
     extractApprovedDesignDirection,
     extractProposedDesign,
     replaceApprovedDesignDirection,
+    replaceApprovedMockups,
+    replaceFailureModes,
     replaceProposedDesign,
 } from "../lib/plan-artifact.ts";
 
@@ -154,41 +150,20 @@ function systemInput(
 }
 
 /**
- * 创建已批准的设计运行
+ * 创建带有五字段批准记录的设计目录
  * @param stateRoot 隔离状态根
- * @returns 运行目录
+ * @returns 批准目录
  */
-function approvedRun(stateRoot: string): string {
-    const created = createDesignRun({
-        stateRoot,
-        slug: "owner-repo",
+function approvedDirectory(stateRoot: string): string {
+    const designDir = join(stateRoot, "projects/owner-repo/designs/design-system-20260824");
+    mkdirSync(designDir, {recursive: true});
+    writeFileSync(join(designDir, "variant-C.png"), TINY_PNG);
+    writeDesignApproval(designDir, {
+        approved_variant: "C",
+        feedback: "Use the approved system",
         screen: "Design system",
-        branch: "main",
-        kind: "consultation",
-        input: {type: "description", value: "Define the project design system"},
-        runId: "consultation-system",
-        now: new Date("2026-08-24T10:00:00.000Z"),
-    });
-    const image = join(stateRoot, "approved-preview.png");
-    writeFileSync(image, TINY_PNG);
-    const variant = importGeneratedImage({
-        runDir: created.runDir,
-        label: "A",
-        savedPath: image,
-        inspection: {status: "pass", issues: ""},
-    });
-    transitionDesignRun(created.runDir, "board_ready", {revision: 1});
-    writeDesignApproval(created.runDir, {
-        runId: created.session.runId,
-        revision: 1,
-        screen: created.session.screen,
-        imagePath: variant.path,
-        direction: "Use the approved system",
-        branch: "main",
-        plan: null,
-        approvedAt: "2026-08-24T10:05:00.000Z",
-    });
-    return created.runDir;
+    }, "main");
+    return designDir;
 }
 
 describe("design system artifact", () => {
@@ -306,39 +281,63 @@ describe("design system artifact", () => {
         ].join("\n");
         const withProposal = replaceProposedDesign(original, system("Plan Project"));
         const complete = replaceApprovedDesignDirection(withProposal, [
-            "- **Run ID:** consultation-system",
+            "- **Image:** /designs/design-system-20260824/variant-C.png",
             "- **Direction:** Use the compact dashboard",
         ].join("\n"));
         expect(extractProposedDesign(complete)).toBe(system("Plan Project"));
-        expect(extractApprovedDesignDirection(complete)).toContain("consultation-system");
+        expect(extractApprovedDesignDirection(complete)).toContain("/designs/design-system-20260824/variant-C.png");
         expect(complete.indexOf("## Proposed DESIGN.md")).toBeLessThan(complete.indexOf("## Implementation Tasks"));
         expect(complete.match(/## Proposed DESIGN\.md/g)).toHaveLength(2);
     });
 
-    test("detects root and Plan conflicts without selecting the newest source", () => {
-        const fx = fixture();
-        writeFileSync(fx.target, system("Root Project", "#0F766E"));
-        const plan = replaceProposedDesign("# Plan\n", system("Root Project", "#1D4ED8"));
-        expect(resolveDesignSystemSources({rootPath: fx.target, planText: plan})).toMatchObject({
-            status: "conflict",
-            root: expect.objectContaining({project: "Root Project"}),
-            proposed: expect.objectContaining({project: "Root Project"}),
-        });
-        expect(resolveDesignSystemSources({
-            rootPath: fx.target,
-            planText: replaceProposedDesign("# Plan\n", system("Root Project", "#0F766E")),
-        })).toMatchObject({status: "match"});
-    });
+    test.each(["none", "mockups", "failure modes", "both"].flatMap((existing) =>
+        ["proposal", "direction"].map((node) => ({existing, node}))))(
+        "keeps $node before retained $existing Plan sections",
+        ({existing, node}) => {
+            const prefix = "# Plan\n\n## Problem Statement\nRetain the sample queue.\n";
+            let original = prefix + "\n## Implementation Tasks\n\n_No implementation changes._\n" +
+                "\n## PARAX REVIEW REPORT\n\nExisting review.\n\n## PARAX CASE REPORT\n\nExisting cases.\n";
+            if (existing === "failure modes" || existing === "both") {
+                original = replaceFailureModes(original, [{
+                    codePath: "src/queue.ts", failure: "Connection interrupted", rescued: "yes",
+                    rescueAction: "Keep the selected row", userSees: "Reconnect action", test: "Covered", logged: "yes",
+                }]);
+            }
+            if (existing === "mockups" || existing === "both") {
+                original = replaceApprovedMockups(original, {mockups: [{
+                    screen: "Queue", path: "/fixture/designs/queue-20260913/variant-A.png",
+                    direction: "Existing direction", notes: "Keep keyboard recovery",
+                }]});
+            }
+            expect(checkPlanArtifactShape(original)).toEqual([]);
+            const retained = original.slice(prefix.length).trimStart();
+            let current = original;
+            for (const replacement of [false, true]) {
+                const content = node === "proposal"
+                    ? system("Plan Project", replacement ? "#1D4ED8" : "#0F766E")
+                    : replacement ? "Updated approved direction constraints." : "Original approved direction constraints.";
+                current = node === "proposal"
+                    ? replaceProposedDesign(current, content)
+                    : replaceApprovedDesignDirection(current, content);
+                const heading = node === "proposal" ? "## Proposed DESIGN.md" : "## Approved Design Direction";
+                const body = node === "proposal" ? `~~~~markdown\n${content.trimEnd()}\n~~~~` : content;
+                expect(checkPlanArtifactShape(current)).toEqual([]);
+                expect(current).toBe(`${prefix.trimEnd()}\n\n${heading}\n\n${body}\n\n${retained}`);
+                expect(node === "proposal" ? extractProposedDesign(current) : extractApprovedDesignDirection(current))
+                    .toBe(content.endsWith("\n") ? content : `${content}\n`);
+            }
+        },
+    );
 
-    test("writes only from an approved run and makes replacement identity explicit", () => {
+    test("writes from the exact five-field approval and protects replacement content", () => {
         const fx = fixture();
-        const runDir = approvedRun(fx.stateRoot);
+        const runDir = approvedDirectory(fx.stateRoot);
         const first = writeDesignSystem({
             target: fx.target,
             content: system("Approved Project"),
             approvalRunDir: runDir,
         });
-        expect(first).toMatchObject({changed: true, approvalRunId: "consultation-system"});
+        expect(first).toEqual({changed: true, digest: designSystemDigest(system("Approved Project")), approvalMode: "run"});
         expect(statSync(fx.target).mode & 0o777).toBe(0o600);
         const before = readFileSync(fx.target, "utf8");
         expect(writeDesignSystem({target: fx.target, content: before, approvalRunDir: runDir})).toMatchObject({changed: false});
@@ -376,9 +375,25 @@ describe("design system artifact", () => {
         expect(readFileSync(fx.target, "utf8")).toContain("Primary color");
     });
 
+    test("rejects malformed approval and missing selected PNG before publication", () => {
+        const fx = fixture();
+        const designDir = approvedDirectory(fx.stateRoot);
+        const options = {target: fx.target, input: systemInput("Checked Project"), approvalRunDir: designDir};
+        const approvalPath = join(designDir, "approved.json");
+        const approval = readFileSync(approvalPath, "utf8");
+        writeFileSync(approvalPath, "{}\n");
+        expect(() => writeDesignSystemInput(options)).toThrow(/invalid design approval/);
+        expect(existsSync(fx.target)).toBe(false);
+        writeFileSync(approvalPath, approval);
+        rmSync(join(designDir, "variant-C.png"));
+        expect(() => writeDesignSystemInput(options)).toThrow(/ENOENT|image/);
+        expect(existsSync(fx.target)).toBe(false);
+        expect(readFileSync(approvalPath, "utf8")).toBe(approval);
+    });
+
     test("merges structured updates while preserving and appending decisions", () => {
         const fx = fixture();
-        const runDir = approvedRun(fx.stateRoot);
+        const runDir = approvedDirectory(fx.stateRoot);
         const first = writeDesignSystemInput({
             target: fx.target,
             input: systemInput("Structured Project"),
@@ -427,7 +442,7 @@ describe("design system artifact", () => {
         expect(readFileSync(fx.target, "utf8")).toBe(after);
     });
 
-    test("publishes an explicitly text-approved system without fabricating a visual run", () => {
+    test("publishes an explicitly confirmed text-only system", () => {
         const fx = fixture();
         const written = writeDesignSystemInput({
             target: fx.target,
@@ -437,7 +452,6 @@ describe("design system artifact", () => {
         expect(written).toMatchObject({
             changed: true,
             approvalMode: "text",
-            approvalRunId: null,
         });
         expect(readFileSync(fx.target, "utf8")).toBe(system("Text Approved Project"));
 
@@ -448,14 +462,14 @@ describe("design system artifact", () => {
         expect(() => writeDesignSystemInput({
             target: fx.target,
             input: systemInput("Text Approved Project"),
-            approvalRunDir: approvedRun(fx.stateRoot),
+            approvalRunDir: approvedDirectory(fx.stateRoot),
             textApproved: true,
         })).toThrow(/exactly one run or text approval mode/i);
     });
 
     test("cleans interrupted temps and preserves malformed existing bytes", () => {
         const fx = fixture();
-        const runDir = approvedRun(fx.stateRoot);
+        const runDir = approvedDirectory(fx.stateRoot);
         const content = system("Recovery Project");
         writeDesignSystem({target: fx.target, content, approvalRunDir: runDir});
         const interrupted = `${fx.target}.${process.pid}.${crypto.randomUUID()}.tmp`;
@@ -481,7 +495,7 @@ describe("design system artifact", () => {
 
     test("serializes approved updates around the digest check and write", async () => {
         const fx = fixture();
-        const runDir = approvedRun(fx.stateRoot);
+        const runDir = approvedDirectory(fx.stateRoot);
         writeDesignSystem({
             target: fx.target,
             content: system("Concurrent Project"),
@@ -549,7 +563,7 @@ writeDesignSystem({
             target: fx.target,
             content: system("No Approval"),
             approvalRunDir: join(fx.root, "missing-run"),
-        })).toThrow(/approval|session/i);
+        })).toThrow(/ENOENT|approval/i);
         const duplicate = [
             "# Plan",
             "",

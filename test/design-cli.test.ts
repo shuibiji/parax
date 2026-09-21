@@ -2,13 +2,14 @@
  * @fileoverview 验证设计产物命令的解析、生命周期和品味记录
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {parseDesignArgv} from "../bin/parax-design.ts";
-import {readDesignSession, writeDesignFeedback} from "../lib/design-artifact.ts";
+import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
+import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-design.ts");
@@ -41,6 +42,9 @@ function fixture(): Fixture {
     dirs.push(root);
     const home = join(root, "home");
     const stateRoot = join(home, ".parax");
+    const temporary = join(root, "tmp");
+    mkdirSync(home, {recursive: true});
+    mkdirSync(temporary);
     const image = join(root, "generated.png");
     writeFileSync(image, TINY_PNG);
     return {
@@ -52,6 +56,7 @@ function fixture(): Fixture {
             ...process.env,
             HOME: home,
             PARAX_STATE_ROOT: stateRoot,
+            TMPDIR: temporary,
             SLUG: "owner-repo",
         },
     };
@@ -85,68 +90,221 @@ function json(result: CommandResult): Record<string, unknown> {
 }
 
 /**
- * 构造设计品味证据
- * @param value 字体品味值
- * @returns 品味证据 JSON
+ * 创建指定方案的看板并隔离浏览器打开命令
+ * @param fx 设计命令夹具
+ * @param screen 界面名称
+ * @param labels 本次使用的原标签
  */
-function tasteEvidence(value: string): string {
-    return JSON.stringify({
-        fonts: {approved: [value], rejected: []},
-        colors: {approved: ["Emerald"], rejected: []},
-        layouts: {approved: ["Dense grid"], rejected: []},
-        aesthetics: {approved: ["Industrial"], rejected: []},
+function comparison(fx: Fixture, screen = "checkout", labels = ["A", "B", "C"]) {
+    const designDir = join(fx.stateRoot, "projects", "owner-repo", "designs", `${screen}-20260908`);
+    mkdirSync(designDir, {recursive: true});
+    const images = labels.map((label) => {
+        const path = join(designDir, `variant-${label}.png`);
+        writeFileSync(path, TINY_PNG);
+        return path;
     });
-}
-
+    const bin = join(fx.root, "bin");
+    mkdirSync(bin, {recursive: true});
+    const opened = join(fx.root, "opened-urls.txt");
+    writeFileSync(join(bin, process.platform === "darwin" ? "open" : "xdg-open"), `#!/usr/bin/env bun
 /**
- * 创建包含已检查图片的设计品味运行
- * @param fx 设计 CLI 夹具
- * @param runId 运行标识
- * @param kind 设计运行类型
- * @returns 运行目录
+ * @fileoverview 记录测试命令打开的地址而不启动浏览器
  */
-function createTasteRun(fx: Fixture, runId: string, kind: "consultation" | "shotgun"): string {
-    const created = json(run(fx, ["run", "create"], {
-        DESIGN_SCREEN: `Taste ${runId}`,
-        DESIGN_BRANCH: "main",
-        DESIGN_KIND: kind,
-        DESIGN_INPUT_TYPE: "description",
-        DESIGN_INPUT_VALUE: `Direction ${runId}`,
-        DESIGN_RUN_ID: runId,
-    }));
-    const runDir = String(created["runDir"]);
-    json(run(fx, ["image", "import"], {
-        DESIGN_RUN_DIR: runDir,
-        DESIGN_LABEL: "A",
-        DESIGN_IMAGE_PATH: fx.image,
-        DESIGN_INSPECTION_STATUS: "pass",
-    }));
-    json(run(fx, ["board", "render"], {
-        DESIGN_RUN_DIR: runDir,
-        DESIGN_TITLE: `Taste ${runId}`,
-    }));
-    return runDir;
+import {appendFileSync} from "node:fs";
+appendFileSync(process.env.TEST_OPENED_URLS, process.argv[2] + "\\n");
+`, {mode: 0o755});
+    fx.env.PATH = `${bin}:${process.env.PATH}`;
+    fx.env.TEST_OPENED_URLS = opened;
+    const output = join(designDir, "design-board.html");
+    return {designDir, images, output, opened, args: ["compare", "--images", images.join(","), "--output", output]};
 }
 
-afterEach(() => {
+afterEach(async () => {
     for (const dir of dirs.splice(0)) {
+        const stateFile = join(dir, "home", ".parax", "projects", "owner-repo", "design.json");
+        const state = readDesignDaemonState(stateFile);
+        if (state) {
+            await stopDesignDaemon({daemon: {pid: state.pid, port: state.port, version: state.version, stateFile, spawned: false}, force: true});
+        }
         rmSync(dir, {recursive: true, force: true});
     }
 });
 
 describe("design artifact CLI", () => {
+    test("compare writes the fixed self-contained board and one output object", () => {
+        const fx = fixture();
+        const board = comparison(fx);
+        const result = run(fx, board.args, {});
+        expect(json(result)).toEqual({outputPath: board.output, variants: 3});
+        expect(readFileSync(board.output, "utf8").match(/data:image\/png;base64,/g)).toHaveLength(3);
+        expect(existsSync(join(fx.stateRoot, "projects", "owner-repo", "design.json"))).toBe(false);
+        expect(result.stderr).not.toContain("BOARD_PUBLISHED");
+    });
+
+    test.each([["H"], ["C", "A"], ["C", "A", "B"], "ABCDEFGH".split("")].map((labels) => [labels]))("compare preserves the supplied original labels %j", (labels) => {
+        const fx = fixture();
+        const board = comparison(fx, "checkout", labels);
+        writeFileSync(join(board.designDir, "variant-D.png"), TINY_PNG);
+        expect(json(run(fx, board.args, {}))).toEqual({outputPath: board.output, variants: labels.length});
+        const html = readFileSync(board.output, "utf8");
+        expect([...html.matchAll(/<article class="variant" data-variant="([A-H])"/g)].map((match) => match[1])).toEqual(labels);
+    });
+
+    test("compare rejects invalid image lists without overwriting the existing HTML", () => {
+        const fx = fixture();
+        const board = comparison(fx);
+        json(run(fx, board.args, {}));
+        const original = readFileSync(board.output, "utf8");
+        for (const images of [
+            [board.images[0]!, board.images[0]!, board.images[2]!],
+            Array(9).fill(board.images[0]),
+            [fx.image],
+            [join(board.designDir, "current.png")],
+            [join(board.designDir, "variant-I.png")],
+            [join(board.designDir, "variant-H.png")],
+            [board.images[0]!, `${board.designDir}/../${board.designDir.split("/").at(-1)}/variant-B.png`],
+        ]) {
+            const failed = run(fx, ["compare", "--images", images.join(","), "--output", board.output], {});
+            expect(failed.status).not.toBe(0);
+            expect(failed.stdout).toBe("");
+            expect(readFileSync(board.output, "utf8")).toBe(original);
+        }
+    });
+
+    test("approval preserves H through its writer, strict reader and exact PNG", () => {
+        const fx = fixture();
+        const board = comparison(fx, "checkout", ["H"]);
+        const initialized = spawnSync("git", ["init", "-b", "main"], {cwd: fx.root, env: fx.env, encoding: "utf8"});
+        expect(initialized.status, initialized.stderr).toBe(0);
+        const input = join(fx.stateRoot, "tmp", "design-approval.json");
+        mkdirSync(dirname(input), {recursive: true});
+        const confirmed = {approved_variant: "H", feedback: "Keep H and its compact controls.", screen: "Checkout"};
+        writeFileSync(input, JSON.stringify(confirmed));
+        const written = json(run(fx, ["approval", "write", board.designDir, input], {}));
+        expect(written).toEqual({...confirmed, date: expect.any(String), branch: "main"});
+        expect(json(run(fx, ["approval", "read", board.designDir], {}))).toEqual(written);
+        expect(readFileSync(board.images[0]!)).toEqual(TINY_PNG);
+    });
+
+    test("compare serve publishes new image bytes with two outputs and opens only its returned URL", async () => {
+        const fx = fixture();
+        const board = comparison(fx);
+        const first = run(fx, [...board.args, "--serve"], {});
+        expect(first.status, first.stderr).toBe(0);
+        const initial = first.stdout.trim().split("\n").map((line) => JSON.parse(line));
+        expect(initial).toHaveLength(2);
+        expect(initial[0]).toEqual({outputPath: board.output, variants: 3});
+        expect(initial[1]).toEqual({id: expect.stringMatching(/^b-\d{8}-\d{6}-[a-z0-9]+$/), url: expect.any(String), sourceDir: board.designDir});
+        expect(first.stderr).toContain("DAEMON_STARTED");
+        for (const marker of ["BOARD_PUBLISHED", "BOARD_URL", "SERVE_STARTED"]) {
+            expect(first.stderr).toContain(marker);
+        }
+        const before = await (await fetch(initial[1].url)).text();
+        expect(before).toContain(TINY_PNG.toString("base64"));
+        // 追加尾随字节仍是有效 PNG，且能证明托管页面确实读取了新文件
+        const updated = Buffer.concat([TINY_PNG, Buffer.from("next comparison")]);
+        writeFileSync(board.images[0]!, updated);
+        const next = run(fx, [...board.args, "--serve"], {});
+        expect(next.status, next.stderr).toBe(0);
+        const outputs = next.stdout.trim().split("\n").map((line) => JSON.parse(line));
+        expect(outputs).toHaveLength(2);
+        expect(outputs[1].id).not.toBe(initial[1].id);
+        expect(next.stderr).toContain("DAEMON_ATTACHED");
+        expect((await fetch(initial[1].url)).status).toBe(404);
+        expect(await (await fetch(outputs[1].url)).text()).toContain(updated.toString("base64"));
+        const deadline = Date.now() + 2_000;
+        while ((!existsSync(board.opened) || readFileSync(board.opened, "utf8").trim().split("\n").length < 2) && Date.now() < deadline) {
+            await Bun.sleep(20);
+        }
+        expect(readFileSync(board.opened, "utf8").trim().split("\n")).toEqual([initial[1].url, outputs[1].url]);
+    }, 20_000);
+
+    test("compare serve reports a refused publication without success markers or opening a URL", async () => {
+        const fx = fixture();
+        const firstBoard = comparison(fx);
+        const first = run(fx, [...firstBoard.args, "--serve"], {PARAX_DESIGN_DAEMON_MAX_BOARDS: "1"});
+        expect(first.status, first.stderr).toBe(0);
+        const published = JSON.parse(first.stdout.trim().split("\n")[1]!);
+        const deadline = Date.now() + 2_000;
+        while (!existsSync(firstBoard.opened) && Date.now() < deadline) {
+            await Bun.sleep(20);
+        }
+        const opened = readFileSync(firstBoard.opened, "utf8");
+        const secondBoard = comparison(fx, "settings");
+        const failed = run(fx, [...secondBoard.args, "--serve"], {});
+        expect(failed.status).not.toBe(0);
+        expect(failed.stderr).toContain("HTTP 503");
+        expect(failed.stdout.trim().split("\n")).toHaveLength(1);
+        expect(JSON.parse(failed.stdout)).toEqual({outputPath: secondBoard.output, variants: 3});
+        for (const marker of ["BOARD_PUBLISHED", "BOARD_URL", "SERVE_STARTED"]) {
+            expect(failed.stderr).not.toContain(marker);
+        }
+        expect(readFileSync(firstBoard.opened, "utf8")).toBe(opened);
+        expect((await fetch(published.url)).status).toBe(200);
+    }, 20_000);
+
+    test("approval writes and strictly reads the fixed record without requiring Board feedback", () => {
+        const fx = fixture();
+        const board = comparison(fx);
+        const initialized = spawnSync("git", ["init", "-b", "design-review"], {cwd: fx.root, env: fx.env, encoding: "utf8"});
+        expect(initialized.status, initialized.stderr).toBe(0);
+        const input = join(fx.stateRoot, "tmp", "design-approval.json");
+        mkdirSync(dirname(input), {recursive: true});
+        const confirmed = {approved_variant: "B", feedback: "Keep the hierarchy and larger submit control.", screen: "Checkout"};
+        writeFileSync(input, JSON.stringify(confirmed));
+        const started = Date.now();
+        const written = json(run(fx, ["approval", "write", board.designDir, input], {}));
+        expect(written).toEqual({...confirmed, date: expect.any(String), branch: "design-review"});
+        expect(Date.parse(String(written.date))).toBeGreaterThanOrEqual(started);
+        expect(Date.parse(String(written.date))).toBeLessThanOrEqual(Date.now());
+        expect(json(run(fx, ["approval", "read", board.designDir], {}))).toEqual(written);
+        const path = join(board.designDir, "approved.json");
+        expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(written);
+        expect(existsSync(join(board.designDir, "feedback.json"))).toBe(false);
+        writeFileSync(input, JSON.stringify({...confirmed, approved_variant: "C", feedback: "Use the quieter confirmed layout."}));
+        expect(json(run(fx, ["approval", "write", board.designDir, input], {}))).toMatchObject({approved_variant: "C", feedback: "Use the quieter confirmed layout."});
+        expect(readFileSync(board.images[2]!)).toEqual(TINY_PNG);
+    });
+
+    test("approval rejects malformed input, unmanaged files, missing images and corrupt records", () => {
+        const fx = fixture();
+        const board = comparison(fx);
+        const initialized = spawnSync("git", ["init", "-b", "main"], {cwd: fx.root, env: fx.env, encoding: "utf8"});
+        expect(initialized.status, initialized.stderr).toBe(0);
+        const input = join(fx.stateRoot, "tmp", "design-approval.json");
+        mkdirSync(dirname(input), {recursive: true});
+        const confirmed = {approved_variant: "A", feedback: "Keep the content order.", screen: "Checkout"};
+        for (const invalid of [null, {...confirmed, extra: true}, {...confirmed, feedback: " "}, {...confirmed, screen: ""}, {...confirmed, approved_variant: "I"}]) {
+            writeFileSync(input, JSON.stringify(invalid));
+            expect(run(fx, ["approval", "write", board.designDir, input], {}).status).not.toBe(0);
+            expect(existsSync(join(board.designDir, "approved.json"))).toBe(false);
+        }
+        writeFileSync(input, JSON.stringify(confirmed));
+        const outside = join(fx.root, "approval.json");
+        writeFileSync(outside, JSON.stringify(confirmed));
+        expect(run(fx, ["approval", "write", board.designDir, outside], {}).stderr).toContain("managed");
+        rmSync(board.images[0]!);
+        expect(run(fx, ["approval", "write", board.designDir, input], {}).status).not.toBe(0);
+        writeFileSync(board.images[0]!, "not an image");
+        expect(run(fx, ["approval", "write", board.designDir, input], {}).status).not.toBe(0);
+        writeFileSync(board.images[0]!, TINY_PNG);
+        json(run(fx, ["approval", "write", board.designDir, input], {}));
+        const path = join(board.designDir, "approved.json");
+        writeFileSync(path, "{broken\n");
+        expect(run(fx, ["approval", "read", board.designDir], {}).status).not.toBe(0);
+        expect(run(fx, ["approval", "write", board.designDir, input], {}).status).not.toBe(0);
+        expect(readFileSync(path, "utf8")).toBe("{broken\n");
+    });
+
     test("parses every Design command family and rejects unknown actions", () => {
         for (const args of [
             ["run", "create"],
-            ["run", "approve"],
             ["run", "list"],
             ["run", "show"],
-            ["image", "import"],
-            ["feedback", "pending"],
-            ["feedback", "submitted"],
-            ["approval", "read"],
-            ["board", "render"],
-            ["board", "publish"],
+            ["feedback", "read", "/designs/checkout-20260910", "board-id"],
+            ["approval", "read", "/designs/checkout-20260910"],
+            ["approval", "write", "/designs/checkout-20260910", "/tmp/approval.json"],
+            ["board", "reload", "/designs/checkout-20260910", "board-id"],
             ["board", "list"],
             ["system", "check"],
             ["system", "write"],
@@ -160,6 +318,8 @@ describe("design artifact CLI", () => {
             ["audit", "read"],
             ["audit", "list"],
             ["taste", "show"],
+            ["taste", "approved", "/designs/variant-C.png"],
+            ["taste", "rejected", "/designs/variant-C.png", "--reason", "fonts: Geist"],
             ["daemon", "status"],
             ["daemon", "stop"],
         ]) {
@@ -167,7 +327,6 @@ describe("design artifact CLI", () => {
         }
         for (const args of [
             ["run", "unknown"],
-            ["image", "unknown"],
             ["feedback", "unknown"],
             ["approval", "unknown"],
             ["board", "unknown"],
@@ -178,6 +337,19 @@ describe("design artifact CLI", () => {
             ["daemon", "unknown"],
         ]) {
             expect(parseDesignArgv(args)).toMatchObject({ok: false});
+        }
+    });
+
+    test("feedback read validates its positional arguments", () => {
+        const directory = "/designs/checkout-20260910";
+        const boardId = "b-20260910-120000-abcdef";
+        expect(parseDesignArgv(["feedback", "read", directory, boardId])).toEqual({ok: true, value: {cmd: "feedback"}});
+        for (const args of [
+            ["feedback"], ["feedback", "read"], ["feedback", "read", directory],
+            ["feedback", "read", directory, boardId, "extra"],
+            ["feedback", "unknown", directory, boardId],
+        ]) {
+            expect(parseDesignArgv(args)).toEqual({ok: false, error: "feedback requires read <design-dir> <board-id>"});
         }
     });
 
@@ -197,192 +369,74 @@ describe("design artifact CLI", () => {
         expect(result["target"]).toBe(join(fx.root, "DESIGN.md"));
     });
 
-    test("creates a plan-bound run, imports verified images, renders a board, and approves one variant", () => {
+    test("records confirmed taste reasons through approved and rejected commands", () => {
         const fx = fixture();
-        const created = json(run(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Checkout",
-            DESIGN_BRANCH: "feature/checkout",
-            DESIGN_PLAN: "tester-feature-checkout-plan-20260829-100000.md",
-            DESIGN_RUN_ID: "checkout-images",
-        }));
-        const runDir = String(created["runDir"]);
-        expect(runDir).toContain(join("projects", "owner-repo", "designs"));
-        expect(readDesignSession(runDir)).toMatchObject({
-            runId: "checkout-images",
-            plan: "tester-feature-checkout-plan-20260829-100000.md",
-            branch: "feature/checkout",
-            status: "created",
-        });
-
-        for (const label of ["A", "B", "C"]) {
-            const imported = json(run(fx, ["image", "import"], {
-                DESIGN_RUN_DIR: runDir,
-                DESIGN_LABEL: label,
-                DESIGN_IMAGE_PATH: fx.image,
-                DESIGN_INSPECTION_STATUS: label === "C" ? "unchecked" : "pass",
-                DESIGN_INSPECTION_ISSUES: label === "C" ? "Host inspection unavailable" : "",
-            }));
-            expect(imported["label"]).toBe(label);
-            expect(existsSync(String(imported["path"]))).toBe(true);
-        }
-
-        const rendered = json(run(fx, ["board", "render"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_TITLE: "Checkout directions",
-        }));
-        expect(rendered).toMatchObject({
-            runId: "checkout-images",
-            revision: 1,
-            labels: ["A", "B", "C"],
-        });
-        expect(String(rendered["capabilityToken"]).length).toBeGreaterThanOrEqual(16);
-        const html = String(rendered["html"]);
-        expect(readFileSync(html, "utf8")).toContain("Checkout directions");
-        expect(readDesignSession(runDir)).toMatchObject({status: "board_ready", revision: 1});
-        expect(json(run(fx, ["feedback", "pending"], {DESIGN_RUN_DIR: runDir})))
-            .toEqual({feedback: null});
-        expect(json(run(fx, ["approval", "read"], {DESIGN_RUN_DIR: runDir})))
-            .toEqual({approval: null});
-        const session = readDesignSession(runDir);
-        writeDesignFeedback(runDir, {
-            version: 1,
-            runId: "checkout-images",
-            revision: 1,
-            action: "submit",
-            preferred: "B",
-            ratings: {B: 5},
-            comments: {B: "Keep the hierarchy"},
-            overall: "Use B",
-            boardId: "b-00000000-0000-4000-8000-000000000004",
-            publishedAt: new Date(Date.parse(session.createdAt) + 1).toISOString(),
-        });
-        expect(json(run(fx, ["feedback", "submitted"], {DESIGN_RUN_DIR: runDir})))
-            .toMatchObject({feedback: {runId: "checkout-images", preferred: "B"}});
-
-        const approved = json(run(fx, ["run", "approve"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_APPROVED_LABEL: "B",
-            DESIGN_DIRECTION: "Use the compact B direction with inline errors.",
-        }));
-        expect(approved).toMatchObject({
-            runId: "checkout-images",
-            revision: 1,
-            screen: "Checkout",
-            branch: "feature/checkout",
-            plan: "tester-feature-checkout-plan-20260829-100000.md",
-        });
-        expect(String(approved["imagePath"])).toContain("variant-B.png");
-        expect(json(run(fx, ["approval", "read"], {DESIGN_RUN_DIR: runDir})))
-            .toEqual({approval: approved});
-        expect(JSON.parse(readFileSync(join(runDir, "approved.json"), "utf8")))
-            .toEqual(approved);
-        expect(readDesignSession(runDir).status).toBe("approved");
-        expect(existsSync(join(fx.stateRoot, "projects", "owner-repo", "taste-profile.json"))).toBe(false);
-    });
-
-    test("rejects invalid plan binding, inspection status, empty boards, and unknown approvals", () => {
-        const fx = fixture();
-        const invalidPlan = run(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Checkout",
-            DESIGN_BRANCH: "main",
-            DESIGN_PLAN: "plans/checkout.md",
-        });
-        expect(invalidPlan.status).not.toBe(0);
-        expect(invalidPlan.stderr).toContain("basename");
-
-        const created = json(run(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Checkout",
-            DESIGN_BRANCH: "main",
-            DESIGN_PLAN: "tester-main-plan-20260829-100000.md",
-            DESIGN_RUN_ID: "guarded-run",
-        }));
-        const runDir = String(created["runDir"]);
-        const invalidInspection = run(fx, ["image", "import"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_LABEL: "A",
-            DESIGN_IMAGE_PATH: fx.image,
-            DESIGN_INSPECTION_STATUS: "available",
-        });
-        expect(invalidInspection.status).not.toBe(0);
-        expect(invalidInspection.stderr).toContain("pass, fail, or unchecked");
-
-        const emptyBoard = run(fx, ["board", "render"], {DESIGN_RUN_DIR: runDir});
-        expect(emptyBoard.status).not.toBe(0);
-        expect(emptyBoard.stderr).toContain("at least one variant");
-
-        expect(json(run(fx, ["image", "import"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_LABEL: "A",
-            DESIGN_IMAGE_PATH: fx.image,
-            DESIGN_INSPECTION_STATUS: "pass",
-        }))["label"]).toBe("A");
-        const unknownApproval = run(fx, ["run", "approve"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_APPROVED_LABEL: "B",
-            DESIGN_DIRECTION: "Unknown direction",
-        });
-        expect(unknownApproval.status).not.toBe(0);
-        expect(unknownApproval.stderr).toContain("not part of this design run");
-    });
-
-    test("records consultation and shotgun taste only after approval", () => {
-        const fx = fixture();
-        expect(json(run(fx, ["taste", "show"], {}))).toMatchObject({
-            version: 1,
-            updatedAt: null,
-            history: [],
-        });
-        const consultation = createTasteRun(fx, "consultation-taste", "consultation");
-        json(run(fx, ["run", "approve"], {
-            DESIGN_RUN_DIR: consultation,
-            DESIGN_APPROVED_LABEL: "A",
-            DESIGN_DIRECTION: "Use the approved consultation direction",
-            DESIGN_TASTE_EVIDENCE: tasteEvidence("Geist"),
-        }));
-        const shotgun = createTasteRun(fx, "shotgun-taste", "shotgun");
-        json(run(fx, ["run", "approve"], {
-            DESIGN_RUN_DIR: shotgun,
-            DESIGN_APPROVED_LABEL: "A",
-            DESIGN_DIRECTION: "Use the approved shotgun direction",
-            DESIGN_TASTE_EVIDENCE: tasteEvidence("GEIST"),
-        }));
-
+        const board = comparison(fx);
+        const initial = json(run(fx, ["taste", "show"], {}));
+        expect(initial).toMatchObject({version: 1, updated_at: expect.any(String), sessions: []});
+        const target = join(fx.stateRoot, "projects", "owner-repo", "taste-profile.json");
+        expect(existsSync(target)).toBe(false);
+        const reason = "fonts: Geist; layouts: Dense grid";
+        const rejected = json(run(fx, ["taste", "rejected", board.images[0]!, "--reason", reason], {}));
+        expect((rejected.profile as {sessions: unknown[]}).sessions).toEqual([{ts: expect.any(String), action: "rejected", variant: board.images[0], reason}]);
+        expect(existsSync(join(board.designDir, "approved.json"))).toBe(false);
         const shown = json(run(fx, ["taste", "show"], {}));
-        const history = shown["history"] as Array<Record<string, unknown>>;
-        expect(history.map((item) => [item["sourceRunId"], item["sourceKind"]])).toEqual([
-            ["consultation-taste", "consultation"],
-            ["shotgun-taste", "shotgun"],
-        ]);
-        const dimensions = shown["dimensions"] as Record<string, Record<string, Array<Record<string, unknown>>>>;
-        expect(dimensions["fonts"]?.["approved"]?.[0]).toMatchObject({
-            value: "Geist",
-            evidenceCount: 2,
-            baseConfidence: 2 / 3,
-        });
+        expect((shown.dimensions as {fonts: {rejected: unknown[]}}).fonts.rejected).toEqual([{value: "Geist", confidence: expect.any(Number), approved_count: 0, rejected_count: 1, last_seen: expect.any(String)}]);
+        const initialized = spawnSync("git", ["init", "-b", "main"], {cwd: fx.root, env: fx.env, encoding: "utf8"});
+        expect(initialized.status, initialized.stderr).toBe(0);
+        const input = join(fx.stateRoot, "tmp", "design-approval.json");
+        mkdirSync(dirname(input), {recursive: true});
+        writeFileSync(input, JSON.stringify({approved_variant: "C", feedback: "Keep C", screen: "Checkout"}));
+        json(run(fx, ["approval", "write", board.designDir, input], {}));
+        json(run(fx, ["approval", "read", board.designDir], {}));
+        json(run(fx, ["taste", "approved", board.images[2]!], {}));
+        const after = json(run(fx, ["taste", "show"], {}));
+        expect(after.sessions).toHaveLength(2);
+        expect((after.sessions as unknown[])[1]).toEqual({ts: expect.any(String), action: "approved", variant: board.images[2]});
+        expect((after.dimensions as {fonts: {approved: unknown[]}}).fonts.approved).toEqual([]);
+        expect((after.dimensions as {fonts: {rejected: unknown[]}}).fonts.rejected).toHaveLength(1);
     });
 
-    test("rejects missing or malformed taste evidence before approval", () => {
+    test("validates taste argument shapes and leaves malformed profiles unchanged", () => {
         const fx = fixture();
-        const runDir = createTasteRun(fx, "missing-taste", "consultation");
-        const approval = join(runDir, "approved.json");
-        const missing = run(fx, ["run", "approve"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_APPROVED_LABEL: "A",
-            DESIGN_DIRECTION: "Missing evidence",
-        });
-        expect(missing.status).not.toBe(0);
-        expect(missing.stderr).toContain("DESIGN_TASTE_EVIDENCE is required");
-        expect(existsSync(approval)).toBe(false);
-
-        const malformed = run(fx, ["run", "approve"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_APPROVED_LABEL: "A",
-            DESIGN_DIRECTION: "Malformed evidence",
-            DESIGN_TASTE_EVIDENCE: "{broken",
-        });
-        expect(malformed.status).not.toBe(0);
-        expect(malformed.stderr).toContain("must be valid JSON");
-        expect(existsSync(approval)).toBe(false);
-        expect(existsSync(join(fx.stateRoot, "projects", "owner-repo", "taste-profile.json"))).toBe(false);
+        const board = comparison(fx);
+        for (const args of [
+            ["taste", "show", "extra"], ["taste", "approved"],
+            ["taste", "rejected", board.images[0]!, "--reason"],
+            ["taste", "approved", board.images[0]!, "--reason", ""],
+            ["taste", "rejected", board.images[0]!, "--other", "reason"],
+            ["taste", "approved", "variant-A.png"],
+        ]) {
+            const result = run(fx, args, {});
+            expect(result.status).not.toBe(0);
+            expect(result.stdout).toBe("");
+        }
+        const target = join(fx.stateRoot, "projects", "owner-repo", "taste-profile.json");
+        expect(existsSync(target)).toBe(false);
+        writeFileSync(target, "{broken\n");
+        for (const args of [["taste", "show"], ["taste", "approved", board.images[0]!], ["taste", "rejected", board.images[0]!]]) {
+            const result = run(fx, args, {});
+            expect(result.status).not.toBe(0);
+            expect(result.stdout).toBe("");
+            expect(readFileSync(target, "utf8")).toBe("{broken\n");
+        }
     });
+
+    test("prints a taste conflict while preserving both confirmed actions", () => {
+        const fx = fixture();
+        const board = comparison(fx);
+        for (let count = 0; count < 3; count++) {
+            json(run(fx, ["taste", "rejected", board.images[0]!, "--reason", "fonts: Geist"], {}));
+        }
+        const result = run(fx, ["taste", "approved", board.images[2]!, "--reason", "fonts: GEIST"], {});
+        const payload = json(result);
+        expect(result.stderr).toContain('"Geist" was rejected with stored confidence 0.75');
+        expect(payload.conflicts).toHaveLength(1);
+        const shown = json(run(fx, ["taste", "show"], {}));
+        const fonts = (shown.dimensions as {fonts: {approved: unknown[]; rejected: unknown[]}}).fonts;
+        expect(fonts.approved).toHaveLength(1);
+        expect(fonts.rejected).toHaveLength(1);
+        expect(shown.sessions).toHaveLength(4);
+    });
+
 });

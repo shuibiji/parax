@@ -2,7 +2,9 @@
  * @fileoverview 验证 Plan Design Review 的生成结构和宿主产物合同
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync, readdirSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {spawnSync} from "node:child_process";
+import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
@@ -10,7 +12,8 @@ import {codexSkillPath} from "./helpers/generated-host-products.ts";
 import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {generateLlmsTxt} from "../scripts/gen-llms-txt.ts";
-import {genPlanDesignReview} from "../scripts/resolvers/gen-plan-design-review.ts";
+import {genAntiShortcut} from "../scripts/resolvers/gen-anti-shortcut.ts";
+import {genDesignSetup, genDesignShotgunLoop, genDesignOutsideVoices} from "../scripts/resolvers/gen-design-runtime.ts";
 import type {BuildContext} from "../scripts/resolvers";
 
 // 仓库根目录
@@ -75,8 +78,8 @@ describe("plan-design-review build contract", () => {
             {
                 id: "review-sections",
                 file: "review-sections.md",
-                title: "7 technical design review passes and required outputs",
-                trigger: "running the 7 technical design review passes and publishing their outputs",
+                title: "Technical design review, publication, and completion",
+                trigger: "starting Phase 4–6 after all visual choices and optional independent checks",
             },
         ]);
     });
@@ -85,8 +88,9 @@ describe("plan-design-review build contract", () => {
         const template = requireText(TEMPLATE);
         expect(template).toContain("{{SECTION_INDEX:plan-design-review}}");
         expect(template).toContain("{{SECTION:review-sections}}");
-        expect(template).toContain("{{PLAN_DESIGN_REVIEW:runtime}}");
-        expect(template).toContain("{{PLAN_DESIGN_REVIEW:mode}}");
+        for (const token of ["DESIGN_SETUP", "DESIGN_SHOTGUN_LOOP", "DESIGN_OUTSIDE_VOICES"]) {
+            expect(template).toContain(`{{${token}}}`);
+        }
     });
 
     test("Claude renders a section pointer while Codex receives the section inline", () => {
@@ -98,41 +102,90 @@ describe("plan-design-review build contract", () => {
         const codex = renderTemplate(template, "plan-design-review", getHostConfig("codex"));
 
         expect(claude).toContain("/skills/plan-design-review/sections/review-sections.md");
-        expect(claude).toContain("**STOP.** Before running the 7 technical design review passes");
-        expect(claude).not.toContain("### Pass 7 — Unresolved Design Decisions");
+        expect(claude).toContain("**STOP.** Before starting Phase 4–6 after all visual choices and optional independent checks");
+        expect(claude).not.toContain("### Pass 7: Unresolved Design Decisions");
 
-        expect(codex).toContain("### Pass 7 — Unresolved Design Decisions");
+        expect(codex).toContain("### Pass 7: Unresolved Design Decisions");
         expect(codex).not.toContain("/skills/plan-design-review/sections/review-sections.md");
-        expect(codex).toContain("Use the current Codex host's built-in `$imagegen` skill");
-        expect(codex).not.toContain("parax-codex.ts imagegen");
+        expect(codex).toContain("Use the current Codex host's `$imagegen`");
 
         expect(claude).not.toContain("{{");
         expect(codex).not.toContain("{{");
     });
 
-    test("the design resolver selects the host runtime and rejects unknown fragments", () => {
-        const claude = genPlanDesignReview(CONTEXT, "runtime");
-        const codex = genPlanDesignReview({...CONTEXT, hostName: "codex"}, "runtime");
-        const mode = genPlanDesignReview(CONTEXT, "mode");
+    test.each(["claude", "codex"])("%s loads the shared anti-shortcut clause before finding decisions", (hostName) => {
+        const text = requireText(hostName === "claude" ? SECTION_GENERATED : codexSkillPath("plan-design-review"));
+        const clause = genAntiShortcut("plan-design-review");
+        const start = text.indexOf("## Phase 4: Technical Design Review");
+        expect(start).toBeGreaterThan(-1);
+        expect(text.split(clause)).toHaveLength(2);
+        expect(text.indexOf(clause)).toBeGreaterThan(start);
+        expect(text.indexOf(clause)).toBeLessThan(text.indexOf("### Finding Decisions and Immediate Plan Updates"));
+        expect(requireText(SECTION_TEMPLATE).split("{{ANTI_SHORTCUT}}")).toHaveLength(2);
+    });
 
-        expect(claude).toContain("parax-codex.ts imagegen");
-        for (const command of [
-            "parax-design.ts run create",
-            "parax-design.ts image import",
-            "parax-design.ts board render",
-            "parax-design.ts board publish",
-            "parax-design.ts run approve",
-        ]) {
-            expect(claude).toContain(command);
-            expect(codex).toContain(command);
+    test.each(["claude", "codex"])("%s keeps text-only and unavailable reviews on their post-pass text path", (hostName) => {
+        const text = requireText(hostName === "claude" ? SECTION_GENERATED : codexSkillPath("plan-design-review"));
+        const start = text.indexOf("### Post-pass Mockup Update");
+        const end = text.indexOf("## Phase 5: Finalize and Publish", start);
+        expect(start).toBeGreaterThan(-1);
+        expect(end).toBeGreaterThan(start);
+        const postPass = text.slice(start, end).replace(/\s+/g, " ");
+        const textPath = "For this review's explicit text-only or unavailable-backend path, compare any retained image records with the final text constraints. Update their Notes only as confirmed by the user; if no images remain, report that there is no mockup to update. Keep this review on its text path without re-entering image generation.";
+        expect(postPass).toContain(textPath);
+        const visualPath = "For this review's visual path, if important changes exist, use one AskUserQuestion:";
+        expect(postPass.indexOf(visualPath)).toBeGreaterThan(postPass.indexOf(textPath));
+        expect(postPass.indexOf("**Regenerate**")).toBeGreaterThan(postPass.indexOf(visualPath));
+    });
+
+    test("the real Claude section build inherits the owning Skill context", () => {
+        const root = mkdtempSync(join(tmpdir(), "pd-context-"));
+        try {
+            for (const dir of ["home", "state", "tmp"]) {
+                mkdirSync(join(root, dir));
+            }
+            const probe = join(root, "context-probe.ts");
+            writeFileSync(probe, `import {RESOLVERS} from ${JSON.stringify(join(ROOT, "scripts/resolvers/index.ts"))};
+const original = RESOLVERS.PARAX_REVIEW_LOG;
+RESOLVERS.PARAX_REVIEW_LOG = (ctx, arg) => {
+    if (ctx.skillName === "plan-design-review") {
+        console.log("SECTION_CONTEXT=" + JSON.stringify(ctx));
+    }
+    return original(ctx, arg);
+};
+`);
+            const result = spawnSync("bun", ["--preload", probe, join(ROOT, "scripts/gen-skill-docs.ts"), "--dry-run"], {
+                cwd: ROOT, encoding: "utf8", timeout: 30_000,
+                env: {...process.env, PARAX_HOST: "claude", HOME: join(root, "home"), PARAX_STATE_ROOT: join(root, "state"), TMPDIR: join(root, "tmp")},
+            });
+            const contexts = result.stdout.split("\n").filter((line) => line.startsWith("SECTION_CONTEXT=")).map((line) => JSON.parse(line.slice("SECTION_CONTEXT=".length)));
+            expect(contexts).toEqual([{...CONTEXT, binDir: "${PARAX_ROOT}/bin/", model: "claude"}]);
+            expect(result.status, result.stderr).toBe(0);
+        } finally {
+            rmSync(root, {recursive: true, force: true});
         }
-        expect(codex).toContain("current Codex host's built-in `$imagegen` skill");
-        expect(codex).not.toContain("parax-codex.ts imagegen");
-        expect(mode).toContain("Autoplan Phase 2");
-        expect(mode).toContain("never a design review record");
-        expect(() => genPlanDesignReview(CONTEXT, "unknown")).toThrow(
-            "PLAN_DESIGN_REVIEW requires runtime or mode",
-        );
+    });
+
+    test("the direct design blocks select the backend and optional checks for each host", () => {
+        const claude = genDesignSetup(CONTEXT);
+        const codex = genDesignSetup({...CONTEXT, hostName: "codex"});
+        expect(claude).toContain("parax-design.ts imagegen");
+        expect(codex).toContain("current Codex host's `$imagegen`");
+        for (const hostName of ["claude", "codex"]) {
+            const loop = genDesignShotgunLoop({...CONTEXT, hostName});
+            for (const command of ["compare", "feedback read", "board reload", "approval write", "approval read"]) {
+                expect(loop).toContain(`parax-design.ts ${command}`);
+            }
+        }
+        expect(genDesignOutsideVoices(CONTEXT)).toContain("write-design-outside-voices");
+        expect(genDesignOutsideVoices({...CONTEXT, hostName: "codex"})).toBe("");
+    });
+
+    test("requires visible synthesis before the independent-check audit write", () => {
+        const text = genDesignOutsideVoices(CONTEXT);
+        const synthesis = text.indexOf("Present the completed scorecard and findings to the user before invoking the audit writer");
+        expect(synthesis).toBeGreaterThan(text.indexOf("LITMUS SCORECARD"));
+        expect(text.indexOf("write-design-outside-voices")).toBeGreaterThan(synthesis);
     });
 
     test("generated Claude and Codex products carry host-correct image generation instructions", () => {
@@ -141,10 +194,9 @@ describe("plan-design-review build contract", () => {
         const codex = requireText(codexPath);
         const metadataPath = join(dirname(codexPath), "agents", "openai.yaml");
 
-        expect(claude).toContain("parax-codex.ts imagegen");
-        expect(claude).not.toContain("Use the current Codex host's built-in `$imagegen` skill");
-        expect(codex).toContain("Use the current Codex host's built-in `$imagegen` skill");
-        expect(codex).not.toContain("parax-codex.ts imagegen");
+        expect(claude).toContain("parax-design.ts imagegen");
+        expect(claude).not.toContain("Use the current Codex host's `$imagegen`");
+        expect(codex).toContain("Use the current Codex host's `$imagegen`");
         expect(existsSync(metadataPath), `missing Codex metadata: ${metadataPath}`).toBe(true);
     });
 

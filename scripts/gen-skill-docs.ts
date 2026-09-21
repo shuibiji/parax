@@ -128,18 +128,20 @@ export function skillPreambleContractErrors(
  * @param template 技能模板文本
  * @param skillName 技能目录名，用于构建上下文和错误定位
  * @param host 目标宿主配置
+ * @param tier 主 Skill 的前言层级，默认从当前模板读取
  * @returns 已解析占位符并应用宿主工具名改写的文本
  */
 export function renderTemplate(
     template: string,
     skillName: string,
     host: HostConfig = getHostConfig("claude"),
+    tier: number | null = readTier(template),
 ): string {
     // 保留宿主中立的运行时根，由安装和宿主改写阶段分别固化
     const runtimeRootVar = "${PARAX_ROOT}";
     const context: BuildContext = {
         skillName,
-        tier: readTier(template),
+        tier,
         runtimeRootVar,
         binDir: `${runtimeRootVar}/bin/`,
         model: MODEL_OVERRIDE ?? host.defaultModel,
@@ -593,8 +595,9 @@ function main(): void {
         if (!existsSync(templatePath)) {
             continue;
         }
+        const template = readFileSync(templatePath, "utf8");
         const rendered = rewriteClaudeSkillInvocations(
-            renderTemplate(readFileSync(templatePath, "utf8"), directory.name, host),
+            renderTemplate(template, directory.name, host),
             skillNames,
         );
         const output = addGeneratedHeader(
@@ -620,6 +623,7 @@ function main(): void {
                         readFileSync(join(sectionsDir, fileName), "utf8"),
                         directory.name,
                         host,
+                        readTier(template),
                     ),
                     skillNames,
                 );

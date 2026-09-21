@@ -1,15 +1,13 @@
 /**
- * @fileoverview 验证设计对比板的自包含页面和反馈载荷校验
+ * @fileoverview 验证设计对比板的自包含页面和固定反馈结构
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {
-    generateDesignBoardHtml,
-    parseDesignFeedback,
-} from "../lib/design-board.ts";
+import {generateDesignBoardHtml} from "../lib/design-board.ts";
+import {parseDesignFeedback} from "../lib/design-artifact.ts";
 
 const TINY_PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
@@ -18,17 +16,24 @@ const TINY_PNG = Buffer.from(
 const dirs: string[] = [];
 
 /**
- * 创建包含两张图片的设计板夹具
- * @returns 临时目录和图片路径
+ * 创建指定标签的方案图片
+ * @param labels 本次使用的原标签
  */
-function fixture(): {dir: string; a: string; b: string} {
+function fixture(labels = ["A", "B", "C"]): string[] {
     const dir = mkdtempSync(join(tmpdir(), "parax-design-board-"));
     dirs.push(dir);
-    const a = join(dir, "variant-A.png");
-    const b = join(dir, "variant-B.png");
-    writeFileSync(a, TINY_PNG);
-    writeFileSync(b, TINY_PNG);
-    return {dir, a, b};
+    return labels.map((label) => {
+        const image = join(dir, `variant-${label}.png`);
+        writeFileSync(image, TINY_PNG);
+        return image;
+    });
+}
+
+/**
+ * 构建已选择方案的正式反馈
+ */
+function feedback() {
+    return {preferred: "B", ratings: {A: 0, B: 5, C: 0}, comments: {B: "Clear"}, overall: "Use B", regenerated: false} as const;
 }
 
 afterEach(() => {
@@ -38,101 +43,96 @@ afterEach(() => {
 });
 
 describe("design comparison board", () => {
-    test("renders a self-contained board with structured submit, regenerate, and remix actions", () => {
-        const {a, b} = fixture();
-        const html = generateDesignBoardHtml({
-            title: "Checkout directions",
-            runId: "run-board",
-            revision: 3,
-            capabilityToken: "board-secret-token",
-            variants: [
-                {label: "A", imagePath: a, mimeType: "image/png"},
-                {label: "B", imagePath: b, mimeType: "image/png"},
-            ],
-        });
-
-        expect(html).toContain("Checkout directions");
-        expect(html).toContain("data:image/png;base64,");
-        expect(html).toContain("Option A");
-        expect(html).toContain("Option B");
+    test("embeds all three images and exposes the complete comparison controls", () => {
+        const images = fixture();
+        const html = generateDesignBoardHtml(images);
+        for (const label of ["A", "B", "C"]) {
+            expect(html).toContain(`Option ${label}`);
+        }
+        expect(html.match(/data:image\/png;base64,/g)).toHaveLength(3);
+        for (const label of ["Large", "Grid", "More like this", "Totally different", "Match my design", "Take my feedback and continue →"]) {
+            expect(html).toContain(label);
+        }
         expect(html).toContain("./api/feedback");
         expect(html).toContain("./api/progress");
-        expect(html).toContain("action: 'submit'");
-        expect(html).toContain("action: 'regenerate'");
-        expect(html).toContain("action: 'remix'");
-        expect(html).toContain('const runId = "run-board"');
-        expect(html).toContain("let revision = 3");
-        expect(html).toContain('"board-secret-token"');
+        expect(html).toContain("regenerateAction");
         expect(html).toEndWith("\n");
         expect(html).not.toEndWith("\n\n");
         expect(html).not.toContain("\r");
-        expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+href=|https?:\/\//i);
+        expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+href=/i);
     });
 
-    test("accepts one bounded structured submit payload", () => {
-        const payload = parseDesignFeedback({
-            runId: "run-board",
-            revision: 3,
-            action: "submit",
-            preferred: "B",
-            ratings: {A: 3, B: 5},
-            comments: {A: "Too dense", B: "Clear"},
-            overall: "Use B",
-        }, {
-            runId: "run-board",
-            revision: 3,
-            labels: ["A", "B"],
-        });
-
-        expect(payload).toEqual({
-            runId: "run-board",
-            revision: 3,
-            action: "submit",
-            preferred: "B",
-            ratings: {A: 3, B: 5},
-            comments: {A: "Too dense", B: "Clear"},
-            overall: "Use B",
-        });
+    test.each(Array.from({length: 8}, (_, index) => index + 1))("embeds %i original labels and preserves their feedback keys", (count) => {
+        const labels = (["A", "B", "C", "D", "E", "F", "G", "H"] as const).slice(0, count);
+        const html = generateDesignBoardHtml(fixture(labels));
+        expect([...html.matchAll(/<article class="variant" data-variant="([A-H])"/g)].map((match) => match[1])).toEqual(labels);
+        expect(html.match(/data:image\/png;base64,/g)).toHaveLength(count);
+        const input = {preferred: labels.at(-1)!, ratings: Object.fromEntries(labels.map((label) => [label, 0])), comments: {}, overall: null, regenerated: false} as const;
+        expect(parseDesignFeedback(input)).toEqual(input);
     });
 
-    test("rejects stale, cross-run, malformed, and out-of-range browser input", () => {
-        const expected = {runId: "run-board", revision: 3, labels: ["A", "B"]};
-        const valid = {
-            runId: "run-board",
-            revision: 3,
-            action: "regenerate",
-            preferred: "A",
-            ratings: {A: 4},
-            comments: {},
-            overall: null,
-        };
-
-        expect(() => parseDesignFeedback({...valid, revision: 2}, expected)).toThrow(/revision/i);
-        expect(() => parseDesignFeedback({...valid, runId: "other"}, expected)).toThrow(/run/i);
-        expect(() => parseDesignFeedback({...valid, preferred: "C"}, expected)).toThrow(/variant|preferred/i);
-        expect(() => parseDesignFeedback({...valid, ratings: {A: 9}}, expected)).toThrow(/rating/i);
-        expect(() => parseDesignFeedback({...valid, action: "execute"}, expected)).toThrow(/action/i);
-        expect(() => parseDesignFeedback("not an object", expected)).toThrow(/object/i);
+    test("keeps C attached to its image when order changes or B is omitted", () => {
+        const [a, b, c] = fixture();
+        for (const images of [[c!, a!, b!], [a!, c!]]) {
+            const html = generateDesignBoardHtml(images);
+            expect([...html.matchAll(/<article class="variant" data-variant="([A-H])"/g)].map((match) => match[1]))
+                .toEqual(images.map((image) => image.match(/variant-([A-H])\.png$/)![1]));
+        }
+        const input = {preferred: "C", ratings: {A: 0, C: 5}, comments: {C: "Keep C"}, overall: null, regenerated: false} as const;
+        expect(parseDesignFeedback(input)).toEqual(input);
+        expect(parseDesignFeedback({...input, preferred: null, regenerated: true, regenerateAction: "more_like_C"})).toMatchObject({ratings: {A: 0, C: 5}});
     });
 
-    test("treats comments as inert data and enforces payload text limits", () => {
-        const commandLikeText = "$(touch /tmp/never-run) && rm -rf /";
-        const parsed = parseDesignFeedback({
-            runId: "run-board",
-            revision: 1,
-            action: "remix",
-            preferred: null,
-            ratings: {},
-            comments: {A: commandLikeText},
-            overall: commandLikeText,
-            remix: {layout: "A", color: "B"},
-        }, {runId: "run-board", revision: 1, labels: ["A", "B"]});
-        expect(parsed.comments.A).toBe(commandLikeText);
-        expect(parsed.overall).toBe(commandLikeText);
+    test("rejects empty, duplicate, out-of-range and non-PNG image lists", () => {
+        const [a, b, c] = fixture();
+        for (const images of [[], [a!, a!, c!], Array(9).fill(a), fixture(["I"]), fixture(["a"]), fixture(["current"])]) {
+            expect(() => generateDesignBoardHtml(images)).toThrow();
+        }
+        writeFileSync(b!, Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"));
+        expect(() => generateDesignBoardHtml([a!, b!, c!])).toThrow();
+    });
 
-        expect(() => parseDesignFeedback({
-            ...parsed,
-            overall: "x".repeat(20_001),
-        }, {runId: "run-board", revision: 1, labels: ["A", "B"]})).toThrow(/long|limit|size/i);
+    test("rejects feedback labels outside the submitted ratings set", () => {
+        const input = {preferred: "C", ratings: {A: 0, C: 5}, comments: {}, overall: null, regenerated: false} as const;
+        for (const invalid of [
+            {...input, preferred: "B"},
+            {...input, comments: {B: "Not on this Board"}},
+            {...input, regenerated: true, regenerateAction: "more_like_B"},
+            {...input, regenerated: true, regenerateAction: "more_like_I"},
+            {...input, preferred: "I", ratings: {I: 5}},
+            {...input, preferred: "a", ratings: {a: 5}},
+            {...input, preferred: null, ratings: {}, regenerated: true, regenerateAction: "different"},
+        ]) {
+            expect(() => parseDesignFeedback(invalid)).toThrow();
+        }
+    });
+
+    test("accepts all three ratings including zero for unrated variants", () => {
+        expect(parseDesignFeedback(feedback())).toEqual(feedback());
+    });
+
+    test("accepts regeneration before a preferred variant has been selected", () => {
+        const input = {...feedback(), preferred: null, regenerated: true as const, regenerateAction: "more_like_C"};
+        expect(parseDesignFeedback(input)).toEqual(input);
+    });
+
+    test("rejects missing ratings, empty comments and empty overall text", () => {
+        for (const invalid of [
+            {...feedback(), ratings: {A: 4}},
+            {...feedback(), ratings: {A: 0, B: 6, C: 0}},
+            {...feedback(), comments: {B: ""}},
+            {...feedback(), overall: ""},
+            {...feedback(), preferred: null},
+            {...feedback(), regenerated: true},
+            {...feedback(), extra: true},
+        ]) {
+            expect(() => parseDesignFeedback(invalid)).toThrow();
+        }
+    });
+
+    test("preserves user-authored comments as data", () => {
+        const text = "<script>doNotExecute()</script>";
+        const input = {...feedback(), comments: {B: text}, overall: text};
+        expect(parseDesignFeedback(input)).toEqual(input);
     });
 });

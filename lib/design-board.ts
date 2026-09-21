@@ -1,255 +1,213 @@
 /**
- * @fileoverview 校验设计反馈并生成本地设计评审页面
+ * @fileoverview 生成自包含的设计对比与反馈页面
  */
-
 import {readFileSync} from "node:fs";
+import {basename} from "node:path";
 
-import type {DesignFeedback, DesignVariant} from "./design-artifact.ts";
-
-/**
- * 设计评审页面中的单个方案
- */
-export interface DesignBoardVariant {
-    label: string;
-    imagePath: string;
-    mimeType: DesignVariant["mimeType"];
-}
+import {readImageMetadata} from "./image-metadata.ts";
 
 /**
- * 设计评审页面生成选项
+ * 生成包含真实图片和反馈控件的对比板
+ * @param images 本次确认的一至八张原标签图片路径
  */
-export interface DesignBoardOptions {
-    title: string;
-    runId: string;
-    revision: number;
-    capabilityToken: string;
-    variants: DesignBoardVariant[];
-}
-
-/**
- * 转义 HTML 文本
- * @param value 原始文本
- * @returns 转义后的文本
- */
-function escapeHtml(value: string): string {
-    return value.replace(/[&<>"']/g, (character) => ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        "\"": "&quot;",
-        "'": "&#39;",
-    }[character]!));
-}
-
-/**
- * 校验未知值为普通对象
- * @param value 待校验值
- * @param label 错误消息中的字段名
- * @returns 普通对象
- */
-function asRecord(value: unknown, label: string): Record<string, unknown> {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        throw new Error(`${label} must be an object`);
+export function generateDesignBoardHtml(images: readonly string[]): string {
+    if (images.length < 1 || images.length > 8) {
+        throw new Error("design board requires one to eight images");
     }
-    return value as Record<string, unknown>;
-}
-
-/**
- * 校验带长度上限的文本字段
- * @param value 待校验值
- * @param label 错误消息中的字段名
- * @param nullable 是否允许空值
- * @returns 已校验文本或空值
- */
-function boundedText(value: unknown, label: string, nullable = false): string | null {
-    if (nullable && value === null) {
-        return null;
-    }
-    if (typeof value !== "string") {
-        throw new Error(`${label} must be text`);
-    }
-    if (value.length > 20_000) {
-        throw new Error(`${label} exceeds the text size limit`);
-    }
-    return value;
-}
-
-/**
- * 校验设计评审页面提交的反馈
- * @param value 待校验反馈
- * @param expected 当前运行编号修订号和方案标签
- * @returns 规范化设计反馈
- */
-export function parseDesignFeedback(
-    value: unknown,
-    expected: {runId: string; revision: number; labels: readonly string[]},
-): DesignFeedback {
-    const input = asRecord(value, "feedback");
-    if (input.runId !== expected.runId) {
-        throw new Error("feedback run ID does not match this board");
-    }
-    if (input.revision !== expected.revision) {
-        throw new Error("feedback revision is stale");
-    }
-    if (!(["submit", "regenerate", "remix"] as const).includes(input.action as never)) {
-        throw new Error("feedback action must be submit, regenerate, or remix");
-    }
-    const labels = new Set(expected.labels);
-    const preferred = input.preferred;
-    if (preferred !== null && (typeof preferred !== "string" || !labels.has(preferred))) {
-        throw new Error("preferred variant is not on this board");
-    }
-
-    const ratingsInput = asRecord(input.ratings, "ratings");
-    const ratings: Record<string, number> = {};
-    for (const [label, rating] of Object.entries(ratingsInput)) {
-        if (!labels.has(label)) {
-            throw new Error(`rating references unknown variant ${label}`);
+    const labels = images.map((image) => {
+        const match = /^variant-([A-H])\.png$/.exec(basename(image));
+        if (!match) {
+            throw new Error(`design board image must be named variant-<A-H>.png: ${image}`);
         }
-        if (!Number.isInteger(rating) || (rating as number) < 0 || (rating as number) > 5) {
-            throw new Error(`rating for ${label} must be an integer from 0 to 5`);
+        return match[1]!;
+    });
+    if (new Set(labels).size !== labels.length) {
+        throw new Error("design board image labels must be distinct");
+    }
+    const cards = images.map((image, index) => {
+        const label = labels[index]!;
+        const {mimeType} = readImageMetadata(image);
+        if (mimeType !== "image/png") {
+            throw new Error(`design board image must be a valid PNG: ${image}`);
         }
-        ratings[label] = rating as number;
-    }
-
-    const commentsInput = asRecord(input.comments, "comments");
-    const comments: Record<string, string> = {};
-    for (const [label, comment] of Object.entries(commentsInput)) {
-        if (!labels.has(label)) {
-            throw new Error(`comment references unknown variant ${label}`);
-        }
-        comments[label] = boundedText(comment, `comment for ${label}`) as string;
-    }
-
-    let remix: Record<string, string> | undefined;
-    if (input.remix !== undefined) {
-        const remixInput = asRecord(input.remix, "remix");
-        remix = {};
-        for (const [part, source] of Object.entries(remixInput)) {
-            if (!/^[a-z][a-z0-9_-]{0,31}$/i.test(part)) {
-                throw new Error(`invalid remix field ${part}`);
-            }
-            const text = boundedText(source, `remix ${part}`) as string;
-            if (text.length > 200) {
-                throw new Error(`remix ${part} exceeds the text size limit`);
-            }
-            remix[part] = text;
-        }
-    }
-
-    return {
-        runId: expected.runId,
-        revision: expected.revision,
-        action: input.action as DesignFeedback["action"],
-        preferred: preferred as string | null,
-        ratings,
-        comments,
-        overall: boundedText(input.overall, "overall feedback", true),
-        ...(remix === undefined ? {} : {remix}),
-    };
-}
-
-/**
- * 生成带图片和反馈控件的设计评审页面
- * @param options 页面生成选项
- * @returns 完整 HTML 页面
- */
-export function generateDesignBoardHtml(options: DesignBoardOptions): string {
-    if (options.variants.length === 0) {
-        throw new Error("design board requires at least one variant");
-    }
-    if (!Number.isInteger(options.revision) || options.revision < 1) {
-        throw new Error("design board revision must be a positive integer");
-    }
-    const cards = options.variants.map((variant) => {
-        const label = escapeHtml(variant.label);
-        const bytes = readFileSync(variant.imagePath).toString("base64");
+        const data = readFileSync(image).toString("base64");
         return `<article class="variant" data-variant="${label}">
-  <header><strong>Option ${label}</strong></header>
-  <img src="data:${variant.mimeType};base64,${bytes}" alt="Option ${label}">
+  <h2>Option ${label}</h2>
+  <img src="data:${mimeType};base64,${data}" alt="Option ${label}">
   <div class="controls">
     <label><input type="radio" name="preferred" value="${label}"> Pick ${label}</label>
-    <span class="stars" data-variant="${label}">${[1, 2, 3, 4, 5].map((rating) =>
-        `<button type="button" class="star" data-rating="${rating}">★</button>`
+    <span class="stars" aria-label="Rate option ${label}">${[1, 2, 3, 4, 5].map((rating) =>
+        `<button type="button" class="star" data-rating="${rating}" aria-label="${rating} stars" aria-pressed="false">★</button>`
     ).join("")}</span>
-    <input class="comment" data-variant="${label}" maxlength="20000" placeholder="What works or fails?">
+    <input class="comment" maxlength="20000" aria-label="Comment on option ${label}" placeholder="What do you like or dislike?">
     <button type="button" class="more" data-variant="${label}">More like this</button>
   </div>
 </article>`;
     }).join("\n");
-    const runId = JSON.stringify(options.runId);
-    const token = JSON.stringify(options.capabilityToken);
-    const revision = JSON.stringify(options.revision);
-
     return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escapeHtml(options.title)}</title>
+<title>Design Exploration</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f6f7f9;color:#172033;font:14px/1.5 system-ui,sans-serif}
-header.top{position:sticky;top:0;z-index:2;padding:16px 24px;background:#fff;border-bottom:1px solid #dfe3ea}
-h1{font-size:18px;margin:0}.variants{max-width:1400px;margin:auto;padding:24px;display:grid;gap:24px}
-.variant{background:#fff;border:1px solid #dfe3ea;border-radius:12px;padding:16px;box-shadow:0 4px 18px #1720330d}
-.variant header{margin-bottom:12px}.variant img{display:block;width:100%;height:auto;border-radius:8px;border:1px solid #edf0f4}
-.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding-top:14px}.comment{flex:1;min-width:16rem;padding:8px}
-.star{border:0;background:transparent;color:#aab1be;font-size:20px;cursor:pointer}.star.on{color:#1d5cff}
-.actions{max-width:1400px;margin:0 auto 32px;padding:20px 24px;background:#fff;border:1px solid #dfe3ea;border-radius:12px}
-textarea{width:100%;min-height:80px;padding:10px}.buttons{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
-button.action{padding:9px 14px;border:1px solid #aab1be;border-radius:8px;background:#fff;cursor:pointer}.primary{background:#172033!important;color:#fff}
-#status{margin-top:12px;font-weight:600}.hidden{display:none}
+:root{--ground:#f6f7f9;--paper:#fff;--ink:#172033;--muted:#5d697b;--line:#dfe3ea;--accent:#1d5cff;--button:#172033;--button-ink:#fff}
+@media(prefers-color-scheme:dark){:root{--ground:#111722;--paper:#1b2331;--ink:#edf1f7;--muted:#afbacb;--line:#3a4658;--accent:#99b8ff;--button:#dce7ff;--button-ink:#142039}}
+*{box-sizing:border-box}body{margin:0;background:var(--ground);color:var(--ink);font:14px/1.5 system-ui,sans-serif}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 24px;background:var(--paper);border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0}h2{font-size:16px;margin:0 0 12px}.views{display:flex;gap:8px}
+fieldset{border:0;margin:0;padding:0;min-width:0}.variants{max-width:1400px;margin:auto;padding:24px;display:grid;gap:24px}
+.variants.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.variant{min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:16px}
+.variant img{display:block;max-width:100%;width:100%;height:auto}.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding-top:14px}
+.comment{flex:1;min-width:0;width:100%;padding:8px}.stars{display:inline-flex}.star{border:0;background:transparent;color:var(--muted);font-size:20px;padding:2px;cursor:pointer}.star.on{color:var(--accent)}
+.actions{max-width:1400px;margin:0 auto;padding:0 24px 24px;display:grid;grid-template-columns:2fr 1fr;gap:24px}.actions section{display:grid;gap:12px;align-content:start}
+textarea{width:100%;min-height:100px;resize:vertical;padding:10px}.buttons{display:flex;gap:8px;flex-wrap:wrap}
+button,input,textarea{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:4px}button{padding:8px 12px;cursor:pointer}
+button.active{outline:2px solid var(--accent)}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--button);color:var(--button-ink)}button:disabled{opacity:.55;cursor:default}#status,#feedback-copy{max-width:1400px;margin:auto;padding:16px 24px;color:var(--muted)}[hidden]{display:none!important}
+#feedback-copy{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:760px){.actions{grid-template-columns:1fr}.variants.grid{grid-template-columns:1fr}.top{flex-wrap:wrap}}
 </style>
 </head>
 <body>
-<header class="top"><h1>${escapeHtml(options.title)}</h1></header>
+<header class="top"><h1>Design Exploration</h1><div class="views"><button type="button" class="active" data-view="large" aria-pressed="true">Large</button><button type="button" data-view="grid" aria-pressed="false">Grid</button></div></header>
+<fieldset id="feedback-controls">
 <main class="variants">${cards}</main>
-<section class="actions">
-<label>Overall direction<textarea id="overall" maxlength="20000"></textarea></label>
-<div class="buttons">
-<button type="button" class="action" id="regenerate">Regenerate</button>
-<button type="button" class="action" id="remix">Remix selected details</button>
-<button type="button" class="action primary" id="submit">Submit feedback</button>
+<div class="actions">
+<section><label for="overall">Overall direction</label><textarea id="overall" maxlength="20000" placeholder="Combine elements or describe what you want to change"></textarea><button type="button" class="primary" id="submit" disabled>Take my feedback and continue →</button></section>
+<section><h2>Explore more</h2><div class="buttons"><button type="button" data-action="different">Totally different</button><button type="button" data-action="match">Match my design</button></div><input id="custom" maxlength="20000" aria-label="Custom regeneration request" placeholder="Tell us what you want different"><button type="button" id="regenerate">Regenerate →</button></section>
 </div>
-<div id="status"></div>
-</section>
+</fieldset>
+<p id="status" role="status" aria-live="polite">Select a preferred option to continue, or request new designs.</p>
+<pre id="feedback-copy" hidden></pre>
 <script>
-const runId = ${runId};
-let revision = ${revision};
-const capabilityToken = ${token};
-const ratings = {};
-const headers = {'Content-Type':'application/json','X-Parax-Design-Token':capabilityToken};
-document.querySelectorAll('.stars').forEach(group => group.querySelectorAll('.star').forEach(button => {
-  button.addEventListener('click', () => {
-    ratings[group.dataset.variant] = Number(button.dataset.rating);
-    group.querySelectorAll('.star').forEach(star => star.classList.toggle('on', Number(star.dataset.rating) <= ratings[group.dataset.variant]));
-  });
-}));
-function collect(action) {
-  const preferred = document.querySelector('input[name="preferred"]:checked');
-  const comments = {};
-  document.querySelectorAll('.comment').forEach(input => { if (input.value) comments[input.dataset.variant] = input.value; });
-  return {runId, revision, action, preferred:preferred ? preferred.value : null, ratings, comments, overall:document.getElementById('overall').value || null};
+const ratings = ${JSON.stringify(Object.fromEntries(labels.map((label) => [label, 0])))};
+const controls = document.getElementById('feedback-controls');
+const status = document.getElementById('status');
+const feedbackCopy = document.getElementById('feedback-copy');
+const submit = document.getElementById('submit');
+document.querySelectorAll('input[name="preferred"]').forEach(radio => {
+    radio.addEventListener('change', () => {
+        submit.disabled = !document.querySelector('input[name="preferred"]:checked');
+    });
+});
+let selectedAction = 'custom';
+document.querySelectorAll('[data-view]').forEach(button => {
+    button.addEventListener('click', () => {
+        document.querySelector('.variants').classList.toggle('grid', button.dataset.view === 'grid');
+        document.querySelectorAll('[data-view]').forEach(item => {
+            item.classList.toggle('active', item === button);
+            item.setAttribute('aria-pressed', String(item === button));
+        });
+    });
+});
+document.querySelectorAll('.variant').forEach(card => {
+    card.querySelectorAll('.star').forEach(button => {
+        button.addEventListener('click', () => {
+            ratings[card.dataset.variant] = Number(button.dataset.rating);
+            card.querySelectorAll('.star').forEach(star => {
+                const selected = Number(star.dataset.rating) <= ratings[card.dataset.variant];
+                star.classList.toggle('on', selected);
+                star.setAttribute('aria-pressed', String(selected));
+            });
+        });
+    });
+});
+document.querySelectorAll('[data-action]').forEach(button => {
+    button.addEventListener('click', () => {
+        selectedAction = button.dataset.action;
+        document.querySelectorAll('[data-action]').forEach(item => {
+            item.classList.toggle('active', item === button);
+        });
+    });
+});
+/**
+ * 收集方案选择和用户文字
+ */
+function collectFeedback() {
+    const selected = document.querySelector('input[name="preferred"]:checked');
+    const comments = {};
+    document.querySelectorAll('.variant').forEach(card => {
+        const text = card.querySelector('.comment').value;
+        if (text.trim()) {
+            comments[card.dataset.variant] = text;
+        }
+    });
+    const overall = document.getElementById('overall').value;
+    return {preferred:selected ? selected.value : null, ratings, comments, overall:overall.trim() ? overall : null};
 }
-async function send(payload) {
-  const response = await fetch('./api/feedback', {method:'POST', headers, body:JSON.stringify(payload)});
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error || ('HTTP ' + response.status));
-  document.getElementById('status').textContent = body.action === 'submitted' ? 'Feedback submitted.' : 'Regeneration requested.';
-  if (body.action !== 'submitted') poll();
-}
+/**
+ * 等待同一个看板重新加载
+ */
 function poll() {
-  const timer = setInterval(async () => {
-    const response = await fetch('./api/progress', {headers:{'X-Parax-Design-Token':capabilityToken}});
-    if (!response.ok) return;
-    const body = await response.json();
-    if (body.status === 'serving' && body.revision > revision) { clearInterval(timer); location.reload(); }
-  }, 2000);
+    let ticks = 0;
+    const timer = setInterval(async () => {
+        ticks++;
+        if (ticks >= 150) {
+            clearInterval(timer);
+            status.textContent = 'Timed out waiting for new designs. Return to your coding agent.';
+            return;
+        }
+        try {
+            const response = await fetch('./api/progress');
+            if (!response.ok) {
+                throw new Error('Board unavailable: HTTP ' + response.status);
+            }
+            const body = await response.json();
+            if (body.status === 'serving') {
+                clearInterval(timer);
+                location.reload();
+            }
+        } catch (error) {
+            clearInterval(timer);
+            status.textContent = 'Connection lost: ' + error.message + '. Return to your coding agent.';
+        }
+    }, 2000);
 }
-document.getElementById('submit').addEventListener('click', () => send({...collect('submit'), action: 'submit'}));
-document.getElementById('regenerate').addEventListener('click', () => send({...collect('regenerate'), action: 'regenerate'}));
-document.getElementById('remix').addEventListener('click', () => send({...collect('remix'), action: 'remix', remix:{direction:document.getElementById('overall').value}}));
-document.querySelectorAll('.more').forEach(button => button.addEventListener('click', () => send({...collect('regenerate'), action: 'regenerate', overall:'More like variant ' + button.dataset.variant})));
+/**
+ * 提交反馈并显示服务端确认结果
+ * @param regenerateAction 重新生成要求，正式提交时不传
+ */
+async function send(regenerateAction) {
+    const input = collectFeedback();
+    const regenerated = regenerateAction !== undefined;
+    if (!regenerated && input.preferred === null) {
+        status.textContent = 'Select a displayed option before submitting.';
+        return;
+    }
+    const payload = JSON.stringify({...input, regenerated, ...(regenerated ? {regenerateAction} : {})}, null, 2);
+    try {
+        const response = await fetch('./api/feedback', {
+            method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body:payload,
+        });
+        const body = await response.json();
+        if (!response.ok || body.received !== true) {
+            throw new Error(body.error || ('HTTP ' + response.status));
+        }
+        controls.disabled = true;
+        feedbackCopy.hidden = true;
+        status.textContent = regenerated ? 'Generating new designs. Continue in your coding agent.' : 'Feedback submitted. Return to your coding agent.';
+        if (regenerated) {
+            controls.hidden = true;
+            poll();
+        }
+    } catch (error) {
+        controls.disabled = false;
+        status.textContent = 'Feedback was not acknowledged: ' + error.message + '. Copy your feedback below and paste it in your coding agent.';
+        feedbackCopy.textContent = payload;
+        feedbackCopy.hidden = false;
+    }
+}
+submit.addEventListener('click', () => send());
+document.getElementById('regenerate').addEventListener('click', () => {
+    const custom = document.getElementById('custom').value;
+    send(custom.trim() ? custom : selectedAction);
+});
+document.querySelectorAll('.more').forEach(button => {
+    button.addEventListener('click', () => send('more_like_' + button.dataset.variant));
+});
 </script>
 </body>
 </html>

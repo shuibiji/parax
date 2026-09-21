@@ -268,7 +268,7 @@ describe("plan artifact CLI", () => {
             "failureModes",
             "implementationTasks",
             "caseReport",
-            "designEvidence",
+            "approvedMockups",
             "proposedDesign",
             "approvedDesignDirection",
         ]);
@@ -301,10 +301,7 @@ describe("plan artifact CLI", () => {
         });
         expect(snapshot.implementationTasks.tasks[0].id).toBe("T1");
         expect(snapshot.caseReport).toBeNull();
-        expect(snapshot.designEvidence).toEqual({
-            designReviewRunId: null,
-            approvedMockups: [],
-        });
+        expect(snapshot.approvedMockups).toEqual([]);
         expect(snapshot.proposedDesign).toBeNull();
         expect(snapshot.approvedDesignDirection).toBeNull();
         expect(snapshotResult.stdout.endsWith("\n")).toBe(true);
@@ -490,7 +487,7 @@ describe("plan artifact CLI", () => {
         writeDesignInput(proposal, "Concurrent Fixture", "Concurrent context.");
         writeFileSync(
             direction,
-            "- **Run ID:** consultation-concurrent\n- **Direction:** Preserve every section\n",
+            `${join(dir, "designs/design-system-20260910/variant-A.png")}\nPreserve every section\n`,
         );
         const staged = stageRevision(plan, readFileSync(plan, "utf8"));
 
@@ -519,7 +516,7 @@ describe("plan artifact CLI", () => {
         const revised = JSON.parse(run("read-revision", staged.body).stdout);
         expect(revised.body).toContain("NO UNRESOLVED DECISIONS");
         expect(revised.body).toContain("# Design System — Concurrent Fixture");
-        expect(revised.body).toContain("consultation-concurrent");
+        expect(revised.approvedDesignDirection).toBe(`${join(dir, "designs/design-system-20260910/variant-A.png")}\nPreserve every section\n`);
         expect(readdirSync(dir).some((name) => name.includes(".tmp") || name.endsWith(".lock")))
             .toBe(false);
     });
@@ -577,33 +574,32 @@ describe("plan artifact CLI", () => {
     });
 
     test("replaces approved mockups in a revision", () => {
-        const {root, plan} = fixture();
+        const {home, dir, plan} = fixture();
         const staged = stageRevision(plan, readFileSync(plan, "utf8"));
-        const mockups = join(root, "approved-mockups.md");
-        writeFileSync(mockups, [
-            "| Screen/Section | Mockup Path | Run ID | Direction | Notes |",
-            "|----------------|-------------|--------|-----------|-------|",
-            "| Settings | artifacts/settings.html | artifact-1 | Compact layout | Approved |",
-            "",
-        ].join("\n"));
+        const input = join(home, ".parax", "tmp", "approved-mockups.json");
+        const mockups = [{
+            screen: "Settings",
+            path: join(dir, "designs/settings-20260910/variant-A.png"),
+            direction: "Compact layout",
+            notes: "Keep keyboard access",
+        }];
+        writeFileSync(input, JSON.stringify({mockups}) + "\n");
 
-        expect(run("replace-mockups", staged.body, mockups, "design-review-1")).toEqual({
+        expect(run("replace-mockups", staged.body, input)).toEqual({
             status: 0,
             stdout: "APPROVED_MOCKUPS_REPLACED\n",
             stderr: "",
         });
-        const snapshot = JSON.parse(run("read-revision", staged.body).stdout);
-        expect(snapshot.designEvidence).toEqual({
-            designReviewRunId: "design-review-1",
-            approvedMockups: [{
-                screen: "Settings",
-                path: "artifacts/settings.html",
-                runId: "artifact-1",
-                direction: "Compact layout",
-                notes: "Approved",
-            }],
-        });
+        const readback = run("read-revision", staged.body);
+        expect(readback.status, readback.stderr).toBe(0);
+        const snapshot = JSON.parse(readback.stdout);
+        expect(snapshot.approvedMockups).toEqual(mockups);
+        expect(snapshot.body).toContain("| Screen/Section | Mockup Path | Direction | Notes |");
         expect(readFileSync(plan, "utf8")).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(run("publish-revision", plan, staged.body).status).toBe(0);
+        const published = run("read-published", plan);
+        expect(published.status, published.stderr).toBe(0);
+        expect(JSON.parse(published.stdout).approvedMockups).toEqual(mockups);
     });
 
     test("keeps durable and staged writer targets separate", () => {

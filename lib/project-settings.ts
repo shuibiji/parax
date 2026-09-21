@@ -95,7 +95,7 @@ export function paraxStateRoot(env: Readonly<NodeJS.ProcessEnv> = process.env): 
  * @param slug 项目标识
  * @returns 安全项目标识
  */
-function safeSlug(slug: string): string {
+export function safeSlug(slug: string): string {
     if (!PROJECT_SLUG.test(slug) || /^\.+$/.test(slug)) {
         throw new Error(`invalid project slug: ${slug}`);
     }

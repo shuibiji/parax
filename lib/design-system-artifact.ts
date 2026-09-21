@@ -653,7 +653,7 @@ function cleanupDesignSystemTemps(target: string): void {
 /**
  * 校验批准记录后原子写入设计系统文件
  * @param options 目标内容批准目录和可选当前摘要
- * @returns 写入状态内容摘要和批准运行编号
+ * @returns 写入状态内容摘要和批准方式
  */
 export function writeDesignSystem(options: {
     target: string;
@@ -665,7 +665,6 @@ export function writeDesignSystem(options: {
     changed: boolean;
     digest: string;
     approvalMode: "run" | "text";
-    approvalRunId: string | null;
 } {
     const target = canonicalDesignSystemTarget(options.target);
     const design = parseDesignSystem(options.content);
@@ -675,15 +674,7 @@ export function writeDesignSystem(options: {
     const approval = options.approvalRunDir
         ? readDesignApproval(options.approvalRunDir)
         : null;
-    if (
-        approval !== null
-        && approval.kind !== "consultation"
-        && approval.kind !== "plan-review"
-    ) {
-        throw new Error(`design system approval cannot come from ${approval.kind}`);
-    }
     const approvalMode = approval === null ? "text" : "run";
-    const approvalRunId = approval?.runId ?? null;
     const digest = designSystemDigest(design.content);
     return withFileLock(target, "DESIGN.md", () => {
         cleanupDesignSystemTemps(target);
@@ -695,7 +686,7 @@ export function writeDesignSystem(options: {
             const current = inspected.design;
             const currentDigest = designSystemDigest(current.content);
             if (currentDigest === digest) {
-                return {changed: false, digest, approvalMode, approvalRunId};
+                return {changed: false, digest, approvalMode};
             }
             if (!options.expectedCurrentDigest || options.expectedCurrentDigest !== currentDigest) {
                 throw new Error("DESIGN.md conflicts with the approved content; the current digest must be confirmed");
@@ -721,14 +712,14 @@ export function writeDesignSystem(options: {
         ) {
             throw new Error(`DESIGN.md failed strict readback: ${target}`);
         }
-        return {changed: true, digest, approvalMode, approvalRunId};
+        return {changed: true, digest, approvalMode};
     });
 }
 
 /**
  * 将结构化语义输入合并并发布到正式设计系统
  * @param options 目标语义输入批准目录和可选当前摘要
- * @returns 写入状态内容摘要和批准运行编号
+ * @returns 写入状态内容摘要和批准方式
  */
 export function writeDesignSystemInput(options: {
     target: string;
@@ -740,7 +731,6 @@ export function writeDesignSystemInput(options: {
     changed: boolean;
     digest: string;
     approvalMode: "run" | "text";
-    approvalRunId: string | null;
 } {
     const target = canonicalDesignSystemTarget(options.target);
     const inspected = inspectDesignSystem(target);

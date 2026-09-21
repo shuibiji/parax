@@ -2,12 +2,14 @@
  * @fileoverview 解析并校验 CASE 场景关联的视觉目标标记
  */
 
+import {isAbsolute} from "node:path";
+
 /**
  * CASE 场景关联的视觉目标
  */
 export interface CaseVisualTarget {
     scenarioId: string;
-    runId: string;
+    path: string;
 }
 
 /**
@@ -19,7 +21,7 @@ interface ParsedTargets {
 }
 
 // CASE 视觉目标的隐藏标记
-const TARGET_MARKER = /^\s*<!--\s*parax-visual-target:\s*([A-Za-z0-9][A-Za-z0-9._-]{0,127})\s*-->\s*$/;
+const TARGET_MARKER = /^\s*<!--\s*parax-visual-target:\s*(.*?)\s*-->\s*$/;
 
 /**
  * 解析 CASE 文本中的视觉目标
@@ -68,9 +70,13 @@ function parseTargets(text: string): ParsedTargets {
         if (!marker) {
             continue;
         }
-        const runId = marker[1]!;
+        const path = marker[1]!;
+        if (!isAbsolute(path)) {
+            problems.push(`Visual target path must be absolute: ${path}`);
+            continue;
+        }
         if (currentScenario === null) {
-            problems.push(`Visual target marker appears outside a CASE scenario: ${runId}`);
+            problems.push(`Visual target marker appears outside a CASE scenario: ${path}`);
             continue;
         }
         currentMarkers += 1;
@@ -80,7 +86,7 @@ function parseTargets(text: string): ParsedTargets {
             }
             continue;
         }
-        targets.push({scenarioId: currentScenario, runId});
+        targets.push({scenarioId: currentScenario, path});
     }
     return {targets, problems};
 }
@@ -99,30 +105,30 @@ export function extractCaseVisualTargets(text: string): CaseVisualTarget[] {
 }
 
 /**
- * 校验 CASE 视觉目标与已批准运行记录的对应关系
+ * 校验 CASE 视觉目标与已批准图片的对应关系
  * @param text CASE 文本
- * @param approvedRunIds 已批准的运行编号
+ * @param approvedPaths 已批准图片的准确路径
  * @returns 视觉目标问题列表
  */
-export function checkCaseVisualTargets(text: string, approvedRunIds?: readonly string[]): string[] {
+export function checkCaseVisualTargets(text: string, approvedPaths?: readonly string[]): string[] {
     const parsed = parseTargets(text);
-    if (approvedRunIds === undefined) {
+    if (approvedPaths === undefined) {
         return parsed.problems;
     }
 
-    const approved = new Set(approvedRunIds);
+    const approved = new Set(approvedPaths);
     const referenced = new Set<string>();
     const problems = [...parsed.problems];
     for (const target of parsed.targets) {
-        if (!approved.has(target.runId)) {
-            problems.push(`${target.scenarioId} references unknown visual target: ${target.runId}`);
+        if (!approved.has(target.path)) {
+            problems.push(`${target.scenarioId} references unknown visual target: ${target.path}`);
         } else {
-            referenced.add(target.runId);
+            referenced.add(target.path);
         }
     }
-    for (const runId of approvedRunIds) {
-        if (!referenced.has(runId)) {
-            problems.push(`Approved visual target has no CASE scenario: ${runId}`);
+    for (const path of approvedPaths) {
+        if (!referenced.has(path)) {
+            problems.push(`Approved visual target has no CASE scenario: ${path}`);
         }
     }
     return problems;

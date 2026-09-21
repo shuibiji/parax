@@ -7,14 +7,14 @@
     {
       "id": "intake-and-system",
       "file": "intake-and-system.md",
-      "title": "Product intake and Design System evidence",
-      "trigger": "reading product context, repository conventions, Design sources, and taste evidence"
+      "title": "Task context, Design System evidence, and optional research",
+      "trigger": "reading task context, existing Design sources, Taste, and optional research"
     },
     {
       "id": "visual-and-publication",
       "file": "visual-and-publication.md",
-      "title": "Optional visual comparison and approved publication",
-      "trigger": "running the optional visual comparison and preparing the approved artifact publication"
+      "title": "Complete proposal, visual previews, and confirmed publication",
+      "trigger": "forming the complete proposal after research and independent suggestions, then confirming previews and publication"
     }
   ]
 }

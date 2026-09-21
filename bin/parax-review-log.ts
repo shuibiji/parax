@@ -12,19 +12,13 @@ import {
     readdirSync,
     rmSync,
 } from "node:fs";
-import {basename, dirname, join, resolve} from "node:path";
+import {basename, join, resolve} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
-import {checkCaseShape} from "../lib/bdd-case-shape.ts";
 import {checkCaseVisualTargets} from "../lib/case-visual-target.ts";
-import {
-    PLAN_FILE_PATTERN,
-    checkPlanArtifactShape,
-    extractCaseReport,
-    extractDesignEvidence,
-} from "../lib/plan-artifact.ts";
 import {collaborationPaths, paraxStateRoot} from "../lib/project-settings.ts";
 import {getConfigValue} from "./parax-config.ts";
+import {snapshotDurablePlan} from "./parax-plan.ts";
 import {deriveSlug, sanitizeBranch} from "./parax-slug.ts";
 
 interface ReviewContract {
@@ -47,8 +41,6 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const REVIEW_LOG_FILENAME = /^[a-z0-9]+(?:-[a-z0-9]+)*-reviews\.jsonl$/;
 // 单个分支评审台账和批量语义输入的最大字节数
 const MAX_REVIEW_TEXT_BYTES = 32 * 1024 * 1024;
-// Autoplan 绑定的正式计划最大字节数
-const MAX_PLAN_TEXT_BYTES = 16 * 1024 * 1024;
 // 台账原子写入中断后可能遗留的受管临时文件
 const REVIEW_ATOMIC_TEMP = /^[a-z0-9]+(?:-[a-z0-9]+)*-reviews\.jsonl\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/i;
 // 各类评审记录的字段和状态闭集
@@ -62,11 +54,12 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
         statuses: ["clean", "issues_open"],
     },
     "plan-design-review": {
-        required: [
-            "plan", "unresolved", "issues_found", "visual_status",
-            "design_review_run_id", "approved_mockup_run_ids",
-        ],
-        optional: ["via"],
+        required: ["plan", "initial_score", "overall_score", "unresolved", "decisions_made"],
+        statuses: ["clean", "issues_open"],
+    },
+    "design-outside-voices": {
+        required: ["source"],
+        optional: ["plan"],
         statuses: ["clean", "issues_found"],
     },
     "plan-eng-review": {
@@ -78,9 +71,7 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
         statuses: ["clean", "issues_found"],
     },
     "plan-case": {
-        required: [
-            "plan", "plan_sha256", "design_review_run_id", "approved_mockup_run_ids",
-        ],
+        required: ["plan", "plan_sha256"],
         statuses: ["clean"],
     },
     "autoplan-voices": {
@@ -141,9 +132,17 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
     },
 };
 
+// Autoplan 批量发布仍使用自己的设计评审字段
+const AUTOPLAN_DESIGN_REVIEW_CONTRACT: ReviewContract = {
+    required: ["plan", "unresolved", "issues_found", "visual_status", "design_review_run_id", "approved_mockup_run_ids"],
+    optional: ["via"],
+    statuses: ["clean", "issues_found"],
+};
+
 // 必须保存为非负整数的计数字段
 const COUNT_FIELDS = new Set([
     "unresolved",
+    "decisions_made",
     "issues_found",
     "critical_gaps",
     "scope_proposed",
@@ -306,14 +305,9 @@ function reviewFamilyLockPath(slug: string): string {
  * 严格读取评审台账机制使用的文本文件
  * @param path 文件路径
  * @param label 错误标签
- * @param maxBytes 最大字节数
  * @returns 经过字节合同校验的文本
  */
-function readStrictText(
-    path: string,
-    label: string,
-    maxBytes: number = MAX_REVIEW_TEXT_BYTES,
-): string {
+function readStrictText(path: string, label: string): string {
     let stats;
     try {
         stats = lstatSync(path);
@@ -323,8 +317,8 @@ function readStrictText(
     if (!stats.isFile()) {
         throw new Error(`${label} must be a regular file: ${path}`);
     }
-    if (stats.size > maxBytes) {
-        throw new Error(`${label} exceeds ${maxBytes} bytes: ${path}`);
+    if (stats.size > MAX_REVIEW_TEXT_BYTES) {
+        throw new Error(`${label} exceeds ${MAX_REVIEW_TEXT_BYTES} bytes: ${path}`);
     }
     let bytes: Buffer;
     try {
@@ -416,7 +410,7 @@ function reviewPlanError(record: Record<string, unknown>): string {
             ? ""
             : `${type} record requires a canonical plan basename or none`;
     }
-    if (type === "design-review" || type === "qa") {
+    if (type === "design-review" || type === "qa" || type === "design-outside-voices") {
         return !hasPlan || validPlan
             ? ""
             : `plan-bound ${type} record requires a canonical plan basename`;
@@ -542,6 +536,8 @@ function projectReviewRecords(slug: string): Record<string, unknown>[] {
 export const REVIEW_LOG_SUBCOMMANDS = [
     "write",
     "write-plan-review",
+    "write-plan-design-review",
+    "write-design-outside-voices",
     "write-autoplan",
     "read-plan-case",
     "write-plan-case",
@@ -685,7 +681,9 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
     if (typeof type !== "string" || !Object.hasOwn(REVIEW_CONTRACTS, type)) {
         return "type must be a known review record type";
     }
-    const contract = REVIEW_CONTRACTS[type]!;
+    const contract = type === "plan-design-review" && record["via"] === "autoplan"
+        ? AUTOPLAN_DESIGN_REVIEW_CONTRACT
+        : REVIEW_CONTRACTS[type]!;
     const autoplanPlanReview = type === "plan-review" && record["via"] === "autoplan";
     const required = autoplanPlanReview
         ? ["plan", "unresolved", "issues_found"]
@@ -734,6 +732,11 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         && (typeof record["plan_sha256"] !== "string" || !/^[a-f0-9]{64}$/.test(record["plan_sha256"]))
     ) {
         return "plan_sha256 must be a lowercase SHA-256 digest";
+    }
+    for (const field of ["initial_score", "overall_score"]) {
+        if (record[field] !== undefined && (!Number.isInteger(record[field]) || (record[field] as number) < 0 || (record[field] as number) > 10)) {
+            return `${field} must be an integer in [0, 10]`;
+        }
     }
     const qualityScore = record["quality_score"];
     if (
@@ -939,7 +942,7 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
     }
     if (
         type === "plan-review"
-        || type === "plan-design-review"
+        || (type === "plan-design-review" && record["via"] === "autoplan")
         || type === "plan-eng-review"
     ) {
         if ((record["unresolved"] as number) > (record["issues_found"] as number)) {
@@ -980,7 +983,15 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
             }
         }
     }
-    if (type === "plan-design-review") {
+    if (type === "plan-design-review" && record["via"] !== "autoplan") {
+        const expected = (record["overall_score"] as number) >= 8 && record["unresolved"] === 0
+            ? "clean"
+            : "issues_open";
+        if (record["status"] !== expected) {
+            return `plan-design-review status must be ${expected} for its overall_score and unresolved`;
+        }
+    }
+    if (type === "plan-design-review" && record["via"] === "autoplan") {
         if (record["status"] === "clean" && record["unresolved"] !== 0) {
             return "clean plan-design-review requires zero unresolved decisions";
         }
@@ -1254,8 +1265,12 @@ function canonicalCases(value: unknown): Record<string, unknown>[] {
  */
 function canonicalReviewRecord(record: Record<string, unknown>): Record<string, unknown> {
     const type = record["type"] as string;
-    const contract = REVIEW_CONTRACTS[type]!;
-    const fields = type === "outside-voice" && record["phase"] === "plan-review"
+    const contract = type === "plan-design-review" && record["via"] === "autoplan"
+        ? AUTOPLAN_DESIGN_REVIEW_CONTRACT
+        : REVIEW_CONTRACTS[type]!;
+    const fields = (type === "plan-design-review" && record["via"] !== "autoplan") || type === "design-outside-voices"
+        ? ["type", "ts", "status", ...contract.required, ...(contract.optional ?? []), "commit"]
+        : type === "outside-voice" && record["phase"] === "plan-review"
         ? [
             ...COMMON_REVIEW_FIELDS,
             "plan", "phase", "source", "findings",
@@ -1398,9 +1413,14 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
             },
         };
     }
+    if (rawCmd === "write-design-outside-voices" && args.length === 0) {
+        return {ok: true, value: {cmd: rawCmd}};
+    }
     if (
         rawCmd === "read-plan-case"
         || rawCmd === "write-plan-review"
+        || rawCmd === "write-plan-design-review"
+        || rawCmd === "write-design-outside-voices"
         || rawCmd === "dashboard"
         || rawCmd === "render-report"
     ) {
@@ -1552,6 +1572,35 @@ function readPlanReviewInput(): {
 }
 
 /**
+ * 读取设计评审完成分数或可选检查的闭集语义输入
+ * @param type 设计评审记录类型
+ * @returns 经过字段校验的语义输入
+ */
+function readDesignReviewInput(type: "plan-design-review" | "design-outside-voices"): Record<string, unknown> {
+    const bytes = readFileSync(0);
+    if (bytes.length > MAX_REVIEW_TEXT_BYTES) {
+        throw new Error(`${type} input exceeds ${MAX_REVIEW_TEXT_BYTES} bytes`);
+    }
+    let text: string;
+    try {
+        text = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+    } catch {
+        throw new Error(`${type} input must be valid UTF-8`);
+    }
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch {
+        throw new Error(`${type} input must be valid JSON`);
+    }
+    const key = type === "plan-design-review" ? "planDesignReview" : "designOutsideVoices";
+    const root = strictInputObject(parsed, [key], `${type} input`);
+    return strictInputObject(root[key], type === "plan-design-review"
+        ? ["initial_score", "overall_score", "unresolved", "decisions_made"]
+        : ["status", "source"], `${type} input ${key}`);
+}
+
+/**
  * 严格读取 Autoplan 评审批量语义输入
  * @param path 临时 JSON 输入路径
  * @returns 由写入器补齐固定身份后的评审记录
@@ -1658,42 +1707,23 @@ interface BoundReviewPlan {
     planPath: string;
     sha256: string;
     planBasename: string;
-    designReviewRunId: string;
-    approvedMockupRunIds: string[];
+    approvedMockupPaths: string[];
     caseReport: string | null;
 }
 
 /**
- * 严格校验评审记录绑定的最终计划
- * @param slug 项目标识
+ * 从完整计划快照提取评审记录需要的内容
  * @param rawPlanPath 正式计划路径
  * @returns 规范计划状态
  */
-function validateReviewPlan(
-    slug: string,
-    rawPlanPath: string,
-): BoundReviewPlan {
-    const planPath = resolve(rawPlanPath);
-    if (
-        dirname(planPath) !== collaborationPaths(repositoryRoot(), slug).planDir
-        || !PLAN_FILE_PATTERN.test(basename(planPath))
-    ) {
-        throw new Error("Review Ledger input has an invalid Plan path");
-    }
-    const plan = readStrictText(planPath, "Review Ledger Plan", MAX_PLAN_TEXT_BYTES);
-    const problems = checkPlanArtifactShape(plan);
-    if (problems.length > 0) {
-        throw new Error(problems.map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
-    }
-    const sha256 = createHash("sha256").update(plan).digest("hex");
-    const designEvidence = extractDesignEvidence(plan);
+function validateReviewPlan(rawPlanPath: string): BoundReviewPlan {
+    const snapshot = snapshotDurablePlan(rawPlanPath);
     return {
-        planPath,
-        sha256,
-        planBasename: basename(planPath),
-        designReviewRunId: designEvidence.designReviewRunId ?? "none",
-        approvedMockupRunIds: designEvidence.approvedMockups.map((mockup) => mockup.runId),
-        caseReport: extractCaseReport(plan),
+        planPath: snapshot.planPath,
+        sha256: createHash("sha256").update(snapshot.body).digest("hex"),
+        planBasename: basename(snapshot.planPath),
+        approvedMockupPaths: snapshot.approvedMockups.map((mockup) => mockup.path),
+        caseReport: snapshot.caseReport,
     };
 }
 
@@ -1767,12 +1797,14 @@ function reviewCommitDrift(commit: unknown, head: string): string {
 
 /**
  * 生成严格台账对应的 Dashboard
- * @param slug 项目标识
- * @param plan 当前计划
+ * @param records 当前计划在有效期内的严格记录
+ * @param skipEngReview 是否跳过工程评审要求
  * @returns 固定状态表
  */
-function renderReviewDashboard(slug: string, plan: BoundReviewPlan): string {
-    const records = freshReviewRecords(recordsForPlan(slug, plan.planBasename));
+function renderReviewDashboard(
+    records: readonly Record<string, unknown>[],
+    skipEngReview: boolean,
+): string {
     const head = currentCommit();
     if (!head) {
         throw new Error("cannot resolve current Git commit");
@@ -1798,10 +1830,13 @@ function renderReviewDashboard(slug: string, plan: BoundReviewPlan): string {
         const outside = type === "outside-voice" && latest !== null
             ? ` (${String(latest["source"])}; ${String(latest["findings"])} findings; ${String(latest["consensus_confirmed"])} confirmed; ${String(latest["consensus_disagree"])} disagree)`
             : "";
+        const design = type === "plan-design-review" && latest !== null && latest["via"] !== "autoplan"
+            ? `; score ${latest["initial_score"]} → ${latest["overall_score"]}; ${latest["unresolved"]} unresolved; ${latest["decisions_made"]} decisions`
+            : "";
         const via = latest?.["via"] ? ` (via /${String(latest["via"])})` : "";
         const status = latest === null
             ? "not run"
-            : `${String(latest["status"])}${outside}${via}`;
+            : `${String(latest["status"])}${outside}${design}${via}`;
         lines.push(
             `| ${label} | ${matching.length} | ${latest ? reviewDisplayTime(latest["ts"]) : "—"} | ${status} | ${latest ? reviewCommitDrift(latest["commit"], head) : "—"} |`,
         );
@@ -1812,7 +1847,7 @@ function renderReviewDashboard(slug: string, plan: BoundReviewPlan): string {
     lines.push(
         "",
         `| Mode | ${planReview?.["mode"] ?? "not run"} |`,
-        `| Skip Eng Review | ${getConfigValue("skip_eng_review")} |`,
+        `| Skip Eng Review | ${skipEngReview} |`,
     );
     return `${lines.join("\n")}\n`;
 }
@@ -1842,12 +1877,14 @@ function reportRow(
 
 /**
  * 生成当前计划的固定评审报告正文
- * @param slug 项目标识
- * @param plan 当前计划
+ * @param records 当前计划在有效期内的严格记录
+ * @param skipEngReview 是否跳过工程评审要求
  * @returns 不含二级标题的 Markdown 正文
  */
-function renderReviewReport(slug: string, plan: BoundReviewPlan): string {
-    const records = freshReviewRecords(recordsForPlan(slug, plan.planBasename));
+function renderReviewReport(
+    records: readonly Record<string, unknown>[],
+    skipEngReview: boolean,
+): string {
     const byType = (type: string) => records.filter((record) => record["type"] === type);
     const planReviews = byType("plan-review");
     const outsideReviews = byType("outside-voice")
@@ -1856,13 +1893,15 @@ function renderReviewReport(slug: string, plan: BoundReviewPlan): string {
     const designReviews = byType("plan-design-review");
     const latestPlan = latestReviewRecord(planReviews);
     const latestOutside = latestReviewRecord(outsideReviews);
+    const latestEngineering = latestReviewRecord(engineeringReviews);
+    const latestDesign = latestReviewRecord(designReviews);
     const lines = [
         "| Review | Trigger | Why | Runs | Status | Findings |",
         "|--------|---------|-----|------|--------|----------|",
         reportRow(
             "Plan Review",
             "/parax:plan-review",
-            "Scope and product direction",
+            "Scope and technical direction",
             planReviews,
             (record) => (
                 `${record["issues_found"]} issues · ${record["critical_gaps"]} critical gaps`
@@ -1871,7 +1910,7 @@ function renderReviewReport(slug: string, plan: BoundReviewPlan): string {
         reportRow(
             "Outside Voice",
             "automatic",
-            "Independent dual review",
+            "Independent plan challenge",
             outsideReviews,
             (record) => (
                 `${record["findings"]} findings · ${record["consensus_confirmed"]} confirmed · ${record["consensus_disagree"]} disagree`
@@ -1889,9 +1928,11 @@ function renderReviewReport(slug: string, plan: BoundReviewPlan): string {
         reportRow(
             "Plan Design Review",
             "/parax:plan-design-review",
-            "UI and UX",
+            "UI and UX gaps",
             designReviews,
-            (record) => `${record["issues_found"]} issues`,
+            (record) => record["via"] === "autoplan"
+                ? `${record["issues_found"]} issues`
+                : `score: ${record["initial_score"]}/10 → ${record["overall_score"]}/10, ${record["decisions_made"]} decisions`,
         ),
         "",
     ];
@@ -1901,18 +1942,27 @@ function renderReviewReport(slug: string, plan: BoundReviewPlan): string {
             "",
         );
     }
-    const verdict = latestPlan === null
-        ? "NOT RUN"
-        : latestPlan["status"] === "clean"
-            ? "CLEAN"
-            : "ISSUES OPEN";
+    const verdict: string[] = [];
+    for (const [label, record] of [
+        ["Plan Review", latestPlan],
+        ["Plan Design Review", latestDesign],
+        ["Plan Eng Review", latestEngineering],
+    ] as const) {
+        if (record?.["status"] === "clean") {
+            verdict.push(`${label} clean`);
+        }
+    }
+    if (latestEngineering?.["status"] !== "clean" && !skipEngReview) {
+        verdict.push("eng review required");
+    }
     lines.push(
-        `**VERDICT:** ${verdict}`,
+        `**VERDICT:** ${verdict.join("; ") || "No clean reviews"}`,
         `**MODE:** ${latestPlan?.["mode"] ?? "not run"}`,
         `**SCOPE:** proposed ${latestPlan?.["scope_proposed"] ?? 0} · accepted ${latestPlan?.["scope_accepted"] ?? 0} · deferred ${latestPlan?.["scope_deferred"] ?? 0}`,
         "",
     );
-    const unresolved = Number(latestPlan?.["unresolved"] ?? 0);
+    const unresolved = [latestPlan, latestDesign, latestEngineering]
+        .reduce((sum, record) => sum + Number(record?.["unresolved"] ?? 0), 0);
     lines.push(unresolved === 0
         ? "NO UNRESOLVED DECISIONS"
         : `UNRESOLVED DECISIONS: ${unresolved}`);
@@ -1921,15 +1971,13 @@ function renderReviewReport(slug: string, plan: BoundReviewPlan): string {
 
 /**
  * 将固定评审报告写入私有临时文件
- * @param slug 项目标识
- * @param plan 当前计划
+ * @param content 固定报告正文
  * @returns 临时报告路径
  */
-function writeReviewReportTemp(slug: string, plan: BoundReviewPlan): string {
+function writeReviewReportTemp(content: string): string {
     const directory = join(paraxStateRoot(), "tmp");
     mkdirSync(directory, {recursive: true});
     const path = join(directory, `review-report-${process.pid}-${randomUUID()}.md`);
-    const content = renderReviewReport(slug, plan);
     writeFileAtomic(path, content, 0o600);
     if (readStrictText(path, "Review Report") !== content) {
         throw new Error("REVIEW_REPORT: STRICT_READBACK_MISMATCH");
@@ -1945,14 +1993,8 @@ function assertPublishedPlanCase(plan: BoundReviewPlan): void {
     if (plan.caseReport === null) {
         throw new Error("PLAN_CASE: MISSING_CASE_REPORT");
     }
-    const problems = [
-        ...checkCaseShape(plan.caseReport).map((problem) =>
-            `INVALID_CASE${problem.block ? ` ${problem.block}` : ""}: ${problem.problem}`
-        ),
-        ...checkCaseVisualTargets(plan.caseReport, plan.approvedMockupRunIds).map((problem) =>
-            `INVALID_CASE_VISUAL_TARGET: ${problem}`
-        ),
-    ];
+    const problems = checkCaseVisualTargets(plan.caseReport, plan.approvedMockupPaths)
+        .map((problem) => `INVALID_CASE_VISUAL_TARGET: ${problem}`);
     if (problems.length > 0) {
         throw new Error(problems.join("\n"));
     }
@@ -2034,17 +2076,6 @@ function readPlanCaseState(
         plan.planBasename,
         "plan-eng-review",
     );
-    if (engineeringReview !== null) {
-        const recordedRunId = engineeringReview["design_review_run_id"];
-        const recordedMockups = [...engineeringReview["approved_mockup_run_ids"] as string[]].sort();
-        const currentMockups = [...plan.approvedMockupRunIds].sort();
-        if (
-            recordedRunId !== plan.designReviewRunId
-            || JSON.stringify(recordedMockups) !== JSON.stringify(currentMockups)
-        ) {
-            throw new Error("PLAN_CASE: STALE_DESIGN_REVIEW");
-        }
-    }
     const newestReview = [planReview, engineeringReview]
         .filter((record): record is Record<string, unknown> => record !== null)
         .sort((left, right) => String(left["ts"]).localeCompare(String(right["ts"])))
@@ -2052,8 +2083,6 @@ function readPlanCaseState(
     return {
         planPath: plan.planPath,
         planBasename: plan.planBasename,
-        designReviewRunId: plan.designReviewRunId,
-        approvedMockupRunIds: plan.approvedMockupRunIds,
         planReview: planCaseReviewState(planReview),
         engineeringReview: planCaseReviewState(engineeringReview),
         newestReview: newestReview === null
@@ -2217,6 +2246,29 @@ function dispatch(argv: readonly string[]): number {
     const cmd = parsed.value.cmd;
     const slug = deriveSlug();
 
+    if (cmd === "write-plan-design-review" || cmd === "write-design-outside-voices") {
+        try {
+            const type = cmd === "write-plan-design-review" ? "plan-design-review" : "design-outside-voices";
+            const input = readDesignReviewInput(type);
+            const status = type === "plan-design-review"
+                ? (input["overall_score"] as number) >= 8 && input["unresolved"] === 0 ? "clean" : "issues_open"
+                : input["status"];
+            const record = {type, ...input, status};
+            const planPath = parsed.value.planPath;
+            const written = planPath === undefined
+                ? writeReviewRecords(slug, [record], false)
+                : withFileLock(planPath, `${type} ledger`, () => {
+                    const plan = validateReviewPlan(planPath);
+                    return writeReviewRecords(slug, [{...record, plan: plan.planBasename}], false);
+                });
+            process.stdout.write(`${JSON.stringify(written)}\n`);
+            return 0;
+        } catch (error) {
+            process.stderr.write(`review-log ${cmd}: ${(error as Error).message}\n`);
+            return 1;
+        }
+    }
+
     if (cmd === "write-plan-review") {
         try {
             const input = readPlanReviewInput();
@@ -2224,7 +2276,7 @@ function dispatch(argv: readonly string[]): number {
                 parsed.value.planPath!,
                 "standalone Plan Review ledger",
                 () => {
-                    const plan = validateReviewPlan(slug, parsed.value.planPath!);
+                    const plan = validateReviewPlan(parsed.value.planPath!);
                     const status = input.planReview["unresolved"] === 0
                         && input.planReview["critical_gaps"] === 0
                         ? "clean"
@@ -2266,15 +2318,18 @@ function dispatch(argv: readonly string[]): number {
                 parsed.value.planPath!,
                 `Plan Review ${cmd}`,
                 () => {
-                    const plan = validateReviewPlan(slug, parsed.value.planPath!);
-                    return cmd === "dashboard"
-                        ? renderReviewDashboard(slug, plan)
-                        : writeReviewReportTemp(slug, plan);
+                    const plan = validateReviewPlan(parsed.value.planPath!);
+                    const records = freshReviewRecords(recordsForPlan(slug, plan.planBasename));
+                    const skipEngReview = getConfigValue("skip_eng_review") === "true";
+                    const dashboard = renderReviewDashboard(records, skipEngReview);
+                    if (cmd === "dashboard") {
+                        return dashboard;
+                    }
+                    const reportPath = writeReviewReportTemp(renderReviewReport(records, skipEngReview));
+                    return `${JSON.stringify({dashboard, reportPath})}\n`;
                 },
             );
-            process.stdout.write(cmd === "dashboard"
-                ? output
-                : `REVIEW_REPORT_TEMP=${output}\n`);
+            process.stdout.write(output);
             return 0;
         } catch (error) {
             process.stderr.write(`review-log ${cmd}: ${(error as Error).message}\n`);
@@ -2288,10 +2343,7 @@ function dispatch(argv: readonly string[]): number {
                 parsed.value.planPath!,
                 "Plan Case review readiness",
                 () => {
-                    const plan = validateReviewPlan(
-                        slug,
-                        parsed.value.planPath!,
-                    );
+                    const plan = validateReviewPlan(parsed.value.planPath!);
                     return readPlanCaseState(slug, plan);
                 },
             );
@@ -2313,10 +2365,7 @@ function dispatch(argv: readonly string[]): number {
                     parsed.value.planPath!,
                     "Autoplan final Plan review ledger",
                     () => {
-                        const plan = validateReviewPlan(
-                            slug,
-                            parsed.value.planPath!,
-                        );
+                        const plan = validateReviewPlan(parsed.value.planPath!);
                         const inputs = readAutoplanReviewInput(parsed.value.inputPath!)
                             .map((record) => record["type"] === "autoplan-voices"
                                 ? record
@@ -2329,10 +2378,7 @@ function dispatch(argv: readonly string[]): number {
                     parsed.value.planPath!,
                     "Plan Case final review ledger",
                     () => {
-                        const plan = validateReviewPlan(
-                            slug,
-                            parsed.value.planPath!,
-                        );
+                        const plan = validateReviewPlan(parsed.value.planPath!);
                         assertPublishedPlanCase(plan);
                         const input = readPlanCaseWriteInput(parsed.value.inputPath!);
                         return writeReviewRecords(slug, [{
@@ -2340,8 +2386,6 @@ function dispatch(argv: readonly string[]): number {
                             status: "clean",
                             plan: plan.planBasename,
                             plan_sha256: plan.sha256,
-                            design_review_run_id: plan.designReviewRunId,
-                            approved_mockup_run_ids: plan.approvedMockupRunIds,
                         }, {
                             type: "outside-voice",
                             status: "clean",

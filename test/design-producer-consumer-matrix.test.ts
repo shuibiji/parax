@@ -76,10 +76,10 @@ function matrixProblems(value: Products): string[] {
     };
 
     require("design-consultation", "parax-design.ts system write", "root DESIGN producer");
-    require("design-consultation", "<design-system-input.json>", "root DESIGN semantic input");
+    require("design-consultation", "<managed-design-system-input.json>", "root DESIGN semantic input");
     require("design-consultation", "DESIGN_SYSTEM_EXPECTED_DIGEST", "root DESIGN digest guard");
     require("design-consultation", "replace-design-proposal", "Plan DESIGN proposal producer");
-    for (const skill of ["plan-design-review", "design-shotgun", "design-html", "design-review"]) {
+    for (const skill of ["design-shotgun", "design-html", "design-review"]) {
         require(skill, "parax-design.ts system check", "root DESIGN consumer");
         require(skill, "Do not read root `DESIGN.md` directly", "strict root DESIGN consumer");
     }
@@ -93,23 +93,22 @@ function matrixProblems(value: Products): string[] {
         "strict static Design consumer",
     );
 
-    require("plan-design-review", "PLAN_SNAPSHOT.proposedDesign", "Plan DESIGN review consumer");
+    require("plan-design-review", "parax-plan.ts read-revision", "Plan DESIGN review consumer");
+    require("plan-design-review", "root `DESIGN.md` in full if it exists", "root DESIGN audit consumer");
     require("implement", "PLAN_SNAPSHOT.proposedDesign", "Plan DESIGN implementation consumer");
 
     require("design-consultation", "taste show", "Taste consultation consumer");
     require("design-shotgun", "taste show", "Taste shotgun consumer");
 
     for (const skill of ["design-consultation", "design-shotgun", "plan-design-review"]) {
-        require(skill, "parax-design.ts run create", "Design Run producer");
-        require(skill, "parax-design.ts image import", "Design variant producer");
-        require(skill, "parax-design.ts board render", "Design board consumer");
-        require(skill, "parax-design.ts board publish", "Design board publication consumer");
-        require(skill, "parax-design.ts board reload", "Design board reload consumer");
-        require(skill, "parax-design.ts feedback pending", "pending Design feedback consumer");
-        require(skill, "parax-design.ts feedback submitted", "submitted Design feedback consumer");
-        require(skill, "parax-design.ts run approve", "Design approval producer");
+        require(skill, "parax-design.ts imagegen", "Design image producer");
+        require(skill, "parax-design.ts compare", "Design Board producer");
+        require(skill, "--serve", "Design Board publication consumer");
+        require(skill, "parax-design.ts board reload", "Design Board reload consumer");
+        require(skill, "parax-design.ts feedback read", "current Board feedback consumer");
+        require(skill, "parax-design.ts approval write", "Design approval producer");
         require(skill, "parax-design.ts approval read", "Design approval consumer");
-        require(skill, "Every Design Runtime", "strict Design Run failure contract");
+        require(skill, "Report changed paths and the first unfinished step on failure", "Design failure boundary");
     }
     require("design-html", "parax-design.ts run list", "Design Run candidate consumer");
     require("design-html", "parax-design.ts run create", "HTML Design Run producer");
@@ -138,7 +137,7 @@ function matrixProblems(value: Products): string[] {
     require("review", "existing audit candidate is incomplete", "strict Design audit review read");
     require("ship", "existing audit candidate is incomplete", "strict Design audit Ship read");
 
-    require("plan-design-review", '"type":"plan-design-review"', "planning Design ledger producer");
+    require("plan-design-review", "write-plan-design-review", "planning Design ledger producer");
     require("design-review", '"type":"design-review"', "full Design ledger producer");
     require("ship", '"type":"design-review-lite"', "lite Design ledger producer");
     for (const type of ["plan-design-review", "design-review", "design-review-lite"]) {
@@ -161,31 +160,27 @@ describe("Design artifact producer and consumer matrix", () => {
 
     test("root DESIGN producers pass semantic data to TypeScript", () => {
         const value = products();
+        expect(value["design-consultation"]).toContain("<managed-design-system-input.json>");
+        expect(value["implement"]).toContain("<design-system-input.json>");
         for (const skill of ["design-consultation", "implement"]) {
-            expect(value[skill]).toContain("<design-system-input.json>");
             expect(value[skill]).not.toContain("<staged-design-system.md>");
         }
         expect(value["design-consultation"]).toContain(
-            "TypeScript renders the fixed Markdown structure",
+            "TypeScript renders the\nfixed Markdown structure",
         );
         expect(value["implement"]).toContain("TypeScript renders the fixed root nodes");
         expect(value["design-consultation"]).not.toContain("local or shared");
     });
 
-    test("Design Run consumers use typed runtime output instead of durable JSON", () => {
+    test("design entry consumers use the shared feedback and approval readers", () => {
         const value = products();
         for (const skill of ["design-consultation", "design-shotgun", "plan-design-review"]) {
-            expect(value[skill]).toContain("parax-design.ts feedback pending");
-            expect(value[skill]).toContain("parax-design.ts feedback submitted");
+            expect(value[skill]).toContain("parax-design.ts feedback read");
+            expect(value[skill]).toContain("parax-design.ts approval write");
             expect(value[skill]).toContain("parax-design.ts approval read");
+            expect(value[skill]).toContain("_DESIGN_IMAGES");
+            expect(value[skill]).toContain("Only then remove `DESIGN_APPROVAL_INPUT`");
         }
-        expect(value["plan-design-review"]).not.toContain(
-            "Only after confirmation write `approved.json`",
-        );
-        expect(value["plan-design-review"]).not.toContain("read `feedback.json`");
-        expect(value["plan-design-review"]).not.toContain(
-            "inspect only design run directories whose `session.json`",
-        );
     });
 
     test("Visual Comparison consumers fail closed on malformed durable evidence", () => {

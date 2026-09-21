@@ -44,12 +44,21 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/auq-capture.ts",
     ],
 
-    "test/skill-e2e-plan-design-review.test.ts": [
-        "skills/plan-design-review/**", "scripts/resolvers/gen-plan-design-review.ts",
-        "bin/**", "lib/**",
+    "test/skill-e2e-design-quality.test.ts": [
+        "test/skill-e2e-design-quality.test.ts", "test/helpers/llm-judge.ts",
+        "test/helpers/agent-sdk-runner.ts",
     ],
-    "test/skill-e2e-plan-design-semantics.test.ts": [
-        "skills/plan-design-review/**", "test/helpers/current-route-judge.ts",
+    "test/skill-e2e-plan-design-review.test.ts": [
+        "skills/plan-design-review/**", "scripts/resolvers/gen-design-runtime.ts",
+        "scripts/resolvers/gen-tasks-section.ts", "scripts/resolvers/gen-todos-policy.ts",
+        "bin/parax-plan.ts", "bin/parax-design.ts", "bin/parax-phase-tasks.ts",
+        "bin/parax-review-log.ts", "lib/plan-artifact.ts", "lib/design-artifact.ts",
+        "hosts/codex.ts", "scripts/host-docs.ts", "test/helpers/generated-host-products.ts",
+        "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
+        "test/helpers/autoplan-dual-voice.ts",
+        "test/helpers/design-e2e-stage.ts",
+        "test/helpers/llm-judge.ts",
+        "bin/parax-slug.ts",
     ],
     "test/skill-e2e-todos.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-design-review/**",
@@ -83,12 +92,21 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "bin/parax-plan.ts", "lib/design-artifact.ts", "lib/design-system-artifact.ts",
         "lib/design-taste.ts", "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
         "test/helpers/llm-judge.ts",
+        "test/helpers/design-e2e-stage.ts",
+        "test/helpers/agent-sdk-runner.ts",
+        "test/helpers/autoplan-dual-voice.ts",
+        "bin/parax-slug.ts",
     ],
     "test/skill-e2e-design-shotgun.test.ts": [
         "skills/design-shotgun/**", "scripts/resolvers/gen-design-runtime.ts",
         "scripts/resolvers/gen-design-system-policy.ts", "bin/parax-design.ts",
         "bin/parax-codex.ts", "bin/parax-plan.ts", "lib/design-artifact.ts", "lib/design-board.ts",
         "lib/design-daemon*.ts", "lib/design-taste.ts", "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
+        "test/helpers/design-e2e-stage.ts",
+        "test/helpers/llm-judge.ts",
+        "test/helpers/agent-sdk-runner.ts",
+        "test/helpers/autoplan-dual-voice.ts",
+        "bin/parax-slug.ts",
     ],
     "test/skill-e2e-design-html.test.ts": [
         "skills/design-html/**", "scripts/resolvers/gen-design-html-policy.ts",
@@ -104,7 +122,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "lib/design-artifact.ts", "lib/design-audit.ts", "lib/design-visual-comparison.ts",
         "lib/image-metadata.ts", "lib/case-visual-target.ts", "lib/plan-artifact.ts",
         "lib/browser-*.ts", "lib/todos-artifact.ts",
-        "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts", "test/helpers/llm-judge.ts",
+        "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
     ],
 
     "test/skill-e2e-qa.test.ts": [
@@ -120,11 +138,6 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     "test/skill-e2e-autoplan-chain.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
         "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
-    ],
-    "test/skill-e2e-autoplan-ui-chain.test.ts": [
-        "skills/autoplan/**", "skills/plan-review/**", "skills/plan-design-review/**",
-        "skills/plan-eng-review/**", "bin/**", "lib/**",
-        "test/helpers/autoplan-chain.ts", "test/helpers/transcript-analysis.ts",
     ],
 
     // Autoplan 双声只覆盖计划评审的双通道接线

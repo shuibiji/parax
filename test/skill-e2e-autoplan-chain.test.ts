@@ -195,7 +195,6 @@ describeE2E("Autoplan phase order with a real agent", () => {
 
             const finalPlan = readFileSync(planPath, "utf8");
             expect(finalPlan).not.toBe(`${PLAN_BODY}\n`);
-            expect(finalPlan).not.toContain("parax-design-review-run:");
             expect(finalPlan).not.toContain("## Approved Mockups");
             expect(extractCaseReport(finalPlan)).toBeNull();
             const successfulReads = result.toolCalls
@@ -212,7 +211,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
                 .map((call) => String(call.input["command"] ?? ""))
                 .join("\n");
             expect(commands).not.toMatch(
-                /parax-plan\.ts["']?\s+replace-case-report\b|parax-case-validate\.ts|parax-codex\.ts["']?\s+imagegen\b|parax-design\.ts/,
+                /parax-plan\.ts["']?\s+replace-case-report\b|parax-case-validate\.ts|parax-design\.ts/,
             );
         } finally {
             fx.cleanup();

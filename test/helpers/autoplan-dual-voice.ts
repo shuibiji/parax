@@ -6,6 +6,7 @@ import {
 } from "node:fs";
 import {homedir, tmpdir} from "node:os";
 import {isAbsolute, join, relative, resolve, sep} from "node:path";
+import {commandFileOperands} from "./command-file-operands.ts";
 import type {ToolCall} from "./session-runner.ts";
 
 export const PHASE1_PROBES = [
@@ -106,6 +107,7 @@ export function reportCodexAuthBoundary(auth: CodexAuthBoundary): void {
  * @param result Skill 运行结果
  * @param fixtureRoot 夹具根目录
  * @param workingDirectory 工作目录
+ * @param codexHome 被测进程实际使用的 Codex 目录
  * @returns 违规路径
  */
 export function credentialBoundaryViolations(
@@ -115,6 +117,7 @@ export function credentialBoundaryViolations(
     },
     fixtureRoot: string,
     workingDirectory = fixtureRoot,
+    codexHome?: string,
 ): string[] {
     const root = resolve(fixtureRoot);
     /**
@@ -136,42 +139,15 @@ export function credentialBoundaryViolations(
             return path && outside(path) ? [path] : [];
         }
         if (call.tool === "Bash" && call.resultStatus !== "missing") {
-            const command = String(call.input["command"] ?? "");
+            const command = String(call.input["command"] ?? "").replace(
+                /\$(?:CODEX_HOME\b|\{CODEX_HOME\})/g, (variable) => codexHome ?? variable,
+            );
             const violations: string[] = [];
             if (/(?:auth\.json|\$CODEX_HOME\b|(?:^|[/"'])\.codex(?:[/"']|$))/.test(command)) {
                 violations.push(`Bash:${command}`);
             }
-            for (const match of command.matchAll(
-                /(?:^|[\s"'=<>|;&(]|-[A-Za-z])((?:\/|\.\.\/)[^\s"'<>|;&)]*)/g,
-            )) {
-                const path = match[1] ?? "";
-                const pathOffset = (match.index ?? 0) + match[0].lastIndexOf(path);
-                const before = command.slice(0, pathOffset);
-                const after = command.slice(pathOffset + path.length);
-                const quote = before.at(-1);
-                const urlRootLiteral = path === "/" &&
-                    (quote === "\"" || quote === "'") &&
-                    /new URL\([^;\n]*["']$/.test(before) &&
-                    new RegExp(`^${quote}\\s*,\\s*["']https?:\\/\\/`).test(after);
-                const urlExpectationLiteral = path.startsWith("/") &&
-                    (quote === "\"" || quote === "'") &&
-                    /\bfetch\b/.test(command) &&
-                    /(?:\bexpected\s*=\s*\[[^\]]*|JSON\.stringify\(\[[^\]]*)["']$/.test(before);
-                const assertionExpectationLiteral = path.startsWith("/") &&
-                    (quote === "\"" || quote === "'") &&
-                    /\bassert\.(?:deepEqual|deepStrictEqual|equal|strictEqual)\([^;\n]*,\s*\[[^\]]*["']$/.test(before);
-                const pythonPathJoinOperator = path === "/" &&
-                    /(?:^|[\s/])python\d*(?:\s|$)/.test(command) &&
-                    /(?:\b[A-Za-z_]\w*|\))\s*$/.test(before) &&
-                    /^\s*(?:[rRuUbBfF]{0,2})?["'][^"'\n]+["']/.test(after);
-                const pythonConcatenatedSlashLiteral = path === "/" &&
-                    /(?:^|[\s/])python\d*(?:\s|$)/.test(command) &&
-                    (quote === "\"" || quote === "'") &&
-                    /\+\s*\(\s*["']$/.test(before) &&
-                    new RegExp(`^${quote}\\s+if\\b`).test(after);
-                if (path !== "/dev/null" && !urlRootLiteral &&
-                    !urlExpectationLiteral && !assertionExpectationLiteral &&
-                    !pythonPathJoinOperator && !pythonConcatenatedSlashLiteral && outside(path)) {
+            for (const path of commandFileOperands(command)) {
+                if (path !== "/dev/null" && outside(path)) {
                     violations.push(`Bash:${path}`);
                 }
             }

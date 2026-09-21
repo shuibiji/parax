@@ -233,11 +233,10 @@ describe("review-log write and read round trip", () => {
                 type: "plan-design-review",
                 plan,
                 status: "clean",
+                initial_score: 4,
+                overall_score: 7,
                 unresolved: 0,
-                issues_found: 1,
-                visual_status: "fail",
-                design_review_run_id: "run",
-                approved_mockup_run_ids: [],
+                decisions_made: 1,
             },
             {
                 type: "outside-voice",
@@ -557,11 +556,15 @@ describe("review-log write and read round trip", () => {
             {
                 ...ledgerBase("plan-design-review"),
                 plan,
+                initial_score: 4,
+                overall_score: 9,
                 unresolved: 0,
-                issues_found: 0,
-                visual_status: "pass",
-                design_review_run_id: "design-run",
-                approved_mockup_run_ids: [],
+                decisions_made: 3,
+            },
+            {
+                ...ledgerBase("design-outside-voices"),
+                source: "codex+subagent",
+                plan,
             },
             {
                 ...ledgerBase("plan-eng-review"),
@@ -575,8 +578,7 @@ describe("review-log write and read round trip", () => {
             {
                 ...ledgerBase("plan-case"),
                 plan,
-                design_review_run_id: "none",
-                approved_mockup_run_ids: [],
+                plan_sha256: "a".repeat(64),
             },
             {
                 ...ledgerBase("autoplan-voices"),
@@ -668,16 +670,16 @@ describe("review-log write and read round trip", () => {
                 "scope_accepted", "scope_deferred",
             ],
             [
-                "type", "ts", "status", "commit", "plan", "unresolved", "issues_found",
-                "visual_status", "design_review_run_id", "approved_mockup_run_ids",
+                "type", "ts", "status", "plan", "initial_score", "overall_score",
+                "unresolved", "decisions_made", "commit",
             ],
+            ["type", "ts", "status", "source", "plan", "commit"],
             [
                 "type", "ts", "status", "commit", "plan", "unresolved", "issues_found",
                 "critical_gaps", "design_review_run_id", "approved_mockup_run_ids",
             ],
             [
-                "type", "ts", "status", "commit", "plan", "design_review_run_id",
-                "approved_mockup_run_ids",
+                "type", "ts", "status", "commit", "plan", "plan_sha256",
             ],
             [
                 "type", "ts", "status", "commit", "source", "phase", "via",
@@ -720,6 +722,9 @@ describe("review-log write and read round trip", () => {
         ];
         const persisted = read().records.slice(-records.length);
         expect(persisted.map((record) => Object.keys(record))).toEqual(expectedFields);
+        for (const [index, record] of records.entries()) {
+            expect(persisted[index]).toMatchObject(record);
+        }
     });
 
     /**
@@ -735,11 +740,10 @@ describe("review-log write and read round trip", () => {
             {
                 ...ledgerBase("plan-design-review"),
                 plan,
+                initial_score: 4,
+                overall_score: 11,
                 unresolved: 0,
-                issues_found: 0,
-                visual_status: "maybe",
-                design_review_run_id: "run",
-                approved_mockup_run_ids: [],
+                decisions_made: 1,
             },
             {
                 ...ledgerBase("plan-eng-review"),

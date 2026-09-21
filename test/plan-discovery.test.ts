@@ -14,7 +14,7 @@ const ROOT = join(import.meta.dir, "..");
 const MODES: Record<string, PlanSelectionMode> = {
     autoplan: "required",
     "plan-review": "plan-review",
-    "plan-design-review": "required",
+    "plan-design-review": "plan-design-review",
     "plan-eng-review": "required",
     "plan-case": "required",
     implement: "choose",

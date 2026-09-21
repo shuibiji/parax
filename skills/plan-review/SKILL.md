@@ -207,11 +207,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-`/plan-review`, `/plan-eng-review`, and `/codex review` include the EXIT PLAN
-MODE GATE blocking checklist at the end of the skill, which verifies the plan
-file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called. For
-operational skills that do not write the plan file this footer is a no-op.
-Writing the plan file is the one edit allowed in plan mode.
+`/plan-review`, `/plan-design-review`, `/plan-eng-review`, and `/codex review`
+include the EXIT PLAN MODE GATE blocking checklist. Before ExitPlanMode, it verifies the unique
+`## PARAX REVIEW REPORT` is the final Review section; an existing `## PARAX CASE REPORT`
+remains after it in the fixed Plan order. For operational skills that do not write the Plan report,
+this footer is a no-op. Plan changes use the shared staged revision and publication commands.
 ## Search Before Building
 
 **Core rule: claims about code behavior, technical facts, feasibility, risk, and execution results
@@ -858,7 +858,7 @@ nodes, semantic body grammar, or byte contract. STOP and report the parser error
 content or let malformed nodes influence this workflow.
 
 Exit 0 returns one canonical JSON object with fields in this order: `planPath`, `body`,
-`planBase`, `failureModes`, `implementationTasks`, `caseReport`, `designEvidence`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
+`planBase`, `failureModes`, `implementationTasks`, `caseReport`, `approvedMockups`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
 `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its `body` and typed
 fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a
 second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
@@ -1012,8 +1012,10 @@ missing work — do NOT call ExitPlanMode:
    exactly `NO UNRESOLVED DECISIONS` or `UNRESOLVED DECISIONS: N`, where N is a positive integer.
    A bolded status, trailing report prose, or a missing status fails this gate. CASE content after the
    report does not.
-6. Confirm `parax-review-log.ts write-plan-review "$PLAN_FILE"` succeeded and
-   `parax-review-log.ts dashboard "$PLAN_FILE"` succeeded. A malformed, ambiguous, or unreadable
+6. Confirm `parax-review-log.ts write-plan-review "$PLAN_FILE"` succeeded and this run's
+   `parax-review-log.ts render-report "$PLAN_FILE"` succeeded. Confirm
+   `REVIEW_OUTPUT.dashboard` was displayed before `REVIEW_OUTPUT.reportPath` was published through
+   the shared Plan revision chain and strictly read back. A malformed, ambiguous, or unreadable
    Ledger blocks exit; it is never equivalent to an empty history.
 
 Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the Plan

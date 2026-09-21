@@ -6,6 +6,7 @@ import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
+import {genDesignReviewPolicy} from "../scripts/resolvers/gen-design-review-policy.ts";
 import {RESOLVERS} from "../scripts/resolvers";
 import {TODOS_SKILL_ACCESS} from "../scripts/resolvers/gen-todos-policy.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
@@ -65,8 +66,8 @@ describe("QA generated contracts", () => {
         expect(baseline).toContain("parax-qa-run.ts record");
         expect(baseline).toContain("parax-qa-run.ts finalize");
         expect(baseline).toContain('"comparisons"');
-        expect(baseline).toContain("evidence/visual/screenshots/<scenarioId>-<targetRunId>.png");
-        expect(baseline).toContain("evidence/visual/screenshots/S1-approved-run-id.png");
+        expect(baseline).toContain("evidence/visual/screenshots/<scenarioId>.png");
+        expect(baseline).toContain("evidence/visual/screenshots/S1.png");
         expect(baseline).toMatch(/initializes,\s+compares\s+every exact target, and finalizes/);
         expect(baseline).toContain("Tests and process exits determine status");
         expect(repair).toContain("RED");
@@ -81,6 +82,21 @@ describe("QA generated contracts", () => {
         for (const body of [baseline, repair, ship]) {
             expect(body).not.toMatch(FORBIDDEN);
         }
+    });
+
+    test("passes exact approved paths through QA and running-page comparison instructions", () => {
+        const baseline = genQaMethodology("baseline");
+        const visual = JSON.parse(baseline.match(/```json\n([\s\S]*?)\n```/)![1]!);
+        expect(visual.spec.comparisons).toEqual([{
+            scenarioId: "S1",
+            sourcePath: "/exact/designs/dashboard-20260908/variant-A.png",
+            screenshotPath: "/exact/qa-run/evidence/visual/screenshots/S1.png",
+        }]);
+        const design = genDesignReviewPolicy();
+        expect(design).toContain('DESIGN_AUDIT_COMPARE_MOCKUP="<absolute-approved-image-path-or-empty>"');
+        expect(design).toContain('VISUAL_COMPARISON_TARGET_PATH="<absolute-approved-image-path>"');
+        expect(design).toContain('screenshots/<scenario-id>.png');
+        expect(design).toContain("reads each exact image path from Approved Mockups");
     });
 
     test("wires direct and Ship products without copying shared prose", () => {
@@ -116,8 +132,8 @@ describe("QA generated contracts", () => {
                 expect(body).toContain("A missing Plan is valid");
                 expect(body).toContain("parax-qa-run.ts");
                 expect(body).toContain("parax-qa-run.ts help");
-                expect(body).toContain("evidence/visual/screenshots/<scenarioId>-<targetRunId>.png");
-                expect(body).toContain("evidence/visual/screenshots/S1-approved-run-id.png");
+                expect(body).toContain("evidence/visual/screenshots/<scenarioId>.png");
+                expect(body).toContain("evidence/visual/screenshots/S1.png");
                 expect(body).toContain("do not inspect `bin/` or `lib/` to infer aliases");
                 expect(body).not.toMatch(FORBIDDEN);
                 expect(body).not.toMatch(/[㐀-鿿]/);

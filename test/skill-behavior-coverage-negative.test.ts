@@ -111,6 +111,47 @@ describe("skill behavior coverage rejects fake evidence", () => {
             .toEqual([]);
     });
 
+    test.each(['"Keep the answered TODO choice"', '`Keep the answered TODO choice`'])("accepts business TODO text in %s", (prompt) => {
+        const root = fixture(`test("observes alpha", async () => {
+    const result = await runAgentSdkTest({prompt: ${prompt}});
+    expect(result.exitReason).toBe("success");
+    expect(result.output).toContain("artifact");
+});`);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})]))
+            .toEqual([]);
+    });
+
+    test.each(["// TODO: implement", "/* FIXME: implement */"])("rejects pending comment %s", (comment) => {
+        const root = fixture(`test("observes alpha", async () => {
+    ${comment}
+    const result = await runAgentSdkTest({});
+    expect(result.exitReason).toBe("success");
+    expect(result.output).toContain("artifact");
+});`);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})]))
+            .toContain("alpha: test is skipped, pending, or TODO: observes alpha");
+    });
+
+    test.each([true, false])("follows only a called imported stage helper, called=%s", (called) => {
+        const root = fixture(`import {drive} from "./stage.ts";
+test("observes alpha", async () => {
+    ${called ? "await drive();" : "await somethingElse();"}
+    expect(readFileSync("artifact", "utf8")).toContain("artifact");
+});`);
+        writeFileSync(join(root, "test", "stage.ts"), `export async function drive() {
+    const result = await runAgentSdkTest({});
+    expect(result.exitReason).toBe("success");
+    expect(result.output).toContain("artifact");
+}`);
+        const errors = validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})]);
+        if (called) {
+            expect(errors).toEqual([]);
+        } else {
+            expect(errors).toContain("alpha: agent test block reaches no real agent runner: observes alpha");
+            expect(errors).toContain("alpha: agent test needs assertions from at least two of exitReason/tool/artifact: observes alpha");
+        }
+    });
+
     test("accepts assertions reached through a local helper", () => {
         const root = fixture(`async function drive() {
     const asks = [];
@@ -124,6 +165,35 @@ test("observes alpha", async () => {
 `);
         expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e"})]))
             .toEqual([]);
+    });
+
+    test("accepts direct Skill selection reached through a local helper", () => {
+        const root = fixture(`async function drive() {
+    const fx = setupSkillFixture({skillName: "alpha"});
+    const result = await runAgentSdkTest({workingDirectory: fx.root});
+    expect(result.exitReason).toBe("success");
+    expect(result.output).toContain("artifact");
+}
+test("observes alpha", async () => {
+    await drive();
+});
+`);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e", mode: "direct"})]))
+            .toEqual([]);
+    });
+
+    test("does not borrow direct Skill selection from an unused helper", () => {
+        const root = fixture(`function unused() {
+    return setupSkillFixture({skillName: "alpha"});
+}
+test("observes alpha", async () => {
+    const result = await runAgentSdkTest({});
+    expect(result.exitReason).toBe("success");
+    expect(result.output).toContain("artifact");
+});
+`);
+        expect(validateSkillBehaviorCoverage(root, [coverage({kind: "agent-e2e", mode: "direct"})]))
+            .toContain("alpha: direct evidence does not directly select this skill: observes alpha");
     });
 
     test("rejects a file that reaches neither real agent runner", () => {

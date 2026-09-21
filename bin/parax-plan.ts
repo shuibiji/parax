@@ -43,7 +43,7 @@ import {
     checkPlanArtifactShape,
     extractApprovedDesignDirection,
     extractCaseReport,
-    extractDesignEvidence,
+    extractApprovedMockups,
     extractFailureModes,
     extractImplementationTasks,
     extractPlanBase,
@@ -102,7 +102,7 @@ interface PlanSnapshot {
     failureModes: ReturnType<typeof extractFailureModes>;
     implementationTasks: ReturnType<typeof extractImplementationTasks>;
     caseReport: ReturnType<typeof extractCaseReport>;
-    designEvidence: ReturnType<typeof extractDesignEvidence>;
+    approvedMockups: ReturnType<typeof extractApprovedMockups>;
     proposedDesign: ReturnType<typeof extractProposedDesign>;
     approvedDesignDirection: ReturnType<typeof extractApprovedDesignDirection>;
 }
@@ -604,7 +604,7 @@ function readFailureModeDrafts(path: string): FailureMode[] {
  * @param path 临时数据路径
  * @returns 实施任务和空任务说明
  */
-function readImplementationTaskDrafts(
+export function readImplementationTaskDrafts(
     path: string,
 ): {tasks: ImplementationTaskDraft[]; placeholder: string | null} {
     const root = closedObject(
@@ -772,12 +772,12 @@ function caseProblems(body: string, plan?: string): string[] {
     const shape = checkCaseShape(body).map((problem) =>
         `INVALID_CASE${problem.block ? ` ${problem.block}` : ""}: ${problem.problem}`
     );
-    const approvedRunIds = plan === undefined
+    const approvedPaths = plan === undefined
         ? undefined
-        : extractDesignEvidence(plan).approvedMockups.map((mockup) => mockup.runId);
+        : extractApprovedMockups(plan).map((mockup) => mockup.path);
     return [
         ...shape,
-        ...checkCaseVisualTargets(body, approvedRunIds).map((problem) =>
+        ...checkCaseVisualTargets(body, approvedPaths).map((problem) =>
             `INVALID_CASE_VISUAL_TARGET: ${problem}`
         ),
     ];
@@ -837,7 +837,7 @@ function snapshotPlan(planPath: string): PlanSnapshot {
         assertPlanShape(body);
         const caseReport = extractCaseReport(body);
         if (caseReport !== null) {
-            const problems = caseProblems(caseReport, body);
+            const problems = caseProblems(caseReport);
             if (problems.length > 0) {
                 throw new Error(problems.join("\n"));
             }
@@ -849,7 +849,7 @@ function snapshotPlan(planPath: string): PlanSnapshot {
             failureModes: extractFailureModes(body),
             implementationTasks: extractImplementationTasks(body),
             caseReport,
-            designEvidence: extractDesignEvidence(body),
+            approvedMockups: extractApprovedMockups(body),
             proposedDesign: extractProposedDesign(body),
             approvedDesignDirection: extractApprovedDesignDirection(body),
         };
@@ -861,7 +861,7 @@ function snapshotPlan(planPath: string): PlanSnapshot {
  * @param rawPlanPath 规范计划路径
  * @returns 固定字段顺序的计划快照
  */
-function snapshotDurablePlan(rawPlanPath: string): PlanSnapshot {
+export function snapshotDurablePlan(rawPlanPath: string): PlanSnapshot {
     return snapshotPlan(validateExistingPlanPath(rawPlanPath));
 }
 
@@ -960,19 +960,17 @@ function rewrite(
 }
 
 /**
- * 替换计划中的已批准原型表
- * @param planPath 计划文件路径
- * @param bodyPath 原型表文件路径
- * @param designRunId 设计运行编号
+ * 从受管输入替换修订中的批准设计稿
+ * @param planPath 受管计划修订路径
+ * @param inputPath 完整批准列表的 JSON 路径
  */
-function replaceMockups(planPath: string, bodyPath: string, designRunId: string): void {
-    const body = read(bodyPath, "APPROVED_MOCKUPS");
-    withFileLock(planPath, "parax plan artifact", () => {
-        const plan = read(planPath, "PLAN");
-        assertPlanShape(plan);
-        const next = replaceApprovedMockups(plan, body, designRunId);
-        writeVerifiedPlan(planPath, next);
-    });
+function replaceMockups(planPath: string, inputPath: string): void {
+    const path = resolve(inputPath);
+    if (dirname(path) !== join(stateRoot(), "tmp") || !basename(path).endsWith(".json")) {
+        throw new Error("INVALID_APPROVED_MOCKUPS_INPUT: expected a managed JSON path");
+    }
+    const input = readJson(path, "APPROVED_MOCKUPS_INPUT");
+    rewritePlan(planPath, (plan) => replaceApprovedMockups(plan, input));
 }
 
 /**
@@ -988,7 +986,7 @@ function publishPlanRevision(planPath: string, bodyPath: string): void {
         assertPlanShape(revised);
         const caseBody = extractCaseReport(revised);
         if (caseBody !== null) {
-            const problems = caseProblems(caseBody, revised);
+            const problems = caseProblems(caseBody);
             if (problems.length > 0) {
                 throw new Error(problems.join("\n"));
             }
@@ -1050,7 +1048,7 @@ async function main(): Promise<number> {
     const planPath = process.argv[3] ?? "";
     if (planPath === "") {
         throw new Error(
-            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|update-base|replace-base|replace-failure-modes|replace-tasks|merge-tasks|replace-case-report|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan.md> [body.md] [design-run-id]",
+            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|update-base|replace-base|replace-failure-modes|replace-tasks|merge-tasks|replace-case-report|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan.md> [input-file]",
         );
     }
     // 读取并校验已发布计划
@@ -1142,13 +1140,12 @@ async function main(): Promise<number> {
     }
     // 替换已批准原型节点
     if (command === "replace-mockups") {
-        const designRunId = process.argv[5] ?? "";
-        if (bodyPath === "" || designRunId === "" || process.argv.length !== 6) {
+        if (bodyPath === "" || process.argv.length !== 5) {
             throw new Error(
-                "usage: parax-plan.ts replace-mockups <revision.md> <body.md> <design-run-id>",
+                "usage: parax-plan.ts replace-mockups <revision.md> <input.json>",
             );
         }
-        replaceMockups(validateStagedPlanPath(planPath), bodyPath, designRunId);
+        replaceMockups(validateStagedPlanPath(planPath), bodyPath);
         process.stdout.write("APPROVED_MOCKUPS_REPLACED\n");
         return 0;
     }

@@ -7,12 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {parseQaRunArgv} from "../bin/parax-qa-run.ts";
-import {
-    createDesignRun,
-    importGeneratedImage,
-    transitionDesignRun,
-    writeDesignApproval,
-} from "../lib/design-artifact.ts";
+import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PNG = Buffer.from(
@@ -63,13 +58,15 @@ function fixture(): {root: string; stateRoot: string; env: Record<string, string
     const container = mkdtempSync(join(tmpdir(), "parax-qa-cli-"));
     roots.push(container);
     const root = join(container, "repo");
-    Bun.spawnSync(["git", "init", "-q", root]);
+    expect(Bun.spawnSync(["git", "init", "-q", root], {cwd: container}).exitCode).toBe(0);
+    expect(Bun.spawnSync(["git", "-C", root, "rev-parse", "--show-toplevel"], {cwd: container})
+        .stdout.toString().trim()).toBe(root);
     writeFileSync(join(root, "tracked.txt"), "initial\n");
-    Bun.spawnSync(["git", "-C", root, "add", "tracked.txt"]);
-    Bun.spawnSync([
+    expect(Bun.spawnSync(["git", "-C", root, "add", "tracked.txt"], {cwd: container}).exitCode).toBe(0);
+    expect(Bun.spawnSync([
         "git", "-C", root, "-c", "user.name=QA Test", "-c", "user.email=qa@example.test",
         "commit", "-qm", "initial",
-    ]);
+    ], {cwd: container}).exitCode).toBe(0);
     const stateRoot = join(container, "state");
     return {
         root,
@@ -77,6 +74,7 @@ function fixture(): {root: string; stateRoot: string; env: Record<string, string
         env: {
             ...process.env,
             HOME: container,
+            TMPDIR: container,
             PARAX_STATE_ROOT: stateRoot,
             SLUG: "owner-repo",
         } as Record<string, string>,
@@ -212,21 +210,25 @@ describe("QA run CLI", () => {
             fx.root,
             "tester-main-plan-20260825-110000.md",
         );
-        writeFileSync(plan, [
+        const imagePath = join(fx.root, "approved image\\part|health.png");
+        writeFileSync(imagePath, PNG);
+        writeFileSync(plan, replaceApprovedMockups([
             "# Plan",
-            "",
-            "## Approved Mockups",
-            "",
-            "<!-- parax-design-review-run: design-run -->",
             "",
             "## PARAX CASE REPORT",
             "",
             "### S1: Health contract",
+            `<!-- parax-visual-target: ${imagePath} -->`,
             "Given the API is running",
             "When the health endpoint is requested",
             "Then status 200 is returned",
             "",
-        ].join("\n"));
+        ].join("\n"), {mockups: [{
+            screen: "Health",
+            path: imagePath,
+            direction: "Compact status",
+            notes: "Show the result clearly",
+        }]}));
         const initialized = cli(fx, ["init"], {
             owner: "qa",
             requestedTarget: "API contract",
@@ -244,7 +246,7 @@ describe("QA run CLI", () => {
                 sha256: expect.any(String),
             },
             caseEvidence: {status: "VALID", sha256: expect.any(String)},
-            designEvidence: {sha256: expect.any(String), runIds: ["design-run"]},
+            designEvidence: {sha256: expect.any(String), paths: [imagePath]},
         });
 
         writeFileSync(plan, "# Plan\n\nBroken\n\n## PARAX CASE REPORT\n\nnot a valid case\n");
@@ -263,52 +265,23 @@ describe("QA run CLI", () => {
     test("owns an exact visual init, compare, finalize, and QA evidence reference", () => {
         const fx = fixture();
         const plan = join(fx.root, "tester-main-plan-20260825-100000.md");
-        const design = createDesignRun({
-            stateRoot: fx.stateRoot,
-            slug: "owner-repo",
-            screen: "Dashboard",
-            branch: "main",
-            plan: "tester-main-plan-20260825-100000.md",
-            runId: "approved-dashboard",
-            now: new Date("2026-08-25T10:00:00.000Z"),
-        });
-        const generated = join(fx.root, "approved.png");
-        writeFileSync(generated, PNG);
-        const variant = importGeneratedImage({
-            runDir: design.runDir,
-            label: "A",
-            savedPath: generated,
-            inspection: {status: "pass", issues: ""},
-        });
-        transitionDesignRun(design.runDir, "board_ready", {revision: 1});
-        writeDesignApproval(design.runDir, {
-            runId: design.session.runId,
-            revision: 1,
-            screen: "Dashboard",
-            imagePath: variant.path,
-            direction: "Approved dashboard",
-            branch: "main",
-            plan: "tester-main-plan-20260825-100000.md",
-            approvedAt: "2026-08-25T10:01:00.000Z",
-        });
-        writeFileSync(plan, `# Plan
-
-## Approved Mockups
-
-<!-- parax-design-review-run: design-review-1 -->
-
-| Screen/Section | Mockup Path | Run ID | Direction | Notes |
-|----------------|-------------|--------|-----------|-------|
-| Dashboard | ${variant.path} | approved-dashboard | Approved dashboard | Approved |
+        const sourcePath = join(fx.root, "approved image\\part|dashboard.png");
+        writeFileSync(sourcePath, PNG);
+        writeFileSync(plan, replaceApprovedMockups(`# Plan
 
 ## PARAX CASE REPORT
 
 ### S1: Dashboard ready
-<!-- parax-visual-target: approved-dashboard -->
+<!-- parax-visual-target: ${sourcePath} -->
 Given the dashboard is open
 When data loads
 Then the approved dashboard is visible
-`);
+`, {mockups: [{
+            screen: "Dashboard",
+            path: sourcePath,
+            direction: "Approved dashboard",
+            notes: "Keep the summary visible",
+        }]}));
         const initialized = cli(fx, ["init"], {
             owner: "qa-only",
             requestedTarget: "dashboard visual",
@@ -324,7 +297,7 @@ Then the approved dashboard is visible
             "evidence",
             "visual",
             "screenshots",
-            "S1-approved-dashboard.png",
+            "S1.png",
         );
         mkdirSync(join(created.runDir, "evidence", "visual", "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG);
@@ -338,7 +311,7 @@ Then the approved dashboard is visible
                 required: true,
                 comparisons: [{
                     scenarioId: "S1",
-                    targetRunId: "approved-dashboard",
+                    sourcePath,
                     screenshotPath: screenshot,
                 }],
             },

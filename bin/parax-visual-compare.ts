@@ -13,12 +13,9 @@ import {
     writeFileSync,
 } from "node:fs";
 import {homedir} from "node:os";
-import {basename, join, resolve} from "node:path";
+import {basename, join} from "node:path";
 
-import {
-    isVerifiableDesignApproval,
-    listDesignApprovals,
-} from "../lib/design-artifact.ts";
+import {readImageMetadata} from "../lib/image-metadata.ts";
 import {
     checkVisualComparisonCurrent,
     createVisualComparisonArtifact,
@@ -30,8 +27,7 @@ import {
     type VisualComparisonStatus,
 } from "../lib/design-visual-comparison.ts";
 import {extractCaseVisualTargets} from "../lib/case-visual-target.ts";
-import {extractCaseReport, extractDesignEvidence} from "../lib/plan-artifact.ts";
-import {deriveSlug} from "./parax-slug.ts";
+import {extractCaseReport, extractApprovedMockups} from "../lib/plan-artifact.ts";
 
 // 视觉对比 CLI 支持的子命令
 export const VISUAL_COMPARISON_SUBCOMMANDS = ["init", "compare", "finalize", "read", "check-current"] as const;
@@ -70,14 +66,6 @@ function stateRoot(): string {
 }
 
 /**
- * 返回当前项目标识
- * @returns 项目标识
- */
-function slug(): string {
-    return process.env["SLUG"]?.trim() || deriveSlug();
-}
-
-/**
  * 计算文本的 SHA-256
  * @param value 文本值
  * @returns 十六进制摘要
@@ -110,7 +98,7 @@ function contextForPlan(planPath: string): VisualComparisonContext {
     if (caseBody === null) {
         throw new Error("selected Plan has no PARAX CASE REPORT");
     }
-    const design = extractDesignEvidence(plan);
+    const design = extractApprovedMockups(plan);
     const commit = optionalEnv("VISUAL_COMPARISON_COMMIT") ?? gitValue(["rev-parse", "HEAD"]);
     const dirtyOverride = optionalEnv("VISUAL_COMPARISON_DIRTY");
     let dirty: boolean;
@@ -133,18 +121,6 @@ function contextForPlan(planPath: string): VisualComparisonContext {
 }
 
 /**
- * 展开用户主目录路径
- * @param path 原始路径
- * @returns 展开后的路径
- */
-function expandHome(path: string): string {
-    if (path === "~") {
-        return homedir();
-    }
-    return path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
-}
-
-/**
  * 初始化计划绑定的视觉对比产物
  * @returns 进程退出码
  */
@@ -156,38 +132,23 @@ function initArtifact(): number {
     if (caseBody === null) {
         throw new Error("selected Plan has no PARAX CASE REPORT");
     }
-    const design = extractDesignEvidence(plan);
+    const design = extractApprovedMockups(plan);
     const targets = extractCaseVisualTargets(caseBody);
     if (targets.length === 0) {
         throw new Error("selected Plan CASE has no approved visual targets");
     }
-    const rows = new Map(design.approvedMockups.map((row) => [row.runId, row]));
-    const approvals = listDesignApprovals(stateRoot(), slug());
+    const rows = new Map(design.map((row) => [row.path, row]));
     const requirements = targets.map((target) => {
-        const row = rows.get(target.runId);
+        const row = rows.get(target.path);
         if (!row) {
-            throw new Error(`${target.scenarioId} references a run outside the selected Plan: ${target.runId}`);
+            throw new Error(`${target.scenarioId} references an image outside the selected Plan: ${target.path}`);
         }
-        const matches = approvals.filter((item) => (
-            item.approval.runId === target.runId && item.approval.plan === basename(planPath)
-        ));
-        if (matches.length !== 1) {
-            throw new Error(`expected one exact approved design run for ${target.runId}, found ${matches.length}`);
-        }
-        const approval = matches[0]!.approval;
-        if (!isVerifiableDesignApproval(approval)) {
-            throw new Error(`approved design run requires explicit reapproval for visual verification: ${target.runId}`);
-        }
-        if (resolve(expandHome(row.path)) !== resolve(approval.imagePath)) {
-            throw new Error(`Plan mockup path does not match approved design run: ${target.runId}`);
-        }
+        const image = readImageMetadata(row.path);
         return {
             scenarioId: target.scenarioId,
-            runId: target.runId,
-            revision: approval.revision,
-            sourcePath: approval.imagePath,
-            width: approval.viewport.width,
-            height: approval.viewport.height,
+            sourcePath: row.path,
+            width: image.width,
+            height: image.height,
         };
     });
     const ownerType = requiredEnv("VISUAL_COMPARISON_OWNER_TYPE");
@@ -301,14 +262,14 @@ function exitFor(status: VisualComparisonStatus): number {
 function compare(): number {
     const runDir = requiredEnv("VISUAL_COMPARISON_RUN_DIR");
     const scenarioId = requiredEnv("VISUAL_COMPARISON_SCENARIO_ID").toUpperCase();
-    const runId = requiredEnv("VISUAL_COMPARISON_TARGET_RUN_ID");
+    const sourcePath = requiredEnv("VISUAL_COMPARISON_TARGET_PATH");
     const screenshotPath = requiredEnv("VISUAL_COMPARISON_SCREENSHOT");
     const artifact = readVisualComparisonArtifact(runDir);
     const requirement = artifact.requirements.find((item) => (
-        item.scenarioId === scenarioId && item.runId === runId
+        item.scenarioId === scenarioId && item.sourcePath === sourcePath
     ));
     if (!requirement) {
-        throw new Error(`unknown visual comparison requirement: ${scenarioId}:${runId}`);
+        throw new Error(`unknown visual comparison requirement: ${scenarioId}:${sourcePath}`);
     }
     const targetBytes = readFileSync(requirement.targetPath);
     const screenshotBytes = readFileSync(screenshotPath);
@@ -316,7 +277,7 @@ function compare(): number {
     const compared = same ? {} : codexAnalysis(requirement.targetPath, screenshotPath);
     const result = recordVisualComparison(runDir, {
         scenarioId,
-        runId,
+        sourcePath,
         screenshotPath,
         ...(compared.analysis ? {analysis: compared.analysis} : {}),
         ...(!same && !compared.analysis

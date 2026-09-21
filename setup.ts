@@ -802,6 +802,7 @@ function installClaudeSkills(): number {
                     rewriteClaudeSkill(readFileSync(join(sections, file), "utf8")),
                     "utf8",
                 );
+                copyFileSync(target, join(CLAUDE_RUNTIME_ROOT, "skills", name, "sections", file));
             }
         }
         installed++;

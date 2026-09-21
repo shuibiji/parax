@@ -495,8 +495,8 @@ heredoc, redirection, `jq`, or hand-written Markdown for this Plan node. With ta
 With no actionable task, write `{"tasks":[],"placeholder":"No new tasks from plan-eng-review."}`.
 The root fields and every task field are closed. Priorities are only `P1 | P2 | P3`;
 `effortHuman` and `effortCc` use `~<positive integer><min|h|d|w>`, such as `~15min`,
-`~2h`, `~3d`, or `~1w`; `files` must be a non-empty string array for every task. The
-Plan writer renders the values as `Human effort: ~2h` and `Claude Code effort: ~45min`
+`~2h`, `~3d`, or `~1w`; `files` must be a non-empty string array for every task.
+The Plan writer renders the values as `Human effort: ~2h` and `Claude Code effort: ~45min`
 lines. Preserve array order: the TypeScript
 writer assigns `T1`, `T2`, and later IDs from that order. Then stage exactly one fixed node:
 
@@ -641,240 +641,75 @@ of what the REPORT says.
 
 ## Review Status
 
-After writing the review record, read the ledger and print a status table:
+After writing the current review record, generate the Dashboard and Review Report together:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
+: "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
+bun ${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" || exit $?
 ```
 
-The command returns a validated empty array when the optional ledger family is absent. A non-zero
-exit means an existing ledger is malformed, ambiguous, or unreadable: STOP and report the concrete
-error. Never turn that failure into an empty history or continue from partial records.
+Retain the complete returned object as `REVIEW_OUTPUT`. Its closed shape is
+`{"dashboard":"<complete generated text>","reportPath":"<exact managed report path>"}`.
+Display `REVIEW_OUTPUT.dashboard` verbatim before the Plan File Review Report step publishes
+`REVIEW_OUTPUT.reportPath`. Both outputs come from one strict Ledger read and the same filtered records;
+the report file has already passed strict readback. A failure stops both outputs; never use a partial result.
 
-The output is JSON records followed by a `---HEAD---` marker and the current HEAD
-commit hash. Parse the records BEFORE the marker as the ledger; take the line AFTER
-it as the current HEAD (the staleness check below needs it — do not shell out for it
-again).
+The command strictly reads every Review Ledger candidate, keeps only records bound to this exact Plan,
+ignores records older than seven days, selects the latest record per type, counts runs, and computes
+commit drift. The four rows are Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review.
+Outside Voice reads only the exact Plan's `outside-voice` records with `phase:"plan-review"`. Its
+status displays `source`, `findings`, and the consensus counts for `codex+subagent`; single-source
+records display zero consensus counts. Branch-scoped Outside Voice rows from other phases do not feed
+this Dashboard. `autoplan-voices` and `design-outside-voices` are audit-only and do not feed the
+Dashboard, Report, or gates. The Dashboard also displays the effective `skip_eng_review` value
+without changing any review status.
 
-**Which records feed which row.** Records carry a `plan` field only when the review
-was bound to a plan:
-- `review` / `plan-review` / `plan-design-review` / `plan-eng-review` — scope to the CURRENT plan: keep only
-  records whose `plan` matches the current plan's basename. (Records from a different
-  plan on the same branch, and standalone records with `plan: "none"`, are excluded —
-  the basename is what prevents cross-plan misattribution.)
-- `design-review` — with a current Plan, keep only rows whose `plan` matches it; without a
-  current Plan, keep only branch-scoped rows with no Plan binding. Preserve the exact audit/report
-  pointer in the displayed row.
-- `design-review-lite` / `adversarial-review` / `outside-voice` — these carry NO `plan`
-  field; they are branch-scoped by nature. Take the most recent per type on this branch.
+Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and
+decisions made. TypeScript owns the five table columns, row order, status labels, mode, configuration
+value, and final bytes. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild
+the Dashboard in model output.
 
-Then take the most recent record per type from the set you just scoped, and ignore
-records older than 7 days.
-
-The outside-voice row is informational — it never affects the verdict below.
-The `plan-design-review`, `design-review`, and `design-review-lite` rows are separate,
-informational Design evidence. None grants ship clearance, replaces `plan-eng-review`, or replaces
-the plan-scoped code `review` row.
-`codex-review` records are advisory, not a pipeline phase — they get no table row here;
-the plan file's `## PARAX REVIEW REPORT` (written below) re-surfaces them via its Codex
-Review row and CODEX line.
-
-**Source attribution:** If the most recent record for a type has a `via` field,
-append it to the status label in parentheses. Example: `plan-review` with
-`via:"autoplan"` shows as "clean (via autoplan)". Records without a `via` field
-are standalone runs — show the bare status.
-
-Note: `autoplan-voices` records are audit-trail-only (forensic cross-voice
-consensus data). They get no table row and no consumer gates on them.
-
-```
-+====================================================================+
-|                         REVIEW STATUS                              |
-+====================================================================+
-| Review        | Runs | Last Run            | Status    | Stage     |
-|---------------|------|---------------------|-----------|-----------|
-| plan-review        |  1   | 2026-03-16 15:00    | clean     | plan      |
-| plan-design-review |  1   | 2026-03-16 15:01    | clean     | plan(info)|
-| plan-eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
-| design-review      |  1   | 2026-03-16 16:00    | issues    | rendered  |
-| design-review-lite |  1   | 2026-03-16 16:08    | clean     | static    |
-| review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
-| adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
-| outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
-+====================================================================+
-| VERDICT: CLEARED — clean review; plan and optional CASE accepted |
-+====================================================================+
-```
-
-**Verdict (two states): CLEARED / NOT CLEARED — clearance for /ship. /review grants
-clearance; /ship delivers (merge base, version, push, PR).**
-Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
-
-Before judging a plan-scoped review row, run `parax-plan.ts read-published` once against the
-exact current selected Plan and retain the object as `DASHBOARD_PLAN_SNAPSHOT`. A parser failure means
-the Plan is unreadable or malformed and therefore NOT CLEARED. Use only
-`DASHBOARD_PLAN_SNAPSHOT.caseReport`: non-null means a CASE is present and already passed CASE-shape
-and visual-target validation in that same parser call; null means absent. Do not reopen the Plan or
-look for a separate case file.
-
-- **CLEARED** — the most recent plan-scoped `review` record has `status: "clean"`, is
-  within 7 days, its `commit` matches the current HEAD from the `---HEAD---` trailer,
-  AND — when CASE is present — its non-empty `cases` array has one entry per scenario with
-  both `implemented: true` and `asserted: true`. The branch is cleared for /ship.
-- **NOT CLEARED** — anything else. Say which:
-  - no `review` record for this plan → the plan still needs review;
-  - the most recent one is `issues_found` → blocking findings remain;
-  - it is older than 7 days → stale by time;
-  - **its `commit` is not the current HEAD** → code landed after that review; what it
-    cleared is not what is on the branch now. A clean review of an older commit does not
-    clear the commits that followed it.
-  - **some `cases` entry has `implemented: false`** → a scenario the plan asked for was
-    never built. Name each one by its `id`. `status: "clean"` does not cover this: that
-    field reports whether the code that EXISTS has findings, so a scenario nobody wrote
-    produces no finding at all.
-  - **some `cases` entry has `asserted: false`** → the scenario was built but no test
-    fails when its Then is broken. Name each one by its `id`. Shipping it means the
-    behaviour is unguarded from the next commit onward.
-
-  A record with no `cases` field is allowed only when the selected plan has no embedded CASE.
-  When CASE exists, a missing or empty `cases` array is NOT CLEARED: the required scenario walk
-  did not happen. CASE absence never waives the full-plan review; that remains primary.
-
-  List what the plan still needs (plan-review / plan-eng-review at the plan stage; review to clear).
-
-**Standalone reviews grant no plan-scoped clearance.** A `review` record with `plan: "none"`
-is an audit trail — it never produces CLEARED (this verdict is plan-scoped; a plan-less
-/ship run relies on its own pre-merge review instead). If every `type: "review"` record on
-this branch is standalone, render "VERDICT: NOT CLEARED — no plan-scoped review on this
-branch."
-
-**Staleness detection:**
-After displaying the table, check whether any shown review may be stale:
-- For each shown row, compare its `commit` against the HEAD read from the
-  `---HEAD---` trailer. If they differ, count the commits since:
-  `git rev-list --count <stored-commit>..HEAD`.
-  Display: "Note: {type} review from {date} may be stale — {N} commits since review."
-- If every shown record matches the current HEAD, display no staleness notes.
+A missing Ledger family is a valid empty history. A malformed, ambiguous, or unreadable Ledger is a
+hard failure: STOP and report the concrete error. Never turn malformed history into an empty table.
 
 ## Plan File Review Report
 
-After the ledger has been read back in the step above (the Review Status dashboard
-in the plan reviews, or this skill's own ledger-read step), also update
-**plan.md** itself so review status is visible to anyone reading the plan.
+After displaying the Dashboard from `REVIEW_OUTPUT`, publish the already generated body at
+`REVIEW_OUTPUT.reportPath`. Do not read the Ledger again or regenerate the report. Do not calculate
+values or rewrite the generated Markdown.
 
-### Detect the plan file
+TypeScript owns the Review / Trigger / Why / Runs / Status / Findings table with Plan Review, Outside
+Voice, Plan Eng Review, and Plan Design Review rows. Outside Voice includes only the selected Plan's
+`outside-voice` records with `phase:"plan-review"`. The report uses the latest fresh Plan Review,
+Plan Design Review, and Plan Eng Review to list clean reviews and sum their unresolved decisions.
+It appends `eng review required` when Eng Review is not clean and not skipped globally. This summary
+neither changes any review's status nor requires another review to pass before this Skill completes.
+TypeScript also owns the applicable OUTSIDE VOICE summary, VERDICT, MODE, SCOPE, and final
+`NO UNRESOLVED DECISIONS` or `UNRESOLVED DECISIONS: N` line.
 
-1. Use the exact project plan this run already selected (the active/user-named path or the
-   shared locator's safe selection).
-2. If this invocation never located one (e.g. a consult against a diff with no
-   plan), skip this section silently — not every review runs against a plan.
-
-### Generate the report
-
-Read the review log output you already have from the ledger-read step above.
-Parse the JSON array output (the records before `---HEAD---`). Each review
-type logs different fields:
-
-- **plan-review**: `status`, `unresolved`, `issues_found`, `commit`
-  → Findings: "{issues_found} issues"
-- **plan-design-review**: `status`, `unresolved`, `issues_found`, `visual_status`,
-  `design_review_run_id`, `approved_mockup_run_ids`, `commit`
-  → Findings: "{issues_found} issues, visual {visual_status}, {approved_mockup_run_ids.length} approved runs"
-- **plan-eng-review**: `status`, `unresolved`, `critical_gaps`, `issues_found`, `commit`
-  → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
-- **review** (diff-scoped code review; can occupy the Eng Review row as "(DIFF)"):
-  `status`, `issues_found`, `critical`, `informational`, `quality_score`, `commit`
-  → Findings: "{issues_found} issues, quality {quality_score}/10"
-- **codex-review**: `status`, `gate`, `findings`, `findings_fixed`
-  → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
-
-All fields needed for the Findings column are present in the ledger records.
-For the review you just completed, you may use richer details from your own findings
-in this conversation. For prior reviews, use the JSONL fields directly — they contain
-all required data.
-
-Produce this markdown table:
-
-\`\`\`markdown
-## PARAX REVIEW REPORT
-
-| Review | Trigger | Why | Runs | Status | Findings |
-|--------|---------|-----|------|--------|----------|
-| Plan Review   | `/plan-review`        | Direction, premises, scope      | {runs} | {status} | {findings} |
-| Design Review | `/plan-design-review` | UI/UX decisions and mockups     | {runs} | {status} | {findings} |
-| Eng Review    | `/plan-eng-review`    | Implementation contract, tests | {runs} | {status} | {findings} |
-| Codex Review | `/codex review`    | Independent 2nd opinion        | {runs} | {gate}  | {findings} |
-\`\`\`
-
-**Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
-basename. **Design Review row** — aggregate `type:"plan-design-review"` entries for the
-current plan basename and show `visual_status` separately from the overall status.
-**Eng Review row** — first scope both types to the current plan basename
-(exclude `plan:"none"` and other plans' records — the same rule the Review Status
-verdict uses), then show whichever is more recent between `type:"plan-eng-review"`
-and `type:"review"` (the diff-scoped code review), appending "(PLAN)" or "(DIFF)" to
-the status to distinguish. **Codex Review row** — aggregate `type:"codex-review"` entries for this
-branch (codex records carry no plan field — a consult against a diff has no plan;
-scoping by branch keeps the row visible). Render the `gate` field (PASS | FAIL |
-advisory) in the Status column.
-
-Below the table, add these lines. **CODEX** and **CROSS-MODEL** are optional (omit when
-empty); **VERDICT** is always present:
-
-- **CODEX:** (only if codex-review ran) — one-line summary of codex findings
-- **CROSS-MODEL:** (only if both Claude and Codex reviews exist) — overlap analysis
-- **VERDICT:** list reviews that are CLEAR (e.g., "Plan + Eng CLEARED — ready to implement").
-  If Eng Review is not CLEAR, append "eng review required".
-
-**Unresolved-decisions status (MANDATORY — never omitted; the report's final non-whitespace
-line).** After VERDICT, end the report (content under the `## PARAX REVIEW REPORT`
-heading — a bold label, never a new `## ` heading; exempt from the "omit when empty"
-rule) with exactly one: the exact unbolded line `NO UNRESOLVED DECISIONS` (a bolded one
-does NOT count), OR a `**UNRESOLVED DECISIONS:**` header + one bullet per open item
-(last bullet = final line; add `+ N unresolved from prior reviews` only when N > 0).
-This avoids double-counting: list THIS review's open items from context; for prior reviews
-sum `unresolved` over the latest fresh row of each type that records it — plan-review,
-plan-design-review, and plan-eng-review; `review` / `codex-review` / `outside-voice` /
-`adversarial-review`
-carry no `unresolved` field, so they contribute nothing here (dashboard 7-day window, records
-scoped to the current plan basename first — same exclusion as the table rows) after you
-DROP the current type's row; emit the sentinel only when both are zero.
-
-### Write to the plan file
-
-**PLAN MODE EXCEPTION — ALWAYS RUN:** This writes to the plan file, which is the one
-file you are allowed to edit in plan mode. The plan file review report is part of the
-plan's living status.
-
-Stage the complete report BODY without the `## PARAX REVIEW REPORT` heading in one unique
-file under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Use the Write tool, not a shell heredoc,
-so report content is never interpreted by the shell. Before publication, read the staged body
-back and confirm:
-- it has the Runs / Status / Findings table and a VERDICT line;
-- its final non-whitespace line is the unresolved-decisions status required above;
-- it contains no live `## ` heading.
-
-Then strictly read the current published Plan, prepare one complete revision, update only the staged Plan,
-and publish that full revision:
+Set `REVIEW_REPORT_TEMP` to the exact `REVIEW_OUTPUT.reportPath`, then prepare a new complete revision:
 
 ```bash
-: "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
-: "${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+: "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
+: "${REVIEW_REPORT_TEMP:?set REVIEW_REPORT_TEMP to REVIEW_OUTPUT.reportPath}"
 bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
-: "${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-review-report "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
-rm -f -- "$REPORT_TEMP"
-printf 'REVIEW_REPORT_PUBLISHED=%s\n' "$PLAN_FILE"
 ```
 
-Retain the successful `read-published` object as `REPORT_PLAN_SNAPSHOT`.
-`replace-review-report` validates the complete revision and builds the next staged content.
-`publish-revision` atomically replaces that one published Plan. The report update preserves an optional terminal
-`## PARAX CASE REPORT` and places the review report immediately before it; without CASE, the report
-remains terminal. Never delete, append, or reorder these sections with the Edit or Write tool. A
-parser or publication failure leaves the published Plan unchanged when publication has not begun and preserves
-`REPORT_TEMP` plus `PLAN_TEMP` for diagnosis. An exact successful rerun is a no-op and cleans its staging.
+Retain the returned exact `PLAN_TEMP` path as `REPORT_PLAN_TEMP`, then publish:
+
+```bash
+: "${REPORT_PLAN_TEMP:?set REPORT_PLAN_TEMP from prepare-revision}"
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-review-report \
+  "$REPORT_PLAN_TEMP" "$REVIEW_REPORT_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$REPORT_PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision \
+  "$PLAN_FILE" "$REPORT_PLAN_TEMP" || exit $?
+REPORT_PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE") || exit $?
+printf '%s\n' "$REPORT_PLAN_SNAPSHOT"
+rm -f -- "$REVIEW_REPORT_TEMP"
+```
+
+The existing Plan writer owns the `## PARAX REVIEW REPORT` heading and preserves an optional terminal
+`## PARAX CASE REPORT`, placing the report immediately before it. Without CASE, the report remains
+terminal. Retain the strict `REPORT_PLAN_SNAPSHOT`. A revision failure preserves the report input
+for diagnosis; do not remove it before publication and strict readback succeed.

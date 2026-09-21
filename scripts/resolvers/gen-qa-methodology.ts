@@ -98,9 +98,9 @@ Browser execution copies only the referenced bounded, redacted command result an
 dialog, and audit slices into \
 \`evidence/executions/<record-id>/\`. Mutable project Browser logs are inputs,
 not durable QA proof. For each approved visual mapping, capture the exact Browser state as a PNG under
-\`$QA_RUN_DIR/evidence/visual/screenshots/<scenarioId>-<targetRunId>.png\`. The case-sensitive filename is
-part of the visual evidence identity and must match the two fields in the record. Then record one visual
-spec shaped like this:
+\`$QA_RUN_DIR/evidence/visual/screenshots/<scenarioId>.png\`. The case-sensitive filename must match
+\`scenarioId\`. Set \`sourcePath\` to the exact Approved Mockups path named by that CASE marker.
+Then record one visual spec shaped like this:
 
 \`\`\`json
 {
@@ -113,8 +113,8 @@ spec shaped like this:
     "comparisons": [
       {
         "scenarioId": "S1",
-        "targetRunId": "approved-run-id",
-        "screenshotPath": "/exact/qa-run/evidence/visual/screenshots/S1-approved-run-id.png"
+        "sourcePath": "/exact/designs/dashboard-20260908/variant-A.png",
+        "screenshotPath": "/exact/qa-run/evidence/visual/screenshots/S1.png"
       }
     ]
   }

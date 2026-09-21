@@ -2,7 +2,7 @@
  * @fileoverview 构建评审和实现流程的反捷径规则
  */
 
-// Plan Engineering Review 和 Review 使用的交互评审规则
+// Plan Engineering Review、Plan Design Review 和 Review 使用的交互评审规则
 const GENERIC_CLAUSE = `**Anti-shortcut clause:** The recorded verdict is the OUTPUT of the interactive review,
 not a substitute for it. Finding issues and dumping them straight into that record —
 without walking the user through them via AskUserQuestion — is the precise failure mode this
@@ -37,7 +37,7 @@ Each of these is a shortcut — recognize it, and stop.`;
 /**
  * 生成评审或实现阶段的反捷径规则
  *
- * 由 plan-eng-review plan-review review 和 implement Skills 在形成结论前消费
+ * 由 plan-eng-review plan-design-review plan-review review 和 implement Skills 在形成结论前消费
  * @param skillName Skill 名称
  * @returns 当前 Skill 的反捷径规则
  */

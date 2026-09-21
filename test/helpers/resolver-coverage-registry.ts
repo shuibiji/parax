@@ -54,6 +54,11 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         guards: ["test/resolver-sections-contract.test.ts"],
         upstream: "compared",
     },
+    {
+        file: "scripts/resolvers/gen-capture-decisions.ts", exports: ["genCaptureDecisions"],
+        guards: ["test/plan-design-review-contract.test.ts"],
+        upstream: "compared",
+    },
     {file: "scripts/resolvers/gen-capture-learnings.ts", exports: ["genCaptureLearnings"], guards: ["test/learnings-wiring.test.ts"], upstream: "compared"},
     {
         file: "scripts/resolvers/gen-co-author-trailer.ts", exports: ["genCoAuthorTrailer"],
@@ -68,8 +73,8 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         upstream: "parax-unique",
     },
     {
-        file: "scripts/resolvers/gen-design-runtime.ts", exports: ["genDesignRuntime"],
-        guards: ["test/design-shotgun-consumption.test.ts"],
+        file: "scripts/resolvers/gen-design-runtime.ts", exports: ["genDesignRuntime", "genDesignSetup", "genDesignShotgunLoop", "genDesignOutsideVoices"],
+        guards: ["test/design-shotgun-consumption.test.ts", "test/plan-design-review-build.test.ts"],
         upstream: "compared",
     },
     {
@@ -116,12 +121,6 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         upstream: "compared",
     },
     {
-        file: "scripts/resolvers/gen-plan-design-review.ts",
-        exports: ["genPlanDesignReview"],
-        guards: ["test/plan-design-review-build.test.ts"],
-        upstream: "compared",
-    },
-    {
         file: "scripts/resolvers/gen-plan-independent-review.ts",
         exports: ["genPlanIndependentReview"],
         guards: ["test/plan-confirmed-boundary.test.ts", "test/codex-agent-generation.test.ts"],
@@ -154,6 +153,11 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         upstream: "compared",
     },
     {file: "scripts/resolvers/gen-preamble.ts", exports: ["genPreamble"], guards: ["test/preamble-assembly.test.ts"], upstream: "compared"},
+    {
+        file: "scripts/resolvers/gen-prior-decisions.ts", exports: ["genPriorDecisions"],
+        guards: ["test/plan-design-review-contract.test.ts"],
+        upstream: "compared",
+    },
     {file: "scripts/resolvers/gen-prior-learnings.ts", exports: ["genPriorLearnings"], guards: ["test/learnings-wiring.test.ts"], upstream: "compared"},
     {
         file: "scripts/resolvers/gen-qa-methodology.ts", exports: ["genQaMethodology"],

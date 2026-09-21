@@ -1,19 +1,19 @@
 /**
- * @fileoverview 管理设计运行、反馈、变体与审批产物
+ * @fileoverview 管理 HTML 运行记录和设计看板的反馈与批准产物
  */
 
 import {randomUUID} from "node:crypto";
 import {
-    copyFileSync,
     existsSync,
     mkdirSync,
     readdirSync,
     readFileSync,
+    realpathSync,
     renameSync,
     rmSync,
     statSync,
 } from "node:fs";
-import {basename, dirname, join} from "node:path";
+import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 import {readImageMetadata} from "./image-metadata.ts";
@@ -33,13 +33,8 @@ export type DesignRunStatus = (typeof DESIGN_RUN_STATUSES)[number];
 // 视觉检查结果状态
 export type VisualInspectionStatus = "pass" | "fail" | "unchecked";
 
-// 设计运行支持的业务类型
-export const DESIGN_RUN_KINDS = [
-    "plan-review",
-    "consultation",
-    "shotgun",
-    "html",
-] as const;
+// HTML 运行使用的业务类型
+export const DESIGN_RUN_KINDS = ["html"] as const;
 // 单个设计运行业务类型
 export type DesignRunKind = (typeof DESIGN_RUN_KINDS)[number];
 // 设计运行支持的输入类型
@@ -73,7 +68,7 @@ export interface DesignVariant {
     inspection: VisualInspection;
 }
 
-// 设计运行的持久化会话状态
+// HTML 运行的来源与目录记录
 export interface DesignSession {
     version: 2;
     runId: string;
@@ -112,41 +107,12 @@ const INPUT_FIELDS = ["type", "value"] as const;
 const VARIANT_FIELDS = ["label", "path", "mimeType", "inspection"] as const;
 // 视觉检查的固定字段
 const INSPECTION_FIELDS = ["status", "issues"] as const;
-// 设计审批的固定字段
-const APPROVAL_FIELDS = [
-    "version",
-    "runId",
-    "revision",
-    "screen",
-    "imagePath",
-    "direction",
-    "branch",
-    "plan",
-    "approvedAt",
-    "kind",
-    "input",
-    "imageSha256",
-    "viewport",
-] as const;
-// 审批视口的固定字段
-const VIEWPORT_FIELDS = ["width", "height"] as const;
+// 设计批准的固定字段
+const APPROVAL_FIELDS = ["approved_variant", "feedback", "date", "screen", "branch"] as const;
 // 设计反馈的固定字段
-const FEEDBACK_FIELDS = [
-    "version",
-    "runId",
-    "revision",
-    "action",
-    "preferred",
-    "ratings",
-    "comments",
-    "overall",
-    "boardId",
-    "publishedAt",
-] as const;
-// Remix 反馈增加的固定字段
-const REMIX_FEEDBACK_FIELDS = [...FEEDBACK_FIELDS, "remix"] as const;
+const FEEDBACK_FIELDS = ["preferred", "ratings", "comments", "overall", "regenerated"] as const;
 // 设计看板标识的固定结构
-const BOARD_ID = /^b-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const BOARD_ID = /^b-\d{8}-\d{6}-[a-z0-9]+$/;
 // 计划文件名的固定结构
 const PLAN_BASENAME = /^.+-plan-\d{8}-\d{6}\.md$/;
 // 设计运行目录的固定结构
@@ -157,48 +123,36 @@ const SESSION_TEMP_FILE =
     /^session\.json\.\d+\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/;
 
 // 用户对当前设计看板提交的结构化反馈
-export interface DesignFeedback {
-    runId: string;
-    revision: number;
-    action: "submit" | "regenerate" | "remix";
-    preferred: string | null;
+export type DesignFeedback = {
     ratings: Record<string, number>;
     comments: Record<string, string>;
     overall: string | null;
-    remix?: Record<string, string>;
-}
+} & (
+    | {preferred: DesignVariantLabel; regenerated: false}
+    | {preferred: DesignVariantLabel | null; regenerated: true; regenerateAction: string}
+);
 
 // 设计看板持久化的反馈记录
-export interface StoredDesignFeedback extends DesignFeedback {
-    version: 1;
+export type StoredDesignFeedback = DesignFeedback & {
     boardId: string;
     publishedAt: string;
-}
-
-// 设计审批写入所需的基础信息
-export interface DesignApproval {
-    runId: string;
-    revision: number;
-    screen: string;
-    imagePath: string;
-    direction: string;
-    branch: string;
-    plan: string | null;
-    approvedAt: string;
-}
-
-// 已规范化审批记录的共同字段
-interface StoredDesignApprovalBase extends DesignApproval {
-    kind: DesignRunKind;
-    input: DesignInputDescriptor;
-}
-
-// 包含图像摘要与视口的可验证审批记录
-export type StoredDesignApproval = StoredDesignApprovalBase & {
-    version: 3;
-    imageSha256: string;
-    viewport: {width: number; height: number};
 };
+
+// 当前设计方案的原标签
+type DesignVariantLabel = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H";
+
+// 用户确认的设计批准输入
+interface DesignApprovalInput {
+    approved_variant: DesignVariantLabel;
+    feedback: string;
+    screen: string;
+}
+
+// 设计目录中保存的批准记录
+export interface StoredDesignApproval extends DesignApprovalInput {
+    date: string;
+    branch: string;
+}
 
 // 创建设计运行所需的上下文与可选覆盖项
 export interface CreateDesignRunOptions {
@@ -207,8 +161,8 @@ export interface CreateDesignRunOptions {
     screen: string;
     branch: string;
     plan?: string | null;
-    kind?: DesignRunKind;
-    input?: DesignInputDescriptor;
+    kind: DesignRunKind;
+    input: DesignInputDescriptor;
     runId?: string;
     now?: Date;
 }
@@ -217,11 +171,6 @@ export interface CreateDesignRunOptions {
 export interface ListedDesignRun {
     runDir: string;
     session: DesignSession;
-}
-
-// 带有已校验审批记录的设计运行
-export interface ListedDesignApproval extends ListedDesignRun {
-    approval: StoredDesignApproval;
 }
 
 /**
@@ -365,25 +314,6 @@ function requireCanonicalJson(
 }
 
 /**
- * 生成忽略对象键顺序的 JSON 身份
- *
- * @param value 待规范化的 JSON 值
- * @returns 可稳定比较的 JSON 字符串
- */
-function jsonIdentity(value: unknown): string {
-    if (Array.isArray(value)) {
-        return `[${value.map(jsonIdentity).join(",")}]`;
-    }
-    if (isRecord(value)) {
-        const entries = Object.keys(value)
-            .sort()
-            .map((key) => `${JSON.stringify(key)}:${jsonIdentity(value[key])}`);
-        return `{${entries.join(",")}}`;
-    }
-    return JSON.stringify(value) ?? "null";
-}
-
-/**
  * 判断值是否为普通记录对象
  *
  * @param value 待检查的值
@@ -468,25 +398,44 @@ function normalizeKindAndInput(options: CreateDesignRunOptions): {
     plan: string | null;
 } {
     const suppliedPlan = planBasename(options.plan);
-    const kind = options.kind ?? (suppliedPlan ? "plan-review" : "consultation");
+    const kind = options.kind;
     if (!DESIGN_RUN_KINDS.includes(kind)) {
         throw new Error("invalid design run kind");
     }
-    let defaultInput: DesignInputDescriptor;
-    if (suppliedPlan) {
-        defaultInput = {type: "plan", value: suppliedPlan};
-    } else {
-        defaultInput = {type: "description", value: options.screen};
-    }
-    const input = normalizeInput(options.input ?? defaultInput);
-    if (kind === "plan-review" && input.type !== "plan") {
-        throw new Error("plan-review requires a plan input");
-    }
+    const input = normalizeInput(options.input);
     const plan = input.type === "plan" ? input.value : suppliedPlan;
     if (suppliedPlan && input.type === "plan" && suppliedPlan !== input.value) {
         throw new Error("design plan does not match the input descriptor");
     }
     return {kind, input, plan};
+}
+
+/**
+ * 根据文件头识别受支持的图像格式
+ *
+ * @param bytes 图像文件字节
+ * @returns 图像 MIME 类型
+ */
+function detectMedia(bytes: Buffer): DesignVariant["mimeType"] {
+    if (
+        bytes.length >= 8
+        && bytes.subarray(0, 8).equals(
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        )
+    ) {
+        return "image/png";
+    }
+    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+        return "image/jpeg";
+    }
+    if (
+        bytes.length >= 12
+        && bytes.subarray(0, 4).toString("ascii") === "RIFF"
+        && bytes.subarray(8, 12).toString("ascii") === "WEBP"
+    ) {
+        return "image/webp";
+    }
+    throw new Error("unsupported or invalid image media bytes");
 }
 
 /**
@@ -525,7 +474,7 @@ function parseVariant(value: unknown, runDir: string): DesignVariant | null {
         if (!statSync(path).isFile()) {
             return null;
         }
-        if (detectMedia(readFileSync(path)).mimeType !== value.mimeType) {
+        if (detectMedia(readFileSync(path)) !== value.mimeType) {
             return null;
         }
     } catch {
@@ -619,7 +568,6 @@ function parseSession(value: unknown, runDir: string): DesignSession | null {
         plan !== value.plan
         || input.type !== value.input.type
         || input.value !== value.input.value
-        || (value.kind === "plan-review" && input.type !== "plan")
         || (input.type === "plan" && plan !== input.value)
     ) {
         return null;
@@ -684,16 +632,6 @@ export function withDesignRunTransaction<T>(
     action: () => T,
 ): T {
     return withFileLock(runFamilyLockPath(runDir), label, action);
-}
-
-/**
- * 生成不早于现有更新时间的下一时间
- *
- * @param previous 当前更新时间
- * @returns 单调递增的 ISO 时间
- */
-function nextUpdatedAt(previous: string): string {
-    return new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
 }
 
 /**
@@ -882,703 +820,229 @@ export function readDesignSession(runDir: string): DesignSession {
 }
 
 /**
- * 更新设计运行状态与可选版本号
- *
- * @param runDir 设计运行目录
- * @param status 目标运行状态
- * @param patch 可选的版本号更新
- * @returns 更新后的设计会话
+ * 校验当前设计方案的原标签
+ * @param value 待校验的标签
  */
-export function transitionDesignRun(
-    runDir: string,
-    status: DesignRunStatus,
-    patch: {revision?: number} = {},
-): DesignSession {
-    return withFileLock(
-        runFamilyLockPath(runDir),
-        "design session transition",
-        () => {
-            if (!DESIGN_RUN_STATUSES.includes(status)) {
-                throw new Error("invalid design run status");
-            }
-            const session = readDesignSessionUnlocked(runDir);
-            const revision = patch.revision ?? session.revision;
-            if (!Number.isInteger(revision) || revision < 0) {
-                throw new Error("design revision must be a non-negative integer");
-            }
-            if (revision < session.revision) {
-                throw new Error("design revision cannot move backwards");
-            }
-            if (session.status === status && session.revision === revision) {
-                return session;
-            }
-            if (session.status === "approved" || session.status === "review_complete") {
-                if (revision <= session.revision) {
-                    return session;
-                }
-                throw new Error("completed design session cannot advance revision");
-            }
-            session.status = status;
-            session.revision = revision;
-            session.updatedAt = nextUpdatedAt(session.updatedAt);
-            writeJsonAtomic(join(runDir, "session.json"), session);
-            return session;
-        },
-    );
+function isDesignVariantLabel(value: unknown): value is DesignVariantLabel {
+    return typeof value === "string" && /^[A-H]$/.test(value);
 }
 
 /**
- * 根据文件头识别受支持的图像格式
- *
- * @param bytes 图像文件字节
- * @returns 图像 MIME 类型与扩展名
+ * 校验看板提交或重新生成的反馈
+ * @param value 用户提交的固定字段
  */
-function detectMedia(bytes: Buffer): {mimeType: DesignVariant["mimeType"]; extension: string} {
-    if (
-        bytes.length >= 8
-        && bytes.subarray(0, 8).equals(
-            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-        )
-    ) {
-        return {mimeType: "image/png", extension: "png"};
+export function parseDesignFeedback(value: unknown): DesignFeedback {
+    if (!isRecord(value) || typeof value.regenerated !== "boolean") {
+        throw new Error("design feedback must specify regenerated as a boolean");
     }
-    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-        return {mimeType: "image/jpeg", extension: "jpg"};
-    }
-    if (
-        bytes.length >= 12
-        && bytes.subarray(0, 4).toString("ascii") === "RIFF"
-        && bytes.subarray(8, 12).toString("ascii") === "WEBP"
-    ) {
-        return {mimeType: "image/webp", extension: "webp"};
-    }
-    throw new Error("unsupported or invalid image media bytes");
-}
-
-/**
- * 通过临时文件原子复制设计产物
- *
- * @param source 源文件路径
- * @param target 目标文件路径
- */
-function copyFileAtomic(source: string, target: string): void {
-    const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
-    try {
-        mkdirSync(dirname(target), {recursive: true});
-        copyFileSync(source, temp);
-        renameSync(temp, target);
-    } catch (error) {
-        rmSync(temp, {force: true});
-        throw error;
-    }
-}
-
-/**
- * 校验并导入生成图像，随后更新设计会话
- *
- * @param options 运行目录、变体标签、源文件与视觉检查结果
- * @returns 已写入运行目录的设计变体
- */
-export function importGeneratedImage(options: {
-    runDir: string;
-    label: string;
-    savedPath: string;
-    inspection: VisualInspection;
-}): DesignVariant {
-    const source = options.savedPath;
-    if (!existsSync(source) || !statSync(source).isFile()) {
-        throw new Error(`generated image does not exist: ${source}`);
-    }
-    const sourceBytes = readFileSync(source);
-    const media = detectMedia(sourceBytes);
-    const label = options.label.trim().toUpperCase();
-    if (!/^[A-Z][A-Z0-9_-]*$/.test(label)) {
-        throw new Error(`invalid variant label: ${options.label}`);
-    }
-    const validInspectionStatus = ["pass", "fail", "unchecked"].includes(
-        options.inspection.status,
-    );
-    if (typeof options.inspection.issues !== "string" || !validInspectionStatus) {
-        throw new Error(`invalid visual inspection status: ${options.inspection.status}`);
-    }
-    const target = join(options.runDir, `variant-${label}.${media.extension}`);
-    const variant: DesignVariant = {
-        label,
-        path: target,
-        mimeType: media.mimeType,
-        inspection: {
-            status: options.inspection.status,
-            issues: options.inspection.issues,
-        },
-    };
-
-    return withFileLock(
-        runFamilyLockPath(options.runDir),
-        "design variant import",
-        () => {
-            const session = readDesignSessionUnlocked(options.runDir);
-            const existing = session.variants.find((item) => item.label === label);
-            if (
-                existing
-                && jsonIdentity(existing) === jsonIdentity(variant)
-                && existsSync(target)
-                && statSync(target).isFile()
-                && readFileSync(target).equals(sourceBytes)
-            ) {
-                return existing;
-            }
-            if (session.status === "approved" || session.status === "review_complete") {
-                throw new Error(`approved design variant identity conflict: ${label}`);
-            }
-            copyFileAtomic(source, target);
-            session.variants = [
-                ...session.variants.filter((item) => item.label !== label),
-                variant,
-            ].sort((left, right) => left.label.localeCompare(right.label));
-            session.status = "generating";
-            session.updatedAt = nextUpdatedAt(session.updatedAt);
-            writeJsonAtomic(join(options.runDir, "session.json"), session);
-            return variant;
-        },
-    );
-}
-
-/**
- * 校验并规范化待持久化的设计反馈
- *
- * @param value 待校验的反馈记录
- * @param session 反馈所属设计会话
- * @param filename 反馈产物文件名
- * @param allowOlderRevision 是否允许幂等重放旧修订
- * @returns 固定结构的反馈记录
- */
-function normalizeStoredDesignFeedback(
-    value: unknown,
-    session: DesignSession,
-    filename: "feedback-pending.json" | "feedback.json",
-    allowOlderRevision = false,
-): StoredDesignFeedback {
-    if (!isRecord(value)) {
-        throw new Error("design feedback must be an object");
-    }
-    const action = value.action;
-    const fields = action === "remix" ? REMIX_FEEDBACK_FIELDS : FEEDBACK_FIELDS;
+    const fields = value.regenerated ? [...FEEDBACK_FIELDS, "regenerateAction"] : FEEDBACK_FIELDS;
     if (!hasExactFields(value, fields)) {
         throw new Error("design feedback fields do not match the fixed schema");
     }
-    if (
-        value.version !== 1
-        || value.runId !== session.runId
-        || !Number.isInteger(value.revision)
-        || (!allowOlderRevision && (value.revision as number) < Math.max(1, session.revision))
-        || !["submit", "regenerate", "remix"].includes(action as string)
-        || (filename === "feedback.json" && action !== "submit")
-        || (filename === "feedback-pending.json" && action === "submit")
-        || typeof value.boardId !== "string"
-        || !BOARD_ID.test(value.boardId)
-        || !validDate(value.publishedAt)
-        || value.publishedAt < session.createdAt
-    ) {
-        throw new Error("design feedback identity or lifecycle is invalid");
-    }
-    const labels = new Set(session.variants.map((variant) => variant.label));
-    if (
-        value.preferred !== null
-        && (typeof value.preferred !== "string" || !labels.has(value.preferred))
-    ) {
-        throw new Error("design feedback preferred variant is invalid");
+    const preferred = value.preferred;
+    if (!isDesignVariantLabel(preferred) && !(value.regenerated && preferred === null)) {
+        throw new Error("design feedback must select an A-H label before submission");
     }
     if (!isRecord(value.ratings) || !isRecord(value.comments)) {
-        throw new Error("design feedback ratings and comments must be objects");
+        throw new Error("design feedback requires ratings and comments objects");
     }
-    const ratings: Record<string, number> = {};
-    for (const [label, rating] of Object.entries(value.ratings).sort(([left], [right]) =>
-        left.localeCompare(right))) {
-        if (
-            !labels.has(label)
-            || typeof rating !== "number"
-            || !Number.isInteger(rating)
-            || rating < 0
-            || rating > 5
-        ) {
-            throw new Error(`design feedback rating is invalid: ${label}`);
+    const labels = Object.keys(value.ratings);
+    if (labels.length < 1 || labels.length > 8 || !labels.every(isDesignVariantLabel)
+        || (preferred !== null && !labels.includes(preferred))) {
+        throw new Error("design feedback requires one to eight A-H ratings including the preferred label");
+    }
+    for (const [label, rating] of Object.entries(value.ratings)) {
+        if (!Number.isInteger(rating) || (rating as number) < 0 || (rating as number) > 5) {
+            throw new Error(`design feedback rating must be an integer from 0 to 5: ${label}`);
         }
-        ratings[label] = rating;
     }
-    const comments: Record<string, string> = {};
-    for (const [label, comment] of Object.entries(value.comments).sort(([left], [right]) =>
-        left.localeCompare(right))) {
-        if (!labels.has(label) || typeof comment !== "string" || comment.length > 20_000) {
+    for (const [label, comment] of Object.entries(value.comments)) {
+        if (!Object.hasOwn(value.ratings, label) || typeof comment !== "string" || !comment.trim()) {
             throw new Error(`design feedback comment is invalid: ${label}`);
         }
-        comments[label] = comment;
     }
-    if (
-        value.overall !== null
-        && (typeof value.overall !== "string" || value.overall.length > 20_000)
-    ) {
+    if (value.overall !== null && (typeof value.overall !== "string" || !value.overall.trim())) {
         throw new Error("design feedback overall text is invalid");
     }
-    let remix: Record<string, string> | undefined;
-    if (action === "remix") {
-        if (!isRecord(value.remix) || Object.keys(value.remix).length === 0) {
-            throw new Error("design remix feedback is required");
-        }
-        remix = {};
-        for (const [field, source] of Object.entries(value.remix).sort(([left], [right]) =>
-            left.localeCompare(right))) {
-            if (
-                !/^[a-z][a-z0-9_-]{0,31}$/i.test(field)
-                || typeof source !== "string"
-                || source.length > 200
-            ) {
-                throw new Error(`design remix feedback is invalid: ${field}`);
-            }
-            remix[field] = source;
-        }
+    if (value.regenerated && (typeof value.regenerateAction !== "string" || !value.regenerateAction.trim())) {
+        throw new Error("design feedback regenerateAction is required");
+    }
+    if (value.regenerated && (value.regenerateAction as string).startsWith("more_like_")
+        && !Object.hasOwn(value.ratings, (value.regenerateAction as string).slice("more_like_".length))) {
+        throw new Error("design feedback more_like must reference a rated label");
     }
     return {
-        version: 1,
-        runId: value.runId as string,
-        revision: value.revision as number,
-        action: action as StoredDesignFeedback["action"],
-        preferred: value.preferred as string | null,
-        ratings,
-        comments,
-        overall: value.overall as string | null,
-        boardId: value.boardId as string,
-        publishedAt: value.publishedAt as string,
-        ...(remix === undefined ? {} : {remix}),
-    };
+        preferred,
+        ratings: value.ratings,
+        comments: value.comments,
+        overall: value.overall,
+        regenerated: value.regenerated,
+        ...(value.regenerated ? {regenerateAction: value.regenerateAction} : {}),
+    } as DesignFeedback;
 }
 
 /**
- * 读取并严格校验已有设计反馈
- *
- * @param path 反馈产物路径
- * @param session 反馈所属设计会话
- * @param filename 反馈产物文件名
- * @returns 已校验反馈；文件不存在时返回 null
+ * 校验持久化反馈中的看板归属和发布时间
+ * @param value 反馈产物内容
  */
-function readStoredDesignFeedback(
-    path: string,
-    session: DesignSession,
-    filename: "feedback-pending.json" | "feedback.json",
-): StoredDesignFeedback | null {
-    const artifact = readJsonArtifact(path, "design feedback", true);
-    if (!artifact) {
-        return null;
+function normalizeStoredDesignFeedback(value: unknown): StoredDesignFeedback {
+    if (!isRecord(value) || typeof value.boardId !== "string" || !BOARD_ID.test(value.boardId) || !validDate(value.publishedAt)) {
+        throw new Error("design feedback boardId or publishedAt is invalid");
     }
-    const feedback = normalizeStoredDesignFeedback(
-        artifact.value,
-        session,
-        filename,
-        true,
-    );
-    requireCanonicalJson(artifact, feedback, path, "design feedback");
-    return feedback;
+    const {boardId, publishedAt, ...input} = value;
+    return {...parseDesignFeedback(input), boardId, publishedAt};
 }
 
 /**
- * 写入带版本身份的设计反馈
- *
- * @param runDir 设计运行目录
- * @param filename 反馈文件名
- * @param feedback 待保存反馈
- * @param status 写入后对应的会话状态
+ * 严格读取一个反馈文件
+ * @param path 反馈文件路径
  */
-function writeDesignFeedbackArtifact(
-    runDir: string,
-    filename: "feedback-pending.json" | "feedback.json",
-    feedback: StoredDesignFeedback,
-    status: "feedback_pending" | "board_ready",
-): void {
-    withFileLock(
-        runFamilyLockPath(runDir),
-        "design feedback write",
-        () => {
-            const session = readDesignSessionUnlocked(runDir);
-            const path = join(runDir, filename);
-            const existing = readStoredDesignFeedback(path, session, filename);
-            const exactRetry = existing !== null
-                && jsonIdentity(existing) === jsonIdentity(feedback);
-            const stored = normalizeStoredDesignFeedback(
-                feedback,
-                session,
-                filename,
-                exactRetry,
-            );
-            if (existing !== null) {
-                if (exactRetry) {
-                    if (
-                        session.status !== "approved"
-                        && session.status !== "review_complete"
-                        && (
-                            session.revision < stored.revision
-                            || (session.revision === stored.revision && session.status !== status)
-                        )
-                    ) {
-                        transitionDesignRun(runDir, status, {revision: stored.revision});
-                    }
-                    return;
-                }
-                if (existing.revision >= stored.revision) {
-                    throw new Error(`design feedback identity conflict: ${filename}`);
-                }
-            }
-            if (session.status === "approved" || session.status === "review_complete") {
-                throw new Error(`approved design feedback identity conflict: ${filename}`);
-            }
-            writeJsonAtomic(path, stored);
-            transitionDesignRun(runDir, status, {revision: stored.revision});
-        },
-    );
-}
-
-/**
- * 写入待处理反馈并同步会话状态
- *
- * @param runDir 设计运行目录
- * @param feedback 待处理的反馈
- */
-export function writeDesignFeedbackPending(
-    runDir: string,
-    feedback: StoredDesignFeedback,
-): void {
-    writeDesignFeedbackArtifact(runDir, "feedback-pending.json", feedback, "feedback_pending");
-}
-
-/**
- * 写入正式反馈并同步会话状态
- *
- * @param runDir 设计运行目录
- * @param feedback 已提交的反馈
- */
-export function writeDesignFeedback(runDir: string, feedback: StoredDesignFeedback): void {
-    writeDesignFeedbackArtifact(runDir, "feedback.json", feedback, "board_ready");
-}
-
-/**
- * 读取可选的待处理设计反馈
- *
- * @param runDir 设计运行目录
- * @returns 已校验反馈；尚无待处理反馈时返回 null
- */
-export function readDesignFeedbackPending(runDir: string): StoredDesignFeedback | null {
-    return withFileLock(
-        runFamilyLockPath(runDir),
-        "design pending feedback read",
-        () => {
-            const session = readDesignSessionUnlocked(runDir);
-            return readStoredDesignFeedback(
-                join(runDir, "feedback-pending.json"),
-                session,
-                "feedback-pending.json",
-            );
-        },
-    );
-}
-
-/**
- * 读取可选的已提交设计反馈
- *
- * @param runDir 设计运行目录
- * @returns 已校验反馈；尚无提交反馈时返回 null
- */
-export function readDesignFeedback(runDir: string): StoredDesignFeedback | null {
-    return withFileLock(
-        runFamilyLockPath(runDir),
-        "design submitted feedback read",
-        () => {
-            const session = readDesignSessionUnlocked(runDir);
-            return readStoredDesignFeedback(
-                join(runDir, "feedback.json"),
-                session,
-                "feedback.json",
-            );
-        },
-    );
-}
-
-/**
- * 解析审批记录并验证其与会话及图像证据一致
- *
- * @param value 待解析的原始值
- * @param session 审批所属设计会话
- * @returns 有效的持久化审批，校验失败时返回 null
- */
-function parseApproval(value: unknown, session: DesignSession): StoredDesignApproval | null {
-    if (
-        !isRecord(value)
-        || !hasExactFields(value, APPROVAL_FIELDS)
-        || value.version !== 3
-        || !DESIGN_RUN_KINDS.includes(value.kind as DesignRunKind)
-        || !isRecord(value.input)
-        || !hasExactFields(value.input, INPUT_FIELDS)
-        || !isRecord(value.viewport)
-        || !hasExactFields(value.viewport, VIEWPORT_FIELDS)
-    ) {
-        return null;
-    }
-    let input: DesignInputDescriptor;
-    let plan: string | null;
+function readStoredDesignFeedback(path: string): StoredDesignFeedback | null {
+    let content: string;
     try {
-        input = normalizeInput(value.input as unknown as DesignInputDescriptor);
-        plan = planBasename(value.plan as string | null);
-    } catch {
-        return null;
-    }
-    const approvedVariant = session.variants.find((variant) => variant.path === value.imagePath);
-    if (
-        typeof value.runId !== "string"
-        || typeof value.revision !== "number"
-        || typeof value.screen !== "string"
-        || typeof value.branch !== "string"
-        || typeof value.kind !== "string"
-        || value.runId !== session.runId
-        || value.revision !== session.revision
-        || (value.revision as number) < 1
-        || value.screen !== session.screen
-        || value.branch !== session.branch
-        || plan !== value.plan
-        || plan !== session.plan
-        || value.kind !== session.kind
-        || input.type !== value.input.type
-        || input.value !== value.input.value
-        || input.type !== session.input.type
-        || input.value !== session.input.value
-        || typeof value.imagePath !== "string"
-        || approvedVariant?.inspection.status !== "pass"
-        || typeof value.direction !== "string"
-        || value.direction.trim() !== value.direction
-        || value.direction.length === 0
-        || typeof value.approvedAt !== "string"
-        || !validDate(value.approvedAt)
-        || value.approvedAt < session.createdAt
-        || typeof value.imageSha256 !== "string"
-        || !/^[a-f0-9]{64}$/.test(value.imageSha256)
-        || typeof value.viewport.width !== "number"
-        || !Number.isInteger(value.viewport.width)
-        || value.viewport.width < 1
-        || typeof value.viewport.height !== "number"
-        || !Number.isInteger(value.viewport.height)
-        || value.viewport.height < 1
-    ) {
-        return null;
-    }
-    try {
-        const metadata = readImageMetadata(value.imagePath);
-        if (
-            metadata.sha256 !== value.imageSha256
-            || metadata.width !== value.viewport.width
-            || metadata.height !== value.viewport.height
-        ) {
+        content = readFileSync(path, "utf8");
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
             return null;
         }
-    } catch {
-        return null;
+        throw error;
     }
-    return {
-        version: 3,
-        runId: value.runId,
-        revision: value.revision,
-        screen: value.screen,
-        imagePath: value.imagePath,
-        direction: value.direction,
-        branch: value.branch,
-        plan,
-        approvedAt: value.approvedAt,
-        kind: value.kind,
-        input,
-        imageSha256: value.imageSha256,
-        viewport: {
-            width: value.viewport.width,
-            height: value.viewport.height,
-        },
-    } as StoredDesignApproval;
+    const value = normalizeStoredDesignFeedback(JSON.parse(content));
+    requireCanonicalJson({content, value}, value, path, "design feedback");
+    if (value.regenerated !== (basename(path) === "feedback-pending.json")) {
+        throw new Error("design feedback action does not match its filename");
+    }
+    return value;
 }
 
 /**
- * 在已持有族锁时读取并严格校验设计审批
- *
- * @param runDir 设计运行目录
- * @param session 审批所属设计会话
- * @param optional 审批文件是否允许不存在
- * @returns 已校验审批；可选文件不存在时返回 null
+ * 原子写入看板反馈并严格回读
+ * @param designDir 当前看板的准确设计目录
+ * @param feedback 已绑定看板的反馈
  */
-function readDesignApprovalUnlocked(
-    runDir: string,
-    session: DesignSession,
-    optional = false,
-): StoredDesignApproval | null {
-    const path = join(runDir, "approved.json");
-    const artifact = readJsonArtifact(path, "design approval", optional);
-    if (!artifact) {
-        return null;
+export function writeDesignFeedback(designDir: string, feedback: StoredDesignFeedback): void {
+    const stored = normalizeStoredDesignFeedback(feedback);
+    const path = join(designDir, stored.regenerated ? "feedback-pending.json" : "feedback.json");
+    withFileLock(path, "design feedback write", () => {
+        writeJsonAtomic(path, stored);
+        if (serializeJson(readStoredDesignFeedback(path)) !== serializeJson(stored)) {
+            throw new Error("design feedback readback does not match the written value");
+        }
+    });
+}
+
+/**
+ * 按正式提交优先的顺序读取当前看板反馈
+ * @param designDir 当前看板的准确设计目录
+ * @param boardId 本次发布成功返回的看板编号
+ */
+export function readDesignFeedback(designDir: string, boardId: string): StoredDesignFeedback | null {
+    if (!isAbsolute(designDir) || !statSync(designDir).isDirectory()) {
+        throw new Error("design feedback requires an existing absolute design directory");
     }
-    const approval = parseApproval(artifact.value, session);
-    if (!approval) {
-        throw new Error(`invalid design approval in ${runDir}`);
+    if (!BOARD_ID.test(boardId)) {
+        throw new Error("design feedback requires the current board ID");
     }
+    for (const filename of ["feedback.json", "feedback-pending.json"]) {
+        const path = join(designDir, filename);
+        const feedback = withFileLock(path, "design feedback read", () => readStoredDesignFeedback(path));
+        if (feedback?.boardId === boardId) {
+            return feedback;
+        }
+    }
+    return null;
+}
+
+/**
+ * 校验用户确认的批准业务字段
+ * @param value 待校验的输入
+ */
+function parseApprovalInput(value: unknown): DesignApprovalInput {
+    if (!isRecord(value) || !hasExactFields(value, ["approved_variant", "feedback", "screen"])) {
+        throw new Error("design approval input must contain exactly approved_variant, feedback and screen");
+    }
+    if (!isDesignVariantLabel(value.approved_variant)) {
+        throw new Error("design approval must select an A-H label");
+    }
+    for (const field of ["feedback", "screen"] as const) {
+        if (typeof value[field] !== "string" || !value[field].trim() || value[field].includes("\0")) {
+            throw new Error(`design approval ${field} must be non-empty text`);
+        }
+    }
+    return {approved_variant: value.approved_variant, feedback: value.feedback as string, screen: value.screen as string};
+}
+
+/**
+ * 校验准确设计目录中的所选 PNG
+ * @param designDir 批准记录所属的准确目录
+ * @param variant 已确认的方案
+ */
+function validateApprovedImage(designDir: string, variant: DesignVariantLabel): void {
+    if (!isAbsolute(designDir) || designDir !== resolve(designDir) || !statSync(designDir).isDirectory()) {
+        throw new Error("design approval requires an existing absolute design directory");
+    }
+    const path = join(designDir, `variant-${variant}.png`);
+    if (realpathSync(path) !== join(realpathSync(designDir), basename(path))
+        || readImageMetadata(path).mimeType !== "image/png") {
+        throw new Error("approved image must be the selected PNG in the exact design directory");
+    }
+}
+
+/**
+ * 在已持有文件锁时严格读取批准记录
+ * @param designDir 批准记录所属的准确目录
+ */
+function readDesignApprovalUnlocked(designDir: string): StoredDesignApproval {
+    const path = join(designDir, "approved.json");
+    const artifact = readJsonArtifact(path, "design approval")!;
+    const value = artifact.value;
+    if (!isRecord(value) || !hasExactFields(value, APPROVAL_FIELDS)
+        || !validDate(value.date) || typeof value.branch !== "string" || !value.branch.trim()) {
+        throw new Error(`invalid design approval in ${designDir}`);
+    }
+    const input = parseApprovalInput({approved_variant: value.approved_variant, feedback: value.feedback, screen: value.screen});
+    const approval = {approved_variant: input.approved_variant, feedback: input.feedback, date: value.date, screen: input.screen, branch: value.branch};
+    validateApprovedImage(designDir, approval.approved_variant);
     requireCanonicalJson(artifact, approval, path, "design approval");
     return approval;
 }
 
 /**
- * 生成忽略记录时间的设计审批身份
- *
- * @param approval 已校验审批记录
- * @returns 审批业务字段的稳定身份
+ * 原子写入用户确认的设计批准并严格回读
+ * @param designDir 所选图片所在的准确设计目录
+ * @param value 受管输入文件中的业务字段
+ * @param branch 当前仓库派生的分支
  */
-function approvalIdentity(approval: StoredDesignApproval): string {
-    const value = {...approval} as Record<string, unknown>;
-    delete value.approvedAt;
-    return jsonIdentity(value);
-}
-
-/**
- * 判断审批记录是否包含可验证的图像证据
- *
- * @param approval 待检查的持久化审批
- * @returns 审批是否为可验证版本
- */
-export function isVerifiableDesignApproval(
-    approval: StoredDesignApproval,
-): boolean {
-    return approval.version === 3;
-}
-
-/**
- * 校验通过的变体并写入可验证设计审批
- *
- * @param runDir 设计运行目录
- * @param approval 待写入的审批信息
- */
-export function writeDesignApproval(runDir: string, approval: DesignApproval): void {
-    withFileLock(
-        runFamilyLockPath(runDir),
-        "design approval write",
-        () => writeDesignApprovalUnlocked(runDir, approval),
-    );
-}
-
-/**
- * 在已持有族锁时发布设计审批并同步会话
- *
- * @param runDir 设计运行目录
- * @param approval 待写入的审批信息
- */
-function writeDesignApprovalUnlocked(runDir: string, approval: DesignApproval): void {
-    if (basename(approval.imagePath).length === 0) {
-        throw new Error("approved image path is required");
+export function writeDesignApproval(designDir: string, value: unknown, branch: string): StoredDesignApproval {
+    const input = parseApprovalInput(value);
+    validateApprovedImage(designDir, input.approved_variant);
+    if (!branch.trim()) {
+        throw new Error("design approval requires the current repository branch");
     }
-    const session = readDesignSessionUnlocked(runDir);
-    if (approval.runId !== session.runId) {
-        throw new Error("approved design run does not match the session");
-    }
-    if (approval.screen !== session.screen) {
-        throw new Error("approved design screen does not match the session");
-    }
-    if (approval.branch !== session.branch) {
-        throw new Error("approved design branch does not match the session");
-    }
-    if (approval.revision !== session.revision || approval.revision < 1) {
-        throw new Error("approved design revision does not match the session");
-    }
-    if (
-        session.status !== "board_ready"
-        && session.status !== "approved"
-        && session.status !== "review_complete"
-    ) {
-        throw new Error("approved design session is not ready for approval");
-    }
-    const approvalPlan = planBasename(approval.plan);
-    if (approvalPlan !== session.plan) {
-        throw new Error("approved design plan does not match the run session");
-    }
-    const direction = approval.direction.trim();
-    if (direction.length === 0 || direction !== approval.direction) {
-        throw new Error("approved design direction must be non-empty canonical text");
-    }
-    const approvedVariant = session.variants.find((variant) => variant.path === approval.imagePath);
-    if (
-        !approvedVariant
-        || approvedVariant.inspection.status !== "pass"
-        || !existsSync(approvedVariant.path)
-        || !statSync(approvedVariant.path).isFile()
-    ) {
-        throw new Error("approved image must be a passing imported variant from the design run");
-    }
-    const metadata = readImageMetadata(approvedVariant.path);
-    const stored: StoredDesignApproval = {
-        version: 3,
-        runId: approval.runId,
-        revision: approval.revision,
-        screen: approval.screen,
-        imagePath: approval.imagePath,
-        direction,
-        branch: approval.branch,
-        plan: approvalPlan,
-        approvedAt: approval.approvedAt,
-        kind: session.kind,
-        input: session.input,
-        imageSha256: metadata.sha256,
-        viewport: {width: metadata.width, height: metadata.height},
-    };
-    if (!parseApproval(stored, session)) {
-        throw new Error("invalid design approval");
-    }
-
-    const approvalPath = join(runDir, "approved.json");
-    const existing = readDesignApprovalUnlocked(runDir, session, true);
-    if (existing !== null) {
-        if (approvalIdentity(existing) !== approvalIdentity(stored)) {
-            throw new Error("design approval identity conflict");
+    const path = join(designDir, "approved.json");
+    return withFileLock(path, "design approval write", () => {
+        if (existsSync(path)) {
+            readDesignApprovalUnlocked(designDir);
         }
-        if (session.status !== "approved" && session.status !== "review_complete") {
-            transitionDesignRun(runDir, "approved", {revision: approval.revision});
+        const approval = {approved_variant: input.approved_variant, feedback: input.feedback, date: new Date().toISOString(), screen: input.screen, branch};
+        writeJsonAtomic(path, approval);
+        const verified = readDesignApprovalUnlocked(designDir);
+        if (serializeJson(verified) !== serializeJson(approval)) {
+            throw new Error("design approval readback does not match the written value");
         }
-        return;
-    }
-    if (session.status === "approved" || session.status === "review_complete") {
-        throw new Error("design approval identity conflict: approval artifact is missing");
-    }
-    writeJsonAtomic(approvalPath, stored);
-    transitionDesignRun(runDir, "approved", {revision: approval.revision});
+        return verified;
+    });
 }
 
 /**
- * 从运行目录读取并校验设计审批
- *
- * @param runDir 设计运行目录
- * @returns 已校验的持久化审批
+ * 严格读取准确目录中的批准记录
+ * @param designDir 批准图片所在的准确设计目录
  */
-export function readDesignApproval(runDir: string): StoredDesignApproval {
-    return withFileLock(
-        runFamilyLockPath(runDir),
-        "design approval read",
-        () => {
-            const session = readDesignSessionUnlocked(runDir);
-            return readDesignApprovalUnlocked(runDir, session)!;
-        },
-    );
-}
-
-/**
- * 读取可选的设计审批
- *
- * @param runDir 设计运行目录
- * @returns 已校验审批；尚无审批时返回 null
- */
-export function readOptionalDesignApproval(runDir: string): StoredDesignApproval | null {
-    return withFileLock(
-        runFamilyLockPath(runDir),
-        "optional design approval read",
-        () => {
-            const session = readDesignSessionUnlocked(runDir);
-            return readDesignApprovalUnlocked(runDir, session, true);
-        },
-    );
+export function readDesignApproval(designDir: string): StoredDesignApproval {
+    if (!isAbsolute(designDir) || designDir !== resolve(designDir) || !statSync(designDir).isDirectory()) {
+        throw new Error("design approval requires an existing absolute design directory");
+    }
+    return withFileLock(join(designDir, "approved.json"), "design approval read", () => readDesignApprovalUnlocked(designDir));
 }
 
 /**
@@ -1644,30 +1108,5 @@ export function listDesignRuns(stateRoot: string, slug: string): ListedDesignRun
         designFamilyLockPath(stateRoot, canonical),
         "design run family read",
         () => listDesignRunsUnlocked(stateRoot, canonical),
-    );
-}
-
-/**
- * 列出项目中所有带有效审批的设计运行
- *
- * @param stateRoot 状态根目录
- * @param slug 项目标识
- * @returns 带有审批记录的设计运行
- */
-export function listDesignApprovals(stateRoot: string, slug: string): ListedDesignApproval[] {
-    const canonical = canonicalSlug(slug);
-    return withFileLock(
-        designFamilyLockPath(stateRoot, canonical),
-        "design approval family read",
-        () => {
-            const found: ListedDesignApproval[] = [];
-            for (const run of listDesignRunsUnlocked(stateRoot, canonical)) {
-                const approval = readDesignApprovalUnlocked(run.runDir, run.session, true);
-                if (approval !== null) {
-                    found.push({...run, approval});
-                }
-            }
-            return found;
-        },
     );
 }

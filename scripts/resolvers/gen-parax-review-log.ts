@@ -45,14 +45,38 @@ publication. Retry a failed write once, then STOP and report the concrete error.
 consumers use the Ledger rather than the Plan report to determine whether Plan Review ran.`;
     }
 
+    if (skillName === "plan-design-review") {
+        return `### Review Log
+
+After publishing and strictly reading the Plan, phase tasks, and approved TODOs, use the four frozen
+Completion Summary numbers. Pass only this closed semantic object:
+
+\`\`\`bash
+PLAN_DESIGN_REVIEW_INPUT='{"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}}'
+printf '%s' "$PLAN_DESIGN_REVIEW_INPUT" |
+  bun \${PARAX_ROOT}/bin/parax-review-log.ts write-plan-design-review "$PLAN_FILE" || exit $?
+\`\`\`
+
+\`initial_score\` is Phase 2's whole-Plan score. \`overall_score\` is the whole-Plan score after
+all seven passes and post-pass. Both are integers from 0–10. \`unresolved\` counts unanswered or
+explicitly deferred pre-implementation design decisions. \`decisions_made\` counts user-confirmed
+design decisions written into the published Plan. Counts are non-negative integers.
+
+TypeScript strictly validates the input and exact Plan, derives \`type\`, \`ts\`, canonical Plan
+basename, \`status\`, and current short \`commit\`, then writes the current branch's Review Log.
+Status is \`clean\` when \`overall_score >= 8\` and \`unresolved = 0\`; otherwise \`issues_open\`.
+This does not replace the separate requirement that all seven passes reach 8 for design-complete.
+
+No UI writes no row. A failed write stops before Dashboard and Report. Retain the actual success
+result; do not append a successful row again or replay an unconfirmed write as if nothing was saved.
+Continue with Decision Log, then the shared Dashboard and Report from these frozen values.`;
+    }
+
     const engineeringReview = skillName === "plan-eng-review";
-    const designReview = skillName === "plan-design-review";
 
     let counts: string;
     if (engineeringReview) {
         counts = `"unresolved":N,"critical_gaps":N,"issues_found":N,"design_review_run_id":"<run-id-or-none>","approved_mockup_run_ids":[]`;
-    } else if (designReview) {
-        counts = `"unresolved":N,"issues_found":N,"visual_status":"<pass|fail|unchecked|unavailable>","design_review_run_id":"<run-id>","approved_mockup_run_ids":[]`;
     } else {
         counts = `"unresolved":N,"issues_found":N`;
     }
@@ -60,8 +84,6 @@ consumers use the Ledger rather than the Plan report to determine whether Plan R
     let statusRule: string;
     if (engineeringReview) {
         statusRule = `- \`status\` — "clean" if 0 unresolved decisions AND 0 critical gaps; otherwise "issues_found".`;
-    } else if (designReview) {
-        statusRule = `- \`status\` — "clean" if 0 unresolved decisions and no blocking design findings remain; otherwise "issues_found". Visual availability is reported separately.`;
     } else {
         statusRule = `- \`status\` — "clean" if 0 unresolved decisions AND no blocking findings remain; otherwise "issues_found".`;
     }
@@ -73,12 +95,6 @@ consumers use the Ledger rather than the Plan report to determine whether Plan R
 - \`issues_found\` — total findings this round, including fixed ones.
 - \`design_review_run_id\` — the run ID from the exact \`read-revision\` snapshot's \`designEvidence\`, or \`none\` when the plan has no design run.
 - \`approved_mockup_run_ids\` — the exact array from that same snapshot; replace the displayed empty array rather than leaving it empty when approved runs exist.`;
-    } else if (designReview) {
-        countLegend = `- \`unresolved\` — count of open design decisions the user has not resolved.
-- \`issues_found\` — total findings this round, including fixed ones.
-- \`visual_status\` — \`pass\`, \`fail\`, \`unchecked\`, or \`unavailable\`; never infer pass from missing inspection.
-- \`design_review_run_id\` — the unique run marker written into the selected plan.
-- \`approved_mockup_run_ids\` — run IDs for approved images, or an empty array when no image was approved.`;
     } else {
         countLegend = `- \`unresolved\` — count of open decisions the user has not resolved.
 - \`issues_found\` — total findings this round, including fixed ones.`;

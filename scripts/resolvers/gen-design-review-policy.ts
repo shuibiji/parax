@@ -39,7 +39,7 @@ choice never authorizes credentials, secret-bearing URLs, or destructive browser
 ${genBrowserCapabilityProbe()}
 
 Create one audit before browser work. When the selected Plan carries approved mockups, set
-\`DESIGN_AUDIT_COMPARE_MOCKUP\` to one exact approved run ID as the audit's comparison-required
+\`DESIGN_AUDIT_COMPARE_MOCKUP\` to one exact approved image path as the audit's comparison-required
 signal; the visual artifact created below carries the complete multi-target set. Without approved
 mockups, leave it empty and keep the existing browser review path:
 
@@ -47,7 +47,7 @@ mockups, leave it empty and keep the existing browser review path:
 DESIGN_AUDIT_ID="<stable-audit-id>" \\
 DESIGN_AUDIT_URL="<exact-running-url>" \\
 DESIGN_AUDIT_COMPARE_PLAN="<optional-plan-basename>" \\
-DESIGN_AUDIT_COMPARE_MOCKUP="<one-approved-run-id-or-empty>" \\
+DESIGN_AUDIT_COMPARE_MOCKUP="<absolute-approved-image-path-or-empty>" \\
 DESIGN_AUDIT_COMPARE_FINALIZED="<optional-finalized-run-id>" \\
 bun \${PARAX_ROOT}/bin/parax-design.ts audit create
 \`\`\`
@@ -59,7 +59,7 @@ reinterpret that failure as no audit, choose partial candidates, or raw-read \`a
 
 When approved mockups exist, the selected Plan's CASE must bind every target through exact
 \`parax-visual-target\` markers. Initialize the comparison artifact before capturing current-page
-screenshots. This command resolves each run against a verifiable approval, copies the approved target
+screenshots. This command reads each exact image path from Approved Mockups, copies the approved target
 into the audit, and freezes Plan, CASE, Design, commit, and dirty-worktree identities:
 
 \`\`\`bash
@@ -70,10 +70,10 @@ VISUAL_COMPARISON_OWNER_ID="<stable-audit-id>" \\
 bun \${PARAX_ROOT}/bin/parax-visual-compare.ts init
 \`\`\`
 
-A missing CASE mapping, legacy approval without image identity, ambiguous run, changed target bytes,
+A missing CASE mapping, an unreadable approved image, changed target bytes,
 an approved target whose longest dimension exceeds the 2000px Browser screenshot boundary, or
 initialization failure is \`UNVERIFIED\`, never PASS. Stop a clean claim and ask the user to repair
-the named Plan/CASE/approval input; do not resize a frozen target, select another target, or remove the
+the named Plan/CASE/image input; do not resize a frozen target, select another target, or remove the
 comparison signal.
 
 Use the project browser runtime for the entire run. Daemon/log state is project-local; shared default Profile
@@ -132,7 +132,7 @@ bun \${PARAX_ROOT}/bin/parax-design.ts audit add-screenshot
 Use \`evidence\` for ordinary report-only captures. Name responsive evidence IDs
 \`evidence-<width>x<height>\`. Fix mode registers the original capture as \`before\` with ID
 \`before-<width>x<height>\` and the verified corrected capture as \`after\` with ID
-\`after-<width>x<height>\`. Visual CASE evidence uses \`<scenario-id>-<target-run-id>\`, so two
+\`after-<width>x<height>\`. Visual CASE evidence uses \`<scenario-id>\`, so two
 scenarios may retain separate proof at the same viewport. The ID fixes the screenshot filename and
 is the durable identity; reusing it with a different phase, viewport, or file is a conflict.
 
@@ -143,11 +143,11 @@ one current-state PNG inside the audit, register it, and run the comparison:
 \`\`\`bash
 VISUAL_COMPARISON_RUN_DIR="<audit-dir>" bun \${PARAX_ROOT}/bin/parax-visual-compare.ts read
 bun \${PARAX_ROOT}/bin/parax-browser.ts viewport "<target-width>" "<target-height>"
-bun \${PARAX_ROOT}/bin/parax-browser.ts screenshot "<audit-dir>/screenshots/<scenario-id>-<target-run-id>.png"
+bun \${PARAX_ROOT}/bin/parax-browser.ts screenshot "<audit-dir>/screenshots/<scenario-id>.png"
 VISUAL_COMPARE_EXIT=0
 VISUAL_COMPARISON_RUN_DIR="<audit-dir>" \\
 VISUAL_COMPARISON_SCENARIO_ID="<scenario-id>" \\
-VISUAL_COMPARISON_TARGET_RUN_ID="<approved-run-id>" \\
+VISUAL_COMPARISON_TARGET_PATH="<absolute-approved-image-path>" \\
 VISUAL_COMPARISON_SCREENSHOT="<exact-current-state-png>" \\
 bun \${PARAX_ROOT}/bin/parax-visual-compare.ts compare || VISUAL_COMPARE_EXIT=$?
 printf 'VISUAL_COMPARE_EXIT=%s\\n' "$VISUAL_COMPARE_EXIT"
@@ -206,7 +206,7 @@ bun \${PARAX_ROOT}/bin/parax-design.ts audit read
 
 The report must link exact screenshots, findings, fixes, remaining decisions, score, regression
 results, and the exact \`PASS | FAIL | UNVERIFIED | not_applicable\` visual-comparison status. It must
-name each target run, CASE scenario, viewport, target/screenshot path, and comparison result; an
+name each approved image path, CASE scenario, viewport, target/screenshot path, and comparison result; an
 UNVERIFIED result must retain its executable reason and must not be summarized as visually clean.
 After successful finalization, write exactly one full Design review ledger row. Use the Plan-bound
 form only when this run was bound to that exact Plan:

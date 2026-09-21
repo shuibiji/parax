@@ -128,6 +128,8 @@ describe("Design System workflow consumption", () => {
             "## Implementation Tasks",
             "- [ ] **T1 (P1)** — dashboard — Implement the dashboard",
             "  - Surfaced by: plan-design-review — Dashboard requires implementation",
+            "  - Human effort: ~1h",
+            "  - Claude Code effort: ~10min",
             "  - Files: src/dashboard.ts",
             "  - Verify: bun test test/dashboard.test.ts",
             "",
@@ -181,7 +183,10 @@ describe("Design System workflow consumption", () => {
 
         const consultation = product("design-consultation");
         expect(consultation).toContain(genDesignSystemPolicy("consultation"));
-        expect(product("plan-design-review")).toContain(genDesignSystemPolicy("plan-review"));
+        const designReview = product("plan-design-review");
+        expect(designReview).toContain("parax-plan.ts read-revision");
+        expect(designReview).toContain("Read the complete Plan snapshot");
+        expect(designReview).toContain("root `DESIGN.md` in full if it exists");
         expect(product("review")).toContain(genDesignSystemPolicy("consumer"));
         expect(consultation).toContain("replace-design-proposal");
         expect(consultation).toContain("replace-design-direction");
@@ -193,11 +198,9 @@ describe("Design System workflow consumption", () => {
         );
         expect(consultation).not.toContain('replace-design-proposal "$PLAN_FILE"');
         expect(consultation).not.toContain('replace-design-direction "$PLAN_FILE"');
-        for (const skill of ["plan-design-review", "implement"]) {
-            const text = product(skill);
-            expect(text, skill).toContain("PLAN_SNAPSHOT.proposedDesign");
-            expect(text, skill).toContain("PLAN_SNAPSHOT.approvedDesignDirection");
-        }
+        const implement = product("implement");
+        expect(implement).toContain("PLAN_SNAPSHOT.proposedDesign");
+        expect(implement).toContain("PLAN_SNAPSHOT.approvedDesignDirection");
         expect(product("implement")).toContain("parax-design.ts system write");
     });
 

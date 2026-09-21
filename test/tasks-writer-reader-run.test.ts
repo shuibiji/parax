@@ -32,19 +32,31 @@ function expectOrder(source: string, ...markers: string[]): void {
 }
 
 describe("phase task producer to consumer lineage", () => {
-    test("publisher derives records from one strictly parsed task-source Plan", () => {
+    test("publisher validates design task input separately from the published Plan", () => {
         const source = text("bin/parax-phase-tasks.ts");
+        const reader = source.slice(source.indexOf("function tasksFromSource"), source.indexOf("function allocateArtifact"));
         expectOrder(
-            source,
-            "function tasksFromPlan",
+            reader,
+            'if (phase === "plan-design-review")',
+            "readImplementationTaskDrafts(sourcePath)",
+            'replaceImplementationTasks("# Plan\\n", input.tasks, input.placeholder)',
+            'body = readText(sourcePath, "Plan")',
             "checkPlanArtifactShape(body)",
             "extractImplementationTasks(body)",
-            "function publishArtifact",
-            "const tasks = tasksFromPlan(sourcePath, phase)",
+        );
+        expect(reader).toContain("Plan task has an invalid planning review source");
+        const publisher = source.slice(source.indexOf("function publishArtifact"), source.indexOf("function selectTasks"));
+        expectOrder(
+            publisher,
+            'withFileLock(planPath, "parax phase tasks plan identity"',
+            'withFileLock(sourcePath, "parax phase tasks source read"',
+            'checkPlanArtifactShape(readText(planPath, "Plan"))',
+            "const tasks = tasksFromSource(sourcePath, phase)",
+            "const plan = basename(planPath)",
+            "const commit = currentCommit(root)",
             "writeFileAtomic(path, content, 0o600)",
             "readArtifact(path, directory)",
         );
-        expect(source).toContain("Plan task has an invalid planning review source");
     });
 
     test("aggregator strictly parses the whole family before filtering", () => {

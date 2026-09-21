@@ -81,6 +81,8 @@ export interface RunAgentSdkOptions {
     // 隔离环境额外保留的变量名
     extraAllow?: readonly string[];
     pathToClaudeCodeExecutable?: string;
+    // SDK 原生诊断日志的测试留存路径
+    debugFile?: string;
     queryProvider?: QueryProvider;
     // 429 最大重试次数
     maxRetries?: number;
@@ -308,6 +310,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 abortController,
                 cwd: opts.workingDirectory,
                 maxTurns: opts.maxTurns ?? 5,
+                includePartialMessages: opts.responseIdleTimeoutMs !== undefined,
                 tools,
                 allowedTools: autoApproved,
                 disallowedTools: opts.disallowedTools,
@@ -319,6 +322,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 // SDK 用完整隔离环境替换子进程环境
                 env: hermeticChildEnv(opts.runtimeRoot, opts.env, {extraAllow: opts.extraAllow}),
                 pathToClaudeCodeExecutable: opts.pathToClaudeCodeExecutable,
+                debugFile: opts.debugFile,
                 ...(hasCanUseTool ? {canUseTool: opts.canUseTool} : {}),
             };
             // 空字符串 = 整个略过;对象或非空字符串原样传
@@ -326,10 +330,14 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 sdkOpts.systemPrompt = opts.systemPrompt;
             }
 
-            for await (const ev of queryImpl({prompt: opts.userPrompt, options: sdkOpts})) {
+            const stream = queryImpl({prompt: opts.userPrompt, options: sdkOpts});
+            for await (const ev of stream) {
                 events.push(ev);
                 if (ev.type === "system" && (ev as SDKSystemMessage).subtype === "init") {
                     claudeCodeVersion = (ev as SDKSystemMessage).claude_code_version ?? "unknown";
+                } else if (ev.type === "stream_event" && ev.event?.type === "content_block_delta") {
+                    // 只按实际生成的内容续计静默时间，总超时保持不变
+                    armResponseIdleTimeout();
                 } else if (ev.type === "assistant") {
                     pauseResponseIdleTimeout();
                     const am = ev as SDKAssistantMessage;
@@ -368,6 +376,9 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                     if (isRateLimitResult(ev)) {
                         rateLimited = new Error(`result-message rate limit: ${JSON.stringify((ev as {errors?: unknown}).errors)}`);
                     }
+                    // 终止事件已确定结果，不再等待连接自然关闭
+                    stream.close?.();
+                    break;
                 }
             }
 
@@ -388,7 +399,8 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
             return {
                 events, assistantTurns, toolCalls,
                 output: textParts.join("\n"),
-                exitReason: (terminalResult as {subtype?: string}).subtype ?? "unknown",
+                exitReason: terminalResult.subtype === "success" && terminalResult.is_error
+                    ? "error_during_execution" : terminalResult.subtype ?? "unknown",
                 turnsUsed: (terminalResult as {num_turns?: number}).num_turns ?? assistantTurns.length,
                 durationMs: Date.now() - startMs,
                 costUsd: (terminalResult as {total_cost_usd?: number}).total_cost_usd ?? 0,
@@ -405,8 +417,8 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 const responseModels = reportedAssistantModels(assistantTurns);
                 const routeMismatch = modelRouteMismatch(model, responseModels);
                 if (routeMismatch !== null) {
-                throw new Error(routeMismatch);
-            }
+                    throw new Error(routeMismatch);
+                }
                 return {
                     events, assistantTurns, toolCalls,
                     output: textParts.join("\n"),
@@ -427,8 +439,8 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 const responseModels = reportedAssistantModels(assistantTurns);
                 const routeMismatch = modelRouteMismatch(model, responseModels);
                 if (routeMismatch !== null) {
-                throw new Error(routeMismatch);
-            }
+                    throw new Error(routeMismatch);
+                }
                 return {
                     events, assistantTurns, toolCalls,
                     output: textParts.join("\n"),

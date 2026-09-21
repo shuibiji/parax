@@ -207,11 +207,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-`/plan-review`, `/plan-eng-review`, and `/codex review` include the EXIT PLAN
-MODE GATE blocking checklist at the end of the skill, which verifies the plan
-file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called. For
-operational skills that do not write the plan file this footer is a no-op.
-Writing the plan file is the one edit allowed in plan mode.
+`/plan-review`, `/plan-design-review`, `/plan-eng-review`, and `/codex review`
+include the EXIT PLAN MODE GATE blocking checklist. Before ExitPlanMode, it verifies the unique
+`## PARAX REVIEW REPORT` is the final Review section; an existing `## PARAX CASE REPORT`
+remains after it in the fixed Plan order. For operational skills that do not write the Plan report,
+this footer is a no-op. Plan changes use the shared staged revision and publication commands.
 ## Search Before Building
 
 **Core rule: claims about code behavior, technical facts, feasibility, risk, and execution results
@@ -866,7 +866,7 @@ nodes, semantic body grammar, or byte contract. STOP and report the parser error
 content or let malformed nodes influence this workflow.
 
 Exit 0 returns one canonical JSON object with fields in this order: `planPath`, `body`,
-`planBase`, `failureModes`, `implementationTasks`, `caseReport`, `designEvidence`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
+`planBase`, `failureModes`, `implementationTasks`, `caseReport`, `approvedMockups`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
 `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its `body` and typed
 fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a
 second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
@@ -1134,23 +1134,21 @@ missing work — do NOT call ExitPlanMode:
    - without CASE, `## PARAX REVIEW REPORT` is the final `## ` section;
    - with CASE, `## PARAX CASE REPORT` is final and `## PARAX REVIEW REPORT` immediately
      precedes it.
-   In-body prose that mentions outside voice or Codex findings does not count.
-4. Confirm the review-report section has a Runs / Status / Findings table and a VERDICT line
-   (CODEX / CROSS-MODEL absorbed when applicable).
-5. Confirm the review-report BODY'S final non-whitespace line, before the optional CASE heading,
-   is the unresolved-decisions status: the exact unbolded `NO UNRESOLVED DECISIONS`, or a
-   bullet of a final `**UNRESOLVED DECISIONS:**` block. A bolded sentinel, trailing report
-   prose, or a missing status fails this gate. CASE content after the report does not.
-6. If a plan file is in context for this skill invocation, confirm `parax-review-log.ts write`
-   succeeded and `parax-review-log.ts read` succeeded at least once. A malformed, ambiguous, or
-   unreadable ledger blocks exit; it is never equivalent to an empty history. A successfully validated
-   empty array is the optional no-review state and does not fail this integrity check. If no plan was selected (for
-   example, a standalone `/codex consult` against a diff), all six plan-scoped checks
-   short-circuit.
+4. Confirm the review-report section has a Runs / Status / Findings table plus VERDICT, MODE, and
+   SCOPE lines.
+5. Confirm the review-report BODY'S final non-whitespace line, before the optional CASE heading, is
+   exactly `NO UNRESOLVED DECISIONS` or `UNRESOLVED DECISIONS: N`, where N is a positive integer.
+   A bolded status, trailing report prose, or a missing status fails this gate. CASE content after the
+   report does not.
+6. Confirm `parax-review-log.ts write` succeeded and this run's
+   `parax-review-log.ts render-report "$PLAN_FILE"` succeeded. Confirm
+   `REVIEW_OUTPUT.dashboard` was displayed before `REVIEW_OUTPUT.reportPath` was published through
+   the shared Plan revision chain and strictly read back. A malformed, ambiguous, or unreadable
+   Ledger blocks exit; it is never equivalent to an empty history.
 
-Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the
-plan body is not the report; only the structured table-bearing section in the valid generated
-section order satisfies the gate.
+Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the Plan
+body is not the report; only the structured table-bearing section in the valid generated section
+order satisfies the gate.
 
 <!-- END EXIT PLAN MODE GATE -->
 

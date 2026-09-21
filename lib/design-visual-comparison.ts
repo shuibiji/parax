@@ -47,11 +47,10 @@ export interface VisualComparisonContext {
     dirty: boolean;
 }
 
-// 单个场景与设计运行的视觉比较要求
+// 单个场景与批准图片的视觉比较要求
 export interface VisualComparisonRequirement {
     scenarioId: string;
-    runId: string;
-    revision: number;
+    sourcePath: string;
     targetPath: string;
     targetSha256: string;
     width: number;
@@ -61,7 +60,7 @@ export interface VisualComparisonRequirement {
 // 单次视觉比较的持久化结果
 export interface VisualComparisonResult {
     scenarioId: string;
-    runId: string;
+    sourcePath: string;
     screenshotPath: string;
     screenshotSha256: string;
     width: number;
@@ -92,8 +91,6 @@ export interface VisualComparisonArtifact {
 // 创建视觉比较要求时使用的输入结构
 export interface CreateVisualComparisonRequirement {
     scenarioId: string;
-    runId: string;
-    revision: number;
     sourcePath: string;
     width: number;
     height: number;
@@ -102,7 +99,7 @@ export interface CreateVisualComparisonRequirement {
 // 记录单项视觉比较时使用的输入结构
 interface RecordVisualComparisonInput {
     scenarioId: string;
-    runId: string;
+    sourcePath: string;
     screenshotPath: string;
     analysis?: VisualComparisonAnalysis;
     unverifiedReason?: string;
@@ -136,8 +133,7 @@ const OWNER_FIELDS = ["type", "id"] as const;
 const CONTEXT_FIELDS = ["plan", "caseSha256", "designSha256", "commit", "dirty"] as const;
 const REQUIREMENT_FIELDS = [
     "scenarioId",
-    "runId",
-    "revision",
+    "sourcePath",
     "targetPath",
     "targetSha256",
     "width",
@@ -145,15 +141,13 @@ const REQUIREMENT_FIELDS = [
 ] as const;
 const CREATE_REQUIREMENT_FIELDS = [
     "scenarioId",
-    "runId",
-    "revision",
     "sourcePath",
     "width",
     "height",
 ] as const;
 const RESULT_FIELDS = [
     "scenarioId",
-    "runId",
+    "sourcePath",
     "screenshotPath",
     "screenshotSha256",
     "width",
@@ -386,7 +380,7 @@ function validateRecordInput(value: unknown): asserts value is RecordVisualCompa
     }
     const allowed = new Set([
         "scenarioId",
-        "runId",
+        "sourcePath",
         "screenshotPath",
         "analysis",
         "unverifiedReason",
@@ -395,7 +389,7 @@ function validateRecordInput(value: unknown): asserts value is RecordVisualCompa
     if (
         Object.keys(value).some((field) => !allowed.has(field))
         || typeof value.scenarioId !== "string"
-        || typeof value.runId !== "string"
+        || typeof value.sourcePath !== "string"
         || typeof value.screenshotPath !== "string"
         || (value.analysis !== undefined && !isRecord(value.analysis))
         || (value.unverifiedReason !== undefined && typeof value.unverifiedReason !== "string")
@@ -599,10 +593,8 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
             || !exactFields(item, REQUIREMENT_FIELDS)
             || typeof item.scenarioId !== "string"
             || !/^S[1-9]\d*$/.test(item.scenarioId)
-            || typeof item.runId !== "string"
-            || !ID.test(item.runId)
-            || !Number.isInteger(item.revision)
-            || (item.revision as number) < 1
+            || typeof item.sourcePath !== "string"
+            || !isAbsolute(item.sourcePath)
             || typeof item.targetPath !== "string"
             || typeof item.targetSha256 !== "string"
             || !SHA256.test(item.targetSha256)
@@ -617,7 +609,7 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
         ) {
             return null;
         }
-        const key = `${item.scenarioId}:${item.runId}`;
+        const key = item.scenarioId;
         if (keys.has(key)) {
             return null;
         }
@@ -627,7 +619,7 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
             const extension = imageExtension(metadata.mimeType);
             const expectedPath = extension === null
                 ? null
-                : join(runDir, "targets", `${item.scenarioId}-${item.runId}${extension}`);
+                : join(runDir, "targets", `${item.scenarioId}${extension}`);
             if (
                 expectedPath === null
                 || resolve(item.targetPath) !== resolve(expectedPath)
@@ -643,8 +635,7 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
         }
         requirements.push({
             scenarioId: item.scenarioId,
-            runId: item.runId,
-            revision: item.revision as number,
+            sourcePath: item.sourcePath,
             targetPath: item.targetPath,
             targetSha256: item.targetSha256,
             width: item.width as number,
@@ -656,7 +647,7 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
         string,
         {item: VisualComparisonRequirement; index: number}
     >(requirements.map((item, index) => [
-        `${item.scenarioId}:${item.runId}`,
+        `${item.scenarioId}:${item.sourcePath}`,
         {item, index},
     ]));
     const results: VisualComparisonResult[] = [];
@@ -666,15 +657,15 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
     for (const item of value.results) {
         const resultKey = isRecord(item)
             && typeof item.scenarioId === "string"
-            && typeof item.runId === "string"
-            ? `${item.scenarioId}:${item.runId}`
+            && typeof item.sourcePath === "string"
+            ? `${item.scenarioId}:${item.sourcePath}`
             : "";
         const requirementMatch = requirementByKey.get(resultKey);
         if (
             !isRecord(item)
             || !exactFields(item, RESULT_FIELDS)
             || typeof item.scenarioId !== "string"
-            || typeof item.runId !== "string"
+            || typeof item.sourcePath !== "string"
             || requirementMatch === undefined
             || requirementMatch.index <= lastRequirementIndex
             || resultKeys.has(resultKey)
@@ -725,7 +716,7 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
             const expectedPath = join(
                 runDir,
                 "screenshots",
-                `${item.scenarioId}-${item.runId}.png`,
+                `${item.scenarioId}.png`,
             );
             if (
                 resolve(item.screenshotPath) !== resolve(expectedPath)
@@ -788,7 +779,7 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
             : latestComparedAt;
         results.push({
             scenarioId: item.scenarioId,
-            runId: item.runId,
+            sourcePath: item.sourcePath,
             screenshotPath: item.screenshotPath,
             screenshotSha256: item.screenshotSha256,
             width: item.width as number,
@@ -910,11 +901,8 @@ function createVisualComparisonArtifactUnlocked(options: {
         const scenarioId = input.scenarioId.toUpperCase();
         if (
             !/^S[1-9]\d*$/.test(scenarioId)
-            || !ID.test(input.runId)
-            || typeof input.revision !== "number"
-            || !Number.isInteger(input.revision)
-            || input.revision < 1
             || typeof input.sourcePath !== "string"
+            || !isAbsolute(input.sourcePath)
             || typeof input.width !== "number"
             || !Number.isInteger(input.width)
             || input.width < 1
@@ -924,7 +912,7 @@ function createVisualComparisonArtifactUnlocked(options: {
         ) {
             throw new Error("invalid visual comparison requirement");
         }
-        const key = `${scenarioId}:${input.runId}`;
+        const key = scenarioId;
         if (keys.has(key)) {
             throw new Error(`duplicate visual comparison requirement: ${key}`);
         }
@@ -944,7 +932,7 @@ function createVisualComparisonArtifactUnlocked(options: {
         if (extension === null) {
             throw new Error(`unsupported visual target image type: ${key}`);
         }
-        const targetName = `${safeSegment(scenarioId)}-${safeSegment(input.runId)}${extension}`;
+        const targetName = `${safeSegment(scenarioId)}${extension}`;
         prepared.push({
             input,
             scenarioId,
@@ -960,8 +948,7 @@ function createVisualComparisonArtifactUnlocked(options: {
             && existing.requirements.every((item, index) => {
                 const next = prepared[index]!;
                 return item.scenarioId === next.scenarioId
-                    && item.runId === next.input.runId
-                    && item.revision === next.input.revision
+                    && item.sourcePath === next.input.sourcePath
                     && item.targetSha256 === next.targetSha256
                     && item.width === next.input.width
                     && item.height === next.input.height;
@@ -978,8 +965,7 @@ function createVisualComparisonArtifactUnlocked(options: {
         copyFileAtomic(item.input.sourcePath, item.targetPath);
         requirements.push({
             scenarioId: item.scenarioId,
-            runId: item.input.runId,
-            revision: item.input.revision,
+            sourcePath: item.input.sourcePath,
             targetPath: item.targetPath,
             targetSha256: item.targetSha256,
             width: item.input.width,
@@ -1044,10 +1030,10 @@ export function readOptionalVisualComparisonArtifact(
 }
 
 /**
- * 记录一个场景与设计运行的截图比较结果
+ * 记录一个场景与批准图片的截图比较结果
  *
  * @param runDir 视觉比较运行目录
- * @param input 场景、设计运行、截图及比较结论
+ * @param input 场景、批准图片路径、截图及比较结论
  * @returns 写入产物的单项视觉比较结果
  */
 export function recordVisualComparison(
@@ -1065,7 +1051,7 @@ export function recordVisualComparison(
 /**
  * 在已持有事务锁时记录截图比较结果
  * @param runDir 视觉比较运行目录
- * @param input 场景、设计运行、截图及比较结论
+ * @param input 场景、批准图片路径、截图及比较结论
  * @returns 写入产物的单项视觉比较结果
  */
 function recordVisualComparisonUnlocked(
@@ -1075,15 +1061,15 @@ function recordVisualComparisonUnlocked(
     const artifact = readVisualComparisonArtifact(runDir);
     const scenarioId = input.scenarioId.toUpperCase();
     const requirement = artifact.requirements.find((item) => (
-        item.scenarioId === scenarioId && item.runId === input.runId
+        item.scenarioId === scenarioId && item.sourcePath === input.sourcePath
     ));
     if (!requirement) {
-        throw new Error(`unknown visual comparison requirement: ${scenarioId}:${input.runId}`);
+        throw new Error(`unknown visual comparison requirement: ${scenarioId}:${input.sourcePath}`);
     }
     const expectedScreenshotPath = join(
         runDir,
         "screenshots",
-        `${scenarioId}-${input.runId}.png`,
+        `${scenarioId}.png`,
     );
     if (resolve(input.screenshotPath) !== resolve(expectedScreenshotPath)) {
         throw new Error("visual comparison screenshot path does not match its scenario and run");
@@ -1120,7 +1106,7 @@ function recordVisualComparisonUnlocked(
     ) {
         result = {
             scenarioId,
-            runId: input.runId,
+            sourcePath: input.sourcePath,
             screenshotPath: expectedScreenshotPath,
             screenshotSha256: screenshot.sha256,
             width: screenshot.width,
@@ -1136,7 +1122,7 @@ function recordVisualComparisonUnlocked(
     } else if (screenshot.sha256 === requirement.targetSha256) {
         result = {
             scenarioId,
-            runId: input.runId,
+            sourcePath: input.sourcePath,
             screenshotPath: expectedScreenshotPath,
             screenshotSha256: screenshot.sha256,
             width: screenshot.width,
@@ -1156,7 +1142,7 @@ function recordVisualComparisonUnlocked(
         }
         result = {
             scenarioId,
-            runId: input.runId,
+            sourcePath: input.sourcePath,
             screenshotPath: expectedScreenshotPath,
             screenshotSha256: screenshot.sha256,
             width: screenshot.width,
@@ -1176,7 +1162,7 @@ function recordVisualComparisonUnlocked(
         const analysis = normalizeAnalysis(input.analysis);
         result = {
             scenarioId,
-            runId: input.runId,
+            sourcePath: input.sourcePath,
             screenshotPath: expectedScreenshotPath,
             screenshotSha256: screenshot.sha256,
             width: screenshot.width,
@@ -1191,7 +1177,7 @@ function recordVisualComparisonUnlocked(
         };
     }
     const existing = artifact.results.find((item) => (
-        item.scenarioId === scenarioId && item.runId === input.runId
+        item.scenarioId === scenarioId && item.sourcePath === input.sourcePath
     ));
     const same = existing !== undefined
         && existing.screenshotPath === result.screenshotPath
@@ -1215,15 +1201,15 @@ function recordVisualComparisonUnlocked(
         throw new Error("visual comparison timestamp cannot move backward");
     }
     const order = new Map(artifact.requirements.map((item, index) => [
-        `${item.scenarioId}:${item.runId}`,
+        `${item.scenarioId}:${item.sourcePath}`,
         index,
     ] as const));
     artifact.results = [
-        ...artifact.results.filter((item) => !(item.scenarioId === scenarioId && item.runId === input.runId)),
+        ...artifact.results.filter((item) => !(item.scenarioId === scenarioId && item.sourcePath === input.sourcePath)),
         result,
     ].sort((left, right) => (
-        order.get(`${left.scenarioId}:${left.runId}`)!
-        - order.get(`${right.scenarioId}:${right.runId}`)!
+        order.get(`${left.scenarioId}:${left.sourcePath}`)!
+        - order.get(`${right.scenarioId}:${right.sourcePath}`)!
     ));
     artifact.updatedAt = comparedAt;
     writeArtifact(runDir, artifact);
@@ -1265,9 +1251,9 @@ function finalizeVisualComparisonArtifactUnlocked(
     if (!validDate(finalizedAt) || finalizedAt < artifact.updatedAt) {
         throw new Error("invalid visual comparison finalization timestamp");
     }
-    const completed = new Set(artifact.results.map((item) => `${item.scenarioId}:${item.runId}`));
+    const completed = new Set(artifact.results.map((item) => `${item.scenarioId}:${item.sourcePath}`));
     const missing = artifact.requirements
-        .map((item) => `${item.scenarioId}:${item.runId}`)
+        .map((item) => `${item.scenarioId}:${item.sourcePath}`)
         .filter((key) => !completed.has(key));
     if (missing.length > 0) {
         throw new Error(`missing visual comparisons: ${missing.join(", ")}`);

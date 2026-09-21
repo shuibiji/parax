@@ -1,37 +1,64 @@
-## Feedback, approval, taste, and optional Plan writeback
+## Visual Selection and Approval
 
-Read the final submitted board feedback only through the shared `feedback submitted` command for the
-exact run. Verify its typed run ID, revision, labels, ratings, comments, preferred variant, and
-summary. Conflicting or stale feedback is not approval.
+When a failed item is removed with user agreement, show the retained nonempty label list before comparison.
+If every image failed, regenerate or stop; there is nothing to compare or approve.
 
-Show the exact preferred imported variant and a structured taste evidence draft. Include all four
-dimensions: fonts, colors, layouts, and aesthetics. Record only values the user explicitly approves
-or rejects. Non-selection is not rejection. Confirm that evidence, then call the shared approval
-command with `DESIGN_TASTE_EVIDENCE`. The command validates evidence before `approved.json`, binds it
-to the approved `shotgun` run, and makes identical reruns a no-op.
+{{DESIGN_RUNTIME:shotgun}}
 
-Re-read the stored approval through `parax-design.ts approval read`, then read `taste show`. Report the
-run ID, image path, direction, taste changes, and any retained opposite-signal conflict.
+## Optional Plan Writeback
 
-If an exact Plan was supplied as optional context, first run
-`bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"`. A parser failure blocks
-writeback. Retain the object as `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and ask a separate writeback question against that parsed Plan after approval.
-A decline writes nothing and removes only any standalone mockup-body staging. An acceptance stages
-the Approved Mockups body, then runs one complete staged Plan transaction:
+After strict approval and approved Taste have both been consumed, Read the selected PNG and retain
+its confirmed direction and constraints. Ask a separate writeback question. Even a Plan already used
+as input needs this permission. If declined, keep the design result and proceed to Learning without
+changing a Plan. If accepted, identify the user's exact selected Plan and read it:
 
 ```bash
-: "${PLAN_FILE:?set PLAN_FILE from PLAN_SNAPSHOT.planPath}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-mockups \
-  "$PLAN_TEMP" "<staged-approved-mockups.md>" "<approved-run-id>" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision \
-  "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
 ```
 
-A parser or publication failure before replacement leaves the published Plan unchanged and preserves
-staging for diagnosis. An identical successful rerun is a no-op.
-This writeback does not create or replace Proposed DESIGN.md, does not materialize the configured
-DESIGN artifact, and does not turn the standalone run into
-plan-design-review evidence. Do not write the configured `TODOS.md` artifact or application source.
+Retain `PLAN_SNAPSHOT` and its `planPath` as `PLAN_FILE`. Then prepare the one business revision:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+```
+
+Retain the exact returned `PLAN_TEMP`, then immediately read:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+```
+
+Consume this latest complete snapshot. Merge the strict approval and exact selected PNG into the
+complete final mockup list; preserve unrelated screens and all still-valid constraints. Notes-only
+changes preserve the current image path and direction. Removing a screen needs explicit confirmation.
+Reserve a managed JSON input and retain its exact path:
+
+```bash
+PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
+mkdir -p "$PLAN_TMP_DIR"
+APPROVED_MOCKUPS_INPUT=$(mktemp "$PLAN_TMP_DIR/approved-mockups.XXXXXXXX.json")
+printf 'APPROVED_MOCKUPS_INPUT=%s\n' "$APPROVED_MOCKUPS_INPUT"
+```
+
+Use Write to save the complete list, not just this selection:
+
+```json
+{"mockups":[{"screen":"<screen>","path":"<exact approved PNG>","direction":"<confirmed direction>","notes":"<all still-valid constraints>"}]}
+```
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-mockups "$PLAN_TEMP" "$APPROVED_MOCKUPS_INPUT" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+```
+
+Compare the strict `approvedMockups` with the complete intended list before publication:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+```
+
+Verify the published path and full mockup list, then remove the consumed temporary input. A writer or
+reader failure preserves prior successful artifacts and stops at that boundary. Finish a missing
+reader after a confirmed write; do not replay an unconfirmed write. This publication changes only
+Approved Mockups, not Proposed DESIGN.md, root DESIGN.md, application code, or root TODOS.md.

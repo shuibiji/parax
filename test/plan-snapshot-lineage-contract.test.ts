@@ -43,7 +43,7 @@ describe("Plan snapshot lineage", () => {
             "failureModes",
             "implementationTasks",
             "caseReport",
-            "designEvidence",
+            "approvedMockups",
             "proposedDesign",
             "approvedDesignDirection",
         ]) {
@@ -83,7 +83,7 @@ describe("Plan snapshot lineage", () => {
             'read-published "$PLAN_FILE"',
             'prepare-revision "$PLAN_FILE"',
             "replace-mockups",
-            'publish-revision \\\n  "$PLAN_FILE" "$PLAN_TEMP"',
+            'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
         );
     });
 

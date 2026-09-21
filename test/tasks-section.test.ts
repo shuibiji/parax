@@ -40,6 +40,38 @@ describe("TASKS_SECTION_EMIT generator", () => {
         }
     });
 
+    test("keeps standalone design tasks outside the Plan node", () => {
+        const design = genTasksSectionEmit("plan-design-review");
+        expect(design).toContain('"surfacedBy": "plan-design-review — specific finding text"');
+        expect(design).toContain('"effortHuman": "~2h"');
+        expect(design).toContain('"effortCc": "~45min"');
+        expect(design).toContain("Display the confirmed task list");
+        expect(design).toContain([
+            "## Implementation Tasks",
+            "",
+            "- [ ] **T1 (P1)** — <component> — <imperative title>",
+            "  - Surfaced by: plan-design-review — <specific finding>",
+            "  - Human effort: ~2h",
+            "  - Claude Code effort: ~15min",
+            "  - Files: <path>, <path>",
+            "  - Verify: <command or manual check>",
+        ].join("\n"));
+        expect(design).toContain("No new tasks from plan-design-review.");
+        expect(design).not.toContain("parax-plan.ts replace-tasks");
+        expect(design).not.toContain("stage exactly one fixed node");
+    });
+
+    test("publishes design input and strictly reads the returned artifact before cleanup", () => {
+        const design = genPhaseTasksPublish("plan-design-review");
+        expect(design).toContain(
+            "parax-phase-tasks.ts publish 'plan-design-review' \"$PLAN_FILE\" \"$IMPLEMENTATION_TASKS_INPUT\"",
+        );
+        expect(design).toContain('parax-phase-tasks.ts read "$PHASE_TASKS_FILE") || exit $?');
+        expect(design.indexOf('read "$PHASE_TASKS_FILE"'))
+            .toBeLessThan(design.indexOf('remove IMPLEMENTATION_TASKS_INPUT'));
+        expect(design).toContain("Display the exact task artifact path");
+    });
+
     test("supports only the three existing review phases", () => {
         expect(genPhaseTasksPublish("plan-review")).toContain("publish 'plan-review'");
         expect(genPhaseTasksPublish("plan-design-review")).toContain("publish 'plan-design-review'");

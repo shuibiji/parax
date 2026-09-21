@@ -18,22 +18,38 @@ export function genTasksSectionEmit(phase?: string): string {
             `TASKS_SECTION_EMIT needs one of ${EMIT_PHASES.join(", ")} — got ${phase ?? "(none)"}`,
         );
     }
+    const standaloneDesign = phase === "plan-design-review";
     return `Synthesize findings into build-actionable semantic task records. Rejected and deferred
-findings do not become tasks. The model supplies only the values; the Plan writer owns the
-node heading, ordering, checkbox grammar, task IDs, separators, and final Markdown bytes.
+findings do not become tasks. ${standaloneDesign
+        ? `Display the confirmed task list using this fixed Markdown structure:
+
+\`\`\`markdown
+## Implementation Tasks
+
+- [ ] **T1 (P1)** — <component> — <imperative title>
+  - Surfaced by: plan-design-review — <specific finding>
+  - Human effort: ~2h
+  - Claude Code effort: ~15min
+  - Files: <path>, <path>
+  - Verify: <command or manual check>
+\`\`\`
+
+Display only; keep these tasks in their independent phase input. The Plan task node remains unchanged.`
+        : "The model supplies only the values; the Plan writer owns the\nnode heading, ordering, checkbox grammar, task IDs, separators, and final Markdown bytes."}
 
 Create one transient semantic input under the ParaX temporary directory:
 
 \`\`\`bash
-: "\${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
+${standaloneDesign ? ': "\${PLAN_FILE:?set PLAN_FILE to the published Plan path}"' : ': "\${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"'}
 PLAN_TMP_DIR="\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR"
 IMPLEMENTATION_TASKS_INPUT=$(mktemp "$PLAN_TMP_DIR/implementation-tasks.XXXXXXXX.json")
 printf 'IMPLEMENTATION_TASKS_INPUT=%s\\n' "$IMPLEMENTATION_TASKS_INPUT"
 \`\`\`
 
-Write exactly one JSON object to \`IMPLEMENTATION_TASKS_INPUT\` with the Write tool. Do not use a
-heredoc, redirection, \`jq\`, or hand-written Markdown for this Plan node. With tasks, use:
+Write exactly one JSON object to \`IMPLEMENTATION_TASKS_INPUT\` with the Write tool.${standaloneDesign
+        ? ""
+        : " Do not use a\nheredoc, redirection, `jq`, or hand-written Markdown for this Plan node."} With tasks, use:
 
 \`\`\`json
 {
@@ -57,8 +73,10 @@ heredoc, redirection, \`jq\`, or hand-written Markdown for this Plan node. With 
 With no actionable task, write \`{"tasks":[],"placeholder":"No new tasks from ${phase}."}\`.
 The root fields and every task field are closed. Priorities are only \`P1 | P2 | P3\`;
 \`effortHuman\` and \`effortCc\` use \`~<positive integer><min|h|d|w>\`, such as \`~15min\`,
-\`~2h\`, \`~3d\`, or \`~1w\`; \`files\` must be a non-empty string array for every task. The
-Plan writer renders the values as \`Human effort: ~2h\` and \`Claude Code effort: ~45min\`
+\`~2h\`, \`~3d\`, or \`~1w\`; \`files\` must be a non-empty string array for every task.
+${standaloneDesign
+        ? "Preserve the confirmed array order and retain the input until the independent phase tasks are published and strictly read back. The phase publisher consumes this input directly, including the explicit zero-task object. It does not create, replace, or remove the Plan task node."
+        : `The Plan writer renders the values as \`Human effort: ~2h\` and \`Claude Code effort: ~45min\`
 lines. Preserve array order: the TypeScript
 writer assigns \`T1\`, \`T2\`, and later IDs from that order. Then stage exactly one fixed node:
 
@@ -71,11 +89,11 @@ A parser, shape, or staged-write failure leaves both \`PLAN_TEMP\` and
 \`IMPLEMENTATION_TASKS_INPUT\` available for diagnosis and leaves \`PLAN_FILE\` unchanged. An exact
 successful retry replaces the one owned node with the same canonical bytes; it never duplicates the
 heading or task IDs. Retain the semantic input until the caller publishes the complete Plan. Do not
-publish the phase artifact before the Plan publication succeeds.
+publish the phase artifact before the Plan publication succeeds.`}
 
-Task priorities keep their business meaning: P1 blocks ship — /review's completion audit marks an
-unfinished P1 as NOT DONE at its verdict gate, and /ship re-checks it at delivery; P2 should land on
-this branch; P3 is a follow-up TODO. If a finding produced no actionable task, do not invent one.
+${standaloneDesign
+        ? "Task priorities describe implementation work: P1 must be resolved before release, P2 should land on this branch, and P3 is a follow-up TODO. Design Review remains informational and does not become a Ship gate."
+        : "Task priorities keep their business meaning: P1 blocks ship — /review's completion audit marks an\nunfinished P1 as NOT DONE at its verdict gate, and /ship re-checks it at delivery; P2 should land on\nthis branch; P3 is a follow-up TODO."} If a finding produced no actionable task, do not invent one.
 
 The caller publishes the phase task artifact only after the complete Plan transaction succeeds. The
 separate phase-publication rule performs that terminal step; this staging rule never writes JSONL.`;
@@ -94,17 +112,26 @@ export function genPhaseTasksPublish(phase?: string): string {
             `PHASE_TASKS_PUBLISH needs one of ${EMIT_PHASES.join(", ")} — got ${phase ?? "(none)"}`,
         );
     }
-    return `Run the production publisher only after the complete Plan command has reported success:
+    const standaloneDesign = phase === "plan-design-review";
+    const publication = standaloneDesign
+        ? `PHASE_TASKS_PUBLISHED=$(bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts publish '${phase}' "$PLAN_FILE" "$IMPLEMENTATION_TASKS_INPUT") || exit $?
+PHASE_TASKS_FILE="\${PHASE_TASKS_PUBLISHED#PHASE_TASKS_PUBLISHED=}"
+PHASE_TASKS_SNAPSHOT=$(bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts read "$PHASE_TASKS_FILE") || exit $?
+printf '%s\\n' "$PHASE_TASKS_SNAPSHOT"
+printf '%s\\n' "$PHASE_TASKS_PUBLISHED"`
+        : `bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts publish '${phase}' "$PLAN_FILE" "$PLAN_FILE" || exit $?`;
+    return `Run the production publisher only after the complete Plan command has reported success${standaloneDesign ? " and its strict readback has succeeded" : ""}:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts publish '${phase}' "$PLAN_FILE" "$PLAN_FILE" || exit $?
-rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
+${publication}${standaloneDesign ? "" : '\nrm -f -- "$IMPLEMENTATION_TASKS_INPUT"'}
 \`\`\`
 
-The TypeScript publisher strictly reads the supplied complete Plan task source and binds the result to
+${standaloneDesign
+        ? "The TypeScript publisher strictly reads the independent task input and the exact published Plan, binding the artifact to that Plan without changing its tasks. Retain the full PHASE_TASKS_SNAPSHOT with path, metadata, and tasks. Compare phase, exact Plan basename, full commit, task count, and all task contents with the retained input and this publication. Display the exact task artifact path and confirmed task list, then remove IMPLEMENTATION_TASKS_INPUT. An exact retry with the same phase, Plan, full commit, and complete task contents reuses the existing artifact. Multiple identical publication results stop with the shared publisher error. This standalone Skill does not automatically pass tasks to Plan Case or Implement."
+        : `The TypeScript publisher strictly reads the supplied complete Plan task source and binds the result to
 that exact durable Plan identity. Standalone reviews pass the published Plan as both paths; Autoplan
 passes its one staged Plan while phase outputs are still separate. The publisher rejects a missing node
-or a task whose \`Surfaced by\` value names a different planning phase. It owns the SLUG directory,
+or a task whose \`Surfaced by\` value names a different planning phase.`} It owns the SLUG directory,
 \`tasks-${phase}-{YYYYMMDD}-{HHMMSS}.jsonl\` filename, collision allocation, the compact file-level
 \`phase-complete\` record, the task field set and order, LF bytes, one final newline, private mode, the
 cross-process family lock, same-directory atomic publication, strict readback, and exact-retry

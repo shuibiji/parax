@@ -42,9 +42,14 @@ import {genPlanReviewRequirementClarification} from "./gen-plan-review-requireme
 import {genShipSubagentProtocol} from "./gen-ship-subagent-protocol.ts";
 import {genImplementationParallelismAdvisory} from "./gen-implementation-parallelism-advisory.ts";
 import {genPlanSelectionPolicy} from "./gen-plan-selection-policy.ts";
-import {genPlanDesignReview} from "./gen-plan-design-review.ts";
 import {genTodosPolicy} from "./gen-todos-policy.ts";
-import {genDesignRuntime} from "./gen-design-runtime.ts";
+import {
+    genDesignRuntime,
+    genDesignSetup,
+    genDesignShotgunLoop,
+    genDesignOutsideVoices,
+    genUXPrinciples,
+} from "./gen-design-runtime.ts";
 import {genDesignSystemPolicy} from "./gen-design-system-policy.ts";
 import {genDesignHtmlPolicy} from "./gen-design-html-policy.ts";
 import {genDesignReviewPolicy} from "./gen-design-review-policy.ts";
@@ -297,13 +302,11 @@ export const RESOLVERS: Record<string, Resolver> = {
      * @returns 供引用 SECTION_INDEX 的 Skill 消费的正文
      */
     SECTION_INDEX: (ctx, arg) => genSectionIndex(ctx, arg),
-    /**
-     * 在模板渲染阶段生成 Plan Design Review 图片和运行模式规则
-     * @param ctx 构建上下文
-     * @param arg 占位符参数
-     * @returns 供 Plan Design Review 消费的正文
-     */
-    PLAN_DESIGN_REVIEW: (ctx, arg) => genPlanDesignReview(ctx, arg),
+    // 三个设计入口的交互规则、图片流程与可选独立建议
+    UX_PRINCIPLES: genUXPrinciples,
+    DESIGN_SETUP: genDesignSetup,
+    DESIGN_SHOTGUN_LOOP: genDesignShotgunLoop,
+    DESIGN_OUTSIDE_VOICES: genDesignOutsideVoices,
     /**
      * 在模板渲染阶段生成共用设计运行流程
      * @param ctx 构建上下文

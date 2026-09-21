@@ -42,6 +42,9 @@ interface Fixture {
  * @param args Git 参数
  */
 function git(repo: string, ...args: string[]): void {
+    if (!roots.some((root) => repo === join(root, "repo")) || !existsSync(repo)) {
+        throw new Error("Git fixture must use an existing isolated repository directory");
+    }
     const result = Bun.spawnSync(["git", ...args], {
         cwd: repo,
         stdout: "pipe",
@@ -68,7 +71,9 @@ function fixture(): Fixture {
     writeFileSync(join(repo, "README.md"), "fixture\n");
     git(repo, "add", "README.md");
     git(repo, "commit", "-qm", "fixture");
-    const env = {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot};
+    const temp = join(root, "tmp");
+    mkdirSync(temp);
+    const env = {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot, TMPDIR: temp};
     const slug = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
         cwd: repo,
         env,
@@ -298,7 +303,7 @@ describe("phase task artifact publication", () => {
         expect(JSON.parse(lines[0]!)).toMatchObject({kind: "phase-complete", task_count: 0});
     });
 
-    test("publishes each phase from one combined final Plan and deduplicates exact retries", () => {
+    test("publishes each phase from its task source and deduplicates exact retries", () => {
         const fx = fixture();
         writeFileSync(fx.plan, [
             "# Plan",
@@ -315,13 +320,7 @@ describe("phase task artifact publication", () => {
             "  - Claude Code effort: ~15min",
             "  - Files: src/product.ts",
             "  - Verify: bun test",
-            "- [ ] **T2 (P2)** — ui — Preserve the state",
-            "  - Surfaced by: plan-design-review — Design finding",
-            "  - Human effort: ~1h",
-            "  - Claude Code effort: ~15min",
-            "  - Files: src/ui.ts",
-            "  - Verify: bun test",
-            "- [ ] **T3 (P1)** — storage — Handle failed writes",
+            "- [ ] **T2 (P1)** — storage — Handle failed writes",
             "  - Surfaced by: plan-eng-review — Engineering finding",
             "  - Human effort: ~2h",
             "  - Claude Code effort: ~45min",
@@ -330,10 +329,12 @@ describe("phase task artifact publication", () => {
             "",
         ].join("\n"));
 
+        const designInput = designTaskInput(fx, {tasks: [DESIGN_TASK], placeholder: null});
         for (const phase of ["plan-review", "plan-design-review", "plan-eng-review"] as const) {
-            const first = run(fx, "publish", phase, fx.plan, fx.plan);
+            const source = phase === "plan-design-review" ? designInput : fx.plan;
+            const first = run(fx, "publish", phase, fx.plan, source);
             expect(first.status, first.stderr).toBe(0);
-            const repeated = run(fx, "publish", phase, fx.plan, fx.plan);
+            const repeated = run(fx, "publish", phase, fx.plan, source);
             expect(repeated.status, repeated.stderr).toBe(0);
             expect(repeated.stdout).toBe(first.stdout);
         }
@@ -443,6 +444,135 @@ describe("phase task artifact publication", () => {
     });
 });
 
+/**
+ * 写入设计评审的独立任务输入
+ * @param fx 隔离夹具
+ * @param value 闭合任务语义输入
+ * @returns 受管任务输入路径
+ */
+function designTaskInput(fx: Fixture, value: unknown): string {
+    const directory = join(fx.stateRoot, "tmp");
+    mkdirSync(directory, {recursive: true});
+    const path = join(directory, "implementation-tasks.design.json");
+    writeFileSync(path, `${JSON.stringify(value)}\n`);
+    return path;
+}
+
+// 设计评审确认的任务语义
+const DESIGN_TASK = {
+    checked: false,
+    priority: "P1",
+    component: "checkout",
+    title: "Preserve form values after failure",
+    surfacedBy: "plan-design-review — Failed requests clear the form",
+    effortHuman: "~2h",
+    effortCc: "~15min",
+    files: ["src/checkout.ts", "test/checkout.test.ts"],
+    verify: "bun test test/checkout.test.ts",
+};
+
+describe("standalone design phase task input", () => {
+    test.each([true, false])("publishes independent tasks with existing Plan tasks=%s", (hasTasks) => {
+        const fx = fixture();
+        if (!hasTasks) {
+            writeFileSync(fx.plan, "# Plan\n\n## Problem Statement\n\nBuild it.\n");
+        }
+        const before = readFileSync(fx.plan, "utf8");
+        const input = designTaskInput(fx, {tasks: [DESIGN_TASK], placeholder: null});
+        const result = run(fx, "publish", "plan-design-review", fx.plan, input);
+        expect(result.status, result.stderr).toBe(0);
+        const path = result.stdout.trim().replace("PHASE_TASKS_PUBLISHED=", "");
+        const read = run(fx, "read", path);
+        expect(read.status, read.stderr).toBe(0);
+        const artifact = JSON.parse(read.stdout);
+        expect(artifact.metadata).toMatchObject({
+            phase: "plan-design-review",
+            plan: "tester-main-plan-20260829-010203.md",
+            task_count: 1,
+        });
+        expect(artifact.metadata.commit).toMatch(/^[a-f0-9]{40}$/);
+        expect(artifact.tasks).toEqual([{
+            kind: "task",
+            priority: "P1",
+            component: "checkout",
+            files: DESIGN_TASK.files,
+            effort_human: "~2h",
+            effort_cc: "~15min",
+            title: DESIGN_TASK.title,
+            source_finding: "Failed requests clear the form",
+            verify: DESIGN_TASK.verify,
+        }]);
+        const retry = run(fx, "publish", "plan-design-review", fx.plan, input);
+        expect(retry.status, retry.stderr).toBe(0);
+        expect(retry.stdout).toBe(result.stdout);
+        expect(taskFiles(fx)).toHaveLength(1);
+        expect(readFileSync(fx.plan, "utf8")).toBe(before);
+        expect(existsSync(input)).toBe(true);
+    });
+
+    test("publishes only phase-complete for an explicit empty design input", () => {
+        const fx = fixture();
+        const before = readFileSync(fx.plan, "utf8");
+        const input = designTaskInput(fx, {
+            tasks: [],
+            placeholder: "No new tasks from plan-design-review.",
+        });
+        const result = run(fx, "publish", "plan-design-review", fx.plan, input);
+        expect(result.status, result.stderr).toBe(0);
+        const path = result.stdout.trim().replace("PHASE_TASKS_PUBLISHED=", "");
+        const lines = readFileSync(path, "utf8").trimEnd().split("\n");
+        expect(lines).toHaveLength(1);
+        expect(JSON.parse(lines[0]!)).toMatchObject({kind: "phase-complete", task_count: 0});
+        expect(readFileSync(fx.plan, "utf8")).toBe(before);
+    });
+
+    test("rejects closed input and task field violations before publication", () => {
+        const fx = fixture();
+        const before = readFileSync(fx.plan, "utf8");
+        const missingEffort = {...DESIGN_TASK} as Record<string, unknown>;
+        delete missingEffort["effortCc"];
+        const values = [
+            {tasks: [DESIGN_TASK], placeholder: null, extra: true},
+            {tasks: [missingEffort], placeholder: null},
+            {tasks: [{...DESIGN_TASK, extra: true}], placeholder: null},
+            ...[
+                {checked: true}, {priority: "P0"}, {component: ""}, {title: ""},
+                {surfacedBy: "plan-review — Other finding"}, {surfacedBy: "plan-design-review — "},
+                {effortHuman: "S"}, {effortCc: "~0h"}, {files: []}, {verify: ""},
+            ].map((change) => ({tasks: [{...DESIGN_TASK, ...change}], placeholder: null})),
+            {tasks: [], placeholder: null},
+            {tasks: [], placeholder: "No tasks."},
+            {tasks: [DESIGN_TASK], placeholder: "No new tasks from plan-design-review."},
+        ];
+        for (const value of values) {
+            const input = designTaskInput(fx, value);
+            const result = run(fx, "publish", "plan-design-review", fx.plan, input);
+            expect(result.status, JSON.stringify(value)).not.toBe(0);
+            expect(result.stderr).toMatch(/IMPLEMENTATION_TASKS|PHASE_TASKS|Implementation Tasks|Plan task/);
+            expect(taskFiles(fx)).toEqual([]);
+            expect(readFileSync(fx.plan, "utf8")).toBe(before);
+        }
+    });
+
+    test("requires a strict published Plan and managed regular input", () => {
+        const fx = fixture();
+        const input = designTaskInput(fx, {tasks: [DESIGN_TASK], placeholder: null});
+        const outside = join(fx.root, "input.json");
+        writeFileSync(outside, readFileSync(input));
+        expect(run(fx, "publish", "plan-design-review", fx.plan, outside).status).not.toBe(0);
+        rmSync(input);
+        symlinkSync(outside, input);
+        expect(run(fx, "publish", "plan-design-review", fx.plan, input).status).not.toBe(0);
+        rmSync(input);
+        designTaskInput(fx, {tasks: [DESIGN_TASK], placeholder: null});
+        writeFileSync(fx.plan, "# Plan\n\n## Unknown\n\nBroken.\n");
+        const result = run(fx, "publish", "plan-design-review", fx.plan, input);
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("INVALID_PLAN_ARTIFACT");
+        expect(taskFiles(fx)).toEqual([]);
+    });
+});
+
 describe("phase task aggregation", () => {
     test("preserves plan-review effort values through aggregation", () => {
         const fx = fixture();
@@ -490,17 +620,18 @@ describe("phase task aggregation", () => {
             verify: "bun test",
         }]);
         expect(run(fx, "publish", "plan-review", fx.plan, fx.plan).status).toBe(0);
-        writePlan(fx, "plan-design-review", [{
+        const designInput = designTaskInput(fx, {tasks: [{
+            checked: false,
             priority: "P1",
             component: "shared",
             title: "Implement shared behavior",
-            finding: "Design finding",
+            surfacedBy: "plan-design-review — Design finding",
             effortHuman: "~2h",
             effortCc: "~45min",
             files: ["src/shared.ts"],
             verify: "bun test",
-        }]);
-        expect(run(fx, "publish", "plan-design-review", fx.plan, fx.plan).status).toBe(0);
+        }], placeholder: null});
+        expect(run(fx, "publish", "plan-design-review", fx.plan, designInput).status).toBe(0);
         writePlan(fx, "plan-eng-review", [{
             priority: "P2",
             component: "storage",

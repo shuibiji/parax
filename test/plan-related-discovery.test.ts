@@ -123,7 +123,7 @@ describe("related published Plan discovery", () => {
             "failureModes",
             "implementationTasks",
             "caseReport",
-            "designEvidence",
+            "approvedMockups",
             "proposedDesign",
             "approvedDesignDirection",
         ]);

@@ -1,26 +1,26 @@
 /**
- * @fileoverview 验证第二版设计会话和审批记录的固定结构
+ * @fileoverview 验证第二版设计会话的固定结构
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {
     createDesignRun,
-    importGeneratedImage,
-    listDesignApprovals,
+    type DesignSession,
+    type DesignVariant,
     listDesignRuns,
-    readDesignApproval,
     readDesignSession,
-    transitionDesignRun,
-    writeDesignApproval,
 } from "../lib/design-artifact.ts";
+import {listFinalizedDesigns, readFinalizedDesign, writeFinalizedDesign} from "../lib/design-finalized.ts";
 
+// 校验媒体格式所用的 PNG 字节
 const TINY_PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=",
     "base64",
 );
+
 const roots: string[] = [];
 /**
  * 创建第二版设计会话临时夹具
@@ -37,147 +37,170 @@ afterEach(() => {
     }
 });
 
+/**
+ * 准备保留 HTML 会话的固定字段与准确目录
+ * @param fx 隔离的文件目录
+ */
+function retainedHtml(fx: ReturnType<typeof fixture>) {
+    const options = {
+        stateRoot: fx.stateRoot,
+        slug: "owner-repo",
+        screen: "Dashboard",
+        branch: "main",
+        kind: "html" as const,
+        input: {type: "description" as const, value: "An HTML queue prototype"},
+        runId: "retained-html",
+        now: new Date("2026-08-24T10:00:00.000Z"),
+    };
+    const runDir = join(fx.stateRoot, "projects", options.slug, "designs", "dashboard-20260824-100000-retained-html");
+    const session: DesignSession = {
+        version: 2,
+        runId: "retained-html",
+        slug: "owner-repo",
+        screen: "Dashboard",
+        branch: "main",
+        plan: null,
+        kind: "html",
+        input: {type: "description", value: "An HTML queue prototype"},
+        status: "created",
+        revision: 0,
+        variants: [],
+        createdAt: "2026-08-24T10:00:00.000Z",
+        updatedAt: "2026-08-24T10:00:00.000Z",
+    };
+    return {options, runDir, session};
+}
+
 describe("design session v2", () => {
-    test("records an exact standalone input and carries it into approval", () => {
+    test("records and reads the exact HTML input", () => {
         const fx = fixture();
         const created = createDesignRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             screen: "Dashboard",
             branch: "feature/design",
-            kind: "shotgun",
+            kind: "html",
             input: {type: "description", value: "Explore a compact dashboard"},
-            runId: "shotgun-dashboard",
+            runId: "html-dashboard",
             now: new Date("2026-08-24T10:00:00.000Z"),
         });
         expect(created.session).toMatchObject({
             version: 2,
-            kind: "shotgun",
+            kind: "html",
             input: {type: "description", value: "Explore a compact dashboard"},
             plan: null,
         });
 
-        const image = join(fx.root, "approved.png");
-        writeFileSync(image, TINY_PNG);
-        const variant = importGeneratedImage({
-            runDir: created.runDir,
-            label: "A",
-            savedPath: image,
-            inspection: {status: "pass", issues: ""},
-        });
-        transitionDesignRun(created.runDir, "board_ready", {revision: 1});
-        writeDesignApproval(created.runDir, {
-            runId: created.session.runId,
-            revision: 1,
-            screen: created.session.screen,
-            imagePath: variant.path,
-            direction: "Use the compact direction",
-            branch: created.session.branch,
-            plan: null,
-            approvedAt: "2026-08-24T10:05:00.000Z",
-        });
-        expect(readDesignApproval(created.runDir)).toMatchObject({
-            version: 3,
-            kind: "shotgun",
-            input: {type: "description", value: "Explore a compact dashboard"},
-            runId: "shotgun-dashboard",
-        });
+        expect(readDesignSession(created.runDir)).toEqual(created.session);
     });
 
-    test("rejects legacy, open, and session-drifted approval records", () => {
-        const fx = fixture();
-        const created = createDesignRun({
-            stateRoot: fx.stateRoot,
-            slug: "owner-repo",
-            screen: "Dashboard",
-            branch: "feature/design",
-            kind: "shotgun",
-            input: {type: "description", value: "Explore a compact dashboard"},
-            runId: "strict-approval",
-            now: new Date("2026-08-24T10:00:00.000Z"),
-        });
-        const image = join(fx.root, "approved.png");
-        writeFileSync(image, TINY_PNG);
-        const variant = importGeneratedImage({
-            runDir: created.runDir,
-            label: "A",
-            savedPath: image,
-            inspection: {status: "pass", issues: ""},
-        });
-        transitionDesignRun(created.runDir, "board_ready", {revision: 1});
-        const approval = {
-            runId: created.session.runId,
-            revision: 1,
-            screen: created.session.screen,
-            imagePath: variant.path,
-            direction: "Use the compact direction",
-            branch: created.session.branch,
-            plan: null,
-            approvedAt: "2026-08-24T10:05:00.000Z",
-        };
-        expect(() => writeDesignApproval(created.runDir, {
-            ...approval,
-            screen: "Other screen",
-        })).toThrow(/session|screen/i);
-        writeDesignApproval(created.runDir, approval);
+    test("writes the complete canonical HTML session schema", () => {
+        const retained = retainedHtml(fixture());
+        const created = createDesignRun(retained.options);
+        expect(created).toEqual({runDir: retained.runDir, session: retained.session});
+        expect(readFileSync(join(created.runDir, "session.json"), "utf8"))
+            .toBe(`${JSON.stringify(retained.session, null, 2)}\n`);
+    });
 
-        const path = join(created.runDir, "approved.json");
-        const current = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-        const withoutVersion = {...current};
-        delete withoutVersion.version;
+    test.each(["read", "list", "create", "finalized"])("accepts a retained HTML session through %s", (entry) => {
+        const fx = fixture();
+        const retained = retainedHtml(fx);
+        mkdirSync(retained.runDir, {recursive: true});
+        const path = join(retained.runDir, "session.json");
+        const bytes = `${JSON.stringify(retained.session, null, 2)}\n`;
+        writeFileSync(path, bytes);
+        if (entry === "read") {
+            expect(readDesignSession(retained.runDir)).toEqual(retained.session);
+        } else if (entry === "list") {
+            expect(listDesignRuns(fx.stateRoot, retained.options.slug))
+                .toEqual([{runDir: retained.runDir, session: retained.session}]);
+        } else if (entry === "create") {
+            const next = createDesignRun({...retained.options, runId: "next-html"});
+            expect(next.session.runId).toBe("next-html");
+            expect(readDesignSession(next.runDir)).toEqual(next.session);
+        } else {
+            expect(listFinalizedDesigns(fx.stateRoot, retained.options.slug)).toEqual([]);
+            const staged = join(fx.root, "prototype.html");
+            writeFileSync(staged, "<!doctype html><title>Queue</title>\n");
+            const written = writeFinalizedDesign({
+                runDir: retained.runDir,
+                source: retained.options.input,
+                stagedPath: staged,
+                outputType: "html",
+                pretextVersion: "0.0.8",
+            });
+            expect(readFinalizedDesign(retained.runDir)).toEqual(written);
+            expect(listFinalizedDesigns(fx.stateRoot, retained.options.slug))
+                .toEqual([{runDir: retained.runDir, session: retained.session, metadata: written}]);
+            expect(readFileSync(written.outputPath)).toEqual(readFileSync(staged));
+        }
+        expect(readFileSync(path, "utf8")).toBe(bytes);
+    });
+
+    test("reuses an exact HTML identity without rewriting and rejects changed input", () => {
+        const retained = retainedHtml(fixture());
+        const created = createDesignRun(retained.options);
+        const path = join(created.runDir, "session.json");
+        const bytes = readFileSync(path);
+        expect(createDesignRun({...retained.options, now: new Date("2026-08-25T10:00:00.000Z")})).toEqual(created);
+        expect(() => createDesignRun({...retained.options, input: {type: "description", value: "Other page"}}))
+            .toThrow(/identity conflict/i);
+        expect(readFileSync(path)).toEqual(bytes);
+    });
+
+    test.each([false, true])("resumes an exact interrupted HTML directory with temporary file %s", (withTemp) => {
+        const retained = retainedHtml(fixture());
+        mkdirSync(retained.runDir, {recursive: true});
+        const temp = join(retained.runDir, "session.json.123.00000000-0000-4000-8000-000000000000.tmp");
+        if (withTemp) {
+            writeFileSync(temp, "partial");
+        }
+        expect(() => createDesignRun({...retained.options, now: new Date("2026-08-25T10:00:00.000Z")}))
+            .toThrow(/identity conflict/i);
+        expect(createDesignRun(retained.options)).toEqual({runDir: retained.runDir, session: retained.session});
+        expect(readDesignSession(retained.runDir)).toEqual(retained.session);
+        expect(existsSync(temp)).toBe(false);
+    });
+
+    test("reads retained variants and rejects malformed fields without rewriting", () => {
+        const retained = retainedHtml(fixture());
+        mkdirSync(retained.runDir, {recursive: true});
+        const imagePath = join(retained.runDir, "variant-A.png");
+        writeFileSync(imagePath, TINY_PNG);
+        const variant: DesignVariant = {label: "A", path: imagePath, mimeType: "image/png", inspection: {status: "pass", issues: ""}};
+        const session: DesignSession = {...retained.session, status: "generating", revision: 1, variants: [variant], updatedAt: "2026-08-24T10:05:00.000Z"};
+        const path = join(retained.runDir, "session.json");
+        const bytes = `${JSON.stringify(session, null, 2)}\n`;
+        writeFileSync(path, bytes);
+        expect(readDesignSession(retained.runDir)).toEqual(session);
+        expect(readFileSync(path, "utf8")).toBe(bytes);
         const invalid = [
-            {...current, version: 2},
-            withoutVersion,
-            {...current, unexpected: true},
-            {...current, input: {...current.input as object, unexpected: true}},
-            {...current, viewport: {...current.viewport as object, unexpected: true}},
-            {...current, screen: "Other screen"},
-            {...current, branch: "other-branch"},
-            {...current, revision: 2},
+            {...session, status: "unknown"},
+            {...session, revision: -1},
+            {...session, revision: 0.5},
+            {...session, variants: null},
+            {...session, variants: [variant, variant]},
+            {...session, variants: [{...variant, unexpected: true}]},
+            {...session, variants: [{...variant, label: "../A"}]},
+            {...session, variants: [{...variant, path: join(retained.runDir, "outside.png")}]},
+            {...session, variants: [{...variant, mimeType: "image/jpeg"}]},
+            {...session, variants: [{...variant, inspection: {status: "other", issues: ""}}]},
+            {...session, variants: [{...variant, inspection: {...variant.inspection, unexpected: true}}]},
+            {...session, updatedAt: "2026-08-24T09:59:59.000Z"},
+            {...session, updatedAt: "invalid"},
         ];
         for (const record of invalid) {
-            writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
-            expect(() => readDesignApproval(created.runDir), JSON.stringify(record)).toThrow(/invalid design approval/i);
+            const changed = `${JSON.stringify(record, null, 2)}\n`;
+            expect(changed).not.toBe(bytes);
+            writeFileSync(path, changed);
+            expect(() => readDesignSession(retained.runDir)).toThrow(/invalid design session/i);
+            expect(readFileSync(path, "utf8")).toBe(changed);
         }
-    });
-
-    test("resumes only the exact empty run directory and rejects identity drift", () => {
-        const fx = fixture();
-        const runDir = join(
-            fx.stateRoot,
-            "projects",
-            "owner-repo",
-            "designs",
-            "dashboard-20260822-123456-run-resume",
-        );
-        mkdirSync(runDir, {recursive: true});
-        const created = createDesignRun({
-            stateRoot: fx.stateRoot,
-            slug: "owner-repo",
-            screen: "Dashboard",
-            branch: "main",
-            runId: "run-resume",
-            now: new Date("2026-08-22T12:34:56.000Z"),
-        });
-        expect(created.runDir).toBe(runDir);
-        expect(readDesignSession(runDir)).toEqual(created.session);
-
-        const staleDir = join(
-            fx.stateRoot,
-            "projects",
-            "owner-repo",
-            "designs",
-            "dashboard-20260822-130000-run-stale",
-        );
-        mkdirSync(staleDir, {recursive: true});
-        expect(() => createDesignRun({
-            stateRoot: fx.stateRoot,
-            slug: "owner-repo",
-            screen: "Dashboard",
-            branch: "main",
-            runId: "run-stale",
-            now: new Date("2026-08-22T14:00:00.000Z"),
-        })).toThrow(/identity conflict/i);
+        writeFileSync(path, bytes);
+        writeFileSync(imagePath, "not an image");
+        expect(() => readDesignSession(retained.runDir)).toThrow(/invalid design session/i);
+        rmSync(imagePath);
+        expect(() => readDesignSession(retained.runDir)).toThrow(/invalid design session/i);
     });
 
     test("rejects legacy, open, and drifted session records", () => {
@@ -188,6 +211,8 @@ describe("design session v2", () => {
             screen: "Dashboard",
             branch: "main",
             plan: "tester-main-plan-20260824-100000.md",
+            kind: "html",
+            input: {type: "plan", value: "tester-main-plan-20260824-100000.md"},
             runId: "strict-session",
             now: new Date("2026-08-24T10:00:00.000Z"),
         });
@@ -202,7 +227,6 @@ describe("design session v2", () => {
             {...current, screen: ""},
             {...current, branch: ""},
             {...current, plan: "tester-main-plan.md", input: {type: "plan", value: "tester-main-plan.md"}},
-            {...current, updatedAt: "2026-08-24T09:59:59.000Z"},
         ];
         for (const record of invalid) {
             writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
@@ -210,48 +234,14 @@ describe("design session v2", () => {
         }
     });
 
-    test("rejects open, duplicate, and path-drifted variant records", () => {
-        const fx = fixture();
-        const created = createDesignRun({
-            stateRoot: fx.stateRoot,
-            slug: "owner-repo",
-            screen: "Dashboard",
-            branch: "main",
-            runId: "strict-variant",
-            now: new Date("2026-08-24T10:00:00.000Z"),
-        });
-        const image = join(fx.root, "variant.png");
-        writeFileSync(image, TINY_PNG);
-        importGeneratedImage({
-            runDir: created.runDir,
-            label: "A",
-            savedPath: image,
-            inspection: {status: "pass", issues: ""},
-        });
-        const path = join(created.runDir, "session.json");
-        const current = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-        const variant = (current.variants as Array<Record<string, unknown>>)[0]!;
-        const invalid = [
-            {...current, variants: [{...variant, unexpected: true}]},
-            {...current, variants: [{...variant, inspection: {...variant.inspection as object, unexpected: true}}]},
-            {...current, variants: [variant, variant]},
-            {...current, variants: [{...variant, path: join(fx.root, "outside.png")}]},
-            {...current, variants: [{...variant, mimeType: "image/jpeg"}]},
-        ];
-        for (const record of invalid) {
-            writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
-            expect(() => readDesignSession(created.runDir), JSON.stringify(record)).toThrow(/invalid design session/i);
-        }
-    });
-
-    test("lists only validated runs and approvals by recorded creation time", () => {
+    test("lists validated runs by recorded creation time", () => {
         const fx = fixture();
         const later = createDesignRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             screen: "Later",
             branch: "main",
-            kind: "consultation",
+            kind: "html",
             input: {type: "image", value: "references/later.png"},
             runId: "later",
             now: new Date("2026-08-24T12:00:00.000Z"),
@@ -266,48 +256,24 @@ describe("design session v2", () => {
             runId: "earlier",
             now: new Date("2026-08-24T09:00:00.000Z"),
         });
-        const approvedImage = join(fx.root, "earlier-approved.png");
-        writeFileSync(approvedImage, TINY_PNG);
-        const approvedVariant = importGeneratedImage({
-            runDir: earlier.runDir,
-            label: "A",
-            savedPath: approvedImage,
-            inspection: {status: "pass", issues: ""},
-        });
-        transitionDesignRun(earlier.runDir, "board_ready", {revision: 1});
-        writeDesignApproval(earlier.runDir, {
-            runId: earlier.session.runId,
-            revision: 1,
-            screen: earlier.session.screen,
-            imagePath: approvedVariant.path,
-            direction: "Approved early direction",
-            branch: "main",
-            plan: null,
-            approvedAt: "2026-08-24T09:10:00.000Z",
-        });
         const invalid = join(fx.stateRoot, "projects", "owner-repo", "designs", "invalid");
         mkdirSync(invalid, {recursive: true});
         writeFileSync(join(invalid, "session.json"), "{}\n");
 
-        expect(listDesignRuns(fx.stateRoot, "owner-repo").map((item) => item.session.runId))
-            .toEqual(["earlier", "later"]);
-        expect(listDesignApprovals(fx.stateRoot, "owner-repo").map((item) => item.approval.runId))
-            .toEqual(["earlier"]);
-        expect(later.session.runId).toBe("later");
+        expect(listDesignRuns(fx.stateRoot, "owner-repo")).toEqual([earlier, later]);
     });
 
-    test("rejects missing, mismatched, and unsafe input descriptors", () => {
+    test("rejects empty and unsafe input descriptors", () => {
         const fx = fixture();
         const base = {
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             screen: "Dashboard",
             branch: "main",
-            kind: "shotgun" as const,
+            kind: "html" as const,
             runId: "invalid-input",
         };
         expect(() => createDesignRun({...base, input: {type: "description", value: ""}})).toThrow(/input/i);
         expect(() => createDesignRun({...base, input: {type: "plan", value: "../plan.md"}})).toThrow(/plan|input/i);
-        expect(() => createDesignRun({...base, kind: "plan-review", input: {type: "description", value: "wrong"}})).toThrow(/plan|input/i);
     });
 });

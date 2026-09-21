@@ -14,12 +14,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {
-    createDesignRun,
-    importGeneratedImage,
-    transitionDesignRun,
-    writeDesignApproval,
-} from "../lib/design-artifact.ts";
+import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
 import {readVisualComparisonArtifact} from "../lib/design-visual-comparison.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -43,36 +38,13 @@ function fixture(): {root: string; stateRoot: string; planPath: string; imagePat
     roots.push(root);
     const stateRoot = join(root, "state");
     const planPath = join(root, "tester-main-plan-20260825-100000.md");
-    const created = createDesignRun({
-        stateRoot,
-        slug: "owner-repo",
-        screen: "Dashboard",
-        branch: "main",
-        plan: "tester-main-plan-20260825-100000.md",
-        runId: "approved-dashboard",
-        now: new Date("2026-08-25T10:00:00.000Z"),
-    });
-    const generated = join(root, "generated.png");
-    writeFileSync(generated, PNG_A);
-    const variant = importGeneratedImage({
-        runDir: created.runDir,
-        label: "A",
-        savedPath: generated,
-        inspection: {status: "pass", issues: ""},
-    });
-    transitionDesignRun(created.runDir, "board_ready", {revision: 1});
-    writeDesignApproval(created.runDir, {
-        runId: created.session.runId,
-        revision: 1,
-        screen: "Dashboard",
-        imagePath: variant.path,
-        direction: "Compact dashboard",
-        branch: "main",
-        plan: "tester-main-plan-20260825-100000.md",
-        approvedAt: "2026-08-25T10:01:00.000Z",
-    });
-    writePlan(planPath, variant.path, "Then the summary cards are visible");
-    return {root, stateRoot, planPath, imagePath: variant.path};
+    const imagePath = join(stateRoot, "projects", "owner-repo", "designs", "dashboard-20260908", "variant-A.png");
+    mkdirSync(join(stateRoot, "projects", "owner-repo", "designs", "dashboard-20260908"), {recursive: true});
+    mkdirSync(join(root, "home"));
+    mkdirSync(join(root, "tmp"));
+    writeFileSync(imagePath, PNG_A);
+    writePlan(planPath, imagePath, "Then the summary cards are visible");
+    return {root, stateRoot, planPath, imagePath};
 }
 
 /**
@@ -82,24 +54,16 @@ function fixture(): {root: string; stateRoot: string; planPath: string; imagePat
  * @param outcome 场景结果正文
  */
 function writePlan(planPath: string, imagePath: string, outcome: string): void {
-    writeFileSync(planPath, `# Plan
-
-## Approved Mockups
-
-<!-- parax-design-review-run: design-review-1 -->
-
-| Screen/Section | Mockup Path | Run ID | Direction | Notes |
-|----------------|-------------|--------|-----------|-------|
-| Dashboard | ${imagePath} | approved-dashboard | Compact dashboard | Approved |
+    writeFileSync(planPath, replaceApprovedMockups(`# Plan
 
 ## PARAX CASE REPORT
 
 ### S1: Dashboard ready
-<!-- parax-visual-target: approved-dashboard -->
+<!-- parax-visual-target: ${imagePath} -->
 Given the user opens the dashboard
 When the data finishes loading
 ${outcome}
-`);
+`, {mockups: [{screen: "Dashboard", path: imagePath, direction: "Compact dashboard", notes: "Approved"}]}));
 }
 
 /**
@@ -117,10 +81,13 @@ function command(
     extra: Record<string, string> = {},
 ): ReturnType<typeof Bun.spawnSync> {
     return Bun.spawnSync([process.execPath, CLI, action], {
+        cwd: fx.root,
         stdout: "pipe",
         stderr: "pipe",
         env: {
             ...process.env,
+            HOME: join(fx.root, "home"),
+            TMPDIR: join(fx.root, "tmp"),
             PARAX_STATE_ROOT: fx.stateRoot,
             SLUG: "owner-repo",
             VISUAL_COMPARISON_RUN_DIR: runDir,
@@ -183,12 +150,12 @@ describe("visual comparison CLI", () => {
             "projects/owner-repo/design-audits/dashboard-audit",
         );
         init(fx, runDir);
-        const screenshot = join(runDir, "screenshots", "S1-approved-dashboard.png");
+        const screenshot = join(runDir, "screenshots", "S1.png");
         mkdirSync(join(runDir, "screenshots"), {recursive: true});
         copyFileSync(fx.imagePath, screenshot);
         const compared = command(fx, "compare", runDir, {
             VISUAL_COMPARISON_SCENARIO_ID: "S1",
-            VISUAL_COMPARISON_TARGET_RUN_ID: "approved-dashboard",
+            VISUAL_COMPARISON_TARGET_PATH: fx.imagePath,
             VISUAL_COMPARISON_SCREENSHOT: screenshot,
         });
         expect(compared.exitCode).toBe(0);
@@ -209,7 +176,7 @@ describe("visual comparison CLI", () => {
             "projects/owner-repo/design-audits/dashboard-audit",
         );
         init(fx, runDir);
-        const screenshot = join(runDir, "screenshots", "S1-approved-dashboard.png");
+        const screenshot = join(runDir, "screenshots", "S1.png");
         mkdirSync(join(runDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG_B);
         const fake = fakeCodex(fx.root, JSON.stringify({
@@ -221,7 +188,7 @@ describe("visual comparison CLI", () => {
             PATH: `${fake.bin}:${process.env.PATH ?? ""}`,
             FAKE_CODEX_ARGS: fake.argsPath,
             VISUAL_COMPARISON_SCENARIO_ID: "S1",
-            VISUAL_COMPARISON_TARGET_RUN_ID: "approved-dashboard",
+            VISUAL_COMPARISON_TARGET_PATH: fx.imagePath,
             VISUAL_COMPARISON_SCREENSHOT: screenshot,
         });
         expect(compared.exitCode).toBe(2);
@@ -240,7 +207,7 @@ describe("visual comparison CLI", () => {
             "projects/owner-repo/design-audits/dashboard-audit",
         );
         init(fx, runDir);
-        const screenshot = join(runDir, "screenshots", "S1-approved-dashboard.png");
+        const screenshot = join(runDir, "screenshots", "S1.png");
         mkdirSync(join(runDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG_B);
         const fake = fakeCodex(fx.root, "", 9);
@@ -248,7 +215,7 @@ describe("visual comparison CLI", () => {
             PATH: `${fake.bin}:${process.env.PATH ?? ""}`,
             FAKE_CODEX_ARGS: fake.argsPath,
             VISUAL_COMPARISON_SCENARIO_ID: "S1",
-            VISUAL_COMPARISON_TARGET_RUN_ID: "approved-dashboard",
+            VISUAL_COMPARISON_TARGET_PATH: fx.imagePath,
             VISUAL_COMPARISON_SCREENSHOT: screenshot,
         });
         expect(compared.exitCode).toBe(3);

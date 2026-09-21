@@ -18,8 +18,8 @@ const PRODUCERS = [
     },
     {
         phase: "plan-design-review",
-        path: "skills/plan-design-review/SKILL.md",
-        planPublished: "PLAN_DESIGN_REVIEW_PUBLISHED",
+        path: "skills/plan-design-review/sections/review-sections.md",
+        planPublished: "parax-plan.ts publish-revision",
     },
     {
         phase: "plan-eng-review",
@@ -42,13 +42,19 @@ describe("phase task producer wiring", () => {
         test(`${producer.phase} publishes JSONL only after the complete Plan`, () => {
             const text = product(producer.path);
             const planPublication = text.indexOf(producer.planPublished);
+            const source = producer.phase === "plan-design-review" ? "$IMPLEMENTATION_TASKS_INPUT" : "$PLAN_FILE";
             const phasePublication = text.indexOf(
-                `parax-phase-tasks.ts publish '${producer.phase}' "$PLAN_FILE" "$PLAN_FILE"`,
+                `parax-phase-tasks.ts publish '${producer.phase}' "$PLAN_FILE" "${source}"`,
             );
             expect(planPublication, `${producer.path} omits Plan publication`).toBeGreaterThanOrEqual(0);
             expect(phasePublication, `${producer.path} omits phase publication`)
                 .toBeGreaterThan(planPublication);
-            expect(text).toContain("parax-plan.ts replace-tasks");
+            if (producer.phase === "plan-design-review") {
+                expect(text).not.toContain("parax-plan.ts replace-tasks");
+                expect(text).toContain('parax-phase-tasks.ts read "$PHASE_TASKS_FILE"');
+            } else {
+                expect(text).toContain("parax-plan.ts replace-tasks");
+            }
         });
     }
 
@@ -65,7 +71,7 @@ describe("phase task producer wiring", () => {
             const text = product(producer.path);
             for (const forbidden of [
                 "jq -nc",
-                "TASKS_FILE=",
+                "\nTASKS_FILE=",
                 "TASKS_TMP=",
                 "TASK_COUNT=",
                 'mv -- "$TASKS_TMP"',

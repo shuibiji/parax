@@ -6,12 +6,13 @@ description: |
 allowed-tools:
   - Bash
   - Read
+  - Glob
+  - Grep
   - Write
-  - Edit
   - AskUserQuestion
 when_to_use: |
-  Use when the user wants materially different visual directions compared for one
-  input, such as “give me several distinct visual directions”. Do not use to build the selected direction.
+  Use when the user wants distinct visual directions for a requirement or task,
+  improvements to an existing screen, or a new comparison of selected existing images.
 metadata:
   version: "1.0.0"
 ---
@@ -204,11 +205,11 @@ you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Plan Status Footer
 
-`/plan-review`, `/plan-eng-review`, and `/codex review` include the EXIT PLAN
-MODE GATE blocking checklist at the end of the skill, which verifies the plan
-file ends with `## PARAX REVIEW REPORT` before ExitPlanMode is called. For
-operational skills that do not write the plan file this footer is a no-op.
-Writing the plan file is the one edit allowed in plan mode.
+`/plan-review`, `/plan-design-review`, `/plan-eng-review`, and `/codex review`
+include the EXIT PLAN MODE GATE blocking checklist. Before ExitPlanMode, it verifies the unique
+`## PARAX REVIEW REPORT` is the final Review section; an existing `## PARAX CASE REPORT`
+remains after it in the fixed Plan order. For operational skills that do not write the Plan report,
+this footer is a no-op. Plan changes use the shared staged revision and publication commands.
 ## Search Before Building
 
 **Core rule: claims about code behavior, technical facts, feasibility, risk, and execution results
@@ -677,8 +678,8 @@ current language that `<id>` now uses `<preference>` while `question_tuning` rem
 
 <!-- /PREAMBLE -->
 
-Explore distinct directions for one exact visual input. This workflow is standalone. It does not
-require a Plan, edit application code, or write the configured `TODOS.md` artifact.
+Explore visual directions for one exact input. This workflow is standalone: a Plan is optional,
+application code is unchanged, and root `TODOS.md` is not an output.
 
 _Prior learnings_: load prior entries via `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. The command must exit zero before any record is read or applied. A non-zero exit means the persisted ledger failed strict parsing: STOP and report the exact error; it must not be treated as no learnings or replaced with partial results.
 
@@ -716,153 +717,6 @@ Then read the value and search accordingly:
 `bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings` —
 `true` → add `--cross-project` to the search command above; `false` → leave it off.
 
-## Design System Artifact Policy
-
-Check the project-root artifact through the production parser:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts system check
-```
-
-Exit zero with `status:"missing"` is the optional no-data state. Exit zero with
-`status:"canonical"` returns the validated `digest`, `project`, complete `content`, and all eight
-fixed `sections`. Any nonzero result means an existing candidate is malformed or unreadable: stop instead
-of treating it as absent. Do not read root `DESIGN.md` directly.
-
-When a Plan is selected, use `PLAN_SNAPSHOT.proposedDesign` and
-`PLAN_SNAPSHOT.approvedDesignDirection` from the shared one-call parser. `null` means that exact
-source is absent. Do not reopen the durable Plan or call separate section readers because that could
-mix concurrent Plan versions.
-
-The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typography`,
-`Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order. Semantic body
-text follows the user's language. Root and Plan sources may match, differ, or be independently
-absent. A conflict requires an explicit source decision; never choose the newest file or silently
-overwrite either source. Replacing root `DESIGN.md` requires the exact current SHA-256 digest
-returned by `system check`.
-
-This workflow is a consumer. Do not create or overwrite root `DESIGN.md`.
-
-## Design Runtime
-
-Write the complete image brief to a file, then feed that file to
-`bun ${PARAX_ROOT}/bin/parax-codex.ts imagegen "<absolute-design-run-dir>"` on stdin.
-This subcommand uses Codex's built-in `$imagegen` skill and accepts only its unique
-`PARAX_IMAGE_SAVED=<absolute-path>` result marker. It does not use the review-second-voice switch.
-
-Create each shotgun image run through the shared artifact runtime:
-
-```bash
-DESIGN_SCREEN="<screen-or-coherent-screen-set>" \
-DESIGN_BRANCH="<frozen-branch>" \
-DESIGN_KIND="shotgun" \
-DESIGN_INPUT_TYPE="<approved-run|image|prototype|description>" \
-DESIGN_INPUT_VALUE="<exact-input-identity>" \
-DESIGN_RUN_ID="<unique-image-run-id>" \
-  bun ${PARAX_ROOT}/bin/parax-design.ts run create
-```
-
-The JSON result is the only source for the run directory and normalized run ID. Every Design Runtime
-command must exit zero before its JSON can drive the next action. A non-zero exit means a formal run
-candidate or present artifact is malformed, conflicting, or unreadable: STOP and report the concrete
-error. Never reinterpret that failure as no run, select partial candidates, or raw-read the durable
-files to continue. For every imagegen result, import the exact returned path and current-host
-inspection through the same runtime:
-
-```bash
-DESIGN_RUN_DIR="<run-dir-from-create>" \
-DESIGN_LABEL="<A|B|C>" \
-DESIGN_IMAGE_PATH="<exact-imagegen-result-path>" \
-DESIGN_INSPECTION_STATUS="<pass|fail|unchecked>" \
-DESIGN_INSPECTION_ISSUES="<concrete-problems-or-empty>" \
-  bun ${PARAX_ROOT}/bin/parax-design.ts image import
-```
-
-For every returned path, pass it to the shared design artifact runtime. Never choose an image by
-mtime, rename unrelated bytes to PNG, call an OpenAI HTTP API, read `OPENAI_API_KEY`, or name a
-provider image model. Generate variants sequentially within one run.
-
-Inspect each generated image with the current host model and record exactly one visual result:
-`pass | fail | unchecked`. A failed image carries concrete problems into regeneration. If this
-host cannot inspect images, use `unchecked`; never turn missing inspection into a pass.
-
-Publish the self-contained comparison board through the shared artifact runtime. First render the
-fixed board files, then publish that same run through a separate strict read:
-
-```bash
-DESIGN_RUN_DIR="<run-dir>" DESIGN_TITLE="<comparison-title>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts board render
-```
-
-The render JSON confirms the durable run ID, revision, labels, and capability token. Do not unpack
-those fields into shell variables or pass them back as publication authority. Publish by run directory
-only; the command strictly parses `design-board.json`, verifies `design-board.html`, and rejects a
-missing, malformed, stale, or incomplete render before contacting the daemon:
-
-```bash
-DESIGN_RUN_DIR="<run-dir>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts board publish
-```
-
-The design daemon binds only to `127.0.0.1` on a random port. Its browser endpoints collect
-ratings, comments, regenerate/remix requests, and Submit feedback; browser input never executes
-commands. Every publish returns a board URL, capability token, and revision. Feedback from an older
-revision is rejected. Read durable feedback only through the strict runtime outputs:
-
-```bash
-DESIGN_RUN_DIR="<run-dir>" bun ${PARAX_ROOT}/bin/parax-design.ts feedback pending
-DESIGN_RUN_DIR="<run-dir>" bun ${PARAX_ROOT}/bin/parax-design.ts feedback submitted
-```
-
-Each command returns `{"feedback":null}` only when that optional artifact is absent. A present
-malformed artifact stops the command; never read either JSON file directly or treat that failure as no
-feedback.
-
-When the pending feedback action requests regeneration or remixing, use its strictly parsed semantic
-content to generate and import the revised variants. Render the next board revision through
-`board render`, then reload the existing browser board from the current durable run:
-
-```bash
-DESIGN_RUN_DIR="<run-dir>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts board reload
-```
-
-The reload command finds the active board by the validated run ID, requires the durable revision to be
-exactly the next revision or an identical retry, and verifies both fixed board files before updating the
-same browser URL. Do not call `board publish` for a regeneration round or construct the reload URL
-with shell code.
-
-For approval, provide all four taste dimensions as structured JSON. Record only explicit approved
-and rejected evidence; a non-selected variant is not automatically rejected. The approval command
-validates the evidence before writing `approved.json`, then updates the project taste profile from
-the exact approved shotgun run. Read later taste through
-`bun ${PARAX_ROOT}/bin/parax-design.ts taste show`; never raw-read `taste-profile.json`.
-
-After confirming the submitted feedback summary, persist the approved imported variant through the
-shared runtime instead of writing `approved.json` by hand:
-
-```bash
-DESIGN_RUN_DIR="<run-dir>" \
-DESIGN_APPROVED_LABEL="<A|B|C>" \
-DESIGN_DIRECTION="<confirmed-feedback-summary>" \
-DESIGN_TASTE_EVIDENCE='<complete fonts/colors/layouts/aesthetics JSON>' \
-bun ${PARAX_ROOT}/bin/parax-design.ts run approve
-```
-
-Re-read the stored approval through the strict command:
-
-```bash
-DESIGN_RUN_DIR="<run-dir>" bun ${PARAX_ROOT}/bin/parax-design.ts approval read
-```
-
-Use only the strict `{"approval":...}` readback for plan publication, design-system updates, and
-later business actions. `{"approval":null}` means the optional approval is absent; a present
-malformed approval stops the command. Do not read or write `approved.json` directly.
-
-If image generation is unavailable, record `visual_status:"unavailable"` and complete every
-applicable text pass. If inspection is unavailable, record `visual_status:"unchecked"`. Neither
-path creates a fake image approval.
-
 ## Section index — Read each section when its situation applies
 
 This skill is a decision-tree skeleton. The steps below point to on-demand
@@ -871,57 +725,26 @@ sections. Read a section in full before doing its step; do not work from memory.
 | When | Read this section |
 |------|-------------------|
 | selecting the exact source and drafting distinct direction briefs | `sections/exploration.md` |
-| processing final board feedback and publishing the approved direction | `sections/feedback-and-approval.md` |
+| generating or reusing confirmed images, comparing them, and publishing the approved direction | `sections/feedback-and-approval.md` |
 
----
-
-## Step 0 — Select and freeze the input
+## Step 0 — Select the input and form concepts
 
 > **STOP.** Before selecting the exact source and drafting distinct direction briefs, Read `${PARAX_ROOT}/skills/design-shotgun/sections/exploration.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
----
-
 ## Step 1 — Confirm direction briefs and spend
 
-Prepare the requested number of materially distinct directions. Each direction must differ in more
-than decoration: hierarchy, layout logic, typography, palette, density, interaction emphasis, or
-aesthetic model must be explicit. Keep product scope and required states constant so comparison is
-meaningful.
+Use the confirmed context, source analysis when applicable, complete briefs, count, and original-label
+list from exploration. Reuse answers already given. If any required input or generation-spend decision
+is missing, finish that decision before proceeding. Revisit uses its explicitly confirmed existing
+image list for the initial comparison; it does not authorize generation spend.
 
-Show every complete brief before image generation. Obtain explicit confirmation of the directions,
-variant count, and paid image-generation spend. A previous run or stored preference does not authorize
-new spend.
+## Step 2 — Compare, approve, and consume the result
 
----
-
-## Step 2 — Generate, inspect, and compare
-
-Generate variants sequentially in one `shotgun` run through the shared Design Runtime. Import only
-exact imagegen result paths. Inspect each variant before board publication. Failed variants are
-regenerated or removed; unchecked variants are labeled unchecked, never passed.
-
-Publish the board and wait for a submitted response. A regenerate or remix response advances the same
-run and returns to this step. Do not approve before the user confirms the final feedback summary.
-
----
-
-## Step 3 — Approve and record taste
-
-> **STOP.** Before processing final board feedback and publishing the approved direction, Read `${PARAX_ROOT}/skills/design-shotgun/sections/feedback-and-approval.md` and execute it
+> **STOP.** Before generating or reusing confirmed images, comparing them, and publishing the approved direction, Read `${PARAX_ROOT}/skills/design-shotgun/sections/feedback-and-approval.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
-## Section self-check (before you finish)
-
-Confirm you Read both sections named by the Section index and completed exact-input exploration,
-feedback, approval, Taste, and any approved Plan writeback from those files. If any carved step was
-executed from memory, stop, Read the missing section, and redo that step.
-
----
-
-## Next Steps
-
-Recommend `/design-html` to turn the accepted direction into one working page. Do not invoke it.
+## Step 3 — Completion and handoff
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
@@ -933,3 +756,15 @@ The command must exit zero before the capture can be reported as complete. A non
 
 **key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** would this have saved 5+ minutes if a future session
 had known it? Below that bar it is filler — one real insight > ten generic notes.
+
+Deliver the exact approved directory and selected PNG, confirmed feedback, still-valid constraints,
+and the exact published Plan path only if writeback succeeded. Recommend `/design-html` if the user
+wants a working page; do not invoke it here. An unavailable backend preserves confirmed briefs but
+leaves the visual step unfinished rather than producing a completed design result.
+
+## Section self-check
+
+Confirm that Claude read both Sections named by the index, or Codex executed their complete inline
+content. Check exact input, source-image analysis where needed, confirmed briefs or Revisit list,
+image checks, current Board feedback, confirmation, strict approval, Taste, optional Plan writeback,
+Learning, and accurate handoff. Stop at an unfinished boundary and report the actual result.

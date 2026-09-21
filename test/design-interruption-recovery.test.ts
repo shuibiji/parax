@@ -14,14 +14,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {
-    createDesignRun,
-    importGeneratedImage,
-    readDesignApproval,
-    readDesignSession,
-    writeDesignApproval,
-    writeDesignFeedback,
-} from "../lib/design-artifact.ts";
+import {createDesignRun} from "../lib/design-artifact.ts";
 import {
     addDesignAuditScreenshot,
     createDesignAudit,
@@ -64,22 +57,6 @@ function root(): string {
     return value;
 }
 
-/**
- * 覆盖运行会话中的中断状态
- * @param runDir 运行目录
- * @param status 会话状态
- * @param variants 可选变体列表
- */
-function overwriteSession(runDir: string, status: string, variants?: unknown[]): void {
-    const path = join(runDir, "session.json");
-    const session = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-    session.status = status;
-    if (variants !== undefined) {
-        session.variants = variants;
-    }
-    writeFileSync(path, `${JSON.stringify(session, null, 2)}\n`);
-}
-
 afterEach(() => {
     for (const value of roots.splice(0)) {
         rmSync(value, {recursive: true, force: true});
@@ -87,76 +64,6 @@ afterEach(() => {
 });
 
 describe("Design artifact interruption recovery", () => {
-    test("reconciles orphaned image, feedback, and approval state in one exact run", () => {
-        const stateRoot = root();
-        const created = createDesignRun({
-            stateRoot,
-            slug: "owner-repo",
-            screen: "Dashboard",
-            branch: "feature/design",
-            kind: "shotgun",
-            input: {type: "description", value: "Dashboard directions"},
-            runId: "recovery-run",
-            now: new Date("2026-08-24T10:00:00.000Z"),
-        });
-        const source = join(stateRoot, "source.png");
-        writeFileSync(source, PNG);
-
-        const firstVariant = importGeneratedImage({
-            runDir: created.runDir,
-            label: "A",
-            savedPath: source,
-            inspection: {status: "pass", issues: ""},
-        });
-        overwriteSession(created.runDir, "created", []);
-        expect(existsSync(firstVariant.path)).toBe(true);
-        expect(readDesignSession(created.runDir).variants).toEqual([]);
-
-        const recoveredVariant = importGeneratedImage({
-            runDir: created.runDir,
-            label: "A",
-            savedPath: source,
-            inspection: {status: "pass", issues: ""},
-        });
-        expect(recoveredVariant.path).toBe(firstVariant.path);
-        expect(readDesignSession(created.runDir).variants).toHaveLength(1);
-
-        const feedback = {
-            version: 1 as const,
-            runId: created.session.runId,
-            revision: 1,
-            action: "submit" as const,
-            preferred: "A",
-            ratings: {A: 5},
-            comments: {A: "Keep this direction."},
-            overall: "Use option A.",
-            boardId: "b-00000000-0000-4000-8000-000000000003",
-            publishedAt: "2026-08-24T10:02:00.000Z",
-        };
-        writeDesignFeedback(created.runDir, feedback);
-        overwriteSession(created.runDir, "generating");
-        expect(existsSync(join(created.runDir, "feedback.json"))).toBe(true);
-        writeDesignFeedback(created.runDir, feedback);
-        expect(readDesignSession(created.runDir).status).toBe("board_ready");
-
-        const approval = {
-            runId: created.session.runId,
-            revision: 1,
-            screen: "Dashboard",
-            imagePath: recoveredVariant.path,
-            direction: "Use option A",
-            branch: "feature/design",
-            plan: null,
-            approvedAt: "2026-08-24T10:05:00.000Z",
-        };
-        writeDesignApproval(created.runDir, approval);
-        overwriteSession(created.runDir, "board_ready");
-        expect(readDesignApproval(created.runDir).runId).toBe(created.session.runId);
-        writeDesignApproval(created.runDir, approval);
-        expect(readDesignSession(created.runDir).status).toBe("approved");
-        expect(readDesignApproval(created.runDir).direction).toBe("Use option A");
-    });
-
     test("rebuilds finalized metadata when an output file survived alone", () => {
         const stateRoot = root();
         const created = createDesignRun({
@@ -181,8 +88,8 @@ describe("Design artifact interruption recovery", () => {
         });
         unlinkSync(join(created.runDir, "finalized.json"));
         expect(existsSync(first.outputPath)).toBe(true);
-        expect(() => readFinalizedDesign(created.runDir)).toThrow("cannot read finalized design");
-        expect(listFinalizedDesigns(stateRoot, "owner-repo")).toEqual([]);
+        expect(() => readFinalizedDesign(created.runDir)).toThrow("finalized design is missing");
+        expect(() => listFinalizedDesigns(stateRoot, "owner-repo")).toThrow("incomplete finalized design");
 
         const recovered = writeFinalizedDesign({
             runDir: created.runDir,

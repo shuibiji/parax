@@ -185,19 +185,17 @@ describe("embedded plan CASE sections", () => {
     });
 
     /**
-     * 验证设计章节和运行标记保持固定边界
+     * 验证设计章节顺序和四列表格边界
      */
-    test("reports reordered design evidence and a marker outside its section", () => {
+    test("reports reordered design evidence and malformed mockup columns", () => {
         const malformed = [
             "# Plan",
             "",
-            "<!-- parax-design-review-run: run-1 -->",
-            "",
             "## Approved Mockups",
             "",
-            "| Screen/Section | Mockup Path | Run ID | Direction | Notes |",
-            "|----------------|-------------|--------|-----------|-------|",
-            "| Home | /mockup.png | run-1 | Direct | Keep hierarchy |",
+            "| Screen/Section | Mockup Path | Direction | Notes |",
+            "|----------------|-------------|-----------|-------|",
+            "| Home | /mockup.png | Direct | Keep hierarchy |",
             "",
             "## Proposed DESIGN.md",
             "",
@@ -211,9 +209,13 @@ describe("embedded plan CASE sections", () => {
         ].join("\n");
 
         expect(checkPlanArtifactShape(malformed)).toEqual([
-            "Plan artifact contains invalid or reordered title metadata",
             "Approved Mockups must follow Approved Design Direction",
-            "design review run marker must be inside Approved Mockups before its table",
+        ]);
+        const wrongHeader = malformed.replace("| Direction | Notes |", "| Direction | Constraints |");
+        expect(wrongHeader).not.toBe(malformed);
+        expect(checkPlanArtifactShape(wrongHeader)).toEqual([
+            "Approved Mockups must follow Approved Design Direction",
+            "Approved Mockups must start with the fixed four-column table",
         ]);
     });
 

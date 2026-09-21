@@ -2,6 +2,8 @@
  * @fileoverview 读取并改写同一份计划产物里的生成段落
  */
 
+import {isAbsolute} from "node:path";
+
 // 规范计划文件名及其时间戳
 export const PLAN_FILE_PATTERN = /^.+-plan-(\d{8}-\d{6})\.md$/;
 // 计划评审报告的固定二级标题
@@ -14,8 +16,6 @@ export const APPROVED_MOCKUPS_HEADING = "## Approved Mockups";
 export const PROPOSED_DESIGN_HEADING = "## Proposed DESIGN.md";
 // 已批准设计方向的固定二级标题
 export const APPROVED_DESIGN_DIRECTION_HEADING = "## Approved Design Direction";
-// 设计评审运行标记的固定名称
-export const DESIGN_REVIEW_RUN_MARKER = "parax-design-review-run";
 // 失败模式的固定二级标题
 export const FAILURE_MODES_HEADING = "## Failure Modes";
 // 实施任务的固定二级标题
@@ -59,15 +59,8 @@ const PLAN_SINGLETON_HEADINGS = [
 export interface ApprovedMockup {
     screen: string;
     path: string;
-    runId: string;
     direction: string;
     notes: string;
-}
-
-// 计划当前绑定的设计评审证据
-export interface DesignEvidence {
-    designReviewRunId: string | null;
-    approvedMockups: ApprovedMockup[];
 }
 
 // 失败模式节点中的一行
@@ -757,29 +750,6 @@ function insertSectionBefore(
 }
 
 /**
- * 在首个可用锚点前插入一段完整 Markdown 块
- *
- * @param text 完整的计划 Markdown
- * @param block 要插入的 Markdown 块
- * @param anchors 按优先级排列的后继标题
- * @returns 插入块后的计划文本
- */
-function insertBlockBefore(
-    text: string,
-    block: string,
-    anchors: readonly string[],
-): string {
-    const sections = secondLevelSections(text);
-    const anchor = anchors
-        .map((candidate) => sections.find((section) => section.heading === candidate))
-        .find((section) => section !== undefined);
-    if (anchor === undefined) {
-        return `${text.trimEnd()}\n\n${block.trim()}\n`;
-    }
-    return `${text.slice(0, anchor.start).trimEnd()}\n\n${block.trim()}\n\n${text.slice(anchor.start).trimStart().trimEnd()}\n`;
-}
-
-/**
  * 读取计划中的拟议 DESIGN.md 正文并解开专用围栏
  *
  * @param text 完整的计划 Markdown
@@ -810,6 +780,8 @@ export function replaceProposedDesign(text: string, body: string): string {
     const fenced = `~~~~markdown\n${content}\n~~~~`;
     return insertSectionBefore(without, PROPOSED_DESIGN_HEADING, fenced, [
         APPROVED_DESIGN_DIRECTION_HEADING,
+        APPROVED_MOCKUPS_HEADING,
+        FAILURE_MODES_HEADING,
         "## Implementation Tasks",
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
@@ -840,233 +812,125 @@ export function replaceApprovedDesignDirection(text: string, body: string): stri
     }
     const without = removeSections(text, new Set([APPROVED_DESIGN_DIRECTION_HEADING]));
     return insertSectionBefore(without, APPROVED_DESIGN_DIRECTION_HEADING, content, [
+        APPROVED_MOCKUPS_HEADING,
+        FAILURE_MODES_HEADING,
         "## Implementation Tasks",
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
     ]);
 }
 
-// 设计评审运行标记在原文中的位置
-interface DesignRunMarker {
-    id: string;
-    start: number;
-    end: number;
-}
-
 /**
- * 忽略代码围栏并定位计划中的设计评审运行标记
- *
- * @param text 完整的计划 Markdown
- * @returns 按原文顺序排列的设计运行标记
+ * 校验批准设计稿的闭合语义输入
+ * @param input 完整的批准设计稿输入
+ * @returns 校验后的最终设计稿列表
  */
-function designRunMarkers(text: string): DesignRunMarker[] {
-    const markers: DesignRunMarker[] = [];
-    let fence: {char: string; len: number} | null = null;
-    let start = 0;
-    while (start <= text.length) {
-        const newline = text.indexOf("\n", start);
-        const lineEnd = newline < 0 ? text.length : newline;
-        const raw = text.slice(start, lineEnd).replace(/\r$/, "");
-        const fenceMarker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(raw);
-        if (fenceMarker !== null) {
-            const markerCharacter = fenceMarker[1]![0]!;
-            const markerLength = fenceMarker[1]!.length;
-            if (fence === null) {
-                fence = {char: markerCharacter, len: markerLength};
-            } else if (
-                markerCharacter === fence.char
-                && markerLength >= fence.len
-                && fenceMarker[2]!.trim() === ""
-            ) {
-                fence = null;
-            }
-        } else if (fence === null) {
-            const matched = /^<!-- parax-design-review-run: ([A-Za-z0-9][A-Za-z0-9._-]{0,127}) -->$/
-                .exec(raw);
-            if (matched !== null) {
-                markers.push({
-                    id: matched[1]!,
-                    start,
-                    end: newline < 0 ? text.length : newline + 1,
-                });
-            }
-        }
-        if (newline < 0) {
-            break;
-        }
-        start = newline + 1;
-    }
-    return markers;
-}
-
-/**
- * 从计划中移除全部设计评审运行标记
- *
- * @param text 完整的计划 Markdown
- * @returns 移除标记后的计划文本
- */
-function removeDesignRunMarkers(text: string): string {
-    let result = text;
-    for (const marker of designRunMarkers(text).sort((left, right) => right.start - left.start)) {
-        result = `${result.slice(0, marker.start)}${result.slice(marker.end)}`;
-    }
-    return result.trimEnd();
-}
-
-/**
- * 解析并校验已批准设计稿的五列表格
- *
- * @param body 已批准设计稿段落正文
- * @returns 表格中的设计稿记录
- */
-function parseApprovedMockups(body: string): ApprovedMockup[] {
-    const lines = body.split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => (
-            line !== ""
-            && !line.startsWith(`<!-- ${DESIGN_REVIEW_RUN_MARKER}:`)
-        ));
-    if (lines.length === 0) {
-        return [];
-    }
+function parseApprovedMockupsInput(input: unknown): ApprovedMockup[] {
     if (
-        lines.length < 2
-        || lines[0] !== "| Screen/Section | Mockup Path | Run ID | Direction | Notes |"
-        || !/^\|(?:\s*:?-+:?\s*\|){5}$/.test(lines[1]!)
+        input === null || typeof input !== "object" || Array.isArray(input)
+        || Object.keys(input).length !== 1 || !Object.hasOwn(input, "mockups")
+        || !Array.isArray((input as Record<string, unknown>)["mockups"])
     ) {
-        throw new Error("Approved Mockups must start with the five-column mockup table");
+        throw new Error("Approved Mockups input must contain only a mockups array");
     }
-    const rows = lines.slice(2).map((line, index) => {
-        if (!line.startsWith("|") || !line.endsWith("|")) {
-            throw new Error(`Approved Mockups row ${index + 1} is not a Markdown table row`);
-        }
-        const cells = line.slice(1, -1).split("|").map((cell) => cell.trim());
-        if (cells.length !== 5 || cells.some((cell) => cell === "")) {
-            throw new Error(`Approved Mockups row ${index + 1} must contain five non-empty columns`);
-        }
-        return {
-            screen: cells[0]!,
-            path: cells[1]!,
-            runId: cells[2]!,
-            direction: cells[3]!,
-            notes: cells[4]!,
-        };
-    });
+    const fields = ["screen", "path", "direction", "notes"] as const;
     const screens = new Set<string>();
-    for (const row of rows) {
-        const key = row.screen.toLowerCase();
-        if (screens.has(key)) {
+    return ((input as Record<string, unknown>)["mockups"] as unknown[]).map((entry, index) => {
+        if (
+            entry === null || typeof entry !== "object" || Array.isArray(entry)
+            || Object.keys(entry).length !== fields.length
+            || fields.some((field) => !Object.hasOwn(entry, field))
+        ) {
+            throw new Error(`Approved Mockups row ${index + 1} must contain exactly screen, path, direction, notes`);
+        }
+        const row = Object.fromEntries(fields.map((field) => {
+            const value = (entry as Record<string, unknown>)[field];
+            if (typeof value !== "string" || value.trim() === "" || /[\r\n\0]/.test(value)) {
+                throw new Error(`Approved Mockups row ${index + 1} ${field} must be one non-empty line`);
+            }
+            return [field, value.trim()];
+        })) as unknown as ApprovedMockup;
+        if (!isAbsolute(row.path)) {
+            throw new Error(`Approved Mockups row ${index + 1} path must be absolute`);
+        }
+        const screen = row.screen.toLowerCase();
+        if (screens.has(screen)) {
             throw new Error(`Approved Mockups contains duplicate screen: ${row.screen}`);
         }
-        screens.add(key);
-    }
-    return rows;
+        screens.add(screen);
+        return row;
+    });
 }
 
 /**
- * 读取计划当前绑定的设计运行和已批准设计稿
- *
- * @param text 完整的计划 Markdown
- * @returns 设计评审运行标识与已批准设计稿列表
- */
-export function extractDesignEvidence(text: string): DesignEvidence {
-    const section = onlySection(text, APPROVED_MOCKUPS_HEADING);
-    const markers = designRunMarkers(text);
-    if (section === null) {
-        if (markers.length > 1) {
-            throw new Error(`design review run marker appears ${markers.length} times`);
-        }
-        return {designReviewRunId: markers[0]?.id ?? null, approvedMockups: []};
-    }
-    if (markers.length !== 1) {
-        throw new Error(`design review run marker appears ${markers.length} times`);
-    }
-    const body = text.slice(section.bodyStart, section.end).trim();
-    return {
-        designReviewRunId: markers[0]!.id,
-        approvedMockups: parseApprovedMockups(body),
-    };
-}
-
-/**
- * 替换设计维护的计划段落，并保留评审与 CASE 尾部段落
- *
- * @param text 完整的计划 Markdown
- * @param body 新的已批准设计稿表格正文
- * @param designRunId 新的设计评审运行标识
- * @returns 替换设计证据后的计划文本
- */
-export function replaceApprovedMockups(
-    text: string,
-    body: string,
-    designRunId: string,
-): string {
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(designRunId)) {
-        throw new Error(`invalid design review run ID: ${designRunId}`);
-    }
-    const existing = onlySection(text, APPROVED_MOCKUPS_HEADING);
-    const markers = designRunMarkers(text);
-    if (markers.length > 1 || (existing !== null && markers.length !== 1)) {
-        throw new Error(`design review run marker appears ${markers.length} times`);
-    }
-    const rows = parseApprovedMockups(body);
-    const withoutSection = removeSections(text, new Set([APPROVED_MOCKUPS_HEADING]));
-    const without = removeDesignRunMarkers(withoutSection);
-    const marker = `<!-- ${DESIGN_REVIEW_RUN_MARKER}: ${designRunId} -->`;
-    const anchors = [
-        "## Implementation Tasks",
-        REVIEW_REPORT_HEADING,
-        CASE_REPORT_HEADING,
-    ];
-    if (rows.length === 0) {
-        return insertBlockBefore(without, marker, anchors);
-    }
-    const sectionBody = `${marker}\n\n${approvedMockupTable(rows)}`;
-    return insertSectionBefore(without, APPROVED_MOCKUPS_HEADING, sectionBody, anchors);
-}
-
-/**
- * 将已批准设计稿记录序列化为固定五列表格
- *
- * @param rows 已批准设计稿记录
- * @returns Markdown 表格，记录为空时返回空字符串
+ * 将批准设计稿编码为固定四列表格
+ * @param rows 已校验的批准设计稿列表
+ * @returns 转义后的表格正文
  */
 function approvedMockupTable(rows: readonly ApprovedMockup[]): string {
-    if (rows.length === 0) {
-        return "";
-    }
     return [
-        "| Screen/Section | Mockup Path | Run ID | Direction | Notes |",
-        "|----------------|-------------|--------|-----------|-------|",
-        ...rows.map((row) => (
-            `| ${row.screen} | ${row.path} | ${row.runId} | ${row.direction} | ${row.notes} |`
-        )),
+        "| Screen/Section | Mockup Path | Direction | Notes |",
+        "|----------------|-------------|-----------|-------|",
+        ...rows.map((row) => {
+            const cells = [row.screen, row.path, row.direction, row.notes]
+                .map((value) => value.replace(/\\/g, "\\\\").replace(/\|/g, "\\|"));
+            return `| ${cells.join(" | ")} |`;
+        }),
     ].join("\n");
 }
 
 /**
- * 按页面名称合并已批准设计稿并推进设计评审运行
- *
- * @param text 完整的计划 Markdown
- * @param body 待合并的已批准设计稿表格正文
- * @param designRunId 新的设计评审运行标识
- * @returns 合并设计稿后的计划文本
+ * 从计划的四列表格严格读取批准设计稿
+ * @param text 完整计划正文
+ * @returns 批准设计稿列表，没有节点时返回空列表
  */
-export function upsertApprovedMockups(
-    text: string,
-    body: string,
-    designRunId: string,
-): string {
-    const current = extractDesignEvidence(text);
-    const incoming = parseApprovedMockups(body);
-    const byScreen = new Map(current.approvedMockups.map((row) => [
-        row.screen.toLowerCase(),
-        row,
-    ]));
-    for (const row of incoming) {
-        byScreen.set(row.screen.toLowerCase(), row);
+export function extractApprovedMockups(text: string): ApprovedMockup[] {
+    const body = sectionBody(text, APPROVED_MOCKUPS_HEADING);
+    if (body === null) {
+        return [];
     }
-    return replaceApprovedMockups(text, approvedMockupTable([...byScreen.values()]), designRunId);
+    const lines = body.trim().split("\n");
+    if (
+        lines.length < 2
+        || lines[0] !== "| Screen/Section | Mockup Path | Direction | Notes |"
+        || lines[1] !== "|----------------|-------------|-----------|-------|"
+    ) {
+        throw new Error("Approved Mockups must start with the fixed four-column table");
+    }
+    const rows = lines.slice(2).map((line, index) => {
+        const match = /^\| ((?:\\[\\|]|[^\\|])*) \| ((?:\\[\\|]|[^\\|])*) \| ((?:\\[\\|]|[^\\|])*) \| ((?:\\[\\|]|[^\\|])*) \|$/.exec(line);
+        if (match === null) {
+            throw new Error(`Approved Mockups row ${index + 1} must contain four escaped columns`);
+        }
+        const cells = match.slice(1).map((cell) => cell.replace(/\\([\\|])/g, "$1"));
+        return {screen: cells[0]!, path: cells[1]!, direction: cells[2]!, notes: cells[3]!};
+    });
+    const mockups = parseApprovedMockupsInput({mockups: rows});
+    if (approvedMockupTable(mockups) !== body.trim()) {
+        throw new Error("Approved Mockups must use canonical Markdown table spacing and escaping");
+    }
+    return mockups;
+}
+
+/**
+ * 用最终批准列表替换计划中的设计稿节点
+ * @param text 完整计划正文
+ * @param input 闭合的最终批准设计稿输入
+ * @returns 保留其他节点和报告尾部的完整计划正文
+ */
+export function replaceApprovedMockups(text: string, input: unknown): string {
+    const rows = parseApprovedMockupsInput(input);
+    const existing = onlySection(text, APPROVED_MOCKUPS_HEADING);
+    const without = existing === null ? text : text.slice(0, existing.start) + text.slice(existing.end);
+    if (rows.length === 0) {
+        return `${without.trimEnd()}\n`;
+    }
+    return insertSectionBefore(without, APPROVED_MOCKUPS_HEADING, approvedMockupTable(rows), [
+        FAILURE_MODES_HEADING,
+        IMPLEMENTATION_TASKS_HEADING,
+        REVIEW_REPORT_HEADING,
+        CASE_REPORT_HEADING,
+    ]);
 }
 
 /**
@@ -1217,7 +1081,6 @@ export function checkPlanArtifactShape(text: string): string[] {
     const cases = sections.filter(
         (section) => section.heading === CASE_REPORT_HEADING,
     );
-    const markers = designRunMarkers(text);
     const failureModes = sections.filter(
         (section) => section.heading === FAILURE_MODES_HEADING,
     );
@@ -1260,38 +1123,13 @@ export function checkPlanArtifactShape(text: string): string[] {
             problems.push("Approved Design Direction must follow Proposed DESIGN.md");
         }
     }
-    if (markers.length > 1 || (mockups.length === 1 && markers.length !== 1)) {
-        problems.push(`design review run marker appears ${markers.length} times`);
-    }
-    if (markers.length === 1) {
-        const tasks = sections.find((section) => section.heading === "## Implementation Tasks");
-        if (tasks !== undefined && markers[0]!.start > tasks.start) {
-            problems.push("design review run marker must precede Implementation Tasks");
-        }
-    }
     if (mockups.length === 1) {
         const tasks = sections.find((section) => section.heading === "## Implementation Tasks");
         if (tasks !== undefined && mockups[0]!.start > tasks.start) {
             problems.push("Approved Mockups must precede Implementation Tasks");
         }
-        if (markers.length === 1) {
-            const mockupSection = mockups[0]!;
-            const tableStart = text.indexOf(
-                "| Screen/Section | Mockup Path | Run ID | Direction | Notes |",
-                mockupSection.bodyStart,
-            );
-            if (
-                markers[0]!.start < mockupSection.bodyStart
-                || markers[0]!.start >= mockupSection.end
-                || (tableStart >= 0 && markers[0]!.start > tableStart)
-            ) {
-                problems.push(
-                    "design review run marker must be inside Approved Mockups before its table",
-                );
-            }
-        }
         try {
-            extractDesignEvidence(text);
+            extractApprovedMockups(text);
         } catch (error) {
             problems.push((error as Error).message);
         }

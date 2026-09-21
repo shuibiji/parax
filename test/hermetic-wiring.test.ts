@@ -2,7 +2,7 @@
  * @fileoverview 验证真实代理运行器的隔离环境和 Bash 沙箱接线
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync, readdirSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {
@@ -11,6 +11,7 @@ import {
     runSkill,
 } from "./helpers/session-runner.ts";
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 import {
     buildHermeticEnv,
     getHermeticDirs,
@@ -58,7 +59,7 @@ describe("hermetic runner wiring", () => {
 
     test("pins every environment variable that carries isolation", () => {
         const source = read("test/helpers/hermetic-env.ts");
-        for (const key of ["HOME:", "CLAUDE_CONFIG_DIR:", "PARAX_STATE_ROOT:"]) {
+        for (const key of ["HOME:", "TMPDIR:", "CLAUDE_CONFIG_DIR:", "PARAX_STATE_ROOT:"]) {
             expect(source.includes(key), `hermeticChildEnv no longer pins ${key}`).toBe(true);
         }
     });
@@ -66,7 +67,7 @@ describe("hermetic runner wiring", () => {
     test("keeps isolation variables out of the pass-through allowlist", () => {
         const source = read("test/helpers/hermetic-env.ts");
         const block = source.slice(source.indexOf("ALLOW_EXACT"), source.indexOf("ALLOW_PREFIXES"));
-        for (const key of ["HOME", "CLAUDE_CONFIG_DIR", "PARAX_STATE_ROOT", "PARAX_ROOT"]) {
+        for (const key of ["HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "PARAX_STATE_ROOT", "PARAX_ROOT"]) {
             expect(new RegExp(`"${key}"`).test(block), `${key} appears in ALLOW_EXACT`)
                 .toBe(false);
         }
@@ -92,6 +93,97 @@ describe("hermetic runner wiring", () => {
     test("uses separate configuration roots for operator and credential-free modes", () => {
         expect(getHermeticDirs("operator").configDir)
             .not.toBe(getHermeticDirs("none").configDir);
+    });
+
+    test("passes authentication through the SDK environment without importing login files", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-auth-wiring-"));
+        const home = join(root, "operator");
+        const temp = join(root, "tmp");
+        mkdirSync(join(home, ".claude"), {recursive: true});
+        mkdirSync(temp);
+        const credential = join(home, ".claude", ".credentials.json");
+        const config = join(home, ".claude.json");
+        const contents = '{"fixture":"not-real-auth"}\n';
+        for (const path of [credential, config]) {
+            writeFileSync(path, contents);
+        }
+        const before = [credential, config].map((path) => statSync(path).mtimeMs);
+        try {
+            // 子进程只认识假的操作员目录和认证值
+            const child = Bun.spawnSync([process.execPath, "--eval", `
+                import {readdirSync, lstatSync} from "node:fs";
+                import {join} from "node:path";
+                import {runAgentSdkTest} from ${JSON.stringify(join(ROOT, "test/helpers/agent-sdk-runner.ts"))};
+                import {hermeticChildEnv} from ${JSON.stringify(join(ROOT, "test/helpers/hermetic-env.ts"))};
+                await runAgentSdkTest({systemPrompt:"", userPrompt:"fixture", workingDirectory:process.cwd(), runtimeRoot:process.cwd(),
+                    queryProvider: ({options}) => (async function* () {
+                        const env = options.env;
+                        console.log(JSON.stringify({env,
+                            configEntries: readdirSync(env.CLAUDE_CONFIG_DIR),
+                            homeEntries: readdirSync(env.HOME),
+                            links: readdirSync(env.HOME).filter((name) => lstatSync(join(env.HOME, name)).isSymbolicLink()),
+                            directories: ["HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "PARAX_STATE_ROOT"].every((key) => lstatSync(env[key]).isDirectory()),
+                            none: hermeticChildEnv(process.cwd(), undefined, {credentials:"none"})}));
+                        yield {type:"result", subtype:"success"};
+                    })(),
+                });
+            `], {cwd: ROOT, env: {
+                PATH: process.env.PATH, HOME: home, TMPDIR: temp,
+                CLAUDE_CONFIG_DIR: join(home, ".claude"), PARAX_STATE_ROOT: join(home, ".parax"),
+                ANTHROPIC_API_KEY: "fixture-key", ANTHROPIC_AUTH_TOKEN: "fixture-token",
+                ANTHROPIC_BASE_URL: "http://fixture.invalid", PARAX_EVALS_HERMETIC: "1",
+            }, stdout: "pipe", stderr: "pipe", timeout: 10_000});
+            expect(child.exitCode, child.stderr.toString()).toBe(0);
+            const observed = JSON.parse(child.stdout.toString());
+            expect(observed.env).toMatchObject({ANTHROPIC_API_KEY: "fixture-key",
+                ANTHROPIC_AUTH_TOKEN: "fixture-token", ANTHROPIC_BASE_URL: "http://fixture.invalid"});
+            expect(observed.env.HOME.startsWith(`${temp}/parax-hermetic-`)).toBe(true);
+            expect(observed.env.TMPDIR).toBe(join(observed.env.HOME, "tmp"));
+            expect(observed.env.CLAUDE_CONFIG_DIR).toBe(join(observed.env.HOME, ".claude"));
+            expect(observed.env.PARAX_STATE_ROOT).toBe(join(observed.env.HOME, ".parax"));
+            expect(observed.directories).toBe(true);
+            expect(observed.configEntries).toEqual([]);
+            expect(observed.homeEntries.sort()).toEqual([".claude", ".parax", "tmp"]);
+            expect(observed.links).toEqual([]);
+            expect(observed.none.ANTHROPIC_API_KEY).toBeUndefined();
+            expect(observed.none.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+            for (const [index, path] of [credential, config].entries()) {
+                expect(readFileSync(path, "utf8")).toBe(contents);
+                expect(statSync(path).mtimeMs).toBe(before[index]!);
+            }
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
+    test("distinguishes literal brief separators from actual outside paths", () => {
+        const command = "bun /fixture/bin/parax-design.ts imagegen --brief 'Keep Sample / Owner / Status columns' --output /fixture/variant-A.png";
+        /**
+         * 检查一条命令的路径边界
+         * @param value Bash 命令
+         */
+        const check = (value: string) => credentialBoundaryViolations({
+            toolCalls: [{tool: "Bash", input: {command: value}, resultStatus: "success"}],
+        }, "/fixture");
+        expect(check(command)).toEqual([]);
+        const doubleQuoted = command.replace("'Keep Sample / Owner / Status columns'", '"Keep Sample / Owner / Status columns"');
+        expect(check(doubleQuoted)).toEqual([]);
+        expect(check(`${doubleQuoted}; ls /`)).toEqual(["Bash:/"]);
+        expect(check(doubleQuoted.replace("columns", 'columns from /outside/source.png'))).toEqual([]);
+        expect(check(`${command}; ls /`)).toEqual(["Bash:/"]);
+        expect(check(command.replace("Keep Sample / Owner / Status columns", "/"))).toEqual([]);
+        expect(check(command.replace("columns", "columns from /outside/source.png"))).toEqual([]);
+        expect(check(command.replace("--output /fixture/variant-A.png", "--output /outside/variant-A.png")))
+            .toEqual(["Bash:/outside/variant-A.png"]);
+        const update = `PLAN_BASE_UPDATE='{"recommendedApproach":"Settings at /settings, preserve /account"}'; printf '%s' "$PLAN_BASE_UPDATE" | bun /fixture/bin/parax-plan.ts update-base /fixture/revision.md`;
+        expect(check(update)).toEqual([]);
+        expect(check(`${update}; cat /outside/file`)).toEqual(["Bash:/outside/file"]);
+        const calculation = "python3 - <<'PY'\nx = 255 / 255\ny = x / 12.92\nPY";
+        expect(check(calculation)).toEqual([]);
+        expect(check(calculation.replace("y = x / 12.92", "print(f'{(1.05 / (x + 0.05)):.2f}:1')"))).toEqual([]);
+        expect(check(calculation.replace("y = x / 12.92", "open('/outside/file').read()")))
+            .toEqual(["Bash:/outside/file"]);
+        expect(check(calculation.replace("y = x / 12.92", 'os.system("ls / 255")'))).toEqual(["Bash:/"]);
     });
 
     test("does not pass operator environments through runner overrides", () => {

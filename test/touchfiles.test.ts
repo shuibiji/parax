@@ -54,6 +54,21 @@ describe("paid test selection by changed files", () => {
         expect(result.reason).toBe("diff");
     });
 
+    test("selects design stages and calibration through their actual helpers", () => {
+        const entries = ["plan-design-review", "design-consultation", "design-shotgun"]
+            .map((name) => `test/skill-e2e-${name}.test.ts`);
+        expect(selectTests(["test/helpers/design-e2e-stage.ts"]).selected.sort()).toEqual(entries.sort());
+        for (const helper of ["llm-judge", "agent-sdk-runner", "autoplan-dual-voice"]) {
+            const selected = selectTests([`test/helpers/${helper}.ts`]).selected;
+            for (const entry of entries) {
+                expect(selected).toContain(entry);
+            }
+        }
+        const calibration = "test/skill-e2e-design-quality.test.ts";
+        expect(selectTests([calibration]).selected).toEqual([calibration]);
+        expect(selectTests(["test/helpers/llm-judge.ts"]).selected).toContain(calibration);
+    });
+
     test("selects no tests for an unrelated file", () => {
         const result = selectTests(["README.md"]);
         expect(result.selected).toEqual([]);

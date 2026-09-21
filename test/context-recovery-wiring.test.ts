@@ -15,6 +15,7 @@ const EXPECTED = [
     "implement",
     "plan",
     "plan-case",
+    "plan-design-review",
     "plan-eng-review",
     "plan-review",
     "review",
@@ -31,7 +32,7 @@ function readSkill(name: string): string {
 }
 
 describe("Context Recovery wiring", () => {
-    test("the production registry contains exactly the eight long-running workflows", () => {
+    test("the production registry contains exactly the registered long-running workflows", () => {
         expect([...CONTEXT_RECOVERABLE_SKILLS].sort()).toEqual([...EXPECTED].sort());
         for (const skill of EXPECTED) {
             expect(isContextRecoverable(skill)).toBe(true);

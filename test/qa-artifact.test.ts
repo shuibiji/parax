@@ -77,13 +77,15 @@ function fixture(): {root: string; stateRoot: string; repo: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-qa-artifact-"));
     roots.push(root);
     const repo = join(root, "repo");
-    Bun.spawnSync(["git", "init", "-q", repo]);
+    expect(Bun.spawnSync(["git", "init", "-q", repo], {cwd: root}).exitCode).toBe(0);
+    expect(Bun.spawnSync(["git", "-C", repo, "rev-parse", "--show-toplevel"], {cwd: root})
+        .stdout.toString().trim()).toBe(repo);
     writeFileSync(join(repo, "tracked.txt"), "initial\n");
-    Bun.spawnSync(["git", "-C", repo, "add", "tracked.txt"]);
-    Bun.spawnSync([
+    expect(Bun.spawnSync(["git", "-C", repo, "add", "tracked.txt"], {cwd: root}).exitCode).toBe(0);
+    expect(Bun.spawnSync([
         "git", "-C", repo, "-c", "user.name=QA Test", "-c", "user.email=qa@example.test",
         "commit", "-qm", "initial",
-    ]);
+    ], {cwd: root}).exitCode).toBe(0);
     return {root, stateRoot: join(root, "state"), repo};
 }
 afterEach(() => {
@@ -139,7 +141,7 @@ describe("QA run artifact", () => {
             owner: "qa-only",
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {
                 commit: checkout.head,
                 dirtyFingerprint: checkout.combined,
@@ -181,7 +183,7 @@ describe("QA run artifact", () => {
             owner: "qa-only",
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "canonical run",
@@ -238,7 +240,7 @@ describe("QA run artifact", () => {
             owner: "qa" as const,
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED" as const, sha256: null},
-            designEvidence: {sha256: null, runIds: [] as string[]},
+            designEvidence: {sha256: null, paths: [] as string[]},
             source: {
                 commit: checkout.head,
                 dirtyFingerprint: checkout.combined,
@@ -255,7 +257,7 @@ describe("QA run artifact", () => {
         })).toThrow(/source|checkout/i);
         expect(() => createQaRun({
             ...input,
-            designEvidence: {sha256: null, runIds: ["approved-home"]},
+            designEvidence: {sha256: null, paths: [join(fx.root, "approved image\\part|home.png")]},
         })).toThrow(/Design/i);
 
         const created = createQaRun(input);
@@ -309,7 +311,7 @@ describe("QA run artifact", () => {
             owner: "qa",
             plan: {path: planPath, basename: basename(planPath), sha256: "a".repeat(64)},
             caseEvidence: {status: "VALID", sha256: "b".repeat(64)},
-            designEvidence: {sha256: "c".repeat(64), runIds: ["approved-home"]},
+            designEvidence: {sha256: "c".repeat(64), paths: [join(fx.root, "approved image\\part|home.png")]},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "service target",
@@ -446,10 +448,10 @@ describe("QA run artifact", () => {
             {label: "design-without-digest", mutate: (value) => {
                 (value.designEvidence as Record<string, unknown>).sha256 = null;
             }},
-            {label: "duplicate-design-run", mutate: (value) => {
-                (value.designEvidence as Record<string, unknown>).runIds = [
-                    "approved-home",
-                    "approved-home",
+            {label: "duplicate-design-path", mutate: (value) => {
+                (value.designEvidence as Record<string, unknown>).paths = [
+                    join(fx.root, "approved image\\part|home.png"),
+                    join(fx.root, "approved image\\part|home.png"),
                 ];
             }},
             {label: "backward-execution-time", mutate: (value) => {
@@ -511,7 +513,7 @@ describe("QA run artifact", () => {
                 owner: "qa-only",
                 plan: null,
                 caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-                designEvidence: {sha256: null, runIds: []},
+                designEvidence: {sha256: null, paths: []},
                 source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
                 startCheckout: checkout,
                 requestedTarget: report.label,
@@ -549,7 +551,7 @@ describe("QA run artifact", () => {
             owner: "qa" as const,
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED" as const,sha256: null},
-            designEvidence: {sha256: null,runIds: []},
+            designEvidence: {sha256: null,paths: []},
             source: {commit: checkout.head,dirtyFingerprint: checkout.combined,targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "repeatable run",
@@ -580,7 +582,7 @@ describe("QA run artifact", () => {
             owner: "qa",
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "concurrent records",
@@ -631,7 +633,7 @@ describe("QA run artifact", () => {
             owner: "qa-only",
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "evidence recovery",
@@ -653,7 +655,7 @@ describe("QA run artifact", () => {
             owner: "qa-only",
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "service contract",
@@ -754,7 +756,7 @@ describe("QA run artifact", () => {
             owner: "qa-only",
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "service contract",
@@ -769,7 +771,7 @@ describe("QA run artifact", () => {
             owner: "ship",
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "ship service contract",
@@ -800,7 +802,7 @@ describe("QA run artifact", () => {
             owner: "qa",
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "mixed behavior",
@@ -843,7 +845,7 @@ describe("QA run artifact", () => {
             owner: "qa",
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "mixed behavior",
@@ -865,7 +867,7 @@ describe("QA run artifact", () => {
             owner: "qa-only",
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "excluded behavior",
@@ -895,7 +897,7 @@ describe("QA run artifact", () => {
                 sha256: "a".repeat(64),
             },
             caseEvidence: {status: "VALID" as const, sha256: "b".repeat(64)},
-            designEvidence: {sha256: "c".repeat(64), runIds: ["approved-home"]},
+            designEvidence: {sha256: "c".repeat(64), paths: [join(fx.root, "approved image\\part|home.png")]},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: "deploy-7"},
             startCheckout: checkout,
             requestedTarget: "release checks",
@@ -953,7 +955,7 @@ describe("QA run artifact", () => {
             owner: "qa",
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "service contract",
@@ -1010,7 +1012,7 @@ describe("QA run artifact", () => {
             owner: "qa",
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "hidden failure",
@@ -1049,7 +1051,7 @@ describe("QA run artifact", () => {
             owner: "qa",
             plan,
             caseEvidence: {status: "VALID", sha256: "b".repeat(64)},
-            designEvidence: {sha256: "c".repeat(64), runIds: ["approved-dashboard"]},
+            designEvidence: {sha256: "c".repeat(64), paths: [join(fx.root, "target.png")]},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "dashboard visual",
@@ -1061,7 +1063,7 @@ describe("QA run artifact", () => {
         const screenshot = join(
             visualDir,
             "screenshots",
-            "S1-approved-dashboard.png",
+            "S1.png",
         );
         writeFileSync(target, PNG);
         mkdirSync(join(visualDir, "screenshots"), {recursive: true});
@@ -1077,12 +1079,12 @@ describe("QA run artifact", () => {
                 dirty: false,
             },
             requirements: [{
-                scenarioId: "S1", runId: "approved-dashboard", revision: 1,
+                scenarioId: "S1",
                 sourcePath: target, width: 1, height: 1,
             }],
         });
         recordVisualComparison(visualDir, {
-            scenarioId: "S1", runId: "approved-dashboard", screenshotPath: screenshot,
+            scenarioId: "S1", sourcePath: target, screenshotPath: screenshot,
         });
         finalizeVisualComparisonArtifact(visualDir);
         const visual = referenceQaVisualEvidence(created.runDir, join(visualDir, "visual-comparisons.json"));
@@ -1117,7 +1119,7 @@ describe("QA run artifact", () => {
             owner: "qa-only",
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "partial report recovery",
@@ -1148,7 +1150,7 @@ describe("QA run artifact", () => {
             owner: "qa-only" as const,
             plan: null,
             caseEvidence: {status: "NOT_PROVIDED" as const, sha256: null},
-            designEvidence: {sha256: null, runIds: []},
+            designEvidence: {sha256: null, paths: []},
             source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
             startCheckout: checkout,
             requestedTarget: "baseline target",

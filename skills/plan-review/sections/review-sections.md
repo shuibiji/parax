@@ -534,8 +534,8 @@ heredoc, redirection, `jq`, or hand-written Markdown for this Plan node. With ta
 With no actionable task, write `{"tasks":[],"placeholder":"No new tasks from plan-review."}`.
 The root fields and every task field are closed. Priorities are only `P1 | P2 | P3`;
 `effortHuman` and `effortCc` use `~<positive integer><min|h|d|w>`, such as `~15min`,
-`~2h`, `~3d`, or `~1w`; `files` must be a non-empty string array for every task. The
-Plan writer renders the values as `Human effort: ~2h` and `Claude Code effort: ~45min`
+`~2h`, `~3d`, or `~1w`; `files` must be a non-empty string array for every task.
+The Plan writer renders the values as `Human effort: ~2h` and `Claude Code effort: ~45min`
 lines. Preserve array order: the TypeScript
 writer assigns `T1`, `T2`, and later IDs from that order. Then stage exactly one fixed node:
 
@@ -841,24 +841,33 @@ the completed Plan Review; ordinary findings, risks, and tasks stay in their own
 
 ## Review Status
 
-After the bound Plan Review record has been written, print the TypeScript-owned Dashboard:
+After writing the current review record, generate the Dashboard and Review Report together:
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
-bun ${PARAX_ROOT}/bin/parax-review-log.ts dashboard "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" || exit $?
 ```
+
+Retain the complete returned object as `REVIEW_OUTPUT`. Its closed shape is
+`{"dashboard":"<complete generated text>","reportPath":"<exact managed report path>"}`.
+Display `REVIEW_OUTPUT.dashboard` verbatim before the Plan File Review Report step publishes
+`REVIEW_OUTPUT.reportPath`. Both outputs come from one strict Ledger read and the same filtered records;
+the report file has already passed strict readback. A failure stops both outputs; never use a partial result.
 
 The command strictly reads every Review Ledger candidate, keeps only records bound to this exact Plan,
 ignores records older than seven days, selects the latest record per type, counts runs, and computes
 commit drift. The four rows are Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review.
 Outside Voice reads only the exact Plan's `outside-voice` records with `phase:"plan-review"`. Its
 status displays `source`, `findings`, and the consensus counts for `codex+subagent`; single-source
-records display zero consensus counts. Branch-scoped Outside Voice rows from other phases and
-`autoplan-voices` do not feed this standalone Dashboard. The Dashboard also displays the effective
-`skip_eng_review` value without changing any review status.
-TypeScript owns the table headings, row order, status labels, mode, configuration value, and final
-bytes. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild the Dashboard in
-model output.
+records display zero consensus counts. Branch-scoped Outside Voice rows from other phases do not feed
+this Dashboard. `autoplan-voices` and `design-outside-voices` are audit-only and do not feed the
+Dashboard, Report, or gates. The Dashboard also displays the effective `skip_eng_review` value
+without changing any review status.
+
+Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and
+decisions made. TypeScript owns the five table columns, row order, status labels, mode, configuration
+value, and final bytes. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild
+the Dashboard in model output.
 
 A missing Ledger family is a valid empty history. A malformed, ambiguous, or unreadable Ledger is a
 hard failure: STOP and report the concrete error. Never turn malformed history into an empty table.
@@ -867,45 +876,45 @@ hard failure: STOP and report the concrete error. Never turn malformed history i
 
 ## Plan File Review Report
 
-After the Dashboard succeeds, have TypeScript render the fixed report body from the same strict
-Ledger family:
+After displaying the Dashboard from `REVIEW_OUTPUT`, publish the already generated body at
+`REVIEW_OUTPUT.reportPath`. Do not read the Ledger again or regenerate the report. Do not calculate
+values or rewrite the generated Markdown.
+
+TypeScript owns the Review / Trigger / Why / Runs / Status / Findings table with Plan Review, Outside
+Voice, Plan Eng Review, and Plan Design Review rows. Outside Voice includes only the selected Plan's
+`outside-voice` records with `phase:"plan-review"`. The report uses the latest fresh Plan Review,
+Plan Design Review, and Plan Eng Review to list clean reviews and sum their unresolved decisions.
+It appends `eng review required` when Eng Review is not clean and not skipped globally. This summary
+neither changes any review's status nor requires another review to pass before this Skill completes.
+TypeScript also owns the applicable OUTSIDE VOICE summary, VERDICT, MODE, SCOPE, and final
+`NO UNRESOLVED DECISIONS` or `UNRESOLVED DECISIONS: N` line.
+
+Set `REVIEW_REPORT_TEMP` to the exact `REVIEW_OUTPUT.reportPath`, then prepare a new complete revision:
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
-bun ${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" || exit $?
+: "${REVIEW_REPORT_TEMP:?set REVIEW_REPORT_TEMP to REVIEW_OUTPUT.reportPath}"
+bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
 ```
 
-Retain the printed `REVIEW_REPORT_TEMP` path. The renderer validates the selected Plan, keeps only
-records bound to its basename, applies the seven-day window, selects the latest record per type, and
-writes private canonical Markdown. It owns the fixed Review / Trigger / Why / Runs / Status /
-Findings table with Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review rows.
-Outside Voice reads only the exact Plan's `outside-voice` records with `phase:"plan-review"` and
-renders `source`, `findings`, and applicable consensus counts. It also owns the optional
-`OUTSIDE VOICE` line, verdict, mode, scope counts, and final unresolved-decisions line. The verdict
-reflects only the standalone Plan Review result; a missing engineering review never turns it into a
-blocking verdict or adds `eng review required`. Do not read the Ledger yourself, calculate any
-value, or rewrite the generated Markdown.
-
-Publish that body through one new complete Plan revision:
+Retain the returned exact `PLAN_TEMP` path as `REPORT_PLAN_TEMP`, then publish:
 
 ```bash
-: "${REVIEW_REPORT_TEMP:?set REVIEW_REPORT_TEMP from render-report}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
-: "${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
+: "${REPORT_PLAN_TEMP:?set REPORT_PLAN_TEMP from prepare-revision}"
 bun ${PARAX_ROOT}/bin/parax-plan.ts replace-review-report \
-  "$PLAN_TEMP" "$REVIEW_REPORT_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+  "$REPORT_PLAN_TEMP" "$REVIEW_REPORT_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$REPORT_PLAN_TEMP" || exit $?
 bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision \
-  "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+  "$PLAN_FILE" "$REPORT_PLAN_TEMP" || exit $?
+REPORT_PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE") || exit $?
+printf '%s\n' "$REPORT_PLAN_SNAPSHOT"
 rm -f -- "$REVIEW_REPORT_TEMP"
-printf 'REVIEW_REPORT_PUBLISHED=%s\n' "$PLAN_FILE"
 ```
 
-The existing Plan writer owns the `## PARAX REVIEW REPORT` heading and preserves an optional
-terminal `## PARAX CASE REPORT`. A render or revision failure preserves the durable Plan and the
-report input needed for diagnosis. An exact rerun renders identical report bytes from the reused
-Ledger record and completes the missing publication without duplicating the heading.
+The existing Plan writer owns the `## PARAX REVIEW REPORT` heading and preserves an optional terminal
+`## PARAX CASE REPORT`, placing the report immediately before it. Without CASE, the report remains
+terminal. Retain the strict `REPORT_PLAN_SNAPSHOT`. A revision failure preserves the report input
+for diagnosis; do not remove it before publication and strict readback succeed.
 
 The Report writer creates the only `## PARAX REVIEW REPORT`. It is terminal in a normal run and remains
 immediately before an existing `## PARAX CASE REPORT` on a manual rerun. It does not move or delete CASE.
