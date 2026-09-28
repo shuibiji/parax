@@ -3,13 +3,13 @@
  * @fileoverview 管理设计运行、产物、审计与设计看板守护进程
  */
 import {spawn} from "node:child_process";
-import {lstatSync, readFileSync, realpathSync} from "node:fs";
-import {homedir} from "node:os";
+import {existsSync, lstatSync, readFileSync, readdirSync, realpathSync} from "node:fs";
 import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
-import {collaborationPaths} from "../lib/project-settings.ts";
+import {collaborationPaths, paraxStateRoot, safeSlug} from "../lib/project-settings.ts";
 
 import {deriveSlug} from "./parax-slug.ts";
+import {snapshotDurablePlan} from "./parax-plan.ts";
 import {execCodexImagegenToStdout} from "./parax-codex.ts";
 import {
     createDesignRun,
@@ -23,7 +23,6 @@ import {
     type DesignRunKind,
 } from "../lib/design-artifact.ts";
 import {
-    designSystemDigest,
     inspectDesignSystem,
     readDesignSystemInputFile,
     renderDesignSystemInput,
@@ -31,21 +30,21 @@ import {
     type ParsedDesignSystem,
 } from "../lib/design-system-artifact.ts";
 import {
-    FINALIZED_OUTPUT_TYPES,
-    FINALIZED_PRETEXT_VERSION,
     listFinalizedDesigns,
-    readFinalizedDependencies,
+    prepareFinalizedDesign,
     readFinalizedDesign,
     writeFinalizedDesign,
-    type FinalizedOutputType,
 } from "../lib/design-finalized.ts";
 import {
-    addDesignAuditScreenshot,
-    createDesignAudit,
-    finalizeDesignAudit,
-    listFinalizedDesignAudits,
-    readDesignAudit,
-    type DesignAuditScreenshotPhase,
+    createDesignReport,
+    readDesignReport,
+    writeDesignReportSection,
+    writeDesignReportFinding,
+    writeDesignReportScores,
+    readDesignBaseline,
+    writeDesignBaseline,
+    finalizeDesignReport,
+    designTestBootstrapMarker,
 } from "../lib/design-audit.ts";
 import {generateDesignBoardHtml} from "../lib/design-board.ts";
 import {
@@ -83,13 +82,21 @@ type DesignArgs =
     | {cmd: "imagegen"; brief: string; output: string}
     | {cmd: "compare"; images: string[]; output: string; serve: boolean}
     | {cmd: "feedback"}
+    | {cmd: "approval"; action: "list"}
     | {cmd: "approval"; action: "read"; designDir: string}
     | {cmd: "approval"; action: "write"; designDir: string; input: string}
     | {cmd: "board"; action: "list"}
     | {cmd: "board"; action: "reload"; open?: string}
     | {cmd: "system"; action: "check" | "render" | "write"}
-    | {cmd: "finalized"; action: "write" | "read" | "dependencies" | "list"}
-    | {cmd: "audit"; action: "create" | "add-screenshot" | "finalize" | "read" | "list"}
+    | {cmd: "finalized"; action: "list"}
+    | {cmd: "finalized"; action: "prepare"; screen: string}
+    | {cmd: "finalized"; action: "read"; designDir: string}
+    | {cmd: "finalized"; action: "write"; designDir: string; input: string; stagedPath: string}
+    | {cmd: "audit"; action: "bootstrap-status" | "bootstrap-decline"}
+    | {cmd: "audit"; action: "report-create"; input: string}
+    | {cmd: "audit"; action: "report-read" | "report-finalize" | "baseline-write"; reportPath: string}
+    | {cmd: "audit"; action: "baseline-read"; baselinePath: string}
+    | {cmd: "audit"; action: "report-section" | "report-finding" | "report-scores"; reportPath: string; target: string; input: string}
     | {cmd: "taste"; action: "show"}
     | {cmd: "taste"; action: "approved" | "rejected"; variant: string; reason?: string}
     | {cmd: "daemon"; action: "status" | "stop"; force: boolean}
@@ -161,6 +168,9 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
         return {ok: true, value: {cmd}};
     }
     if (cmd === "approval") {
+        if (argv[1] === "list" && argv.length === 2) {
+            return {ok: true, value: {cmd, action: "list"}};
+        }
         const designDir = argv[2] ?? "";
         if (argv[1] === "read" && designDir && argv.length === 3) {
             return {ok: true, value: {cmd, action: "read", designDir}};
@@ -193,29 +203,40 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
         return {ok: true, value: {cmd, action}};
     }
     if (cmd === "finalized") {
-        const action = argv[1] ?? "";
-        if (
-            action !== "write"
-            && action !== "read"
-            && action !== "dependencies"
-            && action !== "list"
-        ) {
-            return {ok: false, error: "finalized requires write, read, dependencies, or list"};
+        const action = argv[1];
+        if (action === "list" && argv.length === 2) {
+            return {ok: true, value: {cmd, action}};
         }
-        return {ok: true, value: {cmd, action}};
+        if (action === "prepare" && argv.length === 3 && argv[2]) {
+            return {ok: true, value: {cmd, action, screen: argv[2]}};
+        }
+        if (action === "read" && argv.length === 3 && argv[2]) {
+            return {ok: true, value: {cmd, action, designDir: argv[2]}};
+        }
+        if (action === "write" && argv.length === 5 && argv[2] && argv[3] && argv[4]) {
+            return {ok: true, value: {cmd, action, designDir: argv[2], input: argv[3], stagedPath: argv[4]}};
+        }
+        return {ok: false, error: "finalized requires list, prepare <screen>, read <design-dir>, or write <design-dir> <input.json> <staged-output>"};
     }
     if (cmd === "audit") {
         const action = argv[1] ?? "";
-        if (
-            action !== "create"
-            && action !== "add-screenshot"
-            && action !== "finalize"
-            && action !== "read"
-            && action !== "list"
-        ) {
-            return {ok: false, error: "audit requires create, add-screenshot, finalize, read, or list"};
+        if ((action === "bootstrap-status" || action === "bootstrap-decline") && argv.length === 2) {
+            return {ok: true, value: {cmd, action}};
         }
-        return {ok: true, value: {cmd, action}};
+        if (action === "report-create" && argv.length === 3 && argv[2]) {
+            return {ok: true, value: {cmd, action, input: argv[2]}};
+        }
+        if ((action === "report-read" || action === "report-finalize" || action === "baseline-write") && argv.length === 3 && argv[2]) {
+            return {ok: true, value: {cmd, action, reportPath: argv[2]}};
+        }
+        if (action === "baseline-read" && argv.length === 3 && argv[2]) {
+            return {ok: true, value: {cmd, action, baselinePath: argv[2]}};
+        }
+        if ((action === "report-section" || action === "report-finding" || action === "report-scores")
+            && argv.length === 5 && argv[2] && argv[3] && argv[4]) {
+            return {ok: true, value: {cmd, action, reportPath: argv[2], target: argv[3], input: argv[4]}};
+        }
+        return {ok: false, error: "audit requires report-create|read|section|finding|scores|finalize or baseline-read|write with exact arguments"};
     }
     if (cmd === "taste") {
         const action = argv[1];
@@ -253,7 +274,7 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
  * @returns 设计状态根目录
  */
 function stateRoot(): string {
-    return process.env["PARAX_STATE_ROOT"]?.trim() || join(homedir(), ".parax");
+    return paraxStateRoot();
 }
 
 /**
@@ -311,7 +332,6 @@ function designSystemTarget(): string {
  */
 function designSystemPayload(design: ParsedDesignSystem) {
     return {
-        digest: designSystemDigest(design.content),
         project: design.project,
         content: design.content,
         sections: {
@@ -353,21 +373,26 @@ function optionalEnv(name: string): string | null {
 }
 
 /**
- * 读取必需的正整数环境变量
- *
- * @param name 环境变量名
- * @returns 解析后的正整数
+ * 读取报告命令提交的 JSON 语义输入
+ * @param path 输入文件路径
  */
-function requiredIntegerEnv(name: string): number {
-    const value = requiredEnv(name);
-    if (!/^\d+$/.test(value)) {
-        throw new Error(`${name} must be a positive integer`);
+function reportInput(path: string): unknown {
+    return JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(resolve(path))));
+}
+
+/**
+ * 限制报告操作到当前项目的固定日期目录
+ * @param path 报告或基线文件路径
+ * @param name 该操作要求的文件名
+ */
+function checkProjectReport(path: string, name: "report" | "baseline"): void {
+    const designs = join(stateRoot(), "projects", safeSlug(slug()), "designs");
+    if (!isAbsolute(path) || resolve(path) !== path || dirname(dirname(path)) !== designs
+        || !/^design-audit-\d{8}$/.test(basename(dirname(path)))
+        || (name === "baseline" ? basename(path) !== "design-baseline.json"
+            : !/^design-audit-[a-zA-Z0-9._-]+\.md$/.test(basename(path)))) {
+        throw new Error("audit report requires an exact file in the current project's dated design directory");
     }
-    const parsed = Number(value);
-    if (!Number.isSafeInteger(parsed) || parsed < 1) {
-        throw new Error(`${name} must be a positive integer`);
-    }
-    return parsed;
 }
 
 /**
@@ -444,6 +469,17 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 0;
     }
     if (args.cmd === "approval") {
+        if (args.action === "list") {
+            const root = join(stateRoot(), "projects", safeSlug(slug()), "designs");
+            const approvals = existsSync(root) ? readdirSync(root, {withFileTypes: true})
+                .filter((entry) => entry.isDirectory() && /^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}$/.test(entry.name))
+                .map((entry) => join(root, entry.name))
+                .filter((designDir) => existsSync(join(designDir, "approved.json")))
+                .sort()
+                .map((designDir) => ({designDir, approval: readDesignApproval(designDir)})) : [];
+            process.stdout.write(`${JSON.stringify({approvals})}\n`);
+            return 0;
+        }
         if (dirname(args.designDir) !== join(stateRoot(), "projects", slug(), "designs")
             || !/^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}$/.test(basename(args.designDir))) {
             throw new Error("approval requires the exact project design directory");
@@ -534,9 +570,6 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             process.stdout.write(`${JSON.stringify({
                 status: "preview",
                 target,
-                base_digest: inspected.status === "canonical"
-                    ? designSystemDigest(inspected.design.content)
-                    : null,
                 ...designSystemPayload(design),
             })}\n`);
             return 0;
@@ -551,104 +584,73 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             input,
             ...(approvalRunDir ? {approvalRunDir} : {}),
             ...(textApproved === "true" ? {textApproved: true as const} : {}),
-            ...(optionalEnv("DESIGN_SYSTEM_EXPECTED_DIGEST")
-                ? {expectedCurrentDigest: optionalEnv("DESIGN_SYSTEM_EXPECTED_DIGEST")!}
-                : {}),
         });
         process.stdout.write(`${JSON.stringify(written)}\n`);
         return 0;
     }
     if (args.cmd === "finalized") {
         if (args.action === "list") {
-            const finalized = listFinalizedDesigns(stateRoot(), slug());
-            process.stdout.write(`${JSON.stringify({finalized})}\n`);
+            process.stdout.write(`${JSON.stringify({finalized: listFinalizedDesigns(stateRoot(), slug())})}\n`);
             return 0;
         }
-        const runDir = requiredEnv("DESIGN_RUN_DIR");
+        if (args.action === "prepare") {
+            process.stdout.write(`${JSON.stringify({designDir: prepareFinalizedDesign(stateRoot(), slug(), args.screen)})}\n`);
+            return 0;
+        }
+        if (dirname(args.designDir) !== join(stateRoot(), "projects", safeSlug(slug()), "designs")) {
+            throw new Error("finalized requires the exact project design directory");
+        }
         if (args.action === "read") {
-            process.stdout.write(`${JSON.stringify(readFinalizedDesign(runDir))}\n`);
+            process.stdout.write(`${JSON.stringify(readFinalizedDesign(args.designDir))}\n`);
             return 0;
         }
-        if (args.action === "dependencies") {
-            process.stdout.write(`${JSON.stringify(readFinalizedDependencies(runDir))}\n`);
-            return 0;
+        const input: unknown = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(resolve(args.input))));
+        if (typeof input === "object" && input !== null && "source_plan" in input && typeof input.source_plan === "string") {
+            snapshotDurablePlan(input.source_plan);
         }
-        const sourceType = requiredEnv("DESIGN_FINALIZED_SOURCE_TYPE");
-        if (!DESIGN_INPUT_TYPES.includes(sourceType as DesignInputType)) {
-            throw new Error(`DESIGN_FINALIZED_SOURCE_TYPE must be ${DESIGN_INPUT_TYPES.join(" | ")}`);
+        const branch = Bun.spawnSync(["git", "branch", "--show-current"], {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"});
+        if (branch.exitCode !== 0) {
+            throw new Error(`cannot read current branch: ${branch.stderr.toString().trim()}`);
         }
-        const outputType = requiredEnv("DESIGN_FINALIZED_OUTPUT_TYPE");
-        if (!FINALIZED_OUTPUT_TYPES.includes(outputType as FinalizedOutputType)) {
-            throw new Error(`DESIGN_FINALIZED_OUTPUT_TYPE must be ${FINALIZED_OUTPUT_TYPES.join(" | ")}`);
-        }
-        const metadata = writeFinalizedDesign({
-            runDir,
-            source: {
-                type: sourceType as DesignInputType,
-                value: requiredEnv("DESIGN_FINALIZED_SOURCE_VALUE"),
-            },
-            stagedPath: requiredEnv("DESIGN_FINALIZED_STAGED"),
-            outputType: outputType as FinalizedOutputType,
-            pretextVersion: FINALIZED_PRETEXT_VERSION,
-        });
-        process.stdout.write(`${JSON.stringify(metadata)}\n`);
+        const written = writeFinalizedDesign({designDir: args.designDir, input, stagedPath: resolve(args.stagedPath), branch: branch.stdout.toString().trim()});
+        process.stdout.write(`${JSON.stringify(written)}\n`);
         return 0;
     }
-    if (args.cmd === "audit") {
-        if (args.action === "list") {
-            const audits = listFinalizedDesignAudits(stateRoot(), slug());
-            process.stdout.write(`${JSON.stringify({audits})}\n`);
-            return 0;
-        }
-        if (args.action === "create") {
-            const compared: {plan?: string; mockupPath?: string; finalizedRunId?: string} = {};
-            const plan = optionalEnv("DESIGN_AUDIT_COMPARE_PLAN");
-            const mockup = optionalEnv("DESIGN_AUDIT_COMPARE_MOCKUP");
-            const finalized = optionalEnv("DESIGN_AUDIT_COMPARE_FINALIZED");
-            if (plan) {
-                compared.plan = plan;
+    if (args.cmd === "audit" && (args.action === "bootstrap-status" || args.action === "bootstrap-decline")) {
+        process.stdout.write(`${JSON.stringify(designTestBootstrapMarker(stateRoot(), slug(), args.action === "bootstrap-decline"))}\n`);
+        return 0;
+    }
+    if (args.cmd === "audit" && args.action === "report-create") {
+        process.stdout.write(`${JSON.stringify(createDesignReport(stateRoot(), slug(), reportInput(args.input)))}\n`);
+        return 0;
+    }
+    if (args.cmd === "audit" && args.action === "baseline-read") {
+        checkProjectReport(args.baselinePath, "baseline");
+        process.stdout.write(`${JSON.stringify(readDesignBaseline(args.baselinePath))}\n`);
+        return 0;
+    }
+    if (args.cmd === "audit" && "reportPath" in args) {
+        checkProjectReport(args.reportPath, "report");
+        let result: unknown;
+        if (args.action === "report-read") {
+            result = readDesignReport(args.reportPath);
+        } else if (args.action === "report-section") {
+            result = writeDesignReportSection(args.reportPath, args.target, reportInput(args.input));
+        } else if (args.action === "report-finding") {
+            result = writeDesignReportFinding(args.reportPath, args.target, reportInput(args.input));
+        } else if (args.action === "report-scores") {
+            result = writeDesignReportScores(args.reportPath, args.target, reportInput(args.input));
+        } else if (args.action === "baseline-write") {
+            result = writeDesignBaseline(args.reportPath);
+        } else {
+            const user = Bun.spawnSync(["git", "config", "user.name"], {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"});
+            const branch = Bun.spawnSync(["git", "branch", "--show-current"], {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"});
+            if (user.exitCode !== 0 || branch.exitCode !== 0 || !user.stdout.toString().trim() || !branch.stdout.toString().trim()) {
+                throw new Error("audit report finalization requires the actual Git user and branch");
             }
-            if (mockup) {
-                compared.mockupPath = mockup;
-            }
-            if (finalized) {
-                compared.finalizedRunId = finalized;
-            }
-            const created = createDesignAudit({
-                stateRoot: stateRoot(),
-                slug: slug(),
-                auditId: requiredEnv("DESIGN_AUDIT_ID"),
-                targetUrl: requiredEnv("DESIGN_AUDIT_URL"),
-                compared,
-            });
-            process.stdout.write(`${JSON.stringify(created)}\n`);
-            return 0;
+            result = finalizeDesignReport(args.reportPath, user.stdout.toString().trim(), branch.stdout.toString().trim());
         }
-        const auditDir = requiredEnv("DESIGN_AUDIT_DIR");
-        if (args.action === "read") {
-            process.stdout.write(`${JSON.stringify(readDesignAudit(auditDir))}\n`);
-            return 0;
-        }
-        if (args.action === "add-screenshot") {
-            const phase = optionalEnv("DESIGN_AUDIT_SCREENSHOT_PHASE") ?? "evidence";
-            if (!(phase === "evidence" || phase === "before" || phase === "after")) {
-                throw new Error("DESIGN_AUDIT_SCREENSHOT_PHASE must be evidence, before, or after");
-            }
-            const added = addDesignAuditScreenshot(auditDir, {
-                id: requiredEnv("DESIGN_AUDIT_SCREENSHOT_ID"),
-                phase: phase as DesignAuditScreenshotPhase,
-                width: requiredIntegerEnv("DESIGN_AUDIT_WIDTH"),
-                height: requiredIntegerEnv("DESIGN_AUDIT_HEIGHT"),
-                path: requiredEnv("DESIGN_AUDIT_SCREENSHOT"),
-            });
-            process.stdout.write(`${JSON.stringify(added)}\n`);
-            return 0;
-        }
-        const finalized = finalizeDesignAudit(auditDir, {
-            stagedReportPath: requiredEnv("DESIGN_AUDIT_REPORT"),
-            summary: requiredEnv("DESIGN_AUDIT_SUMMARY"),
-        });
-        process.stdout.write(`${JSON.stringify(finalized)}\n`);
+        process.stdout.write(`${JSON.stringify(result)}\n`);
         return 0;
     }
     if (args.cmd === "feedback") {

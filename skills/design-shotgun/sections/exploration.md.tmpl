@@ -36,13 +36,13 @@ select an exact directory or new exploration. A missing design root or no approv
 candidates; discovery failure or a malformed/unreadable candidate stops at that exact path. Do not
 select by mtime or skip broken candidates.
 
-For a selected input, strictly read its approval, then Read its actual
+For a selected directory, strictly read its approval, then Read its actual
 `variant-<approved_variant>.png`. Merge the confirmed feedback and observable design information into
-the brief. If the input came from `PLAN_SNAPSHOT.approvedMockups`, consume its exact path, direction,
-and notes, then read approval in the image's parent directory and compare the two image references.
-If they differ, show both exact sources and wait for the user's choice. A retained Plan reference is
-not necessarily that directory's currently approved image. Missing selected approval or PNG stops
-this input; reuse as reference does not create a new approval or update Taste.
+the brief. Missing selected approval or PNG stops this directory input.
+
+For a selected `PLAN_SNAPSHOT.approvedMockups` entry, consume its exact path, direction, and notes,
+then Read that exact PNG and use the image with those constraints in the brief. An unreadable
+selected PNG stops that input. Reuse as reference does not create a new approval or update Taste.
 
 Before concepts, read the current preference view:
 

@@ -259,7 +259,7 @@ def shell(source, env):
         if char == '\\' and quote is None:
             output.append('\\\\')
         else:
-            output.append('\0' if char == '$' and quote == "'" else ';' if char == '\n' and quote is None else char)
+            output.append('\0' if char == '$' and quote == "'" else ' ; ' if char == '\n' and quote is None else char)
         index += 1
     tokens, complete = shell_tokens(''.join(output), ';&|()<>')
     if not complete:

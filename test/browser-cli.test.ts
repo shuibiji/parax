@@ -342,8 +342,8 @@ console.error('cli-console-entry');fetch('/asset?token=network-secret')
         const localHtml = join(fx.repo, "prototype.html");
         const upload = join(fx.repo, "upload.txt");
         const cookieFile = join(fx.repo, "cookies.json");
-        const screenshot = join(fx.stateRoot, "projects", "owner-repo", "design-audits", "audit-1", "screenshots", "page.png");
-        const responsive = join(fx.stateRoot, "projects", "owner-repo", "design-audits", "audit-1", "responsive");
+        const screenshot = join(fx.stateRoot, "projects", "owner-repo", "designs", "design-audit-20260926", "screenshots", "page.png");
+        const responsive = join(fx.stateRoot, "projects", "owner-repo", "designs", "design-audit-20260926", "responsive");
         const qaScreenshot = join(
             fx.stateRoot,
             "projects", "owner-repo", "qa-runs", "123e4567-e89b-42d3-a456-426614174000",

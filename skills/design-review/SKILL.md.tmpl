@@ -9,6 +9,7 @@ allowed-tools:
   - Read
   - Write
   - Edit
+  - Agent
   - AskUserQuestion
 when_to_use: |
   Use when the user wants an implemented page audited in a real browser at multiple
@@ -23,14 +24,14 @@ metadata:
 {{PREAMBLE}}
 
 Review rendered behavior on a running real page. Static source inspection supports the audit but does
-not replace browser proof. A missing Plan is valid. Report-only mode never edits source; fix mode
-requires separate authorization and a clean worktree.
+not replace browser proof. A missing Plan is valid. If the user requests only a report, do not
+edit source. Source fixes and commits require separate authorization and a clean worktree.
 
 {{PRIOR_LEARNINGS}}
 
-{{TODOS_POLICY:review}}
-
 {{DESIGN_SYSTEM_POLICY:review}}
+
+{{UX_PRINCIPLES}}
 
 {{DESIGN_REVIEW_POLICY}}
 
@@ -44,38 +45,29 @@ requires separate authorization and a clean worktree.
 
 ---
 
-## Step 1 — Run ordered browser dimensions
-
-Run the selected Full, Quick, Deep, Diff-aware, or Regression scope in the order defined by the shared
-policy. Record each observation with page/state, viewport, evidence path, expected behavior, actual
-behavior, user impact, and confidence. Do not convert taste disagreement into a defect.
-
----
-
-## Step 2 — Confirm and fix eligible issues
+## Step 1 — Run the ordered audit and authorized fixes
 
 {{SECTION:audit-and-fix}}
 
 ---
 
-## Step 3 — Publish report and follow-up
+## Step 2 — Publish report and follow-up
 
 {{SECTION:report-and-followup}}
 
 ## Section self-check (before you finish)
 
-Confirm you Read all three sections named by the Section index and completed running-page intake,
-ordered audit and fix work, report publication, and follow-up from those files. If any carved step was
-executed from memory, stop, Read the missing section, and redo that step.
+Use all three sections at their specified stages: Read linked sections when supplied, or use
+their inline content. Confirm running-page intake, ordered audit and fix work, report
+publication and follow-up. If a section was skipped, use it and redo that step.
 
 ---
 
 ## Completion
 
-Report exact audit directory, target URL with secrets redacted, compared Plan/run identities, mode,
-screenshot viewports, confirmed findings, fixed commits, tests, TODO annotations/additions, DESIGN
-proposal status, finalized report path, and review-log result. Mark anything not run as not run.
+Report exact dated report directory, target URL with secrets redacted, compared Plan and artifact references, mode,
+screenshot viewports, confirmed findings, fixed commits, tests, existing TODO changes, DESIGN
+proposal status, finalized report path, and readback result. Mark anything not run as not run.
 
-{{REVIEW_DASHBOARD}}
 
 {{CAPTURE_LEARNINGS}}

@@ -5,6 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync, readdirSync, statSync} from "node:fs";
 import {join} from "node:path";
 import {genDesignHtmlPolicy} from "../scripts/resolvers/gen-design-html-policy.ts";
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 // 仓库根目录
 const ROOT = join(import.meta.dir, "..");
@@ -39,36 +40,25 @@ function product(skill: string): string {
 /**
  * 检查设计原型及其消费方的交接标记
  * @param html Design HTML 正文
- * @param implement Implement 正文
  * @param review Design Review 正文
  * @returns 缺失合同列表
  */
-function contractProblems(html: string, implement: string, review: string): string[] {
+function contractProblems(html: string, review: string): string[] {
     const problems: string[] = [];
     for (const marker of [
-        "parax-design.ts run list",
+        "parax-design.ts approval list",
+        "parax-design.ts finalized prepare",
         "parax-design.ts finalized list",
         "parax-design.ts finalized read",
         "parax-design-html.ts inline",
         "375,768,1024,1440",
         "parax-design.ts finalized write",
-        "parax-design.ts finalized dependencies",
-        "Every finalized command",
-        "valid UTF-8",
+        "source_mockup",
         "result.lines.length",
     ]) {
         if (!html.includes(marker)) {
             problems.push(`design-html lacks ${marker}`);
         }
-    }
-    if (!implement.includes("parax-design.ts finalized read")) {
-        problems.push("implement lacks finalized metadata read");
-    }
-    if (!implement.includes("parax-design.ts finalized dependencies")) {
-        problems.push("implement lacks dependency read");
-    }
-    if (!implement.includes("parax-pretext-install.ts install")) {
-        problems.push("implement lacks exact dependency install");
     }
     if (!review.includes("parax-design.ts finalized read")) {
         problems.push("design-review lacks finalized comparison read");
@@ -80,24 +70,42 @@ describe("Design HTML artifact consumption", () => {
     test("an exact source becomes a validated finalized handoff", () => {
         const html = product("design-html");
         expect(html).toContain(genDesignHtmlPolicy());
-        expect(contractProblems(html, product("implement"), product("design-review"))).toEqual([]);
-        expect(html).toContain('DESIGN_INPUT_TYPE="<plan|approved-run|image|prototype|description>"');
-        expect(html).toContain('DESIGN_FINALIZED_OUTPUT_TYPE="<html|tsx|svelte|vue>"');
+        expect(contractProblems(html, product("design-review"))).toEqual([]);
+        expect(html).toContain('finalized prepare "<screen>"');
+        expect(html).not.toContain("parax-design.ts run create");
+        expect(html).toContain('finalized write "$DESIGN_DIR" "<input.json>" "<validated-staged-output>"');
         expect(html).toContain("@chenglou/pretext");
         expect(html).toContain("0.0.8");
         expect(html).toContain("document.fonts.ready");
         expect(html).toContain("ResizeObserver");
-        expect(html).toContain("mutation observer");
-        expect(html).toMatch(/never[\s\S]{0,100}(?:mtime|newest)/i);
-        expect(html).toContain("Do not edit application code or the configured `TODOS.md` artifact");
+        expect(html).toContain("`MutationObserver`");
+        expect(html).toContain("Do not replace it with a discovered file");
+        expect(html).toContain("Never write TODOS.md from this skill");
+    });
+
+    test("loads Pretext as a complete directive before generation on both hosts", () => {
+        for (const [path, marker] of [
+            [join(ROOT, "skills/design-html/SKILL.md"), "> **STOP.** Before generating the first page"],
+            [codexSkillPath("design-html"), "## Pretext 0.0.8 patterns"],
+        ]) {
+            const body = readFileSync(path!, "utf8");
+            const generation = body.indexOf("## Step 1 — Build one working page");
+            const preview = body.indexOf("## Step 2 — Preview and refine");
+            expect(generation).toBeGreaterThan(0);
+            expect(preview).toBeGreaterThan(generation);
+            const stage = body.slice(generation, preview);
+            expect(stage).toContain(`\n\n${marker}`);
+            expect(stage).not.toContain("Read > **STOP.**");
+            expect(stage.indexOf("Select the page type")).toBeLessThan(stage.indexOf(marker!));
+        }
     });
 
     test("standalone and framework outputs use different Pretext delivery", () => {
         const html = product("design-html");
         expect(html).toContain("<!-- PARAX_PRETEXT_BUNDLE -->");
-        expect(html).toContain("audited IIFE");
+        expect(html).toContain("audited local bundle");
         expect(html).toContain("Framework output");
-        expect(html).toContain("dependency manifest for Implement");
+        expect(html).toContain("Framework output imports");
         expect(html).not.toMatch(/https?:\/\/[^\s)`]*pretext/i);
         for (const api of [
             "prepare",
@@ -107,10 +115,44 @@ describe("Design HTML artifact consumption", () => {
             "walkLineRanges",
             "layoutNextLine",
         ]) {
-            expect(html).toContain(`\`${api}\``);
+            expect(html).toContain(`\`${api}(`);
         }
-        expect(html).toContain("line fields `text | width | start | end`");
+        expect(html).toContain("Returned lines have `text`, `width`, `start`, `end`");
         expect(html).not.toMatch(/line fields[^\n]*\bx\b|line fields[^\n]*\by\b/i);
+    });
+
+    test("both hosts keep design constraints and offer system export before saving metadata", () => {
+        for (const body of [product("design-html"), readFileSync(codexSkillPath("design-html"), "utf8")]) {
+            for (const marker of [
+                "purple/indigo gradients", "three-column icon/title/description grids", "colored icon circles",
+                "all-centered layouts", "identical large radii", "decorative blobs/circles/waves",
+                "decorative emoji", "colored left borders on cards", "vague hero copy",
+                "repetitive section rhythms", "unchosen generic system fonts",
+                "Follow an existing DESIGN.md and explicit user direction",
+                "end this optional export stage without preparing an update",
+                "Continue with the staging steps below only after the user selects Create for a missing root file",
+                "Clean up only the preview service started by this invocation",
+            ]) {
+                expect(body, marker).toContain(marker);
+            }
+        }
+        const policy = genDesignHtmlPolicy();
+        const save = policy.slice(policy.indexOf("### Save and handoff"));
+        expect(save.indexOf("Offer root design-system export")).toBeGreaterThan(0);
+        expect(save.indexOf("Offer root design-system export"))
+            .toBeLessThan(save.indexOf("parax-design.ts finalized write"));
+    });
+
+    test("both hosts keep the ten-round decision and current invocation count", () => {
+        const decision = /At ten refinement rounds ask whether to continue\s+or finish\./;
+        for (const body of [product("design-html"), readFileSync(codexSkillPath("design-html"), "utf8")]) {
+            expect(body).toMatch(decision);
+            expect(body).toContain("Count only actual refinements after initial generation in this invocation");
+            expect(body).toMatch(/Iterate\s+more preserves this invocation's mode and increments its actual refinement count/);
+            const mutated = body.replaceAll("At ten refinement rounds", "At eleven refinement rounds");
+            expect(mutated).not.toBe(body);
+            expect(mutated).not.toMatch(decision);
+        }
     });
 
     test("the guard fails when evolve stops reading exact metadata", () => {
@@ -120,7 +162,7 @@ describe("Design HTML artifact consumption", () => {
             "parax-design.ts finalized inspect",
         );
         expect(mutated).not.toBe(html);
-        expect(contractProblems(mutated, product("implement"), product("design-review")))
+        expect(contractProblems(mutated, product("design-review")))
             .toContain("design-html lacks parax-design.ts finalized read");
     });
 });

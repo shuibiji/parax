@@ -38,7 +38,7 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     "design-consultation": ["standalone", "replace-design-proposal", "taste show"],
     "design-shotgun": ["standalone", "parax-design.ts approval read", "replace-mockups"],
     "design-html": ["PARAX_PRETEXT_BUNDLE", "finalized write", "375,768,1024,1440"],
-    "design-review": ["Running-page Review Policy", "audit finalize", "type\":\"design-review"],
+    "design-review": ["Running-page Review Policy"],
     "plan-eng-review": ["PARAX REVIEW REPORT", "critical_gaps"],
     "plan-case": ["Given", "When", "Then"],
     implement: ["issues_found", "plan-eng-review"],
@@ -110,7 +110,7 @@ describe("prose parity baseline", () => {
     const baseline: ParityBaseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
 
     test("baseline snapshot keeps its pinned SHA-256", () => {
-        const expectedHash = "c4e4dfb76a5bc7fede104eb826dbd22561f1fdc020e3f742864bd7c6057f4d5a";
+        const expectedHash = "32f8786f89529ef35ee51df32b43fa4f1fa4e15b95e482131730d11479389ffc";
         const actual = createHash("sha256").update(readFileSync(BASELINE_PATH)).digest("hex");
         expect(
             actual,

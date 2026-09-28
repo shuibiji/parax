@@ -5,7 +5,7 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import {chromium} from "playwright";
+import {chromium, type BrowserContext} from "playwright";
 
 import {BrowserManager} from "../lib/browser-manager.ts";
 import {browserPaths} from "../lib/browser-state.ts";
@@ -62,6 +62,23 @@ console.error('fixture-console-entry')
 fetch('/asset?token=network-secret')
 </script>` , {headers: {"content-type": "text/html"}});
             }
+            if (url.pathname === "/account") {
+                if (!request.headers.get("cookie")?.includes("fixture-session=cdp-fixture-value")) {
+                    return Response.redirect(`${url.origin}/login`);
+                }
+                return new Response("<!doctype html><title>Account</title><button>Manage account</button>",
+                    {headers: {"content-type": "text/html"}});
+            }
+            if (url.pathname === "/login") {
+                return new Response('<!doctype html><title>Sign in</title><form action="/sign-in" method="post"><button>Complete sign-in</button></form>',
+                    {headers: {"content-type": "text/html"}});
+            }
+            if (url.pathname === "/sign-in") {
+                return new Response(null, {status: 303, headers: {
+                    location: "/account",
+                    "set-cookie": "fixture-session=cdp-fixture-value; Path=/; HttpOnly; SameSite=Lax",
+                }});
+            }
             if (url.pathname === "/second") {
                 return new Response(
                     "<!doctype html><title>Second Page</title><main>Second body</main>",
@@ -101,6 +118,31 @@ function manager(fx: ReturnType<typeof fixture>, slug = "owner-repo"): BrowserMa
         executablePath,
         allowedDirectories: [fx.repo],
     });
+}
+
+/**
+ * 启动独立浏览器并创建通过真实 CDP 连接它的管理器
+ * @param fx 浏览器目录夹具
+ * @returns 浏览器所有者和受测管理器
+ */
+async function cdpBrowser(fx: ReturnType<typeof fixture>): Promise<{owner: BrowserContext; browser: BrowserManager}> {
+    const profile = join(fx.root, "external-profile");
+    const owner = await chromium.launchPersistentContext(profile, {
+        headless: true, executablePath, args: ["--remote-debugging-port=0"],
+    });
+    try {
+        const port = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0];
+        const browser = new BrowserManager({
+            slug: "owner-repo",
+            paths: browserPaths(fx.stateRoot, "owner-repo", join(fx.root, "control-profile")),
+            cdpEndpoint: `http://127.0.0.1:${port}`,
+            allowedDirectories: [fx.repo],
+        });
+        return {owner, browser};
+    } catch (error) {
+        await owner.close();
+        throw error;
+    }
 }
 
 /**
@@ -374,6 +416,83 @@ describe("browser manager", () => {
         }
     }, 60_000);
 
+    test.skipIf(!executablePath)("uses an existing external CDP session without handoff or cookie import", async () => {
+        const fx = fixture();
+        const {origin} = serve();
+        const {owner, browser} = await cdpBrowser(fx);
+        try {
+            await owner.addCookies([{name: "fixture-session", value: "cdp-fixture-value", url: origin}]);
+            const page = owner.pages()[0]!;
+            await page.goto(`${origin}/account`);
+            await browser.start();
+            expect(await browser.execute({command: "goto", url: `${origin}/account`}))
+                .toEqual({url: `${origin}/account`});
+            const snapshot = await browser.execute({command: "snapshot"});
+            expect(JSON.stringify(snapshot)).toContain("Manage account");
+            expect(await browser.execute({command: "state"})).toMatchObject({handoffActive: false, tabs: 1});
+            expect(owner.pages()).toEqual([page]);
+            const audit = readFileSync(browserPaths(fx.stateRoot, "owner-repo").auditLog, "utf8");
+            expect(audit).not.toContain('"command":"handoff"');
+            expect(audit).not.toContain('"command":"cookie-import"');
+            await browser.stop();
+            expect(await page.title()).toBe("Account");
+        } finally {
+            try {
+                await browser.stop();
+            } finally {
+                await owner.close();
+            }
+        }
+    }, 60_000);
+
+    test.skipIf(!executablePath)("hands off an external CDP browser and resumes the same page after user sign-in", async () => {
+        const fx = fixture();
+        const {origin} = serve();
+        const {owner, browser} = await cdpBrowser(fx);
+        try {
+            const page = owner.pages()[0]!;
+            await page.goto(`${origin}/account`);
+            expect(page.url()).toBe(`${origin}/login`);
+            const second = await owner.newPage();
+            await second.goto(`${origin}/second`);
+            await browser.start();
+            const available = await browser.execute({command: "tabs"}) as {tabs: Array<{id: string; url: string}>};
+            const loginTab = available.tabs.find((tab) => tab.url.includes(`${origin}/login`));
+            expect(loginTab).toBeDefined();
+            await browser.execute({command: "tab-select", id: loginTab!.id});
+            const tabs = await browser.execute({command: "tabs"});
+            await expect(browser.execute({command: "resume"})).rejects.toThrow("Browser handoff is not active");
+            expect(await browser.execute({command: "handoff", message: "Complete sign-in"})).toEqual({
+                status: "waiting", url: `${origin}/login`, message: "Complete sign-in",
+            });
+            expect(await browser.execute({command: "handoff"})).toEqual({status: "waiting", url: `${origin}/login`});
+            expect(await browser.execute({command: "tabs"})).toEqual(tabs);
+            expect(owner.pages()).toEqual([page, second]);
+            expect(await browser.execute({command: "state"})).toMatchObject({handoffActive: true, tabs: 2});
+
+            // 由浏览器所有者模拟用户完成本地登录，不经过受测管理器
+            await page.getByRole("button", {name: "Complete sign-in"}).click();
+            await page.waitForURL(`${origin}/account`);
+            expect(await browser.execute({command: "state"})).toMatchObject({handoffActive: true});
+            const resumed = await browser.execute({command: "resume"});
+            expect(resumed).toMatchObject({status: "resumed", url: `${origin}/account`});
+            expect(JSON.stringify(resumed)).toContain("Manage account");
+            expect(await browser.execute({command: "state"})).toMatchObject({handoffActive: false, tabs: 2});
+            expect(owner.pages()).toEqual([page, second]);
+            expect(readFileSync(browserPaths(fx.stateRoot, "owner-repo").networkLog, "utf8"))
+                .not.toContain("cdp-fixture-value");
+            await browser.stop();
+            expect(await page.title()).toBe("Account");
+            expect(await second.title()).toBe("Second Page");
+        } finally {
+            try {
+                await browser.stop();
+            } finally {
+                await owner.close();
+            }
+        }
+    }, 60_000);
+
     test.skipIf(!executablePath)("hands off to headed Chromium and resumes with tabs, Cookies, and storage intact", async () => {
         const fx = fixture();
         const {origin} = serve();
@@ -385,11 +504,34 @@ describe("browser manager", () => {
             await browser.execute({command: "js", script: "localStorage.setItem('handoff-local', 'local-value')"});
             await browser.execute({command: "js", script: "sessionStorage.setItem('handoff-session', 'session-value')"});
             await browser.execute({command: "tab-new", url: `${origin}/second`});
+            const remainingPagesOnClose: number[] = [];
+            const internal = browser as unknown as {
+                context: BrowserContext;
+                launch(headless?: boolean): Promise<void>;
+            };
+            const launch = internal.launch.bind(browser);
+            /**
+             * 记录真实有界面浏览器关闭初始页时的剩余页数
+             * @param headless 是否使用无头浏览器
+             */
+            internal.launch = async (headless = true) => {
+                await launch(headless);
+                if (!headless) {
+                    const context = internal.context;
+                    for (const page of context.pages()) {
+                        page.on("close", () => {
+                            remainingPagesOnClose.push(context.pages().length);
+                        });
+                    }
+                }
+            };
 
             expect(await browser.execute({command: "handoff", message: "Complete sign-in"})).toMatchObject({
                 status: "waiting",
                 message: "Complete sign-in",
             });
+            expect(remainingPagesOnClose.length).toBeGreaterThan(0);
+            expect(remainingPagesOnClose.every((count) => count > 0)).toBe(true);
             expect(await browser.execute({command: "state"})).toMatchObject({
                 headed: true,
                 handoffActive: true,

@@ -237,12 +237,104 @@ the writer. An unconfirmed write result is not permission to repeat it.`;
 }
 
 /**
- * 生成 PDR 视觉后的独立检查和设计咨询提案前的独立建议
+ * 生成设计评审的源码核对及其他设计入口的独立意见
  * @param ctx 包含父技能和宿主的构建上下文
  */
 export function genDesignOutsideVoices(ctx: BuildContext): string {
     if ((ctx.hostName ?? "claude") === "codex") {
         return "";
+    }
+    if (ctx.skillName === "design-review") {
+        return `### Independent Frontend Source Check
+
+Immediately after the Phase 6 browser baseline and before triage, run a read-only check of
+relevant frontend source. This check cannot replace Browser evidence or the final report.
+Supply the actual pages, baseline observations, applicable design constraints and exact source
+paths to both calls; no Plan is required. Codex checks spacing systems, typography, color tokens,
+responsive rules, accessibility, motion and whether cards serve a real interaction. The Claude
+subagent independently checks cross-file spacing, color, breakpoints and accessibility consistency,
+without reading Codex's conclusions. Both return concrete issue, impact, severity, correction and
+file:line. Do not send either call to audit the Plan or repeat the running-page browser audit.
+
+Include these criteria in both complete inputs. First classify marketing/landing, app UI or
+hybrid, then apply its relevant design rules and answer all seven litmus checks:
+1. Is the application or task clear in the first viewport?
+2. Is there one strong visual anchor?
+3. Can someone understand the page by scanning headings?
+4. Does each section have one job?
+5. Does every card serve an interaction or necessary grouping?
+6. Does motion improve hierarchy or atmosphere?
+7. Would the design work without decorative shadows?
+Check seven hard rejections separately: generic first-screen card grid; attractive imagery
+without a clear identity; strong headline without an action; busy text-background image;
+sections repeating the same generic claim; carousel without a narrative purpose; cards
+substituting for an application layout. Answer from actual source and baseline evidence;
+mark what cannot be established rather than guessing from source alone.
+
+Check \`command -v codex\`. Prepare both complete inputs first. Dispatch the Claude subagent through
+the Agent tool with \`run_in_background:true\` and read-only access in the project root, then run
+Codex through Bash with \`run_in_background:false\` in the same assistant turn so the calls overlap.
+The Codex input must name the exact source paths and actual
+baseline context; set \`DESIGN_CHECK_PROMPT\` to that complete input before this command:
+
+\`\`\`bash
+TMPERR_DESIGN=$(mktemp "\${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")
+_REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
+codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only \
+  -c 'model_reasoning_effort="high"' < /dev/null 2>"$TMPERR_DESIGN"
+\`\`\`
+
+Use a 300000ms Bash timeout; inspect the exit status, actual stdout and stderr, then remove
+\`TMPERR_DESIGN\`. Preserve the existing authentication boundary and never pass credentials.
+Wait for the Agent's actual completion notification, not its launch receipt. Missing Codex,
+failed authentication, timeout or empty output means unavailable, not clean. If Codex cannot
+run, still use a usable Claude subagent result; if neither runs, report both failures and
+continue the primary audit. Wait for both dispatched calls to finish before synthesis.
+
+Present usable results under \`[codex]\` and \`[subagent]\`. Tag agreement \`[cross-model]\`;
+show genuine disagreements without treating either as proven. Fill this scorecard from actual
+outputs, using CONFIRMED for agreement, DISAGREE for different judgments and NOT SPEC'D when
+evidence is missing. A missing voice is not consensus or a pass:
+
+\`\`\`text
+INDEPENDENT FRONTEND SOURCE CHECK
+Check                                      Claude  Codex  Consensus
+Application or task clear on first screen     —       —      —
+One strong visual anchor                      —       —      —
+Scannable by headings                         —       —      —
+Each section has one job                      —       —      —
+Cards necessary                               —       —      —
+Motion improves hierarchy or atmosphere       —       —      —
+Works without decorative shadows              —       —      —
+Hard rejections triggered                     —       —      —
+\`\`\`
+
+Check cited source and relevant browser evidence before merging a source issue into triage;
+an unverified source opinion is not a screenshot finding. This Phase 6 handoff runs before
+triage, not after publication.
+
+Choose \`clean\` or \`issues_found\` from actual usable outputs and the corresponding
+\`codex+subagent\`, \`codex-only\`, \`subagent-only\` or \`unavailable\` source.
+Only after both results finish, record exactly one independent-check row through the shared
+TypeScript writer. Use the no-Plan command for standalone review:
+
+\`\`\`bash
+printf '%s' '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}' |
+  bun \${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices || exit $?
+bun \${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
+\`\`\`
+
+Only if an exact formal Plan was read, pass its path instead:
+
+\`\`\`bash
+printf '%s' '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}' |
+  bun \${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices "$PLAN_FILE" || exit $?
+bun \${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
+\`\`\`
+
+TypeScript obtains the actual timestamp and commit and strictly reads the result back. If the
+write succeeded but readback failed, finish only the reader, not another append. This row is
+independent-check evidence, not a complete Design Review result or a Dashboard gate.`;
     }
     const consultation = ctx.skillName === "design-consultation";
     const input = consultation

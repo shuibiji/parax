@@ -19,7 +19,6 @@ import {
     listDesignRuns,
     readDesignApproval,
     readDesignFeedback,
-    readDesignSession,
     writeDesignApproval,
     writeDesignFeedback,
 } from "../lib/design-artifact.ts";
@@ -170,7 +169,7 @@ describe("design run artifacts", () => {
         }
     });
 
-    test("rejects non-canonical session bytes in direct and family reads", () => {
+    test("rejects non-canonical session bytes in family reads", () => {
         const root = stateRoot();
         const created = createDesignRun({
             stateRoot: root,
@@ -196,7 +195,6 @@ describe("design run artifacts", () => {
         for (const mutation of mutations) {
             expect(mutation).not.toBe(canonical);
             writeFileSync(path, mutation);
-            expect(() => readDesignSession(created.runDir)).toThrow(/canonical|bytes|session/i);
             expect(() => listDesignRuns(root, "owner-repo")).toThrow(/canonical|bytes|session/i);
             expect(readFileSync(path, "utf8")).toBe(mutation);
             writeFileSync(path, canonical);

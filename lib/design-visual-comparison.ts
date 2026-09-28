@@ -1,5 +1,5 @@
 /**
- * @fileoverview 创建、校验并更新设计视觉比较证据
+ * @fileoverview 创建、校验并更新 QA 视觉比较证据
  */
 
 import {randomUUID} from "node:crypto";
@@ -74,10 +74,10 @@ export interface VisualComparisonResult {
     comparedAt: string;
 }
 
-// 一个设计评审或 QA 运行的完整视觉比较产物
+// 一个 QA 运行的完整视觉比较产物
 export interface VisualComparisonArtifact {
     version: 1;
-    owner: {type: "design-review" | "qa"; id: string};
+    owner: {type: "qa"; id: string};
     context: VisualComparisonContext;
     status: "open" | "finalized";
     overall: VisualComparisonStatus | null;
@@ -261,19 +261,6 @@ function validateRunDirectory(
     owner: VisualComparisonArtifact["owner"],
 ): void {
     const directory = resolve(runDir);
-    if (owner.type === "design-review") {
-        const auditRoot = dirname(directory);
-        const slugDir = dirname(auditRoot);
-        if (
-            basename(directory) !== owner.id
-            || basename(auditRoot) !== "design-audits"
-            || basename(dirname(slugDir)) !== "projects"
-            || !ID.test(basename(slugDir))
-        ) {
-            throw new Error("design-review visual comparison directory is invalid");
-        }
-        return;
-    }
     const evidenceDir = dirname(directory);
     const qaRunDir = dirname(evidenceDir);
     const qaRunsRoot = dirname(qaRunDir);
@@ -549,7 +536,7 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
         || value.version !== 1
         || !isRecord(value.owner)
         || !exactFields(value.owner, OWNER_FIELDS)
-        || !(value.owner.type === "design-review" || value.owner.type === "qa")
+        || value.owner.type !== "qa"
         || typeof value.owner.id !== "string"
         || !ID.test(value.owner.id)
         || !validContext(value.context)
@@ -875,7 +862,7 @@ function createVisualComparisonArtifactUnlocked(options: {
         || !exactFields(options.owner, OWNER_FIELDS)
         || typeof options.owner.id !== "string"
         || !ID.test(options.owner.id)
-        || !(options.owner.type === "design-review" || options.owner.type === "qa")
+        || options.owner.type !== "qa"
     ) {
         throw new Error("invalid visual comparison owner");
     }

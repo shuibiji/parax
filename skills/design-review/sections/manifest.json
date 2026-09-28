@@ -14,13 +14,13 @@
       "id": "audit-and-fix",
       "file": "audit-and-fix.md",
       "title": "Ordered audit dimensions and proven fix loop",
-      "trigger": "confirming findings and applying authorized fixes with browser proof"
+      "trigger": "starting the six browser audit phases, before the first observation or any fix"
     },
     {
       "id": "report-and-followup",
       "file": "report-and-followup.md",
-      "title": "Audit report, DESIGN proposal, TODO decisions, and ledger handoff",
-      "trigger": "publishing the final audit and its exact downstream handoffs"
+      "title": "Audit report, DESIGN proposal, and existing TODO update",
+      "trigger": "publishing the final audit and updating existing project TODOs"
     }
   ]
 }

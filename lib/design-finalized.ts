@@ -1,733 +1,233 @@
 /**
- * @fileoverview 校验并保存设计运行的最终交付文件
+ * @fileoverview 按界面和日期保存、读取与列出设计成品
  */
 
-import {createHash, randomUUID} from "node:crypto";
-import {
-    copyFileSync,
-    existsSync,
-    lstatSync,
-    mkdirSync,
-    readFileSync,
-    readdirSync,
-    realpathSync,
-    renameSync,
-    rmSync,
-    statSync,
-} from "node:fs";
-import {basename, dirname, extname, isAbsolute, join, relative, resolve, sep} from "node:path";
+import {existsSync, lstatSync, mkdirSync, readFileSync, readdirSync} from "node:fs";
+import {basename, dirname, extname, isAbsolute, join, resolve} from "node:path";
 
-import {
-    listDesignRuns,
-    readDesignSession,
-    withDesignRunTransaction,
-    type DesignInputDescriptor,
-    type ListedDesignRun,
-} from "./design-artifact.ts";
-import {writeFileAtomic} from "./file-transaction.ts";
-import {PRETEXT_VERSION} from "./pretext-contract.ts";
+import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
+import {readImageMetadata} from "./image-metadata.ts";
+import {safeSlug} from "./project-settings.ts";
 
-// 最终交付支持的文件类型
-export const FINALIZED_OUTPUT_TYPES = ["html", "tsx", "svelte", "vue"] as const;
-// 最终交付文件类型
-export type FinalizedOutputType = (typeof FINALIZED_OUTPUT_TYPES)[number];
-// 最终交付要求的 Pretext 版本
-export const FINALIZED_PRETEXT_VERSION = PRETEXT_VERSION;
+// 成品输入方式
+const MODES = ["approved-mockup", "plan-driven", "freeform", "evolve"] as const;
+// 实际页面使用的 Pretext 排版类型
+const PRETEXT_TIERS = ["Simple layout", "Card/grid", "Chat/messaging", "Content-heavy", "Complex editorial"] as const;
+// 各框架支持的实际文件扩展名
+const EXTENSIONS = {vanilla: ["html"], react: ["tsx", "jsx"], svelte: ["svelte"], vue: ["vue"]} as const;
+// 模型提交的语义字段
+const INPUT_FIELDS = ["source_mockup", "source_plan", "mode", "pretext_tier", "framework", "iterations", "screen"] as const;
+// 成品元数据的固定字段
+const METADATA_FIELDS = ["source_mockup", "source_plan", "mode", "html_file", "pretext_tier", "framework", "iterations", "date", "screen", "branch"] as const;
 
-/**
- * 最终设计交付元数据
- */
-export interface FinalizedDesignMetadata {
-    version: 1;
-    runId: string;
-    source: DesignInputDescriptor;
-    outputPath: string;
-    outputType: FinalizedOutputType;
-    outputSha256: string;
-    outputBytes: number;
-    pretextVersion: string;
-    createdAt: string;
+// 用户确认的本次成品内容
+export interface FinalizedDesignInput {
+    source_mockup: string | null;
+    source_plan: string | null;
+    mode: (typeof MODES)[number];
+    pretext_tier: string;
+    framework: keyof typeof EXTENSIONS;
+    iterations: number;
+    screen: string;
 }
 
-// 最终交付声明的运行时依赖
-export type FinalizedDependencies = Partial<Record<"@chenglou/pretext", string>>;
-
-/**
- * 最终交付依赖清单
- */
-interface FinalizedDependencyManifest {
-    version: 1;
-    runId: string;
-    dependencies: {"@chenglou/pretext": string};
+// 与实际成品一起保存的十字段元数据
+export interface FinalizedDesignMetadata extends FinalizedDesignInput {
+    html_file: string;
+    date: string;
+    branch: string;
 }
 
-/**
- * 可列出的最终设计交付
- */
-export interface ListedFinalizedDesign extends ListedDesignRun {
+// 准确目录中的元数据和完整成品
+export interface ListedFinalizedDesign {
+    designDir: string;
     metadata: FinalizedDesignMetadata;
-}
-
-// 各交付类型对应的文件扩展名
-const EXTENSIONS: Record<FinalizedOutputType, string> = {
-    html: ".html",
-    tsx: ".tsx",
-    svelte: ".svelte",
-    vue: ".vue",
-};
-// 最终交付文件的大小上限
-const MAX_FINALIZED_BYTES = 20 * 1024 * 1024;
-// 最终交付元数据的固定字段
-const METADATA_FIELDS = [
-    "version",
-    "runId",
-    "source",
-    "outputPath",
-    "outputType",
-    "outputSha256",
-    "outputBytes",
-    "pretextVersion",
-    "createdAt",
-] as const;
-// 最终交付来源的固定字段
-const SOURCE_FIELDS = ["type", "value"] as const;
-// 最终交付依赖清单的固定字段
-const DEPENDENCY_FIELDS = ["version", "runId", "dependencies"] as const;
-// 最终交付依赖对象的固定字段
-const DEPENDENCY_VALUE_FIELDS = ["@chenglou/pretext"] as const;
-// 最终交付原子写入临时文件的固定模式
-const FINALIZED_TEMP_FILE = /^(?:finalized\.(?:html|tsx|svelte|vue|json)|dependencies\.json)\.\d+\.[0-9a-f-]{36}\.tmp$/;
-
-// 尚未完成结构校验的最终交付 JSON
-interface RawJsonArtifact {
     content: string;
-    value: unknown;
 }
 
 /**
- * 序列化最终交付的规范 JSON 字节
- * @param value 待序列化的值
- * @returns 使用 LF 且仅含一个结尾换行的 JSON
+ * 校验对象的固定字段
+ * @param value 待校验对象
+ * @param fields 必需字段
  */
-function serializeJson(value: unknown): string {
-    return `${JSON.stringify(value, null, 2)}\n`;
+function fieldsOf(value: unknown, fields: readonly string[]): Record<string, unknown> {
+    if (typeof value !== "object" || value === null || Array.isArray(value)
+        || Object.keys(value).length !== fields.length
+        || !fields.every((key) => Object.hasOwn(value, key))) {
+        throw new Error(`finalized design requires exactly: ${fields.join(", ")}`);
+    }
+    return value as Record<string, unknown>;
 }
 
 /**
- * 读取最终交付 JSON 并校验基础字节
- * @param path JSON 文件路径
- * @param label 产物名称
- * @param optional 是否允许文件不存在
- * @returns 原始字节和解析值；可选文件不存在时返回空值
+ * 读取准确文件的完整 UTF-8 内容
+ * @param path 实际文件路径
  */
-function readJsonArtifact(
-    path: string,
-    label: string,
-    optional = false,
-): RawJsonArtifact | null {
-    if (!existsSync(path)) {
-        if (optional) {
-            return null;
-        }
-        throw new Error(`${label} is missing in ${dirname(path)}`);
+function readContent(path: string): string {
+    if (!isAbsolute(path) || path !== resolve(path) || !lstatSync(path).isFile()) {
+        throw new Error(`finalized design requires an exact regular file: ${path}`);
     }
-    const file = lstatSync(path);
-    if (file.isSymbolicLink() || !file.isFile()) {
-        throw new Error(`${label} must be a regular file in ${dirname(path)}`);
-    }
-    const content = readFileSync(path, "utf8");
-    if (
-        content.includes("\0")
-        || content.includes("\r")
-        || !content.endsWith("\n")
-        || content.endsWith("\n\n")
-    ) {
-        throw new Error(`invalid ${label} canonical bytes in ${path}`);
-    }
-    try {
-        return {content, value: JSON.parse(content) as unknown};
-    } catch (error) {
-        throw new Error(`cannot parse ${label} in ${path}: ${(error as Error).message}`);
-    }
-}
-
-/**
- * 校验最终交付 JSON 的字段顺序和规范字节
- * @param artifact 原始 JSON 产物
- * @param value 规范化后的值
- * @param path JSON 文件路径
- * @param label 产物名称
- */
-function requireCanonicalJson(
-    artifact: RawJsonArtifact,
-    value: unknown,
-    path: string,
-    label: string,
-): void {
-    if (artifact.content !== serializeJson(value)) {
-        throw new Error(`invalid ${label} canonical structure in ${path}`);
-    }
-}
-
-/**
- * 读取并校验最终交付正文的规范字节
- * @param path 正文文件路径
- * @param label 产物名称
- * @returns 已校验的正文缓冲区
- */
-function readCanonicalOutput(path: string, label: string): Buffer {
-    const file = lstatSync(path);
-    if (file.isSymbolicLink() || !file.isFile()) {
-        throw new Error(`${label} must be a regular file`);
-    }
-    const content = readFileSync(path);
-    if (content.length < 1 || content.length > MAX_FINALIZED_BYTES) {
-        throw new Error(`${label} size is invalid`);
-    }
-    const text = content.toString("utf8");
-    if (
-        !Buffer.from(text, "utf8").equals(content)
-        || text.includes("\0")
-        || text.includes("\r")
-        || !text.endsWith("\n")
-        || text.endsWith("\n\n")
-    ) {
-        throw new Error(`${label} must use canonical UTF-8 LF bytes and one final newline`);
+    const content = new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(path));
+    if (!content.trim() || content.includes("\0")) {
+        throw new Error(`finalized design content is empty or invalid: ${path}`);
     }
     return content;
 }
 
 /**
- * 判断值是否为普通对象
- * @param value 待检查值
- * @returns 是否为普通对象
+ * 校验本次成品的来源、格式和迭代次数
+ * @param value 本次语义输入
  */
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * 检查对象是否只包含指定字段
- * @param value 待检查对象
- * @param keys 允许的字段名
- * @returns 字段集合是否完全一致
- */
-function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
-    const actual = Object.keys(value).sort();
-    const expected = [...keys].sort();
-    return actual.length === expected.length && expected.every((key, index) => actual[index] === key);
-}
-
-/**
- * 读取并校验最终交付依赖清单
- * @param runDir 设计运行目录
- * @param runId 设计运行编号
- * @returns 有效依赖清单或空值
- */
-function readDependencyManifest(
-    runDir: string,
-    runId: string,
-    optional = false,
-): FinalizedDependencyManifest | null {
-    const path = join(runDir, "dependencies.json");
-    const artifact = readJsonArtifact(path, "finalized dependencies", optional);
-    if (artifact === null) {
-        return null;
+function parseInput(value: unknown): FinalizedDesignInput {
+    const input = fieldsOf(value, INPUT_FIELDS);
+    if (!MODES.includes(input.mode as FinalizedDesignInput["mode"])
+        || typeof input.framework !== "string" || !Object.hasOwn(EXTENSIONS, input.framework)
+        || !PRETEXT_TIERS.includes(input.pretext_tier as (typeof PRETEXT_TIERS)[number])
+        || typeof input.screen !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input.screen)
+        || !Number.isSafeInteger(input.iterations) || (input.iterations as number) < 0) {
+        throw new Error("invalid finalized mode, framework, pretext_tier, screen, or iterations");
     }
-    const value = artifact.value;
-    if (
-        !isRecord(value)
-        || !exactKeys(value, DEPENDENCY_FIELDS)
-        || value.version !== 1
-        || value.runId !== runId
-        || !isRecord(value.dependencies)
-        || !exactKeys(value.dependencies, DEPENDENCY_VALUE_FIELDS)
-        || value.dependencies["@chenglou/pretext"] !== FINALIZED_PRETEXT_VERSION
-    ) {
-        throw new Error(`invalid finalized dependencies for design run ${basename(runDir)}`);
-    }
-    const manifest: FinalizedDependencyManifest = {
-        version: 1,
-        runId,
-        dependencies: {"@chenglou/pretext": FINALIZED_PRETEXT_VERSION},
-    };
-    requireCanonicalJson(artifact, manifest, path, "finalized dependencies");
-    return manifest;
-}
-
-/**
- * 检查值是否为规范的 ISO 日期
- * @param value 待检查值
- * @returns 是否为规范日期字符串
- */
-function validDate(value: unknown): value is string {
-    if (typeof value !== "string") {
-        return false;
-    }
-    try {
-        return new Date(value).toISOString() === value;
-    } catch {
-        return false;
-    }
-}
-
-/**
- * 比较两个设计输入是否一致
- * @param left 左侧输入
- * @param right 右侧输入
- * @returns 输入是否一致
- */
-function sameInput(left: DesignInputDescriptor, right: DesignInputDescriptor): boolean {
-    return left.type === right.type && left.value === right.value;
-}
-
-/**
- * 检查子路径是否位于父目录内
- * @param parent 父目录
- * @param child 子路径
- * @returns 子路径是否位于父目录内
- */
-function inside(parent: string, child: string): boolean {
-    const rel = relative(parent, child);
-    return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-}
-
-/**
- * 原子复制最终交付文件
- * @param source 源文件路径
- * @param target 目标文件路径
- */
-function copyFileAtomic(source: string, target: string): void {
-    const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
-    try {
-        mkdirSync(dirname(target), {recursive: true});
-        copyFileSync(source, temp);
-        renameSync(temp, target);
-    } catch (error) {
-        rmSync(temp, {force: true});
-        throw error;
-    }
-}
-
-/**
- * 比较两个普通文件的完整字节
- * @param left 左侧文件路径
- * @param right 右侧文件路径
- * @returns 文件内容是否一致
- */
-function sameFileBytes(left: string, right: string): boolean {
-    try {
-        return statSync(left).isFile()
-            && statSync(right).isFile()
-            && statSync(left).size === statSync(right).size
-            && readFileSync(left).equals(readFileSync(right));
-    } catch {
-        return false;
-    }
-}
-
-/**
- * 读取最终交付文件的字节身份
- * @param path 最终交付文件路径
- * @returns 文件摘要和字节数
- */
-function fileIdentity(path: string): {sha256: string; bytes: number} {
-    const content = readFileSync(path);
-    return {
-        sha256: createHash("sha256").update(content).digest("hex"),
-        bytes: content.length,
-    };
-}
-
-/**
- * 判断运行目录是否含未提交或已提交的最终交付文件
- * @param runDir 设计运行目录
- * @returns 是否存在最终交付状态
- */
-function hasFinalizedState(runDir: string): boolean {
-    return readdirSync(runDir).some((name) => (
-        name === "finalized.json"
-        || name === "dependencies.json"
-        || Object.values(EXTENSIONS).some((extension) => name === `finalized${extension}`)
-        || FINALIZED_TEMP_FILE.test(name)
-    ));
-}
-
-/**
- * 清理相同运行中断后留下的最终交付临时文件
- * @param runDir 设计运行目录
- */
-function cleanupFinalizedTemps(runDir: string): void {
-    for (const name of readdirSync(runDir)) {
-        if (!FINALIZED_TEMP_FILE.test(name)) {
+    for (const key of ["source_mockup", "source_plan"] as const) {
+        const source = input[key];
+        if (source === null) {
             continue;
         }
-        const path = join(runDir, name);
-        const file = lstatSync(path);
-        if (file.isSymbolicLink() || !file.isFile()) {
-            throw new Error(`invalid finalized temporary file ${path}`);
+        if (typeof source !== "string" || !isAbsolute(source) || source !== resolve(source) || !lstatSync(source).isFile()) {
+            throw new Error(`invalid finalized ${key}`);
         }
-        rmSync(path, {force: true});
+        if (key === "source_mockup" && readImageMetadata(source).mimeType !== "image/png") {
+            throw new Error("finalized source_mockup must be a PNG");
+        }
+        if (key === "source_plan") {
+            readContent(source);
+        }
     }
+    if ((input.mode === "approved-mockup" && input.source_mockup === null)
+        || (input.mode === "plan-driven" && (input.source_mockup !== null || input.source_plan === null))
+        || (input.mode === "freeform" && (input.source_mockup !== null || input.source_plan !== null))) {
+        throw new Error("finalized sources do not match the selected mode");
+    }
+    return input as unknown as FinalizedDesignInput;
 }
 
 /**
- * 拒绝与当前交付类型冲突的正式输出文件
- * @param runDir 设计运行目录
- * @param outputPath 当前交付输出路径
+ * 校验界面日期目录
+ * @param designDir 成品所在目录
  */
-function rejectOtherFinalizedOutputs(runDir: string, outputPath: string): void {
-    for (const extension of Object.values(EXTENSIONS)) {
-        const candidate = join(runDir, `finalized${extension}`);
-        if (candidate !== outputPath && existsSync(candidate)) {
-            throw new Error(`finalized design output conflict: unexpected ${basename(candidate)}`);
-        }
+function checkDirectory(designDir: string): void {
+    if (!isAbsolute(designDir) || designDir !== resolve(designDir)
+        || basename(dirname(designDir)) !== "designs"
+        || !/^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}$/.test(basename(designDir))
+        || !lstatSync(designDir).isDirectory()) {
+        throw new Error("finalized design requires an exact screen-date directory");
     }
 }
 
 /**
- * 校验最终设计交付元数据
- * @param value 待检查值
- * @param runDir 设计运行目录
- * @returns 有效元数据或空值
+ * 为本次页面准备固定日期目录
+ * @param stateRoot ParaX 状态根目录
+ * @param slug 当前项目标识
+ * @param screen 本次界面名称
  */
-function parseMetadata(value: unknown, runDir: string): FinalizedDesignMetadata | null {
-    if (
-        !isRecord(value)
-        || !exactKeys(value, METADATA_FIELDS)
-        || value.version !== 1
-        || typeof value.runId !== "string"
-        || !isRecord(value.source)
-        || !exactKeys(value.source, SOURCE_FIELDS)
-        || typeof value.source.type !== "string"
-        || typeof value.source.value !== "string"
-        || !FINALIZED_OUTPUT_TYPES.includes(value.outputType as FinalizedOutputType)
-        || typeof value.outputSha256 !== "string"
-        || !/^[a-f0-9]{64}$/.test(value.outputSha256)
-        || !Number.isInteger(value.outputBytes)
-        || (value.outputBytes as number) < 1
-        || (value.outputBytes as number) > MAX_FINALIZED_BYTES
-        || value.pretextVersion !== FINALIZED_PRETEXT_VERSION
-        || typeof value.outputPath !== "string"
-        || !validDate(value.createdAt)
-    ) {
-        return null;
+export function prepareFinalizedDesign(stateRoot: string, slug: string, screen: string): string {
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(screen)) {
+        throw new Error("design screen must use lowercase words separated by hyphens");
     }
-    const type = value.outputType as FinalizedOutputType;
-    const expectedPath = join(runDir, `finalized${EXTENSIONS[type]}`);
-    if (
-        resolve(value.outputPath) !== resolve(expectedPath)
-        || !existsSync(expectedPath)
-    ) {
-        return null;
-    }
-    for (const extension of Object.values(EXTENSIONS)) {
-        const candidate = join(runDir, `finalized${extension}`);
-        if (candidate !== expectedPath && existsSync(candidate)) {
-            return null;
-        }
-    }
-    let identity: {sha256: string; bytes: number};
-    try {
-        const output = lstatSync(expectedPath);
-        if (
-            output.isSymbolicLink()
-            || !output.isFile()
-            || !inside(realpathSync(runDir), realpathSync(expectedPath))
-        ) {
-            return null;
-        }
-        const content = readCanonicalOutput(expectedPath, "finalized output");
-        identity = {
-            sha256: createHash("sha256").update(content).digest("hex"),
-            bytes: content.length,
-        };
-    } catch (error) {
-        if ((error as Error).message.includes("canonical")) {
-            throw error;
-        }
-        return null;
-    }
-    if (identity.sha256 !== value.outputSha256 || identity.bytes !== value.outputBytes) {
-        return null;
-    }
-    const session = readDesignSession(runDir);
-    const source = value.source as unknown as DesignInputDescriptor;
-    if (
-        value.runId !== session.runId
-        || !sameInput(source, session.input)
-        || value.createdAt < session.createdAt
-    ) {
-        return null;
-    }
-    if (type === "html" && existsSync(join(runDir, "dependencies.json"))) {
-        return null;
-    }
-    if (type !== "html") {
-        readDependencyManifest(runDir, session.runId);
-    }
-    return {
-        version: 1,
-        runId: value.runId,
-        source: {type: source.type, value: source.value},
-        outputPath: expectedPath,
-        outputType: type,
-        outputSha256: identity.sha256,
-        outputBytes: identity.bytes,
-        pretextVersion: value.pretextVersion,
-        createdAt: value.createdAt,
-    };
+    const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    const designDir = join(resolve(stateRoot), "projects", safeSlug(slug), "designs", `${screen}-${date}`);
+    mkdirSync(designDir, {recursive: true});
+    checkDirectory(designDir);
+    return designDir;
 }
 
 /**
- * 保存设计运行的最终交付文件和元数据
- * @param options 运行目录来源文件类型和版本信息
- * @returns 写入后的最终交付元数据
+ * 在文件锁内读取十字段元数据及实际成品
+ * @param designDir 成品所在目录
  */
-function writeFinalizedDesignUnlocked(options: {
-    runDir: string;
-    source: DesignInputDescriptor;
-    stagedPath: string;
-    outputType: FinalizedOutputType;
-    pretextVersion: string;
-    now?: Date;
-}): FinalizedDesignMetadata {
-    const session = readDesignSession(options.runDir);
-    if (
-        !isRecord(options.source)
-        || !exactKeys(options.source, ["type", "value"])
-        || !sameInput(options.source, session.input)
-    ) {
-        throw new Error("finalized source does not match the design run input");
+function readFinalizedUnlocked(designDir: string): ListedFinalizedDesign {
+    checkDirectory(designDir);
+    const value = fieldsOf(JSON.parse(readContent(join(designDir, "finalized.json"))), METADATA_FIELDS);
+    const input = parseInput(Object.fromEntries(INPUT_FIELDS.map((key) => [key, value[key]])));
+    if (typeof value.html_file !== "string" || dirname(value.html_file) !== designDir
+        || !(EXTENSIONS[input.framework] as readonly string[]).some((extension) => basename(value.html_file as string) === `finalized.${extension}`)
+        || typeof value.date !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value.date)
+        || !Number.isFinite(Date.parse(value.date))
+        || typeof value.branch !== "string" || !value.branch.trim()
+        || basename(designDir).slice(0, -9) !== input.screen) {
+        throw new Error("invalid finalized output path, date, screen, or branch");
     }
-    if (!FINALIZED_OUTPUT_TYPES.includes(options.outputType)) {
-        throw new Error("invalid finalized output type");
-    }
-    if (options.pretextVersion !== FINALIZED_PRETEXT_VERSION) {
-        throw new Error(`finalized output requires Pretext ${FINALIZED_PRETEXT_VERSION}`);
-    }
-    if (!existsSync(options.stagedPath)) {
-        throw new Error("staged finalized output is missing");
-    }
-    const stagedFile = lstatSync(options.stagedPath);
-    if (stagedFile.isSymbolicLink() || !stagedFile.isFile()) {
-        throw new Error("staged finalized output must be a regular file");
-    }
-    if (extname(options.stagedPath).toLowerCase() !== EXTENSIONS[options.outputType]) {
-        throw new Error("staged finalized extension does not match the output type");
-    }
-    readCanonicalOutput(options.stagedPath, "staged finalized output");
-    const createdAt = (options.now ?? new Date()).toISOString();
-    if (createdAt < session.createdAt) {
-        throw new Error("finalized output cannot predate the design run");
-    }
-
-    const outputPath = join(options.runDir, `finalized${EXTENSIONS[options.outputType]}`);
-    const metadataPath = join(options.runDir, "finalized.json");
-    cleanupFinalizedTemps(options.runDir);
-    rejectOtherFinalizedOutputs(options.runDir, outputPath);
-    const dependencyPath = join(options.runDir, "dependencies.json");
-    if (options.outputType === "html" && existsSync(dependencyPath)) {
-        throw new Error("finalized design dependency conflict");
-    }
-    if (options.outputType !== "html" && existsSync(dependencyPath)) {
-        readDependencyManifest(options.runDir, session.runId);
-    }
-    if (existsSync(metadataPath)) {
-        let existing: FinalizedDesignMetadata;
-        try {
-            existing = readFinalizedDesignUnlocked(options.runDir);
-        } catch (error) {
-            throw new Error(`finalized design identity conflict: ${(error as Error).message}`);
-        }
-        if (
-            existing.runId !== session.runId
-            || !sameInput(existing.source, session.input)
-            || existing.outputType !== options.outputType
-            || existing.pretextVersion !== options.pretextVersion
-            || !sameFileBytes(options.stagedPath, existing.outputPath)
-        ) {
-            throw new Error("finalized design identity conflict");
-        }
-        return existing;
-    }
-
-    if (existsSync(outputPath)) {
-        const output = lstatSync(outputPath);
-        if (
-            output.isSymbolicLink()
-            || !output.isFile()
-            || !sameFileBytes(options.stagedPath, outputPath)
-        ) {
-            throw new Error("finalized design output conflict");
-        }
-    } else {
-        copyFileAtomic(options.stagedPath, outputPath);
-    }
-    if (options.outputType !== "html") {
-        const dependencies: FinalizedDependencyManifest = {
-            version: 1,
-            runId: session.runId,
-            dependencies: {"@chenglou/pretext": FINALIZED_PRETEXT_VERSION},
-        };
-        if (existsSync(dependencyPath)) {
-            readDependencyManifest(options.runDir, session.runId);
-        } else {
-            writeFileAtomic(dependencyPath, serializeJson(dependencies));
-        }
-    }
-    const identity = fileIdentity(outputPath);
-    const metadata: FinalizedDesignMetadata = {
-        version: 1,
-        runId: session.runId,
-        source: {...session.input},
-        outputPath,
-        outputType: options.outputType,
-        outputSha256: identity.sha256,
-        outputBytes: identity.bytes,
-        pretextVersion: options.pretextVersion,
-        createdAt,
-    };
-    writeFileAtomic(metadataPath, serializeJson(metadata));
-    return readFinalizedDesignUnlocked(options.runDir);
+    return {designDir, metadata: value as unknown as FinalizedDesignMetadata, content: readContent(value.html_file)};
 }
 
 /**
- * 保存设计运行的最终交付文件和元数据
- * @param options 运行目录来源文件类型和版本信息
- * @returns 严格读回的最终交付元数据
+ * 严格读取准确成品及元数据
+ * @param designDir 成品所在目录
+ */
+export function readFinalizedDesign(designDir: string): ListedFinalizedDesign {
+    checkDirectory(designDir);
+    return withFileLock(join(designDir, "finalized.json"), "finalized design read", () => readFinalizedUnlocked(designDir));
+}
+
+/**
+ * 保存用户确认的成品并回读实际内容
+ * @param options 准确目录、语义输入、成品源文件和当前分支
  */
 export function writeFinalizedDesign(options: {
-    runDir: string;
-    source: DesignInputDescriptor;
+    designDir: string;
+    input: unknown;
     stagedPath: string;
-    outputType: FinalizedOutputType;
-    pretextVersion: string;
-    now?: Date;
-}): FinalizedDesignMetadata {
-    return withDesignRunTransaction(
-        options.runDir,
-        "finalized design write",
-        () => writeFinalizedDesignUnlocked(options),
-    );
-}
-
-/**
- * 读取并校验设计运行的最终交付元数据
- * @param runDir 设计运行目录
- * @returns 最终交付元数据
- */
-function readFinalizedDesignUnlocked(runDir: string): FinalizedDesignMetadata {
-    const temp = readdirSync(runDir).find((name) => FINALIZED_TEMP_FILE.test(name));
-    if (temp) {
-        throw new Error(`interrupted finalized design transaction in ${runDir}: ${temp}`);
+    branch: string;
+}): ListedFinalizedDesign {
+    checkDirectory(options.designDir);
+    const input = parseInput(options.input);
+    const extension = extname(options.stagedPath).slice(1);
+    if (!(EXTENSIONS[input.framework] as readonly string[]).includes(extension)
+        || !options.branch.trim() || basename(options.designDir).slice(0, -9) !== input.screen) {
+        throw new Error("finalized extension, screen, or branch does not match the output");
     }
-    const path = join(runDir, "finalized.json");
-    const artifact = readJsonArtifact(path, "finalized design");
-    const metadata = parseMetadata(artifact!.value, runDir);
-    if (!metadata) {
-        throw new Error(`invalid finalized output or dependencies for design run ${basename(runDir)}`);
-    }
-    requireCanonicalJson(artifact!, metadata, path, "finalized design");
-    return metadata;
+    const content = readContent(options.stagedPath);
+    const htmlFile = join(options.designDir, `finalized.${extension}`);
+    const path = join(options.designDir, "finalized.json");
+    return withFileLock(path, "finalized design write", () => {
+        if (existsSync(path)) {
+            readFinalizedUnlocked(options.designDir);
+        }
+        const metadata: FinalizedDesignMetadata = {
+            source_mockup: input.source_mockup,
+            source_plan: input.source_plan,
+            mode: input.mode,
+            html_file: htmlFile,
+            pretext_tier: input.pretext_tier,
+            framework: input.framework,
+            iterations: input.iterations,
+            date: new Date().toISOString(),
+            screen: input.screen,
+            branch: options.branch,
+        };
+        writeFileAtomic(htmlFile, content);
+        writeFileAtomic(path, `${JSON.stringify(metadata, null, 2)}\n`);
+        const written = readFinalizedUnlocked(options.designDir);
+        if (written.content !== content || JSON.stringify(written.metadata) !== JSON.stringify(metadata)) {
+            throw new Error("finalized design readback does not match the written content");
+        }
+        return written;
+    });
 }
 
 /**
- * 读取并校验设计运行的最终交付元数据
- * @param runDir 设计运行目录
- * @returns 最终交付元数据
- */
-export function readFinalizedDesign(runDir: string): FinalizedDesignMetadata {
-    return withDesignRunTransaction(
-        runDir,
-        "finalized design read",
-        () => readFinalizedDesignUnlocked(runDir),
-    );
-}
-
-/**
- * 读取最终交付声明的依赖
- * @param runDir 设计运行目录
- * @returns 最终交付依赖
- */
-export function readFinalizedDependencies(runDir: string): FinalizedDependencies {
-    return withDesignRunTransaction(
-        runDir,
-        "finalized dependencies read",
-        () => {
-            const metadata = readFinalizedDesignUnlocked(runDir);
-            if (metadata.outputType === "html") {
-                return {};
-            }
-            const manifest = readDependencyManifest(runDir, metadata.runId);
-            return {...manifest!.dependencies};
-        },
-    );
-}
-
-/**
- * 列出项目中有效的最终设计交付
+ * 列出当前项目所有带元数据的成品
  * @param stateRoot ParaX 状态根目录
- * @param slug 项目标识
- * @returns 最终设计交付列表
+ * @param slug 当前项目标识
  */
 export function listFinalizedDesigns(stateRoot: string, slug: string): ListedFinalizedDesign[] {
-    const found: ListedFinalizedDesign[] = [];
-    for (const run of listDesignRuns(stateRoot, slug)) {
-        const metadata = withDesignRunTransaction(
-            run.runDir,
-            "finalized design family read",
-            () => {
-                if (!existsSync(join(run.runDir, "finalized.json"))) {
-                    if (hasFinalizedState(run.runDir)) {
-                        throw new Error(`incomplete finalized design in ${run.runDir}`);
-                    }
-                    return null;
-                }
-                return readFinalizedDesignUnlocked(run.runDir);
-            },
-        );
-        if (metadata !== null) {
-            found.push({...run, metadata});
-        }
+    const root = join(resolve(stateRoot), "projects", safeSlug(slug), "designs");
+    if (!existsSync(root)) {
+        return [];
     }
-    return found;
-}
-
-/**
- * 按运行编号查找最终设计交付
- * @param stateRoot ParaX 状态根目录
- * @param slug 项目标识
- * @param runId 设计运行编号
- * @returns 唯一匹配的最终交付或空值
- */
-export function resolveFinalizedDesign(
-    stateRoot: string,
-    slug: string,
-    runId: string,
-): ListedFinalizedDesign | null {
-    const matches = listFinalizedDesigns(stateRoot, slug)
-        .filter((item) => item.metadata.runId === runId);
-    if (matches.length > 1) {
-        throw new Error(`finalized design run ID is ambiguous: ${runId}`);
-    }
-    return matches[0] ?? null;
-}
-
-/**
- * 列出绑定指定计划的最终设计交付
- * @param stateRoot ParaX 状态根目录
- * @param slug 项目标识
- * @param plan 计划文件名
- * @returns 绑定计划的最终交付列表
- */
-export function listFinalizedForPlan(
-    stateRoot: string,
-    slug: string,
-    plan: string,
-): ListedFinalizedDesign[] {
-    if (basename(plan) !== plan || !plan.trim()) {
-        throw new Error("selected Plan must be a basename");
-    }
-    return listFinalizedDesigns(stateRoot, slug).filter((item) => item.session.plan === plan);
+    return readdirSync(root, {withFileTypes: true})
+        .filter((entry) => entry.isDirectory() && /^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}$/.test(entry.name))
+        .map((entry) => join(root, entry.name))
+        .filter((designDir) => existsSync(join(designDir, "finalized.json")))
+        .sort()
+        .map(readFinalizedDesign);
 }

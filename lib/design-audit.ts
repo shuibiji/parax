@@ -1,222 +1,18 @@
 /**
- * @fileoverview 管理设计审计证据、截图与最终报告
+ * @fileoverview 管理设计审查主报告与回归基线
  */
 
-import {createHash, randomUUID} from "node:crypto";
-import {
-    chmodSync,
-    copyFileSync,
-    existsSync,
-    lstatSync,
-    mkdirSync,
-    readdirSync,
-    readFileSync,
-    realpathSync,
-    renameSync,
-    rmSync,
-    statSync,
-} from "node:fs";
-import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
+import {existsSync, lstatSync, mkdirSync, readFileSync} from "node:fs";
+import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
-import {
-    MAX_SCREENSHOT_DIMENSION,
-    MAX_SCREENSHOT_PIXELS,
-    validateBrowserUrl,
-} from "./browser-commands.ts";
+import {validateBrowserUrl} from "./browser-commands.ts";
 import {readImageMetadata} from "./image-metadata.ts";
-import {readVisualComparisonArtifact} from "./design-visual-comparison.ts";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
+import {safeSlug} from "./project-settings.ts";
+import {sanitizeBranch, slugify} from "../bin/parax-slug.ts";
 
-// 设计审计所关联的计划、批准图片与成品记录
-export interface DesignAuditComparison {
-    plan?: string;
-    mockupPath?: string;
-    finalizedRunId?: string;
-}
-
-// 设计审计截图所属阶段
-export type DesignAuditScreenshotPhase = "evidence" | "before" | "after";
-
-// 已登记截图的尺寸、路径与时间信息
-export interface DesignAuditScreenshot {
-    id: string;
-    phase: DesignAuditScreenshotPhase;
-    width: number;
-    height: number;
-    path: string;
-    sha256: string;
-    addedAt: string;
-}
-
-// 设计审计的持久化状态
-export interface DesignAuditState {
-    version: 1;
-    auditId: string;
-    slug: string;
-    targetUrl: string;
-    compared: DesignAuditComparison;
-    status: "open" | "finalized";
-    screenshots: DesignAuditScreenshot[];
-    reportPath: string | null;
-    reportSha256: string | null;
-    reportBytes: number | null;
-    summary: string | null;
-    createdAt: string;
-    updatedAt: string;
-    finalizedAt: string | null;
-}
-
-// 枚举结果中的审计目录与状态
-export interface ListedDesignAudit {
-    auditDir: string;
-    audit: DesignAuditState;
-}
-
-// 审计标识符允许的格式
-const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-// 计划文件名的固定结构
-const PLAN_BASENAME = /^.+-plan-\d{8}-\d{6}\.md$/;
 // 需要从 URL 中遮蔽的敏感查询键
 const SENSITIVE_QUERY_KEY = /auth|code|credential|key|password|secret|session|signature|token/i;
-// 审计状态的固定字段
-const AUDIT_FIELDS = [
-    "version",
-    "auditId",
-    "slug",
-    "targetUrl",
-    "compared",
-    "status",
-    "screenshots",
-    "reportPath",
-    "reportSha256",
-    "reportBytes",
-    "summary",
-    "createdAt",
-    "updatedAt",
-    "finalizedAt",
-] as const;
-// 审计截图记录的固定字段
-const SCREENSHOT_FIELDS = ["id", "phase", "width", "height", "path", "sha256", "addedAt"] as const;
-// 审计原子写入临时文件的固定模式
-const AUDIT_TEMP_FILE = /^(?:audit\.json|report\.md)\.\d+\.[0-9a-f-]{36}\.tmp$/;
-
-// 尚未完成结构校验的审计 JSON
-interface RawJsonArtifact {
-    content: string;
-    value: unknown;
-}
-
-/**
- * 序列化设计审计的规范 JSON 字节
- * @param value 待序列化的值
- * @returns 使用 LF 且仅含一个结尾换行的 JSON
- */
-function serializeJson(value: unknown): string {
-    return `${JSON.stringify(value, null, 2)}\n`;
-}
-
-/**
- * 返回设计审计项目族的锁目标
- * @param auditDir 单个审计目录
- * @returns 位于项目目录中的锁目标
- */
-function auditFamilyLockTarget(auditDir: string): string {
-    return join(dirname(dirname(auditDir)), ".parax-design-audits");
-}
-
-/**
- * 串行执行设计审计项目族事务
- * @param auditDir 单个审计目录
- * @param label 事务操作名称
- * @param action 锁内执行的操作
- * @returns 操作结果
- */
-function withAuditTransaction<T>(
-    auditDir: string,
-    label: string,
-    action: () => T,
-): T {
-    return withFileLock(auditFamilyLockTarget(auditDir), label, action);
-}
-
-/**
- * 读取并校验设计审计状态的基础字节
- * @param auditDir 审计目录
- * @returns 原始字节和解析值
- */
-function readAuditArtifact(auditDir: string): RawJsonArtifact {
-    const path = join(auditDir, "audit.json");
-    if (!existsSync(path)) {
-        throw new Error(`design audit state is missing in ${auditDir}`);
-    }
-    const file = lstatSync(path);
-    if (file.isSymbolicLink() || !file.isFile()) {
-        throw new Error(`design audit state must be a regular file in ${auditDir}`);
-    }
-    const content = readFileSync(path, "utf8");
-    if (
-        content.includes("\0")
-        || content.includes("\r")
-        || !content.endsWith("\n")
-        || content.endsWith("\n\n")
-    ) {
-        throw new Error(`invalid design audit canonical bytes in ${path}`);
-    }
-    try {
-        return {content, value: JSON.parse(content) as unknown};
-    } catch (error) {
-        throw new Error(`cannot parse design audit in ${auditDir}: ${(error as Error).message}`);
-    }
-}
-
-/**
- * 读取规范的设计审计报告正文
- * @param path 报告文件路径
- * @param label 报告用途名称
- * @returns 已校验的报告字节
- */
-function readCanonicalReport(path: string, label: string): Buffer {
-    const file = lstatSync(path);
-    if (file.isSymbolicLink() || !file.isFile()) {
-        throw new Error(`${label} must be a regular file`);
-    }
-    const content = readFileSync(path);
-    const text = content.toString("utf8");
-    if (
-        content.length < 1
-        || content.length > 5 * 1024 * 1024
-        || !Buffer.from(text, "utf8").equals(content)
-        || text.includes("\0")
-        || text.includes("\r")
-        || !text.endsWith("\n")
-        || text.endsWith("\n\n")
-        || !text.trim()
-    ) {
-        throw new Error(`${label} must use canonical UTF-8 LF bytes and one final newline`);
-    }
-    return content;
-}
-
-/**
- * 清理设计审计中断后留下的原子临时文件
- * @param auditDir 审计目录
- */
-function cleanupAuditTemps(auditDir: string): void {
-    if (!existsSync(auditDir)) {
-        return;
-    }
-    for (const name of readdirSync(auditDir)) {
-        if (!AUDIT_TEMP_FILE.test(name)) {
-            continue;
-        }
-        const path = join(auditDir, name);
-        const file = lstatSync(path);
-        if (file.isSymbolicLink() || !file.isFile()) {
-            throw new Error(`invalid design audit temporary file ${path}`);
-        }
-        rmSync(path, {force: true});
-    }
-}
 
 /**
  * 判断值是否为普通记录对象
@@ -226,54 +22,6 @@ function cleanupAuditTemps(auditDir: string): void {
  */
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * 校验值是否为规范的 ISO 时间字符串
- *
- * @param value 待检查的值
- * @returns 时间字符串是否有效且已规范化
- */
-function validDate(value: unknown): value is string {
-    if (typeof value !== "string") {
-        return false;
-    }
-    try {
-        return new Date(value).toISOString() === value;
-    } catch {
-        return false;
-    }
-}
-
-/**
- * 判断记录是否恰好包含指定键集合
- *
- * @param value 待检查的记录
- * @param keys 允许且必须存在的键
- * @returns 记录键集合是否完全匹配
- */
-function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
-    const actual = Object.keys(value).sort();
-    const expected = [...keys].sort();
-    return actual.length === expected.length
-        && expected.every((key, index) => actual[index] === key);
-}
-
-/**
- * 判断子路径是否位于父目录内
- *
- * @param parent 父目录路径
- * @param child 待检查的子路径
- * @returns 子路径是否位于父目录内或与其相同
- */
-function inside(parent: string, child: string): boolean {
-    const relativePath = relative(parent, child);
-    return relativePath === ""
-        || (
-            relativePath !== ".."
-            && !relativePath.startsWith(`..${sep}`)
-            && !isAbsolute(relativePath)
-        );
 }
 
 /**
@@ -304,707 +52,769 @@ function redactUrl(value: string): string {
     return url.href;
 }
 
+// 主报告的固定节点顺序
+const REPORT_SECTIONS = [
+    "Scope", "First Impression", "Inferred Design System", "Interaction Flows",
+    "Cross-Page Consistency", "Findings", "Scores", "Regression", "Quick Wins", "Summary", "PR Summary",
+] as const;
+// 十个审查维度及显示名称和权重
+const REPORT_CATEGORIES = {
+    hierarchy: ["Visual Hierarchy", 15], typography: ["Typography", 15], spacing: ["Spacing & Layout", 15],
+    color: ["Color & Contrast", 10], interaction: ["Interaction States", 10], responsive: ["Responsive", 10],
+    content: ["Content Quality", 10], aiSlop: ["AI Slop", 5], motion: ["Motion", 5], performance: ["Performance Feel", 5],
+} as const;
+// 问题的固定标签及对应语义字段
+const FINDING_LABELS = {
+    title: "Title", impact: "Impact", category: "Category", page: "Page", evidence: "Evidence",
+    fixStatus: "Fix Status", commitSha: "Commit SHA", filesChanged: "Files Changed", before: "Before", after: "After",
+} as const;
+// 问题的固定正文节点
+const FINDING_BODIES = {observation: "Observation", recommendation: "Recommendation", fixResult: "Fix Result"} as const;
+// 标签下使用列表的字段
+const FINDING_LISTS = ["evidence", "filesChanged", "before", "after"];
+
+// 修复前与修复后使用相同的评分结构
+interface ReportGrades {
+    designScore: string;
+    aiSlopScore: string;
+    categoryGrades: Record<keyof typeof REPORT_CATEGORIES, string>;
+}
+
+// 每个问题的语义数据
+interface ReportFinding {
+    id: string;
+    title: string;
+    impact: "high" | "medium" | "polish";
+    category: keyof typeof REPORT_CATEGORIES;
+    page: string;
+    evidence: string[];
+    observation: string;
+    recommendation: string;
+    fixStatus?: "verified" | "best-effort" | "reverted" | "deferred";
+    commitSha?: string;
+    filesChanged?: string[];
+    before?: string[];
+    after?: string[];
+    fixResult?: string;
+}
+
+// 回归比较所需的六字段初始记录
+interface ReportBaseline extends ReportGrades {
+    date: string;
+    url: string;
+    findings: Array<Pick<ReportFinding, "id" | "title" | "impact" | "category">>;
+}
+
+// 主报告的准确路径、原文及已完成节点
+interface ReportSnapshot {
+    reportPath: string;
+    content: string;
+    sections: Record<string, string>;
+    findings: ReportFinding[];
+    scores: {baseline: ReportGrades; final: ReportGrades | null; rationale: string} | null;
+}
+
+// Markdown 实际标题的行边界
+interface ReportHeading {
+    level: number;
+    title: string;
+    start: number;
+    body: number;
+    end: number;
+}
+
 /**
- * 校验并规范化审计关联记录
- *
- * @param value 待规范化的关联记录
- * @returns 仅包含有效字段的关联记录
+ * 定位报告中的实际标题并忽略引用和代码示例
+ * @param content 完整 Markdown
  */
-function normalizeCompared(value: unknown): DesignAuditComparison {
-    if (!isRecord(value)) {
-        throw new Error("design audit comparison must be an object");
-    }
-    const allowed = new Set(["plan", "mockupPath", "finalizedRunId"]);
-    if (Object.keys(value).some((key) => !allowed.has(key))) {
-        throw new Error("design audit comparison has unknown fields");
-    }
-    const result: DesignAuditComparison = {};
-    if (value.plan !== undefined) {
-        if (
-            typeof value.plan !== "string"
-            || basename(value.plan) !== value.plan
-            || !PLAN_BASENAME.test(value.plan)
-        ) {
-            throw new Error("compared Plan must be a canonical Plan basename");
+function reportHeadings(content: string): ReportHeading[] {
+    const headings: ReportHeading[] = [];
+    let fence: {char: string; length: number} | null = null;
+    let comment = false;
+    const lines = content.split("\n");
+    for (const [index, line] of lines.entries()) {
+        if (comment || /^ {0,3}<!--/.test(line)) {
+            comment = !line.includes("-->");
+            continue;
         }
-        result.plan = value.plan;
-    }
-    for (const key of ["mockupPath", "finalizedRunId"] as const) {
-        const item = value[key];
-        if (item !== undefined) {
-            if (typeof item !== "string" || (key === "mockupPath" ? !isAbsolute(item) : !ID.test(item))) {
-                throw new Error(`invalid compared ${key}`);
+        const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        if (marker) {
+            if (fence === null) {
+                fence = {char: marker[1]![0]!, length: marker[1]!.length};
+            } else if (marker[1]![0] === fence.char && marker[1]!.length >= fence.length && !marker[2]!.trim()) {
+                fence = null;
             }
-            result[key] = item;
+            continue;
+        }
+        if (fence !== null) {
+            continue;
+        }
+        const heading = /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(line);
+        if (heading) {
+            headings.push({level: heading[1]!.length, title: heading[2]!, start: index, body: index + 1, end: lines.length});
+        }
+    }
+    if (fence !== null || comment) {
+        throw new Error("design report has an unclosed Markdown fence or comment");
+    }
+    for (const [index, heading] of headings.entries()) {
+        heading.end = headings.slice(index + 1).find((next) => next.level <= heading.level)?.start ?? lines.length;
+    }
+    return headings;
+}
+
+/**
+ * 校验封闭语义对象的字段
+ * @param value 待校验值
+ * @param required 必需字段
+ * @param optional 可选字段
+ */
+function reportObject(value: unknown, required: readonly string[], optional: readonly string[] = []): Record<string, unknown> {
+    if (!isRecord(value) || !required.every((key) => Object.hasOwn(value, key))
+        || Object.keys(value).some((key) => !required.includes(key) && !optional.includes(key))) {
+        throw new Error(`design report requires fields: ${required.join(", ")}; optional: ${optional.join(", ")}`);
+    }
+    return value;
+}
+
+/**
+ * 校验非空语义文本
+ * @param value 待校验值
+ */
+function reportText(value: unknown): string {
+    if (typeof value !== "string" || !value.trim() || value.includes("\0")) {
+        throw new Error("design report text must be non-empty");
+    }
+    return value.replaceAll("\r\n", "\n").trim();
+}
+
+/**
+ * 将标签值转义为单行 Markdown 并保留原字符
+ * @param value 标签语义值
+ */
+function reportInline(value: unknown): string {
+    return reportText(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;").replaceAll("\n", "&#10;").replace(/([\\`*_\[\]#|])/g, "\\$1");
+}
+
+/**
+ * 读取标签值的原始语义
+ * @param value 已转义的标签值
+ */
+function reportUnescape(value: string): string {
+    return value.replace(/\\([\\`*_\[\]#|])/g, "$1").replaceAll("&#10;", "\n")
+        .replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&");
+}
+
+/**
+ * 保留正文而不让正文标题接管固定节点
+ * @param value 模型提供的正文
+ */
+function reportBody(value: unknown): string {
+    const text = reportText(value);
+    const lines = text.split("\n");
+    for (const heading of reportHeadings(text)) {
+        lines[heading.start] = lines[heading.start]!.replace(/^( {0,3})#/, "$1\\#");
+    }
+    return lines.join("\n");
+}
+
+/**
+ * 完整读取准确的普通 UTF-8 文件
+ * @param path 文件绝对路径
+ */
+function reportFile(path: string): string {
+    if (!isAbsolute(path) || resolve(path) !== path || !lstatSync(path).isFile()) {
+        throw new Error(`design report requires an exact regular file: ${path}`);
+    }
+    return reportText(new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(path))) + "\n";
+}
+
+/**
+ * 校验真实截图路径和图片内容
+ * @param value 截图路径列表
+ */
+function reportImages(value: unknown): string[] {
+    if (!Array.isArray(value) || value.length === 0) {
+        throw new Error("design report requires at least one actual screenshot");
+    }
+    return value.map((path) => {
+        if (typeof path !== "string" || !isAbsolute(path) || path !== resolve(path) || !lstatSync(path).isFile()) {
+            throw new Error("design report screenshot must be an exact regular file");
+        }
+        const image = readImageMetadata(path);
+        if (image.mimeType !== "image/png") {
+            throw new Error("design report screenshot must be a PNG");
+        }
+        return path;
+    });
+}
+
+/**
+ * 校验十类评分而不推导评分数值
+ * @param value 本阶段评分
+ */
+function reportGrades(value: unknown): ReportGrades {
+    const grades = reportObject(value, ["designScore", "aiSlopScore", "categoryGrades"]);
+    const categories = reportObject(grades.categoryGrades, Object.keys(REPORT_CATEGORIES));
+    for (const grade of [grades.designScore, grades.aiSlopScore, ...Object.values(categories)]) {
+        if (typeof grade !== "string" || !/^[ABCDF][+-]?$/.test(grade)) {
+            throw new Error("design report grades must be letter grades");
+        }
+    }
+    return grades as unknown as ReportGrades;
+}
+
+/**
+ * 校验一个问题及其实际引用
+ * @param value 完整问题语义
+ */
+function reportFinding(value: unknown): ReportFinding {
+    const required = ["id", "title", "impact", "category", "page", "evidence", "observation", "recommendation"];
+    const data = reportObject(value, required, ["fixStatus", "commitSha", "filesChanged", "before", "after", "fixResult"]);
+    if (typeof data.id !== "string" || !/^FINDING-\d{3}$/.test(data.id)
+        || !["high", "medium", "polish"].includes(data.impact as string)
+        || typeof data.category !== "string" || !Object.hasOwn(REPORT_CATEGORIES, data.category)) {
+        throw new Error("invalid design report finding ID, impact, or category");
+    }
+    for (const key of ["title", "observation", "recommendation", "fixResult", "commitSha"]) {
+        if (Object.hasOwn(data, key)) {
+            reportText(data[key]);
+        }
+    }
+    data.page = redactUrl(reportText(data.page));
+    reportImages(data.evidence);
+    for (const key of ["before", "after"]) {
+        if (Object.hasOwn(data, key)) {
+            reportImages(data[key]);
+        }
+    }
+    if (Object.hasOwn(data, "filesChanged") && (!Array.isArray(data.filesChanged)
+        || data.filesChanged.length === 0 || data.filesChanged.some((path) => typeof path !== "string" || !path.trim()))) {
+        throw new Error("design report filesChanged must list actual changed files");
+    }
+    if (Object.hasOwn(data, "fixStatus") && !["verified", "best-effort", "reverted", "deferred"].includes(data.fixStatus as string)) {
+        throw new Error("invalid design report fix status");
+    }
+    return data as unknown as ReportFinding;
+}
+
+/**
+ * 读取固定标签和列表而不匹配正文示例
+ * @param content 标签区域正文
+ * @param labels 语义字段与显示标签
+ * @param lists 使用列表的语义字段
+ */
+function reportFields(content: string, labels: Record<string, string>, lists: readonly string[]): Record<string, unknown> {
+    const result: Record<string, unknown> = {};
+    let current: string | null = null;
+    for (const line of content.split("\n")) {
+        if (!line.trim()) {
+            continue;
+        }
+        const field = /^- ([^:]+):(?: (.*))?$/.exec(line);
+        if (field) {
+            current = Object.keys(labels).find((key) => labels[key] === field[1]) ?? null;
+            if (current === null || Object.hasOwn(result, current)) {
+                throw new Error(`unknown or duplicate design report field: ${field[1]}`);
+            }
+            if (lists.includes(current) || field[2] === undefined) {
+                if (field[2]) {
+                    throw new Error(`design report ${field[1]} must use a list`);
+                }
+                result[current] = [];
+            } else {
+                result[current] = reportUnescape(field[2] ?? "");
+            }
+        } else if (current !== null && Array.isArray(result[current]) && line.startsWith("  - ")) {
+            (result[current] as string[]).push(reportUnescape(line.slice(4)));
+        } else {
+            throw new Error("invalid design report field boundary");
         }
     }
     return result;
 }
 
 /**
- * 以受限权限写入审计状态
- *
- * @param auditDir 审计目录
- * @param audit 待持久化的审计状态
+ * 渲染标签及其列表
+ * @param data 字段语义值
+ * @param labels 固定标签
+ * @param lists 列表字段
  */
-function writeState(auditDir: string, audit: DesignAuditState): void {
-    mkdirSync(auditDir, {recursive: true, mode: 0o700});
-    chmodSync(auditDir, 0o700);
-    const target = join(auditDir, "audit.json");
-    writeFileAtomic(target, serializeJson(audit));
-    chmodSync(target, 0o600);
+function renderReportFields(data: Record<string, unknown>, labels: Record<string, string>, lists: readonly string[]): string {
+    return Object.entries(labels).filter(([key]) => Object.hasOwn(data, key)).map(([key, label]) => {
+        if (lists.includes(key) || Array.isArray(data[key])) {
+            return `- ${label}:\n${(data[key] as unknown[]).map((item) => `  - ${reportInline(item)}`).join("\n")}`;
+        }
+        return `- ${label}: ${reportInline(data[key])}`;
+    }).join("\n");
 }
 
 /**
- * 通过临时文件原子复制审计产物
- *
- * @param source 源文件路径
- * @param target 目标文件路径
+ * 从问题节点读取字段与三个正文节点
+ * @param id 当前报告内的问题编号
+ * @param content 此问题的完整正文
  */
-function copyFileAtomic(source: string, target: string): void {
-    const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
-    try {
-        mkdirSync(dirname(target), {recursive: true, mode: 0o700});
-        copyFileSync(source, temp);
-        renameSync(temp, target);
-        chmodSync(target, 0o600);
-    } catch (error) {
-        rmSync(temp, {force: true});
-        throw error;
+function parseReportFinding(id: string, content: string): ReportFinding {
+    const lines = content.split("\n");
+    const headings = reportHeadings(content);
+    const data = reportFields(lines.slice(0, headings[0]?.start ?? lines.length).join("\n"), FINDING_LABELS, FINDING_LISTS);
+    for (const heading of headings) {
+        const key = Object.keys(FINDING_BODIES).find((key) => FINDING_BODIES[key as keyof typeof FINDING_BODIES] === heading.title);
+        if (heading.level !== 4 || !key || Object.hasOwn(data, key)) {
+            throw new Error("unknown or duplicate design report finding body");
+        }
+        data[key] = lines.slice(heading.body, heading.end).join("\n").trim();
     }
+    return reportFinding({id, ...data});
 }
 
 /**
- * 校验 PNG 文件及其按上限缩放后的尺寸
- *
- * @param path PNG 文件路径
- * @param width 声明的视口宽度
- * @param height 声明的视口高度
- * @returns 文件格式与尺寸是否匹配
+ * 渲染一个问题的固定结构
+ * @param finding 完整问题语义
  */
-function validPng(path: string, width: number, height: number): boolean {
-    try {
-        const metadata = readImageMetadata(path);
-        if (metadata.mimeType !== "image/png") {
-            return false;
-        }
-        const longest = Math.max(width, height);
-        if (longest <= MAX_SCREENSHOT_DIMENSION) {
-            return metadata.width === width && metadata.height === height;
-        }
-        const scale = MAX_SCREENSHOT_DIMENSION / longest;
-        return metadata.width === Math.max(1, Math.round(width * scale))
-            && metadata.height === Math.max(1, Math.round(height * scale));
-    } catch {
-        return false;
-    }
+function renderReportFinding(finding: ReportFinding): string {
+    const data = finding as unknown as Record<string, unknown>;
+    return `### ${finding.id}\n\n${renderReportFields(data, FINDING_LABELS, FINDING_LISTS)}\n\n`
+        + Object.entries(FINDING_BODIES).filter(([key]) => Object.hasOwn(data, key))
+            .map(([key, title]) => `#### ${title}\n\n${reportBody(data[key])}`).join("\n\n") + "\n";
 }
 
 /**
- * 解析并校验磁盘中的审计状态及其证据文件
- *
- * @param value 待解析的原始值
- * @param auditDir 审计目录
- * @returns 有效的审计状态，校验失败时返回 null
+ * 读取评分表的固定行列
+ * @param content Scores 节正文
  */
-function parseAudit(value: unknown, auditDir: string): DesignAuditState | null {
-    if (
-        !isRecord(value)
-        || !exactKeys(value, AUDIT_FIELDS)
-        || value.version !== 1
-        || typeof value.auditId !== "string"
-        || !ID.test(value.auditId)
-        || value.auditId !== basename(auditDir)
-        || typeof value.slug !== "string"
-        || !ID.test(value.slug)
-        || value.slug !== basename(dirname(dirname(auditDir)))
-        || typeof value.targetUrl !== "string"
-        || !isRecord(value.compared)
-        || !["open", "finalized"].includes(value.status as string)
-        || !Array.isArray(value.screenshots)
-        || !validDate(value.createdAt)
-        || !validDate(value.updatedAt)
-        || value.updatedAt < value.createdAt
-        || !(value.finalizedAt === null || validDate(value.finalizedAt))
-    ) {
-        return null;
+function parseReportScores(content: string): NonNullable<ReportSnapshot["scores"]> {
+    const lines = content.split("\n");
+    const headings = reportHeadings(content);
+    if (headings.length !== 2 || headings[0]?.title !== "Headline Scores" || headings[1]?.title !== "Category Grades"
+        || headings.some((heading) => heading.level !== 3)) {
+        throw new Error("invalid design report score headings");
     }
-    let compared: DesignAuditComparison;
-    try {
-        compared = normalizeCompared(value.compared as DesignAuditComparison);
-    } catch {
-        return null;
-    }
-    let targetUrl: string;
-    try {
-        targetUrl = redactUrl(value.targetUrl);
-    } catch {
-        return null;
-    }
-    if (targetUrl !== value.targetUrl) {
-        return null;
-    }
-
-    const screenshots: DesignAuditScreenshot[] = [];
-    const screenshotIds = new Set<string>();
-    let lastAddedAt = value.createdAt;
-    for (const item of value.screenshots) {
-        if (
-            !isRecord(item)
-            || !exactKeys(item, SCREENSHOT_FIELDS)
-        ) {
-            return null;
+    const baseline = {categoryGrades: {}} as ReportGrades;
+    const final = {categoryGrades: {}} as ReportGrades;
+    let populated = 0;
+    let rationale = "";
+    for (const [index, heading] of headings.entries()) {
+        const rows = lines.slice(heading.body, heading.end).join("\n").trim().split("\n");
+        const labels = index === 0 ? ["Design Score", "AI Slop Score"] : Object.values(REPORT_CATEGORIES).map(([label]) => label);
+        const header = index === 0 ? "| Score | Baseline | Final |" : "| Category | Weight | Baseline | Final |";
+        if (rows[0] !== header || !/^\|(?: --- \|){3,4}$/.test(rows[1] ?? "")) {
+            throw new Error("invalid design report score table");
         }
-        const phase = item.phase as DesignAuditScreenshotPhase;
-        if (
-            typeof item.id !== "string"
-            || !ID.test(item.id)
-            || !(["evidence", "before", "after"] as const).includes(phase)
-            || !Number.isInteger(item.width)
-            || (item.width as number) < 1
-            || !Number.isInteger(item.height)
-            || (item.height as number) < 1
-            || (item.width as number) * (item.height as number) > MAX_SCREENSHOT_PIXELS
-            || typeof item.path !== "string"
-            || typeof item.sha256 !== "string"
-            || !/^[a-f0-9]{64}$/.test(item.sha256)
-            || !validDate(item.addedAt)
-            || item.addedAt < lastAddedAt
-        ) {
-            return null;
-        }
-        const expectedPath = join(auditDir, "screenshots", `${item.id}.png`);
-        if (
-            screenshotIds.has(item.id)
-            || resolve(item.path) !== resolve(expectedPath)
-            || !existsSync(item.path)
-            || lstatSync(item.path).isSymbolicLink()
-            || !lstatSync(item.path).isFile()
-            || !validPng(item.path, item.width as number, item.height as number)
-        ) {
-            return null;
-        }
-        try {
-            const metadata = readImageMetadata(item.path);
-            if (
-                metadata.sha256 !== item.sha256
-                || !inside(realpathSync(auditDir), realpathSync(item.path))
-            ) {
-                return null;
+        for (const [row, label] of labels.entries()) {
+            const cells = rows[row + 2]?.split("|").slice(1, -1).map((cell) => cell.trim());
+            if (!cells || cells.length !== (index === 0 ? 3 : 4) || cells[0] !== label) {
+                throw new Error("invalid design report score row");
             }
-        } catch {
-            return null;
+            const before = cells.at(-2)!;
+            const after = cells.at(-1)!;
+            populated += after === "" ? 0 : 1;
+            if (index === 0) {
+                const key = row === 0 ? "designScore" : "aiSlopScore";
+                baseline[key] = before;
+                final[key] = after;
+            } else {
+                const key = Object.keys(REPORT_CATEGORIES)[row] as keyof typeof REPORT_CATEGORIES;
+                if (cells[1] !== `${REPORT_CATEGORIES[key][1]}%`) {
+                    throw new Error("invalid design report category weight");
+                }
+                baseline.categoryGrades[key] = before;
+                final.categoryGrades[key] = after;
+            }
         }
-        screenshotIds.add(item.id);
-        screenshots.push({
-            id: item.id,
-            phase,
-            width: item.width as number,
-            height: item.height as number,
-            path: item.path,
-            sha256: item.sha256,
-            addedAt: item.addedAt,
-        });
-        lastAddedAt = item.addedAt;
+        const tail = rows.slice(labels.length + 2).join("\n").trim();
+        if (index === 0 && tail) {
+            throw new Error("unexpected design report headline score content");
+        }
+        rationale = tail;
     }
-
-    const status = value.status as DesignAuditState["status"];
-    if (status === "open") {
-        if (
-            value.reportPath !== null
-            || value.reportSha256 !== null
-            || value.reportBytes !== null
-            || value.summary !== null
-            || value.finalizedAt !== null
-        ) {
-            return null;
-        }
-    } else {
-        if (
-            screenshots.length === 0
-            || typeof value.reportPath !== "string"
-            || resolve(value.reportPath) !== resolve(join(auditDir, "report.md"))
-            || typeof value.reportSha256 !== "string"
-            || !/^[a-f0-9]{64}$/.test(value.reportSha256)
-            || !Number.isInteger(value.reportBytes)
-            || (value.reportBytes as number) < 1
-            || (value.reportBytes as number) > 5 * 1024 * 1024
-            || typeof value.summary !== "string"
-            || value.summary.trim() !== value.summary
-            || value.summary.length === 0
-            || !validDate(value.finalizedAt)
-            || value.finalizedAt !== value.updatedAt
-            || value.finalizedAt < lastAddedAt
-        ) {
-            return null;
-        }
-        try {
-            if (
-                !existsSync(value.reportPath)
-                || lstatSync(value.reportPath).isSymbolicLink()
-                || !lstatSync(value.reportPath).isFile()
-                || !inside(realpathSync(auditDir), realpathSync(value.reportPath))
-            ) {
-                return null;
-            }
-            const report = readCanonicalReport(value.reportPath, "design audit report");
-            if (
-                report.length !== value.reportBytes
-                || createHash("sha256").update(report).digest("hex") !== value.reportSha256
-            ) {
-                return null;
-            }
-        } catch (error) {
-            if ((error as Error).message.includes("canonical")) {
-                throw error;
-            }
-            return null;
-        }
+    if (populated !== 0 && populated !== 12) {
+        throw new Error("design report final scores must include all twelve grades");
     }
-    return {
-        version: 1,
-        auditId: value.auditId,
-        slug: value.slug,
-        targetUrl,
-        compared,
-        status,
-        screenshots,
-        reportPath: value.reportPath as string | null,
-        reportSha256: value.reportSha256 as string | null,
-        reportBytes: value.reportBytes as number | null,
-        summary: value.summary as string | null,
-        createdAt: value.createdAt,
-        updatedAt: value.updatedAt,
-        finalizedAt: value.finalizedAt as string | null,
-    };
+    return {baseline: reportGrades(baseline), final: populated === 0 ? null : reportGrades(final), rationale};
 }
 
 /**
- * 创建新的设计审计并写入初始状态
- *
- * @param options 状态目录、审计标识、目标 URL 与关联记录
- * @returns 审计目录及初始状态
+ * 渲染评分并分别保留修复前后列
+ * @param scores 两阶段评分及实际理由
  */
-function createDesignAuditUnlocked(options: {
-    stateRoot: string;
-    slug: string;
-    auditId: string;
-    targetUrl: string;
-    compared: DesignAuditComparison;
-    now?: Date;
-}): {auditDir: string; audit: DesignAuditState} {
-    if (!ID.test(options.slug)) {
-        throw new Error("invalid design audit project slug");
+function renderReportScores(scores: NonNullable<ReportSnapshot["scores"]>): string {
+    return [
+        "### Headline Scores", "", "| Score | Baseline | Final |", "| --- | --- | --- |",
+        `| Design Score | ${scores.baseline.designScore} | ${scores.final?.designScore ?? ""} |`,
+        `| AI Slop Score | ${scores.baseline.aiSlopScore} | ${scores.final?.aiSlopScore ?? ""} |`, "",
+        "### Category Grades", "", "| Category | Weight | Baseline | Final |", "| --- | --- | --- | --- |",
+        ...Object.entries(REPORT_CATEGORIES).map(([key, [label, weight]]) =>
+            `| ${label} | ${weight}% | ${scores.baseline.categoryGrades[key as keyof typeof REPORT_CATEGORIES]} | ${scores.final?.categoryGrades[key as keyof typeof REPORT_CATEGORIES] ?? ""} |`),
+        "", scores.rationale,
+    ].join("\n");
+}
+
+/**
+ * 校验 Scope 的范围和实际来源
+ * @param value Scope 字段
+ */
+function reportScope(value: unknown): Record<string, unknown> {
+    const scope = reportObject(value, ["url", "mode", "pages", "references", "limitations"]);
+    scope.url = redactUrl(reportText(scope.url));
+    reportText(scope.mode);
+    for (const limitation of Array.isArray(scope.limitations) ? scope.limitations : [scope.limitations]) {
+        reportText(limitation);
     }
-    if (!ID.test(options.auditId)) {
-        throw new Error("invalid design audit ID");
-    }
-    const auditDir = join(
-        options.stateRoot,
-        "projects",
-        options.slug,
-        "design-audits",
-        options.auditId,
-    );
-    const targetUrl = redactUrl(options.targetUrl);
-    const compared = normalizeCompared(options.compared);
-    if (existsSync(auditDir)) {
-        cleanupAuditTemps(auditDir);
-        try {
-            const audit = readDesignAuditUnlocked(auditDir);
-            const same = audit.slug === options.slug
-                && audit.targetUrl === targetUrl
-                && audit.compared.plan === compared.plan
-                && audit.compared.mockupPath === compared.mockupPath
-                && audit.compared.finalizedRunId === compared.finalizedRunId;
-            if (same) {
-                return {auditDir, audit};
-            }
-            throw new Error(`design audit identity conflict: ${options.auditId}`);
-        } catch (error) {
-            if (readdirSync(auditDir).length !== 0) {
-                throw error;
+    for (const key of ["pages", "references"]) {
+        if (!Array.isArray(scope[key])) {
+            throw new Error(`design report ${key} must be a list`);
+        }
+        for (const item of scope[key] as unknown[]) {
+            const text = reportText(item);
+            if (key === "references" && (!isAbsolute(text) || text !== resolve(text) || !lstatSync(text).isFile())) {
+                throw new Error("design report references must name actual files");
             }
         }
     }
-    const now = options.now ?? new Date();
-    const audit: DesignAuditState = {
-        version: 1,
-        auditId: options.auditId,
-        slug: options.slug,
-        targetUrl,
-        compared,
-        status: "open",
-        screenshots: [],
-        reportPath: null,
-        reportSha256: null,
-        reportBytes: null,
-        summary: null,
-        createdAt: now.toISOString(),
-        updatedAt: now.toISOString(),
-        finalizedAt: null,
-    };
-    writeState(auditDir, audit);
-    return {auditDir, audit};
+    return scope;
+}
+
+// Scope 字段的固定英文标签
+const SCOPE_LABELS = {url: "URL", mode: "Mode", pages: "Pages", references: "References", limitations: "Limitations"};
+
+/**
+ * 校验主报告所在的固定目录
+ * @param path 主报告绝对路径
+ */
+function checkReportPath(path: string): void {
+    if (!isAbsolute(path) || path !== resolve(path) || !/^design-audit-[a-zA-Z0-9._-]+\.md$/.test(basename(path))
+        || !/^design-audit-\d{8}$/.test(basename(dirname(path))) || basename(dirname(dirname(path))) !== "designs") {
+        throw new Error("design report requires the exact domain report in its dated audit directory");
+    }
 }
 
 /**
- * 创建新的设计审计并写入初始状态
- * @param options 状态目录、审计标识、目标 URL 与关联记录
- * @returns 审计目录及严格读回的初始状态
+ * 完整解析报告并校验已存在节点
+ * @param reportPath 主报告路径
+ * @param content 实际 Markdown 内容
  */
-export function createDesignAudit(options: {
-    stateRoot: string;
-    slug: string;
-    auditId: string;
-    targetUrl: string;
-    compared: DesignAuditComparison;
-    now?: Date;
-}): {auditDir: string; audit: DesignAuditState} {
-    if (!ID.test(options.slug)) {
-        throw new Error("invalid design audit project slug");
+function parseDesignReport(reportPath: string, content: string): ReportSnapshot {
+    checkReportPath(reportPath);
+    const lines = content.split("\n");
+    const headings = reportHeadings(content);
+    const roots = headings.filter((heading) => heading.level <= 2);
+    if (roots[0]?.level !== 1 || roots[0].title !== "Design Audit" || roots[0].start !== 0) {
+        throw new Error("design report must start with # Design Audit");
     }
-    if (!ID.test(options.auditId)) {
-        throw new Error("invalid design audit ID");
-    }
-    const auditDir = join(
-        options.stateRoot,
-        "projects",
-        options.slug,
-        "design-audits",
-        options.auditId,
-    );
-    return withAuditTransaction(
-        auditDir,
-        "design audit create",
-        () => {
-            const created = createDesignAuditUnlocked(options);
-            return {
-                auditDir: created.auditDir,
-                audit: readDesignAuditUnlocked(created.auditDir),
-            };
-        },
-    );
-}
-
-/**
- * 从审计目录读取并校验状态
- *
- * @param auditDir 审计目录
- * @returns 已校验的审计状态
- */
-function readDesignAuditUnlocked(auditDir: string): DesignAuditState {
-    const temp = readdirSync(auditDir).find((name) => AUDIT_TEMP_FILE.test(name));
-    if (temp) {
-        throw new Error(`interrupted design audit transaction in ${auditDir}: ${temp}`);
-    }
-    const artifact = readAuditArtifact(auditDir);
-    const audit = parseAudit(artifact.value, auditDir);
-    if (!audit) {
-        throw new Error(`invalid design audit evidence in ${auditDir}`);
-    }
-    if (artifact.content !== serializeJson(audit)) {
-        throw new Error(`invalid design audit canonical structure in ${auditDir}`);
-    }
-    return audit;
-}
-
-/**
- * 从审计目录读取并校验状态
- * @param auditDir 审计目录
- * @returns 已校验的审计状态
- */
-export function readDesignAudit(auditDir: string): DesignAuditState {
-    return withAuditTransaction(
-        auditDir,
-        "design audit read",
-        () => readDesignAuditUnlocked(auditDir),
-    );
-}
-
-/**
- * 登记审计截图并更新审计状态
- *
- * @param auditDir 审计目录
- * @param input 截图阶段、视口、路径与时间信息
- * @returns 是否发生变更以及更新后的审计状态
- */
-function addDesignAuditScreenshotUnlocked(
-    auditDir: string,
-    input: {
-        id: string;
-        phase?: DesignAuditScreenshotPhase;
-        width: number;
-        height: number;
-        path: string;
-        addedAt?: string;
-    },
-): {changed: boolean; audit: DesignAuditState} {
-    cleanupAuditTemps(auditDir);
-    const audit = readDesignAuditUnlocked(auditDir);
-    const phase = input.phase ?? "evidence";
-    if (!ID.test(input.id)) {
-        throw new Error("invalid design audit screenshot ID");
-    }
-    if (!(["evidence", "before", "after"] as const).includes(phase)) {
-        throw new Error("invalid design audit screenshot phase");
-    }
-    if (
-        !Number.isInteger(input.width)
-        || !Number.isInteger(input.height)
-        || input.width < 1
-        || input.height < 1
-        || input.width * input.height > MAX_SCREENSHOT_PIXELS
-    ) {
-        throw new Error("invalid design audit screenshot viewport");
-    }
-    const expectedPath = join(auditDir, "screenshots", `${input.id}.png`);
-    if (resolve(input.path) !== resolve(expectedPath)) {
-        throw new Error("design audit screenshot filename does not match its phase and viewport");
-    }
-    if (
-        !existsSync(input.path)
-        || lstatSync(input.path).isSymbolicLink()
-        || !lstatSync(input.path).isFile()
-        || !validPng(input.path, input.width, input.height)
-    ) {
-        throw new Error("design audit screenshot must be a valid PNG matching the declared viewport");
-    }
-    let sha256: string;
-    try {
-        if (!inside(realpathSync(auditDir), realpathSync(input.path))) {
-            throw new Error("design audit screenshot must be inside the audit directory");
+    const sections: Record<string, string> = {};
+    let last = -1;
+    for (const heading of roots.slice(1)) {
+        const order = REPORT_SECTIONS.indexOf(heading.title as typeof REPORT_SECTIONS[number]);
+        if (heading.level !== 2 || order <= last || order < 0) {
+            throw new Error(`unknown, duplicate, or reordered design report section: ${heading.title}`);
         }
-        sha256 = readImageMetadata(input.path).sha256;
-    } catch (error) {
-        throw new Error(
-            `design audit screenshot must be inside the audit directory: ${(error as Error).message}`,
-        );
+        last = order;
+        sections[heading.title] = lines.slice(heading.body, heading.end).join("\n").trim();
     }
-    const existing = audit.screenshots.find((item) => item.id === input.id);
-    if (existing) {
-        if (
-            existing.phase !== phase
-            || existing.width !== input.width
-            || existing.height !== input.height
-            || resolve(existing.path) !== resolve(input.path)
-        ) {
-            throw new Error("design audit screenshot ID already has different evidence");
+    const scope = reportScope(reportFields(sections.Scope ?? "", SCOPE_LABELS, ["pages", "references"]));
+    const domain = new URL(scope.url as string).hostname.replace(/[^a-zA-Z0-9._-]/g, "-");
+    if (basename(reportPath) !== `design-audit-${domain}.md`) {
+        throw new Error("design report filename does not match its target URL");
+    }
+    const findings: ReportFinding[] = [];
+    const body = sections.Findings ?? "";
+    const findingLines = body.split("\n");
+    const entries = reportHeadings(body).filter((heading) => heading.level <= 3);
+    if (findingLines.slice(0, entries[0]?.start ?? findingLines.length).join("\n").trim()) {
+        throw new Error("design report Findings must contain only finding nodes");
+    }
+    for (const entry of entries) {
+        if (entry.level !== 3 || findings.some((finding) => finding.id === entry.title)) {
+            throw new Error("invalid or duplicate design report finding ID");
         }
-        return {changed: false, audit};
+        findings.push(parseReportFinding(entry.title, findingLines.slice(entry.body, entry.end).join("\n")));
     }
-    if (audit.status !== "open") {
-        throw new Error("finalized design audit cannot accept screenshots");
+    const scores = sections.Scores === undefined ? null : parseReportScores(sections.Scores);
+    return {reportPath, content, sections, findings, scores};
+}
+
+/**
+ * 读取主报告的完整内容和实际字段
+ * @param reportPath 主报告路径
+ */
+export function readDesignReport(reportPath: string): ReportSnapshot {
+    checkReportPath(reportPath);
+    return withFileLock(reportPath, "design report read", () => parseDesignReport(reportPath, reportFile(reportPath)));
+}
+
+/**
+ * 只替换指定二级节或按固定顺序插入
+ * @param content 完整报告
+ * @param title 固定节标题
+ * @param body 已渲染的节正文
+ */
+function replaceReportSection(content: string, title: string, body: string): string {
+    const lines = content.split("\n");
+    const headings = reportHeadings(content).filter((heading) => heading.level === 2);
+    const found = headings.find((heading) => heading.title === title);
+    const order = REPORT_SECTIONS.indexOf(title as typeof REPORT_SECTIONS[number]);
+    if (order < 0) {
+        throw new Error("unknown design report section");
     }
-    const addedAt = input.addedAt ?? new Date().toISOString();
-    if (!validDate(addedAt) || addedAt < audit.updatedAt) {
-        throw new Error("invalid screenshot timestamp");
-    }
-    audit.screenshots.push({
-        id: input.id,
-        phase,
-        width: input.width,
-        height: input.height,
-        path: input.path,
-        sha256,
-        addedAt,
+    const start = found?.start ?? headings.find((heading) => REPORT_SECTIONS.indexOf(heading.title as typeof REPORT_SECTIONS[number]) > order)?.start ?? lines.length;
+    const end = found?.end ?? start;
+    return [...lines.slice(0, start), `## ${title}`, "", body.trim(), "", ...lines.slice(end)].join("\n");
+}
+
+/**
+ * 原子更新目标报告并严格回读
+ * @param reportPath 主报告路径
+ * @param update 只修改目标节点的转换
+ */
+function updateDesignReport(reportPath: string, update: (report: ReportSnapshot) => string): ReportSnapshot {
+    checkReportPath(reportPath);
+    return withFileLock(reportPath, "design report write", () => {
+        const current = parseDesignReport(reportPath, reportFile(reportPath));
+        const content = update(current).trimEnd() + "\n";
+        parseDesignReport(reportPath, content);
+        writeFileAtomic(reportPath, content);
+        const actual = reportFile(reportPath);
+        if (actual !== content) {
+            throw new Error("design report readback does not match the written content");
+        }
+        return parseDesignReport(reportPath, actual);
     });
-    audit.updatedAt = addedAt;
-    writeState(auditDir, audit);
-    return {changed: true, audit};
 }
 
 /**
- * 登记审计截图并更新审计状态
- * @param auditDir 审计目录
- * @param input 截图阶段、视口、路径与时间信息
- * @returns 是否发生变更以及严格读回的审计状态
- */
-export function addDesignAuditScreenshot(
-    auditDir: string,
-    input: {
-        id: string;
-        phase?: DesignAuditScreenshotPhase;
-        width: number;
-        height: number;
-        path: string;
-        addedAt?: string;
-    },
-): {changed: boolean; audit: DesignAuditState} {
-    return withAuditTransaction(
-        auditDir,
-        "design audit screenshot write",
-        () => {
-            const result = addDesignAuditScreenshotUnlocked(auditDir, input);
-            return {
-                changed: result.changed,
-                audit: readDesignAuditUnlocked(auditDir),
-            };
-        },
-    );
-}
-
-/**
- * 校验审计证据并原子写入最终报告
- *
- * @param auditDir 审计目录
- * @param options 暂存报告、摘要与完成时间
- * @returns 完成后的审计状态
- */
-function finalizeDesignAuditUnlocked(
-    auditDir: string,
-    options: {
-        stagedReportPath: string;
-        summary: string;
-        finalizedAt?: string;
-    },
-): DesignAuditState {
-    cleanupAuditTemps(auditDir);
-    const audit = readDesignAuditUnlocked(auditDir);
-    if (audit.screenshots.length === 0) {
-        throw new Error("design audit requires at least one registered screenshot");
-    }
-    if (audit.compared.mockupPath !== undefined) {
-        let visual: ReturnType<typeof readVisualComparisonArtifact>;
-        try {
-            visual = readVisualComparisonArtifact(auditDir);
-        } catch (error) {
-            throw new Error(
-                `design audit requires visual comparison evidence: ${(error as Error).message}`,
-            );
-        }
-        if (
-            visual.owner.type !== "design-review"
-            || visual.owner.id !== audit.auditId
-            || visual.status !== "finalized"
-            || !visual.requirements.some(
-                (item) => item.sourcePath === audit.compared.mockupPath,
-            )
-        ) {
-            throw new Error("design audit visual comparison evidence does not match the audit target");
-        }
-    }
-    if (!existsSync(options.stagedReportPath)) {
-        throw new Error("design audit report is missing");
-    }
-    const stagedReport = readCanonicalReport(
-        options.stagedReportPath,
-        "staged design audit report",
-    );
-    const summary = options.summary.trim();
-    if (!summary || summary.includes("\0") || Buffer.byteLength(summary) > 20_000) {
-        throw new Error("design audit summary is required and must fit the size limit");
-    }
-    if (audit.status === "finalized") {
-        if (
-            audit.summary !== summary
-            || audit.reportPath === null
-            || !readCanonicalReport(audit.reportPath, "design audit report").equals(stagedReport)
-            || (
-                options.finalizedAt !== undefined
-                && options.finalizedAt !== audit.finalizedAt
-            )
-        ) {
-            throw new Error("design audit finalization identity conflict");
-        }
-        return audit;
-    }
-    const finalizedAt = options.finalizedAt ?? new Date().toISOString();
-    if (!validDate(finalizedAt) || finalizedAt < audit.updatedAt) {
-        throw new Error("invalid design audit finalization timestamp");
-    }
-    const reportPath = join(auditDir, "report.md");
-    if (existsSync(reportPath)) {
-        const report = lstatSync(reportPath);
-        if (
-            report.isSymbolicLink()
-            || !report.isFile()
-            || !readCanonicalReport(reportPath, "design audit report").equals(stagedReport)
-        ) {
-            throw new Error("design audit report identity conflict");
-        }
-    } else {
-        copyFileAtomic(options.stagedReportPath, reportPath);
-    }
-    const reportBytes = readCanonicalReport(reportPath, "design audit report");
-    audit.status = "finalized";
-    audit.reportPath = reportPath;
-    audit.reportSha256 = createHash("sha256").update(reportBytes).digest("hex");
-    audit.reportBytes = reportBytes.length;
-    audit.summary = summary;
-    audit.finalizedAt = finalizedAt;
-    audit.updatedAt = finalizedAt;
-    writeState(auditDir, audit);
-    return audit;
-}
-
-/**
- * 校验审计证据并原子写入最终报告
- * @param auditDir 审计目录
- * @param options 暂存报告、摘要与完成时间
- * @returns 严格读回的完成状态
- */
-export function finalizeDesignAudit(
-    auditDir: string,
-    options: {
-        stagedReportPath: string;
-        summary: string;
-        finalizedAt?: string;
-    },
-): DesignAuditState {
-    return withAuditTransaction(
-        auditDir,
-        "design audit finalize",
-        () => {
-            finalizeDesignAuditUnlocked(auditDir, options);
-            return readDesignAuditUnlocked(auditDir);
-        },
-    );
-}
-
-/**
- * 列出项目中所有有效且已完成的设计审计
- *
+ * 在项目日期目录建立主报告及截图目录
  * @param stateRoot 状态根目录
  * @param slug 项目标识
- * @returns 按完成时间与审计标识排序的审计记录
+ * @param input 已确定的 Scope 语义
  */
-export function listFinalizedDesignAudits(
-    stateRoot: string,
-    slug: string,
-): ListedDesignAudit[] {
-    if (!ID.test(slug)) {
-        throw new Error("invalid design audit project slug");
+export function createDesignReport(stateRoot: string, slug: string, input: unknown): ReportSnapshot {
+    const scope = reportScope(input);
+    const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    const domain = new URL(scope.url as string).hostname.replace(/[^a-zA-Z0-9._-]/g, "-");
+    const directory = join(resolve(stateRoot), "projects", safeSlug(slug), "designs", `design-audit-${date}`);
+    mkdirSync(join(directory, "screenshots"), {recursive: true});
+    const reportPath = join(directory, `design-audit-${domain}.md`);
+    return withFileLock(reportPath, "design report create", () => {
+        if (existsSync(reportPath)) {
+            parseDesignReport(reportPath, reportFile(reportPath));
+        }
+        const content = `# Design Audit\n\n## Scope\n\n${renderReportFields(scope, SCOPE_LABELS, ["pages", "references"])}\n`;
+        parseDesignReport(reportPath, content);
+        writeFileAtomic(reportPath, content);
+        return parseDesignReport(reportPath, reportFile(reportPath));
+    });
+}
+
+/**
+ * 更新一个已执行阶段的正文
+ * @param reportPath 准确主报告路径
+ * @param section 固定节名称
+ * @param input 此节的语义正文或 Scope 字段
+ */
+export function writeDesignReportSection(reportPath: string, section: string, input: unknown): ReportSnapshot {
+    let body: string;
+    if (section === "Scope") {
+        body = renderReportFields(reportScope(input), SCOPE_LABELS, ["pages", "references"]);
+    } else if (["First Impression", "Inferred Design System", "Interaction Flows", "Cross-Page Consistency", "Quick Wins"].includes(section)) {
+        body = reportBody(reportObject(input, ["body"]).body);
+    } else if (section === "Regression") {
+        const data = reportObject(input, ["categories", "newFindings", "resolvedFindings"]);
+        const categories = reportObject(data.categories, Object.keys(REPORT_CATEGORIES));
+        body = "| Category | Previous | Current | Change |\n| --- | --- | --- | --- |\n"
+            + Object.entries(REPORT_CATEGORIES).map(([key, [label]]) => {
+                const row = reportObject(categories[key], ["previous", "current", "change"]);
+                return `| ${label} | ${reportInline(row.previous)} | ${reportInline(row.current)} | ${reportInline(row.change)} |`;
+            }).join("\n")
+            + `\n\n### New Findings\n\n${reportBody(data.newFindings)}\n\n### Resolved Findings\n\n${reportBody(data.resolvedFindings)}`;
+    } else {
+        throw new Error("use the finding, scores, or finalize operation for this design report section");
     }
-    const root = join(stateRoot, "projects", slug, "design-audits");
-    if (!existsSync(root)) {
-        return [];
+    return updateDesignReport(reportPath, (report) => replaceReportSection(report.content, section, body));
+}
+
+/**
+ * 新增一个问题或只合并该问题本次提交的字段
+ * @param reportPath 准确主报告路径
+ * @param id 本报告内的问题编号
+ * @param input 新问题语义或待更新字段
+ */
+export function writeDesignReportFinding(reportPath: string, id: string, input: unknown): ReportSnapshot {
+    const patch = reportObject(input, [], [...Object.keys(FINDING_LABELS), ...Object.keys(FINDING_BODIES)]);
+    return updateDesignReport(reportPath, (report) => {
+        const existing = report.findings.find((finding) => finding.id === id);
+        const finding = reportFinding({...existing, ...patch, id});
+        const body = report.sections.Findings ?? "";
+        const lines = body.split("\n");
+        const heading = reportHeadings(body).find((item) => item.level === 3 && item.title === id);
+        const updated = heading
+            ? [...lines.slice(0, heading.start), renderReportFinding(finding).trimEnd(), "", ...lines.slice(heading.end)].join("\n")
+            : `${body}${body ? "\n\n" : ""}${renderReportFinding(finding)}`;
+        return replaceReportSection(report.content, "Findings", updated);
+    });
+}
+
+/**
+ * 更新一个阶段的评分并保留另一个阶段
+ * @param reportPath 准确主报告路径
+ * @param phase baseline 或 final
+ * @param input 本阶段双评分、十类等级及理由
+ */
+export function writeDesignReportScores(reportPath: string, phase: string, input: unknown): ReportSnapshot {
+    const data = reportObject(input, ["designScore", "aiSlopScore", "categoryGrades", "rationale"]);
+    const grades = reportGrades({designScore: data.designScore, aiSlopScore: data.aiSlopScore, categoryGrades: data.categoryGrades});
+    const rationale = reportBody(data.rationale);
+    if (phase !== "baseline" && phase !== "final") {
+        throw new Error("design report score phase must be baseline or final");
     }
-    return withAuditTransaction(
-        join(root, "audit-family"),
-        "design audit family read",
-        () => {
-            const found: ListedDesignAudit[] = [];
-            for (const entry of readdirSync(root, {withFileTypes: true})) {
-                if (!ID.test(entry.name)) {
-                    continue;
-                }
-                const auditDir = join(root, entry.name);
-                if (!entry.isDirectory()) {
-                    throw new Error(`design audit candidate is not a directory: ${auditDir}`);
-                }
-                if (!existsSync(join(auditDir, "audit.json"))) {
-                    throw new Error(`incomplete design audit in ${auditDir}`);
-                }
-                const audit = readDesignAuditUnlocked(auditDir);
-                if (audit.status === "finalized") {
-                    found.push({auditDir, audit});
-                }
-            }
-            return found.sort((left, right) => (
-                left.audit.finalizedAt!.localeCompare(right.audit.finalizedAt!)
-                || left.audit.auditId.localeCompare(right.audit.auditId)
-            ));
-        },
-    );
+    return updateDesignReport(reportPath, (report) => {
+        if (phase === "final" && report.scores === null) {
+            throw new Error("design report final scores require the actual baseline scores");
+        }
+        const scores = phase === "baseline"
+            ? {baseline: grades, final: report.scores?.final ?? null, rationale}
+            : {baseline: report.scores!.baseline, final: grades, rationale: `${report.scores!.rationale}\n\n${rationale}`};
+        return replaceReportSection(report.content, "Scores", renderReportScores(scores));
+    });
+}
+
+/**
+ * 严格读取准确旧 baseline 的六字段内容
+ * @param path 已选 baseline 文件
+ */
+export function readDesignBaseline(path: string): ReportBaseline {
+    const data = reportObject(JSON.parse(reportFile(path)), ["date", "url", "designScore", "aiSlopScore", "categoryGrades", "findings"]);
+    if (typeof data.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(data.date)
+        || !Number.isFinite(Date.parse(data.date)) || new Date(data.date).toISOString().slice(0, 10) !== data.date
+        || !Array.isArray(data.findings)) {
+        throw new Error("invalid design baseline date or findings");
+    }
+    reportGrades({designScore: data.designScore, aiSlopScore: data.aiSlopScore, categoryGrades: data.categoryGrades});
+    if (data.url !== redactUrl(reportText(data.url))) {
+        throw new Error("design baseline URL must omit credentials");
+    }
+    const ids = new Set<string>();
+    for (const item of data.findings) {
+        const finding = reportObject(item, ["id", "title", "impact", "category"]);
+        if (typeof finding.id !== "string" || !/^FINDING-\d{3}$/.test(finding.id) || ids.has(finding.id)
+            || !["high", "medium", "polish"].includes(finding.impact as string)
+            || typeof finding.category !== "string" || !Object.hasOwn(REPORT_CATEGORIES, finding.category)) {
+            throw new Error("invalid or duplicate design baseline finding");
+        }
+        reportText(finding.title);
+        ids.add(finding.id);
+    }
+    return data as unknown as ReportBaseline;
+}
+
+/**
+ * 从 Phase 6 实际报告保存初始评分和问题
+ * @param reportPath 准确主报告路径
+ */
+export function writeDesignBaseline(reportPath: string): {path: string; baseline: ReportBaseline} {
+    const report = readDesignReport(reportPath);
+    if (report.scores === null || report.scores.final !== null) {
+        throw new Error("design baseline must be written from Phase 6 before final scores");
+    }
+    const scope = reportFields(report.sections.Scope!, SCOPE_LABELS, ["pages", "references"]);
+    const baseline: ReportBaseline = {
+        date: new Date().toISOString().slice(0, 10), url: scope.url as string, ...report.scores.baseline,
+        findings: report.findings.map(({id, title, impact, category}) => ({id, title, impact, category})),
+    };
+    const path = join(dirname(reportPath), "design-baseline.json");
+    return withFileLock(path, "design baseline write", () => {
+        if (existsSync(path)) {
+            readDesignBaseline(path);
+        }
+        writeFileAtomic(path, `${JSON.stringify(baseline, null, 2)}\n`);
+        const actual = readDesignBaseline(path);
+        if (JSON.stringify(actual) !== JSON.stringify(baseline)) {
+            throw new Error("design baseline readback does not match Phase 6");
+        }
+        return {path, baseline: actual};
+    });
+}
+
+/**
+ * 由实际处置形成相同的汇总和一行摘要
+ * @param report 完整报告
+ */
+function designReportSummary(report: ReportSnapshot): {body: string; line: string} {
+    const counts = {verified: 0, "best-effort": 0, reverted: 0, deferred: 0};
+    for (const finding of report.findings) {
+        if (finding.fixStatus === undefined || finding.fixResult === undefined) {
+            throw new Error(`design report finding lacks an actual disposition: ${finding.id}`);
+        }
+        counts[finding.fixStatus]++;
+        if (finding.fixStatus === "reverted") {
+            counts.deferred++;
+        }
+    }
+    const scores = report.scores;
+    const design = scores ? `${scores.baseline.designScore} → ${scores.final?.designScore ?? "not assessed"}` : "not assessed";
+    const slop = scores ? `${scores.baseline.aiSlopScore} → ${scores.final?.aiSlopScore ?? "not assessed"}` : "not assessed";
+    const line = `${report.findings.length} findings; ${counts.verified} verified, ${counts["best-effort"]} best-effort, ${counts.reverted} reverted; ${counts.deferred} deferred; Design ${design}; AI Slop ${slop}`;
+    const body = `- Total findings: ${report.findings.length}\n- Fixes applied:\n  - verified: ${counts.verified}\n  - best-effort: ${counts["best-effort"]}\n  - reverted: ${counts.reverted}\n- Deferred findings: ${counts.deferred}\n- Design score delta: ${design}\n- AI slop score delta: ${slop}`;
+    return {body, line};
+}
+
+/**
+ * 完成主报告回读后写同一结果的项目索引
+ * @param reportPath 准确主报告路径
+ * @param user 当前 Git 用户
+ * @param branch 当前 Git 分支
+ */
+export function finalizeDesignReport(reportPath: string, user: string, branch: string): ReportSnapshot & {indexPath: string} {
+    const report = updateDesignReport(reportPath, (current) => {
+        const scope = reportFields(current.sections.Scope!, SCOPE_LABELS, ["pages", "references"]);
+        const required = ["First Impression", "Inferred Design System", "Scores", "Quick Wins"];
+        if (scope.mode !== "Quick") {
+            required.push("Interaction Flows", "Cross-Page Consistency");
+        }
+        if (scope.mode === "Regression") {
+            required.push("Regression");
+        }
+        const missing = required.filter((section) => !current.sections[section]?.trim());
+        if (missing.length > 0) {
+            throw new Error(`design report lacks completed sections: ${missing.join(", ")}`);
+        }
+        const baseline = readDesignBaseline(join(dirname(reportPath), "design-baseline.json"));
+        const scores = current.scores!.baseline;
+        if (baseline.url !== scope.url || baseline.designScore !== scores.designScore
+            || baseline.aiSlopScore !== scores.aiSlopScore
+            || Object.keys(REPORT_CATEGORIES).some((key) =>
+                baseline.categoryGrades[key as keyof typeof REPORT_CATEGORIES] !== scores.categoryGrades[key as keyof typeof REPORT_CATEGORIES])) {
+            throw new Error("design report baseline does not match the persisted Phase 6 baseline");
+        }
+        const summary = designReportSummary(current);
+        return replaceReportSection(replaceReportSection(current.content, "Summary", summary.body), "PR Summary", summary.line);
+    });
+    const summary = designReportSummary(report);
+    if (report.sections.Summary !== summary.body || report.sections["PR Summary"] !== summary.line) {
+        throw new Error("design report summary readback does not match its findings");
+    }
+    const date = new Date().toISOString().replaceAll("-", "").replaceAll(":", "").replace("T", "-").slice(0, 15);
+    const indexPath = join(dirname(dirname(dirname(reportPath))), `${slugify(user)}-${sanitizeBranch(branch)}-design-audit-${date}.md`);
+    const content = `${summary.line}\n\nReport: ${reportPath}\n`;
+    writeFileAtomic(indexPath, content);
+    if (reportFile(indexPath) !== content) {
+        throw new Error("design report index readback does not match its report");
+    }
+    return {...report, indexPath};
+}
+
+/**
+ * 读取或记录项目不初始化测试的选择
+ * @param stateRoot 状态根目录
+ * @param slug 项目标识
+ * @param decline 本次是否已明确拒绝初始化
+ */
+export function designTestBootstrapMarker(stateRoot: string, slug: string, decline: boolean): {path: string; declined: boolean} {
+    const path = join(resolve(stateRoot), "projects", safeSlug(slug), "no-test-bootstrap");
+    if (decline && !existsSync(path)) {
+        mkdirSync(dirname(path), {recursive: true});
+        writeFileAtomic(path, "");
+    }
+    return {path, declined: existsSync(path)};
 }

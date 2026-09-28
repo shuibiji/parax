@@ -1,0 +1,128 @@
+/**
+ * @fileoverview 验证评审报告收尾与既有 TODO 交接
+ */
+import {describe, expect, test} from "bun:test";
+import {readFileSync, readdirSync, writeFileSync} from "node:fs";
+import {join} from "node:path";
+
+import {
+    createDesignReport, readDesignReport, writeDesignBaseline, writeDesignReportFinding,
+    writeDesignReportScores, writeDesignReportSection,
+} from "../lib/design-audit.ts";
+import {readImageMetadata} from "../lib/image-metadata.ts";
+import {fixture, server} from "./helpers/design-review-e2e-fixture.ts";
+import {captureDesignCli} from "./helpers/design-html-e2e-fixture.ts";
+import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
+import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
+import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
+
+const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
+
+describeE2E("standalone Design Review report-only handoff", () => {
+    test("finalizes a deferred finding and updates only an existing root TODO file", async () => {
+        const fx = fixture("report-only-handoff");
+        const page = server();
+        const url = `http://127.0.0.1:${page.port}/`;
+        const todoPath = join(fx.root, "TODOS.md");
+        const originalTodo = "# TODOs\n\n- [ ] Preserve the basket count after refresh\n";
+        try {
+            writeFileSync(todoPath, originalTodo);
+            const report = createDesignReport(join(fx.root, ".parax"), "fixture",
+                {url, mode: "Quick", pages: [url], references: [], limitations: "Single-page report-only fixture; earlier phase text and grades are synthetic"});
+            const screenshot = join(report.reportPath, "..", "screenshots", "checkout-small-target.png");
+            const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                TMPDIR: fx.browserTmp, SLUG: "fixture"};
+            let buttonHeight = 0;
+            for (const args of [["status"], ["goto", url], ["viewport", "375", "900"],
+                ["screenshot", screenshot], ["js", "document.querySelector('button').getBoundingClientRect().height"]]) {
+                const child = Bun.spawn([process.execPath, join(fx.root, "bin/parax-browser.ts"), ...args],
+                    {cwd: fx.root, env, stdout: "pipe", stderr: "pipe"});
+                const [stdout, stderr, exitCode] = await Promise.all([
+                    new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+                ]);
+                expect(exitCode, stderr).toBe(0);
+                if (args[0] === "js") {
+                    buttonHeight = (JSON.parse(stdout) as {result: {value: number}}).result.value;
+                }
+            }
+            expect(buttonHeight).toBeLessThan(44);
+            expect(readImageMetadata(screenshot)).toMatchObject({mimeType: "image/png", width: 375});
+            writeDesignReportFinding(report.reportPath, "FINDING-001", {
+                title: "Checkout button has a small touch target", impact: "medium", category: "interaction",
+                page: url, evidence: [screenshot], observation: "The rendered Pay now button is shorter than 44px.",
+                recommendation: "Increase the touch target to at least 44px.",
+            });
+            for (const section of ["First Impression", "Inferred Design System", "Quick Wins"]) {
+                writeDesignReportSection(report.reportPath, section, {
+                    body: `Synthetic ${section} input for the isolated publication stage; not an earlier model audit`,
+                });
+            }
+            writeDesignReportScores(report.reportPath, "baseline", {
+                designScore: "B", aiSlopScore: "B", categoryGrades: {
+                    hierarchy: "B", typography: "B", spacing: "B", color: "B", interaction: "B-",
+                    responsive: "B", content: "B", aiSlop: "B", motion: "B", performance: "B",
+                }, rationale: "Synthetic Phase 6 grades for publication testing, not a model assessment",
+            });
+            const baseline = writeDesignBaseline(report.reportPath);
+            const baselineBytes = readFileSync(baseline.path);
+            const prepared = readDesignReport(report.reportPath);
+            const projectDir = join(fx.root, ".parax", "projects", "fixture");
+            expect(readdirSync(projectDir).filter((name) => /-design-audit-\d{8}-\d{6}\.md$/.test(name))).toEqual([]);
+            const capture = captureDesignCli(fx);
+            const result = await runDesignCapture({
+                prompt: `Automated /design-review report-only handoff-stage test. Read ${join(fx.root, "skills/design-review/sections/report-and-followup.md")} in full. This capture verifies only this generated Section and its production handoff, not loading the complete Skill or earlier phases. PARAX_ROOT=${fx.root}. The exact running page is ${url}. A prior stage prepared the real production report at ${report.reportPath} with an actual Browser screenshot and the observed FINDING-001: the Pay now button is shorter than 44px. The earlier phase text and Phase 6 grades are explicitly synthetic fixture inputs. Their persisted baseline is already present; preserve these inputs without claiming you assessed them. This is an isolated finalization stage, not proof that this session ran the earlier audit or independent source check. The user explicitly selected report-only, so do not edit the page or claim a fix or final assessed score. Record FINDING-001 as deferred with its actual reason through the production finding writer, finalize the report through the production CLI, strictly read back the full report and actual index, then inspect and update only the already-existing root ${todoPath} with this deferred finding's impact, category, page and problem. Preserve the unrelated existing TODO. Read the updated TODO back. Do not claim a complete end-to-end Review.`,
+                workingDirectory: fx.root, runtimeRoot: fx.root,
+                allowedTools: ["Read", "Bash", "Write", "Edit"],
+                availableTools: ["Read", "Bash", "Write", "Edit"],
+                disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
+                maxTurns: 30, timeout: 480_000, model: evalsModel(),
+                testName: "review-report-only-handoff", logDir: fx.logDir,
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+            });
+            expect(result.exitReason, result.output).toBe("success");
+            expect(missingRequiredReads(result, ["report-and-followup.md"])).toEqual([]);
+            const calls = capture.read().filter((call) => call.exitCode === 0);
+            const finding = calls.findIndex(({args}) => args[0] === "audit" && args[1] === "report-finding" &&
+                args[2] === report.reportPath && args[3] === "FINDING-001");
+            const finalize = calls.findIndex(({args}) => args.length === 3 && args[0] === "audit" &&
+                args[1] === "report-finalize" && args[2] === report.reportPath);
+            const readback = calls.findIndex(({args}, index) => index > finalize && args.length === 3 &&
+                args[0] === "audit" && args[1] === "report-read" && args[2] === report.reportPath);
+            expect(finding).toBeGreaterThanOrEqual(0);
+            expect(finalize).toBeGreaterThan(finding);
+            expect(readback).toBeGreaterThan(finalize);
+            const written = readDesignReport(report.reportPath);
+            expect(written.findings).toMatchObject([{...prepared.findings[0], fixStatus: "deferred", fixResult: expect.any(String)}]);
+            expect(written.sections.Summary).toContain("Deferred findings: 1");
+            expect(written.scores?.final).toBeNull();
+            expect(written.scores?.baseline).toEqual(prepared.scores?.baseline);
+            expect(readFileSync(baseline.path)).toEqual(baselineBytes);
+            expect(written.sections.Scope!.replace(/^- Limitations: .*$/m, ""))
+                .toBe(prepared.sections.Scope!.replace(/^- Limitations: .*$/m, ""));
+            for (const section of ["First Impression", "Inferred Design System", "Quick Wins"]) {
+                expect(written.sections[section]).toBe(prepared.sections[section]);
+            }
+            const indexes = readdirSync(projectDir).filter((name) => /-design-audit-\d{8}-\d{6}\.md$/.test(name));
+            expect(indexes).toHaveLength(1);
+            const indexPath = join(projectDir, indexes[0]!);
+            const indexContent = readFileSync(indexPath, "utf8");
+            expect(indexContent).toBe(`${written.sections["PR Summary"]}\n\nReport: ${report.reportPath}\n`);
+            expect(result.toolCalls.some((call) => call.resultStatus === "success" &&
+                ((call.tool === "Read" && call.input.file_path === indexPath) || call.output.includes(indexContent.trim())))).toBe(true);
+            const todo = readFileSync(todoPath, "utf8");
+            expect(todo).toContain(originalTodo.trim());
+            expect(todo).toContain("Pay now");
+            expect(todo).toContain("44px");
+            expect(todo).toContain("medium");
+            expect(todo).toContain("interaction");
+            expect(todo).toContain(url);
+        } finally {
+            Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
+                {cwd: fx.root, env: {...process.env, HOME: fx.root,
+                    PARAX_STATE_ROOT: join(fx.root, ".parax"), TMPDIR: fx.browserTmp, SLUG: "fixture"}, stdout: "ignore", stderr: "ignore"});
+            page.stop(true);
+            fx.cleanup();
+        }
+    }, 540_000);
+});

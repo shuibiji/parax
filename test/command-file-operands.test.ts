@@ -54,6 +54,23 @@ bun "$ROOT/bin/parax-design.ts" 'imagegen' --brief 'system write is text' --outp
         .toContainEqual(["bun", "/fixture/bin/parax-plan.ts", "read-published", "/fixture/plan.md"]);
 });
 
+test("keeps multiline discovery pipeline patterns separate from file operands", () => {
+    const command = String.raw`PLAN_FILE=$(
+    find /fixture -maxdepth 1 -type f -name '*-main-plan-*.md' -print |
+        LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\.md$' |
+        LC_ALL=C sort -r
+)`;
+    expect(commandInvocations(command)).toEqual([
+        ["find", "/fixture", "-maxdepth", "1", "-type", "f", "-name", "*-main-plan-*.md", "-print"],
+        ["grep", "-E", String.raw`/[^/]+-plan-[0-9]{8}-[0-9]{6}\.md$`],
+        ["sort", "-r"],
+    ]);
+    expect(commandFileOperands(command)).toEqual(["/fixture"]);
+    expect(credentialBoundaryViolations({toolCalls: [{tool: "Bash", input: {command}}]}, "/fixture")).toEqual([]);
+    expect(credentialBoundaryViolations({toolCalls: [{tool: "Bash", input: {command: `${command}\ncat /outside/source.txt`}}]}, "/fixture"))
+        .toEqual(["Bash:/outside/source.txt"]);
+});
+
 test("recognizes a root render after an environment assignment continuation", () => {
     const command = 'set -C\nDESIGN_SYSTEM_STAGED="/fixture/staged.json" \\\n  bun ${PARAX_ROOT}/bin/parax-design.ts system render > /fixture/design-preview.json || exit $?';
     expect(commandInvocations(command)).toEqual([

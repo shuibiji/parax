@@ -6,7 +6,6 @@ import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
-import {genDesignReviewPolicy} from "../scripts/resolvers/gen-design-review-policy.ts";
 import {RESOLVERS} from "../scripts/resolvers";
 import {TODOS_SKILL_ACCESS} from "../scripts/resolvers/gen-todos-policy.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
@@ -84,7 +83,7 @@ describe("QA generated contracts", () => {
         }
     });
 
-    test("passes exact approved paths through QA and running-page comparison instructions", () => {
+    test("keeps exact QA visual paths", () => {
         const baseline = genQaMethodology("baseline");
         const visual = JSON.parse(baseline.match(/```json\n([\s\S]*?)\n```/)![1]!);
         expect(visual.spec.comparisons).toEqual([{
@@ -92,11 +91,6 @@ describe("QA generated contracts", () => {
             sourcePath: "/exact/designs/dashboard-20260908/variant-A.png",
             screenshotPath: "/exact/qa-run/evidence/visual/screenshots/S1.png",
         }]);
-        const design = genDesignReviewPolicy();
-        expect(design).toContain('DESIGN_AUDIT_COMPARE_MOCKUP="<absolute-approved-image-path-or-empty>"');
-        expect(design).toContain('VISUAL_COMPARISON_TARGET_PATH="<absolute-approved-image-path>"');
-        expect(design).toContain('screenshots/<scenario-id>.png');
-        expect(design).toContain("reads each exact image path from Approved Mockups");
     });
 
     test("wires direct and Ship products without copying shared prose", () => {

@@ -3,7 +3,7 @@
  */
 
 import {chmodSync, mkdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
-import {basename, dirname, join, resolve} from "node:path";
+import {dirname, join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {
     chromium,
@@ -600,9 +600,7 @@ export class BrowserManager {
      */
     private async restoreHandoffState(state: HandoffState): Promise<void> {
         await this.context!.addCookies(state.cookies);
-        for (const page of this.context!.pages()) {
-            await page.close().catch(() => undefined);
-        }
+        const initialPages = this.context!.pages();
         this.pages.clear();
         this.generations.clear();
         this.refs.clear();
@@ -628,18 +626,21 @@ export class BrowserManager {
         if (this.pages.size === 0) {
             this.activeId = this.trackPage(await this.context!.newPage());
         }
+        for (const page of initialPages) {
+            await page.close().catch(() => undefined);
+        }
         await this.page().bringToFront();
     }
 
     /**
-     * 将无头上下文切换为可见浏览器，供用户接管当前页面
+     * 让用户接管当前页面，并保留外部浏览器上下文
      *
      * @param message 可选的人机交接提示
      * @returns 当前交接状态和页面地址
      */
     private async handoff(message?: string): Promise<Record<string, unknown>> {
         if (this.options.cdpEndpoint) {
-            throw new Error("Browser handoff is unavailable for an external CDP connection");
+            this.handoffActive = true;
         }
         if (this.handoffActive) {
             const result: Record<string, unknown> = {
@@ -713,7 +714,8 @@ export class BrowserManager {
             throw new Error("Browser handoff is not active");
         }
         this.handoffActive = false;
-        return {status: "resumed", url: this.page().url(), snapshot: await this.snapshot()};
+        const snapshot = await this.snapshot();
+        return {status: "resumed", url: this.page().url(), snapshot};
     }
 
     /**

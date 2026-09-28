@@ -17,7 +17,6 @@ import {join} from "node:path";
 
 import {writeDesignApproval} from "../lib/design-artifact.ts";
 import {
-    designSystemDigest,
     type DesignSystemInput,
     inspectDesignSystem,
     parseDesignSystem,
@@ -337,7 +336,7 @@ describe("design system artifact", () => {
             content: system("Approved Project"),
             approvalRunDir: runDir,
         });
-        expect(first).toEqual({changed: true, digest: designSystemDigest(system("Approved Project")), approvalMode: "run"});
+        expect(first).toEqual({changed: true, approvalMode: "run"});
         expect(statSync(fx.target).mode & 0o777).toBe(0o600);
         const before = readFileSync(fx.target, "utf8");
         expect(writeDesignSystem({target: fx.target, content: before, approvalRunDir: runDir})).toMatchObject({changed: false});
@@ -346,14 +345,6 @@ describe("design system artifact", () => {
             target: fx.target,
             content: system("Approved Project", "#1D4ED8"),
             approvalRunDir: runDir,
-        })).toThrow(/conflict|digest/i);
-        expect(readFileSync(fx.target, "utf8")).toBe(before);
-
-        expect(() => writeDesignSystem({
-            target: fx.target,
-            content: system("Approved Project", "#1D4ED8"),
-            approvalRunDir: runDir,
-            expectedCurrentDigest: designSystemDigest(before),
         })).toThrow(/append.*Decisions Log/i);
 
         const updated = system("Approved Project", "#1D4ED8").replace(
@@ -367,7 +358,6 @@ describe("design system artifact", () => {
             target: fx.target,
             content: updated,
             approvalRunDir: runDir,
-            expectedCurrentDigest: designSystemDigest(before),
         });
         expect(replaced.changed).toBe(true);
         expect(readFileSync(fx.target, "utf8")).toContain("#1D4ED8");
@@ -411,7 +401,6 @@ describe("design system artifact", () => {
             target: fx.target,
             input: updatedInput,
             approvalRunDir: runDir,
-            expectedCurrentDigest: first.digest,
         });
         expect(updated.changed).toBe(true);
         const after = readFileSync(fx.target, "utf8");
@@ -421,25 +410,28 @@ describe("design system artifact", () => {
             target: fx.target,
             input: updatedInput,
             approvalRunDir: runDir,
-        })).toMatchObject({changed: false, digest: updated.digest});
+        })).toMatchObject({changed: false});
 
         expect(() => writeDesignSystemInput({
             target: fx.target,
             input: systemInput("Structured Project", "#7C3AED", updatedInput.decision),
             approvalRunDir: runDir,
-            expectedCurrentDigest: updated.digest,
         })).toThrow(/append.*Decisions Log/i);
-        expect(() => writeDesignSystemInput({
+        expect(readFileSync(fx.target, "utf8")).toBe(after);
+        expect(writeDesignSystemInput({
             target: fx.target,
             input: systemInput("Renamed Project", "#1D4ED8", {
                 date: "2026-08-29",
                 decision: "Rename project",
-                rationale: "Attempted identity change",
+                rationale: "Use the confirmed project name",
             }),
             approvalRunDir: runDir,
-            expectedCurrentDigest: updated.digest,
-        })).toThrow(/project name cannot change/i);
-        expect(readFileSync(fx.target, "utf8")).toBe(after);
+        })).toMatchObject({changed: true});
+        const renamed = parseDesignSystem(readFileSync(fx.target, "utf8"));
+        expect(renamed.project).toBe("Renamed Project");
+        expect(renamed.content).toContain("Initial system");
+        expect(renamed.content).toContain("Primary color");
+        expect(renamed.content).toContain("Rename project");
     });
 
     test("publishes an explicitly confirmed text-only system", () => {
@@ -493,7 +485,7 @@ describe("design system artifact", () => {
         expect(readFileSync(fx.target, "utf8")).toBe("corrupt\n");
     });
 
-    test("serializes approved updates around the digest check and write", async () => {
+    test("serializes approved updates around the file write", async () => {
         const fx = fixture();
         const runDir = approvedDirectory(fx.stateRoot);
         writeDesignSystem({
@@ -501,7 +493,6 @@ describe("design system artifact", () => {
             content: system("Concurrent Project"),
             approvalRunDir: runDir,
         });
-        const before = readFileSync(fx.target, "utf8");
         const updated = system("Concurrent Project", "#1D4ED8").replace(
             "| 2026-08-24 | Initial system | Approved consultation direction |",
             [
@@ -522,12 +513,11 @@ describe("design system artifact", () => {
         writeFileSync(runner, `
 import {readFileSync} from "node:fs";
 import {writeDesignSystem} from ${JSON.stringify(join(import.meta.dir, "..", "lib", "design-system-artifact.ts"))};
-const [target, candidate, approvalRunDir, expectedCurrentDigest] = process.argv.slice(2);
+const [target, candidate, approvalRunDir] = process.argv.slice(2);
 writeDesignSystem({
     target: target!,
     content: readFileSync(candidate!, "utf8"),
     approvalRunDir: approvalRunDir!,
-    expectedCurrentDigest,
 });
 `);
         const child = Bun.spawn([
@@ -536,7 +526,6 @@ writeDesignSystem({
             fx.target,
             candidate,
             runDir,
-            designSystemDigest(before),
         ], {
             cwd: fx.root,
             stdin: "ignore",

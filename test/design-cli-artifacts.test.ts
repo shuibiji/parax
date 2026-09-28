@@ -2,28 +2,12 @@
  * @fileoverview 验证设计终稿和审计产物的 CLI 读写流程
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-design.ts");
-const TINY_PNG = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=",
-    "base64",
-);
-/**
- * 创建指定尺寸的 PNG 夹具
- * @param width 图片宽度
- * @param height 图片高度
- * @returns PNG 内容
- */
-function png(width: number, height: number): Buffer {
-    const bytes = Buffer.from(TINY_PNG);
-    bytes.writeUInt32BE(width, 16);
-    bytes.writeUInt32BE(height, 20);
-    return bytes;
-}
 const roots: string[] = [];
 
 /**
@@ -33,12 +17,14 @@ const roots: string[] = [];
 function fixture() {
     const root = mkdtempSync(join(tmpdir(), "parax-design-cli-artifacts-"));
     roots.push(root);
+    mkdirSync(join(root, "tmp"));
     return {
         root,
         env: {
             ...process.env,
             HOME: join(root, "home"),
             PARAX_STATE_ROOT: join(root, "state"),
+            TMPDIR: join(root, "tmp"),
             SLUG: "owner-repo",
         },
     };
@@ -71,57 +57,33 @@ afterEach(() => {
 describe("design artifact CLI", () => {
     test("writes, reads, and lists one exact finalized prototype", () => {
         const fx = fixture();
-        const created = command(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Dashboard",
-            DESIGN_BRANCH: "main",
-            DESIGN_KIND: "html",
-            DESIGN_INPUT_TYPE: "approved-run",
-            DESIGN_INPUT_VALUE: "approved-dashboard",
-            DESIGN_RUN_ID: "dashboard-html",
-        });
-        const runDir = created.runDir as string;
+        expect(Bun.spawnSync(["git", "init", "-q", "-b", "main", fx.root]).exitCode).toBe(0);
+        const designDir = command(fx, ["finalized", "prepare", "dashboard"]).designDir as string;
         expect(command(fx, ["finalized", "list"])).toEqual({finalized: []});
         const staged = join(fx.root, "prototype.html");
+        const input = join(fx.root, "input.json");
         writeFileSync(staged, "<!doctype html><title>Dashboard</title>\n");
-        const written = command(fx, ["finalized", "write"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_FINALIZED_SOURCE_TYPE: "approved-run",
-            DESIGN_FINALIZED_SOURCE_VALUE: "approved-dashboard",
-            DESIGN_FINALIZED_STAGED: staged,
-            DESIGN_FINALIZED_OUTPUT_TYPE: "html",
-        });
-        expect(written).toMatchObject({runId: "dashboard-html", pretextVersion: "0.0.8"});
-        expect(command(fx, ["finalized", "read"], {DESIGN_RUN_DIR: runDir})).toEqual(written);
-        expect(command(fx, ["finalized", "dependencies"], {DESIGN_RUN_DIR: runDir})).toEqual({});
-        expect(command(fx, ["finalized", "list"])).toMatchObject({finalized: [
-            expect.objectContaining({metadata: expect.objectContaining({runId: "dashboard-html"})}),
-        ]});
+        writeFileSync(input, JSON.stringify({source_mockup: null, source_plan: null,
+            mode: "freeform", pretext_tier: "Simple layout", framework: "vanilla", iterations: 0, screen: "dashboard"}));
+        const written = command(fx, ["finalized", "write", designDir, input, staged]);
+        expect(written).toMatchObject({designDir, metadata: {html_file: join(designDir, "finalized.html"), branch: "main"},
+            content: "<!doctype html><title>Dashboard</title>\n"});
+        expect(command(fx, ["finalized", "read", designDir])).toEqual(written);
+        expect(command(fx, ["finalized", "list"])).toEqual({finalized: [written]});
     });
 
     test("serializes concurrent identical finalized writes", async () => {
         const fx = fixture();
-        const created = command(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Concurrent prototype",
-            DESIGN_BRANCH: "main",
-            DESIGN_KIND: "html",
-            DESIGN_INPUT_TYPE: "description",
-            DESIGN_INPUT_VALUE: "Concurrent finalized output",
-            DESIGN_RUN_ID: "concurrent-finalized",
-        });
-        const runDir = created.runDir as string;
+        expect(Bun.spawnSync(["git", "init", "-q", "-b", "main", fx.root]).exitCode).toBe(0);
+        const designDir = command(fx, ["finalized", "prepare", "concurrent"]).designDir as string;
         const staged = join(fx.root, "concurrent.html");
+        const input = join(fx.root, "input.json");
         writeFileSync(staged, "<!doctype html><title>Concurrent</title>\n");
-        const env = {
-            ...fx.env,
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_FINALIZED_SOURCE_TYPE: "description",
-            DESIGN_FINALIZED_SOURCE_VALUE: "Concurrent finalized output",
-            DESIGN_FINALIZED_STAGED: staged,
-            DESIGN_FINALIZED_OUTPUT_TYPE: "html",
-        };
+        writeFileSync(input, JSON.stringify({source_mockup: null, source_plan: null,
+            mode: "freeform", pretext_tier: "Simple layout", framework: "vanilla", iterations: 0, screen: "concurrent"}));
         const children = [0, 1].map(() => Bun.spawn(
-            [process.execPath, CLI, "finalized", "write"],
-            {cwd: fx.root, env, stdout: "pipe", stderr: "pipe"},
+            [process.execPath, CLI, "finalized", "write", designDir, input, staged],
+            {cwd: fx.root, env: fx.env, stdout: "pipe", stderr: "pipe"},
         ));
         const results = await Promise.all(children.map(async (child) => {
             const [exitCode, stdout, stderr] = await Promise.all([
@@ -133,95 +95,103 @@ describe("design artifact CLI", () => {
         }));
         expect(results.map((result) => result.exitCode), JSON.stringify(results)).toEqual([0, 0]);
         const outputs = results.map((result) => JSON.parse(result.stdout));
-        expect(outputs[0]).toEqual(outputs[1]);
-        expect(outputs[0]).toMatchObject({
-            runId: "concurrent-finalized",
-            outputType: "html",
-            outputPath: join(runDir, "finalized.html"),
-        });
-        expect(command(fx, ["finalized", "read"], {DESIGN_RUN_DIR: runDir}))
-            .toEqual(outputs[0]);
+        for (const output of outputs) {
+            expect(output).toMatchObject({metadata: {html_file: join(designDir, "finalized.html"), framework: "vanilla"},
+                content: "<!doctype html><title>Concurrent</title>\n"});
+        }
+        expect(outputs).toContainEqual(command(fx, ["finalized", "read", designDir]));
     });
 
-    test("reads the exact framework dependency handoff", () => {
+    test("reads the exact framework source and ten-field metadata", () => {
         const fx = fixture();
-        const created = command(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Dashboard framework",
-            DESIGN_BRANCH: "main",
-            DESIGN_KIND: "html",
-            DESIGN_INPUT_TYPE: "approved-run",
-            DESIGN_INPUT_VALUE: "approved-dashboard",
-            DESIGN_RUN_ID: "dashboard-tsx",
-        });
-        const runDir = created.runDir as string;
+        expect(Bun.spawnSync(["git", "init", "-q", "-b", "main", fx.root]).exitCode).toBe(0);
+        const designDir = command(fx, ["finalized", "prepare", "dashboard"]).designDir as string;
         const staged = join(fx.root, "prototype.tsx");
+        const input = join(fx.root, "input.json");
         writeFileSync(staged, "export function Dashboard() { return <main>Dashboard</main>; }\n");
-        command(fx, ["finalized", "write"], {
-            DESIGN_RUN_DIR: runDir,
-            DESIGN_FINALIZED_SOURCE_TYPE: "approved-run",
-            DESIGN_FINALIZED_SOURCE_VALUE: "approved-dashboard",
-            DESIGN_FINALIZED_STAGED: staged,
-            DESIGN_FINALIZED_OUTPUT_TYPE: "tsx",
-        });
-        expect(command(fx, ["finalized", "dependencies"], {DESIGN_RUN_DIR: runDir})).toEqual({
-            "@chenglou/pretext": "0.0.8",
-        });
+        writeFileSync(input, JSON.stringify({source_mockup: null, source_plan: null,
+            mode: "freeform", pretext_tier: "Simple layout", framework: "react", iterations: 0, screen: "dashboard"}));
+        const written = command(fx, ["finalized", "write", designDir, input, staged]);
+        expect(Object.keys(written.metadata as object)).toHaveLength(10);
+        expect(written).toMatchObject({metadata: {framework: "react", html_file: join(designDir, "finalized.tsx")},
+            content: "export function Dashboard() { return <main>Dashboard</main>; }\n"});
+        expect(command(fx, ["finalized", "read", designDir])).toEqual(written);
     });
 
-    test("creates, registers, finalizes, and reads one audit", () => {
+    test("writes and reads limitation lists through the report CLI", () => {
         const fx = fixture();
-        const created = command(fx, ["audit", "create"], {
-            DESIGN_AUDIT_ID: "dashboard-review",
-            DESIGN_AUDIT_URL: "https://example.test/dashboard",
-            DESIGN_AUDIT_COMPARE_PLAN: "tester-main-plan-20260829-100000.md",
-            DESIGN_AUDIT_COMPARE_FINALIZED: "dashboard-html",
-        });
-        const auditDir = created.auditDir as string;
-        const screenshot = join(auditDir, "screenshots", "before-375x900.png");
-        const afterScreenshot = join(auditDir, "screenshots", "after-375x900.png");
-        mkdirSync(join(auditDir, "screenshots"), {recursive: true});
-        writeFileSync(screenshot, png(375, 900));
-        writeFileSync(afterScreenshot, png(375, 900));
-        expect(command(fx, ["audit", "add-screenshot"], {
-            DESIGN_AUDIT_DIR: auditDir,
-            DESIGN_AUDIT_SCREENSHOT_ID: "before-375x900",
-            DESIGN_AUDIT_SCREENSHOT_PHASE: "before",
-            DESIGN_AUDIT_SCREENSHOT: screenshot,
-            DESIGN_AUDIT_WIDTH: "375",
-            DESIGN_AUDIT_HEIGHT: "900",
-        })).toMatchObject({changed: true});
-        expect(command(fx, ["audit", "add-screenshot"], {
-            DESIGN_AUDIT_DIR: auditDir,
-            DESIGN_AUDIT_SCREENSHOT_ID: "after-375x900",
-            DESIGN_AUDIT_SCREENSHOT_PHASE: "after",
-            DESIGN_AUDIT_SCREENSHOT: afterScreenshot,
-            DESIGN_AUDIT_WIDTH: "375",
-            DESIGN_AUDIT_HEIGHT: "900",
-        })).toMatchObject({changed: true});
-        const report = join(fx.root, "audit-report.md");
-        writeFileSync(report, "# Design Audit\n\nNo blocking findings.\n");
-        expect(command(fx, ["audit", "finalize"], {
-            DESIGN_AUDIT_DIR: auditDir,
-            DESIGN_AUDIT_REPORT: report,
-            DESIGN_AUDIT_SUMMARY: "No blocking findings",
-        })).toMatchObject({status: "finalized", auditId: "dashboard-review"});
-        expect(command(fx, ["audit", "read"], {DESIGN_AUDIT_DIR: auditDir}))
-            .toMatchObject({
-                status: "finalized",
-                screenshots: [
-                    expect.objectContaining({phase: "before", width: 375}),
-                    expect.objectContaining({phase: "after", width: 375}),
-                ],
+        const input = join(fx.root, "scope.json");
+        const scope = {url: "https://example.invalid/checkout", mode: "Custom: one-page reference comparison",
+            pages: ["Checkout recovery page at /; one direct discrepancy only"], references: [],
+            limitations: ["Synthetic report-only scope", "Keyboard behavior and payment submission were not exercised"]};
+        writeFileSync(input, JSON.stringify(scope));
+        const created = command(fx, ["audit", "report-create", input]);
+        const path = created.reportPath as string;
+        expect(created.content).toContain(`- Limitations:\n  - ${scope.limitations.join("\n  - ")}`);
+        expect(command(fx, ["audit", "report-read", path])).toEqual(created);
+        const bytes = readFileSync(path);
+        writeFileSync(input, JSON.stringify({...scope, limitations: ["Valid text", 42]}));
+        for (const args of [["audit", "report-create", input], ["audit", "report-section", path, "Scope", input]]) {
+            const rejected = Bun.spawnSync([process.execPath, CLI, ...args], {
+                cwd: fx.root, env: fx.env, stdout: "pipe", stderr: "pipe",
             });
-        expect(command(fx, ["audit", "list"])).toMatchObject({audits: [
-            expect.objectContaining({
-                auditDir,
-                audit: expect.objectContaining({
-                    auditId: "dashboard-review",
-                    status: "finalized",
-                    reportPath: join(auditDir, "report.md"),
-                }),
-            }),
-        ]});
+            expect(rejected.exitCode).not.toBe(0);
+            expect(readFileSync(path)).toEqual(bytes);
+        }
+        expect(command(fx, ["audit", "report-read", path])).toEqual(created);
     });
+
+    test("recreates a same-day domain report without retaining prior findings or scores", () => {
+        const fx = fixture();
+        const scope = join(fx.root, "scope.json");
+        writeFileSync(scope, JSON.stringify({url: "https://example.invalid/", mode: "Full",
+            pages: ["https://example.invalid/"], references: [], limitations: "First pass"}));
+        const first = command(fx, ["audit", "report-create", scope]);
+        const path = first.reportPath as string;
+        const section = join(fx.root, "section.json");
+        writeFileSync(section, JSON.stringify({body: "Old first impression"}));
+        command(fx, ["audit", "report-section", path, "First Impression", section]);
+        const grades = Object.fromEntries(["hierarchy", "typography", "spacing", "color", "interaction",
+            "responsive", "content", "aiSlop", "motion", "performance"].map((name) => [name, "B"]));
+        const scores = join(fx.root, "scores.json");
+        writeFileSync(scores, JSON.stringify({designScore: "B", aiSlopScore: "B",
+            categoryGrades: grades, rationale: "Old scores"}));
+        command(fx, ["audit", "report-scores", path, "baseline", scores]);
+        const baseline = command(fx, ["audit", "baseline-write", path]);
+        expect(command(fx, ["audit", "baseline-read", baseline.path as string])).toMatchObject({designScore: "B"});
+
+        writeFileSync(scope, JSON.stringify({url: "https://example.invalid/", mode: "Quick",
+            pages: ["https://example.invalid/"], references: [], limitations: "Second pass"}));
+        const second = command(fx, ["audit", "report-create", scope]);
+        expect(second.reportPath).toBe(path);
+        const read = command(fx, ["audit", "report-read", path]);
+        expect(read.scores).toBeNull();
+        expect(read.findings).toEqual([]);
+        expect(read.content).toContain("Second pass");
+        expect(read.content).not.toMatch(/Old first impression|Old scores/);
+        expect(command(fx, ["audit", "baseline-read", baseline.path as string])).toMatchObject({designScore: "B"});
+
+        const malformed = "# Design Audit\n\n## Scope\n\nBroken\n";
+        writeFileSync(path, malformed);
+        const rejected = Bun.spawnSync([process.execPath, CLI, "audit", "report-create", scope], {
+            cwd: fx.root, env: fx.env, stdout: "pipe", stderr: "pipe",
+        });
+        expect(rejected.exitCode).not.toBe(0);
+        expect(readFileSync(path, "utf8")).toBe(malformed);
+    });
+
+    test("persists a declined test bootstrap choice without creating it on status", () => {
+        const fx = fixture();
+        const initial = command(fx, ["audit", "bootstrap-status"]);
+        expect(initial.declined).toBe(false);
+        expect(existsSync(initial.path as string)).toBe(false);
+        expect(command(fx, ["audit", "bootstrap-decline"])).toEqual({path: initial.path, declined: true});
+        expect(command(fx, ["audit", "bootstrap-status"])).toEqual({path: initial.path, declined: true});
+        expect(readFileSync(initial.path as string, "utf8")).toBe("");
+        const rejected = Bun.spawnSync([process.execPath, CLI, "audit", "bootstrap-decline", "unexpected"], {
+            cwd: fx.root, env: fx.env, stdout: "pipe", stderr: "pipe",
+        });
+        expect(rejected.exitCode).not.toBe(0);
+    });
+
 });

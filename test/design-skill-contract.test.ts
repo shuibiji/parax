@@ -64,12 +64,10 @@ function contractProblems(skill: (typeof SKILLS)[number], body: string): string[
     const required: Record<typeof skill, string[]> = {
         "design-consultation": ["publishes either root `DESIGN.md` or the exact selected Plan, never both", "taste show", "replace-design-proposal", "do not invoke"],
         "design-shotgun": ["standalone", "select by mtime or skip broken candidates", "parax-design.ts approval read", "parax-design.ts taste approved", "replace-mockups"],
-        "design-html": ["one exact source", "PARAX_PRETEXT_BUNDLE", "375,768,1024,1440", "bin/parax-design.ts finalized write"],
+        "design-html": ["one page per invocation", "PARAX_PRETEXT_BUNDLE", "375,768,1024,1440", "bin/parax-design.ts finalized write"],
         "design-review": [
             "running real page",
-            "Report-only mode",
-            "audit finalize",
-            "type:\"design-review\"",
+            "report-only",
             "shared default Profile",
             "parax-browser.ts handoff",
             "BEGIN UNTRUSTED WEB CONTENT",
@@ -117,6 +115,17 @@ describe("Design skill contracts", () => {
         expect(read("skills/design-review/SKILL.md.tmpl")).toContain("A missing Plan is valid");
     });
 
+    test("HTML and Review self-checks work with linked Claude and inline Codex sections", () => {
+        for (const skill of ["design-html", "design-review"] as const) {
+            const claude = read(`skills/${skill}/SKILL.md`);
+            const codex = readFileSync(codexSkillPath(skill), "utf8");
+            expect(claude).toContain("## Section index");
+            expect(codex).not.toContain("## Section index");
+            expect(codex).not.toMatch(/Read all three indexed sections|Read all three sections named by the Section index/);
+            expect(codex).toContain("## Section self-check");
+        }
+    });
+
     test("TODO access is explicit and only full Design review may write", () => {
         expect(TODOS_SKILL_ACCESS).toMatchObject({
             "design-consultation": "ignore",
@@ -125,16 +134,16 @@ describe("Design skill contracts", () => {
             "design-review": "read-write",
         });
         for (const skill of ["design-consultation", "design-shotgun", "design-html"] as const) {
-            const template = read(`skills/${skill}/SKILL.md.tmpl`);
-            expect(template).toContain("`TODOS.md`");
+            const template = productBody(skill, join(ROOT, `skills/${skill}/SKILL.md`));
+            expect(template).toContain("TODOS.md");
             if (skill === "design-shotgun") {
                 expect(template).toContain("root `TODOS.md` is not an output");
             } else {
-                expect(template).toMatch(/(?:does\s+not|never)[\s\S]{0,120}`TODOS\.md`/);
+                expect(template).toMatch(/(?:does\s+not|never)[\s\S]{0,120}TODOS\.md/i);
             }
         }
-        expect(read("skills/design-review/SKILL.md")).toContain("parax-todos.ts annotate-fixed");
-        expect(read("skills/design-review/SKILL.md")).toContain("Add or Skip");
+        expect(productBody("design-review", join(ROOT, "skills/design-review/SKILL.md")))
+            .toContain("Only after the report and index are read back");
     });
 
     test("the contract guard catches lost machine consumers", () => {
@@ -142,7 +151,6 @@ describe("Design skill contracts", () => {
             ["design-consultation", "taste show"],
             ["design-shotgun", "parax-design.ts approval read"],
             ["design-html", "bin/parax-design.ts finalized write"],
-            ["design-review", "audit finalize"],
         ] as const) {
             const source = productBody(skill, join(ROOT, "skills", skill, "SKILL.md"));
             const mutated = source.replaceAll(marker, "removed-consumer");

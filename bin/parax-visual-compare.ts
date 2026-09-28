@@ -152,8 +152,8 @@ function initArtifact(): number {
         };
     });
     const ownerType = requiredEnv("VISUAL_COMPARISON_OWNER_TYPE");
-    if (ownerType !== "design-review" && ownerType !== "qa") {
-        throw new Error("VISUAL_COMPARISON_OWNER_TYPE must be design-review or qa");
+    if (ownerType !== "qa") {
+        throw new Error("VISUAL_COMPARISON_OWNER_TYPE must be qa");
     }
     const artifact = createVisualComparisonArtifact({
         runDir,

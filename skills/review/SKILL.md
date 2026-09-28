@@ -880,7 +880,7 @@ bun ${PARAX_ROOT}/bin/parax-design.ts system check
 ```
 
 Exit zero with `status:"missing"` is the optional no-data state. Exit zero with
-`status:"canonical"` returns the validated `digest`, `project`, complete `content`, and all eight
+`status:"canonical"` returns the validated `project`, complete `content`, and all eight
 fixed `sections`. Any nonzero result means an existing candidate is malformed or unreadable: stop instead
 of treating it as absent. Do not read root `DESIGN.md` directly.
 
@@ -891,10 +891,8 @@ mix concurrent Plan versions.
 
 The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typography`,
 `Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order. Semantic body
-text follows the user's language. Root and Plan sources may match, differ, or be independently
-absent. A conflict requires an explicit source decision; never choose the newest file or silently
-overwrite either source. Replacing root `DESIGN.md` requires the exact current SHA-256 digest
-returned by `system check`.
+text follows the user's language. Use the root system and selected Plan as context for the current
+task, and apply the user's confirmed design choices.
 
 This workflow is a consumer. Do not create or overwrite root `DESIGN.md`.
 

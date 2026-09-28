@@ -18,7 +18,7 @@ bun ${PARAX_ROOT}/bin/parax-design.ts system check
 ```
 
 Exit zero with `status:"missing"` is the optional no-data state. Exit zero with
-`status:"canonical"` returns the validated `digest`, `project`, complete `content`, and all eight
+`status:"canonical"` returns the validated `project`, complete `content`, and all eight
 fixed `sections`. Any nonzero result means an existing candidate is malformed or unreadable: stop instead
 of treating it as absent. Do not read root `DESIGN.md` directly.
 
@@ -29,10 +29,8 @@ mix concurrent Plan versions.
 
 The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typography`,
 `Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order. Semantic body
-text follows the user's language. Root and Plan sources may match, differ, or be independently
-absent. A conflict requires an explicit source decision; never choose the newest file or silently
-overwrite either source. Replacing root `DESIGN.md` requires the exact current SHA-256 digest
-returned by `system check`.
+text follows the user's language. Use the root system and selected Plan as context for the current
+task, and apply the user's confirmed design choices.
 
 This workflow is a consumer. Do not create or overwrite root `DESIGN.md`.
 
@@ -62,13 +60,13 @@ select an exact directory or new exploration. A missing design root or no approv
 candidates; discovery failure or a malformed/unreadable candidate stops at that exact path. Do not
 select by mtime or skip broken candidates.
 
-For a selected input, strictly read its approval, then Read its actual
+For a selected directory, strictly read its approval, then Read its actual
 `variant-<approved_variant>.png`. Merge the confirmed feedback and observable design information into
-the brief. If the input came from `PLAN_SNAPSHOT.approvedMockups`, consume its exact path, direction,
-and notes, then read approval in the image's parent directory and compare the two image references.
-If they differ, show both exact sources and wait for the user's choice. A retained Plan reference is
-not necessarily that directory's currently approved image. Missing selected approval or PNG stops
-this input; reuse as reference does not create a new approval or update Taste.
+the brief. Missing selected approval or PNG stops this directory input.
+
+For a selected `PLAN_SNAPSHOT.approvedMockups` entry, consume its exact path, direction, and notes,
+then Read that exact PNG and use the image with those constraints in the brief. An unreadable
+selected PNG stops that input. Reuse as reference does not create a new approval or update Taste.
 
 Before concepts, read the current preference view:
 

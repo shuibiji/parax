@@ -34,6 +34,11 @@ function ordered(text: string, steps: string[]): void {
 }
 
 describe("Design Consultation production flow", () => {
+    test("consumes the selected Plan mockup image and recorded constraints", () => {
+        const text = render("sections/intake-and-system.md.tmpl");
+        ordered(text, ["consume its exact `path`, `direction`, and `notes`", "then Read that exact PNG", "use the image with those constraints"]);
+    });
+
     test.each(["claude", "codex"])("places research and proposal before preview on %s", (host) => {
         const main = render("SKILL.md.tmpl", host);
         expect(main).not.toContain("{{");
@@ -83,7 +88,7 @@ describe("Design Consultation production flow", () => {
     test("confirms the full document before creating the Plan revision", () => {
         const text = render("sections/visual-and-publication.md.tmpl");
         ordered(text, ["one final document confirmation", "parax-plan.ts prepare-revision", "parax-plan.ts read-revision", 'replace-design-proposal "$PLAN_TEMP" "$DESIGN_PROPOSAL_INPUT"', "parax-plan.ts read-revision", 'replace-design-direction "$PLAN_TEMP" "$DESIGN_DIRECTION_INPUT"', "parax-plan.ts read-revision", "parax-plan.ts publish-revision", "parax-plan.ts read-published"]);
-        expect(text).toContain("confirmed preview's actual `base_digest`");
+        expect(text).toContain("compare its canonical target and complete content with the preview");
         expect(text).toContain("DESIGN_APPROVAL_RUN_DIR");
         expect(text).toContain("DESIGN_SYSTEM_TEXT_APPROVED=true");
         expect(text).toContain("exactly one approval mode");

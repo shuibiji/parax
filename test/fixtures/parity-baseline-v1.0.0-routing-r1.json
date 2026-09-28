@@ -1,8 +1,8 @@
 {
   "tag": "v1.0.0-routing-r1",
-  "capturedAt": "2026-08-28T11:16:33.353Z",
+  "capturedAt": "2026-09-26T16:08:44.218Z",
   "totalSkills": 28,
-  "totalCorpusBytes": 1657550,
+  "totalCorpusBytes": 1680901,
   "skills": {
     "autoplan": {
       "skill": "autoplan",
@@ -78,18 +78,18 @@
     },
     "design-html": {
       "skill": "design-html",
-      "skeletonBytes": 52149,
-      "unionBytes": 55411,
-      "lines": 979,
+      "skeletonBytes": 63825,
+      "unionBytes": 70867,
+      "lines": 1190,
       "descriptionBytes": 232,
       "sectioned": true
     },
     "design-review": {
       "skill": "design-review",
-      "skeletonBytes": 67729,
-      "unionBytes": 73767,
-      "lines": 1265,
-      "descriptionBytes": 262,
+      "skeletonBytes": 59418,
+      "unionBytes": 81662,
+      "lines": 1314,
+      "descriptionBytes": 270,
       "sectioned": true
     },
     "design-shotgun": {

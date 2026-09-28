@@ -92,8 +92,8 @@ function command(
             SLUG: "owner-repo",
             VISUAL_COMPARISON_RUN_DIR: runDir,
             VISUAL_COMPARISON_PLAN_FILE: fx.planPath,
-            VISUAL_COMPARISON_OWNER_TYPE: "design-review",
-            VISUAL_COMPARISON_OWNER_ID: "dashboard-audit",
+            VISUAL_COMPARISON_OWNER_TYPE: "qa",
+            VISUAL_COMPARISON_OWNER_ID: "dashboard-run",
             VISUAL_COMPARISON_COMMIT: "c".repeat(40),
             VISUAL_COMPARISON_DIRTY: "false",
             ...extra,
@@ -143,11 +143,20 @@ afterEach(() => {
 });
 
 describe("visual comparison CLI", () => {
+    test("rejects a Design Review owner while keeping QA initialization", () => {
+        const fx = fixture();
+        const runDir = join(fx.stateRoot, "projects/owner-repo/qa-runs/dashboard-run/evidence/visual");
+        const rejected = command(fx, "init", runDir, {VISUAL_COMPARISON_OWNER_TYPE: "design-review"});
+        expect(rejected.exitCode).not.toBe(0);
+        expect(rejected.stderr?.toString() ?? "").toContain("VISUAL_COMPARISON_OWNER_TYPE must be qa");
+        init(fx, runDir);
+    });
+
     test("initializes exact targets, passes identical bytes, finalizes, and detects stale CASE evidence", () => {
         const fx = fixture();
         const runDir = join(
             fx.stateRoot,
-            "projects/owner-repo/design-audits/dashboard-audit",
+            "projects/owner-repo/qa-runs/dashboard-run/evidence/visual",
         );
         init(fx, runDir);
         const screenshot = join(runDir, "screenshots", "S1.png");
@@ -173,7 +182,7 @@ describe("visual comparison CLI", () => {
         const fx = fixture();
         const runDir = join(
             fx.stateRoot,
-            "projects/owner-repo/design-audits/dashboard-audit",
+            "projects/owner-repo/qa-runs/dashboard-run/evidence/visual",
         );
         init(fx, runDir);
         const screenshot = join(runDir, "screenshots", "S1.png");
@@ -204,7 +213,7 @@ describe("visual comparison CLI", () => {
         const fx = fixture();
         const runDir = join(
             fx.stateRoot,
-            "projects/owner-repo/design-audits/dashboard-audit",
+            "projects/owner-repo/qa-runs/dashboard-run/evidence/visual",
         );
         init(fx, runDir);
         const screenshot = join(runDir, "screenshots", "S1.png");

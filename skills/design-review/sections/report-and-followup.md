@@ -1,32 +1,33 @@
 <!-- AUTO-GENERATED from design-review/sections/report-and-followup.md.tmpl — do not edit directly -->
-## Report, proposals, TODO decisions, and ledger handoff
+## Report, proposals, and existing TODOs
 
-Write a report with:
+Complete the report from this run's actual Scope, browser observations, first impression,
+inferred design system, interaction flows, cross-page checks, each finding, Quick Wins and
+applicable regression comparison. Every finding records its actual evidence and disposition;
+add real before/after paths, modified files and commit only when there was an actual fix.
+After the final browser audit, write final scores only if assessed; do not copy baseline as a
+pretend final score. For report-only, mark unfixed findings deferred with their reasons and
+leave final scores unassessed. Report modes and skipped coverage accurately.
 
-- target, scope, mode, baseline/final commits, and exact comparison identities;
-- per-target CASE scenario, approved run/revision/hash, viewport, current screenshot, and executable
-  `PASS | FAIL | UNVERIFIED | not_applicable` result;
-- First Impression, Design System Extraction, Page-by-Page Visual Audit, Interaction Flow,
-  Cross-Page Consistency, and Regression results;
-- per-finding severity, confidence, page/state/viewport, evidence paths, impact, and disposition;
-- before/after proof, source files, tests, and commit for each fix;
-- score and explicit not-run dimensions;
-- remaining visual judgments and recommended next action.
+If a DESIGN.md change was accepted at Phase 2, use the existing system renderer to show the
+complete proposed document and exact diff before separate document confirmation, then write
+only that confirmed input and strictly check the complete content. Otherwise retain it as
+a report proposal; do not change the canonical system by default.
 
-If the running product proves the Design System should change, stage a complete canonical proposal and
-show the exact root/Plan diff. Apply it only after separate user approval and a qualifying approved run
-through the shared writer. Otherwise keep it as a report proposal.
+Finalize with `parax-design.ts audit report-finalize` after every finding has its actual
+outcome. This derives Summary and PR Summary and writes the project index. Strictly run
+`parax-design.ts audit report-read` and verify the index points to that same complete report.
+A missing or invalid report/screenshot prevents success. Do not write the old complete
+Review JSONL summary.
 
-For each new deferred finding, show one complete canonical TODO item and ask Add or Skip. Add uses the
-shared writer with a stable source key containing the Design audit ID and finding identity. Skip writes
-nothing. Never batch several findings into one approval.
+Only after the report and index are read back, inspect the root TODOS.md if it already exists.
+Add new deferred findings in its existing item format with actual impact, category, page and
+problem. Mark an old item Fixed only after reading its actual title/description and confirming
+the fix; report path or FINDING-NNN alone is not matching proof. Read the updated file back.
+Do not create a missing TODO file, use an old per-item Add/Skip/sourceKey operation, or
+claim this Review completes items reserved for later work. Report the report path, index,
+actual checks, TODO changes and anything not run.
 
-Register every screenshot. When approved targets exist, finalize `visual-comparisons.json` first and
-retain its 0/2/3 exit as PASS/FAIL/UNVERIFIED; a non-PASS result remains evidence but cannot become a
-clean claim. Then finalize the report through `parax-design.ts audit finalize`. Re-read both finalized
-artifacts and fail closed if a required comparison, screenshot, or report is missing.
-
-Write a review-log row with `type:"design-review"`, optional exact Plan basename, audit ID, report
-path, status, issue/fix/unresolved counts, commit, and timestamp. This row is distinct from
-`plan-design-review` and `design-review-lite`. Re-read the ledger and show the dashboard pointer.
-Only Ship completes TODO items; this workflow never moves an item to Completed.
+Restore only the stash created with the user's authorization for this invocation. Report a
+restore conflict without overwriting their changes or touching any other stash. If no stash
+was created, there is nothing to restore.

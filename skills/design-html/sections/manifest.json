@@ -11,6 +11,12 @@
       "trigger": "selecting one source, output mode, and implementation constraints"
     },
     {
+      "id": "pretext-patterns",
+      "file": "pretext-patterns.md",
+      "title": "Pretext 0.0.8 page-type patterns",
+      "trigger": "generating the first page after selecting its layout type"
+    },
+    {
       "id": "preview-and-finalize",
       "file": "preview-and-finalize.md",
       "title": "Local browser preview, four-width proof, and finalization",

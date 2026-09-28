@@ -5,6 +5,8 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync, readdirSync, statSync} from "node:fs";
 import {join} from "node:path";
 
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
+
 const ROOT = join(import.meta.dir, "..");
 
 /**
@@ -37,79 +39,167 @@ function product(skill: string): string {
 /**
  * 检查设计评审产物的下游消费标记
  * @param review 设计评审正文
- * @param codeReview 代码评审正文
- * @param ship 发布正文
  * @returns 缺失的消费合同
  */
-function reviewProblems(review: string, codeReview: string, ship: string): string[] {
+function reviewProblems(review: string): string[] {
     const problems: string[] = [];
     for (const marker of [
         "parax-design.ts finalized read",
-        "parax-design.ts audit create",
-        "parax-design.ts audit add-screenshot",
-        "parax-design.ts audit finalize",
-        "parax-visual-compare.ts init",
-        "parax-visual-compare.ts compare",
-        "parax-visual-compare.ts finalize",
-        "PASS | FAIL | UNVERIFIED",
-        '"type":"design-review"',
-        "parax-todos.ts annotate-fixed",
-        "parax-todos.ts add",
+        "parax-design.ts audit report-create",
+        "parax-design.ts audit report-finding",
+        "parax-design.ts audit report-section",
+        "parax-design.ts audit report-scores",
+        "parax-design.ts audit baseline-write",
+        "parax-design.ts audit report-finalize",
+        "parax-design.ts audit report-read",
+        "parax-design.ts audit bootstrap-status",
+        "parax-design.ts audit bootstrap-decline",
+        "write-design-outside-voices",
         "parax-design.ts system write",
+        "**Full:** 5–8 relevant pages, all dimensions, responsive checks and key flows",
+        "**Quick:** homepage plus two key pages, first impression, inferred system and a reduced checklist",
+        "**Deep:** 10–15 pages and every in-scope interaction flow",
+        "**Diff-aware:** changed routes plus shared-system impact, when reviewing a feature branch",
+        "**Regression:** complete current audit plus comparison against a selected old baseline",
     ]) {
         if (!review.includes(marker)) {
             problems.push(`design-review lacks ${marker}`);
         }
     }
-    if (!codeReview.includes("parax-design.ts audit list")) {
-        problems.push("review lacks finalized audit reader");
-    }
-    if (!codeReview.includes("parax-visual-compare.ts check-current")) {
-        problems.push("review lacks current visual evidence check");
-    }
-    if (!ship.includes("parax-design.ts audit list")) {
-        problems.push("ship lacks finalized audit reader");
-    }
-    if (!ship.includes("parax-visual-compare.ts check-current")) {
-        problems.push("ship lacks current visual evidence check");
-    }
     return problems;
 }
 
 describe("full Design review artifact consumption", () => {
-    test("finalized browser evidence reaches the audit, ledger, dashboard, and TODO paths", () => {
+    test("browser evidence reaches the audit, report readback, and TODO paths", () => {
         const review = product("design-review");
-        const codeReview = product("review");
-        const ship = product("ship");
-        expect(reviewProblems(review, codeReview, ship)).toEqual([]);
+        expect(reviewProblems(review)).toEqual([]);
+        expect(review).not.toContain("parax-visual-compare.ts check-current");
+        expect(review).not.toContain("parax-visual-compare.ts init");
+        expect(review).not.toContain("parax-visual-target");
         expect(review).toContain("A running real page is required");
-        expect(review).toContain("Without a Plan");
-        expect(review).toContain("no prototype comparison");
-        expect(review).toContain('"audit_id":"<stable-audit-id>"');
-        expect(review).toContain('"report_path":"<exact-report-path>"');
-        expect(review).toContain("ask Add or Skip separately");
-        expect(review).toContain("Only Ship moves an item to `## Completed`");
+        expect(review).toContain("A Plan and a prototype are optional");
+        expect(review).toMatch(/Do not\s+look for old prototypes by default/);
+        expect(review).toContain('finalized read "<exact-design-dir>"');
+        expect(review).not.toContain("parax-design.ts audit finalize");
+        expect(review).not.toContain("DESIGN_AUDIT_SUMMARY");
+        expect(review).not.toContain("DESIGN_AUDIT_COMPARE_FINALIZED");
+        expect(review).toContain("Only after the report and index are read back");
+        expect(review).not.toContain("ask Add or Skip separately");
         expect(review).toContain("one issue");
         expect(review).toContain("before/after proof");
-        expect(review).toContain("Roll back");
+        expect(review).toContain("Revert only the current issue's commit");
     });
 
-    test("Plan-bound and standalone full reviews use different ledger ownership", () => {
+    test("both hosts define Scope references as exact file paths rather than descriptions", () => {
+        for (const body of [product("design-review"), readFileSync(codexSkillPath("design-review"), "utf8")]) {
+            const text = body.replace(/\s+/g, " ");
+            expect(text).toContain("Set `references` to an array of exact absolute file paths for files you actually read.");
+            expect(text).toContain("Supply `limitations` as text or an array of text entries for actual coverage limits and reference descriptions; do not put descriptions in reference paths.");
+        }
+    });
+
+    test("loads the full audit method at the audit entry before publication on both hosts", () => {
+        for (const [path, marker] of [
+            [join(ROOT, "skills/design-review/SKILL.md"), "Read `${PARAX_ROOT}/skills/design-review/sections/audit-and-fix.md`"],
+            [codexSkillPath("design-review"), "## Ordered audit and fix loop"],
+        ]) {
+            const body = readFileSync(path!, "utf8");
+            const audit = body.indexOf("## Step 1 — Run the ordered audit and authorized fixes");
+            const publication = body.indexOf("## Step 2 — Publish report and follow-up");
+            expect(audit).toBeGreaterThan(0);
+            expect(publication).toBeGreaterThan(audit);
+            const stage = body.slice(audit, publication);
+            expect(stage).toContain(marker!);
+            expect(stage).not.toContain("## Step 2 — Finish baseline, triage and fix");
+        }
+    });
+
+    test("keeps final Browser screenshots inside the current report on both hosts", () => {
+        for (const body of [
+            readFileSync(join(ROOT, "skills/design-review/sections/audit-and-fix.md"), "utf8"),
+            readFileSync(codexSkillPath("design-review"), "utf8"),
+        ]) {
+            const finalAudit = body.slice(body.indexOf("In the final audit, revisit every affected page"));
+            expect(finalAudit).toContain("all new final-audit screenshots under the current report's `screenshots/` directory");
+            expect(finalAudit).toContain("unused report/page/state filename rather than a temporary scratch directory");
+            expect(finalAudit.indexOf("all new final-audit screenshots")).toBeLessThan(finalAudit.indexOf("compute final scores"));
+        }
+    });
+
+    test("both hosts retain every mode's contracted scope", () => {
+        for (const body of [product("design-review"), readFileSync(codexSkillPath("design-review"), "utf8")]) {
+            const start = body.indexOf("Choose one explicit mode:");
+            const end = body.indexOf("On a feature branch", start);
+            expect(start).toBeGreaterThan(0);
+            expect(end).toBeGreaterThan(start);
+            const modes = body.slice(start, end);
+            for (const rule of [
+                "**Full:** 5–8 relevant pages, all dimensions, responsive checks and key flows",
+                "**Quick:** homepage plus two key pages, first impression, inferred system and a reduced checklist",
+                "**Deep:** 10–15 pages and every in-scope interaction flow",
+                "**Diff-aware:** changed routes plus shared-system impact, when reviewing a feature branch",
+                "**Regression:** complete current audit plus comparison against a selected old baseline",
+            ]) {
+                expect(modes).toContain(rule);
+                const mutated = body.replace(rule, "");
+                expect(mutated).not.toBe(body);
+                expect(reviewProblems(mutated)).toContain(`design-review lacks ${rule}`);
+            }
+        }
+    });
+
+    test("both hosts reuse existing login sessions and wait for confirmed browser handoff", () => {
+        for (const body of [product("design-review"), readFileSync(codexSkillPath("design-review"), "utf8")]) {
+            const text = body.replace(/\s+/g, " ");
+            for (const rule of [
+                "If the existing browser session already opens the target page, continue without handoff or another login.",
+                "Stored cookies or tokens alone do not prove access.",
+                "An external CDP browser stays open in its existing context; do not export its cookies or storage, or restart it for handoff:",
+                "after their confirmation and a successful resume snapshot showing the target page is accessible.",
+                "If the page is still blocked, report that and wait; do not add background login polling.",
+            ]) {
+                expect(text).toContain(rule);
+            }
+        }
+    });
+
+    test("full review does not write an extra summary ledger", () => {
         const review = product("design-review");
-        const lines = review.split("\n").filter((line) =>
-            line.includes('"type":"design-review"') &&
-            line.includes("parax-review-log.ts write"));
-        expect(lines).toHaveLength(2);
-        expect(lines.filter((line) => line.includes('"plan":"<basename>"'))).toHaveLength(1);
-        expect(lines.filter((line) => !line.includes('"plan":'))).toHaveLength(1);
-        expect(review).toContain('Do not write `plan:"none"`');
+        expect(review).not.toContain('"type":"design-review"');
+        expect(review).toContain("parax-review-log.ts write-design-outside-voices");
+        expect(review).not.toContain("REVIEW_DASHBOARD");
     });
 
-    test("the guard fails when Ship stops reading the audit pointer", () => {
-        const ship = product("ship");
-        const mutated = ship.replace("parax-design.ts audit list", "parax-design.ts audit inspect");
-        expect(mutated).not.toBe(ship);
-        expect(reviewProblems(product("design-review"), product("review"), mutated))
-            .toContain("ship lacks finalized audit reader");
+    test("root Design System export uses direct text approval without another run", () => {
+        const review = product("design-review");
+        expect(review).toContain("DESIGN_SYSTEM_TEXT_APPROVED=true");
+        expect(review).toContain("parax-design.ts system render");
+        expect(review).not.toContain("a qualifying approved run");
+        expect(review).not.toContain("DESIGN_APPROVAL_RUN_DIR");
+    });
+
+    test("both hosts retain the complete checklist thresholds and grade rules", () => {
+        const required = [
+            "body line height 1.5", "heading line height 1.15–1.25", "45–75 characters",
+            "Papyrus, Comic Sans, Lobster, Impact, Jokerman", "Inter, Roboto, Open Sans or Poppins",
+            "tabular-nums", "10–20%", "color-scheme", "ease-out", "ease-in-out",
+            "total visible words", "filler-word count and percentage", "3–5 real high-impact",
+            "Each category starts at A", "one letter grade", "half a letter grade",
+            "Polish does not lower the grade", "Minimum is F", "hierarchy/typography/spacing 15% each",
+            "color/interaction/responsive/content 10% each", "AI slop/motion/performance 5% each",
+            "marketing/landing, app UI or hybrid", "Restore only the stash created with the user's authorization",
+        ];
+        for (const body of [product("design-review"), readFileSync(codexSkillPath("design-review"), "utf8")]) {
+            for (const marker of required) {
+                expect(body, marker).toContain(marker);
+            }
+        }
+    });
+
+    test("the guard fails when the report readback disappears", () => {
+        const review = product("design-review");
+        const mutated = review.replaceAll("parax-design.ts audit report-read", "parax-design.ts audit report-inspect");
+        expect(mutated).not.toBe(review);
+        expect(reviewProblems(mutated)).toContain("design-review lacks parax-design.ts audit report-read");
     });
 });

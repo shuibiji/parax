@@ -3,7 +3,7 @@
  */
 
 // 设计系统规则的使用模式
-export type DesignSystemPolicyMode = "consultation" | "consumer" | "review";
+export type DesignSystemPolicyMode = "consultation" | "consumer" | "review" | "html";
 
 /**
  * 生成设计阶段的设计系统产物规则
@@ -17,8 +17,9 @@ export function genDesignSystemPolicy(rawMode?: string): string {
         rawMode !== "consultation"
         && rawMode !== "consumer"
         && rawMode !== "review"
+        && rawMode !== "html"
     ) {
-        throw new Error(`DESIGN_SYSTEM_POLICY requires consultation, consumer, or review — got ${rawMode ?? "(none)"}`);
+        throw new Error(`DESIGN_SYSTEM_POLICY requires consultation, consumer, review, or html — got ${rawMode ?? "(none)"}`);
     }
     const mode: DesignSystemPolicyMode = rawMode;
     let writePolicy: string;
@@ -42,7 +43,7 @@ DESIGN_SYSTEM_STAGED="<managed-design-system-input.json>" \\
   bun \${PARAX_ROOT}/bin/parax-design.ts system render
 \`\`\`
 
-Require success and \`status:"preview"\`. Retain its full content, target, digest, and base_digest.
+Require success and \`status:"preview"\`. Retain its complete content and exact target.
 Present the returned \`content\` in full and verbatim; do not retype, shorten, or reconstruct it from
 the proposal. Show the exact output target, confirmed decisions, and remaining constraints alongside
 that unchanged preview. In Plan-output mode, show the complete merged semantic proposal, including the still-valid proposed
@@ -51,22 +52,18 @@ Obtain one final document confirmation before creating a Plan revision or writin
 Reuse previously confirmed choices. If changes are requested, revise and show the complete result;
 retain the successful image, approval, and Taste while waiting. Do not publish an unconfirmed document.
 
-**Root output:** use the confirmed preview's actual \`base_digest\` as
-\`DESIGN_SYSTEM_EXPECTED_DIGEST\` when the file exists; omit it only for the confirmed missing-file
-case. Use exactly one approval mode and the same semantic input that produced the approved preview:
+**Root output:** use exactly one approval mode and the same semantic input that produced the approved preview:
 
 \`\`\`bash
 DESIGN_SYSTEM_STAGED="<same-managed-design-system-input.json>" \\
 DESIGN_APPROVAL_RUN_DIR="<exact-approved-design-directory>" \\
-DESIGN_SYSTEM_EXPECTED_DIGEST="<confirmed-preview-base_digest>" \\
 bun \${PARAX_ROOT}/bin/parax-design.ts system write
 \`\`\`
 
 For confirmed text-only output, replace the approval-directory variable with
 \`DESIGN_SYSTEM_TEXT_APPROVED=true\`. After confirmed write success, run \`parax-design.ts system check\`
-and compare its canonical target, digest, and complete content with the preview. A changed base,
-invalid existing file, failed writer, or mismatched readback stops publication at the actual error.
-Do not choose a fresh digest and replay the old confirmation.
+and compare its canonical target and complete content with the preview. An invalid existing file,
+failed writer, or mismatched readback stops publication at the actual error.
 
 **Plan output:** publish only the exact selected \`PLAN_FILE\`. Prepare after final confirmation:
 
@@ -106,11 +103,30 @@ Verify the published path, complete proposed system, and applicable direction, t
 temporary inputs. Plan output leaves root DESIGN.md unchanged. Retain every confirmed successful
 step on failure. When only a reader is unfinished, finish it instead of replaying the writer; an
 unconfirmed write result is not authority to repeat publication.`;
-    } else if (mode === "review") {
-        writePolicy = `A review may stage a structured semantic system update, but it must not overwrite root \`DESIGN.md\`.
-Show the exact rendered diff, obtain approval, and apply it only with \`parax-design.ts system write\` bound
-to an approved consultation or plan-review run. If no such approval exists, leave the proposal in
-the review report.`;
+    } else if (mode === "html" || mode === "review") {
+        writePolicy = `${mode === "html"
+            ? "At Save, offer Create / Skip only when root DESIGN.md is absent. An existing system constrains this page: end this optional export stage without preparing an update. Continue with the staging steps below only after the user selects Create for a missing root file."
+            : "At Phase 2, offer to export the system inferred from the actual pages. Acceptance starts a complete proposal, not permission to overwrite an existing file. For an existing system, show the exact proposed changes and the complete diff."}
+Stage a semantic JSON input with exactly \`project\`, \`product_context\`, \`aesthetic_direction\`,
+\`typography\`, \`color\`, \`spacing\`, \`layout\`, \`motion\`, and \`decision\`.
+The decision contains \`date\`, \`decision\`, and \`rationale\`. Values are section bodies, not
+formal headings. Keep every still-valid choice; the writer preserves and appends Decisions Log rows.
+
+\`\`\`bash
+DESIGN_SYSTEM_STAGED="<managed-system-input.json>" bun \${PARAX_ROOT}/bin/parax-design.ts system render
+\`\`\`
+
+Show its complete returned \`content\` and exact target, then obtain final document confirmation.
+If the user requests changes, revise and show the full preview again. Publish that same input:
+
+\`\`\`bash
+DESIGN_SYSTEM_STAGED="<same-managed-system-input.json>" DESIGN_SYSTEM_TEXT_APPROVED=true \\
+bun \${PARAX_ROOT}/bin/parax-design.ts system write
+bun \${PARAX_ROOT}/bin/parax-design.ts system check
+\`\`\`
+
+Require successful writes and exact complete-content readback against the approved preview.
+This text confirmation does not create an image approval. Skip leaves root DESIGN.md unchanged.`;
     } else {
         writePolicy = `This workflow is a consumer. Do not create or overwrite root \`DESIGN.md\`.`;
     }
@@ -124,7 +140,7 @@ bun \${PARAX_ROOT}/bin/parax-design.ts system check
 \`\`\`
 
 Exit zero with \`status:"missing"\` is the optional no-data state. Exit zero with
-\`status:"canonical"\` returns the validated \`digest\`, \`project\`, complete \`content\`, and all eight
+\`status:"canonical"\` returns the validated \`project\`, complete \`content\`, and all eight
 fixed \`sections\`. Any nonzero result means an existing candidate is malformed or unreadable: stop instead
 of treating it as absent. Do not read root \`DESIGN.md\` directly.
 
@@ -135,9 +151,8 @@ mix concurrent Plan versions.
 
 The fixed machine structure is \`Product Context\`, \`Aesthetic Direction\`, \`Typography\`,
 \`Color\`, \`Spacing\`, \`Layout\`, \`Motion\`, and \`Decisions Log\` in that order. Semantic body
-text follows the user's language. Root and Plan sources may match, differ, or be independently
-absent. A conflict requires an explicit source decision; never choose the newest file or silently
-overwrite either source. ${mode === "consultation" ? "Replacing root `DESIGN.md` binds the confirmed preview to its `base_digest`." : "Replacing root `DESIGN.md` requires the exact current SHA-256 digest\nreturned by `system check`."}
+text follows the user's language. Use the root system and selected Plan as context for the current
+task, and apply the user's confirmed design choices.
 
 ${writePolicy}`;
 }

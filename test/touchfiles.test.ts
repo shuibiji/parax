@@ -57,7 +57,14 @@ describe("paid test selection by changed files", () => {
     test("selects design stages and calibration through their actual helpers", () => {
         const entries = ["plan-design-review", "design-consultation", "design-shotgun"]
             .map((name) => `test/skill-e2e-${name}.test.ts`);
-        expect(selectTests(["test/helpers/design-e2e-stage.ts"]).selected.sort()).toEqual(entries.sort());
+        expect(selectTests(["test/helpers/design-e2e-stage.ts"]).selected.sort()).toEqual([
+            ...entries,
+            "test/skill-e2e-design-html.test.ts",
+            "test/skill-e2e-design-review-intake.test.ts",
+            "test/skill-e2e-design-review-observation.test.ts",
+            "test/skill-e2e-design-review-source.test.ts",
+            "test/skill-e2e-design-system-export.test.ts",
+        ].sort());
         for (const helper of ["llm-judge", "agent-sdk-runner", "autoplan-dual-voice"]) {
             const selected = selectTests([`test/helpers/${helper}.ts`]).selected;
             for (const entry of entries) {
@@ -67,6 +74,34 @@ describe("paid test selection by changed files", () => {
         const calibration = "test/skill-e2e-design-quality.test.ts";
         expect(selectTests([calibration]).selected).toEqual([calibration]);
         expect(selectTests(["test/helpers/llm-judge.ts"]).selected).toContain(calibration);
+    });
+
+    test("selects HTML source decisions and design review stages through their dependencies", () => {
+        for (const [file, dependencies] of [
+            ["test/skill-e2e-design-html.test.ts", ["test/helpers/design-e2e-stage.ts"]],
+            ["test/skill-e2e-design-html-finalized.test.ts", ["lib/browser-setup.ts", "bin/parax-browser.ts"]],
+            ["test/skill-e2e-design-review-observation.test.ts", ["test/helpers/design-html-e2e-fixture.ts"]],
+            ["test/skill-e2e-design-review-baseline.test.ts", ["test/helpers/design-html-e2e-fixture.ts"]],
+            ["test/skill-e2e-design-html-sources.test.ts", [
+                "skills/design-html/sections/source-and-generation.md", "lib/design-artifact.ts",
+                "lib/plan-artifact.ts", "test/helpers/design-plan-e2e-fixture.ts",
+            ]],
+            ["test/skill-e2e-design-review-intake.test.ts", [
+                "skills/design-review/sections/intake-and-browser.md", "scripts/resolvers/gen-design-review-policy.ts",
+                "lib/browser-manager.ts", "test/helpers/design-review-e2e-fixture.ts",
+                "test/helpers/design-html-e2e-fixture.ts", "test/helpers/design-e2e-stage.ts",
+            ]],
+            ["test/skill-e2e-design-review-outcomes.test.ts", [
+                "skills/design-review/sections/audit-and-fix.md", "lib/design-audit.ts",
+                "lib/browser-manager.ts", "test/helpers/design-review-e2e-fixture.ts",
+            ]],
+        ] as const) {
+            expect(selectTests([file]).selected).toEqual([file]);
+            for (const dependency of dependencies) {
+                expect(selectTests([dependency]).selected).toContain(file);
+            }
+            expect(selectTests(["README.md"]).selected).not.toContain(file);
+        }
     });
 
     test("selects no tests for an unrelated file", () => {

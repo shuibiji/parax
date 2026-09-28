@@ -1,12 +1,13 @@
 /**
- * @fileoverview 验证完整和轻量设计评审的台账写入命令
+ * @fileoverview 验证独立源码核对和轻量设计评审的台账写入命令
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genDesignReviewLite} from "../scripts/resolvers/gen-design-review-lite.ts";
-import {genDesignReviewPolicy} from "../scripts/resolvers/gen-design-review-policy.ts";
+import {genDesignOutsideVoices} from "../scripts/resolvers/gen-design-runtime.ts";
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const dirs: string[] = [];
@@ -34,6 +35,7 @@ function fixture(): {repo: string; home: string} {
     const home = join(root, "home");
     mkdirSync(repo);
     mkdirSync(home);
+    mkdirSync(join(root, "tmp"));
     /**
      * 在夹具仓库中执行命令
      * @param args 命令及其参数
@@ -68,17 +70,46 @@ afterEach(() => {
 });
 
 describe("Design review ledger producers", () => {
-    test("full review emits separate Plan-bound and standalone records with audit identity", () => {
-        const commands = ledgerCommands(genDesignReviewPolicy(), "design-review");
+    test("independent source check uses ordinary records with optional exact Plan", () => {
+        const policy = genDesignOutsideVoices({skillName: "design-review", tier: null,
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", hostName: "claude"});
+        const commands = [...policy.matchAll(/```bash\n([\s\S]*?)\n```/g)]
+            .map((match) => match[1]!)
+            .filter((block) => block.includes("write-design-outside-voices"));
         expect(commands).toHaveLength(2);
-        expect(commands.filter((command) => command.includes('"plan":"<basename>"'))).toHaveLength(1);
-        expect(commands.filter((command) => !command.includes('"plan":'))).toHaveLength(1);
-        for (const command of commands) {
-            for (const field of ["audit_id", "report_path", "mode", "issues_found", "issues_fixed", "unresolved"]) {
-                expect(command).toContain(`"${field}":`);
-            }
-            expect(command).not.toMatch(/"(?:ts|commit)":/);
+        expect(commands[0]).not.toContain('"$PLAN_FILE"');
+        expect(commands[1]).toContain('write-design-outside-voices "$PLAN_FILE"');
+        for (const check of [
+            "application or task clear in the first viewport",
+            "one strong visual anchor", "scanning headings", "each section have one job",
+            "every card serve", "motion improve hierarchy", "without decorative shadows",
+            "generic first-screen card grid", "carousel without a narrative purpose",
+            "Hard rejections triggered", "NOT SPEC'D",
+        ]) {
+            expect(policy.toLowerCase()).toContain(check.toLowerCase());
         }
+        expect(policy).not.toContain("shown above");
+        expect(policy).not.toMatch(/"type":"design-review"|"audit_id"|"report_path"/);
+        expect(genDesignOutsideVoices({skillName: "design-review", tier: null,
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", hostName: "codex"})).toBe("");
+    });
+
+    test("generated hosts place the source check between baseline and triage only on Claude", () => {
+        const claudeSkill = readFileSync(join(ROOT, "skills/design-review/SKILL.md"), "utf8");
+        const claudeSection = readFileSync(join(ROOT, "skills/design-review/sections/audit-and-fix.md"), "utf8");
+        const codexSkill = readFileSync(codexSkillPath("design-review"), "utf8");
+        const baseline = "persist the six-field pre-fix baseline";
+        const check = "### Independent Frontend Source Check";
+        const triage = "Triage high, medium and polish";
+        expect(claudeSkill.match(/^---\n([\s\S]*?)\n---/)?.[1]).toContain("\n  - Agent\n");
+        expect(claudeSection.indexOf(baseline)).toBeGreaterThan(-1);
+        expect(claudeSection.indexOf(check)).toBeGreaterThan(claudeSection.indexOf(baseline));
+        expect(claudeSection.indexOf(triage)).toBeGreaterThan(claudeSection.indexOf(check));
+        expect(codexSkill).toContain(baseline);
+        expect(codexSkill).toContain(triage);
+        expect(codexSkill).not.toContain(check);
+        expect(codexSkill).not.toContain("write-design-outside-voices");
+        expect(codexSkill).not.toContain("independent read-only frontend source check");
     });
 
     test("lite review emits one branch-only static record", () => {
@@ -94,26 +125,25 @@ describe("Design review ledger producers", () => {
         expect(command).not.toContain("report_path");
     });
 
-    test("generated commands write distinct records through the production CLI", () => {
+    test("generated standalone command writes one independent-check row beside lite review", () => {
         const fx = fixture();
+        const policy = genDesignOutsideVoices({skillName: "design-review", tier: null,
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", hostName: "claude"});
+        const outside = [...policy.matchAll(/```bash\n([\s\S]*?)\n```/g)]
+            .map((match) => match[1]!)
+            .find((block) => block.includes("write-design-outside-voices"))!;
+        const lite = ledgerCommands(genDesignReviewLite(), "design-review-lite")[0]!;
         const commands = [
-            ...ledgerCommands(genDesignReviewPolicy(), "design-review"),
-            ...ledgerCommands(genDesignReviewLite(), "design-review-lite"),
+            outside.replace("<clean|issues_found>", "clean").replace("<source>", "unavailable"),
+            lite.replace("<clean|issues_found>", "clean").replace("<PASS|FAIL|UNVERIFIED|not_applicable>", "not_applicable")
+                .replace(/:N\b/g, ":0"),
         ];
-        expect(commands).toHaveLength(3);
-        for (const [index, source] of commands.entries()) {
-            const command = source
-                .replace("<basename>", "tester-main-plan-20260829-010203.md")
-                .replace("<clean|issues_found>", "clean")
-                .replace("<PASS|FAIL|UNVERIFIED|not_applicable>", "not_applicable")
-                .replace("<full|quick|deep|diff-aware|regression>", "full")
-                .replace("<stable-audit-id>", `audit-${index}`)
-                .replace("<exact-report-path>", `/audit/report-${index}.md`)
-                .replace(/:N\b/g, ":0");
-            expect(command).not.toMatch(/<[^>]+>|:N\b/);
-            const result = Bun.spawnSync(["bash", "-c", command], {
+        for (const source of commands) {
+            expect(source).not.toMatch(/<[^>]+>|:N\b/);
+            const result = Bun.spawnSync(["bash", "-c", source], {
                 cwd: fx.repo,
-                env: {...process.env, HOME: fx.home, PARAX_ROOT: ROOT},
+                env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax"),
+                    TMPDIR: join(fx.home, "..", "tmp"), PARAX_ROOT: ROOT},
                 stdout: "pipe",
                 stderr: "pipe",
             });
@@ -122,22 +152,16 @@ describe("Design review ledger producers", () => {
 
         const read = Bun.spawnSync(["bun", join(ROOT, "bin/parax-review-log.ts"), "read"], {
             cwd: fx.repo,
-            env: {...process.env, HOME: fx.home},
+            env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax"),
+                TMPDIR: join(fx.home, "..", "tmp")},
             stdout: "pipe",
             stderr: "pipe",
         });
         expect(read.exitCode, read.stderr.toString()).toBe(0);
         const records = JSON.parse(read.stdout.toString().split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
-        expect(records.map((record) => record.type)).toEqual([
-            "design-review",
-            "design-review",
-            "design-review-lite",
-        ]);
-        expect(records[0]).toMatchObject({
-            plan: "tester-main-plan-20260829-010203.md",
-            audit_id: "audit-0",
-        });
+        expect(records.map((record) => record.type)).toEqual(["design-outside-voices", "design-review-lite"]);
+        expect(records[0]).toMatchObject({status: "clean", source: "unavailable"});
+        expect(records[0]).not.toHaveProperty("plan");
         expect(records[1]).not.toHaveProperty("plan");
-        expect(records[2]).not.toHaveProperty("plan");
     });
 });

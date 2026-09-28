@@ -11,9 +11,7 @@ import {
     type DesignSession,
     type DesignVariant,
     listDesignRuns,
-    readDesignSession,
 } from "../lib/design-artifact.ts";
-import {listFinalizedDesigns, readFinalizedDesign, writeFinalizedDesign} from "../lib/design-finalized.ts";
 
 // 校验媒体格式所用的 PNG 字节
 const TINY_PNG = Buffer.from(
@@ -24,12 +22,12 @@ const TINY_PNG = Buffer.from(
 const roots: string[] = [];
 /**
  * 创建第二版设计会话临时夹具
- * @returns 临时根目录和状态根目录
+ * @returns 临时状态根目录
  */
-function fixture(): {root: string; stateRoot: string} {
+function fixture(): {stateRoot: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-design-session-v2-"));
     roots.push(root);
-    return {root, stateRoot: join(root, "state")};
+    return {stateRoot: join(root, "state")};
 }
 afterEach(() => {
     for (const root of roots.splice(0)) {
@@ -91,7 +89,7 @@ describe("design session v2", () => {
             plan: null,
         });
 
-        expect(readDesignSession(created.runDir)).toEqual(created.session);
+        expect(listDesignRuns(fx.stateRoot, "owner-repo")).toEqual([created]);
     });
 
     test("writes the complete canonical HTML session schema", () => {
@@ -102,37 +100,20 @@ describe("design session v2", () => {
             .toBe(`${JSON.stringify(retained.session, null, 2)}\n`);
     });
 
-    test.each(["read", "list", "create", "finalized"])("accepts a retained HTML session through %s", (entry) => {
+    test.each(["list", "create"])("accepts a retained HTML session through %s", (entry) => {
         const fx = fixture();
         const retained = retainedHtml(fx);
         mkdirSync(retained.runDir, {recursive: true});
         const path = join(retained.runDir, "session.json");
         const bytes = `${JSON.stringify(retained.session, null, 2)}\n`;
         writeFileSync(path, bytes);
-        if (entry === "read") {
-            expect(readDesignSession(retained.runDir)).toEqual(retained.session);
-        } else if (entry === "list") {
+        if (entry === "list") {
             expect(listDesignRuns(fx.stateRoot, retained.options.slug))
                 .toEqual([{runDir: retained.runDir, session: retained.session}]);
-        } else if (entry === "create") {
+        } else {
             const next = createDesignRun({...retained.options, runId: "next-html"});
             expect(next.session.runId).toBe("next-html");
-            expect(readDesignSession(next.runDir)).toEqual(next.session);
-        } else {
-            expect(listFinalizedDesigns(fx.stateRoot, retained.options.slug)).toEqual([]);
-            const staged = join(fx.root, "prototype.html");
-            writeFileSync(staged, "<!doctype html><title>Queue</title>\n");
-            const written = writeFinalizedDesign({
-                runDir: retained.runDir,
-                source: retained.options.input,
-                stagedPath: staged,
-                outputType: "html",
-                pretextVersion: "0.0.8",
-            });
-            expect(readFinalizedDesign(retained.runDir)).toEqual(written);
-            expect(listFinalizedDesigns(fx.stateRoot, retained.options.slug))
-                .toEqual([{runDir: retained.runDir, session: retained.session, metadata: written}]);
-            expect(readFileSync(written.outputPath)).toEqual(readFileSync(staged));
+            expect(listDesignRuns(fx.stateRoot, retained.options.slug)).toContainEqual(next);
         }
         expect(readFileSync(path, "utf8")).toBe(bytes);
     });
@@ -158,7 +139,8 @@ describe("design session v2", () => {
         expect(() => createDesignRun({...retained.options, now: new Date("2026-08-25T10:00:00.000Z")}))
             .toThrow(/identity conflict/i);
         expect(createDesignRun(retained.options)).toEqual({runDir: retained.runDir, session: retained.session});
-        expect(readDesignSession(retained.runDir)).toEqual(retained.session);
+        expect(listDesignRuns(retained.options.stateRoot, retained.options.slug))
+            .toEqual([{runDir: retained.runDir, session: retained.session}]);
         expect(existsSync(temp)).toBe(false);
     });
 
@@ -172,7 +154,8 @@ describe("design session v2", () => {
         const path = join(retained.runDir, "session.json");
         const bytes = `${JSON.stringify(session, null, 2)}\n`;
         writeFileSync(path, bytes);
-        expect(readDesignSession(retained.runDir)).toEqual(session);
+        expect(listDesignRuns(retained.options.stateRoot, retained.options.slug))
+            .toEqual([{runDir: retained.runDir, session}]);
         expect(readFileSync(path, "utf8")).toBe(bytes);
         const invalid = [
             {...session, status: "unknown"},
@@ -193,14 +176,14 @@ describe("design session v2", () => {
             const changed = `${JSON.stringify(record, null, 2)}\n`;
             expect(changed).not.toBe(bytes);
             writeFileSync(path, changed);
-            expect(() => readDesignSession(retained.runDir)).toThrow(/invalid design session/i);
+            expect(() => listDesignRuns(retained.options.stateRoot, retained.options.slug)).toThrow(/invalid design session/i);
             expect(readFileSync(path, "utf8")).toBe(changed);
         }
         writeFileSync(path, bytes);
         writeFileSync(imagePath, "not an image");
-        expect(() => readDesignSession(retained.runDir)).toThrow(/invalid design session/i);
+        expect(() => listDesignRuns(retained.options.stateRoot, retained.options.slug)).toThrow(/invalid design session/i);
         rmSync(imagePath);
-        expect(() => readDesignSession(retained.runDir)).toThrow(/invalid design session/i);
+        expect(() => listDesignRuns(retained.options.stateRoot, retained.options.slug)).toThrow(/invalid design session/i);
     });
 
     test("rejects legacy, open, and drifted session records", () => {
@@ -230,7 +213,7 @@ describe("design session v2", () => {
         ];
         for (const record of invalid) {
             writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`);
-            expect(() => readDesignSession(created.runDir), JSON.stringify(record)).toThrow(/invalid design session/i);
+            expect(() => listDesignRuns(fx.stateRoot, "owner-repo"), JSON.stringify(record)).toThrow(/invalid design session/i);
         }
     });
 

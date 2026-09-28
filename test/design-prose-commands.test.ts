@@ -128,17 +128,14 @@ afterEach(() => {
 });
 
 describe("generated Design prose commands", () => {
-    test("HTML inlining, finalization, dependency reads, and project installation execute as generated", () => {
+    test("HTML inlining, finalization, and project installation execute as generated", () => {
         const fx = fixture();
         const htmlText = product("skills/design-html/SKILL.md");
-        const created = json(run(fx, substitute(block(htmlText, "parax-design.ts run create"), {
-            "<one-page-name>": "Dashboard",
-            "<frozen-branch>": "main",
-            "<plan|approved-run|image|prototype|description>": "description",
-            "<exact-source-identity>": "Dashboard prototype",
-            "<unique-run-id>": "html-command-run",
+        expect(Bun.spawnSync(["git", "init", "-q", "-b", "main", fx.repo]).exitCode).toBe(0);
+        const prepared = json(run(fx, substitute(block(htmlText, "parax-design.ts finalized prepare"), {
+            "<screen>": "dashboard",
         })));
-        const runDir = created.runDir as string;
+        const designDir = prepared.designDir as string;
 
         const template = join(fx.root, "template.html");
         const standalone = join(fx.root, "standalone.html");
@@ -152,20 +149,15 @@ describe("generated Design prose commands", () => {
 
         const staged = join(fx.root, "dashboard.tsx");
         writeFileSync(staged, "export function Dashboard() { return <main>Dashboard</main>; }\n");
-        json(run(fx, substitute(block(htmlText, "parax-design.ts finalized write"), {
-            "<exact-run-dir>": runDir,
-            "<source-type-from-session>": "description",
-            "<source-value-from-session>": "Dashboard prototype",
+        const input = join(fx.root, "input.json");
+        writeFileSync(input, JSON.stringify({source_mockup: null, source_plan: null,
+            mode: "freeform", pretext_tier: "Simple layout", framework: "react", iterations: 0, screen: "dashboard"}));
+        const written = json(run(fx, substitute(block(htmlText, "parax-design.ts finalized write"), {
+            "<input.json>": input,
             "<validated-staged-output>": staged,
-            "<html|tsx|svelte|vue>": "tsx",
-        })));
-
-        const implement = product("skills/implement/SKILL.md");
-        const dependencies = run(fx, substitute(block(implement, "parax-design.ts finalized dependencies"), {
-            "<exact-run-dir>": runDir,
-        }));
-        expect(dependencies.status, dependencies.stderr).toBe(0);
-        expect(dependencies.stdout).toContain('{"@chenglou/pretext":"0.0.8"}');
+        }), {DESIGN_DIR: designDir}));
+        expect(written).toMatchObject({designDir, metadata: {framework: "react", html_file: join(designDir, "finalized.tsx")},
+            content: "export function Dashboard() { return <main>Dashboard</main>; }\n"});
 
         const target = join(fx.repo, "src", "dashboard.tsx");
         mkdirSync(join(fx.repo, "src"));
@@ -177,6 +169,7 @@ describe("generated Design prose commands", () => {
         const npm = join(bin, "npm");
         writeFileSync(npm, `#!/usr/bin/env bun\nimport {readFileSync,writeFileSync} from "node:fs";\nconst pkg=JSON.parse(readFileSync("package.json","utf8"));\npkg.dependencies={...(pkg.dependencies??{}),"@chenglou/pretext":"0.0.8"};\nwriteFileSync("package.json",JSON.stringify(pkg)+"\\n");\nwriteFileSync("package-lock.json",JSON.stringify({name:"fixture",lockfileVersion:3,packages:{"":{name:"fixture",dependencies:{"@chenglou/pretext":"0.0.8"}},"node_modules/@chenglou/pretext":{version:"0.0.8"}}})+"\\n");\n`);
         chmodSync(npm, 0o755);
+        const implement = product("skills/implement/SKILL.md");
         const installed = run(fx, substitute(block(implement, "parax-pretext-install.ts install"), {
             "<existing-target-file-or-owning-package-dir>": target,
         }), {PATH: `${bin}:${process.env.PATH ?? ""}`});
@@ -186,9 +179,33 @@ describe("generated Design prose commands", () => {
         });
     });
 
-    test("audit creation, real Browser capture, screenshot registration, finalization, and listing execute as generated", async () => {
+    test("Review reads the exact selected finalized directory without a run ID", () => {
+        const fx = fixture();
+        expect(Bun.spawnSync(["git", "init", "-q", "-b", "main", fx.repo]).exitCode).toBe(0);
+        const html = product("skills/design-html/SKILL.md");
+        const review = product("skills/design-review/SKILL.md");
+        const designDir = json(run(fx, substitute(block(html, "parax-design.ts finalized prepare"), {
+            "<screen>": "dashboard",
+        }))).designDir as string;
+        const staged = join(fx.root, "page.html");
+        const input = join(fx.root, "input.json");
+        writeFileSync(staged, "<!doctype html><title>Dashboard</title>\n");
+        writeFileSync(input, JSON.stringify({source_mockup: null, source_plan: null,
+            mode: "freeform", pretext_tier: "Simple layout", framework: "vanilla", iterations: 0, screen: "dashboard"}));
+        const written = json(run(fx, substitute(block(html, "parax-design.ts finalized write"), {
+            "<input.json>": input, "<validated-staged-output>": staged,
+        }), {DESIGN_DIR: designDir}));
+        const selected = json(run(fx, substitute(block(review, "parax-design.ts finalized read"), {
+            "<exact-design-dir>": designDir,
+        })));
+        expect(selected).toEqual(written);
+    });
+
+    test("report creation, real Browser capture, finding, baseline, and final readback execute as generated", async () => {
         const fx = fixture();
         const text = product("skills/design-review/SKILL.md");
+        expect(Bun.spawnSync(["git", "init", "-q", "-b", "main", fx.repo]).exitCode).toBe(0);
+        expect(Bun.spawnSync(["git", "-C", fx.repo, "config", "user.name", "Test User"]).exitCode).toBe(0);
         const portProbe = Bun.serve({
             hostname: "127.0.0.1",
             port: 0,
@@ -205,7 +222,7 @@ describe("generated Design prose commands", () => {
             "--eval",
             `Bun.serve({hostname:"127.0.0.1",port:Number(process.env.PORT),fetch:()=>new Response("<!doctype html><title>Audit Fixture</title><main><button>Continue</button></main>",{headers:{"content-type":"text/html"}})});await new Promise(()=>undefined);`,
         ], {
-            env: {...process.env, PORT: String(port)},
+            env: {...fx.env, PORT: String(port)},
             stdout: "ignore",
             stderr: "pipe",
         });
@@ -226,48 +243,84 @@ describe("generated Design prose commands", () => {
             }
             expect(ready).toBe(true);
 
-            const created = json(run(fx, substitute(block(text, "parax-design.ts audit create"), {
-                "<stable-audit-id>": "dashboard-audit",
-                "<exact-running-url>": targetUrl,
-                "<optional-plan-basename>": "tester-main-plan-20260829-100000.md",
-                "<one-approved-run-id-or-empty>": "",
-                "<optional-finalized-run-id>": "html-command-run",
+            const scope = join(fx.root, "scope.json");
+            writeFileSync(scope, JSON.stringify({url: targetUrl, mode: "Full", pages: [`${targetUrl}/`], references: [], limitations: "Generated-command fixture; browser capture is real, phase text and grades are synthetic"}));
+            const created = json(run(fx, substitute(block(text, "parax-design.ts audit report-create"), {
+                "<scope-input.json>": scope,
             })));
-            const auditDir = created.auditDir as string;
+            const reportPath = created.reportPath as string;
+            const reportDir = join(reportPath, "..");
             const captured = run(fx, substitute(block(text, "DESIGN_AUDIT_VIEWPORT"), {
                 "<exact-running-url>": targetUrl,
-                "<audit-dir>": auditDir,
+                "<report-dir>": reportDir,
+                "<unique-report-page-state>": "fixture-home-initial",
             }));
             expect(captured.status, `${captured.stdout}\n${captured.stderr}`).toBe(0);
-            const screenshot = join(auditDir, "screenshots", "evidence-375x900.png");
-            expect(existsSync(screenshot)).toBe(true);
-            json(run(fx, substitute(block(text, "parax-design.ts audit add-screenshot"), {
-                "<audit-dir>": auditDir,
-                "<stable-screenshot-id>": "evidence-375x900",
-                "<evidence|before|after>": "evidence",
-                "<viewport-width>": "375",
-                "<viewport-height>": "900",
-            })));
-            const report = join(fx.root, "report.md");
-            writeFileSync(report, "# Design Audit\n\nNo blocking findings.\n");
-            json(run(fx, substitute(block(text, "parax-design.ts audit finalize"), {
-                "<audit-dir>": auditDir,
-                "<staged-report.md>": report,
-                "<nonempty-summary>": "No blocking findings",
-            })));
+            const screenshot = join(reportDir, "screenshots", "fixture-home-initial-375x900.png");
+            expect(existsSync(screenshot), `${captured.stdout}\n${captured.stderr}\n${screenshot}`).toBe(true);
 
-            const reviewText = product("skills/review/SKILL.md");
-            const listCommand = reviewText.match(
-                /`(bun \$\{PARAX_ROOT\}\/bin\/parax-design\.ts audit list)`/,
-            )?.[1];
-            expect(listCommand).toBeDefined();
-            const listed = json(run(fx, listCommand!));
-            expect(listed).toMatchObject({audits: [
-                expect.objectContaining({
-                    auditDir,
-                    audit: expect.objectContaining({auditId: "dashboard-audit", status: "finalized"}),
-                }),
-            ]});
+            const findingInput = join(fx.root, "finding.json");
+            writeFileSync(findingInput, JSON.stringify({title: "Button spacing", impact: "polish", category: "spacing",
+                page: targetUrl, evidence: [join(reportDir, "screenshots", "missing.png")],
+                observation: "Spacing is uneven", recommendation: "Align the button"}));
+            const missingEvidence = run(fx, substitute(block(text, "parax-design.ts audit report-finding"), {
+                "<report-path>": reportPath, "<finding-input.json>": findingInput,
+            }));
+            expect(missingEvidence.status).not.toBe(0);
+            writeFileSync(findingInput, JSON.stringify({title: "Button spacing", impact: "polish", category: "spacing",
+                page: targetUrl, evidence: [screenshot], observation: "Spacing is uneven", recommendation: "Align the button"}));
+            const finding = json(run(fx, substitute(block(text, "parax-design.ts audit report-finding"), {
+                "<report-path>": reportPath, "<finding-input.json>": findingInput,
+            })));
+            expect((finding.findings as Array<{id: string}>)[0]?.id).toBe("FINDING-001");
+            const sectionInput = join(fx.root, "section.json");
+            for (const section of ["First Impression", "Inferred Design System", "Interaction Flows", "Cross-Page Consistency", "Quick Wins"]) {
+                writeFileSync(sectionInput, JSON.stringify({body: `Synthetic ${section} input for generated-command testing`}));
+                json(run(fx, substitute(block(text, "parax-design.ts audit report-section"), {
+                    "<report-path>": reportPath, "<completed-section>": section, "<section-input.json>": sectionInput,
+                })));
+            }
+            const grades = Object.fromEntries(["hierarchy", "typography", "spacing", "color", "interaction",
+                "responsive", "content", "aiSlop", "motion", "performance"].map((key) => [key, "B"]));
+            const scoresInput = join(fx.root, "scores.json");
+            writeFileSync(scoresInput, JSON.stringify({designScore: "B", aiSlopScore: "B", categoryGrades: grades,
+                rationale: "Synthetic baseline grades for generated-command testing"}));
+            json(run(fx, substitute(block(text, "parax-design.ts audit report-scores \"<report-path>\" baseline"), {
+                "<report-path>": reportPath, "<scores-input.json>": scoresInput,
+            })));
+            const baseline = json(run(fx, substitute(block(text, "parax-design.ts audit baseline-write"), {
+                "<report-path>": reportPath,
+            })));
+            expect(existsSync(baseline.path as string)).toBe(true);
+            const oldBaseline = json(run(fx, substitute(block(text, "parax-design.ts audit baseline-read"), {
+                "<selected-old-baseline.json>": baseline.path as string,
+            })));
+            expect(oldBaseline).toMatchObject({designScore: "B", findings: [{id: "FINDING-001"}]});
+            const incomplete = run(fx, substitute(block(text, "parax-design.ts audit report-finalize"), {
+                "<report-path>": reportPath,
+            }));
+            expect(incomplete.status).not.toBe(0);
+            writeFileSync(findingInput, JSON.stringify({fixStatus: "deferred", fixResult: "Not approved for source edits"}));
+            const patched = json(run(fx, substitute(block(text, "parax-design.ts audit report-finding"), {
+                "<report-path>": reportPath, "<finding-input.json>": findingInput,
+            })));
+            expect((patched.findings as Array<{evidence: string[]}>)[0]?.evidence).toEqual([screenshot]);
+            writeFileSync(scoresInput, JSON.stringify({designScore: "A", aiSlopScore: "A", categoryGrades: grades,
+                rationale: "Synthetic final grades for generated-command testing"}));
+            const finalScores = json(run(fx, substitute(block(text, "parax-design.ts audit report-scores \"<report-path>\" final"), {
+                "<report-path>": reportPath, "<final-scores-input.json>": scoresInput,
+            })));
+            expect(finalScores.scores).toMatchObject({baseline: {designScore: "B"}, final: {designScore: "A"}});
+            const finalized = json(run(fx, substitute(block(text, "parax-design.ts audit report-finalize"), {
+                "<report-path>": reportPath,
+            })));
+            const read = json(run(fx, substitute(block(text, "parax-design.ts audit report-read"), {
+                "<report-path>": reportPath,
+            })));
+            expect(read.sections).toMatchObject({"Summary": expect.stringContaining("Deferred findings: 1")});
+            expect(finalized.indexPath).toMatch(/design-audit-\d{8}-\d{6}\.md$/);
+            expect(readFileSync(finalized.indexPath as string, "utf8")).toContain(reportPath);
+            expect(existsSync(join(reportDir, "audit.json"))).toBe(false);
         } finally {
             run(fx, `bun \${PARAX_ROOT}/bin/parax-browser.ts stop --force`);
             server.kill("SIGKILL");

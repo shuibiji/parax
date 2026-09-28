@@ -1,7 +1,6 @@
 /**
  * @fileoverview 验证设计 CLI 的运行记录和设计系统发布
  */
-import {createHash} from "node:crypto";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -183,6 +182,37 @@ afterEach(() => {
 });
 
 describe("design CLI v2", () => {
+    test("prepares, writes, reads and lists the selected finalized page", () => {
+        const fx = fixture();
+        const approved = approvedDirectory(fx);
+        const approvals = json(fx, ["approval", "list"]) as {approvals: Array<{designDir: string}>};
+        expect(approvals.approvals.map((item) => item.designDir)).toEqual([approved]);
+        const prepared = json(fx, ["finalized", "prepare", "dashboard"]);
+        const designDir = prepared.designDir as string;
+        const input = join(fx.root, "input.json");
+        const staged = join(fx.root, "page.jsx");
+        writeFileSync(staged, "export default function Page() { return <main>Actual page</main>; }");
+        writeFileSync(input, JSON.stringify({
+            source_mockup: join(approved, "variant-A.png"), source_plan: null,
+            mode: "approved-mockup", pretext_tier: "Simple layout", framework: "react", iterations: 2, screen: "dashboard",
+        }));
+        const written = json(fx, ["finalized", "write", designDir, input, staged]);
+        expect(written.metadata).toMatchObject({
+            mode: "approved-mockup", html_file: join(designDir, "finalized.jsx"), branch: "main", iterations: 2,
+        });
+        expect(written.content).toBe(readFileSync(staged, "utf8"));
+        expect(json(fx, ["finalized", "read", designDir])).toEqual(written);
+        expect(json(fx, ["finalized", "list"])).toEqual({finalized: [written]});
+        writeFileSync(join(designDir, "finalized.jsx"), "export default function Page() { return <main>User edit</main>; }");
+        expect(json(fx, ["finalized", "read", designDir]).content).toContain("User edit");
+        const outside = run(fx, ["finalized", "read", join(fx.root, "designs/dashboard-20260923")]);
+        expect(outside.exitCode).toBe(1);
+        expect(outside.stderr).toContain("exact project design directory");
+        writeFileSync(join(designDir, "finalized.json"), "{}");
+        expect(run(fx, ["finalized", "read", designDir]).exitCode).toBe(1);
+        expect(run(fx, ["finalized", "list"]).exitCode).toBe(1);
+    });
+
     test("creates HTML runs with an exact input descriptor", () => {
         const fx = fixture();
         const created = json(fx, ["run", "create"], {
@@ -248,7 +278,6 @@ describe("design CLI v2", () => {
         })).toMatchObject({
             status: "preview",
             target,
-            base_digest: null,
             project: "CLI Project",
             content: design("CLI Project"),
         });
@@ -258,14 +287,12 @@ describe("design CLI v2", () => {
             DESIGN_APPROVAL_RUN_DIR: designDir,
         })).toEqual({
             changed: true,
-            digest: createHash("sha256").update(design("CLI Project")).digest("hex"),
             approvalMode: "run",
         });
         expect(readFileSync(target, "utf8")).toBe(design("CLI Project"));
         expect(json(fx, ["system", "check"])).toEqual({
             status: "canonical",
             target,
-            digest: createHash("sha256").update(design("CLI Project")).digest("hex"),
             project: "CLI Project",
             content: design("CLI Project"),
             sections: {
@@ -338,12 +365,12 @@ describe("design CLI v2", () => {
         expect(readFileSync(target, "utf8")).toBe("corrupt\n");
     });
 
-    test("binds replacement to the confirmed preview and preserves a changed document", () => {
+    test("publishes the confirmed preview with complete decision history", () => {
         const fx = fixture();
         const designDir = approvedDirectory(fx);
         const staged = join(fx.root, "design-input.json");
         writeFileSync(staged, `${JSON.stringify(designInput("Initial Project"), null, 2)}\n`);
-        const initial = json(fx, ["system", "write"], {
+        json(fx, ["system", "write"], {
             DESIGN_SYSTEM_STAGED: staged,
             DESIGN_APPROVAL_RUN_DIR: designDir,
         });
@@ -353,46 +380,22 @@ describe("design CLI v2", () => {
             decision: {date: "2026-08-25", decision: "Updated system", rationale: "Confirmed preview"},
         }, null, 2)}\n`);
         const preview = json(fx, ["system", "render"], {DESIGN_SYSTEM_STAGED: staged});
-        expect(preview.base_digest).toBe(initial.digest);
         expect(preview.content).toContain("Initial system | Approved consultation");
         expect(preview.content).toContain("Updated system | Confirmed preview");
         const written = json(fx, ["system", "write"], {
             DESIGN_SYSTEM_STAGED: staged,
             DESIGN_APPROVAL_RUN_DIR: designDir,
-            DESIGN_SYSTEM_EXPECTED_DIGEST: preview.base_digest as string,
         });
-        expect(written).toEqual({changed: true, digest: preview.digest, approvalMode: "run"});
+        expect(written).toEqual({changed: true, approvalMode: "run"});
         const checked = json(fx, ["system", "check"]);
         expect(checked).toEqual({
             status: "canonical",
             target: preview.target,
-            digest: preview.digest,
             project: preview.project,
             content: preview.content,
             sections: preview.sections,
         });
         expect(readFileSync(join(fx.root, "DESIGN.md"), "utf8")).toBe(preview.content as string);
-        const competing = join(fx.root, "competing-input.json");
-        writeFileSync(competing, `${JSON.stringify({
-            ...designInput("Initial Project"),
-            color: "- **Primary:** #155E75",
-            decision: {date: "2026-08-26", decision: "Other update", rationale: "Separate confirmation"},
-        }, null, 2)}\n`);
-        json(fx, ["system", "write"], {
-            DESIGN_SYSTEM_STAGED: competing,
-            DESIGN_SYSTEM_TEXT_APPROVED: "true",
-            DESIGN_SYSTEM_EXPECTED_DIGEST: checked.digest as string,
-        });
-        const before = readFileSync(join(fx.root, "DESIGN.md"), "utf8");
-        const stale = run(fx, ["system", "write"], {
-            DESIGN_SYSTEM_STAGED: staged,
-            DESIGN_APPROVAL_RUN_DIR: designDir,
-            DESIGN_SYSTEM_EXPECTED_DIGEST: preview.base_digest as string,
-        });
-        expect(stale.exitCode).toBe(1);
-        expect(stale.stdout).toBe("");
-        expect(stale.stderr).toMatch(/digest/i);
-        expect(readFileSync(join(fx.root, "DESIGN.md"), "utf8")).toBe(before);
     });
 
     test("preserves the document on malformed approval, missing PNG, and conflicting modes", () => {
@@ -400,7 +403,7 @@ describe("design CLI v2", () => {
         const designDir = approvedDirectory(fx);
         const staged = join(fx.root, "design-input.json");
         writeFileSync(staged, `${JSON.stringify(designInput("Protected Project"), null, 2)}\n`);
-        const written = json(fx, ["system", "write"], {
+        json(fx, ["system", "write"], {
             DESIGN_SYSTEM_STAGED: staged,
             DESIGN_APPROVAL_RUN_DIR: designDir,
         });
@@ -411,7 +414,6 @@ describe("design CLI v2", () => {
         const env = {
             DESIGN_SYSTEM_STAGED: staged,
             DESIGN_APPROVAL_RUN_DIR: designDir,
-            DESIGN_SYSTEM_EXPECTED_DIGEST: written.digest as string,
         };
         const both = run(fx, ["system", "write"], {...env, DESIGN_SYSTEM_TEXT_APPROVED: "true"});
         expect(both.exitCode).toBe(1);
@@ -448,7 +450,6 @@ describe("design CLI v2", () => {
         });
         expect(written).toEqual({
             changed: true,
-            digest: createHash("sha256").update(design("Text Project")).digest("hex"),
             approvalMode: "text",
         });
         expect(readFileSync(join(fx.root, "DESIGN.md"), "utf8")).toBe(

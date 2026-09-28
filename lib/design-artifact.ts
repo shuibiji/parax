@@ -606,35 +606,6 @@ function designFamilyLockPath(stateRoot: string, slug: string): string {
 }
 
 /**
- * 从设计运行目录生成所属项目的事务锁路径
- *
- * @param runDir 设计运行目录
- * @returns 设计运行族锁目标
- */
-function runFamilyLockPath(runDir: string): string {
-    if (basename(dirname(runDir)) !== "designs") {
-        throw new Error(`invalid design session directory: ${runDir}`);
-    }
-    return join(dirname(dirname(runDir)), ".parax-design-runs");
-}
-
-/**
- * 在设计运行族锁内执行跨产物事务
- *
- * @param runDir 设计运行目录
- * @param label 超时错误标签
- * @param action 锁内执行的操作
- * @returns 操作返回值
- */
-export function withDesignRunTransaction<T>(
-    runDir: string,
-    label: string,
-    action: () => T,
-): T {
-    return withFileLock(runFamilyLockPath(runDir), label, action);
-}
-
-/**
  * 在已持有族锁时读取并严格校验设计会话
  *
  * @param runDir 设计运行目录
@@ -802,20 +773,6 @@ export function createDesignRun(options: CreateDesignRunOptions): {
             }
             return {runDir, session};
         },
-    );
-}
-
-/**
- * 从运行目录读取并校验设计会话
- *
- * @param runDir 设计运行目录
- * @returns 当前版本的设计会话
- */
-export function readDesignSession(runDir: string): DesignSession {
-    return withFileLock(
-        runFamilyLockPath(runDir),
-        "design session read",
-        () => readDesignSessionUnlocked(runDir),
     );
 }
 

@@ -77,7 +77,7 @@ function matrixProblems(value: Products): string[] {
 
     require("design-consultation", "parax-design.ts system write", "root DESIGN producer");
     require("design-consultation", "<managed-design-system-input.json>", "root DESIGN semantic input");
-    require("design-consultation", "DESIGN_SYSTEM_EXPECTED_DIGEST", "root DESIGN digest guard");
+    require("design-consultation", "complete content with the preview", "root DESIGN complete readback");
     require("design-consultation", "replace-design-proposal", "Plan DESIGN proposal producer");
     for (const skill of ["design-shotgun", "design-html", "design-review"]) {
         require(skill, "parax-design.ts system check", "root DESIGN consumer");
@@ -110,41 +110,42 @@ function matrixProblems(value: Products): string[] {
         require(skill, "parax-design.ts approval read", "Design approval consumer");
         require(skill, "Report changed paths and the first unfinished step on failure", "Design failure boundary");
     }
-    require("design-html", "parax-design.ts run list", "Design Run candidate consumer");
-    require("design-html", "parax-design.ts run create", "HTML Design Run producer");
+    require("design-html", "parax-design.ts finalized list", "finalized candidate consumer");
+    require("design-html", "parax-design.ts finalized prepare", "finalized directory producer");
     require("implement", "parax-design.ts run show", "approved Design Run consumer");
 
     require("design-html", "finalized write", "finalized prototype producer");
     require("design-html", "finalized read", "finalized evolve consumer");
-    require("design-html", "finalized dependencies", "finalized dependency readback");
-    require("design-html", "Every finalized command", "strict finalized failure contract");
+    require("design-html", "source_mockup", "finalized semantic input");
+    require("design-html", "compare the returned metadata", "finalized complete readback");
     require("implement", "finalized read", "finalized implementation consumer");
     require("implement", "finalized dependencies", "framework dependency consumer");
     require("design-review", "finalized read", "finalized comparison consumer");
 
-    for (const action of ["create", "add-screenshot", "finalize", "read"]) {
-        require("design-review", `audit ${action}`, "Design audit producer and readback");
+    for (const action of ["report-create", "report-section", "report-finding", "report-scores", "baseline-write", "report-finalize", "report-read"]) {
+        require("design-review", `audit ${action}`, "Design report producer and readback");
     }
-    require("design-review", "Every Design audit command", "strict Design audit failure contract");
+    if (value["design-review"]?.includes("audit add-screenshot") || value["design-review"]?.includes("audit finalize")) {
+        problems.push("design-review still requires the old audit state");
+    }
     require("plan-case", "parax-visual-target", "CASE visual target producer");
-    for (const action of ["init", "compare", "finalize"]) {
-        require("design-review", `parax-visual-compare.ts ${action}`, "visual comparison producer");
+    if (value["design-review"]?.includes("parax-visual-compare.ts")) {
+        problems.push("design CASE comparison still wired into design-review");
     }
-    require("review", "parax-visual-compare.ts check-current", "current visual review consumer");
-    require("ship", "parax-visual-compare.ts check-current", "current visual Ship consumer");
-    require("review", "audit list", "Design audit review consumer");
-    require("ship", "audit list", "Design audit Ship consumer");
-    require("review", "existing audit candidate is incomplete", "strict Design audit review read");
-    require("ship", "existing audit candidate is incomplete", "strict Design audit Ship read");
-
     require("plan-design-review", "write-plan-design-review", "planning Design ledger producer");
-    require("design-review", '"type":"design-review"', "full Design ledger producer");
+    if (value["design-review"]?.includes('"type":"design-review"')) {
+        problems.push("design-review still writes a full summary ledger");
+    }
     require("ship", '"type":"design-review-lite"', "lite Design ledger producer");
     for (const type of ["plan-design-review", "design-review", "design-review-lite"]) {
         require("ship", `\`${type}\``, "Design ledger dashboard consumer");
     }
 
-    require("design-review", "parax-todos.ts", "Design TODO consumer");
+    require("design-review", "Only after the report and index are read back", "Design TODO handoff");
+    require("design-review", "root TODOS.md if it already exists", "existing Design TODO consumer");
+    if (value["design-review"]?.includes("parax-todos.ts")) {
+        problems.push("design-review still uses the old per-item TODO flow");
+    }
     for (const skill of ["design-consultation", "design-shotgun", "design-html"]) {
         if (value[skill]?.includes("parax-todos.ts")) {
             problems.push(`forbidden TODO writer: ${skill}`);
@@ -183,19 +184,17 @@ describe("Design artifact producer and consumer matrix", () => {
         }
     });
 
-    test("Visual Comparison consumers fail closed on malformed durable evidence", () => {
+    test("Design Review has no CASE comparison", () => {
         const value = products();
-        expect(value["design-review"]).toContain("malformed existing artifact");
-        expect(value["design-review"]).toContain("matching strict readback");
-        expect(value["review"]).toContain("malformed or unreadable");
-        expect(value["ship"]).toContain("malformed or unreadable");
+        expect(value["design-review"]).not.toContain("parax-visual-compare.ts");
+        expect(value["design-review"]).not.toContain("parax-visual-target");
     });
 
     test("the matrix guard fails when a finalized consumer disappears", () => {
         const current = products();
         const mutated = {
             ...current,
-            "design-review": current["design-review"]!.replace("finalized read", "finalized inspect"),
+            "design-review": current["design-review"]!.replaceAll("finalized read", "finalized inspect"),
         };
         expect(mutated["design-review"]).not.toBe(current["design-review"]);
         expect(matrixProblems(mutated)).toContain(

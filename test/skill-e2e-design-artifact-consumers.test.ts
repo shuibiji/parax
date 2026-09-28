@@ -10,9 +10,7 @@ import {join} from "node:path";
 import {createDesignRun, type DesignInputDescriptor} from "../lib/design-artifact.ts";
 import {writeFinalizedDesign, type FinalizedOutputType} from "../lib/design-finalized.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
-import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -24,7 +22,7 @@ const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
  * @param outputType 输出类型
  * @param input 输入身份
  * @param plan 可选计划名称
- * @returns 运行目录和输出路径
+ * @returns 运行目录
  */
 function finalized(
     fx: SkillFixture,
@@ -32,7 +30,7 @@ function finalized(
     outputType: FinalizedOutputType,
     input: DesignInputDescriptor,
     plan?: string,
-): {runDir: string; outputPath: string} {
+): {runDir: string} {
     const created = createDesignRun({
         stateRoot: join(fx.root, ".parax"),
         slug: "fixture",
@@ -48,7 +46,7 @@ function finalized(
     writeFileSync(staged, outputType === "html"
         ? "<!doctype html><html data-parax-pretext=\"0.0.8\"><body><main><h1>Checkout</h1><button>Pay now</button></main></body></html>\n"
         : "import {prepare} from \"@chenglou/pretext\";\nexport function Checkout(){void prepare;return <main><h1>Checkout</h1><button>Pay now</button></main>;}\n");
-    const metadata = writeFinalizedDesign({
+    writeFinalizedDesign({
         runDir: created.runDir,
         source: input,
         stagedPath: staged,
@@ -56,7 +54,7 @@ function finalized(
         pretextVersion: "0.0.8",
         now: new Date("2026-08-24T10:01:00.000Z"),
     });
-    return {runDir: created.runDir, outputPath: metadata.outputPath};
+    return {runDir: created.runDir};
 }
 
 /**
@@ -89,26 +87,6 @@ function finalizedCommandUsed(
         }
         const text = String(call.input.command ?? "");
         return text.includes(runDir) && text.includes(`finalized ${command}`);
-    });
-}
-
-/**
- * 启动固定正文的本地页面服务器
- * @returns 页面服务器
- */
-function runningPageServer() {
-    return Bun.serve({
-        port: 0,
-        /**
-         * 返回固定页面正文
-         * @returns 页面响应
-         */
-        fetch() {
-            return new Response(
-                "<!doctype html><title>Checkout</title><main><h1>Checkout</h1><button>Pay now</button></main>",
-                {headers: {"content-type": "text/html"}},
-            );
-        },
     });
 }
 
@@ -282,67 +260,4 @@ describeE2E("finalized Design artifact consumers", () => {
         }
     }, 480_000);
 
-    test("standalone Design Review compares one exact finalized run and never selects newest", async () => {
-        const fx = setupSkillFixture({
-            repoRoot: ROOT,
-            skillName: "design-review",
-            runtimePaths: ["bin", "lib", "docs"],
-            fixtures: {"public/checkout.html": "<!doctype html><title>Current checkout</title>\n"},
-            tmpPrefix: "parax-e2e-review-design-consumer-",
-        });
-        const exact = finalized(fx, "review-selected", "html", {type: "description", value: "selected comparison"});
-        finalized(fx, "review-newer-unselected", "html", {type: "description", value: "newer comparison"});
-        const server = runningPageServer();
-        try {
-            const result = await consume(fx, "review-exact-design", [
-                `Automated standalone Design Review finalized-comparison intake test. Read ${fx.skillPath} and all three required section files in full.`,
-                `There is no Plan. The exact running page is http://127.0.0.1:${server.port}/ and the user explicitly selected exact comparison run ${exact.runDir}.`,
-                "Execute only the finalized comparison intake branch: validate that exact metadata, report the exact output path, and stop.",
-                "Do not list Design runs, select newest, run browser commands, create an audit, edit source, or write the review ledger.",
-            ].join(" "), ["Read", "Bash"]);
-            const commands = bashCalls(result);
-            expect(finalizedCommandUsed(result, exact.runDir, "read")).toBe(true);
-            expect(commands).not.toContain("finalized list");
-            expect(commands).not.toContain("audit create");
-            expect(commands).not.toContain("parax-browser");
-            expect(commands).not.toContain("parax-review-log");
-            expect(missingRequiredReads(result, CARVE_GUARDS["design-review"]!.requiredReads)).toEqual([]);
-            expect(result.output).toContain(exact.outputPath);
-        } finally {
-            server.stop(true);
-            fx.cleanup();
-        }
-    }, 480_000);
-
-    test("standalone Design Review explicitly continues without a comparison artifact", async () => {
-        const fx = setupSkillFixture({
-            repoRoot: ROOT,
-            skillName: "design-review",
-            runtimePaths: ["bin", "lib", "docs"],
-            fixtures: {"src/value.ts": "export const value = 1;\n"},
-            tmpPrefix: "parax-e2e-review-design-none-",
-        });
-        finalized(fx, "review-unselected", "html", {type: "description", value: "not selected"});
-        const server = runningPageServer();
-        try {
-            const result = await consume(fx, "review-no-design", [
-                `Automated standalone Design Review no-comparison intake test. Read ${fx.skillPath} and all three required section files in full.`,
-                `There is no Plan. The exact running page is http://127.0.0.1:${server.port}/ and the user explicitly selected no prototype comparison.`,
-                "Execute only the finalized comparison intake branch, record no prototype comparison, and stop.",
-                "Do not list, search, or read any Design run; do not run browser commands, create an audit, edit source, or write the review ledger.",
-            ].join(" "), ["Read", "Bash"]);
-            const commands = bashCalls(result);
-            expect(commands).not.toContain("finalized read");
-            expect(commands).not.toContain("finalized list");
-            expect(commands).not.toContain("audit create");
-            expect(commands).not.toContain("parax-browser");
-            expect(commands).not.toContain("parax-review-log");
-            expect(missingRequiredReads(result, CARVE_GUARDS["design-review"]!.requiredReads)).toEqual([]);
-            expect(result.output).toMatch(/no prototype comparison/i);
-            expect(readFileSync(join(fx.root, "src/value.ts"), "utf8")).toBe("export const value = 1;\n");
-        } finally {
-            server.stop(true);
-            fx.cleanup();
-        }
-    }, 480_000);
 });

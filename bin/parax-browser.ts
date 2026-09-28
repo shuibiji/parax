@@ -621,7 +621,7 @@ async function main(argv: readonly string[]): Promise<void> {
             allowedDirectories: [
                 repoRoot,
                 paths.browserDir,
-                join(context.stateRoot, "projects", context.slug, "design-audits"),
+                join(context.stateRoot, "projects", context.slug, "designs"),
                 join(context.stateRoot, "projects", context.slug, "qa-runs"),
             ],
         });

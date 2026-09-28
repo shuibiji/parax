@@ -10,12 +10,12 @@ the context when no Plan was selected.
 bun ${PARAX_ROOT}/bin/parax-design.ts system check || exit $?
 ```
 
-Retain its actual result. `canonical` supplies the exact target, complete system content, sections,
-and digest; consume all of them. `missing` means a system remains to be established. Any unreadable
+Retain its actual result. `canonical` supplies the exact target, complete system content, and sections;
+consume all of them. `missing` means a system remains to be established. Any unreadable
 or malformed existing file stops. If a system exists, ask whether to adjust it, propose a fresh
 direction, or cancel. A fresh direction still preserves the existing file and Decisions Log until
-final confirmation and normal publication. Show conflicts between root and Plan sources and resolve
-them with the user before drafting.
+final confirmation and normal publication. Use the root system and selected Plan as context for the
+proposal, and confirm the intended changes with the user.
 
 ### Existing Image References
 
@@ -28,10 +28,9 @@ read, or parse failure stops. For a selected approval, Read the exact chosen PNG
 observable design information and confirmed feedback in the proposal; reference reuse does not
 approve this round or write Taste.
 
-For a Plan mockup reference, first use its exact `path`, `direction`, and `notes`, then read approval
-in the image's parent directory and compare the referenced image with the current approved label.
-Show a mismatch and wait for the user's source choice. A retained Plan reference is not necessarily
-the currently approved directory image. Missing selected approval or actual PNG stops that input.
+For a Plan mockup reference, consume its exact `path`, `direction`, and `notes` from the selected
+Plan snapshot, then Read that exact PNG and use the image with those constraints in the proposal.
+An unreadable selected PNG stops that input. Reuse as reference does not approve this round or write Taste.
 
 ## Confirm Context
 

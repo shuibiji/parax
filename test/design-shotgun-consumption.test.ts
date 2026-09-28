@@ -117,6 +117,11 @@ describe("shared visual runtime consumption", () => {
 });
 
 describe("Design Shotgun entry consumption", () => {
+    test("consumes the selected Plan mockup image and recorded constraints", () => {
+        const text = render("design-shotgun", "sections/exploration.md.tmpl");
+        ordered(text, ["consume its exact path, direction, and notes", "then Read that exact PNG", "use the image with those constraints"]);
+    });
+
     test.each(["claude", "codex"])("expands the runtime only at generation on %s", (host) => {
         const main = render("design-shotgun", "SKILL.md.tmpl", host);
         ordered(main, ["## Step 0", "## Step 1", "## Step 2", "## Step 3"]);

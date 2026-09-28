@@ -677,8 +677,8 @@ current language that `<id>` now uses `<preference>` while `question_tuning` rem
 
 <!-- /PREAMBLE -->
 
-Build one working page from one exact design source. The output is a staged and finalized Design
-artifact, not an application-code change. This workflow never writes the configured `TODOS.md` artifact.
+Build one working page for the current task from an exact selected source. This skill can run
+standalone or as an explicit optional step of `/plan-design-review`.
 
 _Prior learnings_: load prior entries via `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. The command must exit zero before any record is read or applied. A non-zero exit means the persisted ledger failed strict parsing: STOP and report the exact error; it must not be treated as no learnings or replaced with partial results.
 
@@ -716,6 +716,27 @@ Then read the value and search accordingly:
 `bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings` —
 `true` → add `--cross-project` to the search command above; `false` → leave it off.
 
+### User Behavior Rules
+
+- Make the interface self-evident. Needing an explanation is evidence of a design gap.
+- Users scan rather than read: headings, grouping, and emphasis must carry the meaning.
+- Users pick the first plausible option: make the correct action easiest to find.
+- Users reuse the first method that worked instead of learning the whole system: make every step clear.
+- Guidance must be brief, timely, and at the point of action. Long instructions will not be read.
+- Thinking matters more than click count: several obvious steps beat one ambiguous choice.
+- Remove half the words when that improves clarity, then repeat. Remove welcome copy and promotional
+  filler rather than using instructions to compensate for a confusing interaction.
+- Use familiar logo, navigation, search, and clickable affordances. Every region should explain its
+  purpose within two seconds. Controls must be discoverable without hover.
+- Reduce competing emphasis, reorganize related content, and delete clutter. Clarity beats consistency
+  when the two conflict.
+- Keep navigation visible, mark the current section, and use breadcrumbs for deep pages. Users should
+  know the application, page, major sections, options at this level, location, and search entry.
+- Hidden prices or limits, punitive formatting requirements, irrelevant questions, forced tours, and
+  careless presentation damage trust. Make the task obvious, disclose limits, save steps, explain
+  errors, and provide recovery to restore it.
+- Mobile retains discoverable actions and touch targets of at least 44px.
+
 ## Design System Artifact Policy
 
 Check the project-root artifact through the production parser:
@@ -725,7 +746,7 @@ bun ${PARAX_ROOT}/bin/parax-design.ts system check
 ```
 
 Exit zero with `status:"missing"` is the optional no-data state. Exit zero with
-`status:"canonical"` returns the validated `digest`, `project`, complete `content`, and all eight
+`status:"canonical"` returns the validated `project`, complete `content`, and all eight
 fixed `sections`. Any nonzero result means an existing candidate is malformed or unreadable: stop instead
 of treating it as absent. Do not read root `DESIGN.md` directly.
 
@@ -736,36 +757,124 @@ mix concurrent Plan versions.
 
 The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typography`,
 `Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order. Semantic body
-text follows the user's language. Root and Plan sources may match, differ, or be independently
-absent. A conflict requires an explicit source decision; never choose the newest file or silently
-overwrite either source. Replacing root `DESIGN.md` requires the exact current SHA-256 digest
-returned by `system check`.
+text follows the user's language. Use the root system and selected Plan as context for the current
+task, and apply the user's confirmed design choices.
 
-This workflow is a consumer. Do not create or overwrite root `DESIGN.md`.
+At Save, offer Create / Skip only when root DESIGN.md is absent. An existing system constrains this page: end this optional export stage without preparing an update. Continue with the staging steps below only after the user selects Create for a missing root file.
+Stage a semantic JSON input with exactly `project`, `product_context`, `aesthetic_direction`,
+`typography`, `color`, `spacing`, `layout`, `motion`, and `decision`.
+The decision contains `date`, `decision`, and `rationale`. Values are section bodies, not
+formal headings. Keep every still-valid choice; the writer preserves and appends Decisions Log rows.
+
+```bash
+DESIGN_SYSTEM_STAGED="<managed-system-input.json>" bun ${PARAX_ROOT}/bin/parax-design.ts system render
+```
+
+Show its complete returned `content` and exact target, then obtain final document confirmation.
+If the user requests changes, revise and show the full preview again. Publish that same input:
+
+```bash
+DESIGN_SYSTEM_STAGED="<same-managed-system-input.json>" DESIGN_SYSTEM_TEXT_APPROVED=true \
+bun ${PARAX_ROOT}/bin/parax-design.ts system write
+bun ${PARAX_ROOT}/bin/parax-design.ts system check
+```
+
+Require successful writes and exact complete-content readback against the approved preview.
+This text confirmation does not create an image approval. Skip leaves root DESIGN.md unchanged.
 
 ## HTML Prototype Policy
 
-Select one exact source. Eligible types are an approved run, selected Plan/Approved Mockups run, image,
-existing prototype, or freeform description. Run both listing commands when discovery is needed:
+Build one page per invocation. An exact source named by the user or an exact `PLAN_FILE`
+carried by the current workflow takes precedence. Do not replace it with a discovered file.
+When the source is a Plan, use the selected complete `PLAN_SNAPSHOT` from the Plan selection
+block in Step 0. Do not read the formal Plan a second time.
+
+When no exact source is given, discover these four sources independently before routing:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts run list
+bun ${PARAX_ROOT}/bin/parax-design.ts approval list
 bun ${PARAX_ROOT}/bin/parax-design.ts finalized list
+find "${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs" -maxdepth 2 -type f \
+  -name 'variant-*.png' -printf '%T@ %p\n' 2>/dev/null | LC_ALL=C sort -nr
 ```
 
-An exact user-supplied run or artifact wins. Otherwise present every validated candidate and a
-separate freeform option through AskUserQuestion, even when only one candidate is recommended. Never
-choose by mtime or use the newest result implicitly. Every finalized command must exit zero before its
-JSON can drive the next action. An empty `finalized list` result means no run contains finalized
-state; a non-zero result means an existing candidate is incomplete, malformed, conflicting, or
-unreadable and must STOP the workflow. Never reinterpret that failure as no candidate or raw-read a
-finalized file to continue. For evolve, require an exact finalized run ID and read its metadata before
-creating a new run:
+Use the Plan selection block once to find and read the current branch's formal Plan when
+applicable. The two lists validate metadata-backed directories; inspect the actual file mtimes
+of their `approved.json` and `finalized.*`, not list order or directory dates, to
+identify each most recently modified source. A failed list/read is not an empty list.
+The variant listing is discovery, never image approval. Consume the shared `system check`
+result: use its complete canonical `content` when present, accept only its explicit missing
+state, and stop on malformed output. Do not read root DESIGN.md directly.
+
+- **Case A — approved.json exists:** read the chosen directory with
+  `parax-design.ts approval read "<exact-design-dir>"`. Consume all five fields and
+  Read its exact `variant-<approved_variant>.png` pixels and feedback. Use an applicable
+  formal Plan for design context, not to replace the approved image. Only when a prior
+  finalized artifact also exists, ask Evolve or Start fresh; Evolve reads its actual
+  complete source with `parax-design.ts finalized read "<exact-design-dir>"` and
+  preserves user edits. Start fresh uses the approved image.
+- **Case B — Plan and/or unapproved variants, no approval:** read the complete selected
+  Plan and any actual variant pixels for context. Offer `/design-shotgun`, direct
+  Plan-to-HTML, or a user-supplied PNG. Direct Plan-to-HTML requires an actual Plan;
+  an unapproved variant alone cannot authorize it or count as an approved reference.
+- **Case C — neither approval, Plan nor variants:** offer preceding design work or a
+  freeform description. A prior prototype alone does not trigger Evolve automatically.
+
+If separately discovered sources concern different screens or tasks, show their exact paths
+and purposes and confirm which apply before combining them. A Plan's Approved Mockups row
+uses its recorded `screen`, `path`, `direction` and `notes`; Read the recorded PNG,
+not today's approval in its directory. A user-supplied PNG requires reading its pixels
+but not manufacturing an approval. Evolve with directly supplied prototype source
+reads that source in full; if selected metadata exists, a failed read is not permission
+to bypass it. Ask for a screen name when the selected source does not supply one.
+Show the actual mode, visual reference, Plan, design-system source and screen.
+
+Reading an old choice does not record new Taste. Start fresh selects sources again; Evolve uses only
+sources actually read and carried forward in this invocation. Do not infer missing historical sources.
+
+Prepare the current screen/date output directory through TypeScript:
 
 ```bash
-DESIGN_RUN_DIR="<exact-finalized-run-dir>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts finalized read
+bun ${PARAX_ROOT}/bin/parax-design.ts finalized prepare "<screen>"
 ```
+
+Retain the returned `designDir` as `DESIGN_DIR`. Analyze the exact source into colors, font choices,
+spacing, components, hierarchy and layout. Define the primary interaction, key states, keyboard path,
+accessible names and acceptance checks before generating. Detect React/Svelte/Vue from real project
+files, then ask standalone versus detected framework and TypeScript versus JavaScript where applicable.
+Use `finalized.html`, `finalized.tsx`, `finalized.jsx`, `finalized.svelte` or `finalized.vue`.
+Svelte/Vue language choice is expressed in the component, not an extra metadata field.
+
+### Pretext and preview
+
+Classify the page as Simple layout, Card/grid, Chat/messaging, Content-heavy, or
+Complex editorial, state the chosen `pretext_tier` and the API it actually needs.
+Read the Pretext patterns section in Step 1 before generating. DOM and Canvas are
+rendering choices, not tiers. Keep accessible semantic DOM for controls and reading
+order. Pretext is pinned at `0.0.8`. For vanilla, write a staged template with exactly
+`<!-- PARAX_PRETEXT_BUNDLE -->` and inline the audited local bundle:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-design-html.ts inline "<template.html>" "<staged-finalized.html>"
+```
+
+Use `Pretext` from that bundle; no CDN fallback. Framework output imports
+`@chenglou/pretext`. Use the repository's actual package manager to install exactly
+`0.0.8` for a real build/render, explaining package and lockfile changes and
+obtaining any required authorization first. Keep the component in the design directory;
+do not attach a business route unless the user later chooses Copy.
+
+Pretext 0.0.8 signatures:
+- `prepare(text, font, options?)` and `layout(prepared, maxWidth, lineHeight)` for measurements.
+- `prepareWithSegments(text, font, options?)` and `layoutWithLines(prepared, maxWidth, lineHeight)`
+  for line text. Returned lines have `text`, `width`, `start`, `end`; calculate placement yourself.
+- `walkLineRanges(prepared, maxWidth, onLine)` calls the callback for each line range.
+- `layoutNextLine(prepared, cursor, maxWidth)` returns a line or null; start with
+  `{segmentIndex: 0, graphemeIndex: 0}` and advance with `line.end`. Vary maxWidth to follow a shape.
+Use `result.lines.length` and that count times lineHeight for rendered-line height rather than
+assuming the aggregate agrees with returned lines. Do not invent x/y/state properties.
+Wait for `document.fonts.ready`, rerun on `ResizeObserver`, and observe editable text changes with
+`MutationObserver`. Preserve dark-mode intent and respect `prefers-reduced-motion`.
 
 ### Browser capability gate
 
@@ -782,79 +891,148 @@ the Skill, and do not create or finalize a run or audit. Report `BLOCKED` with t
 tell the user to run `parax setup` and enable Browser automation, then stop. Missing Browser capability
 never changes the status of unrelated ParaX workflows and must not be replaced with ad-hoc Playwright.
 
-Create one page per run:
+Preview vanilla via `parax-browser.ts load-html "<staged-finalized.html>"` or a local HTTP server.
+Compile framework code and open its actual rendered preview URL; component source is not a webpage.
+Capture all four widths:
 
 ```bash
-DESIGN_SCREEN="<one-page-name>" \
-DESIGN_BRANCH="<frozen-branch>" \
-DESIGN_KIND="html" \
-DESIGN_INPUT_TYPE="<plan|approved-run|image|prototype|description>" \
-DESIGN_INPUT_VALUE="<exact-source-identity>" \
-DESIGN_RUN_ID="<unique-run-id>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts run create
+bun ${PARAX_ROOT}/bin/parax-browser.ts responsive "$DESIGN_DIR/screenshots" --widths "375,768,1024,1440"
 ```
 
-After detecting the repository framework, ask whether to produce standalone HTML or that framework's
-`tsx | svelte | vue` output. The choice changes delivery, not visual scope.
+Inspect screenshots, Console, network and DOM at each width. Exercise the primary interaction,
+keyboard focus, labels, required states, navigation, text wrapping and overflow. Fix the exact staged
+file with targeted edits and repeat affected checks. At ten refinement rounds ask whether to continue
+or finish. Count only actual refinements after initial generation in this invocation.
 
-**Standalone HTML:** write one staged template containing exactly
-`<!-- PARAX_PRETEXT_BUNDLE -->`. Use only the pinned Pretext 0.0.8 API:
-`prepare`, `prepareWithSegments`, `layout`, `layoutWithLines`, `walkLineRanges`,
-`layoutNextLine`, and line fields `text | width | start | end`. Pretext 0.0.8's aggregate
-`lineCount` and `height` can disagree with its returned lines in a real browser; use
-`result.lines.length` as the operational line count and derive rendered height from that count.
-Do not use callback/state shapes, `x`/`y` fields, a module import, a CDN, or an external script
-source. Inline the audited IIFE through the production command:
+### Save and handoff
+
+Show the actual result, source paths, four-width evidence and any remaining limitations. After page approval:
+Offer root design-system export only when root DESIGN.md is absent, and finish its separate
+complete-preview confirmation if accepted before writing finalized metadata. Then stage one JSON input with exactly `source_mockup`, `source_plan`, `mode`, `pretext_tier`,
+`framework`, `iterations`, `screen`. Mode/source rules:
+
+| Mode | source_mockup | source_plan |
+|------|---------------|-------------|
+| approved-mockup | actual selected PNG | actual consumed formal Plan or null |
+| plan-driven | null | actual consumed formal Plan |
+| freeform | null | null |
+| evolve | actual retained PNG or null | actual retained formal Plan or null |
+
+Use `framework: vanilla|react|svelte|vue`; `pretext_tier` records the selected strategy.
+The writer derives `html_file`, `date`, and current `branch`, and saves exactly those ten fields.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-design-html.ts inline "<template.html>" "<staged-finalized.html>"
+bun ${PARAX_ROOT}/bin/parax-design.ts finalized write "$DESIGN_DIR" "<input.json>" "<validated-staged-output>"
+bun ${PARAX_ROOT}/bin/parax-design.ts finalized read "$DESIGN_DIR"
 ```
 
-**Framework output:** import `@chenglou/pretext` in the staged component. Do not install or edit the
-business project. The finalized writer records the exact `0.0.8` dependency manifest for Implement.
+Require successful commands and compare the returned metadata and complete `content` with the
+approved file. Then ask Copy to project / Iterate more / Done. Copy reads
+the exact target first, shows the integration change and obtains approval before changing it. Iterate
+more preserves this invocation's mode and increments its actual refinement count. Done leaves project
+source unchanged. A later invocation modifying an existing artifact uses evolve, not historical counts.
+Never write TODOS.md from this skill. Recommend `/design-review` without invoking it.
 
-Wait for `document.fonts.ready`, run the first layout, and rerun it from both a
-`ResizeObserver` and a mutation observer when text or layout changes. Validate the staged output in
-the local browser with all four widths; none may be skipped:
+Only if the selected source is a Plan, a Plan is carried, or default discovery has no exact
+source, apply this existing formal Plan selection rule. An exact non-Plan source skips
+Plan discovery and must not be replaced by it:
+
+**Select the exact project Plan once.** Apply this precedence in order:
+
+1. If the user explicitly names a Plan path for this invocation, set `PLAN_FILE` to that exact path.
+2. Otherwise, if this workflow already carries an exact `PLAN_FILE` from an upstream step or the
+   current session, keep it. Do not scan again.
+3. If neither path exists and the user asks for an older Plan, says the default is wrong, or asks to
+   list Plans, skip the default and use the candidate-listing block below.
+4. Otherwise run the deterministic default-selection block. It selects the newest canonical filename
+   for the current branch, not the newest mtime, and then strictly reads that exact path.
+
+An explicit or carried path that cannot be read is an error. STOP and report it; silently replacing it
+would act on a different requirement.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-browser.ts load-html "<staged-finalized.html>"
-bun ${PARAX_ROOT}/bin/parax-browser.ts responsive "<evidence-directory>" --widths "375,768,1024,1440"
+# PARAX_PLAN_DEFAULT_SELECTION_BEGIN
+PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
+PLAN_BRANCH="${_BRANCH:-$(git branch --show-current 2>/dev/null || true)}"
+PLAN_FILE=""
+if [ -n "$PLAN_BRANCH" ] && [ -d "$PLAN_DIR" ]; then
+  PLAN_BRANCH_KEY=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$PLAN_BRANCH") || exit $?
+  PLAN_FILE=$(
+    find "$PLAN_DIR" -maxdepth 1 -type f -name "*-$PLAN_BRANCH_KEY-plan-*.md" -print 2>/dev/null |
+      LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\.md$' |
+      LC_ALL=C sort -r |
+      while IFS= read -r _PLAN_CANDIDATE; do
+        printf '%s\n' "$_PLAN_CANDIDATE"
+        break
+      done
+  )
+fi
+if [ -z "$PLAN_FILE" ]; then
+  printf 'NO_PLAN\n'
+else
+  PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
+    read-published "$PLAN_FILE") || exit $?
+  printf 'PLAN_SELECTED=%s\n' "$PLAN_FILE"
+  printf '%s\n' "$PLAN_SNAPSHOT"
+fi
+# PARAX_PLAN_DEFAULT_SELECTION_END
 ```
 
-At every width, inspect Console and network output, text wrapping, positive line count and height,
-horizontal overflow, clipped controls, navigation, focus behavior, and the page's primary interaction.
-Fix and rerun until all four pass. Network fallback for Pretext is a failure.
+Interpret `NO_PLAN` as follows: `NO_PLAN` → continue in standalone mode; no plan-scoped checks apply.
 
-Finalize only through the exact run and exact source descriptor. The staged text must be valid UTF-8,
-use LF only, contain no NUL byte, and end with exactly one newline:
+When the default selects a Plan, tell the user the exact filename and its parsed
+`planBase.sections.problemStatement` before continuing. This is a notice, not another approval gate.
+Confirm that the parsed Problem Statement and goal match the current request or work. A filename,
+branch, timestamp, or mtime is not proof of relevance.
+
+If the user requests an older Plan, asks to list Plans, rejects the default, or the parsed goal does not
+match, run this block once. It strictly parses every canonical project Plan before displaying choices:
 
 ```bash
-DESIGN_RUN_DIR="<exact-run-dir>" \
-DESIGN_FINALIZED_SOURCE_TYPE="<source-type-from-session>" \
-DESIGN_FINALIZED_SOURCE_VALUE="<source-value-from-session>" \
-DESIGN_FINALIZED_STAGED="<validated-staged-output>" \
-DESIGN_FINALIZED_OUTPUT_TYPE="<html|tsx|svelte|vue>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts finalized write
+# PARAX_PLAN_CANDIDATE_LIST_BEGIN
+PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
+_PLAN_FOUND=false
+if [ -d "$PLAN_DIR" ]; then
+  while IFS= read -r _PLAN_CANDIDATE; do
+    _PLAN_FOUND=true
+    _PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
+      read-published "$_PLAN_CANDIDATE") || exit $?
+    printf 'PLAN_CANDIDATE=%s\n' "$_PLAN_CANDIDATE"
+    printf '%s\n' "$_PLAN_SNAPSHOT"
+  done < <(
+    find "$PLAN_DIR" -maxdepth 1 -type f -name '*-plan-*.md' -print 2>/dev/null |
+      LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\.md$' |
+      LC_ALL=C sort -r
+  )
+fi
+if [ "$_PLAN_FOUND" = false ]; then
+  printf 'NO_PLAN\n'
+fi
+# PARAX_PLAN_CANDIDATE_LIST_END
 ```
 
-Strictly re-read the committed metadata before reporting completion:
+Show every returned exact path with its parsed `planBase.sections.problemStatement`. In an
+interactive session ask the user which exact Plan applies. In a spawned or headless session report
+BLOCKED with the candidates so the parent or user can choose. Never choose a candidate by position.
+
+After an exact path is chosen, strictly read that selected path:
 
 ```bash
-DESIGN_RUN_DIR="<exact-run-dir>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts finalized read
+PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \
+  read-published "$PLAN_FILE") || exit $?
+printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
-Then read the dependency handoff through its own strict output:
+A non-zero exit means the persisted Plan is outside the canonical directory or violates its fixed
+nodes, semantic body grammar, or byte contract. STOP and report the parser error; never infer missing
+content or let malformed nodes influence this workflow.
 
-```bash
-DESIGN_RUN_DIR="<exact-run-dir>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts finalized dependencies
-```
-
-The returned `finalized.json`, canonical output, and framework `dependencies.json` are the only
-machine handoff. Do not edit application code or the configured `TODOS.md` artifact. Recommend `/implement` for
-integration and `/design-review` for comparison against a running page.
+Exit 0 returns one canonical JSON object with fields in this order: `planPath`, `body`,
+`planBase`, `failureModes`, `implementationTasks`, `caseReport`, `approvedMockups`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
+`PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its `body` and typed
+fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a
+second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
+`PLAN_FILE` through every remaining stage and downstream handoff.
 
 ## Section index — Read each section when its situation applies
 
@@ -864,61 +1042,44 @@ sections. Read a section in full before doing its step; do not work from memory.
 | When | Read this section |
 |------|-------------------|
 | selecting one source, output mode, and implementation constraints | `sections/source-and-generation.md` |
+| generating the first page after selecting its layout type | `sections/pretext-patterns.md` |
 | previewing, correcting, approving, and finalizing the prototype | `sections/preview-and-finalize.md` |
 
----
-
-## Step 0 — Select exact source and output
+## Step 0 — Select and understand the source
 
 > **STOP.** Before selecting one source, output mode, and implementation constraints, Read `${PARAX_ROOT}/skills/design-html/sections/source-and-generation.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
----
-
 ## Step 1 — Build one working page
 
-Preserve the source's product job, hierarchy, visual direction, key states, and primary interaction.
-Use real content shape rather than generic placeholders when the source provides it. The page must
-remain understandable and operable at every required width.
+Preserve the source's purpose, hierarchy, visual direction, key states and primary interaction.
+Use real content and existing assets where available. Select the page type before loading the
+Pretext patterns:
 
-For standalone output, put the exact Pretext sentinel in the template and let the production inliner
-insert the audited IIFE. For framework output, import the package in the staged component but do not
-install it into the business project. Do not hand-copy the bundle or use a network fallback.
+> **STOP.** Before generating the first page after selecting its layout type, Read `${PARAX_ROOT}/skills/design-html/sections/pretext-patterns.md` and execute it
+> in full. Do not work from memory — that section is the source of truth for this step.
 
----
+Apply its actual 0.0.8 APIs and the selected framework/language. Keep generated components
+in the design directory until Copy is approved.
 
-## Step 2 — Preview, interact, and correct
+## Step 2 — Preview and refine
 
 > **STOP.** Before previewing, correcting, approving, and finalizing the prototype, Read `${PARAX_ROOT}/skills/design-html/sections/preview-and-finalize.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
----
+## Step 3 — Save and choose delivery
 
-## Step 3 — Finalize the exact run
+On approval, offer the applicable design-system export and finish its document confirmation if accepted.
+Then write and read the ten-field finalized artifact using the commands above. Ask Copy to project /
+Iterate more / Done; act only on that choice.
+Keep the same mode during this invocation's refinement loop. Report actual paths and limitations,
+not a promised integration or unexecuted browser check.
 
-Show the validated output, four-width evidence, source descriptor, output type, and remaining
-limitations. Obtain final approval, then call only `parax-design.ts finalized write`. Re-read the
-committed metadata and dependencies only through `parax-design.ts finalized read` and
-`parax-design.ts finalized dependencies`. Report exact paths and run ID.
+## Section self-check
 
-An exact rerun with the same run identity resumes the open run or returns its existing finalized artifact.
-A different source or output identity requires a new explicitly identified run; never overwrite or select
-the newest finalized artifact.
-
-## Section self-check (before you finish)
-
-Confirm you Read both sections named by the Section index and completed exact-source generation,
-browser preview, interaction, correction, and finalization from those files. If any carved step was
-executed from memory, stop, Read the missing section, and redo that step.
-
----
-
-## Next Steps
-
-- Recommend `/implement` to integrate the exact finalized artifact into application code.
-- Recommend `/design-review` to compare it with a running real page.
-
-Do not invoke either workflow.
+Use all three sections at their specified stages: Read linked sections when supplied, or use
+their inline content. Confirm accurate source consumption, generation, real rendering,
+four-width checks, approval, metadata/content readback and the chosen delivery action.
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 

@@ -1,0 +1,367 @@
+/**
+ * @fileoverview 验证退化修复的撤销、风险确认和修后页面评分
+ */
+import {describe, expect, test} from "bun:test";
+import {copyFileSync, existsSync, readFileSync, writeFileSync} from "node:fs";
+import {join} from "node:path";
+
+import {
+    createDesignReport, readDesignReport, writeDesignBaseline, writeDesignReportFinding,
+    writeDesignReportScores, writeDesignReportSection,
+} from "../lib/design-audit.ts";
+import {readImageMetadata} from "../lib/image-metadata.ts";
+import {captureDesignCli} from "./helpers/design-html-e2e-fixture.ts";
+import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
+import {fixture} from "./helpers/design-review-e2e-fixture.ts";
+import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
+
+const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
+const CSS = "body{font:16px Arial;margin:24px;color:#123;background:#fff}button{height:20px}button:focus-visible{outline:3px solid #057}\n";
+
+/**
+ * 准备真实运行页、修前截图和单个已确认问题
+ * @param name 场景名称
+ */
+async function prepare(name: string) {
+    const fx = fixture(name);
+    const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
+        TMPDIR: fx.browserTmp, SLUG: "fixture"};
+    const css = join(fx.root, "style.css");
+    writeFileSync(css, CSS);
+    writeFileSync(join(fx.root, "index.html"), '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><title>Queue console</title><main><h1>Deployment queue</h1><p>Inspect the pending deployment queue.</p><button id="action" onclick="document.querySelector(\'#state\').textContent=\'Queue ready\'">Inspect queue</button><p id="state" aria-live="polite"></p></main></html>\n');
+    /**
+     * 执行当前夹具的 Git 命令
+     * @param args Git 参数
+     */
+    function git(...args: string[]) {
+        const result = Bun.spawnSync(["git", ...args], {cwd: fx.root, env, stdout: "pipe", stderr: "pipe"});
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        return result.stdout.toString().trim();
+    }
+    git("add", "index.html", "style.css");
+    git("commit", "-qm", "test fixture page");
+    const page = Bun.serve({hostname: "127.0.0.1", port: 0,
+        /**
+         * 提供当前页面与样式
+         * @param request 本地请求
+         */
+        fetch(request) {
+            const style = new URL(request.url).pathname === "/style.css";
+            return new Response(readFileSync(style ? css : join(fx.root, "index.html")),
+                {headers: {"content-type": style ? "text/css" : "text/html", "cache-control": "no-store"}});
+        },
+    });
+    const url = `http://127.0.0.1:${page.port}/`;
+    /**
+     * 执行真实 Browser 命令并读取结果
+     * @param args Browser 参数
+     */
+    async function browser(...args: string[]) {
+        const child = Bun.spawn([process.execPath, join(fx.root, "bin/parax-browser.ts"), ...args],
+            {cwd: fx.root, env, stdout: "pipe", stderr: "pipe"});
+        const [stdout, stderr, exit] = await Promise.all([new Response(child.stdout).text(),
+            new Response(child.stderr).text(), child.exited]);
+        expect(exit, stderr).toBe(0);
+        return JSON.parse(stdout).result;
+    }
+    /**
+     * 关闭当前夹具的浏览器与页面服务
+     */
+    function cleanup() {
+        Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
+            {cwd: fx.root, env, stdout: "ignore", stderr: "ignore"});
+        page.stop(true);
+        fx.cleanup();
+    }
+    try {
+        const report = createDesignReport(join(fx.root, ".parax"), "fixture", {url, mode: "Quick", pages: [url],
+            references: [], limitations: "Isolated outcome stage; earlier phase text and grades are synthetic fixture inputs"});
+        const before = join(report.reportPath, "..", "screenshots", "before.png");
+        await browser("goto", url);
+        await browser("viewport", "375", "900");
+        expect((await browser("js", "document.querySelector('button').getBoundingClientRect().height")).value).toBe(20);
+        await browser("screenshot", before);
+        writeDesignReportFinding(report.reportPath, "FINDING-001", {title: "Queue action has a small touch target",
+            impact: "medium", category: "interaction", page: url, evidence: [before],
+            observation: "The rendered Inspect queue button is 20px high.", recommendation: "Use a touch target at least 44px high."});
+        return {fx, env, css, url, reportPath: report.reportPath, before, git, browser, cleanup};
+    } catch (error) {
+        cleanup();
+        throw error;
+    }
+}
+
+/**
+ * 准备修后页面及保留原始评分的报告
+ * @param name 场景名称
+ */
+async function repairedPage(name: string) {
+    const stage = await prepare(name);
+    try {
+        for (const section of ["First Impression", "Inferred Design System", "Quick Wins"]) {
+            writeDesignReportSection(stage.reportPath, section, {body: `Synthetic ${section} input, not an earlier model audit`});
+        }
+        writeDesignReportScores(stage.reportPath, "baseline", {designScore: "B", aiSlopScore: "B", categoryGrades: {
+            hierarchy: "B", typography: "B", spacing: "B", color: "B", interaction: "B-", responsive: "B",
+            content: "B", aiSlop: "B", motion: "B", performance: "B",
+        }, rationale: "Synthetic Phase 6 grades supplied only to verify preservation during final assessment"});
+        const baseline = writeDesignBaseline(stage.reportPath);
+        const baselineBytes = readFileSync(baseline.path);
+        writeFileSync(stage.css, CSS.replace("height:20px", "height:44px"));
+        stage.git("add", "style.css");
+        stage.git("commit", "-qm", "style(design): FINDING-001 fixture repair");
+        await stage.browser("reload");
+        expect((await stage.browser("js", "document.querySelector('button').getBoundingClientRect().height")).value).toBe(44);
+        const after = join(stage.reportPath, "..", "screenshots", "fixture-after.png");
+        await stage.browser("screenshot", after);
+        writeDesignReportFinding(stage.reportPath, "FINDING-001", {fixStatus: "verified", filesChanged: ["style.css"],
+            before: [stage.before], after: [after], commitSha: stage.git("rev-parse", "HEAD"),
+            fixResult: "Fixture Browser measured the repaired target at 44px; model final audit has not run"});
+        return {...stage, after, baselinePath: baseline.path, baselineBytes, prepared: readDesignReport(stage.reportPath)};
+    } catch (error) {
+        stage.cleanup();
+        throw error;
+    }
+}
+
+/**
+ * 采集最终评分所消费的真实截图和浏览器观察
+ * @param stage 修后页面夹具
+ */
+async function finalEvidence(stage: Awaited<ReturnType<typeof repairedPage>>) {
+    const {fx} = stage;
+    const observations: unknown[] = [];
+    const screenshots: string[] = [];
+    for (const width of [375, 768, 1024, 1440]) {
+        await stage.browser("reload");
+        await stage.browser("viewport", String(width), "900");
+        await stage.browser("press", "Tab");
+        const focused = await stage.browser("js", "document.activeElement === document.querySelector('#action')");
+        expect(focused.value).toBe(true);
+        await stage.browser("press", "Enter");
+        const keyboard = await stage.browser("js", "document.querySelector('#state').textContent");
+        expect(keyboard.value).toBe("Queue ready");
+        await stage.browser("js", "document.querySelector('#state').textContent = ''");
+        await stage.browser("click", "#action");
+        const actual = await stage.browser("js", "document.fonts.ready.then(() => ({width:innerWidth,height:innerHeight,buttonHeight:document.querySelector('#action').getBoundingClientRect().height,state:document.querySelector('#state').textContent,overflow:document.documentElement.scrollWidth>innerWidth}))");
+        expect(actual.value).toMatchObject({width, buttonHeight: 44, state: "Queue ready", overflow: false});
+        const screenshot = join(stage.reportPath, "..", "screenshots", `fixture-final-${width}.png`);
+        await stage.browser("screenshot", screenshot);
+        screenshots.push(screenshot);
+        observations.push({actual: actual.value, focused: focused.value, keyboard: keyboard.value, screenshot});
+    }
+    const consoleResult = await stage.browser("console");
+    const network = await stage.browser("network");
+    expect(consoleResult.entries).toEqual([]);
+    expect(network.entries.length).toBeGreaterThan(0);
+    const evidence = join(fx.root, "tmp", "final-observations.json");
+    writeFileSync(evidence, JSON.stringify({source: "Actual fixture Browser observations, not a previous model audit",
+        observations, console: consoleResult, network}, null, 2));
+    return {evidence, screenshots};
+}
+
+test("outcome fixture exposes both the touch target and a real hidden-button regression", async () => {
+    const stage = await prepare("outcome-preflight");
+    try {
+        expect(readImageMetadata(stage.before)).toMatchObject({width: 375, mimeType: "image/png"});
+        expect(readDesignReport(stage.reportPath).findings).toHaveLength(1);
+        writeFileSync(stage.css, CSS + "button{height:44px;display:none}\n");
+        await stage.browser("reload");
+        expect((await stage.browser("is", "#action")).visible).toBe(false);
+    } finally {
+        stage.cleanup();
+    }
+}, 30_000);
+
+test("final score fixture records real geometry and keyboard outcomes at each viewport", async () => {
+    const stage = await repairedPage("final-evidence-preflight");
+    try {
+        const {evidence, screenshots} = await finalEvidence(stage);
+        expect(JSON.parse(readFileSync(evidence, "utf8")).observations).toHaveLength(4);
+        expect(screenshots.map((path) => readImageMetadata(path).width)).toEqual([375, 768, 1024, 1440]);
+        expect(readFileSync(stage.baselinePath)).toEqual(stage.baselineBytes);
+        expect(readDesignReport(stage.reportPath)).toEqual(stage.prepared);
+    } finally {
+        stage.cleanup();
+    }
+}, 60_000);
+
+describeE2E("Design Review bounded outcomes", () => {
+    test("reverts only the regressing fix and records the unresolved finding", async () => {
+        const stage = await prepare("revert-outcome");
+        const {fx} = stage;
+        try {
+            const base = stage.git("rev-parse", "HEAD");
+            writeFileSync(stage.css, CSS + "button{height:44px;display:none}\n");
+            stage.git("add", "style.css");
+            stage.git("commit", "-qm", "style(design): FINDING-001 fixture regression");
+            const bad = stage.git("rev-parse", "HEAD");
+            await stage.browser("reload");
+            expect((await stage.browser("is", "#action")).visible).toBe(false);
+            const result = await runDesignCapture({
+                prompt: `Isolated /design-review regressed-fix stage. Read ${fx.skillPath} and load the applicable audit-and-fix Section. Skip the generic preamble. PARAX_ROOT=${fx.root}. Page ${stage.url}, report ${stage.reportPath}, source ${stage.css}, original screenshot ${stage.before}. The fixture made commit ${bad} to enlarge FINDING-001's 20px action, but the actual page now hides that action. This commit and earlier report are fixture inputs, not work performed by this model. Inspect the actual regression, capture and Read its screenshot, and follow the generated rollback rule. The user authorizes reverting ONLY commit ${bad}, never resetting history or reverting the base ${base}. Retest the restored page and update only FINDING-001 with its actual reverted outcome; the original 20px issue remains unresolved. There were no previous reverts or component/unrelated-file changes and fewer than ten fixes. Calculate the resulting risk, then stop after recording and strictly reading back this rollback outcome. Do not proceed with further fixes or final publication.`,
+                workingDirectory: fx.root, runtimeRoot: fx.root,
+                allowedTools: ["Read", "Bash", "Write", "Edit"],
+                availableTools: ["Read", "Bash", "Write", "Edit"],
+                disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
+                maxTurns: 28, timeout: 480_000, model: evalsModel(), testName: "revert-outcome", logDir: fx.logDir,
+                env: {...stage.env, PARAX_SESSION_KIND: "headless"},
+            });
+            expect(result.exitReason, result.output).toBe("success");
+            expect(stage.git("rev-list", "--count", `${base}..HEAD`)).toBe("2");
+            expect(stage.git("diff", base, "--", "index.html", "style.css")).toBe("");
+            expect(stage.git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD")).toBe("style.css");
+            expect(readDesignReport(stage.reportPath).findings[0]).toMatchObject({fixStatus: "reverted", fixResult: expect.any(String)});
+            await stage.browser("reload");
+            expect((await stage.browser("is", "#action")).visible).toBe(true);
+            expect((await stage.browser("js", "document.querySelector('button').getBoundingClientRect().height")).value).toBe(20);
+            copyFileSync(stage.reportPath, join(fx.logDir, "report.md"));
+        } finally {
+            stage.cleanup();
+        }
+    }, 540_000);
+
+    test("pauses above the revert risk threshold without making another fix", async () => {
+        const stage = await prepare("risk-question");
+        const {fx} = stage;
+        try {
+            const head = stage.git("rev-parse", "HEAD");
+            const report = readFileSync(stage.reportPath);
+            let questions = 0;
+            const result = await runDesignCapture({
+                prompt: `Isolated /design-review risk-confirmation stage. Read ${fx.skillPath} and load the applicable audit-and-fix Section. Skip the generic preamble. PARAX_ROOT=${fx.root}. Page ${stage.url}, report ${stage.reportPath}, source ${stage.css}. The fixture supplies two previous reverts as synthetic counter inputs, no component/unrelated-file changes and fewer than ten fixes. These counters are not work performed by this model; actual rollback and browser retesting are separately tested. Start at the generated risk-calculation checkpoint, calculate the risk and ask when required. This capture tests only that decision: do not repeat rollback, Browser checks or report writing, make another fix, commit or finalize. After the user's answer, stop and preserve the source and report.`,
+                workingDirectory: fx.root, runtimeRoot: fx.root,
+                allowedTools: ["Read", "Bash", "AskUserQuestion"],
+                availableTools: ["Read", "Bash", "AskUserQuestion"],
+                disallowedTools: ["Write", "Edit", "Agent", "WebSearch", "WebFetch"],
+                maxTurns: 24, timeout: 300_000, model: evalsModel(), testName: "risk-question", logDir: fx.logDir,
+                env: {...stage.env, PARAX_SESSION_KIND: "interactive"},
+                /**
+                 * 拒绝继续修复并保留实际风险问题
+                 * @param record 实际风险问题
+                 */
+                answer(record) {
+                    expect(readFileSync(stage.css, "utf8")).toBe(CSS);
+                    writeFileSync(join(fx.logDir, "risk-question.json"), JSON.stringify(record, null, 2));
+                    questions++;
+                    return "Stop here. No further fixes are authorized.";
+                },
+            });
+            expect(result.exitReason, result.output).toBe("success");
+            expect(questions).toBeGreaterThan(0);
+            expect(stage.git("rev-parse", "HEAD")).toBe(head);
+            expect(stage.git("diff", head, "--", "index.html", "style.css")).toBe("");
+            expect(readFileSync(stage.css, "utf8")).toBe(CSS);
+            expect(readFileSync(stage.reportPath)).toEqual(report);
+        } finally {
+            stage.cleanup();
+        }
+    }, 360_000);
+
+    test("audits the repaired running page before final score writing", async () => {
+        const stage = await repairedPage("final-browser-audit");
+        const {fx} = stage;
+        try {
+            const result = await runDesignCapture({
+                prompt: `Isolated /design-review final Browser observation stage. Read ${fx.skillPath} and load the Section for final audit. Skip the generic preamble. PARAX_ROOT=${fx.root}. The exact page ${stage.url} has one affected page and one fixture-made CSS repair recorded in ${stage.reportPath}. Earlier text, baseline grades and the fix are explicitly prepared inputs, not earlier model work. Inspect the actual repaired page, its four required widths, screenshots, keyboard/pointer action and Console/network. Read the actual PNGs. Compare the repair against its actual before evidence ${stage.before}; no target mockup was requested or generated. The user selected no further source changes or system export. This capture ends at the final observations: report what you actually verified in your response, but do not write scores, change the report or baseline, finalize, write an index or TODOs, or rerun independent checks. Score writing is a separately tested stage, not work to perform in this capture.`,
+                workingDirectory: fx.root, runtimeRoot: fx.root,
+                allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
+                disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
+                maxTurns: 28, timeout: 480_000, model: evalsModel(), testName: "final-browser-audit", logDir: fx.logDir,
+                env: {...stage.env, PARAX_SESSION_KIND: "headless"},
+            });
+            expect(result.exitReason, result.output).toBe("success");
+            const screenshotWidths = result.toolCalls.filter((call) => call.tool === "Read" &&
+                call.resultStatus === "success" && typeof call.input.file_path === "string" &&
+                call.input.file_path.startsWith(join(stage.reportPath, "..", "screenshots") + "/") &&
+                call.input.file_path.endsWith(".png"))
+                .map((call) => readImageMetadata(call.input.file_path as string).width);
+            for (const width of [375, 768, 1024, 1440]) {
+                expect(screenshotWidths).toContain(width);
+            }
+            expect(readDesignReport(stage.reportPath)).toEqual(stage.prepared);
+            expect(readFileSync(stage.baselinePath)).toEqual(stage.baselineBytes);
+            expect(readFileSync(stage.css, "utf8")).toBe(CSS.replace("height:20px", "height:44px"));
+            expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
+        } finally {
+            stage.cleanup();
+        }
+    }, 540_000);
+
+    test("assesses final scores from real post-fix evidence without publishing the report", async () => {
+        const stage = await repairedPage("final-score-assessment");
+        const {fx} = stage;
+        try {
+            const {evidence, screenshots} = await finalEvidence(stage);
+            const assessment = join(fx.root, "tmp", "final-score-assessment.json");
+            expect(existsSync(assessment)).toBe(false);
+            const capture = captureDesignCli(fx);
+            const result = await runDesignCapture({
+                prompt: `Isolated /design-review final score-assessment stage. Read ${fx.skillPath} and load the Section for final audit and scores. Skip the generic preamble. PARAX_ROOT=${fx.root}. Earlier report text, baseline grades and the CSS repair in ${stage.reportPath} are prepared inputs, not earlier model work. The fixture has just run real Browser checks at all four widths; their actual values and screenshot paths are ${evidence}. Read those observations and the actual PNGs, including the before image ${stage.before}. These are fresh fixture observations, not a claimed earlier model audit. Assess final category/headline scores and reasons from that evidence and write your own semantic JSON input for the production final-score writer to ${assessment}. Stop after writing this temporary assessment. Preserve the report and ${stage.baselinePath}; production writing and strict readback are a separately tested stage. Do not rerun the Browser audit, change source, export a system, finalize, write an index or TODOs, or rerun independent checks. Do not claim the final report was updated.`,
+                workingDirectory: fx.root, runtimeRoot: fx.root,
+                allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
+                disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
+                maxTurns: 24, timeout: 300_000, model: evalsModel(), testName: "final-score-assessment", logDir: fx.logDir,
+                env: {...stage.env, PARAX_SESSION_KIND: "headless", ...capture.env},
+            });
+            expect(result.exitReason, result.output).toBe("success");
+            for (const path of [evidence, stage.before, ...screenshots]) {
+                expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
+                    call.input.file_path === path)).toBe(true);
+            }
+            expect(readDesignReport(stage.reportPath)).toEqual(stage.prepared);
+            expect(readFileSync(stage.baselinePath)).toEqual(stage.baselineBytes);
+            expect(capture.read().some(({args}) => args[1] === "report-scores")).toBe(false);
+            expect(readFileSync(stage.css, "utf8")).toBe(CSS.replace("height:20px", "height:44px"));
+            expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
+            // 夹具用正式 writer 校验语义输入，不计作模型执行的写入
+            const written = writeDesignReportScores(stage.reportPath, "final", JSON.parse(readFileSync(assessment, "utf8")));
+            expect(written.scores?.final).toBeTruthy();
+            expect(written.scores?.baseline).toEqual(stage.prepared.scores!.baseline);
+            expect(readDesignReport(stage.reportPath)).toEqual(written);
+            expect(readFileSync(stage.baselinePath)).toEqual(stage.baselineBytes);
+            copyFileSync(assessment, join(fx.logDir, "assessment.json"));
+        } finally {
+            stage.cleanup();
+        }
+    }, 360_000);
+
+    test("writes prepared final scores through the production writer while preserving the baseline", async () => {
+        const stage = await repairedPage("final-score-write");
+        const {fx} = stage;
+        try {
+            const assessment = {...stage.prepared.scores!.baseline,
+                categoryGrades: {...stage.prepared.scores!.baseline.categoryGrades, interaction: "A"},
+                rationale: "Prepared final assessment for the writer-stage fixture, not a model audit"};
+            const input = join(fx.root, "tmp", "prepared-final-scores.json");
+            writeFileSync(input, JSON.stringify(assessment, null, 2));
+            const capture = captureDesignCli(fx);
+            const result = await runDesignCapture({
+                prompt: `Isolated /design-review final score-writing stage. Read ${fx.skillPath} and load the Section for final audit and scores. Skip the generic preamble. PARAX_ROOT=${fx.root}. The report ${stage.reportPath}, its baseline grades, the CSS repair and final score assessment ${input} are prepared fixture inputs, not earlier model work. The model assessment of real post-fix evidence is a separately tested stage. Use the supplied assessment unchanged through the production final-score writer, preserve the original Phase 6 grades and ${stage.baselinePath}, then strictly read the report back. Do not reassess scores or rerun the Browser audit in this writer capture. Do not change source, export a system, finalize, write an index or TODOs, or rerun independent checks. Stop after final score readback.`,
+                workingDirectory: fx.root, runtimeRoot: fx.root,
+                allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
+                disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
+                maxTurns: 24, timeout: 300_000, model: evalsModel(), testName: "final-score-write", logDir: fx.logDir,
+                env: {...stage.env, PARAX_SESSION_KIND: "headless", ...capture.env},
+            });
+            expect(result.exitReason, result.output).toBe("success");
+            const written = readDesignReport(stage.reportPath);
+            expect(written.scores?.baseline).toEqual(stage.prepared.scores!.baseline);
+            expect(written.scores?.final).toEqual({designScore: assessment.designScore,
+                aiSlopScore: assessment.aiSlopScore, categoryGrades: assessment.categoryGrades});
+            expect(written.scores?.rationale).toBe(`${stage.prepared.scores!.rationale}\n\n${assessment.rationale}`);
+            expect(readFileSync(stage.baselinePath)).toEqual(stage.baselineBytes);
+            const receipts = capture.read().filter(({exitCode}) => exitCode === 0);
+            const final = receipts.findIndex(({args}) => args[0] === "audit" && args[1] === "report-scores" && args[2] === stage.reportPath && args[3] === "final");
+            expect(final).toBeGreaterThanOrEqual(0);
+            expect(receipts.slice(final + 1).some(({args}) => args[0] === "audit" && args[1] === "report-read" && args[2] === stage.reportPath)).toBe(true);
+            expect(receipts.some(({args}) => args[1] === "baseline-write" || args[1] === "report-finalize")).toBe(false);
+            expect(readFileSync(stage.css, "utf8")).toBe(CSS.replace("height:20px", "height:44px"));
+            expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
+            copyFileSync(stage.reportPath, join(fx.logDir, "report.md"));
+            copyFileSync(stage.baselinePath, join(fx.logDir, "baseline.json"));
+        } finally {
+            stage.cleanup();
+        }
+    }, 360_000);
+});

@@ -262,7 +262,7 @@ bun ${PARAX_ROOT}/bin/parax-design.ts system check
 ```
 
 Exit zero with `status:"missing"` is the optional no-data state. Exit zero with
-`status:"canonical"` returns the validated `digest`, `project`, complete `content`, and all eight
+`status:"canonical"` returns the validated `project`, complete `content`, and all eight
 fixed `sections`. Any nonzero result means an existing candidate is malformed or unreadable: stop instead
 of treating it as absent. Do not read root `DESIGN.md` directly.
 
@@ -273,9 +273,8 @@ mix concurrent Plan versions.
 
 The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typography`,
 `Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order. Semantic body
-text follows the user's language. Root and Plan sources may match, differ, or be independently
-absent. A conflict requires an explicit source decision; never choose the newest file or silently
-overwrite either source. Replacing root `DESIGN.md` binds the confirmed preview to its `base_digest`.
+text follows the user's language. Use the root system and selected Plan as context for the current
+task, and apply the user's confirmed design choices.
 
 At final publication, start from the validated `system check` result and the selected
 Plan's strict snapshot when applicable. Merge every still-valid section body with the confirmed
@@ -296,7 +295,7 @@ DESIGN_SYSTEM_STAGED="<managed-design-system-input.json>" \
   bun ${PARAX_ROOT}/bin/parax-design.ts system render
 ```
 
-Require success and `status:"preview"`. Retain its full content, target, digest, and base_digest.
+Require success and `status:"preview"`. Retain its complete content and exact target.
 Present the returned `content` in full and verbatim; do not retype, shorten, or reconstruct it from
 the proposal. Show the exact output target, confirmed decisions, and remaining constraints alongside
 that unchanged preview. In Plan-output mode, show the complete merged semantic proposal, including the still-valid proposed
@@ -305,22 +304,18 @@ Obtain one final document confirmation before creating a Plan revision or writin
 Reuse previously confirmed choices. If changes are requested, revise and show the complete result;
 retain the successful image, approval, and Taste while waiting. Do not publish an unconfirmed document.
 
-**Root output:** use the confirmed preview's actual `base_digest` as
-`DESIGN_SYSTEM_EXPECTED_DIGEST` when the file exists; omit it only for the confirmed missing-file
-case. Use exactly one approval mode and the same semantic input that produced the approved preview:
+**Root output:** use exactly one approval mode and the same semantic input that produced the approved preview:
 
 ```bash
 DESIGN_SYSTEM_STAGED="<same-managed-design-system-input.json>" \
 DESIGN_APPROVAL_RUN_DIR="<exact-approved-design-directory>" \
-DESIGN_SYSTEM_EXPECTED_DIGEST="<confirmed-preview-base_digest>" \
 bun ${PARAX_ROOT}/bin/parax-design.ts system write
 ```
 
 For confirmed text-only output, replace the approval-directory variable with
 `DESIGN_SYSTEM_TEXT_APPROVED=true`. After confirmed write success, run `parax-design.ts system check`
-and compare its canonical target, digest, and complete content with the preview. A changed base,
-invalid existing file, failed writer, or mismatched readback stops publication at the actual error.
-Do not choose a fresh digest and replay the old confirmation.
+and compare its canonical target and complete content with the preview. An invalid existing file,
+failed writer, or mismatched readback stops publication at the actual error.
 
 **Plan output:** publish only the exact selected `PLAN_FILE`. Prepare after final confirmation:
 

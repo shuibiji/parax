@@ -2,7 +2,6 @@
  * @fileoverview 校验解析并写入项目设计系统产物
  */
 
-import {createHash} from "node:crypto";
 import {
     chmodSync,
     lstatSync,
@@ -14,7 +13,6 @@ import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
 import {readDesignApproval} from "./design-artifact.ts";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
-import {extractProposedDesign} from "./plan-artifact.ts";
 
 // 设计系统产物要求的二级标题顺序
 export const DESIGN_SYSTEM_HEADINGS = [
@@ -465,9 +463,6 @@ export function renderDesignSystemInput(
     existing: ParsedDesignSystem | null = null,
 ): ParsedDesignSystem {
     const canonicalInput = parseDesignSystemInput(input);
-    if (existing !== null && existing.project !== canonicalInput.project) {
-        throw new Error("DESIGN.md project name cannot change");
-    }
     const row = `| ${canonicalInput.decision.date} | ${canonicalInput.decision.decision} | ${canonicalInput.decision.rationale} |`;
     const rows = existing === null ? [] : decisionRows(existing);
     if (!rows.includes(row)) {
@@ -556,71 +551,6 @@ export function inspectDesignSystem(target: string): DesignSystemInspection {
 }
 
 /**
- * 计算规范化设计系统内容摘要
- * @param content Markdown 内容
- * @returns SHA-256 摘要
- */
-export function designSystemDigest(content: string): string {
-    return createHash("sha256").update(parseDesignSystem(content).content).digest("hex");
-}
-
-/**
- * 对照仓库设计系统与计划中的提案
- * @param options 仓库文件路径和计划文本
- * @returns 两个来源的状态内容与错误
- */
-export function resolveDesignSystemSources(options: {
-    rootPath: string;
-    planText: string | null;
-}): {
-    status: "none" | "root-only" | "plan-only" | "match" | "conflict" | "invalid";
-    root: ParsedDesignSystem | null;
-    proposed: ParsedDesignSystem | null;
-    errors: string[];
-} {
-    const errors: string[] = [];
-    let root: ParsedDesignSystem | null = null;
-    const inspected = inspectDesignSystem(options.rootPath);
-    if (inspected.status === "canonical") {
-        root = inspected.design;
-    } else if (inspected.status === "invalid") {
-        errors.push(...inspected.errors.map((error) => `root: ${error}`));
-    }
-
-    let proposed: ParsedDesignSystem | null = null;
-    if (options.planText !== null) {
-        try {
-            const content = extractProposedDesign(options.planText);
-            if (content !== null) {
-                proposed = parseDesignSystem(content);
-            }
-        } catch (error) {
-            errors.push(`plan: ${(error as Error).message}`);
-        }
-    }
-    if (errors.length > 0) {
-        return {status: "invalid", root, proposed, errors};
-    }
-    if (!root && !proposed) {
-        return {status: "none", root, proposed, errors};
-    }
-    if (root && !proposed) {
-        return {status: "root-only", root, proposed, errors};
-    }
-    if (!root && proposed) {
-        return {status: "plan-only", root, proposed, errors};
-    }
-    return {
-        status: designSystemDigest(root!.content) === designSystemDigest(proposed!.content)
-            ? "match"
-            : "conflict",
-        root,
-        proposed,
-        errors,
-    };
-}
-
-/**
  * 校验正式设计系统路径
  * @param target 目标文件路径
  * @returns 规范绝对路径
@@ -652,18 +582,16 @@ function cleanupDesignSystemTemps(target: string): void {
 
 /**
  * 校验批准记录后原子写入设计系统文件
- * @param options 目标内容批准目录和可选当前摘要
- * @returns 写入状态内容摘要和批准方式
+ * @param options 目标内容批准目录
+ * @returns 写入状态和批准方式
  */
 export function writeDesignSystem(options: {
     target: string;
     content: string;
     approvalRunDir?: string;
     textApproved?: true;
-    expectedCurrentDigest?: string;
 }): {
     changed: boolean;
-    digest: string;
     approvalMode: "run" | "text";
 } {
     const target = canonicalDesignSystemTarget(options.target);
@@ -675,7 +603,6 @@ export function writeDesignSystem(options: {
         ? readDesignApproval(options.approvalRunDir)
         : null;
     const approvalMode = approval === null ? "text" : "run";
-    const digest = designSystemDigest(design.content);
     return withFileLock(target, "DESIGN.md", () => {
         cleanupDesignSystemTemps(target);
         const inspected = inspectDesignSystem(target);
@@ -684,12 +611,8 @@ export function writeDesignSystem(options: {
         }
         if (inspected.status === "canonical") {
             const current = inspected.design;
-            const currentDigest = designSystemDigest(current.content);
-            if (currentDigest === digest) {
-                return {changed: false, digest, approvalMode};
-            }
-            if (!options.expectedCurrentDigest || options.expectedCurrentDigest !== currentDigest) {
-                throw new Error("DESIGN.md conflicts with the approved content; the current digest must be confirmed");
+            if (current.content === design.content) {
+                return {changed: false, approvalMode};
             }
             const previousDecisions = decisionRows(current);
             const nextDecisions = decisionRows(design);
@@ -708,28 +631,26 @@ export function writeDesignSystem(options: {
         const verified = inspectDesignSystem(target);
         if (
             verified.status !== "canonical"
-            || designSystemDigest(verified.design.content) !== digest
+            || verified.design.content !== design.content
         ) {
             throw new Error(`DESIGN.md failed strict readback: ${target}`);
         }
-        return {changed: true, digest, approvalMode};
+        return {changed: true, approvalMode};
     });
 }
 
 /**
  * 将结构化语义输入合并并发布到正式设计系统
- * @param options 目标语义输入批准目录和可选当前摘要
- * @returns 写入状态内容摘要和批准方式
+ * @param options 目标语义输入批准目录
+ * @returns 写入状态和批准方式
  */
 export function writeDesignSystemInput(options: {
     target: string;
     input: DesignSystemInput;
     approvalRunDir?: string;
     textApproved?: true;
-    expectedCurrentDigest?: string;
 }): {
     changed: boolean;
-    digest: string;
     approvalMode: "run" | "text";
 } {
     const target = canonicalDesignSystemTarget(options.target);
@@ -748,8 +669,5 @@ export function writeDesignSystemInput(options: {
             ? {approvalRunDir: options.approvalRunDir}
             : {}),
         ...(options.textApproved ? {textApproved: true as const} : {}),
-        ...(options.expectedCurrentDigest
-            ? {expectedCurrentDigest: options.expectedCurrentDigest}
-            : {}),
     });
 }

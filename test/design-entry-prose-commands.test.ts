@@ -261,7 +261,7 @@ describe("generated design entry command consumption", () => {
     });
 
     test.each(["claude", "codex"].flatMap((host) => ["text", "visual"].map((mode) => [host, mode])))(
-        "Consultation on %s previews and publishes root %s output with exact base binding", (host, mode) => {
+        "Consultation on %s previews and publishes root %s output with complete readback", (host, mode) => {
             const fx = fixture();
             const visual = product("design-consultation", host!);
             const target = join(fx.repo, "DESIGN.md");
@@ -279,25 +279,23 @@ describe("generated design entry command consumption", () => {
                 .replace('DESIGN_APPROVAL_RUN_DIR="<exact-approved-design-directory>"', image
                     ? `DESIGN_APPROVAL_RUN_DIR="${dirname(image)}"` : "DESIGN_SYSTEM_TEXT_APPROVED=true");
             const preview = JSON.parse(ok(fx, render));
-            expect(preview).toMatchObject({status: "preview", target, base_digest: null});
+            expect(preview).toMatchObject({status: "preview", target});
             assertSystemContent(preview.content, SYSTEM, [SYSTEM.decision]);
             expect(existsSync(target)).toBe(false);
-            const written = JSON.parse(ok(fx, write.replace("<confirmed-preview-base_digest>", preview.base_digest ?? "")));
-            expect(written).toMatchObject({changed: true, digest: preview.digest, approvalMode: image ? "run" : "text"});
+            const written = JSON.parse(ok(fx, write));
+            expect(written).toMatchObject({changed: true, approvalMode: image ? "run" : "text"});
             expect(readFileSync(target, "utf8")).toBe(preview.content);
-            expect(JSON.parse(ok(fx, check))).toMatchObject({status: "canonical", target, digest: preview.digest, content: preview.content});
+            expect(JSON.parse(ok(fx, check))).toMatchObject({status: "canonical", target, content: preview.content});
             const next = {...SYSTEM, spacing: "24px rows", decision: {...SYSTEM.decision, decision: "Increase row spacing"}};
             writeFileSync(input, JSON.stringify(next) + "\n");
             const revised = JSON.parse(ok(fx, render));
-            expect(revised.base_digest).toBe(preview.digest);
             assertSystemContent(revised.content, next, [SYSTEM.decision, next.decision]);
-            expect(run(fx, write.replace("<confirmed-preview-base_digest>", "0".repeat(64))).status).not.toBe(0);
             expect(readFileSync(target, "utf8")).toBe(preview.content);
             expect(approvalFiles.map((path) => existsSync(path) ? readFileSync(path) : null)).toEqual(savedApprovals);
-            ok(fx, write.replace("<confirmed-preview-base_digest>", revised.base_digest));
+            ok(fx, write);
             expect(readFileSync(target, "utf8")).toBe(revised.content);
             const published = JSON.parse(ok(fx, check));
-            expect(published).toMatchObject({status: "canonical", target, digest: revised.digest, content: revised.content});
+            expect(published).toMatchObject({status: "canonical", target, content: revised.content});
             assertSystemContent(published.content, next, [SYSTEM.decision, next.decision]);
             expect(approvalFiles.map((path) => existsSync(path) ? readFileSync(path) : null)).toEqual(savedApprovals);
         },

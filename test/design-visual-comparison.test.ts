@@ -43,7 +43,7 @@ function fixture(): {root: string; runDir: string; target: string} {
     roots.push(root);
     const runDir = join(
         root,
-        "projects/owner-repo/design-audits/dashboard-audit",
+        "projects/owner-repo/qa-runs/dashboard-run/evidence/visual",
     );
     mkdirSync(runDir, {recursive: true});
     const target = join(root, "approved image\\part|target.png");
@@ -65,7 +65,7 @@ function create(fx: ReturnType<typeof fixture>, requirements = [{
 }]): ReturnType<typeof createVisualComparisonArtifact> {
     return createVisualComparisonArtifact({
         runDir: fx.runDir,
-        owner: {type: "design-review", id: "dashboard-audit"},
+        owner: {type: "qa", id: "dashboard-run"},
         context: {
             plan: "tester-main-plan-20260825-100000.md",
             caseSha256: "a".repeat(64),
@@ -121,7 +121,7 @@ describe("visual comparison artifact", () => {
         const artifact = readVisualComparisonArtifact(fx.runDir);
         expect(artifact).toMatchObject({
             version: 1,
-            owner: {type: "design-review", id: "dashboard-audit"},
+            owner: {type: "qa", id: "dashboard-run"},
             status: "open",
             overall: null,
             requirements: [{scenarioId: "S1", sourcePath: fx.target, width: 1, height: 1}],
@@ -249,7 +249,7 @@ describe("visual comparison artifact", () => {
         const fx = fixture();
         expect(() => createVisualComparisonArtifact({
             runDir: fx.runDir,
-            owner: {type: "design-review", id: "dashboard-audit"},
+            owner: {type: "qa", id: "dashboard-run"},
             context: {
                 plan: "tester-main-plan-20260825-100000.md",
                 caseSha256: "a".repeat(64),
@@ -272,7 +272,7 @@ describe("visual comparison artifact", () => {
         const invalidPlan = fixture();
         expect(() => createVisualComparisonArtifact({
             runDir: invalidPlan.runDir,
-            owner: {type: "design-review", id: "dashboard-audit"},
+            owner: {type: "qa", id: "dashboard-run"},
             context: {
                 plan: "plan.md",
                 caseSha256: "a".repeat(64),
@@ -641,7 +641,7 @@ describe("visual comparison artifact", () => {
         expect(existsSync(join(creation.runDir, "visual-comparisons.json"))).toBe(false);
         expect(() => createVisualComparisonArtifact({
             runDir: join(creation.root, "wrong-location"),
-            owner: {type: "design-review", id: "dashboard-audit"},
+            owner: {type: "qa", id: "dashboard-run"},
             context: {
                 plan: "tester-main-plan-20260825-100000.md",
                 caseSha256: "a".repeat(64),
@@ -695,8 +695,8 @@ describe("visual comparison artifact", () => {
             TMPDIR: join(fx.root, "tmp"),
             VISUAL_COMPARISON_RUN_DIR: fx.runDir,
             VISUAL_COMPARISON_PLAN_FILE: plan,
-            VISUAL_COMPARISON_OWNER_TYPE: "design-review",
-            VISUAL_COMPARISON_OWNER_ID: "dashboard-audit",
+            VISUAL_COMPARISON_OWNER_TYPE: "qa",
+            VISUAL_COMPARISON_OWNER_ID: "dashboard-run",
             VISUAL_COMPARISON_COMMIT: "c".repeat(40),
             VISUAL_COMPARISON_DIRTY: "false",
             VISUAL_COMPARISON_SCENARIO_ID: "S1",

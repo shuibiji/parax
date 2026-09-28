@@ -21,67 +21,56 @@ metadata:
 
 {{PREAMBLE}}
 
-Build one working page from one exact design source. The output is a staged and finalized Design
-artifact, not an application-code change. This workflow never writes the configured `TODOS.md` artifact.
+Build one working page for the current task from an exact selected source. This skill can run
+standalone or as an explicit optional step of `/plan-design-review`.
 
 {{PRIOR_LEARNINGS}}
 
-{{DESIGN_SYSTEM_POLICY:consumer}}
+{{UX_PRINCIPLES}}
+
+{{DESIGN_SYSTEM_POLICY:html}}
 
 {{DESIGN_HTML_POLICY}}
 
+Only if the selected source is a Plan, a Plan is carried, or default discovery has no exact
+source, apply this existing formal Plan selection rule. An exact non-Plan source skips
+Plan discovery and must not be replaced by it:
+
+{{PLAN_SELECTION_POLICY:standalone}}
+
 {{SECTION_INDEX:design-html}}
 
----
-
-## Step 0 — Select exact source and output
+## Step 0 — Select and understand the source
 
 {{SECTION:source-and-generation}}
 
----
-
 ## Step 1 — Build one working page
 
-Preserve the source's product job, hierarchy, visual direction, key states, and primary interaction.
-Use real content shape rather than generic placeholders when the source provides it. The page must
-remain understandable and operable at every required width.
+Preserve the source's purpose, hierarchy, visual direction, key states and primary interaction.
+Use real content and existing assets where available. Select the page type before loading the
+Pretext patterns:
 
-For standalone output, put the exact Pretext sentinel in the template and let the production inliner
-insert the audited IIFE. For framework output, import the package in the staged component but do not
-install it into the business project. Do not hand-copy the bundle or use a network fallback.
+{{SECTION:pretext-patterns}}
 
----
+Apply its actual 0.0.8 APIs and the selected framework/language. Keep generated components
+in the design directory until Copy is approved.
 
-## Step 2 — Preview, interact, and correct
+## Step 2 — Preview and refine
 
 {{SECTION:preview-and-finalize}}
 
----
+## Step 3 — Save and choose delivery
 
-## Step 3 — Finalize the exact run
+On approval, offer the applicable design-system export and finish its document confirmation if accepted.
+Then write and read the ten-field finalized artifact using the commands above. Ask Copy to project /
+Iterate more / Done; act only on that choice.
+Keep the same mode during this invocation's refinement loop. Report actual paths and limitations,
+not a promised integration or unexecuted browser check.
 
-Show the validated output, four-width evidence, source descriptor, output type, and remaining
-limitations. Obtain final approval, then call only `parax-design.ts finalized write`. Re-read the
-committed metadata and dependencies only through `parax-design.ts finalized read` and
-`parax-design.ts finalized dependencies`. Report exact paths and run ID.
+## Section self-check
 
-An exact rerun with the same run identity resumes the open run or returns its existing finalized artifact.
-A different source or output identity requires a new explicitly identified run; never overwrite or select
-the newest finalized artifact.
-
-## Section self-check (before you finish)
-
-Confirm you Read both sections named by the Section index and completed exact-source generation,
-browser preview, interaction, correction, and finalization from those files. If any carved step was
-executed from memory, stop, Read the missing section, and redo that step.
-
----
-
-## Next Steps
-
-- Recommend `/implement` to integrate the exact finalized artifact into application code.
-- Recommend `/design-review` to compare it with a running real page.
-
-Do not invoke either workflow.
+Use all three sections at their specified stages: Read linked sections when supplied, or use
+their inline content. Confirm accurate source consumption, generation, real rendering,
+four-width checks, approval, metadata/content readback and the chosen delivery action.
 
 {{CAPTURE_LEARNINGS}}
