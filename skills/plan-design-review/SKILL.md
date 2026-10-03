@@ -1129,7 +1129,18 @@ Review Targets
 Focus Areas
 ```
 
-Use one AskUserQuestion to confirm focus areas, recommending all seven passes. STOP until answered.
+### Focus Confirmation
+
+AskUserQuestion: "This Plan is {N}/10. The key review targets are {targets}.
+I recommend all seven checks. Do you want that focus, or extra emphasis
+on specific areas?"
+
+Use the shared question format for one tool call. Focus preferences change emphasis,
+not the requirement to execute all seven passes.
+
+STOP until this call returns the user's answer.
+If the tool is unavailable or fails, follow the shared fallback rules.
+
 At any stage, if the Problem Statement, goal, scope, or core premise cannot support design review,
 stop changing `PLAN_TEMP`, identify the gap, and recommend `/plan-review` without invoking it here.
 
@@ -1347,7 +1358,9 @@ check availability with `command -v codex`. When available, dispatch Codex throu
 subagent through the Agent tool simultaneously. Prepare both complete inputs before dispatch.
 In one assistant turn, submit the Agent call first with `run_in_background:true`, then the Codex
 Bash call with `run_in_background:false`. Both use the current repository root and read-only
-access. Assign the fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and set the Bash tool timeout to `300000ms`:
+access. Assign the fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and set the Bash tool timeout to `300000ms`.
+Preserve `${TMPDIR:-/tmp}` exactly in the command so the shell uses the current temporary directory.
+Do not substitute `/tmp`: it is only the fallback when `TMPDIR` is unset or empty.
 
 ```bash
 TMPERR_DESIGN=$(mktemp "${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")

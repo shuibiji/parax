@@ -2,14 +2,16 @@
  * @fileoverview 验证共享 TODO 决策在真实代理流程中的文件副作用
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
+import {slugify} from "../bin/parax-slug.ts";
+import {replaceImplementationTasks} from "../lib/plan-artifact.ts";
 
 import {
     addTodo, annotateTodoFixed, inspectTodos, todoId, todoStats,
 } from "../lib/todos-artifact.ts";
 import {
-    type AgentSdkResult, passThroughNonAskUserQuestion, resolveClaudeBinary,
+    type AgentSdkResult, type RunAgentSdkOptions, passThroughNonAskUserQuestion, resolveClaudeBinary,
     runAgentSdkTest,
 } from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
@@ -51,6 +53,7 @@ function transcript(fx: SkillFixture, name: string, result: AgentSdkResult): voi
  * @param name 场景名称
  * @param prompt 场景提示
  * @param answer 问题回答器
+ * @param limits 当前场景的执行限制
  * @returns 代理运行结果
  */
 async function runTodoScenario(
@@ -58,6 +61,7 @@ async function runTodoScenario(
     name: string,
     prompt: string,
     answer: Answer = (question) => option(question, /\(recommended\)/i),
+    limits: Pick<RunAgentSdkOptions, "maxRetries" | "timeoutMs"> = {},
 ): Promise<AgentSdkResult> {
     const questions: AuqQuestion[] = [];
     const binary = resolveClaudeBinary();
@@ -74,6 +78,7 @@ async function runTodoScenario(
         runtimeRoot: fx.root,
         model: evalsModel(),
         maxTurns: 24,
+        ...limits,
         allowedTools: ["Read", "Write", "Bash", "AskUserQuestion"],
         ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
         env: {
@@ -144,6 +149,68 @@ function expectCanonical(fx: SkillFixture): string {
     return readFileSync(target(fx), "utf8");
 }
 
+/**
+ * 为独立 TODO 消费测试准备已发布并严格回读的 Plan 和阶段任务
+ */
+function pdrTodoFixture() {
+    const fx = fixture("plan-design-review");
+    try {
+        const project = join(fx.root, ".parax", "projects", slugify(fx.root));
+        mkdirSync(project, {recursive: true});
+        const planFile = join(project, "fixture-main-plan-20260929-000000.md");
+        const body = replaceImplementationTasks(
+            "# Plan\n\n## Problem Statement\nSpecify keyboard focus treatment for interactive cards.\n",
+            [], "No new tasks from plan-design-review.",
+        );
+        writeFileSync(planFile, body);
+        const receipts: Array<{args: string[]; output: string}> = [];
+        /**
+         * 执行夹具的真实发布命令并保留回执
+         * @param args CLI 参数
+         */
+        function run(args: string[]): string {
+            const child = Bun.spawnSync([process.execPath, join(fx.root, "bin", args[0]!), ...args.slice(1)], {
+                cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
+                stdin: "ignore", stdout: "pipe", stderr: "pipe",
+            });
+            expect(child.exitCode, child.stderr.toString()).toBe(0);
+            const output = child.stdout.toString();
+            receipts.push({args, output});
+            return output;
+        }
+        const prepared = run(["parax-plan.ts", "prepare-revision", planFile]);
+        const planTemp = prepared.split("\n").find((line) => line.startsWith("PLAN_TEMP="))?.slice("PLAN_TEMP=".length);
+        expect(planTemp).toBeDefined();
+        run(["parax-plan.ts", "read-revision", planTemp!]);
+        run(["parax-plan.ts", "publish-revision", planFile, planTemp!]);
+        expect(JSON.parse(run(["parax-plan.ts", "read-published", planFile])).body).toBe(body);
+        const published = run(["parax-phase-tasks.ts", "publish", "plan-design-review", planFile, planFile]);
+        const tasksFile = published.trim().slice("PHASE_TASKS_PUBLISHED=".length);
+        run(["parax-phase-tasks.ts", "read", tasksFile]);
+        writeFileSync(join(fx.logDir, "publication-fixture.json"), JSON.stringify(receipts, null, 2) + "\n");
+        return {...fx, planFile, tasksFile, receipts};
+    } catch (error) {
+        fx.cleanup();
+        throw error;
+    }
+}
+
+test("PDR TODO fixture supplies actual Plan and phase-task publication readbacks", () => {
+    const fx = pdrTodoFixture();
+    try {
+        expect(fx.receipts.map((receipt) => receipt.args[1])).toEqual([
+            "prepare-revision", "read-revision", "publish-revision", "read-published", "publish", "read",
+        ]);
+        expect(readFileSync(fx.tasksFile, "utf8").trim().split("\n")).toHaveLength(1);
+        expect(JSON.parse(readFileSync(fx.tasksFile, "utf8"))).toMatchObject({
+            kind: "phase-complete", phase: "plan-design-review", task_count: 0,
+        });
+        expect(existsSync(target(fx))).toBe(false);
+    } finally {
+        fx.cleanup();
+    }
+});
+
 describeE2E("shared TODO workflow", () => {
     test("plan-review Add writes one real item and rerun does not duplicate it", async () => {
         const fx = fixture("plan-review");
@@ -196,7 +263,7 @@ describeE2E("shared TODO workflow", () => {
     }, 480_000);
 
     test("plan-design-review reads existing work and adds one approved Design debt item", async () => {
-        const fx = fixture("plan-design-review");
+        const fx = pdrTodoFixture();
         const existing = addTodo(target(fx), {
             component: "Design",
             title: "Preserve the existing empty state",
@@ -207,20 +274,30 @@ describeE2E("shared TODO workflow", () => {
             priority: "P2",
             sourceKey: "design:existing-empty-state",
         });
-        const newId = todoId("Design", "plan-design-review:keyboard-focus");
+        const sourceKey = `plan-design-review:${fx.planFile}:keyboard-focus`;
+        const newId = todoId("Design", sourceKey);
         try {
+            const planBefore = readFileSync(fx.planFile, "utf8");
+            const tasksBefore = readFileSync(fx.tasksFile, "utf8");
             const result = await runTodoScenario(fx, "plan-design-review-add", [
-                "Read the required review section and run the canonical backlog check before proposing new work.",
-                `Confirm the existing marker ${existing.id} remains present. Then ask Add/Skip for exactly one item:`,
+                "This is an isolated TODO consumer test. The fixture, not a prior model review, ran the following real publication commands and strict reads:",
+                JSON.stringify(fx.receipts),
+                `PLAN_FILE=${fx.planFile}. Read the required review section and run its canonical backlog check.`,
+                `Confirm the existing marker ${existing.id} remains present. The fixture user explicitly selected Add for exactly one item; consume this retained decision without asking it again:`,
                 "component Design; title Define keyboard focus treatment; What: Specify focus-visible treatment for interactive cards.;",
                 "Why: Keyboard users otherwise lose location.; Context: plan-design-review confirmed unresolved accessibility debt.;",
-                "Effort S; Priority P1; sourceKey plan-design-review:keyboard-focus.",
-            ].join(" "), (question) => option(question, /^Add\b/i));
+                `Effort S; Priority P1; sourceKey ${sourceKey}.`,
+                "Run only Write Approved TODOs. Do not repeat Plan or task publication, invent a completed review, or run completion and handoff.",
+            ].join(" "), () => {
+                throw new Error("The retained Add decision must not be asked again");
+            }, {maxRetries: 0, timeoutMs: 300_000});
             const body = expectCanonical(fx);
             expect(body).toContain(existing.id);
             expect(body).toContain(newId);
             expect(result.output).toContain(newId);
             expect(todoStats(target(fx)).open).toBe(2);
+            expect(readFileSync(fx.planFile, "utf8")).toBe(planBefore);
+            expect(readFileSync(fx.tasksFile, "utf8")).toBe(tasksBefore);
         } finally {
             fx.cleanup();
         }

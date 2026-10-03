@@ -84,6 +84,7 @@ describe("resolver registry matches template consumers", () => {
         const expected = [
             "autoplan",
             "codex",
+            "design-html",
             "implement",
             "plan-case",
             "plan-design-review",

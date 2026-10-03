@@ -770,7 +770,9 @@ check availability with `command -v codex`. When available, dispatch Codex throu
 subagent through the Agent tool simultaneously. Prepare both complete inputs before dispatch.
 In one assistant turn, submit the Agent call first with `run_in_background:true`, then the Codex
 Bash call with `run_in_background:false`. Both use the current repository root and read-only
-access. Assign the fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and set the Bash tool timeout to `300000ms`:
+access. Assign the fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and set the Bash tool timeout to `300000ms`.
+Preserve `${TMPDIR:-/tmp}` exactly in the command so the shell uses the current temporary directory.
+Do not substitute `/tmp`: it is only the fallback when `TMPDIR` is unset or empty.
 
 ```bash
 TMPERR_DESIGN=$(mktemp "${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")

@@ -9,6 +9,8 @@ import {basename, join} from "node:path";
 
 import {extractApprovedMockups, extractImplementationTasks} from "../lib/plan-artifact.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
+import {runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
+import {designCodexCapture} from "./helpers/design-e2e-stage.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const MAIN = readFileSync(join(ROOT, "skills/plan-design-review/SKILL.md.tmpl"), "utf8");
@@ -186,18 +188,45 @@ describe("plan-design-review executable production prose", () => {
     });
 
     test("accepted fields update the same revision while preserving unrelated Plan content", () => {
+        const findingFlow = SECTION.slice(SECTION.indexOf("### Finding Decisions"), SECTION.indexOf("### Pass 1:"));
+        const examples = [...findingFlow.matchAll(/```json\n([\s\S]*?)```/g)];
+        expect(examples).toHaveLength(1);
+        const input = JSON.parse(examples[0]![1]!);
+        expect(Object.keys(input)).toEqual(["recommendedApproach", "successCriteria"]);
+        input.recommendedApproach = "Show loading, empty, error, success, and partial states.";
+        input.successCriteria = "Verify visible feedback for all five interaction states.";
         const fx = fixture();
         const staged = prepare(fx);
         const update = block(SECTION, 'update-base "$PLAN_TEMP"').replace(
             "<exact closed JSON object with changed fields and their complete bodies>",
-            JSON.stringify({recommendedApproach: "Show loading, empty, error, success, and partial states."}),
+            JSON.stringify(input),
         );
-        ok(fx, update);
+        const snapshot = JSON.parse(ok(fx, update).trim().split("\n").at(-1)!);
+        expect(snapshot.planBase.sections).toMatchObject(input);
         expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
         expect(readFileSync(staged, "utf8")).toContain("Preserve keyboard navigation.");
         publish(fx);
         expect(readFileSync(fx.plan, "utf8")).toContain("Show loading, empty, error, success, and partial states.");
         expect(extractImplementationTasks(readFileSync(fx.plan, "utf8"))).toEqual(extractImplementationTasks(BASE_PLAN));
+    });
+
+    test("a sections-wrapped base update is rejected without changing either Plan", () => {
+        const fx = fixture();
+        const staged = prepare(fx);
+        const before = readFileSync(staged, "utf8");
+        const update = block(SECTION, 'update-base "$PLAN_TEMP"').replace(
+            "<exact closed JSON object with changed fields and their complete bodies>",
+            JSON.stringify({sections: {
+                recommendedApproach: "Preserve entered values after a failed save.",
+                successCriteria: "Retry submits the retained values.",
+            }}),
+        );
+        const result = run(fx, update);
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("INVALID_PLAN_BASE_UPDATE: expected only");
+        expect(result.stdout).toBe("");
+        expect(readFileSync(staged, "utf8")).toBe(before);
+        expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
     });
 
     test.each([["A", "Original"], ["B", "Bold"], ["C", "Calm"]])("direct confirmed %s feedback uses strict approval and four-column mockup publication", (label, direction) => {
@@ -230,15 +259,20 @@ describe("plan-design-review executable production prose", () => {
     test("zero tasks, frozen log and a single generated report complete the publication chain", () => {
         const fx = fixture();
         prepare(fx);
-        publish(fx);
         const tasksInput = marker(ok(fx, block(SECTION, "implementation-tasks.XXXXXXXX.json")), "IMPLEMENTATION_TASKS_INPUT");
         writeFileSync(tasksInput, JSON.stringify({tasks: [], placeholder: "No new tasks from plan-design-review."}));
+        ok(fx, block(SECTION, "parax-plan.ts replace-tasks"), {IMPLEMENTATION_TASKS_INPUT: tasksInput});
+        expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
+        publish(fx);
+        const publishedPlan = readFileSync(fx.plan, "utf8");
+        const publishedTasks = {tasks: [], placeholder: "No new tasks from plan-design-review."};
+        expect(extractImplementationTasks(publishedPlan)).toEqual(publishedTasks);
         const tasks = ok(fx, block(SECTION, "PHASE_TASKS_PUBLISHED=$(bun"), {IMPLEMENTATION_TASKS_INPUT: tasksInput});
         const taskPath = marker(tasks, "PHASE_TASKS_PUBLISHED");
         const phase = JSON.parse(readFileSync(taskPath, "utf8"));
         expect(phase).toMatchObject({kind: "phase-complete", phase: "plan-design-review", plan: basename(fx.plan), task_count: 0});
         expect(phase.commit).toMatch(/^[a-f0-9]{40}$/);
-        expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
+        expect(readFileSync(fx.plan, "utf8")).toBe(publishedPlan);
         rmSync(tasksInput);
         const log = block(SECTION, 'write-plan-design-review "$PLAN_FILE"')
             .replace('"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N', '"initial_score":4,"overall_score":9,"unresolved":0,"decisions_made":2');
@@ -252,12 +286,12 @@ describe("plan-design-review executable production prose", () => {
         const prepared = ok(fx, block(SECTION, 'parax-plan.ts prepare-revision "$PLAN_FILE"'), {REVIEW_REPORT_TEMP: review.reportPath});
         const reportRevision = marker(prepared, "PLAN_TEMP");
         ok(fx, block(SECTION, 'replace-review-report \\\n'), {REPORT_PLAN_TEMP: reportRevision, REVIEW_REPORT_TEMP: review.reportPath});
-        expect(readFileSync(fx.plan, "utf8")).toBe(`${BASE_PLAN.trimEnd()}\n\n## PARAX REVIEW REPORT\n\n${retainedReport.trim()}\n`);
+        expect(readFileSync(fx.plan, "utf8")).toBe(`${publishedPlan.trimEnd()}\n\n## PARAX REVIEW REPORT\n\n${retainedReport.trim()}\n`);
         expect(readFileSync(logged.ledgerPath, "utf8")).toBe("unreadable after rendering\n");
         expect(retainedReport).toContain("score: 4/10 → 9/10, 2 decisions");
         expect(retainedReport.trimEnd().endsWith("NO UNRESOLVED DECISIONS")).toBe(true);
         expect(existsSync(review.reportPath)).toBe(false);
-        expect(extractImplementationTasks(readFileSync(fx.plan, "utf8"))).toEqual(extractImplementationTasks(BASE_PLAN));
+        expect(extractImplementationTasks(readFileSync(fx.plan, "utf8"))).toEqual(publishedTasks);
     });
 
     test("Decision failure preserves published evidence and permits the retained report to publish", () => {
@@ -295,6 +329,56 @@ describe("plan-design-review executable production prose", () => {
         expect(result.stderr).toMatch(/type/i);
         expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
         expect(SECTION).toContain("report the exact validation or ledger error and STOP");
+    });
+
+    test.each([0, 7])("independent Codex command retains isolated stderr through synthetic SDK dispatch at exit %s", async (exitCode) => {
+        const fx = fixture();
+        const bin = join(fx.root, "fake-codex-bin");
+        const codexHome = join(fx.root, "fake-codex-home");
+        mkdirSync(bin);
+        mkdirSync(codexHome);
+        writeFileSync(join(bin, "codex"), `#!/bin/sh
+printf '%s\\n' 'Synthetic Codex output; no model was called.'
+printf '%s\\n' 'Synthetic Codex stderr; no model was called.' >&2
+exit ${exitCode}
+`, {mode: 0o755});
+        const capture = designCodexCapture({root: fx.root, logDir: join(fx.root, "logs")}, "stderr", {
+            ...fx.env, CODEX_HOME: codexHome, PATH: `${bin}:${process.env.PATH ?? ""}`,
+        });
+        const captureEnv: Record<string, string> = capture.env;
+        let childEnv = captureEnv;
+        await expect(runAgentSdkTest({
+            systemPrompt: "", userPrompt: "Capture SDK environment without calling a model.",
+            workingDirectory: fx.repo, runtimeRoot: fx.root, env: capture.env, maxRetries: 0,
+            /**
+             * 在 SDK 交接处截取环境，不启动真实代理
+             * @param request SDK 请求参数
+             */
+            queryProvider: (request) => {
+                childEnv = request.options!.env as Record<string, string>;
+                throw new Error("Synthetic SDK environment captured; no model was called");
+            },
+        })).rejects.toThrow("Synthetic SDK environment captured; no model was called");
+        for (const key of ["HOME", "PARAX_STATE_ROOT", "TMPDIR", "CODEX_HOME", "PATH"]) {
+            expect(childEnv[key]).toBe(captureEnv[key]);
+        }
+        const command = block(DESIGN, "TMPERR_DESIGN=$(mktemp");
+        const checked = run({...fx, env: childEnv}, command + '\nCHECK_EXIT=$?\nprintf "TMPERR_DESIGN=%s\\n" "$TMPERR_DESIGN"\nexit "$CHECK_EXIT"', {
+            DESIGN_CHECK_PROMPT: "Synthetic complete input; no model was called.",
+        });
+        expect(checked.status, checked.stderr).toBe(exitCode);
+        const stderrPath = marker(checked.stdout, "TMPERR_DESIGN");
+        expect(stderrPath).toStartWith(`${fx.env.TMPDIR}/parax-design-check.`);
+        expect(readFileSync(stderrPath, "utf8")).toBe("Synthetic Codex stderr; no model was called.\n");
+        expect(checked.stdout).toContain("Synthetic Codex output; no model was called.");
+        expect(checked.stderr).toBe("");
+        expect(capture.read()).toEqual([expect.objectContaining({
+            args: ["exec", "Synthetic complete input; no model was called.", "-C", fx.repo, "-s", "read-only", "-c", 'model_reasoning_effort="high"'],
+            exitCode,
+        })]);
+        const consumed = ok({...fx, env: childEnv}, 'cat "$TMPERR_DESIGN" && rm -f -- "$TMPERR_DESIGN"', {TMPERR_DESIGN: stderrPath});
+        expect(consumed).toBe("Synthetic Codex stderr; no model was called.\n");
+        expect(existsSync(stderrPath)).toBe(false);
     });
 
     test("accepted unavailable optional checks write the audit row through the public closed command", () => {

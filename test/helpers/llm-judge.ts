@@ -1,7 +1,7 @@
 /**
  * @fileoverview 提供推荐理由、产物质量、一致性和覆盖完整性的模型判据
  */
-import type {QueryProvider} from "./agent-sdk-runner.ts";
+import type {QueryProvider, RunAgentSdkOptions} from "./agent-sdk-runner.ts";
 import {gradeRecommendation} from "./auq-capture.ts";
 
 export interface RecommendationScore {
@@ -159,7 +159,7 @@ export async function judgeRecommendation(
 
 /**
  * 创建使用 Agent SDK 的模型题面调用函数
- * @param opts 运行目录、工作目录、模型、场景环境和测试查询实现
+ * @param opts 运行目录、工作目录、模型、场景环境、可选输出格式和测试查询实现
  * @returns 模型题面调用函数
  */
 export async function makeAgentSdkCaller(opts: {
@@ -168,11 +168,12 @@ export async function makeAgentSdkCaller(opts: {
     model?: string;
     env?: Record<string, string>;
     queryProvider?: QueryProvider;
+    outputFormat?: RunAgentSdkOptions["outputFormat"];
 }): Promise<JudgeCaller> {
     const {runAgentSdkTest} = await import("./agent-sdk-runner.ts");
     return async (prompt: string): Promise<string> => {
         const r = await runAgentSdkTest({
-            // 禁用工具，确保判官只依据题面返回 JSON
+            // 禁用文件和命令工具，判官只依据题面评分
             systemPrompt: "You are a strict grader. Follow the rubric exactly and reply with only the requested JSON.",
             userPrompt: prompt,
             workingDirectory: opts.workingDirectory,
@@ -182,7 +183,8 @@ export async function makeAgentSdkCaller(opts: {
             timeoutMs: 90_000,
             maxRetries: 0,
             strictMcpConfig: true,
-            env: opts.env,
+            env: opts.outputFormat === undefined ? opts.env : {...opts.env, MAX_STRUCTURED_OUTPUT_RETRIES: "0"},
+            outputFormat: opts.outputFormat,
             queryProvider: opts.queryProvider,
             allowedTools: [],
             disallowedTools: ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "WebSearch"],
@@ -190,9 +192,32 @@ export async function makeAgentSdkCaller(opts: {
         if (r.exitReason !== "success") {
             throw new Error(`Judge did not complete successfully: ${r.exitReason}`);
         }
+        if (opts.outputFormat !== undefined) {
+            const terminal = r.events.findLast((event) => event.type === "result");
+            if (terminal?.type !== "result" || terminal.subtype !== "success" || terminal.structured_output === undefined) {
+                throw new Error("Judge completed without the requested structured output");
+            }
+            return JSON.stringify(terminal.structured_output);
+        }
         return r.output;
     };
 }
+
+// 产物质量判官的结构化响应，评分标准与题面保持一致
+export const ARTIFACT_QUALITY_OUTPUT_FORMAT: NonNullable<RunAgentSdkOptions["outputFormat"]> = {
+    type: "json_schema",
+    schema: {
+        type: "object",
+        properties: {
+            passed: {type: "boolean"},
+            score: {type: "integer", minimum: 1, maximum: 5},
+            issues: {type: "array", items: {type: "string"}},
+            reasoning: {type: "string"},
+        },
+        required: ["passed", "score", "issues", "reasoning"],
+        additionalProperties: false,
+    },
+};
 
 export interface ArtifactQualityScore {
     passed: boolean;

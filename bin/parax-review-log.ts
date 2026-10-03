@@ -3,7 +3,7 @@
  * @fileoverview 校验并读写项目评审记录
  */
 
-import {createHash, randomUUID} from "node:crypto";
+import {randomUUID} from "node:crypto";
 import {
     existsSync,
     lstatSync,
@@ -71,7 +71,7 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
         statuses: ["clean", "issues_found"],
     },
     "plan-case": {
-        required: ["plan", "plan_sha256"],
+        required: ["plan"],
         statuses: ["clean"],
     },
     "autoplan-voices": {
@@ -726,12 +726,6 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         ) {
             return `${field} must be a non-negative integer`;
         }
-    }
-    if (
-        record["plan_sha256"] !== undefined
-        && (typeof record["plan_sha256"] !== "string" || !/^[a-f0-9]{64}$/.test(record["plan_sha256"]))
-    ) {
-        return "plan_sha256 must be a lowercase SHA-256 digest";
     }
     for (const field of ["initial_score", "overall_score"]) {
         if (record[field] !== undefined && (!Number.isInteger(record[field]) || (record[field] as number) < 0 || (record[field] as number) > 10)) {
@@ -1705,7 +1699,6 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
 
 interface BoundReviewPlan {
     planPath: string;
-    sha256: string;
     planBasename: string;
     approvedMockupPaths: string[];
     caseReport: string | null;
@@ -1720,7 +1713,6 @@ function validateReviewPlan(rawPlanPath: string): BoundReviewPlan {
     const snapshot = snapshotDurablePlan(rawPlanPath);
     return {
         planPath: snapshot.planPath,
-        sha256: createHash("sha256").update(snapshot.body).digest("hex"),
         planBasename: basename(snapshot.planPath),
         approvedMockupPaths: snapshot.approvedMockups.map((mockup) => mockup.path),
         caseReport: snapshot.caseReport,
@@ -2385,7 +2377,6 @@ function dispatch(argv: readonly string[]): number {
                             type: "plan-case",
                             status: "clean",
                             plan: plan.planBasename,
-                            plan_sha256: plan.sha256,
                         }, {
                             type: "outside-voice",
                             status: "clean",

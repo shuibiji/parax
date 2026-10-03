@@ -112,7 +112,13 @@ describe("standalone plan design review contract", () => {
             expect(audit).toContain(literal);
         }
         const assessment = template.slice(template.indexOf("## Phase 2:"), template.indexOf("## Phase 3:")).replace(/\s+/g, " ");
-        expect(assessment).toContain("one AskUserQuestion to confirm focus areas, recommending all seven passes. STOP until answered");
+        expectOrder(assessment, ["Initial Design Rating", "DESIGN.md Status", "Existing Design Leverage",
+            "Review Targets", "Focus Areas", "### Focus Confirmation", 'AskUserQuestion: "This Plan is {N}/10.',
+            "STOP until this call returns the user's answer."]);
+        expect(assessment).toContain("I recommend all seven checks.");
+        expect(assessment).toContain("Use the shared question format for one tool call.");
+        expect(assessment).toContain("Focus preferences change emphasis, not the requirement to execute all seven passes.");
+        expect(assessment).toContain("If the tool is unavailable or fails, follow the shared fallback rules.");
     });
 
     test.each(["claude", "codex"])("retains partial-write warnings and temporary examples for %s", (hostName) => {
@@ -213,9 +219,21 @@ describe("standalone plan design review contract", () => {
         expect(rendered).toContain("For every user-visible feature, specify loading, empty, error, success, and partial states");
     });
 
+    test.each(["claude", "codex"])("states current-review task replacement for %s", (hostName) => {
+        const host = getHostConfig(hostName);
+        const rendered = hostName === "claude"
+            ? renderTemplate(section, "plan-design-review", host)
+            : renderTemplate(template, "plan-design-review", host);
+        const tasks = rendered.split("### Stage Implementation Tasks")[1]!
+            .split("### Publish the Business Plan")[0]!.replace(/\s+/g, " ");
+        expect(tasks).toContain("Include only implementation work from this review's final decisions.");
+        expect(tasks).toContain("Replace the entire `Implementation Tasks` node; do not copy, append, or merge tasks from the incoming Plan or earlier phases.");
+        expect(tasks).toContain("With no work from this review, use the zero-task input below even if the Plan already has tasks.");
+    });
+
     test("publishes Plan before tasks and TODOs and freezes completion before logging", () => {
-        expectOrder(section, ["## Phase 5: Finalize and Publish", "parax-plan.ts publish-revision",
-            "parax-plan.ts read-published", "{{TASKS_SECTION_EMIT:plan-design-review}}",
+        expectOrder(section, ["## Phase 5: Finalize and Publish", "{{TASKS_SECTION_EMIT:plan-design-review}}",
+            "parax-plan.ts publish-revision", "parax-plan.ts read-published",
             "{{PHASE_TASKS_PUBLISH:plan-design-review}}", "{{TODOS_POLICY:add}}",
             "## Phase 6: Completion and Handoff", "{{PARAX_REVIEW_LOG}}", "{{CAPTURE_DECISIONS}}",
             "{{REVIEW_DASHBOARD}}", "{{PLAN_FILE_REVIEW_REPORT}}", "{{CAPTURE_LEARNINGS}}", "### Handoff"]);

@@ -226,7 +226,18 @@ Review Targets
 Focus Areas
 ```
 
-Use one AskUserQuestion to confirm focus areas, recommending all seven passes. STOP until answered.
+### Focus Confirmation
+
+AskUserQuestion: "This Plan is {N}/10. The key review targets are {targets}.
+I recommend all seven checks. Do you want that focus, or extra emphasis
+on specific areas?"
+
+Use the shared question format for one tool call. Focus preferences change emphasis,
+not the requirement to execute all seven passes.
+
+STOP until this call returns the user's answer.
+If the tool is unavailable or fails, follow the shared fallback rules.
+
 At any stage, if the Problem Statement, goal, scope, or core premise cannot support design review,
 stop changing `PLAN_TEMP`, identify the gap, and recommend `/plan-review` without invoking it here.
 

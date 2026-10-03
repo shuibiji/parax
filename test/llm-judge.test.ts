@@ -7,6 +7,7 @@ import type {QueryProvider} from "./helpers/agent-sdk-runner.ts";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {
+    ARTIFACT_QUALITY_OUTPUT_FORMAT,
     buildArtifactQualityPrompt,
     buildConsistencyPrompt,
     buildJudgePrompt,
@@ -402,6 +403,55 @@ describe("artifact quality judge fails closed", () => {
 });
 
 describe("Agent SDK judge terminal states", () => {
+    test.each([
+        {name: "returns a complete structured verdict without relying on prose", subtype: "success", verdict: {passed: true, score: 5, issues: [], reasoning: "Schema result"}, passed: true, score: 5},
+        {name: "preserves a failing structured verdict despite passing prose", subtype: "success", verdict: {passed: false, score: 2, issues: ["Missing evidence"], reasoning: "Incomplete"}, passed: false, score: 2},
+        {name: "rejects success without the requested structured result", subtype: "success", verdict: undefined, passed: false, score: 1},
+        {name: "rejects schema validation failure", subtype: "error_max_structured_output_retries", verdict: undefined, passed: false, score: 1},
+        {name: "rejects an unfinished query even with a structured verdict", subtype: "error_max_turns", verdict: {passed: true, score: 5, issues: [], reasoning: "Unfinished"}, passed: false, score: 1},
+    ])("$name", async ({subtype, verdict, passed, score: expectedScore}) => {
+        let calls = 0;
+        let received: Parameters<QueryProvider>[0]["options"];
+        /**
+         * 分别提供普通正文和结构化终态，核对调用方实际消费的结果
+         * @param request SDK 查询参数
+         */
+        const provider: QueryProvider = ({options}) => {
+            calls++;
+            received = options;
+            return (async function* (): AsyncGenerator<SDKMessage> {
+                yield {type: "assistant", parent_tool_use_id: null,
+                    message: {model: "provider-model", content: [{type: "text", text: '{"passed":true,"score":5,"issues":[],"reasoning":"Prose only"}'}]}} as SDKMessage;
+                yield {type: "result", subtype, structured_output: verdict} as SDKMessage;
+            })() as Query;
+        };
+        const call = await makeAgentSdkCaller({runtimeRoot: "/tmp", workingDirectory: "/tmp",
+            env: {PARAX_STATE_ROOT: "/tmp/judge-fixture-state"}, queryProvider: provider,
+            outputFormat: ARTIFACT_QUALITY_OUTPUT_FORMAT});
+        const score = await judgeArtifactQuality({artifactKind: "Fixture", intendedContract: "Fixture",
+            artifact: "A nonempty fixture"}, call);
+        expect(calls).toBe(1);
+        expect(received?.outputFormat).toEqual({type: "json_schema", schema: {
+            type: "object",
+            properties: {passed: {type: "boolean"}, score: {type: "integer", minimum: 1, maximum: 5},
+                issues: {type: "array", items: {type: "string"}}, reasoning: {type: "string"}},
+            required: ["passed", "score", "issues", "reasoning"], additionalProperties: false,
+        }});
+        expect(received?.env?.MAX_STRUCTURED_OUTPUT_RETRIES).toBe("0");
+        expect(received?.env?.PARAX_STATE_ROOT).toBe("/tmp/judge-fixture-state");
+        expect(received?.maxTurns).toBe(1);
+        expect(received?.tools).toEqual([]);
+        expect(score).toMatchObject({calledModel: true, passed, score: expectedScore});
+        if (subtype === "success" && verdict !== undefined) {
+            expect(score.issues).toEqual([...verdict.issues]);
+            expect(score.reasoning).toBe(verdict.reasoning);
+        } else if (subtype === "success") {
+            expect(score.issues.join(" ")).toContain("Judge completed without the requested structured output");
+        } else {
+            expect(score.issues.join(" ")).toContain(`Judge did not complete successfully: ${subtype}`);
+        }
+    });
+
     test.each(["success", "error_max_turns", "error_during_execution", "timeout"])(
         "accepts high-scoring JSON only after success, not %s", async (subtype) => {
             const reply = JSON.stringify({passed: true, score: 5, issues: [], reasoning: "Fixture reply"});

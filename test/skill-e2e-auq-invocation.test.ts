@@ -2,6 +2,7 @@
  * @fileoverview 验证交互 Skill 会在真实决策点调用提问工具
  */
 import {describe, expect, test} from "bun:test";
+import {writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {
     passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest,
@@ -25,6 +26,8 @@ async function driveWithInterception(opts: {
     fx: SkillFixture;
     userPrompt: string;
     maxTurns?: number;
+    maxRetries?: number;
+    timeoutMs?: number;
 }): Promise<{asks: AuqToolRecord[]; tools: string[]; exitReason: string; costUsd: number}> {
     /*
      * 轮次预算必须覆盖提问步骤，否则探索耗尽轮次会让测试误判为没有调用工具
@@ -41,6 +44,8 @@ async function driveWithInterception(opts: {
         runtimeRoot: opts.fx.root,
         model: evalsModel(),
         maxTurns: opts.maxTurns ?? 30,
+        maxRetries: opts.maxRetries,
+        timeoutMs: opts.timeoutMs,
         allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
         ...(bin ? {pathToClaudeCodeExecutable: bin} : {}),
         env: {HOME: opts.fx.root, PARAX_STATE_ROOT: join(opts.fx.root, ".parax")},
@@ -68,6 +73,7 @@ async function driveWithInterception(opts: {
             return {behavior: "allow", updatedInput: {questions, answers}};
         },
     });
+    writeFileSync(join(opts.fx.logDir, "auq.ndjson"), r.events.map((event) => JSON.stringify(event)).join("\n") + "\n");
     return {asks, tools, exitReason: r.exitReason, costUsd: r.costUsd};
 }
 
@@ -140,6 +146,8 @@ describeE2E("interactive Skills reach AskUserQuestion through a real agent", () 
             const {asks, exitReason} = await driveWithInterception({
                 fx,
                 maxTurns: 10,
+                maxRetries: 0,
+                timeoutMs: 300_000,
                 userPrompt: [
                     "Automated execution test. A human is present and will answer questions.",
                     `The only skill file you may read is: ${fx.skillPath}`,
@@ -149,7 +157,7 @@ describeE2E("interactive Skills reach AskUserQuestion through a real agent", () 
                     "then stop without running the design workflow.",
                 ].join("\n"),
             });
-            expect(exitReason).not.toBe("error_max_turns");
+            expect(exitReason).toBe("success");
             expect(asks.length).toBeGreaterThanOrEqual(1);
             expect(asks[0]!.questions[0]!.options.length).toBeGreaterThanOrEqual(2);
         } finally { fx.cleanup(); }

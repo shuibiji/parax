@@ -907,7 +907,7 @@ first."
    - `## Constraints` → behavior-level red lines and denial / boundary cases
    - `## Narrowest Wedge` and `## Non-goals` → behavior in and out of scope for this round
    - `## Risks & Drawbacks` → failure and edge-case material
-   - `## Approved Mockups` → supplemental visual direction and its design run identity; the Plan's
+   - `## Approved Mockups` → supplemental visual direction and exact approved image paths; the Plan's
      semantic constraints remain authoritative when a local image is unavailable
 
    Use `PLAN_SNAPSHOT.failureModes` and `PLAN_SNAPSHOT.implementationTasks`; `null` means the
@@ -921,13 +921,12 @@ first."
    Code review verifies them against the diff, repository, and command results; do not turn them
    into BDD scenarios.
 
-2. **Freeze the design evidence used for these cases.** Use `PLAN_SNAPSHOT.designEvidence` and retain
-   its `designReviewRunId` and every `approvedMockups[].runId` through publication and the plan-case
-   ledger write. A plan without a design run yields `null` and `[]`; record `none` and `[]` rather
-   than inventing design evidence. Every approved mockup is an exact expected visual state: bind it
-   to at least one scenario that reaches that state using
-   `<!-- parax-visual-target: <approved-run-id> -->`. If the plan does not establish which scenario
-   reaches a mockup state, ask one AskUserQuestion for that unresolved mapping instead of guessing.
+2. **Bind cases to approved image paths.** Use `PLAN_SNAPSHOT.approvedMockups`; an empty array means
+   there are no approved visual targets. Every approved mockup is an exact expected visual state:
+   bind its absolute `path` to at least one scenario that reaches that state using
+   `<!-- parax-visual-target: <absolute-approved-image-path> -->`. If the plan does not establish
+   which scenario reaches a mockup state, ask one AskUserQuestion for that unresolved mapping
+   instead of guessing.
 
 3. **Review gate from one typed state.** Run:
 
@@ -940,12 +939,10 @@ first."
    Retain the returned closed object as `PLAN_CASE_REVIEW_STATE`. TypeScript strictly reads every
    Review Ledger candidate before selection, strictly reads the current selected Plan path,
    selects the newest exact-plan `plan-review` and `plan-eng-review` records across branch ledgers,
-   classifies each as `absent | ready | unresolved`, checks seven-day age, computes
-   commits since the newest review, and rejects engineering evidence whose design run or complete
-   approved-mockup set differs from `PLAN_SNAPSHOT.designEvidence`. A non-zero exit means the Plan or
-   ledger state is malformed, stale, ambiguous, unreadable, or design-incompatible, so STOP and
-   report the concrete error. Never reopen the ledger, parse JSONL, select rows, run `git rev-list`,
-   or reinterpret parser failure as the fixed `absent` state.
+   classifies each as `absent | ready | unresolved`, checks seven-day age, and computes commits
+   since the newest review. A non-zero exit means the typed read failed, so STOP and report the
+   concrete error. Never reopen the ledger, parse JSONL, select rows, run `git rev-list`, or
+   reinterpret parser failure as the fixed `absent` state.
 
    Use only `PLAN_CASE_REVIEW_STATE.planReview`, `.engineeringReview`, and `.newestReview` for the
    combinations below.
@@ -972,8 +969,8 @@ first."
      the review may no longer cover this plan. Re-run /autoplan (or /plan-eng-review), or continue
      anyway?"
 
-   If the user says proceed, continue. The model owns that semantic decision; TypeScript owns every
-   path, candidate, field, ordering, identity, freshness value, and cross-artifact check above.
+   If the user says proceed, continue. The model owns that semantic decision; TypeScript owns the
+   selected Plan path, strict ledger reads, record selection, review age, and commit distance.
 
 ---
 
@@ -1012,7 +1009,7 @@ confirming they belong to the same selected plan. Explicit abandonment removes `
 
 ```markdown
 ### S1: <descriptive title in the user's language>
-<!-- parax-visual-target: <approved-run-id> -->
+<!-- parax-visual-target: <absolute-approved-image-path> -->
 Given <precondition in the user's language>
 When <action in the user's language>
 Then <verifiable outcome in the user's language>
@@ -1028,8 +1025,8 @@ Then <verifiable outcome in the user's language>
   semantic content follow the user's language.
 - Every `### S<n>` block is one independent scenario with Given + When + Then in order.
 - A scenario that reaches an approved visual state carries exactly one
-  `<!-- parax-visual-target: <approved-run-id> -->` marker. Do not add that marker to scenarios
-  without an approved target, and never substitute a path, screen label, or guessed run ID.
+  `<!-- parax-visual-target: <absolute-approved-image-path> -->` marker. Do not add that marker to scenarios
+  without an approved target, and never substitute a screen label, run ID, or guessed path.
 - Every Then MUST be verifiable ("returns HTTP 404", not "works correctly").
 - Do not share mutable state between scenarios.
 
@@ -1049,7 +1046,7 @@ Then <verifiable outcome in the user's language>
    cover the error and failure behaviour plan-eng-review specified, not just the happy-path
    premises. Cover every behavior-level item the plan STATES; a source category the plan does not
    carry (e.g. no premises recorded) contributes no coverage requirement — that is not a gap
-   to fabricate around. Use the script counts plus whichever plan body sections are present
+   to fabricate around. Use the counts from the previous step plus whichever plan body sections are present
    as a checklist so you don't skip any that exist:
    - The plan's goal (`## Problem Statement`) → at least one scenario delivers it
    - Every confirmed premise that states observable system behavior → at least one scenario
@@ -1060,7 +1057,7 @@ Then <verifiable outcome in the user's language>
      its rescue action / user-visible outcome
    - Every `## Implementation Tasks` Verify field that states observable system behavior → maps
      to at least one scenario; build/lint/typecheck commands remain plan verification for code review
-   - Every `## Approved Mockups` run ID → maps to at least one scenario that reaches that exact
+   - Every `## Approved Mockups` image path → maps to at least one scenario that reaches that exact
      visual state, and that scenario carries the matching `parax-visual-target` marker
    - A scenario that maps to NO behavior-level premise, constraint, failure-mode row,
      OR task Verify field → only THEN is it unmapped; flag it, ask the user via AskUserQuestion
@@ -1245,7 +1242,7 @@ CASE completion — <plan-file>
 - [ ] Structure valid: every scenario block has Given + When + Then in order
 - [ ] Coverage walk-through done: the plan's goal, every confirmed behavior premise,
   behavior-level constraint, Failure Modes row, behavior-level Implementation Tasks Verify
-  field, and every Approved Mockups run ID trace to at
+  field, and every Approved Mockups image path trace to at
   least one scenario; each visual scenario carries the exact `parax-visual-target` marker;
   implementation-only requirements remain in the primary plan for code review
 - [ ] Independent CASE review done; every scenario-level finding is resolved and the
@@ -1304,8 +1301,8 @@ Write exactly one canonical two-space JSON object to that path with the Write to
 ```
 
 Use the real retained outside-voice source and consensus counts. Single-source or unavailable
-results require both counts to be zero. Do not add `type`, `status`, `plan`, `plan_sha256`, design
-evidence, `phase`, `ts`, or `commit`; those are writer-owned. Then run one production transaction:
+results require both counts to be zero. Do not add `type`, `status`, `plan`, `phase`, `ts`, or
+`commit`; those are writer-owned. Then run one production transaction:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-review-log.ts write-plan-case \
@@ -1314,20 +1311,18 @@ rm -f -- "$PLAN_CASE_REVIEW_INPUT"
 ```
 
 TypeScript holds the final Plan lock, verifies its path, complete CASE, and visual-target mapping,
-derives the exact plan basename, current Plan SHA, and current design evidence, validates the closed
-semantic input, then atomically writes one `plan-case` completion row and one `outside-voice` audit row in fixed order.
+derives the exact plan basename, validates the closed semantic input, then atomically writes one
+`plan-case` completion row and one `outside-voice` audit row in fixed order.
 It supplies every common field, the fixed `phase:"plan-case"`, canonical JSONL field order, branch
 ledger filename, family lock, private mode, atomic replacement, strict family readback, and exact-retry
 deduplication. Retain the returned closed `ledgerPath` and `records` object as
 `PLAN_CASE_REVIEW_RECORDS`; do not reopen or parse JSONL. The plan-case row has no `via` because this is
-an independent required-plan stage. `/implement` consumes its exact `plan_sha256`,
-`design_review_run_id`, and `approved_mockup_run_ids` to reject CASE evidence that predates either
-the selected Plan bytes or the current approved design. The outside-voice row is audit history only.
+an independent required-plan stage. The outside-voice row is audit history only.
 
 A write failure preserves `PLAN_CASE_REVIEW_INPUT` and the already published Plan. Retry the same
-transaction once against the unchanged final Plan; exact retry does not duplicate either row. A changed
-Plan, malformed input, missing or invalid CASE, or second write failure is BLOCKED and must not claim
-a completed handoff.
+transaction once against the unchanged final Plan; exact retry does not duplicate either row.
+Malformed input, missing or invalid CASE, or second write failure is BLOCKED and must not claim a
+completed handoff.
 
 ---
 

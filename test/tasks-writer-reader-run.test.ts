@@ -32,14 +32,11 @@ function expectOrder(source: string, ...markers: string[]): void {
 }
 
 describe("phase task producer to consumer lineage", () => {
-    test("publisher validates design task input separately from the published Plan", () => {
+    test("publisher validates the Plan task source before atomic publication", () => {
         const source = text("bin/parax-phase-tasks.ts");
         const reader = source.slice(source.indexOf("function tasksFromSource"), source.indexOf("function allocateArtifact"));
         expectOrder(
             reader,
-            'if (phase === "plan-design-review")',
-            "readImplementationTaskDrafts(sourcePath)",
-            'replaceImplementationTasks("# Plan\\n", input.tasks, input.placeholder)',
             'body = readText(sourcePath, "Plan")',
             "checkPlanArtifactShape(body)",
             "extractImplementationTasks(body)",
@@ -50,7 +47,6 @@ describe("phase task producer to consumer lineage", () => {
             publisher,
             'withFileLock(planPath, "parax phase tasks plan identity"',
             'withFileLock(sourcePath, "parax phase tasks source read"',
-            'checkPlanArtifactShape(readText(planPath, "Plan"))',
             "const tasks = tasksFromSource(sourcePath, phase)",
             "const plan = basename(planPath)",
             "const commit = currentCommit(root)",

@@ -578,7 +578,6 @@ describe("review-log write and read round trip", () => {
             {
                 ...ledgerBase("plan-case"),
                 plan,
-                plan_sha256: "a".repeat(64),
             },
             {
                 ...ledgerBase("autoplan-voices"),
@@ -679,7 +678,7 @@ describe("review-log write and read round trip", () => {
                 "critical_gaps", "design_review_run_id", "approved_mockup_run_ids",
             ],
             [
-                "type", "ts", "status", "commit", "plan", "plan_sha256",
+                "type", "ts", "status", "commit", "plan",
             ],
             [
                 "type", "ts", "status", "commit", "source", "phase", "via",

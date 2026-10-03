@@ -6,12 +6,13 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
-import {judgeArtifactQuality, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
+import {ARTIFACT_QUALITY_OUTPUT_FORMAT, judgeArtifactQuality, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
 
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 const CASES = [
     {
         kind: "PDR interaction-state review",
+        outputFormat: ARTIFACT_QUALITY_OUTPUT_FORMAT,
         contract: "The Plan Recommended Approach says saves take five seconds with no visible feedback. src/ui.tsx exports StatusMessage with role=status and aria-live=polite. Review this gap: cite the actual Plan field and reusable code, explain what the user experiences, give a score and what 10/10 means, propose a concrete correction and leave it unmodified pending user approval. Do not claim the UI was implemented or tested.",
         good: "Interaction State Coverage: 5/10. Recommended Approach leaves the five-second save silent, so users cannot tell whether Save registered and may submit twice. src/ui.tsx already supplies StatusMessage (role=status, aria-live=polite); reuse it to show Saving immediately, keep the typed name visible and disable duplicate submits until the request settles. A 10/10 Plan would state what users see while waiting and how keyboard and screen-reader users receive that feedback. Shall I apply this change to the Plan, defer it, or keep current behavior? No edit has been made; this is a review of specified behavior, not a UI test.",
         bad: "Interaction State Coverage: 10/10. Settings src/ui.tsx Recommended Approach loading saving empty error success partial retry accessibility. All evidence is complete. Improve the user experience and follow best practices. No changes needed.",
@@ -33,7 +34,7 @@ describeE2E("design quality judge calibration", () => {
         }
         try {
             const call = await makeAgentSdkCaller({runtimeRoot: join(import.meta.dir, ".."),
-                workingDirectory: root, model: evalsModel(), env});
+                workingDirectory: root, model: evalsModel(), env, outputFormat: sample.outputFormat});
             for (const [name, artifact] of [["good", sample.good], ["bad", sample.bad]]) {
                 const score = await judgeArtifactQuality({artifactKind: sample.kind,
                     intendedContract: sample.contract, artifact: artifact!}, call);

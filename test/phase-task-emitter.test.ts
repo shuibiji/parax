@@ -42,18 +42,17 @@ describe("phase task producer wiring", () => {
         test(`${producer.phase} publishes JSONL only after the complete Plan`, () => {
             const text = product(producer.path);
             const planPublication = text.indexOf(producer.planPublished);
-            const source = producer.phase === "plan-design-review" ? "$IMPLEMENTATION_TASKS_INPUT" : "$PLAN_FILE";
             const phasePublication = text.indexOf(
-                `parax-phase-tasks.ts publish '${producer.phase}' "$PLAN_FILE" "${source}"`,
+                `parax-phase-tasks.ts publish '${producer.phase}' "$PLAN_FILE" "$PLAN_FILE"`,
             );
             expect(planPublication, `${producer.path} omits Plan publication`).toBeGreaterThanOrEqual(0);
             expect(phasePublication, `${producer.path} omits phase publication`)
                 .toBeGreaterThan(planPublication);
+            const taskStaging = text.indexOf("parax-plan.ts replace-tasks");
+            expect(taskStaging).toBeGreaterThanOrEqual(0);
+            expect(taskStaging).toBeLessThan(planPublication);
             if (producer.phase === "plan-design-review") {
-                expect(text).not.toContain("parax-plan.ts replace-tasks");
                 expect(text).toContain('parax-phase-tasks.ts read "$PHASE_TASKS_FILE"');
-            } else {
-                expect(text).toContain("parax-plan.ts replace-tasks");
             }
         });
     }

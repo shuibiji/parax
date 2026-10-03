@@ -181,6 +181,17 @@ RESOLVERS.PARAX_REVIEW_LOG = (ctx, arg) => {
         expect(genDesignOutsideVoices({...CONTEXT, hostName: "codex"})).toBe("");
     });
 
+    test("renders the runtime temporary-directory instruction beside the unchanged command", () => {
+        const text = genDesignOutsideVoices(CONTEXT);
+        const command = 'TMPERR_DESIGN=$(mktemp "${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")';
+        const instruction = 'Preserve `${TMPDIR:-/tmp}` exactly in the command so the shell uses the current temporary directory.';
+        expect(text).toContain(command);
+        expect(text).toContain(instruction);
+        expect(text.indexOf(instruction)).toBeLessThan(text.indexOf(command));
+        expect(text).toContain('Do not substitute `/tmp`: it is only the fallback when `TMPDIR` is unset or empty.');
+        expect(requireText(GENERATED)).toContain(instruction);
+    });
+
     test("requires visible synthesis before the independent-check audit write", () => {
         const text = genDesignOutsideVoices(CONTEXT);
         const synthesis = text.indexOf("Present the completed scorecard and findings to the user before invoking the audit writer");

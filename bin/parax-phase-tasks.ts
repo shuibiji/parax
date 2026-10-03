@@ -23,10 +23,8 @@ import {
     checkPlanArtifactShape,
     extractImplementationTasks,
     isImplementationEffort,
-    replaceImplementationTasks,
 } from "../lib/plan-artifact.ts";
 import {collaborationPaths} from "../lib/project-settings.ts";
-import {readImplementationTaskDrafts} from "./parax-plan.ts";
 import {slugify} from "./parax-slug.ts";
 
 // 允许发布阶段任务产物的规划评审阶段
@@ -225,24 +223,16 @@ function validatePlanPath(rawPath: string, root: string): string {
 }
 
 /**
- * 校验当前阶段的受管任务输入路径
+ * 校验受管计划任务来源路径
  * @param rawPath 待检查路径
  * @param planPath 绑定的正式计划路径
- * @param phase 当前评审阶段
  * @returns 规范任务来源路径
  */
 function validateTaskSourcePath(
     rawPath: string,
     planPath: string,
-    phase: PhaseTaskPhase,
 ): string {
     const sourcePath = resolve(rawPath);
-    if (phase === "plan-design-review") {
-        if (dirname(sourcePath) !== join(stateRoot(), "tmp") || !sourcePath.endsWith(".json")) {
-            throw new Error("PHASE_TASKS: INVALID_TASK_INPUT_PATH");
-        }
-        return sourcePath;
-    }
     if (sourcePath === planPath) {
         return sourcePath;
     }
@@ -533,17 +523,7 @@ function tasksFromSource(
     sourceFinding: string;
     verify: string;
 }> {
-    let body: string;
-    if (phase === "plan-design-review") {
-        const input = readImplementationTaskDrafts(sourcePath);
-        if (input.tasks.length === 0 && input.placeholder !== "No new tasks from plan-design-review.") {
-            throw new Error("PHASE_TASKS: INVALID_EMPTY_DESIGN_TASKS");
-        }
-        // 在内存中复用共享任务语法校验，不改写正式计划
-        body = replaceImplementationTasks("# Plan\n", input.tasks, input.placeholder);
-    } else {
-        body = readText(sourcePath, "Plan");
-    }
+    const body = readText(sourcePath, "Plan");
     const problems = checkPlanArtifactShape(body);
     if (problems.length > 0) {
         throw new Error(problems.map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
@@ -552,8 +532,7 @@ function tasksFromSource(
     if (node === null) {
         throw new Error("Plan has no Implementation Tasks node for phase publication");
     }
-    const prefixes = (phase === "plan-design-review" ? [phase] : PHASES)
-        .map((candidate) => `${candidate} — `);
+    const prefixes = PHASES.map((candidate) => `${candidate} — `);
     for (const task of node.tasks) {
         if (!prefixes.some((prefix) => (
             task.surfacedBy.startsWith(prefix)
@@ -658,12 +637,6 @@ function publishArtifact(
     const directory = projectDirectory(root);
     return withFileLock(planPath, "parax phase tasks plan identity", () => (
         withFileLock(sourcePath, "parax phase tasks source read", () => {
-            if (phase === "plan-design-review") {
-                const problems = checkPlanArtifactShape(readText(planPath, "Plan"));
-                if (problems.length > 0) {
-                    throw new Error(problems.map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
-                }
-            }
             const tasks = tasksFromSource(sourcePath, phase);
             const plan = basename(planPath);
             const commit = currentCommit(root);
@@ -863,7 +836,7 @@ function dispatch(argv: readonly string[]): number {
         if (command === "publish" && argv.length === 4) {
             const phase = parsePhase(argv[1]);
             const planPath = validatePlanPath(argv[2]!, root);
-            const sourcePath = validateTaskSourcePath(argv[3]!, planPath, phase);
+            const sourcePath = validateTaskSourcePath(argv[3]!, planPath);
             const path = publishArtifact(phase, planPath, sourcePath, root);
             process.stdout.write(`PHASE_TASKS_PUBLISHED=${path}\n`);
             return 0;

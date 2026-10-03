@@ -20,10 +20,10 @@ function text(relative: string): string {
 describe("phase task atomic publication", () => {
     test("production code locks the Plan and artifact family before atomic publication", () => {
         const source = text("bin/parax-phase-tasks.ts");
-        const planLock = source.indexOf('withFileLock(planPath, "parax phase tasks plan read"');
+        const planLock = source.indexOf('withFileLock(planPath, "parax phase tasks plan identity"');
         const familyLock = source.indexOf('withFileLock(join(directory, ".phase-tasks")');
-        const publication = source.indexOf("writeFileAtomic(allocated.path, content)");
-        const readback = source.indexOf("readArtifact(allocated.path, directory)");
+        const publication = source.indexOf("writeFileAtomic(path, content, 0o600)");
+        const readback = source.indexOf("readArtifact(path, directory)");
         expect(planLock).toBeGreaterThanOrEqual(0);
         expect(familyLock).toBeGreaterThan(planLock);
         expect(publication).toBeGreaterThan(familyLock);
@@ -34,7 +34,7 @@ describe("phase task atomic publication", () => {
         const source = text("bin/parax-phase-tasks.ts");
         expect(source).not.toContain("appendFileSync");
         expect(source).not.toContain("renameSync");
-        expect(source).not.toContain("writeFileSync(allocated.path");
+        expect(source).not.toContain("writeFileSync(path");
     });
 
     test("the consumer ignores only the atomic writer temp pattern", () => {

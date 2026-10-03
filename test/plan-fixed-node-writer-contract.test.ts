@@ -89,23 +89,23 @@ describe("TypeScript-owned Plan nodes", () => {
         expectOrder(
             template,
             "replace-mockups",
+            "{{TASKS_SECTION_EMIT:plan-design-review}}",
             'publish-revision \\\n  "$PLAN_FILE" "$PLAN_TEMP"',
             "### Publish Independent Phase Tasks",
-            "{{TASKS_SECTION_EMIT:plan-design-review}}",
             "{{PHASE_TASKS_PUBLISH:plan-design-review}}",
         );
         expect(template.split("{{TASKS_SECTION_EMIT:plan-design-review}}")).toHaveLength(2);
-        expect(template).toContain("Preserve the formal Plan's Implementation Tasks unchanged.");
+        expect(template).not.toContain("Preserve the formal Plan's Implementation Tasks unchanged.");
 
         const generated = text("skills/plan-design-review/sections/review-sections.md");
         expectOrder(
             generated,
             "replace-mockups",
+            "parax-plan.ts replace-tasks",
             'publish-revision \\\n  "$PLAN_FILE" "$PLAN_TEMP"',
             "### Publish Independent Phase Tasks",
             "parax-phase-tasks.ts publish 'plan-design-review'",
             "parax-phase-tasks.ts read",
         );
-        expect(generated).not.toContain("parax-plan.ts replace-tasks");
     });
 });

@@ -69,6 +69,8 @@ export interface RunAgentSdkOptions {
     timeoutMs?: number;
     // 等待模型继续响应时允许的最大静默时间
     responseIdleTimeoutMs?: number;
+    // SDK 原生结构化输出约束
+    outputFormat?: Options["outputFormat"];
     allowedTools?: string[];
     disallowedTools?: string[];
     permissionMode?: PermissionMode;
@@ -319,6 +321,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                 settingSources: opts.settingSources ?? [],
                 mcpServers: opts.mcpServers,
                 strictMcpConfig: opts.strictMcpConfig,
+                ...(opts.outputFormat === undefined ? {} : {outputFormat: opts.outputFormat}),
                 // SDK 用完整隔离环境替换子进程环境
                 env: hermeticChildEnv(opts.runtimeRoot, opts.env, {extraAllow: opts.extraAllow}),
                 pathToClaudeCodeExecutable: opts.pathToClaudeCodeExecutable,

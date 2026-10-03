@@ -13,7 +13,6 @@ import {
     statSync,
     writeFileSync,
 } from "node:fs";
-import {createHash} from "node:crypto";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
@@ -44,14 +43,6 @@ function run(command: string[], input?: string) {
         stdout: "pipe",
         stderr: "pipe",
     });
-}
-
-/**
- * 计算当前计划摘要
- * @returns 十六进制摘要
- */
-function planSha(): string {
-    return createHash("sha256").update(readFileSync(plan)).digest("hex");
 }
 
 /**
@@ -224,7 +215,6 @@ describe("Plan Case typed Review Ledger chain", () => {
         writeFileSync(plan, `${body}<!-- parax-visual-target: ${imagePath} -->\n`);
         const covered = writePlanCase(input);
         expect(covered.exitCode, covered.stderr.toString()).toBe(0);
-        expect(JSON.parse(covered.stdout.toString()).records[0].plan_sha256).toBe(planSha());
     });
 
     test("reports review age and commits since the newest matching record", () => {
@@ -289,7 +279,6 @@ describe("Plan Case typed Review Ledger chain", () => {
         const snapshotResult = run([process.execPath, PLAN_CLI, "read-published", plan]);
         expect(snapshotResult.exitCode, snapshotResult.stderr.toString()).toBe(0);
         const snapshot = JSON.parse(snapshotResult.stdout.toString());
-        const finalSha = planSha();
         expect(snapshot.caseReport).toContain("### S1: Build it");
 
         const input = planCaseInput();
@@ -304,7 +293,6 @@ describe("Plan Case typed Review Ledger chain", () => {
             status: "clean",
             commit: run(["git", "rev-parse", "--short", "HEAD"]).stdout.toString().trim(),
             plan: basename(plan),
-            plan_sha256: finalSha,
         });
         expect(Object.hasOwn(written.records[1], "plan")).toBe(false);
         expect(statSync(written.ledgerPath).mode & 0o777).toBe(0o600);

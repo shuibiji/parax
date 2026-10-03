@@ -316,12 +316,7 @@ describe("review ledger schema scenario 1", () => {
     test("plan-case has one direct plan-bound completion record", () => {
         const matching = forType("plan-case");
         expect(matching.length).toBe(1);
-        expectFields(matching[0]!, [
-            "plan",
-            "plan_sha256",
-            "design_review_run_id",
-            "approved_mockup_run_ids",
-        ]);
+        expectFields(matching[0]!, ["plan"]);
         expect(matching[0]!.payload, `${matching[0]!.file}:${matching[0]!.line} only completed CASE can be recorded`)
             .toContain('"status":"clean"');
         expect(matching[0]!.keys.has("via"), "direct plan-case must not claim an orchestrator")

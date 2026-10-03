@@ -150,7 +150,7 @@ describe("coverage check behavior mapping", () => {
         expect(body, "Task Verify mapping is missing")
             .toMatch(/Every `## Implementation Tasks` Verify field that states observable system behavior → maps\s*to at least one scenario/);
         expect(body, "Approved Mockups mapping is missing")
-            .toMatch(/Every `## Approved Mockups` run ID → maps to at least one scenario[\s\S]*matching `parax-visual-target` marker/);
+            .toMatch(/Every `## Approved Mockups` image path → maps to at least one scenario[\s\S]*matching `parax-visual-target` marker/);
         expect(body, "Uncovered behavior is no longer treated as a gap")
             .toMatch(/Any required behavior-level source item with NO scenario → gap, add one/);
         expect(body, "Implementation-only constraints no longer stay with code review")
@@ -242,7 +242,7 @@ describe("completion gate", () => {
         expect(body).toMatch(/- \[ \] Structure valid: every scenario block has Given \+ When \+ Then in order/);
         expect(body).toMatch(/- \[ \] Coverage walk-through done/);
         expect(body.replace(/\s+/g, " ")).toContain(
-            "behavior-level Implementation Tasks Verify field, and every Approved Mockups run ID trace to at least one scenario",
+            "behavior-level Implementation Tasks Verify field, and every Approved Mockups image path trace to at least one scenario",
         );
         expect(body).toMatch(/implementation-only requirements remain in the primary plan for code review/);
         expect(body).toMatch(/- \[ \] Independent CASE review done/);
@@ -265,7 +265,7 @@ describe("completion gate", () => {
             "behavior-level constraint",
             "Failure Modes row",
             "behavior-level Implementation Tasks Verify field",
-            "every Approved Mockups run ID",
+            "every Approved Mockups image path",
         ]) {
             expect(body).toContain(source);
         }

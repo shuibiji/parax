@@ -71,7 +71,19 @@ Plan base fields, not new top-level Plan nodes:
 `Not in scope` contains only user-confirmed exclusions with a one-sentence reason; an unanswered
 pre-implementation decision remains in Open Questions. `What already exists` names the reusable
 `DESIGN.md`, patterns, and components and explains how this Plan uses them. Preserve valid prior
-`nonGoals` and existing constraints. Serialize the closed update in the same Bash call:
+`nonGoals` and existing constraints. The `update-base` input puts each changed field directly at the
+top level, without the reader's `planBase` or `sections` wrappers. For example, when these two fields
+change:
+
+```json
+{
+  "recommendedApproach": "<complete merged Recommended Approach body>",
+  "successCriteria": "<complete merged Success Criteria body>"
+}
+```
+
+Use the actual complete merged bodies for this decision, not the example placeholders. Serialize
+the closed update in the same Bash call:
 
 ```bash
 PLAN_BASE_UPDATE='<exact closed JSON object with changed fields and their complete bodies>'
@@ -229,6 +241,16 @@ After that comparison, remove the input:
 rm -f -- "$APPROVED_MOCKUPS_INPUT"
 ```
 
+### Stage Implementation Tasks
+
+Include only implementation work from this review's final decisions. Replace the entire
+`Implementation Tasks` node; do not copy, append, or merge tasks from the incoming Plan or earlier
+phases. With no work from this review, use the zero-task input below even if the Plan already has
+tasks. Do not invent work for a finding that needs none. Image generation, Boards, feedback, and
+review reporting are not application implementation tasks.
+
+{{TASKS_SECTION_EMIT:plan-design-review}}
+
 ### Publish the Business Plan
 
 Strictly read the complete business revision again, then publish to the selected Plan and read it:
@@ -241,16 +263,10 @@ PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE")
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
-A failed or unconfirmed publication stops before tasks, TODOs, or logs. Preserve the exact paths,
+A failed or unconfirmed publication stops before phase task publication, TODOs, or logs. Preserve the exact paths,
 accepted decisions, and actual command outcomes for Same-run Continuation.
 
 ### Publish Independent Phase Tasks
-
-Using the final decisions, include each finding's actual application implementation work. Do not
-invent work for a finding that needs none. Image generation, Boards, feedback, and review reporting
-are not application implementation tasks. Preserve the formal Plan's Implementation Tasks unchanged.
-
-{{TASKS_SECTION_EMIT:plan-design-review}}
 
 {{PHASE_TASKS_PUBLISH:plan-design-review}}
 

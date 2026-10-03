@@ -160,10 +160,11 @@ describe("Autoplan Plan revision staging", () => {
 
     test("keeps standalone Design Review transactional while Autoplan skips its publication", () => {
         const design = text("skills/plan-design-review/SKILL.md.tmpl");
+        const section = text("skills/plan-design-review/sections/review-sections.md.tmpl");
         const autoplan = text("skills/autoplan/SKILL.md.tmpl");
 
         expect(design).toContain('prepare-revision "$PLAN_FILE"');
-        expect(design).toContain('publish-revision "$PLAN_FILE" "$PLAN_TEMP"');
+        expect(section).toContain('publish-revision \\\n  "$PLAN_FILE" "$PLAN_TEMP"');
         expect(autoplan).toContain("plan-design-review reuses `PLAN_TEMP`");
         expect(autoplan).toContain("skip its standalone Plan preparation and publication");
     });
