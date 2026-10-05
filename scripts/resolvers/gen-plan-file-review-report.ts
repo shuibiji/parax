@@ -79,9 +79,13 @@ type logs different fields:
 
 - **plan-review**: \`status\`, \`unresolved\`, \`issues_found\`, \`commit\`
   → Findings: "{issues_found} issues"
-- **plan-design-review**: \`status\`, \`unresolved\`, \`issues_found\`, \`visual_status\`,
-  \`design_review_run_id\`, \`approved_mockup_run_ids\`, \`commit\`
-  → Findings: "{issues_found} issues, visual {visual_status}, {approved_mockup_run_ids.length} approved runs"
+- **plan-design-review**:
+  - Standalone: \`status\`, \`initial_score\`, \`overall_score\`, \`unresolved\`,
+    \`decisions_made\`, \`commit\`
+    → Findings: "score {initial_score}/10 → {overall_score}/10, {unresolved} unresolved, {decisions_made} decisions"
+  - \`via:"autoplan"\`: \`status\`, \`issues_found\`, \`unresolved\`, \`commit\`
+    → Findings: "{issues_found} issues, {unresolved} unresolved"
+    Do not invent scores or decision counts for Autoplan records.
 - **plan-eng-review**: \`status\`, \`unresolved\`, \`critical_gaps\`, \`issues_found\`, \`commit\`
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
 - **review** (diff-scoped code review; can occupy the Eng Review row as "(DIFF)"):
@@ -110,7 +114,7 @@ Produce this markdown table:
 
 **Plan Review row** — aggregate \`type:"plan-review"\` entries for the current plan
 basename. **Design Review row** — aggregate \`type:"plan-design-review"\` entries for the
-current plan basename and show \`visual_status\` separately from the overall status.
+current plan basename and use the matching standalone or Autoplan field set above.
 **Eng Review row** — first scope both types to the current plan basename
 (exclude \`plan:"none"\` and other plans' records — the same rule the Review Status
 verdict uses), then show whichever is more recent between \`type:"plan-eng-review"\`

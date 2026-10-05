@@ -39,7 +39,7 @@ export interface HostConfig {
         // 描述字段最大字符数
         descriptionLimit?: number | null;
         // 描述超限处理方式
-        descriptionLimitBehavior?: "error" | "truncate" | "warn";
+        descriptionLimitBehavior?: "error" | "warn";
         // 额外注入字段
         extraFields?: Record<string, unknown>;
         // 模板字段到宿主字段的映射
@@ -74,13 +74,6 @@ export interface HostConfig {
         // 目录对应的显式文件清单
         globalFiles?: Record<string, string[]>;
     };
-    // 项目内伴生资产目录
-    sidecar?: {
-        // 仓库相对路径
-        path: string;
-        // 伴生目录链接资产
-        symlinks: string[];
-    };
 
     // 宿主安装行为
     install: {
@@ -103,12 +96,6 @@ export interface HostConfig {
     coAuthorTrailer?: string;
     // 跨模型调用的边界提示
     boundaryInstruction?: string;
-    // 经验库功能级别
-    learningsMode?: "full" | "basic";
-    // 随宿主产物复制的静态文件
-    staticFiles?: Record<string, string>;
-    // 可选宿主适配器模块路径
-    adapter?: string;
 }
 
 // 宿主名称格式

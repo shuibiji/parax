@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 standalone Plan Review 的 Spec Review 统计合同
+ * @fileoverview 验证 Plan 和 Plan Review 的 Spec Review 统计合同
  */
 
 import {afterEach, describe, expect, test} from "bun:test";
@@ -128,7 +128,7 @@ afterEach(() => {
 describe("Spec Review analytics", () => {
     test("generates identity fields and appends canonical private JSONL", () => {
         const value = fixture();
-        const first = run(value, ["bun", CLI, "write", value.plan, input(value)]);
+        const first = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value)]);
         expect(first.exitCode, first.stderr.toString()).toBe(0);
         const output = JSON.parse(first.stdout.toString()) as {
             analyticsPath: string;
@@ -148,7 +148,7 @@ describe("Spec Review analytics", () => {
         expect(Object.hasOwn(output.record, "via")).toBe(false);
         expect(statSync(value.analytics).mode & 0o777).toBe(0o600);
 
-        const second = run(value, ["bun", CLI, "write", value.plan, input(value, {
+        const second = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value, {
             iterations: 1,
             issues_found: 0,
             issues_fixed: 0,
@@ -172,6 +172,25 @@ describe("Spec Review analytics", () => {
         expect(records[1]).toMatchObject({iterations: 1, quality_score: 10});
     });
 
+    test("records the plan skill when /plan writes the statistic", () => {
+        const value = fixture();
+        const result = run(value, ["bun", CLI, "write", "plan", value.plan, input(value)]);
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        const output = JSON.parse(result.stdout.toString()) as {record: Record<string, unknown>};
+        expect(output.record).toMatchObject({
+            skill: "plan",
+            plan: "review-fixture-main-plan-20260905-100000.md",
+        });
+    });
+
+    test("rejects an unknown skill before creating analytics", () => {
+        const value = fixture();
+        const result = run(value, ["bun", CLI, "write", "plan-eng-review", value.plan, input(value)]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.toString()).toContain("Usage: parax-spec-review.ts write <plan|plan-review>");
+        expect(existsSync(value.analytics)).toBe(false);
+    });
+
     test("preserves analytics when the next record exceeds the size limit", () => {
         const value = fixture();
         mkdirSync(join(value.state, "analytics"), {recursive: true});
@@ -189,7 +208,7 @@ describe("Spec Review analytics", () => {
         const before = row.repeat(Math.floor(maxBytes / Buffer.byteLength(row, "utf8")));
         writeFileSync(value.analytics, before);
 
-        const result = run(value, ["bun", CLI, "write", value.plan, input(value)]);
+        const result = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value)]);
         expect(result.exitCode).toBe(1);
         expect(result.stderr.toString()).toContain("Spec Review analytics exceeds");
         expect(readFileSync(value.analytics, "utf8")).toBe(before);
@@ -209,7 +228,7 @@ describe("Spec Review analytics", () => {
             {skill: "plan-review"},
         ];
         for (const overrides of invalid) {
-            const result = run(value, ["bun", CLI, "write", value.plan, input(value, overrides)]);
+            const result = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value, overrides)]);
             expect(result.exitCode, JSON.stringify(overrides)).toBe(1);
         }
         expect(existsSync(value.analytics)).toBe(false);
@@ -220,14 +239,14 @@ describe("Spec Review analytics", () => {
         mkdirSync(join(value.state, "analytics"), {recursive: true});
         writeFileSync(value.analytics, "not-json\n");
         const before = readFileSync(value.analytics, "utf8");
-        const malformed = run(value, ["bun", CLI, "write", value.plan, input(value)]);
+        const malformed = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value)]);
         expect(malformed.exitCode).toBe(1);
         expect(readFileSync(value.analytics, "utf8")).toBe(before);
 
         rmSync(value.analytics);
         const outside = join(value.tmp, "outside-plan-20260905-100000.md");
         writeFileSync(outside, "# Plan\n\n## Problem Statement\nBuild it.\n");
-        const rejected = run(value, ["bun", CLI, "write", outside, input(value)]);
+        const rejected = run(value, ["bun", CLI, "write", "plan-review", outside, input(value)]);
         expect(rejected.exitCode).toBe(1);
         expect(existsSync(value.analytics)).toBe(false);
     });

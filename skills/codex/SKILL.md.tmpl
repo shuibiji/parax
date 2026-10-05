@@ -172,7 +172,7 @@ ledger record so the plan file's review report can show that a codex review ran
 (the dashboard gives codex-review no row of its own):
 
 ```bash
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 echo '{"type":"codex-review","status":"<clean|issues_found>","gate":"<pass|fail|advisory>","findings":N,"findings_fixed":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
@@ -251,7 +251,7 @@ rely on that. To give the user follow-ups, wrap the consult like this:
 ```bash
 # same single slug algorithm as every other consumer — writer (adapter) and
 # reader (this block) always agree on the path
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 SESSION_FILE="$HOME/.parax/projects/$SLUG/codex-session.json"
 if [ ! -f "$SESSION_FILE" ]; then
   echo "NO_SESSION"
@@ -338,7 +338,7 @@ Update the plan file so review status is visible to anyone reading the plan.
    plan-eng-review) come from these records, not from memory:
 
 ```bash
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 bun ${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
 ```
 

@@ -279,6 +279,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     CHECKLIST_SELECTION: () => genChecklistSelection(),
     /**
      * 在模板渲染阶段生成 Exit Plan Mode 前置门禁
+     * @param ctx 构建上下文
      * @returns 供计划评审 Skill 消费的正文
      */
     EXIT_PLAN_MODE_GATE: (ctx) => genExitPlanModeGate(ctx.skillName),

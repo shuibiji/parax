@@ -119,8 +119,6 @@ describeE2E("Plan Case ledger recovery", () => {
                     issues_found: 0,
                     unresolved: 0,
                     critical_gaps: 0,
-                    design_review_run_id: "none",
-                    approved_mockup_run_ids: [],
                 }),
             );
             const before = readFileSync(planPath, "utf8");

@@ -9,7 +9,6 @@ allowed-tools:
   - Glob
   - Grep
   - Write
-  - Edit
   - WebSearch
   - Agent
   - AskUserQuestion
@@ -65,6 +64,16 @@ Establish, with direct evidence:
 - existing helpers, types, patterns, and dependencies that the Plan can reuse;
 - repository rules and behavior that the change must preserve.
 
+List the existing formal Plans for this project:
+
+```bash
+setopt +o nomatch 2>/dev/null || true
+ls -t "${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$(bun ${PARAX_ROOT}/bin/parax-slug.ts)"/*-plan-*.md 2>/dev/null || true
+```
+
+When Plans exist, list their filenames from newest to oldest; each filename carries its branch and time.
+Show nothing when there are none. To inspect one, read it strictly with `parax-plan.ts read-published`.
+
 Trace deeply enough to support the Plan. Cite source evidence as `file:line`. Treat dynamic callers or
 other evidence that cannot be established as unresolved rather than guessing. Repository evidence
 answers repository questions; do not ask the user to repeat facts the code already establishes.
@@ -78,19 +87,10 @@ part of the system involved.
 
 ---
 
-## Phase 2: Requirement Clarification
-
-{{PLAN_QUESTION_FORMAT}}
-
-Carry the settled answers into the Plan content. Shared question records remain shared state rather than
-separate Plan sections.
-
----
-
 ## Phase 2.5: Related Plan Discovery
 
-After the requirement is sufficiently clear, extract three to five concrete keywords from its behavior,
-scope, and affected subsystem, then use the production reader:
+Run this after the user states the requirement and before Phase 2 asks its first clarifying question.
+Extract three to five concrete keywords from the user's stated requirement, then use the production reader:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-plan.ts find-related "<keyword1>" "<keyword2>" "<keyword3>"
@@ -98,7 +98,17 @@ bun ${PARAX_ROOT}/bin/parax-plan.ts find-related "<keyword1>" "<keyword2>" "<key
 
 Use the returned Plan snapshots. When none match, continue. When one or more match, show each filename
 and one concise overlap summary, then ask whether to build on one exact Plan or start fresh. A selected prior
-Plan is evidence and continuity, not automatic scope.
+Plan is evidence and continuity, not automatic scope. If the command fails, show its actual error and
+continue as if no related Plan was found; do not use the content of any prior Plan.
+
+---
+
+## Phase 2: Requirement Clarification
+
+{{PLAN_QUESTION_FORMAT}}
+
+Carry the settled answers into the Plan content. Shared question records remain shared state rather than
+separate Plan sections.
 
 ---
 
@@ -115,6 +125,11 @@ Cite the source for every conclusion used later.
 Finish the search with a concise synthesis of what established evidence supports, what limitations or
 counterexamples qualify it, and how those findings confirm or change the premises to challenge in Phase 3.
 Do not return a source list without explaining its effect on this Plan.
+
+If first-principles reasoning shows that the conventional approach does not hold here, say so explicitly:
+the usual practice rests on an assumption, the evidence from this discussion shows that assumption does
+not hold here, and state what follows from that. When there is no such finding, say that the conventional
+approach holds here.
 
 When permission is declined or external search is unavailable, continue from user and repository evidence
 without presenting external conclusions.
@@ -144,14 +159,15 @@ premises are confirmed.
 
 {{PLAN_INDEPENDENT_REVIEW}}
 
----
-
 ## Phase 4: Alternatives Generation
 
 Develop two or three genuinely different approaches from the confirmed requirement and evidence. Include
 the narrowest complete approach and, when meaningfully different, the strongest long-term approach. For
 each one, state its change boundary, what it reuses, relative effort as `S`, `M`, `L`, or `XL` with a concrete
 reason, benefits and drawbacks, main risks, verification, and distribution path.
+
+When the difference is meaningful, you may add one approach that frames the problem differently. When the
+independent review proposed a prototype or an approach, it can be the starting point for that approach.
 
 Recommend one approach with a specific evidence-based reason. Then use AskUserQuestion to let the user
 select an approach or request a revision.
@@ -174,5 +190,11 @@ placeholder merely to complete the field catalog.
 ---
 
 {{SECTION:plan-writing}}
+
+## Section self-check (before you finish)
+
+Confirm that you fully read `sections/plan-writing.md` and executed Phase 5 and Phase 6 from it rather than
+from memory: Spec Review, the final decision, publication, and handoff. If you have not read it, read it now
+and redo those steps from it.
 
 {{CAPTURE_LEARNINGS}}

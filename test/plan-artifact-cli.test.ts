@@ -266,6 +266,7 @@ describe("plan artifact CLI", () => {
             "body",
             "planBase",
             "failureModes",
+            "engFailureModes",
             "implementationTasks",
             "caseReport",
             "approvedMockups",
@@ -299,6 +300,7 @@ describe("plan artifact CLI", () => {
             codePath: "create",
             logged: "partial",
         });
+        expect(snapshot.engFailureModes).toBeNull();
         expect(snapshot.implementationTasks.tasks[0].id).toBe("T1");
         expect(snapshot.caseReport).toBeNull();
         expect(snapshot.approvedMockups).toEqual([]);
@@ -885,15 +887,6 @@ describe("plan artifact CLI", () => {
             stdout: "IMPLEMENTATION_TASKS_REPLACED\n",
             stderr: "",
         });
-        writeFileSync(taskInput, `${JSON.stringify({
-            tasks: [],
-            placeholder: "No new tasks from this phase.",
-        })}\n`);
-        expect(run("merge-tasks", staged.body, taskInput)).toEqual({
-            status: 0,
-            stdout: "IMPLEMENTATION_TASKS_MERGED\n",
-            stderr: "",
-        });
         expect(readFileSync(plan, "utf8")).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
         const rendered = readFileSync(staged.body, "utf8");
         expect(rendered.match(/^## Failure Modes$/gm)).toHaveLength(1);
@@ -919,6 +912,72 @@ describe("plan artifact CLI", () => {
 
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
         expect(readFileSync(plan, "utf8")).toBe(rendered);
+    });
+
+    test("replaces the engineering review failure-mode node as a whole and removes it for an empty input", () => {
+        const {root, plan} = fixture();
+        const staged = stageRevision(plan, readFileSync(plan, "utf8"));
+        const input = join(root, "eng-failure-modes.json");
+        const rows = [
+            {codePath: "create", failure: "Storage times out", test: "yes", errorHandling: "yes", userSees: "clear"},
+            {codePath: "sync", failure: "Stale cache is served", test: "no", errorHandling: "no", userSees: "silent"},
+        ];
+        writeFileSync(input, `${JSON.stringify(rows)}\n`);
+
+        expect(run("replace-eng-failure-modes", staged.body, input)).toEqual({
+            status: 0,
+            stdout: "ENG_FAILURE_MODES_REPLACED\n",
+            stderr: "",
+        });
+        const written = JSON.parse(run("read-revision", staged.body).stdout);
+        expect(written.engFailureModes).toEqual(rows);
+        expect(written.body).toContain(
+            "## Eng Review Failure Modes\n\n" +
+            "| CODE PATH | WHAT CAN GO WRONG | TEST? | ERROR HANDLING? | USER SEES |\n" +
+            "|-----------|-------------------|-------|-----------------|-----------|\n" +
+            "| create | Storage times out | yes | yes | clear |\n" +
+            "| sync | Stale cache is served | no | no | silent |",
+        );
+
+        writeFileSync(input, `${JSON.stringify(rows.slice(1))}\n`);
+        expect(run("replace-eng-failure-modes", staged.body, input).status).toBe(0);
+        const rerun = JSON.parse(run("read-revision", staged.body).stdout);
+        expect(rerun.engFailureModes).toEqual(rows.slice(1));
+        expect(rerun.body.match(/^## Eng Review Failure Modes$/gm)).toHaveLength(1);
+
+        writeFileSync(input, "[]\n");
+        expect(run("replace-eng-failure-modes", staged.body, input).status).toBe(0);
+        const removed = JSON.parse(run("read-revision", staged.body).stdout);
+        expect(removed.engFailureModes).toBeNull();
+        expect(removed.body).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(readFileSync(plan, "utf8")).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
+    });
+
+    test("removes the failure-mode node when the input array is empty", () => {
+        const {root, plan} = fixture();
+        const staged = stageRevision(plan, readFileSync(plan, "utf8"));
+        const input = join(root, "failure-modes.json");
+        writeFileSync(input, `${JSON.stringify([{
+            codePath: "create",
+            failure: "Storage fails",
+            rescued: "yes",
+            rescueAction: "Show error",
+            userSees: "Clear error",
+            test: "failure test",
+            logged: "partial",
+        }])}\n`);
+        expect(run("replace-failure-modes", staged.body, input).status).toBe(0);
+        expect(JSON.parse(run("read-revision", staged.body).stdout).failureModes).toHaveLength(1);
+
+        writeFileSync(input, "[]\n");
+        expect(run("replace-failure-modes", staged.body, input)).toEqual({
+            status: 0,
+            stdout: "FAILURE_MODES_REPLACED\n",
+            stderr: "",
+        });
+        const removed = JSON.parse(run("read-revision", staged.body).stdout);
+        expect(removed.failureModes).toBeNull();
+        expect(removed.body).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
     });
 
     test("rejects malformed semantic JSON without changing staged or durable Plan bytes", () => {
@@ -959,7 +1018,37 @@ describe("plan artifact CLI", () => {
             {
                 command: "replace-failure-modes",
                 value: {},
-                error: "expected non-empty array",
+                error: "expected array",
+            },
+            {
+                command: "replace-eng-failure-modes",
+                value: {},
+                error: "expected array",
+            },
+            {
+                command: "replace-eng-failure-modes",
+                value: [{codePath: "create", failure: "Fails", test: "yes", errorHandling: "yes"}],
+                error: "expected only codePath, failure, test, errorHandling, userSees",
+            },
+            {
+                command: "replace-eng-failure-modes",
+                value: [{codePath: "create", failure: "Fails", test: "partial", errorHandling: "yes", userSees: "clear"}],
+                error: "invalid test value",
+            },
+            {
+                command: "replace-eng-failure-modes",
+                value: [{codePath: "create", failure: "Fails", test: "yes", errorHandling: "maybe", userSees: "clear"}],
+                error: "invalid errorHandling value",
+            },
+            {
+                command: "replace-eng-failure-modes",
+                value: [{codePath: "create", failure: "Fails", test: "yes", errorHandling: "yes", userSees: "loud"}],
+                error: "invalid userSees value",
+            },
+            {
+                command: "replace-eng-failure-modes",
+                value: [{codePath: "create|update", failure: "Fails", test: "yes", errorHandling: "yes", userSees: "clear"}],
+                error: "must be one non-empty Markdown table cell",
             },
             {
                 command: "replace-failure-modes",

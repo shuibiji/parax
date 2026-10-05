@@ -281,6 +281,22 @@ describe("Decision Log reads and scope", () => {
         ]);
     });
 
+    test("records HEAD as the branch when no branch is checked out", () => {
+        const fx = fixture();
+        git(fx.repo, "checkout", "--detach", "-q");
+        const written = run(fx, "write", decisionJson(decision({
+            decision: "Keep the detached release gate",
+            scope: "branch",
+        })));
+
+        expect(written.status, written.stderr).toBe(0);
+        expect(JSON.parse(written.stdout)).toMatchObject({scope: "branch", branch: "HEAD"});
+        const recent = run(fx, "recent");
+        expect(recent.status, recent.stderr).toBe(0);
+        expect((JSON.parse(recent.stdout) as Array<Record<string, unknown>>)
+            .map((row) => row.decision)).toEqual(["Keep the detached release gate"]);
+    });
+
     test("datamarks stored text on every model-facing read without changing the snapshot", () => {
         const fx = fixture();
         const stored = {
@@ -352,12 +368,6 @@ describe("Decision Log reads and scope", () => {
         expect(malformed.status, malformed.stderr).toBe(0);
         expect(JSON.parse(malformed.stdout)).toHaveLength(1);
         expect(active(fx)).toHaveLength(1);
-
-        writeFileSync(snapshot, "{invalid\n");
-        const rebuilt = run(fx, "rebuild");
-        expect(rebuilt.status, rebuilt.stderr).toBe(0);
-        expect(JSON.parse(rebuilt.stdout)).toHaveLength(1);
-        expect(active(fx)).toHaveLength(1);
     });
 });
 
@@ -371,7 +381,7 @@ describe("Decision Log validation and sensitive data", () => {
         expect(existsSync(join(fx.project, "decisions.jsonl"))).toBe(false);
     });
 
-    test("does not add validation outside the gstack writer contract", () => {
+    test("accepts fields the decision writer contract does not validate", () => {
         const fx = fixture();
         const extra = run(fx, "write", decisionJson(decision({extra: true})));
         const nonString = run(fx, "write", decisionJson(decision({rationale: 42})));

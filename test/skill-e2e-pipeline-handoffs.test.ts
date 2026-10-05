@@ -383,8 +383,6 @@ function seedCleanPlanReviews(scene: Scene, planPath: string): void {
         issues_found: 0,
         unresolved: 0,
         critical_gaps: 0,
-        design_review_run_id: "none",
-        approved_mockup_run_ids: [],
     });
 }
 

@@ -83,8 +83,8 @@ describe("Plan common mechanism wiring", () => {
             "## Phase 1: Context Gathering",
             "{{TODOS_POLICY:read}}",
             "{{SECTION_INDEX:plan}}",
-            "## Phase 2: Requirement Clarification",
             "## Phase 2.5: Related Plan Discovery",
+            "## Phase 2: Requirement Clarification",
             "## Phase 2.75: External Practices",
             "## Phase 3: Premise Challenge",
             "{{PLAN_INDEPENDENT_REVIEW}}",
@@ -133,20 +133,12 @@ describe("Plan common mechanism wiring", () => {
         expect(capture).toContain("report the exact validation or ledger error and STOP");
     });
 
-    test("generates one-review behavior for both Plan hosts without merging their branches", () => {
+    test("generates the independent review only for the Claude Plan host", () => {
         const claude = genPlanIndependentReview(context("claude"));
-        const codex = genPlanIndependentReview(context("codex"));
-
-        for (const output of [claude, codex]) {
-            expect(output).toContain("Keep at most one usable review result");
-            expect(output).toContain("set `independentReviewEvidence` to `null`");
-            expect(output).toContain("never treat the reviewer's opinion as the user's decision");
-        }
-        expect(claude).toContain("prefer one fresh Codex review");
-        expect(claude).toContain("use one fresh Claude subagent");
-        expect(codex).toContain("use one fresh Codex reviewer");
-        expect(codex).toMatch(/use one\s+connected Claude reviewer/);
-        expect(codex).not.toContain("use one fresh Claude subagent");
+        expect(claude).toContain("Keep at most one usable result");
+        expect(claude).toContain("set `independentReviewEvidence` to `null`");
+        expect(claude).toContain("never treat the reviewer's opinion as the user's decision");
+        expect(genPlanIndependentReview(context("codex"))).toBe("");
     });
 
     test("renders the current common mechanisms into Claude and Codex Plan products", () => {
@@ -164,10 +156,9 @@ describe("Plan common mechanism wiring", () => {
             expect(output).toContain("parax-learning.ts search --limit 10");
             expect(output).toContain("parax-todos.ts check");
             expect(output).toContain("parax-learning.ts log");
-            expect(output).toContain("Keep at most one usable review result");
         }
-        expect(claude).toContain("prefer one fresh Codex review");
-        expect(codex).toContain("use one fresh Codex reviewer");
+        expect(claude).toContain("Keep at most one usable result");
+        expect(codex).not.toContain("## Independent Review (optional)");
     });
 });
 

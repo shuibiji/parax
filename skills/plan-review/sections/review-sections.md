@@ -334,7 +334,7 @@ score. Then write the statistic:
 
 ```bash
 : "${SPEC_REVIEW_INPUT:?set SPEC_REVIEW_INPUT to the staged JSON path}"
-if SPEC_REVIEW_RESULT=$(bun ${PARAX_ROOT}/bin/parax-spec-review.ts write   "$PLAN_FILE" "$SPEC_REVIEW_INPUT" 2>&1); then
+if SPEC_REVIEW_RESULT=$(bun ${PARAX_ROOT}/bin/parax-spec-review.ts write plan-review   "$PLAN_FILE" "$SPEC_REVIEW_INPUT" 2>&1); then
   printf '%s
 ' "$SPEC_REVIEW_RESULT"
   rm -f -- "$SPEC_REVIEW_INPUT"
@@ -760,7 +760,7 @@ A failure preserves the published Plan and retained task input so an exact rerun
 
 ### Persist approved TODOs
 
-Handle proposed backlog work one item at a time. Show the concrete item and ask for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
+Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For an item not yet decided, show the concrete item and ask once for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
 
 After an explicit Add decision, use the Write tool to create a temporary semantic JSON file with the exact fields and order documented in `${PARAX_ROOT}/docs/TODOS-format.md`. Do not stage formal Markdown. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
 
@@ -778,7 +778,7 @@ the actual error, and does not claim later outputs succeeded.
 ### Ledger write
 
 **PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
-`~/.parax/` after the selected Plan, phase tasks, and accepted TODOs have been published.
+the ParaX state root (`${PARAX_STATE_ROOT:-$HOME/.parax}/`) after the selected Plan, phase tasks, and accepted TODOs have been published.
 
 Pass one closed batch object in this exact field order. `planReview` contains the seven main-review
 values. Set `outsideVoice` to `null` only when neither Outside Voice produced usable evidence;
@@ -864,8 +864,8 @@ this Dashboard. `autoplan-voices` and `design-outside-voices` are audit-only and
 Dashboard, Report, or gates. The Dashboard also displays the effective `skip_eng_review` value
 without changing any review status.
 
-Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and
-decisions made. TypeScript owns the five table columns, row order, status labels, mode, configuration
+Standalone Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and
+decisions made. Autoplan design records display their status and source without fabricated scores. TypeScript owns the five table columns, row order, status labels, mode, configuration
 value, and final bytes. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild
 the Dashboard in model output.
 

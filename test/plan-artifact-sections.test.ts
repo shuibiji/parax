@@ -4,15 +4,18 @@
 import {describe, expect, test} from "bun:test";
 import {
     CASE_REPORT_HEADING,
+    ENG_FAILURE_MODES_HEADING,
     FAILURE_MODES_HEADING,
     IMPLEMENTATION_TASKS_HEADING,
     REVIEW_REPORT_HEADING,
     checkPlanArtifactShape,
     extractCaseReport,
+    extractEngFailureModes,
     extractFailureModes,
     extractImplementationTasks,
     extractPlanBase,
     replaceCaseReport,
+    replaceEngFailureModes,
     replaceFailureModes,
     replaceImplementationTasks,
     replacePlanBase,
@@ -244,8 +247,6 @@ describe("review-owned Plan node bodies", () => {
         "| create | Storage fails | yes | Show an error | Clear error | failure test | partial |",
         "",
         IMPLEMENTATION_TASKS_HEADING,
-        "**Scope:** 1 task · 1 P1 / 0 P2 / 0 P3 · 1 file touched",
-        "",
         "- [ ] **T1 (P1)** — storage — Handle failed writes",
         "  - Surfaced by: plan-eng-review — Storage can fail",
         "  - Human effort: ~2h",
@@ -283,8 +284,60 @@ describe("review-owned Plan node bodies", () => {
     test("allows the optional review-owned nodes to be absent", () => {
         const plan = "# Plan\n\n## Problem Statement\nBuild it.\n";
         expect(extractFailureModes(plan)).toBeNull();
+        expect(extractEngFailureModes(plan)).toBeNull();
         expect(extractImplementationTasks(plan)).toBeNull();
         expect(checkPlanArtifactShape(plan)).toEqual([]);
+    });
+
+    test("parses the fixed five-column Eng Review Failure Modes body", () => {
+        const engTable = [
+            ENG_FAILURE_MODES_HEADING,
+            "| CODE PATH | WHAT CAN GO WRONG | TEST? | ERROR HANDLING? | USER SEES |",
+            "|-----------|-------------------|-------|-----------------|-----------|",
+            "| sync | Stale cache is served | no | no | silent |",
+            "",
+        ].join("\n");
+        const withEng = body.replace(`${IMPLEMENTATION_TASKS_HEADING}\n`, `${engTable}\n${IMPLEMENTATION_TASKS_HEADING}\n`);
+        expect(checkPlanArtifactShape(withEng)).toEqual([]);
+        expect(extractEngFailureModes(withEng)).toEqual([{
+            codePath: "sync",
+            failure: "Stale cache is served",
+            test: "no",
+            errorHandling: "no",
+            userSees: "silent",
+        }]);
+
+        const mutations = [
+            withEng.replace("| TEST? | ERROR HANDLING? |", "| TESTED? | ERROR HANDLING? |"),
+            withEng.replace("| no | no | silent |", "| partial | no | silent |"),
+            withEng.replace("| no | no | silent |", "| no | partial | silent |"),
+            withEng.replace("| no | no | silent |", "| no | no | loud |"),
+            withEng.replace("| sync | Stale", "|sync | Stale"),
+        ];
+        for (const mutation of mutations) {
+            expect(mutation, "Plan node mutation did not change the fixture").not.toBe(withEng);
+            expect(checkPlanArtifactShape(mutation).length).toBeGreaterThan(0);
+        }
+        const reordered = body.replace(FAILURE_MODES_HEADING, `${engTable}\n${FAILURE_MODES_HEADING}`);
+        expect(checkPlanArtifactShape(reordered)).toContain(
+            "Eng Review Failure Modes must follow Failure Modes",
+        );
+    });
+
+    test("rejects any preamble before task records, including the retired Scope and Synthesized lines", () => {
+        for (const preamble of [
+            "**Scope:** 1 task · 1 P1 / 0 P2 / 0 P3 · 1 file touched",
+            "Synthesized from this review's findings.",
+        ]) {
+            const withPreamble = body.replace(
+                `${IMPLEMENTATION_TASKS_HEADING}\n`,
+                `${IMPLEMENTATION_TASKS_HEADING}\n${preamble}\n\n`,
+            );
+            expect(withPreamble).not.toBe(body);
+            expect(checkPlanArtifactShape(withPreamble)).toContain(
+                "Implementation Tasks contains an unknown preamble",
+            );
+        }
     });
 
     test("rejects malformed table headers and task records", () => {
@@ -644,10 +697,123 @@ describe("TypeScript-owned Plan node rendering", () => {
         });
     });
 
-    test("rejects semantic values that would break fixed Markdown grammar", () => {
-        expect(() => replaceFailureModes(base, [])).toThrow(
-            "Failure Modes requires at least one record",
+    test("removes the Failure Modes node for empty records", () => {
+        const withFailureModes = replaceFailureModes(base, [{
+            codePath: "create",
+            failure: "Storage fails",
+            rescued: "yes",
+            rescueAction: "Show error",
+            userSees: "Clear error",
+            test: "failure test",
+            logged: "partial",
+        }]);
+        expect(extractFailureModes(withFailureModes)).toHaveLength(1);
+        expect(replaceFailureModes(withFailureModes, [])).toBe(base);
+        expect(replaceFailureModes(base, [])).toBe(base);
+    });
+
+    test("renders the Eng Review Failure Modes node between Failure Modes and Implementation Tasks", () => {
+        const withNeighbors = replaceFailureModes(
+            replaceImplementationTasks(base, [], "No new tasks from plan-eng-review."),
+            [{
+                codePath: "create",
+                failure: "Storage fails",
+                rescued: "yes",
+                rescueAction: "Show error",
+                userSees: "Clear error",
+                test: "failure test",
+                logged: "partial",
+            }],
         );
+        const rendered = replaceEngFailureModes(withNeighbors, [{
+            codePath: "create",
+            failure: "Storage times out",
+            test: "yes",
+            errorHandling: "yes",
+            userSees: "clear",
+        }]);
+
+        expect(rendered).toContain([
+            ENG_FAILURE_MODES_HEADING,
+            "",
+            "| CODE PATH | WHAT CAN GO WRONG | TEST? | ERROR HANDLING? | USER SEES |",
+            "|-----------|-------------------|-------|-----------------|-----------|",
+            "| create | Storage times out | yes | yes | clear |",
+        ].join("\n"));
+        expect(rendered.indexOf(FAILURE_MODES_HEADING))
+            .toBeLessThan(rendered.indexOf(ENG_FAILURE_MODES_HEADING));
+        expect(rendered.indexOf(ENG_FAILURE_MODES_HEADING))
+            .toBeLessThan(rendered.indexOf(IMPLEMENTATION_TASKS_HEADING));
+        expect(checkPlanArtifactShape(rendered)).toEqual([]);
+    });
+
+    test("replaces the Eng Review Failure Modes node as a whole and removes it for empty records", () => {
+        const first = replaceEngFailureModes(base, [{
+            codePath: "create",
+            failure: "Storage times out",
+            test: "yes",
+            errorHandling: "yes",
+            userSees: "clear",
+        }]);
+        const second = replaceEngFailureModes(first, [{
+            codePath: "sync",
+            failure: "Stale cache is served",
+            test: "no",
+            errorHandling: "no",
+            userSees: "silent",
+        }]);
+
+        expect(second.match(/^## Eng Review Failure Modes$/gm)).toHaveLength(1);
+        expect(second).not.toContain("Storage times out");
+        expect(extractEngFailureModes(second)).toEqual([{
+            codePath: "sync",
+            failure: "Stale cache is served",
+            test: "no",
+            errorHandling: "no",
+            userSees: "silent",
+        }]);
+        expect(replaceEngFailureModes(second, [])).toBe(base);
+        expect(replaceEngFailureModes(base, [])).toBe(base);
+    });
+
+    test("keeps the Eng Review Failure Modes node when other writers rewrite the Plan", () => {
+        const engRows = [{
+            codePath: "create",
+            failure: "Storage times out",
+            test: "no" as const,
+            errorHandling: "no" as const,
+            userSees: "silent" as const,
+        }];
+        const withEng = replaceEngFailureModes(base, engRows);
+        const rewritten = replaceReviewReport(
+            updatePlanBase(
+                replacePlanBase(
+                    replaceImplementationTasks(
+                        replaceFailureModes(withEng, [{
+                            codePath: "create",
+                            failure: "Storage fails",
+                            rescued: "yes",
+                            rescueAction: "Show error",
+                            userSees: "Clear error",
+                            test: "failure test",
+                            logged: "partial",
+                        }]),
+                        [],
+                        "No new tasks from plan-review.",
+                    ),
+                    {...extractPlanBase(withEng)},
+                ),
+                {motivation: "Keep every review-owned node."},
+            ),
+            "NO UNRESOLVED DECISIONS",
+        );
+
+        expect(extractEngFailureModes(rewritten)).toEqual(engRows);
+        expect(rewritten.match(/^## Eng Review Failure Modes$/gm)).toHaveLength(1);
+        expect(checkPlanArtifactShape(rewritten)).toEqual([]);
+    });
+
+    test("rejects semantic values that would break fixed Markdown grammar", () => {
         expect(() => replaceFailureModes(base, [{
             codePath: "create|update",
             failure: "Storage fails",
@@ -666,6 +832,21 @@ describe("TypeScript-owned Plan node rendering", () => {
             test: "failure test",
             logged: "maybe" as never,
         }])).toThrow("invalid logged value");
+        const engRow = {
+            codePath: "create",
+            failure: "Storage times out",
+            test: "yes" as const,
+            errorHandling: "yes" as const,
+            userSees: "clear" as const,
+        };
+        expect(() => replaceEngFailureModes(base, [{...engRow, test: "partial" as never}]))
+            .toThrow("invalid test value");
+        expect(() => replaceEngFailureModes(base, [{...engRow, errorHandling: "maybe" as never}]))
+            .toThrow("invalid errorHandling value");
+        expect(() => replaceEngFailureModes(base, [{...engRow, userSees: "loud" as never}]))
+            .toThrow("invalid userSees value");
+        expect(() => replaceEngFailureModes(base, [{...engRow, codePath: "create|update"}]))
+            .toThrow("must be one non-empty Markdown table cell");
         expect(() => replaceImplementationTasks(base, [], null)).toThrow(
             "Implementation Tasks requires tasks or one placeholder",
         );

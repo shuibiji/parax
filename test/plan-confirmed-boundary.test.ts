@@ -110,11 +110,11 @@ function sectionBodies(): Record<(typeof FIELDS)[number], string> {
 }
 
 describe("confirmed Plan workflow", () => {
-    test("keeps the gstack-aligned investigation phases in the main template", () => {
+    test("keeps the investigation phases in order in the main template", () => {
         expectOrder(PLAN_TEMPLATE, [
             "## Phase 1: Context Gathering",
-            "## Phase 2: Requirement Clarification",
             "## Phase 2.5: Related Plan Discovery",
+            "## Phase 2: Requirement Clarification",
             "## Phase 2.75: External Practices",
             "## Phase 3: Premise Challenge",
             "## Phase 4: Alternatives Generation",
@@ -129,6 +129,46 @@ describe("confirmed Plan workflow", () => {
         expect(PLAN_TEMPLATE).not.toContain("parax-plan.ts publish");
     });
 
+    test("lists existing Plans, continues past discovery errors, and checks its own sections", () => {
+        const allowedTools = PLAN_TEMPLATE.match(/^allowed-tools:\n((?:[ \t]+-.*\n)*)/m)?.[1] ?? "";
+        expect(allowedTools).toContain("- Write");
+        expect(allowedTools).not.toMatch(/^[ \t]+- Edit$/m);
+        expect(PLAN_TEMPLATE).toContain(
+            'ls -t "${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$(bun ${PARAX_ROOT}/bin/parax-slug.ts)"/*-plan-*.md',
+        );
+        expect(PLAN_TEMPLATE).toContain(
+            "If the command fails, show its actual error and\ncontinue as if no related Plan was found",
+        );
+        expect(PLAN_TEMPLATE).toContain(
+            "If first-principles reasoning shows that the conventional approach does not hold here",
+        );
+        expect(PLAN_TEMPLATE).toContain("you may add one approach that frames the problem differently");
+        expectOrder(PLAN_TEMPLATE, [
+            "{{SECTION:plan-writing}}",
+            "## Section self-check (before you finish)",
+            "{{CAPTURE_LEARNINGS}}",
+        ]);
+    });
+
+    test("runs Spec Review before the first draft and records the statistic after publication", () => {
+        expectOrder(PLAN_WRITING, [
+            "**Spec Review.**",
+            "Show the complete formal Plan exactly as it will be written",
+            "parax-plan.ts publish",
+            "parax-spec-review.ts write plan",
+            "{{CAPTURE_DECISIONS}}",
+        ]);
+        for (const dimension of ["Completeness", "Consistency", "Clarity", "Scope", "Feasibility"]) {
+            expect(PLAN_WRITING).toContain(`**${dimension}**`);
+        }
+        const text = PLAN_WRITING.replace(/\s+/g, " ");
+        expect(text).toContain("for at most three rounds in total");
+        expect(text).toContain("move the remaining issues into the draft's `openQuestions`");
+        expect(text).toContain("Spec Review unavailable — the draft below is unreviewed.");
+        expect(text).toContain("A Revise does not repeat Spec Review.");
+        expect(text).toContain("A session that ends without Accept writes no statistic.");
+    });
+
     test("keeps alternatives, formal publication, and handoff in the writing section", () => {
         expectOrder(PLAN_WRITING, [
             "## Phase 5: Formal Plan",
@@ -140,7 +180,9 @@ describe("confirmed Plan workflow", () => {
         expect(PLAN_WRITING).toContain("Show the complete formal Plan exactly as it will be written");
         expect(PLAN_WRITING).toContain("Complete Plan draft — Accept, Revise, or Restart?");
         expect(PLAN_WRITING).toContain("Only Accept advances to publication and Phase 6");
-        expect(PLAN_WRITING).toContain("return to Phase 2: Requirement Clarification");
+        expect(PLAN_WRITING).toContain(
+            "return to Phase 2.5: Related Plan Discovery and continue into Phase 2: Requirement Clarification",
+        );
         expect(PLAN_WRITING).toContain("parax-plan.ts publish");
         expect(getQuestion("plan-publication-approve")).toEqual({
             id: "plan-publication-approve",
@@ -174,21 +216,25 @@ describe("confirmed Plan workflow", () => {
         expect(output).toContain("If the evidence is sufficient to compare");
     });
 
-    test("registers one optional Codex-first independent review", () => {
+    test("generates the Codex-first independent review only for the Claude host", () => {
         expect(Object.hasOwn(RESOLVERS, "PLAN_INDEPENDENT_REVIEW")).toBe(true);
 
         const resolver = RESOLVERS["PLAN_INDEPENDENT_REVIEW"]!;
         const claude = resolver(context("claude"));
-        const codex = resolver(context("codex"));
-        for (const output of [claude, codex]) {
-            expect(output).toContain("Ask whether the user wants one independent review");
-            expect(output).toContain("Keep at most one usable review result");
-            expect(output).toContain("never treat the reviewer's opinion as the user's decision");
-        }
-        expect(claude.indexOf("fresh Codex review"))
-            .toBeLessThan(claude.indexOf("fresh Claude subagent"));
-        expect(claude).toContain("If it returns no usable result");
-        expect(codex).toContain("use one fresh Codex reviewer");
+        expectOrder(claude, [
+            'command -v codex >/dev/null 2>&1 && echo "CODEX_AVAILABLE" || echo "CODEX_NOT_AVAILABLE"',
+            "Whether or not Codex is installed, use AskUserQuestion",
+            `codex exec "$(cat "$PROMPT_FILE")" -C "$REPO_ROOT" -s read-only -c 'model_reasoning_effort="high"' -c 'web_search="cached"'`,
+            "dispatch one fresh Claude subagent",
+            "SECOND OPINION (Codex):",
+        ]);
+        expect(claude).toContain("timeout: 300000");
+        expect(claude).toContain("`auth`, `login`, `unauthorized`, or `API key`");
+        expect(claude).toContain("SECOND OPINION (Claude subagent):");
+        expect(claude).toContain("Keep at most one usable result");
+        expect(claude).toContain("never treat the reviewer's opinion as the user's decision");
+        expect(claude).not.toContain("codex_reviews");
+        expect(resolver(context("codex"))).toBe("");
     });
 
     test("renders the same ordered workflow and semantic fields for both hosts", () => {
@@ -198,8 +244,8 @@ describe("confirmed Plan workflow", () => {
         const claude = `${claudeMain}\n${claudeWriting}`;
         const workflowHeadings = [
             "## Phase 1: Context Gathering",
-            "## Phase 2: Requirement Clarification",
             "## Phase 2.5: Related Plan Discovery",
+            "## Phase 2: Requirement Clarification",
             "## Phase 2.75: External Practices",
             "## Phase 3: Premise Challenge",
             "## Phase 4: Alternatives Generation",

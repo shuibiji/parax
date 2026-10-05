@@ -133,7 +133,7 @@ describe("createDecision", () => {
         }, {})).toThrow("MEDIUM=1");
     });
 
-    test("does not add validation outside the gstack writer contract", () => {
+    test("accepts fields the decision writer contract does not validate", () => {
         const event = createDecision({
             decision: "Use SQLite",
             rationale: 42,

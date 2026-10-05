@@ -170,7 +170,7 @@ describe("routing probe", () => {
 
 describe("routing injection", () => {
     test("keeps the add-or-decline flow without Local or Shared choices", () => {
-        const claude = genRoutingInjection(2, "${PARAX_ROOT}/bin/", "claude");
+        const claude = genRoutingInjection("${PARAX_ROOT}/bin/", "claude");
         expect(claude).toContain("`HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`");
         expect(claude).toContain("Add routing rules to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`");
         expect(claude).toContain("No thanks, I'll invoke skills manually");
@@ -185,7 +185,7 @@ describe("routing injection", () => {
     });
 
     test("renders the Codex global instruction file and Skill syntax", () => {
-        const codex = genRoutingInjection(2, "${PARAX_ROOT}/bin/", "codex");
+        const codex = genRoutingInjection("${PARAX_ROOT}/bin/", "codex");
         expect(codex).toContain("Add routing rules to `${CODEX_HOME:-$HOME/.codex}/AGENTS.md`");
         expect(codex).toContain("parax-routing-write.ts --host codex");
         expect(codex).toContain("invoke $parax-plan");

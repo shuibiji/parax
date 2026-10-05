@@ -116,6 +116,8 @@ ELI10 is always present, in the user's current language, not function names. Rec
 
 Completeness: use \`Completeness: N/10\` only when options differ in coverage. 10 = complete, 7 = happy path, 3 = shortcut. If options differ in kind, write: \`Note: options differ in kind, not coverage — no completeness score.\`
 
+Accepted shortcuts leave a trail: when the user selects an option that is BOTH Completeness ≤ 7 AND a durable-scope call (architecture or scope cut, never a turn-level choice), record it right away with \`printf '%s' "$DECISION_JSON" | bun \${PARAX_ROOT}/bin/parax-decision.ts write\`, where \`DECISION_JSON\` is \`{"decision":"...","rationale":"<the ceiling of this choice and when to upgrade to the complete option>","scope":"repo","source":"user"}\`. Record only the user's explicit choice, never on your own initiative. If the write fails, report the actual error, do not claim it was saved, and continue the current step.
+
 Pros / cons: use ✅ and ❌. Minimum 2 pros and 1 con per option when the choice is real; Minimum 40 characters per bullet. Hard-stop escape for one-way/destructive confirmations: \`✅ No cons — this is a hard-stop choice\`.
 
 Neutral posture: \`Recommendation: <default> — this is a taste call, no strong preference either way\`; \`(recommended)\` STAYS on the default option for AUTO_DECIDE.

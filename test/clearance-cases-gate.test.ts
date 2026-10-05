@@ -101,8 +101,8 @@ describe("the verdict reaches every generated consumer", () => {
     });
 
     test("every consumer contains the exact generated verdict", () => {
-        const output = dashboard();
         for (const consumer of consumers()) {
+            const output = genReviewDashboard(consumer.skill);
             const text = readFileSync(join(ROOT, consumer.artifact), "utf8");
             expect(
                 text.includes(output),

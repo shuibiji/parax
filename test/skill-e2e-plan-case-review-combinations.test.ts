@@ -205,8 +205,6 @@ function writeReview(
         unresolved: record.status === "clean" ? 0 : 1,
         ...(record.type === "plan-eng-review" ? {
             critical_gaps: 0,
-            design_review_run_id: "none",
-            approved_mockup_run_ids: [],
         } : {}),
     };
     const result = spawnSync("bun", [join(fx.root, "bin", "parax-review-log.ts"), "write"], {

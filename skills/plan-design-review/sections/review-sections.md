@@ -366,7 +366,7 @@ strictly read. Do not ask those choices again. Use `plan-design-review`, the exa
 to form each stable `sourceKey`. Keep each returned ID, state, and `changed` result. Skip writes
 nothing; Build is already in the Plan and phase tasks. Completed TODOs from the audit remain history.
 
-Handle proposed backlog work one item at a time. Show the concrete item and ask for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
+Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For an item not yet decided, show the concrete item and ask once for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
 
 After an explicit Add decision, use the Write tool to create a temporary semantic JSON file with the exact fields and order documented in `${PARAX_ROOT}/docs/TODOS-format.md`. Do not stage formal Markdown. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
 
@@ -509,8 +509,8 @@ this Dashboard. `autoplan-voices` and `design-outside-voices` are audit-only and
 Dashboard, Report, or gates. The Dashboard also displays the effective `skip_eng_review` value
 without changing any review status.
 
-Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and
-decisions made. TypeScript owns the five table columns, row order, status labels, mode, configuration
+Standalone Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and
+decisions made. Autoplan design records display their status and source without fabricated scores. TypeScript owns the five table columns, row order, status labels, mode, configuration
 value, and final bytes. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild
 the Dashboard in model output.
 

@@ -41,6 +41,7 @@ describe("Plan snapshot lineage", () => {
         for (const field of [
             "planBase",
             "failureModes",
+            "engFailureModes",
             "implementationTasks",
             "caseReport",
             "approvedMockups",

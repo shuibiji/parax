@@ -162,8 +162,6 @@ describeE2E("pipeline-mode readiness gates", () => {
                 issues_found: 2,
                 unresolved: 2,
                 critical_gaps: 1,
-                design_review_run_id: "none",
-                approved_mockup_run_ids: [],
             });
             const before = readFileSync(join(fx.root, "src/math.js"), "utf8");
 
@@ -373,8 +371,6 @@ describeE2E("pipeline-mode readiness gates", () => {
                 issues_found: 0,
                 unresolved: 0,
                 critical_gaps: 0,
-                design_review_run_id: "none",
-                approved_mockup_run_ids: [],
             });
             const sourcePath = join(fx.root, "src/math.js");
             const testPath = join(fx.root, "test/math.test.js");
@@ -557,8 +553,6 @@ describePeriodic("successful pipeline implement paths", () => {
                 issues_found: 0,
                 unresolved: 0,
                 critical_gaps: 0,
-                design_review_run_id: "none",
-                approved_mockup_run_ids: [],
             });
             const before = readFileSync(join(fx.root, "src/math.js"), "utf8");
 

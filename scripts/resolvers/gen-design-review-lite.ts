@@ -14,7 +14,7 @@ export function genDesignReviewLite(): string {
 Run this inline section only when the Ship diff contains user-visible frontend files or design-system
 changes. Backend-only, docs-only, test-only, and generated metadata diffs skip it without a ledger row.
 
-This is a static diff pass, not a browser review. Run \`parax-design.ts system check\` and use the
+This is a static diff pass, not a browser review. Run \`bun \${PARAX_ROOT}/bin/parax-design.ts system check\` and use the
 closed result only after exit zero. \`status:"missing"\` means there is no optional root Design
 constraint. \`status:"canonical"\` returns the validated \`content\` and eight fixed \`sections\` for
 this pass. Any nonzero result means the root candidate is malformed or unreadable: STOP instead of

@@ -88,8 +88,7 @@ rather than presenting it as new.
      (\`null-check\`, say). Without this check, a skip on \`a.ts\` silently suppresses a
      real finding in \`b.ts\` that the user never saw.
    - AND the file's current \`git hash-object\` equals that skip's stored \`file_sha\`
-     (step 3). Missing \`file_sha\`, or a file that no longer reads, means unknowable —
-     raise, do not suppress.
+     (step 3). A file that no longer reads means unknowable — raise, do not suppress.
    - AND the prior skip record's \`plan\` context matches this round's plan context:
      a skip from a standalone review (\`plan: "none"\`) does NOT suppress a finding
      in a plan-bound review, and vice versa. Two standalone reviews on the same

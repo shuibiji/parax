@@ -4,7 +4,7 @@
  */
 
 import {readAllProjectReviewRecords} from "./parax-review-log.ts";
-import {slugify} from "./parax-slug.ts";
+import {deriveSlug, slugify} from "./parax-slug.ts";
 
 // 永不自动淘汰的低概率高代价清单
 const NEVER_GATE = new Set(["security", "data-migration"]);
@@ -40,12 +40,7 @@ function resolveSlug(argv: string[]): string {
     if (passed) {
         return slugify(passed);
     }
-    const remote = Bun.spawnSync(["git", "remote", "get-url", "origin"], {
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    const url = remote.stdout?.toString().trim() || "";
-    return slugify(url || process.cwd());
+    return deriveSlug();
 }
 
 /**

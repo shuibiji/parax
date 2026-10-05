@@ -32,7 +32,7 @@ describe("shared project Plan selection prose", () => {
         );
         expect(normalized).toContain("Retain that complete object as `PLAN_SNAPSHOT`");
         expect(normalized).toContain("set `PLAN_FILE` from its exact `planPath`");
-        expect(normalized).toContain("`planBase`, `failureModes`, `implementationTasks`");
+        expect(normalized).toContain("`planBase`, `failureModes`, `engFailureModes`, `implementationTasks`");
         expect(normalized).toContain("use only its `body` and typed fields for this run");
         expect(normalized).toContain("Pass the same exact `PLAN_FILE`");
         expect(prose).toContain("STOP and report the parser error");

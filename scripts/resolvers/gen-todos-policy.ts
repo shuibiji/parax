@@ -78,7 +78,7 @@ bun \${PARAX_ROOT}/bin/parax-todos.ts check
 Treat exit \`0\` as the only canonical state and consume the returned \`content\`, \`open\`, and \`completed\` fields. Do not read the returned \`target\` or root \`TODOS.md\` directly. Exit \`3\` with \`status: "missing"\` is the fixed optional no-data state. Any other exit, malformed JSON, or existing malformed file stops this TODO flow; never treat it as missing or continue from partial content. Completed records are history, not current work.`;
 
 // 已批准待办的单项新增规则
-const ADD = `Handle proposed backlog work one item at a time. Show the concrete item and ask for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
+const ADD = `Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For an item not yet decided, show the concrete item and ask once for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
 
 After an explicit Add decision, use the Write tool to create a temporary semantic JSON file with the exact fields and order documented in \`\${PARAX_ROOT}/docs/TODOS-format.md\`. Do not stage formal Markdown. Use a stable \`sourceKey\` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
 
@@ -143,8 +143,8 @@ An exact completed retry is a no-op. A different version or date for the same co
 /**
  * 生成工作流阶段的项目待办规则
  *
- * 由 autoplan design-review plan plan-design-review plan-eng-review plan-review qa qa-only review
- * 和 ship Skills 按读取新增评审失败或发布模式消费
+ * 由 autoplan plan plan-design-review plan-eng-review plan-review qa qa-only review 和 ship Skills
+ * 按读取、新增、评审或发布模式直接消费；失败模式经测试失败归属规则供 implement review 和 ship 使用
  * @param mode 待办规则模式
  * @returns 当前模式的项目待办规则
  */

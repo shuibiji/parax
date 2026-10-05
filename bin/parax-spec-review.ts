@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 记录 standalone Plan Review 的 Spec Review 统计
+ * @fileoverview 记录 Plan 和 Plan Review 的 Spec Review 统计
  */
 
 import {
@@ -21,6 +21,8 @@ import {deriveSlug} from "./parax-slug.ts";
 
 const MAX_INPUT_BYTES = 64 * 1024;
 const MAX_ANALYTICS_BYTES = 16 * 1024 * 1024;
+// 可以写入 Spec Review 统计的 Skill
+const SPEC_REVIEW_SKILLS = ["plan", "plan-review"] as const;
 const INPUT_FIELDS = [
     "iterations",
     "issues_found",
@@ -44,9 +46,18 @@ interface SpecReviewInput {
 }
 
 interface SpecReviewRecord extends SpecReviewInput {
-    skill: "plan-review";
+    skill: (typeof SPEC_REVIEW_SKILLS)[number];
     ts: string;
     plan: string;
+}
+
+/**
+ * 判断值是否为可以写入统计的 Skill
+ * @param value 待检查值
+ * @returns 是否为 plan 或 plan-review
+ */
+function isSpecReviewSkill(value: unknown): value is SpecReviewRecord["skill"] {
+    return SPEC_REVIEW_SKILLS.includes(value as SpecReviewRecord["skill"]);
 }
 
 /**
@@ -157,8 +168,8 @@ function parseRecord(value: unknown): SpecReviewRecord {
         throw new Error("Spec Review analytics row must be one JSON object");
     }
     assertExactFields(value, RECORD_FIELDS, "Spec Review analytics row");
-    if (value["skill"] !== "plan-review") {
-        throw new Error("Spec Review analytics skill must be plan-review");
+    if (!isSpecReviewSkill(value["skill"])) {
+        throw new Error("Spec Review analytics skill must be plan or plan-review");
     }
     if (
         typeof value["ts"] !== "string"
@@ -171,7 +182,7 @@ function parseRecord(value: unknown): SpecReviewRecord {
         throw new Error("Spec Review analytics plan must be a Plan basename");
     }
     return {
-        skill: "plan-review",
+        skill: value["skill"],
         ts: value["ts"],
         plan: value["plan"],
         ...parseSpecReviewInput(Object.fromEntries(
@@ -287,18 +298,20 @@ function serializeRecord(record: SpecReviewRecord): string {
 
 /**
  * 写入一条 Spec Review 统计记录
+ * @param skill 写入统计的 Skill
  * @param rawPlanPath 正式 Plan 路径
  * @param inputPath 统计输入路径
  * @returns 写入路径和规范记录
  */
 function writeMetrics(
+    skill: SpecReviewRecord["skill"],
     rawPlanPath: string,
     inputPath: string,
 ): {analyticsPath: string; record: SpecReviewRecord} {
     const input = readInput(inputPath);
     const plan = planBasename(rawPlanPath);
     const record: SpecReviewRecord = {
-        skill: "plan-review",
+        skill,
         ts: new Date().toISOString(),
         plan,
         ...input,
@@ -330,11 +343,11 @@ function writeMetrics(
  * @returns 进程退出码
  */
 function dispatch(argv: readonly string[]): number {
-    if (argv.length === 3 && argv[0] === "write") {
-        process.stdout.write(`${JSON.stringify(writeMetrics(argv[1]!, argv[2]!))}\n`);
+    if (argv.length === 4 && argv[0] === "write" && isSpecReviewSkill(argv[1])) {
+        process.stdout.write(`${JSON.stringify(writeMetrics(argv[1], argv[2]!, argv[3]!))}\n`);
         return 0;
     }
-    throw new Error("Usage: parax-spec-review.ts write <plan.md> <input.json>");
+    throw new Error("Usage: parax-spec-review.ts write <plan|plan-review> <plan.md> <input.json>");
 }
 
 if (import.meta.main) {

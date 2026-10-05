@@ -228,8 +228,6 @@ describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
                 unresolved: 0,
                 issues_found: 0,
                 critical_gaps: 0,
-                design_review_run_id: "none",
-                approved_mockup_run_ids: [],
             });
             expect(extractCaseReport(readFileSync(planPath, "utf8")),
                 "the plan already contained CASE before stage one").toBeNull();

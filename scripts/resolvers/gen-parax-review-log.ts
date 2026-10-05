@@ -14,7 +14,7 @@ export function genParaxReviewLog(skillName: string): string {
         return `### Ledger write
 
 **PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
-\`~/.parax/\` after the selected Plan, phase tasks, and accepted TODOs have been published.
+the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`) after the selected Plan, phase tasks, and accepted TODOs have been published.
 
 Pass one closed batch object in this exact field order. \`planReview\` contains the seven main-review
 values. Set \`outsideVoice\` to \`null\` only when neither Outside Voice produced usable evidence;
@@ -76,7 +76,7 @@ Continue with Decision Log, then the shared Dashboard and Report from these froz
 
     let counts: string;
     if (engineeringReview) {
-        counts = `"unresolved":N,"critical_gaps":N,"issues_found":N,"design_review_run_id":"<run-id-or-none>","approved_mockup_run_ids":[]`;
+        counts = `"unresolved":N,"critical_gaps":N,"issues_found":N`;
     } else {
         counts = `"unresolved":N,"issues_found":N`;
     }
@@ -92,9 +92,7 @@ Continue with Decision Log, then the shared Dashboard and Report from these froz
     if (engineeringReview) {
         countLegend = `- \`unresolved\` — count of open decisions the user has not resolved.
 - \`critical_gaps\` — count of critical gaps still present after fixes are applied and rechecked.
-- \`issues_found\` — total findings this round, including fixed ones.
-- \`design_review_run_id\` — the run ID from the exact \`read-revision\` snapshot's \`designEvidence\`, or \`none\` when the plan has no design run.
-- \`approved_mockup_run_ids\` — the exact array from that same snapshot; replace the displayed empty array rather than leaving it empty when approved runs exist.`;
+- \`issues_found\` — total findings this round, including fixed ones.`;
     } else {
         countLegend = `- \`unresolved\` — count of open decisions the user has not resolved.
 - \`issues_found\` — total findings this round, including fixed ones.`;
@@ -103,8 +101,8 @@ Continue with Decision Log, then the shared Dashboard and Report from these froz
     return `### Ledger write
 
 **PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
-\`~/.parax/\` (user config directory, not project files) — the same pattern as
-the preamble's own \`~/.parax/\` writes. The Review Status dashboard and every
+the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`, user state, not project files) — the same place as
+the preamble's own state writes. The Review Status dashboard and every
 downstream ledger gate depend on this data; skipping this write breaks them.
 
 Persist the review record before the dashboard and report. The write lands in the current

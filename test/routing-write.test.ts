@@ -116,7 +116,7 @@ afterEach(() => {
 describe("routing Skill wiring", () => {
     test("uses strict TypeScript status and global write commands", () => {
         const preamble = genPreambleBash("${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "claude");
-        const setup = genRoutingInjection(2, "${PARAX_ROOT}/bin/", "claude");
+        const setup = genRoutingInjection("${PARAX_ROOT}/bin/", "claude");
         expect(preamble).toContain(
             "parax-routing-write.ts status --host claude --project-root \"$REPO_ROOT\"",
         );

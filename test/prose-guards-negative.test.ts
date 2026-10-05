@@ -100,22 +100,23 @@ describe("cross-round suppression guards", () => {
     });
 
     /**
-     * 检查缺少内容指纹时的 fail-open 处理
+     * 检查当前文件不可读时的 fail-open 处理
      * @param text 去重散文
      * @returns 违规说明或空串
      */
     const failOpen: ProseCheck = (text) => {
-        if (!/unknowable\.\s+Fail OPEN: raise the/.test(text)) {
-            return "missing file_sha does not raise the finding";
+        const flat = text.replace(/\s+/g, " ");
+        if (!flat.includes("what the user saw cannot be compared. Fail OPEN: raise the")) {
+            return "unreadable file does not raise the finding";
         }
-        if (!text.includes("Do NOT fall back to the record's `commit`")) {
-            return "missing file_sha falls back to commit";
+        if (!flat.includes("Do NOT fall back to the record's `commit`")) {
+            return "unreadable file falls back to commit";
         }
         return "";
     };
 
     test("rejects fail-closed and commit fallback wording", () => {
-        assertBites("missing-field fallback", failOpen, real, [
+        assertBites("unreadable-file fallback", failOpen, real, [
             {
                 how: "suppress silently",
                 text: real.replace("Fail OPEN: raise the", "Fail CLOSED: suppress the"),

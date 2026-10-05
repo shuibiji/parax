@@ -84,11 +84,11 @@ Before judging completion, classify HOW each item can be verified. The diff alon
 **Verification dispatch:**
 
 - **DIFF-VERIFIABLE** → cross-reference against diff (next section).
-- **CROSS-REPO** → if the sibling repo is reachable on disk (try `~/Development/<repo>/`, `~/code/<repo>/`, the parent of the current repo), run `[ -f <path> ]` to check file existence. File exists → DONE (cite path). File missing → NOT DONE (cite path). Path unreachable → UNVERIFIABLE (cite what needs manual check).
+- **CROSS-REPO** → if the sibling repo is reachable on disk (try `~/Development/<repo>/`, `~/code/<repo>/`, the parent of the current repo), run `[ -f <path> ]` to check file existence. File missing → NOT DONE (cite path). File exists → DONE only when file existence is the entire requirement. Otherwise verify the required content or functionality; use the CONTENT-SHAPE rule below for format requirements. Evidence that cannot establish the requirement remains UNVERIFIABLE. Path unreachable → UNVERIFIABLE (cite what needs manual check).
 - **EXTERNAL-STATE** → UNVERIFIABLE. Cite the system and the specific check the user must perform.
 - **CONTENT-SHAPE in another repo** → if the file exists, scan the target repo's `package.json` for any script matching `validate-*`, `lint-*`, `check-*`, or similar. If found, invoke it with the relevant path argument; for a multi-target validator (one run covers all targets, e.g. `--all`), run it once and reconcile per-item from the output. A passing validator promotes the item from UNVERIFIABLE to DONE; a failing one demotes to NOT DONE. No validator available: classify UNVERIFIABLE and cite both the file path and the convention to confirm.
 
-**Path concreteness rule.** If a plan item names a *concrete filesystem path* (absolute, `~/...`, or `<sibling-repo>/<file>`), it MUST be classified DONE or NOT DONE based on `[ -f <path> ]`. UNVERIFIABLE is only valid when the path is genuinely abstract ("Cloudflare DNS", "Supabase allowlist") or the sibling root is unreachable on this machine. "I don't want to check" is not unreachable.
+**Path concreteness rule.** If a plan item names a *concrete filesystem path* (absolute, `~/...`, or `<sibling-repo>/<file>`), check it with `[ -f <path> ]` when its repository is reachable. A missing file is NOT DONE. An existing file completes only an existence-only requirement. Content and functionality requirements keep their own verification rules; file existence cannot override a failed check or turn UNVERIFIABLE into DONE. If the sibling root is unreachable, classify UNVERIFIABLE and cite what could not be checked. "I don't want to check" is not unreachable.
 
 **Honesty rule.** Do NOT classify an item as DONE just because related code shipped. Code that *handles* a deliverable is not the deliverable. Shipping a markdown-extraction library is not the same as shipping the markdown file. When in doubt between DONE and UNVERIFIABLE, prefer UNVERIFIABLE — better to surface a confirmation prompt than silently miss a deliverable.
 
@@ -105,12 +105,12 @@ Run `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base
   now unavailable: say "diff base unresolvable — cannot verify these against the branch diff",
   classify each UNVERIFIABLE (not NOT DONE), and let the UNVERIFIABLE path below ask the user.
   CROSS-REPO and EXTERNAL-STATE items do NOT depend on the diff — keep verifying them by their
-  own dispatch (the Path concreteness rule still applies: a reachable concrete path is checked
-  with `[ -f <path> ]` and classified DONE/NOT DONE, not swept into UNVERIFIABLE).
+  own dispatch. Check reachable concrete paths with `[ -f <path> ]` even when the branch diff is
+  unavailable, but that existence check does not replace content or functionality verification.
 
 For each extracted plan item, run the verification dispatch, then classify:
 
-- **DONE** — Clear evidence the item shipped. Cite the specific file(s) in the diff, or the verified path that exists for CROSS-REPO items.
+- **DONE** — Clear evidence the item shipped. Cite the specific file(s) in the diff, or the verified requirement at the cited path for CROSS-REPO items. File existence alone proves only an existence-only requirement.
 - **PARTIAL** — Some work exists but is incomplete (e.g., model created but controller missing).
 - **NOT DONE** — Verification produced negative evidence (file absent, code absent in diff, sibling-repo file confirmed absent).
 - **CHANGED** — The item was implemented using a different approach than the plan described, but the same goal is achieved. Note the difference.
@@ -158,7 +158,7 @@ COMPLETION AUDIT — plan: <path>
   [DONE]         sibling-repo has /docs/dashboard.md — verified at ~/Development/sibling-repo/docs/dashboard.md
   [UNVERIFIABLE] DNS-only on api.example.com — external system, manual check required
   ─────────────────────────────────
-  COMPLETION: 5/9 DONE · 1 PARTIAL · 1 NOT DONE · 1 CHANGED · 2 UNVERIFIABLE
+  COMPLETION: 4/10 DONE · 2 PARTIAL · 2 NOT DONE · 1 CHANGED · 1 UNVERIFIABLE
 ```
 
 ### Gate Logic
@@ -365,8 +365,12 @@ Before reviewing code quality, check: **did they build what was requested — no
    - **Fallback (no plan file — standalone review):** read commit messages —
      `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -n "$DIFF_BASE" ]; then git log "$DIFF_BASE"..HEAD --oneline; else echo "base unresolvable — showing the last 20 commits; some may predate this branch"; git log -20 --oneline; fi`
      (never run `git log ..HEAD` with an empty base: git reads it as `HEAD..HEAD`, prints
-     nothing and exits 0, so the intent source would go silently blank) — plus canonical `TODOS.md`
-     open items before `## Completed` (if the file exists; completed history is never current intent) and the PR description (`gh pr view --json body --jq .body 2>/dev/null || true`).
+     nothing and exits 0, so the intent source would go silently blank) — plus the `open` records
+     returned by `bun ${PARAX_ROOT}/bin/parax-todos.ts check` when it exits `0` (exit `3` with `status: "missing"` means there is
+     no TODO file; any other exit or malformed JSON stops this scope check — report the parser error,
+     never skip a broken source or use partial records; never read the
+     returned `target` or root `TODOS.md` directly; completed records are history, never current intent)
+     and the PR description (`gh pr view --json body --jq .body 2>/dev/null || true`).
      **No PR is the normal case, not a problem to report.** /review is the gate that runs
      BEFORE /ship, and /ship is what opens the PR — so at review time there usually is
      none. Take the empty result and move on; do not hunt for one and do not raise its

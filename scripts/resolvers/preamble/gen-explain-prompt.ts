@@ -28,13 +28,13 @@ Options:
 Run the chosen command, then always run:
 
 \`\`\`bash
-touch ~/.parax/.explain-prompted 2>/dev/null || true
+touch "\${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" 2>/dev/null || true
 \`\`\`
 
 Tell the user once, in their current language, that they can change this setting any time with
 \`bun ${binDir}parax-config.ts set explain_level default\` or the corresponding \`terse\` command.
 
-If \`EXPLAIN_PROMPTED\` is \`no\` but \`EXPLAIN_LEVEL_SET\` is \`true\` (user already chose by command — that counts as answered): don't ask, just run \`touch ~/.parax/.explain-prompted 2>/dev/null || true\`.
+If \`EXPLAIN_PROMPTED\` is \`no\` but \`EXPLAIN_LEVEL_SET\` is \`true\` (user already chose by command — that counts as answered): don't ask, just run \`touch "\${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" 2>/dev/null || true\`.
 
 Skip this section if \`EXPLAIN_PROMPTED\` is \`yes\` or the session is not \`interactive\`.`;
 }

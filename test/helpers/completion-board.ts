@@ -149,7 +149,7 @@ export function board(root: string): Dimension[] {
             items: unguarded,
         },
         {
-            name: "Resolvers not compared with gstack",
+            name: "Resolvers without an upstream comparison",
             current: unknown.length,
             direction: "down",
             source: "Entries whose upstream state is unknown in the resolver coverage registry",

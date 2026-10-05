@@ -94,16 +94,12 @@ function autoplanInput(): Record<string, unknown> {
             unresolved: 0,
             issuesFound: 1,
             visualStatus: "pass",
-            designReviewRunId: "design-run",
-            approvedMockupRunIds: ["mockup-run"],
         },
         engineeringReview: {
             status: "clean",
             unresolved: 0,
             issuesFound: 1,
             criticalGaps: 0,
-            designReviewRunId: "design-run",
-            approvedMockupRunIds: ["mockup-run"],
         },
         engineeringReviewVoice: {
             status: "clean",

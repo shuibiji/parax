@@ -27,7 +27,7 @@ if [ ! -d "${runtimeRootVar}/bin" ]; then
   exit 1
 fi
 
-if ! SLUG=$(bun ${binDir}parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)"); then
+if ! SLUG=$(bun ${binDir}parax-slug.ts); then
   echo "ERROR: unable to derive the ParaX project slug."
   exit 1
 fi
@@ -60,7 +60,7 @@ echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 # Two signals drive the explain-level prompt: whether we already asked (marker file)
 # and whether the user ever set it explicitly (is-set). A plain get falls back to the default
 # and so cannot tell "unset" from "set to default" — the guidance section needs is-set.
-_EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
+_EXPLAIN_PROMPTED=$([ -f "\${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" ] && echo "yes" || echo "no")
 _EXPLAIN_LEVEL_SET=$(bun ${binDir}parax-config.ts is-set explain_level 2>/dev/null || echo "false")
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
 echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
@@ -75,8 +75,8 @@ _SESSION_KIND=$(bun ${binDir}parax-session-kind.ts 2>/dev/null || echo "interact
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
 
-_ACTIVATED=$([ -f ~/.parax/.activated ] && echo "yes" || echo "no")
-_FIRST_LOOP_SHOWN=$([ -f ~/.parax/.first-loop-tip-shown ] && echo "yes" || echo "no")
+_ACTIVATED=$([ -f "\${PARAX_STATE_ROOT:-$HOME/.parax}/.activated" ] && echo "yes" || echo "no")
+_FIRST_LOOP_SHOWN=$([ -f "\${PARAX_STATE_ROOT:-$HOME/.parax}/.first-loop-tip-shown" ] && echo "yes" || echo "no")
 echo "ACTIVATED: $_ACTIVATED"
 echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
 # First-run project detection: run the detector ONLY on the first-ever skill run

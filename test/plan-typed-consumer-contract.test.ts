@@ -26,7 +26,7 @@ describe("typed Plan consumer contract", () => {
         const normalized = resolver.replace(/\s+/g, " ");
         expect(resolver).toContain('read-published "$PLAN_FILE"');
         expect(normalized).toContain("Retain that complete object as \\`PLAN_SNAPSHOT\\`");
-        expect(normalized).toContain("\\`planBase\\`, \\`failureModes\\`, \\`implementationTasks\\`");
+        expect(normalized).toContain("\\`planBase\\`, \\`failureModes\\`, \\`engFailureModes\\`, \\`implementationTasks\\`");
         expect(normalized).toContain("use only its \\`body\\` and typed fields for this run");
         expect(normalized).toContain(
             "Do not reopen the durable file, call a second node parser, rescan after selection",

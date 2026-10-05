@@ -73,19 +73,19 @@ describe("selected plan relevance validation", () => {
     });
 
     test("Ship reads the selected plan and checks request relevance", () => {
-        const selection = shipProduct.indexOf("Read the selected plan in full");
+        const selection = shipProduct.indexOf("Confirm that the parsed Problem Statement and goal");
         const freeze = shipProduct.indexOf("Freeze these workflow values");
         expect(selection).toBeGreaterThan(-1);
         expect(freeze).toBeGreaterThan(selection);
         expect(shipProduct.replace(/\s+/g, " "))
-            .toContain("confirm that its stated goal matches the current request or work");
+            .toContain("Confirm that the parsed Problem Statement and goal match the current request or work");
     });
 
     test("a relevance mismatch never silently degrades to standalone", () => {
         const flat = shipProduct.replace(/\s+/g, " ");
-        expect(flat).toContain("On a mismatch, do not switch silently");
-        expect(flat).toContain("ask for the intended exact plan in an interactive session");
-        expect(flat).toContain("report BLOCKED in a spawned or headless session");
+        expect(flat).toContain("parsed goal does not match, run this block once");
+        expect(flat).toContain("interactive session ask the user which exact Plan applies");
+        expect(flat).toContain("spawned or headless session report BLOCKED");
     });
 
     test("completion audit uses only the frozen parent plan path", () => {

@@ -12,7 +12,7 @@ import {
     readdirSync,
     rmSync,
 } from "node:fs";
-import {homedir} from "node:os";
+import {homedir, userInfo} from "node:os";
 import {basename, dirname, join, resolve} from "node:path";
 import {checkCaseShape} from "../lib/bdd-case-shape.ts";
 import {checkCaseVisualTargets} from "../lib/case-visual-target.ts";
@@ -33,6 +33,7 @@ import {
 } from "../lib/plan-restore-artifact.ts";
 import {collaborationPaths} from "../lib/project-settings.ts";
 import {
+    type EngFailureMode,
     type FailureMode,
     type ImplementationTaskDraft,
     PLAN_BASE_SECTION_FIELDS,
@@ -44,15 +45,16 @@ import {
     extractApprovedDesignDirection,
     extractCaseReport,
     extractApprovedMockups,
+    extractEngFailureModes,
     extractFailureModes,
     extractImplementationTasks,
     extractPlanBase,
     extractProposedDesign,
     isImplementationEffort,
-    mergeImplementationTasks,
     replaceApprovedDesignDirection,
     replaceApprovedMockups,
     replaceCaseReport,
+    replaceEngFailureModes,
     replaceFailureModes,
     replaceImplementationTasks,
     replacePlanBase,
@@ -100,6 +102,7 @@ interface PlanSnapshot {
     body: string;
     planBase: ReturnType<typeof extractPlanBase>;
     failureModes: ReturnType<typeof extractFailureModes>;
+    engFailureModes: ReturnType<typeof extractEngFailureModes>;
     implementationTasks: ReturnType<typeof extractImplementationTasks>;
     caseReport: ReturnType<typeof extractCaseReport>;
     approvedMockups: ReturnType<typeof extractApprovedMockups>;
@@ -161,6 +164,18 @@ function projectPlanDir(root: string): string {
     const remote = gitOutput(["remote", "get-url", "origin"], root);
     const slug = slugify(remote || root);
     return resolve(collaborationPaths(root, slug).planDir);
+}
+
+/**
+ * 读取计划文件名使用的系统登录名
+ * @returns 清理后的登录名，取不到时为 unknown
+ */
+function loginName(): string {
+    try {
+        return slugify(userInfo().username);
+    } catch {
+        return "unknown";
+    }
 }
 
 /**
@@ -397,7 +412,7 @@ function latestBranchPlanFilename(planDir: string, branchKey: string): string | 
             return [];
         }
         const suffix = `-plan-${matched[1]}.md`;
-        if (!name.slice(0, -suffix.length).endsWith(`-${branchKey}`)) {
+        if (!name.slice(0, -suffix.length).endsWith(`--${branchKey}`)) {
             return [];
         }
         const path = join(planDir, name);
@@ -425,11 +440,9 @@ function latestBranchPlanFilename(planDir: string, branchKey: string): string | 
 function publishPlan(input: string): PlanSnapshot {
     const draft = parseAcceptedPlanInput(parseJsonText(input, "PLAN_INPUT"));
     const root = repositoryRoot();
-    const branch = gitOutput(["branch", "--show-current"], root);
-    if (!branch) {
-        throw new Error("PLAN: DETACHED_HEAD");
-    }
-    const user = slugify(gitOutput(["config", "user.name"], root) || "unknown");
+    // 不在任何分支上时按 HEAD 处理
+    const branch = gitOutput(["branch", "--show-current"], root) || "HEAD";
+    const user = loginName();
     const branchKey = sanitizeBranch(branch);
     const planDir = projectPlanDir(root);
     const allocationLock = join(planDir, ".parax-plan-create");
@@ -442,7 +455,7 @@ function publishPlan(input: string): PlanSnapshot {
         const now = Date.now();
         for (let offset = 0; offset < PLAN_ALLOCATION_ATTEMPTS; offset++) {
             const stamp = planTimestamp(new Date(now + offset * 1_000));
-            const planPath = join(planDir, `${user}-${branchKey}-plan-${stamp}.md`);
+            const planPath = join(planDir, `${user}--${branchKey}-plan-${stamp}.md`);
             if (existsSync(planPath)) {
                 continue;
             }
@@ -573,12 +586,12 @@ function closedObject(
 /**
  * 解析失败模式的结构化临时数据
  * @param path 临时数据路径
- * @returns 失败模式记录
+ * @returns 失败模式记录，可以为空
  */
 function readFailureModeDrafts(path: string): FailureMode[] {
     const value = readJson(path, "FAILURE_MODES_INPUT");
-    if (!Array.isArray(value) || value.length === 0) {
-        throw new Error("INVALID_FAILURE_MODES_INPUT: expected non-empty array");
+    if (!Array.isArray(value)) {
+        throw new Error("INVALID_FAILURE_MODES_INPUT: expected array");
     }
     const fields = [
         "codePath", "failure", "rescued", "rescueAction", "userSees", "test", "logged",
@@ -600,11 +613,42 @@ function readFailureModeDrafts(path: string): FailureMode[] {
 }
 
 /**
+ * 解析工程评审失败模式的结构化临时数据
+ * @param path 临时数据路径
+ * @returns 工程评审失败模式记录，可以为空
+ */
+function readEngFailureModeDrafts(path: string): EngFailureMode[] {
+    const value = readJson(path, "ENG_FAILURE_MODES_INPUT");
+    if (!Array.isArray(value)) {
+        throw new Error("INVALID_ENG_FAILURE_MODES_INPUT: expected array");
+    }
+    const fields = ["codePath", "failure", "test", "errorHandling", "userSees"];
+    return value.map((entry, index) => {
+        const row = closedObject(entry, fields, "ENG_FAILURE_MODES_INPUT");
+        if (fields.some((field) => typeof row[field] !== "string")) {
+            throw new Error(`INVALID_ENG_FAILURE_MODES_INPUT: row ${index + 1} requires string fields`);
+        }
+        for (const [field, allowed] of [
+            ["test", /^(yes|no)$/],
+            ["errorHandling", /^(yes|no)$/],
+            ["userSees", /^(clear|silent)$/],
+        ] as const) {
+            if (!allowed.test(row[field] as string)) {
+                throw new Error(
+                    `INVALID_ENG_FAILURE_MODES_INPUT: row ${index + 1} has invalid ${field} value`,
+                );
+            }
+        }
+        return row as unknown as EngFailureMode;
+    });
+}
+
+/**
  * 解析实施任务的结构化临时数据
  * @param path 临时数据路径
  * @returns 实施任务和空任务说明
  */
-export function readImplementationTaskDrafts(
+function readImplementationTaskDrafts(
     path: string,
 ): {tasks: ImplementationTaskDraft[]; placeholder: string | null} {
     const root = closedObject(
@@ -847,6 +891,7 @@ function snapshotPlan(planPath: string): PlanSnapshot {
             body,
             planBase: extractPlanBase(body),
             failureModes: extractFailureModes(body),
+            engFailureModes: extractEngFailureModes(body),
             implementationTasks: extractImplementationTasks(body),
             caseReport,
             approvedMockups: extractApprovedMockups(body),
@@ -1048,7 +1093,7 @@ async function main(): Promise<number> {
     const planPath = process.argv[3] ?? "";
     if (planPath === "") {
         throw new Error(
-            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|update-base|replace-base|replace-failure-modes|replace-tasks|merge-tasks|replace-case-report|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan.md> [input-file]",
+            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|update-base|replace-base|replace-failure-modes|replace-eng-failure-modes|replace-tasks|replace-case-report|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan.md> [input-file]",
         );
     }
     // 读取并校验已发布计划
@@ -1097,8 +1142,8 @@ async function main(): Promise<number> {
         (
             command === "replace-base"
             || command === "replace-failure-modes"
+            || command === "replace-eng-failure-modes"
             || command === "replace-tasks"
-            || command === "merge-tasks"
         )
         && bodyPath !== ""
         && process.argv.length === 5
@@ -1118,23 +1163,21 @@ async function main(): Promise<number> {
             process.stdout.write("FAILURE_MODES_REPLACED\n");
             return 0;
         }
-        // 完整替换或合并实施任务
-        if (
-            command === "replace-tasks"
-            || command === "merge-tasks"
-        ) {
+        // 整节替换工程评审失败模式节点
+        if (command === "replace-eng-failure-modes") {
+            const rows = readEngFailureModeDrafts(bodyPath);
+            rewritePlan(target, (plan) => replaceEngFailureModes(plan, rows));
+            process.stdout.write("ENG_FAILURE_MODES_REPLACED\n");
+            return 0;
+        }
+        // 完整替换实施任务
+        if (command === "replace-tasks") {
             const input = readImplementationTaskDrafts(bodyPath);
             rewritePlan(
                 target,
-                (plan) => command === "merge-tasks"
-                    ? mergeImplementationTasks(plan, input.tasks, input.placeholder)
-                    : replaceImplementationTasks(plan, input.tasks, input.placeholder),
+                (plan) => replaceImplementationTasks(plan, input.tasks, input.placeholder),
             );
-            process.stdout.write(
-                command === "merge-tasks"
-                    ? "IMPLEMENTATION_TASKS_MERGED\n"
-                    : "IMPLEMENTATION_TASKS_REPLACED\n",
-            );
+            process.stdout.write("IMPLEMENTATION_TASKS_REPLACED\n");
             return 0;
         }
     }

@@ -1,0 +1,29 @@
+/**
+ * @fileoverview 验证 plan-case 独立复核由复核协议的准备和执行组成
+ */
+import {describe, expect, test} from "bun:test";
+
+import type {BuildContext} from "../scripts/resolvers/index.ts";
+import {genPlanCaseAdversarialReview} from "../scripts/resolvers/gen-plan-case-adversarial-review.ts";
+import {genPlanningVoicePass, genPlanningVoicePreflight} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+
+/**
+ * 构造指定宿主的最小构建上下文
+ * @param hostName 宿主名称
+ */
+function context(hostName: string): BuildContext {
+    return {skillName: "plan-case", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", hostName};
+}
+
+describe("genPlanCaseAdversarialReview", () => {
+    test("embeds the plan-case preflight and pass for both hosts", () => {
+        for (const host of ["claude", "codex"]) {
+            const ctx = context(host);
+            const output = genPlanCaseAdversarialReview(ctx);
+            expect(output.startsWith("Run a fresh independent plan-case review")).toBe(true);
+            expect(output).toContain(genPlanningVoicePreflight(ctx));
+            expect(output).toContain(genPlanningVoicePass(ctx, "plan-case"));
+            expect(output).toContain("Retain the returned source and consensus counts for the outside-voice audit.");
+        }
+    });
+});

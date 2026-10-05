@@ -235,7 +235,7 @@ describe("Claude generated artifact ownership", () => {
             mkdirSync(legacy, {recursive: true});
             writeFileSync(
                 join(legacy, "SKILL.md"),
-                "<!-- AUTO-GENERATED from legacy/SKILL.md.tmpl — do not edit directly -->\n",
+                "---\nname: legacy\n---\n<!-- AUTO-GENERATED from legacy/SKILL.md.tmpl — do not edit directly -->\n",
             );
 
             const unowned = join(skillsRoot, "unowned");

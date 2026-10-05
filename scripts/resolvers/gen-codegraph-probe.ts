@@ -8,7 +8,6 @@
  * 由以下 Skills 消费
  * - autoplan
  * - implement
- * - plan
  * - plan-design-review
  * - plan-eng-review
  * - plan-review

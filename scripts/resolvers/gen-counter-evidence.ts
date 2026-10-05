@@ -15,7 +15,6 @@ export function genCounterEvidence(ctx: BuildContext): string {
         case "plan-review":
             return counter(
                 "the approach's maturity and precedent",
-                '"<generalized approach> best practice 2026" / "<approach> known issues / pitfalls"',
                 "Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?",
                 undefined,
                 true,
@@ -24,7 +23,6 @@ export function genCounterEvidence(ctx: BuildContext): string {
             // 分开搜索内置能力当前实践和已知问题避免遗漏整项范围缩减
             return counter(
                 "the libraries / patterns / architecture chosen",
-                "(see the three searches above)",
                 "Does the framework already provide this? Is the approach current? Are there known footguns?",
                 `Three targeted searches (native WebSearch) — run each for every architectural pattern,
    infrastructure component, or concurrency approach the plan introduces:
@@ -40,20 +38,17 @@ export function genCounterEvidence(ctx: BuildContext): string {
         case "plan-case":
             return counter(
                 "the standard test case for this kind of feature",
-                '"<feature type> test cases edge cases" / "<feature> case to test"',
                 "What edge cases / failure modes does the industry routinely test for this kind of feature that these case miss?",
             );
         case "implement":
             return counter(
                 "the library / API / version chosen while writing the code",
-                '"<library> <version> current best practice" / "<API> deprecated breaking change"',
                 "Is this library/API current and non-deprecated? Right version & signature? A now-standard alternative? When a result raises doubt, surface it and ask the user before relying on it.",
             );
         case "review":
             // Review 需要验证准备采用的处理方式而不是重复检查被审代码
             return counter(
                 "the fix you are about to recommend",
-                '"<framework> <version> <pattern> best practice" / "<pattern> deprecated built-in alternative"',
                 "Is the fix pattern you are recommending still current for the framework VERSION in use? Does a newer version ship a built-in that makes your workaround unnecessary? Are the API signatures you are proposing still valid? Recommending a dated pattern is worse than not fixing. Weigh this hardest for concurrency, caching, and auth fixes.",
             );
         default:
@@ -64,7 +59,6 @@ export function genCounterEvidence(ctx: BuildContext): string {
 /**
  * 构建一段可审计的反证检查说明
  * @param target 反证对象
- * @param query 搜索示例
  * @param ask 需要回答的问题
  * @param budget 搜索预算说明
  * @param pairedDecision 是否合并支持证据与反证的未决问题
@@ -72,7 +66,6 @@ export function genCounterEvidence(ctx: BuildContext): string {
  */
 function counter(
     target: string,
-    query: string,
     ask: string,
     budget = "One targeted search (native WebSearch), at most one:",
     pairedDecision = false,

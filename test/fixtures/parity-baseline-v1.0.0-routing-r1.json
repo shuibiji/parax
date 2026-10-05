@@ -1,8 +1,8 @@
 {
   "tag": "v1.0.0-routing-r1",
-  "capturedAt": "2026-09-26T16:08:44.218Z",
+  "capturedAt": "2026-10-03T20:06:54.548Z",
   "totalSkills": 28,
-  "totalCorpusBytes": 1680901,
+  "totalCorpusBytes": 1692170,
   "skills": {
     "autoplan": {
       "skill": "autoplan",
@@ -158,10 +158,10 @@
     },
     "plan-review": {
       "skill": "plan-review",
-      "skeletonBytes": 57909,
-      "unionBytes": 103734,
-      "lines": 1787,
-      "descriptionBytes": 252,
+      "skeletonBytes": 58751,
+      "unionBytes": 115003,
+      "lines": 2004,
+      "descriptionBytes": 259,
       "sectioned": true
     },
     "plan-tune": {

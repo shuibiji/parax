@@ -41,8 +41,8 @@ this Dashboard. \`autoplan-voices\` and \`design-outside-voices\` are audit-only
 Dashboard, Report, or gates. The Dashboard also displays the effective \`skip_eng_review\` value
 without changing any review status.
 
-Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and
-decisions made. TypeScript owns the five table columns, row order, status labels, mode, configuration
+Standalone Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and
+decisions made. Autoplan design records display their status and source without fabricated scores. TypeScript owns the five table columns, row order, status labels, mode, configuration
 value, and final bytes. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild
 the Dashboard in model output.
 
@@ -76,8 +76,11 @@ was bound to a plan:
 - \`design-review\` — with a current Plan, keep only rows whose \`plan\` matches it; without a
   current Plan, keep only branch-scoped rows with no Plan binding. Preserve the exact audit/report
   pointer in the displayed row.
-- \`design-review-lite\` / \`adversarial-review\` / \`outside-voice\` — these carry NO \`plan\`
-  field; they are branch-scoped by nature. Take the most recent per type on this branch.
+- \`outside-voice\` — a row with a \`plan\` field belongs only to that exact Plan. Exclude rows
+  bound to another Plan, and exclude all Plan-bound rows when no Plan is selected. Rows without
+  a \`plan\` field are branch-scoped; keep only those from the current branch.
+- \`design-review-lite\` / \`adversarial-review\` — these carry NO \`plan\` field;
+  they are branch-scoped by nature. Take the most recent per type on this branch.
 
 Then take the most recent record per type from the set you just scoped, and ignore
 records older than 7 days.

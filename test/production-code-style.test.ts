@@ -10,8 +10,6 @@ import ts from "typescript";
 const ROOT = join(import.meta.dir, "..");
 // 不参与自有注释语言检查的第三方源码
 const THIRD_PARTY_COMMENT_FILES = new Set(["assets/pretext/pretext.js"]);
-// 不属于 ParaX 源码的顶层对照目录
-const THIRD_PARTY_SOURCE_PREFIXES = ["gstack-"] as const;
 
 // 必须单独具有函数文档的语法节点
 type DocumentableFunction =
@@ -63,7 +61,6 @@ function productionFiles(readGitLines: GitLineReader = gitLines): string[] {
             (!requireExisting || existsSync(join(ROOT, path)))
             && !path.startsWith("test/")
             && !path.includes("/test/")
-            && !THIRD_PARTY_SOURCE_PREFIXES.some((prefix) => path.startsWith(prefix))
             && !THIRD_PARTY_COMMENT_FILES.has(path)
         ));
 }

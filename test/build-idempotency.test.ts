@@ -85,11 +85,10 @@ describe("build idempotency", () => {
 
     test("places the generated marker after valid frontmatter", () => {
         const root = sandbox();
-        const directory = join(root, "skills", "zz-idem-frontmatter");
-        cpSync(join(ROOT, "skills", "bdd"), directory, {recursive: true});
+        const directory = join(root, "skills", "learn");
         writeFileSync(
             join(directory, "SKILL.md.tmpl"),
-            "---\nname: zz-idem-frontmatter\ndescription: |\n  First line --- second line.\nallowed-tools:\n  - Read\npreamble-tier: 1\n---\n\n{{PREAMBLE}}\n",
+            "---\nname: learn\ndescription: |\n  First line --- second line.\nallowed-tools:\n  - Read\npreamble-tier: 1\n---\n\n{{PREAMBLE}}\n",
         );
         runBuild(root);
         const output = readFileSync(join(directory, "SKILL.md"), "utf8");

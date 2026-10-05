@@ -110,7 +110,7 @@ describe("prose parity baseline", () => {
     const baseline: ParityBaseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
 
     test("baseline snapshot keeps its pinned SHA-256", () => {
-        const expectedHash = "32f8786f89529ef35ee51df32b43fa4f1fa4e15b95e482131730d11479389ffc";
+        const expectedHash = "498a51a95527bd2f4ff27e7b0f77a239bc1e15ebd0c361ca174f0ba15c5ffabb";
         const actual = createHash("sha256").update(readFileSync(BASELINE_PATH)).digest("hex");
         expect(
             actual,

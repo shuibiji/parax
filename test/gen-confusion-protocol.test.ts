@@ -1,0 +1,19 @@
+/**
+ * @fileoverview 验证重大歧义先停下询问的规则
+ */
+import {describe, expect, test} from "bun:test";
+
+import {genConfusionProtocol} from "../scripts/resolvers/preamble/gen-confusion-protocol.ts";
+
+const OUTPUT = genConfusionProtocol();
+
+describe("genConfusionProtocol", () => {
+    test("stops on high-stakes ambiguity with options", () => {
+        expect(OUTPUT).toContain("For high-stakes ambiguity (architecture, data model, destructive scope, missing context), STOP.");
+        expect(OUTPUT).toContain("present 2-3 options with tradeoffs, and ask.");
+    });
+
+    test("does not apply to routine changes", () => {
+        expect(OUTPUT).toContain("Do not use for routine coding or obvious changes.");
+    });
+});

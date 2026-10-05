@@ -45,7 +45,7 @@ score. Then write the statistic:
 
 \`\`\`bash
 : "\${SPEC_REVIEW_INPUT:?set SPEC_REVIEW_INPUT to the staged JSON path}"
-if SPEC_REVIEW_RESULT=$(bun \${PARAX_ROOT}/bin/parax-spec-review.ts write \
+if SPEC_REVIEW_RESULT=$(bun \${PARAX_ROOT}/bin/parax-spec-review.ts write plan-review \
   "$PLAN_FILE" "$SPEC_REVIEW_INPUT" 2>&1); then
   printf '%s\n' "$SPEC_REVIEW_RESULT"
   rm -f -- "$SPEC_REVIEW_INPUT"

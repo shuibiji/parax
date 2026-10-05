@@ -606,8 +606,8 @@ A failed or interrupted publication never exposes a partial consumable JSONL fil
 ### Ledger write
 
 **PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
-`~/.parax/` (user config directory, not project files) — the same pattern as
-the preamble's own `~/.parax/` writes. The Review Status dashboard and every
+the ParaX state root (`${PARAX_STATE_ROOT:-$HOME/.parax}/`, user state, not project files) — the same place as
+the preamble's own state writes. The Review Status dashboard and every
 downstream ledger gate depend on this data; skipping this write breaks them.
 
 Persist the review record before the dashboard and report. The write lands in the current
@@ -615,7 +615,7 @@ branch's JSONL file; `read` later merges plan-bound rows from every branch log s
 continues to match the selected project plan after a branch switch.
 
 ```bash
-echo '{"type":"plan-eng-review","plan":"<basename>","status":"<clean|issues_found>","unresolved":N,"critical_gaps":N,"issues_found":N,"design_review_run_id":"<run-id-or-none>","approved_mockup_run_ids":[]}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-eng-review","plan":"<basename>","status":"<clean|issues_found>","unresolved":N,"critical_gaps":N,"issues_found":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Substitute every placeholder from this run's actual findings:
@@ -625,8 +625,6 @@ Substitute every placeholder from this run's actual findings:
 - `unresolved` — count of open decisions the user has not resolved.
 - `critical_gaps` — count of critical gaps still present after fixes are applied and rechecked.
 - `issues_found` — total findings this round, including fixed ones.
-- `design_review_run_id` — the run ID from the exact `read-revision` snapshot's `designEvidence`, or `none` when the plan has no design run.
-- `approved_mockup_run_ids` — the exact array from that same snapshot; replace the displayed empty array rather than leaving it empty when approved runs exist.
 - `via` — omit it: a run through this instruction is a standalone run, and absence
   of `via` means standalone. Reviews dispatched by autoplan are logged by autoplan's
   own block, which tags them `"via":"autoplan"`; the dashboard shows the tag when present.
@@ -664,8 +662,8 @@ this Dashboard. `autoplan-voices` and `design-outside-voices` are audit-only and
 Dashboard, Report, or gates. The Dashboard also displays the effective `skip_eng_review` value
 without changing any review status.
 
-Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and
-decisions made. TypeScript owns the five table columns, row order, status labels, mode, configuration
+Standalone Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and
+decisions made. Autoplan design records display their status and source without fabricated scores. TypeScript owns the five table columns, row order, status labels, mode, configuration
 value, and final bytes. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild
 the Dashboard in model output.
 

@@ -301,9 +301,15 @@ const codexPhases = planningPhases("codex");
 
 describe("planning outside-voice protocol", () => {
     for (const phase of claudePhases) {
-        test(`Claude: ${phase.name} keeps the blind/contextual protocol`, () => {
+        test(`Claude: ${phase.name} uses its own review protocol`, () => {
             const context = voiceContext("claude");
-            expect(claudeProtocolGaps(phase.output)).toEqual([]);
+            if (phase.name === "standalone plan-review") {
+                context.skillName = "plan-review";
+                expect(phase.output).toContain("parax-plan-review-voices.ts high claude");
+                expect(phase.output).toContain("one terminal JSON result");
+            } else {
+                expect(claudeProtocolGaps(phase.output)).toEqual([]);
+            }
             expect(phase.output).toContain(genPlanningVoicePreflight(context));
             expect(phase.output).toContain(genPlanningVoicePass(context, phase.voicePhase));
         });
@@ -314,9 +320,15 @@ describe("planning outside-voice protocol", () => {
     }
 
     for (const phase of codexPhases) {
-        test(`Codex: ${phase.name} is an explicit single-host review`, () => {
+        test(`Codex: ${phase.name} uses its own review protocol`, () => {
             const context = voiceContext("codex");
-            expect(codexProtocolGaps(phase.output)).toEqual([]);
+            if (phase.name === "standalone plan-review") {
+                context.skillName = "plan-review";
+                expect(phase.output).toContain("parax-plan-review-voices.ts high codex");
+                expect(phase.output).toContain("one terminal JSON result");
+            } else {
+                expect(codexProtocolGaps(phase.output)).toEqual([]);
+            }
             expect(phase.output).toContain(genPlanningVoicePreflight(context));
             expect(phase.output).toContain(genPlanningVoicePass(context, phase.voicePhase));
         });

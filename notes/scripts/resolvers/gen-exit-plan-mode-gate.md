@@ -1,0 +1,46 @@
+# gen-exit-plan-mode-gate
+
+`scripts/resolvers/gen-exit-plan-mode-gate.ts`
+
+## Purpose
+
+`{{EXIT_PLAN_MODE_GATE}}`，由 codex、plan-design-review、plan-eng-review、plan-review 使用：调用 ExitPlanMode 之前必须通过的自查。任何一项没通过，就先把缺的工作做完，不调用 ExitPlanMode。
+
+## Flow
+
+```text
+三个规划评审（plan-review、plan-design-review、plan-eng-review）：
+  1 最近一次发布报告后，bun parax-plan.ts read-published "$PLAN_FILE"，保留严格快照
+  2 快照 body 里恰好一个 ## PARAX REVIEW REPORT
+  3 顺序：没有 CASE 时评审报告是最后一个 ## 节；有 CASE 时 CASE 报告最后、评审报告紧挨在它前面
+  4 评审报告有 Runs / Status / Findings 表格，以及 VERDICT、MODE、SCOPE 三行
+  5 评审报告正文最后一个非空行恰好是 NO UNRESOLVED DECISIONS 或 UNRESOLVED DECISIONS: N（N 是正整数）
+  6 写记录成功：plan-eng-review 用 parax-review-log.ts write，另两个用 write-<skill> "$PLAN_FILE"；
+    render-report "$PLAN_FILE" 成功；先展示 REVIEW_OUTPUT.dashboard，再经共享修订链发布 REVIEW_OUTPUT.reportPath 并严格读回；
+    台账格式错、有歧义或读不了 ─▶ 不能退出，也不等同于空历史
+codex（通用版）：
+  1-3 同上；正文里提到外部意见或 Codex 发现的段落不算
+  4 有 Runs / Status / Findings 表格和 VERDICT 行（需要时含 CODEX / CROSS-MODEL）
+  5 最后一个非空行是不加粗的 NO UNRESOLVED DECISIONS，或最后一个 **UNRESOLVED DECISIONS:** 块里的条目
+  6 上下文里有 Plan 时：parax-review-log.ts write 成功，read 至少成功一次；台账出错不能退出；严格解析出的空数组是“没有评审”的正常状态；
+    没选 Plan（比如对差异的 /codex consult）─▶ 六项都跳过
+没通过就调用 ExitPlanMode 是违反约定；Plan 正文里的评审文字不算报告
+```
+
+## Branches
+
+| Branch | Handling | Execution | Verification |
+|---|---|---|---|
+| plan-eng-review | 写记录命令是 write | `genExitPlanModeGate("plan-eng-review")`（`:13`） | `test/gen-exit-plan-mode-gate.test.ts`：三个规划评审的写记录命令 |
+| plan-review、plan-design-review | 写记录命令是 write-<skill> "$PLAN_FILE" | 同上 | 同上 |
+| 三个规划评审的报告结尾 | 两种固定写法之一 | 同上 | `test/gen-exit-plan-mode-gate.test.ts`：结尾状态行和 render-report 输出 |
+| codex | 通用版六项，没选 Plan 时全部跳过 | `genExitPlanModeGate("codex")` | `test/gen-exit-plan-mode-gate.test.ts`：通用版和跳过条件 |
+| 台账出错 | 不能退出 | 两个版本 | `test/gen-exit-plan-mode-gate.test.ts`：台账出错时阻止退出 |
+
+## Dependencies
+
+`bin/parax-plan.ts read-published`；`bin/parax-review-log.ts write`、`write-plan-review`、`write-plan-design-review`、`render-report`（返回 `dashboard` 和 `reportPath`，报告结尾由代码写成上述两种之一）、`read`。
+
+## Tests
+
+`test/gen-exit-plan-mode-gate.test.ts`；另见 `test/exit-plan-mode-gate.test.ts`。

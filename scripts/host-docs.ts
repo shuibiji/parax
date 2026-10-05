@@ -198,12 +198,9 @@ export function transformFrontmatter(content: string, hostConfig: HostConfig): s
                 + `Compress the description in the .tmpl file.`,
             );
         }
-        if (behavior === "warn") {
-            console.warn(
-                `WARNING: ${hostConfig.displayName} description for "${name}" exceeds ${frontmatterConfig.descriptionLimit} chars`,
-            );
-        }
-        // 截断模式只放行长度校验并保留原说明
+        console.warn(
+            `WARNING: ${hostConfig.displayName} description for "${name}" exceeds ${frontmatterConfig.descriptionLimit} chars`,
+        );
     }
 
     const indentedDescription = description.split("\n").map((line) => `  ${line}`).join("\n");
@@ -247,7 +244,7 @@ export function transformFrontmatter(content: string, hostConfig: HostConfig): s
     if (frontmatterConfig.renameFields) {
         for (const [oldName, newName] of Object.entries(frontmatterConfig.renameFields)) {
             const fieldMatch = frontmatter.match(
-                new RegExp(`^${oldName}:(.+(?:\\n(?:\\s+.+)*)?)`, "m"),
+                new RegExp(`^${oldName}:(.*(?:\\n(?:[ \\t]+.+))*)`, "m"),
             );
             if (fieldMatch) {
                 newFrontmatter += `${newName}:${fieldMatch[1]}\n`;

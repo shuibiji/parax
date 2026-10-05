@@ -72,11 +72,10 @@ each of its findings takes effect only when the user accepts it.
    - `PLAN_TEMP` missing or unreadable → STOP. Preserve `PLAN_TEMP` for diagnosis;
      do not modify `PLAN_FILE`.
 
-4. **Freeze the design evidence reviewed by this run.** Run
-   `bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP"`. Retain the returned
-   `designEvidence.designReviewRunId` and every `designEvidence.approvedMockups[].runId` through the ledger write. This
-   snapshot proves which design review run the engineering review covered. A plan with no design run
-   returns `null` and an empty array; record those as `none` and `[]`, without inventing design evidence.
+4. **Read the staged design inputs.** Run
+   `bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP"`. Use the returned
+   `proposedDesign`, `approvedDesignDirection`, and `approvedMockups` as part of the Plan under review.
+   A missing optional design node supplies no design constraint; do not invent one.
 
 5. **Repository commit staleness probe (STANDALONE runs only — skip when dispatched by
    autoplan, whose inline plan-review just completed and logs later).** Read the ledger with

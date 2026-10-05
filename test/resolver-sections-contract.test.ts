@@ -117,9 +117,9 @@ describe("prerequisite offer in unattended sessions", () => {
         expect(output).toContain("Do not re-offer later in the session");
     });
 
-    test("inline plan skips its Preamble and Next Steps", () => {
+    test("inline plan skips its Preamble and Handoff", () => {
         expect(output).toContain("skip plan's Preamble block");
-        expect(output).toContain("its Next Steps section");
+        expect(output).toContain("its Phase 6: Handoff section");
     });
 
     test("an abandoned plan stops the caller", () => {

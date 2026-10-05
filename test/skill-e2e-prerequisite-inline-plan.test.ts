@@ -57,7 +57,7 @@ function offerProblems(text: string): string[] {
     for (const phrase of [
         "Read `${PARAX_ROOT}/skills/plan/SKILL.md` and follow it inline",
         "skip plan's Preamble block",
-        "its Next Steps section",
+        "its Phase 6: Handoff section",
         "keep its exact canonical `PLAN_FILE` and strict `PLAN_SNAPSHOT`",
         "Do not re-run default selection or scan the Plan directory",
         "`read-published` against that same `PLAN_FILE`",

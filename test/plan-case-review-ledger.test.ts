@@ -168,8 +168,6 @@ describe("Plan Case typed Review Ledger chain", () => {
             unresolved: 1,
             issues_found: 1,
             critical_gaps: 0,
-            design_review_run_id: "none",
-            approved_mockup_run_ids: [],
         });
 
         const result = readPlanCase();

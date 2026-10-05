@@ -1,11 +1,11 @@
-/*
+/**
  * @fileoverview 构建 Plan 调查前读取项目决定的规则
  */
 
 /**
  * 生成 Plan 调查阶段使用的历史决定读取规则
  *
- * 在 Skill 模板渲染阶段生成并由 Plan 消费，确保首次业务提问前载入当前项目和分支适用的决定
+ * 在 Skill 模板渲染阶段生成，由 plan plan-review 和 plan-design-review 消费，确保首次业务提问前载入当前项目和分支适用的决定
  * @returns 历史决定读取与应用规则
  */
 export function genPriorDecisions(): string {

@@ -23,7 +23,7 @@ import {
     freezeStatePath,
     readFreezeBoundary,
 } from "../../../lib/freeze-policy.ts";
-import {slugify} from "../../../bin/parax-slug.ts";
+import {deriveSlug} from "../../../bin/parax-slug.ts";
 
 /**
  * Codex Hook 输入字段
@@ -217,12 +217,7 @@ function freezeSlug(cwd: string): string {
     if (explicit) {
         return explicit;
     }
-    const remote = Bun.spawnSync(["git", "-C", cwd, "remote", "get-url", "origin"], {
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    const url = remote.stdout.toString().trim();
-    return slugify(url || cwd);
+    return deriveSlug(cwd);
 }
 
 /**

@@ -121,6 +121,7 @@ describe("related published Plan discovery", () => {
             "body",
             "planBase",
             "failureModes",
+            "engFailureModes",
             "implementationTasks",
             "caseReport",
             "approvedMockups",

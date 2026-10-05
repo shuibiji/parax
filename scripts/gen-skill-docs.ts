@@ -255,6 +255,22 @@ interface GeneratedFile {
 const GENERATED_MARKER = "<!-- AUTO-GENERATED from ";
 
 /**
+ * 判断生成标记是否位于构建写入的位置
+ * @param content 文件内容
+ */
+function hasGeneratedHeader(content: string): boolean {
+    if (!content.startsWith("---\n")) {
+        return content.startsWith(GENERATED_MARKER);
+    }
+    const close = content.slice(4).match(/^---[ \t]*(?:\r?\n|$)/m);
+    if (!close || close.index === undefined) {
+        return false;
+    }
+    const lineEnd = content.indexOf("\n", 4 + close.index);
+    return lineEnd !== -1 && content.startsWith(GENERATED_MARKER, lineEnd + 1);
+}
+
+/**
  * 规范化生成文本的换行字节
  * @param content 待发布的生成文本
  * @returns 使用 LF 且只有一个末尾换行的文本
@@ -290,7 +306,7 @@ export function reconcileClaudeOrphans(
      */
     const reconcile = (path: string, relativePath: string): void => {
         const owned = existsSync(path)
-            && readFileSync(path, "utf8").startsWith(GENERATED_MARKER);
+            && hasGeneratedHeader(readFileSync(path, "utf8"));
         if (!owned) {
             return;
         }
@@ -502,14 +518,14 @@ function main(): void {
         }
 
         const generatedSkillsRoot = join(outputRoot, host.hostSubdir, "skills");
-        if (!DRY_RUN && existsSync(generatedSkillsRoot)) {
+        if (existsSync(generatedSkillsRoot)) {
             for (const entry of readdirSync(generatedSkillsRoot, {withFileTypes: true})) {
                 if (!entry.isDirectory() || expectedDirs.has(entry.name)) {
                     continue;
                 }
                 const skillFile = join(generatedSkillsRoot, entry.name, "SKILL.md");
                 const generated = existsSync(skillFile)
-                    && readFileSync(skillFile, "utf8").includes("<!-- AUTO-GENERATED from ");
+                    && hasGeneratedHeader(readFileSync(skillFile, "utf8"));
                 if (
                     generated
                     && (
@@ -517,26 +533,16 @@ function main(): void {
                         || skillNames.includes(entry.name)
                     )
                 ) {
-                    rmSync(join(generatedSkillsRoot, entry.name), {recursive: true, force: true});
+                    if (DRY_RUN) {
+                        stale.push(`orphan: ${host.hostSubdir}/skills/${entry.name}`);
+                    } else {
+                        rmSync(join(generatedSkillsRoot, entry.name), {recursive: true, force: true});
+                    }
                 }
             }
         }
 
         if (DRY_RUN) {
-            if (existsSync(generatedSkillsRoot)) {
-                for (const entry of readdirSync(generatedSkillsRoot, {withFileTypes: true})) {
-                    if (
-                        entry.isDirectory() &&
-                        (
-                            entry.name.startsWith("parax-")
-                            || skillNames.includes(entry.name)
-                        ) &&
-                        !expectedDirs.has(entry.name)
-                    ) {
-                        stale.push(`orphan: ${host.hostSubdir}/skills/${entry.name}`);
-                    }
-                }
-            }
             if (stale.length > 0) {
                 console.error(
                     `stale ${host.name} output (${stale.length}; ${expectedFiles} files expected) — ` +

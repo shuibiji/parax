@@ -25,7 +25,7 @@ if [ ! -d "${PARAX_ROOT}/bin" ]; then
   exit 1
 fi
 
-if ! SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)"); then
+if ! SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts); then
   echo "ERROR: unable to derive the ParaX project slug."
   exit 1
 fi
@@ -58,7 +58,7 @@ echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 # Two signals drive the explain-level prompt: whether we already asked (marker file)
 # and whether the user ever set it explicitly (is-set). A plain get falls back to the default
 # and so cannot tell "unset" from "set to default" — the guidance section needs is-set.
-_EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
+_EXPLAIN_PROMPTED=$([ -f "${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" ] && echo "yes" || echo "no")
 _EXPLAIN_LEVEL_SET=$(bun ${PARAX_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
 echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
@@ -73,8 +73,8 @@ _SESSION_KIND=$(bun ${PARAX_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo 
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
 
-_ACTIVATED=$([ -f ~/.parax/.activated ] && echo "yes" || echo "no")
-_FIRST_LOOP_SHOWN=$([ -f ~/.parax/.first-loop-tip-shown ] && echo "yes" || echo "no")
+_ACTIVATED=$([ -f "${PARAX_STATE_ROOT:-$HOME/.parax}/.activated" ] && echo "yes" || echo "no")
+_FIRST_LOOP_SHOWN=$([ -f "${PARAX_STATE_ROOT:-$HOME/.parax}/.first-loop-tip-shown" ] && echo "yes" || echo "no")
 echo "ACTIVATED: $_ACTIVATED"
 echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
 # First-run project detection: run the detector ONLY on the first-ever skill run
@@ -102,13 +102,13 @@ echo "PARAX_PLAN_MODE: $PARAX_PLAN_MODE"
 ```
 ## Plan Mode Safe Operations
 
-In plan mode, allowed because they inform the plan: Bash, Read, `codex exec`/`codex review`, writes to `~/.parax/`, writes to the plan file, and `open` for generated artifacts.
+In plan mode, allowed because they inform the plan: Bash, Read, `codex exec`/`codex review`, writes to the ParaX state root (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), writes to the plan file, and `open` for generated artifacts.
 
 ## Skill Invocation During Plan Mode
 
 If the user invokes a skill in plan mode, the skill takes precedence over generic plan mode behavior. **Treat the skill file as executable instructions, not reference.** Follow it in its documented order; the first AskUserQuestion is the workflow entering plan mode, not a violation of it. AskUserQuestion (any variant — `mcp__*__AskUserQuestion` or native; see "AskUserQuestion Format → Tool resolution") satisfies plan mode's end-of-turn requirement. If AskUserQuestion is unavailable or a call fails, follow the AskUserQuestion Format failure fallback: `headless` → BLOCKED; `interactive` → the prose fallback (also satisfies end-of-turn). At a STOP point, stop immediately. Do not continue the workflow or call ExitPlanMode there. Commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" execute. Call ExitPlanMode only after the skill workflow completes, or if the user tells you to cancel the skill or leave plan mode.
 Preamble bash has verified the plugin and set `$SLUG` (project slug).
-Use `$SLUG` for all per-project store paths: `~/.parax/projects/$SLUG/`.
+Use `$SLUG` for all per-project store paths: `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/`.
 ## Voice
 
 Direct product and engineering judgment that still fits the user, audience, purpose, and situation.
@@ -198,6 +198,20 @@ and API responses, exercise the relevant behavior and failure paths, and record 
 Escalate after 3 failed attempts, uncertain security-sensitive changes, or scope
 you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
+## Operational Self-Improvement
+
+Before completing, review the session for durable learnings and log each one. This step always runs;
+it does not depend on something feeling noteworthy. A durable learning is a project quirk, command fix,
+pitfall, or pattern that would save 5+ minutes in a future session. If the review finds none, state
+"No durable learnings this session" in the completion summary.
+
+```bash
+printf '%s' '{"type":"operational","key":"<short-key>","insight":"<one-line description>","confidence":<1-10>,"source":"observed","skill":"<this skill>"}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log
+```
+
+The command must exit zero before a learning is reported as saved. Do not log obvious facts or one-time
+transient errors. A Skill's own Capture Learnings step still applies.
+
 ## Plan Status Footer
 
 `/plan-review`, `/plan-design-review`, `/plan-eng-review`, and `/codex review`
@@ -276,10 +290,10 @@ Map each token to this meaning:
 Then run (best-effort):
 
 ```bash
-touch ~/.parax/.activated 2>/dev/null || true
+touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.activated" 2>/dev/null || true
 ```
 
-If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git, or nothing actionable): show nothing, just run `touch ~/.parax/.activated 2>/dev/null || true`.
+If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git, or nothing actionable): show nothing, just run `touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.activated" 2>/dev/null || true`.
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: explain once, in the user's
 current language, that ParaX is most useful when one complete loop is finished. Show the exact
@@ -287,7 +301,7 @@ sequence **plan → autoplan → plan-case → implement → review → ship** a
 `/parax:plan`, `/parax:autoplan`, `/parax:plan-case`, `/parax:implement`,
 `/parax:review`, and `/parax:ship`. Then continue the current task.
 
-Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
+Then run `touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.first-loop-tip-shown" 2>/dev/null || true`.
 
 Skip this section if `ACTIVATED` and `FIRST_LOOP_SHOWN` are both `yes`.
 ## Upgrade check
@@ -317,13 +331,13 @@ Options:
 Run the chosen command, then always run:
 
 ```bash
-touch ~/.parax/.explain-prompted 2>/dev/null || true
+touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" 2>/dev/null || true
 ```
 
 Tell the user once, in their current language, that they can change this setting any time with
 `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default` or the corresponding `terse` command.
 
-If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (user already chose by command — that counts as answered): don't ask, just run `touch ~/.parax/.explain-prompted 2>/dev/null || true`.
+If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (user already chose by command — that counts as answered): don't ask, just run `touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" 2>/dev/null || true`.
 
 Skip this section if `EXPLAIN_PROMPTED` is `yes` or the session is not `interactive`.
 ## AskUserQuestion Format
@@ -429,6 +443,8 @@ D-numbering: first question in a skill invocation is `D1`; increment yourself. T
 ELI10 is always present, in the user's current language, not function names. Recommendation is ALWAYS present. Keep the `(recommended)` label; AUTO_DECIDE depends on it.
 
 Completeness: use `Completeness: N/10` only when options differ in coverage. 10 = complete, 7 = happy path, 3 = shortcut. If options differ in kind, write: `Note: options differ in kind, not coverage — no completeness score.`
+
+Accepted shortcuts leave a trail: when the user selects an option that is BOTH Completeness ≤ 7 AND a durable-scope call (architecture or scope cut, never a turn-level choice), record it right away with `printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts write`, where `DECISION_JSON` is `{"decision":"...","rationale":"<the ceiling of this choice and when to upgrade to the complete option>","scope":"repo","source":"user"}`. Record only the user's explicit choice, never on your own initiative. If the write fails, report the actual error, do not claim it was saved, and continue the current step.
 
 Pros / cons: use ✅ and ❌. Minimum 2 pros and 1 con per option when the choice is real; Minimum 40 characters per bullet. Hard-stop escape for one-way/destructive confirmations: `✅ No cons — this is a hard-stop choice`.
 

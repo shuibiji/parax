@@ -55,7 +55,7 @@ const LEDGER_TYPES: Record<string, {readers: string[]; note?: string}> = {
     "design-review": {readers: ["dashboard"]},
     "design-review-lite": {readers: ["dashboard"]},
     "plan-eng-review": {readers: ["implement", "codex", "dashboard"]},
-    "plan-case": {readers: ["implement"]},
+    "plan-case": {readers: ["plan-case"], note: "The producing stage retains its completion receipt"},
     "qa": {readers: ["review"]},
     "review": {readers: ["ship", "codex", "dashboard"]},
     "codex-review": {readers: ["codex", "dashboard"]},
@@ -131,12 +131,13 @@ describe("ledger writer and reader alignment", () => {
         expect(missing.join(", "), "Audit-only prose declarations are missing").toBe("");
     });
 
-    test("plan-case design identity is consumed by Implement", () => {
+    test("Implement consumes typed CASE and mockups without design run IDs", () => {
         const implement = read("skills/implement/SKILL.md");
-        expect(implement).toContain("newest matching ledger row");
-        expect(implement).toContain("design_review_run_id");
-        expect(implement).toContain("approved_mockup_run_ids");
-        expect(read("skills/plan-case/SKILL.md")).toContain("`/implement` consumes its exact");
+        expect(implement).toContain("PLAN_SNAPSHOT.caseReport");
+        expect(implement).toContain("PLAN_SNAPSHOT.approvedMockups");
+        expect(implement).not.toContain("design_review_run_id");
+        expect(implement).not.toContain("approved_mockup_run_ids");
+        expect(read("skills/plan-case/SKILL.md")).toContain("PLAN_CASE_REVIEW_RECORDS");
     });
 
     test("every audit-only type has a writer", () => {

@@ -11,5 +11,5 @@
  */
 export function genSlugSetup(): string {
     return `Preamble bash has verified the plugin and set \`$SLUG\` (project slug).
-Use \`$SLUG\` for all per-project store paths: \`~/.parax/projects/$SLUG/\`.`;
+Use \`$SLUG\` for all per-project store paths: \`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/\`.`;
 }

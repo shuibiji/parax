@@ -35,7 +35,7 @@ afterEach(() => {
     }
 });
 
-describe("gstack-aligned local Browser contract", () => {
+describe("local Browser profile, address, and untrusted content contract", () => {
     test("uses one global default Profile while project daemon state stays isolated", () => {
         const root = fixture();
         const first = browserPaths(root, "owner-one");

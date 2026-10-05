@@ -3,59 +3,68 @@
  */
 
 import type {BuildContext} from ".";
-
-// 独立复核共用的输入和决定边界
-const COMMON_REVIEW = `Ask whether the user wants one independent review before approaches are compared.
-If they decline, set \`independentReviewEvidence\` to \`null\` and continue.
-
-If they accept, give the reviewer one complete structured summary containing the requirement, repository
-evidence, the related Plan selected for this discussion, external findings the user allowed, and the
-confirmed premises. Include the repository root and every cited file path. The reviewer answers directly
-from the supplied context, without opening repository files, using tools or skills, or delegating the review.
-When the context does not establish a repository fact, the reviewer names the missing evidence instead of
-investigating it.
-
-Ask the reviewer for four things: the strongest interpretation of the requirement, the most important
-missed evidence, any confirmed premise it challenges or \`none\`, and the consequence for the approach
-comparison. Keep at most one usable review result. If no reviewer returns substantive findings, set
-\`independentReviewEvidence\` to \`null\` and continue without claiming independent evidence.
-
-Show a usable result before applying it. When it could change a confirmed premise, let the user keep the
-premise, revise it, or investigate further. Record the review and the user's decision in
-\`independentReviewEvidence\`; never treat the reviewer's opinion as the user's decision.`;
+import {FILESYSTEM_BOUNDARY} from "./gen-planning-voice-protocol.ts";
 
 /**
- * 生成 Claude 宿主的 Codex 优先复核规则
- * @returns Codex 调用和 Claude 后备调用规则
- */
-function claudeReview(): string {
-    return `${COMMON_REVIEW}
-
-When the user accepts the review, prefer one fresh Codex review when Codex reviews are enabled and
-available. If it returns no usable result, use one fresh Claude subagent. Stop dispatching as soon as one
-usable result returns, and never call more than one reviewer of either kind.`;
-}
-
-/**
- * 生成 Codex 宿主的原生独立复核规则
- * @returns Codex 子代理调用和 Claude 能力后备规则
- */
-function codexReview(): string {
-    return `${COMMON_REVIEW}
-
-When the user accepts the review, use one fresh Codex reviewer. If it returns no usable result, use one
-connected Claude reviewer when the current session provides that capability. Otherwise continue with
-\`independentReviewEvidence\` set to \`null\`; do not substitute the authoring context or another Codex
-reviewer.`;
-}
-
-/**
- * 生成 Plan 阶段宿主感知的单次独立复核规则
+ * 生成 Plan 阶段的单次独立复核规则
  *
- * 由 plan Skill 在前提确认后和方案比较前消费
+ * 由 plan Skill 在前提确认后和方案比较前消费，Codex 宿主不生成这一步
  * @param ctx 构建上下文
- * @returns 当前宿主的独立复核规则
+ * @returns Claude 宿主的独立复核规则，Codex 宿主为空字符串
  */
 export function genPlanIndependentReview(ctx: BuildContext): string {
-    return (ctx.hostName ?? "claude") === "codex" ? codexReview() : claudeReview();
+    if ((ctx.hostName ?? "claude") === "codex") {
+        return "";
+    }
+    return `## Independent Review (optional)
+
+Check whether Codex is installed:
+
+\`\`\`bash
+command -v codex >/dev/null 2>&1 && echo "CODEX_AVAILABLE" || echo "CODEX_NOT_AVAILABLE"
+\`\`\`
+
+Whether or not Codex is installed, use AskUserQuestion to ask whether the user wants one independent review
+before approaches are compared. If they decline, set \`independentReviewEvidence\` to \`null\` and continue to
+Phase 4.
+
+If they accept, assemble one structured summary as the review prompt: the requirement, the key answers, the
+repository evidence, the related Plan selected for this discussion, the external findings the user allowed,
+the confirmed premises, and the codebase context. Include the repository root and every cited file path. The
+reviewer may read the repository, read-only. Start the prompt with this boundary:
+
+> ${FILESYSTEM_BOUNDARY.replace(/\n/g, "\n> ")}
+
+Then ask for four answers, direct and terse: the strongest interpretation of the requirement, the most
+important missed evidence, the confirmed premise it challenges (or \`none\`), and the consequence for the
+approach comparison.
+
+**When Codex is available,** write the prompt with the Write tool to a new unique file under
+\`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. In one Bash call with a 5-minute timeout (\`timeout: 300000\`), set
+\`PROMPT_FILE\` to that exact path and run:
+
+\`\`\`bash
+: "\${PROMPT_FILE:?set PROMPT_FILE to the exact prompt path}"
+ERR_FILE="$PROMPT_FILE.err"
+REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
+codex exec "$(cat "$PROMPT_FILE")" -C "$REPO_ROOT" -s read-only -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null 2>"$ERR_FILE"
+CODEX_STATUS=$?
+cat "$ERR_FILE"
+rm -f -- "$PROMPT_FILE" "$ERR_FILE"
+exit "$CODEX_STATUS"
+\`\`\`
+
+If the call times out, remove \`PROMPT_FILE\` and \`$PROMPT_FILE.err\` with their exact paths. When Codex is not
+installed, or its error output contains \`auth\`, \`login\`, \`unauthorized\`, or \`API key\`, or it times out, or it
+returns no content, dispatch one fresh Claude subagent with the Agent tool and the same prompt. If the subagent
+also fails or times out, say that the independent review is unavailable, set \`independentReviewEvidence\` to
+\`null\`, and continue to Phase 4. Keep at most one usable result.
+
+Show a usable result in full, verbatim, under \`SECOND OPINION (Codex):\` or \`SECOND OPINION (Claude subagent):\`.
+Then summarize it in three to five bullets: where you agree, where you disagree and why, and whether the
+challenged premise changes your recommendation. When the review challenges a confirmed premise, use
+AskUserQuestion to let the user revise that premise or keep it. Record the review and the user's decision in
+\`independentReviewEvidence\`; never treat the reviewer's opinion as the user's decision.
+
+---`;
 }

@@ -1,0 +1,39 @@
+/**
+ * @fileoverview 验证 Autoplan 复核片段的宿主分支与参数边界
+ */
+import {describe, expect, test} from "bun:test";
+import type {BuildContext} from "../scripts/resolvers";
+import {genAutoplanVoiceRules} from "../scripts/resolvers/gen-autoplan-voice-rules.ts";
+
+const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
+const fragments = ["setup", "plan-review", "eng-review", "classification", "phase-order",
+    "user-challenge-trigger", "eng-architecture-override", "outside-skip", "verification",
+    "final-summary", "audit", "important-gates"];
+
+describe("Autoplan voice fragments", () => {
+    for (const hostName of ["claude", "codex"]) {
+        test.each(fragments)(`${hostName} renders %s`, (fragment) => {
+            const output = genAutoplanVoiceRules({...ctx, hostName}, fragment);
+            expect(output.length).toBeGreaterThan(0);
+            expect(output).not.toContain("undefined");
+        });
+        test.each([undefined, "", "unknown", "constructor", "__proto__"])(
+            `${hostName} rejects fragment %s`, (fragment) => {
+                expect(() => genAutoplanVoiceRules({...ctx, hostName}, fragment)).toThrow();
+            },
+        );
+    }
+    test("uses Claude when the host is omitted", () => {
+        for (const fragment of fragments) {
+            expect(genAutoplanVoiceRules(ctx, fragment))
+                .toBe(genAutoplanVoiceRules({...ctx, hostName: "claude"}, fragment));
+        }
+    });
+    test("Codex reports unavailable voices through the parent transaction", () => {
+        const audit = genAutoplanVoiceRules({...ctx, hostName: "codex"}, "audit");
+        expect(audit).toContain('source: "unavailable"');
+        expect(audit).toContain("consensusConfirmed: 0");
+        expect(audit).toContain("write-autoplan");
+        expect(audit).toContain("Do not publish separate voice rows");
+    });
+});

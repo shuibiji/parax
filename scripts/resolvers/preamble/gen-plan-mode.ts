@@ -16,7 +16,7 @@ export function genPlanMode(tier: number): string {
         : "AskUserQuestion (any variant — `mcp__*__AskUserQuestion` or native; see \"AskUserQuestion Format → Tool resolution\") satisfies plan mode's end-of-turn requirement. If AskUserQuestion is unavailable or a call fails, follow the AskUserQuestion Format failure fallback: `headless` → BLOCKED; `interactive` → the prose fallback (also satisfies end-of-turn).";
     return `## Plan Mode Safe Operations
 
-In plan mode, allowed because they inform the plan: Bash, Read, \`codex exec\`/\`codex review\`, writes to \`~/.parax/\`, writes to the plan file, and \`open\` for generated artifacts.
+In plan mode, allowed because they inform the plan: Bash, Read, \`codex exec\`/\`codex review\`, writes to the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`), writes to the plan file, and \`open\` for generated artifacts.
 
 ## Skill Invocation During Plan Mode
 

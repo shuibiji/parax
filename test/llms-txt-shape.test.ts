@@ -26,7 +26,7 @@ function templateNames(root: string): string[] {
 describe("gen-llms-txt — shape and completeness", () => {
     const generated = generateLlmsTxt({root: ROOT, strict: true});
 
-    test("emits the parax capability index without gstack-only command sections", () => {
+    test("emits the parax capability index without Browse or Design command sections", () => {
         expect(generated.skills).toHaveLength(28);
         expect(generated.content.startsWith("# parax\n\n> ")).toBe(true);
         expect(generated.content.endsWith("\n")).toBe(true);
@@ -83,6 +83,24 @@ describe("gen-llms-txt — strict mode", () => {
             rmSync(root, {recursive: true, force: true});
         }
     });
+
+    test("non-strict mode skips the skill with a warning", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-llms-txt-"));
+        try {
+            const badDir = join(root, "skills", "badskill");
+            const goodDir = join(root, "skills", "goodskill");
+            mkdirSync(badDir, {recursive: true});
+            mkdirSync(goodDir, {recursive: true});
+            writeFileSync(join(badDir, "SKILL.md.tmpl"), "---\nname: badskill\n---\nbody\n");
+            writeFileSync(join(goodDir, "SKILL.md.tmpl"), "---\nname: goodskill\ndescription: Does one thing. More detail.\n---\n");
+            const generated = generateLlmsTxt({root});
+            expect(generated.warnings).toEqual(["skill skills/badskill/SKILL.md.tmpl: missing name or description in frontmatter"]);
+            expect(generated.skills.map((skill) => skill.name)).toEqual(["goodskill"]);
+            expect(generated.content).toContain("- [/goodskill](skills/goodskill/SKILL.md): Does one thing.\n");
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
 });
 
 describe("gen-llms-txt — published output", () => {
@@ -105,6 +123,16 @@ describe("gen-llms-txt — published output", () => {
         }
     });
 
+    test("command-line dry run reports the committed file as current", () => {
+        const result = Bun.spawnSync([process.execPath, join(ROOT, "scripts", "gen-llms-txt.ts"), "--dry-run", "--strict"], {
+            cwd: ROOT,
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString()).toContain("[gen-llms-txt] up to date");
+    });
+
     test("committed llms.txt matches the current templates", () => {
         const generated = generateLlmsTxt({root: ROOT, strict: true});
         expect(readFileSync(join(ROOT, "llms.txt"), "utf8")).toBe(generated.content);
@@ -114,5 +142,38 @@ describe("gen-llms-txt — published output", () => {
         const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {files?: unknown};
         expect(pkg.files).toBeArray();
         expect(pkg.files as unknown[]).toContain("llms.txt");
+    });
+});
+
+
+describe("llms CLI dry-run isolation", () => {
+    test.each(["missing", "stale"])("rejects %s output without writing it", async (state) => {
+        const root = mkdtempSync(join(tmpdir(), "parax-llms-cli-"));
+        try {
+            const skillDir = join(root, "skills", "sample");
+            mkdirSync(skillDir, {recursive: true});
+            writeFileSync(join(skillDir, "SKILL.md.tmpl"), "---\nname: sample\ndescription: Sample capability.\n---\n");
+            const output = join(root, "llms.txt");
+            if (state === "stale") {
+                writeFileSync(output, "stale\n");
+            }
+            const cli = join(root, "scripts", "gen-llms-txt.js");
+            const build = await Bun.build({entrypoints: [join(ROOT, "scripts/gen-llms-txt.ts")], target: "bun", outdir: join(root, "scripts"), naming: "gen-llms-txt.js"});
+            expect(build.success, String(build.logs)).toBe(true);
+            expect(existsSync(cli)).toBe(true);
+            const result = Bun.spawnSync([process.execPath, cli, "--dry-run", "--strict"], {
+                cwd: root, stdout: "pipe", stderr: "pipe",
+                env: {...process.env, HOME: root, PARAX_STATE_ROOT: join(root, "state"), TMPDIR: root},
+            });
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr.toString()).toContain("OUT OF DATE");
+            if (state === "stale") {
+                expect(readFileSync(output, "utf8")).toBe("stale\n");
+            } else {
+                expect(existsSync(output)).toBe(false);
+            }
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
     });
 });

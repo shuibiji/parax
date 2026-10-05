@@ -572,8 +572,6 @@ describe("review-log write and read round trip", () => {
                 unresolved: 0,
                 issues_found: 0,
                 critical_gaps: 0,
-                design_review_run_id: "none",
-                approved_mockup_run_ids: [],
             },
             {
                 ...ledgerBase("plan-case"),
@@ -675,7 +673,7 @@ describe("review-log write and read round trip", () => {
             ["type", "ts", "status", "source", "plan", "commit"],
             [
                 "type", "ts", "status", "commit", "plan", "unresolved", "issues_found",
-                "critical_gaps", "design_review_run_id", "approved_mockup_run_ids",
+                "critical_gaps",
             ],
             [
                 "type", "ts", "status", "commit", "plan",

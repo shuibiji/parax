@@ -1,0 +1,35 @@
+/**
+ * @fileoverview 验证并行执行建议按宿主区分且不写进 Plan
+ */
+import {describe, expect, test} from "bun:test";
+
+import type {BuildContext} from "../scripts/resolvers/index.ts";
+import {genImplementationParallelismAdvisory} from "../scripts/resolvers/gen-implementation-parallelism-advisory.ts";
+
+/**
+ * 构造指定宿主的最小构建上下文
+ * @param hostName 宿主名称
+ */
+function context(hostName: string): BuildContext {
+    return {skillName: "plan-eng-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", hostName};
+}
+
+describe("genImplementationParallelismAdvisory", () => {
+    test("Claude may suggest worktree isolation", () => {
+        expect(genImplementationParallelismAdvisory(context("claude"))).toContain("`isolation: \"worktree\"`");
+    });
+
+    test("Codex neither mentions the Agent tool nor dispatches work", () => {
+        const output = genImplementationParallelismAdvisory(context("codex"));
+        expect(output).not.toContain("Agent tool");
+        expect(output).toContain("do NOT dispatch work");
+    });
+
+    test("both hosts keep the advice out of the Plan", () => {
+        for (const host of ["claude", "codex"]) {
+            const output = genImplementationParallelismAdvisory(context(host));
+            expect(output).toContain("This is advisory only");
+            expect(output).toContain("`## Implementation Tasks`");
+        }
+    });
+});

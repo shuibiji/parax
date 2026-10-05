@@ -610,8 +610,6 @@ describe("project-plan review evidence", () => {
             unresolved: 0,
             critical_gaps: 0,
             issues_found: 0,
-            design_review_run_id: "none",
-            approved_mockup_run_ids: [],
         });
         writeReview(repo, home, {
             type: "outside-voice",

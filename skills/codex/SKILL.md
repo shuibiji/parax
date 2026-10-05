@@ -27,7 +27,7 @@ if [ ! -d "${PARAX_ROOT}/bin" ]; then
   exit 1
 fi
 
-if ! SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)"); then
+if ! SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts); then
   echo "ERROR: unable to derive the ParaX project slug."
   exit 1
 fi
@@ -60,7 +60,7 @@ echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 # Two signals drive the explain-level prompt: whether we already asked (marker file)
 # and whether the user ever set it explicitly (is-set). A plain get falls back to the default
 # and so cannot tell "unset" from "set to default" — the guidance section needs is-set.
-_EXPLAIN_PROMPTED=$([ -f ~/.parax/.explain-prompted ] && echo "yes" || echo "no")
+_EXPLAIN_PROMPTED=$([ -f "${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" ] && echo "yes" || echo "no")
 _EXPLAIN_LEVEL_SET=$(bun ${PARAX_ROOT}/bin/parax-config.ts is-set explain_level 2>/dev/null || echo "false")
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
 echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
@@ -75,8 +75,8 @@ _SESSION_KIND=$(bun ${PARAX_ROOT}/bin/parax-session-kind.ts 2>/dev/null || echo 
 case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
 
-_ACTIVATED=$([ -f ~/.parax/.activated ] && echo "yes" || echo "no")
-_FIRST_LOOP_SHOWN=$([ -f ~/.parax/.first-loop-tip-shown ] && echo "yes" || echo "no")
+_ACTIVATED=$([ -f "${PARAX_STATE_ROOT:-$HOME/.parax}/.activated" ] && echo "yes" || echo "no")
+_FIRST_LOOP_SHOWN=$([ -f "${PARAX_STATE_ROOT:-$HOME/.parax}/.first-loop-tip-shown" ] && echo "yes" || echo "no")
 echo "ACTIVATED: $_ACTIVATED"
 echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
 # First-run project detection: run the detector ONLY on the first-ever skill run
@@ -104,13 +104,13 @@ echo "PARAX_PLAN_MODE: $PARAX_PLAN_MODE"
 ```
 ## Plan Mode Safe Operations
 
-In plan mode, allowed because they inform the plan: Bash, Read, `codex exec`/`codex review`, writes to `~/.parax/`, writes to the plan file, and `open` for generated artifacts.
+In plan mode, allowed because they inform the plan: Bash, Read, `codex exec`/`codex review`, writes to the ParaX state root (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), writes to the plan file, and `open` for generated artifacts.
 
 ## Skill Invocation During Plan Mode
 
 If the user invokes a skill in plan mode, the skill takes precedence over generic plan mode behavior. **Treat the skill file as executable instructions, not reference.** Follow it in its documented order; the first AskUserQuestion is the workflow entering plan mode, not a violation of it. AskUserQuestion (any variant — `mcp__*__AskUserQuestion` or native; see "AskUserQuestion Format → Tool resolution") satisfies plan mode's end-of-turn requirement. If AskUserQuestion is unavailable or a call fails, follow the AskUserQuestion Format failure fallback: `headless` → BLOCKED; `interactive` → the prose fallback (also satisfies end-of-turn). At a STOP point, stop immediately. Do not continue the workflow or call ExitPlanMode there. Commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" execute. Call ExitPlanMode only after the skill workflow completes, or if the user tells you to cancel the skill or leave plan mode.
 Preamble bash has verified the plugin and set `$SLUG` (project slug).
-Use `$SLUG` for all per-project store paths: `~/.parax/projects/$SLUG/`.
+Use `$SLUG` for all per-project store paths: `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/`.
 ## Voice
 
 Direct product and engineering judgment that still fits the user, audience, purpose, and situation.
@@ -200,6 +200,20 @@ and API responses, exercise the relevant behavior and failure paths, and record 
 Escalate after 3 failed attempts, uncertain security-sensitive changes, or scope
 you cannot verify. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
+## Operational Self-Improvement
+
+Before completing, review the session for durable learnings and log each one. This step always runs;
+it does not depend on something feeling noteworthy. A durable learning is a project quirk, command fix,
+pitfall, or pattern that would save 5+ minutes in a future session. If the review finds none, state
+"No durable learnings this session" in the completion summary.
+
+```bash
+printf '%s' '{"type":"operational","key":"<short-key>","insight":"<one-line description>","confidence":<1-10>,"source":"observed","skill":"<this skill>"}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log
+```
+
+The command must exit zero before a learning is reported as saved. Do not log obvious facts or one-time
+transient errors. A Skill's own Capture Learnings step still applies.
+
 ## Plan Status Footer
 
 `/plan-review`, `/plan-design-review`, `/plan-eng-review`, and `/codex review`
@@ -278,10 +292,10 @@ Map each token to this meaning:
 Then run (best-effort):
 
 ```bash
-touch ~/.parax/.activated 2>/dev/null || true
+touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.activated" 2>/dev/null || true
 ```
 
-If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git, or nothing actionable): show nothing, just run `touch ~/.parax/.activated 2>/dev/null || true`.
+If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit` (headless, non-git, or nothing actionable): show nothing, just run `touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.activated" 2>/dev/null || true`.
 
 Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: explain once, in the user's
 current language, that ParaX is most useful when one complete loop is finished. Show the exact
@@ -289,7 +303,7 @@ sequence **plan → autoplan → plan-case → implement → review → ship** a
 `/parax:plan`, `/parax:autoplan`, `/parax:plan-case`, `/parax:implement`,
 `/parax:review`, and `/parax:ship`. Then continue the current task.
 
-Then run `touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true`.
+Then run `touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.first-loop-tip-shown" 2>/dev/null || true`.
 
 Skip this section if `ACTIVATED` and `FIRST_LOOP_SHOWN` are both `yes`.
 ## Upgrade check
@@ -319,13 +333,13 @@ Options:
 Run the chosen command, then always run:
 
 ```bash
-touch ~/.parax/.explain-prompted 2>/dev/null || true
+touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" 2>/dev/null || true
 ```
 
 Tell the user once, in their current language, that they can change this setting any time with
 `bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level default` or the corresponding `terse` command.
 
-If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (user already chose by command — that counts as answered): don't ask, just run `touch ~/.parax/.explain-prompted 2>/dev/null || true`.
+If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (user already chose by command — that counts as answered): don't ask, just run `touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" 2>/dev/null || true`.
 
 Skip this section if `EXPLAIN_PROMPTED` is `yes` or the session is not `interactive`.
 ## AskUserQuestion Format
@@ -431,6 +445,8 @@ D-numbering: first question in a skill invocation is `D1`; increment yourself. T
 ELI10 is always present, in the user's current language, not function names. Recommendation is ALWAYS present. Keep the `(recommended)` label; AUTO_DECIDE depends on it.
 
 Completeness: use `Completeness: N/10` only when options differ in coverage. 10 = complete, 7 = happy path, 3 = shortcut. If options differ in kind, write: `Note: options differ in kind, not coverage — no completeness score.`
+
+Accepted shortcuts leave a trail: when the user selects an option that is BOTH Completeness ≤ 7 AND a durable-scope call (architecture or scope cut, never a turn-level choice), record it right away with `printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts write`, where `DECISION_JSON` is `{"decision":"...","rationale":"<the ceiling of this choice and when to upgrade to the complete option>","scope":"repo","source":"user"}`. Record only the user's explicit choice, never on your own initiative. If the write fails, report the actual error, do not claim it was saved, and continue the current step.
 
 Pros / cons: use ✅ and ❌. Minimum 2 pros and 1 con per option when the choice is real; Minimum 40 characters per bullet. Hard-stop escape for one-way/destructive confirmations: `✅ No cons — this is a hard-stop choice`.
 
@@ -841,7 +857,7 @@ ledger record so the plan file's review report can show that a codex review ran
 (the dashboard gives codex-review no row of its own):
 
 ```bash
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 echo '{"type":"codex-review","status":"<clean|issues_found>","gate":"<pass|fail|advisory>","findings":N,"findings_fixed":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
@@ -920,7 +936,7 @@ rely on that. To give the user follow-ups, wrap the consult like this:
 ```bash
 # same single slug algorithm as every other consumer — writer (adapter) and
 # reader (this block) always agree on the path
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 SESSION_FILE="$HOME/.parax/projects/$SLUG/codex-session.json"
 if [ ! -f "$SESSION_FILE" ]; then
   echo "NO_SESSION"
@@ -1011,6 +1027,10 @@ Update the plan file so review status is visible to anyone reading the plan.
 4. Otherwise run the deterministic default-selection block. It selects the newest canonical filename
    for the current branch, not the newest mtime, and then strictly reads that exact path.
 
+Published filenames separate the author and branch with `--`:
+`{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`. The default matches the complete branch
+segment after that separator; never infer a branch from an ambiguous author/branch boundary.
+
 An explicit or carried path that cannot be read is an error. STOP and report it; silently replacing it
 would act on a different requirement.
 
@@ -1022,9 +1042,14 @@ PLAN_FILE=""
 if [ -n "$PLAN_BRANCH" ] && [ -d "$PLAN_DIR" ]; then
   PLAN_BRANCH_KEY=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$PLAN_BRANCH") || exit $?
   PLAN_FILE=$(
-    find "$PLAN_DIR" -maxdepth 1 -type f -name "*-$PLAN_BRANCH_KEY-plan-*.md" -print 2>/dev/null |
+    find "$PLAN_DIR" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-*.md" -print 2>/dev/null |
       LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\.md$' |
+      while IFS= read -r _PLAN_CANDIDATE; do
+        _PLAN_STAMP="${_PLAN_CANDIDATE##*-plan-}"
+        printf '%s\t%s\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"
+      done |
       LC_ALL=C sort -r |
+      cut -f2- |
       while IFS= read -r _PLAN_CANDIDATE; do
         printf '%s\n' "$_PLAN_CANDIDATE"
         break
@@ -1066,7 +1091,12 @@ if [ -d "$PLAN_DIR" ]; then
   done < <(
     find "$PLAN_DIR" -maxdepth 1 -type f -name '*-plan-*.md' -print 2>/dev/null |
       LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\.md$' |
-      LC_ALL=C sort -r
+      while IFS= read -r _PLAN_CANDIDATE; do
+        _PLAN_STAMP="${_PLAN_CANDIDATE##*-plan-}"
+        printf '%s\t%s\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"
+      done |
+      LC_ALL=C sort -r |
+      cut -f2-
   )
 fi
 if [ "$_PLAN_FOUND" = false ]; then
@@ -1092,7 +1122,7 @@ nodes, semantic body grammar, or byte contract. STOP and report the parser error
 content or let malformed nodes influence this workflow.
 
 Exit 0 returns one canonical JSON object with fields in this order: `planPath`, `body`,
-`planBase`, `failureModes`, `implementationTasks`, `caseReport`, `approvedMockups`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
+`planBase`, `failureModes`, `engFailureModes`, `implementationTasks`, `caseReport`, `approvedMockups`, `proposedDesign`, and `approvedDesignDirection`. Retain that complete object as
 `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its `body` and typed
 fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a
 second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
@@ -1102,7 +1132,7 @@ second node parser, rescan after selection, or use `Supersedes` to choose a Plan
    plan-eng-review) come from these records, not from memory:
 
 ```bash
-SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts "$(git remote get-url origin 2>/dev/null || pwd)" 2>/dev/null || echo "unknown")
+SLUG=$(bun ${PARAX_ROOT}/bin/parax-slug.ts 2>/dev/null || echo "unknown")
 bun ${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
 ```
 
@@ -1131,9 +1161,13 @@ type logs different fields:
 
 - **plan-review**: `status`, `unresolved`, `issues_found`, `commit`
   → Findings: "{issues_found} issues"
-- **plan-design-review**: `status`, `unresolved`, `issues_found`, `visual_status`,
-  `design_review_run_id`, `approved_mockup_run_ids`, `commit`
-  → Findings: "{issues_found} issues, visual {visual_status}, {approved_mockup_run_ids.length} approved runs"
+- **plan-design-review**:
+  - Standalone: `status`, `initial_score`, `overall_score`, `unresolved`,
+    `decisions_made`, `commit`
+    → Findings: "score {initial_score}/10 → {overall_score}/10, {unresolved} unresolved, {decisions_made} decisions"
+  - `via:"autoplan"`: `status`, `issues_found`, `unresolved`, `commit`
+    → Findings: "{issues_found} issues, {unresolved} unresolved"
+    Do not invent scores or decision counts for Autoplan records.
 - **plan-eng-review**: `status`, `unresolved`, `critical_gaps`, `issues_found`, `commit`
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
 - **review** (diff-scoped code review; can occupy the Eng Review row as "(DIFF)"):
@@ -1162,7 +1196,7 @@ Produce this markdown table:
 
 **Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
 basename. **Design Review row** — aggregate `type:"plan-design-review"` entries for the
-current plan basename and show `visual_status` separately from the overall status.
+current plan basename and use the matching standalone or Autoplan field set above.
 **Eng Review row** — first scope both types to the current plan basename
 (exclude `plan:"none"` and other plans' records — the same rule the Review Status
 verdict uses), then show whichever is more recent between `type:"plan-eng-review"`

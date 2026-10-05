@@ -210,8 +210,12 @@ export function danglingGenerators(root: string): string[] {
 export function rawCodexExecOffenders(files: {path: string; content: string}[]): string[] {
     const out: string[] = [];
     for (const {path, content} of files) {
-        // 适配器自身是唯一允许点;校验脚本要引用被禁模式名才能检查它,一并豁免
-        if (path.endsWith("parax-codex.ts") || path.endsWith("scripts/skill-check.ts")) {
+        // 适配器和 /plan 独立复核可以直接调用;校验脚本要引用被禁模式名才能检查它,一并豁免
+        if (
+            path.endsWith("parax-codex.ts")
+            || path.endsWith("scripts/skill-check.ts")
+            || path.endsWith("scripts/resolvers/gen-plan-independent-review.ts")
+        ) {
             continue;
         }
         // 逐行匹配:行内成对反引号包裹的是工具名文案,豁免;围栏代码块里的真命令行不含行内反引号,仍会命中。

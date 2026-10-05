@@ -8,7 +8,7 @@ import {homedir} from "node:os";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {isOneWayDoor} from "../scripts/one-way-doors.ts";
 import {getConfigValue} from "./parax-config.ts";
-import {slugify} from "./parax-slug.ts";
+import {deriveSlug} from "./parax-slug.ts";
 
 /**
  * 表示问题编号到偏好值的映射
@@ -85,25 +85,11 @@ function stateRoot(): string {
 }
 
 /**
- * 生成当前项目的状态桶代号
- *
- * @returns 由远端地址或当前目录生成的项目代号
- */
-function resolveSlug(): string {
-  const result = Bun.spawnSync(["git", "remote", "get-url", "origin"], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const remote = result.exitCode === 0 ? result.stdout.toString().trim() : "";
-  return slugify(remote || process.cwd());
-}
-
-/**
  * 定位当前项目的偏好文件
  * @returns 偏好文件绝对路径
  */
 function prefFile(): string {
-  return `${stateRoot()}/projects/${resolveSlug()}/question-preferences.json`;
+  return `${stateRoot()}/projects/${deriveSlug()}/question-preferences.json`;
 }
 
 /**

@@ -119,8 +119,6 @@ function writeReview(fx: Fixture, type = "plan-review") {
         issues_found: 0,
         unresolved: 0,
         critical_gaps: 0,
-        design_review_run_id: "none",
-        approved_mockup_run_ids: [],
         commit: run(fx, ["git", "rev-parse", "--short", "HEAD"]).stdout.trim(),
     };
     return run(fx, ["bun", join(ROOT, "bin", "parax-review-log.ts"), "write"], JSON.stringify(record));

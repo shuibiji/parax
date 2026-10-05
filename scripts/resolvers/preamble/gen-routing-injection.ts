@@ -10,15 +10,13 @@ import {
  * 生成前言阶段的宿主路由提议
  *
  * 由 autoplan codegraph codex design-consultation design-html design-review design-shotgun
- * implement learn upgrade plan plan-case plan-design-review plan-eng-review plan-review
+ * implement plan plan-case plan-design-review plan-eng-review plan-review
  * plan-tune qa qa-only review 和 ship Skills 消费，用于首次添加全局路由或记录拒绝选择
- * @param _tier 前言层级
  * @param binDir ParaX 命令目录表达式
  * @param hostName 目标宿主名称
  * @returns 路由提议和写入规则
  */
 export function genRoutingInjection(
-    _tier: number,
     binDir: string,
     hostName = "claude",
 ): string {

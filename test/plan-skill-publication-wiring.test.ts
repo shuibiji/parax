@@ -62,15 +62,15 @@ describe("Plan Skill publication wiring", () => {
         }
     });
 
-    test("orders context and clarification before related Plan discovery", () => {
+    test("orders related Plan discovery before the first clarifying question", () => {
         const text = template();
         const context = text.indexOf("## Phase 1: Context Gathering");
-        const questions = text.indexOf("## Phase 2: Requirement Clarification");
         const discover = text.indexOf("## Phase 2.5: Related Plan Discovery");
+        const questions = text.indexOf("## Phase 2: Requirement Clarification");
         const premises = text.indexOf("## Phase 3: Premise Challenge");
         expect(context).toBeGreaterThan(-1);
-        expect(context).toBeLessThan(questions);
-        expect(questions).toBeLessThan(discover);
-        expect(discover).toBeLessThan(premises);
+        expect(context).toBeLessThan(discover);
+        expect(discover).toBeLessThan(questions);
+        expect(questions).toBeLessThan(premises);
     });
 });

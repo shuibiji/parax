@@ -16,7 +16,6 @@ import {
     decisionPaths,
     filterByScope,
     readActive,
-    rebuildSnapshot,
     supersedeDecision,
     type ActiveDecision,
     type DecisionPaths,
@@ -57,10 +56,12 @@ function gitOutput(...args: string[]): string {
 
 /**
  * 读取当前分支名称
- * @returns 分支名称或空值
+ * @returns 分支名称，不在任何分支上时为 HEAD，不在 Git 仓库中时为空值
  */
 function currentBranch(): string | undefined {
-    return gitOutput("branch", "--show-current") || undefined;
+    return gitOutput("branch", "--show-current")
+        || gitOutput("rev-parse", "--abbrev-ref", "HEAD")
+        || undefined;
 }
 
 /**
@@ -184,15 +185,12 @@ export function dispatchDecision(args: readonly string[]): number {
             case "read-active":
                 output(datamarkRows(readActive(paths)));
                 return 0;
-            case "rebuild":
-                output(rebuildSnapshot(paths));
-                return 0;
             case "compact":
                 output(compactDecisions(paths));
                 return 0;
             default:
                 throw new Error(
-                    "usage: parax-decision.ts <write|supersede|redact|recent|search|read-active|rebuild|compact>",
+                    "usage: parax-decision.ts <write|supersede|redact|recent|search|read-active|compact>",
                 );
         }
     } catch (error) {

@@ -39,7 +39,7 @@ else
       baseState=unresolvable
       diffLines=0
     else
-      _tracked_lines=$(printf '%s\n' "$_diff" | grep '^[+-]' | grep -v '^[+-]\{3\}' | wc -l)
+      _tracked_lines=$(printf '%s\n' "$_diff" | awk '/^diff / { in_hunk = 0 } /^@@ / { in_hunk = 1; next } in_hunk && /^[+-]/ { count++ } END { print count + 0 }')
       diffLines=$((_tracked_lines + _untracked_lines))
       if [ -z "$_diff" ] && [ "$_has_untracked" = no ]; then
         baseState=no-diff

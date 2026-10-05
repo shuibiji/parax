@@ -149,7 +149,7 @@ Never read `~/.parax/projects/$SLUG/config.json` directly or recover partial set
   review. In standalone mode, require an explicit audit choice when several candidates apply; do not
   select the newest. This static code review consumes existing browser evidence but must not claim it
   ran a browser, captured screenshots, or completed `/design-review` itself.
-  In pipeline mode, when `PLAN_SNAPSHOT.designEvidence.approvedMockups` is non-empty, choose only a
+  In pipeline mode, when `PLAN_SNAPSHOT.approvedMockups` is non-empty, choose only a
   finalized audit bound to that exact Plan and run:
   ```bash
   VISUAL_COMPARISON_RUN_DIR="<exact-audit-dir>" \

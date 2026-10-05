@@ -134,11 +134,12 @@ describe("working-tree content is the change baseline", () => {
         expect(output).toMatch(/\\?`commit\\?` is audit trail only/);
     });
 
-    test("fails open when an older record has no content fingerprint", () => {
-        expect(output, "Missing file_sha has no fail-open rule")
-            .toMatch(/unknowable\.\s*Fail OPEN: raise the\s*finding rather than suppress it/);
-        expect(output, "Missing file_sha can still fall back to commit")
-            .toMatch(/Do NOT fall back to the record's \\?`commit\\?`/);
+    test("fails open when the current skipped file is unreadable", () => {
+        const flat = output.replace(/\s+/g, " ");
+        expect(flat).toContain("Every skipped entry has a strictly parsed `file_sha`");
+        expect(flat).toContain("If the file is unreadable now, what the user saw cannot be compared");
+        expect(flat).toContain("Fail OPEN: raise the finding rather than suppress it");
+        expect(flat).toContain("Do NOT fall back to the record's `commit`");
     });
 
     test("explains why a commit alone is insufficient", () => {

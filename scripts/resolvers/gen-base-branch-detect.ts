@@ -42,7 +42,7 @@ everywhere in the prompts below.`;
 /**
  * 生成工作流开始阶段的基线分支探测规则
  *
- * 由 plan implement review ship 和 codex Skills 在差异检查前消费
+ * 由 implement plan-design-review review ship 和 codex Skills 在差异检查前消费
  * @param skillName Skill 名称
  * @returns 当前 Skill 的基线分支探测规则
  */

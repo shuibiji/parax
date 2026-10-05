@@ -5,7 +5,7 @@
 /**
  * 生成计划消费阶段的前置 Skill 提议规则
  *
- * 由 autoplan plan-review plan-eng-review 和 plan-case Skills 在找不到计划时消费
+ * 由 autoplan plan-eng-review 和 plan-case Skills 在找不到计划时消费
  * @returns 内联运行 Plan 或停止当前流程的提议规则
  */
 export function genBenefitsFrom(): string {
@@ -39,7 +39,7 @@ right where we left off."
 
 Read \`\${PARAX_ROOT}/skills/plan/SKILL.md\` and follow it inline to
 produce the plan — skip plan's Preamble block (already in your context) and
-its Next Steps section (that's /plan's hand-off to its own next stage; you're
+its Phase 6: Handoff section (that's /plan's hand-off to its own next stage; you're
 only borrowing /plan here, so resume this skill's work instead).
 
 When /plan completes, keep its exact canonical \`PLAN_FILE\` and strict

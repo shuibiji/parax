@@ -12,11 +12,15 @@ import {
     utimesSync,
     writeFileSync,
 } from "node:fs";
-import {tmpdir} from "node:os";
+import {tmpdir, userInfo} from "node:os";
 import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
+import {slugify} from "../bin/parax-slug.ts";
+
 const ROOT = join(import.meta.dir, "..");
+// 计划文件名中的系统登录名段
+const LOGIN = slugify(userInfo().username);
 const TEMPLATE = join(ROOT, "skills", "plan", "SKILL.md.tmpl");
 const WRITING_TEMPLATE = join(ROOT, "skills", "plan", "sections", "plan-writing.md.tmpl");
 const WRITING_GENERATED = join(ROOT, "skills", "plan", "sections", "plan-writing.md");
@@ -259,7 +263,7 @@ describe("Plan confirmation and publication contract", () => {
         expect(text).toContain("Show both and ask the user to confirm or correct them");
         expect(text).toContain("Complete Plan draft — Accept, Revise, or Restart?");
         expect(text).toContain("show the complete draft again, and repeat this decision");
-        expect(text).toContain("return to Phase 2: Requirement Clarification");
+        expect(text).toContain("return to Phase 2.5: Related Plan Discovery and continue into Phase 2");
         expect(text).toContain("Do not publish or enter Phase 6");
     });
 
@@ -282,7 +286,8 @@ describe("Plan confirmation and publication contract", () => {
 
         expect(formalPlans(fx)).toEqual([basename(result.planPath)]);
         expect(result.planPath.startsWith(`${fx.planDir}/`)).toBe(true);
-        expect(basename(result.planPath)).toMatch(/^planfixture-main-plan-\d{8}-\d{6}\.md$/);
+        expect(basename(result.planPath)).toMatch(/^.+--main-plan-\d{8}-\d{6}\.md$/);
+        expect(basename(result.planPath).startsWith(`${LOGIN}--main-plan-`)).toBe(true);
         expect(result.snapshot.planPath).toBe(result.planPath);
         expect(result.snapshot.planBase.supersedes).toBeNull();
         expect(result.snapshot.planBase.sections.problemStatement)
@@ -344,7 +349,7 @@ describe("Plan confirmation and publication contract", () => {
 describe("formal Plan publication", () => {
     test("publishes one accepted Plan and links the latest Plan on the current branch", () => {
         const fx = fixture();
-        const prior = "planfixture-main-plan-20260820-000000.md";
+        const prior = "planfixture--main-plan-20260820-000000.md";
         const priorPath = join(fx.planDir, prior);
         const priorBody = "# Plan\n\n## Problem Statement\nPrior requirement.\n";
         mkdirSync(fx.planDir, {recursive: true});
@@ -354,7 +359,8 @@ describe("formal Plan publication", () => {
         const published = publishedResult(publishPlan(fx));
         const plan = published.planPath;
         expect(plan.startsWith(`${fx.planDir}/`)).toBe(true);
-        expect(basename(plan)).toMatch(/^planfixture-main-plan-\d{8}-\d{6}\.md$/);
+        expect(basename(plan)).toMatch(/^.+--main-plan-\d{8}-\d{6}\.md$/);
+        expect(basename(plan).startsWith(`${LOGIN}--main-plan-`)).toBe(true);
         expect(formalPlans(fx)).toEqual([prior, basename(plan)].sort());
         expect(readFileSync(priorPath, "utf8")).toBe(priorBody);
         expect(managedTemps(fx)).toEqual([]);
@@ -369,9 +375,10 @@ describe("formal Plan publication", () => {
         const fx = fixture();
         mkdirSync(fx.planDir, {recursive: true});
         const plans = [
-            ["planfixture-main-plan-20260820-000000.md", 3],
-            ["planfixture-main-plan-20260820-000001.md", 1],
-            ["planfixture-feature-plan-20260820-000002.md", 4],
+            ["planfixture--main-plan-20260820-000000.md", 3],
+            ["planfixture--main-plan-20260820-000001.md", 1],
+            ["planfixture--feature-plan-20260820-000002.md", 4],
+            ["other-user--topic-main-plan-20260820-000003.md", 5],
         ] as const;
         for (const [name, modifiedAt] of plans) {
             const path = join(fx.planDir, name);
@@ -383,7 +390,17 @@ describe("formal Plan publication", () => {
         const parsed = snapshot(fx, published);
 
         expect(parsed.planBase.supersedes)
-            .toBe("planfixture-main-plan-20260820-000001.md");
+            .toBe("planfixture--main-plan-20260820-000001.md");
+    });
+
+    test("does not derive Supersedes from an ambiguous filename", () => {
+        const fx = fixture();
+        mkdirSync(fx.planDir, {recursive: true});
+        const prior = join(fx.planDir, "other-user-topic-main-plan-20260820-000000.md");
+        writeFileSync(prior, "# Plan\n\n## Problem Statement\nPrior requirement.\n");
+        expect(snapshot(fx, prior).planPath).toBe(prior);
+        const published = publishedResult(publishPlan(fx));
+        expect(published.snapshot.planBase.supersedes).toBeNull();
     });
 
     test("rejects malformed semantic input before any formal path appears", () => {
@@ -418,17 +435,16 @@ describe("formal Plan publication", () => {
         }
     });
 
-    test("rejects detached HEAD before allocating a formal Plan", () => {
+    test("publishes from detached HEAD under the head branch segment", () => {
         const fx = fixture();
         const detached = spawnSync("git", ["checkout", "--detach", "-q"], {
             cwd: fx.repo,
             encoding: "utf8",
         });
         expect(detached.status, detached.stderr).toBe(0);
-        const result = publishPlan(fx);
-        expect(result.status).toBe(2);
-        expect(result.stderr).toContain("PLAN: DETACHED_HEAD");
-        expect(formalPlans(fx)).toEqual([]);
+        const published = publishedResult(publishPlan(fx));
+        expect(basename(published.planPath).startsWith(`${LOGIN}--head-plan-`)).toBe(true);
+        expect(formalPlans(fx)).toEqual([basename(published.planPath)]);
         expect(managedTemps(fx)).toEqual([]);
     });
 
@@ -480,7 +496,7 @@ describe("formal Plan publication", () => {
         const atomicId = "123e4567-e89b-42d3-a456-426614174000";
         const active = join(
             fx.planDir,
-            `planfixture-main-plan-20260820-000000.md.${process.pid}.${atomicId}.tmp`,
+            `planfixture--main-plan-20260820-000000.md.${process.pid}.${atomicId}.tmp`,
         );
         writeFileSync(active, "active writer\n");
 

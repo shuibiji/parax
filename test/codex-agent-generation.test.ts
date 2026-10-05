@@ -49,24 +49,12 @@ function occurrences(body: string, phrase: string): number {
 }
 
 describe("host-aware agent resolvers", () => {
-    test("Plan independent review uses one host-aware reviewer with one fallback", () => {
+    test("Plan independent review runs only on the Claude host with one Claude fallback", () => {
         const claudeReview = genPlanIndependentReview(CLAUDE_CONTEXT);
-        expect(claudeReview).toContain(
-            "prefer one fresh Codex review when Codex reviews are enabled and",
-        );
-        expect(claudeReview).toContain(
-            "If it returns no usable result, use one fresh Claude subagent",
-        );
-        expect(claudeReview).toContain("never call more than one reviewer of either kind");
-
-        const codexReview = genPlanIndependentReview(CODEX_CONTEXT);
-        expect(codexReview).toContain("use one fresh Codex reviewer");
-        expect(codexReview.replace(/\s+/g, " ")).toContain(
-            "use one connected Claude reviewer when the current session provides that capability",
-        );
-        expect(codexReview.replace(/\s+/g, " ")).toContain(
-            "do not substitute the authoring context or another Codex reviewer",
-        );
+        expect(claudeReview).toContain("codex exec");
+        expect(claudeReview).toContain("dispatch one fresh Claude subagent with the Agent tool");
+        expect(claudeReview).toContain("Keep at most one usable result");
+        expect(genPlanIndependentReview(CODEX_CONTEXT)).toBe("");
 
         const claudeSetup = genAutoplanVoiceRules(CLAUDE_CONTEXT, "setup");
         expect(claudeSetup).toContain("Keep the Claude subagent only");
@@ -248,20 +236,15 @@ describe("Codex generated skills use the native agent protocol", () => {
         expect(autoplan).toContain("Intake → cross-model availability");
     });
 
-    test("plan emits one host-aware independent review before alternatives", () => {
+    test("plan goes from premises to alternatives without an independent review", () => {
         const out = skill("plan");
         const premise = "## Phase 3: Premise Challenge";
-        const review = "Ask whether the user wants one independent review before approaches are compared.";
         const alternatives = "## Phase 4: Alternatives Generation";
         expect(occurrences(out, premise)).toBe(1);
-        expect(occurrences(out, review)).toBe(1);
         expect(occurrences(out, alternatives)).toBe(1);
-        expect(out.indexOf(premise)).toBeLessThan(out.indexOf(review));
-        expect(out.indexOf(review)).toBeLessThan(out.indexOf(alternatives));
-        expect(out).toContain("use one fresh Codex reviewer");
-        expect(out.replace(/\s+/g, " ")).toContain(
-            "use one connected Claude reviewer when the current session provides that capability",
-        );
+        expect(out.indexOf(premise)).toBeLessThan(out.indexOf(alternatives));
+        expect(out).not.toContain("## Independent Review (optional)");
+        expect(out).not.toContain("SECOND OPINION (Codex):");
     });
 
     test("plan engineering review uses host-neutral workspace guidance", () => {

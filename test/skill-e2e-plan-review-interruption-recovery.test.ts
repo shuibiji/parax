@@ -264,7 +264,7 @@ function setup(options: SceneOptions): Scene {
         || options.focusedScopeReview === true
         || options.focusedFinalization !== undefined;
     if (focusedReview) {
-        // 按 gstack 的 E2E 夹具规则只提取本场景执行的生产章节
+        // 只提取本场景执行的生产章节
         const reviewSource = readFileSync(
             join(ROOT, "skills", "plan-review", "sections", "review-sections.md"),
             "utf8",

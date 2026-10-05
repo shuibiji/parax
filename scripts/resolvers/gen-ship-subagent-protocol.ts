@@ -63,7 +63,8 @@ export function genShipSubagentProtocol(ctx: BuildContext, fragment?: string): s
     const fragments = (ctx.hostName ?? "claude") === "codex"
         ? CODEX_FRAGMENTS
         : CLAUDE_FRAGMENTS;
-    const value = fragments[fragment];
+    // 只查片段表自己的名字，防止原型链名字被当作合法片段
+    const value = Object.hasOwn(fragments, fragment) ? fragments[fragment] : undefined;
     if (value === undefined) {
         throw new Error(`unknown SHIP_SUBAGENT_PROTOCOL fragment "${fragment}"`);
     }

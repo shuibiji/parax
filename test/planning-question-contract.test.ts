@@ -103,7 +103,7 @@ describe("plan question ownership", () => {
         const text = compact(PLAN_WRITING);
         expect(text).toContain("Only after Accept");
         expect(text).toContain("Accept, Revise, or Restart");
-        expect(text).toContain("return to Phase 2: Requirement Clarification");
+        expect(text).toContain("return to Phase 2.5: Related Plan Discovery");
         expect(text).toContain("Do not publish or enter Phase 6");
         expect(text).toContain("parax-plan.ts publish");
         expect(text.match(/<parax-qid:plan-publication-approve>/g)).toHaveLength(1);
@@ -113,15 +113,14 @@ describe("plan question ownership", () => {
 
     test("material independent-review challenges return the premise decision to the user", () => {
         const review = compact(genPlanIndependentReview(buildContext("plan")));
-        expect(review).toContain("Ask whether the user wants one independent review");
-        expect(review).toContain("When it could change a confirmed premise");
-        expect(review).toContain("answers directly from the supplied context");
+        expect(review).toContain("Whether or not Codex is installed, use AskUserQuestion");
+        expect(review).toContain("The reviewer may read the repository, read-only.");
         expect(review).toContain(
-            "without opening repository files, using tools or skills, or delegating the review",
+            "When the review challenges a confirmed premise, use AskUserQuestion to let the user revise that premise or keep it",
         );
-        expect(review).toContain("names the missing evidence instead of investigating it");
-        expect(review).toContain("let the user keep the premise, revise it, or investigate further");
         expect(review).toContain("never treat the reviewer's opinion as the user's decision");
+        expect(review).not.toContain("without opening repository files");
+        expect(review).not.toContain("investigate further");
     });
 });
 

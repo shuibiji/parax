@@ -8,7 +8,7 @@ import {homedir} from "node:os";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {hasInjection} from "../lib/jsonl-store.ts";
-import {slugify} from "./parax-slug.ts";
+import {deriveSlug} from "./parax-slug.ts";
 
 // 提问日志允许的来源
 const ALLOWED_SOURCES = [
@@ -134,24 +134,11 @@ function stateRoot(): string {
 }
 
 /**
- * 根据远端地址或当前目录生成项目代号
- * @returns 项目代号
- */
-function resolveSlug(): string {
-    const result = Bun.spawnSync(["git", "remote", "get-url", "origin"], {
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    const remote = result.exitCode === 0 ? result.stdout.toString().trim() : "";
-    return slugify(remote || process.cwd());
-}
-
-/**
  * 返回当前项目的问题日志路径
  * @returns 问题日志路径
  */
 function questionLogFile(): string {
-    return `${stateRoot()}/projects/${resolveSlug()}/question-log.jsonl`;
+    return `${stateRoot()}/projects/${deriveSlug()}/question-log.jsonl`;
 }
 
 /**

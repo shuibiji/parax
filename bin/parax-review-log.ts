@@ -65,7 +65,6 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
     "plan-eng-review": {
         required: [
             "plan", "unresolved", "issues_found", "critical_gaps",
-            "design_review_run_id", "approved_mockup_run_ids",
         ],
         optional: ["via"],
         statuses: ["clean", "issues_found"],
@@ -134,7 +133,7 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
 
 // Autoplan 批量发布仍使用自己的设计评审字段
 const AUTOPLAN_DESIGN_REVIEW_CONTRACT: ReviewContract = {
-    required: ["plan", "unresolved", "issues_found", "visual_status", "design_review_run_id", "approved_mockup_run_ids"],
+    required: ["plan", "unresolved", "issues_found", "visual_status"],
     optional: ["via"],
     statuses: ["clean", "issues_found"],
 };
@@ -567,20 +566,6 @@ function enumFieldError(
 }
 
 /**
- * 校验字符串数组字段
- * @param record 评审记录
- * @param field 字段名
- * @returns 校验错误或空值
- */
-function stringArrayError(record: Record<string, unknown>, field: string): string {
-    const value = record[field];
-    return Array.isArray(value)
-        && value.every((item) => typeof item === "string" && item.trim() !== "")
-        ? ""
-        : `${field} must be an array of non-empty strings`;
-}
-
-/**
  * 校验代码评审清单的嵌套记录
  * @param record 评审记录
  * @returns 校验错误或空值
@@ -756,21 +741,11 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         return "coverage_pct must be -1 or an integer in [0, 100]";
     }
     for (const field of [
-        "design_review_run_id", "audit_id", "report_path", "version", "visual_audit_id",
+        "audit_id", "report_path", "version", "visual_audit_id",
     ]) {
         const value = record[field];
         if (value !== undefined && (typeof value !== "string" || value.trim() === "")) {
             return `${field} must be a non-empty string`;
-        }
-    }
-    if (record["approved_mockup_run_ids"] !== undefined) {
-        const error = stringArrayError(record, "approved_mockup_run_ids");
-        if (error) {
-            return error;
-        }
-        const runIds = record["approved_mockup_run_ids"] as string[];
-        if (new Set(runIds).size !== runIds.length) {
-            return "approved_mockup_run_ids must not contain duplicates";
         }
     }
 
@@ -1632,7 +1607,6 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
         root["engineeringReview"],
         [
             "status", "unresolved", "issuesFound", "criticalGaps",
-            "designReviewRunId", "approvedMockupRunIds",
         ],
         "Autoplan engineeringReview",
     );
@@ -1661,7 +1635,6 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
             root["designReview"],
             [
                 "status", "unresolved", "issuesFound", "visualStatus",
-                "designReviewRunId", "approvedMockupRunIds",
             ],
             "Autoplan designReview",
         );
@@ -1671,8 +1644,6 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
             unresolved: designReview["unresolved"],
             issues_found: designReview["issuesFound"],
             visual_status: designReview["visualStatus"],
-            design_review_run_id: designReview["designReviewRunId"],
-            approved_mockup_run_ids: designReview["approvedMockupRunIds"],
             via: "autoplan",
         });
     }
@@ -1682,8 +1653,6 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
         unresolved: engineeringReview["unresolved"],
         issues_found: engineeringReview["issuesFound"],
         critical_gaps: engineeringReview["criticalGaps"],
-        design_review_run_id: engineeringReview["designReviewRunId"],
-        approved_mockup_run_ids: engineeringReview["approvedMockupRunIds"],
         via: "autoplan",
     }, {
         type: "autoplan-voices",

@@ -18,6 +18,8 @@ export const PROPOSED_DESIGN_HEADING = "## Proposed DESIGN.md";
 export const APPROVED_DESIGN_DIRECTION_HEADING = "## Approved Design Direction";
 // 失败模式的固定二级标题
 export const FAILURE_MODES_HEADING = "## Failure Modes";
+// 工程评审失败模式的固定二级标题
+export const ENG_FAILURE_MODES_HEADING = "## Eng Review Failure Modes";
 // 实施任务的固定二级标题
 export const IMPLEMENTATION_TASKS_HEADING = "## Implementation Tasks";
 // 独立评审证据的固定二级标题
@@ -48,7 +50,13 @@ const PLAN_BODY_HEADINGS = [
     APPROVED_DESIGN_DIRECTION_HEADING,
     APPROVED_MOCKUPS_HEADING,
     FAILURE_MODES_HEADING,
+    ENG_FAILURE_MODES_HEADING,
     IMPLEMENTATION_TASKS_HEADING,
+] as const;
+// 工程评审失败模式表格的固定表头和分隔行
+const ENG_FAILURE_MODES_TABLE_HEADER = [
+    "| CODE PATH | WHAT CAN GO WRONG | TEST? | ERROR HANDLING? | USER SEES |",
+    "|-----------|-------------------|-------|-----------------|-----------|",
 ] as const;
 // 条件生成且不得重复的计划章节
 const PLAN_SINGLETON_HEADINGS = [
@@ -72,6 +80,15 @@ export interface FailureMode {
     userSees: string;
     test: string;
     logged: "yes" | "no" | "partial";
+}
+
+// 工程评审失败模式节点中的一行
+export interface EngFailureMode {
+    codePath: string;
+    failure: string;
+    test: "yes" | "no";
+    errorHandling: "yes" | "no";
+    userSees: "clear" | "silent";
 }
 
 // 实施任务的具体时间
@@ -341,6 +358,7 @@ export function replacePlanBase(text: string, draft: PlanBaseDraft): string {
         APPROVED_DESIGN_DIRECTION_HEADING,
         APPROVED_MOCKUPS_HEADING,
         FAILURE_MODES_HEADING,
+        ENG_FAILURE_MODES_HEADING,
         IMPLEMENTATION_TASKS_HEADING,
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
@@ -457,6 +475,48 @@ export function extractFailureModes(text: string): FailureMode[] | null {
 }
 
 /**
+ * 解析工程评审失败模式节点的固定五列表格
+ * @param text 完整计划正文
+ * @returns 工程评审失败模式记录，不存在节点时返回空值
+ */
+export function extractEngFailureModes(text: string): EngFailureMode[] | null {
+    const body = sectionBody(text, ENG_FAILURE_MODES_HEADING);
+    if (body === null) {
+        return null;
+    }
+    const lines = body.trim().split("\n");
+    if (
+        lines.length < 3
+        || lines[0] !== ENG_FAILURE_MODES_TABLE_HEADER[0]
+        || lines[1] !== ENG_FAILURE_MODES_TABLE_HEADER[1]
+    ) {
+        throw new Error("Eng Review Failure Modes must start with the fixed five-column table");
+    }
+    return lines.slice(2).map((line) => {
+        const cells = tableCells(line, 5, "Eng Review Failure Modes");
+        if (!/^(yes|no)$/.test(cells[2]!)) {
+            throw new Error("Eng Review Failure Modes TEST? must be yes or no");
+        }
+        if (!/^(yes|no)$/.test(cells[3]!)) {
+            throw new Error("Eng Review Failure Modes ERROR HANDLING? must be yes or no");
+        }
+        if (!/^(clear|silent)$/.test(cells[4]!)) {
+            throw new Error("Eng Review Failure Modes USER SEES must be clear or silent");
+        }
+        if (line !== `| ${cells.join(" | ")} |`) {
+            throw new Error("Eng Review Failure Modes rows must use canonical Markdown table spacing");
+        }
+        return {
+            codePath: cells[0]!,
+            failure: cells[1]!,
+            test: cells[2] as EngFailureMode["test"],
+            errorHandling: cells[3] as EngFailureMode["errorHandling"],
+            userSees: cells[4] as EngFailureMode["userSees"],
+        };
+    });
+}
+
+/**
  * 解析实施任务节点的固定任务语法
  * @param text 完整计划正文
  * @returns 实施任务和可选空任务说明，不存在节点时返回空值
@@ -477,13 +537,7 @@ export function extractImplementationTasks(text: string): ImplementationTasks | 
             "Implementation Tasks must contain task records or one italic placeholder",
         );
     }
-    const prefix = lines.slice(0, taskStart).filter((line) => line !== "");
-    const normalizedPrefix = prefix.join(" ");
-    if (
-        prefix.length > 0
-        && !normalizedPrefix.startsWith("Synthesized from this review's findings.")
-        && !(prefix.length === 1 && prefix[0]!.startsWith("**Scope:** "))
-    ) {
+    if (lines.slice(0, taskStart).some((line) => line !== "")) {
         throw new Error("Implementation Tasks contains an unknown preamble");
     }
     const taskLines = lines.slice(taskStart);
@@ -561,7 +615,7 @@ function markdownCell(value: string, label: string): string {
 /**
  * 用结构化记录替换失败模式节点
  * @param text 完整计划正文
- * @param rows 失败模式记录
+ * @param rows 失败模式记录，为空时移除节点
  * @returns 固定表头和固定位置的计划正文
  */
 export function replaceFailureModes(
@@ -569,7 +623,7 @@ export function replaceFailureModes(
     rows: readonly FailureMode[],
 ): string {
     if (rows.length === 0) {
-        throw new Error("Failure Modes requires at least one record");
+        return `${removeSections(text, new Set([FAILURE_MODES_HEADING]))}\n`;
     }
     const body = [
         "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |",
@@ -595,6 +649,50 @@ export function replaceFailureModes(
     ].join("\n");
     const without = removeSections(text, new Set([FAILURE_MODES_HEADING]));
     return insertSectionBefore(without, FAILURE_MODES_HEADING, body, [
+        ENG_FAILURE_MODES_HEADING,
+        IMPLEMENTATION_TASKS_HEADING,
+        REVIEW_REPORT_HEADING,
+        CASE_REPORT_HEADING,
+    ]);
+}
+
+/**
+ * 用本轮工程评审的记录整节替换工程评审失败模式节点
+ * @param text 完整计划正文
+ * @param rows 工程评审失败模式记录，为空时移除节点
+ * @returns 固定表头和固定位置的计划正文
+ */
+export function replaceEngFailureModes(
+    text: string,
+    rows: readonly EngFailureMode[],
+): string {
+    if (rows.length === 0) {
+        return `${removeSections(text, new Set([ENG_FAILURE_MODES_HEADING]))}\n`;
+    }
+    const body = [
+        ...ENG_FAILURE_MODES_TABLE_HEADER,
+        ...rows.map((row, index) => {
+            if (!/^(yes|no)$/.test(row.test)) {
+                throw new Error(`Eng Review Failure Modes row ${index + 1} has invalid test value`);
+            }
+            if (!/^(yes|no)$/.test(row.errorHandling)) {
+                throw new Error(`Eng Review Failure Modes row ${index + 1} has invalid errorHandling value`);
+            }
+            if (!/^(clear|silent)$/.test(row.userSees)) {
+                throw new Error(`Eng Review Failure Modes row ${index + 1} has invalid userSees value`);
+            }
+            const values = [
+                row.codePath,
+                row.failure,
+                row.test,
+                row.errorHandling,
+                row.userSees,
+            ].map((value, column) => markdownCell(value, `Eng Review Failure Modes row ${index + 1} column ${column + 1}`));
+            return `| ${values.join(" | ")} |`;
+        }),
+    ].join("\n");
+    const without = removeSections(text, new Set([ENG_FAILURE_MODES_HEADING]));
+    return insertSectionBefore(without, ENG_FAILURE_MODES_HEADING, body, [
         IMPLEMENTATION_TASKS_HEADING,
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
@@ -669,25 +767,6 @@ export function replaceImplementationTasks(
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
     ]);
-}
-
-/**
- * 合并聚合任务并在空结果时保留现有有效节点
- * @param text 完整计划正文
- * @param tasks 聚合得到的任务
- * @param placeholder 无任务时的说明
- * @returns 合并后的计划正文
- */
-export function mergeImplementationTasks(
-    text: string,
-    tasks: readonly ImplementationTaskDraft[],
-    placeholder: string | null,
-): string {
-    const rendered = replaceImplementationTasks(text, tasks, placeholder);
-    if (tasks.length === 0 && extractImplementationTasks(text) !== null) {
-        return text;
-    }
-    return rendered;
 }
 
 /**
@@ -782,6 +861,7 @@ export function replaceProposedDesign(text: string, body: string): string {
         APPROVED_DESIGN_DIRECTION_HEADING,
         APPROVED_MOCKUPS_HEADING,
         FAILURE_MODES_HEADING,
+        ENG_FAILURE_MODES_HEADING,
         "## Implementation Tasks",
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
@@ -814,6 +894,7 @@ export function replaceApprovedDesignDirection(text: string, body: string): stri
     return insertSectionBefore(without, APPROVED_DESIGN_DIRECTION_HEADING, content, [
         APPROVED_MOCKUPS_HEADING,
         FAILURE_MODES_HEADING,
+        ENG_FAILURE_MODES_HEADING,
         "## Implementation Tasks",
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
@@ -927,6 +1008,7 @@ export function replaceApprovedMockups(text: string, input: unknown): string {
     }
     return insertSectionBefore(without, APPROVED_MOCKUPS_HEADING, approvedMockupTable(rows), [
         FAILURE_MODES_HEADING,
+        ENG_FAILURE_MODES_HEADING,
         IMPLEMENTATION_TASKS_HEADING,
         REVIEW_REPORT_HEADING,
         CASE_REPORT_HEADING,
@@ -1084,12 +1166,16 @@ export function checkPlanArtifactShape(text: string): string[] {
     const failureModes = sections.filter(
         (section) => section.heading === FAILURE_MODES_HEADING,
     );
+    const engFailureModes = sections.filter(
+        (section) => section.heading === ENG_FAILURE_MODES_HEADING,
+    );
     const implementationTasks = sections.filter(
         (section) => section.heading === IMPLEMENTATION_TASKS_HEADING,
     );
     const tasks = implementationTasks[0];
     for (const [matches, parse] of [
         [failureModes, extractFailureModes],
+        [engFailureModes, extractEngFailureModes],
         [implementationTasks, extractImplementationTasks],
     ] as const) {
         if (matches.length === 1) {

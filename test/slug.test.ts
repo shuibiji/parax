@@ -1,12 +1,58 @@
 /**
  * @fileoverview 验证项目标识和分支名称清洗的命令行行为
  */
-import {describe, expect, test} from "bun:test";
-import {join} from "node:path";
+import {afterEach, describe, expect, test} from "bun:test";
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {basename, join} from "node:path";
 import {projectDir, sanitizeBranch, slugify} from "../bin/parax-slug.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "bin/parax-slug.ts");
+const dirs: string[] = [];
+
+/**
+ * 创建没有 origin 的临时仓库和其中的子目录
+ * @returns 仓库根目录、子目录和隔离的状态目录
+ */
+function originlessRepo(): {repo: string; subdir: string; home: string; state: string} {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "parax-slug-")));
+    dirs.push(root);
+    const repo = join(root, "originless-project");
+    const subdir = join(repo, "packages", "web");
+    const home = join(root, "home");
+    mkdirSync(subdir, {recursive: true});
+    mkdirSync(home);
+    const init = Bun.spawnSync(["git", "init", "-q", "-b", "main", repo], {stdout: "pipe", stderr: "pipe"});
+    expect(init.exitCode, init.stderr.toString()).toBe(0);
+    return {repo, subdir, home, state: join(root, "state")};
+}
+
+/**
+ * 在指定目录用隔离状态运行 ParaX 命令
+ * @param cwd 命令工作目录
+ * @param env 隔离环境变量
+ * @param args 命令和参数
+ * @param stdin 标准输入正文
+ * @returns 标准输出
+ */
+function runIn(cwd: string, env: Record<string, string>, args: string[], stdin?: string): string {
+    const result = Bun.spawnSync(["bun", ...args], {
+        cwd,
+        env: {...process.env, ...env},
+        stdin: stdin === undefined ? undefined : Buffer.from(stdin),
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    return result.stdout.toString();
+}
+
+afterEach(() => {
+    for (const dir of dirs.splice(0)) {
+        rmSync(dir, {recursive: true, force: true});
+    }
+});
 
 /**
  * 执行项目标识命令
@@ -76,6 +122,51 @@ describe("project slug", () => {
     test("emits only safe slug characters", () => {
         const dirty = slugify("a/b\\c;d`e$f'g\"h i");
         expect(dirty).toMatch(/^[a-zA-Z0-9._-]*$/);
+    });
+});
+
+describe("project slug resolution without origin", () => {
+    test("uses the repository root name from a subdirectory", () => {
+        const fx = originlessRepo();
+        const env = {HOME: fx.home, PARAX_STATE_ROOT: fx.state};
+        expect(runIn(fx.subdir, env, [BIN])).toBe("originless-project");
+        expect(runIn(fx.repo, env, [BIN])).toBe("originless-project");
+    });
+
+    test("uses the current directory name outside a Git repository", () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), "parax-slug-plain-")));
+        dirs.push(root);
+        const plain = join(root, "plain-folder");
+        mkdirSync(plain);
+        const env = {HOME: root, PARAX_STATE_ROOT: join(root, "state"), GIT_CEILING_DIRECTORIES: root};
+        expect(runIn(plain, env, [BIN])).toBe(basename(plain));
+    });
+
+    test("stores the Plan and the Decision Log of a subdirectory run under one project directory", () => {
+        const fx = originlessRepo();
+        const env = {HOME: fx.home, PARAX_STATE_ROOT: fx.state};
+        const sections = Object.fromEntries([
+            "motivation", "constraints", "narrowestWedge", "nonGoals", "premises",
+            "approachesConsidered", "recommendedApproach", "risksAndDrawbacks", "dependencies",
+            "openQuestions", "successCriteria", "distributionPlan", "nextSteps",
+        ].map((field) => [field, null]));
+        runIn(fx.subdir, env, [join(ROOT, "bin/parax-plan.ts"), "publish"], JSON.stringify({
+            problemStatement: "Publish from a subdirectory.",
+            ...sections,
+            independentReviewEvidence: null,
+        }));
+        runIn(fx.subdir, env, [join(ROOT, "bin/parax-decision.ts"), "write"], JSON.stringify({
+            decision: "Keep one project directory",
+            rationale: "Every consumer derives the project from the repository root",
+            scope: "repo",
+            source: "user",
+            confidence: 8,
+        }));
+
+        expect(readdirSync(join(fx.state, "projects"))).toEqual(["originless-project"]);
+        const project = join(fx.state, "projects", "originless-project");
+        expect(readdirSync(project).some((name) => /-main-plan-\d{8}-\d{6}\.md$/.test(name))).toBe(true);
+        expect(existsSync(join(project, "decisions.jsonl"))).toBe(true);
     });
 });
 

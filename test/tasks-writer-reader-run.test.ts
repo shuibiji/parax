@@ -82,7 +82,6 @@ describe("phase task producer to consumer lineage", () => {
     test("Autoplan consumes the strict phase family through the supported Plan writer", () => {
         const source = text("bin/parax-phase-tasks.ts");
         expect(source).toContain('"replace-tasks"');
-        expect(source).not.toContain('"merge-tasks"');
         expect(source).toContain("phase task aggregate could not update staged Plan");
         const autoplan = text("skills/autoplan/SKILL.md");
         expect(autoplan).toContain("parax-phase-tasks.ts aggregate-staged");

@@ -3,7 +3,7 @@
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {createHash} from "node:crypto";
-import {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {appendFileSync, cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -25,6 +25,19 @@ const roots: string[] = [];
 const hash = (value: string | Buffer): string => {
     return createHash("sha256").update(value).digest("hex");
 };
+
+/**
+ * 在临时仓库里复制一份已安装的 Pretext 包
+ * @param prefix 临时目录前缀
+ * @returns 临时仓库根目录和包目录
+ */
+function copiedPackage(prefix: string): {repoRoot: string; packageRoot: string} {
+    const repoRoot = mkdtempSync(join(tmpdir(), prefix));
+    roots.push(repoRoot);
+    const packageRoot = join(repoRoot, "node_modules", "@chenglou", "pretext");
+    cpSync(join(ROOT, "node_modules", "@chenglou", "pretext"), packageRoot, {recursive: true});
+    return {repoRoot, packageRoot};
+}
 
 afterEach(() => {
     for (const root of roots.splice(0)) {
@@ -85,5 +98,25 @@ describe("Pretext deterministic asset", () => {
         await expect(buildPretextAssets({repoRoot: ROOT, assetsRoot, check: true}))
             .rejects.toThrow(/stale pretext asset/i);
         expect(readFileSync(built.jsPath, "utf8")).toBe("mutated\n");
+    });
+
+    test("rejects an installed package that differs from the audited one", async () => {
+        const metadata = copiedPackage("parax-pretext-metadata-");
+        const manifestPath = join(metadata.packageRoot, "package.json");
+        const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {version: string};
+        manifest.version = "9.9.9";
+        writeFileSync(manifestPath, JSON.stringify(manifest));
+        await expect(buildPretextAssets({repoRoot: metadata.repoRoot, assetsRoot: join(metadata.repoRoot, "out")}))
+            .rejects.toThrow(/unexpected Pretext package metadata/);
+
+        const license = copiedPackage("parax-pretext-license-");
+        appendFileSync(join(license.packageRoot, "LICENSE"), "changed\n");
+        await expect(buildPretextAssets({repoRoot: license.repoRoot, assetsRoot: join(license.repoRoot, "out")}))
+            .rejects.toThrow(/license bytes do not match/);
+
+        const source = copiedPackage("parax-pretext-source-");
+        appendFileSync(join(source.packageRoot, "dist", "layout.js"), "\nexport const paraxChanged = 1;\n");
+        await expect(buildPretextAssets({repoRoot: source.repoRoot, assetsRoot: join(source.repoRoot, "out")}))
+            .rejects.toThrow(/does not match the audited deterministic build/);
     });
 });

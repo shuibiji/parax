@@ -69,16 +69,26 @@ export function sanitizeBranch(raw: string): string {
 }
 
 /**
- * 从 Git 远端或当前目录推导项目代号
+ * 按 origin、仓库根目录、当前目录的顺序推导项目代号
+ * @param cwd 推导所在的目录
  * @returns 当前项目代号
  */
-export function deriveSlug(): string {
+export function deriveSlug(cwd: string = process.cwd()): string {
     const remote = Bun.spawnSync(["git", "remote", "get-url", "origin"], {
+        cwd,
         stdout: "pipe",
         stderr: "pipe",
     });
     const url = remote.stdout?.toString().trim() || "";
-    return slugify(url || process.cwd());
+    if (url) {
+        return slugify(url);
+    }
+    const root = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {
+        cwd,
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return slugify(root.stdout?.toString().trim() || cwd);
 }
 
 /**

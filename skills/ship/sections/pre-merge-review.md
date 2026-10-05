@@ -168,7 +168,7 @@ else
       baseState=unresolvable
       diffLines=0
     else
-      _tracked_lines=$(printf '%s\n' "$_diff" | grep '^[+-]' | grep -v '^[+-]\{3\}' | wc -l)
+      _tracked_lines=$(printf '%s\n' "$_diff" | awk '/^diff / { in_hunk = 0 } /^@@ / { in_hunk = 1; next } in_hunk && /^[+-]/ { count++ } END { print count + 0 }')
       diffLines=$((_tracked_lines + _untracked_lines))
       if [ -z "$_diff" ] && [ "$_has_untracked" = no ]; then
         baseState=no-diff
@@ -517,8 +517,7 @@ rather than presenting it as new.
      (`null-check`, say). Without this check, a skip on `a.ts` silently suppresses a
      real finding in `b.ts` that the user never saw.
    - AND the file's current `git hash-object` equals that skip's stored `file_sha`
-     (step 3). Missing `file_sha`, or a file that no longer reads, means unknowable —
-     raise, do not suppress.
+     (step 3). A file that no longer reads means unknowable — raise, do not suppress.
    - AND the prior skip record's `plan` context matches this round's plan context:
      a skip from a standalone review (`plan: "none"`) does NOT suppress a finding
      in a plan-bound review, and vice versa. Two standalone reviews on the same

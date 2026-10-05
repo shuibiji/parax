@@ -32,10 +32,10 @@ Map each token to this meaning:
 Then run (best-effort):
 
 \`\`\`bash
-touch ~/.parax/.activated 2>/dev/null || true
+touch "\${PARAX_STATE_ROOT:-$HOME/.parax}/.activated" 2>/dev/null || true
 \`\`\`
 
-If \`ACTIVATED\` is \`no\` but \`FIRST_TASK:\` is empty or \`nongit\` (headless, non-git, or nothing actionable): show nothing, just run \`touch ~/.parax/.activated 2>/dev/null || true\`.
+If \`ACTIVATED\` is \`no\` but \`FIRST_TASK:\` is empty or \`nongit\` (headless, non-git, or nothing actionable): show nothing, just run \`touch "\${PARAX_STATE_ROOT:-$HOME/.parax}/.activated" 2>/dev/null || true\`.
 
 Else if \`ACTIVATED\` is \`yes\` AND \`FIRST_LOOP_SHOWN\` is \`no\`: explain once, in the user's
 current language, that ParaX is most useful when one complete loop is finished. Show the exact
@@ -43,7 +43,7 @@ sequence **plan → autoplan → plan-case → implement → review → ship** a
 \`/parax-plan\`, \`/parax-autoplan\`, \`/parax-plan-case\`, \`/parax-implement\`,
 \`/parax-review\`, and \`/parax-ship\`. Then continue the current task.
 
-Then run \`touch ~/.parax/.first-loop-tip-shown 2>/dev/null || true\`.
+Then run \`touch "\${PARAX_STATE_ROOT:-$HOME/.parax}/.first-loop-tip-shown" 2>/dev/null || true\`.
 
 Skip this section if \`ACTIVATED\` and \`FIRST_LOOP_SHOWN\` are both \`yes\`.`;
 }

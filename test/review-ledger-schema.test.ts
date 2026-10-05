@@ -257,8 +257,9 @@ describe("review ledger schema scenario 1", () => {
         for (const site of engineering) {
             expectFields(site, [
                 "plan", "issues_found", "unresolved", "critical_gaps",
-                "design_review_run_id", "approved_mockup_run_ids",
             ]);
+            expect(site.keys.has("design_review_run_id")).toBe(false);
+            expect(site.keys.has("approved_mockup_run_ids")).toBe(false);
         }
         expect(engineering.some((site) => site.payload.includes('"via":"autoplan"')),
             "plan-eng-review lacks the Autoplan source").toBe(true);
@@ -266,14 +267,15 @@ describe("review ledger schema scenario 1", () => {
             "plan-eng-review lacks a standalone record").toBe(true);
     });
 
-    test("plan-design-review records are plan-bound and preserve visual plus approved-run evidence", () => {
+    test("plan-design-review records are plan-bound without design run IDs", () => {
         const matching = forType("plan-design-review");
         expect(matching.length).toBeGreaterThanOrEqual(2);
         for (const site of matching) {
-            expectFields(site, [
-                "plan", "issues_found", "unresolved", "visual_status",
-                "design_review_run_id", "approved_mockup_run_ids",
-            ]);
+            expectFields(site, site.keys.has("via")
+                ? ["plan", "issues_found", "unresolved", "visual_status"]
+                : ["plan", "initial_score", "overall_score", "unresolved", "decisions_made"]);
+            expect(site.keys.has("design_review_run_id")).toBe(false);
+            expect(site.keys.has("approved_mockup_run_ids")).toBe(false);
         }
         expect(matching.some((site) => site.payload.includes('"via":"autoplan"'))).toBe(true);
         expect(matching.some((site) => !site.keys.has("via"))).toBe(true);

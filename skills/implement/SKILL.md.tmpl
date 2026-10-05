@@ -125,12 +125,11 @@ grants commit, push, PR/MR, or merge permission.
    these records for the review-readiness gate, checklist selection, implementation, and final summary;
    never reopen `PLAN_FILE` or re-parse its Markdown nodes by hand.
 
-   Use `PLAN_SNAPSHOT.designEvidence` and retain its `designReviewRunId` and complete
-   `approvedMockups[].runId` set for the downstream identity gates.
+   Use `PLAN_SNAPSHOT.approvedMockups` for the approved visual references.
    For every Approved Mockups row, expand a leading `~/` against the current home and use the Read
    tool on the exact mockup path when that file exists. Treat it as supplemental visual direction,
    not as review clearance. If a path is missing or unreadable, print
-   `MISSING_MOCKUP <run-id> <path>` and continue from the semantic constraints in the complete plan;
+   `MISSING_MOCKUP <path>` and continue from the semantic constraints in the complete plan;
    never claim the absent image was inspected, passed, or approved for image quality.
 
 2. **Review readiness + findings** (read the ledger — judge from raw records).
@@ -146,12 +145,6 @@ grants commit, push, PR/MR, or merge permission.
      `plan` exactly matches the selected plan's basename. Ignore records without `plan`; they
      cannot be attributed to this requirement. Do not require the record's storage branch to
      equal the current branch.
-   - **Design identity gate**: compare the current `designReviewRunId` and full approved-run set from
-     `PLAN_SNAPSHOT.designEvidence` with the newest qualifying plan-eng-review row's `design_review_run_id` and
-     `approved_mockup_run_ids`. If the current design evidence does not match that
-     plan-eng-review row, the engineering review predates the current design. STOP before production
-     code and require `/plan-eng-review` (or `/autoplan`) again. This mismatch cannot be
-     waived for the current run. A plan with no design run matches only `none` and `[]`.
    - **Planning review ordering gate**: if the newest qualifying `plan-review` row has a later `ts`
      than the newest qualifying `plan-eng-review` row, the engineering review predates the latest
      direction review. STOP before production code and require `/plan-eng-review` (or `/autoplan`)
@@ -197,12 +190,6 @@ grants commit, push, PR/MR, or merge permission.
    - A valid CASE body supplies concrete product-authored development scenarios. Build against
      both the primary plan and these additional obligations; passing CASE alone never proves the
      whole plan was implemented.
-   - With a valid CASE and a current design run, find the newest matching ledger row. If its
-     `design_review_run_id` and full `approved_mockup_run_ids` set does not match the current
-     design evidence, or no row exists, the latest plan-case predates the approved design. STOP and
-     require `/plan-case` again after the current engineering review. An unresolved engineering review
-     cannot waive this identity mismatch. With no design run, the row must carry
-     `none` and `[]`.
    - Any invalid CASE, malformed Plan, or unreadable durable path already stops the single snapshot
      call in selection. Never reinterpret that failure as `caseReport: null`.
    - `PLAN_SNAPSHOT.caseReport === null` in pipeline mode → strongly recommend `/plan-case` before implementation because

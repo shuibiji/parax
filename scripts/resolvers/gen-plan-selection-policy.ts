@@ -42,6 +42,10 @@ export function genPlanSelectionPolicy(mode: string | undefined): string {
 4. Otherwise run the deterministic default-selection block. It selects the newest canonical filename
    for the current branch, not the newest mtime, and then strictly reads that exact path.
 
+Published filenames separate the author and branch with \`--\`:
+\`{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md\`. The default matches the complete branch
+segment after that separator; never infer a branch from an ambiguous author/branch boundary.
+
 An explicit or carried path that cannot be read is an error. STOP and report it; silently replacing it
 would act on a different requirement.
 
@@ -53,9 +57,14 @@ PLAN_FILE=""
 if [ -n "$PLAN_BRANCH" ] && [ -d "$PLAN_DIR" ]; then
   PLAN_BRANCH_KEY=$(bun \${PARAX_ROOT}/bin/parax-slug.ts branch "$PLAN_BRANCH") || exit $?
   PLAN_FILE=$(
-    find "$PLAN_DIR" -maxdepth 1 -type f -name "*-$PLAN_BRANCH_KEY-plan-*.md" -print 2>/dev/null |
+    find "$PLAN_DIR" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-*.md" -print 2>/dev/null |
       LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\\.md$' |
+      while IFS= read -r _PLAN_CANDIDATE; do
+        _PLAN_STAMP="\${_PLAN_CANDIDATE##*-plan-}"
+        printf '%s\\t%s\\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"
+      done |
       LC_ALL=C sort -r |
+      cut -f2- |
       while IFS= read -r _PLAN_CANDIDATE; do
         printf '%s\\n' "$_PLAN_CANDIDATE"
         break
@@ -97,7 +106,12 @@ if [ -d "$PLAN_DIR" ]; then
   done < <(
     find "$PLAN_DIR" -maxdepth 1 -type f -name '*-plan-*.md' -print 2>/dev/null |
       LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\\.md$' |
-      LC_ALL=C sort -r
+      while IFS= read -r _PLAN_CANDIDATE; do
+        _PLAN_STAMP="\${_PLAN_CANDIDATE##*-plan-}"
+        printf '%s\\t%s\\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"
+      done |
+      LC_ALL=C sort -r |
+      cut -f2-
   )
 fi
 if [ "$_PLAN_FOUND" = false ]; then
@@ -123,7 +137,7 @@ nodes, semantic body grammar, or byte contract. STOP and report the parser error
 content or let malformed nodes influence this workflow.
 
 Exit 0 returns one canonical JSON object with fields in this order: \`planPath\`, \`body\`,
-\`planBase\`, \`failureModes\`, \`implementationTasks\`, \`caseReport\`, \`approvedMockups\`, \`proposedDesign\`, and \`approvedDesignDirection\`. Retain that complete object as
+\`planBase\`, \`failureModes\`, \`engFailureModes\`, \`implementationTasks\`, \`caseReport\`, \`approvedMockups\`, \`proposedDesign\`, and \`approvedDesignDirection\`. Retain that complete object as
 \`PLAN_SNAPSHOT\`, set \`PLAN_FILE\` from its exact \`planPath\`, and use only its \`body\` and typed
 fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a
 second node parser, rescan after selection, or use \`Supersedes\` to choose a Plan. ${finalUse}`;

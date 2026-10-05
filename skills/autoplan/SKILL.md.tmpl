@@ -344,10 +344,9 @@ tiebreakers: P5 + P3).
 
 **Override rules:**
 - Before engineering analysis, run
-  `bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP"`. Retain the current
-  `designEvidence.designReviewRunId` and every `designEvidence.approvedMockups[].runId`. The final Phase 3
-  `design_review_run_id` and `approved_mockup_run_ids` ledger fields must reproduce this exact
-  snapshot; use `none` and `[]` only when the plan has no design run.
+  `bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP"` and replace
+  `AUTOPLAN_PLAN_SNAPSHOT` with the returned object. Review its `proposedDesign`,
+  `approvedDesignDirection`, and `approvedMockups` alongside the rest of the Plan.
 {{AUTOPLAN_VOICE_RULES:eng-architecture-override}}
 - Scope: never reduce a sound plan's user-requested product outcome (P2). The technical simplicity
   ladder may replace an unnecessarily heavy implementation mechanism when the same outcome remains complete.
@@ -510,9 +509,7 @@ Phase 2 was skipped. The model supplies only phase outcomes; do not add `type`, 
     "status": "clean",
     "unresolved": 0,
     "issuesFound": 0,
-    "criticalGaps": 0,
-    "designReviewRunId": "none",
-    "approvedMockupRunIds": []
+    "criticalGaps": 0
   },
   "engineeringReviewVoice": {
     "status": "clean",
@@ -524,7 +521,7 @@ Phase 2 was skipped. The model supplies only phase outcomes; do not add `type`, 
 ```
 
 When UI Phase 2 ran, replace `designReview:null` with exactly `status`, `unresolved`, `issuesFound`,
-`visualStatus`, `designReviewRunId`, and `approvedMockupRunIds` in that order. Then run one transaction:
+and `visualStatus` in that order. Then run one transaction:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-review-log.ts write-autoplan \

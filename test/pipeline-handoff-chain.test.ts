@@ -131,8 +131,7 @@ describe("project-plan pipeline handoffs", () => {
         });
         writeLedger({
             type: "plan-eng-review", plan: planName, status: "clean", unresolved: 0,
-            critical_gaps: 0, issues_found: 0, design_review_run_id: "none",
-            approved_mockup_run_ids: [],
+            critical_gaps: 0, issues_found: 0,
         });
         writeLedger({
             type: "outside-voice", phase: "plan-eng-review", status: "clean",
