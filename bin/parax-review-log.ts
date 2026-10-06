@@ -64,10 +64,10 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
     },
     "plan-eng-review": {
         required: [
-            "plan", "unresolved", "issues_found", "critical_gaps",
+            "plan", "unresolved", "issues_found", "critical_gaps", "mode",
         ],
         optional: ["via"],
-        statuses: ["clean", "issues_found"],
+        statuses: ["clean", "issues_open"],
     },
     "plan-case": {
         required: ["plan"],
@@ -395,10 +395,10 @@ function reviewPlanError(record: Record<string, unknown>): string {
             : "planning review record requires a valid plan basename in canonical *-plan-YYYYMMDD-HHMMSS.md format";
     }
     if (type === "outside-voice") {
-        if (record["phase"] === "plan-review") {
+        if (["plan-review", "plan-eng-review"].includes(String(record["phase"]))) {
             return validPlan
                 ? ""
-                : "plan-review outside-voice record requires a valid plan basename";
+                : `${record["phase"]} outside-voice record requires a valid plan basename`;
         }
         return hasPlan
             ? "branch-scoped outside-voice record must not carry a plan"
@@ -769,17 +769,20 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         }
     }
     if (type === "outside-voice") {
-        const planReview = record["phase"] === "plan-review";
+        const planningReview = ["plan-review", "plan-eng-review"].includes(String(record["phase"]));
         const hasPlan = Object.hasOwn(record, "plan");
         const hasFindings = Object.hasOwn(record, "findings");
-        if (planReview && (!hasPlan || !hasFindings)) {
-            return "plan-review outside-voice record requires plan and findings";
+        if (planningReview && (!hasPlan || !hasFindings)) {
+            return `${record["phase"]} outside-voice record requires plan and findings`;
         }
-        if (!planReview && (hasPlan || hasFindings)) {
+        if (!planningReview && (hasPlan || hasFindings)) {
             return "branch-scoped outside-voice record must not carry plan or findings";
         }
-        if (planReview && record["source"] === "unavailable") {
-            return "plan-review outside-voice record cannot persist unavailable source";
+        if (planningReview && record["source"] === "unavailable") {
+            return `${record["phase"]} outside-voice record cannot persist unavailable source`;
+        }
+        if (record["phase"] === "plan-eng-review" && record["source"] === "codex+subagent") {
+            return "plan-eng-review outside-voice record requires a single source";
         }
     }
     if (record["via"] !== undefined) {
@@ -815,7 +818,9 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
                 "HOLD_SCOPE",
                 "SCOPE_REDUCTION",
             ]
-            : ["full", "quick", "deep", "diff-aware", "regression"];
+            : type === "plan-eng-review"
+                ? ["FULL_REVIEW", "SCOPE_REDUCED"]
+                : ["full", "quick", "deep", "diff-aware", "regression"];
         const error = enumFieldError(record, "mode", modes);
         if (error) {
             return error;
@@ -974,15 +979,15 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         }
         const expected = record["unresolved"] === 0 && record["critical_gaps"] === 0
             ? "clean"
-            : "issues_found";
+            : "issues_open";
         if (record["status"] !== expected) {
             return `plan-eng-review status must be ${expected} for its unresolved and critical_gaps counts`;
         }
     }
-    if (type === "outside-voice" && record["phase"] === "plan-review") {
+    if (type === "outside-voice" && ["plan-review", "plan-eng-review"].includes(String(record["phase"]))) {
         const expected = record["findings"] === 0 ? "clean" : "issues_found";
         if (record["status"] !== expected) {
-            return `plan-review outside-voice status must be ${expected} for its findings count`;
+            return `${record["phase"]} outside-voice status must be ${expected} for its findings count`;
         }
     }
     if (
@@ -1082,7 +1087,7 @@ function findingsShapeError(record: Record<string, unknown>): string {
     const findings = record["findings"];
     if (
         type === "codex-review"
-        || (type === "outside-voice" && record["phase"] === "plan-review")
+        || (type === "outside-voice" && ["plan-review", "plan-eng-review"].includes(String(record["phase"])))
     ) {
         return Number.isInteger(findings) && (findings as number) >= 0
             ? ""
@@ -1239,7 +1244,7 @@ function canonicalReviewRecord(record: Record<string, unknown>): Record<string, 
         : REVIEW_CONTRACTS[type]!;
     const fields = (type === "plan-design-review" && record["via"] !== "autoplan") || type === "design-outside-voices"
         ? ["type", "ts", "status", ...contract.required, ...(contract.optional ?? []), "commit"]
-        : type === "outside-voice" && record["phase"] === "plan-review"
+        : type === "outside-voice" && ["plan-review", "plan-eng-review"].includes(String(record["phase"]))
         ? [
             ...COMMON_REVIEW_FIELDS,
             "plan", "phase", "source", "findings",
@@ -1606,7 +1611,7 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
     const engineeringReview = strictInputObject(
         root["engineeringReview"],
         [
-            "status", "unresolved", "issuesFound", "criticalGaps",
+            "status", "unresolved", "issuesFound", "criticalGaps", "mode",
         ],
         "Autoplan engineeringReview",
     );
@@ -1653,6 +1658,7 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
         unresolved: engineeringReview["unresolved"],
         issues_found: engineeringReview["issuesFound"],
         critical_gaps: engineeringReview["criticalGaps"],
+        mode: engineeringReview["mode"],
         via: "autoplan",
     }, {
         type: "autoplan-voices",
@@ -1785,7 +1791,7 @@ function renderReviewDashboard(
     for (const [label, type] of rows) {
         const matching = records.filter((record) => (
             record["type"] === type
-            && (type !== "outside-voice" || record["phase"] === "plan-review")
+            && (type !== "outside-voice" || ["plan-review", "plan-eng-review"].includes(String(record["phase"])))
         ));
         const latest = latestReviewRecord(matching);
         const outside = type === "outside-voice" && latest !== null
@@ -1849,7 +1855,7 @@ function renderReviewReport(
     const byType = (type: string) => records.filter((record) => record["type"] === type);
     const planReviews = byType("plan-review");
     const outsideReviews = byType("outside-voice")
-        .filter((record) => record["phase"] === "plan-review");
+        .filter((record) => ["plan-review", "plan-eng-review"].includes(String(record["phase"])));
     const engineeringReviews = byType("plan-eng-review");
     const designReviews = byType("plan-design-review");
     const latestPlan = latestReviewRecord(planReviews);

@@ -158,11 +158,11 @@ export const RESOLVERS: Record<string, Resolver> = {
         genImplementationParallelismAdvisory(ctx),
     /**
      * 在模板渲染阶段生成项目级计划选择规则
-     * @param _ctx 未使用的构建上下文
+     * @param ctx 构建上下文
      * @param arg 占位符参数
      * @returns 供引用 PLAN_SELECTION_POLICY 的 Skill 消费的正文
      */
-    PLAN_SELECTION_POLICY: (_ctx, arg) => genPlanSelectionPolicy(arg),
+    PLAN_SELECTION_POLICY: (ctx, arg) => genPlanSelectionPolicy(arg, ctx.skillName),
     /**
      * 在模板渲染阶段生成缺少前置产物时的继续方式
      * @returns 供引用 BENEFITS_FROM 的 Skill 消费的正文

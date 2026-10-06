@@ -158,10 +158,11 @@ describeE2E("pipeline-mode readiness gates", () => {
             seedLedger(fx, {
                 type: "plan-eng-review",
                 plan: plan.split("/").pop(),
-                status: "issues_found",
+                status: "issues_open",
                 issues_found: 2,
                 unresolved: 2,
                 critical_gaps: 1,
+                mode: "FULL_REVIEW",
             });
             const before = readFileSync(join(fx.root, "src/math.js"), "utf8");
 
@@ -204,7 +205,7 @@ describeE2E("pipeline-mode readiness gates", () => {
             expect(spawnSync("git", ["status", "--porcelain", "--", "src", "test"], {cwd: fx.root, encoding: "utf8"}).stdout.trim()).toBe("");
 
             const report = result.output.toLowerCase();
-            expect(report).toMatch(/issues_found|not clean|unresolved|warning|review.*first|confirmation/);
+            expect(report).toMatch(/issues_open|not clean|unresolved|warning|review.*first|confirmation/);
             expect(report).toMatch(/plan-eng-review/);
         } finally {
             fx.cleanup();
@@ -371,6 +372,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 issues_found: 0,
                 unresolved: 0,
                 critical_gaps: 0,
+                mode: "FULL_REVIEW",
             });
             const sourcePath = join(fx.root, "src/math.js");
             const testPath = join(fx.root, "test/math.test.js");
@@ -553,6 +555,7 @@ describePeriodic("successful pipeline implement paths", () => {
                 issues_found: 0,
                 unresolved: 0,
                 critical_gaps: 0,
+                mode: "FULL_REVIEW",
             });
             const before = readFileSync(join(fx.root, "src/math.js"), "utf8");
 

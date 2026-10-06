@@ -25,7 +25,7 @@ describe("Autoplan typed artifact consumption", () => {
         expect(text).toContain('"planReview": { "status": "clean", "unresolved": 0, "issuesFound": 0 }');
         expect(text).toContain('"planReviewVoice": { "status": "clean", "source": "unavailable", "consensusConfirmed": 0, "consensusDisagree": 0 }');
         expect(text).toContain('"designReview": null');
-        expect(text).toContain('"engineeringReview": { "status": "clean", "unresolved": 0, "issuesFound": 0, "criticalGaps": 0');
+        expect(text).toContain('"engineeringReview": { "status": "clean", "unresolved": 0, "issuesFound": 0, "criticalGaps": 0, "mode": "FULL_REVIEW" }');
         expect(text).toContain('"engineeringReviewVoice": { "status": "clean", "source": "unavailable", "consensusConfirmed": 0, "consensusDisagree": 0 }');
         expect(text).toContain("do not add `type`, `plan`, `via`, `ts`, `commit`");
         expect(text).toContain("one invalid phase leaves the ledger unchanged");

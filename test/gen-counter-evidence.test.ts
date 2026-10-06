@@ -8,7 +8,7 @@ import type {BuildContext} from "../scripts/resolvers";
 const ctx: BuildContext = {skillName: "", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 
 describe("counter-evidence generator", () => {
-    test.each(["plan-review", "plan-eng-review", "plan-case", "implement", "review"])(
+    test.each(["plan-review", "plan-case", "implement", "review"])(
         "keeps privacy and evidence boundaries for %s", (skillName) => {
             const output = genCounterEvidence({...ctx, skillName});
             expect(output).toContain("Privacy gate (ask first)");
@@ -20,8 +20,12 @@ describe("counter-evidence generator", () => {
             expect(output).toContain("[Layer 3]");
         },
     );
-    test("keeps engineering searches distinct", () => {
+    test("engineering searches without an extra permission question", () => {
         const output = genCounterEvidence({...ctx, skillName: "plan-eng-review"});
+        expect(output).not.toContain("Privacy gate (ask first)");
+        expect(output).toContain("generalized terms only");
+        expect(output).toContain("orchestrating workflow");
+        expect(output).toContain("counter-evidence unavailable");
         for (const text of ["Three targeted searches", "**built-in**", "**current best practice**", "**footguns**"]) {
             expect(output).toContain(text);
         }

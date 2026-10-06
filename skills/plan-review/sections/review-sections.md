@@ -857,7 +857,8 @@ the report file has already passed strict readback. A failure stops both outputs
 The command strictly reads every Review Ledger candidate, keeps only records bound to this exact Plan,
 ignores records older than seven days, selects the latest record per type, counts runs, and computes
 commit drift. The four rows are Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review.
-Outside Voice reads only the exact Plan's `outside-voice` records with `phase:"plan-review"`. Its
+Outside Voice combines the exact Plan's `outside-voice` records with
+`phase:"plan-review"` or `phase:"plan-eng-review"`, counts both, and displays the latest. Its
 status displays `source`, `findings`, and the consensus counts for `codex+subagent`; single-source
 records display zero consensus counts. Branch-scoped Outside Voice rows from other phases do not feed
 this Dashboard. `autoplan-voices` and `design-outside-voices` are audit-only and do not feed the
@@ -882,7 +883,8 @@ values or rewrite the generated Markdown.
 
 TypeScript owns the Review / Trigger / Why / Runs / Status / Findings table with Plan Review, Outside
 Voice, Plan Eng Review, and Plan Design Review rows. Outside Voice includes only the selected Plan's
-`outside-voice` records with `phase:"plan-review"`. The report uses the latest fresh Plan Review,
+`outside-voice` records with `phase:"plan-review"` or `phase:"plan-eng-review"`, counting both and
+displaying the latest. The report uses the latest fresh Plan Review,
 Plan Design Review, and Plan Eng Review to list clean reviews and sum their unresolved decisions.
 It appends `eng review required` when Eng Review is not clean and not skipped globally. This summary
 neither changes any review's status nor requires another review to pass before this Skill completes.

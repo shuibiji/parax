@@ -307,6 +307,11 @@ describe("planning outside-voice protocol", () => {
                 context.skillName = "plan-review";
                 expect(phase.output).toContain("parax-plan-review-voices.ts high claude");
                 expect(phase.output).toContain("one terminal JSON result");
+            } else if (phase.name === "standalone plan-eng-review") {
+                context.skillName = "plan-eng-review";
+                expect(phase.output).toContain("Only if Codex is unavailable or its attempt fails");
+                expect(phase.output).toContain("Do not dispatch Claude after a usable Codex result");
+                expect(phase.output).not.toContain("perspective: blind");
             } else {
                 expect(claudeProtocolGaps(phase.output)).toEqual([]);
             }
@@ -326,6 +331,12 @@ describe("planning outside-voice protocol", () => {
                 context.skillName = "plan-review";
                 expect(phase.output).toContain("parax-plan-review-voices.ts high codex");
                 expect(phase.output).toContain("one terminal JSON result");
+            } else if (phase.name === "standalone plan-eng-review") {
+                context.skillName = "plan-eng-review";
+                expect(genPlanningVoicePreflight(context)).toBe("");
+                expect(genPlanningVoicePass(context, phase.voicePhase)).toBe("");
+                expect(phase.output).not.toContain("## Outside Voice — Independent Challenge");
+                expect(phase.output).not.toContain("parax-codex.ts run review high");
             } else {
                 expect(codexProtocolGaps(phase.output)).toEqual([]);
             }
@@ -333,8 +344,12 @@ describe("planning outside-voice protocol", () => {
             expect(phase.output).toContain(genPlanningVoicePass(context, phase.voicePhase));
         });
 
-        test(`Codex: ${phase.name} keeps its own challenge`, () => {
-            expect(missingChallenge(phase.output, phase.challenge)).toEqual([]);
+        test(`Codex: ${phase.name} emits its challenge only when the host supports it`, () => {
+            if (phase.name === "standalone plan-eng-review") {
+                expect(missingChallenge(phase.output, phase.challenge)).toHaveLength(phase.challenge.length);
+            } else {
+                expect(missingChallenge(phase.output, phase.challenge)).toEqual([]);
+            }
         });
     }
 

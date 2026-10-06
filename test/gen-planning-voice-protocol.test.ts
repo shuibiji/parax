@@ -14,6 +14,33 @@ describe("planning voice protocol", () => {
         expect(output).toContain("parse its JSON\n  `exitCode`");
         expect(output).toContain("Never infer availability from the `available` field alone");
     });
+    test("engineering preflight skips the whole pass when disabled", () => {
+        const output = genPlanningVoicePreflight({...ctx, skillName: "plan-eng-review"});
+        expect(output).toContain("skip this entire Outside Voice section");
+        expect(output).toContain("Do not probe, dispatch Claude, or write an outside record");
+        expect(output).toContain("`exitCode`");
+        expect(output).not.toContain("Keep the Claude subagent only");
+    });
+    test("engineering describes one Codex attempt with Claude only as fallback", () => {
+        const output = genPlanningVoicePass({...ctx, skillName: "plan-eng-review"}, "plan-eng-review");
+        const codex = output.indexOf('parax-codex.ts run review high < "$OUTSIDE_VOICE_PROMPT_FILE"');
+        const fallback = output.indexOf("Only if Codex is unavailable or its attempt fails");
+        expect(codex).toBeGreaterThan(-1);
+        expect(fallback).toBeGreaterThan(codex);
+        expect(output).toContain("Do not dispatch Claude after a usable Codex result");
+        expect(output).toContain("same prompt");
+        expect(output).toContain("300000ms");
+        expect(output).toContain("source: codex-only");
+        expect(output).toContain("source: subagent-only");
+        expect(output).toContain("both consensus counts are zero");
+        expect(output).not.toContain("perspective: blind");
+        expect(output).not.toContain("## Contextual Review Context");
+    });
+    test("engineering protocol emits no outside step on the Codex host", () => {
+        const own = {...ctx, skillName: "plan-eng-review", hostName: "codex"};
+        expect(genPlanningVoicePreflight(own)).toBe("");
+        expect(genPlanningVoicePass(own, "plan-eng-review")).toBe("");
+    });
     test.each([...PLANNING_VOICE_PHASES])("Claude composes blind then contextual evidence for %s", (phase) => {
         const output = genPlanningVoicePass(ctx, phase);
         const blind = output.indexOf("Invoke the blind reviewer");

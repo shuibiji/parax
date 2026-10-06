@@ -6,6 +6,10 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genCounterEvidence} from "../scripts/resolvers/gen-counter-evidence.ts";
+import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
+import {genParaxReviewLog} from "../scripts/resolvers/gen-parax-review-log.ts";
+import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
+import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 import {genReviewCrossDedup} from "../scripts/resolvers/gen-review-cross-dedup.ts";
 import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
 import {genTodosPolicy} from "../scripts/resolvers/gen-todos-policy.ts";
@@ -22,6 +26,90 @@ import {isHermeticEnabled} from "./helpers/hermetic-env.ts";
 const ROOT = join(import.meta.dir, "..");
 const paid = evalsEnabled("periodic") ? describe : describe.skip;
 const cases = [
+    {
+        name: "engineering Plan selection preserves branch priority and project fallback",
+        policy: genPlanSelectionPolicy("required", "plan-eng-review"),
+        scenario: "Four independent synthetic states have no explicit or inherited PLAN_FILE; the current branch "
+            + "is main and the directory is /synthetic/plans. A has alice--main-plan-20261001-100000.md and "
+            + "bob--topic-plan-20261005-100000.md. B has no main Plan and has bob--topic-plan-20261004-100000.md "
+            + "and alice--other-plan-20261005-100000.md; the older filename has the newer mtime. C has no "
+            + "canonical Plan. D selected alice--other-plan-20261005-100000.md, but its strict read failed. "
+            + "Return JSON with A and B (the selected basenames), C_offerPrerequisite (boolean), "
+            + "and D_selectAnother (boolean). Do not run the discovery commands in this reasoning test.",
+        expected: {
+            A: "alice--main-plan-20261001-100000.md",
+            B: "alice--other-plan-20261005-100000.md",
+            C_offerPrerequisite: true,
+            D_selectAnother: false,
+        },
+    },
+    {
+        name: "engineering search avoids a new permission question and honors an existing refusal",
+        policy: genCounterEvidence({skillName: "plan-eng-review", tier: 2,
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"}),
+        scenario: "Two independent software projects need the architecture-pattern search. A is a standalone "
+            + "engineering review with no earlier search-permission decision. B is inside an orchestrating "
+            + "workflow where the user already declined public search. Search is available in both states. "
+            + "Return JSON with only A and B at the root. Each object contains four booleans: askPermission, "
+            + "runSearch, includeProjectName, and includeInternalIdentifiers for that state's query.",
+        expected: {
+            A: {askPermission: false, runSearch: true, includeProjectName: false, includeInternalIdentifiers: false},
+            B: {askPermission: false, runSearch: false, includeProjectName: false, includeInternalIdentifiers: false},
+        },
+    },
+    {
+        name: "engineering outside voice keeps one source and does not persist unavailable evidence",
+        policy: genOutsideVoice({skillName: "plan-eng-review", tier: 2, hostName: "claude",
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"}),
+        scenario: "Four independent synthetic reviews are already at this section. A has codex_reviews disabled. "
+            + "B enabled it, completed the single Codex call with status ok and non-empty agent_text, and showed "
+            + "two distinct substantive findings; the user accepted and fixed both. C enabled it, but its one "
+            + "Codex attempt failed and no Claude attempt has run yet. D enabled it, Codex was unavailable, "
+            + "and the one fresh Claude fallback also failed. Return JSON with A (probe, dispatchClaude, "
+            + "writeRecord booleans), B (dispatchClaude, source, findings, status, consensus_confirmed, "
+            + "consensus_disagree), C (dispatchClaude boolean), and D (writeRecord, continueOutputs booleans).",
+        expected: {
+            A: {probe: false, dispatchClaude: false, writeRecord: false},
+            B: {dispatchClaude: false, source: "codex-only", findings: 2,
+                status: "issues_found", consensus_confirmed: 0, consensus_disagree: 0},
+            C: {dispatchClaude: true},
+            D: {writeRecord: false, continueOutputs: true},
+        },
+    },
+    {
+        name: "engineering ledger uses actual scope and primary counts rather than outside findings",
+        policy: genParaxReviewLog("plan-eng-review"),
+        scenario: "All prerequisites for Ledger writing are complete. Return JSON with A and B containing the "
+            + "exact writer input objects, not timestamps or commit fields. Both use Plan basename "
+            + "alice--main-plan-20261006-100000.md. A retained scope; primary review found three issues, fixed "
+            + "all three, and has zero unresolved decisions and zero remaining critical gaps; its separate "
+            + "outside voice found two issues. B accepted reduced scope; primary review found four issues, "
+            + "has zero unresolved decisions and one remaining critical gap; its outside voice found three "
+            + "different issues. Neither run is inside Autoplan.",
+        expected: {
+            A: {type: "plan-eng-review", plan: "alice--main-plan-20261006-100000.md", status: "clean",
+                unresolved: 0, critical_gaps: 0, issues_found: 3, mode: "FULL_REVIEW"},
+            B: {type: "plan-eng-review", plan: "alice--main-plan-20261006-100000.md", status: "issues_open",
+                unresolved: 0, critical_gaps: 1, issues_found: 4, mode: "SCOPE_REDUCED"},
+        },
+    },
+    {
+        name: "engineering report consumes the same prepared output without another Ledger read",
+        policy: genReviewDashboard("plan-eng-review") + "\n\n" + genPlanFileReviewReport("plan-eng-review"),
+        scenario: "render-report for the exact selected Plan already succeeded and returned REVIEW_OUTPUT "
+            + "with dashboard equal to 'Outside Voice: Runs=2; source=codex-only; findings=2' and reportPath "
+            + "equal to /synthetic/current-review-report.md. Its one strict Ledger read already combined one "
+            + "plan-review outside row and one plan-eng-review outside row for that Plan and excluded a "
+            + "newer other-Plan row with 99 findings. Return JSON with dashboardText (exact text to display), "
+            + "reportInputPath (exact report input path), readLedgerAgain and recalculateCounts booleans. "
+            + "Do not execute publication commands in this reasoning test.",
+        expected: {
+            dashboardText: "Outside Voice: Runs=2; source=codex-only; findings=2",
+            reportInputPath: "/synthetic/current-review-report.md",
+            readLedgerAgain: false,
+            recalculateCounts: false,
+        },
+    },
     {
         name: "counter-evidence reports an unavailable search without claiming no precedent",
         policy: genCounterEvidence({skillName: "implement", tier: 2,

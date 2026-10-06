@@ -76,14 +76,14 @@ Continue with Decision Log, then the shared Dashboard and Report from these froz
 
     let counts: string;
     if (engineeringReview) {
-        counts = `"unresolved":N,"critical_gaps":N,"issues_found":N`;
+        counts = `"unresolved":N,"critical_gaps":N,"issues_found":N,"mode":"<FULL_REVIEW|SCOPE_REDUCED>"`;
     } else {
         counts = `"unresolved":N,"issues_found":N`;
     }
 
     let statusRule: string;
     if (engineeringReview) {
-        statusRule = `- \`status\` — "clean" if 0 unresolved decisions AND 0 critical gaps; otherwise "issues_found".`;
+        statusRule = `- \`status\` — "clean" if 0 unresolved decisions AND 0 critical gaps; otherwise "issues_open".`;
     } else {
         statusRule = `- \`status\` — "clean" if 0 unresolved decisions AND no blocking findings remain; otherwise "issues_found".`;
     }
@@ -92,7 +92,8 @@ Continue with Decision Log, then the shared Dashboard and Report from these froz
     if (engineeringReview) {
         countLegend = `- \`unresolved\` — count of open decisions the user has not resolved.
 - \`critical_gaps\` — count of critical gaps still present after fixes are applied and rechecked.
-- \`issues_found\` — total findings this round, including fixed ones.`;
+- \`issues_found\` — total primary-review findings this round, including fixed ones; exclude outside findings.
+- \`mode\` — FULL_REVIEW when this review retained scope, SCOPE_REDUCED when an accepted decision reduced it. Use this run's actual scope decisions, not another review's mode.`;
     } else {
         countLegend = `- \`unresolved\` — count of open decisions the user has not resolved.
 - \`issues_found\` — total findings this round, including fixed ones.`;
@@ -110,7 +111,7 @@ branch's JSONL file; \`read\` later merges plan-bound rows from every branch log
 continues to match the selected project plan after a branch switch.
 
 \`\`\`bash
-echo '{"type":"${skillName}","plan":"<basename>","status":"<clean|issues_found>",${counts}}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"${skillName}","plan":"<basename>","status":"<clean|${engineeringReview ? "issues_open" : "issues_found"}>",${counts}}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
 \`\`\`
 
 Substitute every placeholder from this run's actual findings:

@@ -14,6 +14,7 @@ describe("gen-plan-file-review-report", () => {
         const output = genPlanFileReviewReport(skill);
         expect(output).toContain("REVIEW_OUTPUT.reportPath");
         expect(output).toContain("Do not read the Ledger again");
+        expect(output).toContain('`phase:"plan-review"` or `phase:"plan-eng-review"`');
         const prepare = output.indexOf("parax-plan.ts prepare-revision");
         const replace = output.indexOf("parax-plan.ts replace-review-report");
         const publish = output.indexOf("parax-plan.ts publish-revision");

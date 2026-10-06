@@ -256,7 +256,7 @@ describe("review ledger schema scenario 1", () => {
         expect(engineering.length).toBeGreaterThanOrEqual(2);
         for (const site of engineering) {
             expectFields(site, [
-                "plan", "issues_found", "unresolved", "critical_gaps",
+                "plan", "issues_found", "unresolved", "critical_gaps", "mode",
             ]);
             expect(site.keys.has("design_review_run_id")).toBe(false);
             expect(site.keys.has("approved_mockup_run_ids")).toBe(false);
@@ -325,7 +325,7 @@ describe("review ledger schema scenario 1", () => {
             .toBe(false);
     });
 
-    test("Outside Voice bindings differ only for standalone Plan Review", () => {
+    test("planning Outside Voice records carry a Plan while branch audits do not", () => {
         const adversarial = forType("adversarial-review");
         expect(adversarial.length).toBeGreaterThan(0);
         for (const site of adversarial) {
@@ -338,8 +338,9 @@ describe("review ledger schema scenario 1", () => {
         expect(outside.length).toBeGreaterThanOrEqual(3);
         for (const site of outside) {
             expectFields(site, ["source", "phase", "consensus_confirmed", "consensus_disagree"]);
-            const planReview = site.payload.includes('"phase":"plan-review"');
-            if (planReview) {
+            const planningReview = ["plan-review", "plan-eng-review"]
+                .some((phase) => site.payload.includes(`"phase":"${phase}"`));
+            if (planningReview) {
                 expectFields(site, ["plan", "findings"]);
             } else {
                 expect(site.keys.has("plan"), `${site.file}:${site.line} branch records must not include plan`)
@@ -413,14 +414,16 @@ describe("review ledger schema scenario 1", () => {
                 const command = site.command
                     .replace('"status":"clean|issues_found"', '"status":"clean"')
                     .replace(
-                        '"source":"codex+subagent|codex-only|subagent-only|unavailable"',
+                        '"source":"codex-only|subagent-only"',
                         '"source":"subagent-only"',
                     )
-                    .replace('"consensus_confirmed":N', '"consensus_confirmed":0')
-                    .replace('"consensus_disagree":N', '"consensus_disagree":0');
+                    .replace('"plan":"<basename>"', '"plan":"tester--main-plan-20261005-120000.md"')
+                    .replace('"findings":N', '"findings":0');
                 expect(command, `${site.file}:${site.line} retained placeholder values`).not.toBe(site.command);
                 expect(command).not.toContain("clean|issues_found");
-                expect(command).not.toContain("codex+subagent|codex-only");
+                expect(command).not.toContain("codex-only|subagent-only");
+                expect(command).not.toContain("<basename>");
+                expect(command).not.toContain('"findings":N');
                 expect(command).not.toMatch(/consensus_(?:confirmed|disagree)":N/);
 
                 const result = run(["bash", "-c", command]);
@@ -442,6 +445,8 @@ describe("review ledger schema scenario 1", () => {
                 expect(record["type"]).toBe("outside-voice");
                 expect(record["status"]).toBe("clean");
                 expect(record["source"]).toBe("subagent-only");
+                expect(record["plan"]).toBe("tester--main-plan-20261005-120000.md");
+                expect(record["findings"]).toBe(0);
                 expect(record["consensus_confirmed"]).toBe(0);
                 expect(record["consensus_disagree"]).toBe(0);
                 expect(record["commit"]).toBe(head);

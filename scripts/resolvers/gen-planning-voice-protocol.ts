@@ -89,6 +89,19 @@ review it, do not skip it.`;
  * @returns 当前宿主的独立复核预检规则
  */
 export function genPlanningVoicePreflight(ctx: BuildContext): string {
+    if (ctx.skillName === "plan-eng-review") {
+        if ((ctx.hostName ?? "claude") === "codex") {
+            return "";
+        }
+        return `### Planning outside-voice preflight
+
+Check \`bun \${PARAX_ROOT}/bin/parax-config.ts get codex_reviews\` once for this review.
+If \`disabled\`, skip this entire Outside Voice section. Do not probe, dispatch Claude, or write an outside record.
+Print "Outside voice skipped (codex_reviews disabled)." and continue with the primary review's outputs.
+Otherwise run \`bun \${PARAX_ROOT}/bin/parax-codex.ts probe\` once and parse its JSON \`exitCode\`.
+Exit 0 makes Codex available; any other result makes it unavailable. Never infer availability from
+\`available\` alone. Keep the concrete result for the single external attempt below.`;
+    }
     if (ctx.skillName === "plan-review") {
         return `### Planning outside-voice availability
 
@@ -226,6 +239,39 @@ export function genPlanningVoicePass(
     const spec = PHASES[phase];
     if (phase === "plan-review" && ctx.skillName === "plan-review") {
         return genPlanReviewVoicePass(ctx, STANDALONE_PLAN_REVIEW_PHASE);
+    }
+    if (phase === "plan-eng-review" && ctx.skillName === "plan-eng-review") {
+        if ((ctx.hostName ?? "claude") === "codex") {
+            return "";
+        }
+        return `<!-- parax-decision:planning-host:claude -->
+<!-- parax-decision:planning-phase:plan-eng-review -->
+### Engineering outside voice — one independent result
+
+Run after the primary engineering review, without asking whether to start this standard step.
+The primary review is not an Outside Voice. If preflight disabled this section, do none of the following.
+
+1. Run \`mkdir -p "\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"\`. Use Write, not a shell heredoc,
+   to save one prompt as \`planning-voice-plan-eng-review-<unique>.md\`; retain its exact path as
+   \`OUTSIDE_VOICE_PROMPT_FILE\`. Begin with this filesystem boundary: "${FILESYSTEM_BOUNDARY}"
+   Include the complete latest strictly read \`PLAN_TEMP\` body, its absolute path, and the repository root.
+   Do not include Plan Direction, primary-review conclusions, or another reviewer's output.
+   Ask: "${spec.challenge}." Focus on omitted assumptions, logical gaps, unnecessary complexity,
+   unverified feasibility, missing dependencies or sequencing, and whether this is the right work to build.
+   Require concrete findings with evidence, not a repeat of the primary review, and no further reviewer dispatch.
+2. If Codex is available, run exactly once:
+   \`bun \${PARAX_ROOT}/bin/parax-codex.ts run review high < "$OUTSIDE_VOICE_PROMPT_FILE"\`.
+   Use Bash timeout 360000, above the adapter's internal 300000ms timeout. Wait for the returned JSON.
+   Only \`status:"ok"\` with non-empty \`agent_text\` is usable; keep it as \`source: codex-only\`.
+   Do not dispatch Claude after a usable Codex result.
+3. Only if Codex is unavailable or its attempt fails, times out, or returns empty output, dispatch one
+   fresh Claude subagent with the Agent tool in the foreground, using the same prompt from the same file.
+   Give this attempt a 300000ms timeout and wait for its result. A complete non-empty result is
+   \`source: subagent-only\`. If it also fails, report the actual failure, continue with the primary
+   review's outputs, and write no Outside Voice record. Do not retry Codex or dispatch another reviewer.
+4. Display the complete usable output without dropping substantive findings. There is at most one
+   usable Outside Voice, so both consensus counts are zero. Keep the prompt until the attempt and its
+   findings are handled; then remove it. Report cleanup failure without erasing the completed evidence.`;
     }
     if ((ctx.hostName ?? "claude") === "codex") {
         return `<!-- parax-decision:planning-host:codex -->

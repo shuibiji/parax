@@ -23,7 +23,8 @@ values or rewrite the generated Markdown.
 
 TypeScript owns the Review / Trigger / Why / Runs / Status / Findings table with Plan Review, Outside
 Voice, Plan Eng Review, and Plan Design Review rows. Outside Voice includes only the selected Plan's
-\`outside-voice\` records with \`phase:"plan-review"\`. The report uses the latest fresh Plan Review,
+\`outside-voice\` records with \`phase:"plan-review"\` or \`phase:"plan-eng-review"\`, counting both and
+displaying the latest. The report uses the latest fresh Plan Review,
 Plan Design Review, and Plan Eng Review to list clean reviews and sum their unresolved decisions.
 It appends \`eng review required\` when Eng Review is not clean and not skipped globally. This summary
 neither changes any review's status nor requires another review to pass before this Skill completes.

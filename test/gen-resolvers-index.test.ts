@@ -21,6 +21,13 @@ describe("gen-resolvers-index", () => {
         const own = {...ctx, hostName};
         expect(RESOLVERS.DESIGN_SETUP!(own)).toBe(genDesignSetup(own));
     });
+    test("forwards engineering identity without adding a selection mode", () => {
+        const own = {...ctx, skillName: "plan-eng-review"};
+        expect(RESOLVERS.PLAN_SELECTION_POLICY!(own, "required"))
+            .toBe(genPlanSelectionPolicy("required", "plan-eng-review"));
+        expect(RESOLVERS.PLAN_SELECTION_POLICY!(own, "required"))
+            .not.toBe(genPlanSelectionPolicy("required"));
+    });
     test("forwards parameters and preserves generator errors", () => {
         expect(RESOLVERS.PLAN_SELECTION_POLICY!(ctx, "standalone")).toBe(genPlanSelectionPolicy("standalone"));
         expect(RESOLVERS.QA_METHODOLOGY!(ctx, "baseline")).toBe(genQaMethodology("baseline"));

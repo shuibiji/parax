@@ -12,6 +12,7 @@ allowed-tools:
   - Edit
   - AskUserQuestion
   - Agent
+  - WebSearch
 when_to_use: |
   Use when the user wants a focused engineering review of how an existing Plan will
   be built, including reuse, dependencies, failure modes, tests, and complexity.
@@ -37,7 +38,8 @@ review. plan-eng-review always runs — every plan gets a technical review. The 
 adapts to the plan's content automatically.
 
 **Second opinion:** an independent outside-voice challenge from a different AI model
-runs as a standard step (see below). It is advisory and never gates this review —
+runs as a standard step when enabled on the Claude host (see below); the Codex host skips it.
+It is advisory and never gates this review —
 each of its findings takes effect only when the user accepts it.
 
 {{PRIOR_LEARNINGS}}
@@ -161,7 +163,7 @@ If none of the above fires, say what you searched and proceed to Step 1.
 ## Section self-check (before you finish)
 
 Confirm you Read the review section the Section index named, and executed every
-review dimension (all six), the outside voice, the required outputs, and the
+review dimension (all six), the outside voice when enabled and supported by the host, the required outputs, and the
 review report in full. If you produced findings or the review report from memory
 without Reading `sections/review-sections.md`, stop and Read it now.
 

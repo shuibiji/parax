@@ -12,6 +12,7 @@ allowed-tools:
   - Edit
   - AskUserQuestion
   - Agent
+  - WebSearch
 when_to_use: |
   Use when the user wants a focused engineering review of how an existing Plan will
   be built, including reuse, dependencies, failure modes, tests, and complexity.
@@ -733,7 +734,8 @@ review. plan-eng-review always runs — every plan gets a technical review. The 
 adapts to the plan's content automatically.
 
 **Second opinion:** an independent outside-voice challenge from a different AI model
-runs as a standard step (see below). It is advisory and never gates this review —
+runs as a standard step when enabled on the Claude host (see below); the Codex host skips it.
+It is advisory and never gates this review —
 each of its findings takes effect only when the user accepts it.
 
 _Prior learnings_: load prior entries via `bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10` (top entries by effective confidence). To narrow, add `--query "content keywords"` — words that would appear in a learning's key/insight/files; skill names are not searchable. The command must exit zero before any record is read or applied. A non-zero exit means the persisted ledger failed strict parsing: STOP and report the exact error; it must not be treated as no learnings or replaced with partial results.
@@ -803,7 +805,7 @@ sections. Read a section in full before doing its step; do not work from memory.
 3. If neither path exists and the user asks for an older Plan, says the default is wrong, or asks to
    list Plans, skip the default and use the candidate-listing block below.
 4. Otherwise run the deterministic default-selection block. It selects the newest canonical filename
-   for the current branch, not the newest mtime, and then strictly reads that exact path.
+   for the current branch, not the newest mtime, falling back to the newest canonical project filename only when the branch has no candidate, and then strictly reads that exact path.
 
 Published filenames separate the author and branch with `--`:
 `{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`. The default matches the complete branch
@@ -821,6 +823,22 @@ if [ -n "$PLAN_BRANCH" ] && [ -d "$PLAN_DIR" ]; then
   PLAN_BRANCH_KEY=$(bun ${PARAX_ROOT}/bin/parax-slug.ts branch "$PLAN_BRANCH") || exit $?
   PLAN_FILE=$(
     find "$PLAN_DIR" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-*.md" -print 2>/dev/null |
+      LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\.md$' |
+      while IFS= read -r _PLAN_CANDIDATE; do
+        _PLAN_STAMP="${_PLAN_CANDIDATE##*-plan-}"
+        printf '%s\t%s\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"
+      done |
+      LC_ALL=C sort -r |
+      cut -f2- |
+      while IFS= read -r _PLAN_CANDIDATE; do
+        printf '%s\n' "$_PLAN_CANDIDATE"
+        break
+      done
+  )
+fi
+if [ -z "$PLAN_FILE" ] && [ -d "$PLAN_DIR" ]; then
+  PLAN_FILE=$(
+    find "$PLAN_DIR" -maxdepth 1 -type f -name '*--*-plan-*.md' -print 2>/dev/null |
       LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\.md$' |
       while IFS= read -r _PLAN_CANDIDATE; do
         _PLAN_STAMP="${_PLAN_CANDIDATE##*-plan-}"
@@ -1095,8 +1113,9 @@ findings become ammunition for the challenge. Every path below ends in either a 
 a 🟡 mark — this step never exits silently, so a skip is always auditable:
 0. Applicability: software / mixed project → run. Pure document project (no code, nothing
    to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
-1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
-   internal identifiers?" Decline → skip, mark 🟡 "counter-evidence skipped — privacy".
+1. Search public sources with generalized terms only — no project name or internal identifiers.
+   Do not add a search-permission question here. An orchestrating workflow's existing search-permission
+   decision still applies.
 2. Three targeted searches (native WebSearch) — run each for every architectural pattern,
    infrastructure component, or concurrency approach the plan introduces:
    a. **built-in** — `"<framework> <pattern> built-in"`. If the runtime/framework already
@@ -1144,7 +1163,7 @@ If none of the above fires, say what you searched and proceed to Step 1.
 ## Section self-check (before you finish)
 
 Confirm you Read the review section the Section index named, and executed every
-review dimension (all six), the outside voice, the required outputs, and the
+review dimension (all six), the outside voice when enabled and supported by the host, the required outputs, and the
 review report in full. If you produced findings or the review report from memory
 without Reading `sections/review-sections.md`, stop and Read it now.
 

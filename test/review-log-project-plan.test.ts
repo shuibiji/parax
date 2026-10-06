@@ -429,6 +429,47 @@ describe("standalone Plan Review records", () => {
         expect(body).toContain("| Plan Review | /parax:plan-review | Scope and technical direction | 1 | clean | 3 issues · 0 critical gaps |");
     });
 
+    test("combines fresh requirement and engineering voices only for the selected Plan", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = join(project, "review-fixture--main-plan-20261005-100000.md");
+        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const engineeringVoice = {
+            type: "outside-voice", status: "issues_found", plan: basename(plan),
+            phase: "plan-eng-review", source: "codex-only", findings: 2,
+            consensus_confirmed: 0, consensus_disagree: 0,
+        };
+        writeReview(repo, home, engineeringVoice);
+        const ledger = join(project, "main-reviews.jsonl");
+        const stale = JSON.parse(readFileSync(ledger, "utf8"));
+        stale.ts = "2020-01-01T00:00:00.000Z";
+        writeFileSync(ledger, `${JSON.stringify(stale)}\n`);
+        const primary = writePlanReview(repo, home, plan, planReviewInput({}, {
+            source: "subagent-only", findings: 1, consensus_confirmed: 0, consensus_disagree: 0,
+        }));
+        expect(primary.status, primary.stderr).toBe(0);
+        writeReview(repo, home, engineeringVoice);
+        writeReview(repo, home, {...engineeringVoice, plan: "other--main-plan-20261005-100000.md", findings: 99});
+        writeReview(repo, home, {
+            type: "outside-voice", phase: "plan-case", status: "clean",
+            source: "unavailable", consensus_confirmed: 0, consensus_disagree: 0,
+        });
+        writeReview(repo, home, {
+            type: "autoplan-voices", phase: "plan-eng-review", status: "clean", via: "autoplan",
+            source: "codex+subagent", consensus_confirmed: 0, consensus_disagree: 0,
+        });
+        const result = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        expect(result.status, result.stderr).toBe(0);
+        const rendered = JSON.parse(result.stdout);
+        expect(rendered.dashboard).toContain("| Outside Voice | 2 |");
+        expect(rendered.dashboard).toContain("issues_found (codex-only; 2 findings; 0 confirmed; 0 disagree)");
+        const report = readFileSync(rendered.reportPath, "utf8");
+        expect(report).toContain("| Outside Voice | automatic | Independent plan challenge | 2 | issues_found | 2 findings · 0 confirmed · 0 disagree |");
+        expect(report).toContain("**OUTSIDE VOICE:** codex-only · 2 findings · 0 confirmed · 0 disagree");
+        expect(report).not.toContain("99 findings");
+        expect(report).not.toContain("unavailable");
+        expect(report).not.toContain("codex+subagent");
+    });
+
     test("publishes the TypeScript Report through a complete Plan revision and reuses an exact rerun", () => {
         const {repo, home, project} = createRepoFixture();
         const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
@@ -610,14 +651,22 @@ describe("project-plan review evidence", () => {
             unresolved: 0,
             critical_gaps: 0,
             issues_found: 0,
+            mode: "FULL_REVIEW",
         });
         writeReview(repo, home, {
             type: "outside-voice",
             status: "clean",
             source: "subagent-only",
             phase: "plan-eng-review",
+            plan,
+            findings: 0,
             consensus_confirmed: 0,
             consensus_disagree: 0,
+        });
+
+        writeReview(repo, home, {
+            type: "outside-voice", phase: "plan-case", status: "clean",
+            source: "unavailable", consensus_confirmed: 0, consensus_disagree: 0,
         });
 
         git(repo, home, "checkout", "-qb", "feature-auth");
@@ -636,7 +685,9 @@ describe("project-plan review evidence", () => {
         expect(records.some((record) => (
             record.type === "outside-voice"
             && record.phase === "plan-eng-review"
-        ))).toBe(false);
+            && record.plan === plan
+        ))).toBe(true);
+        expect(records.some((record) => record.phase === "plan-case")).toBe(false);
     });
 
     test("keeps full Design review Plan evidence separate from branch-only Design rows", () => {

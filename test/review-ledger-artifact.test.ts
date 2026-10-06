@@ -100,6 +100,7 @@ function autoplanInput(): Record<string, unknown> {
             unresolved: 0,
             issuesFound: 1,
             criticalGaps: 0,
+            mode: "FULL_REVIEW",
         },
         engineeringReviewVoice: {
             status: "clean",
@@ -294,11 +295,26 @@ describe("Review Ledger artifact", () => {
             {phase: "plan-eng-review", source: "unavailable", hasPlan: false},
         ]);
         expect(firstRecords.every((record) => record.via === "autoplan")).toBe(true);
+        expect(firstRecords.find((record) => record.type === "plan-eng-review")?.mode)
+            .toBe("FULL_REVIEW");
 
         const repeated = writeAutoplan(input);
         expect(repeated.result.exitCode, repeated.result.stderr.toString()).toBe(0);
         expect(statSync(ledgerFile()).ino).toBe(inode);
         expect(parseRead(readReviews().stdout.toString()).records).toHaveLength(5);
+    });
+
+    test("preserves reduced engineering scope and its unresolved status in Autoplan", () => {
+        const input = autoplanInput();
+        Object.assign(input.engineeringReview as Record<string, unknown>, {
+            status: "issues_open",
+            unresolved: 1,
+            mode: "SCOPE_REDUCED",
+        });
+        const {result} = writeAutoplan(input);
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(parseRead(readReviews().stdout.toString()).records.find((record) => record.type === "plan-eng-review"))
+            .toMatchObject({status: "issues_open", unresolved: 1, mode: "SCOPE_REDUCED", via: "autoplan"});
     });
 
     test("omits the design row for the fixed no-UI input state", () => {
@@ -322,7 +338,7 @@ describe("Review Ledger artifact", () => {
 
         expect(result.exitCode).toBe(1);
         expect(result.stderr.toString()).toContain(
-            "plan-eng-review status must be issues_found",
+            "plan-eng-review status must be issues_open",
         );
         expect(existsSync(inputPath)).toBe(true);
         expect(existsSync(ledgerFile())).toBe(false);

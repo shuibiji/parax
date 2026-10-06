@@ -163,11 +163,12 @@ describe("Plan Case typed Review Ledger chain", () => {
         });
         writeReview({
             type: "plan-eng-review",
-            status: "issues_found",
+            status: "issues_open",
             plan: basename(plan),
             unresolved: 1,
             issues_found: 1,
             critical_gaps: 0,
+            mode: "FULL_REVIEW",
         });
 
         const result = readPlanCase();

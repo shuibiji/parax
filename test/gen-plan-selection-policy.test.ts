@@ -55,9 +55,10 @@ function plan(name: string): string {
 /**
  * 执行生成规则中的指定脚本
  * @param marker 脚本起始标记
+ * @param skillName 引用规则的 Skill
  */
-function run(marker = "PARAX_PLAN_DEFAULT_SELECTION_BEGIN") {
-    const block = genPlanSelectionPolicy("required")
+function run(marker = "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", skillName?: string) {
+    const block = genPlanSelectionPolicy("required", skillName)
         .match(new RegExp("```bash\\n(# " + marker + "[\\s\\S]*?)\\n```"))?.[1];
     expect(block).toBeDefined();
     return Bun.spawnSync(["bash", "-c", block!], {
@@ -85,6 +86,51 @@ describe("Plan selection generator", () => {
         const result = run();
         expect(result.exitCode).toBe(0);
         expect(result.stdout.toString()).toBe("NO_PLAN\n");
+    });
+
+    test("engineering selects the newest project Plan when its branch has none", () => {
+        const older = plan("z-user--topic-a-plan-20261001-100000.md");
+        const selected = plan("a-user--topic-b-plan-20261004-100000.md");
+        utimesSync(older, new Date("2026-10-05"), new Date("2026-10-05"));
+        utimesSync(selected, new Date("2026-10-01"), new Date("2026-10-01"));
+        const result = run(undefined, "plan-eng-review");
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        const lines = result.stdout.toString().trim().split("\n");
+        expect(lines[0]).toBe(`PLAN_SELECTED=${selected}`);
+        expect(JSON.parse(lines[1]!).planPath).toBe(selected);
+        expect(run(undefined, "autoplan").stdout.toString()).toBe("NO_PLAN\n");
+    });
+
+    test("engineering prefers its branch even when another branch has a newer Plan", () => {
+        const selected = plan("tester--main-plan-20261001-100000.md");
+        plan("tester--topic-main-plan-20261004-100000.md");
+        const result = run(undefined, "plan-eng-review");
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString().split("\n")[0]).toBe(`PLAN_SELECTED=${selected}`);
+    });
+
+    test("engineering returns NO_PLAN when the project has no canonical candidate", () => {
+        writeFileSync(join(planDirectory, "tester--topic-plan-draft.md"), "draft");
+        const result = run(undefined, "plan-eng-review");
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout.toString()).toBe("NO_PLAN\n");
+    });
+
+    test("engineering stops on a malformed selected project Plan", () => {
+        plan("tester--topic-a-plan-20261001-100000.md");
+        writeFileSync(join(planDirectory, "tester--topic-b-plan-20261004-100000.md"), "invalid");
+        const result = run(undefined, "plan-eng-review");
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stdout.toString()).not.toContain("PLAN_SELECTED=");
+        expect(result.stderr.toString().length).toBeGreaterThan(0);
+    });
+
+    test("engineering does not replace a malformed branch Plan with another branch", () => {
+        writeFileSync(join(planDirectory, "tester--main-plan-20261001-100000.md"), "invalid");
+        plan("tester--topic-plan-20261004-100000.md");
+        const result = run(undefined, "plan-eng-review");
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stdout.toString()).not.toContain("PLAN_SELECTED=");
     });
 
     test("selects the latest timestamp across different authors regardless of mtime", () => {

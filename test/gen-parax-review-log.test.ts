@@ -2,7 +2,7 @@
  * @fileoverview 验证规划评审账本生成器的事务、字段和失败分支
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genParaxReviewLog} from "../scripts/resolvers/gen-parax-review-log.ts";
@@ -25,15 +25,17 @@ describe("gen-parax-review-log", () => {
     });
     test("engineering output includes the writer's required semantic fields", () => {
         const output = genParaxReviewLog("plan-eng-review");
-        for (const field of ["unresolved", "critical_gaps", "issues_found"]) {
+        for (const field of ["unresolved", "critical_gaps", "issues_found", "mode"]) {
             expect(output).toContain(`"${field}":`);
         }
         expect(output).not.toContain("design_review_run_id");
         expect(output).not.toContain("approved_mockup_run_ids");
         expect(output).not.toContain("designEvidence");
         expect(output).toContain("Still fails -> stop");
+        expect(output).toContain("FULL_REVIEW|SCOPE_REDUCED");
+        expect(output).toContain('"status":"<clean|issues_open>"');
     });
-    test("the ledger round-trips engineering counts without design run IDs", () => {
+    test.each(["FULL_REVIEW", "SCOPE_REDUCED"])("engineering records and reports round-trip with mode %s", (mode) => {
         const directory = mkdtempSync(join(tmpdir(), "engineering-ledger-"));
         const env = {...process.env, HOME: join(directory, "home"),
             TMPDIR: join(directory, "tmp"), PARAX_STATE_ROOT: join(directory, "state")};
@@ -51,7 +53,7 @@ describe("gen-parax-review-log", () => {
                 expect(result.exitCode, result.stderr.toString()).toBe(0);
             }
             const input = {type: "plan-eng-review", plan: "tester--main-plan-20261005-120000.md",
-                status: "clean", unresolved: 0, critical_gaps: 0, issues_found: 0};
+                status: "issues_open", unresolved: 1, critical_gaps: 0, issues_found: 2, mode};
             const cli = join(import.meta.dir, "../bin/parax-review-log.ts");
             const written = Bun.spawnSync([process.execPath, cli, "write"], {
                 cwd: directory, env, stdin: new TextEncoder().encode(JSON.stringify(input)),
@@ -67,6 +69,47 @@ describe("gen-parax-review-log", () => {
             expect(records[0]).toMatchObject(input);
             expect(records[0]).not.toHaveProperty("design_review_run_id");
             expect(records[0]).not.toHaveProperty("approved_mockup_run_ids");
+            const voice = {type: "outside-voice", status: "issues_found", plan: input.plan,
+                phase: "plan-eng-review", source: "codex-only", findings: 3,
+                consensus_confirmed: 0, consensus_disagree: 0};
+            const outside = Bun.spawnSync([process.execPath, cli, "write"], {
+                cwd: directory, env, stdin: new TextEncoder().encode(JSON.stringify(voice)),
+                stdout: "pipe", stderr: "pipe",
+            });
+            expect(outside.exitCode, outside.stderr.toString()).toBe(0);
+            const slug = Bun.spawnSync([process.execPath, join(import.meta.dir, "../bin/parax-slug.ts")], {
+                cwd: directory, env, stdout: "pipe", stderr: "pipe",
+            });
+            expect(slug.exitCode, slug.stderr.toString()).toBe(0);
+            const project = join(env.PARAX_STATE_ROOT, "projects", slug.stdout.toString().trim());
+            const planPath = join(project, input.plan);
+            mkdirSync(project, {recursive: true});
+            writeFileSync(planPath, "# Plan\n\n## Problem Statement\nReview the engineering scope.\n");
+            const rendered = Bun.spawnSync([process.execPath, cli, "render-report", planPath], {
+                cwd: directory, env, stdout: "pipe", stderr: "pipe",
+            });
+            expect(rendered.exitCode, rendered.stderr.toString()).toBe(0);
+            const output = JSON.parse(rendered.stdout.toString());
+            expect(output.dashboard).toContain("codex-only; 3 findings; 0 confirmed; 0 disagree");
+            expect(output.dashboard).toContain("| Plan Eng Review | 1 |");
+            const report = readFileSync(output.reportPath, "utf8");
+            expect(report).toContain("| Outside Voice | automatic | Independent plan challenge | 1 | issues_found | 3 findings");
+            expect(report).toContain("| Plan Eng Review | /parax:plan-eng-review | Architecture and tests | 1 | issues_open | 2 issues · 0 critical gaps |");
+            for (const invalid of [
+                {...input, mode: "unknown"},
+                {...input, status: "issues_found"},
+                {...voice, plan: undefined},
+                {...voice, findings: undefined},
+                {...voice, source: "unavailable"},
+                {...voice, source: "codex+subagent"},
+                {...voice, consensus_confirmed: 1},
+            ]) {
+                const rejected = Bun.spawnSync([process.execPath, cli, "write"], {
+                    cwd: directory, env, stdin: new TextEncoder().encode(JSON.stringify(invalid)),
+                    stdout: "pipe", stderr: "pipe",
+                });
+                expect(rejected.exitCode, rejected.stdout.toString()).not.toBe(0);
+            }
         } finally {
             rmSync(directory, {recursive: true, force: true});
         }

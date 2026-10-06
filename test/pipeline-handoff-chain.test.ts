@@ -127,14 +127,19 @@ describe("project-plan pipeline handoffs", () => {
         const planName = basename(plan);
         writeLedger({
             type: "plan-review", plan: planName, status: "clean", unresolved: 0,
-            issues_found: 0,
+            issues_found: 0, critical_gaps: 0, mode: "HOLD_SCOPE",
+            scope_proposed: 0, scope_accepted: 0, scope_deferred: 0,
         });
         writeLedger({
             type: "plan-eng-review", plan: planName, status: "clean", unresolved: 0,
-            critical_gaps: 0, issues_found: 0,
+            critical_gaps: 0, issues_found: 0, mode: "FULL_REVIEW",
         });
         writeLedger({
-            type: "outside-voice", phase: "plan-eng-review", status: "clean",
+            type: "outside-voice", phase: "plan-eng-review", status: "clean", plan: planName,
+            source: "codex-only", findings: 0, consensus_confirmed: 0, consensus_disagree: 0,
+        });
+        writeLedger({
+            type: "outside-voice", phase: "plan-case", status: "clean",
             source: "unavailable", consensus_confirmed: 0, consensus_disagree: 0,
         });
 
@@ -159,9 +164,9 @@ describe("project-plan pipeline handoffs", () => {
 
         const afterSwitch = readLedger();
         expect(afterSwitch.records.map((record) => record.type))
-            .toEqual(["plan-review", "plan-eng-review"]);
+            .toEqual(["plan-review", "plan-eng-review", "outside-voice"]);
         expect(afterSwitch.records.every((record) => record.plan === planName)).toBe(true);
-        expect(afterSwitch.records.some((record) => record.type === "outside-voice")).toBe(false);
+        expect(afterSwitch.records.some((record) => record.phase === "plan-case")).toBe(false);
 
         expect(selected.caseReport).toBe(CASE_BODY);
         const validation = run(["bun", VALIDATE, plan]);

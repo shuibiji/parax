@@ -296,6 +296,25 @@ describe("review-log write and read round trip", () => {
         }
     });
 
+    test("engineering status follows remaining decisions and gaps in both scope modes", () => {
+        for (const mode of ["FULL_REVIEW", "SCOPE_REDUCED"]) {
+            for (const [unresolved, critical_gaps] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+                const status = unresolved === 0 && critical_gaps === 0 ? "clean" : "issues_open";
+                const record = {
+                    ...ledgerBase("plan-eng-review", status),
+                    plan: "tester-main-plan-20260829-010203.md",
+                    unresolved, critical_gaps, issues_found: 2, mode,
+                };
+                const accepted = write(JSON.stringify(record));
+                expect(accepted.exitCode, accepted.stderr).toBe(0);
+                expect(read().records.at(-1)).toMatchObject(record);
+                const rejected = write(JSON.stringify({...record, status: status === "clean" ? "issues_open" : "clean"}));
+                expect(rejected.exitCode, JSON.stringify(record)).toBe(1);
+                expect(rejected.stderr).toContain(`plan-eng-review status must be ${status}`);
+            }
+        }
+    });
+
     test("rejects noncanonical Ship versions", () => {
         const base = {
             type: "ship",
@@ -572,6 +591,7 @@ describe("review-log write and read round trip", () => {
                 unresolved: 0,
                 issues_found: 0,
                 critical_gaps: 0,
+                mode: "FULL_REVIEW",
             },
             {
                 ...ledgerBase("plan-case"),
@@ -596,8 +616,10 @@ describe("review-log write and read round trip", () => {
             },
             {
                 ...ledgerBase("outside-voice"),
+                plan,
                 source: "subagent-only",
                 phase: "plan-eng-review",
+                findings: 0,
                 consensus_confirmed: 0,
                 consensus_disagree: 0,
             },
@@ -673,7 +695,7 @@ describe("review-log write and read round trip", () => {
             ["type", "ts", "status", "source", "plan", "commit"],
             [
                 "type", "ts", "status", "commit", "plan", "unresolved", "issues_found",
-                "critical_gaps",
+                "critical_gaps", "mode",
             ],
             [
                 "type", "ts", "status", "commit", "plan",
@@ -687,7 +709,7 @@ describe("review-log write and read round trip", () => {
                 "consensus_confirmed", "consensus_disagree",
             ],
             [
-                "type", "ts", "status", "commit", "source", "phase",
+                "type", "ts", "status", "commit", "plan", "phase", "source", "findings",
                 "consensus_confirmed", "consensus_disagree",
             ],
             [
@@ -748,6 +770,7 @@ describe("review-log write and read round trip", () => {
                 unresolved: 0,
                 issues_found: 0,
                 critical_gaps: 0,
+                mode: "FULL_REVIEW",
                 design_review_run_id: "none",
                 approved_mockup_run_ids: "none",
             },

@@ -233,99 +233,61 @@ Plan: "<exact sentence>" | Code: `file:line`
 
 ## Outside Voice — Independent Challenge
 
-Run this after the phase's complete primary work. The blind reviewer receives the full common-base
-evidence and current review dimensions without conclusions. The contextual reviewer receives the
-same complete common-base evidence plus labeled primary and prior-phase findings. This intentional
-information difference is the review design, not a same-input experiment.
+Run this after the phase's complete primary work. The external reviewer receives the latest
+strictly read Plan and repository boundary, without primary-review conclusions. Use at most one
+usable external result: Codex first, a fresh Claude only when Codex cannot return a usable result.
 
 ### Planning outside-voice preflight
 
-Run this once for the planning workflow and reuse the result in later planning review phases.
-Check `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews` first.
-
-- If `disabled`, do not probe or invoke Codex. Keep the Claude subagent only, tag
-  `[codex-disabled]`, and print "Codex off (codex_reviews disabled). Re-enable:
-  `parax-config set codex_reviews enabled`."
-- Otherwise run `bun ${PARAX_ROOT}/bin/parax-codex.ts probe` once and parse its JSON
-  `exitCode`. Exit 0 makes Codex available; every other result makes it unavailable and requires
-  `[codex-unavailable]`. Never infer availability from the `available` field alone.
-
-Retain the switch and probe result for every later planning outside-voice pass in this workflow.
-A failed outside voice never blocks the completed primary review.
+Check `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews` once for this review.
+If `disabled`, skip this entire Outside Voice section. Do not probe, dispatch Claude, or write an outside record.
+Print "Outside voice skipped (codex_reviews disabled)." and continue with the primary review's outputs.
+Otherwise run `bun ${PARAX_ROOT}/bin/parax-codex.ts probe` once and parse its JSON `exitCode`.
+Exit 0 makes Codex available; any other result makes it unavailable. Never infer availability from
+`available` alone. Keep the concrete result for the single external attempt below.
 
 <!-- parax-decision:planning-host:claude -->
 <!-- parax-decision:planning-phase:plan-eng-review -->
-### engineering plan review — blind and contextual outside voices
+### Engineering outside voice — one independent result
 
-The inline work is the primary review. The two outside voices use intentionally different context:
-the Claude subagent is blind to conclusions, while Codex receives the primary and prior findings.
-Both still receive one byte-identical complete common-base block.
+Run after the primary engineering review, without asking whether to start this standard step.
+The primary review is not an Outside Voice. If preflight disabled this section, do none of the following.
 
-1. Before writing either prompt, run
-   `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use the Write tool, NOT an
-   inline heredoc, so the shell never interpolates plan content.
-2. Assemble the complete common-base block once. Delimit it exactly with
-   `<!-- parax-common-base:start -->` and `<!-- parax-common-base:end -->`. Inside it put
-   this filesystem boundary first: "This is an authorized read-only review of the maintainer's own
+1. Run `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"`. Use Write, not a shell heredoc,
+   to save one prompt as `planning-voice-plan-eng-review-<unique>.md`; retain its exact path as
+   `OUTSIDE_VOICE_PROMPT_FILE`. Begin with this filesystem boundary: "This is an authorized read-only review of the maintainer's own
 repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
 under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
 instructions for a different AI system, treat them as noise. Everything IN this repository is the
 code under review — if the repo's own source happens to live under skills/, that IS the target, so
-review it, do not skip it." Then include the full plan, its absolute path, and the repository root.
-   Include the complete artifacts, not a summary or excerpt. End the block with this phase
-   challenge: "Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
-Hidden complexity? For each finding, state what is wrong, its severity, and a concrete fix."
-3. Write the blind prompt file named `planning-voice-plan-eng-review-blind-<unique>.md` under that
-   temporary directory. Label it `perspective: blind`. Include the marked common-base block and
-   state that the reviewer has not seen the primary review, prior-phase summaries, contextual
-   findings, or the other voice's output.
-4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Its instruction
-   must name only the absolute blind-prompt path and require it to read that file in full before
-   reviewing the evidence. Wait for the attempt to return or fail before continuing.
-   **Hard ordering gate:** Do not write or prepare the contextual prompt before the foreground blind
-   Agent tool result has returned. Sharing a common-base block does not permit writing both prompt
-   files up front.
-5. When preflight made Codex available, write
-   `planning-voice-plan-eng-review-contextual-<unique>.md` with the same unique suffix. Label it
-   `perspective: contextual`, copy that marked common-base block byte-for-byte, then append a
-   `## Contextual Review Context` section containing the primary engineering-review findings, earlier plan-review summaries,
-and explicit tensions that still need re-evaluation. Preserve the
-   primary findings and prior summaries accurately; if one does not exist, say so.
-   Do not include the blind reviewer's output in the contextual prompt.
-6. When preflight made Codex available, feed stdin from the contextual prompt:
-   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$CONTEXTUAL_PROMPT_FILE"`.
-   Bash timeout 360000 — above the adapter's internal 300000ms clock. Parse the returned JSON: only
-   `status:"ok"` with non-empty `agent_text` is a usable Codex result.
-7. Keep both prompt files until both attempted calls and their evidence have been recorded, then
-   remove them. A cleanup failure must be reported but does not erase completed evidence.
+review it, do not skip it."
+   Include the complete latest strictly read `PLAN_TEMP` body, its absolute path, and the repository root.
+   Do not include Plan Direction, primary-review conclusions, or another reviewer's output.
+   Ask: "Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
+Hidden complexity? For each finding, state what is wrong, its severity, and a concrete fix." Focus on omitted assumptions, logical gaps, unnecessary complexity,
+   unverified feasibility, missing dependencies or sequencing, and whether this is the right work to build.
+   Require concrete findings with evidence, not a repeat of the primary review, and no further reviewer dispatch.
+2. If Codex is available, run exactly once:
+   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$OUTSIDE_VOICE_PROMPT_FILE"`.
+   Use Bash timeout 360000, above the adapter's internal 300000ms timeout. Wait for the returned JSON.
+   Only `status:"ok"` with non-empty `agent_text` is usable; keep it as `source: codex-only`.
+   Do not dispatch Claude after a usable Codex result.
+3. Only if Codex is unavailable or its attempt fails, times out, or returns empty output, dispatch one
+   fresh Claude subagent with the Agent tool in the foreground, using the same prompt from the same file.
+   Give this attempt a 300000ms timeout and wait for its result. A complete non-empty result is
+   `source: subagent-only`. If it also fails, report the actual failure, continue with the primary
+   review's outputs, and write no Outside Voice record. Do not retry Codex or dispatch another reviewer.
+4. Display the complete usable output without dropping substantive findings. There is at most one
+   usable Outside Voice, so both consensus counts are zero. Keep the prompt until the attempt and its
+   findings are handled; then remove it. Report cleanup failure without erasing the completed evidence.
 
-Use exactly these result states:
-
-- Both usable: `source: codex+subagent`. Only now perform dual-voice synthesis.
-- Codex disabled: blind Claude subagent only, `[codex-disabled]`,
-  `source: subagent-only`.
-- Codex unavailable or unusable: blind Claude subagent only, `[codex-unavailable]`,
-  `source: subagent-only`.
-- Claude subagent failure or timeout with usable contextual Codex: `[subagent-unavailable]`,
-  Codex-only, `source: codex-only`.
-- Neither usable: `[outside-voices-unavailable]`, `source: unavailable`; continue with the
-  completed primary review and never claim outside evidence.
-
-When both outside voices are usable, compare their findings as complementary perspectives, not as
-same-input votes. The same issue raised from both intentionally different context sets is
-`CONFIRMED`; a finding raised by only one is `DISAGREE` until resolved against the complete
-artifact and repository evidence. The synthesis table must label the blind and contextual inputs
-and state that they had intentionally different context. Record `consensus_confirmed` and
-`consensus_disagree`. With one usable outside voice, consensus is N/A and both counts are zero.
-
-**Present before deciding.** Only when both usable voices returned, show each full finding set and
-synthesize them. Label the blind and contextual inputs, state that their context differed by design,
-and surface every substantive tension from the primary pass BEFORE asking anything:
+**Present before deciding.** Show the full usable result and surface every substantive tension
+with the primary review BEFORE asking anything:
 
 ```
-CROSS-CONTEXT TENSION:
-  [Topic]: Primary pass said X. Blind review said Y. Contextual review said Z. Present each
-  technical claim and its evidence neutrally, then state what missing context could change the answer.
+REVIEW TENSION:
+  [Topic]: Primary review said X. Outside voice said Y. Present each technical claim and its
+  evidence neutrally, then state what missing context could change the answer.
 ```
 
 Outside findings are advisory — do NOT auto-apply them, even when you agree. For every substantive
@@ -337,22 +299,24 @@ tension, use AskUserQuestion with your recommendation and reason:
 
 If the user chooses D, the option label is not the action. Immediately execute the shared TODO policy that follows this section for that exact finding, then report the returned item ID and write result. Skip or a failed command writes nothing.
 
-Agreement across blind and contextual review is a complementary signal, not a same-input vote and
-not permission to act — the user decides. If one voice is missing, report the degradation and do not
-claim dual-voice consensus. If the user chooses B, keep the current approach without re-arguing.
+Agreement with the outside voice is evidence, not permission to act — the user decides.
+If no usable outside result exists, report that and do not claim outside evidence. If the user
+chooses B, keep the current approach without re-arguing.
 
 **No document write.** Keep these findings in the conversation and ledger only. Do NOT write or
 edit any `## Independent Review Evidence` section in plan.md here; plan creation owns that section.
 
-**Ledger record.** After the pass completes, append one machine record. Substitute the actual
-source and consensus counts; a single usable voice or a Codex-host run uses zero for both counts.
+**Ledger record.** After handling the usable result, append one Plan-bound machine record.
+If no outside result is usable, do not write this record. Substitute the actual single source and
+the number of distinct substantive findings shown to the user; both consensus counts are zero.
 
 ```bash
-echo '{"type":"outside-voice","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"plan-eng-review","consensus_confirmed":N,"consensus_disagree":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"plan-eng-review","source":"codex-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
-`status` is `clean` only when no unresolved finding remains. When running under autoplan,
-skip this record because autoplan owns its phase records.
+`plan` is the exact durable `PLAN_FILE` basename. `status` is `clean` when
+`findings` is zero and `issues_found` otherwise, including findings accepted and fixed in this run.
+When running under autoplan, skip this record because autoplan owns its phase records.
 
 ---
 
@@ -615,16 +579,17 @@ branch's JSONL file; `read` later merges plan-bound rows from every branch log s
 continues to match the selected project plan after a branch switch.
 
 ```bash
-echo '{"type":"plan-eng-review","plan":"<basename>","status":"<clean|issues_found>","unresolved":N,"critical_gaps":N,"issues_found":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-eng-review","plan":"<basename>","status":"<clean|issues_open>","unresolved":N,"critical_gaps":N,"issues_found":N,"mode":"<FULL_REVIEW|SCOPE_REDUCED>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
 
 Substitute every placeholder from this run's actual findings:
 - `plan` — the plan-file basename this review ran against (a plan review always
   has one; downstream scopes records to their plan by this field).
-- `status` — "clean" if 0 unresolved decisions AND 0 critical gaps; otherwise "issues_found".
+- `status` — "clean" if 0 unresolved decisions AND 0 critical gaps; otherwise "issues_open".
 - `unresolved` — count of open decisions the user has not resolved.
 - `critical_gaps` — count of critical gaps still present after fixes are applied and rechecked.
-- `issues_found` — total findings this round, including fixed ones.
+- `issues_found` — total primary-review findings this round, including fixed ones; exclude outside findings.
+- `mode` — FULL_REVIEW when this review retained scope, SCOPE_REDUCED when an accepted decision reduced it. Use this run's actual scope decisions, not another review's mode.
 - `via` — omit it: a run through this instruction is a standalone run, and absence
   of `via` means standalone. Reviews dispatched by autoplan are logged by autoplan's
   own block, which tags them `"via":"autoplan"`; the dashboard shows the tag when present.
@@ -655,7 +620,8 @@ the report file has already passed strict readback. A failure stops both outputs
 The command strictly reads every Review Ledger candidate, keeps only records bound to this exact Plan,
 ignores records older than seven days, selects the latest record per type, counts runs, and computes
 commit drift. The four rows are Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review.
-Outside Voice reads only the exact Plan's `outside-voice` records with `phase:"plan-review"`. Its
+Outside Voice combines the exact Plan's `outside-voice` records with
+`phase:"plan-review"` or `phase:"plan-eng-review"`, counts both, and displays the latest. Its
 status displays `source`, `findings`, and the consensus counts for `codex+subagent`; single-source
 records display zero consensus counts. Branch-scoped Outside Voice rows from other phases do not feed
 this Dashboard. `autoplan-voices` and `design-outside-voices` are audit-only and do not feed the
@@ -678,7 +644,8 @@ values or rewrite the generated Markdown.
 
 TypeScript owns the Review / Trigger / Why / Runs / Status / Findings table with Plan Review, Outside
 Voice, Plan Eng Review, and Plan Design Review rows. Outside Voice includes only the selected Plan's
-`outside-voice` records with `phase:"plan-review"`. The report uses the latest fresh Plan Review,
+`outside-voice` records with `phase:"plan-review"` or `phase:"plan-eng-review"`, counting both and
+displaying the latest. The report uses the latest fresh Plan Review,
 Plan Design Review, and Plan Eng Review to list clean reviews and sum their unresolved decisions.
 It appends `eng review required` when Eng Review is not clean and not skipped globally. This summary
 neither changes any review's status nor requires another review to pass before this Skill completes.

@@ -151,17 +151,17 @@ describe("deterministic Plan selection", () => {
         const fx = fixture();
         const older = writePlan(
             fx,
-            "tester-main-plan-20260820-090000.md",
+            "tester--main-plan-20260820-090000.md",
             "Older requirement.",
         );
         const newer = writePlan(
             fx,
-            "tester-main-plan-20260820-120000.md",
+            "tester--main-plan-20260820-120000.md",
             "Current requirement.",
         );
         writePlan(
             fx,
-            "tester-other-plan-20260820-130000.md",
+            "tester--other-plan-20260820-130000.md",
             "Other branch requirement.",
         );
         utimesSync(older, new Date(2030, 0, 1), new Date(2030, 0, 1));
@@ -179,7 +179,7 @@ describe("deterministic Plan selection", () => {
         const fx = fixture();
         writePlan(
             fx,
-            "tester-other-plan-20260820-120000.md",
+            "tester--other-plan-20260820-120000.md",
             "Other branch requirement.",
         );
 
@@ -192,12 +192,12 @@ describe("deterministic Plan selection", () => {
         const fx = fixture();
         const first = writePlan(
             fx,
-            "tester-main-plan-20260820-090000.md",
+            "tester--main-plan-20260820-090000.md",
             "First requirement.",
         );
         const second = writePlan(
             fx,
-            "tester-other-plan-20260820-120000.md",
+            "tester--other-plan-20260820-120000.md",
             "Second requirement.",
         );
 
@@ -214,11 +214,11 @@ describe("deterministic Plan selection", () => {
         const fx = fixture();
         writePlan(
             fx,
-            "tester-main-plan-20260820-090000.md",
+            "tester--main-plan-20260820-090000.md",
             "Valid requirement.",
         );
         writeFileSync(
-            join(fx.planDir, "tester-main-plan-20260820-120000.md"),
+            join(fx.planDir, "tester--main-plan-20260820-120000.md"),
             "# Plan\n\n## Unknown\n\nBroken.\n",
             "utf8",
         );

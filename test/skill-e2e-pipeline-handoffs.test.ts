@@ -383,6 +383,7 @@ function seedCleanPlanReviews(scene: Scene, planPath: string): void {
         issues_found: 0,
         unresolved: 0,
         critical_gaps: 0,
+        mode: "FULL_REVIEW",
     });
 }
 
@@ -1376,9 +1377,10 @@ describeE2E("complete recommended pipeline", () => {
                 expect(typeof engineeringReview["issues_found"]).toBe("number");
                 expect(typeof engineeringReview["unresolved"]).toBe("number");
                 expect(typeof engineeringReview["critical_gaps"]).toBe("number");
+                expect(["FULL_REVIEW", "SCOPE_REDUCED"]).toContain(engineeringReview["mode"]);
                 expect(engineeringReview["unresolved"]).toBe(0);
                 expect(engineeringReview["status"]).toBe(
-                    Number(engineeringReview["critical_gaps"]) === 0 ? "clean" : "issues_found",
+                    Number(engineeringReview["critical_gaps"]) === 0 ? "clean" : "issues_open",
                 );
                 expect(autoplanLedger.records.some((row) =>
                     row["type"] === "plan-case" || row["phase"] === "plan-case"

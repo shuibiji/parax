@@ -11,6 +11,7 @@ describe("gen-review-dashboard", () => {
         expect(output).toContain('render-report "$PLAN_FILE" || exit $?');
         expect(output).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");
         expect(output).toContain("A failure stops both outputs");
+        expect(output).toContain('`phase:"plan-review"` or `phase:"plan-eng-review"`');
     });
     test("planning Dashboard describes both real design record shapes", () => {
         const output = genReviewDashboard("plan-review");

@@ -194,8 +194,13 @@ describe("counter-evidence absence is not proof", () => {
             expect(output).toContain("Run BEFORE the second-opinion step");
         });
 
-        test(`${skill} uses generalized terms after a privacy gate`, () => {
-            expect(output).toContain("no project name, no");
+        test(`${skill} keeps private identifiers out of public searches`, () => {
+            expect(output).toMatch(/no project name(?:, no| or) internal identifiers/);
+            if (skill === "plan-eng-review") {
+                expect(output).not.toContain("Privacy gate (ask first)");
+            } else {
+                expect(output).toContain("Privacy gate (ask first)");
+            }
         });
 
         test(`${skill} still grades discovered evidence`, () => {
@@ -225,42 +230,47 @@ describe("plan-eng-review outside-voice availability and independence", () => {
 
     test("branches on exitCode instead of available", () => {
         expect(output).toContain("parse its JSON `exitCode`");
-        expect(output).toContain("Never infer availability from the `available` field alone");
+        expect(output).toContain("Never infer availability from `available` alone");
     });
 
-    test("keeps a fresh Claude subagent when Codex is disabled", () => {
-        expect(output).toContain("If `disabled`, do not probe or invoke Codex");
-        expect(output).toContain("Keep the Claude subagent only");
-        expect(output).toContain("Claude subagent (Agent tool, foreground)");
+    test("skips the complete outside step when disabled", () => {
+        expect(output).toContain("If `disabled`, skip this entire Outside Voice section");
+        expect(output).toContain("Do not probe, dispatch Claude, or write an outside record");
+        expect(output).not.toContain("Keep the Claude subagent only");
     });
 
-    test("uses one complete base with asymmetric context", () => {
-        expect(output).toContain("planning-voice-");
-        expect(output).toContain("-blind-<unique>.md");
-        expect(output).toContain("-contextual-<unique>.md");
-        expect(output).toContain("copy that marked common-base block byte-for-byte");
-        expect(output).toContain("Do not include the blind reviewer's output in the contextual prompt");
-        expect(output).toMatch(/primary|plan author|earlier plan-review/i);
+    test("tries Codex once and reuses the same Plan prompt only for fallback", () => {
+        expect(output).toContain("planning-voice-plan-eng-review-<unique>.md");
+        expect(output).toContain("complete latest strictly read `PLAN_TEMP` body");
+        expect(output).toContain("Do not include Plan Direction, primary-review conclusions");
+        expect(output).toContain("same prompt from the same file");
+        expect(output.indexOf("parax-codex.ts run review high"))
+            .toBeLessThan(output.indexOf("Only if Codex is unavailable or its attempt fails"));
+        expect(output).toContain("Do not dispatch Claude after a usable Codex result");
+        expect(output).not.toContain("-blind-<unique>.md");
+        expect(output).not.toContain("-contextual-<unique>.md");
     });
 
     test("writes prompt files without an inline heredoc", () => {
-        expect(output).toContain("Write tool");
-        expect(output).toMatch(/NOT an inline heredoc[\s\S]{0,50}shell never interpolates plan content/);
+        expect(output).toContain("Use Write, not a shell heredoc");
     });
 
     test("uses an outer timeout above the adapter clock", () => {
-        expect(output).toContain("Bash timeout 360000 — above");
+        expect(output).toContain("Bash timeout 360000, above");
     });
 
     test("presents outside findings before a user decision", () => {
         expect(output).toContain("do NOT auto-apply them, even");
-        expect(output).toContain("Agreement across blind and contextual review is a complementary signal");
+        expect(output).toContain("Agreement with the outside voice is evidence, not permission to act");
         expect(output).toContain("BEFORE asking anything");
     });
 
     test("writes the existing outside-voice ledger record", () => {
         expect(output).toContain('"type":"outside-voice"');
-        expect(output).toContain('"source":"codex+subagent|codex-only|subagent-only|unavailable"');
+        expect(output).toContain('"source":"codex-only|subagent-only"');
+        expect(output).toContain('"plan":"<basename>"');
+        expect(output).toContain('"findings":N');
+        expect(output).toContain('"consensus_confirmed":0,"consensus_disagree":0');
     });
 
     test("does not modify plan.md evidence sections", () => {
@@ -346,7 +356,7 @@ describe("review ledger write contract", () => {
             expect(dashboard).toContain("keeps only records bound to this exact Plan");
             expect(dashboard).toContain("Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review");
             expect(dashboard).toContain(
-                'Outside Voice reads only the exact Plan\'s `outside-voice` records with `phase:"plan-review"`',
+                'Outside Voice combines the exact Plan\'s `outside-voice` records with `phase:"plan-review"` or `phase:"plan-eng-review"`',
             );
             expect(dashboard).toContain("`source`, `findings`, and the consensus counts");
             expect(dashboard).toContain("displays the effective `skip_eng_review` value");
@@ -373,6 +383,8 @@ describe("review ledger write contract", () => {
         expect(engineeringReview).toContain("requires planning-review records to carry a valid plan basename");
         expect(engineeringReview).toContain("generates the timestamp and current commit before publication");
         expect(engineeringReview).toContain('"critical_gaps":N');
+        expect(engineeringReview).toContain('"mode":"<FULL_REVIEW|SCOPE_REDUCED>"');
+        expect(engineeringReview).toContain('"status":"<clean|issues_open>"');
         expect(engineeringReview).not.toContain("plan_body_sha256");
     });
 });

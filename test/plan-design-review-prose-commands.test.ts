@@ -468,7 +468,7 @@ exit ${exitCode}
             INPUT: JSON.stringify({planReview: {unresolved: 2, critical_gaps: 0, issues_found: 2, mode: "HOLD_SCOPE", scope_proposed: 0, scope_accepted: 0, scope_deferred: 0}, outsideVoice: null}),
         });
         ok(fx, 'printf %s "$INPUT" | bun "$PARAX_ROOT/bin/parax-review-log.ts" write', {
-            INPUT: JSON.stringify({type: "plan-eng-review", plan: basename(fx.plan), status: "issues_found", unresolved: 1, critical_gaps: 0, issues_found: 1}),
+            INPUT: JSON.stringify({type: "plan-eng-review", plan: basename(fx.plan), status: "issues_open", unresolved: 1, critical_gaps: 0, issues_found: 1, mode: "FULL_REVIEW"}),
         });
         const output = JSON.parse(ok(fx, block(SECTION, 'parax-review-log.ts render-report "$PLAN_FILE"')));
         expect(output.dashboard).toContain("| Plan Design Review | 2 |");

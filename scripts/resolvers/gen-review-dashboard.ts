@@ -34,7 +34,8 @@ the report file has already passed strict readback. A failure stops both outputs
 The command strictly reads every Review Ledger candidate, keeps only records bound to this exact Plan,
 ignores records older than seven days, selects the latest record per type, counts runs, and computes
 commit drift. The four rows are Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review.
-Outside Voice reads only the exact Plan's \`outside-voice\` records with \`phase:"plan-review"\`. Its
+Outside Voice combines the exact Plan's \`outside-voice\` records with
+\`phase:"plan-review"\` or \`phase:"plan-eng-review"\`, counts both, and displays the latest. Its
 status displays \`source\`, \`findings\`, and the consensus counts for \`codex+subagent\`; single-source
 records display zero consensus counts. Branch-scoped Outside Voice rows from other phases do not feed
 this Dashboard. \`autoplan-voices\` and \`design-outside-voices\` are audit-only and do not feed the

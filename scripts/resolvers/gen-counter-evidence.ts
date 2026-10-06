@@ -34,6 +34,7 @@ export function genCounterEvidence(ctx: BuildContext): string {
    c. **footguns** — \`"<framework> <pattern> pitfalls"\` / \`"<library> known CVE / deprecated"\`.
       Known CVEs, deprecations, documented anti-patterns.`,
                 true,
+                false,
             );
         case "plan-case":
             return counter(
@@ -62,6 +63,7 @@ export function genCounterEvidence(ctx: BuildContext): string {
  * @param ask 需要回答的问题
  * @param budget 搜索预算说明
  * @param pairedDecision 是否合并支持证据与反证的未决问题
+ * @param askPrivacy 是否先询问公开搜索的隐私范围
  * @returns 反证检查说明
  */
 function counter(
@@ -69,10 +71,17 @@ function counter(
     ask: string,
     budget = "One targeted search (native WebSearch), at most one:",
     pairedDecision = false,
+    askPrivacy = true,
 ): string {
     const conflictPolicy = pairedDecision
         ? `\n6. Record support and counter-evidence separately, including the conditions under which each\n   applies. If they point to the same outcome, resolve it without asking. A material unresolved\n   conflict is one issue: ask one AskUserQuestion that presents both sides, the deciding condition,\n   and a recommendation. Do not ask one question for support and another for counter-evidence.`
         : "";
+    const privacy = askPrivacy
+        ? `Privacy gate (ask first): "Search with generalized terms only — no project name, no
+   internal identifiers?" Decline → skip, mark 🟡 "counter-evidence skipped — privacy".`
+        : `Search public sources with generalized terms only — no project name or internal identifiers.
+   Do not add a search-permission question here. An orchestrating workflow's existing search-permission
+   decision still applies.`;
     return `**Counter-evidence — try to falsify ${target}**
 
 This is the falsification half of the pair: the preamble's Search Before Building governs
@@ -84,8 +93,7 @@ findings become ammunition for the challenge. Every path below ends in either a 
 a 🟡 mark — this step never exits silently, so a skip is always auditable:
 0. Applicability: software / mixed project → run. Pure document project (no code, nothing
    to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
-1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
-   internal identifiers?" Decline → skip, mark 🟡 "counter-evidence skipped — privacy".
+1. ${privacy}
 2. ${budget}
    The question to answer: ${ask}
 3. Found precedent / counter-evidence → record it as a finding WITH its source URL, and

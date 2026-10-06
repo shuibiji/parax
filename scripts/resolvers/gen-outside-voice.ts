@@ -28,6 +28,10 @@ export function genOutsideVoice(ctx: BuildContext): string {
         throw new Error(`OUTSIDE_VOICE is not defined for skill "${ctx.skillName}"`);
     }
 
+    if (phase === "plan-eng-review" && (ctx.hostName ?? "claude") === "codex") {
+        return "";
+    }
+
     if (phase === "plan-review") {
         return `## Phase 5: Outside Voice
 
@@ -66,15 +70,17 @@ not be persisted as an Outside Voice record.
 
     const persist = `
 
-**Ledger record.** After the pass completes, append one machine record. Substitute the actual
-source and consensus counts; a single usable voice or a Codex-host run uses zero for both counts.
+**Ledger record.** After handling the usable result, append one Plan-bound machine record.
+If no outside result is usable, do not write this record. Substitute the actual single source and
+the number of distinct substantive findings shown to the user; both consensus counts are zero.
 
 \`\`\`bash
-echo '{"type":"outside-voice","status":"clean|issues_found","source":"codex+subagent|codex-only|subagent-only|unavailable","phase":"${ctx.skillName}","consensus_confirmed":N,"consensus_disagree":N}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"${ctx.skillName}","source":"codex-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
 \`\`\`
 
-\`status\` is \`clean\` only when no unresolved finding remains. When running under autoplan,
-skip this record because autoplan owns its phase records.`;
+\`plan\` is the exact durable \`PLAN_FILE\` basename. \`status\` is \`clean\` when
+\`findings\` is zero and \`issues_found\` otherwise, including findings accepted and fixed in this run.
+When running under autoplan, skip this record because autoplan owns its phase records.`;
 
     const artifactHandling = `
 
@@ -83,23 +89,21 @@ edit any \`## Independent Review Evidence\` section in plan.md here; plan creati
 
     return `## Outside Voice — Independent Challenge
 
-Run this after the phase's complete primary work. The blind reviewer receives the full common-base
-evidence and current review dimensions without conclusions. The contextual reviewer receives the
-same complete common-base evidence plus labeled primary and prior-phase findings. This intentional
-information difference is the review design, not a same-input experiment.
+Run this after the phase's complete primary work. The external reviewer receives the latest
+strictly read Plan and repository boundary, without primary-review conclusions. Use at most one
+usable external result: Codex first, a fresh Claude only when Codex cannot return a usable result.
 
 ${genPlanningVoicePreflight(ctx)}
 
 ${genPlanningVoicePass(ctx, phase)}
 
-**Present before deciding.** Only when both usable voices returned, show each full finding set and
-synthesize them. Label the blind and contextual inputs, state that their context differed by design,
-and surface every substantive tension from the primary pass BEFORE asking anything:
+**Present before deciding.** Show the full usable result and surface every substantive tension
+with the primary review BEFORE asking anything:
 
 \`\`\`
-CROSS-CONTEXT TENSION:
-  [Topic]: Primary pass said X. Blind review said Y. Contextual review said Z. Present each
-  technical claim and its evidence neutrally, then state what missing context could change the answer.
+REVIEW TENSION:
+  [Topic]: Primary review said X. Outside voice said Y. Present each technical claim and its
+  evidence neutrally, then state what missing context could change the answer.
 \`\`\`
 
 Outside findings are advisory — do NOT auto-apply them, even when you agree. For every substantive
@@ -111,7 +115,7 @@ tension, use AskUserQuestion with your recommendation and reason:
 
 If the user chooses D, the option label is not the action. Immediately execute the shared TODO policy that follows this section for that exact finding, then report the returned item ID and write result. Skip or a failed command writes nothing.
 
-Agreement across blind and contextual review is a complementary signal, not a same-input vote and
-not permission to act — the user decides. If one voice is missing, report the degradation and do not
-claim dual-voice consensus. If the user chooses B, keep the current approach without re-arguing.${artifactHandling}${persist}`;
+Agreement with the outside voice is evidence, not permission to act — the user decides.
+If no usable outside result exists, report that and do not claim outside evidence. If the user
+chooses B, keep the current approach without re-arguing.${artifactHandling}${persist}`;
 }

@@ -1710,7 +1710,8 @@ Phase 2 was skipped. The model supplies only phase outcomes; do not add `type`, 
     "status": "clean",
     "unresolved": 0,
     "issuesFound": 0,
-    "criticalGaps": 0
+    "criticalGaps": 0,
+    "mode": "FULL_REVIEW"
   },
   "engineeringReviewVoice": {
     "status": "clean",
@@ -1722,7 +1723,9 @@ Phase 2 was skipped. The model supplies only phase outcomes; do not add `type`, 
 ```
 
 When UI Phase 2 ran, replace `designReview:null` with exactly `status`, `unresolved`, `issuesFound`,
-and `visualStatus` in that order. Then run one transaction:
+and `visualStatus` in that order. Set engineering `mode` from Phase 3's actual scope decisions:
+`FULL_REVIEW` when scope was retained, `SCOPE_REDUCED` when an accepted decision reduced it.
+Then run one transaction:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-review-log.ts write-autoplan \
@@ -1746,7 +1749,7 @@ whoever writes it:
 - `plan-review` → `"clean"` when 0 unresolved decisions and no blocking findings remain.
 - `plan-design-review` → `"clean"` when 0 unresolved design decisions and no blocking design
   findings remain; `visual_status` separately reports pass/fail/unchecked/unavailable.
-- `plan-eng-review` → `"clean"` when **0 unresolved decisions AND `critical_gaps` is 0**.
+- `plan-eng-review` → `"clean"` when **0 unresolved decisions AND `critical_gaps` is 0**; otherwise `"issues_open"`.
 
 `issues_found` is a **count of everything raised this round, fixed ones included** — it is
 history, not state. So `"status":"clean"` alongside `"issues_found":3` is normal and correct

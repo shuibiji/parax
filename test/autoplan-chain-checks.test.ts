@@ -337,6 +337,7 @@ describe("autoplan chain checks", () => {
                     issues_found: 0,
                     unresolved: 0,
                     critical_gaps: 0,
+                    mode: "FULL_REVIEW",
                 }),
             ]) {
                 const result = spawnSync(

@@ -21,13 +21,33 @@ export type PlanSelectionMode = keyof typeof NO_PLAN_ACTIONS;
  * 由 plan-case ship codex qa qa-only autoplan plan-review review plan-eng-review
  * plan-design-review 和 implement Skills 在读取正式 Plan 前消费
  * @param mode 找不到计划时采用的模式
+ * @param skillName 引用规则的 Skill
  * @returns 项目计划发现选择和严格读回规则
  */
-export function genPlanSelectionPolicy(mode: string | undefined): string {
+export function genPlanSelectionPolicy(mode: string | undefined, skillName?: string): string {
     if (!mode || !Object.prototype.hasOwnProperty.call(NO_PLAN_ACTIONS, mode)) {
         throw new Error(`unknown plan selection mode "${mode ?? ""}"`);
     }
     const noPlan = NO_PLAN_ACTIONS[mode as PlanSelectionMode];
+    // 工程评审仅在本分支没有候选时继续查找项目计划
+    const projectFallback = skillName === "plan-eng-review" && mode === "required";
+    const projectSelection = projectFallback ? `
+if [ -z "$PLAN_FILE" ] && [ -d "$PLAN_DIR" ]; then
+  PLAN_FILE=$(
+    find "$PLAN_DIR" -maxdepth 1 -type f -name '*--*-plan-*.md' -print 2>/dev/null |
+      LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\\.md$' |
+      while IFS= read -r _PLAN_CANDIDATE; do
+        _PLAN_STAMP="\${_PLAN_CANDIDATE##*-plan-}"
+        printf '%s\\t%s\\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"
+      done |
+      LC_ALL=C sort -r |
+      cut -f2- |
+      while IFS= read -r _PLAN_CANDIDATE; do
+        printf '%s\\n' "$_PLAN_CANDIDATE"
+        break
+      done
+  )
+fi` : "";
     const finalUse = mode === "plan-review" || mode === "plan-design-review"
         ? "Pass the same exact\n`PLAN_FILE` through every remaining phase."
         : "Pass the same exact\n`PLAN_FILE` through every remaining stage and downstream handoff.";
@@ -40,7 +60,7 @@ export function genPlanSelectionPolicy(mode: string | undefined): string {
 3. If neither path exists and the user asks for an older Plan, says the default is wrong, or asks to
    list Plans, skip the default and use the candidate-listing block below.
 4. Otherwise run the deterministic default-selection block. It selects the newest canonical filename
-   for the current branch, not the newest mtime, and then strictly reads that exact path.
+   for the current branch, not the newest mtime${projectFallback ? ", falling back to the newest canonical project filename only when the branch has no candidate" : ""}, and then strictly reads that exact path.
 
 Published filenames separate the author and branch with \`--\`:
 \`{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md\`. The default matches the complete branch
@@ -70,7 +90,7 @@ if [ -n "$PLAN_BRANCH" ] && [ -d "$PLAN_DIR" ]; then
         break
       done
   )
-fi
+fi${projectSelection}
 if [ -z "$PLAN_FILE" ]; then
   printf 'NO_PLAN\\n'
 else

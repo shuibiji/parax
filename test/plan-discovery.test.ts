@@ -99,7 +99,7 @@ describe("shared project Plan discovery", () => {
         });
 
         test(`${skill} generated product contains its resolver output`, () => {
-            expect(file(`skills/${skill}/SKILL.md`)).toContain(genPlanSelectionPolicy(mode));
+            expect(file(`skills/${skill}/SKILL.md`)).toContain(genPlanSelectionPolicy(mode, skill));
         });
     }
 });

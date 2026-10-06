@@ -59,7 +59,7 @@ const FIXTURES: Record<string, string> = {
 
 type ReviewRecord = {
     type: "plan-review" | "plan-eng-review";
-    status: "clean" | "issues_found";
+    status: "clean" | "issues_open";
 };
 
 type CombinationCase = {
@@ -111,17 +111,17 @@ const CASES: CombinationCase[] = [
         name: "engineering findings block",
         records: [
             {type: "plan-review", status: "clean"},
-            {type: "plan-eng-review", status: "issues_found"},
+            {type: "plan-eng-review", status: "issues_open"},
         ],
         authorizeWarnings: false,
         expected: "blocked",
-        blockedPattern: /unresolved|issues_found|plan-eng-review/i,
+        blockedPattern: /unresolved|issues_open|plan-eng-review/i,
     },
     {
         name: "engineering findings with explicit continuation",
         records: [
             {type: "plan-review", status: "clean"},
-            {type: "plan-eng-review", status: "issues_found"},
+            {type: "plan-eng-review", status: "issues_open"},
         ],
         authorizeWarnings: true,
         expected: "bdd",
@@ -205,6 +205,7 @@ function writeReview(
         unresolved: record.status === "clean" ? 0 : 1,
         ...(record.type === "plan-eng-review" ? {
             critical_gaps: 0,
+            mode: "FULL_REVIEW",
         } : {}),
     };
     const result = spawnSync("bun", [join(fx.root, "bin", "parax-review-log.ts"), "write"], {
