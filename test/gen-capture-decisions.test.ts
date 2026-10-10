@@ -1,11 +1,26 @@
 /**
- * @fileoverview 验证 Plan 发布后写入长期决定的两种写法和失败处理
+ * @fileoverview 验证规划和设计长期决定的记录时机与失败处理
  */
 import {describe, expect, test} from "bun:test";
 
 import {genCaptureDecisions} from "../scripts/resolvers/gen-capture-decisions.ts";
 
 describe("genCaptureDecisions", () => {
+    test.each(["design-consultation", "design-shotgun", "design-html", "design-review"])(
+        "%s captures durable decisions during the current step", (skillName) => {
+            const output = genCaptureDecisions(skillName);
+            expect(output).toContain("immediately after the user confirms");
+            expect(output).toContain("Do not wait for a Plan or design artifact to be published");
+            expect(output).toContain("already recorded by the question rules");
+            expect(output).toContain("supersede");
+            expect(output).toContain("read-active");
+            expect(output).toContain("continue the current business step");
+            expect(output).not.toContain("Plan published successfully.");
+            expect(output).not.toContain("Handoff");
+            expect(output).not.toContain("After all write attempts");
+        },
+    );
+
     test("Plan Review writes one branch summary without touching the Plan on failure", () => {
         const output = genCaptureDecisions("plan-review");
         expect(output).toContain("{\"decision\":\"Plan review (<MODE>): <SCOPE_SUMMARY>\"");

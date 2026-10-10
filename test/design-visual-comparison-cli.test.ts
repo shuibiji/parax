@@ -5,9 +5,11 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
     copyFileSync,
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    readdirSync,
     rmSync,
     writeFileSync,
 } from "node:fs";
@@ -233,5 +235,91 @@ describe("visual comparison CLI", () => {
             comparator: "codex-cli",
             unverifiedReason: "codex_cli_failed_9",
         });
+    });
+});
+
+/**
+ * 执行只接收两张图片的独立核验命令
+ * @param root 隔离目录
+ * @param args 核验参数
+ * @param extra 环境覆盖值
+ * @returns 进程结果
+ */
+function verify(root: string, args: string[], extra: Record<string, string>) {
+    return Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-design.ts"), "verify", ...args], {
+        cwd: root,
+        stdout: "pipe",
+        stderr: "pipe",
+        env: {
+            PATH: join(root, "bin"),
+            HOME: join(root, "home"),
+            TMPDIR: join(root, "tmp"),
+            PARAX_STATE_ROOT: join(root, "state"),
+            ...extra,
+        },
+    });
+}
+
+describe("independent two-image verification", () => {
+    test("uses the actual model analysis and the shared threshold without Plan or QA artifacts", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-two-images-"));
+        roots.push(root);
+        for (const directory of ["home", "tmp"]) {
+            mkdirSync(join(root, directory));
+        }
+        const mockup = join(root, "target.png");
+        const screenshot = join(root, "after.png");
+        writeFileSync(mockup, PNG_A);
+        writeFileSync(screenshot, PNG_B);
+        for (const [matchScore, severity, pass] of [
+            [70, "low", true], [69, "low", false], [100, "high", false], [90, "medium", true],
+        ] as const) {
+            const diff = {matchScore, differences: [{area: "header", description: "Spacing differs", severity}], summary: "Actual comparison"};
+            const fake = fakeCodex(root, JSON.stringify(diff));
+            const compared = verify(root, ["--mockup", mockup, "--screenshot", screenshot], {FAKE_CODEX_ARGS: fake.argsPath});
+            expect(compared.exitCode, compared.stderr?.toString()).toBe(0);
+            expect(JSON.parse(compared.stdout!.toString())).toEqual({pass, matchScore, diff});
+            const args = readFileSync(fake.argsPath, "utf8");
+            expect(args).toContain(`--image\n${mockup}\n${screenshot}\n`);
+            expect(args).toContain("read-only\n--ephemeral\n--ignore-rules");
+            expect(readdirSync(join(root, "state"))).toEqual(["tmp"]);
+            expect(readdirSync(join(root, "state", "tmp"))).toEqual([]);
+        }
+    });
+
+    test("returns no result for missing inputs, unavailable Codex, failed calls, or invalid analysis", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-two-images-"));
+        roots.push(root);
+        for (const directory of ["home", "tmp", "bin"]) {
+            mkdirSync(join(root, directory));
+        }
+        const mockup = join(root, "target.png");
+        const screenshot = join(root, "after.png");
+        writeFileSync(mockup, PNG_A);
+        writeFileSync(screenshot, PNG_B);
+        const args = ["--mockup", mockup, "--screenshot", screenshot];
+        const absent = verify(root, args, {});
+        expect(absent.exitCode).toBe(1);
+        expect(absent.stderr!.toString()).toContain("codex_cli_unavailable");
+        expect(absent.stdout!.toString()).toBe("");
+        for (const [body, exitCode] of [
+            ["", 9], ["not-json", 0],
+            [JSON.stringify({matchScore: -1, differences: [], summary: "Invalid score"}), 0],
+            [JSON.stringify({matchScore: 80, differences: [{area: "header", description: "Changed", severity: "unknown"}], summary: "Invalid severity"}), 0],
+            [JSON.stringify({matchScore: 80, differences: [], summary: "", extra: true}), 0],
+        ] as const) {
+            const fake = fakeCodex(root, body, exitCode);
+            const failed = verify(root, args, {FAKE_CODEX_ARGS: fake.argsPath});
+            expect(failed.exitCode, body).toBe(1);
+            expect(failed.stdout!.toString()).toBe("");
+        }
+        const fake = fakeCodex(root, "{}");
+        rmSync(fake.argsPath);
+        const missing = verify(root, ["--mockup", mockup, "--screenshot", join(root, "missing.png")], {FAKE_CODEX_ARGS: fake.argsPath});
+        expect(missing.exitCode).toBe(1);
+        expect(existsSync(fake.argsPath)).toBe(false);
+        for (const invalid of [[], ["--mockup", mockup], [...args, "--owner", "qa"], ["--mockup", mockup, "--mockup", mockup]]) {
+            expect(verify(root, invalid, {}).exitCode).toBe(2);
+        }
     });
 });

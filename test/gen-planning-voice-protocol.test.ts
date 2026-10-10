@@ -59,13 +59,28 @@ describe("planning voice protocol", () => {
         expect(output).toContain("consensus_confirmed: 0");
         expect(output).not.toContain("Agent tool, foreground");
     });
-    test.each(["claude", "codex"])("standalone Plan Review uses the runner on %s", (hostName) => {
-        const own = {...ctx, skillName: "plan-review", hostName};
-        expect(genPlanningVoicePreflight(own)).toContain("Do not run a separate probe");
+    test("standalone Plan Review uses one Codex result with Claude only on failure", () => {
+        const own = {...ctx, skillName: "plan-review", hostName: "claude"};
+        expect(genPlanningVoicePreflight(own)).toContain("skip this entire Outside Voice section");
         const output = genPlanningVoicePass(own, "plan-review");
-        expect(output).toContain(`parax-plan-review-voices.ts high ${hostName}`);
         expect(output).toContain("[PLAN TRUNCATED TO FIRST 30KB]");
+        expect(output).toContain("Do not dispatch Claude after a usable Codex result");
+        expect(output).toContain("same prompt from the same file");
         expect(output).toContain("both consensus counts are zero");
-        expect(output).toContain(hostName === "claude" ? "TaskOutput" : "synchronously");
+        expect(output).toContain("300000ms");
+        expect(output).not.toContain("parax-plan-review-voices.ts");
+        expect(output).not.toContain("TaskOutput");
+    });
+    test("standalone Plan Review omits outside voices on the Codex host", () => {
+        const own = {...ctx, skillName: "plan-review", hostName: "codex"};
+        expect(genPlanningVoicePreflight(own)).toBe("");
+        expect(genPlanningVoicePass(own, "plan-review")).toBe("");
+    });
+    test("Case keeps complete current independent inputs and its existing dual review", () => {
+        const output = genPlanningVoicePass(ctx, "plan-case-review");
+        expect(output).toContain("latest strict Plan revision");
+        expect(output).toContain("same independent CASE candidate body");
+        expect(output).toContain("never obtain CASE from an embedded Plan node");
+        expect(output).toContain("blind and contextual outside voices");
     });
 });

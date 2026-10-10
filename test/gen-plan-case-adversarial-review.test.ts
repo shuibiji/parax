@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 plan-case 独立复核由复核协议的准备和执行组成
+ * @fileoverview 验证 plan-case-review 独立复核由复核协议的准备和执行组成
  */
 import {describe, expect, test} from "bun:test";
 
@@ -12,17 +12,17 @@ import {genPlanningVoicePass, genPlanningVoicePreflight} from "../scripts/resolv
  * @param hostName 宿主名称
  */
 function context(hostName: string): BuildContext {
-    return {skillName: "plan-case", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", hostName};
+    return {skillName: "plan-case-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", hostName};
 }
 
 describe("genPlanCaseAdversarialReview", () => {
-    test("embeds the plan-case preflight and pass for both hosts", () => {
+    test("embeds the plan-case-review preflight and pass for both hosts", () => {
         for (const host of ["claude", "codex"]) {
             const ctx = context(host);
             const output = genPlanCaseAdversarialReview(ctx);
-            expect(output.startsWith("Run a fresh independent plan-case review")).toBe(true);
+            expect(output.startsWith("Run a fresh independent plan-case-review")).toBe(true);
             expect(output).toContain(genPlanningVoicePreflight(ctx));
-            expect(output).toContain(genPlanningVoicePass(ctx, "plan-case"));
+            expect(output).toContain(genPlanningVoicePass(ctx, "plan-case-review"));
             expect(output).toContain("Retain the returned source and consensus counts for the outside-voice audit.");
         }
     });

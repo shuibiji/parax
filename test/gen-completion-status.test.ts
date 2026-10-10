@@ -30,8 +30,8 @@ describe("genCompletionStatus", () => {
     });
 
     test("the footer names the review entry points and the report order", () => {
-        expect(OUTPUT).toContain("`/plan-review`, `/plan-design-review`, `/plan-eng-review`, and `/codex review`");
-        expect(OUTPUT).toContain("`## PARAX REVIEW REPORT` is the final Review section");
-        expect(OUTPUT).toContain("`## PARAX CASE REPORT`");
+        expect(OUTPUT).toContain("`/plan-review`, `/plan-design-review`, `/plan-eng-review`, `/plan-case-review`, and `/codex review`");
+        expect(OUTPUT).toContain("`## PARAX REVIEW REPORT` is the final second-level section");
+        expect(OUTPUT).toContain("there is no `## PARAX CASE REPORT` node");
     });
 });

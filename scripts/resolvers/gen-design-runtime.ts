@@ -87,7 +87,7 @@ An output path or successful generation never substitutes for this inspection.`;
  * @param ctx 包含父技能和宿主的构建上下文
  */
 export function genDesignShotgunLoop(ctx: BuildContext): string {
-    const taste = ctx.skillName === "design-consultation" || ctx.skillName === "design-shotgun";
+    const taste = ctx.skillName === "design-shotgun";
     const rejection = taste ? `
 When the user explicitly rejects an exact displayed image, confirm the rejection and any reason before
 updating Taste. The same confirmation can cover rejection and its reason; reuse that answer rather

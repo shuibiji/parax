@@ -144,6 +144,25 @@ bun \${PARAX_ROOT}/bin/parax-design.ts audit report-scores "<report-path>" basel
 bun \${PARAX_ROOT}/bin/parax-design.ts audit baseline-write "<report-path>"
 \`\`\`
 
+During the final page recheck, when a target image was generated for a finding, compare that exact target
+against the actual after screenshot of the same page and state:
+
+\`\`\`bash
+bun \${PARAX_ROOT}/bin/parax-design.ts verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"
+\`\`\`
+
+This two-image operation requires no Plan, CASE, QA owner or run record. It uses the existing Codex image
+comparison and authentication boundary; \`compare\` still produces the Board, not a verification result.
+Consume the actual \`pass\`, \`matchScore\` and \`diff\` (\`differences\`, \`summary\`, \`matchScore\`).
+Each difference has \`area\`, \`description\`, and \`severity\` (high/medium/low). TypeScript validates
+the analysis and derives pass only when the 0–100 score is at least 70 and there is no high-severity difference.
+A valid \`pass:false\` means a mismatch, not a failed command. An unavailable comparison, failed command or
+invalid response means unverified; record the actual reason, not a fabricated score or pass/fail.
+
+Write both exact image paths, the actual outcome and concrete differences into the original finding's
+Fix Result. No target means no mandatory comparison. Do not create a second report, QA binding, snapshot,
+fingerprint, finding state or result artifact. This does not replace browser retesting, final scoring or authorization.
+
 After the final browser audit, when final scores were actually assessed:
 
 \`\`\`bash

@@ -318,10 +318,10 @@ describe("preamble assembly guards", () => {
         }
     });
 
-    test("the recommended flow keeps plan-case after Autoplan", () => {
+    test("the recommended flow does not repeat Case after Autoplan", () => {
         const output = preamble(1);
-        expect(output).toContain("plan → autoplan → plan-case → implement → review → ship");
-        expect(output).not.toContain("plan → autoplan → implement");
+        expect(output).toContain("plan → autoplan → implement → review → ship");
+        expect(output).not.toContain("autoplan → plan-case");
     });
 
     test("plan-mode rules follow the Bash block and precede guidance gates", () => {

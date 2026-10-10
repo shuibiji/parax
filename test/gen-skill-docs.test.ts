@@ -2,7 +2,7 @@
  * @fileoverview 验证构建入口的占位替换、前言等级核对和 Codex 输出目录维护
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -162,6 +162,69 @@ describe("Codex output maintenance", () => {
         expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain("stale codex output");
         expect(existsSync(join(root, ".agents"))).toBe(false);
+    });
+});
+
+describe("isolated Claude build", () => {
+    test("builds stable complete outputs and checks freshness without writing", () => {
+        const root = tempDir();
+        for (const directory of ["scripts", "hosts", "skills", "model-overlays", "lib"]) {
+            cpSync(join(ROOT, directory), join(root, directory), {recursive: true});
+        }
+        const paths = [...new Bun.Glob("skills/**/*.md.tmpl").scanSync({cwd: root})]
+            .map((path) => path.slice(0, -".tmpl".length)).sort();
+        for (const path of paths) {
+            rmSync(join(root, path), {force: true});
+        }
+        paths.push("llms.txt", "docs/TODOS-format.md");
+        /**
+         * 在隔离副本里运行 Claude 构建器
+         * @param args 构建命令参数
+         */
+        const build = (args: string[] = []) => Bun.spawnSync([
+            process.execPath, join(root, "scripts", "gen-skill-docs.ts"), ...args,
+        ], {
+            cwd: root,
+            env: {...process.env, PARAX_HOST: "claude", PARAX_ROOT: "/tmp/unrelated-runtime"},
+            stdout: "pipe", stderr: "pipe",
+        });
+        const first = build();
+        expect(first.exitCode, first.stderr.toString()).toBe(0);
+        expect(paths.length).toBeGreaterThanOrEqual(31);
+        const before = paths.map((path) => readFileSync(join(root, path), "utf8"));
+        const second = build();
+        expect(second.exitCode, second.stderr.toString()).toBe(0);
+        expect(paths.map((path) => readFileSync(join(root, path), "utf8"))).toEqual(before);
+        for (const path of paths.filter((path) => path.endsWith("/SKILL.md"))) {
+            const content = readFileSync(join(root, path), "utf8");
+            const end = content.indexOf("\n---\n", 4) + 5;
+            expect(end).toBeGreaterThan(4);
+            expect(content.slice(end)).toStartWith("<!-- AUTO-GENERATED");
+            expect(content).not.toContain("/tmp/unrelated-runtime");
+        }
+        const metadata = paths.map((path) => {
+            const {ino, mtimeMs, size} = statSync(join(root, path));
+            return {ino, mtimeMs, size};
+        });
+        const healthy = build(["--dry-run"]);
+        expect(healthy.exitCode, healthy.stderr.toString()).toBe(0);
+        expect(paths.map((path) => readFileSync(join(root, path), "utf8"))).toEqual(before);
+        expect(paths.map((path) => {
+            const {ino, mtimeMs, size} = statSync(join(root, path));
+            return {ino, mtimeMs, size};
+        })).toEqual(metadata);
+
+        const target = join(root, "skills", "learn", "SKILL.md");
+        const edited = `${readFileSync(target, "utf8")}User content.\n`;
+        writeFileSync(target, edited);
+        const stale = build(["--dry-run"]);
+        expect(stale.exitCode).toBe(1);
+        expect(stale.stderr.toString()).toContain("learn/SKILL.md");
+        expect(readFileSync(target, "utf8")).toBe(edited);
+        rmSync(target);
+        const missing = build(["--dry-run"]);
+        expect(missing.exitCode).toBe(1);
+        expect(existsSync(target)).toBe(false);
     });
 });
 

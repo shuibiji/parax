@@ -15,7 +15,7 @@
  * @returns 评审记录范围状态表和发布准入规则
  */
 export function genReviewDashboard(skillName: string): string {
-    if (["plan-review", "plan-design-review", "plan-eng-review"].includes(skillName)) {
+    if (["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName)) {
         return `## Review Status
 
 After writing the current review record, generate the Dashboard and Review Report together:
@@ -33,11 +33,13 @@ the report file has already passed strict readback. A failure stops both outputs
 
 The command strictly reads every Review Ledger candidate, keeps only records bound to this exact Plan,
 ignores records older than seven days, selects the latest record per type, counts runs, and computes
-commit drift. The four rows are Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review.
+commit drift. The rows are Plan Review, Outside Voice, Plan Eng Review, Plan Design Review, and Plan Case Review.
+Case shows its actual runs, status, findings and unresolved count; it grants no Ship clearance.
+Case outside results are excluded from the planning Outside Voice row.
 Outside Voice combines the exact Plan's \`outside-voice\` records with
 \`phase:"plan-review"\` or \`phase:"plan-eng-review"\`, counts both, and displays the latest. Its
-status displays \`source\`, \`findings\`, and the consensus counts for \`codex+subagent\`; single-source
-records display zero consensus counts. Branch-scoped Outside Voice rows from other phases do not feed
+status displays \`source\`, \`findings\`, and the consensus counts, which are zero for these single-source
+records. Branch-scoped Outside Voice rows from other phases do not feed
 this Dashboard. \`autoplan-voices\` and \`design-outside-voices\` are audit-only and do not feed the
 Dashboard, Report, or gates. The Dashboard also displays the effective \`skip_eng_review\` value
 without changing any review status.
@@ -70,7 +72,7 @@ again).
 
 **Which records feed which row.** Records carry a \`plan\` field only when the review
 was bound to a plan:
-- \`review\` / \`plan-review\` / \`plan-design-review\` / \`plan-eng-review\` — scope to the CURRENT plan: keep only
+- \`review\` / \`plan-review\` / \`plan-design-review\` / \`plan-eng-review\` / \`plan-case-review\` — scope to the CURRENT plan: keep only
   records whose \`plan\` matches the current plan's basename. (Records from a different
   plan on the same branch, and standalone records with \`plan: "none"\`, are excluded —
   the basename is what prevents cross-plan misattribution.)
@@ -87,8 +89,8 @@ Then take the most recent record per type from the set you just scoped, and igno
 records older than 7 days.
 
 The outside-voice row is informational — it never affects the verdict below.
-The \`plan-design-review\`, \`design-review\`, and \`design-review-lite\` rows are separate,
-informational Design evidence. None grants ship clearance, replaces \`plan-eng-review\`, or replaces
+The \`plan-design-review\`, \`design-review\`, \`design-review-lite\`, and \`plan-case-review\` rows are separate,
+informational planning or Design evidence. None grants ship clearance, replaces \`plan-eng-review\`, or replaces
 the plan-scoped code \`review\` row.
 \`codex-review\` records are advisory, not a pipeline phase — they get no table row here;
 the plan file's \`## PARAX REVIEW REPORT\` (written below) re-surfaces them via its Codex
@@ -127,10 +129,14 @@ Judge from the raw records you parsed above — no derived fields, no pre-comput
 
 Before judging a plan-scoped review row, run \`parax-plan.ts read-published\` once against the
 exact current selected Plan and retain the object as \`DASHBOARD_PLAN_SNAPSHOT\`. A parser failure means
-the Plan is unreadable or malformed and therefore NOT CLEARED. Use only
-\`DASHBOARD_PLAN_SNAPSHOT.caseReport\`: non-null means a CASE is present and already passed CASE-shape
-and visual-target validation in that same parser call; null means absent. Do not reopen the Plan or
-look for a separate case file.
+the Plan is unreadable or malformed and therefore NOT CLEARED. Read the exact independent CASE at
+\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/cases/<plan-stem>/CASE.md\`, using the selected
+Plan's exact stem and checking its ordinary Markdown link in the Plan Case Review report row.
+Do not select the latest file or read CASE from a Plan snapshot field. Only both file and reference absent
+means no CASE. A wrong reference, missing referenced file, unreadable body or malformed content is an error,
+not absence. Validate the actual full body with the existing \`checkCaseShape\` and \`checkCaseVisualTargets\`,
+using the complete current snapshot's approved mockup paths. A valid Plan snapshot or an old review result
+never substitutes for reading and validating the current independent CASE.
 
 - **CLEARED** — the most recent plan-scoped \`review\` record has \`status: "clean"\`, is
   within 7 days, its \`commit\` matches the current HEAD from the \`---HEAD---\` trailer,
@@ -151,7 +157,7 @@ look for a separate case file.
     fails when its Then is broken. Name each one by its \`id\`. Shipping it means the
     behaviour is unguarded from the next commit onward.
 
-  A record with no \`cases\` field is allowed only when the selected plan has no embedded CASE.
+  A record with no \`cases\` field is allowed only when the selected Plan has no independent CASE.
   When CASE exists, a missing or empty \`cases\` array is NOT CLEARED: the required scenario walk
   did not happen. CASE absence never waives the full-plan review; that remains primary.
 

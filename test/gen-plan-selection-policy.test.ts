@@ -161,6 +161,24 @@ describe("Plan selection generator", () => {
         expect(result.stdout.toString()).toBe("NO_PLAN\n");
     });
 
+    test("keeps engineering checklists out of every candidate scan", () => {
+        const selected = plan("tester--test-plan-20261004-100000.md");
+        writeFileSync(join(planDirectory, "tester-main-eng-review-test-plan-20261005-100000.md"), "# Test Plan\n");
+        writeFileSync(join(planDirectory, "tester--main--extra-plan-20261006-100000.md"), "invalid filename");
+        for (const [marker, skillName] of [
+            ["PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "plan-eng-review"],
+            ["PARAX_PLAN_CANDIDATE_LIST_BEGIN", undefined],
+        ] as const) {
+            const result = run(marker, skillName);
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stdout.toString()).toContain(selected);
+            expect(result.stdout.toString()).not.toContain("eng-review-test-plan");
+            expect(result.stdout.toString()).not.toContain("main--extra");
+        }
+        env._BRANCH = "test";
+        expect(run().stdout.toString()).toContain(`PLAN_SELECTED=${selected}`);
+    });
+
     test("breaks equal timestamp ties by filename", () => {
         plan("a--main-plan-20261004-100000.md");
         const selected = plan("z--main-plan-20261004-100000.md");

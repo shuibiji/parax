@@ -28,7 +28,7 @@ import {collaborationPaths} from "../lib/project-settings.ts";
 import {slugify} from "./parax-slug.ts";
 
 // 允许发布阶段任务产物的规划评审阶段
-const PHASES = ["plan-review", "plan-design-review", "plan-eng-review"] as const;
+const PHASES = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const;
 // 阶段完成记录的固定字段顺序
 const METADATA_FIELDS = [
     "kind", "phase", "plan", "commit", "task_count",
@@ -39,13 +39,13 @@ const TASK_FIELDS = [
     "title", "source_finding", "verify",
 ] as const;
 // 阶段任务产物的固定文件名
-const ARTIFACT_BASENAME = /^tasks-(plan-review|plan-design-review|plan-eng-review)-(\d{8})-(\d{6})\.jsonl$/;
+const ARTIFACT_BASENAME = /^tasks-(plan-review|plan-design-review|plan-case-review|plan-eng-review)-(\d{8})-(\d{6})\.jsonl$/;
 // 计划修订工作副本的固定文件名
 const STAGED_PLAN_BASENAME = /^plan-revision-[1-9]\d*-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.md$/i;
 // 阶段任务和计划输入的最大字节数
 const MAX_PHASE_TASK_BYTES = 16 * 1024 * 1024;
 // 原子写入中断后可能遗留的受管临时文件
-const ATOMIC_TEMP_BASENAME = /^tasks-(?:plan-review|plan-design-review|plan-eng-review)-\d{8}-\d{6}\.jsonl\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/i;
+const ATOMIC_TEMP_BASENAME = /^tasks-(?:plan-review|plan-design-review|plan-case-review|plan-eng-review)-\d{8}-\d{6}\.jsonl\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/i;
 // 同一秒发生文件名冲突时的最大分配次数
 const ALLOCATION_ATTEMPTS = 60;
 
@@ -641,18 +641,12 @@ function publishArtifact(
             const plan = basename(planPath);
             const commit = currentCommit(root);
             return withFileLock(join(directory, ".phase-tasks"), "parax phase tasks publish", () => {
-                const existing = readArtifactFamily(directory).filter((artifact) => artifactMatches(
-                    artifact,
-                    phase,
-                    plan,
-                    commit,
-                    tasks,
-                ));
-                if (existing.length > 1) {
-                    throw new Error("PHASE_TASKS: DUPLICATE_PUBLICATION_IDENTITY");
-                }
-                if (existing.length === 1) {
-                    return existing[0]!.path;
+                const latest = readArtifactFamily(directory).filter((artifact) => (
+                    artifact.metadata.phase === phase
+                    && artifact.metadata.plan === plan
+                )).at(-1);
+                if (latest && artifactMatches(latest, phase, plan, commit, tasks)) {
+                    return latest.path;
                 }
                 const path = allocateArtifact(directory, phase, new Date());
                 const metadata: PhaseCompleteRecord = {
@@ -690,16 +684,19 @@ function publishArtifact(
  * @param artifacts 全部严格阶段产物
  * @param plan 选定计划文件名
  * @param commits 最近提交集合
+ * @param phases 本次适用阶段
  * @returns 去重排序后的计划任务输入
  */
 function selectTasks(
     artifacts: readonly PhaseTaskArtifact[],
     plan: string,
     commits: ReadonlySet<string>,
+    phases: readonly PhaseTaskPhase[],
 ): ImplementationTaskDraft[] {
     const applicable = artifacts.filter((artifact) => (
         artifact.metadata.plan === plan
         && commits.has(artifact.metadata.commit)
+        && phases.includes(artifact.metadata.phase)
     ));
     const latest = new Map<PhaseTaskPhase, PhaseTaskArtifact>();
     for (const artifact of applicable) {
@@ -709,7 +706,7 @@ function selectTasks(
         }
     }
     const priorityOrder = {P1: 0, P2: 1, P3: 2} as const;
-    const phaseOrder = {"plan-review": 0, "plan-design-review": 1, "plan-eng-review": 2} as const;
+    const phaseOrder = {"plan-review": 0, "plan-design-review": 1, "plan-case-review": 2, "plan-eng-review": 3} as const;
     const candidates = [...latest.values()].flatMap((artifact) => (
         artifact.tasks.map((task, index) => ({
             ...task,
@@ -749,9 +746,14 @@ function selectTasks(
  * 严格聚合阶段产物并生成计划写入输入
  * @param planPath 规范计划路径
  * @param root 仓库根目录
+ * @param phases 本次适用阶段
  * @returns 聚合状态和临时输入路径
  */
-function aggregateArtifacts(planPath: string, root: string): AggregateResult {
+function aggregateArtifacts(
+    planPath: string,
+    root: string,
+    phases: readonly PhaseTaskPhase[],
+): AggregateResult {
     const directory = projectDirectory(root);
     const tasks = withFileLock(
         join(directory, ".phase-tasks"),
@@ -760,6 +762,7 @@ function aggregateArtifacts(planPath: string, root: string): AggregateResult {
             readArtifactFamily(directory),
             basename(planPath),
             recentCommits(root),
+            phases,
         ),
     );
     const input = tasks.length > 0
@@ -784,14 +787,16 @@ function aggregateArtifacts(planPath: string, root: string): AggregateResult {
  * @param planPath 规范计划路径
  * @param stagedPath 完整暂存计划路径
  * @param root 仓库根目录
+ * @param phases 本次适用阶段
  * @returns 聚合状态
  */
 function aggregateIntoPlan(
     planPath: string,
     stagedPath: string,
     root: string,
+    phases: readonly PhaseTaskPhase[],
 ): AggregateResult["status"] {
-    const result = aggregateArtifacts(planPath, root);
+    const result = aggregateArtifacts(planPath, root, phases);
     const merged = Bun.spawnSync([
         process.execPath,
         join(import.meta.dir, "parax-plan.ts"),
@@ -841,9 +846,10 @@ function dispatch(argv: readonly string[]): number {
             process.stdout.write(`PHASE_TASKS_PUBLISHED=${path}\n`);
             return 0;
         }
-        if (command === "aggregate-staged" && argv.length === 3) {
+        if (command === "aggregate-staged" && argv.length >= 3) {
             const planPath = validatePlanPath(argv[1]!, root);
-            const status = aggregateIntoPlan(planPath, argv[2]!, root);
+            const phases = argv.length === 3 ? PHASES : argv.slice(3).map(parsePhase);
+            const status = aggregateIntoPlan(planPath, argv[2]!, root, phases);
             process.stdout.write(`PHASE_TASKS_AGGREGATED=${status}\n`);
             return 0;
         }
@@ -858,7 +864,7 @@ function dispatch(argv: readonly string[]): number {
             return 0;
         }
         process.stderr.write(
-            "Usage: parax-phase-tasks <publish <phase> <plan.md> <task-source> | aggregate-staged <plan.md> <staged-plan.md> | read <tasks.jsonl>>\n",
+            "Usage: parax-phase-tasks <publish <phase> <plan.md> <task-source> | aggregate-staged <plan.md> <staged-plan.md> [phase ...] | read <tasks.jsonl>>\n",
         );
         return 1;
     } catch (error) {

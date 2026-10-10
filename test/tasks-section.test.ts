@@ -65,9 +65,20 @@ describe("TASKS_SECTION_EMIT generator", () => {
         expect(design).toContain("Display the exact task artifact path");
     });
 
-    test("supports only the three existing review phases", () => {
+    test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"])("describes reuse of the latest matching artifact for %s", (phase) => {
+        const output = genPhaseTasksPublish(phase);
+        expect(output).toContain("Only the latest artifact for the same Plan and phase can be reused");
+        expect(output).toContain("full commit and complete task contents match");
+        expect(output).toContain("even when its contents match an older artifact");
+        expect(output).not.toContain("Multiple identical publication results stop with the shared publisher error.");
+    });
+
+    test("supports the four planning review phases", () => {
         expect(genPhaseTasksPublish("plan-review")).toContain("publish 'plan-review'");
         expect(genPhaseTasksPublish("plan-design-review")).toContain("publish 'plan-design-review'");
+        expect(genPhaseTasksPublish("plan-case-review")).toContain("publish 'plan-case-review'");
+        expect(genPhaseTasksPublish("plan-case-review")).toContain('read "$PHASE_TASKS_FILE"');
+        expect(genTasksSectionEmit("plan-case-review")).toContain("No new tasks from plan-case-review.");
         expect(() => genTasksSectionEmit()).toThrow();
         expect(() => genTasksSectionEmit("plan-ceo-review")).toThrow();
         expect(() => genPhaseTasksPublish("plan-ceo-review")).toThrow();
@@ -92,20 +103,17 @@ describe("TASKS_SECTION_EMIT generator", () => {
 describe("TASKS_SECTION_AGGREGATE generator", () => {
     const output = genTasksSectionAggregate();
 
-    test("publishes each retained phase input before consuming the JSONL family", () => {
-        expect(output).toContain(
-            'parax-plan.ts replace-tasks \\\n  "$PLAN_TEMP" "$PLAN_REVIEW_TASKS_INPUT"',
-        );
-        expect(output).toContain(
-            'parax-phase-tasks.ts publish \\\n  plan-review "$PLAN_FILE" "$PLAN_TEMP"',
-        );
+    test("publishes and reads current applicable phases before aggregation", () => {
+        expect(output).toContain("AUTOPLAN_PHASES=(plan-review plan-case-review plan-eng-review)");
+        expect(output).toContain("AUTOPLAN_PHASES=(plan-review plan-design-review plan-case-review plan-eng-review)");
         expect(output).toContain('if [ "$UI_SCOPE" = "yes" ]; then');
-        expect(output).toContain(
-            'parax-phase-tasks.ts publish \\\n  plan-eng-review "$PLAN_FILE" "$PLAN_TEMP"',
-        );
-        expect(output).toContain(
-            'parax-phase-tasks.ts aggregate-staged "$PLAN_FILE" "$PLAN_TEMP"',
-        );
+        expect(output).toContain('for PHASE in "${AUTOPLAN_PHASES[@]}"');
+        expect(output).toContain('replace-tasks "$PLAN_TEMP" "$PHASE_INPUT"');
+        expect(output).toContain('publish "$PHASE" "$PLAN_FILE" "$PLAN_TEMP"');
+        expect(output).toContain('read "$PHASE_TASKS_FILE" || exit $?');
+        expect(output).toContain('aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${AUTOPLAN_PHASES[@]}"');
+        expect(output.indexOf("ERROR: missing current phase input")).toBeLessThan(output.indexOf("parax-phase-tasks.ts publish"));
+        expect(output).toContain("DESIGN_REVIEW_TASKS_INPUT=none");
     });
 
     test("leaves JSONL discovery parsing and Plan rendering to TypeScript", () => {

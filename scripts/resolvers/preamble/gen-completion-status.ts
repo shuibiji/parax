@@ -42,9 +42,8 @@ transient errors. A Skill's own Capture Learnings step still applies.
 
 ## Plan Status Footer
 
-\`/plan-review\`, \`/plan-design-review\`, \`/plan-eng-review\`, and \`/codex review\`
+\`/plan-review\`, \`/plan-design-review\`, \`/plan-eng-review\`, \`/plan-case-review\`, and \`/codex review\`
 include the EXIT PLAN MODE GATE blocking checklist. Before ExitPlanMode, it verifies the unique
-\`## PARAX REVIEW REPORT\` is the final Review section; an existing \`## PARAX CASE REPORT\`
-remains after it in the fixed Plan order. For operational skills that do not write the Plan report,
+\`## PARAX REVIEW REPORT\` is the final second-level section and there is no \`## PARAX CASE REPORT\` node. For operational skills that do not write the Plan report,
 this footer is a no-op. Plan changes use the shared staged revision and publication commands.`;
 }

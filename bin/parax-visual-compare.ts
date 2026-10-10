@@ -195,7 +195,7 @@ const ANALYSIS_SCHEMA = {
  * @param screenshotPath 当前截图路径
  * @returns 视觉分析或不可用原因
  */
-function codexAnalysis(
+export function codexAnalysis(
     targetPath: string,
     screenshotPath: string,
 ): {analysis?: VisualComparisonAnalysis; reason?: string} {

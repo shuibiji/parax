@@ -9,8 +9,17 @@ import {basename, join} from "node:path";
 import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 
 describe("gen-plan-file-review-report", () => {
+    test.each(["plan-review", "plan-case-review", "codex"])("%s preserves the independent CASE link and terminal report", (skill) => {
+        const output = genPlanFileReviewReport(skill);
+        expect(output).toContain("Plan Case Review");
+        expect(output).toContain("CASE.md");
+        expect(output).toContain("Findings");
+        expect(output).not.toContain("preserves an optional terminal");
+        expect(output).not.toContain("places the review report immediately before it");
+    });
 
-    test.each(["plan-review", "plan-design-review", "plan-eng-review"])("%s consumes the generated report without a second ledger read", (skill) => {
+
+    test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"])("%s consumes the generated report without a second ledger read", (skill) => {
         const output = genPlanFileReviewReport(skill);
         expect(output).toContain("REVIEW_OUTPUT.reportPath");
         expect(output).toContain("Do not read the Ledger again");

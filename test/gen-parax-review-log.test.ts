@@ -8,6 +8,24 @@ import {join} from "node:path";
 import {genParaxReviewLog} from "../scripts/resolvers/gen-parax-review-log.ts";
 
 describe("gen-parax-review-log", () => {
+    test("Plan Review records only the one usable outside result", () => {
+        const output = genParaxReviewLog("plan-review");
+        expect(output).toContain('"source":"<subagent-only|codex-only>"');
+        expect(output).toContain('"consensus_confirmed":0,"consensus_disagree":0');
+        expect(output).not.toContain("Only `codex+subagent` may have non-zero consensus");
+    });
+    test("Case uses the existing writer without engineering fields or a nested batch", () => {
+        const output = genParaxReviewLog("plan-case-review");
+        expect(output).toContain('"type":"plan-case-review"');
+        expect(output).toContain('"phase":"plan-case-review"');
+        expect(output).toContain('"unresolved":N,"issues_found":N');
+        expect(output).toContain("Only after the independent CASE, Plan, phase tasks and accepted TODOs");
+        expect(output).toContain("No usable\nresult means no outside record");
+        expect(output).not.toContain('"mode":');
+        expect(output).not.toContain('"initial_score":');
+        expect(output).not.toContain("write-plan-case");
+    });
+
 
     test("Plan Review writes the closed batch and rejects fabricated unavailable evidence", () => {
         const output = genParaxReviewLog("plan-review");
@@ -15,6 +33,8 @@ describe("gen-parax-review-log", () => {
         expect(output).toContain('"outsideVoice":null');
         expect(output).toContain('source:"unavailable"` is never persisted');
         expect(output).toContain("same Plan, commit, and semantic values");
+        expect(output).toContain("latest valid record for each review type and phase");
+        expect(output).toContain("even when older history matches");
     });
     test("Plan Design Review writes only its four completion values", () => {
         const output = genParaxReviewLog("plan-design-review");

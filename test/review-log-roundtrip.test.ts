@@ -127,7 +127,7 @@ function planReviewOutsideVoiceRecord(
         ...ledgerBase("outside-voice", "issues_found"),
         plan: "tester-main-plan-20260829-010203.md",
         phase: "plan-review",
-        source: "codex+subagent",
+        source: "codex-only",
         findings: 1,
         consensus_confirmed: 0,
         consensus_disagree: 0,
@@ -608,11 +608,11 @@ describe("review-log write and read round trip", () => {
             {
                 ...ledgerBase("outside-voice", "issues_found"),
                 plan,
-                source: "codex+subagent",
+                source: "codex-only",
                 phase: "plan-review",
                 findings: 2,
-                consensus_confirmed: 1,
-                consensus_disagree: 1,
+                consensus_confirmed: 0,
+                consensus_disagree: 0,
             },
             {
                 ...ledgerBase("outside-voice"),

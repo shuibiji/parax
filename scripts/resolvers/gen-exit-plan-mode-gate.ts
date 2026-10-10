@@ -11,9 +11,9 @@
  */
 
 export function genExitPlanModeGate(skillName?: string): string {
-    if (["plan-review", "plan-design-review", "plan-eng-review"].includes(skillName ?? "")) {
-        // 工程评审沿用共享写入命令，其余评审使用绑定 Plan 的入口
-        const writer = skillName === "plan-eng-review" ? "write" : `write-${skillName} "$PLAN_FILE"`;
+    if (["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName ?? "")) {
+        // 工程与用例评审沿用共享写入命令，其余评审使用绑定 Plan 的入口
+        const writer = skillName === "plan-eng-review" || skillName === "plan-case-review" ? "write" : `write-${skillName} "$PLAN_FILE"`;
         return `## EXIT PLAN MODE GATE (BLOCKING)
 
 Before calling ExitPlanMode, run this self-check. If any item fails, do the
@@ -22,16 +22,13 @@ missing work — do NOT call ExitPlanMode:
 1. Run \`bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"\` after the most
    recent report publication and retain the returned strict snapshot.
 2. Use that snapshot's \`body\` to confirm there is exactly one \`## PARAX REVIEW REPORT\` section.
-3. Confirm generated-section ordering:
-   - without CASE, \`## PARAX REVIEW REPORT\` is the final \`## \` section;
-   - with CASE, \`## PARAX CASE REPORT\` is final and \`## PARAX REVIEW REPORT\` immediately
-     precedes it.
+3. Confirm \`## PARAX REVIEW REPORT\` is the final \`## \` section and there is no
+   \`## PARAX CASE REPORT\` node. CASE is an independent artifact.
 4. Confirm the review-report section has a Runs / Status / Findings table plus VERDICT, MODE, and
    SCOPE lines.
-5. Confirm the review-report BODY'S final non-whitespace line, before the optional CASE heading, is
+5. Confirm the review-report BODY'S final non-whitespace line is
    exactly \`NO UNRESOLVED DECISIONS\` or \`UNRESOLVED DECISIONS: N\`, where N is a positive integer.
-   A bolded status, trailing report prose, or a missing status fails this gate. CASE content after the
-   report does not.
+   A bolded status, trailing report prose, or a missing status fails this gate.
 6. Confirm \`parax-review-log.ts ${writer}\` succeeded and this run's
    \`parax-review-log.ts render-report "$PLAN_FILE"\` succeeded. Confirm
    \`REVIEW_OUTPUT.dashboard\` was displayed before \`REVIEW_OUTPUT.reportPath\` was published through
@@ -53,17 +50,15 @@ missing work — do NOT call ExitPlanMode:
 1. Run \`bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"\` after the most
    recent report publication and retain the returned strict snapshot.
 2. Use that snapshot's \`body\` to confirm there is exactly one \`## PARAX REVIEW REPORT\` section.
-3. Confirm generated-section ordering:
-   - without CASE, \`## PARAX REVIEW REPORT\` is the final \`## \` section;
-   - with CASE, \`## PARAX CASE REPORT\` is final and \`## PARAX REVIEW REPORT\` immediately
-     precedes it.
+3. Confirm \`## PARAX REVIEW REPORT\` is the final \`## \` section and there is no
+   \`## PARAX CASE REPORT\` node. CASE is an independent artifact.
    In-body prose that mentions outside voice or Codex findings does not count.
 4. Confirm the review-report section has a Runs / Status / Findings table and a VERDICT line
    (CODEX / CROSS-MODEL absorbed when applicable).
-5. Confirm the review-report BODY'S final non-whitespace line, before the optional CASE heading,
+5. Confirm the review-report BODY'S final non-whitespace line
    is the unresolved-decisions status: the exact unbolded \`NO UNRESOLVED DECISIONS\`, or a
    bullet of a final \`**UNRESOLVED DECISIONS:**\` block. A bolded sentinel, trailing report
-   prose, or a missing status fails this gate. CASE content after the report does not.
+   prose, or a missing status fails this gate.
 6. If a plan file is in context for this skill invocation, confirm \`parax-review-log.ts write\`
    succeeded and \`parax-review-log.ts read\` succeeded at least once. A malformed, ambiguous, or
    unreadable ledger blocks exit; it is never equivalent to an empty history. A successfully validated

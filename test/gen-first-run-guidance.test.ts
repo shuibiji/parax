@@ -22,7 +22,7 @@ describe("genFirstRunGuidance", () => {
     });
 
     test("shows the full loop once and records it", () => {
-        expect(OUTPUT).toContain("**plan → autoplan → plan-case → implement → review → ship**");
+        expect(OUTPUT).toContain("**plan → autoplan → implement → review → ship**");
         expect(OUTPUT).toContain("Then run `touch \"${PARAX_STATE_ROOT:-$HOME/.parax}/.first-loop-tip-shown\" 2>/dev/null || true`.");
     });
 

@@ -6,7 +6,7 @@ import type {BuildContext} from ".";
 /**
  * 生成计划与实现流程中的反证检查规则
  *
- * 由 plan-review plan-eng-review plan-case implement 和 review Skills 在独立复核前消费
+ * 由 plan-review plan-eng-review plan-case-review implement 和 review Skills 在独立复核前消费
  * @param ctx 构建上下文
  * @returns 当前 Skill 的反证规则或空字符串
  */
@@ -36,7 +36,7 @@ export function genCounterEvidence(ctx: BuildContext): string {
                 true,
                 false,
             );
-        case "plan-case":
+        case "plan-case-review":
             return counter(
                 "the standard test case for this kind of feature",
                 "What edge cases / failure modes does the industry routinely test for this kind of feature that these case miss?",

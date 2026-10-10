@@ -1,5 +1,5 @@
 /**
- * @fileoverview 创建、校验并更新 QA 视觉比较证据
+ * @fileoverview 校验视觉比较分析并管理 QA 视觉证据
  */
 
 import {randomUUID} from "node:crypto";
@@ -331,7 +331,7 @@ function validDifference(value: unknown): value is VisualDifference {
  * @param value 待规范化的比较分析
  * @returns 可安全写入产物的比较分析
  */
-function normalizeAnalysis(value: VisualComparisonAnalysis): VisualComparisonAnalysis {
+export function normalizeAnalysis(value: VisualComparisonAnalysis): VisualComparisonAnalysis {
     if (
         !isRecord(value)
         || !exactFields(value, ANALYSIS_FIELDS)
@@ -496,7 +496,7 @@ function writeArtifact(runDir: string, artifact: VisualComparisonArtifact): void
  * @param analysis 已校验的视觉比较分析
  * @returns 单项比较的通过或失败状态
  */
-function resultStatus(analysis: VisualComparisonAnalysis): VisualComparisonStatus {
+export function resultStatus(analysis: VisualComparisonAnalysis): VisualComparisonStatus {
     const hasBlockingDifference = analysis.differences.some(
         (item) => item.severity === "high",
     );

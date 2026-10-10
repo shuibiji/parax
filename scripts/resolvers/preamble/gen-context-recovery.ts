@@ -7,7 +7,7 @@ export const CONTEXT_RECOVERABLE_SKILLS = [
     "autoplan",
     "implement",
     "plan",
-    "plan-case",
+    "plan-case-review",
     "plan-design-review",
     "plan-eng-review",
     "plan-review",
@@ -30,7 +30,7 @@ export function isContextRecoverable(skillName: string): boolean {
 /**
  * 生成第二层前言的上下文恢复提示
  *
- * 由 autoplan implement plan plan-case plan-design-review plan-eng-review plan-review review 和 ship Skills 消费
+ * 由 autoplan implement plan plan-case-review plan-design-review plan-eng-review plan-review review 和 ship Skills 消费
  * @param skillName 当前 Skill 名称
  * @param runtimeRootVar ParaX 运行时根目录表达式
  * @returns 上下文恢复提示或空字符串

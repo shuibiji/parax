@@ -5,8 +5,23 @@ import {describe, expect, test} from "bun:test";
 import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
 
 describe("gen-review-dashboard", () => {
+    test("generic CASE checks use the actual independent body and current visual targets", () => {
+        const output = genReviewDashboard("ship");
+        expect(output).toContain("cases/<plan-stem>/CASE.md");
+        expect(output).toContain("both file and reference absent");
+        expect(output).toContain("checkCaseShape");
+        expect(output).toContain("checkCaseVisualTargets");
+        expect(output).toContain("complete current snapshot's approved mockup paths");
+        expect(output).not.toContain("DASHBOARD_PLAN_SNAPSHOT.caseReport");
+    });
+    test("planning Case evidence is informational and does not expand outside aggregation", () => {
+        const output = genReviewDashboard("plan-case-review");
+        expect(output).toContain("it grants no Ship clearance");
+        expect(output).toContain("Case outside results are excluded");
+    });
 
-    test.each(["plan-review", "plan-design-review", "plan-eng-review"])("%s uses the shared report renderer", (skill) => {
+
+    test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"])("%s uses the shared report renderer", (skill) => {
         const output = genReviewDashboard(skill);
         expect(output).toContain('render-report "$PLAN_FILE" || exit $?');
         expect(output).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");

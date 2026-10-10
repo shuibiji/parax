@@ -8,6 +8,13 @@ import {genContextRecovery, isContextRecoverable} from "../scripts/resolvers/pre
 const OUTPUT = genContextRecovery("plan", "${PARAX_ROOT}");
 
 describe("genContextRecovery", () => {
+    test("uses the contracted Case review name without retaining the old alias", () => {
+        expect(isContextRecoverable("plan-case-review")).toBe(true);
+        expect(genContextRecovery("plan-case-review", "${PARAX_ROOT}")).toBe(OUTPUT);
+        expect(isContextRecoverable("plan-case")).toBe(false);
+        expect(genContextRecovery("plan-case", "${PARAX_ROOT}")).toBe("");
+    });
+
     test("is empty outside the long-running workflows", () => {
         expect(isContextRecoverable("plan")).toBe(true);
         expect(isContextRecoverable("learn")).toBe(false);

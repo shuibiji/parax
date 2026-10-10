@@ -24,11 +24,11 @@ const PHASES: Partial<Record<string, PlanningVoicePhase>> = {
  */
 export function genOutsideVoice(ctx: BuildContext): string {
     const phase = PHASES[ctx.skillName];
-    if (!phase) {
+    if (!phase || !Object.hasOwn(PHASES, ctx.skillName)) {
         throw new Error(`OUTSIDE_VOICE is not defined for skill "${ctx.skillName}"`);
     }
 
-    if (phase === "plan-eng-review" && (ctx.hostName ?? "claude") === "codex") {
+    if ((ctx.hostName ?? "claude") === "codex") {
         return "";
     }
 
@@ -43,9 +43,8 @@ ${genPlanningVoicePreflight(ctx)}
 
 ${genPlanningVoicePass(ctx, phase)}
 
-Display every usable output without dropping substantive findings. Deduplicate the findings shown to
-the user, but keep every critical issue raised by only one output visible. Present every substantive
-outside finding and cross-model tension through its own AskUserQuestion. The user decides whether to
+Display the single usable output without dropping substantive findings. Present every substantive
+outside finding and tension with the primary review through its own AskUserQuestion. The user decides whether to
 accept it, keep the current Plan, investigate further, or defer it. Agreement never authorizes a Plan
 change.
 
@@ -56,13 +55,13 @@ the latest result as \`PLAN_SNAPSHOT\`. Deferred findings join the Phase 6 TODO 
 findings do not change formal state.
 
 For an interrupted Phase 5, do not reuse an incomplete result or present an old output as current
-evidence. A rerun executes Claude first and Codex second again. Do not add a checkpoint, recovery queue,
+evidence. A new invocation uses the same Codex-first, Claude-only-on-failure rule; do not automatically retry this run. Do not add a checkpoint, recovery queue,
 or persisted retry state. Remove prompt files only after the attempted calls and accepted changes have
 been handled.
 
-Set \`outsideVoice\` to \`null\` when neither output is usable. Otherwise retain exactly the actual
-\`source\`, deduplicated \`findings\` count, \`consensus_confirmed\`, and
-\`consensus_disagree\` for the Phase 6 strict transaction. \`unavailable\` is display-only and must
+Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt is usable. Otherwise retain exactly the actual
+\`source\` (\`codex-only\` or \`subagent-only\`), distinct \`findings\` count, and
+\`consensus_confirmed: 0\` and \`consensus_disagree: 0\` for the Phase 6 strict transaction. \`unavailable\` is display-only and must
 not be persisted as an Outside Voice record.
 
 ---`;

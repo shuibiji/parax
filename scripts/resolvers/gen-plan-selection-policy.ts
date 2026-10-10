@@ -35,7 +35,7 @@ export function genPlanSelectionPolicy(mode: string | undefined, skillName?: str
 if [ -z "$PLAN_FILE" ] && [ -d "$PLAN_DIR" ]; then
   PLAN_FILE=$(
     find "$PLAN_DIR" -maxdepth 1 -type f -name '*--*-plan-*.md' -print 2>/dev/null |
-      LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\\.md$' |
+      LC_ALL=C grep -E '/[^/-]+(-[^/-]+)*--[^/-]+(-[^/-]+)*-plan-[0-9]{8}-[0-9]{6}\\.md$' |
       while IFS= read -r _PLAN_CANDIDATE; do
         _PLAN_STAMP="\${_PLAN_CANDIDATE##*-plan-}"
         printf '%s\\t%s\\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"
@@ -78,7 +78,7 @@ if [ -n "$PLAN_BRANCH" ] && [ -d "$PLAN_DIR" ]; then
   PLAN_BRANCH_KEY=$(bun \${PARAX_ROOT}/bin/parax-slug.ts branch "$PLAN_BRANCH") || exit $?
   PLAN_FILE=$(
     find "$PLAN_DIR" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-*.md" -print 2>/dev/null |
-      LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\\.md$' |
+      LC_ALL=C grep -E '/[^/-]+(-[^/-]+)*--[^/-]+(-[^/-]+)*-plan-[0-9]{8}-[0-9]{6}\\.md$' |
       while IFS= read -r _PLAN_CANDIDATE; do
         _PLAN_STAMP="\${_PLAN_CANDIDATE##*-plan-}"
         printf '%s\\t%s\\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"
@@ -124,8 +124,8 @@ if [ -d "$PLAN_DIR" ]; then
     printf 'PLAN_CANDIDATE=%s\\n' "$_PLAN_CANDIDATE"
     printf '%s\\n' "$_PLAN_SNAPSHOT"
   done < <(
-    find "$PLAN_DIR" -maxdepth 1 -type f -name '*-plan-*.md' -print 2>/dev/null |
-      LC_ALL=C grep -E '/[^/]+-plan-[0-9]{8}-[0-9]{6}\\.md$' |
+    find "$PLAN_DIR" -maxdepth 1 -type f -name '*--*-plan-*.md' -print 2>/dev/null |
+      LC_ALL=C grep -E '/[^/-]+(-[^/-]+)*--[^/-]+(-[^/-]+)*-plan-[0-9]{8}-[0-9]{6}\\.md$' |
       while IFS= read -r _PLAN_CANDIDATE; do
         _PLAN_STAMP="\${_PLAN_CANDIDATE##*-plan-}"
         printf '%s\\t%s\\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"
@@ -157,7 +157,7 @@ nodes, semantic body grammar, or byte contract. STOP and report the parser error
 content or let malformed nodes influence this workflow.
 
 Exit 0 returns one canonical JSON object with fields in this order: \`planPath\`, \`body\`,
-\`planBase\`, \`failureModes\`, \`engFailureModes\`, \`implementationTasks\`, \`caseReport\`, \`approvedMockups\`, \`proposedDesign\`, and \`approvedDesignDirection\`. Retain that complete object as
+\`planBase\`, \`failureModes\`, \`engFailureModes\`, \`implementationTasks\`, \`approvedMockups\`, \`proposedDesign\`, and \`approvedDesignDirection\`. Retain that complete object as
 \`PLAN_SNAPSHOT\`, set \`PLAN_FILE\` from its exact \`planPath\`, and use only its \`body\` and typed
 fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a
 second node parser, rescan after selection, or use \`Supersedes\` to choose a Plan. ${finalUse}`;

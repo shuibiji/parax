@@ -23,6 +23,28 @@ describe("Autoplan voice fragments", () => {
             },
         );
     }
+    test.each(["claude", "codex"])("%s preserves four phases and one final business gate", (hostName) => {
+        const own = {...ctx, hostName};
+        const order = genAutoplanVoiceRules(own, "phase-order");
+        expect(order.indexOf("plan-case-review")).toBeGreaterThan(order.indexOf("plan-design-review"));
+        expect(order.indexOf("plan-eng-review")).toBeGreaterThan(order.indexOf("plan-case-review"));
+        expect(genAutoplanVoiceRules(own, "verification")).toContain("CASE");
+        expect(genAutoplanVoiceRules(own, "final-summary")).toContain("plan-case-review");
+        const gates = genAutoplanVoiceRules(own, "important-gates");
+        expect(gates).toContain("One final business approval gate");
+        expect(gates).toContain("public permissions");
+        expect(gates).not.toContain("premise confirmation (Phase 1)");
+        expect(genAutoplanVoiceRules(own, "plan-review")).toContain("before the eleven checks");
+        expect(genAutoplanVoiceRules(own, "eng-review")).toContain("before Architecture");
+    });
+
+    test("a single outside concern never authorizes a direction change", () => {
+        expect(genAutoplanVoiceRules(ctx, "classification")).toContain("any proposed change");
+        expect(genAutoplanVoiceRules(ctx, "user-challenge-trigger")).toContain("only one usable voice");
+        expect(genAutoplanVoiceRules(ctx, "eng-architecture-override")).toContain("even from one voice");
+        expect(genAutoplanVoiceRules(ctx, "final-summary")).toContain("actual sources");
+    });
+
     test("uses Claude when the host is omitted", () => {
         for (const fragment of fragments) {
             expect(genAutoplanVoiceRules(ctx, fragment))

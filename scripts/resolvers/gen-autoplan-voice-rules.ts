@@ -15,19 +15,19 @@ const CLAUDE_FRAGMENTS: Record<string, string> = {
 Every auto-decision is classified:
 
 **Mechanical** — one clearly right answer. Auto-decide silently.
-Examples: run codex (always yes), reduce scope on a complete plan (always no).
+Examples: keep required evidence, reduce scope on a complete plan (always no).
 
 **Taste** — reasonable people could disagree. Auto-decide with a recommendation, but surface at the final gate. Three natural sources:
 1. **Close approaches** — top two are both viable with different tradeoffs.
 2. **Borderline scope** — in blast radius but 3-5 files, or ambiguous radius.
 3. **Codex disagreements** — codex recommends differently and has a valid point.
 
-**User Challenge** — both voices agree the user's stated direction should change
+**User Challenge** — any proposed change to the user's stated direction
 (merge, split, add, remove a premise/scope/approach the user specified). This is
 qualitatively different from a taste decision and is NEVER auto-decided. It goes
 to the final gate with richer context:
 - **What the user said** (their original direction)
-- **What both voices recommend** (the change) and **why**
+- **What is recommended** (the change), **which usable source supports it**, and **why**
 - **What we might be missing** (explicit blind-spot acknowledgment)
 - **If we're wrong, the cost is** (downside of changing a correct direction)
 
@@ -37,21 +37,24 @@ change, not the other way around.
 **Exception:** If both voices flag the change as a security or feasibility risk
 (not a preference), the final-gate framing says so explicitly: "Both voices
 believe this is a security/feasibility risk, not just a preference."`,
-    "phase-order": "Intake → outside-voice preflight → plan-review → conditional plan-design-review → plan-eng-review → Final Gate",
-    "user-challenge-trigger": "when both voices agree the user's stated direction should change.",
+    "phase-order": "Intake → outside-voice preflight → plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate",
+    "user-challenge-trigger": "when any proposed change would alter the user's stated direction, even with only one usable voice.",
     "eng-architecture-override": `- Architecture: explicit over clever (P5); codex disagrees with a valid reason → TASTE;
-  both voices agree the user's stated direction should change → USER CHALLENGE.`,
+  any proposed change to the user's stated direction → USER CHALLENGE, even from one voice.`,
     "outside-skip": `   - the "## Outside Voice" section (you run your OWN dual voices per phase below —
      running the review's too would double the codex + subagent calls)`,
-    verification: `- [ ] plan-review: premise gate result + per-dimension findings (or "examined X, nothing flagged")
+    verification: `- [ ] plan-review: premise assessment + eleven-check findings (or "examined X, nothing flagged")
 - [ ] plan-review: NOT-in-scope + What-already-exists written
 - [ ] plan-review: outside-voice result table produced with exact source and degradation status
+- [ ] plan-design-review: applicable seven passes and current approved references, or explicit no-UI outcome
+- [ ] plan-case-review: complete CASE candidate, current Plan coverage and visual associations
 - [ ] plan-eng-review: architecture findings + test-gap decisions + consensus table
-- [ ] plan-eng-review: NOT-in-scope + What-already-exists written`,
+- [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
+- [ ] final Plan, CASE, approved images, applicable phase tasks and checklist agree`,
     "final-summary": `### Decisions: N total (M auto-decided · K taste · J user challenges)
 
-### User Challenges  (both voices disagree with your stated direction)
-<per challenge: You said … / Both recommend … / Why … / Might be missing … / Cost if wrong …>
+### User Challenges  (proposed changes to your stated direction)
+<per challenge: You said … / Recommendation and actual sources … / Why … / Might be missing … / Cost if wrong …>
 
 ### Your Choices  (taste decisions)
 <per taste: I recommend X (principle). Y is also viable: [1-line downstream impact]>
@@ -61,8 +64,9 @@ believe this is a security/feasibility risk, not just a preference."`,
 ### Review Scores
 - plan-review: <summary> · Voices: codex <…>, subagent <…>, consensus <X/7>
 - plan-design-review: <summary or "skipped — no UI scope"> · visual status <…>
+- plan-case-review: <summary> · CASE <exact candidate> · actual review source and limits
 - plan-eng-review: <summary>`,
-    audit: `### Dual-voice audit values for the Phase 4.5 transaction
+    audit: `### Dual-voice audit values for final publication
 
 Do not publish separate voice rows. Fill the fixed \`planReviewVoice\` and
 \`engineeringReviewVoice\` objects in \`AUTOPLAN_REVIEW_INPUT\` from the completed phase results.
@@ -70,10 +74,10 @@ Set \`status\` to that phase's real verdict (\`clean\` or \`issues_found\`), \`s
 usable outside returns (\`codex+subagent\`, \`codex-only\`, \`subagent-only\`, or \`unavailable\`),
 and the two consensus counts to the exact totals from that phase's consensus table. The single
 \`write-autoplan\` transaction validates and publishes both voice records with the review records.`,
-    "important-gates": `- **Two review-decision gates only:** premise confirmation (Phase 1) and the Phase 4 Final
-  Approval Gate — user challenges are decided AT that gate, not mid-phase. Do not stop the
-  review phases to raise one; carry it to Phase 4. Everything else is auto-decided with the
-  six principles.`,
+    "important-gates": `- **One final business approval gate:** retain disputed premises and every proposed change
+  to the user's direction for the final gate. Do not add a premise-confirmation stop mid-run.
+  Other business decisions follow the six principles; public permissions for privacy, external
+  actions and image approval still apply independently.`,
 };
 
 // Codex 宿主使用的 Autoplan 决策和复核片段
@@ -104,18 +108,21 @@ for change, not the other way around.
 
 **Exception:** If the host review flags the change as a security or feasibility risk
 (not a preference), the final-gate framing says so explicitly. The user still decides.`,
-    "phase-order": "Intake → cross-model availability → plan-review → conditional plan-design-review → plan-eng-review → Final Gate",
+    "phase-order": "Intake → cross-model availability → plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate",
     "user-challenge-trigger": "when the single-host review recommends changing the user's stated direction.",
     "eng-architecture-override": `- Architecture: explicit over clever (P5); a plausible host-only concern that does not
   change the user's direction → TASTE; a recommendation that changes the user's stated
   direction → USER CHALLENGE.`,
     "outside-skip": `   - the "## Outside Voice" section (the external cross-model voice is unavailable on
      this host; autoplan runs each inline review once and never substitutes another local agent)`,
-    verification: `- [ ] plan-review: premise gate result + per-dimension findings (or "examined X, nothing flagged")
+    verification: `- [ ] plan-review: premise assessment + eleven-check findings (or "examined X, nothing flagged")
 - [ ] plan-review: NOT-in-scope + What-already-exists written
 - [ ] plan-review: host-only findings table produced with \`Cross-model: N/A\` and \`[external-claude-unavailable]\`
+- [ ] plan-design-review: applicable seven passes and current approved references, or explicit no-UI outcome
+- [ ] plan-case-review: complete CASE candidate, current Plan coverage and visual associations
 - [ ] plan-eng-review: architecture findings + test-gap decisions + host-only findings table with the same tag
-- [ ] plan-eng-review: NOT-in-scope + What-already-exists written`,
+- [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
+- [ ] final Plan, CASE, approved images, applicable phase tasks and checklist agree`,
     "final-summary": `### Decisions: N total (M auto-decided · K taste · J user challenges)
 
 ### User Challenges  (single-host recommendations that would change your stated direction)
@@ -129,8 +136,9 @@ for change, not the other way around.
 ### Review Scores
 - plan-review: <summary> · Voices: host-only · Cross-model: N/A \`[external-claude-unavailable]\`
 - plan-design-review: <summary or "skipped — no UI scope"> · visual status <…>
+- plan-case-review: <summary> · CASE <exact candidate> · actual review source and limits
 - plan-eng-review: <summary> · Voices: host-only · Cross-model: N/A`,
-    audit: `### Cross-model availability values for the Phase 4.5 transaction
+    audit: `### Cross-model availability values for final publication
 
 Do not publish separate voice rows. Fill both fixed voice objects in \`AUTOPLAN_REVIEW_INPUT\`
 with the phase's real \`status\`, \`source: "unavailable"\`, \`consensusConfirmed: 0\`, and
@@ -139,11 +147,10 @@ voice records with the review records without inventing a second voice.
 
 Print \`[external-claude-unavailable]\` with the completion summary so the user sees why both
 consensus counts are zero.`,
-    "important-gates": `- **Two review-decision gates only:** premise confirmation (Phase 1) and the Phase 4 Final
-  Approval Gate — user challenges are decided AT that gate, not mid-phase. In this host,
-  every single-host recommendation that would change the user's stated direction is a User
-  Challenge because no external model corroborated it. Do not stop the review phases to raise
-  one; carry it to Phase 4. Everything else is auto-decided with the six principles.`,
+    "important-gates": `- **One final business approval gate:** retain disputed premises and every single-host
+  recommendation that would change the user's direction for the final gate. Do not add a
+  mid-run premise confirmation. Other business decisions follow the six principles; public permissions
+  for privacy, external actions and image approval still apply independently.`,
 };
 
 /**
@@ -159,10 +166,10 @@ function planningFragment(ctx: BuildContext, fragment: string): string | undefin
             ? `The inline plan-review and plan-eng-review phases each complete one full single-host
 review. Run the availability preflight once and reuse its \`[external-claude-unavailable]\`
 downgrade status in both phases. Never substitute another local agent or second local Codex.`
-            : `The inline plan-review and plan-eng-review phases each complete their primary review,
-then use the same blind-Agent/contextual-Codex participants, byte-identical common-base block,
+            : `The inline plan-review and plan-eng-review phases complete their preliminary investigation,
+then use the same blind-Agent/contextual-Codex participants before their main checks, byte-identical common-base block,
 fixed context asymmetry, ordering, and degradation behavior. Run the preflight once and reuse its
-result in both review phases.`;
+result in both review phases and the existing Case review protocol. Case keeps its own post-review pass; do not add a Case fragment.`;
         return `## Phase 0.5 — Planning outside-voice preflight
 
 ${reviewMode}
@@ -179,13 +186,16 @@ inputs and state that their contexts differed by design (CONFIRMED = both surfac
 DISAGREE = findings differ → taste decision; missing voice = N/A).
 When BOTH voices agree the user's stated direction should change → USER CHALLENGE, never auto-decided.
 This includes merging, splitting, adding, or removing a premise, scope item, or approach. A concern
-raised by only one voice remains a disagreement to resolve against evidence.`;
-        return `${genPlanningVoicePass(ctx, "plan-review")}
+raised by only one voice still cannot authorize a change to the user's direction; retain it for the final gate.`;
+        return `Run after premise, alternatives and scope investigation, before the eleven checks.
+Use the latest revision and only findings actually available now.
+
+${genPlanningVoicePass(ctx, "plan-review")}
 
 ${decisionRule}
 
-**Phase 1 outputs:** premise result · seven-dimension findings written into the plan body · auto-decision
-list retained for Phase 4 · NOT-in-scope · What-already-exists · ${isCodex ? "host-only findings table" : "consensus table"}.`;
+**Required Plan Review outputs:** premise result · eleven-check findings and seven-column failure modes
+written into the plan body · auto-decision list retained for the final gate · NOT-in-scope · What-already-exists · ${isCodex ? "host-only findings table" : "consensus table"}.`;
     }
 
     if (fragment === "eng-review") {
@@ -196,13 +206,16 @@ CHALLENGE and is never auto-decided.`
 versus contextual inputs and state that their contexts differed by design (CONFIRMED = both surfaced
 the issue; DISAGREE = findings differ → taste decision; missing voice = N/A).
 When both voices agree the user's stated direction should change → USER CHALLENGE, never auto-decided.
-A concern raised by only one voice remains a disagreement to resolve against evidence.`;
-        return `${genPlanningVoicePass(ctx, "plan-eng-review")}
+A concern raised by only one voice still cannot authorize a direction change; retain it for the final gate.`;
+        return `Run after Scope Challenge, before Architecture, Code Quality, Tests and Performance.
+Use the latest revision and the exact current CASE candidate as applicable evidence.
+
+${genPlanningVoicePass(ctx, "plan-eng-review")}
 
 ${decisionRule}
 
-**Phase 3 outputs:** architecture findings written to the plan body · auto-decision list retained for
-Phase 4 · failure modes and data flow · test-gap decisions · NOT-in-scope · What-already-exists ·
+**Required Engineering outputs:** architecture findings written to the plan body · auto-decision list retained for
+the final gate · five-column failure modes and data flow · test-gap decisions and actual Tests checklist · NOT-in-scope · What-already-exists ·
 ${isCodex ? "host-only findings table" : "engineering consensus table"}.`;
     }
 

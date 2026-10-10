@@ -8,14 +8,17 @@ import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
 const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 
 describe("outside voice generator", () => {
-    test.each(["claude", "codex"])("Plan Review on %s uses the closed-evidence runner", (hostName) => {
-        const output = genOutsideVoice({...ctx, hostName});
-        expect(output).toContain(`parax-plan-review-voices.ts high ${hostName}`);
+    test("Plan Review uses the single-result protocol and parent transaction", () => {
+        const output = genOutsideVoice({...ctx, hostName: "claude"});
+        expect(output).toContain("Do not dispatch Claude after a usable Codex result");
         expect(output).toContain("latest strict readback");
         expect(output).toContain("Apply only accepted changes");
         expect(output).toContain("Set `outsideVoice` to `null`");
         expect(output).toContain("Phase 6 strict transaction");
         expect(output).not.toContain('"type":"outside-voice"');
+    });
+    test("Plan Review omits the outside step on Codex", () => {
+        expect(genOutsideVoice({...ctx, hostName: "codex"})).toBe("");
     });
     test("engineering review records its real result except under Autoplan", () => {
         const output = genOutsideVoice({...ctx, skillName: "plan-eng-review"});
@@ -33,7 +36,9 @@ describe("outside voice generator", () => {
     test("engineering Outside Voice is absent on the Codex host", () => {
         expect(genOutsideVoice({...ctx, skillName: "plan-eng-review", hostName: "codex"})).toBe("");
     });
-    test("unsupported consumers fail construction", () => {
-        expect(() => genOutsideVoice({...ctx, skillName: "review"})).toThrow("OUTSIDE_VOICE");
+    test.each(["claude", "codex"])("unsupported consumers fail construction on %s", (hostName) => {
+        for (const skillName of ["review", "constructor", "__proto__", "toString"]) {
+            expect(() => genOutsideVoice({...ctx, skillName, hostName})).toThrow("OUTSIDE_VOICE");
+        }
     });
 });

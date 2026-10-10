@@ -18,6 +18,8 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
+import {genTasksSectionAggregate} from "../scripts/resolvers/gen-tasks-section.ts";
+
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-phase-tasks.ts");
 const PLAN_CLI = join(ROOT, "bin", "parax-plan.ts");
@@ -105,7 +107,7 @@ function fixture(): Fixture {
  */
 function writePlan(
     fx: Pick<Fixture, "plan">,
-    phase: "plan-review" | "plan-design-review" | "plan-eng-review",
+    phase: "plan-review" | "plan-design-review" | "plan-case-review" | "plan-eng-review",
     tasks: Array<{
         priority: "P1" | "P2" | "P3";
         component: string;
@@ -250,7 +252,7 @@ describe("phase task artifact publication", () => {
         expect(parsed.tasks[0]).not.toHaveProperty("commit");
     });
 
-    test.each(["plan-review", "plan-design-review", "plan-eng-review"] as const)("publishes staged %s tasks under the selected durable Plan identity", (phase) => {
+    test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const)("publishes staged %s tasks under the selected durable Plan identity", (phase) => {
         const fx = fixture();
         const staged = stagePlan(fx);
         writePlan({plan: staged}, phase, [{
@@ -348,6 +350,37 @@ describe("phase task artifact publication", () => {
             expect(artifact.metadata.task_count).toBe(1);
             expect(artifact.tasks[0]).not.toHaveProperty("source_id");
         }
+    });
+
+    test("scopes publication retries by Plan, phase, and current commit", () => {
+        const fx = fixture();
+        const first = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
+        expect(first.status, first.stderr).toBe(0);
+        const otherPlan = join(fx.directory, "other-main-plan-20260829-010203.md");
+        writeFileSync(otherPlan, readFileSync(fx.plan));
+        const other = run(fx, "publish", "plan-eng-review", otherPlan, otherPlan);
+        expect(other.status, other.stderr).toBe(0);
+        const phase = run(fx, "publish", "plan-review", fx.plan, fx.plan);
+        expect(phase.status, phase.stderr).toBe(0);
+        const retry = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
+        expect(retry.status, retry.stderr).toBe(0);
+        expect(retry.stdout).toBe(first.stdout);
+        expect(taskFiles(fx)).toHaveLength(3);
+
+        git(fx.repo, "commit", "--allow-empty", "-qm", "Next fixture commit");
+        const changed = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
+        expect(changed.status, changed.stderr).toBe(0);
+        expect(changed.stdout).not.toBe(first.stdout);
+        const read = run(fx, "read", changed.stdout.trim().replace("PHASE_TASKS_PUBLISHED=", ""));
+        expect(read.status, read.stderr).toBe(0);
+        const firstRead = run(fx, "read", first.stdout.trim().replace("PHASE_TASKS_PUBLISHED=", ""));
+        expect(firstRead.status, firstRead.stderr).toBe(0);
+        expect(JSON.parse(read.stdout).metadata.commit).not.toBe(JSON.parse(firstRead.stdout).metadata.commit);
+        expect(JSON.parse(read.stdout).tasks).toEqual(JSON.parse(firstRead.stdout).tasks);
+        const repeated = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
+        expect(repeated.status, repeated.stderr).toBe(0);
+        expect(repeated.stdout).toBe(changed.stdout);
+        expect(taskFiles(fx)).toHaveLength(4);
     });
 
     test("publishes a new artifact when only an effort value changes", () => {
@@ -607,6 +640,39 @@ describe("standalone design Plan task publication", () => {
 });
 
 describe("phase task aggregation", () => {
+    test("filters current applicability without deleting history or changing default aggregation", () => {
+        const fx = fixture();
+        const phases = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const;
+        for (const phase of phases) {
+            writePlan(fx, phase, [{priority: "P2", component: "shared", title: phase,
+                finding: "Confirmed implementation work", effortHuman: "~1h", effortCc: "~15min",
+                files: ["src/shared.ts"], verify: "bun test"}]);
+            const published = run(fx, "publish", phase, fx.plan, fx.plan);
+            expect(published.status, published.stderr).toBe(0);
+        }
+        const history = taskFiles(fx).map((name) => [name, readFileSync(join(fx.directory, name), "utf8")]);
+        const staged = stagePlan(fx);
+        const noUi = run(fx, "aggregate-staged", fx.plan, staged,
+            "plan-review", "plan-case-review", "plan-eng-review");
+        expect(noUi.status, noUi.stderr).toBe(0);
+        expect(JSON.parse(runPlan(fx, "read-revision", staged).stdout).implementationTasks.tasks
+            .map((task: {title: string}) => task.title)).toEqual(["plan-review", "plan-case-review", "plan-eng-review"]);
+        const full = run(fx, "aggregate-staged", fx.plan, staged);
+        expect(full.status, full.stderr).toBe(0);
+        expect(JSON.parse(runPlan(fx, "read-revision", staged).stdout).implementationTasks.tasks
+            .map((task: {title: string}) => task.title)).toEqual([...phases]);
+        expect(taskFiles(fx).map((name) => [name, readFileSync(join(fx.directory, name), "utf8")])).toEqual(history);
+    });
+
+    test("rejects an unknown applicability phase before changing the staged Plan", () => {
+        const fx = fixture();
+        const staged = stagePlan(fx);
+        const before = readFileSync(staged, "utf8");
+        const result = run(fx, "aggregate-staged", fx.plan, staged, "constructor");
+        expect(result.status).not.toBe(0);
+        expect(readFileSync(staged, "utf8")).toBe(before);
+    });
+
     test("preserves plan-review effort values through aggregation", () => {
         const fx = fixture();
         writePlan(fx, "plan-review", [{
@@ -818,5 +884,118 @@ describe("phase task artifact strict reads", () => {
         const rejected = run(fx, "aggregate-staged", fx.plan, staged);
         expect(rejected.status).toBe(1);
         expect(rejected.stderr).toContain("invalid phase task candidate");
+    });
+});
+
+describe("emitted phase aggregation commands", () => {
+    test.each([
+        ["unchanged tasks", ["Keep email login", "Keep email login"], [1, 1]],
+        ["reverted tasks", ["Keep email login", "Use passkey login", "Keep email login", "Keep email login"], [1, 2, 3, 3]],
+        ["reverted empty tasks", [null, "Use passkey login", null, null], [1, 2, 3, 3]],
+    ] as const)("aggregates %s from the current published inputs", (_scenario, titles, counts) => {
+        const fx = fixture();
+        const staged = stagePlan(fx);
+        const original = readFileSync(fx.plan, "utf8");
+        const inputs: Record<string, string> = {};
+        for (const phase of ["plan-review", "plan-case-review", "plan-eng-review"]) {
+            const input = join(fx.stateRoot, "tmp", `${phase}.json`);
+            writeFileSync(input, JSON.stringify({tasks: [], placeholder: `No new tasks from ${phase}.`}));
+            inputs[phase] = input;
+        }
+        const blocks = [...genTasksSectionAggregate().matchAll(/```bash\n([\s\S]*?)\n```/g)];
+        expect(blocks).toHaveLength(3);
+        const script = blocks.map((match) => match[1]).join("\n");
+        const env = {
+            ...fx.env, PARAX_ROOT: ROOT, PLAN_FILE: fx.plan, PLAN_TEMP: staged,
+            UI_SCOPE: "no", DESIGN_REVIEW_TASKS_INPUT: "none",
+            PLAN_REVIEW_TASKS_INPUT: inputs["plan-review"]!,
+            PLAN_CASE_REVIEW_TASKS_INPUT: inputs["plan-case-review"]!,
+            PLAN_ENG_REVIEW_TASKS_INPUT: inputs["plan-eng-review"]!,
+        };
+        const history = new Map<string, string>();
+        for (const [index, title] of titles.entries()) {
+            const tasks = title === null ? [] : [{
+                checked: false, priority: "P2", component: "auth", title,
+                surfacedBy: "plan-review — Accepted login requirement", effortHuman: "~2h", effortCc: "~45min",
+                files: ["src/login.ts"], verify: "bun test test/login.test.ts",
+            }];
+            writeFileSync(inputs["plan-review"]!, JSON.stringify({
+                tasks, placeholder: title === null ? "No new tasks from plan-review." : null,
+            }));
+            const result = Bun.spawnSync(["bash", "-eu", "-c", script], {
+                cwd: fx.repo, env, stdout: "pipe", stderr: "pipe",
+            });
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            const published = result.stdout.toString().split("\n")
+                .filter((line) => line.startsWith("{"))
+                .map((line) => JSON.parse(line))
+                .find((artifact) => artifact.metadata?.phase === "plan-review");
+            expect(published?.metadata.task_count).toBe(tasks.length);
+            expect(published.tasks.map((task: {title: string}) => task.title)).toEqual(tasks.map((task) => task.title));
+            const revision = runPlan(fx, "read-revision", staged);
+            expect(revision.status, revision.stderr).toBe(0);
+            const combined = JSON.parse(revision.stdout).implementationTasks;
+            expect(combined.tasks).toEqual(tasks.map((task) => ({id: "T1", ...task})));
+            expect(combined.placeholder).toBe(title === null ? "No tasks emitted from any review phase for this Plan." : null);
+            const files = taskFiles(fx);
+            expect(files).toHaveLength(counts[index]! + 2);
+            for (const [file, content] of history) {
+                expect(readFileSync(join(fx.directory, file), "utf8")).toBe(content);
+            }
+            for (const file of files) {
+                history.set(file, readFileSync(join(fx.directory, file), "utf8"));
+            }
+            expect(readFileSync(fx.plan, "utf8")).toBe(original);
+        }
+    });
+
+    test.each(["yes", "no"])("executes current stage inputs for UI_SCOPE=%s", (uiScope) => {
+        const fx = fixture();
+        const staged = stagePlan(fx);
+        const original = readFileSync(fx.plan, "utf8");
+        const inputs: Record<string, string> = {};
+        const phases = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"];
+        for (const phase of phases) {
+            const input = join(fx.stateRoot, "tmp", `${phase}.json`);
+            const tasks = phase === "plan-eng-review" ? [] : [{
+                checked: false, priority: "P2", component: "storage", title: `${phase} task`,
+                surfacedBy: `${phase} — actual finding`, effortHuman: "~2h", effortCc: "~45min",
+                files: ["src/storage.ts"], verify: "bun test test/storage.test.ts",
+            }];
+            writeFileSync(input, JSON.stringify({tasks, placeholder: tasks.length === 0 ? `No new tasks from ${phase}.` : null}));
+            inputs[phase] = input;
+        }
+        const blocks = [...genTasksSectionAggregate().matchAll(/```bash\n([\s\S]*?)\n```/g)];
+        expect(blocks).toHaveLength(3);
+        const script = blocks.map((match) => match[1]).join("\n");
+        const env = {
+            ...fx.env, PARAX_ROOT: ROOT, PLAN_FILE: fx.plan, PLAN_TEMP: staged, UI_SCOPE: uiScope,
+            PLAN_REVIEW_TASKS_INPUT: inputs["plan-review"]!,
+            DESIGN_REVIEW_TASKS_INPUT: uiScope === "yes" ? inputs["plan-design-review"]! : "none",
+            PLAN_CASE_REVIEW_TASKS_INPUT: inputs["plan-case-review"]!,
+            PLAN_ENG_REVIEW_TASKS_INPUT: inputs["plan-eng-review"]!,
+        };
+        const missing = Bun.spawnSync(["bash", "-eu", "-c", script], {
+            cwd: fx.repo, env: {...env, PLAN_CASE_REVIEW_TASKS_INPUT: join(fx.root, "missing.json")},
+            stdout: "pipe", stderr: "pipe",
+        });
+        expect(missing.exitCode).toBe(1);
+        expect(missing.stderr.toString()).toContain("missing current phase input");
+        expect(taskFiles(fx)).toEqual([]);
+        const result = Bun.spawnSync(["bash", "-eu", "-c", script], {
+            cwd: fx.repo, env, stdout: "pipe", stderr: "pipe",
+        });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        const expected = phases.filter((phase) => uiScope === "yes" || phase !== "plan-design-review");
+        const published = taskFiles(fx).map((file) => JSON.parse(run(fx, "read", join(fx.directory, file)).stdout));
+        expect(published.map((artifact) => artifact.metadata.phase).sort()).toEqual([...expected].sort());
+        expect(published.find((artifact) => artifact.metadata.phase === "plan-eng-review").metadata.task_count).toBe(0);
+        const combined = readFileSync(staged, "utf8");
+        for (const phase of expected.filter((phase) => phase !== "plan-eng-review")) {
+            expect(combined).toContain(`${phase} task`);
+        }
+        expect(combined.includes("plan-design-review task")).toBe(uiScope === "yes");
+        expect(readFileSync(fx.plan, "utf8")).toBe(original);
+        expect(Object.values(inputs).every((input) => existsSync(input))).toBe(true);
     });
 });

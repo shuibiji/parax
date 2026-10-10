@@ -14,7 +14,7 @@
  * @returns 台账汇总报告结构和原子替换规则
  */
 export function genPlanFileReviewReport(skillName?: string): string {
-    if (["plan-review", "plan-design-review", "plan-eng-review"].includes(skillName ?? "")) {
+    if (["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName ?? "")) {
         return `## Plan File Review Report
 
 After displaying the Dashboard from \`REVIEW_OUTPUT\`, publish the already generated body at
@@ -22,10 +22,10 @@ After displaying the Dashboard from \`REVIEW_OUTPUT\`, publish the already gener
 values or rewrite the generated Markdown.
 
 TypeScript owns the Review / Trigger / Why / Runs / Status / Findings table with Plan Review, Outside
-Voice, Plan Eng Review, and Plan Design Review rows. Outside Voice includes only the selected Plan's
+Voice, Plan Eng Review, Plan Design Review, and Plan Case Review rows. Outside Voice includes only the selected Plan's
 \`outside-voice\` records with \`phase:"plan-review"\` or \`phase:"plan-eng-review"\`, counting both and
 displaying the latest. The report uses the latest fresh Plan Review,
-Plan Design Review, and Plan Eng Review to list clean reviews and sum their unresolved decisions.
+Plan Design Review, Plan Case Review, and Plan Eng Review to list clean reviews and sum their unresolved decisions.
 It appends \`eng review required\` when Eng Review is not clean and not skipped globally. This summary
 neither changes any review's status nor requires another review to pass before this Skill completes.
 TypeScript also owns the applicable OUTSIDE VOICE summary, VERDICT, MODE, SCOPE, and final
@@ -53,9 +53,10 @@ printf '%s\\n' "$REPORT_PLAN_SNAPSHOT"
 rm -f -- "$REVIEW_REPORT_TEMP"
 \`\`\`
 
-The existing Plan writer owns the \`## PARAX REVIEW REPORT\` heading and preserves an optional terminal
-\`## PARAX CASE REPORT\`, placing the report immediately before it. Without CASE, the report remains
-terminal. Retain the strict \`REPORT_PLAN_SNAPSHOT\`. A revision failure preserves the report input
+The existing Plan writer owns the unique terminal \`## PARAX REVIEW REPORT\` heading. Do not retain a
+\`## PARAX CASE REPORT\` node. The Plan Case Review row uses actual same-Plan records and keeps the exact
+independent CASE.md link in its Findings cell. The link alone is not review or implementation evidence.
+Other review updates preserve or regenerate that same correct link without copying BDD into the Plan. Retain the strict \`REPORT_PLAN_SNAPSHOT\`. A revision failure preserves the report input
 for diagnosis; do not remove it before publication and strict readback succeed.`;
     }
 
@@ -89,6 +90,8 @@ type logs different fields:
     Do not invent scores or decision counts for Autoplan records.
 - **plan-eng-review**: \`status\`, \`unresolved\`, \`critical_gaps\`, \`issues_found\`, \`commit\`
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
+- **plan-case-review**: \`status\`, \`unresolved\`, \`issues_found\`, \`commit\`
+  → Findings: "{issues_found} issues, {unresolved} unresolved" plus the exact independent CASE link
 - **review** (diff-scoped code review; can occupy the Eng Review row as "(DIFF)"):
   \`status\`, \`issues_found\`, \`critical\`, \`informational\`, \`quality_score\`, \`commit\`
   → Findings: "{issues_found} issues, quality {quality_score}/10"
@@ -109,6 +112,7 @@ Produce this markdown table:
 |--------|---------|-----|------|--------|----------|
 | Plan Review   | \`/plan-review\`        | Direction, premises, scope      | {runs} | {status} | {findings} |
 | Design Review | \`/plan-design-review\` | UI/UX decisions and mockups     | {runs} | {status} | {findings} |
+| Plan Case Review | \`/plan-case-review\` | Confirmed business scenarios | {runs} | {status} | {findings and CASE link} |
 | Eng Review    | \`/plan-eng-review\`    | Implementation contract, tests | {runs} | {status} | {findings} |
 | Codex Review | \`/codex review\`    | Independent 2nd opinion        | {runs} | {gate}  | {findings} |
 \\\`\\\`\\\`
@@ -116,6 +120,11 @@ Produce this markdown table:
 **Plan Review row** — aggregate \`type:"plan-review"\` entries for the current plan
 basename. **Design Review row** — aggregate \`type:"plan-design-review"\` entries for the
 current plan basename and use the matching standalone or Autoplan field set above.
+**Plan Case Review row** — use actual \`type:"plan-case-review"\` records bound to this exact Plan.
+Preserve or regenerate the ordinary Markdown link to the actual absolute path
+\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/cases/<plan-stem>/CASE.md\` in Findings.
+Missing review records do not mean the review ran; a file link proves neither review success nor application
+implementation. Do not choose another CASE for a mismatched link, duplicate BDD or create a Case report node.
 **Eng Review row** — first scope both types to the current plan basename
 (exclude \`plan:"none"\` and other plans' records — the same rule the Review Status
 verdict uses), then show whichever is more recent between \`type:"plan-eng-review"\`
@@ -141,7 +150,7 @@ does NOT count), OR a \`**UNRESOLVED DECISIONS:**\` header + one bullet per open
 (last bullet = final line; add \`+ N unresolved from prior reviews\` only when N > 0).
 This avoids double-counting: list THIS review's open items from context; for prior reviews
 sum \`unresolved\` over the latest fresh row of each type that records it — plan-review,
-plan-design-review, and plan-eng-review; \`review\` / \`codex-review\` / \`outside-voice\` /
+plan-design-review, plan-case-review, and plan-eng-review; \`review\` / \`codex-review\` / \`outside-voice\` /
 \`adversarial-review\`
 carry no \`unresolved\` field, so they contribute nothing here (dashboard 7-day window, records
 scoped to the current plan basename first — same exclusion as the table rows) after you
@@ -180,9 +189,8 @@ printf 'REVIEW_REPORT_PUBLISHED=%s\\n' "$PLAN_FILE"
 
 Retain the successful \`read-published\` object as \`REPORT_PLAN_SNAPSHOT\`.
 \`replace-review-report\` validates the complete revision and builds the next staged content.
-\`publish-revision\` atomically replaces that one published Plan. The report update preserves an optional terminal
-\`## PARAX CASE REPORT\` and places the review report immediately before it; without CASE, the report
-remains terminal. Never delete, append, or reorder these sections with the Edit or Write tool. A
+\`publish-revision\` atomically replaces that one published Plan. The unique Review Report is the last second-level section;
+there is no \`## PARAX CASE REPORT\` node. Keep the independent CASE unchanged. Never delete, append, or reorder these sections with the Edit or Write tool. A
 parser or publication failure leaves the published Plan unchanged when publication has not begun and preserves
 \`REPORT_TEMP\` plus \`PLAN_TEMP\` for diagnosis. An exact successful rerun is a no-op and cleans its staging.`;
 }

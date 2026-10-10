@@ -39,9 +39,9 @@ If \`ACTIVATED\` is \`no\` but \`FIRST_TASK:\` is empty or \`nongit\` (headless,
 
 Else if \`ACTIVATED\` is \`yes\` AND \`FIRST_LOOP_SHOWN\` is \`no\`: explain once, in the user's
 current language, that ParaX is most useful when one complete loop is finished. Show the exact
-sequence **plan → autoplan → plan-case → implement → review → ship** and the matching Skill names
-\`/parax-plan\`, \`/parax-autoplan\`, \`/parax-plan-case\`, \`/parax-implement\`,
-\`/parax-review\`, and \`/parax-ship\`. Then continue the current task.
+sequence **plan → autoplan → implement → review → ship** and the matching Skill names
+\`/parax-plan\`, \`/parax-autoplan\`, \`/parax-implement\`,
+\`/parax-review\`, and \`/parax-ship\`. Autoplan already includes Plan Case Review. Then continue the current task.
 
 Then run \`touch "\${PARAX_STATE_ROOT:-$HOME/.parax}/.first-loop-tip-shown" 2>/dev/null || true\`.
 

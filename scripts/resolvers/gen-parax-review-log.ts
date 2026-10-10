@@ -17,7 +17,7 @@ export function genParaxReviewLog(skillName: string): string {
 the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`) after the selected Plan, phase tasks, and accepted TODOs have been published.
 
 Pass one closed batch object in this exact field order. \`planReview\` contains the seven main-review
-values. Set \`outsideVoice\` to \`null\` only when neither Outside Voice produced usable evidence;
+values. Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt produced usable evidence;
 otherwise provide exactly \`source\`, \`findings\`, \`consensus_confirmed\`, and
 \`consensus_disagree\`:
 
@@ -26,9 +26,8 @@ printf '%s' '{"planReview":{"unresolved":N,"critical_gaps":N,"issues_found":N,"m
 \`\`\`
 
 A usable Outside Voice replaces \`null\` with
-\`{"source":"<codex+subagent|subagent-only|codex-only>","findings":N,"consensus_confirmed":N,"consensus_disagree":N}\`.
-Only \`codex+subagent\` may have non-zero consensus counts; both counts are zero for either
-single-source value. The main \`issues_found\` count excludes Outside Voice findings. All counts are
+\`{"source":"<subagent-only|codex-only>","findings":N,"consensus_confirmed":0,"consensus_disagree":0}\`.
+There is at most one usable outside result, so both consensus counts are zero. The main \`issues_found\` count excludes Outside Voice findings. All counts are
 non-negative integers. Accepted plus deferred scope cannot exceed proposed scope, and \`HOLD_SCOPE\`
 plus \`SCOPE_REDUCTION\` require all three scope counts to be zero.
 
@@ -39,9 +38,10 @@ TypeScript validates the selected \`PLAN_FILE\`, derives \`type\`, \`plan\`, \`p
 \`findings\` is zero and \`issues_found\` otherwise. Standalone records never carry \`via\`, and
 \`source:"unavailable"\` is never persisted.
 
-An exact retry with the same Plan, commit, and semantic values returns the existing records instead
-of appending duplicates. Any invalid main or Outside Voice value rejects the whole batch before
-publication. Retry a failed write once, then STOP and report the concrete error. Downstream
+An exact retry with the same Plan, commit, and semantic values reuses only the latest valid record for each review type and phase
+in that Plan's history, and only when it belongs to the current branch. Otherwise publish a new record,
+even when older history matches. Any invalid main or Outside Voice value
+rejects the whole batch before publication. Retry a failed write once, then STOP and report the concrete error. Downstream
 consumers use the Ledger rather than the Plan report to determine whether Plan Review ran.`;
     }
 
@@ -73,6 +73,7 @@ Continue with Decision Log, then the shared Dashboard and Report from these froz
     }
 
     const engineeringReview = skillName === "plan-eng-review";
+    const caseReview = skillName === "plan-case-review";
 
     let counts: string;
     if (engineeringReview) {
@@ -106,7 +107,7 @@ the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`, user state, not p
 the preamble's own state writes. The Review Status dashboard and every
 downstream ledger gate depend on this data; skipping this write breaks them.
 
-Persist the review record before the dashboard and report. The write lands in the current
+${caseReview ? "Only after the independent CASE, Plan, phase tasks and accepted TODOs have been published, use this existing single-row writer. Case evidence does not grant Ship clearance and has no design score, engineering mode or nested batch object. Under Autoplan, the parent performs this separate write after final approval; it is not a sixth write-autoplan object.\n\n" : ""}Persist the review record before the dashboard and report. The write lands in the current
 branch's JSONL file; \`read\` later merges plan-bound rows from every branch log so this evidence
 continues to match the selected project plan after a branch switch.
 
@@ -129,5 +130,16 @@ plan basename, then generates the timestamp and current commit before publicatio
 Write fails -> retry once. Still fails -> stop and tell user the ledger was not
 written. Downstream skills read the ledger record (not the REPORT) to decide
 whether a review has run; an unlogged review equals an un-run review, regardless
-of what the REPORT says.`;
+of what the REPORT says.${caseReview ? `
+
+After a usable independent review, write its actual Plan-bound outside result through the same existing
+\`write\` command, separately from the main record:
+
+\`\`\`bash
+echo '{"type":"outside-voice","status":"<clean|issues_found>","plan":"<exact Plan basename>","phase":"plan-case-review","source":"<codex+subagent|codex-only|subagent-only>","findings":N,"consensus_confirmed":N,"consensus_disagree":N}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+\`\`\`
+
+Use the returned real source and counts; a single usable source has zero consensus counts. No usable
+result means no outside record. Keep the exact same Plan binding. Each write has its own real success
+or failure; do not claim the main and outside writes form one atomic transaction.` : ""}`;
 }

@@ -11,6 +11,8 @@ import {collaborationPaths, paraxStateRoot, safeSlug} from "../lib/project-setti
 import {deriveSlug} from "./parax-slug.ts";
 import {snapshotDurablePlan} from "./parax-plan.ts";
 import {execCodexImagegenToStdout} from "./parax-codex.ts";
+import {codexAnalysis} from "./parax-visual-compare.ts";
+import {normalizeAnalysis, resultStatus} from "../lib/design-visual-comparison.ts";
 import {
     createDesignRun,
     listDesignRuns,
@@ -65,6 +67,7 @@ export const DESIGN_SUBCOMMANDS = [
     "run",
     "imagegen",
     "compare",
+    "verify",
     "feedback",
     "approval",
     "board",
@@ -81,6 +84,7 @@ type DesignArgs =
     | {cmd: "run"; action: "create" | "list" | "show"}
     | {cmd: "imagegen"; brief: string; output: string}
     | {cmd: "compare"; images: string[]; output: string; serve: boolean}
+    | {cmd: "verify"; mockup: string; screenshot: string}
     | {cmd: "feedback"}
     | {cmd: "approval"; action: "list"}
     | {cmd: "approval"; action: "read"; designDir: string}
@@ -151,6 +155,14 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
             return {ok: false, error: "imagegen requires --brief <text> --output <path>"};
         }
         return {ok: true, value: {cmd, brief, output}};
+    }
+    if (cmd === "verify") {
+        const mockup = flag(argv, "--mockup");
+        const screenshot = flag(argv, "--screenshot");
+        if (!mockup || !screenshot || mockup.startsWith("--") || screenshot.startsWith("--") || argv.length !== 5) {
+            return {ok: false, error: "verify requires --mockup <path> --screenshot <path>"};
+        }
+        return {ok: true, value: {cmd, mockup, screenshot}};
     }
     if (cmd === "compare") {
         const images = flag(argv, "--images");
@@ -659,6 +671,19 @@ async function dispatch(argv: readonly string[]): Promise<number> {
     }
     if (args.cmd === "imagegen") {
         return execCodexImagegenToStdout(args.brief, args.output, repositoryRoot());
+    }
+    if (args.cmd === "verify") {
+        const mockup = resolve(args.mockup);
+        const screenshot = resolve(args.screenshot);
+        readFileSync(mockup);
+        readFileSync(screenshot);
+        const compared = codexAnalysis(mockup, screenshot);
+        if (!compared.analysis) {
+            throw new Error(`visual verification unavailable: ${compared.reason}`);
+        }
+        const diff = normalizeAnalysis(compared.analysis);
+        process.stdout.write(`${JSON.stringify({pass: resultStatus(diff) === "PASS", matchScore: diff.matchScore, diff})}\n`);
+        return 0;
     }
     if (args.cmd === "compare") {
         const designDir = dirname(args.output);

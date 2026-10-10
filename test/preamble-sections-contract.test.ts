@@ -206,8 +206,8 @@ describe("Completion Status defines outcomes and scope", () => {
 
     test("limits the Plan footer gate to Plan-writing Skills", () => {
         expect(F1).toContain("For operational skills that do not write the Plan report, this footer is a no-op");
-        expect(F1).toContain("`/plan-review`, `/plan-design-review`, `/plan-eng-review`, and `/codex review`");
-        expect(F1).toContain("an existing `## PARAX CASE REPORT` remains after it in the fixed Plan order");
+        expect(F1).toContain("`/plan-review`, `/plan-design-review`, `/plan-eng-review`, `/plan-case-review`, and `/codex review`");
+        expect(F1).toContain("is the final second-level section and there is no `## PARAX CASE REPORT` node");
     });
 
     test("requires execution evidence instead of treating files as completion", () => {
