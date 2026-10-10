@@ -4,7 +4,7 @@
 
 `scripts/resolvers/gen-counter-evidence.ts`：按调用方生成反证检查规则。
 
-输入为 BuildContext.skillName。plan-review 检查方案成熟度；plan-eng-review 分别检查内置能力、现行实践和已知问题；plan-case 检查场景遗漏；implement 检查 API 和版本；review 检查建议的修法。其他调用方返回空。反证在外部复核前进行。工程评审直接使用泛化词搜索公开资料，不另问搜索许可，不发送项目名或内部标识；已有编排流程的搜索许可决定仍有效。其他四个调用方搜索前先确认隐私范围。
+输入为 BuildContext.skillName。plan-review 检查方案成熟度；plan-eng-review 分别检查内置能力、现行实践和已知问题；plan-case-review 检查场景遗漏；implement 检查 API 和版本；review 检查建议的修法。其他调用方返回空。反证在外部复核前进行。工程评审直接使用泛化词搜索公开资料，不另问搜索许可，不发送项目名或内部标识；已有编排流程的搜索许可决定仍有效。其他四个调用方搜索前先确认隐私范围。
 
 ## Flow
 

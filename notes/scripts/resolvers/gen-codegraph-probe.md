@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{CODEGRAPH_PROBE}}`，由 autoplan、implement、plan-design-review、plan-eng-review、plan-review、review 使用：关于代码的每个说法都要来自 Codegraph 或当前仓库的证据，否则标成未核实，不编。
+`{{CODEGRAPH_PROBE}}`，由 autoplan、implement、plan-case-review、plan-design-review、plan-eng-review、plan-review、review 使用：关于代码的每个说法都要来自 Codegraph 或当前仓库的证据，否则标成未核实，不编。
 
 ## Flow
 

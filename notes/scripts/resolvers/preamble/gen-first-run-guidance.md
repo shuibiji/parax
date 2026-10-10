@@ -19,7 +19,7 @@ ACTIVATED=no 且 FIRST_TASK 非空、不是 nongit
  ─▶ touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.activated"（失败也不报错）
 ACTIVATED=no 但 FIRST_TASK 为空或 nongit ─▶ 什么都不说，只写 .activated 标记
 ACTIVATED=yes 且 FIRST_LOOP_SHOWN=no
- ─▶ 说明一次：走完一个完整循环最有用，给出 plan → autoplan → plan-case → implement → review → ship
+ ─▶ 说明一次：走完一个完整循环最有用，给出 plan → autoplan → plan-case-review → implement → review → ship
      和对应的 Skill 名，然后继续当前任务
  ─▶ touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.first-loop-tip-shown"
 两个都是 yes ─▶ 跳过这一节
@@ -33,7 +33,7 @@ Skill 调用写法在构建时按宿主改写：Claude 是 `/parax:<名字>`，C
 |---|---|---|---|
 | 第一次用且有项目类型 | 按类型给一句提示，写激活标记，继续任务 | `genFirstRunGuidance`（`:13`） | `test/gen-first-run-guidance.test.ts`：五类项目各自的建议 |
 | 第一次用但没有项目类型或不是 Git 仓库 | 不提示，只写激活标记 | 同上 | `test/gen-first-run-guidance.test.ts`：没有类型时只写标记 |
-| 激活过但没显示过完整流程 | 显示一次完整流程，写标记 | 同上 | `test/gen-first-run-guidance.test.ts`：完整流程的顺序和标记；`test/preamble-assembly.test.ts`：推荐流程里 plan-case 在 Autoplan 之后 |
+| 激活过但没显示过完整流程 | 显示一次完整流程，写标记 | 同上 | `test/gen-first-run-guidance.test.ts`：完整流程的顺序和标记；`test/preamble-assembly.test.ts`：推荐流程里 plan-case-review 在 Autoplan 之后 |
 | 都显示过 | 跳过 | 同上 | `test/gen-first-run-guidance.test.ts`：都显示过时跳过 |
 | 标记文件位置 | 状态根目录 | 同上 | `test/gen-first-run-guidance.test.ts`：标记跟随状态根目录 |
 

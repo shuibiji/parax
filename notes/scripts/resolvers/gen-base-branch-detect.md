@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{BASE_BRANCH_DETECT}}`，由 codex、implement、plan-design-review、review、ship 使用：做差异之前，先确定代码托管平台和要比较的基线分支。
+`{{BASE_BRANCH_DETECT}}`，由 codex、implement、plan-case-review、plan-design-review、plan-review、review、ship 使用：做差异之前，先确定代码托管平台和要比较的基线分支。
 
 ## Flow
 

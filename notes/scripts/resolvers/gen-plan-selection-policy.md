@@ -4,14 +4,15 @@
 
 `scripts/resolvers/gen-plan-selection-policy.ts`：选择正式计划并保留严格读取结果。
 
-输入为 required、plan-review、plan-design-review、choose、standalone 或 skip，以及构建上下文中的 Skill 名。显式路径优先，其次保留流程已有路径；没有这两者时，按 `--{branch}-plan-` 完整分支段发现候选，按文件名中的时间倒序选择，同秒按完整路径倒序。plan-eng-review 使用 required 时，当前完整分支段没有候选才按同一排序选择全项目最新的规范文件；其他调用方不自动跨分支选择。读取成功后保留完整 PLAN_SNAPSHOT 和准确 PLAN_FILE。不得根据 mtime、Supersedes 或候选位置替用户判断需求。新发布文件名为 `{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`；作者与分支清理后都不会包含连续连字符，所以 `--` 是明确边界。默认选择不从缺少该边界的文件名猜分支；显式路径和候选列表仍使用原有严格读取。分支匹配不证明任务相关，必须核对解析后的 Problem Statement 和当前目标。
+输入为 required、plan-review、plan-design-review、choose、standalone 或 skip，以及构建上下文中的 Skill 名。显式路径优先，其次保留流程已有路径；没有这两者时，按 `--{branch}-plan-` 完整分支段发现候选，按文件名中的时间倒序选择，同秒按完整路径倒序。plan-eng-review 使用 required 时，当前完整分支段没有候选才按同一排序选择全项目最新的规范文件；其他调用方不自动跨分支选择。读取成功后保留完整 PLAN_SNAPSHOT 和准确 PLAN_FILE。不得根据 mtime、Supersedes 或候选位置替用户判断需求。新发布文件名为 `{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`；作者与分支清理后都不会包含连续连字符，所以 `--` 是明确边界。默认选择不从缺少该边界的文件名猜分支；显式路径和候选列表仍使用严格读取。正式 Plan 的类别、完整命名和快照只由 [Formal Plan](../../plan-doc.md#formal-plan) 定义；分支、全项目和候选列表均先按该命名筛选，不用宽泛的 `*-plan-*.md` 把工程清单等其他文件送入 Plan reader。真正的 Plan 正文损坏仍报错停止，不静默跳过。分支匹配不证明任务相关，必须核对解析后的 Problem Statement 和当前目标。
 
 ## Flow
 
 ```text
 显式路径 → 严格读取
 已有路径 → 保留并严格读取
-无路径 → 用户要求列出／拒绝默认 → 列出项目计划并严格读取 → 用户选择
+无路径 → 按 Formal Plan 完整命名发现候选，其他产物不进入 Plan reader
+       → 用户要求列出／拒绝默认 → 列出项目计划并严格读取 → 用户选择
        → 正常默认 → 按双连字符后的完整分支段筛选 → 时间排序 → 有候选 → 严格读取 → 通知文件与目标
                                              → 无候选 → 工程评审 required → 全项目规范文件 → 有候选 → 严格读取
                                                                                      → 无候选 → 前置 Skill 提议
@@ -25,6 +26,7 @@
 |---|---|---|---|
 | 非法 mode | 拒绝构建 | 抛出 unknown plan selection mode | 参数反例含原型链名字 |
 | 显式或已有路径 | 不重新扫描 | 严格读取该路径，失败即停止 | 文本优先级断言 |
+| 产物类别 | 正式 Plan 与工程清单分别消费 | 三种候选扫描统一引用 Formal Plan 的完整命名，随后仍用原选择和严格读取流程 | 同目录两类产物不混选；合法 Plan 不因分支名包含 test 被排除；坏 Plan 正文仍报错 |
 | 默认候选 | 按文件名时间选择而非作者或 mtime | 执行默认 Bash 块并调用 read-published | 不同作者、main 与 topic-main、歧义文件名、mtime 与时间相反、同秒、无匹配、损坏计划 |
 | 工程评审本分支无候选 | 自动选择全项目最新规范文件；选中后读取失败仍停止，不换另一份 | 同一默认 Bash 块继续发现并严格读取 | 实际脚本验证跨分支选择、分支优先、排序和坏文件停止 |
 | 无计划 | 工程评审 required 仅在全项目无候选时提议前置 Skill；其他 required 和两种规划评审不继续；choose 交消费方明确分流；standalone 独立运行；skip 跳报告 | 解释 NO_PLAN | 六种 mode 及工程调用方独立输出 |
@@ -32,7 +34,7 @@
 
 ## Dependencies
 
-注册表传入现有 BuildContext.skillName，不增加占位或 mode。bin/parax-slug.ts 的 branch 清理；bin/parax-plan.ts read-published；已有 PARAX_STATE_ROOT、SLUG、_BRANCH。新发布文件名和默认选择都使用双连字符的作者／分支边界；不能从缺少边界的名字推造分支。
+注册表传入现有 BuildContext.skillName，不增加占位或 mode。bin/parax-slug.ts 的 branch 清理；bin/parax-plan.ts read-published；已有 PARAX_STATE_ROOT、SLUG、_BRANCH。发布、历史列表、相关搜索及本生成器的候选扫描共用 Formal Plan 的命名边界；选择优先级、按文件名时间排序、各 mode 的缺失出口保持本合同规则。只适配对应产物的名称与 reader，不新增发现命令或索引。
 
 ## Tests
 

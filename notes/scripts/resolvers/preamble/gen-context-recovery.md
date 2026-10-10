@@ -4,7 +4,7 @@
 
 ## Purpose
 
-生成 “Context Recovery (soft directive)” 一节，只在二级前言里，而且只给 9 个长流程 Skill：autoplan、implement、plan、plan-case、plan-design-review、plan-eng-review、plan-review、review、ship（`CONTEXT_RECOVERABLE_SKILLS`，`:6`）。其他 Skill 这一节为空。
+生成 “Context Recovery (soft directive)” 一节，只在二级前言里，而且只给 9 个长流程 Skill：autoplan、implement、plan、plan-case-review、plan-design-review、plan-eng-review、plan-review、review、ship（`CONTEXT_RECOVERABLE_SKILLS`，`:6`）。其他 Skill 这一节为空。
 
 ## Flow
 

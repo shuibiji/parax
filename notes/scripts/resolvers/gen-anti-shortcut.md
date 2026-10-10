@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{ANTI_SHORTCUT}}`，由 implement、plan-design-review、plan-eng-review、plan-review、review 使用：禁止走捷径。按 Skill 给三种写法。
+`{{ANTI_SHORTCUT}}`，由 implement、plan-case-review、plan-design-review、plan-eng-review、plan-review、review 使用：禁止走捷径。按 Skill 给三种写法。
 
 ## Flow
 

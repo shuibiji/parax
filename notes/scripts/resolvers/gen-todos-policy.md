@@ -9,15 +9,21 @@
 这个文件提供四样东西：
 
 - `{{TODOS_POLICY:<模式>}}`：五种模式。按模式直接引用它的 Skill 如下。
-  - read：autoplan、plan、plan-design-review、plan-eng-review、plan-review、qa-only
-  - add：autoplan、plan-design-review、plan-eng-review、plan-review
+  - read：autoplan、plan、plan-design-review、plan-eng-review、plan-review、plan-case-review、qa-only
+  - add：autoplan、plan-design-review、plan-eng-review、plan-review、plan-case-review
   - review：qa、review
   - ship：ship
   - failure：经测试失败归属规则（`gen-test-failure-triage.ts`）间接用于 implement、review、ship
   - 另外，add 模式也经完成度审计（`gen-review-completion-audit.ts`）间接用于 review。
-- `TODOS_SKILL_ACCESS`：所有 Skill 对待办的访问级别，取值为 read-write、read、write、ignore。
+- `TODOS_SKILL_ACCESS`：所有 Skill 对待办的访问级别，取值为 read-write、read、write、ignore。plan-case-review 为 read-write，case-review 为 ignore；后者不借复审增加或完成项目待办。
 - `validateTodosSkillAccess`：核对这张表和实际的 Skill 一一对应，少了或多了都报出来。
 - `genTodosFormat`：构建时由 `scripts/gen-skill-docs.ts` 写成 `docs/TODOS-format.md`，内容包括正式格式、临时输入格式和命令说明。它不注入任何 Skill。
+
+## Direct Consumers
+
+[Design Review](../../design-review-doc.md#review-5-4) 在报告和索引回读后直接复用既有 check、add、annotate-fixed 命令及正式输入格式，不展开本生成器的 add／review 模式，不新增模式或占位。该入口的业务是仅更新已有文件、自动记入本轮新延期问题并标注确实修好的旧条目，不逐项询问 Add／Skip；其他调用方的决定规则不变。
+
+先 check，missing 就跳过，invalid 或读取失败就停止待办流程；只有已有 canonical 文件才调用写入命令，不能借 add 的创建能力改变“缺席不创建”。新增输入使用公共格式已有 sourceKey 和字段；同一输入重试保持来源，旧条目标注用严格读取返回的准确 id。不把可覆盖的审查报告路径或重复的 finding 编号独自当成跨次来源，不增加设计专用身份、字段或 writer。写后再 check，核对目标内容与无关条目；不调用 complete。
 
 ## Flow
 
@@ -29,6 +35,17 @@ bun ${PARAX_ROOT}/bin/parax-todos.ts check
  ├─ 退出 3 且 status: "missing" ─▶ 没有待办，属于正常的可选状态
  └─ 其他退出、JSON 坏了、已有文件格式错 ─▶ 停止这条待办流程，不当作没有，也不用部分内容继续
 completed 里的是历史，不是当前工作
+```
+
+直接消费：
+
+```text
+Design Review report/index readback → check
+  missing → skip; do not init/add
+  invalid/error → stop this TODO flow and report actual results
+  canonical → new deferred findings: existing add with stable source input
+            → genuinely fixed existing items: annotate-fixed with returned id
+            → check and verify the actual result; no extra Add/Skip question, no complete
 ```
 
 各模式：
@@ -65,6 +82,7 @@ ship ─▶ 读取
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
+| Design Review 直接消费 | 保留上游业务，不套 add／review 的提问步骤 | 报告后 check；仅已有正式文件才 add／annotate-fixed，再 check | 无新模式、无逐项询问、缺席不创建、不代替 Ship 完成 |
 | check 退出 0 | 用解析结果，不直接读文件 | CHECK（`:72`） | `test/gen-todos-policy.test.ts`：三种读取结果 |
 | check 退出 3 | 当作没有待办 | 同上 | 同上 |
 | check 其他结果 | 停止待办流程 | 同上 | 同上 |
@@ -84,6 +102,6 @@ ship ─▶ 读取
 
 ## Tests
 
-`test/gen-todos-policy.test.ts`；另见 `test/todos-policy.test.ts`、`test/todos-format-generation.test.ts`。
+`test/gen-todos-policy.test.ts`；另见 `test/todos-policy.test.ts`、`test/todos-format-generation.test.ts`。Design Review 的直接命令消费由其 Skill 定向验证，不能据此增加生成器模式；验证新增和标注后的结果能由同一正式 reader 消费，且保留其他调用方的确认与发布规则。
 
 独立付费场景：`test/skill-e2e-dynamic-generators.test.ts` 的 `TODO read rejects malformed data`。只把本生成器和封闭情境交给模型，核对决定，不运行整份 Skill；该场景不证明真实工具执行。运行须另行批准。

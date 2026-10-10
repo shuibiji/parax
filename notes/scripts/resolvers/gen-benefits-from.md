@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{BENEFITS_FROM}}`，由 autoplan、plan-case、plan-eng-review 使用：前面的 Plan 检查没找到当前分支的 Plan 时，提议先跑 /plan，而不是直接停。
+`{{BENEFITS_FROM}}`，由 autoplan、plan-case-review、plan-eng-review 使用：前面的 Plan 检查没找到当前分支的 Plan 时，提议先跑 /plan，而不是直接停。
 
 ## Flow
 

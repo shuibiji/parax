@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{PRIOR_DECISIONS}}`，由 plan、plan-review、plan-design-review 使用：在收集上下文或问第一个业务问题之前，读出当前项目适用的长期决定。
+`{{PRIOR_DECISIONS}}`，由 plan、plan-review、plan-design-review、plan-case-review、case-review 使用：在收集上下文或问第一个业务问题之前，读出当前项目适用的长期决定。
 
 ## Flow
 
