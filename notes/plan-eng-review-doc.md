@@ -4,7 +4,7 @@
 
 本合同以普通工程需求的可实施性为对象，与只读参考 gstack 的工程评审对应。业务依据见 Upstream Alignment；公共动态构建直接引用独立合同，不照上游重做公共工具。
 
-评审只使用普通、直接的技术语言，只处理当前需求或任务的实现方式，不扩大需求范围，不引入 gstack 的人物、角色、专家、角度或视角概念。合同没有定义的业务、场景或处理方式不得自行补充；发现新的业务冲突时立即停止，报告证据和影响，等待用户决定。
+评审只使用普通、直接的技术语言，只处理当前需求或任务的实现方式，不扩大需求范围。合同没有定义的业务、场景或处理方式不得自行补充；发现新的业务冲突时立即停止，报告证据和影响，等待用户决定。
 
 ParaX 的规划评审与 gstack 的对应关系固定为：`/plan-review` 对标 `plan-ceo-review`，`/plan-design-review` 对标 `plan-design-review`，`/plan-eng-review` 对标 `plan-eng-review`。本合同引用 gstack 的 CEO 评审时，对应的就是 ParaX 的 `/plan-review`。
 
@@ -52,24 +52,20 @@ metadata:
 - 按 Architecture、Code Quality、Tests、Performance 四段逐段评审，一个问题对应一次提问；Tests 段在覆盖图之后生成并严格读回独立 QA 清单；
 - 运行外部第二意见；
 - 产出 Required Outputs，把接受的结果写入 Plan 的现有字段，把失败模式写入工程评审自己的 `## Eng Review Failure Modes`；
-- 发布正式 Plan 和独立阶段任务，写入用户批准的 TODO；
+- 发布正式 Plan 和独立阶段任务，写入其余用户批准的 TODO；
 - 显示 Completion Summary，写 Review Log 和 Decision Log，生成 Dashboard 和 Review Report，保存符合门槛的 Learning；
 - 用提问推荐下一步，完成 Section self-check 和 Exit Plan Mode gate。
 
-明确不做：
+职责与交付：
 
-- 不接 gbrain。
-- 不把 QA 清单当作 Plan、BDD CASE、自动化测试或执行结果；测试要求仍进入正式 Plan 和本轮 Implementation Tasks，覆盖图只在会话中展示。
-- 不记录设计评审运行编号。
-- 不设 PASS/FAIL 判定门、复制勾选清单或重试次数。评审结论只使用 Review Log 的 `clean | issues_open`。
-- 不增加 Plan 二级节点，不修改已封版的 `/plan`。
-- 不借工程评审实施改造 Autoplan、plan-case-review、implement、review、ship、qa 等其他 Skill，不运行它们的业务测试；本合同明确它们消费本产物的接口，不修改公共动态合同、生成器、脚本或注册表。
-- 不自动运行其他 Skill。没有 Plan 时经用户同意内联执行 `/plan` 是唯一例外，见第三节。
-- 不迁移或兼容历史 Ledger 记录，见第十三节。
+- QA 清单独立保存检查重点；测试要求进入正式 Plan 和本轮 Implementation Tasks，覆盖图在会话中展示。清单内容和实际测试结果分别核对。
+- 评审结论使用 Review Log 的 `clean | issues_open`，读写遵守第十三节的严格格式。
+- 接受的修改经正式 writer 写入 Plan 已有节点；后续入口按 Contract Relations 消费实际交付。
+- 下一步由用户选择；没有 Plan 时经用户同意内联执行 `/plan`，按第三节返回工程评审。
 
 ## Invocation Modes
 
-独立调用时按本文选择正式 Plan，CASE 只有存在且适用时才消费，完整四节检查后执行单份 Outside Voice，再发布本入口产物。作为 Autoplan 阶段时按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary) 最后执行：完整正文来自共用最新 `PLAN_TEMP`，CASE 来自本轮主审交付的准确候选，不重新发现旧正式文件；只有本轮合法候选就绪才进入依赖它的工程分析。先 Scope Challenge，再用 Autoplan 双路外部复核，随后完整四节，不重复独立入口末尾的单份复核。Tests 内仍生成并读回本合同定义的工程清单；任务输入和阶段结果交回编排，正式 Plan 发布、主审日志、报告、最终决定及退出不在阶段末重复执行。
+独立调用时按本文选择正式 Plan，已有 CASE 先全文读取并校验，再消费适用内容，完整四节检查后执行单份 Outside Voice，再发布本入口产物。作为 Autoplan 阶段时按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary) 最后执行：完整正文来自共用最新 `PLAN_TEMP`，CASE 来自本轮 Case 阶段已经保存、读回复查并完成应做复核的准确实际文件，不重新发现旧文件；没有该本轮交付就停止依赖它的工程分析，文件存在本身不证明 Case 完成。先 Scope Challenge，再用 Autoplan 双路外部复核，随后完整四节，不重复独立入口末尾的单份复核。Tests 内仍生成并读回本合同定义的工程清单；任务输入和阶段结果交回编排，正式 Plan 发布、主审日志、报告、最终决定及退出不在阶段末重复执行。 内联中断仍由原 Autoplan 按其同轮续做规则定位工程未完成部分，不重建共享稿或改走本 Skill 的独立重跑。
 
 <a id="contract-relations"></a>
 
@@ -80,7 +76,7 @@ metadata:
 | [Plan](plan-doc.md#formal-plan) | 正式 Plan 的生产者和结构规范 | 本 Skill 只修订同一 Plan，不改 title、Supersedes、恢复点或独立复核字段 |
 | [Plan Review](plan-review-doc.md) | 需求与范围评审 | 读取它写入的七列 Failure Modes 作为背景，不修改；不读取 Plan Direction |
 | [Plan Design Review](plan-deisgn-review-doc.md) | 设计评审 | 从 Plan 严格快照消费已存在且适用的设计约束；缺适用评审时只推荐 |
-| [Plan Case Review](plan-case-review-doc.md) | 手动可选、Autoplan 包含的产品行为用例评审 | 独立入口有 CASE 才参考；编排内用本轮候选。用例供实现和验收使用，不以用例存在证明测试已经实现或覆盖 |
+| [Plan Case Review](plan-case-review-doc.md) | 手动可选、Autoplan 包含的产品行为用例评审 | 独立入口对已有 CASE 先全文读取和校验，再参考适用内容；编排内读本轮主审交付的同一实际 CASE。用例供实现和验收使用，不以用例存在证明测试已经实现或覆盖 |
 | [Design Consultation](design-consultation-doc.md)、[Design Shotgun](design-shotgun-doc.md) | Plan 设计节点的生产者 | 只消费已写进正式 Plan 的文字及引用，不打开图片、不读根 DESIGN.md |
 | 本轮正式 Plan 与工程失败模式 | 后续实现及用户选择的再次评审 | 已接受的工程方案、测试要求和五列失败模式写回同一 Plan，发布回读后交准确路径；不把独立清单嵌进 Plan |
 | [Tasks Section](scripts/resolvers/gen-tasks-section.md) | 本轮工程实施任务 | 同一最终输入先写 Plan 任务节点，Plan 发布后再发布工程阶段文件；交准确路径，不把本轮节点冒充各阶段合计 |
@@ -101,7 +97,7 @@ Autoplan、implement、review、ship 和 QA 在各自范围消费本 Skill 的�
 | [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md)、[Completion Status](scripts/resolvers/preamble/gen-completion-status.md) | 恢复或结束 | 上下文证据和真实状态 |
 | [Search Before Building](scripts/resolvers/preamble/gen-search-before-building.md)、[Slug Setup](scripts/resolvers/preamble/gen-slug-setup.md) | 调查、入口 | 证据分级和统一项目身份 |
 | [Prior Decisions](scripts/resolvers/gen-prior-decisions.md) | 第一个业务问题前 | 相关决定作为工程判断约束 |
-| [TODO Policy](scripts/resolvers/gen-todos-policy.md) | 入口 read；Plan 和阶段任务发布后 add | Step 0 对照；写入已确认延期事项 |
+| [TODO Policy](scripts/resolvers/gen-todos-policy.md) | 入口 read；独立外审选 D 后立即执行既有 add；Plan 和阶段任务发布后处理其余批准项 | Step 0 对照；消费真实写入结果，已保存条目不重复提问或写入 |
 | [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) | Entry，required、plan-eng-review 和准确路径 | 保留严格快照及唯一 PLAN_FILE；仅本分支无候选时使用工程跨分支选择 |
 | [Benefits From](scripts/resolvers/gen-benefits-from.md) | 没有 Plan 时 | 消费用户选择及实际返回的正式 Plan |
 | [CodeGraph Probe](scripts/resolvers/gen-codegraph-probe.md) | Step 0 取证 | 用返回的可用方式调查相关代码 |
@@ -129,7 +125,7 @@ Autoplan、implement、review、ship 和 QA 在各自范围消费本 Skill 的�
 |---|---|---|
 | 取得本轮工程评审对象 | [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md)：required、plan-eng-review | 保留准确路径和严格快照；NO_PLAN 交 [Benefits From](scripts/resolvers/gen-benefits-from.md)，其他未成功结果按公共合同停止或等待 |
 | Step 0 搜索检查 | [Counter Evidence](scripts/resolvers/gen-counter-evidence.md) 的工程分支 | 提供本 Plan 中的待核实对象，将实际证据或不可用结果纳入 Step 0 |
-| 四段评审后的外部复核 | [Outside Voice](scripts/resolvers/gen-outside-voice.md) 装配 [Planning Voice Protocol](scripts/resolvers/gen-planning-voice-protocol.md) 的工程分支 | 提供最新严格修订和仓库边界，展示真实结果并逐项交用户决定 |
+| 四段评审后的外部复核 | [Outside Voice](scripts/resolvers/gen-outside-voice.md) 装配 [Planning Voice Protocol](scripts/resolvers/gen-planning-voice-protocol.md) 的工程分支 | 提供最新严格修订和仓库边界，展示真实结果并逐项交用户决定；选 D 后立即执行既有 TODO 步骤并消费返回 |
 | 工程记录及同 Plan 外部意见进入看板和报告 | [Review Log](scripts/resolvers/gen-parax-review-log.md)、[Dashboard](scripts/resolvers/gen-review-dashboard.md)、[Report](scripts/resolvers/gen-plan-file-review-report.md) | 提供实际 mode 和冻结计数，绑定准确 Plan，消费同一次 render-report 返回 |
 | 工程摘要后处理其他长期决定 | 已有 parax-decision.ts write 接口及 [Capture Decisions](scripts/resolvers/gen-capture-decisions.md) 的长期决定规则 | 摘要作为本 Skill 的语义输入，不要求专用生成器；使用真实写入结果 |
 | 上游 Test Plan Artifact 接入本地固定读写 | [Test Plan Artifact](#test-plan-artifact) 的专用 TS write/read | 沿上游 Tests 段位置提供四组已确认检查内容，TS 负责路径、固定结构和回读；它不是动态占位，也不改变正式 Plan 的查找或结构 |
@@ -142,7 +138,9 @@ Autoplan、implement、review、ship 和 QA 在各自范围消费本 Skill 的�
 
 ```text
 Invocation mode
-  ├─ Autoplan inline → latest shared PLAN_TEMP + exact current CASE candidate → scope challenge / Autoplan outside voices / four sections / Test Plan Artifact → return phase inputs to Autoplan
+  ├─ Autoplan inline → latest shared PLAN_TEMP + actual CASE saved and reviewed by this run → scope challenge / Autoplan outside voices / four sections / Test Plan Artifact → return phase inputs to Autoplan
+  │    ├─ No lawful reviewed current CASE → stop dependent analysis; an old file is not this run
+  │    └─ Interrupted inline → original Autoplan parent resumes its unfinished step; no standalone restart
   └─ Standalone → follow the standalone flow below
 Standalone:
 Entry → Preamble → Prior Decisions → TODO read → 选择正式 Plan / Benefits From
@@ -150,19 +148,19 @@ Entry → Preamble → Prior Decisions → TODO read → 选择正式 Plan / Ben
   → Step 0 取证、七项检查 → 仅复杂度超标时决定范围
   → 完整读取 Section → Prior Learnings
   → Architecture → Code Quality → Tests（覆盖图 / 测试要求 → QA 清单 write / strict readback）→ Performance
-      每个问题：用户决定 → 接受才写入 → 严格回读 → 下一个问题；每段结束停顿并征询反馈
-  → 工程外部意见要求 → 逐项决定 → 外部记录
+      四段普通问题（2–3 个选项）：用户决定 → 接受才写入 → 严格回读 → 下一个问题；每段结束停顿并征询反馈
+  → 工程外部意见要求 → 逐项四选一（采纳 / 保持 / 调查 / TODO；选 D → 既有 TODO add → 实际返回）→ 外部记录
   → Required Outputs → TODO 决定 → 五列失败模式 → unresolved
-  → 本轮任务暂存 → 并行建议 → Plan 发布回读 → 阶段任务 → TODO 写入
+  → 本轮任务暂存 → 并行建议 → Plan 发布回读 → 阶段任务 → 其余已批准 TODO 写入
   → Completion Summary → 分支历史回顾 → 工程 Ledger → 工程摘要和长期决定
-  → Dashboard → Review Report → Learning → 下一步推荐
+  → Dashboard → Review Report → Learning → 下一步推荐（受影响原图引用交 PDR；有受影响的既有 CASE 再交 Case）
   → Section self-check → Exit Plan Mode Gate
 ```
 
 ### Branch Paths
 
 ```text
-Autoplan inline → 按 Invocation Modes 执行完整业务核心，不执行独立入口及收尾
+Autoplan inline → 按 Invocation Modes 执行完整业务核心，不执行独立入口及收尾；读取本轮已保存并完成应做复核的实际 CASE，缺本轮交付停依赖；中断由原父级续做
 Plan Selection Policy 返回准确 Plan → 保留路径和严格快照，创建唯一修订
 Plan Selection Policy 返回 NO_PLAN → 交 Benefits From；得到正式 Plan 才继续
 公共 Plan 选择未成功 → 按其合同停止或等待，不开始评审
@@ -170,7 +168,8 @@ Plan 内容单薄 → 缺失内容可以成为评审问题
 存在 Supersedes → 严格读取旧版，只作背景
 旧版 Plan 缺失或读不了 → 报告实际错误，继续当前 Plan
 准备修订失败 → 停止，正式 Plan 不变
-可选前序结果或 CASE 缺席 → 不补造、不强制补跑，依据实际已有内容继续
+已有 CASE → 全文读取，校验结构、归属与完整 approvedMockups 关联，再判断内容适用性
+可选前序结果或 CASE 真缺席 → 不补造、不强制补跑，依据实际已有内容继续；CASE 文件与引用都无才算缺席
 可选材料存在但不可读或不合法 → 报告并停止，不当作缺席；Supersedes 只作背景的既有例外除外
 复杂度超阈值 → 先问缩范围还是原样继续
 用户接受缩范围 → 写入确认范围，mode 为 SCOPE_REDUCED
@@ -178,12 +177,12 @@ Plan 内容单薄 → 缺失内容可以成为评审问题
 Step 0 搜索检查 → 调用 Counter Evidence 工程分支
 搜索步骤返回 → 将实际证据或不可用结果纳入 Step 0，不另设范围关卡
 检查项没有发现 → 说明 No issues 后继续
-检查项有问题 → 按顺序逐个提问
+检查项有问题 → 四段普通问题按顺序逐个提问，每题 2–3 个选项
 每段评审结束 → 停顿并征询反馈，再进入下一段
 用户接受问题改法 → 更新受影响字段并立即回读
 用户保持现状 → 不改 Plan
 用户选择进一步调查 → 调查后回到同一问题
-用户选择延期 → 进入 TODO 候选
+普通评审问题选择延期 → 进入 TODO 候选；独立外审选 D 按外审分支立即处理
 问题未答或用户跳过 → 写入 openQuestions 并计入 unresolved
 识别不到测试框架 → 仍画覆盖图，不生成测试
 发现或不能排除回归 → 直接把回归测试写入 Plan
@@ -195,17 +194,21 @@ QA 清单写入或回读失败 → 报告并停止，保留实际成功结果，
 选择测试类型 → 按路径性质标注 E2E、EVAL 或单元测试
 涉及 Prompt/LLM 文件模式 → 说明套件、用例、基线并确认范围
 外部复核步骤 → 调用 Outside Voice 工程分支，消费实际结果并按公共规则处理记录
-外部实质建议或分歧 → 逐个交用户决定，主审同意也不直接采纳
+外部实质建议或分歧 → 逐个交用户从采纳、保持、调查、TODO 四项中决定，主审同意也不直接采纳
+独立外审选 D 加入 TODO → 立即执行既有 add，报告实际结果；成功条目后续不再问、不再写
 有或没有新代码路径 → 整节替换五列失败模式或传空数组移除
-TODO 选择 Add / Skip / Build → 分别待发布后写入、不写、加入本轮 Plan
+Required Outputs 的 TODO 选择 Add / Skip / Build → 分别待发布后写入、不写、加入本轮 Plan；外审已保存条目只汇总结果
 本轮有或没有实施任务 → 交 Tasks Section 处理真实任务或空结果
 存在或不存在并行机会 → 按第十节输出依赖表、分组、顺序和冲突，或说明顺序实施
 正式 Plan 发布前节点写入失败 → 停止，保留诊断输入
 正式 Plan 发布或回读失败 → 报告真实结果，停止后续发布
-正式 Plan 发布并回读成功 → 发布阶段任务，再写已批准 TODO
+外审 TODO 已保存后 Plan 发布或回读失败 → 保留已保存 TODO，分别报告保存与失败结果，不称整轮完成
+正式 Plan 发布并回读成功 → 发布阶段任务，再写其余已批准 TODO
 公共持久化步骤失败 → 按对应独立合同处理
 完成工程汇总 → 冻结本轮计数后交 Ledger、决定和报告
 有 UI 且缺有效设计评审 → 推荐 plan-design-review
+范围变化影响旧批准图引用（包括已无 UI）→ 交 PDR 既有引用更新流程；有受影响的既有 CASE 再交 Case
+没有受影响的原引用或 CASE → 不增加对应产物的交接，不强制补做缺席产物
 缺需求评审且方向有明显变化 → 软提示 plan-review
 可进入实现或相关评审已完整 → 推荐 implement，不强制补 Case
 既有评审被推翻或明显过期 → 如实说明
@@ -217,7 +220,7 @@ TODO 选择 Add / Skip / Build → 分别待发布后写入、不写、加入本
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| Autoplan inline | 按 Invocation Modes 执行完整业务核心，不执行独立入口及收尾 | 共用 Autoplan 的准确 Plan、最新工作稿和最终关口 | 工程始终最后，消费最新候选，清单仍在 Tests 生成，不重复外审和收尾 |
+| Autoplan inline | 按 Invocation Modes 执行完整业务核心，不执行独立入口及收尾 | 共用 Autoplan 的准确 Plan、最新工作稿和最终关口 | 工程始终最后，消费本轮已保存并完成应做复核的实际 CASE；缺本轮交付停止依赖工程，中断由原父级续做，清单仍在 Tests 生成，不重复外审和收尾 |
 | Plan Selection Policy 返回准确 Plan | 保留路径和严格快照，创建唯一修订 | required、plan-eng-review → prepare-revision | 修订与实际返回的 Plan 一致 |
 | Plan Selection Policy 返回 NO_PLAN | 交 Benefits From；得到正式 Plan 才继续 | [Benefits From](scripts/resolvers/gen-benefits-from.md) | 只有无 Plan 结果进入前置提议 |
 | 公共 Plan 选择未成功 | 按其合同停止或等待 | [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) | 未取得正式 Plan 不开始评审 |
@@ -225,7 +228,8 @@ TODO 选择 Add / Skip / Build → 分别待发布后写入、不写、加入本
 | 存在 Supersedes | 严格读取旧版，只作背景 | Entry | 不以旧版改换评审对象 |
 | 旧版 Plan 缺失或读不了 | 报告实际错误，继续当前 Plan | Entry | 不修改旧版或当前 Plan 身份 |
 | 准备修订失败 | 停止，正式 Plan 不变 | prepare-revision | 没有后续写入 |
-| 可选前序结果或 CASE 缺席 | 不补造、不强制补跑 | 第三节的完整快照及 CASE 存在性判断 | Plan 仍是必需输入；没有 BDD 也完成工程与测试分析 |
+| 已有 CASE | 先读全并校验，再采用适用内容 | 按准确 Plan 定位；校验结构、归属与完整 approvedMockups 关联 | 主审报告未收尾仍读实际文件；错误停相关依赖，不先以不适用跳过 |
+| 可选前序结果或 CASE 真缺席 | 不补造、不强制补跑 | 第三节的完整快照；CASE 文件与引用都无才算缺席 | Plan 仍是必需输入；没有 BDD 也完成工程与测试分析 |
 | 可选材料存在但不可读或不合法 | 报告实际错误并停止本轮 | 对应严格 reader 或 CASE 校验 | 不当作缺席；Supersedes 背景例外仍按已有独立分支处理 |
 | 复杂度超阈值 | 先问缩范围还是原样继续 | Step 0 | 回答前不进入 Section 1、不写 Plan |
 | 用户接受缩范围 | 写入确认范围，mode 为 SCOPE_REDUCED | Step 0；update-base | 回读后才进入评审 |
@@ -233,34 +237,38 @@ TODO 选择 Add / Skip / Build → 分别待发布后写入、不写、加入本
 | Step 0 搜索检查 | 提供本 Plan 的待核实对象 | [Counter Evidence](scripts/resolvers/gen-counter-evidence.md)：plan-eng-review | 调用发生在 Step 0 |
 | 搜索步骤返回 | 将实际证据或不可用结果纳入 Step 0 | Step 0 | 不另设范围关卡；公共许可与失败规则不重写 |
 | 检查项没有发现 | 说明 No issues 后继续 | 四段评审 | 四段仍完整执行 |
-| 检查项有问题 | 按顺序逐个提问 | 四段评审 | 每段最多八个重要问题，不合并提问 |
+| 检查项有问题 | 按顺序逐个提问 | 四段评审的普通问题，每题 2–3 个选项 | 每段最多八个重要问题，不合并提问 |
 | 每段评审结束 | 停顿并征询反馈，再进入下一段 | 四段评审 | 段末反馈不代替逐项决定 |
 | 用户接受问题改法 | 更新受影响字段并立即回读 | Decision Handling | 下一个问题前完成；只改真实变化字段 |
 | 用户保持现状 | 不改 Plan | Decision Handling | 不重复争论 |
 | 用户选择进一步调查 | 调查后回到同一问题 | 只在提供该选项的外部意见问题中 | 调查不是批准 |
-| 用户选择延期 | 进入 TODO 候选 | Required Outputs | 不直接变成本轮实施任务 |
+| 普通评审问题选择延期 | 进入 TODO 候选；独立外审选 D 按外审分支立即处理 | Required Outputs；Outside Voice | 不直接变成本轮实施任务 |
 | 问题未答或用户跳过 | 写入 openQuestions 并计入 unresolved | Unresolved Decisions | 不默认同意任何选项 |
 | 识别不到测试框架 | 仍画覆盖图，不生成测试 | Test Coverage Audit | 不编造现有框架 |
 | 发现或不能排除回归 | 直接把回归测试写入 Plan | Test Coverage Audit | CRITICAL 要求，不再询问 |
 | 其他测试缺口 | 逐项问用户，接受后写入 | Test Coverage Audit | 注明测试文件、断言与类型 |
 | 全部测试路径已覆盖 | 展示覆盖结论，仍生成 QA 清单 | Test Coverage Audit | 图含 COVERAGE 和 QUALITY 汇总；不是应用测试执行通过 |
-| QA 清单生成 | Tests 段完成覆盖分析后生成四节固定产物 | Test Plan Artifact 的 TS write 和严格回读 | 路径、元数据、四节内容完整；BDD 不计作已有测试 |
-| QA 清单写入或回读失败 | 报告并停止 | 专用 TS 接口的非零退出 | 不把空返回或部分写入当成功，不改名重试，不伪造清单 |
+| QA 清单生成 | Tests 段完成覆盖分析后生成四节固定产物 | Test Plan Artifact 的 TS write --source eng-review 和严格回读 | 路径、元数据、四节内容完整；BDD 不计作已有测试 |
+| QA 清单来源参数、写入或回读失败 | 报告并停止 | 专用 TS 接口的非零退出，来源缺失、重复、非法或文件名与来源不符均失败 | 不把空返回或部分写入当成功，不改名重试，不伪造清单 |
 | 后续决定影响测试范围 | 按既有受影响部分重查规则返回 Tests | 重新生成并使用最后一次成功返回的路径 | 不新增自动跨 Skill 重跑或覆盖旧清单的机制 |
 | 选择测试类型 | 按路径性质选择 E2E、EVAL 或单元测试 | Test Coverage Audit Step 3 | 集成关键路径和模型改动分别标注；每个缺口有对应类型 |
 | 涉及 Prompt/LLM 文件模式 | 说明套件、用例、基线并确认范围 | Test Coverage Audit | 核对 CLAUDE.md 的模式，不凭模型猜测 |
 | 外部复核步骤 | 消费实际结果并按公共规则处理记录 | [Outside Voice](scripts/resolvers/gen-outside-voice.md) 工程分支 | 最新修订进入该步骤，真实返回用于 Required Outputs |
-| 外部实质建议或分歧 | 逐个交用户决定，主审同意也不直接采纳 | Outside Voice Requirements | 接受后写回并重查受影响部分 |
+| 外部实质建议或分歧 | 逐个交用户决定，主审同意也不直接采纳 | Outside Voice Requirements 的采纳、保持、调查、TODO 四项 | 不套用普通问题的 2–3 选项限制；接受后写回并重查受影响部分 |
+| 独立外审选 D 加入 TODO | 立即执行既有 add 并报告实际返回 | Outside Voice → 现有 TODO Policy | 成功保存的条目后续不再问、不再写；失败按公共合同处理，不伪称保存 |
 | 有或没有新代码路径 | 整节替换五列失败模式或传空数组移除 | replace-eng-failure-modes | 七列 Failure Modes 保持不变 |
-| TODO 选择 Add / Skip / Build | 分别待发布后写入、不写、加入本轮 Plan | Required Outputs | 已经 Add 的不再问；Build 后重查受影响部分 |
+| Required Outputs 的 TODO 选择 Add / Skip / Build | 分别待发布后写入、不写、加入本轮 Plan | Required Outputs | 已经 Add 的不再问；外审已保存条目只汇总结果；Build 后重查受影响部分 |
 | 本轮有或没有实施任务 | 交 Tasks Section 处理真实任务或空结果 | Tasks Section | 不合并其他评审的阶段任务 |
 | 存在或不存在并行机会 | 输出依赖表、分组、顺序和冲突，或说明顺序实施 | 第十节正文；公共占位只提供宿主说明 | 不把不同文件误当成独立模块；不派发实施，不写进 Plan |
 | 正式 Plan 发布前节点写入失败 | 停止，保留诊断输入 | Plan writers | 正式 Plan 不变 |
 | 正式 Plan 发布或回读失败 | 报告真实结果，停止后续发布 | publish-revision / read-published | 不假定发布失败就一定没写入 |
-| 正式 Plan 发布并回读成功 | 发布阶段任务，再写已批准 TODO | Tasks Section → TODO Policy | 顺序不倒置，使用准确 Plan |
+| 外审 TODO 已保存后 Plan 发布或回读失败 | 保留已保存 TODO，分别报告各步骤结果 | 消费既有 add 返回和 Plan 命令实际错误 | 不回滚用户已批准的待办，不称整轮完成 |
+| 正式 Plan 发布并回读成功 | 发布阶段任务，再写其余已批准 TODO | Tasks Section → TODO Policy | 使用准确 Plan；外审已保存条目不重复写入 |
 | 公共持久化步骤失败 | 按对应独立合同处理 | Contract Dependencies | 不谎报成功，不回滚已有产物 |
 | 完成工程汇总 | 冻结本轮计数后交 Ledger、决定和报告 | Completion Summary | 外部问题不重复计入主审问题数 |
 | 有 UI 且缺有效设计评审 | 推荐 plan-design-review | Next Steps | 只推荐，不启动 |
+| 范围变化影响旧批准图引用（包括已无 UI） | 提供 PDR 既有引用更新的交接选项；有受影响的既有 CASE 再交 Case | Next Steps；[PDR UI Scope](plan-deisgn-review-doc.md#pdr-05) | 同一 Plan、准确受影响记录和已确认决定交原生产者；工程不代写，不自动运行 |
+| 没有受影响的原引用或 CASE | 不增加对应产物的交接，不强制补做缺席产物 | Next Steps | 保留未受影响且有效的内容；无 UI 不等于全部旧图作废 |
 | 缺需求评审且方向有明显变化 | 软提示 plan-review | Next Steps | 其他情况不催促该评审 |
 | 可进入实现或相关评审已完整 | 推荐 implement，不强制补 Case | Next Steps | 用户可结束，不自动运行；缺 CASE 不补造，也不宣称下游已获准执行 |
 | 既有评审被推翻或明显过期 | 如实说明 | Next Steps | 使用实际 Dashboard 和本轮事实 |
@@ -275,7 +283,7 @@ TODO 选择 Add / Skip / Build → 分别待发布后写入、不写、加入本
 4. 四段评审按 Architecture → Code Quality → Tests → Performance 的顺序逐段完成；Tests 段覆盖图之后生成并严格读回 QA 清单，不等整轮工程评审结束再写；每段结束后停顿并征询反馈；
 5. 每个接受的决定在下一个问题之前写入 `PLAN_TEMP` 并严格回读；
 6. 外部第二意见在四段评审之后、Required Outputs 之前运行，运行前严格读取最新 `PLAN_TEMP`，结束时写外部意见记录；
-7. TODO 决定在外部第二意见之后逐项提出，实际写入在正式 Plan 和阶段任务发布回读之后；
+7. 独立外审选 D 后立即执行既有 TODO add 并保留真实返回；其余提案在 Required Outputs 逐项决定，批准项在正式 Plan 和阶段任务发布回读后写入，已保存条目不重复处理；
 8. 阶段任务只在正式 Plan 发布并严格回读后发布；
 9. Completion Summary 冻结本轮数字，Review Log 使用这些数字；
 10. Dashboard 和 Review Report 使用同一次严格 Ledger 读取；
@@ -327,7 +335,7 @@ PLAN_SNAPSHOT  latest strict read-revision result
 | `## Implementation Tasks` | 最后写它的评审，包括 `/plan-review`、`/plan-design-review`、`/plan-case-review` 或上一次工程评审 | `PLAN_SNAPSHOT.implementationTasks` | 作为 Plan 内容阅读；第十节用本轮任务整节替换 | 同一个 `PLAN_FILE` |
 | `## Approved Mockups` | `/plan-design-review`；`/design-shotgun` 经用户同意写回 | `PLAN_SNAPSHOT.approvedMockups` | 作为 Plan 内容阅读，界面约束 | 同一个 `PLAN_FILE` |
 | `## Proposed DESIGN.md`、`## Approved Design Direction` | `/design-consultation` 的 Plan 模式 | `PLAN_SNAPSHOT.proposedDesign`、`PLAN_SNAPSHOT.approvedDesignDirection` | 作为 Plan 内容阅读 | 同一个 `PLAN_FILE` |
-| 独立 `CASE.md` | [Plan Case Review](plan-case-review-doc.md#case-artifact-and-publication) | 按准确 Plan 的固定位置取得全文，并核对已有报告链接及现有 CASE 校验，不从 Plan 快照取正文 | 入口核对是否存在；有且适用时在架构、测试及清单分析中参考，不修改；文件与引用都无才视为缺席 | 同一个 `PLAN_FILE`，不搜索最新 CASE |
+| 独立用例文档 | [Plan Case Review](plan-case-review-doc.md#case-artifact-and-publication) | 按准确 Plan 的固定位置取得全文，并核对已有报告链接及现有 CASE 校验，不从 Plan 快照取正文 | 入口按准确 Plan 定位，存在即全文读取，校验结构、归属和完整 approvedMockups 关联，再在架构、测试及清单分析中参考适用内容，不修改；文件与引用都无才视为缺席 | 同一个 `PLAN_FILE`，不搜索最新 CASE |
 | `## PARAX REVIEW REPORT` | 之前运行过的评审 | `PLAN_SNAPSHOT.body` | 第十五节用新生成的报告替换 | 同一个 `PLAN_FILE` |
 | Review Log 中 `/plan-review`、`/plan-design-review`、`/plan-case-review` 的记录 | 实际运行过的对应评审 | `render-report "$PLAN_FILE"` | 第十五节看板和报告、第十七节下一步 | 记录带 Plan 文件名，按名过滤 |
 | `TODOS.md` | 各 Skill | `parax-todos.ts check` | Step 0 的 TODO 对照 | 项目根目录固定文件 |
@@ -335,7 +343,7 @@ PLAN_SNAPSHOT  latest strict read-revision result
 | Learning | 各 Skill | `parax-learning.ts search` | Section 开头，用于四段评审 | 按项目读取 |
 | `CLAUDE.md` | 项目 | 直接读取 | 第七节的测试命令和大模型改动规则 | 仓库根目录 |
 
-前序评审、失败模式、设计节点、批准图片引用和 CASE 均是有且适用才消费的材料，不是必须运行相应 Skill 的清单。用户跳过 Case、工程先于其他评审运行、或当前是尚无实现和测试的新需求时，仍根据当前准确 Plan 和实际可取得的证据完成本轮分析，不伪造前序产物、测试或覆盖率。CASE 描述已确认的行为要求，主要交给 Implement；其 Given／When／Then 不是已经存在或执行过的测试。CASE 与当前 Plan 不一致时按真实问题处理，不静默选择一个覆盖另一个；读取或校验失败不能当作没有 CASE。
+前序评审、失败模式、设计节点和批准图片引用按适用性消费，不是必须运行相应 Skill 的清单。已有 CASE 先全文读取，完成结构、归属与完整 approvedMockups 关联校验，再判断哪些行为适用及是否需要生产者修订。用户跳过 Case、工程先于其他评审运行、或当前是尚无实现和测试的新需求时，仍根据当前准确 Plan 和实际可取得的证据完成本轮分析，不伪造前序产物、测试或覆盖率。CASE 描述已确认的行为要求，主要交给 Implement；其 Given／When／Then 不是已经存在或执行过的测试。CASE 与当前 Plan 不一致时按真实问题处理，不静默选择一个覆盖另一个；读取或校验失败不能当作没有 CASE。 文件已存在而主审报告未收尾时仍读实际完整内容，不能据此推定上游主审已完成；独立入口不新增 Case clean 记录门槛。
 
 旧版 Plan 的读取对应 gstack `plan-eng-review/SKILL.md.tmpl:117`：设计文档带 `Supersedes` 时，查看旧版，了解改了什么、为什么。旧版只作为背景，不用来选择 Plan，也不修改它；旧版不存在或读取失败时，报告实际错误，继续评审当前 Plan。gstack 中只有工程评审有这一步。
 
@@ -406,8 +414,6 @@ Learning 在四段评审开始时读取；分支历史回顾在 Completion Summa
 * **Diagram maintenance is part of the change.** When modifying code that has ASCII diagrams in comments nearby, review whether those diagrams are still accurate. Update them as part of the same commit. Stale diagrams are worse than no diagrams — they actively mislead. Flag any stale diagrams you encounter during review even if they're outside the immediate scope of the change.
 ```
 
-不引入人物视角或工程经理思维模式。
-
 ### 5.3 Priority Hierarchy
 
 上下文受限时保留以下优先级（依据 gstack `plan-eng-review/SKILL.md.tmpl:63-64`）：
@@ -429,9 +435,9 @@ Section 开头引用 [Anti Shortcut](scripts/resolvers/gen-anti-shortcut.md) 的
 
 - 一个问题对应一次 AskUserQuestion，不把多个问题合并到一次提问；
 - 具体描述问题，引用 Plan 原句或代码 `file:line`；
-- 使用 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md)；按发现顺序给问题编号，选项使用 A、B、C；
+- 使用 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md)；按发现顺序给问题编号，普通四段评审的选项使用 A、B、C；外部意见使用第八节的 A、B、C、D，TODO 使用第九节的三项；
 - 推荐理由用一句话对应到 5.1 的某一条工程偏好；
-- 给出 2–3 个选项，合理时包含“什么都不做”；说明工作量（human / CC）、风险和维护负担，呈现格式按公共合同；完整方案只比捷径多一点工作量时，推荐完整方案；
+- 四段评审的普通问题给出 2–3 个选项，合理时包含“什么都不做”；说明工作量（human / CC）、风险和维护负担，呈现格式按公共合同；完整方案只比捷径多一点工作量时，推荐完整方案；
 - 每段最多提出 8 个最重要的问题；
 - 选项的完整度或类型差异使用公共提问格式，不另定评分格式；
 - 某段零问题时说明 `No issues, moving on` 并继续；
@@ -444,7 +450,7 @@ Section 开头引用 [Anti Shortcut](scripts/resolvers/gen-anti-shortcut.md) 的
 - **接受：** 读取最新 `PLAN_SNAPSHOT`，把决定合入受影响固定章节的完整正文，只提供实际变化的字段，交给 `update-base "$PLAN_TEMP"`；成功后立即 `read-revision "$PLAN_TEMP"` 并替换 `PLAN_SNAPSHOT`，然后才进入下一个问题。
 - **保持现状：** 不修改 Plan。
 - **进一步调查：** 只出现在提供了这一选项的提问中（第八节外部第二意见）；完成调查后回到同一问题，由用户决定。
-- **延期：** 进入 TODO 提案，在 Required Outputs 的 TODO 步骤逐项决定，见第九节。
+- **延期：** 普通评审问题进入 TODO 提案，在 Required Outputs 的 TODO 步骤逐项决定，见第九节；独立外审中明确选择 D 加入 TODO 时，按第八节立即执行既有保存步骤。
 
 ```bash
 PLAN_BASE_UPDATE='<exact closed JSON object>'
@@ -483,7 +489,7 @@ Writer 只接受当前 Plan 基础字段，至少一个实际变化的非空字�
 
 测试覆盖审计及 Test Plan Artifact 保留在本 Skill 的 Section 3 业务正文，依据 gstack `scripts/resolvers/testing.ts:213-444`。固定清单通过本节的专用 TS 接口读写，不新增公共占位或生成器。具体要求：
 
-1. 目标是 100% 覆盖：Plan 里每条代码路径都要有测试；Plan 缺测试就补进 Plan，让实现时测试和功能代码一起写。输入是最新严格修订中已确认的需求、方案、适用设计及前序评审修改，加上存在且适用的独立 BDD CASE、相关代码和实际测试；不是只读 `/plan` 最初发布时的正文，也不是要求前序评审全部执行。
+1. 目标是 100% 覆盖：Plan 里每条代码路径都要有测试；Plan 缺测试就补进 Plan，让实现时测试和功能代码一起写。输入是最新严格修订中已确认的需求、方案、适用设计及前序评审修改，加上已全文读取并校验的独立 BDD CASE 中适用的行为、相关代码和实际测试；不是只读 `/plan` 最初发布时的正文，也不是要求前序评审全部执行。
 2. 测试框架识别：先读 CLAUDE.md 的 `## Testing` 段；没有时检查仓库的运行时标记、测试配置、test 脚本、make 目标和测试文件数；识别不到框架时仍画覆盖图，但不生成测试。
 3. Step 1 追踪 Plan 中每条代码路径：从每个入口跟随数据流经过每个分支，记录输入来源、转换、去向和每一步可能出错的情况；为每个改动文件画 ASCII 执行图，列出新增或修改的函数、条件分支、错误路径、对其他函数的调用和边界输入。
 4. Step 2 映射用户流程、交互边界（重复提交、中途离开、过期数据、慢网络、并发操作）、用户可见的错误状态（明确提示还是静默失败、能否恢复）和空、零、边界状态。
@@ -516,7 +522,7 @@ Writer 只接受当前 Plan 基础字段，至少一个实际变化的非空字�
 | 最新完整 Plan 修订 | 问题、范围、约束、方案、验收要求及当前已确认的工程修改 | 本 Skill 的必需输入；不使用最初 Plan 或前序摘要覆盖当前已确认内容 |
 | Plan Review 的结果 | 已回写 Plan 的需求、范围、失败模式和验收决定 | 未运行就没有相应结果；不另读 Plan Direction，不把拒绝或延期建议写成当前要求 |
 | PDR 及相关设计结果 | 已回写同一 Plan 的流程、交互状态、响应式、可访问性和设计约束 | 没有 UI 或没有相关产物不补造；不增读 Board、Taste、HTML、根 DESIGN.md 或图片 |
-| 独立 CASE | Given／When／Then 中已确认的正常、边界、错误及状态转换行为 | 有且适用才参考；CASE 是采用 BDD 表达的产品／业务行为用例，可据此设计验收测试；不能据此声称测试已实现、覆盖或执行通过，不机械一对一改名复制 |
+| 独立 CASE | Given／When／Then 中已确认的正常、边界、错误及状态转换行为 | 已有文件先全文读取并校验，再参考适用行为；CASE 是采用 BDD 表达的产品／业务行为用例，可据此设计验收测试；不能据此声称测试已实现、覆盖或执行通过，不机械一对一改名复制 |
 | 现有代码和测试 | 实际入口、受影响流程、已有测试覆盖及缺口、可见错误和恢复 | 新功能尚无代码或测试时如实说明；不把现状错误写成目标行为，不冒称执行过测试 |
 | 本段覆盖分析和用户决定 | 把上述要求整理成当前范围内的 QA 检查重点 | 不增需求、不写实现细节；缺少预期行为时保留真实未决，不编造结果 |
 
@@ -530,7 +536,7 @@ Writer 只接受当前 Plan 基础字段，至少一个实际变化的非空字�
 ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>-<branch>-eng-review-test-plan-<datetime>.md
 ```
 
-`<slug>` 使用既有项目识别；`<user>` 是系统登录名按既有安全文件名规则处理的片段，`<branch>` 使用既有 `sanitizeBranch`，`<datetime>` 为本地 `YYYYMMDD-HHMMSS`。文件直接放项目状态目录，不另建 tests、qa、docs 或 Plan 内节点。这是工程清单的命名，不属于 [Formal Plan](plan-doc.md#formal-plan) 的计划候选；正式 Plan 的列表、相关搜索与公共选择按其完整命名发现，不因两类文件同目录就混读。TS 从本轮实际仓库与时间取得这些值，不让模型填写路径或编造时间；同名目标存在时报告冲突，不静默覆盖，不追加随机编号或自动换名。
+`<slug>` 使用既有项目识别；`<user>` 是系统登录名按既有安全文件名规则处理的片段，`<branch>` 使用既有 `sanitizeBranch`，`<datetime>` 为本地 `YYYYMMDD-HHMMSS`。文件直接放项目状态目录。这是工程清单的命名，不属于 [Formal Plan](plan-doc.md#formal-plan) 的计划候选；正式 Plan 的列表、相关搜索与公共选择按其完整命名发现，不因两类文件同目录就混读。TS 从本轮实际仓库与时间取得这些值，不让模型填写路径或编造时间；同名目标存在时报告冲突，不静默覆盖，不追加随机编号或自动换名。
 
 ```markdown
 # Test Plan
@@ -555,7 +561,7 @@ Repo: <owner/repo>
 
 #### TypeScript Writer and Reader
 
-本产物使用专用 `bin/parax-test-plan.ts`，只负责同一清单的固定格式和文件操作；不是新的公共动态生成器或通用产物框架，不扩展 `parax-plan.ts` 的 Plan 字段、快照或命令。
+本产物与 [Ship Test Plan Artifact](ship-doc.md#ship-test-plan-artifact) 共用专用 `bin/parax-test-plan.ts`，负责两种来源共用的四节清单固定格式和文件操作。`write` 必须显式提供 `--source eng-review` 或 `--source ship`；缺少、重复或其他来源均报错，不自动猜测调用者。工程评审只使用 eng-review，Ship 只使用 ship；语义 JSON 仍只有下列四个数组。
 
 模型只提供以下 closed JSON。四个字段均为非空字符串数组，每条是单行语义内容；不提供 Markdown 标题、元数据、路径或列表前缀。不适用时提供带原因的 `N/A` 条目；空字符串、缺字段、额外字段和多行结构注入均报错。
 
@@ -570,10 +576,11 @@ Repo: <owner/repo>
 
 | Command | Input | Output and production use |
 |---|---|---|
-| `parax-test-plan.ts write` | stdin 的上述 closed JSON；当前仓库上下文 | 工程 Test Review 调用；TS 生成准确路径、元数据和四节正文，复用 `lib/file-transaction.ts` 的锁与原子写入，并通过同一个严格 reader 读回、比对后返回完整快照 |
-| `parax-test-plan.ts read <file.md>` | 本 Skill 交付的准确工程清单路径 | 读取完整工程清单；校验当前项目目录、规范文件名、固定元数据、唯一四节及条目结构后返回完整快照；供 writer 回读和后续消费者按准确路径读取 |
+| `parax-test-plan.ts write --source eng-review` | stdin 的上述 closed JSON；当前仓库上下文 | 工程 Test Review 调用；TS 生成准确路径、元数据和四节正文，复用 `lib/file-transaction.ts` 的锁与原子写入，并通过同一个严格 reader 读回、比对后返回完整快照 |
+| `parax-test-plan.ts write --source ship` | 同一 closed JSON；当前仓库上下文 | Ship 覆盖审计后调用；相同格式和回读，来源、文件名及调用时机按 Ship 合同，不改写工程清单 |
+| `parax-test-plan.ts read <file.md>` | 工程评审或 Ship 交付的准确清单路径 | 校验当前项目目录、来源对应的规范文件名与 generatedBy、固定元数据、唯一四节及条目结构后返回完整快照；供两种 writer 回读及 QA、QA-only 等消费者使用；不推断 Plan 归属 |
 
-完整快照的字段固定为 `path`、`body`、`generatedBy`、`generatedOn`、`branch`、`repo` 和输入的四个数组；`generatedBy` 为 `/plan-eng-review`；字段来自实际读回文件，不用输入对象冒充落盘结果。writer、reader 共用同一格式定义。模型核对实际语义与已确认范围；结构校验不声称完成需求、覆盖或运行验证。
+完整快照的字段固定为 `path`、`body`、`generatedBy`、`generatedOn`、`branch`、`repo` 和输入的四个数组；工程来源的 `generatedBy` 必须为 `/plan-eng-review` 且文件名使用 `eng-review-test-plan`；Ship 来源必须为 `/ship` 且文件名使用 `ship-test-plan`，两者不匹配或不属于这两个来源均报错。字段来自实际读回文件，不用输入对象冒充落盘结果。writer、reader 共用同一格式定义，四节和快照字段不因来源增加而复制两套。模型核对实际语义与已确认范围；结构校验不声称完成需求、覆盖或运行验证。
 
 生成调用位于覆盖图和本段测试要求处理之后，取得返回快照中的准确 `path` 作为 `TEST_PLAN_FILE`。`write` 已完成严格读回，成功后展示路径和实际内容，不另写同结构文件。后续 Performance、外部意见或 TODO Build 改变了测试范围时，沿已有“重查受影响部分”规则返回 Tests，重新生成清单并保留最后一次成功返回的准确路径；不通过后台同步、重写其他 Skill 产物或新增恢复状态处理。
 
@@ -587,14 +594,15 @@ Repo: <owner/repo>
 
 业务位置固定：四段评审完成，全部接受的修改已写入同一 PLAN_TEMP 并严格回读后、Required Outputs 前；不把当前主审当作外部意见，不为开始此业务步骤另问一次。
 
-输入仅为当前 Plan 的最新严格修订和仓库边界，不带 Plan Direction。复核目的不是重做主审，而是寻找遗漏：逻辑缺口和未说明的假设、过度复杂、未经验证的可行性、缺失依赖和执行顺序，以及事情本身是否值得做；不引入角色设定。
+输入仅为当前 Plan 的最新严格修订和仓库边界，不带 Plan Direction。复核目的不是重做主审，而是寻找遗漏：逻辑缺口和未说明的假设、过度复杂、未经验证的可行性、缺失依赖和执行顺序，以及事情本身是否值得做。
 
 本阶段引用 [Outside Voice](scripts/resolvers/gen-outside-voice.md) 及 [Planning Voice Protocol](scripts/resolvers/gen-planning-voice-protocol.md) 的工程分支；开关、宿主、执行器选择、不可用结果、清理和记录协议全部由它们定义。本 Skill 只消费真实结果，不自写替代流程。
 
 本 Skill 负责结果后的业务决定：
 
 - 完整展示实际取得的意见。每条实质建议及分歧分别交用户选择采纳、保持、继续调查或加入 TODO；即使主审同意，也不能直接写入 Plan（gstack `sections/review-sections.md.tmpl:64–68`）。没有分歧时如实说明，但一致不等于用户已经批准。保持当前方案后不再重复争论。
-- 接受的修改按 5.6 写入并回读，重查受影响部分；选择加入 TODO 的条目已经决定 Add，发布后直接写入，不再询问。
+- 接受的修改按 5.6 写入并回读，重查受影响部分。
+- 独立外审中用户选择 D 加入 TODO 后，立即执行现有 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 add 步骤，报告真实返回的编号、状态及写入结果。该选择已经批准保存，不再询问；成功保存的条目在后续 Required Outputs 和发布后的 TODO 步骤只汇总实际结果，不重复提问或写入。失败按公共合同处理，不把未确认结果当作已保存。
 - 在本步骤结束、Required Outputs 之前，将本轮 Plan 与实际外部结果交给公共记录流程；按其返回继续，不把主审结论冒充外部证据。
 
 ---
@@ -649,7 +657,7 @@ PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP") 
 TODO proposals：
 
 - 时机：外部第二意见之后，全部评审段完成之后（gstack `sections/review-sections.md.tmpl:89-90`）。
-- 来源：评审中和外部第二意见中用户选择延期的问题，以及 Step 0 TODO 对照发现的新工作。已经回答过的选择不重复询问。
+- 来源：评审中尚待处理的延期问题，以及 Step 0 TODO 对照发现的新工作。独立外审选 D 已保存的条目只汇总实际结果，不再次列入待决定或待写入的提案；已经回答过的选择不重复询问。
 - 每个候选单独一次 AskUserQuestion，不合并，不静默跳过。每项说明 What、Why、Pros、Cons、Context、Effort、Priority、Depends on / blocked by，字段沿用 `${PARAX_ROOT}/docs/TODOS-format.md`。
 - 选项：`Add to TODOS.md`、`Skip`、`Build in the current Plan`。
 - Build：把接受的要求按 5.6 写入 `PLAN_TEMP` 并回读，对应实施工作进入最终任务输入；影响已完成的评审段时重新检查受影响部分。不在本 Skill 中编写代码。
@@ -689,7 +697,7 @@ Plan 的任务节点只保存本轮工程任务，不合并其他评审的任务
 4. `publish-revision "$PLAN_FILE" "$PLAN_TEMP"`，原子发布到同一个 `PLAN_FILE`；
 5. `read-published "$PLAN_FILE"`，严格读取正式 Plan；
 6. 发布阶段任务（第十节）；
-7. 写入用户批准的 TODO。
+7. 写入 Required Outputs 中其余已批准的 TODO；外审已保存条目不再写入。
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
@@ -698,7 +706,7 @@ PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE")
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
-阶段任务发布后，引用 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `add` 模式，输入本轮用户已批准的条目。Required Outputs 已经选择 Add 的直接交给公共步骤，不重复提问；没有批准的不写入。固定字段、来源键、返回值、精确重试和失败处理只由公共合同规定，不要求修改共享说明。
+阶段任务发布后，引用 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `add` 模式，只输入 Required Outputs 中其余已批准的条目。已经选择 Add 的直接交给公共步骤，不重复提问；第八节外审已成功保存的条目不再写入，没有批准的不写入。固定字段、来源键、返回值、精确重试和失败处理只由公共合同规定，不要求修改共享说明。
 
 Shell 不直接编辑正式 Plan，不用重定向、复制或 `mv` 管理正式 Plan；结构由 TypeScript writer 管理。
 
@@ -723,7 +731,7 @@ Plan、阶段任务和 TODO 成功写入后显示（gstack `sections/review-sect
 - Lake Score: X/Y recommendations chose complete option
 ```
 
-字段与 gstack 相同，不另加行；在会话交付实际 `TEST_PLAN_FILE` 路径，不为它添加统计字段或 Plan 节点。随后列出 `Unresolved decisions that may bite you later`（5.7）；Review Log 的 `unresolved` 取这里列出的数量（gstack `sections/review-sections.md.tmpl:188`）。
+字段与 gstack 相同，不另加行；TODO 提案数量包含外审中已处理的条目，同一条只计一次。在会话交付实际 `TEST_PLAN_FILE` 路径，不为它添加统计字段或 Plan 节点。随后列出 `Unresolved decisions that may bite you later`（5.7）；Review Log 的 `unresolved` 取这里列出的数量（gstack `sections/review-sections.md.tmpl:188`）。
 
 Lake Score 只统计本轮明确存在完整方案和捷径方案的推荐选择，不持久化，也不作为门禁。Review Log、Dashboard 和 Review Report 使用这里已经冻结的数字，不重新估算。
 
@@ -781,7 +789,9 @@ Review Report 发布并严格回读后引用 [Capture Learnings](scripts/resolve
 - 没有有效的 `/plan-review`，且 Plan 新增用户可见的功能、改变需求方向或大幅扩大范围：提及 `/parax:plan-review`。这对应 gstack 对 `plan-ceo-review` 的提及，只是软建议，不催促，其他情况不提；
 - 可以进入实现：推荐 `/parax:implement`，对应 gstack 的 “Ready to implement”。Case 在手动推荐链中是用户选做且位于工程之前的 BDD 评审，不在这里强制补做，也不把缺少 CASE 当作无法结束本 Skill。
 
-保留这三类选项，与 gstack 相同（`sections/review-sections.md.tmpl:218-221`）；“Ready to implement”表示结束本轮并交给实现入口，不代替 Implement 自己的准入和用户选择。
+上述三类选项对应 gstack `sections/review-sections.md.tmpl:218-221`；设计入口同时按下面的既定产物归属处理受影响的原引用。“Ready to implement”表示结束本轮并交给实现入口，不代替 Implement 自己的准入和用户选择。
+
+本轮已确认的范围变化影响旧批准图引用时，不论仍有 UI 还是已经取消全部 UI，都提供 `/parax:plan-design-review` 的原引用更新交接选项。交付同一准确 `PLAN_FILE`、受影响记录和已确认决定，由 PDR 按 [UI Scope](plan-deisgn-review-doc.md#pdr-05) 处理；无 UI 时只执行已有引用更新分支，保留未受影响且仍有效的记录，工程评审不代写设计节点。有受影响的既有 CASE 时，在引用更新后交 Case 处理；没有受影响的原引用或 CASE 就不增加对应交接，不强制补做缺席产物。
 
 已有设计评审或 `/plan-review` 的假设被本轮工程评审推翻，或 commit drift 显示明显过期时，说明它可能已经过期。没有其他评审需要时，说明 `All relevant reviews complete.` 并推荐 `/parax:implement`。已有 CASE 被本轮确认的需求修改影响时，明确说明需要由 Case 的生产者处理，不擅改 BDD；用户之后再做需求、设计或 Case 并改变了要求时，旧工程结论和 QA 清单不会自动更新，应按相应交接提醒重新工程评审。
 
@@ -809,7 +819,7 @@ TODOS_POLICY:read
 SECTION_INDEX:plan-eng-review
 Entry: PLAN_SELECTION_POLICY:required
   NO_PLAN → BENEFITS_FROM → exact returned Plan, or stop without a Plan
-  exact Plan → prepare-revision → read-revision → applicable existing review outputs and optional CASE → superseded Plan when present
+  exact Plan → prepare-revision → read-revision → applicable existing review outputs; existing CASE read in full and validated before applicability → superseded Plan when present
 Step 0: CODEGRAPH_PROBE → codebase scan → seven checks with COUNTER_EVIDENCE → scope decision
 SECTION:review-sections
 Section self-check
@@ -828,13 +838,13 @@ CONFIDENCE_CALIBRATION
 2. Code Quality
 3. Tests: owned coverage audit → Test Plan Artifact write / strict readback → LLM eval rule
 4. Performance
-OUTSIDE_VOICE
+OUTSIDE_VOICE: standalone choice D → existing TODO add → actual write result
 Required Outputs: NOT in scope, What already exists, TODO proposals, Diagrams, Eng Review Failure Modes staged, unresolved decisions to openQuestions
 TASKS_SECTION_EMIT:plan-eng-review
 Worktree parallelization: IMPLEMENTATION_PARALLELISM_ADVISORY → 本 Skill 的模块依赖、分组、执行顺序和冲突分析
 Publish: read-revision → publish-revision → read-published
 PHASE_TASKS_PUBLISH:plan-eng-review
-TODOS_POLICY:add
+TODOS_POLICY:add: remaining approved proposals only
 Completion Summary and unresolved decisions
 Retrospective learning (branch history)
 PARAX_REVIEW_LOG
@@ -867,8 +877,8 @@ trigger: running the four-section review, outside voice, required outputs, and r
 | 旧版 Plan 不存在或读不了 | 报告实际错误，继续评审当前 Plan |
 | update-base、replace-eng-failure-modes 或 read-revision 失败 | 停止，正式 Plan 不变，保留诊断输入 |
 | QA 清单写入或严格回读失败 | 报告并停止；保留实际已写结果及诊断，不称工程完成，不自动改名重试 |
-| publish-revision 失败 | 报告真实结果，停止后续产物；不假定没有发生写入 |
-| 发布后 read-published 失败 | 保留已发布 Plan，停止阶段任务及之后的步骤 |
+| publish-revision 失败 | 报告真实结果，停止后续产物；不假定没有发生写入；已由外审保存的 TODO 保留并单独报告 |
+| 发布后 read-published 失败 | 保留已发布 Plan 和已由外审保存的 TODO，分别报告实际结果，停止阶段任务及之后的步骤 |
 | 外部意见无法取得 | 按第八节说明不可用并继续，不伪造证据或外部记录 |
 | 工程摘要无法写入 | 不否定 Plan 和 Ledger；继续 Dashboard、Report、Learning 和推荐 |
 | Ledger、Dashboard、Report 失败 | 按独立合同处理，不把部分结果当成功，不谎报字段已落盘 |
@@ -877,13 +887,13 @@ trigger: running the four-section review, outside voice, required outputs, and r
 
 | Interruption | Preserved Result | Continuation |
 |---|---|---|
-| 正式 Plan 发布前 | 正式 Plan 不变；保留实际已生成的 QA 清单和外部证据，它们不是完成记录 | 新一轮准备新修订，不拿未完成结果冒充本轮证据 |
-| 正式 Plan 发布后、阶段任务前 | 已发布 Plan | 后续任务、TODO、Ledger 和 Report 按公共合同处理 |
+| 正式 Plan 发布前 | 正式 Plan 不变；保留实际已生成的 QA 清单、外部证据及外审已保存的 TODO，它们不代表整轮工程完成 | 新一轮准备新修订，不拿未完成结果冒充本轮证据；TODO 按公共读取和精确重试规则处理 |
+| 正式 Plan 发布后、阶段任务前 | 已发布 Plan 和外审已保存的 TODO | 后续任务、其余 TODO、Ledger 和 Report 按公共合同处理 |
 | 阶段任务发布后 | Plan 和实际任务产物 | 精确重试按 Tasks 和 TODO 合同，不另造恢复状态 |
 | Ledger 成功后、Report 前 | Plan 和 Ledger | 按 Dashboard 和 Report 合同使用真实记录 |
 | Report 已发布 | 完整结果 | 不重复追加 Ledger、决定或经验 |
 
-不增加 checkpoint、恢复队列或持久化恢复状态。失败时保留能够诊断问题的受管临时输入，不通过 Shell 或 Edit 修补正式 Plan。
+失败时保留能够诊断问题的受管临时输入，不通过 Shell 或 Edit 修补正式 Plan。
 
 ---
 
@@ -898,16 +908,16 @@ trigger: running the four-section review, outside voice, required outputs, and r
 | Entry metadata | frontmatter、工具用途及 tier 2；正式 Plan 不由 Edit 修改 |
 | Owned sequence | 第十八节业务顺序；NO_PLAN 先进入 Benefits From，取得准确正式 Plan 后才准备修订；四段评审、逐项决定和段末反馈；公共调用使用已登记参数 |
 | Owned review content | 工程偏好、图、优先级、七项 Step 0、四段检查、完整测试覆盖审计；Tests 段覆盖图后生成 QA 清单 |
-| Test Plan Artifact | 使用真实 TS write/read 验证工程清单的固定目录、命名、三行元数据、四节及完整回读；非法输入、同名冲突、坏结构、准确路径不存在及读写失败不产生成功回执；交付实际返回的准确路径；不是新 Plan 节点或公共生成器 |
+| Test Plan Artifact | 使用真实 TS write/read 验证工程清单及共享 Ship 来源的固定目录、命名、三行元数据、四节及完整回读；来源缺失、重复、非法、与文件名不匹配，以及非法输入、同名冲突、坏结构、准确路径不存在及读写失败不产生成功回执；交付实际返回的准确路径；不是新 Plan 节点或公共生成器 |
 | Checklist semantics and handoff | Plan 最新确认修改、可选前序产物和 BDD 有且适用才消费；BDD 不计作测试覆盖；清单只表达当前已确认范围，交付准确路径和读取接口；不在此定义或运行下游 QA 业务 |
 | Plan writes | 对合成 Plan 使用真实 writer：局部修改保留其他节点，写后严格回读；五列工程失败表整节替换、空数组移除，不改七列表 |
 | Plan selection requirement | 本分支、全项目、全无 Plan 三条业务路径；显式路径和坏文件停止仍保持 |
-| Outside Voice requirement | 一份意见及失败替换；每条实质建议与分歧都交用户决定，主审一致不代表批准；外部记录时机；关闭和 Codex 宿主不派外审 |
+| Outside Voice requirement | 一份意见及失败替换；每条实质建议与分歧都交用户决定，主审一致不代表批准；独立外审选 D 后立即沿既有 add 保存并报告真实返回，失败不伪称成功；外部记录时机；关闭和 Codex 宿主不派外审 |
 | Ledger and report requirements | 工程 mode、状态、Plan 绑定外部证据及消费；记录真实字段和失败，不伪造回执 |
-| Upstream inputs | 严格快照包含第三节节点；可选结果存在才消费，没有 Case 或工程先跑都不额外阻断；旧 Plan 只作背景；工程不擅改设计节点、七列失败表或独立 CASE |
-| Manual and out-of-order handoff | 工程后可交 Implement，不强制补 Case；前序实质变化提醒旧工程和清单可能过期，不自动重跑、不加顺序门禁或持久状态 |
+| Upstream inputs | 严格快照包含第三节节点；可选结果存在才消费，已有 CASE 先全文读取并完成结构、归属及完整图片关联校验，再判断适用性；文件与引用都无才算缺席，没有 Case 或工程先跑都不额外阻断；旧 Plan 只作背景；工程不擅改设计节点、七列失败表或独立 CASE Autoplan 内必须读取本轮 Case 保存并完成应做复核的实际文件，旧文件或存在性不代替本轮交付；内联续做归原父级，不进入独立新轮。 |
+| Manual and out-of-order handoff | 工程后可交 Implement，不强制补 Case；本轮取消全部或部分 UI 影响旧引用时交 PDR 既有分支，保留有效引用；有受影响的既有 CASE 才再交 Case，原引用及 CASE 未受影响或缺席时不增加对应交接；前序实质变化提醒旧工程和清单可能过期，不自动重跑、不加顺序门禁或持久状态 |
 | Decision integration | 工程摘要和其他长期决定的业务顺序；摘要使用已有通用写入接口 |
-| Tasks and TODO integration | 只用本轮接受任务；Plan 节点和阶段发布使用同一完整最终任务输入；TODO 逐项决定；Plan 与阶段任务先发布，已定事项不再问 |
+| Tasks and TODO integration | 只用本轮接受任务；Plan 节点和阶段发布使用同一完整最终任务输入；独立外审选 D 后立即保存，其他批准提案在 Plan 与阶段任务发布后写入，已保存条目不再问、不再写且只计一次；外审 TODO 成功后 Plan 发布或回读失败时保留真实结果，不谎报整轮完成 |
 | Parallelism | 同模块或不足两个独立工作流时跳过分组；其他情况展示模块依赖、分组、执行顺序和冲突；不执行工作、不写进 Plan |
 | Shared dependencies | 调用位置、输入和结果消费；公共工具自身的内部行为由各自独立合同验证 |
 | Production reachability | 本 Skill 正式调用与产物消费完整；测试引用不能保活生产孤儿；不为通过测试新增公共占位或模式 |
@@ -922,8 +932,8 @@ trigger: running the four-section review, outside voice, required outputs, and r
 4. **接受后写入：** 用户接受一个问题，下一个问题之前出现针对 `PLAN_TEMP` 的 `update-base` 和 `read-revision`；正式发布前 `PLAN_FILE` 不变。
 5. **回归规则及 Tests 产出：** Plan 修改现有行为且没有回归测试，输出覆盖图，回归测试作为 CRITICAL 要求直接写入，不为它提问。在有／无可选 BDD 的定向输入中核对实际消费，BDD 不计作已有测试覆盖；QA 清单在 Tests 段生成并严格读回，语义对应已确认的范围和真实缺口。证据到本段产出边界为止，不继续跑 QA 业务。
 6. **外部第二意见：** 四段评审之后，Codex 可以运行时只运行 Codex，等到结果、明确失败或超时；原样展示结果，每处分歧单独提问。
-7. **TODO 决定：** 用户延期的问题在外部第二意见之后单独提问，选项为 Add、Skip、Build；选择 Build 后要求进入当前 Plan。
-8. **下一步提问：** 有 UI 范围且没有设计评审时推荐 `/parax:plan-design-review`，不自动运行它。
+7. **TODO 决定：** 普通延期问题在外部第二意见之后单独提问，选项为 Add、Skip、Build；选择 Build 后要求进入当前 Plan。独立外审选 D 时，下一步沿既有 add 保存并展示真实结果；后续不重复提问或写入，其他批准提案仍在 Plan 和阶段任务发布后保存。
+8. **下一步提问：** 有 UI 范围且没有设计评审时推荐 `/parax:plan-design-review`；已确认取消全部或部分 UI 影响旧引用时，提供 PDR 既有引用更新的交接，有受影响的既有 CASE 才再交 Case；没有受影响产物时不增加对应交接，不自动运行它们。
 
 最终定向矩阵运行两轮：
 
@@ -945,12 +955,11 @@ trigger: running the four-section review, outside voice, required outputs, and r
 
 ### Template and Command Mapping
 
-下表列出两侧主模板及分段的全部占位，并规定本合同的最终调用关系。上游路径相对 gstack 根目录，ParaX 路径相对 `skills/plan-eng-review/`；占位正文和宿主分支仍由 Contract Dependencies 中的独立合同负责。
+下表列出与本 Skill 业务对应的主模板及分段入口，并规定本合同的最终调用关系。上游路径相对 gstack 根目录，ParaX 路径相对 `skills/plan-eng-review/`；占位正文和宿主分支仍由 Contract Dependencies 中的独立合同负责。
 
 | gstack Template Entry | ParaX Contract Entry | Placement and Ownership |
 |---|---|---|
 | `PREAMBLE`，tier 3 | `PREAMBLE`，tier 2 | 各自使用自己的前言；ParaX 前言属于独立动态构建，不复制上游前言 |
-| `GBRAIN_CONTEXT_LOAD`、`BRAIN_PREFLIGHT`、`GBRAIN_SAVE_RESULTS`、`BRAIN_WRITE_BACK`、`BRAIN_CACHE_REFRESH` | 不调用 | 已排除 gbrain |
 | `SECTION_INDEX:plan-eng-review`、`SECTION:review-sections` | 同名索引与分段 | Step 0 的范围决定后执行分段；宿主展开方式引用 Sections |
 | `DESIGN_DOC_DISCOVERY` | `PLAN_SELECTION_POLICY:required` | Entry 取得本轮唯一正式 Plan；使用现有工程调用方，不复写选择算法 |
 | `BENEFITS_FROM` | `BENEFITS_FROM` | 仅选择结果为 NO_PLAN 时调用；没有正式 Plan 不开始评审 |
@@ -967,7 +976,7 @@ trigger: running the four-section review, outside voice, required outputs, and r
 | `EXIT_PLAN_MODE_GATE` | `EXIT_PLAN_MODE_GATE` | 下一步问题和 Section self-check 后 |
 | 公共决定读取、工程摘要命令 | `PRIOR_DECISIONS`、工程摘要通用 write、`CAPTURE_DECISIONS` | 入口读取；Ledger 后先写摘要，再处理其他长期决定 |
 | Step 0 的仓库调查与搜索正文 | `CODEGRAPH_PROBE`、`COUNTER_EVIDENCE` | Step 0 使用现有工程分支，不增加额外范围门 |
-| Step 0 读取 TODO、Required Outputs 的 TODO 提案 | `TODOS_POLICY:read`、`TODOS_POLICY:add` | 首个业务问题前读取；提案逐项决定；Plan 和阶段任务发布后写入批准条目 |
+| Step 0 读取 TODO、外审选 D、Required Outputs 的 TODO 提案 | `TODOS_POLICY:read`、`TODOS_POLICY:add` | 首个业务问题前读取；独立外审选 D 立即执行既有 add；Plan 和阶段任务发布后只写其余批准条目 |
 
 | gstack Command or Operation | ParaX Call Site | Contract Boundary |
 |---|---|---|
@@ -986,7 +995,6 @@ trigger: running the four-section review, outside voice, required outputs, and r
 - 未经用户明确授权，不实施、不运行测试、不提交、不推送。
 - gstack 只读；不修改认证状态，不泄露凭证。
 - 不修改 `/plan`、下游 Skill 或公共动态构建。实际业务与公共能力不能同时满足的地方按 Dependency Coverage 如实报告，不自行取舍。
-- 不新增 checkpoint、恢复队列、指纹、权限系统、历史兼容分支或第三个外部 reviewer。
 - Shell 不管理正式 Plan、独立 QA 清单、阶段任务 JSONL、Review Log 或 Review Report 的固定结构；不用 Shell 重定向、`mv` 或 Edit 修改正式 Plan。
 - `.tmpl`、生成文件、Section 和当前全部宿主产物保持同步。
 - 合同列出的行为必须全部实现；相同结果选择代码最少、调用最短的实现。合同没有定义的业务、场景和错误处理不得实现；发现新的业务冲突时停止，报告证据和影响，等待用户决定。
@@ -1015,19 +1023,18 @@ trigger: running the four-section review, outside voice, required outputs, and r
 | Decisions and learnings | `scripts/resolvers/preamble/generate-context-recovery.ts:32-43`；`sections/review-sections.md.tmpl:7` | Sections 3, 6 | 各自在既定时机直接引用公共合同 |
 | 上下文受限优先级 | `plan-eng-review/SKILL.md.tmpl:63-64` | 5.3 | 优先级对应 |
 | 工程偏好 | `plan-eng-review/SKILL.md.tmpl:66-72` | 5.1 | 保留工程含义，使用中性表述 |
-| 工程经理思维模式 | `plan-eng-review/SKILL.md.tmpl:74-94` | — | 不采用：人物视角 |
 | 文档和图 | `plan-eng-review/SKILL.md.tmpl:96-99` | 5.2 | 保留工程含义，使用中性表述 |
 | Step 0 | `plan-eng-review/SKILL.md.tmpl:121-155` | Section 4；Dependency Coverage | 保留七项检查与范围决定；公开搜索引用公共工程分支 |
 | 分支历史 | `sections/review-sections.md.tmpl:159-160` | 第六节 | 顺序对应；Completion Summary 之后实际执行分支历史回顾，不以提前阅读 Section 冒充已执行 |
 | No skipped sections | `sections/review-sections.md.tmpl:3-5` | Section 5.4 | 四段完整执行；公共 Anti Shortcut 直接引用，不改分支 |
 | 四段评审 | `sections/review-sections.md.tmpl:9-58` | 第六节 | 检查内容与顺序对应 |
-| 置信度 | `sections/review-sections.md.tmpl:24`；`scripts/resolvers/confidence.ts:29` | 5.5 | 共享 `CONFIDENCE_CALIBRATION`，位置相同；删除工程评审自写的重复规则 |
+| 置信度 | `sections/review-sections.md.tmpl:24`；`scripts/resolvers/confidence.ts:29` | 5.5 | 共享 `CONFIDENCE_CALIBRATION`，位置相同；统一引用公共规则 |
 | Test audit | `sections/review-sections.md.tmpl:39-47`；`scripts/resolvers/testing.ts:213-444` | Section 7 | 覆盖审计、图、Plan 要求与清单时机相同；固定读写使用 TS，额外 BDD 仅作可选行为输入；不新增公共生成器 |
 | Test Plan Artifact | `scripts/resolvers/testing.ts:413-444` | Test Plan Artifact | 项目状态目录、命名及四节对齐；write/read 是本工程清单的 TS 接口，不扩展 Plan 或公共动态构建 |
 | Outside Voice | `sections/review-sections.md.tmpl:60-68`；`scripts/resolvers/review.ts:624-751` | Section 8；Dependency Coverage | 工程单份意见使用现有公共分支；配置关闭和 Codex 宿主跳过 |
 | 提问规则 | `sections/review-sections.md.tmpl:70-79`、`:162-166` | 5.5 | 使用共享提问格式；“每个选项一句话”由共享格式取代，保留按顺序编号、A/B/C 选项和每段停顿 |
 | 必需输出 | `sections/review-sections.md.tmpl:81-113`；`scripts/resolvers/review.ts:208` | 第九节 | 用 Plan 现有字段承载；失败模式写进工程评审自己的 `## Eng Review Failure Modes`，与 gstack 的 CEO 评审和工程评审各自产出失败模式相同 |
-| TODO | `sections/review-sections.md.tmpl:89-102` | 第九、十一节 | 逐项提问，三个选项；实际写入在 Plan 和阶段任务发布之后 |
+| TODO | `sections/review-sections.md.tmpl:89-102`；`scripts/resolvers/review.ts:730-737` | 第八、九、十一节 | 保留外审延期选择和其余提案逐项决定；独立外审选 D 沿现有公共规则立即保存，其余批准项沿本合同的 Plan 和阶段任务发布后写入；已保存条目不重复处理 |
 | 并行拆分 | `sections/review-sections.md.tmpl:115-140` | 第十节 | ParaX 已有适配：从任务的 `Files` 推导，放在任务暂存之后；依赖表、分组、顺序、冲突和跳过条件保留在 Skill 正文 |
 | 实施任务 | `sections/review-sections.md.tmpl:142`；`scripts/resolvers/tasks-section.ts:14`、`:59` | 第十节 | TypeScript 写入任务节点和发布阶段文件；文件名 `tasks-plan-eng-review-*` 与另外两个评审同一规则 |
 | 完成汇总 | `sections/review-sections.md.tmpl:144-157` | 第十二节 | 字段对应；放在 Plan、任务和 TODO 写入之后，与 `/plan-design-review` 相同 |
@@ -1035,8 +1042,7 @@ trigger: running the four-section review, outside voice, required outputs, and r
 | Decision Log | `sections/review-sections.md.tmpl:180-183`；`plan-eng-review/SKILL.md:267` | Section 14；Dependency Coverage | 保留摘要后长期决定顺序，不新增公共摘要分支 |
 | Dashboard and Report | `sections/review-sections.md.tmpl:194-196` | Section 15；Dependency Coverage | 同次看板和报告直接引用；工程外部记录的消费要求保留 |
 | Learning | `sections/review-sections.md.tmpl:198` | 第十六节 | 共享 `CAPTURE_LEARNINGS` |
-| gbrain | `sections/review-sections.md.tmpl:200-204`；`plan-eng-review/SKILL.md.tmpl:34`、`:101` | — | 不采用 |
-| 下一步 | `sections/review-sections.md.tmpl:206-221` | 第十七节 | 用提问推荐；需求和设计的适用建议保留，Ready to implement 对应 Implement；Case 已是手动链中的可选前序，不强制补做；不自动运行 |
+| 下一步 | `sections/review-sections.md.tmpl:206-221` | 第十七节 | 用提问推荐；需求和设计的适用建议保留，Ready to implement 对应 Implement；范围变化影响旧图引用时交 PDR 既有更新分支，有受影响的既有 CASE 才再交 Case，这是已定产物归属的业务接线；Case 缺席不强制补做，不自动运行 |
 | 未解决决定 | `sections/review-sections.md.tmpl:223-224` | 5.7、第十二节 | 列出并写入 `openQuestions` |
 | 自检和退出门 | `plan-eng-review/SKILL.md.tmpl:159-163` | 第十八节 | 四段评审；退出门检查 `parax-review-log.ts write` |
 | Section 清单 | `plan-eng-review/sections/manifest.json` | 第十八节 | passive registry，标题和触发说明对齐 |

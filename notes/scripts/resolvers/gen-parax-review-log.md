@@ -4,7 +4,7 @@
 
 `scripts/resolvers/gen-parax-review-log.ts`：生成规划评审账本写入规则。
 
-输入 Skill 名。Plan Review 使用一个封闭事务写主审和可选外部复核；Plan Design Review 只写四个冻结的完成数字；工程评审使用单行记录，提供计划名、状态、实际发现计数和 mode。mode 为 FULL_REVIEW 或 SCOPE_REDUCED；unresolved 与 critical_gaps 均为零时 clean，否则 issues_open。issues_found 包括本轮已修正的问题，不重复统计外部意见。plan-case-review 使用现有通用单行 write：准确 plan、type、status、unresolved、issues_found；没有未决且没有阻塞发现才 clean，否则 issues_found。计数含本轮已修正的问题，不引入设计评分、工程 mode 或嵌套 Case 输入对象。有效外部意见按现有 outside-voice 字段绑定同一 Plan 与 phase=plan-case-review，单路共识为零，不可用不写。生成器只提供指令，不能把构建成功当作账本已写入。
+输入 Skill 名。Plan Review 使用一个封闭事务写主审和可选外部复核；Plan Design Review 只写四个冻结的完成数字；design-complete 要求 Pass 1–6 的最终分数都至少为 8，Pass 7 只处理决定、不评分，这与账本 clean 判断分开；工程评审使用单行记录，提供计划名、状态、实际发现计数和 mode。mode 为 FULL_REVIEW 或 SCOPE_REDUCED；unresolved 与 critical_gaps 均为零时 clean，否则 issues_open。issues_found 包括本轮已修正的问题，不重复统计外部意见。plan-case-review 使用现有通用单行 write：准确 plan、type、status、unresolved、issues_found；没有未决且没有阻塞发现才 clean，否则 issues_found。计数含本轮已修正的问题，不引入设计评分、工程 mode 或嵌套 Case 输入对象。有效外部意见按现有 outside-voice 字段绑定同一 Plan 与 phase=plan-case-review，单路共识为零，不可用不写。生成器只提供指令，不能把构建成功当作账本已写入。
 
 ## Flow
 
@@ -23,7 +23,7 @@ Autoplan → 使用既有五对象批量入口；Case 另用通用 write；各�
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | Plan Review | 七个主审值和可选 outsideVoice | write-plan-review；单声共识零；unavailable 不落盘 | 输出字段及命令 |
-| PDR | 初末分数 0–10，非负 unresolved 和 decisions_made | write-plan-design-review；overall>=8 且 unresolved=0 才 clean | 四字段与阈值断言 |
+| PDR | 初末分数 0–10，非负 unresolved 和 decisions_made；design-complete 只检查六项评分，第七项不评分 | write-plan-design-review；overall>=8 且 unresolved=0 才 clean，不混用两种完成条件 | 四字段、阈值及六项评分说明断言 |
 | 工程评审 | unresolved、critical_gaps、issues_found 和 mode 来自本轮实际结果 | write；clean / issues_open；不传设计运行编号 | 真实 write／read 验证两种 mode、状态和字段校验 |
 | Case 主审 | 通用字段和状态，不另设写入命令或输入协议 | write；同一 Plan；外部意见独立使用现有字段 | 真实写入、读取、类型登记、未决及有效来源边界 |
 | Autoplan 接线 | 批量机制保留，需求语义不因 via 而缩减；Case 不加进批量对象 | write-autoplan 加独立 Case write，由编排提供真实结果 | 批内原子性与跨写入部分成功分开，不重复声部记录 |

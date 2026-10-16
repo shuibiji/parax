@@ -4,7 +4,7 @@
 
 `scripts/resolvers/gen-plan-file-review-report.ts`：生成计划内评审报告的发布规则。
 
-四种规划评审（plan-review、plan-design-review、plan-eng-review、plan-case-review）消费同一次 render-report 得到的 REVIEW_OUTPUT.reportPath，不重复算值。Outside Voice 行与 Dashboard 使用同一组当前 Plan 的 plan-review / plan-eng-review 外部记录，统计次数并展示七天内最新一条；不混入其他 Plan、分支审计或编排双声记录。通用调用方用已有严格账本结果生成报告，独立设计评审使用 initial_score、overall_score、unresolved、decisions_made；via 为 autoplan 的设计评审使用 issues_found、unresolved，不编造分数和决定数。所有写入都走临时完整 Plan 修订，唯一的 PARAX REVIEW REPORT 保持最后；不保留 PARAX CASE REPORT。统一表按同一规则增加 Plan Case Review 行，使用真实账本结果。Findings 单元格附准确 CASE.md 的普通 Markdown 链接，位置和归属引用 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication)，不另加字段、节点或 Case 报告协议。没有 Case 主审记录不伪造已运行；已有文件链接仅表示产物存在，不代表应用已实现或本轮评审通过。
+四种规划评审（plan-review、plan-design-review、plan-eng-review、plan-case-review）消费同一次 render-report 得到的 REVIEW_OUTPUT.reportPath，不重复算值。Outside Voice 行与 Dashboard 使用同一组当前 Plan 的 plan-review / plan-eng-review 外部记录，统计次数并展示七天内最新一条；不混入其他 Plan、分支审计或编排双声记录。通用调用方用已有严格账本结果生成报告，独立设计评审使用 initial_score、overall_score、unresolved、decisions_made；via 为 autoplan 的设计评审使用 issues_found、unresolved，不编造分数和决定数。所有写入都走临时完整 Plan 修订，唯一的 PARAX REVIEW REPORT 保持最后；不保留 PARAX CASE REPORT。统一表按同一规则增加 Plan Case Review 行，使用真实账本结果。Findings 单元格附准确用例文件的普通 Markdown 链接，显示实际文件名，命名、位置和归属引用 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication)，不另加字段、节点或 Case 报告协议。没有 Case 主审记录不伪造已运行；已有文件链接仅表示产物存在，不代表应用已实现或本轮评审通过。
 
 ## Flow
 

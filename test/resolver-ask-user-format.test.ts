@@ -112,6 +112,20 @@ describe("splitting more than four options", () => {
         expect(out).toMatch(/do\s+NOT drop or merge them/);
     });
 
+    test("shows every alternative before grouped selection and preserves a required exit", () => {
+        const guide = readFileSync(join(ROOT, "docs/askuserquestion-split.md"), "utf8");
+        for (const text of [out, guide]) {
+            const flattened = text.replace(/\s+/g, " ");
+            expect(flattened).toContain("Show every alternative before asking");
+            expect(flattened).toContain("Name every member in each group");
+            expect(flattened).toContain("choose a group, then an alternative from that group");
+            expect(flattened).toContain("Keep a caller-required end/stop choice in every call");
+            expect(flattened).toContain("count it toward the four-option cap");
+            expect(flattened).not.toContain("5th surfaced only if");
+            expect(flattened).not.toContain("surface the 5th as a follow-up if none");
+        }
+    });
+
     test("names all four action buckets", () => {
         for (const bucket of ["**A) Include**", "**B) Defer**", "**C) Cut**", "**D) Hold**"]) {
             expect(out, `Action bucket is missing: ${bucket}`).toContain(bucket);

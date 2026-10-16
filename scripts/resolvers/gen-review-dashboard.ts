@@ -130,8 +130,10 @@ Judge from the raw records you parsed above — no derived fields, no pre-comput
 Before judging a plan-scoped review row, run \`parax-plan.ts read-published\` once against the
 exact current selected Plan and retain the object as \`DASHBOARD_PLAN_SNAPSHOT\`. A parser failure means
 the Plan is unreadable or malformed and therefore NOT CLEARED. Read the exact independent CASE at
-\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/cases/<plan-stem>/CASE.md\`, using the selected
-Plan's exact stem and checking its ordinary Markdown link in the Plan Case Review report row.
+\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md\`.
+Derive this filename from the selected Plan. Replace only the trailing Plan artifact type
+\`-plan-\` with \`-case-\`, not occurrences in the user or branch name; retain its date and time.
+Check its ordinary Markdown link in the Plan Case Review report row using the actual filename as the label.
 Do not select the latest file or read CASE from a Plan snapshot field. Only both file and reference absent
 means no CASE. A wrong reference, missing referenced file, unreadable body or malformed content is an error,
 not absence. Validate the actual full body with the existing \`checkCaseShape\` and \`checkCaseVisualTargets\`,

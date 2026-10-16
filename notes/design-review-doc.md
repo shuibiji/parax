@@ -9,11 +9,11 @@
 1. 只保留实际 gstack 与 ParaX 已确定合同定义的业务。发现业务逻辑、缺陷、场景冲突时，说明证据、原因和影响，不自行增加机制、场景、产物、字段或默认分支。
 2. 做完整方案的最小实现；不漏功能，也不为一处问题新建一套框架。最终依据是实际实现，不是长文看起来完整。
 3. 对齐产物目录、命名、固定结构和字段、reader/writer、上游产物消费、执行骨架和业务接线时机；公共动态构建仅引用自己的合同。自然语言散文按实际接线表达，不机械翻译或复制上游产品定位。
-4. ParaX 面向需求或任务的实现，使用技术维度和检查清单；不引入人物、角色、专家、角度、视角体系。
+4. ParaX 面向需求或任务的实现，使用技术维度和检查清单。
 5. 判断某个函数是否真被生产流程使用，只看正式 Skill、生成器、CLI 和库的调用。只被单元测试/E2E 引用的生产函数仍是孤儿候选；测试自身的 helper、断言和文件也要核查。
 6. 遵守项目代码和注释规范；完整读取将修改的文件再改。中文注释，英文代码、日志、错误、断言和固定机器结构；语义正文跟随用户语言。函数 JSDoc、每参数的 @param、控制语句大括号和最短有效 import 按既有规则执行。
 7. 测试按业务先后与职责拆分，不把不同职责塞成长付费链，不把提示正文或网页路径误当文件操作，不靠不断加时或改提示碰运气。
-8. 原 Plan/PDR 的固定结构不因旧消费者而改变。Codex `$imagegen` 后端和认证边界不变；gstack 只读；不做 gbrain、iOS、额外 hook、权限系统或宿主发布工具。
+8. 原 Plan/PDR 的固定结构不因旧消费者而改变。Codex `$imagegen` 后端和认证边界不变；gstack 只读。
 9. 沿用[PDR Alignment](plan-deisgn-review-doc.md#upstream-alignment) 的通用对齐办法：先读对应上游完整步骤，再记录“上游依据 → 对齐内容 → 有意适配 → 生产者/消费者 → 执行时机 → 验证”。正常对齐直接落实；只有需要增加业务或改变已确认规则的真实冲突才单列，不让用户重复决定是否遵守上游。
 10. 开发过程不用 Agent、Workflow 或 worktree，不新建分支；生产 Skill 中的独立核对机制与当前开发会话的工具授权分开。
 
@@ -43,7 +43,7 @@
 
 公共动态构建是独立工具合同，本合同不是它的第二份定义。调用时直接遵守下表链接中的输入、输出、确认、失败和宿主规则；这里只规定本 Skill 在哪一步引用、提供哪些业务信息以及怎样使用结果。流程图和分支表中的“按公共合同执行”包含该合同的全部适用分支，不另抄一份公共流程。
 
-公共规则仅以 `notes/scripts/` 下对应合同为准。本 Skill 不保留与之相反的覆盖条款，不以引用为由修改动态合同、生成器、代码、脚本、注册表或公共测试。现有工具不能表达某项业务要求时，应报告准确输入/输出或调用位置的缺口，不能在本合同里私自重定义工具或新增机制。
+公共规则仅以 `notes/scripts/` 下对应合同为准。本 Skill 按这些合同引用公共规则，不以引用为由修改动态合同、生成器、代码、脚本、注册表或公共测试。现有工具不能表达某项业务要求时，应报告准确输入/输出或调用位置的缺口，不能在本合同里私自重定义工具或新增机制。
 
 前言顺序引用 [Preamble](scripts/resolvers/gen-preamble.md)；问题格式、工具选择和等待引用 [Question Format](scripts/resolvers/preamble/gen-ask-user-format.md)；会话恢复引用 [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md)；完成状态引用 [Completion Status](scripts/resolvers/preamble/gen-completion-status.md)。各入口自己的业务决定仍写在本合同，不用另一入口的确认代替它。
 
@@ -73,8 +73,9 @@
 ```text
 At any stage: confirmed durable decision → public capture immediately → resume that stage
 Entry / Prior Decisions / immediate decision rule → URL / scope / public mode and reference policy → Setup worktree decision unless report-only
-  → browser/auth results → existing tests or authorized bootstrap/skip → entry checks the single-image backend
-  → report setup → Prior Learnings / UX → first impression → inferred system / public export → ten-dimension page audit
+  → browser capability preparation → existing tests or authorized bootstrap/skip → entry checks the single-image backend
+  → report setup → Prior Learnings / UX → first navigation → authentication handoff/resume when blocked
+  → first impression → inferred system / public export → ten-dimension page audit
   → mode-appropriate interaction and cross-page checks → old baseline comparison → baseline
   → public source audit → classify
       ├─ authorized fix → optional single target / show before and target → minimal fix
@@ -97,7 +98,8 @@ Entry / Prior Decisions / immediate decision rule → URL / scope / public mode 
 | URL 与模式 | 主分支缺 URL 提问；特性分支定位真实服务 | 引用 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 的范围和模式 | 抽样不冒充全站；没有 Plan 也可单跑 |
 | 可选参考 | 只读用户选定且适用的 Plan、图或 HTML | 准确 reader 后实际读像素/正文 | 不自动找旧原型、不读 Plan Direction、不静默替换图 |
 | 工作树 | 非 report-only 在 Setup 问 commit/stash/abort；只要报告不要求 clean | 仅执行明确选择且获准的动作 | 不等到修复前才处理，不自动 stash/提交 |
-| 浏览器与登录 | 按公共能力与认证分支 | 引用 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 和 Browser Capability | 真正可用才取证，不改变认证边界 |
+| 浏览器准备 | Setup 先确认浏览器能力，不提前导航 | 引用 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 内嵌的 Browser Capability | 实际可用才继续；先创建本轮报告，再导航页面 |
+| 导航与登录 | 报告创建后首次导航；遇到登录等受阻时交接用户 | 按 Review Policy 执行 handoff → 用户确认 → resume，消费真实返回 | resume 成功才继续取证，不改变认证边界 |
 | 已有测试 | 先读文档、配置和实际测试证据 | 沿用已知命令；不明时确认，读 2–3 个样例 | 不靠猜命令探测、不覆盖既有框架 |
 | 无测试基础 | 非 report-only 且获准才研究、选择并初始化；允许 Skip | 最小测试/文档/CI 提案按正文执行 | 只处理本次文件，失败不静默删测试 |
 | 拒绝标记 | 不需要测试和 Skip 记同一既有标记 | 引用 audit bootstrap-status/bootstrap-decline | 只跳初始化，不跳既有测试或页面审查；删除标记可恢复 |
@@ -124,7 +126,8 @@ Entry / Prior Decisions / immediate decision rule → URL / scope / public mode 
 URL 与模式 → 主分支缺 URL 提问；特性分支定位真实服务
 可选参考 → 只读用户选定且适用的 Plan、图或 HTML
 工作树 → 非 report-only 在 Setup 问 commit/stash/abort；只要报告不要求 clean
-浏览器与登录 → 按公共能力与认证分支
+浏览器准备 → Setup 确认能力，不提前导航；先创建本轮报告
+导航与登录 → 报告创建后首次导航；受阻时 handoff → 用户确认 → resume 成功后继续
 已有测试 → 先读文档、配置和实际测试证据
 无测试基础 → 非 report-only 且获准才研究、选择并初始化；允许 Skip
 拒绝标记 → 不需要测试和 Skip 记同一既有标记
@@ -151,7 +154,7 @@ stash 与交付 → 只恢复本轮已授权 stash；冲突报告
 
 PDR 的交接见 [Artifact Handoff](plan-deisgn-review-doc.md#pdr-23) 和 [Handoff and Exit](plan-deisgn-review-doc.md#pdr-24)。HTML 与运行页面 Review 不插入 PDR 的六阶段；推荐不等于自动执行，也不要求先完成某个设计入口。
 
-正式 Plan 的 Approved Mockups 节点、字段和写入规则直接引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)，不复制 Markdown 或 reader schema。消费对象是当前 `PLAN_FILE` 中的准确图片路径和文字约束；不能要求恢复 run ID、CASE 身份或图片摘要链。
+正式 Plan 的 Approved Mockups 节点、字段和写入规则直接引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)，不复制 Markdown 或 reader schema。消费对象是当前 `PLAN_FILE` 中的准确图片路径和文字约束。
 
 有正式 Plan 时通过现有 `parax-plan.ts read-published` 取得完整严格快照，同时消费需求、流程、设计系统提案、批准方向和批准图文字约束；不是只截一张表，也不是多次读取拼接不同版本。本 Skill 不为读取而创建 Plan 修订，不直接 Edit 正式 PLAN_FILE。
 
@@ -165,7 +168,7 @@ PDR 评审设计计划，HTML 把选定设计做成页面，Review 检查运行�
 消费者按自己的入口条件读产物，不因为生产者合同存在就要求先执行生产者。
 
 正式 writer/reader 校验结构和实际文件，不替模型读取或理解正文、PNG 与运行页面。证据须分开：接口存在、生成文本要求调用、实际调用返回完整数据、模型实际消费内容、浏览器及真实模型行为。
-不改上游 writer，不加身份、hash 或兼容层，不把路径存在或 reader 成功当作已完成语义消费。
+沿现有上游 writer/reader 合同消费产物，不把路径存在或 reader 成功当作已完成语义消费。
 
 <a id="review-3-1"></a>
 
@@ -231,9 +234,9 @@ ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/design-audit-YYYYMMDD/
 ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>-<branch>-design-audit-<datetime>.md
 ```
 
-索引是一行审查摘要加完整报告路径，不是第二份报告或历史快照。主报告使用本地日期目录，同日同 domain 由 `report-create` 先严格读旧文件，再用本轮 Scope 整份覆盖；旧 finding 和评分不保留。不同 domain 的主报告文件名不同，但同日共用截图目录和 `design-baseline.json`，不能当作独立历史。固定截图再次写入会覆盖同名文件，仍被引用的本轮证据按[Section 5.4](#review-5-4)隔开准确路径。索引使用系统登录名经 slugify 清理的用户段、sanitizeBranch 的分支段及本地 `YYYYMMDD-HHMMSS`；detached HEAD 使用 `HEAD`。同秒再次 finalize 可覆盖索引，不保证每轮独立记录，不将其用作 TODO 身份。不新增时间目录、版本表或历史备份。
+索引是一行审查摘要加完整报告路径，不是第二份报告或历史快照。主报告使用本地日期目录，同日同 domain 由 `report-create` 先严格读旧文件，再用本轮 Scope 整份覆盖；旧 finding 和评分不保留。不同 domain 的主报告文件名不同，但同日共用截图目录和 `design-baseline.json`，不能当作独立历史。固定截图再次写入会覆盖同名文件，仍被引用的本轮证据按[Section 5.4](#review-5-4)隔开准确路径。索引使用系统登录名经 slugify 清理的用户段、sanitizeBranch 的分支段及本地 `YYYYMMDD-HHMMSS`；detached HEAD 使用 `HEAD`。同秒再次 finalize 可覆盖索引，不保证每轮独立记录，不将其用作 TODO 身份。
 
-主报告和截图目录遵循主 Skill 的 project designs 位置。共享 methodology 的 `.gstack/design-reports/` 不搬入 ParaX；这是固定 slug 目录合同已有决定，不是新的待选项。报告中的 domain 从实际目标 URL 取得，不能把查询参数、认证信息或整段 URL 拼进文件名。
+主报告和截图目录使用上述项目状态目录中的 designs 位置。报告中的 domain 从实际目标 URL 取得，不能把查询参数、认证信息或整段 URL 拼进文件名。
 
 报告逐问题补充 Fix Status（verified / best-effort / reverted / deferred）、Commit SHA（实际有时）、Files Changed、Before/After screenshots；汇总总 findings、verified/best-effort/reverted 数量、deferred、Design/AI Slop baseline→final，以及 PR summary 一行。这些有上游原文。
 
@@ -258,9 +261,9 @@ ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>-<branch>-design-audit-<
 }
 ```
 
-categoryGrades 示例省略了其他维度，不是宣称只允许两个键。六个顶层字段和 findings 内四字段按上游保留；不新增 version、身份摘要或额外状态文件。categoryGrades 记录十个技术维度的等级，评分理由留在报告；上游没有完整列出所有键名和等级换算规则。十维度的本地键名对应在[Section 4.6](#review-4-6)固定，只是现有维度的 TS 表示；不增加维度或 TS 算分器。
+categoryGrades 示例省略了其他维度，不是宣称只允许两个键。六个顶层字段和 findings 内四字段按上游保留。categoryGrades 记录十个技术维度的等级，评分理由留在报告；上游没有完整列出所有键名和等级换算规则。十维度的本地键名对应在[Section 4.6](#review-4-6)固定，只是现有维度的 TS 表示；不增加维度或 TS 算分器。
 
-baseline 在 Phase 6 记录本轮修复前审查，随后用于本轮 final audit 的前后比较及下次 regression。最终修复结果写入主报告，不默默把修复前 baseline 改成修复后成绩。Regression 消费用户指定或通过现有来源确认选定的准确旧 baseline；发现候选不等于自动选最新。完成当前页面审查后，在 Phase 6 写入当前 baseline 之前完整读取选定旧文件，核对其目标 URL，生成各类差异、新增问题和已解决问题，再写本轮 baseline。同日复审的旧基线若与本轮写入目标同路，先完整读取并用于比较，再由现有 writer 更新固定文件并回读；没有独立旧版本可事后追回。同日其他 domain 留下的基线若 URL 不符，不得当成当前页面的旧基线。这只是现有“准确来源 + 读取后更新”的接线，不新增历史库、备份、持久快照或一套恢复状态。没有可比较的旧数据不能声称完成回归比较，也不伪造旧分数。
+baseline 在 Phase 6 记录本轮修复前审查，随后用于本轮 final audit 的前后比较及下次 regression。最终修复结果写入主报告，不默默把修复前 baseline 改成修复后成绩。Regression 消费用户指定或通过现有来源确认选定的准确旧 baseline；发现候选不等于自动选最新。完成当前页面审查后，在 Phase 6 写入当前 baseline 之前完整读取选定旧文件，核对其目标 URL，生成各类差异、新增问题和已解决问题，再写本轮 baseline。同日复审的旧基线若与本轮写入目标同路，先完整读取并用于比较，再由现有 writer 更新固定文件并回读；没有独立旧版本可事后追回。同日其他 domain 留下的基线若 URL 不符，不得当成当前页面的旧基线。没有可比较的旧数据不能声称完成回归比较，也不伪造旧分数。
 
 baseline 的 `date` 使用本地 YYYY-MM-DD。`baseline-read` / `baseline-write` 复用 `lib/design-audit.ts` 的 reader/writer；命令成功只证明读写，Regression 还必须实际比较旧值与当前页面证据。
 
@@ -283,13 +286,13 @@ baseline 的 `date` 使用本地 YYYY-MM-DD。`baseline-read` / `baseline-write`
 | 根设计系统 | [Design System Policy](scripts/resolvers/gen-design-system-policy.md) | 当前页面分析/审查使用完整内容，不把 Plan 提案当根文件 |
 | 目标图与修复后截图 | [Target Verification](scripts/resolvers/gen-design-review-policy.md#target-verification) | 提供同一问题的准确两图路径，将真实核验结果写入该 finding 的 Fix Result；不另建核验报告 |
 | 本入口公共输出 | [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) | 传入本轮真实语义和证据，核对实际返回及后续消费；不以 reader 成功证明模型已理解 |
-| HTML 成品交接 | [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md) | 实际源码和元数据进入 evolve 或用户选定的 Review 参考，不自动串行 |
+| HTML 成品参考 | [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md) | 只读用户明确选定成品的实际源码和完整元数据，作为页面审查参考，不自动搜索或串行运行 |
 
 <a id="review-4-6"></a>
 
 ## Report Structure
 
-报告内容继续按 gstack，而不是另拟一套审查业务。上游只规定部分标题和字段，没有完整 Markdown schema；本节将其已有内容落实为 TS 的固定定位规则。每个节点的来源列在下面，不新增报告副本、报告 JSON、版本表、完成状态文件或通用文档框架。主报告只有[Section 4.2](#review-4-2)那一个 Markdown 文件，固定标题/字段名用英文，观察、理由、建议与用户内容按用户语言保存。
+报告内容继续按 gstack，而不是另拟一套审查业务。上游只规定部分标题和字段，没有完整 Markdown schema；本节将其已有内容落实为 TS 的固定定位规则。每个节点的来源列在下面。主报告只有[Section 4.2](#review-4-2)那一个 Markdown 文件，固定标题/字段名用英文，观察、理由、建议与用户内容按用户语言保存。
 
 | Node | Upstream content | Write timing and reader |
 |---|---|---|
@@ -331,7 +334,7 @@ baseline 的 categoryGrades 与 finding.category 共用如下十个本地键：`
 
 报告表使用对应英文显示名称，reader 返回同一组键，baseline 从 Phase 6 实际评分及当时问题中取六字段，不从修复后 Summary 倒填。
 
-`Regression` 的分类表固定为 `Category | Previous | Current | Change`，保留 `### New Findings` 与 `### Resolved Findings`；问题增减依据实际问题内容和页面核对，不能假定不同报告的 FINDING-001 指同一问题。旧数据缺失或无法比较时说明限制，不填“无退化”。不引入跨报告匹配 ID、摘要或历史库。
+`Regression` 的分类表固定为 `Category | Previous | Current | Change`，保留 `### New Findings` 与 `### Resolved Findings`；问题增减依据实际问题内容和页面核对，不能假定不同报告的 FINDING-001 指同一问题。旧数据缺失或无法比较时说明限制，不填“无退化”。
 
 `Summary` 使用上游既有标签 `Total findings`、`Fixes applied`、`Deferred findings`、`Design score delta`、`AI slop score delta`；Fixes applied 分列 verified/best-effort/reverted。reverted 不计为已修好，需继续处理的条目按 deferred 跟进，统计总问题时每个 ID 只算一次。TS 从本轮已确认 finding 结果形成数字并用于一行 PR Summary 和索引；
 不把这些报告状态转换成额外的完整 Review 汇总账本；独立源码核对另见[Section 6.3](#review-6-3)；best-effort 不冒称 verified，是否验证成功仍取实际证据，不由格式推断。
@@ -358,9 +361,9 @@ baseline 的 categoryGrades 与 finding.category 共用如下十个本地键：`
 
 真实 URL 和选定参考进入审查；正文与像素是约束，运行页面截图和交互形成 finding。Phase 6 修复前基线之后才进行源码核对和问题分类；获授权修复后按同页同状态终审。只要报告时跳过修复，仍须将未修问题如实记录并完成报告。report-finalize 从正式报告写索引，再严格 report-read，核对同一结果，之后才处理已有 TODO。
 
-审查使用 Full/Quick/Deep/Diff-aware/Regression 的实际范围；不能把“抽查几页”写成“全站全部通过”。十维度是 hierarchy、typography、color/contrast、spacing/layout、interaction、responsive、motion、content、AI slop、performance，不套 PDR 的七项 0–10 评分。
+审查使用 Full/Quick/Deep/Diff-aware/Regression 的实际范围；不能把“抽查几页”写成“全站全部通过”。十维度是 hierarchy、typography、color/contrast、spacing/layout、interaction、responsive、motion、content、AI slop、performance，不套 PDR 的六项 0–10 评分（第七项只处理决定）。
 
-独立源码核对在 Phase 6 后、问题分类前引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Review 分支；实际结果进入本 Skill 分类，不套 PDR 的七项评分，不用源码意见伪造浏览器观察。
+独立源码核对在 Phase 6 后、问题分类前引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Review 分支；实际结果进入本 Skill 分类，不套 PDR 的六项评分（第七项只处理决定），不用源码意见伪造浏览器观察。
 
 评分原文位于 gstack `scripts/resolvers/design.ts:384–413`：每类从 A 起，High 降一档，Medium 降半档，Polish 不降，最低 F；hierarchy/typography/spacing 各 15%，color/interaction/responsive/content 各 10%，AI slop/motion/performance 各 5%。AI slop 同时单列评分。各等级的含义保持上游原义：A 表示设计意图清楚且完成度高；B 基础扎实但有少量不一致；C 功能可用但过于通用；D 有明显问题或未完成感；F 已妨碍使用、需要大幅改进。上游没有把半档到最终字母的转换完整形式化，不能凭空补一套 TS 取整算法。
 
@@ -467,7 +470,7 @@ Phase 3 的导航六问分别检查应用身份、页面身份、主要分区、
 
 - **要检查什么：** 真实加载/反馈；应用页 LCP <2.0s、信息页 <1.5s、CLS <0.1；骨架形状/加载动效，图片 lazy loading/尺寸/WebP或AVIF，字体 swap/preconnect/关键字体预加载和可见 FOUT；缺观测不能填达标
 
-本 Skill 在真实页面上应用 [PDR Page Type Rules](plan-deisgn-review-doc.md#page-type-rules)、[Hard Rejections](plan-deisgn-review-doc.md#hard-rejections)、[Seven Litmus Checks](plan-deisgn-review-doc.md#seven-litmus-checks) 和 [AI Slop Blacklist](plan-deisgn-review-doc.md#ai-slop-blacklist)。分类和清单只在 PDR 合同定义；这里按实际页面选取适用项、记录浏览器证据并用于上述十维度审查，不执行 PDR 的七项 Plan 评审，不加入角色评分。
+本 Skill 在真实页面上应用 [PDR Page Type Rules](plan-deisgn-review-doc.md#page-type-rules)、[Hard Rejections](plan-deisgn-review-doc.md#hard-rejections)、[Seven Litmus Checks](plan-deisgn-review-doc.md#seven-litmus-checks) 和 [AI Slop Blacklist](plan-deisgn-review-doc.md#ai-slop-blacklist)。分类和清单只在 PDR 合同定义；这里按实际页面选取适用项、记录浏览器证据，并按本 Skill 的十维度审查、记录观察与评分。
 
 共享这些规则对应 gstack 的 `generateDesignHardRules` 同时用于 PDR 和 Design Review（`scripts/resolvers/design.ts:730–785`，Review 模板 `:114`）；引用合同不表示新增 ParaX 生成器。HTML 生成仍使用 [自身的页面内容规则](design-html-doc.md#html-5-3)，不套用本页清单。既有 DESIGN.md 和明确用户方向仍作为实际输入，不自行重写系统。
 
@@ -477,9 +480,9 @@ Phase 3 的导航六问分别检查应用身份、页面身份、主要分区、
 
 上游依据为 `design-review/SKILL.md.tmpl:36–104`、`scripts/resolvers/browse.ts:116–158`、`scripts/resolvers/testing.ts:3–188`。准备工作发生在正式页面审查前，不等到修复时才发现没有可用浏览器或测试命令；本节只规定 Skill 的准备行为，具体安装、写盘、测试和提交仍需相应授权。
 
-浏览器前置能力与失败处理引用 [Browser Capability](scripts/resolvers/gen-browser-capability-probe.md)（由 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 内嵌），不在 Skill 中覆盖其安装或 BLOCKED 规则。运行认证沿既有真实会话边界，不读、复制、输出或持久化凭证。
+Setup 前半段确认浏览器能力，引用 [Browser Capability](scripts/resolvers/gen-browser-capability-probe.md)（由 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 内嵌），不提前导航，也不在 Skill 中覆盖其安装或 BLOCKED 规则。运行认证沿既有真实会话边界，不读、复制、输出或持久化凭证。
 
-首次导航将真实落点交给 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 的认证受阻分支，消费真实 resume 结果。凭证边界和等待不另定义；URL 与输出脱敏，不自动导入 cookie，不用源码推断或伪造截图替代浏览器证据。
+测试准备和单图后端检查完成后，按 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 创建带本轮 Scope 的主报告，随后读取 Prior Learnings 并使用 UX 输出，再首次导航。遇到登录、2FA 等受阻时，沿同一公共规则执行 handoff → 用户确认 → resume；真实 resume 成功后才继续取证。凭证边界和等待不另定义；URL 与输出脱敏，不自动导入 cookie，不用源码推断或伪造截图替代浏览器证据。
 
 测试准备先完整读业务项目 CLAUDE.md 和现有 TESTING.md。已有明确测试命令时直接沿用；否则检查运行时、配置、声明脚本/Make target 和真实测试文件，包括源码内测试，不能只看有没有 tests 目录。有任意现有测试证据就不 bootstrap：说明证据，命令不明确时向用户确认候选，再保留确认的 Testing 说明，读取 2–3 个现有测试学习命名、断言和 setup 方式。检测结果只是候选依据，不能猜一个命令执行来探测，更不能安装第二套框架盖过已有测试。
 
@@ -490,7 +493,7 @@ GitHub Actions 可创建缺失的测试 workflow，已有或非 GitHub CI 不被
 `:61` 读到标记就跳过初始化；`:67` 的“不需要测试”和 `:101` 的 Skip 都写同一个文件。没有规定文件内容或 JSON 字段；改变决定时删除这个标记后重跑。已有文档测试命令先直接沿用，已有测试证据也先消费，不能因标记存在而跳过已有测试或整个 Review。
 
 ParaX 保留同一个存在性标记及同样时机，只按已确认的固定目录规则改为 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/no-test-bootstrap`；不加日期、分支或 run 子目录。状态根和 slug 校验复用 `lib/project-settings.ts:89–115` 的现有规则，TS 只负责该项目路径的标记检查/创建，两个拒绝分支写同一处。恢复方式仍是删除该文件后重跑；
-该标记不增加配置项、JSON schema 或恢复流程，不改 config.json。复用 audit bootstrap-status/bootstrap-decline。初始化失败如实报告，只撤回本次改动；不静默删除失败测试；全量测试仍受实际授权与定向范围约束。
+该标记通过现有 audit bootstrap-status/bootstrap-decline 读取和写入，config.json 保持不变。初始化失败如实报告，只撤回本次改动；不静默删除失败测试；全量测试仍受实际授权与定向范围约束。
 
 确实没有测试基础时，按本 Skill 的研究与用户选择准备测试；测试准备后由本入口检查已有单图后端：Claude 宿主检查 `command -v codex`，Codex 宿主确认自身 `$imagegen` 是否可用，保留实际结果供修复阶段选择可选目标图。后端可用不等于已获付费授权，也不证明生成已成功；实际调用仍服从当前授权。不可用时跳过目标图，不冒充已生成。这个准备步骤只确认单图能力，不引用探索方案用的 `DESIGN_SETUP`。Setup 完成后、六阶段开始前，引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)，再使用 UX 输出；Learning 的时机对应上游主模板 106–108 行，不提前到 URL、测试准备或报告目录确定之前。
 
@@ -502,7 +505,7 @@ ParaX 保留同一个存在性标记及同样时机，只按已确认的固定�
 
 ## Excluded Behavior
 
-不要求 run/session、CASE、来源 hash 或额外审计身份，不为完整 Review 添加修复汇总 Ledger、跨报告 finding 身份或设计专用 TODO 字段；正式待办沿用公共格式已有 sourceKey，不另造一套来源身份。未授权修复按真实未处理状态记入报告；只要报告不初始化测试、不提交或改应用。
+本 Skill 通过主报告和索引交付审查及修复结果；正式待办沿用公共格式已有 sourceKey。未授权修复按真实未处理状态记入报告；只要报告不初始化测试、不提交或改应用。
 
 Browser、响应式、选定参考、公共报告读写、系统导出与源码核对规则分别引用 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md)、[Browser Capability](scripts/resolvers/gen-browser-capability-probe.md)、[Design System Policy](scripts/resolvers/gen-design-system-policy.md)、[Design Runtime](scripts/resolvers/gen-design-runtime.md)，不在本 Skill 保留另一组公共宽度、确认次数或调用参数。
 
@@ -570,7 +573,7 @@ TypeScript 可以保证结构、字段和更新位置，不能保证模型的设
 
 本 Skill 专属场景覆盖：URL/范围与认证、可选参考实际消费、十维度和各模式的真实观察、旧基线使用、实际页面和 baseline 进入源码核对、源码意见进入分类、获授权最小修复和风险判断、非平凡问题生成/展示单张目标图后修复、微小或不可用时跳过目标图、修复后准确目标/after 输入核验并将真实通过/失败或未核验原因写回原 finding、修复后的真实终审、JS 回归适用/跳过/失败延期与 test commit 不计风险、report-only 跳过生图与修复且不虚填 final、报告/索引回读及已有 TODO 的准确更新。TODO 定向检查缺席不创建、损坏不覆盖、新增延期项、确实修好的准确条目标注、不充分证据不标注、无新增提问、无关条目保留、同输入重试、同日复审与问题编号复用，并通过规划入口使用的同一严格 reader 验证实际写后内容。
 
-公共截图数量、组件预览、复制批准、系统预览确认、字段、路径算法和故障分支不在这里列第二套矩阵；验证本 Skill 是否正确调用并消费对应公共合同。直接交接只采用所需的最短生产者→消费者段，不提前验证其他 Skill 的完整业务，不把合成起点当作前序真实执行成功。
+公共截图数量、系统预览确认、字段、路径算法和故障分支不在这里列第二套矩阵；验证本 Skill 是否正确调用并消费对应公共合同。直接交接只采用所需的最短生产者→消费者段，不提前验证其他 Skill 的完整业务，不把合成起点当作前序真实执行成功。
 
 <a id="review-10"></a>
 
@@ -586,7 +589,7 @@ Skill/Section → resolver/生成产物 → CLI → library → writer/reader �
 
 测试也列出实际被运行的 test、helper、fixture、断言和对应业务。删除/替换业务后，清理由此失去作用的测试代码；不能有“看起来跑了，其实断言恒真”或从中间喂入绕过被测入口的验证。
 
-反面例子同样明确：finalized 的 prepare/write/read/list 和audit report/baseline 接口由 CLI 使用；反馈/批准及视觉比较等共享能力继续按各自产消链保留。旧下游调用不作为恢复本轮两个入口旧 API 的理由；不能据个别孤儿函数断言共享整库都是孤儿。以当前磁盘代码和生成文本为准，不用滞后的图索引推断完成度。
+反面例子同样明确：finalized read 与 audit report/baseline 接口由 CLI 使用；反馈/批准及视觉比较等共享能力继续按各自产消链保留。旧下游调用不作为恢复本入口旧 API 的理由；不能据个别孤儿函数断言共享整库都是孤儿。以当前磁盘代码和生成文本为准，不用滞后的图索引推断完成度。
 
 孤儿审计只覆盖本次改动造成的断接与必要调用方，不清整个仓库或重构未授权下游；生产代码和测试 helper 分别以真实调用与有效断言为依据。
 
@@ -600,13 +603,12 @@ Skill/Section → resolver/生成产物 → CLI → library → writer/reader �
 
 ### Template and Command Mapping
 
-下表列出两侧主模板与 ParaX 分段中的全部占位。上游 tier 4 与 ParaX tier 2 分别使用自己的前言；动态内容直接引用 Contract Dependencies，不以对照为由改公共工具。上游主模板连续编排阶段；ParaX 的三个既有分段只拆阅读位置，不改变阶段先后。
+下表列出与本 Skill 业务对应的主模板及分段入口。上游 tier 4 与 ParaX tier 2 分别使用自己的前言；动态内容直接引用 Contract Dependencies，不以对照为由改公共工具。上游主模板连续编排阶段；ParaX 的三个既有分段只拆阅读位置，不改变阶段先后。
 
 | gstack Template Entry | ParaX Contract Entry | Placement and Ownership |
 |---|---|---|
 | `PREAMBLE`，tier 4 | `PREAMBLE`，tier 2 | 入口；公共环境和权限规则分别由各自前言负责 |
-| `GBRAIN_CONTEXT_LOAD`、`GBRAIN_SAVE_RESULTS` | 不调用 | 已排除 gbrain |
-| `BROWSE_SETUP` | Design Review Policy 内嵌 Browser Capability Probe | Setup 的实际浏览器操作前；不新增独立浏览器占位 |
+| `BROWSE_SETUP` | Design Review Policy 内嵌 Browser Capability Probe | Setup 前半段只准备能力；报告创建后才导航和处理认证，不新增独立浏览器占位 |
 | `TEST_BOOTSTRAP` | Browser and Test Preparation 正文 | Setup 中，图片能力检查前；已有测试、拒绝标记、初始化和 report-only 按本合同处理，不新增生成器 |
 | `DESIGN_SETUP` | Browser and Test Preparation 的单图后端检查正文 | 测试准备后检查真实后端；不调用 ParaX 同名的 A/B/C 探索流程，不新增占位或生成器 |
 | `LEARNINGS_SEARCH` | `PRIOR_LEARNINGS` | Setup 后、UX 和六阶段前 |
@@ -624,8 +626,8 @@ Skill/Section → resolver/生成产物 → CLI → library → writer/reader �
 |---|---|---|
 | Setup `$B status`、DESIGN.md 读取、`git status --porcelain` | 公共浏览器能力和系统 reader；Setup 工作树决定 | 保留实际会话与系统全文；脏工作树在 Setup 处理，report-only 不授权写源码 |
 | `TEST_BOOTSTRAP` 的文档读取、框架检查、依赖/CI/文档/commit | Browser and Test Preparation；现有 `audit bootstrap-status/bootstrap-decline` | 上游 `scripts/resolvers/testing.ts:3–188` 的准备职责保留，拒绝标记只改为既定 slug 目录，所有写入遵守实际授权 |
-| `gstack-slug`、`mkdir`、Write 初始报告 | `audit report-create` | Setup 创建同一日期报告；固定路径和节点由现有 TS 接口管理 |
-| `$B goto/snapshot/responsive/console/perf/js/css` | Design Review Policy 的真实浏览器接口 | 上游 `scripts/resolvers/design.ts:93–356` 的观察目的保留；实际视口与登录处理使用 ParaX 公共工具，不复制 cookie 导入 |
+| `gstack-slug`、`mkdir`、Write 初始报告 | `audit report-create` | Setup 创建同一日期报告，在首次导航前完成；固定路径和节点由现有 TS 接口管理 |
+| `$B goto/snapshot/responsive/console/perf/js/css` | Design Review Policy 的真实浏览器接口 | 报告创建后开始导航与认证处理；上游 `scripts/resolvers/design.ts:93–356` 的观察目的保留，实际视口与登录处理使用 ParaX 公共工具，不复制 cookie 导入 |
 | Write finding、baseline 和 Regression | `audit report-finding/report-section/report-scores`、`baseline-read/baseline-write` | 边查边写；旧基线先读取、比较，再写本轮修复前基线；报告结构与评分含义由本合同拥有 |
 | Phase 2 保存 DESIGN.md | Design System Policy 的 review 接口 | 全文预览、差异与最终确认交公共工具；不自动覆盖 |
 | Phase 7 分类与 Phase 8 源码定位 | 本 Skill 的影响排序、准确源文件调查 | 上游主模板 142–187；少改、CSS 优先，未授权或不可修的明确 deferred |
@@ -633,7 +635,7 @@ Skill/Section → resolver/生成产物 → CLI → library → writer/reader �
 | `$D verify --mockup --screenshot` | [Target Verification](scripts/resolvers/gen-design-review-policy.md#target-verification) 的 `parax-design.ts verify` | 上游主模板 255、`design/src/diff.ts:94–104`；最终复查中核验准确两图，真实结果进入同一 finding；不借用 Plan/CASE/QA 绑定记录 |
 | `git add <only-changed-files>`、`git commit`、`git revert` | 获准的逐项修复、test commit 和回退 | 上游主模板 189–246；提交→复测→判定，风险阈值保留，不自动扩大权限 |
 | Phase 9 最终复查 | 重走受影响页面和实际目标比较 | Final 来自真实复查，退化明确警告；没有修复或复查不倒填分数 |
-| Phase 10 主报告与索引、Phase 11 TODO | `audit report-finalize` → `report-read` → TODO check / add / annotate-fixed / check | 上游主模板 261–300；业务、时机和不逐项询问保持一致，既有 TS 保证正式格式（第 4 类）；缺 TODO 不创建，随后保存 Learning |
+| Phase 10 主报告与索引、Phase 11 TODO | `audit report-finalize` → `report-read` → TODO check / add / annotate-fixed / check | 上游主模板 261–300；业务、时机和不逐项询问保持一致，既有 TS 保证正式格式；缺 TODO 不创建，随后保存 Learning |
 | 可选 Plan、批准图、已选 HTML 成品 | Selected Reference Readers 的既有接口 | ParaX 已确认的上游产物消费；不变成强制前置、自动找旧原型或额外批准链 |
 
 <a id="review-constraints"></a>

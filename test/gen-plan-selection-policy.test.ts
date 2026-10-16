@@ -2,7 +2,7 @@
  * @fileoverview 验证计划选择规则的参数分支和生成脚本的真实读取
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {slugify} from "../bin/parax-slug.ts";
@@ -53,6 +53,41 @@ function plan(name: string): string {
 }
 
 /**
+ * 让指定轮次的目录枚举失败，并按需先输出计划路径
+ * @param failureCall 失败的调用序号
+ * @param partialPlan 失败前输出的计划路径
+ */
+function failFindOnCall(failureCall: number, partialPlan: string): string {
+    const binDirectory = join(directory, "bin");
+    const counter = join(directory, "find-calls");
+    const realFind = Bun.which("find");
+    expect(realFind).not.toBeNull();
+    mkdirSync(binDirectory);
+    env.TEST_FIND_COUNTER = counter;
+    env.TEST_FIND_FAILURE_CALL = String(failureCall);
+    env.TEST_FIND_PARTIAL_PLAN = partialPlan;
+    env.TEST_FIND_REAL = realFind!;
+    writeFileSync(join(binDirectory, "find"), `#!/bin/sh
+count=0
+if [ -f "$TEST_FIND_COUNTER" ]; then
+  count=$(cat "$TEST_FIND_COUNTER")
+fi
+count=$((count + 1))
+printf '%s\n' "$count" > "$TEST_FIND_COUNTER"
+if [ "$count" -eq "$TEST_FIND_FAILURE_CALL" ]; then
+  if [ -n "$TEST_FIND_PARTIAL_PLAN" ]; then
+    printf '%s\n' "$TEST_FIND_PARTIAL_PLAN"
+  fi
+  printf 'find: simulated enumeration failure\n' >&2
+  exit 23
+fi
+exec "$TEST_FIND_REAL" "$@"
+`, {mode: 0o755});
+    env.PATH = `${binDirectory}:${env.PATH}`;
+    return counter;
+}
+
+/**
  * 执行生成规则中的指定脚本
  * @param marker 脚本起始标记
  * @param skillName 引用规则的 Skill
@@ -86,6 +121,23 @@ describe("Plan selection generator", () => {
         const result = run();
         expect(result.exitCode).toBe(0);
         expect(result.stdout.toString()).toBe("NO_PLAN\n");
+    });
+
+    test.each([
+        ["current branch without output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "plan-eng-review", 1, "main", false],
+        ["current branch with partial output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "plan-eng-review", 1, "main", true],
+        ["engineering fallback without output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "plan-eng-review", 2, "topic", false],
+        ["engineering fallback with partial output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "plan-eng-review", 2, "topic", true],
+        ["candidate listing without output", "PARAX_PLAN_CANDIDATE_LIST_BEGIN", undefined, 1, "topic", false],
+        ["candidate listing with partial output", "PARAX_PLAN_CANDIDATE_LIST_BEGIN", undefined, 1, "topic", true],
+    ] as const)("propagates discovery failure for %s", (_, marker, skillName, failureCall, branch, partial) => {
+        const partialPlan = plan(`tester--${branch}-plan-20261004-100000.md`);
+        const counter = failFindOnCall(failureCall, partial ? partialPlan : "");
+        const result = run(marker, skillName);
+        expect(readFileSync(counter, "utf8").trim()).toBe(String(failureCall));
+        expect(result.exitCode).toBe(23);
+        expect(result.stderr.toString()).toContain("find: simulated enumeration failure");
+        expect(result.stdout.toString()).toBe("");
     });
 
     test("engineering selects the newest project Plan when its branch has none", () => {

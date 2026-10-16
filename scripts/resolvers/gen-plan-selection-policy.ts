@@ -33,8 +33,9 @@ export function genPlanSelectionPolicy(mode: string | undefined, skillName?: str
     const projectFallback = skillName === "plan-eng-review" && mode === "required";
     const projectSelection = projectFallback ? `
 if [ -z "$PLAN_FILE" ] && [ -d "$PLAN_DIR" ]; then
+  _PLAN_CANDIDATES=$(find "$PLAN_DIR" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
   PLAN_FILE=$(
-    find "$PLAN_DIR" -maxdepth 1 -type f -name '*--*-plan-*.md' -print 2>/dev/null |
+    printf '%s\\n' "$_PLAN_CANDIDATES" |
       LC_ALL=C grep -E '/[^/-]+(-[^/-]+)*--[^/-]+(-[^/-]+)*-plan-[0-9]{8}-[0-9]{6}\\.md$' |
       while IFS= read -r _PLAN_CANDIDATE; do
         _PLAN_STAMP="\${_PLAN_CANDIDATE##*-plan-}"
@@ -76,8 +77,9 @@ PLAN_BRANCH="\${_BRANCH:-$(git branch --show-current 2>/dev/null || true)}"
 PLAN_FILE=""
 if [ -n "$PLAN_BRANCH" ] && [ -d "$PLAN_DIR" ]; then
   PLAN_BRANCH_KEY=$(bun \${PARAX_ROOT}/bin/parax-slug.ts branch "$PLAN_BRANCH") || exit $?
+  _PLAN_CANDIDATES=$(find "$PLAN_DIR" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-*.md" -print) || exit $?
   PLAN_FILE=$(
-    find "$PLAN_DIR" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-*.md" -print 2>/dev/null |
+    printf '%s\\n' "$_PLAN_CANDIDATES" |
       LC_ALL=C grep -E '/[^/-]+(-[^/-]+)*--[^/-]+(-[^/-]+)*-plan-[0-9]{8}-[0-9]{6}\\.md$' |
       while IFS= read -r _PLAN_CANDIDATE; do
         _PLAN_STAMP="\${_PLAN_CANDIDATE##*-plan-}"
@@ -117,6 +119,7 @@ match, run this block once. It strictly parses every canonical project Plan befo
 PLAN_DIR="\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
 _PLAN_FOUND=false
 if [ -d "$PLAN_DIR" ]; then
+  _PLAN_CANDIDATES=$(find "$PLAN_DIR" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
   while IFS= read -r _PLAN_CANDIDATE; do
     _PLAN_FOUND=true
     _PLAN_SNAPSHOT=$(bun \${PARAX_ROOT}/bin/parax-plan.ts \\
@@ -124,7 +127,7 @@ if [ -d "$PLAN_DIR" ]; then
     printf 'PLAN_CANDIDATE=%s\\n' "$_PLAN_CANDIDATE"
     printf '%s\\n' "$_PLAN_SNAPSHOT"
   done < <(
-    find "$PLAN_DIR" -maxdepth 1 -type f -name '*--*-plan-*.md' -print 2>/dev/null |
+    printf '%s\\n' "$_PLAN_CANDIDATES" |
       LC_ALL=C grep -E '/[^/-]+(-[^/-]+)*--[^/-]+(-[^/-]+)*-plan-[0-9]{8}-[0-9]{6}\\.md$' |
       while IFS= read -r _PLAN_CANDIDATE; do
         _PLAN_STAMP="\${_PLAN_CANDIDATE##*-plan-}"

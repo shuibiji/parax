@@ -7,7 +7,10 @@ import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
 describe("gen-review-dashboard", () => {
     test("generic CASE checks use the actual independent body and current visual targets", () => {
         const output = genReviewDashboard("ship");
-        expect(output).toContain("cases/<plan-stem>/CASE.md");
+        expect(output).toContain("<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md");
+        expect(output).toContain("Replace only the trailing Plan artifact type");
+        expect(output).toContain("not occurrences in the user or branch name");
+        expect(output).not.toContain("cases/<plan-stem>/CASE.md");
         expect(output).toContain("both file and reference absent");
         expect(output).toContain("checkCaseShape");
         expect(output).toContain("checkCaseVisualTargets");

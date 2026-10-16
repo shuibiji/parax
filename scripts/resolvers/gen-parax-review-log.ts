@@ -65,7 +65,7 @@ design decisions written into the published Plan. Counts are non-negative intege
 TypeScript strictly validates the input and exact Plan, derives \`type\`, \`ts\`, canonical Plan
 basename, \`status\`, and current short \`commit\`, then writes the current branch's Review Log.
 Status is \`clean\` when \`overall_score >= 8\` and \`unresolved = 0\`; otherwise \`issues_open\`.
-This does not replace the separate requirement that all seven passes reach 8 for design-complete.
+This does not replace the separate requirement that all six scored passes (Pass 1–6) reach 8 for design-complete; Pass 7 records decisions, not a score.
 
 No UI writes no row. A failed write stops before Dashboard and Report. Retain the actual success
 result; do not append a successful row again or replay an unconfirmed write as if nothing was saved.

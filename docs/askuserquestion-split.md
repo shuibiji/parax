@@ -31,9 +31,12 @@ Two compliant shapes. Pick by reading the options:
 1. **Batched into ≤4-groups** — the options are coherent alternatives,
    one will be picked. Examples: "major / minor / patch / micro" for a
    version bump, "5 layout variants where the user picks one", "which
-   framework: jest / vitest / mocha / none". Batch the top 4 into
-   one AskUserQuestion; surface the 5th as a follow-up if none of the
-   first 4 fit. This is the lower-friction path when applicable.
+   framework: jest / vitest / mocha / none". Show every alternative before asking.
+   Name every member in each group; let the user choose a group, then an alternative from that group.
+   Keep a caller-required end/stop choice in every call and count it toward the four-option cap.
+   Choosing a group does not approve an alternative. Never hide later alternatives behind
+   rejection of the first four. This remains one choice, not an Include / Defer / Cut decision
+   for every alternative.
 
 2. **Split per-option** — the options are independent scope items, each
    carrying its own include/defer/cut decision. Examples: "6 plan-review

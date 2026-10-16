@@ -36,11 +36,14 @@ describe("gen-parax-review-log", () => {
         expect(output).toContain("latest valid record for each review type and phase");
         expect(output).toContain("even when older history matches");
     });
-    test("Plan Design Review writes only its four completion values", () => {
+    test("Plan Design Review separates six scored passes from its four completion values", () => {
         const output = genParaxReviewLog("plan-design-review");
         expect(output).toContain('"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}');
         expect(output).toContain("write-plan-design-review");
         expect(output).toContain("No UI writes no row");
+        expect(output).toContain("all six scored passes (Pass 1–6) reach 8");
+        expect(output).toContain("Pass 7 records decisions, not a score");
+        expect(output).not.toContain("all seven passes reach 8");
         expect(output).not.toContain("approved_mockup_run_ids");
     });
     test("engineering output includes the writer's required semantic fields", () => {

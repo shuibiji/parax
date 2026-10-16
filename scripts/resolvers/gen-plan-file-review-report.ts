@@ -55,7 +55,7 @@ rm -f -- "$REVIEW_REPORT_TEMP"
 
 The existing Plan writer owns the unique terminal \`## PARAX REVIEW REPORT\` heading. Do not retain a
 \`## PARAX CASE REPORT\` node. The Plan Case Review row uses actual same-Plan records and keeps the exact
-independent CASE.md link in its Findings cell. The link alone is not review or implementation evidence.
+independent CASE file link in its Findings cell, labeled with its actual filename. The link alone is not review or implementation evidence.
 Other review updates preserve or regenerate that same correct link without copying BDD into the Plan. Retain the strict \`REPORT_PLAN_SNAPSHOT\`. A revision failure preserves the report input
 for diagnosis; do not remove it before publication and strict readback succeed.`;
     }
@@ -122,7 +122,10 @@ basename. **Design Review row** — aggregate \`type:"plan-design-review"\` entr
 current plan basename and use the matching standalone or Autoplan field set above.
 **Plan Case Review row** — use actual \`type:"plan-case-review"\` records bound to this exact Plan.
 Preserve or regenerate the ordinary Markdown link to the actual absolute path
-\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/cases/<plan-stem>/CASE.md\` in Findings.
+\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md\` in Findings.
+Derive this filename from the selected Plan. Replace only the trailing Plan artifact type
+\`-plan-\` with \`-case-\`, not occurrences in the user or branch name; retain its date and time.
+Display the actual filename as the link text.
 Missing review records do not mean the review ran; a file link proves neither review success nor application
 implementation. Do not choose another CASE for a mismatched link, duplicate BDD or create a Case report node.
 **Eng Review row** — first scope both types to the current plan basename

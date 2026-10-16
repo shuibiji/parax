@@ -1209,26 +1209,31 @@ describe("public planning review inputs", () => {
         }
     });
 
-    test("keeps the exact independent CASE link without inventing a review and rejects wrong references", () => {
+    test.each([
+        ["review-fixture--main-plan-20261010-100000.md", "review-fixture--main-case-20261010-100000.md"],
+        ["plan--feature-plan-plan-20261010-100000.md", "plan--feature-plan-case-20261010-100000.md"],
+    ])("keeps the exact independent CASE link for %s and rejects wrong references", (planName, caseName) => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture--main-plan-20261010-100000.md");
+        const plan = join(project, planName);
         const original = "# Plan\n\n## Problem Statement\nBuild it.\n";
         writeFileSync(plan, original);
-        const caseDir = join(project, "cases", basename(plan, ".md"));
-        mkdirSync(caseDir, {recursive: true});
-        const casePath = join(caseDir, "CASE.md");
+        const absent = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        expect(absent.status, absent.stderr).toBe(0);
+        expect(readFileSync(JSON.parse(absent.stdout).reportPath, "utf8"))
+            .toContain("| Plan Case Review | /parax:plan-case-review | Confirmed business scenarios | 0 | not run | — |");
+        const casePath = join(project, caseName);
         const caseBody = "### S1: Read a record\nGiven a record\nWhen it is read\nThen it is returned\n";
         writeFileSync(casePath, caseBody);
         const first = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
         expect(first.status, first.stderr).toBe(0);
         const report = readFileSync(JSON.parse(first.stdout).reportPath, "utf8");
-        expect(report).toContain(`| Plan Case Review | /parax:plan-case-review | Confirmed business scenarios | 0 | not run | [CASE.md](<${casePath}>) |`);
+        expect(report).toContain(`| Plan Case Review | /parax:plan-case-review | Confirmed business scenarios | 0 | not run | [${caseName}](<${casePath}>) |`);
         expect(report).not.toContain(caseBody);
         writeFileSync(plan, `${original}\n## PARAX REVIEW REPORT\n\n${report}`);
         const repeated = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
         expect(repeated.status, repeated.stderr).toBe(0);
         expect(readFileSync(JSON.parse(repeated.stdout).reportPath, "utf8")).toBe(report);
-        writeFileSync(plan, `${original}\n## PARAX REVIEW REPORT\n\n${report.replace(casePath, join(project, "cases", "other", "CASE.md"))}`);
+        writeFileSync(plan, `${original}\n## PARAX REVIEW REPORT\n\n${report.replace(casePath, join(project, "other--main-case-20261010-100000.md"))}`);
         const wrong = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
         expect(wrong.status).toBe(1);
         expect(wrong.stderr).toContain("does not match the selected Plan CASE path");

@@ -4,24 +4,26 @@
 
 ## Purpose
 
-`{{PLAN_CASE_ADVERSARIAL_REVIEW}}`，由 plan-case-review 使用：在结构、覆盖和反证检查之后，再跑一次全新的独立复核。前面的检查是主要评审，这一步不能代替它们。复核的准备和执行规则来自 `gen-planning-voice-protocol.ts`（阶段名 `plan-case-review`）。
+`{{PLAN_CASE_ADVERSARIAL_REVIEW}}`，由 plan-case-review 使用：实际用例准备、保存检查和反证完成后，完整行为主审开始前，运行原有双路独立复核。真实意见交后续主审逐项核实，不能替代完整主审。准备和执行规则来自 `gen-planning-voice-protocol.ts`（阶段名 `plan-case-review`）；保留原有次数、宿主和降级，不增加复核轮次。
 
 ## Flow
 
 ```text
-说明：前面的检查是主要评审
+实际用例准备、保存检查及反证完成 → 说明后续仍须完整主审
 复核前准备（genPlanningVoicePreflight）
-最新完整 Plan 修订和同一候选 CASE → 既有共同材料，保留准确路径，不读取已移除的 Plan CASE 节点
+最新完整 Plan 修订和同一实际保存 CASE → 既有共同材料，保留准确路径和完整正文
+盲审不带主会话分析；上下文一侧只补已有准备观察、决定和待核问题，不伪造主审结论
 复核执行（genPlanningVoicePass，阶段 plan-case-review）
-保留返回的来源和共识数，写外部意见审计时用；两个复核方用完整的公共材料、固定顺序、质疑和降级规则
+保留来源、共识数及实际意见 → 进入完整主审；审计在所属流程收尾时写
+两路沿既有共同材料、固定顺序、质疑和降级规则，不额外调用
 ```
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| plan-case-review 的复核 | 依次输出说明、准备、执行和收尾 | `genPlanCaseAdversarialReview`（`:18`） | `test/gen-plan-case-adversarial-review.test.ts`：包含 plan-case-review 阶段的准备和执行文字 |
-| 输入材料 | 消费最新 Plan 修订和完整独立 CASE 候选，不改变公共材料结构 | 使用本次实际路径和全文 | 拒绝旧 Plan、其他 Plan 用例和省略场景 |
+| plan-case-review 的复核 | 在实际用例准备后、完整主审前依次输出说明、准备、执行和交接 | `genPlanCaseAdversarialReview`（`:18`） | `test/gen-plan-case-adversarial-review.test.ts`：包含 plan-case-review 阶段的准备和执行文字 |
+| 输入材料 | 消费最新 Plan 修订和同一实际 CASE 的完整正文；上下文只包含当时已有的准备材料，不改变字段结构 | 使用本次实际路径和全文 | 拒绝旧 Plan、其他 Plan 用例、省略场景和虚构已完成主审 |
 | 两个宿主 | 准备和执行文字按宿主由复核协议生成 | 同上 | `test/gen-plan-case-adversarial-review.test.ts`：两个宿主都生成 |
 
 ## Dependencies
@@ -30,4 +32,4 @@
 
 ## Tests
 
-`test/gen-plan-case-adversarial-review.test.ts`；另见 `test/plan-case-voice-rules.test.ts`。
+`test/gen-plan-case-adversarial-review.test.ts`；另见 `test/plan-case-voice-rules.test.ts`。核对产物准备后、完整主审前的调用位置，以及真实准备上下文、完整共同输入、原有两路和降级；生成文本检查不代替真实外审执行。

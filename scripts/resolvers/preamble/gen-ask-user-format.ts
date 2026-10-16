@@ -132,7 +132,10 @@ AskUserQuestion caps at 4 options. When a decision has 5+ real options, do
 NOT drop or merge them. Pick a compliant shape:
 
 - **Batch into ≤4-groups** — for coherent alternatives (e.g. version bumps,
-  layout variants). One call, 5th surfaced only if first 4 don't fit.
+  layout variants). Show every alternative before asking. Name every member in each group;
+  let the user choose a group, then an alternative from that group. Keep a caller-required
+  end/stop choice in every call and count it toward the four-option cap. Choosing a group
+  does not approve an alternative. Never hide later alternatives behind rejection of the first four.
 - **Split per-option** — for independent scope items (e.g. "build E1..E6?").
   Fire N sequential calls, one per option. Default to this when unsure.
 

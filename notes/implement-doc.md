@@ -12,8 +12,8 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
 
 - 以实际实现和本文件引用的产物合同为依据，不凭记忆补命令、字段或状态。
 - 上游产物的身份、目录、命名、固定节点和读写接口由其生产者合同定义。本 Skill 消费这些接口，不另定一份格式。
-- 基础机制按 gstack 的对应机制核对。只保留既定六类差异：去掉人物角色视角、排除其自身产品业务、排除用户明确不要的功能、同一机制由 TS 做得更严格、用户要求的业务、ParaX 自有动态构建。
-- Implement 的有计划／直接需求实施、TDD 和共享编码清单属于用户已确认的实施职责。不把其他 Skill 的专属工作搬入本 Skill，也不增加评审大军、额外编排或发布阶段。
+- 基础机制按 gstack 的对应职责核对；同一机制由 TS 保证严格执行，已定实施业务和 ParaX 自有动态构建按各自合同接入。
+- Implement 的有计划／直接需求实施、TDD 和共享编码清单属于用户已确认的实施职责。与其他 Skill 的职责边界按 Contract Relations 执行。
 - 公共前言与生成器保持封版；仅按各自合同引用现有能力。已有能力不能提供所需接口时报告具体缺口，不新增占位、生成器、命令、状态文件、指纹或兼容解析器。
 - 权限分别确认：允许实施不等于允许改 Plan，允许创建分支不等于允许提交，允许本地提交不等于允许推送或发布。遵守项目和用户已明确给出的约束。
 
@@ -26,7 +26,7 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
 | [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) | `choose`、选择优先级、候选命名、相关性与错误出口 | 保留准确 `PLAN_FILE` 与 `PLAN_SNAPSHOT`，按选择结果进入有计划或无计划路径 |
 | [Plan Eng Review](plan-eng-review-doc.md) | 工程结论、工程失败模式、任务和测试要求 | 判断实施条件并落实已确认的工程约束，不把 QA 清单当成 CASE |
 | [Plan Case Review](plan-case-review-doc.md) | 独立 CASE、Plan 归属和批准图关联 | 存在时完整读取和校验，转成实际测试；缺失与损坏分别处理 |
-| [Autoplan](autoplan-doc.md) / [Tasks Section](scripts/resolvers/gen-tasks-section.md) | 已发布 Plan 的任务节点及已交付的阶段任务来源 | 消费最终正式内容，不重新运行编排、发布阶段任务或猜测本轮阶段适用性 |
+| [Autoplan](autoplan-doc.md) / [Tasks Section](scripts/resolvers/gen-tasks-section.md) | 已发布 Plan 的任务节点及已交付的阶段任务来源 | 核对所需最终正式交付后消费；中途已存 CASE 不表示 Autoplan 已完成，不重新运行编排、发布阶段任务或猜测本轮阶段适用性 |
 | [Plan Design Review](plan-deisgn-review-doc.md#pdr-15) | `Approved Mockups` 的准确图片路径和文字约束 | 适用时读取实际图片；不拿目录当前批准替换 Plan 中的引用 |
 | [Design Consultation](design-consultation-doc.md)、[Design Shotgun](design-shotgun-doc.md) | 已发布根设计系统、Plan 设计文字或获准写回的图片引用 | 从各自正式目标消费；不把临时提案、Board 选择或 Taste 当成已经写回 Plan |
 | [Design System Policy](scripts/resolvers/gen-design-system-policy.md) | `consumer`、根系统与 Plan 设计节点 | 严格读取并应用，不创建或覆盖根 `DESIGN.md` |
@@ -46,18 +46,18 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
 | 工程失败模式 | Plan 的 `## Eng Review Failure Modes` | `PLAN_SNAPSHOT.engFailureModes` | 不写；不拿需求评审的失败模式冒充工程输出 |
 | 实施任务 | Plan 的 `## Implementation Tasks` | `PLAN_SNAPSHOT.implementationTasks`，结合完整需求理解 | 不替换 Plan 节点，不改写阶段 JSONL |
 | 阶段任务来源 | 上游实际交付、属于同一 Plan 的准确文件 | 需要核对来源时用现有 `parax-phase-tasks.ts read` 严格读取 | 不重新 publish 或 aggregate，不把历史文件存在当作本轮批准 |
-| CASE | `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/cases/<plan-stem>/CASE.md` | 按准确 Plan 的固定归属取得完整正文，执行已有校验 | 不改 CASE，不创建替代用例文件 |
+| CASE | `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md`；各部分按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从准确 Plan 文件名取得 | 按准确 Plan 的固定归属取得完整正文，执行已有校验 | 不改 CASE，不创建替代用例文件 |
 | 根设计系统 | 项目根 `DESIGN.md` | `parax-design.ts system check` 的完整结果 | 不写 |
 | Plan 设计与批准图 | 同一 Plan 快照中的设计节点和 `approvedMockups` | 设计语义用快照，图片用准确路径读取 | 不写批准、Taste 或图片引用 |
 | HTML／组件成品 | 用户指定或明确选中的准确设计目录 | `parax-design.ts finalized read "<exact-design-dir>"` 的完整源码与元数据 | 不覆盖原成品及其元数据；业务源码修改限于本次授权 |
 | 业务交付物 | 目标项目内与本次需求有关的源码、测试及必要配置或文档 | 先读完整相关实现和调用关系 | 按需求做最小完整修改 |
-| 实施证据 | 实际代码差异、测试结果和会话中的覆盖清单 | 恢复时重新核实 | 不另建 Implement 状态文件、清单副本或日志类型 |
+| 实施证据 | 实际代码差异、测试结果和会话中的覆盖清单 | 恢复时重新核实 | 用实际修改和验证结果核对进度 |
 | 公共经验记录 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) 与 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md) 管理的原项目存储 | 通过 search 取得并核实；只读到不算已应用 | 仅按既有门槛 log；退出成功才报告已保存 |
 | 公共决定记录 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) 与 [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md) 使用的原决定存储 | 问到过去决定时按恢复规则 search，不另加入口全量读取 | 仅在公共提问规则规定的已确认选择发生时 write；不新增独立决定收尾阶段 |
 | 测试失败待办 | 项目根 `TODOS.md`，格式归 [TODO Policy](scripts/resolvers/gen-todos-policy.md) | 不新增入口预读；只执行 failure 模式原有步骤 | 确认是既有失败且用户选择 Add 后写；Skip 不写，不代替 Ship 完成条目 |
 | 公共设置与恢复信息 | [Preamble](scripts/resolvers/gen-preamble.md) 管理的原配置与项目存储 | 按原会话、首次使用和恢复条件读取 | 只执行公共规则已授权的设置动作；不由 Implement 自动写检查点或另建恢复文件 |
 
-`<plan-stem>` 只去掉准确正式 Plan 文件名末尾的 `.md`，不根据标题、当前分支或重跑时间另造身份。CASE 归属、已有报告链接的一致性及批准图关联均引用 Case 的生产者合同。
+CASE 文件名取自准确正式 Plan 的用户、分支、日期和时间，不根据标题、当前分支或重跑时间另造身份。CASE 归属、已有报告链接的一致性及批准图关联均引用 Case 的生产者合同。
 
 公共记录不改变 Plan、CASE 和设计原件的只读边界。其路径、格式、确认条件和失败处理由对应公共合同拥有，不复制一套 writer，不把一次实施授权扩展成任意记录或配置写入授权。
 
@@ -102,6 +102,7 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
   → 核对本次需求输入
       ├─ 无 Plan 且已明确直接实施 → 跳过 Plan 专属工程和 CASE 输入
       └─ 有准确 Plan → 阅读完整需求，核对工程证据
+          ├─ 明确由 Autoplan 交接但所需最终结果未交付 → 保留已存 CASE 等实际内容，停止相关实施，不当作编排完成
           ├─ Ledger 不可读或损坏 → 停止
           ├─ 最新适用工程记录 issues_open → 停止生产写入，交回工程评审
           ├─ 没有适用记录 → 说明缺失，按已有决定或提问处理
@@ -114,7 +115,7 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
               └─ 无法取得明确决定 → 按公共提问规则等待或 BLOCKED
           → 核对同一 Plan 的 CASE
               ├─ 文件存在 → 完整读取；已有链接必须一致；校验结构与批准图关联
-              │   ├─ 有效且语义一致 → 作为补充行为约定，不缩减 Plan 范围
+              │   ├─ 有效且语义一致 → 作为补充行为约定，不缩减 Plan 范围；文件已存不表示主审或 Autoplan 交接已完成
               │   └─ 校验失败／语义冲突／接口不能提供所需证据 → 停止相关实施，回所属生产者
               ├─ 有引用却无文件／引用错指／文件不可读 → 停止，不视为可选缺失
               └─ 文件和引用都无 → 按已有决定或提问选择
@@ -235,7 +236,7 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
 
 完整阅读当前 Plan 的需求、范围、非目标、约束、验收要求、风险和全部适用评审结果。字段和可选节点的结构有效性由共享 reader 决定，Implement 不另设标题存在检查，不从 REPORT 表格反推完整需求。
 
-工程失败模式使用 `engFailureModes`；需求评审失败模式和其他节点仍按各自实际含义阅读。实施任务使用 `implementationTasks`，但不能把任务列表之外的已确认需求排除在实施范围外。上游已交付阶段文件可用于核对任务来源，不在 Implement 中重做 Autoplan 的阶段选取和聚合。
+工程失败模式使用 `engFailureModes`；需求评审失败模式和其他节点仍按各自实际含义阅读。实施任务使用 `implementationTasks`，但不能把任务列表之外的已确认需求排除在实施范围外。上游已交付阶段文件可用于核对任务来源，不在 Implement 中重做 Autoplan 的阶段选取和聚合。 明确从 Autoplan 接续实施时，核对它实际交付的正式 Plan 和本次所需最终结果；仅 Case 阶段已保存文件而编排仍未交付时，按未完成交接停止相关实施，不从工作稿或历史结果补成完成。用户独立运行 Implement 仍按本 Skill 原有输入规则处理，不新增 Case clean 记录或必跑 Autoplan 的条件。
 
 通过 `parax-review-log.ts read` 取得严格记录及当前 HEAD。Ledger 错误停止；合法空历史按证据缺失处理。选择最近七天内、`plan` 与准确 Plan basename 一致的各类最新记录；存储分支不同不使 Plan 绑定失效，没有 Plan 绑定的记录不算该需求的评审证据。
 
@@ -257,7 +258,7 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
 - 文件存在就完整读取并校验；报告尚未收尾不能成为忽略该文件的理由，也不能仅凭文件存在宣称上游交接已完成。
 - 已有链接必须指向当前 Plan 的固定 CASE 位置。有引用却无目标、错指其他文件、文件不可读或结构错误都停止相关实施，不能改走“没有 CASE”的分支。
 
-校验调用现有 `parax-case-validate.ts <plan-or-case-body.md>`，正式 Plan 输入的独立文件读取和批准图关联遵守 [Behavior Review](plan-case-review-doc.md#behavior-review)。独立正文的 `VALID_CASE` 不代表关联已检查；批准图来自所用完整严格 Plan 的 `approvedMockups`，不自行过滤路径或另写解析器。接口不能提供所属合同要求的证据时，报告具体缺口并停止依赖该证据的实施，不宣称通过。
+校验调用现有 `parax-case-validate.ts <plan-or-case-body.md>`，正式 Plan 输入的独立文件读取和批准图关联遵守 [Case Preparation](plan-case-review-doc.md#case-preparation-and-independent-review)。独立正文的 `VALID_CASE` 不代表关联已检查；批准图来自所用完整严格 Plan 的 `approvedMockups`，不自行过滤路径或另写解析器。接口不能提供所属合同要求的证据时，报告具体缺口并停止依赖该证据的实施，不宣称通过。
 
 完整 CASE 与完整 Plan 一起指导实施。结构有效不等于场景语义完整，更不等于测试已经存在或执行。图像关联或行为约定与 Plan 冲突时报告准确冲突，交回 Case 或相应规划生产者处理，不选择一份覆盖另一份。
 
@@ -277,7 +278,7 @@ HTML／组件成品仅在用户指定或明确选择准确来源后使用，不�
 
 ## Establish Progress
 
-先引用现有 CodeGraph 探测规则，核对相关实现、调用者和依赖；不可用时沿公共退路查找，不建立第二套代码索引。先读项目 `CLAUDE.md` 和已有 `TESTING.md` 中的测试说明，已有明确命令直接沿用；否则核对构建配置、声明脚本或 Make 目标及真实测试文件，包括源码旁和源码内测试。有任意已有测试证据就沿用既有设施，命令不明确时先确认，不猜命令运行或另搭一套。缺少测试脚本、`tests/` 或 `__tests__/` 目录不能证明没有测试设施；情况不明时继续核实或询问，不进入无设施分支。
+先引用现有 CodeGraph 探测规则，核对相关实现、调用者和依赖；不可用时沿公共退路查找。先读项目 `CLAUDE.md` 和已有 `TESTING.md` 中的测试说明，已有明确命令直接沿用；否则核对构建配置、声明脚本或 Make 目标及真实测试文件，包括源码旁和源码内测试。有任意已有测试证据就沿用既有设施，命令不明确时先确认，不猜命令运行或另搭一套。缺少测试脚本、`tests/` 或 `__tests__/` 目录不能证明没有测试设施；情况不明时继续核实或询问，不进入无设施分支。
 
 进度依据是实际代码差异和磁盘上的测试，而不是 Plan 勾选、模型记忆或单独进度文件。
 
@@ -369,6 +370,7 @@ Skill 或必需 Section 不可读取、用户取消、业务执行失败、所�
 | 工程证据缺失／可能过期／内容缺口 | 说明影响，先评审或仅本轮明确继续 | 提交距离、真实内容、公共提问 | 命令失败不是零距离；不虚构修改历史或通过记录 |
 | 工程问题选择重评／本轮继续／无决定 | 停止生产写入／带限制继续／等待或 BLOCKED | 复用已有明确决定 | 不按评审时间先后另设顺序门禁 |
 | CASE 文件存在 | 完整读取并核对已有引用、结构、图像与行为 | 准确 Plan 归属及已有校验 | 不因报告未收尾忽略文件，不以 VALID_CASE 代替关联或语义证据 |
+| Autoplan 所需最终交付未完成 | 不以中途已存 CASE 认定整轮完成 | 核对正式 Plan、实际交接结果与未完成事项，停止相关实施 | 已存文件仍读取，不改为缺席；独立 Implement 不增 Case clean 或 Autoplan 必跑门槛 |
 | CASE 引用错／目标丢失／不可读／校验或语义冲突 | 停止相关实施，回所属生产者 | 报准确文件与问题 | 不当正常缺席，不换目标、不自行改 CASE |
 | CASE 文件和引用都无 | 先补 Case／经典 TDD／等待或 BLOCKED | 用户选择先补则停止相关实施；已有经典 TDD 决定不重问 | 不强制所有任务都补 CASE，不在 Implement 执行 BDD 评审 |
 | 设计不适用／可选来源正常缺席 | 按需求继续 | 只消费本次适用来源 | 不把设计材料设成全部实施的前置条件 |
@@ -459,7 +461,7 @@ Plan、工程、Case 和设计的生产者继续拥有其 schema、写入、批�
 | Design Shotgun | 获准写回 Plan 的图片引用，或用户明确选定的实际设计来源 | 不把 Board 选择、Taste 或目录批准自动当成 Plan 引用 | 未交付或未选定的材料不强制读取，不代为写回 |
 | Plan Case Review | 准确 Plan 对应的独立 CASE 及已有报告链接 | 完整行为约定进入真实测试，不替代完整 Plan 范围；不消费内嵌 CASE | 文件与引用都无才缺席；坏引用、丢目标和冲突停止相关实施 |
 | Plan Eng Review | 同一 Plan 的工程内容、engFailureModes、任务和实际 Ledger 结论 | 按实际范围与状态实施，缺少证据不伪造通过 | 按工程证据分支处理；QA 清单不设为 Implement 前置 |
-| Autoplan | 最终已发布的同一 Plan、CASE、准确阶段任务及限制 | 消费正式结果，不重选任务阶段、不重新发布聚合 | 不以工作稿、候选 CASE 或历史文件冒充本轮最终交付 |
+| Autoplan | 最终已发布的同一 Plan、CASE、准确阶段任务及限制 | 消费正式结果，不重选任务阶段、不重新发布聚合 | 不以工作稿、中途保存的 CASE 或历史文件冒充本轮最终交付；所需结果未交付停止相关实施，独立调用不增加 Case clean 门槛 |
 | Design HTML | 用户明确选定的成品源码和严格元数据 | 只把所需内容接入业务项目；实际依赖归业务包 | 不要求先生成成品，不自动挑最新，不覆盖设计原件 |
 | Design Review | 已有业务代码和实际验证限制 | 纳入进度核对；设计分数、报告和截图不等于代码测试通过 | 不把运行过设计审查设为实施条件；已有改动仍受工作区保护 |
 | Review | 需求来源、适用材料、真实代码差异、逐项验证和限制 | 给出交接信息，不自动运行，不代替其准入判断 | 无 Plan 时交明确直接需求；未提交时如实交工作区差异 |
@@ -479,10 +481,10 @@ Plan、工程、Case 和设计的生产者继续拥有其 schema、写入、批�
 | 未提交工作须保护 | gstack `qa/SKILL.md.tmpl:75–91`、`design-review/SKILL.md.tmpl:61–77`；[Design Review](design-review-doc.md):382 的 Setup 工作树规则 | 入口先检查，按明确选择和实际权限执行 commit／stash／abort；暂存结束后恢复，失败保留并报告；不搬入其逐问题修复或发布业务 |
 | 提交、推送和发布职责 | gstack `ship/SKILL.md.tmpl:6–8,94–96` | Implement 不执行 Ship；分支及提交遵守已有明确权限，推送与发布不从实施权限推导 |
 | 独立 CASE、工程节点、设计产物 | 本文件 Contract Relations 中的 ParaX 生产者合同 | 用户要求的业务和既有 TS 产物读写；完整按生产者接口接线，不自造字段或身份 |
-| 完整需求与 CASE 的范围 | [Plan Eng Review](plan-eng-review-doc.md):486–490 的完整 Plan 测试覆盖要求；[Case 输入规则](plan-case-review-doc.md):224 | 先逐项核对完整 Plan，再核对适用 CASE；配置、文件边界与提交要求不因未写成 BDD 而遗漏 |
-| Plan 选择与上游修订 | [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md)、[Formal Plan](plan-doc.md#formal-plan)、[Engineering Inputs](plan-eng-review-doc.md):319–324 | 分支变化前选定并保留准确路径；区分原地修订与新发布文件，重新核对实际交付的完整输入 |
+| 完整需求与 CASE 的范围 | [Test Coverage Audit](plan-eng-review-doc.md#7-test-coverage-audit) 的完整 Plan 测试覆盖要求；[Case Inputs](plan-case-review-doc.md#upstream-consumption) | 先逐项核对完整 Plan，再核对适用 CASE；配置、文件边界与提交要求不因未写成 BDD 而遗漏 |
+| Plan 选择与上游修订 | [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md)、[Formal Plan](plan-doc.md#formal-plan)、[Engineering Inputs](plan-eng-review-doc.md):317–322 | 分支变化前选定并保留准确路径；区分原地修订与新发布文件，重新核对实际交付的完整输入 |
 | 经确认调用上游并返回 | gstack `plan-ceo-review/SKILL.md.tmpl:163–179`、`scripts/resolvers/composition.ts:40–47`；[Prerequisite Offer](scripts/resolvers/gen-benefits-from.md):14–23 | 复用提议、读取已有 Skill、完成后返回的做法；只借调用方式，不给 Implement 新增通用调用器或缺 Plan 占位。生产者的发布和记录按 ParaX 合同保留；规划缺口未解决仍按本 Skill 原停止规则处理 |
-| 同一 Plan 重梳与独立 Plan 发布 | [Plan Review](plan-review-doc.md):325；[Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md):49–78；[Formal Plan](plan-doc.md#formal-plan) | 需求评审调用 Plan 梳理后修订同一目标；独立 Plan 发布新文件。Implement 只交付问题并消费实际返回，不挪用需求评审的写入权限，也不自行新增重梳流程 |
+| 同一 Plan 重梳与独立 Plan 发布 | [Plan Review](plan-review-doc.md):322；[Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md):49–78；[Formal Plan](plan-doc.md#formal-plan) | 需求评审调用 Plan 梳理后修订同一目标；独立 Plan 发布新文件。Implement 只交付问题并消费实际返回，不挪用需求评审的写入权限，也不自行新增重梳流程 |
 | 分支状态、名称和远端碰撞 | 用户确认的分支策略；ParaX `bin/parax-branch-policy.ts:301–380`、`lib/branch-policy.ts:96–102,184–234` | 复用现有 status／suggest／validate 和闭集结果；不重写命名器，不把建议名称当作创建授权 |
 | 同一 Plan 的跨分支工程记录 | ParaX `bin/parax-review-log.ts:526–538,2433–2445`；[Plan Eng Review](plan-eng-review-doc.md) | 保留当前分支普通记录与跨分支 Plan 绑定记录的读取；消费状态与适用条件以工程合同为准 |
 | 差异基准与已有进度 | ParaX `skills/implement/SKILL.md.tmpl:278–287` | 沿用远端 merge-base、本地 merge-base、未知三种结果；覆盖对象仍是完整需求，不因 CASE 或空 diff 缩小范围 |
@@ -492,14 +494,14 @@ Plan、工程、Case 和设计的生产者继续拥有其 schema、写入、批�
 | Mock 与测试辅助代码 | ParaX `skills/tdd/SKILL.md.tmpl:392–399`、`skills/tdd/testing-anti-patterns.md` | 添加 mock 或测试辅助代码前读取既有说明，验证业务行为而非 mock 本身；不增加另一套测试规则 |
 | 共享编码清单与结束核查 | 用户确认的编写清单；ParaX `skills/checklists/SKILL.md.tmpl:20–56`、`skills/implement/SKILL.md.tmpl:315–327,362–372`；gstack `review/SKILL.md.tmpl:129–143,203–217` | 保留按修改范围选择、实际读取、列检查依据、修正并重测的步骤；不搬入 Review 专属清单或评审编排 |
 | 固定依赖的包定位与安装参数 | gstack `design-html/SKILL.md.tmpl:248–256`；ParaX `bin/parax-pretext-install.ts:23–27,35–76` | 沿用所属业务包定位和四种包管理器的固定版本参数；安装结果仍须按 Design 的真实依赖与 lockfile 要求核对，不把整份安装器当作已验证结论 |
-| 公共前言与生成器 | 本文件 Existing Capabilities；前序 Skill 的公共合同边界 | 第六类差异：共用 ParaX 已定工具，只核对本 Skill 的调用位置、参数与结果消费，不重新与 gstack 对齐内部实现 |
+| 公共前言与生成器 | 本文件 Existing Capabilities；前序 Skill 的公共合同边界 | 共用 ParaX 已定动态工具，只核对本 Skill 的调用位置、参数与结果消费，不重新与 gstack 对齐内部实现 |
 
 ## Verification
 
 验证本 Skill 的入口、实际读写消费、编码顺序、失败出口和交接，不借此运行或改造全部规划、QA、Review、Ship 流程。
 
 - 先读 gstack 同类型测试，再复用本项目已有 Implement、TDD、设计消费者和工程证据测试。没有同名业务测试时按散文、脚本、CLI 和真实模型行为分别选方法，不按测试名字推断覆盖。
-- 免费验证覆盖两个入口、分支状态、坏 Plan／Ledger／CASE、工程状态、可选产物缺失、准确来源、差异基准、已有进度、清单选择、TDD 分支（已有测试但无测试脚本或指定目录、源码内测试、设施情况不明、确认无设施及获准例外）、提交权限及下游交接。CASE 区分文件与引用均无、文件存在而报告未收尾、有引用但目标丢失、错指与校验失败；公共调用核对直接引用和间接调用的位置、输入、返回及失败出口。所有 CLI 参数和 reader 返回均以真实接口为准。
+- 免费验证覆盖两个入口、分支状态、坏 Plan／Ledger／CASE、工程状态、可选产物缺失、准确来源、差异基准、已有进度、清单选择、TDD 分支（已有测试但无测试脚本或指定目录、源码内测试、设施情况不明、确认无设施及获准例外）、提交权限及下游交接。CASE 区分文件与引用均无、文件存在而报告未收尾、有引用但目标丢失、错指与校验失败；公共调用核对直接引用和间接调用的位置、输入、返回及失败出口。所有 CLI 参数和 reader 返回均以真实接口为准。 Autoplan 中途已存 CASE 但所需最终结果未交付时停止相关实施；明确独立调用仍按自身输入和工程规则，不增加 Case clean 前置。
 - 场景核对须包含：CASE 用例已通过但 Plan 仍有未完成工作；无 CASE 时完整需求仍实施；默认 Plan 选定后创建或切换分支仍沿用原准确路径，比较基线按最终分支取得；规划缺口的现在运行／稍后处理、读取失败、取消、业务失败、未交付所需结果和成功返回；上游已交付时不重复调用；需求评审重梳仍由原入口拥有，评审原地修订与 `/plan` 发布新文件分别重读正确输入，无 Plan 的材料变化仍走直接需求路径；工作区提交、暂存、退出、授权限制、动作失败及结束恢复，不把恢复的原有改动当成本轮验证成果。
 - 付费验证须单独获准，覆盖最短完整实施路径及必要失败分支，核对真实读取、测试红绿顺序、写入边界、实际命令结果和提问。模型返回一个表示“应该这样做”的 JSON，不等于真实执行了 Implement。
 - HOME、状态目录和临时目录隔离，保留真实认证边界，不读取、复制或修改操作者认证文件。测试不能改写真实项目分支、Plan、CASE 或状态目录。

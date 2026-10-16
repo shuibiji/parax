@@ -9,10 +9,10 @@ import {basename, join} from "node:path";
 import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 
 describe("gen-plan-file-review-report", () => {
-    test.each(["plan-review", "plan-case-review", "codex"])("%s preserves the independent CASE link and terminal report", (skill) => {
+    test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review", "codex"])("%s preserves the independent CASE link and terminal report", (skill) => {
         const output = genPlanFileReviewReport(skill);
         expect(output).toContain("Plan Case Review");
-        expect(output).toContain("CASE.md");
+        expect(output).toContain("actual filename");
         expect(output).toContain("Findings");
         expect(output).not.toContain("preserves an optional terminal");
         expect(output).not.toContain("places the review report immediately before it");
@@ -54,6 +54,10 @@ describe("gen-plan-file-review-report", () => {
         expect(pdr).toContain('"{issues_found} issues, {unresolved} unresolved"');
         expect(pdr).toContain("Do not invent scores or decision counts for Autoplan records");
         expect(output).toContain("use the matching standalone or Autoplan field set above");
+        expect(output).toContain("<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md");
+        expect(output).toContain("Replace only the trailing Plan artifact type");
+        expect(output).toContain("not occurrences in the user or branch name");
+        expect(output).not.toContain("cases/<plan-stem>/CASE.md");
     });
     test("omitted caller keeps the generic report branch", () => {
         expect(genPlanFileReviewReport()).toBe(genPlanFileReviewReport("codex"));

@@ -1110,9 +1110,44 @@ export class BrowserManager {
             ].join(",");
             const locator = page.locator(interactiveSelector);
             const count = Math.min(await locator.count(), 500);
+            const locators = Array.from({length: count}, (_, index) => locator.nth(index));
+            const cursorSelectors = await page.evaluate((limit) => {
+                const selectors: string[] = [];
+                for (const element of document.querySelectorAll("*")) {
+                    if (selectors.length >= limit) {
+                        break;
+                    }
+                    if (element === document.documentElement
+                        || element.matches("a,button,input,select,textarea,[role]")
+                        || element.closest("[data-parax-hidden]")) {
+                        continue;
+                    }
+                    const style = window.getComputedStyle(element);
+                    if (style.display === "none" || style.visibility === "hidden"
+                        || element.getClientRects().length === 0) {
+                        continue;
+                    }
+                    if (style.cursor !== "pointer" && !element.hasAttribute("onclick")
+                        && !(Number.parseInt(element.getAttribute("tabindex") ?? "", 10) >= 0)) {
+                        continue;
+                    }
+                    // 引用不依赖临时隐藏标记，清理标记后仍定位同一元素
+                    const parts: string[] = [];
+                    let current = element;
+                    while (current.parentElement) {
+                        const parent = current.parentElement;
+                        const childIndex = Array.from(parent.children).indexOf(current) + 1;
+                        parts.unshift(`${current.tagName.toLowerCase()}:nth-child(${childIndex})`);
+                        current = parent;
+                    }
+                    selectors.push(parts.join(" > "));
+                }
+                return selectors;
+            }, 500 - count);
+            locators.push(...cursorSelectors.map((selector) => page.locator(selector)));
             const items: Array<Record<string, unknown>> = [];
-            for (let index = 0; index < count; index++) {
-                const item = locator.nth(index);
+            for (let index = 0; index < locators.length; index++) {
+                const item = locators[index]!;
                 const details = await item.evaluate((element) => {
                     const labels = (element as unknown as {
                         labels?: ArrayLike<{textContent: string | null}>;

@@ -14,7 +14,7 @@
 
 | Producer | Consumer | Artifact and reader | Timing and boundary |
 |---|---|---|---|
-| [/plan](plan-doc.md#formal-plan)、[/design-consultation](design-consultation-doc.md#consultation-system) | /design-shotgun | 正式 Plan 背景、根 DESIGN.md；Plan reader / system check | 有则读取并用于 brief；不把 Plan 的 Approved Mockups 图片新增为生成输入 |
+| [/plan](plan-doc.md#formal-plan)、[/design-consultation](design-consultation-doc.md#consultation-system) | /design-shotgun | 正式 Plan 背景、根 DESIGN.md；Plan reader / system check | 只采用适用 Plan 背景；无候选、全部不相关或全部不采用时继续独立探索；根系统按 system check 读取，不把 Plan 的 Approved Mockups 图片新增为生成输入 |
 | 已选设计目录 | /design-shotgun | [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的批准 reader 与准确 PNG | 作为原图只消费明确选中的来源；Revisit 明确复用当前磁盘图片，不宣称恢复旧轮次 |
 | 当前项目已有批准记录 | /design-shotgun | `approved.json`；公共 `approval read` | 概念前最多读十份作为偏好背景，不自动选为本轮原图，不写回 Taste |
 | /design-shotgun | [Consultation](design-consultation-doc.md#consultation-workflow) 和 Shotgun | `taste-profile.json`；`taste show` | 本 Skill 按已确认拒绝或成功批准写；其他入口的读取和写入权限由各自合同及其公共引用定义 |
@@ -27,7 +27,7 @@
 
 公共动态构建是独立工具合同，本合同不是它的第二份定义。调用时直接遵守下表链接中的输入、输出、确认、失败和宿主规则；这里只规定本 Skill 在哪一步引用、提供哪些业务信息以及怎样使用结果。流程图和分支表中的“按公共合同执行”包含该合同的全部适用分支，不另抄一份公共流程。
 
-公共规则仅以 `notes/scripts/` 下对应合同为准。本 Skill 不保留与之相反的覆盖条款，不以引用为由修改动态合同、生成器、代码、脚本、注册表或公共测试。现有工具不能表达某项业务要求时，应报告准确输入/输出或调用位置的缺口，不能在本合同里私自重定义工具或新增机制。
+公共规则仅以 `notes/scripts/` 下对应合同为准。本 Skill 按这些合同引用公共规则，不以引用为由修改动态合同、生成器、代码、脚本、注册表或公共测试。现有工具不能表达某项业务要求时，应报告准确输入/输出或调用位置的缺口，不能在本合同里私自重定义工具或新增机制。
 
 前言顺序引用 [Preamble](scripts/resolvers/gen-preamble.md)；问题格式、工具选择和等待引用 [Question Format](scripts/resolvers/preamble/gen-ask-user-format.md)；会话恢复引用 [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md)；完成状态引用 [Completion Status](scripts/resolvers/preamble/gen-completion-status.md)。各入口自己的业务决定仍写在本合同，不用另一入口的确认代替它。
 
@@ -37,9 +37,9 @@
 | [gen-ask-user-format](scripts/resolvers/preamble/gen-ask-user-format.md) | 当前待决定事项 | 本 Skill 的每次提问 | 真实用户决定或公共失败出口 |
 | [gen-context-recovery](scripts/resolvers/preamble/gen-context-recovery.md) | 当前 Skill 和会话上下文 | 公共前言约定的触发位置 | 可用上下文提示，不作为业务完成证据 |
 | [gen-completion-status](scripts/resolvers/preamble/gen-completion-status.md) | 本轮实际完成与限制 | 结束或受阻 | 公共状态和实际证据边界 |
-| [gen-design-runtime](scripts/resolvers/gen-design-runtime.md) | shotgun、准确设计目录、实际原标签列表、完整 briefs | Setup、概念前 UX、视觉反馈与批准 | 准确 PNG、反馈、批准与适用 Taste 结果 |
+| [gen-design-runtime](scripts/resolvers/gen-design-runtime.md) | shotgun、准确设计目录、实际原标签列表、完整 briefs | 入口只查图片能力并载入 UX；完整输入确认后的生成检查、视觉反馈与批准 | 准确 PNG、反馈、批准与适用 Taste 结果 |
 | [gen-design-system-policy](scripts/resolvers/gen-design-system-policy.md) | consumer | 上下文读取 | 根系统及已有 Plan 设计约束，只读 |
-| [gen-plan-selection-policy](scripts/resolvers/gen-plan-selection-policy.md) | standalone / 准确目标 | 背景读取；选择 Plan 写回时 | 准确 Plan 快照 |
+| [gen-plan-selection-policy](scripts/resolvers/gen-plan-selection-policy.md) | standalone / 本次写回的准确目标 | 仅在结尾选择 C 写回 Plan 后 | 准确写入目标及完整 Plan 快照，不用于入口可选背景发现 |
 | [gen-prior-decisions](scripts/resolvers/gen-prior-decisions.md) | 当前项目 | 入口 | 设计约束 |
 | [gen-capture-decisions](scripts/resolvers/gen-capture-decisions.md#design-decisions) | 用户明确确认的长期决定 | 入口载入规则；每次确认长期决定时立即执行 | 实际记录结果，随后继续原业务步骤 |
 | [gen-capture-learnings](scripts/resolvers/gen-capture-learnings.md) | design-shotgun | 结束前 | 适用经验 |
@@ -53,16 +53,20 @@
 
 ```text
 At any stage: confirmed durable decision → public capture immediately → resume that stage
-Entry → public image setup / browser status / prior decisions / immediate decision rule → choose an input
-  ├─ new / improve: five context items → public UX / Taste / up to ten prior approval records
+Entry → existing public image capability check only / browser status / prior decisions / immediate decision rule / public UX → choose an input
+  ├─ new / improve: project/system context + optional Plan background
+  │    exact background path → strict read; otherwise canonical discovery → strict reads
+  │    relevant content → prefill; none / all irrelevant / all declined → continue without Plan background
+  │    discovery or strict-read error → report and stop, not missing background
+  │    → five context items (max two clarification rounds) → Taste / up to ten prior approval records
   │    → entry design directory → concepts / actual source analysis
   │    → concept changes (max two rounds) / add / drop → confirmed count/cost/briefs
-  │    → generate/check → show actual variants → public Board
+  │    → public Generate and Inspect (reuse successful capability check) → show actual variants → public Board
   └─ Revisit: current disk images → read/check → confirm nonempty original-label list → public Board
        regenerate → confirm reference use and briefs → new / improve generation path
 public feedback / confirmed rejection Taste → final approval/read → approved Taste
-  → iterate / recommend HTML / explicitly publish complete Plan mockups / done
-       Plan missing → retain approved images, report no writeback, recommend Plan
+  → iterate / recommend HTML / C: select exact Plan then publish complete mockups / done
+       no applicable writeback target → retain approved images, report no writeback, recommend Plan
   → learning → exact artifact handoff
 ```
 
@@ -71,17 +75,19 @@ public feedback / confirmed rejection Taste → final approval/read → approved
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 长期决定 | 用户确认长期决定时立即记录，随后返回当前步骤 | 入口载入 [Capture Decisions](scripts/resolvers/gen-capture-decisions.md#design-decisions)；新决定、改口、不适用和失败按公共规则 | 无 Plan 也可记录，不等产物保存，不在收尾重复记录 |
-| 入口选择 | 新探索、准确原图改进或 Revisit | 发现批准候选只供选择；选中后严格读并看图 | 无候选与读取失败分开，不自动选最近 |
-| 上下文 | 五项上下文，最多两轮补问后明示假设 | 项目、系统和可选 Plan 作背景 | 生成前的输入、数量和费用决定不因轮数上限省略 |
-| 偏好与概念 | 概念前 UX/Taste 与最多十份批准背景；不读 Prior Learnings | 引用公共 reader；本入口准备 screen/date 目录；方案字体、配色和布局各自不同 | 不把历史背景自动变成本轮原图；相似方案重做较弱项，不用偏好覆盖当前决定 |
+| 入口选择 | 入口展开 UX 规则后，选择新探索、准确原图改进或 Revisit | 发现批准候选只供选择；选中后严格读并看图 | 三种路径均已取得同一 UX 规则；无候选与读取失败分开，不自动选最近 |
+| 上下文 | 五项上下文，最多两轮补问后明示假设 | 项目、系统和适用的可选 Plan 内容预填，不确定或冲突的内容在原有补问中澄清 | 生成前的输入、数量和费用决定不因轮数上限省略 |
+| 可选 Plan 背景 | 只采用相关内容；无候选、全部不相关或全部不采用时继续独立探索 | 明确背景路径直接 read-published；否则沿用 Formal Plan 规范发现并逐份严格读取 | 不要求选中 Plan，不把背景路径当已确定的写入目标，不把文件名或时间当相关性证明 |
+| Plan 背景读取失败 | 发现或严格读取失败时报告并停止 | 保留准确失败位置，不采用部分发现结果，不替换明确路径 | 错误不当缺席，不据此跳过严格读取 |
+| 偏好与概念 | 应用入口 UX 规则；概念前读取 Taste 与最多十份批准背景；不读 Prior Learnings | 引用公共 reader；本入口准备 screen/date 目录；方案字体、配色和布局各自不同 | 不把历史背景自动变成本轮原图；相似方案重做较弱项，不用偏好覆盖当前决定 |
 | 概念调整 | 修改概念最多两轮；也可增减方案 | 更新完整列表和 briefs 后重新确认 | 没有真实生成批准不花费图片额度，轮数上限不是同意 |
 | 原图获取 | 运行页面真实截图或用户准确图片 | 受管截图后复制 current.png；与生成目标重合的输入先留副本 | 实际读取像素，失败不采用旧同名文件 |
 | 原图缺失 | 提供准确图、明确改文字探索或停止 | 停在输入步骤，保留已确认上下文 | 不声称已完成截图分析 |
 | Revisit | 复用当前磁盘实际图片，不先生成 | 读图检查、原标签与路径确认后引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) | 首次重选不做新生成数量/费用确认；不宣称恢复上轮整套图，参考输入不新记批准 |
 | Revisit 后再生成 | 先确认参考用途及完整 briefs | 再进入新探索或原图改进 | 不把任意新方案自动当原图 |
-| 生成及更换原图 | 完整列表和 briefs 确认后执行公共视觉 | 重生沿同一输入分析；明确换图则重读重确认；检查后先展示实际图片再开 Board | current.png 不进比较列表、批准和 Plan；不拿旧失败图片作本轮结果 |
+| 生成及更换原图 | 上下文、概念、数量／费用、完整 briefs、准确目录和原标签列表确认后执行公共生成检查，复用本轮成功的能力检查 | 重生沿同一输入分析；明确换图则重读重确认；检查后先展示实际图片再开 Board | current.png 不进比较列表、批准和 Plan；不拿旧失败图片作本轮结果 |
 | 批准与 Taste | 消费公共真实返回后才进入结尾 | 引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) | 成功结果不被后续失败撤销或重复写 |
-| 结尾选择 | 迭代、推荐 HTML、写回 Plan 或结束 | 一次四选项；只有写回选项修改正式 Plan | 背景 Plan 不是写回授权；不自动运行 HTML |
+| 结尾选择 | 迭代、推荐 HTML、写回 Plan 或结束 | 一次四选项；只有选择 C 后才确定准确写入目标并执行写回 | 背景 Plan 不是写回授权；不自动运行 HTML |
 | Plan output affects earlier reviews | 写回改变行为或设计约束时说明旧用例、工程结论的影响 | 按手动链给适用建议，不自动同步或重跑 | 仅图片记录修改不冒称重新完成 Case 或工程评审 |
 | Plan 写回 | 保留其他 screen，替换或确认移除后写完整列表 | 准确 Plan → 唯一修订 → replace-mockups → 发布/读回 | 正式 Plan 结构不变，交付真实结果 |
 | 写回目标缺失 | 保留已批准图片，说明未写回并推荐 /plan | 只在选择 C 后检查准确正式 Plan；无目标不进入修订 | 不新建 Plan，不把图片批准当作 Plan 发布 |
@@ -90,17 +96,19 @@ public feedback / confirmed rejection Taste → final approval/read → approved
 
 ```text
 长期决定 → 用户确认长期决定时立即记录，随后返回当前步骤
-入口选择 → 新探索、准确原图改进或 Revisit
-上下文 → 五项上下文，最多两轮补问后明示假设
-偏好与概念 → 概念前 UX/Taste 与最多十份批准背景；不读 Prior Learnings
+入口选择 → 入口展开 UX 规则 → 新探索、准确原图改进或 Revisit
+上下文 → 适用资料预填五项上下文，最多两轮补问后明示假设
+可选 Plan 背景 → 明确背景路径直接严格读；否则规范发现并逐份严格读 → 只用相关内容；无候选、全部不相关或全部不采用时继续独立探索
+Plan 背景读取失败 → 报告准确失败位置并停止，不当缺席
+偏好与概念 → 应用入口 UX 规则；概念前读取 Taste 与最多十份批准背景；不读 Prior Learnings
 概念调整 → 修改概念最多两轮；也可增减方案
 原图获取 → 运行页面真实截图或用户准确图片
 原图缺失 → 提供准确图、明确改文字探索或停止
 Revisit → 复用当前磁盘实际图片，不先生成
 Revisit 后再生成 → 先确认参考用途及完整 briefs
-生成及更换原图 → 完整列表和 briefs 确认后执行公共视觉
+生成及更换原图 → 上下文、概念、数量／费用、完整 briefs、准确目录和原标签列表确认后执行公共生成检查，复用本轮成功的能力检查
 批准与 Taste → 消费公共真实返回后才进入结尾
-结尾选择 → 迭代、推荐 HTML、写回 Plan 或结束
+结尾选择 → 迭代、推荐 HTML、写回 Plan 或结束；只有选择 C 后才确定准确写入目标
 Plan output affects earlier reviews → 写回改变行为或设计约束时说明影响，按手动链给适用建议；不自动同步或重跑
 Plan 写回 → 保留其他 screen，替换或确认移除后写完整列表
 写回目标缺失 → 保留已批准图片，说明未写回并推荐 /plan
@@ -110,9 +118,13 @@ Plan 写回 → 保留其他 screen，替换或确认移除后写完整列表
 
 ## Context, Concepts and Source Images
 
-入口先执行共享前言和图片后端检查（`DESIGN_SETUP`），并由本入口调用已有 `bun ${PARAX_ROOT}/bin/parax-browser.ts status`，保留 `available` 与 `reason` 供原图步骤使用；读取 `PRIOR_DECISIONS`（读法与[Prior Decisions](scripts/resolvers/gen-prior-decisions.md)相同），不读取 Prior Learnings（gstack shotgun 不读取），再区分新的视觉探索、以原图为依据的改进，以及 Existing Design Inputs 中的 Revisit。三者都可独立运行。新探索与原图改进先取得五项上下文：谁使用、要完成的任务、当前实现、进入和离开页面的用户流、空/加载/错误/长内容等边界状态。读取现有页面与组件、通过 `system check` 消费根 `DESIGN.md`，并引用 [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) 的 `standalone` 模式取得上游 [正式 Plan](plan-doc.md#formal-plan) 背景（对应 gstack shotgun Step 1 自动读取 office-hours 产物）；已有批准输入按上文 strict reader 和实际 PNG 顺序消费。已有资料预填，补问最多两轮，随后明示仍未确认的假设；准确输入、生成数量和费用确认仍是生成前必需的决定。默认遵守既有系统，用户明确同意的偏离进入所有相关 briefs。
+入口执行共享前言，并只执行 `DESIGN_SETUP` 中已有图片能力检查。随后在入口调用已有 `bun ${PARAX_ROOT}/bin/parax-browser.ts status`，保留 `available` 与 `reason` 供原图步骤使用；读取 `PRIOR_DECISIONS`（读法与[Prior Decisions](scripts/resolvers/gen-prior-decisions.md)相同），并在历史会话或输入选择之前展开现有 `UX_PRINCIPLES`；不读取 Prior Learnings（gstack shotgun 不读取），再区分新的视觉探索、以原图为依据的改进，以及 Existing Design Inputs 中的 Revisit。三者都可独立运行。新探索与原图改进先取得五项上下文：谁使用、要完成的任务、当前实现、进入和离开页面的用户流、空/加载/错误/长内容等边界状态。读取现有页面与组件、通过 `system check` 消费根 `DESIGN.md`，并按下述方式读取可选的 [正式 Plan](plan-doc.md#formal-plan) 背景（对应 gstack shotgun Step 1 自动读取 office-hours 资料预填，不把背景变成运行前置条件）；已有批准输入按上文 strict reader 和实际 PNG 顺序消费。已有资料预填，补问最多两轮，随后明示仍未确认的假设；准确输入、生成数量和费用确认仍是生成前必需的决定。默认遵守既有系统，用户明确同意的偏离进入所有相关 briefs。
 
-在 `exploration` Section 中、写任何方案概念或 brief 前展开共享 `UX_PRINCIPLES`，按页面主要任务、信息层级、交互状态和用户流使用这些规则。概念形成前读取 `taste show`，并按本合同 [Taste](#shotgun-taste) 消费最多十份历史批准记录。
+可选 Plan 背景沿用 [Formal Plan](plan-doc.md#formal-plan) 的项目目录与完整命名规则。用户或上游明确提供准确背景路径时，直接调用现有 `parax-plan.ts read-published` 严格读取该路径，不重新搜索；没有准确背景路径时，沿用既有规范候选发现，对候选逐份严格读取。从各自完整快照判断相关性，只将适用内容预填五项上下文，不把文件名、分支、时间或 mtime 当作相关性证明。不确定或相互矛盾的背景留给原有上下文补问，不自动合并冲突要求。没有候选、全部不相关或用户全部不采用时，直接根据当前项目资料和用户需求继续独立视觉探索，不要求从无关 Plan 中选一份，也不增加采用背景的单独批准。
+
+候选发现、明确背景路径或候选严格读取失败时，报告准确位置并停止，不消费部分发现结果，也不把错误当成没有背景。背景路径与快照只供本轮资料消费，不提前确定写入目标或授权写回；只有结尾选择 C 后才按 [Approved Result and Plan Writeback](#shotgun-publication) 确定准确目标。
+
+`UX_PRINCIPLES` 的入口位置对应 gstack 主模板在 `DESIGN_SETUP` 之后、Step 0 之前读取的 `SECTION:doctrine`，新探索、原图改进和 Revisit 都使用同一份规则。在 `exploration` Section 形成概念和 briefs 时，按页面主要任务、信息层级、交互状态和用户流应用这些规则，不再次展开。概念形成前读取 `taste show`，并按本合同 [Taste](#shotgun-taste) 消费最多十份历史批准记录。
 
 新探索或原图改进在上下文明确后、形成概念前，由本入口准备准确目录 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/<screen-name>-YYYYMMDD/`；`<screen-name>` 是描述当前页面的 kebab-case 名称，`YYYYMMDD` 使用本地当天日期。该目录在取得原图时用于 `current.png`，在生成时连同完整 briefs 和原标签图片列表交给 [Design Runtime](scripts/resolvers/gen-design-runtime.md)；固定方案图片名和公共文件操作仍由它负责。同轮反馈与重新生成沿用该目录；Revisit 使用明确选中的原目录，不另建日期目录。
 
@@ -151,7 +163,7 @@ Design Shotgun 的已有目录输入按上文发现、严格读取公共批准�
 
 ## Visual Generation and Approval
 
-在数量、原标签和完整 briefs 已确认之后，将本入口准备的准确设计目录、完整 briefs 和图片列表传给 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 shotgun 分支；Revisit 则传入选定的准确原目录及已经读图检查并明确确认复用的列表。
+上下文、概念、数量／费用和完整 briefs 已确认，准确设计目录及原标签列表就绪后，将这些输入传给 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 shotgun 分支，执行已有 Generate and Inspect；后续组合复用本轮已成功的能力检查。Revisit 传入选定的准确原目录及已经读图检查并明确确认复用的列表，不先生成；明确要求再生成时才进入生成路径。
 
 本 Skill 提供本次一至八张、默认三张的实际列表；概念之间的字体家族、配色和布局要真正不同。具体串行生成、当前成功判定、失败项移除、原标签保护、Board、feedback、批准和恢复全部按公共合同，不复制接口或另改上限。全部保留图片完成检查后、打开 Board 前，在对话中逐张展示实际图片并报告本轮成功/失败情况；展示不是另一次选图问题，选择仍在公共 Board 流程中完成。
 
@@ -161,7 +173,7 @@ Design Shotgun 的已有目录输入按上文发现、严格读取公共批准�
 
 ## Approved Result and Plan Writeback
 
-Design Shotgun 在本轮图片批准及 approved Taste 严格消费后，独立运行时用一次 AskUserQuestion 提供四个选项（gstack `design-shotgun/SKILL.md.tmpl` Step 6）：A 继续迭代，按用户的具体反馈回到公共生成与 Board 流程，重新完成反馈确认和批准；B 推荐 `/parax:design-html`，不自动调用；C 写回 Plan；D 结束。只有选择 C 才执行下述写回；即使此前把 Plan 当作背景读取，也不能视为获得写回同意。按已有选择规则明确唯一 `PLAN_FILE`；没有适用正式 Plan 时，保留已批准图片，说明本次没有写回并推荐先运行 `/plan`，不新建 Plan，也不进入修订。取得准确目标后，依次 `read-published`、`prepare-revision` 并保留返回路径、`read-revision`，再使用 `replace-mockups "$PLAN_TEMP" "$APPROVED_MOCKUPS_INPUT"`。输入结构直接引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)，提供保留、替换或经确认移除后的完整最终列表，不重列 JSON 字段。它消费最新严格 Plan 快照，不用仅含本次图片的局部列表覆盖其他 screen；写后立即 `read-revision`，再 `publish-revision` 和 `read-published`。这项直接消费沿用既有 Plan 结构和发布流程，不改变 `/plan` 的其他业务。选择 B、D 或完成 C 后仍执行本轮适用的 Learning 处理，再交付准确产物路径；已即时记录的决定不在结尾重写；选择 A 回到当前视觉流程，不提前宣告本轮结束。
+Design Shotgun 在本轮图片批准及 approved Taste 严格消费后，独立运行时用一次 AskUserQuestion 提供四个选项（gstack `design-shotgun/SKILL.md.tmpl` Step 6）：A 继续迭代，按用户的具体反馈回到公共生成与 Board 流程，重新完成反馈确认和批准；B 推荐 `/parax:design-html`，不自动调用；C 写回 Plan；D 结束。只有选择 C 才执行下述写回；即使此前把 Plan 当作背景读取，也不能视为获得写回同意。在选择 C 后，才按 [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) 的 `standalone` 模式明确本次写回的唯一 `PLAN_FILE`，消费该规则通过 `read-published` 取得的完整 `PLAN_SNAPSHOT`；没有适用正式 Plan 时，保留已批准图片，说明本次没有写回并推荐先运行 `/plan`，不新建 Plan，也不进入修订。取得准确目标及严格快照后，依次 `prepare-revision` 并保留返回路径、`read-revision`，再使用 `replace-mockups "$PLAN_TEMP" "$APPROVED_MOCKUPS_INPUT"`。输入结构直接引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)，提供保留、替换或经确认移除后的完整最终列表，不重列 JSON 字段。它消费最新严格 Plan 快照，不用仅含本次图片的局部列表覆盖其他 screen；写后立即 `read-revision`，再 `publish-revision` 和 `read-published`。这项直接消费沿用既有 Plan 结构和发布流程，不改变 `/plan` 的其他业务。选择 B、D 或完成 C 后仍执行本轮适用的 Learning 处理，再交付准确产物路径；已即时记录的决定不在结尾重写；选择 A 回到当前视觉流程，不提前宣告本轮结束。
 
 获准写回若改变已有流程、交互或视觉约束，交接时说明对同一 Plan 的 CASE 和旧工程结论的实际影响，按 [Recommended Manual Flow](plan-doc.md#recommended-manual-flow) 给适用建议。只发布本入口获准的完整图片列表，不自动重写 CASE、工程清单或评审记录，也不因图片换了就声称这些产物已同步。
 
@@ -181,7 +193,7 @@ Taste 的结构、算法、命令、读写、确认和失败规则由 [Design Ru
 
 ## Failures and Recovery
 
-源图无法取得时停在本 Skill 的输入步骤，由用户提供准确图片、明确切换文字探索或停止；补问轮数上限不代表缺失原图已经完成。
+可选 Plan 背景没有候选、全部不相关或全部不采用时继续独立探索；发现或严格读取失败则报告并停止，不转成无背景出口。源图无法取得时停在本 Skill 的输入步骤，由用户提供准确图片、明确切换文字探索或停止；补问轮数上限不代表缺失原图已经完成。
 
 公共生成、反馈、Taste、批准失败及无图出口直接引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md)；提问与上下文引用 [Question Format](scripts/resolvers/preamble/gen-ask-user-format.md)、[Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md)。已成功的产物保持各自结果，新调用重新进入入口；公共步骤内部如何处理未完成读写不在此覆盖，不增加恢复状态。
 
@@ -199,7 +211,7 @@ Taste 的结构、算法、命令、读写、确认和失败规则由 [Design Ru
 
 公共工具自身验证直接引用 [Contract Dependencies](#dynamic-contracts) 的 Tests，不在本入口重写它们的 schema、算法或故障矩阵。
 
-本 Skill 验证自己的接线与业务：图片与浏览器能力分别取得真实结果；五项上下文及最多两轮补问；五个选择候选与最多十份只读批准背景用途分开；准确目录和图片列表进入公共步骤；准确批准输入与 Revisit；原图真实分析进入完整 brief；概念差异、修改最多两轮和数量确认；视觉结果/Taste 的真实消费；首次 Revisit 不生成且不重复生成确认；Board 前展示实际保留图片；结尾四个选择与收尾；仅经批准且有准确正式目标时写回 Plan，保留其他 screen，无目标不伪造写回。
+本 Skill 验证自己的接线与业务：入口仅查图片能力，完整输入确认后才生成检查并复用本轮成功的能力检查；图片与浏览器能力分别取得真实结果；UX 规则在历史会话或输入选择前展开，新探索、原图改进和 Revisit 均使用，概念阶段不重复展开；适用资料预填五项上下文及最多两轮补问；可选 Plan 背景无候选、全部不相关或全部不采用时继续独立探索，明确背景路径直接严格读取且不重新搜索，发现或读取失败停止、不消费部分结果；入口不运行正式目标选择，只有结尾 C 才确定准确写回目标及严格快照；五个选择候选与最多十份只读批准背景用途分开；准确目录和图片列表进入公共步骤；准确批准输入与 Revisit；原图真实分析进入完整 brief；概念差异、修改最多两轮和数量确认；视觉结果/Taste 的真实消费；首次 Revisit 不生成且不重复生成确认；Board 前展示实际保留图片；结尾四个选择与收尾；仅经批准且有准确正式目标时写回 Plan，保留其他 screen，无目标不伪造写回。
 
 免费验证使用实际生成入口和生产 writer/reader 检查参数、退出、字段消费和无关内容保留；模型测试只覆盖实际提问、来源理解、提案或原图分析等窄职责，不以预制结果冒充真实执行。接口共用不能用另一 Skill 的通过替代本入口。免费与另获批准的付费在同一版各完整通过两轮；失败、跳过、缺事件不算通过，隔离与认证边界保持。
 
@@ -211,35 +223,36 @@ Taste 的结构、算法、命令、读写、确认和失败规则由 [Design Ru
 
 | Mechanism | Upstream evidence | Contract location | Alignment |
 |---|---|---|---|
-| Shotgun context and doctrine | `design-shotgun/SKILL.md.tmpl:97–156、189–230`；`design-shotgun/sections/doctrine.md.tmpl:1` | [Context, Concepts and Source Images](#shotgun-workflow) | 五项上下文、至多两轮补问、Taste、概念前 UX 规则、具体差异、概念修改至多两轮和生成前完整确认 |
+| Shotgun context and doctrine | `design-shotgun/SKILL.md.tmpl:59–63、97–156、189–230`；`design-shotgun/sections/doctrine.md.tmpl:1` | [Context, Concepts and Source Images](#shotgun-workflow) | UX 规则在入口、历史会话或输入选择前展开；规划资料只预填适用背景，不要求选中 Plan；五项上下文、至多两轮补问、Taste、具体差异、概念修改至多两轮和生成前完整确认 |
 | Screenshot evolution | `design-shotgun/SKILL.md.tmpl:129–137、232–277`；`design/src/evolve.ts:13–53、109–148`：current.png、实际截图分析后生成 | [Context, Concepts and Source Images](#shotgun-workflow) | 通过现有 Browser 受管截图再复制到设计目录；主宿主读取像素后将分析与修改要求交给既定 Codex imagegen 文本接口；失败停在原图输入 |
-| Shotgun input and output | `design-shotgun/SKILL.md.tmpl:63–85、149–175、308–331`：批准路径候选、Revisit 已有图片、Taste、公共批准和调用方消费 PNG | [Existing Designs and Revisit](#shotgun-existing)、[Approved Result and Plan Writeback](#shotgun-publication) | 对齐目录发现后读取批准和实际 PNG；保留 ParaX 明确选择、严格 reader、复用列表确认；Plan 四列写回作为结尾提问中的一个选项，发现次序不等于自动选择或时间证明 |
-| Taste consumption | `design-shotgun/SKILL.md.tmpl:149–175`：概念前同时读 profile 和最多十份批准记录 | [Taste](#shotgun-taste) | 两类信息都作为概念背景；记录使用既有严格 reader，不跳过损坏；不搬入旧格式迁移，字段、计数、权重和写入仍引用 Design Runtime |
+| Shotgun input and output | `design-shotgun/SKILL.md.tmpl:63–85、149–175、308–339`：批准路径候选、Revisit 已有图片、Taste、公共批准和调用方消费 PNG | [Existing Designs and Revisit](#shotgun-existing)、[Approved Result and Plan Writeback](#shotgun-publication) | 对齐目录发现后读取批准和实际 PNG；保留 ParaX 明确选择、严格 reader、复用列表确认；Plan 四列写回作为结尾提问中的一个选项，选择 C 后才确定准确写入目标；发现次序不等于自动选择或时间证明 |
+| Taste consumption | `design-shotgun/SKILL.md.tmpl:149–175`：概念前同时读 profile 和最多十份批准记录 | [Taste](#shotgun-taste) | 两类信息都作为概念背景；记录使用既有严格 reader，不跳过损坏；字段、计数、权重和写入引用 Design Runtime |
 | Design directory | `design-shotgun/SKILL.md.tmpl:179–188`：screen 的 kebab-case 名与本地日期 | [Context, Concepts and Source Images](#shotgun-workflow) | 本入口准备准确目录；公共视觉消费该目录，Revisit 沿用所选原目录 |
 | Shotgun learnings, concepts and ending | `design-shotgun/SKILL.md.tmpl`：不读 Learning；Step 3a 反收敛硬要求；Step 6 四选项提问；Step 3d 先展示图片 | [Context, Concepts and Source Images](#shotgun-workflow)、[Visual Generation and Approval](#shotgun-visuals)、[Approved Result and Plan Writeback](#shotgun-publication) | 不读 Learning；字体家族、配色、布局都不同；结尾一次提问，写回 Plan 作为选项；图片先在对话中展示 |
 
 
 ### Template and Command Mapping
 
-两侧都使用 tier 2，但前言内容仍各自归所属动态合同；同等级不表示复制内部规则。人物角色表达不保留，图片后端使用既定 Codex `$imagegen`；串行生成、严格批准和 Taste 执行归既有公共工具，Plan 写回使用现有 TS 修订接口，不另建视觉状态或恢复机制。
+两侧都使用 tier 2，但前言内容仍各自归所属动态合同；同等级不表示复制内部规则。图片后端使用既定 Codex `$imagegen`；串行生成、严格批准和 Taste 执行归既有公共工具，Plan 写回使用现有 TS 修订接口，不另建视觉状态或恢复机制。
 
 | Upstream Entry | Shotgun Entry | Ownership and Timing |
 |---|---|---|
 | `PREAMBLE` | 同名占位 | 公共入口 |
 | `SECTION_INDEX:design-shotgun` | 同名占位 | exploration、feedback-and-approval 两个分段 |
-| `DESIGN_SETUP` | 同名占位 | 入口检查既定 Codex 图片能力，不承担浏览器检查 |
+| `DESIGN_SETUP` | 同名占位 | 入口只执行已有图片能力检查；完整输入就绪后执行已有生成检查，Revisit 先读现有图片 |
 | 页面探测与 `$B` 截图 | 既有 `parax-browser.ts status`、goto、snapshot、screenshot | 入口取得浏览器能力，原图步骤再取得准确页面与实际截图；不新增生成器 |
-| `SECTION:doctrine` 中的 `UX_PRINCIPLES` | exploration 中的 `UX_PRINCIPLES` | 形成概念和 briefs 之前 |
+| `SECTION:doctrine` 中的 `UX_PRINCIPLES` | 主模板入口的 `UX_PRINCIPLES` | 图片能力检查之后、历史会话或输入选择之前展开，随后供三种输入路径使用 |
 | 主模板 Step 0–3 正文 | `SECTION:exploration` | 已有输入、五项上下文、原图分析、Revisit、概念和生成确认 |
 | `TASTE_PROFILE`、`BIN_DIR` 下的 `gstack-taste-update` | `taste show` 与 Design Runtime 的 Taste 步骤 | 概念前读取 profile；确认拒绝或批准后处理真实结果 |
 | Step 2 的最多十份 `approved.json` | 两级目录发现与既有 `approval read` | 概念前读取近期批准背景，不新增 profile 写入或原图选择 |
-| `DESIGN_SHOTGUN_LOOP` 与生成步骤 | `SECTION:feedback-and-approval` 中的 `DESIGN_RUNTIME:shotgun` | 传入本入口的准确目录、完整 briefs 和当前原标签列表，不改成固定 A/B/C |
+| `DESIGN_SHOTGUN_LOOP` 与生成步骤 | `SECTION:feedback-and-approval` 中的 `DESIGN_RUNTIME:shotgun` | 传入已确认的准确目录、完整 briefs 和当前原标签列表，复用本轮成功的能力检查；Revisit 传已检查并确认的现有图片列表 |
 | 直接读 `DESIGN.md` | `DESIGN_SYSTEM_POLICY:consumer` | 形成 brief 前只读 |
-| office-hours 背景读取 | `PLAN_SELECTION_POLICY:standalone` | 只作背景，不授权结尾写回 |
+| office-hours 背景读取 | Formal Plan 既有规范发现与 `read-published` | 只采用适用背景；无候选、全部不相关或全部不采用时继续；准确路径直接严格读，发现或读取错误停止；不选择或授权写入目标 |
+| Step 6 的 Save to plan | `PLAN_SELECTION_POLICY:standalone` 与既有 Plan 修订发布链 | 只有结尾选择 C 后才取得准确写入目标及严格快照，随后写完整 mockups 列表、发布并回读 |
 | 前言的 Cross-session decisions | `PRIOR_DECISIONS`、`CAPTURE_DECISIONS` | 入口读取并载入即时规则；长期决定确认时记录，不等批准、Plan 写回或收尾 |
-| 入口不读 Learning；结束前处理可复用经验 | 不调用 `PRIOR_LEARNINGS`；`CAPTURE_LEARNINGS` | 只在完成结果之后处理经验，不增加入口读取 |
+| 结束前处理可复用经验 | `CAPTURE_LEARNINGS` | 只在完成结果之后处理经验 |
 
-上游 `find ... approved.json` 对应本合同的五个选择候选、最多十份偏好背景及公共 `approval read`，两种消费不能互相代替；`cat DESIGN.md` 对应严格系统 reader；本入口不复制它们的 schema。上游运行页面截图和 `$D evolve` 对应准确 URL、受管截图、`current.png`、实际像素分析与确认后的 briefs。上游并行生成和重试命令不搬入 Skill，按 Design Runtime 执行既定串行调用；图片先展示、再比较的要求不因此省略。结尾选择写回 Plan 时，依次读取、准备修订、写完整 mockups 列表、发布并回读，字段结构只引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)。
+上游 `find ... approved.json` 对应本合同的五个选择候选、最多十份偏好背景及公共 `approval read`，两种消费不能互相代替；`cat DESIGN.md` 对应严格系统 reader；本入口不复制它们的 schema。上游运行页面截图和 `$D evolve` 对应准确 URL、受管截图、`current.png`、实际像素分析与确认后的 briefs。生成与重试按 Design Runtime 执行既定串行调用；图片先展示，再比较。结尾选择写回 Plan 时，依次读取、准备修订、写完整 mockups 列表、发布并回读，字段结构只引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)。
 
 <a id="shotgun-constraints"></a>
 

@@ -1859,7 +1859,9 @@ function reportRow(
  * @returns 实际产物的 Markdown 链接或空值
  */
 function reviewCaseLink(plan: BoundReviewPlan, slug: string): string {
-    const path = join(paraxStateRoot(), "projects", slug, "cases", basename(plan.planBasename, ".md"), "CASE.md");
+    // 只替换规范文件名末尾的产物类型
+    const caseName = plan.planBasename.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
+    const path = join(paraxStateRoot(), "projects", slug, caseName);
     const rows = (extractReviewReport(plan.body) ?? "").split("\n").filter((line) => /^\|\s*Plan Case Review\s*\|/.test(line));
     const links = rows.flatMap((row) => [...row.matchAll(/\[[^\]]+\]\((?:<([^>]+)>|([^\s)]+))\)/g)]
         .map((match) => match[1] ?? match[2]));
@@ -1873,7 +1875,7 @@ function reviewCaseLink(plan: BoundReviewPlan, slug: string): string {
         return "";
     }
     readStrictText(path, "CASE");
-    return `[CASE.md](<${path}>)`;
+    return `[${caseName}](<${path}>)`;
 }
 
 /**
