@@ -99,3 +99,11 @@ The CLI accepts no target override, whole-file replacement, staged formal Markdo
 Every mutation takes a cross-process `TODOS.md` lock, removes only recognized interrupted atomic temporary files, computes the transition from a canonical state, and uses same-directory atomic replacement. It then strictly reads the published bytes back before reporting success. ParaX's concurrent writers are serialized by the lock. A stale ParaX lock is recovered by the shared lock implementation. Interrupted writes leave the last complete formal file in place, and the next mutation removes only recognized `TODOS.md.<pid>.<uuid>.tmp` files. Unrelated files are preserved.
 
 Missing optional content is not malformed content: `check` alone returns the fixed missing state. Every mutation either creates the explicitly defined initial state or requires a canonical existing file as documented above. Existing malformed bytes, stale semantic assumptions, repeated-identity conflicts, and unsupported lifecycle transitions stop without overwriting the formal file.
+
+If any TODO mutation exits nonzero, retain its input and original diagnostic and run
+`bun ${PARAX_ROOT}/bin/parax-todos.ts check`. Use only its parsed canonical result to match the
+original `sourceKey` or exact returned `id` and the intended complete content. If saving is confirmed,
+do not repeat the operation. If it is reliably confirmed unsaved, follow the caller's existing failure rule.
+A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving
+unconfirmed and stops this TODO flow. Do not infer zero writes from an error, add an automatic retry,
+replace the original approval, or roll back other successful artifacts.

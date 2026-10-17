@@ -76,11 +76,23 @@ describe("planning voice protocol", () => {
         expect(genPlanningVoicePreflight(own)).toBe("");
         expect(genPlanningVoicePass(own, "plan-review")).toBe("");
     });
+    test("Case preserves the later full primary review in the single-host branch", () => {
+        const output = genPlanningVoicePass({...ctx, hostName: "codex"}, "plan-case-review");
+        expect(output).toContain("subsequent complete behavioral primary review");
+        expect(output).toContain("this pass does not finish it");
+        expect(output).toContain("source: unavailable");
+    });
     test("Case keeps complete current independent inputs and its existing dual review", () => {
         const output = genPlanningVoicePass(ctx, "plan-case-review");
         expect(output).toContain("latest strict Plan revision");
         expect(output).toContain("same independent CASE candidate body");
         expect(output).toContain("never obtain CASE from an embedded Plan node");
         expect(output).toContain("blind and contextual outside voices");
+        expect(output).toContain("complete behavioral primary review follows it");
+        expect(output).toContain("only preparation observations, actual decisions");
+        expect(output).toContain("state that no outside opinion was obtained");
+        expect(output).toContain("do not claim that the primary review is already complete");
+        expect(output).not.toContain("The inline work is the primary review");
+        expect(output).not.toContain("the primary structure, coverage");
     });
 });

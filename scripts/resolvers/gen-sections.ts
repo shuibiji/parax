@@ -127,6 +127,8 @@ export function genSection(ctx: BuildContext, id?: string): string {
         throw new Error(`{{SECTION:id}} in skill "${ctx.skillName}" requires a section id`);
     }
     const entry = findSection(ctx.skillName, id);
+    const templatePath = join(SKILLS_DIR, ctx.skillName, "sections", `${entry.file}.tmpl`);
+    const template = readFileSync(templatePath, "utf8");
 
     if ((ctx.hostName ?? "claude") === "claude") {
         const sectionPath = `${ctx.runtimeRootVar}/skills/${ctx.skillName}/sections/${entry.file}`;
@@ -137,8 +139,7 @@ export function genSection(ctx: BuildContext, id?: string): string {
     }
 
     // 非 Claude 宿主内联模板后继续解析内部占位符
-    const templatePath = join(SKILLS_DIR, ctx.skillName, "sections", `${entry.file}.tmpl`);
-    return readFileSync(templatePath, "utf8").trimEnd();
+    return template.trimEnd();
 }
 
 /**
@@ -166,6 +167,7 @@ export function genSectionIndex(ctx: BuildContext, skillArg?: string): string {
         "|------|-------------------|",
     ];
     for (const section of manifest.sections) {
+        readFileSync(join(SKILLS_DIR, manifest.skill, "sections", `${section.file}.tmpl`), "utf8");
         lines.push(`| ${section.trigger} | \`sections/${section.file}\` |`);
     }
     return lines.join("\n");

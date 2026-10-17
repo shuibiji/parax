@@ -246,7 +246,7 @@ describe("standalone Plan Review records", () => {
             repo,
             home,
             plan,
-            planReviewInput({critical_gaps: 1}),
+            planReviewInput({critical_gaps: 4}),
         );
         expect(critical.status, critical.stderr).toBe(0);
 
@@ -269,7 +269,7 @@ describe("standalone Plan Review records", () => {
                 scope_accepted: 1,
                 scope_deferred: 1,
             }),
-            planReviewInput({critical_gaps: 4, issues_found: 3}),
+            planReviewInput({critical_gaps: -1, issues_found: 3}),
             planReviewInput({status: "clean"}),
             planReviewInput({unknown: 0}),
             {

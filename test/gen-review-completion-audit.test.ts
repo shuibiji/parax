@@ -69,6 +69,10 @@ describe("review audit", () => {
     test("logs learnings only for plan-sourced gaps", () => {
         expect(REVIEW).toContain("- Item source is `plan` → log a learning");
         expect(REVIEW).toContain("- Item source is `fallback` → do NOT log.");
+        expect(REVIEW).toContain("original diagnostic and STOP dependent steps");
+        expect(REVIEW).toContain("type, key, and complete content");
+        expect(REVIEW).toContain("A limited search with no match does not prove absence");
+        expect(REVIEW).toContain("report saving as unconfirmed");
     });
 
     test("defers through the shared add policy", () => {
@@ -85,6 +89,12 @@ describe("ship audit", () => {
         expect(SHIP).toContain("**Use the frozen plan from the parent workflow.**");
         expect(SHIP).toContain("**Plan UNREADABLE** (permissions, encoding, parse failure) → do NOT emit a count object.");
         expect(SHIP).not.toContain("Extract from fallback sources");
+    });
+
+    test("leaves independent CASE verification to Step 9 without counting it twice", () => {
+        expect(SHIP).toContain("independent CASE artifact belonging to this exact Plan");
+        expect(SHIP).toContain("Do not read an embedded CASE report");
+        expect(SHIP).toContain("the same scenarios again in this completion audit");
     });
 
     test("orders the four gates", () => {

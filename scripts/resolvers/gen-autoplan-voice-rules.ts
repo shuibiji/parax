@@ -169,10 +169,15 @@ downgrade status in both phases. Never substitute another local agent or second 
             : `The inline plan-review and plan-eng-review phases complete their preliminary investigation,
 then use the same blind-Agent/contextual-Codex participants before their main checks, byte-identical common-base block,
 fixed context asymmetry, ordering, and degradation behavior. Run the preflight once and reuse its
-result in both review phases and the existing Case review protocol. Case keeps its own post-review pass; do not add a Case fragment.`;
+result in both review phases and the existing Case review protocol.`;
         return `## Phase 0.5 — Planning outside-voice preflight
 
 ${reviewMode}
+
+Case uses its existing review protocol after actual CASE preparation, save checks, and counter-evidence,
+before the complete behavioral primary review. Contextual input contains only preparation observations,
+actual decisions, and open questions already available at that point, not invented primary conclusions.
+Do not add a Case fragment or another review round; keep the existing host downgrade and full primary review.
 
 ${genPlanningVoicePreflight(ctx)}`;
     }

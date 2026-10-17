@@ -112,7 +112,7 @@ tension, use AskUserQuestion with your recommendation and reason:
 - C) Investigate deeper
 - D) Record a TODO in TODOS.md
 
-If the user chooses D, the option label is not the action. Immediately execute the shared TODO policy that follows this section for that exact finding, then report the returned item ID and write result. Skip or a failed command writes nothing.
+If the user chooses D, the option label is not the action. Immediately execute the shared TODO policy that follows this section for that exact finding, then report the returned item ID and write result. Skip writes nothing. If the command fails, preserve its input and error, pause dependent steps, and use the shared TODO policy's existing \`check\` to confirm the actual saved state. A non-zero exit alone does not prove no write occurred; do not repeat an item already confirmed saved.
 
 Agreement with the outside voice is evidence, not permission to act — the user decides.
 If no usable outside result exists, report that and do not claim outside evidence. If the user

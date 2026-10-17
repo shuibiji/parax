@@ -10,6 +10,15 @@
  * @returns 当前评审类型的台账字段和写入规则
  */
 export function genParaxReviewLog(skillName: string): string {
+    const writeFailure = `If a write exits nonzero, retain its input and diagnostic and pause dependent steps. Use the
+existing \`read\` command to check the exact Plan, phase, commit, and complete semantic values.
+For a batch, confirm every requested record, not just one row. A failed exit does not prove that
+nothing was saved. If the complete result is confirmed saved, use those real records without appending again.
+${skillName === "plan-design-review"
+    ? "If confirmed not saved, STOP and report the original error; do not retry automatically."
+    : "Only if confirmed not saved, retry the same input once. If that retry fails, read back once more and STOP; do not retry again."}
+If reading fails, values conflict, or the result cannot be confirmed, STOP and report that saving is
+unconfirmed. Keep earlier successful writes; do not repeat them or claim a rollback.`;
     if (skillName === "plan-review") {
         return `### Ledger write
 
@@ -27,8 +36,9 @@ printf '%s' '{"planReview":{"unresolved":N,"critical_gaps":N,"issues_found":N,"m
 
 A usable Outside Voice replaces \`null\` with
 \`{"source":"<subagent-only|codex-only>","findings":N,"consensus_confirmed":0,"consensus_disagree":0}\`.
-There is at most one usable outside result, so both consensus counts are zero. The main \`issues_found\` count excludes Outside Voice findings. All counts are
-non-negative integers. Accepted plus deferred scope cannot exceed proposed scope, and \`HOLD_SCOPE\`
+There is at most one usable outside result, so both consensus counts are zero. The main \`issues_found\` count excludes Outside Voice findings. The \`unresolved\` and \`critical_gaps\` counts include all
+remaining decisions and gaps, including those raised by Outside Voice; neither is capped by main
+\`issues_found\`. All counts are non-negative integers. Accepted plus deferred scope cannot exceed proposed scope, and \`HOLD_SCOPE\`
 plus \`SCOPE_REDUCTION\` require all three scope counts to be zero.
 
 TypeScript validates the selected \`PLAN_FILE\`, derives \`type\`, \`plan\`, \`phase\`, \`status\`,
@@ -41,7 +51,11 @@ TypeScript validates the selected \`PLAN_FILE\`, derives \`type\`, \`plan\`, \`p
 An exact retry with the same Plan, commit, and semantic values reuses only the latest valid record for each review type and phase
 in that Plan's history, and only when it belongs to the current branch. Otherwise publish a new record,
 even when older history matches. Any invalid main or Outside Voice value
-rejects the whole batch before publication. Retry a failed write once, then STOP and report the concrete error. Downstream
+rejects the whole batch before publication.
+
+${writeFailure}
+
+Downstream
 consumers use the Ledger rather than the Plan report to determine whether Plan Review ran.`;
     }
 
@@ -67,9 +81,12 @@ basename, \`status\`, and current short \`commit\`, then writes the current bran
 Status is \`clean\` when \`overall_score >= 8\` and \`unresolved = 0\`; otherwise \`issues_open\`.
 This does not replace the separate requirement that all six scored passes (Pass 1–6) reach 8 for design-complete; Pass 7 records decisions, not a score.
 
-No UI writes no row. A failed write stops before Dashboard and Report. Retain the actual success
-result; do not append a successful row again or replay an unconfirmed write as if nothing was saved.
-Continue with Decision Log, then the shared Dashboard and Report from these frozen values.`;
+No UI writes no row. Retain the actual success result.
+
+${writeFailure}
+
+Only after the required record is confirmed saved, continue with Decision Log, then the shared
+Dashboard and Report from these frozen values.`;
     }
 
     const engineeringReview = skillName === "plan-eng-review";
@@ -91,8 +108,8 @@ Continue with Decision Log, then the shared Dashboard and Report from these froz
 
     let countLegend: string;
     if (engineeringReview) {
-        countLegend = `- \`unresolved\` — count of open decisions the user has not resolved.
-- \`critical_gaps\` — count of critical gaps still present after fixes are applied and rechecked.
+        countLegend = `- \`unresolved\` — all open decisions the user has not resolved, including those raised by the outside review.
+- \`critical_gaps\` — all critical gaps still present after fixes are rechecked, including outside findings. Neither count is capped by primary \`issues_found\`.
 - \`issues_found\` — total primary-review findings this round, including fixed ones; exclude outside findings.
 - \`mode\` — FULL_REVIEW when this review retained scope, SCOPE_REDUCED when an accepted decision reduced it. Use this run's actual scope decisions, not another review's mode.`;
     } else {
@@ -127,8 +144,9 @@ ${countLegend}
 parax-review-log write validates the semantic JSON, requires planning-review records to carry a valid
 plan basename, then generates the timestamp and current commit before publication.
 
-Write fails -> retry once. Still fails -> stop and tell user the ledger was not
-written. Downstream skills read the ledger record (not the REPORT) to decide
+${writeFailure}
+
+Downstream skills read the ledger record (not the REPORT) to decide
 whether a review has run; an unlogged review equals an un-run review, regardless
 of what the REPORT says.${caseReview ? `
 

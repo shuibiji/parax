@@ -161,10 +161,10 @@ export function sessionKind(cwd?: string): "spawned" | "headless" | "interactive
  * @returns 降级指令
  */
 export function directiveFor(kind: "spawned" | "headless" | "interactive"): string {
-    const lead = "The AskUserQuestion call did not return a usable answer (error / missing result). Per the failure-fallback rule: ";
+    const lead = "The AskUserQuestion call did not return a usable answer (error / missing result). If the question may already have been shown, keep it pending and wait; do not retry or send a prose question. Only after confirming it was not shown: retry the same errored call once if not already retried, then follow the session fallback if it still fails without showing a question: ";
     switch (kind) {
         case "spawned":
-            return lead + "SESSION_KIND=spawned — auto-choose the recommended option. Do not emit prose, do not BLOCK.";
+            return lead + "SESSION_KIND=spawned — auto-choose the recommended option only for ordinary choices. For destructive or irreversible choices, report the decision to the parent session for explicit confirmation; never auto-choose. Do not emit prose or BLOCK for ordinary choices.";
         case "headless":
             return lead + "SESSION_KIND=headless — BLOCKED; no human can answer.";
         case "interactive":

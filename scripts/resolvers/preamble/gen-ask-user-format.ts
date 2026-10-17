@@ -41,9 +41,9 @@ substitute. Follow the **failure fallback** below.
    - If it was present and **errored** (not absent), retry the SAME call **once**
      — but only if no answer could have surfaced (a missing-result error can
      arrive after the user already saw the question; retrying would
-     double-prompt, so if it may have reached them, treat as pending, don't
-     retry).
-   - Then branch on \`SESSION_KIND\` (echoed by the preamble; empty/absent ⇒ \`interactive\`):
+     double-prompt, so if it may have reached them, keep it pending and wait;
+     do not retry or send a prose question).
+   - Only after confirming no question is pending, branch on \`SESSION_KIND\` (echoed by the preamble; empty/absent ⇒ \`interactive\`):
      - \`spawned\` -> auto-choose the recommended option. Never prose, never
        BLOCKED — a spawned sub-agent has no human to read prose.
        For destructive / irreversible choices, do NOT auto-choose. Instead, report the decision

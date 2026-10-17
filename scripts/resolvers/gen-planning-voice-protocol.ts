@@ -54,8 +54,9 @@ Hidden complexity? For each finding, state what is wrong, its severity, and a co
     "plan-case-review": {
         label: "plan case review",
         baseInputs: `the complete latest strict Plan revision and the same independent CASE candidate body, both exact absolute paths, and the repository root; never obtain CASE from an embedded Plan node`,
-        contextualInputs: `the primary structure, coverage, and counter-evidence findings, relevant
-planning-review summaries, and explicit tensions that still need re-evaluation`,
+        contextualInputs: `only preparation observations, actual decisions, relevant prior planning summaries,
+and open questions already available after CASE preparation, save checks, and counter-evidence;
+do not invent conclusions from the complete behavioral primary review that follows this pass`,
         challenge: `Does every Then make a testable claim? Does every scenario faithfully express
 a requirement from the plan doc? Are there gaps a fresh reader would spot? Check happy-path,
 boundary, failure, and invalid-input coverage, and cite the plan evidence for every finding`,
@@ -126,7 +127,7 @@ Check \`bun \${PARAX_ROOT}/bin/parax-config.ts get codex_reviews\` first.
   \`[codex-unavailable]\`. Never infer availability from the \`available\` field alone.
 
 Retain the switch and probe result for every later planning outside-voice pass in this workflow.
-A failed outside voice never blocks the completed primary review.`;
+A failed outside voice never prevents the phase from completing its remaining primary review.`;
 }
 
 /**
@@ -238,7 +239,7 @@ Include ${spec.baseInputs}.
 
 **Challenge:** ${spec.challenge}.
 
-Report the findings as a single-host review with \`Cross-model: N/A\`. Do not claim dual-voice,
+${phase === "plan-case-review" ? "Use these observations in the subsequent complete behavioral primary review; this pass does not finish it.\n\n" : ""}Report the findings as a single-host review with \`Cross-model: N/A\`. Do not claim dual-voice,
 outside-model, or consensus evidence. Include the literal line \`source: ${PLANNING_VOICE_SOURCE.UNAVAILABLE}\`
 in the final report and retain that value with \`consensus_confirmed: 0\` and
 \`consensus_disagree: 0\` in any caller-owned audit.`;
@@ -248,8 +249,9 @@ in the final report and retain that value with \`consensus_confirmed: 0\` and
 <!-- parax-decision:planning-phase:${phase} -->
 ### ${spec.label} — blind and contextual outside voices
 
-The inline work is the primary review. The two outside voices use intentionally different context:
-the Claude subagent is blind to conclusions, while Codex receives the primary and prior findings.
+${phase === "plan-case-review"
+        ? "CASE preparation, save checks, and counter-evidence precede this pass; the complete behavioral primary review follows it. The blind reviewer receives no primary-session analysis. Contextual Codex receives only observations, decisions, and open questions already available now, not invented primary-review conclusions."
+        : "The inline work is the primary review. The two outside voices use intentionally different context:\nthe Claude subagent is blind to conclusions, while Codex receives the primary and prior findings."}
 Both still receive one byte-identical complete common-base block.
 
 1. Before writing either prompt, run
@@ -274,7 +276,7 @@ Both still receive one byte-identical complete common-base block.
    \`planning-voice-${phase}-contextual-<unique>.md\` with the same unique suffix. Label it
    \`perspective: contextual\`, copy that marked common-base block byte-for-byte, then append a
    \`## Contextual Review Context\` section containing ${spec.contextualInputs}. Preserve the
-   primary findings and prior summaries accurately; if one does not exist, say so.
+   ${phase === "plan-case-review" ? "available preparation observations, decisions, open questions, and prior summaries" : "primary findings and prior summaries"} accurately; if one does not exist, say so.
    Do not include the blind reviewer's output in the contextual prompt.
 6. When preflight made Codex available, feed stdin from the contextual prompt:
    \`bun \${PARAX_ROOT}/bin/parax-codex.ts run review high < "$CONTEXTUAL_PROMPT_FILE"\`.
@@ -293,7 +295,7 @@ Use exactly these result states:
 - Claude subagent failure or timeout with usable contextual Codex: \`[subagent-unavailable]\`,
   Codex-only, \`source: ${PLANNING_VOICE_SOURCE.CODEX}\`.
 - Neither usable: \`[outside-voices-unavailable]\`, \`source: ${PLANNING_VOICE_SOURCE.UNAVAILABLE}\`; continue with the
-  completed primary review and never claim outside evidence.
+  ${phase === "plan-case-review" ? "subsequent complete behavioral primary review, state that no outside opinion was obtained, and do not claim that the primary review is already complete" : "completed primary review and never claim outside evidence"}.
 
 When both outside voices are usable, compare their findings as complementary perspectives, not as
 same-input votes. The same issue raised from both intentionally different context sets is

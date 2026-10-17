@@ -88,6 +88,8 @@ async function renderIndexWithManifest(
         writeFileSync(resolverPath, mutated);
     }
     writeFileSync(join(sectionsDir, "manifest.json"), raw);
+    writeFileSync(join(sectionsDir, "tests.md.tmpl"), "Test section.\n");
+    writeFileSync(join(sectionsDir, "other.md.tmpl"), "Other section.\n");
     const production = await import(pathToFileURL(resolverPath).href) as {
         genSectionIndex(context: BuildContext, skillArg?: string): string;
     };
@@ -148,6 +150,36 @@ describe("non-Claude hosts inline section bodies", () => {
 });
 
 describe("invalid section references fail during generation", () => {
+    test("all referenced templates must exist while non-Claude indexes remain empty", async () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-section-template-"));
+        sandboxes.push(root);
+        const resolverDir = join(root, "scripts", "resolvers");
+        const sectionsDir = join(root, "skills", "broken", "sections");
+        mkdirSync(resolverDir, {recursive: true});
+        mkdirSync(sectionsDir, {recursive: true});
+        const resolver = join(resolverDir, "gen-sections.ts");
+        cpSync(join(ROOT, "scripts", "resolvers", "gen-sections.ts"), resolver);
+        writeFileSync(join(sectionsDir, "manifest.json"), JSON.stringify(VALID_MANIFEST));
+        const production = await import(pathToFileURL(resolver).href) as typeof import("../scripts/resolvers/gen-sections.ts");
+        const claude = context({skill: "broken", host: "claude"});
+        const codex = context({skill: "broken", host: "codex"});
+        expect(() => production.genSection(claude, "tests")).toThrow(/tests\.md\.tmpl/);
+        expect(() => production.genSection(codex, "tests")).toThrow(/tests\.md\.tmpl/);
+        expect(() => production.genSectionIndex(claude)).toThrow(/tests\.md\.tmpl/);
+        expect(production.genSectionIndex(codex)).toBe("");
+        const template = join(sectionsDir, "tests.md.tmpl");
+        writeFileSync(template, "Section body.\n");
+        expect(production.genSection(claude, "tests")).toContain("**STOP.**");
+        expect(production.genSection(codex, "tests")).toBe("Section body.");
+        expect(production.genSectionIndex(claude)).toContain("sections/tests.md");
+        rmSync(template);
+        mkdirSync(template);
+        expect(() => production.genSection(claude, "tests")).toThrow();
+        expect(() => production.genSectionIndex(claude)).toThrow();
+        rmSync(join(sectionsDir, "manifest.json"));
+        expect(production.genSectionIndex(codex)).toBe("");
+    });
+
     test("missing section id is rejected", () => {
         expect(() => genSection(context(), undefined)).toThrow(/requires a section id/);
     });

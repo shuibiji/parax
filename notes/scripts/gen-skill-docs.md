@@ -11,7 +11,7 @@
 - `--dry-run`：只比对、不写盘，有不一致就列出来并失败。
 - `--model`：指定模型族，决定前言里追加哪一份模型补充规则；不指定时用宿主配置的默认值。
 
-每个 Skill 用哪一级前言写死在 `SKILL_PREAMBLE_TIERS`（`:67`）：learn、upgrade 用一级；bdd、careful、checklists、context-restore、context-save、freeze、tdd、unfreeze 不用前言；其余 19 个用二级，其中 `plan-case-review` 和 `case-review` 按 [Preamble](resolvers/gen-preamble.md) 的同一等级名单登记。
+每个 Skill 用哪一级前言写死在 `SKILL_PREAMBLE_TIERS`（`:67`）：learn、upgrade 用一级；bdd、careful、checklists、context-restore、context-save、freeze、tdd、unfreeze 不用前言；其余 19 个用二级，其中 `plan-case-review` 和 `case-review` 按 [Preamble](resolvers/gen-preamble.md) 的同一等级名单登记。模板的 `preamble-tier` 按完整声明值检查，只接受规定的整数 1 或 2；不取数字前缀，不把 `2.5` 或 `2junk` 当成 2。不使用前言的 Skill 仍按固定表检查声明缺席和占位个数。
 
 ## Flow
 
@@ -22,7 +22,7 @@
  │
 找出 skills/ 下有 SKILL.md.tmpl 的目录
  │
-核对每个 Skill 的前言等级和 {{PREAMBLE}} 个数 ──不符──▶ 列出全部错误，退出 1
+核对完整的前言等级值、固定等级表和 {{PREAMBLE}} 个数 ──非法或不符──▶ 列出全部错误，退出 1
  │
 宿主是 Claude？
  ├─ 是 ─▶ 认领退役文件：模板已删、生成标记在构建写入的位置 ──▶ 删除（--dry-run 只报告）
@@ -56,7 +56,7 @@
 | `PARAX_HOST=codex` | 校验宿主配置后生成 Codex 版，跳过 codex Skill，另写 `agents/openai.yaml` | `buildExternalSkill`（`:356`） | `test/gen-skill-docs.test.ts`：在临时目录生成带前缀的 Skill 和元数据，没有 parax-codex |
 | 未知宿主 | 报错退出 | `getHostConfig` | `test/host-machinery.test.ts`：拒绝未知宿主和原型链上的名字 |
 | `--model` 没给值或值不认识 | 报错，退出 1，不写盘 | `MODEL_OVERRIDE`（`:37`） | `test/gen-skill-docs.test.ts`：缺值和未知模型都在构建前退出 |
-| 前言等级和固定表不符、Skill 没登记、登记了却没有模板、`{{PREAMBLE}}` 个数不对 | 列出全部错误，退出 1 | `skillPreambleContractErrors`（`:104`） | `test/gen-skill-docs.test.ts`：等级不符、占位个数不对、未登记都被报告；`test/preamble.test.ts`：每个真实 Skill 符合固定表 |
+| 前言等级不是完整的合法整数、和固定表不符、Skill 没登记、登记了却没有模板、`{{PREAMBLE}}` 个数不对 | 列出全部错误，退出 1 | `readTier`、`skillPreambleContractErrors`（`:104`） | `test/gen-skill-docs.test.ts`：拒绝 `2.5`、`2junk` 等非法完整值，并核对等级不符、占位个数和登记；`test/preamble.test.ts`：每个真实 Skill 符合固定表 |
 | 占位被宿主屏蔽 | 换成空 | `renderTemplate` | `test/gen-skill-docs.test.ts`：宿主屏蔽的占位换成空 |
 | 占位名不在注册表，包括原型链上的名字 | 报错 | 同上 | `test/gen-skill-docs.test.ts`：未知名字和 `constructor` 都报错 |
 | 6 轮后仍有 `{{` | 报错 | 同上 | `test/gen-skill-docs.test.ts`：残留占位括号报错 |

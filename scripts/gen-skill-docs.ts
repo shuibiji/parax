@@ -197,8 +197,12 @@ export function renderTemplate(
  * @returns 声明的层级，未声明时返回 null
  */
 function readTier(template: string): number | null {
-    const match = template.match(/^preamble-tier:\s*(\d+)/m);
-    return match ? Number(match[1]) : null;
+    const match = template.match(/^preamble-tier:[ \t]*([^\r\n]*)/m);
+    if (!match) {
+        return null;
+    }
+    const value = match[1]!.trim();
+    return /^[12]$/.test(value) ? Number(value) : Number.NaN;
 }
 
 /**

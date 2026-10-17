@@ -19,10 +19,15 @@ describe("genCompletionStatus", () => {
         expect(OUTPUT).toContain("Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.");
     });
 
-    test("logs learnings through the learning command and requires exit zero", () => {
+    test("reports saved learnings only from successful writes or confirmed readback", () => {
         expect(OUTPUT).toContain("| bun ${PARAX_ROOT}/bin/parax-learning.ts log");
         expect(OUTPUT).toContain("\"type\":\"operational\"");
-        expect(OUTPUT).toContain("The command must exit zero before a learning is reported as saved.");
+        expect(OUTPUT).toContain("Exit zero confirms that the command saved the learning");
+        expect(OUTPUT).toContain("Report saved or not saved only when the actual result is confirmed");
+        expect(OUTPUT).toContain("report saving as unconfirmed");
+        expect(OUTPUT).toContain("A limited search with no match does not prove absence");
+        expect(OUTPUT).toContain("Keep the original error even when readback confirms saving");
+        expect(OUTPUT).toContain("Do not automatically repeat the write");
     });
 
     test("states an empty result when nothing was learned", () => {

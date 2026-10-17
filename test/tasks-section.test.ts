@@ -73,6 +73,14 @@ describe("TASKS_SECTION_EMIT generator", () => {
         expect(output).not.toContain("Multiple identical publication results stop with the shared publisher error.");
     });
 
+    test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"])("%s describes source validation before filtering and real zero-task completion", (phase) => {
+        const output = genPhaseTasksPublish(phase);
+        expect(output).toContain("validates every `Surfaced by` source as a supported planning phase");
+        expect(output).toContain("selects only this phase's tasks. Other valid phases are not rejected");
+        expect(output).toContain("a filtered empty result\nis not proof that the phase actually finished with zero tasks");
+        expect(output).toContain("Invalid planning sources are rejected");
+    });
+
     test("supports the four planning review phases", () => {
         expect(genPhaseTasksPublish("plan-review")).toContain("publish 'plan-review'");
         expect(genPhaseTasksPublish("plan-design-review")).toContain("publish 'plan-design-review'");

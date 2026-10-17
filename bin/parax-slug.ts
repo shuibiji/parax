@@ -2,9 +2,9 @@
  * @fileoverview 生成项目代号和项目状态目录
  */
 
-import {basename} from "node:path";
+import {basename, join} from "node:path";
 
-// ParaX 数据根目录
+// ParaX 默认数据根目录
 export const DATA_ROOT = "~/.parax";
 
 /**
@@ -49,10 +49,10 @@ export function slugify(input: string): string {
  *
  * 代号会再次清理以防命令行输入逃出项目目录
  * @param slug 项目代号
- * @returns 包含波浪号的数据目录路径
+ * @returns 状态根目录下的项目路径
  */
 export function projectDir(slug: string): string {
-    return `${DATA_ROOT}/projects/${slugify(slug)}`;
+    return join(process.env.PARAX_STATE_ROOT || DATA_ROOT, "projects", slugify(slug));
 }
 
 /**

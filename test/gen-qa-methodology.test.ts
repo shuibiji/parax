@@ -20,6 +20,52 @@ describe("gen-qa-methodology", () => {
         expect(output).toContain("never read run.json directly".replace("never", "Never"));
         expect(output).toContain("exit 2 is FAIL, and exit 3 is UNVERIFIED");
     });
+    test("baseline requires the exact independent CASE and distinguishes absence from invalid input", () => {
+        const output = genQaMethodology("baseline");
+        expect(output).toContain("independent\nCASE path from that exact canonical Plan filename");
+        expect(output).toContain("read the complete existing CASE even if the report is unfinished");
+        expect(output).toContain("full approvedMockups collection, not a filtered subset");
+        expect(output).toContain("Only absence of both the file and its reference means NOT_PROVIDED");
+        expect(output).toContain("production reader cannot consume the required material");
+        expect(output).toContain("never fall back to an embedded CASE");
+    });
+    test("recovery preserves authorized QA repairs without relaxing read-only owners", () => {
+        const output = genQaMethodology("baseline");
+        expect(output).toContain("Multiple recoverable candidates require exact selection");
+        expect(output).toContain("repair decisions, execution evidence, actual Git diff, and commits");
+        expect(output).toContain("then continue the same\nopen run");
+        expect(output).toContain("Preserve source and checkout.start as initialization facts");
+        expect(output).toContain("QA-only and Ship remain read-only");
+        expect(output).toContain("changed commit or checkout requires a new read-only run");
+        expect(output).toContain("interruption does not prove it remains open");
+        expect(output).toContain("a read confirming it is open");
+    });
+    test("baseline preserves initial failures through safe confirmation and separates tool retries", () => {
+        const output = genQaMethodology("baseline");
+        expect(output).toContain("repeat the failing behavior once under the same safe");
+        expect(output).toContain("Do not replay successful prerequisite writes");
+        expect(output).toContain("If it recurs, retain both results");
+        expect(output).toContain("If it does not recur, retain both");
+        expect(output).toContain("confirmation was not completed");
+        expect(output).toContain("count the issue once");
+        expect(output).toContain("a later PASS does not erase it");
+        expect(output).toContain("Two actual business\nFAILs are reproduction evidence");
+        expect(output).toContain("This confirmation grants no additional repair or Ship permissions");
+    });
+    test.each(["baseline", "ship"])("%s maintains one report and reads actual state after a save error", (mode) => {
+        const output = genQaMethodology(mode);
+        const runDir = mode === "ship" ? "$SHIP_QA_RUN_DIR" : "$QA_RUN_DIR";
+        expect(output).toContain(`${runDir}/report.md`);
+        expect(output).toContain(`QA_REPORT="${runDir}/report.md"`);
+        expect(output).toMatch(/read (?:the saved report|it) back/i);
+        expect(output).toContain("Final Status");
+        expect(output).toContain("all three");
+        expect(output).toContain("Confirmed finalized");
+        expect(output).toMatch(/[Cc]onfirmed open/);
+        expect(output).toContain("unconfirmed");
+        expect(output).not.toContain("exit leaves the run open");
+        expect(output).not.toContain("QA_STAGED_REPORT");
+    });
     test("repair starts from reproduced FAIL rather than uncertainty", () => {
         const output = genQaMethodology("repair");
         expect(output).toContain("Only an executable FAIL");
@@ -27,6 +73,10 @@ describe("gen-qa-methodology", () => {
         expect(output).toContain("RED regression");
         expect(output).toContain("Run GREEN");
         expect(output).toContain("never edits Plan or CASE");
+        expect(output).toContain("Account for every related failed execution, including confirmation");
+        expect(output).toContain("Do not repeat a confirmed saved annotation");
+        expect(output).toContain("If uncertain, stop dependent steps");
+        expect(output).toContain("Count the product issue once in the report");
     });
     test("Ship keeps a fresh bounded read-only run and never promotes UNVERIFIED", () => {
         const output = genQaMethodology("ship");

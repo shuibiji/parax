@@ -59,9 +59,10 @@ fi
 TypeScript generates \`skill\`, \`ts\`, and the Plan basename, writes
 \`\${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl\` with private canonical JSONL, and
 strictly reads it back. Standalone Plan Review never writes \`via\`. This write is best-effort: invalid
-input or a write failure produces no new record, reports the actual error, preserves the staged input for
-diagnosis, and does not affect Plan Direction, the formal Plan, Outside Voice, Ledger, Dashboard, or
-Review Report.`;
+input or a write failure reports the actual error and preserves the staged input for diagnosis. A failed
+exit does not prove that no record was saved; report saving as unconfirmed and do not automatically
+append the input again. This interface has no public metrics reader. The error does not affect Plan Direction,
+the formal Plan, Outside Voice, Ledger, Dashboard, or Review Report.`;
 }
 
 /**

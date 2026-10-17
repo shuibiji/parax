@@ -881,7 +881,7 @@ function snapshotPlan(planPath: string): PlanSnapshot {
         assertPlanShape(body);
         const caseReport = extractCaseReport(body);
         if (caseReport !== null) {
-            const problems = caseProblems(caseReport);
+            const problems = caseProblems(caseReport, body);
             if (problems.length > 0) {
                 throw new Error(problems.join("\n"));
             }

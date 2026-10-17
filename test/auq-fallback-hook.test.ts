@@ -68,6 +68,27 @@ describe("AUQ failure fallback", () => {
         expect(directiveFor("interactive")).toContain("PROSE");
     });
 
+    test("the live hook preserves pending questions and destructive-choice confirmation", () => {
+        for (const kind of ["spawned", "headless", "interactive"] as const) {
+            const result = runHook({
+                hook_event_name: "PostToolUseFailure",
+                tool_name: "AskUserQuestion",
+                tool_response: null,
+            }, {PARAX_SESSION_KIND: kind});
+            expect(result.status, result.stderr).toBe(0);
+            const text = JSON.parse(result.stdout).hookSpecificOutput.additionalContext as string;
+            expect(text).toContain("may already have been shown");
+            expect(text).toContain("do not retry or send a prose question");
+            expect(text).toContain("Only after confirming it was not shown");
+            expect(text).toContain("retry the same errored call once");
+            if (kind === "spawned") {
+                expect(text).toContain("destructive or irreversible");
+                expect(text).toContain("parent session for explicit confirmation");
+                expect(text).toContain("never auto-choose");
+            }
+        }
+    });
+
     test("malformed stdin and unrelated tools fail open while preserving event", () => {
         const malformed = runHook("not-json");
         expect(malformed.status).toBe(0);

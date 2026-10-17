@@ -50,6 +50,16 @@ describe("genTodosPolicy", () => {
         expect(output).toContain("Finish with `bun ${PARAX_ROOT}/bin/parax-todos.ts stats`");
     });
 
+    test.each(["add", "review", "failure", "ship"])("%s checks actual saved content after a failed mutation", (mode) => {
+        const output = genTodosPolicy(mode);
+        expect(output).toContain("If any TODO mutation exits nonzero");
+        expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-todos.ts check");
+        expect(output).toContain("original `sourceKey` or exact returned `id`");
+        expect(output).toContain("If saving is confirmed,\ndo not repeat the operation");
+        expect(output).toContain("unconfirmed and stops this TODO flow");
+        expect(output).toContain("Do not infer zero writes from an error, add an automatic retry");
+    });
+
     test("rejects an unknown or missing mode", () => {
         expect(() => genTodosPolicy("bogus")).toThrow("TODOS_POLICY requires read | add | review | failure | ship (got bogus)");
         expect(() => genTodosPolicy(undefined)).toThrow("(got missing)");

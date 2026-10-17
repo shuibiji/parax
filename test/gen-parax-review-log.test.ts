@@ -54,9 +54,24 @@ describe("gen-parax-review-log", () => {
         expect(output).not.toContain("design_review_run_id");
         expect(output).not.toContain("approved_mockup_run_ids");
         expect(output).not.toContain("designEvidence");
-        expect(output).toContain("Still fails -> stop");
+        expect(output).toContain("Only if confirmed not saved, retry the same input once");
         expect(output).toContain("FULL_REVIEW|SCOPE_REDUCED");
         expect(output).toContain('"status":"<clean|issues_open>"');
+    });
+    test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"])("%s verifies uncertain writes before continuing or retrying", (skill) => {
+        const output = genParaxReviewLog(skill);
+        expect(output).toContain("existing `read` command");
+        expect(output).toContain("exact Plan, phase, commit, and complete semantic values");
+        expect(output).toContain("confirm every requested record");
+        expect(output).toContain("confirmed saved, use those real records without appending again");
+        expect(output).toContain("report that saving is\nunconfirmed");
+        expect(output).toContain("do not repeat them or claim a rollback");
+        if (skill === "plan-design-review") {
+            expect(output).toContain("do not retry automatically");
+        } else {
+            expect(output).toContain("Only if confirmed not saved, retry the same input once");
+            expect(output).toContain("read back once more and STOP; do not retry again");
+        }
     });
     test.each(["FULL_REVIEW", "SCOPE_REDUCED"])("engineering records and reports round-trip with mode %s", (mode) => {
         const directory = mkdtempSync(join(tmpdir(), "engineering-ledger-"));
@@ -137,6 +152,65 @@ describe("gen-parax-review-log", () => {
             rmSync(directory, {recursive: true, force: true});
         }
     });
+    test.each(["plan-review", "plan-eng-review"])("%s retains outside-only unresolved decisions and critical gaps", (type) => {
+        const directory = mkdtempSync(join(tmpdir(), "outside-counts-ledger-"));
+        const env = {...process.env, HOME: join(directory, "home"),
+            TMPDIR: join(directory, "tmp"), PARAX_STATE_ROOT: join(directory, "state")};
+        mkdirSync(env.HOME, {recursive: true});
+        mkdirSync(env.TMPDIR, {recursive: true});
+        try {
+            for (const args of [
+                ["init", "-q", "-b", "main"],
+                ["-c", "user.name=Generator Test", "-c", "user.email=generator@example.test",
+                    "commit", "--allow-empty", "-qm", "seed"],
+            ]) {
+                const result = Bun.spawnSync(["git", ...args], {cwd: directory, env, stdout: "pipe", stderr: "pipe"});
+                expect(result.exitCode, result.stderr.toString()).toBe(0);
+            }
+            const cli = join(import.meta.dir, "../bin/parax-review-log.ts");
+            /**
+             * 在隔离仓库中执行账本命令
+             * @param args 命令参数
+             * @param input 可选语义输入
+             */
+            const run = (args: string[], input?: unknown) => Bun.spawnSync([process.execPath, cli, ...args], {
+                cwd: directory, env,
+                stdin: input === undefined ? "ignore" : Buffer.from(JSON.stringify(input)),
+                stdout: "pipe", stderr: "pipe",
+            });
+            const slug = Bun.spawnSync([process.execPath, join(import.meta.dir, "../bin/parax-slug.ts")], {
+                cwd: directory, env, stdout: "pipe", stderr: "pipe",
+            });
+            expect(slug.exitCode, slug.stderr.toString()).toBe(0);
+            const project = join(env.PARAX_STATE_ROOT, "projects", slug.stdout.toString().trim());
+            mkdirSync(project, {recursive: true});
+            const plan = "tester--main-plan-20261005-120000.md";
+            const planPath = join(project, plan);
+            writeFileSync(planPath, "# Plan\n\n## Problem Statement\nVerify review counters.\n");
+            for (const counts of [{unresolved: 1, critical_gaps: 0}, {unresolved: 0, critical_gaps: 1}]) {
+                const semantic = {unresolved: counts.unresolved, critical_gaps: counts.critical_gaps, issues_found: 0,
+                    mode: type === "plan-review" ? "HOLD_SCOPE" : "FULL_REVIEW",
+                    ...(type === "plan-review" ? {scope_proposed: 0, scope_accepted: 0, scope_deferred: 0} : {})};
+                const row = {type, plan, status: "issues_open", ...semantic};
+                const written = type === "plan-review"
+                    ? run(["write-plan-review", planPath], {planReview: semantic, outsideVoice: {
+                        source: "codex-only", findings: 1, consensus_confirmed: 0, consensus_disagree: 0,
+                    }})
+                    : run(["write"], row);
+                expect(written.exitCode, written.stderr.toString()).toBe(0);
+                const read = run(["read"]);
+                expect(read.exitCode, read.stderr.toString()).toBe(0);
+                const records = JSON.parse(read.stdout.toString().split("\n---HEAD---")[0]!) as Record<string, unknown>[];
+                expect(records.filter((record) => record.type === type).at(-1)).toMatchObject(row);
+                for (const invalid of [{...row, status: "clean"}, {...row, unresolved: -1}, {...row, critical_gaps: 0.5}]) {
+                    expect(run(["write"], invalid).exitCode).not.toBe(0);
+                }
+            }
+        } finally {
+            rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
     test("generic output retains the caller type and state-root expression", () => {
         const output = genParaxReviewLog("review");
         expect(output).toContain('"type":"review"');

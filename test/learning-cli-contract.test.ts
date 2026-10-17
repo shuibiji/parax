@@ -2,10 +2,11 @@
  * @fileoverview 验证 Learning CLI 的标准输入和严格参数合同
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {LEARNING_SUBCOMMANDS} from "../bin/parax-learning.ts";
+import {deriveSlug} from "../bin/parax-slug.ts";
 
 // 仓库根目录与隔离的用户目录
 const ROOT = join(import.meta.dir, "..");
@@ -15,12 +16,13 @@ let HOME = "";
  * 在隔离目录中运行 Learning CLI 并保留输出
  * @param args 命令参数
  * @param stdin 可选标准输入
+ * @param env 环境变量覆盖值
  * @returns 子进程状态与输出
  */
-function runResult(args: string[], stdin?: string): {status: number; stdout: string; stderr: string} {
+function runResult(args: string[], stdin?: string, env: Record<string, string> = {}): {status: number; stdout: string; stderr: string} {
     const processResult = Bun.spawnSync(["bun", "bin/parax-learning.ts", ...args], {
         cwd: ROOT,
-        env: {...process.env, HOME},
+        env: {...process.env, HOME, ...env},
         ...(stdin === undefined ? {} : {stdin: Buffer.from(stdin)}),
         stdout: "pipe",
         stderr: "pipe",
@@ -149,6 +151,40 @@ describe("stats reads the strict ledger through the production parser", () => {
             "investigation",
         ]);
         expect((stats.byType as Record<string, number>).pattern).toBeGreaterThanOrEqual(1);
+    });
+});
+
+describe("configured Learning state root", () => {
+    test("log search stats remove and cross-project reads use the same configured directory", () => {
+        const slug = deriveSlug(ROOT);
+        const input = {type: "pattern", key: "state-local", insight: "State root contract", confidence: 8, source: "user-stated"};
+        const legacy = runResult(["log"], JSON.stringify({...input, key: "home-only"}), {PARAX_STATE_ROOT: ""});
+        expect(legacy.status, legacy.stderr).toBe(0);
+        const homeFile = join(HOME, ".parax", "projects", slug, "learnings.jsonl");
+        const before = readFileSync(homeFile, "utf8");
+        const state = join(HOME, "configured-state");
+        const env = {PARAX_STATE_ROOT: state};
+        const saved = runResult(["log"], JSON.stringify(input), env);
+        expect(saved.status, saved.stderr).toBe(0);
+        const file = join(state, "projects", slug, "learnings.jsonl");
+        expect(existsSync(file)).toBe(true);
+        const record = JSON.parse(readFileSync(file, "utf8"));
+        const peer = join(state, "projects", "peer-project");
+        mkdirSync(peer, {recursive: true});
+        writeFileSync(join(peer, "learnings.jsonl"), `${JSON.stringify({...record, key: "state-peer"})}\n`);
+        const searched = runResult(["search", "--cross-project", "--query", "state", "--limit", "10"], undefined, env);
+        expect(searched.status, searched.stderr).toBe(0);
+        const hits = JSON.parse(searched.stdout) as Array<{key: string; _crossProject?: boolean}>;
+        expect(hits.map((hit) => hit.key).sort()).toEqual(["state-local", "state-peer"]);
+        expect(hits.find((hit) => hit.key === "state-peer")?._crossProject).toBe(true);
+        const stats = runResult(["stats"], undefined, env);
+        expect(stats.status, stats.stderr).toBe(0);
+        expect(JSON.parse(stats.stdout).rawCount).toBe(1);
+        const removed = runResult(["remove"], JSON.stringify({type: "pattern", key: "state-local"}), env);
+        expect(removed.status, removed.stderr).toBe(0);
+        expect(removed.stdout).toBe("REMOVED: 1\n");
+        expect(existsSync(file)).toBe(false);
+        expect(readFileSync(homeFile, "utf8")).toBe(before);
     });
 });
 

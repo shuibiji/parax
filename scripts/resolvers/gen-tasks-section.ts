@@ -115,8 +115,14 @@ ${strictReadback
         ? "The TypeScript publisher strictly reads the published Plan's Implementation Tasks node and binds the artifact to that exact Plan. Retain the full PHASE_TASKS_SNAPSHOT with path, metadata, and tasks. Compare phase, exact Plan basename, full commit, task count, and all task contents with the retained input and this publication. Display the exact task artifact path and confirmed task list, then remove IMPLEMENTATION_TASKS_INPUT. This standalone Skill does not automatically pass tasks to Plan Case or Implement."
         : `The TypeScript publisher strictly reads the supplied complete Plan task source and binds the result to
 that exact durable Plan identity. Standalone reviews pass the published Plan as both paths; Autoplan
-passes its one staged Plan while phase outputs are still separate. The publisher rejects a missing node
-or a task whose \`Surfaced by\` value names a different planning phase.`} It owns the SLUG directory,
+passes its one staged Plan while phase outputs are still separate. The publisher rejects a missing task node.`}
+
+The existing publisher validates every \`Surfaced by\` source as a supported planning phase, then
+selects only this phase's tasks. Other valid phases are not rejected and do not enter this phase's record.
+Before publication, confirm that the retained input matches this completed phase; a filtered empty result
+is not proof that the phase actually finished with zero tasks. Invalid planning sources are rejected.
+
+It owns the SLUG directory,
 \`tasks-${phase}-{YYYYMMDD}-{HHMMSS}.jsonl\` filename, collision allocation, the compact file-level
 \`phase-complete\` record, the task field set and order, LF bytes, one final newline, private mode, the
 cross-process family lock, same-directory atomic publication, strict readback, and exact-retry

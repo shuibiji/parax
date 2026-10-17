@@ -22,8 +22,13 @@ describe("genCaptureLearnings", () => {
         expect(OUTPUT).toContain("an integer 1-10 (7.5 is rejected)");
     });
 
-    test("stops instead of claiming a failed write was saved", () => {
-        expect(OUTPUT).toContain("A non-zero exit means no record was written: report the exact validation or ledger error and STOP");
+    test("stops dependent work and verifies an uncertain write without repeating it", () => {
+        expect(OUTPUT).toContain("original diagnostic and STOP dependent steps");
+        expect(OUTPUT).toContain("type, key, and complete content");
+        expect(OUTPUT).toContain("report saving as unconfirmed");
+        expect(OUTPUT).toContain("A limited search with no match does not prove absence");
+        expect(OUTPUT).toContain("Keep the original error even when readback confirms saving");
+        expect(OUTPUT).toContain("Do not automatically repeat the write");
     });
 
     test("records only learnings above the five-minute bar", () => {

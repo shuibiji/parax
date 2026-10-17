@@ -13,13 +13,15 @@
 提问
  ├─ 结果里有 [plan-tune auto-decide] <编号> → <选项> ─▶ 已按保存的偏好自动作答，照选项继续，不重试、不改成文字
  ├─ 没有工具，或调用报错、没有结果
- │    ├─ 工具在但报错，且用户不可能已经看到问题 ─▶ 原样重试一次；可能已看到 ─▶ 当作等待中，不重试
- │    └─ 按 SESSION_KIND：
- │         spawned ─▶ 选推荐项；不可撤回或破坏性的选择不自动选，交给上级会话确认
- │         headless ─▶ BLOCKED，停下等待
- │         interactive ─▶ 用文字版问题：D<N> 标题、说明提问失败并请用户回复字母、
- │                        问题的大白话说明、推荐行、每个选项一段（带 (recommended)、Completeness 分数和 2-4 句理由）、
- │                        Net 行，然后停下等回复
+ │    ├─ 问题可能已经展示 ─▶ 保持等待中，不重试，也不另发文字版问题
+ │    └─ 确认问题尚未展示
+ │         ├─ 工具存在且调用报错 ─▶ 原样重试一次；得到答案就使用；可能已展示就等待
+ │         └─ 工具缺席，或重试后仍失败且未展示 ─▶ 按 SESSION_KIND：
+ │              spawned ─▶ 选推荐项；不可撤回或破坏性的选择不自动选，交给上级会话确认
+ │              headless ─▶ BLOCKED，停下等待
+ │              interactive ─▶ 用文字版问题：D<N> 标题、说明提问失败并请用户回复字母、
+ │                             问题的大白话说明、推荐行、每个选项一段（带 (recommended)、Completeness 分数和 2-4 句理由）、
+ │                             Net 行，然后停下等回复
  └─ 正常 ─▶ 按格式发出问题；超过四项先展示全部选择
               ├─ 互斥备选 ─▶ 先选组再选组内选项；每次至多四项，含调用方要求的结束选项
               └─ 独立范围事项 ─▶ 逐项 Include／Defer／Cut／Hold，再确认整体
@@ -50,6 +52,7 @@ Net: 一句话总结取舍
 - 超过 4 个选项：先展示全部真实选择。互斥备选分组，每组列清成员，先选组再选组内选项；选组不等于批准其中某项。每次最多四个选项，调用方要求的结束选择在每次提问中保留并计入上限，不以拒绝前四项为展示后续选项的条件。互相独立的逐个问，每个给 Include、Defer、Cut、Hold 四个选项，最后用 D<N>.final 确认整体；超过 6 个先问一次怎么处理；拆开问的编号是 `<skill>-split-<选项>`，不能设成不再询问；细节按需读 `${PARAX_ROOT}/docs/askuserquestion-split.md`。
 - 非 ASCII 文字（中日韩等）直接写，不转成 `\uXXXX`；细节按需读 `${PARAX_ROOT}/docs/askuserquestion-cjk.md`。
 - 发出前按清单自查。
+- 提问失败 hook 与本节采用同一分流：可能已经展示的问题保持等待，不再重复工具调用或另发文字问题；spawned 的不可撤回或破坏性选择交上级会话确认。hook 不能用通用的自动选择或文字回退指令覆盖这两项例外。
 
 ## Branches
 
@@ -57,8 +60,9 @@ Net: 一句话总结取舍
 |---|---|---|---|
 | 有 MCP 版提问工具 | 优先用它 | `genAskUserFormat`（`:14`） | `test/resolver-ask-user-format.test.ts` |
 | 已按偏好自动作答 | 照选项继续 | 同上 | 同上 |
-| 调用报错且用户没看到 | 重试一次；可能看到了就不重试 | 同上 | 同上 |
-| spawned、headless、interactive 的失败处理 | 分别为自动选（破坏性的交给上级）、BLOCKED、文字版 | 同上 | 同上 |
+| 调用报错且确认未展示 | 原样重试一次；重试仍未展示且失败才进入会话分流 | 同上 | 同上 |
+| 问题可能已展示 | 保持等待，不重复调用、不另发文字问题 | 本节及提问失败 hook 遵守同一规则 | 已显示但结果丢失不能造成重复提问 |
+| spawned、headless、interactive 的失败处理 | 仅在确认没有待答问题时，分别为自动选（破坏性的交给上级）、BLOCKED、文字版 | 同上；实际提问失败 hook 不覆盖这两项安全例外 | 生成规则和 hook 分别核对已展示问题与破坏性选择 |
 | 文字版的回复对应和破坏性确认 | 按编号对应；破坏性的要明确确认 | 同上 | 同上 |
 | 正常提问 | 按固定格式 | 同上 | 同上 |
 | 用户接受了不完整且影响长期范围的选项 | 记一条决定 | `parax-decision.ts write` | 同上 |
@@ -68,10 +72,10 @@ Net: 一句话总结取舍
 
 ## Dependencies
 
-启动脚本打印的 `SESSION_KIND`、`BRANCH`；提问偏好钩子输出的自动作答标记（`hosts/claude/hooks/question-preference-hook.ts`）；`bin/parax-decision.ts write`（scope 为 repo、branch、issue 之一，source 为 user、skill、agent 之一）；`bin/parax-question-preference.ts` 对拆分问题不允许不再询问；`docs/askuserquestion-split.md`、`docs/askuserquestion-cjk.md`。
+启动脚本打印的 `SESSION_KIND`、`BRANCH`；提问偏好钩子输出的自动作答标记（`hosts/claude/hooks/question-preference-hook.ts`）；提问失败钩子 `hosts/claude/hooks/auq-error-fallback-hook.ts` 及其已注册 wrapper；`bin/parax-decision.ts write`（scope 为 repo、branch、issue 之一，source 为 user、skill、agent 之一）；`bin/parax-question-preference.ts` 对拆分问题不允许不再询问；`docs/askuserquestion-split.md`、`docs/askuserquestion-cjk.md`。
 
 ## Tests
 
-`test/resolver-ask-user-format.test.ts`、`test/gen-ask-user-format.test.ts`。
+`test/resolver-ask-user-format.test.ts`、`test/gen-ask-user-format.test.ts`；实际失败 hook 另由 `test/auq-fallback-hook.test.ts` 核对同样的等待与破坏性选择分支，不把生成文字断言当作 hook 已遵守。
 
 独立付费测试：`test/skill-e2e-dynamic-gen-ask-user-format.test.ts`。仅载入本生成器，捕获真实 AskUserQuestion 调用，分别核对覆盖差异和种类差异的提问格式；工具不可用时核对 headless 的 BLOCKED 和 interactive 的完整文字提问。文字版的问题解释及等待回复按原有语义覆盖检查器核对，不额外强制 ELI10 字面标签或某一种回复句式；固定格式仍做确定性断言。不运行整份 Skill，不把模型自述“会提问”当作已调用工具。运行须另行批准。

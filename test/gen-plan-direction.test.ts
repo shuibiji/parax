@@ -25,6 +25,9 @@ describe("gen-plan-direction", () => {
         expect(output).toContain("two consecutive rounds");
         expect(output).toContain("write plan-review");
         expect(output).toContain("does not affect Plan Direction");
+        expect(output).toContain("report saving as unconfirmed and do not automatically");
+        expect(output).toContain("append the input again");
+        expect(output).toContain("This interface has no public metrics reader");
     });
     test("Codex never substitutes a local self-review or statistics", () => {
         const output = genPlanDirection({...ctx, hostName: "codex"});

@@ -97,6 +97,24 @@ describe("project slug", () => {
         expect(projectDir("../../../etc")).not.toContain("..");
     });
 
+    test("project directories follow the current state root without changing slug sanitization", () => {
+        const original = process.env.PARAX_STATE_ROOT;
+        try {
+            process.env.PARAX_STATE_ROOT = "/tmp/parax-custom-state/";
+            expect(projectDir("../../../etc")).toBe("/tmp/parax-custom-state/projects/etc");
+            process.env.PARAX_STATE_ROOT = "/tmp/parax-other-state";
+            expect(projectDir("owner-repo")).toBe("/tmp/parax-other-state/projects/owner-repo");
+            process.env.PARAX_STATE_ROOT = "";
+            expect(projectDir("owner-repo")).toBe("~/.parax/projects/owner-repo");
+        } finally {
+            if (original === undefined) {
+                delete process.env.PARAX_STATE_ROOT;
+            } else {
+                process.env.PARAX_STATE_ROOT = original;
+            }
+        }
+    });
+
     test("keeps valid project slugs idempotent", () => {
         for (const slug of ["skills-parax", "owner-repo", "a.b_c-d", "unknown"]) {
             expect(slugify(slug)).toBe(slug);

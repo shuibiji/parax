@@ -24,6 +24,12 @@ describe("genPlanCaseAdversarialReview", () => {
             expect(output).toContain(genPlanningVoicePreflight(ctx));
             expect(output).toContain(genPlanningVoicePass(ctx, "plan-case-review"));
             expect(output).toContain("Retain the returned source and consensus counts for the outside-voice audit.");
+            expect(output).toContain("before the complete behavioral primary review");
+            expect(output).toContain("same complete saved independent CASE");
+            expect(output).toContain("Preparation checks are not the completed primary review");
+            expect(output).toContain("actual decisions, and open questions");
+            expect(output).toContain("If neither voice is usable");
+            expect(output).toContain("still perform\nthat full review");
         }
     });
 });

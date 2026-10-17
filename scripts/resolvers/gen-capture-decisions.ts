@@ -38,7 +38,7 @@ the completed Plan Review; ordinary findings, risks, and tasks stay in their own
 
 ${design
         ? "Apply this rule throughout the workflow: immediately after the user confirms a durable decision, record it before continuing the current step. Do not wait for a Plan or design artifact to be published. No PLAN_FILE or PLAN_SNAPSHOT is required. Do not ask for the same confirmation again. Skip ordinary one-round choices, unapproved suggestions and the same decision already recorded by the question rules. Image approval, Taste, artifact publication and Learning remain separate; do not record every image choice or finding as a lasting constraint. Do not rewrite these decisions at completion."
-        : `After ${skillName} has published the accepted Plan and received its strict \`PLAN_SNAPSHOT\`, select only user-confirmed decisions that should constrain future Plans or sessions.`} Do not copy every Plan section, alternative, task, risk, draft choice, or review finding into the Decision Log. If nothing crosses that durability boundary, write nothing.
+        : `After ${skillName} has published the accepted Plan and received its strict \`PLAN_SNAPSHOT\`, select only user-confirmed decisions that should constrain future Plans or sessions.${skillName === "plan-eng-review" ? " Enter after this run's Ledger and the caller's engineering summary. The caller writes that summary through the existing generic writer; this rule only captures the subsequent durable decisions." : ""}`} Do not copy every Plan section, alternative, task, risk, draft choice, or review finding into the Decision Log. If nothing crosses that durability boundary, write nothing.
 
 For each durable decision, serialize this JSON shape as one JSON string:
 
@@ -76,7 +76,7 @@ Plan published successfully.
 Decision Log write failed: <actual error>
 \`\`\`
 
-${skillName === "plan-design-review" || skillName === "plan-case-review"
+${skillName === "plan-design-review" || skillName === "plan-eng-review" || skillName === "plan-case-review"
         ? "Report the actual error and the affected decision. If the save result is unconfirmed, say so explicitly. The published Plan and Review Log remain valid. Continue with Dashboard, Review Report, Learning, and Handoff. Do not claim an unconfirmed or failed decision was saved."
         : "Then continue to Handoff with the already published Plan. Do not claim the failed decision was saved or invalidate the Plan."}`}`;
 }

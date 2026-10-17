@@ -77,6 +77,15 @@ bun \${PARAX_ROOT}/bin/parax-todos.ts check
 
 Treat exit \`0\` as the only canonical state and consume the returned \`content\`, \`open\`, and \`completed\` fields. Do not read the returned \`target\` or root \`TODOS.md\` directly. Exit \`3\` with \`status: "missing"\` is the fixed optional no-data state. Any other exit, malformed JSON, or existing malformed file stops this TODO flow; never treat it as missing or continue from partial content. Completed records are history, not current work.`;
 
+// 待办写入失败后的保存确认规则
+const WRITE_FAILURE = `If any TODO mutation exits nonzero, retain its input and original diagnostic and run
+\`bun \${PARAX_ROOT}/bin/parax-todos.ts check\`. Use only its parsed canonical result to match the
+original \`sourceKey\` or exact returned \`id\` and the intended complete content. If saving is confirmed,
+do not repeat the operation. If it is reliably confirmed unsaved, follow the caller's existing failure rule.
+A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving
+unconfirmed and stops this TODO flow. Do not infer zero writes from an error, add an automatic retry,
+replace the original approval, or roll back other successful artifacts.`;
+
 // 已批准待办的单项新增规则
 const ADD = `Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For an item not yet decided, show the concrete item and ask once for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
 
@@ -86,7 +95,9 @@ After an explicit Add decision, use the Write tool to create a temporary semanti
 bun \${PARAX_ROOT}/bin/parax-todos.ts add "$TODO_INPUT"
 \`\`\`
 
-Consume the returned item ID, state, and \`changed\` value. An identical open retry is a no-op. Once \`Fixed\` exists, the semantic fields are immutable: an exact retry is a no-op and changed content stops. A completed identity follows the same immutable rule. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.`;
+Consume the returned item ID, state, and \`changed\` value. An identical open retry is a no-op. Once \`Fixed\` exists, the semantic fields are immutable: an exact retry is a no-op and changed content stops. A completed identity follows the same immutable rule. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
+
+${WRITE_FAILURE}`;
 
 // 评审阶段的待办交叉核对与处理标记规则
 const REVIEW = `${CHECK}
@@ -125,7 +136,9 @@ Run:
 bun \${PARAX_ROOT}/bin/parax-todos.ts add "$TODO_INPUT"
 \`\`\`
 
-Do not create a placeholder, checkbox, or partial formal entry. Consume the returned ID and state. After a successful add, treat the pre-existing failure as non-blocking and continue.`;
+Do not create a placeholder, checkbox, or partial formal entry. Consume the returned ID and state. After a successful add, treat the pre-existing failure as non-blocking and continue.
+
+${WRITE_FAILURE}`;
 
 // Ship 阶段的待办初始化和完成规则
 const SHIP = `${CHECK}
@@ -138,7 +151,9 @@ For a canonical file, compare each returned \`open\` record with the real shippe
 bun \${PARAX_ROOT}/bin/parax-todos.ts complete "$TODO_INPUT"
 \`\`\`
 
-An exact completed retry is a no-op. A different version or date for the same completed ID is a conflict and stops. Finish with \`bun \${PARAX_ROOT}/bin/parax-todos.ts stats\` and include completed IDs plus remaining priority counts in the release summary.`;
+An exact completed retry is a no-op. A different version or date for the same completed ID is a conflict and stops. Finish with \`bun \${PARAX_ROOT}/bin/parax-todos.ts stats\` and include completed IDs plus remaining priority counts in the release summary.
+
+${WRITE_FAILURE}`;
 
 /**
  * 生成工作流阶段的项目待办规则
@@ -273,5 +288,7 @@ The CLI accepts no target override, whole-file replacement, staged formal Markdo
 Every mutation takes a cross-process \`TODOS.md\` lock, removes only recognized interrupted atomic temporary files, computes the transition from a canonical state, and uses same-directory atomic replacement. It then strictly reads the published bytes back before reporting success. ParaX's concurrent writers are serialized by the lock. A stale ParaX lock is recovered by the shared lock implementation. Interrupted writes leave the last complete formal file in place, and the next mutation removes only recognized \`TODOS.md.<pid>.<uuid>.tmp\` files. Unrelated files are preserved.
 
 Missing optional content is not malformed content: \`check\` alone returns the fixed missing state. Every mutation either creates the explicitly defined initial state or requires a canonical existing file as documented above. Existing malformed bytes, stale semantic assumptions, repeated-identity conflicts, and unsupported lifecycle transitions stop without overwriting the formal file.
+
+${WRITE_FAILURE}
 `;
 }

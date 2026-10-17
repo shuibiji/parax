@@ -29,6 +29,14 @@ describe("genCaptureDecisions", () => {
         expect(output).toContain("do not roll back,\nblock, or invalidate the already published Plan.");
     });
 
+    test("engineering capture follows its existing Ledger and caller-owned summary", () => {
+        const output = genCaptureDecisions("plan-eng-review");
+        expect(output).toContain("Enter after this run's Ledger and the caller's engineering summary");
+        expect(output).toContain("caller writes that summary through the existing generic writer");
+        expect(output).toContain("only captures the subsequent durable decisions");
+        expect(output).not.toContain("Plan review (<MODE>)");
+    });
+
     test("writes nothing when no decision is durable", () => {
         expect(genCaptureDecisions("plan")).toContain("If nothing crosses that durability boundary, write nothing.");
     });
@@ -47,7 +55,7 @@ describe("genCaptureDecisions", () => {
         expect(output).toContain("Then continue to Handoff with the already published Plan.");
     });
 
-    test("Plan Design Review reports a failed write and continues its remaining steps", () => {
-        expect(genCaptureDecisions("plan-design-review")).toContain("Continue with Dashboard, Review Report, Learning, and Handoff.");
+    test.each(["plan-design-review", "plan-eng-review", "plan-case-review"])("%s reports a failed write and continues its remaining steps", (skill) => {
+        expect(genCaptureDecisions(skill)).toContain("Continue with Dashboard, Review Report, Learning, and Handoff.");
     });
 });

@@ -259,9 +259,12 @@ not a stated commitment.
 printf '%s' '{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}' | bun \${PARAX_ROOT}/bin/parax-learning.ts log || exit $?
 \`\`\`
 
-The command must exit zero before the discrepancy can be reported as captured. A non-zero
-exit means no learning record was written: STOP and report the exact validation or ledger
-error instead of claiming the completion audit persisted it.
+Exit zero confirms that the command saved the learning. On a non-zero exit, retain the input and
+original diagnostic and STOP dependent steps. Use the existing Learning reader to check the same
+type, key, and complete content. Report saved or not saved only when the actual result is confirmed;
+otherwise report saving as unconfirmed. A limited search with no match does not prove absence.
+Keep the original error even when readback confirms saving. Do not automatically repeat the write
+or claim that an error rolled it back.
 
 Replace \`<kebab-summary>\` with a short kebab-case description of the gap.
 
@@ -338,8 +341,9 @@ to stop.
 
 ${EXTRACTION_MATCHERS}
 
-Embedded CASE scenarios are additional development checks, not duplicate work items. Step 9
-checks each scenario and writes the \`cases\` audit; do not count the same scenarios again here.
+The independent CASE artifact belonging to this exact Plan supplies the development scenarios. Step 9
+checks each scenario and writes the \`cases\` audit. Do not read an embedded CASE report or count
+the same scenarios again in this completion audit.
 
 **Plan has no extractable items** → skip with "Plan file contains no actionable items —
 skipping completion audit."

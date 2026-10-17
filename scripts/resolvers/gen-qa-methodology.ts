@@ -6,11 +6,16 @@
 const BASELINE = `## Shared QA Baseline
 
 Freeze the requested behavior, environment, target, mutation permission, exact Plan path, and source
-checkout before execution. A missing Plan is valid for direct QA. When a Plan is selected, read it in
-full and validate its embedded CASE before executing anything. An unreadable explicit Plan, ambiguous
-selection, malformed CASE, unknown approved target, or Plan/CASE/Design identity mismatch blocks the
-Plan-bound run. Never substitute another Plan, choose newest/mtime, or downgrade a broken Plan-bound
-run to standalone.
+checkout before execution. A missing Plan is valid for direct QA and uses the existing null identity.
+When a Plan is selected, obtain its complete formal snapshot through its reader. Derive the independent
+CASE path from that exact canonical Plan filename under the Case Artifact contract, verify the report's
+ordinary link, and read the complete existing CASE even if the report is unfinished. Validate structure
+and visual associations against the full approvedMockups collection, not a filtered subset.
+Only absence of both the file and its reference means NOT_PROVIDED. A wrong reference, missing referenced
+file, unreadable input, malformed CASE, unknown approved target, or identity mismatch stops dependent
+work. If the production reader cannot consume the required material, report that limitation and stop;
+never fall back to an embedded CASE, substitute another Plan, choose newest/mtime, or downgrade a broken
+Plan-bound run to standalone.
 
 Classify the real observable boundary before starting an executor. Record the business scope separately,
 then select only these executable kinds: \
@@ -56,10 +61,20 @@ A non-zero result means an existing run candidate is incomplete, malformed, or u
 the parser error instead of treating it as absent. Never read run.json directly or use shell text tools to
 recover partial fields; list, read, and check-current own the strict parser boundary.
 
-An open run satisfies no consumer. Resume one matching open run only after Plan, CASE, Design, commit,
-target, and checkout identities still match. Multiple matching runs require exact selection. A mismatch
-starts a new run; it is never silently resumed. Discard requires an explicit decision and an exact open
-run directory. Never discard a finalized run.
+An open run satisfies no consumer. Multiple recoverable candidates require exact selection, never
+newest or mtime. Before resuming, read that run through the existing reader, its same report.md, execution
+records, and evidence. Changed requirements, Plan, independent CASE, Design, target, or selected scope
+require a new run; a finalized run is never resumed.
+For owner=qa, an authorized repair and its commit may change the checkout. Confirm their ownership from
+the existing repair decisions, execution evidence, actual Git diff, and commits, then continue the same
+open run. Preserve source and checkout.start as initialization facts until finalize records the ending
+state. Unexplained changes, insufficient evidence, or unrelated unauthorized edits stop recovery for
+confirmation. Once confirmed unrelated to this run's authorized repair, check the current code in a new run.
+QA-only and Ship remain read-only: a changed commit or checkout requires a new read-only run.
+Resume only unfinished checks, annotations, and report updates; never replay successful writes.
+Cancellation preserves the run, report, evidence, and stopping point. Before recovery, read the actual
+state; interruption does not prove it remains open. Discard requires an explicit decision naming the exact
+run and a read confirming it is open. Never discard a finalized run.
 
 Write one private temporary init JSON outside the checkout with owner, redacted requested target, exact
 Plan path or null, selected scope labels, target revision or null, and explicit baseline run ID or null.
@@ -74,6 +89,13 @@ Initialization must exit zero before its JSON is used. Parse the validated respo
 CASE, Design, commit, dirty state, and checkout identities. Do not hand-author those hashes. Every rerun
 gets a new UUID. A baseline is selected by exact finalized run ID only, never newest or mtime.
 
+Immediately create the shared fixed QA report at \`$QA_RUN_DIR/report.md\` with the existing file tools.
+Fill known identity, requirements, and scope; describe unfinished work honestly without declaring an
+open run passed. Read the saved report back. Keep this same path throughout the run. If initialization
+is confirmed and only report creation failed before any execution, complete that creation without
+initializing another run. Other recovery first reads the existing report: missing, corrupt, or unreadable
+content must not be overwritten as an empty report or reconstructed as success from conversation memory.
+
 ### Execute and record
 
 For each selected boundary, write one private temporary JSON record outside the checkout and run:
@@ -82,8 +104,14 @@ For each selected boundary, write one private temporary JSON record outside the 
 QA_RUN_DIR="$QA_RUN_DIR" bun \${PARAX_ROOT}/bin/parax-qa-run.ts record < "$QA_RECORD_INPUT"
 \`\`\`
 
-The record command must exit zero before its validated JSON is used. A non-zero result leaves the open run
-unchanged for that record and must be reported rather than reconstructed from temporary input or evidence.
+Use a successful record command's validated JSON. On a record error, retain the input, actual execution
+result, evidence, and diagnostic, then use the existing read command to verify the exact record:
+
+\`QA_RUN_DIR="$QA_RUN_DIR" bun \${PARAX_ROOT}/bin/parax-qa-run.ts read\`
+
+A non-zero exit does not prove the record was unsaved. Do not repeat a confirmed saved record or replay
+its business operation. If saving cannot be confirmed, stop dependent steps and report it as unconfirmed;
+if reliably unsaved, complete only the saving allowed by the existing recovery rule, not another execution.
 
 Use \
 \`type=execute\` with one typed spec for real work, \
@@ -128,23 +156,50 @@ every exact target, and finalizes the subordinate visual artifact. It rejects om
 and byte size. A target above 2000px or an unavailable comparator stays UNVERIFIED. A Design Review PASS
 is never relabeled as QA PASS.
 
+### Confirm observations and maintain the report
+
+Immediately save the first observation, actual execution, and evidence in the same report.md. Before
+calling a product anomaly confirmed reproducible, repeat the failing behavior once under the same safe,
+authorized conditions. Do not replay successful prerequisite writes. Payments, messages, deletion, and
+state resets still require their applicable explicit permission. If it recurs, retain both results, steps,
+and evidence. If it does not recur, retain both and say reproduction is not yet stable. If unsafe, unapproved,
+or blocked, explain that confirmation was not completed. Record each actual execution through the existing
+record flow, relate it to the same issue, and count the issue once. Keep the original FAIL, requiredness,
+and evidence; a later PASS does not erase it. Repair must account for all related failures, proof, and retests.
+This confirmation grants no additional repair or Ship permissions.
+
+Tool transport or startup failure may retry unchanged once. Address deterministic tool errors first;
+after two tool failures on the same external path, change paths or retain UNVERIFIED. Two actual business
+FAILs are reproduction evidence, not tool failures to relabel UNVERIFIED. Add no state or recovery fields.
+
+Update the corresponding report sections after each observation, confirmation or blocker, repair decision,
+retest, commit, deferral, and TODO outcome. Include severity, expected and actual behavior, steps, confirmation
+limits, and evidence paths. Use the existing file tools and read back each update. A report write or readback
+error preserves records, readable report content, and diagnostics and stops dependent steps. Verify what
+was saved before completing only unfinished saving; do not overwrite a damaged report or repeat execution.
+QA-only and Ship report only their actual work and authorized disposition, never acquire repair permission.
+
 ### Report and finalize
 
-Render the shared QA report template from the machine record. Preserve exact run identity, target, Plan/
-CASE state, every selected scope, every execution and assertion, evidence paths, findings, fixes, regression
-proof, deferred work, and final status. Stage the report outside the checkout, then run:
+When checks and authorized disposition are complete, finish the same report.md with all eight fixed
+sections. Preserve exact run identity, target, Plan/CASE state, scope, executions and assertions, evidence,
+findings, fixes, regression proof, and deferred work. Final Status's first body value must match the actual
+machine PASS, FAIL, or UNVERIFIED. Read back the report, then run:
 
 \`\`\`bash
 QA_RUN_DIR="$QA_RUN_DIR" \\
-QA_REPORT="$QA_STAGED_REPORT" \\
+QA_REPORT="$QA_RUN_DIR/report.md" \\
 bun \${PARAX_ROOT}/bin/parax-qa-run.ts finalize
 \`\`\`
 
-Exit 0 is PASS, exit 2 is FAIL, and exit 3 is UNVERIFIED. Any other exit leaves the run open and is not a
-result. Finalization validates evidence hashes, selected-scope coverage, report content, and checkout state,
-then installs one report and finalizes one run.json. Finalized run.json is immutable. If an evidence or
-report write fails, retain the open run for exact recovery; never reconstruct success from conversation
-text.`;
+Exit 0 is PASS, exit 2 is FAIL, and exit 3 is UNVERIFIED; all three are finalized results, not failed
+sealing. Finalization validates evidence, scope coverage, report content, and checkout state, completing
+the same report.md and run.json. Finalized run.json is immutable.
+For any other error, retain the report, evidence, input, and diagnostic, then read the exact run through
+the existing reader. Confirmed finalized means keep it sealed and deliver through the existing consumer
+checks. Confirmed open means recover only unfinished steps under the rules above. An unreadable or
+uncertain state stops dependent work with an unconfirmed result. An error does not prove the run remains
+open or was rolled back; never reopen a finalized run or add another report copy.`;
 
 // QA 纠错阶段使用的复现失败处理规则
 const REPAIR = `## Reproduced-failure Repair
@@ -159,18 +214,25 @@ them. A target file with pre-existing changes requires an explicit decision. Fir
 \`kind:"supersede"\` and \
 \`value.executionId\` set to the exact reproduced FAIL. This marks only that
 open-run record non-terminal so the later exact retest controls final status; it does not erase the failure.
-Never supersede a deferred failure. Load the shared write-time checklists
+Account for every related failed execution, including confirmation, with the existing issue, repair,
+regression, commit proof, and exact retest requirements. Count the product issue once in the report;
+do not omit another failure or use a confirmation PASS as repair proof. Never supersede a deferred failure. Load the shared write-time checklists
 for the actual touched scope. Add the narrowest meaningful RED regression or acceptance proof and run it to
 observe the expected failure. Make the smallest production fix. Run GREEN, the affected project checks, the
 exact failing boundary, adjacent affected boundaries, and the final selected set. Only transport or startup
-failure gets one unchanged retry; deterministic failures are fixed before rerun, and the same external path
-is changed or finalized UNVERIFIED after two failures.
+failure gets one unchanged retry; deterministic tool failures are addressed before rerun, and the same
+external path is changed or retained UNVERIFIED after two tool failures. Actual business FAILs keep FAIL.
 
 Record each issue, fix, RED/GREEN regression, TODO disposition, and commit through private annotation JSON:
 
 \`\`\`bash
 QA_RUN_DIR="$QA_RUN_DIR" bun \${PARAX_ROOT}/bin/parax-qa-run.ts annotate < "$QA_ANNOTATION_INPUT"
 \`\`\`
+
+Update and read back the same report.md after each actual repair result. If annotate, a report write, or
+readback fails, retain input and diagnostic and read the exact run and report to confirm the complete saved
+result. Do not repeat a confirmed saved annotation, infer rollback, or replay successful operations.
+If uncertain, stop dependent steps; if reliably unsaved, complete only the original allowed saving.
 
 Stage only issue-owned files one at a time and create one issue-owned commit containing its regression proof
 and fix. Fix now creates no new TODO. When an existing canonical item is fully proven fixed, annotate its exact
@@ -200,7 +262,11 @@ bun \${PARAX_ROOT}/bin/parax-qa-run.ts init < "$SHIP_QA_INIT_INPUT"
 
 Initialization must exit zero before its JSON is used. Never read run.json directly or use shell text tools
 to recover fields; use the validated CLI response and the read or check-current command when a later consumer
-needs the finalized state.
+needs the finalized state. Create the fixed report immediately at \`$SHIP_QA_RUN_DIR/report.md\`, fill
+known identity and scope with unfinished work explicit, and read it back. Keep that same report throughout.
+If only this creation fails before execution and initialization is confirmed, complete creation, not init.
+Otherwise recover by reading the existing report and run; missing, corrupt, or unreadable content stops
+recovery rather than being replaced from memory. Never resume a changed checkout or finalized run.
 
 Execute only the exact required CASE mappings. Write each typed record JSON outside the checkout and use
 the same \
@@ -212,17 +278,28 @@ Record every selected boundary:
 QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun \${PARAX_ROOT}/bin/parax-qa-run.ts record < "$SHIP_QA_RECORD_INPUT"
 \`\`\`
 
-Render the fixed QA report from those records into a private staged file outside the checkout, then finalize:
+Save each actual observation, record, evidence path, and authorized disposition to the same report and
+read it back. If record, report writing, or readback fails, retain the input, result, and diagnostic and
+use the existing reader to confirm the exact saved record and report. Confirmed saved means do not repeat
+it; unconfirmed means stop dependent work. Complete only reliably unsaved work allowed by the original
+rules, never replay an executed business operation. No write error guarantees rollback.
+
+After the exact checks finish, complete all eight report sections with the actual machine result as the
+first Final Status body value, read back the same report, and finalize:
 
 \`\`\`bash
 QA_RUN_DIR="$SHIP_QA_RUN_DIR" \\
-QA_REPORT="$SHIP_QA_STAGED_REPORT" \\
+QA_REPORT="$SHIP_QA_RUN_DIR/report.md" \\
 bun \${PARAX_ROOT}/bin/parax-qa-run.ts finalize
 \`\`\`
 
 Do not expand into exploratory QA. Do not modify source, tests, TODOs, Git state, commits, deployment,
-migration state, or published jobs. Exit 0 is PASS, exit 2 is FAIL, exit 3 is UNVERIFIED, and any other
-exit leaves the run open without a result. Retain the exact finalized run ID, status, and unverified count
+migration state, or published jobs. Exit 0 is PASS, exit 2 is FAIL, and exit 3 is UNVERIFIED: all three
+mean finalized. On any other error retain the report, evidence, input, and diagnostic and read the exact
+run. Confirmed finalized stays sealed and goes through existing consumer validation; confirmed open may
+complete only unfinished read-only work; unreadable or uncertain state stops dependent steps as unconfirmed.
+Never infer open or rollback from an error, reopen a finalized run, or create a second report.
+Retain the exact finalized run ID, status, and unverified count
 as \
 \`qa_run_id\`, \
 \`qa_result\`, and \

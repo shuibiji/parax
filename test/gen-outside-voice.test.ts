@@ -32,6 +32,9 @@ describe("outside voice generator", () => {
         expect(output).toContain("When running under autoplan");
         expect(output).toContain("No document write");
         expect(output).toContain("Immediately execute the shared TODO policy");
+        expect(output).toContain("existing `check` to confirm the actual saved state");
+        expect(output).toContain("pause dependent steps");
+        expect(output).toContain("do not repeat an item already confirmed saved");
     });
     test("engineering Outside Voice is absent on the Codex host", () => {
         expect(genOutsideVoice({...ctx, skillName: "plan-eng-review", hostName: "codex"})).toBe("");

@@ -25,6 +25,8 @@
 
 先 check，missing 就跳过，invalid 或读取失败就停止待办流程；只有已有 canonical 文件才调用写入命令，不能借 add 的创建能力改变“缺席不创建”。新增输入使用公共格式已有 sourceKey 和字段；同一输入重试保持来源，旧条目标注用严格读取返回的准确 id。不把可覆盖的审查报告路径或重复的 finding 编号独自当成跨次来源，不增加设计专用身份、字段或 writer。写后再 check，核对目标内容与无关条目；不调用 complete。
 
+写入命令非零退出时，保留原输入和诊断，先用既有 check 核实目标条目的实际状态，不能据退出码保证没有写入。check 成功后按原 sourceKey 或返回的 id 核对完整内容；确认已保存的不重复操作，确认未保存的按调用方原失败规则处理。check 为 missing 时如实说明文件缺席，invalid、读取失败或内容不能对应时停止这条待办流程，保留结果未确认。核实不代替原有批准、不自动增加重试，也不宣称回滚或推翻其他已成功产物。
+
 ## Flow
 
 读取（CHECK，read、review、ship 三种模式都先做这一步）：
@@ -35,6 +37,11 @@ bun ${PARAX_ROOT}/bin/parax-todos.ts check
  ├─ 退出 3 且 status: "missing" ─▶ 没有待办，属于正常的可选状态
  └─ 其他退出、JSON 坏了、已有文件格式错 ─▶ 停止这条待办流程，不当作没有，也不用部分内容继续
 completed 里的是历史，不是当前工作
+写操作非零 → 保留原输入和诊断 → check
+  ├─ canonical 且准确条目与本次完整内容一致 → 确认实际保存，不重复操作
+  ├─ canonical 且确认未保存，或 missing → 如实报告，按调用方原失败规则处理
+  └─ invalid／读取失败／条目或内容无法对应 → 停止待办流程，保存结果未确认
+核实不增加自动重试，不代替批准，也不回滚其他已成功产物
 ```
 
 直接消费：
@@ -86,6 +93,7 @@ ship ─▶ 读取
 | check 退出 0 | 用解析结果，不直接读文件 | CHECK（`:72`） | `test/gen-todos-policy.test.ts`：三种读取结果 |
 | check 退出 3 | 当作没有待办 | 同上 | 同上 |
 | check 其他结果 | 停止待办流程 | 同上 | 同上 |
+| 写入非零后的核实 | 确认已保存不重复；确认未保存或文件缺席如实报告；不能确认则停止待办流程 | 用 check 返回的正式内容及原 sourceKey／准确 id 核对，后续遵从调用方原失败规则 | 写前失败、写后读回失败、missing、invalid 和内容冲突分开；不以错误保证零写入 |
 | read 模式 | 只读 | `genTodosPolicy("read")`（`:151`） | `test/gen-todos-policy.test.ts`：只读模式不写 |
 | add 模式 | 逐条问，Add 才写，Skip 不写 | ADD（`:81`） | `test/gen-todos-policy.test.ts`：逐条确认和新增命令 |
 | review 模式 | 交叉核对，确实修好才标注 | REVIEW（`:92`） | `test/gen-todos-policy.test.ts`：只标注不移动 |

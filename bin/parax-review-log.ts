@@ -916,10 +916,8 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         }
     }
     if (
-        type === "plan-review"
-        || type === "plan-case-review"
+        type === "plan-case-review"
         || (type === "plan-design-review" && record["via"] === "autoplan")
-        || type === "plan-eng-review"
     ) {
         if ((record["unresolved"] as number) > (record["issues_found"] as number)) {
             return `${type} unresolved must not exceed issues_found`;
@@ -929,9 +927,6 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         return "clean plan-case-review requires zero unresolved decisions";
     }
     if (type === "plan-review") {
-        if ((record["critical_gaps"] as number) > (record["issues_found"] as number)) {
-            return "plan-review critical_gaps must not exceed issues_found";
-        }
         if (
             (record["scope_accepted"] as number)
             + (record["scope_deferred"] as number)
@@ -973,9 +968,6 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         }
     }
     if (type === "plan-eng-review") {
-        if ((record["critical_gaps"] as number) > (record["issues_found"] as number)) {
-            return "plan-eng-review critical_gaps must not exceed issues_found";
-        }
         const expected = record["unresolved"] === 0 && record["critical_gaps"] === 0
             ? "clean"
             : "issues_open";

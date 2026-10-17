@@ -4,7 +4,9 @@
 
 ## Purpose
 
-`{{CAPTURE_DECISIONS}}` 把用户确认的长期决定写进决定日志。plan、plan-review、plan-design-review、plan-case-review 沿用 Plan 发布后的调用时机，plan-review 使用自己的方向摘要；design-consultation、design-shotgun、design-html、design-review 在长期决定形成时立即记录，不以 Plan 或设计产物发布为前提。
+`{{CAPTURE_DECISIONS}}` 把用户确认的长期决定写进决定日志。plan、plan-review、plan-design-review、plan-eng-review、plan-case-review 沿用 Plan 发布后的调用时机，plan-review 使用自己的方向摘要；design-consultation、design-shotgun、design-html、design-review 在长期决定形成时立即记录，不以 Plan 或设计产物发布为前提。
+
+工程评审在本轮 Plan 和 Ledger 发布后处理长期决定。工程方向摘要仍由调用方通过既有 write 接口提供，本生成器只承接其后的长期决定及失败后续，不新增工程摘要分支。
 
 ## Design Decisions
 
@@ -38,8 +40,8 @@ plan-review：
    └─ 失败 ─▶ 打印 “Decision Log write failed; the published Plan remains valid.” 和真实错误；不说已保存，不回滚、不阻止、不否定已发布的 Plan
   这是这次评审唯一的常规决定记录；普通发现、风险和任务留在各自的产出里
 
-plan、plan-design-review、plan-case-review：
-  Plan 发布并拿到严格的 PLAN_SNAPSHOT 后，只挑用户确认、会约束以后 Plan 或会话的决定；不照抄 Plan 各节、备选、任务、风险、草稿选择或评审发现；
+plan、plan-design-review、plan-eng-review、plan-case-review：
+  Plan 发布并拿到严格的 PLAN_SNAPSHOT 后，只挑用户确认、会约束以后 Plan 或会话的决定；工程评审按本轮 Ledger 后、调用方工程摘要步骤后的顺序进入；不照抄 Plan 各节、备选、任务、风险、草稿选择或评审发现；
   没有达到长期标准的 ─▶ 不写
   每条：{"decision":...,"rationale":...,"alternatives_considered":...,"scope":"repo","source":"skill","confidence":8}
         只对当前分支 ─▶ scope:"branch"；只对某个 issue ─▶ scope:"issue" 并给 issue 值
@@ -48,7 +50,7 @@ plan、plan-design-review、plan-case-review：
   不写中间的语义文件；成功返回存下的事件 JSON
   写完所有条（或没有要写的）后：bun parax-decision.ts read-active
   写入失败 ─▶ 保留真实错误，原样打印两行：Plan published successfully. / Decision Log write failed: <真实错误>
-     plan-design-review、plan-case-review ─▶ 报告错误和受影响的决定；结果不确定就明说；Plan 和评审记录仍然有效；继续 Dashboard、Review Report、Learning 和 Handoff
+     plan-design-review、plan-eng-review、plan-case-review ─▶ 报告错误和受影响的决定；结果不确定就明说；Plan 和评审记录仍然有效；继续 Dashboard、Review Report、Learning 和 Handoff
      plan ─▶ 带着已发布的 Plan 继续 Handoff；不说已保存，不否定 Plan
 ```
 
@@ -64,7 +66,7 @@ plan、plan-design-review、plan-case-review：
 | 新决定 | write | `parax-decision.ts write` | `test/gen-capture-decisions.test.ts`：三种作用范围和写入命令 |
 | 替换决定 | supersede | `parax-decision.ts supersede` | `test/gen-capture-decisions.test.ts`：替换命令 |
 | 写入失败（plan） | 打印两行，继续 Handoff | 同上 | `test/gen-capture-decisions.test.ts`：plan 的失败处理 |
-| 写入失败（plan-design-review、plan-case-review） | 打印两行，报告并继续后续步骤 | 同上 | `test/gen-capture-decisions.test.ts`：plan-design-review 的失败处理 |
+| 写入失败（plan-design-review、plan-eng-review、plan-case-review） | 打印两行，报告并继续后续步骤 | 同上 | `test/gen-capture-decisions.test.ts`：plan-design-review 的失败处理 |
 
 ## Dependencies
 

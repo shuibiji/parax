@@ -2,9 +2,9 @@
  * @fileoverview 验证 CASE 场景与正式 Plan 中准确批准图片路径的对应关系
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {basename, dirname, join} from "node:path";
 
 import {
     checkCaseVisualTargets,
@@ -86,6 +86,51 @@ Then the API returns HTTP 404
 `;
         expect(extractCaseVisualTargets(plain)).toEqual([]);
         expect(checkCaseVisualTargets(plain, [])).toEqual([]);
+    });
+
+    test("published and staged snapshots check the same Plan's complete approved image set", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-case-snapshot-"));
+        roots.push(root);
+        const env = {...process.env, HOME: join(root, "home"), PARAX_STATE_ROOT: join(root, "state")};
+        mkdirSync(env.HOME);
+        const initialized = Bun.spawnSync(["git", "init", "-q", "-b", "main", root], {
+            cwd: root, env, stdout: "pipe", stderr: "pipe",
+        });
+        expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
+        const planPath = join(env.PARAX_STATE_ROOT, "projects", basename(root), "tester--main-plan-20261017-120000.md");
+        mkdirSync(dirname(planPath), {recursive: true});
+        const cli = join(import.meta.dir, "..", "bin", "parax-plan.ts");
+        /**
+         * 运行隔离计划的读取或修订命令
+         * @param args 命令参数
+         */
+        const run = (...args: string[]) => Bun.spawnSync([process.execPath, cli, ...args], {
+            cwd: root, env, stdout: "pipe", stderr: "pipe",
+        });
+        const content = replaceApprovedMockups(`# Plan\n\n## Problem Statement\nShow the dashboard.\n\n## PARAX CASE REPORT\n\n${WITH_TARGETS}`, {
+            mockups: [READY, EMPTY].map((path, index) => ({screen: `Dashboard ${index + 1}`, path, direction: "Compact", notes: "Show the requested state"})),
+        });
+        writeFileSync(planPath, content);
+        const prepared = run("prepare-revision", planPath);
+        expect(prepared.exitCode, prepared.stderr.toString()).toBe(0);
+        const stagedPath = prepared.stdout.toString().split("\n").find((line) => line.startsWith("PLAN_TEMP="))!.slice("PLAN_TEMP=".length);
+        for (const [command, path] of [["read-published", planPath], ["read-revision", stagedPath]]) {
+            const valid = run(command!, path!);
+            expect(valid.exitCode, valid.stderr.toString()).toBe(0);
+            expect(JSON.parse(valid.stdout.toString()).approvedMockups.map((mockup: {path: string}) => mockup.path))
+                .toEqual([READY, EMPTY]);
+            for (const [body, diagnostic] of [
+                [content.replace(`<!-- parax-visual-target: ${READY} -->`, `<!-- parax-visual-target: ${CHECKOUT} -->`), "references unknown visual target"],
+                [content.replace(`<!-- parax-visual-target: ${EMPTY} -->\n`, ""), "Approved visual target has no CASE scenario"],
+            ]) {
+                writeFileSync(path!, body!);
+                const invalid = run(command!, path!);
+                expect(invalid.exitCode, invalid.stdout.toString()).toBe(2);
+                expect(invalid.stderr.toString()).toContain("INVALID_CASE_VISUAL_TARGET:");
+                expect(invalid.stderr.toString()).toContain(diagnostic!);
+            }
+            writeFileSync(path!, content);
+        }
     });
 
     test("the CASE validator checks coverage against the embedded Plan", () => {

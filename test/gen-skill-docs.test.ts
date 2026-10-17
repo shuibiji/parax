@@ -82,6 +82,21 @@ describe("skillPreambleContractErrors", () => {
         expect(errors).toContain("learn: expected 1 PREAMBLE placeholder, found 0");
     });
 
+    test("rejects invalid complete tier values instead of accepting their prefixes", () => {
+        for (const value of ["2.5", "2junk", "1.0", "1oops", "", "two", "3", "02"]) {
+            const template = `---\npreamble-tier: ${value}\n---\n{{PREAMBLE}}\n`;
+            expect(skillPreambleContractErrors(template, "plan"), value).not.toEqual([]);
+            expect(skillPreambleContractErrors(template, "learn"), value).not.toEqual([]);
+        }
+        for (const value of ["", "two", "2junk"]) {
+            expect(skillPreambleContractErrors(`---\npreamble-tier: ${value}\n---\n`, "bdd"), value)
+                .not.toEqual([]);
+        }
+        expect(skillPreambleContractErrors("---\npreamble-tier: 2  \n---\n{{PREAMBLE}}\n", "plan"))
+            .toEqual([]);
+        expect(skillPreambleContractErrors("---\nname: bdd\n---\n", "bdd")).toEqual([]);
+    });
+
     test("reports a Skill without a fixed assignment", () => {
         expect(skillPreambleContractErrors("", "unregistered")).toEqual(["unregistered: missing fixed preamble assignment"]);
     });

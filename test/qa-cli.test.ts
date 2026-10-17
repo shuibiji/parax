@@ -204,6 +204,52 @@ describe("QA run CLI", () => {
         expect(JSON.parse(current.stdout?.toString() ?? "")).toMatchObject({current: true, overall: "PASS"});
     });
 
+    test.each([
+        ["qa", "PASS", 0],
+        ["qa-only", "FAIL", 2],
+        ["ship", "UNVERIFIED", 3],
+    ] as const)("%s maintains the same report through finalization as %s", (owner, status, exitCode) => {
+        const fx = fixture();
+        const initialized = cli(fx, ["init"], {
+            owner,
+            requestedTarget: "incremental report",
+            scopeLabels: ["cli"],
+            planPath: null,
+            targetRevision: null,
+            baselineRunId: null,
+        });
+        expect(initialized.exitCode, initialized.stderr?.toString() ?? "").toBe(0);
+        const created = JSON.parse(initialized.stdout?.toString() ?? "") as {runDir: string};
+        const report = join(created.runDir, "report.md");
+        const draft = qaReport("PASS").replace("\nPASS\n", "\nChecks pending\n");
+        writeFileSync(report, draft);
+        const open = cli(fx, ["read"], undefined, {QA_RUN_DIR: created.runDir});
+        expect(open.exitCode, open.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(open.stdout?.toString() ?? "")).toMatchObject({state: "open", report: null});
+        expect(readFileSync(report, "utf8")).toBe(draft);
+        const input = status === "UNVERIFIED"
+            ? {type: "unverified", id: "report-check", kind: "command", scope: "cli", reason: "No safe executable target"}
+            : {
+                type: "execute",
+                spec: {
+                    id: "report-check", kind: "command", scope: "cli", required: true,
+                    argv: [process.execPath, "-e", `process.exit(${status === "FAIL" ? 1 : 0})`],
+                    cwd: fx.root, effect: "read", expected: {exitCode: 0},
+                },
+            };
+        const recorded = cli(fx, ["record"], input, {QA_RUN_DIR: created.runDir});
+        expect(recorded.exitCode, recorded.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(recorded.stdout?.toString() ?? "")).toMatchObject({status});
+        writeFileSync(report, qaReport(status));
+        const finalized = cli(fx, ["finalize"], undefined, {QA_RUN_DIR: created.runDir, QA_REPORT: report});
+        expect(finalized.exitCode, finalized.stderr?.toString() ?? "").toBe(exitCode);
+        expect(JSON.parse(finalized.stdout?.toString() ?? "")).toMatchObject({state: "finalized", overall: status, report: {path: report}});
+        const read = cli(fx, ["read"], undefined, {QA_RUN_DIR: created.runDir});
+        expect(read.exitCode, read.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(read.stdout?.toString() ?? "")).toMatchObject({state: "finalized", overall: status});
+        expect(readFileSync(report, "utf8")).toBe(qaReport(status));
+    });
+
     test("derives and validates exact Plan, CASE, and Design identities", () => {
         const fx = fixture();
         const plan = join(

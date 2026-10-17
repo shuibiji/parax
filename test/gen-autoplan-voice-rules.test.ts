@@ -36,6 +36,11 @@ describe("Autoplan voice fragments", () => {
         expect(gates).not.toContain("premise confirmation (Phase 1)");
         expect(genAutoplanVoiceRules(own, "plan-review")).toContain("before the eleven checks");
         expect(genAutoplanVoiceRules(own, "eng-review")).toContain("before Architecture");
+        const setup = genAutoplanVoiceRules(own, "setup");
+        expect(setup).toContain("after actual CASE preparation, save checks, and counter-evidence");
+        expect(setup).toContain("before the complete behavioral primary review");
+        expect(setup).toContain("not invented primary conclusions");
+        expect(setup).toContain("Do not add a Case fragment or another review round");
     });
 
     test("a single outside concern never authorizes a direction change", () => {
