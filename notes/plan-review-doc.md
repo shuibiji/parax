@@ -68,6 +68,7 @@ gstack 靠散文让模型做、`/plan-review` 用 TypeScript 做的地方：
 | [Plan Direction](scripts/resolvers/gen-plan-direction.md) | Phase 1 直接用既有 latest/read 读取历史；Phase 3 扩展提案决定后、实现决定前展开生成步骤 | 历史内容仅作适用证据；本轮传愿景和逐项决定，严格结果用于 Phase 4、Outside Voice 及 HTML 交接 |
 | [Sections](scripts/resolvers/gen-sections.md) | 索引；Phase 3 后按宿主方式取得完整 review-sections 正文 | Claude 读取分段指针目标，Codex 使用内联正文；完整执行十一项检查和收尾 |
 | [Anti Shortcut](scripts/resolvers/gen-anti-shortcut.md) | Phase 4 开头，plan-review | 约束本轮评审交付，不另定公共正文 |
+| [Design System Policy](scripts/resolvers/gen-design-system-policy.md) | Section 11 适用时，在本项检查前引用 consumer；使用最新严格 PLAN_SNAPSHOT | 根系统严格结果与同次 Plan 设计节点用于设计一致性检查，只读不写 |
 | [Tasks Section](scripts/resolvers/gen-tasks-section.md) | 接受修改后 emit；正式 Plan 发布后 publish，均为 plan-review | 仅使用本轮接受的可实施工作，保留实际阶段任务产物 |
 | [Outside Voice](scripts/resolvers/gen-outside-voice.md)、[Planning Voice Protocol](scripts/resolvers/gen-planning-voice-protocol.md) | Phase 5，严格 PLAN_TEMP 和本轮 Plan Direction | 实际结果、逐项决定与计数交 Phase 6，不另定执行器和降级规则 |
 | [Review Log](scripts/resolvers/gen-parax-review-log.md) | Plan、阶段任务、TODO 发布后，plan-review | 提供冻结的主审计数、模式、范围数及实际外部结果，保留事务返回值 |
@@ -95,7 +96,7 @@ Preamble → Base Branch Detect → Prior Decisions → 评审规则
       EXPANSION / SELECTIVE → Plan Direction → 实现决定
       HOLD / REDUCTION → 按模式深度表继续
   → 取得完整 review-sections 正文（Claude 读取分段；Codex 使用内联）→ 按最新工作稿判断 UI 范围
-  → Phase 4 十一项检查、逐项决定、写入并回读
+  → Phase 4 十一项检查（Section 11 适用时先引用 Design System Policy:consumer）、逐项决定、写入并回读
   → Phase 5 Outside Voice → 消费单份真实结果及用户决定
   → Phase 6 Required Outputs、TODO 决定、Completion Summary
   → Plan 发布并回读 → 适用重梳 Spec Review 统计 → 阶段任务 → TODO → Ledger → 决定摘要
@@ -139,6 +140,11 @@ SELECTIVE 或 HOLD 超过复杂度阈值 → 质疑是否能用更少部件达�
 检查项有实质问题 → 逐个提问，接受后才修改 Plan
 接受修改 → 写入同一 PLAN_TEMP 并立即严格回读
 接受的决定改变 UI 范围 → 按最新工作稿更新 UI_SCOPE，按模式深度表补查或重查 Section 11
+Section 11 适用 → 检查前引用 Design System Policy:consumer，消费根系统严格结果和同次 Plan 设计节点
+Section 11 不适用 → 不执行本项设计系统读取，按模式深度表继续
+Section 11 的根设计系统 canonical → 消费完整内容，继续设计一致性检查
+Section 11 的根设计系统 missing → 说明根系统缺席，继续其余适用检查
+Section 11 的根设计系统读取失败或不合法 → 按公共规则停止，不当作缺席
 失败模式为空或非空 → 移除本节或整节替换七列结果
 外部意见返回可用结果或不可用 → 按公共步骤处理，单份真实结果或 null 交给 Phase 6
 外部意见导致用户接受新修改 → 写入后按最新范围补查或重查受影响检查项
@@ -196,6 +202,11 @@ SCOPE_REDUCTION 的交接 → 不推荐完整设计评审；已确认取消影�
 | 检查项有实质问题 | 逐个提问，接受后才修改 Plan | Phase 4 | 主审计数包含已修正问题，不含外部意见 |
 | 接受修改 | 写入同一 PLAN_TEMP 并立即严格回读 | update-base / node writers | 未接受内容不进入修订 |
 | 接受的决定改变 UI 范围 | 按最新工作稿更新 UI_SCOPE，按模式深度表补查或重查 Section 11 | 范围修改后的严格回读；Phase 4–6 的检查 | 原先跳过但现在适用的项目完整检查；没有 UI 或 SCOPE_REDUCTION 时沿原规则跳过 |
+| Section 11 适用 | 检查前消费设计系统来源 | 引用 Design System Policy 的 consumer 模式；根系统严格读取，Plan 设计节点用最新同次快照 | 只读，不改根系统或 Plan 设计节点 |
+| Section 11 不适用 | 不执行本项设计系统读取 | 按最新 UI_SCOPE 和模式深度表继续 | 无 UI 或 SCOPE_REDUCTION 不触发本项读取 |
+| Section 11 的根设计系统 canonical | 消费完整内容，继续设计一致性检查 | consumer 的严格根系统结果及同次 Plan 设计节点 | 不直接读根 DESIGN.md，不重开正式 Plan 拼接不同版本 |
+| Section 11 的根设计系统 missing | 说明根系统缺席，继续其余适用检查 | 沿 consumer 的可选缺失结果 | 不伪造系统约束，已有 Plan 设计内容仍按同次快照消费 |
+| Section 11 的根设计系统读取失败或不合法 | 按公共规则停止，不当作缺席 | consumer 的真实错误分支 | 不消费部分结果，不宣称设计一致性检查通过 |
 | 失败模式为空或非空 | 移除本节或整节替换七列结果 | replace-failure-modes | 不改工程评审的五列表 |
 | 外部意见返回可用结果或不可用 | 按公共步骤处理，单份真实结果或 null 交给 Phase 6 | Outside Voice | 不把当前主审算作外部意见，不要求双份结果 |
 | 外部意见导致用户接受新修改 | 写入后按最新范围补查或重查受影响检查项 | Phase 5 | 每次写后严格回读，覆盖原先跳过但现在适用的项目 |
@@ -432,6 +443,8 @@ Recommendation: <specific correction and reason>
 10. Long-Term Trajectory：引入的代码、运维、测试和文档债务；会不会让以后的修改更难；文档是否足够让新工程师上手；可逆性按 1–5 打分（1 是单向门，5 是很容易撤回）；是否符合所用生态的方向；12 个月后的新工程师读这份 Plan 是否一目了然。扩展类模式另外检查：上线之后的第二、第三阶段是什么，架构能否支撑；能不能成为其他功能的基础；SELECTIVE_EXPANSION 还要回看接受的扩展选得对不对，被拒绝的扩展有没有其实是接受项的前提。
 11. Design & UX，只在最新 `UI_SCOPE=yes` 且模式深度表适用时做，这是 Plan 层面的设计意图，不是像素级检查：用户先看到什么、再看到什么；每个功能的加载、空、错误、成功和部分完成状态；用户旅程是否连贯；有没有只描述了千篇一律的通用界面；是否符合 `DESIGN.md` 的设计系统；是否考虑了移动端和响应式；键盘操作、读屏、对比度、触控目标这些基本无障碍。扩展类模式另外检查怎样让界面用起来自然顺手，以及三十分钟内能完成、让用户觉得“想得真周到”的界面细节。必须画出页面和状态之间的用户流程图。界面范围明显时，建议实现前运行 `/parax:plan-design-review`。
 
+进入适用的 Section 11 前，引用 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 的 `consumer` 模式。根 `DESIGN.md` 使用既有 `parax-design.ts system check` 的严格结果；Plan 中的 `proposedDesign`、`approvedDesignDirection` 使用最新同次 `PLAN_SNAPSHOT`，两类来源都用于本项设计一致性检查。根系统返回 `canonical` 时消费完整内容；返回 `missing` 时说明缺席，继续其余适用检查；读取失败或内容不合法时按公共规则停止，不当作缺席。Section 11 不适用时不执行这项读取。本步骤只读，不创建或覆盖根系统，不修改 Plan 的设计节点；命令、结果结构和错误规则沿公共合同，不另定一套。
+
 每项接受的修改立即写进同一个 `PLAN_TEMP` 并严格回读，不积压到外部意见之前再一起写：
 
 - 改变的基础字段：严格读取最新修订，只放真正改变的非空字段，每个值是完整的新字段正文；用 Write 写成 JSON，经标准输入交给 `parax-plan.ts update-base "$PLAN_TEMP"`；没有基础字段变化时不运行这条命令。
@@ -626,7 +639,7 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 | File | Content |
 |---|---|
 | `skills/plan-review/SKILL.md.tmpl` | frontmatter、`{{PREAMBLE}}`、`{{BASE_BRANCH_DETECT}}`、`# Plan Review`、`{{PRIOR_DECISIONS}}`、评审规则、Phase 1（含 `{{PLAN_SELECTION_POLICY:plan-review}}`、`{{TODOS_POLICY:read}}`、`{{CODEGRAPH_PROBE}}`、系统审查、历史方向 latest/read、回顾检查、UI 范围、扩展类风格参考、Landscape Check、`{{PRIOR_LEARNINGS}}`）、`{{SECTION_INDEX:plan-review}}`、Phase 2（含 `{{PLAN_REVIEW_REQUIREMENT_CLARIFICATION}}`、`{{COUNTER_EVIDENCE}}`、`{{CONFIDENCE_CALIBRATION}}`）、Phase 3（含 `{{PLAN_DIRECTION}}`）、`{{SECTION:review-sections}}`、Section self-check、`{{EXIT_PLAN_MODE_GATE}}` |
-| `skills/plan-review/sections/review-sections.md.tmpl` | 不跳过规则、`{{ANTI_SHORTCUT}}`、十一项检查、写入接受的修改（含 `{{TASKS_SECTION_EMIT:plan-review}}`）、`{{OUTSIDE_VOICE}}`、外部意见只作参考的规则、实现后的设计检查提醒、提问规则、Required Outputs、TODO 候选、Completion Summary、发布、适用重梳 Spec Review 统计、`{{PHASE_TASKS_PUBLISH:plan-review}}`、`{{TODOS_POLICY:add}}`、`{{PARAX_REVIEW_LOG}}`、`{{CAPTURE_DECISIONS}}`、`{{REVIEW_DASHBOARD}}`、`{{PLAN_FILE_REVIEW_REPORT}}`、推荐下一步、格式规则、`{{CAPTURE_LEARNINGS}}`、各模式对照表 |
+| `skills/plan-review/sections/review-sections.md.tmpl` | 不跳过规则、`{{ANTI_SHORTCUT}}`、十一项检查（Section 11 适用时在本项检查前展开 `{{DESIGN_SYSTEM_POLICY:consumer}}`）、写入接受的修改（含 `{{TASKS_SECTION_EMIT:plan-review}}`）、`{{OUTSIDE_VOICE}}`、外部意见只作参考的规则、实现后的设计检查提醒、提问规则、Required Outputs、TODO 候选、Completion Summary、发布、适用重梳 Spec Review 统计、`{{PHASE_TASKS_PUBLISH:plan-review}}`、`{{TODOS_POLICY:add}}`、`{{PARAX_REVIEW_LOG}}`、`{{CAPTURE_DECISIONS}}`、`{{REVIEW_DASHBOARD}}`、`{{PLAN_FILE_REVIEW_REPORT}}`、推荐下一步、格式规则、`{{CAPTURE_LEARNINGS}}`、各模式对照表 |
 | `skills/plan-review/sections/manifest.json` | 分段索引：`review-sections`，标题和触发说明为十一项检查、外部意见、Required Outputs、发布和 Review Report，在 Phase 3 之后按宿主方式取得全文 |
 
 占位和宿主生成分别直接引用 [Contract Dependencies](#contract-dependencies)、[Skill Docs](scripts/gen-skill-docs.md)、[Host Docs](scripts/host-docs.md) 和 [Host Config](scripts/host-config.md)。上表只规定本 Skill 的模板分工和时机，不要求修改公共生成器、模式或宿主实现。
@@ -644,6 +657,7 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 | 模板与生成 | 基准分支检测在前言之后、Prior Decisions 之前；Learning 读取在 Landscape Check 之后、分段索引之前；Phase 2–3 在主模板，十一项检查到推荐下一步在分段文件；Plan Direction 在提案确认之后、实现决定之前；Claude 读取分段指针目标、Codex 使用完整内联正文；Section self-check 按宿主取得方式核对执行，和 Exit Plan Mode Gate 的位置正确；frontmatter 不含 Edit；生成文件与模板同步，没有未解析的占位 |
 | Business branches | 第二节每个分支与正文、流程一致 |
 | UI scope | 以最新严格工作稿判断；范围新增 UI、取消 UI 及后续修改使原先跳过的 Section 11 变得适用时，按已有模式深度表执行；SCOPE_REDUCTION 仍跳过 |
+| Design system input | Section 11 适用时才引用既有 consumer；根系统 canonical 消费完整内容，missing 说明缺席后继续，错误按公共规则停止；Plan 设计节点使用最新同次快照，根系统及 Plan 设计节点均不写；后续范围变化使本项适用时同样先读取 |
 | Plan entry | 选用 plan-review 模式；无适用 Plan 停止；成功后保留准备命令返回的准确路径，再严格读取唯一修订并保持身份 |
 | Requirement clarification | 前提挑战时完整重梳，适用 Independent Review 与 Spec Review 不被跳过；各自许可、宿主、次数与不可用出口不变；候选决定后才回写当前 Plan，不新建或提前发布，不启动下一 Skill |
 | Plan updates | 局部基础修改、七列失败模式、整节替换与空数组移除；重梳有对应真实结果才改独立证据或顾虑，合并有效原文和决定审计；无结果保留旧节点且不冒充本轮；工程失败表、设计节点和独立 CASE 不变 |
@@ -703,7 +717,7 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 | 实现时会遇到的决定 | `SKILL:370-383` | 相同 |
 | 选范围模式 | `SKILL:385-410` | 相同；按 `SKILL:274` 的要求，模式选择在实现方案确认之后、按模式分析之前 |
 | 分段 | `SKILL:412`、`sections:1` | 十一项检查及之后的内容放在分段模板；正文取得方式沿 ParaX Sections 合同 |
-| 十一项检查 | `sections:1-252` | 相同；用 Plan 字段和代码位置描述问题 |
+| 十一项检查 | `sections:1-252` | 相同；用 Plan 字段和代码位置描述问题；设计系统一致性检查（`sections:240`）通过已有 consumer 严格读取来源（TypeScript 接口及公共动态合同） |
 | Outside Voice | `sections:254`；`scripts/resolvers/review.ts:624-751` | 位于主审之后；单份外审、Codex 优先和失败才换 Claude 的顺序相同；具体执行及宿主规则直接引用 Outside Voice 与 Planning Voice Protocol，内部规则按公共动态合同 |
 | 外部意见只作参考 | `sections:256-262` | 相同 |
 | 实现后的设计检查提醒 | `sections:264-265` | 相同 |
@@ -737,6 +751,7 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 | `SECTION_INDEX:plan-ceo-review`、`SECTION:review-sections` | `SECTION_INDEX:plan-review`、`SECTION:review-sections` | 主模板控制何时取得完整检查正文；Claude 读取分段，Codex 使用内联正文 |
 | CEO Plan 正文与 `SPEC_REVIEW_LOOP` | `PLAN_DIRECTION` | 提案决定之后、实现决定之前；TypeScript 接口及公共动态合同 |
 | `ANTI_SHORTCUT_CLAUSE` | `ANTI_SHORTCUT` | 十一项检查的交付约束；公共动态合同 |
+| Design & UX 的 DESIGN.md alignment（`sections:240`） | `DESIGN_SYSTEM_POLICY:consumer` | Section 11 适用时在本项检查前读取；TypeScript 接口及公共动态合同 |
 | `CODEX_PLAN_REVIEW` | `OUTSIDE_VOICE` | 主审完成且修改严格回读后；公共动态合同 |
 | `TASKS_SECTION_EMIT:ceo-review` | `TASKS_SECTION_EMIT:plan-review`、`PHASE_TASKS_PUBLISH:plan-review` | 暂存任务后随正式 Plan 发布；TypeScript 接口及公共动态合同 |
 | `SLUG_EVAL` | 公共项目身份 | 引用 Slug Setup |
