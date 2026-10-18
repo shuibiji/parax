@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{PRIOR_LEARNINGS}}`，由 17 个 Skill 在开始工作前使用（autoplan、case-review、design-consultation、design-html、design-review、design-shotgun、implement、learn、plan、plan-case-review、plan-design-review、plan-eng-review、plan-review、qa、qa-only、review、ship）：读出以前记下的项目经验，核实后真正用上才算用了。
+`{{PRIOR_LEARNINGS}}`，由 15 个 Skill 在开始工作前使用（autoplan、case-review、design-consultation、design-review、implement、learn、plan、plan-case-review、plan-design-review、plan-eng-review、plan-review、qa、qa-only、review、ship）：读出以前记下的项目经验，核实后真正用上才算用了。
 
 ## Flow
 

@@ -10,11 +10,11 @@
 
 ## Contract Relations
 
-五份合同分别定义自己的入口、用户决定和完成条件；引用另一份合同只表示复用产物或规则，不表示执行另一个 Skill。不得因为文档互相引用，就增加前置 Skill、自动串行调用或另一轮批准。
+五份合同分别定义自己的入口、用户决定和完成条件；跨合同引用用于复用产物或规则。
 
-公共规则直接链接动态合同：[Design Runtime](scripts/resolvers/gen-design-runtime.md)、[Design System Policy](scripts/resolvers/gen-design-system-policy.md)、[Design HTML Policy](scripts/resolvers/gen-design-html-policy.md)、[Design Review Policy](scripts/resolvers/gen-design-review-policy.md)。不把 PDR 或其他 Skill 合同当成公共工具说明书。下文 Contract Dependencies 列出本入口实际关联的具体合同。
+公共规则直接链接动态合同：[Design Runtime](scripts/resolvers/gen-design-runtime.md)、[Design System Policy](scripts/resolvers/gen-design-system-policy.md)、[Design HTML Policy](scripts/resolvers/gen-design-html-policy.md)、[Design Review Policy](scripts/resolvers/gen-design-review-policy.md)。下文 Contract Dependencies 列出本入口实际关联的具体合同。
 
-跨 Skill 链接说明产物交接或由对方拥有的业务规则；动态能力始终直接链接其独立合同。Plan 中的 Approved Mockups、根系统、批准图和 HTML 成品都按各自生产者和本轮实际选择消费，不授权自动运行另一个 Skill。
+跨 Skill 链接说明产物交接或由对方拥有的业务规则；动态能力始终直接链接其独立合同。Plan 中的 Approved Mockups、根系统、批准图和 HTML 成品都按各自生产者和本轮实际选择消费。
 
 | Producer | Consumer | Artifact and reader | Timing and boundary |
 |---|---|---|---|
@@ -23,15 +23,15 @@
 | /plan-design-review | [/design-html](design-html-doc.md#html-3-1)、可选参考的 [/design-review](design-review-doc.md#review-3-1) | Plan 的四列 Approved Mockups；严格 Plan reader 后另读准确 PNG | 下游按自己的来源选择规则读取；不以目录当前批准替换 Plan 图片，不声称同路径保留了旧像素 |
 | /plan-design-review | 可选的 [Plan Case Review](plan-case-review-doc.md#upstream-consumption) | 同一 Plan 中已确认的流程、交互状态、验收要求与 Approved Mockups；完整 Plan reader，适用图片另读 | 手动链由用户选做产品行为用例评审；Autoplan 固定交 Case；没有图片不编造像素，设计记录不当作用例完成记录 |
 | /plan-design-review | [Plan Eng Review](plan-eng-review-doc.md#contract-relations) | 同一 Plan 已确认的设计文字、约束和图片引用；完整 Plan reader | 工程根据已确认设计分析实现与测试；不再读 Board、图片或根 DESIGN.md，不要求 PDR 必须先跑 |
-| /plan-design-review | 用户或后续明确选择的流程 | 正式 Plan、独立阶段任务、Dashboard 和 Review Report；任务用公共单文件 reader | 正式 Plan 发布回读后才发布本阶段任务；完整收尾后交准确路径和推荐，不自动运行其他 Skill |
+| /plan-design-review | 用户或后续明确选择的流程 | 正式 Plan、独立阶段任务、Dashboard 和 Review Report；任务用公共单文件 reader | 正式 Plan 发布回读后才发布本阶段任务；完整收尾后交准确路径和推荐 |
 
 <a id="dynamic-contracts"></a>
 
 ## Contract Dependencies
 
-公共动态构建是独立工具合同，本合同不是它的第二份定义。调用时直接遵守下表链接中的输入、输出、确认、失败和宿主规则；这里只规定本 Skill 在哪一步引用、提供哪些业务信息以及怎样使用结果。流程图和分支表中的“按公共合同执行”包含该合同的全部适用分支，不另抄一份公共流程。
+公共动态构建是独立工具合同。调用时直接遵守下表链接中的输入、输出、确认、失败和宿主规则；这里只规定本 Skill 在哪一步引用、提供哪些业务信息以及怎样使用结果。流程图和分支表中的“按公共合同执行”包含该合同的全部适用分支。
 
-公共规则仅以 `notes/scripts/` 下对应合同为准。本 Skill 按这些合同引用公共规则，不以引用为由修改动态合同、生成器、代码、脚本、注册表或公共测试。现有工具不能表达某项业务要求时，应报告准确输入/输出或调用位置的缺口，不能在本合同里私自重定义工具或新增机制。
+公共规则仅以 `notes/scripts/` 下对应合同为准。
 
 前言顺序引用 [Preamble](scripts/resolvers/gen-preamble.md)；问题格式、工具选择和等待引用 [Question Format](scripts/resolvers/preamble/gen-ask-user-format.md)；会话恢复引用 [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md)；完成状态引用 [Completion Status](scripts/resolvers/preamble/gen-completion-status.md)。各入口自己的业务决定仍写在本合同，不用另一入口的确认代替它。
 
@@ -39,7 +39,7 @@
 |---|---|---|---|
 | [gen-preamble](scripts/resolvers/gen-preamble.md) | tier 2 / 当前 Skill | 入口 | 已生成的公共前言 |
 | [gen-ask-user-format](scripts/resolvers/preamble/gen-ask-user-format.md) | 当前待决定事项 | 本 Skill 的每次提问 | 真实用户决定或公共失败出口 |
-| [gen-context-recovery](scripts/resolvers/preamble/gen-context-recovery.md) | 当前 Skill 和会话上下文 | 公共前言约定的触发位置 | 可用上下文提示，不作为业务完成证据 |
+| [gen-context-recovery](scripts/resolvers/preamble/gen-context-recovery.md) | 当前 Skill 和会话上下文 | 公共前言约定的触发位置 | 可用上下文提示 |
 | [gen-completion-status](scripts/resolvers/preamble/gen-completion-status.md) | 本轮实际完成与限制 | 结束或受阻 | 公共状态和实际证据边界 |
 | [gen-base-branch-detect](scripts/resolvers/gen-base-branch-detect.md) | 当前仓库 | Phase 1、首个业务问题前 | 基线分支与平台 |
 | [gen-prior-decisions](scripts/resolvers/gen-prior-decisions.md) | 当前项目 | Phase 1 | 适用的长期决定 |
@@ -245,7 +245,7 @@ Design Shotgun 的完整入口、视觉选择与可选 Plan 写回见 [Design Sh
 - 上述流程的失败、中断后重跑、重新生成和新一轮评审；
 - 上述行为的免费定向测试和必要的窄付费 E2E。
 
-三个入口都在自己的流程内展开公共设计生成块，不通过调用另一个 Skill 完成当前视觉步骤。Plan Design Review 的六阶段、评分、阶段任务、日志和退出规则只属于本 Skill；另外两个入口按各自合同执行。Handoff 只交付产物与推荐入口，不自动调用后续 Skill。
+三个入口都在自己的流程内展开公共设计生成块。Plan Design Review 的六阶段、评分、阶段任务、日志和退出规则只属于本 Skill；另外两个入口按各自合同执行。Handoff 交付产物与推荐入口。
 
 正式 Plan 的公共发布接口引用 [Plan Contract](plan-doc.md)，本 Skill 拥有的 Approved Mockups 输入和合并规则见 [Approved Mockups](#pdr-15)。日志、任务、TODO、Dashboard 和 Review Report 直接使用 [Contract Dependencies](#dynamic-contracts) 中的对应工具，不复制其解析、派生、锁和写入实现。
 
@@ -297,8 +297,8 @@ Phase 6: summary → log / decisions / dashboard / report / learning → handoff
 | mockups 合并 | 按本轮批准新增或替换，保留未受影响且仍有效的 screen；取消范围涉及的记录按明确决定移除 | 当前范围核对与最终合并共用已有完整列表 writer；空列表移除节点；未确认或仍冲突不发布不一致引用 | 不删图片文件、不撤销图片批准，不从旧目录加回已取消记录，Notes 变化不重复批准 |
 | Plan 与任务发布 | 完整设计评审先发布并读回 Plan，再发布阶段任务；无 UI 引用更新只走 UI Scope 的 Plan 保存 | 引用正式 Plan 接口与 Phase Tasks，不另设发布入口 | 完整评审的真实零任务按公共合同完成；无 UI 不伪造零任务或设计完成记录 |
 | 完成状态 | 打分项全部至少 8 才 design-complete；否则说明未决 | 冻结 Summary 数字，再交公共日志和报告 | 失败不改已成功产物、不宣布后续完成 |
-| Handoff | 按手动链提供可选 Case、工程、方向问题及视觉产物的适用选择，始终可结束 | 公共提问格式；只推荐，之后 self-check 和公共 exit | Case 由用户选；尊重工程开关；不自动运行，缺少可选产物不补造 |
-| Earlier Engineering | 本次重要设计变化可能未被旧工程结论和 QA 清单覆盖时，明确提醒 | Handoff 按既有工程开关给重评建议 | 依据实际确认的变化；不自动重跑、改写清单或新增门禁 |
+| Handoff | 按手动链提供可选 Case、工程、方向问题及视觉产物的适用选择，始终可结束 | 公共提问格式；只推荐，之后 self-check 和公共 exit | Case 由用户选；尊重工程开关；缺少可选产物不补造 |
+| Earlier Engineering | 本次重要设计变化可能未被旧工程结论和 QA 清单覆盖时，明确提醒 | Handoff 按既有工程开关给重评建议 | 依据实际确认的变化说明旧工程结论及 QA 清单的适用范围 |
 
 ### Branch Paths
 
@@ -368,7 +368,7 @@ Design-related TODOs
 
 历史评审使用既有 Review Log 严格读取结果，按 [Review Dashboard](scripts/resolvers/gen-review-dashboard.md) 的 Plan 归属与时间窗口消费；本轮只把当前准确 Plan 的相关记录作为审计证据。
 
-先前评审反复指出同一位置时，本轮重点核对该位置，并说明它现在是否已经解决。历史记录只提供证据，不自动修改 Plan。
+先前评审反复指出同一位置时，本轮重点核对该位置，并说明它现在是否已经解决。历史记录作为本轮取证依据。
 
 ---
 
@@ -403,7 +403,7 @@ Autoplan 中，原引用变更沿既有业务决定分类暂存在共享工作�
 This Plan has no UI scope. Plan Design Review is not applicable.
 ```
 
-无引用变化时，删除本入口自己尚未发布的 `PLAN_TEMP` 并结束。已有获准的引用变化时，先展示完整最终列表，只使用第十八节已有 Plan 发布与严格回读命令保存同一正式 Plan；随后交准确路径，说明受影响 CASE 需由 Case 修订，并按手动链说明旧工程结论和清单的影响，不自动调用。两种情况均不生成视觉产物、不评分，不写设计阶段任务（也不写零任务）、TODO、Review Log、Dashboard 或 Review Report，不声称完成设计评审。保存失败沿原 Plan 失败规则停止，保留诊断；未获准移除或仍有来源冲突时不发布该引用变更。Autoplan 不执行上述独立发布或清理，只返回共用工作稿中的实际引用结果，最终发布归编排。
+无引用变化时，删除本入口自己尚未发布的 `PLAN_TEMP` 并结束。已有获准的引用变化时，先展示完整最终列表，只使用第十八节已有 Plan 发布与严格回读命令保存同一正式 Plan；随后交准确路径，说明受影响 CASE 需由 Case 修订，并按手动链说明旧工程结论和清单的影响。两种情况均不生成视觉产物、不评分，不写设计阶段任务（也不写零任务）、TODO、Review Log、Dashboard 或 Review Report，不声称完成设计评审。保存失败沿原 Plan 失败规则停止，保留诊断；未获准移除或仍有来源冲突时不发布该引用变更。Autoplan 不执行上述独立发布或清理，只返回共用工作稿中的实际引用结果，最终发布归编排。
 
 UI scope 成立后、Design Assessment 之前，只执行 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 DESIGN_SETUP 中已有图片能力检查，消费实际结果并告诉用户。可用时继续 Assessment 和 Focus，完整 briefs、准确目录及原标签图片列表确认后，才执行同一公共文本的 Generate and Inspect；后续视觉步骤复用本轮已成功的能力检查结果。不可用时走公共合同的 PDR 文本出口。检查位置对应 gstack `plan-design-review/SKILL.md.tmpl:164`，不复制宿主探测命令或重定义不可用处理。
 
@@ -457,7 +457,7 @@ UI scope 成立且图片能力可用时默认进入视觉方案，用户明确 t
 
 每个 target 的 brief 来自最新严格 Plan 快照中已经批准的范围、适用 DESIGN.md、仓库可复用模式和用户确认决定；未确认 finding 或模型新增范围不进入 brief。本入口提供 A/B/C 三个方向：原始 brief、更大胆、更克制。Focus 与上述完整输入就绪后执行公共 Generate and Inspect，沿用本轮已成功的能力检查。数量限制、原标签、当前生成成功与残留文件的区别、串行生成及检查由公共合同执行。
 
-消费公共步骤返回的实际图像和检查结果，不用文件存在代替视觉证据；每个 target 完成后再处理下一个。PDR 不额外在聊天里提供一套重复的正常选图流程。
+消费公共步骤返回的实际图像和检查结果，不用文件存在代替视觉证据；每个 target 完成后再处理下一个。
 
 <a id="pdr-09"></a>
 
@@ -465,7 +465,7 @@ UI scope 成立且图片能力可用时默认进入视觉方案，用户明确 t
 
 每个 target 调用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的公共 Board/feedback/approval 流程，传入本轮实际图片列表和准确目录，保留其返回的 Board ID、URL、批准目录、准确 PNG 与确认反馈。
 
-网页选择、等待、反馈字段、reader 优先级、重新生成、同 URL reload、聊天出口、批准 schema 和失败恢复全部按该动态合同，不在 PDR 再定义 daemon、API、字段或计时规则。
+网页选择、等待、反馈字段、reader 优先级、重新生成、同 URL reload、聊天出口、批准 schema 和失败恢复全部按该动态合同执行。
 
 本 Skill 用严格批准结果核对本 target 的选择，把准确 PNG 和约束交给 Approved Mockups 合并；共享步骤成功不代表七项评审已完成。
 
@@ -475,7 +475,7 @@ UI scope 成立且图片能力可用时默认进入视觉方案，用户明确 t
 
 所有 target 完成视觉选择，或本轮按既定文本出口结束视觉步骤后、七项检查前，引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 PDR 独立意见分支。输入是最新完整 Plan；宿主差异、是否询问、调用参数、并发、终态、展示、状态和日志字段均由公共合同定义。
 
-本 Skill 把实际一致问题带入对应 pass，把不同判断并列呈现；Hard Rejection 放在 Pass 1 前。独立意见不能替代七项检查，也不能自动修改 Plan。
+本 Skill 把实际一致问题带入对应 pass，把不同判断并列呈现；Hard Rejection 放在 Pass 1 前。独立意见作为各项检查的证据，Plan 修改仍按 finding 决定执行。
 
 <a id="pdr-10"></a>
 
@@ -782,7 +782,7 @@ Approved Mockups 的正式身份是当前 `PLAN_FILE` 中的准确图片路径�
 
 ## 16. Phase Tasks
 
-只有可实施 finding 才成为阶段任务，拒绝与纯图片/Board/日志工作不编造成实施任务。P1/P2/P3 保持既有实施优先级，不把 PDR 改成 Ship 阻塞门。
+只有可实施 finding 才成为阶段任务，拒绝与纯图片/Board/日志工作不编造成实施任务。P1/P2/P3 保持既有实施优先级。
 
 引用 [Phase Tasks](scripts/resolvers/gen-tasks-section.md) 的 `plan-design-review` emit/publish 分支。模型提供本轮完整语义任务列表，Plan 节点的固定格式见 [Implementation Tasks Format](plan-doc.md#implementation-tasks-format)；语义输入与阶段文件由公共合同定义，不在本合同重复 Markdown/JSONL schema。
 
@@ -923,7 +923,7 @@ Review Log 和适用决定处理后，引用 [Review Dashboard](scripts/resolver
 
 再引用 [Plan Review Report](scripts/resolvers/gen-plan-file-review-report.md)，把同一 `reportPath` 交给其发布流程；不重新读取日志或重新计算报告数字。报告字段、窗口、排序、Case 结果及产物链接、状态汇总和写入方式以两个公共合同为准，不在 PDR 另写一套表格或判断规则。
 
-本 Skill 需要确认本轮报告确已发布并严格回读；其后引用 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md)，再执行 Handoff。共享报告汇总其他评审的事实，不授权自动运行其他 Skill。
+本 Skill 需要确认本轮报告确已发布并严格回读；其后引用 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md)，再执行 Handoff。共享报告汇总其他评审的事实。
 
 <a id="pdr-22"></a>
 
@@ -947,7 +947,7 @@ Focus、finding、段末反馈、TODO、mockup 更新和下一步推荐使用 [Q
 
 当前 Skill 向用户交付准确 `PLAN_FILE`、严格回读的 Approved Mockups 和独立阶段任务路径。再次评审时，仍通过 `read-published` 和 `read-revision` 取得当前 Plan 的字段、图片路径、方向与约束。
 
-Design Consultation 和 Design Shotgun 的背景读取分别见 [Consultation Intake](design-consultation-doc.md#consultation-workflow) 和 [Shotgun Inputs](design-shotgun-doc.md#shotgun-workflow)；Shotgun 的可选 Plan 写回见 [Plan Writeback](design-shotgun-doc.md#shotgun-publication)。PDR 的 Handoff 不执行这些入口。
+Design Consultation 和 Design Shotgun 的背景读取分别见 [Consultation Intake](design-consultation-doc.md#consultation-workflow) 和 [Shotgun Inputs](design-shotgun-doc.md#shotgun-workflow)；Shotgun 的可选 Plan 写回见 [Plan Writeback](design-shotgun-doc.md#shotgun-publication)。
 
 ---
 
@@ -958,15 +958,15 @@ Design Consultation 和 Design Shotgun 的背景读取分别见 [Consultation In
 先显示第二十三节的准确路径，再读取 Dashboard 和 `skip_eng_review`，按公共 [Question Format](scripts/resolvers/preamble/gen-ask-user-format.md) 完成下一步选择，只列适用项。手动顺序引用 [Recommended Manual Flow](plan-doc.md#recommended-manual-flow)，保留用户结束或跳过的选择：
 
 - 尚无适用 CASE，或本次设计改变了需要表达的行为，且用户本轮没有明确跳过时，询问是否运行 `/parax:plan-case-review`。这是采用 BDD 表达产品／业务行为用例的可选评审，为实现和验收提供依据，不表示测试已经实现或执行；用户选做时推荐放在工程评审前，已有明确选择不重复问。
-- `skip_eng_review=false` 时强烈推荐 `/parax:plan-eng-review`，但不称为不能跳过的本 Skill 前置。用户可以先做 Case，也可以直接选择工程评审；`skip_eng_review=true` 时不推荐工程评审，也不因此强制 Case。
-- 本次增加重要交互规格、新用户流程或改变信息架构时，说明工程评审需要验证其架构影响。已有工程评审早于这些变化时，指出旧工程结论及 QA 清单可能未覆盖，未关闭工程建议时推荐重新工程评审；不自动执行、不重写旧清单，不增加顺序门禁。此提醒对应 gstack `plan-design-review/sections/review-sections.md.tmpl:198`。
+- `skip_eng_review=false` 时强烈推荐 `/parax:plan-eng-review`。用户可以先做 Case，也可以直接选择工程评审；`skip_eng_review=true` 时省略工程建议。
+- 本次增加重要交互规格、新用户流程或改变信息架构时，说明工程评审需要验证其架构影响。已有工程评审早于这些变化时，指出旧工程结论及 QA 清单可能未覆盖，未关闭工程建议时推荐重新工程评审。此提醒对应 gstack `plan-design-review/sections/review-sections.md.tmpl:198`。
 - 只有暴露根本性的需求方向问题时，才建议 `/parax:plan-review`：设计总分一开始低于 4/10、信息架构有重大结构问题，或出现“是否在解决正确的问题”的疑问，并且看板还没有 plan-review 记录；多数设计评审不触发这一建议。用户选择先澄清方向时，工程评审应再看澄清后的 Plan，不把旧工程结果当成覆盖证明。
-- 本次视觉问题值得探索新方向时推荐 `/parax:design-shotgun`；已有批准图片需要变成可操作 HTML 时推荐 `/parax:design-html`。它们按自己的入口运行，不成为 Case 或工程评审的必需产物。
+- 本次视觉问题值得探索新方向时推荐 `/parax:design-shotgun`；已有批准图片需要变成可操作 HTML 时推荐 `/parax:design-html`。它们按自己的入口运行。
 - 始终提供在当前评审结束的选项。没有 CASE、没有工程评审或用户暂不执行下一步，不伪造对应结果。
 
-实现完成后运行 `/parax:design-review` 做视觉 QA 的提醒在 Completion Summary 中给出（第十九节），缺少 `DESIGN.md` 时推荐 `/parax:design-consultation` 在系统审计中给出（第四节），与 gstack 的位置相同，不列入这一步。
+实现完成后运行 `/parax:design-review` 做视觉 QA 的提醒在 Completion Summary 中给出（第十九节），缺少 `DESIGN.md` 时推荐 `/parax:design-consultation` 在系统审计中给出（第四节），与 gstack 的位置相同。
 
-只推荐，不自动运行用户选择的 Skill。用户选择后，完成 Section self-check 和 Exit Plan Mode gate，并给出要运行的准确命令。
+用户选择后，完成 Section self-check 和 Exit Plan Mode gate，并给出要运行的准确命令。
 
 Section self-check 与 gstack 相同（`plan-design-review/SKILL.md.tmpl:298-300`）：确认 Claude 已读取 Section index 指向的生成版 `sections/review-sections.md`，Codex 已执行主 Skill 中内联的同一 Review Section；七项检查、Required Outputs 和 Review Report 都已完整执行。凭记忆产出问题或报告时，停下并读取 Section。流程顺序由各步骤本身规定，报告和日志另由 Exit Plan Mode gate 检查。
 
@@ -978,19 +978,19 @@ self-check 通过后引用 [Exit Plan Mode Gate](scripts/resolvers/gen-exit-plan
 
 本 Skill 的公共调用逐项见 [Contract Dependencies](#dynamic-contracts)，每行直接链接具体动态合同。
 
-主模板负责 Phase 1–3、Section index 和明确的 Section trigger；Review Section 负责 Phase 4–6 的本 Skill 业务。设计调用在 UI gate 后检查能力，在 Phase 3 接入视觉，在视觉结束后接入可选独立意见；这些是调用位置，不是重新实现公共流程。
+主模板负责 Phase 1–3、Section index 和明确的 Section trigger；Review Section 负责 Phase 4–6 的本 Skill 业务。设计调用在 UI gate 后检查能力，在 Phase 3 接入视觉，在视觉结束后接入可选独立意见。
 
-源文件为 `skills/plan-design-review/SKILL.md.tmpl`、`sections/review-sections.md.tmpl` 与 manifest。Section 指针/内联、前言拼装、参数传递、宿主 frontmatter、安装目录、元数据与生成新鲜度分别引用 [Sections](scripts/resolvers/gen-sections.md)、[Preamble](scripts/resolvers/gen-preamble.md)、[Skill Build](scripts/gen-skill-docs.md)、[Host Documents](scripts/host-docs.md)，不在这里复制构建器规格。
+源文件为 `skills/plan-design-review/SKILL.md.tmpl`、`sections/review-sections.md.tmpl` 与 manifest。Section 指针/内联、前言拼装、参数传递、宿主 frontmatter、安装目录、元数据与生成新鲜度分别引用 [Sections](scripts/resolvers/gen-sections.md)、[Preamble](scripts/resolvers/gen-preamble.md)、[Skill Build](scripts/gen-skill-docs.md)、[Host Documents](scripts/host-docs.md)。
 
-[Consultation](design-consultation-doc.md)、[Shotgun](design-shotgun-doc.md)、[HTML](design-html-doc.md) 和 [Review](design-review-doc.md) 按自己的调用位置直接引用同一公共合同，不通过 PDR 合同继承整套流程。
+[Consultation](design-consultation-doc.md)、[Shotgun](design-shotgun-doc.md)、[HTML](design-html-doc.md) 和 [Review](design-review-doc.md) 按自己的调用位置直接引用同一公共合同。
 
 <a id="shared-visual-branches"></a>
 
 ## Public Visual Dependency
 
-图片数量、生成与检查、Board 发布、反馈、reload、批准、失败恢复和宿主分支全部引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Flow 与 Branches。PDR 流程图中的“公共视觉步骤”展开到该合同；不在本 Skill 另列 daemon 或公共字段分支表。
+图片数量、生成与检查、Board 发布、反馈、reload、批准、失败恢复和宿主分支全部引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Flow 与 Branches。PDR 流程图中的“公共视觉步骤”展开到该合同。
 
-本 Skill 先沿已有 Plan writer 核对并更新受已确认范围变化影响的原批准图引用；只有有 UI 才进入 Design Runtime、Focus 与七项评审。视觉评审仍为默认视觉或用户明确 text-only，按 target 组织 A/B/C briefs，全部视觉步骤或文本出口结束后进入可选意见和七项评审；最终图片只通过本 Skill 的完整 Approved Mockups 列表进入 Plan。引用更新不新增公共视觉分支。
+本 Skill 先沿已有 Plan writer 核对并更新受已确认范围变化影响的原批准图引用；只有有 UI 才进入 Design Runtime、Focus 与七项评审。视觉评审仍为默认视觉或用户明确 text-only，按 target 组织 A/B/C briefs，全部视觉步骤或文本出口结束后进入可选意见和七项评审；最终图片只通过本 Skill 的完整 Approved Mockups 列表进入 Plan。
 
 <a id="pdr-26"></a>
 
@@ -1009,34 +1009,34 @@ self-check 通过后引用 [Exit Plan Mode Gate](scripts/resolvers/gen-exit-plan
 | finding 与 TODO 决定 | 接受后改对应 Plan 字段并读回；Add/Skip/Build 在对应检查中处理，不在 post-pass 后重问 |
 | post-pass | 只在最终设计变化时询问更新；Keep 保留图片并合并 Notes；text-only 不重启视觉流程 |
 | 产物交接 | 完整 mockups 列表保留未受影响且仍有效的 screen；部分取消只处理对应记录，全部获准移除用既有空数组；不删除图片或撤销批准；完整设计评审的 Plan 发布回读后再发任务，真实数字进入日志和报告 |
-| 收尾 | 确切路径、Case 可选且位于推荐链的工程之前、工程开关和结束选项；先工程后设计发生重要变化时提醒旧清单可能过期；不自动运行或更新；self-check 后引用公共退出门 |
+| 收尾 | 确切路径、Case 可选且位于推荐链的工程之前、工程开关和结束选项；先工程后设计发生重要变化时提醒旧清单可能过期；self-check 后引用公共退出门 |
 | Scope change handoff | 有 UI 到无 UI、取消部分页面、仍有效图片保留、未确认／拒绝移除、写入失败；Case 读取同步后的完整图片列表；独立入口只建议后续，Autoplan 不提前发布或删除共享稿，不把引用更新计作设计阶段运行 |
 | 文本与生成 | 本 Skill 的 Section trigger、参数、阶段顺序及宿主实际消费，按既有构建合同检查 |
 
-模型验证保持 No UI、Finding floor、Zero finding、Text-only accepted change、Post-pass update、Optional design checks 等窄职责；公共接口的确定性正确性不另做一条巨型付费链。免费与获准付费在同一版各完整通过两轮；失败、跳过、缺事件与零断言不能算通过。测试隔离与真实认证边界保持。
+模型验证保持 No UI、Finding floor、Zero finding、Text-only accepted change、Post-pass update、Optional design checks 等窄职责。免费与获准付费在同一版各完整通过两轮；失败、跳过、缺事件与零断言不能算通过。测试隔离与真实认证边界保持。
 
 <a id="pdr-27"></a>
 
 ## 27. Implementation Boundary
 
-实施范围是本 Skill 模板、Section、自己拥有的 Plan 业务字段映射和必要的直接消费。动态构建只引用，不以本合同为理由修改公共合同、源码、脚本、注册或测试。
+实施范围是本 Skill 模板、Section、自己拥有的 Plan 业务字段映射和必要的直接消费。公共调用遵守 [Contract Dependencies](#dynamic-contracts) 中的对应合同。
 
-PDR 不编写应用代码，不创建根 DESIGN.md，不扩展正式 Plan 二级结构。公共工具不能提供某项输入/输出时先报缺口；不创建新的 placeholder、生成器、兼容层或状态。正式实现可达性与孤儿审计只核对本次改动及实际共享调用者。
+PDR 不编写应用代码，不创建根 DESIGN.md，不扩展正式 Plan 二级结构。公共工具不能提供某项输入/输出时报告准确缺口。正式实现可达性与孤儿审计只核对本次改动及实际共享调用者。
 
-本 Skill 执行自己的 Handoff 和 Section self-check，不把另一入口加成必跑步骤。
+本 Skill 执行自己的 Handoff 和 Section self-check。
 
 <a id="upstream-alignment"></a>
 
 ## Upstream Alignment
 
-本表记录本 Skill 与实际使用的共享机制的上游依据。上游路径相对只读参考仓库 `/media/wjq/WUS4BB076D7P3E3/Documents/Git/gstack`；有意适配保留正文已定取舍，不授权新增业务。
+本表记录本 Skill 与实际使用的共享机制的上游依据。上游路径相对只读参考仓库 `/media/wjq/WUS4BB076D7P3E3/Documents/Git/gstack`；有意适配保留正文已定取舍。
 
 | Mechanism | Upstream evidence | Contract location | Alignment |
 |---|---|---|---|
 | Review target and output | `plan-design-review/SKILL.md.tmpl:33–59`：评审结果是改进后的 Plan，上游也允许其他明确目标 | [Scope and Entry](#pdr-01)、[Plan Outputs](#pdr-14) | 保留评审并改进 Plan 的目的；按既定范围只消费 `/parax:plan` 发布的正式 Plan |
 | Entry and tool boundary | `plan-design-review/SKILL.md.tmpl:1–23、69–70`：frontmatter、工具集合和不开始实施 | [Scope and Entry](#pdr-01) | 保留既定 tier 2、受管语义输入与 TypeScript writer；不把计划评审变成应用实施 |
 | Context and audit | `plan-design-review/SKILL.md.tmpl:133–162`：Plan、提交、diff、CLAUDE、DESIGN、TODO、历史评审和 UI 判定 | [System Audit](#pdr-04) | 同类证据在评估前读取；复用 ParaX 已有共享输入入口 |
-| UI scope gate | `plan-design-review/SKILL.md.tmpl:133–162`；`autoplan/SKILL.md.tmpl:493–495`：无 UI 不做设计评审，范围变化重做受影响部分 | [UI Scope](#pdr-05) | 保留无 UI 不进入视觉和七项评审；同一 Plan 的已取消图片引用沿已有 writer 由原生产者更新，属于独立 CASE 接入所需的既定业务适配。无引用变化仍丢弃本入口暂存，不新增工具或设计完成记录 |
+| UI scope gate | `plan-design-review/SKILL.md.tmpl:133–162`；`autoplan/SKILL.md.tmpl:493–495`：无 UI 不做设计评审，范围变化重做受影响部分 | [UI Scope](#pdr-05) | 保留无 UI 不进入视觉和七项评审；同一 Plan 的已取消图片引用沿已有 writer 由原生产者更新，属于独立 CASE 接入所需的既定业务适配。无引用变化仍丢弃本入口暂存，不生成设计完成记录 |
 | Design principles and user behavior | `plan-design-review/SKILL.md.tmpl:93–131`；`scripts/resolvers/design.ts:1071–1157` 的 `generateUXPrinciples` | [Scope and Entry](#pdr-01)、[User Behavior Rules](#user-behavior-rules) | 保留设计技术含义，以普通、直接的技术语言表达；PDR 在规则位置引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 UX 输出 |
 | Page rules, rejections and litmus checks | `scripts/resolvers/design.ts:730–785` 的 `generateDesignHardRules`；`plan-design-review/sections/review-sections.md.tmpl:38–48` | [Page Type Rules](#page-type-rules)、[Technical Design Passes](#pdr-11) | 保留页面分类及对应规则；实际 mockup 也纳入检查；Review 直接引用本合同的设计业务规则 |
 | Context pressure | `plan-design-review/SKILL.md.tmpl:128–131`；`plan-design-review/sections/review-sections.md.tmpl:3`：`Never condense, abbreviate, or skip any review pass` | [Priority Under Context Pressure](#priority-under-context-pressure) | 优先级只决定注意力分配，不允许省略检查 |
@@ -1053,7 +1053,7 @@ PDR 不编写应用代码，不创建根 DESIGN.md，不扩展正式 Plan 二级
 | Completion and review log | `plan-design-review/sections/review-sections.md.tmpl:114–180`：初末评分、决定、未决数和 clean 阈值 | [Completion Summary](#pdr-19)、[Review Log and Decisions](#pdr-20) | 保留 design-complete 与 clean 各自含义；冻结数字后由共享 TS writer 写 Plan-bound Ledger |
 | Dashboard, report and exit | `scripts/resolvers/review.ts:23–205` 的 `generateReviewDashboard`、`generatePlanFileReviewReport`、`generateExitPlanModeGate` | [Dashboard and Review Report](#pdr-21)、[Handoff and Exit](#pdr-24) | 保留日志驱动汇总和退出检查；使用已定的一次 `render-report`、ParaX 表格与统一评审报告的末尾位置 |
 | Learning and project decisions | `plan-design-review/sections/review-sections.md.tmpl:7、186`：读取和保存 Learning | [Rating Method](#pdr-10)、[Review Log and Decisions](#pdr-20)、[Dashboard and Review Report](#pdr-21) | Learning 在 Review Section 开头读取，位置与上游相同，按 ParaX 已有门槛复用；项目决定使用既定独立共享机制，不把 finding 或任务当长期经验 |
-| Handoff and self-check | `plan-design-review/sections/review-sections.md.tmpl:194–215`；`plan-design-review/SKILL.md.tmpl:298–302` | [Artifact Handoff](#pdr-23)、[Handoff and Exit](#pdr-24) | 保留上游的适用建议、用户结束和旧工程过期提醒；按 ParaX 已确定手动链询问可选 BDD，再推荐工程，开关不强制 Case；公共提问格式承载适用选择；Section self-check 同为一段，只推荐不运行 |
+| Handoff and self-check | `plan-design-review/sections/review-sections.md.tmpl:194–215`；`plan-design-review/SKILL.md.tmpl:298–302` | [Artifact Handoff](#pdr-23)、[Handoff and Exit](#pdr-24) | 保留上游的适用建议、用户结束和旧工程过期提醒；按 ParaX 已确定手动链询问可选 BDD，再按工程开关提供建议；公共提问格式承载适用选择；选择后完成 Section self-check 和退出检查，交付准确推荐命令 |
 
 
 ### Template and Command Mapping
@@ -1111,4 +1111,4 @@ PDR 不编写应用代码，不创建根 DESIGN.md，不扩展正式 Plan 二级
 
 合同边界：本 Skill 消费正式 Plan，完成六阶段设计评审和全部适用后置步骤。Codex `$imagegen` 仍是图片后端，`parax-design.ts` 仍是公开设计入口。共享目录、Board 和批准字段的引用不扩大本 Skill 的业务范围。
 
-Focus 确认继续由既有散文和共享提问规则执行；不增加 Stop 钩子或“未提问不得结束”的执行层检查。漏问按实际测试失败处理，同一版免费和付费验证均完整通过两轮才满足完成条件。
+Focus 确认由既有散文和共享提问规则执行。漏问按实际测试失败处理，同一版免费和付费验证均完整通过两轮才满足完成条件。

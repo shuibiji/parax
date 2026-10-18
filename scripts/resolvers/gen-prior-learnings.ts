@@ -5,7 +5,7 @@
 /**
  * 生成准备阶段的历史经验检索规则
  *
- * 由 autoplan design-consultation design-html design-review design-shotgun implement learn plan plan-case
+ * 由 autoplan design-consultation design-review implement learn plan plan-case
  * plan-design-review plan-eng-review plan-review qa qa-only review 和 ship Skills 消费
  * @returns 历史经验的检索验证与应用规则
  */
