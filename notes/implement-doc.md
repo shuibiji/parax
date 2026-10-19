@@ -33,7 +33,7 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
 | [Design HTML](design-html-doc.md) / [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md) | 用户明确选定的成品、实际源码与严格元数据 | 用现有 reader 读取；仅把选定内容接入获准修改的项目 |
 | [Design Review](design-review-doc.md) | 已有业务代码修改及实际交付限制 | 从代码与测试核对已有进度，不把设计报告、分数或截图当作代码评审通过 |
 | [TDD Contract](tdd-doc.md) | 测试命令与设施、红绿重构、纯重构、例外及测试质量 | 编码前完整加载运行时规则，测试编写和纯重构均在加载后开始；本 Skill 保留需求覆盖、CASE 循环选择、失败归属和实施权限 |
-| [Coding Standards](../skills/checklists/SKILL.md.tmpl) | 写代码与 Review 共用的八类清单及选择规则 | 编码前读取，结束前逐项核查，不引入 Review 专属检查轮次 |
+| [Coding Standards](checklists-doc.md) | 写代码与 Review 共用的八类清单及选择规则 | 编码前读取，结束前逐项核查，不引入 Review 专属检查轮次 |
 
 工程的 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 供 QA／QA-only 使用，不是 Implement 的额外前置文件，也不代替 CASE。合同关联只说明消费关系，不授权自动运行这些 Skill。
 
