@@ -108,9 +108,15 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
   → Phase 6 Wrap Up：完整报告、严重程度数量、主要问题、console 及适用页面评分
        ├─ 观察不足／评分口径不明 → 说明限制并澄清，不编造分数
        └─ Regression → 比较真实已修、新增、仍在、未验证及评分变化
-  → ending checkout → finalize
-       ├─ checkout 改变／其他封存失败 → 保留 open、报告和差异，等待处理
-       └─ 0 PASS／2 FAIL／3 UNVERIFIED → finalized → check-current
+  → ending checkout
+       ├─ checkout 改变 → 停依赖，保留原运行、报告和差异，由用户处理
+       └─ checkout 未变 → finalize
+            ├─ 0 PASS／2 FAIL／3 UNVERIFIED 且输出合法 → 已封存
+            └─ 其他退出／输出缺失或非法／中断 → 保留报告、证据、输入和诊断，read 准确 run
+                 ├─ 确认 finalized → 保持封存
+                 ├─ 确认 open → 按原恢复规则只补未完成步骤
+                 └─ 不可读／无法确认 → 停依赖并说明结果未确认
+       → 已确认封存 → check-current
             ├─ current=true／false → 如实写 QA Ledger 并读回 → 经验 → 交接
             ├─ currentness 命令失败或结果非法 → 停 Ledger 依赖，保留正式结果
             └─ Ledger／经验保存失败 → 只补未完成保存，不重跑已完成检查
@@ -219,7 +225,7 @@ Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未�
 
 执行结束后由既有命令捕捉 ending checkout，核对 HEAD、refs、本地 Git 配置、index、tracked 和已有 untracked 内容与初始化状态。运行中发现变化就停止依赖并保留差异；不自行 reset、clean、stash 或覆盖。由用户处理后，变化的当前代码使用新只报告运行，旧 run 和证据保留。
 
-全部适用检查及报告完成后 finalize：0 为 PASS，2 为 FAIL，3 为 UNVERIFIED；其他失败保留 open、报告、证据和准确停点。整轮至少有一个必需边界，真实未执行不能以全 NOT_APPLICABLE 取得 PASS。封存完成后，报告和 run 沿既有只读规则交付。
+全部适用检查及报告完成后 finalize：0 为 PASS，2 为 FAIL，3 为 UNVERIFIED；其他退出、缺少合法输出、结构校验失败或中断时，保留报告、证据、输入和诊断，用既有 read 核实准确 run：确认 finalized 就保持封存，按下述 currentness、Ledger 和交接规则只补未完成消费；确认 open 才按原恢复规则补未完成步骤；不可读或无法确认则停止依赖并说明结果未确认。已封存运行不改回 open，不重跑已完成业务。整轮至少有一个必需边界，真实未执行不能以全 NOT_APPLICABLE 取得 PASS。封存完成后，报告和 run 沿既有只读规则交付。
 
 对准确 run 执行 check-current。退出 0 且合法 current=true，或退出 3 且合法 current=false，才可作为实际结果消费；命令失败、输出缺失或结构错误停止 Ledger 依赖。过期结果说明原因，不作为当前通过；远端目标版本未知时如实说明，不能冒充本地提交。
 
@@ -262,8 +268,8 @@ Ledger 或经验保存失败只处理未完成写入，保留正式 QA 结果。
 | 再次出现／未再现／不能确认 | 保存两次结果／说明不稳定／说明限制 | 各次执行对应同一发现，报告即时更新 | 原 FAIL、证据和必需性保留，问题只计一次 |
 | 命令、记录、报告保存或读回失败 | 停依赖并保留成功部分 | 只补未完成步骤 | 不从回忆或输入 JSON 编造成功 |
 | 分数不明／缺观察／无发现 | 澄清／说明限制／如实记零 | 原权重、实际数量和观察 | 不造总分、不覆盖机器状态 |
-| 运行中 checkout 改变／封存失败 | 保留 open、报告和差异，等待处理 | 既有只读校验及诊断 | 不 reset、clean、stash 或覆盖现场 |
-| finalize 0/2/3／其他失败 | 正式实际终态／保持 open | 同一报告与运行 | 八节完整，至少一个必需边界 |
+| 运行中 checkout 改变 | 停依赖，保留原运行、报告和差异，由用户处理 | 既有只读校验及诊断；后续新检查使用新运行 | 不 reset、clean、stash 或覆盖现场 |
+| finalize 0/2/3／其他异常 | 合法终态保持封存；异常先 read 准确 run | 同一报告与运行；确认 finalized 只补已有消费者步骤，确认 open 按原规则恢复，不可读或无法确认则停依赖 | 八节完整，至少一个必需边界；finalized 不改回 open，不重跑已完成业务 |
 | current true/false／非法或失败 | 如实消费／停 Ledger 依赖 | 实际退出、JSON 与检查范围 | 旧 true 不沿用，目标版本不编造 |
 | Ledger／经验保存失败 | 只补保存 | writer、严格读回和既有经验接口 | 不删正式 run、不重跑已完成检查 |
 | 中断／取消／删除请求 | 保留／保留／仅明确指定的 open | 原报告与执行证据、既有 discard | finalized 保留，恢复不重放成功副作用 |
@@ -355,8 +361,8 @@ reader、执行器、报告、只读校验和 Ledger 按所属合同处理完整
 | 上游组合 | 无 Plan、只有 Plan、部分评审、CASE 存在但未收尾、真缺席、错链、坏 reader、缺图、测试清单歧义、所需产物未发布 |
 | 实际执行 | 四种边界及混合范围，准确断言、状态、认证与依赖失败；Orient 采集初始图、Explore 各检查页面无发现也取图，完整逐页实际操作、表单/导航边界、响应式/认证及框架专项，不适用或受阻说明限制；所有阶段逐次 console、全部截图 Read 展示 |
 | 复现与报告 | 安全获准再确认一次、未再现或受阻、原 FAIL 保留、同一问题计数；同一报告初始化、增量写入和读回 |
-| 恢复与保存失败 | 同 owner 的准确 open 恢复；输入、checkout、owner 不符和 finalized 新建；初次创建失败与已有坏报告区分；成功写操作不重放 |
-| 只报告收尾 | 无修复声明或 TODO 写入，真实评分及数量、旧基线比较、只读 checkout、finalize 0/2/3、currentness、Ledger 读回及失败只补保存 |
+| 恢复与保存失败 | 同 owner 的准确 open 恢复；输入、checkout、owner 不符或需对 finalized 开展新检查时新建；初次创建失败与已有坏报告区分；成功写操作不重放；finalize 异常后先 read，确认 open 才按原规则恢复，不可读或无法确认则停依赖 |
+| 只报告收尾 | 无修复声明或 TODO 写入，真实评分及数量、旧基线比较、只读 checkout、finalize 0/2/3、currentness、Ledger 读回及失败只补保存；封存已成功但后续读回、输出或进程异常时，经 read 确认后保持 finalized，只补未完成消费，不重跑已完成业务 |
 | 下游与措辞 | 准确结果交 QA/Review/Ship，权限不继承；实现正文说明实际动作与边界，清理无关排除说明及因此失去生产消费者的遗留内容 |
 
 静态审查不是产品运行验收。实施阶段先做本合同定向免费验证；Browser、全量和付费 E2E 另按明确授权执行。完成按同一版代码的免费及获准付费各两轮完整通过确认，未执行、失败、跳过和超时如实记录。

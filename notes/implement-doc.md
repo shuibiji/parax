@@ -52,7 +52,7 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
 | HTML／组件成品 | 用户指定或明确选中的准确设计目录 | `parax-design.ts finalized read "<exact-design-dir>"` 的完整源码与元数据 | 不覆盖原成品及其元数据；业务源码修改限于本次授权 |
 | 业务交付物 | 目标项目内与本次需求有关的源码、测试及必要配置或文档 | 先读完整相关实现和调用关系 | 按需求做最小完整修改 |
 | 实施证据 | 实际代码差异、测试结果和会话中的覆盖清单 | 恢复时重新核实 | 用实际修改和验证结果核对进度 |
-| 公共经验记录 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) 与 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md) 管理的原项目存储 | 通过 search 取得并核实；只读到不算已应用 | 仅按既有门槛 log；退出成功才报告已保存 |
+| 公共经验记录 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) 与 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md) 管理的原项目存储 | 通过 search 取得并核实；只读到不算已应用 | 仅按既有门槛 log；按公共写入和回读核实结果报告实际保存状态 |
 | 公共决定记录 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) 与 [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md) 使用的原决定存储 | 问到过去决定时按恢复规则 search，不另加入口全量读取 | 仅在公共提问规则规定的已确认选择发生时 write；不新增独立决定收尾阶段 |
 | 测试失败待办 | 项目根 `TODOS.md`，格式归 [TODO Policy](scripts/resolvers/gen-todos-policy.md) | 不新增入口预读；只执行 failure 模式原有步骤 | 确认是既有失败且用户选择 Add 后写；Skip 不写，不代替 Ship 完成条目 |
 | 公共设置与恢复信息 | [Preamble](scripts/resolvers/gen-preamble.md) 管理的原配置与项目存储 | 按原会话、首次使用和恢复条件读取 | 只执行公共规则已授权的设置动作；不由 Implement 自动写检查点或另建恢复文件 |
@@ -182,8 +182,8 @@ CASE 文件名取自准确正式 Plan 的用户、分支、日期和时间，不
           └─ 恢复冲突或失败 → 保留当前内容和暂存，报告并停止，不自动覆盖、删除或重置
   → 按公共门槛处理本轮经验
       ├─ 无值得记录的内容 → 不写，总结中说明
-      ├─ 写入失败 → 报实际错误，停止收尾，不声称保存成功
-      └─ 已成功保存或无需记录 → 汇报完整覆盖、真实限制、提交与暂存恢复情况
+      ├─ 命令报错 → 沿公共规则核实实际保存状态，保留原错误并停止收尾，不自动重写
+      └─ 命令成功或无需记录 → 汇报完整覆盖、真实限制、提交与暂存恢复情况
   → 给出 Review 的交接信息，不自动运行 Review、QA 或 Ship
 ```
 
@@ -478,19 +478,19 @@ Plan、工程、Case 和设计的生产者继续拥有其 schema、写入、批�
 | 规划、实施、审查、交付分工 | gstack `README.md:70–78,195–215` | 实施位于规划与审查交付之间；独立 Implement 入口及既有双模式是用户要求的业务，不把 Ship 整段搬进来 |
 | 读取完整分支差异 | gstack `review/SKILL.md.tmpl:73–86` | 已提交与未提交内容不混淆；准确基准失败按 ParaX 既有规则说明未知 |
 | 先读实际清单再判断 | gstack `review/SKILL.md.tmpl:53–57,129–143` | 实施使用 ParaX 已有写代码清单，与 Review 共用规则，不复制其评审专属流程 |
-| 未提交工作须保护 | gstack `qa/SKILL.md.tmpl:75–91`、`design-review/SKILL.md.tmpl:61–77`；[Design Review](design-review-doc.md):382 的 Setup 工作树规则 | 入口先检查，按明确选择和实际权限执行 commit／stash／abort；暂存结束后恢复，失败保留并报告；不搬入其逐问题修复或发布业务 |
+| 未提交工作须保护 | gstack `qa/SKILL.md.tmpl:75–91`、`design-review/SKILL.md.tmpl:61–77`；[Design Review](design-review-doc.md#review-5-4) 的 Setup 工作树规则 | 入口先检查，按明确选择和实际权限执行 commit／stash／abort；暂存结束后恢复，失败保留并报告；不搬入其逐问题修复或发布业务 |
 | 提交、推送和发布职责 | gstack `ship/SKILL.md.tmpl:6–8,94–96` | Implement 不执行 Ship；分支及提交遵守已有明确权限，推送与发布不从实施权限推导 |
 | 独立 CASE、工程节点、设计产物 | 本文件 Contract Relations 中的 ParaX 生产者合同 | 用户要求的业务和既有 TS 产物读写；完整按生产者接口接线，不自造字段或身份 |
 | 完整需求与 CASE 的范围 | [Test Coverage Audit](plan-eng-review-doc.md#7-test-coverage-audit) 的完整 Plan 测试覆盖要求；[Case Inputs](plan-case-review-doc.md#upstream-consumption) | 先逐项核对完整 Plan，再核对适用 CASE；配置、文件边界与提交要求不因未写成 BDD 而遗漏 |
 | Plan 选择与上游修订 | [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md)、[Formal Plan](plan-doc.md#formal-plan)、[Engineering Inputs](plan-eng-review-doc.md):317–322 | 分支变化前选定并保留准确路径；区分原地修订与新发布文件，重新核对实际交付的完整输入 |
 | 经确认调用上游并返回 | gstack `plan-ceo-review/SKILL.md.tmpl:163–179`、`scripts/resolvers/composition.ts:40–47`；[Prerequisite Offer](scripts/resolvers/gen-benefits-from.md):14–23 | 复用提议、读取已有 Skill、完成后返回的做法；只借调用方式，不给 Implement 新增通用调用器或缺 Plan 占位。生产者的发布和记录按 ParaX 合同保留；规划缺口未解决仍按本 Skill 原停止规则处理 |
-| 同一 Plan 重梳与独立 Plan 发布 | [Plan Review](plan-review-doc.md):322；[Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md):49–78；[Formal Plan](plan-doc.md#formal-plan) | 需求评审调用 Plan 梳理后修订同一目标；独立 Plan 发布新文件。Implement 只交付问题并消费实际返回，不挪用需求评审的写入权限，也不自行新增重梳流程 |
+| 同一 Plan 重梳与独立 Plan 发布 | [Plan Review](plan-review-doc.md#phase-2-foundation-analysis)；[Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md):49–78；[Formal Plan](plan-doc.md#formal-plan) | 需求评审调用 Plan 梳理后修订同一目标；独立 Plan 发布新文件。Implement 只交付问题并消费实际返回，不挪用需求评审的写入权限，也不自行新增重梳流程 |
 | 分支状态、名称和远端碰撞 | 用户确认的分支策略；ParaX `bin/parax-branch-policy.ts:301–380`、`lib/branch-policy.ts:96–102,184–234` | 复用现有 status／suggest／validate 和闭集结果；不重写命名器，不把建议名称当作创建授权 |
 | 同一 Plan 的跨分支工程记录 | ParaX `bin/parax-review-log.ts:526–538,2433–2445`；[Plan Eng Review](plan-eng-review-doc.md) | 保留当前分支普通记录与跨分支 Plan 绑定记录的读取；消费状态与适用条件以工程合同为准 |
 | 差异基准与已有进度 | ParaX `skills/implement/SKILL.md.tmpl:278–287` | 沿用远端 merge-base、本地 merge-base、未知三种结果；覆盖对象仍是完整需求，不因 CASE 或空 diff 缩小范围 |
 | 完整 TDD 的加载与宿主路径 | ParaX `skills/implement/SKILL.md.tmpl:329–330`、`scripts/gen-skill-docs.ts:356–409` | 编码前读取完整 TDD；由现有公共构建改写宿主路径，不复制一份 TDD 散文或另建宿主实现 |
 | TDD 核心、纯重构及例外 | [superpowers TDD](https://github.com/obra/superpowers/blob/main/skills/test-driven-development/SKILL.md) 的测试先行、RED／GREEN／REFACTOR 和例外规则；用户确认的 ParaX 适配；`skills/tdd/SKILL.md.tmpl:28–73,148–227` | 核心规则以 superpowers 为来源；保留已确认的纯重构改前改后绿和例外须明确批准，不把配置检查器失败当 RED，不用 gstack 替换 TDD 核心流程 |
-| 测试设施核实与缺失分流 | [Design Review](design-review-doc.md):484；gstack `scripts/resolvers/testing.ts:55–59`；ParaX `skills/tdd/SKILL.md.tmpl:78–80` 的确认后处理 | 先核实项目说明、配置和真实测试，包括源码旁及源码内测试；不能仅凭没有测试脚本和指定目录认定无设施。确实没有才进入既定 TDD 决定分支，不新增检测工具、占位或生成器 |
+| 测试设施核实与缺失分流 | [Design Review](design-review-doc.md#review-5-7)；gstack `scripts/resolvers/testing.ts:55–59`；ParaX `skills/tdd/SKILL.md.tmpl:78–80` 的确认后处理 | 先核实项目说明、配置和真实测试，包括源码旁及源码内测试；不能仅凭没有测试脚本和指定目录认定无设施。确实没有才进入既定 TDD 决定分支，不新增检测工具、占位或生成器 |
 | Mock 与测试辅助代码 | ParaX `skills/tdd/SKILL.md.tmpl:392–399`、`skills/tdd/testing-anti-patterns.md` | 添加 mock 或测试辅助代码前读取既有说明，验证业务行为而非 mock 本身；不增加另一套测试规则 |
 | 共享编码清单与结束核查 | 用户确认的编写清单；ParaX `skills/checklists/SKILL.md.tmpl:20–56`、`skills/implement/SKILL.md.tmpl:315–327,362–372`；gstack `review/SKILL.md.tmpl:129–143,203–217` | 保留按修改范围选择、实际读取、列检查依据、修正并重测的步骤；不搬入 Review 专属清单或评审编排 |
 | 固定依赖的包定位与安装参数 | gstack `design-html/SKILL.md.tmpl:248–256`；ParaX `bin/parax-pretext-install.ts:23–27,35–76` | 沿用所属业务包定位和四种包管理器的固定版本参数；安装结果仍须按 Design 的真实依赖与 lockfile 要求核对，不把整份安装器当作已验证结论 |

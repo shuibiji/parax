@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证并行执行建议按宿主区分且不写进 Plan
+ * @fileoverview 验证完整计划的并行建议和宿主边界
  */
 import {describe, expect, test} from "bun:test";
 
@@ -15,6 +15,14 @@ function context(hostName: string): BuildContext {
 }
 
 describe("genImplementationParallelismAdvisory", () => {
+    test("both hosts analyze the complete current Plan", () => {
+        for (const host of ["claude", "codex"]) {
+            const output = genImplementationParallelismAdvisory(context(host));
+            expect(output).toContain("Analyze the complete current Plan's implementation steps");
+            expect(output).not.toContain("Analyze the Implementation Tasks above");
+        }
+    });
+
     test("Claude may suggest worktree isolation", () => {
         expect(genImplementationParallelismAdvisory(context("claude"))).toContain("`isolation: \"worktree\"`");
     });

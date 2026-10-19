@@ -20,7 +20,7 @@
 |---|---|---|
 | Plan 路径、容器和修订 | [Formal Plan](plan-doc.md#formal-plan) | 使用准确路径、完整快照及已有修订链 |
 | Plan 基础字段 | [Plan Sections](scripts/resolvers/gen-plan-sections.md) | 只合入用户确认的实际变化 |
-| BDD 写作规则 | [BDD](../skills/bdd/SKILL.md) | 准备用例前完整读取，采用行为写法、抽象层级和质量标准；保存与 Plan 关联遵守本合同 |
+| BDD 写作规则 | [BDD Contract](bdd-doc.md) | 准备用例前完整读取，采用行为写法、抽象层级和质量标准；保存与 Plan 关联遵守本合同 |
 | 需求失败模式 | [Failure Modes](plan-review-doc.md#failure-modes) | 使用解析结果，不复制或改写原表 |
 | 工程失败模式 | [Engineering Failure Modes](plan-eng-review-doc.md#eng-failure-modes) | 仅已存在时参考，区分当前风险和目标行为；不要求先运行工程评审 |
 | 批准图片 | [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) | 读取准确记录和可取得的图片证据 |
@@ -102,8 +102,8 @@ Read upstream Plan fields, failure modes, tasks, design constraints and approved
   ├─ Image unavailable → retain confirmed semantics; state unverified visual scope
   └─ Wrong ownership or required-source read failure → report and stop
 Case preparation in the main template, before the Review Section
-  → read the complete existing BDD writing rules
   → derive the same exact case filename from the formal Plan identity → read complete existing CASE
+  → after successful source / CASE intake (including confirmed CASE absence), read the complete BDD rules from skills/bdd/SKILL.md before drafting
   ├─ Wrong existing reference or unreadable CASE → report and stop; do not select another file
   ├─ Existing readable CASE → preserve valid content and user edits; express confirmed changes
   │    └─ Malformed or outdated content → inspect actual errors and resolve necessary findings under existing authority
@@ -189,7 +189,7 @@ Section or exit check incomplete → finish the missing work; no false completio
 | Existing CASE or absent CASE | 已有则先读全文；文件与引用都无才从确认要求起草 | 主模板按实际完整 CASE 完成准备检查及获准修正，同路径保存读回，再进入外部意见和完整主审 | 删除或改写取消行为及旧标记，保留有效内容和用户修改；错引用或不可读停止 |
 | Malformed readable CASE | 原文问题进入结构检查 | 保留真实内容和检查结果，再按发现处理 | 不当作缺席，不用重建文件掩盖问题 |
 | No applicable behavior | 不编造场景 | 说明不适用并停止发布 | 不把构建、提交或文件清单转成 BDD |
-| Preparation and Section intake | 主模板完整读取 BDD 写作规则，完成用例准备、反证和独立复核，再进入完整分段 | 分段开头先反捷径再经验，之后完整行为检查 | 保存与外部意见不代替主审；Learning 读取失败停止 |
+| Preparation and Section intake | 主模板按 [BDD Contract](bdd-doc.md) 完整读取规则，完成用例准备、反证和独立复核，再进入完整分段 | 分段开头先反捷径再经验，之后完整行为检查 | 保存与外部意见不代替主审；Learning 读取失败停止 |
 | Existing clear requirement or zero findings | 不制造新需求问题 | 表达已确认行为；零发现列出实际覆盖与证据 | 不重复已答复决定，不省略检查 |
 | Finding decision | 一项真实发现对应一次提问 | Apply 先按需更新允许的 Plan 字段并严格读回，再完整检查、保存同一 CASE 并复查；Defer／Keep 保留真实决定 | 未答复不擅改，已答不重问；Plan 只写实际改变字段的完整正文 |
 | Deferred decision | 保留真实未决 | 写入 openQuestions，说明缺少的行为决定 | 不填猜测的 Then，不称完整覆盖 |
@@ -284,11 +284,11 @@ Autoplan 内由原父级按最早受影响阶段在同一共享稿中处理。�
 
 ## Case Preparation and Independent Review
 
-来源、归属及已有 CASE 全文读取就绪后，在主模板准备本轮实际用例，位置对应 PDR 在 Review Section 前准备自身产物的阶段。准备正文前完整读取 `${PARAX_ROOT}/skills/bdd/SKILL.md`，使用其中的行为写法、contract/function 与 feature/acceptance 抽象层级、Gherkin 质量规则和反模式；本 Skill 的保存位置、Plan 关联和发布顺序按本合同执行。已有正文保留仍有效内容和用户修改，按最新已确认需求表达本次完整用例；首次没有文件时从这些已确认需求起草。可读坏格式或过时内容按原文检查，必要修正遵守既有 finding 决定和授权，不以重建文件掩盖问题。尚不能形成合法且来源明确的正文时，处理必要决定或报告阻塞，不伪造 Then 或占位场景。
+来源、归属及已有 CASE 全文读取就绪后，在主模板准备本轮实际用例，位置对应 PDR 在 Review Section 前准备自身产物的阶段。准备正文前完整读取 `${PARAX_ROOT}/skills/bdd/SKILL.md`，共用的行为写法、抽象层级、场景质量与正文格式引用 [BDD Contract](bdd-doc.md)；本 Skill 的完整需求覆盖、保存位置、Plan 关联和发布顺序按本合同执行。已有正文保留仍有效内容和用户修改，按最新已确认需求表达本次完整用例；首次没有文件时从这些已确认需求起草。可读坏格式或过时内容按原文检查，必要修正遵守既有 finding 决定和授权，不以重建文件掩盖问题。尚不能形成合法且来源明确的正文时，处理必要决定或报告阻塞，不伪造 Then 或占位场景。
 
 准备阶段按 [Case Artifact](#case-artifact-and-publication) 检查本次完整正文、准确来源、完整批准图关联和权限；有合法获准变化就保存到同一准确文件并实际读回复查。已有正文未变且仍适用时沿用实际文件与本轮已完成检查，不为留痕重复写入。此时只说明本轮产物已经准备，完整行为覆盖与主审尚未完成。
 
-结构沿用现有 BDD：`### S<n>:` 从 S1 连续编号，每个场景恰有依次排列的 Given、When、Then，保留原有 And、表格及 doc-string 规则。视觉标记沿用 `parax-visual-target`。固定结构用英文，语义内容跟随用户语言；场景编号只表示当前排列，不当作跨轮永久问题身份。Markdown 围栏和 doc-string 中的示例标题、步骤或视觉标记不是正式场景结构或图片关联，不计作覆盖，也不因示例标记误报未知图片。
+场景结构、语言、编号及示例边界引用 [BDD Case Body Format](bdd-doc.md#case-body-format)。视觉标记沿用 `parax-visual-target`；Markdown 围栏和 doc-string 中的示例视觉标记不参与图片关联，也不因示例标记误报未知图片。
 
 `parax-case-validate.ts <plan-or-case-body.md>` 保留已有单文件输入和校验职责：本次完整正文直接检查；正式 Plan 输入先严格读取准确 Plan，再按 [Case Artifact](#case-artifact-and-publication) 的命名规则取得独立用例并检查。命令只负责校验。图片关联使用现有 `checkCaseVisualTargets(caseBody, approvedPaths)`；图片列表来自所用最新严格 Plan 快照的完整 `approvedMockups`，不能过滤路径来放过遗漏。主审准备及保存使用最新业务修订，正式 Plan 输入的校验使用正式快照。空列表不要求视觉关联，也不能残留旧标记；没有图片不免除已确认文字行为。结构与关联合法不证明整份覆盖或应用测试通过。
 
@@ -300,7 +300,7 @@ Autoplan 内由原父级按最早受影响阶段在同一共享稿中处理。�
 
 主模板在进入本节前完成用例准备、反证和独立复核。按宿主规则读取完整 Review Section，分段开头依次展开 `{{ANTI_SHORTCUT}}` 与 `{{PRIOR_LEARNINGS}}`，之后才开始完整行为主审；位置对应 [PDR Review Entry](plan-deisgn-review-doc.md#pdr-10)。经验逐条核实并用于实际检查，读取失败按公共规则停止，不当作空历史。
 
-主审读取最新完整 Plan 修订和同一实际 CASE，检查所有已确认行为的覆盖，以及适用的正常、边界、错误、状态转换、场景独立性、重复和矛盾。检查 Given 是否充分、When 是否明确、Then 是否可核验；按系统抽象层级描述输入输出，不把非 UI 行为强写成点击操作。每条场景有实际来源；每条适用要求有覆盖或明确未决原因。无发现时说明实际检查范围和来源证据，不省略检查或凑问题。
+主审读取最新完整 Plan 修订和同一实际 CASE，检查所有已确认行为的覆盖，以及适用的正常、边界、错误、状态转换、场景独立性、重复和矛盾。逐场景按 [BDD Scenario Rules](bdd-doc.md#scenario-rules) 核对表达质量和需求抽象层级。每条场景有实际来源；每条适用要求有覆盖或明确未决原因。无发现时说明实际检查范围和来源证据，不省略检查或凑问题。
 
 把准备阶段留下的待核问题和外部意见放进相应检查，逐条依据当前来源判断，不把模型意见直接写成需求。真实 finding 按下一节取得决定，涉及变化时沿同一路径保存、读回并重查受影响内容。仅表达已确认要求不重复询问；用例准备、单次保存、外部意见或机器结构合法，都不能替代本节的整份覆盖与语义判断。
 
@@ -427,7 +427,7 @@ writer 已确认成功而 reader 未完成时只补读回；没有成功结果�
 | SECTION_INDEX、SECTION | PDR 在产物与外部意见之后进入 Review Section；公共 Sections | 实际用例准备、反证和独立复核结束后进入完整主审；同一清单和宿主消费机制 |
 | ANTI_SHORTCUT、PRIOR_LEARNINGS | PDR 的 Review Section 入口 | 分段内先反捷径，再读取核实经验，之后完整行为主审；用例准备仍在分段之前 |
 | Design inputs and ownership | PDR、Consultation、Shotgun 的 Plan 写回；HTML、Design Review 的只读 Plan 边界 | 从当前 Plan 消费已确认的设计文字和批准图片，按原生产者权限交接所需修改 |
-| BDD writing rules | [BDD](../skills/bdd/SKILL.md) 的行为写法、抽象层级及质量标准 | 用例准备前完整读取；保存和 Plan 关联按 Case Artifact 执行 |
+| BDD writing rules | [BDD Contract](bdd-doc.md) 的行为写法、抽象层级及质量标准 | 用例准备前完整读取；保存和 Plan 关联按 Case Artifact 执行 |
 | Finding decisions、update-base、read-revision | PDR 的逐项确认后修订 | 每项真实发现取得决定后立即合入允许字段、严格读回后完成同一 CASE 的保存与复查；不把未确认意见写成需求 |
 | TODO decisions | PDR 的逐项决定及产物后写入 | 决定放在对应 finding 内；Add 留待产物成功后写入，Skip 不写，Build 合入本 Plan 后复查 |
 | Counter-evidence and independent review | PDR 在独立产物准备后、主体检查前取得意见；Case 专用公共协议 | 用例准备后先反证再独立复核，真实结果进入主审；保留 Case 双路、共同材料和降级规则，不伪造准备阶段尚无的主审结论 |
@@ -451,7 +451,7 @@ writer 已确认成功而 reader 未完成时只补读回；没有成功结果�
 |---|---|
 | Public entry and timing | 二级前言、基线、决定、required 选择、唯一修订、系统审查的准确先后；TODO 不提前，Learning 不在入口；选择结果和失败按公共合同消费；历史只作证据，具体问题进入本轮检查 |
 | Source consumption | 完整严格 Plan；独立调用用准确阶段文件或只读聚合视图，Autoplan 使用本轮保留输入；可选内容有且适用才读，无工程结果不阻断；CASE 是供实现与验收使用的产品行为用例，产出与测试实现、执行证明分开；失败模式不被当作目标错误；图片取得与未取得如实区分；业务稿不被来源视图覆盖 |
-| CASE ownership and review | 正式 Plan 身份派生唯一路径，不用临时稿名；同一 Plan 一份 CASE；重跑保留有效内容和用户修改；无行为不造场景；坏引用、不可读与可读坏格式分开处理；完整结构、覆盖、语义与图片关联；doc-string／围栏内示例标记既不误报也不计覆盖；用例准备前完整读取既有 BDD 写作规则；用例准备和首次合法保存先于外部意见及 Review Section；完整行为主审晚于分段经验 |
+| CASE ownership and review | 正式 Plan 身份派生唯一路径，不用临时稿名；同一 Plan 一份 CASE；重跑保留有效内容和用户修改；无行为不造场景；坏引用、不可读与可读坏格式分开处理；完整结构、覆盖、语义与图片关联；doc-string／围栏内示例标记既不误报也不计覆盖；用例准备前完整读取 [BDD Contract](bdd-doc.md) 所规定的规则，主审继续按规则核对；用例准备和首次合法保存先于外部意见及 Review Section；完整行为主审晚于分段经验 |
 | Findings and questions | 一项真实发现一问；未答复等待；Apply／Defer／Keep 和 Add／Skip／Build 按实际决定处理；只修改获准字段，其他生产者产物不变 |
 | Scope cancellation and references | 取消部分功能时更新同一 CASE，保留有效场景与用户修改；有 UI 到无 UI 时由 PDR 先同步获准移除的引用；本次保存与正式校验都取对应最新 Plan 的完整图片列表，不过滤路径、不凑旧功能场景；未确认、无适用行为及来源未同步均如实停止相关发布；独立来源交接结束旧轮，旧 PLAN_TEMP 不再发布，新入口读已同步正式来源；Autoplan 在同一共享稿中回所属阶段。 |
 | Independent review | 最新完整工作稿和同一实际完整 CASE；调用位于准备及反证之后、完整主审之前；真实来源、单路和不可用处理；意见进入主审，次数沿公共协议，不伪造已有主审结论 |
