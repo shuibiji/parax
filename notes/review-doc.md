@@ -266,7 +266,7 @@ Review 不为回复创建提交。只有确实存在的修复提交才能写 com
 
 核心检查后、准备推荐修法时引用 `COUNTER_EVIDENCE`，随后 `CONFIDENCE_CALIBRATION`，再进入 `quality-checks` Section。反证的项目类型、隐私确认、拒绝、不可用和无结果分支完全沿用公共合同，不把工程评审的免询问分支套给 Review。后续产生的新修复建议仍遵守相同证据规则，不凭早先检索宣布所有方案已验证。
 
-Section 使用 `REVIEW_PARALLEL_CHECKLISTS` 的 review 分支。选择、小差异、强制项、未知规模、历史命中率、宿主派发、漏项复查、失败降级、合并和质量分由公共生成器拥有。本 Skill 按公共八类清单、既有输出字段及评分协议消费结果；不把可选派发失败当作成功的零发现。
+Section 使用 `REVIEW_PARALLEL_CHECKLISTS` 的 review 分支。选择、小差异、强制项、未知规模、历史命中率、宿主派发、漏项复查、失败降级、合并和质量分由公共生成器拥有。本 Skill 按 [Checklists Contract](checklists-doc.md) 引用共享清单及评审专用材料，并按既有输出字段及评分协议消费结果；不把可选派发失败当作成功的零发现。
 
 合并后执行 `REVIEW_CROSS_DEDUP`。其候选范围、同文件/同 Plan/同内容条件及记录规则保持不变，不擅自扩展到所有规划发现。后置独立复核重新提出曾跳过的问题时，说明来历并处理，不冒称新问题或提前过滤。
 
