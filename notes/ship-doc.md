@@ -399,7 +399,7 @@ init后立即在同一report.md建立Run Identity、Requested Behavior and Scope
 
 design-review-lite Section位于技术清单与统一Fix-First之前，引用现有 `DESIGN_REVIEW_LITE`。非前端跳过且不写行；根规范经正式check，合法missing用通用原则、canonical用完整结果、invalid停止。机械问题并入同一处置，视觉偏好建议真实页面检查，不制造浏览器或截图通过。它不写设计主审记录。
 
-随后执行 `REVIEW_PARALLEL_CHECKLISTS` 和 `REVIEW_CROSS_DEDUP`，选择、强制项、小差异、统计、宿主派发、失败降级、质量分和去重沿公共合同，不把失败派发记成功。
+随后执行 `REVIEW_PARALLEL_CHECKLISTS` 和 `REVIEW_CROSS_DEDUP`，共享清单及评审专用材料引用 [Checklists Contract](checklists-doc.md)；选择、强制项、小差异、统计、宿主派发、失败降级、质量分和去重沿公共合同，不把失败派发记成功。
 
 按主清单AUTO-FIX/ASK区分机械修复与真实决定；行为、安全、并发、设计、删除或test_stub先问，未回答不是批准。获准修复最小实现并验证，不削弱测试。需求、CASE或批准设计错误按 [Planning Problems and Return](review-doc.md#planning-problems-and-return) 返回生产者，不由Ship直接改正式文件。
 
@@ -430,7 +430,7 @@ adversarial Section先展开 `REVIEW_ADVERSARIAL_STEP`。输入含准确目标�
 
 patch用于兼容修复、文档或配置；minor兼容新增和major破坏性或里程碑须明确决定，行数不定级。只用major/minor/patch并沿用本轮已有选择。next-version以baseVersion为基础并排除本分支PR，usage exit2不当offline；真离线才本地计算并警告。展示真实队列，其他活跃工作区冲突明确前移或停止同步，不改对方工作区。
 
-版本写入只用既有write，失败或半写报告实际状态，重新classify处理，不承诺跨文件回滚。额外manifest、锁文件和版本生成按项目已存在的发布约束核实；能力不足停相关写入，不新造参数、钉子或writer。
+版本写入只用既有write，失败或半写报告实际状态，重新classify处理，不承诺跨文件回滚。额外manifest、锁文件和版本生成按项目已存在的发布约束核实；能力不足停相关写入。
 
 FRESH路径成功完成版本写入后、进入CHANGELOG前，在Ship本地正文通过既有 `parax-decision.ts write` 保存一条发布意图：`{"decision":"Ship <version> (<level>)","rationale":"<actual-reason>","scope":"repo","source":"skill","confidence":9}`。版本、级别和理由取本次真实结果，自动patch仍是Skill判断；时间及id由writer取得。写后用既有 `read-active` 核对实际记录。写入或读回失败时保留错误，说明未保存或保存结果未确认，警告后继续CHANGELOG，保留已经写入的版本；不自动重复写入或再次bump。ALREADY_BUMPED和repair路径跳过这条常规记录。该记录说明版本选择，不代表后续PR/MR已经交付。
 
@@ -548,7 +548,7 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 | 版本四状态／非法结果 | 版本表分流／停止 | classify/write/repair | 真实根版本一致性 |
 | patch／minor、major／队列变化或冲突 | 自动／决定／明确重排保留或停 | 兼容性及baseVersion排号 | 不以行数定级，不重复加号 |
 | queue usage错误／真offline／版本半写 | 停止／本地并警告／重新classify | 既有工具退出和实际状态 | 不藏错、不承诺跨文件回滚 |
-| 额外版本来源不受支持 | 停相关写入 | 项目既有发布约束 | 不自造参数、钉子或writer |
+| 额外版本来源不受支持 | 停相关写入 | 项目既有发布约束 | 核实发布约束及未完成的写入范围 |
 | FRESH成功写入版本／ALREADY_BUMPED或repair | 记录实际版本、级别和理由／跳过常规记录 | 既有decision write，成功版本写入后、CHANGELOG前；read-active核对 | source=skill、实际语义，不重复记录或伪称用户投票 |
 | 发布决定写入或读回失败／结果未确认 | 警告并继续CHANGELOG，保留实际版本 | 原始错误及既有writer/reader | 不宣称已保存，不自动重写或再次bump |
 | CHANGELOG同版／TODO missing、invalid、满足、未满足 | 更新／Create或Skip、停、complete、保留 | Create才init，what全满足且有fixed才complete；最后stats | 相同完成重试无改动，版本或日期冲突停止，真实汇总 |
@@ -593,7 +593,7 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 
 主模板、九组Section模板、manifest和实际生成正文一起核对。manifest只登记；Claude读指针、Codex既有构建内联，同一业务、各自真实宿主能力。分段保持tests/test-coverage/plan-completion/pre-merge-review/design-review-lite/adversarial/changelog/todos/pr-body；设计分段由发布前评审在合并发现之前触发。Ship清单通过本地覆盖正文调用已定writer；ship_tests的读取及parax-evidence的run/check也在Ship本地正文按上述阶段调用，沿用这些Section及既有占位。
 
-前言间接的slug、base、配置、会话、升级、路由、问题偏好、决定和上下文能力由公共前言统一管理。公共内容和运行时reader必须实际满足正式Plan、独立CASE、报告及QA合同；仅构建成功不证明接通。无法满足时报告并停依赖，不以旁路解析、兼容字段或重复散文冒充实现。
+前言间接的slug、base、配置、会话、升级、路由、问题偏好、决定和上下文能力由公共前言统一管理。公共内容和运行时reader必须实际满足正式Plan、独立CASE、报告及QA合同；仅构建成功不证明接通。无法满足时报告并停依赖。
 
 ## Reference Alignment
 
@@ -683,4 +683,4 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 | Records and recovery | 真实闭集字段与计数；严格回读；部分成功只补失败保存；新调用重审但外部动作幂等 |
 | Public integration | 不改冻结生成器；消费者和runtime reader须按产物合同接通；生产及测试各查孤儿，不以只有测试调用认作生产使用 |
 
-实施时先读参考同类测试再做定向验证，不用自造断言逼出新机制。全量单测、Browser和付费E2E按真实授权；同版免费和付费各完整两轮才是产品验收，失败、跳过和没跑不拼成完成。本合同静态核查不算产品测试轮次。
+实施时先读参考同类测试再做定向验证。全量单测、Browser和付费E2E按真实授权；同版免费和付费各完整两轮才是产品验收，失败、跳过和没跑不拼成完成。本合同静态核查不算产品测试轮次。
