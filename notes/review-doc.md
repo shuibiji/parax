@@ -440,7 +440,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | 公共前言提问、恢复、证据和完成状态 | 真实用户决定、既有决定核对、来源分级和真实完成说明 | 完整前言沿用，不借此添加固定结束确认 |
 | completion audit → TODO add | 高影响缺口获准延期时 | 实际写入并取得 ID，不在主流程额外复制 add 生成器 |
 | TEST_FAILURE_TRIAGE → TODO failure | 真实既有失败的获准处置 | 未选 Add 不写，不在入口预先执行 |
-| quality checklists → 八类参考及 gap sweep | 实际选择、派发和合并 | 不另运行 checklists Skill 的编写选择流程 |
+| quality checklists → 八类共享参考、简化与 gap-sweep 评审专用材料 | 实际选择、派发和合并 | 不另运行 checklists Skill 的编写选择流程 |
 | Fix-First → TDD | 获准的行为修复 | 预期 RED 不进入失败分流；不重跑公共前言或另造测试机制 |
 | 上游回调 → 对应 Skill 的公共能力 | 上游自己拥有修订、发布和记录 | 不把上游专用生成器直接加入 Review |
 | Review Ledger → 下游 Dashboard | 准确 Plan、真实 CASE 和当前代码记录 | 不在 Review 添加规划 Dashboard/报告生成阶段 |
