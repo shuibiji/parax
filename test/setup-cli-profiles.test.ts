@@ -136,7 +136,7 @@ describe("non-interactive Setup profiles", () => {
 
     test("rejects profile and repair argument conflicts before writes", () => {
         for (const args of [
-            ["--host", "claude", "--default", "--with", "codegraph", "--quiet"],
+            ["--host", "claude", "--default", "--with", "context-mode", "--quiet"],
             ["--repair", "--default", "--quiet"],
         ]) {
             const result = runSetup(args);

@@ -195,7 +195,6 @@ describe("learning Skill consumers", () => {
         ]);
         expect([...writers].sort()).toEqual([
             "autoplan",
-            "codegraph",
             "design-consultation",
             "design-html",
             "design-review",
@@ -213,7 +212,7 @@ describe("learning Skill consumers", () => {
         ]);
     });
 
-    test("keeps codegraph write-only and learn read-only", () => {
+    test("keeps learn read-only and all writers in the reader set", () => {
         const writers = new Set([
             ...skillConsumers("skills/*/SKILL.md", "_Capture learnings_"),
             ...skillConsumers("skills/*/sections/*.md", "_Capture learnings_"),
@@ -222,7 +221,7 @@ describe("learning Skill consumers", () => {
             ...skillConsumers("skills/*/SKILL.md", "_Prior learnings_"),
             ...skillConsumers("skills/*/sections/*.md", "_Prior learnings_"),
         ]);
-        expect([...writers].filter((skill) => !readers.has(skill))).toEqual(["codegraph"]);
+        expect([...writers].filter((skill) => !readers.has(skill))).toEqual([]);
         expect([...readers].filter((skill) => !writers.has(skill))).toEqual(["learn"]);
     });
 });

@@ -6,7 +6,7 @@
  * 生成当前 Skill 结束阶段的经验记录说明
  *
  * 由 design-review plan-case ship qa qa-only design-consultation autoplan plan-review plan review
- * plan-eng-review design-shotgun codegraph plan-design-review design-html 和 implement Skills 消费
+ * plan-eng-review design-shotgun plan-design-review design-html 和 implement Skills 消费
  * @param skillName 写入经验记录的 Skill 名称
  * @returns 经验记录命令与字段说明
  */

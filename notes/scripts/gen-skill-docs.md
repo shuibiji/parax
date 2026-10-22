@@ -11,7 +11,7 @@
 - `--dry-run`：只比对、不写盘，有不一致就列出来并失败。
 - `--model`：指定模型族，决定前言里追加哪一份模型补充规则；不指定时用宿主配置的默认值。
 
-每个 Skill 用哪一级前言写死在 `SKILL_PREAMBLE_TIERS`（`:67`）：learn、upgrade 用一级；bdd、careful、checklists、context-restore、context-save、freeze、tdd、unfreeze 不用前言；其余 19 个用二级，其中 `plan-case-review` 和 `case-review` 按 [Preamble](resolvers/gen-preamble.md) 的同一等级名单登记。模板的 `preamble-tier` 按完整声明值检查，只接受规定的整数 1 或 2；不取数字前缀，不把 `2.5` 或 `2junk` 当成 2。不使用前言的 Skill 仍按固定表检查声明缺席和占位个数。
+每个 Skill 用哪一级前言写死在 `SKILL_PREAMBLE_TIERS`（`:67`）：learn、upgrade 用一级；bdd、careful、checklists、context-restore、context-save、freeze、tdd、unfreeze 不用前言；其余 18 个用二级，其中 `plan-case-review` 和 `case-review` 按 [Preamble](resolvers/gen-preamble.md) 的同一等级名单登记。模板的 `preamble-tier` 按完整声明值检查，只接受规定的整数 1 或 2；不取数字前缀，不把 `2.5` 或 `2junk` 当成 2。不使用前言的 Skill 仍按固定表检查声明缺席和占位个数。
 
 ## Flow
 

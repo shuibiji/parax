@@ -6,7 +6,7 @@
  * 生成前言阶段的一次性首次使用提示
  *
  * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review upgrade plan-eng-review design-shotgun codegraph plan-design-review
+ * plan-review review upgrade plan-eng-review design-shotgun plan-design-review
  * design-html implement 和 learn Skills 消费
  * @returns 首次任务提示与完整流程提示规则
  */

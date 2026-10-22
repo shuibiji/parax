@@ -6,7 +6,7 @@
  * 生成前言阶段的回答语气规则
  *
  * 由 learn 和 upgrade Skills 消费精简版本
- * 由 autoplan codegraph codex design-consultation design-html design-review design-shotgun
+ * 由 autoplan codex design-consultation design-html design-review design-shotgun
  * implement plan plan-case plan-design-review plan-eng-review plan-review plan-tune qa qa-only review
  * 和 ship Skills 消费完整版本
  * @param tier 前言层级

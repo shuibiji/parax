@@ -13,7 +13,6 @@ import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
 import {probeBrowserChromiumDetailed} from "../lib/browser-setup.ts";
-import {probeCodegraphSetupReadOnly} from "../lib/codegraph-setup.ts";
 import {inspectClaudeRecovery} from "../lib/claude-recovery.ts";
 import {inspectCodexHooks} from "../lib/codex-hooks.ts";
 import {probeCodexSecondVoice} from "../lib/codex-setup.ts";
@@ -967,7 +966,7 @@ function inspectUnownedHost(state: HostState): void {
 }
 
 /**
- * 检查浏览器和可选代码能力
+ * 检查浏览器和可选外部评审能力
  * @param installedHosts 已安装宿主名称
  */
 function inspectRuntimeCapabilities(installedHosts: readonly string[]): void {
@@ -1003,21 +1002,6 @@ function inspectRuntimeCapabilities(installedHosts: readonly string[]): void {
         }
     }
 
-    const codegraphProbe = probeCodegraphSetupReadOnly(ROOT, process.cwd());
-    if (!codegraphProbe.cliAvailable) {
-        warn("Codegraph CLI is not installed — rerun `parax setup` in a terminal");
-        return;
-    }
-    pass(`Codegraph CLI ${codegraphProbe.version}`);
-    if (codegraphProbe.indexState === "ready") {
-        pass("Codegraph project index is ready");
-    } else {
-        let reason = "";
-        if (codegraphProbe.indexReason) {
-            reason = `: ${codegraphProbe.indexReason}`;
-        }
-        warn(`Codegraph project index is ${codegraphProbe.indexState}${reason}`);
-    }
 }
 
 /**

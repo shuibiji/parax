@@ -162,7 +162,7 @@ HTML 预览 → 图片能力不可用且未跳过预览时，写自包含 HTML �
 
 按以下顺序执行：
 
-1. 先按 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 的 consultation 分支读取现有系统，消费其完整内容或缺失结果。已有系统存在时让用户选择按现有系统调整、重新提出设计方向或取消；重新提出方向仍保留原文件和 Decisions Log，直到最终确认与正常发布。随后读取项目 `CLAUDE.md`、`README`、前端 package 信息、现有页面与组件、样式和资产；仓库检索沿用 CodeGraph 的现有取证入口。
+1. 先按 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 的 consultation 分支读取现有系统，消费其完整内容或缺失结果。已有系统存在时让用户选择按现有系统调整、重新提出设计方向或取消；重新提出方向仍保留原文件和 Decisions Log，直到最终确认与正常发布。随后读取项目 `CLAUDE.md`、`README`、前端 package 信息、现有页面与组件、样式和资产；仓库检索使用现有仓库搜索工具，按需读取准确源码。
 2. 读取可选 Plan 背景并确定根输出或 Plan 输出，按下面三个条件处理。提案前不创建 Plan 修订；修订在最终文档确认后的发布步骤创建。
    - 用户直接提供准确 Plan 时，通过 `bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "<exact-plan-path>"` 取得完整快照，默认采用该 Plan 输出并说明准确目标；用户明确说仅作参考时保持根输出。当前上游只交入准确背景路径时，同样严格读取并保持根输出，不因交接背景而获得写回授权。已有明确路径不重新搜索。
    - 没有明确 Plan 输入、也没有要求 Plan 输出时，沿用 `/plan` 的既有文件发现方式，按 [Formal Plan](plan-doc.md#formal-plan) 的项目目录和完整命名规则查找规范候选；对候选逐份调用现有 `read-published`，从完整快照判断是否与当前任务相关。这对应 gstack Phase 0 查找并读取 office-hours 资料（`design-consultation/SKILL.md.tmpl:80–89`）。只采用相关内容预填产品问题；不确定或相互矛盾的内容留给产品问题澄清，不自动合并冲突要求。没有候选、全部不相关或用户全部不采用时，直接根据当前项目资料与用户需求继续根输出。

@@ -11,7 +11,6 @@ export const TODOS_SKILL_ACCESS: Record<string, TodosSkillAccess> = {
     bdd: "ignore",
     careful: "ignore",
     checklists: "ignore",
-    codegraph: "ignore",
     codex: "ignore",
     "context-restore": "ignore",
     "context-save": "ignore",

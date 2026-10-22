@@ -20,7 +20,6 @@ const ROOT = join(import.meta.dir, "..");
 
 const REQUIRED_CATEGORIES = [
     "careful:",
-    "codegraph-exit:",
     "codex-continuity:",
     "codex-status:",
     "codex-subcommand:",

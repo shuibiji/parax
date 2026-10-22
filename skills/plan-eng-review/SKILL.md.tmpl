@@ -93,10 +93,9 @@ each of its findings takes effect only when the user accepts it.
      match the reviewed direction. Consider running /plan-review." Proceed.
    - = 0, or no plan-review record → proceed.
 
-6. **Probe /codegraph.** Use callers/callees/impact/explore for architecture
-   and existing-code dimensions.
-
-   {{CODEGRAPH_PROBE}}
+6. **Trace current code dependencies.** Read the relevant callers, callees, imports, and
+   registrations to assess architecture and the impact on existing code. Verify critical
+   relationships against current source and state any missing evidence.
 
 7. **Scan the relevant codebase areas** the plan touches.
 

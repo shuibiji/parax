@@ -145,7 +145,6 @@ describe("shared resolvers have multiple real consumers", () => {
         "PREAMBLE",
         "BASE_BRANCH_DETECT",
         "PRIOR_LEARNINGS",
-        "CODEGRAPH_PROBE",
         "COUNTER_EVIDENCE",
         "CAPTURE_LEARNINGS",
         "TEST_FAILURE_TRIAGE",

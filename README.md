@@ -88,7 +88,7 @@ Not sure where to start?
 | Prepare a verified repository release | `/parax:ship` |
 
 <details>
-<summary><strong>Browse all 28 Skills</strong></summary>
+<summary><strong>Browse all 27 Skills</strong></summary>
 
 <!-- skills:en:start -->
 ### Planning and specification
@@ -128,7 +128,6 @@ Not sure where to start?
 | `/parax:bdd` | Applies Given/When/Then scenario-writing rules |
 | `/parax:tdd` | Applies RED → GREEN → REFACTOR discipline |
 | `/parax:checklists` | Uses shared engineering standards during implementation and review |
-| `/parax:codegraph` | Queries code structure and impact, with a non-blocking fallback |
 | `/parax:codex` | Requests a Codex review, challenge, or consultation |
 | `/parax:context-save` | Saves a compact project checkpoint |
 | `/parax:context-restore` | Restores a checkpoint, decisions, and next steps |
@@ -151,8 +150,8 @@ Not sure where to start?
 
 | Host | Installed set | How Skills are exposed |
 |---|---:|---|
-| Claude Code | 28 Skills | Full Skill set through `parax@skills-dir`; invoke as `/parax:plan`, `/parax:review`, and the other `/parax:*` names |
-| Codex | 27 Skills | Top-level `$parax-*` links under `$CODEX_HOME/skills`; excludes only `codex`, which would call Codex from inside Codex |
+| Claude Code | 27 Skills | Full Skill set through `parax@skills-dir`; invoke as `/parax:plan`, `/parax:review`, and the other `/parax:*` names |
+| Codex | 26 Skills | Top-level `$parax-*` links under `$CODEX_HOME/skills`; excludes only `codex`, which would call Codex from inside Codex |
 
 Codex includes `$parax-careful`, `$parax-freeze`, and `$parax-unfreeze`. Setup installs their user-level lifecycle Hooks in `$CODEX_HOME/hooks.json`. The only omitted Skill is `$parax-codex`, because its job is to request Codex from another host. When Codex cannot obtain an external Claude review, ParaX completes the full single-host review and marks cross-model review unavailable. It never substitutes a second local Codex process and calls it another model.
 

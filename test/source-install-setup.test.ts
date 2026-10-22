@@ -5,6 +5,7 @@ import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
     chmodSync,
     copyFileSync,
+    cpSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -86,74 +87,13 @@ beforeAll(() => {
         setupResult = cloned;
         return;
     }
-    for (const relative of [
-        "bin/parax-artifacts.ts",
-        "bin/parax-routing.ts",
-        "lib/artifact-migration.ts",
-        "lib/skill-routing.ts",
-    ]) {
-        rmSync(join(source, relative), {force: true});
+    for (const relative of ["PARAX.md", "setup", "setup.ps1", "setup.ts"]) {
+        copyFileSync(join(ROOT, relative), join(source, relative));
     }
-    for (const relative of [
-        "PARAX.md",
-        "setup",
-        "setup.ps1",
-        "setup.ts",
-        "bin/parax.ts",
-        "bin/parax-config.ts",
-        "bin/parax-claude-recovery.ts",
-        "bin/parax-branch-policy.ts",
-        "bin/parax-codex-safety.ts",
-        "bin/parax-doctor.ts",
-        "bin/parax-routing-write.ts",
-        "hooks/hooks.json",
-        "hosts/claude/hooks/careful-hook.ts",
-        "hosts/claude/hooks/freeze-hook.ts",
-        "hosts/claude/hooks/recovery-hook",
-        "hosts/claude/hooks/recovery-hook.ts",
-        "hosts/codex/hooks/safety-hook",
-        "hosts/codex/hooks/safety-hook.ts",
-        "hosts/claude.ts",
-        "hosts/codex.ts",
-        "lib/browser-setup.ts",
-        "lib/branch-policy.ts",
-        "lib/careful-policy.ts",
-        "lib/codegraph-setup.ts",
-        "lib/context-mode-setup.ts",
-        "lib/file-transaction.ts",
-        "lib/claude-recovery.ts",
-        "lib/codex-hooks.ts",
-        "lib/codex-plugin.ts",
-        "lib/codex-setup.ts",
-        "lib/freeze-policy.ts",
-        "lib/interactive-prompts.ts",
-        "lib/project-settings.ts",
-        "lib/runtime-ownership.ts",
-        "lib/routing-rules.ts",
-        "lib/routing-write.ts",
-        "lib/setup-command.ts",
-        "lib/setup-plan.ts",
-        "lib/setup-tui.ts",
-        "lib/ui-locale.ts",
-        "scripts/gen-skill-docs.ts",
-        "scripts/host-config.ts",
-        "scripts/host-docs.ts",
-        "scripts/resolvers/gen-preamble.ts",
-        "scripts/resolvers/index.ts",
-        "scripts/resolvers/preamble/gen-ai-is-a-dumbass.ts",
-        "scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.ts",
-        "scripts/resolvers/preamble/gen-preamble-bash.ts",
-        "scripts/resolvers/preamble/gen-routing-injection.ts",
-        "scripts/resolvers/preamble/gen-tool-selection.ts",
-        "skills/careful/SKILL.md",
-        "skills/careful/SKILL.md.tmpl",
-        "skills/unfreeze/SKILL.md.tmpl",
-        "locales/en.json",
-        "locales/zh-CN.json",
-    ]) {
-        const target = join(source, relative);
-        mkdirSync(dirname(target), {recursive: true});
-        copyFileSync(join(ROOT, relative), target);
+    for (const directory of ["bin", "hooks", "hosts", "lib", "scripts", "skills", "locales"]) {
+        const target = join(source, directory);
+        rmSync(target, {recursive: true, force: true});
+        cpSync(join(ROOT, directory), target, {recursive: true});
     }
     chmodSync(join(source, "setup"), 0o755);
     chmodSync(join(source, "hosts", "claude", "hooks", "recovery-hook"), 0o755);

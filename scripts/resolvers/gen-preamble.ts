@@ -28,7 +28,7 @@ import {genToolSelection} from "./preamble/gen-tool-selection.ts";
  * 组装所有前言 Skill 共用的第一层内容
  *
  * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review upgrade plan-eng-review design-shotgun codegraph plan-design-review
+ * plan-review review upgrade plan-eng-review design-shotgun plan-design-review
  * design-html implement 和 learn Skills 消费
  * @param tier 当前前言层级
  * @param runtimeRootVar ParaX 运行时根目录表达式
@@ -65,7 +65,7 @@ function tier1(
  * 组装交互流程使用的第二层前言内容
  *
  * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review plan-eng-review design-shotgun codegraph plan-design-review design-html 和 implement Skills 消费
+ * plan-review review plan-eng-review design-shotgun plan-design-review design-html 和 implement Skills 消费
  * @param tier 当前前言层级
  * @param runtimeRootVar ParaX 运行时根目录表达式
  * @param binDir ParaX 命令目录表达式
@@ -100,7 +100,7 @@ function tier2(
  * 生成指定层级的完整前言
  *
  * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review upgrade plan-eng-review design-shotgun codegraph plan-design-review
+ * plan-review review upgrade plan-eng-review design-shotgun plan-design-review
  * design-html implement 和 learn Skills 消费
  * @param tier 前言层级
  * @param runtimeRootVar ParaX 运行时根目录表达式

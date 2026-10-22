@@ -3,7 +3,6 @@
  */
 import {readdirSync, readFileSync, statSync} from "node:fs";
 import {join, relative} from "node:path";
-import {CODEGRAPH_EXIT} from "../../bin/parax-codegraph.ts";
 import {
     CODEX_RUN_STATUS,
     CODEX_SUBCOMMANDS,
@@ -127,7 +126,6 @@ export function discoverProductionDecisionKeys(root = ROOT): string[] {
     );
     const taxonomyKeys = [
         ...Object.values(PLANNING_VOICE_SOURCE).map((source) => `planning-source:${source}`),
-        ...Object.values(CODEGRAPH_EXIT).map((exit) => `codegraph-exit:${exit}`),
         ...Object.values(CAREFUL_VERDICT).map((verdict) => `careful:${verdict}`),
         ...CODEX_SUBCOMMANDS.map((command) => `codex-subcommand:${command}`),
         ...Object.values(CODEX_RUN_STATUS).map((status) => `codex-status:${status}`),

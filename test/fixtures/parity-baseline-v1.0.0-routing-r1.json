@@ -1,8 +1,8 @@
 {
   "tag": "v1.0.0-routing-r1",
   "capturedAt": "2026-10-03T20:06:54.548Z",
-  "totalSkills": 28,
-  "totalCorpusBytes": 1692170,
+  "totalSkills": 27,
+  "totalCorpusBytes": 1638707,
   "skills": {
     "autoplan": {
       "skill": "autoplan",
@@ -34,14 +34,6 @@
       "unionBytes": 5651,
       "lines": 105,
       "descriptionBytes": 192,
-      "sectioned": false
-    },
-    "codegraph": {
-      "skill": "codegraph",
-      "skeletonBytes": 53463,
-      "unionBytes": 53463,
-      "lines": 927,
-      "descriptionBytes": 224,
       "sectioned": false
     },
     "codex": {

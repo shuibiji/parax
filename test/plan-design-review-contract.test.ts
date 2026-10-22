@@ -162,7 +162,7 @@ describe("standalone plan design review contract", () => {
     test("loads context before selecting and preparing the sole business revision", () => {
         expectOrder(template, ["{{BASE_BRANCH_DETECT}}", "{{PRIOR_DECISIONS}}", "{{PRIOR_LEARNINGS}}",
             "{{PLAN_SELECTION_POLICY:plan-design-review}}", "parax-plan.ts prepare-revision",
-            "parax-plan.ts read-revision", "{{TODOS_POLICY:read}}", "{{CODEGRAPH_PROBE}}", "### UI Scope Gate"]);
+            "parax-plan.ts read-revision", "{{TODOS_POLICY:read}}", "### UI Scope Gate"]);
         expect(block("PRIOR_DECISIONS")).toBe(genPriorDecisions());
         expect(block("PRIOR_DECISIONS")).toContain("parax-decision.ts recent");
         expect(template).toContain("PLAN_BODY");

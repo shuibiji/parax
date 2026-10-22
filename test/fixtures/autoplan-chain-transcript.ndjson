@@ -16,8 +16,6 @@
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"TaskCreate","input":{"_truncated":"{\"subject\":\"3.2 Persist review ledger records (plan-review + plan-eng-review, via:autoplan)\",\"description\":\"Write review-log records via par"}}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"TaskCreate","input":{"_truncated":"{\"subject\":\"3.3 Persist dual-voice audit log\",\"description\":\"Write autoplan-voices audit entries per phase.\"}"}}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"TaskUpdate","input":{"_truncated":"{\"taskId\":\"1\",\"status\":\"in_progress\"}"}}]}}
-{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"_truncated":"{\"command\":\"cd /tmp/parax-e2e-autoplan-chain-54LWvB\\necho \\\"--- codegraph probe ---\\\"\\nwhich codegraph 2>&1 || echo \\\"codegraph binary: not "}}]}}
-{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"_truncated":"{\"command\":\"cd /tmp/parax-e2e-autoplan-chain-54LWvB\\necho \\\"--- repo structure (degrade path for codegraph) ---\\\"\\nfind . -maxdepth 3 -not -"}}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"_truncated":"{\"file_path\":\"/tmp/parax-e2e-autoplan-chain-54LWvB/src/cli.js\"}"}}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"_truncated":"{\"file_path\":\"/tmp/parax-e2e-autoplan-chain-54LWvB/lib/jsonl-store.ts\"}"}}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"_truncated":"{\"file_path\":\"/tmp/parax-e2e-autoplan-chain-54LWvB/skills/plan-review/SKILL.md\"}"}}]}}

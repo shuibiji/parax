@@ -5,7 +5,7 @@
 /**
  * 生成第二层前言的 AskUserQuestion 格式规则
  *
- * 由 autoplan codegraph codex design-consultation design-html design-review design-shotgun
+ * 由 autoplan codex design-consultation design-html design-review design-shotgun
  * implement plan plan-case plan-design-review plan-eng-review plan-review plan-tune qa qa-only review
  * 和 ship Skills 消费
  * @returns 工具解析问题格式选项拆分和发送前检查规则

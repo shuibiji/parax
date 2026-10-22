@@ -181,11 +181,9 @@ bun ${PARAX_ROOT}/bin/parax-plan-restore.ts capture "$PLAN_FILE" || exit $?
    `UI_SCOPE=yes`, run Phase 2; otherwise print the fixed Phase 2 skip marker. This never changes later
    phase numbers.
 
-4. **Probe codegraph once for all inline review phases.** autoplan skips each review
-   skill's Step 0 (where they normally probe), so do it here — Phase 1 (plan-review),
-   conditional Phase 2 (plan-design-review), and Phase 3 (plan-eng-review) need codegraph.
-
-{{CODEGRAPH_PROBE}}
+4. **Collect repository evidence for the inline reviews.** Read the relevant current source,
+   callers, and direct dependencies. Share this evidence with the applicable review phases;
+   each phase verifies any missing or outdated evidence.
 
 5. **Apply prior learnings.** Use only the strictly parsed results loaded by `_Prior learnings_`
    above. Do not rerun the search or treat a parser failure as an empty result.

@@ -293,7 +293,7 @@ describe("npm packaged parax doctor", () => {
         expect(result.stdout).toContain("runtime assets 15/15");
         expect(result.stdout).toContain("Claude Code plugin parax@skills-dir");
         expect(result.stdout).toContain("legacy flat skill registrations absent");
-        expect(result.stdout).toContain("skills 28/28");
+        expect(result.stdout).toContain("skills 27/27");
         expect(result.stdout).toContain("plugin hooks 10/10");
         expect(result.stdout).toContain("settings hook copy absent");
         expect(result.stdout).toContain("HEALTHY");
@@ -313,8 +313,8 @@ describe("npm packaged parax doctor", () => {
         expect(result.stdout).toContain("Codex legacy recursive runtime absent");
         expect(result.stdout).toContain("Codex legacy plugin registration absent");
         expect(result.stdout).toContain("Codex unprefixed and stale skill registrations absent");
-        expect(result.stdout).toContain("skills 27/27");
-        expect(result.stdout).toContain("generated artifacts 27/27");
+        expect(result.stdout).toContain("skills 26/26");
+        expect(result.stdout).toContain("generated artifacts 26/26");
         expect(result.stdout).toContain("OpenAI Codex CLI safety hooks 3/3");
         expect(result.stdout).toContain("HEALTHY");
     });

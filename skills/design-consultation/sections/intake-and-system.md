@@ -2,7 +2,7 @@
 ## Context and Existing System
 
 Read project CLAUDE.md, README, frontend package information, existing pages and components, styles,
-assets, and relevant constraints. Use CodeGraph for repository discovery. Consume the selected Plan's
+assets, and relevant constraints. Use the available repository search tools for discovery. Consume the selected Plan's
 complete strict snapshot for the requirement, intended users, scope, `proposedDesign`,
 `approvedDesignDirection`, and applicable `approvedMockups`. Project files and the user's request are
 the context when no Plan was selected.

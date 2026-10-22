@@ -149,13 +149,10 @@ canonical basename of the selected `PLAN_FILE`. Every accepted business change u
 
 {{TODOS_POLICY:read}}
 
-{{CODEGRAPH_PROBE}}
-
 Read the complete Plan snapshot, the current branch's diff against `BASE_BRANCH`, the latest fifteen
 relevant commits, `CLAUDE.md`, root `DESIGN.md` in full if it exists, relevant screen/component/
 navigation/interaction production files, and reusable components, tokens, layouts, content, and
-interaction patterns. Follow the probe's source and confidence labels while tracing callers and
-direct dependencies. From the TODO reader use `content`, `open`, and `completed`; only related open
+interaction patterns. Trace current callers and direct dependencies, and state any evidence limits. From the TODO reader use `content`, `open`, and `completed`; only related open
 design work is current evidence. Completed items are history. This audit does not change TODOs.
 
 When `DESIGN.md` exists, constrain every visual and interaction choice by it. When missing, report

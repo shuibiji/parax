@@ -205,33 +205,6 @@ gateTest("plan-tune inspects a seeded question log and runs stats", async () => 
     }
 }, 420_000);
 
-const codegraphCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "codegraph")!;
-gateTest("codegraph executes a controlled unavailable probe and reports fallback", async () => {
-    const ctx = context("codegraph", codegraphCase.runtimePaths, {"src/app.ts": "export const answer = 42;\n"});
-    try {
-        const result = await run(ctx, "CODEGRAPH-REPORT.md", [
-            `Read ${ctx.fx.skillPath}. Execute Step 0 against ${ctx.fx.root}.`,
-            "This fixture intentionally has no .codegraph directory. Capture the probe's expected exit 1",
-            "and JSON without turning the Bash tool result into an error. Do not initialize, sync, or call npx.",
-            "Report the exact unavailable reason and the skill's Read/grep fallback.",
-        ].join("\n"));
-        measured(result, "codegraph");
-        assertExecution(
-            ctx,
-            result,
-            "parax-codegraph",
-            codegraphCase.forbiddenCommandFragments,
-            [1],
-        );
-        const report = reportText(ctx.fx, "CODEGRAPH-REPORT.md");
-        expect(report).toMatch(/(?:exit\s*(?:code)?\s*[:=]?\s*1|"exitCode"\s*:\s*1)/i);
-        expect(report).toMatch(/unavailable|not found|missing/i);
-        expect(report).toMatch(/Read.*grep|grep.*Read/is);
-    } finally {
-        ctx.fx.cleanup();
-    }
-}, 420_000);
-
 const upgradeCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "upgrade")!;
 gateTest("upgrade stays offline when update_check is false", async () => {
     const ctx = context("upgrade", upgradeCase.runtimePaths);

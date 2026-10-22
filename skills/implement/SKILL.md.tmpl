@@ -253,11 +253,13 @@ bun ${PARAX_ROOT}/bin/parax-pretext-install.ts install "<existing-target-file-or
      update. An already exact package is a no-op. Do not install for vanilla HTML, for an unselected
      artifact, or into the ParaX runtime.
 
-5. **Codebase structure.** Before writing code, you MUST probe the existing structure —
+5. **Codebase structure.** Before writing code, you MUST inspect the existing structure —
    especially on change/refactor work where caller/callee relationships determine safe
    change boundaries.
 
-   {{CODEGRAPH_PROBE}}
+   Use current repository source to trace the relevant implementation, callers, importers,
+   registrations, and direct dependencies. Verify critical conclusions against exact source,
+   and state which evidence could not be obtained.
 
    **Discover the test command:** read the project's build config (package.json / pyproject.toml / etc.) to find the real test command. Never guess from habit; if uncertain, ask the user.
 

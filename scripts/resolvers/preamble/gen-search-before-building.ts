@@ -6,7 +6,7 @@
  * 生成前言阶段的证据分级与引用规则
  *
  * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review upgrade plan-eng-review design-shotgun codegraph plan-design-review
+ * plan-review review upgrade plan-eng-review design-shotgun plan-design-review
  * design-html implement 和 learn Skills 消费
  * @param runtimeRootVar ParaX 运行时根目录表达式
  * @returns 证据分级引用与提问规则

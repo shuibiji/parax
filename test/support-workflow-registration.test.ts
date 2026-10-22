@@ -17,16 +17,15 @@ import {
 const REPO = join(import.meta.dir, "..");
 
 describe("support workflow execution registration", () => {
-    test("four gate cases and one periodic case map to production files and coverage", () => {
+    test("three gate cases and one periodic case map to production files and coverage", () => {
         expect(SUPPORT_E2E_CASES.map((entry) => entry.skill).sort()).toEqual([
-            "codegraph",
             "codex",
             "learn",
             "plan-tune",
             "upgrade",
         ]);
         expect(SUPPORT_E2E_CASES.filter((entry) => entry.tier === "gate"))
-            .toHaveLength(4);
+            .toHaveLength(3);
         expect(SUPPORT_E2E_CASES.filter((entry) => entry.tier === "periodic"))
             .toHaveLength(1);
         for (const entry of SUPPORT_E2E_CASES) {
@@ -61,24 +60,13 @@ describe("support workflow execution registration", () => {
     test("plan-tune checks both actions without requiring separate Bash calls", () => {
         const source = readFileSync(join(REPO, SUPPORT_E2E_FILE), "utf8");
         const start = source.indexOf("const tuneCase");
-        const end = source.indexOf("\nconst codegraphCase", start);
+        const end = source.indexOf("\nconst upgradeCase", start);
         expect(start).toBeGreaterThanOrEqual(0);
         expect(end).toBeGreaterThan(start);
         const block = source.slice(start, end);
         expect(block).not.toContain("successfulBash.length");
         expect(block).toContain("question-log.jsonl");
         expect(block).toContain('assertExecution(ctx, result, "parax-question-preference"');
-    });
-
-    test("codegraph declares its unavailable probe exit status", () => {
-        const source = readFileSync(join(REPO, SUPPORT_E2E_FILE), "utf8");
-        const start = source.indexOf("const codegraphCase");
-        const end = source.indexOf("\nconst upgradeCase", start);
-        expect(start).toBeGreaterThanOrEqual(0);
-        expect(end).toBeGreaterThan(start);
-        const block = source.slice(start, end);
-        expect(block).toContain('"parax-codegraph"');
-        expect(block).toContain("[1]");
     });
 
     test("support workflows require recovered production results", () => {

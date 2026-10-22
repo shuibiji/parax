@@ -61,7 +61,6 @@ gstack 靠散文让模型做、`/plan-review` 用 TypeScript 做的地方：
 | [Prior Decisions](scripts/resolvers/gen-prior-decisions.md) | 评审规则之前 | 有效决定作为本轮约束 |
 | [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) | Phase 1，plan-review 模式 | 得到唯一准确 Plan 与严格快照；没有 Plan 时停止推荐 plan |
 | [TODO Policy](scripts/resolvers/gen-todos-policy.md) | Phase 1 read；Plan 和阶段任务发布后 add | 对照待办；写入用户已经决定的条目 |
-| [CodeGraph Probe](scripts/resolvers/gen-codegraph-probe.md) | Phase 1 系统审查前 | 为当前评审取得代码证据 |
 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) | Landscape Check 后、分段索引前，plan-review | 核实后用于本轮评审 |
 | [Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md) | Phase 2 问题定义需要重梳时；提供同一 Plan 和最新工作稿 | 完整梳理、适用独立复核、Spec Review 后采用真实改动；同一工作稿严格读回，正式发布后处理适用的 Plan 复核统计 |
 | [Counter Evidence](scripts/resolvers/gen-counter-evidence.md)、[Confidence Calibration](scripts/resolvers/gen-confidence-calibration.md) | Phase 2 的前提、复用、理想状态和方案结论，plan-review | 用实际反证和置信度说明发现；条件、隐私决定和展示分级只引用公共合同 |
@@ -312,7 +311,7 @@ Bash 运行共享 CLI 和 Codex 脚本；Read、Glob、Grep 读仓库和中途�
 
 3. 按 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `read` 模式取得内容。逐项判断本 Plan 涉及、阻塞或解锁了哪些待办，以前延期的工作是否相关，本 Plan 依赖或促成哪些事项，以及已知痛点是否落在范围内。读取和失败分支不在本合同复制。
 
-4. 引用 [CodeGraph Probe](scripts/resolvers/gen-codegraph-probe.md) 取得代码证据。
+4. 使用现有仓库工具取得当前源码、调用者和直接依赖证据；关键结论对照准确源码核实，未取得的证据如实说明。
 
 5. 系统审查，运行：
 
@@ -638,7 +637,7 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 
 | File | Content |
 |---|---|
-| `skills/plan-review/SKILL.md.tmpl` | frontmatter、`{{PREAMBLE}}`、`{{BASE_BRANCH_DETECT}}`、`# Plan Review`、`{{PRIOR_DECISIONS}}`、评审规则、Phase 1（含 `{{PLAN_SELECTION_POLICY:plan-review}}`、`{{TODOS_POLICY:read}}`、`{{CODEGRAPH_PROBE}}`、系统审查、历史方向 latest/read、回顾检查、UI 范围、扩展类风格参考、Landscape Check、`{{PRIOR_LEARNINGS}}`）、`{{SECTION_INDEX:plan-review}}`、Phase 2（含 `{{PLAN_REVIEW_REQUIREMENT_CLARIFICATION}}`、`{{COUNTER_EVIDENCE}}`、`{{CONFIDENCE_CALIBRATION}}`）、Phase 3（含 `{{PLAN_DIRECTION}}`）、`{{SECTION:review-sections}}`、Section self-check、`{{EXIT_PLAN_MODE_GATE}}` |
+| `skills/plan-review/SKILL.md.tmpl` | frontmatter、`{{PREAMBLE}}`、`{{BASE_BRANCH_DETECT}}`、`# Plan Review`、`{{PRIOR_DECISIONS}}`、评审规则、Phase 1（含 `{{PLAN_SELECTION_POLICY:plan-review}}`、`{{TODOS_POLICY:read}}`、系统审查、历史方向 latest/read、回顾检查、UI 范围、扩展类风格参考、Landscape Check、`{{PRIOR_LEARNINGS}}`）、`{{SECTION_INDEX:plan-review}}`、Phase 2（含 `{{PLAN_REVIEW_REQUIREMENT_CLARIFICATION}}`、`{{COUNTER_EVIDENCE}}`、`{{CONFIDENCE_CALIBRATION}}`）、Phase 3（含 `{{PLAN_DIRECTION}}`）、`{{SECTION:review-sections}}`、Section self-check、`{{EXIT_PLAN_MODE_GATE}}` |
 | `skills/plan-review/sections/review-sections.md.tmpl` | 不跳过规则、`{{ANTI_SHORTCUT}}`、十一项检查（Section 11 适用时在本项检查前展开 `{{DESIGN_SYSTEM_POLICY:consumer}}`）、写入接受的修改（含 `{{TASKS_SECTION_EMIT:plan-review}}`）、`{{OUTSIDE_VOICE}}`、外部意见只作参考的规则、实现后的设计检查提醒、提问规则、Required Outputs、TODO 候选、Completion Summary、发布、适用重梳 Spec Review 统计、`{{PHASE_TASKS_PUBLISH:plan-review}}`、`{{TODOS_POLICY:add}}`、`{{PARAX_REVIEW_LOG}}`、`{{CAPTURE_DECISIONS}}`、`{{REVIEW_DASHBOARD}}`、`{{PLAN_FILE_REVIEW_REPORT}}`、推荐下一步、格式规则、`{{CAPTURE_LEARNINGS}}`、各模式对照表 |
 | `skills/plan-review/sections/manifest.json` | 分段索引：`review-sections`，标题和触发说明为十一项检查、外部意见、Required Outputs、发布和 Review Report，在 Phase 3 之后按宿主方式取得全文 |
 
@@ -735,7 +734,6 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 | 各模式对照表 | `sections:455-492` | 相同 |
 | Section self-check | `SKILL:414-421` | 核对分段完整执行；Claude 读取分段指针目标，Codex 使用内联正文，沿 ParaX Sections 合同 |
 | Exit Plan Mode Gate | `SKILL:424` | 相同 |
-| codegraph 代码证据规则 | 无 | ParaX 自有动态构建 |
 
 
 ### Template and Command Mapping
@@ -760,7 +758,7 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 | 直接读写 TODO | `TODOS_POLICY:read`、`TODOS_POLICY:add` | TypeScript 接口及公共动态合同；已决定的延期不重复询问 |
 | 前言有效决定与 `gstack-decision-log` | `PRIOR_DECISIONS`、`CAPTURE_DECISIONS` | 公共动态合同 |
 | `gstack-review-log` | `PARAX_REVIEW_LOG` | TypeScript 接口及公共动态合同 |
-| 系统审查和前提证据 | `CODEGRAPH_PROBE`、`COUNTER_EVIDENCE`、`CONFIDENCE_CALIBRATION` | 已有公共代码调查、反证和发现展示；公共动态合同 |
+| 系统审查和前提证据 | `COUNTER_EVIDENCE`、`CONFIDENCE_CALIBRATION` | 已有公共代码调查、反证和发现展示；公共动态合同 |
 
 系统审查的五条 Git／标记查询命令见 Phase 1，不另设命令版本。文档发现与严格读取引用 Plan Selection；正式 Plan 的准备、逐节点写入、回读和发布引用 [Formal Plan](plan-doc.md#formal-plan)；历史方向 latest/read 与本轮方向的写入、读取、归档和 Spec Review 引用 Plan Direction；需求重梳的 Spec Review 及发布后 `write plan` 统计引用 Requirement Clarification 与 Plan，二者不混用。TODO、阶段任务、Ledger、决定、看板、报告和经验的命令只由各独立合同定义。
 

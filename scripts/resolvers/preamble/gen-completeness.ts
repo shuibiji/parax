@@ -5,7 +5,7 @@
  * 生成前言阶段的完整性要求与评分规则
  *
  * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review plan-eng-review design-shotgun codegraph plan-design-review design-html 和 implement Skills 消费
+ * plan-review review plan-eng-review design-shotgun plan-design-review design-html 和 implement Skills 消费
  * @returns 完整覆盖要求与选项评分规则
  */
 export function genCompleteness(): string {

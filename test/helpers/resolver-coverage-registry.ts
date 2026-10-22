@@ -65,7 +65,6 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         guards: ["test/resolver-sections-contract.test.ts", "test/gen-co-author-trailer.test.ts"],
         upstream: "compared",
     },
-    {file: "scripts/resolvers/gen-codegraph-probe.ts", exports: ["genCodegraphProbe"], guards: ["test/codegraph-advisory-contract.test.ts", "test/gen-codegraph-probe.test.ts"], upstream: "parax-unique"},
     {file: "scripts/resolvers/gen-confidence-calibration.ts", exports: ["genConfidenceCalibration"], guards: ["test/review-noise-floor.test.ts", "test/gen-confidence-calibration.test.ts"], upstream: "compared"},
     {
         file: "scripts/resolvers/gen-counter-evidence.ts", exports: ["genCounterEvidence"],

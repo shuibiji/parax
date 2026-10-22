@@ -45,7 +45,6 @@
 | [gen-prior-decisions](scripts/resolvers/gen-prior-decisions.md) | 当前项目 | Phase 1 | 适用的长期决定 |
 | [gen-plan-selection-policy](scripts/resolvers/gen-plan-selection-policy.md) | plan-design-review | Phase 1 | 准确 PLAN_FILE 与完整 PLAN_SNAPSHOT |
 | [gen-todos-policy](scripts/resolvers/gen-todos-policy.md) | read；批准延期事项用 add | 系统审计；Plan 和阶段任务发布回读后 | open 项及本次新增结果 |
-| [gen-codegraph-probe](scripts/resolvers/gen-codegraph-probe.md) | 当前仓库 | 系统审计前 | 取证可用性与证据来源 |
 | [gen-design-system-policy](scripts/resolvers/gen-design-system-policy.md) | consumer / 当前 Plan 快照 | 系统审计 | 严格根系统、同版 Proposed DESIGN.md 与 Approved Design Direction；只读不写 |
 | [gen-anti-shortcut](scripts/resolvers/gen-anti-shortcut.md) | plan-design-review | Review Section 开头、Learning 和 Pass 1 前 | 七项检查的公共交付约束 |
 | [gen-prior-learnings](scripts/resolvers/gen-prior-learnings.md) | 当前任务关键词 | Review Section 开头、Pass 1 前 | 实际相关经验 |
@@ -103,7 +102,7 @@ metadata:
 - 先读取当前项目决定，七项检查开始前读取可复用 Learning；
 - 选择并严格读取一份正式 Plan；
 - 确认这份 Plan 是否包含 UI；
-- 通过共享 TODO reader、CodeGraph 探针和仓库证据完成系统审计；
+- 通过共享 TODO reader 和仓库证据完成系统审计；
 - 在详细检查前生成并确认真实视觉方案；
 - 视觉方案确认后调用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的可选独立检查，消费当前宿主的实际结果；
 - 完成七项设计检查；
@@ -345,12 +344,12 @@ Earlier Engineering → 重要设计变化可能未被旧工程结论及 QA 清�
 - `CLAUDE.md`；
 - 引用 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 的 `consumer` 模式，消费严格读取的根 `DESIGN.md` 全文以及同一 `PLAN_SNAPSHOT` 中的 `proposedDesign`、`approvedDesignDirection`；
 - `parax-todos.ts check` 返回的 `content`、`open` 和 `completed`，其中只把与本需求相关的 open 设计事项作为当前证据；
-- 共享 CodeGraph 探针的可用性和新鲜度结果，以及据此取得的相关生产入口、调用者和直接依赖；
+- 当前仓库中相关生产入口、调用者和直接依赖的准确源码；
 - Plan 提到的 screen、component、navigation 和用户交互生产文件；
 - 仓库中已有的 component、token、layout、content 和 interaction pattern；
 - [Review Dashboard](scripts/resolvers/gen-review-dashboard.md) 规则筛选出的当前 Plan 评审历史，用作本轮审计证据。
 
-TODO 读取引用 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `read` 模式，当前阶段不写；仓库取证引用 [CodeGraph Probe](scripts/resolvers/gen-codegraph-probe.md)，工具选择、来源标记和失败规则不在此重复定义。
+TODO 读取引用 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `read` 模式，当前阶段不写；仓库取证使用现有仓库工具，关键结论对照当前源码核实，未取得的证据如实说明。
 
 输出审计结果：
 
@@ -1076,7 +1075,7 @@ PDR 不编写应用代码，不创建根 DESIGN.md，不扩展正式 Plan 二级
 | `LEARNINGS_LOG`、`EXIT_PLAN_MODE_GATE` | `CAPTURE_LEARNINGS`、`EXIT_PLAN_MODE_GATE` | 报告后经验、交接后退出检查 |
 | 目标选择与直接 Plan 编辑 | `PLAN_SELECTION_POLICY:plan-design-review` 和正式 Plan 修订接口 | 只评审选中的正式 Plan |
 | 直接 TODO 读取和新增 | `TODOS_POLICY:read`、`TODOS_POLICY:add` | 系统审计读取；Plan 和任务发布后写已批准事项 |
-| 前言的有效决定和代码调查 | `PRIOR_DECISIONS`、`CODEGRAPH_PROBE` | Phase 1 输入，不替代系统审计 |
+| 前言的有效决定 | `PRIOR_DECISIONS` | Phase 1 输入，不替代系统审计 |
 | `gstack-review-log` 与长期决定记录 | `PARAX_REVIEW_LOG`、`CAPTURE_DECISIONS` | Summary 冻结后依次处理 |
 
 `git log --oneline -15` 和基线 diff 属于系统审计。上游设计目录由本入口按第七节准备并传给 Design Runtime；`$D variants/check/iterate/compare`、Board 和批准文件操作对应 Design Runtime 的既有公开入口；临时 10/10 示例仍由 Rating Method 提供 brief 与临时输出路径。Plan 的 `prepare-revision`、`read-revision`、`update-base`、`replace-mockups`、`publish-revision` 和 `read-published` 分别用于第 3、12、15、18 节；不改为模型直接编辑。任务、TODO、Review Log、决定、报告和经验命令由各自公共合同拥有。

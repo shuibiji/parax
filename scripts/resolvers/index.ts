@@ -4,7 +4,6 @@
 
 import {genPreamble} from "./gen-preamble.ts";
 import {genBaseBranchDetect} from "./gen-base-branch-detect.ts";
-import {genCodegraphProbe} from "./gen-codegraph-probe.ts";
 import {genPlanQuestionFormat} from "./gen-plan-question-format.ts";
 import {genPlanSections} from "./gen-plan-sections.ts";
 import {genBenefitsFrom} from "./gen-benefits-from.ts";
@@ -187,11 +186,6 @@ export const RESOLVERS: Record<string, Resolver> = {
      */
     CAPTURE_DECISIONS: (ctx) => genCaptureDecisions(ctx.skillName),
 
-    /**
-     * 在模板渲染阶段生成 Codegraph 可用性和新鲜度探测内容
-     * @returns 供 Codegraph Skill 消费的正文
-     */
-    CODEGRAPH_PROBE: () => genCodegraphProbe(),
     /**
      * 在模板渲染阶段生成 Plan 诊断问题格式
      * @returns 供 Plan 系列 Skill 消费的正文
@@ -382,7 +376,7 @@ export const RESOLVERS: Record<string, Resolver> = {
  * 验证前言阶段并生成 PREAMBLE 占位符
  *
  * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review upgrade plan-eng-review design-shotgun codegraph plan-design-review
+ * plan-review review upgrade plan-eng-review design-shotgun plan-design-review
  * design-html implement 和 learn Skills 消费
  * @param ctx 构建上下文
  * @returns 当前 Skill 的完整前言

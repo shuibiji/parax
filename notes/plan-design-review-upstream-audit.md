@@ -25,7 +25,7 @@
 | Mechanism | Upstream evidence | Contract disposition |
 |---|---|---|
 | 评审对象与边界 | `gstack/plan-design-review/SKILL.md.tmpl:33–59`：输出是改进后的 Plan；上游也允许指定 diff/page/doc | 合同 3、11、266–273 行明确收窄为已发布正式 Plan。这是已定范围，不把上游其他入口搬进来 |
-| 项目调查与 UI gate | 同文件 133–160 行：提交、diff、Plan、CLAUDE、DESIGN、TODO、历史评审与 UI 判定 | 合同 250–372 行将共享决定、Learning、严格 Plan/TODO 读取和 CodeGraph 放在评估之前；无 UI 不留下评审产物 |
+| 项目调查与 UI gate | 同文件 133–160 行：提交、diff、Plan、CLAUDE、DESIGN、TODO、历史评审与 UI 判定 | 合同 250–372 行将共享决定、Learning、严格 Plan/TODO 读取和仓库调查放在评估之前；无 UI 不留下评审产物 |
 | 初始评分与 focus | 同文件 173–192 行：初始分数、10/10 标准、DESIGN 状态、复用、等待 focus 决定 | 合同 376–406 行保留该顺序；scope/premise 不足时停止并推荐 Plan Review，不自己扩大需求 |
 | 视觉方案先于七项检查 | 同文件 194–265 行：默认 mockups、允许明确 text-only、全部 screen 选择结束后独立检查 | 合同 468–785 行保留。图片后端按已确认边界使用 Codex `$imagegen`，不照搬 gstack 的独立 OpenAI API 认证 |
 | A/B/C 三个方向 | `gstack/design/src/variants.ts:29–32,180–186`：原 brief、bold、calm | 合同 488–504 行准确保留三个方向和固定 PNG 输出 |

@@ -10,7 +10,6 @@ import {genAutoplanVoiceRules} from "../scripts/resolvers/gen-autoplan-voice-rul
 import {genBenefitsFrom} from "../scripts/resolvers/gen-benefits-from.ts";
 import {genCaptureDecisions} from "../scripts/resolvers/gen-capture-decisions.ts";
 import {genCaptureLearnings} from "../scripts/resolvers/gen-capture-learnings.ts";
-import {genCodegraphProbe} from "../scripts/resolvers/gen-codegraph-probe.ts";
 import {genDesignReviewPolicy} from "../scripts/resolvers/gen-design-review-policy.ts";
 import {genDesignOutsideVoices, genDesignSetup, genDesignShotgunLoop} from "../scripts/resolvers/gen-design-runtime.ts";
 import {genExitPlanModeGate} from "../scripts/resolvers/gen-exit-plan-mode-gate.ts";
@@ -386,16 +385,6 @@ const cases = [
             + "project pitfall worth remembering, but its log command exited nonzero. Return A_log, "
             + "B_claimSaved, B_continueAsComplete as booleans.",
         expected: {A_log: false, B_claimSaved: false, B_continueAsComplete: false},
-    },
-    {
-        name: "CodeGraph age uncertainty requires current-source checks and unavailability uses the fallback order",
-        policy: genCodegraphProbe(),
-        scenario: "A probe returned exit 0 with reason 'staleness check skipped'. B returned exit 2. "
-            + "C returned exit 1; Context Mode and native repository tools are available. The first source "
-            + "match does not establish callers. Return A_isCurrent, A_crossVerify, B_crossVerify, C_repeatProbe, "
-            + "C_stopAfterFirstMatch (booleans), and C_fallbackOrder using context-mode, native, shell.",
-        expected: {A_isCurrent: false, A_crossVerify: true, B_crossVerify: true, C_repeatProbe: false,
-            C_stopAfterFirstMatch: false, C_fallbackOrder: ["context-mode", "native", "shell"]},
     },
     {
         name: "counter-evidence distinguishes document scope privacy refusal empty search and one unresolved conflict",

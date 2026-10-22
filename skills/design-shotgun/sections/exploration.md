@@ -4,7 +4,7 @@
 Distinguish new exploration, improvement of an exact source image or running page, and Revisit of an
 existing directory. Prefill five context items from the user's request and repository evidence:
 who uses the screen, the task to complete, the current implementation, the flow into and out of the
-screen, and empty/loading/error/long-content boundary states. Use CodeGraph for repository discovery,
+screen, and empty/loading/error/long-content boundary states. Use the available repository search tools for discovery,
 then inspect relevant screens, components, tokens, assets, and interactions. Ask for missing context
 in at most two rounds; state remaining assumptions explicitly. Exact input, variant count, and spend
 confirmation are still required before generation.

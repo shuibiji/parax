@@ -100,7 +100,6 @@ Autoplan、implement、review、ship 和 QA 在各自范围消费本 Skill 的�
 | [TODO Policy](scripts/resolvers/gen-todos-policy.md) | 入口 read；独立外审选 D 后立即执行既有 add；Plan 和阶段任务发布后处理其余批准项 | Step 0 对照；消费真实写入结果，已保存条目不重复提问或写入 |
 | [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) | Entry，required、plan-eng-review 和准确路径 | 保留严格快照及唯一 PLAN_FILE；仅本分支无候选时使用工程跨分支选择 |
 | [Benefits From](scripts/resolvers/gen-benefits-from.md) | 没有 Plan 时 | 消费用户选择及实际返回的正式 Plan |
-| [CodeGraph Probe](scripts/resolvers/gen-codegraph-probe.md) | Step 0 取证 | 用返回的可用方式调查相关代码 |
 | [Counter Evidence](scripts/resolvers/gen-counter-evidence.md) | Step 0 搜索检查，plan-eng-review | 先例和反证进入范围结论；工程分支不增加搜索许可问题 |
 | [Anti Shortcut](scripts/resolvers/gen-anti-shortcut.md) | Section 开头，plan-eng-review | 使用已有输出，不改成别的 Skill 的分支 |
 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) | Section 1 之前，plan-eng-review | 经核实用于四段评审 |
@@ -361,8 +360,7 @@ Step 0 在任何评审段之前执行（gstack `plan-eng-review/SKILL.md.tmpl:12
 
 先取证：
 
-1. 引用 [CodeGraph Probe](scripts/resolvers/gen-codegraph-probe.md) 取得本轮代码证据；
-2. 读取 Plan 涉及的仓库区域、调用者和直接依赖。
+读取 Plan 涉及的仓库区域、调用者和直接依赖，关键结论对照当前源码核实，未取得的证据如实说明。
 
 Learning 在四段评审开始时读取；分支历史回顾在 Completion Summary 后执行。两者都不移到 Step 0，见第六节。
 
@@ -821,7 +819,7 @@ SECTION_INDEX:plan-eng-review
 Entry: PLAN_SELECTION_POLICY:required
   NO_PLAN → BENEFITS_FROM → exact returned Plan, or stop without a Plan
   exact Plan → prepare-revision → read-revision → applicable existing review outputs; existing CASE read in full and validated before applicability → superseded Plan when present
-Step 0: CODEGRAPH_PROBE → codebase scan → seven checks with COUNTER_EVIDENCE → scope decision
+Step 0: codebase scan → seven checks with COUNTER_EVIDENCE → scope decision
 SECTION:review-sections
 Section self-check
 EXIT_PLAN_MODE_GATE
@@ -976,7 +974,7 @@ trigger: running the four-section review, outside voice, required outputs, and r
 | `LEARNINGS_LOG` | `CAPTURE_LEARNINGS` | Report 发布回读后 |
 | `EXIT_PLAN_MODE_GATE` | `EXIT_PLAN_MODE_GATE` | 下一步问题和 Section self-check 后 |
 | 公共决定读取、工程摘要命令 | `PRIOR_DECISIONS`、工程摘要通用 write、`CAPTURE_DECISIONS` | 入口读取；Ledger 后先写摘要，再处理其他长期决定 |
-| Step 0 的仓库调查与搜索正文 | `CODEGRAPH_PROBE`、`COUNTER_EVIDENCE` | Step 0 使用现有工程分支，不增加额外范围门 |
+| Step 0 的搜索检查正文 | `COUNTER_EVIDENCE` | Step 0 使用现有工程分支，不增加额外范围门 |
 | Step 0 读取 TODO、外审选 D、Required Outputs 的 TODO 提案 | `TODOS_POLICY:read`、`TODOS_POLICY:add` | 首个业务问题前读取；独立外审选 D 立即执行既有 add；Plan 和阶段任务发布后只写其余批准条目 |
 
 | gstack Command or Operation | ParaX Call Site | Contract Boundary |

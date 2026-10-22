@@ -42,7 +42,6 @@ const ACTIVE_SKILLS = new Set([
     "bdd",
     "careful",
     "checklists",
-    "codegraph",
     "codex",
     "design-consultation",
     "design-html",

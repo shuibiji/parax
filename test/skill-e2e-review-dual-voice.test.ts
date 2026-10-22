@@ -254,7 +254,6 @@ async function runReview(mode: ReviewMode): Promise<void> {
                 mode === "pipeline"
                     ? "A project plan with embedded CASE exists; locate and read that plan using the production command."
                     : "No plan has been created; let the production locator establish standalone mode.",
-                "Treat codegraph as unavailable for this focused run.",
                 "Treat the primary and checklist review as complete; do not rerun them.",
                 `Put this prior finding only in the contextual Codex prompt: ${PRIMARY_CONTEXT}.`,
                 "Then execute only the complete Adversarial Review section through Pass 2 and cross-model synthesis.",

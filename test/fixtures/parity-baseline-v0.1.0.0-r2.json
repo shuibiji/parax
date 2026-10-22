@@ -1,8 +1,8 @@
 {
   "tag": "v0.1.0.0-r2",
   "capturedAt": "2026-08-05T18:13:01.470Z",
-  "totalSkills": 19,
-  "totalCorpusBytes": 911125,
+  "totalSkills": 18,
+  "totalCorpusBytes": 869838,
   "skills": {
     "autoplan": {
       "skill": "autoplan",
@@ -34,14 +34,6 @@
       "unionBytes": 4640,
       "lines": 90,
       "descriptionBytes": 499,
-      "sectioned": false
-    },
-    "codegraph": {
-      "skill": "codegraph",
-      "skeletonBytes": 41287,
-      "unionBytes": 41287,
-      "lines": 722,
-      "descriptionBytes": 465,
       "sectioned": false
     },
     "codex": {

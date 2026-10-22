@@ -211,10 +211,10 @@ RESOLVERS.PARAX_REVIEW_LOG = (ctx, arg) => {
         expect(existsSync(metadataPath), `missing Codex metadata: ${metadataPath}`).toBe(true);
     });
 
-    test("llms.txt discovers all 28 skills including plan-design-review", () => {
+    test("llms.txt discovers all 27 skills including plan-design-review", () => {
         const generated = generateLlmsTxt({root: ROOT, strict: true});
-        expect(skillTemplates()).toHaveLength(28);
-        expect(generated.skills).toHaveLength(28);
+        expect(skillTemplates()).toHaveLength(27);
+        expect(generated.skills).toHaveLength(27);
         expect(generated.skills.map((skill) => skill.name)).toContain("plan-design-review");
         expect(generated.content).toContain(
             "[/plan-design-review](skills/plan-design-review/SKILL.md)",

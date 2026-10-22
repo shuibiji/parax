@@ -143,7 +143,7 @@ periodic("implement interruption recovery", () => {
         const fx = setupSkillFixture({
             repoRoot: ROOT,
             skillName: "implement",
-            extraSkills: ["tdd", "checklists", "codegraph"],
+            extraSkills: ["tdd", "checklists"],
             runtimePaths: ["bin", "lib"],
             fixtures: {
                 ".gitignore": ".parax/projects/\n",

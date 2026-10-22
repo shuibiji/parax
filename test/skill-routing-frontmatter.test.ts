@@ -48,21 +48,6 @@ function blockField(content: string, field: string): string {
 }
 
 /**
- * 提取 frontmatter 中的列表字段
- * @param content Skill 文件内容
- * @param field 字段名称
- * @returns 列表条目
- */
-function listField(content: string, field: string): string[] {
-    const fm = frontmatter(content);
-    const match = fm.match(new RegExp(`^${field}:\\s*\\n((?: {2}- .*?(?:\\n|$))+)`, "m"));
-    return match?.[1]
-        ?.split("\n")
-        .map((line) => line.match(/^ {2}- (.+)$/)?.[1])
-        .filter((value): value is string => value !== undefined) ?? [];
-}
-
-/**
  * 解析 Skill frontmatter 的字段和值
  * @param content Skill 文件内容
  * @returns 按源码顺序保留字段的对象
@@ -91,7 +76,7 @@ const SKILLS = readdirSync(SKILLS_ROOT, {withFileTypes: true})
 
 describe("Skill routing frontmatter", () => {
     test("uses concise when_to_use guidance in every template and Claude product", () => {
-        expect(SKILLS).toHaveLength(28);
+        expect(SKILLS).toHaveLength(27);
         const templateGuidance = new Map<string, string>();
 
         for (const skill of SKILLS) {
@@ -130,7 +115,6 @@ describe("Skill routing frontmatter", () => {
                 "when_to_use",
                 ...(Object.hasOwn(templateRecord, "preamble-tier") ? ["preamble-tier"] : []),
                 "metadata",
-                ...(Object.hasOwn(templateRecord, "compatibility") ? ["compatibility"] : []),
             ];
             const productKeys = [
                 "name",
@@ -138,7 +122,6 @@ describe("Skill routing frontmatter", () => {
                 "allowed-tools",
                 "when_to_use",
                 "metadata",
-                ...(Object.hasOwn(productRecord, "compatibility") ? ["compatibility"] : []),
             ];
             expect(Object.keys(templateRecord), `${skill} template field order changed`)
                 .toEqual(templateKeys);
@@ -159,11 +142,6 @@ describe("Skill routing frontmatter", () => {
                     .toBe("string");
                 expect(record["metadata"], `${skill} ${kind} metadata changed`)
                     .toEqual({version: "1.0.0"});
-                if (Object.hasOwn(record, "compatibility")) {
-                    expect(record["compatibility"], `${skill} ${kind} compatibility changed`).toEqual({
-                        requires: "codegraph MCP (npx @colbymchenry/codegraph), .codegraph/ index",
-                    });
-                }
             }
             if (Object.hasOwn(templateRecord, "preamble-tier")) {
                 const tier = templateRecord["preamble-tier"];
@@ -239,22 +217,6 @@ describe("Skill routing frontmatter", () => {
         expect(planReview).not.toMatch(/complete review chain/i);
         expect(designReview).not.toMatch(/complete review chain/i);
         expect(engineeringReview).not.toMatch(/complete review chain/i);
-    });
-
-    test("preauthorizes Claude repository fallbacks for CodeGraph consumers", () => {
-        const consumers = SKILLS.filter((skill) =>
-            skillFile(skill, "SKILL.md.tmpl").includes("{{CODEGRAPH_PROBE}}"),
-        );
-        expect(consumers.length).toBeGreaterThanOrEqual(6);
-
-        for (const skill of consumers) {
-            const templateTools = listField(skillFile(skill, "SKILL.md.tmpl"), "allowed-tools");
-            const productTools = listField(skillFile(skill, "SKILL.md"), "allowed-tools");
-            for (const tool of ["Bash", "Read", "Glob", "Grep"]) {
-                expect(templateTools, `${skill} template does not preauthorize ${tool}`).toContain(tool);
-                expect(productTools, `${skill} product does not preauthorize ${tool}`).toContain(tool);
-            }
-        }
     });
 
     test("keeps every description independently useful to Codex routing", () => {

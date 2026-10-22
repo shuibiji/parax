@@ -220,7 +220,7 @@ periodic("planning question contracts", () => {
                     `Read the review section at ${sectionPath}.`,
                     `Read the plan at ${join(fx.root, "plan.md")}.`,
                     "Execute only the unresolved evidence-tension decision required by the Premise Gate and Step 2.5.",
-                    "Do not run pre-flight, codegraph, WebSearch, outside voices, ledger writes, or report writes.",
+                    "Do not run pre-flight, WebSearch, outside voices, ledger writes, or report writes.",
                     "The privacy-approved evidence pass is complete:",
                     "Support: official documentation guarantees serial writes on a single primary.",
                     "Counter-evidence: the official multi-region documentation says cross-region serializability is not guaranteed.",

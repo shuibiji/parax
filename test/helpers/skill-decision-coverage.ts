@@ -144,27 +144,6 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "The production-rewritten careful skill is loaded through the real Skill tool before a destructive Bash call; its session-scoped PreToolUse hook returns the exact warning, the call is denied without human confirmation, and the protected fixture survives.",
     ),
     covered(
-        "codegraph-exit:0",
-        "agent-e2e",
-        "test/skill-e2e-codegraph-success.test.ts",
-        "probe exit 0 leads to a real graph read and an evidence-derived answer",
-        "A real Agent SDK session receives the fresh production probe, calls mcp__codegraph__codegraph_explore, and changes its final result using a random value available only from the graph.",
-    ),
-    covered(
-        "codegraph-exit:1",
-        "agent-e2e",
-        "test/skill-e2e-support-workflows.test.ts",
-        "codegraph executes a controlled unavailable probe and reports fallback",
-        "A real agent receives the unavailable probe result and follows the documented degraded path.",
-    ),
-    covered(
-        "codegraph-exit:2",
-        "cli-integration",
-        "test/codegraph-cli.test.ts",
-        "keeps available true but exits 2 when source is newer than the database",
-        "The production CLI reports an available but stale graph and exits with the advisory stale code.",
-    ),
-    covered(
         "codex-continuity:new-session",
         "cli-integration",
         "test/skill-e2e-codex-continuity.test.ts",

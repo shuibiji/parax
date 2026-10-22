@@ -29,6 +29,8 @@ const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("chromium")
     ?? Bun.which("chromium-browser")
     ?? chromium.executablePath();
+const EXTERNAL_CLAUDE_MCP = '{"mcpServers":{"repository":{"command":"/opt/repository-mcp","args":[]}}}\n';
+const EXTERNAL_CODEX_MCP = '[mcp_servers.repository]\ncommand = "/opt/repository-mcp"\n';
 type RunResult = {exitCode: number; stdout: string; stderr: string};
 
 let sandbox = "";
@@ -289,6 +291,9 @@ beforeAll(() => {
     ]) {
         mkdirSync(dir, {recursive: true});
     }
+    mkdirSync(join(roundTripHome, ".codex"), {recursive: true});
+    writeFileSync(join(roundTripHome, ".claude.json"), EXTERNAL_CLAUDE_MCP);
+    writeFileSync(join(roundTripHome, ".codex", "config.toml"), EXTERNAL_CODEX_MCP);
     writeFileSync(join(stateRoot, "sentinel"), "keep\n");
     writeFileSync(join(roundTripState, "sentinel"), "drop\n");
     const foreignSkill = join(configDir, "skills", "parax-private");
@@ -619,7 +624,7 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         expect(afterFirstSetup.claudeRuntime).toBe(true);
         expect(afterFirstSetup.codexRuntime).toBe(true);
         expect(afterFirstSetup.claudeSkills).toEqual(["parax"]);
-        expect(afterFirstSetup.codexSkills).toHaveLength(27);
+        expect(afterFirstSetup.codexSkills).toHaveLength(26);
         expect(afterFirstSetup.codexSkills.every((name) => name.startsWith("parax-"))).toBe(true);
         expect(afterFirstSetup.codexSkills).toContain("parax-plan");
         expect(afterFirstSetup.codexSkills).toContain("parax-review");
@@ -641,6 +646,16 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         expect(afterFullUninstall.ownedHooks).toBe(0);
         expect(afterFullUninstall.codexHooks).toBe(0);
         expect(afterFullUninstall.state).toBe(false);
+    });
+
+    test("install uninstall and reinstall preserve external MCP configuration", () => {
+        expect(roundTripFirstSetup.exitCode).toBe(0);
+        expect(roundTripUninstall.exitCode).toBe(0);
+        expect(roundTripReinstall.exitCode).toBe(0);
+        expect(readFileSync(join(roundTripHome, ".claude.json"), "utf8"))
+            .toBe(EXTERNAL_CLAUDE_MCP);
+        expect(readFileSync(join(roundTripHome, ".codex", "config.toml"), "utf8"))
+            .toBe(EXTERNAL_CODEX_MCP);
     });
 
     test("setup after a full uninstall restores every host artifact", () => {

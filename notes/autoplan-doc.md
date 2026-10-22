@@ -186,7 +186,7 @@ Completion → 交真实产物与限制 → 统一报告、经验和准确路径
 
 恢复点是原 Plan 的人工恢复依据，不包含 CASE、图片、任务或账本的完整备份，不声称可以回滚整条流程。恢复指令按用户明确决定执行。
 
-读取项目说明、已有 TODO、最近提交、基线差异、当前准确 Plan 的相关评审历史及适用经验；代码取证复用 CodeGraph Probe。历史是背景，不代替本轮分析。读取相关产物按各自 reader，不重新混选其他 Plan，不把工程清单识别成 Plan。
+读取项目说明、已有 TODO、最近提交、基线差异、当前准确 Plan 的相关评审历史及适用经验；代码取证使用当前仓库源码，相关调用者和直接依赖的证据供各内联阶段复用并按需补齐。历史是背景，不代替本轮分析。读取相关产物按各自 reader，不重新混选其他 Plan，不把工程清单识别成 Plan。
 
 完整读取适用 Skill 的生成文档及其 Section；Claude 读取索引指向的完整分段，其他宿主执行同一模板内联内容。主审在当前会话串行完成，不把四个主审并行分派给代理。外部独立复核按自身公共协议执行，与主审串行顺序分开。
 
@@ -351,7 +351,6 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 | [Preamble](scripts/resolvers/gen-preamble.md)、[Host Config](scripts/host-config.md)、[Host Documents](scripts/host-docs.md) | tier 2 / autoplan；入口及构建 | 保留本项目宿主、前言、路径和工具边界，不照上游改等级 |
 | [Base Branch Detect](scripts/resolvers/gen-base-branch-detect.md)、[Prior Decisions](scripts/resolvers/gen-prior-decisions.md) | 入口一次 | 当前仓库基线及真实有效决定 |
 | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md)、[Benefits From](scripts/resolvers/gen-benefits-from.md) | required；明确 NO_PLAN 才提议前置 | 准确 PLAN_FILE 与完整快照，不增加 discovery 命令 |
-| [CodeGraph Probe](scripts/resolvers/gen-codegraph-probe.md) | 首次仓库取证前一次 | 四阶段使用真实可用性与生产证据 |
 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)、[TODO Policy](scripts/resolvers/gen-todos-policy.md) read | 入口上下文 | 真实约束与未完成待办，不用异常当空历史 |
 | [Autoplan Voice Rules](scripts/resolvers/gen-autoplan-voice-rules.md) | 现有十二个 fragment；对应分类、顺序、预检、需求/工程复核、验证、汇总和审计 | 片段与四阶段编排及最终关口保持一致，不新增 case fragment |
 | [Planning Voice Protocol](scripts/resolvers/gen-planning-voice-protocol.md) | 最新完整基础材料；复用本轮 preflight | 保留盲审/上下文输入、固定次序、宿主降级和真实来源 |
@@ -414,7 +413,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 | `SECTION:tasks-aggregator` / `TASKS_SECTION_AGGREGATE` | 同名已有聚合能力 | 展示最终关口之前 |
 | `CODEX_WEB_SEARCH_FLAG` | 自有外部复核适配器和隐私规则 | 不复制上游参数生成器 |
 | 自有 `AUTOPLAN_VOICE_RULES:classification / phase-order / user-challenge-trigger / eng-architecture-override / outside-skip / setup / verification / final-summary / audit / important-gates` | 保留既有 fragment 名 | 分类、阶段与汇总必须反映四阶段；只同步现有片段，不新增模式 |
-| 自有 `PRIOR_LEARNINGS / CAPTURE_LEARNINGS / CODEGRAPH_PROBE / TODOS_POLICY:read / TODOS_POLICY:add` | 保留已有能力 | 分别在入口取证、阶段消费、批准后收尾 |
+| 自有 `PRIOR_LEARNINGS / CAPTURE_LEARNINGS / TODOS_POLICY:read / TODOS_POLICY:add` | 保留已有能力 | 分别在入口取证、阶段消费、批准后收尾 |
 | Case 的 `PLAN_CASE_ADVERSARIAL_REVIEW` | 直接复用 Case 既有能力 | 按 Case 合同的复核位置和输入执行 |
 | Plan Review 的 `PLAN_REVIEW_REQUIREMENT_CLARIFICATION` | 经需求阶段原占位间接消费 | 完整重梳及复核仍在同一工作稿，父流程决定和发布；不在 Autoplan 再展开同一占位 |
 

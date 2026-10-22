@@ -32,7 +32,7 @@ function jargonList(): string {
  * 生成第二层前言的用户沟通表达规则
  *
  * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review plan-eng-review design-shotgun codegraph plan-design-review design-html 和
+ * plan-review review plan-eng-review design-shotgun plan-design-review design-html 和
  * implement Skills 消费
  * @returns 术语解释表达方式与简略模式规则
  */

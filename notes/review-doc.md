@@ -81,7 +81,7 @@ Entry
           └─ 同仓库/文件/类别的 fp → SUPPRESSED；其他不抑制
           → VALID & ACTIONABLE / VALID BUT ALREADY FIXED / FALSE POSITIVE / SUPPRESSED
           → 保留真实分类，修复阶段再处理和回复
-  → 更新基线 → CodeGraph Probe → 取得完整有效 diff，全文读修改及未跟踪文件
+  → 更新基线 → 取得完整有效 diff，全文读修改及未跟踪文件
       ├─ 目标不可完整读取 → review-integrity；不能批准
       └─ 完整目标 → 核对本轮输入
           ├─ 有 Plan → 完整需求；需求/工程失败模式及任务分别消费
@@ -420,7 +420,6 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | `SECTION_INDEX:review`, `SECTION` | 基线探测之后、分支检查之前展示索引；到达三个固定触发点才执行对应分段 | [Sections](scripts/resolvers/gen-sections.md) |
 | `REVIEW_COMPLETION_AUDIT` | plan-completion Section / review | [Completion Audit](scripts/resolvers/gen-review-completion-audit.md) |
 | `DESIGN_SYSTEM_POLICY:consumer` | 完整输入准备中的只读设计系统消费 | [Design System](scripts/resolvers/gen-design-system-policy.md) |
-| `CODEGRAPH_PROBE` | 全文目标和代码依赖检查前；按公共规则处理已有索引 | [CodeGraph](scripts/resolvers/gen-codegraph-probe.md) |
 | `PRIOR_LEARNINGS` | 完整材料和 advisory 后、核心检查前 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) |
 | `ANTI_SHORTCUT` | 核心规则部分，约束发现处置到结论 | [Anti Shortcut](scripts/resolvers/gen-anti-shortcut.md) |
 | `REVIEW_SUPPRESSIONS` | 核心检查之前 | [Suppressions](scripts/resolvers/gen-review-suppressions.md) |
@@ -510,7 +509,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | TODO 对照散文 | TODOS_POLICY:review | 修复后；固定读写由 TS 承担 |
 | ADVERSARIAL_STEP | REVIEW_ADVERSARIAL_STEP | 最后独立复核，不改内部模型或轮次 |
 | LEARNINGS_LOG | CAPTURE_LEARNINGS | 真实 review 记录后、交接前 |
-| Plan discovery / diff context | PLAN_SELECTION_POLICY:standalone、CODEGRAPH_PROBE | 正式 Plan 与已有索引的已定消费，不新增准入 |
+| Plan discovery | PLAN_SELECTION_POLICY:standalone | 正式 Plan 的已定消费，不新增准入 |
 | ParaX 适用设计系统 | DESIGN_SYSTEM_POLICY:consumer | 用户确认的设计消费；不借读取取得写入权限 |
 
 ### Commands and Existing Capabilities

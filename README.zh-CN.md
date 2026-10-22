@@ -88,7 +88,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | 准备一次经过验证的仓库发布 | `/parax:ship` |
 
 <details>
-<summary><strong>查看全部 28 个 Skill</strong></summary>
+<summary><strong>查看全部 27 个 Skill</strong></summary>
 
 <!-- skills:zh:start -->
 ### 计划与规格
@@ -128,7 +128,6 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | `/parax:bdd` | 使用 Given/When/Then 编写行为场景 |
 | `/parax:tdd` | 执行 RED → GREEN → REFACTOR |
 | `/parax:checklists` | 让实现和评审共用同一套工程标准 |
-| `/parax:codegraph` | 查询代码结构和影响，失败时降级但不中断 |
 | `/parax:codex` | 请求 Codex 做评审、挑战或咨询 |
 | `/parax:context-save` | 保存一份精简的项目工作进度 |
 | `/parax:context-restore` | 恢复进度、决定和下一步 |
@@ -151,8 +150,8 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 
 | 宿主 | 安装数量 | 使用方式 |
 |---|---:|---|
-| Claude Code | 28 个 Skill | 通过 `parax@skills-dir` 安装完整集合，使用 `/parax:plan`、`/parax:review` 等 `/parax:*` 名称 |
-| Codex | 27 个 Skill | 在 `$CODEX_HOME/skills` 下提供顶层 `$parax-*` 链接；只不安装会在 Codex 内再次调用 Codex 的 `codex` |
+| Claude Code | 27 个 Skill | 通过 `parax@skills-dir` 安装完整集合，使用 `/parax:plan`、`/parax:review` 等 `/parax:*` 名称 |
+| Codex | 26 个 Skill | 在 `$CODEX_HOME/skills` 下提供顶层 `$parax-*` 链接；只不安装会在 Codex 内再次调用 Codex 的 `codex` |
 
 Codex 现在可以使用 `$parax-careful`、`$parax-freeze` 和 `$parax-unfreeze`。Setup 会把这些安全 Skill 需要的用户级 Hook 安装到 `$CODEX_HOME/hooks.json`。Codex 只少 `$parax-codex`，因为它的用途是在另一个宿主里请求 Codex。Codex 无法取得外部 Claude 评审时，ParaX 会完成一轮完整的单宿主评审，并明确标记跨模型评审不可用；不会再起一个本地 Codex 冒充第二种模型。
 

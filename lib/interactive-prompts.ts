@@ -279,8 +279,6 @@ export interface SetupCapabilityPromptState {
     browserVersion?: string;
     codexAvailable: boolean;
     codexVersion?: string;
-    codegraphAvailable: boolean;
-    codegraphVersion?: string;
     contextModeAvailable: boolean;
     contextModeVersion?: string;
 }
@@ -300,8 +298,6 @@ function capabilityAvailable(
             return state.browserAvailable;
         case "codex":
             return state.codexAvailable;
-        case "codegraph":
-            return state.codegraphAvailable;
         case "context-mode":
             return state.contextModeAvailable;
     }
@@ -322,8 +318,6 @@ function capabilityVersion(
             return state.browserVersion;
         case "codex":
             return state.codexVersion;
-        case "codegraph":
-            return state.codegraphVersion;
         case "context-mode":
             return state.contextModeVersion;
     }
@@ -384,6 +378,9 @@ export async function promptForSetupCapabilities(
     api: PromptApi = DEFAULT_PROMPT_API,
 ): Promise<SetupCapability[] | null> {
     const choices = setupCapabilityChoices(hostNames, profile);
+    if (choices.length === 0) {
+        return [];
+    }
     const optional = choices.filter(({required}) => !required);
     const selected = await api.multiselect({
         message: uiText(profile === "default"

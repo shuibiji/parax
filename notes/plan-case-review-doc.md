@@ -45,7 +45,6 @@
 | [Prior Decisions](scripts/resolvers/gen-prior-decisions.md) | 当前项目 | 选择 Plan 前 | 适用的长期决定 |
 | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) | required / plan-case-review | 项目决定之后 | 准确 PLAN_FILE、完整 PLAN_SNAPSHOT 和真实选择结果 |
 | [TODO Policy](scripts/resolvers/gen-todos-policy.md) | read | 修订准备成功后的系统审查 | 与本 Plan 相关的 open 项，当前不写 |
-| [CodeGraph Probe](scripts/resolvers/gen-codegraph-probe.md) | 当前仓库 | 系统审查的代码调查之前 | 可用性、新鲜度及据此取得的生产入口、调用者和直接依赖证据 |
 | `parax-review-log.ts read` / [Dashboard history rules](scripts/resolvers/gen-review-dashboard.md) | 当前准确 PLAN_FILE 的相关历史 | 系统审查 | 严格读取的历史证据及实际限制；报告在收尾时生成 |
 | [Sections](scripts/resolvers/gen-sections.md) | SECTION_INDEX:plan-case-review / SECTION:review-sections | 用例准备及反证、独立复核结束后、完整行为检查前 | Claude 读取完整生成分段；其他宿主执行同一内联正文 |
 | [Anti Shortcut](scripts/resolvers/gen-anti-shortcut.md) | plan-case-review 的通用评审分支 | Review Section 开头、经验之前 | 不以报告代替真实交互与检查 |
@@ -89,8 +88,8 @@ Runtime entry → Preamble → Base Branch Detect → Prior Decisions → exact 
   ├─ Invalid Plan or ownership / read failure → report and stop
   └─ Exact complete Plan snapshot → prepare this review's PLAN_TEMP → strict readback
        ├─ Preparation or readback failure → stop; published Plan unchanged
-       └─ System audit: TODO read → CodeGraph Probe → repository evidence and review history
-            ├─ Code evidence unavailable or stale → shared probe handling; state evidence limits
+       └─ System audit: TODO read → repository evidence and review history
+            ├─ Current code evidence unavailable → state the actual evidence limits
             ├─ Required source or review-record error → stop; error is not absence
             └─ Review history → use actual relevant evidence in this review
 Read upstream Plan fields, failure modes, tasks, design constraints and approved images
@@ -180,8 +179,8 @@ Section or exit check incomplete → finish the missing work; no false completio
 | Invalid source | 错误不是缺席 | 严格 reader 失败即报告并停止 | 错项目、坏 Plan、坏任务文件不变成空历史 |
 | Revision preparation | 新一轮选定并严格读取正式 Plan 后准备唯一业务临时稿；同轮已有稿不重建 | prepare-revision 返回准确 PLAN_TEMP，随后 read-revision | 完整工作快照；正式 Plan 尚未修改 |
 | Revision preparation failure | 不进入后续评审或准备用例 | 报告准备或读回的实际错误，按既有工具规则处理 | 不声称准备成功，不改正式 Plan |
-| System audit | 修订成功后读 TODO，再取仓库证据和评审历史 | TODO read；CodeGraph Probe；基线差异、提交、项目约束及相关生产调用 | 只把相关 open 项和实际证据用于本轮，不以当前实现替代目标需求 |
-| Code evidence limits | 按公共 Probe 处理可用性与新鲜度 | 按 CodeGraph Probe 的实际结果调查并标明限制 | 不要求必须已有实现；不把未取得的证据说成已检查 |
+| System audit | 修订成功后读 TODO，再取仓库证据和评审历史 | TODO read；基线差异、提交、项目约束及相关生产调用 | 只把相关 open 项和实际证据用于本轮，不以当前实现替代目标需求 |
+| Code evidence limits | 如实说明当前源码取证的限制 | 按实际仓库调查结果说明已核实和未取得的证据 | 不要求必须已有实现；不把未取得的证据说成已检查 |
 | Review history | 历史只作本轮审查证据 | 按公共归属和时间窗口消费准确 Plan 的相关记录，如实说明缺席、未决、顺序、时效和提交变化 | 实际需求问题进入本轮检查；读取错误仍停止 |
 | Task inputs | 当前快照与独立阶段文件分别消费 | 准确任务文件用 read；独立跨阶段用 SOURCE_PLAN_TEMP；Autoplan 使用本轮保留输入 | 正式 Plan 和业务 PLAN_TEMP 不被来源聚合覆盖；失败不清诊断 |
 | Conflicting mockup scope | 不删减校验输入或补取消功能的场景绕过冲突 | 依 Plan Handoff 交 PDR；独立入口结束旧轮，来源正式写回后从同一 Plan 新建修订；Autoplan 回所属阶段更新共享稿 | 旧独立 PLAN_TEMP 退出发布用途；来源未统一不保存依赖 CASE，不代写批准图 |
@@ -241,9 +240,9 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 
 ## System Audit
 
-修订准备成功后、CASE 来源整理和已有文件读取之前，按 [PDR System Audit](plan-deisgn-review-doc.md#pdr-04) 的公共位置读取 TODO 并取得仓库证据。TODO 使用 read 模式，只把与当前 Plan 有关的 open 项作为证据，不在这里新增或完成待办。随后调用 CodeGraph Probe，按公共结果调查相关生产入口、调用者、直接依赖和已有行为。
+修订准备成功后、CASE 来源整理和已有文件读取之前，按 [PDR System Audit](plan-deisgn-review-doc.md#pdr-04) 的公共位置读取 TODO 并取得仓库证据。TODO 使用 read 模式，只把与当前 Plan 有关的 open 项作为证据，不在这里新增或完成待办。随后使用现有仓库工具调查相关生产入口、调用者、直接依赖和已有行为。
 
-审查当前完整 Plan 快照、`CLAUDE.md`、当前分支相对 `BASE_BRANCH` 的差异、最近十五个相关提交及与本需求有关的现有实现和测试约束。基线必须来自本轮公共检测。代码是核对实现现状与约束的证据，不因现有实现如此就把它写成目标要求；新需求尚无实现时如实说明。代码证据不可取得或可能过期时，执行公共 Probe 的取证与来源标注规则。
+审查当前完整 Plan 快照、`CLAUDE.md`、当前分支相对 `BASE_BRANCH` 的差异、最近十五个相关提交及与本需求有关的现有实现和测试约束。基线必须来自本轮公共检测。代码是核对实现现状与约束的证据，不因现有实现如此就把它写成目标要求；新需求尚无实现时如实说明。无法取得当前代码证据时如实说明，不编造已经检查过的结果。
 
 历史评审使用既有 `parax-review-log.ts read` 的严格读取结果，按 [Dashboard](scripts/resolvers/gen-review-dashboard.md) 的 Plan 归属和时间窗口消费，只把当前准确 Plan 的相关记录作为本轮审查证据。缺席、未决、顺序、时效和提交变化如实说明；其中具体的需求问题进入本轮检查与 finding 处理，历史结果不能代替本轮检查。读取错误仍报告并停止，不当作没有历史；此处只读取证据，不提前调用 `render-report`。
 
@@ -402,7 +401,7 @@ writer 已确认成功而 reader 未完成时只补读回；没有成功结果�
 
 | Source | Responsibility and order |
 |---|---|
-| `skills/plan-case-review/SKILL.md.tmpl` | frontmatter；`{{PREAMBLE}}`；`{{BASE_BRANCH_DETECT}}`；标题及 `{{PRIOR_DECISIONS}}`；`{{PLAN_SELECTION_POLICY:required}}`；NO_PLAN 时推荐 Plan 并停止；修订准备与读回；系统审查中的 `{{TODOS_POLICY:read}}`、`{{CODEGRAPH_PROBE}}` 及按公共规则只读的评审历史；上游来源、归属及已有 CASE 全文读取；完整读取 BDD 写作规则；用例准备、完整保存检查与同路径保存读回；`{{COUNTER_EVIDENCE}}`；`{{PLAN_CASE_ADVERSARIAL_REVIEW}}`；保留实际意见后展开 `{{SECTION_INDEX:plan-case-review}}` 和明确触发的 `{{SECTION:review-sections}}`；按 Same-run Continuation 定位续做停点；分段返回后 Section self-check；`{{EXIT_PLAN_MODE_GATE}}` |
+| `skills/plan-case-review/SKILL.md.tmpl` | frontmatter；`{{PREAMBLE}}`；`{{BASE_BRANCH_DETECT}}`；标题及 `{{PRIOR_DECISIONS}}`；`{{PLAN_SELECTION_POLICY:required}}`；NO_PLAN 时推荐 Plan 并停止；修订准备与读回；系统审查中的 `{{TODOS_POLICY:read}}` 及按公共规则只读的评审历史；上游来源、归属及已有 CASE 全文读取；完整读取 BDD 写作规则；用例准备、完整保存检查与同路径保存读回；`{{COUNTER_EVIDENCE}}`；`{{PLAN_CASE_ADVERSARIAL_REVIEW}}`；保留实际意见后展开 `{{SECTION_INDEX:plan-case-review}}` 和明确触发的 `{{SECTION:review-sections}}`；按 Same-run Continuation 定位续做停点；分段返回后 Section self-check；`{{EXIT_PLAN_MODE_GATE}}` |
 | `skills/plan-case-review/sections/review-sections.md.tmpl` | `{{ANTI_SHORTCUT}}`；`{{PRIOR_LEARNINGS}}`；完整用例检查及对应外部发现核实；每项决定后的同路径保存复查；实际 CASE、最新 Plan、任务与未决的最终一致性核对；`{{TASKS_SECTION_EMIT:plan-case-review}}`；Plan 发布读回；`{{PHASE_TASKS_PUBLISH:plan-case-review}}`；`{{TODOS_POLICY:add}}`；完成摘要；`{{PARAX_REVIEW_LOG}}`；`{{CAPTURE_DECISIONS}}`；`{{REVIEW_DASHBOARD}}`；`{{PLAN_FILE_REVIEW_REPORT}}`；`{{CAPTURE_LEARNINGS}}`；准确路径交接及适用下一步提问和等待 |
 | `skills/plan-case-review/sections/manifest.json` | 登记同名 Skill 的 `review-sections`，指向 `review-sections.md`；自然语言触发条件为实际用例准备及反证、独立复核已按真实结果结束，即将进入完整行为主审 |
 
@@ -422,7 +421,7 @@ writer 已确认成功而 reader 未完成时只补读回；没有成功结果�
 | BASE_BRANCH_DETECT、PRIOR_DECISIONS | Plan Review、PDR 的基线检测；各入口的决定读取 | 前言后、Plan 选择前；基线用于仓库调查，决定作为约束 |
 | PLAN_SELECTION_POLICY | PDR 的正式 Plan 入口及公共选择合同 | 使用 required / plan-case-review；NO_PLAN 推荐先做 Plan 并停止，不内联补跑，不借用 PDR 阶段身份 |
 | prepare-revision、read-revision | Formal Plan 与 PDR 的唯一修订 | 新轮选择成功后立即准备并读回唯一业务修改稿；同轮沿原稿续做 |
-| TODOS_POLICY:read、CODEGRAPH_PROBE | PDR 系统审查及各公共合同 | Case 在修订成功后读 TODO，调查代码前调用 Probe；都在来源整理和核心检查之前 |
+| TODOS_POLICY:read | PDR 系统审查及 TODO Policy | Case 在修订成功后、来源整理和核心检查之前读取 TODO |
 | Review history | PDR 历史取证及公共归属规则 | Case 在系统审查时使用相关证据；如实说明缺席或过期，具体问题进入本轮检查 |
 | SECTION_INDEX、SECTION | PDR 在产物与外部意见之后进入 Review Section；公共 Sections | 实际用例准备、反证和独立复核结束后进入完整主审；同一清单和宿主消费机制 |
 | ANTI_SHORTCUT、PRIOR_LEARNINGS | PDR 的 Review Section 入口 | 分段内先反捷径，再读取核实经验，之后完整行为主审；用例准备仍在分段之前 |

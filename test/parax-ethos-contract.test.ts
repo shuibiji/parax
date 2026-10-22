@@ -125,7 +125,7 @@ describe("ParaX philosophy contract", () => {
 
     test("routes the natural-expression rule into every Skill exactly once", () => {
         const templates = [...new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT})].sort();
-        expect(templates).toHaveLength(28);
+        expect(templates).toHaveLength(27);
         for (const relative of templates) {
             const template = readFileSync(join(ROOT, relative), "utf8");
             const viaPreamble = template.includes("{{PREAMBLE}}");

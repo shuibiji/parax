@@ -25,6 +25,11 @@ import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecyc
 
 const ROOT = join(import.meta.dir, "..");
 const OWNED_HOOK_SOURCE = "parax-npm-setup";
+const RETIRED_ASSETS = [
+    "lib/retired-capability.ts",
+    "skills/retired/SKILL.md",
+    "claude-plugin/skills/retired/SKILL.md",
+] as const;
 const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("google-chrome")
     ?? Bun.which("chromium")
@@ -273,6 +278,11 @@ beforeAll(() => {
         rmSync(join(runtimeRoot, "bin"), {recursive: true, force: true});
         rmSync(join(runtimeRoot, "node_modules", "playwright"), {recursive: true, force: true});
         unlinkSync(join(configDir, "skills", "parax"));
+        for (const relative of RETIRED_ASSETS) {
+            const target = join(runtimeRoot, relative);
+            mkdirSync(dirname(target), {recursive: true});
+            writeFileSync(target, "retired fixture\n");
+        }
         rerunResult = run([
             installedCli, "setup", "--host", "claude",
         ], installCwd, isolatedEnv());
@@ -382,6 +392,13 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
         });
     });
 
+    test("setup rerun removes retired runtime files and plugin Skills", () => {
+        expect(rerunResult.exitCode, `${rerunResult.stdout}\n${rerunResult.stderr}`).toBe(0);
+        for (const relative of RETIRED_ASSETS) {
+            expect(existsSync(join(runtimeRoot, relative)), relative).toBe(false);
+        }
+    });
+
     test("setup points to the public config editor without asking for settings", () => {
         expect(rerunResult.stdout).toContain("Settings: parax config");
         expect(rerunResult.stdout).not.toContain("parax config defaults");
@@ -419,7 +436,7 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
 
         const pluginSkills = join(pluginRoot, "skills");
         const installed = readdirSync(pluginSkills).sort();
-        expect(installed).toHaveLength(28);
+        expect(installed).toHaveLength(27);
         expect(installed).toContain("plan");
         expect(installed).toContain("qa");
         expect(installed).toContain("qa-only");

@@ -379,7 +379,6 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
 const OPENAI_DISPLAY_TERMS = new Map([
     ["parax", "ParaX"],
     ["bdd", "BDD"],
-    ["codegraph", "CodeGraph"],
     ["html", "HTML"],
     ["qa", "QA"],
     ["tdd", "TDD"],

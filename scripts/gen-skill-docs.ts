@@ -69,7 +69,6 @@ export const SKILL_PREAMBLE_TIERS = {
     bdd: null,
     careful: null,
     checklists: null,
-    codegraph: 2,
     codex: 2,
     "context-restore": null,
     "context-save": null,

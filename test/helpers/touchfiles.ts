@@ -425,10 +425,6 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "bin/parax-claude-recovery.ts", "lib/claude-recovery.ts",
         "hosts/claude/hooks/recovery-hook*", "hooks/hooks.json", "setup.ts",
     ],
-    "test/skill-e2e-codegraph-success.test.ts": [
-        "skills/codegraph/**", "bin/parax-codegraph.ts",
-        "test/helpers/agent-sdk-runner.ts", "test/helpers/fixture-dirs.ts",
-    ],
     "test/skill-e2e-codex-continuity.test.ts": [
         "skills/codex/**", "bin/parax-codex.ts", "test/helpers/codex-real.ts",
     ],
@@ -488,7 +484,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/bdd-case-shape.ts", "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-implement-interruption-recovery.test.ts": [
-        "skills/implement/**", "skills/tdd/**", "skills/checklists/**", "skills/codegraph/**",
+        "skills/implement/**", "skills/tdd/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-plan-case-review-combinations.test.ts": [
@@ -520,10 +516,10 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
 
     // 支撑技能
     "test/skill-e2e-support-workflows.test.ts": [
-        "skills/learn/**", "skills/plan-tune/**", "skills/codegraph/**",
+        "skills/learn/**", "skills/plan-tune/**",
         "skills/upgrade/**", "skills/codex/**",
         "bin/parax-learning.ts", "bin/parax-question-preference.ts",
-        "bin/parax-codegraph.ts", "bin/parax-upgrade-check.ts", "bin/parax-codex.ts",
+        "bin/parax-upgrade-check.ts", "bin/parax-codex.ts",
         "test/helpers/support-e2e-cases.ts",
     ],
 };

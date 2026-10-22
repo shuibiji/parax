@@ -82,7 +82,7 @@ describe("generic tool selection", () => {
         const selection = genToolSelection();
         expect(selection).toContain("This hierarchy is not a fixed tool list");
         expect(selection).toContain("New integrations enter the matching layer");
-        expect(selection).not.toMatch(/CodeGraph|Context Mode|Claude native|Codex file-reading|apply_patch/);
+        expect(selection).not.toMatch(/Context Mode|Claude native|Codex file-reading|apply_patch/);
         for (const host of ["claude", "codex"]) {
             expect(preamble(1, {host})).toContain(selection);
         }

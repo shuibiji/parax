@@ -7,7 +7,7 @@ import {listQuestions} from "../../question-registry.ts";
 /**
  * 生成第二层前言的提问偏好协作规则
  *
- * 由 autoplan codegraph codex design-consultation design-html design-review design-shotgun
+ * 由 autoplan codex design-consultation design-html design-review design-shotgun
  * implement plan plan-case plan-design-review plan-eng-review plan-review plan-tune qa qa-only review
  * 和 ship Skills 消费
  * @param skillName Skill 名称

@@ -85,7 +85,7 @@ describe("split bilingual README contract", () => {
         const expected = metadataSkills();
         const english = bounded(ENGLISH, "<!-- skills:en:start -->", "<!-- skills:en:end -->");
         const chinese = bounded(CHINESE, "<!-- skills:zh:start -->", "<!-- skills:zh:end -->");
-        expect(expected).toHaveLength(28);
+        expect(expected).toHaveLength(27);
         expect(tableSkills(english)).toEqual(expected);
         expect(tableSkills(chinese)).toEqual(expected);
     });
@@ -111,10 +111,10 @@ describe("split bilingual README contract", () => {
             expect(text).not.toContain("hooks/hooks.json");
             expect(text).not.toContain("Codex Freeze Hook");
         }
-        expect(ENGLISH).toContain("Claude Code | 28 Skills");
-        expect(ENGLISH).toContain("Codex | 27 Skills");
-        expect(CHINESE).toContain("Claude Code | 28 个 Skill");
-        expect(CHINESE).toContain("Codex | 27 个 Skill");
+        expect(ENGLISH).toContain("Claude Code | 27 Skills");
+        expect(ENGLISH).toContain("Codex | 26 Skills");
+        expect(CHINESE).toContain("Claude Code | 27 个 Skill");
+        expect(CHINESE).toContain("Codex | 26 个 Skill");
     });
 
     test("both documents retain the supported installation and lifecycle commands", () => {

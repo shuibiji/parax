@@ -100,14 +100,29 @@ describe("Setup profile prompts", () => {
             {
                 browserAvailable: false,
                 codexAvailable: false,
-                codegraphAvailable: false,
                 contextModeAvailable: false,
             },
             promptApi([[]], [], seen),
         );
         expect(result).toEqual([]);
         expect(seen[0]?.initialValues).toEqual([]);
-        expect(seen[0]?.options.map(({value}) => value)).toEqual(["codex", "codegraph"]);
+        expect(seen[0]?.options.map(({value}) => value)).toEqual(["codex"]);
+    });
+
+    test("continues Codex-only Default without an empty capability prompt", async () => {
+        const seen: MultiselectOptions[] = [];
+        const result = await promptForSetupCapabilities(
+            ["codex"],
+            "default",
+            {
+                browserAvailable: true,
+                codexAvailable: true,
+                contextModeAvailable: false,
+            },
+            promptApi([], [], seen),
+        );
+        expect(result).toEqual([]);
+        expect(seen).toHaveLength(0);
     });
 
     test("shows Context Mode only in Custom as an unchecked third-party add-on", async () => {
@@ -115,7 +130,6 @@ describe("Setup profile prompts", () => {
         const state = {
             browserAvailable: false,
             codexAvailable: false,
-            codegraphAvailable: false,
             contextModeAvailable: false,
         };
         await promptForSetupCapabilities(
@@ -127,7 +141,6 @@ describe("Setup profile prompts", () => {
         expect(seen[0]?.options.map(({value}) => value)).toEqual([
             "browser",
             "codex",
-            "codegraph",
             "context-mode",
         ]);
         expect(seen[0]?.initialValues).not.toContain("context-mode");
@@ -142,7 +155,6 @@ describe("Setup profile prompts", () => {
             browserAvailable: true,
             codexAvailable: true,
             codexVersion: "codex-cli 0.149.0",
-            codegraphAvailable: false,
             contextModeAvailable: false,
         };
         await promptForSetupCapabilities(
@@ -168,14 +180,12 @@ describe("Setup profile prompts", () => {
                 browserAvailable: true,
                 codexAvailable: true,
                 codexVersion: "codex-cli 0.149.0",
-                codegraphAvailable: true,
-                codegraphVersion: "codegraph 1.2.3",
                 contextModeAvailable: false,
             },
-            promptApi([["codegraph"]], [], seen),
+            promptApi([[]], [], seen),
         );
-        expect(result).toEqual(["codegraph"]);
-        expect(seen[0]?.initialValues).toEqual(["codex", "codegraph"]);
+        expect(result).toEqual([]);
+        expect(seen[0]?.initialValues).toEqual(["codex"]);
         const codex = seen[0]?.options.find(({value}) => value === "codex");
         expect(codex?.hint).toContain("leave installed");
     });
@@ -188,13 +198,12 @@ describe("Setup profile prompts", () => {
             {
                 browserAvailable: true,
                 codexAvailable: true,
-                codegraphAvailable: true,
                 contextModeAvailable: false,
             },
-            promptApi([["browser", "codegraph"]], [], seen),
+            promptApi([["browser"]], [], seen),
         );
-        expect(result).toEqual(["browser", "codegraph"]);
-        expect(seen[0]?.initialValues).toEqual(["browser", "codex", "codegraph"]);
+        expect(result).toEqual(["browser"]);
+        expect(seen[0]?.initialValues).toEqual(["browser", "codex"]);
         expect(seen[0]?.options).toContainEqual(expect.objectContaining({
             value: "codex",
             disabled: true,

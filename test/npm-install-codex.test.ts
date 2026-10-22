@@ -12,10 +12,11 @@ import {
     readdirSync,
     realpathSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 import {chromium} from "playwright";
 import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
@@ -26,7 +27,12 @@ const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("chromium")
     ?? Bun.which("chromium-browser")
     ?? chromium.executablePath();
-const EXPECTED_CODEX_SKILL_COUNT = 27;
+const EXPECTED_CODEX_SKILL_COUNT = 26;
+const RETIRED_ASSETS = [
+    "lib/retired-capability.ts",
+    "skills/retired/SKILL.md",
+    "codex-skills/parax-retired/SKILL.md",
+] as const;
 
 type RunResult = {exitCode: number; stdout: string; stderr: string};
 
@@ -247,6 +253,12 @@ beforeAll(() => {
                     throw new Error("Codex Hook repair mutation did not remove one entry");
                 }
 
+                for (const relative of RETIRED_ASSETS) {
+                    const target = join(runtime, relative);
+                    mkdirSync(dirname(target), {recursive: true});
+                    writeFileSync(target, "retired fixture\n");
+                }
+                symlinkSync(join(canonicalRoot, "parax-retired"), join(exposedRoot, "parax-retired"));
                 repairResult = run([cli, "setup", "--repair", "--quiet"], cwd, isolatedEnv());
                 if (repairResult.exitCode === 0) {
                     canonicalPlanRestored = readFileSync(canonicalPlan, "utf8") === originalPlan;
@@ -356,6 +368,14 @@ describe("npm packaged installation selects Codex", () => {
         expect(repairDoctorResult.stdout).toContain("Codex legacy plugin registration absent");
         expect(repairDoctorResult.stdout).toContain("OpenAI Codex CLI safety hooks 3/3");
         expect(repairDoctorResult.stdout).toContain("HEALTHY");
+    });
+
+    test("repair removes retired runtime files and Skill discovery links", () => {
+        expect(repairResult.exitCode, `${repairResult.stdout}\n${repairResult.stderr}`).toBe(0);
+        for (const relative of RETIRED_ASSETS) {
+            expect(existsSync(join(home, ".codex", "parax", relative)), relative).toBe(false);
+        }
+        expect(readdirSync(join(env.CODEX_HOME, "skills"))).not.toContain("parax-retired");
     });
 
     test("explicit setup creates a durable runtime and flat prefixed Skill links", () => {

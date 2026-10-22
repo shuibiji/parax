@@ -18,7 +18,7 @@ import {spawnSync} from "node:child_process";
 
 const ROOT = join(import.meta.dir, "..");
 const sandboxes: string[] = [];
-const EXPECTED_CODEX_SKILL_COUNT = 27;
+const EXPECTED_CODEX_SKILL_COUNT = 26;
 
 setDefaultTimeout(30_000);
 

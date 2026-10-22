@@ -62,7 +62,7 @@ beforeAll(() => {
     mkdirSync(DIR, {recursive: true});
     const rows = [
         {type: "pitfall", key: "race-window", insight: "watcher lags writes by a second", confidence: 9, source: "user-stated", skill: "plan", trusted: true, ts: daysAgo(2)},
-        {type: "pattern", key: "batch-probe", insight: "probe codegraph before editing", confidence: 7, source: "user-stated", skill: "implement", trusted: true, ts: daysAgo(3)},
+        {type: "pattern", key: "batch-probe", insight: "inspect dependencies before editing", confidence: 7, source: "user-stated", skill: "implement", trusted: true, ts: daysAgo(3)},
         {type: "tool", key: "bun-flag", insight: "old wording", confidence: 5, source: "user-stated", trusted: true, ts: daysAgo(40)},
         {type: "tool", key: "bun-flag", insight: "bun test needs explicit dir", confidence: 6, source: "user-stated", trusted: true, ts: daysAgo(1)},
         {type: "operational", key: "stale-obs", insight: "ci cache misses on monday", confidence: 8, source: "observed", trusted: false, ts: daysAgo(60)},
@@ -111,7 +111,7 @@ describe("learning search flag parsing", () => {
     });
 
     test("matches any token from a multiword --query", () => {
-        const hits = search("--query", "watcher codegraph");
+        const hits = search("--query", "watcher dependencies");
         expect(hits.map((row) => row.key).sort()).toEqual(["batch-probe", "race-window"]);
     });
 

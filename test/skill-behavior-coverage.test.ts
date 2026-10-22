@@ -45,10 +45,10 @@ afterEach(() => {
 });
 
 describe("skill behavior coverage", () => {
-    test("all 28 on-disk skills have real behavior coverage", () => {
+    test("all 27 on-disk skills have real behavior coverage", () => {
         // 同一 Skill 的多个阶段可以分别登记行为证据
         const covered = new Set(SKILL_BEHAVIOR_COVERAGE.map((entry) => entry.skill));
-        expect(covered.size).toBe(28);
+        expect(covered.size).toBe(27);
         expect(validateSkillBehaviorCoverage(ROOT)).toEqual([]);
     });
 

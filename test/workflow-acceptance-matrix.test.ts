@@ -46,7 +46,7 @@ describe("workflow acceptance matrix", () => {
             "Pipeline CASE malformed",
             "Pipeline CASE valid but bound to an older design run",
             "Review runs before implementation and there is no diff",
-            "28 Claude Skills and 27 Codex Skills",
+            "27 Claude Skills and 26 Codex Skills",
             "Codex omits the `codex` Skill because invoking it from Codex would recursively call the same host",
             "`bdd`, `checklists`, and `tdd`",
             "`careful`, `freeze`, and `unfreeze`",

@@ -14,7 +14,6 @@ All notable changes to ParaX are documented in this file.
 - Machine-readable plan, review, QA, design, TODO, learning, and release evidence used by downstream workflow gates.
 - Host-native automatic Skill routing metadata for Claude Code and Codex, including Codex companion metadata with real Skill invocation names.
 - Optional Context Mode setup for selected hosts, with existing-install preservation and native repository-tool degradation when unavailable.
-- CodeGraph degradation based on required repository evidence rather than one host's fixed tool names.
 - Meaning-first language rules for natural target-language prose while preserving fixed machine structures in English.
 
 ### Safety

@@ -27,7 +27,7 @@ describe("gen-llms-txt — shape and completeness", () => {
     const generated = generateLlmsTxt({root: ROOT, strict: true});
 
     test("emits the parax capability index without Browse or Design command sections", () => {
-        expect(generated.skills).toHaveLength(28);
+        expect(generated.skills).toHaveLength(27);
         expect(generated.content.startsWith("# parax\n\n> ")).toBe(true);
         expect(generated.content.endsWith("\n")).toBe(true);
         expect(generated.content.endsWith("\n\n")).toBe(false);

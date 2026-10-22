@@ -376,9 +376,9 @@ describe("Agent SDK option forwarding", () => {
         resetSemaphoreForTests(3);
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         const mcpServers = {
-            codegraph: {
+            repository: {
                 type: "stdio" as const,
-                command: "/opt/codegraph-server",
+                command: "/opt/repository-server",
                 args: ["--stdio"],
                 env: {FIXTURE: "true"},
                 alwaysLoad: true,

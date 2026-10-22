@@ -46,7 +46,7 @@ describe("Context Recovery wiring", () => {
     });
 
     test("tier-two Skills outside the registry do not inherit recovery behavior", () => {
-        for (const skill of ["codegraph", "codex", "plan-tune"]) {
+        for (const skill of ["codex", "plan-tune"]) {
             const body = genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", skill);
             expect(body, `${skill} must not discover checkpoints automatically`)
                 .not.toContain("## Context Recovery (soft directive)");

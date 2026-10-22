@@ -903,27 +903,6 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "The production resume subcommand sends the exact follow-up delta on stdin with the saved session id, repository cwd, and read-only Codex arguments.",
     },
     {
-        skill: "codegraph",
-        kind: "cli-integration",
-        testFile: "test/codegraph-cli.test.ts",
-        testName: "keeps available true but exits 2 when source is newer than the database",
-        observable: "The real Codegraph CLI reports stale with exit 2 when source is newer than the database",
-    },
-    {
-        skill: "codegraph",
-        kind: "agent-e2e",
-        testFile: "test/skill-e2e-support-workflows.test.ts",
-        testName: "codegraph executes a controlled unavailable probe and reports fallback",
-        observable: "A real agent reads Codegraph prose, runs the controlled probe, and falls back on unavailable without bypassing the gate",
-    },
-    {
-        skill: "codegraph",
-        kind: "agent-e2e",
-        testFile: "test/skill-e2e-codegraph-success.test.ts",
-        testName: "probe exit 0 leads to a real graph read and an evidence-derived answer",
-        observable: "A real Agent SDK session receives the production exit-0 probe, calls the explicitly registered Codegraph MCP tool, and returns a random graph-only value while fixture source, Git state, checkout state, and persistent operator configuration remain unchanged.",
-    },
-    {
         skill: "codex",
         kind: "cli-integration",
         testFile: "test/codex-adapter-runtime-checks.test.ts",

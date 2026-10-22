@@ -62,13 +62,6 @@ import {
     type InteractiveConfigSpec,
 } from "./lib/interactive-prompts.ts";
 import {
-    assertCodegraphCommand,
-    configureCodegraphHost,
-    installCodegraphCli,
-    probeCodegraphCliSetup,
-    type CodegraphCliSetupStatus,
-} from "./lib/codegraph-setup.ts";
-import {
     enableContextModeHost,
     probeContextModeHost,
     type ContextModeHost,
@@ -154,7 +147,7 @@ const SETUP_USAGE = [
     "  --host <host>  install Claude Code, Codex, both, or every detected host",
     "  --default      install selected hosts and Browser automation",
     "  --custom       install only explicitly selected capabilities",
-    "  --with <list>  custom capabilities: browser,codex,codegraph,context-mode or none",
+    "  --with <list>  custom capabilities: browser,codex,context-mode or none",
     "  --repair       repair every existing parax-owned host installation",
     "  --quiet        suppress setup progress",
     "  -h, --help     show this help and exit",
@@ -1176,107 +1169,6 @@ async function ensureCodexAvailable(
     return codexSecondVoiceLabel(status);
 }
 
-/**
- * Codegraph 安装和宿主配置结果
- */
-interface CodegraphEnableResult {
-    status: string;
-    hostLines: string[];
-    failures: string[];
-}
-
-/**
- * 启用 Codegraph 并分别配置每个宿主
- * @param tui 安装向导界面
- * @param targets 选中的宿主
- * @param initial Codegraph 初始状态
- * @returns CLI 状态宿主结果和失败说明
- */
-async function enableCodegraph(
-    tui: SetupTui,
-    targets: readonly HostConfig[],
-    initial: CodegraphCliSetupStatus,
-): Promise<CodegraphEnableResult> {
-    let status = initial;
-    if (!status.cliAvailable) {
-        try {
-            await tui.step(
-                uiText("setup.codegraph.installing"),
-                uiText("setup.codegraph.installed"),
-                async () => {
-                    assertCodegraphCommand(
-                        await installCodegraphCli(process.cwd()),
-                        "Codegraph installation",
-                    );
-                },
-            );
-        } catch (error) {
-            const message = setupErrorMessage(error);
-            return {
-                status: uiText("setup.status.failed"),
-                hostLines: targets.map((host) =>
-                    uiText("setup.summary.codegraphHost", {
-                        host: host.displayName,
-                        value: uiText("setup.status.unavailable"),
-                    })),
-                failures: [`Codegraph CLI: ${message}`],
-            };
-        }
-        status = probeCodegraphCliSetup();
-        if (!status.cliAvailable) {
-            const message = `Codegraph was installed but is not available in this shell\n${status.cliError}`;
-            return {
-                status: uiText("setup.status.failed"),
-                hostLines: targets.map((host) =>
-                    uiText("setup.summary.codegraphHost", {
-                        host: host.displayName,
-                        value: uiText("setup.status.unavailable"),
-                    })),
-                failures: [`Codegraph CLI: ${message}`],
-            };
-        }
-    }
-
-    const failures: string[] = [];
-    const hostLines: string[] = [];
-    for (const host of targets) {
-        try {
-            await tui.step(
-                uiText("setup.codegraph.enabling", {host: host.displayName}),
-                uiText("setup.codegraph.enabled", {host: host.displayName}),
-                async () => {
-                    assertCodegraphCommand(
-                        await configureCodegraphHost(host.name, process.cwd()),
-                        `Codegraph ${host.displayName} configuration`,
-                    );
-                },
-            );
-            hostLines.push(uiText("setup.summary.codegraphHost", {
-                host: host.displayName,
-                value: uiText("setup.status.ready"),
-            }));
-        } catch (error) {
-            const message = setupErrorMessage(error);
-            failures.push(`Codegraph ${host.displayName}: ${message}`);
-            hostLines.push(uiText("setup.summary.codegraphHost", {
-                host: host.displayName,
-                value: uiText("setup.status.failed"),
-            }));
-        }
-    }
-    let finalStatus = uiText("setup.codegraph.enabledDetail", {
-        version: status.version,
-    });
-    if (failures.length > 0) {
-        finalStatus = uiText("setup.status.failed");
-    }
-    return {
-        status: finalStatus,
-        hostLines,
-        failures,
-    };
-}
-
 // 已确认的 Setup 方案
 interface SetupSelection {
     profile: SetupProfile;
@@ -1446,7 +1338,6 @@ function hostCliAvailable(host: HostConfig): boolean {
  * @param selection 安装计划
  * @param chromium Chromium 初始状态
  * @param codex Codex 初始状态
- * @param codegraph Codegraph 初始状态
  * @returns 会进入进度界面的步骤数
  */
 function setupStepCount(
@@ -1454,7 +1345,6 @@ function setupStepCount(
     selection: SetupSelection | undefined,
     chromium: BrowserChromiumProbeResult,
     codex: CodexSecondVoiceStatus,
-    codegraph: CodegraphCliSetupStatus,
 ): number {
     if (!selection) {
         return targets.length;
@@ -1468,9 +1358,6 @@ function setupStepCount(
         && (codex.state === "missing" || codex.state === "version-bad")
     ) {
         total++;
-    }
-    if (selection.capabilities.codegraph) {
-        total += targets.length + (codegraph.cliAvailable ? 0 : 1);
     }
     if (selection.capabilities.contextMode) {
         total += targets.length;
@@ -1496,7 +1383,6 @@ async function installTargetsUnlocked(
     const selection = options.selection;
 
     const chromium = probeBrowserChromiumDetailed(REPO_ROOT);
-    const codegraph = probeCodegraphCliSetup();
     const contextMode = selection?.capabilities.contextMode
         ? new Map<string, ContextModeHostStatus>(
             targets.map((host) => [
@@ -1516,12 +1402,6 @@ async function installTargetsUnlocked(
     if (chromium.ok) {
         chromiumValue = uiText("setup.status.ready");
         chromiumState = "ready";
-    }
-    let codegraphValue = uiText("setup.status.notInstalled");
-    let codegraphState: "ready" | "optional" = "optional";
-    if (codegraph.cliAvailable) {
-        codegraphValue = codegraph.version;
-        codegraphState = "ready";
     }
     const contextModeHosts = targets.filter((host) => {
         const status = contextMode.get(host.name);
@@ -1560,18 +1440,13 @@ async function installTargetsUnlocked(
             state: chromiumState,
         },
         {
-            label: uiText("setup.status.codegraph"),
-            value: codegraphValue,
-            state: codegraphState,
-        },
-        {
             label: uiText("setup.status.contextMode"),
             value: contextModeValue,
             state: contextModeState,
         },
         ...defaultStatusRows,
     ]);
-    tui.setStepTotal(setupStepCount(targets, selection, chromium, initialCodex, codegraph));
+    tui.setStepTotal(setupStepCount(targets, selection, chromium, initialCodex));
 
     const failures: string[] = [];
     const hostIntegration = new Map<string, boolean>();
@@ -1630,23 +1505,6 @@ async function installTargetsUnlocked(
             failures.push(`Browser automation: ${message}`);
             chromiumStatus = uiText("setup.status.failed");
             process.stderr.write(`Browser automation: ${message}\n`);
-        }
-    }
-
-    let codegraphStatus = uiText("setup.status.skipped");
-    if (codegraph.cliAvailable) {
-        codegraphStatus = uiText("setup.status.unchangedVersion", {
-            version: codegraph.version,
-        });
-    }
-    let codegraphHostLines: string[] = [];
-    if (selection?.capabilities.codegraph) {
-        const result = await enableCodegraph(tui, targets, codegraph);
-        codegraphStatus = result.status;
-        codegraphHostLines = result.hostLines;
-        for (const failure of result.failures) {
-            failures.push(failure);
-            process.stderr.write(`${failure}\n`);
         }
     }
 
@@ -1741,8 +1599,6 @@ async function installTargetsUnlocked(
         ...hostRemediation,
         uiText("setup.summary.codex", {value: codexStatus}),
         uiText("setup.summary.chromium", {value: chromiumStatus}),
-        uiText("setup.summary.codegraph", {value: codegraphStatus}),
-        ...codegraphHostLines,
         uiText("setup.summary.contextMode", {value: contextModeStatus}),
         ...contextModeHostLines,
         ...contextModeRestartLines,
@@ -1803,7 +1659,7 @@ function parseSetupCapabilities(value: string): SetupCapability[] {
     }
     const values = value.split(",").filter(Boolean);
     if (values.length === 0 || values.some((item) => !isSetupCapability(item))) {
-        throw new Error("--with expects browser,codex,codegraph,context-mode or none");
+        throw new Error("--with expects browser,codex,context-mode or none");
     }
     return [...new Set(values)] as SetupCapability[];
 }
@@ -1811,21 +1667,18 @@ function parseSetupCapabilities(value: string): SetupCapability[] {
 /**
  * 生成交互能力选择所需的探测状态
  * @param targets 已选择的宿主
- * @returns Browser Codex Codegraph 和 Context Mode 当前可用性
+ * @returns Browser Codex 和 Context Mode 当前可用性
  */
 function setupCapabilityPromptState(targets: readonly HostConfig[]): {
     browserAvailable: boolean;
     browserVersion?: string;
     codexAvailable: boolean;
     codexVersion?: string;
-    codegraphAvailable: boolean;
-    codegraphVersion?: string;
     contextModeAvailable: boolean;
     contextModeVersion?: string;
 } {
     const chromium = probeBrowserChromiumDetailed(REPO_ROOT);
     const codex = probeCodexSecondVoice(REPO_ROOT, codexRuntimeEnvironment());
-    const codegraph = probeCodegraphCliSetup();
     const contextModeStatuses = targets.map((host) =>
         probeContextModeHost(setupContextModeHost(host), process.cwd()));
     const contextModeAvailable = contextModeStatuses.some((status) =>
@@ -1839,8 +1692,6 @@ function setupCapabilityPromptState(targets: readonly HostConfig[]): {
         browserVersion: chromium.ok ? `Playwright ${PLAYWRIGHT_VERSION}` : undefined,
         codexAvailable,
         codexVersion: codexAvailable ? codex.version : undefined,
-        codegraphAvailable: codegraph.cliAvailable,
-        codegraphVersion: codegraph.cliAvailable ? codegraph.version : undefined,
         contextModeAvailable,
         contextModeVersion: contextModeAvailable
             ? contextModeVersions.join(", ") || uiText("setup.status.ready")

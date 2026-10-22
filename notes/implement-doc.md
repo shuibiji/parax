@@ -133,7 +133,6 @@ CASE 文件名取自准确正式 Plan 的用户、分支、日期和时间，不
               └─ 未成功 → 报告并停止依赖它的接入，不改设计原件
   → 核对代码结构；按 TDD Contract 的测试命令与设施规则取得项目证据，再核对已有进度：完整 Plan／明确直接需求逐项核对，有 CASE 再核对场景
       ├─ 证据不足 → 按未覆盖处理；用户明确决定的处理如实说明，不伪称已验证
-      ├─ CodeGraph 不可用／结果可能过期 → 按公共规则降级并取得实际证据
       ├─ diff 比较基准未知 → 说明未知，用磁盘代码和测试核对，不从头重做
       ├─ 全部已覆盖 → 不重复编码，核对或执行所需验证后进入收尾
       ├─ 部分已覆盖（含 CASE 已通过但 Plan 还有工作）→ 展示剩余内容，确认后只补剩余部分
@@ -282,7 +281,7 @@ HTML／组件成品仅在用户指定或明确选择准确来源后使用，不�
 
 ## Establish Progress
 
-先引用现有 CodeGraph 探测规则，核对相关实现、调用者和依赖；不可用时沿公共退路查找。在这一步按 [Test Command and Infrastructure](tdd-doc.md#test-command-and-infrastructure) 核对项目测试说明、配置、真实测试和实际命令，将取得的证据用于本次进度核对及后续测试。已有设施沿用；情况不明继续核实或询问，确认缺失才进入对应分支。
+先查当前仓库源码，核对相关实现、调用者和依赖；关键结论用准确源码核实。在这一步按 [Test Command and Infrastructure](tdd-doc.md#test-command-and-infrastructure) 核对项目测试说明、配置、真实测试和实际命令，将取得的证据用于本次进度核对及后续测试。已有设施沿用；情况不明继续核实或询问，确认缺失才进入对应分支。
 
 进度依据是实际代码差异和磁盘上的测试，而不是 Plan 勾选、模型记忆或单独进度文件。
 
@@ -381,7 +380,6 @@ Skill 或必需 Section 不可读取、用户取消、业务执行失败、所�
 | Plan 图片缺失或不可读 | 明示未完成读图，按确认文字继续 | 实际准确路径与 MISSING_MOCKUP | 不声称看过、视觉通过或取得新批准 |
 | HTML 未选／已选 | 无输入／严格读完整成品，实际复制／接入留到 Build and Verify | finalized read；不挑最新；进度核对及完整 TDD 加载后，在适用循环的实现步骤处理尚未完成部分 | 不覆盖成品原件或元数据，保护用户有效改动 |
 | 成品无需依赖／需要 Pretext | 不安装／使用现有 installer | 所属业务包、真实结果与 lockfile | 失败停止依赖它的接入，不装进 ParaX runtime |
-| CodeGraph 可用／可能过期／不可用 | 使用／核实／按公共顺序降级 | CodeGraph Probe | 关键结论有当前仓库证据，不新建索引机制 |
 | diff 比较基准未知 | 说明未知并核对磁盘证据 | 实际代码与测试 | 不当成空、不从头重做；不同于默认分支未知 |
 | 全部／部分／没有覆盖 | 验证后收尾／确认后补剩余／开始 | 逐项核对完整 Plan 或明确直接需求，有 CASE 再核对场景 | 用例通过仍须查其余工作；不把文件、函数名或通过计数当完整覆盖证明 |
 | 编码清单范围明确／不明 | 按范围读取／读全八类 | 共享 checklists 的编写规则 | 不借 Review 的小差异、命中率或并行规则跳过 |
@@ -422,7 +420,6 @@ Skill 或必需 Section 不可读取、用户取消、业务执行失败、所�
 | `BASE_BRANCH_DETECT` | 分支确定后取得平台和比较基线，供差异与失败归属使用 | [Base Branch Detect](scripts/resolvers/gen-base-branch-detect.md) |
 | `PLAN_SELECTION_POLICY:choose` | 创建或切换分支前选定准确 Plan 并保留路径，或进入明确的无 Plan 分流 | [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) |
 | `DESIGN_SYSTEM_POLICY:consumer` | 适用设计材料的严格只读消费 | [Design System Policy](scripts/resolvers/gen-design-system-policy.md) |
-| `CODEGRAPH_PROBE` | 核对已有进度和写代码前，取得当前仓库证据 | [CodeGraph Probe](scripts/resolvers/gen-codegraph-probe.md) |
 | `ANTI_SHORTCUT` | 约束覆盖判断、编码、测试与完成报告 | [Anti Shortcut](scripts/resolvers/gen-anti-shortcut.md) |
 | `COUNTER_EVIDENCE` | 实际选择库、API 或版本并准备依赖该选择前 | [Counter Evidence](scripts/resolvers/gen-counter-evidence.md) |
 | `CAPTURE_LEARNINGS` | 最终汇报和交接前，按门槛保存本轮有效经验 | [Capture Learnings](scripts/resolvers/gen-capture-learnings.md) |

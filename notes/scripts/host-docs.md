@@ -59,7 +59,7 @@ transformFrontmatter
 
 rewriteCodexSafetySkill：careful、freeze、unfreeze 各有固定的几段要换；每段原文必须恰好出现一次，找不到或出现两次都报错；其他 Skill 原样返回
 
-formatOpenAIDisplayName：按 - 分段，每段首字母大写；parax、bdd、codegraph、html、qa、tdd、ux 用固定写法（ParaX、BDD、CodeGraph、HTML、QA、TDD、UX）
+formatOpenAIDisplayName：按 - 分段，每段首字母大写；parax、bdd、html、qa、tdd、ux 用固定写法（ParaX、BDD、HTML、QA、TDD、UX）
 
 condenseOpenAIShortDescription：取第一段，空白合并成一个空格
  ├─ 少于 25 个字符 ─▶ 报错

@@ -28,7 +28,6 @@ function interactiveSkills(): string[] {
 // 已知交互 Skill 防止格式章节被静默删除
 const EXPECTED_INTERACTIVE: readonly string[] = [
     "autoplan",
-    "codegraph",
     "codex",
     "implement",
     "plan",

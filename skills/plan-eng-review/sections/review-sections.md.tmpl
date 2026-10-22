@@ -1,7 +1,7 @@
 ## Step 1 — Technical Review of the Plan
 
 These six dimensions clarify HOW to build the plan, so a developer can start coding without
-inventing the design. No new diff exists yet, so cite existing code (codegraph / Read) where the
+inventing the design. No new diff exists yet, so cite current repository source where the
 plan touches it, and reason about the proposed approach where it does not. The dimensions are the
 same for every plan; the nature of the work only shifts WHERE you press hardest — a bug fix
 leans on ④ + ⑤ (regression), a restructuring on ④ (blast radius / compatibility), a new
@@ -38,7 +38,7 @@ the verdict with any box unticked. A section with genuinely zero findings still 
   undisclosed dependency or unresolved blocker is.
 
 ### ④ Impact & failure modes
-- [ ] **Blast radius:** which callers/modules the change affects (codegraph callers/impact);
+- [ ] **Blast radius:** which callers/modules the change affects;
   is it backward-compatible, or does it break a contract existing callers depend on?
 - [ ] **Failure modes:** for each new codepath, one realistic production failure (timeout, nil
   ref, race, stale data) and whether (1) a test covers it, (2) error handling exists, (3) the
@@ -109,8 +109,8 @@ Every finding MUST cite a specific source location:
 - **Confirmed:** file:line verified by reading the code.
 - **Inferred:** pattern detected by grep/scan, not verified by reading.
   Mark with 🟡 and state what would confirm.
-- **Degraded:** codegraph unavailable, grep-based search. Mark with 🟡
-  "source: grep, may miss dynamic dispatch."
+- **Partial:** caller or dependency evidence is incomplete. Mark with 🟡 and state the
+  missing evidence; text search may miss dynamic dispatch.
 
 ### Suppression rule
 

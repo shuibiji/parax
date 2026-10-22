@@ -107,8 +107,8 @@ describe("host-aware agent resolvers", () => {
 });
 
 describe("Codex generated skills use the native agent protocol", () => {
-    test("automatically checks all 27 supported Codex skills", () => {
-        expect(DOCUMENTS).toHaveLength(27);
+    test("automatically checks all 26 supported Codex skills", () => {
+        expect(DOCUMENTS).toHaveLength(26);
         const violations = DOCUMENTS.flatMap((document) =>
             claudeAgentSyntaxViolations(document.body).map((violation) => ({
                 skill: document.skill,

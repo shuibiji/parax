@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{CAPTURE_LEARNINGS}}`，由 17 个 Skill 在结束前使用（autoplan、case-review、codegraph、design-consultation、design-html、design-review、design-shotgun、implement、plan、plan-case-review、plan-design-review、plan-eng-review、plan-review、qa、qa-only、review、ship）：本次会话发现了长期有用、不泛泛的经验，就记一条。生成时把当前 Skill 名填进记录的 `skill` 字段。
+`{{CAPTURE_LEARNINGS}}`，由 16 个 Skill 在结束前使用（autoplan、case-review、design-consultation、design-html、design-review、design-shotgun、implement、plan、plan-case-review、plan-design-review、plan-eng-review、plan-review、qa、qa-only、review、ship）：本次会话发现了长期有用、不泛泛的经验，就记一条。生成时把当前 Skill 名填进记录的 `skill` 字段。
 
 ## Flow
 

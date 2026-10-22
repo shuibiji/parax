@@ -238,12 +238,6 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         externalTest: "test/skill-e2e-support-workflows.test.ts",
         tier: "periodic",
     },
-    {
-        skill: "codegraph", mode: "n/a", kind: "external",
-        reason: "CLI tests cover local index probing while agent tests report controlled unavailability",
-        externalTest: "test/skill-e2e-support-workflows.test.ts",
-        tier: "gate",
-    },
 ];
 
 /**

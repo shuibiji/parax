@@ -9,7 +9,7 @@ import {
 /**
  * 生成前言阶段的宿主路由提议
  *
- * 由 autoplan codegraph codex design-consultation design-html design-review design-shotgun
+ * 由 autoplan codex design-consultation design-html design-review design-shotgun
  * implement plan plan-case plan-design-review plan-eng-review plan-review
  * plan-tune qa qa-only review 和 ship Skills 消费，用于首次添加全局路由或记录拒绝选择
  * @param binDir ParaX 命令目录表达式
