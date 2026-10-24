@@ -147,7 +147,7 @@ Spec Review 统计写入失败 → 报告错误，保留已发布 Plan 并继续
 恢复不能确认路径、归属或内容 → 停止，不按最新文件认领，不宣称未写入或成功
 确认未写入且原因已解决 → 按原接受内容重试发布
 发布后的决定记录返回 → 独立调用继续 Handoff；借用新 Plan 完成应做收尾后返回父流程
-spawned 或 headless 交接 → 只推荐 autoplan 后结束
+spawned 交接 → 只推荐 autoplan 后结束
 交互交接选择评审 → 按当前宿主已有调用方式启动所选评审
 交互交接选择先不跑 → 结束
 分段正文未完整取得 → 先按宿主方式取得全文；无法取得按所属调用合同处理，不凭记忆执行
@@ -201,7 +201,7 @@ spawned 或 headless 交接 → 只推荐 autoplan 后结束
 | 恢复不能确认路径、归属或内容 | 停止并报告真实限制 | Publication Recovery | 不宣称未写入或成功，不覆盖已有文件 |
 | 确认未写入且原因已解决 | 按原接受内容重试发布 | 原 publish | 有明确未写入证据，不以缺少成功输出代替 |
 | 发布后的决定记录返回 | 独立调用继续 Handoff；借用新 Plan 完成应做收尾后返回 | Capture Decisions；Invocation Boundaries | 结果如实展示，不否定已发布 Plan |
-| spawned 或 headless 交接 | 只推荐 autoplan 后结束 | Phase 6 | 不提问、不自动启动评审 |
+| spawned 交接 | 只推荐 autoplan 后结束 | Phase 6 | 不提问、不自动启动评审 |
 | 交互交接选择评审 | 按当前宿主已有调用方式启动所选评审 | Phase 6 | 传递刚发布的准确 Plan |
 | 交互交接选择先不跑 | 结束 | Phase 6 | 没有后续 Skill 调用 |
 | 分段正文未完整取得 | 先取得全文；无法取得时按独立或父流程合同处理 | Section self-check；Sections；Invocation Boundaries | Claude 读取分段指针目标，Codex 使用完整内联正文；只核对本次应执行步骤，不凭记忆完成或补跑父流程接管的步骤 |
@@ -401,7 +401,7 @@ Revise、Restart、没有 Accept 的草稿和发布前中断都不执行这一�
 
 独立调用返回 `PLAN_FILE` 和 `PLAN_SNAPSHOT`，然后问用户要不要现在就跑下一个评审。父流程借用跳过本节，按 Invocation Boundaries 返回：
 
-- spawned 或 headless 会话不问，用一行推荐 `/autoplan` 后结束。
+- spawned 会话不问，用一行推荐 `/autoplan` 后结束。
 - 其他会话用一次 AskUserQuestion（公共前言的决定简报格式）：A) 现在跑 `/autoplan`（推荐：按顺序跑 plan-review，有界面改动时跑 plan-design-review，然后跑 plan-case-review，最后跑 plan-eng-review）；B) 现在跑 `/plan-eng-review`；C) 现在跑 `/plan-review`；D) 先不跑。
 - 选 A、B、C 时，按当前宿主已有的 Skill 调用或加载执行方式启动所选入口，传入刚发布的准确 `PLAN_FILE` 和 `PLAN_SNAPSHOT`，通过已有生成 Skill 路径取得完整正文并执行其合同；选 D 时结束。
 
@@ -588,7 +588,7 @@ approvedMockups, proposedDesign, approvedDesignDirection
 | 严格读取与修订 | 快照字段顺序；`planBase` 含 `title` 和 `reviewerConcerns`；未知标题、重复、乱序、空语义节点和表格格式错误被拒绝；闭合代码围栏中的标题式文本保留，未闭合围栏被拒绝；扩展节点按各自产物合同校验；`update-base` 的局部替换和固定位置插入；按两份生产者合同校验失败模式，并验证通用修订不破坏其他节点 |
 | Independent review integration | Phase 3 后、Phase 4 前调用；实际证据进入 independentReviewEvidence 和方案比较；工具内部行为见独立合同 |
 | Spec Review | 两个宿主是同一段话；第一次展示草稿前运行；五个方面；最多三轮；连续重复或三轮上限后的剩余问题写进 `reviewerConcerns`；不可用时继续；至少一轮有效结果且 Plan 发布成功后才写统计，`skill` 为 `plan`，记录绑定返回的 Plan 文件名；未接受、Restart 或发布尚未确认不写统计 |
-| Handoff | 四个选项、推荐 `/autoplan`、spawned 和 headless 只推荐不提问；手动链的适用性、Case 用户选择及工程收尾不改成硬前置；Autoplan 选项准确说明需求、适用设计、Case、工程四阶段，不在本 Skill 执行下游验证 |
+| Handoff | 四个选项、推荐 `/autoplan`、spawned 只推荐不提问；手动链的适用性、Case 用户选择及工程收尾不改成硬前置；Autoplan 选项准确说明需求、适用设计、Case、工程四阶段，不在本 Skill 执行下游验证 |
 | Decision integration | Capture Decisions 只在 Accept 发布成功后执行；独立调用进入 Handoff，借用新 Plan 返回父流程，仅借用重梳由父流程记录；公共记录格式和失败处理由独立合同验证 |
 | Project identity | 正式 Plan 和消费的公共产物使用同一入口返回的项目身份 |
 

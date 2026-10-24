@@ -12,12 +12,14 @@
 不报告：
   无害且有助于阅读的冗余
   “加注释说明为什么选这个阈值或常量”
-  断言已经覆盖要测的行为时的“断言可以更严”
+  断言已经验证了目标行为，仅以“还能更严格”为由提出的修改
   只为和旁边写法一致、行为不变的改动
   输入受限、所有可达路径上都不会出现的边界情况
-  “这个测试同时测了好几个守卫”
-  无害的空操作（永远不会出现的值的过滤、永远不会触发的守卫）
+  “这个测试同时覆盖了多个拦截条件或提前返回条件”
+  按实际评测结果调整的阈值（如问题数上限、分数下限），不因调整本身报告
+  不会影响结果的操作（永远不会出现的值的过滤、永远不会触发的拦截条件）
   差异里已经处理掉的问题（先读完整个差异）
+  带 `parax-shortcut(<决定 id>)` 标记、写明能力上限和补全条件的已接受捷径：用 `bun ${PARAX_ROOT}/bin/parax-decision.ts read-active` 核实该决定仍有效后，不作为完整性缺口，简化检查同样遵守；决定查不到或已失效时照常报告缺口，并指出这个标记没有对应决定
 每一条都带条件（无害、已覆盖、不会出现）；具体情况不满足条件时（冗余掩盖了真错误、边界情况其实可达），照常报告，并说明这一处为什么不同
 ```
 
@@ -25,12 +27,13 @@
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 属于八类之一且满足条件 | 不报告 | `genReviewSuppressions`（`:14`） | `test/gen-review-suppressions.test.ts`：八类不报告 |
-| 不满足条件 | 照常报告并说明不同 | 同上 | `test/gen-review-suppressions.test.ts`：条件不满足时照常报告 |
+| 属于十类之一且满足条件 | 不报告 | `genReviewSuppressions`（`:14`） | `test/gen-review-suppressions.test.ts`：十类不报告 |
+| 捷径标记的决定查不到或已失效 | 照常报告缺口，并指出标记没有对应决定 | `parax-decision.ts read-active` | `test/gen-review-suppressions.test.ts`：核实不了的捷径照常报告 |
+| 不满足条件 | 照常报告并说明不同 | `genReviewSuppressions`（`:14`） | `test/gen-review-suppressions.test.ts`：条件不满足时照常报告 |
 
 ## Dependencies
 
-无。
+`bin/parax-decision.ts read-active`（核实捷径标记对应的决定）。
 
 ## Tests
 

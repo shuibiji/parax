@@ -4,22 +4,45 @@
 
 ## Purpose
 
-生成 “Routing Setup” 一节，只在二级前言里：第一次在一台机器上用时，问用户要不要把 Skill 路由规则写进宿主的全局说明文件。写入的规则块来自 `lib/routing-rules.ts`，两个宿主各一份。
+生成 “Routing Setup” 一节，一级、二级前言都有：全局说明文件和项目说明文件里都没有路由规则、用户也没拒绝过时，问一次要不要把 ParaX 的 Skill 路由规则写进当前宿主的全局说明文件。是否已有路由的检查（先查全局，再查项目最上层目录的同名文件，任一处有就算有）见[启动脚本](gen-preamble-bash.md)。
 
 - Claude：`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`
 - Codex：`${CODEX_HOME:-$HOME/.codex}/AGENTS.md`
 
+全局说明文件不存在时由写入器创建。提问时展示的规则块和写进文件的是同一份（`lib/routing-rules.ts` 的 `routingBlockForHost`），两个宿主各一份，内容如下：
+
+- 固定标题 `## Skill routing`。
+- 总规则：用户的请求符合某个 ParaX Skill 的用途时，按当前宿主已有的调用或加载方式执行这个 Skill，用对应宿主下准确的 ParaX 名称；拿不准是否适用时，也调用它。
+- 路由表，Claude 写成 `/parax:<名字>`，Codex 写成 `$parax-<名字>`：
+
+| 用户意图 | Skill |
+|---|---|
+| 新需求、产品想法、拆解功能、写可实施的需求规格 | plan |
+| 需求方向和范围评审 | plan-review |
+| 架构和工程方案评审 | plan-eng-review |
+| 设计系统、计划的设计评审 | design-consultation 或 plan-design-review |
+| 完整的规划评审流程 | autoplan |
+| 为正式 Plan 准备和评审 BDD 行为用例 | plan-case-review |
+| 写代码实现 | implement |
+| 测试正在运行的站点或功能 | qa 或 qa-only |
+| 代码评审、检查改动 | review |
+| 页面视觉打磨 | design-review |
+| 发布、开 PR | ship |
+| 保存进度 | context-save |
+| 恢复上下文 | context-restore |
+| 查看或清理过去记录的经验 | learn |
+
 ## Flow
 
 ```text
-SESSION_KIND 是 spawned 或 headless ─▶ 静默跳过
-HAS_ROUTING=error ─▶ 说明说明文件被拒绝解析，报告 ROUTING_STATUS，停止这一步；不把坏的路由段当作没有
+SESSION_KIND 是 spawned ─▶ 静默跳过
+HAS_ROUTING=error ─▶ 说明全局或项目说明文件无法解析，报告 ROUTING_STATUS，停止这一步；坏的路由段不当作没有
 HAS_ROUTING=no 且 ROUTING_DECLINED=false
- ─▶ 用提问（用户当前的语言），选项键、文件路径、Skill 名和命令原样：
+ ─▶ 用提问工具问用户（用户当前的语言），选项键、文件路径、Skill 名和命令原样；
+    这是登记过的问题（preamble-routing-injection），选项 label 用登记键 accept、decline，说明写在 description：
       A 把路由规则写进全局说明文件（推荐）
           ─▶ bun parax-routing-write.ts --host <宿主>
-             写入器加锁追加固定规则块，原子发布，并完整读回；已有规范的规则块返回 changed: false；
-             重复、不规范、链接、读不了或格式错的文件不改，直接停
+             写入器把固定规则块追加进全局说明文件并读回确认；已经有同样的规则块就不重复写；文件有问题时不改，报错停下
           ─▶ 命令退出 0 且返回一个完整 JSON 才算成功，成功后报告文件路径；失败就报告错误，不说已启用
       B 不用，手动调用 ─▶ parax-config.ts set routing_declined true，并告诉用户怎么改回
 HAS_ROUTING=yes 或 ROUTING_DECLINED=true ─▶ 跳过
@@ -29,17 +52,19 @@ HAS_ROUTING=yes 或 ROUTING_DECLINED=true ─▶ 跳过
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 子会话或无人值守 | 跳过 | `genRoutingInjection`（`:19`） | `test/gen-routing-injection.test.ts`：两类会话跳过 |
+| 子会话 | 跳过 | `genRoutingInjection`（`:19`） | `test/gen-routing-injection.test.ts`：子会话跳过 |
 | 路由检查出错 | 报告并停止这一步 | 同上 | `test/gen-routing-injection.test.ts`：出错时报告并停止 |
 | 没有路由且没拒绝过 | 问一次 | 同上 | `test/gen-routing-injection.test.ts`：两个选项及其命令 |
 | 选 A | 写入并读回，成功才报告 | `parax-routing-write.ts --host` | `test/routing-write.test.ts`：写入器行为 |
 | 选 B | 记下拒绝 | `parax-config.ts set routing_declined true` | `test/gen-routing-injection.test.ts`：拒绝时记下且说明怎么改回 |
 | 已有路由或拒绝过 | 跳过 | 同上 | `test/gen-routing-injection.test.ts`：跳过条件 |
 | Claude 和 Codex | 文件路径、`--host` 和规则块按宿主 | 同上 | `test/routing-probe.test.ts`、`test/gen-routing-injection.test.ts`：按宿主给路径和命令 |
+| 全局说明文件不存在 | 写入器创建后写入 | `parax-routing-write.ts --host` | `test/routing-write.test.ts`：文件不存在时创建 |
+| 规则块内容 | 固定标题、总规则和路由表，展示和写入是同一份 | `routingBlockForHost` | `test/gen-routing-injection.test.ts`：标题、总规则和每一条路由 |
 
 ## Dependencies
 
-启动脚本打印的 `SESSION_KIND`、`HAS_ROUTING`、`ROUTING_STATUS`、`ROUTING_DECLINED`；`lib/routing-rules.ts` 的 `routingBlockForHost`；`bin/parax-routing-write.ts`（不写动作时就是写入）；`bin/parax-config.ts set routing_declined`。
+启动脚本打印的 `SESSION_KIND`、`HAS_ROUTING`、`ROUTING_STATUS`、`ROUTING_DECLINED`；`lib/routing-rules.ts` 的 `routingBlockForHost`；`bin/parax-routing-write.ts`（省略子命令时执行写入）；`bin/parax-config.ts set routing_declined`。
 
 ## Tests
 

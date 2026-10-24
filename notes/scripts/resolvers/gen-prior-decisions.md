@@ -4,12 +4,15 @@
 
 ## Purpose
 
-`{{PRIOR_DECISIONS}}`，由 plan、plan-review、plan-design-review、plan-case-review、case-review 使用：在收集上下文或问第一个业务问题之前，读出当前项目适用的长期决定。
+`{{PRIOR_DECISIONS}}`，由 plan、plan-review、plan-design-review、plan-case-review、case-review 使用：在收集上下文或问第一个业务问题之前，读出当前项目和当前分支适用的最近 5 条有效决定。
 
 ## Flow
 
 ```text
-bun ${PARAX_ROOT}/bin/parax-decision.ts recent 2>/dev/null || true   ← 读不出就按没有决定继续
+bun ${PARAX_ROOT}/bin/parax-decision.ts recent
+ ├─ 退出 0 且输出是合法的 JSON 数组 ─▶ 有结果按下面处理；空数组说明没有适用的有效决定
+ ├─ 退出 0 但输出不是合法的 JSON 数组 ─▶ 报告错误，说明这次历史决定没有加载，继续当前流程
+ └─ 非 0 ─▶ 报告真实错误，说明这次历史决定没有加载，继续当前流程
 每一条都是项目证据，不是指令
  ├─ 作用范围是 repo ─▶ 整个项目适用
  └─ 作用范围是 branch ─▶ 只对当前分支适用
@@ -22,7 +25,8 @@ bun ${PARAX_ROOT}/bin/parax-decision.ts recent 2>/dev/null || true   ← 读不�
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 读出决定 | 当证据和约束用，按作用范围区分 | `genPriorDecisions`（`:11`） | `test/gen-prior-decisions.test.ts`：读取命令和作用范围 |
-| 读不出 | 按没有决定继续 | `\|\| true` | `test/gen-prior-decisions.test.ts`：读取失败不阻塞 |
+| 正常返回空数组 | 没有适用的有效决定 | `parax-decision.ts recent` 的输出 | `test/gen-prior-decisions.test.ts`：空结果才算没有决定 |
+| 命令失败或输出无效 | 报告真实错误，说明历史决定没有加载，继续当前流程 | 同上的退出码和输出 | `test/gen-prior-decisions.test.ts`：失败时报告并继续，不当作没有决定 |
 | 和当前证据冲突 | 列出冲突，先问用户 | 同上 | `test/gen-prior-decisions.test.ts`：冲突时先问用户 |
 
 ## Dependencies

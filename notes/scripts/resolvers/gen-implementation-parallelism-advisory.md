@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{IMPLEMENTATION_PARALLELISM_ADVISORY}}`，由 plan-eng-review 使用（autoplan 跑工程评审时沿用这段）：生成以当前完整 Plan 的实施步骤为对象的并行分析说明，帮用户把开发分到不同的工作区。只是建议，写在评审输出里，不写进 `## Implementation Tasks` 或 Plan 的其他节，因为再次运行或 autoplan 汇总会重写那一节，ship 也会把那里的勾选项当交付物。
+`{{IMPLEMENTATION_PARALLELISM_ADVISORY}}`，由 plan-eng-review 使用（autoplan 跑工程评审时沿用这段）：生成一段说明，要求根据当前完整 Plan 的实施步骤分析哪些工作可以并行，帮用户把开发分到不同的工作区。只是建议，写在评审输出里，不写进 `## Implementation Tasks` 或 Plan 的其他节，因为再次运行或 autoplan 汇总会重写那一节，ship 也会把那里的勾选项当交付物。
 
 ## Flow
 

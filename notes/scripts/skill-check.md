@@ -4,45 +4,68 @@
 
 ## Purpose
 
-`bun run skill:check` 的第二步（第一步是 `bun scripts/build-pretext.ts --check`）：检查每个已注册宿主的生成产物是否健康，并确认源码目录里没有留下 Codex 的临时产物。`bun run test` 开头也会先跑它。
+`bun run skill:check` 运行它，`bun run test` 开头也会先跑它。它检查生成出来的技能文件是否完整、是否和当前模板一致，以及浏览器调用和宿主调用写法是否符合规定。对源码目录和其中已有的产物只读；Codex 产物在新建的临时目录里生成和检查，结束后删除临时目录。
 
-两种宿主分开处理，依据是宿主配置的 `install.linkingStrategy`：
+两种宿主分开检查，按宿主配置的 `install.linkingStrategy` 区分：
 
-- 不是 `symlink-generated`（Claude）：产物提交在仓库里，用构建入口的 `--dry-run` 核对是否和模板一致，只读不写。
-- 是 `symlink-generated`（Codex）：产物不提交，在系统临时目录里完整生成一次，结束后删掉临时目录。
+- 产物保存在仓库里的宿主（不是 `symlink-generated`，即 Claude）：用构建入口的只读比对（`--dry-run`），看产物和模板是否一致。比对规则见[构建入口](gen-skill-docs.md)。
+- 产物不提交的宿主（`symlink-generated`，即 Codex）：在新建的临时目录里完整生成一次，再逐个检查生成的技能。
+
+另外还做三项检查：
+
+- 浏览器调用：在仓库里所有技能主文件和分段文件（包括手写技能）中，找出每一处 `parax-browser.ts <命令>`，按浏览器命令行自己的规则检查：命令名在命令清单里；命令行选项是这个命令允许的，需要值的选项后面要有值；参数个数符合这个命令的要求（例如 `snapshot` 不接受额外参数）。调用里的占位说明（如 `"<exact-page-url>"`）当作普通参数，不展开也不执行；行尾 `|| exit $?` 这类 shell 写法不算浏览器参数。不合格就判失败，并报告文件和行号。
+- 没有模板的技能文件：`skills/` 下有 `SKILL.md` 却没有 `SKILL.md.tmpl` 的目录，按构建入口的规则区分：没有生成标记的是手写技能，列出来提醒，不算失败；带生成标记的是模板已删的旧产物，由构建入口的只读比对判失败。
+- 源码目录里不能出现 Codex 产物目录 `.agents`：出现就判失败，并留在原处不删。
 
 ## Flow
 
 ```text
 对每个已注册宿主
- ├─ 产物提交在仓库里 ─▶ 运行 gen-skill-docs.ts --dry-run（PARAX_HOST=<宿主>）
- └─ 产物不提交 ─▶ 在临时目录运行 gen-skill-docs.ts（PARAX_HOST、PARAX_GENERATED_ROOT=临时目录），结束删除临时目录
+ ├─ 产物保存在仓库里 ─▶ 运行 gen-skill-docs.ts --dry-run（PARAX_HOST=<宿主>）
+ │    ├─ 退出 0 ─▶ 通过
+ │    └─ 非零 ─▶ 失败，原因看构建入口打印的内容
+ └─ 产物不提交 ─▶ 新建临时目录，运行 gen-skill-docs.ts（PARAX_HOST、PARAX_GENERATED_ROOT=临时目录）
+      ├─ 非零 ─▶ 失败
+      └─ 退出 0 ─▶ 逐个检查生成的技能目录
+           ├─ 缺 SKILL.md ─▶ 失败
+           ├─ 还残留 Claude 的调用写法 /parax-<名字> 或 /parax:<名字> ─▶ 失败
+           ├─ 还残留 Claude 的技能安装路径 .claude/skills ─▶ 失败
+           └─ 都没有 ─▶ 通过
+      ─▶ 删除临时目录
+检查仓库里所有技能文件中的浏览器调用
+ ├─ 命令名、选项、选项的值或参数个数不符合浏览器命令行的规则 ─▶ 失败，报告文件和行号
+ └─ 都符合 ─▶ 通过
+skills/ 下没有模板的技能文件
+ ├─ 没有生成标记（手写技能）─▶ 列出来提醒，不影响结果
+ └─ 带生成标记（旧产物）─▶ 由构建入口的只读比对判失败
+源码目录里有 .agents ─▶ 失败，不删除
  │
-汇总
- ├─ 构建能跑起来：提交型宿主退出 0 或 1（1 表示有过期文件），临时型宿主退出 0
- ├─ 提交型产物都是最新：提交型宿主都退出 0
- ├─ 临时型产物都生成成功：临时型宿主都退出 0
- └─ 源码目录没有 .agents
- │
-打印每一项的勾或叉、Skill 目录数和 bin 下的命令数
-四项都满足 ─▶ 打印 HEALTHY，退出 0；否则 ─▶ 打印 FAILED，退出 1
+打印每一项的结果、技能目录数和 bin 下的命令脚本数
+全部通过 ─▶ 打印 HEALTHY，退出 0；否则 ─▶ 打印 FAILED，退出 1
 ```
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 产物都最新，Codex 临时生成成功，源码目录干净 | HEALTHY，退出 0 | `checkHostBuild`（`:46`）和汇总 | `test/skill-check-freshness.test.ts`：当前产物和临时生成都健康 |
-| 有人手改了提交的产物 | 判为过期，FAILED | 同上 | `test/skill-check-freshness.test.ts`：手改的文件判为过期 |
-| 产物已按当前模板重新生成但还没提交 | 仍然健康 | 同上 | `test/skill-check-freshness.test.ts`：未提交但有效的重新生成仍然健康 |
-| 提交的产物缺了 | 判为过期，不自动补回 | 同上 | `test/skill-check-freshness.test.ts`：缺文件判为过期且不被补回 |
-| Codex 临时生成 | 在临时目录生成一整套带前缀的 Skill，不写进源码目录 | 同上 | `test/skill-check-freshness.test.ts`：Codex 在源码目录外生成一套 |
-| 源码目录里有 `.agents` | FAILED，不删除它 | 汇总 | `test/skill-check-freshness.test.ts`：源码目录里意外的临时产物导致失败且不被删除 |
+| 产物都和模板一致，Codex 生成和逐个检查都通过，浏览器调用都合格，源码目录里没有 `.agents` | HEALTHY，退出 0 | `checkHostBuild`（`:46`）和汇总 | `test/skill-check-freshness.test.ts`：当前产物和临时生成都健康 |
+| 有人手改了仓库里的产物 | 比对不一致，FAILED | 同上 | `test/skill-check-freshness.test.ts`：手改的文件判为不一致 |
+| 产物已按当前模板重新生成但还没提交 | 仍然通过 | 同上 | `test/skill-check-freshness.test.ts`：未提交但有效的重新生成仍然健康 |
+| 仓库里的产物缺了 | 比对失败，不自动补回 | 同上 | `test/skill-check-freshness.test.ts`：缺文件判为失败且不被补回 |
+| 构建入口因其他原因出错（参数、前言、宿主配置等） | 非零退出，FAILED，原因看构建入口的输出 | 同上 | 出错时结果为 FAILED，并保留构建入口的报错 |
+| Codex 临时生成 | 在临时目录生成一整套名称以 `parax-` 开头的技能，不写进源码目录 | 同上 | `test/skill-check-freshness.test.ts`：Codex 在源码目录外生成一套 |
+| Codex 生成的技能目录缺 `SKILL.md` | FAILED | Codex 逐个检查 | 缺文件时判为失败 |
+| Codex 生成的技能里还残留 `/parax-<名字>` 或 `/parax:<名字>` | FAILED；识别规则与 [host-docs](host-docs.md) 的调用改写相同，后面紧跟小写字母、数字或 `. _ / -` 中任一字符的不算（如 `bin/parax-plan.ts`） | 同上 | 两种写法的残留都判为失败，文件名不误判 |
+| Codex 生成的技能里还残留 `.claude/skills` 路径 | FAILED，报告技能和位置 | 同上 | 残留 Claude 技能安装路径判为失败 |
+| 浏览器调用的命令名、选项、选项的值或参数个数不合规则 | FAILED，报告文件和行号 | 浏览器调用检查 | 写错命令、用了不允许的选项、选项缺值、`snapshot` 带多余参数都判为失败 |
+| 手写技能（没有模板也没有生成标记） | 列出来提醒，不影响结果；其中的浏览器调用照样检查 | 汇总 | 手写技能出现在提醒里，写错的浏览器调用仍判失败 |
+| 模板已删的旧产物（带生成标记） | 由构建入口的只读比对判失败 | 同上 | 结果为 FAILED |
+| 源码目录里有 `.agents` | FAILED，不删除它 | 汇总 | `test/skill-check-freshness.test.ts`：源码目录里意外的 Codex 产物导致失败且不被删除 |
 | 以后新注册的宿主 | 按它的安装方式自动纳入检查，不往源码目录写产物 | 遍历 `ALL_HOST_NAMES` | `test/skill-check-freshness.test.ts`：新注册的宿主被检查且不写进源码目录 |
 
 ## Dependencies
 
-`hosts/index.ts` 的宿主注册表；`scripts/gen-skill-docs.ts` 的命令行（`--dry-run`、`PARAX_HOST`、`PARAX_GENERATED_ROOT`）。
+`hosts/index.ts` 的宿主注册表；`scripts/gen-skill-docs.ts` 的命令行（`--dry-run`、`PARAX_HOST`、`PARAX_GENERATED_ROOT`）；`bin/parax-browser.ts` 与 `lib/browser-commands.ts` 的命令清单和参数规则；[host-docs](host-docs.md) 的调用改写规则。
 
 ## Tests
 

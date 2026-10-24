@@ -80,7 +80,7 @@ CASE 文件名取自准确正式 Plan 的用户、分支、日期和时间，不
           ├─ 选择暂存 → 获准且暂存成功、工作区干净后继续；暂存内容不计当前进度，结束前恢复
           ├─ 选择退出 → 保留原内容，结束本次
           ├─ 动作被禁止／失败／仍有改动 → 停止，不换选项或绕过 hooks
-          └─ 无明确决定 → 等待；无人值守无授权则 BLOCKED
+          └─ 无明确决定 → 等待
   → 选择需求来源，此时尚未创建或切换分支
       ├─ Plan 选取或读取失败 → 停止，不转成无 Plan
       ├─ 默认目标不符／要求换计划 → 按公共规则选择；不能选择则 BLOCKED
@@ -88,7 +88,7 @@ CASE 文件名取自准确正式 Plan 的用户、分支、日期和时间，不
       └─ 没选 Plan → 按已有决定或提问选择
           ├─ 先 Plan → 结束本次，交回用户
           ├─ 明确直接实施 → 保留直接需求，不造 Plan 或 CASE
-          └─ 无法取得明确决定 → 等待；无人值守无授权则 BLOCKED
+          └─ 无法取得明确决定 → 等待
   → 分支预检，遵守已有项目规则和用户授权
       ├─ 设置损坏、默认分支不明、detached HEAD → 停止生产写入
       ├─ 非保护分支 → 保留当前分支
@@ -121,7 +121,7 @@ CASE 文件名取自准确正式 Plan 的用户、分支、日期和时间，不
               └─ 文件和引用都无 → 按已有决定或提问选择
                   ├─ 先补 CASE → 停止相关实施，交回 Case，不在 Implement 执行 BDD 评审
                   ├─ 明确采用经典 TDD → 按完整 Plan 继续
-                  └─ 无法取得明确决定 → 等待；无人值守无授权则 BLOCKED
+                  └─ 无法取得明确决定 → 等待
   → 消费本次适用的设计材料
       ├─ 不适用／可选来源正常缺席 → 按需求继续
       ├─ 根系统损坏、选定成品不可读或来源冲突 → 停止相应消费，先解决问题
@@ -194,7 +194,7 @@ CASE 文件名取自准确正式 Plan 的用户、分支、日期和时间，不
 
 ### Common Entry
 
-入口使用二级 [Preamble](scripts/resolvers/gen-preamble.md)，完整继承其中的初始化、会话分流、证据、提问、恢复和完成规则。只有公共规则允许继续时才进入依赖它的业务步骤；不另写一套工具失败、无人值守或文字提问退路。涉及过去决定时按已有恢复规则搜索，不因此新增 `PRIOR_DECISIONS` 或独立决定收尾调用。
+入口使用二级 [Preamble](scripts/resolvers/gen-preamble.md)，完整继承其中的初始化、会话分流、证据、提问、恢复和完成规则。只有公共规则允许继续时才进入依赖它的业务步骤；不另写一套工具失败或文字提问退路。涉及过去决定时按已有恢复规则搜索，不因此新增 `PRIOR_DECISIONS` 或独立决定收尾调用。
 
 入口引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)。经验命令失败停止；无相关记录正常继续；相关记录须核实并在本次工作中产生实际作用，才报告已应用。随后依次处理工作区、选择需求来源、处理分支；分支确定后才引用 [Base Branch Detect](scripts/resolvers/gen-base-branch-detect.md) 取得平台和比较基线，供后续差异与失败归属使用，不自写第二套发现脚本。
 
@@ -215,7 +215,7 @@ CASE 文件名取自准确正式 Plan 的用户、分支、日期和时间，不
 
 在创建或切换分支前，使用 [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) 的 `choose` 确定本次需求来源。显式或上游已交付的准确路径优先；没有路径时才按当时的当前分支执行公共默认选择。不复制发现逻辑，不从工程 QA 清单中选 Plan，不根据文件所在分支猜需求归属。
 
-选中准确 Plan 后保留 `PLAN_FILE` 和完整 `PLAN_SNAPSHOT`，后续分支变化不重新扫描或替换它们。无 Plan 时，用户可以先运行 `/plan`，也可以明确选择按直接需求实施。选择先 Plan 时结束本次，不自动运行完整规划链。无人值守且没有明确直接实施授权时为 `BLOCKED`，不能代替用户选路径。
+选中准确 Plan 后保留 `PLAN_FILE` 和完整 `PLAN_SNAPSHOT`，后续分支变化不重新扫描或替换它们。无 Plan 时，用户可以先运行 `/plan`，也可以明确选择按直接需求实施。选择先 Plan 时结束本次，不自动运行完整规划链。不能代替用户选路径。
 
 已选 Plan 读取失败不是无 Plan 出口；需求不相关按公共选择规则处理，不静默换另一份或绕到直接需求路径。上游正式内容改变后的重读按 Planning Gaps 执行，不沿用旧快照。
 
@@ -265,7 +265,7 @@ CASE 文件名取自准确正式 Plan 的用户、分支、日期和时间，不
 
 完整 CASE 与完整 Plan 一起指导实施。结构有效不等于场景语义完整，更不等于测试已经存在或执行。图像关联或行为约定与 Plan 冲突时报告准确冲突，交回 Case 或相应规划生产者处理，不选择一份覆盖另一份。
 
-CASE 正常缺席时，有计划路径提议先做 `/plan-case-review` 或明确采用经典 TDD；已有明确选择不重复询问。选择先补 CASE，则停止相关实施并交回 Case，不在 Implement 中执行 BDD 评审；明确采用经典 TDD 才继续。交互中等待决定，无人值守且无授权时 BLOCKED。无 Plan 路径直接使用经典 TDD，不为了实施伪造 Plan 或 CASE。
+CASE 正常缺席时，有计划路径提议先做 `/plan-case-review` 或明确采用经典 TDD；已有明确选择不重复询问。选择先补 CASE，则停止相关实施并交回 Case，不在 Implement 中执行 BDD 评审；明确采用经典 TDD 才继续。交互中等待决定。无 Plan 路径直接使用经典 TDD，不为了实施伪造 Plan 或 CASE。
 
 ### Design
 
@@ -430,7 +430,7 @@ Skill 或必需 Section 不可读取、用户取消、业务执行失败、所�
 
 | Shared rule | Implement use | Contract |
 |---|---|---|
-| 提问格式、工具失败与无人值守 | 所有确需用户决定的地方；已有明确决定不重问，不能取得许可时不代选 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) |
+| 提问格式与工具失败 | 所有确需用户决定的地方；已有明确决定不重问，不能取得许可时不代选 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) |
 | 中断恢复与过去决定 | 仅当前工作不清楚时检查既有恢复信息；问题涉及过去决定时搜索 | [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md) |
 | 完成状态与经验回顾 | 实际执行证据决定完成状态；Implement 不写 Plan 报告，不执行规划评审页脚门禁 | [Completion Status](scripts/resolvers/preamble/gen-completion-status.md) |
 | 项目身份与证据规则 | 公共项目路径和来源分级；不另造 slug、来源记录或证据标准 | [Slug Setup](scripts/resolvers/preamble/gen-slug-setup.md)、[Search Before Building](scripts/resolvers/preamble/gen-search-before-building.md) |

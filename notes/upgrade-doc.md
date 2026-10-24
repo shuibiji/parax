@@ -25,7 +25,7 @@
 | 用户直接要求升级 ParaX | 强制检查一次，然后由生产升级器核实记录来源并完成本次升级；不重复询问“是否升级” |
 | 其他 Skill 的 UPGRADE_AVAILABLE | 进入 Inline upgrade flow，读取自动升级偏好或给出四个选项 |
 | JUST_UPGRADED | 告知已完成的版本变化，不把通知当成新升级请求 |
-| spawned / headless 的自动提示 | 按公共合同静默跳过，不进行自动升级 |
+| spawned 的自动提示 | 按公共合同静默跳过，不进行自动升级 |
 | 用户仅要求查看、或环境禁止安装写入 | 说明可读到的状态和限制，不把查看请求升级成安装授权 |
 
 直接调用与内联调用使用同一执行链。公共前言只运行一次；从前言读取本文件时，直接进入被引用的章节，不递归启动前言。若原始请求就是升级 ParaX，Inline upgrade flow 按直接调用分支处理；该调用已经取得结果后，正文复用结果，不再检查、提问或安装一次。
@@ -38,7 +38,7 @@
 进入 Upgrade → 区分原始调用；公共前言与本次处理只执行一次
   ├─ 已有本次处理结果 → 复用结果，不重跑
   ├─ 仅查看或禁止安装写入 → 说明状态与限制，结束
-  ├─ 子会话/无人值守的自动提示 → 静默跳过，返回原任务
+  ├─ 子会话的自动提示 → 静默跳过，返回原任务
   ├─ 直接升级 → --force 检查一次，跳过四选一
   │    ├─ JUST_UPGRADED → 通知；仍按本次明确请求核实来源
   │    ├─ UPGRADE_AVAILABLE → 作为发布提示，不代替来源核验
@@ -198,7 +198,7 @@ npm 两条路径通过既有 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL
 | 无 Plan 或上游仅部分完成 | 独立升级安装 | 本入口既有运行链 | 不制造 Plan 或评审结果 |
 | 同一调用由前言进入后又回到正文 | 复用本次结果 | 区分原始直接请求与内联通知 | 前言、问题和安装均不重复 |
 | 仅查看或安装写入不允许 | 报告限制 | 只使用可读状态 | 不把查看当授权 |
-| spawned / headless 自动提示 | 静默跳过 | 公共 Upgrade Check | 不安装、不询问 |
+| spawned 自动提示 | 静默跳过 | 公共 Upgrade Check | 不安装、不询问 |
 | 用户直接升级 | 强制检查后核实来源并执行 | --force，再生产升级器 | 不重复四选一，不被持久关闭或暂缓压住 |
 | JUST_UPGRADED 单独出现 | 通知已升级事实 | 消费合法一次性标记 | 内联返回；独立仍按明确请求核实来源 |
 | 两种升级行同时出现 | 分别通知和处理 | 既有输出逐行消费 | 不丢掉真正的新版本提示，不盲目重装 |
@@ -238,7 +238,7 @@ npm 两条路径通过既有 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL
 
 | Structure or Step | Reference | ParaX Contract | Basis |
 |---|---|---|---|
-| frontmatter | name、version、description、voice-triggers、triggers、allowed-tools | name、metadata.version、description、when_to_use、宿主工具声明 | 自有动态构建 |
+| frontmatter | name、version、description、triggers、allowed-tools | name、metadata.version、description、when_to_use、宿主工具声明 | 自有动态构建 |
 | 前言与占位 | 无 PREAMBLE；SETUP_COMMAND 三处，仅该入口使用 | 一级 PREAMBLE 一处；Setup 由现有升级器调用 | 自有动态构建；TS 实现同一安装步骤 |
 | 工具 | Bash、Read、Write、AskUserQuestion | Bash、Read、AskUserQuestion；固定状态由 TS writer 写 | 同一读写机制的严格实现 |
 | 内联选择，模板 :28–81 | 进程覆盖、自动升级、四选一与暂缓 | 同义选择、相同暂缓时长；实际保存成功才宣布 | 同一业务 |

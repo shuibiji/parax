@@ -167,7 +167,7 @@ Entry
 
 确认无有效差异时，不运行清单、独立复核或写成功 review 行。目标未知时保留 `review-integrity` 问题；公共质量检查和独立复核按各自防御分支执行，不能依赖伪零行数跳过。最终仍取不到完整目标时不能 APPROVE。
 
-使用 `PLAN_SELECTION_POLICY:standalone`。显式或已有准确路径优先，其余候选、相关性、缺席和无人值守出口按公共合同。只有真实 `NO_PLAN` 才进入独立模式；读取失败或用户拒绝不相关 Plan 不等于可以自动转成无 Plan。
+使用 `PLAN_SELECTION_POLICY:standalone`。显式或已有准确路径优先，其余候选、相关性和缺席出口按公共合同。只有真实 `NO_PLAN` 才进入独立模式；读取失败或用户拒绝不相关 Plan 不等于可以自动转成无 Plan。
 
 ## Scope, Completion and Preparation
 

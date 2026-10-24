@@ -267,7 +267,7 @@ write 和 read 复用现有严格账本、字段闭集、项目家族锁与原�
 
 | Structure or Step | Reference | ParaX Contract | Basis |
 |---|---|---|---|
-| frontmatter、工具与描述 | name、version、description、triggers、voice-triggers、工具声明 | name、metadata.version、description、when_to_use、宿主工具声明 | 自有构建；描述直接表达三种职责 |
+| frontmatter、工具与描述 | name、version、description、triggers、工具声明 | name、metadata.version、description、when_to_use、宿主工具声明 | 自有构建；描述直接表达三种职责 |
 | 前言 | tier 3、PREAMBLE 一处 | tier 2、PREAMBLE 一处 | 自有动态构建 |
 | 基线 | BASE_BRANCH_DETECT 一处，位于正文预检前 | 同一位置引用现有 BASE_BRANCH_DETECT | 相同业务时机，自有解析实现 |
 | 分段 | SECTION_INDEX:codex 一处；SECTION:review-mode／challenge-mode／consult-mode 各一处 | 同名既有生成器与三个被动清单项；只读选中的模式 | 同一按需机制 |

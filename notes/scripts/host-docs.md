@@ -4,7 +4,7 @@
 
 ## Purpose
 
-把模板渲染出来的 Skill 文字改写成各宿主需要的样子：Skill 名字、Skill 调用写法、frontmatter、Codex 版的安全 Skill 说明、Codex 元数据和路径。全部是纯函数，只处理传入的文字，不读写文件。
+把模板渲染出来的 Skill 文字改写成各宿主需要的样子：Skill 名字、Skill 调用写法、frontmatter、Codex 版的安全 Skill 说明、Codex 元数据和路径。这些函数只处理传入的文字和配置，返回改写结果，不读写文件；需要警告时打印警告。
 
 谁在用：
 
@@ -39,7 +39,7 @@ Skill 调用改写（长名字先改，避免 plan 先吃掉 plan-review）
  ├─ Claude：/parax-<名字> ─▶ /parax:<名字>
  └─ Codex：/parax-<名字> 和 /parax:<名字> ─▶ $parax-<名字>
  后面紧跟小写字母、数字、. _ / - 的不改：保护 /parax-plan.ts、/parax-planner 这类文件名和更长的名字。
- 所以模板里写 Skill 调用时，后面不要直接跟句号，用反引号括起来。
+ 所以模板里写 Skill 调用时，调用名后面要接英文句点 `.` 的，先用反引号把调用名括起来。
 
 rewriteSkillFrontmatterName：只改 frontmatter 里的 name 行；没有 frontmatter 或没有 name 行就原样返回
 
@@ -58,21 +58,23 @@ transformFrontmatter
         └─ warn ─▶ 打印警告，照常输出
 
 rewriteCodexSafetySkill：careful、freeze、unfreeze 各有固定的几段要换；每段原文必须恰好出现一次，找不到或出现两次都报错；其他 Skill 原样返回
+ 替换后的说明按 [Careful](../careful-doc.md)、[Freeze](../freeze-doc.md)、[Unfreeze](../unfreeze-doc.md) 合同对 Codex 的规定写
 
 formatOpenAIDisplayName：按 - 分段，每段首字母大写；parax、bdd、html、qa、tdd、ux 用固定写法（ParaX、BDD、HTML、QA、TDD、UX）
 
 condenseOpenAIShortDescription：取第一段，空白合并成一个空格
  ├─ 少于 25 个字符 ─▶ 报错
  ├─ 不超过 64 个字符 ─▶ 原样返回
- └─ 更长 ─▶ 在 61 个字符以内按词截断，末尾加 ...
+ └─ 更长 ─▶ 取前 61 个字符：最后一个空格不早于第 25 个字符就在那里截断，否则保留这 61 个字符；末尾加 ...，结果在 25 到 64 个字符之间
 
 generateOpenAIYaml：写 display_name、short_description、default_prompt（Use $<名字> for this task.）和 allow_implicit_invocation: true
 
-rewriteCrossSkillPaths：${PARAX_ROOT}/skills/<名字>/SKILL.md
- ├─ 宿主按插件安装 ─▶ ${PARAX_SKILLS_ROOT:-$HOME/<globalRoot>/codex-marketplace/plugins/<插件名>/skills}/<生成的名字>/SKILL.md
- └─ 其他 ─▶ ${PARAX_SKILLS_ROOT:-$HOME/<globalSkillRoot，没有就用 globalRoot 的上一级>}/<生成的名字>/SKILL.md
+rewriteCrossSkillPaths：${PARAX_ROOT}/skills/<名字>/SKILL.md ─▶ <安装目录>/<生成的名字>/SKILL.md
+  安装目录：优先用 ${PARAX_SKILLS_ROOT}；没设就用 $HOME 下的 globalSkillRoot；没有这项配置就用 globalRoot 的上一级目录
 
 applyPathRewrites：按宿主配置的顺序逐条做字面替换
+ ├─ Claude：没有替换项
+ └─ Codex：先把 ${PARAX_ROOT} 换成 ${PARAX_ROOT:-$HOME/.codex/parax}，再把项目说明文件 CLAUDE.md 换成 AGENTS.md
 ```
 
 ## Branches
@@ -83,7 +85,7 @@ applyPathRewrites：按宿主配置的顺序逐条做字面替换
 | 宿主不要求前缀 | 用原名 | `generatedSkillName`（`:25`） | `test/host-docs.test.ts`：按宿主要求决定前缀 |
 | Claude 调用改写，名字有长有短 | 长名字先改，改成 `/parax:<名字>` | `rewriteClaudeSkillInvocations`（`:61`） | `test/host-docs.test.ts`：Claude 用插件命名空间，先改长名字 |
 | Codex 调用改写，两种写法都有 | 都改成 `$parax-<名字>` | `rewriteCodexSkillInvocations`（`:74`） | `test/host-docs.test.ts`：Codex 两种写法都改成美元符号写法 |
-| 调用后面紧跟 `.`、字母数字、`_ / -` | 不改 | 两个改写函数 | `test/host-docs.test.ts`：`/parax-plan.ts`、`/parax-plan.XXXXXX`、`/parax-planner` 保持不变 |
+| 调用后面紧跟小写字母、数字或 `. _ / -` | 不改 | 两个改写函数 | `test/host-docs.test.ts`：`/parax-plan.ts`、`/parax-plan.XXXXXX`、`/parax-planner` 保持不变 |
 | 改 frontmatter 的 name | 只改 frontmatter 的 name 行；没有 frontmatter 或没有 name 就原样返回 | `rewriteSkillFrontmatterName`（`:100`） | `test/host-docs.test.ts`：只改 frontmatter 的 name 行 |
 | description 是同一行、多行块，或没有 frontmatter | 分别读出；没有就返回空 | `extractNameAndDescription`（`:120`） | `test/host-docs.test.ts`：读单行和多行说明 |
 | denylist | 删掉列出的字段，其余保留 | `transformFrontmatter`（`:168`） | `test/host-docs.test.ts`：denylist 删掉列出的字段 |
@@ -91,15 +93,14 @@ applyPathRewrites：按宿主配置的顺序逐条做字面替换
 | allowlist 配了 extraFields、conditionalFields、renameFields | 依次加上；改名字段的值可以跨多行 | 同上 | `test/host-docs.test.ts`：额外、条件和改名字段 |
 | description 超长，error 或未设置 | 报错 | 同上 | `test/host-docs.test.ts`：超长报错 |
 | description 超长，warn | 警告一次，照常输出 | 同上 | `test/host-docs.test.ts`：超长警告 |
-| careful、freeze、unfreeze 的 Codex 版 | 换成 Codex 钩子的说明，去掉 “Claude Code only.” | `rewriteCodexSafetySkill`（`:289`） | `test/host-docs.test.ts`：三个安全 Skill 都换成 Codex 说明 |
+| careful、freeze、unfreeze 的 Codex 版 | 换成三份 Skill 合同规定的 Codex 钩子说明，去掉 “Claude Code only.” | `rewriteCodexSafetySkill`（`:289`） | `test/host-docs.test.ts`：三个安全 Skill 都换成 Codex 说明；说明内容与三份合同的 Codex 规定一致 |
 | 要换的原文找不到或出现两次 | 报错 | `replaceRequired`（`:267`） | `test/host-docs.test.ts`：缺失或重复都报错 |
 | 其他 Skill | 原样返回 | `rewriteCodexSafetySkill` | `test/host-docs.test.ts`：其他 Skill 不变 |
 | 显示名 | 每段首字母大写，固定词用固定写法 | `formatOpenAIDisplayName`（`:398`） | `test/host-docs.test.ts`：固定词写法 |
-| 短说明太短、正常、太长 | 报错、原样、按词截断加 `...` | `condenseOpenAIShortDescription`（`:412`） | `test/host-docs.test.ts`：短说明长度范围 |
+| 短说明太短、正常、太长 | 报错、原样、在前 61 个字符里按词截断（没有合适空格就保留 61 个字符）后加 `...` | `condenseOpenAIShortDescription`（`:412`） | `test/host-docs.test.ts`：短说明长度范围 |
 | 写 Codex 元数据 | 固定四项内容 | `generateOpenAIYaml`（`:439`） | `test/host-docs.test.ts`：写出调用元数据 |
-| 跨 Skill 路径，普通安装 | 指向安装后的 Skill 根目录 | `rewriteCrossSkillPaths`（`:459`） | `test/host-docs.test.ts`：指向安装后的 Skill 根目录 |
-| 跨 Skill 路径，插件安装 | 指向插件市场里的 Skill 目录 | 同上 | `test/host-docs.test.ts`：插件安装用插件目录 |
-| 宿主路径替换 | 按顺序字面替换；Claude 没有替换项 | `applyPathRewrites`（`:485`） | `test/host-docs.test.ts`：按顺序替换路径 |
+| 跨 Skill 路径 | 指向安装后的 Skill 目录 | `rewriteCrossSkillPaths`（`:459`） | `test/host-docs.test.ts`：指向安装后的 Skill 目录 |
+| 宿主路径替换 | 按顺序字面替换；Claude 没有替换项；Codex 先换运行时目录的写法，再把 `CLAUDE.md` 换成 `AGENTS.md` | `applyPathRewrites`（`:485`） | `test/host-docs.test.ts`：按顺序替换路径；Codex 产物里的项目说明文件写作 `AGENTS.md` |
 
 ## Dependencies
 

@@ -4,44 +4,58 @@
 
 `scripts/resolvers/gen-planning-voice-protocol.ts`：生成规划复核的输入边界、次序与结果解释。
 
-导出三种 phase（plan-review、plan-eng-review、plan-case-review）、四种 source、只读文件系统边界、preflight 和 pass。Case 在实际用例准备和反证之后、完整行为主审之前使用原有双路流程；共同材料中的完整用例来自同一实际保存文件，Plan 内容来自最新严格修订。盲审不带主会话分析，带上下文的一路只补当时已经取得的准备观察、真实决定和待核问题，不伪造尚未形成的主审结论；不添加材料字段、复核轮次或结果字段。standalone plan-review 在 Claude 宿主上先尝试 Codex，仅不可用或失败时换一个全新 Claude，配置关闭或 Codex 宿主不执行；两种尝试使用同一份最新严格 Plan 修订和本轮适用的 Plan Direction，不带主审结论或另一份外审输出；standalone plan-eng-review 在 Claude 宿主上先尝试 Codex，仅不可用或失败时换全新 Claude，配置关闭或 Codex 宿主不执行；其余 Claude 宿主流程先盲审，再由 Codex 消费已有上下文；Case 只使用上述准备上下文，其余 Codex 宿主流程明确降为单宿主。工程外审使用当前严格修订的完整 Plan、准确路径和仓库边界，不带主审结论或 Plan Direction。
+导出三种 phase（plan-review、plan-eng-review、plan-case-review）、四种 source、文件系统边界、preflight 和 pass。
+
+- 文件系统边界：每份复核提示开头写明，这是对本仓库的只读复核；不读取也不执行已安装的助手文件（`~/.claude/`、`~/.agents/` 下的内容，以及安装到仓库最上层的 `.claude/skills/` 和 `agents/openai.yaml`）；本仓库自己的源码，包括 `skills/`，属于复核对象。
+- 所有 Codex 调用使用缓存搜索（`web_search="cached"`），由现有 Codex 适配器设置；Codex 宿主上不调用 Codex 自己。
+- 单独运行的 plan-review 和工程评审：只在 Claude 宿主执行。配置关闭时整段跳过，不探测、不换 Claude；默认执行时先打印一行，说明这是标准步骤以及关闭方法（`parax-config set codex_reviews disabled`）。先调用 Codex 一次，只有不可用或失败才换一个全新 Claude，两次用同一份输入，每次最多五分钟。输入是最新一次严格读回的 Plan 工作稿（超过 30KB 时在 UTF-8 字符边界取前 30KB 并注明截断）、它的准确路径和仓库最上层目录；plan-review 另带本轮适用的 Plan Direction；都不带主审结论或另一份外审的输出。复核方要找主审漏掉的：没说出的假设、逻辑缺口、不必要的复杂度、没核实的可行性、缺失的依赖或先后顺序，以及这件事该不该做。
+- Autoplan 和 Case（Claude 宿主）：两路复核：先让全新 Claude 盲审，再让 Codex 结合已有调查复核。两份提示共用同一套完整材料：最新一次严格读回的 Plan 工作稿、准确路径和仓库最上层目录；Case 另带同一个实际保存的 CASE 文件。盲审由全新 Claude 执行，不带主会话分析。Codex 可用时，等盲审返回后再跑带上下文的 Codex：上下文只补本阶段此前已有的调查和适用的前序阶段材料，Case 只补用例准备后已有的观察、真实决定和待核问题；不含本阶段盲审的输出，也不伪造还没形成的主审结论。配置关闭或 Codex 不可用时只跑盲审一路。Case 在实际用例准备和反证之后、完整行为主审之前使用。
+- 各阶段复核重点：需求（前提是否成立、是不是该解决的问题、被轻易放弃的方案、半年后会后悔什么）；工程（架构、耦合、边界和错误路径、测试缺口、安全风险、隐藏的复杂度）；Case（每个 Then 能否验证、场景是否忠实表达 Plan 的需求、新读者会发现的遗漏，正常、边界、失败和非法输入的覆盖，每条发现引用 Plan 证据）。每条发现写清哪里不对、严重程度和具体修改。
+- Codex 宿主上的 Autoplan 和 Case 不派外部复核方，明确记为 unavailable，两个共识计数为 0。
+- 结果来源四种，只按实际取得的可用结果定：两路都有可用结果为 codex+subagent，只有 Claude 有可用结果为 subagent-only，只有 Codex 有可用结果为 codex-only，两路都没有可用结果为 unavailable。Codex 只接受 ok 且非空的结果，Claude 只接受完整非空的结果。两路都可用时，同一问题两路都提出记 CONFIRMED，只有一路提出的记 DISAGREE，再用完整产物和仓库证据核实；只有一路可用时共识记 N/A，两个计数为 0；单独外审始终只采用一份结果，两个计数为 0。都不可用时，Case 说明没有外部意见、继续之后的完整主审，不声称主审已经完成；其他流程保留已取得的主审结果，不虚构证据。
 
 ## Flow
 
 ```text
-preflight → standalone Plan Review → Codex 宿主：空；Claude：关闭则整段跳过，否则 probe.exitCode 判断
-          → standalone 工程评审 → Codex 宿主：空；Claude：关闭则整段跳过，否则 probe.exitCode 判断
-          → 其他 Codex → 明示 unavailable
-          → 其他 Claude → 配置关闭 → 不探测；否则 probe.exitCode 判断
-pass → standalone Plan Review → Codex 宿主：空；Claude：同一输入先 Codex，不可用或失败才全新 Claude 一次
-     → standalone 工程评审 → Codex 宿主：空；Claude：同一输入先 Codex，不可用或失败才 Claude
-     → 其他 Codex → 单宿主复核、零共识
-     → 其他 Claude → 完整共同基础（Case 使用最新 Plan 修订和同一实际 CASE）→ 盲审返回 → 上下文复核 → 两路尝试结束 → 综合
-Case 上下文 → 仅当时已有准备观察、决定与待核问题 → 真实意见进入之后的完整主审
-独立需求／工程结果 → 一份有效：codex-only 或 subagent-only，零共识；都不可用：说明并继续，不写外部记录
-其他结果 → 双路有效：综合；单路：零共识
-皆不可用 → Case：明确没有外部意见，继续之后的完整主审，不声称主审已完成
-         → 其他流程：保留该流程已经取得的主审结果，不虚构证据
-结束 → 清理提示文件；失败只报告，不抹掉证据
+preflight
+  单独运行的 plan-review／工程评审 → Codex 宿主：空
+                                 → Claude 宿主：配置关闭 → 整段跳过
+                                               启用 → 打印标准步骤和关闭方法 → probe 一次读 exitCode
+  Autoplan／Case → Codex 宿主：明示 unavailable
+                 → Claude 宿主：配置关闭 → 不探测；启用 → probe 一次读 exitCode
+pass
+  单独外审 → 同一输入（Plan 超过 30KB 截断并注明）→ Codex 一次，最多五分钟
+           → 不可用或失败 → 全新 Claude 一次，最多五分钟
+  Autoplan／Case → 共用完整材料 → 盲审 Claude
+                 → Codex 可用：盲审返回后写上下文提示（不含盲审输出）→ Codex
+                 → Codex 关闭或不可用：只用盲审一路
+  Codex 宿主上的 Autoplan／Case → 不派外部复核方，unavailable，计数为 0
+结果
+  单独外审 → 一份有效：codex-only 或 subagent-only，计数为 0
+           → 都不可用：说明并继续，不写外部记录
+  两路都可用 → codex+subagent：两路都提出记 CONFIRMED，只有一路提出记 DISAGREE 再核实
+  只有一路 → 对应 source，共识 N/A，计数为 0
+  都不可用 → Case：说明没有外部意见，继续之后的完整主审，不声称主审已完成
+           → 其他流程：保留已取得的主审结果，不虚构证据
+结束 → 本次实际发起的调用结束并保留证据后，删除已生成的提示文件；删除失败只报告，不抹掉证据
 ```
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| Plan Review 预检 | 关闭或 Codex 宿主跳过，不换 Claude | Claude 宿主启用时 probe 一次并读取 exitCode | 两宿主、开关和字段断言 |
-| 工程评审预检 | 关闭或 Codex 宿主跳过，不换 Claude | Claude 宿主启用时 probe 一次并读取 exitCode | 两宿主、开关和字段断言 |
-| 工程评审执行 | 同一输入最多取得一份外部结果 | Codex 成功不再派 Claude；不可用、超时、失败或空输出才派新 Claude 一次 | 生成指令分支；独立模型调用证据另行验证 |
-| Claude 其他预检 | 一次并复用 | disabled 不 probe；否则读 exitCode | 开关和字段断言 |
-| Plan Review 执行 | 同一封闭输入最多取得一份外部结果 | 保留 30KB UTF-8 边界；先用现有 Codex 适配器调用一次，成功不再派 Claude；仅不可用、超时、失败或空输出时，用同一提示派全新 Claude 一次；每次最多五分钟，等待真实结果，不自动重试 | Codex 成功、不可用、失败、超时、空结果及 Claude 失败分支；输入、截断、顺序和等待 |
-| 其他 Claude 执行 | 基础相同、上下文不同；Case 使用实际用例及准备上下文，不虚构主审已完成 | 盲审返回前不写 contextual 文件；Case 完整主审位于该复核之后 | 三阶段输出断言及 Case 时机、真实输入边界 |
-| 其他 Codex 执行 | 单宿主、不假造外部声部 | 明确 unavailable 和零计数 | 三阶段输出断言 |
-| 结果降级与清理 | Codex 只接受 ok 且非空，Claude 只接受完整非空结果；双路流程缺一路无共识，独立单份外审共识始终为零 | 解析实际结果、保留证据再清理；失败只报告，不抹掉证据 | 四种 source 和规则 |
-| Case 两路皆不可用 | 说明没有外部意见，仍进入之后的完整主审 | 保留当时真实准备材料，不把未执行的主审说成已完成 | 时机、降级与后续主审三者一致 |
+| 单独外审预检 | Codex 宿主不生成；关闭则整段跳过、不换 Claude；启用时打印标准步骤和关闭方法 | Claude 宿主启用时 probe 一次并读取 exitCode | 两宿主、开关、提示行和字段断言 |
+| 单独外审执行 | 同一输入最多取得一份外部结果 | Plan 超过 30KB 在 UTF-8 字符边界截断并注明；先 Codex 一次，成功不再派 Claude；不可用、超时、失败或空输出才用同一提示派全新 Claude 一次；每次最多五分钟，等待真实结果，不自动重试 | Codex 成功、不可用、失败、超时、空结果及 Claude 失败分支；输入、截断、顺序和等待 |
+| Autoplan／Case 预检 | 一次并复用 | 关闭不 probe；否则读 exitCode | 开关和字段断言 |
+| Autoplan／Case 执行 | 共用完整材料、上下文不同；Codex 关闭或不可用只跑盲审 | 盲审返回前不写上下文提示，上下文提示不含盲审输出；Case 的完整主审在这次复核之后 | 三阶段输出断言、隔离规则及 Case 时机 |
+| Codex 宿主上的 Autoplan／Case | 不派外部复核方 | 明确 unavailable，计数为 0 | 三阶段输出断言 |
+| 结果解释 | Codex 只接受 ok 且非空，Claude 只接受完整非空结果 | 两路都可用记 CONFIRMED／DISAGREE；只有一路共识 N/A、计数为 0；单独外审计数为 0 | 四种 source 和计数规则 |
+| Case 两路都不可用 | 说明没有外部意见，仍进入之后的完整主审 | 保留当时真实准备材料，不把未执行的主审说成已完成 | 时机、降级与后续主审三者一致 |
+| 清理 | 本次实际发起的调用结束并保留证据后，删除已生成的提示文件 | 删除失败只报告，不抹掉证据 | 清理时机 |
 
 ## Dependencies
 
-BuildContext；已有配置、Codex 适配器和宿主 Claude 调用；本模块仅生成规则，不探测、不调用模型。
+BuildContext；已有配置（`codex_reviews`）、Codex 适配器（含缓存搜索设置）和宿主 Claude 调用；本模块仅生成规则，不探测、不调用模型。
 
 ## Tests
 

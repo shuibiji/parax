@@ -208,7 +208,7 @@ metadata:
 4. 每个 section 是否只有一个任务；
 5. 每个 card 是否确实必要；
 6. motion 是否改善层级或氛围；
-7. 删除装饰 shadow 后设计是否仍然成立。
+7. 去掉所有装饰性阴影后，设计是否仍然精致、有质感。
 
 ### AI Slop Blacklist
 
