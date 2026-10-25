@@ -156,10 +156,12 @@ describe("routing probe", () => {
     test.each([
         ["claude", join(".claude", "CLAUDE.md"), "CLAUDE.md"],
         ["codex", join(".codex", "AGENTS.md"), "AGENTS.md"],
-    ] as const)("reports malformed %s routing as error, even next to a complete block", (host, global, project) => {
+    ] as const)("treats an edited %s routing section as present and an unreadable file as error", (host, global, project) => {
         const file = join(home, global);
         mkdirSync(dirname(file), {recursive: true});
-        writeFileSync(file, "## Skill routing\n\nBroken\n", "utf8");
+        writeFileSync(file, "## Skill routing\n\nMy own rules\n", "utf8");
+        expect(runProbe(host)).toContain("RESULT: yes false");
+        writeFileSync(file, Buffer.from([0xff, 0x0a]));
         expect(runProbe(host)).toContain("RESULT: error false");
         writeRouting(join(sandbox, project), host);
         expect(runProbe(host)).toContain("RESULT: error false");
@@ -181,7 +183,7 @@ describe("routing injection", () => {
         expect(claude).toContain("keep invoking Skills manually");
         expect(claude).toContain("parax-routing-write.ts --host claude");
         expect(claude).toContain("one complete JSON object");
-        expect(claude).toContain("do not treat a malformed routing section as absent");
+        expect(claude).toContain("the global or project instruction file could not be read");
         expect(claude).toContain("parax-config.ts set routing_declined true");
         expect(claude).toContain("invoke /parax:plan");
         expect(claude).not.toMatch(/Local|Shared|artifact scope|migrat|parax-artifacts/i);

@@ -22,7 +22,7 @@ describe("genRoutingInjection", () => {
 
     test("reports a rejected instruction file and stops", () => {
         expect(CLAUDE).toContain("If `HAS_ROUTING` is `error`");
-        expect(CLAUDE).toContain("`ROUTING_STATUS` and stop this setup; do not treat a malformed routing section as absent.");
+        expect(CLAUDE).toContain("`ROUTING_STATUS` and stop this setup.");
     });
 
     test("asks the registered question with its two stable option keys and commands", () => {

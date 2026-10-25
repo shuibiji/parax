@@ -36,13 +36,13 @@
 
 ```text
 SESSION_KIND 是 spawned ─▶ 静默跳过
-HAS_ROUTING=error ─▶ 说明全局或项目说明文件无法解析，报告 ROUTING_STATUS，停止这一步；坏的路由段不当作没有
+HAS_ROUTING=error ─▶ 说明全局或项目说明文件读不了，报告 ROUTING_STATUS，停止这一步
 HAS_ROUTING=no 且 ROUTING_DECLINED=false
  ─▶ 用提问工具问用户（用户当前的语言），选项键、文件路径、Skill 名和命令原样；
     这是登记过的问题（preamble-routing-injection），选项 label 用登记键 accept、decline，说明写在 description：
       A 把路由规则写进全局说明文件（推荐）
           ─▶ bun parax-routing-write.ts --host <宿主>
-             写入器把固定规则块追加进全局说明文件并读回确认；已经有同样的规则块就不重复写；文件有问题时不改，报错停下
+             写入器把固定规则块接到全局说明文件末尾并读回确认；文件里已经有 `## Skill routing` 一节就不写；文件读不了时不改，报错停下
           ─▶ 命令退出 0 且返回一个完整 JSON 才算成功，成功后报告文件路径；失败就报告错误，不说已启用
       B 不用，手动调用 ─▶ parax-config.ts set routing_declined true，并告诉用户怎么改回
 HAS_ROUTING=yes 或 ROUTING_DECLINED=true ─▶ 跳过

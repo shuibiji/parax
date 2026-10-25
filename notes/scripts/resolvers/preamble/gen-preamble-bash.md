@@ -12,7 +12,7 @@
 |---|---|---|
 | `SLUG` | 项目标识 | 项目标识、各 Skill |
 | `REPO_ROOT` | 仓库最上层目录（不是 Git 仓库时是当前目录） | 各 Skill |
-| `HAS_ROUTING`、`ROUTING_STATUS`、`ROUTING_DECLINED` | 路由规则是否已写入（按当前宿主的全局说明文件、项目最上层目录的同名文件的顺序检查：任一处读不了或格式坏是 error；都读得了时，任一处有完整的路由规则块是 yes，两处都没有是 no；文件不存在算没有，不算出错）、检查结果、用户是否拒绝过 | 路由提议 |
+| `HAS_ROUTING`、`ROUTING_STATUS`、`ROUTING_DECLINED` | 路由规则是否已写入（按当前宿主的全局说明文件、项目最上层目录的同名文件的顺序检查：任一处读不了是 error；都读得了时，任一处有 `## Skill routing` 一节是 yes，两处都没有是 no；文件不存在算没有，不算出错）、检查结果、用户是否拒绝过 | 路由提议 |
 | `EXPLAIN_LEVEL`、`EXPLAIN_PROMPTED`、`EXPLAIN_LEVEL_SET` | 回答详略、是否问过、是否明确设置过 | 写作风格、回答详略 |
 | `QUESTION_TUNING` | 是否打开提问偏好 | 提问偏好 |
 | `BRANCH` | 当前分支 | 提问格式 |
@@ -33,7 +33,7 @@
 parax-slug.ts 失败或返回空 ─▶ 打印 ERROR，退出 1 ─▶ 模型说明原因，结束本次 Skill
 打印 SLUG、REPO_ROOT
 parax-routing-write.ts status --host <宿主> --project-root <仓库最上层目录>
-  先查当前宿主的全局说明文件，再查项目最上层目录的同名文件；读不了或格式坏优先算出错，文件不存在算没有
+  先查当前宿主的全局说明文件，再查项目最上层目录的同名文件；读不了算出错，文件不存在算没有
   ├─ 退出 0 ─▶ HAS_ROUTING=yes
   ├─ 退出 3 ─▶ HAS_ROUTING=no
   └─ 其他 ─▶ HAS_ROUTING=error
@@ -69,7 +69,7 @@ parax-learning.ts stats 读本项目经验
 | 运行时缺失 | 打印 PARAX_RUNTIME: unavailable 和修复办法，后面的命令不执行，退出 0；模型按安全默认值继续用户的任务，并告诉用户怎么修 | 同上 | `test/preamble-bash-execution.test.ts`：缺运行时打印降级状态、退出 0、不打印其他状态值；`test/gen-preamble-bash.test.ts`：生成文字写明降级后的默认值并继续 |
 | 项目标识 | 非空、能当文件名 | `parax-slug.ts` | `test/preamble-bash-execution.test.ts`：打印非空且能当文件名的 SLUG |
 | 项目标识取不到或为空 | 打印 ERROR，退出 1；模型说明原因，结束本次 Skill | 同上 | `test/preamble-bash-execution.test.ts`：取不到项目标识就停 |
-| 路由检查退出 0、3、其他 | yes、no、error：任一处读不了或格式坏为 error；都没出错时，任一处有完整的路由规则块为 yes，两处都没有为 no | `parax-routing-write.ts status` | `test/routing-probe.test.ts`：两个宿主的全局、项目、都有、都没有和格式坏五种情况 |
+| 路由检查退出 0、3、其他 | yes、no、error：任一处读不了为 error；都读得了时，任一处有 `## Skill routing` 一节为 yes，两处都没有为 no | `parax-routing-write.ts status` | `test/routing-probe.test.ts`：两个宿主的全局、项目、都有、都没有、改过的一节和读不了几种情况 |
 | 会话类型不认识 | 当 interactive | `parax-session-kind.ts` | `test/preamble-bash-execution.test.ts`：只打印两种会话类型之一 |
 | 布尔配置读不出 | 当 false | `parax-config.ts` | `test/preamble-bash-execution.test.ts`：布尔偏好只打印 true 或 false |
 | 标记文件 | 存在打印 yes，否则 no | `[ -f ... ]` | `test/preamble-bash-execution.test.ts`：标记状态只打印 yes 或 no |

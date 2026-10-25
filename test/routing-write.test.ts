@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证全局路由规则写入的幂等、异常和并发行为
+ * @fileoverview 验证全局路由规则检查和写入的幂等与异常行为
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -11,7 +11,6 @@ import {
     readFileSync,
     rmSync,
     statSync,
-    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {homedir, tmpdir} from "node:os";
@@ -123,7 +122,7 @@ describe("routing Skill wiring", () => {
         expect(setup).toContain(
             "parax-routing-write.ts --host claude",
         );
-        expect(setup).toContain("do not treat a malformed routing section as absent");
+        expect(setup).toContain("the global or project instruction file could not be read");
         expect(setup).toContain("parax-config.ts set routing_declined true");
     });
 });
@@ -198,38 +197,19 @@ describe("routing instruction writer", () => {
     });
 
     /**
-     * 验证符号链接不会成为正式指令文件
+     * 验证已有 Skill routing 一节就算有，文件不变
      */
-    test("rejects a symlink without changing its target", () => {
-        const fx = fixture();
-        const path = routingInstructionPath("claude", fx.env);
-        const target = join(fx.root, "shared-claude.md");
-        mkdirSync(dirname(path), {recursive: true});
-        writeFileSync(target, "# Shared rules\n", "utf8");
-        symlinkSync(target, path);
-        expect(() => writeRoutingInstructions(
-            "claude",
-            routingBlockForHost("claude"),
-            fx.env,
-        )).toThrow(/symbolic link|regular file/i);
-        expect(lstatSync(path).isSymbolicLink()).toBe(true);
-        expect(readFileSync(target, "utf8")).toBe("# Shared rules\n");
-    });
-
-    /**
-     * 验证已有非规范路由节点不会冒充有效配置
-     */
-    test("rejects a noncanonical routing section without changing bytes", () => {
+    test("treats an existing Skill routing section as present without changing bytes", () => {
         const fx = fixture();
         const path = routingInstructionPath("claude", fx.env);
         const existing = "# Existing\n\n## Skill routing\n\nCustom rules\n";
         mkdirSync(dirname(path), {recursive: true});
         writeFileSync(path, existing, "utf8");
-        expect(() => writeRoutingInstructions(
+        expect(writeRoutingInstructions(
             "claude",
             routingBlockForHost("claude"),
             fx.env,
-        )).toThrow(/canonical|routing section/i);
+        )).toEqual({changed: false, path});
         expect(readFileSync(path, "utf8")).toBe(existing);
     });
 
@@ -248,110 +228,20 @@ describe("routing instruction writer", () => {
     });
 
     /**
-     * 验证代码围栏和相似文本不会冒充固定标题
+     * 验证读不出来的字节会报错且文件不变
      */
-    test("requires a live exact H2 before treating routing as present", () => {
-        const mutations = [
-            "# Existing\n\nMention ## Skill routing inline.\n",
-            "# Existing\n\n```md\n## Skill routing\n```\n",
-            "# Existing\n\n### Skill routing\n",
-            "# Existing\n\n## Skill routing extra\n",
-            "# Existing\n\n> ## Skill routing\n",
-        ];
-        const skipped: number[] = [];
-        for (const [index, existing] of mutations.entries()) {
-            const fx = fixture();
-            const path = routingInstructionPath("claude", fx.env);
-            mkdirSync(dirname(path), {recursive: true});
-            writeFileSync(path, existing, "utf8");
-            const result = writeRoutingInstructions(
-                "claude",
-                routingBlockForHost("claude"),
-                fx.env,
-            );
-            if (!result.changed) {
-                skipped.push(index);
-            }
-            expect(readFileSync(path, "utf8")).toBe(
-                `${existing}\n${routingBlockForHost("claude")}\n`,
-            );
-        }
-        expect(skipped).toEqual([]);
-    });
-
-    /**
-     * 验证未闭合代码围栏不会吞掉新增标题
-     */
-    test("rejects an unclosed Markdown fence without changing bytes", () => {
+    test("rejects undecodable bytes without rewriting the file", () => {
         const fx = fixture();
         const path = routingInstructionPath("claude", fx.env);
-        const before = "# Existing\n\n```md\nunfinished\n";
         mkdirSync(dirname(path), {recursive: true});
-        writeFileSync(path, before, "utf8");
+        writeFileSync(path, Buffer.from([0xff, 0x0a]));
+        expect(() => readRoutingInstructions(path)).toThrow("not valid UTF-8");
         expect(() => writeRoutingInstructions(
             "claude",
             routingBlockForHost("claude"),
             fx.env,
-        )).toThrow("unclosed Markdown fence");
-        expect(readFileSync(path, "utf8")).toBe(before);
-    });
-
-    /**
-     * 验证无效正文不会产生部分文件
-     */
-    test("rejects malformed routing blocks without creating a file", () => {
-        const contents = [
-            "",
-            "## Other heading\n",
-            "## Skill routing\n\nOne\n## Skill routing\n\nTwo\n",
-            "## Skill routing\n\0",
-            "## Skill routing\n\nCustom rules\n",
-            routingBlockForHost("codex"),
-        ];
-        const accepted: number[] = [];
-        for (const [index, content] of contents.entries()) {
-            const fx = fixture();
-            try {
-                writeRoutingInstructions("claude", content, fx.env);
-                accepted.push(index);
-            } catch {
-                // 无效正文被拒绝即符合预期
-            }
-            expect(existsSync(routingInstructionPath("claude", fx.env))).toBe(false);
-        }
-        expect(accepted).toEqual([]);
-    });
-
-    /**
-     * 验证指令路径被目录占用时保持原状
-     */
-    test("rejects malformed formal bytes without rewriting the file", () => {
-        const block = routingBlockForHost("claude");
-        const mutations: Array<string | Buffer> = [
-            `${block.replaceAll("\n", "\r\n")}\r\n`,
-            block,
-            `${block}\n\n`,
-            `${block}\n\0`,
-            Buffer.from([0xff, 0x0a]),
-            `${block}\n\n${block}\n`,
-        ];
-        const accepted: number[] = [];
-        for (const [index, content] of mutations.entries()) {
-            const fx = fixture();
-            const path = routingInstructionPath("claude", fx.env);
-            mkdirSync(dirname(path), {recursive: true});
-            writeFileSync(path, content);
-            const before = readFileSync(path);
-            try {
-                readRoutingInstructions(path, "claude");
-                accepted.push(index);
-            } catch {
-                // 无效正式字节被拒绝即符合预期
-            }
-            expect(() => writeRoutingInstructions("claude", block, fx.env)).toThrow();
-            expect(readFileSync(path)).toEqual(before);
-        }
-        expect(accepted).toEqual([]);
+        )).toThrow("not valid UTF-8");
+        expect(readFileSync(path)).toEqual(Buffer.from([0xff, 0x0a]));
     });
 
     test("does not replace a directory occupying the instruction path", () => {
@@ -366,69 +256,7 @@ describe("routing instruction writer", () => {
         expect(lstatSync(path).isDirectory()).toBe(true);
     });
 
-    test("cleans recognized atomic temps and preserves unrelated files", () => {
-        const fx = fixture();
-        const path = routingInstructionPath("claude", fx.env);
-        writeRoutingInstructions("claude", routingBlockForHost("claude"), fx.env);
-        const interrupted = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
-        const unrelated = `${path}.backup`;
-        writeFileSync(interrupted, "partial\n");
-        writeFileSync(unrelated, "backup\n");
-        expect(writeRoutingInstructions(
-            "claude",
-            routingBlockForHost("claude"),
-            fx.env,
-        ).changed).toBe(false);
-        expect(existsSync(interrupted)).toBe(false);
-        expect(readFileSync(unrelated, "utf8")).toBe("backup\n");
-    });
-
-    /**
-     * 验证中断进程留下的失效锁可以回收
-     */
-    test("reclaims a lock left by an interrupted writer", () => {
-        const fx = fixture();
-        const path = routingInstructionPath("claude", fx.env);
-        const lock = `${path}.lock`;
-        mkdirSync(lock, {recursive: true});
-        writeFileSync(join(lock, "owner.json"), JSON.stringify({
-            pid: 2_147_483_647,
-            token: "interrupted-writer",
-            createdAt: Date.now(),
-        }));
-        expect(writeRoutingInstructions(
-            "claude",
-            routingBlockForHost("claude"),
-            fx.env,
-        ).changed).toBe(true);
-        expect(existsSync(lock)).toBe(false);
-    });
-
-    /**
-     * 验证并发进程只写入一个路由区块
-     */
-    test("serializes concurrent writers into one routing block", async () => {
-        const fx = fixture();
-        const results = await Promise.all(
-            Array.from({length: 16}, () => runCli(fx.env, "claude")),
-        );
-        for (const result of results) {
-            expect(result.exitCode, result.stderr).toBe(0);
-        }
-        const records = results.map((result) => JSON.parse(result.stdout) as {
-            changed: boolean;
-            path: string;
-        });
-        expect(records.filter(({changed}) => changed)).toHaveLength(1);
-        expect(new Set(records.map(({path}) => path))).toEqual(new Set([
-            routingInstructionPath("claude", fx.env),
-        ]));
-        const written = readFileSync(records[0]!.path, "utf8");
-        expect(written.match(/^## Skill routing$/gm)).toHaveLength(1);
-        expect(written).toBe(`${routingBlockForHost("claude")}\n`);
-    });
-
-    test("checks both locations and prefers a validated global block", () => {
+    test("checks both locations and prefers the global section", () => {
         const fx = fixture();
         const project = join(fx.root, "project");
         mkdirSync(project);
@@ -447,17 +275,9 @@ describe("routing instruction writer", () => {
         expect(inspectRoutingInstructions("claude", project, fx.env).effective).toBe("project");
         writeRoutingInstructions("claude", routingBlockForHost("claude"), fx.env);
         expect(inspectRoutingInstructions("claude", project, fx.env).effective).toBe("global");
-
-        writeFileSync(
-            projectRoutingInstructionPath("claude", project),
-            "## Skill routing\n\nBroken\n",
-        );
-        expect(() => inspectRoutingInstructions("claude", project, fx.env)).toThrow(
-            /canonical.*project.*CLAUDE\.md|project.*CLAUDE\.md.*canonical/i,
-        );
     });
 
-    test("returns closed status JSON for valid absence and project routing", async () => {
+    test("returns closed status JSON for absence, project routing and an unreadable file", async () => {
         const fx = fixture();
         const project = join(fx.root, "project");
         mkdirSync(project);
@@ -482,17 +302,17 @@ describe("routing instruction writer", () => {
         expect(active.exitCode, active.stderr).toBe(0);
         expect(JSON.parse(active.stdout)).toMatchObject({effective: "project"});
 
-        writeFileSync(join(project, "CLAUDE.md"), "## Skill routing\n\nBroken\n");
-        const malformed = await runCliArgs(fx.env, [
+        writeFileSync(join(project, "CLAUDE.md"), Buffer.from([0xff, 0x0a]));
+        const unreadable = await runCliArgs(fx.env, [
             "status",
             "--host",
             "claude",
             "--project-root",
             project,
         ], project);
-        expect(malformed.exitCode).toBe(1);
-        expect(malformed.stdout).toBe("");
-        expect(malformed.stderr).toContain(join(project, "CLAUDE.md"));
+        expect(unreadable.exitCode).toBe(1);
+        expect(unreadable.stdout).toBe("");
+        expect(unreadable.stderr).toContain(join(project, "CLAUDE.md"));
     });
 
     /**

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 严格检查宿主全局和项目路由规则，并写入全局路由规则
+ * @fileoverview 检查宿主全局和项目路由规则，并写入全局路由规则
  */
 import {realpathSync} from "node:fs";
 

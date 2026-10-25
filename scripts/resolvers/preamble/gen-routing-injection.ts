@@ -24,8 +24,8 @@ export function genRoutingInjection(
 
 If \`SESSION_KIND\` is \`spawned\`, skip this section silently.
 
-If \`HAS_ROUTING\` is \`error\`, the global or project instruction file could not be parsed. Report
-\`ROUTING_STATUS\` and stop this setup; do not treat a malformed routing section as absent.
+If \`HAS_ROUTING\` is \`error\`, the global or project instruction file could not be read. Report
+\`ROUTING_STATUS\` and stop this setup.
 
 If \`HAS_ROUTING\` is \`no\` AND \`ROUTING_DECLINED\` is \`false\`: ask once with AskUserQuestion, in the
 user's current language, whether to add the ParaX routing rules to the global instruction file or
@@ -46,9 +46,9 @@ If \`accept\`: run:
 bun ${binDir}parax-routing-write.ts --host ${host}
 \`\`\`
 
-The writer appends this fixed block to the global instruction file and reads the file back to
-confirm it. When the same block is already there it does not write it again; when the file has a
-problem it leaves the file unchanged and stops with an error:
+The writer appends this fixed block to the end of the global instruction file and reads the file
+back to confirm it. When the file already has a \`## Skill routing\` section it writes nothing;
+when the file cannot be read it leaves the file unchanged and stops with an error:
 
 \`\`\`markdown
 ${routingBlockForHost(host)}
