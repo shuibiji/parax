@@ -17,7 +17,7 @@
 
 | 用户意图 | Skill |
 |---|---|
-| 新需求、产品想法、拆解功能、写可实施的需求规格 | plan |
+| 新需求、拆解功能、写可实施的需求规格 | plan |
 | 需求方向和范围评审 | plan-review |
 | 架构和工程方案评审 | plan-eng-review |
 | 设计系统、计划的设计评审 | design-consultation 或 plan-design-review |

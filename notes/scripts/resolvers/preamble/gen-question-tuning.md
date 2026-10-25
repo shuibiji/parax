@@ -6,7 +6,7 @@
 
 生成 “Question Tuning” 一节，只在二级前言里：用户可以让某个问题不再问、一定问，或者只在必须由用户决定的单向问题上问、其他按推荐项处理（单向问题必须由用户亲自回答，判定见[提问登记表](../../question-registry.md)）。启动脚本打印 `QUESTION_TUNING: false` 时整节跳过。
 
-登记表路径写成 ParaX 安装目录中的完整路径 `${PARAX_ROOT}/scripts/question-registry.ts`，避免在用户仓库里找错文件。当前 Skill 在登记表里有带选项的问题时，列出这些问题的选项键。问登记过的问题时，每个选项的 label 用登记的稳定选项键，解释和代价写在用户语言的 description 里；本次选项和稳定键对不上时，按[提问登记表](../../question-registry.md)的匹配规则处理。记录时 `user_choice` 和 `recommended` 用选项键，不用显示的字母。
+登记表路径写成 ParaX 安装目录中的完整路径 `${PARAX_ROOT}/scripts/question-registry.ts`，避免在用户仓库里找错文件。当前 Skill 和前言在登记表里有带选项的问题时，列出这些问题的选项键。问登记过的问题时，每个选项的 label 用登记的稳定选项键，解释和代价写在用户语言的 description 里；本次选项和稳定键对不上时，按[提问登记表](../../question-registry.md)的匹配规则处理。记录时 `user_choice` 和 `recommended` 用选项键，不用显示的字母。
 
 两个宿主不同：Claude 由提问相关钩子负责拦截和记录；Codex 上本节不用钩子，偏好检查和日志命令都由模型自己执行。
 
@@ -63,7 +63,7 @@ bun parax-question-preference.ts --write '{"question_id":...,"preference":...,"s
 | 没通过提问工具拿到回答（Claude） | 取得能唯一对应这道题的真实回答后，模型按共享问题日志用 source=agent 记一条，已有记录按去重规则处理；没有回答不记，不为记录重问 | 同上 | 同上 |
 | 正常提问（Codex） | 生成事件编号，加两个标记，自己记 agent 日志 | 同上 | 同上 |
 | 模型记日志失败 | 不改已取得的选择，不重问，不说已保存 | 同上 | 同上 |
-| 当前 Skill 有登记的带选项问题 | 列出选项键 | `listQuestions` | 同上 |
+| 当前 Skill 或前言有登记的带选项问题 | 列出选项键 | `listQuestions` | 同上 |
 | 问登记过的问题 | 选项 label 用稳定选项键，解释写在 description；对不上时按登记表的匹配规则 | 同上 | 同上：生成文字写明 label 规则 |
 | 用户要求调整 | 只认用户当前消息里的 tune:，写偏好 | `parax-question-preference.ts --write` | 同上 |
 | 写偏好被拒（退出 2） | 不重试 | 同上 | 同上 |

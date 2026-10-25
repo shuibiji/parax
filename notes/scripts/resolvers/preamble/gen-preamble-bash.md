@@ -22,14 +22,14 @@
 | `LEARNINGS` | 本项目经验的历史记录条数（`stats` 的 `rawCount`）；超过 5 条时接着列出搜索结果中的前 3 条（`search --limit 3`）；统计或搜索失败时打印错误原因 | 各 Skill 开始工作时参考；正式使用经验按 [Prior Learnings](../gen-prior-learnings.md) |
 | `PARAX_PLAN_MODE` | 计划模式是否开启 | 计划模式 |
 
-启动脚本打印 ERROR 并退出时（运行时目录不存在，或项目标识算不出来），模型把报错原文告诉用户，说明要重新安装或修复 ParaX 运行时（项目标识失败时说明原因），然后结束本次 Skill，不执行后面的步骤。其他检查失败时按下面写的默认值继续。
+运行时目录里没有 bin 目录时，启动脚本打印 `PARAX_RUNTIME: unavailable` 和修复办法，不再执行后面的命令，退出码为 0；模型按安全默认值继续用户的任务：会话类型当 interactive，计划模式当未开启，一次性提示都不出（标记文件没写，等下次正常运行再提示），并告诉用户重新安装或修复 ParaX 运行时。项目标识算不出来时，启动脚本打印 ERROR 并退出，模型把报错原文告诉用户，说明项目标识为什么算不出来，然后结束本次 Skill，不执行后面的步骤。其他检查失败时按下面写的默认值继续。
 
 三个标记文件放在状态目录 `${PARAX_STATE_ROOT:-$HOME/.parax}` 下：`.explain-prompted`、`.activated`、`.first-loop-tip-shown`。后两个是只展示的首次提示用的，由本脚本按启动前读到的状态写好（第一次运行不论有没有项目提示都写 `.activated`）；`.explain-prompted` 是要提问的，由回答详略一节在用户完成选择、或确认用户已经用命令设置过之后写。
 
 ## Flow
 
 ```text
-运行时目录里没有 bin 目录 ─▶ 打印 ERROR，退出 1 ─▶ 模型告诉用户怎么修，结束本次 Skill
+运行时目录里没有 bin 目录 ─▶ 打印 PARAX_RUNTIME: unavailable，退出 0 ─▶ 模型按安全默认值继续用户的任务，并告诉用户怎么修
 parax-slug.ts 失败或返回空 ─▶ 打印 ERROR，退出 1 ─▶ 模型说明原因，结束本次 Skill
 打印 SLUG、REPO_ROOT
 parax-routing-write.ts status --host <宿主> --project-root <仓库最上层目录>
@@ -66,7 +66,7 @@ parax-learning.ts stats 读本项目经验
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 正常运行 | 退出 0，逐行打印各值 | 生成的 Bash 块 | `test/preamble-bash-execution.test.ts`：正常退出；各 Skill 用同一段脚本 |
-| 运行时缺失 | 打印 ERROR，退出 1；模型告诉用户怎么修，结束本次 Skill | 同上 | `test/preamble-bash-execution.test.ts`：缺运行时就停；`test/gen-preamble-bash.test.ts`：生成文字写明报错后停止 |
+| 运行时缺失 | 打印 PARAX_RUNTIME: unavailable 和修复办法，后面的命令不执行，退出 0；模型按安全默认值继续用户的任务，并告诉用户怎么修 | 同上 | `test/preamble-bash-execution.test.ts`：缺运行时打印降级状态、退出 0、不打印其他状态值；`test/gen-preamble-bash.test.ts`：生成文字写明降级后的默认值并继续 |
 | 项目标识 | 非空、能当文件名 | `parax-slug.ts` | `test/preamble-bash-execution.test.ts`：打印非空且能当文件名的 SLUG |
 | 项目标识取不到或为空 | 打印 ERROR，退出 1；模型说明原因，结束本次 Skill | 同上 | `test/preamble-bash-execution.test.ts`：取不到项目标识就停 |
 | 路由检查退出 0、3、其他 | yes、no、error：任一处读不了或格式坏为 error；都没出错时，任一处有完整的路由规则块为 yes，两处都没有为 no | `parax-routing-write.ts status` | `test/routing-probe.test.ts`：两个宿主的全局、项目、都有、都没有和格式坏五种情况 |

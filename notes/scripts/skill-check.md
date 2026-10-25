@@ -13,7 +13,7 @@
 
 另外还做三项检查：
 
-- 浏览器调用：在仓库里所有技能主文件和分段文件（包括手写技能）中，找出每一处 `parax-browser.ts <命令>`，按浏览器命令行自己的规则检查：命令名在命令清单里；命令行选项是这个命令允许的，需要值的选项后面要有值；参数个数符合这个命令的要求（例如 `snapshot` 不接受额外参数）。调用里的占位说明（如 `"<exact-page-url>"`）当作普通参数，不展开也不执行；行尾 `|| exit $?` 这类 shell 写法不算浏览器参数。不合格就判失败，并报告文件和行号。
+- 浏览器调用：在仓库里所有技能主文件和分段文件（包括手写技能）的 bash 代码块中，找出每一处 `parax-browser.ts <命令>`。命令名必须在浏览器命令清单里；`snapshot` 的参数再按浏览器命令行自己的规则检查（`snapshot` 不接受位置参数）。只拆出命令名和参数，不展开占位说明或变量（如 `"<exact-page-url>"`、`"${DESIGN_AUDIT_WIDTH}"`），也不执行命令；行尾 `|| exit $?` 这类 shell 写法不算浏览器参数。不合格就判失败，并报告文件和行号。
 - 没有模板的技能文件：`skills/` 下有 `SKILL.md` 却没有 `SKILL.md.tmpl` 的目录，按构建入口的规则区分：没有生成标记的是手写技能，列出来提醒，不算失败；带生成标记的是模板已删的旧产物，由构建入口的只读比对判失败。
 - 源码目录里不能出现 Codex 产物目录 `.agents`：出现就判失败，并留在原处不删。
 
@@ -32,8 +32,8 @@
            ├─ 还残留 Claude 的技能安装路径 .claude/skills ─▶ 失败
            └─ 都没有 ─▶ 通过
       ─▶ 删除临时目录
-检查仓库里所有技能文件中的浏览器调用
- ├─ 命令名、选项、选项的值或参数个数不符合浏览器命令行的规则 ─▶ 失败，报告文件和行号
+检查仓库里所有技能文件 bash 代码块中的浏览器调用
+ ├─ 命令名不在命令清单里，或 snapshot 带了命令行规则不允许的参数 ─▶ 失败，报告文件和行号
  └─ 都符合 ─▶ 通过
 skills/ 下没有模板的技能文件
  ├─ 没有生成标记（手写技能）─▶ 列出来提醒，不影响结果
@@ -57,7 +57,7 @@ skills/ 下没有模板的技能文件
 | Codex 生成的技能目录缺 `SKILL.md` | FAILED | Codex 逐个检查 | 缺文件时判为失败 |
 | Codex 生成的技能里还残留 `/parax-<名字>` 或 `/parax:<名字>` | FAILED；识别规则与 [host-docs](host-docs.md) 的调用改写相同，后面紧跟小写字母、数字或 `. _ / -` 中任一字符的不算（如 `bin/parax-plan.ts`） | 同上 | 两种写法的残留都判为失败，文件名不误判 |
 | Codex 生成的技能里还残留 `.claude/skills` 路径 | FAILED，报告技能和位置 | 同上 | 残留 Claude 技能安装路径判为失败 |
-| 浏览器调用的命令名、选项、选项的值或参数个数不合规则 | FAILED，报告文件和行号 | 浏览器调用检查 | 写错命令、用了不允许的选项、选项缺值、`snapshot` 带多余参数都判为失败 |
+| 浏览器调用的命令名不在命令清单里，或 `snapshot` 的参数不合规则 | FAILED，报告文件和行号 | 浏览器调用检查 | 写错命令、`snapshot` 带位置参数判为失败；其余命令只检查命令名，参数保留原文 |
 | 手写技能（没有模板也没有生成标记） | 列出来提醒，不影响结果；其中的浏览器调用照样检查 | 汇总 | 手写技能出现在提醒里，写错的浏览器调用仍判失败 |
 | 模板已删的旧产物（带生成标记） | 由构建入口的只读比对判失败 | 同上 | 结果为 FAILED |
 | 源码目录里有 `.agents` | FAILED，不删除它 | 汇总 | `test/skill-check-freshness.test.ts`：源码目录里意外的 Codex 产物导致失败且不被删除 |
@@ -65,7 +65,7 @@ skills/ 下没有模板的技能文件
 
 ## Dependencies
 
-`hosts/index.ts` 的宿主注册表；`scripts/gen-skill-docs.ts` 的命令行（`--dry-run`、`PARAX_HOST`、`PARAX_GENERATED_ROOT`）；`bin/parax-browser.ts` 与 `lib/browser-commands.ts` 的命令清单和参数规则；[host-docs](host-docs.md) 的调用改写规则。
+`hosts/index.ts` 的宿主注册表；`scripts/gen-skill-docs.ts` 的命令行（`--dry-run`、`PARAX_HOST`、`PARAX_GENERATED_ROOT`）；`bin/parax-browser.ts` 的命令清单和命令行规则（用于检查 `snapshot` 参数）；[host-docs](host-docs.md) 的调用改写规则。
 
 ## Tests
 

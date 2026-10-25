@@ -4,9 +4,9 @@
 
 `scripts/resolvers/gen-design-html-policy.ts`：生成单页原型来源选择、实现、预览和交付规则。
 
-无参数。用户明确指定的来源或已有 Plan 优先；否则独立发现批准图片、已有成品、Plan 和未批准图片。使用准确读取结果，不把目录或图片存在当批准。每次只做一页。
+占位不带参数；生成时从构建上下文取宿主名，只转交给 [Browser Capability Probe](gen-browser-capability-probe.md)，由它给出对应宿主的浏览器能力探测。用户明确指定的来源或已有 Plan 优先；否则独立发现批准图片、已有成品、Plan 和未批准图片。使用准确读取结果，不把目录或图片存在当批准。每次只做一页。
 
-生成前按页面类型选 Pretext 排版方案并说明原因：简单布局、卡片网格用 prepare 加 layout；聊天界面用 prepareWithSegments 加 walkLineRanges；内容密集的页面用 prepareWithSegments 加 layoutNextLine；复杂排版用完整引擎和 layoutWithLines。然后看项目里有没有 React、Svelte、Vue 等前端框架：没有就生成独立 HTML，不提问；有就问生成独立 HTML（推荐）还是该框架的组件，选组件再问 TypeScript 还是 JavaScript。独立 HTML 读取运行时目录里提交的 `assets/pretext/pretext.js`（同目录保留它的 LICENSE）内联进页面；读不到就改用 `https://esm.sh/@chenglou/pretext` 网上导入，并加 `<!-- FALLBACK: ... -->` 注释说明本地文件缺失。框架组件按项目的锁文件选包管理器（bun、pnpm、yarn，都没有就用 npm）把 `@chenglou/pretext` 加进依赖，用标准方式导入。
+生成前按页面类型选 Pretext 排版方案并说明原因：简单布局、卡片网格用 prepare 加 layout；聊天界面用 prepareWithSegments 加 walkLineRanges；内容密集的页面用 prepareWithSegments 加 layoutNextLine；复杂排版用完整引擎和 layoutWithLines。然后看项目里有没有 React、Svelte、Vue：没有就生成独立 HTML，不提问；有就问生成独立 HTML（推荐）还是该框架的组件，选组件再问 TypeScript 还是 JavaScript。独立 HTML 读取运行时目录里提交的 `assets/pretext/pretext.js`（同目录保留它的 LICENSE）内联进页面；读不到就改用 `https://esm.sh/@chenglou/pretext` 网上导入，并加 `<!-- FALLBACK: ... -->` 注释说明本地文件缺失。框架组件按项目的锁文件选包管理器（bun、pnpm、yarn，都没有就用 npm）把 `@chenglou/pretext` 加进依赖，用标准方式导入。
 
 页面批准后，仓库最上层目录没有 DESIGN.md 时，问是否从成品提取设计规范；选创建就按 [Design System Policy](gen-design-system-policy.md) 的 html 分支完整预览、确认后写入并读回，然后再保存成品。成品是 `finalized.html`，或框架组件 `finalized.tsx`、`.jsx`、`.svelte`、`.vue`；同目录的 `finalized.json` 存十个字段：调用方给 `source_mockup`、`source_plan`、`mode`、`pretext_tier`、`framework`、`iterations`、`screen`，写入命令补 `html_file`、`date`、`branch`。`mode` 有四种：approved-mockup（`source_mockup` 是选中的 PNG，`source_plan` 是实际用到的正式 Plan 或 null）、plan-driven（`source_mockup` 为 null，`source_plan` 是正式 Plan）、freeform（两者都为 null）、evolve（分别记录本次实际读取并继续采用的 PNG 和正式 Plan，未采用的为 null）。`framework` 取 vanilla、react、svelte、vue；`iterations` 是本次调用里生成后实际修改的轮数。保存后读回完整元数据和源码核对。
 

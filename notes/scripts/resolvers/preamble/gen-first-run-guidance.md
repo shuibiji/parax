@@ -6,7 +6,7 @@
 
 生成 “First-run guidance (one-time)” 一节，一级、二级前言都有。第一次在这台机器上用 ParaX 时，按项目情况给一句提示；之后再给一次完整流程的提示。提示都用用户当前的语言；Skill 名、命令、状态值和流程顺序保持原样。
 
-这两个提示只展示、不提问，标记由[启动脚本](gen-preamble-bash.md)按启动前读到的状态写好；它打印的 `ACTIVATED`、`FIRST_LOOP_SHOWN` 是写标记之前的值，所以本节按这两个值展示一次，模型不再执行写标记命令。
+这两个提示只展示、不提问，标记由[启动脚本](gen-preamble-bash.md)按启动前读到的状态写好；它打印的 `ACTIVATED`、`FIRST_LOOP_SHOWN` 是写标记之前的值，所以本节按这两个值展示一次。
 
 ## Flow
 
