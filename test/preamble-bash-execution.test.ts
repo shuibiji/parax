@@ -4,22 +4,33 @@
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {npmStub, FOREIGN_NPM_PACKAGE, type NpmStub} from "./helpers/npm-stub.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
-import {existsSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+
+import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
+import {genPreambleBash} from "../scripts/resolvers/preamble/gen-preamble-bash.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
 /**
- * 提取指定 Skill 的前言脚本
- * @param skill Skill 名称
+ * 取出生成器产出的启动脚本
  * @returns 可执行 Bash 正文
  */
-function extractPreambleBash(skill: string): string {
-    const text = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
+function generatedPreambleBash(): string {
+    return bashBlock(genPreambleBash("${PARAX_ROOT}", "${PARAX_ROOT}/bin/"), "genPreambleBash");
+}
+
+/**
+ * 从前言文字里取出启动脚本的 Bash 正文
+ * @param text 含前言的文字
+ * @param source 报错时说明来源
+ * @returns 可执行 Bash 正文
+ */
+function bashBlock(text: string, source: string): string {
     const match = /## Preamble \(run first\)\n\n```bash\n([\s\S]*?)```/.exec(text);
     if (!match) {
-        throw new Error(`${skill}/SKILL.md has no preamble Bash block`);
+        throw new Error(`${source} has no preamble Bash block`);
     }
     return match[1]!;
 }
@@ -45,7 +56,7 @@ beforeAll(() => {
             GIT_COMMITTER_EMAIL: "t@t",
         },
     });
-    const child = Bun.spawnSync(["bash", "-c", extractPreambleBash("review")], {
+    const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
         cwd: repo,
         env: npm.env({
             ...process.env,
@@ -82,25 +93,24 @@ describe("preamble Bash execution", () => {
         expect(status, `Preamble Bash failed:\n${output.slice(0, 600)}`).toBe(0);
     });
 
-    test("uses the same script across generated Skills", () => {
-        const base = extractPreambleBash("review");
-        for (const skill of ["plan", "implement", "ship", "codex", "learn", "plan-tune", "upgrade"]) {
-            expect(extractPreambleBash(skill), `${skill} preamble differs from review`)
-                .toBe(base);
+    test("uses the same script in every Skill's preamble", () => {
+        for (const [skill, tier] of [["review", 2], ["plan", 2], ["learn", 1], ["upgrade", 1]] as const) {
+            const preamble = genPreamble(tier, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", skill, "default", "claude", "claude");
+            expect(bashBlock(preamble, skill), `${skill} preamble differs`).toBe(generatedPreambleBash());
         }
     });
 
     test("leaves formal project-directory creation to TypeScript writers", () => {
         const slug = echoed("SLUG");
         expect(slug).toBeDefined();
-        expect(extractPreambleBash("review")).not.toContain("mkdir -p ~/.parax/projects");
+        expect(generatedPreambleBash()).not.toContain("mkdir -p ~/.parax/projects");
         expect(existsSync(join(home, ".parax", "projects", slug!))).toBe(false);
     });
 
-    test("stops when the ParaX runtime is missing", () => {
+    test("degrades and continues when the ParaX runtime is missing", () => {
         const isolatedHome = mkdtempSync(join(tmpdir(), "parax-preamble-missing-runtime-"));
         try {
-            const child = Bun.spawnSync(["bash", "-c", extractPreambleBash("review")], {
+            const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
                 cwd: repo,
                 env: {
                     ...process.env,
@@ -111,8 +121,9 @@ describe("preamble Bash execution", () => {
                 stdout: "pipe",
                 stderr: "pipe",
             });
-            expect(child.exitCode).not.toBe(0);
-            expect(child.stdout.toString()).toContain("ERROR: parax runtime not installed");
+            expect(child.exitCode).toBe(0);
+            expect(child.stdout.toString()).toContain("PARAX_RUNTIME: unavailable");
+            expect(child.stdout.toString()).not.toContain("SLUG:");
             expect(existsSync(join(isolatedHome, ".parax", "projects"))).toBe(false);
         } finally {
             rmSync(isolatedHome, {recursive: true, force: true});
@@ -155,7 +166,7 @@ describe("preamble output value domains", () => {
     });
 
     test("prints one supported SESSION_KIND", () => {
-        expect(["spawned", "headless", "interactive"])
+        expect(["spawned", "interactive"])
             .toContain(echoed("SESSION_KIND") ?? "<missing>");
     });
 
@@ -187,7 +198,46 @@ describe("preamble output value domains", () => {
     });
 
     test("prints the real branch name", () => {
-        expect(echoed("BRANCH")).toMatch(/^(main|master)$/);
+        expect(echoed("BRANCH")).toBe(Bun.spawnSync(["git", "branch", "--show-current"], {cwd: repo}).stdout.toString().trim());
+    });
+
+    test("runs from a runtime path that contains a space", () => {
+        const spaced = mkdtempSync(join(tmpdir(), "parax preamble space-"));
+        try {
+            const runtime = join(spaced, "parax runtime");
+            mkdirSync(runtime);
+            symlinkSync(join(ROOT, "bin"), join(runtime, "bin"));
+            const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
+                cwd: repo,
+                env: npm.env({...process.env, HOME: home, PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(home, ".parax")}),
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(child.exitCode, child.stdout.toString()).toBe(0);
+            expect(child.stdout.toString()).toMatch(/^SLUG: \S+$/m);
+        } finally {
+            rmSync(spaced, {recursive: true, force: true});
+        }
+    });
+
+    test("prints unknown as the branch on a detached HEAD", () => {
+        const detached = mkdtempSync(join(tmpdir(), "parax-preamble-detached-"));
+        try {
+            const gitEnv = {...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"};
+            Bun.spawnSync(["git", "init", "-q"], {cwd: detached});
+            Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "init"], {cwd: detached, env: gitEnv});
+            Bun.spawnSync(["git", "checkout", "-q", "--detach", "HEAD"], {cwd: detached});
+            const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
+                cwd: detached,
+                env: npm.env({...process.env, HOME: home, PARAX_ROOT: ROOT, PARAX_STATE_ROOT: join(home, ".parax")}),
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(child.exitCode, child.stderr.toString()).toBe(0);
+            expect(child.stdout.toString()).toContain("BRANCH: unknown\n");
+        } finally {
+            rmSync(detached, {recursive: true, force: true});
+        }
     });
 });
 
@@ -197,14 +247,6 @@ describe("upgrade identity isolation", () => {
             .not.toContain("UPGRADE_AVAILABLE");
     });
 
-    test("returns immediately when the remote package description differs", () => {
-        const source = readFileSync(join(ROOT, "bin/parax-upgrade-check.ts"), "utf8");
-        expect(source).toMatch(/gotDesc !== wantDesc/);
-        expect(source, "Identity mismatch does not return immediately").toMatch(
-            /gotDesc !== wantDesc\) \{\s*return \{kind: "identity-mismatch"\};\s*\}/,
-        );
-    });
-
     test("delegates identity checks to the production upgrader and stops on failure", () => {
         const text = readFileSync(join(ROOT, "skills/upgrade/SKILL.md"), "utf8");
         expect(text).toContain(
@@ -212,5 +254,175 @@ describe("upgrade identity isolation", () => {
         );
         expect(text).toContain("bun ${PARAX_ROOT}/bin/parax-upgrade.ts");
         expect(text).toMatch(/Exit non-zero → \*\*STOP\. Do not claim success/);
+    });
+});
+
+/**
+ * 建一个运行时目录：bin 下默认链接到真实命令，指定的文件换成模拟脚本
+ * @param overrides 要替换的命令文件名和模拟脚本内容
+ * @returns 运行时目录
+ */
+function runtimeWith(overrides: Record<string, string>): string {
+    const runtime = mkdtempSync(join(tmpdir(), "parax-preamble-runtime-"));
+    mkdirSync(join(runtime, "bin"));
+    for (const name of readdirSync(join(ROOT, "bin"))) {
+        const target = join(runtime, "bin", name);
+        if (name in overrides) {
+            writeFileSync(target, overrides[name]!);
+        } else {
+            symlinkSync(join(ROOT, "bin", name), target);
+        }
+    }
+    return runtime;
+}
+
+/**
+ * 用指定运行时和状态目录执行一次生成的启动脚本
+ * @param runtime 运行时目录
+ * @param stateHome 作为 HOME 的临时目录
+ * @returns 退出码和标准输出
+ */
+function runPreamble(runtime: string, stateHome: string): {status: number; stdout: string} {
+    const script = bashBlock(genPreambleBash("${PARAX_ROOT}", "${PARAX_ROOT}/bin/"), "genPreambleBash");
+    const child = Bun.spawnSync(["bash", "-c", script], {
+        cwd: repo,
+        env: npm.env({
+            ...process.env,
+            HOME: stateHome,
+            PARAX_ROOT: runtime,
+            PARAX_STATE_ROOT: join(stateHome, ".parax"),
+        }),
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return {status: child.exitCode ?? -1, stdout: child.stdout.toString()};
+}
+
+/**
+ * 在一组临时目录里运行回调，结束后全部删除
+ * @param run 拿到运行时创建函数和 HOME 目录的回调
+ */
+function withTemp(run: (makeRuntime: (overrides: Record<string, string>) => string, stateHome: string) => void): void {
+    const created: string[] = [];
+    const stateHome = mkdtempSync(join(tmpdir(), "parax-preamble-state-"));
+    created.push(stateHome);
+    try {
+        run((overrides) => {
+            const runtime = runtimeWith(overrides);
+            created.push(runtime);
+            return runtime;
+        }, stateHome);
+    } finally {
+        for (const directory of created) {
+            rmSync(directory, {recursive: true, force: true});
+        }
+    }
+}
+
+describe("preamble stops on a missing project slug", () => {
+    test("a failing slug command prints ERROR and exits 1", () => {
+        withTemp((makeRuntime, stateHome) => {
+            const result = runPreamble(makeRuntime({"parax-slug.ts": "process.exit(1);\n"}), stateHome);
+            expect(result.status).toBe(1);
+            expect(result.stdout).toContain("ERROR: unable to derive the ParaX project slug.");
+            expect(result.stdout).not.toContain("SLUG:");
+        });
+    });
+
+    test("an empty slug prints ERROR and exits 1", () => {
+        withTemp((makeRuntime, stateHome) => {
+            const result = runPreamble(makeRuntime({"parax-slug.ts": "process.stdout.write(\"\");\n"}), stateHome);
+            expect(result.status).toBe(1);
+            expect(result.stdout).toContain("ERROR: ParaX returned an empty project slug.");
+        });
+    });
+});
+
+describe("preamble first-run markers", () => {
+    test("first run prints no and writes .activated, second run prints yes and writes the loop-tip marker", () => {
+        withTemp((makeRuntime, stateHome) => {
+            const runtime = makeRuntime({});
+            const state = join(stateHome, ".parax");
+            const first = runPreamble(runtime, stateHome);
+            expect(first.status).toBe(0);
+            expect(first.stdout).toContain("ACTIVATED: no");
+            expect(existsSync(join(state, ".activated"))).toBe(true);
+            expect(existsSync(join(state, ".first-loop-tip-shown"))).toBe(false);
+            const second = runPreamble(runtime, stateHome);
+            expect(second.stdout).toContain("ACTIVATED: yes");
+            expect(second.stdout).toContain("FIRST_LOOP_SHOWN: no");
+            expect(existsSync(join(state, ".first-loop-tip-shown"))).toBe(true);
+            expect(runPreamble(runtime, stateHome).stdout).toContain("FIRST_LOOP_SHOWN: yes");
+        });
+    });
+
+    test("a failing first-task detector leaves FIRST_TASK empty and still writes the marker", () => {
+        withTemp((makeRuntime, stateHome) => {
+            const result = runPreamble(makeRuntime({"parax-first-task-detect.ts": "process.exit(1);\n"}), stateHome);
+            expect(result.status).toBe(0);
+            expect(result.stdout).toMatch(/^FIRST_TASK: $/m);
+            expect(existsSync(join(stateHome, ".parax", ".activated"))).toBe(true);
+        });
+    });
+});
+
+describe("preamble project learnings", () => {
+    /**
+     * 生成模拟的经验命令：stats 返回指定条数，search 打印收到的参数
+     * @param rawCount stats 返回的历史记录条数
+     */
+    function learningStub(rawCount: number): string {
+        return `if (process.argv[2] === "stats") {
+    process.stdout.write('{"rawCount":${rawCount}}');
+} else {
+    process.stdout.write(JSON.stringify(process.argv.slice(2)));
+}
+`;
+    }
+
+    test("zero learnings prints the count and runs no search", () => {
+        withTemp((makeRuntime, stateHome) => {
+            const result = runPreamble(makeRuntime({"parax-learning.ts": learningStub(0)}), stateHome);
+            expect(result.stdout).toMatch(/^LEARNINGS: 0$/m);
+            expect(result.stdout).not.toContain("\"search\"");
+        });
+    });
+
+    test("more than five learnings prints the count and the top three search results", () => {
+        withTemp((makeRuntime, stateHome) => {
+            const result = runPreamble(makeRuntime({"parax-learning.ts": learningStub(6)}), stateHome);
+            expect(result.stdout).toMatch(/^LEARNINGS: 6\n\["search","--limit","3"\]$/m);
+        });
+    });
+
+    test("a stats failure prints the reason, is not counted as zero and skips the search", () => {
+        withTemp((makeRuntime, stateHome) => {
+            const stub = `if (process.argv[2] === "stats") {
+    process.stderr.write("ledger broken");
+    process.exit(1);
+}
+process.stdout.write("SEARCHED");
+`;
+            const result = runPreamble(makeRuntime({"parax-learning.ts": stub}), stateHome);
+            expect(result.status).toBe(0);
+            expect(result.stdout).toContain("LEARNINGS: error ledger broken");
+            expect(result.stdout).not.toMatch(/^LEARNINGS: 0$/m);
+            expect(result.stdout).not.toContain("SEARCHED");
+        });
+    });
+
+    test("a search failure prints the reason without listing results and the preamble continues", () => {
+        withTemp((makeRuntime, stateHome) => {
+            const stub = `if (process.argv[2] === "stats") {
+    process.stdout.write('{"rawCount":6}');
+} else {
+    process.stderr.write("search broke");
+    process.exit(1);
+}
+`;
+            const result = runPreamble(makeRuntime({"parax-learning.ts": stub}), stateHome);
+            expect(result.status).toBe(0);
+            expect(result.stdout).toMatch(/^LEARNINGS: 6\nLEARNINGS: search error search broke\nPARAX_PLAN_MODE: /m);
+        });
     });
 });

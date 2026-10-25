@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 严格检查并写入宿主全局或项目路由规则
+ * @fileoverview 严格检查宿主全局和项目路由规则，并写入全局路由规则
  */
 import {realpathSync} from "node:fs";
 
@@ -10,14 +10,12 @@ import {
 } from "../lib/routing-rules.ts";
 import {
     inspectRoutingInstructions,
-    writeProjectRoutingInstructions,
     writeRoutingInstructions,
 } from "../lib/routing-write.ts";
 
 interface RoutingArgs {
     action: "status" | "write";
     host: RoutingHost;
-    scope: "global" | "project";
     projectRoot: string;
 }
 
@@ -45,8 +43,6 @@ function parseArgs(argv: readonly string[]): RoutingArgs {
     let index = 0;
     let action: RoutingArgs["action"] = "write";
     let host: RoutingHost | null = null;
-    let scope: RoutingArgs["scope"] = "global";
-    let scopeSet = false;
     let projectRootValue: string | null = null;
     if (argv[0] === "status" || argv[0] === "write") {
         action = argv[0];
@@ -68,17 +64,6 @@ function parseArgs(argv: readonly string[]): RoutingArgs {
             host = value;
             continue;
         }
-        if (name === "--scope") {
-            if (scopeSet) {
-                throw new Error("--scope may be provided only once");
-            }
-            if (value !== "global" && value !== "project") {
-                throw new Error("--scope requires global or project");
-            }
-            scope = value;
-            scopeSet = true;
-            continue;
-        }
         if (name === "--project-root") {
             if (projectRootValue !== null) {
                 throw new Error("--project-root may be provided only once");
@@ -91,13 +76,9 @@ function parseArgs(argv: readonly string[]): RoutingArgs {
     if (host === null) {
         throw new Error("--host requires claude or codex");
     }
-    if (action === "status" && scopeSet) {
-        throw new Error("--scope is valid only for routing writes");
-    }
     return {
         action,
         host,
-        scope,
         projectRoot: projectRootValue === null
             ? currentProjectRoot()
             : realpathSync(projectRootValue),
@@ -117,10 +98,7 @@ function main(): void {
         }
         return;
     }
-    const block = routingBlockForHost(args.host);
-    const result = args.scope === "global"
-        ? writeRoutingInstructions(args.host, block)
-        : writeProjectRoutingInstructions(args.host, args.projectRoot, block);
+    const result = writeRoutingInstructions(args.host, routingBlockForHost(args.host));
     process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 

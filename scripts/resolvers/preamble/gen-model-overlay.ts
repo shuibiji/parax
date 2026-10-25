@@ -1,21 +1,21 @@
 /**
- * @fileoverview 构建前言中的模型行为补丁
+ * @fileoverview 按模型类别读取补充规则文件，生成前言里的模型补充规则一节
  */
 
 import {existsSync, readFileSync} from "node:fs";
 import {join, resolve} from "node:path";
 
-// 模型补丁文件目录
+// 补充规则文件目录
 const OVERLAY_DIR = resolve(import.meta.dir, "../../../model-overlays");
 
-// 模型补丁的继承声明
+// 补充规则文件开头的继承声明
 const INHERIT_RE = /^\s*\{\{INHERIT:([a-z0-9-]+(?:\.[0-9]+)*)\}\}\s*\n/;
 
 /**
- * 读取模型补丁及其继承内容
- * @param model 模型家族名称
- * @param seen 已读取的模型家族
- * @returns 合并后的模型补丁或空字符串
+ * 读取一个模型类别的补充规则，被继承的内容排在前面，每个类别只读一次
+ * @param model 模型类别
+ * @param seen 已经读过的模型类别
+ * @returns 合并后的补充规则，没有文件时为空字符串
  */
 function readOverlay(model: string, seen: Set<string> = new Set()): string {
     if (seen.has(model)) {
@@ -26,28 +26,25 @@ function readOverlay(model: string, seen: Set<string> = new Set()): string {
     if (!existsSync(filePath)) {
         return "";
     }
-    const raw = readFileSync(filePath, "utf-8");
+    let raw: string;
+    try {
+        raw = readFileSync(filePath, "utf-8");
+    } catch (error) {
+        throw new Error(`cannot read model overlay ${filePath}: ${(error as Error).message}`);
+    }
     const match = raw.match(INHERIT_RE);
     if (!match) {
         return raw.trim();
     }
-    const baseModel = match[1]!;
-    const base = readOverlay(baseModel, seen);
+    const base = readOverlay(match[1]!, seen);
     const rest = raw.replace(INHERIT_RE, "").trim();
-    if (!base) {
-        return rest;
-    }
-    return `${base}\n\n${rest}`;
+    return base ? `${base}\n\n${rest}` : rest;
 }
 
 /**
- * 生成前言阶段的模型行为补丁
- *
- * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review upgrade plan-eng-review design-shotgun plan-design-review
- * design-html implement 和 learn Skills 消费
- * @param model 模型家族名称
- * @returns 当前模型的行为补丁或空字符串
+ * 生成模型补充规则一节，开头写明这些规则的优先级
+ * @param model 模型类别
+ * @returns 模型补充规则一节，没有内容时为空字符串
  */
 export function genModelOverlay(model?: string): string {
     if (!model) {
@@ -57,12 +54,20 @@ export function genModelOverlay(model?: string): string {
     if (!content) {
         return "";
     }
-    return `## Model-Specific Behavioral Patch (${model})
-
-The following nudges are tuned for the ${model} model family. They are
+    const precedence = model === "gpt-5.6-sol"
+        ? `The following instructions disambiguate scope for the ${model} model.
+They govern ambiguous completeness words such as \`complete\`, \`full\`, \`every\`,
+\`exhaustive\`, and \`100%\`, and when to stop iterating on work the user did not ask
+for. Concrete skill workflow steps, STOP points, AskUserQuestion gates, plan-mode
+safety, required tests, skill-mandated re-verification and re-review loops, and
+review gates still win. Never use this patch to skip a concrete requirement.`
+        : `The following nudges are tuned for the ${model} model family. They are
 **subordinate** to skill workflow, STOP points, AskUserQuestion gates, plan-mode
 safety, and review gates. If a nudge below conflicts with skill instructions,
-the skill wins. Treat these as preferences, not rules.
+the skill wins. Treat these as preferences, not rules.`;
+    return `## Model-Specific Behavioral Patch (${model})
+
+${precedence}
 
 ${content}`;
 }

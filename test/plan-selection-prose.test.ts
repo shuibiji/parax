@@ -6,9 +6,9 @@ import {describe, expect, test} from "bun:test";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 
 describe("shared project Plan selection prose", () => {
-    test("defaults to the current branch newest filename and reports the choice", () => {
+    test("defaults to the most recently modified Plan and reports the choice", () => {
         const prose = genPlanSelectionPolicy("required");
-        expect(prose).toContain("newest canonical filename");
+        expect(prose).toContain("most recently modified");
         expect(prose).toContain("PLAN_SELECTED=%s");
         expect(prose).toContain("tell the user the exact filename");
         expect(prose).toContain("planBase.sections.problemStatement");
@@ -20,7 +20,6 @@ describe("shared project Plan selection prose", () => {
         expect(prose).toContain("PLAN_CANDIDATE=%s");
         expect(prose).toContain("Show every returned exact path");
         expect(prose).toContain("Never choose a candidate by position");
-        expect(prose).toContain("headless");
         expect(prose).toContain("Prerequisite Skill Offer");
     });
 
@@ -42,6 +41,13 @@ describe("shared project Plan selection prose", () => {
         const prose = genPlanSelectionPolicy("plan-review");
         expect(prose).toContain(
             "standalone Plan Review requires one existing formal Plan, and recommend `/plan`",
+        );
+    });
+
+    test("stops standalone Plan Design Review and recommends Plan creation", () => {
+        const prose = genPlanSelectionPolicy("plan-design-review");
+        expect(prose).toContain(
+            "standalone Plan Design Review requires one existing formal Plan, and recommend `/plan`",
         );
     });
 

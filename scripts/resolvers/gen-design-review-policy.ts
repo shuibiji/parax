@@ -5,12 +5,11 @@
 import {genBrowserCapabilityProbe} from "./gen-browser-capability-probe.ts";
 
 /**
- * 生成 Design Review 阶段的浏览器评审规则
- *
- * 由 design-review Skill 在检查运行页面时消费
- * @returns 页面模式浏览器证据和台账写入规则
+ * 生成运行页面设计审计的规则
+ * @param hostName 目标宿主名称
+ * @returns 运行页面审计规则
  */
-export function genDesignReviewPolicy(): string {
+export function genDesignReviewPolicy(hostName: string): string {
     return `## Running-page Review Policy
 
 A running real page is required. A Plan and a prototype are optional; never search for either
@@ -39,7 +38,7 @@ readiness signal. Source fixes require a clean worktree and separate authorizati
 skips source, test, CI and documentation writes, not the audit or report. A depth choice never
 authorizes credentials, secret-bearing URLs, or destructive browser actions.
 
-${genBrowserCapabilityProbe()}
+${genBrowserCapabilityProbe("design-review", hostName)}
 
 Create the main report before browser work. On a same-day review of the same domain,
 inspect the existing report before replacing it with this run's fresh Scope; do not carry over
@@ -55,31 +54,24 @@ bun \${PARAX_ROOT}/bin/parax-design.ts audit report-create "<scope-input.json>"
 
 Use the returned \`reportPath\` for every subsequent operation. A non-zero report command stops the
 workflow; do not read around a malformed report or silently select another date directory.
-For Regression, select an actual old baseline, read it in full before this run's baseline
-write, verify its URL against the target and retain its values for comparison. A candidate
-file alone is not a selected baseline; a baseline from another domain is not comparable:
-
-\`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts audit baseline-read "<selected-old-baseline.json>"
-\`\`\`
 
 Use the project browser runtime for the entire run. Daemon/log state is project-local; shared default Profile
 authentication persists across projects. Use an absolute \`--profile\` only when the user selected it. Never copy or delete a legacy Profile automatically. Navigate and inspect with the
 production CLI, not ad-hoc Playwright scripts:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-browser.ts goto "<exact-running-url>"
-for DESIGN_AUDIT_VIEWPORT in 375x900 768x900 1024x900 1440x900
+bun \${PARAX_ROOT}/bin/parax-browser.ts goto "<exact-running-url>" || exit $?
+for DESIGN_AUDIT_VIEWPORT in 375x812 768x1024 1280x720
 do
   DESIGN_AUDIT_WIDTH="\${DESIGN_AUDIT_VIEWPORT%x*}"
   DESIGN_AUDIT_HEIGHT="\${DESIGN_AUDIT_VIEWPORT#*x}"
-  bun \${PARAX_ROOT}/bin/parax-browser.ts viewport "\${DESIGN_AUDIT_WIDTH}" "\${DESIGN_AUDIT_HEIGHT}"
+  bun \${PARAX_ROOT}/bin/parax-browser.ts viewport "\${DESIGN_AUDIT_WIDTH}" "\${DESIGN_AUDIT_HEIGHT}" || exit $?
   bun \${PARAX_ROOT}/bin/parax-browser.ts screenshot \
-    "<report-dir>/screenshots/<unique-report-page-state>-\${DESIGN_AUDIT_WIDTH}x\${DESIGN_AUDIT_HEIGHT}.png"
+    "<report-dir>/screenshots/<unique-report-page-state>-\${DESIGN_AUDIT_WIDTH}x\${DESIGN_AUDIT_HEIGHT}.png" || exit $?
 done
-bun \${PARAX_ROOT}/bin/parax-browser.ts snapshot
-bun \${PARAX_ROOT}/bin/parax-browser.ts console
-bun \${PARAX_ROOT}/bin/parax-browser.ts network
+bun \${PARAX_ROOT}/bin/parax-browser.ts snapshot || exit $?
+bun \${PARAX_ROOT}/bin/parax-browser.ts console || exit $?
+bun \${PARAX_ROOT}/bin/parax-browser.ts network || exit $?
 \`\`\`
 
 If the existing browser session already opens the target page, continue without handoff or another
@@ -132,13 +124,25 @@ and Quick Wins. Regression takes \`categories\`, \`newFindings\`, and \`resolved
 bun \${PARAX_ROOT}/bin/parax-design.ts audit report-section "<report-path>" "<completed-section>" "<section-input.json>"
 \`\`\`
 
-In Phase 6 write real baseline grades and rationale, then persist the six-field baseline. In the final
-audit update only final grades; the writer preserves the Phase 6 columns. Supply \`designScore\`,
-\`aiSlopScore\`, all ten \`categoryGrades\`, and \`rationale\` in the scores JSON:
+In Phase 6 write real baseline grades and rationale. In the final audit update only final grades; the
+writer preserves the Phase 6 columns. Supply \`designScore\`, \`aiSlopScore\`, all ten
+\`categoryGrades\`, and \`rationale\` in the scores JSON:
 
 \`\`\`bash
 bun \${PARAX_ROOT}/bin/parax-design.ts audit report-scores "<report-path>" baseline "<scores-input.json>"
 \`\`\`
+
+For Regression, and in any other mode when this project already has an earlier baseline for the same
+URL, once this round's audit and baseline grades are complete, select an actual old baseline for the
+same URL and read it in full. A candidate file alone is not a selected baseline; a
+baseline for another URL is not comparable. Compare category grade changes, new findings, and resolved
+findings, and write the Regression section:
+
+\`\`\`bash
+bun \${PARAX_ROOT}/bin/parax-design.ts audit baseline-read "<selected-old-baseline.json>"
+\`\`\`
+
+Then persist this round's six-field baseline:
 
 \`\`\`bash
 bun \${PARAX_ROOT}/bin/parax-design.ts audit baseline-write "<report-path>"
@@ -151,8 +155,7 @@ against the actual after screenshot of the same page and state:
 bun \${PARAX_ROOT}/bin/parax-design.ts verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"
 \`\`\`
 
-This two-image operation requires no Plan, CASE, QA owner or run record. It uses the existing Codex image
-comparison and authentication boundary; \`compare\` still produces the Board, not a verification result.
+It uses the existing Codex image comparison and authentication boundary.
 Consume the actual \`pass\`, \`matchScore\` and \`diff\` (\`differences\`, \`summary\`, \`matchScore\`).
 Each difference has \`area\`, \`description\`, and \`severity\` (high/medium/low). TypeScript validates
 the analysis and derives pass only when the 0–100 score is at least 70 and there is no high-severity difference.
@@ -160,8 +163,10 @@ A valid \`pass:false\` means a mismatch, not a failed command. An unavailable co
 invalid response means unverified; record the actual reason, not a fabricated score or pass/fail.
 
 Write both exact image paths, the actual outcome and concrete differences into the original finding's
-Fix Result. No target means no mandatory comparison. Do not create a second report, QA binding, snapshot,
-fingerprint, finding state or result artifact. This does not replace browser retesting, final scoring or authorization.
+Fix Result. No target means no mandatory comparison. This does not replace browser retesting, final scoring or authorization.
+
+In report-only mode there are no source changes and no post-fix recheck: record each unfixed issue as
+deferred with its actual reason, and write final scores only when they were actually assessed.
 
 After the final browser audit, when final scores were actually assessed:
 

@@ -5,7 +5,7 @@
 /**
  * 生成计划评审结束阶段的退出检查
  *
- * 由 codex plan-review plan-eng-review 和 plan-design-review Skills 消费
+ * 由 codex、plan-review、plan-design-review、plan-eng-review 和 plan-case-review 消费
  * @param skillName 当前 Skill 名称
  * @returns 计划产物台账和章节顺序的阻断检查
  */
@@ -16,7 +16,10 @@ export function genExitPlanModeGate(skillName?: string): string {
         const writer = skillName === "plan-eng-review" || skillName === "plan-case-review" ? "write" : `write-${skillName} "$PLAN_FILE"`;
         return `## EXIT PLAN MODE GATE (BLOCKING)
 
-Before calling ExitPlanMode, run this self-check. If any item fails, do the
+If no Plan is selected in this invocation's context (for example, a standalone \`/codex consult\`
+against a diff), skip every check below.
+
+With a selected Plan, run this self-check before calling ExitPlanMode. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
 1. Run \`bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"\` after the most
@@ -44,7 +47,10 @@ order satisfies the gate.
 
     return `## EXIT PLAN MODE GATE (BLOCKING)
 
-Before calling ExitPlanMode, run this self-check. If any item fails, do the
+If no Plan is selected in this invocation's context (for example, a standalone \`/codex consult\`
+against a diff), skip every check below.
+
+With a selected Plan, run this self-check before calling ExitPlanMode. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
 1. Run \`bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"\` after the most
@@ -59,12 +65,10 @@ missing work — do NOT call ExitPlanMode:
    is the unresolved-decisions status: the exact unbolded \`NO UNRESOLVED DECISIONS\`, or a
    bullet of a final \`**UNRESOLVED DECISIONS:**\` block. A bolded sentinel, trailing report
    prose, or a missing status fails this gate.
-6. If a plan file is in context for this skill invocation, confirm \`parax-review-log.ts write\`
-   succeeded and \`parax-review-log.ts read\` succeeded at least once. A malformed, ambiguous, or
-   unreadable ledger blocks exit; it is never equivalent to an empty history. A successfully validated
-   empty array is the optional no-review state and does not fail this integrity check. If no plan was selected (for
-   example, a standalone \`/codex consult\` against a diff), all six plan-scoped checks
-   short-circuit.
+6. Confirm \`parax-review-log.ts write\` succeeded and \`parax-review-log.ts read\` succeeded at least
+   once. A malformed, ambiguous, or unreadable ledger blocks exit; it is never equivalent to an empty
+   history. A successfully validated empty array is the optional no-review state and does not fail this
+   integrity check.
 
 Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the
 plan body is not the report; only the structured table-bearing section in the valid generated

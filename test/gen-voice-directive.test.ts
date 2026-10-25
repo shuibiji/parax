@@ -1,29 +1,54 @@
 /**
- * @fileoverview 验证两个前言等级的语气规则
+ * @fileoverview 验证两个等级的语气规则和二级的收尾规则
  */
 import {describe, expect, test} from "bun:test";
 
 import {genVoiceDirective} from "../scripts/resolvers/preamble/gen-voice-directive.ts";
 
+const TIER1 = genVoiceDirective(1);
+const TIER2 = genVoiceDirective(2);
+// 两个等级换成单个空格后的文字
+const FLAT1 = TIER1.replace(/\s+/g, " ");
+const FLAT2 = TIER2.replace(/\s+/g, " ");
+
 describe("genVoiceDirective", () => {
-    test("tier one is the short version without examples", () => {
-        const output = genVoiceDirective(1);
-        expect(output).toContain("Direct and concrete.");
-        expect(output).not.toContain("Good: ");
+    test("tier one is the short version without examples or closer", () => {
+        expect(TIER1).toContain("Direct and concrete.");
+        expect(FLAT1).toContain("name the file, function, command, and user-visible impact when relevant. Lead with the point and leave out filler.");
+        expect(FLAT1).toContain("Match the wording and tone to the user, audience, purpose, and situation.");
+        expect(FLAT1).toContain("State the next action only when there is one.");
+        expect(TIER1).not.toContain("Good:");
+        expect(TIER1).not.toContain("Bounded closer");
     });
 
     test("tier two lists the rules with good and bad examples", () => {
-        const output = genVoiceDirective(2);
-        expect(output).toContain("- Lead with the point.");
-        expect(output).toContain("Good: \"auth.ts:47 returns undefined");
-        expect(output).toContain("Bad: \"I've identified a potential issue");
+        expect(TIER2).toContain("- Lead with the point.");
+        expect(TIER2).toContain("- Be concrete. Name files, functions, line numbers, commands, outputs, evals, and real numbers.");
+        expect(TIER2).toContain("- Tie technical choices to user outcomes");
+        expect(TIER2).toContain("- Be direct about quality.");
+        expect(FLAT2).toContain("In builder-facing work, sound like a builder talking to a builder. Otherwise, use the audience's natural voice instead of forcing engineering language into the response.");
+        expect(FLAT2).toContain("founder cosplay when they add no meaning.");
+        expect(FLAT2).toContain("- Match the wording and tone to the user, audience, purpose, and situation.");
+        expect(TIER2).toContain("Good: \"auth.ts:47 returns undefined");
+        expect(TIER2).toContain("Bad: \"I've identified a potential issue");
+    });
+
+    test("tier two keeps the closer to a few lines with its own good and bad examples", () => {
+        expect(FLAT2).toContain("**Bounded closer.** After completing work, report what lies outside the deliverable in a few short lines: what changed, what was skipped, what to watch.");
+        expect(FLAT2).toContain("Do not restate every change or add design notes nobody asked for.");
+        expect(TIER2).toContain("If the explanation outgrows the change, cut the explanation.");
+        expect(TIER2).toContain("Good closer: \"Renamed the flag in 3 files");
+        expect(TIER2).toContain("Bad closer: a tour of every edit");
+    });
+
+    test("the closer does not limit question briefs, status blocks, requested explanations or mandated reports", () => {
+        expect(FLAT2).toContain("Exempt, and written in full as each requires: the explanation of options and tradeoffs when asking a question, completion-status blocks, anything the user explicitly asked to have explained, and a report format the skill mandates.");
     });
 
     test("both tiers keep the user as the decider and allow accurate wording", () => {
-        for (const tier of [1, 2]) {
-            const output = genVoiceDirective(tier);
-            expect(output).toContain("Cross-model agreement is a recommendation, not a decision.");
-            expect(output).toContain("Do not avoid an accurate");
+        for (const output of [TIER1, TIER2]) {
+            expect(output).toContain("Cross-model agreement is a recommendation, not a decision. The user decides.");
+            expect(output.replace(/\s+/g, " ")).toContain("Do not avoid an accurate term or natural punctuation merely because it appears in a style list.");
         }
     });
 });

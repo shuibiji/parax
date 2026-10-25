@@ -107,7 +107,7 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
     },
     "design-review-lite": {
         required: [
-            "frontend_files", "mechanical_issues", "unresolved_visual_recommendations",
+            "frontend_files", "findings", "mechanical_issues", "unresolved_visual_recommendations",
         ],
         statuses: ["clean", "issues_found"],
     },
@@ -306,12 +306,12 @@ function reviewFamilyLockPath(slug: string): string {
 }
 
 /**
- * 严格读取评审台账机制使用的文本文件
+ * 读取评审台账机制使用的 UTF-8 文本文件
  * @param path 文件路径
  * @param label 错误标签
- * @returns 经过字节合同校验的文本
+ * @returns 解码后的文本
  */
-function readStrictText(path: string, label: string): string {
+function readReviewText(path: string, label: string): string {
     let stats;
     try {
         stats = lstatSync(path);
@@ -336,6 +336,17 @@ function readStrictText(path: string, label: string): string {
     } catch {
         throw new Error(`${label} must be valid UTF-8: ${path}`);
     }
+    return text;
+}
+
+/**
+ * 严格读取评审台账机制使用的文本文件
+ * @param path 文件路径
+ * @param label 错误标签
+ * @returns 经过字节合同校验的文本
+ */
+function readStrictText(path: string, label: string): string {
+    const text = readReviewText(path, label);
     if (text.includes("\0") || text.includes("\r")) {
         throw new Error(`${label} must use LF text without NUL: ${path}`);
     }
@@ -516,6 +527,20 @@ export function readAllProjectReviewRecords(
     slug: string = deriveSlug(),
 ): Record<string, unknown>[] {
     return readProjectReviewLedgers(slug).flatMap((ledger) => ledger.records);
+}
+
+/**
+ * 只读取当前分支账本里的评审记录
+ * @param slug 项目标识
+ * @returns 当前分支的评审记录
+ */
+function branchReviewRecords(slug: string): Record<string, unknown>[] {
+    const current = reviewLogPath(slug);
+    return withFileLock(
+        reviewFamilyLockPath(slug),
+        "review ledger family read",
+        () => readReviewLedger(current),
+    );
 }
 
 /**
@@ -981,6 +1006,21 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
             return `${record["phase"]} outside-voice status must be ${expected} for its findings count`;
         }
     }
+    if (type === "design-review-lite") {
+        const expected = record["findings"] === 0 ? "clean" : "issues_found";
+        if (record["status"] !== expected) {
+            return `design-review-lite status must be ${expected} for its findings count`;
+        }
+        // 已修机械缺陷和视觉建议都算在总发现数里
+        if (
+            Number.isInteger(record["findings"])
+            && (record["mechanical_issues"] as number)
+            + (record["unresolved_visual_recommendations"] as number)
+            > (record["findings"] as number)
+        ) {
+            return "design-review-lite mechanical_issues and unresolved_visual_recommendations must not exceed findings";
+        }
+    }
     if (
         (type === "autoplan-voices" || type === "outside-voice" || type === "adversarial-review")
         && record["source"] !== "codex+subagent"
@@ -1078,6 +1118,7 @@ function findingsShapeError(record: Record<string, unknown>): string {
     const findings = record["findings"];
     if (
         type === "codex-review"
+        || type === "design-review-lite"
         || (type === "outside-voice" && ["plan-review", "plan-eng-review", "plan-case-review"].includes(String(record["phase"])))
     ) {
         return Number.isInteger(findings) && (findings as number) >= 0
@@ -1349,6 +1390,8 @@ export type ReviewLogArgvParseResult =
         cmd: ReviewLogSubcommand;
         inputPath?: string;
         planPath?: string;
+        branchOnly?: boolean;
+        crossModel?: string;
     }}
     | {ok: false; error: string};
 
@@ -1381,6 +1424,15 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
     if (rawCmd === "write-design-outside-voices" && args.length === 0) {
         return {ok: true, value: {cmd: rawCmd}};
     }
+    if (rawCmd === "render-report" && args.length === 3 && args[0] !== "" && args[1] === "--cross-model") {
+        if (/[\r\n]/.test(args[2]!)) {
+            return {ok: false, error: "render-report --cross-model must be one line"};
+        }
+        return {
+            ok: true,
+            value: {cmd: rawCmd, planPath: resolve(args[0]!), crossModel: args[2]!.trim()},
+        };
+    }
     if (
         rawCmd === "read-plan-case"
         || rawCmd === "write-plan-review"
@@ -1402,6 +1454,9 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
                 planPath: resolve(args[0]!),
             },
         };
+    }
+    if (rawCmd === "read" && args.length === 1 && args[0] === "--branch") {
+        return {ok: true, value: {cmd: rawCmd, branchOnly: true}};
     }
     if (args.length > 0) {
         return {
@@ -1570,7 +1625,7 @@ function readDesignReviewInput(type: "plan-design-review" | "design-outside-voic
  * @returns 由写入器补齐固定身份后的评审记录
  */
 function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
-    const text = readStrictText(path, "Autoplan review input");
+    const text = readReviewText(path, "Autoplan review input");
     let parsed: unknown;
     try {
         parsed = JSON.parse(text);
@@ -1585,9 +1640,6 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
         ],
         "Autoplan review input",
     );
-    if (`${JSON.stringify(parsed, null, 2)}\n` !== text) {
-        throw new Error("Autoplan review input must use canonical two-space JSON and one final newline");
-    }
     const planReview = strictInputObject(
         root["planReview"],
         [
@@ -1875,12 +1927,16 @@ function reviewCaseLink(plan: BoundReviewPlan, slug: string): string {
  * @param records 当前计划在有效期内的严格记录
  * @param skipEngReview 是否跳过工程评审要求
  * @param caseLink 当前计划的独立 CASE 链接
+ * @param codexReviews 当前分支在有效期内的 Codex 评审记录
+ * @param crossModel 模型交入的一行 Claude 与 Codex 发现比对结论，空值不写
  * @returns 不含二级标题的 Markdown 正文
  */
 function renderReviewReport(
     records: readonly Record<string, unknown>[],
     skipEngReview: boolean,
     caseLink: string,
+    codexReviews: readonly Record<string, unknown>[],
+    crossModel: string | undefined,
 ): string {
     const byType = (type: string) => records.filter((record) => record["type"] === type);
     const planReviews = byType("plan-review");
@@ -1890,10 +1946,10 @@ function renderReviewReport(
     const designReviews = byType("plan-design-review");
     const caseReviews = byType("plan-case-review");
     const latestPlan = latestReviewRecord(planReviews);
-    const latestOutside = latestReviewRecord(outsideReviews);
     const latestEngineering = latestReviewRecord(engineeringReviews);
     const latestDesign = latestReviewRecord(designReviews);
     const latestCase = latestReviewRecord(caseReviews);
+    const latestCodex = latestReviewRecord(codexReviews);
     const lines = [
         "| Review | Trigger | Why | Runs | Status | Findings |",
         "|--------|---------|-----|------|--------|----------|",
@@ -1941,13 +1997,23 @@ function renderReviewReport(
             (record) => `${record["issues_found"]} issues · ${record["unresolved"]} unresolved`,
             caseLink,
         ),
+        reportRow(
+            "Codex Review",
+            "/parax:codex review",
+            "Independent second opinion, this branch",
+            codexReviews,
+            (record) => `${record["findings"]} findings · ${record["findings_fixed"]}/${record["findings"]} fixed · gate ${record["gate"]}`,
+        ),
         "",
     ];
-    if (latestOutside !== null) {
+    if (latestCodex !== null) {
         lines.push(
-            `**OUTSIDE VOICE:** ${latestOutside["source"]} · ${latestOutside["findings"]} findings · ${latestOutside["consensus_confirmed"]} confirmed · ${latestOutside["consensus_disagree"]} disagree`,
+            `**CODEX:** this branch · gate ${latestCodex["gate"]} · ${latestCodex["findings"]} findings · ${latestCodex["findings_fixed"]}/${latestCodex["findings"]} fixed`,
             "",
         );
+    }
+    if (crossModel) {
+        lines.push(`**CROSS-MODEL:** ${crossModel}`, "");
     }
     const verdict: string[] = [];
     for (const [label, record] of [
@@ -2109,7 +2175,7 @@ function readPlanCaseState(
  * @returns 外部复核语义值
  */
 function readPlanCaseWriteInput(path: string): Record<string, unknown> {
-    const text = readStrictText(path, "Plan Case review input");
+    const text = readReviewText(path, "Plan Case review input");
     let parsed: unknown;
     try {
         parsed = JSON.parse(text);
@@ -2121,9 +2187,6 @@ function readPlanCaseWriteInput(path: string): Record<string, unknown> {
         ["source", "consensusConfirmed", "consensusDisagree"],
         "Plan Case review input",
     );
-    if (`${JSON.stringify(parsed, null, 2)}\n` !== text) {
-        throw new Error("Plan Case review input must use canonical two-space JSON and one final newline");
-    }
     return root;
 }
 
@@ -2343,7 +2406,12 @@ function dispatch(argv: readonly string[]): number {
                     if (cmd === "dashboard") {
                         return dashboard;
                     }
-                    const reportPath = writeReviewReportTemp(renderReviewReport(records, skipEngReview, reviewCaseLink(plan, slug)));
+                    // Codex 评审记录不绑定计划，只取当前分支的
+                    const codexReviews = freshReviewRecords(branchReviewRecords(slug))
+                        .filter((record) => record["type"] === "codex-review");
+                    const reportPath = writeReviewReportTemp(renderReviewReport(
+                        records, skipEngReview, reviewCaseLink(plan, slug), codexReviews, parsed.value.crossModel,
+                    ));
                     return `${JSON.stringify({dashboard, reportPath})}\n`;
                 },
             );
@@ -2414,9 +2482,7 @@ function dispatch(argv: readonly string[]): number {
                     },
                 );
             }
-            if (cmd === "write-autoplan" || cmd === "write-plan-case") {
-                process.stdout.write(`${JSON.stringify(written)}\n`);
-            }
+            process.stdout.write(`${JSON.stringify(written)}\n`);
             return 0;
         } catch (error) {
             process.stderr.write(`review-log ${cmd}: ${(error as Error).message}\n`);
@@ -2426,8 +2492,8 @@ function dispatch(argv: readonly string[]): number {
 
     if (cmd === "read") {
         try {
-            // 具名计划证据跨分支读取而分支审计只读取当前分支
-            const records = projectReviewRecords(slug);
+            // 默认带上其他分支绑定计划的记录；--branch 只给当前分支账本里的记录
+            const records = parsed.value.branchOnly ? branchReviewRecords(slug) : projectReviewRecords(slug);
             process.stdout.write(JSON.stringify(records));
             process.stdout.write("\n---HEAD---\n");
             process.stdout.write(currentCommit() || "unknown");

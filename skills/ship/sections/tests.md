@@ -234,10 +234,11 @@ Use AskUserQuestion (follow the AUQ format from the preamble), one question per
 failure group:
 - Title: "N pre-existing test failures — not from your changes"
 - List each failure with file:line and a brief error description.
-- Options: A) Investigate and fix now (human ~2-4h / CC ~15min) —
-  B) Add as P0 TODO, fix after this branch lands — C) Skip — I know about
-  this, ship anyway.
-- Recommendation: A (fix now while the context is fresh), Completeness: 9/10.
+- Options:
+  A) Investigate and fix now (human ~2-4h / CC ~15min) — Completeness: 10/10
+  B) Add as P0 TODO, fix after this branch lands — Completeness: 7/10
+  C) Skip — I know about this, ship anyway — Completeness: 3/10
+- Recommendation: A (fix now while the context is fresh).
 
 ### T4 — Execute the chosen action
 
@@ -257,7 +258,7 @@ Use this only after triage confirms that a real failing test or validation failu
   "title": "<specific unresolved failure>",
   "what": "<observable failure>",
   "why": "<user or release impact>",
-  "context": "<command, failing case, file, and evidence>",
+  "context": "<actual error output, the branch where it was found, the command, and the failing case>",
   "effort": "<S|M|L|XL>",
   "priority": "P0",
   "sourceKey": "<stable Skill, Plan or run, and failure identity>"
@@ -271,6 +272,14 @@ bun ${PARAX_ROOT}/bin/parax-todos.ts add "$TODO_INPUT"
 ```
 
 Do not create a placeholder, checkbox, or partial formal entry. Consume the returned ID and state. After a successful add, treat the pre-existing failure as non-blocking and continue.
+
+If any TODO mutation exits nonzero, retain its input and original diagnostic and run
+`bun ${PARAX_ROOT}/bin/parax-todos.ts check`. Use only its parsed canonical result to match the
+intended complete content, together with the exact returned `id` when the command returned one. If saving is confirmed,
+do not repeat the operation. If it is reliably confirmed unsaved, follow the caller's existing failure rule.
+A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving
+unconfirmed and stops this TODO flow. Do not infer zero writes from an error, add an automatic retry,
+replace the original approval, or roll back other successful artifacts.
 
 If **"Skip"**:
 - Continue with the workflow.

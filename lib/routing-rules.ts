@@ -1,5 +1,5 @@
 /**
- * @fileoverview 生成宿主使用的固定 Skill 路由规则
+ * @fileoverview 生成写进宿主全局说明文件的固定 Skill 路由规则
  */
 
 /**
@@ -7,32 +7,37 @@
  */
 export type RoutingHost = "claude" | "codex";
 
-// 用户意图与公开 Skill 命令的路由关系
-const ROUTING_RULES: readonly (readonly [intent: string, skill: string])[] = [
-    ["New requirement / break down a feature", "plan"],
-    ["Review a plan / full plan-review pipeline", "autoplan"],
-    ["Acceptance cases / BDD scenarios for a plan", "plan-case"],
-    ["Write the code / build it", "implement"],
-    ["Code review / check my diff", "review"],
-    ["Ship / deploy / open a PR", "ship"],
-    ["Search or prune what past sessions recorded", "learn"],
+// 用户意图和对应 Skill 的路由表，一个意图可以对应两个 Skill
+const ROUTING_RULES: readonly (readonly [intent: string, skills: readonly string[]])[] = [
+    ["New requirement, feature breakdown, or an implementable spec", ["plan"]],
+    ["Requirement direction and scope review", ["plan-review"]],
+    ["Architecture and engineering plan review", ["plan-eng-review"]],
+    ["Design system or plan design review", ["design-consultation", "plan-design-review"]],
+    ["Full plan review pipeline", ["autoplan"]],
+    ["Prepare and review BDD behavior cases for a formal Plan", ["plan-case-review"]],
+    ["Write the code", ["implement"]],
+    ["Test a running site or feature", ["qa", "qa-only"]],
+    ["Code review / check my diff", ["review"]],
+    ["Visual polish of a page", ["design-review"]],
+    ["Ship / open a PR", ["ship"]],
+    ["Save progress", ["context-save"]],
+    ["Resume context", ["context-restore"]],
+    ["Search or prune past learnings", ["learn"]],
 ];
 
 /**
- * 在前言生成阶段构建宿主全局路由规则
- *
- * 由路由提议生成器和并发安全写入命令共同消费，确保展示内容与落盘内容一致
+ * 生成指定宿主的路由规则块，提问展示和写入文件都用这一份
  * @param host 目标宿主
  * @returns 路由规则 Markdown
  */
 export function routingBlockForHost(host: RoutingHost): string {
-    const rules = ROUTING_RULES.map(([intent, skill]) => {
-        const invocation = host === "codex" ? `$parax-${skill}` : `/parax:${skill}`;
-        return `- ${intent} → invoke ${invocation}`;
+    const rules = ROUTING_RULES.map(([intent, skills]) => {
+        const invocations = skills.map((skill) => host === "codex" ? `$parax-${skill}` : `/parax:${skill}`);
+        return `- ${intent} → invoke ${invocations.join(" or ")}`;
     }).join("\n");
     return `## Skill routing
 
-When the user's request matches an available skill, ALWAYS invoke the exact named parax skill using the Skill tool as your FIRST action. Do NOT answer directly, do NOT use other tools first, and do NOT substitute a similarly named built-in skill.
+When the user's request matches an available ParaX skill, invoke that skill through this host's own skill invocation, using its exact ParaX name for this host. When in doubt, invoke the skill.
 
 Key routing rules:
 ${rules}`;

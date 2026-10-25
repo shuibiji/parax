@@ -61,8 +61,8 @@ describe("decision brief format", () => {
         expect(out).toMatch(/Minimum 40 characters per bullet/);
     });
 
-    test("preserves the literal hard-stop escape hatch", () => {
-        expect(out).toMatch(/✅ No cons — this is a hard-stop choice/);
+    test("allows the hard-stop escape only for one-way stops and destructive confirmations", () => {
+        expect(out).toContain("Hard-stop escape, only for the stop option of a one-way question (as classified by `${PARAX_ROOT}/scripts/question-registry.ts`) or a destructive-operation confirmation: `✅ No cons — this is a hard-stop choice`.");
     });
 
     test("keeps the recommended marker on a neutral default", () => {
@@ -106,23 +106,38 @@ describe("decision brief format", () => {
     });
 });
 
+describe("accepted shortcuts", () => {
+    test("records an accepted shortcut with accepted decision values", () => {
+        expect(out).toContain("when the user selects an option that is BOTH Completeness ≤ 7 AND a durable-scope call (architecture or scope cut, never a turn-level choice), record it right away");
+        expect(out).toContain("\"rationale\":\"<how far this choice goes, what it leaves out, and when to upgrade to the complete option>\"");
+        expect(out).toContain("If the write fails, report the actual error, do not claim it was saved");
+        expect(out).toContain("| bun ${PARAX_ROOT}/bin/parax-decision.ts write");
+        expect(out).toContain("| bun ${PARAX_ROOT}/bin/parax-decision.ts supersede \"<id>\"");
+        expect(out).toContain("\"scope\":\"repo\",\"source\":\"user\"");
+    });
+
+    test("marks each cut corner in code with the returned decision id", () => {
+        expect(out).toContain("mark each cut corner in code with `parax-shortcut(<decision id>): <how far it goes>, upgrade when <trigger>` in the language's comment syntax");
+        expect(out).toContain("in the same edit and without another question");
+        expect(out).toContain("add no marker without a returned decision id");
+        expect(out).toContain("Record only the user's explicit choice, never on your own initiative.");
+    });
+});
+
 describe("splitting more than four options", () => {
     test("states the four-option limit without dropping choices", () => {
         expect(out).toMatch(/AskUserQuestion caps at 4 options/);
         expect(out).toMatch(/do\s+NOT drop or merge them/);
     });
 
-    test("shows every alternative before grouped selection and preserves a required exit", () => {
+    test("shows every option, asks the first four, and keeps a required exit", () => {
         const guide = readFileSync(join(ROOT, "docs/askuserquestion-split.md"), "utf8");
         for (const text of [out, guide]) {
             const flattened = text.replace(/\s+/g, " ");
-            expect(flattened).toContain("Show every alternative before asking");
-            expect(flattened).toContain("Name every member in each group");
-            expect(flattened).toContain("choose a group, then an alternative from that group");
+            expect(flattened).toContain("Show every real option first");
+            expect(flattened).toContain("ask the first four in one call; ask the later ones only if none of the first four fits");
             expect(flattened).toContain("Keep a caller-required end/stop choice in every call");
             expect(flattened).toContain("count it toward the four-option cap");
-            expect(flattened).not.toContain("5th surfaced only if");
-            expect(flattened).not.toContain("surface the 5th as a follow-up if none");
         }
     });
 
@@ -138,11 +153,12 @@ describe("splitting more than four options", () => {
         expect(out).toContain("D<N>.revise-");
     });
 
-    test("split chains never enter automatic selection", () => {
+    test("split questions always get a normal ask, whatever the saved preference", () => {
+        const guide = readFileSync(join(ROOT, "docs/askuserquestion-split.md"), "utf8");
         expect(out).toContain("parax-question-preference.ts");
-        expect(out).toContain("*-split-*");
-        expect(out).toMatch(/never\s+AUTO_DECIDE-eligible/);
+        expect(out.replace(/\s+/g, " ")).toContain("always returns a normal ask for any `*-split-*` id: neither `never-ask` nor `ask-only-for-one-way` can skip a split question");
         expect(out).toMatch(/the user's option set is sacred/);
+        expect(guide.replace(/\s+/g, " ")).toContain("even when a `never-ask` or `ask-only-for-one-way` preference exists for that exact id");
     });
 
     test("links the complete split rules and read trigger", () => {
@@ -158,29 +174,39 @@ describe("splitting more than four options", () => {
 });
 
 describe("tool failure fallback", () => {
+    test("prefers a host MCP AskUserQuestion variant over the native tool", () => {
+        expect(out).toContain("**Rule:** if any `mcp__*__AskUserQuestion` variant is in your tool list, prefer it.");
+    });
+
     test("does not treat preference auto-selection as a failure", () => {
         expect(out).toContain("[plan-tune auto-decide]");
         expect(out).toMatch(/NOT a failure/);
         expect(out).toMatch(/Do NOT retry, do NOT fall back to prose/);
     });
 
-    test("retries a real failure once without double prompting", () => {
-        expect(out).toMatch(/retry the SAME call \*\*once\*\*/);
-        expect(out).toMatch(/double-prompt/);
+    test("keeps a possibly shown question waiting before any retry", () => {
+        const pending = out.indexOf("If the question may already have been shown");
+        const retry = out.indexOf("retry the SAME call **once**");
+        const branch = out.indexOf("branch on `SESSION_KIND`");
+        expect(pending).toBeGreaterThan(-1);
+        expect(retry).toBeGreaterThan(pending);
+        expect(branch).toBeGreaterThan(retry);
+        expect(out).toMatch(/keep it pending and wait: do not retry and\s+do not send a prose question/);
+        expect(out).toMatch(/Only when the tool is absent, or the retry also failed without showing the\s+question/);
     });
 
     test("branches by session kind and defaults to interactive", () => {
         expect(out).toContain("SESSION_KIND");
         expect(out).toMatch(/`spawned` -> auto-choose the recommended option/);
-        expect(out).toMatch(/`headless` -> `BLOCKED/);
         expect(out).toMatch(/`interactive` -> \*\*prose fallback\*\*/);
+        expect(out).not.toContain("headless");
         expect(out, "The absent-session fallback is missing")
             .toMatch(/empty\/absent ⇒ `interactive`/);
     });
 
-    test("spawned sessions do not decide irreversible choices", () => {
-        expect(out).toMatch(/For destructive \/ irreversible choices, do NOT auto-choose/);
-        expect(out).toMatch(/report the decision\s+to the parent session/);
+    test("spawned sessions always take the recommended option", () => {
+        expect(out).not.toContain("parent session");
+        expect(out).not.toMatch(/do NOT auto-choose/);
     });
 
     test("prose fallback includes its required decision context", () => {

@@ -36,14 +36,15 @@ printf '%s' '{"planReview":{"unresolved":N,"critical_gaps":N,"issues_found":N,"m
 
 A usable Outside Voice replaces \`null\` with
 \`{"source":"<subagent-only|codex-only>","findings":N,"consensus_confirmed":0,"consensus_disagree":0}\`.
-There is at most one usable outside result, so both consensus counts are zero. The main \`issues_found\` count excludes Outside Voice findings. The \`unresolved\` and \`critical_gaps\` counts include all
+There is at most one usable outside result, so both consensus counts are zero. The main \`issues_found\` count is every primary-review finding this round, including fixed ones, and excludes Outside Voice findings. The \`unresolved\` and \`critical_gaps\` counts include all
 remaining decisions and gaps, including those raised by Outside Voice; neither is capped by main
 \`issues_found\`. All counts are non-negative integers. Accepted plus deferred scope cannot exceed proposed scope, and \`HOLD_SCOPE\`
 plus \`SCOPE_REDUCTION\` require all three scope counts to be zero.
 
 TypeScript validates the selected \`PLAN_FILE\`, derives \`type\`, \`plan\`, \`phase\`, \`status\`,
 \`ts\`, and \`commit\`, then atomically writes the main \`plan-review\` record and optional Plan-bound
-\`outside-voice\` record in one transaction. Main status is \`clean\` only when both \`unresolved\` and
+\`outside-voice\` record in one transaction and returns the saved records; retain the actual success result.
+Main status is \`clean\` only when both \`unresolved\` and
 \`critical_gaps\` are zero; otherwise it is \`issues_open\`. Outside Voice status is \`clean\` when
 \`findings\` is zero and \`issues_found\` otherwise. Standalone records never carry \`via\`, and
 \`source:"unavailable"\` is never persisted.

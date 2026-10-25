@@ -90,10 +90,10 @@ exec "$TEST_FIND_REAL" "$@"
 /**
  * 执行生成规则中的指定脚本
  * @param marker 脚本起始标记
- * @param skillName 引用规则的 Skill
+ * @param mode 找不到计划时采用的模式
  */
-function run(marker = "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", skillName?: string) {
-    const block = genPlanSelectionPolicy("required", skillName)
+function run(marker = "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", mode = "required") {
+    const block = genPlanSelectionPolicy(mode)
         .match(new RegExp("```bash\\n(# " + marker + "[\\s\\S]*?)\\n```"))?.[1];
     expect(block).toBeDefined();
     return Bun.spawnSync(["bash", "-c", block!], {
@@ -115,86 +115,82 @@ describe("Plan selection generator", () => {
         },
     );
 
-    test("returns NO_PLAN without a matching canonical file", () => {
-        plan("tester--topic-plan-20261004-100000.md");
-        writeFileSync(join(planDirectory, "tester--main-plan-draft.md"), "draft");
-        const result = run();
-        expect(result.exitCode).toBe(0);
-        expect(result.stdout.toString()).toBe("NO_PLAN\n");
-    });
-
     test.each([
-        ["current branch without output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "plan-eng-review", 1, "main", false],
-        ["current branch with partial output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "plan-eng-review", 1, "main", true],
-        ["engineering fallback without output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "plan-eng-review", 2, "topic", false],
-        ["engineering fallback with partial output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "plan-eng-review", 2, "topic", true],
-        ["candidate listing without output", "PARAX_PLAN_CANDIDATE_LIST_BEGIN", undefined, 1, "topic", false],
-        ["candidate listing with partial output", "PARAX_PLAN_CANDIDATE_LIST_BEGIN", undefined, 1, "topic", true],
-    ] as const)("propagates discovery failure for %s", (_, marker, skillName, failureCall, branch, partial) => {
+        ["current branch without output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", 1, "main", false],
+        ["current branch with partial output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", 1, "main", true],
+        ["project fallback without output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", 2, "topic", false],
+        ["project fallback with partial output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", 2, "topic", true],
+        ["candidate listing without output", "PARAX_PLAN_CANDIDATE_LIST_BEGIN", 1, "topic", false],
+        ["candidate listing with partial output", "PARAX_PLAN_CANDIDATE_LIST_BEGIN", 1, "topic", true],
+    ] as const)("propagates discovery failure for %s", (_, marker, failureCall, branch, partial) => {
         const partialPlan = plan(`tester--${branch}-plan-20261004-100000.md`);
         const counter = failFindOnCall(failureCall, partial ? partialPlan : "");
-        const result = run(marker, skillName);
+        const result = run(marker);
         expect(readFileSync(counter, "utf8").trim()).toBe(String(failureCall));
         expect(result.exitCode).toBe(23);
         expect(result.stderr.toString()).toContain("find: simulated enumeration failure");
         expect(result.stdout.toString()).toBe("");
     });
 
-    test("engineering selects the newest project Plan when its branch has none", () => {
-        const older = plan("z-user--topic-a-plan-20261001-100000.md");
-        const selected = plan("a-user--topic-b-plan-20261004-100000.md");
-        utimesSync(older, new Date("2026-10-05"), new Date("2026-10-05"));
-        utimesSync(selected, new Date("2026-10-01"), new Date("2026-10-01"));
-        const result = run(undefined, "plan-eng-review");
+    test.each(["required", "plan-review", "choose", "standalone"])("%s falls back to the most recently modified project Plan when the branch has none", (mode) => {
+        const selected = plan("z-user--topic-a-plan-20261001-100000.md");
+        const older = plan("a-user--topic-b-plan-20261004-100000.md");
+        utimesSync(selected, new Date("2026-10-05"), new Date("2026-10-05"));
+        utimesSync(older, new Date("2026-10-01"), new Date("2026-10-01"));
+        const result = run(undefined, mode);
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const lines = result.stdout.toString().trim().split("\n");
         expect(lines[0]).toBe(`PLAN_SELECTED=${selected}`);
         expect(JSON.parse(lines[1]!).planPath).toBe(selected);
-        expect(run(undefined, "autoplan").stdout.toString()).toBe("NO_PLAN\n");
     });
 
-    test("engineering prefers its branch even when another branch has a newer Plan", () => {
+    test("prefers the current branch even when another branch has a more recently modified Plan", () => {
         const selected = plan("tester--main-plan-20261001-100000.md");
-        plan("tester--topic-main-plan-20261004-100000.md");
-        const result = run(undefined, "plan-eng-review");
+        const other = plan("tester--topic-main-plan-20261004-100000.md");
+        utimesSync(selected, new Date("2026-10-01"), new Date("2026-10-01"));
+        utimesSync(other, new Date("2026-10-05"), new Date("2026-10-05"));
+        const result = run();
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         expect(result.stdout.toString().split("\n")[0]).toBe(`PLAN_SELECTED=${selected}`);
     });
 
-    test("engineering returns NO_PLAN when the project has no canonical candidate", () => {
+    test("returns NO_PLAN when the project has no canonical candidate", () => {
         writeFileSync(join(planDirectory, "tester--topic-plan-draft.md"), "draft");
-        const result = run(undefined, "plan-eng-review");
+        const result = run();
         expect(result.exitCode).toBe(0);
         expect(result.stdout.toString()).toBe("NO_PLAN\n");
     });
 
-    test("engineering stops on a malformed selected project Plan", () => {
-        plan("tester--topic-a-plan-20261001-100000.md");
-        writeFileSync(join(planDirectory, "tester--topic-b-plan-20261004-100000.md"), "invalid");
-        const result = run(undefined, "plan-eng-review");
+    test("stops on a malformed selected project Plan", () => {
+        const valid = plan("tester--topic-a-plan-20261001-100000.md");
+        const malformed = join(planDirectory, "tester--topic-b-plan-20261004-100000.md");
+        writeFileSync(malformed, "invalid");
+        utimesSync(valid, new Date("2026-10-01"), new Date("2026-10-01"));
+        utimesSync(malformed, new Date("2026-10-05"), new Date("2026-10-05"));
+        const result = run();
         expect(result.exitCode).not.toBe(0);
         expect(result.stdout.toString()).not.toContain("PLAN_SELECTED=");
         expect(result.stderr.toString().length).toBeGreaterThan(0);
     });
 
-    test("engineering does not replace a malformed branch Plan with another branch", () => {
+    test("does not replace a malformed branch Plan with another branch", () => {
         writeFileSync(join(planDirectory, "tester--main-plan-20261001-100000.md"), "invalid");
         plan("tester--topic-plan-20261004-100000.md");
-        const result = run(undefined, "plan-eng-review");
+        const result = run();
         expect(result.exitCode).not.toBe(0);
         expect(result.stdout.toString()).not.toContain("PLAN_SELECTED=");
     });
 
-    test("selects the latest timestamp across different authors regardless of mtime", () => {
-        const older = plan("z-user--main-plan-20261001-100000.md");
-        const newer = plan("a-user--main-plan-20261004-100000.md");
-        utimesSync(older, new Date("2026-10-05"), new Date("2026-10-05"));
-        utimesSync(newer, new Date("2026-10-01"), new Date("2026-10-01"));
+    test("selects the most recently modified Plan across authors even when its filename time is older", () => {
+        const selected = plan("z-user--main-plan-20261001-100000.md");
+        const laterName = plan("a-user--main-plan-20261004-100000.md");
+        utimesSync(selected, new Date("2026-10-05"), new Date("2026-10-05"));
+        utimesSync(laterName, new Date("2026-10-01"), new Date("2026-10-01"));
         const result = run();
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const lines = result.stdout.toString().trim().split("\n");
-        expect(lines[0]).toBe(`PLAN_SELECTED=${newer}`);
-        expect(JSON.parse(lines[1]!).planPath).toBe(newer);
+        expect(lines[0]).toBe(`PLAN_SELECTED=${selected}`);
+        expect(JSON.parse(lines[1]!).planPath).toBe(selected);
     });
 
     test.each(["main", "topic-main"])("matches the whole branch segment for %s", (branch) => {
@@ -204,6 +200,27 @@ describe("Plan selection generator", () => {
         const result = run();
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         expect(result.stdout.toString().split("\n")[0]).toBe(`PLAN_SELECTED=${selected}`);
+    });
+
+    test("does not treat a longer branch that starts with the current branch as the current branch", () => {
+        const selected = plan("alice--main-plan-20261001-100000.md");
+        const longer = plan("alice--main-plan-editor-plan-20261024-100000.md");
+        utimesSync(selected, new Date("2026-10-01"), new Date("2026-10-01"));
+        utimesSync(longer, new Date("2026-10-24"), new Date("2026-10-24"));
+        const result = run();
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString().split("\n")[0]).toBe(`PLAN_SELECTED=${selected}`);
+    });
+
+    test.each(["PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "PARAX_PLAN_CANDIDATE_LIST_BEGIN"])("%s returns NO_PLAN for a missing Plan directory or only non-canonical files", (marker) => {
+        writeFileSync(join(planDirectory, "tester--main-plan-draft.md"), "draft");
+        const onlyOthers = run(marker);
+        expect(onlyOthers.exitCode, onlyOthers.stderr.toString()).toBe(0);
+        expect(onlyOthers.stdout.toString()).toBe("NO_PLAN\n");
+        rmSync(planDirectory, {recursive: true, force: true});
+        const missing = run(marker);
+        expect(missing.exitCode, missing.stderr.toString()).toBe(0);
+        expect(missing.stdout.toString()).toBe("NO_PLAN\n");
     });
 
     test("does not infer a branch from an ambiguous filename", () => {
@@ -217,11 +234,8 @@ describe("Plan selection generator", () => {
         const selected = plan("tester--test-plan-20261004-100000.md");
         writeFileSync(join(planDirectory, "tester-main-eng-review-test-plan-20261005-100000.md"), "# Test Plan\n");
         writeFileSync(join(planDirectory, "tester--main--extra-plan-20261006-100000.md"), "invalid filename");
-        for (const [marker, skillName] of [
-            ["PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "plan-eng-review"],
-            ["PARAX_PLAN_CANDIDATE_LIST_BEGIN", undefined],
-        ] as const) {
-            const result = run(marker, skillName);
+        for (const marker of ["PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "PARAX_PLAN_CANDIDATE_LIST_BEGIN"]) {
+            const result = run(marker);
             expect(result.exitCode, result.stderr.toString()).toBe(0);
             expect(result.stdout.toString()).toContain(selected);
             expect(result.stdout.toString()).not.toContain("eng-review-test-plan");
@@ -231,17 +245,22 @@ describe("Plan selection generator", () => {
         expect(run().stdout.toString()).toContain(`PLAN_SELECTED=${selected}`);
     });
 
-    test("breaks equal timestamp ties by filename", () => {
-        plan("a--main-plan-20261004-100000.md");
+    test("breaks equal modification times by the later full path", () => {
+        const earlierPath = plan("a--main-plan-20261004-120000.md");
         const selected = plan("z--main-plan-20261004-100000.md");
+        utimesSync(earlierPath, new Date("2026-10-05"), new Date("2026-10-05"));
+        utimesSync(selected, new Date("2026-10-05"), new Date("2026-10-05"));
         const result = run();
         expect(result.exitCode).toBe(0);
         expect(result.stdout.toString().split("\n")[0]).toBe(`PLAN_SELECTED=${selected}`);
     });
 
     test("propagates a malformed selected Plan without falling back", () => {
-        plan("tester--main-plan-20261001-100000.md");
-        writeFileSync(join(planDirectory, "tester--main-plan-20261004-100000.md"), "invalid");
+        const valid = plan("tester--main-plan-20261001-100000.md");
+        const malformed = join(planDirectory, "tester--main-plan-20261004-100000.md");
+        writeFileSync(malformed, "invalid");
+        utimesSync(valid, new Date("2026-10-01"), new Date("2026-10-01"));
+        utimesSync(malformed, new Date("2026-10-05"), new Date("2026-10-05"));
         const result = run();
         expect(result.exitCode).not.toBe(0);
         expect(result.stdout.toString()).not.toContain("PLAN_SELECTED=");

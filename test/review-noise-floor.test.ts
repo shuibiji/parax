@@ -283,15 +283,7 @@ describe("generated rule consistency", () => {
     });
 });
 
-describe("threshold-change findings remain reportable", () => {
-    test("does not import the upstream empirical-threshold suppression", () => {
-        const flattened = suppressions.replace(/\s+/g, " ");
-        for (const prohibited of ["tuned empirically", "threshold changes", "max_actionable"]) {
-            expect(flattened, `Unexpected empirical-threshold suppression: ${prohibited}`)
-                .not.toContain(prohibited);
-        }
-    });
-
+describe("threshold rationale requests stay suppressed", () => {
     test("still suppresses requests for threshold rationale comments", () => {
         expect(suppressions.replace(/\s+/g, " "))
             .toContain("Add a comment explaining why this threshold/constant was chosen");

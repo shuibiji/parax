@@ -1,71 +1,9 @@
 /**
- * @fileoverview 构建项目待办的访问分类流程规则和格式参考
+ * @fileoverview 构建项目待办的流程规则和格式参考
  */
-
-// Skill 对项目待办的访问级别
-export type TodosSkillAccess = "read-write" | "read" | "write" | "ignore";
-
-// 全部 Skills 的项目待办访问分类
-export const TODOS_SKILL_ACCESS: Record<string, TodosSkillAccess> = {
-    autoplan: "read-write",
-    bdd: "ignore",
-    careful: "ignore",
-    checklists: "ignore",
-    codex: "ignore",
-    "context-restore": "ignore",
-    "context-save": "ignore",
-    "design-consultation": "ignore",
-    "design-html": "ignore",
-    "design-review": "read-write",
-    "design-shotgun": "ignore",
-    freeze: "ignore",
-    implement: "write",
-    learn: "ignore",
-    upgrade: "ignore",
-    plan: "read-write",
-    qa: "read-write",
-    "qa-only": "read",
-    "plan-case": "ignore",
-    "plan-design-review": "read-write",
-    "plan-eng-review": "read-write",
-    "plan-review": "read-write",
-    "plan-tune": "ignore",
-    review: "read-write",
-    ship: "read-write",
-    tdd: "ignore",
-    unfreeze: "ignore",
-};
-
-/**
- * 核对全部 Skills 是否具有唯一待办访问分类
- * @param skills 当前 Skill 名称清单
- * @param access 待办访问分类表
- * @returns 缺失或过期分类错误
- */
-export function validateTodosSkillAccess(
-    skills: readonly string[],
-    access: Readonly<Record<string, TodosSkillAccess>> = TODOS_SKILL_ACCESS,
-): string[] {
-    const expected = new Set(skills);
-    const errors: string[] = [];
-    for (const skill of [...expected].sort()) {
-        if (!Object.prototype.hasOwnProperty.call(access, skill)) {
-            errors.push(`missing TODO access classification for ${skill}`);
-        }
-    }
-    for (const skill of Object.keys(access).sort()) {
-        if (!expected.has(skill)) {
-            errors.push(`stale TODO access classification for ${skill}`);
-        }
-    }
-    return errors;
-}
 
 // 待办规则支持的构建模式
 export const TODOS_POLICY_MODES = ["read", "add", "review", "failure", "ship"] as const;
-
-// 待办规则构建模式
-export type TodosPolicyMode = (typeof TODOS_POLICY_MODES)[number];
 
 // 待办文件读取与状态检查规则
 const CHECK = `Run:
@@ -74,12 +12,12 @@ const CHECK = `Run:
 bun \${PARAX_ROOT}/bin/parax-todos.ts check
 \`\`\`
 
-Treat exit \`0\` as the only canonical state and consume the returned \`content\`, \`open\`, and \`completed\` fields. Do not read the returned \`target\` or root \`TODOS.md\` directly. Exit \`3\` with \`status: "missing"\` is the fixed optional no-data state. Any other exit, malformed JSON, or existing malformed file stops this TODO flow; never treat it as missing or continue from partial content. Completed records are history, not current work.`;
+Treat exit \`0\` as the only canonical state and consume the returned \`content\`, \`open\`, and \`completed\` fields. Do not read the returned \`target\` or root \`TODOS.md\` directly. Exit \`3\` with \`status: "missing"\` is the fixed optional no-data state. Any other exit, malformed JSON, or an existing malformed file stops this TODO flow (only Ship offers to reorganize a malformed existing file); never treat it as missing or continue from partial content. Completed records are history, not current work.`;
 
 // 待办写入失败后的保存确认规则
 const WRITE_FAILURE = `If any TODO mutation exits nonzero, retain its input and original diagnostic and run
 \`bun \${PARAX_ROOT}/bin/parax-todos.ts check\`. Use only its parsed canonical result to match the
-original \`sourceKey\` or exact returned \`id\` and the intended complete content. If saving is confirmed,
+intended complete content, together with the exact returned \`id\` when the command returned one. If saving is confirmed,
 do not repeat the operation. If it is reliably confirmed unsaved, follow the caller's existing failure rule.
 A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving
 unconfirmed and stops this TODO flow. Do not infer zero writes from an error, add an automatic retry,
@@ -122,7 +60,7 @@ const FAILURE = `Use this only after triage confirms that a real failing test or
   "title": "<specific unresolved failure>",
   "what": "<observable failure>",
   "why": "<user or release impact>",
-  "context": "<command, failing case, file, and evidence>",
+  "context": "<actual error output, the branch where it was found, the command, and the failing case>",
   "effort": "<S|M|L|XL>",
   "priority": "P0",
   "sourceKey": "<stable Skill, Plan or run, and failure identity>"
@@ -142,17 +80,33 @@ ${WRITE_FAILURE}`;
 // Ship 阶段的待办初始化和完成规则
 const SHIP = `${CHECK}
 
-If \`check\` returns the fixed missing state, ask Create or Skip. Skip writes nothing. After an explicit Create decision, run \`bun \${PARAX_ROOT}/bin/parax-todos.ts init\`. TypeScript creates the exact empty formal structure; do not stage or write formal Markdown. If \`check\` reports any malformed existing candidate, stop with the exact validation error. There is no reorganization or whole-file replacement path.
+If \`check\` returns the fixed missing state, ask Create or Skip. After an explicit Create decision, run \`bun \${PARAX_ROOT}/bin/parax-todos.ts init\`; TypeScript creates the exact empty formal structure; then run \`check\` again and continue with its canonical result. Do not stage or write formal Markdown. Skip ends this TODO step without writes or stats.
 
-For a canonical file, compare each returned \`open\` record with the real shipped diff, exact release scope, and its pending-ship annotation. Complete only an exact item whose whole \`what\` is satisfied and whose \`fixed\` field is present. Uncertain items stay open. For each proven item, use the Write tool to create one temporary semantic JSON input containing \`id\`, the exact \`X.Y.Z\` release version, and UTC \`YYYY-MM-DD\` date in the documented order. Then run:
+If \`check\` exits \`2\` with \`{status, target, content}\` for a malformed existing file, show the validation error and ask Reorganize or Keep. After an explicit Reorganize decision, rebuild every item from the returned raw \`content\`: keep every existing item, its wording, and any existing \`parax-todo-id\`, and fill in missing required fields. Write them with the Write tool as one reorganize JSON input in the shape documented in \`\${PARAX_ROOT}/docs/TODOS-format.md\`, then run:
+
+\`\`\`bash
+bun \${PARAX_ROOT}/bin/parax-todos.ts reorganize "$TODO_INPUT"
+\`\`\`
+
+TypeScript rewrites the whole file in the formal structure and strictly reads it back; then run \`check\` again and continue with its canonical result. Keep leaves the TODOs untouched this round and ends this TODO step without stats.
+
+For a canonical file, compare each returned \`open\` record with the real shipped diff, exact release scope, and its pending-ship annotation. Complete only an item whose whole \`what\` is satisfied; uncertain items stay open. An item that already has \`fixed\` is completed directly. An item without \`fixed\` whose completion the diff and commits clearly prove first gets the pending-ship annotation: use the Write tool to create a temporary JSON input with its \`id\`, the current Skill name, branch, and UTC date in the documented order, and run:
+
+\`\`\`bash
+bun \${PARAX_ROOT}/bin/parax-todos.ts annotate-fixed "$TODO_INPUT"
+\`\`\`
+
+Then, for each proven item, use the Write tool to create one temporary semantic JSON input containing \`id\`, the exact \`X.Y.Z\` release version, and UTC \`YYYY-MM-DD\` date in the documented order, and run:
 
 \`\`\`bash
 bun \${PARAX_ROOT}/bin/parax-todos.ts complete "$TODO_INPUT"
 \`\`\`
 
-An exact completed retry is a no-op. A different version or date for the same completed ID is a conflict and stops. Finish with \`bun \${PARAX_ROOT}/bin/parax-todos.ts stats\` and include completed IDs plus remaining priority counts in the release summary.
+An exact completed retry is a no-op. A different version or date for the same completed ID is a conflict and stops this TODO step. Finish with \`bun \${PARAX_ROOT}/bin/parax-todos.ts stats\` and include completed IDs plus remaining priority counts in the release summary.
 
-${WRITE_FAILURE}`;
+${WRITE_FAILURE}
+
+A TODO write failure never stops Ship: after the check above confirms and reports the actual result, continue the release.`;
 
 /**
  * 生成工作流阶段的项目待办规则
@@ -225,11 +179,19 @@ The document starts at byte zero with exactly one \`# TODOS\` heading. \`## Comp
 
 Every item has one \`parax-todo-id\` marker immediately followed by one non-empty H3 title. \`What\`, \`Why\`, \`Context\`, \`Effort\`, and \`Priority\` are required in that order. \`Depends on\` and \`Blocked by\` are optional and retain that order. \`Fixed\` is optional only for open items and follows the dependency fields. \`Completed\` is required only for completed items and is their final field; completed items never retain \`Fixed\`. Unknown live H1-H3 headings and field-shaped nodes are invalid. Heading-shaped examples are ignored only inside balanced Markdown fences. Other prose is preserved when a point update does not own it.
 
+Priority meanings:
+
+- **P0** — Blocking: must be done before the next release.
+- **P1** — Critical: should be done this cycle.
+- **P2** — Important: do it once P0 and P1 are clear.
+- **P3** — Nice to have: revisit after usage data.
+- **P4** — Someday: a good idea with no urgency.
+
 The formal file must be a regular non-symlink file no larger than 2 MiB. It uses valid UTF-8, LF line endings, no NUL, and exactly one final newline. New files use mode \`0600\`; updates preserve the existing mode.
 
 ## Temporary semantic inputs
 
-\`add\`, \`annotate-fixed\`, and \`complete\` each accept exactly one JSON file path. The path may be outside the repository because the file is temporary semantic input, not a formal artifact. The input must be a regular non-symlink file no larger than 256 KiB. It uses valid UTF-8, LF, no NUL, and exactly one final newline. JSON is formatted with two-space indentation, contains no unknown fields, and uses the listed field order.
+\`add\`, \`annotate-fixed\`, \`complete\`, and \`reorganize\` each accept exactly one JSON file path. The path may be outside the repository because the file is temporary semantic input, not a formal artifact. The input must be a regular non-symlink file no larger than 256 KiB (2 MiB for \`reorganize\`). It must be valid UTF-8 JSON with no unknown fields, the listed field order, and non-empty required fields; indentation and line endings do not matter.
 
 \`add\` input:
 
@@ -271,22 +233,65 @@ The two optional fields are omitted when absent. When present, \`dependsOn\` pre
 }
 \`\`\`
 
+\`reorganize\` input lists every open and completed item after reorganization:
+
+\`\`\`json
+{
+  "open": [
+    {
+      "component": "<component>",
+      "title": "<title>",
+      "what": "<what>",
+      "why": "<why>",
+      "context": "<context>",
+      "effort": "S | M | L | XL",
+      "priority": "P0 | P1 | P2 | P3 | P4",
+      "dependsOn": "<optional prerequisites>",
+      "blockedBy": "<optional blockers>",
+      "id": "<existing TODO ID>",
+      "fixed": {
+        "skill": "<skill>",
+        "branch": "<branch>",
+        "date": "YYYY-MM-DD"
+      }
+    }
+  ],
+  "completed": [
+    {
+      "component": "<component>",
+      "title": "<title>",
+      "what": "<what>",
+      "why": "<why>",
+      "context": "<context>",
+      "effort": "S | M | L | XL",
+      "priority": "P0 | P1 | P2 | P3 | P4",
+      "sourceKey": "<stable workflow identity>",
+      "version": "X.Y.Z",
+      "date": "YYYY-MM-DD"
+    }
+  ]
+}
+\`\`\`
+
+Every item carries the \`add\` fields. An item that already has an ID in the original file keeps it as \`id\` and omits \`sourceKey\`; an item without one carries \`sourceKey\` instead, in the same position. An open item that already has a \`Fixed\` line carries \`fixed\`; every completed item carries \`version\` and \`date\`.
+
 ## Commands
 
-- \`check\`: strictly parse the fixed root file. Missing returns exit \`3\` with \`{status,target}\`. Canonical returns exit \`0\` with \`{status,target,content,open,completed}\`. An existing malformed candidate returns exit \`2\`, writes no partial formal content to stdout, and explains the error on stderr.
+- \`check\`: strictly parse the fixed root file. Missing returns exit \`3\` with \`{status,target}\`. Canonical returns exit \`0\` with \`{status,target,content,open,completed}\`. An existing malformed candidate returns exit \`2\` with \`{status,target,content}\`, where \`content\` is the unparsed original text, and explains the error on stderr; a candidate that cannot be read as text returns exit \`2\` with the error on stderr only.
 - \`init\`: create the empty canonical document when the file is missing. A canonical existing file is preserved as an idempotent no-op. An invalid existing candidate is rejected.
 - \`add <input-json-path>\`: create one open item or point-update the open item with the same stable identity. The ID is derived from \`component\` and \`sourceKey\`. An identical retry is a no-op. Once \`Fixed\` exists, the semantic fields are immutable: an exact retry is a no-op and changed content is rejected. A retry for an already completed identity follows the same immutable rule.
 - \`annotate-fixed <input-json-path>\`: upsert the \`Fixed\` field on one exact open ID. An identical retry is a no-op. A completed ID is preserved as an idempotent no-op so a retried workflow can continue to \`complete\`.
 - \`complete <input-json-path>\`: require a prior \`Fixed\` field, remove the item from its open component, remove \`Fixed\`, and append \`Completed\` before deterministically sorting the completed section. An exact completed retry is a no-op. A different version or date for the same completed ID is rejected.
+- \`reorganize <input-json-path>\`: for a malformed existing file only. Rewrite the whole file in the canonical structure from the input, publish it with one atomic replacement, and strictly read it back. Items with \`id\` keep it; the others derive their ID from \`component\` and \`sourceKey\`. Only the listed items are written. A file that is already canonical is left unchanged.
 - \`stats\`: strictly parse the canonical file and return open, completed, and open-priority counts. Missing or malformed input is rejected.
 
-The CLI accepts no target override, whole-file replacement, staged formal Markdown, or stdin mutation input. Only Ship may invoke \`complete\`; other Skills can propose or approve \`add\`, and a workflow with proven implementation evidence can invoke \`annotate-fixed\`.
+\`reorganize\` is the only whole-file rewrite and takes semantic JSON. Only Ship may invoke \`complete\` and \`reorganize\`; other Skills can propose or approve \`add\`, and a workflow with proven implementation evidence can invoke \`annotate-fixed\`.
 
 ## Publication and failures
 
 Every mutation takes a cross-process \`TODOS.md\` lock, removes only recognized interrupted atomic temporary files, computes the transition from a canonical state, and uses same-directory atomic replacement. It then strictly reads the published bytes back before reporting success. ParaX's concurrent writers are serialized by the lock. A stale ParaX lock is recovered by the shared lock implementation. Interrupted writes leave the last complete formal file in place, and the next mutation removes only recognized \`TODOS.md.<pid>.<uuid>.tmp\` files. Unrelated files are preserved.
 
-Missing optional content is not malformed content: \`check\` alone returns the fixed missing state. Every mutation either creates the explicitly defined initial state or requires a canonical existing file as documented above. Existing malformed bytes, stale semantic assumptions, repeated-identity conflicts, and unsupported lifecycle transitions stop without overwriting the formal file.
+Missing optional content is not malformed content: \`check\` alone returns the fixed missing state. Every mutation except \`reorganize\` either creates the explicitly defined initial state or requires a canonical existing file as documented above. Existing malformed bytes (outside \`reorganize\`), stale semantic assumptions, repeated-identity conflicts, and unsupported lifecycle transitions stop without overwriting the formal file.
 
 ${WRITE_FAILURE}
 `;

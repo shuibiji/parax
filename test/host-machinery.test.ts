@@ -208,7 +208,7 @@ Body text here.
 });
 
 describe("Claude generated artifact ownership", () => {
-    test("reports and removes only generated Skill and section orphans", () => {
+    test("reports generated Skill and section orphans without changing any file", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-claude-orphans-"));
         const skillsRoot = join(root, "skills");
         try {
@@ -242,16 +242,32 @@ describe("Claude generated artifact ownership", () => {
             mkdirSync(unowned, {recursive: true});
             writeFileSync(join(unowned, "SKILL.md"), "user-authored\n");
 
-            const expected = ["active/sections/orphan.md", "legacy/SKILL.md"];
-            expect(reconcileClaudeOrphans(skillsRoot, true)).toEqual(expected);
+            const excluded = join(skillsRoot, "excluded");
+            const excludedSections = join(excluded, "sections");
+            mkdirSync(excludedSections, {recursive: true});
+            writeFileSync(join(excluded, "SKILL.md.tmpl"), "---\nname: excluded\n---\n");
+            writeFileSync(
+                join(excluded, "SKILL.md"),
+                "---\nname: excluded\n---\n<!-- AUTO-GENERATED from excluded/SKILL.md.tmpl — do not edit directly -->\n",
+            );
+            writeFileSync(join(excludedSections, "part.md.tmpl"), "part\n");
+            writeFileSync(
+                join(excludedSections, "part.md"),
+                "<!-- AUTO-GENERATED from excluded/sections/part.md.tmpl — do not edit directly -->\n",
+            );
+
+            const expected = [
+                "active/sections/orphan.md",
+                "excluded/SKILL.md",
+                "excluded/sections/part.md",
+                "legacy/SKILL.md",
+            ];
+            expect(reconcileClaudeOrphans(skillsRoot, new Set(["active"]))).toEqual(expected);
             for (const relative of expected) {
                 expect(existsSync(join(skillsRoot, relative))).toBe(true);
             }
-
-            expect(reconcileClaudeOrphans(skillsRoot, false)).toEqual(expected);
-            for (const relative of expected) {
-                expect(existsSync(join(skillsRoot, relative))).toBe(false);
-            }
+            expect(reconcileClaudeOrphans(skillsRoot, new Set(["active", "excluded"])))
+                .toEqual(["active/sections/orphan.md", "legacy/SKILL.md"]);
             expect(existsSync(join(active, "SKILL.md"))).toBe(true);
             expect(existsSync(join(activeSections, "kept.md"))).toBe(true);
             expect(existsSync(join(activeSections, "notes.md"))).toBe(true);

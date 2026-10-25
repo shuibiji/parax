@@ -36,8 +36,8 @@ reviewer may read the repository, read-only. Start the prompt with this boundary
 > ${FILESYSTEM_BOUNDARY.replace(/\n/g, "\n> ")}
 
 Then ask for four answers, direct and terse: the strongest interpretation of the requirement, the most
-important missed evidence, the confirmed premise it challenges (or \`none\`), and the consequence for the
-approach comparison.
+important missed evidence, the confirmed premise it challenges (or \`none\`), and what to build first, what
+to defer, and how that changes the approach comparison.
 
 **When Codex is available,** write the prompt with the Write tool to a new unique file under
 \`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. In one Bash call with a 5-minute timeout (\`timeout: 300000\`), set
@@ -55,8 +55,9 @@ exit "$CODEX_STATUS"
 \`\`\`
 
 If the call times out, remove \`PROMPT_FILE\` and \`$PROMPT_FILE.err\` with their exact paths. When Codex is not
-installed, or its error output contains \`auth\`, \`login\`, \`unauthorized\`, or \`API key\`, or it times out, or it
-returns no content, dispatch one fresh Claude subagent with the Agent tool and the same prompt. If the subagent
+installed, or its run fails for any reason, or it times out, or it returns no content,
+dispatch one fresh Claude subagent with the Agent tool and the same prompt.
+When the error output contains \`auth\`, \`login\`, \`unauthorized\`, or \`API key\`, say that Codex authentication failed. If the subagent
 also fails or times out, say that the independent review is unavailable, set \`independentReviewEvidence\` to
 \`null\`, and continue to Phase 4. Keep at most one usable result.
 

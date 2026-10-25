@@ -1,15 +1,12 @@
 /**
- * @fileoverview 构建前言中的项目标识使用规则
+ * @fileoverview 生成前言里说明项目标识和项目状态位置的两句话
  */
+
 /**
- * 生成前言阶段的项目标识使用规则
- *
- * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review upgrade plan-eng-review design-shotgun plan-design-review
- * design-html implement 和 learn Skills 消费
- * @returns 项目标识与项目状态路径的使用规则
+ * 生成项目标识和项目状态位置的说明
+ * @returns 固定的两句说明
  */
 export function genSlugSetup(): string {
-    return `Preamble bash has verified the plugin and set \`$SLUG\` (project slug).
-Use \`$SLUG\` for all per-project store paths: \`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/\`.`;
+    return `When the preamble printed \`SLUG\`, it has verified the ParaX runtime and set \`$SLUG\` (project slug).
+In that case, use \`$SLUG\` for all per-project store paths: \`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/\`.`;
 }

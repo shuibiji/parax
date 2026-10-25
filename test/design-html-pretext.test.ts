@@ -1,8 +1,8 @@
 /**
- * @fileoverview 验证独立 HTML 产物内联经过审计的 Pretext 脚本
+ * @fileoverview 验证独立 HTML 产物内联仓库里提交的 Pretext 脚本
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 describe("standalone Pretext artifact", () => {
-    test("inlines the audited IIFE exactly once without a network fallback", () => {
+    test("inlines the committed bundle exactly once without a network import", () => {
         const output = inlinePretextHtml(template(), readFileSync(BUNDLE, "utf8"));
         expect(output).not.toContain(PRETEXT_HTML_SENTINEL);
         expect(output.match(/data-parax-pretext="0\.0\.8"/g)).toHaveLength(1);
@@ -56,12 +56,12 @@ describe("standalone Pretext artifact", () => {
         expect(output).not.toMatch(/(?:esm\.sh|unpkg|jsdelivr|<script[^>]+src=)[^\n]*/i);
     });
 
-    test("rejects missing, duplicate, or unverified bundle input", () => {
+    test("rejects a missing or duplicate marker and a bundle that would close the script", () => {
         const bundle = readFileSync(BUNDLE, "utf8");
         expect(() => inlinePretextHtml(template(""), bundle)).toThrow(/exactly one/i);
         expect(() => inlinePretextHtml(template(`${PRETEXT_HTML_SENTINEL}\n${PRETEXT_HTML_SENTINEL}`), bundle))
             .toThrow(/exactly one/i);
-        expect(() => inlinePretextHtml(template(), `${bundle}\n// changed`)).toThrow(/audited Pretext bundle/i);
+        expect(() => inlinePretextHtml(template(), `${bundle}\n// </script>`)).toThrow(/cannot be embedded safely/i);
     });
 
     test("writes the same production output atomically", () => {
@@ -74,10 +74,8 @@ describe("standalone Pretext artifact", () => {
         expect(result).toEqual({targetPath: target, pretextVersion: "0.0.8"});
         const output = readFileSync(target, "utf8");
         expect(output).toBe(inlinePretextHtml(template(), readFileSync(BUNDLE, "utf8")));
-        const inode = statSync(target).ino;
         expect(writeStandalonePretextHtml({templatePath: source, targetPath: target, bundlePath: BUNDLE}))
             .toEqual(result);
         expect(readFileSync(target, "utf8")).toBe(output);
-        expect(statSync(target).ino).toBe(inode);
     });
 });

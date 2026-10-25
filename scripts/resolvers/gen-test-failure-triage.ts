@@ -65,10 +65,11 @@ Use AskUserQuestion (follow the AUQ format from the preamble), one question per
 failure group:
 - Title: "N pre-existing test failures — not from your changes"
 - List each failure with file:line and a brief error description.
-- Options: A) Investigate and fix now (human ~2-4h / CC ~15min) —
-  B) Add as P0 TODO, fix after this branch lands — C) Skip — I know about
-  this, ship anyway.
-- Recommendation: A (fix now while the context is fresh), Completeness: 9/10.
+- Options:
+  A) Investigate and fix now (human ~2-4h / CC ~15min) — Completeness: 10/10
+  B) Add as P0 TODO, fix after this branch lands — Completeness: 7/10
+  C) Skip — I know about this, ship anyway — Completeness: 3/10
+- Recommendation: A (fix now while the context is fresh).
 
 ### T4 — Execute the chosen action
 

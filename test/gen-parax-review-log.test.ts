@@ -2,10 +2,55 @@
  * @fileoverview 验证规划评审账本生成器的事务、字段和失败分支
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genParaxReviewLog} from "../scripts/resolvers/gen-parax-review-log.ts";
+
+// 仓库最上层目录和账本命令
+const ROOT = join(import.meta.dir, "..");
+const CLI = join(ROOT, "bin/parax-review-log.ts");
+
+/**
+ * 创建带正式 Plan 的隔离账本仓库
+ * @returns 仓库目录、隔离环境、Plan 文件名和完整路径
+ */
+function ledgerRepo(): {directory: string; env: Record<string, string>; plan: string; planPath: string} {
+    const directory = mkdtempSync(join(tmpdir(), "review-log-generated-"));
+    const env = {...process.env, HOME: join(directory, "home"), TMPDIR: join(directory, "tmp"),
+        PARAX_STATE_ROOT: join(directory, "state"), PARAX_ROOT: ROOT} as Record<string, string>;
+    mkdirSync(env.HOME!, {recursive: true});
+    mkdirSync(env.TMPDIR!, {recursive: true});
+    for (const args of [
+        ["init", "-q", "-b", "main"],
+        ["-c", "user.name=Generator Test", "-c", "user.email=generator@example.test", "commit", "--allow-empty", "-qm", "seed"],
+    ]) {
+        const result = Bun.spawnSync(["git", ...args], {cwd: directory, env, stdout: "pipe", stderr: "pipe"});
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+    }
+    const slug = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-slug.ts")], {
+        cwd: directory, env, stdout: "pipe", stderr: "pipe",
+    });
+    expect(slug.exitCode, slug.stderr.toString()).toBe(0);
+    const project = join(env.PARAX_STATE_ROOT!, "projects", slug.stdout.toString().trim());
+    mkdirSync(project, {recursive: true});
+    const plan = "tester--main-plan-20261005-120000.md";
+    const planPath = join(project, plan);
+    writeFileSync(planPath, "# Plan\n\n## Problem Statement\nRecord the review.\n");
+    return {directory, env, plan, planPath};
+}
+
+/**
+ * 读取隔离仓库里的全部账本记录
+ * @param directory 仓库目录
+ * @param env 隔离环境
+ * @returns 账本记录
+ */
+function readLedger(directory: string, env: Record<string, string>): Record<string, unknown>[] {
+    const read = Bun.spawnSync([process.execPath, CLI, "read"], {cwd: directory, env, stdout: "pipe", stderr: "pipe"});
+    expect(read.exitCode, read.stderr.toString()).toBe(0);
+    return JSON.parse(read.stdout.toString().split("\n---HEAD---")[0]!) as Record<string, unknown>[];
+}
 
 describe("gen-parax-review-log", () => {
     test("Plan Review records only the one usable outside result", () => {
@@ -13,6 +58,7 @@ describe("gen-parax-review-log", () => {
         expect(output).toContain('"source":"<subagent-only|codex-only>"');
         expect(output).toContain('"consensus_confirmed":0,"consensus_disagree":0');
         expect(output).not.toContain("Only `codex+subagent` may have non-zero consensus");
+        expect(output.replace(/\s+/g, " ")).toContain("The main `issues_found` count is every primary-review finding this round, including fixed ones, and excludes Outside Voice findings.");
     });
     test("Case uses the existing writer without engineering fields or a nested batch", () => {
         const output = genParaxReviewLog("plan-case-review");
@@ -35,6 +81,8 @@ describe("gen-parax-review-log", () => {
         expect(output).toContain("same Plan, commit, and semantic values");
         expect(output).toContain("latest valid record for each review type and phase");
         expect(output).toContain("even when older history matches");
+        expect(output.replace(/\s+/g, " ")).toContain("Any invalid main or Outside Voice value rejects the whole batch before publication.");
+        expect(output.replace(/\s+/g, " ")).toContain("returns the saved records; retain the actual success result.");
     });
     test("Plan Design Review separates six scored passes from its four completion values", () => {
         const output = genParaxReviewLog("plan-design-review");
@@ -44,6 +92,10 @@ describe("gen-parax-review-log", () => {
         expect(output).toContain("all six scored passes (Pass 1–6) reach 8");
         expect(output).toContain("Pass 7 records decisions, not a score");
         expect(output).not.toContain("all seven passes reach 8");
+        const flat = output.replace(/\s+/g, " ");
+        expect(flat).toContain("Both are integers from 0–10.");
+        expect(flat).toContain("No UI writes no row. Retain the actual success result.");
+        expect(flat).toContain("Status is `clean` when `overall_score >= 8` and `unresolved = 0`; otherwise `issues_open`.");
         expect(output).not.toContain("approved_mockup_run_ids");
     });
     test("engineering output includes the writer's required semantic fields", () => {
@@ -60,6 +112,8 @@ describe("gen-parax-review-log", () => {
     });
     test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"])("%s verifies uncertain writes before continuing or retrying", (skill) => {
         const output = genParaxReviewLog(skill);
+        const flat = output.replace(/\s+/g, " ");
+        expect(flat).toContain("A failed exit does not prove that nothing was saved.");
         expect(output).toContain("existing `read` command");
         expect(output).toContain("exact Plan, phase, commit, and complete semantic values");
         expect(output).toContain("confirm every requested record");
@@ -207,6 +261,96 @@ describe("gen-parax-review-log", () => {
                 }
             }
         } finally {
+            rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
+    test.each([
+        ["plan-review", ["plan-review"]],
+        ["plan-design-review", ["plan-design-review"]],
+        ["plan-eng-review", ["plan-eng-review"]],
+        ["plan-case-review", ["plan-case-review", "outside-voice"]],
+    ])("%s generated ledger commands run and read back", (skill, types) => {
+        const {directory, env, plan, planPath} = ledgerRepo();
+        try {
+            const blocks = [...genParaxReviewLog(skill).matchAll(/```bash\n([\s\S]*?)\n```/g)].map((match) => match[1]!);
+            expect(blocks).toHaveLength(types.length);
+            for (const block of blocks) {
+                const script = block
+                    .replaceAll('"<basename>"', JSON.stringify(plan))
+                    .replaceAll('"<exact Plan basename>"', JSON.stringify(plan))
+                    .replace(/"<([^"|>]+)(?:\|[^">]*)?>"/g, '"$1"')
+                    .replace(/:N\b/g, ":0");
+                const result = Bun.spawnSync(["bash", "-c", script], {
+                    cwd: directory, env: {...env, PLAN_FILE: planPath}, stdout: "pipe", stderr: "pipe",
+                });
+                expect(result.exitCode, result.stderr.toString()).toBe(0);
+            }
+            const records = readLedger(directory, env);
+            expect(records.map((record) => record.type)).toEqual(types);
+            expect(records.every((record) => record.plan === plan)).toBe(true);
+        } finally {
+            rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
+    test("single and batch writes saved before a failed readback are confirmed by read, and the exact batch retry is reused", () => {
+        const {directory, env, plan, planPath} = ledgerRepo();
+        const sandbox = mkdtempSync(join(tmpdir(), "review-log-readback-"));
+        try {
+            const bin = join(sandbox, "bin");
+            mkdirSync(bin);
+            for (const entry of ["lib", "hosts", "scripts", "node_modules", "package.json"]) {
+                if (existsSync(join(ROOT, entry))) {
+                    symlinkSync(join(ROOT, entry), join(sandbox, entry));
+                }
+            }
+            for (const file of readdirSync(join(ROOT, "bin"))) {
+                if (file !== "parax-review-log.ts") {
+                    symlinkSync(join(ROOT, "bin", file), join(bin, file));
+                }
+            }
+            const source = readFileSync(CLI, "utf8");
+            const anchor = "            persisted = readReviewLedger(path);\n";
+            expect(source.split(anchor)).toHaveLength(2);
+            const faulty = join(bin, "parax-review-log.ts");
+            writeFileSync(faulty, source.replace(anchor, "            throw new Error(\"injected readback failure\");\n"));
+            /**
+             * 运行账本命令
+             * @param cli 命令脚本路径
+             * @param args 命令参数
+             * @param input 可选的标准输入
+             */
+            const run = (cli: string, args: string[], input?: string) => Bun.spawnSync([process.execPath, cli, ...args], {
+                cwd: directory, env, stdin: input === undefined ? "ignore" : Buffer.from(input), stdout: "pipe", stderr: "pipe",
+            });
+
+            const row = JSON.stringify({type: "plan-eng-review", plan, status: "issues_open",
+                unresolved: 1, critical_gaps: 0, issues_found: 2, mode: "FULL_REVIEW"});
+            const failedRow = run(faulty, ["write"], row);
+            expect(failedRow.exitCode).toBe(1);
+            expect(failedRow.stderr.toString()).toContain("injected readback failure");
+            expect(readLedger(directory, env)).toMatchObject([JSON.parse(row)]);
+
+            const batchPath = join(directory, "autoplan-review.json");
+            writeFileSync(batchPath, `${JSON.stringify({
+                planReview: {unresolved: 0, critical_gaps: 0, issues_found: 1, mode: "HOLD_SCOPE",
+                    scope_proposed: 0, scope_accepted: 0, scope_deferred: 0},
+                planReviewVoice: {status: "clean", source: "unavailable", consensusConfirmed: 0, consensusDisagree: 0},
+                designReview: null,
+                engineeringReview: {status: "clean", unresolved: 0, issuesFound: 1, criticalGaps: 0, mode: "FULL_REVIEW"},
+                engineeringReviewVoice: {status: "clean", source: "unavailable", consensusConfirmed: 0, consensusDisagree: 0},
+            }, null, 2)}\n`);
+            const failedBatch = run(faulty, ["write-autoplan", planPath, batchPath]);
+            expect(failedBatch.exitCode).toBe(1);
+            expect(failedBatch.stderr.toString()).toContain("injected readback failure");
+            const saved = readLedger(directory, env);
+            expect(saved.slice(1).map((record) => record.type))
+                .toEqual(["plan-review", "autoplan-voices", "plan-eng-review", "autoplan-voices"]);
+            expect(run(CLI, ["write-autoplan", planPath, batchPath]).exitCode).toBe(0);
+            expect(readLedger(directory, env)).toEqual(saved);
+        } finally {
+            rmSync(sandbox, {recursive: true, force: true});
             rmSync(directory, {recursive: true, force: true});
         }
     });

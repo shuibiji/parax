@@ -11,7 +11,7 @@ import {genImplementationParallelismAdvisory} from "../scripts/resolvers/gen-imp
  * @param hostName 宿主名称
  */
 function context(hostName: string): BuildContext {
-    return {skillName: "plan-eng-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", hostName};
+    return {skillName: "plan-eng-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", explainLevel: "default", hostName};
 }
 
 describe("genImplementationParallelismAdvisory", () => {
@@ -35,9 +35,9 @@ describe("genImplementationParallelismAdvisory", () => {
 
     test("both hosts keep the advice out of the Plan", () => {
         for (const host of ["claude", "codex"]) {
-            const output = genImplementationParallelismAdvisory(context(host));
-            expect(output).toContain("This is advisory only");
-            expect(output).toContain("`## Implementation Tasks`");
+            const output = genImplementationParallelismAdvisory(context(host)).replace(/\s+/g, " ");
+            expect(output).toContain("This is advisory only — present it in the review output;");
+            expect(output).toMatch(/do NOT (?:dispatch work or )?write it into `## Implementation Tasks` or any other plan\.md section/);
         }
     });
 });

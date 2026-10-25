@@ -5,8 +5,10 @@ import {genBrowserCapabilityProbe} from "./gen-browser-capability-probe.ts";
 
 /**
  * 为 Design HTML 生成准确来源、成品读写和预览命令
+ * @param hostName 目标宿主名称
+ * @returns 单页原型规则
  */
-export function genDesignHtmlPolicy(): string {
+export function genDesignHtmlPolicy(hostName: string): string {
     return `## HTML Prototype Policy
 
 Build one page per invocation. An exact source named by the user or an exact \`PLAN_FILE\`
@@ -20,7 +22,7 @@ When no exact source is given, discover these four sources independently before 
 bun \${PARAX_ROOT}/bin/parax-design.ts approval list
 bun \${PARAX_ROOT}/bin/parax-design.ts finalized list
 find "\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs" -maxdepth 2 -type f \\
-  -name 'variant-*.png' -printf '%T@ %p\\n' 2>/dev/null | LC_ALL=C sort -nr
+  -name 'variant-*.png' -print0 2>/dev/null | xargs -0 -r ls -t 2>/dev/null
 \`\`\`
 
 Use the Plan selection block once to find and read the current branch's formal Plan when
@@ -65,31 +67,38 @@ bun \${PARAX_ROOT}/bin/parax-design.ts finalized prepare "<screen>"
 
 Retain the returned \`designDir\` as \`DESIGN_DIR\`. Analyze the exact source into colors, font choices,
 spacing, components, hierarchy and layout. Define the primary interaction, key states, keyboard path,
-accessible names and acceptance checks before generating. Detect React/Svelte/Vue from real project
-files, then ask standalone versus detected framework and TypeScript versus JavaScript where applicable.
-Use \`finalized.html\`, \`finalized.tsx\`, \`finalized.jsx\`, \`finalized.svelte\` or \`finalized.vue\`.
-Svelte/Vue language choice is expressed in the component, not an extra metadata field.
+accessible names and acceptance checks before generating.
 
 ### Pretext and preview
 
-Classify the page as Simple layout, Card/grid, Chat/messaging, Content-heavy, or
-Complex editorial, state the chosen \`pretext_tier\` and the API it actually needs.
+First choose the Pretext layout tier from the page type and state why, with the API it actually needs:
+Simple layout or Card/grid uses \`prepare\` plus \`layout\`; Chat/messaging uses \`prepareWithSegments\`
+plus \`walkLineRanges\`; Content-heavy uses \`prepareWithSegments\` plus \`layoutNextLine\`; Complex
+editorial uses the full engine with \`layoutWithLines\`. Record the chosen tier as \`pretext_tier\`.
 Read the Pretext patterns section in Step 1 before generating. DOM and Canvas are
-rendering choices, not tiers. Keep accessible semantic DOM for controls and reading
-order. Pretext is pinned at \`0.0.8\`. For vanilla, write a staged template with exactly
-\`<!-- PARAX_PRETEXT_BUNDLE -->\` and inline the audited local bundle:
+rendering choices, not tiers. Keep accessible semantic DOM for controls and reading order.
+
+Then check the real project files for React, Svelte, or Vue. Without one,
+generate standalone HTML without asking. With one, ask whether to generate standalone HTML
+(recommended) or a component for that framework; for a component, then ask TypeScript or JavaScript.
+Use \`finalized.html\`, \`finalized.tsx\`, \`finalized.jsx\`, \`finalized.svelte\` or \`finalized.vue\`.
+Svelte/Vue language choice is expressed in the component.
+
+For standalone HTML, write a staged template with exactly \`<!-- PARAX_PRETEXT_BUNDLE -->\` and inline
+the committed \`assets/pretext/pretext.js\` from the runtime directory (its LICENSE sits beside it):
 
 \`\`\`bash
 bun \${PARAX_ROOT}/bin/parax-design-html.ts inline "<template.html>" "<staged-finalized.html>"
 \`\`\`
 
-Use \`Pretext\` from that bundle; no CDN fallback. Framework output imports
-\`@chenglou/pretext\`. Use the repository's actual package manager to install exactly
-\`0.0.8\` for a real build/render, explaining package and lockfile changes and
-obtaining any required authorization first. Keep the component in the design directory;
-do not attach a business route unless the user later chooses Copy.
+Use \`Pretext\` from that bundle. When the local file cannot be read, import it from the network instead,
+\`import { prepare, layout, prepareWithSegments, walkLineRanges, layoutNextLine, layoutWithLines } from 'https://esm.sh/@chenglou/pretext'\`,
+and add an \`<!-- FALLBACK: local assets/pretext/pretext.js missing, using esm.sh -->\` comment. For a
+framework component, add \`@chenglou/pretext\` with the package manager matching the project's lockfile
+(bun, pnpm, or yarn; npm when there is none) and import it the standard way. Keep the component in the
+design directory; do not attach a business route unless the user later chooses Copy.
 
-Pretext 0.0.8 signatures:
+Pretext signatures:
 - \`prepare(text, font, options?)\` and \`layout(prepared, maxWidth, lineHeight)\` for measurements.
 - \`prepareWithSegments(text, font, options?)\` and \`layoutWithLines(prepared, maxWidth, lineHeight)\`
   for line text. Returned lines have \`text\`, \`width\`, \`start\`, \`end\`; calculate placement yourself.
@@ -101,24 +110,28 @@ assuming the aggregate agrees with returned lines. Do not invent x/y/state prope
 Wait for \`document.fonts.ready\`, rerun on \`ResizeObserver\`, and observe editable text changes with
 \`MutationObserver\`. Preserve dark-mode intent and respect \`prefers-reduced-motion\`.
 
-${genBrowserCapabilityProbe()}
+${genBrowserCapabilityProbe("design-html", hostName)}
 
-Preview vanilla via \`parax-browser.ts load-html "<staged-finalized.html>"\` or a local HTTP server.
-Compile framework code and open its actual rendered preview URL; component source is not a webpage.
-Capture all four widths:
+Compile framework code before previewing it; component source is not a webpage. Open the actual
+preview for the user and give its exact address: a local HTTP server or the staged file for vanilla,
+the actual rendered preview URL for framework code. When the browser is available, load that page
+(vanilla also via \`parax-browser.ts load-html "<staged-finalized.html>"\`) and capture all four widths:
 
 \`\`\`bash
 bun \${PARAX_ROOT}/bin/parax-browser.ts responsive "$DESIGN_DIR/screenshots" --widths "375,768,1024,1440"
 \`\`\`
 
 Inspect screenshots, Console, network and DOM at each width. Exercise the primary interaction,
-keyboard focus, labels, required states, navigation, text wrapping and overflow. Fix the exact staged
-file with targeted edits and repeat affected checks. At ten refinement rounds ask whether to continue
-or finish. Count only actual refinements after initial generation in this invocation.
+keyboard focus, labels, required states, navigation, text wrapping and overflow. When the browser is
+unavailable, the user reviews the existing preview, gives feedback, and confirms it before export and
+save. Fix the exact staged file with targeted edits and repeat affected checks.
+At ten refinement rounds ask whether to continue or finish.
+Count only actual refinements after initial generation in this invocation.
 
 ### Save and handoff
 
-Show the actual result, source paths, four-width evidence and any remaining limitations. After page approval:
+Show the actual result, source paths, the four-width evidence (or the note that automatic viewport
+verification was not run) and any remaining limitations. After page approval:
 Offer root design-system export only when root DESIGN.md is absent, and finish its separate
 complete-preview confirmation if accepted before writing finalized metadata. Then stage one JSON input with exactly \`source_mockup\`, \`source_plan\`, \`mode\`, \`pretext_tier\`,
 \`framework\`, \`iterations\`, \`screen\`. Mode/source rules:

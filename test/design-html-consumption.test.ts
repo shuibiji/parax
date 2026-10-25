@@ -69,13 +69,12 @@ function contractProblems(html: string, review: string): string[] {
 describe("Design HTML artifact consumption", () => {
     test("an exact source becomes a validated finalized handoff", () => {
         const html = product("design-html");
-        expect(html).toContain(genDesignHtmlPolicy());
+        expect(html).toContain(genDesignHtmlPolicy("claude"));
         expect(contractProblems(html, product("design-review"))).toEqual([]);
         expect(html).toContain('finalized prepare "<screen>"');
         expect(html).not.toContain("parax-design.ts run create");
         expect(html).toContain('finalized write "$DESIGN_DIR" "<input.json>" "<validated-staged-output>"');
         expect(html).toContain("@chenglou/pretext");
-        expect(html).toContain("0.0.8");
         expect(html).toContain("document.fonts.ready");
         expect(html).toContain("ResizeObserver");
         expect(html).toContain("`MutationObserver`");
@@ -103,10 +102,9 @@ describe("Design HTML artifact consumption", () => {
     test("standalone and framework outputs use different Pretext delivery", () => {
         const html = product("design-html");
         expect(html).toContain("<!-- PARAX_PRETEXT_BUNDLE -->");
-        expect(html).toContain("audited local bundle");
-        expect(html).toContain("Framework output");
-        expect(html).toContain("Framework output imports");
-        expect(html).not.toMatch(/https?:\/\/[^\s)`]*pretext/i);
+        expect(html).toContain("committed `assets/pretext/pretext.js`");
+        expect(html).toContain("When the local file cannot be read, import it from the network instead");
+        expect(html).toContain("For a\nframework component, add `@chenglou/pretext`");
         for (const api of [
             "prepare",
             "prepareWithSegments",
@@ -136,7 +134,7 @@ describe("Design HTML artifact consumption", () => {
                 expect(body, marker).toContain(marker);
             }
         }
-        const policy = genDesignHtmlPolicy();
+        const policy = genDesignHtmlPolicy("claude");
         const save = policy.slice(policy.indexOf("### Save and handoff"));
         expect(save.indexOf("Offer root design-system export")).toBeGreaterThan(0);
         expect(save.indexOf("Offer root design-system export"))

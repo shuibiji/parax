@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import {createRequire} from "node:module";
 import {homedir, tmpdir} from "node:os";
-import {dirname, join, relative, resolve, sep} from "node:path";
+import {dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/file-transaction.ts";
 import {
     ensureBrowserChromiumAsync,
@@ -36,6 +36,7 @@ import {
     type RuntimeInstallation,
 } from "./lib/runtime-ownership.ts";
 import {validateAllConfigs, type HostConfig} from "./scripts/host-config.ts";
+import {ALL_MODEL_NAMES, resolveModel, type Model} from "./scripts/models.ts";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts";
 import {externalSkillName, generatedSkillName} from "./scripts/host-docs.ts";
 import {
@@ -133,21 +134,20 @@ const CLAUDE_SETTINGS = join(
 );
 // 旧版 Hook 所有权标记
 const HOOK_SOURCE = "parax-npm-setup";
-// 仅在构建阶段需要的依赖
-const BUILD_ONLY_RUNTIME_DEPENDENCIES = new Set(["@chenglou/pretext"]);
 // Setup 安装事务的锁定目标
 const SETUP_TRANSACTION_TARGET = join(homedir(), ".parax", "setup");
 // 完整 Setup 安装事务的等待上限
 const SETUP_TRANSACTION_TIMEOUT_MS = 30 * 60_000;
 // Setup 命令帮助文本
 const SETUP_USAGE = [
-    "Usage: parax setup [--host claude|codex|both|auto] [--default|--custom] [--with <capabilities>] [--quiet]",
-    "       parax setup --repair [--quiet]",
+    "Usage: parax setup [--host claude|codex|both|auto] [--default|--custom] [--with <capabilities>] [--model <model>] [--quiet]",
+    "       parax setup --repair [--model <model>] [--quiet]",
     "",
     "  --host <host>  install Claude Code, Codex, both, or every detected host",
     "  --default      install selected hosts and Browser automation",
     "  --custom       install only explicitly selected capabilities",
     "  --with <list>  custom capabilities: browser,codex,context-mode or none",
+    "  --model <name> model rules for the Codex skills in this setup only",
     "  --repair       repair every existing parax-owned host installation",
     "  --quiet        suppress setup progress",
     "  -h, --help     show this help and exit",
@@ -232,6 +232,86 @@ interface ClaudeSettings {
 let QUIET = false;
 // 是否由交互界面接管进度输出
 let TUI_ACTIVE = false;
+// 这次 Codex 技能按哪个模型类别生成，以及类别从哪来
+let CODEX_MODEL: CodexModelChoice = {model: "gpt", source: "default"};
+
+/**
+ * Codex 安装选定的模型类别和来源
+ */
+interface CodexModelChoice {
+    model: Model;
+    source: "flag" | "config" | "default";
+}
+
+/**
+ * 把配置或环境里的控制字符换成空格，防止伪造输出
+ * @param text 来自配置或环境的文字
+ * @returns 可以安全显示的文字
+ */
+function printable(text: string): string {
+    return text.replace(/[\x00-\x1f\x7f]/g, " ");
+}
+
+/**
+ * 确定这次 Codex 安装使用的模型类别
+ * @param modelArg 安装命令上的 --model 值
+ * @returns 模型类别和来源
+ */
+function selectCodexModel(modelArg: string | null): CodexModelChoice {
+    if (modelArg !== null) {
+        const model = resolveModel(modelArg);
+        if (!model) {
+            throw new Error(`unknown model '${printable(modelArg)}'. Use ${ALL_MODEL_NAMES.join(", ")} or a family variant.`);
+        }
+        return {model, source: "flag"};
+    }
+    const fallback: CodexModelChoice = {model: "gpt", source: "default"};
+    /**
+     * 提示配置问题后按默认类别生成
+     * @param reason 提示原因
+     * @returns 默认类别
+     */
+    const warn = (reason: string): CodexModelChoice => {
+        console.error(`parax setup: ${reason}; Codex skills use the gpt model rules.`);
+        return fallback;
+    };
+    const home = process.env["CODEX_HOME"];
+    if (home !== undefined && !isAbsolute(home)) {
+        return warn(`CODEX_HOME '${printable(home)}' is not an absolute path`);
+    }
+    const configPath = join(CODEX_HOME, "config.toml");
+    let text: string;
+    try {
+        text = readFileSync(configPath, "utf8");
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return fallback;
+        }
+        return warn(`cannot read ${printable(configPath)}`);
+    }
+    let config: Record<string, unknown>;
+    try {
+        config = Bun.TOML.parse(text) as Record<string, unknown>;
+    } catch {
+        return warn(`${printable(configPath)} is not valid TOML`);
+    }
+    if (!Object.hasOwn(config, "model")) {
+        return fallback;
+    }
+    const value = config["model"];
+    if (typeof value !== "string") {
+        return warn(`model in ${printable(configPath)} is not text`);
+    }
+    const model = resolveModel(value);
+    if (!model) {
+        return warn(`model '${printable(value)}' in ${printable(configPath)} is not a known model`);
+    }
+    const name = value.trim();
+    if (name !== "gpt-5.6-sol" && name.startsWith("gpt-5.6-sol")) {
+        console.error(`parax setup: model '${printable(name)}' uses the gpt model rules; the gpt-5.6-sol rules require the exact name gpt-5.6-sol.`);
+    }
+    return {model, source: "config"};
+}
 
 /**
  * 输出非交互安装进度
@@ -306,7 +386,6 @@ function copyRuntimeDependencies(targetRoot: string): void {
     };
     const queue = [
         ...Object.keys(sourcePackage.dependencies ?? {})
-            .filter((name) => !BUILD_ONLY_RUNTIME_DEPENDENCIES.has(name))
             .map((name) => ({
                 name,
                 requester: createRequire(join(REPO_ROOT, "package.json")),
@@ -957,7 +1036,7 @@ function installCodex(host: HostConfig): void {
     const buildRoot = mkdtempSync(join(tmpdir(), "parax-codex-build-"));
     try {
         log(`parax: building ${host.name} skills...`);
-        const build = spawnSync("bun", [join(REPO_ROOT, "scripts", "gen-skill-docs.ts")], {
+        const build = spawnSync("bun", [join(REPO_ROOT, "scripts", "gen-skill-docs.ts"), "--model", CODEX_MODEL.model], {
             cwd: REPO_ROOT,
             env: {
                 ...process.env,
@@ -1611,6 +1690,16 @@ async function installTargetsUnlocked(
     ) {
         summary.push(uiText("setup.summary.codexHooks"));
     }
+    if (targets.some((host) => host.name === "codex")) {
+        const config = printable(join(CODEX_HOME, "config.toml"));
+        summary.push(uiText("setup.summary.codexModel", {
+            model: CODEX_MODEL.model,
+            source: uiText(`setup.summary.codexModelSource.${CODEX_MODEL.source}`, {config}),
+        }));
+        if (CODEX_MODEL.source === "flag") {
+            summary.push(uiText("setup.summary.codexModelOnce", {config}));
+        }
+    }
     if (finalCodex.state === "auth-required" && selection?.capabilities.codex) {
         summary.push(uiText("setup.summary.codexLogin"));
     }
@@ -1797,6 +1886,21 @@ async function resolveSetupSelection(
 }
 
 /**
+ * 这次安装包括 Codex 时选定模型类别，不包括时拒绝 --model
+ * @param targets 这次要安装的宿主
+ * @param modelArg 安装命令上的 --model 值
+ */
+function chooseCodexModel(targets: readonly HostConfig[], modelArg: string | null): void {
+    if (!targets.some((host) => host.name === "codex")) {
+        if (modelArg !== null) {
+            throw new Error("--model is only allowed when this setup installs Codex");
+        }
+        return;
+    }
+    CODEX_MODEL = selectCodexModel(modelArg);
+}
+
+/**
  * 解析安装参数并执行对应安装流程
  * @returns 安装流程完成后的 Promise
  */
@@ -1824,6 +1928,7 @@ async function main(): Promise<void> {
     let repair = false;
     let profileArg: SetupProfile | null = null;
     let capabilityArg: SetupCapability[] | null = null;
+    let modelArg: string | null = null;
     for (let index = 0; index < argv.length; index++) {
         const arg = argv[index];
         if (arg === "--host") {
@@ -1845,6 +1950,11 @@ async function main(): Promise<void> {
             capabilityArg = parseSetupCapabilities(argv[++index] ?? "");
         } else if (arg?.startsWith("--with=")) {
             capabilityArg = parseSetupCapabilities(arg.slice("--with=".length));
+        } else if (arg === "--model" || arg?.startsWith("--model=")) {
+            modelArg = arg === "--model" ? argv[++index] ?? "" : arg.slice("--model=".length);
+            if (!modelArg) {
+                throw new Error("--model requires a value");
+            }
         } else if (arg === "--repair") {
             repair = true;
         } else if (arg === "-q" || arg === "--quiet") {
@@ -1871,6 +1981,7 @@ async function main(): Promise<void> {
         if (targets.length === 0) {
             throw new Error("no parax-owned host installation found; run `parax setup --host <host>` first");
         }
+        chooseCodexModel(targets, modelArg);
         await installTargets(targets, tui, {repair: true});
         return;
     }
@@ -1903,6 +2014,7 @@ async function main(): Promise<void> {
         targets = [getHostConfig(resolveHostArg(hostArg))];
     }
 
+    chooseCodexModel(targets, modelArg);
     const selection = await resolveSetupSelection(targets, tui, profileArg, capabilityArg);
     if (selection === null) {
         return;

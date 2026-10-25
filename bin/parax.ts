@@ -28,8 +28,8 @@ const [command, ...args] = process.argv.slice(2);
 function usage(exitCode: number): never {
     process.stdout.write(
         "Usage: parax <setup|config|branch|doctor|upgrade|uninstall|recovery> [options]\n\n" +
-        "  setup [--host claude|codex|both|auto] [--default|--custom] [--with <capabilities>] [--quiet]\n" +
-        "  setup --repair [--quiet]\n" +
+        "  setup [--host claude|codex|both|auto] [--default|--custom] [--with <capabilities>] [--model <model>] [--quiet]\n" +
+        "  setup --repair [--model <model>] [--quiet]\n" +
         "  config [list|defaults|get <key>|set <key> <value>|reset <key>|is-set <key>]\n" +
         "  branch <status|suggest|validate|configure> [options]\n" +
         "  doctor\n" +

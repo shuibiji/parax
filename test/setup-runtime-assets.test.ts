@@ -76,11 +76,8 @@ describe("declarative host runtime assets", () => {
         }
     });
 
-    test("keeps build-only Pretext source out of the durable runtime dependency copy", () => {
-        const setup = readFileSync(join(ROOT, "setup.ts"), "utf8");
+    test("the doctor checks the committed Pretext assets instead of a Pretext runtime dependency", () => {
         const doctor = readFileSync(join(ROOT, "bin/parax-doctor.ts"), "utf8");
-        expect(setup).toContain('BUILD_ONLY_RUNTIME_DEPENDENCIES = new Set(["@chenglou/pretext"])');
-        expect(setup).toContain("BUILD_ONLY_RUNTIME_DEPENDENCIES.has(name)");
         const runtimeDependencies = doctor.match(/const RUNTIME_DEPENDENCIES = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
         expect(runtimeDependencies).not.toContain("@chenglou/pretext");
         expect(doctor).toContain('"assets/pretext/pretext.js"');

@@ -1,19 +1,20 @@
 /**
- * @fileoverview 验证长会话进度小结和原地打转时停下的规则
+ * @fileoverview 验证长会话的进度小结、原地打转时停下和不改 Git 状态
  */
 import {describe, expect, test} from "bun:test";
 
 import {genContextHealth} from "../scripts/resolvers/preamble/gen-context-health.ts";
 
-const OUTPUT = genContextHealth();
+const OUTPUT = genContextHealth("default");
 
 describe("genContextHealth", () => {
-    test("writes periodic progress summaries", () => {
+    test("writes periodic progress summaries with three items", () => {
         expect(OUTPUT).toContain("periodically write a brief `[PROGRESS]` summary: done, next, surprises.");
     });
 
-    test("stops and reassesses when looping", () => {
+    test("stops when looping and offers handing off or saving progress", () => {
         expect(OUTPUT).toContain("If you are looping on the same diagnostic, same file, or failed fix variants, STOP and reassess.");
+        expect(OUTPUT).toContain("Consider handing the decision to the user or to the session that started this task, or save progress with /context-save.");
     });
 
     test("progress summaries never change Git state", () => {

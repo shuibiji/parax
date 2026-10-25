@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证启动脚本生成器的宿主参数、路由状态和状态目录
+ * @fileoverview 验证启动脚本生成器的宿主参数、命令目录、状态目录和报错说明
  */
 import {describe, expect, test} from "bun:test";
 
@@ -10,22 +10,16 @@ const BIN = "${PARAX_ROOT}/bin/";
 describe("genPreambleBash", () => {
     test("passes the host to the routing status check", () => {
         expect(genPreambleBash("${PARAX_ROOT}", BIN, "claude"))
-            .toContain("parax-routing-write.ts status --host claude --project-root \"$REPO_ROOT\"");
+            .toContain("parax-routing-write.ts\" status --host claude --project-root \"$REPO_ROOT\"");
         expect(genPreambleBash("${PARAX_ROOT}", BIN, "codex"))
-            .toContain("parax-routing-write.ts status --host codex --project-root \"$REPO_ROOT\"");
+            .toContain("parax-routing-write.ts\" status --host codex --project-root \"$REPO_ROOT\"");
     });
 
-    test("maps routing status exit codes to yes, no and error", () => {
+    test("keeps one-time markers under the state directory", () => {
         const output = genPreambleBash("${PARAX_ROOT}", BIN);
-        expect(output).toContain("if [ \"$ROUTING_STATUS\" -eq 0 ]; then\n  HAS_ROUTING=\"yes\"");
-        expect(output).toContain("elif [ \"$ROUTING_STATUS\" -eq 3 ]; then\n  HAS_ROUTING=\"no\"");
-        expect(output).toContain("else\n  HAS_ROUTING=\"error\"");
-    });
-
-    test("keeps one-time markers under the state root", () => {
-        const output = genPreambleBash("${PARAX_ROOT}", BIN);
+        expect(output).toContain("_STATE_ROOT=\"${PARAX_STATE_ROOT:-$HOME/.parax}\"");
         for (const marker of [".explain-prompted", ".activated", ".first-loop-tip-shown"]) {
-            expect(output).toContain(`[ -f "\${PARAX_STATE_ROOT:-$HOME/.parax}/${marker}" ]`);
+            expect(output).toContain(`[ -f "$_STATE_ROOT/${marker}" ]`);
         }
         expect(output).not.toContain("~/.parax");
     });
@@ -33,7 +27,20 @@ describe("genPreambleBash", () => {
     test("uses the given command directory for every command", () => {
         const output = genPreambleBash("/rt", "/rt/bin/");
         expect(output).toContain("if [ ! -d \"/rt/bin\" ]; then");
-        expect(output).toContain("bun /rt/bin/parax-slug.ts");
+        expect(output).toContain("bun \"/rt/bin/parax-slug.ts\"");
+        expect(output).toContain("bun \"/rt/bin/parax-learning.ts\" stats");
         expect(output).not.toContain("${PARAX_ROOT}");
+    });
+
+    test("continues with safe defaults when the runtime is missing", () => {
+        expect(genPreambleBash("${PARAX_ROOT}", BIN)).toContain(
+            "**Degraded mode:** if the preamble prints `PARAX_RUNTIME: unavailable`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat `SESSION_KIND` as `interactive` and `PARAX_PLAN_MODE` as `inactive`, skip the one-time prompts (their markers were not written, so they wait for the next healthy run), tell the user to reinstall or repair the ParaX runtime, and continue the user's task.",
+        );
+    });
+
+    test("tells the model to report a slug failure and end the Skill", () => {
+        expect(genPreambleBash("${PARAX_ROOT}", BIN)).toContain(
+            "If the preamble prints `ERROR:` and exits, the project slug could not be derived: tell the user the exact error, say why the slug could not be derived, and end this Skill without running any later step.",
+        );
     });
 });

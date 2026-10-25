@@ -1,10 +1,133 @@
 /**
- * @fileoverview 验证设计生成器的后端、消费方、反馈和独立意见分支
+ * @fileoverview 验证设计生成器的后端、消费方、反馈和独立意见分支，并真跑生成的命令
  */
-import {describe, expect, test} from "bun:test";
+import {afterEach, describe, expect, test} from "bun:test";
+import {spawnSync} from "node:child_process";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {basename, join} from "node:path";
+import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
+import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
 import type {BuildContext} from "../scripts/resolvers";
-const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
+const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"};
 import {genDesignRuntime, genDesignSetup, genDesignShotgunLoop, genDesignOutsideVoices, genUXPrinciples} from "../scripts/resolvers/gen-design-runtime.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64");
+const fixtures: Array<{root: string; project: string}> = [];
+
+/**
+ * 提取唯一命中的生成命令块
+ * @param text 生成正文
+ * @param marker 命令标记
+ */
+function block(text: string, marker: string): string {
+    const matches = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!).filter((value) => value.includes(marker));
+    expect(matches, marker).toHaveLength(1);
+    return matches[0]!;
+}
+
+/**
+ * 创建带一次提交的仓库、隔离状态目录、三张合成图片和记录打开地址的替身
+ */
+function fixture() {
+    const root = mkdtempSync(join(tmpdir(), "gen-design-runtime-"));
+    const repo = join(root, "repo");
+    const state = join(root, "state");
+    const bin = join(root, "fake-bin");
+    const env: Record<string, string> = {...process.env as Record<string, string>, HOME: join(root, "home"), PARAX_STATE_ROOT: state,
+        TMPDIR: join(root, "tmp"), PARAX_ROOT: ROOT, PATH: `${bin}:${process.env.PATH}`,
+        GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
+        GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.test"};
+    for (const path of [repo, env.HOME!, env.TMPDIR!, bin]) {
+        mkdirSync(path, {recursive: true});
+    }
+    writeFileSync(join(repo, "README.md"), "Sample queue fixture\n");
+    const git = spawnSync("bash", ["-c", "git init -q -b main && git add README.md && git commit -qm seed"], {cwd: repo, env, encoding: "utf8"});
+    expect(git.status, git.stderr).toBe(0);
+    const slug = spawnSync("bun", [join(ROOT, "bin/parax-slug.ts")], {cwd: repo, env, encoding: "utf8"}).stdout.trim();
+    const project = join(state, "projects", slug);
+    const design = join(project, "designs", "sample-queue-20260910");
+    mkdirSync(design, {recursive: true});
+    const opened = join(root, "opened.txt");
+    writeFileSync(join(bin, process.platform === "darwin" ? "open" : "xdg-open"), `#!/usr/bin/env bun
+/**
+ * @fileoverview 记录地址而不打开操作者的浏览器
+ */
+import {appendFileSync} from "node:fs";
+appendFileSync(${JSON.stringify(opened)}, process.argv[2] + "\\n");
+`, {mode: 0o755});
+    for (const label of ["A", "B", "C"]) {
+        writeFileSync(join(design, `variant-${label}.png`), Buffer.concat([PNG, Buffer.from(label)]));
+    }
+    const fxEnv: Record<string, string> = {...env, SLUG: slug, _DESIGN_DIR: design};
+    const fx = {root, repo, project, design, bin, opened, env: fxEnv};
+    fixtures.push(fx);
+    return fx;
+}
+
+/**
+ * 在隔离仓库执行命令并保留实际退出结果
+ * @param fx 隔离夹具
+ * @param command 已提取的命令
+ * @param env 本步骤的输入变量
+ */
+function run(fx: ReturnType<typeof fixture>, command: string, env: Record<string, string> = {}) {
+    return spawnSync("bash", ["-u", "-o", "pipefail", "-c", command], {
+        cwd: fx.repo, env: {...fx.env, ...env}, encoding: "utf8", timeout: 30_000,
+    });
+}
+
+/**
+ * 执行命令并要求成功退出
+ * @param fx 隔离夹具
+ * @param command 已提取的命令
+ * @param env 本步骤的输入变量
+ */
+function ok(fx: ReturnType<typeof fixture>, command: string, env: Record<string, string> = {}): string {
+    const result = run(fx, command, env);
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    return result.stdout;
+}
+
+/**
+ * 读取输出中 NAME=value 形式的准确值
+ * @param output 实际输出
+ * @param name 变量名
+ */
+function marker(output: string, name: string): string {
+    const line = output.split("\n").find((value) => value.startsWith(`${name}=`));
+    expect(line, name).toBeDefined();
+    return line!.slice(name.length + 1);
+}
+
+/**
+ * 取连续 JSON 输出的最后一行
+ * @param output 实际输出
+ */
+function last(output: string) {
+    return JSON.parse(output.trim().split("\n").at(-1)!);
+}
+
+/**
+ * 向已发布的 Board 提交反馈
+ * @param url Board 地址
+ * @param body 反馈内容
+ */
+function post(url: string, body: unknown): Promise<Response> {
+    return fetch(`${url}api/feedback`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+}
+
+afterEach(async () => {
+    for (const fx of fixtures.splice(0)) {
+        const stateFile = join(fx.project, "design.json");
+        const state = readDesignDaemonState(stateFile);
+        if (state) {
+            await stopDesignDaemon({daemon: {...state, stateFile, spawned: false}, force: true});
+        }
+        rmSync(fx.root, {recursive: true, force: true});
+    }
+});
 
 describe("gen-design-runtime", () => {
 
@@ -44,10 +167,10 @@ describe("gen-design-runtime", () => {
     test("optional design voices preserve the current temporary directory", () => {
         const output = genDesignOutsideVoices({...ctx, skillName: "design-consultation"});
         expect(output).toContain('${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX');
-        expect(output).toContain("If declined, continue to the proposal without a check log");
+        expect(output.replace(/\s+/g, " ")).toContain("If declined, continue to the proposal without a call or a check log");
     });
     test.each(["design-shotgun", "design-consultation", "plan-design-review"])("%s marks unavailable inspection without claiming quality", (skillName) => {
-        const output = genDesignSetup({...ctx, skillName});
+        const output = genDesignSetup({...ctx, skillName}).replace(/\s+/g, " ");
         expect(output).toContain('use `pass:true` with an explicit skipped warning in `issues`; continuation proves no image quality.');
         expect(output).toContain('Use `{"pass":false,"issues":"<concrete issue>"}` for a failed inspection');
         expect(output).toContain("A file left by an earlier call is not proof of this call's success");
@@ -66,7 +189,7 @@ describe("gen-design-runtime", () => {
         expect(compare).toBeGreaterThan(regenerate);
         expect(reload).toBeGreaterThan(compare);
         expect(output).toContain("A direct regeneration reply has no file to delete");
-        expect(output).toContain("retain the same source analysis, regenerate serially at the same retained target paths");
+        expect(output).toContain("retain the same source analysis, regenerate at the same retained target paths with this entry's\ngeneration rule above");
         expect(output).toContain('Reload must return confirmed `{"reloaded":true}` before opening the same URL');
         expect(output).toContain("A refused or unconfirmed\nreload stops; do not replay it");
         expect(output).toContain("without another reload or generation");
@@ -93,11 +216,216 @@ describe("gen-design-runtime", () => {
         expect(output).toContain("It strictly parses other-Board files before ignoring them");
         expect(output).toContain("A bad\nfile stops the loop");
         expect(output).toContain("Otherwise keep\n  waiting. A direct reply needs no feedback file");
-        expect(output).toContain("Non-selection, low ratings, failed images, and regeneration do not by themselves mean rejection");
+        expect(output.replace(/\s+/g, " ")).toContain("Non-selection, low ratings, failed images, and regeneration do not by themselves mean rejection");
+    });
+
+    test("images are generated only after the inputs are confirmed, in the directory under designs/", () => {
+        const output = genDesignSetup({...ctx, skillName: "design-shotgun"}).replace(/\s+/g, " ");
+        expect(output).toContain("At the entry, only check the image capability and keep that result. Generate only after the entry's complete design brief, exact design directory, and original-label/path list are confirmed, reusing this round's successful capability check.");
+        expect(output).toContain("this run's design directory under `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`");
+        expect(output).toContain("Taste lives in `taste-profile.json` in the same project directory");
+    });
+
+    test("Shotgun generates in parallel with bounded retries and falls back to one by one", () => {
+        const output = genDesignSetup({...ctx, skillName: "design-shotgun"}).replace(/\s+/g, " ");
+        expect(output).toContain("Generate the variants in parallel: dispatch one subagent per variant");
+        expect(output).toContain("when rate-limited, wait a few seconds and retry, at most 3 times; when the command succeeds but the output is missing or empty, retry once; when inspection fails, regenerate once");
+        expect(output).toContain("If every variant failed, switch to generating them one by one in order and tell the user.");
+    });
+
+    test("the Codex host image entry leaves the generation order to each caller", () => {
+        const consultation = genDesignSetup({...ctx, skillName: "design-consultation", hostName: "codex"}).replace(/\s+/g, " ");
+        expect(consultation).toContain("Save or copy its selected result to that item's exact target path.");
+        expect(consultation).toContain("Dispatch generation for all of the images together");
+        expect(consultation).not.toContain("before starting the next item");
+        expect(genDesignSetup({...ctx, skillName: "design-shotgun", hostName: "codex"})).toContain("Generate the variants in parallel");
+        expect(genDesignSetup({...ctx, skillName: "plan-design-review", hostName: "codex"})).toContain("Generate the images one by one in order");
+    });
+
+    test("Consultation dispatches together and PDR generates one by one, both with rate-limit retries", () => {
+        const consultation = genDesignSetup({...ctx, skillName: "design-consultation"}).replace(/\s+/g, " ");
+        expect(consultation).toContain("Dispatch generation for all of the images together");
+        expect(consultation).toContain("When a call is rate-limited, wait a few seconds and retry it, at most 3 times.");
+        const pdr = genDesignSetup({...ctx, skillName: "plan-design-review"}).replace(/\s+/g, " ");
+        expect(pdr).toContain("Generate the images one by one in order, finishing each output before the next. When a call is rate-limited, wait a few seconds and retry, at most 3 times.");
+    });
+
+    test.each(["design-shotgun", "design-consultation", "plan-design-review"])("%s inspects every image against the full brief", (skillName) => {
+        const output = genDesignSetup({...ctx, skillName}).replace(/\s+/g, " ");
+        expect(output).toContain("headings, labels and body copy are legible with no misspellings; every required element is present; the layout and interface are coherent and look like a real product interface rather than a collage");
+        expect(output).toContain(skillName === "plan-design-review"
+            ? "A concrete problem counts as a failed inspection: flag that image and offer to regenerate it."
+            : "A concrete problem counts as a failed inspection: regenerate that image.");
+    });
+
+    test("each entry has its own exit when the image capability is unavailable", () => {
+        expect(genDesignSetup({...ctx, skillName: "design-shotgun"})).toContain("stop at the unfinished visual step");
+        expect(genDesignSetup({...ctx, skillName: "design-consultation"}).replace(/\s+/g, " ")).toContain("Return to the caller: when the user has not skipped previews, the caller writes the HTML preview; when the user skipped previews, go to text confirmation.");
+        expect(genDesignSetup({...ctx, skillName: "plan-design-review"})).toContain("Continue the complete text review without a new image approval.");
+    });
+
+    test.each(["design-shotgun", "design-consultation", "plan-design-review"])("%s saves three confirmed fields, checks the five-field readback and hands back the approved image", (skillName) => {
+        const output = genDesignShotgunLoop({...ctx, skillName});
+        const text = output.replace(/\s+/g, " ");
+        expect(output).toContain('{"approved_variant":"<retained A–H label>","feedback":"<confirmed feedback>","screen":"<screen>"}');
+        expect(text).toContain("strictly reads the five fields `approved_variant`, `feedback`, `date`, `screen`, and `branch`. Verify that readback matches the confirmed label, feedback, and screen; combine it with the exact directory to identify `variant-<approved_variant>.png`.");
+        const handBack = text.indexOf("Return the strict approval, exact selected PNG, confirmed direction and still-valid constraints to the entry.");
+        expect(handBack).toBeGreaterThan(text.indexOf('approval read "$_DESIGN_DIR"'));
+        expect(text.includes("handle Taste before returning to the entry")).toBe(skillName === "design-shotgun");
+        if (skillName === "design-shotgun") {
+            expect(text.indexOf("handle Taste before returning to the entry")).toBeLessThan(handBack);
+        }
+    });
+
+    test("Shotgun asks before a conflicting approval updates long-term Taste", () => {
+        const output = genDesignShotgunLoop({...ctx, skillName: "design-shotgun"}).replace(/\s+/g, " ");
+        const show = output.indexOf("handle Taste before returning to the entry. Read the current preferences");
+        const ask = output.indexOf("ask the user whether to update the long-term preference or use this choice only this time");
+        const write = output.indexOf("taste approved");
+        expect(show).toBeGreaterThan(-1);
+        expect(ask).toBeGreaterThan(show);
+        expect(write).toBeGreaterThan(ask);
+        expect(output).toContain("Only this time: keep the saved approval and write no Taste.");
+    });
+
+    test.each(["design-review", "design-consultation", "plan-design-review"])("%s dispatches outside voices only when Codex is available, with cached search", (skillName) => {
+        const output = genDesignOutsideVoices({...ctx, skillName}).replace(/\s+/g, " ");
+        expect(output).toContain("When Codex is unavailable, report the reason, dispatch neither call");
+        expect(output).toContain("-c 'web_search=\"cached\"'");
+        expect(output).toContain("keep a usable Claude");
+    });
+    test.each([
+        ["design-review", "Supply the actual pages, baseline observations, applicable design constraints and exact source paths to both calls; no Plan is required.", "high", "Wait for both dispatched calls to finish before synthesis."],
+        ["plan-design-review", "Both calls read the complete current Plan at the exact `PLAN_TEMP` path.", "high", "Wait for both dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
+        ["design-consultation", "Supply both calls with complete task context, the confirmed memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output mode also supply the exact Plan path and applicable constraints.", "medium", "Wait for both dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
+    ])("%s gives both voices its own input, a five-minute limit and waits for both before synthesis", (skillName, input, effort, wait) => {
+        const output = genDesignOutsideVoices({...ctx, skillName}).replace(/\s+/g, " ");
+        expect(output).toContain(input);
+        expect(output).toContain(`-c 'model_reasoning_effort="${effort}"'`);
+        expect(output).toContain("300000ms");
+        expect(output).toContain(wait);
+    });
+
+    test.each(["design-review", "plan-design-review"])("%s marks each finding with its source and scores the seven checks", (skillName) => {
+        const output = genDesignOutsideVoices({...ctx, skillName}).replace(/\s+/g, " ");
+        for (const marker of ["`[codex]`", "`[subagent]`", "`[cross-model]`"]) {
+            expect(output).toContain(marker);
+        }
+        expect(output).toContain("Feels premium without decorative shadows");
+        expect(output).toMatch(/CONFIRMED.*DISAGREE.*NOT SPEC'D/);
+    });
+
+    test("Consultation turns agreements into the proposal and offers disagreements as alternatives", () => {
+        expect(genDesignOutsideVoices({...ctx, skillName: "design-consultation"}).replace(/\s+/g, " ")).toContain("Use actual agreements in the complete proposal. Present differing font, color, layout, and other suggestions as concrete alternatives with the current recommendation and reasons.");
+    });
+
+    test.each(["design-review", "design-consultation", "plan-design-review"])("%s records the outside voices with actual status and source, binding a Plan only when one was read", (skillName) => {
+        const output = genDesignOutsideVoices({...ctx, skillName});
+        expect(output).toContain("{\"designOutsideVoices\":{\"status\":\"<clean|issues_found>\",\"source\":\"<source>\"}}");
+        for (const source of ["codex+subagent", "codex-only", "subagent-only", "unavailable"]) {
+            expect(output).toContain(`\`${source}\``);
+        }
+        expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices \"$PLAN_FILE\" || exit $?");
+        expect(output.includes("bun ${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices || exit $?")).toBe(skillName !== "plan-design-review");
     });
     test("UX principles include visible navigation and touch targets", () => {
         const output = genUXPrinciples();
         expect(output).toContain("Keep navigation visible");
         expect(output).toContain("at least 44px");
+    });
+});
+
+describe("generated design runtime commands", () => {
+    test.each(["design-shotgun", "design-consultation", "plan-design-review"])("%s Board, feedback, reload, approval and Taste commands run as generated", async (skillName) => {
+        const fx = fixture();
+        const loop = genDesignShotgunLoop({...ctx, skillName});
+        const shotgun = skillName === "design-shotgun";
+        const images = ["A", "B", "C"].map((label) => join(fx.design, `variant-${label}.png`));
+        const env: Record<string, string> = {_DESIGN_IMAGES: images.join(",")};
+        const published = ok(fx, block(loop, "--serve"), env).trim().split("\n").map((line) => JSON.parse(line));
+        expect(published).toHaveLength(2);
+        expect(published[0]).toEqual({outputPath: join(fx.design, "design-board.html"), variants: 3});
+        const board = published[1];
+        expect(board.sourceDir).toBe(fx.design);
+        env.BOARD_ID = board.id;
+        env.BOARD_URL = board.url;
+        const read = block(loop, "parax-design.ts feedback read");
+        expect(JSON.parse(ok(fx, read, env))).toBeNull();
+        const ratings = {A: 0, B: 0, C: 0};
+        const pending = {preferred: null, ratings, comments: {}, overall: "Keep compact rows", regenerated: true, regenerateAction: "more_like_C"};
+        expect((await post(board.url, pending)).status).toBe(200);
+        expect(JSON.parse(ok(fx, read, env))).toMatchObject({...pending, boardId: board.id});
+        if (shotgun) {
+            const rejected = last(ok(fx, block(loop, "parax-design.ts taste rejected")
+                .replace("<exact rejected image path>", images[0]!).replace("<confirmed reason>", "Needs clearer recovery")));
+            expect(rejected.sessions.at(-1)).toMatchObject({action: "rejected", variant: images[0], reason: "Needs clearer recovery"});
+        }
+        ok(fx, block(loop, 'rm -- "$_DESIGN_DIR/feedback-pending.json"'));
+        expect(existsSync(join(fx.design, "feedback-pending.json"))).toBe(false);
+        expect(last(ok(fx, block(loop, "parax-design.ts board reload"), env))).toEqual({reloaded: true});
+        expect(readFileSync(fx.opened, "utf8").trim().split("\n")).toEqual([board.url, board.url]);
+        const final = {preferred: "C", ratings: {...ratings, C: 5}, comments: {C: "Keep recovery"}, overall: null, regenerated: false};
+        expect((await post(board.url, final)).status).toBe(200);
+        expect(JSON.parse(ok(fx, read, env))).toMatchObject({...final, boardId: board.id});
+        const input = marker(ok(fx, block(loop, "design-approval.XXXXXXXX.json")), "DESIGN_APPROVAL_INPUT");
+        const confirmed = {approved_variant: "C", feedback: "Keep recovery", screen: "Sample queue"};
+        writeFileSync(input, JSON.stringify(confirmed));
+        const approval = last(ok(fx, block(loop, "parax-design.ts approval write"), {DESIGN_APPROVAL_INPUT: input}));
+        expect(approval).toMatchObject({...confirmed, branch: "main"});
+        expect(Object.keys(approval)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
+        expect(JSON.parse(readFileSync(join(fx.design, "approved.json"), "utf8"))).toEqual(approval);
+        const taste = join(fx.project, "taste-profile.json");
+        if (shotgun) {
+            const approved = last(ok(fx, block(loop, "parax-design.ts taste approved")
+                .replace("<exact approved image path>", images[2]!).replace("<confirmed reason>", "fonts: IBM Plex Sans")));
+            expect(approved.sessions.at(-1)).toMatchObject({action: "approved", variant: images[2], reason: "fonts: IBM Plex Sans"});
+            expect(approved.dimensions.fonts.approved[0]).toMatchObject({value: "IBM Plex Sans", approved_count: 1});
+        } else {
+            expect(existsSync(taste)).toBe(false);
+        }
+    });
+
+    test.each([
+        ["design-review", "high"], ["plan-design-review", "high"], ["design-consultation", "medium"],
+    ])("%s Codex command passes the prompt, repository root, read-only sandbox, %s effort and cached search", (skillName, effort) => {
+        const fx = fixture();
+        const args = join(fx.root, "codex-args.json");
+        writeFileSync(join(fx.bin, "codex"), `#!/usr/bin/env bun
+/**
+ * @fileoverview 记录参数并返回合成结果，不调用模型
+ */
+import {writeFileSync} from "node:fs";
+writeFileSync(${JSON.stringify(args)}, JSON.stringify(process.argv.slice(2)));
+console.log("Synthetic Codex output");
+console.error("Synthetic Codex stderr");
+`, {mode: 0o755});
+        const command = block(genDesignOutsideVoices({...ctx, skillName}), "TMPERR_DESIGN=$(mktemp");
+        const output = ok(fx, `${command}\nprintf 'TMPERR_DESIGN=%s\\n' "$TMPERR_DESIGN"`, {DESIGN_CHECK_PROMPT: "Synthetic complete input"});
+        expect(JSON.parse(readFileSync(args, "utf8"))).toEqual([
+            "exec", "Synthetic complete input", "-C", fx.repo, "-s", "read-only",
+            "-c", `model_reasoning_effort="${effort}"`, "-c", 'web_search="cached"',
+        ]);
+        expect(output).toContain("Synthetic Codex output");
+        const stderr = marker(output, "TMPERR_DESIGN");
+        expect(stderr.startsWith(join(fx.env.TMPDIR!, "parax-design-check."))).toBe(true);
+        expect(readFileSync(stderr, "utf8")).toBe("Synthetic Codex stderr\n");
+    });
+
+    test.each([
+        ["plan-design-review", "write-design-outside-voices", true],
+        ["design-consultation", "DESIGN_OUTSIDE_VOICES_INPUT=", false],
+        ["design-consultation", 'write-design-outside-voices "$PLAN_FILE"', true],
+    ] as const)("%s outside-voice record command %s writes the actual status and source", (skillName, command, bound) => {
+        const fx = fixture();
+        const plan = join(fx.project, `${basename(fx.repo)}-main-plan-20260910-000000.md`);
+        writeFileSync(plan, "# Plan\n\n## Problem Statement\nImprove the sample queue.\n\n## Constraints\nKeep keyboard navigation.\n");
+        const input = '{"designOutsideVoices":{"status":"issues_found","source":"codex-only"}}';
+        const source = block(genDesignOutsideVoices({...ctx, skillName}), command)
+            .replace('<clean|issues_found>', "issues_found").replace("<source>", "codex-only");
+        ok(fx, source, {PLAN_FILE: plan, DESIGN_OUTSIDE_VOICES_INPUT: input});
+        const records = JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-review-log.ts" read').split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
+        expect(records).toHaveLength(1);
+        expect(records[0]).toMatchObject({type: "design-outside-voices", status: "issues_found", source: "codex-only"});
+        expect(records[0]!.plan).toBe(bound ? basename(plan) : undefined);
     });
 });

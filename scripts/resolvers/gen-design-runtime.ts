@@ -22,8 +22,7 @@ export function genDesignRuntime(ctx: BuildContext, rawMode?: string): string {
 export function genDesignSetup(ctx: BuildContext): string {
     const backend = (ctx.hostName ?? "claude") === "codex"
         ? `Use the current Codex host's \`$imagegen\` with each complete confirmed brief. Check that
-this built-in skill is available. Save or copy its selected result to that item's exact target path
-before starting the next item.`
+this built-in skill is available. Save or copy its selected result to that item's exact target path.`
         : `Check the Codex image backend with \`command -v codex\`. For each complete brief, run:
 
 \`\`\`bash
@@ -33,23 +32,45 @@ bun \${PARAX_ROOT}/bin/parax-design.ts imagegen \\
 \`\`\`
 
 This command uses Codex \`$imagegen\`, saves and validates the selected image, and returns its exact path.`;
-    const failure = ctx.skillName === "design-shotgun"
-        ? `Only after explicit user agreement, remove a failed item from the current list. Keep a nonempty
-list and preserve every retained original label and exact target path. Leave existing PNGs on disk.
-For example, removing failed B from A/B/C leaves A/C, and selecting C still means variant-C.png.`
-        : `A/B/C must all succeed and complete inspection before the Board. A failed item stays unfinished;
-report it and offer regeneration rather than publishing a smaller comparison.`;
-    const unavailable = ctx.skillName === "design-shotgun"
+    const shotgun = ctx.skillName === "design-shotgun";
+    const consultation = ctx.skillName === "design-consultation";
+    const failure = shotgun
+        ? `Only after explicit user agreement, remove an item whose retries are exhausted from the current
+list. Keep a nonempty list and preserve every retained original label and exact target path. Leave
+existing PNGs on disk. For example, removing failed B from A/B/C leaves A/C, and selecting C still
+means variant-C.png.`
+        : `A/B/C must all succeed and complete inspection before the Board. An item whose retries are exhausted
+stays unfinished; report it and offer regeneration rather than publishing a smaller comparison.`;
+    const inspectionFailure = shotgun || consultation
+        ? "regenerate that image"
+        : "flag that image and offer to regenerate it";
+    const unavailable = shotgun
         ? "Retain the confirmed briefs and stop at the unfinished visual step. Without images, there is no completed design selection."
-        : ctx.skillName === "design-consultation"
-            ? "Continue to full document confirmation without a new image approval or approved Taste."
+        : consultation
+            ? "Return to the caller: when the user has not skipped previews, the caller writes the HTML preview; when the user skipped previews, go to text confirmation. Neither produces a new image approval."
             : "Continue the complete text review without a new image approval.";
+    const generation = shotgun
+        ? `Generate the variants in parallel: dispatch one subagent per variant, each using this host's
+image entry above with its own complete brief and exact target path. Each subagent generates its
+image, inspects it as described below, and retries within these limits: when rate-limited, wait a few
+seconds and retry, at most 3 times; when the command succeeds but the output is missing or empty,
+retry once; when inspection fails, regenerate once. Wait for every subagent's actual result. If every
+variant failed, switch to generating them one by one in order and tell the user.`
+        : consultation
+            ? `Dispatch generation for all of the images together, each with its own complete brief and exact
+target path. When a call is rate-limited, wait a few seconds and retry it, at most 3 times. Then
+inspect every image.`
+            : `Generate the images one by one in order, finishing each output before the next. When a call is
+rate-limited, wait a few seconds and retry, at most 3 times. Inspect each image after it is generated.`;
     return `### Design Setup
 
-Use the entry's complete confirmed briefs, exact design directory, and current original-label/path list.
-Keep those inputs and every actual command result through this loop. The entry determines its count
-and direction differences. All formal images are \`variant-<LABEL>.png\` in the selected directory under
-\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/\`.
+At the entry, only check the image capability and keep that result. Generate only after the entry's
+complete design brief, exact design directory, and original-label/path list are confirmed, reusing this
+round's successful capability check. Keep those inputs and every actual command result through this
+loop. The entry determines its count and direction differences. All formal images, the Board, its
+feedback, and the approval live in this run's design directory under
+\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/\`, as \`variant-<LABEL>.png\`; Taste lives in
+\`taste-profile.json\` in the same project directory.
 
 ${backend}
 
@@ -64,20 +85,23 @@ not establish the current disk contents. Report changed paths and the first unfi
 
 ### Generate and Inspect
 
-Generate serially from the confirmed list, finishing each output before the next. Preserve labels even
-when the input order changes. A file left by an earlier call is not proof of this call's success.
-Use only exact successful output paths from this round, or the explicit Revisit list. ${failure}
+${generation}
 
-Read every actual image and compare it with its full brief: legible and correctly spelled headings,
-labels and body copy; required elements in a complete layout; coherent hierarchy and a usable interface
-rather than a collage. Retain one inspection result for every item:
+Preserve labels even when the input order changes. A file left by an earlier call is not proof of this
+call's success. Use only exact successful output paths from this round, or the explicit Revisit list.
+${failure}
+
+Read every actual image and compare it with its full brief: headings, labels and body copy are legible
+with no misspellings; every required element is present; the layout and interface are coherent and
+look like a real product interface rather than a collage. A concrete problem counts as a failed
+inspection: ${inspectionFailure}. Retain one inspection result for every item:
 
 \`\`\`json
 {"pass":true,"issues":""}
 \`\`\`
 
-Use \`{"pass":false,"issues":"<concrete issue>"}\` for a failed inspection and offer regeneration.
-Apply the same failed-item rule to generation and inspection failures. If inspection is unavailable,
+Use \`{"pass":false,"issues":"<concrete issue>"}\` for a failed inspection. Apply the same retry and
+failed-item rules to generation and inspection failures. If inspection is unavailable,
 use \`pass:true\` with an explicit skipped warning in \`issues\`; continuation proves no image quality.
 An output path or successful generation never substitutes for this inspection.`;
 }
@@ -100,12 +124,22 @@ bun \${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
 
 Omit \`--reason\` when no reason was confirmed. Only actual \`fonts: ...; colors: ...; layouts: ...;
 aesthetics: ...\` clauses supply dimensions; ordinary text or no reason records only the session.
-Non-selection, low ratings, failed images, and regeneration do not by themselves mean rejection.
-The writer retains both sides of a strong preference conflict. Show its actual conflict and confirm
-the current choice, then continue the pending regeneration or final approval step.
+\`taste show\` returns the liked and explicitly disliked fonts, colors, layouts, and aesthetics, with
+confidence decayed at read time. Non-selection, low ratings, failed images, and regeneration do not by
+themselves mean rejection. Then continue the pending regeneration or final approval step.
 ` : "";
     const approved = taste ? `
-Only after this round's strict approval read succeeds, update Taste using the exact selected PNG:
+Only after this round's strict approval read succeeds, handle Taste before returning to the entry.
+Read the current preferences:
+
+\`\`\`bash
+bun \${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
+\`\`\`
+
+When the approved choice conflicts with an existing strong preference, explain the conflict and ask
+the user whether to update the long-term preference or use this choice only this time. Only this
+time: keep the saved approval and write no Taste. Update, or no conflict: record the approval with the
+exact selected PNG and read it back:
 
 \`\`\`bash
 bun \${PARAX_ROOT}/bin/parax-design.ts taste approved "<exact approved image path>" --reason "<confirmed reason>" || exit $?
@@ -115,8 +149,7 @@ bun \${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
 The same optional-reason and actual-dimension rules apply. Reading an existing approval as input does
 not record another approval session. A Taste write or read failure preserves previous successful
 steps and stops this loop or subsequent publication. If the write succeeded, finish only \`taste show\`;
-if its result is unconfirmed, report that and do not replay the update. Keep and resolve both sides
-of any reported conflict with the user before returning to the entry's next step.
+if its result is unconfirmed, report that and do not replay the update.
 ` : "";
     return `### Comparison Board
 
@@ -174,8 +207,8 @@ rm -- "$_DESIGN_DIR/feedback-pending.json" || exit $?
 \`\`\`
 
 A direct regeneration reply has no file to delete. Merge confirmed feedback into each complete brief,
-retain the same source analysis, regenerate serially at the same retained target paths, and inspect
-again. Update \`_DESIGN_IMAGES\` only from the resulting retained list. Render without a new publication:
+retain the same source analysis, regenerate at the same retained target paths with this entry's
+generation rule above, and inspect again. Update \`_DESIGN_IMAGES\` only from the resulting retained list. Render without a new publication:
 
 \`\`\`bash
 bun \${PARAX_ROOT}/bin/parax-design.ts compare \\
@@ -264,16 +297,18 @@ hybrid, then apply its relevant design rules and answer all seven litmus checks:
 4. Does each section have one job?
 5. Does every card serve an interaction or necessary grouping?
 6. Does motion improve hierarchy or atmosphere?
-7. Would the design work without decorative shadows?
+7. Would the design still feel premium with all decorative shadows removed?
 Check seven hard rejections separately: generic first-screen card grid; attractive imagery
 without a clear identity; strong headline without an action; busy text-background image;
 sections repeating the same generic claim; carousel without a narrative purpose; cards
 substituting for an application layout. Answer from actual source and baseline evidence;
 mark what cannot be established rather than guessing from source alone.
 
-Check \`command -v codex\`. Prepare both complete inputs first. Dispatch the Claude subagent through
-the Agent tool with \`run_in_background:true\` and read-only access in the project root, then run
-Codex through Bash with \`run_in_background:false\` in the same assistant turn so the calls overlap.
+Check \`command -v codex\` first. When Codex is unavailable, report the reason, dispatch neither call,
+record source \`unavailable\` below, and continue the primary audit. When it is available, prepare both
+complete inputs, dispatch the Claude subagent through the Agent tool with \`run_in_background:true\`
+and read-only access in the project root, then run Codex through Bash with
+\`run_in_background:false\` in the same assistant turn so the calls overlap.
 The Codex input must name the exact source paths and actual
 baseline context; set \`DESIGN_CHECK_PROMPT\` to that complete input before this command:
 
@@ -281,15 +316,16 @@ baseline context; set \`DESIGN_CHECK_PROMPT\` to that complete input before this
 TMPERR_DESIGN=$(mktemp "\${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")
 _REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
 codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only \
-  -c 'model_reasoning_effort="high"' < /dev/null 2>"$TMPERR_DESIGN"
+  -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null 2>"$TMPERR_DESIGN"
 \`\`\`
 
 Use a 300000ms Bash timeout; inspect the exit status, actual stdout and stderr, then remove
 \`TMPERR_DESIGN\`. Preserve the existing authentication boundary and never pass credentials.
-Wait for the Agent's actual completion notification, not its launch receipt. Missing Codex,
-failed authentication, timeout or empty output means unavailable, not clean. If Codex cannot
-run, still use a usable Claude subagent result; if neither runs, report both failures and
-continue the primary audit. Wait for both dispatched calls to finish before synthesis.
+Wait for the Agent's actual completion notification, not its launch receipt. A dispatched Codex
+that fails authentication, times out or returns empty output is unavailable, not clean: keep a
+usable Claude subagent result and mark it as a single voice. If neither dispatched call yields a
+usable result, report both failures and continue the primary audit. Wait for both dispatched
+calls to finish before synthesis.
 
 Present usable results under \`[codex]\` and \`[subagent]\`. Tag agreement \`[cross-model]\`;
 show genuine disagreements without treating either as proven. Fill this scorecard from actual
@@ -305,7 +341,7 @@ Scannable by headings                         —       —      —
 Each section has one job                      —       —      —
 Cards necessary                               —       —      —
 Motion improves hierarchy or atmosphere       —       —      —
-Works without decorative shadows              —       —      —
+Feels premium without decorative shadows      —       —      —
 Hard rejections triggered                     —       —      —
 \`\`\`
 
@@ -369,12 +405,14 @@ Scannable by headlines only                    —       —      —
 Each section has one job                       —       —      —
 Cards actually necessary                       —       —      —
 Motion improves hierarchy                      —       —      —
-Works without decorative shadows               —       —      —
+Feels premium without decorative shadows       —       —      —
 Hard rejections triggered                      —       —      —
 \`\`\`
 
 Use \`CONFIRMED\` for agreement, \`DISAGREE\` for different judgments, and \`NOT SPEC'D\` when the
-outputs lack enough information. Unanswered checks are not passes. Carry agreed issues into the
+outputs lack enough information. Unanswered checks are not passes. Present usable findings under
+\`[codex]\` and \`[subagent]\`, tag findings both voices raised \`[cross-model]\`, and verify each
+against the Plan before using it. Carry agreed issues into the
 appropriate pass, show both actual judgments for disagreements, and put Hard Rejections first in
 Pass 1. These checks neither replace the seven passes nor authorize a Plan edit.
 Present the completed scorecard and findings to the user before invoking the audit writer.
@@ -383,9 +421,10 @@ A promise to summarize later is not this synthesis.`;
 
 ${input}
 
-If declined, continue to ${consultation ? "the proposal" : "Phase 4"} without a check log. If accepted,
-check availability with \`command -v codex\`. When available, dispatch Codex through Bash and the Claude
-subagent through the Agent tool simultaneously. Prepare both complete inputs before dispatch.
+If declined, continue to ${consultation ? "the proposal" : "Phase 4"} without a call or a check log. If
+accepted, check availability with \`command -v codex\`. When Codex is unavailable, report the reason,
+dispatch neither call, and record source \`unavailable\` below. When available, dispatch Codex through
+Bash and the Claude subagent through the Agent tool simultaneously. Prepare both complete inputs before dispatch.
 In one assistant turn, submit the Agent call first with \`run_in_background:true\`, then the Codex
 Bash call with \`run_in_background:false\`. Both use the current repository root and read-only
 access. Assign the fully serialized Codex input to \`DESIGN_CHECK_PROMPT\`, and set the Bash tool timeout to \`300000ms\`.
@@ -396,16 +435,16 @@ Do not substitute \`/tmp\`: it is only the fallback when \`TMPDIR\` is unset or 
 TMPERR_DESIGN=$(mktemp "\${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")
 _REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
 codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only \\
-  -c 'model_reasoning_effort="${consultation ? "medium" : "high"}"' < /dev/null 2>"$TMPERR_DESIGN"
+  -c 'model_reasoning_effort="${consultation ? "medium" : "high"}"' -c 'web_search="cached"' < /dev/null 2>"$TMPERR_DESIGN"
 \`\`\`
 
 Wait for the Agent's native completion notification; its launch receipt is not a check result.
 Retain the actual exit and output, then read the actual stderr and remove its temporary file. Report
 authentication failures, timeouts, and empty responses separately. Keep the existing model, provider,
 and authentication boundary. Wait for both dispatched calls to reach success, failure, timeout, or
-empty response before synthesizing. Missing results are not findings. If Codex is unavailable, report
-the reason and continue with source \`unavailable\`; optional execution failures do not block the
-main ${consultation ? "proposal" : "review"}.
+empty response before synthesizing. Missing results are not findings. A dispatched Codex that fails
+authentication, times out, or returns empty output is unavailable: keep a usable Claude result and mark
+it as a single voice. Optional execution failures do not block the main ${consultation ? "proposal" : "review"}.
 
 ${synthesis}
 

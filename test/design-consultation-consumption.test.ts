@@ -65,7 +65,7 @@ describe("Design Consultation production flow", () => {
     });
 
     test("specializes independent advice and Plan binding by entry and host", () => {
-        const context = {skillName: "design-consultation", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", hostName: "claude"};
+        const context = {skillName: "design-consultation", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", explainLevel: "default" as const, hostName: "claude"};
         const advice = genDesignOutsideVoices(context);
         expect(advice).toContain('model_reasoning_effort="medium"');
         expect(advice).toContain("CSS variables");

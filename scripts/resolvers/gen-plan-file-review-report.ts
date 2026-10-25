@@ -22,14 +22,16 @@ After displaying the Dashboard from \`REVIEW_OUTPUT\`, publish the already gener
 values or rewrite the generated Markdown.
 
 TypeScript owns the Review / Trigger / Why / Runs / Status / Findings table with Plan Review, Outside
-Voice, Plan Eng Review, Plan Design Review, and Plan Case Review rows. Outside Voice includes only the selected Plan's
+Voice, Plan Eng Review, Plan Design Review, Plan Case Review, and Codex Review rows. The Codex Review row
+uses this branch's \`codex-review\` records, which carry no Plan, and says it is this branch's result. Outside Voice includes only the selected Plan's
 \`outside-voice\` records with \`phase:"plan-review"\` or \`phase:"plan-eng-review"\`, counting both and
 displaying the latest. The report uses the latest fresh Plan Review,
 Plan Design Review, Plan Case Review, and Plan Eng Review to list clean reviews and sum their unresolved decisions.
 It appends \`eng review required\` when Eng Review is not clean and not skipped globally. This summary
 neither changes any review's status nor requires another review to pass before this Skill completes.
-TypeScript also owns the applicable OUTSIDE VOICE summary, VERDICT, MODE, SCOPE, and final
-\`NO UNRESOLVED DECISIONS\` or \`UNRESOLVED DECISIONS: N\` line.
+TypeScript also owns the applicable CODEX summary, VERDICT, MODE, SCOPE, and final
+\`NO UNRESOLVED DECISIONS\` or \`UNRESOLVED DECISIONS: N\` line. The CROSS-MODEL line appears only when
+the Review Status step passed a one-line overlap analysis to render-report; TypeScript places it before VERDICT.
 
 Set \`REVIEW_REPORT_TEMP\` to the exact \`REVIEW_OUTPUT.reportPath\`, then prepare a new complete revision:
 
@@ -57,7 +59,14 @@ The existing Plan writer owns the unique terminal \`## PARAX REVIEW REPORT\` hea
 \`## PARAX CASE REPORT\` node. The Plan Case Review row uses actual same-Plan records and keeps the exact
 independent CASE file link in its Findings cell, labeled with its actual filename. The link alone is not review or implementation evidence.
 Other review updates preserve or regenerate that same correct link without copying BDD into the Plan. Retain the strict \`REPORT_PLAN_SNAPSHOT\`. A revision failure preserves the report input
-for diagnosis; do not remove it before publication and strict readback succeed.`;
+for diagnosis; do not remove it before publication and strict readback succeed.
+
+If a publication command fails, keep this run's input and the error, then read the exact Plan with
+\`bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"\` to check whether the report was
+published as intended. Confirmed published: do not redo it. Confirmed not published: keep the failure,
+and once its cause is resolved, finish only the unfinished publication steps, at most once; if that
+retry fails, read back again and stop. When the Plan cannot be read or the result cannot be confirmed,
+stop and say the result is unconfirmed.`;
     }
 
     return `## Plan File Review Report
@@ -134,16 +143,17 @@ verdict uses), then show whichever is more recent between \`type:"plan-eng-revie
 and \`type:"review"\` (the diff-scoped code review), appending "(PLAN)" or "(DIFF)" to
 the status to distinguish. **Codex Review row** — aggregate \`type:"codex-review"\` entries for this
 branch (codex records carry no plan field — a consult against a diff has no plan;
-scoping by branch keeps the row visible). Render the \`gate\` field (PASS | FAIL |
-advisory) in the Status column.
+scoping by branch keeps the row visible), and say in the row that it is this branch's result.
+Render the \`gate\` field (PASS | FAIL | advisory) in the Status column.
 
 Below the table, add these lines. **CODEX** and **CROSS-MODEL** are optional (omit when
 empty); **VERDICT** is always present:
 
 - **CODEX:** (only if codex-review ran) — one-line summary of codex findings
-- **CROSS-MODEL:** (only if both Claude and Codex reviews exist) — overlap analysis
+- **CROSS-MODEL:** (only if both Claude and Codex reviews exist and this session shows their findings) — overlap analysis
 - **VERDICT:** list reviews that are CLEAR (e.g., "Plan + Eng CLEARED — ready to implement").
-  If Eng Review is not CLEAR, append "eng review required".
+  If Eng Review is not CLEAR and not skipped globally, append "eng review required". Read the setting with
+  \`bun \${PARAX_ROOT}/bin/parax-config.ts get skip_eng_review\`; it is skipped globally only when that prints \`true\`.
 
 **Unresolved-decisions status (MANDATORY — never omitted; the report's final non-whitespace
 line).** After VERDICT, end the report (content under the \`## PARAX REVIEW REPORT\`
@@ -181,6 +191,11 @@ and publish that full revision:
 : "\${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
 bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
 bun \${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+\`\`\`
+
+Retain the returned exact \`PLAN_TEMP\` path, then publish:
+
+\`\`\`bash
 : "\${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
 bun \${PARAX_ROOT}/bin/parax-plan.ts replace-review-report "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
 bun \${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
@@ -195,5 +210,12 @@ Retain the successful \`read-published\` object as \`REPORT_PLAN_SNAPSHOT\`.
 \`publish-revision\` atomically replaces that one published Plan. The unique Review Report is the last second-level section;
 there is no \`## PARAX CASE REPORT\` node. Keep the independent CASE unchanged. Never delete, append, or reorder these sections with the Edit or Write tool. A
 parser or publication failure leaves the published Plan unchanged when publication has not begun and preserves
-\`REPORT_TEMP\` plus \`PLAN_TEMP\` for diagnosis. An exact successful rerun is a no-op and cleans its staging.`;
+\`REPORT_TEMP\` plus \`PLAN_TEMP\` for diagnosis.
+
+If a publication command fails, keep this run's input and the error, then read the exact Plan with
+\`bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"\` to check whether the report was
+published as intended. Confirmed published: do not redo it. Confirmed not published: keep the failure,
+and once its cause is resolved, finish only the unfinished publication steps, at most once; if that
+retry fails, read back again and stop. When the Plan cannot be read or the result cannot be confirmed,
+stop and say the result is unconfirmed.`;
 }

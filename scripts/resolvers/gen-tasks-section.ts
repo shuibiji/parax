@@ -75,9 +75,8 @@ heading or task IDs. Retain the semantic input until the caller publishes the co
 publish the phase artifact before the Plan publication succeeds in a standalone run. Under Autoplan,
 retain the input for the parent's pre-gate phase publication and aggregation.
 
-${standaloneDesign
-        ? "Task priorities describe implementation work: P1 must be resolved before release, P2 should land on this branch, and P3 is a follow-up TODO. Design Review remains informational and does not become a Ship gate."
-        : "Task priorities keep their business meaning: P1 blocks ship — /review's completion audit marks an\nunfinished P1 as NOT DONE at its verdict gate, and /ship re-checks it at delivery; P2 should land on\nthis branch; P3 is a follow-up TODO."} If a finding produced no actionable task, do not invent one.
+Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
+this branch, and P3 is a follow-up TODO.${standaloneDesign ? " Design Review itself remains informational and does not become a Ship gate." : ""} If a finding produced no actionable task, do not invent one.
 
 A standalone caller publishes the phase task artifact only after the complete Plan transaction succeeds. The
 separate phase-publication rule performs that terminal step; this staging rule never writes JSONL. Under Autoplan, the parent owns publication and uses its
@@ -112,7 +111,7 @@ ${publication}${strictReadback ? "" : '\nrm -f -- "$IMPLEMENTATION_TASKS_INPUT"'
 \`\`\`
 
 ${strictReadback
-        ? "The TypeScript publisher strictly reads the published Plan's Implementation Tasks node and binds the artifact to that exact Plan. Retain the full PHASE_TASKS_SNAPSHOT with path, metadata, and tasks. Compare phase, exact Plan basename, full commit, task count, and all task contents with the retained input and this publication. Display the exact task artifact path and confirmed task list, then remove IMPLEMENTATION_TASKS_INPUT. This standalone Skill does not automatically pass tasks to Plan Case or Implement."
+        ? "The TypeScript publisher strictly reads the published Plan's Implementation Tasks node and binds the artifact to that exact Plan. Retain the full PHASE_TASKS_SNAPSHOT with path, metadata, and tasks. Compare phase, exact Plan basename, full commit, current branch, task count, and all task contents with the retained input and this publication. Display the exact task artifact path and confirmed task list, then remove IMPLEMENTATION_TASKS_INPUT. This standalone Skill does not automatically pass tasks to Plan Case or Implement."
         : `The TypeScript publisher strictly reads the supplied complete Plan task source and binds the result to
 that exact durable Plan identity. Standalone reviews pass the published Plan as both paths; Autoplan
 passes its one staged Plan while phase outputs are still separate. The publisher rejects a missing task node.`}
@@ -127,9 +126,9 @@ It owns the SLUG directory,
 \`phase-complete\` record, the task field set and order, LF bytes, one final newline, private mode, the
 cross-process family lock, same-directory atomic publication, strict readback, and exact-retry
 deduplication. Only the latest artifact for the same Plan and phase can be reused, and only when its
-full commit and complete task contents match. Otherwise publish a new artifact, even when its contents match an older artifact.
+full commit, branch, and complete task contents match. Otherwise publish a new artifact, even when its contents match an older artifact.
 A task row preserves both \`effort_human\` and \`effort_cc\` alongside its task
-values; phase, Plan, commit, and task count appear once in the file-level record. A successful zero-task run contains only that record with \`task_count:0\`.
+values; phase, Plan, commit, current branch, and task count appear once in the file-level record. A successful zero-task run contains only that record with \`task_count:0\`.
 A failed or interrupted publication never exposes a partial consumable JSONL file. Keep
 \`IMPLEMENTATION_TASKS_INPUT\` on failure for diagnosis and remove it only after success.`;
 }
@@ -200,8 +199,8 @@ done
 bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "\${AUTOPLAN_PHASES[@]}" || exit $?
 \`\`\`
 
-The TypeScript consumer reads the published phase JSONL family and owns strict parsing, exact Plan and
-recent-five-commit selection, each applicable phase's latest result, exact deduplication, priority and
+The TypeScript consumer reads the published phase JSONL family and owns strict parsing, exact Plan,
+current-branch and recent-five-commit selection, each applicable phase's latest result, exact deduplication, priority and
 phase ordering, final task IDs and the canonical node write. With no UI, design history is excluded from
 this aggregation but remains on disk. Omitting the optional phase arguments keeps independent historical
 source aggregation unchanged; no other call inherits this Autoplan applicability.

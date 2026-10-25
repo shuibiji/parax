@@ -8,7 +8,6 @@ import {genAntiShortcut} from "../scripts/resolvers/gen-anti-shortcut.ts";
 import {genBaseBranchDetect} from "../scripts/resolvers/gen-base-branch-detect.ts";
 import {genBenefitsFrom} from "../scripts/resolvers/gen-benefits-from.ts";
 import {genCoAuthorTrailer} from "../scripts/resolvers/gen-co-author-trailer.ts";
-import {genCounterEvidence} from "../scripts/resolvers/gen-counter-evidence.ts";
 import {genExitPlanModeGate} from "../scripts/resolvers/gen-exit-plan-mode-gate.ts";
 import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
 import {genParaxReviewLog} from "../scripts/resolvers/gen-parax-review-log.ts";
@@ -36,11 +35,12 @@ const context = (overrides: Partial<BuildContext> = {}): BuildContext => ({
     tier: 2,
     runtimeRootVar: "${PARAX_ROOT}",
     binDir: "${PARAX_ROOT}/bin/",
+    explainLevel: "default",
     ...overrides,
 });
 
 describe("anti-shortcut findings require user decisions", () => {
-    for (const skill of ["review", "plan-eng-review", "plan-review"]) {
+    for (const skill of ["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"]) {
         test(`${skill} routes findings through AskUserQuestion`, () => {
             const output = flat(genAntiShortcut(skill));
             expect(output, "Finding-to-verdict routing rule is missing")
@@ -63,7 +63,7 @@ describe("anti-shortcut findings require user decisions", () => {
         expect(output, "Missing-test-evidence shortcut is not prohibited")
             .toContain("without reading the test that proves it");
         expect(output, "Missing-command-evidence shortcut is not prohibited")
-            .toContain("without running the real test command and seeing the green output");
+            .toContain("normal TDD work needs the real test command and its passing output");
     });
 
     test("the three variants remain distinct", () => {
@@ -100,17 +100,8 @@ describe("base branch detection", () => {
 describe("prerequisite offer in unattended sessions", () => {
     const output = flat(genBenefitsFrom());
 
-    test("spawned sessions choose B instead of the recommended fallback", () => {
-        expect(output, "Preamble fallback override is missing")
-            .toContain("this overrides the preamble's AskUserQuestion failure fallback");
-        expect(output, "Spawned-session choice is missing").toContain("Choose B instead");
-    });
-
-    test("headless sessions use the preamble BLOCKED rule", () => {
-        expect(output).toContain("`headless` follows the preamble's BLOCKED rule");
-        expect(output).toContain(
-            'must end its final response with: "No plan on branch <branch> — run /plan first, then re-run this skill."',
-        );
+    test("spawned sessions take the recommended A through the shared fallback", () => {
+        expect(output).toContain("follow the preamble's AskUserQuestion failure fallback; a `spawned` session takes the recommended A");
     });
 
     test("a declined offer is not repeated", () => {
@@ -168,60 +159,6 @@ describe("co-author trailer follows the target host", () => {
     });
 });
 
-describe("counter-evidence absence is not proof", () => {
-    const CONSUMERS = ["plan-review", "plan-eng-review", "plan-case-review", "implement", "review"];
-
-    test("unlisted Skills receive an empty fragment", () => {
-        expect(genCounterEvidence(context({skillName: "ship"}))).toBe("");
-        expect(genCounterEvidence(context({skillName: "learn"}))).toBe("");
-    });
-
-    for (const skill of CONSUMERS) {
-        const output = flat(genCounterEvidence(context({skillName: skill})));
-
-        test(`${skill} marks a missing precedent without claiming nonexistence`, () => {
-            expect(output, "Absence-versus-proof rule is missing")
-                .toContain("absence is a signal, not a proof");
-            expect(output, "Nonexistence claim is not prohibited")
-                .toContain("Never state that no precedent EXISTS");
-        });
-
-        test(`${skill} records every exit path`, () => {
-            expect(output).toContain("this step never exits silently");
-        });
-
-        test(`${skill} runs before the second opinion`, () => {
-            expect(output).toContain("Run BEFORE the second-opinion step");
-        });
-
-        test(`${skill} keeps private identifiers out of public searches`, () => {
-            expect(output).toMatch(/no project name(?:, no| or) internal identifiers/);
-            if (skill === "plan-eng-review") {
-                expect(output).not.toContain("Privacy gate (ask first)");
-            } else {
-                expect(output).toContain("Privacy gate (ask first)");
-            }
-        });
-
-        test(`${skill} still grades discovered evidence`, () => {
-            expect(output).toContain("Falsification does not replace the evidence grading");
-        });
-    }
-
-    test("plan-eng-review keeps three searches with built-in first", () => {
-        const output = flat(genCounterEvidence(context({skillName: "plan-eng-review"})));
-        expect(output).toContain("Three targeted searches");
-        expect(output).toContain("**built-in**");
-        expect(output).toContain("that is a **scope reduction** finding");
-    });
-
-    test("review falsifies the proposed fix", () => {
-        const output = flat(genCounterEvidence(context({skillName: "review"})));
-        expect(output).toContain("try to falsify the fix you are about to recommend");
-        expect(output).toContain("Recommending a dated pattern is worse than not fixing");
-    });
-});
-
 describe("plan-eng-review outside-voice availability and independence", () => {
     const output = flat(genOutsideVoice(context({
         skillName: "plan-eng-review",
@@ -241,7 +178,7 @@ describe("plan-eng-review outside-voice availability and independence", () => {
 
     test("tries Codex once and reuses the same Plan prompt only for fallback", () => {
         expect(output).toContain("planning-voice-plan-eng-review-<unique>.md");
-        expect(output).toContain("complete latest strictly read `PLAN_TEMP` body");
+        expect(output).toContain("Include the latest strictly read `PLAN_TEMP` body, complete when its UTF-8 length is at most 30KB or the first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger");
         expect(output).toContain("Do not include Plan Direction, primary-review conclusions");
         expect(output).toContain("same prompt from the same file");
         expect(output.indexOf("parax-codex.ts run review high"))
@@ -382,7 +319,7 @@ describe("review ledger write contract", () => {
     test("plan-eng-review keeps its existing standalone writer contract", () => {
         expect(engineeringReview).toContain("PLAN MODE EXCEPTION — ALWAYS RUN");
         expect(engineeringReview).toContain("an unlogged review equals an un-run review");
-        expect(engineeringReview).toContain("retry once");
+        expect(engineeringReview).toContain("Only if confirmed not saved, retry the same input once. If that retry fails, read back once more and STOP; do not retry again.");
         expect(engineeringReview).toContain("requires planning-review records to carry a valid plan basename");
         expect(engineeringReview).toContain("generates the timestamp and current commit before publication");
         expect(engineeringReview).toContain('"critical_gaps":N');
@@ -522,7 +459,7 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
         expect(RESOLVERS["PLAN_REVIEW_REQUIREMENT_CLARIFICATION"]).toBeDefined();
     });
 
-    test("Plan Direction uses TypeScript structure and host-specific Spec Review", () => {
+    test("Plan Direction uses TypeScript structure and the same Spec Review rule on both hosts", () => {
         const claude = flat(genPlanDirection(context({
             skillName: "plan-review",
             hostName: "claude",
@@ -540,9 +477,10 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
         expect(claude).toContain("two consecutive rounds report the same unresolved issue");
         expect(claude).toContain("parax-spec-review.ts write");
         expect(claude).toContain("This write is best-effort");
-        expect(codex).toContain("Spec Review unavailable on the Codex host");
+        expect(codex).toContain("`fork_context: false`");
+        expect(codex).toContain("wait_agent");
+        expect(codex).toContain("parax-spec-review.ts write");
         expect(codex).not.toContain("Agent tool");
-        expect(codex).not.toContain("parax-spec-review.ts write");
     });
 
     test("Claude obtains one closed-evidence outside result and Codex omits the phase", () => {
@@ -556,7 +494,7 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
         expect(claude).toContain("the complete current Plan Direction when one exists");
         expect(claude).toContain("the same first 30KB at a valid UTF-8 boundary");
         expect(claude).toContain("[PLAN TRUNCATED TO FIRST 30KB]");
-        expect(claude).toContain("tools, skills, agents and further review dispatch");
+        expect(claude).toContain("allow no further review dispatch");
         expect(claude).toContain("Include neither primary-review conclusions nor any other reviewer's output");
         expect(claude).toContain("360000ms Bash timeout");
         expect(claude).toContain("Do not dispatch Claude after a usable Codex result");

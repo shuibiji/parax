@@ -163,19 +163,21 @@ describe("ParaX philosophy contract", () => {
             "${PARAX_ROOT}",
             "${PARAX_ROOT}/bin/",
             "learn",
+            "default",
             "claude",
             "claude",
         ).replace(/\s+/g, " ");
+        const tier2 = genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "review", "default", "claude", "claude");
         expect(preamble).toContain("## AI Knows a Lot. It Is Still a Dumbass.");
         expect(preamble).toContain("## Make AI Speak Like a Human");
         expect(preamble).toContain("AI looks powerful, but it is still a dumbass");
         expect(preamble).toContain("that appearance is an algorithmic simulation");
         expect(preamble).toContain("novelty does not prove invention, understanding, or judgment");
         expect(preamble).toContain("An impressive result may be a lucky recombination");
-        expect(preamble).toContain("ParaX must not begin by asking AI to invent a solution");
+        expect(preamble).toContain("ParaX starts with the current code and with approaches that already exist in the real");
         expect(preamble).toContain("search for evidence that could prove the proposed approach wrong");
         expect(preamble).toContain("Explore only when the user explicitly authorizes experimentation");
-        expect(preamble).toContain("This rule governs every AI output");
+        expect(preamble).toContain("This rule governs the words AI writes itself and any paraphrase it is allowed to make, in every output");
         expect(preamble).toContain("No task, language, format, or channel is exempt");
         expect(preamble).toContain("Understand what the user actually means before choosing words");
         expect(preamble).toContain("Never translate sentence by sentence");
@@ -183,7 +185,7 @@ describe("ParaX philosophy contract", () => {
         expect(preamble).toContain("Do not invent facts, change the user's position");
         expect(preamble).toContain("rewrite the complete thought instead of patching individual words");
         expect(preamble).toContain("Fully implement only a solution that has a verified basis");
-        expect(preamble).toContain("`${PARAX_ROOT}/PARAX.md`");
+        expect(tier2).toContain("`${PARAX_ROOT}/PARAX.md`");
         expect(preamble).not.toContain("Ask AI to design an image");
     });
 

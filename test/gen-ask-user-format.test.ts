@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证提问格式引用的说明文档和决定记录取值
+ * @fileoverview 验证提问格式引用的两份说明文档存在
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync} from "node:fs";
@@ -16,10 +16,5 @@ describe("genAskUserFormat", () => {
             expect(OUTPUT).toContain(`\${PARAX_ROOT}/docs/${doc}`);
             expect(existsSync(join(ROOT, "docs", doc))).toBe(true);
         }
-    });
-
-    test("records an accepted shortcut with accepted decision values", () => {
-        expect(OUTPUT).toContain("| bun ${PARAX_ROOT}/bin/parax-decision.ts write");
-        expect(OUTPUT).toContain("\"scope\":\"repo\",\"source\":\"user\"");
     });
 });

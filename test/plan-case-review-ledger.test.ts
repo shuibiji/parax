@@ -301,6 +301,11 @@ describe("Plan Case typed Review Ledger chain", () => {
         expect(repeated.exitCode, repeated.stderr.toString()).toBe(0);
         expect(statSync(written.ledgerPath).ino).toBe(inode);
         expect(readFileSync(written.ledgerPath, "utf8").trim().split("\n")).toHaveLength(2);
+
+        writeFileSync(input, readFileSync(input, "utf8").replaceAll("\n", "\r\n"));
+        const crlf = writePlanCase(input);
+        expect(crlf.exitCode, crlf.stderr.toString()).toBe(0);
+        expect(readFileSync(written.ledgerPath, "utf8").trim().split("\n")).toHaveLength(2);
     });
 
     test("rejects missing CASE and malformed input without a ledger", () => {

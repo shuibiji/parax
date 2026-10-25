@@ -541,6 +541,23 @@ describe("TODOS artifact", () => {
             .toThrow("conflicts with the repeated source input");
     });
 
+    test("completion keeps fenced field examples and removes only the real Fixed field", () => {
+        const fx = fixture();
+        const added = addTodo(fx.target, input());
+        const fence = ["", "```markdown", "**Fixed:** example only", "**Completed:** example only", "```", ""].join("\n");
+        const body = text(fx.target);
+        const context = body.split("\n").find((line) => line.startsWith("**Context:**"))!;
+        writeFileSync(fx.target, body.replace(`${context}\n`, `${context}\n${fence}`));
+        expect(inspectTodos(fx.target).status).toBe("canonical");
+        annotateTodoFixed(fx.target, {id: added.id, skill: "review", branch: "main", date: "2026-08-24"});
+        completeTodo(fx.target, {id: added.id, version: "1.2.3", date: "2026-08-25"});
+        const completed = text(fx.target);
+        expect(completed).toContain("```markdown\n**Fixed:** example only\n**Completed:** example only\n```");
+        expect(completed).not.toContain("pending ship");
+        expect(completed.match(/^\*\*Completed:\*\* v1\.2\.3 \(2026-08-25\)$/gm)).toHaveLength(1);
+        expect(inspectTodos(fx.target).status).toBe("canonical");
+    });
+
     test("requires a proven Fixed annotation before completion", () => {
         const fx = fixture();
         const added = addTodo(fx.target, input());

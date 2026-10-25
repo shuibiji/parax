@@ -34,6 +34,7 @@ function assembledTemplate(): string {
         tier: 2,
         runtimeRootVar: "${PARAX_ROOT}",
         binDir: "${PARAX_ROOT}/bin",
+        explainLevel: "default",
         hostName: "claude",
     });
     return text(TEMPLATE)
@@ -124,6 +125,7 @@ describe("standalone Plan Review workflow", () => {
             tier: 2,
             runtimeRootVar: "${PARAX_ROOT}",
             binDir: "${PARAX_ROOT}/bin",
+            explainLevel: "default",
             hostName: "claude",
         }, "plan-review");
 

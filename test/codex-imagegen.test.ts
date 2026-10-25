@@ -202,6 +202,7 @@ describe("Codex imagegen adapter", () => {
         const call = JSON.parse(readFileSync(fx.callLog, "utf8"));
         expect(call.argv).toContain("exec");
         expect(call.argv).toContain("workspace-write");
+        expect(call.argv).toContain('web_search="cached"');
         expect(call.argv).toContain("--json");
         expect(call.argv.join(" ")).not.toMatch(/model=|model_provider|gpt-image|gpt-\d/i);
         expect(call.auth).toEqual({codex: null, openai: null});

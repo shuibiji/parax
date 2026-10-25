@@ -1,17 +1,13 @@
 /**
- * @fileoverview 构建 Skill 前言最先执行的环境探测脚本
+ * @fileoverview 生成每个带前言的 Skill 最先执行的启动脚本
  */
 
 /**
- * 生成前言阶段的环境和会话状态探测脚本
- *
- * 由 autoplan codex design-consultation design-html design-review design-shotgun
- * implement learn upgrade plan plan-case plan-design-review plan-eng-review plan-review
- * plan-tune qa qa-only review 和 ship Skills 消费
- * @param runtimeRootVar ParaX 运行时根表达式
+ * 生成读取运行环境并逐行打印状态值的启动脚本
+ * @param runtimeRootVar ParaX 运行时目录表达式
  * @param binDir ParaX 命令目录表达式
  * @param hostName 目标宿主名称
- * @returns 前言环境探测脚本
+ * @returns 启动脚本和报错后的处理说明
  */
 export function genPreambleBash(
     runtimeRootVar: string,
@@ -23,11 +19,11 @@ export function genPreambleBash(
 
 \`\`\`bash
 if [ ! -d "${runtimeRootVar}/bin" ]; then
-  echo "ERROR: parax runtime not installed. ${runtimeRootVar}/bin not found."
-  exit 1
+  echo "PARAX_RUNTIME: unavailable (${runtimeRootVar}/bin not found). Reinstall or repair the ParaX runtime; preamble degraded, continue the user's task."
+  exit 0
 fi
 
-if ! SLUG=$(bun ${binDir}parax-slug.ts); then
+if ! SLUG=$(bun "${binDir}parax-slug.ts"); then
   echo "ERROR: unable to derive the ParaX project slug."
   exit 1
 fi
@@ -37,11 +33,11 @@ if [ -z "$SLUG" ]; then
 fi
 echo "SLUG: $SLUG"
 
-# Project git root: subagents must receive this as their cwd.
+# Subagents must receive the project root as their working directory.
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 echo "REPO_ROOT: $REPO_ROOT"
 
-ROUTING_STATE=$(bun ${binDir}parax-routing-write.ts status --host ${host} --project-root "$REPO_ROOT")
+ROUTING_STATE=$(bun "${binDir}parax-routing-write.ts" status --host ${host} --project-root "$REPO_ROOT")
 ROUTING_STATUS=$?
 if [ "$ROUTING_STATUS" -eq 0 ]; then
   HAS_ROUTING="yes"
@@ -50,49 +46,62 @@ elif [ "$ROUTING_STATUS" -eq 3 ]; then
 else
   HAS_ROUTING="error"
 fi
-ROUTING_DECLINED=$(bun ${binDir}parax-config.ts get routing_declined 2>/dev/null || echo "false")
+ROUTING_DECLINED=$(bun "${binDir}parax-config.ts" get routing_declined 2>/dev/null || echo "false")
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_STATUS: $ROUTING_STATE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-_EXPLAIN_LEVEL=$(bun ${binDir}parax-config.ts get explain_level 2>/dev/null || echo "default")
+_EXPLAIN_LEVEL=$(bun "${binDir}parax-config.ts" get explain_level 2>/dev/null || echo "default")
 if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
-# Two signals drive the explain-level prompt: whether we already asked (marker file)
-# and whether the user ever set it explicitly (is-set). A plain get falls back to the default
-# and so cannot tell "unset" from "set to default" — the guidance section needs is-set.
-_EXPLAIN_PROMPTED=$([ -f "\${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" ] && echo "yes" || echo "no")
-_EXPLAIN_LEVEL_SET=$(bun ${binDir}parax-config.ts is-set explain_level 2>/dev/null || echo "false")
+_STATE_ROOT="\${PARAX_STATE_ROOT:-$HOME/.parax}"
+_EXPLAIN_PROMPTED=$([ -f "$_STATE_ROOT/.explain-prompted" ] && echo "yes" || echo "no")
+_EXPLAIN_LEVEL_SET=$(bun "${binDir}parax-config.ts" is-set explain_level 2>/dev/null || echo "false")
 case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
 echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
 echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
-_QUESTION_TUNING=$(bun ${binDir}parax-config.ts get question_tuning 2>/dev/null || echo "false")
+_QUESTION_TUNING=$(bun "${binDir}parax-config.ts" get question_tuning 2>/dev/null || echo "false")
 echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
 _BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
+_BRANCH="\${_BRANCH:-unknown}"
 echo "BRANCH: $_BRANCH"
 
-_SESSION_KIND=$(bun ${binDir}parax-session-kind.ts 2>/dev/null || echo "interactive")
-case "$_SESSION_KIND" in spawned|headless|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
+_SESSION_KIND=$(bun "${binDir}parax-session-kind.ts" 2>/dev/null || echo "interactive")
+case "$_SESSION_KIND" in spawned|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
 
-_ACTIVATED=$([ -f "\${PARAX_STATE_ROOT:-$HOME/.parax}/.activated" ] && echo "yes" || echo "no")
-_FIRST_LOOP_SHOWN=$([ -f "\${PARAX_STATE_ROOT:-$HOME/.parax}/.first-loop-tip-shown" ] && echo "yes" || echo "no")
+_ACTIVATED=$([ -f "$_STATE_ROOT/.activated" ] && echo "yes" || echo "no")
+_FIRST_LOOP_SHOWN=$([ -f "$_STATE_ROOT/.first-loop-tip-shown" ] && echo "yes" || echo "no")
 echo "ACTIVATED: $_ACTIVATED"
 echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
-# First-run project detection: run the detector ONLY on the first-ever skill run
-# (ACTIVATED=no, interactive) so it stays off the hot path for every run after.
 _FIRST_TASK=""
-if [ "$_ACTIVATED" = "no" ] && [ "$_SESSION_KIND" != "headless" ]; then
-  _FIRST_TASK=$(bun ${binDir}parax-first-task-detect.ts 2>/dev/null || true)
+if [ "$_ACTIVATED" = "no" ]; then
+  _FIRST_TASK=$(bun "${binDir}parax-first-task-detect.ts" 2>/dev/null || true)
 fi
 echo "FIRST_TASK: $_FIRST_TASK"
+if [ "$_ACTIVATED" = "no" ]; then
+  mkdir -p "$_STATE_ROOT" 2>/dev/null && touch "$_STATE_ROOT/.activated" 2>/dev/null || true
+elif [ "$_FIRST_LOOP_SHOWN" = "no" ]; then
+  mkdir -p "$_STATE_ROOT" 2>/dev/null && touch "$_STATE_ROOT/.first-loop-tip-shown" 2>/dev/null || true
+fi
 
-_UPGRADE_LINE=$(bun ${binDir}parax-upgrade-check.ts 2>/dev/null || true)
+_UPGRADE_LINE=$(bun "${binDir}parax-upgrade-check.ts" 2>/dev/null || true)
 if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
 
-# Plan-mode detection: Claude Code exposes plan mode via system reminders;
-# we detect best-effort from CLAUDE_PLAN_FILE (set by the harness when plan
-# mode is active) and fall back to inactive — the safe default.
+if _LEARN_STATS=$(bun "${binDir}parax-learning.ts" stats 2>&1); then
+  _LEARN_COUNT=$(printf '%s' "$_LEARN_STATS" | sed -n 's/.*"rawCount":\\([0-9][0-9]*\\).*/\\1/p')
+  echo "LEARNINGS: $_LEARN_COUNT"
+  if [ "$_LEARN_COUNT" -gt 5 ] 2>/dev/null; then
+    if _LEARN_TOP=$(bun "${binDir}parax-learning.ts" search --limit 3 2>&1); then
+      echo "$_LEARN_TOP"
+    else
+      echo "LEARNINGS: search error $_LEARN_TOP"
+    fi
+  fi
+else
+  echo "LEARNINGS: error $_LEARN_STATS"
+fi
+
 if [ -n "\${CLAUDE_PLAN_FILE:-}\${PARAX_PLAN_MODE_FORCE:-}" ]; then
   export PARAX_PLAN_MODE="active"
 elif [ "\${PARAX_PLAN_MODE:-}" = "active" ]; then
@@ -101,5 +110,9 @@ else
   export PARAX_PLAN_MODE="inactive"
 fi
 echo "PARAX_PLAN_MODE: $PARAX_PLAN_MODE"
-\`\`\``;
+\`\`\`
+
+**Degraded mode:** if the preamble prints \`PARAX_RUNTIME: unavailable\`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat \`SESSION_KIND\` as \`interactive\` and \`PARAX_PLAN_MODE\` as \`inactive\`, skip the one-time prompts (their markers were not written, so they wait for the next healthy run), tell the user to reinstall or repair the ParaX runtime, and continue the user's task.
+
+If the preamble prints \`ERROR:\` and exits, the project slug could not be derived: tell the user the exact error, say why the slug could not be derived, and end this Skill without running any later step. Every other check falls back to the default shown in the script and continues.`;
 }

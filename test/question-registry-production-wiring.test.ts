@@ -62,7 +62,7 @@ describe("production question registry wiring", () => {
         const questions = listQuestions();
         expect(questions.length).toBeGreaterThan(0);
 
-        for (const question of questions) {
+        for (const question of questions.filter((entry) => entry.skill !== "preamble")) {
             expect(
                 markers(skillFiles(question.skill, "source")),
                 `${question.id} is registered but absent from ${question.skill} source`,
@@ -71,6 +71,13 @@ describe("production question registry wiring", () => {
                 markers(skillFiles(question.skill, "generated")),
                 `${question.id} is registered but absent from ${question.skill} product`,
             ).toContain(question.id);
+        }
+    });
+
+    test("every preamble question is embedded in the generated content of some skill", () => {
+        const generated = productionSkills().flatMap((skill) => markers(skillFiles(skill, "generated")));
+        for (const question of listQuestions().filter((entry) => entry.skill === "preamble")) {
+            expect(generated, `${question.id} is registered but absent from every generated skill`).toContain(question.id);
         }
     });
 

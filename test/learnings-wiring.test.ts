@@ -17,7 +17,7 @@ const BIN_SOURCE = readFileSync(join(ROOT, "bin/parax-learning.ts"), "utf8");
 // 经验写入说明
 const WRITE_PROSE = genCaptureLearnings("review");
 // 经验读取说明
-const READ_PROSE = genPriorLearnings();
+const READ_PROSE = genPriorLearnings("claude");
 
 /**
  * 从命令行源码提取字符串数组
@@ -84,10 +84,10 @@ describe("learning metadata lists", () => {
 describe("learning prose validation", () => {
     let home = "";
 
-    test("requires successful persistence before capture is reported", () => {
-        expect(WRITE_PROSE).toContain("must exit zero");
-        expect(WRITE_PROSE).toContain("STOP");
-        expect(WRITE_PROSE).toContain("no record was written");
+    test("reports a capture as saved only from a successful write or confirmed readback", () => {
+        expect(WRITE_PROSE).toContain("Exit zero confirms that the command saved the learning.");
+        expect(WRITE_PROSE).toContain("STOP dependent steps");
+        expect(WRITE_PROSE).toContain("A limited search with no match does not prove absence.");
     });
 
     beforeAll(() => {
@@ -165,10 +165,9 @@ describe("learning decay rules", () => {
 });
 
 describe("learning search fields", () => {
-    test("requires parser success before prior learnings affect the task", () => {
-        expect(READ_PROSE).toContain("non-zero");
-        expect(READ_PROSE).toContain("STOP");
-        expect(READ_PROSE).toContain("must not be treated as no learnings");
+    test("uses a search result only after exit zero and continues after a failure", () => {
+        expect(READ_PROSE).toContain("Read the result only after the search exits zero.");
+        expect(READ_PROSE).toContain("say that no learnings were loaded this time, use none of the failed or partial output, and continue the current workflow");
     });
 
     test("keeps both prose generators aligned on Skill-name exclusion", () => {
@@ -227,16 +226,14 @@ describe("learning Skill consumers", () => {
 });
 
 describe("learning quality threshold", () => {
-    test("requires an insight to save at least five minutes", () => {
-        expect(
-            genCaptureLearnings("review").replace(/\s+/g, " "),
-            "The learning guidance needs a measurable quality threshold",
-        ).toContain("would this have saved 5+ minutes if a future session had known it");
+    test("records only discoveries that save a future session time", () => {
+        expect(genCaptureLearnings("review").replace(/\s+/g, " "))
+            .toContain("the test is whether a future session would save time by knowing it");
     });
 });
 
 describe("cross-project learning guidance", () => {
-    const prose = genPriorLearnings().replace(/\s+/g, " ");
+    const prose = genPriorLearnings("claude").replace(/\s+/g, " ");
 
     test("documents the cross-project flag", () => {
         expect(prose, "The guidance does not mention --cross-project").toContain("--cross-project");
@@ -253,17 +250,17 @@ describe("cross-project learning guidance", () => {
         expect(prose).toContain("set cross_project_learnings false");
     });
 
-    test("skips the question in unattended sessions", () => {
-        expect(prose).toContain("Skip this whole paragraph when `SESSION_KIND` is `spawned` or `headless`");
+    test("does not ask in a spawned session", () => {
+        expect(prose).toContain("When `SESSION_KIND` is `spawned`, do not ask and do not write the setting");
     });
 
     test("asks only once", () => {
-        expect(prose).toContain("already answered) → do not ask again");
+        expect(prose).toContain("Do not ask again.");
     });
 
     test("limits imported records to user-stated learnings", () => {
         expect(prose, "The guidance does not explain the user-stated boundary")
-            .toContain("Only entries you stated yourself cross over");
+            .toContain("only learnings the user stated explicitly come over from other projects");
     });
 });
 

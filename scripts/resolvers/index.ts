@@ -56,18 +56,23 @@ import {genQaMethodology} from "./gen-qa-methodology.ts";
 import {genDesignReviewLite} from "./gen-design-review-lite.ts";
 import {genMakeAiSpeakLikeAHuman} from "./preamble/gen-make-ai-speak-like-a-human.ts";
 
+// 构建时的简洁模式：default 生成完整前言，terse 生成简洁前言
+export type ExplainLevel = "default" | "terse";
+
 /**
  * 模板占位符动态构建时使用的上下文
  */
 export interface BuildContext {
     // 当前 Skill 目录名
     skillName: string;
-    // 前言层级或未声明时的空值
+    // 前言等级，模板没有声明时为空
     tier: number | null;
-    // 宿主中立的 ParaX 运行时根表达式
+    // 各宿主通用的 ParaX 运行时目录写法
     runtimeRootVar: string;
     // ParaX 命令目录表达式
     binDir: string;
+    // 构建时的简洁模式
+    explainLevel: ExplainLevel;
     // 构建目标模型家族
     model?: string;
     // 构建目标宿主名称
@@ -97,9 +102,10 @@ export const RESOLVERS: Record<string, Resolver> = {
 
     /**
      * 在模板渲染阶段生成历史经验检索内容
+     * @param ctx 构建上下文
      * @returns 供引用 PRIOR_LEARNINGS 的 Skill 消费的正文
      */
-    PRIOR_LEARNINGS: () => genPriorLearnings(),
+    PRIOR_LEARNINGS: (ctx) => genPriorLearnings(ctx.hostName ?? "claude"),
     /**
      * 在模板渲染阶段生成项目决定读取内容
      * @returns 供 Plan 消费的历史决定规则
@@ -157,11 +163,11 @@ export const RESOLVERS: Record<string, Resolver> = {
         genImplementationParallelismAdvisory(ctx),
     /**
      * 在模板渲染阶段生成项目级计划选择规则
-     * @param ctx 构建上下文
+     * @param _ctx 未使用的构建上下文
      * @param arg 占位符参数
      * @returns 供引用 PLAN_SELECTION_POLICY 的 Skill 消费的正文
      */
-    PLAN_SELECTION_POLICY: (ctx, arg) => genPlanSelectionPolicy(arg, ctx.skillName),
+    PLAN_SELECTION_POLICY: (_ctx, arg) => genPlanSelectionPolicy(arg),
     /**
      * 在模板渲染阶段生成缺少前置产物时的继续方式
      * @returns 供引用 BENEFITS_FROM 的 Skill 消费的正文
@@ -318,19 +324,22 @@ export const RESOLVERS: Record<string, Resolver> = {
     DESIGN_SYSTEM_POLICY: (_ctx, arg) => genDesignSystemPolicy(arg),
     /**
      * 在模板渲染阶段生成设计原型源文件和交付规则
+     * @param ctx 构建上下文
      * @returns 供 Design HTML 消费的正文
      */
-    DESIGN_HTML_POLICY: () => genDesignHtmlPolicy(),
+    DESIGN_HTML_POLICY: (ctx) => genDesignHtmlPolicy(ctx.hostName ?? "claude"),
     /**
      * 在模板渲染阶段生成运行页面设计评审规则
+     * @param ctx 构建上下文
      * @returns 供 Design Review 消费的正文
      */
-    DESIGN_REVIEW_POLICY: () => genDesignReviewPolicy(),
+    DESIGN_REVIEW_POLICY: (ctx) => genDesignReviewPolicy(ctx.hostName ?? "claude"),
     /**
      * 在模板渲染阶段生成 Ship 静态前端检查规则
+     * @param ctx 构建上下文
      * @returns 供 Ship 消费的正文
      */
-    DESIGN_REVIEW_LITE: () => genDesignReviewLite(),
+    DESIGN_REVIEW_LITE: (ctx) => genDesignReviewLite(ctx.hostName ?? "claude"),
     /**
      * 在模板渲染阶段生成 QA 范围执行和问题处理规则
      * @param _ctx 未使用的构建上下文
@@ -385,5 +394,5 @@ function resolvePreamble(ctx: BuildContext): string {
     if (ctx.tier === null || !Number.isInteger(ctx.tier) || ctx.tier < 1 || ctx.tier > 2) {
         throw new Error(`invalid preamble-tier ${ctx.tier} in skill "${ctx.skillName}" (must be 1-2)`);
     }
-    return genPreamble(ctx.tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, ctx.model, ctx.hostName);
+    return genPreamble(ctx.tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, ctx.explainLevel, ctx.model, ctx.hostName);
 }

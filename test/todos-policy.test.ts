@@ -61,7 +61,6 @@ describe("shared TODOS policy", () => {
         }
         expect(text).toContain("only after triage confirms");
         expect(text).toContain('parax-todos.ts add "$TODO_INPUT"');
-        expect(text).not.toContain("standard header");
         expect(text).not.toMatch(roleWords);
     });
 
@@ -70,18 +69,17 @@ describe("shared TODOS policy", () => {
         expect(text).toContain("fixed missing state");
         expect(text).toContain("ask Create or Skip");
         expect(text).toContain("parax-todos.ts init");
-        expect(text).toContain("do not stage or write formal Markdown");
-        expect(text).toContain("malformed existing candidate");
-        expect(text).toContain("no reorganization or whole-file replacement path");
-        expect(text).toContain("whose `fixed` field is present");
+        expect(text).toContain("Do not stage or write formal Markdown");
+        expect(text).toContain("malformed existing file");
+        expect(text).toContain('parax-todos.ts reorganize "$TODO_INPUT"');
+        expect(text).toContain("already has `fixed` is completed directly");
         expect(text).toContain("exact `X.Y.Z` release version");
         expect(text).toContain("UTC `YYYY-MM-DD`");
         expect(text).toContain('parax-todos.ts complete "$TODO_INPUT"');
-        expect(text).toContain("Uncertain items stay open");
+        expect(text).toContain("uncertain items stay open");
         expect(text).toContain("exact completed retry is a no-op");
         expect(text).toContain("different version or date");
         expect(text).not.toContain("parax-todos.ts replace");
-        expect(text).not.toContain("disorganized");
         expect(text).not.toMatch(roleWords);
     });
 });

@@ -2,7 +2,7 @@
  * @fileoverview 验证基线分支 CLI 的隔离黑盒探测顺序
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -69,15 +69,27 @@ function fixture(remote?: string): RepoFixture {
 }
 
 /**
- * 安装 gh 或 glab 命令替身
+ * 安装 gh 或 glab 命令替身并记录每次调用的参数
  * @param fixture 仓库夹具
  * @param name 命令名称
  * @param body shell 正文
  */
 function fakeCommand(fixture: RepoFixture, name: "gh" | "glab", body: string): void {
-    const file = join(fixture.path.split(delimiter)[0]!, name);
-    writeFileSync(file, `#!/bin/sh\n${body}\n`);
+    const bin = fixture.path.split(delimiter)[0]!;
+    const file = join(bin, name);
+    writeFileSync(file, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${join(bin, `${name}.calls`)}'\n${body}\n`);
     chmodSync(file, 0o755);
+}
+
+/**
+ * 读取命令替身每次被调用时的参数
+ * @param fixture 仓库夹具
+ * @param name 命令名称
+ * @returns 按调用顺序排列的参数
+ */
+function calls(fixture: RepoFixture, name: "gh" | "glab"): string[] {
+    const file = join(fixture.path.split(delimiter)[0]!, `${name}.calls`);
+    return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n") : [];
 }
 
 /**
@@ -111,6 +123,7 @@ describe("parax-base-branch", () => {
         fakeCommand(fx, "gh", `
 case "$1 $2" in
   "pr view") printf '%s\\n' release ;;
+  "repo view") printf '%s\\n' trunk ;;
   "auth status") exit 0 ;;
   *) exit 1 ;;
 esac`);
@@ -121,6 +134,7 @@ esac`);
             stdout: "PLATFORM: github\nBASE_BRANCH: release\n",
             stderr: "",
         });
+        expect(calls(fx, "glab")).toEqual([]);
     });
 
     test("falls back to the GitHub default branch without a PR", () => {
@@ -132,6 +146,8 @@ case "$1 $2" in
   *) exit 1 ;;
 esac`);
         fakeCommand(fx, "glab", "exit 1");
+        git(fx.repo, "update-ref", "refs/remotes/origin/develop", "HEAD");
+        git(fx.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop");
 
         expect(run(fx).stdout).toBe("PLATFORM: github\nBASE_BRANCH: trunk\n");
     });
@@ -142,11 +158,27 @@ esac`);
         fakeCommand(fx, "glab", `
 case "$1 $2" in
   "mr view") printf '%s\\n' 'notice' '{"target_branch":"stable"}' ;;
+  "repo view") printf '%s\\n' '{"default_branch":"develop"}' ;;
   "auth status") exit 0 ;;
   *) exit 1 ;;
 esac`);
 
         expect(run(fx).stdout).toBe("PLATFORM: gitlab\nBASE_BRANCH: stable\n");
+        expect(calls(fx, "gh")).toEqual([]);
+    });
+
+    test.each([
+        ["github", "https://github.com/example/project.git", "gh", "glab"],
+        ["gitlab", "ssh://git@gitlab.example.test/group/project.git", "glab", "gh"],
+    ] as const)("keeps the detected %s platform and falls back to git when its own queries fail", (platform, remote, own, other) => {
+        const fx = fixture(remote);
+        fakeCommand(fx, own, "exit 1");
+        fakeCommand(fx, other, "exit 1");
+        git(fx.repo, "update-ref", "refs/remotes/origin/develop", "HEAD");
+        git(fx.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop");
+
+        expect(run(fx).stdout).toBe(`PLATFORM: ${platform}\nBASE_BRANCH: develop\n`);
+        expect(calls(fx, other)).toEqual([]);
     });
 
     test("uses glab authentication for an unknown self-hosted URL", () => {
@@ -161,6 +193,22 @@ case "$1 $2" in
 esac`);
 
         expect(run(fx).stdout).toBe("PLATFORM: gitlab\nBASE_BRANCH: develop\n");
+        expect(calls(fx, "gh")).toEqual(["auth status"]);
+    });
+
+    test("uses gh authentication for an unknown self-hosted URL", () => {
+        const fx = fixture("ssh://git@code.example.test/group/project.git");
+        fakeCommand(fx, "gh", `
+case "$1 $2" in
+  "auth status") exit 0 ;;
+  "pr view") exit 1 ;;
+  "repo view") printf '%s\\n' trunk ;;
+  *) exit 1 ;;
+esac`);
+        fakeCommand(fx, "glab", "exit 1");
+
+        expect(run(fx).stdout).toBe("PLATFORM: github\nBASE_BRANCH: trunk\n");
+        expect(calls(fx, "glab")).toEqual([]);
     });
 
     test("uses the local origin HEAD when platform commands fail", () => {
@@ -169,8 +217,22 @@ esac`);
         fakeCommand(fx, "glab", "exit 1");
         git(fx.repo, "update-ref", "refs/remotes/origin/trunk", "HEAD");
         git(fx.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+        git(fx.repo, "update-ref", "refs/remotes/origin/main", "HEAD");
+        git(fx.repo, "update-ref", "refs/remotes/origin/master", "HEAD");
 
         expect(run(fx).stdout).toBe("PLATFORM: unknown\nBASE_BRANCH: trunk\n");
+        expect(calls(fx, "gh")).toEqual(["auth status"]);
+        expect(calls(fx, "glab")).toEqual(["auth status"]);
+    });
+
+    test("prefers origin main over origin master without origin HEAD", () => {
+        const fx = fixture();
+        fakeCommand(fx, "gh", "exit 1");
+        fakeCommand(fx, "glab", "exit 1");
+        git(fx.repo, "update-ref", "refs/remotes/origin/main", "HEAD");
+        git(fx.repo, "update-ref", "refs/remotes/origin/master", "HEAD");
+
+        expect(run(fx).stdout).toBe("PLATFORM: unknown\nBASE_BRANCH: main\n");
     });
 
     test("infers the baseline from origin master without origin HEAD", () => {

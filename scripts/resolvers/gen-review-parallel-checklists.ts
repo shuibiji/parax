@@ -101,7 +101,7 @@ const STEP_REFS = new Map<string, StepRefs>([
  * 生成并行清单审查阶段文本，供 `review` 技能的清单审查和 `ship` 技能的预合并审查消费
  *
  * @param consumer 当前消费技能名，用于选择对应步骤编号
- * @param hostName 目标宿主名，用于选择代理派发说明
+ * @param hostName 目标宿主名，Codex 宿主不生成这一段
  * @returns 与消费技能和宿主匹配的并行清单审查文本
  */
 export function genReviewParallelChecklists(
@@ -117,76 +117,30 @@ export function genReviewParallelChecklists(
             + `another skill's.`,
         );
     }
-    const codex = hostName === "codex";
-    let executorChecklistRead: string;
-    let parentReadInstruction: string;
-    let gapReadInstruction: string;
-    if (codex) {
-        executorChecklistRead = "On Codex, the spawned agent must read that exact path itself in full before reviewing; a parent summary or excerpt does not satisfy this step.";
-        parentReadInstruction = "On Codex, the parent must perform each read itself before `spawn_agent`; an agent read, file listing, or existence check does not satisfy this step.";
-        gapReadInstruction = "On Codex, the parent must perform this read itself before `spawn_agent`; an agent read, file listing, or existence check does not satisfy this step.";
-    } else {
-        executorChecklistRead = "On Claude, the subagent MUST call the `Read` tool on that exact path itself, with no offset or limit, before reviewing; a parent summary or excerpt does not satisfy this step.";
-        parentReadInstruction = "On Claude, the parent MUST call the `Read` tool on each exact checklist path before dispatch. A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step.";
-        gapReadInstruction = "On Claude, the parent MUST call the `Read` tool on the exact gap-sweep path before dispatch. A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step.";
+    if (hostName === "codex") {
+        return "";
     }
+    const executorChecklistRead = "On Claude, the subagent MUST call the `Read` tool on that exact path itself, with no offset or limit, before reviewing; a parent summary or excerpt does not satisfy this step.";
     const parentChecklistRead = `Before any checklist dispatch, the parent review session MUST read every LOADed checklist at its exact path in full. The matching reviewer must independently read the same exact path in full before reviewing, so pass that exact path in the matching dispatch prompt.
-${parentReadInstruction}
+On Claude, the parent MUST call the \`Read\` tool on each exact checklist path before dispatch. A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step.
 ${executorChecklistRead}`;
     const gapChecklistRead = `When the gap sweep activates, the parent review session MUST read its exact checklist path in full itself before dispatch. The matching reviewer must independently read the same exact path in full before reviewing, so pass that exact path in the matching dispatch prompt.
-${gapReadInstruction}
+On Claude, the parent MUST call the \`Read\` tool on the exact gap-sweep path before dispatch. A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step.
 ${executorChecklistRead}`;
-    let parallelDispatch: string;
-    if (codex) {
-        parallelDispatch = `- **\`diffLines >= 50\`** (base resolved) → parallel: call \`spawn_agent\` once per
-  LOADed checklist. Pass the complete per-checklist prompt below as \`message\`, set
-  \`fork_context: false\`, and save each returned id under its checklist name. Dispatch
-  every selected checklist before waiting for results.
-
-  **Agent configuration:**
-  - Each agent starts with fresh context and no prior review bias. Do NOT include the
-    ${steps.inlinePass} inline-pass findings or any other prior conclusions in the prompt;
-    the agent applies its checklist independently.
-  - If any checklist agent fails or times out, log and continue; partial results beat none.
-    Record that checklist as \`{dispatched:false, reason:"error"}\` (NOT
-    \`dispatched:true, findings:0\`) so a failed run is not counted as a real 0-finding dispatch`;
-    } else {
-        parallelDispatch = `- **\`diffLines >= 50\`** (base resolved) → parallel: launch all LOADed
-  checklist subagents in one message (multiple Agent tool calls, foreground).
+    const parallelDispatch = `- **\`diffLines >= 50\`** (base resolved) → parallel: launch all LOADed
+  checklist subagents in one message (multiple Agent tool calls, each with \`run_in_background: false\`).
 
   **Subagent configuration:**
   - Use \`subagent_type: "general-purpose"\`
-  - Do NOT use \`run_in_background\` — all checklists must complete before merge
+  - Pass \`run_in_background: false\` on every checklist Agent call — all checklists must complete
+    before merge, and omitting the flag does not guarantee a foreground run
   - Each subagent has fresh context — no prior review bias. Do NOT include the
     ${steps.inlinePass} inline-pass findings or any other prior conclusions in the prompt;
     the subagent applies its checklist independently.
   - If any checklist subagent fails or times out, log and continue; partial results beat none.
     Record that checklist as \`{dispatched:false, reason:"error"}\` (NOT \`dispatched:true, findings:0\`) so a failed run is not counted as a real 0-finding dispatch`;
-    }
-    let parallelCollection = "";
-    let gapDispatch: string;
-    let gapCollection = "";
-    if (codex) {
-        parallelCollection = `  After dispatching every LOADed checklist agent, call \`wait_agent\` with all saved ids
-  in \`targets\` and \`timeout_ms: 300000\`. A call may return only the first completed
-  target, so remove terminal ids and wait again for the rest. Do not merge findings until
-  every id is terminal. Treat failed or cancelled agents as \`reason:"error"\`; if a wait
-  times out while an agent is still active, wait again instead of busy-polling.
-
-`;
-        gapDispatch = `If activated, call \`spawn_agent\` once for the gap sweep. Pass the complete prompt
-below as \`message\`, set \`fork_context: false\`, and save the returned id as
-\`GAP_SWEEP_AGENT_ID\`. It receives:`;
-        gapCollection = `Call \`wait_agent\` with \`targets: [GAP_SWEEP_AGENT_ID]\` and
-\`timeout_ms: 300000\` before merging. If the wait times out while the agent is still active,
-wait again instead of busy-polling. Use only its terminal output; a failed or cancelled agent
-follows the failure rule below.
-
-`;
-    } else {
-        gapDispatch = `If activated, launch ONE more subagent via the Agent tool (foreground, not background).
+    const gapDispatch = `If activated, launch ONE more subagent via the Agent tool with \`run_in_background: false\`.
 It receives:`;
-    }
     const alwaysRules = CHECKLIST_SELECTION.filter((rule) => rule.review === "always");
     const conditionalRules = CHECKLIST_SELECTION.filter((rule) => rule.review !== "always");
     const alwaysList = alwaysRules
@@ -279,7 +233,8 @@ echo "baseState: $baseState | diffLines: $diffLines"
 ${alwaysList}
 
 **If \`baseState\` is \`unresolvable\`** (merge-base or effective diff read failed — scope
-unknown, \`diffLines\` is a fake 0): do NOT take the small-diff path. LOAD all checklists and run
+unknown, \`diffLines\` is a fake 0): do NOT take the small-diff path. LOAD all eight checklists and the
+simplification material, and run
 parallel defensively (see
 the \`unresolvable\` branch under Run below). The \`diffLines < 50\` rule does NOT apply here.
 
@@ -303,6 +258,11 @@ Ledger record for this branch:
 **Conditional (dispatch if the matching scope signal is true):**
 ${conditionalList}
 
+**Simplification (review only, advisory):**
+${CHECKLIST_SELECTION.length + 1}. **Simplification** — if the scale is known (\`baseState\` is \`resolved\` or \`worktree-only\`)
+and \`diffLines > 100\`. Read \`\${PARAX_ROOT}/skills/checklists/references/simplification.md\`. It looks only for
+structure the request did not need; see Simplification advice below. Write-time selection never loads it.
+
 ### Adaptive gating
 
 Read per-checklist hit rates across the whole project's review history (all branches,
@@ -313,15 +273,15 @@ bun \${PARAX_ROOT}/bin/parax-checklist-stats.ts
 \`\`\`
 
 The command prints one line per checklist with its dispatch count, finding count, hit
-rate, and a tag. Apply the tags to the **conditional** checklists that passed scope
-selection (the always-on three are never gated — they run every round):
+rate, and a tag. Apply the tags to the **conditional** checklists and simplification that passed
+scope selection (the always-on three are never gated — they run every round):
 
 - Tagged \`[GATE_CANDIDATE]\` (0 findings in 10+ dispatches) → skip it.
   Print: "[name] auto-gated (0 findings in N reviews)."
 - Tagged \`[NEVER_GATE]\` → always dispatch regardless of hit rate. Security and
   data-migration are insurance checklists — they run even when silent.
 
-**Force flags:** \`--<name>\` or \`--all-checklists\` force-include a checklist regardless
+**Force flags:** \`--<name>\` (including \`--simplification\`) or \`--all-checklists\` force-include a checklist regardless
 of scope selection and gating. Apply them as the LAST selection step. A force-flagged
 checklist also runs when the small-diff rule skipped the round (it runs sequential there
 — see Run). Exception: \`no-diff\` — an empty effective diff has nothing to check, so nothing
@@ -343,7 +303,7 @@ ${parentChecklistRead}
 
 - **\`baseState: unresolvable\`** → merge-base or effective diff read failed, so
   \`diffLines\` is an unreliable \`0\`. Selection already chose LOAD-all (scope unknown);
-  run parallel (treat as large diff).
+  run parallel (treat as large diff), including simplification.
   Warn: "effective review diff unresolvable — running full parallel review defensively."
 - **\`baseState: no-diff\`** → nothing runs because branch and worktree have no
   effective diff.
@@ -380,7 +340,28 @@ ${parallelDispatch}
 	  Stack context: {STACK}. Test framework: {TEST_FW}.
 	  Scope signals: {paste the SCOPE_*=true|false lines printed by the Selection step, verbatim}.
 
-	  For each finding output one JSON object per line:
+	  When this checklist is \`simplification\`, report only structure the request did not need: an
+	  abstraction with one implementation, an extra wrapper, configuration nobody sets, a hand-written
+	  copy of a standard library or platform capability, or code that can be shortened without changing
+	  behavior. Name the exact location, what can be removed and what replaces it; name the real
+	  standard library function or platform capability. Categories: \`delete\` (dead code, unused
+	  extension points or speculative features that need no replacement), \`stdlib\`, \`native\`,
+	  \`speculative\` (a one-implementation abstraction, configuration nobody sets, or a layer with one
+	  caller), \`shrink\` (the same behavior in at least five fewer lines; show the shorter form). Keep
+	  tests, error paths, boundary handling, input validation, security measures and accessibility
+	  guarantees; necessary smoke tests, self-checks and explicitly required structure are not
+	  deletion targets. Harmless duplication that helps reading, pure style unification and anything
+	  this diff already resolved follow the existing suppressions. This checklist is advisory only:
+	  it reports structure suggestions, never defects; functional, security, compatibility and data
+	  defects belong to the other checklists. Output NO FINDINGS when there is no suggestion. Output
+	  each suggestion as one JSON line:
+	  \`{\\"severity\\":\\"INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"delete|stdlib|native|speculative|shrink\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"lines_removable\\":N,\\"advisory\\":true,\\"checklist\\":\\"simplification\\"}\`
+	  Required fields: severity (always INFORMATIONAL), confidence, path, category, summary,
+	  advisory (always true), checklist (always simplification). Optional: line, fix,
+	  fingerprint, evidence, lines_removable (the expected net lines removed if adopted, not a
+	  change already made).
+
+	  For every other checklist, output each finding as one JSON object per line:
 	  \`{\\"severity\\":\\"CRITICAL|INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"...\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"fingerprint\\":\\"path:line:category\\",\\"checklist\\":\\"<name>\\",\\"test_stub\\":\\"<skeleton test code>\\"}\`
 	  Required fields: severity, confidence, path, category, summary, checklist.
 	  Optional: line, fix, fingerprint, evidence, test_stub.
@@ -395,8 +376,10 @@ ${parallelDispatch}
 
   Subagent fails/times out → log and continue; partial results beat none. Record it
   \`{dispatched:false, reason:"error"}\` (see Record hit rates) — never \`dispatched:true, findings:0\`.
+  A checklist that returned the one-line review-integrity failure also did not complete: keep that
+  CRITICAL finding in the report and record the checklist as \`{dispatched:false, reason:"error"}\`.
 
-${parallelCollection}### Merge findings
+### Merge findings
 
 1. Parse each checklist's JSON lines; skip \`NO FINDINGS\` and non-JSON lines.
 2. Compute each finding's fingerprint — the cross-review dedup step reads these back
@@ -405,16 +388,21 @@ ${parallelCollection}### Merge findings
    - Otherwise: \`path:line:category\` when \`line\` is present, or \`path:category\`
      when it is not (\`line\` is an optional field — a finding without one still needs
      a stable fingerprint).
-3. Same fingerprint across 2+ checklists → keep highest confidence, tag
-   **MULTI-CHECKLIST CONFIRMED ({checklist names})**, confidence +1 (cap 10).
-4. Apply confidence calibration gate: 7+ present, 5-6 caveat, 3-4 appendix, 1-2 suppress.
+3. Merge findings that share a fingerprint into one, keeping the highest confidence. When the merged
+   finding came from 2+ different checklists, tag **MULTI-CHECKLIST CONFIRMED ({checklist names})** and
+   add 1 to its confidence (cap 10). Keep each finding's
+   \`advisory\` attribute: merging never turns a real defect into a suggestion, and never counts a
+   simplification suggestion as a normal finding.
+4. Apply the confidence calibration: 9-10 and 7-8 show normally, 5-6 show with a caveat, 3-4 go to
+   the appendix only, and 1-2 are reported only when the severity would be P0.
 
 **Output the merged findings** before they enter Fix-First:
 
 \`\`\`
 CHECKLIST REVIEW: N findings (X critical, Y informational) from Z checklists
 
-[For each finding, in order: CRITICAL first, then INFORMATIONAL, sorted by confidence descending]
+[For each normal finding, in order: CRITICAL first, then INFORMATIONAL, sorted by confidence descending;
+ simplification suggestions last, each labeled [ADVISORY] in place of the severity]
 [SEVERITY] (confidence: N/10, checklist: name) path:line — summary
   Fix: recommended fix
   [If MULTI-CHECKLIST CONFIRMED: show the confirming checklists]
@@ -422,13 +410,22 @@ CHECKLIST REVIEW: N findings (X critical, Y informational) from Z checklists
 Quality Score: X/10
 \`\`\`
 
+N, X, Y and the quality score count only normal (non-advisory) findings. After the score line:
+- simplification completed with suggestions → sum their actual \`lines_removable\` values and print
+  \`net: -N lines possible\`;
+- simplification completed with no suggestions → print \`Simplification: lean already — nothing to cut.\`;
+- simplification not selected, or failed (including a review-integrity failure) → print neither line.
+Suggestions and their expected line counts never mean the code was changed.
+
 Merged findings then enter the Fix-First loop alongside findings from other sources.
 The Fix-First heuristic applies identically — checklist findings follow the same
-AUTO-FIX vs ASK classification.
+AUTO-FIX vs ASK classification — except simplification suggestions, which are always ASK: even a
+mechanical one waits for the user's decision; an approved one is changed and verified within the
+caller's permissions; an unanswered one stays undecided and is never recorded as fixed or skipped.
 
 ### Compute quality score
 
-Compute this at merge time, from THIS checklist round's merged findings ONLY.
+Compute this at merge time, from THIS checklist round's merged non-advisory findings ONLY.
 The critical pass, gap sweep, scope-drift, completion-audit, and adversarial
 review are separate sources — they feed Fix-First and the verdict gate, never
 this score:
@@ -453,7 +450,8 @@ ${gapDispatch}
 ${gapChecklistRead}
 1. The gap-sweep checklist at \`\${PARAX_ROOT}/skills/checklists/references/gap-sweep.md\`
    — read the file, pass its exact absolute path, and require the gap reviewer to read it in full.
-2. The merged findings from the step above (so it knows what was already caught).
+2. The merged normal findings and simplification suggestions from the step above, each with its
+   \`advisory\` attribute (so it knows what was already caught).
 3. The diff command.
 
 Prompt: "The code has already been reviewed by N checklists
@@ -480,12 +478,13 @@ If no findings, output \`NO FINDINGS\` on a single line and nothing else.
 
 CHECKLIST PATH: {exact absolute gap-sweep path read by parent}"
 
-${gapCollection}Merge its findings into the findings list before Fix-First, using the same fingerprint
+Merge its findings into the findings list before Fix-First, using the same fingerprint
 and confidence rules as the checklist round. Gap-sweep findings are tagged
 \`"checklist":"gap-sweep"\`.
 
-If the gap sweep returns NO FINDINGS, note: "Gap sweep: no additional issues found."
-If the subagent fails or times out, skip silently and continue.
+If the completed gap sweep returns NO FINDINGS, note: "Gap sweep: no additional issues found."
+If the subagent fails or times out, report the failure, record the gap sweep as
+\`{dispatched:false, reason:"error"}\`, and continue; a failed sweep is never a successful NO FINDINGS.
 
 ### Record hit rates (for future runs)
 
@@ -500,11 +499,18 @@ other checklist, and its hit rate belongs in the same history:
   or \`{ "dispatched": false, "reason": "small-diff" }\` (small diff skipped the step, but another
   checklist was force-flagged on so the object is present — see Select checklists above)
   or \`{ "dispatched": false, "reason": "error" }\` (dispatched but the subagent failed or timed
-  out, so it produced no result). \`dispatched:false\` entries are skips, not dispatches, so none
+  out, or returned only the review-integrity failure, so it produced no review result). \`dispatched:false\` entries are skips, not dispatches, so none
   of these affect adaptive hit rates — in particular a failed/timed-out run must NOT be logged as
   \`dispatched:true, findings:0\`, which would wrongly count as a real 0-finding dispatch and could
   auto-gate the checklist later.
 - Gap sweep did NOT trigger → omit it from the object entirely (not applicable, not a skip).
+- Simplification counts like any other completed checklist: \`findings\` is every suggestion it returned
+  this round, each counted as informational. Suggestions do not affect the quality score, but they are
+  real hits: zero findings are recorded as zero, never skipped.
+
+\`advisory\` and \`lines_removable\` belong to this round's results only; the formal ledger keeps its
+existing fields. When the record's \`findings\` hold actual dispositions, follow the existing action,
+fingerprint, file, file_sha and confidence rules; an undecided suggestion is not recorded as handled.
 
 \`bin/parax-checklist-stats.ts\` reads these records across every branch to derive the
 hit rates the next review's gating step applies — no separate stats file.`;

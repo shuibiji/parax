@@ -367,6 +367,16 @@ describe("Codex adapter production subcommand dispatch", () => {
         expect(calls()[0]?.auth).toEqual({codex: null, openai: null});
     });
 
+    test("run sends the prompt through the production read-only argv with cached search", () => {
+        writeFileSync(join(codexHome, "auth.json"), "{}\n");
+        const result = runCli(["run", "consult", "high"], "question");
+        expect(result.exitCode).toBe(0);
+        expect(calls()[0]).toMatchObject({
+            args: ["exec", "-", "-C", repo, "-s", "read-only", "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"', "--json"],
+            stdin: "question",
+        });
+    });
+
     test("resume sends only stdin delta through the production read-only argv", () => {
         writeFileSync(join(codexHome, "auth.json"), "{}\n");
         seedSession();
@@ -388,7 +398,7 @@ describe("Codex adapter production subcommand dispatch", () => {
                 "-c",
                 'sandbox_mode="read-only"',
                 "-c",
-                "tools.web_search=true",
+                'web_search="cached"',
                 "--json",
             ],
             cwd: repo,

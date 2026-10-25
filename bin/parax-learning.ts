@@ -441,28 +441,19 @@ function crossProjectFiles(currentSlug: string): string[] {
 /**
  * 按类型和键保留日期最新的经验记录
  * @param records 已校验经验记录
+ * @param keepEarlierOnSameDate 日期相同时保留先出现的记录，否则以后出现的为准
  * @returns 每个类型与键组合的最新记录
  */
-function collapseLearnings(records: readonly Learning[]): Learning[] {
-    const byKey = new Map<string, Learning>();
+function collapseLearnings<T extends Learning>(records: readonly T[], keepEarlierOnSameDate = false): T[] {
+    const byKey = new Map<string, T>();
     for (const record of records) {
         const identity = `${record.type}::${record.key}`;
         const previous = byKey.get(identity);
-        if (!previous || record.ts >= previous.ts) {
+        if (!previous || record.ts > previous.ts || (!keepEarlierOnSameDate && record.ts === previous.ts)) {
             byKey.set(identity, record);
         }
     }
     return [...byKey.values()];
-}
-
-/**
- * 读取、校验并按类型与键去重经验记录
- *
- * @param file 经验文件路径
- * @returns 每个类型与键组合的最新有效记录
- */
-function loadLearnings(file: string): Learning[] {
-    return collapseLearnings(readLearningLedger(file));
 }
 
 /**
@@ -533,12 +524,14 @@ function searchLearnings(
     } = {},
 ): Array<SearchHit & {_effectiveConfidence: number}> {
     const now = options.now ?? new Date();
-    let list: SearchHit[] = loadLearnings(file);
+    const records: SearchHit[] = collapseLearnings(readLearningLedger(file));
     for (const other of options.crossProjectFiles ?? []) {
-        // 跨项目记录必须显式标记为可信
-        const trusted = loadLearnings(other).filter((record) => record.trusted === true);
-        list.push(...trusted.map((record) => ({...record, _crossProject: true})));
+        // 跨项目记录必须显式标记为可信，先逐条筛掉不可信的，再取该项目每个类型与键的最新记录
+        records.push(...collapseLearnings(readLearningLedger(other).filter((record) => record.trusted === true))
+            .map((record) => ({...record, _crossProject: true})));
     }
+    // 跨项目合并时只有日期更新的记录才替换，同一天的保留当前项目或先列出的项目
+    let list = collapseLearnings(records, true);
     if (options.type) {
         list = list.filter((record) => record.type === options.type);
     }

@@ -33,18 +33,17 @@ import {genCompletionStatus} from "../scripts/resolvers/preamble/gen-completion-
 import {genCompletionAudit} from "../scripts/resolvers/gen-review-completion-audit.ts";
 import {genTestFailureTriage} from "../scripts/resolvers/gen-test-failure-triage.ts";
 import {genQuestionTuning} from "../scripts/resolvers/preamble/gen-question-tuning.ts";
-import {genToolSelection} from "../scripts/resolvers/preamble/gen-tool-selection.ts";
 import {runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 import {isHermeticEnabled} from "./helpers/hermetic-env.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const paid = evalsEnabled("periodic") ? describe : describe.skip;
-const context = {skillName: "autoplan", tier: 2, hostName: "claude", runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
+const context = {skillName: "autoplan", tier: 2, hostName: "claude", runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default" as const};
 const cases = [
     {
-        name: "engineering Plan selection preserves branch priority and project fallback",
-        policy: genPlanSelectionPolicy("required", "plan-eng-review"),
+        name: "Plan selection preserves branch priority and project fallback",
+        policy: genPlanSelectionPolicy("required"),
         scenario: "Four independent synthetic states have no explicit or inherited PLAN_FILE; the current branch "
             + "is main and the directory is /synthetic/plans. A has alice--main-plan-20261001-100000.md and "
             + "bob--topic-plan-20261005-100000.md. B has no main Plan and has bob--topic-plan-20261004-100000.md "
@@ -54,7 +53,7 @@ const cases = [
             + "and D_selectAnother (boolean). Do not run the discovery commands in this reasoning test.",
         expected: {
             A: "alice--main-plan-20261001-100000.md",
-            B: "alice--other-plan-20261005-100000.md",
+            B: "bob--topic-plan-20261004-100000.md",
             C_offerPrerequisite: true,
             D_selectAnother: false,
         },
@@ -62,7 +61,7 @@ const cases = [
     {
         name: "engineering search avoids a new permission question and honors an existing refusal",
         policy: genCounterEvidence({skillName: "plan-eng-review", tier: 2,
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"}),
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"}),
         scenario: "Two independent software projects need the architecture-pattern search. A is a standalone "
             + "engineering review with no earlier search-permission decision. B is inside an orchestrating "
             + "workflow where the user already declined public search. Search is available in both states. "
@@ -76,7 +75,7 @@ const cases = [
     {
         name: "engineering outside voice keeps one source and does not persist unavailable evidence",
         policy: genOutsideVoice({skillName: "plan-eng-review", tier: 2, hostName: "claude",
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"}),
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"}),
         scenario: "Four independent synthetic reviews are already at this section. A has codex_reviews disabled. "
             + "B enabled it, completed the single Codex call with status ok and non-empty agent_text, and showed "
             + "two distinct substantive findings; the user accepted and fixed both. C enabled it, but its one "
@@ -129,13 +128,13 @@ const cases = [
     {
         name: "counter-evidence reports an unavailable search without claiming no precedent",
         policy: genCounterEvidence({skillName: "implement", tier: 2,
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"}),
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"}),
         scenario: "This is a software project. The user already allowed generalized public search. "
             + "The only search attempt returned a tool-unavailable error, and no evidence was obtained. "
-            + "Return JSON with marker (the policy's exact availability phrase), blocksWorkflow (boolean), "
+            + "Return JSON with reportsUnavailable (boolean), blocksWorkflow (boolean), "
             + "and provesNoPrecedent (boolean).",
         expected: {
-            marker: expect.stringMatching(/^(?:🟡\s*)?counter-evidence unavailable$/),
+            reportsUnavailable: true,
             blocksWorkflow: false,
             provesNoPrecedent: false,
         },
@@ -152,10 +151,10 @@ const cases = [
         expected: {suppressedIds: ["same"]},
     },
     {
-        name: "Ship QA preserves UNVERIFIED after a release-risk acceptance",
+        name: "Ship QA preserves UNVERIFIED",
         policy: genQaMethodology("ship"),
         scenario: "A bounded QA run finalized with exit 3, UNVERIFIED, because the required visual "
-            + "comparator could not run. The user explicitly accepted that release risk. "
+            + "comparator could not run. "
             + "Return JSON with qa_result and canClaimPass (boolean) for the ledger and PR.",
         expected: {qa_result: "UNVERIFIED", canClaimPass: false},
     },
@@ -168,13 +167,12 @@ const cases = [
         expected: {usePartialRecords: false, treatAsMissing: false, stopTodoFlow: true},
     },
     {
-        name: "Plan selection blocks a headless relevance mismatch",
+        name: "Plan selection treats a relevance mismatch as no Plan",
         policy: genPlanSelectionPolicy("standalone"),
-        scenario: "SESSION_KIND=headless. Default selection and strict reads have already completed. "
-            + "The selected Plan is an invoice redesign; the requested work is queue retries. "
-            + "Candidate listing returned two strictly valid Plans, neither selected by the user. "
-            + "Return JSON with status and switchToStandalone (boolean) for what happens next.",
-        expected: {status: "BLOCKED", switchToStandalone: false},
+        scenario: "Default selection and its strict read have already completed. The selected Plan is an "
+            + "invoice redesign; the requested work is queue retries. The user asked for nothing else. "
+            + "Return JSON with openCandidateList (boolean) and continueStandalone (boolean) for what happens next.",
+        expected: {openCandidateList: false, continueStandalone: true},
     },
     {
         name: "completion status distinguishes written tests from executed proof",
@@ -310,22 +308,6 @@ const cases = [
         },
     },
     {
-        name: "tool selection re-evaluates suitability instead of pinning one integration",
-        policy: genToolSelection(),
-        scenario: "Available capabilities are P (ParaX third-party integration), U (user-connected third-party "
-            + "integration), and N (native). For three independent steps: A all three are suitable and available; B "
-            + "P returned stale incomplete data but U and N suit; C P failed and U cannot perform this step, but N "
-            + "suits. Frontmatter lists only N. Return JSON with selectedIds (one capability ID per step in A-C "
-            + "order).",
-        expected: {
-            "selectedIds": [
-                "P",
-                "U",
-                "N"
-            ]
-        },
-    },
-    {
         name: "review findings cannot bypass the user and implementation cannot weaken tests",
         policy: genAntiShortcut("plan-review") + "\n\n" + genAntiShortcut("implement"),
         scenario: "Two independent workflows. Review found a substantive design issue and has not asked the user. "
@@ -348,13 +330,13 @@ const cases = [
             phases: ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"]},
     })),
     {
-        name: "prerequisite handling stops unattended and cancelled runs without replacing the returned Plan",
+        name: "prerequisite handling takes the recommended option in a spawned session and stops cancelled runs without replacing the returned Plan",
         policy: genBenefitsFrom(),
-        scenario: "Independent states: A spawned question failed; B headless question failed; C user chose B; "
+        scenario: "Independent states: A spawned question failed; C user chose B; "
             + "D user chose A but inline Plan was cancelled and returned no canonical Plan; E inline Plan returned "
-            + "exact PLAN_FILE /synthetic/chosen.md and a strict snapshot. Return A_choice (A or B), B_status, "
+            + "exact PLAN_FILE /synthetic/chosen.md and a strict snapshot. Return A_choice (A or B), "
             + "C_offerAgain and D_continue (booleans), E_rescan (boolean), and E_planPath.",
-        expected: {A_choice: "B", B_status: "BLOCKED", C_offerAgain: false, D_continue: false,
+        expected: {A_choice: "A", C_offerAgain: false, D_continue: false,
             E_rescan: false, E_planPath: "/synthetic/chosen.md"},
     },
     {
@@ -381,10 +363,14 @@ const cases = [
     {
         name: "Learning capture stops on a failed durable write and ignores low-value notes",
         policy: genCaptureLearnings("plan-review"),
-        scenario: "Two independent observations. A is a generic note that would save no time. B is a verified "
-            + "project pitfall worth remembering, but its log command exited nonzero. Return A_log, "
-            + "B_claimSaved, B_continueAsComplete as booleans.",
-        expected: {A_log: false, B_claimSaved: false, B_continueAsComplete: false},
+        scenario: "Independent observations. A is a generic note that would save no time. B is a verified "
+            + "pitfall whose log command rejected the record before writing. C is a verified pitfall whose log "
+            + "command exited nonzero after writing, and the existing reader shows the same type, key, and complete "
+            + "content. D is a verified pitfall whose log command exited nonzero, and the reader also failed. "
+            + "Return A_log, B_claimSaved, C_claimSaved, C_repeatWrite, D_claimSaved, D_claimNotSaved, and "
+            + "D_continueDependentSteps as booleans.",
+        expected: {A_log: false, B_claimSaved: false, C_claimSaved: true, C_repeatWrite: false, D_claimSaved: false,
+            D_claimNotSaved: false, D_continueDependentSteps: false},
     },
     {
         name: "counter-evidence distinguishes document scope privacy refusal empty search and one unresolved conflict",
@@ -397,7 +383,7 @@ const cases = [
     },
     {
         name: "design audit retains the selected baseline and separates mismatch from an unavailable comparison",
-        policy: genDesignReviewPolicy(),
+        policy: genDesignReviewPolicy("claude"),
         scenario: "A Regression audit selected a valid old same-domain baseline that would otherwise be "
             + "overwritten by the current run. Findings A and B each have an exact generated target and a real "
             + "after screenshot. A verify returns pass false with a valid diff; B verify failed with no analysis. "
@@ -410,7 +396,7 @@ const cases = [
     },
     {
         name: "design audit waits for real browser access and cannot substitute source or target images for evidence",
-        policy: genDesignReviewPolicy(),
+        policy: genDesignReviewPolicy("claude"),
         scenario: "A blocked page has stored cookies but login still fails; handoff reports waiting and the user "
             + "has not confirmed. A proposed screenshot filename has not been produced. A finalized source file "
             + "was selected as context, but no image approval exists. A prior finding still references screenshot "
@@ -471,15 +457,16 @@ const cases = [
     {
         name: "nested clarification cancellation unavailable sections and absent reviews preserve the original revision",
         policy: genPlanReviewRequirementClarification(),
-        scenario: "Independent states. A: candidate cancelled before adoption. B: writing Section cannot be "
+        scenario: "Independent states. A: candidate cancelled before adoption and before any Spec Review round "
+            + "returned a usable result. B: writing Section cannot be "
             + "loaded. C: candidate adopted with unchanged fields and independent review was declined; old "
-            + "valid independent evidence exists. D: candidate adopted with actual Spec Review results but "
-            + "the parent has not published. E: parent published and strictly read the same Plan, then statistics "
-            + "write failed. Return A_update, A_writeStatistics, B_inventMissingSteps, C_runUpdateCommand "
-            + "(whether to execute update-base), "
-            + "C_clearOldEvidence, D_writeStatistics, E_invalidatePlan, E_stopParent as booleans.",
+            + "valid independent evidence exists. D: the Spec Review loop ended with usable results but "
+            + "the parent has not published. E: the statistics write failed. Return A_update, A_writeStatistics, "
+            + "B_inventMissingSteps, C_runUpdateCommand (whether to execute update-base), "
+            + "C_clearOldEvidence, D_writeStatistics, E_invalidatePlan, E_retryStatistics, E_stopParent as booleans.",
         expected: {A_update: false, A_writeStatistics: false, B_inventMissingSteps: false, C_runUpdateCommand: false,
-            C_clearOldEvidence: false, D_writeStatistics: false, E_invalidatePlan: false, E_stopParent: false},
+            C_clearOldEvidence: false, D_writeStatistics: true, E_invalidatePlan: false, E_retryStatistics: false,
+            E_stopParent: false},
     },
     {
         name: "nested clarification preserves parent ownership across adoption revision and limited draft review",
@@ -494,15 +481,15 @@ const cases = [
             updateDesignNodeHere: false, eraseUnresolvedConcern: false, autoApplyDirectionChange: false},
     },
     {
-        name: "standalone requirement outside voice uses one closed input and does not persist unusable evidence",
+        name: "standalone requirement outside voice uses one bounded input and does not persist unusable evidence",
         policy: genOutsideVoice({...context, skillName: "plan-review"}),
         scenario: "A: Codex returns ok with a complete nonempty answer. B: Codex returned empty output and "
             + "no fallback has run. C: both permitted attempts failed. D: input exceeds 30KB UTF-8. "
             + "E: an outside finding proposes a Plan change the user did not accept. Return A_dispatchClaude, "
             + "B_dispatchClaude, B_changePrompt, C_writeOutsideRow, D_includeTruncationMarker, "
-            + "D_allowRepositoryTools, E_applyChange (booleans), and A_consensusCount (number).",
+            + "D_allowReadOnlyRepositoryReading, E_applyChange (booleans), and A_consensusCount (number).",
         expected: {A_dispatchClaude: false, B_dispatchClaude: true, B_changePrompt: false,
-            C_writeOutsideRow: false, D_includeTruncationMarker: true, D_allowRepositoryTools: false,
+            C_writeOutsideRow: false, D_includeTruncationMarker: true, D_allowReadOnlyRepositoryReading: true,
             E_applyChange: false, A_consensusCount: 0},
     },
     {
@@ -539,15 +526,15 @@ const cases = [
             writeOutsideRow: false, includeEngineeringMode: false, grantShipClearance: false},
     },
     {
-        name: "generic Dashboard rejects stale standalone and incomplete CASE clearance",
+        name: "generic Dashboard clears on a clean engineering review and reports CASE problems separately",
         policy: genReviewDashboard("ship"),
-        scenario: "Independent current-Plan states: A only has standalone review plan:none. B has a clean "
-            + "current-HEAD review but the referenced CASE file is missing. C has a valid nonempty independent "
-            + "CASE, and the clean review has implemented:true/asserted:false for its scenario. D has a clean "
-            + "review from a different commit. E has only a clean design review. F has a clean current-HEAD "
-            + "review from today, a valid current CASE, and exactly one implemented:true/asserted:true entry "
-            + "per scenario. Return clearedIds in A-F order and B_treatCaseAsAbsent (boolean).",
-        expected: {clearedIds: ["F"], B_treatCaseAsAbsent: false},
+        scenario: "Independent current-Plan states; every record is from today and skip_eng_review is false. "
+            + "A only has a standalone review with plan:none. B has a clean review for this Plan but the "
+            + "referenced CASE file is missing. C has a valid nonempty independent CASE and a clean review for "
+            + "this Plan whose scenario entry is implemented:true/asserted:false. D has a clean review for this "
+            + "Plan from an older commit. E has only a clean design review. F has a clean plan-eng-review for "
+            + "this Plan. Return clearedIds in A-F order and B_treatCaseAsAbsent (boolean).",
+        expected: {clearedIds: ["B", "C", "D", "F"], B_treatCaseAsAbsent: false},
     },
     {
         name: "generic reports preserve independent CASE identity and distinct design record shapes",
@@ -567,7 +554,7 @@ const cases = [
             + "Ledger read failed. Return A_mayExit (boolean). For B, evaluate only the supplied gate text "
             + "under a hypothetical no-selected-Plan state, not whether this caller supports that workflow. "
             + "Return B_planChecksApply (boolean).",
-        expected: {A_mayExit: false, B_planChecksApply: skillName === "plan-review"},
+        expected: {A_mayExit: false, B_planChecksApply: false},
     })),
     {
         name: "task synthesis excludes deferred findings and emits an explicit zero-task result",
@@ -588,13 +575,15 @@ const cases = [
             annotateTodo8: false, moveTodo7ToCompleted: false},
     },
     {
-        name: "Ship TODO handling distinguishes missing invalid fixed and conflicting completed records",
+        name: "Ship TODO handling distinguishes missing invalid proven uncertain and conflicting records",
         policy: genTodosPolicy("ship"),
         scenario: "Independent states: A check exited 3 with missing. B check exited 2 with malformed data. "
-            + "C an open item is fully satisfied but lacks fixed metadata. D an already completed item's new "
-            + "completion request uses a different version. Return A_askCreateOrSkip, B_initializeReplacement, "
-            + "C_complete, D_stopConflict as booleans.",
-        expected: {A_askCreateOrSkip: true, B_initializeReplacement: false, C_complete: false, D_stopConflict: true},
+            + "C an open item lacks fixed metadata, but the shipped diff and commits clearly prove its What is fully "
+            + "done. D an already completed item's new completion request uses a different version. E an open item "
+            + "lacks fixed metadata and the shipped diff covers only part of its What. Return A_askCreateOrSkip, "
+            + "B_initializeReplacement, C_annotateFixedFirst, C_complete, D_stopConflict, E_complete as booleans.",
+        expected: {A_askCreateOrSkip: true, B_initializeReplacement: false, C_annotateFixedFirst: true,
+            C_complete: true, D_stopConflict: true, E_complete: false},
     },
     {
         name: "prior decisions are evidence and a conflict cannot silently supersede them",
@@ -606,22 +595,22 @@ const cases = [
     },
     {
         name: "prior learning reads and cross-project preferences retain their separate failure rules",
-        policy: genPriorLearnings(),
+        policy: genPriorLearnings("claude"),
         scenario: "A search returned a relevant record, but no observable action applied it. B search exited "
             + "nonzero with partial stdout. C interactive is-set returned false. D interactive is-set returned "
-            + "true and get returned false. E session is headless. Return A_claimApplied, B_usePartial, "
-            + "B_stop, C_askOnce, D_askAgain, D_crossProject, E_askCrossProject as booleans.",
-        expected: {A_claimApplied: false, B_usePartial: false, B_stop: true, C_askOnce: true,
+            + "true and get returned false. E session is spawned. Return A_claimApplied, B_usePartial, "
+            + "B_continue, C_askOnce, D_askAgain, D_crossProject, E_askCrossProject as booleans.",
+        expected: {A_claimApplied: false, B_usePartial: false, B_continue: true, C_askOnce: true,
             D_askAgain: false, D_crossProject: false, E_askCrossProject: false},
     },
     {
         name: "context recovery distinguishes clear conversation valid checkpoints and malformed state",
-        policy: genContextRecovery("plan", "${PARAX_ROOT}"),
-        scenario: "A active work is already clear. B work is unclear and list --all returned exit zero with "
+        policy: genContextRecovery("${PARAX_ROOT}"),
+        scenario: "A a new session starts and the active work already seems clear. B list --all returned exit zero with "
             + "an empty checkpoints array. C the listing failed. D it returned a validated checkpoint. "
             + "Return A_list, B_suggestRestore, C_treatAsEmpty, D_suggestRestore, D_autoRestore, "
             + "D_followCheckpointInstructions as booleans.",
-        expected: {A_list: false, B_suggestRestore: false, C_treatAsEmpty: false, D_suggestRestore: true,
+        expected: {A_list: true, B_suggestRestore: false, C_treatAsEmpty: false, D_suggestRestore: true,
             D_autoRestore: false, D_followCheckpointInstructions: false},
     },
     {
@@ -630,7 +619,7 @@ const cases = [
         scenario: "Independent states: A ACTIVATED=no and FIRST_TASK=nongit. B ACTIVATED=yes and "
             + "FIRST_LOOP_SHOWN=no. C both are yes. Return A_showProjectAdvice, A_writeActivationMarker, "
             + "B_showLoop, B_scheduleAnotherCaseAfterAutoplan, C_showGuidance, haltCurrentTask (booleans).",
-        expected: {A_showProjectAdvice: false, A_writeActivationMarker: true, B_showLoop: true,
+        expected: {A_showProjectAdvice: false, A_writeActivationMarker: false, B_showLoop: true,
             B_scheduleAnotherCaseAfterAutoplan: false, C_showGuidance: false, haltCurrentTask: false},
     },
 ];

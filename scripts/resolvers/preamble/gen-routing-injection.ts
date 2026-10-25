@@ -1,5 +1,5 @@
 /**
- * @fileoverview 构建项目首次运行时的宿主路由提议
+ * @fileoverview 生成前言里一次性询问是否写入全局路由规则的一节
  */
 import {
     routingBlockForHost,
@@ -7,14 +7,10 @@ import {
 } from "../../../lib/routing-rules.ts";
 
 /**
- * 生成前言阶段的宿主路由提议
- *
- * 由 autoplan codex design-consultation design-html design-review design-shotgun
- * implement plan plan-case plan-design-review plan-eng-review plan-review
- * plan-tune qa qa-only review 和 ship Skills 消费，用于首次添加全局路由或记录拒绝选择
+ * 生成路由规则的询问、写入和拒绝规则
  * @param binDir ParaX 命令目录表达式
  * @param hostName 目标宿主名称
- * @returns 路由提议和写入规则
+ * @returns 路由设置一节
  */
 export function genRoutingInjection(
     binDir: string,
@@ -24,48 +20,45 @@ export function genRoutingInjection(
     const instructionFile = host === "codex"
         ? "${CODEX_HOME:-$HOME/.codex}/AGENTS.md"
         : "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md";
-    const routingBlock = routingBlockForHost(host);
     return `## Routing Setup
 
-If \`SESSION_KIND\` is \`spawned\` or \`headless\`, skip this section silently.
+If \`SESSION_KIND\` is \`spawned\`, skip this section silently.
 
-If \`HAS_ROUTING\` is \`error\`, the TypeScript parser rejected the global or project instruction
-file. Report \`ROUTING_STATUS\` and stop this setup; do not treat a malformed routing section as absent.
+If \`HAS_ROUTING\` is \`error\`, the global or project instruction file could not be parsed. Report
+\`ROUTING_STATUS\` and stop this setup; do not treat a malformed routing section as absent.
 
-If \`HAS_ROUTING\` is \`no\` AND \`ROUTING_DECLINED\` is \`false\`:
-The production writer creates the global host instruction file when needed.
-
-Ask in the user's current language whether to add global routing or invoke Skills manually. Keep option
-keys A and B, the instruction file path, Skill names, and commands below unchanged.
-
-Use AskUserQuestion:
+If \`HAS_ROUTING\` is \`no\` AND \`ROUTING_DECLINED\` is \`false\`: ask once with AskUserQuestion, in the
+user's current language, whether to add the ParaX routing rules to the global instruction file or
+keep invoking Skills manually. This is the registered question \`preamble-routing-injection\`: the
+option labels are the stable keys \`accept\` and \`decline\`, and each option's description explains
+it in the user's language. Append \`<parax-qid:preamble-routing-injection>\` to the question. Keep the
+instruction file path, Skill names, and commands below unchanged.
 
 > parax works best when the global host instruction file includes skill routing rules.
 
 Options:
-- A) Add routing rules to \`${instructionFile}\` (recommended)
-- B) No thanks, I'll invoke skills manually
+- \`accept\` (recommended) — add the routing rules below to \`${instructionFile}\`; the writer creates the file when it does not exist.
+- \`decline\` — keep invoking Skills manually.
 
-If A: run:
+If \`accept\`: run:
 
 \`\`\`bash
 bun ${binDir}parax-routing-write.ts --host ${host}
 \`\`\`
 
-The writer appends the fixed block under a cross-process lock, publishes it atomically, and
-strictly reads the complete file back. A canonical existing block returns \`changed: false\`.
-A duplicate, noncanonical, linked, unreadable, or malformed instruction file stops without
-changing its bytes. The fixed block is:
+The writer appends this fixed block to the global instruction file and reads the file back to
+confirm it. When the same block is already there it does not write it again; when the file has a
+problem it leaves the file unchanged and stops with an error:
 
 \`\`\`markdown
-${routingBlock}
+${routingBlockForHost(host)}
 \`\`\`
 
-The command must exit zero with one closed JSON object before its result is used. On any failure,
-report the error and do not say routing was enabled. After success, report the global instruction
-file path from the command's JSON output.
+Treat the write as done only when the command exits zero and prints one complete JSON object; then
+report the instruction file path from that JSON. On any failure, report the error and do not say
+routing was enabled.
 
-If B: run \`bun ${binDir}parax-config.ts set routing_declined true\` and say they can re-enable with \`bun ${binDir}parax-config.ts set routing_declined false\`.
+If \`decline\`: run \`bun ${binDir}parax-config.ts set routing_declined true\` and say they can re-enable with \`bun ${binDir}parax-config.ts set routing_declined false\`.
 
-This only happens once. Skip if \`HAS_ROUTING\` is \`yes\` or \`ROUTING_DECLINED\` is \`true\`.`;
+Skip this section if \`HAS_ROUTING\` is \`yes\` or \`ROUTING_DECLINED\` is \`true\`.`;
 }

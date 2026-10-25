@@ -161,7 +161,7 @@ describe("quality-score declared range", () => {
 
 describe("quality-score finding scope", () => {
     test("excludes findings from other review sources", () => {
-        expect(reviewProse).toMatch(/from THIS checklist round's merged findings ONLY/);
+        expect(reviewProse).toMatch(/from THIS checklist round's merged non-advisory findings ONLY/);
         for (const source of [
             "critical pass",
             "gap sweep",

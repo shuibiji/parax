@@ -13,9 +13,7 @@ const codex: HostConfig = {
     defaultModel: "gpt",
 
     globalRoot: ".codex/parax",
-    localSkillRoot: ".agents/skills",
     hostSubdir: ".agents",
-    usesEnvVars: true,
 
     frontmatter: {
         mode: "allowlist",
@@ -33,6 +31,7 @@ const codex: HostConfig = {
 
     pathRewrites: [
         {from: "${PARAX_ROOT}", to: "${PARAX_ROOT:-$HOME/.codex/parax}"},
+        {from: "CLAUDE.md", to: "AGENTS.md"},
     ],
     toolRewrites: {},
     // Codex 宿主不生成调用 Codex 的代码评审对抗步骤

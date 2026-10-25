@@ -8,7 +8,7 @@ import {getHostConfig} from "../hosts";
 import {
     externalSkillName,
     generatedSkillName,
-    rewritePluginSkillInvocations,
+    rewriteClaudeSkillInvocations,
 } from "../scripts/host-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -78,10 +78,9 @@ describe("host Skill name collision guard", () => {
         expect(collisions.map(({skill}) => externalSkillName(skill)).sort())
             .toEqual(["parax-plan", "parax-review"]);
 
-        const rewritten = rewritePluginSkillInvocations(
+        const rewritten = rewriteClaudeSkillInvocations(
             "/parax-plan /parax-review",
             collisions.map(({skill}) => skill),
-            "parax",
         );
         expect(rewritten).toBe("/parax:plan /parax:review");
 
@@ -104,6 +103,5 @@ describe("host Skill name collision guard", () => {
             globalSkillRoot: ".codex/skills",
             linkingStrategy: "symlink-generated",
         });
-        expect(codex.install.plugin).toBeUndefined();
     });
 });

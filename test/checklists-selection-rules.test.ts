@@ -248,41 +248,28 @@ describe("non-domain checklist exclusions", () => {
 });
 
 describe("review dispatch generator rules", () => {
-    /**
-     * 读取评审清单派发生成器源码
-     * @returns 生成器源码
-     */
-    const generatorSource = (): string =>
-        readFileSync(join(REPO, "scripts/resolvers/gen-review-parallel-checklists.ts"), "utf8");
-
-    test("keeps insurance checklist exemptions in the generator", () => {
-        const source = generatorSource();
-        expect(source, "NEVER_GATE dispatch rule is missing")
-            .toMatch(/Tagged \\`\[NEVER_GATE\]\\` → always dispatch regardless of hit rate/);
-        expect(source, "Insurance checklist names are missing")
+    test("keeps insurance checklist exemptions in the generated rules", () => {
+        const output = genReviewParallelChecklists("review");
+        expect(output, "NEVER_GATE dispatch rule is missing")
+            .toContain("Tagged `[NEVER_GATE]` → always dispatch regardless of hit rate");
+        expect(output, "Insurance checklist names are missing")
             .toMatch(/Security and\s*data-migration are insurance checklists — they run even when silent/);
     });
 
-    test("keeps the adaptive gate threshold in the generator", () => {
-        expect(generatorSource(), "GATE_CANDIDATE rule or threshold changed")
-            .toMatch(/Tagged \\`\[GATE_CANDIDATE\]\\` \(0 findings in 10\+ dispatches\) → skip it/);
-    });
-
-    test("keeps the binary insurance set aligned with the prose", () => {
-        const binary = readFileSync(join(REPO, "bin/parax-checklist-stats.ts"), "utf8");
-        expect(binary, "Binary NEVER_GATE set changed")
-            .toMatch(/const NEVER_GATE = new Set\(\["security", "data-migration"\]\)/);
+    test("keeps the adaptive gate threshold in the generated rules", () => {
+        expect(genReviewParallelChecklists("review"), "GATE_CANDIDATE rule or threshold changed")
+            .toContain("Tagged `[GATE_CANDIDATE]` (0 findings in 10+ dispatches) → skip it");
     });
 });
 
 describe("parent and worker checklist reads", () => {
-    test("requires both hosts to read and pass exact checklist paths", () => {
+    test("requires the Claude parent and reviewer to read and pass exact checklist paths", () => {
         const instruction =
             "Before any checklist dispatch, the parent review session MUST read every LOADed checklist at its exact path in full";
         const gapInstruction =
             "When the gap sweep activates, the parent review session MUST read its exact checklist path in full itself before dispatch";
         const dispatchInstruction = "pass that exact path in the matching dispatch prompt";
-        for (const body of Object.values(reviewProducts())) {
+        for (const body of [reviewProducts().claude]) {
             expect(body).toContain(instruction);
             expect(body).toContain(gapInstruction);
             expect(body).toContain(dispatchInstruction);
@@ -312,14 +299,9 @@ describe("parent and worker checklist reads", () => {
         );
     });
 
-    test("requires exact reads from the Codex parent and spawned agent", () => {
+    test("the Codex review has no checklist reads to perform", () => {
         const {codex} = reviewProducts();
-        expect(codex).toContain(
-            "the parent must perform each read itself before `spawn_agent`",
-        );
-        expect(codex).toContain(
-            "the spawned agent must read that exact path itself in full",
-        );
+        expect(codex).not.toContain("Before any checklist dispatch, the parent review session MUST read");
     });
 });
 

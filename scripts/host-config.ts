@@ -2,7 +2,8 @@
  * @fileoverview 定义并校验声明式宿主配置
  */
 
-import type {Model} from "./models.ts";
+import {ALL_MODEL_NAMES, type Model} from "./models.ts";
+import {RESOLVERS} from "./resolvers";
 
 /**
  * ParaX 支持的单个宿主配置
@@ -16,17 +17,13 @@ export interface HostConfig {
     cliCommand: string;
     // 可选命令别名
     cliAliases?: string[];
-    // 未显式指定时使用的模型行为族
+    // 没有指定模型时使用的模型类别
     defaultModel: Model;
 
     // 全局安装根目录
     globalRoot: string;
-    // 项目内 Skill 安装根目录
-    localSkillRoot: string;
     // 仓库内宿主产物目录
     hostSubdir: string;
-    // 是否使用环境变量定位运行时资产
-    usesEnvVars: boolean;
 
     // 宿主 frontmatter 变换配置
     frontmatter: {
@@ -82,14 +79,7 @@ export interface HostConfig {
         // 全局 Skill 发现目录
         globalSkillRoot?: string;
         // Skill 目录安装方式
-        linkingStrategy: "real-dir-symlink" | "symlink-generated" | "marketplace-plugin";
-        // 宿主原生插件身份
-        plugin?: {
-            // 插件命名空间
-            name: string;
-            // 本地市场名称
-            marketplace: string;
-        };
+        linkingStrategy: "real-dir-symlink" | "symlink-generated";
     };
 
     // Git 提交合著者签名行
@@ -143,12 +133,14 @@ export function validateHostConfig(config: HostConfig): string[] {
             errors.push(`cliAlias '${alias}' contains invalid characters`);
         }
     }
-    // 路径字段同时接受字符集和目录遍历校验
+    if (!(ALL_MODEL_NAMES as readonly string[]).includes(config.defaultModel)) {
+        errors.push(`defaultModel '${config.defaultModel}' is not a known model`);
+    }
+    // 路径字段同时接受字符集和目录遍历校验，提供了的 Skill 发现目录即使为空也要检查
     for (const [field, value] of [
         ["globalRoot", config.globalRoot],
-        ["localSkillRoot", config.localSkillRoot],
         ["hostSubdir", config.hostSubdir],
-        ...(config.install.globalSkillRoot
+        ...(config.install.globalSkillRoot !== undefined
             ? [["install.globalSkillRoot", config.install.globalSkillRoot] as const]
             : []),
     ] as const) {
@@ -182,26 +174,13 @@ export function validateHostConfig(config: HostConfig): string[] {
     if (!["allowlist", "denylist"].includes(config.frontmatter.mode)) {
         errors.push("frontmatter.mode must be 'allowlist' or 'denylist'");
     }
-    if (![
-        "real-dir-symlink",
-        "symlink-generated",
-        "marketplace-plugin",
-    ].includes(config.install.linkingStrategy)) {
-        errors.push("install.linkingStrategy must be 'real-dir-symlink', 'symlink-generated', or 'marketplace-plugin'");
+    if (!["real-dir-symlink", "symlink-generated"].includes(config.install.linkingStrategy)) {
+        errors.push("install.linkingStrategy must be 'real-dir-symlink' or 'symlink-generated'");
     }
-    if (config.install.linkingStrategy === "marketplace-plugin") {
-        if (!config.install.plugin) {
-            errors.push("install.plugin is required for marketplace-plugin");
-        } else {
-            if (!NAME_REGEX.test(config.install.plugin.name)) {
-                errors.push(`install.plugin.name '${config.install.plugin.name}' must be lowercase alphanumeric with hyphens`);
-            }
-            if (!NAME_REGEX.test(config.install.plugin.marketplace)) {
-                errors.push(`install.plugin.marketplace '${config.install.plugin.marketplace}' must be lowercase alphanumeric with hyphens`);
-            }
+    for (const name of config.suppressedResolvers ?? []) {
+        if (!Object.hasOwn(RESOLVERS, name)) {
+            errors.push(`suppressedResolvers entry '${name}' is not a registered placeholder`);
         }
-    } else if (config.install.plugin) {
-        errors.push("install.plugin requires marketplace-plugin");
     }
 
     return errors;

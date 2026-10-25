@@ -79,6 +79,7 @@ function context(hostName: "claude" | "codex"): BuildContext {
         tier: 2,
         runtimeRootVar: "${PARAX_ROOT}",
         binDir: "${PARAX_ROOT}/bin",
+        explainLevel: "default",
         hostName,
     };
 }

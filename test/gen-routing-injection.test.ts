@@ -2,28 +2,38 @@
  * @fileoverview 验证路由提议的跳过条件、两个选项和宿主差异
  */
 import {describe, expect, test} from "bun:test";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 
 import {routingBlockForHost} from "../lib/routing-rules.ts";
 import {genRoutingInjection} from "../scripts/resolvers/preamble/gen-routing-injection.ts";
+
+const ROOT = join(import.meta.dir, "..");
 
 const CLAUDE = genRoutingInjection("${PARAX_ROOT}/bin/", "claude");
 const CODEX = genRoutingInjection("${PARAX_ROOT}/bin/", "codex");
 
 describe("genRoutingInjection", () => {
-    test("skips spawned and headless sessions", () => {
-        expect(CLAUDE).toContain("If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.");
+    test("skips spawned sessions", () => {
+        expect(CLAUDE).toContain("If `SESSION_KIND` is `spawned`, skip this section silently.");
+        expect(CLAUDE).not.toContain("headless");
     });
 
     test("reports a rejected instruction file and stops", () => {
         expect(CLAUDE).toContain("If `HAS_ROUTING` is `error`");
-        expect(CLAUDE).toContain("Report `ROUTING_STATUS` and stop this setup");
+        expect(CLAUDE).toContain("`ROUTING_STATUS` and stop this setup; do not treat a malformed routing section as absent.");
     });
 
-    test("offers two options with their commands", () => {
-        expect(CLAUDE).toContain("- A) Add routing rules to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md` (recommended)");
-        expect(CLAUDE).toContain("- B) No thanks, I'll invoke skills manually");
+    test("asks the registered question with its two stable option keys and commands", () => {
+        expect(CLAUDE.replace(/\s+/g, " ")).toContain("This is the registered question `preamble-routing-injection`: the option labels are the stable keys `accept` and `decline`");
+        expect(CLAUDE).toContain("- `accept` (recommended) — add the routing rules below to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`; the writer creates the file when it does not exist.");
+        expect(CLAUDE).toContain("- `decline` — keep invoking Skills manually.");
+        expect(CLAUDE).toContain("Append `<parax-qid:preamble-routing-injection>` to the question.");
         expect(CLAUDE).toContain("bun ${PARAX_ROOT}/bin/parax-routing-write.ts --host claude");
         expect(CLAUDE).toContain(routingBlockForHost("claude"));
+        expect(CLAUDE).toContain("Treat the write as done only when the command exits zero and prints one complete JSON object");
+        expect(CLAUDE.replace(/\s+/g, " ")).toContain("On any failure, report the error and do not say routing was enabled.");
     });
 
     test("records a decline and explains how to undo it", () => {
@@ -32,12 +42,73 @@ describe("genRoutingInjection", () => {
     });
 
     test("skips when routing exists or was declined", () => {
-        expect(CLAUDE).toContain("Skip if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.");
+        expect(CLAUDE).toContain("Skip this section if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.");
     });
 
     test("uses the Codex instruction file, host and block", () => {
         expect(CODEX).toContain("`${CODEX_HOME:-$HOME/.codex}/AGENTS.md`");
         expect(CODEX).toContain("parax-routing-write.ts --host codex");
         expect(CODEX).toContain(routingBlockForHost("codex"));
+    });
+
+    test("the routing block has the fixed title, the general rule and every route", () => {
+        const routes: [string, string[]][] = [
+            ["New requirement, feature breakdown, or an implementable spec", ["plan"]],
+            ["Requirement direction and scope review", ["plan-review"]],
+            ["Architecture and engineering plan review", ["plan-eng-review"]],
+            ["Design system or plan design review", ["design-consultation", "plan-design-review"]],
+            ["Full plan review pipeline", ["autoplan"]],
+            ["Prepare and review BDD behavior cases for a formal Plan", ["plan-case-review"]],
+            ["Write the code", ["implement"]],
+            ["Test a running site or feature", ["qa", "qa-only"]],
+            ["Code review / check my diff", ["review"]],
+            ["Visual polish of a page", ["design-review"]],
+            ["Ship / open a PR", ["ship"]],
+            ["Save progress", ["context-save"]],
+            ["Resume context", ["context-restore"]],
+            ["Search or prune past learnings", ["learn"]],
+        ];
+        for (const [host, invoke] of [["claude", "/parax:"], ["codex", "$parax-"]] as const) {
+            const block = routingBlockForHost(host);
+            expect(block.startsWith("## Skill routing\n\n")).toBe(true);
+            expect(block).toContain("When the user's request matches an available ParaX skill, invoke that skill through this host's own skill invocation, using its exact ParaX name for this host. When in doubt, invoke the skill.");
+            expect(block.split("\n").filter((line) => line.startsWith("- "))).toEqual(
+                routes.map(([intent, skills]) => `- ${intent} → invoke ${skills.map((skill) => `${invoke}${skill}`).join(" or ")}`),
+            );
+        }
+    });
+});
+
+describe("generated routing commands", () => {
+    test("the extracted accept and decline commands write the global block and the declined setting", () => {
+        for (const host of ["claude", "codex"] as const) {
+            const sandbox = mkdtempSync(join(tmpdir(), "parax-routing-run-"));
+            try {
+                const home = join(sandbox, "home");
+                mkdirSync(home, {recursive: true});
+                const env = {
+                    ...process.env,
+                    HOME: home,
+                    CLAUDE_CONFIG_DIR: join(home, ".claude"),
+                    CODEX_HOME: join(home, ".codex"),
+                    PARAX_STATE_ROOT: join(sandbox, "state"),
+                };
+                const output = genRoutingInjection(`${ROOT}/bin/`, host);
+                const write = output.split("\n").find((line) => line.startsWith("bun ") && line.includes("parax-routing-write.ts"))!;
+                expect(write).toBe(`bun ${ROOT}/bin/parax-routing-write.ts --host ${host}`);
+                const written = Bun.spawnSync(["bash", "-c", write], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
+                expect(written.exitCode, written.stderr.toString()).toBe(0);
+                const result = JSON.parse(written.stdout.toString()) as {path: string};
+                expect(readFileSync(result.path, "utf8")).toContain(routingBlockForHost(host));
+
+                const decline = output.match(/`(bun [^`]*parax-config\.ts set routing_declined true)`/)![1]!;
+                const declined = Bun.spawnSync(["bash", "-c", decline], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
+                expect(declined.exitCode, declined.stderr.toString()).toBe(0);
+                const read = Bun.spawnSync(["bun", `${ROOT}/bin/parax-config.ts`, "get", "routing_declined"], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
+                expect(read.stdout.toString().trim()).toBe("true");
+            } finally {
+                rmSync(sandbox, {recursive: true, force: true});
+            }
+        }
     });
 });

@@ -291,25 +291,6 @@ export function writeRoutingInstructions(
 }
 
 /**
- * 写入宿主项目路由规则
- * @param host 目标宿主
- * @param projectRoot 项目根目录
- * @param content 路由规则 Markdown
- * @returns 文件路径和是否发生写入
- */
-export function writeProjectRoutingInstructions(
-    host: RoutingHost,
-    projectRoot: string,
-    content: string,
-): RoutingWriteResult {
-    return writeRoutingAtPath(
-        projectRoutingInstructionPath(host, projectRoot),
-        host,
-        content,
-    );
-}
-
-/**
  * 严格检查全局和项目路由规则
  * @param host 目标宿主
  * @param projectRoot 项目根目录

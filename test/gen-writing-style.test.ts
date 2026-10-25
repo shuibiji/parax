@@ -1,30 +1,25 @@
 /**
- * @fileoverview 验证写作风格的跳过条件和四条规则
+ * @fileoverview 验证写作风格一节对术语首次出现的解释规则
  */
 import {describe, expect, test} from "bun:test";
 
 import {genWritingStyle} from "../scripts/resolvers/preamble/gen-writing-style.ts";
 
-const OUTPUT = genWritingStyle();
+// 默认构建的写作风格一节，连续空白换成一个空格
+const FLAT = genWritingStyle("default").replace(/\s+/g, " ");
 
 describe("genWritingStyle", () => {
-    test("states when the section is skipped", () => {
-        expect(OUTPUT.split("\n")[0]).toBe(
-            "## Writing Style (skip entirely if `EXPLAIN_LEVEL: terse` appears in the preamble echo OR the user's current message explicitly requests terse / no-explanations output)",
-        );
+    test("glosses a curated term on its first use in the run, even if the user used it", () => {
+        expect(FLAT).toContain("Gloss each curated term the first time it appears in this skill run, in one short sentence in the user's language, even if the user used the term.");
     });
 
-    test("explains terms only when it helps", () => {
-        expect(OUTPUT).toContain("Explain a curated term on first use only when the user may not know it or ambiguity would matter.");
-        expect(OUTPUT).toContain("Do not explain a term merely because the\n  user used it.");
+    test("terse mode or a terse request skips the section and its extra explanations", () => {
+        expect(FLAT).toContain("## Writing Style (skip entirely if `EXPLAIN_LEVEL: terse` appears in the preamble echo OR the user's current message explicitly requests terse / no-explanations output)");
+        expect(FLAT).toContain("if the current message asks for terse / no explanations / just the answer, skip this section.");
+        expect(FLAT).toContain("Terse mode (EXPLAIN_LEVEL: terse): no glosses, no outcome-framing layer, no decision-impact closers; give the answer and the necessary result.");
     });
 
-    test("frames questions and decisions by user outcome", () => {
-        expect(OUTPUT).toContain("Frame questions in outcome terms");
-        expect(OUTPUT).toContain("Close decisions with user impact");
-    });
-
-    test("terse mode drops glosses and the outcome layer", () => {
-        expect(OUTPUT).toContain("- Terse mode (EXPLAIN_LEVEL: terse): no glosses, no outcome-framing layer, shorter responses.");
+    test("does not gloss the same term again in the same run", () => {
+        expect(FLAT).toContain("Later uses in the same run need no gloss.");
     });
 });

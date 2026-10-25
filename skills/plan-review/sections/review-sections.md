@@ -22,37 +22,60 @@ alone does not confirm it and suspicion alone does not reject it.
 If the Premise Challenge shows that the problem definition or requested outcome must be worked out
 again, ask the user once whether to run the requirement-shaping part of `/plan`. If the user declines,
 continue this Plan Review from the current evidence and do not ask again during this run.
+Inside Autoplan, use the parent's automatic decisions and User Challenges instead of adding a mid-run
+business confirmation. Preserve the user's original direction for unresolved challenges; public permissions still apply.
 
 If the user accepts, use the Read tool to load the complete
 `${PARAX_ROOT}/skills/plan/SKILL.md`. If that file cannot be loaded, state that Plan clarification is
 unavailable and continue this review from the current `PLAN_TEMP`; never invent the missing Plan rules.
-The parent `/plan-review` controls this nested execution. Follow only these named sections from the
-loaded Plan Skill, in their original order:
+The parent `/plan-review` controls this nested execution. Execute these existing steps:
 
 1. `Phase 1: Context Gathering`
-2. `Phase 2: Requirement Clarification`
-3. `Phase 2.5: Related Plan Discovery`
-4. `Phase 2.75: External Practices`
-5. `Phase 3: Premise Challenge`
+2. `Phase 2: Requirement Clarification`: as soon as the requirement statement is obtained, run
+   `Phase 2.5: Related Plan Discovery`, then continue the remaining clarification
+3. `Phase 2.75: External Practices`
+4. `Phase 3: Premise Challenge`
+5. `Independent Review (optional)`
 6. `Phase 4: Alternatives Generation`
 7. `Phase 4.5: Plan Synthesis`
+8. `Phase 5: Formal Plan`
 
-Skip the Plan Skill's Preamble, Prior Decisions, Prior Learnings, independent review, formal Plan write,
+Before Phase 5, read the complete plan-writing Section required by the loaded Skill. A missing Section
+has the same unavailable exit as a missing Skill. Independent Review keeps its existing optionality,
+permission, host and unavailable branches; declined, unavailable or omitted review must preserve the existing evidence,
+not write null or claim that old evidence came from this attempt.
+
+Build the complete candidate from the latest strict revision plus proposed changes, preserving unrelated
+nodes. Run the existing Spec Review with its five checks, at most three rounds, repeated-issue stop and
+unavailable exit; do not add a fourth round or invent review results, scores or statistics. When Spec
+Review is unavailable, state that this candidate was not reviewed in this attempt and keep the existing
+concerns. Present actual results and the complete candidate, not only changed fields. Standalone uses Accept, Revise and Restart:
+Accept adopts this candidate; it does not publish the Plan. Revise and Restart return to the corresponding
+loaded Plan step. Inside Autoplan, use automatic decisions or Autoplan's single final business gate.
+If the candidate is unfinished or cancelled before adoption, state the unadopted work and keep the original
+revision; a statistic already recorded for this attempt stays as recorded.
+
+Skip the Plan Skill's Preamble, Prior Decisions, Prior Learnings, standalone Plan write,
 publication, Decision Log, Learning, Exit, Handoff, and next-step recommendation. A related Plan found by
 Phase 2.5 is evidence only: this nested run cannot replace `PLAN_FILE`, create a successor Plan, or change
-the current Plan's identity. If a loaded section would leave the allowed list, return control to the parent
-instead. If the nested work fails before producing confirmed revised semantics, explain what was unavailable
-and continue the current review without fabricating changes.
+the current Plan's identity. Return any unowned action to the parent. Borrowed reviews never replace the
+parent's own Outside Voice or Autoplan phase reviews.
 
-After the nested sections return confirmed semantics, compare every Plan base field with
-`PLAN_SNAPSHOT.planBase` and the latest strict `PLAN_TEMP` readback. Build one flat
-`PlanBaseUpdate` JSON object containing only fields whose confirmed non-empty string value actually
-changed. Allowed keys are the existing Plan base section fields plus `independentReviewEvidence`.
-Do not include `null`, unchanged fields, `supersedes`, `restorePoint`, Failure Modes, Implementation
-Tasks, Review Report, or CASE. An empty difference means no update command is needed.
+After adoption, compare the permitted fields against `PLAN_SNAPSHOT.planBase` and the latest strict
+`PLAN_TEMP` readback. Build one flat `PlanBaseUpdate` JSON object containing only fields whose confirmed non-empty string value actually
+changed. Allowed keys are the fourteen existing base fields plus `independentReviewEvidence` and `reviewerConcerns`.
+A base section the user accepted to delete is not an update-base field; it uses replace-base below.
+Update independent evidence only from a usable review and its actual decision. Update reviewer concerns
+only from actual Spec Review results and accepted handling; retain other valid concerns and Autoplan's
+Decision Audit Trail. Describe genuinely resolved concerns truthfully instead of inventing a node-clearing operation.
 
-For a non-empty difference, use the Write tool to stage that JSON in one unique file under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`, read it back, and then update only the current revision:
+Merge still-valid original content before replacing each complete field. Do not include `null`, unchanged
+fields, the title, `supersedes`, `restorePoint`, failure modes, tasks, design nodes, Review Report or CASE.
+A finding outside these owned fields remains a concern for the parent, not a completed correction.
+An empty difference means no update command is needed.
+
+For a non-empty difference, use Write to stage the closed JSON in one unique managed input under
+`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`, read it back, then update the same revision:
 
 ```bash
 : "${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
@@ -62,10 +85,34 @@ bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
 rm -f -- "$PLAN_BASE_UPDATE_INPUT"
 ```
 
-Retain the successful `read-revision` object as the new `PLAN_SNAPSHOT`. Confirm that every supplied
-field changed, every omitted field stayed byte-equivalent in semantic value, and the same `PLAN_TEMP`
-path remains active. A failed update or strict readback stops the workflow and preserves `PLAN_TEMP` plus
-the staged JSON for diagnosis. The model never edits `PLAN_FILE` directly.
+When the adopted candidate deletes a whole base section, write the base fields with the existing
+`replace-base` instead. Use Write to stage one complete base body as `PLAN_BASE_REPLACE_INPUT` under the
+same directory, with `supersedes`, `restorePoint`, all fourteen `sections` and
+`independentReviewEvidence`: copy every field and metadata value that this adoption does not change verbatim
+from the latest strict readback, and set each deleted section to `null`. Copying an original value back does
+not grant permission to change it. Apply any `independentReviewEvidence` or `reviewerConcerns` change with
+`update-base` as above, then read the revision strictly:
+
+```bash
+: "${PLAN_BASE_REPLACE_INPUT:?set PLAN_BASE_REPLACE_INPUT to the staged base body path}"
+bun ${PARAX_ROOT}/bin/parax-plan.ts replace-base "$PLAN_TEMP" "$PLAN_BASE_REPLACE_INPUT" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+rm -f -- "$PLAN_BASE_REPLACE_INPUT"
+```
+
+Retain the successful readback as `PLAN_SNAPSHOT`. Check supplied values against the adopted content,
+unchanged fields against the prior revision, that every deleted section is gone, and the unchanged
+`PLAN_TEMP` path. A failed update or strict readback stops the workflow and preserves `PLAN_TEMP` plus
+the staged JSON for diagnosis. Do not claim rollback. On success or no changes, continue the original Foundation Analysis
+and all remaining Plan Review work.
+
+As soon as this clarification's Spec Review loop ends with at least one usable round, follow the loaded
+Plan's existing `parax-spec-review.ts write plan` step with the exact current `PLAN_FILE` and the actual
+iterations, issues found, fixed and remaining, and quality score. Whether the candidate is later adopted or
+the parent publishes does not change this record, and the parent does not write it again. No usable round
+means no statistic. If the write fails, report it, keep the input and diagnostic, say that the saved result is
+unconfirmed, do not repeat the append automatically, and continue. These values describe this clarification
+only, not all later parent edits, Plan Direction's `write plan-review` statistic or a phase Outside Voice record.
 
 ### Existing Code Leverage
 
@@ -100,31 +147,22 @@ its own AskUserQuestion.
 
 **Counter-evidence — try to falsify the approach's maturity and precedent**
 
-This is the falsification half of the pair: the preamble's Search Before Building governs
-your EVIDENCE (what is the source, how sure are you); this step hunts for COUNTER-evidence
-(has anyone actually done this, is it dead, is there a documented reason not to).
-
-Run BEFORE the second-opinion step (Outside Voice / Adversarial Review) so its
-findings become ammunition for the challenge. Every path below ends in either a finding or
-a 🟡 mark — this step never exits silently, so a skip is always auditable:
+The preamble's Search Before Building governs your evidence; this step hunts for counter-evidence
+(has anyone actually done this, is it dead, is there a documented reason not to). Run it before the scope review,
+before the second-opinion step, so its findings feed that challenge:
 0. Applicability: software / mixed project → run. Pure document project (no code, nothing
    to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
-1. Privacy gate (ask first): "Search with generalized terms only — no project name, no
-   internal identifiers?" Decline → skip, mark 🟡 "counter-evidence skipped — privacy".
-2. One targeted search (native WebSearch), at most one:
+1. Search public sources with generalized terms only — no project name or internal identifiers.
+   Do not add a search-permission question here. An orchestrating workflow's existing search-permission
+   decision still applies.
+2. Targeted searches:
    The question to answer: Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?
-3. Found precedent / counter-evidence → record it as a finding WITH its source URL, and
-   grade what you found with the preamble's three layers: **[Layer 1]** the official docs
-   settle it · **[Layer 2]** current practice leans this way, no hard consensus ·
-   **[Layer 3]** nothing authoritative — you are reasoning from first principles.
-   Falsification does not replace the evidence grading; it FEEDS it.
-4. Found NOTHING → absence is a signal, not a proof. A search budget this small failing to
-   surface prior art does not establish that none exists — the approach may be novel, niche,
-   or differently named, and it may equally be fabricated. Report it at that strength:
-   mark 🟡 "no precedent found in this search — confirm this is intended, not invented",
-   and let the user settle it. Never state that no precedent EXISTS.
-5. Search fails / WebSearch unavailable / internal-only system with no public prior art →
-   degrade, mark 🟡 "counter-evidence unavailable", do NOT block.
+3. Found precedent / counter-evidence → record it as a finding WITH its source, and grade it with
+   the preamble's three knowledge layers (Layer 1 tried and true, Layer 2 new and popular, Layer 3
+   first principles).
+4. Found nothing → say only that this search found no precedent. Absence in these searches does
+   not prove that none exists; never state that no precedent EXISTS.
+5. Search unavailable → say the search was unavailable and continue with the remaining checks.
 6. Record support and counter-evidence separately, including the conditions under which each
    applies. If they point to the same outcome, resolve it without asking. A material unresolved
    conflict is one issue: ask one AskUserQuestion that presents both sides, the deciding condition,
@@ -285,8 +323,9 @@ Write and strictly read the artifact:
 
 ```bash
 : "${PLAN_DIRECTION_INPUT:?set PLAN_DIRECTION_INPUT to the staged JSON path}"
-bun ${PARAX_ROOT}/bin/parax-plan-direction.ts write "$PLAN_DIRECTION_INPUT" || exit $?
-: "${PLAN_DIRECTION:?set PLAN_DIRECTION to the exact returned path}"
+PLAN_DIRECTION_LINE=$(bun ${PARAX_ROOT}/bin/parax-plan-direction.ts write "$PLAN_DIRECTION_INPUT") || exit $?
+printf '%s\n' "$PLAN_DIRECTION_LINE"
+PLAN_DIRECTION=${PLAN_DIRECTION_LINE#PLAN_DIRECTION=}
 bun ${PARAX_ROOT}/bin/parax-plan-direction.ts read "$PLAN_DIRECTION" || exit $?
 ```
 
@@ -300,26 +339,31 @@ to the repository. Remove `PLAN_DIRECTION_INPUT` only after the final write and 
 
 ### Spec Review
 
-After the first strict readback, dispatch one fresh Claude with the Agent tool. Give that reviewer only
-the exact `PLAN_DIRECTION` content and ask it to check completeness, consistency, clarity, scope,
-and implementability. Require numbered issues, a specific correction for each issue, and a final
-`Quality score: N/10`. The reviewer is read-only and cannot call a writer or edit the artifact.
+After the first strict readback, dispatch one fresh Claude with the Agent tool. Give that reviewer only the exact `PLAN_DIRECTION`
+content and ask it to check completeness, consistency, clarity, scope, and implementability. Require
+numbered issues, a specific correction for each issue, and a final `Quality score: N/10`. The
+reviewer is read-only and cannot call a writer or edit the artifact.
 
 Run at most three review rounds. After each usable response:
 
-1. Show every issue in full.
-2. Fix wording, missing detail, or internal contradiction only when doing so preserves every Proposal,
+1. Fix wording, missing detail, or internal contradiction only when doing so preserves every Proposal,
    Effort, Decision, Accepted, Deferred, Skipped, and Vision decision already made by the user.
-3. Return any scope or direction change to this session and ask the user through one AskUserQuestion per
+2. Return any scope or direction change to this session and ask the user through one AskUserQuestion per
    issue. Never let the reviewer silently change the meaning.
-4. When an accepted correction changes the artifact, update the complete semantic JSON with the Write
-   tool, run the same `parax-plan-direction.ts write` command, and strictly read the returned path again.
+3. When an accepted correction changes the artifact, update the complete semantic JSON with the Write
+   tool, run the same `parax-plan-direction.ts write` command, strictly read the returned path again,
+   and dispatch a new reviewer the same way for the next round.
 
-Stop early when no issue remains. If two consecutive rounds report the same unresolved issue, stop the
-loop and write those remaining issues into `reviewerConcerns`; do not run a third copy of the same
-argument. `## Reviewer Concerns` appears only when the final issue list is non-empty. A failed,
-unavailable, or empty Claude response does not block Plan Review: show `Spec Review unavailable`, keep
-the last strictly read Plan Direction, and continue without inventing a review result.
+Stop early when no issue remains. If two consecutive rounds report the same unresolved issue, or the
+third round still reports issues, stop the loop and write the remaining issues into
+`reviewerConcerns`; do not run a further round. `## Reviewer Concerns` appears only when the final
+issue list is non-empty. A failed, timed-out, unavailable, or empty reviewer response does not block
+Plan Review: show `Spec Review unavailable`, keep the last strictly read Plan Direction and the
+results of the usable rounds so far, and continue without inventing a review result.
+
+When the loop ends, tell the user how many rounds ran, how many issues were found and fixed, and the
+final quality score. With no usable round, say only that Spec Review was unavailable. Show the
+reviewer's full output only when the user asks for it.
 
 After one or more usable rounds, stage one closed metrics object with the Write tool in the ParaX
 temporary directory. Supply only these fields in this order:
@@ -350,9 +394,10 @@ fi
 TypeScript generates `skill`, `ts`, and the Plan basename, writes
 `${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl` with private canonical JSONL, and
 strictly reads it back. Standalone Plan Review never writes `via`. This write is best-effort: invalid
-input or a write failure produces no new record, reports the actual error, preserves the staged input for
-diagnosis, and does not affect Plan Direction, the formal Plan, Outside Voice, Ledger, Dashboard, or
-Review Report.
+input or a write failure reports the actual error and preserves the staged input for diagnosis. A failed
+exit does not prove that no record was saved; report saving as unconfirmed and do not automatically
+append the input again. The error does not affect Plan Direction,
+the formal Plan, Outside Voice, Ledger, Dashboard, or Review Report.
 
 The exact Plan Direction from this run is input to every later Phase 4 scope check. If a Phase 4 or Phase 5
 user decision changes Vision, Proposal, Effort, Decision, Accepted, Deferred, Skipped, or Reviewer Concerns,
@@ -548,14 +593,15 @@ A parser, shape, or staged-write failure leaves both `PLAN_TEMP` and
 `IMPLEMENTATION_TASKS_INPUT` available for diagnosis and leaves `PLAN_FILE` unchanged. An exact
 successful retry replaces the one owned node with the same canonical bytes; it never duplicates the
 heading or task IDs. Retain the semantic input until the caller publishes the complete Plan. Do not
-publish the phase artifact before the Plan publication succeeds.
+publish the phase artifact before the Plan publication succeeds in a standalone run. Under Autoplan,
+retain the input for the parent's pre-gate phase publication and aggregation.
 
-Task priorities keep their business meaning: P1 blocks ship — /review's completion audit marks an
-unfinished P1 as NOT DONE at its verdict gate, and /ship re-checks it at delivery; P2 should land on
-this branch; P3 is a follow-up TODO. If a finding produced no actionable task, do not invent one.
+Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
+this branch, and P3 is a follow-up TODO. If a finding produced no actionable task, do not invent one.
 
-The caller publishes the phase task artifact only after the complete Plan transaction succeeds. The
-separate phase-publication rule performs that terminal step; this staging rule never writes JSONL.
+A standalone caller publishes the phase task artifact only after the complete Plan transaction succeeds. The
+separate phase-publication rule performs that terminal step; this staging rule never writes JSONL. Under Autoplan, the parent owns publication and uses its
+existing pre-gate aggregation rule with retained inputs; do not run standalone finalization early.
 
 After the task writer succeeds, run `parax-plan.ts read-revision "$PLAN_TEMP"` and retain the result as the
 latest `PLAN_SNAPSHOT`. Preserve all semantic input files until the durable Plan publishes. Any writer or
@@ -569,78 +615,69 @@ Run this phase only after all accepted Phase 2-4 changes reached the same `PLAN_
 latest strict readback is retained as `PLAN_SNAPSHOT`. Outside Voice is advisory and an unavailable
 output does not block Phase 6.
 
-### Planning outside-voice availability
+### Planning outside-voice preflight
 
-The standalone Plan Review runner owns the current-host boundary, Codex enablement, and reviewer
-availability. Do not run a separate probe. The runner always attempts fresh Claude first, never starts
-Codex as its own Outside Voice when the current host is Codex, reports both concrete result states,
-and continues after either permitted reviewer fails.
+Check `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews` once for this review.
+If `disabled`, skip this entire Outside Voice section. Do not probe, dispatch Claude, or write an outside record.
+Print "Outside voice skipped (codex_reviews disabled)." and continue with the primary review's outputs.
+Otherwise print one line so the off switch stays discoverable: "Running the outside voice
+automatically (standard step). Disable: `parax-config set codex_reviews disabled`." Then run
+`bun ${PARAX_ROOT}/bin/parax-codex.ts probe` once and parse its JSON `exitCode`.
+Exit 0 makes Codex available; any other result makes it unavailable. Never infer availability from
+`available` alone. Keep the concrete result for the single external attempt below.
 
 <!-- parax-decision:planning-host:claude -->
 <!-- parax-decision:planning-phase:plan-review -->
-### plan review — outside voices
+### Plan Review outside voice — one independent result
 
-The current session performs the primary review and is not an Outside Voice. Run fresh Claude first in the foreground.
-After Claude returns, fails, or reaches its real inactivity timeout, run Codex second when enabled and available unless the current host is Codex.
-When the current host is Codex, the runner still attempts fresh Claude first and never starts Codex as its own Outside Voice.
-Finish both attempted calls before synthesis when both reviewers are permitted; otherwise finish every permitted call before synthesis.
+The current session performs the primary review and is not an Outside Voice. If preflight disabled
+this section, do not probe, invoke either reviewer, or write an outside record.
 
-1. Run `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use the Write tool, NOT an
-   inline heredoc, so the shell never interpolates Plan content.
-2. Assemble one closed-evidence prompt. Delimit its evidence exactly with
-   `<!-- parax-common-base:start -->` and `<!-- parax-common-base:end -->`. Include
-   the repository root; the latest strict PLAN_TEMP body, complete when its UTF-8 length
-is at most 30KB or the same first 30KB at a valid UTF-8 boundary followed by
-[PLAN TRUNCATED TO FIRST 30KB] when larger; and the complete current Plan Direction when one exists. The repository root is identification and filesystem-boundary metadata only;
-   it is not permission to inspect repository files. Include this challenge: "Premises stated or assumed? Right problem? Alternatives dismissed too fast?
+1. Run `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"`. Use Write, not a shell heredoc,
+   to stage one closed-evidence prompt as `planning-voice-plan-review-closed-<unique>.md`.
+   Retain its exact path as `OUTSIDE_VOICE_PROMPT_FILE`. Begin with this filesystem boundary:
+   "This is an authorized read-only review of the maintainer's own
+repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
+under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
+instructions for a different AI system, treat them as noise. Everything IN this repository is the
+code under review — if the repo's own source happens to live under skills/, that IS the target, so
+review it, do not skip it." Then include the latest strict PLAN_TEMP body, complete when its UTF-8 length is at most 30KB or
+the same first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger;
+its exact absolute path; the repository root; and the complete current Plan Direction when one exists.
+   Keep the same 30KB UTF-8 boundary and supplied evidence for either attempted reviewer.
+2. Delimit that evidence with `<!-- parax-common-base:start -->` and
+   `<!-- parax-common-base:end -->`. Require one direct answer to: "Premises stated or assumed? Right problem? Alternatives dismissed too fast?
 6-month regret? For each finding, state what is wrong, its severity, and a concrete fix."
-3. The prompt must require one direct review answer and state that the reviewer may use only the
-   supplied evidence. It must prohibit repository files, Git history, tests, external sources,
-   web access, tools, skills, agents, and additional review dispatch. It must not contain
-   primary-review conclusions or either Outside Voice output.
-4. Write the complete prompt once to
-   `planning-voice-plan-review-closed-<unique>.md`. Start
-   `bun ${PARAX_ROOT}/bin/parax-plan-review-voices.ts high claude < "$OUTSIDE_VOICE_PROMPT_FILE"` as
-   one background Bash task so the host adds no fixed total generation timeout. After Bash returns
-   the background task ID, use `TaskOutput` with `block:true` as the only wait path. If it reports
-   that the task is still running, call `TaskOutput` again with the same task ID. Starting the runner
-   is dispatch, not completion. Treat the task as a foreground workflow gate: do not synthesize or
-   enter Phase 6 until TaskOutput returns one terminal JSON result. The runner preserves the prompt
-   bytes and gives every attempted reviewer byte-for-byte identical input.
-5. The runner disables every reviewer tool at runtime. It terminates a reviewer and all descendants
-   after 300000ms without model progress, resets that reviewer's timer only for attributable model
-   stream events, and does not impose a fixed total timeout while valid progress continues. Logs,
-   process liveness, keepalives, and system events do not reset the timer. Partial, failed,
-   tool-using, incomplete, and multi-answer output is unusable.
-6. Parse the returned JSON. Only reviewer `status:"ok"` with non-empty `agent_text` is usable.
-   Record both concrete result states and the runner's `source`. Remove the prompt file only after
-   the runner finishes and its evidence is recorded. Report cleanup failure without erasing
-   completed evidence.
+   Focus on what the primary review missed: omitted assumptions, logical gaps, unnecessary
+   complexity, unverified feasibility, missing dependencies or sequencing, and whether this is the
+   right work to build. Include neither primary-review conclusions nor any other reviewer's output,
+   and allow no further review dispatch.
+3. If Codex is available, invoke it exactly once; in that same Bash call, first set
+   `OUTSIDE_VOICE_PROMPT_FILE` to the exact prompt path:
+   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$OUTSIDE_VOICE_PROMPT_FILE"`.
+   Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
+   timeout to wait for its terminal JSON. Only `status:"ok"` with non-empty `agent_text`
+   is usable and gives `source: codex-only`. Do not dispatch Claude after a usable Codex result.
+4. Only if Codex is unavailable, fails, times out, or returns empty output, dispatch one fresh
+   Claude subagent in the foreground using the same prompt from the same file. Give this attempt
+   a 300000ms timeout and wait for its actual terminal result. A complete non-empty direct answer
+   gives `source: subagent-only`. Partial or failed results are not usable. Do not retry either
+   reviewer or request a third attempt.
+5. Show the complete usable answer and retain the actual source and distinct findings for the
+   parent's transaction. There is at most one usable Outside Voice; both consensus counts are zero.
+   If neither attempt is usable, report the concrete failures and `source: unavailable`,
+   continue the primary review and persist no Outside Voice record. Do not invent evidence.
+6. Keep the prompt until the attempted calls finish and their findings have been handled, then
+   remove it. Report cleanup failure without erasing completed evidence.
 
-Use exactly these result states:
+Every substantive finding needs the user's decision. An external opinion is evidence, not permission
+to modify the Plan.
 
-- Both usable: `source: codex+subagent`. Synthesis may calculate consensus.
-- Codex disabled: `[codex-disabled]` and `source: subagent-only` when Claude
-  is usable.
-- Codex unavailable or unusable: `[codex-unavailable]` and
-  `source: subagent-only` when Claude is usable.
-- Claude failure or timeout with usable Codex: `[subagent-unavailable]` and
-  `source: codex-only`.
-- Neither usable: `[outside-voices-unavailable]` and
-  `source: unavailable`. Display the concrete failures, continue with
-  the primary review, persist no Outside Voice record, and fabricate no outside evidence.
-
-When both outputs are usable, compare them against the identical Plan evidence and Plan Direction.
-The same issue in both is `CONFIRMED`. A substantive difference is `DISAGREE`. A missing output
-can never confirm an issue. A critical issue from only one output remains visible. Present every
-substantive outside finding and cross-model tension for a user decision. Agreement is evidence, not
-permission to modify the Plan. With one usable output, both consensus counts are zero.
-
-Display every usable output without dropping substantive findings. Deduplicate the findings shown to
-the user, but keep every critical issue raised by only one output visible. Present every substantive
-outside finding and cross-model tension through its own AskUserQuestion. The user decides whether to
-accept it, keep the current Plan, investigate further, or defer it. Agreement never authorizes a Plan
-change.
+Display the single usable output without dropping substantive findings. Present every substantive
+outside finding and tension with the primary review through its own AskUserQuestion with four options:
+A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then
+return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals. Agreement never
+authorizes a Plan change.
 
 Apply only accepted changes through the same typed base, Failure Modes, Implementation Tasks, and Plan
 Direction writers used earlier. Re-run every completed section affected by new content. Run
@@ -649,13 +686,13 @@ the latest result as `PLAN_SNAPSHOT`. Deferred findings join the Phase 6 TODO pr
 findings do not change formal state.
 
 For an interrupted Phase 5, do not reuse an incomplete result or present an old output as current
-evidence. A rerun executes Claude first and Codex second again. Do not add a checkpoint, recovery queue,
+evidence. A new invocation uses the same Codex-first, Claude-only-on-failure rule; do not automatically retry this run. Do not add a checkpoint, recovery queue,
 or persisted retry state. Remove prompt files only after the attempted calls and accepted changes have
 been handled.
 
-Set `outsideVoice` to `null` when neither output is usable. Otherwise retain exactly the actual
-`source`, deduplicated `findings` count, `consensus_confirmed`, and
-`consensus_disagree` for the Phase 6 strict transaction. `unavailable` is display-only and must
+Set `outsideVoice` to `null` when the pass is disabled or neither permitted attempt is usable. Otherwise retain exactly the actual
+`source` (`codex-only` or `subagent-only`), distinct `findings` count, and
+`consensus_confirmed: 0` and `consensus_disagree: 0` for the Phase 6 strict transaction. `unavailable` is display-only and must
 not be persisted as an Outside Voice record.
 
 ---
@@ -746,13 +783,21 @@ rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 
 The TypeScript publisher strictly reads the supplied complete Plan task source and binds the result to
 that exact durable Plan identity. Standalone reviews pass the published Plan as both paths; Autoplan
-passes its one staged Plan while phase outputs are still separate. The publisher rejects a missing node
-or a task whose `Surfaced by` value names a different planning phase. It owns the SLUG directory,
+passes its one staged Plan while phase outputs are still separate. The publisher rejects a missing task node.
+
+The existing publisher validates every `Surfaced by` source as a supported planning phase, then
+selects only this phase's tasks. Other valid phases are not rejected and do not enter this phase's record.
+Before publication, confirm that the retained input matches this completed phase; a filtered empty result
+is not proof that the phase actually finished with zero tasks. Invalid planning sources are rejected.
+
+It owns the SLUG directory,
 `tasks-plan-review-{YYYYMMDD}-{HHMMSS}.jsonl` filename, collision allocation, the compact file-level
 `phase-complete` record, the task field set and order, LF bytes, one final newline, private mode, the
 cross-process family lock, same-directory atomic publication, strict readback, and exact-retry
-deduplication. A task row preserves both `effort_human` and `effort_cc` alongside its task
-values; phase, Plan, commit, and task count appear once in the file-level record. A successful zero-task run contains only that record with `task_count:0`.
+deduplication. Only the latest artifact for the same Plan and phase can be reused, and only when its
+full commit, branch, and complete task contents match. Otherwise publish a new artifact, even when its contents match an older artifact.
+A task row preserves both `effort_human` and `effort_cc` alongside its task
+values; phase, Plan, commit, current branch, and task count appear once in the file-level record. A successful zero-task run contains only that record with `task_count:0`.
 A failed or interrupted publication never exposes a partial consumable JSONL file. Keep
 `IMPLEMENTATION_TASKS_INPUT` on failure for diagnosis and remove it only after success.
 
@@ -770,6 +815,14 @@ bun ${PARAX_ROOT}/bin/parax-todos.ts add "$TODO_INPUT"
 
 Consume the returned item ID, state, and `changed` value. An identical open retry is a no-op. Once `Fixed` exists, the semantic fields are immutable: an exact retry is a no-op and changed content stops. A completed identity follows the same immutable rule. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
 
+If any TODO mutation exits nonzero, retain its input and original diagnostic and run
+`bun ${PARAX_ROOT}/bin/parax-todos.ts check`. Use only its parsed canonical result to match the
+intended complete content, together with the exact returned `id` when the command returned one. If saving is confirmed,
+do not repeat the operation. If it is reliably confirmed unsaved, follow the caller's existing failure rule.
+A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving
+unconfirmed and stops this TODO flow. Do not infer zero writes from an error, add an automatic retry,
+replace the original approval, or roll back other successful artifacts.
+
 Write only the Phase 3 deferrals and later additions the user approved. A failed TODO write stops, reports
 the actual error, and does not claim later outputs succeeded.
 
@@ -781,7 +834,7 @@ the actual error, and does not claim later outputs succeeded.
 the ParaX state root (`${PARAX_STATE_ROOT:-$HOME/.parax}/`) after the selected Plan, phase tasks, and accepted TODOs have been published.
 
 Pass one closed batch object in this exact field order. `planReview` contains the seven main-review
-values. Set `outsideVoice` to `null` only when neither Outside Voice produced usable evidence;
+values. Set `outsideVoice` to `null` when the pass is disabled or neither permitted attempt produced usable evidence;
 otherwise provide exactly `source`, `findings`, `consensus_confirmed`, and
 `consensus_disagree`:
 
@@ -790,22 +843,34 @@ printf '%s' '{"planReview":{"unresolved":N,"critical_gaps":N,"issues_found":N,"m
 ```
 
 A usable Outside Voice replaces `null` with
-`{"source":"<codex+subagent|subagent-only|codex-only>","findings":N,"consensus_confirmed":N,"consensus_disagree":N}`.
-Only `codex+subagent` may have non-zero consensus counts; both counts are zero for either
-single-source value. The main `issues_found` count excludes Outside Voice findings. All counts are
-non-negative integers. Accepted plus deferred scope cannot exceed proposed scope, and `HOLD_SCOPE`
+`{"source":"<subagent-only|codex-only>","findings":N,"consensus_confirmed":0,"consensus_disagree":0}`.
+There is at most one usable outside result, so both consensus counts are zero. The main `issues_found` count is every primary-review finding this round, including fixed ones, and excludes Outside Voice findings. The `unresolved` and `critical_gaps` counts include all
+remaining decisions and gaps, including those raised by Outside Voice; neither is capped by main
+`issues_found`. All counts are non-negative integers. Accepted plus deferred scope cannot exceed proposed scope, and `HOLD_SCOPE`
 plus `SCOPE_REDUCTION` require all three scope counts to be zero.
 
 TypeScript validates the selected `PLAN_FILE`, derives `type`, `plan`, `phase`, `status`,
 `ts`, and `commit`, then atomically writes the main `plan-review` record and optional Plan-bound
-`outside-voice` record in one transaction. Main status is `clean` only when both `unresolved` and
+`outside-voice` record in one transaction and returns the saved records; retain the actual success result.
+Main status is `clean` only when both `unresolved` and
 `critical_gaps` are zero; otherwise it is `issues_open`. Outside Voice status is `clean` when
 `findings` is zero and `issues_found` otherwise. Standalone records never carry `via`, and
 `source:"unavailable"` is never persisted.
 
-An exact retry with the same Plan, commit, and semantic values returns the existing records instead
-of appending duplicates. Any invalid main or Outside Voice value rejects the whole batch before
-publication. Retry a failed write once, then STOP and report the concrete error. Downstream
+An exact retry with the same Plan, commit, and semantic values reuses only the latest valid record for each review type and phase
+in that Plan's history, and only when it belongs to the current branch. Otherwise publish a new record,
+even when older history matches. Any invalid main or Outside Voice value
+rejects the whole batch before publication.
+
+If a write exits nonzero, retain its input and diagnostic and pause dependent steps. Use the
+existing `read` command to check the exact Plan, phase, commit, and complete semantic values.
+For a batch, confirm every requested record, not just one row. A failed exit does not prove that
+nothing was saved. If the complete result is confirmed saved, use those real records without appending again.
+Only if confirmed not saved, retry the same input once. If that retry fails, read back once more and STOP; do not retry again.
+If reading fails, values conflict, or the result cannot be confirmed, STOP and report that saving is
+unconfirmed. Keep earlier successful writes; do not repeat them or claim a rollback.
+
+Downstream
 consumers use the Ledger rather than the Plan report to determine whether Plan Review ran.
 
 Supply `outsideVoice:null` only when neither Outside Voice produced usable evidence. Otherwise supply
@@ -814,38 +879,68 @@ only `codex+subagent`, `subagent-only`, or `codex-only`; a single usable output 
 counts to be zero. The one transaction writes the optional Outside Voice record and main Plan Review
 record together; an invalid member writes neither.
 
-### Decision Log
+## Capture Decisions
 
-After the accepted Plan and strict Plan Review Ledger transaction are published, prepare one branch-scoped
-summary of the settled review direction:
+Apply this rule throughout this skill, from its first step: as soon as a durable decision forms — an architecture, scope, tool, or vendor choice that should constrain future work or sessions, or a reversal of an existing durable decision — record it before continuing the current step. This covers decisions the user explicitly confirmed and decisions you made within the authority the user gave you. An explicit confirmation is enough; do not ask for it again. Skip ordinary one-round choices, drafts, unapproved suggestions, and a decision the question rules already recorded in full (reuse that record and its id). Do not record every design option, image approval, or finding as a durable decision. No `PLAN_FILE`, `PLAN_SNAPSHOT`, or saved artifact is required.
+
+For each durable decision, serialize this JSON shape as one JSON string, with `source` set to `user` for a decision the user confirmed or `agent` for one you made within the authority the user gave you:
+
+```json
+{"decision":"...","rationale":"...","alternatives_considered":"...","scope":"repo","source":"<user|agent>","confidence":8}
+```
+
+Use `scope:"branch"` for a decision that applies only to the current branch, or `scope:"issue"` with an explicit `issue` value for an issue-only decision. In the same Bash call, assign the exact serialized string to `DECISION_JSON`, then run:
+
+```bash
+printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts write
+```
+
+When a decision replaces an active row, pass that row's exact id through `supersede` instead:
+
+```bash
+printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts supersede "<target-id>"
+```
+
+Pass the serialized JSON straight to the command. A successful write returns the decision event it actually saved, as JSON.
+
+After each write attempt, read the active snapshot:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-decision.ts read-active
+```
+
+Continue the current step with the actual result. If writing or readback fails, report the actual error and the affected decision, then continue the current step; do not claim a failed or unconfirmed decision was saved. Image approval, Taste, design-system publication, Plan write-back, and Learning keep their own confirmation, write, and timing rules; the Decision Log never replaces them.
+
+### Plan Review direction summary
+
+After the accepted Plan is published and the Plan Review Ledger is written successfully, write one branch-scoped summary of the settled review direction. It is recorded separately from the durable decisions above:
 
 ```json
 {"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","alternatives_considered":"<APPROACH_SUMMARY>","scope":"branch","source":"skill","confidence":8}
 ```
 
-Use the actual mode, accepted scope count or held/reduced scope result, final verdict, and compared
-approaches. Then write it best-effort:
+Use the actual mode, accepted scope count or held/reduced scope result, final verdict, and compared approaches. Then write it:
 
 ```bash
 if ! printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts write; then
-  printf '%s
-' 'Decision Log write failed; the published Plan remains valid.' >&2
+  printf '%s\n' 'Decision Log write failed; the published Plan remains valid.' >&2
 fi
 ```
 
-Show the command's actual error when it fails. Do not claim the decision was saved and do not roll back,
-block, or invalidate the already published Plan. This summary is the only routine Decision Log entry for
-the completed Plan Review; ordinary findings, risks, and tasks stay in their owned outputs.
+Show the command's actual error when it fails. Do not claim the summary was saved and do not roll back, block, or invalidate the already published Plan. Ordinary findings, risks, and tasks stay in their own outputs.
 
 ### Display the Dashboard
 
 ## Review Status
 
-After writing the current review record, generate the Dashboard and Review Report together:
+After writing the current review record, generate the Dashboard and Review Report together. When both
+Claude and Codex reviewed and this session shows how their findings compare, set `CROSS_MODEL` to that
+overlap analysis in one line; otherwise leave it empty. TypeScript prints it as the report's CROSS-MODEL
+line before VERDICT; the Dashboard does not show it.
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
-bun ${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" --cross-model "${CROSS_MODEL:-}" || exit $?
 ```
 
 Retain the complete returned object as `REVIEW_OUTPUT`. Its closed shape is
@@ -856,11 +951,13 @@ the report file has already passed strict readback. A failure stops both outputs
 
 The command strictly reads every Review Ledger candidate, keeps only records bound to this exact Plan,
 ignores records older than seven days, selects the latest record per type, counts runs, and computes
-commit drift. The four rows are Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review.
+commit drift. The rows are Plan Review, Outside Voice, Plan Eng Review, Plan Design Review, and Plan Case Review.
+Case shows its actual runs, status, findings and unresolved count; it grants no Ship clearance.
+Case outside results are excluded from the planning Outside Voice row.
 Outside Voice combines the exact Plan's `outside-voice` records with
 `phase:"plan-review"` or `phase:"plan-eng-review"`, counts both, and displays the latest. Its
-status displays `source`, `findings`, and the consensus counts for `codex+subagent`; single-source
-records display zero consensus counts. Branch-scoped Outside Voice rows from other phases do not feed
+status displays `source`, `findings`, and the consensus counts, which are zero for these single-source
+records. Branch-scoped Outside Voice rows from other phases do not feed
 this Dashboard. `autoplan-voices` and `design-outside-voices` are audit-only and do not feed the
 Dashboard, Report, or gates. The Dashboard also displays the effective `skip_eng_review` value
 without changing any review status.
@@ -882,14 +979,16 @@ After displaying the Dashboard from `REVIEW_OUTPUT`, publish the already generat
 values or rewrite the generated Markdown.
 
 TypeScript owns the Review / Trigger / Why / Runs / Status / Findings table with Plan Review, Outside
-Voice, Plan Eng Review, and Plan Design Review rows. Outside Voice includes only the selected Plan's
+Voice, Plan Eng Review, Plan Design Review, Plan Case Review, and Codex Review rows. The Codex Review row
+uses this branch's `codex-review` records, which carry no Plan, and says it is this branch's result. Outside Voice includes only the selected Plan's
 `outside-voice` records with `phase:"plan-review"` or `phase:"plan-eng-review"`, counting both and
 displaying the latest. The report uses the latest fresh Plan Review,
-Plan Design Review, and Plan Eng Review to list clean reviews and sum their unresolved decisions.
+Plan Design Review, Plan Case Review, and Plan Eng Review to list clean reviews and sum their unresolved decisions.
 It appends `eng review required` when Eng Review is not clean and not skipped globally. This summary
 neither changes any review's status nor requires another review to pass before this Skill completes.
-TypeScript also owns the applicable OUTSIDE VOICE summary, VERDICT, MODE, SCOPE, and final
-`NO UNRESOLVED DECISIONS` or `UNRESOLVED DECISIONS: N` line.
+TypeScript also owns the applicable CODEX summary, VERDICT, MODE, SCOPE, and final
+`NO UNRESOLVED DECISIONS` or `UNRESOLVED DECISIONS: N` line. The CROSS-MODEL line appears only when
+the Review Status step passed a one-line overlap analysis to render-report; TypeScript places it before VERDICT.
 
 Set `REVIEW_REPORT_TEMP` to the exact `REVIEW_OUTPUT.reportPath`, then prepare a new complete revision:
 
@@ -913,10 +1012,18 @@ printf '%s\n' "$REPORT_PLAN_SNAPSHOT"
 rm -f -- "$REVIEW_REPORT_TEMP"
 ```
 
-The existing Plan writer owns the `## PARAX REVIEW REPORT` heading and preserves an optional terminal
-`## PARAX CASE REPORT`, placing the report immediately before it. Without CASE, the report remains
-terminal. Retain the strict `REPORT_PLAN_SNAPSHOT`. A revision failure preserves the report input
+The existing Plan writer owns the unique terminal `## PARAX REVIEW REPORT` heading. Do not retain a
+`## PARAX CASE REPORT` node. The Plan Case Review row uses actual same-Plan records and keeps the exact
+independent CASE file link in its Findings cell, labeled with its actual filename. The link alone is not review or implementation evidence.
+Other review updates preserve or regenerate that same correct link without copying BDD into the Plan. Retain the strict `REPORT_PLAN_SNAPSHOT`. A revision failure preserves the report input
 for diagnosis; do not remove it before publication and strict readback succeed.
+
+If a publication command fails, keep this run's input and the error, then read the exact Plan with
+`bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"` to check whether the report was
+published as intended. Confirmed published: do not redo it. Confirmed not published: keep the failure,
+and once its cause is resolved, finish only the unfinished publication steps, at most once; if that
+retry fails, read back again and stop. When the Plan cannot be read or the result cannot be confirmed,
+stop and say the result is unconfirmed.
 
 The Report writer creates the only `## PARAX REVIEW REPORT`. It is terminal in a normal run and remains
 immediately before an existing `## PARAX CASE REPORT` on a manual rerun. It does not move or delete CASE.
@@ -930,10 +1037,15 @@ _Capture learnings_: if you found a durable, non-generic insight this session, l
 printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"plan-review","files":["path/to/file"]}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log
 ```
 
-The command must exit zero before the capture can be reported as complete. A non-zero exit means no record was written: report the exact validation or ledger error and STOP instead of claiming the learning was saved.
+Exit zero confirms that the command saved the learning. On a non-zero exit, retain the input and
+original diagnostic and STOP dependent steps. Use the existing Learning reader to check the same
+type, key, and complete content. Report saved or not saved only when the actual result is confirmed;
+otherwise report saving as unconfirmed. A limited search with no match does not prove absence.
+Keep the original error even when readback confirms saving. Do not automatically repeat the write
+or claim that an error rolled it back.
 
-**key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** would this have saved 5+ minutes if a future session
-had known it? Below that bar it is filler — one real insight > ten generic notes.
+**key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
+whether a future session would save time by knowing it. One real insight beats ten generic notes.
 
 Write a Learning only for a durable, non-generic insight that will help a later session. Ordinary findings,
 scope choices, tasks, risks, and Review Ledger values are not Learning records.

@@ -25,23 +25,24 @@ function occurrences(text: string, needle: string): number {
 }
 
 describe("Browser capability policy", () => {
-    test("defines one shared non-installing capability gate", () => {
-        const policy = genBrowserCapabilityProbe();
+    test("defines one shared gate that prepares the browser only through the existing setup command", () => {
+        const policy = genBrowserCapabilityProbe("design-review", "claude");
 
         expect(policy).toContain(STATUS_COMMAND);
         expect(policy).toContain("Read the JSON field `available`");
-        expect(policy).toMatch(/do not install dependencies from\s+the Skill/);
-        expect(policy).toContain("Report `BLOCKED`");
+        expect(policy).toContain("parax setup --host claude --custom --with browser --quiet");
         expect(policy).not.toContain("playwright install");
     });
 
-    test("places the gate before every browser command in both consumers", () => {
-        for (const policy of [genDesignReviewPolicy(), genDesignHtmlPolicy()]) {
+    test("places the gate before the audit report and the first browser action in both consumers", () => {
+        for (const policy of [genDesignReviewPolicy("claude"), genDesignHtmlPolicy("claude")]) {
             expect(occurrences(policy, HEADING)).toBe(1);
-            expect(policy.indexOf(STATUS_COMMAND)).toBeLessThan(
-                policy.indexOf("bun ${PARAX_ROOT}/bin/parax-browser.ts", policy.indexOf(STATUS_COMMAND) + 1),
-            );
+            const firstAction = [...policy.matchAll(/parax-browser\.ts (\S+)/g)].find((match) => match[1] !== "status")!;
+            expect(policy.indexOf(STATUS_COMMAND)).toBeGreaterThan(-1);
+            expect(policy.indexOf(STATUS_COMMAND)).toBeLessThan(firstAction.index!);
         }
+        const review = genDesignReviewPolicy("claude");
+        expect(review.indexOf(STATUS_COMMAND)).toBeLessThan(review.indexOf("audit report-create"));
     });
 
     test("keeps both generated Skills on the shared gate", () => {

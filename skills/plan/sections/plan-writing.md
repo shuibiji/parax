@@ -81,12 +81,12 @@ actual error and does not affect the published Plan. A session that ends without
 
 ## Capture Decisions
 
-After plan has published the accepted Plan and received its strict `PLAN_SNAPSHOT`, select only user-confirmed decisions that should constrain future Plans or sessions. Do not copy every Plan section, alternative, task, risk, draft choice, or review finding into the Decision Log. If nothing crosses that durability boundary, write nothing.
+After plan has published the accepted Plan and received its strict snapshot (`PLAN_SNAPSHOT`), select the decisions that should constrain future Plans or sessions: those the user confirmed and those you made within the authority the user gave you. When the question rules already recorded the same decision in full, reuse that record and its id instead of writing it again. Do not copy every Plan section, alternative, task, risk, draft choice, or review finding into the Decision Log. If nothing crosses that durability boundary, write nothing.
 
-For each durable decision, serialize this JSON shape as one JSON string:
+For each durable decision, serialize this JSON shape as one JSON string, with `source` set to `user` for a decision the user confirmed or `agent` for one you made within the authority the user gave you:
 
 ```json
-{"decision":"...","rationale":"...","alternatives_considered":"...","scope":"repo","source":"skill","confidence":8}
+{"decision":"...","rationale":"...","alternatives_considered":"...","scope":"repo","source":"<user|agent>","confidence":8}
 ```
 
 Use `scope:"branch"` for a decision that applies only to the current branch, or `scope:"issue"` with an explicit `issue` value for an issue-only decision. In the same Bash call, assign the exact serialized string to `DECISION_JSON`, then run:
@@ -95,17 +95,21 @@ Use `scope:"branch"` for a decision that applies only to the current branch, or 
 printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts write
 ```
 
-When an accepted decision replaces an active row, pass that row's exact id through `supersede` instead:
+When a decision replaces an active row, pass that row's exact id through `supersede` instead:
 
 ```bash
 printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts supersede "<target-id>"
 ```
 
-Do not write an intermediate semantic file. A successful write returns the stored event as JSON. After all write attempts, or immediately when there is nothing durable to write, read the derived active snapshot:
+Pass the serialized JSON straight to the command. A successful write returns the decision event it actually saved, as JSON.
+
+After all write attempts, or immediately when there is nothing durable to write, read the active snapshot:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-decision.ts read-active
 ```
+
+If readback fails, report the actual error and say the active decisions could not be read back; confirmed writes and the published Plan stay valid, so continue to Handoff. Do not call a readback failure a write failure, and do not call an uncertain result saved.
 
 If a write or supersede command fails, preserve its actual error and print exactly:
 

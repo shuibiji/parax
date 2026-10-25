@@ -1,13 +1,13 @@
 /**
- * @fileoverview 验证构建入口的占位替换、前言等级核对和 Codex 输出目录维护
+ * @fileoverview 验证构建入口的占位替换、前言等级核对、宿主产物维护和构建规则
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {getHostConfig} from "../hosts/index.ts";
-import {renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
+import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SCRIPT = join(ROOT, "scripts", "gen-skill-docs.ts");
@@ -110,11 +110,12 @@ describe("Codex output maintenance", () => {
         expect(existsSync(join(root, ".agents", "skills", "parax-plan", "SKILL.md"))).toBe(true);
         expect(existsSync(join(root, ".agents", "skills", "parax-plan", "agents", "openai.yaml"))).toBe(true);
         expect(existsSync(join(root, ".agents", "skills", "parax-codex"))).toBe(false);
-        expect(existsSync(join(root, "llms.txt"))).toBe(true);
-        expect(existsSync(join(root, "docs", "TODOS-format.md"))).toBe(true);
+        expect(readFileSync(join(root, "llms.txt"), "utf8")).toBe(readFileSync(join(ROOT, "llms.txt"), "utf8"));
+        expect(readFileSync(join(root, "docs", "TODOS-format.md"), "utf8"))
+            .toBe(readFileSync(join(ROOT, "docs", "TODOS-format.md"), "utf8"));
     });
 
-    test("removes only stale directories it generated", () => {
+    test("keeps retired generated directories in a normal build and reports only those in a dry run", () => {
         const root = tempDir();
         const skills = join(root, ".agents", "skills");
         mkdirSync(join(skills, "parax-retired"), {recursive: true});
@@ -131,11 +132,14 @@ describe("Codex output maintenance", () => {
         );
         const result = runBuild([], root);
         expect(result.exitCode, result.stderr).toBe(0);
-        expect(existsSync(join(skills, "parax-retired"))).toBe(false);
+        expect(existsSync(join(skills, "parax-retired", "SKILL.md"))).toBe(true);
         expect(readFileSync(join(skills, "parax-hand-written", "SKILL.md"), "utf8")).toBe("user-authored\n");
         expect(existsSync(join(skills, "other-tool", "SKILL.md"))).toBe(true);
         const checked = runBuild(["--dry-run"], root);
-        expect(checked.exitCode, checked.stderr).toBe(0);
+        expect(checked.exitCode).toBe(1);
+        expect(checked.stderr).toContain("orphan: .agents/skills/parax-retired");
+        expect(checked.stderr).not.toContain("parax-hand-written");
+        expect(checked.stderr).not.toContain("other-tool");
     });
 
     test("preserves authored directories in both build and dry run", () => {
@@ -166,7 +170,9 @@ describe("Codex output maintenance", () => {
         expect(checked.stderr).toContain("orphan: .agents/skills/parax-retired");
         expect(readFileSync(join(retired, "SKILL.md"), "utf8")).toBe(content);
         expect(runBuild([], root).exitCode).toBe(0);
-        expect(existsSync(retired)).toBe(false);
+        expect(readFileSync(join(retired, "SKILL.md"), "utf8")).toBe(content);
+        expect(runBuild(["--dry-run"], root).exitCode).toBe(1);
+        rmSync(retired, {recursive: true, force: true});
         const rechecked = runBuild(["--dry-run"], root);
         expect(rechecked.exitCode, rechecked.stderr).toBe(0);
     });
@@ -240,6 +246,430 @@ describe("isolated Claude build", () => {
         const missing = build(["--dry-run"]);
         expect(missing.exitCode).toBe(1);
         expect(existsSync(target)).toBe(false);
+    });
+});
+
+describe("explain level option", () => {
+    test("rejects a missing or unknown explain level before building", () => {
+        const root = tempDir();
+        for (const args of [["--explain-level"], ["--explain-level=brief"]]) {
+            const result = runBuild(args, root);
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain("--explain-level requires default or terse");
+        }
+        expect(existsSync(join(root, ".agents"))).toBe(false);
+    });
+
+    test("a terse build differs from the default build only in the four preamble sections", () => {
+        const plain = tempDir();
+        const terse = tempDir();
+        expect(runBuild([], plain).exitCode).toBe(0);
+        expect(runBuild(["--explain-level=terse"], terse).exitCode).toBe(0);
+        const terseOnly = ["## Completeness", "## Confusion Protocol", "## Context Health (soft directive)"];
+        /**
+         * 按二级标题切开生成的技能文件
+         * @param root 构建输出目录
+         * @param skill 技能目录名
+         */
+        const sections = (root: string, skill: string) =>
+            readFileSync(join(root, ".agents", "skills", skill, "SKILL.md"), "utf8").split(/\n(?=## )/);
+        /**
+         * 判断一节是否属于简洁模式会改动的前言段
+         * @param section 以标题开头的一节文字
+         */
+        const changed = (section: string) => {
+            const heading = section.split("\n")[0]!;
+            return heading.startsWith("## Writing Style") || terseOnly.includes(heading);
+        };
+        let changedSkills = 0;
+        for (const skill of readdirSync(join(plain, ".agents", "skills"))) {
+            const before = sections(plain, skill);
+            const after = sections(terse, skill);
+            expect(after.filter((section) => !changed(section))).toEqual(before.filter((section) => !changed(section)));
+            if (before.some(changed)) {
+                changedSkills++;
+                expect(after.filter(changed)).toEqual([
+                    "## Writing Style\n\nTerse mode (build-time): skip jargon glossing, outcome-framing layer, and decision-impact closers. Lead with the answer.",
+                ]);
+            }
+        }
+        expect(changedSkills).toBeGreaterThan(0);
+    });
+});
+
+describe("explain level in Claude sections", () => {
+    test("a Claude section carrying the preamble follows the build's explain level", () => {
+        const root = tempDir();
+        for (const directory of ["scripts", "hosts", "skills", "model-overlays", "lib"]) {
+            cpSync(join(ROOT, directory), join(root, directory), {recursive: true});
+        }
+        writeFileSync(join(root, "skills", "plan", "sections", "explain-level-probe.md.tmpl"), "{{PREAMBLE}}\n");
+        /**
+         * 在隔离副本里按指定参数运行 Claude 构建，返回探测分段按二级标题切开的内容
+         * @param args 构建命令参数
+         */
+        const sections = (args: string[]): string[] => {
+            const result = Bun.spawnSync([process.execPath, join(root, "scripts", "gen-skill-docs.ts"), ...args], {
+                cwd: root,
+                env: {...process.env, PARAX_HOST: "claude"},
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            return readFileSync(join(root, "skills", "plan", "sections", "explain-level-probe.md"), "utf8").split(/\n(?=## )/);
+        };
+        const terseOnly = ["## Completeness", "## Confusion Protocol", "## Context Health (soft directive)"];
+        /**
+         * 判断一节是否属于简洁模式会改动的前言段
+         * @param section 以标题开头的一节文字
+         */
+        const changed = (section: string) => {
+            const heading = section.split("\n")[0]!;
+            return heading.startsWith("## Writing Style") || terseOnly.includes(heading);
+        };
+        const before = sections([]);
+        const after = sections(["--explain-level=terse"]);
+        expect(before.filter(changed)).toHaveLength(4);
+        expect(after.filter((section) => !changed(section))).toEqual(before.filter((section) => !changed(section)));
+        expect(after.filter(changed)).toEqual([
+            "## Writing Style\n\nTerse mode (build-time): skip jargon glossing, outcome-framing layer, and decision-impact closers. Lead with the answer.",
+        ]);
+    });
+});
+
+/**
+ * 复制一份可以安全构建的仓库副本
+ * @returns 副本目录和在副本里运行构建的函数
+ */
+function buildSandbox(): {root: string; build: (args?: string[], extraEnv?: Record<string, string>) => {exitCode: number; stdout: string; stderr: string}} {
+    const root = tempDir();
+    for (const directory of ["scripts", "hosts", "skills", "model-overlays", "lib", "docs"]) {
+        cpSync(join(ROOT, directory), join(root, directory), {recursive: true});
+    }
+    cpSync(join(ROOT, "llms.txt"), join(root, "llms.txt"));
+    /**
+     * 在副本里运行构建入口
+     * @param args 构建命令参数
+     * @param extraEnv 额外的环境变量
+     */
+    const build = (args: string[] = [], extraEnv: Record<string, string> = {}) => {
+        const env: Record<string, string> = {...process.env as Record<string, string>, PARAX_HOST: "claude"};
+        delete env["PARAX_STATE_ROOT"];
+        delete env["PARAX_GENERATED_ROOT"];
+        const result = Bun.spawnSync([process.execPath, join(root, "scripts", "gen-skill-docs.ts"), ...args], {
+            cwd: root, env: {...env, ...extraEnv}, stdout: "pipe", stderr: "pipe",
+        });
+        return {exitCode: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString()};
+    };
+    return {root, build};
+}
+
+describe("build entry rules", () => {
+    test("importing the build entry neither builds nor writes outputs", () => {
+        const {root} = buildSandbox();
+        const targets = ["skills/ship/SKILL.md", "skills/review/SKILL.md", "llms.txt", "docs/TODOS-format.md"]
+            .map((file) => join(root, file));
+        const before = targets.map((file) => statSync(file).mtimeMs);
+        const probe = Bun.spawnSync([
+            process.execPath,
+            "-e",
+            `const mod = require(${JSON.stringify(join(root, "scripts", "gen-skill-docs.ts"))}); console.log(typeof mod.renderTemplate === "function" ? "IMPORT_PURE" : "IMPORT_BROKEN");`,
+        ], {cwd: root, stdout: "pipe", stderr: "pipe"});
+        expect(probe.exitCode, probe.stderr.toString()).toBe(0);
+        expect(probe.stdout.toString()).toContain("IMPORT_PURE");
+        expect(probe.stdout.toString()).not.toContain("built ");
+        expect(targets.map((file) => statSync(file).mtimeMs)).toEqual(before);
+    });
+
+    test("ignores templates in hidden, node_modules, .git and dist directories under skills", () => {
+        const {root, build} = buildSandbox();
+        const ignored = [".hidden", "node_modules", ".git", "dist"];
+        for (const name of ignored) {
+            mkdirSync(join(root, "skills", name), {recursive: true});
+            writeFileSync(
+                join(root, "skills", name, "SKILL.md.tmpl"),
+                `---\nname: ignored-${name.replace(".", "")}\ndescription: |\n  Ignored template.\n---\n{{UNKNOWN_PLACEHOLDER}}\n`,
+            );
+        }
+        const result = build();
+        expect(result.exitCode, result.stderr).toBe(0);
+        for (const name of ignored) {
+            expect(existsSync(join(root, "skills", name, "SKILL.md"))).toBe(false);
+        }
+        expect(readFileSync(join(root, "llms.txt"), "utf8")).not.toContain("Ignored template.");
+        for (const name of ignored) {
+            mkdirSync(join(root, "skills", name, "sections"), {recursive: true});
+            writeFileSync(
+                join(root, "skills", name, "SKILL.md"),
+                `---\nname: ${name}\n---\n<!-- AUTO-GENERATED from ${name}/SKILL.md.tmpl — do not edit directly -->\n`,
+            );
+            writeFileSync(
+                join(root, "skills", name, "sections", "old.md"),
+                `<!-- AUTO-GENERATED from ${name}/sections/old.md.tmpl — do not edit directly -->\n`,
+            );
+        }
+        const checked = build(["--dry-run"]);
+        expect(checked.exitCode, checked.stderr).toBe(0);
+        expect(checked.stderr).not.toContain("orphan:");
+    });
+
+    test("a CRLF main template builds the same output as LF and the normal build prints its size summary first", () => {
+        const {root, build} = buildSandbox();
+        const lf = build();
+        expect(lf.exitCode, lf.stderr).toBe(0);
+        expect(lf.stdout).toContain("Token Budget (claude host)");
+        expect(lf.stdout).toContain("skills/learn/SKILL.md");
+        expect(lf.stdout).toContain("skills/ship/sections/tests.md");
+        expect(lf.stdout.indexOf("TOTAL")).toBeLessThan(lf.stdout.indexOf("built "));
+        const output = readFileSync(join(root, "skills/learn/SKILL.md"), "utf8");
+        const template = join(root, "skills/learn/SKILL.md.tmpl");
+        writeFileSync(template, readFileSync(template, "utf8").replaceAll("\n", "\r\n"));
+        const crlf = build();
+        expect(crlf.exitCode, crlf.stderr).toBe(0);
+        expect(readFileSync(join(root, "skills/learn/SKILL.md"), "utf8")).toBe(output);
+        const checked = build(["--dry-run"]);
+        expect(checked.exitCode, checked.stderr).toBe(0);
+        expect(checked.stdout).not.toContain("Token Budget");
+    });
+
+    test("builds only the Skills in the host generation list, together with their sections", () => {
+        const {root, build} = buildSandbox();
+        for (const skill of ["learn", "ship"]) {
+            rmSync(join(root, "skills", skill, "SKILL.md"), {force: true});
+        }
+        for (const file of readdirSync(join(root, "skills/ship/sections")).filter((name) => name.endsWith(".md"))) {
+            rmSync(join(root, "skills/ship/sections", file));
+        }
+        const hostFile = join(root, "hosts/claude.ts");
+        const source = readFileSync(hostFile, "utf8");
+        const anchor = "        skipSkills: [],\n";
+        expect(source.split(anchor)).toHaveLength(2);
+        writeFileSync(hostFile, source.replace(anchor, "        includeSkills: [\"learn\", \"ship\"],\n        skipSkills: [\"ship\"],\n"));
+        const result = build();
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain("built 1 SKILL.md");
+        expect(existsSync(join(root, "skills/learn/SKILL.md"))).toBe(true);
+        expect(existsSync(join(root, "skills/ship/SKILL.md"))).toBe(false);
+        expect(readdirSync(join(root, "skills/ship/sections")).filter((name) => name.endsWith(".md"))).toEqual([]);
+    });
+
+    test("a section template using PREAMBLE twice fails the build", () => {
+        const {root, build} = buildSandbox();
+        const section = join(root, "skills/ship/sections/tests.md.tmpl");
+        writeFileSync(section, `${readFileSync(section, "utf8")}\n{{PREAMBLE}}\n{{PREAMBLE}}\n`);
+        const result = build();
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("skills/ship/sections/tests.md.tmpl contains {{PREAMBLE}} 2 times");
+    });
+
+    test("a template error stops the build before either public file is written", () => {
+        const {root, build} = buildSandbox();
+        writeFileSync(join(root, "llms.txt"), "sentinel\n");
+        writeFileSync(join(root, "docs/TODOS-format.md"), "sentinel\n");
+        const template = join(root, "skills/learn/SKILL.md.tmpl");
+        writeFileSync(template, `${readFileSync(template, "utf8")}\n{{NOT_A_PLACEHOLDER}}\n`);
+        const result = build();
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("unknown placeholder {{NOT_A_PLACEHOLDER}}");
+        expect(readFileSync(join(root, "llms.txt"), "utf8")).toBe("sentinel\n");
+        expect(readFileSync(join(root, "docs/TODOS-format.md"), "utf8")).toBe("sentinel\n");
+        expect(result.stdout).not.toContain("Token Budget");
+
+        const output = tempDir();
+        mkdirSync(join(output, "docs"), {recursive: true});
+        writeFileSync(join(output, "llms.txt"), "sentinel\n");
+        writeFileSync(join(output, "docs/TODOS-format.md"), "sentinel\n");
+        const codex = build([], {PARAX_HOST: "codex", PARAX_GENERATED_ROOT: output});
+        expect(codex.exitCode).not.toBe(0);
+        expect(codex.stderr).toContain("unknown placeholder {{NOT_A_PLACEHOLDER}}");
+        expect(readFileSync(join(output, "llms.txt"), "utf8")).toBe("sentinel\n");
+        expect(readFileSync(join(output, "docs/TODOS-format.md"), "utf8")).toBe("sentinel\n");
+    });
+
+    test("a dry run reports stale public files without rewriting them", () => {
+        const {root, build} = buildSandbox();
+        expect(build().exitCode).toBe(0);
+        writeFileSync(join(root, "llms.txt"), "stale\n");
+        writeFileSync(join(root, "docs/TODOS-format.md"), "stale\n");
+        const checked = build(["--dry-run"]);
+        expect(checked.exitCode).toBe(1);
+        expect(checked.stderr).toContain("  llms.txt\n");
+        expect(checked.stderr).toContain("  docs/TODOS-format.md\n");
+        expect(readFileSync(join(root, "llms.txt"), "utf8")).toBe("stale\n");
+        expect(readFileSync(join(root, "docs/TODOS-format.md"), "utf8")).toBe("stale\n");
+
+        const output = tempDir();
+        const codex = {PARAX_HOST: "codex", PARAX_GENERATED_ROOT: output};
+        expect(build([], codex).exitCode).toBe(0);
+        writeFileSync(join(output, "llms.txt"), "stale\n");
+        writeFileSync(join(output, "docs/TODOS-format.md"), "stale\n");
+        const codexChecked = build(["--dry-run"], codex);
+        expect(codexChecked.exitCode).toBe(1);
+        expect(codexChecked.stderr).toContain("  llms.txt\n");
+        expect(codexChecked.stderr).toContain("  docs/TODOS-format.md\n");
+        expect(readFileSync(join(output, "llms.txt"), "utf8")).toBe("stale\n");
+        expect(readFileSync(join(output, "docs/TODOS-format.md"), "utf8")).toBe("stale\n");
+    });
+
+    test("trims long Claude descriptions by default, keeps them with full, and rejects bad catalog values", () => {
+        const {root, build} = buildSandbox();
+        const template = join(root, "skills/bdd/SKILL.md.tmpl");
+        const source = readFileSync(template, "utf8");
+        const description = source.match(/^description: \|\n(?:  .*\n)+/m)![0];
+        writeFileSync(template, source.replace(description,
+            "description: |\n  Scenario workflow: defines the Given/When/Then rules for clear and testable behavior scenarios.\n"
+            + "  Use as a Gherkin quality reference; plan-case applies these rules to an existing Plan.\n"));
+        const trimmed = build();
+        expect(trimmed.exitCode, trimmed.stderr).toBe(0);
+        const output = readFileSync(join(root, "skills/bdd/SKILL.md"), "utf8");
+        expect(output).toContain("description: \"Scenario workflow: defines the Given/When/Then rules for clear and testable behavior scenarios.\"\n");
+        const body = output.slice(output.indexOf("\n---\n") + 5);
+        expect(body).toMatch(/^<!-- AUTO-GENERATED[^\n]*\n<!-- Regenerate[^\n]*\n\n## When to invoke this skill\n\nUse as a Gherkin quality reference; plan-case applies these rules to an existing Plan\.\n/);
+        expect(output.split("## When to invoke this skill")).toHaveLength(2);
+
+        const full = build(["--catalog-mode=full"]);
+        expect(full.exitCode, full.stderr).toBe(0);
+        const fullOutput = readFileSync(join(root, "skills/bdd/SKILL.md"), "utf8");
+        expect(fullOutput).toContain("description: |\n  Scenario workflow: defines");
+        expect(fullOutput).not.toContain("## When to invoke this skill");
+
+        const shortTemplate = join(root, "skills/tdd/SKILL.md.tmpl");
+        const shortSource = readFileSync(shortTemplate, "utf8");
+        const shortBlock = shortSource.match(/^description: \|\n(?:  .*\n)+/m)![0];
+        const shortDescription = "description: |\n  Defines the test-first discipline. Use it in any code-writing task.\n";
+        writeFileSync(shortTemplate, shortSource.replace(shortBlock, shortDescription));
+        expect(build().exitCode).toBe(0);
+        const shortOutput = readFileSync(join(root, "skills/tdd/SKILL.md"), "utf8");
+        expect(shortOutput).toContain(shortDescription);
+        expect(shortOutput).not.toContain("## When to invoke this skill");
+
+        const before = readFileSync(join(root, "skills/bdd/SKILL.md"), "utf8");
+        for (const args of [["--catalog-mode"], ["--catalog-mode=wide"]]) {
+            const rejected = build(args);
+            expect(rejected.exitCode).toBe(1);
+            expect(rejected.stderr).toContain("--catalog-mode requires trim or full");
+        }
+        expect(readFileSync(join(root, "skills/bdd/SKILL.md"), "utf8")).toBe(before);
+    });
+
+    test("trims every description shape and writes frontmatter that parses back", () => {
+        const {root, build} = buildSandbox();
+        const longLead = "Regenerates the scenario bridge against files like Bridge.swift and TODOS.md, walking every target listed in Project.xcodeproj while preserving v1.45.0.0 compatibility shims and the long tail of settings.";
+        expect(longLead.length).toBeGreaterThan(200);
+        const cases: Record<string, string> = {
+            bdd: "Scenario workflow: defines the Given/When/Then rules for clear and testable behavior scenarios.\n"
+                + "Use as a Gherkin quality reference.\n\nThe second paragraph keeps the routing words for plan-case.",
+            tdd: "Mentions DESIGN.md and https://example.com/docs/v2 in the lead sentence of this description. "
+                + "Use when asked to run the red, green and refactor loop on a change.",
+            checklists: "A long fragment with no sentence terminator drifting on and on across many words "
+                + "for an unusual frontmatter shape that keeps going well past the limit",
+            "context-save": `${longLead} Use when asked to save the current work.`,
+            "context-restore": "Restores a saved project checkpoint and shows its work, decisions, and next steps "
+                + "without executing any of them. Short tail.",
+        };
+        for (const [skill, description] of Object.entries(cases)) {
+            const template = join(root, "skills", skill, "SKILL.md.tmpl");
+            const source = readFileSync(template, "utf8");
+            const block = source.match(/^description: \|\n(?:  .*\n)+/m)![0];
+            const indented = description.split("\n").map((line) => (line ? `  ${line}` : "")).join("\n");
+            writeFileSync(template, source.replace(block, `description: |\n${indented}\n`));
+        }
+        const result = build();
+        expect(result.exitCode, result.stderr).toBe(0);
+        /**
+         * 读出生成文件 frontmatter 里的简介和裁短后插入的一节
+         * @param skill Skill 目录名
+         * @returns 解析后的简介和插入的用途说明
+         */
+        const read = (skill: string): {description: string; routing: string | null} => {
+            const output = readFileSync(join(root, "skills", skill, "SKILL.md"), "utf8");
+            const end = output.indexOf("\n---\n");
+            const frontmatter = Bun.YAML.parse(output.slice(4, end)) as {description: string};
+            const section = output.slice(end).match(/<!-- Regenerate[^\n]*\n\n## When to invoke this skill\n\n([\s\S]*?)\n\n/);
+            return {description: frontmatter.description, routing: section ? section[1]! : null};
+        };
+
+        const paragraphs = read("bdd");
+        expect(paragraphs.description).toBe("Scenario workflow: defines the Given/When/Then rules for clear and testable behavior scenarios.");
+        expect(paragraphs.routing).toBe("Use as a Gherkin quality reference. The second paragraph keeps the routing words for plan-case.");
+        expect(readFileSync(join(root, "skills/bdd/SKILL.md"), "utf8").split("\n---\n")[0]).not.toContain("second paragraph");
+
+        const periods = read("tdd");
+        expect(periods.description).toBe("Mentions DESIGN.md and https://example.com/docs/v2 in the lead sentence of this description.");
+        expect(periods.routing).toBe("Use when asked to run the red, green and refactor loop on a change.");
+
+        const words = cases.checklists!.split(" ");
+        const fragment = read("checklists");
+        expect(fragment.description).toBe(words.slice(0, 20).join(" "));
+        expect(fragment.routing).toBe(words.slice(20).join(" "));
+
+        const long = read("context-save");
+        expect(long.description.endsWith("...")).toBe(true);
+        expect(long.description.length).toBeLessThanOrEqual(200);
+        expect(long.description).toContain("TODOS.md");
+        expect(long.routing).toBe("Use when asked to save the current work.");
+
+        const kept = read("context-restore");
+        expect(kept.description).toBe(`${cases["context-restore"]}\n`);
+        expect(kept.routing).toBeNull();
+    });
+
+    test("warns about an oversized SKILL.md in both modes without changing the result", () => {
+        const {root, build} = buildSandbox();
+        const template = join(root, "skills/learn/SKILL.md.tmpl");
+        writeFileSync(template, `${readFileSync(template, "utf8")}\n${"Filler line for the size reminder.\n".repeat(5000)}`);
+        const built = build();
+        expect(built.exitCode, built.stderr).toBe(0);
+        expect(built.stderr).toContain("size warning: skills/learn/SKILL.md is");
+        const checked = build(["--dry-run"]);
+        expect(checked.exitCode, checked.stderr).toBe(0);
+        expect(checked.stderr).toContain("size warning: skills/learn/SKILL.md is");
+    });
+
+    test("leaves retired Claude outputs in a normal build and lists them in a dry run", () => {
+        const {root, build} = buildSandbox();
+        const retired = join(root, "skills/retired");
+        mkdirSync(retired);
+        const content = "---\nname: retired\n---\n<!-- AUTO-GENERATED from retired/SKILL.md.tmpl — do not edit directly -->\n";
+        writeFileSync(join(retired, "SKILL.md"), content);
+        expect(build().exitCode).toBe(0);
+        expect(readFileSync(join(retired, "SKILL.md"), "utf8")).toBe(content);
+        const checked = build(["--dry-run"]);
+        expect(checked.exitCode).toBe(1);
+        expect(checked.stderr).toContain("orphan: skills/retired/SKILL.md");
+        expect(readFileSync(join(retired, "SKILL.md"), "utf8")).toBe(content);
+    });
+
+    test("refuses a Codex build without an output directory", () => {
+        const {root, build} = buildSandbox();
+        const result = build([], {PARAX_HOST: "codex"});
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("PARAX_GENERATED_ROOT is required for the codex host");
+        expect(existsSync(join(root, ".agents"))).toBe(false);
+    });
+
+    test("skips a Codex Skill whose output directory links back to its Claude output", () => {
+        const {root, build} = buildSandbox();
+        const outputRoot = tempDir();
+        mkdirSync(join(outputRoot, ".agents/skills"), {recursive: true});
+        symlinkSync(join(root, "skills/learn"), join(outputRoot, ".agents/skills/parax-learn"));
+        const before = readFileSync(join(root, "skills/learn/SKILL.md"), "utf8");
+        const result = build([], {PARAX_HOST: "codex", PARAX_GENERATED_ROOT: outputRoot});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain("SKIPPED (symlink loop): .agents/skills/parax-learn/SKILL.md");
+        expect(readFileSync(join(root, "skills/learn/SKILL.md"), "utf8")).toBe(before);
+        expect(existsSync(join(root, "skills/learn/agents"))).toBe(false);
+        expect(existsSync(join(outputRoot, ".agents/skills/parax-plan/SKILL.md"))).toBe(true);
+    });
+
+    test("external hosts replace tool names after path rewrites", () => {
+        const host = structuredClone(getHostConfig("codex"));
+        host.pathRewrites = [{from: "${PARAX_ROOT}", to: "/runtime"}];
+        host.toolRewrites = {"/runtime/bin/": "/tools/"};
+        const generated = buildExternalSkill(host, "learn", join(ROOT, "skills/learn/SKILL.md.tmpl"), ROOT, tempDir());
+        expect(generated.symlinkLoop).toBe(false);
+        expect(generated.files[0]!.content).toContain("/tools/parax-");
+        expect(generated.files[0]!.content).not.toContain("/runtime/bin/");
     });
 });
 

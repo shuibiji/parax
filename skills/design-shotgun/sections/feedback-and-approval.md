@@ -6,10 +6,13 @@ If every image failed, regenerate or stop; there is nothing to compare or approv
 
 ### Design Setup
 
-Use the entry's complete confirmed briefs, exact design directory, and current original-label/path list.
-Keep those inputs and every actual command result through this loop. The entry determines its count
-and direction differences. All formal images are `variant-<LABEL>.png` in the selected directory under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`.
+At the entry, only check the image capability and keep that result. Generate only after the entry's
+complete design brief, exact design directory, and original-label/path list are confirmed, reusing this
+round's successful capability check. Keep those inputs and every actual command result through this
+loop. The entry determines its count and direction differences. All formal images, the Board, its
+feedback, and the approval live in this run's design directory under
+`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`, as `variant-<LABEL>.png`; Taste lives in
+`taste-profile.json` in the same project directory.
 
 Check the Codex image backend with `command -v codex`. For each complete brief, run:
 
@@ -32,22 +35,31 @@ not establish the current disk contents. Report changed paths and the first unfi
 
 ### Generate and Inspect
 
-Generate serially from the confirmed list, finishing each output before the next. Preserve labels even
-when the input order changes. A file left by an earlier call is not proof of this call's success.
-Use only exact successful output paths from this round, or the explicit Revisit list. Only after explicit user agreement, remove a failed item from the current list. Keep a nonempty
-list and preserve every retained original label and exact target path. Leave existing PNGs on disk.
-For example, removing failed B from A/B/C leaves A/C, and selecting C still means variant-C.png.
+Generate the variants in parallel: dispatch one subagent per variant, each using this host's
+image entry above with its own complete brief and exact target path. Each subagent generates its
+image, inspects it as described below, and retries within these limits: when rate-limited, wait a few
+seconds and retry, at most 3 times; when the command succeeds but the output is missing or empty,
+retry once; when inspection fails, regenerate once. Wait for every subagent's actual result. If every
+variant failed, switch to generating them one by one in order and tell the user.
 
-Read every actual image and compare it with its full brief: legible and correctly spelled headings,
-labels and body copy; required elements in a complete layout; coherent hierarchy and a usable interface
-rather than a collage. Retain one inspection result for every item:
+Preserve labels even when the input order changes. A file left by an earlier call is not proof of this
+call's success. Use only exact successful output paths from this round, or the explicit Revisit list.
+Only after explicit user agreement, remove an item whose retries are exhausted from the current
+list. Keep a nonempty list and preserve every retained original label and exact target path. Leave
+existing PNGs on disk. For example, removing failed B from A/B/C leaves A/C, and selecting C still
+means variant-C.png.
+
+Read every actual image and compare it with its full brief: headings, labels and body copy are legible
+with no misspellings; every required element is present; the layout and interface are coherent and
+look like a real product interface rather than a collage. A concrete problem counts as a failed
+inspection: regenerate that image. Retain one inspection result for every item:
 
 ```json
 {"pass":true,"issues":""}
 ```
 
-Use `{"pass":false,"issues":"<concrete issue>"}` for a failed inspection and offer regeneration.
-Apply the same failed-item rule to generation and inspection failures. If inspection is unavailable,
+Use `{"pass":false,"issues":"<concrete issue>"}` for a failed inspection. Apply the same retry and
+failed-item rules to generation and inspection failures. If inspection is unavailable,
 use `pass:true` with an explicit skipped warning in `issues`; continuation proves no image quality.
 An output path or successful generation never substitutes for this inspection.
 
@@ -110,9 +122,9 @@ bun ${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
 
 Omit `--reason` when no reason was confirmed. Only actual `fonts: ...; colors: ...; layouts: ...;
 aesthetics: ...` clauses supply dimensions; ordinary text or no reason records only the session.
-Non-selection, low ratings, failed images, and regeneration do not by themselves mean rejection.
-The writer retains both sides of a strong preference conflict. Show its actual conflict and confirm
-the current choice, then continue the pending regeneration or final approval step.
+`taste show` returns the liked and explicitly disliked fonts, colors, layouts, and aesthetics, with
+confidence decayed at read time. Non-selection, low ratings, failed images, and regeneration do not by
+themselves mean rejection. Then continue the pending regeneration or final approval step.
 
 For a pending regeneration, consume and delete only the current request after retaining its full
 feedback, original briefs, original labels, and any explicitly agreed removal:
@@ -122,8 +134,8 @@ rm -- "$_DESIGN_DIR/feedback-pending.json" || exit $?
 ```
 
 A direct regeneration reply has no file to delete. Merge confirmed feedback into each complete brief,
-retain the same source analysis, regenerate serially at the same retained target paths, and inspect
-again. Update `_DESIGN_IMAGES` only from the resulting retained list. Render without a new publication:
+retain the same source analysis, regenerate at the same retained target paths with this entry's
+generation rule above, and inspect again. Update `_DESIGN_IMAGES` only from the resulting retained list. Render without a new publication:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-design.ts compare \
@@ -178,7 +190,17 @@ reads the five fields `approved_variant`, `feedback`, `date`, `screen`, and `bra
 readback matches the confirmed label, feedback, and screen; combine it with the exact directory to
 identify `variant-<approved_variant>.png`. Only then remove `DESIGN_APPROVAL_INPUT`.
 
-Only after this round's strict approval read succeeds, update Taste using the exact selected PNG:
+Only after this round's strict approval read succeeds, handle Taste before returning to the entry.
+Read the current preferences:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
+```
+
+When the approved choice conflicts with an existing strong preference, explain the conflict and ask
+the user whether to update the long-term preference or use this choice only this time. Only this
+time: keep the saved approval and write no Taste. Update, or no conflict: record the approval with the
+exact selected PNG and read it back:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-design.ts taste approved "<exact approved image path>" --reason "<confirmed reason>" || exit $?
@@ -188,8 +210,7 @@ bun ${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
 The same optional-reason and actual-dimension rules apply. Reading an existing approval as input does
 not record another approval session. A Taste write or read failure preserves previous successful
 steps and stops this loop or subsequent publication. If the write succeeded, finish only `taste show`;
-if its result is unconfirmed, report that and do not replay the update. Keep and resolve both sides
-of any reported conflict with the user before returning to the entry's next step.
+if its result is unconfirmed, report that and do not replay the update.
 
 Return the strict approval, exact selected PNG, confirmed direction and still-valid constraints to
 the entry. On any write/read failure preserve the actual successful steps and stop before its next

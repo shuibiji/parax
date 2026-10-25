@@ -289,7 +289,7 @@ periodic("real Codex production continuity", () => {
                 "-c",
                 'sandbox_mode="read-only"',
                 "-c",
-                "tools.web_search=true",
+                'web_search="cached"',
                 "--json",
             ]);
 

@@ -1,12 +1,10 @@
 /**
- * @fileoverview 构建 AI 不会真正思考和创新的前言规则
+ * @fileoverview 生成前言里“AI 只是待验证的提议”一节
  */
 
 /**
- * 生成前言阶段的 AI 能力判断
- *
- * 由所有带 PREAMBLE 的 Skills 消费，用于要求方案先查实再实现
- * @returns AI 能力判断和对应的证据要求
+ * 生成先看已有做法、再找反证、证据够才完整实现的规则
+ * @returns AI 只是待验证的提议一节
  */
 export function genAiIsADumbass(): string {
     return `## AI Knows a Lot. It Is Still a Dumbass.
@@ -21,13 +19,17 @@ created, or implemented. AI can retrieve, vary, and recombine those parts. A res
 design, or program may be impressive and may never have existed in that exact form, but novelty does
 not prove invention, understanding, or judgment. An impressive result may be a lucky recombination.
 
-Therefore, ParaX must not begin by asking AI to invent a solution and then build it. Start with the
-current code and with approaches that already exist in the real world. Establish what they solve,
+Therefore, ParaX starts with the current code and with approaches that already exist in the real
+world. Establish what they solve,
 why they work, which conditions they require, and whether those conditions match the current problem.
 Then search for evidence that could prove the proposed approach wrong.
 
 Fully implement only a solution that has a verified basis, evidence of feasibility, and survives
-counter-evidence. If no sufficiently similar and validated basis exists, say so plainly. Explore only
+counter-evidence. Do not adopt an existing approach that does not fit the current conditions, lacks
+evidence of feasibility, or is overturned by counter-evidence; when the evidence is insufficient,
+say what is missing. When the available evidence cannot settle on one approach, lay out each
+approach's conditions and risks and let the user decide. If no sufficiently similar and validated
+basis exists, say so plainly. Explore only
 when the user explicitly authorizes experimentation. Label that work as exploration, test it, and
 never present a plausible recombination as a mature solution.`;
 }

@@ -80,8 +80,9 @@ bun \${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
 \`\`\`
 
 Compare \`proposedDesign\` with the complete confirmed proposal and ordered decision history. The
-writer owns the unique Proposed DESIGN.md node and its four-tilde Markdown fence. For the visual
-path only, stage nonempty semantic text at the managed \`DESIGN_DIRECTION_INPUT\`: exact approved
+writer owns the unique Proposed DESIGN.md node and its four-tilde Markdown fence. Only when this
+round obtained a valid image approval, stage nonempty semantic text at the managed
+\`DESIGN_DIRECTION_INPUT\`: exact approved
 directory and PNG, confirmed feedback, specific typography/color/spacing values, and all still-valid
 direction constraints. Do not include an outer Plan heading. Then execute:
 
@@ -101,8 +102,9 @@ bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
 
 Verify the published path, complete proposed system, and applicable direction, then clear consumed
 temporary inputs. Plan output leaves root DESIGN.md unchanged. Retain every confirmed successful
-step on failure. When only a reader is unfinished, finish it instead of replaying the writer; an
-unconfirmed write result is not authority to repeat publication.`;
+step on failure. When only a reader is unfinished, finish it instead of replaying the writer; when a
+write result is unconfirmed, check it with the existing reader first and do not repeat publication
+automatically.`;
     } else if (mode === "html" || mode === "review") {
         writePolicy = `${mode === "html"
             ? "At Save, offer Create / Skip only when root DESIGN.md is absent. An existing system constrains this page: end this optional export stage without preparing an update. Continue with the staging steps below only after the user selects Create for a missing root file."
@@ -126,7 +128,10 @@ bun \${PARAX_ROOT}/bin/parax-design.ts system check
 \`\`\`
 
 Require successful writes and exact complete-content readback against the approved preview.
-This text confirmation does not create an image approval. Skip leaves root DESIGN.md unchanged.`;
+This text confirmation does not create an image approval. Skip leaves root DESIGN.md unchanged.
+On failure, stop at the actual error and keep the steps that already succeeded. When the write
+succeeded and only the readback is unfinished, run only \`system check\`; when the write result is
+unconfirmed, check it with \`system check\` first and do not repeat the write automatically.`;
     } else {
         writePolicy = `This workflow is a consumer. Do not create or overwrite root \`DESIGN.md\`.`;
     }

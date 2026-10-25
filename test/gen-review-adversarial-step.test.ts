@@ -4,7 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {tmpdir} from "node:os";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {genReviewAdversarialStep} from "../scripts/resolvers/gen-review-adversarial-step.ts";
 
@@ -24,13 +24,151 @@ describe("gen-review-adversarial-step", () => {
         expect(output).toContain("the skip\nbranch must not fire");
     });
     test("counts model sources rather than repeated passes", () => {
-        const output = genReviewAdversarialStep();
-        expect(output).toContain("Pass 2 and Pass 3 cannot confirm each other");
+        const output = genReviewAdversarialStep().replace(/\s+/g, " ");
+        expect(output).toContain("Pass 2 and Pass 3 are the same Codex source and cannot confirm each other.");
         expect(output).toContain("If ALL passes failed, do NOT persist");
-        expect(output).toContain("With one usable outside voice, consensus is N/A");
+        expect(output).toContain("With one usable source both consensus counts are zero.");
+    });
+
+    test("reads the Codex switch and availability before any pass", () => {
+        const output = genReviewAdversarialStep();
+        expect(output.indexOf("### Codex switch and availability (read before any pass)")).toBeLessThan(output.indexOf("### Pass 1"));
+    });
+
+    test("both reviewers read the same material without the primary review or each other's output", () => {
+        const output = genReviewAdversarialStep().replace(/\s+/g, " ");
+        expect(output).toContain("Pass 1 and Pass 2 read this same material.");
+        expect(output).toContain("The material carries no primary-review or checklist conclusions and no other reviewer's output.");
+        expect(output).toContain("The Codex adversarial pass reads the complete diff with `git diff \"$DIFF_BASE\"` and each untracked file in full, including tests and fixtures.");
+        expect(output).toContain("the Claude subagent reads non-test, non-fixture source in full with `git diff \"$DIFF_BASE\" -- . ':(exclude)*test*' ':(exclude)*fixture*' ':(exclude)*.spec.*'`");
+        expect(output).toContain("it reviews test and fixture changes in SUMMARY mode only");
+        expect(output).not.toContain("Contextual Review Context");
+    });
+
+    test("asks for production failure modes and a closing Recommendation from both adversarial reviewers", () => {
+        const output = genReviewAdversarialStep().replace(/\s+/g, " ");
+        expect(output).toContain("edge cases, race conditions, security holes, resource leaks, failure paths, silent data corruption, logic that silently produces wrong results, error handling that swallows failures, and untrusted input used as trusted.");
+        expect(output).toContain("Each adversarial reviewer ends with ONE line: `Recommendation: <action> because <specific finding or no-fix rationale>`.");
+    });
+
+    test("routes Claude FIXABLE findings to Fix-First and shows Codex output verbatim as information", () => {
+        const output = genReviewAdversarialStep().replace(/\s+/g, " ");
+        expect(output).toContain("FIXABLE findings flow into the same Fix-First pipeline as the structured review; INVESTIGATE findings are informational.");
+        expect(output).toContain("Present usable output verbatim under `CODEX ADVERSARIAL REVIEW:`; it is informational.");
+    });
+
+    test("the P1 gate re-runs the structured check after a fix and Ship also re-runs the tests", () => {
+        const output = genReviewAdversarialStep().replace(/\s+/g, " ");
+        expect(output).toContain("A) Investigate and fix now (recommended) B) Continue — the review still completes");
+        expect(output).toContain("Select A: address the findings, then re-run the structured check to verify; in Ship, also re-run the tests because the code changed.");
+    });
+
+    test("synthesizes by source: confirmed first, disagreements listed, single-source findings by their own rule", () => {
+        const output = genReviewAdversarialStep().replace(/\s+/g, " ");
+        expect(output).toContain("The same finding raised by both → **CONFIRMED**; fix these first.");
+        expect(output).toContain("Opposite judgments of the same point → **DISAGREE**; list both views.");
+        expect(output).toContain("A finding raised by only one source follows that source's rule");
+        expect(output).toContain("Claude FIXABLE findings and CONFIRMED findings enter Fix-First.");
+        expect(output).toContain("A finding raised by more than one of the primary review, the Claude subagent, and Codex is high confidence; fix these first.");
+        expect(output).toContain("The two consensus counts still compare only the Claude subagent and Codex.");
+        expect(output).not.toContain("Unresolved adversarial findings block APPROVE");
+    });
+
+    test("records the gate from the structured check, availability and diff size", () => {
+        const output = genReviewAdversarialStep().replace(/\s+/g, " ");
+        expect(output).toContain("GATE: \"pass\" or \"fail\" when Pass 3 completed, by whether it found a P1; \"informational\" when Pass 3 was required but Codex was disabled or unavailable, or Pass 3 failed; \"skipped\" when `baseState` is `resolved` or `worktree-only`, `diffLines < 200`, and the user did not request it.");
+        expect(output).toContain("SOURCE records only the model sources that returned a usable result; failed attempts are reported but are not sources.");
     });
 });
 
+/**
+ * 用假 codex 执行生成的结构化检查命令
+ * @param mode 假 codex 的输出方式
+ * @param withoutTimeoutTool 是否让 PATH 里没有 gtimeout 和 timeout
+ */
+function runStructuredReview(
+    mode: "p1" | "clean" | "empty" | "fail" | "hang",
+    withoutTimeoutTool = false,
+): {stdout: string; args: string[]} {
+    const root = mkdtempSync(join(tmpdir(), "parax-structured-review-"));
+    const repo = join(root, "repo");
+    const home = join(root, "home");
+    const fakeBin = join(root, "bin");
+    const argsFile = join(root, "codex-args.txt");
+    mkdirSync(repo);
+    mkdirSync(home);
+    mkdirSync(join(home, "tmp"));
+    mkdirSync(fakeBin);
+    writeFileSync(join(fakeBin, "codex"), [
+        "#!/usr/bin/env bash",
+        `printf '%s\\n' "$@" > "${argsFile}"`,
+        'case "$FAKE_CODEX_MODE" in',
+        "  p1) echo '- [P1] Unchecked input in parser.ts:12' ;;",
+        "  clean) echo 'No blocking findings.' ;;",
+        "  empty) ;;",
+        "  fail) echo 'error: not logged in' >&2; exit 1 ;;",
+        "  hang) exec sleep 30 ;;",
+        "esac",
+        "",
+    ].join("\n"), {mode: 0o755});
+    const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        HOME: home,
+        TMPDIR: join(home, "tmp"),
+        PARAX_STATE_ROOT: join(home, ".parax"),
+        PATH: withoutTimeoutTool ? `${fakeBin}:${toolBin(root)}` : `${fakeBin}:${process.env["PATH"] ?? ""}`,
+        FAKE_CODEX_MODE: mode,
+    };
+    for (const key of Object.keys(env)) {
+        if (key.startsWith("GIT_")) {
+            delete env[key];
+        }
+    }
+    try {
+        const init = spawnSync("git", ["init", "-q", "-b", "main"], {cwd: repo, env, encoding: "utf8"});
+        expect(init.status, init.stderr).toBe(0);
+        const output = genReviewAdversarialStep();
+        const block = output.slice(output.indexOf("### Pass 3")).match(/```bash\n([\s\S]*?)```/)?.[1];
+        expect(block).toBeDefined();
+        const script = block!.replaceAll("<base>", "main").replaceAll("sleep 540", "sleep 1");
+        const result = spawnSync("bash", ["-c", script], {cwd: repo, env, encoding: "utf8", timeout: 20000});
+        expect(result.status, result.stderr).toBe(0);
+        return {stdout: result.stdout, args: readFileSync(argsFile, "utf8").trimEnd().split("\n")};
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
+}
+
+/**
+ * 建一个只放结构化检查所需工具、不含超时工具的目录
+ * @param root 本次测试的临时目录
+ */
+function toolBin(root: string): string {
+    const dir = join(root, "tools");
+    mkdirSync(dir);
+    for (const tool of ["bash", "sleep", "git", "mkdir", "mktemp", "cat", "tr", "grep", "tail", "rm"]) {
+        const path = spawnSync("bash", ["-c", `command -v ${tool}`], {encoding: "utf8"}).stdout.trim();
+        symlinkSync(path, join(dir, tool));
+    }
+    return dir;
+}
+
+test("stops a hung structured review at the deadline without a timeout tool", () => {
+    const {stdout, args} = runStructuredReview("hang", true);
+    expect(stdout).toContain("STRUCTURED_REVIEW: failed | exit: 124");
+    expect(args).toEqual(["review", "--base", "main", "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"']);
+});
+
+test.each([
+    ["p1", "STRUCTURED_REVIEW: ok | has_p1: true"],
+    ["clean", "STRUCTURED_REVIEW: ok | has_p1: false"],
+    ["empty", "STRUCTURED_REVIEW: failed | exit: 0"],
+    ["fail", "STRUCTURED_REVIEW: failed | exit: 1"],
+] as const)("runs the generated structured review against the base branch with fake codex output %s", (mode, status) => {
+    const {stdout, args} = runStructuredReview(mode);
+    expect(stdout).toContain(status);
+    expect(args).toEqual(["review", "--base", "main", "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"']);
+});
 
 test.each([50, 200])("counts %i added and removed increment lines in generated Bash", (count) => {
     const root = mkdtempSync(join(tmpdir(), "parax-diff-scale-"));
@@ -71,6 +209,54 @@ test.each([50, 200])("counts %i added and removed increment lines in generated B
             .toBe(`${count / 2}\t${count / 2}\tcounter.ts`);
         expect(run(["bash", "-c", script]))
             .toContain(`baseState: worktree-only | diffLines: ${count}`);
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
+
+test("reports no-diff on a clean branch and counts branch, staged and untracked lines in generated Bash", () => {
+    const root = mkdtempSync(join(tmpdir(), "parax-diff-state-"));
+    const repo = join(root, "repo");
+    const home = join(root, "home");
+    mkdirSync(repo);
+    mkdirSync(home);
+    mkdirSync(join(home, "tmp"));
+    const env: NodeJS.ProcessEnv = {...process.env, HOME: home, TMPDIR: join(home, "tmp"), PARAX_STATE_ROOT: join(home, ".parax")};
+    for (const key of Object.keys(env)) {
+        if (key.startsWith("GIT_")) {
+            delete env[key];
+        }
+    }
+    /**
+     * 在隔离仓库运行命令并检查退出码
+     * @param args 完整命令参数
+     */
+    const run = (args: string[]): string => {
+        const result = spawnSync(args[0]!, args.slice(1), {cwd: repo, env, encoding: "utf8"});
+        expect(result.status, result.stderr).toBe(0);
+        return result.stdout;
+    };
+    try {
+        run(["git", "init", "-q", "-b", "main"]);
+        run(["git", "config", "user.name", "fixture"]);
+        run(["git", "config", "user.email", "fixture@example.test"]);
+        writeFileSync(join(repo, "a.ts"), "one\n");
+        writeFileSync(join(repo, "b.ts"), "one\n");
+        run(["git", "add", "a.ts", "b.ts"]);
+        run(["git", "commit", "-qm", "seed"]);
+        run(["git", "checkout", "-qb", "topic"]);
+        const block = genReviewAdversarialStep().match(/```bash\n([\s\S]*?)```/)?.[1];
+        expect(block).toBeDefined();
+        const script = block!.replaceAll("<base>", "main")
+            .replaceAll("${PARAX_ROOT}", join(import.meta.dir, ".."));
+        expect(run(["bash", "-c", script])).toContain("baseState: no-diff | diffLines: 0");
+
+        writeFileSync(join(repo, "a.ts"), "one\ntwo\nthree\nfour\n");
+        run(["git", "commit", "-qam", "branch change"]);
+        writeFileSync(join(repo, "b.ts"), "one\ntwo\nthree\n");
+        run(["git", "add", "b.ts"]);
+        writeFileSync(join(repo, "c.ts"), "1\n2\n3\n4\n");
+        expect(run(["bash", "-c", script])).toContain("baseState: resolved | diffLines: 9");
     } finally {
         rmSync(root, {recursive: true, force: true});
     }

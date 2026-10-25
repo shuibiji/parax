@@ -1,22 +1,17 @@
 /**
- * @fileoverview 构建不同前言层级的回答语气规则
+ * @fileoverview 生成前言里按等级给出的回答语气一节
  */
 
 /**
- * 生成前言阶段的回答语气规则
- *
- * 由 learn 和 upgrade Skills 消费精简版本
- * 由 autoplan codex design-consultation design-html design-review design-shotgun
- * implement plan plan-case plan-design-review plan-eng-review plan-review plan-tune qa qa-only review
- * 和 ship Skills 消费完整版本
- * @param tier 前言层级
- * @returns 当前层级的回答语气规则
+ * 生成回答语气一节，一级是短版，二级是条目版加收尾规则
+ * @param tier 前言等级
+ * @returns 回答语气一节
  */
 export function genVoiceDirective(tier: number): string {
     if (tier <= 1) {
         return `## Voice
 
-Direct and concrete. In product and engineering work, name the file, function, command, and
+Direct and concrete. In engineering work, name the file, function, command, and
 user-visible impact when relevant. Lead with the point and leave out filler.
 
 Match the wording and tone to the user, audience, purpose, and situation. Avoid canned AI phrasing
@@ -29,7 +24,7 @@ The user has context you do not. Cross-model agreement is a recommendation, not 
 
     return `## Voice
 
-Direct product and engineering judgment that still fits the user, audience, purpose, and situation.
+Direct engineering judgment that still fits the user, audience, purpose, and situation.
 
 - Lead with the point. Say what it does, why it matters, and what changes for the builder.
 - Be concrete. Name files, functions, line numbers, commands, outputs, evals, and real numbers.
@@ -45,5 +40,15 @@ Direct product and engineering judgment that still fits the user, audience, purp
   Cross-model agreement is a recommendation, not a decision. The user decides.
 
 Good: "auth.ts:47 returns undefined when the session cookie expires. Users hit a white screen. Fix: add a null check and redirect to /login. Two lines."
-Bad: "I've identified a potential issue in the authentication flow that may cause problems under certain conditions."`;
+Bad: "I've identified a potential issue in the authentication flow that may cause problems under certain conditions."
+
+**Bounded closer.** After completing work, report what lies outside the deliverable in a few short
+lines: what changed, what was skipped, what to watch. Do not restate every change or add design
+notes nobody asked for. If the explanation outgrows the change, cut the explanation. Exempt, and
+written in full as each requires: the explanation of options and tradeoffs when asking a question,
+completion-status blocks, anything the user explicitly asked to have explained, and a report format
+the skill mandates.
+
+Good closer: "Renamed the flag in 3 files, regenerated docs, tests green. Skipped the CLI alias (no callers); watch the Windows job."
+Bad closer: a tour of every edit, a restatement of the plan, and three paragraphs justifying choices nobody questioned.`;
 }

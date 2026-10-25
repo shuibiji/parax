@@ -1,38 +1,66 @@
 /**
- * @fileoverview 验证证据分级、调查深度和提问条件
+ * @fileoverview 验证先查证据一节的证据要求、三层知识、复用顺序和修根因规则
  */
 import {describe, expect, test} from "bun:test";
 
 import {genSearchBeforeBuilding} from "../scripts/resolvers/preamble/gen-search-before-building.ts";
 
-const OUTPUT = genSearchBeforeBuilding("${PARAX_ROOT}");
+const RAW = genSearchBeforeBuilding("${PARAX_ROOT}");
+const OUTPUT = RAW.replace(/\s+/g, " ");
 
 describe("genSearchBeforeBuilding", () => {
-    test("requires graded evidence for claims", () => {
-        expect(OUTPUT).toContain("**Core rule: claims about code behavior, technical facts, feasibility, risk, and execution results\nneed evidence.");
-        expect(OUTPUT).toContain("1. **Layer 1 (Established convention)**");
-        expect(OUTPUT).toContain("2. **Layer 2 (Emerging practice)**");
-        expect(OUTPUT).toContain("3. **Layer 3 (First principles)**");
+    test("requires evidence for technical claims and a source and certainty for anything not directly confirmed", () => {
+        expect(OUTPUT).toContain("claims about code behavior, technical facts, feasibility, risk, and execution results need evidence.");
+        expect(OUTPUT).toContain("A conclusion that relies on outside material or on reasoning states its source and how certain it is.");
     });
 
-    test("treats user goals as requirements and asks about conflicts", () => {
-        expect(OUTPUT).toContain("Treat the user's stated goals, preferences, and constraints as requirements, not claims they must\nprove.");
-        expect(OUTPUT).toContain("show the\nconflict and ask the user to resolve it");
+    test("cites a directly confirmed fact as valid evidence", () => {
+        expect(OUTPUT).toContain("A fact already confirmed by reading the source or running it is cited as valid evidence (path, line, and snippet, or the execution result).");
     });
 
-    test("matches investigation depth to the task", () => {
-        expect(OUTPUT).toContain("Do not scan the\nwhole repository");
-        expect(OUTPUT).toContain("Escalate only when local evidence reveals wider impact");
+    test("treats user goals as requirements and asks the user to decide conflicts", () => {
+        expect(OUTPUT).toContain("Treat the user's stated goals, preferences, and constraints as requirements, not claims they must prove.");
+        expect(OUTPUT).toContain("show the conflict and ask the user to decide.");
+    });
+
+    test("describes the three layers as tried and true, new and popular, and first principles", () => {
+        expect(OUTPUT).toContain("**Layer 1 (Tried and true)** — standard patterns and battle-tested approaches. Don't reinvent them, but don't assume the obvious answer is right either; checking costs almost nothing.");
+        expect(OUTPUT).toContain("**Layer 2 (New and popular)** — current practices, articles, and ecosystem trends. Search for them and scrutinize what you find");
+        expect(OUTPUT).toContain("Search results inform your judgment; they are not conclusions.");
+        expect(OUTPUT).toContain("**Layer 3 (First principles)** — insight reasoned from the specific problem at hand. The most valuable layer: prize it, label it as reasoning, and test it.");
     });
 
     test("lists the valid evidence types", () => {
-        expect(OUTPUT).toContain("| Source code | file path + line number + code snippet |");
-        expect(OUTPUT).toContain("| Official docs | URL + direct quote |");
-        expect(OUTPUT).toContain("| Official issue | URL + issue number + key reply |");
+        expect(RAW).toContain("| Source code | file path + line number + code snippet |");
+        expect(RAW).toContain("| Official docs | URL + direct quote |");
+        expect(RAW).toContain("| Official issue | URL + issue number + key reply |");
+    });
+
+    test("checks precedent against the current problem, labels missing precedent as exploration, and judges counter-evidence by the same rules", () => {
+        expect(OUTPUT).toContain("Precedent is evidence, not authority: verify that its assumptions and conditions fit the current problem.");
+        expect(OUTPUT).toContain("If no sufficiently similar precedent exists, say the work is exploration, follow the exploration rule in \"AI Knows a Lot. It Is Still a Dumbass.\", and test it.");
+        expect(OUTPUT).toContain("is a separate step, run by the skills that produce a plan, a case, or code before their second-opinion pass. Whatever it turns up is judged by these same rules.");
+    });
+
+    test("reuses the first rung that holds and adds no dependency for a few lines", () => {
+        const repo = RAW.indexOf("1. A helper, util, or pattern already in this repo.");
+        const stdlib = RAW.indexOf("2. The standard library.");
+        const platform = RAW.indexOf("3. A native platform capability.");
+        const installed = RAW.indexOf("4. An already-installed dependency — never add a new one for what a few lines cover.");
+        expect(repo).toBeGreaterThan(-1);
+        expect(stdlib).toBeGreaterThan(repo);
+        expect(platform).toBeGreaterThan(stdlib);
+        expect(installed).toBeGreaterThan(platform);
+        expect(OUTPUT).toContain("before writing new code, stop at the first rung that holds:");
+        expect(OUTPUT).toContain("Then build the complete version of what remains.");
+    });
+
+    test("fixes bugs at the root cause, once in shared code", () => {
+        expect(OUTPUT).toContain("check the callers and confirm the actual root cause. When code shared by several callers is wrong, fix it once in that shared code instead of adding a guard in every caller.");
     });
 
     test("proceeds when evidence is enough and points to the runtime guide", () => {
-        expect(OUTPUT).toContain("When the current code and evidence are enough, proceed.");
-        expect(OUTPUT).toContain("See `${PARAX_ROOT}/PARAX.md`.");
+        expect(OUTPUT).toContain("When the current code and evidence are enough, proceed. Ask only when missing information would materially change the solution, result, or safety.");
+        expect(RAW).toContain("`${PARAX_ROOT}/PARAX.md`");
     });
 });

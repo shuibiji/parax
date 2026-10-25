@@ -61,14 +61,33 @@ describe("validateHostConfig", () => {
     test("rejects parent segments, dot segments, empty paths and absolute paths", () => {
         const config = hostConfig("codex");
         config.globalRoot = "../escape";
-        config.localSkillRoot = ".agents/./skills";
         config.hostSubdir = "/abs";
-        config.install.globalSkillRoot = ".codex/../skills";
+        config.install.globalSkillRoot = ".codex/./skills";
         const errors = validateHostConfig(config).join("\n");
-        for (const field of ["globalRoot", "localSkillRoot", "hostSubdir", "install.globalSkillRoot"]) {
+        for (const field of ["globalRoot", "hostSubdir", "install.globalSkillRoot"]) {
             expect(errors).toContain(`${field} '`);
         }
         expect(errors).toContain("must be a non-empty repo-relative path");
+
+        const empty = hostConfig("codex");
+        empty.install.globalSkillRoot = "";
+        expect(validateHostConfig(empty).join("\n")).toContain("install.globalSkillRoot ''");
+        expect(validateHostConfig(hostConfig("claude")).join("\n")).not.toContain("install.globalSkillRoot");
+    });
+
+    test("rejects a default model that is not a known model", () => {
+        const config = hostConfig();
+        setField(config, "defaultModel", "claude-unknown");
+        expect(validateHostConfig(config)).toContain("defaultModel 'claude-unknown' is not a known model");
+    });
+
+    test("rejects suppressed placeholders that are not registered", () => {
+        const config = hostConfig("codex");
+        config.suppressedResolvers = ["REVIEW_ADVERSARIAL_STEP", "REVIEW_ADVERSARIAL_STPE", "constructor"];
+        const errors = validateHostConfig(config);
+        expect(errors).toContain("suppressedResolvers entry 'REVIEW_ADVERSARIAL_STPE' is not a registered placeholder");
+        expect(errors).toContain("suppressedResolvers entry 'constructor' is not a registered placeholder");
+        expect(errors.join("\n")).not.toContain("'REVIEW_ADVERSARIAL_STEP'");
     });
 
     test("keeps runtime assets inside the runtime root", () => {
@@ -83,29 +102,14 @@ describe("validateHostConfig", () => {
     });
 
     test("rejects unknown frontmatter modes and linking strategies", () => {
-        const config = hostConfig();
-        setField(config.frontmatter, "mode", "mixed");
-        setField(config.install, "linkingStrategy", "copy");
-        const errors = validateHostConfig(config);
-        expect(errors).toContain("frontmatter.mode must be 'allowlist' or 'denylist'");
-        expect(errors.join("\n")).toContain("install.linkingStrategy must be");
-    });
-
-    test("requires a valid plugin identity only for marketplace installs", () => {
-        const missing = hostConfig();
-        missing.install.linkingStrategy = "marketplace-plugin";
-        expect(validateHostConfig(missing)).toContain("install.plugin is required for marketplace-plugin");
-
-        const invalid = hostConfig();
-        invalid.install.linkingStrategy = "marketplace-plugin";
-        invalid.install.plugin = {name: "Bad", marketplace: "bad market"};
-        const errors = validateHostConfig(invalid).join("\n");
-        expect(errors).toContain("install.plugin.name 'Bad'");
-        expect(errors).toContain("install.plugin.marketplace 'bad market'");
-
-        const misplaced = hostConfig();
-        misplaced.install.plugin = {name: "parax", marketplace: "local"};
-        expect(validateHostConfig(misplaced)).toContain("install.plugin requires marketplace-plugin");
+        for (const strategy of ["copy", "marketplace-plugin"]) {
+            const config = hostConfig();
+            setField(config.frontmatter, "mode", "mixed");
+            setField(config.install, "linkingStrategy", strategy);
+            const errors = validateHostConfig(config);
+            expect(errors).toContain("frontmatter.mode must be 'allowlist' or 'denylist'");
+            expect(errors).toContain("install.linkingStrategy must be 'real-dir-symlink' or 'symlink-generated'");
+        }
     });
 });
 

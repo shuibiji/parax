@@ -34,7 +34,7 @@ function daysAgo(days: number): string {
 function runSearch(...args: string[]): {status: number; stdout: string; stderr: string} {
     const child = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", ...args], {
         cwd: ROOT,
-        env: {...process.env, HOME},
+        env: {...process.env, HOME, PARAX_STATE_ROOT: join(HOME, ".parax")},
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -184,5 +184,62 @@ describe("learning search semantics", () => {
         const all = search();
         const confidences = all.map((row) => row._effectiveConfidence as number);
         expect(confidences).toEqual([...confidences].sort((a, b) => b - a));
+    });
+});
+
+describe("cross-project merge", () => {
+    test("drops untrusted rows before keeping the newest row for each type and key across projects", () => {
+        const home = mkdtempSync(join(tmpdir(), "parax-search-merge-"));
+        try {
+            const current = join(home, ".parax", "projects", SLUG);
+            const other = join(home, ".parax", "projects", "acme-merge-project");
+            mkdirSync(current, {recursive: true});
+            mkdirSync(other, {recursive: true});
+            writeFileSync(join(current, "learnings.jsonl"), `${JSON.stringify({type: "tool", key: "shared-key", insight: "current older", confidence: 8, source: "user-stated", trusted: true, ts: daysAgo(4)})}\n`);
+            writeFileSync(join(other, "learnings.jsonl"), `${[
+                {type: "tool", key: "shared-key", insight: "other newer", confidence: 8, source: "user-stated", trusted: true, ts: daysAgo(1)},
+                {type: "pitfall", key: "shadowed", insight: "trusted older", confidence: 8, source: "user-stated", trusted: true, ts: daysAgo(5)},
+                {type: "pitfall", key: "shadowed", insight: "untrusted newer", confidence: 8, source: "inferred", trusted: false, ts: daysAgo(1)},
+            ].map((row) => JSON.stringify(row)).join("\n")}\n`);
+            const child = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", "--cross-project"], {
+                cwd: ROOT,
+                env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")},
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(child.exitCode, child.stderr.toString()).toBe(0);
+            const rows = JSON.parse(child.stdout.toString()) as Array<{key: string; insight: string}>;
+            expect(rows.filter((row) => row.key === "shared-key").map((row) => row.insight)).toEqual(["other newer"]);
+            expect(rows.filter((row) => row.key === "shadowed").map((row) => row.insight)).toEqual(["trusted older"]);
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
+    });
+
+    test("keeps the current project row over a same-day cross-project row while a later same-day row in one project replaces the earlier one", () => {
+        const home = mkdtempSync(join(tmpdir(), "parax-search-same-day-"));
+        try {
+            const current = join(home, ".parax", "projects", SLUG);
+            const other = join(home, ".parax", "projects", "acme-same-day-project");
+            mkdirSync(current, {recursive: true});
+            mkdirSync(other, {recursive: true});
+            const today = daysAgo(0);
+            writeFileSync(join(current, "learnings.jsonl"), `${[
+                {type: "tool", key: "same-day", insight: "current first", confidence: 8, source: "user-stated", trusted: true, ts: today},
+                {type: "tool", key: "same-day", insight: "current update", confidence: 8, source: "user-stated", trusted: true, ts: today},
+            ].map((row) => JSON.stringify(row)).join("\n")}\n`);
+            writeFileSync(join(other, "learnings.jsonl"), `${JSON.stringify({type: "tool", key: "same-day", insight: "other same day", confidence: 8, source: "user-stated", trusted: true, ts: today})}\n`);
+            const child = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", "--cross-project"], {
+                cwd: ROOT,
+                env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")},
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(child.exitCode, child.stderr.toString()).toBe(0);
+            const rows = JSON.parse(child.stdout.toString()) as Array<{key: string; insight: string}>;
+            expect(rows.filter((row) => row.key === "same-day").map((row) => row.insight)).toEqual(["current update"]);
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
     });
 });

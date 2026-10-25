@@ -25,7 +25,6 @@ import {
     projectRoutingInstructionPath,
     readRoutingInstructions,
     routingInstructionPath,
-    writeProjectRoutingInstructions,
     writeRoutingInstructions,
 } from "../lib/routing-write.ts";
 
@@ -118,7 +117,7 @@ describe("routing Skill wiring", () => {
         const preamble = genPreambleBash("${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "claude");
         const setup = genRoutingInjection("${PARAX_ROOT}/bin/", "claude");
         expect(preamble).toContain(
-            "parax-routing-write.ts status --host claude --project-root \"$REPO_ROOT\"",
+            "parax-routing-write.ts\" status --host claude --project-root \"$REPO_ROOT\"",
         );
         expect(preamble).not.toContain("grep -q \"## Skill routing\"");
         expect(setup).toContain(
@@ -444,7 +443,7 @@ describe("routing instruction writer", () => {
             },
             effective: null,
         });
-        writeProjectRoutingInstructions("claude", project, routingBlockForHost("claude"));
+        writeFileSync(projectRoutingInstructionPath("claude", project), `${routingBlockForHost("claude")}\n`);
         expect(inspectRoutingInstructions("claude", project, fx.env).effective).toBe("project");
         writeRoutingInstructions("claude", routingBlockForHost("claude"), fx.env);
         expect(inspectRoutingInstructions("claude", project, fx.env).effective).toBe("global");
@@ -472,20 +471,7 @@ describe("routing instruction writer", () => {
         expect(absent.exitCode, absent.stderr).toBe(3);
         expect(JSON.parse(absent.stdout)).toMatchObject({effective: null});
 
-        const written = await runCliArgs(fx.env, [
-            "write",
-            "--host",
-            "claude",
-            "--scope",
-            "project",
-            "--project-root",
-            project,
-        ], project);
-        expect(written.exitCode, written.stderr).toBe(0);
-        expect(JSON.parse(written.stdout)).toEqual({
-            changed: true,
-            path: join(project, "CLAUDE.md"),
-        });
+        writeFileSync(join(project, "CLAUDE.md"), `${routingBlockForHost("claude")}\n`);
         const active = await runCliArgs(fx.env, [
             "status",
             "--host",
@@ -523,7 +509,7 @@ describe("routing instruction writer", () => {
         expect(written).not.toContain("invoke /parax:plan");
     });
 
-    test("rejects malformed duplicate and misplaced command arguments", async () => {
+    test("rejects malformed duplicate and unknown command arguments", async () => {
         const fx = fixture();
         const project = join(fx.root, "project");
         mkdirSync(project);
@@ -531,8 +517,7 @@ describe("routing instruction writer", () => {
             [],
             ["--host"],
             ["--host", "claude", "--host", "claude"],
-            ["--host", "claude", "--scope", "other"],
-            ["status", "--host", "claude", "--scope", "project"],
+            ["--host", "claude", "--scope", "project"],
             ["other", "--host", "claude"],
         ]) {
             const result = await runCliArgs(fx.env, args, project);

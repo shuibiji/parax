@@ -34,6 +34,7 @@ function context(hostName: "claude" | "codex"): BuildContext {
         tier: 2,
         runtimeRootVar: "${PARAX_ROOT}",
         binDir: "${PARAX_ROOT}/bin/",
+        explainLevel: "default",
         model: hostName,
         hostName,
     };
@@ -118,19 +119,19 @@ describe("Plan common mechanism wiring", () => {
     });
 
     test("keeps Plan-specific read, filter, and capture failure rules", () => {
-        const prior = genPriorLearnings();
+        const prior = genPriorLearnings("claude");
         const todos = genTodosPolicy("read");
         const capture = genCaptureLearnings("plan");
 
         expect(prior).toContain("A search result is not an applied learning");
-        expect(prior).toContain("Only entries you stated yourself cross over");
-        expect(prior).toContain("`true` → add `--cross-project`");
+        expect(prior).toContain("only learnings the user stated explicitly come over from other projects");
+        expect(prior).toContain("`true` → search with `--cross-project`");
         expect(todos).toContain("consume the returned `content`, `open`, and `completed` fields");
         expect(todos).toContain("Completed records are history, not current work");
         expect(todos).toContain("Do not write, annotate, or complete any item in this mode");
         expect(capture).toContain('"skill":"plan"');
-        expect(capture).toContain("A non-zero exit means no record was written");
-        expect(capture).toContain("report the exact validation or ledger error and STOP");
+        expect(capture).toContain("Exit zero confirms that the command saved the learning.");
+        expect(capture).toContain("STOP dependent steps");
     });
 
     test("generates the independent review only for the Claude Plan host", () => {

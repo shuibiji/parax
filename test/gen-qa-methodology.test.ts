@@ -19,6 +19,9 @@ describe("gen-qa-methodology", () => {
         expect(output).toContain("Never run load or DoS tests");
         expect(output).toContain("never read run.json directly".replace("never", "Never"));
         expect(output).toContain("exit 2 is FAIL, and exit 3 is UNVERIFIED");
+        const flat = output.replace(/\s+/g, " ");
+        expect(flat).toContain("Mixed behavior requires every applicable boundary. One passing boundary never covers another.");
+        expect(flat).toContain("A backend-only run records Browser and visual as NOT_APPLICABLE, starts no Browser or Chromium process, and creates no Browser or visual evidence.");
     });
     test("baseline requires the exact independent CASE and distinguishes absence from invalid input", () => {
         const output = genQaMethodology("baseline");
@@ -39,6 +42,9 @@ describe("gen-qa-methodology", () => {
         expect(output).toContain("changed commit or checkout requires a new read-only run");
         expect(output).toContain("interruption does not prove it remains open");
         expect(output).toContain("a read confirming it is open");
+        const flat = output.replace(/\s+/g, " ");
+        expect(flat).toContain("Changed requirements, Plan, independent CASE, Design, target, or selected scope require a new run; a finalized run is never resumed.");
+        expect(flat).toContain("If initialization is confirmed and only report creation failed before any execution, complete that creation without initializing another run.");
     });
     test("baseline preserves initial failures through safe confirmation and separates tool retries", () => {
         const output = genQaMethodology("baseline");
@@ -51,6 +57,7 @@ describe("gen-qa-methodology", () => {
         expect(output).toContain("a later PASS does not erase it");
         expect(output).toContain("Two actual business\nFAILs are reproduction evidence");
         expect(output).toContain("This confirmation grants no additional repair or Ship permissions");
+        expect(output.replace(/\s+/g, " ")).toContain("Tool transport or startup failure may retry unchanged once. Address deterministic tool errors first; after two tool failures on the same external path, change paths or retain UNVERIFIED.");
     });
     test.each(["baseline", "ship"])("%s maintains one report and reads actual state after a save error", (mode) => {
         const output = genQaMethodology(mode);
@@ -77,13 +84,24 @@ describe("gen-qa-methodology", () => {
         expect(output).toContain("Do not repeat a confirmed saved annotation");
         expect(output).toContain("If uncertain, stop dependent steps");
         expect(output).toContain("Count the product issue once in the report");
+        const flat = output.replace(/\s+/g, " ");
+        expect(flat).toContain("Never supersede a deferred failure.");
+        expect(flat).toContain("When the user explicitly defers a reproduced issue, use the shared Add or Skip flow");
+        expect(flat).toContain("Only transport or startup failure gets one unchanged retry; deterministic tool failures are addressed before rerun, and the same external path is changed or retained UNVERIFIED after two tool failures.");
     });
     test("Ship keeps a fresh bounded read-only run and never promotes UNVERIFIED", () => {
         const output = genQaMethodology("ship");
         expect(output).toContain("Standalone Ship is NOT_APPLICABLE");
         expect(output).toContain("Pipeline Ship without CASE is also");
         expect(output).toContain("requires mutation is UNVERIFIED");
-        expect(output).toContain("acceptance never converts it\nto PASS");
+        expect(output).toContain("never becomes PASS");
         expect(output).toContain("retry only that missing consumer write");
+    });
+    test("Ship asks only on FAIL and carries UNVERIFIED into the ledger and PR", () => {
+        const output = genQaMethodology("ship").replace(/\s+/g, " ");
+        expect(output).toContain("FAIL shows the failures and their evidence, then uses AskUserQuestion");
+        expect(output).toContain("A) Fix the failures before shipping (recommended for functional, security, or data-integrity failures)");
+        expect(output).toContain("B) Ship anyway and state the known issues in the PR body");
+        expect(output).toContain("UNVERIFIED asks no question: continue, write the unverified count into the Ship ledger and the count with each reason into the PR body.");
     });
 });

@@ -2,7 +2,7 @@
 /**
  * @fileoverview 渲染技能模板并为各宿主生成技能文档
  */
-import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync} from "node:fs";
+import {existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, type Dirent} from "node:fs";
 import {dirname, join, resolve} from "node:path";
 
 import {getHostConfig} from "../hosts";
@@ -20,20 +20,19 @@ import {
     rewriteCodexSkillInvocations,
     rewriteCodexSafetySkill,
     rewriteCrossSkillPaths,
-    rewritePluginSkillInvocations,
     rewriteSkillFrontmatterName,
     transformFrontmatter,
 } from "./host-docs.ts";
 import {ALL_MODEL_NAMES, resolveModel, type Model} from "./models.ts";
 import {genTodosFormat} from "./resolvers/gen-todos-policy.ts";
-import {RESOLVERS, type BuildContext} from "./resolvers";
+import {RESOLVERS, type BuildContext, type ExplainLevel} from "./resolvers";
 
 // 控制构建仅校验产物新鲜度而不写盘
 const DRY_RUN = process.argv.includes("--dry-run");
 
-// 读取可选的模型族参数
+// 读取可选的模型类别参数
 const MODEL_ARG = process.argv.find((argument) => argument.startsWith("--model"));
-// 解析显式指定的模型族，未指定时由宿主配置决定
+// 解析显式指定的模型类别，未指定时用宿主配置的默认值
 const MODEL_OVERRIDE: Model | null = (() => {
     if (!MODEL_ARG) {
         return null;
@@ -57,8 +56,48 @@ const MODEL_OVERRIDE: Model | null = (() => {
     return resolved;
 })();
 
+// 读取可选的简洁模式参数
+const EXPLAIN_ARG = process.argv.find((argument) => argument.startsWith("--explain-level"));
+// 构建时的简洁模式，没有指定时为 default
+const EXPLAIN_LEVEL: ExplainLevel = (() => {
+    if (!EXPLAIN_ARG) {
+        return "default";
+    }
+    const value = EXPLAIN_ARG.includes("=")
+        ? EXPLAIN_ARG.split("=")[1]
+        : process.argv[process.argv.indexOf(EXPLAIN_ARG) + 1];
+    if (value !== "default" && value !== "terse") {
+        console.error("gen-skill-docs: --explain-level requires default or terse.");
+        process.exit(1);
+    }
+    return value;
+})();
+
+// 读取可选的简介裁短参数
+const CATALOG_ARG = process.argv.find((argument) => argument.startsWith("--catalog-mode"));
+// Claude 产物的简介处理方式，没有指定时为 trim
+const CATALOG_MODE: "trim" | "full" = (() => {
+    if (!CATALOG_ARG) {
+        return "trim";
+    }
+    const value = CATALOG_ARG.includes("=")
+        ? CATALOG_ARG.split("=")[1]
+        : process.argv[process.argv.indexOf(CATALOG_ARG) + 1];
+    if (value !== "trim" && value !== "full") {
+        console.error("gen-skill-docs: --catalog-mode requires trim or full.");
+        process.exit(1);
+    }
+    return value;
+})();
+
 // 定位技能模板根目录
 const SKILLS_DIR = join(import.meta.dir, "..", "skills");
+
+// 不当作技能目录的目录名，以 . 开头的目录同样跳过
+const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git", "dist"]);
+
+// 单个 SKILL.md 超过这个字节数时打印体积提醒
+const SKILL_SIZE_WARNING_BYTES = 160_000;
 
 // 限制递归占位符解析的最大轮数
 const MAX_PASSES = 6;
@@ -136,13 +175,14 @@ export function renderTemplate(
     host: HostConfig = getHostConfig("claude"),
     tier: number | null = readTier(template),
 ): string {
-    // 保留宿主中立的运行时根，由安装和宿主改写阶段分别固化
+    // 运行时目录先用各宿主通用的写法，安装和宿主改写时再换成实际路径
     const runtimeRootVar = "${PARAX_ROOT}";
     const context: BuildContext = {
         skillName,
         tier,
         runtimeRootVar,
         binDir: `${runtimeRootVar}/bin/`,
+        explainLevel: EXPLAIN_LEVEL,
         model: MODEL_OVERRIDE ?? host.defaultModel,
         hostName: host.name,
     };
@@ -186,7 +226,186 @@ export function renderTemplate(
             `unresolved placeholders in skill "${skillName}": ${named ? named.join(", ") : "(malformed {{ braces)"}`,
         );
     }
-    return applyToolRewrites(output, host);
+    return output;
+}
+
+/**
+ * 列出 Skill 源目录下当作技能目录的子目录
+ * @param skillsDir Skill 源目录
+ * @returns 跳过以 . 开头的目录和 node_modules、.git、dist 后的子目录
+ */
+function skillDirectories(skillsDir: string): Dirent[] {
+    return readdirSync(skillsDir, {withFileTypes: true})
+        .filter((entry) => (
+            entry.isDirectory()
+            && !entry.name.startsWith(".")
+            && !SKIPPED_DIRECTORIES.has(entry.name)
+        ));
+}
+
+/**
+ * 读取技能模板并把 CRLF 换行统一成 LF
+ * @param path 模板路径
+ * @returns 使用 LF 换行的模板文本
+ */
+function readTemplate(path: string): string {
+    return readFileSync(path, "utf8").replace(/\r\n/g, "\n");
+}
+
+/**
+ * 按宿主配置的生成名单筛选本次要生成的 Skill
+ * @param skillNames 有主模板的 Skill 名称
+ * @param host 目标宿主配置
+ * @returns 本次要生成的 Skill 名称
+ */
+function selectGeneratedSkills(skillNames: readonly string[], host: HostConfig): string[] {
+    const include = host.generation.includeSkills ?? [];
+    const skip = host.generation.skipSkills ?? [];
+    return skillNames
+        .filter((skillName) => include.length === 0 || include.includes(skillName))
+        .filter((skillName) => !skip.includes(skillName));
+}
+
+/**
+ * 确认分段模板里的前言占位最多出现一次
+ * @param template 分段模板文本
+ * @param relativePath 分段模板的相对路径
+ */
+function assertSinglePreamble(template: string, relativePath: string): void {
+    const count = template.match(/\{\{PREAMBLE\}\}/g)?.length ?? 0;
+    if (count > 1) {
+        throw new Error(`${relativePath} contains {{PREAMBLE}} ${count} times; a section template may use it at most once`);
+    }
+}
+
+/**
+ * 简介裁短后保留的第一句和移入正文的用途说明
+ */
+interface CatalogParts {
+    lead: string;
+    routing: string;
+}
+
+/**
+ * 把简介拆成第一句和其余用途说明
+ * @param description 完整简介
+ * @returns 第一句和其余用途说明
+ */
+function splitCatalogDescription(description: string): CatalogParts {
+    const collapsed = description.replace(/\s+/g, " ").trim();
+    const sentence = collapsed.match(/^((?:[^.!?]|[.!?](?!\s|$))*[.!?])(?:\s|$)/);
+    const fullLead = sentence ? sentence[1]!.trim() : collapsed.split(/\s/).slice(0, 20).join(" ");
+    const routing = collapsed.slice(fullLead.length).trim();
+    let lead = fullLead;
+    if (lead.length > 200) {
+        const truncated = lead.slice(0, 197);
+        const lastSpace = truncated.lastIndexOf(" ");
+        lead = `${lastSpace > 60 ? truncated.slice(0, lastSpace) : truncated}...`;
+    }
+    return {lead, routing};
+}
+
+/**
+ * 把字符串写成合法的 YAML 行内值，需要时加引号
+ * @param value 原始字符串
+ * @returns 可直接写在 key: 后面的值
+ */
+function toYamlInlineScalar(value: string): string {
+    const needsQuote = value.length === 0
+        || value !== value.trim()
+        || /:(\s|$)/.test(value)
+        || /\s#/.test(value)
+        || /\.\.\./.test(value)
+        || /^[\s>|&*!%@`"'#,\[\]{}?-]/.test(value);
+    return needsQuote ? JSON.stringify(value) : value;
+}
+
+/**
+ * 按简介裁短规则改写 Claude 产物的 frontmatter 和正文开头
+ * @param content 已加生成标记的产物
+ * @returns 裁短后的产物，不满足条件时原样返回
+ */
+function applyCatalogTrim(content: string): string {
+    if (!content.startsWith("---\n")) {
+        return content;
+    }
+    const frontmatterEnd = content.indexOf("\n---", 4);
+    if (frontmatterEnd === -1) {
+        return content;
+    }
+    const frontmatter = content.slice(4, frontmatterEnd);
+    // 多行块可以用空行分段，空行后面要接着缩进的正文
+    const block = frontmatter.match(/^description:\s*\|\s*\n((?:[ \t]{2,}.*(?:\n|$)|[ \t]*\n(?=(?:[ \t]*\n)*[ \t]{2,}\S))+)/m);
+    const inline = block ? null : frontmatter.match(/^description:\s+(.+)$/m);
+    const match = block ?? inline;
+    if (!match) {
+        return content;
+    }
+    const description = block
+        ? block[1]!.split("\n").map((line) => line.replace(/^[ \t]{2}/, "")).join("\n").trim()
+        : inline![1]!.trim();
+    if (description.length < 120) {
+        return content;
+    }
+    const parts = splitCatalogDescription(description);
+    if (parts.lead.length >= description.length - 20) {
+        return content;
+    }
+    const descriptionLine = `description: ${toYamlInlineScalar(parts.lead)}${block ? "\n" : ""}`;
+    const nextFrontmatter = frontmatter.replace(match[0], () => descriptionLine);
+    let next = `---\n${nextFrontmatter}${content.slice(frontmatterEnd)}`;
+    const bodyStart = next.indexOf("\n---\n") + 5;
+    // 只跳过构建入口自己加的生成标记，这一节紧跟在标记后面
+    const header = next.slice(bodyStart).match(/^<!-- AUTO-GENERATED[^\n]*\n(?:<!-- Regenerate[^\n]*\n)?/);
+    const insertAt = bodyStart + (header ? header[0].length : 0);
+    const section = parts.routing
+        ? `\n## When to invoke this skill\n\n${parts.routing}\n\n`
+        : "\n## When to invoke this skill\n\n";
+    next = next.slice(0, insertAt) + section + next.slice(insertAt);
+    return next;
+}
+
+/**
+ * 统计单个生成文件的行数和估算 token
+ */
+interface SizeEntry {
+    rel: string;
+    lines: number;
+    tokens: number;
+}
+
+/**
+ * 记录生成文件的行数和估算 token，SKILL.md 超过体积上限时打印提醒
+ * @param entries 本次构建的统计表
+ * @param relativePath 产物相对路径
+ * @param content 产物内容
+ */
+function recordSize(entries: SizeEntry[], relativePath: string, content: string): void {
+    entries.push({rel: relativePath, lines: content.split("\n").length, tokens: Math.round(content.length / 4)});
+    const bytes = Buffer.byteLength(content, "utf8");
+    if (relativePath.endsWith("/SKILL.md") && bytes > SKILL_SIZE_WARNING_BYTES) {
+        console.warn(`size warning: ${relativePath} is ${bytes} bytes, above the ${SKILL_SIZE_WARNING_BYTES} byte limit`);
+    }
+}
+
+/**
+ * 按行数从多到少打印生成文件的行数、估算 token 和总计
+ * @param entries 本次构建的统计表
+ * @param hostName 目标宿主名
+ */
+function printSizeSummary(entries: SizeEntry[], hostName: string): void {
+    if (entries.length === 0) {
+        return;
+    }
+    const sorted = [...entries].sort((left, right) => right.lines - left.lines);
+    const width = Math.max(5, ...sorted.map((entry) => entry.rel.length));
+    console.log(`Token Budget (${hostName} host)`);
+    for (const entry of sorted) {
+        console.log(`  ${entry.rel.padEnd(width)} ${String(entry.lines).padStart(6)} lines  ~${String(entry.tokens).padStart(7)} tokens`);
+    }
+    const lines = sorted.reduce((total, entry) => total + entry.lines, 0);
+    const tokens = sorted.reduce((total, entry) => total + entry.tokens, 0);
+    console.log(`  ${"TOTAL".padEnd(width)} ${String(lines).padStart(6)} lines  ~${String(tokens).padStart(7)} tokens`);
 }
 
 /**
@@ -283,47 +502,41 @@ function canonicalGeneratedContent(content: string): string {
 }
 
 /**
- * 清理 Claude 构建中失去模板来源的已生成文档
+ * 列出 Claude 构建本次不再生成、但带生成标记的旧产物
  *
- * 在 Skill 文档构建阶段由 main 调用，只处理带所有权标记的 SKILL.md 和 section
+ * 只读检查，由 main 在 --dry-run 时调用；普通构建不改动这些文件，由维护者删除
  * @param skillsDir Skill 源目录
- * @param dryRun 是否只报告而不删除
- * @returns 相对 Skill 目录的孤立产物路径
+ * @param generatedSkills 本次要生成的 Skill 名称
+ * @returns 相对 Skill 目录的退役产物路径
  */
 export function reconcileClaudeOrphans(
     skillsDir: string,
-    dryRun: boolean,
+    generatedSkills: ReadonlySet<string>,
 ): string[] {
     if (!existsSync(skillsDir)) {
         return [];
     }
     const orphans: string[] = [];
-    const directories = readdirSync(skillsDir, {withFileTypes: true})
-        .filter((entry) => entry.isDirectory())
+    const directories = skillDirectories(skillsDir)
         .sort((a, b) => a.name.localeCompare(b.name));
 
     /**
-     * 记录并按模式移除单个孤立产物
+     * 带生成标记的文件记为退役产物
      * @param path 产物绝对路径
      * @param relativePath 相对 Skill 目录的路径
      */
-    const reconcile = (path: string, relativePath: string): void => {
-        const owned = existsSync(path)
-            && hasGeneratedHeader(readFileSync(path, "utf8"));
-        if (!owned) {
-            return;
-        }
-        orphans.push(relativePath);
-        if (!dryRun) {
-            rmSync(path, {force: true});
+    const report = (path: string, relativePath: string): void => {
+        if (existsSync(path) && hasGeneratedHeader(readFileSync(path, "utf8"))) {
+            orphans.push(relativePath);
         }
     };
 
     for (const directory of directories) {
         const skillDir = join(skillsDir, directory.name);
-        const skillOutput = join(skillDir, "SKILL.md");
-        if (!existsSync(join(skillDir, "SKILL.md.tmpl"))) {
-            reconcile(skillOutput, `${directory.name}/SKILL.md`);
+        const generated = generatedSkills.has(directory.name)
+            && existsSync(join(skillDir, "SKILL.md.tmpl"));
+        if (!generated) {
+            report(join(skillDir, "SKILL.md"), `${directory.name}/SKILL.md`);
         }
 
         const sectionsDir = join(skillDir, "sections");
@@ -334,10 +547,10 @@ export function reconcileClaudeOrphans(
             .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
             .sort((a, b) => a.name.localeCompare(b.name));
         for (const section of sections) {
-            if (existsSync(join(sectionsDir, `${section.name}.tmpl`))) {
+            if (generated && existsSync(join(sectionsDir, `${section.name}.tmpl`))) {
                 continue;
             }
-            reconcile(
+            report(
                 join(sectionsDir, section.name),
                 `${directory.name}/sections/${section.name}`,
             );
@@ -352,9 +565,9 @@ export function reconcileClaudeOrphans(
  * @param host 目标宿主配置
  * @param dirName 源技能目录名
  * @param templatePath 技能模板的绝对路径
- * @param repoRoot 仓库根目录
+ * @param repoRoot 仓库最上层目录
  * @param outputRoot 生成文件根目录
- * @returns 外部技能名及其待生成文件
+ * @returns 外部技能名、待生成文件，以及输出位置是否经符号链接指回 Claude 产物
  */
 export function buildExternalSkill(
     host: HostConfig,
@@ -362,27 +575,22 @@ export function buildExternalSkill(
     templatePath: string,
     repoRoot: string,
     outputRoot = repoRoot,
-): {extName: string; files: GeneratedFile[]} {
+): {extName: string; files: GeneratedFile[]; symlinkLoop: boolean} {
     const extName = generatedSkillName(dirName, host);
-    const templateContent = readFileSync(templatePath, "utf8");
+    const templateContent = readTemplate(templatePath);
     let content = renderTemplate(templateContent, dirName, host);
     if (host.name === "codex") {
         content = rewriteCodexSafetySkill(content, dirName);
     }
     content = rewriteCrossSkillPaths(content, host);
     content = applyPathRewrites(content, host);
+    content = applyToolRewrites(content, host);
     const skillNames = readdirSync(join(repoRoot, "skills"), {withFileTypes: true})
         .filter((entry) => entry.isDirectory())
         .filter((entry) => existsSync(join(repoRoot, "skills", entry.name, "SKILL.md.tmpl")))
         .map((entry) => entry.name);
     if (host.name === "codex") {
         content = rewriteCodexSkillInvocations(content, skillNames);
-    } else if (host.install.plugin) {
-        content = rewritePluginSkillInvocations(
-            content,
-            skillNames,
-            host.install.plugin.name,
-        );
     }
 
     content = rewriteSkillFrontmatterName(content, extName);
@@ -391,6 +599,14 @@ export function buildExternalSkill(
     content = addGeneratedHeader(content, `${dirName}/SKILL.md.tmpl`, host.name);
 
     const outputDir = join(outputRoot, host.hostSubdir, "skills", extName);
+    // 输出目录经符号链接指回 Claude 产物时跳过，免得覆盖 Claude 版
+    let symlinkLoop = false;
+    try {
+        symlinkLoop = join(realpathSync(outputDir), "SKILL.md")
+            === realpathSync(join(repoRoot, "skills", dirName, "SKILL.md"));
+    } catch {
+        symlinkLoop = false;
+    }
     const files: GeneratedFile[] = [{
         path: join(outputDir, "SKILL.md"),
         rel: `${host.hostSubdir}/skills/${extName}/SKILL.md`,
@@ -409,7 +625,7 @@ export function buildExternalSkill(
             ),
         });
     }
-    return {extName, files};
+    return {extName, files, symlinkLoop};
 }
 
 /**
@@ -419,24 +635,17 @@ function main(): void {
     // 根据 PARAX_HOST 选择目标宿主，默认使用 Claude
     const host = getHostConfig(process.env.PARAX_HOST ?? "claude");
     const repoRoot = join(import.meta.dir, "..");
-    const outputRoot = resolve(process.env.PARAX_GENERATED_ROOT ?? repoRoot);
-    // 始终从原始模板生成宿主中立的 llms.txt
+    // 构建开始时生成两个公共文件的内容，技能文件都处理完后才写入
     const llms = generateLlmsTxt({root: repoRoot, strict: true});
     const todosFormat = genTodosFormat();
-    // 动态发现包含模板的非隐藏技能目录
-    const skippedDirectories = new Set(["node_modules", ".git", "dist"]);
-    const directories = readdirSync(SKILLS_DIR, {withFileTypes: true})
-        .filter((directory) => (
-            directory.isDirectory()
-            && !directory.name.startsWith(".")
-            && !skippedDirectories.has(directory.name)
-        ));
+    // 动态发现技能目录
+    const directories = skillDirectories(SKILLS_DIR);
     const skillNames = directories
         .filter((directory) => existsSync(join(SKILLS_DIR, directory.name, "SKILL.md.tmpl")))
         .map((directory) => directory.name);
     const preambleErrors = [
         ...skillNames.flatMap((skillName) => skillPreambleContractErrors(
-            readFileSync(join(SKILLS_DIR, skillName, "SKILL.md.tmpl"), "utf8"),
+            readTemplate(join(SKILLS_DIR, skillName, "SKILL.md.tmpl")),
             skillName,
         )),
         ...Object.keys(SKILL_PREAMBLE_TIERS)
@@ -449,8 +658,11 @@ function main(): void {
         }
         process.exit(1);
     }
+    // 按宿主配置的生成名单确定本次要生成的 Skill
+    const generatedSkills = new Set(selectGeneratedSkills(skillNames, host));
+    const sizes: SizeEntry[] = [];
 
-    // 将非 Claude 宿主产物写入独立目录
+    // 将非 Claude 宿主产物写入调用方指定的独立目录
     if (host.name !== "claude") {
         // 先校验生成目录，防止宿主路径越出仓库
         const configErrors = validateHostConfig(host);
@@ -460,7 +672,12 @@ function main(): void {
             }
             process.exit(1);
         }
-        // 构建仅覆盖期望文件，只读模式另行报告孤立技能目录
+        if (!process.env.PARAX_GENERATED_ROOT) {
+            console.error(`gen-skill-docs: PARAX_GENERATED_ROOT is required for the ${host.name} host; nothing was written.`);
+            process.exit(1);
+        }
+        const outputRoot = resolve(process.env.PARAX_GENERATED_ROOT);
+        // 构建仅覆盖期望文件，只读模式另行报告退役目录
         const stale: string[] = [];
         const expectedDirs = new Set<string>();
         let expectedFiles = 0;
@@ -488,24 +705,12 @@ function main(): void {
             }
         };
 
-        emit({path: join(outputRoot, "llms.txt"), content: llms.content, rel: "llms.txt"});
-        emit({path: join(outputRoot, "docs", "TODOS-format.md"), content: todosFormat, rel: "docs/TODOS-format.md"});
-
         let built = 0;
         for (const directory of directories) {
+            if (!generatedSkills.has(directory.name)) {
+                continue;
+            }
             const templatePath = join(SKILLS_DIR, directory.name, "SKILL.md.tmpl");
-            if (!existsSync(templatePath)) {
-                continue;
-            }
-            if (
-                host.generation.includeSkills?.length
-                && !host.generation.includeSkills.includes(directory.name)
-            ) {
-                continue;
-            }
-            if (host.generation.skipSkills?.includes(directory.name)) {
-                continue;
-            }
             const generated = buildExternalSkill(
                 host,
                 directory.name,
@@ -514,42 +719,44 @@ function main(): void {
                 outputRoot,
             );
             expectedDirs.add(generated.extName);
-            for (const file of generated.files) {
-                emit(file);
+            const main = generated.files[0]!;
+            recordSize(sizes, main.rel, canonicalGeneratedContent(main.content));
+            if (generated.symlinkLoop) {
+                console.log(`SKIPPED (symlink loop): ${main.rel}`);
+            } else {
+                for (const file of generated.files) {
+                    emit(file);
+                }
             }
             built++;
         }
 
         const generatedSkillsRoot = join(outputRoot, host.hostSubdir, "skills");
-        if (existsSync(generatedSkillsRoot)) {
+        if (DRY_RUN && existsSync(generatedSkillsRoot)) {
             for (const entry of readdirSync(generatedSkillsRoot, {withFileTypes: true})) {
                 if (!entry.isDirectory() || expectedDirs.has(entry.name)) {
                     continue;
                 }
                 const skillFile = join(generatedSkillsRoot, entry.name, "SKILL.md");
-                const generated = existsSync(skillFile)
+                const owned = existsSync(skillFile)
                     && hasGeneratedHeader(readFileSync(skillFile, "utf8"));
-                if (
-                    generated
-                    && (
-                        entry.name.startsWith("parax-")
-                        || skillNames.includes(entry.name)
-                    )
-                ) {
-                    if (DRY_RUN) {
-                        stale.push(`orphan: ${host.hostSubdir}/skills/${entry.name}`);
-                    } else {
-                        rmSync(join(generatedSkillsRoot, entry.name), {recursive: true, force: true});
-                    }
+                if (owned && (entry.name.startsWith("parax-") || skillNames.includes(entry.name))) {
+                    stale.push(`orphan: ${host.hostSubdir}/skills/${entry.name}`);
                 }
             }
         }
+
+        if (!DRY_RUN) {
+            printSizeSummary(sizes, host.name);
+        }
+        emit({path: join(outputRoot, "llms.txt"), content: llms.content, rel: "llms.txt"});
+        emit({path: join(outputRoot, "docs", "TODOS-format.md"), content: todosFormat, rel: "docs/TODOS-format.md"});
 
         if (DRY_RUN) {
             if (stale.length > 0) {
                 console.error(
                     `stale ${host.name} output (${stale.length}; ${expectedFiles} files expected) — ` +
-                    `run PARAX_HOST=${host.name} bun run build after resolving orphan directories:`,
+                    `run PARAX_HOST=${host.name} bun run build and remove retired directories by hand:`,
                 );
                 for (const rel of stale) {
                     console.error(`  ${rel}`);
@@ -571,9 +778,8 @@ function main(): void {
     let sections = 0;
     // 收集只读模式下内容不一致的仓库相对路径
     const stale: string[] = [];
-    const claudeOrphans = reconcileClaudeOrphans(SKILLS_DIR, DRY_RUN);
     if (DRY_RUN) {
-        stale.push(...claudeOrphans.map((path) => `orphan: skills/${path}`));
+        stale.push(...reconcileClaudeOrphans(SKILLS_DIR, generatedSkills).map((path) => `orphan: skills/${path}`));
     }
 
     /**
@@ -581,7 +787,7 @@ function main(): void {
      *
      * @param path 产物绝对路径
      * @param content 期望写入的内容
-     * @param relativePath 产物相对仓库根目录的路径
+     * @param relativePath 产物相对仓库最上层目录的路径
      */
     const emit = (path: string, content: string, relativePath: string): void => {
         const canonical = canonicalGeneratedContent(content);
@@ -596,29 +802,26 @@ function main(): void {
         }
     };
 
-    emit(join(repoRoot, "llms.txt"), llms.content, "llms.txt");
-    emit(join(repoRoot, "docs", "TODOS-format.md"), todosFormat, "docs/TODOS-format.md");
-
     for (const directory of directories) {
-        const templatePath = join(SKILLS_DIR, directory.name, "SKILL.md.tmpl");
-        if (!existsSync(templatePath)) {
+        if (!generatedSkills.has(directory.name)) {
             continue;
         }
-        const template = readFileSync(templatePath, "utf8");
+        const template = readTemplate(join(SKILLS_DIR, directory.name, "SKILL.md.tmpl"));
         const rendered = rewriteClaudeSkillInvocations(
-            renderTemplate(template, directory.name, host),
+            applyToolRewrites(renderTemplate(template, directory.name, host), host),
             skillNames,
         );
-        const output = addGeneratedHeader(
+        let output = addGeneratedHeader(
             transformFrontmatter(rendered, host),
             `${directory.name}/SKILL.md.tmpl`,
             host.name,
         );
-        emit(
-            join(SKILLS_DIR, directory.name, "SKILL.md"),
-            output,
-            `skills/${directory.name}/SKILL.md`,
-        );
+        if (CATALOG_MODE === "trim") {
+            output = applyCatalogTrim(output);
+        }
+        const skillRel = `skills/${directory.name}/SKILL.md`;
+        emit(join(SKILLS_DIR, directory.name, "SKILL.md"), output, skillRel);
+        recordSize(sizes, skillRel, canonicalGeneratedContent(output));
         built++;
         // 为 Claude 生成独立分段，其他宿主已内联相同内容
         const sectionsDir = join(SKILLS_DIR, directory.name, "sections");
@@ -627,30 +830,34 @@ function main(): void {
                 if (!fileName.endsWith(".md.tmpl")) {
                     continue;
                 }
-                const rendered = rewriteClaudeSkillInvocations(
-                    renderTemplate(
-                        readFileSync(join(sectionsDir, fileName), "utf8"),
-                        directory.name,
+                const sectionTemplate = readFileSync(join(sectionsDir, fileName), "utf8");
+                assertSinglePreamble(sectionTemplate, `skills/${directory.name}/sections/${fileName}`);
+                const sectionRendered = rewriteClaudeSkillInvocations(
+                    applyToolRewrites(
+                        renderTemplate(sectionTemplate, directory.name, host, readTier(template)),
                         host,
-                        readTier(template),
                     ),
                     skillNames,
                 );
                 const header = `<!-- AUTO-GENERATED from ${directory.name}/sections/${fileName} — do not edit directly -->\n`;
                 const name = fileName.slice(0, -".tmpl".length);
-                emit(
-                    join(sectionsDir, name),
-                    header + rendered,
-                    `skills/${directory.name}/sections/${name}`,
-                );
+                const sectionRel = `skills/${directory.name}/sections/${name}`;
+                emit(join(sectionsDir, name), header + sectionRendered, sectionRel);
+                recordSize(sizes, sectionRel, canonicalGeneratedContent(header + sectionRendered));
                 sections++;
             }
         }
     }
 
+    if (!DRY_RUN) {
+        printSizeSummary(sizes, host.name);
+    }
+    emit(join(repoRoot, "llms.txt"), llms.content, "llms.txt");
+    emit(join(repoRoot, "docs", "TODOS-format.md"), todosFormat, "docs/TODOS-format.md");
+
     if (DRY_RUN) {
         if (stale.length > 0) {
-            console.error(`stale (${stale.length}/${built + sections + 2}) — on-disk docs were not built from the current templates; run bun run build:`);
+            console.error(`stale (${stale.length}/${built + sections + 2}) — on-disk docs were not built from the current templates; run bun run build and remove retired files by hand:`);
             for (const relativePath of stale) {
                 console.error(`  ${relativePath}`);
             }

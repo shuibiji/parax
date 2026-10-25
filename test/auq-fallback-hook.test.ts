@@ -64,12 +64,11 @@ describe("AUQ failure fallback", () => {
 
     test("renders distinct directives for every session kind", () => {
         expect(directiveFor("spawned")).toContain("auto-choose");
-        expect(directiveFor("headless")).toContain("BLOCKED");
         expect(directiveFor("interactive")).toContain("PROSE");
     });
 
-    test("the live hook preserves pending questions and destructive-choice confirmation", () => {
-        for (const kind of ["spawned", "headless", "interactive"] as const) {
+    test("the live hook keeps pending questions waiting before the session fallback", () => {
+        for (const kind of ["spawned", "interactive"] as const) {
             const result = runHook({
                 hook_event_name: "PostToolUseFailure",
                 tool_name: "AskUserQuestion",
@@ -82,9 +81,7 @@ describe("AUQ failure fallback", () => {
             expect(text).toContain("Only after confirming it was not shown");
             expect(text).toContain("retry the same errored call once");
             if (kind === "spawned") {
-                expect(text).toContain("destructive or irreversible");
-                expect(text).toContain("parent session for explicit confirmation");
-                expect(text).toContain("never auto-choose");
+                expect(text).toContain("SESSION_KIND=spawned — auto-choose the recommended option.");
             }
         }
     });
@@ -102,7 +99,7 @@ describe("AUQ failure fallback", () => {
     });
 
     test("injects only for native and MCP AUQ failures, and echoes event", () => {
-        for (const [kind, expected] of [["spawned", "auto-choose"], ["headless", "BLOCKED"], ["interactive", "PROSE"]] as const) {
+        for (const [kind, expected] of [["spawned", "auto-choose"], ["interactive", "PROSE"]] as const) {
             const hookEventName = kind === "spawned" ? "PostToolUse" : "PostToolUseFailure";
             const hook = output({
                 hook_event_name: hookEventName,

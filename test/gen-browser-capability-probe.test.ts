@@ -1,21 +1,31 @@
 /**
- * @fileoverview 验证浏览器能力检查的两种结果
+ * @fileoverview 验证浏览器可用性检查的可用、同意准备和两种调用方出口
  */
 import {describe, expect, test} from "bun:test";
 
 import {genBrowserCapabilityProbe} from "../scripts/resolvers/gen-browser-capability-probe.ts";
 
-const OUTPUT = genBrowserCapabilityProbe();
+const REVIEW = genBrowserCapabilityProbe("design-review", "claude").replace(/\s+/g, " ");
+const HTML = genBrowserCapabilityProbe("design-html", "codex").replace(/\s+/g, " ");
 
 describe("genBrowserCapabilityProbe", () => {
-    test("continues once without repeating the probe when available", () => {
-        expect(OUTPUT).toContain("bun ${PARAX_ROOT}/bin/parax-browser.ts status");
-        expect(OUTPUT).toContain("When it is `true`, continue and do not repeat the probe during the\nsame run.");
+    test("continues once without checking again when available", () => {
+        expect(REVIEW).toContain("bun ${PARAX_ROOT}/bin/parax-browser.ts status");
+        expect(REVIEW).toContain("When it is `true`, continue and do not check again during the same run.");
     });
 
-    test("stops without a substitute when unavailable", () => {
-        expect(OUTPUT).toContain("Report `BLOCKED` with the returned `reason`");
-        expect(OUTPUT).toContain("tell the user to run `parax setup`");
-        expect(OUTPUT).toContain("must not be replaced with ad-hoc Playwright.");
+    test("asks to prepare the browser with the existing setup command for this host, then checks once more", () => {
+        expect(REVIEW).toContain("report the returned `reason` and ask whether to prepare browser automation now (recommended)");
+        expect(REVIEW).toContain("parax setup --host claude --custom --with browser --quiet bun ${PARAX_ROOT}/bin/parax-browser.ts status");
+        expect(HTML).toContain("parax setup --host codex --custom --with browser --quiet");
+        expect(REVIEW).toContain("When it is now `true`, continue without checking again.");
+    });
+
+    test("Design Review stops while Design HTML continues without automatic viewport checks", () => {
+        expect(REVIEW).toContain("When it is still `false`, or the user declines, report the reason and stop; do not create or finalize a run or audit.");
+        expect(HTML).toContain("When it is still `false`, or the user declines, say that automatic viewport verification was not run, and continue the preview and feedback loop with the existing preview method.");
+        for (const output of [REVIEW, HTML]) {
+            expect(output).toContain("must not be replaced with ad-hoc Playwright.");
+        }
     });
 });

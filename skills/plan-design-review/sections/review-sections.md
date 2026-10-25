@@ -24,16 +24,17 @@ the current Plan, repository, and visual evidence. Below 8, perform the full pas
 reports this round's evidence and score; any new issue uses the full finding flow. For zero findings,
 name the actual screens, states, production files, and Plan fields examined before reporting no issue.
 
-**Anti-shortcut clause:** The recorded verdict is the OUTPUT of the interactive review,
-not a substitute for it. Finding issues and dumping them straight into that record —
-without walking the user through them via AskUserQuestion — is the precise failure mode this
-clause exists to block. If you have ANY non-trivial finding, the path from finding to verdict
-goes THROUGH AskUserQuestion. Zero findings in every dimension is the only path to a verdict
-that bypasses AskUserQuestion. If you catch yourself wanting to record the verdict with
-unresolved findings before asking, stop and call AskUserQuestion now — that is the shortcut,
-recognize it. The same rule forbids the other shortcuts: deleting or weakening a test to make
-the suite green, narrowing a check so it can no longer fire, or marking a box ticked without
-doing the work behind it.
+### Anti-shortcut clause
+
+**The `## PARAX REVIEW REPORT` is the OUTPUT of the interactive review, not a substitute
+for it.** Writing every finding into one plan write without firing AskUserQuestion
+is the precise failure mode this gate prevents — the model explored, found issues,
+and dumped them into a deliverable rather than walking the user through them.
+If you have ANY non-trivial finding in any dimension, the path from finding to
+verdict goes THROUGH AskUserQuestion. Zero findings in every dimension is the
+only path to verdict that bypasses AskUserQuestion. If you find yourself wanting
+to write the `## PARAX REVIEW REPORT` with findings before asking, stop and call
+AskUserQuestion now — recognize the pattern.
 
 ### Finding Decisions and Immediate Plan Updates
 
@@ -312,12 +313,15 @@ A parser, shape, or staged-write failure leaves both `PLAN_TEMP` and
 `IMPLEMENTATION_TASKS_INPUT` available for diagnosis and leaves `PLAN_FILE` unchanged. An exact
 successful retry replaces the one owned node with the same canonical bytes; it never duplicates the
 heading or task IDs. Retain the semantic input until the caller publishes the complete Plan. Do not
-publish the phase artifact before the Plan publication succeeds.
+publish the phase artifact before the Plan publication succeeds in a standalone run. Under Autoplan,
+retain the input for the parent's pre-gate phase publication and aggregation.
 
-Task priorities describe implementation work: P1 must be resolved before release, P2 should land on this branch, and P3 is a follow-up TODO. Design Review remains informational and does not become a Ship gate. If a finding produced no actionable task, do not invent one.
+Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
+this branch, and P3 is a follow-up TODO. Design Review itself remains informational and does not become a Ship gate. If a finding produced no actionable task, do not invent one.
 
-The caller publishes the phase task artifact only after the complete Plan transaction succeeds. The
-separate phase-publication rule performs that terminal step; this staging rule never writes JSONL.
+A standalone caller publishes the phase task artifact only after the complete Plan transaction succeeds. The
+separate phase-publication rule performs that terminal step; this staging rule never writes JSONL. Under Autoplan, the parent owns publication and uses its
+existing pre-gate aggregation rule with retained inputs; do not run standalone finalization early.
 
 ### Publish the Business Plan
 
@@ -346,12 +350,21 @@ printf '%s\n' "$PHASE_TASKS_SNAPSHOT"
 printf '%s\n' "$PHASE_TASKS_PUBLISHED"
 ```
 
-The TypeScript publisher strictly reads the published Plan's Implementation Tasks node and binds the artifact to that exact Plan. Retain the full PHASE_TASKS_SNAPSHOT with path, metadata, and tasks. Compare phase, exact Plan basename, full commit, task count, and all task contents with the retained input and this publication. Display the exact task artifact path and confirmed task list, then remove IMPLEMENTATION_TASKS_INPUT. An exact retry with the same phase, Plan, full commit, and complete task contents reuses the existing artifact. Multiple identical publication results stop with the shared publisher error. This standalone Skill does not automatically pass tasks to Plan Case or Implement. It owns the SLUG directory,
+The TypeScript publisher strictly reads the published Plan's Implementation Tasks node and binds the artifact to that exact Plan. Retain the full PHASE_TASKS_SNAPSHOT with path, metadata, and tasks. Compare phase, exact Plan basename, full commit, current branch, task count, and all task contents with the retained input and this publication. Display the exact task artifact path and confirmed task list, then remove IMPLEMENTATION_TASKS_INPUT. This standalone Skill does not automatically pass tasks to Plan Case or Implement.
+
+The existing publisher validates every `Surfaced by` source as a supported planning phase, then
+selects only this phase's tasks. Other valid phases are not rejected and do not enter this phase's record.
+Before publication, confirm that the retained input matches this completed phase; a filtered empty result
+is not proof that the phase actually finished with zero tasks. Invalid planning sources are rejected.
+
+It owns the SLUG directory,
 `tasks-plan-design-review-{YYYYMMDD}-{HHMMSS}.jsonl` filename, collision allocation, the compact file-level
 `phase-complete` record, the task field set and order, LF bytes, one final newline, private mode, the
 cross-process family lock, same-directory atomic publication, strict readback, and exact-retry
-deduplication. A task row preserves both `effort_human` and `effort_cc` alongside its task
-values; phase, Plan, commit, and task count appear once in the file-level record. A successful zero-task run contains only that record with `task_count:0`.
+deduplication. Only the latest artifact for the same Plan and phase can be reused, and only when its
+full commit, branch, and complete task contents match. Otherwise publish a new artifact, even when its contents match an older artifact.
+A task row preserves both `effort_human` and `effort_cc` alongside its task
+values; phase, Plan, commit, current branch, and task count appear once in the file-level record. A successful zero-task run contains only that record with `task_count:0`.
 A failed or interrupted publication never exposes a partial consumable JSONL file. Keep
 `IMPLEMENTATION_TASKS_INPUT` on failure for diagnosis and remove it only after success.
 
@@ -375,6 +388,14 @@ bun ${PARAX_ROOT}/bin/parax-todos.ts add "$TODO_INPUT"
 ```
 
 Consume the returned item ID, state, and `changed` value. An identical open retry is a no-op. Once `Fixed` exists, the semantic fields are immutable: an exact retry is a no-op and changed content stops. A completed identity follows the same immutable rule. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
+
+If any TODO mutation exits nonzero, retain its input and original diagnostic and run
+`bun ${PARAX_ROOT}/bin/parax-todos.ts check`. Use only its parsed canonical result to match the
+intended complete content, together with the exact returned `id` when the command returned one. If saving is confirmed,
+do not repeat the operation. If it is reliably confirmed unsaved, follow the caller's existing failure rule.
+A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving
+unconfirmed and stops this TODO flow. Do not infer zero writes from an error, add an automatic retry,
+replace the original approval, or roll back other successful artifacts.
 
 A TODO failure stops with the actual error; previously published Plan, tasks, and successful TODOs
 remain valid.
@@ -441,20 +462,29 @@ design decisions written into the published Plan. Counts are non-negative intege
 TypeScript strictly validates the input and exact Plan, derives `type`, `ts`, canonical Plan
 basename, `status`, and current short `commit`, then writes the current branch's Review Log.
 Status is `clean` when `overall_score >= 8` and `unresolved = 0`; otherwise `issues_open`.
-This does not replace the separate requirement that all seven passes reach 8 for design-complete.
+This does not replace the separate requirement that all six scored passes (Pass 1–6) reach 8 for design-complete; Pass 7 records decisions, not a score.
 
-No UI writes no row. A failed write stops before Dashboard and Report. Retain the actual success
-result; do not append a successful row again or replay an unconfirmed write as if nothing was saved.
-Continue with Decision Log, then the shared Dashboard and Report from these frozen values.
+No UI writes no row. Retain the actual success result.
+
+If a write exits nonzero, retain its input and diagnostic and pause dependent steps. Use the
+existing `read` command to check the exact Plan, phase, commit, and complete semantic values.
+For a batch, confirm every requested record, not just one row. A failed exit does not prove that
+nothing was saved. If the complete result is confirmed saved, use those real records without appending again.
+If confirmed not saved, STOP and report the original error; do not retry automatically.
+If reading fails, values conflict, or the result cannot be confirmed, STOP and report that saving is
+unconfirmed. Keep earlier successful writes; do not repeat them or claim a rollback.
+
+Only after the required record is confirmed saved, continue with Decision Log, then the shared
+Dashboard and Report from these frozen values.
 
 ## Capture Decisions
 
-After plan-design-review has published the accepted Plan and received its strict `PLAN_SNAPSHOT`, select only user-confirmed decisions that should constrain future Plans or sessions. Do not copy every Plan section, alternative, task, risk, draft choice, or review finding into the Decision Log. If nothing crosses that durability boundary, write nothing.
+Apply this rule throughout this skill, from its first step: as soon as a durable decision forms — an architecture, scope, tool, or vendor choice that should constrain future work or sessions, or a reversal of an existing durable decision — record it before continuing the current step. This covers decisions the user explicitly confirmed and decisions you made within the authority the user gave you. An explicit confirmation is enough; do not ask for it again. Skip ordinary one-round choices, drafts, unapproved suggestions, and a decision the question rules already recorded in full (reuse that record and its id). Do not record every design option, image approval, or finding as a durable decision. No `PLAN_FILE`, `PLAN_SNAPSHOT`, or saved artifact is required.
 
-For each durable decision, serialize this JSON shape as one JSON string:
+For each durable decision, serialize this JSON shape as one JSON string, with `source` set to `user` for a decision the user confirmed or `agent` for one you made within the authority the user gave you:
 
 ```json
-{"decision":"...","rationale":"...","alternatives_considered":"...","scope":"repo","source":"skill","confidence":8}
+{"decision":"...","rationale":"...","alternatives_considered":"...","scope":"repo","source":"<user|agent>","confidence":8}
 ```
 
 Use `scope:"branch"` for a decision that applies only to the current branch, or `scope:"issue"` with an explicit `issue` value for an issue-only decision. In the same Bash call, assign the exact serialized string to `DECISION_JSON`, then run:
@@ -463,34 +493,32 @@ Use `scope:"branch"` for a decision that applies only to the current branch, or 
 printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts write
 ```
 
-When an accepted decision replaces an active row, pass that row's exact id through `supersede` instead:
+When a decision replaces an active row, pass that row's exact id through `supersede` instead:
 
 ```bash
 printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts supersede "<target-id>"
 ```
 
-Do not write an intermediate semantic file. A successful write returns the stored event as JSON. After all write attempts, or immediately when there is nothing durable to write, read the derived active snapshot:
+Pass the serialized JSON straight to the command. A successful write returns the decision event it actually saved, as JSON.
+
+After each write attempt, read the active snapshot:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-decision.ts read-active
 ```
 
-If a write or supersede command fails, preserve its actual error and print exactly:
-
-```text
-Plan published successfully.
-Decision Log write failed: <actual error>
-```
-
-Report the actual error and the affected decision. If the save result is unconfirmed, say so explicitly. The published Plan and Review Log remain valid. Continue with Dashboard, Review Report, Learning, and Handoff. Do not claim an unconfirmed or failed decision was saved.
+Continue the current step with the actual result. If writing or readback fails, report the actual error and the affected decision, then continue the current step; do not claim a failed or unconfirmed decision was saved. Image approval, Taste, design-system publication, Plan write-back, and Learning keep their own confirmation, write, and timing rules; the Decision Log never replaces them.
 
 ## Review Status
 
-After writing the current review record, generate the Dashboard and Review Report together:
+After writing the current review record, generate the Dashboard and Review Report together. When both
+Claude and Codex reviewed and this session shows how their findings compare, set `CROSS_MODEL` to that
+overlap analysis in one line; otherwise leave it empty. TypeScript prints it as the report's CROSS-MODEL
+line before VERDICT; the Dashboard does not show it.
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
-bun ${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" || exit $?
+bun ${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" --cross-model "${CROSS_MODEL:-}" || exit $?
 ```
 
 Retain the complete returned object as `REVIEW_OUTPUT`. Its closed shape is
@@ -501,11 +529,13 @@ the report file has already passed strict readback. A failure stops both outputs
 
 The command strictly reads every Review Ledger candidate, keeps only records bound to this exact Plan,
 ignores records older than seven days, selects the latest record per type, counts runs, and computes
-commit drift. The four rows are Plan Review, Outside Voice, Plan Eng Review, and Plan Design Review.
+commit drift. The rows are Plan Review, Outside Voice, Plan Eng Review, Plan Design Review, and Plan Case Review.
+Case shows its actual runs, status, findings and unresolved count; it grants no Ship clearance.
+Case outside results are excluded from the planning Outside Voice row.
 Outside Voice combines the exact Plan's `outside-voice` records with
 `phase:"plan-review"` or `phase:"plan-eng-review"`, counts both, and displays the latest. Its
-status displays `source`, `findings`, and the consensus counts for `codex+subagent`; single-source
-records display zero consensus counts. Branch-scoped Outside Voice rows from other phases do not feed
+status displays `source`, `findings`, and the consensus counts, which are zero for these single-source
+records. Branch-scoped Outside Voice rows from other phases do not feed
 this Dashboard. `autoplan-voices` and `design-outside-voices` are audit-only and do not feed the
 Dashboard, Report, or gates. The Dashboard also displays the effective `skip_eng_review` value
 without changing any review status.
@@ -525,14 +555,16 @@ After displaying the Dashboard from `REVIEW_OUTPUT`, publish the already generat
 values or rewrite the generated Markdown.
 
 TypeScript owns the Review / Trigger / Why / Runs / Status / Findings table with Plan Review, Outside
-Voice, Plan Eng Review, and Plan Design Review rows. Outside Voice includes only the selected Plan's
+Voice, Plan Eng Review, Plan Design Review, Plan Case Review, and Codex Review rows. The Codex Review row
+uses this branch's `codex-review` records, which carry no Plan, and says it is this branch's result. Outside Voice includes only the selected Plan's
 `outside-voice` records with `phase:"plan-review"` or `phase:"plan-eng-review"`, counting both and
 displaying the latest. The report uses the latest fresh Plan Review,
-Plan Design Review, and Plan Eng Review to list clean reviews and sum their unresolved decisions.
+Plan Design Review, Plan Case Review, and Plan Eng Review to list clean reviews and sum their unresolved decisions.
 It appends `eng review required` when Eng Review is not clean and not skipped globally. This summary
 neither changes any review's status nor requires another review to pass before this Skill completes.
-TypeScript also owns the applicable OUTSIDE VOICE summary, VERDICT, MODE, SCOPE, and final
-`NO UNRESOLVED DECISIONS` or `UNRESOLVED DECISIONS: N` line.
+TypeScript also owns the applicable CODEX summary, VERDICT, MODE, SCOPE, and final
+`NO UNRESOLVED DECISIONS` or `UNRESOLVED DECISIONS: N` line. The CROSS-MODEL line appears only when
+the Review Status step passed a one-line overlap analysis to render-report; TypeScript places it before VERDICT.
 
 Set `REVIEW_REPORT_TEMP` to the exact `REVIEW_OUTPUT.reportPath`, then prepare a new complete revision:
 
@@ -556,10 +588,18 @@ printf '%s\n' "$REPORT_PLAN_SNAPSHOT"
 rm -f -- "$REVIEW_REPORT_TEMP"
 ```
 
-The existing Plan writer owns the `## PARAX REVIEW REPORT` heading and preserves an optional terminal
-`## PARAX CASE REPORT`, placing the report immediately before it. Without CASE, the report remains
-terminal. Retain the strict `REPORT_PLAN_SNAPSHOT`. A revision failure preserves the report input
+The existing Plan writer owns the unique terminal `## PARAX REVIEW REPORT` heading. Do not retain a
+`## PARAX CASE REPORT` node. The Plan Case Review row uses actual same-Plan records and keeps the exact
+independent CASE file link in its Findings cell, labeled with its actual filename. The link alone is not review or implementation evidence.
+Other review updates preserve or regenerate that same correct link without copying BDD into the Plan. Retain the strict `REPORT_PLAN_SNAPSHOT`. A revision failure preserves the report input
 for diagnosis; do not remove it before publication and strict readback succeed.
+
+If a publication command fails, keep this run's input and the error, then read the exact Plan with
+`bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"` to check whether the report was
+published as intended. Confirmed published: do not redo it. Confirmed not published: keep the failure,
+and once its cause is resolved, finish only the unfinished publication steps, at most once; if that
+retry fails, read back again and stop. When the Plan cannot be read or the result cannot be confirmed,
+stop and say the result is unconfirmed.
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
@@ -567,10 +607,15 @@ _Capture learnings_: if you found a durable, non-generic insight this session, l
 printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"plan-design-review","files":["path/to/file"]}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log
 ```
 
-The command must exit zero before the capture can be reported as complete. A non-zero exit means no record was written: report the exact validation or ledger error and STOP instead of claiming the learning was saved.
+Exit zero confirms that the command saved the learning. On a non-zero exit, retain the input and
+original diagnostic and STOP dependent steps. Use the existing Learning reader to check the same
+type, key, and complete content. Report saved or not saved only when the actual result is confirmed;
+otherwise report saving as unconfirmed. A limited search with no match does not prove absence.
+Keep the original error even when readback confirms saving. Do not automatically repeat the write
+or claim that an error rolled it back.
 
-**key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** would this have saved 5+ minutes if a future session
-had known it? Below that bar it is filler — one real insight > ten generic notes.
+**key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
+whether a future session would save time by knowing it. One real insight beats ten generic notes.
 
 ### Handoff
 

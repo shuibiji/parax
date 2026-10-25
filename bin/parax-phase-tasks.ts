@@ -31,7 +31,7 @@ import {slugify} from "./parax-slug.ts";
 const PHASES = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const;
 // 阶段完成记录的固定字段顺序
 const METADATA_FIELDS = [
-    "kind", "phase", "plan", "commit", "task_count",
+    "kind", "phase", "plan", "commit", "branch", "task_count",
 ] as const;
 // 单条任务记录的固定字段顺序
 const TASK_FIELDS = [
@@ -60,6 +60,7 @@ interface PhaseCompleteRecord {
     phase: PhaseTaskPhase;
     plan: string;
     commit: string;
+    branch: string;
     task_count: number;
 }
 
@@ -260,6 +261,15 @@ function currentCommit(root: string): string {
 }
 
 /**
+ * 返回当前分支名，分离 HEAD 时为空字符串
+ * @param root 仓库最上层目录
+ * @returns 当前分支名
+ */
+function currentBranch(root: string): string {
+    return gitOutput(["branch", "--show-current"], root) ?? "";
+}
+
+/**
  * 返回最近五个提交编号
  * @param root 仓库根目录
  * @returns 可参与当前聚合的提交集合
@@ -396,6 +406,9 @@ function parseMetadata(
     const commit = oneLine(record.commit, "phase-complete commit");
     if (!/^[a-f0-9]{40}$/.test(commit)) {
         throw new Error("phase-complete commit must be a full commit");
+    }
+    if (typeof record.branch !== "string" || /[\r\n]/.test(record.branch)) {
+        throw new Error("phase-complete branch must be a single-line string");
     }
     if (!Number.isInteger(record.task_count) || (record.task_count as number) < 0) {
         throw new Error("phase-complete task_count must be a non-negative integer");
@@ -589,6 +602,7 @@ function allocateArtifact(
  * @param phase 当前阶段
  * @param plan 计划文件名
  * @param commit 当前提交
+ * @param branch 当前分支
  * @param tasks 当前阶段任务
  * @returns 是否为同一发布身份和内容
  */
@@ -597,12 +611,14 @@ function artifactMatches(
     phase: PhaseTaskPhase,
     plan: string,
     commit: string,
+    branch: string,
     tasks: ReturnType<typeof tasksFromSource>,
 ): boolean {
     if (
         artifact.metadata.phase !== phase
         || artifact.metadata.plan !== plan
         || artifact.metadata.commit !== commit
+        || artifact.metadata.branch !== branch
         || artifact.tasks.length !== tasks.length
     ) {
         return false;
@@ -640,12 +656,13 @@ function publishArtifact(
             const tasks = tasksFromSource(sourcePath, phase);
             const plan = basename(planPath);
             const commit = currentCommit(root);
+            const branch = currentBranch(root);
             return withFileLock(join(directory, ".phase-tasks"), "parax phase tasks publish", () => {
                 const latest = readArtifactFamily(directory).filter((artifact) => (
                     artifact.metadata.phase === phase
                     && artifact.metadata.plan === plan
                 )).at(-1);
-                if (latest && artifactMatches(latest, phase, plan, commit, tasks)) {
+                if (latest && artifactMatches(latest, phase, plan, commit, branch, tasks)) {
                     return latest.path;
                 }
                 const path = allocateArtifact(directory, phase, new Date());
@@ -654,6 +671,7 @@ function publishArtifact(
                     phase,
                     plan,
                     commit,
+                    branch,
                     task_count: tasks.length,
                 };
                 const records: Array<PhaseCompleteRecord | PhaseTaskRecord> = [metadata];
@@ -683,6 +701,7 @@ function publishArtifact(
  * 选择每个阶段最新且仍然适用的任务
  * @param artifacts 全部严格阶段产物
  * @param plan 选定计划文件名
+ * @param branch 当前分支
  * @param commits 最近提交集合
  * @param phases 本次适用阶段
  * @returns 去重排序后的计划任务输入
@@ -690,11 +709,13 @@ function publishArtifact(
 function selectTasks(
     artifacts: readonly PhaseTaskArtifact[],
     plan: string,
+    branch: string,
     commits: ReadonlySet<string>,
     phases: readonly PhaseTaskPhase[],
 ): ImplementationTaskDraft[] {
     const applicable = artifacts.filter((artifact) => (
         artifact.metadata.plan === plan
+        && artifact.metadata.branch === branch
         && commits.has(artifact.metadata.commit)
         && phases.includes(artifact.metadata.phase)
     ));
@@ -761,6 +782,7 @@ function aggregateArtifacts(
         () => selectTasks(
             readArtifactFamily(directory),
             basename(planPath),
+            currentBranch(root),
             recentCommits(root),
             phases,
         ),

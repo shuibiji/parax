@@ -322,7 +322,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * 校验对象字段闭集
+ * 校验对象字段闭集和固定顺序
  * @param value 待检查对象
  * @param fields 固定字段
  * @param label 错误标签
@@ -332,11 +332,8 @@ function assertInputFields(
     fields: readonly string[],
     label: string,
 ): void {
-    const actual = Object.keys(value);
-    const unknown = actual.filter((field) => !fields.includes(field));
-    const missing = fields.filter((field) => !Object.hasOwn(value, field));
-    if (unknown.length > 0 || missing.length > 0) {
-        throw new Error(`${label} must contain exactly ${fields.join(", ")}`);
+    if (Object.keys(value).join("\0") !== fields.join("\0")) {
+        throw new Error(`${label} must contain exactly ${fields.join(", ")} in this order`);
     }
 }
 
@@ -434,14 +431,6 @@ export function readDesignSystemInputFile(
         content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
     } catch {
         throw new Error(`${label} is not valid UTF-8`);
-    }
-    if (
-        !content.endsWith("\n")
-        || content.endsWith("\n\n")
-        || content.includes("\r")
-        || content.includes("\0")
-    ) {
-        throw new Error(`${label} must use canonical JSON file bytes`);
     }
     let value: unknown;
     try {

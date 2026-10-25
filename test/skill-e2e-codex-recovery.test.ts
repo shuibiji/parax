@@ -206,7 +206,7 @@ function assertResumeCall(call: CapturedCall, root: string): void {
         "-c",
         'sandbox_mode="read-only"',
         "-c",
-        "tools.web_search=true",
+        'web_search="cached"',
         "--json",
     ]);
     expect(call.cwd).toBe(root);

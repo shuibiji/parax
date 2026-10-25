@@ -16,7 +16,7 @@ const template = readFileSync(join(ROOT, "skills/plan-design-review/SKILL.md.tmp
 const section = readFileSync(join(ROOT, "skills/plan-design-review/sections/review-sections.md.tmpl"), "utf8");
 const context: BuildContext = {
     skillName: "plan-design-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}",
-    binDir: "${PARAX_ROOT}/bin/", hostName: "claude",
+    binDir: "${PARAX_ROOT}/bin/", explainLevel: "default", hostName: "claude",
 };
 
 /**

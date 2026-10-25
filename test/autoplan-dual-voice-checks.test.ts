@@ -32,6 +32,7 @@ const VOICE_CONTEXT = {
     tier: 2,
     runtimeRootVar: "${PARAX_ROOT}",
     binDir: "${PARAX_ROOT}/bin",
+    explainLevel: "default" as const,
     hostName: "claude" as const,
 };
 const PLAN_REVIEW_PROTOCOL = genPlanningVoicePass(
@@ -67,7 +68,7 @@ function productionPromptPair(unique: string): VoicePromptPair {
  */
 function productionCodexCommand(contextualPath: string): string {
     const command = PLAN_REVIEW_PROTOCOL.match(
-        /`(bun \$\{PARAX_ROOT\}\/bin\/parax-codex\.ts run [^`]+)`/,
+        /`((?:CODEX_TIMEOUT_MS=\d+ )?bun \$\{PARAX_ROOT\}\/bin\/parax-codex\.ts run [^`]+)`/,
     )?.[1];
     if (!command) {
         throw new Error("plan-review protocol has no Codex command");
@@ -175,6 +176,7 @@ describe("autoplan dual-voice checks", () => {
             tier: 2,
             runtimeRootVar: "${PARAX_ROOT}",
             binDir: "${PARAX_ROOT}/bin",
+            explainLevel: "default" as const,
             hostName: "claude" as const,
         };
         const resolverOutputs = ["plan-review", "eng-review"].map((fragment) =>
@@ -200,17 +202,10 @@ describe("autoplan dual-voice checks", () => {
         }
     });
 
-    test("code review gives the blind Agent and contextual Codex separate prompts", () => {
+    test("code review gives the Claude Agent and Codex the same material without primary findings", () => {
         const protocol = genReviewAdversarialStep();
-        expect(protocol).toContain("code-review-voice-blind-<unique>.md");
-        expect(protocol).toContain("code-review-voice-contextual-<unique>.md");
-        expect(protocol).toContain("<!-- parax-common-base:start -->");
-        expect(protocol).toContain("copy that marked common-base block byte-for-byte");
-        expect(protocol).toContain("primary review and checklist findings");
-        expect(protocol).toContain("Do not include the blind reviewer's output in the contextual prompt");
-        expect(protocol).toContain('run challenge high < "$CONTEXTUAL_PROMPT_FILE"');
-        expect(protocol).toContain("intentionally different context");
-        expect(protocol).not.toContain("one evidence packet for both outside voices");
+        expect(protocol).toContain('run challenge high < "$ADVERSARIAL_PROMPT_FILE"');
+        expect(protocol.replace(/\s+/g, " ")).toContain("The material carries no primary-review or checklist conclusions and no other reviewer's output.");
     });
 
     test("every completed phase contributes its voice state to the typed transaction", () => {

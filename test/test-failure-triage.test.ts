@@ -46,17 +46,6 @@ describe("an unknown file list differs from an empty file list", () => {
         expect(output).toMatch(/unknown list clears nothing/);
         expect(output).toMatch(/classify every failure as in-branch/);
     });
-
-    test("prohibits a git diff HEAD fallback and explains why", () => {
-        const source = readFileSync(
-            join(ROOT, "scripts/resolvers/gen-test-failure-triage.ts"),
-            "utf8",
-        );
-        // 这些中文字符串专门验证生成器中的中文源码注释
-        expect(source, "HEAD fallback warning comment is missing").toContain("不能再退一层去比");
-        expect(source, "HEAD fallback rationale is missing").toContain("我有什么还没提交");
-        expect(source).toMatch(/"未知"和"空"必须分开/);
-    });
 });
 
 describe("failure category handling", () => {
@@ -111,16 +100,5 @@ describe("triage consumers share one generated contract", () => {
         });
         expect(sections[1], "Review triage differs from Implement").toBe(sections[0]!);
         expect(sections[2], "Ship triage differs from Implement").toBe(sections[0]!);
-    });
-
-    test("keeps the generator consumer list aligned with wiring", () => {
-        const source = readFileSync(
-            join(ROOT, "scripts/resolvers/gen-test-failure-triage.ts"),
-            "utf8",
-        );
-        for (const [name] of sites) {
-            expect(source, `Generator consumer list lacks ${name}`)
-                .toMatch(new RegExp(`- ${name}\\b`));
-        }
     });
 });

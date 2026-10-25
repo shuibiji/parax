@@ -147,7 +147,7 @@ afterEach(() => {
 });
 
 describe("deterministic Plan selection", () => {
-    test("selects the current branch newest canonical filename instead of newest mtime", () => {
+    test("selects the current branch's most recently modified Plan instead of the newest filename", () => {
         const fx = fixture();
         const older = writePlan(
             fx,
@@ -170,14 +170,14 @@ describe("deterministic Plan selection", () => {
         const result = runBlock(fx, policyBlock("PARAX_PLAN_DEFAULT_SELECTION_BEGIN"));
 
         expect(result.exitCode, result.stderr).toBe(0);
-        expect(result.stdout).toContain(`PLAN_SELECTED=${newer}\n`);
-        expect(result.stdout).toContain('"problemStatement":"Current requirement."');
-        expect(result.stdout).not.toContain(`PLAN_SELECTED=${older}\n`);
+        expect(result.stdout).toContain(`PLAN_SELECTED=${older}\n`);
+        expect(result.stdout).toContain('"problemStatement":"Older requirement."');
+        expect(result.stdout).not.toContain(`PLAN_SELECTED=${newer}\n`);
     });
 
-    test("returns NO_PLAN when the current branch has no canonical Plan", () => {
+    test("falls back to the project Plan when the current branch has none", () => {
         const fx = fixture();
-        writePlan(
+        const other = writePlan(
             fx,
             "tester--other-plan-20260820-120000.md",
             "Other branch requirement.",
@@ -185,7 +185,9 @@ describe("deterministic Plan selection", () => {
 
         const result = runBlock(fx, policyBlock("PARAX_PLAN_DEFAULT_SELECTION_BEGIN"));
 
-        expect(result).toEqual({exitCode: 0, stdout: "NO_PLAN\n", stderr: ""});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain(`PLAN_SELECTED=${other}\n`);
+        expect(result.stdout).toContain('"problemStatement":"Other branch requirement."');
     });
 
     test("lists every canonical Plan with its parsed Problem Statement", () => {

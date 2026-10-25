@@ -3,39 +3,39 @@
 > parax provides PRD-driven, gated, traceable skills for Claude Code and Codex. This file indexes every shipped skill so agents can discover the available workflows without crawling each SKILL.md file.
 
 Conventions:
-- Skills are invoked by name (for example, `/plan`, `/implement`, or `/ship`).
+- Invoke a skill with `/parax:<name>` in Claude Code or `$parax-<name>` in Codex (Codex has no codex skill).
 - Generated skill documents live under `skills/<name>/SKILL.md`.
-- Project-specific instructions live in `CLAUDE.md`. Read them before using a skill.
+- Read the project instructions before using a skill: `CLAUDE.md` in Claude Code, `AGENTS.md` in Codex.
 
 ## Skills
 
-- [/autoplan](skills/autoplan/SKILL.md): Runs every applicable review for an existing Plan in order, then presents the final approval decision.
-- [/bdd](skills/bdd/SKILL.md): Defines the Given/When/Then rules for clear, testable behavior scenarios.
-- [/careful](skills/careful/SKILL.md): Warns before destructive Bash commands for the rest of the current conversation; the user may still approve them.
-- [/checklists](skills/checklists/SKILL.md): Provides the shared domain coding standards used by both implement and review.
-- [/codex](skills/codex/SKILL.md): Asks the local Codex CLI for a code review, adversarial challenge, or open consultation.
-- [/context-restore](skills/context-restore/SKILL.md): Restores a saved project checkpoint and shows its work, decisions, and next steps without executing them.
-- [/context-save](skills/context-save/SKILL.md): Saves the current project work, decisions, and next steps as a compact checkpoint.
-- [/design-consultation](skills/design-consultation/SKILL.md): Establishes or revises a design system for a requirement or task from project context, optional research, and confirmed preferences, with three visual previews.
-- [/design-html](skills/design-html/SKILL.md): Turns one approved direction, Plan, image, prototype, or description into validated HTML or framework output.
-- [/design-review](skills/design-review/SKILL.md): Audits a running page at multiple widths, records Browser evidence, and may fix confirmed issues.
-- [/design-shotgun](skills/design-shotgun/SKILL.md): Use to generate and compare materially different visual directions for one input, then record the approved choice.
-- [/freeze](skills/freeze/SKILL.md): Restricts later Write and Edit operations to one directory until unfreeze removes the boundary.
-- [/implement](skills/implement/SKILL.md): Use to implement either a selected Plan or a direct request through TDD and shared checklists.
-- [/learn](skills/learn/SKILL.md): Searches, summarizes, exports, or prunes project learning records.
-- [/plan](skills/plan/SKILL.md): Investigates a general engineering requirement and turns it into an accepted, evidence-backed Plan with explicit scope, premises, alternatives, risks, and verification.
-- [/plan-case](skills/plan-case/SKILL.md): Adds one current BDD/Gherkin behavior contract to the end of an existing Plan.
-- [/plan-design-review](skills/plan-design-review/SKILL.md): Reviews UI and UX decisions in an existing Plan and writes approved constraints back before implementation.
-- [/plan-eng-review](skills/plan-eng-review/SKILL.md): Reviews how to build an existing Plan: contract, reuse, dependencies, failure modes, tests, and complexity.
-- [/plan-review](skills/plan-review/SKILL.md): Reviews one existing formal Plan as a standalone workflow.
-- [/plan-tune](skills/plan-tune/SKILL.md): Manages saved AskUserQuestion preferences and question statistics.
-- [/qa](skills/qa/SKILL.md): Use to execute behavior at its real Browser, HTTP, command, or test boundary and finalize QA evidence.
-- [/qa-only](skills/qa-only/SKILL.md): Executes real behavior and finalizes QA evidence without changing project files or Git state.
-- [/review](skills/review/SKILL.md): Use to review the current branch diff, tests, completeness, and risk before Ship.
-- [/ship](skills/ship/SKILL.md): Runs repository release gates, updates release files, commits, pushes, and manages a PR/MR when authorized.
-- [/tdd](skills/tdd/SKILL.md): Defines the RED → GREEN → REFACTOR discipline used by implement.
-- [/unfreeze](skills/unfreeze/SKILL.md): Use to remove the file-edit boundary created by freeze.
-- [/upgrade](skills/upgrade/SKILL.md): Upgrades ParaX while preserving its recorded global npm, npx, or Git installation mode.
+- [autoplan](skills/autoplan/SKILL.md): Runs every applicable review for an existing Plan in order, then presents the final approval decision.
+- [bdd](skills/bdd/SKILL.md): Defines the Given/When/Then rules for clear, testable behavior scenarios.
+- [careful](skills/careful/SKILL.md): Warns before destructive Bash commands for the rest of the current conversation; the user may still approve them.
+- [checklists](skills/checklists/SKILL.md): Provides the shared domain coding standards used by both implement and review.
+- [codex](skills/codex/SKILL.md): Asks the local Codex CLI for a code review, adversarial challenge, or open consultation.
+- [context-restore](skills/context-restore/SKILL.md): Restores a saved project checkpoint and shows its work, decisions, and next steps without executing them.
+- [context-save](skills/context-save/SKILL.md): Saves the current project work, decisions, and next steps as a compact checkpoint.
+- [design-consultation](skills/design-consultation/SKILL.md): Establishes or revises a design system for a requirement or task from project context, optional research, and confirmed preferences, with three visual previews.
+- [design-html](skills/design-html/SKILL.md): Turns one approved direction, Plan, image, prototype, or description into validated HTML or framework output.
+- [design-review](skills/design-review/SKILL.md): Audits a running page at multiple widths, records Browser evidence, and may fix confirmed issues.
+- [design-shotgun](skills/design-shotgun/SKILL.md): Use to generate and compare materially different visual directions for one input, then record the approved choice.
+- [freeze](skills/freeze/SKILL.md): Restricts later Write and Edit operations to one directory until unfreeze removes the boundary.
+- [implement](skills/implement/SKILL.md): Use to implement either a selected Plan or a direct request through TDD and shared checklists.
+- [learn](skills/learn/SKILL.md): Searches, summarizes, exports, or prunes project learning records.
+- [plan](skills/plan/SKILL.md): Investigates a general engineering requirement and turns it into an accepted, evidence-backed Plan with explicit scope, premises, alternatives, risks, and verification.
+- [plan-case](skills/plan-case/SKILL.md): Adds one current BDD/Gherkin behavior contract to the end of an existing Plan.
+- [plan-design-review](skills/plan-design-review/SKILL.md): Reviews UI and UX decisions in an existing Plan and writes approved constraints back before implementation.
+- [plan-eng-review](skills/plan-eng-review/SKILL.md): Reviews how to build an existing Plan: contract, reuse, dependencies, failure modes, tests, and complexity.
+- [plan-review](skills/plan-review/SKILL.md): Reviews one existing formal Plan as a standalone workflow.
+- [plan-tune](skills/plan-tune/SKILL.md): Manages saved AskUserQuestion preferences and question statistics.
+- [qa](skills/qa/SKILL.md): Use to execute behavior at its real Browser, HTTP, command, or test boundary and finalize QA evidence.
+- [qa-only](skills/qa-only/SKILL.md): Executes real behavior and finalizes QA evidence without changing project files or Git state.
+- [review](skills/review/SKILL.md): Use to review the current branch diff, tests, completeness, and risk before Ship.
+- [ship](skills/ship/SKILL.md): Runs repository release gates, updates release files, commits, pushes, and manages a PR/MR when authorized.
+- [tdd](skills/tdd/SKILL.md): Defines the RED → GREEN → REFACTOR discipline used by implement.
+- [unfreeze](skills/unfreeze/SKILL.md): Use to remove the file-edit boundary created by freeze.
+- [upgrade](skills/upgrade/SKILL.md): Upgrades ParaX while preserving its recorded global npm, npx, or Git installation mode.
 
 ## More
 

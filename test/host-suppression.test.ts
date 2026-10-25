@@ -37,15 +37,11 @@ const codexPlanReview = (): string =>
     renderTemplate(PLAN_REVIEW_TMPL, "plan-review", getHostConfig("codex"));
 
 describe("Codex host resolver suppression", () => {
-    test("renders each host's supported worker syntax", () => {
+    test("renders the checklist round only on the Claude host", () => {
         const claudeOutput = claude();
-        const codexOutput = codex();
         expect(claudeOutput).toContain("### Selection (rules, no script)");
         expect(claudeOutput).toContain('subagent_type: "general-purpose"');
-        expect(codexOutput).toContain("### Selection (rules, no script)");
-        expect(codexOutput).toContain("spawn_agent");
-        expect(codexOutput).toContain("wait_agent");
-        expect(codexOutput).toContain("fork_context: false");
+        expect(codex()).not.toContain("### Selection (rules, no script)");
     });
 
     test("omits Claude worker parameters from the Codex checklist section", () => {

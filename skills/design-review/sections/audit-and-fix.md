@@ -113,31 +113,34 @@ hybrid, then apply its relevant design rules and answer all seven litmus checks:
 4. Does each section have one job?
 5. Does every card serve an interaction or necessary grouping?
 6. Does motion improve hierarchy or atmosphere?
-7. Would the design work without decorative shadows?
+7. Would the design still feel premium with all decorative shadows removed?
 Check seven hard rejections separately: generic first-screen card grid; attractive imagery
 without a clear identity; strong headline without an action; busy text-background image;
 sections repeating the same generic claim; carousel without a narrative purpose; cards
 substituting for an application layout. Answer from actual source and baseline evidence;
 mark what cannot be established rather than guessing from source alone.
 
-Check `command -v codex`. Prepare both complete inputs first. Dispatch the Claude subagent through
-the Agent tool with `run_in_background:true` and read-only access in the project root, then run
-Codex through Bash with `run_in_background:false` in the same assistant turn so the calls overlap.
+Check `command -v codex` first. When Codex is unavailable, report the reason, dispatch neither call,
+record source `unavailable` below, and continue the primary audit. When it is available, prepare both
+complete inputs, dispatch the Claude subagent through the Agent tool with `run_in_background:true`
+and read-only access in the project root, then run Codex through Bash with
+`run_in_background:false` in the same assistant turn so the calls overlap.
 The Codex input must name the exact source paths and actual
 baseline context; set `DESIGN_CHECK_PROMPT` to that complete input before this command:
 
 ```bash
 TMPERR_DESIGN=$(mktemp "${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")
 _REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
-codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only   -c 'model_reasoning_effort="high"' < /dev/null 2>"$TMPERR_DESIGN"
+codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only   -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null 2>"$TMPERR_DESIGN"
 ```
 
 Use a 300000ms Bash timeout; inspect the exit status, actual stdout and stderr, then remove
 `TMPERR_DESIGN`. Preserve the existing authentication boundary and never pass credentials.
-Wait for the Agent's actual completion notification, not its launch receipt. Missing Codex,
-failed authentication, timeout or empty output means unavailable, not clean. If Codex cannot
-run, still use a usable Claude subagent result; if neither runs, report both failures and
-continue the primary audit. Wait for both dispatched calls to finish before synthesis.
+Wait for the Agent's actual completion notification, not its launch receipt. A dispatched Codex
+that fails authentication, times out or returns empty output is unavailable, not clean: keep a
+usable Claude subagent result and mark it as a single voice. If neither dispatched call yields a
+usable result, report both failures and continue the primary audit. Wait for both dispatched
+calls to finish before synthesis.
 
 Present usable results under `[codex]` and `[subagent]`. Tag agreement `[cross-model]`;
 show genuine disagreements without treating either as proven. Fill this scorecard from actual
@@ -153,7 +156,7 @@ Scannable by headings                         —       —      —
 Each section has one job                      —       —      —
 Cards necessary                               —       —      —
 Motion improves hierarchy or atmosphere       —       —      —
-Works without decorative shadows              —       —      —
+Feels premium without decorative shadows      —       —      —
 Hard rejections triggered                     —       —      —
 ```
 

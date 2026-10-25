@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证生成的 Skill 路由段覆盖生产工作流
+ * @fileoverview 验证生成的 Skill 路由段覆盖合同列出的全部路由
  */
 import {describe, expect, test} from "bun:test";
 import {join} from "node:path";
@@ -8,27 +8,12 @@ import {readGeneratedRoutingSection} from "./helpers/routing-section.ts";
 const REPO = join(import.meta.dir, "..");
 
 describe("generated skill routing section", () => {
-    test("human-language intents map to all seven production skills", () => {
+    test("the general rule and all fourteen intents reach the generated products", () => {
         const routing = readGeneratedRoutingSection(REPO);
-        expect(routing).toContain("ALWAYS invoke the exact named parax skill using the Skill tool as your FIRST action");
-        expect(routing).toContain("do NOT substitute a similarly named built-in skill");
-        expect(routing).toContain(
-            "Code review / check my diff → invoke /parax:review",
-        );
-        expect(routing).toContain(
-            "Search or prune what past sessions recorded → invoke /parax:learn",
-        );
-        for (const skill of [
-            "plan",
-            "autoplan",
-            "plan-case",
-            "implement",
-            "review",
-            "ship",
-            "learn",
-        ]) {
-            expect(routing).not.toContain(`- ${skill} → invoke`);
-        }
-        expect(routing.match(/→ invoke \/parax:/g) ?? []).toHaveLength(7);
+        expect(routing).toContain("When the user's request matches an available ParaX skill, invoke that skill through this host's own skill invocation, using its exact ParaX name for this host. When in doubt, invoke the skill.");
+        expect(routing).toContain("Code review / check my diff → invoke /parax:review");
+        expect(routing).toContain("Design system or plan design review → invoke /parax:design-consultation or /parax:plan-design-review");
+        expect(routing).toContain("Search or prune past learnings → invoke /parax:learn");
+        expect(routing.match(/^- .+ → invoke \/parax:/gm) ?? []).toHaveLength(14);
     });
 });

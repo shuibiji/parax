@@ -26,7 +26,9 @@ describe("gen-review-dashboard", () => {
 
     test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"])("%s uses the shared report renderer", (skill) => {
         const output = genReviewDashboard(skill);
-        expect(output).toContain('render-report "$PLAN_FILE" || exit $?');
+        expect(output).toContain('render-report "$PLAN_FILE" --cross-model "${CROSS_MODEL:-}" || exit $?');
+        expect(output.replace(/\s+/g, " ")).toContain("When both Claude and Codex reviewed and this session shows how their findings compare, set `CROSS_MODEL` to that overlap analysis in one line; otherwise leave it empty.");
+        expect(output).toContain("the Dashboard does not show it");
         expect(output).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");
         expect(output).toContain("A failure stops both outputs");
         expect(output).toContain('`phase:"plan-review"` or `phase:"plan-eng-review"`');
@@ -42,12 +44,31 @@ describe("gen-review-dashboard", () => {
         expect(output).toContain("exclude all Plan-bound rows when no Plan is selected");
         expect(output).toContain("Rows without\n  a `plan` field are branch-scoped");
     });
-    test("design evidence and standalone rows never grant plan clearance", () => {
+    test("design evidence never grants clearance and malformed history stops", () => {
         const output = genReviewDashboard("design-review");
         expect(output).toContain("None grants ship clearance");
-        expect(output).toContain("Standalone reviews grant no plan-scoped clearance");
-        expect(output).toContain('both `implemented: true` and `asserted: true`');
-        expect(output).toContain("missing or empty `cases` array is NOT CLEARED");
+        expect(output).toContain("Design, Case, Codex and Outside Voice records are displayed only; none of them grants or blocks clearance.");
         expect(output).toContain("STOP and report the concrete");
+    });
+
+    test("scopes rows to the current Plan, or to this branch's unbound rows without one", () => {
+        const output = genReviewDashboard("ship").replace(/\s+/g, " ");
+        expect(output).toContain("with a current Plan, keep only records whose `plan` matches its basename");
+        expect(output).toContain("Without a current Plan, keep only this branch's records without a Plan binding.");
+        expect(output).toContain("If the most recent record for a type has a `via` field, append it to the status label in parentheses.");
+    });
+
+    test("clears on a clean engineering review within seven days or the global skip setting", () => {
+        const output = genReviewDashboard("ship").replace(/\s+/g, " ");
+        expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-config.ts get skip_eng_review");
+        expect(output).toContain("**CLEARED** — within 7 days, at least one scoped `review` or `plan-eng-review` record has `status: \"clean\"`, or `skip_eng_review` is `true` (show the engineering row as `SKIPPED (global)`).");
+        expect(output).toContain("no scoped `review` or `plan-eng-review` record; only `issues_found` or `issues_open` records, so blocking findings remain; or every such record is older than 7 days.");
+    });
+
+    test("CASE results and commit distance never change the verdict", () => {
+        const output = genReviewDashboard("ship").replace(/\s+/g, " ");
+        expect(output).toContain("A Plan read failure or a CASE error is reported on its own; neither CASE evidence nor a CASE error changes the verdict.");
+        expect(output).toContain("**Staleness notes** (shown after the table; they never change the verdict):");
+        expect(output).toContain("— commit distance unknown, may be stale.\" Do not fail, and keep every other row.");
     });
 });

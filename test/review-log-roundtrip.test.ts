@@ -159,6 +159,20 @@ describe("review-log write and read round trip", () => {
         expect(records[0]?.ts).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     });
 
+    test("a successful single write returns the saved strict record", () => {
+        const child = Bun.spawnSync(["bun", "bin/parax-review-log.ts", "write"], {
+            cwd: ROOT,
+            env: testEnv(),
+            stdin: Buffer.from(JSON.stringify(reviewRecord())),
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        expect(child.exitCode, child.stderr.toString()).toBe(0);
+        const returned = JSON.parse(child.stdout.toString()) as {records: Array<Record<string, unknown>>};
+        expect(returned.records).toHaveLength(1);
+        expect(read().records.at(-1)).toEqual(returned.records[0]);
+    });
+
     test("rejects caller-supplied writer-owned common fields", () => {
         for (const field of ["ts", "commit"] as const) {
             const result = write(JSON.stringify(reviewRecord({[field]: "caller-forged"})));
@@ -649,6 +663,7 @@ describe("review-log write and read round trip", () => {
             {
                 ...ledgerBase("design-review-lite"),
                 frontend_files: 1,
+                findings: 0,
                 mechanical_issues: 0,
                 unresolved_visual_recommendations: 0,
             },
@@ -722,7 +737,7 @@ describe("review-log write and read round trip", () => {
                 "report_path", "issues_found", "issues_fixed", "unresolved",
             ],
             [
-                "type", "ts", "status", "commit", "frontend_files", "mechanical_issues",
+                "type", "ts", "status", "commit", "frontend_files", "findings", "mechanical_issues",
                 "unresolved_visual_recommendations",
             ],
             [
@@ -811,8 +826,64 @@ describe("review-log write and read round trip", () => {
             {
                 ...ledgerBase("design-review-lite"),
                 frontend_files: -1,
+                findings: 0,
                 mechanical_issues: 0,
                 unresolved_visual_recommendations: 0,
+            },
+            {
+                ...ledgerBase("design-review-lite"),
+                frontend_files: 1,
+                findings: 1,
+                mechanical_issues: 0,
+                unresolved_visual_recommendations: 1,
+            },
+            {
+                ...ledgerBase("design-review-lite", "issues_found"),
+                frontend_files: 1,
+                findings: "1",
+                mechanical_issues: 0,
+                unresolved_visual_recommendations: 1,
+            },
+            {
+                ...ledgerBase("design-review-lite"),
+                frontend_files: 1,
+                mechanical_issues: 0,
+                unresolved_visual_recommendations: 0,
+            },
+            {
+                ...ledgerBase("design-review-lite", "issues_found"),
+                frontend_files: 1,
+                findings: -1,
+                mechanical_issues: 0,
+                unresolved_visual_recommendations: 0,
+            },
+            {
+                ...ledgerBase("design-review-lite", "issues_found"),
+                frontend_files: 1,
+                findings: 1.5,
+                mechanical_issues: 0,
+                unresolved_visual_recommendations: 0,
+            },
+            {
+                ...ledgerBase("design-review-lite", "issues_found"),
+                frontend_files: 1,
+                findings: 0,
+                mechanical_issues: 0,
+                unresolved_visual_recommendations: 0,
+            },
+            {
+                ...ledgerBase("design-review-lite"),
+                frontend_files: 1,
+                findings: 0,
+                mechanical_issues: 0,
+                unresolved_visual_recommendations: 1,
+            },
+            {
+                ...ledgerBase("design-review-lite", "issues_found"),
+                frontend_files: 1,
+                findings: 1,
+                mechanical_issues: 1,
+                unresolved_visual_recommendations: 1,
             },
             reviewRecord({checklists: []}),
             {

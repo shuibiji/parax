@@ -38,8 +38,8 @@ A failed or cancelled task follows the fallback after Parent processing.
     "completion-standalone": "do **not** call `spawn_agent` for Step 8",
     "completion-dispatch": `**Dispatch the pipeline audit with \`spawn_agent\`.** Pass the complete prompt
 below as \`message\` and set \`fork_context: false\` so the audit starts without the parent's
-prior conclusions. Save the returned id as \`PLAN_AUDIT_AGENT_ID\`. Do NOT run it inline —
-the plan plus the files it names would crowd the parent context for the ten steps that follow.`,
+prior conclusions. Save the returned id as \`PLAN_AUDIT_AGENT_ID\`. The parent sees only the final
+conclusion, not intermediate file reads.`,
     "completion-collect": `**Collect the audit result before parent processing.** Call \`wait_agent\` with
 \`targets: [PLAN_AUDIT_AGENT_ID]\` and \`timeout_ms: 300000\`. If the wait times out while the
 task is still active, wait again instead of busy-polling. Use only the terminal output below.

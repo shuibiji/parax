@@ -793,7 +793,8 @@ export function execCodexImagegenToStdout(prompt: string, outputPath: string, re
     try {
         result = Bun.spawnSync([
             "codex", "exec", "-", "-C", repoRoot,
-            "-s", "workspace-write", "--add-dir", resolvedOutput, "--json",
+            "-s", "workspace-write", "--add-dir", resolvedOutput,
+            "-c", "web_search=\"cached\"", "--json",
         ], {
             stdin: Buffer.from(wrappedPrompt),
             stdout: "pipe",
@@ -1106,7 +1107,7 @@ function dispatch(argv: readonly string[]): number {
         case "run": {
             const prompt = readFileSync(0, "utf8");
             const repoRoot = process.env["REPO_ROOT"] ?? process.cwd();
-            // 每次只读评审都显式启用联网检索并输出结构化事件
+            // 每次只读调用都使用缓存搜索并输出结构化事件
             return execCodexToStdout(
                 [
                     "codex",
@@ -1119,7 +1120,7 @@ function dispatch(argv: readonly string[]): number {
                     "-c",
                     `model_reasoning_effort="${args.effort}"`,
                     "-c",
-                    "tools.web_search=true",
+                    "web_search=\"cached\"",
                     "--json",
                 ],
                 args.mode,
@@ -1143,7 +1144,7 @@ function dispatch(argv: readonly string[]): number {
                     "-c",
                     "sandbox_mode=\"read-only\"",
                     "-c",
-                    "tools.web_search=true",
+                    "web_search=\"cached\"",
                     "--json",
                 ],
                 "consult",

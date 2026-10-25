@@ -12,7 +12,7 @@ const ROOT = join(import.meta.dir, "..");
 
 /**
  * 发现带模板的 Skill 名称
- * @param root 仓库根目录
+ * @param root 仓库最上层目录
  * @returns 排序后的 Skill 名称
  */
 function templateNames(root: string): string[] {
@@ -41,7 +41,8 @@ describe("gen-llms-txt — shape and completeness", () => {
         expect(generated.content.indexOf("## Skills")).toBeLessThan(
             generated.content.indexOf("## More"),
         );
-        expect(generated.content).toContain("Skills are invoked by name");
+        expect(generated.content).toContain("- Invoke a skill with `/parax:<name>` in Claude Code or `$parax-<name>` in Codex (Codex has no codex skill).");
+        expect(generated.content).toContain("- Read the project instructions before using a skill: `CLAUDE.md` in Claude Code, `AGENTS.md` in Codex.");
         expect(generated.content).toContain("auto-generated");
         expect(generated.content).not.toContain("## Browse Commands");
         expect(generated.content).not.toContain("## Design Commands");
@@ -52,8 +53,8 @@ describe("gen-llms-txt — shape and completeness", () => {
         expect(generated.skills.map((skill) => skill.name)).toEqual(expected);
         for (const name of expected) {
             expect(
-                generated.content.split(`[/` + name + `]`).length - 1,
-                `/${name} occurrence count changed`,
+                generated.content.split(`[${name}]`).length - 1,
+                `${name} occurrence count changed`,
             ).toBe(1);
             expect(generated.content).toContain(`(skills/${name}/SKILL.md)`);
         }
@@ -84,6 +85,21 @@ describe("gen-llms-txt — strict mode", () => {
         }
     });
 
+    test("an empty name does not take the next frontmatter line", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-llms-txt-"));
+        try {
+            const skillDir = join(root, "skills", "badskill");
+            mkdirSync(skillDir, {recursive: true});
+            writeFileSync(join(skillDir, "SKILL.md.tmpl"), "---\nname:\ndescription: A useful capability.\n---\nbody\n");
+            expect(() => generateLlmsTxt({root, strict: true})).toThrow(/missing name or description/);
+            const generated = generateLlmsTxt({root});
+            expect(generated.warnings).toEqual(["skill skills/badskill/SKILL.md.tmpl: missing name or description in frontmatter"]);
+            expect(generated.skills).toEqual([]);
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     test("non-strict mode skips the skill with a warning", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-llms-txt-"));
         try {
@@ -96,7 +112,7 @@ describe("gen-llms-txt — strict mode", () => {
             const generated = generateLlmsTxt({root});
             expect(generated.warnings).toEqual(["skill skills/badskill/SKILL.md.tmpl: missing name or description in frontmatter"]);
             expect(generated.skills.map((skill) => skill.name)).toEqual(["goodskill"]);
-            expect(generated.content).toContain("- [/goodskill](skills/goodskill/SKILL.md): Does one thing.\n");
+            expect(generated.content).toContain("- [goodskill](skills/goodskill/SKILL.md): Does one thing.\n");
         } finally {
             rmSync(root, {recursive: true, force: true});
         }

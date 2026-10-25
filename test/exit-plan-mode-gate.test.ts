@@ -52,7 +52,7 @@ describe("generated Skills enforce terminal unresolved status", () => {
             expect(markdown, "Unresolved sentinel is missing")
                 .toContain("NO UNRESOLVED DECISIONS");
             expect(markdown, "Report-body final-line requirement is missing")
-                .toContain("BODY'S final non-whitespace line, before the optional CASE heading");
+                .toContain("review-report BODY'S final non-whitespace line");
             expect(markdown, "Explicit gate failure is missing")
                 .toContain("missing status fails this gate");
         });
@@ -80,14 +80,12 @@ describe("gate generator remains blocking", () => {
             .toContain("parax-plan.ts read-published");
         expect(gate, "Check 2 exact review-report count is missing")
             .toContain("exactly one `## PARAX REVIEW REPORT` section");
-        expect(gate, "Check 3 no-CASE ordering is missing")
-            .toContain("without CASE, `## PARAX REVIEW REPORT` is the final `## ` section");
-        expect(gate, "Check 3 CASE ordering is missing")
-            .toContain("with CASE, `## PARAX CASE REPORT` is final");
+        expect(gate.replace(/\s+/g, " "), "Check 3 ordering is missing")
+            .toContain("`## PARAX REVIEW REPORT` is the final `## ` section and there is no `## PARAX CASE REPORT` node");
         expect(gate, "Check 4 table and verdict is missing")
             .toMatch(/Runs \/ Status \/ Findings table and a VERDICT line/);
         expect(gate, "Check 5 terminal unresolved status is missing")
-            .toContain("BODY'S final non-whitespace line, before the optional CASE heading");
+            .toContain("review-report BODY'S final non-whitespace line");
         expect(gate, "Check 5 failure condition is missing")
             .toContain("missing status fails this gate");
         expect(gate, "Check 6 ledger write is missing").toContain("`parax-review-log.ts write`");
@@ -95,8 +93,8 @@ describe("gate generator remains blocking", () => {
         expect(gate.indexOf("parax-review-log.ts write"), "Ledger read precedes write")
             .toBeLessThan(gate.indexOf("parax-review-log.ts read"));
         expect(gate, "Gate no longer blocks ExitPlanMode").toContain("do NOT call ExitPlanMode");
-        expect(gate, "No-plan short circuit is missing")
-            .toMatch(/all six plan-scoped checks\s+short-circuit/);
+        expect(gate.replace(/\s+/g, " "), "No-plan skip is missing")
+            .toContain("If no Plan is selected in this invocation's context (for example, a standalone `/codex consult` against a diff), skip every check below.");
         for (const number of [1, 2, 3, 4, 5, 6]) {
             expect(gate, `Check number ${number} is missing`)
                 .toMatch(new RegExp(`^${number}\\. `, "m"));
@@ -106,7 +104,7 @@ describe("gate generator remains blocking", () => {
     test("keeps the unresolved-status check mandatory", () => {
         const gate = genExitPlanModeGate();
         const item5Start = gate.indexOf("5. Confirm the review-report BODY'S final");
-        const item6Start = gate.indexOf("6. If a plan file is in context");
+        const item6Start = gate.indexOf("6. Confirm `parax-review-log.ts write` succeeded");
         expect(item5Start, "Check 5 is missing").toBeGreaterThan(-1);
         expect(item6Start, "Check 6 is missing").toBeGreaterThan(item5Start);
         const item5 = gate.slice(item5Start, item6Start);

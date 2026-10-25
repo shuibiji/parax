@@ -1,57 +1,44 @@
 /**
- * @fileoverview 构建前言中的用户沟通表达规则
+ * @fileoverview 生成二级前言里的写作风格和术语解释规则
  */
 
-/**
- * 生成需要首次解释的术语清单
- * @returns 逗号分隔的术语清单
- */
-function jargonList(): string {
-    return [
-        "idempotent", "idempotency", "race condition", "deadlock", "optimistic locking",
-        "CORS", "CSRF", "XSS", "SQL injection", "prompt injection", "DDoS",
-        "SSR", "CSR", "hydration", "virtual DOM", "tree-shaking", "code splitting",
-        "sharding", "quorum", "saga", "outbox pattern", "CAP theorem", "consistent hashing",
-        "foreign key", "composite index", "OLTP", "OLAP", "tombstone", "cascade delete",
-        "green-blue deploy", "canary deploy", "feature flag", "kill switch", "load balancer",
-        "memory leak", "GC pause", "stack overflow", "dangling pointer", "zero-copy",
-        "memoization", "cold start", "warm start", "cache stampede", "thundering herd",
-        "circuit breaker", "bloom filter", "eventual consistency",
-        "dead letter queue", "fan-out", "fan-in", "backpressure",
-        "closure", "hoisting", "tail call", "N+1 query",
-        "GIL", "ORM", "connection pool", "write-ahead log", "checksum",
-        "OAuth", "JWT", "API gateway", "rate limiting", "idempotency key",
-        "serialization", "deserialization", "cache invalidation",
-        "immutable", "pure function", "side effect", "deterministic",
-        "latency", "throughput", "tail latency", "p99", "SLO", "SLA",
-        "vector clock", "CRDT", "gossip protocol", "leader election",
-    ].join(", ");
-}
+import type {ExplainLevel} from "../index.ts";
+
+// 每次运行 Skill 时第一次出现就要解释的固定术语表
+const JARGON = [
+    "idempotent", "idempotency", "race condition", "deadlock", "cyclomatic complexity", "N+1", "N+1 query",
+    "backpressure", "memoization", "eventual consistency", "CAP theorem", "CORS", "CSRF", "XSS", "SQL injection",
+    "prompt injection", "DDoS", "rate limit", "throttle", "circuit breaker", "load balancer", "reverse proxy", "SSR",
+    "CSR", "hydration", "tree-shaking", "bundle splitting", "code splitting", "hot reload", "tombstone", "soft delete",
+    "cascade delete", "foreign key", "composite index", "covering index", "OLTP", "OLAP", "sharding",
+    "replication lag", "quorum", "two-phase commit", "saga", "outbox pattern", "inbox pattern", "optimistic locking",
+    "pessimistic locking", "thundering herd", "cache stampede", "bloom filter", "consistent hashing", "virtual DOM",
+    "reconciliation", "closure", "hoisting", "tail call", "GIL", "zero-copy", "mmap", "cold start", "warm start",
+    "green-blue deploy", "canary deploy", "feature flag", "kill switch", "dead letter queue", "fan-out", "fan-in",
+    "debounce", "throttle (UI)", "hydration mismatch", "memory leak", "GC pause", "heap fragmentation",
+    "stack overflow", "null pointer", "dangling pointer", "buffer overflow",
+];
 
 /**
- * 生成第二层前言的用户沟通表达规则
- *
- * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review plan-eng-review design-shotgun plan-design-review design-html 和
- * implement Skills 消费
- * @returns 术语解释表达方式与简略模式规则
+ * 生成写作风格一节，构建时简洁模式下只留标题和一行说明
+ * @param explainLevel 构建时的简洁模式
+ * @returns 写作风格一节
  */
-export function genWritingStyle(): string {
+export function genWritingStyle(explainLevel: ExplainLevel): string {
+    if (explainLevel === "terse") {
+        return "## Writing Style\n\nTerse mode (build-time): skip jargon glossing, outcome-framing layer, and decision-impact closers. Lead with the answer.";
+    }
     return `## Writing Style (skip entirely if \`EXPLAIN_LEVEL: terse\` appears in the preamble echo OR the user's current message explicitly requests terse / no-explanations output)
 
 Applies to AskUserQuestion, user replies, and findings throughout this skill.
 
-- Explain a curated term on first use only when the user may not know it or ambiguity would matter.
-  Use the user's language and current context to decide. Do not explain a term merely because the
-  user used it. One short sentence is enough when an explanation helps.
-- ParaX-curated terms that may need explanation:
-  ${jargonList()}.
-  This is guidance, not a vocabulary list for the current repository or a requirement to explain
-  every match.
+- Gloss each curated term the first time it appears in this skill run, in one short sentence in the
+  user's language, even if the user used the term. Later uses in the same run need no gloss.
+- Curated terms: ${JARGON.join(", ")}.
 - Use short sentences, concrete nouns, active voice.
 - Frame questions in outcome terms: what pain is avoided, what capability
   unlocks, what user experience changes.
 - Close decisions with user impact: what the user sees, waits for, loses, or gains.
 - User-turn override wins: if the current message asks for terse / no explanations / just the answer, skip this section.
-- Terse mode (EXPLAIN_LEVEL: terse): no glosses, no outcome-framing layer, shorter responses.`;
+- Terse mode (EXPLAIN_LEVEL: terse): no glosses, no outcome-framing layer, no decision-impact closers; give the answer and the necessary result.`;
 }

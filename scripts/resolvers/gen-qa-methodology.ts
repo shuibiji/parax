@@ -306,17 +306,17 @@ as \
 \`qa_unverified\`. Write those exact fields into the existing
 Ship ledger row and PR evidence; do not create a second Ship log.
 
-Functional, security, or data-integrity FAIL blocks Ship. UNVERIFIED requires an explicit release-risk
-decision and remains UNVERIFIED in run.json, the PR body, and the Ship ledger; acceptance never converts it
-to PASS. Missing, open, stale, identity-mismatched, checkout-mutating, or unsafe evidence never becomes
-verification_result=pass. Each Ship invocation runs fresh bounded QA. VERSION, remote SHA, and PR state
+FAIL shows the failures and their evidence, then uses AskUserQuestion: A) Fix the failures before shipping
+(recommended for functional, security, or data-integrity failures) or B) Ship anyway and state the known
+issues in the PR body. UNVERIFIED asks no question: continue, write the unverified count into the Ship
+ledger and the count with each reason into the PR body. It stays UNVERIFIED in run.json, the PR body, and
+the Ship ledger and never becomes PASS. Missing, open, stale, identity-mismatched, checkout-mutating, or
+unsafe evidence never becomes verification_result=pass. Each Ship invocation runs fresh bounded QA. VERSION, remote SHA, and PR state
 control repeated outward actions, not QA evidence reuse. If QA finalized but a ledger or PR write failed,
 retry only that missing consumer write.`;
 
 // QA 规则支持的构建模式
 export const QA_METHODOLOGY_MODES = ["baseline", "repair", "ship"] as const;
-// QA 规则构建模式
-export type QaMethodologyMode = (typeof QA_METHODOLOGY_MODES)[number];
 
 /**
  * 生成 QA 对应阶段的执行规则

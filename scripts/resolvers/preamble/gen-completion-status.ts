@@ -1,14 +1,10 @@
 /**
- * @fileoverview 构建前言中的完成状态与退出说明
+ * @fileoverview 生成前言结尾的完成状态、经验记录和计划评审收尾检查
  */
 
 /**
- * 生成前言阶段的完成状态与退出说明
- *
- * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review upgrade plan-eng-review design-shotgun plan-design-review
- * design-html implement 和 learn Skills 消费
- * @returns 完成状态与计划模式退出说明
+ * 生成完成状态、经验记录和计划评审收尾检查三节
+ * @returns 三节规则
  */
 export function genCompletionStatus(): string {
     return `## Completion Status Protocol
@@ -47,8 +43,10 @@ Do not log obvious facts or one-time transient errors. A Skill's own Capture Lea
 
 ## Plan Status Footer
 
-\`/plan-review\`, \`/plan-design-review\`, \`/plan-eng-review\`, \`/plan-case-review\`, and \`/codex review\`
-include the EXIT PLAN MODE GATE blocking checklist. Before ExitPlanMode, it verifies the unique
-\`## PARAX REVIEW REPORT\` is the final second-level section and there is no \`## PARAX CASE REPORT\` node. For operational skills that do not write the Plan report,
-this footer is a no-op. Plan changes use the shared staged revision and publication commands.`;
+Skills that run plan reviews (\`/plan-review\`, \`/plan-design-review\`, \`/plan-eng-review\`,
+\`/plan-case-review\`, and \`/codex review\`) include the EXIT PLAN MODE GATE blocking checklist at
+the end of the skill. Before ExitPlanMode, it verifies that the final second-level section of the
+Plan file is the unique \`## PARAX REVIEW REPORT\`. Skills that do not run plan reviews have no
+review report to verify; this footer is a no-op for them. Writing the Plan file is the one change to
+project files allowed in plan mode.`;
 }

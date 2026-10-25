@@ -91,7 +91,7 @@ function restore(relative: string, original: string): void {
 function buildBoth(): void {
     const claude = run(["bun", "scripts/gen-skill-docs.ts"], {PARAX_HOST: "claude"});
     expect(claude.code, claude.output).toBe(0);
-    const codex = run(["bun", "scripts/gen-skill-docs.ts"], {PARAX_HOST: "codex"});
+    const codex = run(["bun", "scripts/gen-skill-docs.ts"], {PARAX_HOST: "codex", PARAX_GENERATED_ROOT: sandbox});
     expect(codex.code, codex.output).toBe(0);
 }
 
@@ -127,8 +127,8 @@ describe("TODOS mutation guards", () => {
         restore(policyFile, originalPolicy);
         buildBoth();
 
-        const uncertainAnchor = "Uncertain items stay open.";
-        const originalUncertain = mutate(policyFile, uncertainAnchor, "Uncertain items are completed automatically.");
+        const uncertainAnchor = "uncertain items stay open.";
+        const originalUncertain = mutate(policyFile, uncertainAnchor, "uncertain items are completed automatically.");
         const missingUncertain = run(["bun", "test", "test/todos-policy.test.ts"]);
         expect(missingUncertain.code, missingUncertain.output).not.toBe(0);
         restore(policyFile, originalUncertain);

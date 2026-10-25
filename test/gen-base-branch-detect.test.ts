@@ -16,7 +16,17 @@ describe("genBaseBranchDetect", () => {
     test("other Skills get the lookup order and both output lines", () => {
         const output = genBaseBranchDetect("review");
         expect(output.startsWith("## Detect platform and base branch")).toBe(true);
-        expect(output).toContain("`origin/main`, `origin/master`. If all fail, it falls back to `main`.");
+        const flat = output.replace(/\s+/g, " ");
+        const order = [
+            "the open PR/MR's target branch (gh/glab)",
+            "the repo's default branch (gh/glab API)",
+            "`git symbolic-ref refs/remotes/origin/HEAD`",
+            "`origin/main`",
+            "`origin/master`",
+            "If all fail, it falls back to `main`.",
+        ].map((step) => flat.indexOf(step));
+        expect(order.every((position) => position > -1)).toBe(true);
+        expect([...order].sort((a, b) => a - b)).toEqual(order);
         expect(output).toContain("It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.");
         expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-base-branch.ts");
     });

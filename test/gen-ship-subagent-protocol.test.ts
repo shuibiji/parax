@@ -11,7 +11,7 @@ import {genShipSubagentProtocol} from "../scripts/resolvers/gen-ship-subagent-pr
  * @param hostName 宿主名称
  */
 function context(hostName: string): BuildContext {
-    return {skillName: "ship", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", hostName};
+    return {skillName: "ship", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", explainLevel: "default", hostName};
 }
 
 describe("genShipSubagentProtocol", () => {
@@ -25,20 +25,32 @@ describe("genShipSubagentProtocol", () => {
         }
     });
 
-    test("Claude dispatches in the current workspace and needs no collect step", () => {
+    test("Claude dispatches in the current workspace, returns only the conclusion, and needs no collect step", () => {
         const ctx = context("claude");
-        expect(genShipSubagentProtocol(ctx, "coverage-dispatch")).toContain("`subagent_type: \"general-purpose\"`");
-        expect(genShipSubagentProtocol(ctx, "completion-dispatch")).toContain("Do not use\nworktree or remote isolation");
+        for (const fragment of ["coverage-dispatch", "completion-dispatch"]) {
+            const output = genShipSubagentProtocol(ctx, fragment).replace(/\s+/g, " ");
+            expect(output).toContain("foreground, current-workspace execution using `subagent_type: \"general-purpose\"`. Do not use worktree or remote isolation");
+            expect(output).toContain("If the Agent tool schema requires isolation, same-workspace dispatch is unavailable; follow the inline fallback below.");
+        }
+        expect(genShipSubagentProtocol(ctx, "coverage-dispatch").replace(/\s+/g, " "))
+            .toContain("the audit runs in a fresh context window and the parent sees only the conclusion, not intermediate file reads.");
+        expect(genShipSubagentProtocol(ctx, "completion-dispatch").replace(/\s+/g, " "))
+            .toContain("the subagent reads the plan and referenced code in a fresh context and the parent receives only the conclusion.");
         expect(genShipSubagentProtocol(ctx, "coverage-collect")).toBe("");
         expect(genShipSubagentProtocol(ctx, "completion-collect")).toBe("");
         expect(genShipSubagentProtocol(ctx, "completion-standalone")).toBe("do **not** call an Agent for Step 8");
     });
 
-    test("Codex spawns, waits and never polls", () => {
+    test("Codex spawns with a fresh context, waits on the saved id without polling, and uses only the final output", () => {
         const ctx = context("codex");
-        expect(genShipSubagentProtocol(ctx, "coverage-dispatch")).toContain("`fork_context: false`");
-        expect(genShipSubagentProtocol(ctx, "coverage-collect")).toContain("`timeout_ms: 300000`");
-        expect(genShipSubagentProtocol(ctx, "completion-collect")).toContain("wait again instead of busy-polling");
+        for (const [prefix, id] of [["coverage", "COVERAGE_AGENT_ID"], ["completion", "PLAN_AUDIT_AGENT_ID"]] as const) {
+            const dispatch = genShipSubagentProtocol(ctx, `${prefix}-dispatch`).replace(/\s+/g, " ");
+            expect(dispatch).toContain("with `spawn_agent`.** Pass the complete prompt below as `message` and set `fork_context: false`");
+            expect(dispatch).toContain(`Save the returned id as \`${id}\`. The parent sees only the final conclusion, not intermediate file reads.`);
+            const collect = genShipSubagentProtocol(ctx, `${prefix}-collect`).replace(/\s+/g, " ");
+            expect(collect).toContain(`Call \`wait_agent\` with \`targets: [${id}]\` and \`timeout_ms: 300000\`.`);
+            expect(collect).toContain("If the wait times out while the task is still active, wait again instead of busy-polling. Use only the terminal output below. A failed or cancelled task follows the fallback after Parent processing.");
+        }
         expect(genShipSubagentProtocol(ctx, "completion-standalone")).toBe("do **not** call `spawn_agent` for Step 8");
     });
 });

@@ -1,24 +1,41 @@
 /**
- * @fileoverview 识别构建目标使用的模型家族
+ * @fileoverview 判断一个模型名该用哪一套补充规则，也就是归到哪个模型类别
  */
 
-// 构建器支持的模型名称
+// 认识的模型类别
 export const ALL_MODEL_NAMES = [
     "claude",
     "opus-4-7",
+    "fable-5",
+    "opus-4-8",
+    "sonnet-5",
     "gpt",
     "gpt-5.4",
+    "gpt-5.6-sol",
     "gemini",
     "o-series",
 ] as const;
 
-// 构建器支持的模型名称类型
+// 模型类别
 export type Model = (typeof ALL_MODEL_NAMES)[number];
 
+// 按前缀归类的规则，细分类别排在大类别前面
+const PREFIX_RULES: readonly (readonly [RegExp, Model])[] = [
+    [/^gpt-5\.4(-|$)/, "gpt-5.4"],
+    [/^gpt(-|$)/, "gpt"],
+    [/^o[0-9]+(-|$)/, "o-series"],
+    [/^claude-opus-4-7(-|$)/, "opus-4-7"],
+    [/^claude-fable-5(-|$)/, "fable-5"],
+    [/^claude-opus-4-8(-|$)/, "opus-4-8"],
+    [/^claude-sonnet-5(-|$)/, "sonnet-5"],
+    [/^claude(-|$)/, "claude"],
+    [/^gemini(-|$)/, "gemini"],
+];
+
 /**
- * 将模型名称归入已知家族
- * @param input 命令行传入的模型名称
- * @returns 已知模型家族或空值
+ * 把模型名归到认识的模型类别，gpt-5.6-sol 只认完全一样的名字
+ * @param input 模型名
+ * @returns 模型类别，不认识时为 null
  */
 export function resolveModel(input: string): Model | null {
     const normalized = input.trim();
@@ -28,23 +45,5 @@ export function resolveModel(input: string): Model | null {
     if ((ALL_MODEL_NAMES as readonly string[]).includes(normalized)) {
         return normalized as Model;
     }
-    if (/^gpt-5\.4(-|$)/.test(normalized)) {
-        return "gpt-5.4";
-    }
-    if (/^gpt(-|$)/.test(normalized)) {
-        return "gpt";
-    }
-    if (/^o[0-9]+(-|$)/.test(normalized)) {
-        return "o-series";
-    }
-    if (/^claude-opus-4-7(-|$)/.test(normalized)) {
-        return "opus-4-7";
-    }
-    if (/^claude(-|$)/.test(normalized)) {
-        return "claude";
-    }
-    if (/^gemini(-|$)/.test(normalized)) {
-        return "gemini";
-    }
-    return null;
+    return PREFIX_RULES.find(([pattern]) => pattern.test(normalized))?.[1] ?? null;
 }

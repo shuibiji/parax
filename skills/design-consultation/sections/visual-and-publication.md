@@ -40,10 +40,13 @@ The paths are `$_DESIGN_DIR/variant-A.png`, `$_DESIGN_DIR/variant-B.png`, and
 
 ### Design Setup
 
-Use the entry's complete confirmed briefs, exact design directory, and current original-label/path list.
-Keep those inputs and every actual command result through this loop. The entry determines its count
-and direction differences. All formal images are `variant-<LABEL>.png` in the selected directory under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`.
+At the entry, only check the image capability and keep that result. Generate only after the entry's
+complete design brief, exact design directory, and original-label/path list are confirmed, reusing this
+round's successful capability check. Keep those inputs and every actual command result through this
+loop. The entry determines its count and direction differences. All formal images, the Board, its
+feedback, and the approval live in this run's design directory under
+`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`, as `variant-<LABEL>.png`; Taste lives in
+`taste-profile.json` in the same project directory.
 
 Check the Codex image backend with `command -v codex`. For each complete brief, run:
 
@@ -56,7 +59,7 @@ bun ${PARAX_ROOT}/bin/parax-design.ts imagegen \
 This command uses Codex `$imagegen`, saves and validates the selected image, and returns its exact path.
 
 Keep the current Codex authentication boundary. An explicit text-only choice skips this visual loop.
-If the backend is unavailable, report the actual reason. Continue to full document confirmation without a new image approval or approved Taste.
+If the backend is unavailable, report the actual reason. Return to the caller: when the user has not skipped previews, the caller writes the HTML preview; when the user skipped previews, go to text confirmation. Neither produces a new image approval.
 Revisit starts from its explicitly confirmed and checked existing image list, without initial generation.
 
 A same-day image write takes effect immediately at that path. Later failure does not undo earlier
@@ -66,21 +69,26 @@ not establish the current disk contents. Report changed paths and the first unfi
 
 ### Generate and Inspect
 
-Generate serially from the confirmed list, finishing each output before the next. Preserve labels even
-when the input order changes. A file left by an earlier call is not proof of this call's success.
-Use only exact successful output paths from this round, or the explicit Revisit list. A/B/C must all succeed and complete inspection before the Board. A failed item stays unfinished;
-report it and offer regeneration rather than publishing a smaller comparison.
+Dispatch generation for all of the images together, each with its own complete brief and exact
+target path. When a call is rate-limited, wait a few seconds and retry it, at most 3 times. Then
+inspect every image.
 
-Read every actual image and compare it with its full brief: legible and correctly spelled headings,
-labels and body copy; required elements in a complete layout; coherent hierarchy and a usable interface
-rather than a collage. Retain one inspection result for every item:
+Preserve labels even when the input order changes. A file left by an earlier call is not proof of this
+call's success. Use only exact successful output paths from this round, or the explicit Revisit list.
+A/B/C must all succeed and complete inspection before the Board. An item whose retries are exhausted
+stays unfinished; report it and offer regeneration rather than publishing a smaller comparison.
+
+Read every actual image and compare it with its full brief: headings, labels and body copy are legible
+with no misspellings; every required element is present; the layout and interface are coherent and
+look like a real product interface rather than a collage. A concrete problem counts as a failed
+inspection: regenerate that image. Retain one inspection result for every item:
 
 ```json
 {"pass":true,"issues":""}
 ```
 
-Use `{"pass":false,"issues":"<concrete issue>"}` for a failed inspection and offer regeneration.
-Apply the same failed-item rule to generation and inspection failures. If inspection is unavailable,
+Use `{"pass":false,"issues":"<concrete issue>"}` for a failed inspection. Apply the same retry and
+failed-item rules to generation and inspection failures. If inspection is unavailable,
 use `pass:true` with an explicit skipped warning in `issues`; continuation proves no image quality.
 An output path or successful generation never substitutes for this inspection.
 
@@ -132,21 +140,6 @@ stop on a mismatch. Preferred, comment keys, and `more_like_<variant>` reference
 - JSON `null`: use an explicit choice or regeneration request from the direct reply. Otherwise keep
   waiting. A direct reply needs no feedback file.
 
-When the user explicitly rejects an exact displayed image, confirm the rejection and any reason before
-updating Taste. The same confirmation can cover rejection and its reason; reuse that answer rather
-than asking again. This may happen before any final choice, including before regeneration:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts taste rejected "<exact rejected image path>" --reason "<confirmed reason>" || exit $?
-bun ${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
-```
-
-Omit `--reason` when no reason was confirmed. Only actual `fonts: ...; colors: ...; layouts: ...;
-aesthetics: ...` clauses supply dimensions; ordinary text or no reason records only the session.
-Non-selection, low ratings, failed images, and regeneration do not by themselves mean rejection.
-The writer retains both sides of a strong preference conflict. Show its actual conflict and confirm
-the current choice, then continue the pending regeneration or final approval step.
-
 For a pending regeneration, consume and delete only the current request after retaining its full
 feedback, original briefs, original labels, and any explicitly agreed removal:
 
@@ -155,8 +148,8 @@ rm -- "$_DESIGN_DIR/feedback-pending.json" || exit $?
 ```
 
 A direct regeneration reply has no file to delete. Merge confirmed feedback into each complete brief,
-retain the same source analysis, regenerate serially at the same retained target paths, and inspect
-again. Update `_DESIGN_IMAGES` only from the resulting retained list. Render without a new publication:
+retain the same source analysis, regenerate at the same retained target paths with this entry's
+generation rule above, and inspect again. Update `_DESIGN_IMAGES` only from the resulting retained list. Render without a new publication:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-design.ts compare \
@@ -210,19 +203,6 @@ TypeScript validates the selected image, derives the date and branch, atomically
 reads the five fields `approved_variant`, `feedback`, `date`, `screen`, and `branch`. Verify that
 readback matches the confirmed label, feedback, and screen; combine it with the exact directory to
 identify `variant-<approved_variant>.png`. Only then remove `DESIGN_APPROVAL_INPUT`.
-
-Only after this round's strict approval read succeeds, update Taste using the exact selected PNG:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts taste approved "<exact approved image path>" --reason "<confirmed reason>" || exit $?
-bun ${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
-```
-
-The same optional-reason and actual-dimension rules apply. Reading an existing approval as input does
-not record another approval session. A Taste write or read failure preserves previous successful
-steps and stops this loop or subsequent publication. If the write succeeded, finish only `taste show`;
-if its result is unconfirmed, report that and do not replay the update. Keep and resolve both sides
-of any reported conflict with the user before returning to the entry's next step.
 
 Return the strict approval, exact selected PNG, confirmed direction and still-valid constraints to
 the entry. On any write/read failure preserve the actual successful steps and stop before its next
@@ -332,8 +312,9 @@ bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
 ```
 
 Compare `proposedDesign` with the complete confirmed proposal and ordered decision history. The
-writer owns the unique Proposed DESIGN.md node and its four-tilde Markdown fence. For the visual
-path only, stage nonempty semantic text at the managed `DESIGN_DIRECTION_INPUT`: exact approved
+writer owns the unique Proposed DESIGN.md node and its four-tilde Markdown fence. Only when this
+round obtained a valid image approval, stage nonempty semantic text at the managed
+`DESIGN_DIRECTION_INPUT`: exact approved
 directory and PNG, confirmed feedback, specific typography/color/spacing values, and all still-valid
 direction constraints. Do not include an outer Plan heading. Then execute:
 
@@ -353,8 +334,9 @@ bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
 
 Verify the published path, complete proposed system, and applicable direction, then clear consumed
 temporary inputs. Plan output leaves root DESIGN.md unchanged. Retain every confirmed successful
-step on failure. When only a reader is unfinished, finish it instead of replaying the writer; an
-unconfirmed write result is not authority to repeat publication.
+step on failure. When only a reader is unfinished, finish it instead of replaying the writer; when a
+write result is unconfirmed, check it with the existing reader first and do not repeat publication
+automatically.
 
 After the applicable writer and strict reader succeed, return to the main template for Learning
 and exact-path handoff. A pending final confirmation or failure keeps earlier images, approvals,

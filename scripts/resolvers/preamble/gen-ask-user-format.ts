@@ -1,16 +1,11 @@
 /**
- * @fileoverview 构建交互问题的统一格式和工具降级规则
+ * @fileoverview 生成二级前言里统一的提问格式和提问失败处理
  */
 
 /**
- * 生成第二层前言的 AskUserQuestion 格式规则
- *
- * 由 autoplan codex design-consultation design-html design-review design-shotgun
- * implement plan plan-case plan-design-review plan-eng-review plan-review plan-tune qa qa-only review
- * 和 ship Skills 消费
- * @returns 工具解析问题格式选项拆分和发送前检查规则
+ * 生成提问格式一节
+ * @returns 选工具、失败处理、决策说明格式、多选项拆分和发出前自查
  */
-
 export function genAskUserFormat(): string {
     return `## AskUserQuestion Format
 
@@ -38,18 +33,16 @@ substitute. Follow the **failure fallback** below.
 2. **Genuine failure** — no variant in your tool list, OR the variant is present
    but the call returns an error / missing result (MCP transport error, empty
    result, host bug).
-   - If it was present and **errored** (not absent), retry the SAME call **once**
-     — but only if no answer could have surfaced (a missing-result error can
-     arrive after the user already saw the question; retrying would
-     double-prompt, so if it may have reached them, keep it pending and wait;
-     do not retry or send a prose question).
-   - Only after confirming no question is pending, branch on \`SESSION_KIND\` (echoed by the preamble; empty/absent ⇒ \`interactive\`):
-     - \`spawned\` -> auto-choose the recommended option. Never prose, never
-       BLOCKED — a spawned sub-agent has no human to read prose.
-       For destructive / irreversible choices, do NOT auto-choose. Instead, report the decision
-       to the parent session for explicit confirmation.
-     - \`headless\` -> \`BLOCKED — AskUserQuestion unavailable\`; stop and wait
-       (no human can answer).
+   - If the question may already have been shown (a missing-result error can
+     arrive after the user saw it), keep it pending and wait: do not retry and
+     do not send a prose question.
+   - Once the question is confirmed not shown: if the tool is present and the
+     call **errored**, retry the SAME call **once**. Use the answer if one comes
+     back; if the question may have been shown this time, keep waiting.
+   - Only when the tool is absent, or the retry also failed without showing the
+     question, branch on \`SESSION_KIND\` (echoed by the preamble; empty/absent ⇒ \`interactive\`):
+     - \`spawned\` -> auto-choose the recommended option. Never prose — a
+       spawned session has no human to read prose.
      - \`interactive\` -> **prose fallback** (below).
 
 **Prose fallback — render the decision brief as a markdown message, not a tool
@@ -116,9 +109,9 @@ ELI10 is always present, in the user's current language, not function names. Rec
 
 Completeness: use \`Completeness: N/10\` only when options differ in coverage. 10 = complete, 7 = happy path, 3 = shortcut. If options differ in kind, write: \`Note: options differ in kind, not coverage — no completeness score.\`
 
-Accepted shortcuts leave a trail: when the user selects an option that is BOTH Completeness ≤ 7 AND a durable-scope call (architecture or scope cut, never a turn-level choice), record it right away with \`printf '%s' "$DECISION_JSON" | bun \${PARAX_ROOT}/bin/parax-decision.ts write\`, where \`DECISION_JSON\` is \`{"decision":"...","rationale":"<the ceiling of this choice and when to upgrade to the complete option>","scope":"repo","source":"user"}\`. Record only the user's explicit choice, never on your own initiative. If the write fails, report the actual error, do not claim it was saved, and continue the current step.
+Accepted shortcuts leave a trail: when the user selects an option that is BOTH Completeness ≤ 7 AND a durable-scope call (architecture or scope cut, never a turn-level choice), record it right away with \`printf '%s' "$DECISION_JSON" | bun \${PARAX_ROOT}/bin/parax-decision.ts write\` (or \`... | bun \${PARAX_ROOT}/bin/parax-decision.ts supersede "<id>"\` when it replaces an active decision), where \`DECISION_JSON\` is \`{"decision":"...","rationale":"<how far this choice goes, what it leaves out, and when to upgrade to the complete option>","scope":"repo","source":"user"}\`. Then, as part of implementing that option, in the same edit and without another question, mark each cut corner in code with \`parax-shortcut(<decision id>): <how far it goes>, upgrade when <trigger>\` in the language's comment syntax. Record only the user's explicit choice, never on your own initiative. If the write fails, report the actual error, do not claim it was saved, and add no marker without a returned decision id.
 
-Pros / cons: use ✅ and ❌. Minimum 2 pros and 1 con per option when the choice is real; Minimum 40 characters per bullet. Hard-stop escape for one-way/destructive confirmations: \`✅ No cons — this is a hard-stop choice\`.
+Pros / cons: use ✅ and ❌. Minimum 2 pros and 1 con per option when the choice is real; Minimum 40 characters per bullet. Hard-stop escape, only for the stop option of a one-way question (as classified by \`\${PARAX_ROOT}/scripts/question-registry.ts\`) or a destructive-operation confirmation: \`✅ No cons — this is a hard-stop choice\`.
 
 Neutral posture: \`Recommendation: <default> — this is a taste call, no strong preference either way\`; \`(recommended)\` STAYS on the default option for AUTO_DECIDE.
 
@@ -129,13 +122,12 @@ Net line closes the tradeoff. Per-skill instructions may add stricter rules.
 ### Handling 5+ options — split, never drop
 
 AskUserQuestion caps at 4 options. When a decision has 5+ real options, do
-NOT drop or merge them. Pick a compliant shape:
+NOT drop or merge them. Show every real option first, then pick a compliant shape:
 
-- **Batch into ≤4-groups** — for coherent alternatives (e.g. version bumps,
-  layout variants). Show every alternative before asking. Name every member in each group;
-  let the user choose a group, then an alternative from that group. Keep a caller-required
-  end/stop choice in every call and count it toward the four-option cap. Choosing a group
-  does not approve an alternative. Never hide later alternatives behind rejection of the first four.
+- **Mutually exclusive alternatives** (e.g. version bumps, layout variants):
+  ask the first four in one call; ask the later ones only if none of the first
+  four fits. Keep a caller-required end/stop choice in every call and count it
+  toward the four-option cap.
 - **Split per-option** — for independent scope items (e.g. "build E1..E6?").
   Fire N sequential calls, one per option. Default to this when unsure.
 
@@ -152,9 +144,9 @@ For N>6, fire a \`D<N>.0\` meta-AskUserQuestion first (proceed / narrow / batch)
 
 question_ids for split chains: \`<skill>-split-<option-slug>\` (kebab-case ASCII,
 ≤64 chars, \`-2\`/\`-3\` suffix on collision). The preference checker
-(\`parax-question-preference.ts\`) refuses \`never-ask\`
-on any \`*-split-*\` id, so split chains are never
-AUTO_DECIDE-eligible — the user's option set is sacred.
+(\`parax-question-preference.ts\`) always returns a normal ask for any
+\`*-split-*\` id: neither \`never-ask\` nor \`ask-only-for-one-way\` can skip a
+split question — the user's option set is sacred.
 
 **Full rule + worked examples + Hold/dependency semantics:** read
 \`\${PARAX_ROOT}/docs/askuserquestion-split.md\` on demand when N>4.
@@ -183,7 +175,7 @@ Before calling AskUserQuestion, verify:
   per-choice Completeness, Recommendation + \`(recommended)\` — and a "reply
   with a letter" instruction, then STOP)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \\u-escaped
-- [ ] If you had 5+ options, you split (or batched into ≤4-groups) — did NOT drop any
+- [ ] If you had 5+ options, you showed them all and split or asked four at a time — did NOT drop any
 - [ ] If you split, you checked dependencies between options before firing the chain
 - [ ] If a per-option Hold fires, you stopped the chain immediately (didn't queue)`;
 }

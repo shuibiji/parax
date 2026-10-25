@@ -2,10 +2,64 @@
  * @fileoverview 验证方向产物语义示例、宿主复核和归档确认
  */
 import {describe, expect, test} from "bun:test";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
-const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
+const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"};
 import {genPlanDirection} from "../scripts/resolvers/gen-plan-direction.ts";
 import {parsePlanDirectionInput} from "../bin/parax-plan-direction.ts";
+
+/**
+ * 用模拟命令执行方向规则里含指定命令的 Bash 块
+ * @param marker 用来找到 Bash 块的命令片段
+ * @param stubs 模拟命令的文件名和脚本内容，脚本可以把调用参数写进 CALLS 指向的文件
+ * @param check 拿到执行结果和临时目录后的检查
+ */
+function runDirectionBlock(
+    marker: string,
+    stubs: Record<string, string>,
+    check: (result: {status: number; stdout: string; stderr: string; calls: string[]}, dir: string) => void,
+): void {
+    const block = [...genPlanDirection(ctx).matchAll(/```bash\n([\s\S]*?)```/g)]
+        .map((match) => match[1]!)
+        .find((value) => value.includes(marker))!;
+    const dir = mkdtempSync(join(tmpdir(), "parax-direction-block-"));
+    try {
+        mkdirSync(join(dir, "bin"));
+        for (const [name, body] of Object.entries(stubs)) {
+            writeFileSync(join(dir, "bin", name), body);
+        }
+        writeFileSync(join(dir, "input.json"), "{}\n");
+        const calls = join(dir, "calls.txt");
+        const child = Bun.spawnSync(["bash", "-c", block], {
+            cwd: dir,
+            env: {
+                ...process.env,
+                PARAX_ROOT: dir,
+                CALLS: calls,
+                PLAN_FILE: join(dir, "plan.md"),
+                PLAN_DIRECTION_INPUT: join(dir, "input.json"),
+                SPEC_REVIEW_INPUT: join(dir, "input.json"),
+            },
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        check({
+            status: child.exitCode ?? -1,
+            stdout: child.stdout.toString(),
+            stderr: child.stderr.toString(),
+            calls: existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [],
+        }, dir);
+    } finally {
+        rmSync(dir, {recursive: true, force: true});
+    }
+}
+
+// 模拟命令开头用来记录调用参数的一行
+const RECORD = "await Bun.write(process.env.CALLS!, `${existsSync(process.env.CALLS!) ? readFileSync(process.env.CALLS!, \"utf8\") : \"\"}${process.argv.slice(2).join(\" \")}\\n`);\n";
+// 模拟命令需要的文件读取函数
+const RECORD_IMPORTS = "import {existsSync, readFileSync} from \"node:fs\";\n";
 
 describe("gen-plan-direction", () => {
 
@@ -17,6 +71,52 @@ describe("gen-plan-direction", () => {
         expect(parsed.mode).toBe("SCOPE_EXPANSION");
         expect(parsed.scopeDecisions[0]?.decision).toBe("ACCEPTED");
     });
+    test("the generated write block reads back the exact path the writer returned", () => {
+        runDirectionBlock("parax-plan-direction.ts write", {
+            "parax-plan-direction.ts": `${RECORD_IMPORTS}${RECORD}if (process.argv[2] === "write") {
+    process.stdout.write("PLAN_DIRECTION=/state/plan-directions/2026-10-24-cache.md\\n");
+}
+`,
+        }, (result) => {
+            expect(result.status, result.stderr).toBe(0);
+            expect(result.calls).toEqual([expect.stringMatching(/^write .*input\.json$/), "read /state/plan-directions/2026-10-24-cache.md"]);
+        });
+    });
+
+    test("the generated statistics block keeps the input and continues when the write fails", () => {
+        runDirectionBlock("parax-spec-review.ts write plan-review", {
+            "parax-spec-review.ts": `process.stderr.write("ledger locked");
+process.exit(4);
+`,
+        }, (result, dir) => {
+            expect(result.status).toBe(0);
+            expect(result.stderr).toContain("Spec Review metrics unavailable: ledger locked");
+            expect(result.stderr).toContain("Spec Review metrics exit: 4");
+            expect(existsSync(join(dir, "input.json"))).toBe(true);
+        });
+        runDirectionBlock("parax-spec-review.ts write plan-review", {
+            "parax-spec-review.ts": `${RECORD_IMPORTS}${RECORD}import {appendFileSync} from "node:fs";
+appendFileSync("saved.jsonl", "{}\\n");
+process.stderr.write("readback failed");
+process.exit(5);
+`,
+        }, (result, dir) => {
+            expect(result.status).toBe(0);
+            expect(result.calls).toHaveLength(1);
+            expect(readFileSync(join(dir, "saved.jsonl"), "utf8")).toBe("{}\n");
+            expect(result.stderr).toContain("Spec Review metrics unavailable: readback failed");
+            expect(existsSync(join(dir, "input.json"))).toBe(true);
+        });
+        runDirectionBlock("parax-spec-review.ts write plan-review", {
+            "parax-spec-review.ts": `process.stdout.write("recorded");
+`,
+        }, (result, dir) => {
+            expect(result.status).toBe(0);
+            expect(result.stdout).toContain("recorded");
+            expect(existsSync(join(dir, "input.json"))).toBe(false);
+        });
+    });
+
     test("keeps archive approval and bounded review", () => {
         const output = genPlanDirection(ctx);
         expect(output).toContain("only after the user explicitly");
@@ -27,12 +127,18 @@ describe("gen-plan-direction", () => {
         expect(output).toContain("does not affect Plan Direction");
         expect(output).toContain("report saving as unconfirmed and do not automatically");
         expect(output).toContain("append the input again");
-        expect(output).toContain("This interface has no public metrics reader");
     });
-    test("Codex never substitutes a local self-review or statistics", () => {
-        const output = genPlanDirection({...ctx, hostName: "codex"});
-        expect(output).toContain("Spec Review unavailable on the Codex host");
-        expect(output).not.toContain("parax-spec-review.ts write");
-        expect(output).toContain("without a Spec Review metrics record");
+    test("both hosts run the same spec review with a fresh-context reviewer", () => {
+        const claude = genPlanDirection({...ctx, hostName: "claude"}).replace(/\s+/g, " ");
+        const codex = genPlanDirection({...ctx, hostName: "codex"}).replace(/\s+/g, " ");
+        expect(claude).toContain("dispatch one fresh Claude with the Agent tool");
+        expect(codex).toContain("dispatch one reviewer with `spawn_agent`: pass the review prompt as `message` and set `fork_context: false` so it starts with a fresh context, then collect its terminal result with `wait_agent`");
+        for (const output of [claude, codex]) {
+            expect(output).toContain("check completeness, consistency, clarity, scope, and implementability");
+            expect(output).toContain("If two consecutive rounds report the same unresolved issue, or the third round still reports issues, stop the loop and write the remaining issues into `reviewerConcerns`");
+            expect(output).toContain("keep the last strictly read Plan Direction and the results of the usable rounds so far");
+            expect(output).toContain("tell the user how many rounds ran, how many issues were found and fixed, and the final quality score. With no usable round, say only that Spec Review was unavailable. Show the reviewer's full output only when the user asks for it.");
+            expect(output).toContain("parax-spec-review.ts write plan-review");
+        }
     });
 });

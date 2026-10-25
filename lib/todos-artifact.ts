@@ -44,6 +44,30 @@ export interface TodoMutationResult {
 export interface TodosInspection {
     status: TodosStatus;
     errors: string[];
+    content?: string;
+}
+
+// 整理时一条待办共有的字段，已有编号的条目用 id，没有编号的用 sourceKey
+interface TodoReorganizeFields extends Omit<TodoInput, "sourceKey"> {
+    id?: string;
+    sourceKey?: string;
+}
+
+// 整理时的一条未完成待办
+export interface TodoReorganizeOpenItem extends TodoReorganizeFields {
+    fixed?: {skill: string; branch: string; date: string};
+}
+
+// 整理时的一条已完成待办
+export interface TodoReorganizeCompletedItem extends TodoReorganizeFields {
+    version: string;
+    date: string;
+}
+
+// 整理命令的完整输入
+export interface TodosReorganizeInput {
+    open: TodoReorganizeOpenItem[];
+    completed: TodoReorganizeCompletedItem[];
 }
 
 // 待办数量统计
@@ -1011,7 +1035,10 @@ export function inspectTodos(target: string): TodosInspection {
             return {status: "missing", errors: []};
         }
         const status = parsedStatus(file.parsed);
-        return {status, errors: status === "canonical" ? [] : file.parsed.errors};
+        if (status === "canonical") {
+            return {status, errors: []};
+        }
+        return {status, errors: file.parsed.errors, content: file.content};
     } catch (error) {
         return {status: "invalid", errors: [(error as Error).message]};
     }
@@ -1232,8 +1259,13 @@ export function completeTodo(
             throw new Error(`TODO '${item.id}' must be annotated fixed before completion`);
         }
 
+        // 只去掉解析出的 Fixed 和 Completed 字段行，代码块里的同名示例照原样保留
+        const fieldLines = new Set(["Fixed", "Completed"].flatMap((name) => {
+            const field = item.fields.get(name);
+            return field ? [field.line] : [];
+        }));
         let block = trimBlankEdges(parsed.lines.slice(item.start, item.end));
-        block = block.filter((line) => !/^\*\*(Fixed|Completed):\*\*/.test(line));
+        block = block.filter((_line, offset) => !fieldLines.has(item.start + offset));
         block.push(`**Completed:** v${version} (${date})`);
 
         const lines = [...parsed.lines];
@@ -1269,6 +1301,103 @@ export function completeTodo(
         }
         publishTodos(target, next, mode);
         return {id: item.id, changed: true, state: "completed"};
+    });
+}
+
+/**
+ * 校验整理输入里的一条待办并算出它的编号
+ * @param item 整理输入里的一条待办
+ * @returns 待办编号和校验后的字段
+ */
+function reorganizeItem(item: TodoReorganizeFields): {id: string; input: TodoInput} {
+    if ((item.id === undefined) === (item.sourceKey === undefined)) {
+        throw new Error("each reorganized TODO needs exactly one of id or sourceKey");
+    }
+    const input = validateInput({...item, sourceKey: item.sourceKey ?? item.id!});
+    if (item.id === undefined) {
+        return {id: todoId(input.component, input.sourceKey), input};
+    }
+    const id = validateText(item.id, "id");
+    if (!ID_PATTERN.test(id)) {
+        throw new Error(`invalid TODO id '${id}'`);
+    }
+    return {id, input};
+}
+
+/**
+ * 按正式结构重写格式有误的待办文件
+ * @param target 待办文档路径
+ * @param reorganize 整理后的全部未完成和已完成待办
+ * @returns 是否发生变更及最终状态
+ */
+export function reorganizeTodos(
+    target: string,
+    reorganize: TodosReorganizeInput,
+): {changed: boolean; status: "canonical"} {
+    const open = reorganize.open.map((item) => {
+        const {id, input} = reorganizeItem(item);
+        const lines = itemLines(id, input);
+        if (item.fixed) {
+            const fixed = `${validateText(item.fixed.skill, "fixed skill")} on ${validateText(item.fixed.branch, "fixed branch")} (${validateDate(item.fixed.date)}), pending ship`;
+            if (!isValidFixedValue(fixed)) {
+                throw new Error(`invalid Fixed value for TODO '${id}'`);
+            }
+            lines.push(`**Fixed:** ${fixed}`);
+        }
+        return {id, input, lines};
+    });
+    const completed = reorganize.completed.map((item) => {
+        const {id, input} = reorganizeItem(item);
+        const version = validateText(item.version, "version");
+        if (!isValidReleaseVersion(version)) {
+            throw new Error(`version must use canonical X.Y.Z (got '${version}')`);
+        }
+        const value = `v${version} (${validateDate(item.date)})`;
+        return {id, input, value, lines: [...itemLines(id, input), `**Completed:** ${value}`]};
+    });
+    /**
+     * 按码点顺序比较两个字符串
+     * @param left 左侧字符串
+     * @param right 右侧字符串
+     * @returns 排序结果
+     */
+    const compare = (left: string, right: string): number => (left === right ? 0 : left < right ? -1 : 1);
+    open.sort((left, right) => compare(left.input.component, right.input.component)
+        || PRIORITY_RANK.get(left.input.priority)! - PRIORITY_RANK.get(right.input.priority)!
+        || compare(left.input.title, right.input.title)
+        || compare(left.id, right.id));
+    completed.sort((left, right) => compare(left.value, right.value)
+        || compare(left.input.title, right.input.title)
+        || compare(left.id, right.id));
+    const lines = ["# TODOS", ""];
+    let component: string | null = null;
+    for (const item of open) {
+        if (item.input.component !== component) {
+            component = item.input.component;
+            lines.push(`## ${component}`, "");
+        }
+        lines.push(...item.lines, "");
+    }
+    lines.push("## Completed");
+    for (const item of completed) {
+        lines.push("", ...item.lines);
+    }
+    const next = serialize(lines, "\n", true);
+    const checked = parseContent(next);
+    if (checked.errors.length > 0) {
+        throw new Error(`refusing invalid TODOS.md reorganization: ${checked.errors.join("; ")}`);
+    }
+    return withFileLock(target, "TODOS.md", () => {
+        cleanupTodosTemps(target);
+        const file = readTodosFile(target);
+        if (file === null) {
+            throw new Error("TODOS.md is missing; reorganize only rewrites a malformed existing file");
+        }
+        if (parsedStatus(file.parsed) === "canonical") {
+            return {changed: false, status: "canonical"};
+        }
+        publishTodos(target, next, file.mode);
+        return {changed: true, status: "canonical"};
     });
 }
 

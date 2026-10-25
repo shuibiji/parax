@@ -27,15 +27,18 @@ describe("genExitPlanModeGate", () => {
         expect(output).toContain("`REVIEW_OUTPUT.dashboard` was displayed before `REVIEW_OUTPUT.reportPath` was published");
     });
 
-    test("the general version skips every check without a selected Plan", () => {
-        const output = genExitPlanModeGate("codex");
-        expect(output).toContain("the exact unbolded `NO UNRESOLVED DECISIONS`");
-        expect(output).toContain("If no plan was selected (for\n   example, a standalone `/codex consult` against a diff), all six plan-scoped checks\n   short-circuit.");
+    test("both versions skip every check without a selected Plan and block exit when an item fails", () => {
+        expect(genExitPlanModeGate("codex")).toContain("the exact unbolded `NO UNRESOLVED DECISIONS`");
+        for (const skill of ["plan-review", "codex"]) {
+            const output = genExitPlanModeGate(skill).replace(/\s+/g, " ");
+            expect(output).toContain("If no Plan is selected in this invocation's context (for example, a standalone `/codex consult` against a diff), skip every check below.");
+            expect(output).toContain("With a selected Plan, run this self-check before calling ExitPlanMode. If any item fails, do the missing work — do NOT call ExitPlanMode:");
+        }
     });
 
     test("a broken ledger blocks exit in both versions", () => {
         for (const skill of ["plan-review", "codex"]) {
-            expect(genExitPlanModeGate(skill)).toContain("it is never equivalent to an empty history");
+            expect(genExitPlanModeGate(skill).replace(/\s+/g, " ")).toContain("it is never equivalent to an empty history");
         }
     });
 });

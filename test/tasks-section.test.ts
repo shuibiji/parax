@@ -18,6 +18,10 @@ describe("TASKS_SECTION_EMIT generator", () => {
     const output = genTasksSectionEmit("plan-review");
     const publication = genPhaseTasksPublish("plan-review");
 
+    test("states the same priority meaning for every planning phase", () => {
+        expect(output.replace(/\s+/g, " ")).toContain("Task priorities describe implementation work: P1 must be resolved before release, P2 should land on this branch, and P3 is a follow-up TODO.");
+    });
+
     test("stages closed semantic tasks and publishes the parsed durable node", () => {
         expect(output).toContain('"tasks": [');
         expect(output).toContain('"surfacedBy": "plan-review — specific finding text"');
@@ -51,7 +55,7 @@ describe("TASKS_SECTION_EMIT generator", () => {
         expect(design).toContain('parax-plan.ts replace-tasks \\\n  "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT"');
         expect(design).toContain("stage exactly one fixed node");
         expect(design).not.toContain("parax-phase-tasks.ts publish");
-        expect(design).toContain("Design Review remains informational and does not become a Ship gate.");
+        expect(design.replace(/\s+/g, " ")).toContain("Task priorities describe implementation work: P1 must be resolved before release, P2 should land on this branch, and P3 is a follow-up TODO. Design Review itself remains informational and does not become a Ship gate.");
     });
 
     test("publishes the design Plan node and strictly reads the returned artifact before cleanup", () => {
@@ -68,7 +72,8 @@ describe("TASKS_SECTION_EMIT generator", () => {
     test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"])("describes reuse of the latest matching artifact for %s", (phase) => {
         const output = genPhaseTasksPublish(phase);
         expect(output).toContain("Only the latest artifact for the same Plan and phase can be reused");
-        expect(output).toContain("full commit and complete task contents match");
+        expect(output).toContain("full commit, branch, and complete task contents match");
+        expect(output).toContain("phase, Plan, commit, current branch, and task count appear once in the file-level record");
         expect(output).toContain("even when its contents match an older artifact");
         expect(output).not.toContain("Multiple identical publication results stop with the shared publisher error.");
     });

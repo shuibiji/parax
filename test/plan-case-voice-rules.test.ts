@@ -35,6 +35,7 @@ function voiceContext(host: Host): BuildContext {
         tier: 2,
         runtimeRootVar: "${PARAX_ROOT}",
         binDir: "${PARAX_ROOT}/bin/",
+        explainLevel: "default",
         hostName: host,
         model: host,
     };

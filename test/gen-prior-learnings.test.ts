@@ -1,32 +1,105 @@
 /**
- * @fileoverview 验证经验读取、应用判定和跨项目搜索设置
+ * @fileoverview 验证项目经验的两宿主读取、跨项目设置、失败处理和应用判定
  */
 import {describe, expect, test} from "bun:test";
+import {mkdtempSync, rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 
 import {genPriorLearnings} from "../scripts/resolvers/gen-prior-learnings.ts";
 
-const OUTPUT = genPriorLearnings();
+const ROOT = join(import.meta.dir, "..");
+const CLAUDE = genPriorLearnings("claude").replace(/\s+/g, " ");
+const CODEX = genPriorLearnings("codex").replace(/\s+/g, " ");
+
+/**
+ * 取出生成文字里的经验搜索命令
+ * @param output 生成器的原始输出
+ */
+function searchBlocks(output: string): string[] {
+    return [...output.matchAll(/```bash\n([\s\S]*?)```/g)]
+        .map((match) => match[1]!.trim())
+        .filter((block) => block.includes("parax-learning.ts search"));
+}
 
 describe("genPriorLearnings", () => {
-    test("reports a learning as applied only with an observable effect", () => {
-        expect(OUTPUT).toContain("bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10");
-        expect(OUTPUT).toContain("Do not print `Prior learning applied` for a record that was merely returned or read");
+    test("Codex searches this project only, with no cross-project question or setting", () => {
+        expect(CODEX).toContain("bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10 ```");
+        expect(CODEX).not.toContain("cross_project_learnings");
+        expect(CODEX).not.toContain("--cross-project");
+        expect(CODEX).not.toContain("AskUserQuestion");
     });
 
-    test("stops when the search fails", () => {
-        expect(OUTPUT).toContain("A non-zero exit means the persisted ledger failed strict parsing: STOP");
+    test("Claude applies a saved setting before the first search", () => {
+        expect(CLAUDE).toContain("bun ${PARAX_ROOT}/bin/parax-config.ts is-set cross_project_learnings");
+        expect(CLAUDE).toContain("prints `true` (already answered) → read the saved value with `bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings`; `true` → search with `--cross-project`, `false` → search this project only. Do not ask again.");
     });
 
-    test("uses is-set to decide whether to ask about cross-project search", () => {
-        expect(OUTPUT).toContain("bun ${PARAX_ROOT}/bin/parax-config.ts is-set cross_project_learnings");
-        expect(OUTPUT).toContain("Use `is-set`, NOT `get`");
+    test("Claude uses is-set, searches this project first, then asks once with the full explanation", () => {
+        expect(CLAUDE).toContain("Use `is-set`, NOT `get`");
+        expect(CLAUDE).toContain("prints `false` (never asked) → search this project only first. Then, only when `SESSION_KIND` is `interactive`, ask once via AskUserQuestion.");
+        expect(CLAUDE).toContain("the search stays on this machine and nothing is sent out");
+        expect(CLAUDE).toContain("recommended for solo work and not recommended when you work across client projects that must not affect each other");
+        expect(CLAUDE).toContain("only learnings the user stated explicitly come over from other projects, filtered by the search command itself");
+        expect(CLAUDE).toContain("set cross_project_learnings true`, then search again with `--cross-project`");
+        expect(CLAUDE).toContain("set cross_project_learnings false`, then search this project again");
+        expect(CLAUDE).toContain("This is the registered question `preamble-cross-project-learnings`: the option labels are the stable keys `accept` and `reject`");
+        expect(CLAUDE).toContain("append `<parax-qid:preamble-cross-project-learnings>` to the question");
     });
 
-    test("adds the cross-project flag from the stored value", () => {
-        expect(OUTPUT).toContain("`true` → add `--cross-project` to the search command above");
+    test("every generated search command runs as written", () => {
+        const blocks = [...searchBlocks(genPriorLearnings("claude")), ...searchBlocks(genPriorLearnings("codex"))];
+        expect(blocks).toEqual([
+            "bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10",
+            "bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10 --cross-project",
+            "bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10",
+        ]);
+        const home = mkdtempSync(join(tmpdir(), "parax-learning-home-"));
+        try {
+            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: ROOT};
+            delete env.PARAX_STATE_ROOT;
+            for (const block of blocks) {
+                const result = Bun.spawnSync(["bash", "-c", block], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+                expect(result.exitCode, new TextDecoder().decode(result.stderr)).toBe(0);
+            }
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
     });
 
-    test("skips the question in unattended sessions", () => {
-        expect(OUTPUT).toContain("Skip this whole paragraph when\n`SESSION_KIND` is `spawned` or `headless`");
+    test("a spawned session neither asks nor writes the setting", () => {
+        expect(CLAUDE).toContain("When `SESSION_KIND` is `spawned`, do not ask and do not write the setting; use the project-only result.");
+    });
+
+    test("a failed search is reported and the workflow continues without partial results", () => {
+        for (const output of [CLAUDE, CODEX]) {
+            expect(output).toContain("Read the result only after the search exits zero. On a non-zero exit, report the actual error, say that no learnings were loaded this time, use none of the failed or partial output, and continue the current workflow.");
+        }
+    });
+
+    test("a learning counts as applied only when it has an observable effect", () => {
+        for (const output of [CLAUDE, CODEX]) {
+            expect(output).toContain("A search result is not an applied learning.");
+            expect(output).toContain("Do not print `Prior learning applied` for a record that was merely returned or read");
+        }
+    });
+});
+
+describe("generated learning setting check", () => {
+    test("the extracted is-set command prints false before the user chooses", () => {
+        const block = [...genPriorLearnings("claude").matchAll(/```bash\n([\s\S]*?)```/g)]
+            .map((match) => match[1]!.trim())
+            .find((text) => text.includes("is-set cross_project_learnings"))!;
+        expect(block).toBe("bun ${PARAX_ROOT}/bin/parax-config.ts is-set cross_project_learnings");
+        const home = mkdtempSync(join(tmpdir(), "parax-learning-setting-"));
+        try {
+            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: ROOT};
+            delete env.PARAX_STATE_ROOT;
+            const result = Bun.spawnSync(["bash", "-c", block], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stdout.toString().trim()).toBe("false");
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
     });
 });

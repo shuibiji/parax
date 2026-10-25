@@ -17,15 +17,16 @@ Before classifying this round's findings, check whether the user has previously
 skipped the same finding — re-surfacing changed code is fair; re-surfacing
 unchanged code repeatedly is noise.
 
-**Scope: the checklist findings merged above.** This step runs before the adversarial
+**Scope: this round's core-check findings and the merged checklist findings (including merged
+gap re-check results), before Fix-First classification.** This step runs before the adversarial
 review, so findings that pass raises later are NOT filtered here — a finding the user
 skipped in an earlier round can still reach Fix-First by that route. Say so when it
 happens ("this was skipped in a prior review; the adversarial pass re-raised it")
 rather than presenting it as new.
 
-1. Read the machine ledger:
+1. Read this branch's machine ledger records only:
    \`\`\`bash
-   bun \${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
+   bun \${PARAX_ROOT}/bin/parax-review-log.ts read --branch || exit $?
    \`\`\`
    Parse the JSON array output (the records before \`---HEAD---\`). A validated empty array means
    the optional family is absent. Any non-zero read is malformed, ambiguous, or unreadable data:
@@ -34,8 +35,9 @@ rather than presenting it as new.
    **If no prior reviews exist, or none of them carry a \`findings\` array: skip this
    step silently.** Print nothing and continue to Fix-First.
 
-2. From each record's \`findings\` array (skip \`codex-review\` records — their
-   \`findings\` field is a marker count, not an array), collect entries where:
+2. Only a record whose \`findings\` is an array carries finding entries; a numeric \`findings\`
+   (as on \`codex-review\`, \`outside-voice\`, or \`design-review-lite\` records) is a count, so skip
+   it. From each \`findings\` array, collect entries where:
    - \`action\` strictly equals \`skipped\`
    - \`fingerprint\` is non-empty
    - \`file\` is non-empty
@@ -58,19 +60,9 @@ rather than presenting it as new.
    Same hash → the file is byte-for-byte what was reviewed. Different, or the file is
    gone → it changed.
 
-   **Why not the record's \`commit\`.** A review may cover UNCOMMITTED work — the diff it
-   reads is \`git diff "$DIFF_BASE"\`, which includes the working tree. In that case the
-   stored commit holds the OLD content, not what was on screen, so both directions
-   misfire: a file the user never touched looks changed (asks again), and — worse — a
-   file edited back to the committed state looks unchanged, silently burying a finding
-   the user never dismissed. \`git hash-object\` reads the file on disk, so it answers
-   the actual question, and it works on untracked files too (no \`git ls-files --others\`
-   special case needed).
-
    Every skipped entry has a strictly parsed \`file_sha\`. If the file is unreadable now,
    what the user saw cannot be compared. Fail OPEN: raise the finding rather than suppress it.
-   Silently suppressing on an unverifiable skip is how a real defect disappears. Do NOT fall back
-   to the record's \`commit\` — that is the comparison this step exists to replace.
+   Silently suppressing on an unverifiable skip is how a real defect disappears.
 
 4. Compute each of this round's findings' fingerprint with the SAME rule the checklist
    merge step uses — the two ends must agree or suppression silently fails:
@@ -95,9 +87,11 @@ rather than presenting it as new.
      branch DO cross-suppress (same \`"none"\` context).
 
    Print: \`Suppressed N findings from prior reviews (previously skipped by user, code unchanged).\`
+   Print it only when at least one finding was suppressed.
 
-6. Output a summary header for the findings that survived:
-   \`Review: N issues (X critical, Y informational)\`
+6. Output a graded summary header for the ordinary findings that actually remain:
+   \`Review: N issues (X critical, Y informational)\`. Simplification suggestions stay in their own
+   list and are not counted in this header.
 
 7. When writing this round's {branch}-reviews.jsonl record, include \`action\` and
    \`confidence\` for each finding. Use the same fingerprint you computed in step 4.

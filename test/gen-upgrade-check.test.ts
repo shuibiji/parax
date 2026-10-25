@@ -11,21 +11,21 @@ const ROOT = join(import.meta.dir, "..");
 const OUTPUT = genUpgradeCheck("${PARAX_ROOT}");
 
 describe("genUpgradeCheck", () => {
-    test("skips spawned and headless sessions", () => {
-        expect(OUTPUT).toContain("If `SESSION_KIND` is `spawned` or `headless`, skip this section silently.");
+    test("skips spawned sessions", () => {
+        expect(OUTPUT).toContain("If `SESSION_KIND` is `spawned`, skip this section silently.");
+        expect(OUTPUT).not.toContain("headless");
     });
 
     test("announces a finished upgrade without stopping", () => {
-        expect(OUTPUT).toContain("If the preamble output shows `JUST_UPGRADED <from> <to>`");
-        expect(OUTPUT).toContain("Do NOT halt\nthe current task.");
+        expect(OUTPUT.replace(/\s+/g, " ")).toContain("If the preamble output shows `JUST_UPGRADED <from> <to>`: tell the user in their current language that ParaX is now running v{to} and was just updated. Keep the version value unchanged. Do NOT halt the current task.");
     });
 
     test("points an available upgrade at the upgrade Skill's inline flow", () => {
-        expect(OUTPUT).toContain("read `${PARAX_ROOT}/skills/upgrade/SKILL.md` and follow its \"Inline upgrade flow\"");
+        expect(OUTPUT).toContain("If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${PARAX_ROOT}/skills/upgrade/SKILL.md` and follow its \"Inline upgrade flow\" (auto-upgrade if configured, otherwise AskUserQuestion with the 4 options, write snooze state if declined).");
         expect(readFileSync(join(ROOT, "skills", "upgrade", "SKILL.md.tmpl"), "utf8")).toContain("## Inline upgrade flow");
     });
 
-    test("continues the current task afterwards", () => {
-        expect(OUTPUT).toContain("After upgrade prompts, continue with the current task — do NOT halt.");
+    test("returns to the current task according to the inline flow result", () => {
+        expect(OUTPUT).toContain("When the inline flow finishes, return to the current task and continue according to its result.");
     });
 });

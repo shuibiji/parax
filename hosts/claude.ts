@@ -13,9 +13,7 @@ const claude: HostConfig = {
     defaultModel: "claude",
 
     globalRoot: ".parax/runtime",
-    localSkillRoot: ".claude/skills",
     hostSubdir: ".claude",
-    usesEnvVars: false,
 
     frontmatter: {
         mode: "denylist",

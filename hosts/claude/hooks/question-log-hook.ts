@@ -226,8 +226,10 @@ function extractUserChoices(
         }
         return output;
     }
+    // 认不出的响应形状记成未知选择，形状本身只进钩子错误日志
+    logHookError(`unknown tool_response shape: ${JSON.stringify(response).slice(0, 80)}`);
     for (let index = 0; index < questions.length; index++) {
-        output.push({choice: `__response-shape-unknown:${JSON.stringify(response).slice(0, 80)}__`});
+        output.push({choice: "__unknown__"});
     }
     return output;
 }

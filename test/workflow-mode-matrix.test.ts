@@ -106,7 +106,7 @@ describe("pipeline and standalone gates remain separate", () => {
 });
 
 describe("session handling has one source in the shared preamble", () => {
-    test("every preamble consumer prints SESSION_KIND and validates three values", () => {
+    test("every preamble consumer prints SESSION_KIND and validates its two values", () => {
         const consumers = [...new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT})]
             .filter((rel) => /^preamble-tier:\s*\d+/m.test(readFileSync(join(ROOT, rel), "utf8")))
             .map((rel) => rel.split("/")[1]!);
@@ -117,7 +117,7 @@ describe("session handling has one source in the shared preamble", () => {
             expect(text, `${name} does not print SESSION_KIND`)
                 .toContain("echo \"SESSION_KIND: $_SESSION_KIND\"");
             expect(text, `${name} does not constrain the session-kind enum`)
-                .toContain("in spawned|headless|interactive)");
+                .toContain("in spawned|interactive)");
         }
     });
 });

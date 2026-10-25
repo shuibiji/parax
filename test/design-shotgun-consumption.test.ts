@@ -21,7 +21,7 @@ const ROOT = join(import.meta.dir, "..");
  * @param hostName 宿主名称
  */
 function context(skillName: string, hostName: string): BuildContext {
-    return {skillName, hostName, tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", model: hostName};
+    return {skillName, hostName, tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", explainLevel: "default", model: hostName};
 }
 
 /**

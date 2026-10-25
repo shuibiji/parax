@@ -1,11 +1,23 @@
 /**
- * @fileoverview 验证规划外部复核的阶段装配和审计责任
+ * @fileoverview 验证规划外部复核的阶段装配和审计责任，并真跑生成的账本写入命令
  */
 import {describe, expect, test} from "bun:test";
+import {spawnSync} from "node:child_process";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {basename, join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
 import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
 
-const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
+const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"};
+
+/**
+ * 把连续空白换成一个空格，检查不受换行位置影响
+ * @param value 生成的文字
+ */
+function flat(value: string): string {
+    return value.replace(/\s+/g, " ");
+}
 
 describe("outside voice generator", () => {
     test("Plan Review uses the single-result protocol and parent transaction", () => {
@@ -16,6 +28,7 @@ describe("outside voice generator", () => {
         expect(output).toContain("Set `outsideVoice` to `null`");
         expect(output).toContain("Phase 6 strict transaction");
         expect(output).not.toContain('"type":"outside-voice"');
+        expect(flat(output)).toContain("Present every substantive outside finding and tension with the primary review through its own AskUserQuestion with four options: A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals.");
     });
     test("Plan Review omits the outside step on Codex", () => {
         expect(genOutsideVoice({...ctx, hostName: "codex"})).toBe("");
@@ -36,12 +49,70 @@ describe("outside voice generator", () => {
         expect(output).toContain("pause dependent steps");
         expect(output).toContain("do not repeat an item already confirmed saved");
     });
+
+    test("engineering asks about every finding and tension with the four options", () => {
+        const output = flat(genOutsideVoice({...ctx, skillName: "plan-eng-review"}));
+        expect(output).toContain("For every substantive outside finding and every tension with the primary review, use AskUserQuestion");
+        for (const option of ["A) Accept the outside finding and change the Plan", "B) Keep the current approach without re-arguing", "C) Investigate first, then return to the same question", "D) Record a TODO in TODOS.md"]) {
+            expect(output).toContain(option);
+        }
+    });
+
+    test("engineering verifies a failed ledger write before any retry", () => {
+        const output = flat(genOutsideVoice({...ctx, skillName: "plan-eng-review"}));
+        expect(output).toContain("If the write exits nonzero, retain its input and diagnostic and pause dependent steps.");
+        expect(output).toContain("Use the existing `read` command to check the exact Plan, phase, commit, and complete semantic values; a failed exit does not prove that nothing was saved.");
+        expect(output).toContain("If the record is confirmed saved, use it without appending again. Only if it is confirmed not saved, retry the same input once");
+        expect(output).toContain("If reading fails, values conflict, or the result cannot be confirmed, STOP and report that saving is unconfirmed.");
+    });
     test("engineering Outside Voice is absent on the Codex host", () => {
         expect(genOutsideVoice({...ctx, skillName: "plan-eng-review", hostName: "codex"})).toBe("");
     });
     test.each(["claude", "codex"])("unsupported consumers fail construction on %s", (hostName) => {
         for (const skillName of ["review", "constructor", "__proto__", "toString"]) {
             expect(() => genOutsideVoice({...ctx, skillName, hostName})).toThrow("OUTSIDE_VOICE");
+        }
+    });
+});
+
+describe("generated engineering outside-voice ledger command", () => {
+    test("writes one Plan-bound record that reads back with the actual source, findings, status and zero consensus", () => {
+        const root = mkdtempSync(join(tmpdir(), "gen-outside-voice-"));
+        try {
+            const repo = join(root, "repo");
+            const env: Record<string, string> = {...process.env as Record<string, string>, HOME: join(root, "home"),
+                PARAX_STATE_ROOT: join(root, "state"), TMPDIR: join(root, "tmp"), PARAX_ROOT: join(import.meta.dir, ".."),
+                GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
+                GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.test"};
+            for (const path of [repo, env.HOME!, env.TMPDIR!]) {
+                mkdirSync(path, {recursive: true});
+            }
+            writeFileSync(join(repo, "README.md"), "fixture\n");
+            /**
+             * 在夹具仓库里执行命令
+             * @param command 要执行的命令
+             */
+            const run = (command: string) => spawnSync("bash", ["-c", command], {cwd: repo, env, encoding: "utf8"});
+            expect(run("git init -q -b main && git add README.md && git commit -qm seed").status).toBe(0);
+            const slug = run('bun "$PARAX_ROOT/bin/parax-slug.ts"').stdout.trim();
+            const project = join(env.PARAX_STATE_ROOT!, "projects", slug);
+            mkdirSync(project, {recursive: true});
+            const plan = join(project, `${slug}-main-plan-20260910-000000.md`);
+            writeFileSync(plan, "# Plan\n\n## Problem Statement\nImprove the sample queue.\n");
+            const command = [...genOutsideVoice({...ctx, skillName: "plan-eng-review"}).matchAll(/```bash\n([\s\S]*?)```/g)]
+                .map((match) => match[1]!).find((value) => value.includes('"type":"outside-voice"'))!
+                .replace('"clean|issues_found"', '"issues_found"').replace("<basename>", basename(plan))
+                .replace('"codex-only|subagent-only"', '"codex-only"').replace('"findings":N', '"findings":2');
+            const written = run(command);
+            expect(written.status, written.stderr).toBe(0);
+            const read = run('bun "$PARAX_ROOT/bin/parax-review-log.ts" read');
+            expect(read.status, read.stderr).toBe(0);
+            const records = JSON.parse(read.stdout.split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
+            expect(records).toHaveLength(1);
+            expect(records[0]).toMatchObject({type: "outside-voice", status: "issues_found", plan: basename(plan),
+                phase: "plan-eng-review", source: "codex-only", findings: 2, consensus_confirmed: 0, consensus_disagree: 0});
+        } finally {
+            rmSync(root, {recursive: true, force: true});
         }
     });
 });

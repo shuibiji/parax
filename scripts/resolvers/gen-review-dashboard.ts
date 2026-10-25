@@ -18,11 +18,14 @@ export function genReviewDashboard(skillName: string): string {
     if (["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName)) {
         return `## Review Status
 
-After writing the current review record, generate the Dashboard and Review Report together:
+After writing the current review record, generate the Dashboard and Review Report together. When both
+Claude and Codex reviewed and this session shows how their findings compare, set \`CROSS_MODEL\` to that
+overlap analysis in one line; otherwise leave it empty. TypeScript prints it as the report's CROSS-MODEL
+line before VERDICT; the Dashboard does not show it.
 
 \`\`\`bash
 : "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
-bun \${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" || exit $?
+bun \${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" --cross-model "\${CROSS_MODEL:-}" || exit $?
 \`\`\`
 
 Retain the complete returned object as \`REVIEW_OUTPUT\`. Its closed shape is
@@ -72,10 +75,10 @@ again).
 
 **Which records feed which row.** Records carry a \`plan\` field only when the review
 was bound to a plan:
-- \`review\` / \`plan-review\` / \`plan-design-review\` / \`plan-eng-review\` / \`plan-case-review\` — scope to the CURRENT plan: keep only
-  records whose \`plan\` matches the current plan's basename. (Records from a different
-  plan on the same branch, and standalone records with \`plan: "none"\`, are excluded —
-  the basename is what prevents cross-plan misattribution.)
+- \`review\` / \`plan-review\` / \`plan-design-review\` / \`plan-eng-review\` / \`plan-case-review\` — with a current
+  Plan, keep only records whose \`plan\` matches its basename (records from a different plan and
+  standalone records with \`plan: "none"\` are excluded — the basename is what prevents cross-plan
+  misattribution). Without a current Plan, keep only this branch's records without a Plan binding.
 - \`design-review\` — with a current Plan, keep only rows whose \`plan\` matches it; without a
   current Plan, keep only branch-scoped rows with no Plan binding. Preserve the exact audit/report
   pointer in the displayed row.
@@ -119,17 +122,12 @@ consensus data). They get no table row and no consumer gates on them.
 | adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
 | outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
 +====================================================================+
-| VERDICT: CLEARED — clean review; plan and optional CASE accepted |
+| VERDICT: CLEARED — engineering review clean                       |
 +====================================================================+
 \`\`\`
 
-**Verdict (two states): CLEARED / NOT CLEARED — clearance for /ship. /review grants
-clearance; /ship delivers (merge base, version, push, PR).**
-Judge from the raw records you parsed above — no derived fields, no pre-computed verdict:
-
-Before judging a plan-scoped review row, run \`parax-plan.ts read-published\` once against the
-exact current selected Plan and retain the object as \`DASHBOARD_PLAN_SNAPSHOT\`. A parser failure means
-the Plan is unreadable or malformed and therefore NOT CLEARED. Read the exact independent CASE at
+**Independent CASE evidence.** With a current Plan, run \`parax-plan.ts read-published\` once against the
+exact selected Plan and retain the object as \`DASHBOARD_PLAN_SNAPSHOT\`. Read the exact independent CASE at
 \`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md\`.
 Derive this filename from the selected Plan. Replace only the trailing Plan artifact type
 \`-plan-\` with \`-case-\`, not occurrences in the user or branch name; retain its date and time.
@@ -137,45 +135,30 @@ Check its ordinary Markdown link in the Plan Case Review report row using the ac
 Do not select the latest file or read CASE from a Plan snapshot field. Only both file and reference absent
 means no CASE. A wrong reference, missing referenced file, unreadable body or malformed content is an error,
 not absence. Validate the actual full body with the existing \`checkCaseShape\` and \`checkCaseVisualTargets\`,
-using the complete current snapshot's approved mockup paths. A valid Plan snapshot or an old review result
-never substitutes for reading and validating the current independent CASE.
+using the complete current snapshot's approved mockup paths, and show the validated evidence. A Plan read
+failure or a CASE error is reported on its own; neither CASE evidence nor a CASE error changes the verdict.
 
-- **CLEARED** — the most recent plan-scoped \`review\` record has \`status: "clean"\`, is
-  within 7 days, its \`commit\` matches the current HEAD from the \`---HEAD---\` trailer,
-  AND — when CASE is present — its non-empty \`cases\` array has one entry per scenario with
-  both \`implemented: true\` and \`asserted: true\`. The branch is cleared for /ship.
-- **NOT CLEARED** — anything else. Say which:
-  - no \`review\` record for this plan → the plan still needs review;
-  - the most recent one is \`issues_found\` → blocking findings remain;
-  - it is older than 7 days → stale by time;
-  - **its \`commit\` is not the current HEAD** → code landed after that review; what it
-    cleared is not what is on the branch now. A clean review of an older commit does not
-    clear the commits that followed it.
-  - **some \`cases\` entry has \`implemented: false\`** → a scenario the plan asked for was
-    never built. Name each one by its \`id\`. \`status: "clean"\` does not cover this: that
-    field reports whether the code that EXISTS has findings, so a scenario nobody wrote
-    produces no finding at all.
-  - **some \`cases\` entry has \`asserted: false\`** → the scenario was built but no test
-    fails when its Then is broken. Name each one by its \`id\`. Shipping it means the
-    behaviour is unguarded from the next commit onward.
+**Verdict (two states): CLEARED / NOT CLEARED — clearance for /ship.** Read the setting once:
 
-  A record with no \`cases\` field is allowed only when the selected Plan has no independent CASE.
-  When CASE exists, a missing or empty \`cases\` array is NOT CLEARED: the required scenario walk
-  did not happen. CASE absence never waives the full-plan review; that remains primary.
+\`\`\`bash
+bun \${PARAX_ROOT}/bin/parax-config.ts get skip_eng_review
+\`\`\`
 
-  List what the plan still needs (plan-review / plan-eng-review at the plan stage; review to clear).
+Judge from the scoped raw records you parsed above — no derived fields, no pre-computed verdict:
 
-**Standalone reviews grant no plan-scoped clearance.** A \`review\` record with \`plan: "none"\`
-is an audit trail — it never produces CLEARED (this verdict is plan-scoped; a plan-less
-/ship run relies on its own pre-merge review instead). If every \`type: "review"\` record on
-this branch is standalone, render "VERDICT: NOT CLEARED — no plan-scoped review on this
-branch."
+- **CLEARED** — within 7 days, at least one scoped \`review\` or \`plan-eng-review\` record has
+  \`status: "clean"\`, or \`skip_eng_review\` is \`true\` (show the engineering row as \`SKIPPED (global)\`).
+- **NOT CLEARED** — anything else. Say which: no scoped \`review\` or \`plan-eng-review\` record; only
+  \`issues_found\` or \`issues_open\` records, so blocking findings remain; or every such record is older than 7 days.
+  List what is still needed (plan-eng-review at the plan stage, or review).
 
-**Staleness detection:**
-After displaying the table, check whether any shown review may be stale:
-- For each shown row, compare its \`commit\` against the HEAD read from the
-  \`---HEAD---\` trailer. If they differ, count the commits since:
-  \`git rev-list --count <stored-commit>..HEAD\`.
+Design, Case, Codex and Outside Voice records are displayed only; none of them grants or blocks clearance.
+
+**Staleness notes** (shown after the table; they never change the verdict):
+- For each shown row, compare its \`commit\` against the HEAD read from the \`---HEAD---\` trailer. If they
+  differ, count the commits since: \`git rev-list --count <stored-commit>..HEAD\`.
   Display: "Note: {type} review from {date} may be stale — {N} commits since review."
+- If that count fails because the stored commit is no longer in the history, display
+  "Note: {type} review from {date} — commit distance unknown, may be stale." Do not fail, and keep every other row.
 - If every shown record matches the current HEAD, display no staleness notes.`;
 }

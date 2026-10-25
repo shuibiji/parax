@@ -5,32 +5,43 @@
 import type {BuildContext} from ".";
 
 /**
- * 生成 Claude 宿主的 Plan Direction 规格复核流程
- * @returns 最多三轮的独立规格复核和统计写入规则
+ * 生成两个宿主共用规则的 Plan Direction 规格复核流程
+ * @param hostName 构建目标宿主
+ * @returns 最多三轮的独立规格复核、结果摘要和统计写入规则
  */
-function claudeSpecReview(): string {
+function specReview(hostName: string): string {
+    const dispatch = hostName === "codex"
+        ? `dispatch one reviewer with \`spawn_agent\`: pass the review prompt as \`message\` and set
+\`fork_context: false\` so it starts with a fresh context, then collect its terminal result with
+\`wait_agent\``
+        : "dispatch one fresh Claude with the Agent tool";
     return `### Spec Review
 
-After the first strict readback, dispatch one fresh Claude with the Agent tool. Give that reviewer only
-the exact \`PLAN_DIRECTION\` content and ask it to check completeness, consistency, clarity, scope,
-and implementability. Require numbered issues, a specific correction for each issue, and a final
-\`Quality score: N/10\`. The reviewer is read-only and cannot call a writer or edit the artifact.
+After the first strict readback, ${dispatch}. Give that reviewer only the exact \`PLAN_DIRECTION\`
+content and ask it to check completeness, consistency, clarity, scope, and implementability. Require
+numbered issues, a specific correction for each issue, and a final \`Quality score: N/10\`. The
+reviewer is read-only and cannot call a writer or edit the artifact.
 
 Run at most three review rounds. After each usable response:
 
-1. Show every issue in full.
-2. Fix wording, missing detail, or internal contradiction only when doing so preserves every Proposal,
+1. Fix wording, missing detail, or internal contradiction only when doing so preserves every Proposal,
    Effort, Decision, Accepted, Deferred, Skipped, and Vision decision already made by the user.
-3. Return any scope or direction change to this session and ask the user through one AskUserQuestion per
+2. Return any scope or direction change to this session and ask the user through one AskUserQuestion per
    issue. Never let the reviewer silently change the meaning.
-4. When an accepted correction changes the artifact, update the complete semantic JSON with the Write
-   tool, run the same \`parax-plan-direction.ts write\` command, and strictly read the returned path again.
+3. When an accepted correction changes the artifact, update the complete semantic JSON with the Write
+   tool, run the same \`parax-plan-direction.ts write\` command, strictly read the returned path again,
+   and dispatch a new reviewer the same way for the next round.
 
-Stop early when no issue remains. If two consecutive rounds report the same unresolved issue, stop the
-loop and write those remaining issues into \`reviewerConcerns\`; do not run a third copy of the same
-argument. \`## Reviewer Concerns\` appears only when the final issue list is non-empty. A failed,
-unavailable, or empty Claude response does not block Plan Review: show \`Spec Review unavailable\`, keep
-the last strictly read Plan Direction, and continue without inventing a review result.
+Stop early when no issue remains. If two consecutive rounds report the same unresolved issue, or the
+third round still reports issues, stop the loop and write the remaining issues into
+\`reviewerConcerns\`; do not run a further round. \`## Reviewer Concerns\` appears only when the final
+issue list is non-empty. A failed, timed-out, unavailable, or empty reviewer response does not block
+Plan Review: show \`Spec Review unavailable\`, keep the last strictly read Plan Direction and the
+results of the usable rounds so far, and continue without inventing a review result.
+
+When the loop ends, tell the user how many rounds ran, how many issues were found and fixed, and the
+final quality score. With no usable round, say only that Spec Review was unavailable. Show the
+reviewer's full output only when the user asks for it.
 
 After one or more usable rounds, stage one closed metrics object with the Write tool in the ParaX
 temporary directory. Supply only these fields in this order:
@@ -61,25 +72,18 @@ TypeScript generates \`skill\`, \`ts\`, and the Plan basename, writes
 strictly reads it back. Standalone Plan Review never writes \`via\`. This write is best-effort: invalid
 input or a write failure reports the actual error and preserves the staged input for diagnosis. A failed
 exit does not prove that no record was saved; report saving as unconfirmed and do not automatically
-append the input again. This interface has no public metrics reader. The error does not affect Plan Direction,
+append the input again. The error does not affect Plan Direction,
 the formal Plan, Outside Voice, Ledger, Dashboard, or Review Report.`;
 }
 
 /**
  * 生成 Plan Direction 的固定产物和归档规则
  *
- * 由 plan-review 的范围阶段消费，Claude 宿主继续执行规格复核，Codex 宿主只报告该复核不可用
+ * 由 plan-review 的范围阶段消费，两个宿主按同一规则执行规格复核
  * @param ctx 构建上下文
  * @returns Plan Direction 写入、读取、归档和规格复核规则
  */
 export function genPlanDirection(ctx: BuildContext): string {
-    const specReview = ctx.hostName === "codex"
-        ? `### Spec Review
-
-Spec Review unavailable on the Codex host because this stage requires a fresh Claude reviewer. Do not
-run a Codex self-review or launch Claude through the shell. Keep the strictly read Plan Direction and
-continue Plan Review without a Spec Review metrics record.`
-        : claudeSpecReview();
     return `### Plan Direction artifact
 
 Run this section only for \`SCOPE_EXPANSION\` and \`SELECTIVE_EXPANSION\`. \`HOLD_SCOPE\` and
@@ -131,8 +135,9 @@ Write and strictly read the artifact:
 
 \`\`\`bash
 : "\${PLAN_DIRECTION_INPUT:?set PLAN_DIRECTION_INPUT to the staged JSON path}"
-bun \${PARAX_ROOT}/bin/parax-plan-direction.ts write "$PLAN_DIRECTION_INPUT" || exit $?
-: "\${PLAN_DIRECTION:?set PLAN_DIRECTION to the exact returned path}"
+PLAN_DIRECTION_LINE=$(bun \${PARAX_ROOT}/bin/parax-plan-direction.ts write "$PLAN_DIRECTION_INPUT") || exit $?
+printf '%s\\n' "$PLAN_DIRECTION_LINE"
+PLAN_DIRECTION=\${PLAN_DIRECTION_LINE#PLAN_DIRECTION=}
 bun \${PARAX_ROOT}/bin/parax-plan-direction.ts read "$PLAN_DIRECTION" || exit $?
 \`\`\`
 
@@ -144,5 +149,5 @@ history. Retain the writer's exact \`PLAN_DIRECTION\` path for this run. On a la
 Do not reconstruct the path, add a Plan field, bind the artifact one-to-one to \`PLAN_FILE\`, or copy it
 to the repository. Remove \`PLAN_DIRECTION_INPUT\` only after the final write and strict read succeed.
 
-${specReview}`;
+${specReview(ctx.hostName ?? "claude")}`;
 }

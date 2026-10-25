@@ -18,7 +18,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {genTasksSectionAggregate} from "../scripts/resolvers/gen-tasks-section.ts";
+import {genPhaseTasksPublish, genTasksSectionAggregate, genTasksSectionEmit} from "../scripts/resolvers/gen-tasks-section.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-phase-tasks.ts");
@@ -226,7 +226,7 @@ describe("phase task artifact publication", () => {
         expect(bytes.endsWith("\n\n")).toBe(false);
         const lines = bytes.trimEnd().split("\n");
         expect(Object.keys(JSON.parse(lines[0]!))).toEqual([
-            "kind", "phase", "plan", "commit", "task_count",
+            "kind", "phase", "plan", "commit", "branch", "task_count",
         ]);
         expect(Object.keys(JSON.parse(lines[1]!))).toEqual([
             "kind", "priority", "component", "files", "effort_human", "effort_cc",
@@ -237,10 +237,10 @@ describe("phase task artifact publication", () => {
             kind: "phase-complete",
             phase: "plan-eng-review",
             plan: "tester-main-plan-20260829-010203.md",
+            branch: "main",
             task_count: 1,
         });
         expect(parsed.metadata).not.toHaveProperty("run_id");
-        expect(parsed.metadata).not.toHaveProperty("branch");
         expect(parsed.tasks[0]).toMatchObject({
             source_finding: "Storage can fail",
             files: ["src/storage.ts"],
@@ -352,7 +352,7 @@ describe("phase task artifact publication", () => {
         }
     });
 
-    test("scopes publication retries by Plan, phase, and current commit", () => {
+    test("scopes publication retries by Plan, phase, current commit, and branch", () => {
         const fx = fixture();
         const first = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
         expect(first.status, first.stderr).toBe(0);
@@ -381,6 +381,14 @@ describe("phase task artifact publication", () => {
         expect(repeated.status, repeated.stderr).toBe(0);
         expect(repeated.stdout).toBe(changed.stdout);
         expect(taskFiles(fx)).toHaveLength(4);
+
+        git(fx.repo, "checkout", "-qb", "other");
+        const branched = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
+        expect(branched.status, branched.stderr).toBe(0);
+        expect(branched.stdout).not.toBe(changed.stdout);
+        const branchedRead = run(fx, "read", branched.stdout.trim().replace("PHASE_TASKS_PUBLISHED=", ""));
+        expect(JSON.parse(branchedRead.stdout).metadata.branch).toBe("other");
+        expect(taskFiles(fx)).toHaveLength(5);
     });
 
     test("publishes a new artifact when only an effort value changes", () => {
@@ -767,6 +775,90 @@ describe("phase task aggregation", () => {
         });
     });
 
+    test("deduplicates by component, sorted files, and title, keeping the earlier phase at equal priority", () => {
+        const fx = fixture();
+        /**
+         * 生成一条任务语义值
+         * @param component 组件名
+         * @param title 任务标题
+         * @param files 任务涉及的文件
+         * @param finding 来源发现
+         * @returns 任务语义值
+         */
+        const task = (component: string, title: string, files: string[], finding: string) => ({
+            priority: "P2" as const,
+            component,
+            title,
+            finding,
+            effortHuman: "~1h" as const,
+            effortCc: "~15min" as const,
+            files,
+            verify: "bun test",
+        });
+        writePlan(fx, "plan-review", [task("shared", "Same task", ["src/b.ts", "src/a.ts"], "Requirement finding")]);
+        expect(run(fx, "publish", "plan-review", fx.plan, fx.plan).status).toBe(0);
+        writePlan(fx, "plan-design-review", [
+            task("shared", "Same task", ["src/a.ts", "src/b.ts"], "Design finding"),
+            task("other", "Same task", ["src/a.ts", "src/b.ts"], "Other component"),
+            task("shared", "Same task", ["src/c.ts"], "Other files"),
+            task("shared", "Different task", ["src/a.ts", "src/b.ts"], "Other title"),
+        ]);
+        expect(run(fx, "publish", "plan-design-review", fx.plan, fx.plan).status).toBe(0);
+        const staged = stagePlan(fx);
+
+        const aggregate = run(fx, "aggregate-staged", fx.plan, staged);
+
+        expect(aggregate.status, aggregate.stderr).toBe(0);
+        const tasks = JSON.parse(runPlan(fx, "read-revision", staged).stdout).implementationTasks.tasks as Array<{surfacedBy: string}>;
+        expect(tasks.map((item) => item.surfacedBy).sort()).toEqual([
+            "plan-design-review — Other component",
+            "plan-design-review — Other files",
+            "plan-design-review — Other title",
+            "plan-review — Requirement finding",
+        ]);
+    });
+
+    test("aggregation leaves out other branches, other Plans, and commits outside the last five", () => {
+        const fx = fixture();
+        /**
+         * 生成只含一条任务的任务节点值
+         * @param title 任务标题
+         * @returns 任务语义值
+         */
+        const task = (title: string) => [{
+            priority: "P2" as const,
+            component: "scope",
+            title,
+            finding: `${title} finding`,
+            effortHuman: "~1h" as const,
+            effortCc: "~15min" as const,
+            files: [`src/${title.toLowerCase().replaceAll(" ", "-")}.ts`],
+            verify: "bun test",
+        }];
+        writePlan(fx, "plan-case-review", task("Old commit task"));
+        expect(run(fx, "publish", "plan-case-review", fx.plan, fx.plan).status).toBe(0);
+        for (let index = 0; index < 5; index++) {
+            git(fx.repo, "commit", "--allow-empty", "-qm", `window ${index}`);
+        }
+        writePlan(fx, "plan-review", task("Branch task"));
+        expect(run(fx, "publish", "plan-review", fx.plan, fx.plan).status).toBe(0);
+        git(fx.repo, "checkout", "-qb", "other");
+        writePlan(fx, "plan-design-review", task("Other branch task"));
+        expect(run(fx, "publish", "plan-design-review", fx.plan, fx.plan).status).toBe(0);
+        git(fx.repo, "checkout", "-q", "main");
+        const otherPlan = join(fx.directory, "tester-main-plan-20260830-010203.md");
+        writePlan({plan: otherPlan}, "plan-eng-review", task("Other plan task"));
+        expect(run(fx, "publish", "plan-eng-review", otherPlan, otherPlan).status).toBe(0);
+        const staged = stagePlan(fx);
+
+        const aggregate = run(fx, "aggregate-staged", fx.plan, staged);
+
+        expect(aggregate.status, aggregate.stderr).toBe(0);
+        const titles = JSON.parse(runPlan(fx, "read-revision", staged).stdout)
+            .implementationTasks.tasks.map((item: {title: string}) => item.title);
+        expect(titles).toEqual(["Branch task"]);
+    });
+
     test("a latest zero-task run supersedes older phase records and clears the stale node", () => {
         const fx = fixture();
         expect(run(fx, "publish", "plan-eng-review", fx.plan, fx.plan).status).toBe(0);
@@ -798,6 +890,7 @@ describe("phase task artifact strict reads", () => {
             kind: metadata.kind,
             plan: metadata.plan,
             commit: metadata.commit,
+            branch: metadata.branch,
             task_count: metadata.task_count,
         };
         writeFileSync(path, `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`);
@@ -975,7 +1068,7 @@ describe("emitted phase aggregation commands", () => {
             PLAN_CASE_REVIEW_TASKS_INPUT: inputs["plan-case-review"]!,
             PLAN_ENG_REVIEW_TASKS_INPUT: inputs["plan-eng-review"]!,
         };
-        const missing = Bun.spawnSync(["bash", "-eu", "-c", script], {
+        const missing = Bun.spawnSync(["bash", "-c", script], {
             cwd: fx.repo, env: {...env, PLAN_CASE_REVIEW_TASKS_INPUT: join(fx.root, "missing.json")},
             stdout: "pipe", stderr: "pipe",
         });
@@ -997,5 +1090,71 @@ describe("emitted phase aggregation commands", () => {
         expect(combined.includes("plan-design-review task")).toBe(uiScope === "yes");
         expect(readFileSync(fx.plan, "utf8")).toBe(original);
         expect(Object.values(inputs).every((input) => existsSync(input))).toBe(true);
+
+        const invalid = join(fx.stateRoot, "tmp", "invalid-case.json");
+        writeFileSync(invalid, JSON.stringify({tasks: [{
+            checked: false, priority: "P2", component: "storage", title: "Invalid task",
+            surfacedBy: "qa — actual finding", effortHuman: "~2h", effortCc: "~45min",
+            files: ["src/storage.ts"], verify: "bun test test/storage.test.ts",
+        }], placeholder: null}));
+        const before = taskFiles(fx);
+        const failed = Bun.spawnSync(["bash", "-c", script], {
+            cwd: fx.repo, env: {...env, PLAN_CASE_REVIEW_TASKS_INPUT: invalid}, stdout: "pipe", stderr: "pipe",
+        });
+        expect(failed.exitCode).not.toBe(0);
+        expect(failed.stderr.toString()).toContain("invalid planning review source");
+        expect(failed.stdout.toString()).not.toContain("PHASE_TASKS_AGGREGATED=");
+        expect(taskFiles(fx)).toEqual(before);
+        expect(existsSync(invalid)).toBe(true);
+        expect(Object.values(inputs).every((input) => existsSync(input))).toBe(true);
+    });
+
+    test("runs the generated emit and publish blocks and keeps the input when publication fails", () => {
+        const fx = fixture();
+        const staged = stagePlan(fx);
+        const env = {...fx.env, PARAX_ROOT: ROOT, PLAN_TEMP: staged, PLAN_FILE: fx.plan};
+        const emitBlocks = [...genTasksSectionEmit("plan-eng-review").matchAll(/```bash\n([\s\S]*?)\n```/g)].map((match) => match[1]!);
+        expect(emitBlocks).toHaveLength(2);
+        const created = Bun.spawnSync(["bash", "-eu", "-c", emitBlocks[0]!], {cwd: fx.repo, env, stdout: "pipe", stderr: "pipe"});
+        expect(created.exitCode, created.stderr.toString()).toBe(0);
+        const input = created.stdout.toString().trim().replace("IMPLEMENTATION_TASKS_INPUT=", "");
+        writeFileSync(input, JSON.stringify({tasks: [{
+            checked: false, priority: "P1", component: "storage", title: "Emitted task",
+            surfacedBy: "plan-eng-review — actual finding", effortHuman: "~2h", effortCc: "~45min",
+            files: ["src/storage.ts"], verify: "bun test test/storage.test.ts",
+        }], placeholder: null}));
+        const replaced = Bun.spawnSync(["bash", "-eu", "-c", emitBlocks[1]!], {
+            cwd: fx.repo, env: {...env, IMPLEMENTATION_TASKS_INPUT: input}, stdout: "pipe", stderr: "pipe",
+        });
+        expect(replaced.exitCode, replaced.stderr.toString()).toBe(0);
+        expect(runPlan(fx, "publish-revision", fx.plan, staged).status).toBe(0);
+
+        const publishBlock = genPhaseTasksPublish("plan-eng-review").match(/```bash\n([\s\S]*?)\n```/)![1]!;
+        const published = Bun.spawnSync(["bash", "-eu", "-c", publishBlock], {
+            cwd: fx.repo, env: {...env, IMPLEMENTATION_TASKS_INPUT: input}, stdout: "pipe", stderr: "pipe",
+        });
+        expect(published.exitCode, published.stderr.toString()).toBe(0);
+        const artifact = JSON.parse(run(fx, "read", join(fx.directory, taskFiles(fx)[0]!)).stdout);
+        expect(artifact.tasks.map((item: {title: string}) => item.title)).toEqual(["Emitted task"]);
+        expect(existsSync(input)).toBe(false);
+
+        const retained = join(fx.stateRoot, "tmp", "retained.json");
+        writeFileSync(retained, "{}\n");
+        const outside = join(fx.root, "outside-plan.md");
+        writeFileSync(outside, readFileSync(fx.plan));
+        const failed = Bun.spawnSync(["bash", "-c", publishBlock], {
+            cwd: fx.repo, env: {...env, PLAN_FILE: outside, IMPLEMENTATION_TASKS_INPUT: retained}, stdout: "pipe", stderr: "pipe",
+        });
+        expect(failed.exitCode).not.toBe(0);
+        expect(existsSync(retained)).toBe(true);
+
+        const designBlock = genPhaseTasksPublish("plan-design-review").match(/```bash\n([\s\S]*?)\n```/)![1]!;
+        const design = Bun.spawnSync(["bash", "-eu", "-c", designBlock], {
+            cwd: fx.repo, env: {...env, IMPLEMENTATION_TASKS_INPUT: retained}, stdout: "pipe", stderr: "pipe",
+        });
+        expect(design.exitCode, design.stderr.toString()).toBe(0);
+        expect(design.stdout.toString()).toContain("PHASE_TASKS_PUBLISHED=");
+        expect(design.stdout.toString()).toContain('"phase":"plan-design-review"');
+        expect(existsSync(retained)).toBe(true);
     });
 });

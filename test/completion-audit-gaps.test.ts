@@ -102,7 +102,7 @@ describe("selected plan relevance validation", () => {
 });
 
 describe("UNVERIFIABLE recommendation defaults", () => {
-    for (const [name, text] of [["review", review], ["ship", ship]] as const) {
+    for (const [name, text] of [["ship", ship]] as const) {
         test(`${name}: recommends Y for concrete and verifiable items`, () => {
             expect(text, `${name} has no recommendation basis for Y`)
                 .toContain("concrete and easily verified");

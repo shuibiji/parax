@@ -5,13 +5,10 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {
-    genPlanSelectionPolicy,
-    type PlanSelectionMode,
-} from "../scripts/resolvers/gen-plan-selection-policy.ts";
+import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const MODES: Record<string, PlanSelectionMode> = {
+const MODES: Record<string, string> = {
     autoplan: "required",
     "plan-review": "plan-review",
     "plan-design-review": "plan-design-review",
@@ -47,37 +44,36 @@ describe("shared project Plan discovery", () => {
     test("an explicit or carried exact path precedes default selection", () => {
         const text = flat(genPlanSelectionPolicy("required"));
         const explicit = text.indexOf("user explicitly names a Plan path");
+        const listing = text.indexOf("if the user asks to list Plans, says the selected or carried Plan is not the right one, or asks for an older Plan, use the candidate-listing block below, even when this workflow already carries a path");
         const carried = text.indexOf("already carries an exact `PLAN_FILE`");
         const selection = text.indexOf("PARAX_PLAN_DEFAULT_SELECTION_BEGIN");
 
         expect(explicit).toBeGreaterThan(-1);
-        expect(carried).toBeGreaterThan(explicit);
+        expect(listing).toBeGreaterThan(explicit);
+        expect(carried).toBeGreaterThan(listing);
         expect(selection).toBeGreaterThan(carried);
         expect(text).toContain("Do not scan again");
         expect(text).toContain("silently replacing it would act on a different requirement");
     });
 
-    test("the default is the current branch newest canonical filename", () => {
+    test("the default is the most recently modified canonical Plan on the branch, then in the project", () => {
         const text = genPlanSelectionPolicy("required");
-        expect(text).toContain("newest canonical filename");
-        expect(text).toContain("not the newest mtime");
+        expect(flat(text)).toContain("It selects the most recently modified canonical Plan for the current branch; when the branch has none, the most recently modified canonical Plan in the whole project. Equal modification times go to the later full path.");
         expect(text).toContain("parax-slug.ts branch");
         expect(text).toContain("read-published \"$PLAN_FILE\"");
         expect(text).toContain("PLAN_SELECTED=%s");
-        expect(text).not.toContain("ls -t");
     });
 
-    test("older or mismatched work lists every parsed Plan before asking", () => {
+    test("a goal mismatch takes the no-plan exit instead of the candidate list", () => {
+        expect(flat(genPlanSelectionPolicy("required"))).toContain("If they do not match, treat the result as `NO_PLAN` and follow the no-plan action above; do not open the candidate list.");
+    });
+
+    test("listing requests show every parsed Plan and let the user choose", () => {
         const text = flat(genPlanSelectionPolicy("required"));
-        expect(text).toContain("asks for an older Plan");
-        expect(text).toContain("asks to list Plans");
-        expect(text).toContain("parsed goal does not match");
+        expect(text).toContain("When step 2 applies, run this block once.");
         expect(text).toContain("PLAN_CANDIDATE=%s");
-        expect(text).toContain("planBase.sections.problemStatement");
-        expect(text).toContain("Show every returned exact path");
-        expect(text).toContain("interactive session ask the user which exact Plan applies");
-        expect(text).toMatch(/spawned or headless session report BLOCKED/);
-        expect(text).toContain("Never choose a candidate by position");
+        expect(text).toContain("Show every returned exact path with its parsed `planBase.sections.problemStatement` and ask the user which exact Plan applies.");
+        expect(text).toContain("Never choose a candidate by position, modification time, or `Supersedes`.");
     });
 
     test("selection strictly reads once and retains one exact handoff path", () => {
@@ -99,7 +95,7 @@ describe("shared project Plan discovery", () => {
         });
 
         test(`${skill} generated product contains its resolver output`, () => {
-            expect(file(`skills/${skill}/SKILL.md`)).toContain(genPlanSelectionPolicy(mode, skill));
+            expect(file(`skills/${skill}/SKILL.md`)).toContain(genPlanSelectionPolicy(mode));
         });
     }
 });

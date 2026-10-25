@@ -5,12 +5,12 @@ import {describe, expect, test} from "bun:test";
 
 import {genConfusionProtocol} from "../scripts/resolvers/preamble/gen-confusion-protocol.ts";
 
-const OUTPUT = genConfusionProtocol();
+const OUTPUT = genConfusionProtocol("default");
 
 describe("genConfusionProtocol", () => {
-    test("stops on high-stakes ambiguity with options", () => {
+    test("stops on the four kinds of high-stakes ambiguity with two or three options", () => {
         expect(OUTPUT).toContain("For high-stakes ambiguity (architecture, data model, destructive scope, missing context), STOP.");
-        expect(OUTPUT).toContain("present 2-3 options with tradeoffs, and ask.");
+        expect(OUTPUT).toContain("Name it in one sentence, present 2-3 options with tradeoffs, and ask.");
     });
 
     test("does not apply to routine changes", () => {

@@ -79,9 +79,13 @@ function reviewInput(overrides: Record<string, unknown> = {}): Record<string, un
 function autoplanInput(): Record<string, unknown> {
     return {
         planReview: {
-            status: "clean",
             unresolved: 0,
-            issuesFound: 1,
+            critical_gaps: 0,
+            issues_found: 1,
+            mode: "HOLD_SCOPE",
+            scope_proposed: 0,
+            scope_accepted: 0,
+            scope_deferred: 0,
         },
         planReviewVoice: {
             status: "clean",

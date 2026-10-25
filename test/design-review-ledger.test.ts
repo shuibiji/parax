@@ -72,7 +72,7 @@ afterEach(() => {
 describe("Design review ledger producers", () => {
     test("independent source check uses ordinary records with optional exact Plan", () => {
         const policy = genDesignOutsideVoices({skillName: "design-review", tier: null,
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", hostName: "claude"});
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default", hostName: "claude"});
         const commands = [...policy.matchAll(/```bash\n([\s\S]*?)\n```/g)]
             .map((match) => match[1]!)
             .filter((block) => block.includes("write-design-outside-voices"));
@@ -91,7 +91,7 @@ describe("Design review ledger producers", () => {
         expect(policy).not.toContain("shown above");
         expect(policy).not.toMatch(/"type":"design-review"|"audit_id"|"report_path"/);
         expect(genDesignOutsideVoices({skillName: "design-review", tier: null,
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", hostName: "codex"})).toBe("");
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default", hostName: "codex"})).toBe("");
     });
 
     test("generated hosts place the source check between baseline and triage only on Claude", () => {
@@ -113,11 +113,11 @@ describe("Design review ledger producers", () => {
     });
 
     test("lite review emits one branch-only static record", () => {
-        const commands = ledgerCommands(genDesignReviewLite(), "design-review-lite");
+        const commands = ledgerCommands(genDesignReviewLite("claude"), "design-review-lite");
         expect(commands).toHaveLength(1);
         const command = commands[0]!;
         expect(command).not.toContain('"plan":');
-        for (const field of ["frontend_files", "mechanical_issues", "unresolved_visual_recommendations"]) {
+        for (const field of ["frontend_files", "findings", "mechanical_issues", "unresolved_visual_recommendations"]) {
             expect(command).toContain(`"${field}":`);
         }
         expect(command).not.toMatch(/"(?:ts|commit)":/);
@@ -128,11 +128,11 @@ describe("Design review ledger producers", () => {
     test("generated standalone command writes one independent-check row beside lite review", () => {
         const fx = fixture();
         const policy = genDesignOutsideVoices({skillName: "design-review", tier: null,
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", hostName: "claude"});
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default", hostName: "claude"});
         const outside = [...policy.matchAll(/```bash\n([\s\S]*?)\n```/g)]
             .map((match) => match[1]!)
             .find((block) => block.includes("write-design-outside-voices"))!;
-        const lite = ledgerCommands(genDesignReviewLite(), "design-review-lite")[0]!;
+        const lite = ledgerCommands(genDesignReviewLite("claude"), "design-review-lite")[0]!;
         const commands = [
             outside.replace("<clean|issues_found>", "clean").replace("<source>", "unavailable"),
             lite.replace("<clean|issues_found>", "clean").replace("<PASS|FAIL|UNVERIFIED|not_applicable>", "not_applicable")

@@ -1,40 +1,31 @@
 /**
- * @fileoverview 构建前言中的回答详略偏好设置
+ * @fileoverview 生成前言里一次性询问回答详略的一节
  */
 
 /**
- * 生成前言阶段的一次性回答详略选择
- *
- * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review upgrade plan-eng-review design-shotgun plan-design-review
- * design-html implement 和 learn Skills 消费
+ * 生成回答详略的询问、保存和跳过规则
  * @param binDir ParaX 命令目录表达式
- * @returns 详略偏好的询问保存与跳过规则
+ * @returns 回答详略一节
  */
 export function genExplainPrompt(binDir: string): string {
     return `## Answer detail preference (one-time)
 
-If \`EXPLAIN_PROMPTED\` is \`no\` AND \`EXPLAIN_LEVEL_SET\` is \`false\` AND \`SESSION_KIND\` is \`interactive\`: ask once via AskUserQuestion.
+Skip this whole section, without writing the marker, if \`SESSION_KIND\` is not \`interactive\`. Also skip it if \`EXPLAIN_PROMPTED\` is \`yes\`.
 
-Ask in the user's current language whether to keep detailed answers or switch to terse. Explain that
-ParaX defaults to detailed answers, including useful term explanations and outcome context. Keep
-option keys A and B and the commands below unchanged. Write the option labels and descriptions in
-the user's current language.
+If \`EXPLAIN_PROMPTED\` is \`no\` but \`EXPLAIN_LEVEL_SET\` is \`true\` (the user already chose by command, which counts as answered): don't ask, just run \`touch "\${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" 2>/dev/null || true\`.
+
+If \`EXPLAIN_PROMPTED\` is \`no\` AND \`EXPLAIN_LEVEL_SET\` is \`false\`: ask once via AskUserQuestion, in the
+user's current language, whether to keep detailed answers or switch to terse. Explain that ParaX
+defaults to detailed answers, including useful term explanations and outcome context. Keep option
+keys A and B and the commands below unchanged; write the option labels and descriptions in the
+user's current language.
 
 Options:
-- A) The option meaning keep detailed; keep the literal \`(recommended)\` marker on this option — runs \`bun ${binDir}parax-config.ts set explain_level default\`
-- B) The option meaning terse with shorter answers and no optional term explanations — runs \`bun ${binDir}parax-config.ts set explain_level terse\`
+- A) Keep detailed answers; keep the literal \`(recommended)\` marker on this option — runs \`bun ${binDir}parax-config.ts set explain_level default\`
+- B) Switch to terse answers without optional term explanations — runs \`bun ${binDir}parax-config.ts set explain_level terse\`
 
-Run the chosen command, then always run:
-
-\`\`\`bash
-touch "\${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" 2>/dev/null || true
-\`\`\`
-
-Tell the user once, in their current language, that they can change this setting any time with
-\`bun ${binDir}parax-config.ts set explain_level default\` or the corresponding \`terse\` command.
-
-If \`EXPLAIN_PROMPTED\` is \`no\` but \`EXPLAIN_LEVEL_SET\` is \`true\` (user already chose by command — that counts as answered): don't ask, just run \`touch "\${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" 2>/dev/null || true\`.
-
-Skip this section if \`EXPLAIN_PROMPTED\` is \`yes\` or the session is not \`interactive\`.`;
+While the question is still waiting for an answer, or may already have been shown, keep waiting:
+run no setting command and write no marker. After the user chooses, run the chosen command:
+- It succeeds → run \`touch "\${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" 2>/dev/null || true\`, then tell the user once, in their current language, that they can change this any time with \`bun ${binDir}parax-config.ts set explain_level default\` or \`bun ${binDir}parax-config.ts set explain_level terse\`.
+- It fails → report the actual error and say the setting was not saved. Do not write the marker, so the next run decides again from the state it actually reads.`;
 }

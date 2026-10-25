@@ -21,6 +21,7 @@ const CLAUDE_CONTEXT: BuildContext = {
     tier: 2,
     runtimeRootVar: "${PARAX_ROOT}",
     binDir: "${PARAX_ROOT}/bin",
+    explainLevel: "default",
     hostName: "claude",
 };
 const CODEX_CONTEXT: BuildContext = {...CLAUDE_CONTEXT, hostName: "codex"};
@@ -52,7 +53,7 @@ describe("host-aware agent resolvers", () => {
     test("Plan independent review runs only on the Claude host with one Claude fallback", () => {
         const claudeReview = genPlanIndependentReview(CLAUDE_CONTEXT);
         expect(claudeReview).toContain("codex exec");
-        expect(claudeReview).toContain("dispatch one fresh Claude subagent with the Agent tool");
+        expect(claudeReview.replace(/\s+/g, " ")).toContain("dispatch one fresh Claude subagent with the Agent tool");
         expect(claudeReview).toContain("Keep at most one usable result");
         expect(genPlanIndependentReview(CODEX_CONTEXT)).toBe("");
 
@@ -80,10 +81,7 @@ describe("host-aware agent resolvers", () => {
     });
 
     test("review checklists and implementation parallelism follow the target host", () => {
-        const checklist = genReviewParallelChecklists("review", "codex");
-        expect(checklist).toContain("spawn_agent");
-        expect(checklist).toContain("wait_agent");
-        expect(checklist).toContain("fork_context: false");
+        expect(genReviewParallelChecklists("review", "codex")).toBe("");
         expect(genImplementationParallelismAdvisory(CLAUDE_CONTEXT))
             .toContain('isolation: "worktree"');
         expect(genImplementationParallelismAdvisory(CODEX_CONTEXT))
@@ -187,26 +185,11 @@ describe("Codex generated skills use the native agent protocol", () => {
         }
     });
 
-    test("review waits for every parallel checklist before merging", () => {
+    test("review has no checklist round, simplification check or gap sweep on Codex", () => {
         const out = skill("review");
-        expect(out).toContain("### Selection (rules, no script)");
-        expect(out).toContain("spawn_agent");
-        expect(out).toContain("wait_agent");
-        expect(out).toContain("fork_context: false");
-        const checklistWait = out.indexOf(
-            "After dispatching every LOADed checklist agent, call `wait_agent`",
-        );
-        const checklistMerge = out.indexOf("### Merge findings");
-        expect(checklistWait).toBeGreaterThan(-1);
-        expect(checklistWait).toBeLessThan(checklistMerge);
-        const gapWait = out.indexOf("targets: [GAP_SWEEP_AGENT_ID]");
-        const gapMerge = out.indexOf(
-            "Merge its findings into the findings list before Fix-First",
-        );
-        expect(gapWait).toBeGreaterThan(-1);
-        expect(gapWait).toBeLessThan(gapMerge);
-        expect(getHostConfig("codex").suppressedResolvers)
-            .not.toContain("REVIEW_PARALLEL_CHECKLISTS");
+        for (const marker of ["### Selection (rules, no script)", "### Merge findings", "### Gap sweep (conditional)", "simplification.md"]) {
+            expect(out, marker).not.toContain(marker);
+        }
     });
 
     test("review-chain skills avoid substituting local Codex for external review", () => {

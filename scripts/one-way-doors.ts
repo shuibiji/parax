@@ -1,10 +1,10 @@
 /**
- * @fileoverview 判断提问是否属于不可自动回答的单向决策
+ * @fileoverview 判断一道问题是否必须由用户亲自回答
  */
 
 import {getQuestion} from "./question-registry.ts";
 
-// 未登记提问中可能代表不可逆操作的关键词
+// 未登记问题的摘要里出现就按单向处理的说法
 const DESTRUCTIVE_PATTERNS: RegExp[] = [
     /\brm\s+-rf\b/i,
     /\bdelete\b/i,
@@ -15,23 +15,32 @@ const DESTRUCTIVE_PATTERNS: RegExp[] = [
     /\bdrop\s+(table|database|schema|index|column)\b/i,
     /\bdelete\s+from\b/i,
     /\bforce[- ]push\b/i,
-    /\boverwrite\b/i,
     /\bpush\s+--force\b/i,
     /\bgit\s+reset\s+--hard\b/i,
-    /\bcheckout\s+--\b/i,
-    /\brestore\s+\.\b/i,
+    /\bcheckout\s+--(\s|$)/i,
+    /\brestore\s+\.(\s|$)/i,
     /\bclean\s+-f\b/i,
     /\bbranch\s+-D\b/i,
     /\bkubectl\s+delete\b/i,
     /\bterraform\s+destroy\b/i,
     /\brollback\b/i,
-    /\brevoke\s+[\w\s]*\b(api key|token|credential|access key|password)\b/i,
-    /\breset\s+[\w\s]*\b(api key|token|password|credential)\b/i,
-    /\brotate\s+[\w\s]*\b(api key|token|secret|credential|access key|password)\b/i,
+    /\brevoke\s+[\w\s]*\b(api key|token|secret|credential|access key|password)s?\b/i,
+    /\breset\s+[\w\s]*\b(api key|token|secret|credential|access key|password)s?\b/i,
+    /\brotate\s+[\w\s]*\b(api key|token|secret|credential|access key|password)s?\b/i,
     /\barchitectur(e|al)\s+(change|fork|shift|decision)\b/i,
     /\bdata\s+model\s+change\b/i,
     /\bschema\s+migration\b/i,
     /\bbreaking\s+change\b/i,
+    /删除/,
+    /清空/,
+    /\bdrop\s*(表|库|索引|列)/i,
+    /强推|强制推送/,
+    /回滚/,
+    /(撤销|重置|轮换)[^。；，\n]*(api ?key|令牌|token|secret|密钥|凭据|access ?key|密码)/i,
+    /架构(变更|分叉|调整|决定)/,
+    /数据模型变更/,
+    /schema\s*迁移/i,
+    /破坏性变更/,
 ];
 
 /**
@@ -52,7 +61,7 @@ export interface ClassifyResult {
 }
 
 /**
- * 根据登记表和关键词判断提问门类型
+ * 先看登记表，再看摘要里的说法，都没有就按双向处理
  * @param input 提问编号和摘要
  * @returns 门类型分类结果
  */

@@ -44,9 +44,10 @@ ${genPlanningVoicePreflight(ctx)}
 ${genPlanningVoicePass(ctx, phase)}
 
 Display the single usable output without dropping substantive findings. Present every substantive
-outside finding and tension with the primary review through its own AskUserQuestion. The user decides whether to
-accept it, keep the current Plan, investigate further, or defer it. Agreement never authorizes a Plan
-change.
+outside finding and tension with the primary review through its own AskUserQuestion with four options:
+A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then
+return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals. Agreement never
+authorizes a Plan change.
 
 Apply only accepted changes through the same typed base, Failure Modes, Implementation Tasks, and Plan
 Direction writers used earlier. Re-run every completed section affected by new content. Run
@@ -79,6 +80,12 @@ echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>",
 
 \`plan\` is the exact durable \`PLAN_FILE\` basename. \`status\` is \`clean\` when
 \`findings\` is zero and \`issues_found\` otherwise, including findings accepted and fixed in this run.
+If the write exits nonzero, retain its input and diagnostic and pause dependent steps. Use the existing
+\`read\` command to check the exact Plan, phase, commit, and complete semantic values; a failed exit does
+not prove that nothing was saved. If the record is confirmed saved, use it without appending again. Only if
+it is confirmed not saved, retry the same input once; if that retry fails, read back once more and STOP
+without retrying again. If reading fails, values conflict, or the result cannot be confirmed, STOP and
+report that saving is unconfirmed. Do not claim a rollback.
 When running under autoplan, skip this record because autoplan owns its phase records.`;
 
     const artifactHandling = `
@@ -106,10 +113,11 @@ REVIEW TENSION:
 \`\`\`
 
 Outside findings are advisory — do NOT auto-apply them, even when you agree. For every substantive
-tension, use AskUserQuestion with your recommendation and reason:
-- A) Accept the outside finding
-- B) Keep the current approach
-- C) Investigate deeper
+outside finding and every tension with the primary review, use AskUserQuestion with your recommendation
+and reason:
+- A) Accept the outside finding and change the Plan
+- B) Keep the current approach without re-arguing
+- C) Investigate first, then return to the same question
 - D) Record a TODO in TODOS.md
 
 If the user chooses D, the option label is not the action. Immediately execute the shared TODO policy that follows this section for that exact finding, then report the returned item ID and write result. Skip writes nothing. If the command fails, preserve its input and error, pause dependent steps, and use the shared TODO policy's existing \`check\` to confirm the actual saved state. A non-zero exit alone does not prove no write occurred; do not repeat an item already confirmed saved.

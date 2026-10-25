@@ -14,7 +14,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {delimiter, join} from "node:path";
+import {delimiter, join, relative} from "node:path";
 import {chromium} from "playwright";
 
 import {
@@ -87,14 +87,15 @@ esac
  * @param args Setup 参数
  * @param executablePath Browser 可执行文件
  * @param extraEnv 额外测试环境
+ * @param fx 隔离安装目录，不传时新建
  * @returns 命令结果和 HOME
  */
 function runSetup(
     args: string[],
     executablePath = BROWSER_EXECUTABLE,
     extraEnv: NodeJS.ProcessEnv = {},
+    fx = fixture(),
 ): Result & {home: string} {
-    const fx = fixture();
     const child = Bun.spawnSync([process.execPath, SETUP, ...args], {
         cwd: ROOT,
         env: {
@@ -119,6 +120,52 @@ function runSetup(
         stderr: child.stderr.toString(),
     };
 }
+
+/**
+ * 新建 Codex 配置目录
+ * @param config config.toml 内容，不传时不写配置文件
+ * @returns Codex 配置目录
+ */
+function codexHome(config?: string): string {
+    const dir = mkdtempSync(join(tmpdir(), "parax-codex-model-"));
+    roots.push(dir);
+    if (config !== undefined) {
+        writeFileSync(join(dir, "config.toml"), config);
+    }
+    return dir;
+}
+
+/**
+ * 读出安装生成的 Codex 技能用的模型类别
+ * @param home 安装用的 HOME
+ * @returns 模型补充规则标题里的类别，没有时为 null
+ */
+function generatedCodexModel(home: string): string | null {
+    const skill = readFileSync(join(home, ".codex", "parax", "codex-skills", "parax-review", "SKILL.md"), "utf8");
+    return skill.match(/^## Model-Specific Behavioral Patch \(([a-z0-9.-]+)\)$/m)?.[1] ?? null;
+}
+
+/**
+ * 用模拟 codex 命令和指定的 Codex 配置目录运行安装
+ * @param args Setup 参数
+ * @param home Codex 配置目录
+ * @param fx 隔离安装目录，不传时新建
+ * @returns 命令结果和 HOME
+ */
+function runCodexSetup(args: string[], home: string, fx = fixture()): Result & {home: string} {
+    const codex = join(fx.sandbox, "bin", "codex");
+    writeFileSync(codex, `#!/bin/sh
+case "$*" in
+  "plugin list --json") printf '%s\\n' '{"installed":[]}' ;;
+  "plugin marketplace list --json") printf '%s\\n' '{"marketplaces":[]}' ;;
+esac
+`);
+    chmodSync(codex, 0o755);
+    return runSetup(args, BROWSER_EXECUTABLE, {CODEX_HOME: home}, fx);
+}
+
+// 只装 Codex、不装可选能力
+const CODEX_ONLY = ["--host", "codex", "--custom", "--with", "none", "--quiet"];
 
 afterEach(() => {
     for (const root of roots.splice(0)) {
@@ -466,4 +513,115 @@ describe("non-interactive Setup profiles", () => {
         expect(child.stdout.toString()).toContain("Claude API failure recovery: Off");
         expect(child.stdout.toString()).toContain("Question tuning: On");
     });
+});
+
+describe("Codex model selection", () => {
+    test("uses gpt when the Codex config is missing or sets model only in a profile", () => {
+        for (const config of [undefined, '[profiles.sol]\nmodel = "gpt-5.6-sol"\n']) {
+            const result = runCodexSetup(CODEX_ONLY, codexHome(config));
+            expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+            expect(generatedCodexModel(result.home)).toBe("gpt");
+            expect(result.stdout).toContain("Codex skill model: gpt (default)");
+            expect(result.stderr).not.toContain("parax setup:");
+        }
+    }, 30_000);
+
+    test("uses the top-level config model and leaves the config unchanged", () => {
+        const config = '# active model\nmodel = "gpt-5.4"\n[profiles.sol]\nmodel = "gpt-5.6-sol"\n';
+        const home = codexHome(config);
+        const result = runCodexSetup(CODEX_ONLY, home);
+        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+        expect(generatedCodexModel(result.home)).toBe("gpt-5.4");
+        expect(result.stdout).toContain(
+            `Codex skill model: gpt-5.4 (from ${join(home, "config.toml")}); after changing the Codex model, run parax setup --repair`,
+        );
+        expect(result.stdout).not.toContain("--model applies to this setup only");
+        expect(readFileSync(join(home, "config.toml"), "utf8")).toBe(config);
+    }, 30_000);
+
+    test("warns and uses gpt for each Codex config problem", () => {
+        const unreadable = codexHome();
+        mkdirSync(join(unreadable, "config.toml"));
+        for (const [home, warning] of [
+            [relative(ROOT, codexHome()), "is not an absolute path"],
+            [unreadable, "cannot read"],
+            [codexHome("model = ["), "is not valid TOML"],
+            [codexHome('model = ["gpt-5.6-sol"]'), "is not text"],
+            [codexHome('model = "llama-local"'), "model 'llama-local' in"],
+            [codexHome('model = "x\\nERROR: fake"'), "model 'x ERROR: fake' in"],
+        ] as const) {
+            const result = runCodexSetup(CODEX_ONLY, home);
+            expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+            expect(result.stderr).toContain(warning);
+            expect(result.stderr).toContain("Codex skills use the gpt model rules");
+            expect(result.stderr).not.toContain("\nERROR: fake");
+            expect(generatedCodexModel(result.home)).toBe("gpt");
+            expect(result.stdout).toContain("Codex skill model: gpt (default)");
+        }
+    }, 60_000);
+
+    test("warns that a suffixed gpt-5.6-sol uses the gpt rules", () => {
+        const home = codexHome('model = "gpt-5.6-sol-2026-08-01"\n');
+        const result = runCodexSetup(CODEX_ONLY, home);
+        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+        expect(result.stderr).toContain("the gpt-5.6-sol rules require the exact name gpt-5.6-sol");
+        expect(generatedCodexModel(result.home)).toBe("gpt");
+        expect(result.stdout).toContain(`Codex skill model: gpt (from ${join(home, "config.toml")})`);
+    }, 30_000);
+
+    test("uses --model over the config for this setup only", () => {
+        const config = 'model = "gpt-5.4"\n';
+        const home = codexHome(config);
+        const result = runCodexSetup([...CODEX_ONLY, "--model", "gpt-5.6-sol"], home);
+        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+        expect(generatedCodexModel(result.home)).toBe("gpt-5.6-sol");
+        expect(result.stdout).toContain("Codex skill model: gpt-5.6-sol (from --model)");
+        expect(result.stdout).toContain(
+            `--model applies to this setup only; to keep it, set model in ${join(home, "config.toml")}`,
+        );
+        expect(readFileSync(join(home, "config.toml"), "utf8")).toBe(config);
+    }, 30_000);
+
+    test("rejects a missing or unknown --model before installing", () => {
+        for (const [args, message] of [
+            [[...CODEX_ONLY, "--model"], "--model requires a value"],
+            [[...CODEX_ONLY, "--model="], "--model requires a value"],
+            [[...CODEX_ONLY, "--model", "llama-local"], "unknown model 'llama-local'"],
+        ] as const) {
+            const result = runCodexSetup([...args], codexHome());
+            expect(result.exitCode).not.toBe(0);
+            expect(result.stderr).toContain(message);
+            expect(existsSync(join(result.home, ".codex", "parax"))).toBe(false);
+        }
+    }, 30_000);
+
+    test("rejects --model when this setup does not install Codex", () => {
+        const result = runSetup(
+            ["--host", "claude", "--custom", "--with", "none", "--model", "gpt", "--quiet"],
+            BROWSER_EXECUTABLE,
+            {CODEX_HOME: codexHome()},
+        );
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("--model is only allowed when this setup installs Codex");
+        expect(existsSync(join(result.home, ".claude", "skills"))).toBe(false);
+    });
+
+    test("Repair regenerates Codex skills with the newly selected model", () => {
+        const fx = fixture();
+        const home = codexHome();
+        const install = runCodexSetup(CODEX_ONLY, home, fx);
+        expect(install.exitCode, `${install.stdout}\n${install.stderr}`).toBe(0);
+        expect(generatedCodexModel(fx.home)).toBe("gpt");
+
+        writeFileSync(join(home, "config.toml"), 'model = "gpt-5.4"\n');
+        const repair = runCodexSetup(["--repair", "--quiet"], home, fx);
+        expect(repair.exitCode, `${repair.stdout}\n${repair.stderr}`).toBe(0);
+        expect(generatedCodexModel(fx.home)).toBe("gpt-5.4");
+        expect(repair.stdout).toContain(`Codex skill model: gpt-5.4 (from ${join(home, "config.toml")})`);
+
+        const override = runCodexSetup(["--repair", "--model=gpt-5.6-sol", "--quiet"], home, fx);
+        expect(override.exitCode, `${override.stdout}\n${override.stderr}`).toBe(0);
+        expect(generatedCodexModel(fx.home)).toBe("gpt-5.6-sol");
+        expect(override.stdout).toContain("Codex skill model: gpt-5.6-sol (from --model)");
+    }, 60_000);
 });

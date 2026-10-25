@@ -91,7 +91,7 @@ describe("scope gate ordering", () => {
 
     test("runs before the second opinion", () => {
         expect(section(GATE), "Second-opinion ordering is missing")
-            .toMatch(/Run BEFORE the second-opinion step \(Outside Voice \/ Adversarial Review\)/);
+            .toMatch(/Run it inside the scope check, before the formal engineering review starts,\s*before the second-opinion step/);
     });
 
     test("places the six-dimension dispatch after the gate", () => {
@@ -107,10 +107,6 @@ describe("scope gate ordering", () => {
 });
 
 describe("auditable scope-gate exits", () => {
-    test("prohibits silent exits", () => {
-        expect(section(GATE), "No-silent-exit rule is missing")
-            .toMatch(/this\s*step never exits silently, so a skip is always auditable/);
-    });
 
     test("keeps the gate contiguous through the dispatch pointer", () => {
         const text = skill();
@@ -130,54 +126,38 @@ describe("auditable scope-gate exits", () => {
             .toMatch(/counter-evidence skipped — document project/);
         expect(output, "Software and mixed projects can bypass the gate")
             .toMatch(/Applicability: software \/ mixed project → run\./);
-        expect(output, "Privacy-decline exit is missing")
-            .toMatch(/counter-evidence skipped — privacy/);
-        expect(output, "No-precedent exit or marker is missing")
-            .toMatch(/mark 🟡 "no precedent found in this search/);
-        expect(output, "Unavailable-search exit is missing").toMatch(/counter-evidence unavailable/);
+        expect(output, "No-precedent exit is missing")
+            .toMatch(/Found nothing → say only that this search found no precedent/);
+        expect(output, "Unavailable-search exit is missing").toMatch(/Search unavailable → say the search was unavailable/);
         expect(output, "Sourced-finding exit is missing")
-            .toMatch(/record it as a finding WITH its source URL/);
+            .toMatch(/record it as a finding WITH its source/);
         expect(output, "Default exit does not record the searches")
             .toMatch(/If none of the above fires, say what you searched and proceed to Step 1/);
     });
 
-    test("degrades without blocking when search is unavailable", () => {
+    test("continues the remaining checks when search is unavailable", () => {
         expect(section(GATE), "Unavailable-search handling is incorrect")
-            .toMatch(/mark 🟡 "counter-evidence unavailable", do NOT block/);
+            .toMatch(/say the search was unavailable and continue with the remaining checks/);
     });
 
-    test("runs the privacy gate before generalized searches", () => {
+    test("searches with generalized terms and asks no search-permission question", () => {
         const output = section(GATE);
-        expect(output, "Privacy gate is missing").toMatch(/Privacy gate \(ask first\)/);
         expect(output, "Generalized-term restriction is missing")
-            .toMatch(/Search with generalized terms only — no project name, no\s*internal identifiers\?/);
-        const privacy = output.indexOf("Privacy gate (ask first)");
-        const searches = output.indexOf("Three targeted searches");
-        expect(searches, "Targeted-search step is missing").toBeGreaterThan(-1);
-        expect(privacy, "Privacy gate runs after external searches").toBeLessThan(searches);
+            .toMatch(/Search public sources with generalized terms only — no project name or internal identifiers\./);
+        expect(output).toMatch(/Do not add a search-permission question here/);
+        expect(output).not.toMatch(/Privacy gate/);
     });
 });
 
 describe("search absence is not nonexistence", () => {
     test("states that absence is not proof", () => {
         expect(section(GATE), "Absence-versus-proof rule is missing")
-            .toMatch(/Found NOTHING → absence is a signal, not a proof/);
+            .toMatch(/Absence in one small search does\s*not prove that none exists/);
     });
 
     test("prohibits nonexistence claims", () => {
         expect(section(GATE), "Nonexistence prohibition is missing")
-            .toMatch(/Never state that no precedent EXISTS/);
-    });
-
-    test("returns uncertainty to the user", () => {
-        const output = section(GATE);
-        expect(output, "User decision requirement is missing").toMatch(/let the user settle it/);
-        expect(output, "Fabrication warning is missing").toMatch(/confirm this is intended, not invented/);
-    });
-
-    test("lists alternative explanations for missing results", () => {
-        expect(section(GATE), "Alternative explanations are missing")
-            .toMatch(/the approach may be novel, niche,\s*or differently named, and it may equally be fabricated/);
+            .toMatch(/never state that no precedent EXISTS/);
     });
 });
 
@@ -213,8 +193,8 @@ describe("built-in scope reduction", () => {
     test("retains all three searches and their trigger", () => {
         const output = section(GATE);
         expect(output, "Built-in search is missing").toMatch(/\*\*built-in\*\*/);
-        expect(output, "Best-practice search is missing").toMatch(/\*\*current best practice\*\*/);
-        expect(output, "Footgun search is missing").toMatch(/\*\*footguns\*\*/);
+        expect(output, "Current-practice search is missing").toMatch(/\*\*current practice\*\*/);
+        expect(output, "Known-problems search is missing").toMatch(/\*\*known problems\*\*/);
         expect(output, "Search trigger is too narrow")
             .toMatch(/run each for every architectural pattern,\s*infrastructure component, or concurrency approach the plan introduces/);
     });

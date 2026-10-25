@@ -168,15 +168,10 @@ describe("paths", () => {
             .toBe("${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md");
     });
 
-    test("uses the marketplace plugin root when the host installs as a plugin", () => {
-        const host = hostConfig("codex");
-        host.install.plugin = {name: "parax", marketplace: "local"};
-        expect(rewriteCrossSkillPaths("${PARAX_ROOT}/skills/plan/SKILL.md", host))
-            .toBe("${PARAX_SKILLS_ROOT:-$HOME/.codex/parax/codex-marketplace/plugins/parax/skills}/parax-plan/SKILL.md");
-    });
-
     test("applies the host path rewrites in order", () => {
         expect(applyPathRewrites("bun ${PARAX_ROOT}/bin/x.ts", getHostConfig("codex"))).toBe("bun ${PARAX_ROOT:-$HOME/.codex/parax}/bin/x.ts");
         expect(applyPathRewrites("bun ${PARAX_ROOT}/bin/x.ts", getHostConfig("claude"))).toBe("bun ${PARAX_ROOT}/bin/x.ts");
+        expect(applyPathRewrites("Read CLAUDE.md first.", getHostConfig("codex"))).toBe("Read AGENTS.md first.");
+        expect(applyPathRewrites("Read CLAUDE.md first.", getHostConfig("claude"))).toBe("Read CLAUDE.md first.");
     });
 });

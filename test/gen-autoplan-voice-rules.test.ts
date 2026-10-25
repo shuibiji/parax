@@ -4,8 +4,9 @@
 import {describe, expect, test} from "bun:test";
 import type {BuildContext} from "../scripts/resolvers";
 import {genAutoplanVoiceRules} from "../scripts/resolvers/gen-autoplan-voice-rules.ts";
+import {genPlanningVoicePass, genPlanningVoicePreflight} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 
-const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
+const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"};
 const fragments = ["setup", "plan-review", "eng-review", "classification", "phase-order",
     "user-challenge-trigger", "eng-architecture-override", "outside-skip", "verification",
     "final-summary", "audit", "important-gates"];
@@ -30,24 +31,61 @@ describe("Autoplan voice fragments", () => {
         expect(order.indexOf("plan-eng-review")).toBeGreaterThan(order.indexOf("plan-case-review"));
         expect(genAutoplanVoiceRules(own, "verification")).toContain("CASE");
         expect(genAutoplanVoiceRules(own, "final-summary")).toContain("plan-case-review");
-        const gates = genAutoplanVoiceRules(own, "important-gates");
+        const gates = genAutoplanVoiceRules(own, "important-gates").replace(/\s+/g, " ");
         expect(gates).toContain("One final business approval gate");
-        expect(gates).toContain("public permissions");
+        expect(gates).toContain("retain disputed premises and every User Challenge for the final gate");
+        expect(gates).toContain("Every other question raised by a loaded Skill follows the three-way classification; approving a design image is a Taste decision, auto-decided and shown at the final gate.");
         expect(gates).not.toContain("premise confirmation (Phase 1)");
+        expect(genAutoplanVoiceRules(own, "verification").replace(/\s+/g, " ")).toContain("the approval is a Taste decision shown at the final gate");
         expect(genAutoplanVoiceRules(own, "plan-review")).toContain("before the eleven checks");
         expect(genAutoplanVoiceRules(own, "eng-review")).toContain("before Architecture");
         const setup = genAutoplanVoiceRules(own, "setup");
         expect(setup).toContain("after actual CASE preparation, save checks, and counter-evidence");
         expect(setup).toContain("before the complete behavioral primary review");
         expect(setup).toContain("not invented primary conclusions");
-        expect(setup).toContain("Do not add a Case fragment or another review round");
+        expect(setup).toContain("Keep the existing host downgrade and full primary review.");
     });
 
-    test("a single outside concern never authorizes a direction change", () => {
-        expect(genAutoplanVoiceRules(ctx, "classification")).toContain("any proposed change");
-        expect(genAutoplanVoiceRules(ctx, "user-challenge-trigger")).toContain("only one usable voice");
-        expect(genAutoplanVoiceRules(ctx, "eng-architecture-override")).toContain("even from one voice");
-        expect(genAutoplanVoiceRules(ctx, "final-summary")).toContain("actual sources");
+    test.each(["claude", "codex"])("%s planning fragments reuse the shared review protocol", (hostName) => {
+        const own = {...ctx, hostName};
+        expect(genAutoplanVoiceRules(own, "setup")).toContain(genPlanningVoicePreflight(own));
+        expect(genAutoplanVoiceRules(own, "plan-review")).toContain(genPlanningVoicePass(own, "plan-review"));
+        expect(genAutoplanVoiceRules(own, "eng-review")).toContain(genPlanningVoicePass(own, "plan-eng-review"));
+    });
+
+    test("Claude needs both voices for a User Challenge and treats a one-voice direction change as Taste", () => {
+        /**
+         * 生成 Claude 宿主的指定片段，并把连续空白换成一个空格
+         * @param fragment 片段名称
+         */
+        const flat = (fragment: string): string => genAutoplanVoiceRules(ctx, fragment).replace(/\s+/g, " ");
+        expect(flat("classification")).toContain("that meets the user-challenge trigger: both voices recommend it. A change raised by only one voice is a Taste decision instead.");
+        expect(flat("user-challenge-trigger")).toBe("when both voices recommend changing the user's stated direction; a change raised by only one voice is handled as a Taste decision.");
+        expect(flat("eng-architecture-override")).toContain("a change to the user's stated direction raised by both voices → USER CHALLENGE; raised by only one voice → TASTE.");
+        for (const fragment of ["plan-review", "eng-review"]) {
+            expect(flat(fragment)).toMatch(/Build the (engineering )?consensus table after both attempted voices return\./);
+            expect(flat(fragment)).toContain("missing voice = N/A with both counts zero");
+            expect(flat(fragment)).toContain("When both voices recommend changing the user's stated direction → USER CHALLENGE, never auto-decided.");
+            expect(flat(fragment)).toContain("A direction change raised by only one voice is a Taste decision: the user's original direction stays the default and the change is shown at the final gate.");
+        }
+        expect(flat("outside-skip")).toContain("plan-design-review and plan-case-review keep their own existing review paths");
+        expect(flat("final-summary")).toContain("actual sources");
+        for (const [phase, total] of [["plan-review", 5], ["plan-eng-review", 6]] as const) {
+            expect(flat("final-summary")).toContain(`- ${phase}: <summary> · Voices: Codex <summary>, Claude subagent <summary>, source <actual source> · consensus <X/${total} confirmed, or N/A for one voice>`);
+        }
+    });
+
+    test("Codex treats a single-host direction change as Taste", () => {
+        /**
+         * 生成 Codex 宿主的指定片段，并把连续空白换成一个空格
+         * @param fragment 片段名称
+         */
+        const flat = (fragment: string): string => genAutoplanVoiceRules({...ctx, hostName: "codex"}, fragment).replace(/\s+/g, " ");
+        expect(flat("classification")).toContain("its recommendation to change the user's direction does not meet the trigger and is a Taste decision instead.");
+        expect(flat("user-challenge-trigger")).toContain("this host has only the single-host review, so its recommendation to change direction is handled as a Taste decision.");
+        expect(flat("eng-architecture-override")).toContain("a host-only recommendation that changes the user's stated direction → TASTE");
+        expect(flat("plan-review")).toContain("A single-host recommendation that changes the user's stated premise, scope, or approach is a Taste decision");
+        expect(flat("eng-review")).toContain("A single-host recommendation that changes the user's stated direction is a Taste decision");
     });
 
     test("uses Claude when the host is omitted", () => {

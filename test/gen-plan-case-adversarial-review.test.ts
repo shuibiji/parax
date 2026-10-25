@@ -12,7 +12,7 @@ import {genPlanningVoicePass, genPlanningVoicePreflight} from "../scripts/resolv
  * @param hostName 宿主名称
  */
 function context(hostName: string): BuildContext {
-    return {skillName: "plan-case-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", hostName};
+    return {skillName: "plan-case-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", explainLevel: "default", hostName};
 }
 
 describe("genPlanCaseAdversarialReview", () => {
@@ -29,7 +29,8 @@ describe("genPlanCaseAdversarialReview", () => {
             expect(output).toContain("Preparation checks are not the completed primary review");
             expect(output).toContain("actual decisions, and open questions");
             expect(output).toContain("If neither voice is usable");
-            expect(output).toContain("still perform\nthat full review");
+            expect(output.replace(/\s+/g, " ")).toContain("still perform that full review");
+            expect(output.replace(/\s+/g, " ")).toContain("do not use an embedded Plan CASE node");
         }
     });
 });

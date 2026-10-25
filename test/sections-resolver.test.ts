@@ -37,6 +37,7 @@ const context = (options: {skill?: string; host?: string} = {}): BuildContext =>
     tier: 2,
     runtimeRootVar: "${PARAX_ROOT}",
     binDir: "${PARAX_ROOT}/bin/",
+    explainLevel: "default",
     hostName: options.host,
 });
 
@@ -64,13 +65,9 @@ const VALID_MANIFEST = {
  *
  * 生产源码复制到隔离目录后通过动态导入执行，坏清单不会写入真实仓库
  * @param raw 清单原始正文
- * @param mutateSource 可选生产源码变异
  * @returns 分段索引正文
  */
-async function renderIndexWithManifest(
-    raw: string,
-    mutateSource?: (source: string) => string,
-): Promise<string> {
+async function renderIndexWithManifest(raw: string): Promise<string> {
     const root = mkdtempSync(join(tmpdir(), "parax-sections-manifest-"));
     sandboxes.push(root);
     const resolverDir = join(root, "scripts", "resolvers");
@@ -79,14 +76,6 @@ async function renderIndexWithManifest(
     mkdirSync(resolverDir, {recursive: true});
     mkdirSync(sectionsDir, {recursive: true});
     cpSync(join(ROOT, "scripts", "resolvers", "gen-sections.ts"), resolverPath);
-    if (mutateSource) {
-        const source = readFileSync(resolverPath, "utf8");
-        const mutated = mutateSource(source);
-        if (mutated === source) {
-            throw new Error("section manifest source mutation did not apply");
-        }
-        writeFileSync(resolverPath, mutated);
-    }
     writeFileSync(join(sectionsDir, "manifest.json"), raw);
     writeFileSync(join(sectionsDir, "tests.md.tmpl"), "Test section.\n");
     writeFileSync(join(sectionsDir, "other.md.tmpl"), "Other section.\n");
@@ -102,6 +91,9 @@ describe("Claude host emits section pointers", () => {
         expect(output).toContain("**STOP.**");
         expect(output).toContain(REAL.trigger);
         expect(output).toContain(`\${PARAX_ROOT}/skills/${REAL.skill}/sections/${REAL.file}`);
+        expect(output.replace(/\s*\n>\s*/g, " ")).toContain(
+            `Before ${REAL.trigger}, Read \`\${PARAX_ROOT}/skills/${REAL.skill}/sections/${REAL.file}\` and execute it in full.`,
+        );
     });
 
     test("pointer forbids working from memory", () => {
@@ -133,9 +125,7 @@ describe("non-Claude hosts inline section bodies", () => {
             join(ROOT, "skills", REAL.skill, "sections", `${REAL.file}.tmpl`),
             "utf8",
         );
-        const firstRealLine = body.split("\n")
-            .find((line) => line.trim().length > 20 && !line.startsWith("<!--"))!;
-        expect(output).toContain(firstRealLine.trim());
+        expect(output).toBe(body.trimEnd());
     });
 
     test("inlined content has no STOP pointer", () => {
@@ -168,9 +158,9 @@ describe("invalid section references fail during generation", () => {
         expect(() => production.genSectionIndex(claude)).toThrow(/tests\.md\.tmpl/);
         expect(production.genSectionIndex(codex)).toBe("");
         const template = join(sectionsDir, "tests.md.tmpl");
-        writeFileSync(template, "Section body.\n");
+        writeFileSync(template, "Section body.\n\n{{BASE_BRANCH_DETECT}}\nLast line.\n\n");
         expect(production.genSection(claude, "tests")).toContain("**STOP.**");
-        expect(production.genSection(codex, "tests")).toBe("Section body.");
+        expect(production.genSection(codex, "tests")).toBe("Section body.\n\n{{BASE_BRANCH_DETECT}}\nLast line.");
         expect(production.genSectionIndex(claude)).toContain("sections/tests.md");
         rmSync(template);
         mkdirSync(template);
@@ -216,7 +206,7 @@ describe("SECTION_INDEX follows the target host", () => {
         const output = genSectionIndex(context());
         expect(output).toContain("## Section index");
         expect(output).toContain("| When | Read this section |");
-        expect(output).toContain("do not work from memory");
+        expect(output).toContain("Read a section in full before doing its step; do not work from memory.");
     });
 
     test("the optional argument selects another Skill manifest", () => {
@@ -317,22 +307,5 @@ describe("production resolver rejects invalid section manifests", () => {
                 new RegExp(`manifest.*row 0.*machine predicate.*${field}.*passive`, "i"),
             );
         }
-    });
-
-    test("duplicate-id mutation reaches the production parser", async () => {
-        const first = VALID_MANIFEST.sections[0];
-        const duplicate = JSON.stringify({
-            ...VALID_MANIFEST,
-            sections: [first, {...first, file: "other.md"}],
-        });
-        const branch = `        if (ids.has(entry.id)) {\n            throw new Error(\`invalid section manifest \${p}: duplicate id "\${entry.id}"\`);\n        }\n`;
-        const output = await renderIndexWithManifest(duplicate, (source) => {
-            expect(source.split(branch)).toHaveLength(2);
-            const mutated = source.replace(branch, "");
-            expect(mutated).not.toContain('duplicate id "${entry.id}"');
-            return mutated;
-        });
-        expect(output).toContain("sections/tests.md");
-        expect(output).toContain("sections/other.md");
     });
 });

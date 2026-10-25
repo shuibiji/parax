@@ -8,7 +8,7 @@ import {join} from "node:path";
 import {writeFileAtomic} from "../lib/file-transaction.ts";
 import {extractNameAndDescription} from "./host-docs.ts";
 
-// 仓库根目录和生成目标
+// 仓库最上层目录和生成目标
 const ROOT = join(import.meta.dir, "..");
 const OUTPUT = join(ROOT, "llms.txt");
 // 扫描 Skill 模板时忽略的目录
@@ -51,7 +51,7 @@ function oneLine(text: string): string {
 
 /**
  * 列出包含 Skill 模板的目录
- * @param root 仓库根目录
+ * @param root 仓库最上层目录
  * @returns 按名称排序的模板目录
  */
 function templateDirectories(root: string): string[] {
@@ -77,7 +77,7 @@ export function generateLlmsTxt(options: GenerateLlmsOptions = {}): GenerateLlms
 
     for (const directory of templateDirectories(root)) {
         const relative = `skills/${directory}/SKILL.md.tmpl`;
-        const content = readFileSync(join(root, relative), "utf8");
+        const content = readFileSync(join(root, relative), "utf8").replace(/\r\n/g, "\n");
         const entry = extractNameAndDescription(content);
         if (!entry.name || !entry.description) {
             const warning = `skill ${relative}: missing name or description in frontmatter`;
@@ -97,15 +97,15 @@ export function generateLlmsTxt(options: GenerateLlmsOptions = {}): GenerateLlms
         "> parax provides PRD-driven, gated, traceable skills for Claude Code and Codex. This file indexes every shipped skill so agents can discover the available workflows without crawling each SKILL.md file.",
         "",
         "Conventions:",
-        "- Skills are invoked by name (for example, `/plan`, `/implement`, or `/ship`).",
+        "- Invoke a skill with `/parax:<name>` in Claude Code or `$parax-<name>` in Codex (Codex has no codex skill).",
         "- Generated skill documents live under `skills/<name>/SKILL.md`.",
-        "- Project-specific instructions live in `CLAUDE.md`. Read them before using a skill.",
+        "- Read the project instructions before using a skill: `CLAUDE.md` in Claude Code, `AGENTS.md` in Codex.",
         "",
         "## Skills",
         "",
     ];
     for (const skill of skills) {
-        lines.push(`- [/${skill.name}](skills/${skill.name}/SKILL.md): ${oneLine(skill.description)}`);
+        lines.push(`- [${skill.name}](skills/${skill.name}/SKILL.md): ${oneLine(skill.description)}`);
     }
     lines.push(
         "",

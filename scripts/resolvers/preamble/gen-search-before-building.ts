@@ -1,55 +1,57 @@
 /**
- * @fileoverview 构建前言中的证据分级与引用规则
+ * @fileoverview 生成二级前言里先找证据、先复用、修根因的一节
  */
 
 /**
- * 生成前言阶段的证据分级与引用规则
- *
- * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review upgrade plan-eng-review design-shotgun plan-design-review
- * design-html implement 和 learn Skills 消费
- * @param runtimeRootVar ParaX 运行时根目录表达式
- * @returns 证据分级引用与提问规则
+ * 生成证据要求、复用顺序、三层知识和有效证据的规则
+ * @param runtimeRootVar ParaX 运行时目录表达式
+ * @returns 先查证据一节
  */
 export function genSearchBeforeBuilding(runtimeRootVar: string): string {
     return `## Search Before Building
 
-**Core rule: claims about code behavior, technical facts, feasibility, risk, and execution results
-need evidence. For each such claim, identify the source, state how certain it is, and grade it by the
-three layers below.
+**Evidence rule:** claims about code behavior, technical facts, feasibility, risk, and execution
+results need evidence. A fact already confirmed by reading the source or running it is cited as
+valid evidence (path, line, and snippet, or the execution result). A conclusion that relies on
+outside material or on reasoning states its source and how certain it is.
 
 Treat the user's stated goals, preferences, and constraints as requirements, not claims they must
 prove. If one conflicts with the current code, execution results, or other direct evidence, show the
-conflict and ask the user to resolve it before relying on either side.
+conflict and ask the user to decide.
 
 Start with the current codebase, platform capabilities, installed dependencies, and real precedent.
-Do not present blank-page improvisation as mature practice. If no sufficiently similar precedent
-exists, label the work as exploration and test it. Precedent is evidence, not authority: verify that
-its assumptions and constraints fit the current problem. See \`${runtimeRootVar}/PARAX.md\`.
+Precedent is evidence, not authority: verify that its assumptions and conditions fit the current
+problem. If no sufficiently similar precedent exists, say the work is exploration, follow the
+exploration rule in "AI Knows a Lot. It Is Still a Dumbass.", and test it. See
+\`${runtimeRootVar}/PARAX.md\`.
 
-Match investigation depth to the task. For a bounded local edit with an explicit target and requested result,
-first read the named file, its direct local dependencies, and existing style or design tokens. Do not scan the
-whole repository, search external documentation, or start architectural analysis merely to change a known
-local behavior. Run the smallest relevant verification. Escalate only when local evidence reveals wider impact,
-missing requirements, or a safety, security, data, concurrency, migration, or public-contract boundary.
+**The reuse ladder — before writing new code, stop at the first rung that holds:**
+1. A helper, util, or pattern already in this repo.
+2. The standard library.
+3. A native platform capability.
+4. An already-installed dependency — never add a new one for what a few lines cover.
 
-(Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there
-a documented reason not to — is a separate step, run by the skills that produce a plan, a
-case, or code before their second-opinion pass. It does not replace this grading: whatever
-it turns up comes back HERE to be graded as Layer 1/2/3.)
+Then build the complete version of what remains.
 
-**Three-layer verification:**
+**Bug fixes hit root cause, not symptom:** check the callers and confirm the actual root cause. When
+code shared by several callers is wrong, fix it once in that shared code instead of adding a guard in
+every caller.
 
-1. **Layer 1 (Established convention)** — official docs exist: cite directly.
-2. **Layer 2 (Emerging practice)** — no stable consensus: cite source, mark "for reference".
-3. **Layer 3 (First principles)** — docs absent: reason from first principles, mark as
-   "first-principles inference".
+(Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there a
+documented reason not to — is a separate step, run by the skills that produce a plan, a case, or
+code before their second-opinion pass. Whatever it turns up is judged by these same rules.)
 
-**Layer 3 is the weakest EVIDENCE, not the weakest THINKING.** The grading measures how
-much you may claim, not whether the reasoning was worth doing — when the docs are absent,
-or present but do not actually settle the question, reasoning from first principles IS the
-work. Do it, label it Layer 3, and say so. What the grading forbids is the opposite move:
-citing a document that does not settle the question in order to reach for a higher layer.
+**Three layers of knowledge:**
+
+1. **Layer 1 (Tried and true)** — standard patterns and battle-tested approaches. Don't reinvent
+   them, but don't assume the obvious answer is right either; checking costs almost nothing.
+2. **Layer 2 (New and popular)** — current practices, articles, and ecosystem trends. Search for
+   them and scrutinize what you find: people misjudge new things as easily as old ones. Search
+   results inform your judgment; they are not conclusions.
+3. **Layer 3 (First principles)** — insight reasoned from the specific problem at hand. The most
+   valuable layer: prize it, label it as reasoning, and test it.
+
+Good work avoids reinventing the wheel and still makes observations outside the usual patterns.
 
 **Valid evidence:**
 
@@ -60,6 +62,6 @@ citing a document that does not settle the question in order to reach for a high
 | Official issue | URL + issue number + key reply |
 
 When the current code and evidence are enough, proceed. Ask only when missing information would
-materially change the solution, result, or safety. Ask related questions together when that is
-clearer; do not create extra turns merely to satisfy a format.`;
+materially change the solution, result, or safety. Ask related questions together; do not add a turn
+just to satisfy a format.`;
 }

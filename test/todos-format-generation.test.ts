@@ -26,13 +26,27 @@ describe("TODOS format generation", () => {
         const fences = text.match(/^```/gm)?.length ?? 0;
         expect(fences).toBeGreaterThan(0);
         expect(fences % 2).toBe(0);
-        expect(text.match(/^```(?:markdown|json)$/gm)?.length ?? 0).toBe(4);
+        for (const input of ["`add` input:", "`annotate-fixed` input:", "`complete` input:", "`reorganize` input lists"]) {
+            expect(text).toContain(input);
+        }
+        for (const command of ["check", "init", "add <input-json-path>", "annotate-fixed <input-json-path>", "complete <input-json-path>", "reorganize <input-json-path>", "stats"]) {
+            expect(text).toContain(`- \`${command}\`:`);
+        }
         expect(text).toContain("parax-todo-id");
         expect(text).toContain("**Completed:** vX.Y.Z (YYYY-MM-DD)");
         expect(text).toContain("**Fixed:** <skill> on <branch> (YYYY-MM-DD), pending ship");
         expect(text).toContain("formal backlog at `<repository-root>/TODOS.md`");
         expect(text).toContain("valid UTF-8, LF line endings, no NUL, and exactly one final newline");
-        expect(text).toContain("no target override, whole-file replacement");
+        expect(text).toContain("`reorganize` is the only whole-file rewrite and takes semantic JSON.");
+        expect(text).toContain("`reorganize` input lists every open and completed item after reorganization");
+        expect(text).toContain("- `reorganize <input-json-path>`: for a malformed existing file only.");
+        expect(text).toContain("An existing malformed candidate returns exit `2` with `{status,target,content}`, where `content` is the unparsed original text");
+        expect(text).toContain("indentation and line endings do not matter");
+        expect(text).toContain("- **P0** — Blocking: must be done before the next release.\n"
+            + "- **P1** — Critical: should be done this cycle.\n"
+            + "- **P2** — Important: do it once P0 and P1 are clear.\n"
+            + "- **P3** — Nice to have: revisit after usage data.\n"
+            + "- **P4** — Someday: a good idea with no urgency.");
         expect(text).not.toContain("Local scope");
         expect(text).not.toContain("shared scope");
     });

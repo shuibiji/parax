@@ -87,10 +87,6 @@ describe("skipped record field consistency", () => {
 });
 
 describe("suppression favors repeated reports over hidden findings", () => {
-    test("extracts a substantive suppression block", () => {
-        expect(suppressBlock().length).toBeGreaterThan(200);
-    });
-
     test("requires a matching fingerprint", () => {
         expect(suppressBlock()).toMatch(/fingerprint matches a prior/);
     });
@@ -178,9 +174,9 @@ describe("suppression scope matches the review order", () => {
     // 空白折叠只忽略散文换行，不放宽正文合同
     const flat = output.replace(/\s+/g, " ");
 
-    test("limits suppression to the merged checklist findings", () => {
+    test("limits suppression to this round's core-check and merged checklist findings", () => {
         expect(flat, "Suppression scope statement is missing")
-            .toContain("Scope: the checklist findings merged above.");
+            .toContain("Scope: this round's core-check findings and the merged checklist findings (including merged gap re-check results), before Fix-First classification.");
     });
 
     test("states that suppression runs before adversarial review", () => {

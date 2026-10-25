@@ -3,15 +3,23 @@
  */
 import {describe, expect, test} from "bun:test";
 import type {BuildContext} from "../scripts/resolvers";
-import {genPlanningVoicePass, genPlanningVoicePreflight, PLANNING_VOICE_PHASES, PLANNING_VOICE_SOURCE} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+import {FILESYSTEM_BOUNDARY, genPlanningVoicePass, genPlanningVoicePreflight, PLANNING_VOICE_PHASES, PLANNING_VOICE_SOURCE} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 
-const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
+const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"};
+
+/**
+ * 把连续空白换成一个空格，检查不受换行位置影响
+ * @param value 生成的文字
+ */
+function flat(value: string): string {
+    return value.replace(/\s+/g, " ");
+}
 
 describe("planning voice protocol", () => {
     test("Claude preflight respects the switch and probe exitCode", () => {
         const output = genPlanningVoicePreflight(ctx);
         expect(output).toContain("If `disabled`, do not probe or invoke Codex");
-        expect(output).toContain("parse its JSON\n  `exitCode`");
+        expect(flat(output)).toContain("parse its JSON `exitCode`");
         expect(output).toContain("Never infer availability from the `available` field alone");
     });
     test("engineering preflight skips the whole pass when disabled", () => {
@@ -36,6 +44,25 @@ describe("planning voice protocol", () => {
         expect(output).not.toContain("perspective: blind");
         expect(output).not.toContain("## Contextual Review Context");
     });
+    test.each(["plan-review", "plan-eng-review"])("%s announces the standard step and how to turn it off before probing", (skillName) => {
+        const output = flat(genPlanningVoicePreflight({...ctx, skillName}));
+        const notice = output.indexOf("Running the outside voice automatically (standard step). Disable: `parax-config set codex_reviews disabled`.");
+        expect(notice).toBeGreaterThan(-1);
+        expect(output.indexOf("parax-codex.ts probe")).toBeGreaterThan(notice);
+    });
+
+    test("standalone reviews start from the filesystem boundary and truncate a Plan over 30KB", () => {
+        const review = flat(genPlanningVoicePass({...ctx, skillName: "plan-review"}, "plan-review"));
+        const engineering = flat(genPlanningVoicePass({...ctx, skillName: "plan-eng-review"}, "plan-eng-review"));
+        for (const output of [review, engineering]) {
+            expect(output).toContain(flat(FILESYSTEM_BOUNDARY));
+            expect(output).toContain("[PLAN TRUNCATED TO FIRST 30KB]");
+            expect(output).toContain("omitted assumptions, logical gaps, unnecessary complexity, unverified feasibility, missing dependencies or sequencing, and whether this is the right work to build");
+        }
+        expect(review).toContain("its exact absolute path; the repository root; and the complete current Plan Direction when one exists");
+        expect(engineering).toContain("Do not include Plan Direction, primary-review conclusions, or another reviewer's output.");
+    });
+
     test("engineering protocol emits no outside step on the Codex host", () => {
         const own = {...ctx, skillName: "plan-eng-review", hostName: "codex"};
         expect(genPlanningVoicePreflight(own)).toBe("");
@@ -51,7 +78,43 @@ describe("planning voice protocol", () => {
             expect(output).toContain(`source: ${source}`);
         }
         expect(output).toContain("Do not include the blind reviewer's output");
+        expect(output).toContain('`CODEX_TIMEOUT_MS=600000 bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$CONTEXTUAL_PROMPT_FILE"`');
+        expect(output).toContain("Bash timeout 720000");
+        expect(flat(output)).toContain("Only a complete, non-empty Claude result is usable.");
+        expect(flat(output)).toContain("Codex disabled, with a usable blind Claude result: `[codex-disabled]`, `source: subagent-only`.");
+        expect(flat(output)).toContain("Codex unavailable or unusable, with a usable blind Claude result: `[codex-unavailable]`, `source: subagent-only`.");
+        expect(flat(output)).toContain("No usable Claude subagent result (failure, timeout, empty or partial output) with usable contextual Codex: `[subagent-unavailable]`, Codex-only, `source: codex-only`.");
+        expect(flat(output)).toContain("Neither usable, including Codex disabled or unavailable while Claude has no usable result: `[outside-voices-unavailable]`, `source: unavailable`");
         expect(output).toContain("With one usable outside voice, consensus is N/A");
+        expect(output).toContain("`CONFIRMED`");
+        expect(output).toContain("`DISAGREE`");
+        expect(flat(output)).toContain("Keep both prompt files until both attempted calls and their evidence have been recorded, then remove them. A cleanup failure must be reported but does not erase completed evidence.");
+    });
+
+    test.each([
+        ["plan-review", "Premises valid? · Right problem to solve? · Scope calibration correct? · Alternatives sufficiently explored? · 6-month trajectory sound?"],
+        ["plan-eng-review", "Architecture sound? · Test coverage sufficient? · Performance risks addressed? · Security threats covered? · Error paths handled? · Deployment risk manageable?"],
+    ] as const)("Autoplan %s compares the two voices on fixed dimensions", (phase, dimensions) => {
+        const output = flat(genPlanningVoicePass(ctx, phase));
+        const label = phase === "plan-review" ? "plan review" : "engineering plan review";
+        const present = `Present each usable outside output in full under its own header: Codex under \`CODEX SAYS (${label} — contextual review)\` and the blind Claude subagent under \`CLAUDE SUBAGENT (${label} — blind review)\`; with one usable voice, present that one.`;
+        expect(output).toContain(present);
+        expect(output.indexOf(present)).toBeLessThan(output.indexOf("build the consensus table only after both have returned"));
+        expect(output).toContain(`with one row per fixed dimension: ${dimensions} For each dimension record each voice's judgment from its own output: \`CONFIRMED\` when the two judgments agree, \`DISAGREE\` when they differ (a taste decision). A critical finding raised by only one voice is still flagged.`);
+        expect(output).toContain("Record `consensus_confirmed` as the number of CONFIRMED dimensions and `consensus_disagree` as the number of DISAGREE dimensions.");
+        expect(output).not.toContain("The same issue raised from both");
+    });
+
+    test("Case keeps counting the same issue raised by both voices", () => {
+        const output = flat(genPlanningVoicePass(ctx, "plan-case-review"));
+        expect(output).toContain("The same issue raised from both intentionally different context sets is `CONFIRMED`; a finding raised by only one is `DISAGREE` until resolved against the complete artifact and repository evidence.");
+        expect(output).not.toContain("fixed dimension");
+    });
+
+    test.each(["plan-review", "plan-eng-review"] as const)("Autoplan %s gives Codex only this phase's existing investigation and keeps obtained results when both voices fail", (phase) => {
+        const output = flat(genPlanningVoicePass(ctx, phase));
+        expect(output).toContain("Codex receives the investigation already done in this phase and the applicable prior-phase material, not invented conclusions from checks that have not run yet.");
+        expect(output).toContain("keep the primary-review results obtained so far, and never invent outside evidence");
     });
     test.each([...PLANNING_VOICE_PHASES])("Codex downgrades the shared pass for %s", (phase) => {
         const output = genPlanningVoicePass({...ctx, hostName: "codex"}, phase);
@@ -87,6 +150,7 @@ describe("planning voice protocol", () => {
         expect(output).toContain("latest strict Plan revision");
         expect(output).toContain("same independent CASE candidate body");
         expect(output).toContain("never obtain CASE from an embedded Plan node");
+        expect(flat(output)).toContain("cite the plan evidence for every finding. For each finding, state what is wrong, its severity, and a concrete fix.");
         expect(output).toContain("blind and contextual outside voices");
         expect(output).toContain("complete behavioral primary review follows it");
         expect(output).toContain("only preparation observations, actual decisions");

@@ -115,7 +115,7 @@ function planCaseWriteSites(): WriteSite[] {
     const file = "bin/parax-review-log.ts";
     const text = readFileSync(join(ROOT, file), "utf8");
     const start = text.indexOf('"Plan Case final review ledger"');
-    const end = text.indexOf("if (cmd === \"write-autoplan\"", start);
+    const end = text.indexOf("process.stdout.write(`${JSON.stringify(written)}", start);
     if (start < 0 || end < 0) {
         throw new Error("Plan Case Review Ledger mapping is missing");
     }
@@ -296,7 +296,7 @@ describe("review ledger schema scenario 1", () => {
         const lite = forType("design-review-lite");
         expect(lite).toHaveLength(1);
         expectFields(lite[0]!, [
-            "frontend_files", "mechanical_issues", "unresolved_visual_recommendations",
+            "frontend_files", "findings", "mechanical_issues", "unresolved_visual_recommendations",
         ]);
         expect(lite[0]!.keys.has("plan")).toBe(false);
         expect(lite[0]!.keys.has("audit_id")).toBe(false);

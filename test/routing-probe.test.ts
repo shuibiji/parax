@@ -153,11 +153,16 @@ describe("routing probe", () => {
         expect(runProbe(host)).toContain("RESULT: no false");
     });
 
-    test("reports malformed routing instead of treating it as absent", () => {
-        const file = join(home, ".claude", "CLAUDE.md");
+    test.each([
+        ["claude", join(".claude", "CLAUDE.md"), "CLAUDE.md"],
+        ["codex", join(".codex", "AGENTS.md"), "AGENTS.md"],
+    ] as const)("reports malformed %s routing as error, even next to a complete block", (host, global, project) => {
+        const file = join(home, global);
         mkdirSync(dirname(file), {recursive: true});
         writeFileSync(file, "## Skill routing\n\nBroken\n", "utf8");
-        expect(runProbe("claude")).toContain("RESULT: error false");
+        expect(runProbe(host)).toContain("RESULT: error false");
+        writeRouting(join(sandbox, project), host);
+        expect(runProbe(host)).toContain("RESULT: error false");
     });
 
     test("falls back to an enabled offer when the config file is corrupt", () => {
@@ -172,11 +177,10 @@ describe("routing injection", () => {
     test("keeps the add-or-decline flow without Local or Shared choices", () => {
         const claude = genRoutingInjection("${PARAX_ROOT}/bin/", "claude");
         expect(claude).toContain("`HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`");
-        expect(claude).toContain("Add routing rules to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`");
-        expect(claude).toContain("No thanks, I'll invoke skills manually");
+        expect(claude).toContain("add the routing rules below to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`");
+        expect(claude).toContain("keep invoking Skills manually");
         expect(claude).toContain("parax-routing-write.ts --host claude");
-        expect(claude).toContain("under a cross-process lock");
-        expect(claude).toContain("one closed JSON object");
+        expect(claude).toContain("one complete JSON object");
         expect(claude).toContain("do not treat a malformed routing section as absent");
         expect(claude).toContain("parax-config.ts set routing_declined true");
         expect(claude).toContain("invoke /parax:plan");
@@ -186,7 +190,7 @@ describe("routing injection", () => {
 
     test("renders the Codex global instruction file and Skill syntax", () => {
         const codex = genRoutingInjection("${PARAX_ROOT}/bin/", "codex");
-        expect(codex).toContain("Add routing rules to `${CODEX_HOME:-$HOME/.codex}/AGENTS.md`");
+        expect(codex).toContain("add the routing rules below to `${CODEX_HOME:-$HOME/.codex}/AGENTS.md`");
         expect(codex).toContain("parax-routing-write.ts --host codex");
         expect(codex).toContain("invoke $parax-plan");
         expect(codex).not.toContain("invoke /parax:plan");

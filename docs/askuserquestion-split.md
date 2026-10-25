@@ -24,19 +24,18 @@ Pre-rule failure mode (transcript from a real bug):
 The agent unilaterally cut a real option without user input. The option
 set is the user's decision space; shrinking it silently is the bug.
 
-## Which shape: batched vs. split
+## Which shape: alternatives vs. split
 
 Two compliant shapes. Pick by reading the options:
 
-1. **Batched into ≤4-groups** — the options are coherent alternatives,
+1. **Mutually exclusive alternatives** — the options are coherent alternatives,
    one will be picked. Examples: "major / minor / patch / micro" for a
    version bump, "5 layout variants where the user picks one", "which
-   framework: jest / vitest / mocha / none". Show every alternative before asking.
-   Name every member in each group; let the user choose a group, then an alternative from that group.
-   Keep a caller-required end/stop choice in every call and count it toward the four-option cap.
-   Choosing a group does not approve an alternative. Never hide later alternatives behind
-   rejection of the first four. This remains one choice, not an Include / Defer / Cut decision
-   for every alternative.
+   framework: jest / vitest / mocha / none". Show every real option first, then
+   ask the first four in one call; ask the later ones only if none of the first
+   four fits. Keep a caller-required end/stop choice in every call and count it
+   toward the four-option cap. This remains one choice, not an Include / Defer /
+   Cut decision for every alternative.
 
 2. **Split per-option** — the options are independent scope items, each
    carrying its own include/defer/cut decision. Examples: "6 plan-review
@@ -165,9 +164,10 @@ set on one option's id cannot leak across the chain. A `never-ask` on
 `review-split-n-plus-one` does not silently approve
 `review-split-missing-null-check`.
 
-parax does not have a runtime preference checker; the id-uniqueness
-defense is the primary guard. Split-chain per-option calls are NEVER
-auto-decide-eligible — the user's option set is sacred.
+`bin/parax-question-preference.ts --check` also returns a normal ask for any
+id matching `*-split-*`, even when a `never-ask` or `ask-only-for-one-way`
+preference exists for that exact id, and prints a note saying so. Split-chain
+per-option calls are NEVER auto-decide-eligible — the user's option set is sacred.
 
 ## Interaction with per-skill rules
 

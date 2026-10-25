@@ -93,12 +93,12 @@ afterEach(() => {
 });
 
 describe("TODOS CLI", () => {
-    test("parses only the six fixed commands and JSON path arguments", () => {
+    test("parses only the seven fixed commands and JSON path arguments", () => {
         for (const command of ["check", "init", "stats"] as const) {
             expect(parseTodosArgv([command])).toEqual({ok: true, value: {command}});
             expect(parseTodosArgv([command, "extra"])).toMatchObject({ok: false});
         }
-        for (const command of ["add", "annotate-fixed", "complete"] as const) {
+        for (const command of ["add", "annotate-fixed", "complete", "reorganize"] as const) {
             expect(parseTodosArgv([command, "input.json"]))
                 .toEqual({ok: true, value: {command, input: "input.json"}});
             expect(parseTodosArgv([command])).toMatchObject({ok: false});
@@ -207,14 +207,13 @@ describe("TODOS CLI", () => {
         expect(existsSync(fx.target)).toBe(true);
     });
 
-    test("rejects malformed or noncanonical temporary inputs before writing", () => {
+    test("rejects malformed temporary inputs and fields out of order before writing", () => {
+        const {title, component, ...rest} = item();
         const cases: Array<{name: string; body: string | Buffer}> = [
             {name: "invalid.json", body: "{\n"},
-            {name: "compact.json", body: `${JSON.stringify(item())}\n`},
             {name: "unknown.json", body: `${JSON.stringify({...item(), surprise: "no"}, null, 2)}\n`},
             {name: "wrong-type.json", body: `${JSON.stringify({...item(), priority: 1}, null, 2)}\n`},
-            {name: "crlf.json", body: `${JSON.stringify(item(), null, 2).replaceAll("\n", "\r\n")}\r\n`},
-            {name: "missing-newline.json", body: JSON.stringify(item(), null, 2)},
+            {name: "reordered.json", body: `${JSON.stringify({title, component, ...rest}, null, 2)}\n`},
             {name: "invalid-utf8.json", body: Buffer.from([0xc3, 0x28])},
         ];
         for (const entry of cases) {
@@ -226,6 +225,19 @@ describe("TODOS CLI", () => {
             expect(result.stdout, entry.name).toBe("");
             expect(existsSync(fx.target), entry.name).toBe(false);
         }
+    });
+
+    test.each([
+        ["compact.json", `${JSON.stringify(item())}\n`],
+        ["crlf.json", `${JSON.stringify(item(), null, 2).replaceAll("\n", "\r\n")}\r\n`],
+        ["missing-newline.json", JSON.stringify(item(), null, 4)],
+    ])("accepts %s when every field is present and in order", (name, body) => {
+        const fx = fixture();
+        const path = join(fx.root, name);
+        writeFileSync(path, body);
+        const result = run(fx, ["add", path]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(existsSync(fx.target)).toBe(true);
     });
 
     test("rejects symlink and directory semantic inputs", () => {
@@ -249,7 +261,7 @@ describe("TODOS CLI", () => {
         writeFileSync(malformed.target, original);
         const checked = run(malformed, ["check"]);
         expect(checked.status).toBe(2);
-        expect(checked.stdout).toBe("");
+        expect(JSON.parse(checked.stdout)).toEqual({status: "invalid", target: malformed.target, content: original});
         expect(checked.stderr).toContain("TODOS.md is invalid");
         expect(readFileSync(malformed.target, "utf8")).toBe(original);
 
@@ -261,5 +273,59 @@ describe("TODOS CLI", () => {
         expect(linkedCheck.status).toBe(2);
         expect(linkedCheck.stdout).toBe("");
         expect(linkedCheck.stderr).toContain("regular file");
+    });
+
+    test("reorganize rewrites a malformed file from the listed items, keeps existing IDs, and then leaves it alone", () => {
+        const fx = fixture();
+        writeFileSync(fx.target, "# TODO\n\n- [ ] keep this item\n");
+        const {sourceKey, ...fields} = item();
+        const input = writeInput(fx, "reorganize.json", {
+            open: [
+                {...fields, id: "todo-existing-0001"},
+                {...fields, component: "Ship", title: "Record the release", sourceKey, fixed: {skill: "review", branch: "main", date: "2026-10-20"}},
+            ],
+            completed: [
+                {...fields, component: "Docs", title: "Old note", sourceKey: "docs:old", version: "1.0.0", date: "2026-10-01"},
+            ],
+        });
+        const result = run(fx, ["reorganize", input]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({changed: true, status: "canonical"});
+        const checked = run(fx, ["check"]);
+        expect(checked.status, checked.stderr).toBe(0);
+        const snapshot = JSON.parse(checked.stdout);
+        expect(snapshot.open.map((entry: {id: string}) => entry.id)).toContain("todo-existing-0001");
+        expect(snapshot.open.map((entry: {title: string}) => entry.title).sort()).toEqual(["Preserve the recovery marker", "Record the release"]);
+        expect(snapshot.open.find((entry: {title: string}) => entry.title === "Record the release").fixed).toBe("review on main (2026-10-20), pending ship");
+        expect(snapshot.completed.map((entry: {completed: string}) => entry.completed)).toEqual(["v1.0.0 (2026-10-01)"]);
+        const before = readFileSync(fx.target, "utf8");
+        const repeated = run(fx, ["reorganize", input]);
+        expect(repeated.status, repeated.stderr).toBe(0);
+        expect(JSON.parse(repeated.stdout)).toEqual({changed: false, status: "canonical"});
+        expect(readFileSync(fx.target, "utf8")).toBe(before);
+    });
+
+    test("reorganize refuses a missing file, duplicate IDs, bad identities, and unlisted or reordered fields", () => {
+        const missing = fixture();
+        const {sourceKey, ...fields} = item();
+        const {component, title, ...details} = fields;
+        const valid = writeInput(missing, "valid.json", {open: [{...fields, sourceKey}], completed: []});
+        expect(run(missing, ["reorganize", valid]).status).toBe(2);
+        expect(existsSync(missing.target)).toBe(false);
+
+        for (const [name, open] of [
+            ["duplicate.json", [{...fields, id: "todo-existing-0001"}, {...fields, title: "Second", id: "todo-existing-0001"}]],
+            ["both.json", [{...fields, id: "todo-existing-0001", sourceKey}]],
+            ["neither.json", [{...fields}]],
+            ["unknown.json", [{...fields, sourceKey, surprise: "no"}]],
+            ["reordered.json", [{title, component, ...details, sourceKey}]],
+        ] as const) {
+            const fx = fixture();
+            const original = "# TODO\n\n- [ ] keep this item\n";
+            writeFileSync(fx.target, original);
+            const result = run(fx, ["reorganize", writeInput(fx, name, {open, completed: []})]);
+            expect(result.status, name).toBe(2);
+            expect(readFileSync(fx.target, "utf8"), name).toBe(original);
+        }
     });
 });
