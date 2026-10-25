@@ -31,6 +31,7 @@ const codex: HostConfig = {
 
     pathRewrites: [
         {from: "${PARAX_ROOT}", to: "${PARAX_ROOT:-$HOME/.codex/parax}"},
+        {from: ".claude/skills", to: ".agents/skills"},
         {from: "CLAUDE.md", to: "AGENTS.md"},
     ],
     toolRewrites: {},

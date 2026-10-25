@@ -74,7 +74,7 @@ rewriteCrossSkillPaths：${PARAX_ROOT}/skills/<名字>/SKILL.md ─▶ <安装�
 
 applyPathRewrites：按宿主配置的顺序逐条做字面替换
  ├─ Claude：没有替换项
- └─ Codex：先把 ${PARAX_ROOT} 换成 ${PARAX_ROOT:-$HOME/.codex/parax}，再把项目说明文件 CLAUDE.md 换成 AGENTS.md
+ └─ Codex：先把 ${PARAX_ROOT} 换成 ${PARAX_ROOT:-$HOME/.codex/parax}，再把 .claude/skills 换成 .agents/skills，最后把项目说明文件 CLAUDE.md 换成 AGENTS.md
 ```
 
 ## Branches
@@ -100,7 +100,7 @@ applyPathRewrites：按宿主配置的顺序逐条做字面替换
 | 短说明太短、正常、太长 | 报错、原样、在前 61 个字符里按词截断（没有合适空格就保留 61 个字符）后加 `...` | `condenseOpenAIShortDescription`（`:412`） | `test/host-docs.test.ts`：短说明长度范围 |
 | 写 Codex 元数据 | 固定四项内容 | `generateOpenAIYaml`（`:439`） | `test/host-docs.test.ts`：写出调用元数据 |
 | 跨 Skill 路径 | 指向安装后的 Skill 目录 | `rewriteCrossSkillPaths`（`:459`） | `test/host-docs.test.ts`：指向安装后的 Skill 目录 |
-| 宿主路径替换 | 按顺序字面替换；Claude 没有替换项；Codex 先换运行时目录的写法，再把 `CLAUDE.md` 换成 `AGENTS.md` | `applyPathRewrites`（`:485`） | `test/host-docs.test.ts`：按顺序替换路径；Codex 产物里的项目说明文件写作 `AGENTS.md` |
+| 宿主路径替换 | 按顺序字面替换；Claude 没有替换项；Codex 先换运行时目录的写法，再把 `.claude/skills` 换成 `.agents/skills`，最后把 `CLAUDE.md` 换成 `AGENTS.md` | `applyPathRewrites`（`:485`） | `test/host-docs.test.ts`：按顺序替换路径；Codex 产物里的项目说明文件写作 `AGENTS.md` |
 
 ## Dependencies
 
