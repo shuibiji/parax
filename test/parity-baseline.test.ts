@@ -40,7 +40,7 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     "design-html": ["PARAX_PRETEXT_BUNDLE", "finalized write", "375,768,1024,1440"],
     "design-review": ["Running-page Review Policy"],
     "plan-eng-review": ["PARAX REVIEW REPORT", "critical_gaps"],
-    "plan-case": ["Given", "When", "Then"],
+    "plan-case-review": ["Given", "When", "Then"],
     implement: ["issues_found", "plan-eng-review"],
     review: ["confidence", "CRITICAL", "quality_score"],
     ship: ["CHANGELOG", "VERSION", "parax-review-log.ts write"],

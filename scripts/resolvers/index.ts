@@ -384,7 +384,7 @@ export const RESOLVERS: Record<string, Resolver> = {
 /**
  * 验证前言阶段并生成 PREAMBLE 占位符
  *
- * 由 design-review plan-case ship codex qa qa-only design-consultation autoplan plan-tune plan
+ * 由 design-review plan-case-review ship codex qa qa-only design-consultation autoplan plan-tune plan
  * plan-review review upgrade plan-eng-review design-shotgun plan-design-review
  * design-html implement 和 learn Skills 消费
  * @param ctx 构建上下文

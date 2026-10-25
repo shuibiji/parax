@@ -86,7 +86,7 @@ describe("resolver registry matches template consumers", () => {
             "codex",
             "design-html",
             "implement",
-            "plan-case",
+            "plan-case-review",
             "plan-design-review",
             "plan-eng-review",
             "plan-review",

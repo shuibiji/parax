@@ -151,7 +151,7 @@ describe("standalone plan design review contract", () => {
         const handoff = section.slice(section.indexOf("### Handoff")).replace(/\s+/g, " ");
         for (const literal of ["exact absolute `PLAN_FILE` value for the published Plan",
             "published Plan, exact independent task path, approved mockup paths",
-            "`skip_eng_review=false`", "/parax:plan-eng-review", "/parax:plan-case", "/parax:design-shotgun",
+            "`skip_eng_review=false`", "/parax:plan-eng-review", "/parax:plan-case-review", "/parax:design-shotgun",
             "/parax:design-html", "/parax:design-review", "/parax:design-consultation",
             "ending this review here, always available", "without invoking another Skill",
             "Section self-check and Exit Plan Mode gate before ending"]) {

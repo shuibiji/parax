@@ -34,7 +34,7 @@ const NEWEST_CANONICAL_PLAN = `PLAN_FILE=$(
 /**
  * 生成计划消费阶段的确定性选择规则
  *
- * 由 plan-case ship codex qa qa-only autoplan plan-review review plan-eng-review
+ * 由 plan-case-review ship codex qa qa-only autoplan plan-review review plan-eng-review
  * plan-design-review 和 implement Skills 在读取正式 Plan 前消费
  * @param mode 找不到计划时采用的模式
  * @returns 项目计划发现选择和严格读回规则

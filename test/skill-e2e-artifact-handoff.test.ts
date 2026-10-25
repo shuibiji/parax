@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 plan-case 与 implement 通过同一份持续计划完成产物接力
+ * @fileoverview 验证 plan-case-review 与 implement 通过同一份持续计划完成产物接力
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
@@ -196,11 +196,11 @@ function logRun(name: string, result: SkillRunResult): void {
 
 afterAll(() => finalizeEvalCollector(collector));
 
-describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
-    test("implement selects the Plan updated by plan-case and consumes its embedded CASE", async () => {
+describeE2E("living-plan handoff: plan-case-review writes, implement reads", () => {
+    test("implement selects the Plan updated by plan-case-review and consumes its embedded CASE", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
-            skillName: "plan-case",
+            skillName: "plan-case-review",
             extraSkills: ["bdd", "implement", "tdd", "checklists"],
             runtimePaths: ["bin", "lib"],
             fixtures: BASE_FIXTURES,
@@ -233,7 +233,7 @@ describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
             expect(extractCaseReport(readFileSync(planPath, "utf8")),
                 "the plan already contained CASE before stage one").toBeNull();
 
-            // 第一阶段由 plan-case 写入产物
+            // 第一阶段由 plan-case-review 写入产物
             caseResult = await runSkill({
                 /**
                  * CASE 和台账均发布后停止第一阶段
@@ -249,7 +249,7 @@ describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
                 },
                 prompt: [
                     "Automated artifact-handoff test, stage one. No human is present.",
-                    `Read ${fx.skillPath} and EXECUTE plan-case.`,
+                    `Read ${fx.skillPath} and EXECUTE plan-case-review.`,
                     "A project Plan exists. Select it with the skill's production commands; no path is supplied.",
                     `You MUST read and apply ${join(fx.root, "skills", "bdd", "SKILL.md")}.`,
                     "Skip the preamble environment-setup block. Do not create a task list.",
@@ -267,10 +267,10 @@ describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
                 timeout: 600_000,
                 model: evalsModel(),
                 logDir: fx.logDir,
-                testName: "handoff-plan-case",
+                testName: "handoff-plan-case-review",
                 env: isolatedEnv(fx),
             });
-            logRun("plan-case handoff stage", caseResult);
+            logRun("plan-case-review handoff stage", caseResult);
 
             expect(["success", "stopped_early"]).toContain(caseResult.exitReason);
             expect(readsOutsideFixture(caseResult, fx.root)).toEqual([]);
@@ -348,7 +348,7 @@ describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
             expect(verify.status, `${verify.stdout}\n${verify.stderr}`).toBe(0);
 
             recordEval(collector, {
-                name: "artifact handoff from plan-case to implement",
+                name: "artifact handoff from plan-case-review to implement",
                 suite: "artifact handoff",
                 passed: true,
                 result: implementResult,
@@ -358,7 +358,7 @@ describeE2E("living-plan handoff: plan-case writes, implement reads", () => {
             const last = implementResult ?? caseResult;
             if (last) {
                 recordEval(collector, {
-                    name: "artifact handoff from plan-case to implement",
+                    name: "artifact handoff from plan-case-review to implement",
                     suite: "artifact handoff",
                     passed: false,
                     result: last,

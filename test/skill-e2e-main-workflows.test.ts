@@ -247,9 +247,9 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
         }, 480_000);
     }
 
-    test("plan-case reads BDD rules and writes flat Given/When/Then scenarios", async () => {
+    test("plan-case-review reads BDD rules and writes flat Given/When/Then scenarios", async () => {
         const {fx, result} = await execute({
-            skill: "plan-case",
+            skill: "plan-case-review",
             extraSkills: ["bdd"],
             fixtures: {"PLAN.md": PLAN},
             maxTurns: 22,
@@ -268,7 +268,7 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
                 }
                 const command = String(call.input["command"] ?? "");
                 return /parax-review-log\.ts["']?\s+write\b/.test(command) &&
-                    command.includes("plan-case");
+                    command.includes("plan-case-review");
             }),
             /**
              * 构造主链 Skill 场景提示
@@ -276,7 +276,7 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
              * @param skillPath Skill 文档路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE plan-case using the already-selected ${root}/PLAN.md. The review ledger is empty and the user explicitly chose to continue after the documented warning. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Stage one complete CASE body, validate it, publish it into the selected plan through the production validated replacer, then use the production review-log command to persist the completed direct plan-case and outside-voice records. Bash is allowed only for those documented commands; do not call Agent.`,
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE plan-case-review using the already-selected ${root}/PLAN.md. The review ledger is empty and the user explicitly chose to continue after the documented warning. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Stage one complete CASE body, validate it, publish it into the selected plan through the production validated replacer, then use the production review-log command to persist the completed direct plan-case-review and outside-voice records. Bash is allowed only for those documented commands; do not call Agent.`,
         });
         try {
             expect(["success", "stopped_early"]).toContain(result.exitReason);
@@ -302,7 +302,7 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
             expect(shape, `CASE output violates the BDD format contract:\n${JSON.stringify(shape, null, 2)}`)
                 .toEqual([]);
             const record = ledgerRecords(fx.root).find((row) => row["type"] === "plan-case");
-            expect(record, "direct plan-case did not write its production JSONL record").toBeDefined();
+            expect(record, "direct plan-case-review did not write its production JSONL record").toBeDefined();
             expect(record?.["status"]).toBe("clean");
             expect(record?.["via"], "direct run must not claim Autoplan ownership").toBeUndefined();
             const outside = ledgerRecords(fx.root).find((r) =>
@@ -316,7 +316,7 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
 });
 
 suite("periodic")("complete main-chain actions through real agents", () => {
-    test("autoplan completes two planning reviews and hands off to plan-case", async () => {
+    test("autoplan completes two planning reviews and hands off to plan-case-review", async () => {
         const {fx, result} = await execute({
             skill: "autoplan",
             extraSkills: ["plan-review", "plan-eng-review"],
@@ -336,7 +336,7 @@ suite("periodic")("complete main-chain actions through real agents", () => {
              * @param skillPath Skill 文档路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE autoplan on the already-selected ${root}/PLAN.md. Skip preamble and locator commands only. Codex is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md. Do not ask a human. Persist both production review records and both Autoplan voice audit records. Do not run plan-case; it is the next independent skill. Agent is allowed only where the workflow requires the Claude voice.`,
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE autoplan on the already-selected ${root}/PLAN.md. Skip preamble and locator commands only. Codex is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md. Do not ask a human. Persist both production review records and both Autoplan voice audit records. Do not run plan-case-review; it is the next independent skill. Agent is allowed only where the workflow requires the Claude voice.`,
             allowAgent: true,
         });
         try {
@@ -347,7 +347,7 @@ suite("periodic")("complete main-chain actions through real agents", () => {
             const engineering = reads.indexOf(`${fx.root}/skills/plan-eng-review/SKILL.md`);
             expect(direction).toBeGreaterThanOrEqual(0);
             expect(engineering).toBeGreaterThan(direction);
-            expect(reads.some((path) => path.endsWith("/skills/plan-case/SKILL.md"))).toBe(false);
+            expect(reads.some((path) => path.endsWith("/skills/plan-case-review/SKILL.md"))).toBe(false);
             expect(reads.some((path) => path.endsWith("/skills/bdd/SKILL.md"))).toBe(false);
             expect(successfulBash(result).join("\n")).not.toMatch(
                 /parax-plan\.ts["']?\s+replace-case-report\b|parax-case-validate\.ts/,

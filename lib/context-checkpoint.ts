@@ -51,7 +51,7 @@ const ACTIVE_SKILLS = new Set([
     "implement",
     "learn",
     "plan",
-    "plan-case",
+    "plan-case-review",
     "plan-design-review",
     "plan-eng-review",
     "plan-review",

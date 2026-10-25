@@ -31,11 +31,11 @@ describe("workflow acceptance matrix", () => {
     test("the matrix names every required chain, pause point, and disorder family", () => {
         const text = matrix();
         for (const required of [
-            "`plan → autoplan → plan-case → implement → review → ship`",
+            "`plan → autoplan → plan-case-review → implement → review → ship`",
             "`implement → review → ship` standalone",
             "Stop after `plan`",
             "Stop after `autoplan`",
-            "Stop after `plan-case`",
+            "Stop after `plan-case-review`",
             "Stop after `implement`",
             "Stop after `review`",
             "Any subset or ordering of plan-review, plan-design-review, and plan-eng-review",

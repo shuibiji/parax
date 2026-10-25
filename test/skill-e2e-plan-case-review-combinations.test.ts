@@ -1,5 +1,5 @@
 /**
- * @fileoverview 付费验证 plan-case 消费全部计划评审台账组合
+ * @fileoverview 付费验证 plan-case-review 消费全部计划评审台账组合
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
@@ -167,7 +167,7 @@ function runtime(cwd: string, runtimeRoot: string, stateRoot: string, ...args: s
 function setup(): {fx: SkillFixture; planPath: string; stateRoot: string} {
     const fx = setupSkillFixture({
         repoRoot: ROOT,
-        skillName: "plan-case",
+        skillName: "plan-case-review",
         extraSkills: ["bdd"],
         runtimePaths: ["bin", "lib"],
         fixtures: FIXTURES,
@@ -369,7 +369,7 @@ async function execute(item: CombinationCase): Promise<void> {
         if (result) {
             recordEval(collector, {
                 name: `plan-case-${item.name.replaceAll(" ", "-")}`,
-                suite: "plan-case review combinations",
+                suite: "plan-case-review combinations",
                 passed: failure === undefined,
                 result,
                 transcriptDir: fx.logDir,
@@ -384,7 +384,7 @@ async function execute(item: CombinationCase): Promise<void> {
     }
 }
 
-periodic("plan-case review combinations", () => {
+periodic("plan-case-review combinations", () => {
     for (const item of CASES) {
         test(item.name, async () => {
             await execute(item);

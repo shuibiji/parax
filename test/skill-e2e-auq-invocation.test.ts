@@ -79,7 +79,7 @@ async function driveWithInterception(opts: {
 
 // 使用缺少项目路由文件作为所有交互 Skill 共用的稳定触发点
 const ROUTING_CASES: readonly string[] = [
-    "autoplan", "codex", "implement", "plan-case",
+    "autoplan", "codex", "implement", "plan-case-review",
     "plan-eng-review", "plan-review", "plan-tune", "qa", "qa-only", "review", "ship",
 ];
 

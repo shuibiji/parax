@@ -206,7 +206,7 @@ describe("Codex generated skills use the native agent protocol", () => {
         expect(planReview).not.toContain("single-host review");
         expect(planReview).not.toContain("spawn_agent");
 
-        for (const name of ["plan-eng-review", "plan-case", "autoplan"]) {
+        for (const name of ["plan-eng-review", "plan-case-review", "autoplan"]) {
             const out = skill(name);
             expect(out, name).toContain("[external-claude-unavailable]");
             expect(out, name).toContain("Cross-model: N/A");

@@ -193,7 +193,7 @@ describe("project-plan pipeline handoffs", () => {
 
     test("consumers do not recreate an independent CASE file handoff", () => {
         for (const rel of [
-            "skills/plan-case/SKILL.md",
+            "skills/plan-case-review/SKILL.md",
             "skills/implement/SKILL.md",
             "skills/review/SKILL.md",
         ]) {

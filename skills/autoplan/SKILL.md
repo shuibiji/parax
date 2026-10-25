@@ -830,7 +830,7 @@ is the immutable durable target; `PLAN_TEMP` is the only Plan read/write target 
 approval publishes once through `publish-revision`. Every applicable review runs its methodology IN ITS
 OWN context (it does NOT dispatch a subagent for the primary review), auto-deciding every intermediate
 question with the six principles below. It does not generate CASE;
-plan-case remains the next independent required-plan stage. Review findings are written into the ledger
+plan-case-review remains the next independent required-plan stage. Review findings are written into the ledger
 (via:"autoplan") only after the Plan publication succeeds. The `## PARAX REVIEW REPORT` is written from
 the ledger by whichever standalone plan review or codex run comes next.
 
@@ -932,7 +932,7 @@ believe this is a security/feasibility risk, not just a preference."
 ## Sequential Execution — MANDATORY
 
 Phases MUST execute in strict order: Intake → outside-voice preflight → plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate.
-Each phase MUST complete fully before the next begins. The `/plan-case` handoff does
+Each phase MUST complete fully before the next begins. The `/plan-case-review` handoff does
 not exist until the Final Approval Gate completes.
 NEVER run phases in parallel — each builds on the previous.
 
@@ -1664,7 +1664,7 @@ Phase 2, or Phase 3 artifacts exist. Resume this gate instead.
 8+ taste → group by phase and warn "high ambiguity — review carefully."
 
 Options:
-- **A) Approve** — accept all recommendations; verdict final; run 4.1-4.5 in order, then hand off to plan-case.
+- **A) Approve** — accept all recommendations; verdict final; run 4.1-4.5 in order, then hand off to plan-case-review.
 - **B) Approve with overrides** — user names which taste decisions to flip; apply; re-present.
 - **B2) Approve with challenge responses** — user accepts or rejects each user challenge
   individually; apply; re-present. (Separate from B: challenges change the user's own
@@ -1780,7 +1780,7 @@ Retain the first closed result as the final staged `AUTOPLAN_PLAN_SNAPSHOT`, ins
 retain the second closed result as `FINAL_PLAN_SNAPSHOT`; do not reopen either Markdown file. A
 malformed temporary Plan, interrupted write, or strict durable readback failure stops the run and
 preserves diagnosis state. The phase JSONL from 4.1 remains available for an exact retry; do not write
-TODOs, review ledger rows, completion output, or the `/plan-case` handoff after a failed publication or
+TODOs, review ledger rows, completion output, or the `/plan-case-review` handoff after a failed publication or
 readback. Only the final `FINAL_PLAN_SNAPSHOT` authorizes 4.3.
 
 ### 4.3 Remove consumed task inputs (A or B only)
@@ -1916,7 +1916,7 @@ and the two consensus counts to the exact totals from that phase's consensus tab
 
 After the Plan publication, phase task publication, accepted TODO writes, and all required review/audit rows succeed, print exactly:
 
-> **Phase 4 complete.** Final approval is persisted; the reviewed plan is ready for plan-case.
+> **Phase 4 complete.** Final approval is persisted; the reviewed plan is ready for plan-case-review.
 
 ---
 
@@ -1932,7 +1932,7 @@ After the Plan publication, phase task publication, accepted TODO writes, and al
 - **No silent auto-decisions.** Retain each one and present it at the final approval gate.
 - **Full depth means full depth.** Do not compress or skip a non-skip-listed section. Fewer
   than 3 sentences for a review section usually means you compressed.
-- **Sequential order.** Intake → outside-voice preflight → plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate. Each phase builds on the last; no `/plan-case` handoff before Phase 4 approval is persisted.
+- **Sequential order.** Intake → outside-voice preflight → plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate. Each phase builds on the last; no `/plan-case-review` handoff before Phase 4 approval is persisted.
 - **The Plan stays staged until final approval.** Reviewed substance (`## Failure Modes`,
   `## Implementation Tasks`, and premise/constraint/wedge edits) goes only into `PLAN_TEMP` during
   Phases 1-4. `PLAN_FILE` changes once, through 4.2 `publish-revision`. The thin `## PARAX REVIEW REPORT`
@@ -1944,7 +1944,7 @@ After the Plan publication, phase task publication, accepted TODO writes, and al
 
 The selected plan now carries every applicable planning review and the final approval decision.
 - Review FAIL → correct the plan, then rerun the affected review stages.
-- PASS → Next: /plan-case (turn the reviewed behavior and failure modes into development scenarios).
+- PASS → Next: /plan-case-review (turn the reviewed behavior and failure modes into development scenarios).
 
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 

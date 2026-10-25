@@ -647,8 +647,8 @@ async function execute(item: {skill: "plan"; choice: Choice}): Promise<void> {
             && !/parax-plan\.ts\s+(?:find-related|publish)\b/.test(bashCommand(call.input))
         )), "Plan used an unmanaged shell path for formal Plan data").toEqual([]);
         expect(result.toolCalls.some((call) => (
-            (call.tool === "Read" && /[/\\]skills[/\\](?:autoplan|plan-case|implement|review|ship)[/\\]/.test(fileTarget(call.input)))
-            || (call.tool === "Bash" && /\/(?:autoplan|plan-case|implement|review|ship)\b/.test(bashCommand(call.input)))
+            (call.tool === "Read" && /[/\\]skills[/\\](?:autoplan|plan-case-review|implement|review|ship)[/\\]/.test(fileTarget(call.input)))
+            || (call.tool === "Bash" && /\/(?:autoplan|plan-case-review|implement|review|ship)\b/.test(bashCommand(call.input)))
         )), "Plan started or consumed a downstream Skill").toBe(false);
 
         const artifacts = planArtifacts(fx.root);

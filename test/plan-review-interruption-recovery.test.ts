@@ -175,18 +175,18 @@ describe("planning-review interruption recovery without fingerprints", () => {
         const files = [
             "skills/plan/SKILL.md.tmpl",
             "skills/plan-eng-review/SKILL.md.tmpl",
-            "skills/plan-case/SKILL.md.tmpl",
+            "skills/plan-case-review/SKILL.md.tmpl",
             "skills/implement/SKILL.md.tmpl",
         ];
         const text = files.map((file) => readFileSync(join(ROOT, file), "utf8")).join("\n");
         expect(text).not.toContain("plan_body_sha256");
         expect(text).not.toContain("parax-plan-fingerprint.ts");
-        expect(text).toMatch(/rerun every affected[\s\S]*planning review[\s\S]*`\/plan-case`/i);
+        expect(text).toMatch(/rerun every affected[\s\S]*planning review[\s\S]*`\/plan-case-review`/i);
         expect(text).toMatch(/No qualifying `plan-eng-review` record[\s\S]*Continue for this run[\s\S]*do not fabricate or append/i);
     });
 
     test("Codex products retain the same no-fingerprint plan gate", () => {
-        for (const skill of ["plan-eng-review", "plan-case", "implement"]) {
+        for (const skill of ["plan-eng-review", "plan-case-review", "implement"]) {
             const generated = buildExternalSkill(
                 getHostConfig("codex"),
                 skill,

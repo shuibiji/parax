@@ -150,8 +150,8 @@ describe("never-auto-decide exceptions", () => {
             /Two review-decision gates only:\*\* premise confirmation \(Phase 1\) and the Phase 4 Final/,
         );
         expect(markdown).toMatch(/not mid-phase[\s\S]{0,120}carry it to Phase 4/);
-        expect(markdown).toMatch(/Next:\s*\/plan-case/);
-        expect(markdown).not.toContain("## Phase 5 — plan-case");
+        expect(markdown).toMatch(/Next:\s*\/plan-case-review/);
+        expect(markdown).not.toContain("## Phase 5 — plan-case-review");
         expect(markdown).toMatch(
             /the only\s+review-decision human gate in \/autoplan besides premise confirmation/,
         );

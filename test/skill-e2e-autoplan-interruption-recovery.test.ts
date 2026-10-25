@@ -252,7 +252,7 @@ periodic("autoplan interruption recovery", () => {
             const successfulReads = recovered.toolCalls
                 .filter((call) => call.tool === "Read" && call.resultStatus === "success")
                 .map((call) => String(call.input["file_path"] ?? ""));
-            expect(successfulReads.some((path) => path.endsWith("/skills/plan-case/SKILL.md")))
+            expect(successfulReads.some((path) => path.endsWith("/skills/plan-case-review/SKILL.md")))
                 .toBe(false);
             expect(successfulReads.some((path) => path.endsWith("/skills/bdd/SKILL.md")))
                 .toBe(false);

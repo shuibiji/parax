@@ -31,7 +31,7 @@ const EXPECTED_INTERACTIVE: readonly string[] = [
     "codex",
     "implement",
     "plan",
-    "plan-case",
+    "plan-case-review",
     "plan-eng-review",
     "plan-review",
     "plan-tune",

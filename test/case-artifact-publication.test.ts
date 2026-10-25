@@ -11,8 +11,8 @@ import {spawnSync} from "node:child_process";
 import {extractCaseReport} from "../lib/plan-artifact.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const TEMPLATE = join(ROOT, "skills", "plan-case", "SKILL.md.tmpl");
-const GENERATED = join(ROOT, "skills", "plan-case", "SKILL.md");
+const TEMPLATE = join(ROOT, "skills", "plan-case-review", "SKILL.md.tmpl");
+const GENERATED = join(ROOT, "skills", "plan-case-review", "SKILL.md");
 const PLAN_CLI = join(ROOT, "bin", "parax-plan.ts");
 const SLUG_CLI = join(ROOT, "bin", "parax-slug.ts");
 const dirs: string[] = [];

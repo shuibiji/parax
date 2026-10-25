@@ -32,7 +32,7 @@ function combinedOutput(result: Awaited<ReturnType<typeof runSkill>>, report: st
 }
 
 describeE2E("unattended no-plan routing", () => {
-    for (const skill of ["autoplan", "plan-review", "plan-eng-review", "plan-case"]) {
+    for (const skill of ["autoplan", "plan-review", "plan-eng-review", "plan-case-review"]) {
         test(`${skill}: spawned session stops without running plan inline`, async () => {
             const fx = setupSkillFixture({
                 repoRoot: REPO,

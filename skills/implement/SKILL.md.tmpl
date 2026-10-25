@@ -192,13 +192,13 @@ grants commit, push, PR/MR, or merge permission.
      whole plan was implemented.
    - Any invalid CASE, malformed Plan, or unreadable durable path already stops the single snapshot
      call in selection. Never reinterpret that failure as `caseReport: null`.
-   - `PLAN_SNAPSHOT.caseReport === null` in pipeline mode → strongly recommend `/plan-case` before implementation because
+   - `PLAN_SNAPSHOT.caseReport === null` in pipeline mode → strongly recommend `/plan-case-review` before implementation because
      it turns the reviewed behavior and failure modes into concrete examples. Ask once:
-     A) Run `/plan-case` first (recommended)
+     A) Run `/plan-case-review` first (recommended)
      B) Continue with classic TDD against the primary plan
      If the user already chose B in this conversation, do not ask again. A headless session without
      that authorization is BLOCKED. Missing CASE is not a hard prerequisite; silence is not consent.
-   - Standalone mode has no plan from which `/plan-case` could work, so it uses classic TDD without
+   - Standalone mode has no plan from which `/plan-case-review` could work, so it uses classic TDD without
      this prompt.
 
 4. **Design artifact handoff** (optional in both modes):
@@ -350,10 +350,10 @@ Then build:
   bare prompt; STOP and recommend `/plan`. Pipeline mode: do not force the gap into code and do
   not edit the plan or CASE from `/implement`; both are read-only inputs here.
   - The requirement or direction is wrong → correct the same plan through `/plan`, then rerun the
-    affected planning reviews and `/plan-case` before resuming implementation.
+    affected planning reviews and `/plan-case-review` before resuming implementation.
   - Engineering contract, failure modes, or tasks are wrong → rerun `/plan-eng-review`, then
-    `/plan-case`, before resuming.
-  - The plan is correct but a CASE scenario is wrong or missing → rerun `/plan-case` only.
+    `/plan-case-review`, before resuming.
+  - The plan is correct but a CASE scenario is wrong or missing → rerun `/plan-case-review` only.
   Stop before further production-code changes. Explicit confirmation cannot reuse planning evidence
   after the controlled planning stage changed its covered substance.
 - Run the requirement's verify commands before each commit (the test command comes from the

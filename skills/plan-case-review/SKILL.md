@@ -1,5 +1,5 @@
 ---
-name: plan-case
+name: plan-case-review
 description: Adds one current BDD/Gherkin behavior contract to the end of an existing Plan.
 allowed-tools:
   - Bash
@@ -14,7 +14,7 @@ when_to_use: |
 metadata:
   version: "1.0.0"
 ---
-<!-- AUTO-GENERATED from plan-case/SKILL.md.tmpl — do not edit directly -->
+<!-- AUTO-GENERATED from plan-case-review/SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: PARAX_HOST=claude bun run build -->
 
 ## When to invoke this skill
@@ -686,7 +686,7 @@ When `AUTO_DECIDE` made you skip the tool call, no hook fires — log the
 auto-decision yourself:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-question-log.ts '{"skill":"plan-case","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}'
+bun ${PARAX_ROOT}/bin/parax-question-log.ts '{"skill":"plan-case-review","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}'
 ```
 
 When the answer did not come through the tool — you switched to the prose fallback after the
@@ -697,7 +697,7 @@ the same question by its dedup rule. Without an answer, log nothing, and never r
 a record:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-question-log.ts '{"skill":"plan-case","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<chosen key>","recommended":"<recommended key>","source":"agent"}'
+bun ${PARAX_ROOT}/bin/parax-question-log.ts '{"skill":"plan-case-review","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<chosen key>","recommended":"<recommended key>","source":"agent"}'
 ```
 
 Run each log command once. If it fails, keep the choice you already have, do not re-ask the user,
@@ -1132,7 +1132,7 @@ contains only a flat sequence of `### S<n>` scenario blocks. Do not put another 
 review transcript, independent-review evidence section, or separate criteria list inside it.
 
 An existing CASE section remains valid and visible while this run is in progress. Re-running
-`/plan-case` for the same selected plan replaces that one current section only after the new body
+`/plan-case-review` for the same selected plan replaces that one current section only after the new body
 passes every check below; the invocation itself authorizes that same-plan replacement, so do not
 ask a second overwrite question.
 
@@ -1226,7 +1226,24 @@ Then <verifiable outcome in the user's language>
 2. **Counter-evidence — falsify the case** (BEFORE the adversarial review so its
    findings feed the challenge):
 
-   
+   **Counter-evidence — try to falsify the standard test cases for this kind of feature**
+
+The preamble's Search Before Building governs your evidence; this step hunts for counter-evidence
+(has anyone actually done this, is it dead, is there a documented reason not to). Run it after the cases are prepared and before the outside review,
+before the second-opinion step, so its findings feed that challenge:
+0. Applicability: software / mixed project → run. Pure document project (no code, nothing
+   to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
+1. Search public sources with generalized terms only — no project name or internal identifiers.
+   Do not add a search-permission question here. An orchestrating workflow's existing search-permission
+   decision still applies.
+2. Targeted searches:
+   The question to answer: What edge cases or failure modes does the industry routinely test for this kind of feature that these cases miss?
+3. Found precedent / counter-evidence → record it as a finding WITH its source, and grade it with
+   the preamble's three knowledge layers (Layer 1 tried and true, Layer 2 new and popular, Layer 3
+   first principles).
+4. Found nothing → say only that this search found no precedent. Absence in these searches does
+   not prove that none exists; never state that no precedent EXISTS.
+5. Search unavailable → say the search was unavailable and continue with the remaining checks.
 
    Any standard edge case / failure mode the industry tests but these case miss →
    add the missing scenario block.
@@ -1338,9 +1355,9 @@ that full review. The owning workflow writes the audit during its normal complet
    - Are there gaps a fresh reader would spot?
    - Scenario-level finding (the scenario is wrong or incomplete) → fix the staged block.
    - Plan-level finding (the requirement, engineering contract, failure mode, or task is wrong) →
-     do not patch the plan from inside `/plan-case`. Surface the exact problem and stop publication.
+     do not patch the plan from inside `/plan-case-review`. Surface the exact problem and stop publication.
      Correct the current requirement through `/plan`, `/plan-review`, or `/plan-eng-review` as
-     appropriate, rerun the affected planning stages, then rerun `/plan-case` against that same plan.
+     appropriate, rerun the affected planning stages, then rerun `/plan-case-review` against that same plan.
    - Reconcile every usable outside-voice finding against the selected plan and repository evidence.
      Keep the source and consensus counts for the JSONL audit below. Do not write an
      `Independent Review Evidence` section into the CASE or elsewhere in the plan.
@@ -1473,7 +1490,7 @@ Next: /implement (build against the plan and its CASE scenarios).
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"plan-case","files":["path/to/file"]}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log
+printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"plan-case-review","files":["path/to/file"]}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log
 ```
 
 Exit zero confirms that the command saved the learning. On a non-zero exit, retain the input and

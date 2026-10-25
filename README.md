@@ -59,10 +59,10 @@ Read [PARAX.md](PARAX.md) for the complete operating philosophy.
 ## From request to release
 
 ```text
-/parax:plan → /parax:autoplan → /parax:plan-case → /parax:implement → /parax:review → /parax:qa → /parax:ship
+/parax:plan → /parax:autoplan → /parax:plan-case-review → /parax:implement → /parax:review → /parax:qa → /parax:ship
 ```
 
-This is a common path, not a required sequence. `/parax:plan` can start from a rough request. Focused Plan reviews and `/parax:plan-case` require an existing Plan. Implement, Review, QA, and Ship can also work from a direct request or an existing branch once their own prerequisites and safety checks are satisfied.
+This is a common path, not a required sequence. `/parax:plan` can start from a rough request. Focused Plan reviews and `/parax:plan-case-review` require an existing Plan. Implement, Review, QA, and Ship can also work from a direct request or an existing branch once their own prerequisites and safety checks are satisfied.
 
 | Stage | Output for the next stage |
 |---|---|
@@ -100,7 +100,7 @@ Not sure where to start?
 | `/parax:plan-review` | Challenges direction, premises, scope, alternatives, and completeness |
 | `/parax:plan-eng-review` | Defines the implementation contract, reuse, failures, tests, and complexity |
 | `/parax:plan-design-review` | Reviews planned UI and UX decisions before implementation |
-| `/parax:plan-case` | Adds the current BDD/CASE behavior contract to a selected Plan |
+| `/parax:plan-case-review` | Adds the current BDD/CASE behavior contract to a selected Plan |
 
 ### Build, verify, and release
 

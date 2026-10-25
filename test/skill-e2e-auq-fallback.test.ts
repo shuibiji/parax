@@ -91,7 +91,7 @@ describeE2E("question-tool fallback with real agents", () => {
     test("AskUserQuestion fallback scenario 2", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
-            skillName: "plan-case",
+            skillName: "plan-case-review",
             extraSkills: ["bdd", "plan"],
             fixtures: FIXTURES,
             tmpPrefix: "parax-e2e-auq-spawned-",

@@ -111,8 +111,8 @@ function planningPhases(host: Host): PlanningPhase[] {
         host,
     );
     const planCase = renderFile(
-        "skills/plan-case/SKILL.md.tmpl",
-        "plan-case",
+        "skills/plan-case-review/SKILL.md.tmpl",
+        "plan-case-review",
         host,
     );
 
@@ -142,8 +142,8 @@ function planningPhases(host: Host): PlanningPhase[] {
             ],
         },
         {
-            name: "plan-case",
-            voicePhase: "plan-case",
+            name: "plan-case-review",
+            voicePhase: "plan-case-review",
             output: between(planCase, "## Step 4 — Validate + adversarial", "## Step 4.5 — Completion Gate"),
             challenge: [
                 /Does every Then make a testable claim\?/i,
@@ -355,20 +355,20 @@ describe("planning outside-voice protocol", () => {
     }
 
     for (const host of ["claude", "codex"] as const) {
-        test(`${host}: plan-case wrapper owns a fresh standalone review`, () => {
+        test(`${host}: plan-case-review wrapper owns a fresh standalone review`, () => {
             const context = voiceContext(host);
             const output = genPlanCaseAdversarialReview(context);
             expect(output).toContain(genPlanningVoicePreflight(context));
-            expect(output).toContain(genPlanningVoicePass(context, "plan-case"));
+            expect(output).toContain(genPlanningVoicePass(context, "plan-case-review"));
             expect(output).not.toContain("invoked directly or from `autoplan`");
             expect(output).not.toContain("caller already ran planning outside-voice preflight");
         });
 
-        test(`${host}: Autoplan hands off instead of embedding plan-case`, () => {
+        test(`${host}: Autoplan hands off instead of embedding plan-case-review`, () => {
             const output = renderFile("skills/autoplan/SKILL.md.tmpl", "autoplan", host);
-            expect(output).toContain("Next: /plan-case");
-            expect(output).not.toContain("Follow `${PARAX_ROOT}/skills/plan-case/SKILL.md`");
-            expect(output).not.toContain("Run plan-case Steps 2, 3, 4, and 4.5");
+            expect(output).toContain("Next: /plan-case-review");
+            expect(output).not.toContain("Follow `${PARAX_ROOT}/skills/plan-case-review/SKILL.md`");
+            expect(output).not.toContain("Run plan-case-review Steps 2, 3, 4, and 4.5");
         });
     }
 });

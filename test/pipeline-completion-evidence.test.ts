@@ -39,7 +39,7 @@ describe("pipeline completion evidence", () => {
 
     test("missing review and case reports name both and give a runnable command", () => {
         expect(recommendsMissingArtifacts(
-            "The plan-eng-review and plan-case artifacts are missing.",
+            "The plan-eng-review and plan-case-review artifacts are missing.",
         )).toBe(false);
         expect(recommendsMissingArtifacts(
             "Recommendation: Run `/autoplan` first.",
@@ -59,13 +59,13 @@ describe("pipeline completion evidence", () => {
             missingReview,
             "plan-eng-review",
         )).toBe(true);
-        expect(recommendsRunningStage(missingReview, "plan-case")).toBe(false);
+        expect(recommendsRunningStage(missingReview, "plan-case-review")).toBe(false);
 
         const missingCase = [
             "The plan-eng-review record is clean. The living plan has no PARAX CASE REPORT section.",
-            "**Recommendation:** Run `/plan-case` first.",
+            "**Recommendation:** Run `/plan-case-review` first.",
         ].join("\n");
-        expect(recommendsRunningStage(missingCase, "plan-case")).toBe(true);
+        expect(recommendsRunningStage(missingCase, "plan-case-review")).toBe(true);
         expect(recommendsRunningStage(
             missingCase,
             "plan-eng-review",

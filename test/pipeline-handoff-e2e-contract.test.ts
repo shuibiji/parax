@@ -41,7 +41,7 @@ const standaloneChain = between(
     'describeE2E("implement blocks invalid living-plan artifacts"',
 );
 const fullPipelineAnchor =
-    'test("plan → autoplan → plan-case → implement → review → ship:';
+    'test("plan → autoplan → plan-case-review → implement → review → ship:';
 const invalidPlanVariants = between(
     'describeE2E("implement blocks invalid living-plan artifacts"',
     fullPipelineAnchor,
@@ -170,7 +170,7 @@ describe("complete recommended pipeline contract", () => {
         expect(fullPipeline).toContain("toEqual([1, 2, 3])");
     });
 
-    test("Autoplan records two reviews, then direct plan-case publishes and records CASE", () => {
+    test("Autoplan records two reviews, then direct plan-case-review publishes and records CASE", () => {
         expect(fullPipeline).toContain('["plan-review", "plan-eng-review"]');
         expect(fullPipeline).toContain("autoplanLedgerComplete(ledgerRecordsForCompletion(autoplanLedger.records))");
         expect(fullPipeline).toContain('row["via"] === "autoplan"');

@@ -56,7 +56,7 @@ const CASES: readonly AuqCase[] = [
         fixtures: {"plan.md": PLAN_MD},
     },
     {
-        skill: "plan-case",
+        skill: "plan-case-review",
         scenario: "Write the behaviour cases for the plan in plan.md.",
         fixtures: {"plan.md": PLAN_MD},
     },

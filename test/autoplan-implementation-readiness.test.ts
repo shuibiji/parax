@@ -36,16 +36,16 @@ function policyProblems(autoplan: string, implement: string): string[] {
         engReview < finalGate && finalGate < handoff)) {
         problems.push("autoplan order is not plan-review -> conditional plan-design-review -> plan-eng-review -> final gate -> handoff");
     }
-    if (/## Phase 5 — plan-case|\/skills\/plan-case\/SKILL\.md|\/skills\/bdd\/SKILL\.md|"type":"plan-case"/.test(autoplan)) {
-        problems.push("autoplan still embeds plan-case");
+    if (/## Phase 5 — plan-case-review|\/skills\/plan-case-review\/SKILL\.md|\/skills\/bdd\/SKILL\.md|"type":"plan-case"/.test(autoplan)) {
+        problems.push("autoplan still embeds plan-case-review");
     }
 
     const next = handoff < 0 ? "" : autoplan.slice(handoff);
-    if (!/Next:\s*\/plan-case/.test(next)) {
-        problems.push("autoplan does not hand off to plan-case");
+    if (!/Next:\s*\/plan-case-review/.test(next)) {
+        problems.push("autoplan does not hand off to plan-case-review");
     }
     if (/Next:\s*\/implement/.test(next)) {
-        problems.push("autoplan skips the independent plan-case stage");
+        problems.push("autoplan skips the independent plan-case-review stage");
     }
 
     const reviewStart = implement.indexOf("2. **Review readiness + findings**");
@@ -83,7 +83,7 @@ function policyProblems(autoplan: string, implement: string): string[] {
 
     const caseEnd = implement.indexOf("4. **Design artifact handoff", caseStart);
     const caseBlock = caseStart < 0 || caseEnd < 0 ? "" : implement.slice(caseStart, caseEnd);
-    if (!/PLAN_SNAPSHOT\.caseReport === null[\s\S]*\/plan-case[\s\S]*classic TDD[\s\S]*Missing CASE is not a hard prerequisite/i.test(caseBlock)) {
+    if (!/PLAN_SNAPSHOT\.caseReport === null[\s\S]*\/plan-case-review[\s\S]*classic TDD[\s\S]*Missing CASE is not a hard prerequisite/i.test(caseBlock)) {
         problems.push("implement does not require an explicit missing-CASE decision before classic TDD");
     }
 
@@ -125,15 +125,15 @@ describe("autoplan order and implement readiness policy", () => {
             .toContain("autoplan order is not plan-review -> conditional plan-design-review -> plan-eng-review -> final gate -> handoff");
     });
 
-    test("the guard rejects plan-case embedded back into Autoplan", () => {
+    test("the guard rejects plan-case-review embedded back into Autoplan", () => {
         const source = read("skills/autoplan/SKILL.md");
         const autoplan = source.replace(
             "## Next Steps",
-            "## Phase 5 — plan-case\n\n## Next Steps",
+            "## Phase 5 — plan-case-review\n\n## Next Steps",
         );
         expect(autoplan, "mutation did not reach the generated Autoplan skill").not.toBe(source);
         expect(policyProblems(autoplan, read("skills/implement/SKILL.md")))
-            .toContain("autoplan still embeds plan-case");
+            .toContain("autoplan still embeds plan-case-review");
     });
 
     test("the guard rejects removing explicit continuation without engineering review", () => {

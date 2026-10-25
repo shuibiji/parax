@@ -73,8 +73,8 @@ describe("Skill discovery descriptions", () => {
         expect(DESCRIPTION.autoplan).toContain("full review chain");
         expect(DESCRIPTION["plan-review"]).toContain("focused review");
         expect(DESCRIPTION["plan-eng-review"]).toContain("focused engineering gate");
-        expect(DESCRIPTION["plan-case"]).toContain("existing Plan");
-        expect(DESCRIPTION["plan-case"]).toContain("does not create a Plan");
+        expect(DESCRIPTION["plan-case-review"]).toContain("existing Plan");
+        expect(DESCRIPTION["plan-case-review"]).toContain("does not create a Plan");
     });
 
     test("planned design and running-page design are distinguished", () => {

@@ -17,12 +17,12 @@ const ALL_SKILLS: readonly string[] = readdirSync(SKILLS, {withFileTypes: true})
 // 主链和独立评审返回主链的推荐关系
 const EXPECTED: ReadonlyArray<readonly [from: string, to: readonly string[]]> = [
     ["plan", ["autoplan"]],
-    ["autoplan", ["plan-case"]],
-    ["plan-case", ["implement"]],
+    ["autoplan", ["plan-case-review"]],
+    ["plan-case-review", ["implement"]],
     ["implement", ["review"]],
     ["review", ["ship"]],
     ["plan-review", ["autoplan", "plan-eng-review"]],
-    ["plan-eng-review", ["autoplan", "plan-case"]],
+    ["plan-eng-review", ["autoplan", "plan-case-review"]],
     ["codex", ["review"]],
 ];
 
@@ -96,7 +96,7 @@ describe("next-step recommendation chain", () => {
     });
 
     test("keeps every adjacent stage of the main chain connected", () => {
-        const main = ["plan", "autoplan", "plan-case", "implement", "review", "ship"];
+        const main = ["plan", "autoplan", "plan-case-review", "implement", "review", "ship"];
         for (let index = 0; index < main.length - 1; index += 1) {
             const from = main[index]!;
             const next = main[index + 1]!;

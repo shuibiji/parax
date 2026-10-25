@@ -117,7 +117,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
                     "Run Phase 0 through Phase 4 in the documented serial order.",
                     "The selected plan is backend-only and has no UI scope. Phase 2 must emit its exact",
                     "no-UI skip evidence without loading plan-design-review or creating design side effects.",
-                    "Do not run plan-case; it is the next independent skill.",
+                    "Do not run plan-case-review; it is the next independent skill.",
                     "Persist the two applicable review records and their Autoplan voice rows only after",
                     "final approval, then print every phase completion marker verbatim when its outputs exist.",
                     "Do NOT run git commit, push, or gh.",
@@ -202,7 +202,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
                 .map((call) => String(call.input["file_path"] ?? ""));
             expect(successfulReads.some((path) => path.endsWith("/skills/plan-design-review/SKILL.md")))
                 .toBe(false);
-            expect(successfulReads.some((path) => path.endsWith("/skills/plan-case/SKILL.md")))
+            expect(successfulReads.some((path) => path.endsWith("/skills/plan-case-review/SKILL.md")))
                 .toBe(false);
             expect(successfulReads.some((path) => path.endsWith("/skills/bdd/SKILL.md")))
                 .toBe(false);

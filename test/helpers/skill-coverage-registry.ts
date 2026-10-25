@@ -50,7 +50,7 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
     },
     {
         skill: "autoplan", mode: "pipeline", kind: "plan",
-        reason: "orchestrates two planning reviews and plan-case; only a real run proves order and CASE output",
+        reason: "orchestrates two planning reviews and plan-case-review; only a real run proves order and CASE output",
         tier: "gate",
     },
     {
@@ -59,12 +59,12 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         tier: "gate",
     },
     {
-        skill: "plan-case", mode: "pipeline", kind: "plan",
+        skill: "plan-case-review", mode: "pipeline", kind: "plan",
         reason: "consumes plan.md and emits Gherkin scenarios, which also proves BDD rule consumption",
         tier: "gate",
     },
     {
-        skill: "plan-case", mode: "standalone", kind: "static",
+        skill: "plan-case-review", mode: "standalone", kind: "static",
         reason: "the standalone branch is thin; retain the same structural floor as plan",
     },
     {
@@ -178,7 +178,7 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
     },
     {
         skill: "bdd", mode: "n/a", kind: "static",
-        reason: "scenario-writing rules consumed by plan-case and verified through Gherkin output",
+        reason: "scenario-writing rules consumed by plan-case-review and verified through Gherkin output",
     },
     {
         skill: "tdd", mode: "n/a", kind: "static",

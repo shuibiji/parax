@@ -13,7 +13,7 @@ const MODES: Record<string, string> = {
     "plan-review": "plan-review",
     "plan-design-review": "plan-design-review",
     "plan-eng-review": "required",
-    "plan-case": "required",
+    "plan-case-review": "required",
     implement: "choose",
     qa: "standalone",
     "qa-only": "standalone",

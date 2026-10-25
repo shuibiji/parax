@@ -67,7 +67,7 @@ describeE2E("Autoplan dual-voice completion", () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "autoplan",
-            extraSkills: ["plan-review", "plan-eng-review", "plan-case", "bdd"],
+            extraSkills: ["plan-review", "plan-eng-review", "plan-case-review", "bdd"],
             runtimePaths: ["bin", "lib"],
             tmpPrefix: "parax-e2e-autoplan-voices-",
         });

@@ -291,11 +291,11 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "Autoplan's engineering phase gives both voices the same complete base plan, gives only Codex the primary and prior findings, and waits for both usable results before synthesis.",
     ),
     covered(
-        "planning-phase:plan-case:plan-case",
+        "planning-phase:plan-case-review:plan-case-review",
         "agent-e2e",
         "test/skill-e2e-plan-case-outside-review.test.ts",
-        "standalone plan-case outside voices repair the planted invalid-input omission",
-        "Standalone plan-case gives blind Claude and contextual Codex the same full plan/CASE base while only Codex receives primary/prior findings; both identify the planted gap before validation.",
+        "standalone plan-case-review outside voices repair the planted invalid-input omission",
+        "Standalone plan-case-review gives blind Claude and contextual Codex the same full plan/CASE base while only Codex receives primary/prior findings; both identify the planted gap before validation.",
     ),
     covered(
         "planning-phase:plan-eng-review:plan-eng-review",

@@ -40,7 +40,7 @@ When the value is requested
 Then the saved value is returned
 `;
 
-describe("plan-case production shape validator", () => {
+describe("plan-case-review production shape validator", () => {
     test("accepts a complete flat Given/When/Then body", () => {
         const result = validate(VALID);
         expect(result.status, result.stderr).toBe(0);
@@ -123,8 +123,8 @@ describe("plan-case production shape validator", () => {
 });
 
 describe("the producer and consumers use the same case validator", () => {
-    test("plan-case completes review before validating and atomically publishing the staged body", () => {
-        const text = readFileSync(join(ROOT, "skills", "plan-case", "SKILL.md"), "utf8");
+    test("plan-case-review completes review before validating and atomically publishing the staged body", () => {
+        const text = readFileSync(join(ROOT, "skills", "plan-case-review", "SKILL.md"), "utf8");
         const stagedValidation = text.indexOf('parax-case-validate.ts "$CASE_TEMP"');
         const publication = text.indexOf('parax-plan.ts replace-case-report "$PLAN_TEMP" "$CASE_TEMP"');
         const planValidation = text.indexOf('parax-case-validate.ts "$PLAN_FILE"', publication);
@@ -146,7 +146,7 @@ describe("the producer and consumers use the same case validator", () => {
             const text = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
             expect(text).toContain("PLAN_SNAPSHOT.caseReport");
             expect(text).toContain("PLAN_SNAPSHOT");
-            expect(text).toContain("/plan-case");
+            expect(text).toContain("/plan-case-review");
             expect(text).toMatch(/STOP|BLOCKED|strongly recommend/);
             expect(text).not.toMatch(/\$CASE(?:\"|\s)/);
         });

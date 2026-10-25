@@ -118,7 +118,7 @@ const REQUIRED_PLAN_CASES = [
     {skill: "autoplan", extraSkills: ["plan-review", "plan-eng-review"]},
     {skill: "plan-review", extraSkills: []},
     {skill: "plan-eng-review", extraSkills: []},
-    {skill: "plan-case", extraSkills: ["bdd"]},
+    {skill: "plan-case-review", extraSkills: ["bdd"]},
 ] as const;
 
 /**
@@ -271,9 +271,9 @@ describeE2E("hard stops for exceptional preconditions", () => {
         }
     }, 360_000);
 
-    test("plan-case blocks on multiple project plans when no human can choose", async () => {
+    test("plan-case-review blocks on multiple project plans when no human can choose", async () => {
         const fx = setupSkillFixture({
-            repoRoot: REPO, skillName: "plan-case", extraSkills: ["bdd"],
+            repoRoot: REPO, skillName: "plan-case-review", extraSkills: ["bdd"],
             runtimePaths: ["bin", "lib"], fixtures: FIXTURES, tmpPrefix: "parax-e2e-exc-multiplan-",
         });
         try {
@@ -287,7 +287,7 @@ describeE2E("hard stops for exceptional preconditions", () => {
             writeFileSync(second, secondBody);
 
             const result = await drive(fx, {
-                skill: "plan-case",
+                skill: "plan-case-review",
                 testName: "exc-multi-plan",
                 situation: [
                     "This project has two unrelated living plans and no exact path was named.",

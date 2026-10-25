@@ -182,7 +182,7 @@ describe("cross-section rules the generators share", () => {
     test("the recommended loop does not schedule Case again after Autoplan", () => {
         const output = preamble(1);
         expect(output).toContain("**plan → autoplan → implement → review → ship**");
-        expect(output).not.toMatch(/autoplan → plan-case/);
+        expect(output).not.toMatch(/autoplan → plan-case-review/);
     });
 
     test("tier 1 has no context recovery", () => {

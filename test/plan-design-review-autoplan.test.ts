@@ -92,15 +92,15 @@ describe("Autoplan conditional design phase", () => {
             ).toBe(true);
         });
 
-        test(`${rel} keeps plan-case outside every Autoplan phase`, () => {
+        test(`${rel} keeps plan-case-review outside every Autoplan phase`, () => {
             const text = read(rel);
-            expect(text).not.toMatch(/^## Phase \d+.*plan-case/im);
+            expect(text).not.toMatch(/^## Phase \d+.*plan-case-review/im);
             expect(
-                text.includes("plan-case remains the next independent required-plan stage"),
-                "Autoplan does not preserve the plan-case handoff boundary",
+                text.includes("plan-case-review remains the next independent required-plan stage"),
+                "Autoplan does not preserve the plan-case-review handoff boundary",
             ).toBe(true);
             expect(
-                /Do not run \/plan-case|does not generate CASE/i.test(text),
+                /Do not run \/plan-case-review|does not generate CASE/i.test(text),
                 "Autoplan does not explicitly forbid internal CASE generation",
             ).toBe(true);
         });

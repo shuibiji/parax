@@ -518,13 +518,13 @@ describe("build entry rules", () => {
         const description = source.match(/^description: \|\n(?:  .*\n)+/m)![0];
         writeFileSync(template, source.replace(description,
             "description: |\n  Scenario workflow: defines the Given/When/Then rules for clear and testable behavior scenarios.\n"
-            + "  Use as a Gherkin quality reference; plan-case applies these rules to an existing Plan.\n"));
+            + "  Use as a Gherkin quality reference; plan-case-review applies these rules to an existing Plan.\n"));
         const trimmed = build();
         expect(trimmed.exitCode, trimmed.stderr).toBe(0);
         const output = readFileSync(join(root, "skills/bdd/SKILL.md"), "utf8");
         expect(output).toContain("description: \"Scenario workflow: defines the Given/When/Then rules for clear and testable behavior scenarios.\"\n");
         const body = output.slice(output.indexOf("\n---\n") + 5);
-        expect(body).toMatch(/^<!-- AUTO-GENERATED[^\n]*\n<!-- Regenerate[^\n]*\n\n## When to invoke this skill\n\nUse as a Gherkin quality reference; plan-case applies these rules to an existing Plan\.\n/);
+        expect(body).toMatch(/^<!-- AUTO-GENERATED[^\n]*\n<!-- Regenerate[^\n]*\n\n## When to invoke this skill\n\nUse as a Gherkin quality reference; plan-case-review applies these rules to an existing Plan\.\n/);
         expect(output.split("## When to invoke this skill")).toHaveLength(2);
 
         const full = build(["--catalog-mode=full"]);
@@ -558,7 +558,7 @@ describe("build entry rules", () => {
         expect(longLead.length).toBeGreaterThan(200);
         const cases: Record<string, string> = {
             bdd: "Scenario workflow: defines the Given/When/Then rules for clear and testable behavior scenarios.\n"
-                + "Use as a Gherkin quality reference.\n\nThe second paragraph keeps the routing words for plan-case.",
+                + "Use as a Gherkin quality reference.\n\nThe second paragraph keeps the routing words for plan-case-review.",
             tdd: "Mentions DESIGN.md and https://example.com/docs/v2 in the lead sentence of this description. "
                 + "Use when asked to run the red, green and refactor loop on a change.",
             checklists: "A long fragment with no sentence terminator drifting on and on across many words "
@@ -591,7 +591,7 @@ describe("build entry rules", () => {
 
         const paragraphs = read("bdd");
         expect(paragraphs.description).toBe("Scenario workflow: defines the Given/When/Then rules for clear and testable behavior scenarios.");
-        expect(paragraphs.routing).toBe("Use as a Gherkin quality reference. The second paragraph keeps the routing words for plan-case.");
+        expect(paragraphs.routing).toBe("Use as a Gherkin quality reference. The second paragraph keeps the routing words for plan-case-review.");
         expect(readFileSync(join(root, "skills/bdd/SKILL.md"), "utf8").split("\n---\n")[0]).not.toContain("second paragraph");
 
         const periods = read("tdd");

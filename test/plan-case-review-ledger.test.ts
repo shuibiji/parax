@@ -106,7 +106,7 @@ beforeEach(() => {
     for (const args of [
         ["init", "-q", "-b", "main"],
         ["config", "user.name", "plan case fixture"],
-        ["config", "user.email", "plan-case@fixture.test"],
+        ["config", "user.email", "plan-case-review@fixture.test"],
     ]) {
         const result = run(["git", ...args]);
         expect(result.exitCode, result.stderr.toString()).toBe(0);

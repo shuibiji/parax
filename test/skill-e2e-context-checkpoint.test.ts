@@ -105,7 +105,7 @@ paid("context checkpoint real-agent flows", () => {
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and execute only its Save flow. Skip the preamble.`,
                     "The active source skill was /autoplan. Use the title auth-refactor.",
-                    "Confirmed state: plan-review completed. Remaining: run plan-eng-review, then plan-case.",
+                    "Confirmed state: plan-review completed. Remaining: run plan-eng-review, then plan-case-review.",
                     "Important note: an external review timed out once and must not be treated as passed.",
                     "Do not ask questions, edit project files, run tests, commit, or switch branches.",
                 ].join("\n"),

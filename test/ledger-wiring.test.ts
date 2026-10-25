@@ -55,7 +55,7 @@ const LEDGER_TYPES: Record<string, {readers: string[]; note?: string}> = {
     "design-review": {readers: ["dashboard"]},
     "design-review-lite": {readers: ["dashboard"]},
     "plan-eng-review": {readers: ["implement", "codex", "dashboard"]},
-    "plan-case": {readers: ["plan-case"], note: "The producing stage retains its completion receipt"},
+    "plan-case": {readers: ["plan-case-review"], note: "The producing stage retains its completion receipt"},
     "qa": {readers: ["review"]},
     "review": {readers: ["ship", "codex", "dashboard"]},
     "codex-review": {readers: ["codex", "dashboard"]},
@@ -137,7 +137,7 @@ describe("ledger writer and reader alignment", () => {
         expect(implement).toContain("PLAN_SNAPSHOT.approvedMockups");
         expect(implement).not.toContain("design_review_run_id");
         expect(implement).not.toContain("approved_mockup_run_ids");
-        expect(read("skills/plan-case/SKILL.md")).toContain("PLAN_CASE_REVIEW_RECORDS");
+        expect(read("skills/plan-case-review/SKILL.md")).toContain("PLAN_CASE_REVIEW_RECORDS");
     });
 
     test("every audit-only type has a writer", () => {

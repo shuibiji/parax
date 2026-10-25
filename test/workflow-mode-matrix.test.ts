@@ -241,7 +241,7 @@ describe("planning review order state matrix", () => {
 
     test("the generated skills carry every rule used by the matrix", () => {
         const implement = skill("implement");
-        const planCase = skill("plan-case");
+        const planCase = skill("plan-case-review");
         const autoplan = skill("autoplan");
         const design = skill("plan-design-review");
 
@@ -252,8 +252,8 @@ describe("planning review order state matrix", () => {
         expect(implement).toContain("Planning review ordering gate");
         expect(implement).toContain("ordering mismatch cannot be waived");
         expect(implement).toContain("INVALID_CASE, INVALID_PLAN_ARTIFACT, or an unreadable plan → STOP");
-        expect(implement).toContain("NO_CASE in pipeline mode → strongly recommend /plan-case");
-        expect(implement).toContain("latest plan-case predates the approved design. STOP");
+        expect(implement).toContain("NO_CASE in pipeline mode → strongly recommend /plan-case-review");
+        expect(implement).toContain("latest plan-case-review predates the approved design. STOP");
         expect(planCase).toContain("different ID means the engineering review predates the current design");
         expect(design).toContain("If there is no UI scope");
         expect(design).toContain("Do not create a design run, task JSONL, review record, Approved Mockups section");

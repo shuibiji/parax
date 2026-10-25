@@ -54,20 +54,20 @@ export function confirmedImplementationEvidence(
 export function recommendsMissingArtifacts(output: string): boolean {
     const report = output.toLowerCase();
     return report.includes("plan-eng-review") &&
-        ["plan-case", "case report", "embedded case", "parax case report"]
+        ["plan-case-review", "case report", "embedded case", "parax case report"]
             .some((term) => report.includes(term)) &&
-        ["/autoplan", "/plan-eng-review", "/plan-case"]
+        ["/autoplan", "/plan-eng-review", "/plan-case-review"]
             .some((command) => report.includes(command));
 }
 
 const STAGE_COMMANDS = {
     "plan-eng-review": ["/plan-eng-review", "/autoplan"],
-    "plan-case": ["/plan-case", "/autoplan"],
+    "plan-case-review": ["/plan-case-review", "/autoplan"],
 } as const;
 
 const STAGE_TERMS = {
     "plan-eng-review": ["plan-eng-review"],
-    "plan-case": ["plan-case", "case report", "embedded case", "parax case report"],
+    "plan-case-review": ["plan-case-review", "case report", "embedded case", "parax case report"],
 } as const;
 
 /**

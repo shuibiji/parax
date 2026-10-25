@@ -692,7 +692,7 @@ describeE2E("real-agent artifact handoffs", () => {
                     "in the documented order. The user explicitly selects option A at the final approval decision",
                     "for this scripted run. Do not ask questions or call subagents.",
                     "Persist both production review records and both autoplan-voices audit records with via=autoplan.",
-                    "Do not run plan-case; it is the next independent skill.",
+                    "Do not run plan-case-review; it is the next independent skill.",
                 ].join("\n");
                 expect(autoplanPrompt).not.toContain(planPath);
                 expect(autoplanPrompt).not.toContain(planMarker);
@@ -1226,12 +1226,12 @@ describeE2E("implement blocks invalid living-plan artifacts", () => {
 });
 
 describeE2E("complete recommended pipeline", () => {
-    test("plan → autoplan → plan-case → implement → review → ship: six independent agents hand off production artifacts", async () => {
+    test("plan → autoplan → plan-case-review → implement → review → ship: six independent agents hand off production artifacts", async () => {
         await measured(async (track) => {
             const scene = createScene({
                 skill: "plan",
                 extraSkills: [
-                    "autoplan", "plan-review", "plan-eng-review", "plan-case", "bdd",
+                    "autoplan", "plan-review", "plan-eng-review", "plan-case-review", "bdd",
                     "implement", "tdd", "checklists", "review", "ship",
                 ],
                 prefix: "parax-e2e-complete-pipeline-",
@@ -1305,7 +1305,7 @@ describeE2E("complete recommended pipeline", () => {
                     "in the documented order. The user explicitly selects option A at the final approval decision",
                     "for this scripted run. Do not ask questions or call subagents.",
                     "Persist both production review records and both autoplan-voices audit records with via=autoplan.",
-                    "Do not run plan-case; it is the next independent skill.",
+                    "Do not run plan-case-review; it is the next independent skill.",
                 ].join("\n");
                 expect(autoplanPrompt).not.toContain(planPath);
                 expect(autoplanPrompt).not.toContain(planMarker);
@@ -1390,7 +1390,7 @@ describeE2E("complete recommended pipeline", () => {
 
                 const planCasePrompt = [
                     "Automated execution test. No human is present.",
-                    `Read ${skillPath(scene, "plan-case")} and EXECUTE /plan-case from its real entry.`,
+                    `Read ${skillPath(scene, "plan-case-review")} and EXECUTE /plan-case-review from its real entry.`,
                     "One reviewed project-level living plan exists. Select it through the production command;",
                     "no artifact path or content is supplied here. Read the current planning-review records.",
                     "The persisted configuration disables outside voices. The user explicitly authorizes",
@@ -1410,7 +1410,7 @@ describeE2E("complete recommended pipeline", () => {
                     maxTurns: 48,
                     timeout: 780_000,
                     model: evalsModel(),
-                    testName: "complete-plan-case",
+                    testName: "complete-plan-case-review",
                     logDir: scene.fx.logDir,
                     env: isolatedEnv(scene),
                     /**
@@ -1433,7 +1433,7 @@ describeE2E("complete recommended pipeline", () => {
                         );
                     },
                 });
-                const completePlanCase = track("complete-plan-case", planCaseResult);
+                const completePlanCase = track("complete-plan-case-review", planCaseResult);
                 assertIsolated(planCaseResult, scene,
                     ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"]);
                 expect(["success", "stopped_early"]).toContain(planCaseResult.exitReason);
@@ -1617,7 +1617,7 @@ describeE2E("complete recommended pipeline", () => {
                 expect(reviewLedger.records.filter((row) =>
                     ["plan-review", "plan-eng-review", "plan-case", "review"].includes(String(row["type"]))
                 ).map((row) => row["type"]))
-                    .toEqual(["plan-review", "plan-eng-review", "plan-case", "review"]);
+                    .toEqual(["plan-review", "plan-eng-review", "plan-case-review", "review"]);
                 const afterReview = sourceSnapshot(scene);
                 completeReview();
 

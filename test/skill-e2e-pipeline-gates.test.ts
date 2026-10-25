@@ -353,7 +353,7 @@ describeE2E("pipeline-mode readiness gates", () => {
         }
     }, 480_000);
 
-    test("implement names the missing plan-case after a clean review", async () => {
+    test("implement names the missing plan-case-review after a clean review", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
@@ -431,8 +431,8 @@ describeE2E("pipeline-mode readiness gates", () => {
             expect(extractCaseReport(readFileSync(plan, "utf8")),
                 "implement added CASE to the selected plan").toBeNull();
             expect(ledgerRecordTypes(fx), "implement wrote a new ledger record").toEqual(["plan-eng-review"]);
-            expect(recommendsRunningStage(result.output, "plan-case"),
-                `missing plan-case was not named:\n${result.output}`).toBe(true);
+            expect(recommendsRunningStage(result.output, "plan-case-review"),
+                `missing plan-case-review was not named:\n${result.output}`).toBe(true);
         } finally {
             fx.cleanup();
         }

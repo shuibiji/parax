@@ -200,7 +200,7 @@ describe("learning Skill consumers", () => {
             "design-shotgun",
             "implement",
             "plan",
-            "plan-case",
+            "plan-case-review",
             "plan-design-review",
             "plan-eng-review",
             "plan-review",

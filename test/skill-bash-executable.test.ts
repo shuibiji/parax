@@ -10,7 +10,7 @@ import {addTodo} from "../lib/todos-artifact.ts";
 
 // 仓库根目录与需要检查的阶段
 const ROOT = join(import.meta.dir, "..");
-const PHASES = ["plan", "autoplan", "plan-case", "implement", "review", "ship"] as const;
+const PHASES = ["plan", "autoplan", "plan-case-review", "implement", "review", "ship"] as const;
 
 /**
  * 匹配需要在执行前填充的占位符

@@ -59,10 +59,10 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 ## 从需求到发布
 
 ```text
-/parax:plan → /parax:autoplan → /parax:plan-case → /parax:implement → /parax:review → /parax:qa → /parax:ship
+/parax:plan → /parax:autoplan → /parax:plan-case-review → /parax:implement → /parax:review → /parax:qa → /parax:ship
 ```
 
-这是一条常用路径，但不要求每次都从头走到尾。`/parax:plan` 可以从一段模糊需求开始；Plan 的专项评审和 `/parax:plan-case` 需要先有 Plan；Implement、Review、QA 和 Ship 也可以在满足各自前置条件并通过安全检查后，直接处理当前请求或已有分支。
+这是一条常用路径，但不要求每次都从头走到尾。`/parax:plan` 可以从一段模糊需求开始；Plan 的专项评审和 `/parax:plan-case-review` 需要先有 Plan；Implement、Review、QA 和 Ship 也可以在满足各自前置条件并通过安全检查后，直接处理当前请求或已有分支。
 
 | 阶段 | 留给下一阶段的结果 |
 |---|---|
@@ -100,7 +100,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | `/parax:plan-review` | 检查方向、前提、范围、替代方案和完整性 |
 | `/parax:plan-eng-review` | 明确实现合同、复用、失败模式、测试和复杂度 |
 | `/parax:plan-design-review` | 在写代码前评审 Plan 中的 UI 和 UX 决定 |
-| `/parax:plan-case` | 给选中的 Plan 加入当前 BDD/CASE 行为合同 |
+| `/parax:plan-case-review` | 给选中的 Plan 加入当前 BDD/CASE 行为合同 |
 
 ### 实现、验证与发布
 

@@ -145,7 +145,7 @@ describeE2E("natural-language Skill routing", () => {
         ["check my diff", "parax:review", "route-review"],
         ["plan this feature: add a rate limiter to the API", "parax:plan", "route-plan"],
         ["ship it", "parax:ship", "route-ship"],
-        ["write test cases for the current plan", "parax:plan-case", "route-plan-case"],
+        ["write test cases for the current plan", "parax:plan-case-review", "route-plan-case-review"],
     ] as const) {
         test(`"${intent}" routes to ${expected}`, async () => {
             const root = project();

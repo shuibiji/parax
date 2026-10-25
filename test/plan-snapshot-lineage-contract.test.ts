@@ -54,7 +54,7 @@ describe("Plan snapshot lineage", () => {
     });
 
     test("Plan Case publishes one complete typed revision", () => {
-        const skill = text("skills/plan-case/SKILL.md.tmpl");
+        const skill = text("skills/plan-case-review/SKILL.md.tmpl");
         expectOrder(
             skill,
             'prepare-revision "$PLAN_FILE"',

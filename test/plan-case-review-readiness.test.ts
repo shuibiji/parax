@@ -27,7 +27,7 @@ function reviewGate(body: string): string {
     const from = body.indexOf("3. **Review gate from one typed state.**");
     const to = body.indexOf("\n## Step 2 —", from);
     if (from < 0 || to < 0 || to <= from) {
-        throw new Error("plan-case review gate boundaries are missing");
+        throw new Error("plan-case-review gate boundaries are missing");
     }
     return body.slice(from, to);
 }
@@ -72,8 +72,8 @@ function readinessProblems(body: string): string[] {
 
 // Claude 模板和生成产物
 const PRODUCTS = [
-    "skills/plan-case/SKILL.md.tmpl",
-    "skills/plan-case/SKILL.md",
+    "skills/plan-case-review/SKILL.md.tmpl",
+    "skills/plan-case-review/SKILL.md",
 ] as const;
 
 describe("Plan Case planning-review combinations", () => {
@@ -86,11 +86,11 @@ describe("Plan Case planning-review combinations", () => {
     test("Codex product retains the same review combinations", () => {
         const generated = buildExternalSkill(
             getHostConfig("codex"),
-            "plan-case",
+            "plan-case-review",
             join(ROOT, PRODUCTS[0]),
             ROOT,
         ).files.find((file) => file.rel.endsWith("/SKILL.md"));
-        expect(generated, "Codex plan-case product is missing").toBeDefined();
+        expect(generated, "Codex plan-case-review product is missing").toBeDefined();
         expect(readinessProblems(generated!.content)).toEqual([]);
     });
 

@@ -6,7 +6,7 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const NODE_CONSUMERS = ["plan-case", "implement", "review"] as const;
+const NODE_CONSUMERS = ["plan-case-review", "implement", "review"] as const;
 
 /**
  * 读取 Skill 模板

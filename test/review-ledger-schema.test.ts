@@ -205,7 +205,7 @@ describe("review ledger schema scenario 1", () => {
             "plan-review",
             "plan-design-review",
             "plan-eng-review",
-            "plan-case",
+            "plan-case-review",
             "autoplan-voices",
             "outside-voice",
             "adversarial-review",
@@ -321,7 +321,7 @@ describe("review ledger schema scenario 1", () => {
         expectFields(matching[0]!, ["plan"]);
         expect(matching[0]!.payload, `${matching[0]!.file}:${matching[0]!.line} only completed CASE can be recorded`)
             .toContain('"status":"clean"');
-        expect(matching[0]!.keys.has("via"), "direct plan-case must not claim an orchestrator")
+        expect(matching[0]!.keys.has("via"), "direct plan-case-review must not claim an orchestrator")
             .toBe(false);
     });
 
@@ -493,7 +493,7 @@ describe("review ledger schema scenario 1", () => {
             "scripts/resolvers/gen-review-dashboard.ts",
             "scripts/resolvers/gen-review-cross-dedup.ts",
             "scripts/resolvers/gen-exit-plan-mode-gate.ts",
-            "skills/plan-case/SKILL.md.tmpl",
+            "skills/plan-case-review/SKILL.md.tmpl",
             "skills/plan-eng-review/SKILL.md.tmpl",
             "skills/implement/SKILL.md.tmpl",
             "skills/review/SKILL.md.tmpl",

@@ -119,7 +119,7 @@ export const SKILL_PREAMBLE_TIERS = {
     implement: 2,
     learn: 1,
     plan: 2,
-    "plan-case": 2,
+    "plan-case-review": 2,
     "plan-design-review": 2,
     "plan-eng-review": 2,
     "plan-review": 2,

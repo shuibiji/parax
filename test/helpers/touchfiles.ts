@@ -29,7 +29,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/auq-capture.ts",
     ],
     "test/skill-e2e-auq-fallback.test.ts": [
-        "skills/implement/**", "skills/plan-case/**", "skills/plan/**",
+        "skills/implement/**", "skills/plan-case-review/**", "skills/plan/**",
         "skills/tdd/**", "skills/checklists/**",
         "hosts/claude/hooks/auq-fallback-hook.ts",
         "scripts/resolvers/preamble/gen-ask-user-format.ts",
@@ -305,7 +305,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     // 既有学习必须改变一个下游交付阶段
     "test/skill-e2e-learning-consumption.test.ts": [
         "skills/plan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
-        "skills/plan-case/**", "skills/implement/**", "skills/review/**",
+        "skills/plan-case-review/**", "skills/implement/**", "skills/review/**",
         "skills/bdd/**", "skills/tdd/**", "skills/checklists/**", "skills/ship/**",
         "scripts/resolvers/gen-prior-learnings.ts", "scripts/resolvers/gen-capture-learnings.ts",
         "bin/parax-learning.ts",
@@ -315,7 +315,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
 
     // 流水线主干
     "test/skill-e2e-main-workflows.test.ts": [
-        "skills/plan/**", "skills/autoplan/**", "skills/plan-case/**",
+        "skills/plan/**", "skills/autoplan/**", "skills/plan-case-review/**",
         "skills/plan-eng-review/**", "skills/plan-review/**",
         "skills/implement/**", "skills/review/**", "skills/bdd/**",
         "skills/tdd/**", "skills/checklists/**",
@@ -330,7 +330,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
     "test/skill-e2e-no-plan-branches.test.ts": ["skills/implement/**", "skills/plan/**"],
     "test/skill-e2e-exception-branches.test.ts": [
-        "skills/implement/**", "skills/plan/**", "skills/plan-case/**", "skills/plan-review/**",
+        "skills/implement/**", "skills/plan/**", "skills/plan-case-review/**", "skills/plan-review/**",
         "skills/tdd/**", "skills/checklists/**", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts",
         "bin/parax-slug.ts", "bin/parax-base-branch.ts",
     ],
@@ -341,9 +341,9 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "skills/**/SKILL.md",
     ],
 
-    // 跨阶段产物接力:plan-case 真写用例,implement 在同一夹具里自行定位并读取。
+    // 跨阶段产物接力:plan-case-review 真写用例,implement 在同一夹具里自行定位并读取。
     "test/skill-e2e-artifact-handoff.test.ts": [
-        "skills/plan-case/**", "skills/implement/**", "skills/bdd/**",
+        "skills/plan-case-review/**", "skills/implement/**", "skills/bdd/**",
         "skills/tdd/**", "skills/checklists/**",
         "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
         "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
@@ -353,7 +353,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     // 三条短链接力、五阶段连续流程和 implement 的三种 case 状态共用真实仓库与 HOME。
     "test/skill-e2e-pipeline-handoffs.test.ts": [
         "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
-        "skills/plan-eng-review/**", "skills/plan-case/**", "skills/bdd/**",
+        "skills/plan-eng-review/**", "skills/plan-case-review/**", "skills/bdd/**",
         "skills/implement/**", "skills/tdd/**", "skills/checklists/**",
         "skills/review/**", "skills/ship/**",
         "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
@@ -362,7 +362,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-plan-case-ledger-recovery.test.ts": [
-        "skills/plan-case/**", "bin/parax-plan.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts",
+        "skills/plan-case-review/**", "bin/parax-plan.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts",
         "bin/parax-case-validate.ts", "bin/parax-review-log.ts", "lib/plan-artifact.ts",
         "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
         "test/helpers/transcript-analysis.ts",
@@ -434,7 +434,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
     "test/skill-e2e-plan-case-outside-review.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
-        "skills/plan-case/**", "skills/bdd/**",
+        "skills/plan-case-review/**", "skills/bdd/**",
         "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts",
         "bin/parax-slug.ts", "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
         "test/helpers/autoplan-dual-voice.ts",
@@ -472,14 +472,14 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
     "test/skill-e2e-planning-voice-phases.test.ts": [
         "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
-        "skills/plan-eng-review/**", "skills/plan-case/**", "skills/bdd/**",
+        "skills/plan-eng-review/**", "skills/plan-case-review/**", "skills/bdd/**",
         "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts",
         "bin/parax-slug.ts", "bin/parax-case-validate.ts",
         "test/helpers/autoplan-dual-voice.ts",
     ],
     "test/skill-e2e-autoplan-interruption-recovery.test.ts": [
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
-        "skills/plan-case/**", "skills/bdd/**", "bin/**", "lib/**",
+        "skills/plan-case-review/**", "skills/bdd/**", "bin/**", "lib/**",
         "test/fixtures/autoplan-chain.ts", "test/helpers/autoplan-chain.ts",
         "test/helpers/bdd-case-shape.ts", "test/helpers/transcript-analysis.ts",
     ],
@@ -488,7 +488,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "bin/**", "lib/**", "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-plan-case-review-combinations.test.ts": [
-        "skills/plan-case/**", "skills/bdd/**", "bin/**", "lib/**",
+        "skills/plan-case-review/**", "skills/bdd/**", "bin/**", "lib/**",
         "test/helpers/checkout-state.ts", "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-plan-review-interruption-recovery.test.ts": [
@@ -497,7 +497,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
     "test/skill-e2e-prerequisite-inline-plan.test.ts": [
         "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
-        "skills/plan-eng-review/**", "skills/plan-case/**", "bin/**", "lib/**",
+        "skills/plan-eng-review/**", "skills/plan-case-review/**", "bin/**", "lib/**",
         "scripts/resolvers/gen-benefits-from.ts", "test/helpers/checkout-state.ts",
         "test/helpers/transcript-analysis.ts",
     ],

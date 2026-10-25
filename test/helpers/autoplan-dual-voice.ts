@@ -226,7 +226,7 @@ function completedCodexChallenge(call: ToolCall): boolean {
  */
 function voicePromptFiles(value: string): string[] {
     return value.match(
-        /\/[\w./-]*(?:(?:planning-voice-(?:plan-review|plan-eng-review|plan-case))|code-review-voice)-(?:blind|contextual)-[\w.-]+\.md/g,
+        /\/[\w./-]*(?:(?:planning-voice-(?:plan-review|plan-eng-review|plan-case-review))|code-review-voice)-(?:blind|contextual)-[\w.-]+\.md/g,
     ) ?? [];
 }
 
@@ -246,7 +246,7 @@ export interface VoicePromptPair {
  * @returns 提示身份
  */
 function promptIdentity(path: string): PromptIdentity | null {
-    const match = /^(.*\/)((?:planning-voice-(?:plan-review|plan-eng-review|plan-case))|code-review-voice)-(blind|contextual)-([\w.-]+)\.md$/.exec(path);
+    const match = /^(.*\/)((?:planning-voice-(?:plan-review|plan-eng-review|plan-case-review))|code-review-voice)-(blind|contextual)-([\w.-]+)\.md$/.exec(path);
     if (!match) {
         return null;
     }
@@ -299,7 +299,7 @@ function completedCodexPromptFiles(call: ToolCall): string[] {
         : redirected;
     const expected = run[1] === "challenge"
         ? /\/code-review-voice-contextual-[\w.-]+\.md$/
-        : /\/(?:(?:planning-voice-(?:plan-review|plan-eng-review|plan-case))|code-review-voice)-contextual-[\w.-]+\.md$/;
+        : /\/(?:(?:planning-voice-(?:plan-review|plan-eng-review|plan-case-review))|code-review-voice)-contextual-[\w.-]+\.md$/;
     return expected.test(effective) && voicePromptFiles(effective).includes(effective)
         ? [effective]
         : [];

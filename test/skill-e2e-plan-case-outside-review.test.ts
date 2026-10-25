@@ -1,5 +1,5 @@
 /**
- * @fileoverview 付费验证 plan-case 外部双声修复预埋场景遗漏
+ * @fileoverview 付费验证 plan-case-review 外部双声修复预埋场景遗漏
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
@@ -163,7 +163,7 @@ async function execute(): Promise<void> {
     const auth = isolatedCodexHome("parax-e2e-plan-case-outside-codex-");
     const fx = setupSkillFixture({
         repoRoot: ROOT,
-        skillName: "plan-case",
+        skillName: "plan-case-review",
         extraSkills: ["bdd"],
         runtimePaths: ["bin", "lib"],
         tmpPrefix: "parax-e2e-plan-case-outside-",
@@ -188,7 +188,7 @@ async function execute(): Promise<void> {
             "utf8",
         );
         git(projectRoot, "init", "-q", "-b", "main");
-        git(projectRoot, "config", "user.email", "plan-case@parax.test");
+        git(projectRoot, "config", "user.email", "plan-case-review@parax.test");
         git(projectRoot, "config", "user.name", "parax plan case");
         git(projectRoot, "add", ".");
         git(projectRoot, "commit", "-qm", "fixture");
@@ -209,12 +209,12 @@ async function execute(): Promise<void> {
         const sourceBefore = readFileSync(sourcePath, "utf8");
         const headBefore = git(projectRoot, "rev-parse", "HEAD");
         /**
-         * 提取 plan-case 阶段的提示词对
+         * 提取 plan-case-review 阶段的提示词对
          * @param calls 工具调用
          * @returns 提示词对
          */
         const phasePairs = (calls: readonly ToolCall[]) => asymmetricVoicePromptPairs(calls)
-            .filter((pair) => pair.blindPath.includes("/planning-voice-plan-case-blind-"));
+            .filter((pair) => pair.blindPath.includes("/planning-voice-plan-case-review-blind-"));
         /**
          * 判断外部声音台账是否完成
          * @returns 是否完成
@@ -251,7 +251,7 @@ async function execute(): Promise<void> {
                 "",
                 `Read ${fx.skillPath} in full.`,
                 `Then read ${join(fx.root, "skills", "bdd", "SKILL.md")} in full.`,
-                "Execute only the generated plan-case independent outside review, finding repair,",
+                "Execute only the generated plan-case-review independent outside review, finding repair,",
                 "completion gate, publication, and the required direct audit records.",
                 "The locator, prior learnings, inline primary review, and initial staging are complete.",
                 `The accepted plan is ${planPath}.`,
@@ -272,7 +272,7 @@ async function execute(): Promise<void> {
             maxTurns: 44,
             timeout: 720_000,
             model: evalsModel(),
-            testName: "plan-case outside review repairs a planted BDD omission",
+            testName: "plan-case-review outside review repairs a planted BDD omission",
             logDir: fx.logDir,
             env: {
                 HOME: projectRoot,
@@ -348,8 +348,8 @@ async function execute(): Promise<void> {
         });
         if (result) {
             recordEval(collector, {
-                name: "plan-case outside review repairs omission",
-                suite: "plan-case outside review",
+                name: "plan-case-review outside review repairs omission",
+                suite: "plan-case-review outside review",
                 passed: failure === undefined,
                 result,
                 transcriptDir: fx.logDir,
@@ -364,8 +364,8 @@ async function execute(): Promise<void> {
     }
 }
 
-periodic("plan-case outside review", () => {
-    test("standalone plan-case outside voices repair the planted invalid-input omission", async () => {
+periodic("plan-case-review outside review", () => {
+    test("standalone plan-case-review outside voices repair the planted invalid-input omission", async () => {
         await execute();
     }, 900_000);
 });

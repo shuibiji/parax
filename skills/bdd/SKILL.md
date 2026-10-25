@@ -5,7 +5,7 @@ allowed-tools:
   - Read
 when_to_use: |
   Use when the user needs Given/When/Then or Gherkin quality rules, such as “check
-  these scenarios” or “review these BDD scenarios”. Use plan-case to write CASE into a Plan.
+  these scenarios” or “review these BDD scenarios”. Use plan-case-review to write CASE into a Plan.
 metadata:
   version: "1.0.0"
 ---
@@ -14,7 +14,7 @@ metadata:
 
 ## When to invoke this skill
 
-Use as a Gherkin quality reference; plan-case applies these rules to an existing Plan.
+Use as a Gherkin quality reference; plan-case-review applies these rules to an existing Plan.
 
 
 ## Make AI Speak Like a Human
@@ -41,7 +41,7 @@ or make the tone stronger or weaker without reason. Preserve factual claims and 
 Before returning an answer, read it once more. If it still sounds unnatural or AI-written, or if the
 wording changed the meaning, rewrite the complete thought instead of patching individual words.
 
-A reference rule-set, not a flow. Read by plan-case while drafting the embedded CASE body,
+A reference rule-set, not a flow. Read by plan-case-review while drafting the embedded CASE body,
 and consultable directly. CASE scenarios are concrete examples of behavior — specification by
 example, readable as living documentation and handed to development alongside the primary plan.
 
@@ -66,7 +66,7 @@ CASE lives in the selected plan's optional terminal `## PARAX CASE REPORT`. The 
 primary requirement; CASE supplies product-authored behavior examples as additional development
 obligations. The CASE body is a FLAT sequence of `### S<n>: <title>` scenario blocks with no `##` grouping
 or review-record subsection. Cover happy-path, boundary, failure, and invalid-input behaviour across
-the sequence; that spread is a coverage goal checked by /plan-case, not mandatory group headings.
+the sequence; that spread is a coverage goal checked by /plan-case-review, not mandatory group headings.
 Keep the fixed report heading and Given/When/Then keywords in English. Write scenario titles and
 semantic steps in the user's language, preserving user-provided text unless translation or rewriting
 was requested.

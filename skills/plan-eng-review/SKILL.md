@@ -1219,7 +1219,7 @@ without Reading `sections/review-sections.md`, stop and Read it now.
 
 Standalone review done.
 - FAIL → fix the problem in plan.md directly, narrow the wedge, re-run.
-- PASS → Next: /autoplan (complete summary, recommended) or /plan-case (BDD scenarios).
+- PASS → Next: /autoplan (complete summary, recommended) or /plan-case-review (BDD scenarios).
 
 ## EXIT PLAN MODE GATE (BLOCKING)
 

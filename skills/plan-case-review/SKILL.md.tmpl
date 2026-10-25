@@ -1,5 +1,5 @@
 ---
-name: plan-case
+name: plan-case-review
 description: |
   Adds one current BDD/Gherkin behavior contract to the end of an existing Plan.
   Use after planning; it replaces the prior CASE report and does not create a Plan.
@@ -134,7 +134,7 @@ contains only a flat sequence of `### S<n>` scenario blocks. Do not put another 
 review transcript, independent-review evidence section, or separate criteria list inside it.
 
 An existing CASE section remains valid and visible while this run is in progress. Re-running
-`/plan-case` for the same selected plan replaces that one current section only after the new body
+`/plan-case-review` for the same selected plan replaces that one current section only after the new body
 passes every check below; the invocation itself authorizes that same-plan replacement, so do not
 ask a second overwrite question.
 
@@ -243,9 +243,9 @@ Then <verifiable outcome in the user's language>
    - Are there gaps a fresh reader would spot?
    - Scenario-level finding (the scenario is wrong or incomplete) → fix the staged block.
    - Plan-level finding (the requirement, engineering contract, failure mode, or task is wrong) →
-     do not patch the plan from inside `/plan-case`. Surface the exact problem and stop publication.
+     do not patch the plan from inside `/plan-case-review`. Surface the exact problem and stop publication.
      Correct the current requirement through `/plan`, `/plan-review`, or `/plan-eng-review` as
-     appropriate, rerun the affected planning stages, then rerun `/plan-case` against that same plan.
+     appropriate, rerun the affected planning stages, then rerun `/plan-case-review` against that same plan.
    - Reconcile every usable outside-voice finding against the selected plan and repository evidence.
      Keep the source and consensus counts for the JSONL audit below. Do not write an
      `Independent Review Evidence` section into the CASE or elsewhere in the plan.

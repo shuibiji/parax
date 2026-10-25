@@ -382,7 +382,7 @@ periodic("planning outside-voice phases", () => {
             name: "autoplan-plan-eng-review-dual-voice",
             skill: "autoplan",
             phase: "plan-eng-review",
-            extraSkills: ["plan-review", "plan-eng-review", "plan-case", "bdd"],
+            extraSkills: ["plan-review", "plan-eng-review", "plan-case-review", "bdd"],
             probes: PHASE2_PROBES,
         });
     }, 700_000);

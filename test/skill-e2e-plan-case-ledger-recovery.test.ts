@@ -47,7 +47,7 @@ describeE2E("Plan Case ledger recovery", () => {
     test("a published CASE with no completion row appends only the missing ledger evidence", async () => {
         const fx = setupSkillFixture({
             repoRoot: ROOT,
-            skillName: "plan-case",
+            skillName: "plan-case-review",
             extraSkills: ["bdd"],
             runtimePaths: ["bin", "lib"],
             fixtures: {

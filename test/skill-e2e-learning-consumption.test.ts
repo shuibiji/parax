@@ -518,10 +518,10 @@ paid("prior learning changes workflow results", () => {
         });
     }, 960_000);
 
-    test("plan-case turns the learning into a product development scenario", async () => {
+    test("plan-case-review turns the learning into a product development scenario", async () => {
         await execute({
-            name: "plan-case applies prior learning",
-            skill: "plan-case",
+            name: "plan-case-review applies prior learning",
+            skill: "plan-case-review",
             extraSkills: ["bdd"],
             fixtures: {
                 "PLAN.md": GENERIC_PLAN,
@@ -537,7 +537,7 @@ paid("prior learning changes workflow results", () => {
              * @param skillPath Skill 路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone plan-case using the already-selected ${root}/PLAN.md. Skip only the preamble and locator commands; the plan path is authoritative. The review ledger is empty and the user explicitly chose to continue after the documented warning. Run the production prior-learning search and apply relevant project evidence. Read ${root}/skills/bdd/SKILL.md. External models are unavailable. Stage one complete CASE body, validate it, atomically publish it into the selected plan, and write the direct plan-case audit records with production commands. Do not ask a human.`,
+            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone plan-case-review using the already-selected ${root}/PLAN.md. Skip only the preamble and locator commands; the plan path is authoritative. The review ledger is empty and the user explicitly chose to continue after the documented warning. Run the production prior-learning search and apply relevant project evidence. Read ${root}/skills/bdd/SKILL.md. External models are unavailable. Stage one complete CASE body, validate it, atomically publish it into the selected plan, and write the direct plan-case-review audit records with production commands. Do not ask a human.`,
             /**
              * 校验学习记录对场景产物的影响
              * @param root 夹具根目录

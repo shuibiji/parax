@@ -25,7 +25,7 @@ describe("genFirstRunGuidance", () => {
         expect(OUTPUT).toContain("Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`");
         expect(OUTPUT).toContain("**plan → autoplan → implement → review → ship**");
         expect(OUTPUT).toContain("Autoplan already includes Plan Case Review.");
-        expect(OUTPUT).not.toContain("/parax-plan-case");
+        expect(OUTPUT).not.toContain("/parax-plan-case-review");
     });
 
     test("skips when both values are yes", () => {

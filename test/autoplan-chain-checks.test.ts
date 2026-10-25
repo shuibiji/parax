@@ -52,8 +52,8 @@ function recoveryScenarioProblems(source: string): string[] {
     if (!source.includes("Complete only the invoked /autoplan workflow")) {
         problems.push("recovery prompt does not stop at the invoked Autoplan boundary");
     }
-    if (/then plan-case in the documented order/i.test(source)) {
-        problems.push("recovery prompt runs plan-case inside Autoplan");
+    if (/then plan-case-review in the documented order/i.test(source)) {
+        problems.push("recovery prompt runs plan-case-review inside Autoplan");
     }
     if (!source.includes("expect(extractCaseReport(finalPlan)).toBeNull();")) {
         problems.push("recovery does not prove that Autoplan leaves CASE unpublished");
@@ -89,7 +89,7 @@ describe("autoplan chain checks", () => {
         expect(dualVoice).toMatch(/^\s*allowedTools:.*"Agent"/m);
     });
 
-    test("the real-model prompt keeps no-UI design side effects and plan-case outside Autoplan", () => {
+    test("the real-model prompt keeps no-UI design side effects and plan-case-review outside Autoplan", () => {
         const source = readFileSync(E2E_FILE, "utf8");
         const from = source.indexOf('describeE2E("Autoplan');
         expect(from, "real-model scenario is missing").toBeGreaterThan(-1);
@@ -98,11 +98,11 @@ describe("autoplan chain checks", () => {
         expect(paid).toContain("Run Phase 0 through Phase 4 in the documented serial order.");
         expect(paid).toContain("The selected plan is backend-only and has no UI scope.");
         expect(paid).toContain("no-UI skip evidence without loading plan-design-review");
-        expect(paid).toContain("Do not run plan-case; it is the next independent skill.");
+        expect(paid).toContain("Do not run plan-case-review; it is the next independent skill.");
         expect(paid).toContain("return markers.seen(4);");
         expect(paid).toContain('record.type === "plan-design-review")).toBe(false)');
         expect(paid).toContain("parax-codex\\.ts");
-        expect(paid).not.toContain("including plan-case");
+        expect(paid).not.toContain("including plan-case-review");
         expect(paid).not.toContain("autoplan owns that phase");
     });
 
@@ -111,16 +111,16 @@ describe("autoplan chain checks", () => {
         expect(recoveryScenarioProblems(source)).toEqual([]);
     });
 
-    test("the interruption guard rejects an internal plan-case handoff", () => {
+    test("the interruption guard rejects an internal plan-case-review handoff", () => {
         const source = readFileSync(RECOVERY_E2E_FILE, "utf8");
         const mutated = source.replace(
             "Complete only the invoked /autoplan workflow; do not execute any recommended next skill.",
-            "then plan-case in the documented order.",
+            "then plan-case-review in the documented order.",
         );
         expect(mutated, "mutation did not reach the recovery scenario").not.toBe(source);
         expect(recoveryScenarioProblems(mutated)).toEqual(expect.arrayContaining([
             "recovery prompt does not stop at the invoked Autoplan boundary",
-            "recovery prompt runs plan-case inside Autoplan",
+            "recovery prompt runs plan-case-review inside Autoplan",
         ]));
     });
 

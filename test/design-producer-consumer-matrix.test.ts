@@ -48,7 +48,7 @@ function products(): Products {
         "design-html",
         "design-review",
         "plan-design-review",
-        "plan-case",
+        "plan-case-review",
         "implement",
         "review",
         "ship",
@@ -128,7 +128,7 @@ function matrixProblems(value: Products): string[] {
     if (value["design-review"]?.includes("audit add-screenshot") || value["design-review"]?.includes("audit finalize")) {
         problems.push("design-review still requires the old audit state");
     }
-    require("plan-case", "parax-visual-target", "CASE visual target producer");
+    require("plan-case-review", "parax-visual-target", "CASE visual target producer");
     if (value["design-review"]?.includes("parax-visual-compare.ts")) {
         problems.push("design CASE comparison still wired into design-review");
     }

@@ -81,7 +81,7 @@ AskUserQuestion now — recognize the pattern.
   tasks for the oversized plan (tasks for the complexity finding itself make no sense —
   the fix is narrowing the scope). Other findings' tasks are still emitted normally.
   Do NOT waive this. FAIL — narrow `## Narrowest Wedge` directly in plan.md. Decomposition
-  belongs to the Plan's scope and to plan-case, never here.
+  belongs to the Plan's scope and to plan-case-review, never here.
 
 **For each issue found in any dimension, call AskUserQuestion individually — one issue per
 call.** Present 2-3 options (include "do nothing" where reasonable), state your recommendation

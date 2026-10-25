@@ -12,7 +12,7 @@ const REPO = join(import.meta.dir, "..");
  * @returns Skill 正文
  */
 const skill = (): string => {
-    return readFileSync(join(REPO, "skills/plan-case/SKILL.md"), "utf8");
+    return readFileSync(join(REPO, "skills/plan-case-review/SKILL.md"), "utf8");
 };
 
 /**

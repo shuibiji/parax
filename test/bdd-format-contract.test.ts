@@ -19,7 +19,7 @@ const skill = (): string => readFileSync(join(REPO, "skills/bdd/SKILL.md"), "utf
  * @returns Skill 正文
  */
 const planCaseSkill = (): string =>
-    readFileSync(join(REPO, "skills/plan-case/SKILL.md"), "utf8");
+    readFileSync(join(REPO, "skills/plan-case-review/SKILL.md"), "utf8");
 
 /**
  * 提取 BDD 格式合同章节
@@ -127,13 +127,13 @@ describe("BDD format contract", () => {
     test("keeps coverage categories as self-check goals rather than mandatory headings", () => {
         // 写成强制标题的话,与"扁平序列"直接打架。
         expect(contract(), "coverage categories became mandatory headings")
-            .toMatch(/that spread is a coverage goal checked by \/plan-case, not mandatory group headings/);
+            .toMatch(/that spread is a coverage goal checked by \/plan-case-review, not mandatory group headings/);
     });
 
     test("keeps implementation constraints in the plan for code review", () => {
         expect(skill(), "BDD does not exclude file-scope and workflow constraints")
             .toMatch(/Implementation-only constraints[\s\S]*are not BDD scenarios/);
-        expect(planCaseSkill(), "plan-case still turns implementation constraints into scenarios")
+        expect(planCaseSkill(), "plan-case-review still turns implementation constraints into scenarios")
             .toMatch(/Implementation-only constraints[\s\S]*remain plan requirements[\s\S]*code review[\s\S]*do not turn them\s+into BDD scenarios/i);
     });
 });
