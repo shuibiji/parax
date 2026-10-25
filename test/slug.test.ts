@@ -1,52 +1,15 @@
 /**
- * @fileoverview 验证项目标识和分支名称清洗的命令行行为
+ * @fileoverview 验证项目代号的推导顺序、代号记录的读写，以及各命令共用同一个项目目录
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
+import {join} from "node:path";
 import {projectDir, sanitizeBranch, slugify} from "../bin/parax-slug.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "bin/parax-slug.ts");
 const dirs: string[] = [];
-
-/**
- * 创建没有 origin 的临时仓库和其中的子目录
- * @returns 仓库根目录、子目录和隔离的状态目录
- */
-function originlessRepo(): {repo: string; subdir: string; home: string; state: string} {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "parax-slug-")));
-    dirs.push(root);
-    const repo = join(root, "originless-project");
-    const subdir = join(repo, "packages", "web");
-    const home = join(root, "home");
-    mkdirSync(subdir, {recursive: true});
-    mkdirSync(home);
-    const init = Bun.spawnSync(["git", "init", "-q", "-b", "main", repo], {stdout: "pipe", stderr: "pipe"});
-    expect(init.exitCode, init.stderr.toString()).toBe(0);
-    return {repo, subdir, home, state: join(root, "state")};
-}
-
-/**
- * 在指定目录用隔离状态运行 ParaX 命令
- * @param cwd 命令工作目录
- * @param env 隔离环境变量
- * @param args 命令和参数
- * @param stdin 标准输入正文
- * @returns 标准输出
- */
-function runIn(cwd: string, env: Record<string, string>, args: string[], stdin?: string): string {
-    const result = Bun.spawnSync(["bun", ...args], {
-        cwd,
-        env: {...process.env, ...env},
-        stdin: stdin === undefined ? undefined : Buffer.from(stdin),
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    expect(result.exitCode, result.stderr.toString()).toBe(0);
-    return result.stdout.toString();
-}
 
 afterEach(() => {
     for (const dir of dirs.splice(0)) {
@@ -55,55 +18,272 @@ afterEach(() => {
 });
 
 /**
- * 执行项目标识命令
- * @param args 命令行参数
- * @returns 标准输出
+ * 建一组隔离的夹具目录、家目录和状态目录
+ * @returns 夹具目录、家目录和状态目录
  */
-function cli(...args: string[]): string {
-    const process = Bun.spawnSync(["bun", BIN, ...args], {
-        cwd: ROOT,
+function sandbox(): {fixtures: string; home: string; state: string} {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "parax-slug-")));
+    dirs.push(root);
+    mkdirSync(join(root, "home"));
+    mkdirSync(join(root, "fx"));
+    return {fixtures: join(root, "fx"), home: join(root, "home"), state: join(root, "state")};
+}
+
+/**
+ * 在隔离环境里运行命令
+ * @param cwd 工作目录
+ * @param fx 隔离目录
+ * @param args 命令和参数
+ * @param extra 额外的环境变量
+ * @param stdin 标准输入正文
+ * @returns 退出码、标准输出和标准错误
+ */
+function run(
+    cwd: string,
+    fx: {home: string; state: string},
+    args: string[],
+    extra: Record<string, string> = {},
+    stdin?: string,
+): {code: number; out: string; err: string} {
+    const env: Record<string, string | undefined> = {...process.env, HOME: fx.home, PARAX_STATE_ROOT: fx.state, ...extra};
+    if (!("PARAX_PROJECT_SLUG" in extra)) {
+        delete env["PARAX_PROJECT_SLUG"];
+    }
+    const result = Bun.spawnSync(args, {
+        cwd,
+        env,
+        stdin: stdin === undefined ? "ignore" : Buffer.from(stdin),
         stdout: "pipe",
         stderr: "pipe",
     });
-    expect(process.exitCode).toBe(0);
-    return process.stdout.toString();
+    return {code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString()};
 }
 
-describe("project slug", () => {
-    test("derives a non-empty slug without arguments", () => {
-        const output = cli();
-        expect(output.length).toBeGreaterThan(0);
-        expect(output).not.toBe("unknown");
+/**
+ * 在指定目录算出项目代号
+ * @param cwd 工作目录
+ * @param fx 隔离目录
+ * @param extra 额外的环境变量
+ * @returns 打印出的项目代号
+ */
+function slugIn(cwd: string, fx: {home: string; state: string}, extra: Record<string, string> = {}): string {
+    const result = run(cwd, fx, ["bun", BIN], extra);
+    expect(result.code, result.err).toBe(0);
+    return result.out;
+}
+
+/**
+ * 运行 git 命令，失败就让测试失败
+ * @param args git 参数
+ */
+function git(args: string[]): void {
+    const result = Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], {stdout: "pipe", stderr: "pipe"});
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+}
+
+/**
+ * 建一个 Git 仓库，可选加上 origin
+ * @param dir 仓库目录
+ * @param origin origin 地址
+ * @returns 仓库目录
+ */
+function makeRepo(dir: string, origin?: string): string {
+    mkdirSync(dir, {recursive: true});
+    git(["init", "-q", "-b", "main", dir]);
+    if (origin !== undefined) {
+        git(["-C", dir, "remote", "add", "origin", origin]);
+    }
+    return dir;
+}
+
+/**
+ * 返回某个目录的代号记录文件
+ * @param state 状态目录
+ * @param dir 当前目录
+ * @returns 记录文件路径
+ */
+function cacheFile(state: string, dir: string): string {
+    return join(state, "slug-cache", dir.replace(/\//g, "_"));
+}
+
+/**
+ * 预先写入某个目录的代号记录
+ * @param state 状态目录
+ * @param dir 当前目录
+ * @param slug 记录的代号
+ */
+function seedCache(state: string, dir: string, slug: string): void {
+    mkdirSync(join(state, "slug-cache"), {recursive: true});
+    writeFileSync(cacheFile(state, dir), slug);
+}
+
+describe("project slug from the Git remote", () => {
+    test("https and ssh remotes with or without .git give owner-repo", () => {
+        const fx = sandbox();
+        for (const [name, origin] of [
+            ["a", "https://github.com/acme/widgets.git"],
+            ["b", "https://github.com/acme/widgets"],
+            ["c", "git@github.com:acme/widgets.git"],
+        ] as const) {
+            expect(slugIn(makeRepo(join(fx.fixtures, name), origin), fx)).toBe("acme-widgets");
+        }
     });
 
-    test("matches the slug derived from the Git remote", () => {
-        const remote = Bun.spawnSync(["git", "remote", "get-url", "origin"], {
-            cwd: ROOT,
-            stdout: "pipe",
-            stderr: "pipe",
-        });
-        const url = remote.stdout.toString().trim();
-        expect(cli()).toBe(cli(url));
+    test("a git worktree of a clone resolves to the clone's owner-repo", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "clone"), "https://github.com/acme/widgets.git");
+        git(["-C", repo, "commit", "-q", "--allow-empty", "-m", "init"]);
+        const worktree = join(fx.fixtures, "worktree");
+        git(["-C", repo, "worktree", "add", "-q", "-b", "wt", worktree]);
+        expect(slugIn(worktree, fx)).toBe("acme-widgets");
     });
 
-    test("removes path traversal segments", () => {
-        expect(slugify("../../../etc")).toBe("etc");
-        expect(slugify("../../../etc")).not.toContain("/");
-        expect(slugify("../../../etc")).not.toContain("..");
+    test("a nested inner repo, with or without its own remote, resolves to the outer repo", () => {
+        const fx = sandbox();
+        const outer = makeRepo(join(fx.fixtures, "outer"), "https://github.com/acme/outer.git");
+        expect(slugIn(makeRepo(join(outer, "vendor", "plain")), fx)).toBe("acme-outer");
+        expect(slugIn(makeRepo(join(outer, "vendor", "own"), "https://github.com/other/inner.git"), fx)).toBe("acme-outer");
     });
 
-    test("blocks path traversal when building the project directory", () => {
-        expect(projectDir("../../../etc")).toBe("~/.parax/projects/etc");
-        expect(projectDir("../../../etc")).not.toContain("..");
+    test("a stray empty .git above a real clone does not replace its remote", () => {
+        const fx = sandbox();
+        const strayHome = join(fx.fixtures, "strayhome");
+        mkdirSync(join(strayHome, ".git"), {recursive: true});
+        expect(slugIn(makeRepo(join(strayHome, "git", "proj"), "https://github.com/acme/widgets"), fx)).toBe("acme-widgets");
     });
 
-    test("project directories follow the current state root without changing slug sanitization", () => {
+    test("an origin of .. falls back to the directory name", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "dotty"), "..");
+        expect(slugIn(repo, fx)).toBe("dotty");
+        expect(readFileSync(cacheFile(fx.state, repo), "utf8")).toBe("dotty");
+    });
+});
+
+describe("project slug without a remote", () => {
+    test("a subdirectory with only build output resolves to the outermost project root", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "loadout"));
+        mkdirSync(join(repo, "site", ".vercel"), {recursive: true});
+        expect(slugIn(join(repo, "site"), fx)).toBe("loadout");
+        const wrapper = join(fx.fixtures, "wrapper");
+        mkdirSync(join(wrapper, "pkg", "node_modules"), {recursive: true});
+        writeFileSync(join(wrapper, "package.json"), "{}\n");
+        expect(slugIn(join(wrapper, "pkg"), fx)).toBe("wrapper");
+    });
+
+    test("a README marks the root only when no stronger marker exists on the way up", () => {
+        const fx = sandbox();
+        const weak = join(fx.fixtures, "docs-root");
+        mkdirSync(join(weak, "app", ".vercel"), {recursive: true});
+        writeFileSync(join(weak, "README.md"), "# docs\n");
+        expect(slugIn(join(weak, "app"), fx)).toBe("docs-root");
+        const parent = join(fx.fixtures, "readme-parent");
+        mkdirSync(parent, {recursive: true});
+        writeFileSync(join(parent, "README.md"), "# parent\n");
+        expect(slugIn(makeRepo(join(parent, "vendored")), fx)).toBe("vendored");
+    });
+
+    test("with no marker anywhere the current directory name is used", () => {
+        const fx = sandbox();
+        const plain = join(fx.fixtures, "plain-folder");
+        mkdirSync(plain);
+        expect(slugIn(plain, fx)).toBe("plain-folder");
+    });
+
+    test("a project root whose name has no allowed characters falls back to the current directory name", () => {
+        const fx = sandbox();
+        const web = join(makeRepo(join(fx.fixtures, "项目")), "web");
+        mkdirSync(web);
+        expect(slugIn(web, fx)).toBe("web");
+        expect(readFileSync(cacheFile(fx.state, web), "utf8")).toBe("web");
+    });
+
+    test("a directory name with no allowed characters gives unknown and writes no record", () => {
+        const fx = sandbox();
+        const named = join(fx.fixtures, "项目");
+        mkdirSync(named);
+        expect(slugIn(named, fx)).toBe("unknown");
+        expect(existsSync(cacheFile(fx.state, named))).toBe(false);
+    });
+});
+
+describe("project slug records", () => {
+    test("PARAX_PROJECT_SLUG wins over every other source and writes no record", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "repo"), "https://github.com/acme/widgets.git");
+        expect(slugIn(repo, fx, {PARAX_PROJECT_SLUG: "forced;name"})).toBe("forcedname");
+        expect(existsSync(cacheFile(fx.state, repo))).toBe(false);
+    });
+
+    test("a fresh slug is recorded under the state directory", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "repo"), "https://github.com/acme/widgets.git");
+        expect(slugIn(repo, fx)).toBe("acme-widgets");
+        expect(readFileSync(cacheFile(fx.state, repo), "utf8")).toBe("acme-widgets");
+    });
+
+    test("a repo that adopted a remote after first use keeps its recorded slug", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "stickyproj"), "https://github.com/x/y.git");
+        seedCache(fx.state, repo, "stickyproj");
+        expect(slugIn(repo, fx)).toBe("stickyproj");
+        expect(readFileSync(cacheFile(fx.state, repo), "utf8")).toBe("stickyproj");
+    });
+
+    test("a subdirectory recorded under its own name is recomputed to the project root", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "loadout"));
+        const site = join(repo, "site");
+        mkdirSync(site);
+        seedCache(fx.state, site, "site");
+        expect(slugIn(site, fx)).toBe("loadout");
+        expect(readFileSync(cacheFile(fx.state, site), "utf8")).toBe("loadout");
+    });
+
+    test("a record left by a stray .git ancestor is recomputed to owner-repo", () => {
+        const fx = sandbox();
+        const strayHome = join(fx.fixtures, "strayhome");
+        mkdirSync(join(strayHome, ".git"), {recursive: true});
+        const repo = makeRepo(join(strayHome, "git", "proj"), "https://github.com/acme/widgets");
+        seedCache(fx.state, repo, "strayhome");
+        expect(slugIn(repo, fx)).toBe("acme-widgets");
+        expect(readFileSync(cacheFile(fx.state, repo), "utf8")).toBe("acme-widgets");
+    });
+
+    test("a record of a package.json wrapper root is kept", () => {
+        const fx = sandbox();
+        const wrapper = join(fx.fixtures, "wrapperproj");
+        mkdirSync(wrapper);
+        writeFileSync(join(wrapper, "package.json"), "{}\n");
+        const inner = makeRepo(join(wrapper, "apps", "web"), "https://github.com/acme/web.git");
+        seedCache(fx.state, inner, "wrapperproj");
+        expect(slugIn(inner, fx)).toBe("wrapperproj");
+    });
+
+    test("a record is reduced to allowed characters before use", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "repo"));
+        seedCache(fx.state, repo, "evil;$(rm -rf x)`name`");
+        expect(slugIn(repo, fx)).toBe("evilrm-rfxname");
+        expect(readFileSync(cacheFile(fx.state, repo), "utf8")).toBe("evilrm-rfxname");
+    });
+});
+
+describe("project directories", () => {
+    test("project directories keep valid slugs as given and drop path separators", () => {
+        for (const slug of ["skills-parax", "owner-repo", "my--repo", "a.b_c-d", "unknown"]) {
+            expect(projectDir(slug)).toBe(`~/.parax/projects/${slug}`);
+        }
+        expect(projectDir("../../../etc")).toBe("~/.parax/projects/......etc");
+        expect(projectDir("..")).toBe("~/.parax/projects/unknown");
+    });
+
+    test("project directories follow the current state root", () => {
         const original = process.env.PARAX_STATE_ROOT;
         try {
-            process.env.PARAX_STATE_ROOT = "/tmp/parax-custom-state/";
-            expect(projectDir("../../../etc")).toBe("/tmp/parax-custom-state/projects/etc");
-            process.env.PARAX_STATE_ROOT = "/tmp/parax-other-state";
-            expect(projectDir("owner-repo")).toBe("/tmp/parax-other-state/projects/owner-repo");
+            process.env.PARAX_STATE_ROOT = "/tmp/parax-custom-state";
+            expect(projectDir("owner-repo")).toBe("/tmp/parax-custom-state/projects/owner-repo");
             process.env.PARAX_STATE_ROOT = "";
             expect(projectDir("owner-repo")).toBe("~/.parax/projects/owner-repo");
         } finally {
@@ -115,90 +295,110 @@ describe("project slug", () => {
         }
     });
 
-    test("keeps valid project slugs idempotent", () => {
-        for (const slug of ["skills-parax", "owner-repo", "a.b_c-d", "unknown"]) {
-            expect(slugify(slug)).toBe(slug);
-            expect(projectDir(slug)).toBe(`~/.parax/projects/${slug}`);
-        }
-    });
+    test("every command that writes project state lands in the directory the startup script prints", () => {
+        const fx = sandbox();
+        const outer = makeRepo(join(fx.fixtures, "outer"), "https://github.com/acme/outer.git");
+        const inner = makeRepo(join(outer, "vendor", "own"), "https://github.com/other/inner.git");
+        git(["-C", inner, "commit", "-q", "--allow-empty", "-m", "init"]);
+        const subdir = join(inner, "packages", "web");
+        mkdirSync(subdir, {recursive: true});
+        const fakeBin = join(fx.home, "bin");
+        mkdirSync(fakeBin);
+        writeFileSync(join(fakeBin, "codex"), [
+            "#!/usr/bin/env bun",
+            "if (process.argv[2] === \"--version\") {",
+            "    console.log(\"codex-cli 1.0.0\");",
+            "    process.exit(0);",
+            "}",
+            "console.log(JSON.stringify({type: \"thread.started\", thread_id: process.env.FAKE_SESSION_ID}));",
+            "console.log(JSON.stringify({type: \"item.completed\", item: {type: \"agent_message\", text: \"done\"}}));",
+            "console.log(JSON.stringify({type: \"turn.completed\", usage: {input_tokens: 1, cached_input_tokens: 0, output_tokens: 1, reasoning_output_tokens: 0}}));",
+            "",
+        ].join("\n"), {mode: 0o755});
+        mkdirSync(join(fx.home, ".codex"));
+        writeFileSync(join(fx.home, ".codex", "auth.json"), "{}\n");
+        const slug = slugIn(subdir, fx);
+        expect(slug).toBe("acme-outer");
+        const project = join(fx.state, "projects", slug);
 
-    test("extracts owner and repository from common Git URL forms", () => {
-        expect(slugify("git@github.com:owner/repo.git")).toBe("owner-repo");
-        expect(slugify("https://github.com/owner/repo.git")).toBe("owner-repo");
-        expect(slugify("ssh://git@host.com/owner/repo")).toBe("owner-repo");
-        expect(slugify("github.com:owner/repo.git")).toBe("owner-repo");
-    });
-
-    test("does not parse Windows drive paths as SCP addresses", () => {
-        expect(slugify("C:/Users/x/proj")).toBe("proj");
-    });
-
-    test("uses the final segment of an ordinary directory path", () => {
-        expect(slugify("/home/user/myproject")).toBe("myproject");
-    });
-
-    test("emits only safe slug characters", () => {
-        const dirty = slugify("a/b\\c;d`e$f'g\"h i");
-        expect(dirty).toMatch(/^[a-zA-Z0-9._-]*$/);
-    });
-});
-
-describe("project slug resolution without origin", () => {
-    test("uses the repository root name from a subdirectory", () => {
-        const fx = originlessRepo();
-        const env = {HOME: fx.home, PARAX_STATE_ROOT: fx.state};
-        expect(runIn(fx.subdir, env, [BIN])).toBe("originless-project");
-        expect(runIn(fx.repo, env, [BIN])).toBe("originless-project");
-    });
-
-    test("uses the current directory name outside a Git repository", () => {
-        const root = realpathSync(mkdtempSync(join(tmpdir(), "parax-slug-plain-")));
-        dirs.push(root);
-        const plain = join(root, "plain-folder");
-        mkdirSync(plain);
-        const env = {HOME: root, PARAX_STATE_ROOT: join(root, "state"), GIT_CEILING_DIRECTORIES: root};
-        expect(runIn(plain, env, [BIN])).toBe(basename(plain));
-    });
-
-    test("stores the Plan and the Decision Log of a subdirectory run under one project directory", () => {
-        const fx = originlessRepo();
-        const env = {HOME: fx.home, PARAX_STATE_ROOT: fx.state};
         const sections = Object.fromEntries([
             "motivation", "constraints", "narrowestWedge", "nonGoals", "premises",
             "approachesConsidered", "recommendedApproach", "risksAndDrawbacks", "dependencies",
             "openQuestions", "successCriteria", "distributionPlan", "nextSteps",
         ].map((field) => [field, null]));
-        runIn(fx.subdir, env, [join(ROOT, "bin/parax-plan.ts"), "publish"], JSON.stringify({
+        const published = run(subdir, fx, ["bun", join(ROOT, "bin/parax-plan.ts"), "publish"], {}, JSON.stringify({
             problemStatement: "Publish from a subdirectory.",
             ...sections,
             independentReviewEvidence: null,
         }));
-        runIn(fx.subdir, env, [join(ROOT, "bin/parax-decision.ts"), "write"], JSON.stringify({
+        expect(published.code, published.err).toBe(0);
+        const plan = join(project, readdirSync(project).find((name) => /-main-plan-\d{8}-\d{6}\.md$/.test(name))!);
+        writeFileSync(plan, `${readFileSync(plan, "utf8")}\n## Implementation Tasks\n\n_No new tasks from plan-review._\n`);
+        const tasks = run(subdir, fx, ["bun", join(ROOT, "bin/parax-phase-tasks.ts"), "publish", "plan-review", plan, plan]);
+        expect(tasks.code, tasks.err).toBe(0);
+        const restore = run(subdir, fx, ["bun", join(ROOT, "bin/parax-plan-restore.ts"), "capture", plan]);
+        expect(restore.code, restore.err).toBe(0);
+        const codex = run(subdir, fx, ["bun", join(ROOT, "bin/parax-codex.ts"), "run", "consult", "low"], {
+            PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+            CODEX_HOME: join(fx.home, ".codex"),
+            REPO_ROOT: inner,
+            PARAX_CODEX_EXPLICIT: "1",
+            CODEX_SAVE_SESSION: "1",
+            FAKE_SESSION_ID: "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90c",
+        }, "Review this.");
+        expect(codex.code, codex.err).toBe(0);
+        const decided = run(subdir, fx, ["bun", join(ROOT, "bin/parax-decision.ts"), "write"], {}, JSON.stringify({
             decision: "Keep one project directory",
-            rationale: "Every consumer derives the project from the repository root",
+            rationale: "Every command derives the project the same way",
             scope: "repo",
             source: "user",
             confidence: 8,
         }));
+        expect(decided.code, decided.err).toBe(0);
 
-        expect(readdirSync(join(fx.state, "projects"))).toEqual(["originless-project"]);
-        const project = join(fx.state, "projects", "originless-project");
-        expect(readdirSync(project).some((name) => /-main-plan-\d{8}-\d{6}\.md$/.test(name))).toBe(true);
-        expect(existsSync(join(project, "decisions.jsonl"))).toBe(true);
+        expect(readdirSync(join(fx.state, "projects"))).toEqual([slug]);
+        const names = readdirSync(project);
+        for (const written of [
+            /^tasks-plan-review-\d{8}-\d{6}\.jsonl$/,
+            /^main-autoplan-restore-\d{8}-\d{6}\.md$/,
+            /^codex-session\.json$/,
+            /^decisions\.jsonl$/,
+        ]) {
+            expect(names.some((name) => written.test(name)), String(written)).toBe(true);
+        }
     });
 });
 
-describe("branch name sanitization", () => {
-    test("converts slashes and uppercase letters to lowercase hyphens", () => {
-        expect(sanitizeBranch("feature/Auth")).toBe("feature-auth");
+describe("command line", () => {
+    test("prints the slug without arguments and rejects other arguments", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "repo"), "https://github.com/acme/widgets.git");
+        expect(slugIn(repo, fx)).toBe("acme-widgets");
+        const rejected = run(repo, fx, ["bun", BIN, "https://github.com/other/name.git"]);
+        expect(rejected.code).toBe(1);
+        expect(rejected.err).toContain("usage: parax-slug.ts [branch <name>]");
     });
 
-    test("returns unknown for empty or invalid input", () => {
+    test("the branch subcommand uses the branch sanitizer", () => {
+        const fx = sandbox();
+        const result = run(fx.fixtures, fx, ["bun", BIN, "branch", "feature/Auth"]);
+        expect(result.code, result.err).toBe(0);
+        expect(result.out).toBe("feature-auth");
+    });
+});
+
+describe("name sanitization", () => {
+    test("branch names become lowercase hyphenated segments, or unknown", () => {
+        expect(sanitizeBranch("feature/Auth")).toBe("feature-auth");
         expect(sanitizeBranch("")).toBe("unknown");
         expect(sanitizeBranch("///")).toBe("unknown");
     });
 
-    test("uses the same sanitizer in the branch subcommand", () => {
-        expect(cli("branch", "feature/Auth")).toBe("feature-auth");
+    test("user names keep only safe file name characters", () => {
+        expect(slugify("john.doe")).toBe("john.doe");
+        expect(slugify("a/b\\c;d`e$f'g\"h i")).toMatch(/^[a-zA-Z0-9._-]+$/);
+        expect(slugify("../../../etc")).not.toContain("/");
+        expect(slugify("..")).toBe("unknown");
+        expect(slugify("")).toBe("unknown");
     });
 });

@@ -514,11 +514,15 @@ Continue the current step with the actual result. If writing or readback fails, 
 After writing the current review record, generate the Dashboard and Review Report together. When both
 Claude and Codex reviewed and this session shows how their findings compare, set `CROSS_MODEL` to that
 overlap analysis in one line; otherwise leave it empty. TypeScript prints it as the report's CROSS-MODEL
-line before VERDICT; the Dashboard does not show it.
+line before VERDICT; the Dashboard does not show it. For each decision this review leaves open, add one
+`--unresolved '<item>'` argument before `|| exit $?`, one line per item in the user's language; add
+none when nothing is open. TypeScript lists these items in the report's final unresolved-decisions status
+together with the unresolved count from the other review types; the Dashboard does not show them.
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
-bun ${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" --cross-model "${CROSS_MODEL:-}" || exit $?
+bun ${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" --review plan-design-review \
+  --cross-model "${CROSS_MODEL:-}" || exit $?
 ```
 
 Retain the complete returned object as `REVIEW_OUTPUT`. Its closed shape is
@@ -559,11 +563,13 @@ Voice, Plan Eng Review, Plan Design Review, Plan Case Review, and Codex Review r
 uses this branch's `codex-review` records, which carry no Plan, and says it is this branch's result. Outside Voice includes only the selected Plan's
 `outside-voice` records with `phase:"plan-review"` or `phase:"plan-eng-review"`, counting both and
 displaying the latest. The report uses the latest fresh Plan Review,
-Plan Design Review, Plan Case Review, and Plan Eng Review to list clean reviews and sum their unresolved decisions.
+Plan Design Review, Plan Case Review, and Plan Eng Review to list clean reviews.
 It appends `eng review required` when Eng Review is not clean and not skipped globally. This summary
 neither changes any review's status nor requires another review to pass before this Skill completes.
-TypeScript also owns the applicable CODEX summary, VERDICT, MODE, SCOPE, and final
-`NO UNRESOLVED DECISIONS` or `UNRESOLVED DECISIONS: N` line. The CROSS-MODEL line appears only when
+TypeScript also owns the applicable CODEX summary, VERDICT, MODE, SCOPE, and the final unresolved-decisions
+status: the unbolded `NO UNRESOLVED DECISIONS`, or a `**UNRESOLVED DECISIONS:**` block with one bullet per
+open item the Review Status step passed for this review, followed by `+ N unresolved from prior reviews`
+when the other review types' latest fresh records still leave N > 0 unresolved. The CROSS-MODEL line appears only when
 the Review Status step passed a one-line overlap analysis to render-report; TypeScript places it before VERDICT.
 
 Set `REVIEW_REPORT_TEMP` to the exact `REVIEW_OUTPUT.reportPath`, then prepare a new complete revision:

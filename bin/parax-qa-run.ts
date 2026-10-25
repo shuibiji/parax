@@ -30,9 +30,9 @@ import {
 } from "../lib/qa-execution.ts";
 import {
     checkPlanArtifactShape,
-    extractCaseReport,
     extractApprovedMockups,
 } from "../lib/plan-artifact.ts";
+import {readPlanCase} from "./parax-review-log.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
 // QA 运行 CLI 支持的命令
@@ -300,7 +300,7 @@ function planEvidence(pathValue: string | null): {
     }
     const design = extractApprovedMockups(text);
     const paths = [...new Set(design.map((item) => item.path))];
-    const caseBody = extractCaseReport(text);
+    const caseBody = readPlanCase(basename(path), text, slug())?.body ?? null;
     if (caseBody !== null) {
         const caseProblems = checkCaseShape(caseBody);
         const visualProblems = checkCaseVisualTargets(caseBody, paths);

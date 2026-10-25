@@ -162,7 +162,9 @@ describe("routing probe", () => {
         writeFileSync(file, "## Skill routing\n\nMy own rules\n", "utf8");
         expect(runProbe(host)).toContain("RESULT: yes false");
         writeFileSync(file, Buffer.from([0xff, 0x0a]));
-        expect(runProbe(host)).toContain("RESULT: error false");
+        const unreadable = runProbe(host);
+        expect(unreadable).toContain("RESULT: error false");
+        expect(unreadable).toContain(`ROUTING_STATUS: routing command failed: routing instructions are not valid UTF-8 at ${file}`);
         writeRouting(join(sandbox, project), host);
         expect(runProbe(host)).toContain("RESULT: error false");
     });

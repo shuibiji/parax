@@ -45,7 +45,7 @@ echo "SLUG: $SLUG"
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 echo "REPO_ROOT: $REPO_ROOT"
 
-ROUTING_STATE=$(bun "${PARAX_ROOT}/bin/parax-routing-write.ts" status --host claude --project-root "$REPO_ROOT")
+ROUTING_STATE=$(bun "${PARAX_ROOT}/bin/parax-routing-write.ts" status --host claude --project-root "$REPO_ROOT" 2>&1)
 ROUTING_STATUS=$?
 if [ "$ROUTING_STATUS" -eq 0 ]; then
   HAS_ROUTING="yes"
@@ -168,7 +168,7 @@ run no setting command and write no marker. After the user chooses, run the chos
 Use the user's current language for every user-visible message below. Keep Skill names, commands,
 status tokens, and the workflow sequence unchanged. The preamble script already wrote the markers;
 `ACTIVATED` and `FIRST_LOOP_SHOWN` are the values from before that write, so show each tip based
-on them and run no marker command yourself.
+on them.
 
 If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty
 `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific heads-up derived from
@@ -273,9 +273,8 @@ Direct and concrete. In engineering work, name the file, function, command, and
 user-visible impact when relevant. Lead with the point and leave out filler.
 
 Match the wording and tone to the user, audience, purpose, and situation. Avoid canned AI phrasing
-and needless formality. Do not avoid an accurate term or natural punctuation merely because it
-appears in a style list. Keep paragraphs only as short as clarity allows. State the next action only
-when there is one.
+and needless formality. No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive,
+nuanced, multifaceted. Short paragraphs. End with what to do.
 
 The user has context you do not. Cross-model agreement is a recommendation, not a decision. The user decides.
 ## AI Knows a Lot. It Is Still a Dumbass.

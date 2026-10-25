@@ -1318,7 +1318,7 @@ describe("plan artifact CLI", () => {
         expect(readFileSync(fx.plan, "utf8")).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
     });
 
-    test("stages CASE and review report updates before one durable publication", () => {
+    test("drops the embedded CASE when the staged review report is replaced and publishes the report last", () => {
         const {dir, plan, body} = fixture();
         const current = readFileSync(plan, "utf8");
         const report = join(dir, "review.md");
@@ -1336,12 +1336,15 @@ describe("plan artifact CLI", () => {
             stderr: "",
         });
         expect(readFileSync(plan, "utf8")).toBe(current);
-        expect(readFileSync(staged.body, "utf8")).toContain("## PARAX REVIEW REPORT");
-        expect(readFileSync(staged.body, "utf8")).toContain("## PARAX CASE REPORT");
+        expect(readFileSync(staged.body, "utf8")).not.toContain("## PARAX CASE REPORT");
 
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
-        expect(readFileSync(plan, "utf8")).toContain("## PARAX REVIEW REPORT");
-        expect(readFileSync(plan, "utf8")).toContain("## PARAX CASE REPORT");
+        const published = run("read-published", plan);
+        expect(published.status, published.stderr).toBe(0);
+        const snapshot = JSON.parse(published.stdout) as {body: string; caseReport: string | null};
+        expect((snapshot.body.match(/^## .+$/gm) ?? []).at(-1)).toBe("## PARAX REVIEW REPORT");
+        expect(snapshot.body).not.toContain("## PARAX CASE REPORT");
+        expect(snapshot.caseReport).toBeNull();
     });
 
     test("rejects an empty staged Plan revision without changing the selected Plan", () => {

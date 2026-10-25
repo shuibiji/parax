@@ -146,6 +146,13 @@ describe("gen-design-runtime", () => {
     test("only Shotgun may remove an explicitly rejected failed item", () => {
         expect(genDesignSetup({...ctx, skillName: "design-shotgun"})).toContain("Only after explicit user agreement");
         expect(genDesignSetup({...ctx, skillName: "design-consultation"})).toContain("A/B/C must all succeed");
+        expect(genDesignSetup({...ctx, skillName: "plan-design-review"})).toContain("A/B/C must all be generated before the Board.");
+    });
+    test("only PDR keeps an image the user declined to regenerate on the Board", () => {
+        expect(genDesignShotgunLoop({...ctx, skillName: "plan-design-review"}).replace(/\s+/g, " "))
+            .toContain("an image the user kept after a failed inspection stays in the list");
+        expect(genDesignShotgunLoop({...ctx, skillName: "design-consultation"}))
+            .toContain("Publish only after each listed item passed the steps above:");
     });
     test.each(["design-shotgun", "design-consultation", "plan-design-review"])("%s retains feedback identity and applicable Taste", (skillName) => {
         const output = genDesignShotgunLoop({...ctx, skillName});
@@ -254,7 +261,7 @@ describe("gen-design-runtime", () => {
         const output = genDesignSetup({...ctx, skillName}).replace(/\s+/g, " ");
         expect(output).toContain("headings, labels and body copy are legible with no misspellings; every required element is present; the layout and interface are coherent and look like a real product interface rather than a collage");
         expect(output).toContain(skillName === "plan-design-review"
-            ? "A concrete problem counts as a failed inspection: flag that image and offer to regenerate it."
+            ? "A concrete problem counts as a failed inspection: flag that image with its issue and offer to regenerate it; when the user declines, keep the image for the Board."
             : "A concrete problem counts as a failed inspection: regenerate that image.");
     });
 

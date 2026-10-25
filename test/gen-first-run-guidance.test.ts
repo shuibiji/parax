@@ -31,9 +31,4 @@ describe("genFirstRunGuidance", () => {
     test("skips when both values are yes", () => {
         expect(OUTPUT).toContain("Skip this section if `ACTIVATED` and `FIRST_LOOP_SHOWN` are both `yes`.");
     });
-
-    test("runs no marker command because the preamble script wrote the markers", () => {
-        expect(OUTPUT).toContain("run no marker command yourself");
-        expect(OUTPUT).not.toContain("touch");
-    });
 });

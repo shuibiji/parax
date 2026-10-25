@@ -12,7 +12,7 @@ export function genFirstRunGuidance(): string {
 Use the user's current language for every user-visible message below. Keep Skill names, commands,
 status tokens, and the workflow sequence unchanged. The preamble script already wrote the markers;
 \`ACTIVATED\` and \`FIRST_LOOP_SHOWN\` are the values from before that write, so show each tip based
-on them and run no marker command yourself.
+on them.
 
 If \`ACTIVATED\` is \`no\` (first skill run on this machine) AND the preamble printed a non-empty
 \`FIRST_TASK:\` value that is NOT \`nongit\`: show ONE short, project-specific heads-up derived from

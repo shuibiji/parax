@@ -684,14 +684,18 @@ describe("visual comparison artifact", () => {
     test("initializes and compares the exact Plan image through the CLI", () => {
         const fx = fixture();
         const plan = join(fx.root, "tester-main-plan-20260908-100000.md");
-        writeFileSync(plan, replaceApprovedMockups(
-            `# Plan\n\n## PARAX CASE REPORT\n\n### S1: Dashboard ready\n<!-- parax-visual-target: ${fx.target} -->\nGiven the user opens the dashboard\nWhen the page loads\nThen the primary action is visible\n`,
-            {mockups: [{screen: "Dashboard", path: fx.target, direction: "Calm", notes: "Keep the primary action visible"}]},
-        ));
+        writeFileSync(plan, replaceApprovedMockups("# Plan\n", {
+            mockups: [{screen: "Dashboard", path: fx.target, direction: "Calm", notes: "Keep the primary action visible"}],
+        }));
+        writeFileSync(
+            join(fx.root, "projects", "owner-repo", "tester-main-case-20260908-100000.md"),
+            `### S1: Dashboard ready\n<!-- parax-visual-target: ${fx.target} -->\nGiven the user opens the dashboard\nWhen the page loads\nThen the primary action is visible\n`,
+        );
         const env = {
             ...process.env,
             HOME: join(fx.root, "home"),
             PARAX_STATE_ROOT: fx.root,
+            SLUG: "owner-repo",
             TMPDIR: join(fx.root, "tmp"),
             VISUAL_COMPARISON_RUN_DIR: fx.runDir,
             VISUAL_COMPARISON_PLAN_FILE: plan,

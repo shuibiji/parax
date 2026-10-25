@@ -15,7 +15,6 @@ import {
 import {basename, join, resolve} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
-import {checkCaseVisualTargets} from "../lib/case-visual-target.ts";
 import {extractReviewReport} from "../lib/plan-artifact.ts";
 import {collaborationPaths, paraxStateRoot} from "../lib/project-settings.ts";
 import {getConfigValue} from "./parax-config.ts";
@@ -570,13 +569,13 @@ export const REVIEW_LOG_SUBCOMMANDS = [
     "write-design-outside-voices",
     "write-autoplan",
     "read-plan-case",
-    "write-plan-case",
-    "dashboard",
     "render-report",
     "read",
 ] as const;
 // 评审记录子命令
 type ReviewLogSubcommand = (typeof REVIEW_LOG_SUBCOMMANDS)[number];
+// render-report 的 --review 能填的规划评审
+const PLAN_REPORT_REVIEWS: readonly string[] = ["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"];
 
 /**
  * 校验字符串枚举字段
@@ -1391,7 +1390,9 @@ export type ReviewLogArgvParseResult =
         inputPath?: string;
         planPath?: string;
         branchOnly?: boolean;
+        review?: string;
         crossModel?: string;
+        unresolvedItems?: string[];
     }}
     | {ok: false; error: string};
 
@@ -1405,7 +1406,7 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
     if (!(REVIEW_LOG_SUBCOMMANDS as readonly string[]).includes(rawCmd)) {
         return {ok: false, error: `unknown subcommand (${REVIEW_LOG_SUBCOMMANDS.join(" | ")})`};
     }
-    if (rawCmd === "write-autoplan" || rawCmd === "write-plan-case") {
+    if (rawCmd === "write-autoplan") {
         if (args.length !== 2 || args.some((arg) => arg === "")) {
             return {
                 ok: false,
@@ -1424,13 +1425,34 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
     if (rawCmd === "write-design-outside-voices" && args.length === 0) {
         return {ok: true, value: {cmd: rawCmd}};
     }
-    if (rawCmd === "render-report" && args.length === 3 && args[0] !== "" && args[1] === "--cross-model") {
-        if (/[\r\n]/.test(args[2]!)) {
+    if (rawCmd === "render-report") {
+        const [planPath = "", reviewFlag, review = "", crossModelFlag, crossModel = "", ...rest] = args;
+        if (
+            planPath === "" || reviewFlag !== "--review" || !PLAN_REPORT_REVIEWS.includes(review)
+            || crossModelFlag !== "--cross-model" || args.length < 5 || rest.length % 2 !== 0
+            || rest.some((arg, index) => index % 2 === 0 && arg !== "--unresolved")
+        ) {
+            return {
+                ok: false,
+                error: `render-report requires <plan.md> --review <${PLAN_REPORT_REVIEWS.join("|")}> --cross-model <line> [--unresolved <item>]...`,
+            };
+        }
+        if (/[\r\n]/.test(crossModel)) {
             return {ok: false, error: "render-report --cross-model must be one line"};
+        }
+        const unresolvedItems = rest.filter((_, index) => index % 2 === 1);
+        if (unresolvedItems.some((item) => /[\r\n]/.test(item))) {
+            return {ok: false, error: "render-report --unresolved must be one line"};
         }
         return {
             ok: true,
-            value: {cmd: rawCmd, planPath: resolve(args[0]!), crossModel: args[2]!.trim()},
+            value: {
+                cmd: rawCmd,
+                planPath: resolve(planPath),
+                review,
+                crossModel: crossModel.trim(),
+                unresolvedItems: unresolvedItems.map((item) => item.trim()).filter((item) => item !== ""),
+            },
         };
     }
     if (
@@ -1438,8 +1460,6 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
         || rawCmd === "write-plan-review"
         || rawCmd === "write-plan-design-review"
         || rawCmd === "write-design-outside-voices"
-        || rawCmd === "dashboard"
-        || rawCmd === "render-report"
     ) {
         if (args.length !== 1 || args[0] === "") {
             return {
@@ -1721,8 +1741,6 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
 interface BoundReviewPlan {
     planPath: string;
     planBasename: string;
-    approvedMockupPaths: string[];
-    caseReport: string | null;
     body: string;
 }
 
@@ -1736,8 +1754,6 @@ function validateReviewPlan(rawPlanPath: string): BoundReviewPlan {
     return {
         planPath: snapshot.planPath,
         planBasename: basename(snapshot.planPath),
-        approvedMockupPaths: snapshot.approvedMockups.map((mockup) => mockup.path),
-        caseReport: snapshot.caseReport,
         body: snapshot.body,
     };
 }
@@ -1804,10 +1820,7 @@ function reviewCommitDrift(commit: unknown, head: string): string {
         {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"},
     );
     const count = result.exitCode === 0 ? result.stdout.toString().trim() : "";
-    if (!/^\d+$/.test(count)) {
-        throw new Error("REVIEW_DASHBOARD: CANNOT_CHECK_COMMIT_DRIFT");
-    }
-    return `${count} commits`;
+    return /^\d+$/.test(count) ? `${count} commits` : "unknown, may be stale";
 }
 
 /**
@@ -1897,16 +1910,21 @@ function reportRow(
 }
 
 /**
- * 读取当前计划的独立 CASE 链接
- * @param plan 已严格读取的计划
+ * 按准确计划找到对应的独立 CASE，并核对评审报告里的链接
+ * @param planBasename 计划的规范文件名
+ * @param planBody 计划正文
  * @param slug 项目标识
- * @returns 实际产物的 Markdown 链接或空值
+ * @returns CASE 路径和正文，文件和链接都没有时为空值
  */
-function reviewCaseLink(plan: BoundReviewPlan, slug: string): string {
+export function readPlanCase(
+    planBasename: string,
+    planBody: string,
+    slug: string,
+): {path: string; body: string} | null {
     // 只替换规范文件名末尾的产物类型
-    const caseName = plan.planBasename.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
+    const caseName = planBasename.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
     const path = join(paraxStateRoot(), "projects", slug, caseName);
-    const rows = (extractReviewReport(plan.body) ?? "").split("\n").filter((line) => /^\|\s*Plan Case Review\s*\|/.test(line));
+    const rows = (extractReviewReport(planBody) ?? "").split("\n").filter((line) => /^\|\s*Plan Case Review\s*\|/.test(line));
     const links = rows.flatMap((row) => [...row.matchAll(/\[[^\]]+\]\((?:<([^>]+)>|([^\s)]+))\)/g)]
         .map((match) => match[1] ?? match[2]));
     if (links.some((link) => link !== path)) {
@@ -1916,10 +1934,20 @@ function reviewCaseLink(plan: BoundReviewPlan, slug: string): string {
         if (links.length > 0) {
             throw new Error(`referenced CASE file is missing: ${path}`);
         }
-        return "";
+        return null;
     }
-    readStrictText(path, "CASE");
-    return `[${caseName}](<${path}>)`;
+    return {path, body: readStrictText(path, "CASE")};
+}
+
+/**
+ * 读取当前计划的独立 CASE 链接
+ * @param plan 已严格读取的计划
+ * @param slug 项目标识
+ * @returns 实际产物的 Markdown 链接或空值
+ */
+function reviewCaseLink(plan: BoundReviewPlan, slug: string): string {
+    const found = readPlanCase(plan.planBasename, plan.body, slug);
+    return found === null ? "" : `[${basename(found.path)}](<${found.path}>)`;
 }
 
 /**
@@ -1929,6 +1957,8 @@ function reviewCaseLink(plan: BoundReviewPlan, slug: string): string {
  * @param caseLink 当前计划的独立 CASE 链接
  * @param codexReviews 当前分支在有效期内的 Codex 评审记录
  * @param crossModel 模型交入的一行 Claude 与 Codex 发现比对结论，空值不写
+ * @param review 当前规划评审
+ * @param unresolvedItems 本次评审交入的未决项，每项一行
  * @returns 不含二级标题的 Markdown 正文
  */
 function renderReviewReport(
@@ -1937,6 +1967,8 @@ function renderReviewReport(
     caseLink: string,
     codexReviews: readonly Record<string, unknown>[],
     crossModel: string | undefined,
+    review: string,
+    unresolvedItems: readonly string[],
 ): string {
     const byType = (type: string) => records.filter((record) => record["type"] === type);
     const planReviews = byType("plan-review");
@@ -2035,11 +2067,24 @@ function renderReviewReport(
         `**SCOPE:** proposed ${latestPlan?.["scope_proposed"] ?? 0} · accepted ${latestPlan?.["scope_accepted"] ?? 0} · deferred ${latestPlan?.["scope_deferred"] ?? 0}`,
         "",
     );
-    const unresolved = [latestPlan, latestDesign, latestCase, latestEngineering]
-        .reduce((sum, record) => sum + Number(record?.["unresolved"] ?? 0), 0);
-    lines.push(unresolved === 0
-        ? "NO UNRESOLVED DECISIONS"
-        : `UNRESOLVED DECISIONS: ${unresolved}`);
+    // 当前评审这一类由本次逐项列出，不再计入此前评审的未决数
+    const priorUnresolved = ([
+        ["plan-review", latestPlan],
+        ["plan-design-review", latestDesign],
+        ["plan-case-review", latestCase],
+        ["plan-eng-review", latestEngineering],
+    ] as const)
+        .filter(([type]) => type !== review)
+        .reduce((sum, [, record]) => sum + Number(record?.["unresolved"] ?? 0), 0);
+    if (unresolvedItems.length === 0 && priorUnresolved === 0) {
+        lines.push("NO UNRESOLVED DECISIONS");
+    } else {
+        lines.push(
+            "**UNRESOLVED DECISIONS:**",
+            ...unresolvedItems.map((item) => `- ${item}`),
+            ...(priorUnresolved > 0 ? [`+ ${priorUnresolved} unresolved from prior reviews`] : []),
+        );
+    }
     return `${lines.join("\n")}\n`;
 }
 
@@ -2057,21 +2102,6 @@ function writeReviewReportTemp(content: string): string {
         throw new Error("REVIEW_REPORT: STRICT_READBACK_MISMATCH");
     }
     return path;
-}
-
-/**
- * 校验已发布计划中的 CASE 正文和视觉目标
- * @param plan 规范计划状态
- */
-function assertPublishedPlanCase(plan: BoundReviewPlan): void {
-    if (plan.caseReport === null) {
-        throw new Error("PLAN_CASE: MISSING_CASE_REPORT");
-    }
-    const problems = checkCaseVisualTargets(plan.caseReport, plan.approvedMockupPaths)
-        .map((problem) => `INVALID_CASE_VISUAL_TARGET: ${problem}`);
-    if (problems.length > 0) {
-        throw new Error(problems.join("\n"));
-    }
 }
 
 interface PlanCaseReviewState {
@@ -2167,27 +2197,6 @@ function readPlanCaseState(
                 commitsSince: commitsSinceReview(String(newestReview["commit"])),
             },
     };
-}
-
-/**
- * 严格读取 Plan Case 完成记录的语义输入
- * @param path 临时 JSON 输入路径
- * @returns 外部复核语义值
- */
-function readPlanCaseWriteInput(path: string): Record<string, unknown> {
-    const text = readReviewText(path, "Plan Case review input");
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(text);
-    } catch {
-        throw new Error("Plan Case review input must be valid JSON");
-    }
-    const root = strictInputObject(
-        parsed,
-        ["source", "consensusConfirmed", "consensusDisagree"],
-        "Plan Case review input",
-    );
-    return root;
 }
 
 /**
@@ -2393,7 +2402,7 @@ function dispatch(argv: readonly string[]): number {
         }
     }
 
-    if (cmd === "dashboard" || cmd === "render-report") {
+    if (cmd === "render-report") {
         try {
             const output = withFileLock(
                 parsed.value.planPath!,
@@ -2403,14 +2412,12 @@ function dispatch(argv: readonly string[]): number {
                     const records = freshReviewRecords(recordsForPlan(slug, plan.planBasename));
                     const skipEngReview = getConfigValue("skip_eng_review") === "true";
                     const dashboard = renderReviewDashboard(records, skipEngReview);
-                    if (cmd === "dashboard") {
-                        return dashboard;
-                    }
                     // Codex 评审记录不绑定计划，只取当前分支的
                     const codexReviews = freshReviewRecords(branchReviewRecords(slug))
                         .filter((record) => record["type"] === "codex-review");
                     const reportPath = writeReviewReportTemp(renderReviewReport(
                         records, skipEngReview, reviewCaseLink(plan, slug), codexReviews, parsed.value.crossModel,
+                        parsed.value.review!, parsed.value.unresolvedItems!,
                     ));
                     return `${JSON.stringify({dashboard, reportPath})}\n`;
                 },
@@ -2441,12 +2448,12 @@ function dispatch(argv: readonly string[]): number {
         }
     }
 
-    if (cmd === "write" || cmd === "write-autoplan" || cmd === "write-plan-case") {
+    if (cmd === "write" || cmd === "write-autoplan") {
         try {
             let written: ReviewWriteResult;
             if (cmd === "write") {
                 written = writeReviewRecords(slug, [readReviewStdin()], false);
-            } else if (cmd === "write-autoplan") {
+            } else {
                 written = withFileLock(
                     parsed.value.planPath!,
                     "Autoplan final Plan review ledger",
@@ -2457,28 +2464,6 @@ function dispatch(argv: readonly string[]): number {
                                 ? record
                                 : {...record, plan: plan.planBasename});
                         return writeReviewRecords(slug, inputs, true);
-                    },
-                );
-            } else {
-                written = withFileLock(
-                    parsed.value.planPath!,
-                    "Plan Case final review ledger",
-                    () => {
-                        const plan = validateReviewPlan(parsed.value.planPath!);
-                        assertPublishedPlanCase(plan);
-                        const input = readPlanCaseWriteInput(parsed.value.inputPath!);
-                        return writeReviewRecords(slug, [{
-                            type: "plan-case",
-                            status: "clean",
-                            plan: plan.planBasename,
-                        }, {
-                            type: "outside-voice",
-                            status: "clean",
-                            source: input["source"],
-                            phase: "plan-case",
-                            consensus_confirmed: input["consensusConfirmed"],
-                            consensus_disagree: input["consensusDisagree"],
-                        }], true);
                     },
                 );
             }

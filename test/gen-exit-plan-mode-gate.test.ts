@@ -22,7 +22,7 @@ describe("genExitPlanModeGate", () => {
 
     test("planning reviews require the rendered report and its status line", () => {
         const output = genExitPlanModeGate("plan-review");
-        expect(output).toContain("exactly `NO UNRESOLVED DECISIONS` or `UNRESOLVED DECISIONS: N`");
+        expect(output.replace(/\s+/g, " ")).toContain("the exact unbolded `NO UNRESOLVED DECISIONS`, or a bullet of a final `**UNRESOLVED DECISIONS:**` block");
         expect(output).toContain("`parax-review-log.ts render-report \"$PLAN_FILE\"` succeeded");
         expect(output).toContain("`REVIEW_OUTPUT.dashboard` was displayed before `REVIEW_OUTPUT.reportPath` was published");
     });

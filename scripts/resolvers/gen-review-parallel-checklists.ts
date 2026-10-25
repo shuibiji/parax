@@ -426,8 +426,8 @@ caller's permissions; an unanswered one stays undecided and is never recorded as
 ### Compute quality score
 
 Compute this at merge time, from THIS checklist round's merged non-advisory findings ONLY.
-The critical pass, gap sweep, scope-drift, completion-audit, and adversarial
-review are separate sources — they feed Fix-First and the verdict gate, never
+The critical pass, gap sweep, completion-audit, and adversarial review
+are separate sources — they feed Fix-First and the verdict gate, never
 this score:
 \`quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))\`
 Cap at 10. Each CRITICAL subtracts 2, each INFORMATIONAL subtracts 0.5.

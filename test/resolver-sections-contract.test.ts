@@ -342,7 +342,7 @@ describe("Plan review Exit Gate command alignment", () => {
             expect(output).toContain('parax-review-log.ts render-report "$PLAN_FILE"');
             expect(output).toContain("`REVIEW_OUTPUT.dashboard` was displayed");
             expect(output).toContain("`REVIEW_OUTPUT.reportPath` was published");
-            expect(output).toContain("`UNRESOLVED DECISIONS: N`");
+            expect(output).toContain("bullet of a final `**UNRESOLVED DECISIONS:**` block");
             expect(output).toContain("VERDICT, MODE, and SCOPE");
             expect(output).not.toContain('parax-review-log.ts dashboard "$PLAN_FILE"');
         });

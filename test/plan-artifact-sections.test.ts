@@ -82,15 +82,15 @@ describe("embedded plan CASE sections", () => {
         expect(checkPlanArtifactShape(second)).toEqual([]);
     });
 
-    test("keeps the review report immediately before CASE when rewriting either section", () => {
+    test("keeps the review report before CASE when writing CASE and drops CASE when writing the review report", () => {
         const malformedOrder = `# Plan\n\n${REVIEW_REPORT_HEADING}\n\nold review\n\n## Open Questions\nlate notes\n`;
         const withCase = replaceCaseReport(malformedOrder, CASE_A);
         expect(withCase).toMatch(/## Open Questions\nlate notes\n\n## PARAX REVIEW REPORT\n\nold review\n\n## PARAX CASE REPORT/);
 
         const rewritten = replaceReviewReport(withCase, "new review\n\nNO UNRESOLVED DECISIONS");
         expect(rewritten).not.toContain("old review");
-        expect(rewritten).toMatch(/## PARAX REVIEW REPORT\n\nnew review\n\nNO UNRESOLVED DECISIONS\n\n## PARAX CASE REPORT/);
-        expect(extractCaseReport(rewritten)).toBe(`${CASE_A}\n`);
+        expect(rewritten).not.toContain(CASE_REPORT_HEADING);
+        expect(rewritten).toEndWith("## PARAX REVIEW REPORT\n\nnew review\n\nNO UNRESOLVED DECISIONS\n");
         expect(checkPlanArtifactShape(rewritten)).toEqual([]);
     });
 

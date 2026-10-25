@@ -47,6 +47,22 @@ function run(cwd: string, home: string, args: string[], input = "") {
 }
 
 /**
+ * 生成看板和报告，只取其中的看板文字
+ * @param repo 夹具仓库
+ * @param home 隔离 HOME
+ * @param plan Plan 路径
+ * @returns 退出码、标准错误和看板文字
+ */
+function dashboardOf(repo: string, home: string, plan: string): {status: number | null; stderr: string; stdout: string} {
+    const result = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
+    return {
+        status: result.status,
+        stderr: result.stderr,
+        stdout: result.status === 0 ? (JSON.parse(result.stdout) as {dashboard: string}).dashboard : "",
+    };
+}
+
+/**
  * 读取命令输出中的固定键值
  * @param output 命令标准输出
  * @param key 固定字段名
@@ -339,8 +355,8 @@ describe("standalone Plan Review records", () => {
         writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
         expect(writePlanReview(repo, home, plan).status).toBe(0);
 
-        const firstDashboard = run(repo, home, ["bun", REVIEW_LOG, "dashboard", plan]);
-        const secondDashboard = run(repo, home, ["bun", REVIEW_LOG, "dashboard", plan]);
+        const firstDashboard = dashboardOf(repo, home, plan);
+        const secondDashboard = dashboardOf(repo, home, plan);
         expect(firstDashboard.status, firstDashboard.stderr).toBe(0);
         expect(secondDashboard.stdout).toBe(firstDashboard.stdout);
         expect(firstDashboard.stdout).toContain("| Review | Runs | Last Run | Status | Commit Drift |");
@@ -348,7 +364,7 @@ describe("standalone Plan Review records", () => {
         expect(firstDashboard.stdout).toContain("| Mode | HOLD_SCOPE |");
         expect(firstDashboard.stdout).toContain("| Skip Eng Review | false |");
 
-        const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(report.status, report.stderr).toBe(0);
         const rendered = JSON.parse(report.stdout);
         expect(Object.keys(rendered)).toEqual(["dashboard", "reportPath"]);
@@ -390,7 +406,7 @@ describe("standalone Plan Review records", () => {
         ]);
         expect(configured.status, configured.stderr).toBe(0);
 
-        const dashboard = run(repo, home, ["bun", REVIEW_LOG, "dashboard", plan]);
+        const dashboard = dashboardOf(repo, home, plan);
         expect(dashboard.status, dashboard.stderr).toBe(0);
         expect(dashboard.stdout).toContain("| Skip Eng Review | true |");
         expect(dashboard.stdout).toContain("| Plan Review | 1 |");
@@ -414,14 +430,14 @@ describe("standalone Plan Review records", () => {
         );
         expect(written.status, written.stderr).toBe(0);
 
-        const dashboard = run(repo, home, ["bun", REVIEW_LOG, "dashboard", plan]);
+        const dashboard = dashboardOf(repo, home, plan);
         expect(dashboard.status, dashboard.stderr).toBe(0);
         expect(dashboard.stdout).toContain("| Outside Voice | 1 |");
         expect(dashboard.stdout).toContain(
             "issues_found (codex-only; 2 findings; 0 confirmed; 0 disagree)",
         );
 
-        const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(report.status, report.stderr).toBe(0);
         const reportPath = JSON.parse(report.stdout).reportPath;
         const body = readFileSync(reportPath, "utf8");
@@ -441,7 +457,7 @@ describe("standalone Plan Review records", () => {
         writeReview(repo, home, {type: "codex-review", status: "clean", gate: "pass", findings: 7, findings_fixed: 7});
         git(repo, home, "checkout", "main");
         writeReview(repo, home, {type: "codex-review", status: "issues_found", gate: "fail", findings: 3, findings_fixed: 1});
-        const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(report.status, report.stderr).toBe(0);
         const body = readFileSync(JSON.parse(report.stdout).reportPath, "utf8");
         expect(body).not.toContain("7 findings");
@@ -457,7 +473,7 @@ describe("standalone Plan Review records", () => {
         expect(writePlanReview(repo, home, plan).status).toBe(0);
         writeReview(repo, home, {type: "codex-review", status: "issues_found", gate: "fail", findings: 3, findings_fixed: 1});
         const analysis = "Both flagged the cache gap; only Codex questioned the retry budget.";
-        const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--cross-model", analysis]);
+        const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-eng-review", "--cross-model", analysis]);
         expect(report.status, report.stderr).toBe(0);
         const rendered = JSON.parse(report.stdout);
         const body = readFileSync(rendered.reportPath, "utf8");
@@ -465,11 +481,11 @@ describe("standalone Plan Review records", () => {
         expect(body.trimEnd().endsWith("NO UNRESOLVED DECISIONS")).toBe(true);
         expect(rendered.dashboard).not.toContain(analysis);
 
-        const empty = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--cross-model", ""]);
+        const empty = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-eng-review", "--cross-model", ""]);
         expect(empty.status, empty.stderr).toBe(0);
         expect(readFileSync(JSON.parse(empty.stdout).reportPath, "utf8")).not.toContain("**CROSS-MODEL:**");
 
-        const multiline = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--cross-model", "Both agree.\n## Injected"]);
+        const multiline = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-eng-review", "--cross-model", "Both agree.\n## Injected"]);
         expect(multiline.status).not.toBe(0);
         expect(multiline.stderr).toContain("render-report --cross-model must be one line");
     });
@@ -502,7 +518,7 @@ describe("standalone Plan Review records", () => {
             type: "autoplan-voices", phase: "plan-eng-review", status: "clean", via: "autoplan",
             source: "codex+subagent", consensus_confirmed: 0, consensus_disagree: 0,
         });
-        const result = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        const result = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-eng-review", "--cross-model", ""]);
         expect(result.status, result.stderr).toBe(0);
         const rendered = JSON.parse(result.stdout);
         expect(rendered.dashboard).toContain("| Outside Voice | 2 |");
@@ -539,7 +555,7 @@ describe("standalone Plan Review records", () => {
 
         let firstPublished = "";
         for (let attempt = 0; attempt < 2; attempt++) {
-            const rendered = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+            const rendered = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", "", "--unresolved", "Pick the cache owner", "--unresolved", "Confirm the retry budget"]);
             expect(rendered.status, rendered.stderr).toBe(0);
             const reportPath = JSON.parse(rendered.stdout).reportPath;
             const prepared = run(repo, home, ["bun", PLAN_CLI, "prepare-revision", plan]);
@@ -579,7 +595,7 @@ describe("standalone Plan Review records", () => {
             expect(snapshot.body).toContain(
                 "**SCOPE:** proposed 3 · accepted 2 · deferred 1",
             );
-            expect(snapshot.body.trimEnd().endsWith("UNRESOLVED DECISIONS: 2")).toBe(true);
+            expect(snapshot.body.trimEnd().endsWith("**UNRESOLVED DECISIONS:**\n- Pick the cache owner\n- Confirm the retry budget")).toBe(true);
             expect(readFileSync(casePath, "utf8")).toBe(caseBody);
             if (attempt === 0) {
                 firstPublished = snapshot.body;
@@ -663,7 +679,7 @@ describe("standalone Plan Review records", () => {
         git(repo, home, "add", "changed.txt");
         git(repo, home, "commit", "-qm", "change after review");
 
-        const drifted = run(repo, home, ["bun", REVIEW_LOG, "dashboard", plan]);
+        const drifted = dashboardOf(repo, home, plan);
         expect(drifted.status, drifted.stderr).toBe(0);
         expect(drifted.stdout).toContain("| Plan Review | 1 |");
         expect(drifted.stdout).toContain("| 1 commits |");
@@ -672,12 +688,27 @@ describe("standalone Plan Review records", () => {
         const record = JSON.parse(readFileSync(ledger, "utf8")) as Record<string, unknown>;
         record["ts"] = "2020-01-01T00:00:00.000Z";
         writeFileSync(ledger, `${JSON.stringify(record)}\n`);
-        const stale = run(repo, home, ["bun", REVIEW_LOG, "dashboard", plan]);
+        const stale = dashboardOf(repo, home, plan);
         expect(stale.status, stale.stderr).toBe(0);
         expect(stale.stdout).toContain("| Plan Review | 0 | — | not run | — |");
     });
 
-    test("uses the Ledger count as the final unresolved Report status", () => {
+    test("shows an unknown commit distance instead of failing when the review commit is gone", () => {
+        const {repo, home, project} = createRepoFixture();
+        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
+        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(writePlanReview(repo, home, plan).status).toBe(0);
+        const ledger = join(project, "main-reviews.jsonl");
+        const record = JSON.parse(readFileSync(ledger, "utf8")) as Record<string, unknown>;
+        record["commit"] = "deadbee";
+        writeFileSync(ledger, `${JSON.stringify(record)}\n`);
+
+        const dashboard = dashboardOf(repo, home, plan);
+        expect(dashboard.status, dashboard.stderr).toBe(0);
+        expect(dashboard.stdout).toContain("| unknown, may be stale |");
+    });
+
+    test("lists this review's open items and counts only the other review types' unresolved decisions", () => {
         const {repo, home, project} = createRepoFixture();
         const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
         writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
@@ -688,12 +719,38 @@ describe("standalone Plan Review records", () => {
             planReviewInput({unresolved: 2}),
         ).status).toBe(0);
 
-        const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
-        expect(report.status, report.stderr).toBe(0);
-        const reportPath = JSON.parse(report.stdout).reportPath;
-        expect(readFileSync(reportPath, "utf8").trimEnd().endsWith(
-            "UNRESOLVED DECISIONS: 2",
-        )).toBe(true);
+        /**
+         * 按规划评审的调用形式生成看板和报告
+         * @param review 当前评审
+         * @param items 本次评审交入的未决项
+         */
+        const render = (review: string, items: string[]): {dashboard: string; report: string} => {
+            const result = run(repo, home, [
+                "bun", REVIEW_LOG, "render-report", plan, "--review", review, "--cross-model", "",
+                ...items.flatMap((item) => ["--unresolved", item]),
+            ]);
+            expect(result.status, result.stderr).toBe(0);
+            const output = JSON.parse(result.stdout) as {dashboard: string; reportPath: string};
+            return {dashboard: output.dashboard, report: readFileSync(output.reportPath, "utf8").trimEnd()};
+        };
+        expect(render("plan-review", []).report).toEndWith("deferred 0\n\nNO UNRESOLVED DECISIONS");
+        const current = render("plan-review", ["Pick the cache owner", "Confirm the retry budget"]);
+        expect(current.report).toEndWith("deferred 0\n\n**UNRESOLVED DECISIONS:**\n- Pick the cache owner\n- Confirm the retry budget");
+        expect(current.dashboard).not.toContain("Pick the cache owner");
+        expect(render("plan-eng-review", []).report)
+            .toEndWith("deferred 0\n\n**UNRESOLVED DECISIONS:**\n+ 2 unresolved from prior reviews");
+        expect(render("plan-eng-review", ["Choose the queue", " "]).report)
+            .toEndWith("deferred 0\n\n**UNRESOLVED DECISIONS:**\n- Choose the queue\n+ 2 unresolved from prior reviews");
+
+        const multiline = run(repo, home, [
+            "bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", "",
+            "--unresolved", "Choose the queue\n## Injected",
+        ]);
+        expect(multiline.status).toBe(1);
+        expect(multiline.stderr).toContain("render-report --unresolved must be one line");
+        const unknown = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "ship", "--cross-model", ""]);
+        expect(unknown.status).toBe(1);
+        expect(unknown.stderr).toContain("render-report requires <plan.md>");
     });
 
     test("blocks Dashboard and Report when the Ledger is malformed", () => {
@@ -703,12 +760,10 @@ describe("standalone Plan Review records", () => {
         expect(writePlanReview(repo, home, plan).status).toBe(0);
         writeFileSync(join(project, "main-reviews.jsonl"), "not-json\n");
 
-        for (const command of ["dashboard", "render-report"]) {
-            const result = run(repo, home, ["bun", REVIEW_LOG, command, plan]);
-            expect(result.status, command).toBe(1);
-            expect(result.stderr, command).toContain("review ledger has invalid JSON");
-            expect(result.stdout, command).toBe("");
-        }
+        const result = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("review ledger has invalid JSON");
+        expect(result.stdout).toBe("");
     });
 });
 
@@ -1125,7 +1180,7 @@ describe("public planning review inputs", () => {
                     row.type === record.type && row.plan === record.plan && row.phase === record.phase
                 )).at(-1)).toEqual(record);
             }
-            const rendered = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+            const rendered = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-eng-review", "--cross-model", ""]);
             expect(rendered.status, rendered.stderr).toBe(0);
             const output = JSON.parse(rendered.stdout);
             const status = unresolved === 0 ? "clean" : "issues_open";
@@ -1133,10 +1188,10 @@ describe("public planning review inputs", () => {
             expect(row).toContain(`| Plan Review | ${publications} |`);
             expect(row).toContain(`| ${status}${command === "write-autoplan" ? " (via /autoplan)" : ""} | current |`);
             const report = readFileSync(output.reportPath, "utf8");
-            const total = command === "write-autoplan" ? unresolved * 3 : unresolved;
+            const total = command === "write-autoplan" ? unresolved * 2 : unresolved;
             expect(report.trimEnd().split("\n").at(-1)).toBe(total === 0
                 ? "NO UNRESOLVED DECISIONS"
-                : `UNRESOLVED DECISIONS: ${total}`);
+                : `+ ${total} unresolved from prior reviews`);
             if (command === "write-plan-review") {
                 expect(report).toContain(`| ${publications} | ${unresolved === 0 ? "clean" : "issues_found"} | ${unresolved} findings`);
             }
@@ -1193,10 +1248,10 @@ describe("public planning review inputs", () => {
         const current = writePlanReview(repo, home, plan, input);
         expect(current.status, current.stderr).toBe(0);
         expect(current.stdout).not.toBe(first.stdout);
-        const rendered = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        const rendered = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-eng-review", "--cross-model", ""]);
         expect(rendered.status, rendered.stderr).toBe(0);
         expect(readFileSync(JSON.parse(rendered.stdout).reportPath, "utf8").trimEnd())
-            .toEndWith("UNRESOLVED DECISIONS: 1");
+            .toEndWith("**UNRESOLVED DECISIONS:**\n+ 1 unresolved from prior reviews");
         const repeated = writePlanReview(repo, home, plan, input);
         expect(repeated.status, repeated.stderr).toBe(0);
         expect(repeated.stdout).toBe(current.stdout);
@@ -1220,7 +1275,7 @@ describe("public planning review inputs", () => {
         expect(JSON.parse(current.stdout).records[0].ts).not.toBe(record.ts);
         expect(readFileSync(ledger, "utf8").startsWith(stale)).toBe(true);
         expect(readReviews(repo, home)).toHaveLength(2);
-        const rendered = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        const rendered = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(rendered.status, rendered.stderr).toBe(0);
         expect(JSON.parse(rendered.stdout).dashboard).toContain("| Plan Review | 1 |");
     });
@@ -1278,7 +1333,7 @@ describe("public planning review inputs", () => {
             consensus_confirmed: 1, consensus_disagree: 1,
         };
         writeReview(repo, home, outside);
-        const rendered = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        const rendered = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(rendered.status, rendered.stderr).toBe(0);
         const output = JSON.parse(rendered.stdout);
         expect(output.dashboard).toContain("| Plan Case Review | 1 |");
@@ -1288,7 +1343,7 @@ describe("public planning review inputs", () => {
         expect(report).toContain("| Plan Case Review | /parax:plan-case-review | Confirmed business scenarios | 1 | issues_found | 2 issues · 1 unresolved |");
         expect(report).toContain("eng review required");
         expect(report).not.toContain("99 issues");
-        expect(report.trimEnd().endsWith("UNRESOLVED DECISIONS: 1")).toBe(true);
+        expect(report.trimEnd().endsWith("**UNRESOLVED DECISIONS:**\n+ 1 unresolved from prior reviews")).toBe(true);
         const before = readReviews(repo, home);
         for (const input of [
             {...record, status: "clean"},
@@ -1362,29 +1417,29 @@ describe("public planning review inputs", () => {
         const plan = join(project, planName);
         const original = "# Plan\n\n## Problem Statement\nBuild it.\n";
         writeFileSync(plan, original);
-        const absent = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        const absent = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(absent.status, absent.stderr).toBe(0);
         expect(readFileSync(JSON.parse(absent.stdout).reportPath, "utf8"))
             .toContain("| Plan Case Review | /parax:plan-case-review | Confirmed business scenarios | 0 | not run | — |");
         const casePath = join(project, caseName);
         const caseBody = "### S1: Read a record\nGiven a record\nWhen it is read\nThen it is returned\n";
         writeFileSync(casePath, caseBody);
-        const first = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        const first = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(first.status, first.stderr).toBe(0);
         const report = readFileSync(JSON.parse(first.stdout).reportPath, "utf8");
         expect(report).toContain(`| Plan Case Review | /parax:plan-case-review | Confirmed business scenarios | 0 | not run | [${caseName}](<${casePath}>) |`);
         expect(report).not.toContain(caseBody);
         writeFileSync(plan, `${original}\n## PARAX REVIEW REPORT\n\n${report}`);
-        const repeated = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        const repeated = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(repeated.status, repeated.stderr).toBe(0);
         expect(readFileSync(JSON.parse(repeated.stdout).reportPath, "utf8")).toBe(report);
         writeFileSync(plan, `${original}\n## PARAX REVIEW REPORT\n\n${report.replace(casePath, join(project, "other--main-case-20261010-100000.md"))}`);
-        const wrong = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        const wrong = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(wrong.status).toBe(1);
         expect(wrong.stderr).toContain("does not match the selected Plan CASE path");
         writeFileSync(plan, `${original}\n## PARAX REVIEW REPORT\n\n${report}`);
         rmSync(casePath);
-        const missing = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan]);
+        const missing = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(missing.status).toBe(1);
         expect(missing.stderr).toContain("referenced CASE file is missing");
     });

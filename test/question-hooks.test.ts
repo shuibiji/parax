@@ -47,6 +47,16 @@ function hookOutput(hook: string, input: unknown): Record<string, unknown> {
 }
 
 /**
+ * 断言提问偏好钩子放行，退出码为 0 且标准输出为空
+ * @param result 钩子的进程状态和输出
+ * @param label 断言失败时显示的说明
+ */
+function expectPassThrough(result: {status: number | null; stdout: string}, label?: string): void {
+    expect(result.status, label).toBe(0);
+    expect(result.stdout, label).toBe("");
+}
+
+/**
  * 写入提问调优开关
  * @param questionTuning 开关值
  */
@@ -191,19 +201,13 @@ describe("Claude AskUserQuestion hooks", () => {
         expect(postToolUseFailure?.hooks[0]?.command).toContain("auq-error-fallback-hook");
     });
 
-    test("malformed preference input fails open with deferred PreToolUse", () => {
-        const result = runHook(PREFERENCE_HOOK, "not-json");
-        expect(result.status).toBe(0);
-        expect(hookOutput(PREFERENCE_HOOK, "not-json")).toEqual({
-            hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
-        });
+    test("malformed preference input passes the question through", () => {
+        expectPassThrough(runHook(PREFERENCE_HOOK, "not-json"));
     });
 
-    test("question_tuning off keeps the preference hook deferred and log hook silent", () => {
+    test("question_tuning off passes the question through and keeps the log hook silent", () => {
         const input = {tool_name: "AskUserQuestion", tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])]}};
-        expect(hookOutput(PREFERENCE_HOOK, input)).toEqual({
-            hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
-        });
+        expectPassThrough(runHook(PREFERENCE_HOOK, input));
         expect(runHook(LOG_HOOK, {...input, tool_response: {answers: [{option_label: "Accept (recommended)"}]}}).stdout).toBe("");
         expect(() => readFileSync(logFile(), "utf8")).toThrow();
     });
@@ -239,28 +243,24 @@ describe("Claude AskUserQuestion hooks", () => {
         const file = join(state, "projects", slug, "question-preferences.json");
         writeFileSync(file, "{not-json\n");
 
-        const result = hookOutput(PREFERENCE_HOOK, {
+        const result = runHook(PREFERENCE_HOOK, {
             tool_name: "AskUserQuestion",
             cwd: repo,
             tool_input: {
                 questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])],
             },
         });
-        expect(result).toEqual({
-            hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
-        });
+        expectPassThrough(result);
         expect(readFileSync(file, "utf8")).toBe("{not-json\n");
         expect(readFileSync(join(state, "hook-errors.log"), "utf8"))
             .toContain("corrupt preferences file");
     });
 
-    test("always-ask preference is deferred instead of denied", () => {
+    test("always-ask preference passes the question through instead of denying it", () => {
         writeConfig("true");
         writePreference("plan-publication-approve", "always-ask");
         const input = {tool_name: "AskUserQuestion", cwd: repo, tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])]}};
-        expect(hookOutput(PREFERENCE_HOOK, input)).toEqual({
-            hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
-        });
+        expectPassThrough(runHook(PREFERENCE_HOOK, input));
     });
 
     test("does not auto-decide unregistered, one-way-looking, split, or ambiguous recommendations", () => {
@@ -272,9 +272,7 @@ describe("Claude AskUserQuestion hooks", () => {
             question("plan-publication-approve", ["Accept", "Revise"], "Recommendation: Neither option"),
         ]) {
             writePreference(q.question.match(/parax-qid:([a-z0-9-]{1,64})/i)?.[1]?.toLowerCase() ?? "", "never-ask");
-            expect(hookOutput(PREFERENCE_HOOK, {tool_name: "AskUserQuestion", cwd: repo, tool_input: {questions: [q]}})).toEqual({
-                hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
-            });
+            expectPassThrough(runHook(PREFERENCE_HOOK, {tool_name: "AskUserQuestion", cwd: repo, tool_input: {questions: [q]}}));
         }
     });
 
@@ -341,11 +339,11 @@ describe("Claude AskUserQuestion hooks", () => {
         }
     });
 
-    test("defers instead of crashing when the registry file is unreadable", () => {
+    test("passes the question through when the registry file is unreadable", () => {
         /*
-         * 钩子刻意不 import 花名册模块，而是读文件后用正则解析
-         * import 会让 Bun 在钩子被调用时解析模块，花名册有语法错就在 main() 前抛出，
-         * 连 defer 都无法输出。这里把花名册换成坏文件，验证提问仍会放行
+         * 钩子不 import 登记表模块，而是读文件后用正则解析
+         * import 会在钩子运行时解析模块，登记表有语法错误就在 main() 之前抛出，提问也就没法放行
+         * 这里把登记表换成坏文件，验证提问仍会放行
          */
         const tree = mkdtempSync(join(tmpdir(), "parax-question-tree-"));
         try {
@@ -364,10 +362,7 @@ describe("Claude AskUserQuestion hooks", () => {
                 cwd: repo,
                 env: {...process.env, HOME: home, PARAX_STATE_ROOT: state},
             });
-            expect(result.status).toBe(0);
-            expect(JSON.parse(result.stdout ?? "")).toEqual({
-                hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
-            });
+            expectPassThrough({status: result.status, stdout: result.stdout ?? ""});
         } finally {
             rmSync(tree, {recursive: true, force: true});
         }
@@ -376,9 +371,9 @@ describe("Claude AskUserQuestion hooks", () => {
     test("never auto-decides a question id that only exists on Object.prototype", () => {
         writeConfig("true");
         /*
-         * 花名册是普通对象字面量，带 Object.prototype
-         * "constructor" 按下标能取到原型上的函数，却从未登记过，
-         * 因此门型未知的问题必须照常弹窗
+         * 登记表是普通对象字面量，带着 Object.prototype
+         * 按下标取 "constructor" 能拿到原型上的函数，但它从没登记过，
+         * 不知道是单向还是双向的问题必须照常弹出
          */
         writePreference("constructor", "never-ask");
         const input = {
@@ -388,10 +383,7 @@ describe("Claude AskUserQuestion hooks", () => {
             cwd: repo,
             tool_input: {questions: [question("constructor", ["Accept (recommended)", "Revise"])]},
         };
-        const hook = hookOutput(PREFERENCE_HOOK, input) as {
-            hookSpecificOutput?: {permissionDecision?: string};
-        };
-        expect(hook.hookSpecificOutput?.permissionDecision).toBe("defer");
+        expectPassThrough(runHook(PREFERENCE_HOOK, input));
     });
 
     test("question-log accepts the real Claude Code answers-object response shape", () => {
@@ -710,11 +702,7 @@ describe("Claude AskUserQuestion hooks", () => {
             [["export function getQuestion", "this is not valid typescript {{{\n\nexport function getQuestion"]],
             (hook) => spawnSync(hook, [], {input: preferenceInput(), ...hookEnv()}),
         );
-        expect(result.status).toBe(0);
-        const decision = JSON.parse(result.stdout ?? "") as {
-            hookSpecificOutput?: {permissionDecision?: string};
-        };
-        expect(decision.hookSpecificOutput?.permissionDecision).toBe("defer");
+        expectPassThrough({status: result.status, stdout: result.stdout ?? ""});
     });
 
     test("the log hook stays fail-open when the registry file is unreadable", () => {
@@ -880,31 +868,25 @@ describe("Claude AskUserQuestion hooks", () => {
             "askuserquestion",
             "",
         ]) {
-            expect(
-                hookOutput(PREFERENCE_HOOK, {tool_name: toolName, cwd: repo, ...payload}),
+            expectPassThrough(
+                runHook(PREFERENCE_HOOK, {tool_name: toolName, cwd: repo, ...payload}),
                 `Tool ${toolName} was not passed through`,
-            ).toEqual({
-                hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
-            });
+            );
         }
     });
 
     test("passes through an input with no tool_name", () => {
         writeConfig("true");
         writePreference("plan-publication-approve", "never-ask");
-        expect(
-            hookOutput(PREFERENCE_HOOK, {
-                cwd: repo,
-                tool_input: {
-                    questions: [question(
-                        "plan-publication-approve",
-                        ["Accept (recommended)", "Revise"],
-                    )],
-                },
-            }),
-        ).toEqual({
-            hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "defer"},
-        });
+        expectPassThrough(runHook(PREFERENCE_HOOK, {
+            cwd: repo,
+            tool_input: {
+                questions: [question(
+                    "plan-publication-approve",
+                    ["Accept (recommended)", "Revise"],
+                )],
+            },
+        }));
     });
 
     test("still recognizes the MCP AskUserQuestion variant", () => {
@@ -923,6 +905,6 @@ describe("Claude AskUserQuestion hooks", () => {
         expect(
             output.hookSpecificOutput?.permissionDecision,
             "MCP AskUserQuestion was treated as a non-question tool",
-        ).not.toBe("defer");
+        ).toBe("deny");
     });
 });

@@ -87,8 +87,7 @@ inspection: regenerate that image. Retain one inspection result for every item:
 {"pass":true,"issues":""}
 ```
 
-Use `{"pass":false,"issues":"<concrete issue>"}` for a failed inspection. Apply the same retry and
-failed-item rules to generation and inspection failures. If inspection is unavailable,
+Use `{"pass":false,"issues":"<concrete issue>"}` for a failed inspection. Apply the same retry and failed-item rules to generation and inspection failures. If inspection is unavailable,
 use `pass:true` with an explicit skipped warning in `issues`; continuation proves no image quality.
 An output path or successful generation never substitutes for this inspection.
 

@@ -21,11 +21,15 @@ export function genReviewDashboard(skillName: string): string {
 After writing the current review record, generate the Dashboard and Review Report together. When both
 Claude and Codex reviewed and this session shows how their findings compare, set \`CROSS_MODEL\` to that
 overlap analysis in one line; otherwise leave it empty. TypeScript prints it as the report's CROSS-MODEL
-line before VERDICT; the Dashboard does not show it.
+line before VERDICT; the Dashboard does not show it. For each decision this review leaves open, add one
+\`--unresolved '<item>'\` argument before \`|| exit $?\`, one line per item in the user's language; add
+none when nothing is open. TypeScript lists these items in the report's final unresolved-decisions status
+together with the unresolved count from the other review types; the Dashboard does not show them.
 
 \`\`\`bash
 : "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
-bun \${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" --cross-model "\${CROSS_MODEL:-}" || exit $?
+bun \${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" --review ${skillName} \\
+  --cross-model "\${CROSS_MODEL:-}" || exit $?
 \`\`\`
 
 Retain the complete returned object as \`REVIEW_OUTPUT\`. Its closed shape is

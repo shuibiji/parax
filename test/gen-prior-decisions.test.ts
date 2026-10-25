@@ -26,9 +26,9 @@ describe("genPriorDecisions", () => {
         expect(OUTPUT).not.toContain("2>/dev/null");
     });
 
-    test("asks the user before replacing a conflicting decision", () => {
+    test("says which conflicting decision it would reverse and why", () => {
         expect(OUTPUT).toContain("Do not silently reverse or re-litigate an active decision.");
-        expect(OUTPUT).toContain("show the conflict and ask the user before proposing a replacement.");
+        expect(OUTPUT).toContain("show the conflict and say explicitly which decision you would reverse and why.");
     });
 });
 

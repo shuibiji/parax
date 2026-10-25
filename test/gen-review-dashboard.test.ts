@@ -26,7 +26,9 @@ describe("gen-review-dashboard", () => {
 
     test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"])("%s uses the shared report renderer", (skill) => {
         const output = genReviewDashboard(skill);
-        expect(output).toContain('render-report "$PLAN_FILE" --cross-model "${CROSS_MODEL:-}" || exit $?');
+        expect(output).toContain(`render-report "$PLAN_FILE" --review ${skill} \\\n  --cross-model "\${CROSS_MODEL:-}" || exit $?`);
+        expect(output.replace(/\s+/g, " ")).toContain("For each decision this review leaves open, add one `--unresolved '<item>'` argument before `|| exit $?`, one line per item in the user's language; add none when nothing is open.");
+        expect(output).toContain("the Dashboard does not show them");
         expect(output.replace(/\s+/g, " ")).toContain("When both Claude and Codex reviewed and this session shows how their findings compare, set `CROSS_MODEL` to that overlap analysis in one line; otherwise leave it empty.");
         expect(output).toContain("the Dashboard does not show it");
         expect(output).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");

@@ -1037,6 +1037,98 @@ describe("QA run artifact", () => {
             .toThrow(/repair|issue|regression|commit|non-terminal/i);
     });
 
+    test("the retest named by GREEN decides the repair even after an earlier PASS in the same scope", () => {
+        const fx = fixture();
+        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const created = createQaRun({
+            stateRoot: fx.stateRoot,
+            slug: "owner-repo",
+            owner: "qa",
+            plan: null,
+            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
+            designEvidence: {sha256: null, paths: []},
+            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
+            startCheckout: checkout,
+            requestedTarget: "service contract",
+            scopeLabels: ["service"],
+            baselineRunId: null,
+        });
+        for (const [id, terminal, status, minute] of [
+            ["service-red", false, "FAIL", "00"],
+            ["service-confirm", true, "PASS", "01"],
+            ["service-retest", true, "PASS", "02"],
+        ] as const) {
+            recordQaExecution(created.runDir, {
+                id, kind: "command", scope: "service", required: true, terminal,
+                status, startedAt: `2026-08-25T10:${minute}:00.000Z`, finishedAt: `2026-08-25T10:${minute}:01.000Z`,
+                exitCode: status === "PASS" ? 0 : 1,
+                assertions: [{name: "exit code", passed: status === "PASS", expected: "0", actual: status === "PASS" ? "0" : "1"}],
+                evidence: [], unverifiedReason: null,
+            });
+        }
+        annotateQaRun(created.runDir, {
+            kind: "issue",
+            value: {id: "wrong-result", executionId: "service-red", summary: "Wrong service result", disposition: "fixed"},
+        });
+        annotateQaRun(created.runDir, {
+            kind: "fix",
+            value: {issueId: "wrong-result", summary: "Correct the service result", files: ["src/service.ts"]},
+        });
+        annotateQaRun(created.runDir, {
+            kind: "regression",
+            value: {issueId: "wrong-result", command: "bun test service", status: "RED", executionId: "service-red"},
+        });
+        annotateQaRun(created.runDir, {
+            kind: "regression",
+            value: {issueId: "wrong-result", command: "bun test service", status: "GREEN", executionId: "service-retest"},
+        });
+        annotateQaRun(created.runDir, {
+            kind: "commit",
+            value: {issueId: "wrong-result", commit: "d".repeat(40)},
+        });
+        const report = join(fx.root, "retest-report.md");
+        writeFileSync(report, qaReport("PASS"));
+        const finalized = finalizeQaRun(created.runDir, {stagedReportPath: report, endCheckout: checkout});
+        expect(finalized.overall).toBe("PASS");
+        expect(finalized.executions.map((item) => item.status)).toEqual(["FAIL", "PASS", "PASS"]);
+    });
+
+    test("a failing retest seals the repaired failure as FAIL beside a passing check in the same scope", () => {
+        const fx = fixture();
+        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const created = createQaRun({
+            stateRoot: fx.stateRoot,
+            slug: "owner-repo",
+            owner: "qa",
+            plan: null,
+            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
+            designEvidence: {sha256: null, paths: []},
+            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
+            startCheckout: checkout,
+            requestedTarget: "service contract",
+            scopeLabels: ["service"],
+            baselineRunId: null,
+        });
+        for (const [id, terminal, status, minute] of [
+            ["service-red", false, "FAIL", "00"],
+            ["service-other", true, "PASS", "01"],
+            ["service-retest", true, "FAIL", "02"],
+        ] as const) {
+            recordQaExecution(created.runDir, {
+                id, kind: "command", scope: "service", required: true, terminal,
+                status, startedAt: `2026-08-25T10:${minute}:00.000Z`, finishedAt: `2026-08-25T10:${minute}:01.000Z`,
+                exitCode: status === "PASS" ? 0 : 1,
+                assertions: [{name: "exit code", passed: status === "PASS", expected: "0", actual: status === "PASS" ? "0" : "1"}],
+                evidence: [], unverifiedReason: null,
+            });
+        }
+        const report = join(fx.root, "failed-retest-report.md");
+        writeFileSync(report, qaReport("FAIL"));
+        const finalized = finalizeQaRun(created.runDir, {stagedReportPath: report, endCheckout: checkout});
+        expect(finalized.overall).toBe("FAIL");
+        expect(finalized.executions.map((item) => item.status)).toEqual(["FAIL", "PASS", "FAIL"]);
+    });
+
     test("invalidates finalized QA when subordinate visual bytes change", () => {
         const fx = fixture();
         const checkout = captureQaCheckoutFingerprint(fx.repo);

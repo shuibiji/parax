@@ -1952,8 +1952,8 @@ function finalizeQaRunUnlocked(
         if (terminal.length === 0) {
             throw new Error(`QA non-terminal failure has no terminal retest: ${initial.id}`);
         }
-        const passed = terminal.find((item) => item.status === "PASS");
-        if (!passed) {
+        // 同一范围里有计入结果却没通过的记录时，整轮不会是 PASS，不用核对修复证明
+        if (terminal.some((item) => item.status !== "PASS")) {
             continue;
         }
         const issue = run.issues.find(
@@ -1968,7 +1968,8 @@ function finalizeQaRunUnlocked(
                 item.issueId === issue.id && item.status === "RED" && item.executionId === initial.id
             )
             || !run.regressions.some((item) =>
-                item.issueId === issue.id && item.status === "GREEN" && item.executionId === passed.id
+                item.issueId === issue.id && item.status === "GREEN"
+                && terminal.some((retest) => retest.id === item.executionId)
             )
             || !run.commits.some((item) => item.issueId === issue.id)) {
             throw new Error(`QA repaired failure is missing issue, fix, RED/GREEN, or commit proof: ${initial.id}`);

@@ -1,10 +1,16 @@
 /**
- * @fileoverview 验证宿主配置的单项校验和全部宿主的重名校验
+ * @fileoverview 验证宿主配置的单项校验、全部宿主的重名校验，以及配置有错时各入口不再继续
  */
 import {describe, expect, test} from "bun:test";
+import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {dirname, join} from "node:path";
 
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts/index.ts";
 import {validateAllConfigs, validateHostConfig, type HostConfig} from "../scripts/host-config.ts";
+import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
+
+const ROOT = join(import.meta.dir, "..");
 
 /**
  * 复制一份可以安全修改的宿主配置
@@ -22,6 +28,15 @@ function hostConfig(name = "claude"): HostConfig {
  */
 function setField(target: object, field: string, value: unknown): void {
     (target as Record<string, unknown>)[field] = value;
+}
+
+/**
+ * 列出目录下的全部文件和子目录，用来比较运行前后有没有变化
+ * @param dir 要列出的目录
+ * @returns 排好序的相对路径
+ */
+function listTree(dir: string): string[] {
+    return (readdirSync(dir, {recursive: true}) as string[]).sort();
 }
 
 describe("validateHostConfig", () => {
@@ -132,5 +147,55 @@ describe("validateAllConfigs", () => {
         const config = hostConfig("codex");
         config.displayName = "";
         expect(validateAllConfigs([config])).toContain("[codex] displayName is required");
+    });
+});
+
+describe("entry points with an invalid host config", () => {
+    test("setup, uninstall and platform detect print every error, exit 1 and leave the installation alone", () => {
+        const sandbox = mkdtempSync(join(tmpdir(), "parax-host-config-"));
+        try {
+            const source = join(sandbox, "source");
+            for (const path of ["setup.ts", "package.json", "bin", "lib", "hosts", "scripts"]) {
+                cpSync(join(ROOT, path), join(source, path), {recursive: true});
+            }
+            mkdirSync(join(source, "skills"));
+            symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"));
+            for (const [host, name] of [["claude", "Claude Code"], ["codex", "OpenAI Codex CLI"]]) {
+                const file = join(source, "hosts", `${host}.ts`);
+                const original = readFileSync(file, "utf8");
+                expect(original).toContain(`displayName: "${name}"`);
+                writeFileSync(file, original.replace(`displayName: "${name}"`, 'displayName: ""'));
+            }
+            const env = lifecycleEnvironment(sandbox);
+            const installed = [
+                join(env.CLAUDE_CONFIG_DIR, "skills", "parax", "SKILL.md"),
+                join(env.HOME, ".parax", "runtime", "VERSION"),
+            ];
+            for (const file of installed) {
+                mkdirSync(dirname(file), {recursive: true});
+                writeFileSync(file, "installed\n");
+            }
+            const before = [listTree(env.HOME), listTree(env.PARAX_STATE_ROOT)];
+
+            for (const entry of ["setup.ts", "bin/parax-uninstall.ts", "bin/parax-platform-detect.ts"]) {
+                const result = Bun.spawnSync([process.execPath, join(source, entry)], {
+                    cwd: source,
+                    env: {...process.env, ...env},
+                    stdout: "pipe",
+                    stderr: "pipe",
+                });
+                expect(result.exitCode, entry).toBe(1);
+                expect(result.stdout.toString(), entry).toBe("");
+                expect(result.stderr.toString(), entry).toBe(
+                    "host-config: [claude] displayName is required\nhost-config: [codex] displayName is required\n",
+                );
+                for (const file of installed) {
+                    expect(readFileSync(file, "utf8"), `${entry}: ${file}`).toBe("installed\n");
+                }
+            }
+            expect([listTree(env.HOME), listTree(env.PARAX_STATE_ROOT)]).toEqual(before);
+        } finally {
+            rmSync(sandbox, {recursive: true, force: true});
+        }
     });
 });

@@ -39,11 +39,17 @@ This command uses Codex \`$imagegen\`, saves and validates the selected image, a
 list. Keep a nonempty list and preserve every retained original label and exact target path. Leave
 existing PNGs on disk. For example, removing failed B from A/B/C leaves A/C, and selecting C still
 means variant-C.png.`
-        : `A/B/C must all succeed and complete inspection before the Board. An item whose retries are exhausted
-stays unfinished; report it and offer regeneration rather than publishing a smaller comparison.`;
+        : consultation
+            ? `A/B/C must all succeed and complete inspection before the Board. An item whose retries are exhausted
+stays unfinished; report it and offer regeneration rather than publishing a smaller comparison.`
+            : `A/B/C must all be generated before the Board. An item whose generation retries are exhausted stays
+unfinished; report it and offer regeneration rather than publishing a smaller comparison.`;
     const inspectionFailure = shotgun || consultation
         ? "regenerate that image"
-        : "flag that image and offer to regenerate it";
+        : "flag that image with its issue and offer to regenerate it; when the user declines, keep the image for the Board";
+    const inspectionRetry = shotgun || consultation
+        ? "Apply the same retry and failed-item rules to generation and inspection failures."
+        : "Apply the retry and failed-item rules to generation failures.";
     const unavailable = shotgun
         ? "Retain the confirmed briefs and stop at the unfinished visual step. Without images, there is no completed design selection."
         : consultation
@@ -100,8 +106,7 @@ inspection: ${inspectionFailure}. Retain one inspection result for every item:
 {"pass":true,"issues":""}
 \`\`\`
 
-Use \`{"pass":false,"issues":"<concrete issue>"}\` for a failed inspection. Apply the same retry and
-failed-item rules to generation and inspection failures. If inspection is unavailable,
+Use \`{"pass":false,"issues":"<concrete issue>"}\` for a failed inspection. ${inspectionRetry} If inspection is unavailable,
 use \`pass:true\` with an explicit skipped warning in \`issues\`; continuation proves no image quality.
 An output path or successful generation never substitutes for this inspection.`;
 }
@@ -112,6 +117,8 @@ An output path or successful generation never substitutes for this inspection.`;
  */
 export function genDesignShotgunLoop(ctx: BuildContext): string {
     const taste = ctx.skillName === "design-shotgun";
+    // PDR 的列表里会有用户不愿重画、没通过检查的图
+    const keepsDeclinedImage = ctx.skillName !== "design-shotgun" && ctx.skillName !== "design-consultation";
     const rejection = taste ? `
 When the user explicitly rejects an exact displayed image, confirm the rejection and any reason before
 updating Taste. The same confirmation can cover rejection and its reason; reuse that answer rather
@@ -155,7 +162,9 @@ if its result is unconfirmed, report that and do not replay the update.
 
 Set \`_DESIGN_IMAGES\` to the comma-separated exact paths of the current retained list, in display
 order. This list alone supplies the Board's images. Labels come from their filenames; ratings and
-selection retain those identities. Publish only after each listed item passed the steps above:
+selection retain those identities. ${keepsDeclinedImage
+        ? "Publish only after each listed item was generated and inspected; an image the user kept after a failed inspection stays in the list:"
+        : "Publish only after each listed item passed the steps above:"}
 
 \`\`\`bash
 bun \${PARAX_ROOT}/bin/parax-design.ts compare \\

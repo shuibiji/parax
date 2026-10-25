@@ -177,7 +177,7 @@ describe("gen-parax-review-log", () => {
             const planPath = join(project, input.plan);
             mkdirSync(project, {recursive: true});
             writeFileSync(planPath, "# Plan\n\n## Problem Statement\nReview the engineering scope.\n");
-            const rendered = Bun.spawnSync([process.execPath, cli, "render-report", planPath], {
+            const rendered = Bun.spawnSync([process.execPath, cli, "render-report", planPath, "--review", "plan-eng-review", "--cross-model", ""], {
                 cwd: directory, env, stdout: "pipe", stderr: "pipe",
             });
             expect(rendered.exitCode, rendered.stderr.toString()).toBe(0);

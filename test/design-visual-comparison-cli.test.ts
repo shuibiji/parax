@@ -14,7 +14,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 
 import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
 import {readVisualComparisonArtifact} from "../lib/design-visual-comparison.ts";
@@ -45,27 +45,27 @@ function fixture(): {root: string; stateRoot: string; planPath: string; imagePat
     mkdirSync(join(root, "home"));
     mkdirSync(join(root, "tmp"));
     writeFileSync(imagePath, PNG_A);
-    writePlan(planPath, imagePath, "Then the summary cards are visible");
+    writePlan(stateRoot, planPath, imagePath, "Then the summary cards are visible");
     return {root, stateRoot, planPath, imagePath};
 }
 
 /**
- * 写入带批准 Mockup 和视觉场景的计划
+ * 写入带批准 Mockup 的计划和对应的独立 CASE
+ * @param stateRoot 状态根目录
  * @param planPath 计划路径
  * @param imagePath 批准图片路径
  * @param outcome 场景结果正文
  */
-function writePlan(planPath: string, imagePath: string, outcome: string): void {
-    writeFileSync(planPath, replaceApprovedMockups(`# Plan
-
-## PARAX CASE REPORT
-
-### S1: Dashboard ready
+function writePlan(stateRoot: string, planPath: string, imagePath: string, outcome: string): void {
+    writeFileSync(planPath, replaceApprovedMockups("# Plan\n", {
+        mockups: [{screen: "Dashboard", path: imagePath, direction: "Compact dashboard", notes: "Approved"}],
+    }));
+    writeFileSync(join(stateRoot, "projects", "owner-repo", basename(planPath).replace("-plan-", "-case-")), `### S1: Dashboard ready
 <!-- parax-visual-target: ${imagePath} -->
 Given the user opens the dashboard
 When the data finishes loading
 ${outcome}
-`, {mockups: [{screen: "Dashboard", path: imagePath, direction: "Compact dashboard", notes: "Approved"}]}));
+`);
 }
 
 /**
@@ -174,7 +174,7 @@ describe("visual comparison CLI", () => {
         expect(command(fx, "finalize", runDir).exitCode).toBe(0);
         expect(command(fx, "check-current", runDir).exitCode).toBe(0);
 
-        writePlan(fx.planPath, fx.imagePath, "Then the summary cards and trend are visible");
+        writePlan(fx.stateRoot, fx.planPath, fx.imagePath, "Then the summary cards and trend are visible");
         const stale = command(fx, "check-current", runDir);
         expect(stale.exitCode).toBe(3);
         expect(stale.stdout?.toString() ?? "").toContain("CASE identity is stale");
@@ -282,6 +282,7 @@ describe("independent two-image verification", () => {
             const args = readFileSync(fake.argsPath, "utf8");
             expect(args).toContain(`--image\n${mockup}\n${screenshot}\n`);
             expect(args).toContain("read-only\n--ephemeral\n--ignore-rules");
+            expect(args).toContain("-c\nweb_search=\"cached\"\n");
             expect(readdirSync(join(root, "state"))).toEqual(["tmp"]);
             expect(readdirSync(join(root, "state", "tmp"))).toEqual([]);
         }

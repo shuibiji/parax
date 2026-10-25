@@ -47,8 +47,10 @@ const RULES: Record<string, string[]> = {
     "fable-5": [
         "**Act when you have enough to act.**",
         "Do not re-derive facts already established in the conversation, re-litigate a decision the user has already made",
-        "Give a recommendation, not an exhaustive survey.",
+        "or narrate options you will not pursue in user-facing messages.",
+        "Give a recommendation, not an exhaustive survey. This does not apply to thinking blocks.",
         "check each claim against a tool result from this session. Report only work you can point to; if something is not yet verified, say so.",
+        "If tests fail, say so with the output; if a step was skipped, say that; when something is done and verified, state it plainly without hedging.",
         "the deliverable is your assessment: report findings and stop. Don't apply a change until they ask.",
         "Before a state-changing command (restart, delete, config edit), confirm the evidence supports that specific action.",
         "hand them to sub-agents and keep working while they run",
@@ -85,6 +87,7 @@ const RULES: Record<string, string[]> = {
         "Related but unnecessary refactors, extra defenses, migrations, cleanup, and pre-existing issues are findings, not implementation work. Mention them briefly at handoff",
         "stop widening the search unless a concrete contradiction or failed acceptance criterion requires more evidence.",
         "run one clean relevant verification pass. If it passes, stop and report.",
+        "Do not repeat passing checks, reopen settled questions, or harden hypothetical failure modes",
         "Do not use the boundary to skip a required workflow step, safety gate, relevant regression test, edge case, or error path.",
         "The boundary does not compress questions",
         "When a skill workflow says STOP or asks via AskUserQuestion, that gate wins",
@@ -97,7 +100,7 @@ const RULES: Record<string, string[]> = {
     ],
     "o-series": [
         "**Conclusion plus evidence.**",
-        "Do not expose chain-of-thought in outputs. Surface the conclusion and its evidence",
+        "Do not expose chain-of-thought in outputs unless the user asks to see your reasoning. Surface the conclusion and its evidence",
         "Present analysis, options, and comparisons as tables or bullet points",
         "Do not stop with a partial solution when the full one is reachable, but STOP points, AskUserQuestion gates, and review gates always win.",
     ],

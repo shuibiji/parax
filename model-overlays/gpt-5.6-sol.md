@@ -14,8 +14,8 @@ evidence.
 
 **Terminate on verified completion.** After the requested artifact is complete, run
 one clean relevant verification pass. If it passes, stop and report. Do not repeat
-passing checks or harden hypothetical failure modes unless the user asks or a
-concrete failure makes that work necessary.
+passing checks, reopen settled questions, or harden hypothetical failure modes unless
+the user asks or a concrete failure makes that work necessary.
 
 **Completeness still matters inside the boundary.** Do not use the boundary to skip a
 required workflow step, safety gate, relevant regression test, edge case, or error

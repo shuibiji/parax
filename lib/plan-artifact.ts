@@ -1056,7 +1056,7 @@ export function replaceCaseReport(text: string, body: string): string {
 }
 
 /**
- * 替换评审报告，并把可选的终末 CASE 保留在它后面
+ * 替换评审报告并去掉 Plan 里嵌入的 CASE，评审报告放在最后
  *
  * @param text 完整的计划 Markdown
  * @param body 新的评审报告正文
@@ -1064,16 +1064,8 @@ export function replaceCaseReport(text: string, body: string): string {
  */
 export function replaceReviewReport(text: string, body: string): string {
     onlySection(text, REVIEW_REPORT_HEADING);
-    const caseBody = sectionBody(text, CASE_REPORT_HEADING);
-    let result = removeSections(
-        text,
-        new Set([REVIEW_REPORT_HEADING, ...(caseBody === null ? [] : [CASE_REPORT_HEADING])]),
-    );
-    result = appendSection(result, REVIEW_REPORT_HEADING, body);
-    if (caseBody !== null) {
-        result = appendSection(result, CASE_REPORT_HEADING, caseBody);
-    }
-    return result;
+    const result = removeSections(text, new Set([REVIEW_REPORT_HEADING, CASE_REPORT_HEADING]));
+    return appendSection(result, REVIEW_REPORT_HEADING, body);
 }
 
 /**

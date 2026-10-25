@@ -25,7 +25,7 @@ import {
     isImplementationEffort,
 } from "../lib/plan-artifact.ts";
 import {collaborationPaths} from "../lib/project-settings.ts";
-import {slugify} from "./parax-slug.ts";
+import {deriveSlug} from "./parax-slug.ts";
 
 // 允许发布阶段任务产物的规划评审阶段
 const PHASES = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const;
@@ -200,9 +200,7 @@ function cleanupAtomicTemps(directory: string): void {
  * @returns SLUG 项目目录
  */
 function projectDirectory(root: string): string {
-    const remote = gitOutput(["remote", "get-url", "origin"], root);
-    const slug = slugify(remote || root);
-    return resolve(collaborationPaths(root, slug).planDir);
+    return resolve(collaborationPaths(root, deriveSlug()).planDir);
 }
 
 /**

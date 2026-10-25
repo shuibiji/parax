@@ -45,7 +45,7 @@ report-only → 不改源码，不做修复后复查；未修问题按实际原�
 
 两图核验使用 `bun ${PARAX_ROOT}/bin/parax-design.ts verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"`。输入只有准确目标图与真实截图。
 
-接口复用既有 Codex 图片比较执行逻辑和真实认证边界，读取两张实际图片，比较布局、字体、颜色、间距和元素，忽略抗锯齿等渲染微差；继续使用既有 Codex 比较执行器，不在本工具复制凭证。
+接口复用既有 Codex 图片比较执行逻辑和真实认证边界，读取两张实际图片，比较布局、字体、颜色、间距和元素，忽略抗锯齿等渲染微差；继续使用既有 Codex 比较执行器，调用时使用缓存搜索（`web_search="cached"`），不在本工具复制凭证。
 
 成功时返回 `pass`、`matchScore`、`diff`；`diff` 保留 `differences`、`summary`、`matchScore`，差异项为 `area`、`description`、`severity`。使用实际模型结果，分数为 0–100，严重程度为 high、medium、low；仅当分数至少 70 且没有 high 差异时 pass 为 true，否则为 false。TS 校验既有分析结构并计算同一条件，不由主模型另报一个通过结论。未取得有效分析时走错误出口，不填假分数、空差异或伪造的 pass。
 

@@ -35,7 +35,7 @@ Skill 调用写法在构建时按宿主改写：Claude 是 `/parax:<名字>`，C
 | 第一次用但没有项目类型或不是 Git 仓库 | 不提示 | 同上 | `test/gen-first-run-guidance.test.ts`：没有类型时不提示 |
 | 已经用过但没显示过完整流程 | 显示一次完整流程 | 同上 | `test/gen-first-run-guidance.test.ts`：完整流程的顺序和标记；`test/preamble-assembly.test.ts`：推荐流程不在 Autoplan 之后重复安排 Case |
 | 都显示过 | 跳过 | 同上 | `test/gen-first-run-guidance.test.ts`：都显示过时跳过 |
-| 标记的写入 | 启动脚本按启动前读到的状态写好，本节不执行写标记命令 | [启动脚本](gen-preamble-bash.md) | `test/gen-first-run-guidance.test.ts`：生成文字里没有写标记命令；`test/preamble-bash-execution.test.ts`：标记写入和打印值 |
+| 标记的写入 | 启动脚本按启动前读到的状态写好 | [启动脚本](gen-preamble-bash.md) | `test/preamble-bash-execution.test.ts`：标记写入和打印值 |
 
 ## Dependencies
 

@@ -4,7 +4,7 @@
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 
 import {parseQaRunArgv} from "../bin/parax-qa-run.ts";
 import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
@@ -256,25 +256,24 @@ describe("QA run CLI", () => {
             fx.root,
             "tester-main-plan-20260825-110000.md",
         );
+        const casePath = join(fx.stateRoot, "projects", "owner-repo", "tester-main-case-20260825-110000.md");
         const imagePath = join(fx.root, "approved image\\part|health.png");
         writeFileSync(imagePath, PNG);
-        writeFileSync(plan, replaceApprovedMockups([
-            "# Plan",
-            "",
-            "## PARAX CASE REPORT",
-            "",
+        writeFileSync(plan, replaceApprovedMockups("# Plan\n", {mockups: [{
+            screen: "Health",
+            path: imagePath,
+            direction: "Compact status",
+            notes: "Show the result clearly",
+        }]}));
+        mkdirSync(dirname(casePath), {recursive: true});
+        writeFileSync(casePath, [
             "### S1: Health contract",
             `<!-- parax-visual-target: ${imagePath} -->`,
             "Given the API is running",
             "When the health endpoint is requested",
             "Then status 200 is returned",
             "",
-        ].join("\n"), {mockups: [{
-            screen: "Health",
-            path: imagePath,
-            direction: "Compact status",
-            notes: "Show the result clearly",
-        }]}));
+        ].join("\n"));
         const initialized = cli(fx, ["init"], {
             owner: "qa",
             requestedTarget: "API contract",
@@ -295,7 +294,13 @@ describe("QA run CLI", () => {
             designEvidence: {sha256: expect.any(String), paths: [imagePath]},
         });
 
-        writeFileSync(plan, "# Plan\n\nBroken\n\n## PARAX CASE REPORT\n\nnot a valid case\n");
+        writeFileSync(casePath, [
+            "### S1: Health contract",
+            `<!-- parax-visual-target: ${imagePath} -->`,
+            "Given the API is running",
+            "When the health endpoint is requested",
+            "",
+        ].join("\n"));
         const invalid = cli(fx, ["init"], {
             owner: "qa",
             requestedTarget: "API contract",
@@ -305,29 +310,88 @@ describe("QA run CLI", () => {
             baselineRunId: null,
         });
         expect(invalid.exitCode).not.toBe(0);
-        expect(invalid.stderr?.toString() ?? "").toMatch(/CASE|Plan|invalid/i);
+        expect(invalid.stderr?.toString() ?? "").toContain("invalid CASE ### S1: Health contract: Missing Then");
+    });
+
+    test("reads the independent CASE named after the exact Plan and stops on a broken one", () => {
+        const fx = fixture();
+        const plan = join(fx.root, "tester-main-plan-20260825-130000.md");
+        const casePath = join(fx.stateRoot, "projects", "owner-repo", "tester-main-case-20260825-130000.md");
+        mkdirSync(dirname(casePath), {recursive: true});
+        const scenario = "### S1: Service result\nGiven the service is available\nWhen the result is requested\nThen the result is ready\n";
+        /**
+         * 生成 Plan Case Review 一行带链接的评审报告
+         * @param link 报告里的 CASE 链接
+         * @returns 评审报告一节
+         */
+        const report = (link: string): string => [
+            "## PARAX REVIEW REPORT",
+            "",
+            "| Review | Trigger | Why | Runs | Status | Findings |",
+            "|---|---|---|---|---|---|",
+            `| Plan Case Review | \`/parax:plan-case-review\` | Confirmed business scenarios | 1 | clean | [case](<${link}>) |`,
+            "",
+        ].join("\n");
+        /**
+         * 用当前 Plan 初始化 QA 运行
+         * @returns 子进程结果
+         */
+        const init = (): ReturnType<typeof Bun.spawnSync> => cli(fx, ["init"], {
+            owner: "qa-only",
+            requestedTarget: "case source",
+            scopeLabels: ["service"],
+            planPath: plan,
+            targetRevision: null,
+            baselineRunId: null,
+        });
+
+        writeFileSync(plan, `# Plan\n\n## PARAX CASE REPORT\n\n${scenario}`);
+        const absent = init();
+        expect(absent.exitCode, absent.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(absent.stdout?.toString() ?? "").run.caseEvidence).toEqual({status: "NOT_PROVIDED", sha256: null});
+
+        writeFileSync(plan, "# Plan\n\n## Problem Statement\n\nBuild it.\n");
+        writeFileSync(casePath, scenario);
+        const unlinked = init();
+        expect(unlinked.exitCode, unlinked.stderr?.toString() ?? "").toBe(0);
+        expect(JSON.parse(unlinked.stdout?.toString() ?? "").run.caseEvidence.status).toBe("VALID");
+
+        writeFileSync(plan, `# Plan\n\n## Problem Statement\n\nBuild it.\n\n${report(join(fx.root, "other-case.md"))}`);
+        const wrongLink = init();
+        expect(wrongLink.exitCode).not.toBe(0);
+        expect(wrongLink.stderr?.toString() ?? "").toContain("Plan Case Review link does not match the selected Plan CASE path");
+
+        writeFileSync(casePath, `### S1: Service result\n<!-- parax-visual-target: ${join(fx.root, "unknown.png")} -->\nGiven the service is available\nWhen the result is requested\nThen the result is ready\n`);
+        writeFileSync(plan, `# Plan\n\n## Problem Statement\n\nBuild it.\n\n${report(casePath)}`);
+        const unknownTarget = init();
+        expect(unknownTarget.exitCode).not.toBe(0);
+        expect(unknownTarget.stderr?.toString() ?? "").toContain("invalid CASE visual target");
+
+        rmSync(casePath);
+        const missing = init();
+        expect(missing.exitCode).not.toBe(0);
+        expect(missing.stderr?.toString() ?? "").toContain("referenced CASE file is missing");
     });
 
     test("owns an exact visual init, compare, finalize, and QA evidence reference", () => {
         const fx = fixture();
         const plan = join(fx.root, "tester-main-plan-20260825-100000.md");
+        const casePath = join(fx.stateRoot, "projects", "owner-repo", "tester-main-case-20260825-100000.md");
         const sourcePath = join(fx.root, "approved image\\part|dashboard.png");
         writeFileSync(sourcePath, PNG);
-        writeFileSync(plan, replaceApprovedMockups(`# Plan
-
-## PARAX CASE REPORT
-
-### S1: Dashboard ready
-<!-- parax-visual-target: ${sourcePath} -->
-Given the dashboard is open
-When data loads
-Then the approved dashboard is visible
-`, {mockups: [{
+        writeFileSync(plan, replaceApprovedMockups("# Plan\n", {mockups: [{
             screen: "Dashboard",
             path: sourcePath,
             direction: "Approved dashboard",
             notes: "Keep the summary visible",
         }]}));
+        mkdirSync(dirname(casePath), {recursive: true});
+        writeFileSync(casePath, `### S1: Dashboard ready
+<!-- parax-visual-target: ${sourcePath} -->
+Given the dashboard is open
+When data loads
+Then the approved dashboard is visible
+`);
         const initialized = cli(fx, ["init"], {
             owner: "qa-only",
             requestedTarget: "dashboard visual",

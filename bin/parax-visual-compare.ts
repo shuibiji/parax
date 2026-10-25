@@ -27,7 +27,9 @@ import {
     type VisualComparisonStatus,
 } from "../lib/design-visual-comparison.ts";
 import {extractCaseVisualTargets} from "../lib/case-visual-target.ts";
-import {extractCaseReport, extractApprovedMockups} from "../lib/plan-artifact.ts";
+import {extractApprovedMockups} from "../lib/plan-artifact.ts";
+import {readPlanCase} from "./parax-review-log.ts";
+import {deriveSlug} from "./parax-slug.ts";
 
 // 视觉对比 CLI 支持的子命令
 export const VISUAL_COMPARISON_SUBCOMMANDS = ["init", "compare", "finalize", "read", "check-current"] as const;
@@ -66,6 +68,20 @@ function stateRoot(): string {
 }
 
 /**
+ * 读取所选计划对应的独立 CASE 正文
+ * @param planPath 计划文件路径
+ * @param plan 计划正文
+ * @returns CASE 正文
+ */
+function selectedPlanCase(planPath: string, plan: string): string {
+    const found = readPlanCase(basename(planPath), plan, optionalEnv("SLUG") ?? deriveSlug());
+    if (found === null) {
+        throw new Error("selected Plan has no CASE");
+    }
+    return found.body;
+}
+
+/**
  * 计算文本的 SHA-256
  * @param value 文本值
  * @returns 十六进制摘要
@@ -94,10 +110,7 @@ function gitValue(args: string[]): string {
  */
 function contextForPlan(planPath: string): VisualComparisonContext {
     const plan = readFileSync(planPath, "utf8");
-    const caseBody = extractCaseReport(plan);
-    if (caseBody === null) {
-        throw new Error("selected Plan has no PARAX CASE REPORT");
-    }
+    const caseBody = selectedPlanCase(planPath, plan);
     const design = extractApprovedMockups(plan);
     const commit = optionalEnv("VISUAL_COMPARISON_COMMIT") ?? gitValue(["rev-parse", "HEAD"]);
     const dirtyOverride = optionalEnv("VISUAL_COMPARISON_DIRTY");
@@ -128,10 +141,7 @@ function initArtifact(): number {
     const runDir = requiredEnv("VISUAL_COMPARISON_RUN_DIR");
     const planPath = requiredEnv("VISUAL_COMPARISON_PLAN_FILE");
     const plan = readFileSync(planPath, "utf8");
-    const caseBody = extractCaseReport(plan);
-    if (caseBody === null) {
-        throw new Error("selected Plan has no PARAX CASE REPORT");
-    }
+    const caseBody = selectedPlanCase(planPath, plan);
     const design = extractApprovedMockups(plan);
     const targets = extractCaseVisualTargets(caseBody);
     if (targets.length === 0) {
@@ -219,6 +229,7 @@ export function codexAnalysis(
         const timeout = Number(process.env["CODEX_TIMEOUT_MS"]) || 300_000;
         const result = Bun.spawnSync([
             "codex", "exec", "-", "-s", "read-only", "--ephemeral", "--ignore-rules",
+            "-c", "web_search=\"cached\"",
             "--image", targetPath, screenshotPath,
             "--output-schema", schemaPath,
             "--output-last-message", outputPath,

@@ -37,7 +37,7 @@ echo "SLUG: $SLUG"
 REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 echo "REPO_ROOT: $REPO_ROOT"
 
-ROUTING_STATE=$(bun "${binDir}parax-routing-write.ts" status --host ${host} --project-root "$REPO_ROOT")
+ROUTING_STATE=$(bun "${binDir}parax-routing-write.ts" status --host ${host} --project-root "$REPO_ROOT" 2>&1)
 ROUTING_STATUS=$?
 if [ "$ROUTING_STATUS" -eq 0 ]; then
   HAS_ROUTING="yes"

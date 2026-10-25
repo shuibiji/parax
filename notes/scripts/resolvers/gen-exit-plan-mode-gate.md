@@ -16,7 +16,7 @@
   2 快照 body 里恰好一个 ## PARAX REVIEW REPORT
   3 顺序：评审报告是最后一个 ## 节；不包含 PARAX CASE REPORT
   4 评审报告有 Runs / Status / Findings 表格，以及 VERDICT、MODE、SCOPE 三行
-  5 评审报告正文最后一个非空行恰好是 NO UNRESOLVED DECISIONS 或 UNRESOLVED DECISIONS: N（N 是正整数）
+  5 评审报告正文最后一个非空行是不加粗的 NO UNRESOLVED DECISIONS，或最后一个 **UNRESOLVED DECISIONS:** 块里的条目
   6 写记录成功：plan-eng-review 和 plan-case-review 用 parax-review-log.ts write，另两个用 write-<skill> "$PLAN_FILE"；
     render-report "$PLAN_FILE" 成功；先展示 REVIEW_OUTPUT.dashboard，再经共享修订链发布 REVIEW_OUTPUT.reportPath 并严格读回；
     台账格式错、有歧义或读不了 ─▶ 不能退出，也不等同于空历史

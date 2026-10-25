@@ -5,7 +5,7 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {createHash} from "node:crypto";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 
 import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
 import {
@@ -58,11 +58,11 @@ function fixture(withPlan = false): {root: string; runDir: string} {
     const caseBody = `### S1: Dashboard ready\n<!-- parax-visual-target: ${imagePath} -->\nGiven the dashboard is open\nWhen data loads\nThen the summary is visible\n`;
     const design = [{screen: "Dashboard", path: imagePath, direction: "Calm", notes: "Keep the primary action visible"}];
     if (withPlan) {
+        const casePath = join(root, "state", "projects", "owner-repo", "tester-main-case-20260825-100000.md");
         writeFileSync(imagePath, PNG);
-        writeFileSync(planPath, replaceApprovedMockups(
-            `# Plan\n\n## PARAX CASE REPORT\n\n${caseBody}`,
-            {mockups: design},
-        ));
+        writeFileSync(planPath, replaceApprovedMockups("# Plan\n", {mockups: design}));
+        mkdirSync(dirname(casePath), {recursive: true});
+        writeFileSync(casePath, caseBody);
     }
     const created = createQaRun({
         stateRoot: join(root, "state"),
@@ -544,8 +544,11 @@ describe("QA typed execution", () => {
         const stateRoot = join(fx.root, "qa-state");
         const home = join(fx.root, "home");
         const temp = join(fx.root, "tmp");
+        const casePath = join(stateRoot, "projects", "owner-repo", "tester-main-case-20260825-100000.md");
         mkdirSync(home);
         mkdirSync(temp);
+        mkdirSync(dirname(casePath), {recursive: true});
+        writeFileSync(casePath, readFileSync(join(dirname(fx.root), "state", "projects", "owner-repo", "tester-main-case-20260825-100000.md")));
         const initialized = Bun.spawnSync([process.execPath, join(runtimeRoot, "bin/parax-qa-run.ts"), "init"], {
             cwd: fx.root,
             env: {...process.env, HOME: home, TMPDIR: temp, PARAX_STATE_ROOT: stateRoot, SLUG: "owner-repo"},

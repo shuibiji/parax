@@ -77,6 +77,10 @@ describe("gen-plan-file-review-report", () => {
         expect(genPlanFileReviewReport("codex")).toContain("- **CROSS-MODEL:** (only if both Claude and Codex reviews exist and this session shows their findings) — overlap analysis");
     });
 
+    test("planning version ends with this review's open items and the other reviews' unresolved count", () => {
+        expect(genPlanFileReviewReport("plan-review").replace(/\s+/g, " ")).toContain("the final unresolved-decisions status: the unbolded `NO UNRESOLVED DECISIONS`, or a `**UNRESOLVED DECISIONS:**` block with one bullet per open item the Review Status step passed for this review, followed by `+ N unresolved from prior reviews` when the other review types' latest fresh records still leave N > 0 unresolved.");
+    });
+
     test("both versions require an engineering review only when it is not clean and not skipped globally", () => {
         expect(genPlanFileReviewReport("plan-eng-review").replace(/\s+/g, " ")).toContain("It appends `eng review required` when Eng Review is not clean and not skipped globally.");
         expect(genPlanFileReviewReport("codex").replace(/\s+/g, " ")).toContain("If Eng Review is not CLEAR and not skipped globally, append \"eng review required\". Read the setting with `bun ${PARAX_ROOT}/bin/parax-config.ts get skip_eng_review`; it is skipped globally only when that prints `true`.");
@@ -133,7 +137,7 @@ test("Autoplan design records round trip without standalone score fields", () =>
         for (const field of ["initial_score", "overall_score", "decisions_made"]) {
             expect(Object.hasOwn(records[0], field)).toBe(false);
         }
-        const output = JSON.parse(run(["bun", cli, "render-report", plan]));
+        const output = JSON.parse(run(["bun", cli, "render-report", plan, "--review", "plan-design-review", "--cross-model", ""]));
         expect(output.dashboard).toContain("clean (via /autoplan)");
         const report = readFileSync(output.reportPath, "utf8");
         expect(report).toContain("| Plan Design Review | /parax:plan-design-review | UI and UX gaps | 1 | clean | 2 issues |");

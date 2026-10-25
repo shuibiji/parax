@@ -135,7 +135,6 @@ describe("working-tree content is the change baseline", () => {
         expect(flat).toContain("Every skipped entry has a strictly parsed `file_sha`");
         expect(flat).toContain("If the file is unreadable now, what the user saw cannot be compared");
         expect(flat).toContain("Fail OPEN: raise the finding rather than suppress it");
-        expect(flat).toContain("Do NOT fall back to the record's `commit`");
     });
 
     test("explains why a commit alone is insufficient", () => {

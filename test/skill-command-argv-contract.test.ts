@@ -110,8 +110,8 @@ describe("learning and review-log argv", () => {
         ok(parseReviewLogArgv(["write"]));
         ok(parseReviewLogArgv(["read"]));
         ok(parseReviewLogArgv(["read", "--branch"]));
-        ok(parseReviewLogArgv(["render-report", "plan.md"]));
-        ok(parseReviewLogArgv(["render-report", "plan.md", "--cross-model", "Both flagged the cache gap."]));
+        ok(parseReviewLogArgv(["render-report", "plan.md", "--review", "plan-eng-review", "--cross-model", "Both flagged the cache gap."]));
+        ok(parseReviewLogArgv(["render-report", "plan.md", "--review", "plan-case-review", "--cross-model", "", "--unresolved", "Pick the cache owner"]));
     });
 
     test("rejects missing values, unknown flags, positional arguments, and invalid values", () => {
@@ -125,8 +125,11 @@ describe("learning and review-log argv", () => {
         bad(parseReviewLogArgv(["write", "old-slug"]));
         bad(parseReviewLogArgv(["read", "extra"]));
         bad(parseReviewLogArgv(["read", "--branch", "extra"]));
+        bad(parseReviewLogArgv(["render-report", "plan.md"]));
         bad(parseReviewLogArgv(["render-report", "plan.md", "--cross-model"]));
         bad(parseReviewLogArgv(["render-report", "plan.md", "--bogus", "value"]));
+        bad(parseReviewLogArgv(["render-report", "plan.md", "--review", "ship", "--cross-model", ""]));
+        bad(parseReviewLogArgv(["render-report", "plan.md", "--review", "plan-review", "--cross-model", "", "--unresolved"]));
     });
 });
 

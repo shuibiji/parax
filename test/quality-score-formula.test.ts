@@ -165,13 +165,13 @@ describe("quality-score finding scope", () => {
         for (const source of [
             "critical pass",
             "gap sweep",
-            "scope-drift",
             "completion-audit",
             "adversarial",
         ]) {
             expect(reviewProse, `Independent source is not named: ${source}`).toContain(source);
         }
         expect(reviewProse).toMatch(/they feed Fix-First and the verdict gate, never\s*this score/);
+        expect(reviewProse).toMatch(/The critical pass, gap sweep, completion-audit, and adversarial review\s+are separate sources/);
     });
 
     test("uses 10.0 when no checklist round ran", () => {

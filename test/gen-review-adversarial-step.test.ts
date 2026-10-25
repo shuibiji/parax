@@ -67,7 +67,7 @@ describe("gen-review-adversarial-step", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
         expect(output).toContain("The same finding raised by both → **CONFIRMED**; fix these first.");
         expect(output).toContain("Opposite judgments of the same point → **DISAGREE**; list both views.");
-        expect(output).toContain("A finding raised by only one source follows that source's rule");
+        expect(output).toContain("A finding raised by only one source follows that source's rule: Claude FIXABLE findings enter Fix-First; Claude INVESTIGATE findings and Pass 2 findings stay informational; Pass 3 findings follow the P1 gate above.");
         expect(output).toContain("Claude FIXABLE findings and CONFIRMED findings enter Fix-First.");
         expect(output).toContain("A finding raised by more than one of the primary review, the Claude subagent, and Codex is high confidence; fix these first.");
         expect(output).toContain("The two consensus counts still compare only the Claude subagent and Codex.");

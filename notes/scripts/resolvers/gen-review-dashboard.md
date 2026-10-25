@@ -4,12 +4,12 @@
 
 `scripts/resolvers/gen-review-dashboard.ts`：生成评审状态展示和能否继续发布的判断规则。
 
-输入 Skill 名。四种规划评审（plan-review、plan-design-review、plan-eng-review、plan-case-review）调用 render-report，原样展示一次严格读取生成的 Dashboard。Claude 和 Codex 都评审过、本次会话看得到两边发现时，调用时把两边发现的重合情况写成一行一并交入，只用于报告的 CROSS-MODEL 行，Dashboard 不显示。规划 Outside Voice 行合并当前准确 Plan 的 plan-review 和 plan-eng-review 外部记录，统计次数并展示七天内最新一条的来源、findings 和共识数；工程单份外审的两个共识数固定为零。其他调用方读取账本，先按计划或分支归属筛选，再取七天内最新行。独立设计检查不进入准入判断。Case 主审在规划表中按同一机制显示真实次数、状态、发现和未决，不进入通用的 Ship 准入判断；不新增评分、模式或准入规则；Case 外部意见不并入规划 Outside Voice 行。规划状态表里的独立 Plan Design Review 显示分数、未决数和决定数；Autoplan 设计评审只显示实际状态和来源，不编造评分。任何一类的最新记录带 `via` 时，在状态后显示编排来源；不带的按独立运行显示。已显示记录的提交和当前 HEAD 不同时，显示落后的提交数；提交距离算不出来（旧提交已不在历史里）时显示未知并提示可能过期，不报错，也不影响其他记录的展示。
+输入 Skill 名。四种规划评审（plan-review、plan-design-review、plan-eng-review、plan-case-review）调用 render-report，原样展示一次严格读取生成的 Dashboard。Claude 和 Codex 都评审过、本次会话看得到两边发现时，调用时把两边发现的重合情况写成一行一并交入，只用于报告的 CROSS-MODEL 行，Dashboard 不显示。调用时还带上当前评审的名称和本次评审留下的未决项（每条一行），只用于报告结尾的未决部分，Dashboard 不显示；汇总此前未决时去掉当前评审这一类。规划 Outside Voice 行合并当前准确 Plan 的 plan-review 和 plan-eng-review 外部记录，统计次数并展示七天内最新一条的来源、findings 和共识数；工程单份外审的两个共识数固定为零。其他调用方读取账本，先按计划或分支归属筛选，再取七天内最新行。独立设计检查不进入准入判断。Case 主审在规划表中按同一机制显示真实次数、状态、发现和未决，不进入通用的 Ship 准入判断；Case 外部意见不并入规划 Outside Voice 行。规划状态表里的独立 Plan Design Review 显示分数、未决数和决定数；Autoplan 设计评审只显示实际状态和来源，不编造评分。任何一类的最新记录带 `via` 时，在状态后显示编排来源；不带的按独立运行显示。已显示记录的提交和当前 HEAD 不同时，显示落后的提交数；提交距离算不出来（旧提交已不在历史里）时显示未知并提示可能过期，不报错，也不影响其他记录的展示。
 
 ## Flow
 
 ```text
-规划评审 → render-report（Claude 和 Codex 都评审过、本次会话看得到两边发现时附一行比对结论，否则交空值）→ 成功 → 原样展示 dashboard 并保留 reportPath；失败 → 停止
+规划评审 → render-report（带当前评审名称和本次未决项，每条一行；Claude 和 Codex 都评审过、本次会话看得到两边发现时再附一行比对结论，否则交空值）→ 成功 → 原样展示 dashboard 并保留 reportPath；失败 → 停止
           → Outside Voice：当前 Plan 的需求／工程外审 → 七天内最新一条和总次数
           → 独立设计记录显示分数、未决数、决定数；Autoplan 设计记录显示状态和来源；带 via 的记录显示来源
           → Case 主审显示本阶段结果；其外部意见不进入规划 Outside Voice 汇总
@@ -24,7 +24,7 @@
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 规划评审 | 同一快照生成两种展示；比对结论只进报告 | render-report；不得重新算数；Claude 和 Codex 都评审过、本次会话看得到两边发现时附一行比对结论，否则交空值 | 四种消费方断言；比对结论不进 Dashboard |
+| 规划评审 | 同一快照生成两种展示；比对结论和本次未决项只进报告 | render-report；不得重新算数；带当前评审名称和本次未决项；Claude 和 Codex 都评审过、本次会话看得到两边发现时附一行比对结论，否则交空值 | 四种消费方断言；比对结论和未决项不进 Dashboard |
 | 设计记录来源 | 两种记录按真实字段展示，不改写 TypeScript 输出 | 独立记录有评分；Autoplan 只有状态和来源 | 两种记录形状的文字断言和真实 CLI 读写 |
 | 编排来源 | 最新记录带 via 就显示来源 | 不带 via 按独立运行显示 | 各类记录的来源显示 |
 | 空历史或坏数据 | 分别处理 | 空数组可用，非零停止 | 两路径断言 |

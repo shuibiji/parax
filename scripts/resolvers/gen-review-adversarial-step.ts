@@ -246,7 +246,8 @@ When both sources are usable, compare them after both returned:
 - The same finding raised by both → **CONFIRMED**; fix these first.
 - Opposite judgments of the same point → **DISAGREE**; list both views.
 - A finding raised by only one source follows that source's rule: Claude FIXABLE findings enter
-  Fix-First; Claude INVESTIGATE findings and Codex findings stay informational.
+  Fix-First; Claude INVESTIGATE findings and Pass 2 findings stay informational; Pass 3 findings
+  follow the P1 gate above.
 - Record \`consensus_confirmed\` and \`consensus_disagree\` from this comparison.
 
 With one usable source both consensus counts are zero. Never claim cross-model consensus from a

@@ -37,7 +37,7 @@ describe("review report consumers require terminal unresolved status", () => {
                 expect(content, "Final non-whitespace requirement is missing")
                     .toMatch(/final\s+non-whitespace/);
             } else {
-                expect(content).toContain("`NO UNRESOLVED DECISIONS` or `UNRESOLVED DECISIONS: N` line");
+                expect(content).toContain("followed by `+ N unresolved from prior reviews`");
                 expect(content).toContain("REVIEW_OUTPUT.reportPath");
                 expect(content).toContain('read-published "$PLAN_FILE"');
             }

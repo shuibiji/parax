@@ -108,39 +108,6 @@ function autoplanWriteSites(): WriteSite[] {
 }
 
 /**
- * 收集 Plan Case 类型化完成事务的固定映射点
- * @returns Plan Case 台账映射点
- */
-function planCaseWriteSites(): WriteSite[] {
-    const file = "bin/parax-review-log.ts";
-    const text = readFileSync(join(ROOT, file), "utf8");
-    const start = text.indexOf('"Plan Case final review ledger"');
-    const end = text.indexOf("process.stdout.write(`${JSON.stringify(written)}", start);
-    if (start < 0 || end < 0) {
-        throw new Error("Plan Case Review Ledger mapping is missing");
-    }
-    const section = text.slice(start, end);
-    return [...section.matchAll(
-        /\{\s*type: "(plan-case|outside-voice)"[\s\S]*?\n\s*\}/g,
-    )].map((match) => {
-        const source = match[0];
-        return {
-            file,
-            line: text.slice(0, start + match.index).split("\n").length,
-            type: match[1]!,
-            keys: new Set(
-                [...source.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*):/gm)]
-                    .map((field) => field[1]!),
-            ),
-            payload: source
-                .replace(/([A-Za-z_][A-Za-z0-9_]*):/g, '"$1":')
-                .replace(/\s+/g, ""),
-            command: "parax-review-log.ts write-plan-case",
-        };
-    });
-}
-
-/**
  * 收集 standalone Plan Review 事务中的 Outside Voice 映射点
  * @returns Plan Review Outside Voice 台账映射点
  */
@@ -176,7 +143,6 @@ function planReviewOutsideVoiceWriteSites(): WriteSite[] {
 const sites = [
     ...writeSites(),
     ...autoplanWriteSites(),
-    ...planCaseWriteSites(),
     ...planReviewOutsideVoiceWriteSites(),
 ];
 
@@ -313,16 +279,6 @@ describe("review ledger schema scenario 1", () => {
         expect(matching.map((site) => site.payload.match(/"owner":"([^"]+)"/)?.[1]).sort())
             .toEqual(["qa", "qa-only"]);
         expect(matching.every((site) => site.payload.includes("selected-plan-basename-only-when-present"))).toBe(true);
-    });
-
-    test("plan-case has one direct plan-bound completion record", () => {
-        const matching = forType("plan-case");
-        expect(matching.length).toBe(1);
-        expectFields(matching[0]!, ["plan"]);
-        expect(matching[0]!.payload, `${matching[0]!.file}:${matching[0]!.line} only completed CASE can be recorded`)
-            .toContain('"status":"clean"');
-        expect(matching[0]!.keys.has("via"), "direct plan-case-review must not claim an orchestrator")
-            .toBe(false);
     });
 
     test("planning Outside Voice records carry a Plan while branch audits do not", () => {

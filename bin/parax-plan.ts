@@ -63,7 +63,7 @@ import {
     replaceReviewReport,
     updatePlanBase,
 } from "../lib/plan-artifact.ts";
-import {sanitizeBranch, slugify} from "./parax-slug.ts";
+import {deriveSlug, sanitizeBranch, slugify} from "./parax-slug.ts";
 
 // 同一秒内分配计划文件名的最大尝试次数
 const PLAN_ALLOCATION_ATTEMPTS = 60;
@@ -161,9 +161,7 @@ function planTimestamp(value: Date): string {
  * @returns 项目计划目录
  */
 function projectPlanDir(root: string): string {
-    const remote = gitOutput(["remote", "get-url", "origin"], root);
-    const slug = slugify(remote || root);
-    return resolve(collaborationPaths(root, slug).planDir);
+    return resolve(collaborationPaths(root, deriveSlug()).planDir);
 }
 
 /**

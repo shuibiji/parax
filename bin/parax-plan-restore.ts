@@ -15,7 +15,7 @@ import {
     renderPlanRestoreArtifact,
 } from "../lib/plan-restore-artifact.ts";
 import {collaborationPaths} from "../lib/project-settings.ts";
-import {sanitizeBranch, slugify} from "./parax-slug.ts";
+import {deriveSlug, sanitizeBranch} from "./parax-slug.ts";
 
 // 同一秒发生文件名冲突时的最大分配次数
 const ALLOCATION_ATTEMPTS = 60;
@@ -56,9 +56,7 @@ function repositoryRoot(): string {
  * @returns SLUG 项目目录
  */
 function projectDirectory(root: string): string {
-    const remote = gitOutput(["remote", "get-url", "origin"], root);
-    const slug = slugify(remote || root);
-    return resolve(collaborationPaths(root, slug).planDir);
+    return resolve(collaborationPaths(root, deriveSlug()).planDir);
 }
 
 /**

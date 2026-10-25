@@ -16,7 +16,7 @@ describe("genVoiceDirective", () => {
         expect(TIER1).toContain("Direct and concrete.");
         expect(FLAT1).toContain("name the file, function, command, and user-visible impact when relevant. Lead with the point and leave out filler.");
         expect(FLAT1).toContain("Match the wording and tone to the user, audience, purpose, and situation.");
-        expect(FLAT1).toContain("State the next action only when there is one.");
+        expect(FLAT1).toContain("Short paragraphs. End with what to do.");
         expect(TIER1).not.toContain("Good:");
         expect(TIER1).not.toContain("Bounded closer");
     });
@@ -45,10 +45,11 @@ describe("genVoiceDirective", () => {
         expect(FLAT2).toContain("Exempt, and written in full as each requires: the explanation of options and tradeoffs when asking a question, completion-status blocks, anything the user explicitly asked to have explained, and a report format the skill mandates.");
     });
 
-    test("both tiers keep the user as the decider and allow accurate wording", () => {
+    test("both tiers keep the user as the decider and ban em dashes and AI vocabulary", () => {
         for (const output of [TIER1, TIER2]) {
             expect(output).toContain("Cross-model agreement is a recommendation, not a decision. The user decides.");
-            expect(output.replace(/\s+/g, " ")).toContain("Do not avoid an accurate term or natural punctuation merely because it appears in a style list.");
         }
+        expect(FLAT1).toContain("No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced, multifaceted.");
+        expect(FLAT2).toContain("- No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced, multifaceted, furthermore, moreover, additionally, pivotal, landscape, tapestry, underscore, foster, showcase, intricate, vibrant, fundamental, significant.");
     });
 });

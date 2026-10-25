@@ -8,7 +8,7 @@ import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {getConfigValue} from "./parax-config.ts";
-import {projectDir, slugify} from "./parax-slug.ts";
+import {deriveSlug, projectDir} from "./parax-slug.ts";
 import {writeJson} from "../lib/jsonl-store.ts";
 
 // Codex 环境探测的统一结果
@@ -869,7 +869,7 @@ export function execCodexImagegenToStdout(prompt: string, outputPath: string, re
 function saveSession(repoRoot: string, sessionId: string): boolean {
     try {
         const branch = git(["branch", "--show-current"], repoRoot) || "unknown";
-        writeJson(sessionFilePath(repoRoot), {
+        writeJson(sessionFilePath(), {
             session_id: sessionId,
             branch,
             saved_at: new Date().toISOString(),
@@ -881,14 +881,11 @@ function saveSession(repoRoot: string, sessionId: string): boolean {
 }
 
 /**
- * 计算仓库对应的 Codex 会话存档路径
- * @param repoRoot 仓库根目录
+ * 计算当前项目的 Codex 会话存档路径
  * @returns 会话存档路径
  */
-function sessionFilePath(repoRoot: string): string {
-    const remote = git(["remote", "get-url", "origin"], repoRoot);
-    const slug = slugify(remote || repoRoot);
-    return `${projectDir(slug)}/codex-session.json`;
+function sessionFilePath(): string {
+    return `${projectDir(deriveSlug())}/codex-session.json`;
 }
 
 /**

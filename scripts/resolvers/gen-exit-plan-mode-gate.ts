@@ -29,9 +29,10 @@ missing work — do NOT call ExitPlanMode:
    \`## PARAX CASE REPORT\` node. CASE is an independent artifact.
 4. Confirm the review-report section has a Runs / Status / Findings table plus VERDICT, MODE, and
    SCOPE lines.
-5. Confirm the review-report BODY'S final non-whitespace line is
-   exactly \`NO UNRESOLVED DECISIONS\` or \`UNRESOLVED DECISIONS: N\`, where N is a positive integer.
-   A bolded status, trailing report prose, or a missing status fails this gate.
+5. Confirm the review-report BODY'S final non-whitespace line
+   is the unresolved-decisions status: the exact unbolded \`NO UNRESOLVED DECISIONS\`, or a
+   bullet of a final \`**UNRESOLVED DECISIONS:**\` block. A bolded sentinel, trailing report
+   prose, or a missing status fails this gate.
 6. Confirm \`parax-review-log.ts ${writer}\` succeeded and this run's
    \`parax-review-log.ts render-report "$PLAN_FILE"\` succeeded. Confirm
    \`REVIEW_OUTPUT.dashboard\` was displayed before \`REVIEW_OUTPUT.reportPath\` was published through

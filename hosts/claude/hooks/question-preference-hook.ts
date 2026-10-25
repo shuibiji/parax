@@ -78,18 +78,9 @@ function readStdin(): Promise<string> {
 }
 
 /**
- * 放行当前工具调用
- * @param additionalContext 可选补充上下文
+ * 放行当前提问，不输出任何内容
  */
-function defer(additionalContext?: string): void {
-    const output: Record<string, unknown> = {
-        hookEventName: "PreToolUse",
-        permissionDecision: "defer",
-    };
-    if (additionalContext) {
-        output.additionalContext = additionalContext;
-    }
-    process.stdout.write(JSON.stringify({hookSpecificOutput: output}));
+function passThrough(): void {
     process.exit(0);
 }
 
@@ -246,7 +237,7 @@ function logAutoDecided(
 async function main(): Promise<void> {
     const raw = await readStdin();
     if (!raw.trim()) {
-        defer();
+        passThrough();
         return;
     }
 
@@ -255,25 +246,25 @@ async function main(): Promise<void> {
         stdin = JSON.parse(raw);
     } catch (error) {
         logHookError(`stdin parse failed: ${(error as Error).message}`);
-        defer();
+        passThrough();
         return;
     }
 
     // 总开关关闭时只观察问题
     if (getConfigValue("question_tuning") !== "true") {
-        defer();
+        passThrough();
         return;
     }
 
     const toolName = stdin.tool_name || "";
     if (toolName !== "AskUserQuestion" && !toolName.match(/^mcp__.+__AskUserQuestion$/)) {
-        defer();
+        passThrough();
         return;
     }
 
     const questions = stdin.tool_input?.questions || [];
     if (questions.length === 0) {
-        defer();
+        passThrough();
         return;
     }
 
@@ -281,7 +272,7 @@ async function main(): Promise<void> {
     const lookup: QuestionLookup = await loadQuestionLookup(logHookError);
     const preferences = readPreferences(stdin.cwd);
     if (preferences === null) {
-        defer();
+        passThrough();
         return;
     }
 
@@ -346,7 +337,7 @@ async function main(): Promise<void> {
     }
 
     if (!fullyAutoDecidable || autoDecisions.length === 0) {
-        defer();
+        passThrough();
         return;
     }
 
@@ -380,6 +371,6 @@ async function main(): Promise<void> {
 if (import.meta.main) {
     main().catch((error) => {
         logHookError(`main crash: ${(error as Error).message}`);
-        defer();
+        passThrough();
     });
 }
