@@ -25,31 +25,34 @@
 
 正式结构：
 
-- 文件以唯一的 `# TODOS` 开头；`## Completed` 只出现一次，是最后一个二级标题；其余每个二级标题是一个组件（Skill 或模块），下面放它的未完成条目，组件内按优先级从 P0 到 P4 排列。
-- 每个条目先有一行 `<!-- parax-todo-id: <稳定编号> -->`，紧跟一个三级标题；必填字段依次是 `**What:**`、`**Why:**`、`**Context:**`、`**Effort:**`（S、M、L、XL）、`**Priority:**`（P0 到 P4）；可选字段 `**Depends on:**`、`**Blocked by:**` 依次跟在后面。
-- 确实修好、还没发布的未完成条目带一行 `**Fixed:** <skill> on <branch> (YYYY-MM-DD), pending ship`。
-- 完成的条目移到 `## Completed`，保留原有字段，去掉 Fixed，最后追加 `**Completed:** vX.Y.Z (YYYY-MM-DD)`。
+- 文件以唯一的 `# TODOS` 开头；`## Completed` 只出现一次，是最后一个二级标题；其余每个二级标题是一个组件（Skill 或模块），组件名不能为空、前后不能有空格、不能重复，下面放它的未完成条目。
+- 排列顺序：组件按名字的字符编码顺序排列；组件内的条目按优先级从 P0 到 P4 排列，同一优先级再按标题、编号排列；已完成条目按 Completed 的值、标题、编号排列。
+- 每个条目先有一行 `<!-- parax-todo-id: <稳定编号> -->`，编号由 8 到 64 个小写字母、数字或连字符组成，以字母或数字开头，不能重复；紧跟一个非空、前后没有空格的三级标题；必填字段依次是 `**What:**`、`**Why:**`、`**Context:**`、`**Effort:**`（S、M、L、XL）、`**Priority:**`（P0 到 P4）；可选字段 `**Depends on:**`、`**Blocked by:**` 依次跟在后面。每个字段只出现一次，值不能为空。
+- 确实修好、还没发布的未完成条目可以在依赖字段后面带一行 `**Fixed:** <skill> on <branch> (YYYY-MM-DD), pending ship`。
+- 完成的条目移到 `## Completed`，保留原有字段，有 Fixed 就去掉，最后追加 `**Completed:** vX.Y.Z (YYYY-MM-DD)`。
+- 代码块必须闭合，代码块里的标题和字段样例不算数。`# TODOS` 以外的一级标题、`## Completed` 后面的二级标题、前面没有编号行的三级标题，以及条目里不认识的字段，都算格式错。条目和组件下面的其他说明文字，写入时原样保留。
+- 正式文件必须是普通文件，不能是链接，内容是有效的 UTF-8；用 CRLF 换行的文件也能读，写入时一律用 LF。新建文件的权限是 0600，更新时保留原权限。
 
 优先级含义：P0 阻塞，下次发布前必须完成；P1 关键，本轮应完成；P2 重要，P0、P1 清完再做；P3 锦上添花，等有了使用数据再看；P4 以后再说，不急。
 
-四种临时 JSON 输入：每个命令接受一个 JSON 文件路径，文件可以在仓库外；字段按下面的顺序写，不写多余字段，必填字段不能为空。
+四种临时 JSON 输入：每个命令接受一个 JSON 文件路径，文件可以在仓库外；内容是有效的 UTF-8 JSON，缩进和换行不限；字段按下面的顺序写，不写多余字段，必填字段都要有，每个文字值都是非空的一行。
 
 - add：component、title、what、why、context、effort、priority，可选 dependsOn、blockedBy（没有就不写这个字段），最后是 sourceKey（稳定的来源标识）。
-- annotate-fixed：id（准确编号）、skill、branch、date（YYYY-MM-DD）。
+- annotate-fixed：id（准确编号）、skill（小写的 Skill 名）、branch、date（YYYY-MM-DD）。
 - complete：id（准确编号）、version（X.Y.Z）、date（YYYY-MM-DD）。
 - reorganize：open（整理后的全部未完成条目）和 completed（全部已完成条目）。每条字段同 add，但原文里已有编号的条目用 id 照抄原编号、不写 sourceKey；open 里已有 Fixed 的再带 fixed 的 skill、branch、date；completed 里每条再加 version、date。
 
 七个命令：
 
-- check：不存在返回退出 3 和 `{status,target}`；格式正确返回退出 0 和 `{status,target,content,open,completed}`；已有文件格式错返回退出 2 和 `{status,target,content}`（content 是未解析的原文），错误说明写到标准错误。
+- check：不存在返回退出 3 和 `{status,target}`；格式正确返回退出 0 和 `{status,target,content,open,completed}`；已有文件格式错返回退出 2 和 `{status,target,content}`（content 是未解析的原文），错误说明写到标准错误；文件是链接、不是普通文件或不是有效的 UTF-8 时返回退出 2，只在标准错误里说明。
 - init：文件不存在时建空的正式结构；已有正式文件时不动；已有文件格式错就拒绝。
-- add：按 component 和 sourceKey 算出编号，新建一条未完成条目，或更新同一编号的未完成条目；文件不存在时直接建出含这一条的正式文件。完全相同的重试不改动；条目已有 Fixed 或已完成时，条目的内容字段不能再改，内容变了就拒绝。
-- annotate-fixed：给一条准确编号的未完成条目写上或更新 Fixed；完全相同的重试不改动；这个编号已完成时不动，让重试的流程能接着走到 complete。
-- complete：只由 Ship 调用；要求条目已有 Fixed；把它移到 `## Completed`，去掉 Fixed，追加 Completed。完全相同的重试不改动；同一编号换了版本或日期就拒绝。
-- reorganize：只由 Ship 在已有文件格式错时调用。输入上面的 reorganize JSON，命令按正式结构重写整个文件，用一次重命名替换并严格读回；带 id 的条目沿用原编号，其余按 component 和 sourceKey 算出编号；命令只写输入里的条目，不自己增删；文件已经是正式结构时不动。
+- add：按 component 和 sourceKey 算出编号，新建一条未完成条目，或更新同一编号的未完成条目，已有的 Fixed 保留；文件不存在时直接建出含这一条的正式文件。完全相同的重试不改动；条目已完成时，内容字段不能再改，内容变了就拒绝。
+- annotate-fixed：给一条准确编号的未完成条目写上或更新 Fixed；完全相同的重试不改动；这个编号已完成时不动。
+- complete：只由 Ship 调用；把条目移到 `## Completed`，有 Fixed 就去掉，追加 Completed；原来的组件里不再有条目、也没有说明文字时，连组件标题一起去掉。完全相同的重试不改动；同一编号换了版本或日期就拒绝。
+- reorganize：只由 Ship 在已有文件格式错时调用。输入上面的 reorganize JSON，命令按正式结构重写整个文件，用一次重命名替换并严格读回；带 id 的条目沿用原编号，其余按 component 和 sourceKey 算出编号；命令只写输入里的条目，不自己增删；文件已经是正式结构时不动，文件不存在时拒绝。
 - stats：返回未完成、已完成和未完成条目各优先级的数量；文件不存在或格式错就拒绝。
 
-写入：命令写完严格读回、确认后才报告成功；已有文件格式错（reorganize 除外）或和本次输入冲突时停下，不覆盖正式文件。最后附上前面的写入失败核实规则。
+写入：每个写操作先拿 `TODOS.md` 的跨进程文件锁（锁过期时由共用的加锁实现回收），清掉上次中断留下的 `TODOS.md.<pid>.<uuid>.tmp`，再在同一目录写临时文件、整体替换，写完严格读回、确认后才报告成功。add 在文件不存在时新建，init 建空文件；annotate-fixed 和 complete 要求已有格式正确的文件，reorganize 要求已有格式错的文件；已有文件格式错（reorganize 除外）或和本次输入冲突时停下，不覆盖正式文件。最后附上前面的写入失败核实规则。
 
 ## Flow
 
@@ -77,7 +80,7 @@ add ─▶ 提议的待办逐条处理：本次运行已决定的不再问；没
         Add ─▶ 用 Write 按 docs/TODOS-format.md 的字段和顺序写一份临时 JSON（不写 Markdown），
                sourceKey 由提出这条待办的 Skill、选中的 Plan 或本次运行的标识、能区分这个问题的标识组成，保持稳定
                bun parax-todos.ts add "$TODO_INPUT"，读返回的编号、状态和 changed
-               完全相同的重试不作修改；已标 Fixed 或已完成的条目的内容字段不可改，改了就停
+               完全相同的重试不作修改；已完成条目的内容字段不可改，改了就停
         这条路从不完成条目
 review ─▶ 读取；把 open 记录和本次评审的文件和证据交叉核对；这次暂不处理的问题走 add 流程
           当前改动确实修好了某条已有待办 ─▶ 用它返回的 id 写临时 JSON（id、当前 Skill、分支、UTC 日期），
@@ -96,9 +99,8 @@ ship ─▶ 读取
                    Reorganize ─▶ 从 check 返回的原文整理出全部条目：原有条目一条不少、原文内容和已有编号不改、缺的字段补上，写成 reorganize 的临时 JSON
                                ─▶ bun parax-todos.ts reorganize "$TODO_INPUT"（命令按正式结构重写整个文件并严格读回）─▶ 再跑一次 check，用它返回的正式结果继续
                    Keep ─▶ 本轮不动待办，结束这一步，不再统计
-        正式文件 ─▶ 把每条 open 记录和真实发布的差异、确切的发布范围、它的“已修复”标注比较；
-                   只完成 what 全部满足的条目，不确定的保持未完成：已有 Fixed 的直接完成；
-                   没有 Fixed 但差异和提交清楚证明已经做完的，先用 annotate-fixed 写上（当前 Skill、分支、UTC 日期）再完成
+        正式文件 ─▶ 把每条 open 记录和真实发布的差异、这次发布的提交、确切的发布范围逐条核对；
+                   只完成差异和提交清楚证明 what 全部做完的条目，不确定的保持未完成
                    每条：临时 JSON（id、X.Y.Z 版本、UTC 日期），bun parax-todos.ts complete "$TODO_INPUT"
                    完全相同的重试不作修改；同一编号换了版本或日期就是冲突，停下
                    最后 bun parax-todos.ts stats，在发布总结里写已完成的编号和剩余各优先级数量
@@ -120,10 +122,10 @@ ship ─▶ 读取
 | failure 模式 | 用户选 Add 后写 P0 测试待办，context 带错误输出、分支、命令和用例 | FAILURE（`:55`） | `test/gen-todos-policy.test.ts`：失败待办的固定字段和 context 内容 |
 | ship 模式没有文件 | 问 Create 或 Skip；Create 后再跑一次 check，用返回的正式结果继续；Skip 结束这一步，不统计 | SHIP（`:81`） | `test/gen-todos-policy.test.ts`：没有文件时询问创建，Create 后先 check 再比对，Skip 后不调用 stats |
 | ship 模式已有文件格式错 | 问 Reorganize 或 Keep；Reorganize 由模型从原文整理出全部条目写成临时 JSON，命令按正式结构重写并严格读回，条目一条不少、已有编号沿用；整理成功后再跑一次 check，用返回的正式结果继续；Keep 本轮不动待办 | SHIP（`:81`）；`parax-todos.ts reorganize` | `test/gen-todos-policy.test.ts`：格式错时询问整理，整理后先 check 再比对，Keep 后不调用 stats |
-| ship 模式正式文件 | 只完成 what 全部满足的条目：已有 Fixed 的直接完成，差异和提交清楚证明做完而没有 Fixed 的先 annotate-fixed 再完成；不确定的保持未完成；最后统计 | 同上 | `test/gen-todos-policy.test.ts`：完成条件和统计 |
+| ship 模式正式文件 | 每条 open 记录都对照真实发布的差异、提交和发布范围核对，差异和提交清楚证明 what 全部做完的才完成；不确定的保持未完成；最后统计 | 同上 | `test/gen-todos-policy.test.ts`：完成条件和统计 |
 | ship 模式待办写入失败 | 核实实际保存情况，如实报告，继续发布 | 同上，加写入失败规则 | `test/gen-todos-policy.test.ts`：待办失败不中断 Ship |
 | 未知模式 | 构建报错 | `genTodosPolicy` | `test/gen-todos-policy.test.ts`：未知模式报错 |
-| 格式说明 | 按“格式说明”一节写成 docs/TODOS-format.md | `genTodosFormat`（`:142`） | `test/todos-format-generation.test.ts`：正式结构、优先级含义、Fixed 和完成格式、四种临时输入、七个命令及主要失败分支、写入确认和写入失败核实规则都写到 |
+| 格式说明 | 按“格式说明”一节写成 docs/TODOS-format.md | `genTodosFormat`（`:142`） | `test/todos-format-generation.test.ts`：正式结构、文件要求、优先级含义、Fixed 和完成格式、四种临时输入、七个命令及主要失败分支、写入确认和写入失败核实规则都写到 |
 
 ## Dependencies
 

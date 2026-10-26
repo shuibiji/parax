@@ -116,11 +116,9 @@ interface ParsedItem {
     fields: Map<string, {line: number; value: string}>;
 }
 
-// 保留格式信息的已解析待办文档
+// 已解析的待办文档
 interface ParsedDocument {
     lines: string[];
-    eol: "\n" | "\r\n";
-    finalNewline: boolean;
     active: boolean[];
     completedLine: number;
     items: ParsedItem[];
@@ -153,8 +151,6 @@ const ID_PATTERN = /^[a-z0-9][a-z0-9-]{7,63}$/;
 const RELEASE_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 // Skill 名称的格式约束
 const SKILL_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
-// 待办产物允许的最大字节数
-const MAX_TODOS_BYTES = 2 * 1024 * 1024;
 // 原子替换中断后可能留下的临时文件后缀
 const TODOS_TEMP_SUFFIX = /^TODOS\.md\.\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
 
@@ -184,9 +180,6 @@ function readTodosFile(target: string): TodosFile | null {
         throw new Error(`TODOS.md must be a regular file: ${target}`);
     }
     const bytes = readFileSync(target);
-    if (bytes.byteLength > MAX_TODOS_BYTES) {
-        throw new Error("TODOS.md exceeds the 2 MiB limit");
-    }
     let content: string;
     try {
         content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
@@ -234,30 +227,26 @@ function publishTodos(target: string, content: string, mode: number): void {
 }
 
 /**
- * 拆分待办文档并保留换行风格
+ * 把待办文档拆成行
  * @param content 文档内容
- * @returns 行列表、换行符和末尾换行状态
+ * @returns 文档行
  */
-function splitDocument(content: string): Pick<ParsedDocument, "lines" | "eol" | "finalNewline"> {
-    const eol = content.includes("\r\n") ? "\r\n" : "\n";
+function splitDocument(content: string): string[] {
     const normalized = content.replaceAll("\r\n", "\n");
-    const finalNewline = normalized.endsWith("\n");
     const lines = normalized.split("\n");
-    if (finalNewline) {
+    if (normalized.endsWith("\n")) {
         lines.pop();
     }
-    return {lines, eol, finalNewline};
+    return lines;
 }
 
 /**
  * 将行列表序列化为文档文本
  * @param lines 文档行
- * @param eol 使用的换行符
- * @param finalNewline 是否保留末尾换行
  * @returns 序列化后的文本
  */
-function serialize(lines: string[], eol: string, finalNewline = true): string {
-    return lines.join(eol) + (finalNewline ? eol : "");
+function serialize(lines: string[]): string {
+    return `${lines.join("\n")}\n`;
 }
 
 /**
@@ -346,25 +335,10 @@ function nearestComponent(
  * @returns 解析后的文档模型及错误列表
  */
 function parseContent(content: string): ParsedDocument {
-    const split = splitDocument(content);
-    const {lines} = split;
+    const lines = splitDocument(content);
     const activity = activeLines(lines);
     const {active} = activity;
     const errors: string[] = [];
-    if (Buffer.byteLength(content, "utf8") > MAX_TODOS_BYTES) {
-        errors.push("the file exceeds the 2 MiB limit");
-    }
-    if (content.includes("\0")) {
-        errors.push("the file cannot contain NUL bytes");
-    }
-    if (content.includes("\r")) {
-        errors.push("the file must use LF line endings");
-    }
-    if (content && !split.finalNewline) {
-        errors.push("the file must end with a final newline");
-    } else if (content.endsWith("\n\n")) {
-        errors.push("the file must end with exactly one final newline");
-    }
     if (!activity.balanced) {
         errors.push("the file contains an unclosed Markdown fence");
     }
@@ -372,8 +346,6 @@ function parseContent(content: string): ParsedDocument {
     const levelOneHeadings = heading(lines, active, 1);
     if (roots.length !== 1 || roots[0] !== 0) {
         errors.push("the file must start with exactly one '# TODOS' heading");
-    } else if (lines[1] !== "") {
-        errors.push("'# TODOS' must be followed by one blank line");
     }
     if (levelOneHeadings.length !== 1) {
         errors.push("the file must contain exactly one level-one heading");
@@ -592,7 +564,7 @@ function parseContent(content: string): ParsedDocument {
         }
     }
 
-    return {...split, active, completedLine, items, errors};
+    return {lines, active, completedLine, items, errors};
 }
 
 /**
@@ -603,7 +575,7 @@ function parseContent(content: string): ParsedDocument {
  */
 function validateText(value: string, field: string): string {
     const trimmed = value.trim();
-    if (!trimmed || /[\0\r\n]/.test(trimmed)) {
+    if (!trimmed || /[\r\n]/.test(trimmed)) {
         throw new Error(`${field} must be one non-empty line`);
     }
     return trimmed;
@@ -659,7 +631,7 @@ function isValidUtcDate(value: string): boolean {
  * @returns 版本是否有效
  */
 function isValidReleaseVersion(value: string): boolean {
-    return value.length <= 127 && RELEASE_VERSION_PATTERN.test(value);
+    return RELEASE_VERSION_PATTERN.test(value);
 }
 
 /**
@@ -668,7 +640,7 @@ function isValidReleaseVersion(value: string): boolean {
  * @returns 字段值是否有效
  */
 function isValidFixedValue(value: string): boolean {
-    const match = value.match(/^([a-z][a-z0-9-]{0,63}) on (.{1,255}) \((\d{4}-\d{2}-\d{2})\), pending ship$/);
+    const match = value.match(/^([a-z][a-z0-9-]{0,63}) on (.+) \((\d{4}-\d{2}-\d{2})\), pending ship$/);
     return Boolean(
         match
         && SKILL_PATTERN.test(match[1]!)
@@ -805,11 +777,10 @@ function joinItemBlocks(
  * 按优先级和标题排序组件内的开放待办
  * @param lines 文档行
  * @param component 组件名
- * @param eol 文档换行符
  * @returns 排序后的文档行
  */
-function sortComponent(lines: string[], component: string, eol: "\n" | "\r\n"): string[] {
-    const parsed = parseContent(serialize(lines, eol));
+function sortComponent(lines: string[], component: string): string[] {
+    const parsed = parseContent(serialize(lines));
     const bounds = componentBounds(parsed, component);
     if (!bounds) {
         return lines;
@@ -843,7 +814,7 @@ function sortComponent(lines: string[], component: string, eol: "\n" | "\r\n"): 
  * @returns 排序后的文档行
  */
 function sortComponents(lines: string[]): string[] {
-    const parsed = parseContent(serialize(lines, "\n"));
+    const parsed = parseContent(serialize(lines));
     const starts = parsed.lines
         .map((line, index) => ({line, index}))
         .filter(({line, index}) =>
@@ -881,7 +852,7 @@ function sortComponents(lines: string[]): string[] {
  * @returns 排序后的文档行
  */
 function sortCompletedItems(lines: string[]): string[] {
-    const parsed = parseContent(serialize(lines, "\n"));
+    const parsed = parseContent(serialize(lines));
     const items = parsed.items.filter((item) => item.state === "completed");
     if (items.length < 2) {
         return lines;
@@ -926,16 +897,19 @@ function updateExisting(lines: string[], item: ParsedItem, input: TodoInput): st
     for (const [field, value] of Object.entries(values)) {
         const existing = item.fields.get(field);
         if (existing && value) {
-            updated[existing.line] = `**${field}:** ${value}`;
+            // 值没变就保留原行，原有的空格写法不动
+            if (existing.value !== value) {
+                updated[existing.line] = `**${field}:** ${value}`;
+            }
         } else if (existing && !value) {
             updated.splice(existing.line, 1);
-            const reparsed = parseContent(serialize(updated, "\n"));
+            const reparsed = parseContent(serialize(updated));
             const current = reparsed.items.find(
                 (candidate) => candidate.id === item.id,
             )!;
             return updateExisting(updated, current, input);
         } else if (!existing && value) {
-            const reparsed = parseContent(serialize(updated, "\n"));
+            const reparsed = parseContent(serialize(updated));
             const current = reparsed.items.find((candidate) => candidate.id === item.id)!;
             const managedOrder = [...TODO_REQUIRED_FIELDS, ...TODO_OPTIONAL_FIELDS] as readonly string[];
             const fieldIndex = managedOrder.indexOf(field);
@@ -948,7 +922,7 @@ function updateExisting(lines: string[], item: ParsedItem, input: TodoInput): st
                 throw new Error(`cannot place TODO field '${field}'`);
             }
             updated.splice(anchor.line + 1, 0, `**${field}:** ${value}`);
-            const nextParsed = parseContent(serialize(updated, "\n"));
+            const nextParsed = parseContent(serialize(updated));
             const nextItem = nextParsed.items.find(
                 (candidate) => candidate.id === item.id,
             )!;
@@ -981,8 +955,8 @@ function todoRecord(item: ParsedItem): TodoRecord {
 }
 
 /**
- * 判断不可变的待办是否与重复输入一致
- * @param item 已进入不可变生命周期的待办
+ * 判断已完成的待办是否与重复输入一致
+ * @param item 已完成的待办
  * @param input 已校验输入
  * @returns 内容是否一致
  */
@@ -1087,7 +1061,7 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
                 "",
                 "## Completed",
             ];
-            const next = serialize(lines, "\n");
+            const next = serialize(lines);
             const checked = parseContent(next);
             if (checked.errors.length > 0) {
                 throw new Error(`refusing invalid TODOS.md creation: ${checked.errors.join("; ")}`);
@@ -1096,19 +1070,13 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
             return {id, changed: true, state: "open"};
         }
 
-        const {content, parsed, mode} = ensureCanonical(target);
+        const {parsed, mode} = ensureCanonical(target);
         const existing = parsed.items.find((item) => item.id === id);
         if (existing?.state === "completed") {
             if (!immutableItemMatchesInput(existing, input)) {
                 throw new Error(`completed TODO '${id}' conflicts with the repeated source input`);
             }
             return {id, changed: false, state: "completed"};
-        }
-        if (existing?.fields.has("Fixed")) {
-            if (!immutableItemMatchesInput(existing, input)) {
-                throw new Error(`fixed TODO '${id}' conflicts with the repeated source input`);
-            }
-            return {id, changed: false, state: "open"};
         }
 
         let lines = [...parsed.lines];
@@ -1122,10 +1090,11 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
                 lines.splice(parsed.completedLine, 0, `## ${input.component}`, "", ...itemLines(id, input), "");
             }
         }
-        lines = sortComponent(lines, input.component, "\n");
+        lines = sortComponent(lines, input.component);
         lines = sortComponents(lines);
-        const next = serialize(lines, "\n", true);
-        if (next === content) {
+        const next = serialize(lines);
+        // 和原文按 LF 整理后的结果相同就不写文件，原文的换行方式保持不变
+        if (next === serialize(parsed.lines)) {
             return {id, changed: false, state: "open"};
         }
         const checked = parseContent(next);
@@ -1159,7 +1128,7 @@ export function annotateTodoFixed(
     const date = validateDate(options.date);
     return withFileLock(target, "TODOS.md", () => {
         cleanupTodosTemps(target);
-        const {content, parsed, mode} = ensureCanonical(target);
+        const {parsed, mode} = ensureCanonical(target);
         const item = parsed.items.find((candidate) => candidate.id === id);
         if (!item) {
             throw new Error(`TODO '${id}' was not found`);
@@ -1172,19 +1141,23 @@ export function annotateTodoFixed(
         const lines = [...parsed.lines];
         const existing = item.fields.get("Fixed");
         if (existing) {
-            lines[existing.line] = line;
+            // 值没变就保留原行，原有的空格写法不动
+            if (existing.value !== value) {
+                lines[existing.line] = line;
+            }
         } else {
             const anchorField = [...TODO_OPTIONAL_FIELDS]
                 .reverse()
                 .find((field) => item.fields.has(field)) ?? "Priority";
             lines.splice(item.fields.get(anchorField)!.line + 1, 0, line);
         }
-        const next = serialize(lines, "\n", true);
+        const next = serialize(lines);
         const checked = parseContent(next);
         if (checked.errors.length > 0) {
             throw new Error(`refusing invalid TODO annotation: ${checked.errors.join("; ")}`);
         }
-        if (next === content) {
+        // 和原文按 LF 整理后的结果相同就不写文件，原文的换行方式保持不变
+        if (next === serialize(parsed.lines)) {
             return {id: item.id, changed: false, state: "open"};
         }
         publishTodos(target, next, mode);
@@ -1242,19 +1215,16 @@ export function completeTodo(
             }
             return {id: item.id, changed: false, state: "completed"};
         }
-        if (!item.fields.has("Fixed")) {
-            throw new Error(`TODO '${item.id}' must be annotated fixed before completion`);
-        }
 
         // 只去掉解析出的 Fixed 字段行，代码块里的同名示例照原样保留
-        const fixedLine = item.fields.get("Fixed")!.line;
+        const fixedLine = item.fields.get("Fixed")?.line;
         let block = trimBlankEdges(parsed.lines.slice(item.start, item.end));
         block = block.filter((_line, offset) => item.start + offset !== fixedLine);
         block.push(`**Completed:** v${version} (${date})`);
 
         const lines = [...parsed.lines];
         lines.splice(item.start, item.end - item.start);
-        let reparsed = parseContent(serialize(lines, "\n"));
+        let reparsed = parseContent(serialize(lines));
         if (item.component) {
             const oldBounds = componentBounds(reparsed, item.component);
             if (oldBounds) {
@@ -1264,7 +1234,7 @@ export function completeTodo(
                 }
             }
         }
-        reparsed = parseContent(serialize(lines, "\n"));
+        reparsed = parseContent(serialize(lines));
         const existingCompleted = reparsed.items.filter((candidate) =>
             candidate.state === "completed"
         );
@@ -1275,7 +1245,7 @@ export function completeTodo(
             lines.push("");
         }
         lines.push(...block);
-        const next = serialize(sortCompletedItems(lines), "\n", true);
+        const next = serialize(sortCompletedItems(lines));
         const checked = parseContent(next);
         if (checked.errors.length > 0) {
             throw new Error(`refusing invalid TODO completion: ${checked.errors.join("; ")}`);
@@ -1363,7 +1333,7 @@ export function reorganizeTodos(
     for (const item of completed) {
         lines.push("", ...item.lines);
     }
-    const next = serialize(lines, "\n", true);
+    const next = serialize(lines);
     const checked = parseContent(next);
     if (checked.errors.length > 0) {
         throw new Error(`refusing invalid TODOS.md reorganization: ${checked.errors.join("; ")}`);

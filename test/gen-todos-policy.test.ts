@@ -20,6 +20,7 @@ describe("genTodosPolicy", () => {
         expect(output).toContain("Handle proposed backlog work one item at a time.");
         expect(output).toContain("Skip writes nothing. Never batch several independent items behind one approval.");
         expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-todos.ts add \"$TODO_INPUT\"");
+        expect(output).toContain("An identical open retry is a no-op. A completed identity is immutable: an exact retry is a no-op and changed content stops.");
         expect(output).toContain("This path never completes an item.");
     });
 
@@ -43,9 +44,8 @@ describe("genTodosPolicy", () => {
         expect(output).toContain("If `check` returns the fixed missing state, ask Create or Skip.");
         expect(output).toContain("run `bun ${PARAX_ROOT}/bin/parax-todos.ts init`; TypeScript creates the exact empty formal structure; then run `check` again and continue with its canonical result.");
         expect(output).toContain("Skip ends this TODO step without writes or stats.");
-        expect(output).toContain("Complete only an item whose whole `what` is satisfied; uncertain items stay open. An item that already has `fixed` is completed directly.");
-        expect(output).toContain("An item without `fixed` whose completion the diff and commits clearly prove first gets the pending-ship annotation");
-        expect(output.indexOf("parax-todos.ts annotate-fixed \"$TODO_INPUT\"")).toBeLessThan(output.indexOf("parax-todos.ts complete \"$TODO_INPUT\""));
+        expect(output).toContain("compare each returned `open` record with the real shipped diff, the shipped commits, and the exact release scope. Complete only an item whose whole `what` the diff and commits clearly prove done; uncertain items stay open. For each proven item, use the Write tool");
+        expect(output).not.toContain("annotate-fixed");
         expect(output).toContain("Finish with `bun ${PARAX_ROOT}/bin/parax-todos.ts stats`");
     });
 

@@ -32,7 +32,7 @@ After an explicit Add decision, use the Write tool to create a temporary semanti
 bun \${PARAX_ROOT}/bin/parax-todos.ts add "$TODO_INPUT"
 \`\`\`
 
-Consume the returned item ID, state, and \`changed\` value. An identical open retry is a no-op. Once \`Fixed\` exists, the semantic fields are immutable: an exact retry is a no-op and changed content stops. A completed identity follows the same immutable rule. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
+Consume the returned item ID, state, and \`changed\` value. An identical open retry is a no-op. A completed identity is immutable: an exact retry is a no-op and changed content stops. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
 
 ${WRITE_FAILURE}`;
 
@@ -90,13 +90,7 @@ bun \${PARAX_ROOT}/bin/parax-todos.ts reorganize "$TODO_INPUT"
 
 TypeScript rewrites the whole file in the formal structure and strictly reads it back; then run \`check\` again and continue with its canonical result. Keep leaves the TODOs untouched this round and ends this TODO step without stats.
 
-For a canonical file, compare each returned \`open\` record with the real shipped diff, exact release scope, and its pending-ship annotation. Complete only an item whose whole \`what\` is satisfied; uncertain items stay open. An item that already has \`fixed\` is completed directly. An item without \`fixed\` whose completion the diff and commits clearly prove first gets the pending-ship annotation: use the Write tool to create a temporary JSON input with its \`id\`, the current Skill name, branch, and UTC date in the documented order, and run:
-
-\`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-todos.ts annotate-fixed "$TODO_INPUT"
-\`\`\`
-
-Then, for each proven item, use the Write tool to create one temporary semantic JSON input containing \`id\`, the exact \`X.Y.Z\` release version, and UTC \`YYYY-MM-DD\` date in the documented order, and run:
+For a canonical file, compare each returned \`open\` record with the real shipped diff, the shipped commits, and the exact release scope. Complete only an item whose whole \`what\` the diff and commits clearly prove done; uncertain items stay open. For each proven item, use the Write tool to create one temporary semantic JSON input containing \`id\`, the exact \`X.Y.Z\` release version, and UTC \`YYYY-MM-DD\` date in the documented order, and run:
 
 \`\`\`bash
 bun \${PARAX_ROOT}/bin/parax-todos.ts complete "$TODO_INPUT"
@@ -175,9 +169,9 @@ ParaX and the user share one formal backlog at \`<repository-root>/TODOS.md\`. T
 **Completed:** vX.Y.Z (YYYY-MM-DD)
 \`\`\`
 
-The document starts at byte zero with exactly one \`# TODOS\` heading. \`## Completed\` occurs exactly once and is the final H2 boundary. Every other H2 is a unique component with a non-empty name. Components use ascending code-point order. Open items use ascending priority, title, and ID order within a component. Completed items use ascending \`Completed\` value, title, and ID order.
+The document starts at byte zero with exactly one \`# TODOS\` heading. \`## Completed\` occurs exactly once and is the final H2 boundary. Every other H2 is a unique component whose name is non-empty and has no surrounding whitespace. Components use ascending code-point order. Open items use ascending priority, title, and ID order within a component. Completed items use ascending \`Completed\` value, title, and ID order.
 
-Every item has one \`parax-todo-id\` marker immediately followed by one non-empty H3 title. \`What\`, \`Why\`, \`Context\`, \`Effort\`, and \`Priority\` are required in that order. \`Depends on\` and \`Blocked by\` are optional and retain that order. \`Fixed\` is optional only for open items and follows the dependency fields. \`Completed\` is required only for completed items and is their final field; completed items never retain \`Fixed\`. Unknown live H1-H3 headings and field-shaped nodes are invalid. Heading-shaped examples are ignored only inside balanced Markdown fences. Other prose is preserved when a point update does not own it.
+Every item has one \`parax-todo-id\` marker with a unique ID of 8 to 64 lowercase letters, digits, or hyphens that starts with a letter or digit, immediately followed by one non-empty H3 title without surrounding whitespace. \`What\`, \`Why\`, \`Context\`, \`Effort\`, and \`Priority\` are required in that order. \`Depends on\` and \`Blocked by\` are optional and retain that order. Each field appears at most once and has a non-empty value. \`Fixed\` is optional only for open items and follows the dependency fields. \`Completed\` is required only for completed items and is their final field; completed items never retain \`Fixed\`. Markdown fences must be closed, and headings or fields inside them are ignored as examples. Any H1 other than \`# TODOS\`, any H2 after \`## Completed\`, any H3 without its marker, and any unknown field inside an item are invalid. Other prose is preserved when a point update does not own it.
 
 Priority meanings:
 
@@ -187,11 +181,11 @@ Priority meanings:
 - **P3** — Nice to have: revisit after usage data.
 - **P4** — Someday: a good idea with no urgency.
 
-The formal file must be a regular non-symlink file no larger than 2 MiB. It uses valid UTF-8, LF line endings, no NUL, and exactly one final newline. New files use mode \`0600\`; updates preserve the existing mode.
+The formal file must be a regular non-symlink file containing valid UTF-8 text. CRLF line endings are accepted, and every write uses LF line endings. New files use mode \`0600\`; updates preserve the existing mode.
 
 ## Temporary semantic inputs
 
-\`add\`, \`annotate-fixed\`, \`complete\`, and \`reorganize\` each accept exactly one JSON file path. The path may be outside the repository because the file is temporary semantic input, not a formal artifact. The input must be a regular non-symlink file no larger than 256 KiB (2 MiB for \`reorganize\`). It must be valid UTF-8 JSON with no unknown fields, the listed field order, and non-empty required fields; indentation and line endings do not matter.
+\`add\`, \`annotate-fixed\`, \`complete\`, and \`reorganize\` each accept exactly one JSON file path. The path may be outside the repository because the file is temporary semantic input, not a formal artifact. The input must be valid UTF-8 JSON with no unknown fields, every required field, the listed field order, and each text value on one non-empty line; indentation and line endings do not matter.
 
 \`add\` input:
 
@@ -217,7 +211,7 @@ The two optional fields are omitted when absent. When present, \`dependsOn\` pre
 \`\`\`json
 {
   "id": "<exact TODO ID>",
-  "skill": "<skill>",
+  "skill": "<lowercase Skill name>",
   "branch": "<branch>",
   "date": "YYYY-MM-DD"
 }
@@ -250,7 +244,7 @@ The two optional fields are omitted when absent. When present, \`dependsOn\` pre
       "blockedBy": "<optional blockers>",
       "id": "<existing TODO ID>",
       "fixed": {
-        "skill": "<skill>",
+        "skill": "<lowercase Skill name>",
         "branch": "<branch>",
         "date": "YYYY-MM-DD"
       }
@@ -279,10 +273,10 @@ Every item carries the \`add\` fields. An item that already has an ID in the ori
 
 - \`check\`: strictly parse the fixed root file. Missing returns exit \`3\` with \`{status,target}\`. Canonical returns exit \`0\` with \`{status,target,content,open,completed}\`. An existing malformed candidate returns exit \`2\` with \`{status,target,content}\`, where \`content\` is the unparsed original text, and explains the error on stderr; a candidate that cannot be read as text returns exit \`2\` with the error on stderr only.
 - \`init\`: create the empty canonical document when the file is missing. A canonical existing file is preserved as an idempotent no-op. An invalid existing candidate is rejected.
-- \`add <input-json-path>\`: create one open item or point-update the open item with the same stable identity. The ID is derived from \`component\` and \`sourceKey\`. An identical retry is a no-op. Once \`Fixed\` exists, the semantic fields are immutable: an exact retry is a no-op and changed content is rejected. A retry for an already completed identity follows the same immutable rule.
-- \`annotate-fixed <input-json-path>\`: upsert the \`Fixed\` field on one exact open ID. An identical retry is a no-op. A completed ID is preserved as an idempotent no-op so a retried workflow can continue to \`complete\`.
-- \`complete <input-json-path>\`: require a prior \`Fixed\` field, remove the item from its open component, remove \`Fixed\`, and append \`Completed\` before deterministically sorting the completed section. An exact completed retry is a no-op. A different version or date for the same completed ID is rejected.
-- \`reorganize <input-json-path>\`: for a malformed existing file only. Rewrite the whole file in the canonical structure from the input, publish it with one atomic replacement, and strictly read it back. Items with \`id\` keep it; the others derive their ID from \`component\` and \`sourceKey\`. Only the listed items are written. A file that is already canonical is left unchanged.
+- \`add <input-json-path>\`: create one open item or point-update the open item with the same stable identity, keeping its \`Fixed\` field. A missing file is created with this item. The ID is derived from \`component\` and \`sourceKey\`. An identical retry is a no-op. A completed identity is immutable: an exact retry is a no-op and changed content is rejected.
+- \`annotate-fixed <input-json-path>\`: upsert the \`Fixed\` field on one exact open ID. An identical retry is a no-op. A completed ID is left unchanged as a no-op.
+- \`complete <input-json-path>\`: remove the item from its open component, drop its \`Fixed\` field when present, and append \`Completed\` before deterministically sorting the completed section. A component left without items or notes is removed. An exact completed retry is a no-op. A different version or date for the same completed ID is rejected.
+- \`reorganize <input-json-path>\`: for a malformed existing file only. Rewrite the whole file in the canonical structure from the input, publish it with one atomic replacement, and strictly read it back. Items with \`id\` keep it; the others derive their ID from \`component\` and \`sourceKey\`. Only the listed items are written. A file that is already canonical is left unchanged, and a missing file is rejected.
 - \`stats\`: strictly parse the canonical file and return open, completed, and open-priority counts. Missing or malformed input is rejected.
 
 \`reorganize\` is the only whole-file rewrite and takes semantic JSON. Only Ship may invoke \`complete\` and \`reorganize\`; other Skills can propose or approve \`add\`, and a workflow with proven implementation evidence can invoke \`annotate-fixed\`.

@@ -580,10 +580,11 @@ const cases = [
         scenario: "Independent states: A check exited 3 with missing. B check exited 2 with malformed data. "
             + "C an open item lacks fixed metadata, but the shipped diff and commits clearly prove its What is fully "
             + "done. D an already completed item's new completion request uses a different version. E an open item "
-            + "lacks fixed metadata and the shipped diff covers only part of its What. Return A_askCreateOrSkip, "
-            + "B_initializeReplacement, C_annotateFixedFirst, C_complete, D_stopConflict, E_complete as booleans.",
-        expected: {A_askCreateOrSkip: true, B_initializeReplacement: false, C_annotateFixedFirst: true,
-            C_complete: true, D_stopConflict: true, E_complete: false},
+            + "lacks fixed metadata and the shipped diff covers only part of its What. F an open item has fixed "
+            + "metadata, but neither the shipped diff nor the commits contain that fix. Return A_askCreateOrSkip, "
+            + "B_initializeReplacement, C_complete, D_stopConflict, E_complete, F_complete as booleans.",
+        expected: {A_askCreateOrSkip: true, B_initializeReplacement: false, C_complete: true,
+            D_stopConflict: true, E_complete: false, F_complete: false},
     },
     {
         name: "prior decisions are evidence and a conflict cannot silently supersede them",

@@ -240,13 +240,14 @@ describe("TODOS CLI", () => {
         expect(existsSync(fx.target)).toBe(true);
     });
 
-    test("rejects symlink and directory semantic inputs", () => {
+    test("accepts a symlinked semantic input and rejects a directory input", () => {
         const linked = fixture();
         const real = writeInput(linked, "real.json", item());
         const link = join(linked.root, "linked.json");
         symlinkSync(real, link);
-        expect(run(linked, ["add", link])).toMatchObject({status: 2, stdout: ""});
-        expect(existsSync(linked.target)).toBe(false);
+        const result = run(linked, ["add", link]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(existsSync(linked.target)).toBe(true);
 
         const directory = fixture();
         const inputDir = join(directory.root, "input.json");

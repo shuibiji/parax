@@ -1017,7 +1017,7 @@ After an explicit Add decision, use the Write tool to create a temporary semanti
 bun ${PARAX_ROOT}/bin/parax-todos.ts add "$TODO_INPUT"
 ```
 
-Consume the returned item ID, state, and `changed` value. An identical open retry is a no-op. Once `Fixed` exists, the semantic fields are immutable: an exact retry is a no-op and changed content stops. A completed identity follows the same immutable rule. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
+Consume the returned item ID, state, and `changed` value. An identical open retry is a no-op. A completed identity is immutable: an exact retry is a no-op and changed content stops. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
 
 If any TODO mutation exits nonzero, retain its input and original diagnostic and run
 `bun ${PARAX_ROOT}/bin/parax-todos.ts check`. Use only its parsed canonical result to match the
@@ -1647,7 +1647,7 @@ After an explicit Add decision, use the Write tool to create a temporary semanti
 bun ${PARAX_ROOT}/bin/parax-todos.ts add "$TODO_INPUT"
 ```
 
-Consume the returned item ID, state, and `changed` value. An identical open retry is a no-op. Once `Fixed` exists, the semantic fields are immutable: an exact retry is a no-op and changed content stops. A completed identity follows the same immutable rule. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
+Consume the returned item ID, state, and `changed` value. An identical open retry is a no-op. A completed identity is immutable: an exact retry is a no-op and changed content stops. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
 
 If any TODO mutation exits nonzero, retain its input and original diagnostic and run
 `bun ${PARAX_ROOT}/bin/parax-todos.ts check`. Use only its parsed canonical result to match the

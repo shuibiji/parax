@@ -21,13 +21,7 @@ bun ${PARAX_ROOT}/bin/parax-todos.ts reorganize "$TODO_INPUT"
 
 TypeScript rewrites the whole file in the formal structure and strictly reads it back; then run `check` again and continue with its canonical result. Keep leaves the TODOs untouched this round and ends this TODO step without stats.
 
-For a canonical file, compare each returned `open` record with the real shipped diff, exact release scope, and its pending-ship annotation. Complete only an item whose whole `what` is satisfied; uncertain items stay open. An item that already has `fixed` is completed directly. An item without `fixed` whose completion the diff and commits clearly prove first gets the pending-ship annotation: use the Write tool to create a temporary JSON input with its `id`, the current Skill name, branch, and UTC date in the documented order, and run:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-todos.ts annotate-fixed "$TODO_INPUT"
-```
-
-Then, for each proven item, use the Write tool to create one temporary semantic JSON input containing `id`, the exact `X.Y.Z` release version, and UTC `YYYY-MM-DD` date in the documented order, and run:
+For a canonical file, compare each returned `open` record with the real shipped diff, the shipped commits, and the exact release scope. Complete only an item whose whole `what` the diff and commits clearly prove done; uncertain items stay open. For each proven item, use the Write tool to create one temporary semantic JSON input containing `id`, the exact `X.Y.Z` release version, and UTC `YYYY-MM-DD` date in the documented order, and run:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-todos.ts complete "$TODO_INPUT"

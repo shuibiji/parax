@@ -3,8 +3,7 @@
  * @fileoverview 校验并执行项目根目录待办命令
  */
 
-import {lstatSync, readFileSync, realpathSync} from "node:fs";
-import {resolve} from "node:path";
+import {readFileSync, realpathSync} from "node:fs";
 
 import {collaborationPaths} from "../lib/project-settings.ts";
 import {
@@ -40,10 +39,6 @@ export type TodosArgvParseResult =
     | {ok: true; value: {command: TodosSubcommand; input?: string}}
     | {ok: false; error: string};
 
-// 临时语义输入允许的最大字节数
-const MAX_INPUT_BYTES = 256 * 1024;
-// 整理输入允许的最大字节数，与正式待办文件的上限一致
-const MAX_REORGANIZE_INPUT_BYTES = 2 * 1024 * 1024;
 // 整理输入里一条待办的字段顺序，id 和 sourceKey 二选一
 const REORGANIZE_ITEM_FIELDS = [
     "component", "title", "what", "why", "context", "effort", "priority",
@@ -94,19 +89,10 @@ function repositoryRoot(): string {
 /**
  * 读取并解析临时 JSON 文件
  * @param path 临时 JSON 路径
- * @param maxBytes 允许的最大字节数
  * @returns 解析后的值
  */
-function readInputJson(path: string, maxBytes: number): unknown {
-    const inputPath = resolve(path);
-    const stat = lstatSync(inputPath);
-    if (stat.isSymbolicLink() || !stat.isFile()) {
-        throw new Error(`TODO input must be a regular file: ${inputPath}`);
-    }
-    const bytes = readFileSync(inputPath);
-    if (bytes.byteLength > maxBytes) {
-        throw new Error(`TODO input exceeds the ${maxBytes / 1024} KiB limit`);
-    }
+function readInputJson(path: string): unknown {
+    const bytes = readFileSync(path);
     let content: string;
     try {
         content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
@@ -150,7 +136,7 @@ function closedObject(value: unknown, allowed: readonly string[], label: string)
  * @returns 整理后的全部未完成和已完成待办
  */
 function readReorganizeInput(path: string): TodosReorganizeInput {
-    const root = closedObject(readInputJson(path, MAX_REORGANIZE_INPUT_BYTES), ["open", "completed"], "reorganize input");
+    const root = closedObject(readInputJson(path), ["open", "completed"], "reorganize input");
     if (!Array.isArray(root["open"]) || !Array.isArray(root["completed"])) {
         throw new Error("reorganize input needs open and completed arrays");
     }
@@ -189,7 +175,7 @@ function readObject(
     allowed: readonly string[],
     required: readonly string[],
 ): Record<string, unknown> {
-    const value = readInputJson(path, MAX_INPUT_BYTES);
+    const value = readInputJson(path);
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
         throw new Error("TODO input JSON must be an object");
     }

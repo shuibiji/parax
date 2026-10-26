@@ -64,7 +64,7 @@ describe("shared TODOS policy", () => {
         expect(text).not.toMatch(roleWords);
     });
 
-    test("ship mode initializes missing state and completes only proven fixed IDs", () => {
+    test("ship mode initializes missing state and completes only items the shipped diff proves", () => {
         const text = genTodosPolicy("ship");
         expect(text).toContain("fixed missing state");
         expect(text).toContain("ask Create or Skip");
@@ -72,7 +72,7 @@ describe("shared TODOS policy", () => {
         expect(text).toContain("Do not stage or write formal Markdown");
         expect(text).toContain("malformed existing file");
         expect(text).toContain('parax-todos.ts reorganize "$TODO_INPUT"');
-        expect(text).toContain("already has `fixed` is completed directly");
+        expect(text).toContain("the diff and commits clearly prove done");
         expect(text).toContain("exact `X.Y.Z` release version");
         expect(text).toContain("UTC `YYYY-MM-DD`");
         expect(text).toContain('parax-todos.ts complete "$TODO_INPUT"');
