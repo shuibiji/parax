@@ -38,7 +38,7 @@ describe("outside voice generator", () => {
     });
     test("engineering review records its real result except under Autoplan", () => {
         const output = genOutsideVoice({...ctx, skillName: "plan-eng-review"});
-        expect(flat(output)).toContain("Display the complete usable output without dropping substantive findings.");
+        expect(flat(output)).toContain("Show the complete usable answer and retain the actual source and distinct findings for the parent's transaction. Do not drop substantive findings.");
         expect(output).toContain('"phase":"plan-eng-review"');
         expect(output).toContain('"plan":"<basename>"');
         expect(output).toContain('"findings":N');

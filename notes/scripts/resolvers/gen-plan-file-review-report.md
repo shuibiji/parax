@@ -4,7 +4,7 @@
 
 `scripts/resolvers/gen-plan-file-review-report.ts`：生成 Plan 文件里评审报告的发布规则。
 
-四种规划评审（plan-review、plan-design-review、plan-eng-review、plan-case-review）使用同一次 render-report 返回的 REVIEW_OUTPUT.reportPath，不重复算值。Outside Voice 行与 Dashboard 使用同一组当前 Plan 的 plan-review / plan-eng-review 外部记录，统计次数并展示七天内最新一条；不混入其他 Plan、分支审计或编排过程中两路外审的审计记录。两种版本都有 Codex 行：`codex-review` 记录不带 plan，按当前分支过滤，并注明是本分支的结果。通用调用方用已有严格账本结果生成报告：Plan 评审行按准确 Plan 过滤；独立设计评审使用 initial_score、overall_score、unresolved、decisions_made；via 为 autoplan 的设计评审使用 issues_found、unresolved，不编造分数和决定数。所有写入都走临时完整 Plan 修订，唯一的 PARAX REVIEW REPORT 保持最后；不保留 PARAX CASE REPORT。统一表按同一规则增加 Plan Case Review 行，使用真实账本结果。Findings 单元格附准确用例文件的普通 Markdown 链接，显示实际文件名，命名、位置和归属引用 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication)。没有 Case 主审记录不伪造已运行；已有文件链接仅表示产物存在，不代表应用已实现或本轮评审通过。
+四种规划评审（plan-review、plan-design-review、plan-eng-review、plan-case-review）使用同一次 render-report 返回的 REVIEW_OUTPUT.reportPath，不重复算值。Outside Voice 行与 Dashboard 使用同一组当前 Plan 的 plan-review / plan-eng-review 外部记录，统计次数并展示七天内最新一条；不混入其他 Plan、分支审计或编排过程中两路外审的审计记录。两种版本都有 Codex 行：`codex-review` 记录不带 plan，按当前分支过滤，并注明是本分支的结果。通用调用方用已有严格账本结果生成报告：Plan 评审行按准确 Plan 过滤，其中 Plan Review 的发现一格写范围提议的提出、接受、延期个数，没有范围提议时写模式和关键缺口数；独立设计评审使用 initial_score、overall_score、unresolved、decisions_made；via 为 autoplan 的设计评审使用 issues_found、unresolved，不编造分数和决定数。所有写入都走临时完整 Plan 修订，唯一的 PARAX REVIEW REPORT 保持最后；不保留 PARAX CASE REPORT。统一表按同一规则增加 Plan Case Review 行，使用真实账本结果。Findings 单元格附准确用例文件的普通 Markdown 链接，显示实际文件名，命名、位置和归属引用 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication)。没有 Case 主审记录不伪造已运行；已有文件链接仅表示产物存在，不代表应用已实现或本轮评审通过。
 
 报告结构：规划评审版有 Runs／Status／Findings 表格，以及 VERDICT、MODE、SCOPE 三行，需要时加 CODEX、CROSS-MODEL 行；通用版有同样的表格和 VERDICT 行，需要时加 CODEX、CROSS-MODEL 行。两版的 VERDICT 都列出已通过的评审；工程评审没通过且没有全局跳过（`skip_eng_review` 不为 true）时注明还需要工程评审。CROSS-MODEL 行只在 Claude 和 Codex 都评审过、本次会话看得到两边发现时写，内容是两边发现的重合情况：通用版由模型直接写进报告；规划评审版由模型在调用 render-report 时写成一行交入，放在 VERDICT 之前，交入为空就不写，不是一行就报错。报告最后一部分是未决状态，两版写法相同：不加粗的 `NO UNRESOLVED DECISIONS`，或 `**UNRESOLVED DECISIONS:**` 块：逐条列出本次评审的未决项；此前评审按同一 Plan、七天内各类最新一条有效记录汇总未决数（去掉当前评审自己那一类，避免重复计数），数量大于零时在块末加一条数量汇总；有未决时最后一个非空行是块里的最后一条。两部分都为零才写 `NO UNRESOLVED DECISIONS`。通用版由模型直接写；规划评审版由模型在调用 render-report 时把本次评审的未决项逐条交入（每条一行，用用户的语言），由 render-report 按这个格式生成，此前评审的未决数也由它从账本汇总。
 
@@ -32,7 +32,7 @@
 |---|---|---|---|
 | 四种规划评审 | 不得二次读取账本或改写生成报告；Outside Voice 与 Dashboard 范围一致，仅含需求和工程外审 | 使用 REVIEW_OUTPUT.reportPath | 逐消费方输出及实际工程外部记录读写 |
 | 通用无计划 | 静默跳过 | 不创建假 Plan | 文字断言 |
-| 通用有计划 | Plan 评审行按准确 Plan 筛选；Codex 行按当前分支筛选并注明 | 不混入其他计划，其他评审保留各自字段 | 各类型字段断言 |
+| 通用有计划 | Plan 评审行按准确 Plan 筛选，Plan Review 的发现写范围提议个数，没有范围提议时写模式和关键缺口数；Codex 行按当前分支筛选并注明 | 不混入其他计划，其他评审保留各自字段 | 各类型字段断言 |
 | 独立设计评审 | 使用真实分数、未决数和决定数 | initial_score、overall_score、unresolved、decisions_made | 独立记录字段断言 |
 | Autoplan 设计评审 | 使用发现数和未决数，不编造分数 | via=autoplan 时使用 issues_found、unresolved | Autoplan 字段分支断言 |
 | Case 结果及链接 | 与其他主审共用固定报告表 | 同一 Plan 的真实记录；实际 CASE 路径；其他评审重写时同样保留 | 缺记录不造成功，错链接不换目标，重写不丢引用 |

@@ -502,6 +502,24 @@ function canonicalGeneratedContent(content: string): string {
 }
 
 /**
+ * 写入生成文件，或在只读模式下把内容不一致的文件记入过期列表
+ * @param file 待处理的生成文件
+ * @param stale 只读模式下内容不一致的相对路径
+ */
+function emitGenerated({path, content, rel}: GeneratedFile, stale: string[]): void {
+    const canonical = canonicalGeneratedContent(content);
+    if (!DRY_RUN) {
+        mkdirSync(dirname(path), {recursive: true});
+        writeFileAtomic(path, canonical);
+        return;
+    }
+    const onDisk = existsSync(path) ? readFileSync(path, "utf8") : null;
+    if (onDisk !== canonical) {
+        stale.push(rel);
+    }
+}
+
+/**
  * 列出 Claude 构建本次不再生成、但带生成标记的旧产物
  *
  * 只读检查，由 main 在 --dry-run 时调用；普通构建不改动这些文件，由维护者删除
@@ -585,8 +603,7 @@ export function buildExternalSkill(
     content = rewriteCrossSkillPaths(content, host);
     content = applyPathRewrites(content, host);
     content = applyToolRewrites(content, host);
-    const skillNames = readdirSync(join(repoRoot, "skills"), {withFileTypes: true})
-        .filter((entry) => entry.isDirectory())
+    const skillNames = skillDirectories(join(repoRoot, "skills"))
         .filter((entry) => existsSync(join(repoRoot, "skills", entry.name, "SKILL.md.tmpl")))
         .map((entry) => entry.name);
     if (host.name === "codex") {
@@ -683,26 +700,12 @@ function main(): void {
         let expectedFiles = 0;
 
         /**
-         * 写入外部宿主文件，或在只读模式下记录过期产物
-         *
+         * 处理一个外部宿主文件并计入期望文件数
          * @param file 待处理的生成文件
          */
-        const emit = ({
-            path,
-            content,
-            rel: relativePath,
-        }: GeneratedFile): void => {
+        const emit = (file: GeneratedFile): void => {
             expectedFiles++;
-            const canonical = canonicalGeneratedContent(content);
-            if (!DRY_RUN) {
-                mkdirSync(dirname(path), {recursive: true});
-                writeFileAtomic(path, canonical);
-                return;
-            }
-            const onDisk = existsSync(path) ? readFileSync(path, "utf8") : null;
-            if (onDisk !== canonical) {
-                stale.push(relativePath);
-            }
+            emitGenerated(file, stale);
         };
 
         let built = 0;
@@ -782,26 +785,6 @@ function main(): void {
         stale.push(...reconcileClaudeOrphans(SKILLS_DIR, generatedSkills).map((path) => `orphan: skills/${path}`));
     }
 
-    /**
-     * 写入 Claude 宿主文件，或在只读模式下记录过期产物
-     *
-     * @param path 产物绝对路径
-     * @param content 期望写入的内容
-     * @param relativePath 产物相对仓库最上层目录的路径
-     */
-    const emit = (path: string, content: string, relativePath: string): void => {
-        const canonical = canonicalGeneratedContent(content);
-        if (!DRY_RUN) {
-            mkdirSync(dirname(path), {recursive: true});
-            writeFileAtomic(path, canonical);
-            return;
-        }
-        const onDisk = existsSync(path) ? readFileSync(path, "utf8") : null;
-        if (onDisk !== canonical) {
-            stale.push(relativePath);
-        }
-    };
-
     for (const directory of directories) {
         if (!generatedSkills.has(directory.name)) {
             continue;
@@ -820,7 +803,7 @@ function main(): void {
             output = applyCatalogTrim(output);
         }
         const skillRel = `skills/${directory.name}/SKILL.md`;
-        emit(join(SKILLS_DIR, directory.name, "SKILL.md"), output, skillRel);
+        emitGenerated({path: join(SKILLS_DIR, directory.name, "SKILL.md"), content: output, rel: skillRel}, stale);
         recordSize(sizes, skillRel, canonicalGeneratedContent(output));
         built++;
         // 为 Claude 生成独立分段，其他宿主已内联相同内容
@@ -842,7 +825,7 @@ function main(): void {
                 const header = `<!-- AUTO-GENERATED from ${directory.name}/sections/${fileName} — do not edit directly -->\n`;
                 const name = fileName.slice(0, -".tmpl".length);
                 const sectionRel = `skills/${directory.name}/sections/${name}`;
-                emit(join(sectionsDir, name), header + sectionRendered, sectionRel);
+                emitGenerated({path: join(sectionsDir, name), content: header + sectionRendered, rel: sectionRel}, stale);
                 recordSize(sizes, sectionRel, canonicalGeneratedContent(header + sectionRendered));
                 sections++;
             }
@@ -852,8 +835,8 @@ function main(): void {
     if (!DRY_RUN) {
         printSizeSummary(sizes, host.name);
     }
-    emit(join(repoRoot, "llms.txt"), llms.content, "llms.txt");
-    emit(join(repoRoot, "docs", "TODOS-format.md"), todosFormat, "docs/TODOS-format.md");
+    emitGenerated({path: join(repoRoot, "llms.txt"), content: llms.content, rel: "llms.txt"}, stale);
+    emitGenerated({path: join(repoRoot, "docs", "TODOS-format.md"), content: todosFormat, rel: "docs/TODOS-format.md"}, stale);
 
     if (DRY_RUN) {
         if (stale.length > 0) {

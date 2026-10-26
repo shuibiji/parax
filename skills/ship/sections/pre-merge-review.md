@@ -295,9 +295,9 @@ On Claude, the subagent MUST call the `Read` tool on that exact path itself, wit
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
 	  `bun ${PARAX_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5`
-	  The command must exit zero before any returned record is used. On a non-zero exit,
-	  STOP this checklist and output one CRITICAL `review-integrity` finding naming the
-	  learning parser error. Malformed or partial learning rows must not influence checklist selection
+	  The command must exit zero before any returned record is used. On a non-zero exit, report
+	  the actual error, say that no learnings were loaded for this checklist, use none of the failed
+	  or partial output, and continue this checklist. Malformed or partial learning rows must not influence checklist selection
 	  or the review result. If valid learnings are found, read and incorporate them — past pitfalls
 	  inform what to check.
 

@@ -82,7 +82,7 @@ Read the master switch first; it gates Pass 2 AND Pass 3:
 
 - `disabled` → skip BOTH Codex passes. The Pass 1 Claude sweep is the whole review (single voice).
   Tag `[codex-disabled]`, and print "Codex off (codex_reviews disabled). Re-enable:
-  `parax-config set codex_reviews enabled`."
+  `bun ${PARAX_ROOT}/bin/parax-config.ts set codex_reviews enabled`."
 - Otherwise probe with `bun ${PARAX_ROOT}/bin/parax-codex.ts probe`. Exit 0 is
   available; every other result is unavailable and requires `[codex-unavailable]`.
   Never infer availability from the JSON `available` field alone.

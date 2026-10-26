@@ -15,10 +15,13 @@ const NO_PLAN_ACTIONS = {
 // 计划选择模式
 type PlanSelectionMode = keyof typeof NO_PLAN_ACTIONS;
 
+// 正式 Plan 文件名的筛选规则
+const CANONICAL_PLAN_NAME = "'/[^/-]+(-[^/-]+)*--[^/-]+(-[^/-]+)*-plan-[0-9]{8}-[0-9]{6}\\.md$'";
+
 // 从候选清单里取修改时间最新的正式 Plan，修改时间相同时取完整路径靠后的一份
 const NEWEST_CANONICAL_PLAN = `PLAN_FILE=$(
     printf '%s\\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[^/-]+(-[^/-]+)*--[^/-]+(-[^/-]+)*-plan-[0-9]{8}-[0-9]{6}\\.md$' |
+      LC_ALL=C grep -E ${CANONICAL_PLAN_NAME} |
       LC_ALL=C sort -r |
       {
         _PLAN_NEWEST=""
@@ -118,7 +121,7 @@ if [ -d "$PLAN_DIR" ]; then
     printf '%s\\n' "$_PLAN_SNAPSHOT"
   done < <(
     printf '%s\\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[^/-]+(-[^/-]+)*--[^/-]+(-[^/-]+)*-plan-[0-9]{8}-[0-9]{6}\\.md$' |
+      LC_ALL=C grep -E ${CANONICAL_PLAN_NAME} |
       while IFS= read -r _PLAN_CANDIDATE; do
         _PLAN_STAMP="\${_PLAN_CANDIDATE##*-plan-}"
         printf '%s\\t%s\\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"

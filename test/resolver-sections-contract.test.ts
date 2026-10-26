@@ -4,7 +4,6 @@
 import {describe, expect, test} from "bun:test";
 import {RESOLVERS, type BuildContext} from "../scripts/resolvers";
 import {ALL_HOST_CONFIGS} from "../hosts";
-import {genAntiShortcut} from "../scripts/resolvers/gen-anti-shortcut.ts";
 import {genBaseBranchDetect} from "../scripts/resolvers/gen-base-branch-detect.ts";
 import {genBenefitsFrom} from "../scripts/resolvers/gen-benefits-from.ts";
 import {genCoAuthorTrailer} from "../scripts/resolvers/gen-co-author-trailer.ts";
@@ -37,39 +36,6 @@ const context = (overrides: Partial<BuildContext> = {}): BuildContext => ({
     binDir: "${PARAX_ROOT}/bin/",
     explainLevel: "default",
     ...overrides,
-});
-
-describe("anti-shortcut findings require user decisions", () => {
-    for (const skill of ["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"]) {
-        test(`${skill} routes findings through AskUserQuestion`, () => {
-            const output = flat(genAntiShortcut(skill));
-            expect(output, "Finding-to-verdict routing rule is missing")
-                .toMatch(/path from finding to verdict goes THROUGH AskUserQuestion/);
-            expect(output, "Zero-findings bypass rule is missing")
-                .toMatch(/Zero findings in every dimension is the only path/);
-        });
-    }
-
-    test("review variants prohibit equivalent shortcuts", () => {
-        const output = flat(genAntiShortcut("review"));
-        expect(output).toContain("deleting or weakening a test to make the suite green");
-        expect(output).toContain("narrowing a check so it can no longer fire");
-        expect(output).toContain("marking a box ticked without doing the work behind it");
-    });
-
-    test("implement prohibits coding shortcuts instead of review shortcuts", () => {
-        const output = flat(genAntiShortcut("implement"));
-        expect(output).toContain("Don't skip verify before committing");
-        expect(output, "Missing-test-evidence shortcut is not prohibited")
-            .toContain("without reading the test that proves it");
-        expect(output, "Missing-command-evidence shortcut is not prohibited")
-            .toContain("normal TDD work needs the real test command and its passing output");
-    });
-
-    test("the three variants remain distinct", () => {
-        expect(genAntiShortcut("plan-review")).not.toBe(genAntiShortcut("review"));
-        expect(genAntiShortcut("implement")).not.toBe(genAntiShortcut("review"));
-    });
 });
 
 describe("base branch detection", () => {
@@ -178,7 +144,7 @@ describe("plan-eng-review outside-voice availability and independence", () => {
 
     test("tries Codex once and reuses the same Plan prompt only for fallback", () => {
         expect(output).toContain("planning-voice-plan-eng-review-<unique>.md");
-        expect(output).toContain("Include the latest strictly read `PLAN_TEMP` body, complete when its UTF-8 length is at most 30KB or the first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger");
+        expect(output).toContain("Then include the latest strictly read `PLAN_TEMP` body, complete when its UTF-8 length is at most 30KB or the first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger");
         expect(output).toContain("Do not include Plan Direction, primary-review conclusions");
         expect(output).toContain("same prompt from the same file");
         expect(output.indexOf("parax-codex.ts run review high"))
@@ -193,7 +159,7 @@ describe("plan-eng-review outside-voice availability and independence", () => {
     });
 
     test("uses an outer timeout above the adapter clock", () => {
-        expect(output).toContain("Bash timeout 360000, above");
+        expect(output).toContain("use the existing adapter's timeout and a 360000ms Bash timeout");
     });
 
     test("presents outside findings before a user decision", () => {
@@ -494,7 +460,7 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
         expect(claude).toContain("the same first 30KB at a valid UTF-8 boundary");
         expect(claude).toContain("[PLAN TRUNCATED TO FIRST 30KB]");
         expect(claude).toContain("allow no further review dispatch");
-        expect(claude).toContain("Include neither primary-review conclusions nor any other reviewer's output");
+        expect(claude).toContain("Do not include primary-review conclusions or another reviewer's output");
         expect(claude).toContain("360000ms Bash timeout");
         expect(claude).toContain("Do not dispatch Claude after a usable Codex result");
         expect(claude).toContain("source: codex-only");

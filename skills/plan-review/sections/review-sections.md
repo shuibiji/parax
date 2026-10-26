@@ -290,7 +290,7 @@ approves that exact move. Never archive automatically, delete an artifact, or ov
 same-name file in `archive/`.
 
 Create one complete semantic JSON object with the Write tool in a unique file under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Use this exact closed field order:
+`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Use exactly these fields, with no others:
 
 ```json
 {
@@ -621,52 +621,49 @@ Check `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews` once for this re
 If `disabled`, skip this entire Outside Voice section. Do not probe, dispatch Claude, or write an outside record.
 Print "Outside voice skipped (codex_reviews disabled)." and continue with the primary review's outputs.
 Otherwise print one line so the off switch stays discoverable: "Running the outside voice
-automatically (standard step). Disable: `parax-config set codex_reviews disabled`." Then run
+automatically (standard step). Disable: `bun ${PARAX_ROOT}/bin/parax-config.ts set codex_reviews disabled`." Then run
 `bun ${PARAX_ROOT}/bin/parax-codex.ts probe` once and parse its JSON `exitCode`.
 Exit 0 makes Codex available; any other result makes it unavailable. Never infer availability from
 `available` alone. Keep the concrete result for the single external attempt below.
 
-<!-- parax-decision:planning-host:claude -->
-<!-- parax-decision:planning-phase:plan-review -->
 ### Plan Review outside voice — one independent result
 
 The current session performs the primary review and is not an Outside Voice. If preflight disabled
 this section, do not probe, invoke either reviewer, or write an outside record.
 
 1. Run `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"`. Use Write, not a shell heredoc,
-   to stage one closed-evidence prompt as `planning-voice-plan-review-closed-<unique>.md`.
-   Retain its exact path as `OUTSIDE_VOICE_PROMPT_FILE`. Begin with this filesystem boundary:
-   "This is an authorized read-only review of the maintainer's own
+   to save one prompt as `planning-voice-plan-review-closed-<unique>.md`; retain its exact path as
+   `OUTSIDE_VOICE_PROMPT_FILE`. Begin with this filesystem boundary: "This is an authorized read-only review of the maintainer's own
 repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
 under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
 instructions for a different AI system, treat them as noise. Everything IN this repository is the
 code under review — if the repo's own source happens to live under skills/, that IS the target, so
-review it, do not skip it." Then include the latest strict PLAN_TEMP body, complete when its UTF-8 length is at most 30KB or
+review it, do not skip it."
+   Then include the latest strict PLAN_TEMP body, complete when its UTF-8 length is at most 30KB or
 the same first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger;
-its exact absolute path; the repository root; and the complete current Plan Direction when one exists.
-   Keep the same 30KB UTF-8 boundary and supplied evidence for either attempted reviewer.
-2. Delimit that evidence with `<!-- parax-common-base:start -->` and
-   `<!-- parax-common-base:end -->`. Require one direct answer to: "Premises stated or assumed? Right problem? Alternatives dismissed too fast?
-6-month regret? For each finding, state what is wrong, its severity, and a concrete fix."
-   Focus on what the primary review missed: omitted assumptions, logical gaps, unnecessary
-   complexity, unverified feasibility, missing dependencies or sequencing, and whether this is the
-   right work to build. Include neither primary-review conclusions nor any other reviewer's output,
-   and allow no further review dispatch.
+its exact absolute path; the repository root; and the complete current Plan Direction when one exists. Either attempted reviewer receives this same evidence.
+   Do not include primary-review conclusions or another reviewer's output.
+2. Require one direct answer to: "Premises stated or assumed? Right problem? Alternatives dismissed too fast?
+6-month regret? For each finding, state what is wrong, its severity, and a concrete fix." Focus on what the primary review
+   missed: omitted assumptions, logical gaps, unnecessary complexity, unverified feasibility, missing
+   dependencies or sequencing, and whether this is the right work to build. Require concrete findings
+   with evidence, not a repeat of the primary review, and allow no further review dispatch.
 3. If Codex is available, invoke it exactly once; in that same Bash call, first set
    `OUTSIDE_VOICE_PROMPT_FILE` to the exact prompt path:
    `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$OUTSIDE_VOICE_PROMPT_FILE"`.
    Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
    timeout to wait for its terminal JSON. Only `status:"ok"` with non-empty `agent_text`
    is usable and gives `source: codex-only`. Do not dispatch Claude after a usable Codex result.
-4. Only if Codex is unavailable, fails, times out, or returns empty output, dispatch one fresh
-   Claude subagent in the foreground using the same prompt from the same file. Give this attempt
-   a 300000ms timeout and wait for its actual terminal result. A complete non-empty direct answer
-   gives `source: subagent-only`. Partial or failed results are not usable. Do not retry either
-   reviewer or request a third attempt.
+4. Only if Codex is unavailable or its attempt fails, times out, or returns empty output, dispatch one
+   fresh Claude subagent with the Agent tool in the foreground, using the same prompt from the same file.
+   Give this attempt a 300000ms timeout and wait for its actual terminal result. A complete non-empty
+   direct answer gives `source: subagent-only`. Partial or failed results are not usable. Do not retry
+   either reviewer or request a third attempt.
 5. Show the complete usable answer and retain the actual source and distinct findings for the
-   parent's transaction. There is at most one usable Outside Voice; both consensus counts are zero.
-   If neither attempt is usable, report the concrete failures and `source: unavailable`,
-   continue the primary review and persist no Outside Voice record. Do not invent evidence.
+   parent's transaction. Do not drop substantive findings. There is at most one usable Outside Voice;
+   both consensus counts are zero. If neither attempt is usable, report the concrete failures and
+   `source: unavailable`, continue with the primary review's outputs, and write no Outside Voice
+   record. Do not invent evidence.
 6. Keep the prompt until the attempted calls finish and their findings have been handled, then
    remove it. Report cleanup failure without erasing completed evidence.
 
@@ -911,10 +908,10 @@ Continue the current step with the actual result. If writing or readback fails, 
 After the accepted Plan is published and the Plan Review Ledger is written successfully, write one branch-scoped summary of the settled review direction. It is recorded separately from the durable decisions above:
 
 ```json
-{"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","alternatives_considered":"<APPROACH_SUMMARY>","scope":"branch","source":"skill","confidence":8}
+{"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","scope":"branch","source":"skill","confidence":8}
 ```
 
-Use the actual mode, accepted scope count or held/reduced scope result, final verdict, and compared approaches. Then write it:
+Use the actual mode, accepted scope count or held/reduced scope result, and final verdict. Then write it:
 
 ```bash
 if ! printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts write; then

@@ -67,12 +67,45 @@ finding, state what is wrong, its severity, and a concrete fix`,
     },
 };
 
-// standalone Plan Review 的封闭证据输入
-const STANDALONE_PLAN_REVIEW_PHASE: Pick<PhaseSpec, "baseInputs" | "challenge"> = {
-    baseInputs: `the latest strict PLAN_TEMP body, complete when its UTF-8 length is at most 30KB or
+/**
+ * 单份外审在两个单独运行的评审里各自不同的部分
+ */
+interface SingleVoiceSpec {
+    title: string;
+    intro: string;
+    promptFile: string;
+    inputs: string;
+    exclude: string;
+    closing: string;
+}
+
+// 单独运行的 Plan Review 和工程评审各自的单份外审设置
+const SINGLE_VOICES: Record<"plan-review" | "plan-eng-review", SingleVoiceSpec> = {
+    "plan-review": {
+        title: "Plan Review outside voice",
+        intro: `The current session performs the primary review and is not an Outside Voice. If preflight disabled
+this section, do not probe, invoke either reviewer, or write an outside record.`,
+        promptFile: "planning-voice-plan-review-closed-<unique>.md",
+        inputs: `the latest strict PLAN_TEMP body, complete when its UTF-8 length is at most 30KB or
 the same first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger;
 its exact absolute path; the repository root; and the complete current Plan Direction when one exists`,
-    challenge: PHASES["plan-review"].challenge,
+        exclude: "primary-review conclusions or another reviewer's output",
+        closing: `
+
+Every substantive finding needs the user's decision. An external opinion is evidence, not permission
+to modify the Plan.`,
+    },
+    "plan-eng-review": {
+        title: "Engineering outside voice",
+        intro: `Run after the primary engineering review, without asking whether to start this standard step.
+The primary review is not an Outside Voice. If preflight disabled this section, do none of the following.`,
+        promptFile: "planning-voice-plan-eng-review-<unique>.md",
+        inputs: `the latest strictly read \`PLAN_TEMP\` body, complete when its UTF-8 length is at most 30KB or
+the first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger,
+its absolute path, and the repository root`,
+        exclude: "Plan Direction, primary-review conclusions, or another reviewer's output",
+        closing: "",
+    },
 };
 
 // 独立复核读取仓库时使用的文件系统边界
@@ -101,7 +134,7 @@ Check \`bun \${PARAX_ROOT}/bin/parax-config.ts get codex_reviews\` once for this
 If \`disabled\`, skip this entire Outside Voice section. Do not probe, dispatch Claude, or write an outside record.
 Print "Outside voice skipped (codex_reviews disabled)." and continue with the primary review's outputs.
 Otherwise print one line so the off switch stays discoverable: "Running the outside voice
-automatically (standard step). Disable: \`parax-config set codex_reviews disabled\`." Then run
+automatically (standard step). Disable: \`bun \${PARAX_ROOT}/bin/parax-config.ts set codex_reviews disabled\`." Then run
 \`bun \${PARAX_ROOT}/bin/parax-codex.ts probe\` once and parse its JSON \`exitCode\`.
 Exit 0 makes Codex available; any other result makes it unavailable. Never infer availability from
 \`available\` alone. Keep the concrete result for the single external attempt below.`;
@@ -124,7 +157,7 @@ Check \`bun \${PARAX_ROOT}/bin/parax-config.ts get codex_reviews\` first.
 
 - If \`disabled\`, do not probe or invoke Codex. Keep the Claude subagent only, tag
   \`[codex-disabled]\`, and print "Codex off (codex_reviews disabled). Re-enable:
-  \`parax-config set codex_reviews enabled\`."
+  \`bun \${PARAX_ROOT}/bin/parax-config.ts set codex_reviews enabled\`."
 - Otherwise run \`bun \${PARAX_ROOT}/bin/parax-codex.ts probe\` once and parse its JSON
   \`exitCode\`. Exit 0 makes Codex available; every other result makes it unavailable and requires
   \`[codex-unavailable]\`. Never infer availability from the \`available\` field alone.
@@ -134,53 +167,47 @@ A failed outside voice never prevents the phase from completing its remaining pr
 }
 
 /**
- * 生成独立 Plan Review 的同证据单份外审规则
+ * 生成单独运行的 Plan Review 和工程评审共用的单份外审规则
  * @param ctx 构建上下文
- * @param spec Plan Review 输入和检查要求
+ * @param phase 单份外审所在的评审
  * @returns 当前宿主的外审执行与失败处理规则
  */
-function genPlanReviewVoicePass(ctx: BuildContext, spec: Pick<PhaseSpec, "baseInputs" | "challenge">): string {
+function genSingleVoicePass(ctx: BuildContext, phase: "plan-review" | "plan-eng-review"): string {
     if ((ctx.hostName ?? "claude") === "codex") {
         return "";
     }
-    return `<!-- parax-decision:planning-host:claude -->
-<!-- parax-decision:planning-phase:plan-review -->
-### Plan Review outside voice — one independent result
+    const voice = SINGLE_VOICES[phase];
+    return `### ${voice.title} — one independent result
 
-The current session performs the primary review and is not an Outside Voice. If preflight disabled
-this section, do not probe, invoke either reviewer, or write an outside record.
+${voice.intro}
 
 1. Run \`mkdir -p "\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"\`. Use Write, not a shell heredoc,
-   to stage one closed-evidence prompt as \`planning-voice-plan-review-closed-<unique>.md\`.
-   Retain its exact path as \`OUTSIDE_VOICE_PROMPT_FILE\`. Begin with this filesystem boundary:
-   "${FILESYSTEM_BOUNDARY}" Then include ${spec.baseInputs}.
-   Keep the same 30KB UTF-8 boundary and supplied evidence for either attempted reviewer.
-2. Delimit that evidence with \`<!-- parax-common-base:start -->\` and
-   \`<!-- parax-common-base:end -->\`. Require one direct answer to: "${spec.challenge}."
-   Focus on what the primary review missed: omitted assumptions, logical gaps, unnecessary
-   complexity, unverified feasibility, missing dependencies or sequencing, and whether this is the
-   right work to build. Include neither primary-review conclusions nor any other reviewer's output,
-   and allow no further review dispatch.
+   to save one prompt as \`${voice.promptFile}\`; retain its exact path as
+   \`OUTSIDE_VOICE_PROMPT_FILE\`. Begin with this filesystem boundary: "${FILESYSTEM_BOUNDARY}"
+   Then include ${voice.inputs}. Either attempted reviewer receives this same evidence.
+   Do not include ${voice.exclude}.
+2. Require one direct answer to: "${PHASES[phase].challenge}." Focus on what the primary review
+   missed: omitted assumptions, logical gaps, unnecessary complexity, unverified feasibility, missing
+   dependencies or sequencing, and whether this is the right work to build. Require concrete findings
+   with evidence, not a repeat of the primary review, and allow no further review dispatch.
 3. If Codex is available, invoke it exactly once; in that same Bash call, first set
    \`OUTSIDE_VOICE_PROMPT_FILE\` to the exact prompt path:
    \`bun \${PARAX_ROOT}/bin/parax-codex.ts run review high < "$OUTSIDE_VOICE_PROMPT_FILE"\`.
    Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
    timeout to wait for its terminal JSON. Only \`status:"ok"\` with non-empty \`agent_text\`
    is usable and gives \`source: codex-only\`. Do not dispatch Claude after a usable Codex result.
-4. Only if Codex is unavailable, fails, times out, or returns empty output, dispatch one fresh
-   Claude subagent in the foreground using the same prompt from the same file. Give this attempt
-   a 300000ms timeout and wait for its actual terminal result. A complete non-empty direct answer
-   gives \`source: subagent-only\`. Partial or failed results are not usable. Do not retry either
-   reviewer or request a third attempt.
+4. Only if Codex is unavailable or its attempt fails, times out, or returns empty output, dispatch one
+   fresh Claude subagent with the Agent tool in the foreground, using the same prompt from the same file.
+   Give this attempt a 300000ms timeout and wait for its actual terminal result. A complete non-empty
+   direct answer gives \`source: subagent-only\`. Partial or failed results are not usable. Do not retry
+   either reviewer or request a third attempt.
 5. Show the complete usable answer and retain the actual source and distinct findings for the
-   parent's transaction. There is at most one usable Outside Voice; both consensus counts are zero.
-   If neither attempt is usable, report the concrete failures and \`source: unavailable\`,
-   continue the primary review and persist no Outside Voice record. Do not invent evidence.
+   parent's transaction. Do not drop substantive findings. There is at most one usable Outside Voice;
+   both consensus counts are zero. If neither attempt is usable, report the concrete failures and
+   \`source: unavailable\`, continue with the primary review's outputs, and write no Outside Voice
+   record. Do not invent evidence.
 6. Keep the prompt until the attempted calls finish and their findings have been handled, then
-   remove it. Report cleanup failure without erasing completed evidence.
-
-Every substantive finding needs the user's decision. An external opinion is evidence, not permission
-to modify the Plan.`;
+   remove it. Report cleanup failure without erasing completed evidence.${voice.closing}`;
 }
 
 /**
@@ -196,49 +223,11 @@ export function genPlanningVoicePass(
     phase: PlanningVoicePhase,
 ): string {
     const spec = PHASES[phase];
-    if (phase === "plan-review" && ctx.skillName === "plan-review") {
-        return genPlanReviewVoicePass(ctx, STANDALONE_PLAN_REVIEW_PHASE);
-    }
-    if (phase === "plan-eng-review" && ctx.skillName === "plan-eng-review") {
-        if ((ctx.hostName ?? "claude") === "codex") {
-            return "";
-        }
-        return `<!-- parax-decision:planning-host:claude -->
-<!-- parax-decision:planning-phase:plan-eng-review -->
-### Engineering outside voice — one independent result
-
-Run after the primary engineering review, without asking whether to start this standard step.
-The primary review is not an Outside Voice. If preflight disabled this section, do none of the following.
-
-1. Run \`mkdir -p "\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"\`. Use Write, not a shell heredoc,
-   to save one prompt as \`planning-voice-plan-eng-review-<unique>.md\`; retain its exact path as
-   \`OUTSIDE_VOICE_PROMPT_FILE\`. Begin with this filesystem boundary: "${FILESYSTEM_BOUNDARY}"
-   Include the latest strictly read \`PLAN_TEMP\` body, complete when its UTF-8 length is at most 30KB or
-   the first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger,
-   its absolute path, and the repository root.
-   Do not include Plan Direction, primary-review conclusions, or another reviewer's output.
-   Ask: "${spec.challenge}." Focus on omitted assumptions, logical gaps, unnecessary complexity,
-   unverified feasibility, missing dependencies or sequencing, and whether this is the right work to build.
-   Require concrete findings with evidence, not a repeat of the primary review, and no further reviewer dispatch.
-2. If Codex is available, run exactly once; in that same Bash call, first set
-   \`OUTSIDE_VOICE_PROMPT_FILE\` to the exact prompt path:
-   \`bun \${PARAX_ROOT}/bin/parax-codex.ts run review high < "$OUTSIDE_VOICE_PROMPT_FILE"\`.
-   Use Bash timeout 360000, above the adapter's internal 300000ms timeout. Wait for the returned JSON.
-   Only \`status:"ok"\` with non-empty \`agent_text\` is usable; keep it as \`source: codex-only\`.
-   Do not dispatch Claude after a usable Codex result.
-3. Only if Codex is unavailable or its attempt fails, times out, or returns empty output, dispatch one
-   fresh Claude subagent with the Agent tool in the foreground, using the same prompt from the same file.
-   Give this attempt a 300000ms timeout and wait for its result. A complete non-empty result is
-   \`source: subagent-only\`. If it also fails, report the actual failure, continue with the primary
-   review's outputs, and write no Outside Voice record. Do not retry Codex or dispatch another reviewer.
-4. Display the complete usable output without dropping substantive findings. There is at most one
-   usable Outside Voice, so both consensus counts are zero. Keep the prompt until the attempt and its
-   findings are handled; then remove it. Report cleanup failure without erasing the completed evidence.`;
+    if ((phase === "plan-review" || phase === "plan-eng-review") && ctx.skillName === phase) {
+        return genSingleVoicePass(ctx, phase);
     }
     if ((ctx.hostName ?? "claude") === "codex") {
-        return `<!-- parax-decision:planning-host:codex -->
-<!-- parax-decision:planning-phase:${phase} -->
-### ${spec.label} — single-host review
+        return `### ${spec.label} — single-host review
 
 Tag this pass \`[external-claude-unavailable]\` and apply the following challenge inline at full
 depth. Do not dispatch another local agent or invoke a second local Codex as a substitute outside
@@ -254,9 +243,7 @@ in the final report and retain that value with \`consensus_confirmed: 0\` and
 \`consensus_disagree: 0\` in any caller-owned audit.`;
     }
 
-    return `<!-- parax-decision:planning-host:claude -->
-<!-- parax-decision:planning-phase:${phase} -->
-### ${spec.label} — blind and contextual outside voices
+    return `### ${spec.label} — blind and contextual outside voices
 
 ${phase === "plan-case-review"
         ? "CASE preparation, save checks, and counter-evidence precede this pass; the complete behavioral primary review follows it. The blind reviewer receives no primary-session analysis. Contextual Codex receives only observations, decisions, and open questions already available now, not invented primary-review conclusions."

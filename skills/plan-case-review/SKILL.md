@@ -24,7 +24,6 @@ Use after planning; it replaces the prior CASE report and does not create a Plan
 
 <!-- parax-decision:route:direct -->
 
-<!-- PREAMBLE (tier 2) -->
 ## Preamble (run first)
 
 ```bash
@@ -242,7 +241,6 @@ Key routing rules:
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
 - Resume context → invoke /parax:context-restore
-- Search or prune past learnings → invoke /parax:learn
 ```
 
 Treat the write as done only when the command exits zero and prints one complete JSON object; then
@@ -327,8 +325,9 @@ explicit choice as not-yet-confirmed.
 
 ### Format
 
-Every AskUserQuestion is a decision brief sent as tool_use, not prose. Keep the fixed labels and
-option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
+Every AskUserQuestion is a decision brief and must be sent as tool_use, not prose — unless the
+documented failure fallback above applies (interactive session + the call is unavailable or erroring),
+in which case the prose fallback is the correct output. Keep the fixed labels and option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
 user's current language:
 
 ```
@@ -847,8 +846,6 @@ Plan file is the unique `## PARAX REVIEW REPORT`. Skills that do not run plan re
 review report to verify; this footer is a no-op for them. Writing the Plan file is the one change to
 project files allowed in plan mode.
 
-<!-- /PREAMBLE -->
-
 Consume the selected plan, including its planning-review substance, and replace that plan's
 one optional terminal `## PARAX CASE REPORT`. The section is a flat sequence of `### S<n>`
 scenario blocks. It supplies concrete development behavior alongside the primary plan; it does
@@ -1293,7 +1290,7 @@ Check `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews` first.
 
 - If `disabled`, do not probe or invoke Codex. Keep the Claude subagent only, tag
   `[codex-disabled]`, and print "Codex off (codex_reviews disabled). Re-enable:
-  `parax-config set codex_reviews enabled`."
+  `bun ${PARAX_ROOT}/bin/parax-config.ts set codex_reviews enabled`."
 - Otherwise run `bun ${PARAX_ROOT}/bin/parax-codex.ts probe` once and parse its JSON
   `exitCode`. Exit 0 makes Codex available; every other result makes it unavailable and requires
   `[codex-unavailable]`. Never infer availability from the `available` field alone.
@@ -1301,8 +1298,6 @@ Check `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews` first.
 Retain the switch and probe result for every later planning outside-voice pass in this workflow.
 A failed outside voice never prevents the phase from completing its remaining primary review.
 
-<!-- parax-decision:planning-host:claude -->
-<!-- parax-decision:planning-phase:plan-case-review -->
 ### plan case review — blind and contextual outside voices
 
 CASE preparation, save checks, and counter-evidence precede this pass; the complete behavioral primary review follows it. The blind reviewer receives no primary-session analysis. Contextual Codex receives only observations, decisions, and open questions already available now, not invented primary-review conclusions.

@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{BENEFITS_FROM}}`，由 autoplan、plan-eng-review 使用：前面的 Plan 选择返回 NO_PLAN 时（没有候选，或自动选中的 Plan 与当前目标不符），提议先跑 /plan，而不是直接停；已取得 Plan、正在等用户选择或读取失败时，按 Plan 选择对应的出口处理。
+`{{BENEFITS_FROM}}`，由 autoplan、plan-eng-review、plan-case-review 使用：前面的 Plan 选择返回 NO_PLAN 时（没有候选，或自动选中的 Plan 与当前目标不符），提议先跑 /plan，而不是直接停；已取得 Plan、正在等用户选择或读取失败时，按 Plan 选择对应的出口处理。
 
 ## Flow
 

@@ -54,7 +54,7 @@ describe("genPlanMode", () => {
         expect(output).not.toContain("headless");
     });
 
-    test("tier one prose question carries the same content as the question format prose", () => {
+    test("tier one prose question carries the explanation, recommendation, scores, reply instruction and destructive confirmation", () => {
         const output = genPlanMode(1);
         expect(output).toContain("a plain-language explanation of the issue, the recommendation and why, a `Completeness: X/10` score on each choice when the choices differ in coverage (or the note that they differ in kind, not coverage), and how to reply with a choice");
         expect(output).toContain("an irreversible or destructive confirmation needs an explicit typed reply");

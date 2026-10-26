@@ -26,16 +26,15 @@
 
 构建时简洁模式 ─▶ 写作风格只留标题和一行简洁说明；做完整、重大歧义先问、长会话健康不输出
 
-genPreamble：等级是 2 用二级，否则用一级；空段丢掉；整体用
-<!-- PREAMBLE (tier N) --> 和 <!-- /PREAMBLE --> 包起来
+genPreamble：等级是 2 用二级，否则用一级；空段丢掉
 ```
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 一级 | 按一级顺序拼各段，包上等级标记 | `tier1`、`genPreamble` | `test/preamble-assembly.test.ts`：等级标记写实际等级；一级各段齐全、顺序与流程图一致 |
-| 二级 | 按二级顺序拼各段；模型补充规则只出现一次且在提问格式之后 | `tier2` | `test/preamble-assembly.test.ts`：二级各段顺序与流程图一致；只有一段模型补充规则，位置在提问格式之后 |
+| 一级 | 按一级顺序拼各段 | `genPreamble` | `test/preamble-assembly.test.ts`：一级各段齐全、顺序与流程图一致 |
+| 二级 | 按二级顺序拼各段；模型补充规则只出现一次且在提问格式之后 | `genPreamble` | `test/preamble-assembly.test.ts`：二级各段顺序与流程图一致；只有一段模型补充规则，位置在提问格式之后 |
 | 没有指定模型 | 不放模型补充规则 | `genModelOverlay` 返回空 | `test/preamble-assembly.test.ts`：没有模型就不放补充规则 |
 | 某段返回空（如构建时简洁模式下的做完整） | 丢掉，不留空行 | `.filter(Boolean)` | `test/preamble-assembly.test.ts`：两个等级都过滤空段 |
 | 等级不是 1 或 2 | 报错 | `resolvePreamble`（`scripts/resolvers/index.ts`） | `test/preamble-assembly.test.ts`：非法等级报错 |

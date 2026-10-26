@@ -40,14 +40,14 @@ describe("planning voice protocol", () => {
         expect(output).toContain("300000ms");
         expect(output).toContain("source: codex-only");
         expect(output).toContain("source: subagent-only");
-        expect(flat(output)).toContain("If it also fails, report the actual failure, continue with the primary review's outputs, and write no Outside Voice record.");
+        expect(flat(output)).toContain("If neither attempt is usable, report the concrete failures and `source: unavailable`, continue with the primary review's outputs, and write no Outside Voice record.");
         expect(output).toContain("both consensus counts are zero");
         expect(output).not.toContain("perspective: blind");
         expect(output).not.toContain("## Contextual Review Context");
     });
     test.each(["plan-review", "plan-eng-review"])("%s announces the standard step and how to turn it off before probing", (skillName) => {
         const output = flat(genPlanningVoicePreflight({...ctx, skillName}));
-        const notice = output.indexOf("Running the outside voice automatically (standard step). Disable: `parax-config set codex_reviews disabled`.");
+        const notice = output.indexOf("Running the outside voice automatically (standard step). Disable: `bun ${PARAX_ROOT}/bin/parax-config.ts set codex_reviews disabled`.");
         expect(notice).toBeGreaterThan(-1);
         expect(output.indexOf("parax-codex.ts probe")).toBeGreaterThan(notice);
     });
@@ -131,8 +131,8 @@ describe("planning voice protocol", () => {
         const output = genPlanningVoicePass(own, "plan-review");
         expect(output).toContain("[PLAN TRUNCATED TO FIRST 30KB]");
         expect(output).toContain("Do not dispatch Claude after a usable Codex result");
-        expect(output).toContain("Only if Codex is unavailable, fails, times out, or returns empty output");
-        expect(flat(output)).toContain("If neither attempt is usable, report the concrete failures and `source: unavailable`, continue the primary review and persist no Outside Voice record.");
+        expect(output).toContain("Only if Codex is unavailable or its attempt fails, times out, or returns empty output");
+        expect(flat(output)).toContain("If neither attempt is usable, report the concrete failures and `source: unavailable`, continue with the primary review's outputs, and write no Outside Voice record.");
         expect(output).toContain("same prompt from the same file");
         expect(output).toContain("both consensus counts are zero");
         expect(output).toContain("300000ms");

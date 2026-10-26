@@ -32,7 +32,7 @@ plan-review、plan-design-review、plan-eng-review、plan-case-review、design-c
 
 plan-review：
   已接受的 Plan 发布成功、评审台账也写入成功后，写一条只属于当前分支的评审方向摘要：
-  {"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","alternatives_considered":"<APPROACH_SUMMARY>","scope":"branch","source":"skill","confidence":8}
+  {"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","scope":"branch","source":"skill","confidence":8}
   printf '%s' "$DECISION_JSON" | bun parax-decision.ts write
    └─ 失败 ─▶ 打印 “Decision Log write failed; the published Plan remains valid.” 和真实错误；不说已保存，不回滚、不阻止、不否定已发布的 Plan
   这条摘要和上面即时记录的长期决定分别记录；普通发现、风险和任务留在各自的产出里

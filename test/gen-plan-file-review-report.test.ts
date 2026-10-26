@@ -47,6 +47,12 @@ describe("gen-plan-file-review-report", () => {
         expect(output).toContain("skip this section silently");
         expect(output).toContain("Never delete, append, or reorder");
     });
+    test("generic reporting shows Plan Review scope counts, or mode and critical gaps without scope changes", () => {
+        const output = genPlanFileReviewReport("codex");
+        const planReview = output.split("- **plan-review**:")[1]!.split("- **plan-design-review**:")[0]!;
+        expect(planReview).toContain('"{scope_proposed} proposals, {scope_accepted} accepted, {scope_deferred} deferred"');
+        expect(planReview).toContain('"mode: {mode}, {critical_gaps} critical gaps"');
+    });
     test("generic reporting preserves the distinct Autoplan design schema", () => {
         const output = genPlanFileReviewReport("codex");
         const pdr = output.split("- **plan-design-review**:")[1]!.split("- **plan-eng-review**:")[0]!;

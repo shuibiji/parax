@@ -23,7 +23,6 @@ metadata:
 
 <!-- parax-decision:route:direct -->
 
-<!-- PREAMBLE (tier 2) -->
 ## Preamble (run first)
 
 ```bash
@@ -241,7 +240,6 @@ Key routing rules:
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
 - Resume context → invoke /parax:context-restore
-- Search or prune past learnings → invoke /parax:learn
 ```
 
 Treat the write as done only when the command exits zero and prints one complete JSON object; then
@@ -326,8 +324,9 @@ explicit choice as not-yet-confirmed.
 
 ### Format
 
-Every AskUserQuestion is a decision brief sent as tool_use, not prose. Keep the fixed labels and
-option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
+Every AskUserQuestion is a decision brief and must be sent as tool_use, not prose — unless the
+documented failure fallback above applies (interactive session + the call is unavailable or erroring),
+in which case the prose fallback is the correct output. Keep the fixed labels and option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
 user's current language:
 
 ```
@@ -846,8 +845,6 @@ Plan file is the unique `## PARAX REVIEW REPORT`. Skills that do not run plan re
 review report to verify; this footer is a no-op for them. Writing the Plan file is the one change to
 project files allowed in plan mode.
 
-<!-- /PREAMBLE -->
-
 Establish a coherent design system for the current requirement or task. This standalone workflow
 publishes either root `DESIGN.md` or the exact selected Plan, never both. It does not edit application
 code or root `TODOS.md`.
@@ -929,11 +926,13 @@ inputs independently, without the main proposal or Codex's output.
 
 If declined, continue to the proposal without a call or a check log. If
 accepted, check availability with `command -v codex`. When Codex is unavailable, report the reason,
-dispatch neither call, and record source `unavailable` below. When available, dispatch Codex through
-Bash and the Claude subagent through the Agent tool simultaneously. Prepare both complete inputs before dispatch.
-In one assistant turn, submit the Agent call first with `run_in_background:true`, then the Codex
-Bash call with `run_in_background:false`. Both use the current repository root and read-only
-access. Assign the fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and set the Bash tool timeout to `300000ms`.
+dispatch neither call, and record source `unavailable` below.
+
+When available, dispatch Codex through Bash and the Claude subagent through the Agent tool
+simultaneously. Prepare both complete inputs before dispatch. In one assistant turn, submit the
+Agent call first with `run_in_background:true`, then the Codex Bash call with
+`run_in_background:false`. Both use the current repository root and read-only access. Assign the
+fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and set the Bash tool timeout to `300000ms`.
 Preserve `${TMPDIR:-/tmp}` exactly in the command so the shell uses the current temporary directory.
 Do not substitute `/tmp`: it is only the fallback when `TMPDIR` is unset or empty.
 
@@ -950,15 +949,15 @@ authentication failures, timeouts, and empty responses separately. Keep the exis
 and authentication boundary. Wait for both dispatched calls to reach success, failure, timeout, or
 empty response before synthesizing. Missing results are not findings. A dispatched Codex that fails
 authentication, times out, or returns empty output is unavailable: keep a usable Claude result and mark
-it as a single voice. Optional execution failures do not block the main proposal.
+it as a single voice. Failures of these calls do not block the main proposal.
 
 Use actual agreements in the complete proposal. Present differing font, color, layout, and
 other suggestions as concrete alternatives with the current recommendation and reasons. One usable
 output remains single-model evidence. With none, continue the proposal from existing evidence.
 
 Use `codex+subagent` for two usable outputs, `codex-only` or `subagent-only` for one, and
-`unavailable` for none. After an accepted attempt write exactly one audit row. Set `issues_found`
-when any usable output raised a design issue, otherwise `clean`:
+`unavailable` for none. After an accepted attempt write exactly one
+audit row. Set `issues_found` when any usable output raised a design issue, otherwise `clean`:
 
 ```bash
 DESIGN_OUTSIDE_VOICES_INPUT='{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}'

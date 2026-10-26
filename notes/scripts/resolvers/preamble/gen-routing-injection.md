@@ -30,7 +30,6 @@
 | 发布、开 PR | ship |
 | 保存进度 | context-save |
 | 恢复上下文 | context-restore |
-| 查看或清理过去记录的经验 | learn |
 
 ## Flow
 
@@ -40,11 +39,11 @@ HAS_ROUTING=error ─▶ 说明全局或项目说明文件读不了，报告 ROU
 HAS_ROUTING=no 且 ROUTING_DECLINED=false
  ─▶ 用提问工具问用户（用户当前的语言），选项键、文件路径、Skill 名和命令原样；
     这是登记过的问题（preamble-routing-injection），选项 label 用登记键 accept、decline，说明写在 description：
-      A 把路由规则写进全局说明文件（推荐）
+      accept 把路由规则写进全局说明文件（推荐）
           ─▶ bun parax-routing-write.ts --host <宿主>
              写入器把固定规则块接到全局说明文件末尾并读回确认；文件里已经有 `## Skill routing` 一节就不写；文件读不了时不改，报错停下
           ─▶ 命令退出 0 且返回一个完整 JSON 才算成功，成功后报告文件路径；失败就报告错误，不说已启用
-      B 不用，手动调用 ─▶ parax-config.ts set routing_declined true，并告诉用户怎么改回
+      decline 不用，手动调用 ─▶ parax-config.ts set routing_declined true，并告诉用户怎么改回
 HAS_ROUTING=yes 或 ROUTING_DECLINED=true ─▶ 跳过
 ```
 
@@ -55,8 +54,8 @@ HAS_ROUTING=yes 或 ROUTING_DECLINED=true ─▶ 跳过
 | 子会话 | 跳过 | `genRoutingInjection`（`:19`） | `test/gen-routing-injection.test.ts`：子会话跳过 |
 | 路由检查出错 | 报告并停止这一步 | 同上 | `test/gen-routing-injection.test.ts`：出错时报告并停止 |
 | 没有路由且没拒绝过 | 问一次 | 同上 | `test/gen-routing-injection.test.ts`：两个选项及其命令 |
-| 选 A | 写入并读回，成功才报告 | `parax-routing-write.ts --host` | `test/routing-write.test.ts`：写入器行为 |
-| 选 B | 记下拒绝 | `parax-config.ts set routing_declined true` | `test/gen-routing-injection.test.ts`：拒绝时记下且说明怎么改回 |
+| 选 accept | 写入并读回，成功才报告 | `parax-routing-write.ts --host` | `test/routing-write.test.ts`：写入器行为 |
+| 选 decline | 记下拒绝 | `parax-config.ts set routing_declined true` | `test/gen-routing-injection.test.ts`：拒绝时记下且说明怎么改回 |
 | 已有路由或拒绝过 | 跳过 | 同上 | `test/gen-routing-injection.test.ts`：跳过条件 |
 | Claude 和 Codex | 文件路径、`--host` 和规则块按宿主 | 同上 | `test/routing-probe.test.ts`、`test/gen-routing-injection.test.ts`：按宿主给路径和命令 |
 | 全局说明文件不存在 | 写入器创建后写入 | `parax-routing-write.ts --host` | `test/routing-write.test.ts`：文件不存在时创建 |

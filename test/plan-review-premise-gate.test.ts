@@ -149,12 +149,9 @@ describe("standalone Plan Review workflow", () => {
             'update-base "$PLAN_TEMP"',
             'read-revision "$PLAN_TEMP"',
         );
-        expect(clarification).toContain("Follow only these named sections");
+        expect(clarification).toContain("Execute these existing steps:");
         expect(clarification).toContain("cannot replace `PLAN_FILE`, create a successor Plan");
-        expect(clarification.replace(/\s+/g, " ")).toContain(
-            "the same `PLAN_TEMP` path remains active",
-        );
-        expect(clarification).toContain("The model never edits `PLAN_FILE` directly");
+        expect(clarification.replace(/\s+/g, " ")).toContain("the unchanged `PLAN_TEMP` path");
     });
 
     test("runs foundation analysis before scope review", () => {

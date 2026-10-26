@@ -37,7 +37,7 @@
 |---|---|---|---|
 | 默认完整输出 | 按四条写作规则 | `genWritingStyle`（`:39`） | `test/preamble-assembly.test.ts`：四条写作规则都在 |
 | 运行时 `EXPLAIN_LEVEL: terse` 或用户当前要求简短 | 跳过这一节 | 同上 | `test/preamble-assembly.test.ts`：简短模式和用户当前要求能跳过 |
-| 术语表 | 内嵌在这一节，作为正式词表 | `jargonList`（`:9`） | `test/preamble-assembly.test.ts`：术语表内嵌 |
+| 术语表 | 内嵌在这一节，作为正式词表 | `JARGON`（`:8`） | `test/preamble-assembly.test.ts`：术语表内嵌 |
 | 术语表的格式和内容 | 固定的 77 个词、不重复、能解析 | 同上 | `test/preamble-assembly.test.ts`：词表与合同列出的 77 个词一致、不重复 |
 | 术语表里的词在本次运行中第一次出现 | 用用户的语言一句话解释，用户自己用过也解释 | genWritingStyle 的第一条规则 | `test/gen-writing-style.test.ts`：首次出现就解释 |
 | 同一次运行里再次出现 | 不再解释 | 同上 | `test/gen-writing-style.test.ts`：只在第一次出现时解释 |

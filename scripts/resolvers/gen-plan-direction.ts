@@ -102,7 +102,7 @@ approves that exact move. Never archive automatically, delete an artifact, or ov
 same-name file in \`archive/\`.
 
 Create one complete semantic JSON object with the Write tool in a unique file under
-\`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. Use this exact closed field order:
+\`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. Use exactly these fields, with no others:
 
 \`\`\`json
 {

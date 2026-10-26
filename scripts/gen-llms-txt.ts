@@ -17,7 +17,7 @@ const SKIP = new Set(["node_modules", ".git", "dist"]);
 /**
  * Skill 索引条目
  */
-export interface LlmsSkillEntry {
+interface LlmsSkillEntry {
     name: string;
     description: string;
 }
@@ -25,7 +25,7 @@ export interface LlmsSkillEntry {
 /**
  * Skill 索引生成选项
  */
-export interface GenerateLlmsOptions {
+interface GenerateLlmsOptions {
     root?: string;
     strict?: boolean;
 }
@@ -33,7 +33,7 @@ export interface GenerateLlmsOptions {
 /**
  * Skill 索引生成结果
  */
-export interface GenerateLlmsResult {
+interface GenerateLlmsResult {
     content: string;
     skills: LlmsSkillEntry[];
     warnings: string[];

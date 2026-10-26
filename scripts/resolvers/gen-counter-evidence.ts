@@ -65,7 +65,7 @@ export function genCounterEvidence(ctx: BuildContext): string {
  * @param target 要找反证的对象
  * @param timing 调用方执行这一步的时机
  * @param ask 需要回答的问题
- * @param budget 搜索次数说明
+ * @param searches 搜索方式说明
  * @param pairedDecision 是否把同一争议的支持和反证合成一个问题
  * @returns 反证检查规则
  */
@@ -73,7 +73,7 @@ function counter(
     target: string,
     timing: string,
     ask: string,
-    budget = "Targeted searches:",
+    searches = "Targeted searches:",
     pairedDecision = false,
 ): string {
     const conflictPolicy = pairedDecision
@@ -89,7 +89,7 @@ before the second-opinion step, so its findings feed that challenge:
 1. Search public sources with generalized terms only — no project name or internal identifiers.
    Do not add a search-permission question here. An orchestrating workflow's existing search-permission
    decision still applies.
-2. ${budget}
+2. ${searches}
    The question to answer: ${ask}
 3. Found precedent / counter-evidence → record it as a finding WITH its source, and grade it with
    the preamble's three knowledge layers (Layer 1 tried and true, Layer 2 new and popular, Layer 3

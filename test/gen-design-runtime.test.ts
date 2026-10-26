@@ -302,7 +302,7 @@ describe("gen-design-runtime", () => {
         expect(output).toContain("keep a usable Claude");
     });
     test.each([
-        ["design-review", "Supply the actual pages, baseline observations, applicable design constraints and exact source paths to both calls; no Plan is required.", "high", "Wait for both dispatched calls to finish before synthesis."],
+        ["design-review", "Supply the actual pages, baseline observations, applicable design constraints and exact source paths to both calls; no Plan is required.", "high", "Wait for both dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
         ["plan-design-review", "Both calls read the complete current Plan at the exact `PLAN_TEMP` path.", "high", "Wait for both dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
         ["design-consultation", "Supply both calls with complete task context, the confirmed memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output mode also supply the exact Plan path and applicable constraints.", "medium", "Wait for both dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
     ])("%s gives both voices its own input, a five-minute limit and waits for both before synthesis", (skillName, input, effort, wait) => {

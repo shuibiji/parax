@@ -3,10 +3,10 @@
  */
 
 // 提问所属的业务类别
-export type QuestionCategory = "approval" | "clarification" | "routing" | "cherry-pick" | "feedback-loop";
+type QuestionCategory = "approval" | "clarification" | "routing" | "cherry-pick" | "feedback-loop";
 
 // 必须由用户亲自回答的是 one-way，其余是 two-way
-export type DoorType = "one-way" | "two-way";
+type DoorType = "one-way" | "two-way";
 
 /**
  * 一道登记过的问题

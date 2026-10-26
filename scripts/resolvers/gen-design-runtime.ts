@@ -278,6 +278,21 @@ action. If a writer succeeded and only readback is unfinished, run that reader r
 the writer. An unconfirmed write result is not permission to repeat it.`;
 }
 
+// PDR 和 Design Review 共用的七项检查计分表
+const LITMUS_SCORECARD = `\`\`\`text
+INDEPENDENT DESIGN CHECKS — LITMUS SCORECARD
+
+Check                                         Claude  Codex  Consensus
+Application or screen purpose unmistakable     —       —      —
+One strong visual anchor                      —       —      —
+Scannable by headlines only                    —       —      —
+Each section has one job                      —       —      —
+Cards actually necessary                       —       —      —
+Motion improves hierarchy                      —       —      —
+Feels premium without decorative shadows       —       —      —
+Hard rejections triggered                      —       —      —
+\`\`\``;
+
 /**
  * 生成设计评审的源码核对及其他设计入口的独立意见
  * @param ctx 包含父技能和宿主的构建上下文
@@ -286,8 +301,11 @@ export function genDesignOutsideVoices(ctx: BuildContext): string {
     if ((ctx.hostName ?? "claude") === "codex") {
         return "";
     }
-    if (ctx.skillName === "design-review") {
-        return `### Independent Frontend Source Check
+    const review = ctx.skillName === "design-review";
+    const consultation = ctx.skillName === "design-consultation";
+    // 各入口的标题、时机和两路输入，Design Review 自动运行，另外两个入口先问用户
+    const opening = review
+        ? `### Independent Frontend Source Check
 
 Immediately after the Phase 6 browser baseline and before triage, run a read-only check of
 relevant frontend source. This check cannot replace Browser evidence or the final report.
@@ -313,76 +331,11 @@ sections repeating the same generic claim; carousel without a narrative purpose;
 substituting for an application layout. Answer from actual source and baseline evidence;
 mark what cannot be established rather than guessing from source alone.
 
-Check \`command -v codex\` first. When Codex is unavailable, report the reason, dispatch neither call,
-record source \`unavailable\` below, and continue the primary audit. When it is available, prepare both
-complete inputs, dispatch the Claude subagent through the Agent tool with \`run_in_background:true\`
-and read-only access in the project root, then run Codex through Bash with
-\`run_in_background:false\` in the same assistant turn so the calls overlap.
-The Codex input must name the exact source paths and actual
-baseline context; set \`DESIGN_CHECK_PROMPT\` to that complete input before this command:
+Check availability with \`command -v codex\` first. When Codex is unavailable, report the reason,
+dispatch neither call, record source \`unavailable\` below, and continue the primary audit.`
+        : `### Optional Independent Design ${consultation ? "Suggestions" : "Checks"}
 
-\`\`\`bash
-TMPERR_DESIGN=$(mktemp "\${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")
-_REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
-codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only \
-  -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null 2>"$TMPERR_DESIGN"
-\`\`\`
-
-Use a 300000ms Bash timeout; inspect the exit status, actual stdout and stderr, then remove
-\`TMPERR_DESIGN\`. Preserve the existing authentication boundary and never pass credentials.
-Wait for the Agent's actual completion notification, not its launch receipt. A dispatched Codex
-that fails authentication, times out or returns empty output is unavailable, not clean: keep a
-usable Claude subagent result and mark it as a single voice. If neither dispatched call yields a
-usable result, report both failures and continue the primary audit. Wait for both dispatched
-calls to finish before synthesis.
-
-Present usable results under \`[codex]\` and \`[subagent]\`. Tag agreement \`[cross-model]\`;
-show genuine disagreements without treating either as proven. Fill this scorecard from actual
-outputs, using CONFIRMED for agreement, DISAGREE for different judgments and NOT SPEC'D when
-evidence is missing. A missing voice is not consensus or a pass:
-
-\`\`\`text
-INDEPENDENT FRONTEND SOURCE CHECK
-Check                                      Claude  Codex  Consensus
-Application or task clear on first screen     —       —      —
-One strong visual anchor                      —       —      —
-Scannable by headings                         —       —      —
-Each section has one job                      —       —      —
-Cards necessary                               —       —      —
-Motion improves hierarchy or atmosphere       —       —      —
-Feels premium without decorative shadows      —       —      —
-Hard rejections triggered                     —       —      —
-\`\`\`
-
-Check cited source and relevant browser evidence before merging a source issue into triage;
-an unverified source opinion is not a screenshot finding. This Phase 6 handoff runs before
-triage, not after publication.
-
-Choose \`clean\` or \`issues_found\` from actual usable outputs and the corresponding
-\`codex+subagent\`, \`codex-only\`, \`subagent-only\` or \`unavailable\` source.
-Only after both results finish, record exactly one independent-check row through the shared
-TypeScript writer. Use the no-Plan command for standalone review:
-
-\`\`\`bash
-printf '%s' '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}' |
-  bun \${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices || exit $?
-bun \${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
-\`\`\`
-
-Only if an exact formal Plan was read, pass its path instead:
-
-\`\`\`bash
-printf '%s' '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}' |
-  bun \${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices "$PLAN_FILE" || exit $?
-bun \${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
-\`\`\`
-
-TypeScript obtains the actual timestamp and commit and strictly reads the result back. If the
-write succeeded but readback failed, finish only the reader, not another append. This row is
-independent-check evidence, not a complete Design Review result or a Dashboard gate.`;
-    }
-    const consultation = ctx.skillName === "design-consultation";
-    const input = consultation
+${consultation
         ? `After context and optional research, before the complete proposal, offer independent design
 suggestions with one AskUserQuestion. Supply both calls with complete task context, the confirmed
 memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output
@@ -397,46 +350,41 @@ Litmus Checks, and Page Type Rules and returns explicit litmus answers, concrete
 and corrections. The Claude subagent reads only that full Plan independently, without main or Codex
 conclusions, and checks hierarchy, loading/empty/error/success/partial states, the user journey,
 specific design choices, and ambiguity affecting implementation. Ask for issue, impact, severity,
-and correction.`;
+and correction.`}
+
+If declined, continue to ${consultation ? "the proposal" : "Phase 4"} without a call or a check log. If
+accepted, check availability with \`command -v codex\`. When Codex is unavailable, report the reason,
+dispatch neither call, and record source \`unavailable\` below.`;
+    // 各入口的综合方式，PDR 和 Design Review 用同一张计分表
     const synthesis = consultation
         ? `Use actual agreements in the complete proposal. Present differing font, color, layout, and
 other suggestions as concrete alternatives with the current recommendation and reasons. One usable
 output remains single-model evidence. With none, continue the proposal from existing evidence.`
-        : `If both outputs are usable, fill this table from their actual answers:
+        : `Present usable findings under \`[codex]\` and \`[subagent]\`, and tag findings both voices raised
+\`[cross-model]\`. Fill this scorecard from the actual outputs, using \`CONFIRMED\` for agreement,
+\`DISAGREE\` for different judgments, and \`NOT SPEC'D\` when the outputs lack enough information. A
+missing voice or an unanswered check is not consensus or a pass:
 
-\`\`\`text
-INDEPENDENT DESIGN CHECKS — LITMUS SCORECARD
+${LITMUS_SCORECARD}
 
-Check                                         Claude  Codex  Consensus
-Application or screen purpose unmistakable     —       —      —
-One strong visual anchor                      —       —      —
-Scannable by headlines only                    —       —      —
-Each section has one job                       —       —      —
-Cards actually necessary                       —       —      —
-Motion improves hierarchy                      —       —      —
-Feels premium without decorative shadows       —       —      —
-Hard rejections triggered                      —       —      —
-\`\`\`
+${review
+        ? `Show genuine disagreements without treating either as proven. Check cited source and relevant
+browser evidence before merging a source issue into triage; an unverified source opinion is not a
+screenshot finding. This Phase 6 handoff runs before triage, not after publication.`
+        : `Verify each finding against the Plan before using it. Carry agreed issues into the appropriate
+pass, show both actual judgments for disagreements, and put Hard Rejections first in Pass 1. These
+checks neither replace the seven passes nor authorize a Plan edit. Present the completed scorecard
+and findings to the user before invoking the audit writer. A promise to summarize later is not this
+synthesis.`}`;
+    // 只有 PDR 每次都带着准确 Plan 写记录
+    const planOnly = !review && !consultation;
+    return `${opening}
 
-Use \`CONFIRMED\` for agreement, \`DISAGREE\` for different judgments, and \`NOT SPEC'D\` when the
-outputs lack enough information. Unanswered checks are not passes. Present usable findings under
-\`[codex]\` and \`[subagent]\`, tag findings both voices raised \`[cross-model]\`, and verify each
-against the Plan before using it. Carry agreed issues into the
-appropriate pass, show both actual judgments for disagreements, and put Hard Rejections first in
-Pass 1. These checks neither replace the seven passes nor authorize a Plan edit.
-Present the completed scorecard and findings to the user before invoking the audit writer.
-A promise to summarize later is not this synthesis.`;
-    return `### Optional Independent Design ${consultation ? "Suggestions" : "Checks"}
-
-${input}
-
-If declined, continue to ${consultation ? "the proposal" : "Phase 4"} without a call or a check log. If
-accepted, check availability with \`command -v codex\`. When Codex is unavailable, report the reason,
-dispatch neither call, and record source \`unavailable\` below. When available, dispatch Codex through
-Bash and the Claude subagent through the Agent tool simultaneously. Prepare both complete inputs before dispatch.
-In one assistant turn, submit the Agent call first with \`run_in_background:true\`, then the Codex
-Bash call with \`run_in_background:false\`. Both use the current repository root and read-only
-access. Assign the fully serialized Codex input to \`DESIGN_CHECK_PROMPT\`, and set the Bash tool timeout to \`300000ms\`.
+When available, dispatch Codex through Bash and the Claude subagent through the Agent tool
+simultaneously. Prepare both complete inputs before dispatch. In one assistant turn, submit the
+Agent call first with \`run_in_background:true\`, then the Codex Bash call with
+\`run_in_background:false\`. Both use the current repository root and read-only access. Assign the
+fully serialized Codex input to \`DESIGN_CHECK_PROMPT\`, and set the Bash tool timeout to \`300000ms\`.
 Preserve \`\${TMPDIR:-/tmp}\` exactly in the command so the shell uses the current temporary directory.
 Do not substitute \`/tmp\`: it is only the fallback when \`TMPDIR\` is unset or empty.
 
@@ -453,28 +401,28 @@ authentication failures, timeouts, and empty responses separately. Keep the exis
 and authentication boundary. Wait for both dispatched calls to reach success, failure, timeout, or
 empty response before synthesizing. Missing results are not findings. A dispatched Codex that fails
 authentication, times out, or returns empty output is unavailable: keep a usable Claude result and mark
-it as a single voice. Optional execution failures do not block the main ${consultation ? "proposal" : "review"}.
+it as a single voice. Failures of these calls do not block the main ${review ? "audit" : consultation ? "proposal" : "review"}.
 
 ${synthesis}
 
 Use \`codex+subagent\` for two usable outputs, \`codex-only\` or \`subagent-only\` for one, and
-\`unavailable\` for none. After an accepted attempt write exactly one audit row. Set \`issues_found\`
-when any usable output raised a design issue, otherwise \`clean\`:
+\`unavailable\` for none. ${review ? "Once both calls finish, or Codex is unavailable," : "After an accepted attempt"} write exactly one
+audit row. Set \`issues_found\` when any usable output raised a design issue, otherwise \`clean\`:
 
 \`\`\`bash
 DESIGN_OUTSIDE_VOICES_INPUT='{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}'
 printf '%s' "$DESIGN_OUTSIDE_VOICES_INPUT" |
-  bun \${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices${consultation ? "" : ' "$PLAN_FILE"'} || exit $?
+  bun \${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices${planOnly ? ' "$PLAN_FILE"' : ""} || exit $?
 \`\`\`
-${consultation ? `
-The command above is for root output. In Plan-output mode, use this command instead with the same
+${planOnly ? "" : `
+${review ? "Use it for standalone review. Only if an exact formal Plan was read," : "The command above is for root output. In Plan-output mode,"} use this command instead with the same
 closed input; execute exactly one of the two:
 
 \`\`\`bash
 printf '%s' "$DESIGN_OUTSIDE_VOICES_INPUT" |
   bun \${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices "$PLAN_FILE" || exit $?
 \`\`\`
-` : ""}
+`}
 Consume the writer's strict readback. TypeScript derives type, timestamp, and current short commit,
 plus the verified Plan basename when the command has a Plan argument. The same branch Review Log
 holds this ordinary audit row. It is not a Dashboard, Report, or completion-gate result.
@@ -486,8 +434,8 @@ bun \${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
 \`\`\`
 
 Match the retained source, status, and applicable Plan. Do not replay a successful or unconfirmed
-append. A log failure preserves obtained suggestions but stops before publication; report the exact
-failed step. After successful consumption, continue to ${consultation ? "the complete proposal" : "Phase 4"}.`;
+append.${review ? "" : ` A log failure preserves obtained suggestions but stops before publication; report the exact
+failed step. After successful consumption, continue to ${consultation ? "the complete proposal" : "Phase 4"}.`}`;
 }
 
 /**

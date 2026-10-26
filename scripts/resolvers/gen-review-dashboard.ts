@@ -89,45 +89,51 @@ was bound to a plan:
 - \`outside-voice\` — a row with a \`plan\` field belongs only to that exact Plan. Exclude rows
   bound to another Plan, and exclude all Plan-bound rows when no Plan is selected. Rows without
   a \`plan\` field are branch-scoped; keep only those from the current branch.
-- \`design-review-lite\` / \`adversarial-review\` — these carry NO \`plan\` field;
+- \`design-review-lite\` / \`adversarial-review\` / \`codex-review\` — these carry NO \`plan\` field;
   they are branch-scoped by nature. Take the most recent per type on this branch.
 
 Then take the most recent record per type from the set you just scoped, and ignore
 records older than 7 days.
 
-The outside-voice row is informational — it never affects the verdict below.
-The \`plan-design-review\`, \`design-review\`, \`design-review-lite\`, and \`plan-case-review\` rows are separate,
-informational planning or Design evidence. None grants ship clearance, replaces \`plan-eng-review\`, or replaces
-the plan-scoped code \`review\` row.
-\`codex-review\` records are advisory, not a pipeline phase — they get no table row here;
-the plan file's \`## PARAX REVIEW REPORT\` (written below) re-surfaces them via its Codex
-Review row and CODEX line.
+**Rows.** For the Eng Review row, show whichever is more recent between \`review\` (diff-scoped code
+review) and \`plan-eng-review\` (plan-stage engineering review), and append "(DIFF)" or "(PLAN)" to the
+status. The Plan Review row shows \`plan-review\`. For the Design Review row, show whichever is more
+recent between \`plan-design-review\` (full Plan design review) and \`design-review-lite\` (code-level
+check), and append "(FULL)" or "(LITE)". The Plan Case Review row shows \`plan-case-review\`, and the
+Page Design Review row shows \`design-review\` (running-page audit). For the Adversarial row, show
+whichever is more recent between \`adversarial-review\` and \`codex-review\`. The Outside Voice row
+shows \`outside-voice\`. Runs counts the fresh scoped records of the row's types.
+
+Only Eng Review is required. The other rows are informational planning, Design, Codex, or outside
+evidence. None grants ship clearance, replaces \`plan-eng-review\`, or replaces the plan-scoped code
+\`review\` record.
 
 **Source attribution:** If the most recent record for a type has a \`via\` field,
 append it to the status label in parentheses. Example: \`plan-review\` with
-\`via:"autoplan"\` shows as "clean (via autoplan)". Records without a \`via\` field
-are standalone runs — show the bare status.
+\`via:"autoplan"\` shows as "clean (via autoplan)", and \`plan-eng-review\` with \`via:"autoplan"\`
+in the Eng Review row shows as "clean (PLAN via autoplan)". Records without a \`via\` field
+are standalone runs: show the status with no source, keeping the row's type label, for example
+"clean (DIFF)".
 
-Note: \`autoplan-voices\` records are audit-trail-only (forensic cross-voice
-consensus data). They get no table row and no consumer gates on them.
+Note: \`autoplan-voices\` and \`design-outside-voices\` records are audit-trail-only (forensic
+cross-voice data). They get no table row and no consumer gates on them.
 
 \`\`\`
-+====================================================================+
-|                         REVIEW STATUS                              |
-+====================================================================+
-| Review        | Runs | Last Run            | Status    | Stage     |
-|---------------|------|---------------------|-----------|-----------|
-| plan-review        |  1   | 2026-03-16 15:00    | clean     | plan      |
-| plan-design-review |  1   | 2026-03-16 15:01    | clean     | plan(info)|
-| plan-eng-review    |  1   | 2026-03-16 15:02    | clean     | plan(code)|
-| design-review      |  1   | 2026-03-16 16:00    | issues    | rendered  |
-| design-review-lite |  1   | 2026-03-16 16:08    | clean     | static    |
-| review        |  1   | 2026-03-16 16:10    | clean     | post-impl |
-| adversarial   |  1   | 2026-03-16 16:05    | clean     | always    |
-| outside-voice |  1   | 2026-03-16 15:01    | clean     | plan      |
-+====================================================================+
-| VERDICT: CLEARED — engineering review clean                       |
-+====================================================================+
++===========================================================================+
+|                               REVIEW STATUS                               |
++===========================================================================+
+| Review             | Runs | Last Run            | Status       | Required |
+|--------------------|------|---------------------|--------------|----------|
+| Eng Review         | 1    | 2026-03-16 16:10    | clean (DIFF) | YES      |
+| Plan Review        | 1    | 2026-03-16 15:00    | clean        | no       |
+| Design Review      | 1    | 2026-03-16 16:08    | clean (LITE) | no       |
+| Plan Case Review   | 0    | —                   | —            | no       |
+| Page Design Review | 1    | 2026-03-16 16:00    | issues       | no       |
+| Adversarial        | 1    | 2026-03-16 16:05    | clean        | no       |
+| Outside Voice      | 1    | 2026-03-16 15:01    | clean        | no       |
++===========================================================================+
+| VERDICT: CLEARED — engineering review clean                               |
++===========================================================================+
 \`\`\`
 
 **Independent CASE evidence.** With a current Plan, run \`parax-plan.ts read-published\` once against the

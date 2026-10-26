@@ -4,7 +4,7 @@
 
 `scripts/resolvers/gen-review-dashboard.ts`：生成评审状态展示和能否继续发布的判断规则。
 
-输入 Skill 名。四种规划评审（plan-review、plan-design-review、plan-eng-review、plan-case-review）调用 render-report，原样展示一次严格读取生成的 Dashboard。Claude 和 Codex 都评审过、本次会话看得到两边发现时，调用时把两边发现的重合情况写成一行一并交入，只用于报告的 CROSS-MODEL 行，Dashboard 不显示。调用时还带上当前评审的名称和本次评审留下的未决项（每条一行），只用于报告结尾的未决部分，Dashboard 不显示；汇总此前未决时去掉当前评审这一类。规划 Outside Voice 行合并当前准确 Plan 的 plan-review 和 plan-eng-review 外部记录，统计次数并展示七天内最新一条的来源、findings 和共识数；工程单份外审的两个共识数固定为零。其他调用方读取账本，先按计划或分支归属筛选，再取七天内最新行。独立设计检查不进入准入判断。Case 主审在规划表中按同一机制显示真实次数、状态、发现和未决，不进入通用的 Ship 准入判断；Case 外部意见不并入规划 Outside Voice 行。规划状态表里的独立 Plan Design Review 显示分数、未决数和决定数；Autoplan 设计评审只显示实际状态和来源，不编造评分。任何一类的最新记录带 `via` 时，在状态后显示编排来源；不带的按独立运行显示。已显示记录的提交和当前 HEAD 不同时，显示落后的提交数；提交距离算不出来（旧提交已不在历史里）时显示未知并提示可能过期，不报错，也不影响其他记录的展示。
+输入 Skill 名。四种规划评审（plan-review、plan-design-review、plan-eng-review、plan-case-review）调用 render-report，原样展示一次严格读取生成的 Dashboard。Claude 和 Codex 都评审过、本次会话看得到两边发现时，调用时把两边发现的重合情况写成一行一并交入，只用于报告的 CROSS-MODEL 行，Dashboard 不显示。调用时还带上当前评审的名称和本次评审留下的未决项（每条一行），只用于报告结尾的未决部分，Dashboard 不显示；汇总此前未决时去掉当前评审这一类。规划 Outside Voice 行合并当前准确 Plan 的 plan-review 和 plan-eng-review 外部记录，统计次数并展示七天内最新一条的来源、findings 和共识数；工程单份外审的两个共识数固定为零。其他调用方读取账本，先按计划或分支归属筛选，再取七天内最新行，按七行显示：工程评审（review 和 plan-eng-review 取较新的一条，标明 DIFF 或 PLAN）、Plan Review、设计评审（plan-design-review 和 design-review-lite 取较新的一条，标明 FULL 或 LITE）、Plan Case Review、页面设计评审（design-review）、对抗复核（adversarial-review 和 codex-review 取较新的一条）、Outside Voice；最后一列标明是否必须，只有工程评审是必须的。独立设计检查不进入准入判断。Case 主审在规划表中按同一机制显示真实次数、状态、发现和未决，不进入通用的 Ship 准入判断；Case 外部意见不并入规划 Outside Voice 行。规划状态表里的独立 Plan Design Review 显示分数、未决数和决定数；Autoplan 设计评审只显示实际状态和来源，不编造评分。任何一类的最新记录带 `via` 时，在状态后显示编排来源；不带的按独立运行显示。已显示记录的提交和当前 HEAD 不同时，显示落后的提交数；提交距离算不出来（旧提交已不在历史里）时显示未知并提示可能过期，不报错，也不影响其他记录的展示。
 
 ## Flow
 
@@ -15,6 +15,7 @@
           → Case 主审显示本阶段结果；其外部意见不进入规划 Outside Voice 汇总
 其他 → 严格 read → 本项目还没有评审账本文件 → 空历史；坏数据 → 停止
      → 计划行匹配当前 Plan；无 Plan 的分支行只属当前分支 → 七天内最新行
+     → 按七行显示：同类取较新的一条（工程评审、设计评审、对抗复核）；只有工程评审标为必须
      → 按准确 Plan 读取独立 CASE：文件及引用都无 → 缺席；文件存在 → 校验并展示证据；错引用／缺目标／坏格式 → 报告错误，不当作缺席
      → 准入：七天内 review 或 plan-eng-review 有 clean 记录，或 skip_eng_review 为 true → CLEARED（skip 时显示 SKIPPED (global)）；否则 NOT CLEARED；提交距离只作过期提示
      → 已显示记录 commit 变化 → 显示落后提交数；算不出 → 显示未知并提示可能过期；未变 → 不提示
@@ -30,6 +31,7 @@
 | 空历史或坏数据 | 分别处理 | 空数组可用，非零停止 | 两路径断言 |
 | 规划 Outside Voice | 同一 Plan 的需求评审和工程评审外部记录合并显示 | 只取 plan-review / plan-eng-review，排除 Case 外审、其他 Plan、过期和分支审计记录 | 真实写入与 render-report 验证既有范围不扩大 |
 | 通用 Outside Voice | 可绑定 Plan，也可不绑定 | 排除别的 Plan；无 Plan 时排除所有绑定行 | 原有归属规则反例 |
+| 通用状态表的行 | 七行：工程评审、Plan Review、设计评审、Plan Case Review、页面设计评审、对抗复核、Outside Voice；只有工程评审必须 | 工程评审取 review 和 plan-eng-review 中较新的并标 DIFF／PLAN；设计评审取 plan-design-review 和 design-review-lite 中较新的并标 FULL／LITE；对抗复核取 adversarial-review 和 codex-review 中较新的 | 行名、合并规则和是否必须的文字断言 |
 | 其他记录归属 | 属于当前 Plan 的记录不混入单独运行的评审记录或别的 Plan | design-review 根据有无当前计划筛；其余分支类只用本分支 | 规则断言 |
 | CASE 来源 | 引用 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication) 的准确 Plan 归属及独立位置，不消费 caseReport | 读取真实 CASE 并校验结构、与已批准设计稿的对应关系；错误不当作缺席 | 无 CASE、坏引用、缺文件和实际内容变化 |
 | 准入 | 只看工程评审：七天内 review 或 plan-eng-review 有 clean 记录，或 skip_eng_review 为 true，才 CLEARED；设计、Case、Codex 记录只展示 | 按准确 Plan 或分支归属筛选后判断；skip 时显示 SKIPPED (global)；提交距离只作过期提示 | 准入规则 |

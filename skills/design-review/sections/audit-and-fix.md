@@ -120,72 +120,85 @@ sections repeating the same generic claim; carousel without a narrative purpose;
 substituting for an application layout. Answer from actual source and baseline evidence;
 mark what cannot be established rather than guessing from source alone.
 
-Check `command -v codex` first. When Codex is unavailable, report the reason, dispatch neither call,
-record source `unavailable` below, and continue the primary audit. When it is available, prepare both
-complete inputs, dispatch the Claude subagent through the Agent tool with `run_in_background:true`
-and read-only access in the project root, then run Codex through Bash with
-`run_in_background:false` in the same assistant turn so the calls overlap.
-The Codex input must name the exact source paths and actual
-baseline context; set `DESIGN_CHECK_PROMPT` to that complete input before this command:
+Check availability with `command -v codex` first. When Codex is unavailable, report the reason,
+dispatch neither call, record source `unavailable` below, and continue the primary audit.
+
+When available, dispatch Codex through Bash and the Claude subagent through the Agent tool
+simultaneously. Prepare both complete inputs before dispatch. In one assistant turn, submit the
+Agent call first with `run_in_background:true`, then the Codex Bash call with
+`run_in_background:false`. Both use the current repository root and read-only access. Assign the
+fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and set the Bash tool timeout to `300000ms`.
+Preserve `${TMPDIR:-/tmp}` exactly in the command so the shell uses the current temporary directory.
+Do not substitute `/tmp`: it is only the fallback when `TMPDIR` is unset or empty.
 
 ```bash
 TMPERR_DESIGN=$(mktemp "${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")
 _REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
-codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only   -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null 2>"$TMPERR_DESIGN"
+codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only \
+  -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null 2>"$TMPERR_DESIGN"
 ```
 
-Use a 300000ms Bash timeout; inspect the exit status, actual stdout and stderr, then remove
-`TMPERR_DESIGN`. Preserve the existing authentication boundary and never pass credentials.
-Wait for the Agent's actual completion notification, not its launch receipt. A dispatched Codex
-that fails authentication, times out or returns empty output is unavailable, not clean: keep a
-usable Claude subagent result and mark it as a single voice. If neither dispatched call yields a
-usable result, report both failures and continue the primary audit. Wait for both dispatched
-calls to finish before synthesis.
+Wait for the Agent's native completion notification; its launch receipt is not a check result.
+Retain the actual exit and output, then read the actual stderr and remove its temporary file. Report
+authentication failures, timeouts, and empty responses separately. Keep the existing model, provider,
+and authentication boundary. Wait for both dispatched calls to reach success, failure, timeout, or
+empty response before synthesizing. Missing results are not findings. A dispatched Codex that fails
+authentication, times out, or returns empty output is unavailable: keep a usable Claude result and mark
+it as a single voice. Failures of these calls do not block the main audit.
 
-Present usable results under `[codex]` and `[subagent]`. Tag agreement `[cross-model]`;
-show genuine disagreements without treating either as proven. Fill this scorecard from actual
-outputs, using CONFIRMED for agreement, DISAGREE for different judgments and NOT SPEC'D when
-evidence is missing. A missing voice is not consensus or a pass:
+Present usable findings under `[codex]` and `[subagent]`, and tag findings both voices raised
+`[cross-model]`. Fill this scorecard from the actual outputs, using `CONFIRMED` for agreement,
+`DISAGREE` for different judgments, and `NOT SPEC'D` when the outputs lack enough information. A
+missing voice or an unanswered check is not consensus or a pass:
 
 ```text
-INDEPENDENT FRONTEND SOURCE CHECK
-Check                                      Claude  Codex  Consensus
-Application or task clear on first screen     —       —      —
+INDEPENDENT DESIGN CHECKS — LITMUS SCORECARD
+
+Check                                         Claude  Codex  Consensus
+Application or screen purpose unmistakable     —       —      —
 One strong visual anchor                      —       —      —
-Scannable by headings                         —       —      —
+Scannable by headlines only                    —       —      —
 Each section has one job                      —       —      —
-Cards necessary                               —       —      —
-Motion improves hierarchy or atmosphere       —       —      —
-Feels premium without decorative shadows      —       —      —
-Hard rejections triggered                     —       —      —
+Cards actually necessary                       —       —      —
+Motion improves hierarchy                      —       —      —
+Feels premium without decorative shadows       —       —      —
+Hard rejections triggered                      —       —      —
 ```
 
-Check cited source and relevant browser evidence before merging a source issue into triage;
-an unverified source opinion is not a screenshot finding. This Phase 6 handoff runs before
-triage, not after publication.
+Show genuine disagreements without treating either as proven. Check cited source and relevant
+browser evidence before merging a source issue into triage; an unverified source opinion is not a
+screenshot finding. This Phase 6 handoff runs before triage, not after publication.
 
-Choose `clean` or `issues_found` from actual usable outputs and the corresponding
-`codex+subagent`, `codex-only`, `subagent-only` or `unavailable` source.
-Only after both results finish, record exactly one independent-check row through the shared
-TypeScript writer. Use the no-Plan command for standalone review:
+Use `codex+subagent` for two usable outputs, `codex-only` or `subagent-only` for one, and
+`unavailable` for none. Once both calls finish, or Codex is unavailable, write exactly one
+audit row. Set `issues_found` when any usable output raised a design issue, otherwise `clean`:
 
 ```bash
-printf '%s' '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}' |
+DESIGN_OUTSIDE_VOICES_INPUT='{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}'
+printf '%s' "$DESIGN_OUTSIDE_VOICES_INPUT" |
   bun ${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices || exit $?
-bun ${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
 ```
 
-Only if an exact formal Plan was read, pass its path instead:
+Use it for standalone review. Only if an exact formal Plan was read, use this command instead with the same
+closed input; execute exactly one of the two:
 
 ```bash
-printf '%s' '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}' |
+printf '%s' "$DESIGN_OUTSIDE_VOICES_INPUT" |
   bun ${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices "$PLAN_FILE" || exit $?
+```
+
+Consume the writer's strict readback. TypeScript derives type, timestamp, and current short commit,
+plus the verified Plan basename when the command has a Plan argument. The same branch Review Log
+holds this ordinary audit row. It is not a Dashboard, Report, or completion-gate result.
+
+If a confirmed write lacks its read result, finish the shared reader:
+
+```bash
 bun ${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
 ```
 
-TypeScript obtains the actual timestamp and commit and strictly reads the result back. If the
-write succeeded but readback failed, finish only the reader, not another append. This row is
-independent-check evidence, not a complete Design Review result or a Dashboard gate.
+Match the retained source, status, and applicable Plan. Do not replay a successful or unconfirmed
+append.
 
 Triage high, medium and polish in that order; mark unfixable, unauthorized or report-only
 items deferred with reasons. Report-only skips only the fix loop, not final publication.

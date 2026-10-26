@@ -26,7 +26,6 @@ With a Plan it checks planned scope and CASE; without one it performs a diff-fir
 
 <!-- parax-decision:route:direct -->
 
-<!-- PREAMBLE (tier 2) -->
 ## Preamble (run first)
 
 ```bash
@@ -244,7 +243,6 @@ Key routing rules:
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
 - Resume context → invoke /parax:context-restore
-- Search or prune past learnings → invoke /parax:learn
 ```
 
 Treat the write as done only when the command exits zero and prints one complete JSON object; then
@@ -329,8 +327,9 @@ explicit choice as not-yet-confirmed.
 
 ### Format
 
-Every AskUserQuestion is a decision brief sent as tool_use, not prose. Keep the fixed labels and
-option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
+Every AskUserQuestion is a decision brief and must be sent as tool_use, not prose — unless the
+documented failure fallback above applies (interactive session + the call is unavailable or erroring),
+in which case the prose fallback is the correct output. Keep the fixed labels and option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
 user's current language:
 
 ```
@@ -852,8 +851,6 @@ Plan file is the unique `## PARAX REVIEW REPORT`. Skills that do not run plan re
 review report to verify; this footer is a no-op for them. Writing the Plan file is the one change to
 project files allowed in plan mode.
 
-<!-- /PREAMBLE -->
-
 Review one requirement's implementation against the standard it was built to.
 <!-- parax-decision:route:pipeline -->
 **Pipeline mode** (plan selected): always review against the full plan. When that plan carries
@@ -919,7 +916,7 @@ failure group:
 - Title: "N pre-existing test failures — not from your changes"
 - List each failure with file:line and a brief error description.
 - Options:
-  A) Investigate and fix now (human ~2-4h / CC ~15min) — Completeness: 10/10
+  A) Investigate and fix now (human ~2-4h / AI ~15min) — Completeness: 10/10
   B) Add as P0 TODO, fix after this branch lands — Completeness: 7/10
   C) Skip — I know about this, ship anyway — Completeness: 3/10
 - Recommendation: A (fix now while the context is fresh).
@@ -2008,9 +2005,9 @@ On Claude, the subagent MUST call the `Read` tool on that exact path itself, wit
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
 	  `bun ${PARAX_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5`
-	  The command must exit zero before any returned record is used. On a non-zero exit,
-	  STOP this checklist and output one CRITICAL `review-integrity` finding naming the
-	  learning parser error. Malformed or partial learning rows must not influence checklist selection
+	  The command must exit zero before any returned record is used. On a non-zero exit, report
+	  the actual error, say that no learnings were loaded for this checklist, use none of the failed
+	  or partial output, and continue this checklist. Malformed or partial learning rows must not influence checklist selection
 	  or the review result. If valid learnings are found, read and incorporate them — past pitfalls
 	  inform what to check.
 
@@ -2556,7 +2553,7 @@ Read the master switch first; it gates Pass 2 AND Pass 3:
 
 - `disabled` → skip BOTH Codex passes. The Pass 1 Claude sweep is the whole review (single voice).
   Tag `[codex-disabled]`, and print "Codex off (codex_reviews disabled). Re-enable:
-  `parax-config set codex_reviews enabled`."
+  `bun ${PARAX_ROOT}/bin/parax-config.ts set codex_reviews enabled`."
 - Otherwise probe with `bun ${PARAX_ROOT}/bin/parax-codex.ts probe`. Exit 0 is
   available; every other result is unavailable and requires `[codex-unavailable]`.
   Never infer availability from the JSON `available` field alone.

@@ -84,7 +84,7 @@ describe("decision brief format", () => {
     });
 
     test("requires tool use except for the documented failure fallback", () => {
-        expect(out).toMatch(/sent as tool_use, not prose/);
+        expect(out).toMatch(/must be sent as tool_use, not prose — unless the\s+documented failure fallback/);
         expect(out).toMatch(/not writing prose — unless the documented failure\s+fallback applies/);
     });
 

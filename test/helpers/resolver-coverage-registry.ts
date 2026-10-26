@@ -30,7 +30,7 @@ export interface ResolverCoverage {
 export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     {
         file: "scripts/resolvers/gen-anti-shortcut.ts", exports: ["genAntiShortcut"],
-        guards: ["test/resolver-sections-contract.test.ts", "test/gen-anti-shortcut.test.ts"],
+        guards: ["test/gen-anti-shortcut.test.ts"],
         upstream: "compared",
     },
     {

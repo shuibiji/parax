@@ -33,7 +33,7 @@ import {genCompletionStatus} from "./preamble/gen-completion-status.ts";
  * @param explainLevel 构建时的简洁模式
  * @param model 构建的模型类别
  * @param hostName 目标宿主名称
- * @returns 带等级标记的完整前言
+ * @returns 完整前言
  */
 export function genPreamble(
     tier: number,
@@ -69,5 +69,5 @@ export function genPreamble(
         ] : []),
         genCompletionStatus(),
     ];
-    return `<!-- PREAMBLE (tier ${tier}) -->\n${sections.filter(Boolean).join("\n")}\n\n<!-- /PREAMBLE -->`;
+    return sections.filter(Boolean).join("\n");
 }

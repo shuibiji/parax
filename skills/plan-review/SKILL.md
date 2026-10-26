@@ -26,7 +26,6 @@ Challenges its premises, scope, alternatives, technical completeness, and delive
 
 <!-- parax-decision:route:direct -->
 
-<!-- PREAMBLE (tier 2) -->
 ## Preamble (run first)
 
 ```bash
@@ -244,7 +243,6 @@ Key routing rules:
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
 - Resume context → invoke /parax:context-restore
-- Search or prune past learnings → invoke /parax:learn
 ```
 
 Treat the write as done only when the command exits zero and prints one complete JSON object; then
@@ -329,8 +327,9 @@ explicit choice as not-yet-confirmed.
 
 ### Format
 
-Every AskUserQuestion is a decision brief sent as tool_use, not prose. Keep the fixed labels and
-option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
+Every AskUserQuestion is a decision brief and must be sent as tool_use, not prose — unless the
+documented failure fallback above applies (interactive session + the call is unavailable or erroring),
+in which case the prose fallback is the correct output. Keep the fixed labels and option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
 user's current language:
 
 ```
@@ -852,8 +851,6 @@ Plan file is the unique `## PARAX REVIEW REPORT`. Skills that do not run plan re
 review report to verify; this footer is a no-op for them. Writing the Plan file is the one change to
 project files allowed in plan mode.
 
-<!-- /PREAMBLE -->
-
 # Plan Review
 
 Review one selected formal Plan. Do not implement code. Keep the Plan's identity and update that same
@@ -1161,5 +1158,3 @@ missing work — do NOT call ExitPlanMode:
 Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the Plan
 body is not the report; only the structured table-bearing section in the valid generated section
 order satisfies the gate.
-
-<!-- END EXIT PLAN MODE GATE -->

@@ -22,7 +22,6 @@ const ROUTING_RULES: readonly (readonly [intent: string, skills: readonly string
     ["Ship / open a PR", ["ship"]],
     ["Save progress", ["context-save"]],
     ["Resume context", ["context-restore"]],
-    ["Search or prune past learnings", ["learn"]],
 ];
 
 /**

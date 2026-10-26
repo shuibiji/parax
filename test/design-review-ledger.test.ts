@@ -135,8 +135,7 @@ describe("Design review ledger producers", () => {
         const lite = ledgerCommands(genDesignReviewLite("claude"), "design-review-lite")[0]!;
         const commands = [
             outside.replace("<clean|issues_found>", "clean").replace("<source>", "unavailable"),
-            lite.replace("<clean|issues_found>", "clean").replace("<PASS|FAIL|UNVERIFIED|not_applicable>", "not_applicable")
-                .replace(/:N\b/g, ":0"),
+            lite.replace("<clean|issues_found>", "clean").replace(/:N\b/g, ":0"),
         ];
         for (const source of commands) {
             expect(source).not.toMatch(/<[^>]+>|:N\b/);

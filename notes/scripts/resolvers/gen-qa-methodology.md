@@ -26,7 +26,7 @@ baseline 发现产品异常时，先保存初次观察、实际执行和证据�
 
 ## Repair
 
-只有已执行的 FAIL 能进入 repair，UNVERIFIED 不授权改代码；Plan 或 CASE 本身写错时交回对应的规划阶段，QA 不改 Plan 和 CASE。用户选 Fix now：要改的文件里如果已有本次修复以外的未提交改动，先请用户明确决定；再把这条准确的 FAIL 标为被替代（supersede），之后由修复后的精确复测决定它的最终状态，原失败和证据保留；再按 RED、最小修复、GREEN、精确复测执行，用只含该问题修复和验证的提交保存。用户选 Defer：这条失败保持 FAIL，不做替代，按 TODO 规则问是否登记（Add 或 Skip）。两种结果都更新同一报告。
+只有已执行的 FAIL 能进入 repair，UNVERIFIED 不授权改代码；Plan 或 CASE 本身写错时交回对应的规划阶段，QA 不改 Plan 和 CASE。用户选 Fix now：要改的文件里如果已有本次修复以外的未提交改动，先请用户明确决定；再把这条准确的 FAIL 标为被替代（supersede），之后由修复后的精确复测决定它的最终状态，原失败和证据保留；再按 RED、最小修复、GREEN、精确复测执行，用只含该问题修复和验证的提交保存。Fix now 不新建 TODO；本轮修复完全证明某条已有 TODO 已经修好时，用 TODO 工具把这一条标为等待 Ship，修得不完整或不确定的保持原样。用户选 Defer：这条失败保持 FAIL，不做替代，按 TODO 规则问是否登记（Add 或 Skip）。两种结果都更新同一报告。修过代码后建议跑 Review，QA 不给自己改的代码放行。
 
 ## Report Lifecycle
 
@@ -69,6 +69,8 @@ baseline → 冻结目标与权限 → 选 browser/http/command/visual → list
   → 更新同一报告并读回；保留原 FAIL，不用后一次 PASS 覆盖
 repair → 只有已执行 FAIL；Plan 或 CASE 写错 → 交规划阶段
   ├─ Fix now → 要改的文件有别的未提交改动先问用户 → supersede 这条 FAIL → RED→最小修复→GREEN→精确重测 → annotate 实际结果并更新报告
+  │    ├─ 已有 TODO 被本轮修复完全证明修好 → 标为等待 Ship；修得不完整或不确定 → 保持原样；不新建 TODO
+  │    └─ 收尾建议跑 Review，QA 不给自己的改动放行
   └─ Defer → 保留 FAIL → 按 TODO 规则 Add 或 Skip → 更新报告
 ship → standalone 或无 CASE → NOT_APPLICABLE
   └─ 有 CASE → 新建 report-only 及同一报告 → 只执行 CASE 列出的检查并记录实际结果，更新报告 → finalize → 既有 Ship 账本
@@ -102,7 +104,7 @@ ship → standalone 或无 CASE → NOT_APPLICABLE
 | 报告初始化／增量更新 | 同一路径建立并持续保存 | 固定模板、已有文件读写工具、对应正文及写后读回；确认初始化仅创建失败且尚未执行时补创建 | 问题说明和证据对应，open 不冒充完成 |
 | 命令／报告写入或读回失败 | 保留已有结果并停止依赖它的步骤，保存结果按实际读取确认 | 保存实际诊断；确认已保存不重写，确认未保存才补原规则允许的保存，不能确认则停止 | 不把坏报告当空报告覆盖，不重跑成功执行，不声称自动回滚或编造记录 |
 | 记录 | 真实断言决定状态 | execute/unverified/not_applicable | 状态规则 |
-| repair | 只有已执行 FAIL 能进入；Fix now 修复并精确复测，Defer 保留 FAIL 并按 TODO 规则 Add 或 Skip；UNVERIFIED 不授权改代码 | Fix now：supersede 原 FAIL、RED/GREEN、只含该问题修复和验证的提交；Defer：不替代 | 修复结果由精确复测决定，原失败证据保留；结果更新同一报告 |
+| repair | 只有已执行 FAIL 能进入；Fix now 修复并精确复测，不新建 TODO，已有 TODO 完全修好才标为等待 Ship；Defer 保留 FAIL 并按 TODO 规则 Add 或 Skip；UNVERIFIED 不授权改代码；修过代码后建议跑 Review | Fix now：supersede 原 FAIL、RED/GREEN、只含该问题修复和验证的提交，已有 TODO 用 TODO 工具标注；Defer：不替代 | 修复结果由精确复测决定，原失败证据保留；部分或不确定的修复不标注 TODO；QA 不给自己的改动放行；结果更新同一报告 |
 | 产品复现确认 | baseline 把问题记为已确认可复现之前，在安全许可内再复现一次 | 保存初次证据；再次出现记录步骤，未出现或受阻说明限制；各次执行对应同一问题 | 原 FAIL、证据、必需性不变，不重复计问题数，不重放成功副作用，不扩张修复或 Ship 权限 |
 | 工具失败重试 | 传输或启动失败最多原样重试一次 | 确定性工具错误先修；同外部路径两次工具失败后换路或未验证 | 与产品复现确认分开；真实业务 FAIL 不因确认次数改变 |
 | ship | 不探索、不改代码和 Git | 无 CASE 为 NOT_APPLICABLE；有 CASE 每次新运行、只读映射、报告和既有账本 | 真实 CASE 与权限，不能复用其他 owner 的运行 |

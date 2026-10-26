@@ -2,6 +2,14 @@
  * @fileoverview 构建计划文件中的固定评审报告更新规则
  */
 
+// 两种报告版本共用的发布失败处理
+const PUBLISH_FAILURE = `If a publication command fails, keep this run's input and the error, then read the exact Plan with
+\`bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"\` to check whether the report was
+published as intended. Confirmed published: do not redo it. Confirmed not published: keep the failure,
+and once its cause is resolved, finish only the unfinished publication steps, at most once; if that
+retry fails, read back again and stop. When the Plan cannot be read or the result cannot be confirmed,
+stop and say the result is unconfirmed.`;
+
 /**
  * 生成规划评审完成后的计划文件报告规则
  *
@@ -63,12 +71,7 @@ independent CASE file link in its Findings cell, labeled with its actual filenam
 Other review updates preserve or regenerate that same correct link without copying BDD into the Plan. Retain the strict \`REPORT_PLAN_SNAPSHOT\`. A revision failure preserves the report input
 for diagnosis; do not remove it before publication and strict readback succeed.
 
-If a publication command fails, keep this run's input and the error, then read the exact Plan with
-\`bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"\` to check whether the report was
-published as intended. Confirmed published: do not redo it. Confirmed not published: keep the failure,
-and once its cause is resolved, finish only the unfinished publication steps, at most once; if that
-retry fails, read back again and stop. When the Plan cannot be read or the result cannot be confirmed,
-stop and say the result is unconfirmed.`;
+${PUBLISH_FAILURE}`;
     }
 
     return `## Plan File Review Report
@@ -90,8 +93,10 @@ Read the review log output you already have from the ledger-read step above.
 Parse the JSON array output (the records before \`---HEAD---\`). Each review
 type logs different fields:
 
-- **plan-review**: \`status\`, \`unresolved\`, \`issues_found\`, \`commit\`
-  → Findings: "{issues_found} issues"
+- **plan-review**: \`status\`, \`unresolved\`, \`critical_gaps\`, \`issues_found\`, \`mode\`,
+  \`scope_proposed\`, \`scope_accepted\`, \`scope_deferred\`, \`commit\`
+  → Findings: "{scope_proposed} proposals, {scope_accepted} accepted, {scope_deferred} deferred"
+  → If the scope fields are 0 or missing (HOLD_SCOPE or SCOPE_REDUCTION): "mode: {mode}, {critical_gaps} critical gaps"
 - **plan-design-review**:
   - Standalone: \`status\`, \`initial_score\`, \`overall_score\`, \`unresolved\`,
     \`decisions_made\`, \`commit\`
@@ -214,10 +219,5 @@ there is no \`## PARAX CASE REPORT\` node. Keep the independent CASE unchanged. 
 parser or publication failure leaves the published Plan unchanged when publication has not begun and preserves
 \`REPORT_TEMP\` plus \`PLAN_TEMP\` for diagnosis.
 
-If a publication command fails, keep this run's input and the error, then read the exact Plan with
-\`bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"\` to check whether the report was
-published as intended. Confirmed published: do not redo it. Confirmed not published: keep the failure,
-and once its cause is resolved, finish only the unfinished publication steps, at most once; if that
-retry fails, read back again and stop. When the Plan cannot be read or the result cannot be confirmed,
-stop and say the result is unconfirmed.`;
+${PUBLISH_FAILURE}`;
 }

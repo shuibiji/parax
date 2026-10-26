@@ -66,7 +66,6 @@ describe("genRoutingInjection", () => {
             ["Ship / open a PR", ["ship"]],
             ["Save progress", ["context-save"]],
             ["Resume context", ["context-restore"]],
-            ["Search or prune past learnings", ["learn"]],
         ];
         for (const [host, invoke] of [["claude", "/parax:"], ["codex", "$parax-"]] as const) {
             const block = routingBlockForHost(host);

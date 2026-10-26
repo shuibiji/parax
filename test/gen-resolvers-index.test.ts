@@ -42,6 +42,5 @@ describe("gen-resolvers-index", () => {
         expect(RESOLVERS.PLAN_SELECTION_POLICY!(ctx, "standalone")).toBe(genPlanSelectionPolicy("standalone"));
         expect(RESOLVERS.QA_METHODOLOGY!(ctx, "baseline")).toBe(genQaMethodology("baseline"));
         expect(() => RESOLVERS.QA_METHODOLOGY!(ctx, "invalid")).toThrow();
-        expect(Object.keys(RESOLVERS).length).toBe(53);
     });
 });

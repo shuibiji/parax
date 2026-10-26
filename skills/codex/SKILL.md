@@ -21,7 +21,6 @@ metadata:
 Use for an explicit cross-model second opinion. Claude Code only.
 
 
-<!-- PREAMBLE (tier 2) -->
 ## Preamble (run first)
 
 ```bash
@@ -239,7 +238,6 @@ Key routing rules:
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
 - Resume context → invoke /parax:context-restore
-- Search or prune past learnings → invoke /parax:learn
 ```
 
 Treat the write as done only when the command exits zero and prints one complete JSON object; then
@@ -324,8 +322,9 @@ explicit choice as not-yet-confirmed.
 
 ### Format
 
-Every AskUserQuestion is a decision brief sent as tool_use, not prose. Keep the fixed labels and
-option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
+Every AskUserQuestion is a decision brief and must be sent as tool_use, not prose — unless the
+documented failure fallback above applies (interactive session + the call is unavailable or erroring),
+in which case the prose fallback is the correct output. Keep the fixed labels and option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
 user's current language:
 
 ```
@@ -844,8 +843,6 @@ Plan file is the unique `## PARAX REVIEW REPORT`. Skills that do not run plan re
 review report to verify; this footer is a no-op for them. Writing the Plan file is the one change to
 project files allowed in plan mode.
 
-<!-- /PREAMBLE -->
-
 Get an independent, blunt read from a different model on a diff, a plan, or a question.
 
 Every Codex call goes through `bun ${PARAX_ROOT}/bin/parax-codex.ts` — never invoke
@@ -1336,8 +1333,10 @@ Read the review log output you already have from the ledger-read step above.
 Parse the JSON array output (the records before `---HEAD---`). Each review
 type logs different fields:
 
-- **plan-review**: `status`, `unresolved`, `issues_found`, `commit`
-  → Findings: "{issues_found} issues"
+- **plan-review**: `status`, `unresolved`, `critical_gaps`, `issues_found`, `mode`,
+  `scope_proposed`, `scope_accepted`, `scope_deferred`, `commit`
+  → Findings: "{scope_proposed} proposals, {scope_accepted} accepted, {scope_deferred} deferred"
+  → If the scope fields are 0 or missing (HOLD_SCOPE or SCOPE_REDUCTION): "mode: {mode}, {critical_gaps} critical gaps"
 - **plan-design-review**:
   - Standalone: `status`, `initial_score`, `overall_score`, `unresolved`,
     `decisions_made`, `commit`
@@ -1492,11 +1491,9 @@ missing work — do NOT call ExitPlanMode:
    history. A successfully validated empty array is the optional no-review state and does not fail this
    integrity check.
 
-Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the
-plan body is not the report; only the structured table-bearing section in the valid generated
-section order satisfies the gate.
-
-<!-- END EXIT PLAN MODE GATE -->
+Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the Plan
+body is not the report; only the structured table-bearing section in the valid generated section
+order satisfies the gate.
 
 ## Rules
 

@@ -3,7 +3,7 @@
  */
 
 // 设计系统规则的使用模式
-export type DesignSystemPolicyMode = "consultation" | "consumer" | "review" | "html";
+type DesignSystemPolicyMode = "consultation" | "consumer" | "review" | "html";
 
 // 写进标题行和 Decisions Log 表格的输入值要求
 const DECISION_INPUT_RULE = `Keep \`project\` and the three \`decision\` values on one line each, use a real

@@ -83,12 +83,6 @@ const JARGON = [
 ];
 
 describe("tier composition and order", () => {
-    test("the tier marker names the actual tier", () => {
-        expect(preamble(1).startsWith("<!-- PREAMBLE (tier 1) -->\n")).toBe(true);
-        expect(preamble(2).startsWith("<!-- PREAMBLE (tier 2) -->\n")).toBe(true);
-        expect(preamble(2).endsWith("\n\n<!-- /PREAMBLE -->")).toBe(true);
-    });
-
     test("tier 1 has every section in the flowchart order on both hosts", () => {
         for (const host of ["claude", "codex"]) {
             expect(headings(preamble(1, {host})), host).toEqual(TIER1);

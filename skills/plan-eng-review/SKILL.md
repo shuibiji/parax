@@ -27,7 +27,6 @@ Use for the focused engineering gate or through autoplan.
 
 <!-- parax-decision:route:direct -->
 
-<!-- PREAMBLE (tier 2) -->
 ## Preamble (run first)
 
 ```bash
@@ -245,7 +244,6 @@ Key routing rules:
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
 - Resume context → invoke /parax:context-restore
-- Search or prune past learnings → invoke /parax:learn
 ```
 
 Treat the write as done only when the command exits zero and prints one complete JSON object; then
@@ -330,8 +328,9 @@ explicit choice as not-yet-confirmed.
 
 ### Format
 
-Every AskUserQuestion is a decision brief sent as tool_use, not prose. Keep the fixed labels and
-option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
+Every AskUserQuestion is a decision brief and must be sent as tool_use, not prose — unless the
+documented failure fallback above applies (interactive session + the call is unavailable or erroring),
+in which case the prose fallback is the correct output. Keep the fixed labels and option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
 user's current language:
 
 ```
@@ -854,8 +853,6 @@ Plan file is the unique `## PARAX REVIEW REPORT`. Skills that do not run plan re
 review report to verify; this footer is a no-op for them. Writing the Plan file is the one change to
 project files allowed in plan mode.
 
-<!-- /PREAMBLE -->
-
 Technical review of any Plan before code is written. Every accepted finding is applied only to a
 complete staged revision. `PLAN_FILE` remains the immutable durable target until the final validated
 `publish-revision`; the ledger-backed `## PARAX REVIEW REPORT` is written only after that publication.
@@ -1278,8 +1275,6 @@ missing work — do NOT call ExitPlanMode:
 Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the Plan
 body is not the report; only the structured table-bearing section in the valid generated section
 order satisfies the gate.
-
-<!-- END EXIT PLAN MODE GATE -->
 
 Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For an item not yet decided, show the concrete item and ask once for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
 

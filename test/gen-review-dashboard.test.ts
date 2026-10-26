@@ -61,6 +61,15 @@ describe("gen-review-dashboard", () => {
         expect(output).toContain("If the most recent record for a type has a `via` field, append it to the status label in parentheses.");
     });
 
+    test("generic table merges same-kind reviews and marks only Eng Review required", () => {
+        const output = genReviewDashboard("ship").replace(/\s+/g, " ");
+        expect(output).toContain("| Review | Runs | Last Run | Status | Required |");
+        expect(output).toContain("For the Eng Review row, show whichever is more recent between `review` (diff-scoped code review) and `plan-eng-review` (plan-stage engineering review), and append \"(DIFF)\" or \"(PLAN)\"");
+        expect(output).toContain("show whichever is more recent between `plan-design-review` (full Plan design review) and `design-review-lite` (code-level check), and append \"(FULL)\" or \"(LITE)\"");
+        expect(output).toContain("For the Adversarial row, show whichever is more recent between `adversarial-review` and `codex-review`.");
+        expect(output).toContain("Only Eng Review is required.");
+    });
+
     test("clears on a clean engineering review within seven days or the global skip setting", () => {
         const output = genReviewDashboard("ship").replace(/\s+/g, " ");
         expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-config.ts get skip_eng_review");

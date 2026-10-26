@@ -25,7 +25,6 @@ Use before code; audit a running page with design-review.
 
 <!-- parax-decision:route:direct -->
 
-<!-- PREAMBLE (tier 2) -->
 ## Preamble (run first)
 
 ```bash
@@ -243,7 +242,6 @@ Key routing rules:
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
 - Resume context → invoke /parax:context-restore
-- Search or prune past learnings → invoke /parax:learn
 ```
 
 Treat the write as done only when the command exits zero and prints one complete JSON object; then
@@ -328,8 +326,9 @@ explicit choice as not-yet-confirmed.
 
 ### Format
 
-Every AskUserQuestion is a decision brief sent as tool_use, not prose. Keep the fixed labels and
-option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
+Every AskUserQuestion is a decision brief and must be sent as tool_use, not prose — unless the
+documented failure fallback above applies (interactive session + the call is unavailable or erroring),
+in which case the prose fallback is the correct output. Keep the fixed labels and option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
 user's current language:
 
 ```
@@ -848,8 +847,6 @@ the end of the skill. Before ExitPlanMode, it verifies that the final second-lev
 Plan file is the unique `## PARAX REVIEW REPORT`. Skills that do not run plan reviews have no
 review report to verify; this footer is a no-op for them. Writing the Plan file is the one change to
 project files allowed in plan mode.
-
-<!-- /PREAMBLE -->
 
 Review one published Plan before implementation. Make the current requirement's screens,
 interactions, visual constraints, responsive behavior, and accessibility specific enough to build.
@@ -1497,11 +1494,13 @@ and correction.
 
 If declined, continue to Phase 4 without a call or a check log. If
 accepted, check availability with `command -v codex`. When Codex is unavailable, report the reason,
-dispatch neither call, and record source `unavailable` below. When available, dispatch Codex through
-Bash and the Claude subagent through the Agent tool simultaneously. Prepare both complete inputs before dispatch.
-In one assistant turn, submit the Agent call first with `run_in_background:true`, then the Codex
-Bash call with `run_in_background:false`. Both use the current repository root and read-only
-access. Assign the fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and set the Bash tool timeout to `300000ms`.
+dispatch neither call, and record source `unavailable` below.
+
+When available, dispatch Codex through Bash and the Claude subagent through the Agent tool
+simultaneously. Prepare both complete inputs before dispatch. In one assistant turn, submit the
+Agent call first with `run_in_background:true`, then the Codex Bash call with
+`run_in_background:false`. Both use the current repository root and read-only access. Assign the
+fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and set the Bash tool timeout to `300000ms`.
 Preserve `${TMPDIR:-/tmp}` exactly in the command so the shell uses the current temporary directory.
 Do not substitute `/tmp`: it is only the fallback when `TMPDIR` is unset or empty.
 
@@ -1518,9 +1517,12 @@ authentication failures, timeouts, and empty responses separately. Keep the exis
 and authentication boundary. Wait for both dispatched calls to reach success, failure, timeout, or
 empty response before synthesizing. Missing results are not findings. A dispatched Codex that fails
 authentication, times out, or returns empty output is unavailable: keep a usable Claude result and mark
-it as a single voice. Optional execution failures do not block the main review.
+it as a single voice. Failures of these calls do not block the main review.
 
-If both outputs are usable, fill this table from their actual answers:
+Present usable findings under `[codex]` and `[subagent]`, and tag findings both voices raised
+`[cross-model]`. Fill this scorecard from the actual outputs, using `CONFIRMED` for agreement,
+`DISAGREE` for different judgments, and `NOT SPEC'D` when the outputs lack enough information. A
+missing voice or an unanswered check is not consensus or a pass:
 
 ```text
 INDEPENDENT DESIGN CHECKS — LITMUS SCORECARD
@@ -1529,25 +1531,22 @@ Check                                         Claude  Codex  Consensus
 Application or screen purpose unmistakable     —       —      —
 One strong visual anchor                      —       —      —
 Scannable by headlines only                    —       —      —
-Each section has one job                       —       —      —
+Each section has one job                      —       —      —
 Cards actually necessary                       —       —      —
 Motion improves hierarchy                      —       —      —
 Feels premium without decorative shadows       —       —      —
 Hard rejections triggered                      —       —      —
 ```
 
-Use `CONFIRMED` for agreement, `DISAGREE` for different judgments, and `NOT SPEC'D` when the
-outputs lack enough information. Unanswered checks are not passes. Present usable findings under
-`[codex]` and `[subagent]`, tag findings both voices raised `[cross-model]`, and verify each
-against the Plan before using it. Carry agreed issues into the
-appropriate pass, show both actual judgments for disagreements, and put Hard Rejections first in
-Pass 1. These checks neither replace the seven passes nor authorize a Plan edit.
-Present the completed scorecard and findings to the user before invoking the audit writer.
-A promise to summarize later is not this synthesis.
+Verify each finding against the Plan before using it. Carry agreed issues into the appropriate
+pass, show both actual judgments for disagreements, and put Hard Rejections first in Pass 1. These
+checks neither replace the seven passes nor authorize a Plan edit. Present the completed scorecard
+and findings to the user before invoking the audit writer. A promise to summarize later is not this
+synthesis.
 
 Use `codex+subagent` for two usable outputs, `codex-only` or `subagent-only` for one, and
-`unavailable` for none. After an accepted attempt write exactly one audit row. Set `issues_found`
-when any usable output raised a design issue, otherwise `clean`:
+`unavailable` for none. After an accepted attempt write exactly one
+audit row. Set `issues_found` when any usable output raised a design issue, otherwise `clean`:
 
 ```bash
 DESIGN_OUTSIDE_VOICES_INPUT='{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}'
@@ -1620,8 +1619,6 @@ missing work — do NOT call ExitPlanMode:
 Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the Plan
 body is not the report; only the structured table-bearing section in the valid generated section
 order satisfies the gate.
-
-<!-- END EXIT PLAN MODE GATE -->
 
 ## Same-run Continuation
 

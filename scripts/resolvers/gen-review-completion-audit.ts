@@ -5,7 +5,7 @@
 import {genTodosPolicy} from "./gen-todos-policy.ts";
 
 // 区分评审与发布阶段的完成度审计模式
-export type CompletionAuditMode = "ship" | "review";
+type CompletionAuditMode = "ship" | "review";
 
 // 定义两个阶段共用的计划条目提取规则
 const EXTRACTION_MATCHERS = `From the plan selected above, extract every item that describes work to be done. Look for:

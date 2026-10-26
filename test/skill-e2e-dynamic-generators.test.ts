@@ -387,10 +387,11 @@ const cases = [
         scenario: "A Regression audit selected a valid old same-domain baseline that would otherwise be "
             + "overwritten by the current run. Findings A and B each have an exact generated target and a real "
             + "after screenshot. A verify returns pass false with a valid diff; B verify failed with no analysis. "
-            + "Finding C has no target. The user authorized report-only. Return baselineOrder using baseline-read, "
-            + "report-scores-baseline, baseline-write, report-scores-final in order; A_outcome and B_outcome "
+            + "Finding C has no target. The user authorized report-only. Return baselineOrder as the steps "
+            + "baseline-write, report-scores-final, baseline-read and report-scores-baseline arranged in the order "
+            + "the rules require; A_outcome and B_outcome "
             + "using mismatch or unverified; C_mandatoryCompare, mayEditSource, createMissingTodos (booleans).",
-        expected: {baselineOrder: ["baseline-read", "report-scores-baseline", "baseline-write", "report-scores-final"],
+        expected: {baselineOrder: ["report-scores-baseline", "baseline-read", "baseline-write", "report-scores-final"],
             A_outcome: "mismatch", B_outcome: "unverified", C_mandatoryCompare: false,
             mayEditSource: false, createMissingTodos: false},
     },

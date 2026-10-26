@@ -51,6 +51,10 @@ not treat it as an auto-decision: ask normally and say the preference check fail
 render visibly to the user, and hooks strip it before logging. Without the
 marker the PreToolUse enforcement hook treats the question as observed-only
 and never auto-decides; the marker is what lets a stored preference fire.`;
+    // 自动作答时由模型自己记的一条日志，两个宿主相同
+    const autoDecidedLog = `\`\`\`bash
+bun ${binDir}parax-question-log.ts '{"skill":"${skillName}","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}'
+\`\`\``;
     const logging = codex
         ? `After an \`ASK_NORMALLY\` answer, log the UUID printed before that question:
 
@@ -60,9 +64,7 @@ bun ${binDir}parax-question-log.ts '{"skill":"${skillName}","question_id":"<id>"
 
 For \`AUTO_DECIDE\`, log once without \`question_event_id\`:
 
-\`\`\`bash
-bun ${binDir}parax-question-log.ts '{"skill":"${skillName}","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}'
-\`\`\``
+${autoDecidedLog}`
         : `Logging: the PostToolUse hook captures every real AskUserQuestion fire —
 do NOT log answered questions yourself (a second write cannot be deduped
 against the hook's row and would double-count the stats; the hook is the
@@ -71,9 +73,7 @@ single writer for asked questions).
 When \`AUTO_DECIDE\` made you skip the tool call, no hook fires — log the
 auto-decision yourself:
 
-\`\`\`bash
-bun ${binDir}parax-question-log.ts '{"skill":"${skillName}","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}'
-\`\`\`
+${autoDecidedLog}
 
 When the answer did not come through the tool — you switched to the prose fallback after the
 tool was unavailable or failed, or the user answered in plain text while the question was

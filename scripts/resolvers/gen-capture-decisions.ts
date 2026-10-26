@@ -66,10 +66,10 @@ Then continue to Handoff with the already published Plan. Do not claim the faile
 After the accepted Plan is published and the Plan Review Ledger is written successfully, write one branch-scoped summary of the settled review direction. It is recorded separately from the durable decisions above:
 
 \`\`\`json
-{"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","alternatives_considered":"<APPROACH_SUMMARY>","scope":"branch","source":"skill","confidence":8}
+{"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","scope":"branch","source":"skill","confidence":8}
 \`\`\`
 
-Use the actual mode, accepted scope count or held/reduced scope result, final verdict, and compared approaches. Then write it:
+Use the actual mode, accepted scope count or held/reduced scope result, and final verdict. Then write it:
 
 \`\`\`bash
 if ! printf '%s' "$DECISION_JSON" | bun \${PARAX_ROOT}/bin/parax-decision.ts write; then

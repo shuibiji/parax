@@ -207,20 +207,8 @@ describe("gen-parax-review-log", () => {
         }
     });
     test.each(["plan-review", "plan-eng-review"])("%s retains outside-only unresolved decisions and critical gaps", (type) => {
-        const directory = mkdtempSync(join(tmpdir(), "outside-counts-ledger-"));
-        const env = {...process.env, HOME: join(directory, "home"),
-            TMPDIR: join(directory, "tmp"), PARAX_STATE_ROOT: join(directory, "state")};
-        mkdirSync(env.HOME, {recursive: true});
-        mkdirSync(env.TMPDIR, {recursive: true});
+        const {directory, env, plan, planPath} = ledgerRepo();
         try {
-            for (const args of [
-                ["init", "-q", "-b", "main"],
-                ["-c", "user.name=Generator Test", "-c", "user.email=generator@example.test",
-                    "commit", "--allow-empty", "-qm", "seed"],
-            ]) {
-                const result = Bun.spawnSync(["git", ...args], {cwd: directory, env, stdout: "pipe", stderr: "pipe"});
-                expect(result.exitCode, result.stderr.toString()).toBe(0);
-            }
             const cli = join(import.meta.dir, "../bin/parax-review-log.ts");
             /**
              * 在隔离仓库中执行账本命令
@@ -232,15 +220,6 @@ describe("gen-parax-review-log", () => {
                 stdin: input === undefined ? "ignore" : Buffer.from(JSON.stringify(input)),
                 stdout: "pipe", stderr: "pipe",
             });
-            const slug = Bun.spawnSync([process.execPath, join(import.meta.dir, "../bin/parax-slug.ts")], {
-                cwd: directory, env, stdout: "pipe", stderr: "pipe",
-            });
-            expect(slug.exitCode, slug.stderr.toString()).toBe(0);
-            const project = join(env.PARAX_STATE_ROOT, "projects", slug.stdout.toString().trim());
-            mkdirSync(project, {recursive: true});
-            const plan = "tester--main-plan-20261005-120000.md";
-            const planPath = join(project, plan);
-            writeFileSync(planPath, "# Plan\n\n## Problem Statement\nVerify review counters.\n");
             for (const counts of [{unresolved: 1, critical_gaps: 0}, {unresolved: 0, critical_gaps: 1}]) {
                 const semantic = {unresolved: counts.unresolved, critical_gaps: counts.critical_gaps, issues_found: 0,
                     mode: type === "plan-review" ? "HOLD_SCOPE" : "FULL_REVIEW",

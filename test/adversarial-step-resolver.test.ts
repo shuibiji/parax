@@ -79,7 +79,7 @@ describe("Codex review switch", () => {
     });
 
     test("explains how to enable Codex reviews", () => {
-        expect(output).toContain("parax-config set codex_reviews enabled");
+        expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-config.ts set codex_reviews enabled");
     });
 });
 

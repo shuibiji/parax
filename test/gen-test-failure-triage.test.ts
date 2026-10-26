@@ -54,7 +54,7 @@ describe("genTestFailureTriage", () => {
         const options = OUTPUT.indexOf("- Options:");
         expect(list).toBeGreaterThan(-1);
         expect(options).toBeGreaterThan(list);
-        expect(OUTPUT).toContain("  A) Investigate and fix now (human ~2-4h / CC ~15min) — Completeness: 10/10\n"
+        expect(OUTPUT).toContain("  A) Investigate and fix now (human ~2-4h / AI ~15min) — Completeness: 10/10\n"
             + "  B) Add as P0 TODO, fix after this branch lands — Completeness: 7/10\n"
             + "  C) Skip — I know about this, ship anyway — Completeness: 3/10");
         expect(OUTPUT).toContain("- Recommendation: A (fix now while the context is fresh).");

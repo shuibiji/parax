@@ -22,7 +22,6 @@ metadata:
 Use to inspect and maintain stored learnings; it is not an implementation phase.
 
 
-<!-- PREAMBLE (tier 1) -->
 ## Preamble (run first)
 
 ```bash
@@ -129,7 +128,7 @@ In plan mode, allowed because they inform the plan: the ParaX browser command (`
 
 ## Skill Invocation During Plan Mode
 
-If the user invokes a skill in plan mode, the skill takes precedence over generic plan mode behavior. **Treat the skill file as executable instructions, not reference.** Follow it in its documented order. Every AskUserQuestion the skill fires is the workflow operating within plan mode, not a violation of it, and any AskUserQuestion variant (`mcp__*__AskUserQuestion` or native) satisfies plan mode's end-of-turn requirement. A question the skill's own instructions allow it to resolve itself may go unasked when the skill's conditions hold. If AskUserQuestion is unavailable or a call fails: a result containing `[plan-tune auto-decide] <id> → <option>` is not a failure, so continue with that option without retrying or switching to prose. If the question may already have been shown, keep it pending and wait; do not retry and do not send a prose question. If the tool exists, the call errored, and the question was confirmed not shown, retry the same call once; use the answer if one comes back, and keep waiting if the question may have been shown. If the tool is absent, or the retry also fails without showing the question, branch on `SESSION_KIND`: `spawned` → choose the recommended option; `interactive` → send the question as prose with the same content as the AskUserQuestion prose fallback: a plain-language explanation of the issue, the recommendation and why, a `Completeness: X/10` score on each choice when the choices differ in coverage (or the note that they differ in kind, not coverage), and how to reply with a choice; an irreversible or destructive confirmation needs an explicit typed reply. Then stop; the prose question also satisfies plan mode's end-of-turn requirement. At a STOP point, stop immediately. Do not continue the workflow or call ExitPlanMode there. Commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" execute. Call ExitPlanMode only after the skill workflow completes, or if the user tells you to cancel the skill or leave plan mode.
+If the user invokes a skill in plan mode, the skill takes precedence over generic plan mode behavior. **Treat the skill file as executable instructions, not reference.** Follow it in its documented order. Every AskUserQuestion the skill fires is the workflow operating within plan mode, not a violation of it, and any AskUserQuestion variant (`mcp__*__AskUserQuestion` or native) satisfies plan mode's end-of-turn requirement. A question the skill's own instructions allow it to resolve itself may go unasked when the skill's conditions hold. If AskUserQuestion is unavailable or a call fails: a result containing `[plan-tune auto-decide] <id> → <option>` is not a failure, so continue with that option without retrying or switching to prose. If the question may already have been shown, keep it pending and wait; do not retry and do not send a prose question. If the tool exists, the call errored, and the question was confirmed not shown, retry the same call once; use the answer if one comes back, and keep waiting if the question may have been shown. If the tool is absent, or the retry also fails without showing the question, branch on `SESSION_KIND`: `spawned` → choose the recommended option; `interactive` → send the question as prose with a plain-language explanation of the issue, the recommendation and why, a `Completeness: X/10` score on each choice when the choices differ in coverage (or the note that they differ in kind, not coverage), and how to reply with a choice; an irreversible or destructive confirmation needs an explicit typed reply. Then stop; the prose question also satisfies plan mode's end-of-turn requirement. At a STOP point, stop immediately. Do not continue the workflow or call ExitPlanMode there. Commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" execute. Call ExitPlanMode only after the skill workflow completes, or if the user tells you to cancel the skill or leave plan mode.
 When the preamble printed `SLUG`, it has verified the ParaX runtime and set `$SLUG` (project slug).
 In that case, use `$SLUG` for all per-project store paths: `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/`.
 ## Upgrade check
@@ -240,7 +239,6 @@ Key routing rules:
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
 - Resume context → invoke /parax:context-restore
-- Search or prune past learnings → invoke /parax:learn
 ```
 
 Treat the write as done only when the command exits zero and prints one complete JSON object; then
@@ -367,8 +365,6 @@ the end of the skill. Before ExitPlanMode, it verifies that the final second-lev
 Plan file is the unique `## PARAX REVIEW REPORT`. Skills that do not run plan reviews have no
 review report to verify; this footer is a no-op for them. Writing the Plan file is the one change to
 project files allowed in plan mode.
-
-<!-- /PREAMBLE -->
 
 Query and maintain the project's learnings store. Each skill's capture
 

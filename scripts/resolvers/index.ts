@@ -73,14 +73,14 @@ export interface BuildContext {
     binDir: string;
     // 构建时的简洁模式
     explainLevel: ExplainLevel;
-    // 构建目标模型家族
+    // 构建目标的模型类别
     model?: string;
     // 构建目标宿主名称
     hostName?: string;
 }
 
 // 单个模板占位符的动态构建函数
-export type Resolver = (ctx: BuildContext, arg?: string) => string;
+type Resolver = (ctx: BuildContext, arg?: string) => string;
 
 // Skill 模板占位符注册表
 export const RESOLVERS: Record<string, Resolver> = {
