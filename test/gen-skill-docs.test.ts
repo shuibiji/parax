@@ -413,6 +413,17 @@ describe("build entry rules", () => {
         expect(checked.stderr).not.toContain("orphan:");
     });
 
+    test("the size summary is printed before llms.txt is written", () => {
+        const {root, build} = buildSandbox();
+        rmSync(join(root, "llms.txt"));
+        mkdirSync(join(root, "llms.txt"));
+        const result = build();
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stdout).toContain("TOTAL");
+        expect(result.stdout).not.toContain("built ");
+        expect(result.stderr).toContain("llms.txt");
+    });
+
     test("a CRLF main template builds the same output as LF and the normal build prints its size summary first", () => {
         const {root, build} = buildSandbox();
         const lf = build();

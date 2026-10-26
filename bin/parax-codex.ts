@@ -42,7 +42,7 @@ export const REASONING_EFFORTS: readonly string[] = [
 // 默认推理深度
 const DEFAULT_REASONING_EFFORT = "medium";
 
-// Codex 调用可能返回的状态。
+// Codex 调用可能返回的状态
 export const CODEX_RUN_STATUS = {
     OK: "ok",
     AUTH_FAILED: "auth_failed",
@@ -52,7 +52,7 @@ export const CODEX_RUN_STATUS = {
     UNAVAILABLE: "unavailable",
     VERSION_BAD: "version_bad",
 } as const;
-// Codex 调用状态的联合类型。
+// Codex 调用状态的联合类型
 export type CodexRunStatus = (typeof CODEX_RUN_STATUS)[keyof typeof CODEX_RUN_STATUS];
 
 // Codex 单次运行的令牌用量
@@ -121,13 +121,10 @@ function detectAuthFailure(stderr: string): boolean {
 
 /**
  * 探测 Codex 可执行文件是否存在
- * @param whichFn 可替换的路径查询函数
  * @returns 可执行文件探测结果
  */
-function probeCodexBinary(
-    whichFn: (name: string) => string | null = (name) => Bun.which(name),
-): CheckResult {
-    const path = whichFn("codex");
+function probeCodexBinary(): CheckResult {
+    const path = Bun.which("codex");
     if (path) {
         return {
             available: true,
@@ -144,32 +141,26 @@ function probeCodexBinary(
 
 /**
  * 选择优先使用的 Codex 接口密钥
- * @param env 环境变量映射
  * @returns 非空密钥，未配置时返回 null
  */
-function preferredCodexApiKey(
-    env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
-): string | null {
-    const codexApiKey = (env["CODEX_API_KEY"] ?? "").trim();
+function preferredCodexApiKey(): string | null {
+    const codexApiKey = (process.env["CODEX_API_KEY"] ?? "").trim();
     if (codexApiKey) {
         return codexApiKey;
     }
-    const openAiApiKey = (env["OPENAI_API_KEY"] ?? "").trim();
+    const openAiApiKey = (process.env["OPENAI_API_KEY"] ?? "").trim();
     return openAiApiKey || null;
 }
 
 /**
  * 构建传给 Codex 子进程的认证环境
- * @param env 原始环境变量映射
  * @returns 仅保留首选密钥的环境变量映射
  */
-function codexChildEnv(
-    env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
-): Record<string, string | undefined> {
-    const childEnv = {...env};
+function codexChildEnv(): Record<string, string | undefined> {
+    const childEnv: Record<string, string | undefined> = {...process.env};
     delete childEnv["CODEX_API_KEY"];
     delete childEnv["OPENAI_API_KEY"];
-    const apiKey = preferredCodexApiKey(env);
+    const apiKey = preferredCodexApiKey();
     if (apiKey) {
         childEnv["CODEX_API_KEY"] = apiKey;
     }
@@ -178,28 +169,21 @@ function codexChildEnv(
 
 /**
  * 探测 Codex 是否具备可用认证来源
- * @param env 环境变量映射
- * @param authFileCheck 登录凭证存在性检查
  * @returns 认证探测结果
  */
-function probeCodexAuth(
-    env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
-    // Codex 默认从 CODEX_HOME 读取登录信息，未配置时退回用户主目录
-    authFileCheck: () => boolean = () => {
-        const codexHome = process.env["CODEX_HOME"]?.trim()
-            || `${process.env.HOME ?? "/root"}/.codex`;
-        return existsSync(`${codexHome}/auth.json`);
-    },
-): CheckResult {
+function probeCodexAuth(): CheckResult {
     // 仅含空白的密钥视为未配置
-    if (preferredCodexApiKey(env)) {
+    if (preferredCodexApiKey()) {
         return {
             available: true,
             exitCode: CHECK_RESULT.AVAILABLE,
             reason: "auth via API key (stable — no re-login across restarts)",
         };
     }
-    if (authFileCheck()) {
+    // Codex 默认从 CODEX_HOME 读取登录信息，未配置时退回用户主目录
+    const codexHome = process.env["CODEX_HOME"]?.trim()
+        || `${process.env.HOME ?? "/root"}/.codex`;
+    if (existsSync(`${codexHome}/auth.json`)) {
         // 凭证是否仍有效只能由真实 Codex 调用确认
         return {
             available: true,
@@ -216,28 +200,21 @@ function probeCodexAuth(
 
 /**
  * 探测 Codex 版本并拦截已知不可用版本
- * @param versionFn 可替换的版本查询函数
- * @param badVersions 已知不可用版本列表
  * @returns 版本探测结果
  */
-function probeCodexVersion(
-    versionFn: () => string | null = () => {
-        try {
-            const result = Bun.spawnSync(["codex", "--version"], {
-                stdout: "pipe",
-                stderr: "pipe",
-            });
-            if (result.exitCode !== 0) {
-                return null;
-            }
-            return result.stdout.toString().trim();
-        } catch {
-            return null;
+function probeCodexVersion(): CheckResult {
+    let raw: string | null = null;
+    try {
+        const result = Bun.spawnSync(["codex", "--version"], {
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        if (result.exitCode === 0) {
+            raw = result.stdout.toString().trim();
         }
-    },
-    badVersions: readonly string[] = KNOWN_BAD_VERSIONS,
-): CheckResult {
-    const raw = versionFn();
+    } catch {
+        // 版本查询无法运行时按查不到版本处理
+    }
     if (!raw) {
         return {available: true, exitCode: CHECK_RESULT.AVAILABLE, reason: "could not determine version — proceeding"};
     }
@@ -251,7 +228,7 @@ function probeCodexVersion(
         };
     }
     const version = match[1];
-    if (badVersions.includes(version)) {
+    if (KNOWN_BAD_VERSIONS.includes(version)) {
         return {
             available: true,
             exitCode: CHECK_RESULT.VERSION_KNOWN_BAD,
@@ -356,9 +333,7 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
             }
             continue;
         }
-        /*
-         * 忽略其他事件类型以兼容后续扩展；若怀疑输出格式变化，按 test/fixtures/README.md 重新抓取真实样本
-         */
+        // 忽略其他事件类型以兼容后续扩展
     }
 
     const has_content = assistant_messages > 0;

@@ -53,30 +53,6 @@ function fixture(): {root: string; env: NodeJS.ProcessEnv} {
 }
 
 /**
- * 运行一次生产路由写入命令
- * @param env 隔离环境变量
- * @param host 目标宿主
- * @returns 退出码和输出
- */
-async function runCli(
-    env: NodeJS.ProcessEnv,
-    host: "claude" | "codex",
-): Promise<{exitCode: number; stdout: string; stderr: string}> {
-    const child = Bun.spawn([process.execPath, CLI, "--host", host], {
-        cwd: ROOT,
-        env,
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    const [exitCode, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-    ]);
-    return {exitCode, stdout, stderr};
-}
-
-/**
  * 使用任意参数运行生产路由命令
  * @param env 隔离环境变量
  * @param args 命令参数
@@ -320,7 +296,7 @@ describe("routing instruction writer", () => {
      */
     test("writes Codex syntax through the production CLI", async () => {
         const fx = fixture();
-        const result = await runCli(fx.env, "codex");
+        const result = await runCliArgs(fx.env, ["--host", "codex"]);
         expect(result.exitCode, result.stderr).toBe(0);
         const record = JSON.parse(result.stdout) as {changed: boolean; path: string};
         const written = readFileSync(record.path, "utf8");
@@ -339,6 +315,8 @@ describe("routing instruction writer", () => {
             ["--host", "claude", "--host", "claude"],
             ["--host", "claude", "--scope", "project"],
             ["other", "--host", "claude"],
+            ["status", "--host", "claude"],
+            ["--host", "claude", "--project-root", project],
         ]) {
             const result = await runCliArgs(fx.env, args, project);
             expect(result.exitCode).toBe(1);

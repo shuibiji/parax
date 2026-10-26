@@ -4,7 +4,7 @@
  */
 
 import {readAllProjectReviewRecords} from "./parax-review-log.ts";
-import {deriveSlug, slugify} from "./parax-slug.ts";
+import {deriveSlug} from "./parax-slug.ts";
 
 // 永不自动淘汰的低概率高代价清单
 const NEVER_GATE = new Set(["security", "data-migration"]);
@@ -28,20 +28,6 @@ interface ChecklistEntry {
     findings?: number;
 }
 
-/**
- * 从参数或当前仓库推导项目代号
- *
- * 外部传入的代号始终经过清理避免逃出项目目录
- * @param argv 进程参数
- * @returns 当前项目代号
- */
-function resolveSlug(argv: string[]): string {
-    const passed = argv[2];
-    if (passed) {
-        return slugify(passed);
-    }
-    return deriveSlug();
-}
 
 /**
  * 汇总严格评审记录中的清单数据
@@ -78,7 +64,7 @@ function tallyChecklists(
  * 输出当前项目的清单派发统计
  */
 function main(): void {
-    const slug = resolveSlug(process.argv);
+    const slug = deriveSlug();
     let records: Record<string, unknown>[];
     try {
         records = readAllProjectReviewRecords(slug);

@@ -42,6 +42,9 @@ describe("TODOS format generation", () => {
         expect(text).toContain("- `reorganize <input-json-path>`: for a malformed existing file only.");
         expect(text).toContain("An existing malformed candidate returns exit `2` with `{status,target,content}`, where `content` is the unparsed original text");
         expect(text).toContain("indentation and line endings do not matter");
+        expect(text).toContain("It then strictly reads the published bytes back before reporting success.");
+        expect(text.replace(/\s+/g, " ")).toContain("If any TODO mutation exits nonzero, retain its input and original diagnostic and run `bun ${PARAX_ROOT}/bin/parax-todos.ts check`.");
+        expect(text).toContain("Do not infer zero writes from an error");
         expect(text).toContain("- **P0** — Blocking: must be done before the next release.\n"
             + "- **P1** — Critical: should be done this cycle.\n"
             + "- **P2** — Important: do it once P0 and P1 are clear.\n"

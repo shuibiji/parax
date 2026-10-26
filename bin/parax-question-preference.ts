@@ -223,12 +223,8 @@ function doCheck(qid: string, qsummary: string): void {
       break;
     case "always-ask":
     case undefined:
-    case null:
       process.stdout.write("ASK_NORMALLY\n");
       break;
-    default:
-      process.stdout.write("ASK_NORMALLY\n");
-      process.stdout.write(`NOTE: unknown preference value: ${pref}\n`);
   }
 }
 
@@ -369,22 +365,14 @@ function doStats(): void {
     "always-ask": 0,
     "never-ask": 0,
     "ask-only-for-one-way": 0,
-    other: 0,
   };
   for (const [, v] of entries) {
-    if (v === "always-ask" || v === "never-ask" || v === "ask-only-for-one-way") {
-      counts[v]++;
-    } else {
-      counts.other++;
-    }
+    counts[v]++;
   }
   process.stdout.write(`TOTAL: ${entries.length}\n`);
   process.stdout.write(`ALWAYS_ASK: ${counts["always-ask"]}\n`);
   process.stdout.write(`NEVER_ASK: ${counts["never-ask"]}\n`);
   process.stdout.write(`ASK_ONLY_ONE_WAY: ${counts["ask-only-for-one-way"]}\n`);
-  if (counts.other) {
-    process.stdout.write(`OTHER: ${counts.other}\n`);
-  }
 }
 
 // 支持的偏好子命令

@@ -1585,7 +1585,7 @@ For each extracted plan item, run the verification dispatch, then classify:
 
 For each PARTIAL or NOT DONE item, investigate WHY:
 
-1. Check `git log <base>..HEAD --oneline` for commits that suggest the work was started, attempted, or reverted
+1. When `DIFF_BASE` is non-empty, check `git log "$DIFF_BASE"..HEAD --oneline` for commits that suggest the work was started, attempted, or reverted
 2. Read the relevant code to understand what was built instead
 3. Determine the likely reason from this list:
    - **Scope cut** — evidence of intentional removal (revert commit, removed TODO)
@@ -1850,11 +1850,7 @@ TEST_FW=""
 { [ -f spec/spec_helper.rb ] || [ -f .rspec ]; } && TEST_FW="${TEST_FW}rspec "
 { [ -f pytest.ini ] || [ -f conftest.py ]; } && TEST_FW="${TEST_FW}pytest "
 [ -f go.mod ] && TEST_FW="${TEST_FW}go-test "
-# bun test needs no config file, so key off a bun-shaped test script first, with the
-# lockfile as fallback. Without this parax itself detects TEST_FW=unknown and the
-# subagent writes a test stub for a framework this repo does not use.
-# `.*` not `[^\n]*`: grep is line-oriented already, and inside a bracket expression
-# ERE reads `\n` as the letter n — excluding "n" is not what this means to say.
+# bun test has no config file: detect a bun test script in package.json or a bun lockfile
 { grep -qE '"test":.*bun test' package.json 2>/dev/null || [ -f bun.lock ] || [ -f bun.lockb ]; } && TEST_FW="${TEST_FW}bun "
 echo "TEST_FW: ${TEST_FW:-unknown}"
 # Scope detection — classify what changed

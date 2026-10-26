@@ -192,11 +192,7 @@ ${genPlanningVoicePreflight(ctx)}`;
         const decisionRule = isCodex
             ? `A single-host recommendation that changes the user's stated premise, scope, or approach is a
 Taste decision: the user's original direction stays the default and the change is shown at the final gate.`
-            : `Build the consensus table after both attempted voices return. Label blind versus contextual
-inputs and state that their contexts differed by design (one row per fixed dimension; CONFIRMED = both
-voices judge it the same way; DISAGREE = their judgments differ → taste decision; missing voice = N/A
-with both counts zero).
-When both voices recommend changing the user's stated direction → USER CHALLENGE, never auto-decided.
+            : `When both voices recommend changing the user's stated direction → USER CHALLENGE, never auto-decided.
 This includes merging, splitting, adding, or removing a premise, scope item, or approach. A direction
 change raised by only one voice is a Taste decision: the user's original direction stays the default and
 the change is shown at the final gate.`;
@@ -215,11 +211,7 @@ written into the plan body · auto-decision list retained for the final gate · 
         const decisionRule = isCodex
             ? `A single-host recommendation that changes the user's stated direction is a Taste decision:
 the user's original direction stays the default and the change is shown at the final gate.`
-            : `Build the engineering consensus table after both attempted voices return. Label blind
-versus contextual inputs and state that their contexts differed by design (one row per fixed
-dimension; CONFIRMED = both voices judge it the same way; DISAGREE = their judgments differ → taste
-decision; missing voice = N/A with both counts zero).
-When both voices recommend changing the user's stated direction → USER CHALLENGE, never auto-decided.
+            : `When both voices recommend changing the user's stated direction → USER CHALLENGE, never auto-decided.
 A direction change raised by only one voice is a Taste decision: the user's original direction stays the
 default and the change is shown at the final gate.`;
         return `Run after Scope Challenge, before Architecture, Code Quality, Tests and Performance.

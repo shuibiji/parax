@@ -13,26 +13,10 @@ import {
     writeRoutingInstructions,
 } from "../lib/routing-write.ts";
 
-interface RoutingArgs {
-    action: "status" | "write";
-    host: RoutingHost;
-    projectRoot: string;
-}
-
-/**
- * 返回当前项目的物理根目录
- * @returns 项目根目录
- */
-function currentProjectRoot(): string {
-    const result = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    const root = result.exitCode === 0
-        ? result.stdout.toString().trim()
-        : process.cwd();
-    return realpathSync(root);
-}
+// 路由命令的闭合参数
+type RoutingArgs =
+    | {action: "status"; host: RoutingHost; projectRoot: string}
+    | {action: "write"; host: RoutingHost};
 
 /**
  * 解析路由命令参数
@@ -40,14 +24,10 @@ function currentProjectRoot(): string {
  * @returns 闭合参数
  */
 function parseArgs(argv: readonly string[]): RoutingArgs {
-    let index = 0;
-    let action: RoutingArgs["action"] = "write";
+    const status = argv[0] === "status";
+    let index = status ? 1 : 0;
     let host: RoutingHost | null = null;
     let projectRootValue: string | null = null;
-    if (argv[0] === "status" || argv[0] === "write") {
-        action = argv[0];
-        index++;
-    }
     while (index < argv.length) {
         const name = argv[index++];
         const value = argv[index++];
@@ -64,7 +44,7 @@ function parseArgs(argv: readonly string[]): RoutingArgs {
             host = value;
             continue;
         }
-        if (name === "--project-root") {
+        if (status && name === "--project-root") {
             if (projectRootValue !== null) {
                 throw new Error("--project-root may be provided only once");
             }
@@ -76,13 +56,13 @@ function parseArgs(argv: readonly string[]): RoutingArgs {
     if (host === null) {
         throw new Error("--host requires claude or codex");
     }
-    return {
-        action,
-        host,
-        projectRoot: projectRootValue === null
-            ? currentProjectRoot()
-            : realpathSync(projectRootValue),
-    };
+    if (!status) {
+        return {action: "write", host};
+    }
+    if (projectRootValue === null) {
+        throw new Error("status requires --project-root");
+    }
+    return {action: "status", host, projectRoot: realpathSync(projectRootValue)};
 }
 
 /**

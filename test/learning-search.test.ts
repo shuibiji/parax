@@ -7,11 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const SLUG = Bun.spawnSync(["bun", "bin/parax-slug.ts"], {
-    cwd: ROOT,
-    stdout: "pipe",
-    stderr: "ignore",
-}).stdout.toString().trim();
+let SLUG = "";
 let HOME = "";
 let DIR = "";
 let OTHER_FILE = "";
@@ -58,6 +54,12 @@ function search(...args: string[]): Array<Record<string, unknown>> {
 
 beforeAll(() => {
     HOME = mkdtempSync(join(tmpdir(), "parax-search-test-"));
+    SLUG = Bun.spawnSync(["bun", "bin/parax-slug.ts"], {
+        cwd: ROOT,
+        env: {...process.env, HOME, PARAX_STATE_ROOT: join(HOME, ".parax")},
+        stdout: "pipe",
+        stderr: "ignore",
+    }).stdout.toString().trim();
     DIR = join(HOME, ".parax", "projects", SLUG);
     mkdirSync(DIR, {recursive: true});
     const rows = [

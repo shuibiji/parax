@@ -122,14 +122,12 @@ export function generateLlmsTxt(options: GenerateLlmsOptions = {}): GenerateLlms
 
 /**
  * 写入包根目录的 Skill 能力索引
- * @param options 生成选项和可选输出路径
+ * @param options 生成选项
  * @returns 索引正文条目和警告
  */
-export function writeLlmsTxt(
-    options: GenerateLlmsOptions & {outputPath?: string} = {},
-): GenerateLlmsResult {
+function writeLlmsTxt(options: GenerateLlmsOptions = {}): GenerateLlmsResult {
     const result = generateLlmsTxt(options);
-    writeFileAtomic(options.outputPath ?? OUTPUT, result.content);
+    writeFileAtomic(OUTPUT, result.content);
     return result;
 }
 

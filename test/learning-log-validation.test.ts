@@ -7,12 +7,18 @@ import {join} from "node:path";
 import {tmpdir} from "node:os";
 
 const ROOT = join(import.meta.dir, "..");
-/*
- * 工具根据测试仓库的 origin 自行计算 slug
- * HOME 使用沙箱，写入临时目录而不触碰真实账本
- */
-const SLUG = Bun.spawnSync(["bun", "bin/parax-slug.ts"], {cwd: ROOT, stdout: "pipe", stderr: "ignore"}).stdout.toString().trim();
+// 沙箱主目录，状态目录也放在里面
 let HOME = "";
+// 工具按本仓库 origin 算出的项目标识
+let SLUG = "";
+
+/**
+ * 返回把主目录和状态目录都指向沙箱的子进程环境
+ * @returns 子进程环境变量
+ */
+function sandboxEnv(): NodeJS.ProcessEnv {
+    return {...process.env, HOME, PARAX_STATE_ROOT: join(HOME, ".parax")};
+}
 
 /**
  * 写入一条学习记录
@@ -23,7 +29,7 @@ function log(record: unknown): number {
     // JSON 通过标准输入传给生产命令
     const processResult = Bun.spawnSync(["bun", "bin/parax-learning.ts", "log"], {
         cwd: ROOT,
-        env: {...process.env, HOME},
+        env: sandboxEnv(),
         stdin: Buffer.from(JSON.stringify(record)),
         stdout: "ignore",
         stderr: "ignore",
@@ -39,7 +45,7 @@ function log(record: unknown): number {
 function runSearch(...args: string[]): {status: number; stdout: string; stderr: string} {
     const processResult = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", ...args], {
         cwd: ROOT,
-        env: {...process.env, HOME},
+        env: sandboxEnv(),
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -71,6 +77,12 @@ function learningFile(): string {
 
 beforeEach(() => {
     HOME = mkdtempSync(join(tmpdir(), "parax-log-test-"));
+    SLUG = Bun.spawnSync(["bun", "bin/parax-slug.ts"], {
+        cwd: ROOT,
+        env: sandboxEnv(),
+        stdout: "pipe",
+        stderr: "ignore",
+    }).stdout.toString().trim();
 });
 afterEach(() => {
     rmSync(HOME, {recursive: true, force: true});
@@ -128,7 +140,7 @@ describe("log read and write contract", () => {
         const children = [...distinct, duplicate, duplicate, duplicate, duplicate].map((record) =>
             Bun.spawn(["bun", "bin/parax-learning.ts", "log"], {
                 cwd: ROOT,
-                env: {...process.env, HOME},
+                env: sandboxEnv(),
                 stdin: new Blob([JSON.stringify(record)]),
                 stdout: "ignore",
                 stderr: "ignore",
@@ -245,7 +257,7 @@ describe("trusted is derived from source", () => {
     });
 
     test("defaults trusted to false when source is missing", () => {
-        // 无从判断是不是用户明说的,就不能当成可跨项目引用。
+        // 无从判断是不是用户明说的，就不能当成可跨项目引用
         expect(log({type: "tool", key: "no-source-row", insight: "unsourced note here", confidence: 8})).toBe(0);
         expect(search("--query", "unsourced")[0]?.trusted).toBe(false);
     });
@@ -309,9 +321,6 @@ describe("closed learning fields reject unknown data", () => {
         expect(readFileSync(learningFile(), "utf8")).toBe(original);
     });
 
-    /**
-     * 验证直接写入的 trusted 字段类型错误会阻断检索
-     */
     test("search rejects a directly written record with a non-boolean trusted field", () => {
         const dir = join(HOME, ".parax", "projects", SLUG);
         mkdirSync(dir, {recursive: true});
@@ -334,9 +343,6 @@ describe("closed learning fields reject unknown data", () => {
         expect(readFileSync(learningFile(), "utf8")).toBe(original);
     });
 
-    /**
-     * 验证直接写入的日期必须是有效日历日期
-     */
     test("search rejects a directly written record with an impossible date", () => {
         const dir = join(HOME, ".parax", "projects", SLUG);
         mkdirSync(dir, {recursive: true});
@@ -358,9 +364,6 @@ describe("closed learning fields reject unknown data", () => {
         expect(readFileSync(learningFile(), "utf8")).toBe(original);
     });
 
-    /**
-     * 验证指令样日期会阻断检索
-     */
     test("search rejects a directly written record with an invalid ts value", () => {
         const dir = join(HOME, ".parax", "projects", SLUG);
         mkdirSync(dir, {recursive: true});

@@ -48,6 +48,15 @@ describe("host configuration registry", () => {
         expect(() => getHostConfig("clade")).toThrow(/Valid hosts: claude, codex/);
         expect(resolveHostArg("codex")).toBe("codex");
         expect(() => resolveHostArg("gpt")).toThrow(/Unknown host/);
+        // 两个宿主都没有登记别名，临时登记一个验证别名解析
+        const codex = getHostConfig("codex");
+        const aliases = codex.cliAliases;
+        codex.cliAliases = ["agents"];
+        try {
+            expect(resolveHostArg("agents")).toBe("codex");
+        } finally {
+            codex.cliAliases = aliases;
+        }
     });
 
     test("rejects prototype-chain property names as hosts", () => {

@@ -379,7 +379,7 @@ describe("Review Ledger artifact", () => {
             const write = writeReview();
             expect(write.exitCode).toBe(1);
             expect(write.stderr.toString()).toMatch(/review ledger|unknown field/);
-            const stats = Bun.spawnSync([process.execPath, CHECKLIST_STATS, slug], {
+            const stats = Bun.spawnSync([process.execPath, CHECKLIST_STATS], {
                 cwd: repo,
                 env: childEnv(),
                 stdout: "pipe",

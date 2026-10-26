@@ -383,7 +383,7 @@ function parseContent(content: string): ParsedDocument {
         errors.push("the file must contain exactly one '## Completed' heading");
     }
     const completedLine = completedHeadings[0] ?? lines.length;
-    const componentHeadings: Array<{line: number; name: string}> = [];
+    const componentHeadings: Array<{name: string}> = [];
     const componentNames = new Set<string>();
     for (const index of heading(lines, active, 2)) {
         if (index === completedLine) {
@@ -402,7 +402,7 @@ function parseContent(content: string): ParsedDocument {
             errors.push(`duplicate component heading '${name}'`);
         }
         componentNames.add(name);
-        componentHeadings.push({line: index, name});
+        componentHeadings.push({name});
     }
     const orderedComponents = componentHeadings.map((component) => component.name);
     const sortedComponents = [...orderedComponents].sort((left, right) =>
@@ -584,19 +584,6 @@ function parseContent(content: string): ParsedDocument {
     });
     if (completedItems.some((item, index) => item.id !== sortedCompleted[index]?.id)) {
         errors.push("completed TODO items are out of order");
-    }
-
-    for (let index = 0; index < componentHeadings.length; index++) {
-        const component = componentHeadings[index]!;
-        const nextLine = componentHeadings[index + 1]?.line ?? completedLine;
-        const containsItem = items.some((item) =>
-            item.state === "open"
-            && item.start > component.line
-            && item.start < nextLine
-        );
-        if (!containsItem) {
-            errors.push(`component heading '${component.name}' contains no TODO items`);
-        }
     }
 
     for (const index of heading(lines, active, 3)) {
@@ -1243,7 +1230,7 @@ export function completeTodo(
     const date = validateDate(options.date);
     return withFileLock(target, "TODOS.md", () => {
         cleanupTodosTemps(target);
-        const {content, parsed, mode} = ensureCanonical(target);
+        const {parsed, mode} = ensureCanonical(target);
         const item = parsed.items.find((candidate) => candidate.id === id);
         if (!item) {
             throw new Error(`TODO '${id}' was not found`);
@@ -1259,13 +1246,10 @@ export function completeTodo(
             throw new Error(`TODO '${item.id}' must be annotated fixed before completion`);
         }
 
-        // 只去掉解析出的 Fixed 和 Completed 字段行，代码块里的同名示例照原样保留
-        const fieldLines = new Set(["Fixed", "Completed"].flatMap((name) => {
-            const field = item.fields.get(name);
-            return field ? [field.line] : [];
-        }));
+        // 只去掉解析出的 Fixed 字段行，代码块里的同名示例照原样保留
+        const fixedLine = item.fields.get("Fixed")!.line;
         let block = trimBlankEdges(parsed.lines.slice(item.start, item.end));
-        block = block.filter((_line, offset) => !fieldLines.has(item.start + offset));
+        block = block.filter((_line, offset) => item.start + offset !== fixedLine);
         block.push(`**Completed:** v${version} (${date})`);
 
         const lines = [...parsed.lines];
@@ -1295,9 +1279,6 @@ export function completeTodo(
         const checked = parseContent(next);
         if (checked.errors.length > 0) {
             throw new Error(`refusing invalid TODO completion: ${checked.errors.join("; ")}`);
-        }
-        if (next === content) {
-            return {id: item.id, changed: false, state: "completed"};
         }
         publishTodos(target, next, mode);
         return {id: item.id, changed: true, state: "completed"};

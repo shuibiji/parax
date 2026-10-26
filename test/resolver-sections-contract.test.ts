@@ -335,7 +335,7 @@ describe("Plan review Exit Gate command alignment", () => {
         ["plan-design-review", 'write-plan-design-review "$PLAN_FILE"'],
         ["plan-eng-review", "write"],
         ["plan-case-review", "write"],
-    ]) {
+    ] as const) {
         test(`${skill} checks the writer and the same report publication`, () => {
             const output = flat(genExitPlanModeGate(skill));
             expect(output).toContain(`parax-review-log.ts ${writer}`);
@@ -349,15 +349,14 @@ describe("Plan review Exit Gate command alignment", () => {
     }
 
     test("keeps the existing Gate text for Codex", () => {
-        const current = genExitPlanModeGate();
-        expect(genExitPlanModeGate("codex")).toBe(current);
+        const current = genExitPlanModeGate("codex");
         expect(flat(current)).toContain("`parax-review-log.ts write` succeeded");
         expect(flat(current)).toContain("`parax-review-log.ts read` succeeded");
     });
 });
 
 describe("review report replacement keeps CASE independent", () => {
-    const output = flat(genPlanFileReviewReport());
+    const output = flat(genPlanFileReviewReport("codex"));
 
     test("the shared writer owns replacement and ordering", () => {
         expect(output).toContain("parax-plan.ts read-published");
@@ -510,12 +509,12 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
     });
 
     test("historical report rows are scoped by current plan basename", () => {
-        expect(flat(genPlanFileReviewReport()), "Plan basename scoping is missing")
+        expect(flat(genPlanFileReviewReport("codex")), "Plan basename scoping is missing")
             .toContain("first scope both types to the current plan basename");
     });
 
     test("only record types with unresolved participate in the sum", () => {
-        const output = flat(genPlanFileReviewReport());
+        const output = flat(genPlanFileReviewReport("codex"));
         expect(output, "Unresolved-carrying record types are not named")
             .toContain("plan-review, plan-design-review, plan-case-review, and plan-eng-review");
         expect(output, "Other record types are not excluded from the unresolved sum")

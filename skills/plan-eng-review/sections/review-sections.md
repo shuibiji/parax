@@ -287,7 +287,7 @@ Hidden complexity? For each finding, state what is wrong, its severity, and a co
    usable Outside Voice, so both consensus counts are zero. Keep the prompt until the attempt and its
    findings are handled; then remove it. Report cleanup failure without erasing the completed evidence.
 
-**Present before deciding.** Show the full usable result and surface every substantive tension
+**Present before deciding.** Surface every substantive tension
 with the primary review BEFORE asking anything:
 
 ```

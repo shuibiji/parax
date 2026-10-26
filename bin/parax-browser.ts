@@ -2,7 +2,7 @@
 /**
  * @fileoverview 解析浏览器命令并管理项目级浏览器守护进程
  */
-import {existsSync, readFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";

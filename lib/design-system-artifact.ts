@@ -454,9 +454,7 @@ export function renderDesignSystemInput(
     const canonicalInput = parseDesignSystemInput(input);
     const row = `| ${canonicalInput.decision.date} | ${canonicalInput.decision.decision} | ${canonicalInput.decision.rationale} |`;
     const rows = existing === null ? [] : decisionRows(existing);
-    if (!rows.includes(row)) {
-        rows.push(row);
-    }
+    rows.push(row);
     const content = [
         `# Design System — ${canonicalInput.project}`,
         "",

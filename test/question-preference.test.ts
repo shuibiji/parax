@@ -110,7 +110,6 @@ describe("parax-question-preference --check", () => {
      */
     const check = run("--check", "constructor");
     expect(check.stdout.trim()).toBe("ASK_NORMALLY");
-    expect(check.stdout).not.toContain("unknown preference value");
 
     const clear = run("--clear", "constructor");
     expect(clear.stdout).toContain("NOOP");
@@ -126,6 +125,25 @@ describe("parax-question-preference --check", () => {
     const split = run("--check", "plan-split-option-a");
     expect(split.stdout).toContain("ASK_NORMALLY");
     expect(split.stdout).toContain("split-chain per-option calls always ASK_NORMALLY");
+  });
+
+  test("registered one-way question with never-ask asks normally with a safety note", () => {
+    expect(writePref("ship-test-failure-triage", "never-ask").exitCode).toBe(0);
+    const check = run("--check", "ship-test-failure-triage");
+    expect(check.stdout).toContain("ASK_NORMALLY");
+    expect(check.stdout).toContain("one-way door overrides");
+  });
+
+  test("registered one-way question with ask-only-for-one-way asks normally", () => {
+    expect(writePref("ship-test-failure-triage", "ask-only-for-one-way").exitCode).toBe(0);
+    expect(run("--check", "ship-test-failure-triage").stdout.trim()).toContain("ASK_NORMALLY");
+  });
+
+  test("split-chain question with ask-only-for-one-way asks normally", () => {
+    expect(writePref("ship-split-version-bump", "ask-only-for-one-way").exitCode).toBe(0);
+    const split = run("--check", "ship-split-version-bump");
+    expect(split.stdout).toContain("ASK_NORMALLY");
+    expect(split.stdout).not.toContain("AUTO_DECIDE");
   });
 });
 

@@ -63,8 +63,8 @@ describe("Autoplan voice fragments", () => {
         expect(flat("user-challenge-trigger")).toBe("when both voices recommend changing the user's stated direction; a change raised by only one voice is handled as a Taste decision.");
         expect(flat("eng-architecture-override")).toContain("a change to the user's stated direction raised by both voices → USER CHALLENGE; raised by only one voice → TASTE.");
         for (const fragment of ["plan-review", "eng-review"]) {
-            expect(flat(fragment)).toMatch(/Build the (engineering )?consensus table after both attempted voices return\./);
-            expect(flat(fragment)).toContain("missing voice = N/A with both counts zero");
+            expect(flat(fragment)).toContain("then build the consensus table only after both have returned");
+            expect(flat(fragment)).toContain("With one usable outside voice, consensus is N/A and both counts are zero.");
             expect(flat(fragment)).toContain("When both voices recommend changing the user's stated direction → USER CHALLENGE, never auto-decided.");
             expect(flat(fragment)).toContain("A direction change raised by only one voice is a Taste decision: the user's original direction stays the default and the change is shown at the final gate.");
         }

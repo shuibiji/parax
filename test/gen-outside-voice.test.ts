@@ -28,6 +28,7 @@ describe("outside voice generator", () => {
         expect(output).toContain("Set `outsideVoice` to `null`");
         expect(output).toContain("Phase 6 strict transaction");
         expect(output).not.toContain('"type":"outside-voice"');
+        expect(flat(output)).toContain("Show the complete usable answer and retain the actual source and distinct findings for the parent's transaction.");
         expect(flat(output)).toContain("Present every substantive outside finding and tension with the primary review through its own AskUserQuestion with four options: A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals.");
     });
     test("Plan Review omits the outside step on Codex", () => {
@@ -35,6 +36,7 @@ describe("outside voice generator", () => {
     });
     test("engineering review records its real result except under Autoplan", () => {
         const output = genOutsideVoice({...ctx, skillName: "plan-eng-review"});
+        expect(flat(output)).toContain("Display the complete usable output without dropping substantive findings.");
         expect(output).toContain('"phase":"plan-eng-review"');
         expect(output).toContain('"plan":"<basename>"');
         expect(output).toContain('"findings":N');

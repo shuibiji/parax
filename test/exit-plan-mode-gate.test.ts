@@ -73,7 +73,7 @@ describe("generated Skills enforce terminal unresolved status", () => {
 
 describe("gate generator remains blocking", () => {
     test("keeps all six checks and blocking language", () => {
-        const gate = genExitPlanModeGate();
+        const gate = genExitPlanModeGate("codex");
         expect(gate, "Check 1 selected-plan read is missing")
             .toMatch(/after the most\s+recent report publication and retain the returned strict snapshot/);
         expect(gate, "Check 1 artifact validation is missing")
@@ -102,7 +102,7 @@ describe("gate generator remains blocking", () => {
     });
 
     test("keeps the unresolved-status check mandatory", () => {
-        const gate = genExitPlanModeGate();
+        const gate = genExitPlanModeGate("codex");
         const item5Start = gate.indexOf("5. Confirm the review-report BODY'S final");
         const item6Start = gate.indexOf("6. Confirm `parax-review-log.ts write` succeeded");
         expect(item5Start, "Check 5 is missing").toBeGreaterThan(-1);

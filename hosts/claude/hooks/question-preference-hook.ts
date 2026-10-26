@@ -9,7 +9,7 @@ import {homedir} from "node:os";
 import {dirname, join, resolve as resolvePath} from "node:path";
 
 import {getConfigValue} from "../../../bin/parax-config.ts";
-import {resolveOptionKey} from "../../../lib/option-key.ts";
+import {optionLabels, resolveOptionKey} from "../../../lib/option-key.ts";
 import {loadQuestionLookup, type QuestionLookup} from "../../../lib/registry-load.ts";
 
 /**
@@ -119,27 +119,11 @@ function readPreferences(cwd: string | undefined): Record<string, string> | null
             logHookError(`preference read exited ${result.status}: ${result.stderr || result.stdout}`);
             return null;
         }
-        const parsed = JSON.parse(result.stdout) as unknown;
-        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-            logHookError("preference read returned a non-object result");
-            return null;
-        }
-        return parsed as Record<string, string>;
+        return JSON.parse(result.stdout) as Record<string, string>;
     } catch (error) {
         logHookError(`preference read failed: ${(error as Error).message}`);
         return null;
     }
-}
-
-/**
- * 提取工具选项的显示文字
- * @param options 工具选项
- * @returns 选项显示文字
- */
-function optionLabels(options: Array<string | {label?: string; description?: string}>): string[] {
-    return options.map((option) => (
-        typeof option === "string" ? option : option.label || option.description || ""
-    ));
 }
 
 /**

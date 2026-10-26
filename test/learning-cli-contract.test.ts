@@ -6,7 +6,6 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {LEARNING_SUBCOMMANDS} from "../bin/parax-learning.ts";
-import {deriveSlug} from "../bin/parax-slug.ts";
 
 // 仓库根目录与隔离的用户目录
 const ROOT = join(import.meta.dir, "..");
@@ -22,7 +21,7 @@ let HOME = "";
 function runResult(args: string[], stdin?: string, env: Record<string, string> = {}): {status: number; stdout: string; stderr: string} {
     const processResult = Bun.spawnSync(["bun", "bin/parax-learning.ts", ...args], {
         cwd: ROOT,
-        env: {...process.env, HOME, ...env},
+        env: {...process.env, HOME, PARAX_STATE_ROOT: join(HOME, ".parax"), ...env},
         ...(stdin === undefined ? {} : {stdin: Buffer.from(stdin)}),
         stdout: "pipe",
         stderr: "pipe",
@@ -156,7 +155,12 @@ describe("stats reads the strict ledger through the production parser", () => {
 
 describe("configured Learning state root", () => {
     test("log search stats remove and cross-project reads use the same configured directory", () => {
-        const slug = deriveSlug(ROOT);
+        const slug = Bun.spawnSync(["bun", "bin/parax-slug.ts"], {
+            cwd: ROOT,
+            env: {...process.env, HOME, PARAX_STATE_ROOT: join(HOME, ".parax")},
+            stdout: "pipe",
+            stderr: "ignore",
+        }).stdout.toString().trim();
         const input = {type: "pattern", key: "state-local", insight: "State root contract", confidence: 8, source: "user-stated"};
         const legacy = runResult(["log"], JSON.stringify({...input, key: "home-only"}), {PARAX_STATE_ROOT: ""});
         expect(legacy.status, legacy.stderr).toBe(0);

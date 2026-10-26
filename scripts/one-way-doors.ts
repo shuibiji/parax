@@ -57,7 +57,6 @@ export interface ClassifyInput {
 export interface ClassifyResult {
     oneWay: boolean;
     reason: "registry" | "keyword" | "default-two-way";
-    matched?: string;
 }
 
 /**
@@ -75,7 +74,7 @@ export function classifyQuestion(input: ClassifyInput): ClassifyResult {
     if (input.summary) {
         for (const pattern of DESTRUCTIVE_PATTERNS) {
             if (pattern.test(input.summary)) {
-                return {oneWay: true, reason: "keyword", matched: pattern.toString()};
+                return {oneWay: true, reason: "keyword"};
             }
         }
     }

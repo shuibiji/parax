@@ -28,20 +28,15 @@ interface HostBuildCheck {
 /**
  * 执行子命令并返回退出码
  * @param command 命令及参数
- * @param loud 是否继承标准输出和错误输出
  * @param env 需要覆盖的环境变量
  * @returns 子进程退出码
  */
-function exitCode(
-    command: string[],
-    loud: boolean,
-    env: Record<string, string> = {},
-): number {
+function exitCode(command: string[], env: Record<string, string>): number {
     return Bun.spawnSync(command, {
         cwd: ROOT,
         env: {...process.env, ...env},
-        stdout: loud ? "inherit" : "ignore",
-        stderr: loud ? "inherit" : "ignore",
+        stdout: "inherit",
+        stderr: "inherit",
     }).exitCode ?? -1;
 }
 
@@ -118,7 +113,6 @@ function checkHostBuild(host: string, skillNames: readonly string[]): HostBuildC
             mode: "tracked",
             exit: exitCode(
                 ["bun", "scripts/gen-skill-docs.ts", "--dry-run"],
-                true,
                 {PARAX_HOST: host},
             ),
             problems: [],
@@ -129,7 +123,6 @@ function checkHostBuild(host: string, skillNames: readonly string[]): HostBuildC
     try {
         const exit = exitCode(
             ["bun", "scripts/gen-skill-docs.ts"],
-            true,
             {
                 PARAX_HOST: host,
                 PARAX_GENERATED_ROOT: outputRoot,

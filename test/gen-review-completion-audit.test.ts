@@ -95,6 +95,10 @@ describe("shared audit rules", () => {
 });
 
 describe("review audit", () => {
+    test("investigates gaps against the same resolved diff base", () => {
+        expect(REVIEW).toContain("1. When `DIFF_BASE` is non-empty, check `git log \"$DIFF_BASE\"..HEAD --oneline`");
+    });
+
     test("falls back to three intent sources without a Plan", () => {
         expect(REVIEW).toContain("1. **Commit messages:**");
         expect(REVIEW).toContain("2. **Configured TODO artifact:**");

@@ -51,7 +51,6 @@ describe("Claude recovery public configuration", () => {
     test("Default Setup shows the resolved recovery setting without forcing it", () => {
         const setup = source("setup.ts");
         expect(setup).toContain('["claude_api_recovery", "config.label.claude_api_recovery"]');
-        expect(setup).not.toContain("setConfigValue(\"claude_api_recovery\"");
     });
 
     test("both UI languages explain the setting and its values", () => {

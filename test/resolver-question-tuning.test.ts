@@ -285,7 +285,7 @@ describe("Claude question-tuning constraints", () => {
     test("temporary ids have stable characters and length on both hosts", () => {
         // 临时 id 必须保持稳定形状，否则同一问题跨会话无法命中按 id 保存的偏好
         expect(flat, "temporary ids lack character or length constraints").toContain("kebab-case ASCII, ≤64 chars");
-        // codex 侧的 id 完全由模型自己产，更容易漂。
+        // codex 侧的 id 完全由模型自己产，更容易漂
         expect(codex(), "Codex output lacks temporary-id constraints").toContain("kebab-case ASCII, ≤64 chars");
     });
 });

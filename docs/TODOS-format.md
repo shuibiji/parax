@@ -33,7 +33,7 @@ ParaX and the user share one formal backlog at `<repository-root>/TODOS.md`. The
 **Completed:** vX.Y.Z (YYYY-MM-DD)
 ```
 
-The document starts at byte zero with exactly one `# TODOS` heading. `## Completed` occurs exactly once and is the final H2 boundary. Every other H2 is a non-empty, unique component containing at least one open item. Components use ascending code-point order. Open items use ascending priority, title, and ID order within a component. Completed items use ascending `Completed` value, title, and ID order.
+The document starts at byte zero with exactly one `# TODOS` heading. `## Completed` occurs exactly once and is the final H2 boundary. Every other H2 is a unique component with a non-empty name. Components use ascending code-point order. Open items use ascending priority, title, and ID order within a component. Completed items use ascending `Completed` value, title, and ID order.
 
 Every item has one `parax-todo-id` marker immediately followed by one non-empty H3 title. `What`, `Why`, `Context`, `Effort`, and `Priority` are required in that order. `Depends on` and `Blocked by` are optional and retain that order. `Fixed` is optional only for open items and follows the dependency fields. `Completed` is required only for completed items and is their final field; completed items never retain `Fixed`. Unknown live H1-H3 headings and field-shaped nodes are invalid. Heading-shaped examples are ignored only inside balanced Markdown fences. Other prose is preserved when a point update does not own it.
 

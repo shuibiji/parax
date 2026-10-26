@@ -103,24 +103,6 @@ export function getConfigValue(key: string): string | null {
 }
 
 /**
- * 校验并写入一个配置值
- *
- * @param key 配置键
- * @param value 待写入值
- */
-export function setConfigValue(key: string, value: string): void {
-    const error = validateSet(key, value);
-    if (error) {
-        throw new Error(`config: ${error}`);
-    }
-    withConfigLock(() => {
-        const stored = loadStored();
-        stored[key] = normalizeConfigValue(key, value);
-        saveStored(stored);
-    });
-}
-
-/**
  * 在一次写入中应用多项配置变更
  *
  * @param changes 配置变更
@@ -151,16 +133,6 @@ export function applyConfigChanges(changes: readonly InteractiveConfigChange[]):
         }
         saveStored(stored);
     });
-}
-
-/**
- * 判断配置键是否由用户显式设置
- *
- * @param key 配置键
- * @returns 键是否存在于已存配置中
- */
-export function isConfigValueSet(key: string): boolean {
-    return Object.prototype.hasOwnProperty.call(loadStored(), key);
 }
 
 /**
@@ -302,18 +274,12 @@ export function resolveInteractiveConfigSpecs(
 }
 
 /**
- * 生成当前交互配置并排除调用方不负责的键
+ * 生成当前已存配置对应的交互配置规范
  *
- * @param excludedKeys 不应展示的配置键
  * @returns 当前配置规范列表
  */
-export function currentInteractiveConfigSpecs(
-    excludedKeys: readonly string[] = [],
-): InteractiveConfigSpec[] {
-    const excluded = new Set(excludedKeys);
-    return resolveInteractiveConfigSpecs(loadStored()).filter(
-        ({key}) => !excluded.has(key),
-    );
+export function currentInteractiveConfigSpecs(): InteractiveConfigSpec[] {
+    return resolveInteractiveConfigSpecs(loadStored());
 }
 
 /**

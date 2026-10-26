@@ -155,9 +155,29 @@ describe("marker-first import", () => {
             expect.objectContaining({
                 source: "codex-import-marker",
                 question_id: "ship-test-failure-triage",
-                user_choice: "Fix now",
-                recommended: "Fix now",
+                user_choice: "fix-now",
+                recommended: "fix-now",
                 session_id: "sess-fixture",
+            }),
+        ]);
+    });
+
+    test("keeps the shown text when the chosen option has no registered key", () => {
+        const session = writeSessionFile([
+            agentMessage(
+                "D1 — Test\nELI10: choose\n<parax-qid:ship-test-failure-triage>\n" +
+                "A) Fix now (recommended)\nB) Investigate\nC) Stop",
+            ),
+            userMessage("B"),
+        ]);
+
+        const result = runImport([session]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(importedEvents()).toEqual([
+            expect.objectContaining({
+                question_id: "ship-test-failure-triage",
+                user_choice: "Investigate",
+                recommended: "fix-now",
             }),
         ]);
     });

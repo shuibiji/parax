@@ -39,18 +39,6 @@ export interface DecisionPaths {
     archive: string;
 }
 
-export interface DecisionInput {
-    decision: string;
-    rationale?: string;
-    alternatives_considered?: string;
-    scope?: DecisionScope;
-    branch?: string;
-    issue?: string;
-    session?: string;
-    source?: DecisionSource;
-    confidence?: number;
-}
-
 const SCOPES: readonly DecisionScope[] = ["repo", "branch", "issue"];
 const SOURCES: readonly DecisionSource[] = ["user", "skill", "agent"];
 
@@ -166,13 +154,11 @@ export function createDecision(
  * 生成引用已有决定的事件
  * @param kind 引用事件类型
  * @param targetId 被替代或删除的决定标识
- * @param source 事件来源
  * @returns 引用事件
  */
 export function createReference(
     kind: "supersede" | "redact",
     targetId: string,
-    source: DecisionSource = "agent",
 ): DecisionEvent {
     if (targetId.trim().length === 0) {
         throw new Error("target decision id is required");
@@ -183,7 +169,7 @@ export function createReference(
         supersedes: targetId,
         scope: "repo",
         date: new Date().toISOString(),
-        source,
+        source: "agent",
     };
 }
 

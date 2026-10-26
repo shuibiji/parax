@@ -66,7 +66,7 @@ describe("Plan snapshot lineage", () => {
     });
 
     test("review report publication uses a fresh staged transaction", () => {
-        const resolver = genPlanFileReviewReport();
+        const resolver = genPlanFileReviewReport("codex");
         expectOrder(
             resolver,
             'read-published "$PLAN_FILE"',

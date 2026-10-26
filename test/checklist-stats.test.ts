@@ -70,11 +70,10 @@ function writeLedger(branch: string, records: Record<string, unknown>[]): void {
 
 /**
  * 运行清单统计命令
- * @param slug 项目标识
  * @returns 命令结果
  */
-function runFull(slug = SLUG): {exitCode: number; stdout: string; stderr: string} {
-    const processResult = Bun.spawnSync(["bun", BIN, slug], {
+function runFull(): {exitCode: number; stdout: string; stderr: string} {
+    const processResult = Bun.spawnSync(["bun", BIN], {
         cwd: ROOT,
         stdout: "pipe",
         stderr: "pipe",
@@ -82,6 +81,7 @@ function runFull(slug = SLUG): {exitCode: number; stdout: string; stderr: string
             ...process.env,
             HOME: FAKE_HOME,
             PARAX_STATE_ROOT: join(FAKE_HOME, ".parax"),
+            PARAX_PROJECT_SLUG: SLUG,
         },
     });
     return {
@@ -173,21 +173,6 @@ describe("checklist hit-rate statistics", () => {
         expect(result.stderr).toContain(file);
     });
 
-    test("sanitizes malicious slugs before reading project ledgers", () => {
-        const escapeTarget = join(FAKE_HOME, ".parax", "escaped");
-        mkdirSync(escapeTarget, {recursive: true});
-        writeFileSync(
-            join(escapeTarget, "branch-x-reviews.jsonl"),
-            `${JSON.stringify(review({secret: dispatched(42)}))}\n`,
-        );
-
-        const result = runFull("../escaped");
-        expect(result.exitCode, result.stderr).toBe(0);
-        expect(result.stdout).not.toContain("secret");
-        expect(result.stdout).not.toContain("42");
-        expect(result.stdout).toContain("0 reviews analyzed");
-        rmSync(escapeTarget, {recursive: true, force: true});
-    });
 
     test("returns zero when no ledger exists", () => {
         expect(run()).toContain("CHECKLIST_STATS: 0 reviews analyzed");

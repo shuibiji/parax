@@ -9,9 +9,8 @@
  * @param skillName 当前 Skill 名称
  * @returns 计划产物台账和章节顺序的阻断检查
  */
-
-export function genExitPlanModeGate(skillName?: string): string {
-    if (["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName ?? "")) {
+export function genExitPlanModeGate(skillName: string): string {
+    if (["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName)) {
         // 工程与用例评审沿用共享写入命令，其余评审使用绑定 Plan 的入口
         const writer = skillName === "plan-eng-review" || skillName === "plan-case-review" ? "write" : `write-${skillName} "$PLAN_FILE"`;
         return `## EXIT PLAN MODE GATE (BLOCKING)

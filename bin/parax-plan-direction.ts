@@ -429,7 +429,7 @@ function parseListBody(body: string, label: string): string[] {
     if (lines.length === 1 && lines[0] === "- None") {
         return [];
     }
-    if (lines.length === 0 || lines.some((line) => !line.startsWith("- ") || line.length === 2)) {
+    if (lines.some((line) => !line.startsWith("- ") || line.length === 2)) {
         throw new Error(`${label} must contain one canonical Markdown list`);
     }
     return lines.map((line) => line.slice(2));

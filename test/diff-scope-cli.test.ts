@@ -134,6 +134,37 @@ describe("parax-diff-scope", () => {
         }
     });
 
+    test("classifies dependency manifests as config changes", () => {
+        for (const file of ["Gemfile", "requirements.txt", "go.mod"]) {
+            expect(run(createRepo([file])).scope.SCOPE_CONFIG, `${file} was not classified as config`).toBe("true");
+        }
+    });
+
+    test("classifies test and spec suffixes with any extension as tests", () => {
+        for (const file of ["src/cache.test.mjs", "src/Card.spec.vue", "src/cache_test.kt"]) {
+            expect(run(createRepo([file])).scope.SCOPE_TESTS, `${file} was not classified as tests`).toBe("true");
+        }
+    });
+
+    test("keeps frontend files out of the backend scope", () => {
+        const helper = run(createRepo(["src/components/helper.js"])).scope;
+        expect(helper.SCOPE_FRONTEND).toBe("true");
+        expect(helper.SCOPE_BACKEND).toBe("false");
+        const button = run(createRepo(["src/Button.test.jsx"])).scope;
+        expect(button.SCOPE_FRONTEND).toBe("true");
+        expect(button.SCOPE_TESTS).toBe("true");
+        expect(button.SCOPE_BACKEND).toBe("false");
+        expect(run(createRepo(["src/util.test.ts"])).scope.SCOPE_BACKEND).toBe("true");
+    });
+
+    test("classifies data migration directories as migrations and backend", () => {
+        for (const file of ["db/data/20260804123456_backfill_x.rb", "data_migrations/backfill.rb"]) {
+            const scope = run(createRepo([file])).scope;
+            expect(scope.SCOPE_MIGRATIONS, `${file} was not classified as a migration`).toBe("true");
+            expect(scope.SCOPE_BACKEND, `${file} was not classified as backend`).toBe("true");
+        }
+    });
+
     test("does not classify docs and config as migration, API, or auth", () => {
         const scope = run(createRepo(["docs/readme.md", "config/app.yml"])).scope;
         expect(scope.SCOPE_DOCS).toBe("true");

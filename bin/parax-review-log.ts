@@ -1761,15 +1761,6 @@ function validateReviewPlan(rawPlanPath: string): BoundReviewPlan {
 // Dashboard 和 Report 采用的评审有效期
 const REVIEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-/**
- * 读取当前计划可消费的严格评审记录
- * @param slug 项目标识
- * @param planBasename 当前计划文件名
- * @returns 当前分支记录和匹配计划记录
- */
-function recordsForPlan(slug: string, planBasename: string): Record<string, unknown>[] {
-    return projectReviewRecords(slug).filter((record) => record["plan"] === planBasename);
-}
 
 /**
  * 过滤七天有效期内的评审记录
@@ -2200,7 +2191,7 @@ function readPlanCaseState(
 }
 
 /**
- * 读取旧版单条标准输入
+ * 从标准输入读取一条评审记录
  * @returns 一条评审语义记录
  */
 function readReviewStdin(): Record<string, unknown> {
@@ -2409,11 +2400,15 @@ function dispatch(argv: readonly string[]): number {
                 `Plan Review ${cmd}`,
                 () => {
                     const plan = validateReviewPlan(parsed.value.planPath!);
-                    const records = freshReviewRecords(recordsForPlan(slug, plan.planBasename));
+                    // 一次读取项目记录，两种展示用同一份快照
+                    const projectRecords = projectReviewRecords(slug);
+                    const records = freshReviewRecords(
+                        projectRecords.filter((record) => record["plan"] === plan.planBasename),
+                    );
                     const skipEngReview = getConfigValue("skip_eng_review") === "true";
                     const dashboard = renderReviewDashboard(records, skipEngReview);
-                    // Codex 评审记录不绑定计划，只取当前分支的
-                    const codexReviews = freshReviewRecords(branchReviewRecords(slug))
+                    // Codex 评审记录不绑定计划，项目记录里只含当前分支的
+                    const codexReviews = freshReviewRecords(projectRecords)
                         .filter((record) => record["type"] === "codex-review");
                     const reportPath = writeReviewReportTemp(renderReviewReport(
                         records, skipEngReview, reviewCaseLink(plan, slug), codexReviews, parsed.value.crossModel,

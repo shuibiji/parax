@@ -36,6 +36,14 @@ describe("genExitPlanModeGate", () => {
         }
     });
 
+    test("the codex version keeps its generic report and ledger checks", () => {
+        const output = genExitPlanModeGate("codex").replace(/\s+/g, " ");
+        expect(output).toContain("In-body prose that mentions outside voice or Codex findings does not count.");
+        expect(output).toContain("a Runs / Status / Findings table and a VERDICT line (CODEX / CROSS-MODEL absorbed when applicable)");
+        expect(output).toContain("Confirm `parax-review-log.ts write` succeeded and `parax-review-log.ts read` succeeded at least once.");
+        expect(output).toContain("A successfully validated empty array is the optional no-review state");
+    });
+
     test("a broken ledger blocks exit in both versions", () => {
         for (const skill of ["plan-review", "codex"]) {
             expect(genExitPlanModeGate(skill).replace(/\s+/g, " ")).toContain("it is never equivalent to an empty history");

@@ -36,7 +36,7 @@ interface PhaseSpec {
 const PHASES: Record<PlanningVoicePhase, PhaseSpec> = {
     "plan-review": {
         label: "plan review",
-        baseInputs: `the full plan, its absolute path, and the repository root`,
+        baseInputs: `the complete latest strict Plan revision, its exact absolute path, and the repository root`,
         contextualInputs: `the actual premise, alternatives and scope investigation, prior planning summaries available
 to this phase, and explicit tensions; do not invent conclusions from the eleven checks that have not run yet`,
         challenge: `Premises stated or assumed? Right problem? Alternatives dismissed too fast?
@@ -46,7 +46,7 @@ Alternatives sufficiently explored? · 6-month trajectory sound?`,
     },
     "plan-eng-review": {
         label: "engineering plan review",
-        baseInputs: `the full plan, its absolute path, and the repository root`,
+        baseInputs: `the complete latest strict Plan revision, its exact absolute path, and the repository root`,
         contextualInputs: `the actual Scope Challenge findings, earlier planning and Case summaries,
 and explicit tensions; do not invent findings from the four engineering sections that have not run yet`,
         challenge: `Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
@@ -68,13 +68,10 @@ finding, state what is wrong, its severity, and a concrete fix`,
 };
 
 // standalone Plan Review 的封闭证据输入
-const STANDALONE_PLAN_REVIEW_PHASE: PhaseSpec = {
-    label: "plan review",
+const STANDALONE_PLAN_REVIEW_PHASE: Pick<PhaseSpec, "baseInputs" | "challenge"> = {
     baseInputs: `the latest strict PLAN_TEMP body, complete when its UTF-8 length is at most 30KB or
 the same first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger;
 its exact absolute path; the repository root; and the complete current Plan Direction when one exists`,
-    contextualInputs: `not used: either permitted Plan Review attempt receives the same evidence without
-primary conclusions or the other outside output`,
     challenge: PHASES["plan-review"].challenge,
 };
 
@@ -142,7 +139,7 @@ A failed outside voice never prevents the phase from completing its remaining pr
  * @param spec Plan Review 输入和检查要求
  * @returns 当前宿主的外审执行与失败处理规则
  */
-function genPlanReviewVoicePass(ctx: BuildContext, spec: PhaseSpec): string {
+function genPlanReviewVoicePass(ctx: BuildContext, spec: Pick<PhaseSpec, "baseInputs" | "challenge">): string {
     if ((ctx.hostName ?? "claude") === "codex") {
         return "";
     }

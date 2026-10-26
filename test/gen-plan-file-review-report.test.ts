@@ -85,10 +85,6 @@ describe("gen-plan-file-review-report", () => {
         expect(genPlanFileReviewReport("plan-eng-review").replace(/\s+/g, " ")).toContain("It appends `eng review required` when Eng Review is not clean and not skipped globally.");
         expect(genPlanFileReviewReport("codex").replace(/\s+/g, " ")).toContain("If Eng Review is not CLEAR and not skipped globally, append \"eng review required\". Read the setting with `bun ${PARAX_ROOT}/bin/parax-config.ts get skip_eng_review`; it is skipped globally only when that prints `true`.");
     });
-
-    test("omitted caller keeps the generic report branch", () => {
-        expect(genPlanFileReviewReport()).toBe(genPlanFileReviewReport("codex"));
-    });
 });
 
 

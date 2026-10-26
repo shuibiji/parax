@@ -24,6 +24,12 @@ describe("gen-resolvers-index", () => {
             .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin", "plan-review", "terse"));
         expect(RESOLVERS.PREAMBLE!(terse)).not.toBe(RESOLVERS.PREAMBLE!(ctx));
     });
+    test("forwards the model to the preamble", () => {
+        const own = {...ctx, model: "claude"};
+        expect(RESOLVERS.PREAMBLE!(own))
+            .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin", "plan-review", "default", "claude"));
+        expect(RESOLVERS.PREAMBLE!(own)).not.toBe(RESOLVERS.PREAMBLE!(ctx));
+    });
     test.each(["claude", "codex"])("forwards host context on %s", (hostName) => {
         const own = {...ctx, hostName};
         expect(RESOLVERS.DESIGN_SETUP!(own)).toBe(genDesignSetup(own));

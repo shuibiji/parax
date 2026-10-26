@@ -425,16 +425,12 @@ describe("design system artifact", () => {
         expect(after).toContain("| 2026-08-28 | Primary color | Approved the blue primary palette |");
         expect(writeDesignSystemInput({
             target: fx.target,
-            input: updatedInput,
-            approvalRunDir: runDir,
-        })).toMatchObject({changed: false});
-
-        expect(() => writeDesignSystemInput({
-            target: fx.target,
             input: systemInput("Structured Project", "#7C3AED", updatedInput.decision),
             approvalRunDir: runDir,
-        })).toThrow(/append.*Decisions Log/i);
-        expect(readFileSync(fx.target, "utf8")).toBe(after);
+        })).toMatchObject({changed: true});
+        const repeated = readFileSync(fx.target, "utf8");
+        expect(repeated).toContain("#7C3AED");
+        expect(repeated.split("| 2026-08-28 | Primary color | Approved the blue primary palette |").length - 1).toBe(2);
         expect(writeDesignSystemInput({
             target: fx.target,
             input: systemInput("Renamed Project", "#1D4ED8", {

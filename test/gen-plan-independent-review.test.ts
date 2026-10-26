@@ -36,6 +36,7 @@ describe("genPlanIndependentReview", () => {
         expect(OUTPUT).toContain("(`timeout: 300000`)");
         expect(OUTPUT).toContain("-s read-only -c 'model_reasoning_effort=\"high\"' -c 'web_search=\"cached\"'");
         expect(OUTPUT).toContain("rm -f -- \"$PROMPT_FILE\" \"$ERR_FILE\"");
+        expect(FLAT).toContain("If the call times out, remove `PROMPT_FILE` and `$PROMPT_FILE.err` with their exact paths.");
     });
 
     test("the generated Codex command passes the prompt, keeps its exit status and removes both files", () => {
@@ -81,12 +82,12 @@ exit ${status}
     test("falls back to a fresh Claude on any Codex failure and then to null", () => {
         expect(FLAT).toContain("When Codex is not installed, or its run fails for any reason, or it times out, or it returns no content, dispatch one fresh Claude subagent with the Agent tool and the same prompt.");
         expect(FLAT).toContain("When the error output contains `auth`, `login`, `unauthorized`, or `API key`, say that Codex authentication failed.");
-        expect(FLAT).toContain("say that the independent review is unavailable, set `independentReviewEvidence` to `null`, and continue to Phase 4.");
+        expect(FLAT).toContain("If the subagent also fails or times out, say that the independent review is unavailable, set `independentReviewEvidence` to `null`, and continue to Phase 4.");
         expect(FLAT).toContain("Keep at most one usable result.");
     });
 
     test("shows the result, summarizes it and leaves premises to the user", () => {
-        expect(OUTPUT).toContain("`SECOND OPINION (Codex):` or `SECOND OPINION (Claude subagent):`");
+        expect(FLAT).toContain("Show a usable result in full, verbatim, under `SECOND OPINION (Codex):` or `SECOND OPINION (Claude subagent):`.");
         expect(FLAT).toContain("summarize it in three to five bullets: where you agree, where you disagree and why, and whether the challenged premise changes your recommendation.");
         expect(FLAT).toContain("When the review challenges a confirmed premise, use AskUserQuestion to let the user revise that premise or keep it.");
         expect(OUTPUT).toContain("never treat the reviewer's opinion as the user's decision.");

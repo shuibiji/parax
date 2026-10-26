@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证问题登记表加载器的正常路径、缓存和故障降级
+ * @fileoverview 验证问题登记表加载器的正常路径和故障降级
  */
 import {describe, expect, test} from "bun:test";
 import {
@@ -37,22 +37,15 @@ describe("question registry normal path", () => {
                 .toBeUndefined();
         }
     });
-
-    test("returns the same lookup reference within one process", async () => {
-        const first = await loadQuestionLookup();
-        const second = await loadQuestionLookup();
-        expect(second).toBe(first);
-    });
 });
 
 describe("broken question registry degradation", () => {
     /**
      * 在隔离目录中加载指定登记表源码
      * @param registrySource 登记表模块源码
-     * @param calls 加载器调用次数
      * @returns 子进程退出码与输出
      */
-    function runInTemp(registrySource: string, calls = 1): {code: number; out: string} {
+    function runInTemp(registrySource: string): {code: number; out: string} {
         const directory = mkdtempSync(join(tmpdir(), "parax-registry-load-"));
         try {
             mkdirSync(join(directory, "lib"));
@@ -63,13 +56,9 @@ describe("broken question registry degradation", () => {
             );
             writeFileSync(join(directory, "scripts", "question-registry.ts"), registrySource);
             const probe = join(directory, "probe.ts");
-            writeFileSync(probe, `const CALLS = ${calls};
-import {loadQuestionLookup} from "./lib/registry-load.ts";
+            writeFileSync(probe, `import {loadQuestionLookup} from "./lib/registry-load.ts";
 const errs: string[] = [];
-let lookup = await loadQuestionLookup((message) => errs.push(message));
-for (let index = 1; index < CALLS; index += 1) {
-    lookup = await loadQuestionLookup((message) => errs.push(message));
-}
+const lookup = await loadQuestionLookup((message) => errs.push(message));
 console.log(JSON.stringify({
     threw: false,
     found: lookup("plan-publication-approve") !== undefined,
@@ -101,12 +90,6 @@ console.log(JSON.stringify({
             .toContain("question-registry");
     });
 
-    test("reports a broken registry only once across repeated loads", () => {
-        const result = runInTemp("this is not valid typescript {{{\n", 3);
-        expect(result.code, `Registry loader crashed the subprocess: ${result.out}`).toBe(0);
-        const json = JSON.parse(result.out.trim().split("\n").pop()!);
-        expect(json.errCount, `Three calls produced ${json.errCount} errors`).toBe(1);
-    });
 
     test("degrades a module without getQuestion instead of accepting it", () => {
         const result = runInTemp("export const somethingElse = 1;\n");

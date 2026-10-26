@@ -23,8 +23,8 @@ const SCOPE_RULES: [string, RegExp[]][] = [
     ]],
     ["TESTS", [
         /(^|\/)(test|tests|spec|__tests__|cypress|e2e)\//,
-        /\.(test|spec)\.(ts|tsx|js|jsx|rb|py|go|rs)$/,
-        /_(test|spec)\.(ts|tsx|js|jsx|rb|py|go|rs)$/,
+        /\.(test|spec)\./,
+        /_(test|spec)\./,
     ]],
     ["DOCS", [
         /\.(md|mdx|rst|txt)$/,
@@ -37,10 +37,15 @@ const SCOPE_RULES: [string, RegExp[]][] = [
         /\.env\.|\.eslintrc|\.prettierrc/,
         // 锁文件中的依赖版本变化归入配置范围
         /(^|\/)(bun\.lock|bun\.lockb|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Gemfile\.lock|poetry\.lock|Cargo\.lock|go\.sum|composer\.lock)$/,
+        // 依赖声明文件同样归入配置范围
+        /(^|\/)(Gemfile|requirements\.txt|go\.mod)$/,
     ]],
     ["MIGRATIONS", [
         /(^|\/)migrations\//,
         /(^|\/)db\/migrate\//,
+        // data_migrate 等工具的数据迁移目录同样归入迁移范围
+        /(^|\/)db\/data\//,
+        /(^|\/)data_migrations\//,
         /^alembic\//,
         /\.(sql|prisma)$/,
     ]],
@@ -56,6 +61,9 @@ const SCOPE_RULES: [string, RegExp[]][] = [
         /(auth|session|jwt|oauth|permission|role)/,
     ]],
 ];
+
+// 前端范围的路径模式
+const FRONTEND_PATTERNS = SCOPE_RULES.find(([name]) => name === "FRONTEND")![1];
 
 /**
  * 读取 Git 改动文件并输出全部评审范围信号
@@ -103,8 +111,10 @@ function main(): void {
     }
 
     for (const file of files) {
+        const frontend = FRONTEND_PATTERNS.some((pattern) => pattern.test(file));
         for (const [name, patterns] of SCOPE_RULES) {
-            if (output[name]) {
+            // 前端文件不归入后端范围
+            if (output[name] || (name === "BACKEND" && frontend)) {
                 continue;
             }
             for (const pattern of patterns) {

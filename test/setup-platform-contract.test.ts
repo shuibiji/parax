@@ -29,7 +29,6 @@ describe("Setup platform contract", () => {
         const setup = source("setup.ts");
         expect(setup).not.toContain("promptForSetupLanguage");
         expect(setup).not.toContain("shouldOfferSetupLanguage");
-        expect(setup).not.toContain('setConfigValue("tui_language"');
     });
 
     test("installs a required Codex CLI before integrating the Codex host", () => {

@@ -9,7 +9,7 @@ import {appendFileSync, existsSync, mkdirSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {getConfigValue} from "../../../bin/parax-config.ts";
-import {resolveOptionKey} from "../../../lib/option-key.ts";
+import {optionLabels, resolveOptionKey} from "../../../lib/option-key.ts";
 import {loadQuestionLookup} from "../../../lib/registry-load.ts";
 
 /**
@@ -89,37 +89,24 @@ function hashQuestionId(skill: string, question: string, options: string[]): str
  * @param skill Skill 名称
  * @param questionText 问题正文
  * @param options 选项文字
- * @returns 问题编号标记状态和清理后的正文
+ * @returns 问题编号和清理后的正文
  */
 function extractQuestionId(
     skill: string,
     questionText: string,
     options: string[],
-): {id: string; marker_present: boolean; stripped_question: string} {
+): {id: string; stripped_question: string} {
     const match = questionText.match(MARKER_RE);
     if (match) {
         return {
             id: match[1]!.toLowerCase(),
-            marker_present: true,
             stripped_question: questionText.replace(MARKER_RE, "").trim(),
         };
     }
     return {
         id: hashQuestionId(skill, questionText, options),
-        marker_present: false,
         stripped_question: questionText,
     };
-}
-
-/**
- * 提取 AskUserQuestion 选项的显示文字
- * @param options 原始选项
- * @returns 选项显示文字
- */
-function optionLabels(options: Array<string | {label?: string; description?: string}>): string[] {
-    return options.map((option) => (
-        typeof option === "string" ? option : option.label || option.description || ""
-    ));
 }
 
 /**

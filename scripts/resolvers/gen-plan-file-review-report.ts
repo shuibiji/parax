@@ -13,8 +13,8 @@
  * @param skillName Skill 名称
  * @returns 台账汇总报告结构和原子替换规则
  */
-export function genPlanFileReviewReport(skillName?: string): string {
-    if (["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName ?? "")) {
+export function genPlanFileReviewReport(skillName: string): string {
+    if (["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName)) {
         return `## Plan File Review Report
 
 After displaying the Dashboard from \`REVIEW_OUTPUT\`, publish the already generated body at

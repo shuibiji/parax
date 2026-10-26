@@ -38,18 +38,16 @@ interface RunResult {
  * @param root 仓库副本的最上层目录
  * @param host 宿主名称
  * @param outputRoot 可选输出根目录
- * @param dryRun 是否只检查当前产物
  * @returns 退出码和合并输出
  */
 function runGenerator(
     root: string,
     host: string,
     outputRoot?: string,
-    dryRun = false,
 ): RunResult {
     const result = spawnSync(
         "bun",
-        [join(root, "scripts", "gen-skill-docs.ts"), ...(dryRun ? ["--dry-run"] : [])],
+        [join(root, "scripts", "gen-skill-docs.ts")],
         {
             cwd: root,
             encoding: "utf8",

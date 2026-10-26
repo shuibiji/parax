@@ -673,7 +673,7 @@ its exact absolute path; the repository root; and the complete current Plan Dire
 Every substantive finding needs the user's decision. An external opinion is evidence, not permission
 to modify the Plan.
 
-Display the single usable output without dropping substantive findings. Present every substantive
+Present every substantive
 outside finding and tension with the primary review through its own AskUserQuestion with four options:
 A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then
 return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals. Agreement never
@@ -684,11 +684,6 @@ Direction writers used earlier. Re-run every completed section affected by new c
 `parax-plan.ts read-revision "$PLAN_TEMP"` after every Plan writer and again before Phase 6, retaining
 the latest result as `PLAN_SNAPSHOT`. Deferred findings join the Phase 6 TODO proposals; rejected
 findings do not change formal state.
-
-For an interrupted Phase 5, do not reuse an incomplete result or present an old output as current
-evidence. A new invocation uses the same Codex-first, Claude-only-on-failure rule; do not automatically retry this run. Do not add a checkpoint, recovery queue,
-or persisted retry state. Remove prompt files only after the attempted calls and accepted changes have
-been handled.
 
 Set `outsideVoice` to `null` when the pass is disabled or neither permitted attempt is usable. Otherwise retain exactly the actual
 `source` (`codex-only` or `subagent-only`), distinct `findings` count, and

@@ -32,7 +32,7 @@ describe("planning voice protocol", () => {
     test("engineering describes one Codex attempt with Claude only as fallback", () => {
         const output = genPlanningVoicePass({...ctx, skillName: "plan-eng-review"}, "plan-eng-review");
         const codex = output.indexOf('parax-codex.ts run review high < "$OUTSIDE_VOICE_PROMPT_FILE"');
-        const fallback = output.indexOf("Only if Codex is unavailable or its attempt fails");
+        const fallback = output.indexOf("Only if Codex is unavailable or its attempt fails, times out, or returns empty output");
         expect(codex).toBeGreaterThan(-1);
         expect(fallback).toBeGreaterThan(codex);
         expect(output).toContain("Do not dispatch Claude after a usable Codex result");
@@ -40,6 +40,7 @@ describe("planning voice protocol", () => {
         expect(output).toContain("300000ms");
         expect(output).toContain("source: codex-only");
         expect(output).toContain("source: subagent-only");
+        expect(flat(output)).toContain("If it also fails, report the actual failure, continue with the primary review's outputs, and write no Outside Voice record.");
         expect(output).toContain("both consensus counts are zero");
         expect(output).not.toContain("perspective: blind");
         expect(output).not.toContain("## Contextual Review Context");
@@ -113,6 +114,7 @@ describe("planning voice protocol", () => {
 
     test.each(["plan-review", "plan-eng-review"] as const)("Autoplan %s gives Codex only this phase's existing investigation and keeps obtained results when both voices fail", (phase) => {
         const output = flat(genPlanningVoicePass(ctx, phase));
+        expect(output).toContain("Then include the complete latest strict Plan revision, its exact absolute path, and the repository root.");
         expect(output).toContain("Codex receives the investigation already done in this phase and the applicable prior-phase material, not invented conclusions from checks that have not run yet.");
         expect(output).toContain("keep the primary-review results obtained so far, and never invent outside evidence");
     });
@@ -128,6 +130,8 @@ describe("planning voice protocol", () => {
         const output = genPlanningVoicePass(own, "plan-review");
         expect(output).toContain("[PLAN TRUNCATED TO FIRST 30KB]");
         expect(output).toContain("Do not dispatch Claude after a usable Codex result");
+        expect(output).toContain("Only if Codex is unavailable, fails, times out, or returns empty output");
+        expect(flat(output)).toContain("If neither attempt is usable, report the concrete failures and `source: unavailable`, continue the primary review and persist no Outside Voice record.");
         expect(output).toContain("same prompt from the same file");
         expect(output).toContain("both consensus counts are zero");
         expect(output).toContain("300000ms");

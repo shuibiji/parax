@@ -248,12 +248,7 @@ describe("TODOS artifact", () => {
                 status: "invalid",
                 error: "exactly one level-one heading",
             },
-            {
-                name: "empty component",
-                body: canonical.replace("\n## Completed\n", "\n## Empty\n\n## Completed\n"),
-                status: "invalid",
-                error: "contains no TODO items",
-            },
+
             {
                 name: "duplicate component",
                 body: canonical.replace("## Review\n", "## Review\n\n## Review\n"),
@@ -475,6 +470,20 @@ describe("TODOS artifact", () => {
             completed: null,
         }]);
         expect(snapshot.completed).toEqual([]);
+    });
+
+    test("completing the last item keeps the component heading and its notes", () => {
+        const fx = fixture();
+        const added = addTodo(fx.target, input());
+        writeFileSync(fx.target, text(fx.target).replace("## Review\n", "## Review\n\nNotes about the review component.\n"));
+        expect(inspectTodos(fx.target).status).toBe("canonical");
+        annotateTodoFixed(fx.target, {id: added.id, skill: "review", branch: "main", date: "2026-08-24"});
+        expect(completeTodo(fx.target, {id: added.id, version: "1.2.3", date: "2026-08-25"}))
+            .toMatchObject({changed: true, state: "completed"});
+        const completed = text(fx.target);
+        expect(completed).toContain("## Review\n\nNotes about the review component.\n");
+        expect(completed.indexOf("## Completed")).toBeLessThan(completed.indexOf("### Handle stale sessions"));
+        expect(inspectTodos(fx.target).status).toBe("canonical");
     });
 
     test("annotates a verified fix but only Ship completes it", () => {

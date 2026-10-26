@@ -7,6 +7,9 @@ import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
 import {homedir} from "node:os";
 import {basename, join} from "node:path";
 
+import {resolveOptionKey} from "../lib/option-key.ts";
+import {getQuestion} from "../scripts/question-registry.ts";
+
 // 问题日志写入脚本
 const QUESTION_LOG_BIN = join(import.meta.dir, "parax-question-log.ts");
 // 稳定问题编号标记
@@ -145,15 +148,12 @@ function rolloutFiles(root: string): string[] {
  * @param root 会话目录根路径
  * @returns 文件列表以及可选的选择错误
  */
-function sessionFiles(mode: ImportMode, root: string): {files: string[]; error?: string} {
+function sessionFiles(mode: Exclude<ImportMode, {mode: "help"}>, root: string): {files: string[]; error?: string} {
     if (mode.mode === "explicit") {
         if (!existsSync(mode.path) || !statSync(mode.path).isFile()) {
             return {files: [], error: `file not found: ${mode.path}`};
         }
         return {files: [mode.path]};
-    }
-    if (mode.mode === "help") {
-        return {files: []};
     }
     const files = rolloutFiles(root)
         .map((path) => ({path, mtimeMs: statSync(path).mtimeMs}))
@@ -305,6 +305,16 @@ function questionRecords(stream: SessionEvent[], sessionId: string): ImportRecor
 
         const options = optionsFrom(text);
         const recommended = options.filter((option) => option.recommended);
+        const normalizedId = marker?.[1]?.toLowerCase();
+        // 带显示字母的本次选项，回答只有一个字母时按字母找选项
+        const shown = options.map((option) => `${option.letter}) ${option.label}`);
+        const keys = normalizedId ? getQuestion(normalizedId)?.options : undefined;
+        /**
+         * 把选中的选项文字换成登记键，对不上时保留原文
+         * @param choice 选中的选项文字
+         * @returns 登记键或原文
+         */
+        const keyOf = (choice: string): string => resolveOptionKey(keys, choice, shown) ?? choice;
         const firstLine = text.split("\n")[0]!
             .replace(MARKER, "")
             .replace(EVENT_MARKER, "")
@@ -314,7 +324,6 @@ function questionRecords(stream: SessionEvent[], sessionId: string): ImportRecor
             .replace(MARKER, "")
             .replace(EVENT_MARKER, "")
             .trim() || "Codex decision brief").slice(0, 200);
-        const normalizedId = marker?.[1]?.toLowerCase();
         const questionEventId = eventMarker?.[1]?.toLowerCase();
         const questionId = normalizedId ?? `hook-${createHash("sha1")
             .update(`codex::${summary}::${options.map((option) => option.label).sort().join("|")}`)
@@ -326,8 +335,8 @@ function questionRecords(stream: SessionEvent[], sessionId: string): ImportRecor
             question_id: questionId,
             question_summary: summary,
             options_count: options.length || 1,
-            user_choice: selectedOption(answer, options),
-            ...(recommended.length === 1 ? {recommended: recommended[0]!.label.slice(0, 64)} : {}),
+            user_choice: keyOf(selectedOption(answer, options)),
+            ...(recommended.length === 1 ? {recommended: keyOf(recommended[0]!.label.slice(0, 64))} : {}),
             source,
             session_id: sessionId,
             ...(questionEventId ? {question_event_id: questionEventId} : {}),

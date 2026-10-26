@@ -1,5 +1,5 @@
 /**
- * @fileoverview 将用户选择的显示文字解析为登记表选项键
+ * @fileoverview 读取问题选项的显示文字，并把用户选择解析为登记表选项键
  */
 
 // 选项行开头的字母标签
@@ -7,6 +7,17 @@ const LETTER_PREFIX = /^[A-Za-z]\s*[).:、]\s*/;
 
 // 选项行结尾的推荐标记
 const RECOMMENDED_SUFFIX = /\(recommended\)\s*$/i;
+
+/**
+ * 提取 AskUserQuestion 选项的显示文字
+ * @param options 原始选项
+ * @returns 选项显示文字
+ */
+export function optionLabels(options: Array<string | {label?: string; description?: string}>): string[] {
+    return options.map((option) => (
+        typeof option === "string" ? option : option.label || option.description || ""
+    ));
+}
 
 /**
  * 归一化选项显示文字

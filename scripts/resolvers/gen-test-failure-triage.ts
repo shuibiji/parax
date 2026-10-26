@@ -10,9 +10,6 @@ import {genTodosPolicy} from "./gen-todos-policy.ts";
  * - implement
  * - review
  * - ship
- *
- * 基线无法解析时不能再退一层去比 HEAD 因为 git diff HEAD 只回答"我有什么还没提交"
- * 已提交的分支改动不会出现在这份清单里因此"未知"和"空"必须分开
  * @returns 测试失败分流和待办处理规则
  */
 export function genTestFailureTriage(): string {

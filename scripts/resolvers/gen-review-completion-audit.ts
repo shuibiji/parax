@@ -233,7 +233,7 @@ const REVIEW_TAIL = `### Investigation Depth
 
 For each PARTIAL or NOT DONE item, investigate WHY:
 
-1. Check \`git log <base>..HEAD --oneline\` for commits that suggest the work was started, attempted, or reverted
+1. When \`DIFF_BASE\` is non-empty, check \`git log "$DIFF_BASE"..HEAD --oneline\` for commits that suggest the work was started, attempted, or reverted
 2. Read the relevant code to understand what was built instead
 3. Determine the likely reason from this list:
    - **Scope cut** — evidence of intentional removal (revert commit, removed TODO)

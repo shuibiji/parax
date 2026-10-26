@@ -493,15 +493,12 @@ function learningStats(file: string): {
  * @param now 用于计算记录年龄的当前时间
  * @returns 有效置信度
  */
-function effectiveConfidence(record: Learning, now: Date = new Date()): number {
+function effectiveConfidence(record: Learning, now: Date): number {
     const decays = record.source === "observed" || record.source === "inferred";
     if (!decays) {
         return record.confidence;
     }
     const timestamp = new Date(record.ts).getTime();
-    if (Number.isNaN(timestamp)) {
-        return record.confidence;
-    }
     const days = Math.max(0, Math.floor((now.getTime() - timestamp) / 86_400_000));
     return Math.max(0, record.confidence - Math.floor(days / 30));
 }
@@ -510,7 +507,7 @@ function effectiveConfidence(record: Learning, now: Date = new Date()): number {
  * 检索当前项目及可选跨项目经验
  *
  * @param file 当前项目经验文件路径
- * @param options 查询、类型、数量、时间和跨项目文件选项
+ * @param options 查询、类型、数量和跨项目文件选项
  * @returns 按有效置信度和时间排序的检索结果
  */
 function searchLearnings(
@@ -518,12 +515,11 @@ function searchLearnings(
     options: {
         query?: string;
         type?: LearningType;
-        limit?: number;
-        now?: Date;
+        limit: number;
         crossProjectFiles?: readonly string[];
-    } = {},
+    },
 ): Array<SearchHit & {_effectiveConfidence: number}> {
-    const now = options.now ?? new Date();
+    const now = new Date();
     const records: SearchHit[] = collapseLearnings(readLearningLedger(file));
     for (const other of options.crossProjectFiles ?? []) {
         // 跨项目记录必须显式标记为可信，先逐条筛掉不可信的，再取该项目每个类型与键的最新记录
@@ -556,25 +552,10 @@ function searchLearnings(
         if (confidenceDifference !== 0) {
             return confidenceDifference;
         }
-        const rightTimestamp = new Date(right.ts).getTime();
-        const leftTimestamp = new Date(left.ts).getTime();
-        // 无效时间排在有效时间之后
-        if (Number.isNaN(rightTimestamp) && Number.isNaN(leftTimestamp)) {
-            return 0;
-        }
-        if (Number.isNaN(rightTimestamp)) {
-            return -1;
-        }
-        if (Number.isNaN(leftTimestamp)) {
-            return 1;
-        }
-        return rightTimestamp - leftTimestamp;
+        return new Date(right.ts).getTime() - new Date(left.ts).getTime();
     });
-    const limited = typeof options.limit === "number"
-        ? list.slice(0, options.limit)
-        : list;
     // 为每条结果附加有效置信度
-    return limited.map((record) => ({
+    return list.slice(0, options.limit).map((record) => ({
         ...record,
         _effectiveConfidence: effectiveConfidence(record, now),
     }));

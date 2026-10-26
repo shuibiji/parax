@@ -276,6 +276,22 @@ describe("Claude AskUserQuestion hooks", () => {
         }
     });
 
+    test("a registered one-way question passes through even with never-ask", () => {
+        writeConfig("true");
+        writePreference("ship-test-failure-triage", "never-ask");
+        expectPassThrough(runHook(PREFERENCE_HOOK, {
+            tool_name: "AskUserQuestion",
+            cwd: repo,
+            tool_input: {
+                questions: [question(
+                    "ship-test-failure-triage",
+                    ["Fix now (recommended)", "Investigate", "Ack and ship"],
+                    "Tests failed.",
+                )],
+            },
+        }));
+    });
+
     test("question-log records native and MCP answers, strips markers, and handles unknown shapes", () => {
         writeConfig("true");
         const input = {
@@ -300,51 +316,7 @@ describe("Claude AskUserQuestion hooks", () => {
         expect(lines[1]?.user_choice).toBe("__unknown__");
     });
 
-    test("scrapes option keys from the registry whichever quote style it uses", () => {
-        /*
-         * 钩子不 import 花名册，而是从源码解析选项键。仓库当前使用双引号，测试改成
-         * 单引号后运行真实钩子，确保引号风格不会让选项键映射静默失效
-         */
-        const tree = mkdtempSync(join(tmpdir(), "parax-question-quote-"));
-        try {
-            for (const dir of ["scripts", "hosts", "lib", "bin"]) {
-                cpSync(join(ROOT, dir), join(tree, dir), {recursive: true});
-            }
-            const registry = readFileSync(join(ROOT, "scripts", "question-registry.ts"), "utf8")
-                .replace(
-                    'options: ["accept", "revise", "restart"],',
-                    "options: ['accept', 'revise', 'restart'],",
-                );
-            expect(registry).toContain("options: ['accept', 'revise', 'restart'],");
-            writeFileSync(join(tree, "scripts", "question-registry.ts"), registry);
-            writeConfig("true");
-            writePreference("plan-publication-approve", "never-ask");
-            const result = spawnSync(join(tree, "hosts", "claude", "hooks", "question-preference-hook"), [], {
-                input: JSON.stringify({
-                    tool_name: "AskUserQuestion",
-                    tool_use_id: "quote-tool",
-                    cwd: repo,
-                    tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise", "Restart"])]},
-                }),
-                encoding: "utf8",
-                timeout: 5000,
-                cwd: repo,
-                env: {...process.env, HOME: home, PARAX_STATE_ROOT: state},
-            });
-            expect(result.status).toBe(0);
-            const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
-            expect(line.user_choice).toBe("accept");
-        } finally {
-            rmSync(tree, {recursive: true, force: true});
-        }
-    });
-
     test("passes the question through when the registry file is unreadable", () => {
-        /*
-         * 钩子不 import 登记表模块，而是读文件后用正则解析
-         * import 会在钩子运行时解析模块，登记表有语法错误就在 main() 之前抛出，提问也就没法放行
-         * 这里把登记表换成坏文件，验证提问仍会放行
-         */
         const tree = mkdtempSync(join(tmpdir(), "parax-question-tree-"));
         try {
             for (const dir of ["scripts", "hosts", "lib", "bin"]) {
@@ -406,10 +378,7 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_use_id: "real-shape-tool",
             cwd: repo,
             tool_input: {questions},
-            /*
-             * Claude Code 2.1.220 的真实 PTY 响应中，answers 是“问题原文 → 选择文字”的对象，
-             * 不是旧测试夹具假定的 [{option_label: ...}] 数组
-             */
+            // 宿主按问题原文把选择文字放进 answers 对象
             tool_response: {
                 questions,
                 answers: {[questionText]: "Accept (recommended)"},
@@ -457,7 +426,7 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_input: {
                 questions: [question("plan-publication-approve", ["Accept", "Revise", "Restart"])],
             },
-            // 散文兜底路径下用户只打一个字母,宿主原样回传
+            // 宿主回传的答案只有一个字母
             tool_response: {answers: [{option_label: "B"}]},
         };
         expect(runHook(LOG_HOOK, input).status).toBe(0);
@@ -650,47 +619,6 @@ describe("Claude AskUserQuestion hooks", () => {
         expect(line.source).toBe("auq-other");
     });
 
-    test("a registry rewritten in another legal style is still understood", () => {
-        /*
-         * 花名册是常改的数据表，引号风格和把选项抽成常量都是合法写法差异
-         * 认不出条目会让用户设过的 never-ask 静默失效，却没有任何报错
-         */
-        writeConfig("true");
-        writePreference("plan-publication-approve", "never-ask");
-        const result = withRegistry(
-            [
-                ["\"plan-publication-approve\": {", "'plan-publication-approve': {"],
-                ["door_type: \"two-way\",\n        options: [\"accept\"", "door_type: 'two-way',\n        options: ['accept'"],
-                ["\"revise\", \"restart\"],", "'revise', 'restart'],"],
-            ],
-            (hook) => spawnSync(hook, [], {input: preferenceInput(), ...hookEnv()}),
-        );
-        expect(result.status).toBe(0);
-        const decision = JSON.parse(result.stdout ?? "") as {
-            hookSpecificOutput?: {permissionDecision?: string};
-        };
-        expect(decision.hookSpecificOutput?.permissionDecision).toBe("deny");
-    });
-
-    test("option keys survive when the registry references them through a constant", () => {
-        // 键写成变量后仍要能落成键:退回界面文字会让下游按键取值的统计查空。
-        writeConfig("true");
-        writePreference("plan-publication-approve", "never-ask");
-        const result = withRegistry(
-            [
-                ["        options: [\"accept\", \"revise\", \"restart\"],", "        options: PUBLICATION_OPTIONS,"],
-                [
-                    "const REGISTRY: Record<string, QuestionDef> = {",
-                    "const PUBLICATION_OPTIONS = [\"accept\", \"revise\", \"restart\"];\n\nconst REGISTRY: Record<string, QuestionDef> = {",
-                ],
-            ],
-            (hook) => spawnSync(hook, [], {input: preferenceInput(), ...hookEnv()}),
-        );
-        expect(result.status).toBe(0);
-        const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
-        expect(line.user_choice).toBe("accept");
-    });
-
     test("a registry that no longer parses stops auto-decide instead of using stale entries", () => {
         /*
          * 整份文件已经不成立时，里面的门型就不可信
@@ -706,10 +634,6 @@ describe("Claude AskUserQuestion hooks", () => {
     });
 
     test("the log hook stays fail-open when the registry file is unreadable", () => {
-        /*
-         * 提问前钩子已经验证过这条，提问后钩子也承诺任何异常都不拦会话
-         * 它静态 import 花名册时，解析失败会发生在 main() 之前
-         */
         writeConfig("true");
         const tree = mkdtempSync(join(tmpdir(), "parax-question-loghook-"));
         try {

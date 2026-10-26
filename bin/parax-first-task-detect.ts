@@ -72,9 +72,6 @@ function main(): void {
             defBranch = "main";
         }
     }
-    if (!defBranch) {
-        defBranch = "main";
-    }
     const current = git(["rev-parse", "--abbrev-ref", "HEAD"]) || "";
 
     // 特性分支存在待评审提交
@@ -105,7 +102,6 @@ function main(): void {
         // 无法读取工作树时保持静默
         process.exit(0);
     }
-    // 检查文件是否存在于仓库根目录
     /**
      * 判断仓库顶层是否存在指定文件
      * @param name 文件名
