@@ -72,8 +72,8 @@ export function parseTodosArgv(argv: readonly string[]): TodosArgvParseResult {
 }
 
 /**
- * 返回当前 Git 仓库根目录
- * @returns 真实仓库根目录
+ * 返回当前 Git 仓库最上层目录
+ * @returns 仓库最上层目录的真实路径
  */
 function repositoryRoot(): string {
     const result = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {

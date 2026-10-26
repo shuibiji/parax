@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {LEARNING_SUBCOMMANDS} from "../bin/parax-learning.ts";
 
-// 仓库根目录与隔离的用户目录
+// 仓库最上层目录与隔离的用户目录
 const ROOT = join(import.meta.dir, "..");
 let HOME = "";
 

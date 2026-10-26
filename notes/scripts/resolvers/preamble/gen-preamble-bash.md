@@ -30,7 +30,7 @@
 4. 没有带 origin 的仓库，就用项目最外层的目录名。项目最外层是当前目录往上，最外层那个带 `.git`、`.project.yaml`、`package.json`、`pyproject.toml`、`Cargo.toml`、`Gemfile` 或 `go.mod` 的目录；这些都没有时，取最外层那个带 `README`、`README.md`、`README.rst`、`LICENSE` 或 `LICENSE.md` 的目录。
 5. 前面几步都没得到非空的标识（找不到项目最外层，或最外层的目录名清理后为空），就用当前目录名；当前目录名清理后也为空，就用 `unknown`。
 
-标识只保留字母、数字、点、下划线和连字符。按第 2 到第 5 步得到的标识（不算兜底的 `unknown`）和当前目录的记录不同时，更新这条记录；环境变量给的标识和兜底的 `unknown` 都只用于这一次，不写进记录。
+标识只保留字母、数字、点、下划线和连字符。按第 2 到第 5 步得到的标识（不算兜底的 `unknown`）和当前目录的记录不同时，更新这条记录；环境变量给的标识和兜底的 `unknown` 都只用于这一次，不写进记录。记录写不进去时不影响结果，照常返回算出的标识。
 
 运行时目录里没有 bin 目录时，启动脚本打印 `PARAX_RUNTIME: unavailable` 和修复办法，不再执行后面的命令，退出码为 0；模型按安全默认值继续用户的任务：会话类型当 interactive，计划模式当未开启，一次性提示都不出（标记文件没写，等下次正常运行再提示），并告诉用户重新安装或修复 ParaX 运行时。项目标识算不出来时，启动脚本打印 ERROR 并退出，模型把报错原文告诉用户，说明项目标识为什么算不出来，然后结束本次 Skill，不执行后面的步骤。其他检查失败时按下面写的默认值继续。
 
@@ -54,7 +54,7 @@ EXPLAIN_LEVEL 读配置，不是 default 或 terse 就用 default
 EXPLAIN_PROMPTED 看标记文件是否存在；EXPLAIN_LEVEL_SET 读 is-set，不是 true 或 false 就当 false
 QUESTION_TUNING 读配置，读不到为 false
 BRANCH 读当前分支，读不到为 unknown
-SESSION_KIND 读 parax-session-kind.ts，不是两种之一就当 interactive
+SESSION_KIND 读 parax-session-kind.ts（环境变量 PARAX_SESSION_KIND 是 spawned 时输出 spawned，其余输出 interactive），不是两种之一就当 interactive
 ACTIVATED、FIRST_LOOP_SHOWN 看标记文件（打印这两个读到的值）
 没激活过 ─▶ 运行首次项目探测，结果写进 FIRST_TASK（探测失败或没识别出来就为空，继续往下）；否则为空
 写首次提示的标记（两条只走一条；状态目录不存在时先建；建目录或写标记失败都不中断）：

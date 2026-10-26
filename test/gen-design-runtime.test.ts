@@ -68,7 +68,7 @@ appendFileSync(${JSON.stringify(opened)}, process.argv[2] + "\\n");
 
 /**
  * 在隔离仓库执行命令并保留实际退出结果
- * @param fx 隔离夹具
+ * @param fx 隔离的测试环境
  * @param command 已提取的命令
  * @param env 本步骤的输入变量
  */
@@ -80,7 +80,7 @@ function run(fx: ReturnType<typeof fixture>, command: string, env: Record<string
 
 /**
  * 执行命令并要求成功退出
- * @param fx 隔离夹具
+ * @param fx 隔离的测试环境
  * @param command 已提取的命令
  * @param env 本步骤的输入变量
  */

@@ -98,6 +98,7 @@ describe("Autoplan voice fragments", () => {
         const audit = genAutoplanVoiceRules({...ctx, hostName: "codex"}, "audit");
         expect(audit).toContain('source: "unavailable"');
         expect(audit).toContain("consensusConfirmed: 0");
+        expect(audit).toContain("consensusDisagree: 0");
         expect(audit).toContain("write-autoplan");
         expect(audit).toContain("Do not publish separate voice rows");
     });

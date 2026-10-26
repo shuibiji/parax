@@ -66,7 +66,7 @@ describe("Skill invocation rewriting", () => {
 
 describe("frontmatter", () => {
     test("renames only the frontmatter name line", () => {
-        expect(rewriteSkillFrontmatterName(DOC, "parax-plan")).toContain("---\nname: parax-plan\n");
+        expect(rewriteSkillFrontmatterName(DOC, "parax-plan")).toBe(DOC.replace("name: plan\n", "name: parax-plan\n"));
         expect(rewriteSkillFrontmatterName("name: plan\n", "x")).toBe("name: plan\n");
         expect(rewriteSkillFrontmatterName("---\ntitle: x\n---\n", "x")).toBe("---\ntitle: x\n---\n");
     });
@@ -173,5 +173,8 @@ describe("paths", () => {
         expect(applyPathRewrites("bun ${PARAX_ROOT}/bin/x.ts", getHostConfig("claude"))).toBe("bun ${PARAX_ROOT}/bin/x.ts");
         expect(applyPathRewrites("Read CLAUDE.md first.", getHostConfig("codex"))).toBe("Read AGENTS.md first.");
         expect(applyPathRewrites("Read CLAUDE.md first.", getHostConfig("claude"))).toBe("Read CLAUDE.md first.");
+        const chained = hostConfig("codex");
+        chained.pathRewrites = [{from: "one", to: "two"}, {from: "two", to: "three"}];
+        expect(applyPathRewrites("one", chained)).toBe("three");
     });
 });

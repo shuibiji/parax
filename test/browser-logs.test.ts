@@ -13,15 +13,28 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {
-    appendBrowserLog,
-    appendBrowserRuntimeLog,
-    readBrowserLog,
-    readBrowserRuntimeLog,
-} from "../lib/browser-logs.ts";
+import {appendBrowserLog, appendBrowserRuntimeLog} from "../lib/browser-logs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
+
+/**
+ * 逐行解析浏览器 JSONL 日志
+ * @param path 日志路径
+ * @returns 日志记录
+ */
+function logRecords(path: string): Array<Record<string, unknown>> {
+    return readFileSync(path, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+/**
+ * 逐行取出浏览器守护进程日志的消息
+ * @param path 日志路径
+ * @returns 每行的消息
+ */
+function runtimeMessages(path: string): string[] {
+    return readFileSync(path, "utf8").trimEnd().split("\n").map((line) => line.replace(/^\[[^\]]+\] /, ""));
+}
 
 /**
  * 创建符合项目状态目录合同的浏览器日志路径
@@ -57,7 +70,7 @@ describe("Browser persistent logs", () => {
         expect(Buffer.byteLength(contents)).toBeLessThanOrEqual(512);
         expect(contents.endsWith("\n")).toBe(true);
         expect(contents.endsWith("\n\n")).toBe(false);
-        const records = readBrowserLog(path)!;
+        const records = logRecords(path);
         expect(records.at(-1)?.durationMs).toBe(99);
         expect(records[0]!.durationMs).toBeGreaterThan(0);
         expect(lstatSync(join(root, "projects", "owner-repo", "browser")).mode & 0o077).toBe(0);
@@ -113,11 +126,10 @@ describe("Browser persistent logs", () => {
         );
     });
 
-    test("returns null only for an absent optional log and rejects malformed existing bytes", () => {
+    test("rejects appends to malformed existing bytes without changing them", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-browser-log-read-"));
         roots.push(root);
         const path = browserLogPath(root, "audit.jsonl");
-        expect(readBrowserLog(path)).toBeNull();
         appendBrowserLog(path, {
             timestamp: "2026-08-29T00:00:00.000Z",
             command: "state",
@@ -137,15 +149,8 @@ describe("Browser persistent logs", () => {
             },
             {label: "invalid-json", content: "{not-json}\n"},
         ];
-        const accepted: string[] = [];
         for (const mutation of mutations) {
             writeFileSync(path, mutation.content);
-            try {
-                readBrowserLog(path);
-                accepted.push(mutation.label);
-            } catch {
-                // 非规范的已存在日志必须拒绝
-            }
             const before = readFileSync(path, "utf8");
             expect(() => appendBrowserLog(path, {
                 timestamp: "2026-08-29T00:00:01.000Z",
@@ -153,9 +158,8 @@ describe("Browser persistent logs", () => {
                 status: "ok",
                 durationMs: 2,
             })).toThrow(/log|JSON|canonical|newline|empty/i);
-            expect(readFileSync(path, "utf8")).toBe(before);
+            expect(readFileSync(path, "utf8"), mutation.label).toBe(before);
         }
-        expect(accepted).toEqual([]);
     });
 
     test("rejects malformed records and paths without changing stored bytes", () => {
@@ -216,9 +220,15 @@ describe("Browser persistent logs", () => {
         writeFileSync(target, readFileSync(path));
         rmSync(path);
         symlinkSync(target, path);
-        expect(() => readBrowserLog(path)).toThrow(/regular file|symlink/i);
+        const linked = readFileSync(target, "utf8");
+        expect(() => appendBrowserLog(path, {
+            timestamp: "2026-08-29T00:00:02.000Z",
+            command: "state",
+            status: "ok",
+            durationMs: 3,
+        })).toThrow(/regular file|symlink/i);
+        expect(readFileSync(target, "utf8")).toBe(linked);
         rmSync(target);
-        expect(() => readBrowserLog(path)).toThrow(/regular file|symlink/i);
         expect(() => appendBrowserLog(path, {
             timestamp: "2026-08-29T00:00:02.000Z",
             command: "state",
@@ -231,16 +241,15 @@ describe("Browser persistent logs", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-browser-runtime-log-"));
         roots.push(root);
         const path = browserLogPath(root, "browser.log");
+        /**
+         * 返回固定的测试时间
+         * @returns 固定时间
+         */
         const now = (): Date => new Date("2026-08-29T00:00:00.000Z");
-        expect(readBrowserRuntimeLog(path)).toBeNull();
         appendBrowserRuntimeLog(path, "stopped code=0", {now});
         expect(readFileSync(path, "utf8")).toBe(
             "[2026-08-29T00:00:00.000Z] stopped code=0\n",
         );
-        expect(readBrowserRuntimeLog(path)).toEqual([{
-            timestamp: "2026-08-29T00:00:00.000Z",
-            message: "stopped code=0",
-        }]);
         expect(() => appendBrowserRuntimeLog(path, "line\nbreak", {now})).toThrow(/message/i);
         expect(() => appendBrowserRuntimeLog(
             browserLogPath(root, "browser.log.1"),
@@ -256,7 +265,6 @@ describe("Browser persistent logs", () => {
             "not-a-runtime-log\n",
         ]) {
             writeFileSync(path, mutation);
-            expect(() => readBrowserRuntimeLog(path)).toThrow(/log|canonical|newline|text|timestamp/i);
             expect(() => appendBrowserRuntimeLog(path, "stopped code=1", {now})).toThrow();
             expect(readFileSync(path, "utf8")).toBe(mutation);
         }
@@ -273,9 +281,9 @@ describe("Browser persistent logs", () => {
             });
         }
         expect(readFileSync(path).byteLength).toBeLessThanOrEqual(256);
-        const records = readBrowserRuntimeLog(path)!;
-        expect(records.at(-1)?.message).toBe("event=19");
-        expect(records[0]?.message).not.toBe("event=0");
+        const messages = runtimeMessages(path);
+        expect(messages.at(-1)).toBe("event=19");
+        expect(messages[0]).not.toBe("event=0");
     });
 
     test("serializes concurrent writers without losing complete records", async () => {
@@ -311,11 +319,11 @@ describe("Browser persistent logs", () => {
         }));
         const exits = await Promise.all(workers.map((worker) => worker.exited));
         expect(exits).toEqual([0, 0, 0, 0]);
-        const records = readBrowserLog(path)!;
+        const records = logRecords(path);
         expect(records).toHaveLength(80);
         expect(new Set(records.map((record) => record.text)).size).toBe(80);
-        const runtimeRecords = readBrowserRuntimeLog(runtimePath)!;
+        const runtimeRecords = runtimeMessages(runtimePath);
         expect(runtimeRecords).toHaveLength(80);
-        expect(new Set(runtimeRecords.map((record) => record.message)).size).toBe(80);
+        expect(new Set(runtimeRecords).size).toBe(80);
     });
 });

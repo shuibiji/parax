@@ -66,7 +66,7 @@ function fixture() {
 
 /**
  * 在隔离仓库执行命令并要求成功退出
- * @param fx 隔离夹具
+ * @param fx 隔离的测试环境
  * @param command 已提取的命令
  * @param env 本步骤的输入变量
  */
@@ -127,6 +127,12 @@ describe("gen-design-system-policy", () => {
         expect(output).toContain("`Product Context`, `Aesthetic Direction`, `Typography`, `Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order");
         expect(output).toContain("Section values are semantic bodies, without formal headings.");
         expect(output).toContain("preserves every existing Decisions Log row in order, and appends the approved decision");
+    });
+
+    test.each(["consultation", "html", "review"])("%s states the one-line, date and separator rules for the decision input", (mode) => {
+        expect(genDesignSystemPolicy(mode).replace(/\s+/g, " ")).toContain(
+            "Keep `project` and the three `decision` values on one line each, use a real `YYYY-MM-DD` date, and keep `|` out of the decision and rationale; they become the title line and a Decisions Log table row.",
+        );
     });
 
     test("Plan output updates the approved direction only with an image approval from this round", () => {

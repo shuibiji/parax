@@ -231,7 +231,7 @@ describe("Claude AskUserQuestion hooks", () => {
         expect(hook.hookSpecificOutput?.permissionDecisionReason).toContain("your never-ask preference");
         expect(readFileSync(logFile(), "utf8")).toContain('"source":"auto-decided"');
         expect(readFileSync(logFile(), "utf8")).toContain('"tool_use_id":"tool-1-q1"');
-        // 代答这条记录同样按键落盘,与提问后钩子那条同一把尺
+        // 自动代答的记录同样按登记键保存，和提问后钩子的记录用同一套规则
         const decided = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
         expect(decided.user_choice).toBe("accept");
         expect(decided.recommended).toBe("accept");
@@ -485,7 +485,7 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_input: {
                 questions: [question("plan-publication-approve", ["Restart (recommended)", "Revise", "Accept"])],
             },
-            // 用户打 A,界面上 A 是 Restart
+            // 用户输入 A，界面上 A 对应 Restart
             tool_response: {answers: [{option_label: "A"}]},
         };
         expect(runHook(LOG_HOOK, input).status).toBe(0);
@@ -501,7 +501,7 @@ describe("Claude AskUserQuestion hooks", () => {
             tool_use_id: "oob-tool",
             cwd: repo,
             tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])]},
-            // 界面只有两项,用户打了 D:还原不到任何一行,不猜
+            // 界面只有两项，用户输入 D，对应不到任何选项，不去猜
             tool_response: {answers: [{option_label: "D"}]},
         };
         expect(runHook(LOG_HOOK, input).status).toBe(0);
@@ -523,7 +523,7 @@ describe("Claude AskUserQuestion hooks", () => {
         };
         expect(runHook(LOG_HOOK, input).status).toBe(0);
         const line = JSON.parse(readFileSync(logFile(), "utf8").trim()) as Record<string, unknown>;
-        // 没登记过就没有键可映射,如实存标签
+        // 没有登记就没有可映射的键，按原样保存标签
         expect(line.user_choice).toBe("Yes");
     });
 

@@ -65,9 +65,6 @@ export function projectRoutingInstructionPath(
     host: RoutingHost,
     projectRoot: string,
 ): string {
-    if (!isAbsolute(projectRoot) || resolve(projectRoot) !== projectRoot) {
-        throw new Error(`project root must be an absolute canonical path: ${projectRoot}`);
-    }
     return join(projectRoot, host === "codex" ? "AGENTS.md" : "CLAUDE.md");
 }
 

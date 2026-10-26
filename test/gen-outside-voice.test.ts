@@ -25,6 +25,8 @@ describe("outside voice generator", () => {
         expect(output).toContain("Do not dispatch Claude after a usable Codex result");
         expect(output).toContain("latest strict readback");
         expect(output).toContain("Apply only accepted changes");
+        expect(flat(output)).toContain("Apply only accepted changes through the same typed base, Failure Modes, Implementation Tasks, and Plan Direction writers used earlier.");
+        expect(flat(output)).toContain("Run `parax-plan.ts read-revision \"$PLAN_TEMP\"` after every Plan writer");
         expect(output).toContain("Set `outsideVoice` to `null`");
         expect(output).toContain("Phase 6 strict transaction");
         expect(output).not.toContain('"type":"outside-voice"');
@@ -91,7 +93,7 @@ describe("generated engineering outside-voice ledger command", () => {
             }
             writeFileSync(join(repo, "README.md"), "fixture\n");
             /**
-             * 在夹具仓库里执行命令
+             * 在临时测试仓库里执行命令
              * @param command 要执行的命令
              */
             const run = (command: string) => spawnSync("bash", ["-c", command], {cwd: repo, env, encoding: "utf8"});

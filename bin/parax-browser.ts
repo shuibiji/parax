@@ -462,7 +462,7 @@ export function parseBrowserArgv(
 /**
  * 读取当前运行时的包版本
  *
- * @param runtimeRoot 运行时根目录
+ * @param runtimeRoot 运行时目录
  * @returns 包版本，无法读取时返回 unknown
  */
 function packageVersion(runtimeRoot: string): string {
@@ -480,9 +480,9 @@ function packageVersion(runtimeRoot: string): string {
 }
 
 /**
- * 获取当前仓库根目录
+ * 获取当前仓库最上层目录
  *
- * @returns Git 仓库根目录，无法识别时返回当前目录
+ * @returns Git 仓库最上层目录，无法识别时返回当前目录
  */
 function repositoryRoot(): string {
     const result = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {

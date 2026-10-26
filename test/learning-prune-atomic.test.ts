@@ -22,7 +22,7 @@ let repo: string;
 let file: string;
 
 /**
- * 在夹具仓库中执行 Git 命令
+ * 在临时测试仓库中执行 Git 命令
  * @param args Git 参数
  */
 function git(...args: string[]): void {

@@ -2,7 +2,7 @@
  * @fileoverview 通过隔离子进程验证经验检索的参数解析与筛选语义
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -173,6 +173,46 @@ describe("learning search semantics", () => {
             expect(result.stderr).toContain("learning: malformed ledger");
         } finally {
             writeFileSync(OTHER_FILE, OTHER_TEXT);
+        }
+    });
+
+    test("reports a projects directory that cannot be listed instead of searching only this project", () => {
+        const projects = join(HOME, ".parax", "projects");
+        chmodSync(projects, 0o300);
+        try {
+            const result = runSearch("--cross-project");
+            expect(result.status).not.toBe(0);
+            expect(result.stderr).toContain("learning: cannot list projects");
+        } finally {
+            chmodSync(projects, 0o755);
+        }
+    });
+
+    test("reports an unreadable project ledger instead of treating it as empty", () => {
+        chmodSync(DIR, 0o000);
+        try {
+            const result = runSearch();
+            expect(result.status).not.toBe(0);
+            expect(result.stderr).toContain("learning: cannot read ledger");
+        } finally {
+            chmodSync(DIR, 0o755);
+        }
+    });
+
+    test("skips entries without a ledger but reports another project that cannot be read", () => {
+        const projects = join(HOME, ".parax", "projects");
+        const otherDir = join(projects, "acme-other-project");
+        const stray = join(projects, ".DS_Store");
+        writeFileSync(stray, "");
+        try {
+            expect(search("--cross-project").map((row) => row.key)).toContain("other-user-stated");
+            chmodSync(otherDir, 0o000);
+            const result = runSearch("--cross-project");
+            expect(result.status).not.toBe(0);
+            expect(result.stderr).toContain("learning: cannot read ledger");
+        } finally {
+            chmodSync(otherDir, 0o755);
+            rmSync(stray, {force: true});
         }
     });
 

@@ -123,7 +123,7 @@ describe("generated recovery commands", () => {
             mkdirSync(repo);
             const env = {...process.env, HOME: join(sandbox, "home"), PARAX_STATE_ROOT: join(sandbox, "state"), TMPDIR: sandbox};
             /**
-             * 在夹具仓库里运行命令
+             * 在临时测试仓库里运行命令
              * @param command 命令和参数
              * @param input 标准输入
              * @returns 退出码和输出
@@ -209,7 +209,7 @@ describe("generated recovery commands", () => {
             mkdirSync(repo);
             const env = {...process.env, HOME: join(sandbox, "home"), PARAX_STATE_ROOT: join(sandbox, "state dir"), TMPDIR: sandbox};
             /**
-             * 在夹具仓库里运行命令
+             * 在临时测试仓库里运行命令
              * @param command 命令和参数
              * @returns 退出码和输出
              */

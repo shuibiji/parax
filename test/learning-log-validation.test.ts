@@ -182,6 +182,10 @@ describe("log read and write contract", () => {
         expect(readFileSync(residue, "utf8")).toBe("not-json\n");
     });
 
+    test("rejects a multi-line insight", () => {
+        expect(log({type: "pitfall", key: "multi-line", insight: "first\nsecond", confidence: 8})).toBe(1);
+    });
+
     test("rejects a numeric key", () => {
         expect(log({type: "pitfall", key: 123, insight: "x", confidence: 8})).toBe(1);
     });

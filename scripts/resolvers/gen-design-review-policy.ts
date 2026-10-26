@@ -6,6 +6,8 @@ import {genBrowserCapabilityProbe} from "./gen-browser-capability-probe.ts";
 
 /**
  * 生成运行页面设计审计的规则
+ *
+ * 由 design-review 消费
  * @param hostName 目标宿主名称
  * @returns 运行页面审计规则
  */

@@ -9,7 +9,7 @@ import {
     readdirSync,
     rmSync,
 } from "node:fs";
-import {basename, dirname, isAbsolute, join, resolve} from "node:path";
+import {dirname, join} from "node:path";
 
 import {readDesignApproval} from "./design-artifact.ts";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
@@ -538,23 +538,6 @@ export function inspectDesignSystem(target: string): DesignSystemInspection {
 }
 
 /**
- * 校验正式设计系统路径
- * @param target 目标文件路径
- * @returns 规范绝对路径
- */
-function canonicalDesignSystemTarget(target: string): string {
-    const canonical = resolve(target);
-    if (
-        !isAbsolute(target)
-        || canonical !== target
-        || basename(target) !== "DESIGN.md"
-    ) {
-        throw new Error(`design system target must be an absolute canonical DESIGN.md path: ${target}`);
-    }
-    return canonical;
-}
-
-/**
  * 清理中断后留下的已知原子临时文件
  * @param target 正式设计系统路径
  */
@@ -581,7 +564,7 @@ export function writeDesignSystem(options: {
     changed: boolean;
     approvalMode: "run" | "text";
 } {
-    const target = canonicalDesignSystemTarget(options.target);
+    const target = options.target;
     const design = parseDesignSystem(options.content);
     if ((options.approvalRunDir ? 1 : 0) + (options.textApproved ? 1 : 0) !== 1) {
         throw new Error("DESIGN.md write requires exactly one run or text approval mode");
@@ -640,7 +623,7 @@ export function writeDesignSystemInput(options: {
     changed: boolean;
     approvalMode: "run" | "text";
 } {
-    const target = canonicalDesignSystemTarget(options.target);
+    const target = options.target;
     const inspected = inspectDesignSystem(target);
     if (inspected.status === "invalid") {
         throw new Error(`invalid existing DESIGN.md: ${inspected.errors.join("; ")}`);

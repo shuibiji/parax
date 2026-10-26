@@ -45,7 +45,7 @@ function git(repo: string, ...args: string[]): void {
 
 /**
  * 创建决定日志使用的隔离仓库和状态目录
- * @returns 隔离夹具
+ * @returns 隔离的测试环境
  */
 function fixture(): Fixture {
     const root = mkdtempSync(join(tmpdir(), "parax-decision-"));
@@ -85,7 +85,7 @@ function decisionJson(value: Record<string, unknown>): string {
 
 /**
  * 执行决定日志 CLI
- * @param fx 隔离夹具
+ * @param fx 隔离的测试环境
  * @param args 命令参数
  * @returns 退出状态和输出
  */
@@ -133,7 +133,7 @@ function decision(overrides: Record<string, unknown> = {}): Record<string, unkno
 
 /**
  * 读取事件日志中的合法 JSON 行
- * @param fx 隔离夹具
+ * @param fx 隔离的测试环境
  * @returns 事件记录
  */
 function events(fx: Fixture): Array<Record<string, unknown>> {
@@ -149,7 +149,7 @@ function events(fx: Fixture): Array<Record<string, unknown>> {
 
 /**
  * 读取有效决定快照
- * @param fx 隔离夹具
+ * @param fx 隔离的测试环境
  * @returns 有效决定
  */
 function active(fx: Fixture): Array<Record<string, unknown>> {

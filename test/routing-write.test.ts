@@ -27,7 +27,7 @@ import {
     writeRoutingInstructions,
 } from "../lib/routing-write.ts";
 
-// 仓库根目录
+// 仓库最上层目录
 const ROOT = join(import.meta.dir, "..");
 // 路由写入命令
 const CLI = join(ROOT, "bin", "parax-routing-write.ts");

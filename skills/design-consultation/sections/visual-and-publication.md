@@ -260,7 +260,9 @@ Plan's strict snapshot when applicable. Merge every still-valid section body wit
 proposal and actual approved-image values. Stage one temporary JSON object with exactly these fields in order:
 `project`, `product_context`, `aesthetic_direction`, `typography`, `color`, `spacing`,
 `layout`, `motion`, and `decision`. The nested `decision` has only `date`, `decision`, and
-`rationale`. Record only confirmed design choices and their rationale in `decision`.
+`rationale`. Keep `project` and the three `decision` values on one line each, use a real
+`YYYY-MM-DD` date, and keep `|` out of the decision and rationale; they become the title line and a
+Decisions Log table row. Record only confirmed design choices and their rationale in `decision`.
 Keep confirmation and publication progress in the conversation, outside the document.
 Section values are semantic bodies, without formal headings. TypeScript renders the
 fixed Markdown structure, preserves every existing Decisions Log row in order, and appends the

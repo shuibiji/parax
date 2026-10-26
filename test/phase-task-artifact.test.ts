@@ -57,7 +57,7 @@ function git(repo: string, ...args: string[]): void {
 
 /**
  * 创建规范 SLUG 产物目录和计划
- * @returns 隔离夹具
+ * @returns 隔离的测试环境
  */
 function fixture(): Fixture {
     const root = mkdtempSync(join(tmpdir(), "parax-phase-tasks-"));
@@ -100,8 +100,8 @@ function fixture(): Fixture {
 }
 
 /**
- * 将规范任务节点写入夹具计划
- * @param fx 隔离夹具
+ * 将规范任务节点写入测试计划文件
+ * @param fx 隔离的测试环境
  * @param phase 任务来源阶段
  * @param tasks 任务语义值
  */
@@ -140,7 +140,7 @@ function writePlan(
 
 /**
  * 执行阶段任务 CLI
- * @param fx 隔离夹具
+ * @param fx 隔离的测试环境
  * @param args CLI 参数
  * @returns 子进程结果
  */
@@ -160,7 +160,7 @@ function run(fx: Fixture, ...args: string[]): {status: number; stdout: string; s
 
 /**
  * 执行计划产物 CLI
- * @param fx 隔离夹具
+ * @param fx 隔离的测试环境
  * @param args CLI 参数
  * @returns 子进程结果
  */
@@ -180,7 +180,7 @@ function runPlan(fx: Fixture, ...args: string[]): {status: number; stdout: strin
 
 /**
  * 列出已发布阶段任务文件
- * @param fx 隔离夹具
+ * @param fx 隔离的测试环境
  * @returns 排序后的文件名
  */
 function taskFiles(fx: Fixture): string[] {
@@ -191,7 +191,7 @@ function taskFiles(fx: Fixture): string[] {
 
 /**
  * 创建完整计划暂存修订
- * @param fx 隔离夹具
+ * @param fx 隔离的测试环境
  * @returns 暂存计划路径
  */
 function stagePlan(fx: Fixture): string {
@@ -490,7 +490,7 @@ describe("phase task artifact publication", () => {
 
 /**
  * 写入设计评审的闭合任务输入
- * @param fx 隔离夹具
+ * @param fx 隔离的测试环境
  * @param value 闭合任务语义输入
  * @returns 受管任务输入路径
  */
@@ -712,6 +712,30 @@ describe("phase task aggregation", () => {
             files: ["src/product.ts"],
             verify: "bun test test/product.test.ts",
         }]);
+    });
+
+    test("stops aggregation when the branch or recent commits cannot be read", () => {
+        const fx = fixture();
+        writePlan(fx, "plan-review", [{priority: "P2", component: "shared", title: "Read history",
+            finding: "Confirmed implementation work", effortHuman: "~1h", effortCc: "~15min",
+            files: ["src/shared.ts"], verify: "bun test"}]);
+        expect(run(fx, "publish", "plan-review", fx.plan, fx.plan).status).toBe(0);
+        const staged = stagePlan(fx);
+        const before = readFileSync(staged, "utf8");
+        const fakeBin = join(fx.root, "fake-git");
+        mkdirSync(fakeBin);
+        writeFileSync(
+            join(fakeBin, "git"),
+            `#!/bin/sh\nif [ "$1" = "$FAIL_GIT" ]; then\n    exit 128\nfi\nexec "${Bun.which("git")}" "$@"\n`,
+            {mode: 0o755},
+        );
+        for (const subcommand of ["log", "branch"]) {
+            const failing = {...fx, env: {...fx.env, PATH: `${fakeBin}:${fx.env.PATH}`, FAIL_GIT: subcommand}};
+            const result = run(failing, "aggregate-staged", fx.plan, staged);
+            expect(result.status, subcommand).not.toBe(0);
+            expect(result.stderr).toContain("PHASE_TASKS:");
+            expect(readFileSync(staged, "utf8")).toBe(before);
+        }
     });
 
     test("selects latest phase runs and deduplicates exact tasks by priority", () => {

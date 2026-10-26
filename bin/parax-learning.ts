@@ -1,7 +1,7 @@
 /**
  * @fileoverview 管理项目经验记录的写入、删除与检索
  */
-import {existsSync, readFileSync, readdirSync, rmSync} from "node:fs";
+import {existsSync, readFileSync, readdirSync, rmSync, statSync} from "node:fs";
 import {dirname} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
@@ -189,6 +189,9 @@ function sameLearningContent(left: Learning, right: Learning): boolean {
 function logLearning(file: string, record: LearningInput): void {
     validateLearningInputFields(record as Record<string, unknown>);
     validateLearning(record);
+    if (/[\r\n]/.test(record.insight)) {
+        throw new RangeError("learning: insight must be one line");
+    }
     const timestamp = new Date().toISOString().slice(0, 10);
     // 跨项目信任只由记录来源决定
     const trusted = record.source === "user-stated";
@@ -383,13 +386,13 @@ function parseLearningLedger(text: string, file: string): Learning[] {
  */
 function readLearningLedger(file: string): Learning[] {
     const target = expandTilde(file);
-    if (!existsSync(target)) {
-        return [];
-    }
     let text: string;
     try {
         text = readFileSync(target, "utf8");
     } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return [];
+        }
         throw new Error(`learning: cannot read ledger ${target}: ${(error as Error).message}`);
     }
     return parseLearningLedger(text, target);
@@ -419,8 +422,11 @@ function crossProjectFiles(currentSlug: string): string[] {
     let entries: string[];
     try {
         entries = readdirSync(root);
-    } catch {
-        return [];
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return [];
+        }
+        throw new Error(`learning: cannot list projects ${root}: ${(error as Error).message}`);
     }
     const files: string[] = [];
     for (const name of entries.sort()) {
@@ -428,9 +434,17 @@ function crossProjectFiles(currentSlug: string): string[] {
             continue;
         }
         const file = `${root}/${name}/learnings.jsonl`;
-        if (existsSync(file)) {
-            files.push(file);
+        try {
+            statSync(file);
+        } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            // 没有账本，或这一项不是目录
+            if (code === "ENOENT" || code === "ENOTDIR") {
+                continue;
+            }
+            throw new Error(`learning: cannot read ledger ${file}: ${(error as Error).message}`);
         }
+        files.push(file);
         if (files.length >= 5) {
             break;
         }

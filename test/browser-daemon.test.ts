@@ -15,7 +15,6 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright";
 
-import {readBrowserRuntimeLog} from "../lib/browser-logs.ts";
 import {type BrowserRequest} from "../lib/browser-commands.ts";
 import {
     browserDaemonStatus,
@@ -44,7 +43,7 @@ const executablePath = [
 ].find((candidate): candidate is string => typeof candidate === "string" && existsSync(candidate));
 
 /**
- * 创建浏览器守护进程测试夹具
+ * 创建浏览器守护进程的测试环境
  * @returns 临时路径和项目标识
  */
 function fixture(): {root: string; stateRoot: string; repo: string; slug: string} {
@@ -294,7 +293,8 @@ describe("browser daemon process", () => {
         await daemon.stop();
         expect(existsSync(paths.daemonFile)).toBe(false);
         expect(stopped).toBe(1);
-        expect(readBrowserRuntimeLog(paths.logFile)?.map((record) => record.message)).toEqual([
+        expect(readFileSync(paths.logFile, "utf8").trimEnd().split("\n")
+            .map((line) => line.replace(/^\[[^\]]+\] /, ""))).toEqual([
             "stopped code=0",
         ]);
     });

@@ -135,7 +135,7 @@ export function codexHome(env: NodeJS.ProcessEnv = process.env): string {
 
 /**
  * 返回 ParaX Codex 插件使用的全部路径
- * @param runtimeRoot Codex 持久运行时根目录
+ * @param runtimeRoot Codex 持久运行时目录
  * @param identity 插件身份
  * @param env 进程环境
  * @returns 插件路径
@@ -568,7 +568,7 @@ export function setCodexPluginEnabled(
 
 /**
  * 注册或刷新 ParaX Codex 插件
- * @param runtimeRoot Codex 持久运行时根目录
+ * @param runtimeRoot Codex 持久运行时目录
  * @param identity 插件身份
  * @param cwd 命令工作目录
  * @param env 进程环境
@@ -636,7 +636,7 @@ export function syncCodexPlugin(
 
 /**
  * 删除归 ParaX 所有的 Codex 插件和市场注册
- * @param runtimeRoot Codex 持久运行时根目录
+ * @param runtimeRoot Codex 持久运行时目录
  * @param identity 插件身份
  * @param cwd 命令工作目录
  * @param env 进程环境

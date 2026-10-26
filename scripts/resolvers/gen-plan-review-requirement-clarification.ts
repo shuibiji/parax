@@ -5,7 +5,7 @@
 /**
  * 生成 Plan Review 前提挑战阶段使用的完整需求重梳规则
  *
- * 父流程保留同一 Plan 的决定、修订和发布权限，Autoplan 内沿用编排方的决定规则
+ * 由 plan-review 消费。父流程保留同一 Plan 的决定、修订和发布权限，Autoplan 内沿用编排方的决定规则
  * @returns 借用步骤、字段权限、写回方式和复核统计规则
  */
 export function genPlanReviewRequirementClarification(): string {

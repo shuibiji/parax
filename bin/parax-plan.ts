@@ -129,8 +129,8 @@ function gitOutput(args: string[], cwd: string): string | null {
 }
 
 /**
- * 读取当前仓库根目录
- * @returns 规范仓库根目录
+ * 读取当前仓库最上层目录
+ * @returns 仓库最上层目录的规范路径
  */
 function repositoryRoot(): string {
     const root = gitOutput(["rev-parse", "--show-toplevel"], process.cwd());
@@ -157,7 +157,7 @@ function planTimestamp(value: Date): string {
 
 /**
  * 解析当前项目的规范计划目录
- * @param root 仓库根目录
+ * @param root 仓库最上层目录
  * @returns 项目计划目录
  */
 function projectPlanDir(root: string): string {

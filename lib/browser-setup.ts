@@ -103,7 +103,7 @@ export function resolveBrowserExecutablePath(
 
 /**
  * 检查运行时中的 Chromium 并保留启动错误
- * @param runtimeRoot ParaX 运行时根目录
+ * @param runtimeRoot ParaX 运行时目录
  * @param env 浏览器启动环境
  * @returns Chromium 启动结果
  */
@@ -137,7 +137,7 @@ export function probeBrowserChromiumDetailed(
 
 /**
  * 检查浏览器能力是否可用
- * @param runtimeRoot ParaX 运行时根目录
+ * @param runtimeRoot ParaX 运行时目录
  * @param env 浏览器启动环境
  * @returns 可供所有调用方消费的能力状态
  */
@@ -159,7 +159,7 @@ export function probeBrowserCapability(
 
 /**
  * 检查运行时中的 Chromium 是否能够启动
- * @param runtimeRoot ParaX 运行时根目录
+ * @param runtimeRoot ParaX 运行时目录
  * @returns Chromium 是否能够启动
  */
 export function probeBrowserChromium(runtimeRoot: string): boolean {
@@ -168,7 +168,7 @@ export function probeBrowserChromium(runtimeRoot: string): boolean {
 
 /**
  * 安装运行时使用的 Playwright Chromium
- * @param runtimeRoot ParaX 运行时根目录
+ * @param runtimeRoot ParaX 运行时目录
  * @param quiet 是否隐藏安装过程输出
  * @returns 安装命令是否成功
  */
@@ -183,7 +183,7 @@ export function installBrowserChromium(runtimeRoot: string, quiet = false): bool
 
 /**
  * 异步安装 Chromium 并隐藏下载过程中的冗长输出
- * @param runtimeRoot ParaX 运行时根目录
+ * @param runtimeRoot ParaX 运行时目录
  * @returns Chromium 安装结果
  */
 export async function installBrowserChromiumDetailed(

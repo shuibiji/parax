@@ -166,6 +166,10 @@ describe("entry points with an invalid host config", () => {
                 expect(original).toContain(`displayName: "${name}"`);
                 writeFileSync(file, original.replace(`displayName: "${name}"`, 'displayName: ""'));
             }
+            const codexFile = join(source, "hosts", "codex.ts");
+            const codexSource = readFileSync(codexFile, "utf8");
+            expect(codexSource).toContain('globalSkillRoot: ".codex/skills"');
+            writeFileSync(codexFile, codexSource.replace('globalSkillRoot: ".codex/skills"', 'globalSkillRoot: ""'));
             const env = lifecycleEnvironment(sandbox);
             const installed = [
                 join(env.CLAUDE_CONFIG_DIR, "skills", "parax", "SKILL.md"),
@@ -187,7 +191,10 @@ describe("entry points with an invalid host config", () => {
                 expect(result.exitCode, entry).toBe(1);
                 expect(result.stdout.toString(), entry).toBe("");
                 expect(result.stderr.toString(), entry).toBe(
-                    "host-config: [claude] displayName is required\nhost-config: [codex] displayName is required\n",
+                    "host-config: [claude] displayName is required\nhost-config: [codex] displayName is required\n"
+                    + "host-config: [codex] install.globalSkillRoot '' contains invalid characters\n"
+                    + "host-config: [codex] install.globalSkillRoot '' must be a non-empty repo-relative path"
+                    + " without '.'/'..' segments or a leading '/'\n",
                 );
                 for (const file of installed) {
                     expect(readFileSync(file, "utf8"), `${entry}: ${file}`).toBe("installed\n");

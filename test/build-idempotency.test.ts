@@ -17,7 +17,7 @@ afterAll(() => {
 
 /**
  * 创建可独立构建的仓库骨架
- * @returns 隔离仓库根目录
+ * @returns 隔离仓库的最上层目录
  */
 function sandbox(): string {
     const root = mkdtempSync(join(tmpdir(), "parax-build-idem-"));
@@ -30,7 +30,7 @@ function sandbox(): string {
 
 /**
  * 在隔离仓库中运行生产构建器
- * @param root 隔离仓库根目录
+ * @param root 隔离仓库的最上层目录
  */
 function runBuild(root: string): void {
     const result = Bun.spawnSync(["bun", join(root, "scripts", "gen-skill-docs.ts")], {
@@ -44,7 +44,7 @@ function runBuild(root: string): void {
 
 /**
  * 读取全部生成产物
- * @param root 隔离仓库根目录
+ * @param root 隔离仓库的最上层目录
  * @returns 相对路径和正文映射
  */
 function snapshot(root: string): Map<string, string> {

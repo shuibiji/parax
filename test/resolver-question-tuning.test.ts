@@ -25,9 +25,9 @@ const claude = (): string => genQuestionTuning("plan-tune", RUNTIME_ROOT, BIN, "
 const codex = (): string => genQuestionTuning("plan-tune", RUNTIME_ROOT, BIN, "codex");
 
 /**
- * 压平散文换行以便断言
+ * 把散文里的连续空白换成一个空格，便于断言
  * @param text 原始散文
- * @returns 压平后的散文
+ * @returns 连续空白换成一个空格后的散文
  */
 const flat = (text: string): string => text.replace(/\s+/g, " ");
 
@@ -44,14 +44,14 @@ const REAL_COMMANDS = [
 ];
 
 /**
- * 只有装了钩子才成立的**指令**。判据取具体机制名,不取 AUTO_DECIDE 这类词——
- * 提问格式段落里也会提到它(解释 `(recommended)` 标签为什么必须留),那是说明不是承诺,
- * 拿词当判据会把无辜的段落一起判死。
+ * 只有装了钩子才成立的指令
+ *
+ * 判断依据用具体机制名，不用 AUTO_DECIDE 这类词：提问格式段落解释 `(recommended)` 标签为什么必须保留时也会提到它，那只是说明，用这类词判断会把正常段落一起判错。
  */
 const HOOK_ONLY = [
     "PostToolUse hook",
     "PreToolUse enforcement hook",
-    // claude 侧钩子是已答问题的唯一写入方;codex 没有钩子,这条反过来就是"没人写日志"。
+    // 已答问题在 Claude 侧只由钩子记录，Codex 没有钩子，带上这句就没人记录
     "do NOT log answered questions yourself",
 ];
 
@@ -124,6 +124,12 @@ describe("question tuning host distribution", () => {
             expect(output).not.toContain('say: "Auto-decided');
             expect(output).not.toContain('offer once after the answer: "Tune this question');
         }
+    });
+
+    test("each host states the record source and question id marker for its answer paths", () => {
+        expect(flat(codex())).toContain('"source":"auto-decided"');
+        expect(flat(codex())).toContain('"source":"agent"');
+        expect(claude()).toContain("<parax-qid:{question_id}>");
     });
 
     test("Codex output shares one event id across direct and imported records", () => {

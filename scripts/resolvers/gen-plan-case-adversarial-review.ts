@@ -11,7 +11,7 @@ import {
 /**
  * 生成 Plan Case 阶段的独立复核说明
  *
- * 由 Plan Case 流程在准备检查和反证后、完整主审前消费
+ * 由 plan-case-review 在准备检查和反证后、完整主审前消费
  * @param ctx 构建上下文
  * @returns 独立复核说明
  */

@@ -58,19 +58,11 @@ describe("appendJsonl and readJsonl", () => {
         ]);
     });
 
-    test("returns empty for missing and unreadable paths", () => {
+    test("returns empty for a missing path and reports a path that cannot be read", () => {
         expect(readJsonl(join(sandbox, "missing.jsonl"))).toEqual([]);
         const directory = join(sandbox, "not-a-file");
         mkdirSync(directory);
-        const warnings: string[] = [];
-        const originalWarn = console.warn;
-        console.warn = (...args: unknown[]) => warnings.push(args.join(" "));
-        try {
-            expect(readJsonl(directory)).toEqual([]);
-        } finally {
-            console.warn = originalWarn;
-        }
-        expect(warnings.join("\n")).toContain("cannot read, returning empty");
+        expect(() => readJsonl(directory)).toThrow("cannot read");
     });
 
     test("skips malformed lines and partial tails while preserving valid records", () => {

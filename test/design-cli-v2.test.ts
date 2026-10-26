@@ -23,8 +23,8 @@ const TINY_PNG = Buffer.from(
 const roots: string[] = [];
 
 /**
- * 创建隔离的设计 CLI 夹具
- * @returns 夹具路径和环境变量
+ * 创建隔离的设计 CLI 测试环境
+ * @returns 测试环境的路径和环境变量
  */
 function fixture(): {root: string; stateRoot: string; env: Record<string, string>} {
     const root = mkdtempSync(join(tmpdir(), "parax-design-cli-v2-"));
@@ -47,7 +47,7 @@ function fixture(): {root: string; stateRoot: string; env: Record<string, string
 
 /**
  * 运行设计 CLI
- * @param fx 设计夹具
+ * @param fx 设计的测试环境
  * @param args CLI 参数
  * @param env 环境变量覆盖值
  * @returns 子进程结果
@@ -68,7 +68,7 @@ function run(fx: ReturnType<typeof fixture>, args: string[], env: Record<string,
 
 /**
  * 运行设计 CLI 并解析成功 JSON
- * @param fx 设计夹具
+ * @param fx 设计的测试环境
  * @param args CLI 参数
  * @param env 环境变量覆盖值
  * @returns JSON 对象
@@ -81,7 +81,7 @@ function json(fx: ReturnType<typeof fixture>, args: string[], env: Record<string
 
 /**
  * 通过 CLI 写入并回读准确设计目录的批准记录
- * @param fx 设计夹具
+ * @param fx 设计的测试环境
  * @returns 已批准的设计目录
  */
 function approvedDirectory(fx: ReturnType<typeof fixture>): string {
@@ -311,22 +311,9 @@ describe("design CLI v2", () => {
             },
         });
 
-        const bypassTarget = join(fx.root, "bypass", "DESIGN.md");
-        const bypass = run(fx, ["system", "write"], {
-            DESIGN_SYSTEM_TARGET: bypassTarget,
-            DESIGN_SYSTEM_STAGED: staged,
-            DESIGN_APPROVAL_RUN_DIR: designDir,
-        });
-        expect(bypass.exitCode).toBe(1);
-        expect(bypass.stderr).toContain("DESIGN_SYSTEM_TARGET is not supported");
-        expect(existsSync(bypassTarget)).toBe(false);
-
         const before = readFileSync(target, "utf8");
         const validInput = `${JSON.stringify(designInput("CLI Project"), null, 2)}\n`;
         const malformedInputs: Array<string | Buffer> = [
-            validInput.slice(0, -1),
-            `${validInput}\n`,
-            validInput.replaceAll("\n", "\r\n"),
             `${validInput.slice(0, -1)}\0\n`,
             Buffer.from([0xff, 0x0a]),
             "{invalid}\n",

@@ -212,8 +212,8 @@ describe("parax-question-preference storage and origin gate", () => {
     }
 
     const unknown = writePref("q-one", "never-ask", "anonymous");
-    expect(unknown.exitCode).toBe(1);
-    expect(unknown.stderr).toContain("invalid source");
+    expect(unknown.exitCode).toBe(2);
+    expect(unknown.stderr).toContain("not user-originated");
     expect(existsSync(join(stateRoot, "projects"))).toBe(false);
   });
 
@@ -311,7 +311,7 @@ describe("parax-question-preference storage and origin gate", () => {
       expect(run("--clear", "q-one").exitCode).toBe(1);
     }
 
-    // 不带 id 的 --clear 是既有的重置出口,任何坏根节点都能靠它恢复
+    // 不带 id 的 --clear 是现有的整体重置方式，根节点坏了也能靠它恢复
     expect(run("--clear").exitCode).toBe(0);
     expect(readFileSync(file, "utf8")).toBe("{}\n");
   });

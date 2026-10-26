@@ -259,7 +259,7 @@ function selectedOption(
     answer: string,
     options: Array<{letter: string; label: string}>,
 ): string {
-    const letter = /^\s*([A-Z])\b/i.exec(answer)?.[1]?.toUpperCase();
+    const letter = /^\s*([A-Z])\b/.exec(answer)?.[1];
     if (letter) {
         const selected = options.find((option) => option.letter === letter);
         return (selected?.label ?? letter).slice(0, 64);

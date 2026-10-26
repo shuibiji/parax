@@ -146,7 +146,11 @@ function writeCache(path: string, slug: string): void {
         writeFileSync(temp, slug);
         renameSync(temp, path);
     } catch {
-        rmSync(temp, {force: true});
+        try {
+            rmSync(temp, {force: true});
+        } catch {
+            // 临时文件删不掉也照常返回已算出的项目代号
+        }
     }
 }
 

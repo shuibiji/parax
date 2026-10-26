@@ -68,6 +68,7 @@ describe("shared audit rules", () => {
         expect(output).toContain("File missing → NOT DONE");
         expect(output).toContain("check it with `[ -f <path> ]` when its repository is reachable");
         expect(output).toContain("An existing file completes only an existence-only requirement.");
+        expect(output).toContain("Path unreachable → UNVERIFIABLE (cite what needs manual check).");
     });
 
     test.each(["review", "ship"] as const)("%s preserves content checks for concrete paths", (mode) => {
@@ -75,6 +76,7 @@ describe("shared audit rules", () => {
         const pathRule = output.split("**Path concreteness rule.**")[1]!.split("**Honesty rule.**")[0]!;
         expect(pathRule).toContain("Content and functionality requirements keep their own verification rules");
         expect(pathRule).toContain("file existence cannot override a failed check or turn UNVERIFIABLE into DONE");
+        expect(output).toContain("A passing validator promotes the item from UNVERIFIABLE to DONE");
         expect(output).toContain("a failing one demotes to NOT DONE");
         expect(output).toContain("No validator available: classify UNVERIFIABLE");
         expect(output).toContain("that existence check does not replace content or functionality verification");

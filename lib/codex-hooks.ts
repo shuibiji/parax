@@ -78,7 +78,7 @@ function readHooksConfig(path: string): CodexHooksConfig {
 
 /**
  * 返回安装后的 Codex safety Hook 命令
- * @param runtimeRoot Codex ParaX 运行时根目录
+ * @param runtimeRoot Codex ParaX 运行时目录
  * @returns 带安全引号的命令
  */
 function safetyHookCommand(runtimeRoot: string): string {
@@ -88,7 +88,7 @@ function safetyHookCommand(runtimeRoot: string): string {
 /**
  * 判断命令是否属于给定 ParaX 运行时
  * @param command Hook 命令
- * @param runtimeRoots 可确认所有权的运行时根目录
+ * @param runtimeRoots 可确认所有权的运行时目录
  * @returns 是否属于 ParaX
  */
 function isOwnedCommand(command: unknown, runtimeRoots: readonly string[]): boolean {
@@ -177,7 +177,7 @@ function isExpectedHookEntry(
 /**
  * 从配置中删除指定 ParaX 运行时的 Hook 命令
  * @param config Codex Hook 配置
- * @param runtimeRoots 可确认所有权的运行时根目录
+ * @param runtimeRoots 可确认所有权的运行时目录
  * @returns 删除的命令数量
  */
 function stripOwnedHooks(
@@ -224,7 +224,7 @@ function stripOwnedHooks(
 
 /**
  * 生成 ParaX Codex Hook 条目
- * @param runtimeRoot Codex ParaX 运行时根目录
+ * @param runtimeRoot Codex ParaX 运行时目录
  * @returns 按事件分组的三个 Hook 条目
  */
 function paraxHookEntries(runtimeRoot: string): Record<string, unknown[]> {
@@ -247,7 +247,7 @@ function paraxHookEntries(runtimeRoot: string): Record<string, unknown[]> {
 /**
  * 统计指定运行时拥有的 Hook 命令
  * @param config Codex Hook 配置
- * @param runtimeRoots 可确认所有权的运行时根目录
+ * @param runtimeRoots 可确认所有权的运行时目录
  * @returns Hook 命令数量
  */
 function countOwnedHooks(
@@ -274,7 +274,7 @@ function countOwnedHooks(
 /**
  * 统计当前运行时处于正确事件和匹配器下的 Hook
  * @param config Codex Hook 配置
- * @param runtimeRoot 当前 Codex ParaX 运行时根目录
+ * @param runtimeRoot 当前 Codex ParaX 运行时目录
  * @returns 正确安装的 Hook 条目数量
  */
 function countExpectedHooks(config: CodexHooksConfig, runtimeRoot: string): number {
@@ -307,9 +307,9 @@ function countExpectedHooks(config: CodexHooksConfig, runtimeRoot: string): numb
 
 /**
  * 检查用户级 ParaX Codex Hooks 的安装状态
- * @param runtimeRoot 当前 Codex ParaX 运行时根目录
+ * @param runtimeRoot 当前 Codex ParaX 运行时目录
  * @param codexHome Codex 配置根目录
- * @param legacyRuntimeRoots 可确认所有权的旧运行时根目录
+ * @param legacyRuntimeRoots 可确认所有权的旧运行时目录
  * @returns Hook 安装状态
  */
 export function inspectCodexHooks(
@@ -328,9 +328,9 @@ export function inspectCodexHooks(
 
 /**
  * 安装用户级 ParaX Codex Hooks
- * @param runtimeRoot Codex ParaX 运行时根目录
+ * @param runtimeRoot Codex ParaX 运行时目录
  * @param codexHome Codex 配置根目录
- * @param legacyRuntimeRoots 可迁移的旧运行时根目录
+ * @param legacyRuntimeRoots 可迁移的旧运行时目录
  * @returns 写入状态
  */
 export function installCodexHooks(
@@ -365,7 +365,7 @@ export function installCodexHooks(
 
 /**
  * 移除用户级 ParaX Codex Hooks
- * @param runtimeRoots 可确认所有权的运行时根目录
+ * @param runtimeRoots 可确认所有权的运行时目录
  * @param codexHome Codex 配置根目录
  * @returns 删除状态
  */

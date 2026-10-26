@@ -112,8 +112,6 @@ const CODEX_HOME = resolve(process.env["CODEX_HOME"] ?? join(HOME, ".codex"));
 const CLAUDE_RUNTIME = join(HOME, CLAUDE_HOST.globalRoot);
 // Codex 自管运行时目录
 const CODEX_RUNTIME = join(HOME, CODEX_HOST.globalRoot);
-// Codex 全局 Skill 发现目录
-const CODEX_SKILLS_DIR = codexSkillsDirectory();
 // 旧版 Codex 递归运行时目录
 const LEGACY_CODEX_RUNTIME = join(HOME, ".codex", "skills", "parax");
 // 旧版 Codex 插件身份
@@ -261,12 +259,13 @@ function ownedClaudeSkills(): string[] {
  * @returns 可安全删除的 Codex 技能路径
  */
 function ownedCodexSkills(): string[] {
-    if (!existsSync(CODEX_SKILLS_DIR)) {
+    const directory = codexSkillsDirectory();
+    if (!existsSync(directory)) {
         return [];
     }
-    return readdirSync(CODEX_SKILLS_DIR)
+    return readdirSync(directory)
         .filter((entry) => entry.startsWith("parax-") && entry !== "parax")
-        .map((entry) => join(CODEX_SKILLS_DIR, entry))
+        .map((entry) => join(directory, entry))
         .filter(isOwnedCodexSkill);
 }
 

@@ -10,7 +10,7 @@ import {genCaptureLearnings} from "../scripts/resolvers/gen-capture-learnings.ts
 import {isKnownKey, resolveGet, validateSet} from "../bin/parax-config.ts";
 import {genPriorLearnings} from "../scripts/resolvers/gen-prior-learnings.ts";
 
-// 仓库根目录
+// 仓库最上层目录
 const ROOT = join(import.meta.dir, "..");
 // 经验命令行源码
 const BIN_SOURCE = readFileSync(join(ROOT, "bin/parax-learning.ts"), "utf8");

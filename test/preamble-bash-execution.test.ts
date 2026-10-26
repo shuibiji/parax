@@ -122,8 +122,9 @@ describe("preamble Bash execution", () => {
                 stderr: "pipe",
             });
             expect(child.exitCode).toBe(0);
-            expect(child.stdout.toString()).toContain("PARAX_RUNTIME: unavailable");
-            expect(child.stdout.toString()).not.toContain("SLUG:");
+            const statusLines = child.stdout.toString().split("\n").filter((line) => /^[A-Z_]+: /.test(line));
+            expect(statusLines).toHaveLength(1);
+            expect(statusLines[0]).toStartWith("PARAX_RUNTIME: unavailable");
             expect(existsSync(join(isolatedHome, ".parax", "projects"))).toBe(false);
         } finally {
             rmSync(isolatedHome, {recursive: true, force: true});

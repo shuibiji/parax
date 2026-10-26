@@ -107,8 +107,8 @@ export function isParaxPackageName(value: unknown): value is string {
 }
 
 /**
- * 读取运行时根目录中的 ParaX 包名
- * @param root 运行时根目录
+ * 读取运行时目录中的 ParaX 包名
+ * @param root 运行时目录
  * @returns ParaX 包名或空值
  */
 export function readParaxPackageName(root: string): string | null {
@@ -145,7 +145,7 @@ export function pathEntryExists(path: string): boolean {
 
 /**
  * 检查指定运行时目录是否归 ParaX 所有
- * @param root 运行时根目录
+ * @param root 运行时目录
  * @returns 运行时是否归 ParaX 所有
  */
 export function isOwnedRuntimeRoot(root: string): boolean {

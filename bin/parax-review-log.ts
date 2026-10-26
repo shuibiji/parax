@@ -273,8 +273,8 @@ function safeBranch(): string {
 }
 
 /**
- * 返回当前仓库根目录
- * @returns 仓库根目录或当前目录
+ * 返回当前仓库最上层目录
+ * @returns 仓库最上层目录或当前目录
  */
 function repositoryRoot(): string {
     const result = Bun.spawnSync(["git","rev-parse","--show-toplevel"],{
@@ -1961,6 +1961,11 @@ function renderReviewReport(
     review: string,
     unresolvedItems: readonly string[],
 ): string {
+    /**
+     * 按类型筛选评审记录
+     * @param type 记录类型
+     * @returns 该类型的记录
+     */
     const byType = (type: string) => records.filter((record) => record["type"] === type);
     const planReviews = byType("plan-review");
     const outsideReviews = byType("outside-voice")

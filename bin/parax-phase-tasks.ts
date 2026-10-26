@@ -115,8 +115,8 @@ function gitOutput(args: string[], cwd: string): string | null {
 }
 
 /**
- * 返回当前仓库根目录
- * @returns 规范仓库根目录
+ * 返回当前仓库最上层目录
+ * @returns 仓库最上层目录的规范路径
  */
 function repositoryRoot(): string {
     const root = gitOutput(["rev-parse", "--show-toplevel"], process.cwd());
@@ -196,7 +196,7 @@ function cleanupAtomicTemps(directory: string): void {
 
 /**
  * 返回当前项目的规范产物目录
- * @param root 仓库根目录
+ * @param root 仓库最上层目录
  * @returns SLUG 项目目录
  */
 function projectDirectory(root: string): string {
@@ -206,7 +206,7 @@ function projectDirectory(root: string): string {
 /**
  * 校验计划路径属于当前项目
  * @param rawPath 待检查路径
- * @param root 仓库根目录
+ * @param root 仓库最上层目录
  * @returns 规范计划路径
  */
 function validatePlanPath(rawPath: string, root: string): string {
@@ -247,7 +247,7 @@ function validateTaskSourcePath(
 
 /**
  * 返回当前完整提交编号
- * @param root 仓库根目录
+ * @param root 仓库最上层目录
  * @returns 完整提交编号或 unknown
  */
 function currentCommit(root: string): string {
@@ -264,17 +264,24 @@ function currentCommit(root: string): string {
  * @returns 当前分支名
  */
 function currentBranch(root: string): string {
-    return gitOutput(["branch", "--show-current"], root) ?? "";
+    const branch = gitOutput(["branch", "--show-current"], root);
+    if (branch === null) {
+        throw new Error("PHASE_TASKS: INVALID_BRANCH");
+    }
+    return branch;
 }
 
 /**
  * 返回最近五个提交编号
- * @param root 仓库根目录
+ * @param root 仓库最上层目录
  * @returns 可参与当前聚合的提交集合
  */
 function recentCommits(root: string): Set<string> {
     const commits = gitOutput(["log", "--format=%H", "-n", "5"], root);
-    return new Set(commits ? commits.split("\n") : ["unknown"]);
+    if (commits === null) {
+        throw new Error("PHASE_TASKS: INVALID_HISTORY");
+    }
+    return new Set(commits.split("\n"));
 }
 
 /**
@@ -639,7 +646,7 @@ function artifactMatches(
  * @param phase 评审阶段
  * @param planPath 绑定的规范计划路径
  * @param sourcePath 当前阶段的受管任务来源路径
- * @param root 仓库根目录
+ * @param root 仓库最上层目录
  * @returns 已发布路径
  */
 function publishArtifact(
@@ -764,7 +771,7 @@ function selectTasks(
 /**
  * 严格聚合阶段产物并生成计划写入输入
  * @param planPath 规范计划路径
- * @param root 仓库根目录
+ * @param root 仓库最上层目录
  * @param phases 本次适用阶段
  * @returns 聚合状态和临时输入路径
  */
@@ -806,7 +813,7 @@ function aggregateArtifacts(
  * 将严格聚合结果合并进完整暂存计划
  * @param planPath 规范计划路径
  * @param stagedPath 完整暂存计划路径
- * @param root 仓库根目录
+ * @param root 仓库最上层目录
  * @param phases 本次适用阶段
  * @returns 聚合状态
  */

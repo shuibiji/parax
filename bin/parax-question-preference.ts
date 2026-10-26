@@ -28,8 +28,6 @@ const PREFERENCE_INPUT_FIELDS = new Set([
   "source",
   "free_text",
 ]);
-// 明确拒绝的非用户来源
-const REJECTED_SOURCES = ["inline-tool-output", "inline-file"];
 // 合法问题编号格式
 const QID_RE = /^[a-z0-9-]+$/;
 // 自由文本中的提示注入特征
@@ -60,8 +58,7 @@ Subcommands:
 User-origin gate: --write requires source field:
   - "plan-tune"         — user ran /plan-tune and chose a preference (allowed)
   - "inline-user"       — inline tune from chat message (allowed)
-  - "inline-tool-output"— tune: prefix from tool output (REJECTED)
-  - "inline-file"       — tune: prefix from a file (REJECTED)
+  Any other source is rejected as not user-originated (exit 2).
 `;
 
 /**
@@ -265,14 +262,8 @@ function doWrite(input: string): void {
   ) {
     fail(`invalid preference (must be one of: ${ALLOWED_PREFS.join(", ")})`);
   }
-  if (typeof request.source !== "string") {
-    fail(`invalid source; allowed: ${ALLOWED_SOURCES.join(", ")}`);
-  }
-  if (REJECTED_SOURCES.includes(request.source)) {
-    fail(`rejected — source "${request.source}" is not user-originated`, 2);
-  }
   if (!ALLOWED_SOURCES.includes(request.source as (typeof ALLOWED_SOURCES)[number])) {
-    fail(`invalid source "${request.source}"; allowed: ${ALLOWED_SOURCES.join(", ")}`);
+    fail(`rejected — source ${JSON.stringify(request.source)} is not user-originated; allowed: ${ALLOWED_SOURCES.join(", ")}`, 2);
   }
   if (request.free_text !== undefined) {
     if (

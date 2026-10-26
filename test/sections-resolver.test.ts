@@ -16,7 +16,7 @@ import {pathToFileURL} from "node:url";
 import {genSection, genSectionIndex} from "../scripts/resolvers/gen-sections.ts";
 import type {BuildContext} from "../scripts/resolvers";
 
-// 仓库根目录
+// 仓库最上层目录
 const ROOT = join(import.meta.dir, "..");
 // 当前测试创建的临时目录
 const sandboxes: string[] = [];

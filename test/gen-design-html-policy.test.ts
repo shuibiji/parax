@@ -79,5 +79,7 @@ describe("gen-design-html-policy", () => {
         expect(output).toContain("Copy reads");
         expect(output).toContain("obtains approval before changing it");
         expect(output).toContain("Never write TODOS.md");
+        expect(output.replace(/\s+/g, " ")).toContain("Done leaves project source unchanged.");
+        expect(output).toContain("Recommend `/design-review` without invoking it.");
     });
 });

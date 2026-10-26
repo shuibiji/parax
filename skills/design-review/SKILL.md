@@ -909,7 +909,9 @@ task, and apply the user's confirmed design choices.
 At Phase 2, offer to export the system inferred from the actual pages. Acceptance starts a complete proposal, not permission to overwrite an existing file. For an existing system, show the exact proposed changes and the complete diff.
 Stage a semantic JSON input with exactly `project`, `product_context`, `aesthetic_direction`,
 `typography`, `color`, `spacing`, `layout`, `motion`, and `decision`.
-The decision contains `date`, `decision`, and `rationale`. Values are section bodies, not
+The decision contains `date`, `decision`, and `rationale`. Keep `project` and the three `decision` values on one line each, use a real
+`YYYY-MM-DD` date, and keep `|` out of the decision and rationale; they become the title line and a
+Decisions Log table row. Values are section bodies, not
 formal headings. Keep every still-valid choice; the writer preserves and appends Decisions Log rows.
 
 ```bash

@@ -10,7 +10,7 @@
 
 ## Fields and Consumers
 
-每项包含 id、skill、category、door_type、description，可选 options 和 signal_key。id、skill 为不超过 64 字符的 kebab-case；category 为 approval、clarification、routing、cherry-pick、feedback-loop 之一；door_type 为 one-way 或 two-way。description 用准确的英文说明题义；options 是本题可用的稳定英文键，不是显示字母。
+每项包含 id、skill、category、door_type、description，可选 options 和 signal_key。id、skill 为不超过 64 字符的 kebab-case；category 为 approval、clarification、routing、cherry-pick、feedback-loop 之一；door_type 为 one-way 或 two-way。description 用一句准确的英文说明题义，不超过 200 个字符、不换行；options 是本题可用的稳定英文键，不是显示字母。
 
 | Consumer | Use |
 |---|---|

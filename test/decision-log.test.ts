@@ -5,6 +5,7 @@
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     appendFileSync,
+    chmodSync,
     existsSync,
     mkdtempSync,
     readFileSync,
@@ -256,6 +257,18 @@ describe("event log snapshots and compaction", () => {
         expect(events).toHaveLength(2);
         expect(events[0]).toMatchObject({id: "1"});
         expect(events[1]).toEqual({arbitrary: true});
+    });
+
+    test("reports an unreadable event log instead of returning no decisions", () => {
+        const {paths} = freshPaths();
+        appendEvent(paths, decide("1"));
+        rmSync(paths.snapshot, {force: true});
+        chmodSync(paths.log, 0o000);
+        try {
+            expect(() => readActive(paths)).toThrow("cannot read");
+        } finally {
+            chmodSync(paths.log, 0o600);
+        }
     });
 
     test("rebuilds missing empty and malformed snapshots from the event log", () => {

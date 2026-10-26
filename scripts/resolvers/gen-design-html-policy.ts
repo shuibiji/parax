@@ -5,6 +5,8 @@ import {genBrowserCapabilityProbe} from "./gen-browser-capability-probe.ts";
 
 /**
  * 为 Design HTML 生成准确来源、成品读写和预览命令
+ *
+ * 由 design-html 消费
  * @param hostName 目标宿主名称
  * @returns 单页原型规则
  */

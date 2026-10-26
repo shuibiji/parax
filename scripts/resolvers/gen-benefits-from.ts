@@ -5,7 +5,7 @@
 /**
  * 生成计划消费阶段的前置 Skill 提议规则
  *
- * 由 autoplan 和 plan-eng-review 在 Plan 选择返回 NO_PLAN 时消费
+ * 由 autoplan、plan-eng-review 和 plan-case-review 在 Plan 选择返回 NO_PLAN 时消费
  * @returns 内联运行 Plan 或停止当前流程的提议规则
  */
 export function genBenefitsFrom(): string {

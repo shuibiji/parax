@@ -12,6 +12,7 @@ describe("gen-review-dashboard", () => {
         expect(output).toContain("not occurrences in the user or branch name");
         expect(output).not.toContain("cases/<plan-stem>/CASE.md");
         expect(output).toContain("both file and reference absent");
+        expect(output).toContain("Validate the actual full body");
         expect(output).toContain("checkCaseShape");
         expect(output).toContain("checkCaseVisualTargets");
         expect(output).toContain("complete current snapshot's approved mockup paths");

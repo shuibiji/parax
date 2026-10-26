@@ -312,8 +312,8 @@ function slug(): string {
 }
 
 /**
- * 返回当前仓库根目录
- * @returns 仓库根目录或当前目录
+ * 返回当前仓库最上层目录
+ * @returns 仓库最上层目录或当前目录
  */
 function repositoryRoot(): string {
     const result = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {
@@ -331,9 +331,6 @@ function repositoryRoot(): string {
  * @returns 当前项目根目录的设计系统路径
  */
 function designSystemTarget(): string {
-    if (optionalEnv("DESIGN_SYSTEM_TARGET")) {
-        throw new Error("DESIGN_SYSTEM_TARGET is not supported; DESIGN.md is fixed at the project root");
-    }
     return collaborationPaths(repositoryRoot(), slug()).designSystem;
 }
 

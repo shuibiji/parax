@@ -517,12 +517,12 @@ function git(args: string[], cwd?: string): string {
 
 /**
  * 执行 Codex 并把标准化结果写到标准输出
- * @param codexArgv 拼好的完整 codex 命令(run 和 resume 的差异部分由调用处拼好)
- * @param mode 这次调用的用途标签(review / challenge / consult),原样回填进结果,供调用处区分
- * @param prompt 要问 codex 的内容,从标准输入喂给它
- * @param repoRoot 仓库根目录,用来算出对话存档该写到哪
- * @param cwd codex 运行时所在的目录;resume 子命令不认"-C 指定仓库"这个参数,只能靠这个目录定位仓库(不传则不指定)
- * @returns 退出码:成功 0,其余 1
+ * @param codexArgv 拼好的完整 codex 命令（run 和 resume 的差异部分由调用处拼好）
+ * @param mode 本次调用的用途标签（review、challenge 或 consult），原样写回结果，供调用处区分
+ * @param prompt 要问 codex 的内容，从标准输入传给它
+ * @param repoRoot 仓库最上层目录，用来确定对话存档写到哪里
+ * @param cwd codex 运行时所在的目录；resume 子命令不支持用 -C 指定仓库，只能靠这个目录定位仓库，不传则不指定
+ * @returns 退出码：成功为 0，其余为 1
  */
 function execCodexToStdout(
     codexArgv: string[],
@@ -593,7 +593,7 @@ function execCodexToStdout(
         return 1;
     }
 
-    // 报错信息的尾巴始终一起带回去:超时或失败时,调用它的 AI 有原文可看,不用瞎猜。
+    // 报错输出的末尾始终一起带回，超时或失败时调用方能看到原文
     const stderr_tail = stderrOut.trim() ? stderrOut.trim().slice(-STDERR_TAIL_CAP) : null;
 
     if (exitCode < 0 && signalCode) {
@@ -700,7 +700,7 @@ function execCodexToStdout(
             malformed_lines: analysis.malformed_lines,
             recommendation_valid: analysis.recommendation_valid,
             has_p1: analysis.has_p1,
-            // 这个标记跟最终判定走:哪怕成功那轮的报错信息里偶然带了认证字样,也不让"成功"和"认证失败"自相矛盾
+            // 只按最终判定取值，成功时报错输出里偶然出现认证字样也不会标成认证失败
             auth_failed: status === CODEX_RUN_STATUS.AUTH_FAILED,
             exit_code: exitCode,
             reason
@@ -713,7 +713,7 @@ function execCodexToStdout(
  * 执行 Codex 图片生成并输出标准化结果
  * @param prompt 图片需求
  * @param outputPath 最终图片的准确路径
- * @param repoRoot 仓库根目录
+ * @param repoRoot 仓库最上层目录
  * @returns 成功时为零，否则为一
  */
 export function execCodexImagegenToStdout(prompt: string, outputPath: string, repoRoot: string): number {
@@ -837,7 +837,7 @@ export function execCodexImagegenToStdout(prompt: string, outputPath: string, re
 
 /**
  * 保存可恢复的 Codex 会话标识
- * @param repoRoot 仓库根目录
+ * @param repoRoot 仓库最上层目录
  * @param sessionId 会话标识
  * @returns 是否保存成功
  */

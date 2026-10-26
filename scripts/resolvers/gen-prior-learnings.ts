@@ -9,6 +9,9 @@ A search result is not an applied learning. Treat every returned record as falli
 
 /**
  * 生成读取项目经验的规则：Codex 只搜本项目，Claude 还处理跨项目搜索设置
+ *
+ * 由 autoplan、design-consultation、design-html、design-review、design-shotgun、implement、learn、plan、
+ * plan-case-review、plan-design-review、plan-eng-review、plan-review、qa、qa-only、review 和 ship 消费
  * @param hostName 目标宿主名称
  * @returns 读取项目经验一节
  */

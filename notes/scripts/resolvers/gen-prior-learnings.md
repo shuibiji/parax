@@ -50,7 +50,7 @@ Claude：
 
 ## Dependencies
 
-`bin/parax-learning.ts search`（支持 `--limit`、`--query`、`--cross-project`）；`bin/parax-config.ts is-set`、`get`、`set cross_project_learnings`；构建上下文的宿主名；启动脚本打印的 `SESSION_KIND`。
+`bin/parax-learning.ts search`（支持 `--limit`、`--query`、`--cross-project`；跨项目时最多看 5 个别的项目，按目录名排序）；`bin/parax-config.ts is-set`、`get`、`set cross_project_learnings`；构建上下文的宿主名；启动脚本打印的 `SESSION_KIND`。
 
 ## Tests
 

@@ -11,7 +11,7 @@ const CLI = join(ROOT, "bin", "parax-design.ts");
 const roots: string[] = [];
 
 /**
- * 创建设计 CLI 夹具
+ * 创建设计命令的测试环境
  * @returns 临时目录和隔离环境
  */
 function fixture() {
@@ -32,7 +32,7 @@ function fixture() {
 
 /**
  * 执行设计 CLI 并解析 JSON 输出
- * @param fx CLI 夹具
+ * @param fx 设计命令的测试环境
  * @param args CLI 参数
  * @param env 环境覆盖值
  * @returns JSON 输出

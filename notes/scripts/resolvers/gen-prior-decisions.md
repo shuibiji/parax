@@ -31,7 +31,7 @@ bun ${PARAX_ROOT}/bin/parax-decision.ts recent
 
 ## Dependencies
 
-`bin/parax-decision.ts recent`。
+`bin/parax-decision.ts recent`（输出的文字字段先做数据标记，打断像指令或角色标记的写法，字段和结构不变）。
 
 ## Tests
 

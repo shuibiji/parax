@@ -100,7 +100,7 @@ describe("genPlanReviewRequirementClarification", () => {
         expect(independent).toBeGreaterThan(OUTPUT.indexOf("Phase 3: Premise Challenge"));
         expect(independent).toBeLessThan(OUTPUT.indexOf("Phase 4: Alternatives Generation"));
         expect(OUTPUT).toContain("five checks, at most three rounds");
-        expect(OUTPUT).toContain("do not add a fourth round");
+        expect(FLAT).toContain("do not add a fourth round or invent review results, scores or statistics.");
         expect(OUTPUT).toContain("read the complete plan-writing Section");
         expect(FLAT).toContain("When Spec Review is unavailable, state that this candidate was not reviewed in this attempt and keep the existing concerns.");
     });
@@ -117,6 +117,7 @@ describe("genPlanReviewRequirementClarification", () => {
         expect(OUTPUT).toContain("preserve the existing evidence");
         expect(OUTPUT).toContain("Decision Audit Trail");
         expect(OUTPUT).toContain("Do not include `null`");
+        expect(FLAT).toContain("Borrowed reviews never replace the parent's own Outside Voice or Autoplan phase reviews.");
     });
 
     test("records the Spec Review statistic as soon as the loop ends with a usable round", () => {

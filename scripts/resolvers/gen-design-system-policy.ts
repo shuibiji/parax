@@ -5,6 +5,11 @@
 // 设计系统规则的使用模式
 export type DesignSystemPolicyMode = "consultation" | "consumer" | "review" | "html";
 
+// 写进标题行和 Decisions Log 表格的输入值要求
+const DECISION_INPUT_RULE = `Keep \`project\` and the three \`decision\` values on one line each, use a real
+\`YYYY-MM-DD\` date, and keep \`|\` out of the decision and rationale; they become the title line and a
+Decisions Log table row.`;
+
 /**
  * 生成设计阶段的设计系统产物规则
  *
@@ -29,7 +34,7 @@ Plan's strict snapshot when applicable. Merge every still-valid section body wit
 proposal and actual approved-image values. Stage one temporary JSON object with exactly these fields in order:
 \`project\`, \`product_context\`, \`aesthetic_direction\`, \`typography\`, \`color\`, \`spacing\`,
 \`layout\`, \`motion\`, and \`decision\`. The nested \`decision\` has only \`date\`, \`decision\`, and
-\`rationale\`. Record only confirmed design choices and their rationale in \`decision\`.
+\`rationale\`. ${DECISION_INPUT_RULE} Record only confirmed design choices and their rationale in \`decision\`.
 Keep confirmation and publication progress in the conversation, outside the document.
 Section values are semantic bodies, without formal headings. TypeScript renders the
 fixed Markdown structure, preserves every existing Decisions Log row in order, and appends the
@@ -111,7 +116,7 @@ automatically.`;
             : "At Phase 2, offer to export the system inferred from the actual pages. Acceptance starts a complete proposal, not permission to overwrite an existing file. For an existing system, show the exact proposed changes and the complete diff."}
 Stage a semantic JSON input with exactly \`project\`, \`product_context\`, \`aesthetic_direction\`,
 \`typography\`, \`color\`, \`spacing\`, \`layout\`, \`motion\`, and \`decision\`.
-The decision contains \`date\`, \`decision\`, and \`rationale\`. Values are section bodies, not
+The decision contains \`date\`, \`decision\`, and \`rationale\`. ${DECISION_INPUT_RULE} Values are section bodies, not
 formal headings. Keep every still-valid choice; the writer preserves and appends Decisions Log rows.
 
 \`\`\`bash

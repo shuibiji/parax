@@ -6,7 +6,7 @@
 
 只支持 consultation、consumer、review、html 四种模式。项目设计规范固定是仓库最上层的 `DESIGN.md`，必须经 `system check` 读取：返回 missing 表示项目还没有设计规范，可以继续，canonical 给完整内容和 8 个固定节，出错不得当没有。Plan 数据只用共享快照里的 `proposedDesign` 和 `approvedDesignDirection`。
 
-DESIGN.md 的固定结构依次是 Product Context、Aesthetic Direction、Typography、Color、Spacing、Layout、Motion、Decisions Log。写入时调用方只提供项目名、各节正文和本次确认的决定：`project`、`product_context`、`aesthetic_direction`、`typography`、`color`、`spacing`、`layout`、`motion`，以及本次确认的 `decision`（`date`、`decision`、`rationale`）；各节只写正文，不写固定标题，正文跟随用户语言。写入命令生成固定结构，原有 Decisions Log 的每一行按原顺序保留，再追加本次决定。批准方式二选一：采用图片批准方式时，传入获批图片所在的准确设计目录；采用文字确认方式时，声明为文字确认；文字确认不产生新的图片批准。
+DESIGN.md 的固定结构依次是 Product Context、Aesthetic Direction、Typography、Color、Spacing、Layout、Motion、Decisions Log。写入时调用方只提供项目名、各节正文和本次确认的决定：`project`、`product_context`、`aesthetic_direction`、`typography`、`color`、`spacing`、`layout`、`motion`，以及本次确认的 `decision`（`date`、`decision`、`rationale`）；各节只写正文，不写固定标题，正文跟随用户语言。项目名和决定的三个字段都只能写一行，`date` 是真实的 `YYYY-MM-DD` 日期，决定和理由里不能有 `|`，因为它们会写进标题行和 Decisions Log 表格。写入命令生成固定结构，原有 Decisions Log 的每一行按原顺序保留，再追加本次决定。DESIGN.md 每次整份原子重写，所以必须是普通文件、不能是链接，内容必须是有效的 UTF-8。批准方式二选一：采用图片批准方式时，传入获批图片所在的准确设计目录；采用文字确认方式时，声明为文字确认；文字确认不产生新的图片批准。
 
 - consumer：只读，不创建、不覆盖。
 - consultation：合并仍有效的内容和确认的决定，用同一份语义输入生成完整预览，取得最终确认后才写。写到仓库最上层时用 `system write`，写后 `system check` 读回，核对目标和完整内容与预览一致。写到选定 Plan 时只改这一个 Plan、不动 DESIGN.md：先准备修订工作稿，再更新完整设计提案；只有本轮取得有效图片批准时才更新 `approvedDesignDirection`，文字确认方式保留原有图片方向节点；然后读回比对、发布、再读回。

@@ -4,6 +4,8 @@
 
 /**
  * 生成读取当前项目和分支适用的最近 5 条有效决定的规则
+ *
+ * 由 plan、plan-review 和 plan-design-review 消费
  * @returns 读取有效决定一节
  */
 export function genPriorDecisions(): string {

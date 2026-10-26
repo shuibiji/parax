@@ -5,6 +5,8 @@ import type {BuildContext} from ".";
 
 /**
  * 生成当前调用方的反证检查规则，其他调用方返回空
+ *
+ * 由 implement、plan-case-review、plan-eng-review、plan-review 和 review 消费
  * @param ctx 构建上下文
  * @returns 反证检查规则或空字符串
  */

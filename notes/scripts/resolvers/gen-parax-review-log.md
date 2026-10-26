@@ -43,7 +43,7 @@ Autoplan → 使用既有五对象批量入口；Case 另用通用 write；各�
 
 ## Dependencies
 
-parax-review-log.ts 允许的记录类型、write 系列和 read 命令（write、write-plan-review、write-plan-design-review 的记录 JSON 从标准输入读；write-autoplan 读命令行给出的输入文件）；正式 Plan 与 read-revision 快照。设计上下文使用计划已有的 proposedDesign、approvedDesignDirection 和 approvedMockups。Autoplan 在最终批准及业务产物保存后使用现有 write-autoplan，不展开独立评审的重复收尾；五对象批量输入引用 [Batch Review Input](../../autoplan-doc.md#batch-review-input)。planReview 保留需求评审同一七字段和派生状态，engineeringReview 同样提供 mode，并使用相同工程状态规则。工程记录必须包含 mode 并使用规定的状态，工程外审记录必须绑定 Plan；不符合的记录在严格读取时报告格式错误。
+parax-review-log.ts 允许的记录类型、write 系列和 read 命令（write、write-plan-review、write-plan-design-review 的记录 JSON 从标准输入读；write-autoplan 读命令行给出的输入文件）；正式 Plan 与 read-revision 快照。设计上下文使用计划已有的 proposedDesign、approvedDesignDirection 和 approvedMockups。Autoplan 在最终批准及业务产物保存后使用现有 write-autoplan，不展开独立评审的重复收尾；五对象批量输入引用 [Batch Review Input](../../autoplan-doc.md#batch-review-input)。planReview 保留需求评审同一七字段和派生状态，engineeringReview 同样提供 mode，并使用相同工程状态规则。工程记录必须包含 mode 并使用规定的状态，工程外审记录必须绑定 Plan；不符合的记录在严格读取时报告格式错误。账本每次整份原子重写，所以账本文件必须是普通文件、不能是链接，内容必须是有效的 UTF-8。
 
 ## Tests
 

@@ -340,7 +340,7 @@ function inside(parent: string, child: string): boolean {
 
 /**
  * 解析并限制进程工作目录位于仓库内
- * @param repoRoot 仓库根目录
+ * @param repoRoot 仓库最上层目录
  * @param cwd 请求的工作目录
  * @returns 校验后的真实路径
  */

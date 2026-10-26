@@ -447,7 +447,7 @@ function redactValue(value: unknown, key = ""): unknown {
 
 /**
  * 在仓库中执行只读 Git 命令
- * @param repoRoot 仓库根目录
+ * @param repoRoot 仓库最上层目录
  * @param args Git 参数
  * @returns 标准输出
  */
@@ -464,7 +464,7 @@ function git(repoRoot: string, args: string[]): string {
 
 /**
  * 计算未跟踪路径及内容的稳定散列
- * @param repoRoot 仓库根目录
+ * @param repoRoot 仓库最上层目录
  * @returns 未跟踪内容的十六进制散列
  */
 function hashUntracked(repoRoot: string): string {
@@ -491,7 +491,7 @@ function hashUntracked(repoRoot: string): string {
 
 /**
  * 捕获仓库检出状态的完整指纹
- * @param repoRoot 仓库根目录
+ * @param repoRoot 仓库最上层目录
  * @returns 检出状态指纹
  */
 export function captureQaCheckoutFingerprint(repoRoot: string): QaCheckoutFingerprint {

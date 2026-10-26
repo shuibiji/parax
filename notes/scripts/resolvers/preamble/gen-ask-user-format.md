@@ -74,7 +74,7 @@ Net: 一句话总结取舍
 
 ## Dependencies
 
-启动脚本打印的 `SESSION_KIND`、`BRANCH`；提问偏好钩子输出的自动作答标记（`hosts/claude/hooks/question-preference-hook.ts`）；提问失败钩子 `hosts/claude/hooks/auq-error-fallback-hook.ts` 及其已注册 wrapper；`bin/parax-decision.ts write`、`supersede <id>`（scope 为 repo、branch、issue 之一，source 为 user、skill、agent 之一）；`bin/parax-question-preference.ts` 对拆分问题不允许不再询问；`docs/askuserquestion-split.md`、`docs/askuserquestion-cjk.md`。
+启动脚本打印的 `SESSION_KIND`、`BRANCH`；提问偏好钩子输出的自动作答标记（`hosts/claude/hooks/question-preference-hook.ts`）；提问失败钩子 `hosts/claude/hooks/auq-error-fallback-hook.ts` 及其已注册 wrapper（两个钩子自身出错时往 `${PARAX_STATE_ROOT:-$HOME/.parax}/hook-errors.log` 追加一行，然后放行）；`bin/parax-decision.ts write`、`supersede <id>`（scope 为 repo、branch、issue 之一，source 为 user、skill、agent 之一）；`bin/parax-question-preference.ts` 对拆分问题不允许不再询问；`docs/askuserquestion-split.md`、`docs/askuserquestion-cjk.md`。
 
 ## Tests
 

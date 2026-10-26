@@ -18,8 +18,8 @@ afterEach(() => {
 });
 
 /**
- * 建一组隔离的夹具目录、家目录和状态目录
- * @returns 夹具目录、家目录和状态目录
+ * 建一组隔离的测试仓库目录、家目录和状态目录
+ * @returns 测试仓库目录、家目录和状态目录
  */
 function sandbox(): {fixtures: string; home: string; state: string} {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "parax-slug-")));
@@ -214,6 +214,14 @@ describe("project slug records", () => {
         const repo = makeRepo(join(fx.fixtures, "repo"), "https://github.com/acme/widgets.git");
         expect(slugIn(repo, fx, {PARAX_PROJECT_SLUG: "forced;name"})).toBe("forcedname");
         expect(existsSync(cacheFile(fx.state, repo))).toBe(false);
+    });
+
+    test("a record that cannot be written still prints the slug", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "repo"), "https://github.com/acme/widgets.git");
+        mkdirSync(fx.state, {recursive: true});
+        writeFileSync(join(fx.state, "slug-cache"), "not a directory");
+        expect(slugIn(repo, fx)).toBe("acme-widgets");
     });
 
     test("a fresh slug is recorded under the state directory", () => {

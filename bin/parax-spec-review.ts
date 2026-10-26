@@ -230,7 +230,7 @@ function planBasename(rawPath: string): string {
 }
 
 /**
- * 读取当前仓库根目录
+ * 读取当前仓库最上层目录
  * @returns 规范绝对路径
  */
 function repositoryRoot(): string {

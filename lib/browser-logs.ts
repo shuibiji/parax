@@ -314,16 +314,6 @@ function cleanupBrowserLogTemps(path: string): void {
 }
 
 /**
- * 严格读取仅供诊断留存的浏览器日志
- * @param path 浏览器日志路径
- * @returns 日志不存在时为空值，否则返回完整规范记录
- */
-export function readBrowserLog(path: string): BrowserLogRecord[] | null {
-    browserLogName(path);
-    return readBrowserLogUnlocked(path);
-}
-
-/**
  * 事务式追加并裁剪仅供诊断留存的浏览器日志
  * @param path 浏览器日志路径
  * @param value 需要序列化的日志内容
@@ -457,15 +447,6 @@ function readBrowserRuntimeLogUnlocked(path: string): BrowserRuntimeLogRecord[] 
         return record;
     });
     return records;
-}
-
-/**
- * 严格读取仅供诊断留存的浏览器守护进程日志
- * @param path 诊断日志路径
- * @returns 日志不存在时为空值，否则返回完整记录
- */
-export function readBrowserRuntimeLog(path: string): BrowserRuntimeLogRecord[] | null {
-    return readBrowserRuntimeLogUnlocked(path);
 }
 
 /**

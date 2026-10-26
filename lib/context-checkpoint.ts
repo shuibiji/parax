@@ -690,6 +690,11 @@ function checkpointTimestamp(env: Readonly<NodeJS.ProcessEnv>): string {
  * @returns 分支、提交和脏状态
  */
 function currentGitState(cwd: string): Pick<ContextCheckpoint, "branch" | "head" | "dirty"> {
+    /**
+     * 在仓库里运行 Git 命令，失败时返回空字符串
+     * @param args Git 参数
+     * @returns 去掉首尾空白的标准输出
+     */
     const run = (args: string[]): string => {
         const result = Bun.spawnSync(["git", "-C", cwd, ...args], {
             stdout: "pipe",

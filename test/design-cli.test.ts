@@ -34,8 +34,8 @@ interface Fixture {
 }
 
 /**
- * 创建设计 CLI 隔离夹具
- * @returns 夹具路径和环境变量
+ * 创建设计命令的隔离测试环境
+ * @returns 测试环境的路径和环境变量
  */
 function fixture(): Fixture {
     const root = mkdtempSync(join(tmpdir(), "parax-design-cli-"));
@@ -64,7 +64,7 @@ function fixture(): Fixture {
 
 /**
  * 执行设计 CLI 命令
- * @param fx 设计 CLI 夹具
+ * @param fx 设计 CLI 测试环境
  * @param args 命令参数
  * @param env 环境变量覆盖值
  * @returns 子进程结果
@@ -91,7 +91,7 @@ function json(result: CommandResult): Record<string, unknown> {
 
 /**
  * 创建指定方案的看板并隔离浏览器打开命令
- * @param fx 设计命令夹具
+ * @param fx 设计命令的测试环境
  * @param screen 界面名称
  * @param labels 本次使用的原标签
  */

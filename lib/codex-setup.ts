@@ -91,7 +91,7 @@ export function codexRuntimeEnvironment(
 
 /**
  * 检查 Codex CLI 认证和版本是否满足双声调用
- * @param runtimeRoot ParaX 运行时根目录
+ * @param runtimeRoot ParaX 运行时目录
  * @param env Codex 探测环境
  * @returns Codex 双声状态
  */

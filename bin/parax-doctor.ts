@@ -166,7 +166,7 @@ function warn(text: string): void {
 /**
  * 读取并校验运行时所有权标记
  *
- * @param root 宿主运行时根目录
+ * @param root 宿主运行时目录
  * @returns 所有权标记状态
  */
 function readMarker(root: string): MarkerState {
@@ -625,7 +625,7 @@ function inspectSkills(state: HostState): void {
 /**
  * 构造当前运行时应安装的 Claude Code 钩子
  *
- * @param runtime Claude 宿主运行时根目录
+ * @param runtime Claude 宿主运行时目录
  * @returns 按事件分组的预期钩子
  */
 function desiredClaudePluginHooks(runtime: string): Record<string, HookEntry[]> {
@@ -678,7 +678,7 @@ function readClaudeSettings(): {settings?: ClaudeSettings; invalid: boolean} {
  * 收集设置中由 ParaX 管理的钩子条目
  *
  * @param settings Claude Code 设置
- * @param runtime Claude 持久运行时根目录
+ * @param runtime Claude 持久运行时目录
  * @returns 带事件名的 ParaX 钩子条目
  */
 function ownedHookRows(

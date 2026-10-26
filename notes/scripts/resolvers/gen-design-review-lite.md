@@ -17,7 +17,7 @@
 5. 与 DESIGN.md 不符（有规范时）：不在色板里的颜色、不在字体表里的字体、不符合约定的间距，以及未经确认的字体、颜色、间距、圆角、阴影和动效变化。
 6. 差异是否删掉或绕过了已有的视觉和交互测试。
 
-不报：DESIGN.md 明确认可的写法、第三方或 vendor 样式、CSS reset 或 normalize、测试夹具、生成或压缩的样式。
+不报：DESIGN.md 明确认可的写法、第三方或 vendor 样式、CSS reset 或 normalize、测试用的样例文件、生成或压缩的样式。
 
 发现分三路。机械缺陷，即无需设计取舍、能明确判断并按固定办法修复的问题（去掉 outline 却没有替代焦点样式、新增 `!important`、正文小于 16px），归为 AUTO-FIX；有依据但修法需要设计取舍的问题（套路化设计、字体结构、间距选择、交互状态缺口、与 DESIGN.md 不符）归为 ASK；两类一起交给 Ship 统一的 Fix-First 问题处置流程：AUTO-FIX 由它自动修复并重跑受影响的免费测试，ASK 作为需要用户决定的问题提出并给推荐修法；只能推测视觉意图的，指出位置并建议对运行中的页面跑 /design-review，不自动修。
 
@@ -34,7 +34,7 @@ Claude 宿主上 Codex 可用时，自动用现有 Codex 适配器只读调用�
    ├─ 退出 0 且 status=missing ─▶ 按通用设计原则检查
    ├─ 退出 0 且 status=canonical ─▶ 按返回的完整设计规范逐项核对，认可的写法不报
    └─ 非 0 ─▶ 规范文件格式错或读不了：停下，不当作没有
-  读改动的前端文件全文和相关测试 ─▶ 六类检查；第三方、reset、测试夹具、生成样式不报
+  读改动的前端文件全文和相关测试 ─▶ 六类检查；第三方、reset、测试用的样例文件、生成样式不报
   发现分三路：机械缺陷 ─▶ AUTO-FIX；需要设计取舍 ─▶ ASK；只能推测视觉意图 ─▶ 视觉建议
   写一条只属于当前分支的记录：
     echo '{"type":"design-review-lite","status":...,"frontend_files":N,"findings":N,"mechanical_issues":N,"unresolved_visual_recommendations":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
@@ -53,7 +53,7 @@ Claude 宿主上 Codex 可用时，自动用现有 Codex 适配器只读调用�
 |---|---|---|---|
 | 不涉及前端文件 | 跳过，不写记录 | `genDesignReviewLite`（`:11`） | `test/gen-design-review-lite.test.ts`：非前端差异跳过且不写记录 |
 | 规范缺失、规范有效、规范出错 | 按通用原则继续、用解析结果校准、停下 | `parax-design.ts system check` | `test/gen-design-review-lite.test.ts`：三种检查结果的处理 |
-| 六类检查与豁免 | 读改动文件全文；第三方、reset、夹具、生成样式不报 | 生成的检查说明，由主流程执行 | `test/gen-design-review-lite.test.ts`：检查范围和豁免 |
+| 六类检查与豁免 | 读改动文件全文；第三方、reset、测试用的样例文件、生成样式不报 | 生成的检查说明，由主流程执行 | `test/gen-design-review-lite.test.ts`：检查范围和豁免 |
 | Codex 设计检查 | Claude 宿主且 Codex 可用时自动跑一次，出错不阻断；Codex 宿主不生成 | 现有 Codex 适配器，缓存搜索，5 分钟 | `test/gen-design-review-lite.test.ts`：两宿主和出错分支 |
 | 机械缺陷 | 归为 AUTO-FIX，交 Ship 统一 Fix-First 自动修复并重跑测试 | Ship 统一的 Fix-First | `test/gen-design-review-lite.test.ts`：机械缺陷进自动修复 |
 | 需要设计取舍 | 进 Fix-First 作为需要用户决定的问题，给推荐修法 | Ship 统一的 Fix-First | `test/gen-design-review-lite.test.ts`：设计取舍问题交处置并提问 |

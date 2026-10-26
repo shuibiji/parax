@@ -30,6 +30,8 @@ bun \${PARAX_ROOT}/bin/parax-decision.ts read-active
 
 /**
  * 生成长期决定的记录规则：plan 在发布后记录，其他入口在 Skill 开始处加入即时规则
+ *
+ * 由 plan、plan-review 和 plan-design-review 消费
  * @param skillName 记录决定的 Skill 名称
  * @returns 决定记录一节
  */

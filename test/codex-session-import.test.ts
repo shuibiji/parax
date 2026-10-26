@@ -306,6 +306,15 @@ describe("session event pairing", () => {
         });
     });
 
+    test("keeps a free-text answer that starts with a lowercase letter", () => {
+        const session = writeSessionFile([
+            agentMessage("D1 — Test <parax-qid:lowercase-answer>\nA) Foo\nB) Bar"),
+            userMessage("a different approach"),
+        ]);
+        expect(runImport([session]).exitCode).toBe(0);
+        expect(importedEvents()[0]).toMatchObject({user_choice: "a different approach"});
+    });
+
     test("rerunning the importer does not duplicate the same session event", () => {
         const session = writeSessionFile([
             agentMessage("D1 — Test <parax-qid:dedup-question>\nA) Foo\nB) Bar"),

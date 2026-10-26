@@ -4,6 +4,9 @@
 
 /**
  * 生成经验记录命令和字段规则，记录的 skill 字段填当前 Skill 名
+ *
+ * 由 autoplan、design-consultation、design-html、design-review、design-shotgun、implement、plan、
+ * plan-case-review、plan-design-review、plan-eng-review、plan-review、qa、qa-only、review 和 ship 消费
  * @param skillName 写入经验记录的 Skill 名称
  * @returns 经验记录一节
  */

@@ -6,7 +6,7 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {genReviewScopeDrift} from "../scripts/resolvers/gen-review-scope-drift.ts";
 
-// 仓库根目录与动态生成的范围漂移规则
+// 仓库最上层目录与动态生成的范围漂移规则
 const ROOT = join(import.meta.dir, "..");
 const output = genReviewScopeDrift();
 // 折叠散文换行以稳定匹配机制含义

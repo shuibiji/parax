@@ -4,6 +4,8 @@
 
 /**
  * 生成自然表达一节
+ *
+ * 由 bdd、careful、checklists、context-restore、context-save、freeze、tdd 和 unfreeze 的模板直接引用
  * @returns 自然表达一节
  */
 export function genMakeAiSpeakLikeAHuman(): string {

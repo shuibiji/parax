@@ -928,7 +928,9 @@ task, and apply the user's confirmed design choices.
 At Save, offer Create / Skip only when root DESIGN.md is absent. An existing system constrains this page: end this optional export stage without preparing an update. Continue with the staging steps below only after the user selects Create for a missing root file.
 Stage a semantic JSON input with exactly `project`, `product_context`, `aesthetic_direction`,
 `typography`, `color`, `spacing`, `layout`, `motion`, and `decision`.
-The decision contains `date`, `decision`, and `rationale`. Values are section bodies, not
+The decision contains `date`, `decision`, and `rationale`. Keep `project` and the three `decision` values on one line each, use a real
+`YYYY-MM-DD` date, and keep `|` out of the decision and rationale; they become the title line and a
+Decisions Log table row. Values are section bodies, not
 formal headings. Keep every still-valid choice; the writer preserves and appends Decisions Log rows.
 
 ```bash

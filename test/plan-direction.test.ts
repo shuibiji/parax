@@ -30,7 +30,7 @@ type Fixture = {
 
 /**
  * 在隔离目录运行子进程
- * @param fixture 测试夹具
+ * @param fixture 测试环境
  * @param command 命令参数
  * @returns 子进程结果
  */
@@ -51,7 +51,7 @@ function run(fixture: Fixture, command: string[]) {
 
 /**
  * 执行必须成功的 Git 命令
- * @param fixture 测试夹具
+ * @param fixture 测试环境
  * @param args Git 参数
  */
 function git(fixture: Fixture, ...args: string[]): void {
@@ -61,7 +61,7 @@ function git(fixture: Fixture, ...args: string[]): void {
 
 /**
  * 创建带 origin 的隔离 Git 仓库
- * @returns 测试夹具
+ * @returns 测试环境
  */
 function fixture(): Fixture {
     const root = mkdtempSync(join(tmpdir(), "parax-plan-direction-"));
@@ -93,7 +93,7 @@ function fixture(): Fixture {
 
 /**
  * 写入 Plan Direction 语义输入
- * @param fixture 测试夹具
+ * @param fixture 测试环境
  * @param overrides 顶层字段覆盖值
  * @returns 输入文件路径
  */

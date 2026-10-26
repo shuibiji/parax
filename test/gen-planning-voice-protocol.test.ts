@@ -122,6 +122,7 @@ describe("planning voice protocol", () => {
         const output = genPlanningVoicePass({...ctx, hostName: "codex"}, phase);
         expect(output).toContain("[external-claude-unavailable]");
         expect(output).toContain("consensus_confirmed: 0");
+        expect(output).toContain("consensus_disagree: 0");
         expect(output).not.toContain("Agent tool, foreground");
     });
     test("standalone Plan Review uses one Codex result with Claude only on failure", () => {

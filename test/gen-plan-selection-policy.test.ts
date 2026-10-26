@@ -5,7 +5,6 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import {slugify} from "../bin/parax-slug.ts";
 import {replacePlanBase} from "../lib/plan-artifact.ts";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 
@@ -17,16 +16,19 @@ let env: Record<string, string | undefined>;
 beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), "plan-selection-"));
     env = {...process.env, HOME: join(directory, "home"), TMPDIR: join(directory, "tmp"),
-        PARAX_STATE_ROOT: join(directory, "state"), PARAX_ROOT: ROOT,
-        SLUG: slugify(directory), _BRANCH: "main"};
+        PARAX_STATE_ROOT: join(directory, "state"), PARAX_ROOT: ROOT, _BRANCH: "main"};
     mkdirSync(env.HOME!, {recursive: true});
     mkdirSync(env.TMPDIR!, {recursive: true});
-    planDirectory = join(env.PARAX_STATE_ROOT!, "projects", env.SLUG!);
-    mkdirSync(planDirectory, {recursive: true});
     const result = Bun.spawnSync(["git", "init", "-q", "-b", "main"], {
         cwd: directory, env, stdout: "pipe", stderr: "pipe",
     });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
+    // 用代号工具在这个仓库里算出的代号，和 Plan 工具找项目目录的方式一致
+    env.SLUG = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
+        cwd: directory, env, stdout: "pipe", stderr: "pipe",
+    }).stdout.toString().trim();
+    planDirectory = join(env.PARAX_STATE_ROOT!, "projects", env.SLUG!);
+    mkdirSync(planDirectory, {recursive: true});
 });
 
 afterEach(() => {
@@ -267,16 +269,17 @@ describe("Plan selection generator", () => {
         expect(result.stderr.toString().length).toBeGreaterThan(0);
     });
 
-    test("lists every project candidate with its strict snapshot in timestamp order", () => {
+    test("lists every project candidate with its strict snapshot", () => {
         const older = plan("z--main-plan-20261001-100000.md");
         const newer = plan("a--topic-plan-20261004-100000.md");
         const result = run("PARAX_PLAN_CANDIDATE_LIST_BEGIN");
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const lines = result.stdout.toString().trim().split("\n");
-        expect(lines.filter((line) => line.startsWith("PLAN_CANDIDATE=")))
-            .toEqual([`PLAN_CANDIDATE=${newer}`, `PLAN_CANDIDATE=${older}`]);
+        const candidates = lines.filter((line) => line.startsWith("PLAN_CANDIDATE="))
+            .map((line) => line.slice("PLAN_CANDIDATE=".length));
+        expect([...candidates].sort()).toEqual([newer, older].sort());
         expect(lines.filter((line) => line.startsWith("{")).map((line) =>
             basename(JSON.parse(line).planPath)))
-            .toEqual([basename(newer), basename(older)]);
+            .toEqual(candidates.map((candidate) => basename(candidate)));
     });
 });

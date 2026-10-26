@@ -90,12 +90,11 @@ export function expandTilde(path: string): string {
 export function readJsonl(path: string): unknown[] {
     const real = expandTilde(path);
     let text = "";
-    if (existsSync(real)) {
-        try {
-            text = readFileSync(real, "utf8");
-        } catch {
-            console.warn(`[jsonl] ${path}: cannot read, returning empty`);
-            return [];
+    try {
+        text = readFileSync(real, "utf8");
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            throw new Error(`cannot read ${path}: ${(error as Error).message}`);
         }
     }
     const {records, warnings} = parseJsonlLines(text);
