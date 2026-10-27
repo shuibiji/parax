@@ -8,7 +8,6 @@ import {dirname, join} from "node:path";
 
 import {routingBlockForHost, type RoutingHost} from "../lib/routing-rules.ts";
 import {genPreambleBash} from "../scripts/resolvers/preamble/gen-preamble-bash.ts";
-import {genRoutingInjection} from "../scripts/resolvers/preamble/gen-routing-injection.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -174,29 +173,5 @@ describe("routing probe", () => {
         mkdirSync(dirname(config), {recursive: true});
         writeFileSync(config, "{broken\n", "utf8");
         expect(runProbe("claude")).toContain("RESULT: no false");
-    });
-});
-
-describe("routing injection", () => {
-    test("keeps the add-or-decline flow without Local or Shared choices", () => {
-        const claude = genRoutingInjection("${PARAX_ROOT}/bin/", "claude");
-        expect(claude).toContain("`HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`");
-        expect(claude).toContain("add the routing rules below to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`");
-        expect(claude).toContain("keep invoking Skills manually");
-        expect(claude).toContain("parax-routing-write.ts --host claude");
-        expect(claude).toContain("one complete JSON object");
-        expect(claude).toContain("the global or project instruction file could not be read");
-        expect(claude).toContain("parax-config.ts set routing_declined true");
-        expect(claude).toContain("invoke /parax:plan");
-        expect(claude).not.toMatch(/Local|Shared|artifact scope|migrat|parax-artifacts/i);
-        expect(claude).not.toContain("git add");
-    });
-
-    test("renders the Codex global instruction file and Skill syntax", () => {
-        const codex = genRoutingInjection("${PARAX_ROOT}/bin/", "codex");
-        expect(codex).toContain("add the routing rules below to `${CODEX_HOME:-$HOME/.codex}/AGENTS.md`");
-        expect(codex).toContain("parax-routing-write.ts --host codex");
-        expect(codex).toContain("invoke $parax-plan");
-        expect(codex).not.toContain("invoke /parax:plan");
     });
 });

@@ -41,20 +41,24 @@ to defer, and how that changes the approach comparison.
 
 **When Codex is available,** write the prompt with the Write tool to a new unique file under
 \`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. In one Bash call with a 5-minute timeout (\`timeout: 300000\`), set
-\`PROMPT_FILE\` to that exact path and run:
+\`PROMPT_FILE\` to that exact path and run Codex. Its standard output is the review:
 
 \`\`\`bash
 : "\${PROMPT_FILE:?set PROMPT_FILE to the exact prompt path}"
-ERR_FILE="$PROMPT_FILE.err"
 REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
-codex exec "$(cat "$PROMPT_FILE")" -C "$REPO_ROOT" -s read-only -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null 2>"$ERR_FILE"
-CODEX_STATUS=$?
-cat "$ERR_FILE"
-rm -f -- "$PROMPT_FILE" "$ERR_FILE"
-exit "$CODEX_STATUS"
+codex exec "$(cat "$PROMPT_FILE")" -C "$REPO_ROOT" -s read-only -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null 2>"$PROMPT_FILE.err"
 \`\`\`
 
-If the call times out, remove \`PROMPT_FILE\` and \`$PROMPT_FILE.err\` with their exact paths. When Codex is not
+After that call completes or times out, read the error output in a separate Bash call with the same
+\`PROMPT_FILE\`, then remove both files:
+
+\`\`\`bash
+: "\${PROMPT_FILE:?set PROMPT_FILE to the exact prompt path}"
+cat "$PROMPT_FILE.err"
+rm -f -- "$PROMPT_FILE" "$PROMPT_FILE.err"
+\`\`\`
+
+When Codex is not
 installed, or its run fails for any reason, or it times out, or it returns no content,
 dispatch one fresh Claude subagent with the Agent tool and the same prompt.
 When the error output contains \`auth\`, \`login\`, \`unauthorized\`, or \`API key\`, say that Codex authentication failed. If the subagent

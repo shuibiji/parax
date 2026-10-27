@@ -2,7 +2,7 @@
 /**
  * @fileoverview 生成包根目录的 Skill 能力索引
  */
-import {existsSync, readFileSync, readdirSync} from "node:fs";
+import {existsSync, readFileSync, readdirSync, type Dirent} from "node:fs";
 import {join} from "node:path";
 
 import {writeFileAtomic} from "../lib/file-transaction.ts";
@@ -11,7 +11,7 @@ import {extractNameAndDescription} from "./host-docs.ts";
 // 仓库最上层目录和生成目标
 const ROOT = join(import.meta.dir, "..");
 const OUTPUT = join(ROOT, "llms.txt");
-// 扫描 Skill 模板时忽略的目录
+// 不当作技能目录的目录名，以 . 开头的目录同样跳过
 const SKIP = new Set(["node_modules", ".git", "dist"]);
 
 /**
@@ -50,14 +50,25 @@ function oneLine(text: string): string {
 }
 
 /**
+ * 列出 Skill 源目录下当作技能目录的子目录
+ *
+ * 构建入口和 skill:check 共用这一份规则
+ * @param skillsDir Skill 源目录
+ * @returns 跳过以 . 开头的目录和 node_modules、.git、dist 后的子目录
+ */
+export function skillDirectories(skillsDir: string): Dirent[] {
+    return readdirSync(skillsDir, {withFileTypes: true})
+        .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && !SKIP.has(entry.name));
+}
+
+/**
  * 列出包含 Skill 模板的目录
  * @param root 仓库最上层目录
  * @returns 按名称排序的模板目录
  */
 function templateDirectories(root: string): string[] {
     const skillsDir = join(root, "skills");
-    return readdirSync(skillsDir, {withFileTypes: true})
-        .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && !SKIP.has(entry.name))
+    return skillDirectories(skillsDir)
         .filter((entry) => existsSync(join(skillsDir, entry.name, "SKILL.md.tmpl")))
         .map((entry) => entry.name)
         .sort((a, b) => a.localeCompare(b));

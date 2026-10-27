@@ -2,12 +2,16 @@
  * @fileoverview 验证各工作流使用同一套确定性 Plan 选择规则
  */
 import {describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
+import {existsSync, readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");
+// 有主模板的 Skill 名称，用于按构建的做法改写 Claude 调用名
+const SKILL_NAMES = readdirSync(join(ROOT, "skills"))
+    .filter((name) => existsSync(join(ROOT, "skills", name, "SKILL.md.tmpl")));
 const MODES: Record<string, string> = {
     autoplan: "required",
     "plan-review": "plan-review",
@@ -95,7 +99,7 @@ describe("shared project Plan discovery", () => {
         });
 
         test(`${skill} generated product contains its resolver output`, () => {
-            expect(file(`skills/${skill}/SKILL.md`)).toContain(genPlanSelectionPolicy(mode));
+            expect(file(`skills/${skill}/SKILL.md`)).toContain(rewriteClaudeSkillInvocations(genPlanSelectionPolicy(mode), SKILL_NAMES));
         });
     }
 });

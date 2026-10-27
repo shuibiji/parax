@@ -109,7 +109,7 @@ describe("cross-round suppression guards", () => {
         if (!flat.includes("what the user saw cannot be compared. Fail OPEN: raise the")) {
             return "unreadable file does not raise the finding";
         }
-        if (!flat.includes("Do NOT fall back to the record's `commit`")) {
+        if (!flat.includes("The parent's `commit` is audit trail only — step 3 does NOT use it to decide whether the file changed")) {
             return "unreadable file falls back to commit";
         }
         return "";
@@ -123,7 +123,7 @@ describe("cross-round suppression guards", () => {
             },
             {
                 how: "allow commit fallback",
-                text: real.replace("Do NOT fall back", "Feel free to fall back"),
+                text: real.replace("step 3 does NOT use it to decide", "step 3 uses it to decide"),
             },
         ]);
     });

@@ -32,7 +32,7 @@ export function genExitPlanModeGate(skillName: string): string {
    integrity check.`;
     return `## EXIT PLAN MODE GATE (BLOCKING)
 
-If no Plan is selected in this invocation's context (for example, a standalone \`/codex consult\`
+If no Plan is selected in this invocation's context (for example, a standalone \`/parax-codex consult\`
 against a diff), skip every check below.
 
 With a selected Plan, run this self-check before calling ExitPlanMode. If any item fails, do the

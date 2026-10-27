@@ -23,6 +23,7 @@ describe("genRoutingInjection", () => {
     test("reports a rejected instruction file and stops", () => {
         expect(CLAUDE).toContain("If `HAS_ROUTING` is `error`");
         expect(CLAUDE).toContain("`ROUTING_STATUS` and stop this setup.");
+        expect(CLAUDE).toContain("the global or project instruction file could not be read");
     });
 
     test("asks the registered question with its two stable option keys and commands", () => {
@@ -34,6 +35,9 @@ describe("genRoutingInjection", () => {
         expect(CLAUDE).toContain(routingBlockForHost("claude"));
         expect(CLAUDE).toContain("Treat the write as done only when the command exits zero and prints one complete JSON object");
         expect(CLAUDE.replace(/\s+/g, " ")).toContain("On any failure, report the error and do not say routing was enabled.");
+        expect(CLAUDE).toContain("`HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`");
+        expect(CLAUDE).not.toMatch(/Local|Shared|artifact scope|migrat|parax-artifacts/i);
+        expect(CLAUDE).not.toContain("git add");
     });
 
     test("records a decline and explains how to undo it", () => {
@@ -49,6 +53,7 @@ describe("genRoutingInjection", () => {
         expect(CODEX).toContain("`${CODEX_HOME:-$HOME/.codex}/AGENTS.md`");
         expect(CODEX).toContain("parax-routing-write.ts --host codex");
         expect(CODEX).toContain(routingBlockForHost("codex"));
+        expect(CODEX).not.toContain("invoke /parax:plan");
     });
 
     test("the routing block has the fixed title, the general rule and every route", () => {

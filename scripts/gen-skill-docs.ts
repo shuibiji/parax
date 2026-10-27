@@ -2,12 +2,12 @@
 /**
  * @fileoverview 渲染技能模板并为各宿主生成技能文档
  */
-import {existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, type Dirent} from "node:fs";
+import {existsSync, mkdirSync, readdirSync, readFileSync, realpathSync} from "node:fs";
 import {dirname, join, resolve} from "node:path";
 
 import {getHostConfig} from "../hosts";
 import {writeFileAtomic} from "../lib/file-transaction.ts";
-import {generateLlmsTxt} from "./gen-llms-txt.ts";
+import {generateLlmsTxt, skillDirectories} from "./gen-llms-txt.ts";
 import {validateHostConfig, type HostConfig} from "./host-config.ts";
 import {
     applyPathRewrites,
@@ -92,9 +92,6 @@ const CATALOG_MODE: "trim" | "full" = (() => {
 
 // 定位技能模板根目录
 const SKILLS_DIR = join(import.meta.dir, "..", "skills");
-
-// 不当作技能目录的目录名，以 . 开头的目录同样跳过
-const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git", "dist"]);
 
 // 单个 SKILL.md 超过这个字节数时打印体积提醒
 const SKILL_SIZE_WARNING_BYTES = 160_000;
@@ -227,20 +224,6 @@ export function renderTemplate(
         );
     }
     return output;
-}
-
-/**
- * 列出 Skill 源目录下当作技能目录的子目录
- * @param skillsDir Skill 源目录
- * @returns 跳过以 . 开头的目录和 node_modules、.git、dist 后的子目录
- */
-function skillDirectories(skillsDir: string): Dirent[] {
-    return readdirSync(skillsDir, {withFileTypes: true})
-        .filter((entry) => (
-            entry.isDirectory()
-            && !entry.name.startsWith(".")
-            && !SKIPPED_DIRECTORIES.has(entry.name)
-        ));
 }
 
 /**

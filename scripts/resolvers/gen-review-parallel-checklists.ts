@@ -291,7 +291,7 @@ Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so 
 
 Each checklist file lives at
 \`\${PARAX_ROOT}/skills/checklists/references/<name>.md\`
-(/implement reads the same baseline at write time). The diff scale
+(/parax-implement reads the same baseline at write time). The diff scale
 (\`baseState\` and \`diffLines\`, computed in the Selection block above)
 determines how to run the same LOAD set:
 

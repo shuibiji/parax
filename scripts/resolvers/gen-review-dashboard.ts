@@ -9,7 +9,6 @@
  * - plan-review
  * - plan-design-review
  * - plan-eng-review
- * - design-review
  * - ship
  * @param skillName Skill 名称
  * @returns 评审记录范围状态表和发布准入规则
@@ -148,7 +147,7 @@ not absence. Validate the actual full body with the existing \`checkCaseShape\` 
 using the complete current snapshot's approved mockup paths, and show the validated evidence. A Plan read
 failure or a CASE error is reported on its own; neither CASE evidence nor a CASE error changes the verdict.
 
-**Verdict (two states): CLEARED / NOT CLEARED — clearance for /ship.** Read the setting once:
+**Verdict (two states): CLEARED / NOT CLEARED — clearance for \`/parax-ship\`.** Read the setting once:
 
 \`\`\`bash
 bun \${PARAX_ROOT}/bin/parax-config.ts get skip_eng_review

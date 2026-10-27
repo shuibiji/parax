@@ -109,13 +109,14 @@ date directory already contains a different domain's evidence. Check the path be
 do not overwrite a screenshot still referenced by a different finding or prior report. Fix
 captures distinguish before and after. Do not substitute a target image for an after screenshot.
 
-Write each finding as it is confirmed, then update only that ID as its disposition changes. The
+Write each finding as it is confirmed. A new finding takes the next unused \`FINDING-NNN\` ID in this
+report; later updates reuse that finding's ID as its disposition changes. The
 semantic input is a JSON object: a new finding needs \`title\`, \`impact\`, \`category\`, \`page\`,
 \`evidence\`, \`observation\`, and \`recommendation\`; later patches include only the fields that
 actually changed. The writer owns headings, field labels, and screenshot validation:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts audit report-finding "<report-path>" "FINDING-001" "<finding-input.json>"
+bun \${PARAX_ROOT}/bin/parax-design.ts audit report-finding "<report-path>" "<FINDING-NNN>" "<finding-input.json>"
 \`\`\`
 
 For completed phases, write only that section's semantic JSON \`{"body":"..."}\`. The permitted

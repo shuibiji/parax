@@ -31,18 +31,18 @@ describe("genPlanIndependentReview", () => {
         expect(FLAT).toContain("If they decline, set `independentReviewEvidence` to `null` and continue to Phase 4.");
     });
 
-    test("runs Codex read-only with a timeout and cleans up", () => {
+    test("runs Codex read-only with a timeout and cleans up in a separate step", () => {
         expect(OUTPUT).toContain("> " + FILESYSTEM_BOUNDARY.replace(/\n/g, "\n> "));
         expect(OUTPUT).toContain("(`timeout: 300000`)");
         expect(OUTPUT).toContain("-s read-only -c 'model_reasoning_effort=\"high\"' -c 'web_search=\"cached\"'");
-        expect(OUTPUT).toContain("rm -f -- \"$PROMPT_FILE\" \"$ERR_FILE\"");
-        expect(FLAT).toContain("If the call times out, remove `PROMPT_FILE` and `$PROMPT_FILE.err` with their exact paths.");
+        expect(OUTPUT).toContain("rm -f -- \"$PROMPT_FILE\" \"$PROMPT_FILE.err\"");
+        expect(FLAT).toContain("After that call completes or times out, read the error output in a separate Bash call with the same `PROMPT_FILE`, then remove both files:");
     });
 
-    test("the generated Codex command passes the prompt, keeps its exit status and removes both files", () => {
-        const block = [...OUTPUT.matchAll(/```bash\n([\s\S]*?)```/g)]
-            .map((match) => match[1]!)
-            .find((value) => value.includes("codex exec"))!;
+    test("the Codex step prints only the review and keeps its exit status; the next step prints the diagnostic and removes both files", () => {
+        const blocks = [...OUTPUT.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
+        const run = blocks.find((value) => value.includes("codex exec"))!;
+        const cleanup = blocks.find((value) => value.includes("cat \"$PROMPT_FILE.err\""))!;
         for (const [status, stderr] of [[0, "warning"], [3, "unauthorized"]] as const) {
             const dir = mkdtempSync(join(tmpdir(), "parax-independent-review-"));
             try {
@@ -52,21 +52,21 @@ describe("genPlanIndependentReview", () => {
                 mkdirSync(join(dir, "bin"));
                 writeFileSync(join(dir, "bin", "codex"), `#!/bin/sh
 printf '%s' "$2" > "${join(dir, "prompt-seen.txt")}"
+printf '%s' "Review body"
 printf '%s' "${stderr}" >&2
 exit ${status}
 `);
                 chmodSync(join(dir, "bin", "codex"), 0o755);
                 const prompt = join(dir, "prompt.md");
                 writeFileSync(prompt, "Review this Plan.");
-                const child = Bun.spawnSync(["bash", "-c", block], {
-                    cwd: repo,
-                    env: {...process.env, PATH: `${join(dir, "bin")}:${process.env.PATH}`, PROMPT_FILE: prompt},
-                    stdout: "pipe",
-                    stderr: "pipe",
-                });
+                const env = {...process.env, PATH: `${join(dir, "bin")}:${process.env.PATH}`, PROMPT_FILE: prompt};
+                const child = Bun.spawnSync(["bash", "-c", run], {cwd: repo, env, stdout: "pipe", stderr: "pipe"});
                 expect(child.exitCode).toBe(status);
-                expect(child.stdout.toString()).toContain(stderr);
+                expect(child.stdout.toString()).toBe("Review body");
                 expect(readFileSync(join(dir, "prompt-seen.txt"), "utf8")).toBe("Review this Plan.");
+                const after = Bun.spawnSync(["bash", "-c", cleanup], {cwd: repo, env, stdout: "pipe", stderr: "pipe"});
+                expect(after.exitCode).toBe(0);
+                expect(after.stdout.toString()).toBe(stderr);
                 expect(existsSync(prompt)).toBe(false);
                 expect(existsSync(`${prompt}.err`)).toBe(false);
             } finally {

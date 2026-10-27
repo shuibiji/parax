@@ -40,14 +40,14 @@ describe("shared project Plan selection prose", () => {
     test("stops standalone Plan Review and recommends Plan creation", () => {
         const prose = genPlanSelectionPolicy("plan-review");
         expect(prose).toContain(
-            "standalone Plan Review requires one existing formal Plan, and recommend `/plan`",
+            "standalone Plan Review requires one existing formal Plan, and recommend `/parax-plan`",
         );
     });
 
     test("stops standalone Plan Design Review and recommends Plan creation", () => {
         const prose = genPlanSelectionPolicy("plan-design-review");
         expect(prose).toContain(
-            "standalone Plan Design Review requires one existing formal Plan, and recommend `/plan`",
+            "standalone Plan Design Review requires one existing formal Plan, and recommend `/parax-plan`",
         );
     });
 

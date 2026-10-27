@@ -39,7 +39,7 @@ Skill 调用改写（长名字先改，避免 plan 先吃掉 plan-review）
  ├─ Claude：/parax-<名字> ─▶ /parax:<名字>
  └─ Codex：/parax-<名字> 和 /parax:<名字> ─▶ $parax-<名字>
  后面紧跟小写字母、数字、. _ / - 的不改：保护 /parax-plan.ts、/parax-planner 这类文件名和更长的名字。
- 所以模板里写 Skill 调用时，调用名后面要接英文句点 `.` 的，先用反引号把调用名括起来。
+ 所以模板和生成器里提到 Skill 时一律写成 /parax-<名字>，裸写的 /plan 这类名字不会被改写；调用名后面要接英文句点 `.` 的，先用反引号把调用名括起来。
 
 rewriteSkillFrontmatterName：只改 frontmatter 里的 name 行；没有 frontmatter 或没有 name 行就原样返回
 
@@ -108,4 +108,4 @@ applyPathRewrites：按宿主配置的顺序逐条做字面替换
 
 ## Tests
 
-`test/host-docs.test.ts`；另见 `test/host-machinery.test.ts` 的宿主文档改写部分。
+`test/host-docs.test.ts`；另见 `test/host-machinery.test.ts` 的宿主文档改写部分、`test/skill-name-collision.test.ts`。

@@ -9,14 +9,13 @@ import {join} from "node:path";
 
 import {BROWSER_COMMANDS, parseBrowserArgv} from "../bin/parax-browser.ts";
 import {ALL_HOST_NAMES, getHostConfig} from "../hosts";
+import {skillDirectories} from "./gen-llms-txt.ts";
 import {reconcileClaudeOrphans} from "./gen-skill-docs.ts";
 
 // 仓库最上层目录
 const ROOT = join(import.meta.dir, "..");
 // Skill 源目录
 const SKILLS_DIR = join(ROOT, "skills");
-// 不当作技能目录的目录名，以 . 开头的目录同样跳过
-const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git", "dist"]);
 
 interface HostBuildCheck {
     host: string;
@@ -45,13 +44,7 @@ function exitCode(command: string[], env: Record<string, string>): number {
  * @returns 跳过以 . 开头的目录和 node_modules、.git、dist 后的目录名
  */
 function skillDirectoryNames(): string[] {
-    return readdirSync(SKILLS_DIR, {withFileTypes: true})
-        .filter((entry) => (
-            entry.isDirectory()
-            && !entry.name.startsWith(".")
-            && !SKIPPED_DIRECTORIES.has(entry.name)
-        ))
-        .map((entry) => entry.name);
+    return skillDirectories(SKILLS_DIR).map((entry) => entry.name);
 }
 
 /**
@@ -232,9 +225,6 @@ const trackedFresh = hostChecks
 const transientBuilt = hostChecks
     .filter(({mode}) => mode === "transient")
     .every(({exit, problems}) => exit === 0 && problems.length === 0);
-const buildsStarted = hostChecks.every(({mode, exit}) =>
-    mode === "tracked" ? exit === 0 || exit === 1 : exit === 0,
-);
 const sourceOutputAbsent = !existsSync(join(ROOT, ".agents"));
 const browserProblems = browserCallProblems(skillDocuments());
 
@@ -251,7 +241,6 @@ const skills = skillDirectoryNames().length;
 const bins = readdirSync(join(ROOT, "bin"))
     .filter((file) => file.endsWith(".ts")).length;
 
-process.stdout.write(`  [${buildsStarted ? "✓" : "✗"}] build\n`);
 for (const {host, mode, exit, problems} of hostChecks) {
     process.stdout.write(
         `  [${exit === 0 && problems.length === 0 ? "✓" : "✗"}] ${host} ${mode} host output\n`,
@@ -272,6 +261,6 @@ process.stdout.write(
 );
 process.stdout.write(`  skills: ${skills} | bin commands: ${bins}\n`);
 
-const ok = buildsStarted && trackedFresh && transientBuilt && sourceOutputAbsent && browserProblems.length === 0;
+const ok = trackedFresh && transientBuilt && sourceOutputAbsent && browserProblems.length === 0;
 process.stdout.write(ok ? "\nHEALTHY\n" : "\nFAILED\n");
 process.exit(ok ? 0 : 1);

@@ -83,7 +83,7 @@ Step 8.1（genShipPlanVerification）：从这份 PLAN_PATH 本轮交付范围�
   需要页面的验证项先确定页面地址：项目说明文件（CLAUDE.md、AGENTS.md）写的开发地址 ─▶ Plan 里写的地址 ─▶ 常用本地端口；
     都没有 ─▶ 这些项记 SKIPPED，说明没有可用的页面服务
   读取 qa-only Skill，按它的流程只读执行这些验证项：跳过前言（Ship 已处理），只报告不修复，只做 Plan 里的验证项，不扩展成整站检查
-    读不了 ─▶ 跳过，说明 “Could not load /qa-only — skipping plan verification.”
+    读不了 ─▶ 跳过，说明 “Could not load /parax-qa-only — skipping plan verification.”
   全部适用的项 PASS ─▶ 继续
   有 FAIL ─▶ 展示失败和证据，提问：A 先修再发布（功能问题推荐）；B 照样发布，PR 里写明已知问题（只是外观问题时推荐）
   没有 FAIL，但有适用的项没验证（QA 记的 UNVERIFIED，或没有页面服务记的 SKIPPED）─▶ 继续，这些项在本步骤算 SKIPPED，原因写进 PR；QA 自己的记录不改

@@ -109,7 +109,7 @@ one-way classifier, which blocks auto-decide on destructive questions.
 
 \`AUTO_DECIDE\` → choose the recommended option. Tell the user in their current language that the
 question was auto-decided, name the one-line summary and selected option, explain that the saved
-preference caused it, and say that \`/plan-tune\` can change it.
+preference caused it, and say that \`/parax-plan-tune\` can change it.
 
 ${askLine}
 

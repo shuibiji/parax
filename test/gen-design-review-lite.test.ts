@@ -65,7 +65,7 @@ describe("genDesignReviewLite", () => {
     });
 
     test("visual intent guesses only name the location and recommend a running-page review", () => {
-        expect(flat(CLAUDE)).toContain("**Visual recommendation**: anything that can only guess at visual intent. Name the location and recommend `/design-review` against the running page; do not fix it automatically.");
+        expect(flat(CLAUDE)).toContain("**Visual recommendation**: anything that can only guess at visual intent. Name the location and recommend `/parax-design-review` against the running page; do not fix it automatically.");
     });
 
     test("writes one branch-scoped row with findings before the Codex check", () => {

@@ -415,7 +415,7 @@ With no page server, record each item that needs a page as SKIPPED and say that 
 was available.
 
 **3. Run them with qa-only.** Read \`\${PARAX_ROOT}/skills/qa-only/SKILL.md\`. If it cannot be read,
-skip with "Could not load /qa-only — skipping plan verification." Otherwise follow its workflow
+skip with "Could not load /parax-qa-only — skipping plan verification." Otherwise follow its workflow
 with these changes: skip its preamble (Ship already ran it), report only and never fix, run only
 these verification items, and do not expand into a whole-site check.
 

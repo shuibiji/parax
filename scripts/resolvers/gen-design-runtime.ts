@@ -2,6 +2,7 @@
  * @fileoverview 构建设计图片生成与反馈批准流程
  */
 import type {BuildContext} from ".";
+import {HARD_REJECTIONS, LITMUS_CHECKS} from "./gen-design-review-lite.ts";
 
 /**
  * 生成 design-consultation 和 design-shotgun 在视觉阶段使用的公共流程
@@ -318,17 +319,8 @@ file:line. Do not send either call to audit the Plan or repeat the running-page 
 
 Include these criteria in both complete inputs. First classify marketing/landing, app UI or
 hybrid, then apply its relevant design rules and answer all seven litmus checks:
-1. Is the application or task clear in the first viewport?
-2. Is there one strong visual anchor?
-3. Can someone understand the page by scanning headings?
-4. Does each section have one job?
-5. Does every card serve an interaction or necessary grouping?
-6. Does motion improve hierarchy or atmosphere?
-7. Would the design still feel premium with all decorative shadows removed?
-Check seven hard rejections separately: generic first-screen card grid; attractive imagery
-without a clear identity; strong headline without an action; busy text-background image;
-sections repeating the same generic claim; carousel without a narrative purpose; cards
-substituting for an application layout. Answer from actual source and baseline evidence;
+${LITMUS_CHECKS.map((item, index) => `${index + 1}. ${item}`).join("\n")}
+Check seven hard rejections separately: ${HARD_REJECTIONS.join("; ")}. Answer from actual source and baseline evidence;
 mark what cannot be established rather than guessing from source alone.
 
 Check availability with \`command -v codex\` first. When Codex is unavailable, report the reason,
@@ -439,7 +431,9 @@ failed step. After successful consumption, continue to ${consultation ? "the com
 }
 
 /**
- * 生成 PDR 评审规则和 Shotgun 概念形成前的共用交互规则
+ * 生成四个设计入口共用的用户行为规则
+ *
+ * 由 plan-design-review design-shotgun design-html 和 design-review Skills 消费
  */
 export function genUXPrinciples(): string {
     return `### User Behavior Rules

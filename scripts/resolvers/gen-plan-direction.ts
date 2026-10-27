@@ -127,7 +127,9 @@ Create one complete semantic JSON object with the Write tool in a unique file un
 
 Use \`SCOPE_EXPANSION | SELECTIVE_EXPANSION\` for \`mode\`; Proposal effort is only \`S | M | L\`;
 and Decision is only \`ACCEPTED | DEFERRED | SKIPPED\`. \`platonicIdeal\` is a non-empty string only
-for \`SCOPE_EXPANSION\` and must be \`null\` for \`SELECTIVE_EXPANSION\`. Initially use an empty
+for \`SCOPE_EXPANSION\` and must be \`null\` for \`SELECTIVE_EXPANSION\`. \`featureName\`, \`featureSlug\`,
+every \`proposal\` and \`reasoning\`, and every reviewer concern are each one non-empty line; \`tenXCheck\`
+and a non-null \`platonicIdeal\` are non-empty and contain no Markdown headings. Initially use an empty
 \`reviewerConcerns\` array. Accepted and Deferred lists are derived from \`scopeDecisions\`; do not
 supply duplicate lists or fixed Markdown.
 

@@ -281,5 +281,15 @@ describe("Plan selection generator", () => {
         expect(lines.filter((line) => line.startsWith("{")).map((line) =>
             basename(JSON.parse(line).planPath)))
             .toEqual(candidates.map((candidate) => basename(candidate)));
+        expect(lines.filter((line) => line.startsWith("{")).map((line) => JSON.parse(line).planBase.sections.problemStatement))
+            .toEqual(candidates.map((candidate) => basename(candidate)));
+    });
+
+    test("stops candidate listing when one canonical file is malformed", () => {
+        plan("tester--main-plan-20261001-100000.md");
+        writeFileSync(join(planDirectory, "tester--main-plan-20261004-100000.md"), "# Plan\n\n## Unknown\n\nBroken.\n");
+        const result = run("PARAX_PLAN_CANDIDATE_LIST_BEGIN");
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr.toString()).toContain("INVALID_PLAN_ARTIFACT");
     });
 });

@@ -80,6 +80,6 @@ describe("gen-design-html-policy", () => {
         expect(output).toContain("obtains approval before changing it");
         expect(output).toContain("Never write TODOS.md");
         expect(output.replace(/\s+/g, " ")).toContain("Done leaves project source unchanged.");
-        expect(output).toContain("Recommend `/design-review` without invoking it.");
+        expect(output).toContain("Recommend `/parax-design-review` without invoking it.");
     });
 });

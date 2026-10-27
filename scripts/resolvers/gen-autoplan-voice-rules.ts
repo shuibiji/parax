@@ -8,9 +8,8 @@ import {
     genPlanningVoicePreflight,
 } from "./gen-planning-voice-protocol.ts";
 
-// Claude 宿主使用的 Autoplan 决策和复核片段
-const CLAUDE_FRAGMENTS: Record<string, string> = {
-    classification: `## Decision Classification
+// 两个宿主共用的决策分类开头
+const CLASSIFICATION_HEAD = `## Decision Classification
 
 Every auto-decision is classified:
 
@@ -19,7 +18,58 @@ Examples: keep required evidence, reduce scope on a complete plan (always no).
 
 **Taste** — reasonable people could disagree. Auto-decide with a recommendation, but surface at the final gate. Three natural sources:
 1. **Close approaches** — top two are both viable with different tradeoffs.
-2. **Borderline scope** — in blast radius but 3-5 files, or ambiguous radius.
+2. **Borderline scope** — in blast radius but 3-5 files, or ambiguous radius.`;
+
+// 两个宿主共用的最终业务批准关口
+const IMPORTANT_GATES = `- **One final business approval gate:** retain disputed premises and every User Challenge
+  for the final gate. Do not add a premise-confirmation stop mid-run. Every other question raised by
+  a loaded Skill follows the three-way classification; approving a design image is a Taste decision,
+  auto-decided and shown at the final gate.`;
+
+/**
+ * 拼出两个宿主共用的阶段产物检查清单
+ * @param planReviewTable Plan Review 结果表的检查项
+ * @param engReviewTable 工程评审结果表的检查项
+ * @returns 完整检查清单
+ */
+function verificationChecklist(planReviewTable: string, engReviewTable: string): string {
+    return `- [ ] plan-review: premise assessment + eleven-check findings (or "examined X, nothing flagged")
+- [ ] plan-review: NOT-in-scope + What-already-exists written
+${planReviewTable}
+- [ ] plan-design-review: applicable seven passes and the current adopted images and notes (the approval is a Taste decision shown at the final gate), or explicit no-UI outcome
+- [ ] plan-case-review: complete CASE candidate, current Plan coverage and visual associations
+${engReviewTable}
+- [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
+- [ ] final Plan, CASE, approved images, applicable phase tasks and checklist agree`;
+}
+
+/**
+ * 拼出两个宿主共用的最终汇总骨架
+ * @param planReviewScore Plan Review 的评分行
+ * @param engReviewScore 工程评审的评分行
+ * @returns 完整最终汇总骨架
+ */
+function finalSummary(planReviewScore: string, engReviewScore: string): string {
+    return `### Decisions: N total (M auto-decided · K taste · J user challenges)
+
+### User Challenges  (proposed changes to your stated direction)
+<per challenge: You said … / Recommendation and actual sources … / Why … / Might be missing … / Cost if wrong …>
+
+### Your Choices  (taste decisions)
+<per taste: I recommend X (principle). Y is also viable: [1-line downstream impact]>
+
+### Auto-Decided: M decisions
+
+### Review Scores
+${planReviewScore}
+- plan-design-review: <summary or "skipped — no UI scope"> · visual status <…>
+- plan-case-review: <summary> · CASE <exact candidate> · actual review source and limits
+${engReviewScore}`;
+}
+
+// Claude 宿主使用的 Autoplan 决策和复核片段
+const CLAUDE_FRAGMENTS: Record<string, string> = {
+    classification: `${CLASSIFICATION_HEAD}
 3. **Codex disagreements** — codex recommends differently and has a valid point.
 
 **User Challenge** — a proposed change to the user's stated direction (merge, split, add,
@@ -47,29 +97,14 @@ believe this is a security/feasibility risk, not just a preference."`,
      voices per phase below and use only the results actually usable in that phase — running the
      review's too would double the codex + subagent calls); plan-design-review and plan-case-review
      keep their own existing review paths`,
-    verification: `- [ ] plan-review: premise assessment + eleven-check findings (or "examined X, nothing flagged")
-- [ ] plan-review: NOT-in-scope + What-already-exists written
-- [ ] plan-review: outside-voice result table produced with exact source and degradation status
-- [ ] plan-design-review: applicable seven passes and the current adopted images and notes (the approval is a Taste decision shown at the final gate), or explicit no-UI outcome
-- [ ] plan-case-review: complete CASE candidate, current Plan coverage and visual associations
-- [ ] plan-eng-review: architecture findings + test-gap decisions + consensus table
-- [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
-- [ ] final Plan, CASE, approved images, applicable phase tasks and checklist agree`,
-    "final-summary": `### Decisions: N total (M auto-decided · K taste · J user challenges)
-
-### User Challenges  (proposed changes to your stated direction)
-<per challenge: You said … / Recommendation and actual sources … / Why … / Might be missing … / Cost if wrong …>
-
-### Your Choices  (taste decisions)
-<per taste: I recommend X (principle). Y is also viable: [1-line downstream impact]>
-
-### Auto-Decided: M decisions
-
-### Review Scores
-- plan-review: <summary> · Voices: Codex <summary>, Claude subagent <summary>, source <actual source> · consensus <X/5 confirmed, or N/A for one voice>
-- plan-design-review: <summary or "skipped — no UI scope"> · visual status <…>
-- plan-case-review: <summary> · CASE <exact candidate> · actual review source and limits
-- plan-eng-review: <summary> · Voices: Codex <summary>, Claude subagent <summary>, source <actual source> · consensus <X/6 confirmed, or N/A for one voice>`,
+    verification: verificationChecklist(
+        "- [ ] plan-review: outside-voice result table produced with exact source and degradation status",
+        "- [ ] plan-eng-review: architecture findings + test-gap decisions + consensus table",
+    ),
+    "final-summary": finalSummary(
+        "- plan-review: <summary> · Voices: Codex <summary>, Claude subagent <summary>, source <actual source> · consensus <X/5 confirmed, or N/A for one voice>",
+        "- plan-eng-review: <summary> · Voices: Codex <summary>, Claude subagent <summary>, source <actual source> · consensus <X/6 confirmed, or N/A for one voice>",
+    ),
     audit: `### Dual-voice audit values for final publication
 
 Do not publish separate voice rows. Fill the fixed \`planReviewVoice\` and
@@ -78,24 +113,12 @@ Set \`status\` to that phase's real verdict (\`clean\` or \`issues_found\`), \`s
 usable outside returns (\`codex+subagent\`, \`codex-only\`, \`subagent-only\`, or \`unavailable\`),
 and the two consensus counts to the exact totals from that phase's consensus table. The single
 \`write-autoplan\` transaction validates and publishes both voice records with the review records.`,
-    "important-gates": `- **One final business approval gate:** retain disputed premises and every User Challenge
-  for the final gate. Do not add a premise-confirmation stop mid-run. Every other question raised by
-  a loaded Skill follows the three-way classification; approving a design image is a Taste decision,
-  auto-decided and shown at the final gate.`,
+    "important-gates": IMPORTANT_GATES,
 };
 
 // Codex 宿主使用的 Autoplan 决策和复核片段
 const CODEX_FRAGMENTS: Record<string, string> = {
-    classification: `## Decision Classification
-
-Every auto-decision is classified:
-
-**Mechanical** — one clearly right answer. Auto-decide silently.
-Examples: keep required evidence, reduce scope on a complete plan (always no).
-
-**Taste** — reasonable people could disagree. Auto-decide with a recommendation, but surface at the final gate. Three natural sources:
-1. **Close approaches** — top two are both viable with different tradeoffs.
-2. **Borderline scope** — in blast radius but 3-5 files, or ambiguous radius.
+    classification: `${CLASSIFICATION_HEAD}
 3. **Host uncertainty** — the single-host review has a plausible concern but no independent corroboration.
 
 **User Challenge** — a proposed change to the user's stated direction (merge, split, add,
@@ -121,29 +144,14 @@ for change, not the other way around.
   direction → TASTE, because the single-host review cannot trigger a USER CHALLENGE.`,
     "outside-skip": `   - the "## Outside Voice" section (the external cross-model voice is unavailable on
      this host; autoplan runs each inline review once and never substitutes another local agent)`,
-    verification: `- [ ] plan-review: premise assessment + eleven-check findings (or "examined X, nothing flagged")
-- [ ] plan-review: NOT-in-scope + What-already-exists written
-- [ ] plan-review: host-only findings table produced with \`Cross-model: N/A\` and \`[external-claude-unavailable]\`
-- [ ] plan-design-review: applicable seven passes and the current adopted images and notes (the approval is a Taste decision shown at the final gate), or explicit no-UI outcome
-- [ ] plan-case-review: complete CASE candidate, current Plan coverage and visual associations
-- [ ] plan-eng-review: architecture findings + test-gap decisions + host-only findings table with the same tag
-- [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
-- [ ] final Plan, CASE, approved images, applicable phase tasks and checklist agree`,
-    "final-summary": `### Decisions: N total (M auto-decided · K taste · J user challenges)
-
-### User Challenges  (proposed changes to your stated direction)
-<per challenge: You said … / Recommendation and actual sources … / Why … / Might be missing … / Cost if wrong …>
-
-### Your Choices  (taste decisions)
-<per taste: I recommend X (principle). Y is also viable: [1-line downstream impact]>
-
-### Auto-Decided: M decisions
-
-### Review Scores
-- plan-review: <summary> · Voices: host-only · Cross-model: N/A \`[external-claude-unavailable]\`
-- plan-design-review: <summary or "skipped — no UI scope"> · visual status <…>
-- plan-case-review: <summary> · CASE <exact candidate> · actual review source and limits
-- plan-eng-review: <summary> · Voices: host-only · Cross-model: N/A`,
+    verification: verificationChecklist(
+        "- [ ] plan-review: host-only findings table produced with `Cross-model: N/A` and `[external-claude-unavailable]`",
+        "- [ ] plan-eng-review: architecture findings + test-gap decisions + host-only findings table with the same tag",
+    ),
+    "final-summary": finalSummary(
+        "- plan-review: <summary> · Voices: host-only · Cross-model: N/A `[external-claude-unavailable]`",
+        "- plan-eng-review: <summary> · Voices: host-only · Cross-model: N/A",
+    ),
     audit: `### Cross-model availability values for final publication
 
 Do not publish separate voice rows. Fill both fixed voice objects in \`AUTOPLAN_REVIEW_INPUT\`
@@ -153,10 +161,7 @@ voice records with the review records without inventing a second voice.
 
 Print \`[external-claude-unavailable]\` with the completion summary so the user sees why both
 consensus counts are zero.`,
-    "important-gates": `- **One final business approval gate:** retain disputed premises and every User Challenge
-  for the final gate. Do not add a mid-run premise confirmation. Every other question raised by a
-  loaded Skill follows the three-way classification; approving a design image is a Taste decision,
-  auto-decided and shown at the final gate.`,
+    "important-gates": IMPORTANT_GATES,
 };
 
 /**

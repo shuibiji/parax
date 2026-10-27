@@ -386,7 +386,7 @@ describe("skill:check content checks", () => {
         const result = runCheckWith(root, {STUB_MODE: "error"});
         expect(result.code).toBe(1);
         expect(result.out).toContain("preamble-contract: stub failure");
-        expect(result.out).toContain("[✗] build");
+        expect(result.out).toContain("[✗] claude tracked host output");
         expect(result.out).toContain("FAILED");
     });
 

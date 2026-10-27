@@ -12,7 +12,7 @@ export function genPlanReviewRequirementClarification(): string {
     return `### Re-run Plan clarification when the requirement itself is wrong
 
 If the Premise Challenge shows that the problem definition or requested outcome must be worked out
-again, ask the user once whether to run the requirement-shaping part of \`/plan\`. If the user declines,
+again, ask the user once whether to run the requirement-shaping part of \`/parax-plan\`. If the user declines,
 continue this Plan Review from the current evidence and do not ask again during this run.
 Inside Autoplan, use the parent's automatic decisions and User Challenges instead of adding a mid-run
 business confirmation. Preserve the user's original direction for unresolved challenges; public permissions still apply.
@@ -20,7 +20,7 @@ business confirmation. Preserve the user's original direction for unresolved cha
 If the user accepts, use the Read tool to load the complete
 \`\${PARAX_ROOT}/skills/plan/SKILL.md\`. If that file cannot be loaded, state that Plan clarification is
 unavailable and continue this review from the current \`PLAN_TEMP\`; never invent the missing Plan rules.
-The parent \`/plan-review\` controls this nested execution. Execute these existing steps:
+The parent \`/parax-plan-review\` controls this nested execution. Execute these existing steps:
 
 1. \`Phase 1: Context Gathering\`
 2. \`Phase 2: Requirement Clarification\`: as soon as the requirement statement is obtained, run

@@ -44,4 +44,4 @@ parax-review-log.ts read/render-report；parax-plan.ts read-published；独立 C
 
 ## Tests
 
-test/gen-review-dashboard.test.ts；render-report 的命令测试验证实际筛选和字节，不与模型文字测试混算。
+test/gen-review-dashboard.test.ts；render-report 的命令测试 test/review-log-project-plan.test.ts 验证实际筛选和字节，不与模型文字测试混算。

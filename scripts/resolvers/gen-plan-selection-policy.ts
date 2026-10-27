@@ -5,8 +5,8 @@
 // 找不到计划时各模式采用的动作
 const NO_PLAN_ACTIONS = {
     required: "`NO_PLAN` → go to the Prerequisite Skill Offer; this stage requires a plan.",
-    "plan-review": "`NO_PLAN` → STOP, report that standalone Plan Review requires one existing formal Plan, and recommend `/plan`.",
-    "plan-design-review": "`NO_PLAN` → STOP, report that standalone Plan Design Review requires one existing formal Plan, and recommend `/plan`.",
+    "plan-review": "`NO_PLAN` → STOP, report that standalone Plan Review requires one existing formal Plan, and recommend `/parax-plan`.",
+    "plan-design-review": "`NO_PLAN` → STOP, report that standalone Plan Design Review requires one existing formal Plan, and recommend `/parax-plan`.",
     choose: "`NO_PLAN` → continue to the consumer's explicit no-plan mode fork; do not assume a mode.",
     standalone: "`NO_PLAN` → continue in standalone mode; no plan-scoped checks apply.",
     skip: "`NO_PLAN` → skip this plan-file report; the run remains valid without a plan.",

@@ -506,10 +506,9 @@ and preserves optional terminal CASE — do not hand-write either generated sect
 
 Analyze the complete current Plan's implementation steps for parallel execution opportunities. This helps
 the user split the build work across git worktrees (via Claude Code's Agent tool with
-`isolation: "worktree"` or parallel workspaces). This is advisory only — present it in
-the review output; do NOT write it into `## Implementation Tasks` or any other plan.md
-section (a later re-run or /autoplan aggregation rewrites that section, and /ship
-extracts its checkboxes as deliverables).
+`isolation: "worktree"` or parallel workspaces). This is advisory only — present it in the review output;
+do NOT write it into `## Implementation Tasks` or any other plan.md section (a later re-run or /parax:autoplan
+aggregation rewrites that section, and /parax:ship extracts its checkboxes as deliverables).
 
 Derive each task's **module set** by rolling its `Files` up to their directories —
 e.g. `["auth/login.ts", "db/schema.ts"]` → `{auth/, db/}` (a task may touch several).

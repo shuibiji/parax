@@ -78,6 +78,6 @@ Net: 一句话总结取舍
 
 ## Tests
 
-`test/resolver-ask-user-format.test.ts`、`test/gen-ask-user-format.test.ts`；实际失败 hook 另由 `test/auq-fallback-hook.test.ts` 核对同样的等待保护和两种会话的失败处理，不把生成文字断言当作 hook 已遵守。
+`test/resolver-ask-user-format.test.ts`、`test/gen-ask-user-format.test.ts`、`test/auq-format-checks.test.ts`；实际失败 hook 另由 `test/auq-fallback-hook.test.ts` 核对同样的等待保护和两种会话的失败处理，不把生成文字断言当作 hook 已遵守。
 
 独立付费测试：`test/skill-e2e-dynamic-gen-ask-user-format.test.ts`。仅载入本生成器，捕获真实 AskUserQuestion 调用，分别核对覆盖差异和种类差异的提问格式；工具不可用时核对 interactive 的完整文字提问。文字版的问题解释及等待回复按原有语义覆盖检查器核对，不额外强制 ELI10 字面标签或某一种回复句式；固定格式仍做确定性断言。不运行整份 Skill，不把模型自述“会提问”当作已调用工具。运行须另行批准。

@@ -70,6 +70,7 @@ describe("gen-plan-direction", () => {
         const parsed = parsePlanDirectionInput(JSON.parse(sample!));
         expect(parsed.mode).toBe("SCOPE_EXPANSION");
         expect(parsed.scopeDecisions[0]?.decision).toBe("ACCEPTED");
+        expect(output.replace(/\s+/g, " ")).toContain("`featureName`, `featureSlug`, every `proposal` and `reasoning`, and every reviewer concern are each one non-empty line; `tenXCheck` and a non-null `platonicIdeal` are non-empty and contain no Markdown headings.");
     });
     test("the generated write block reads back the exact path the writer returned", () => {
         runDirectionBlock("parax-plan-direction.ts write", {

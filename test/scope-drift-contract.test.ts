@@ -2,13 +2,17 @@
  * @fileoverview 验证范围漂移检测的差异基准、结果映射和输出合同
  */
 import {describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
+import {existsSync, readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
+import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
 import {genReviewScopeDrift} from "../scripts/resolvers/gen-review-scope-drift.ts";
 
 // 仓库最上层目录与动态生成的范围漂移规则
 const ROOT = join(import.meta.dir, "..");
 const output = genReviewScopeDrift();
+// 有主模板的 Skill 名称，用于按构建的做法改写 Claude 调用名
+const SKILL_NAMES = readdirSync(join(ROOT, "skills"))
+    .filter((name) => existsSync(join(ROOT, "skills", name, "SKILL.md.tmpl")));
 // 折叠散文换行以稳定匹配机制含义
 const flat = output.replace(/\s+/g, " ");
 
@@ -75,7 +79,7 @@ describe("unavailable intent sources", () => {
         expect(flat, "A missing pull request can still be reported as a problem")
             .toContain("No PR is the normal case, not a problem to report.");
         expect(flat, "Review-before-Ship ordering rationale is missing")
-            .toContain("/review is the gate that runs BEFORE /ship");
+            .toContain("/parax-review is the gate that runs BEFORE /parax-ship");
     });
 });
 
@@ -99,7 +103,7 @@ describe("generated scope-drift text stays synchronized", () => {
             expect(
                 readFileSync(join(ROOT, relativePath), "utf8"),
                 `${relativePath} differs from the generator output`,
-            ).toContain(output);
+            ).toContain(rewriteClaudeSkillInvocations(output, SKILL_NAMES));
         }
     });
 });

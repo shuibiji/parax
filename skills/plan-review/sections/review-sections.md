@@ -20,7 +20,7 @@ alone does not confirm it and suspicion alone does not reject it.
 ### Re-run Plan clarification when the requirement itself is wrong
 
 If the Premise Challenge shows that the problem definition or requested outcome must be worked out
-again, ask the user once whether to run the requirement-shaping part of `/plan`. If the user declines,
+again, ask the user once whether to run the requirement-shaping part of `/parax:plan`. If the user declines,
 continue this Plan Review from the current evidence and do not ask again during this run.
 Inside Autoplan, use the parent's automatic decisions and User Challenges instead of adding a mid-run
 business confirmation. Preserve the user's original direction for unresolved challenges; public permissions still apply.
@@ -28,7 +28,7 @@ business confirmation. Preserve the user's original direction for unresolved cha
 If the user accepts, use the Read tool to load the complete
 `${PARAX_ROOT}/skills/plan/SKILL.md`. If that file cannot be loaded, state that Plan clarification is
 unavailable and continue this review from the current `PLAN_TEMP`; never invent the missing Plan rules.
-The parent `/plan-review` controls this nested execution. Execute these existing steps:
+The parent `/parax:plan-review` controls this nested execution. Execute these existing steps:
 
 1. `Phase 1: Context Gathering`
 2. `Phase 2: Requirement Clarification`: as soon as the requirement statement is obtained, run
@@ -315,7 +315,9 @@ Create one complete semantic JSON object with the Write tool in a unique file un
 
 Use `SCOPE_EXPANSION | SELECTIVE_EXPANSION` for `mode`; Proposal effort is only `S | M | L`;
 and Decision is only `ACCEPTED | DEFERRED | SKIPPED`. `platonicIdeal` is a non-empty string only
-for `SCOPE_EXPANSION` and must be `null` for `SELECTIVE_EXPANSION`. Initially use an empty
+for `SCOPE_EXPANSION` and must be `null` for `SELECTIVE_EXPANSION`. `featureName`, `featureSlug`,
+every `proposal` and `reasoning`, and every reviewer concern are each one non-empty line; `tenXCheck`
+and a non-null `platonicIdeal` are non-empty and contain no Markdown headings. Initially use an empty
 `reviewerConcerns` array. Accepted and Deferred lists are derived from `scopeDecisions`; do not
 supply duplicate lists or fixed Markdown.
 
@@ -1042,7 +1044,7 @@ otherwise report saving as unconfirmed. A limited search with no match does not 
 Keep the original error even when readback confirms saving. Do not automatically repeat the write
 or claim that an error rolled it back.
 
-**key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
+**key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /parax:learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
 whether a future session would save time by knowing it. One real insight beats ten generic notes.
 
 Write a Learning only for a durable, non-generic insight that will help a later session. Ordinary findings,

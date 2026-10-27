@@ -80,10 +80,10 @@ describe("Design review ledger producers", () => {
         expect(commands[0]).not.toContain('"$PLAN_FILE"');
         expect(commands[1]).toContain('write-design-outside-voices "$PLAN_FILE"');
         for (const check of [
-            "application or task clear in the first viewport",
-            "one strong visual anchor", "scanning headings", "each section have one job",
-            "every card serve", "motion improve hierarchy", "without decorative shadows",
-            "generic first-screen card grid", "carousel without a narrative purpose",
+            "application, service, or screen purpose immediately recognizable",
+            "one strong visual anchor", "scanning headlines alone", "each section have one job",
+            "is every card necessary", "motion improve hierarchy", "without decorative shadows",
+            "a generic SaaS card-grid first screen", "carousel without a narrative purpose",
             "Hard rejections triggered", "NOT SPEC'D",
         ]) {
             expect(policy.toLowerCase()).toContain(check.toLowerCase());

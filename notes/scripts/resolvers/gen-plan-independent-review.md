@@ -17,8 +17,8 @@ Codex 宿主 ─▶ 空
             开头写 Planning Voice Protocol 的文件系统边界；复核方可以只读访问仓库
             要四个回答：这项需求最站得住的版本是什么、最重要的遗漏证据、它质疑的前提（或 none）、建议先做出什么（哪些先做、哪些暂缓）以及这会怎样改变方案比较
      Codex 可用 ─▶ 提示写到 ${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/ 下唯一的文件；一次 Bash 调用、5 分钟超时：
-                   codex exec … -C 仓库最上层目录 -s read-only -c model_reasoning_effort="high" -c web_search="cached"，结束删掉提示和错误文件
-                   超时 ─▶ 按确切路径删掉这两个文件
+                   codex exec … -C 仓库最上层目录 -s read-only -c model_reasoning_effort="high" -c web_search="cached"，标准输出就是复核结果，错误输出写到文件
+                   这次调用结束或超时后，另起一次 Bash 调用读错误文件，再删掉提示和错误文件
      codex 没装，或运行出错（认证失败时错误里有 auth/login/unauthorized/API key，说明具体原因）、超时、没有内容 ─▶ 用 Agent 工具派一个全新的 Claude，用同样的提示
      也失败或超时 ─▶ 说明独立复核不可用，independentReviewEvidence = null，进 Phase 4
      最多保留一个可用结果
@@ -34,7 +34,7 @@ Codex 宿主 ─▶ 空
 |---|---|---|---|
 | Codex 宿主 | 空 | `genPlanIndependentReview`（`:15`） | `test/gen-plan-independent-review.test.ts`：Codex 宿主为空 |
 | 用户拒绝 | 记 null，继续 | 同上 | `test/gen-plan-independent-review.test.ts`：拒绝时记 null |
-| Codex 可用 | 只读运行 codex，5 分钟超时，结束清理文件 | 同上 | `test/gen-plan-independent-review.test.ts`：codex 命令和清理 |
+| Codex 可用 | 只读运行 codex，5 分钟超时；标准输出是复核结果，错误输出另一步读，读完清理文件 | 同上 | `test/gen-plan-independent-review.test.ts`：codex 命令只输出正文，另一步读错误并清理 |
 | Codex 不可用或出任何错 | 改派全新的 Claude | Agent 工具 | `test/gen-plan-independent-review.test.ts`：失败时改派 Claude |
 | 两个都失败 | 说明不可用，记 null | 同上 | `test/gen-plan-independent-review.test.ts`：都失败时记 null |
 | 有可用结果 | 原样展示并总结；质疑前提时问用户 | 同上 | `test/gen-plan-independent-review.test.ts`：展示、总结和前提处理 |

@@ -31,7 +31,7 @@ describe("genExitPlanModeGate", () => {
         expect(genExitPlanModeGate("codex")).toContain("the exact unbolded `NO UNRESOLVED DECISIONS`");
         for (const skill of ["plan-review", "codex"]) {
             const output = genExitPlanModeGate(skill).replace(/\s+/g, " ");
-            expect(output).toContain("If no Plan is selected in this invocation's context (for example, a standalone `/codex consult` against a diff), skip every check below.");
+            expect(output).toContain("If no Plan is selected in this invocation's context (for example, a standalone `/parax-codex consult` against a diff), skip every check below.");
             expect(output).toContain("With a selected Plan, run this self-check before calling ExitPlanMode. If any item fails, do the missing work — do NOT call ExitPlanMode:");
         }
     });

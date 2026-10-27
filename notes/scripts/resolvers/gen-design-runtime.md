@@ -14,7 +14,7 @@ Board 用本轮实际保留的图片列表发布，带着 URL 等用户；服务
 
 设计偏好记录只有 Shotgun 写，Consultation 和 PDR 只读。`taste show` 返回用户喜欢和明确不喜欢的字体、配色、布局和风格（fonts、colors、layouts、aesthetics 四类），置信度在读取时按时间衰减。用户明确拒绝某张展示过的图片并确认后，写 rejected；本轮批准严格读回后，写 approved。用户可以给理由，只有写成 `fonts: …; colors: …; layouts: …; aesthetics: …` 的部分会带上维度信息，否则只记这一次选择。没选中、评分低、出图失败和重新生成本身都不算拒绝；读取旧批准作为输入也不算一次新批准。本轮批准和已有的强偏好冲突时，写入前先说明冲突并问用户：更新长期偏好，还是只用这一次。只用这一次就照常保存批准、不写长期偏好；更新或没有冲突就写 approved，写后用 `taste show` 读回。
 
-独立意见在 Codex 宿主不生成。Design Review 自动运行；PDR 在视觉目标定下或文本路径结束后、七遍检查之前，Consultation 在产品背景和可选研究之后、完整提案之前，都先问用户，用户拒绝就跳过调用和记录，继续主流程。
+独立意见在 Codex 宿主不生成。Design Review 在 Phase 6 修复前基线之后、问题分类之前自动运行；PDR 在视觉目标定下或文本路径结束后、七遍检查之前，Consultation 在产品背景和可选研究之后、完整提案之前，都先问用户，用户拒绝就跳过调用和记录，继续主流程。
 
 - PDR：两路都读当前完整 Plan 工作稿。Codex 按硬性拒绝项、七项设计判断（litmus）和页面类型规则作答，给出具体问题、对用户的影响和修改；Claude 子代理独立看信息层级，加载、空、错误、成功和部分完成状态，用户旅程，设计是否具体，以及实现时仍需猜测的设计细节。
 - Design Review：两路看相关前端源码和已有页面观察。Codex 按间距、字体、颜色、响应式、可访问性、动效和卡片这些设计硬规则，以及 litmus 和硬性拒绝项检查，每条引用 file:line；Claude 子代理看跨文件的一致性。
@@ -46,7 +46,7 @@ Board 循环 → 实际保留的图片列表 → 发布 Board → 带 URL 等用
      → 定位 variant-<标签>.png → Shotgun：和已有强偏好冲突 → 先问更新长期偏好还是只用这一次
           → 只用这一次 → 不写长期偏好；更新或没有冲突 → 写 approved 并 taste show 读回
      → 交回调用方
-独立意见 → Codex 宿主：空；Claude：Design Review 自动／PDR 和 Consultation 先问，拒绝 → 跳过调用和记录
+独立意见 → Codex 宿主：空；Claude：Design Review 在 Phase 6 基线之后、问题分类之前自动运行／PDR 和 Consultation 先问，拒绝 → 跳过调用和记录
         → 同意或自动运行 → 查 Codex：可用才发两路；不可用 → 记 unavailable，继续
         → 已发出的 Codex 最多 5 分钟；等已发出的两路取得实际结果
         → 两路可用 → 计分表或建议综合；一路可用 → 单路结果，不算共识；都不可用 → 说明并继续
@@ -73,7 +73,7 @@ Board 循环 → 实际保留的图片列表 → 发布 Board → 带 URL 等用
 
 ## Dependencies
 
-parax-design.ts 的 imagegen、compare、board、feedback、approval、taste；parax-review-log.ts 的 write-design-outside-voices；现有 Codex 调用（缓存搜索）和 Agent；[Plan Design Review](../../plan-deisgn-review-doc.md#seven-litmus-checks) 的七项设计判断（litmus）、硬性拒绝项和页面类型规则。
+parax-design.ts 的 imagegen、compare、board、feedback、approval、taste；parax-review-log.ts 的 write-design-outside-voices；现有 Codex 调用（缓存搜索）和 Agent；[Plan Design Review](../../plan-deisgn-review-doc.md#seven-litmus-checks) 的七项设计判断（litmus）、硬性拒绝项和页面类型规则，其中 Design Review 源码核对用的七项判断和硬性拒绝清单与 [Design Review Lite](gen-design-review-lite.md) 共用同一份。
 
 ## Tests
 

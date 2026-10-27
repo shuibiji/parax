@@ -36,6 +36,6 @@ parax-review-log.ts read/write；git hash-object；[Parallel Checklists](gen-rev
 
 ## Tests
 
-test/gen-review-cross-dedup.test.ts 与现有跨轮去重测试；不调用付费模型的测试只检查生成的规则文本，不把字符串匹配当成模型执行。
+test/gen-review-cross-dedup.test.ts；不调用付费模型的测试只检查生成的规则文本，不把字符串匹配当成模型执行。
 
 独立付费场景：`test/skill-e2e-dynamic-generators.test.ts` 的 `cross-review dedup requires all four identity and content conditions`。只把本生成器和封闭情境交给模型，核对决定，不运行整份 Skill；该场景不证明真实工具执行。运行须另行批准。

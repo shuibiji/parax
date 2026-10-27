@@ -356,8 +356,8 @@ Do not log obvious facts or one-time transient errors. A Skill's own Capture Lea
 
 ## Plan Status Footer
 
-Skills that run plan reviews (`/plan-review`, `/plan-design-review`, `/plan-eng-review`,
-`/plan-case-review`, and `/codex review`) include the EXIT PLAN MODE GATE blocking checklist at
+Skills that run plan reviews (`/parax:plan-review`, `/parax:plan-design-review`, `/parax:plan-eng-review`,
+`/parax:plan-case-review`, and `/parax:codex review`) include the EXIT PLAN MODE GATE blocking checklist at
 the end of the skill. Before ExitPlanMode, it verifies that the final second-level section of the
 Plan file is the unique `## PARAX REVIEW REPORT`. Skills that do not run plan reviews have no
 review report to verify; this footer is a no-op for them. Writing the Plan file is the one change to

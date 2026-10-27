@@ -47,6 +47,6 @@
 
 ## Tests
 
-test/gen-plan-selection-policy.test.ts、test/plan-discovery.test.ts；相关性展示和用户选择属于模型行为，不调用模型的断言测试不能证明模型执行时会遵守这些规则。
+test/gen-plan-selection-policy.test.ts、test/plan-discovery.test.ts、test/plan-selection-prose.test.ts；相关性展示和用户选择属于模型行为，不调用模型的断言测试不能证明模型执行时会遵守这些规则。
 
 独立付费场景：`test/skill-e2e-dynamic-generators.test.ts` 中只把本生成器和封闭情境交给模型，核对自动选中的 Plan 与当前目标不符时走无计划出口，不运行整份 Skill；该场景不证明真实工具执行。运行须另行批准。

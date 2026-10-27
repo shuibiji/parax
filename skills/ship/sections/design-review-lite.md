@@ -50,7 +50,7 @@ Route every finding into one of three paths:
 - **ASK**: a finding with evidence whose fix needs a design choice, such as formulaic design, type
   structure, spacing choices, missing interaction states, or drift from DESIGN.md.
 - **Visual recommendation**: anything that can only guess at visual intent. Name the location and
-  recommend `/design-review` against the running page; do not fix it automatically.
+  recommend `/parax:design-review` against the running page; do not fix it automatically.
 
 Hand AUTO-FIX and ASK findings to Ship's unified Fix-First flow: it fixes AUTO-FIX findings
 automatically and reruns the affected free tests, and raises each ASK finding as a decision for the

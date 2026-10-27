@@ -13,7 +13,7 @@ describe("genBenefitsFrom", () => {
     });
 
     test("offers two options and recommends running /plan", () => {
-        expect(OUTPUT).toContain("- A) Run /plan now (recommended — we'll pick up the work right after)");
+        expect(OUTPUT).toContain("- A) Run /parax-plan now (recommended — we'll pick up the work right after)");
         expect(OUTPUT).toContain("- B) Stop for now — I'll create the plan myself and re-run this skill");
     });
 
@@ -27,18 +27,18 @@ describe("genBenefitsFrom", () => {
         const text = OUTPUT.replace(/\s+/g, " ");
         expect(text).toContain("Read `${PARAX_ROOT}/skills/plan/SKILL.md` and follow it inline");
         expect(OUTPUT).toContain("skip plan's Preamble block (already in your context) and\nits Phase 6: Handoff section");
-        expect(text).toContain("When /plan completes, keep its exact canonical `PLAN_FILE` and strict `PLAN_SNAPSHOT`.");
+        expect(text).toContain("When /parax-plan completes, keep its exact canonical `PLAN_FILE` and strict `PLAN_SNAPSHOT`.");
         expect(OUTPUT).toContain("Do not re-run default selection or scan the Plan directory.");
         expect(text).toContain("run `read-published` against that same `PLAN_FILE`, replace `PLAN_SNAPSHOT` with the complete returned object, and continue this skill from the step after the plan check above.");
     });
 
     test("stops when /plan returns no Plan", () => {
-        expect(OUTPUT).toContain("If /plan returned no canonical `PLAN_FILE` and\n`PLAN_SNAPSHOT` (the user may have cancelled), stop");
+        expect(OUTPUT).toContain("If /parax-plan returned no canonical `PLAN_FILE` and\n`PLAN_SNAPSHOT` (the user may have cancelled), stop");
     });
 
     test("stops at once after a decline and does not offer again", () => {
         const text = OUTPUT.replace(/\s+/g, " ");
         expect(text).toContain("If they choose B: stop cleanly.");
-        expect(text).toContain("Do not re-offer later in the session — if the plan check finds no plan again after a declined offer, stop with \"No matching plan — run /plan first.\"");
+        expect(text).toContain("Do not re-offer later in the session — if the plan check finds no plan again after a declined offer, stop with \"No matching plan — run /parax-plan first.\"");
     });
 });

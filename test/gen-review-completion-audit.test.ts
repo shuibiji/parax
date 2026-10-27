@@ -181,7 +181,7 @@ describe("ship audit", () => {
         const output = genShipPlanVerification().replace(/\s+/g, " ");
         expect(output).toContain("the Success Criteria, the **Verify** line of every P1 and P2 task in `## Implementation Tasks`, and any item that names an address to visit, a page to check, or an action to perform. Leave out explicitly deferred items, Non-goals, and P3 follow-up tasks.");
         expect(output).toContain("No verification items → skip with \"No verification steps found in plan — skipping auto-verification.\"");
-        expect(output).toContain("Read `${PARAX_ROOT}/skills/qa-only/SKILL.md`. If it cannot be read, skip with \"Could not load /qa-only — skipping plan verification.\"");
+        expect(output).toContain("Read `${PARAX_ROOT}/skills/qa-only/SKILL.md`. If it cannot be read, skip with \"Could not load /parax-qa-only — skipping plan verification.\"");
         expect(output).toContain("skip its preamble (Ship already ran it), report only and never fix, run only these verification items, and do not expand into a whole-site check.");
         expect(output).toContain("With no page server, record each item that needs a page as SKIPPED");
     });

@@ -43,7 +43,7 @@ state, and stop on malformed output. Do not read root DESIGN.md directly.
   complete source with \`parax-design.ts finalized read "<exact-design-dir>"\` and
   preserves user edits. Start fresh uses the approved image.
 - **Case B — Plan and/or unapproved variants, no approval:** read the complete selected
-  Plan and any actual variant pixels for context. Offer \`/design-shotgun\`, direct
+  Plan and any actual variant pixels for context. Offer \`/parax-design-shotgun\`, direct
   Plan-to-HTML, or a user-supplied PNG. Direct Plan-to-HTML requires an actual Plan;
   an unapproved variant alone cannot authorize it or count as an approved reference.
 - **Case C — neither approval, Plan nor variants:** offer preceding design work or a
@@ -158,5 +158,5 @@ approved file. Then ask Copy to project / Iterate more / Done. Copy reads
 the exact target first, shows the integration change and obtains approval before changing it. Iterate
 more preserves this invocation's mode and increments its actual refinement count. Done leaves project
 source unchanged. A later invocation modifying an existing artifact uses evolve, not historical counts.
-Never write TODOS.md from this skill. Recommend \`/design-review\` without invoking it.`;
+Never write TODOS.md from this skill. Recommend \`/parax-design-review\` without invoking it.`;
 }

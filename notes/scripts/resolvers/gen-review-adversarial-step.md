@@ -54,4 +54,4 @@ Git 差异与未跟踪清单；parax-config.ts、parax-codex.ts（可用性探�
 
 ## Tests
 
-test/gen-review-adversarial-step.test.ts（含用假 codex 执行结构化检查命令）与现有 diff-scale 执行测试；这些测试不调用模型，也不派发代理。
+test/gen-review-adversarial-step.test.ts（含用假 codex 执行结构化检查命令和真跑差异规模统计）、test/adversarial-step-resolver.test.ts；这些测试不调用模型，也不派发代理。

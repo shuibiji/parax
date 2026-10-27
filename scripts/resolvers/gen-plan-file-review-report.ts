@@ -126,11 +126,11 @@ Produce this markdown table:
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
-| Plan Review   | \`/plan-review\`        | Direction, premises, scope      | {runs} | {status} | {findings} |
-| Design Review | \`/plan-design-review\` | UI/UX decisions and mockups     | {runs} | {status} | {findings} |
-| Plan Case Review | \`/plan-case-review\` | Confirmed business scenarios | {runs} | {status} | {findings and CASE link} |
-| Eng Review    | \`/plan-eng-review\`    | Implementation contract, tests | {runs} | {status} | {findings} |
-| Codex Review | \`/codex review\`    | Independent 2nd opinion        | {runs} | {gate}  | {findings} |
+| Plan Review   | \`/parax-plan-review\`        | Direction, premises, scope      | {runs} | {status} | {findings} |
+| Design Review | \`/parax-plan-design-review\` | UI/UX decisions and mockups     | {runs} | {status} | {findings} |
+| Plan Case Review | \`/parax-plan-case-review\` | Confirmed business scenarios | {runs} | {status} | {findings and CASE link} |
+| Eng Review    | \`/parax-plan-eng-review\`    | Implementation contract, tests | {runs} | {status} | {findings} |
+| Codex Review | \`/parax-codex review\`    | Independent 2nd opinion        | {runs} | {gate}  | {findings} |
 \\\`\\\`\\\`
 
 **Plan Review row** — aggregate \`type:"plan-review"\` entries for the current plan

@@ -78,7 +78,7 @@ describe("genCompletionStatus", () => {
 
     test("the footer names the plan-review entry points and what the exit check verifies", () => {
         const text = OUTPUT.replace(/\s+/g, " ");
-        expect(text).toContain("Skills that run plan reviews (`/plan-review`, `/plan-design-review`, `/plan-eng-review`, `/plan-case-review`, and `/codex review`) include the EXIT PLAN MODE GATE blocking checklist");
+        expect(text).toContain("Skills that run plan reviews (`/parax-plan-review`, `/parax-plan-design-review`, `/parax-plan-eng-review`, `/parax-plan-case-review`, and `/parax-codex review`) include the EXIT PLAN MODE GATE blocking checklist");
         expect(text).toContain("it verifies that the final second-level section of the Plan file is the unique `## PARAX REVIEW REPORT`");
         expect(text).toContain("Writing the Plan file is the one change to project files allowed in plan mode.");
     });

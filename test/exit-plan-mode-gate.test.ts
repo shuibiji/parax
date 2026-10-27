@@ -2,12 +2,16 @@
  * @fileoverview 验证退出计划模式前的评审报告门禁接线
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync} from "node:fs";
+import {existsSync, readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
+import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
 import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 import {genExitPlanModeGate} from "../scripts/resolvers/gen-exit-plan-mode-gate.ts";
 
 const ROOT = join(import.meta.dir, "..");
+// 有主模板的 Skill 名称，用于按构建的做法改写 Claude 调用名
+const SKILL_NAMES = readdirSync(join(ROOT, "skills"))
+    .filter((name) => existsSync(join(ROOT, "skills", name, "SKILL.md.tmpl")));
 // 真实消费退出计划模式门禁的 Skill
 const GATE_SKILLS = ["plan-review", "plan-design-review", "plan-eng-review", "codex"] as const;
 // 消费评审报告写入规则的产物
@@ -29,7 +33,7 @@ describe("review report consumers require terminal unresolved status", () => {
             const content = readFileSync(path, "utf8");
             expect(content, "Unresolved sentinel is missing")
                 .toContain("NO UNRESOLVED DECISIONS");
-            expect(content).toContain(genPlanFileReviewReport(skill));
+            expect(content).toContain(rewriteClaudeSkillInvocations(genPlanFileReviewReport(skill), SKILL_NAMES));
             if (skill === "codex") {
                 expect(content, "Mandatory unresolved-status contract is missing")
                     .toContain("Unresolved-decisions status (MANDATORY");
@@ -94,7 +98,7 @@ describe("gate generator remains blocking", () => {
             .toBeLessThan(gate.indexOf("parax-review-log.ts read"));
         expect(gate, "Gate no longer blocks ExitPlanMode").toContain("do NOT call ExitPlanMode");
         expect(gate.replace(/\s+/g, " "), "No-plan skip is missing")
-            .toContain("If no Plan is selected in this invocation's context (for example, a standalone `/codex consult` against a diff), skip every check below.");
+            .toContain("If no Plan is selected in this invocation's context (for example, a standalone `/parax-codex consult` against a diff), skip every check below.");
         for (const number of [1, 2, 3, 4, 5, 6]) {
             expect(gate, `Check number ${number} is missing`)
                 .toMatch(new RegExp(`^${number}\\. `, "m"));
@@ -132,7 +136,7 @@ describe("gate generator remains blocking", () => {
 
     test("embeds each Skill's exact generator output", () => {
         for (const skill of GATE_SKILLS) {
-            const gate = genExitPlanModeGate(skill);
+            const gate = rewriteClaudeSkillInvocations(genExitPlanModeGate(skill), SKILL_NAMES);
             const markdown = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
             expect(
                 markdown.includes(gate),

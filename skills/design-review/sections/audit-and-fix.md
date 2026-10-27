@@ -107,17 +107,14 @@ file:line. Do not send either call to audit the Plan or repeat the running-page 
 
 Include these criteria in both complete inputs. First classify marketing/landing, app UI or
 hybrid, then apply its relevant design rules and answer all seven litmus checks:
-1. Is the application or task clear in the first viewport?
+1. Is the application, service, or screen purpose immediately recognizable?
 2. Is there one strong visual anchor?
-3. Can someone understand the page by scanning headings?
+3. Can the page be understood by scanning headlines alone?
 4. Does each section have one job?
-5. Does every card serve an interaction or necessary grouping?
+5. Is every card necessary?
 6. Does motion improve hierarchy or atmosphere?
 7. Would the design still feel premium with all decorative shadows removed?
-Check seven hard rejections separately: generic first-screen card grid; attractive imagery
-without a clear identity; strong headline without an action; busy text-background image;
-sections repeating the same generic claim; carousel without a narrative purpose; cards
-substituting for an application layout. Answer from actual source and baseline evidence;
+Check seven hard rejections separately: a generic SaaS card-grid first screen; beautiful imagery with weak identity; a strong headline without a clear action; busy imagery behind text; sections repeating the same mood or promotional claim; a carousel without a narrative purpose; app UI that stacks cards instead of providing a layout. Answer from actual source and baseline evidence;
 mark what cannot be established rather than guessing from source alone.
 
 Check availability with `command -v codex` first. When Codex is unavailable, report the reason,

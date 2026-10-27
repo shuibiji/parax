@@ -130,6 +130,8 @@ process.exit(command === process.env.FAIL_AT ? 1 : 0);
         expect(finding).toBeGreaterThan(create);
         expect(finalize).toBeGreaterThan(finding);
         expect(read).toBeGreaterThan(finalize);
+        expect(output.replace(/\s+/g, " ")).toContain("A new finding takes the next unused `FINDING-NNN` ID in this report; later updates reuse that finding's ID as its disposition changes.");
+        expect(output).toContain('audit report-finding "<report-path>" "<FINDING-NNN>" "<finding-input.json>"');
         expect(output).toContain("do not overwrite a screenshot still referenced");
         expect(output).toContain("static screenshots do not prove interaction behavior");
     });

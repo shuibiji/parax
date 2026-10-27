@@ -45,4 +45,4 @@ gen-review-dashboard.ts 的 REVIEW_OUTPUT；parax-review-log.ts；parax-config.t
 
 ## Tests
 
-test/gen-plan-file-review-report.test.ts；计划 writer 测试验证实际节点保护。
+test/gen-plan-file-review-report.test.ts；生成的发布命令另由 test/review-log-project-plan.test.ts 真跑；计划 writer 测试验证实际节点保护。

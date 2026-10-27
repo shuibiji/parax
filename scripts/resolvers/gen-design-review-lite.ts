@@ -2,8 +2,8 @@
  * @fileoverview 构建发布阶段只看源码的轻量设计检查说明
  */
 
-// 交给 Codex 的七项设计判断，内容与 Plan Design Review 的定义一致
-const LITMUS_CHECKS = [
+// 七项设计判断，内容与 Plan Design Review 的定义一致，轻量设计检查和 Design Review 的源码核对共用
+export const LITMUS_CHECKS = [
     "Is the application, service, or screen purpose immediately recognizable?",
     "Is there one strong visual anchor?",
     "Can the page be understood by scanning headlines alone?",
@@ -13,8 +13,8 @@ const LITMUS_CHECKS = [
     "Would the design still feel premium with all decorative shadows removed?",
 ];
 
-// 交给 Codex 的硬性拒绝项，内容与 Plan Design Review 的定义一致
-const HARD_REJECTIONS = [
+// 硬性拒绝项，内容与 Plan Design Review 的定义一致，轻量设计检查和 Design Review 的源码核对共用
+export const HARD_REJECTIONS = [
     "a generic SaaS card-grid first screen",
     "beautiful imagery with weak identity",
     "a strong headline without a clear action",
@@ -107,7 +107,7 @@ Route every finding into one of three paths:
 - **ASK**: a finding with evidence whose fix needs a design choice, such as formulaic design, type
   structure, spacing choices, missing interaction states, or drift from DESIGN.md.
 - **Visual recommendation**: anything that can only guess at visual intent. Name the location and
-  recommend \`/design-review\` against the running page; do not fix it automatically.
+  recommend \`/parax-design-review\` against the running page; do not fix it automatically.
 
 Hand AUTO-FIX and ASK findings to Ship's unified Fix-First flow: it fixes AUTO-FIX findings
 automatically and reruns the affected free tests, and raises each ASK finding as a decision for the
