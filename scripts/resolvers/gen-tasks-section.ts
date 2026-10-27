@@ -111,7 +111,7 @@ ${publication}${strictReadback ? "" : '\nrm -f -- "$IMPLEMENTATION_TASKS_INPUT"'
 \`\`\`
 
 ${strictReadback
-        ? "The TypeScript publisher strictly reads the published Plan's Implementation Tasks node and binds the artifact to that exact Plan. Retain the full PHASE_TASKS_SNAPSHOT with path, metadata, and tasks. Compare phase, exact Plan basename, full commit, current branch, task count, and all task contents with the retained input and this publication. Display the exact task artifact path and confirmed task list, then remove IMPLEMENTATION_TASKS_INPUT. This standalone Skill does not automatically pass tasks to Plan Case or Implement."
+        ? "The TypeScript publisher strictly reads the published Plan's Implementation Tasks node and binds the artifact to that exact Plan. Retain the full PHASE_TASKS_SNAPSHOT with path, metadata, and tasks. Compare phase, exact Plan basename, full commit, current branch, task count, and all task contents with the retained input and this publication. Display the exact task artifact path and confirmed task list, then remove IMPLEMENTATION_TASKS_INPUT. This standalone Skill does not automatically pass tasks to Plan Case Review or Implement."
         : `The TypeScript publisher strictly reads the supplied complete Plan task source and binds the result to
 that exact durable Plan identity. Standalone reviews pass the published Plan as both paths; Autoplan
 passes its one staged Plan while phase outputs are still separate. The publisher rejects a missing task node.`}

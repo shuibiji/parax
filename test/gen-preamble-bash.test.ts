@@ -34,7 +34,7 @@ describe("genPreambleBash", () => {
 
     test("continues with safe defaults when the runtime is missing", () => {
         expect(genPreambleBash("${PARAX_ROOT}", BIN)).toContain(
-            "**Degraded mode:** if the preamble prints `PARAX_RUNTIME: unavailable`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat `SESSION_KIND` as `interactive` and `PARAX_PLAN_MODE` as `inactive`, skip the one-time prompts (their markers were not written, so they wait for the next healthy run), tell the user to reinstall or repair the ParaX runtime, and continue the user's task.",
+            "**Degraded mode:** if the preamble prints `PARAX_RUNTIME: unavailable`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat `SESSION_KIND` as `interactive`, skip the one-time prompts (their markers were not written, so they wait for the next healthy run), tell the user to reinstall or repair the ParaX runtime, and continue the user's task.",
         );
     });
 

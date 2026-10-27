@@ -6,7 +6,7 @@ import {HARD_REJECTIONS, LITMUS_CHECKS} from "./gen-design-review-lite.ts";
 
 /**
  * 生成 design-consultation 和 design-shotgun 在视觉阶段使用的公共流程
- * @param ctx 包含父技能和宿主的构建上下文
+ * @param ctx 包含当前 Skill 和宿主的构建上下文
  * @param rawMode 设计入口名称
  */
 export function genDesignRuntime(ctx: BuildContext, rawMode?: string): string {
@@ -18,7 +18,7 @@ export function genDesignRuntime(ctx: BuildContext, rawMode?: string): string {
 
 /**
  * 生成三个设计入口在视觉阶段使用的后端与检查规则
- * @param ctx 包含父技能和宿主的构建上下文
+ * @param ctx 包含当前 Skill 和宿主的构建上下文
  */
 export function genDesignSetup(ctx: BuildContext): string {
     const backend = (ctx.hostName ?? "claude") === "codex"
@@ -114,7 +114,7 @@ An output path or successful generation never substitutes for this inspection.`;
 
 /**
  * 生成三个设计入口使用的 Board 反馈与批准流程
- * @param ctx 包含父技能和宿主的构建上下文
+ * @param ctx 包含当前 Skill 和宿主的构建上下文
  */
 export function genDesignShotgunLoop(ctx: BuildContext): string {
     const taste = ctx.skillName === "design-shotgun";
@@ -296,7 +296,7 @@ Hard rejections triggered                      —       —      —
 
 /**
  * 生成设计评审的源码核对及其他设计入口的独立意见
- * @param ctx 包含父技能和宿主的构建上下文
+ * @param ctx 包含当前 Skill 和宿主的构建上下文
  */
 export function genDesignOutsideVoices(ctx: BuildContext): string {
     if ((ctx.hostName ?? "claude") === "codex") {

@@ -147,7 +147,6 @@ describe("preamble state output", () => {
         "ACTIVATED",
         "FIRST_LOOP_SHOWN",
         "FIRST_TASK",
-        "PARAX_PLAN_MODE",
     ];
 
     for (const key of required) {
@@ -188,10 +187,6 @@ describe("preamble output value domains", () => {
 
     test("prints one supported EXPLAIN_LEVEL", () => {
         expect(["default", "terse"]).toContain(echoed("EXPLAIN_LEVEL") ?? "<missing>");
-    });
-
-    test("prints one supported PARAX_PLAN_MODE", () => {
-        expect(["active", "inactive"]).toContain(echoed("PARAX_PLAN_MODE") ?? "<missing>");
     });
 
     test("prints the real Git root as REPO_ROOT", () => {
@@ -423,7 +418,7 @@ process.stdout.write("SEARCHED");
 `;
             const result = runPreamble(makeRuntime({"parax-learning.ts": stub}), stateHome);
             expect(result.status).toBe(0);
-            expect(result.stdout).toMatch(/^LEARNINGS: 6\nLEARNINGS: search error search broke\nPARAX_PLAN_MODE: /m);
+            expect(result.stdout).toMatch(/^LEARNINGS: 6\nLEARNINGS: search error search broke$/m);
         });
     });
 });

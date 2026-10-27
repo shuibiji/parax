@@ -89,7 +89,8 @@ Initialization must exit zero before its JSON is used. Parse the validated respo
 CASE, Design, commit, dirty state, and checkout identities. Do not hand-author those hashes. Every rerun
 gets a new UUID. A baseline is selected by exact finalized run ID only, never newest or mtime.
 
-Immediately create the shared fixed QA report at \`$QA_RUN_DIR/report.md\` with the existing file tools.
+Immediately create the shared fixed QA report at \`$QA_RUN_DIR/report.md\` with the existing file tools,
+using \`\${PARAX_ROOT}/skills/qa/templates/qa-report-template.md\` as the fixed report structure.
 Fill known identity, requirements, and scope; describe unfinished work honestly without declaring an
 open run passed. Read the saved report back. Keep this same path throughout the run. If initialization
 is confirmed and only report creation failed before any execution, complete that creation without
@@ -262,7 +263,8 @@ bun \${PARAX_ROOT}/bin/parax-qa-run.ts init < "$SHIP_QA_INIT_INPUT"
 
 Initialization must exit zero before its JSON is used. Never read run.json directly or use shell text tools
 to recover fields; use the validated CLI response and the read or check-current command when a later consumer
-needs the finalized state. Create the fixed report immediately at \`$SHIP_QA_RUN_DIR/report.md\`, fill
+needs the finalized state. Create the fixed report immediately at \`$SHIP_QA_RUN_DIR/report.md\` from
+\`\${PARAX_ROOT}/skills/qa/templates/qa-report-template.md\` as the fixed report structure, fill
 known identity and scope with unfinished work explicit, and read it back. Keep that same report throughout.
 If only this creation fails before execution and initialization is confirmed, complete creation, not init.
 Otherwise recover by reading the existing report and run; missing, corrupt, or unreadable content stops

@@ -81,13 +81,7 @@ If the write exits nonzero, retain its input and diagnostic and pause dependent 
 not prove that nothing was saved. If the record is confirmed saved, use it without appending again. Only if
 it is confirmed not saved, retry the same input once; if that retry fails, read back once more and STOP
 without retrying again. If reading fails, values conflict, or the result cannot be confirmed, STOP and
-report that saving is unconfirmed. Do not claim a rollback.
-When running under autoplan, skip this record because autoplan owns its phase records.`;
-
-    const artifactHandling = `
-
-**No document write.** Keep these findings in the conversation and ledger only. Do NOT write or
-edit any \`## Independent Review Evidence\` section in plan.md here; plan creation owns that section.`;
+report that saving is unconfirmed. Do not claim a rollback.`;
 
     return `## Outside Voice — Independent Challenge
 
@@ -121,5 +115,5 @@ If the user chooses D, the option label is not the action. Immediately execute t
 Agreement with the outside voice is evidence, not permission to act — the user decides.
 If a usable outside result has no tension with the primary review, note: "No review tension — both reviewers agree."
 If no usable outside result exists, report that and do not claim outside evidence. If the user
-chooses B, keep the current approach without re-arguing.${artifactHandling}${persist}`;
+chooses B, keep the current approach without re-arguing.${persist}`;
 }

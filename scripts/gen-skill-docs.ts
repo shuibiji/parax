@@ -7,7 +7,7 @@ import {dirname, join, resolve} from "node:path";
 
 import {getHostConfig} from "../hosts";
 import {writeFileAtomic} from "../lib/file-transaction.ts";
-import {generateLlmsTxt, skillDirectories} from "./gen-llms-txt.ts";
+import {generateLlmsTxt, skillDirectories, templateDirectories} from "./gen-llms-txt.ts";
 import {validateHostConfig, type HostConfig} from "./host-config.ts";
 import {
     applyPathRewrites,
@@ -586,11 +586,8 @@ export function buildExternalSkill(
     content = rewriteCrossSkillPaths(content, host);
     content = applyPathRewrites(content, host);
     content = applyToolRewrites(content, host);
-    const skillNames = skillDirectories(join(repoRoot, "skills"))
-        .filter((entry) => existsSync(join(repoRoot, "skills", entry.name, "SKILL.md.tmpl")))
-        .map((entry) => entry.name);
     if (host.name === "codex") {
-        content = rewriteCodexSkillInvocations(content, skillNames);
+        content = rewriteCodexSkillInvocations(content, templateDirectories(repoRoot));
     }
 
     content = rewriteSkillFrontmatterName(content, extName);
@@ -638,11 +635,8 @@ function main(): void {
     // 构建开始时生成两个公共文件的内容，技能文件都处理完后才写入
     const llms = generateLlmsTxt({root: repoRoot, strict: true});
     const todosFormat = genTodosFormat();
-    // 动态发现技能目录
-    const directories = skillDirectories(SKILLS_DIR);
-    const skillNames = directories
-        .filter((directory) => existsSync(join(SKILLS_DIR, directory.name, "SKILL.md.tmpl")))
-        .map((directory) => directory.name);
+    // 动态发现有主模板的技能目录
+    const skillNames = templateDirectories(repoRoot);
     const preambleErrors = [
         ...skillNames.flatMap((skillName) => skillPreambleContractErrors(
             readTemplate(join(SKILLS_DIR, skillName, "SKILL.md.tmpl")),
@@ -692,14 +686,14 @@ function main(): void {
         };
 
         let built = 0;
-        for (const directory of directories) {
-            if (!generatedSkills.has(directory.name)) {
+        for (const skillName of skillNames) {
+            if (!generatedSkills.has(skillName)) {
                 continue;
             }
-            const templatePath = join(SKILLS_DIR, directory.name, "SKILL.md.tmpl");
+            const templatePath = join(SKILLS_DIR, skillName, "SKILL.md.tmpl");
             const generated = buildExternalSkill(
                 host,
-                directory.name,
+                skillName,
                 templatePath,
                 repoRoot,
                 outputRoot,
@@ -768,46 +762,46 @@ function main(): void {
         stale.push(...reconcileClaudeOrphans(SKILLS_DIR, generatedSkills).map((path) => `orphan: skills/${path}`));
     }
 
-    for (const directory of directories) {
-        if (!generatedSkills.has(directory.name)) {
+    for (const skillName of skillNames) {
+        if (!generatedSkills.has(skillName)) {
             continue;
         }
-        const template = readTemplate(join(SKILLS_DIR, directory.name, "SKILL.md.tmpl"));
+        const template = readTemplate(join(SKILLS_DIR, skillName, "SKILL.md.tmpl"));
         const rendered = rewriteClaudeSkillInvocations(
-            applyToolRewrites(renderTemplate(template, directory.name, host), host),
+            applyToolRewrites(renderTemplate(template, skillName, host), host),
             skillNames,
         );
         let output = addGeneratedHeader(
             transformFrontmatter(rendered, host),
-            `${directory.name}/SKILL.md.tmpl`,
+            `${skillName}/SKILL.md.tmpl`,
             host.name,
         );
         if (CATALOG_MODE === "trim") {
             output = applyCatalogTrim(output);
         }
-        const skillRel = `skills/${directory.name}/SKILL.md`;
-        emitGenerated({path: join(SKILLS_DIR, directory.name, "SKILL.md"), content: output, rel: skillRel}, stale);
+        const skillRel = `skills/${skillName}/SKILL.md`;
+        emitGenerated({path: join(SKILLS_DIR, skillName, "SKILL.md"), content: output, rel: skillRel}, stale);
         recordSize(sizes, skillRel, canonicalGeneratedContent(output));
         built++;
         // 为 Claude 生成独立分段，其他宿主已内联相同内容
-        const sectionsDir = join(SKILLS_DIR, directory.name, "sections");
+        const sectionsDir = join(SKILLS_DIR, skillName, "sections");
         if (existsSync(sectionsDir)) {
             for (const fileName of readdirSync(sectionsDir)) {
                 if (!fileName.endsWith(".md.tmpl")) {
                     continue;
                 }
                 const sectionTemplate = readFileSync(join(sectionsDir, fileName), "utf8");
-                assertSinglePreamble(sectionTemplate, `skills/${directory.name}/sections/${fileName}`);
+                assertSinglePreamble(sectionTemplate, `skills/${skillName}/sections/${fileName}`);
                 const sectionRendered = rewriteClaudeSkillInvocations(
                     applyToolRewrites(
-                        renderTemplate(sectionTemplate, directory.name, host, readTier(template)),
+                        renderTemplate(sectionTemplate, skillName, host, readTier(template)),
                         host,
                     ),
                     skillNames,
                 );
-                const header = `<!-- AUTO-GENERATED from ${directory.name}/sections/${fileName} — do not edit directly -->\n`;
+                const header = `<!-- AUTO-GENERATED from ${skillName}/sections/${fileName} — do not edit directly -->\n`;
                 const name = fileName.slice(0, -".tmpl".length);
-                const sectionRel = `skills/${directory.name}/sections/${name}`;
+                const sectionRel = `skills/${skillName}/sections/${name}`;
                 emitGenerated({path: join(sectionsDir, name), content: header + sectionRendered, rel: sectionRel}, stale);
                 recordSize(sizes, sectionRel, canonicalGeneratedContent(header + sectionRendered));
                 sections++;

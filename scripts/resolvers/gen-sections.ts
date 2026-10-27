@@ -1,5 +1,5 @@
 /**
- * @fileoverview 构建宿主感知的按需 Skill 分段和索引
+ * @fileoverview 按宿主生成按需 Skill 分段和索引
  */
 
 import {readFileSync} from "node:fs";

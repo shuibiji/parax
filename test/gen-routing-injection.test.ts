@@ -36,7 +36,6 @@ describe("genRoutingInjection", () => {
         expect(CLAUDE).toContain("Treat the write as done only when the command exits zero and prints one complete JSON object");
         expect(CLAUDE.replace(/\s+/g, " ")).toContain("On any failure, report the error and do not say routing was enabled.");
         expect(CLAUDE).toContain("`HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`");
-        expect(CLAUDE).not.toMatch(/Local|Shared|artifact scope|migrat|parax-artifacts/i);
         expect(CLAUDE).not.toContain("git add");
     });
 

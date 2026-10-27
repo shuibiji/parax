@@ -115,7 +115,7 @@
 
 ## Dependencies
 
-`scripts/resolvers/index.ts` 的 RESOLVERS 和 BuildContext；`hosts/index.ts` 的宿主配置；`scripts/host-config.ts` 的配置校验；`scripts/host-docs.ts` 的宿主名称、frontmatter、路径和元数据改写；`scripts/models.ts` 的模型类别；`scripts/gen-llms-txt.ts` 的索引内容和技能目录发现规则（`skillDirectories`）；`genTodosFormat` 的固定待办格式。模板和分段来自 `skills/`，两宿主共用同一模板源。规则分别见 [host-docs](host-docs.md)、[gen-sections](resolvers/gen-sections.md)、[Preamble](resolvers/gen-preamble.md)。
+`scripts/resolvers/index.ts` 的 RESOLVERS 和 BuildContext；`hosts/index.ts` 的宿主配置；`scripts/host-config.ts` 的配置校验；`scripts/host-docs.ts` 的宿主名称、frontmatter、路径和元数据改写；`scripts/models.ts` 的模型类别；`scripts/gen-llms-txt.ts` 的索引内容、技能目录发现规则和有主模板的技能名单（`skillDirectories`、`templateDirectories`）；`genTodosFormat` 的固定待办格式。模板和分段来自 `skills/`，两宿主共用同一模板源。规则分别见 [host-docs](host-docs.md)、[gen-sections](resolvers/gen-sections.md)、[Preamble](resolvers/gen-preamble.md)。
 
 ## Tests
 

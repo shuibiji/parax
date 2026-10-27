@@ -55,8 +55,6 @@ describe("TODOS format generation", () => {
             + "- **P2** — Important: do it once P0 and P1 are clear.\n"
             + "- **P3** — Nice to have: revisit after usage data.\n"
             + "- **P4** — Someday: a good idea with no urgency.");
-        expect(text).not.toContain("Local scope");
-        expect(text).not.toContain("shared scope");
     });
 
     test("npm and both host runtimes expose docs through their declared roots", () => {

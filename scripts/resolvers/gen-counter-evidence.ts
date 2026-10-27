@@ -27,8 +27,8 @@ export function genCounterEvidence(ctx: BuildContext): string {
                 "Does the framework already provide this? Is the approach current? Are there known problems?",
                 `Three targeted searches — run each for every architectural pattern,
    infrastructure component, or concurrency approach the plan introduces:
-   a. **built-in** — \`"<framework> <pattern> built-in"\`. If the runtime or framework already
-      ships this, the plan is hand-rolling it: report which self-built work can be dropped and
+   a. **built-in** — \`"<framework> <pattern> built-in"\`. If the plan hand-rolls something the
+      runtime or framework already ships, report which self-built work can be dropped and
       the conditions under which the built-in fits. That scope reduction is why this step runs
       before the review, not after.
    b. **current practice** — \`"<pattern> best practice"\`. Is the chosen approach still how this

@@ -107,18 +107,9 @@ if _LEARN_STATS=$(bun "${PARAX_ROOT}/bin/parax-learning.ts" stats 2>&1); then
 else
   echo "LEARNINGS: error $_LEARN_STATS"
 fi
-
-if [ -n "${CLAUDE_PLAN_FILE:-}${PARAX_PLAN_MODE_FORCE:-}" ]; then
-  export PARAX_PLAN_MODE="active"
-elif [ "${PARAX_PLAN_MODE:-}" = "active" ]; then
-  export PARAX_PLAN_MODE="active"
-else
-  export PARAX_PLAN_MODE="inactive"
-fi
-echo "PARAX_PLAN_MODE: $PARAX_PLAN_MODE"
 ```
 
-**Degraded mode:** if the preamble prints `PARAX_RUNTIME: unavailable`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat `SESSION_KIND` as `interactive` and `PARAX_PLAN_MODE` as `inactive`, skip the one-time prompts (their markers were not written, so they wait for the next healthy run), tell the user to reinstall or repair the ParaX runtime, and continue the user's task.
+**Degraded mode:** if the preamble prints `PARAX_RUNTIME: unavailable`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat `SESSION_KIND` as `interactive`, skip the one-time prompts (their markers were not written, so they wait for the next healthy run), tell the user to reinstall or repair the ParaX runtime, and continue the user's task.
 
 If the preamble prints `ERROR:` and exits, the project slug could not be derived: tell the user the exact error, say why the slug could not be derived, and end this Skill without running any later step. Every other check falls back to the default shown in the script and continues.
 ## Plan Mode Safe Operations

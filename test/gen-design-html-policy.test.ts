@@ -1,9 +1,62 @@
 /**
- * @fileoverview 验证 HTML 生成规则的来源、预览和批准边界
+ * @fileoverview 验证 HTML 生成规则的来源、预览和批准边界，并真跑生成的保存命令
  */
-import {describe, expect, test} from "bun:test";
+import {afterEach, describe, expect, test} from "bun:test";
+import {spawnSync} from "node:child_process";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {genDesignHtmlPolicy} from "../scripts/resolvers/gen-design-html-policy.ts";
 import {genBrowserCapabilityProbe} from "../scripts/resolvers/gen-browser-capability-probe.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const roots: string[] = [];
+
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
+
+/**
+ * 创建带一次提交的仓库、隔离状态目录、成品目录、成品源码和一份有效的保存输入
+ */
+function fixture() {
+    const root = mkdtempSync(join(tmpdir(), "gen-design-html-"));
+    roots.push(root);
+    const repo = join(root, "repo");
+    const state = join(root, "state");
+    const env: Record<string, string> = {...process.env as Record<string, string>, HOME: join(root, "home"), PARAX_STATE_ROOT: state,
+        TMPDIR: join(root, "tmp"), PARAX_ROOT: ROOT,
+        GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
+        GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.test"};
+    for (const path of [repo, env.HOME!, env.TMPDIR!, join(state, "tmp")]) {
+        mkdirSync(path, {recursive: true});
+    }
+    writeFileSync(join(repo, "README.md"), "Landing fixture\n");
+    const git = spawnSync("bash", ["-c", "git init -q -b main && git add README.md && git commit -qm seed"], {cwd: repo, env, encoding: "utf8"});
+    expect(git.status, git.stderr).toBe(0);
+    const slug = spawnSync("bun", [join(ROOT, "bin/parax-slug.ts")], {cwd: repo, env, encoding: "utf8"}).stdout.trim();
+    env.DESIGN_DIR = join(state, "projects", slug, "designs", "landing-20261027");
+    mkdirSync(env.DESIGN_DIR, {recursive: true});
+    const staged = join(state, "tmp", "finalized.html");
+    writeFileSync(staged, "<!doctype html>\n<title>Landing</title>\n");
+    const input = join(state, "tmp", "input.json");
+    writeFileSync(input, JSON.stringify({
+        source_mockup: null, source_plan: null, mode: "freeform", pretext_tier: "Simple layout",
+        framework: "vanilla", iterations: 0, screen: "landing",
+    }));
+    return {repo, state, env, staged, input};
+}
+
+/**
+ * 在隔离仓库用 bash 执行命令
+ * @param fx 隔离的测试环境
+ * @param command 已提取的命令
+ */
+function run(fx: ReturnType<typeof fixture>, command: string) {
+    return spawnSync("bash", ["-u", "-o", "pipefail", "-c", command], {cwd: fx.repo, env: fx.env, encoding: "utf8", timeout: 30_000});
+}
 
 describe("gen-design-html-policy", () => {
 
@@ -81,5 +134,21 @@ describe("gen-design-html-policy", () => {
         expect(output).toContain("Never write TODOS.md");
         expect(output.replace(/\s+/g, " ")).toContain("Done leaves project source unchanged.");
         expect(output).toContain("Recommend `/parax-design-review` without invoking it.");
+    });
+
+    test("the save block exits nonzero when the writer fails while the reader would succeed", () => {
+        const fx = fixture();
+        const blocks = [...genDesignHtmlPolicy("claude").matchAll(/```bash\n([\s\S]*?)```/g)]
+            .map((match) => match[1]!)
+            .filter((value) => value.includes("parax-design.ts finalized write"));
+        expect(blocks).toHaveLength(1);
+        const save = blocks[0]!.replace("<validated-staged-output>", fx.staged);
+        const saved = run(fx, save.replace("<input.json>", fx.input));
+        expect(saved.status, saved.stderr).toBe(0);
+        const failing = save.replace("<input.json>", join(fx.state, "tmp", "missing-input.json"));
+        expect(run(fx, failing.trim().split("\n").at(-1)!).status).toBe(0);
+        const result = run(fx, failing);
+        expect(result.status).not.toBe(0);
+        expect(result.stdout).not.toContain("\"designDir\"");
     });
 });

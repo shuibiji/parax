@@ -63,6 +63,7 @@ describe("gen-qa-methodology", () => {
         const output = genQaMethodology(mode);
         const runDir = mode === "ship" ? "$SHIP_QA_RUN_DIR" : "$QA_RUN_DIR";
         expect(output).toContain(`${runDir}/report.md`);
+        expect(output).toContain("${PARAX_ROOT}/skills/qa/templates/qa-report-template.md");
         expect(output).toContain(`QA_REPORT="${runDir}/report.md"`);
         expect(output).toMatch(/read (?:the saved report|it) back/i);
         expect(output).toContain("Final Status");

@@ -9,7 +9,7 @@ import {join} from "node:path";
 
 import {BROWSER_COMMANDS, parseBrowserArgv} from "../bin/parax-browser.ts";
 import {ALL_HOST_NAMES, getHostConfig} from "../hosts";
-import {skillDirectories} from "./gen-llms-txt.ts";
+import {skillDirectories, templateDirectories} from "./gen-llms-txt.ts";
 import {reconcileClaudeOrphans} from "./gen-skill-docs.ts";
 
 // 仓库最上层目录
@@ -45,14 +45,6 @@ function exitCode(command: string[], env: Record<string, string>): number {
  */
 function skillDirectoryNames(): string[] {
     return skillDirectories(SKILLS_DIR).map((entry) => entry.name);
-}
-
-/**
- * 列出有主模板的 Skill 名称
- * @returns Skill 目录名
- */
-function templateSkillNames(): string[] {
-    return skillDirectoryNames().filter((name) => existsSync(join(SKILLS_DIR, name, "SKILL.md.tmpl")));
 }
 
 /**
@@ -217,7 +209,7 @@ function browserCallProblems(files: readonly string[]): string[] {
 
 process.stdout.write("\n=== skill:check ===\n");
 
-const skillNames = templateSkillNames();
+const skillNames = templateDirectories(ROOT);
 const hostChecks = ALL_HOST_NAMES.map((host) => checkHostBuild(host, skillNames));
 const trackedFresh = hostChecks
     .filter(({mode}) => mode === "tracked")

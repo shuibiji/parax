@@ -472,7 +472,6 @@ describeCodex("real Codex paid E2E", () => {
                 "parax-config.ts get routing_declined",
                 "CODEX_HOME:-$HOME/.codex",
                 "parax-session-kind.ts",
-                "PARAX_PLAN_MODE",
             ]) {
                 expect(installedLearn).toContain(marker);
                 expect(preamble?.command ?? "").toContain(marker);

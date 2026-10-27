@@ -65,7 +65,7 @@ skills/ 下没有模板的技能文件
 
 ## Dependencies
 
-`hosts/index.ts` 的宿主注册表；`scripts/gen-llms-txt.ts` 的技能目录发现规则（`skillDirectories`）；`scripts/gen-skill-docs.ts` 的命令行（`--dry-run`、`PARAX_HOST`、`PARAX_GENERATED_ROOT`）；`bin/parax-browser.ts` 的命令清单和命令行规则（用于检查 `snapshot` 参数）；[host-docs](host-docs.md) 的调用改写规则。
+`hosts/index.ts` 的宿主注册表；`scripts/gen-llms-txt.ts` 的技能目录发现规则和有主模板的技能名单（`skillDirectories`、`templateDirectories`）；`scripts/gen-skill-docs.ts` 的命令行（`--dry-run`、`PARAX_HOST`、`PARAX_GENERATED_ROOT`）；`bin/parax-browser.ts` 的命令清单和命令行规则（用于检查 `snapshot` 参数）；[host-docs](host-docs.md) 的调用改写规则。
 
 ## Tests
 

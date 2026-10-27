@@ -101,7 +101,7 @@ ship → standalone 或无 CASE → NOT_APPLICABLE
 | 多个 open 候选 | 明确选择 | list/read 的准确结果 | 未决定停恢复，不按时间代选 |
 | open 输入一致／本轮获准修复／无法确认变化 | 读取已有材料后续做／核实后续做／停恢复并确认，确认其他来源变化则新建 | 原报告、运行记录、执行证据、真实 Git 差异和提交 | 保留初始 source/checkout.start，不重放成功写操作；QA-only/Ship 不放宽只读 |
 | 输入变化／finalized／QA-only 或 Ship 发起的只读运行遇到提交或工作区变化 | 新建运行 | 沿 init 和既有身份规则；QA-only/Ship 后续仍是只读检查 | 不改旧身份或复制旧 PASS |
-| 报告初始化／增量更新 | 同一路径建立并持续保存 | 固定模板、已有文件读写工具、对应正文及写后读回；确认初始化仅创建失败且尚未执行时补创建 | 问题说明和证据对应，open 不冒充完成 |
+| 报告初始化／增量更新 | 同一路径建立并持续保存 | 固定模板（`skills/qa/templates/qa-report-template.md`）、已有文件读写工具、对应正文及写后读回；确认初始化仅创建失败且尚未执行时补创建 | 问题说明和证据对应，open 不冒充完成；baseline 和 ship 都写明固定模板的位置 |
 | 命令／报告写入或读回失败 | 保留已有结果并停止依赖它的步骤，保存结果按实际读取确认 | 保存实际诊断；确认已保存不重写，确认未保存才补原规则允许的保存，不能确认则停止 | 不把坏报告当空报告覆盖，不重跑成功执行，不声称自动回滚或编造记录 |
 | 记录 | 真实断言决定状态 | execute/unverified/not_applicable | 状态规则 |
 | repair | 只有已执行 FAIL 能进入；Fix now 修复并精确复测，不新建 TODO，已有 TODO 完全修好才标为等待 Ship；Defer 保留 FAIL 并按 TODO 规则 Add 或 Skip；UNVERIFIED 不授权改代码；修过代码后建议跑 Review | Fix now：supersede 原 FAIL、RED/GREEN、只含该问题修复和验证的提交，已有 TODO 用 TODO 工具标注；Defer：不替代 | 修复结果由精确复测决定，原失败证据保留；部分或不确定的修复不标注 TODO；QA 不给自己的改动放行；结果更新同一报告 |

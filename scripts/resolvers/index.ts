@@ -125,9 +125,9 @@ export const RESOLVERS: Record<string, Resolver> = {
      */
     AUTOPLAN_VOICE_RULES: (ctx, arg) => genAutoplanVoiceRules(ctx, arg),
     /**
-     * 在模板渲染阶段生成 Plan Case 独立复核内容
+     * 在模板渲染阶段生成 Plan Case Review 独立复核内容
      * @param ctx 构建上下文
-     * @returns 供 Plan Case 消费的正文
+     * @returns 供 Plan Case Review 消费的正文
      */
     PLAN_CASE_ADVERSARIAL_REVIEW: (ctx) => genPlanCaseAdversarialReview(ctx),
     /**
@@ -290,20 +290,20 @@ export const RESOLVERS: Record<string, Resolver> = {
      */
     PLAN_FILE_REVIEW_REPORT: (ctx) => genPlanFileReviewReport(ctx.skillName),
     /**
-     * 在模板渲染阶段生成宿主感知的按需分段
+     * 在模板渲染阶段按宿主生成按需分段
      * @param ctx 构建上下文
      * @param arg 分段名称
      * @returns 供引用 SECTION 的 Skill 消费的正文
      */
     SECTION: (ctx, arg) => genSection(ctx, arg),
     /**
-     * 在模板渲染阶段生成宿主感知的分段索引
+     * 在模板渲染阶段按宿主生成分段索引
      * @param ctx 构建上下文
      * @param arg 分段索引参数
      * @returns 供引用 SECTION_INDEX 的 Skill 消费的正文
      */
     SECTION_INDEX: (ctx, arg) => genSectionIndex(ctx, arg),
-    // 三个设计入口的交互规则、图片流程与可选独立建议
+    // 设计系列 Skill 共用的交互规则、图片流程与可选独立建议
     UX_PRINCIPLES: genUXPrinciples,
     DESIGN_SETUP: genDesignSetup,
     DESIGN_SHOTGUN_LOOP: genDesignShotgunLoop,

@@ -340,7 +340,8 @@ bun ${PARAX_ROOT}/bin/parax-qa-run.ts init < "$SHIP_QA_INIT_INPUT"
 
 Initialization must exit zero before its JSON is used. Never read run.json directly or use shell text tools
 to recover fields; use the validated CLI response and the read or check-current command when a later consumer
-needs the finalized state. Create the fixed report immediately at `$SHIP_QA_RUN_DIR/report.md`, fill
+needs the finalized state. Create the fixed report immediately at `$SHIP_QA_RUN_DIR/report.md` from
+`${PARAX_ROOT}/skills/qa/templates/qa-report-template.md` as the fixed report structure, fill
 known identity and scope with unfinished work explicit, and read it back. Keep that same report throughout.
 If only this creation fails before execution and initialization is confirmed, complete creation, not init.
 Otherwise recover by reading the existing report and run; missing, corrupt, or unreadable content stops

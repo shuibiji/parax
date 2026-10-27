@@ -14,7 +14,7 @@
   - review：qa、review
   - ship：ship
   - failure：经测试失败归属规则（`gen-test-failure-triage.ts`）间接用于 implement、review、ship
-  - 另外，add 模式也经完成度审计（`gen-review-completion-audit.ts`）间接用于 review。
+  - 另外，add 模式也经完成度审计（`gen-review-completion-audit.ts`）间接用于 review 和 ship。
 - `genTodosFormat`：构建时由 `scripts/gen-skill-docs.ts` 写成 `docs/TODOS-format.md`，它不注入任何 Skill。内容见下面“格式说明”。
 
 写入命令非零退出时，保留原输入和诊断，先用 check 核实目标条目的实际状态，不能凭退出码断定没有写入。check 成功后按本次的完整内容核对（命令返回过 id 时连同 id）：确认已保存的不重复操作；确认未保存的按调用方原失败规则处理；check 为 missing 时如实说明文件不存在；invalid、读取失败或内容对不上时停止这条待办流程，保存结果记为未确认。核实不代替原有批准，不自动增加重试，也不宣称回滚或推翻其他已成功的产物。

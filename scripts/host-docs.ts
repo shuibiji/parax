@@ -269,7 +269,7 @@ function replaceRequired(
  * 将安全 Skill 改写为 Codex Hook 的真实执行方式
  * @param content 已解析模板内容
  * @param skillName 内部 Skill 名称
- * @returns 宿主感知的 Skill 内容
+ * @returns 按宿主改写后的 Skill 内容
  */
 export function rewriteCodexSafetySkill(content: string, skillName: string): string {
     if (skillName === "careful") {

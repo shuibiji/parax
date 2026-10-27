@@ -106,7 +106,8 @@ A TODO write failure never stops Ship: after the check above confirms and report
  * 生成工作流阶段的项目待办规则
  *
  * 由 autoplan plan plan-design-review plan-eng-review plan-review qa qa-only review 和 ship Skills
- * 按读取、新增、评审或发布模式直接消费；失败模式经测试失败归属规则供 implement review 和 ship 使用
+ * 按读取、新增、评审或发布模式直接消费；失败模式经测试失败归属规则供 implement review 和 ship 使用；
+ * 新增模式另经完成度审计供 review 和 ship 使用
  * @param mode 待办规则模式
  * @returns 当前模式的项目待办规则
  */

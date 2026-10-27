@@ -145,6 +145,7 @@ describe("splitting more than four options", () => {
         for (const bucket of ["**A) Include**", "**B) Defer**", "**C) Cut**", "**D) Hold**"]) {
             expect(out, `Action bucket is missing: ${bucket}`).toContain(bucket);
         }
+        expect(out).toContain("**D) Hold** (stop chain, discuss)");
     });
 
     test("defines child and final numbering", () => {

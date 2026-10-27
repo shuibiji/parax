@@ -110,18 +110,9 @@ if _LEARN_STATS=$(bun "${PARAX_ROOT}/bin/parax-learning.ts" stats 2>&1); then
 else
   echo "LEARNINGS: error $_LEARN_STATS"
 fi
-
-if [ -n "${CLAUDE_PLAN_FILE:-}${PARAX_PLAN_MODE_FORCE:-}" ]; then
-  export PARAX_PLAN_MODE="active"
-elif [ "${PARAX_PLAN_MODE:-}" = "active" ]; then
-  export PARAX_PLAN_MODE="active"
-else
-  export PARAX_PLAN_MODE="inactive"
-fi
-echo "PARAX_PLAN_MODE: $PARAX_PLAN_MODE"
 ```
 
-**Degraded mode:** if the preamble prints `PARAX_RUNTIME: unavailable`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat `SESSION_KIND` as `interactive` and `PARAX_PLAN_MODE` as `inactive`, skip the one-time prompts (their markers were not written, so they wait for the next healthy run), tell the user to reinstall or repair the ParaX runtime, and continue the user's task.
+**Degraded mode:** if the preamble prints `PARAX_RUNTIME: unavailable`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat `SESSION_KIND` as `interactive`, skip the one-time prompts (their markers were not written, so they wait for the next healthy run), tell the user to reinstall or repair the ParaX runtime, and continue the user's task.
 
 If the preamble prints `ERROR:` and exits, the project slug could not be derived: tell the user the exact error, say why the slug could not be derived, and end this Skill without running any later step. Every other check falls back to the default shown in the script and continues.
 ## Plan Mode Safe Operations
@@ -1220,5 +1211,5 @@ otherwise report saving as unconfirmed. A limited search with no match does not 
 Keep the original error even when readback confirms saving. Do not automatically repeat the write
 or claim that an error rolled it back.
 
-**key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /parax:learn's prune checks, for the learnings it reviews (up to 100), that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
+**key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /parax:learn's prune checks that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
 whether a future session would save time by knowing it. One real insight beats ten generic notes.

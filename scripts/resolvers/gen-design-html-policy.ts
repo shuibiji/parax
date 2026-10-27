@@ -149,7 +149,7 @@ Use \`framework: vanilla|react|svelte|vue\`; \`pretext_tier\` records the select
 The writer derives \`html_file\`, \`date\`, and current \`branch\`, and saves exactly those ten fields.
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts finalized write "$DESIGN_DIR" "<input.json>" "<validated-staged-output>"
+bun \${PARAX_ROOT}/bin/parax-design.ts finalized write "$DESIGN_DIR" "<input.json>" "<validated-staged-output>" || exit $?
 bun \${PARAX_ROOT}/bin/parax-design.ts finalized read "$DESIGN_DIR"
 \`\`\`
 

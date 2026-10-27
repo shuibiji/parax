@@ -37,7 +37,7 @@ describe("outside voice generator", () => {
     test("Plan Review omits the outside step on Codex", () => {
         expect(genOutsideVoice({...ctx, hostName: "codex"})).toBe("");
     });
-    test("engineering review records its real result except under Autoplan", () => {
+    test("engineering review records its real result", () => {
         const output = genOutsideVoice({...ctx, skillName: "plan-eng-review"});
         expect(flat(output)).toContain("Show the complete usable answer and retain the actual source and distinct findings for the parent's transaction. Do not drop substantive findings.");
         expect(output).toContain('"phase":"plan-eng-review"');
@@ -47,8 +47,6 @@ describe("outside voice generator", () => {
         expect(output).toContain('"consensus_confirmed":0,"consensus_disagree":0');
         expect(output).toContain("If no outside result is usable, do not write this record");
         expect(output).not.toContain('"source":"codex+subagent');
-        expect(output).toContain("When running under autoplan");
-        expect(output).toContain("No document write");
         expect(output).toContain("Immediately execute the shared TODO policy");
         expect(output).toContain("existing `check` to confirm the actual saved state");
         expect(output).toContain("pause dependent steps");

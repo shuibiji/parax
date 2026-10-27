@@ -6,7 +6,7 @@
 
 生成仓库最上层目录的 `llms.txt`：一份给 AI 看的技能目录，列出每个技能的名字、文档路径和一句话说明，让 AI 不用把每个技能都读一遍就知道有哪些流程。`package.json` 的 `files` 包含 `llms.txt`，随 npm 包发布。
 
-技能目录的发现规则（跳过以 `.` 开头的目录和 `node_modules`、`.git`、`dist`）也由这个文件导出（`skillDirectories`），构建入口和 skill-check 共用同一份。
+技能目录的发现规则（跳过以 `.` 开头的目录和 `node_modules`、`.git`、`dist`）和有主模板的技能名单（按名字排序）也由这个文件导出（`skillDirectories`、`templateDirectories`），构建入口和 skill-check 共用同一份。
 
 构建入口每次构建都会生成它，而且用严格模式：哪个技能缺名字或说明，就报错停止（`scripts/gen-skill-docs.ts` 的 `generateLlmsTxt({root, strict: true})`）。普通构建等本次的技能文件都生成成功后，才把它写到这次构建的输出目录（构建 Claude 时是仓库最上层目录，构建 Codex 时是 Codex 的输出目录），生成技能文件时报错就不写；只读构建（`--dry-run`）不写，只和那里已有的文件比对，缺失或不一致算构建失败，规则见[构建入口](gen-skill-docs.md)。两种宿主生成的内容完全一样，文档链接都按仓库里的目录写。
 

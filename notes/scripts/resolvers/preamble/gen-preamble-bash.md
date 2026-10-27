@@ -15,12 +15,11 @@
 | `HAS_ROUTING`、`ROUTING_STATUS`、`ROUTING_DECLINED` | 路由规则是否已写入（按当前宿主的全局说明文件、项目最上层目录的同名文件的顺序检查：任一处读不了是 error；都读得了时，任一处有 `## Skill routing` 一节是 yes，两处都没有是 no；文件不存在算没有，不算出错）、检查结果、用户是否拒绝过 | 路由提议 |
 | `EXPLAIN_LEVEL`、`EXPLAIN_PROMPTED`、`EXPLAIN_LEVEL_SET` | 回答详略、是否问过、是否明确设置过 | 写作风格、回答详略 |
 | `QUESTION_TUNING` | 是否打开提问偏好 | 提问偏好 |
-| `BRANCH` | 当前分支 | 提问格式 |
-| `SESSION_KIND` | 会话类型：interactive、spawned | 计划模式、提问格式、升级提醒、路由提议、回答详略 |
+| `BRANCH` | 当前分支 | 提问格式、Plan 选择 |
+| `SESSION_KIND` | 会话类型：interactive、spawned | 计划模式、提问格式、升级提醒、路由提议、回答详略、经验读取 |
 | `ACTIVATED`、`FIRST_LOOP_SHOWN`、`FIRST_TASK` | 是否已经激活过（有没有 `.activated` 标记）、完整流程提示是否显示过（都是本次写标记之前的值）、首次项目类型 | 首次使用提示 |
 | `JUST_UPGRADED` 或 `UPGRADE_AVAILABLE` 行 | 刚升级或有新版本 | 升级提醒 |
 | `LEARNINGS` | 本项目经验的历史记录条数（`stats` 的 `rawCount`）；超过 5 条时接着列出搜索结果中的前 3 条（`search --limit 3`）；统计或搜索失败时打印错误原因 | 各 Skill 开始工作时参考；正式使用经验按 [Prior Learnings](../gen-prior-learnings.md) |
-| `PARAX_PLAN_MODE` | 计划模式是否开启 | 计划模式 |
 
 项目标识由 `parax-slug.ts` 算出。读写本项目状态的各个命令也用这同一个算法，所以都落在同一个项目目录。算法按下面的顺序：
 
@@ -32,7 +31,7 @@
 
 标识只保留字母、数字、点、下划线和连字符。按第 2 到第 5 步得到的标识（不算兜底的 `unknown`）和当前目录的记录不同时，更新这条记录；环境变量给的标识和兜底的 `unknown` 都只用于这一次，不写进记录。记录写不进去时不影响结果，照常返回算出的标识。
 
-运行时目录里没有 bin 目录时，启动脚本打印 `PARAX_RUNTIME: unavailable` 和修复办法，不再执行后面的命令，退出码为 0；模型按安全默认值继续用户的任务：会话类型当 interactive，计划模式当未开启，一次性提示都不出（标记文件没写，等下次正常运行再提示），并告诉用户重新安装或修复 ParaX 运行时。项目标识算不出来时，启动脚本打印 ERROR 并退出，模型把报错原文告诉用户，说明项目标识为什么算不出来，然后结束本次 Skill，不执行后面的步骤。其他检查失败时按下面写的默认值继续。
+运行时目录里没有 bin 目录时，启动脚本打印 `PARAX_RUNTIME: unavailable` 和修复办法，不再执行后面的命令，退出码为 0；模型按安全默认值继续用户的任务：会话类型当 interactive，一次性提示都不出（标记文件没写，等下次正常运行再提示），并告诉用户重新安装或修复 ParaX 运行时。项目标识算不出来时，启动脚本打印 ERROR 并退出，模型把报错原文告诉用户，说明项目标识为什么算不出来，然后结束本次 Skill，不执行后面的步骤。其他检查失败时按下面写的默认值继续。
 
 三个标记文件放在状态目录 `${PARAX_STATE_ROOT:-$HOME/.parax}` 下：`.explain-prompted`、`.activated`、`.first-loop-tip-shown`。后两个是只展示的首次提示用的，由本脚本按启动前读到的状态写好（第一次运行不论有没有项目提示都写 `.activated`）；`.explain-prompted` 是要提问的，由回答详略一节在用户完成选择、或确认用户已经用命令设置过之后写。
 
@@ -66,12 +65,7 @@ parax-learning.ts stats 读本项目经验
   └─ 成功 ─▶ 打印 LEARNINGS: <rawCount>
        └─ 超过 5 条 ─▶ parax-learning.ts search --limit 3，列出搜索结果中的前 3 条
             └─ 搜索失败 ─▶ 打印错误原因，不列部分结果，继续往下
-设了 CLAUDE_PLAN_FILE 或 PARAX_PLAN_MODE_FORCE ─▶ PARAX_PLAN_MODE=active
-已经是 PARAX_PLAN_MODE=active ─▶ 保持 active
-其他 ─▶ inactive
 ```
-
-计划模式只根据这三个环境变量判断：读不到就当作未开启。
 
 ## Branches
 
@@ -100,7 +94,6 @@ parax-learning.ts stats 读本项目经验
 | 首次项目探测 | 只在没激活过时运行；探测失败或没识别出来时 FIRST_TASK 为空，继续启动 | `parax-first-task-detect.ts` | `test/preamble-assembly.test.ts`：首次探测只在首次激活时运行；`test/preamble-bash-execution.test.ts`：探测失败时 FIRST_TASK 为空且照常写标记 |
 | 首次提示的标记 | 没激活过就写 .activated，否则在没显示过完整流程时写 .first-loop-tip-shown，两条只走一条；状态目录不存在先建；失败不中断；打印写之前的值 | 生成的 Bash 块 | `test/preamble-bash-execution.test.ts`：第一次运行打印 no 并写标记，第二次打印 yes |
 | 升级检查 | 有输出才打印；包身份不对或检查失败时不报告新版本 | `parax-upgrade-check.ts` | `test/preamble-bash-execution.test.ts`：不把无关的包报成新版本 |
-| 计划模式 | 三种情况分别为 active、active、inactive | 环境变量 | `test/preamble-bash-execution.test.ts`：只打印支持的 PARAX_PLAN_MODE |
 | 状态目录 | 标记文件放在 `${PARAX_STATE_ROOT:-$HOME/.parax}` 下；写标记前状态目录不存在就建，不建项目目录 | 生成的 Bash 块 | `test/gen-preamble-bash.test.ts`：标记文件跟随状态目录；`test/preamble-bash-execution.test.ts`：正式项目目录由 TypeScript 写入器创建 |
 | Codex 宿主 | 路由检查用 `--host codex`，命令路径用传入的命令目录 | `genPreambleBash`（`:16`） | `test/gen-preamble-bash.test.ts`：按宿主传 --host |
 

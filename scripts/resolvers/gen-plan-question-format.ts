@@ -5,7 +5,7 @@
 /**
  * 生成 Plan 调查后的缺失信息检查规则
  *
- * 由 plan Skill 在相关 Plan 搜索前消费，只补充会改变工程方案的信息
+ * 由 plan Skill 在 Phase 2 需求梳理时消费，只补充会改变工程方案的信息
  * @returns 四类缺失信息及提问边界
  */
 export function genPlanQuestionFormat(): string {

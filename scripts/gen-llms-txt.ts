@@ -63,10 +63,12 @@ export function skillDirectories(skillsDir: string): Dirent[] {
 
 /**
  * 列出包含 Skill 模板的目录
+ *
+ * 构建入口和 skill:check 共用这一份规则
  * @param root 仓库最上层目录
  * @returns 按名称排序的模板目录
  */
-function templateDirectories(root: string): string[] {
+export function templateDirectories(root: string): string[] {
     const skillsDir = join(root, "skills");
     return skillDirectories(skillsDir)
         .filter((entry) => existsSync(join(skillsDir, entry.name, "SKILL.md.tmpl")))

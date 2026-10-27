@@ -55,7 +55,7 @@ describe("counter-evidence generator", () => {
         for (const text of ["Three targeted searches", "**built-in**", "**current practice**", "**known problems**"]) {
             expect(output).toContain(text);
         }
-        expect(output).toContain("report which self-built work can be dropped and the conditions under which the built-in fits");
+        expect(output).toContain("If the plan hand-rolls something the runtime or framework already ships, report which self-built work can be dropped and the conditions under which the built-in fits");
     });
 
     test("each caller checks its own object", () => {

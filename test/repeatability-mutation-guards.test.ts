@@ -124,8 +124,8 @@ describe("repeatability mutation guards", () => {
 
         expectMutationFailure(
             "scripts/resolvers/preamble/gen-preamble-bash.ts",
-            "for ROUTING_FILE in \"${globalFile}\" \"${projectFile}\"; do",
-            "for ROUTING_FILE in \"${projectFile}\"; do",
+            "elif [ \"$ROUTING_STATUS\" -eq 3 ]; then\n  HAS_ROUTING=\"no\"",
+            "elif [ \"$ROUTING_STATUS\" -eq 3 ]; then\n  HAS_ROUTING=\"yes\"",
             ["test/routing-probe.test.ts"],
         );
         expectMutationFailure(

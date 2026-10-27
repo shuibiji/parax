@@ -175,11 +175,6 @@ describe("plan-eng-review outside-voice availability and independence", () => {
         expect(output).toContain('"findings":N');
         expect(output).toContain('"consensus_confirmed":0,"consensus_disagree":0');
     });
-
-    test("does not modify plan.md evidence sections", () => {
-        expect(output).toContain("**No document write.**");
-        expect(output).toContain("Do NOT write or edit any `## Independent Review Evidence` section");
-    });
 });
 
 describe("Plan Review nested Plan clarification", () => {

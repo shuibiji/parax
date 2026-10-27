@@ -314,9 +314,6 @@ If a usable outside result has no tension with the primary review, note: "No rev
 If no usable outside result exists, report that and do not claim outside evidence. If the user
 chooses B, keep the current approach without re-arguing.
 
-**No document write.** Keep these findings in the conversation and ledger only. Do NOT write or
-edit any `## Independent Review Evidence` section in plan.md here; plan creation owns that section.
-
 **Ledger record.** After handling the usable result, append one Plan-bound machine record.
 If no outside result is usable, do not write this record. Substitute the actual single source and
 the number of distinct substantive findings shown to the user; both consensus counts are zero.
@@ -333,7 +330,6 @@ not prove that nothing was saved. If the record is confirmed saved, use it witho
 it is confirmed not saved, retry the same input once; if that retry fails, read back once more and STOP
 without retrying again. If reading fails, values conflict, or the result cannot be confirmed, STOP and
 report that saving is unconfirmed. Do not claim a rollback.
-When running under autoplan, skip this record because autoplan owns its phase records.
 
 ---
 

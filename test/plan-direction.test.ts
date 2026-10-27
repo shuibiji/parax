@@ -20,7 +20,6 @@ const CLI = join(ROOT, "bin", "parax-plan-direction.ts");
 const roots: string[] = [];
 
 type Fixture = {
-    root: string;
     repo: string;
     home: string;
     state: string;
@@ -74,7 +73,6 @@ function fixture(): Fixture {
         mkdirSync(path, {recursive: true});
     }
     const value = {
-        root,
         repo,
         home,
         state,

@@ -101,9 +101,9 @@ describe("learning prose validation", () => {
     /**
      * 调用真实经验写入命令
      * @param record 需要写入的经验记录
-     * @returns 命令退出码和错误输出
+     * @returns 命令退出码
      */
-    function logLearning(record: Record<string, unknown>): {code: number; error: string} {
+    function logLearning(record: Record<string, unknown>): {code: number} {
         const processResult = Bun.spawnSync(["bun", "bin/parax-learning.ts", "log"], {
             cwd: ROOT,
             stdin: Buffer.from(JSON.stringify(record)),
@@ -111,10 +111,7 @@ describe("learning prose validation", () => {
             stdout: "pipe",
             stderr: "pipe",
         });
-        return {
-            code: processResult.exitCode ?? -1,
-            error: new TextDecoder().decode(processResult.stderr),
-        };
+        return {code: processResult.exitCode ?? -1};
     }
 
     // 合法经验记录的基础字段
