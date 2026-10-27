@@ -43,6 +43,20 @@ function runBuild(args: string[], outputRoot: string) {
     };
 }
 
+// 简洁构建会改动的前言段标题，Writing Style 另按标题开头判断
+const TERSE_ONLY = ["## Completeness", "## Confusion Protocol", "## Context Health (soft directive)"];
+// 简洁构建里 Writing Style 一节的完整内容
+const TERSE_WRITING_STYLE = "## Writing Style\n\nTerse mode (build-time): skip jargon glossing, outcome-framing layer, and decision-impact closers. Lead with the answer.";
+
+/**
+ * 判断一节是否属于简洁模式会改动的前言段
+ * @param section 以标题开头的一节文字
+ */
+function terseChanged(section: string): boolean {
+    const heading = section.split("\n")[0]!;
+    return heading.startsWith("## Writing Style") || TERSE_ONLY.includes(heading);
+}
+
 afterEach(() => {
     for (const dir of dirs.splice(0)) {
         rmSync(dir, {recursive: true, force: true});
@@ -265,7 +279,6 @@ describe("explain level option", () => {
         const terse = tempDir();
         expect(runBuild([], plain).exitCode).toBe(0);
         expect(runBuild(["--explain-level=terse"], terse).exitCode).toBe(0);
-        const terseOnly = ["## Completeness", "## Confusion Protocol", "## Context Health (soft directive)"];
         /**
          * 按二级标题切开生成的技能文件
          * @param root 构建输出目录
@@ -273,24 +286,14 @@ describe("explain level option", () => {
          */
         const sections = (root: string, skill: string) =>
             readFileSync(join(root, ".agents", "skills", skill, "SKILL.md"), "utf8").split(/\n(?=## )/);
-        /**
-         * 判断一节是否属于简洁模式会改动的前言段
-         * @param section 以标题开头的一节文字
-         */
-        const changed = (section: string) => {
-            const heading = section.split("\n")[0]!;
-            return heading.startsWith("## Writing Style") || terseOnly.includes(heading);
-        };
         let changedSkills = 0;
         for (const skill of readdirSync(join(plain, ".agents", "skills"))) {
             const before = sections(plain, skill);
             const after = sections(terse, skill);
-            expect(after.filter((section) => !changed(section))).toEqual(before.filter((section) => !changed(section)));
-            if (before.some(changed)) {
+            expect(after.filter((section) => !terseChanged(section))).toEqual(before.filter((section) => !terseChanged(section)));
+            if (before.some(terseChanged)) {
                 changedSkills++;
-                expect(after.filter(changed)).toEqual([
-                    "## Writing Style\n\nTerse mode (build-time): skip jargon glossing, outcome-framing layer, and decision-impact closers. Lead with the answer.",
-                ]);
+                expect(after.filter(terseChanged)).toEqual([TERSE_WRITING_STYLE]);
             }
         }
         expect(changedSkills).toBeGreaterThan(0);
@@ -318,22 +321,11 @@ describe("explain level in Claude sections", () => {
             expect(result.exitCode, result.stderr.toString()).toBe(0);
             return readFileSync(join(root, "skills", "plan", "sections", "explain-level-probe.md"), "utf8").split(/\n(?=## )/);
         };
-        const terseOnly = ["## Completeness", "## Confusion Protocol", "## Context Health (soft directive)"];
-        /**
-         * 判断一节是否属于简洁模式会改动的前言段
-         * @param section 以标题开头的一节文字
-         */
-        const changed = (section: string) => {
-            const heading = section.split("\n")[0]!;
-            return heading.startsWith("## Writing Style") || terseOnly.includes(heading);
-        };
         const before = sections([]);
         const after = sections(["--explain-level=terse"]);
-        expect(before.filter(changed)).toHaveLength(4);
-        expect(after.filter((section) => !changed(section))).toEqual(before.filter((section) => !changed(section)));
-        expect(after.filter(changed)).toEqual([
-            "## Writing Style\n\nTerse mode (build-time): skip jargon glossing, outcome-framing layer, and decision-impact closers. Lead with the answer.",
-        ]);
+        expect(before.filter(terseChanged)).toHaveLength(4);
+        expect(after.filter((section) => !terseChanged(section))).toEqual(before.filter((section) => !terseChanged(section)));
+        expect(after.filter(terseChanged)).toEqual([TERSE_WRITING_STYLE]);
     });
 });
 

@@ -380,16 +380,14 @@ score. Then write the statistic:
 
 ```bash
 : "${SPEC_REVIEW_INPUT:?set SPEC_REVIEW_INPUT to the staged JSON path}"
-if SPEC_REVIEW_RESULT=$(bun ${PARAX_ROOT}/bin/parax-spec-review.ts write plan-review   "$PLAN_FILE" "$SPEC_REVIEW_INPUT" 2>&1); then
-  printf '%s
-' "$SPEC_REVIEW_RESULT"
+if SPEC_REVIEW_RESULT=$(bun ${PARAX_ROOT}/bin/parax-spec-review.ts write plan-review \
+  "$PLAN_FILE" "$SPEC_REVIEW_INPUT" 2>&1); then
+  printf '%s\n' "$SPEC_REVIEW_RESULT"
   rm -f -- "$SPEC_REVIEW_INPUT"
 else
   SPEC_REVIEW_STATUS=$?
-  printf 'Spec Review metrics unavailable: %s
-' "$SPEC_REVIEW_RESULT" >&2
-  printf 'Spec Review metrics exit: %s
-' "$SPEC_REVIEW_STATUS" >&2
+  printf 'Spec Review metrics unavailable: %s\n' "$SPEC_REVIEW_RESULT" >&2
+  printf 'Spec Review metrics exit: %s\n' "$SPEC_REVIEW_STATUS" >&2
 fi
 ```
 
@@ -676,7 +674,8 @@ Present every substantive
 outside finding and tension with the primary review through its own AskUserQuestion with four options:
 A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then
 return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals. Agreement never
-authorizes a Plan change.
+authorizes a Plan change. If a usable outside result has no tension with the primary review, note:
+"No review tension — both reviewers agree."
 
 Apply only accepted changes through the same typed base, Failure Modes, Implementation Tasks, and Plan
 Direction writers used earlier. Re-run every completed section affected by new content. Run

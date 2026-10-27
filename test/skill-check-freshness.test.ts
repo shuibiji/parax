@@ -104,13 +104,14 @@ function sandbox(): string {
 /**
  * 运行仓库副本中的 skill-check
  * @param root 仓库副本的最上层目录
+ * @param extraEnv 额外的环境变量
  * @returns 退出码和合并输出
  */
-function runCheck(root: string): RunResult {
+function runCheck(root: string, extraEnv: Record<string, string> = {}): RunResult {
     const result = spawnSync("bun", [join(root, "scripts", "skill-check.ts")], {
         cwd: root,
         encoding: "utf8",
-        env: {...process.env, HOME: join(root, "home"), PARAX_HOST: "claude"},
+        env: {...process.env, HOME: join(root, "home"), PARAX_HOST: "claude", ...extraEnv},
         timeout: 120_000,
     });
     return {
@@ -253,25 +254,6 @@ describe("transient host generation", () => {
 });
 
 /**
- * 运行仓库副本中的 skill-check，并带上额外环境变量
- * @param root 仓库副本的最上层目录
- * @param extraEnv 额外的环境变量
- * @returns 退出码和合并输出
- */
-function runCheckWith(root: string, extraEnv: Record<string, string>): RunResult {
-    const result = spawnSync("bun", [join(root, "scripts", "skill-check.ts")], {
-        cwd: root,
-        encoding: "utf8",
-        env: {...process.env, HOME: join(root, "home"), PARAX_HOST: "claude", ...extraEnv},
-        timeout: 120_000,
-    });
-    return {
-        code: result.status ?? -1,
-        out: `${result.stdout ?? ""}${result.stderr ?? ""}`,
-    };
-}
-
-/**
  * 把仓库副本的构建入口换成写出指定 Codex 产物的替身
  * @param root 仓库副本的最上层目录
  */
@@ -322,7 +304,7 @@ describe("skill:check content checks", () => {
         ] as const) {
             const root = sandbox();
             stubGenerator(root);
-            const result = runCheckWith(root, {STUB_MODE: mode});
+            const result = runCheck(root, {STUB_MODE: mode});
             expect(result.code, result.out).toBe(1);
             expect(result.out).toContain("[✗] codex transient host output");
             for (const line of expected) {
@@ -359,7 +341,7 @@ describe("skill:check content checks", () => {
         ].join("\n"));
         mkdirSync(join(root, "skills", ".backup"));
         writeFileSync(join(root, "skills", ".backup", "SKILL.md"), "```bash\nbun ${PARAX_ROOT}/bin/parax-browser.ts gotoo\n```\n");
-        const result = runCheckWith(root, {STUB_MODE: "clean"});
+        const result = runCheck(root, {STUB_MODE: "clean"});
         expect(result.code, result.out).toBe(1);
         expect(result.out).toContain("[✓] codex transient host output");
         expect(result.out).toContain("[✗] browser calls in skill files");
@@ -383,7 +365,7 @@ describe("skill:check content checks", () => {
     test("a build entry error fails the check and keeps the build entry message", () => {
         const root = sandbox();
         stubGenerator(root);
-        const result = runCheckWith(root, {STUB_MODE: "error"});
+        const result = runCheck(root, {STUB_MODE: "error"});
         expect(result.code).toBe(1);
         expect(result.out).toContain("preamble-contract: stub failure");
         expect(result.out).toContain("[✗] claude tracked host output");
@@ -395,7 +377,7 @@ describe("skill:check content checks", () => {
         stubGenerator(root);
         mkdirSync(join(root, "skills", "notes"));
         writeFileSync(join(root, "skills", "notes", "SKILL.md"), "# Notes\n\nPlain guidance.\n");
-        const result = runCheckWith(root, {STUB_MODE: "clean"});
+        const result = runCheck(root, {STUB_MODE: "clean"});
         expect(result.code, result.out).toBe(0);
         expect(result.out).toContain("[!] handwritten skill without a template: skills/notes");
         expect(result.out).toContain("HEALTHY");

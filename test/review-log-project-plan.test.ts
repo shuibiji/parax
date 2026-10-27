@@ -150,7 +150,7 @@ function writePlanReview(
  * 创建带提交和项目状态目录的仓库夹具
  * @returns 仓库、HOME 和项目路径
  */
-function createRepoFixture(): {root: string; repo: string; home: string; project: string} {
+function createRepoFixture(): {repo: string; home: string; project: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-project-review-"));
     dirs.push(root);
     const repo = join(root, "repo");
@@ -169,7 +169,7 @@ function createRepoFixture(): {root: string; repo: string; home: string; project
     expect(slugResult.status, slugResult.stderr).toBe(0);
     const project = join(home, ".parax", "projects", slugResult.stdout.trim());
     mkdirSync(project, {recursive: true});
-    return {root, repo, home, project};
+    return {repo, home, project};
 }
 
 /**
@@ -769,24 +769,7 @@ describe("standalone Plan Review records", () => {
 
 describe("project-plan review evidence", () => {
     test("follows a selected plan across a branch switch without importing branch-only rows", () => {
-        const root = mkdtempSync(join(tmpdir(), "parax-project-review-"));
-        dirs.push(root);
-        const repo = join(root, "repo");
-        const home = join(root, "home");
-        mkdirSync(repo);
-        mkdirSync(home);
-        mkdirSync(join(home, "tmp"));
-        git(repo, home, "init", "-q", "-b", "main");
-        git(repo, home, "config", "user.name", "review fixture");
-        git(repo, home, "config", "user.email", "review@fixture.test");
-        writeFileSync(join(repo, "README.md"), "fixture\n");
-        git(repo, home, "add", "README.md");
-        git(repo, home, "commit", "-qm", "seed");
-
-        const slugResult = run(repo, home, ["bun", SLUG]);
-        expect(slugResult.status, slugResult.stderr).toBe(0);
-        const project = join(home, ".parax", "projects", slugResult.stdout.trim());
-        mkdirSync(project, {recursive: true});
+        const {repo, home, project} = createRepoFixture();
         const plan = "review-fixture-main-plan-20260820-100000.md";
         const planPath = join(project, plan);
         writeFileSync(planPath, "# Plan\n\n## Problem Statement\nBuild it.\n");

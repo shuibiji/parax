@@ -108,9 +108,6 @@ type logs different fields:
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
 - **plan-case-review**: \`status\`, \`unresolved\`, \`issues_found\`, \`commit\`
   → Findings: "{issues_found} issues, {unresolved} unresolved" plus the exact independent CASE link
-- **review** (diff-scoped code review; can occupy the Eng Review row as "(DIFF)"):
-  \`status\`, \`issues_found\`, \`critical\`, \`informational\`, \`quality_score\`, \`commit\`
-  → Findings: "{issues_found} issues, quality {quality_score}/10"
 - **codex-review**: \`status\`, \`gate\`, \`findings\`, \`findings_fixed\`
   → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
 
@@ -144,11 +141,8 @@ Derive this filename from the selected Plan. Replace only the trailing Plan arti
 Display the actual filename as the link text.
 Missing review records do not mean the review ran; a file link proves neither review success nor application
 implementation. Do not choose another CASE for a mismatched link, duplicate BDD or create a Case report node.
-**Eng Review row** — first scope both types to the current plan basename
-(exclude \`plan:"none"\` and other plans' records — the same rule the Review Status
-verdict uses), then show whichever is more recent between \`type:"plan-eng-review"\`
-and \`type:"review"\` (the diff-scoped code review), appending "(PLAN)" or "(DIFF)" to
-the status to distinguish. **Codex Review row** — aggregate \`type:"codex-review"\` entries for this
+**Eng Review row** — aggregate \`type:"plan-eng-review"\` entries for the current plan
+basename. **Codex Review row** — aggregate \`type:"codex-review"\` entries for this
 branch (codex records carry no plan field — a consult against a diff has no plan;
 scoping by branch keeps the row visible), and say in the row that it is this branch's result.
 Render the \`gate\` field (PASS | FAIL | advisory) in the Status column.

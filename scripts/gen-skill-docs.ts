@@ -164,7 +164,7 @@ export function skillPreambleContractErrors(
  * @param skillName 技能目录名，用于构建上下文和错误定位
  * @param host 目标宿主配置
  * @param tier 主 Skill 的前言层级，默认从当前模板读取
- * @returns 已解析占位符并应用宿主工具名改写的文本
+ * @returns 已解析占位符的文本
  */
 export function renderTemplate(
     template: string,

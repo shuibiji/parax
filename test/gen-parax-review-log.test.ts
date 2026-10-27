@@ -128,23 +128,9 @@ describe("gen-parax-review-log", () => {
         }
     });
     test.each(["FULL_REVIEW", "SCOPE_REDUCED"])("engineering records and reports round-trip with mode %s", (mode) => {
-        const directory = mkdtempSync(join(tmpdir(), "engineering-ledger-"));
-        const env = {...process.env, HOME: join(directory, "home"),
-            TMPDIR: join(directory, "tmp"), PARAX_STATE_ROOT: join(directory, "state")};
-        mkdirSync(env.HOME, {recursive: true});
-        mkdirSync(env.TMPDIR, {recursive: true});
+        const {directory, env, plan, planPath} = ledgerRepo();
         try {
-            for (const args of [
-                ["init", "-q", "-b", "main"],
-                ["-c", "user.name=Generator Test", "-c", "user.email=generator@example.test",
-                    "commit", "--allow-empty", "-qm", "seed"],
-            ]) {
-                const result = Bun.spawnSync(["git", ...args], {
-                    cwd: directory, env, stdout: "pipe", stderr: "pipe",
-                });
-                expect(result.exitCode, result.stderr.toString()).toBe(0);
-            }
-            const input = {type: "plan-eng-review", plan: "tester--main-plan-20261005-120000.md",
+            const input = {type: "plan-eng-review", plan,
                 status: "issues_open", unresolved: 1, critical_gaps: 0, issues_found: 2, mode};
             const cli = join(import.meta.dir, "../bin/parax-review-log.ts");
             const written = Bun.spawnSync([process.execPath, cli, "write"], {
@@ -169,14 +155,6 @@ describe("gen-parax-review-log", () => {
                 stdout: "pipe", stderr: "pipe",
             });
             expect(outside.exitCode, outside.stderr.toString()).toBe(0);
-            const slug = Bun.spawnSync([process.execPath, join(import.meta.dir, "../bin/parax-slug.ts")], {
-                cwd: directory, env, stdout: "pipe", stderr: "pipe",
-            });
-            expect(slug.exitCode, slug.stderr.toString()).toBe(0);
-            const project = join(env.PARAX_STATE_ROOT, "projects", slug.stdout.toString().trim());
-            const planPath = join(project, input.plan);
-            mkdirSync(project, {recursive: true});
-            writeFileSync(planPath, "# Plan\n\n## Problem Statement\nReview the engineering scope.\n");
             const rendered = Bun.spawnSync([process.execPath, cli, "render-report", planPath, "--review", "plan-eng-review", "--cross-model", ""], {
                 cwd: directory, env, stdout: "pipe", stderr: "pipe",
             });

@@ -32,6 +32,7 @@ describe("outside voice generator", () => {
         expect(output).not.toContain('"type":"outside-voice"');
         expect(flat(output)).toContain("Show the complete usable answer and retain the actual source and distinct findings for the parent's transaction.");
         expect(flat(output)).toContain("Present every substantive outside finding and tension with the primary review through its own AskUserQuestion with four options: A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals.");
+        expect(flat(output)).toContain("If a usable outside result has no tension with the primary review, note: \"No review tension — both reviewers agree.\"");
     });
     test("Plan Review omits the outside step on Codex", () => {
         expect(genOutsideVoice({...ctx, hostName: "codex"})).toBe("");
@@ -60,6 +61,7 @@ describe("outside voice generator", () => {
         for (const option of ["A) Accept the outside finding and change the Plan", "B) Keep the current approach without re-arguing", "C) Investigate first, then return to the same question", "D) Record a TODO in TODOS.md"]) {
             expect(output).toContain(option);
         }
+        expect(output).toContain("If a usable outside result has no tension with the primary review, note: \"No review tension — both reviewers agree.\"");
     });
 
     test("engineering verifies a failed ledger write before any retry", () => {

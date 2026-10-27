@@ -24,7 +24,9 @@ Claude：
   bun ${PARAX_ROOT}/bin/parax-config.ts is-set cross_project_learnings   ← 用 is-set，不用 get；get 分不出“没问过”和“选了默认值”
    ├─ true（问过）─▶ get 读出值：true ─▶ 搜索加 --cross-project；false ─▶ 只搜本项目
    └─ false（没问过）─▶ 先只搜本项目
-        ├─ interactive ─▶ 搜完问一次（带上面的说明）：A 也搜别的项目（单人开发推荐），B 只搜本项目
+        ├─ interactive ─▶ 搜完用提问工具问一次（带上面的说明）；
+        │                  这是登记过的问题（preamble-cross-project-learnings），选项 label 用登记键 accept、reject，说明写在 description：
+        │                  accept 也搜别的项目（单人开发推荐），reject 只搜本项目
         │                  按选择执行 set true 或 set false，再按选择重新搜索
         └─ spawned ─▶ 不问，不写设置，用这次只搜本项目的结果
   搜索命令：bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10 [--cross-project]
@@ -43,7 +45,7 @@ Claude：
 |---|---|---|---|
 | Codex 宿主 | 只搜本项目，不问跨项目，不写设置 | `genPriorLearnings` 按宿主生成 | `test/gen-prior-learnings.test.ts`：Codex 版没有跨项目问题和设置命令 |
 | Claude，跨项目设置问过 | 第一次搜索就按已保存的值决定是否加 --cross-project | `parax-config.ts is-set`、`get` | `test/gen-prior-learnings.test.ts`：已保存的设置在第一次搜索前生效 |
-| Claude，没问过，交互会话 | 先只搜本项目，再问一次（带本机处理、隔离和可信范围说明），写设置，按选择重新搜索 | `parax-config.ts is-set`、`set`，`parax-learning.ts search` | `test/gen-prior-learnings.test.ts`：用 is-set 判断是否问过；先搜本项目再提问；问题说明齐全 |
+| Claude，没问过，交互会话 | 先只搜本项目，再用登记问题 preamble-cross-project-learnings 问一次（选项键 accept、reject，带本机处理、隔离和可信范围说明），写设置，按选择重新搜索 | `parax-config.ts is-set`、`set`，`parax-learning.ts search` | `test/gen-prior-learnings.test.ts`：用 is-set 判断是否问过；先搜本项目再提问；登记编号和选项键；问题说明齐全 |
 | Claude，没问过，spawned | 不问，不写设置，用只搜本项目的结果 | `parax-config.ts is-set`、`parax-learning.ts search` | `test/gen-prior-learnings.test.ts`：spawned 会话不提问也不代写设置，已保存的设置照样生效 |
 | 搜索成功 | 逐条核实，用上了才输出已应用 | `genPriorLearnings`（`:12`） | `test/gen-prior-learnings.test.ts`：只有可观察效果才算已应用 |
 | 搜索失败 | 报告真实错误，说明没加载到经验，不用部分结果，继续 | 同上 | `test/gen-prior-learnings.test.ts`：失败时报告并继续 |

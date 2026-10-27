@@ -170,7 +170,7 @@ This confirmation grants no additional repair or Ship permissions.
 
 Tool transport or startup failure may retry unchanged once. Address deterministic tool errors first;
 after two tool failures on the same external path, change paths or retain UNVERIFIED. Two actual business
-FAILs are reproduction evidence, not tool failures to relabel UNVERIFIED. Add no state or recovery fields.
+FAILs are reproduction evidence, not tool failures to relabel UNVERIFIED.
 
 Update the corresponding report sections after each observation, confirmation or blocker, repair decision,
 retest, commit, deferral, and TODO outcome. Include severity, expected and actual behavior, steps, confirmation

@@ -108,7 +108,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     PRIOR_LEARNINGS: (ctx) => genPriorLearnings(ctx.hostName ?? "claude"),
     /**
      * 在模板渲染阶段生成项目决定读取内容
-     * @returns 供 Plan 消费的历史决定规则
+     * @returns 供 Plan、Plan Review 和 Plan Design Review 消费的历史决定规则
      */
     PRIOR_DECISIONS: () => genPriorDecisions(),
     /**
@@ -188,13 +188,13 @@ export const RESOLVERS: Record<string, Resolver> = {
     /**
      * 在模板渲染阶段生成项目决定记录内容
      * @param ctx 构建上下文
-     * @returns 供 Plan 消费的长期决定规则
+     * @returns 供 Plan、Plan Review 和 Plan Design Review 消费的长期决定规则
      */
     CAPTURE_DECISIONS: (ctx) => genCaptureDecisions(ctx.skillName),
 
     /**
      * 在模板渲染阶段生成 Plan 诊断问题格式
-     * @returns 供 Plan 系列 Skill 消费的正文
+     * @returns 供 Plan 消费的正文
      */
     PLAN_QUESTION_FORMAT: () => genPlanQuestionFormat(),
     /**
@@ -215,12 +215,12 @@ export const RESOLVERS: Record<string, Resolver> = {
     PARAX_REVIEW_LOG: (ctx) => genParaxReviewLog(ctx.skillName),
     /**
      * 在模板渲染阶段生成评审范围漂移检查内容
-     * @returns 供 Review 消费的正文
+     * @returns 供 Review 和 Ship 消费的正文
      */
     REVIEW_SCOPE_DRIFT: () => genReviewScopeDrift(),
     /**
      * 在模板渲染阶段生成无效评审发现抑制规则
-     * @returns 供 Review 消费的正文
+     * @returns 供 Review 和 Ship 消费的正文
      */
     REVIEW_SUPPRESSIONS: () => genReviewSuppressions(),
     /**
@@ -231,7 +231,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     ANTI_SHORTCUT: (ctx) => genAntiShortcut(ctx.skillName),
     /**
      * 在模板渲染阶段生成代码评审对抗步骤
-     * @returns 供 Review 消费的正文
+     * @returns 供 Review 和 Ship 消费的正文
      */
     REVIEW_ADVERSARIAL_STEP: () => genReviewAdversarialStep(),
     /**
@@ -252,7 +252,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     /**
      * 在模板渲染阶段生成评审记录汇总表
      * @param ctx 构建上下文
-     * @returns 供评审系列 Skill 消费的正文
+     * @returns 供计划评审 Skill 和 Ship 消费的正文
      */
     REVIEW_DASHBOARD: (ctx) => genReviewDashboard(ctx.skillName),
     /**
@@ -262,31 +262,31 @@ export const RESOLVERS: Record<string, Resolver> = {
     TEST_FAILURE_TRIAGE: () => genTestFailureTriage(),
     /**
      * 在模板渲染阶段生成跨评审发现去重规则
-     * @returns 供评审系列 Skill 消费的正文
+     * @returns 供 Review 和 Ship 消费的正文
      */
     REVIEW_CROSS_DEDUP: () => genReviewCrossDedup(),
     /**
      * 在模板渲染阶段生成并行清单审查内容
      * @param ctx 构建上下文
-     * @returns 供 Review 消费的正文
+     * @returns 供 Review 和 Ship 消费的正文
      */
     REVIEW_PARALLEL_CHECKLISTS: (ctx) =>
         genReviewParallelChecklists(ctx.skillName, ctx.hostName ?? "claude"),
     /**
      * 在模板渲染阶段生成实现与评审清单选择内容
-     * @returns 供 Implement 和 Review 消费的正文
+     * @returns 供 Checklists 消费的正文
      */
     CHECKLIST_SELECTION: () => genChecklistSelection(),
     /**
      * 在模板渲染阶段生成 Exit Plan Mode 前置门禁
      * @param ctx 构建上下文
-     * @returns 供计划评审 Skill 消费的正文
+     * @returns 供计划评审 Skill 和 Codex 消费的正文
      */
     EXIT_PLAN_MODE_GATE: (ctx) => genExitPlanModeGate(ctx.skillName),
     /**
      * 在模板渲染阶段生成计划文件评审报告内容
      * @param ctx 构建上下文
-     * @returns 供计划评审 Skill 消费的正文
+     * @returns 供计划评审 Skill 和 Codex 消费的正文
      */
     PLAN_FILE_REVIEW_REPORT: (ctx) => genPlanFileReviewReport(ctx.skillName),
     /**
@@ -319,7 +319,7 @@ export const RESOLVERS: Record<string, Resolver> = {
      * 在模板渲染阶段生成设计系统产物规则
      * @param _ctx 未使用的构建上下文
      * @param arg 占位符参数
-     * @returns 供设计系列 Skill 消费的正文
+     * @returns 供设计系列 Skill 和 Review 消费的正文
      */
     DESIGN_SYSTEM_POLICY: (_ctx, arg) => genDesignSystemPolicy(arg),
     /**
@@ -344,7 +344,7 @@ export const RESOLVERS: Record<string, Resolver> = {
      * 在模板渲染阶段生成 QA 范围执行和问题处理规则
      * @param _ctx 未使用的构建上下文
      * @param arg 占位符参数
-     * @returns 供 QA 系列 Skill 消费的正文
+     * @returns 供 QA 系列 Skill 和 Ship 消费的正文
      */
     QA_METHODOLOGY: (_ctx, arg) => genQaMethodology(arg),
     /**

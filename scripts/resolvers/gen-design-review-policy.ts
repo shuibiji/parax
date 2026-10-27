@@ -68,7 +68,7 @@ do
   DESIGN_AUDIT_WIDTH="\${DESIGN_AUDIT_VIEWPORT%x*}"
   DESIGN_AUDIT_HEIGHT="\${DESIGN_AUDIT_VIEWPORT#*x}"
   bun \${PARAX_ROOT}/bin/parax-browser.ts viewport "\${DESIGN_AUDIT_WIDTH}" "\${DESIGN_AUDIT_HEIGHT}" || exit $?
-  bun \${PARAX_ROOT}/bin/parax-browser.ts screenshot \
+  bun \${PARAX_ROOT}/bin/parax-browser.ts screenshot \\
     "<report-dir>/screenshots/<unique-report-page-state>-\${DESIGN_AUDIT_WIDTH}x\${DESIGN_AUDIT_HEIGHT}.png" || exit $?
 done
 bun \${PARAX_ROOT}/bin/parax-browser.ts snapshot || exit $?

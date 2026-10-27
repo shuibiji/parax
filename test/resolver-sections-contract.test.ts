@@ -476,7 +476,7 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
 
     test("historical report rows are scoped by current plan basename", () => {
         expect(flat(genPlanFileReviewReport("codex")), "Plan basename scoping is missing")
-            .toContain("first scope both types to the current plan basename");
+            .toContain("**Eng Review row** — aggregate `type:\"plan-eng-review\"` entries for the current plan basename.");
     });
 
     test("only record types with unresolved participate in the sum", () => {

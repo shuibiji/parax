@@ -189,4 +189,15 @@ describe("generated design system commands", () => {
         expect(published).toMatchObject({planPath: fx.plan, proposedDesign: staged.proposedDesign, approvedDesignDirection: direction});
         expect(existsSync(join(fx.repo, "DESIGN.md"))).toBe(false);
     });
+
+    test.each(["html", "review"])("%s publish block exits nonzero when the writer fails while the reader would succeed", (mode) => {
+        const fx = fixture();
+        const publish = block(genDesignSystemPolicy(mode), "parax-design.ts system write")
+            .replace("<same-managed-system-input.json>", join(fx.state, "tmp", "missing-system.json"));
+        expect(JSON.parse(ok(fx, publish.trim().split("\n").at(-1)!))).toMatchObject({status: "missing"});
+        const result = spawnSync("bash", ["-u", "-o", "pipefail", "-c", publish], {cwd: fx.repo, env: fx.env, encoding: "utf8", timeout: 30_000});
+        expect(result.status).not.toBe(0);
+        expect(result.stdout).not.toContain('"status":"missing"');
+        expect(existsSync(join(fx.repo, "DESIGN.md"))).toBe(false);
+    });
 });

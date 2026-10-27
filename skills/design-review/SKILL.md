@@ -920,7 +920,7 @@ If the user requests changes, revise and show the full preview again. Publish th
 
 ```bash
 DESIGN_SYSTEM_STAGED="<same-managed-system-input.json>" DESIGN_SYSTEM_TEXT_APPROVED=true \
-bun ${PARAX_ROOT}/bin/parax-design.ts system write
+bun ${PARAX_ROOT}/bin/parax-design.ts system write || exit $?
 bun ${PARAX_ROOT}/bin/parax-design.ts system check
 ```
 
@@ -1027,7 +1027,8 @@ do
   DESIGN_AUDIT_WIDTH="${DESIGN_AUDIT_VIEWPORT%x*}"
   DESIGN_AUDIT_HEIGHT="${DESIGN_AUDIT_VIEWPORT#*x}"
   bun ${PARAX_ROOT}/bin/parax-browser.ts viewport "${DESIGN_AUDIT_WIDTH}" "${DESIGN_AUDIT_HEIGHT}" || exit $?
-  bun ${PARAX_ROOT}/bin/parax-browser.ts screenshot     "<report-dir>/screenshots/<unique-report-page-state>-${DESIGN_AUDIT_WIDTH}x${DESIGN_AUDIT_HEIGHT}.png" || exit $?
+  bun ${PARAX_ROOT}/bin/parax-browser.ts screenshot \
+    "<report-dir>/screenshots/<unique-report-page-state>-${DESIGN_AUDIT_WIDTH}x${DESIGN_AUDIT_HEIGHT}.png" || exit $?
 done
 bun ${PARAX_ROOT}/bin/parax-browser.ts snapshot || exit $?
 bun ${PARAX_ROOT}/bin/parax-browser.ts console || exit $?

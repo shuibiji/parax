@@ -128,7 +128,7 @@ If the user requests changes, revise and show the full preview again. Publish th
 
 \`\`\`bash
 DESIGN_SYSTEM_STAGED="<same-managed-system-input.json>" DESIGN_SYSTEM_TEXT_APPROVED=true \\
-bun \${PARAX_ROOT}/bin/parax-design.ts system write
+bun \${PARAX_ROOT}/bin/parax-design.ts system write || exit $?
 bun \${PARAX_ROOT}/bin/parax-design.ts system check
 \`\`\`
 
