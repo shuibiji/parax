@@ -1087,11 +1087,12 @@ fi
 
 Interpret `NO_PLAN` as follows: `NO_PLAN` → STOP, report that standalone Plan Design Review requires one existing formal Plan, and recommend `/parax:plan`.
 
-When the default selects a Plan, tell the user the exact filename and its parsed
-`planBase.sections.problemStatement` before continuing. This is a notice, not another approval gate.
+When the default selects a Plan, check it before telling the user about it.
 Confirm that the parsed Problem Statement and goal match the current request or work. A filename,
-branch, timestamp, or mtime is not proof of relevance. If they do not match, treat the result as
-`NO_PLAN` and follow the no-plan action above; do not open the candidate list.
+branch, timestamp, or mtime is not proof of relevance. If they match, tell the user the exact filename
+and its parsed `planBase.sections.problemStatement` before continuing. This is a notice, not another
+approval gate. If they do not match, treat the result as `NO_PLAN` and follow the no-plan action
+above; do not open the candidate list.
 
 When step 2 applies, run this block once. It strictly parses every canonical project Plan before
 displaying choices:

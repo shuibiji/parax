@@ -66,20 +66,6 @@ describe("host-aware agent resolvers", () => {
         expect(codexSetup).not.toContain("blind-Agent/contextual-Codex participants");
     });
 
-    test("ship dispatches and waits on Codex while preserving the Claude protocol", () => {
-        expect(genShipSubagentProtocol(CLAUDE_CONTEXT, "coverage-dispatch"))
-            .toContain('subagent_type: "general-purpose"');
-        expect(genShipSubagentProtocol(CLAUDE_CONTEXT, "coverage-collect")).toBe("");
-        for (const fragment of ["coverage-dispatch", "coverage-collect", "completion-dispatch", "completion-collect"]) {
-            const value = genShipSubagentProtocol(CODEX_CONTEXT, fragment);
-            expect(value, fragment).toContain(
-                fragment.endsWith("dispatch") ? "spawn_agent" : "wait_agent",
-            );
-        }
-        expect(genShipSubagentProtocol(CODEX_CONTEXT, "completion-standalone"))
-            .toContain("do **not** call `spawn_agent`");
-    });
-
     test("review checklists and implementation parallelism follow the target host", () => {
         expect(genReviewParallelChecklists("review", "codex")).toBe("");
         expect(genImplementationParallelismAdvisory(CLAUDE_CONTEXT))

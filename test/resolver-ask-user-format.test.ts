@@ -152,6 +152,8 @@ describe("splitting more than four options", () => {
         expect(out).toContain("D<N>.k");
         expect(out).toContain("D<N>.final");
         expect(out).toContain("D<N>.revise-");
+        expect(out.replace(/\s+/g, " ")).toContain("validate the assembled set (reprompt dependency conflicts)");
+        expect(out).toContain("If you split, you checked dependencies between options before firing the chain");
     });
 
     test("split questions always get a normal ask, whatever the saved preference", () => {

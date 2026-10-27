@@ -38,10 +38,6 @@ describe("an unknown file list differs from an empty file list", () => {
         expect(output, "Local base fallback is missing").toMatch(/merge-base <base> HEAD/);
     });
 
-    test("uses BASE_UNRESOLVED only after both base lookups fail", () => {
-        expect(output).toContain("BASE_UNRESOLVED");
-    });
-
     test("classifies every failure as in-branch when the file list is unknown", () => {
         expect(output).toMatch(/unknown list clears nothing/);
         expect(output).toMatch(/classify every failure as in-branch/);

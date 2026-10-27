@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证宿主感知的 Skill 分段指针、内联和清单校验
+ * @fileoverview 验证按宿主区分的 Skill 分段指针、内联和清单校验
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {

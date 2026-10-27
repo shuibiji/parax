@@ -27,7 +27,7 @@
 |---|---|---|---|
 | Plan 选择返回 NO_PLAN | 提议两个选项，推荐 A | `genBenefitsFrom`（`:11`） | `test/gen-benefits-from.test.ts`：两个选项和推荐 |
 | 提问失败 | 照公共提问规则处理；spawned 选推荐项 A，接着走选 A 的路径 | 同上 | `test/gen-benefits-from.test.ts`：失败处理只引用公共规则 |
-| 选 A | 在当前流程中执行 /plan，跳过前言和 Phase 6: Handoff，用返回的 Plan 继续 | 同上 | `test/gen-benefits-from.test.ts`：跳过的两节和接着用的 Plan；`test/resolver-sections-contract.test.ts`：在当前流程中执行时跳过前言和交接 |
+| 选 A | 在当前流程中执行 /plan，跳过前言和 Phase 6: Handoff，用返回的 Plan 继续 | 同上 | `test/gen-benefits-from.test.ts`：跳过的两节和接着用的 Plan |
 | /plan 没有返回 Plan | 停下 | 同上 | `test/gen-benefits-from.test.ts`：没有返回 Plan 时停下 |
 | 选 B | 停下，不再提议 | 同上 | `test/gen-benefits-from.test.ts`：拒绝后不再提议 |
 

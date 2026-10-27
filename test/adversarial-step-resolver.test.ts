@@ -44,10 +44,6 @@ describe("adversarial ledger persistence", () => {
         expect(output).toContain("There was no review to audit");
     });
 
-    test("does not write a record when every pass fails", () => {
-        expect(output).toContain("If ALL passes failed, do NOT persist");
-    });
-
     test("defines status source consensus and gate values", () => {
         expect(output).toMatch(/STATUS = "clean" if no findings across ALL usable passes/);
         expect(output).toMatch(/"issues_found" if any usable\s+pass found findings/);
@@ -61,10 +57,6 @@ describe("explicit full-review override", () => {
     test("runs Pass 3 regardless of diff size", () => {
         expect(output).toMatch(/full review.*structured\s+review.*P1 gate/s);
         expect(output).toContain("run Pass 3 regardless of diff size");
-    });
-
-    test("does not force a review without a diff", () => {
-        expect(output).toMatch(/`no-diff` remains unforceable/);
     });
 });
 

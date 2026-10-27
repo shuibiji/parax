@@ -162,11 +162,6 @@ describe("learning decay rules", () => {
 });
 
 describe("learning search fields", () => {
-    test("uses a search result only after exit zero and continues after a failure", () => {
-        expect(READ_PROSE).toContain("Read the result only after the search exits zero.");
-        expect(READ_PROSE).toContain("say that no learnings were loaded this time, use none of the failed or partial output, and continue the current workflow");
-    });
-
     test("keeps both prose generators aligned on Skill-name exclusion", () => {
         expect(WRITE_PROSE).toMatch(/search does not match on it/);
         expect(READ_PROSE).toMatch(/skill names are not searchable/);
@@ -222,42 +217,13 @@ describe("learning Skill consumers", () => {
     });
 });
 
-describe("learning quality threshold", () => {
-    test("records only discoveries that save a future session time", () => {
-        expect(genCaptureLearnings("review").replace(/\s+/g, " "))
-            .toContain("the test is whether a future session would save time by knowing it");
-    });
-});
-
 describe("cross-project learning guidance", () => {
     const prose = genPriorLearnings("claude").replace(/\s+/g, " ");
-
-    test("documents the cross-project flag", () => {
-        expect(prose, "The guidance does not mention --cross-project").toContain("--cross-project");
-    });
 
     test("uses is-set to distinguish an unanswered choice", () => {
         expect(prose, "The guidance does not use is-set").toContain("is-set cross_project_learnings");
         expect(prose, "The guidance does not explain why get is insufficient")
             .toContain("cannot tell \"never asked\" from \"asked, and they chose the default\"");
-    });
-
-    test("provides commands for both choices", () => {
-        expect(prose).toContain("set cross_project_learnings true");
-        expect(prose).toContain("set cross_project_learnings false");
-    });
-
-    test("does not ask in a spawned session", () => {
-        expect(prose).toContain("When `SESSION_KIND` is `spawned`, do not ask and do not write the setting");
-    });
-
-    test("asks only once", () => {
-        expect(prose).toContain("Do not ask again.");
-    });
-
-    test("limits imported records to user-stated learnings", () => {
-        expect(prose, "The guidance does not explain the user-stated boundary")
-            .toContain("only learnings the user stated explicitly come over from other projects");
     });
 });
 

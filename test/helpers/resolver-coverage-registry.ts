@@ -51,7 +51,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     },
     {
         file: "scripts/resolvers/gen-benefits-from.ts", exports: ["genBenefitsFrom"],
-        guards: ["test/resolver-sections-contract.test.ts", "test/gen-benefits-from.test.ts"],
+        guards: ["test/gen-benefits-from.test.ts"],
         upstream: "compared",
     },
     {
@@ -138,7 +138,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     },
     {
         file: "scripts/resolvers/gen-plan-question-format.ts", exports: ["genPlanQuestionFormat"],
-        guards: ["test/resolver-sections-contract.test.ts", "test/gen-plan-question-format.test.ts"],
+        guards: ["test/gen-plan-question-format.test.ts"],
         upstream: "compared",
     },
     {

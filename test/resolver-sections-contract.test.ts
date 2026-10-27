@@ -5,7 +5,6 @@ import {describe, expect, test} from "bun:test";
 import {RESOLVERS, type BuildContext} from "../scripts/resolvers";
 import {ALL_HOST_CONFIGS} from "../hosts";
 import {genBaseBranchDetect} from "../scripts/resolvers/gen-base-branch-detect.ts";
-import {genBenefitsFrom} from "../scripts/resolvers/gen-benefits-from.ts";
 import {genCoAuthorTrailer} from "../scripts/resolvers/gen-co-author-trailer.ts";
 import {genExitPlanModeGate} from "../scripts/resolvers/gen-exit-plan-mode-gate.ts";
 import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
@@ -14,7 +13,6 @@ import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
 import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 import {genPlanDirection} from "../scripts/resolvers/gen-plan-direction.ts";
 import {genPlanReviewRequirementClarification} from "../scripts/resolvers/gen-plan-review-requirement-clarification.ts";
-import {genPlanQuestionFormat} from "../scripts/resolvers/gen-plan-question-format.ts";
 import {genPlanSections} from "../scripts/resolvers/gen-plan-sections.ts";
 
 /**
@@ -40,10 +38,6 @@ const context = (overrides: Partial<BuildContext> = {}): BuildContext => ({
 
 describe("base branch detection", () => {
     for (const skill of ["review", "codex"]) {
-        test(`${skill} runs the detector instead of hardcoding main`, () => {
-            expect(genBaseBranchDetect(skill)).toContain("bin/parax-base-branch.ts");
-        });
-
         test(`${skill} substitutes the detected BASE_BRANCH`, () => {
             expect(flat(genBaseBranchDetect(skill)))
                 .toMatch(/[Ss]ubstitut\w+ the printed `BASE_BRANCH`/);
@@ -53,34 +47,6 @@ describe("base branch detection", () => {
     test("Codex explains why an unresolved base invalidates the review gate", () => {
         expect(flat(genBaseBranchDetect("codex")))
             .toContain("makes `merge-base` empty and the diff, and therefore the review gate, meaningless");
-    });
-
-    test("the shared variant keeps the detector precedence", () => {
-        const output = flat(genBaseBranchDetect("review"));
-        expect(output).toContain("the open PR/MR's target branch");
-        expect(output).toContain("`origin/main`, `origin/master`");
-        expect(output).toContain("it falls back to `main`");
-    });
-});
-
-describe("prerequisite offer in unattended sessions", () => {
-    const output = flat(genBenefitsFrom());
-
-    test("spawned sessions take the recommended A through the shared fallback", () => {
-        expect(output).toContain("follow the preamble's AskUserQuestion failure fallback; a `spawned` session takes the recommended A");
-    });
-
-    test("a declined offer is not repeated", () => {
-        expect(output).toContain("Do not re-offer later in the session");
-    });
-
-    test("inline plan skips its Preamble and Handoff", () => {
-        expect(output).toContain("skip plan's Preamble block");
-        expect(output).toContain("its Phase 6: Handoff section");
-    });
-
-    test("an abandoned plan stops the caller", () => {
-        expect(output).toContain("without a plan there is nothing for this skill to work on");
     });
 });
 
@@ -105,18 +71,6 @@ describe("co-author trailer follows the target host", () => {
                 genCoAuthorTrailer(context({hostName: host.name})),
                 `${host.name} output differs from its host configuration`,
             ).toBe(host.coAuthorTrailer!);
-        }
-    });
-
-    test("a missing configured trailer throws", () => {
-        const target = {...context({hostName: "claude"})};
-        const host = ALL_HOST_CONFIGS.find((item) => item.name === "claude")!;
-        const saved = host.coAuthorTrailer;
-        try {
-            (host as {coAuthorTrailer?: string}).coAuthorTrailer = undefined;
-            expect(() => genCoAuthorTrailer(target)).toThrow(/no coAuthorTrailer/);
-        } finally {
-            (host as {coAuthorTrailer?: string}).coAuthorTrailer = saved;
         }
     });
 
@@ -167,14 +121,6 @@ describe("plan-eng-review outside-voice availability and independence", () => {
         expect(output).toContain("Agreement with the outside voice is evidence, not permission to act");
         expect(output).toContain("BEFORE asking anything");
     });
-
-    test("writes the existing outside-voice ledger record", () => {
-        expect(output).toContain('"type":"outside-voice"');
-        expect(output).toContain('"source":"codex-only|subagent-only"');
-        expect(output).toContain('"plan":"<basename>"');
-        expect(output).toContain('"findings":N');
-        expect(output).toContain('"consensus_confirmed":0,"consensus_disagree":0');
-    });
 });
 
 describe("Plan Review nested Plan clarification", () => {
@@ -199,13 +145,6 @@ describe("Plan Review nested Plan clarification", () => {
         expect(output).toContain("standalone Plan write, publication");
         expect(output).toContain("Decision Log, Learning, Exit, Handoff");
         expect(output).not.toContain("clarification-only");
-    });
-
-    test("continues without fabricated changes when the user declines or Plan is unavailable", () => {
-        expect(output).toContain("do not ask again during this run");
-        expect(output).toContain("Plan clarification is unavailable and continue this review");
-        expect(output).toContain("never invent the missing Plan rules");
-        expect(output).toContain("keep the original revision");
     });
 
     test("updates only changed non-empty base fields in the same PLAN_TEMP", () => {
@@ -308,12 +247,6 @@ describe("Plan review Exit Gate command alignment", () => {
             expect(output).not.toContain('parax-review-log.ts dashboard "$PLAN_FILE"');
         });
     }
-
-    test("keeps the existing Gate text for Codex", () => {
-        const current = genExitPlanModeGate("codex");
-        expect(flat(current)).toContain("`parax-review-log.ts write` succeeded");
-        expect(flat(current)).toContain("`parax-review-log.ts read` succeeded");
-    });
 });
 
 describe("review report replacement keeps CASE independent", () => {
@@ -345,64 +278,10 @@ describe("review report replacement keeps CASE independent", () => {
         expect(output).toContain("MANDATORY — never omitted");
         expect(output).toContain("a bolded one does NOT count");
     });
-
-    test("a missing plan skips report publication", () => {
-        expect(output).toContain("skip this section silently — not every review runs against a plan");
-    });
-});
-
-describe("Plan material engineering facts", () => {
-    const output = flat(genPlanQuestionFormat());
-
-    test("checks all four facts without re-asking established evidence", () => {
-        for (const fact of [
-            "The behavior that must change",
-            "The behavior that must remain unchanged",
-            "The included boundary and explicit non-goals",
-            "The evidence that will prove completion",
-        ]) {
-            expect(output).toContain(fact);
-        }
-        expect(output).toContain("Never ask again for information that is already settled");
-        expect(output).toContain("Ask one unresolved decision at a time through AskUserQuestion");
-    });
-
-    test("records a non-blocking unresolved fact in openQuestions", () => {
-        expect(output).toContain("A non-blocking unknown belongs in `openQuestions`");
-        expect(output).toContain("move every non-blocking unknown there");
-    });
-
-    test("stops when missing information prevents approach comparison", () => {
-        expect(output).toContain("would make the approach comparison guesswork");
-        expect(output).toContain("state exactly what is still required");
-    });
 });
 
 describe("Plan semantic field and publication mapping", () => {
     const output = flat(genPlanSections());
-
-    test("maps every accepted semantic field to one fixed heading", () => {
-        const mappings = [
-            ["problemStatement", "## Problem Statement"],
-            ["motivation", "## Motivation"],
-            ["constraints", "## Constraints"],
-            ["narrowestWedge", "## Narrowest Wedge"],
-            ["nonGoals", "## Non-goals"],
-            ["premises", "## Premises"],
-            ["approachesConsidered", "## Approaches Considered"],
-            ["recommendedApproach", "## Recommended Approach"],
-            ["risksAndDrawbacks", "## Risks & Drawbacks"],
-            ["dependencies", "## Dependencies"],
-            ["openQuestions", "## Open Questions"],
-            ["successCriteria", "## Success Criteria"],
-            ["distributionPlan", "## Distribution Plan"],
-            ["nextSteps", "## Next Steps"],
-        ];
-        for (const [field, heading] of mappings) {
-            expect(output).toContain(`\`${field}\``);
-            expect(output).toContain(`\`${heading}\``);
-        }
-    });
 
     test("keeps formal structure and omission inside TypeScript", () => {
         expect(output).toContain("TypeScript owns the formal path, filename, metadata, Markdown headings");

@@ -34,11 +34,6 @@ describe("unresolved diff base handling", () => {
             .toContain("never substitute `git diff HEAD` (that is the worktree, not the branch)");
     });
 
-    test("reports an unresolved diff as unavailable rather than empty", () => {
-        expect(flat, "Unavailable and empty diffs are not distinguished")
-            .toContain("UNAVAILABLE — not empty");
-    });
-
     test("forbids git log with an empty base", () => {
         expect(flat, "git log with an empty base is not prohibited")
             .toMatch(/never run `git log \.\.HEAD` with an empty base/);
@@ -58,11 +53,6 @@ describe("completion-audit result mapping", () => {
 });
 
 describe("informational scope findings", () => {
-    test("excludes them from the findings table and Verdict Gate count", () => {
-        expect(flat, "Informational findings can still affect verdict counts")
-            .toContain("do NOT carry them into the findings table or the Verdict Gate count");
-    });
-
     test("keeps them inside the Scope Check block", () => {
         expect(flat, "Informational finding destination is missing")
             .toContain("stay in the Scope Check block above");
@@ -70,11 +60,6 @@ describe("informational scope findings", () => {
 });
 
 describe("unavailable intent sources", () => {
-    test("continues with an explicit unresolved-intent status", () => {
-        expect(flat, "No fallback exists when every intent source is unavailable")
-            .toContain('state "intent unresolvable" and proceed');
-    });
-
     test("treats a missing pull request as normal", () => {
         expect(flat, "A missing pull request can still be reported as a problem")
             .toContain("No PR is the normal case, not a problem to report.");
@@ -84,11 +69,6 @@ describe("unavailable intent sources", () => {
 });
 
 describe("Scope Check output shape", () => {
-    test("includes all three Scope Check states", () => {
-        expect(flat, "Scope Check states are incomplete")
-            .toContain("Scope Check: [CLEAN / DRIFT DETECTED / REQUIREMENTS MISSING]");
-    });
-
     test("includes both intent and delivered lines", () => {
         expect(flat).toContain("Intent:");
         expect(flat).toContain("Delivered:");

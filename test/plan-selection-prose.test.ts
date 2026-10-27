@@ -12,6 +12,8 @@ describe("shared project Plan selection prose", () => {
         expect(prose).toContain("PLAN_SELECTED=%s");
         expect(prose).toContain("tell the user the exact filename");
         expect(prose).toContain("planBase.sections.problemStatement");
+        expect(prose.indexOf("Confirm that the parsed Problem Statement and goal"))
+            .toBeLessThan(prose.indexOf("tell the user the exact filename"));
     });
 
     test("lists every Plan when the default cannot be used", () => {
