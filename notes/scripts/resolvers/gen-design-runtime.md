@@ -73,7 +73,7 @@ Board 循环 → 实际保留的图片列表 → 发布 Board → 带 URL 等用
 
 ## Dependencies
 
-parax-design.ts 的 imagegen、compare、board、feedback、approval、taste；parax-review-log.ts 的 write-design-outside-voices；现有 Codex 调用（缓存搜索）和 Agent；[Plan Design Review](../../plan-deisgn-review-doc.md#seven-litmus-checks) 的七项设计判断（litmus）、硬性拒绝项和页面类型规则，其中 Design Review 源码核对用的七项判断和硬性拒绝清单与 [Design Review Lite](gen-design-review-lite.md) 共用同一份。
+parax-design.ts 的 imagegen、compare、board、feedback、approval、taste；parax-review-log.ts 的 write-design-outside-voices；Codex 调用（缓存搜索）和 Agent；[Plan Design Review](../../plan-deisgn-review-doc.md#seven-litmus-checks) 的七项设计判断（litmus）、硬性拒绝项和页面类型规则，其中 Design Review 源码核对用的七项判断和硬性拒绝清单与 [Design Review Lite](gen-design-review-lite.md) 共用同一份。
 
 ## Tests
 

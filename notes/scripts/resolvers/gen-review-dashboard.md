@@ -29,8 +29,8 @@
 | 设计记录来源 | 两种记录按真实字段展示，不改写 TypeScript 输出 | 独立记录有评分；Autoplan 只有状态和来源 | 两种记录形状的文字断言和真实 CLI 读写 |
 | 编排来源 | 最新记录带 via 就显示来源 | 不带 via 按独立运行显示 | 各类记录的来源显示 |
 | 空历史或坏数据 | 分别处理 | 空数组可用，非零停止 | 两路径断言 |
-| 规划 Outside Voice | 同一 Plan 的需求评审和工程评审外部记录合并显示 | 只取 plan-review / plan-eng-review，排除 Case 外审、其他 Plan、过期和分支审计记录 | 真实写入与 render-report 验证既有范围不扩大 |
-| 通用 Outside Voice | 可绑定 Plan，也可不绑定 | 排除别的 Plan；无 Plan 时排除所有绑定行 | 原有归属规则反例 |
+| 规划 Outside Voice | 同一 Plan 的需求评审和工程评审外部记录合并显示 | 只取 plan-review / plan-eng-review，排除 Case 外审、其他 Plan、过期和分支审计记录 | 真实写入与 render-report 验证只取这两个阶段 |
+| 通用 Outside Voice | 可绑定 Plan，也可不绑定 | 排除别的 Plan；无 Plan 时排除所有绑定行 | 归属规则反例 |
 | 通用状态表的行 | 七行：工程评审、Plan Review、设计评审、Plan Case Review、页面设计评审、对抗复核、Outside Voice；只有工程评审必须 | 工程评审取 review 和 plan-eng-review 中较新的并标 DIFF／PLAN；设计评审取 plan-design-review 和 design-review-lite 中较新的并标 FULL／LITE；对抗复核取 adversarial-review 和 codex-review 中较新的 | 行名、合并规则和是否必须的文字断言 |
 | 其他记录归属 | 属于当前 Plan 的记录不混入单独运行的评审记录或别的 Plan | design-review 根据有无当前计划筛；其余分支类只用本分支 | 规则断言 |
 | CASE 来源 | 引用 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication) 的准确 Plan 归属及独立位置，不消费 caseReport | 读取真实 CASE 并校验结构、与已批准设计稿的对应关系；错误不当作缺席 | 无 CASE、坏引用、缺文件和实际内容变化 |
@@ -40,7 +40,7 @@
 
 ## Dependencies
 
-parax-review-log.ts read/render-report；parax-plan.ts read-published；独立 CASE 的消费与既有校验；账本输出 `---HEAD---` 后附的当前提交信息和 git rev-list。
+parax-review-log.ts read/render-report；parax-plan.ts read-published；独立 CASE 的消费与校验；账本输出 `---HEAD---` 后附的当前提交信息和 git rev-list。
 
 ## Tests
 

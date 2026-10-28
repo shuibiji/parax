@@ -93,7 +93,7 @@ parax-learning.ts stats 读本项目经验
 | 项目经验 | 打印历史记录条数（rawCount）；超过 5 条列出搜索结果中的前 3 条；统计失败打印原因、不当作 0 条、不再搜索；搜索失败打印原因、不列部分结果；都不中断启动 | `parax-learning.ts stats`、`search --limit 3` | `test/preamble-bash-execution.test.ts`：0 条、6 条、统计失败、搜索失败四种输出 |
 | 首次项目探测 | 只在没激活过时运行；探测失败或没识别出来时 FIRST_TASK 为空，继续启动 | `parax-first-task-detect.ts` | `test/preamble-assembly.test.ts`：首次探测只在首次激活时运行；`test/preamble-bash-execution.test.ts`：探测失败时 FIRST_TASK 为空且照常写标记 |
 | 首次提示的标记 | 没激活过就写 .activated，否则在没显示过完整流程时写 .first-loop-tip-shown，两条只走一条；状态目录不存在先建；失败不中断；打印写之前的值 | 生成的 Bash 块 | `test/preamble-bash-execution.test.ts`：第一次运行打印 no 并写标记，第二次打印 yes |
-| 升级检查 | 有输出才打印；包身份不对或检查失败时不报告新版本 | `parax-upgrade-check.ts` | `test/preamble-bash-execution.test.ts`：不把无关的包报成新版本 |
+| 升级检查 | 有输出才打印；检查失败时不报告新版本 | `parax-upgrade-check.ts` | `test/preamble-bash-execution.test.ts`：检查失败时不报成新版本 |
 | 状态目录 | 标记文件放在 `${PARAX_STATE_ROOT:-$HOME/.parax}` 下；写标记前状态目录不存在就建，不建项目目录 | 生成的 Bash 块 | `test/gen-preamble-bash.test.ts`：标记文件跟随状态目录；`test/preamble-bash-execution.test.ts`：正式项目目录由 TypeScript 写入器创建 |
 | Codex 宿主 | 路由检查用 `--host codex`，命令路径用传入的命令目录 | `genPreambleBash`（`:16`） | `test/gen-preamble-bash.test.ts`：按宿主传 --host |
 

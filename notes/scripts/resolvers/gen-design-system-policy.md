@@ -13,7 +13,7 @@ DESIGN.md 的固定结构依次是 Product Context、Aesthetic Direction、Typog
 - html：仓库最上层已有 DESIGN.md 就不提更新；没有就问创建或跳过。选创建就用同一份输入生成完整预览，确认后写入并读回；选跳过就结束这一步。
 - review：从实际页面提取的规范作为提议；已有 DESIGN.md 时先给完整差异，再完整预览，最终确认后写入并读回。
 
-失败时停在实际错误，保留已经成功的步骤；只有写入已确认成功、只剩读回时才只补读回；写入结果未确认时先用现有读取核实，不自动重复发布。
+失败时停在实际错误，保留已经成功的步骤；只有写入已确认成功、只剩读回时才只补读回；写入结果未确认时先读取核实，不自动重复发布。
 
 ## Flow
 
@@ -36,7 +36,7 @@ review → 导出提议；已有 DESIGN.md 先给完整差异 → 完整预览 �
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 非法模式 | 构建失败 | 抛错 | 空、未知、原型链上的属性名 |
-| DESIGN.md 或 Plan 数据 | 严格同版本读取 | system check 和现有 PLAN_SNAPSHOT | 缺失／坏数据规则 |
+| DESIGN.md 或 Plan 数据 | 严格同版本读取 | system check 和当前 PLAN_SNAPSHOT | 缺失／坏数据规则 |
 | consumer | 禁止创建覆盖 | 只返回消费规则 | 不得有写命令 |
 | 固定结构与语义输入 | 8 个固定节，调用方只给正文和本次决定 | 写入命令生成结构，保留原有 Decisions Log 行并追加本次决定 | 结构和保留规则 |
 | consultation 写到仓库最上层 | 同一份输入完整预览，最终确认后写 | system write → system check 读回比对；图片和文字两种批准方式二选一 | 两种批准方式 |

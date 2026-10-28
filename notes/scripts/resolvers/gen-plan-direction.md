@@ -43,7 +43,7 @@
 
 ## Dependencies
 
-parax-plan-direction.ts；parax-spec-review.ts；派发独立复核方的现有宿主能力与 AskUserQuestion。
+parax-plan-direction.ts；parax-spec-review.ts；派发独立复核方的宿主能力与 AskUserQuestion。
 
 ## Tests
 

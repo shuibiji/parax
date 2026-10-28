@@ -100,7 +100,7 @@
 
 Claude 使用插件级 `PreToolUse(Skill|Bash)` 和 `SessionEnd` 接线。准确的 `Skill(parax:careful)` 请求激活当前 Claude 会话；后续 Bash 调用即使发生在 Skill 返回后的其他轮次，也读取同一会话标记。其他 Skill 的调用不激活 Careful。
 
-Codex 使用已安装的用户级 `PreToolUse(Bash)` 和 `SessionEnd` Hook。入口先执行已有命令：
+Codex 使用已安装的用户级 `PreToolUse(Bash)` 和 `SessionEnd` Hook。入口先执行：
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
@@ -145,20 +145,20 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 
 | Order | Family | Handling |
 |---|---|---|
-| 1 | `rm -r`、`rm -R`、包含递归标志的短选项、`rm --recursive`，以及 `rm -f`、`rm --force` | 递归形式提醒目录及文件丢失；仅强制参数提醒文件删除，不称为递归删除 |
-| 2 | `DROP TABLE`、`DROP DATABASE`、`DROP SCHEMA` | 提醒删除数据库对象或命名空间 |
+| 1 | `rm -r`、`rm -R`、包含递归标志的短选项、`rm --recursive` | 提醒递归删除会永久删掉目录及文件 |
+| 2 | `DROP TABLE`、`DROP DATABASE` | 提醒删除数据库对象 |
 | 3 | `TRUNCATE` | 提醒清空表数据 |
 | 4 | `git push` 的 force 形式及加号 refspec | 提醒重写远端历史；`--force-with-lease` 不升级为 HIGH，但仍按普通 force 匹配发出警告 |
 | 5 | `git reset --hard` | 提醒丢失未提交修改 |
 | 6 | `git checkout .`、`git restore .` | 提醒丢弃工作区修改 |
 | 7 | `kubectl delete` | 提醒删除集群资源 |
-| 8 | `docker rm -f`、`docker container rm`、`docker rmi -f`、`docker system prune`、`docker volume rm`、`docker network rm` | 按实际操作提醒容器、镜像、卷数据或网络资源删除；不夸称所有命令都会删除持久化数据或断开运行中的连接 |
+| 8 | `docker rm -f`、`docker system prune` | 提醒强制删除容器或清理镜像和缓存 |
 
-同一删除家族中的这些命令形式都直接进入 MEDIUM，保留各自准确的风险原因；家族顺序、HIGH 条件和八类清理例外保持上述定义。用户需要其他命令警告时，通过下节的附加规则表达。
+用户需要其他命令的警告时，通过下节的附加规则表达。
 
 ### Additive Patterns
 
-`STATE_ROOT` 使用 ParaX 状态根规则，默认 `~/.parax`；已设置 `PARAX_STATE_ROOT` 时使用该根。附加规则的正式位置为：
+`STATE_ROOT` 是 ParaX 的状态目录，默认 `~/.parax`；已设置 `PARAX_STATE_ROOT` 时使用它的值。附加规则的正式位置为：
 
 - 全局：`${STATE_ROOT}/careful-patterns.txt`。
 - 当前项目：`${STATE_ROOT}/projects/${SLUG}/careful-patterns.txt`；`SLUG` 按项目识别规则从本次工作目录定位。
@@ -230,7 +230,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 | 可识别非 Bash 事件或明确未激活 | PASS | 不追加 Careful 命令限制 | 不影响正常会话和其他 Hook 职责 |
 | command 缺失、为空或非字符串 | PASS | 完整 JSON 解析后返回空结果 | 与输入损坏分开 |
 | IFS、含 base64 解码的命令替换或解码后交给 shell 的混淆形态 | MEDIUM | 在 HIGH 和清理例外之前判断 | 命令文本只识别、不执行 |
-| 简单递归 rm，全部目标为根类 | HIGH | 识别选项、根类目标及一层引号 | 根、家目录、`-R`、长选项保持拒绝 |
+| 简单递归 rm，全部目标都在 HIGH 第 1 类列出的写法里 | HIGH | 识别选项、这些目标写法及一层引号 | 根目录、家目录、`-R`、长选项保持拒绝 |
 | 家目录子目录、混合目标或复杂 rm | 继续普通规则 | 不推断 HIGH；也不只看最后一个 rm | 危险文本进入 MEDIUM |
 | 简单强推默认分支 | HIGH | 显式 force、加号或 refspec 目标判定 | 引号与含斜杠默认分支保持准确 |
 | origin/HEAD 缺席 | 依序取本地默认引用 | `origin/main`，再 `origin/master` | 不截断分支名，不做网络更新 |
@@ -239,7 +239,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 | 复合命令 | 不进入 HIGH，继续完整文本判断 | 分号、串联、管道、换行排除 HIGH | 保留 MEDIUM，不能借安全后缀通过 |
 | 单独 --force-with-lease 形式 | 不进入 HIGH，普通 force 告警 | 与额外显式 force 或加号形式分开 | 只排除 HIGH，不写成永远 PASS |
 | 单条生成目录清理完整匹配 | PASS | 固定八类目录及完整命令形态 | 多目标、大写 R、路径前缀；混入危险目标不适用 |
-| 未命中清理例外 | 继续 MEDIUM | 按完整文本匹配八类内置规则及其中列明的删除形式 | 第一条匹配返回具体风险；非递归删除不冒称递归删除 |
+| 未命中清理例外 | 继续 MEDIUM | 按完整文本匹配八类内置规则 | 第一条匹配返回具体风险 |
 | 内置规则未命中 | 检查附加规则 | 全局在前，当前项目在后 | 首条有效匹配追加 MEDIUM |
 | 附加文件缺席、空行、注释或无效正则 | 跳过对应项 | 继续后续有效模式 | 不抑制内置结果，不因无效行终止其他规则 |
 | 项目不可识别或没有项目规则 | 只用适用的全局规则 | 按项目识别规则 | 不读取其他项目 |
@@ -272,7 +272,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 
 ## Verification
 
-用隔离子进程向 Hook 喂 JSON，检查真实退出、解析后的宿主结果、具体原因与错误输入；默认分支使用临时 Git 仓库；附加规则使用临时状态根。命令只作检查输入，不实际执行其中的删除、数据库或强推操作。
+用隔离子进程向 Hook 喂 JSON，检查真实退出、解析后的宿主结果、具体原因与错误输入；默认分支使用临时 Git 仓库；附加规则使用临时状态目录。命令只作检查输入，不实际执行其中的删除、数据库或强推操作。
 
 定向验证覆盖本合同 Branches：Claude 与 Codex 激活后跨轮检查、未激活与另一会话隔离、三种权限结果、空值与坏输入、HIGH 与 MEDIUM、完整白名单、混淆和复合文本、默认分支回落、全局和项目附加规则、准确批准一次消费及清理。对 TS 入口做合成输入验证，对 Hook 用子进程验证，对 Skill 散文与宿主生成正文做结构和逐项对照；测试预期以本合同的实际分支为准。
 

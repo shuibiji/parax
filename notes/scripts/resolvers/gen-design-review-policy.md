@@ -45,16 +45,16 @@ report-only → 不改源码，不做修复后复查；未修问题按实际原�
 
 两图核验使用 `bun ${PARAX_ROOT}/bin/parax-design.ts verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"`。输入只有准确目标图与真实截图。
 
-接口复用既有 Codex 图片比较执行逻辑和真实认证边界，读取两张实际图片，比较布局、字体、颜色、间距和元素，忽略抗锯齿等渲染微差；继续使用既有 Codex 比较执行器，调用时使用缓存搜索（`web_search="cached"`），不在本工具复制凭证。
+接口复用 Codex 图片比较执行逻辑和真实认证边界，读取两张实际图片，比较布局、字体、颜色、间距和元素，忽略抗锯齿等渲染微差；使用 Codex 比较执行器，调用时使用缓存搜索（`web_search="cached"`），不在本工具复制凭证。
 
-成功时返回 `pass`、`matchScore`、`diff`；`diff` 保留 `differences`、`summary`、`matchScore`，差异项为 `area`、`description`、`severity`。使用实际模型结果，分数为 0–100，严重程度为 high、medium、low；仅当分数至少 70 且没有 high 差异时 pass 为 true，否则为 false。TS 校验既有分析结构并计算同一条件，不由主模型另报一个通过结论。未取得有效分析时走错误出口，不填假分数、空差异或伪造的 pass。
+成功时返回 `pass`、`matchScore`、`diff`；`diff` 保留 `differences`、`summary`、`matchScore`，差异项为 `area`、`description`、`severity`。使用实际模型结果，分数为 0–100，严重程度为 high、medium、low；仅当分数至少 70 且没有 high 差异时 pass 为 true，否则为 false。TS 校验分析结构并计算同一条件，不由主模型另报一个通过结论。未取得有效分析时走错误出口，不填假分数、空差异或伪造的 pass。
 
 调用发生在最终页面复查时，输入必须属于同一问题和对应页面状态。调用这一步的流程把准确两图路径、实际通过/失败与具体差异写入已有 finding 的 Fix Result；没有目标时不强制调用，实际不可用、调用失败或无效返回时写明未核验原因。结果不代替浏览器复测、最终评分和用户授权。
 
 ## Dependencies
 
-gen-browser-capability-probe.ts；parax-design.ts audit/verify；既有 Codex 图片比较执行逻辑；parax-browser.ts；共享设计系统 writer。
+gen-browser-capability-probe.ts；parax-design.ts audit/verify；Codex 图片比较执行逻辑；parax-browser.ts；共享设计系统 writer。
 
 ## Tests
 
-test/gen-design-review-policy.test.ts，以及设计 CLI 与两图比较的定向测试。覆盖准确两图输入、无 Plan/CASE/QA 独立调用、70 分边界、高严重度差异、正常不符合与调用失败的区分、结果进入原 finding；保留既有 QA 行为验证。真实浏览器、图片生成和模型比较不在免费文本断言内，实际付费场景另行批准。
+test/gen-design-review-policy.test.ts，以及设计 CLI 与两图比较的定向测试。覆盖准确两图输入、无 Plan/CASE/QA 独立调用、70 分边界、高严重度差异、正常不符合与调用失败的区分、结果进入原 finding；QA 行为由 QA 的验证覆盖。真实浏览器、图片生成和模型比较不在免费文本断言内，实际付费场景另行批准。

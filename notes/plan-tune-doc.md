@@ -10,9 +10,9 @@
 
 | Contract | Responsibility |
 |---|---|
-| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、唯一 PREAMBLE 引用和两宿主生成 |
+| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、唯一 PREAMBLE 引用、两宿主生成和外部宿主的工具名替换 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 公共前言各节、运行脚本与顺序 |
-| [Host Documents](scripts/host-docs.md) | 工具名、安装路径和宿主元数据 |
+| [Host Documents](scripts/host-docs.md) | 安装路径和宿主元数据 |
 | [Question Tuning](scripts/resolvers/preamble/gen-question-tuning.md) | 提问前检查、两宿主记录分工、事件编号和 inline-user 来源 |
 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问工具、失败回退、拆分问题及实际用户决定 |
 | [Question Registry](scripts/question-registry.md) | 固定题义、选项键、安全分类和 signal_key |
@@ -39,7 +39,7 @@
 | 清除某题或全部偏好 | 说明当前值和范围，明确确认后用 --clear |
 | 意图或目标不清楚 | 用自然语言说明可选操作，取得选择后执行 |
 
-状态根记为 `STATE=${PARAX_STATE_ROOT:-$HOME/.parax}`，项目根记为 `PROJECT=$STATE/projects/$SLUG`。SLUG 按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 的项目标识算法推导；同次调用、后台子进程、Hook 和 CLI 使用同一业务 cwd 与项目标识。目录定位错误不能换到 unknown 或安装仓库继续写入。
+状态目录记为 `STATE=${PARAX_STATE_ROOT:-$HOME/.parax}`，项目状态目录记为 `PROJECT=$STATE/projects/$SLUG`。SLUG 按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 的项目标识算法推导；同次调用、后台子进程、Hook 和 CLI 使用同一业务 cwd 与项目标识；Codex 会话导入例外，逐份按会话记录的工作目录确定项目，该目录不存在时用本次调用的工作目录。目录定位错误不能换到 unknown 或安装仓库继续写入。
 
 | Path | Scope | Producer | Consumer |
 |---|---|---|---|
@@ -85,11 +85,12 @@
          ├─ 意图不清楚 → 问清后路由；无答复停在当前状态
          ├─ enable/disable → config set → 回读并说明真实状态
          ├─ setup → 五题设置，可显式重跑
-         ├─ profile/vibe/gap/观察依据 → 严格读取
+         ├─ profile/vibe/gap/观察依据 → 画像严格读取；观察依据另逐行读取日志、跳过坏行
          │    ├─ 画像缺席 → 初始化空声明和中立基线；坏文件 → 停止
-         │    ├─ 观察四项门槛不足 → 逐项说明缺口；满足 → 展示实际贡献与差距
+         │    ├─ profile/vibe 的观察列：四项门槛不足 → 逐项说明缺口；满足 → 展示实际贡献
+         │    ├─ gap → 逐个展示已声明维度的差距档位，不自动修改声明
          │    └─ trace → 合法维度展示实际贡献；无贡献说明；非法维度报错
-         ├─ review/stats/auto-decisions/audit → 严格读取 → 本地聚合 → 限量展示
+         ├─ review/stats/auto-decisions/audit → 日志逐行读取、跳过坏行；stats 用到的偏好和画像严格读取 → 本地聚合 → 限量展示
          ├─ 设置偏好 → 明确题目和意图 → 安全分类 → --write 并追加偏好变更记录 → 回读确认
          ├─ 清除偏好 → 明确目标及确认 → --clear → 回读确认
          ├─ 调整声明 → 展示原值、拟改值 → 确认本次变更 → 原子写入并回读
@@ -109,11 +110,12 @@
 问答生产与后续消费
   开关关闭 → 停止自动问答记录、自动决定及记忆注入；历史状态仍可显式管理
   开关开启 → 提问前检查/Hook → 明确偏好与安全规则 → 正常问或自动决定
-    → 各宿主的单一记录者 → 严格追加/去重
-       ├─ 新记录发布成功 → 非阻塞 derive，严格重读本项目日志
+    → 各宿主的单一记录者 → 追加/去重，已有行原样保留
+       ├─ 新记录发布成功 → 非阻塞 derive，重读本项目日志并跳过坏行
        ├─ 重复事件 → DEDUP，保留原记录与 distilled_at
        └─ 记录/derive 失败 → 如实报告该环节，不伪造样本或整轮成功
-  Codex 显式导入 → 逐个找带登记标记或 D 编号标题的提问 → 取其后下一条用户消息
+  Codex 显式导入 → 逐份按会话记录的工作目录确定项目（目录不存在时用本次调用的目录）
+    → 逐个找带登记标记或 D 编号标题的提问 → 取其后下一条用户消息
     ├─ 有用户消息 → 按字母或选项开头文字取选项，对不上记回答前 64 字符 → 按事件身份记录及去重
     └─ 没有用户消息 → 跳过这道题
   已确认记忆
@@ -137,7 +139,7 @@
 
 ## Question Inspection and Preferences
 
-问题统计使用 `parax-question-log.ts --stats`：闭合对象为 status、log_path、record_count、question_count、rows。status 只有 absent 或 ready。每行是 question_id、count、skill、question_summary、followed、overridden、auto_decided；按 count 降序、question_id 字面升序。模型只接收需要展示的前 20 项，长日志留在本地处理。
+问题统计使用 `parax-question-log.ts --stats`：对象只含 status、log_path、record_count、question_count、rows 这几个字段。status 只有 absent 或 ready。每行是 question_id、count、skill、question_summary、followed、overridden、auto_decided；按 count 降序、question_id 字面升序。模型只接收需要展示的前 20 项，长日志留在本地处理。
 
 展示次数、跟随/反对推荐数量及自动决定数量。follow-rate 的分母是 followed+overridden，分母为零显示未知；未知选择不计作反对。多次反对只是建议用户调整的线索，不直接写偏好。无日志说明未记录过，不把关闭状态下的未来记录说成必然发生。
 
@@ -171,19 +173,19 @@ skill 由记录者填写：模型在 Claude 和 Codex 上写日志时记当前 S
 | agent | 模型按 Question Tuning 规则写：Codex 正常提问取得回答后写，带提问前生成的 question_event_id；Claude 没有通过提问工具拿到回答、改用文字取得能对应这道题的回答后写 |
 | codex-import-marker、codex-import-pattern | Codex 会话导入补录：带登记标记的提问记 codex-import-marker；其余按摘要和选项生成 hook- 编号，记 codex-import-pattern；导入记录不带 free_text |
 
-Codex 会话导入逐个找带登记标记或 D 编号标题的提问，取它后面的下一条用户消息作为回答；后面没有用户消息就跳过这道题。回答以字母开头时按字母取对应选项，否则取开头文字出现在回答里的选项，都对不上就记回答的前 64 个字符；登记题再把选项文字换成登记的选项键。提问带事件编号标记时一并记录 question_event_id，与模型当时写的记录按下面的规则去重。
+Codex 会话导入按每份会话记录的工作目录确定写进哪个项目的日志，该目录不存在时用本次调用的工作目录；然后逐个找带登记标记或 D 编号标题的提问，取它后面的下一条用户消息作为回答；后面没有用户消息就跳过这道题。回答以字母开头时按字母取对应选项，否则取开头文字出现在回答里的选项，都对不上就记回答的前 64 个字符；登记题再把选项文字换成登记的选项键。提问带事件编号标记时一并记录 question_event_id，与模型当时写的记录按下面的规则去重。
 
 question_event_id 为 UUID v4；有它时按该值跨来源去重，否则有 tool_use_id 时按 source+tool_use_id 去重，没有两者时按真实新记录追加。去重检查完整日志，不覆盖已有行。普通写入接收上述语义字段和可选 ts，不接收 followed_recommendation 或 distilled_at。后者仅可出现在带非空 free_text 的 auq-other 记录，由提炼程序在成功发布本批建议后写入；它不是用户输入，也不是建议已经获准应用。
 
-所有读取者使用同一严格解析与序列化规则，包含 --read、--stats、derive、trace、distill 及标记回写。真缺席是无记录；空文本、坏行、未知字段、无效时间、不符派生值或非规范字节使整次读取失败。统计前不先截尾或跳过坏行。不带 distilled_at 的规范行同样合法。
+所有读取者使用同一逐行解析规则，包含 --read、--stats、derive、trace、distill 及标记回写。空行忽略；解析不了，或字段缺少、多出、类型或取值不合上面的规则、派生值不符的行跳过，其余照常使用；键顺序或空格不同的合法 JSON 照常读取。真缺席是无记录；文件读不了（如权限错误）是错误，不能冒充缺席。统计用完整日志，不先截尾。不带 distilled_at 的合法行同样有效。
 
-追加和提炼回写使用同一日志锁，读取最新完整状态后原子发布并严格回读。标记回写只处理本次实际发送的源事件，优先用记录里的事件编号或 source+tool_use_id；无编号时核对本批记录的完整原字段、原顺序和出现次数。相同 ts、question_id 或相同内容本身不能使本批之外的新回答被标记。等待模型时释放日志锁，发布时合并期间合法新追加的记录；源事件改变或消失则停止该回写，不覆盖别的内容。
+追加和提炼回写使用同一日志锁，读取最新完整状态后原子发布并回读本次写入的行。追加保留全部已有行；提炼回写只给本批源事件加 distilled_at，其余行（包括跳过的坏行）原样保留，不改写也不删除。标记回写只处理本次实际发送的源事件，优先用记录里的事件编号或 source+tool_use_id；无编号时核对本批记录的完整原字段、原顺序和出现次数。相同 ts、question_id 或相同内容本身不能使本批之外的新回答被标记。等待模型时释放日志锁，发布时合并期间合法新追加的记录；源事件改变或消失则停止该回写，不覆盖别的内容。
 
 成功新追加后异步触发本项目 derive，去重跳过时不重复触发。推导的成功与日志保存分开报告；后台任务启动并不证明画像已刷新。推导用锁串行处理，锁内重新读取完整日志和最新声明，写入同一项目画像，避免较早快照覆盖较新声明或观察。
 
 ## Developer Profile
 
-画像闭合字段按顺序为 schema_version、declared、inferred、gap、可选 declared_at、可选 derived_at；schema_version=1。declared 为五个维度的可选有限数值，范围 [0,1]。inferred 固定包含 values、sample_size、diversity；values 包含全部五维，diversity 包含 skills_covered、question_ids_covered、days_span，计数为非负整数。gap 只含已声明维度的绝对差。数值保留三位小数，JSON 仍为数值。
+画像只含以下字段，按顺序为 schema_version、declared、inferred、gap、可选 declared_at、可选 derived_at；schema_version=1。declared 为五个维度的可选有限数值，范围 [0,1]。inferred 固定包含 values、sample_size、diversity；values 包含全部五维，diversity 包含 skills_covered、question_ids_covered、days_span，计数为非负整数。gap 只含已声明维度的绝对差。数值保留三位小数，JSON 仍为数值。
 
 `parax-developer-profile.ts --profile` 返回完整 JSON，真缺席时初始化 declared={}、五维 0.5、样本与多样性全零、gap={}。初始化和修改都使用锁、同目录原子写入及严格回读。存在但无效的画像停止，不重置。固定声明写入片段在同一锁内读取最新完整画像，仅替换用户确认的维度与 declared_at，并重新计算 gap；其他维度及 observed 数据保持。
 
@@ -205,7 +207,7 @@ question_event_id 为 UUID v4；有它时按该值跨来源去重，否则有 to
 
 profile/vibe 用自然语言解释五维。声明区间为 [0,0.3] 低、(0.3,0.7) 平衡、[0.7,1] 高。观察列仅在四项同时满足时展示：sample_size≥20、skills_covered≥3、question_ids_covered≥8、days_span≥7。未满足时逐项说清缺少多少；达到展示条件仍说明没有贡献的维度。分值说明的是本项目已记录的选择。
 
-`--gap` 返回 declared、inferred.values 对应的 inferred 映射和绝对差 gap；Skill 展示仍受同一观察门槛约束。差距 <0.1 为 close，0.1–0.3 为 drift，>0.3 为 mismatch。缺少声明的维度无 gap。差距只供解释，用户决定是否修改声明。
+`--gap` 返回 declared、inferred.values 对应的 inferred 映射和绝对差 gap；Skill 逐个展示已声明维度的差距。差距 <0.1 为 close，0.1–0.3 为 drift，>0.3 为 mismatch。缺少声明的维度无 gap。差距只供解释，用户决定是否修改声明。
 
 自由语言修改先明确维度与拟改数值，再展示原值并确认。明确数字使用用户值，越界先澄清；“更……”按方向调整 0.15 并限制在 [0,1]，已有值缺席时说明以 0.5 为计算起点，不说它是用户原先的声明。保存后回读并展示实际结果。
 
@@ -221,7 +223,7 @@ profile/vibe 用自然语言解释五维。声明区间为 [0,0.3] 低、(0.3,0.
 
 返回必须是完整 `{proposals:[...]}`，可去掉包裹整份 JSON 的外层代码围栏。逐项校验 kind、有限 confidence∈[0,1]、对应字段、理由和 source_quotes；引用须逐字出自本批已保存的 free_text，不能杜撰。响应格式、字段、引用或目标无效则拒绝发布。合法但 confidence<0.7 的建议过滤并计数；允许 proposals=[]。用户自由回答已按日志规则规范化，引用证明的是该保存文本，不冒充未经截取的整段原始对话。
 
-提案文件闭合字段为 generated_at、source_event_count、proposals。generated_at 为本次程序时间；source_event_count 为实际送入的记录数。建议保留模型返回顺序，正式数组零基索引就是应用接口的 N；界面可用一基编号但必须保留对应关系。
+提案文件只含 generated_at、source_event_count、proposals 三个字段。generated_at 为本次程序时间；source_event_count 为实际送入的记录数。建议保留模型返回顺序，正式数组从 0 开始的下标就是应用接口的 N；界面可用从 1 开始的编号，但必须保留对应关系。
 
 发布顺序是建议文件、源事件 distilled_at、费用行。整条链成功才输出 DISTILL_COMPLETE、准确 proposals_file 和结果。新提炼生成最新一批并替换旧列表；旧列表仍有尚无完整应用确认的项时先说明替换影响并确认。等待模型期间旧提案改变时停止发布，重新取得对当前内容的处理决定。空建议也标记本批已提炼，避免把“没有建议”当作没处理。
 
@@ -233,7 +235,7 @@ profile/vibe 用自然语言解释五维。声明区间为 [0,0.3] 低、(0.3,0.
 
 | Kind | Fields | Confirmed Effect |
 |---|---|---|
-| preference | question_id、preference | --write；source=plan-tune，free_text 取引用的有界文本；遵守来源、安全和开关规则 |
+| preference | question_id、preference | --write；source=plan-tune，free_text 取截到长度上限的引用文本；遵守来源、安全和开关规则 |
 | declared-nudge | dimension、direction=up/down、magnitude=small/medium/large | 当前值缺席时基准 0.5；增减 0.05/0.10/0.15，限制 [0,1]，写 declared_at 并更新 gap |
 | memory-nugget | nugget、applies_to_signal_keys | 向正式问答记忆追加经用户确认的单行内容、信号键、应用时间和原文引用 |
 
@@ -247,7 +249,7 @@ applied_at 存在表示该项曾完成目标写入及应用确认，直接跳过
 
 逐项确认“按当前状态执行这次变更”或“本次保持现状”，决定来自用户本次回答或符合上述规则的自动作答。只有取得覆盖本次准确副作用的决定才应用；无法读取目标、应询问但未答或归属不清时停止。保持现状按本次不应用处理，保留待确认项，后续调用重新读取当前目标并取得本次决定，不依赖上一轮错误是否仍在模型上下文。
 
-接受后调用 `--proposal N`，由标准输入传入刚展示的完整本批读取快照；数据由固定片段保留并传递，不能由模型重建。N 为当前数组的零基整数，越界拒绝。应用程序在同一提案写锁内校验快照结构、generated_at、source_event_count 和本项全部语义字段与当前文件相同，再处理本项；变化就拒绝应用，重新展示并确认。比较仅允许程序产生的 applied_at 从缺席变为已存在，此时返回已应用状态，不能再次叠加声明或记忆。该校验保证索引和提案内容相符，不用来判断之前是否发生过部分写入。其他项处理后重新 --list，再展示和绑定下一项；取消或未答停在当前项。
+接受后调用 `--proposal N`，由标准输入传入刚展示的完整本批读取快照；数据由固定片段保留并传递，不能由模型重建。N 为当前数组从 0 开始的下标，越界拒绝。应用程序在同一提案写锁内校验快照结构、generated_at、source_event_count 和本项全部语义字段与当前文件相同，再处理本项；变化就拒绝应用，重新展示并确认。比较仅允许程序产生的 applied_at 从缺席变为已存在，此时返回已应用状态，不能再次叠加声明或记忆。该校验保证索引和提案内容相符，不用来判断之前是否发生过部分写入。其他项处理后重新 --list，再展示和绑定下一项；取消或未答停在当前项。
 
 每项先完成对应正式目标的写入和严格回读，再在同一提案项写 applied_at 并回读。用锁串行处理同批应用，发布新提案与应用共用该文件的写锁。只宣称实际确认的部分：目标已写但标记失败时，不能自动重试会叠加的调整或追加，也不能声称跨文件已回滚。重新处理前展示真实目标、提案和未知部分，再取得下一步的明确决定。
 
@@ -255,7 +257,7 @@ applied_at 存在表示该项曾完成目标写入及应用确认，直接跳过
 
 费用 JSONL 每行固定为 ts、slug、proposals_count、rejected_low_confidence、input_tokens、output_tokens、cost_usd_est。计数为非负整数，ts 为 UTC 时间，slug 为当前项目。费用来自真实响应 usage；默认 Haiku 4.5 的估价使用输入每 token 0.000001 美元、输出 0.000005 美元。覆盖模型或供应端计价无法核实时 cost_usd_est=null，不能沿用该价格报成真实账单，stats 单列未知项。SDK 错误或后续发布失败仍可能已经计费，费用日志缺席不证明没有费用。
 
-正式 JSON 采用固定字段顺序、两空格缩进和一个最终 LF；费用日志、问题日志和偏好变更记录为规范 JSONL。画像、提案、记忆、费用的未知字段、无效类型、坏时间和非规范字节均由同一对应读取规则拒绝。各文件分别加锁、原子写入并读回，不把多个文件称为一个事务。无效输出保留具体错误及实际落盘情况，不自动重试或用 Shell 修补正式状态。
+正式 JSON 采用固定字段顺序、两空格缩进和一个最终 LF；费用日志、问题日志和偏好变更记录为 JSONL，写入器每行写一个规范 JSON 对象。这三个日志都逐行读取：解析不了或字段不合各自规则的行跳过，其余照常使用；追加时已有行原样保留。画像、提案、记忆的未知字段、无效类型、坏时间和非规范字节均由同一对应读取规则拒绝。各文件分别加锁、原子写入并读回，不把多个文件称为一个事务。无效输出保留具体错误及实际落盘情况，不自动重试或用 Shell 修补正式状态。
 
 ## Memory Consumption and Statistics
 
@@ -265,7 +267,7 @@ Claude 的 PreToolUse 提问 Hook 是直接消费者。普通提问有相关记�
 
 Claude Hook 从 Hook 输入的 session_id 取得会话编号；有合法值时优先读取本项目该会话的 memory-cache.json，结构为 nuggets、cached_at；缺席才严格读取正式记忆并保存快照。缓存写入失败可使用已读到的正式内容；正式内容损坏则报告且不注入，不能用半份数据。已有会话快照持续用于该会话，新确认的内容在新会话或缓存缺席后的读取中可见；不能承诺本次应用后所有已缓存会话立即刷新。Claude 无合法会话编号时直接读正式文件。Codex 的 --check 只接收 question_id 和 summary，使用无会话编号分支直接读取本项目正式记忆，不取得或假设其他会话编号，也不承诺会话快照。
 
-stats 组合偏好 --stats、日志 --read/--stats、画像 --profile 和 distill --status，在固定 Bash/Bun 片段中聚合：总记录、六种 source 的数量、非 hook-… 的 marked 数量与百分比、自动决定数量、四项观察门槛及费用。marked 表示带稳定编号，不等于已登记或可自动决定。零记录时 marked 百分比为零。偏好统计包括 TOTAL、ALWAYS_ASK、NEVER_ASK、ASK_ONLY_ONE_WAY、INERT_ONE_WAY；单向题上保存的抑制值算 inert，不计作有效自动偏好。
+stats 组合偏好 --stats、日志 --read/--stats、画像 --profile 和 distill --status，在固定 Bash/Bun 片段中聚合：总记录、六种 source 的数量、非 hook-… 的 marked 数量与百分比、自动决定数量、四项观察门槛及费用。marked 表示带稳定编号，不等于已登记或可自动决定。零记录时 marked 百分比为零。偏好统计包括 TOTAL、ALWAYS_ASK、NEVER_ASK、ASK_ONLY_ONE_WAY、INERT_ONE_WAY；单向题上保存的 never-ask 或 ask-only-for-one-way 算 inert，不计作有效自动偏好。
 
 自动决定列表取日志中 source=auto-decided 的最后十条并倒序，展示时间、问题、选项和摘要；用户确认后可改成 always-ask。audit 对 hook-… 分组计数，按频次降序取十项，展示摘要与能确认的来源；只建议应在哪道实际问题处补稳定标记，不修改其他 Skill。无匹配记录与读取失败分开说明。
 
@@ -284,18 +286,21 @@ stats 组合偏好 --stats、日志 --read/--stats、画像 --profile 和 distil
 | 设置未答、工具或写入失败 | 等待或停止 | 保留已保存项 | 不伪造退出决定或补值 |
 | 建议尚无完整应用确认 | 先核对正式目标及本次效果，再逐项审查 | --list、正式目标读取、明确决定、--proposal | 字段缺席不证明未执行；已有标记项不重复应用 |
 | 意图、问题或偏好不明 | 问清后继续 | 模式菜单或前五问题 | 未答不代选 |
-| 明确设置或清除偏好 | 正确来源写入并追加变更记录，清除先确认 | --write/--clear 后 --read | 值、范围和开关状态准确 |
-| 非用户来源、单向题抑制值 | 拒绝写入 | 来源检查与 one-way 分类 | 退出 2 不重试；不得声称生效 |
+| 明确设置偏好 | 正确来源写入并追加变更记录 | --write 后 --read | 值、来源和开关状态准确 |
+| 明确清除偏好 | 先展示范围并确认，再清除 | --clear 后 --read | 范围和清除结果准确 |
+| 非用户来源、单向题设 never-ask 或 ask-only-for-one-way | 拒绝写入 | 来源检查与 one-way 分类 | 退出 2 不重试；不得声称生效 |
 | hash-only、拆分链、无唯一推荐、多题混合 | 如实说明适用性，保留提问 | --check 与 Hook | 不据保存值跳过必须提问 |
 | 带标记的未登记题 | 按摘要关键词分类：单向照常询问，双向按偏好处理 | --check 与 Hook | 两处分类一致 |
-| 日志缺席、有效记录、坏日志 | 分别无记录、聚合、报错 | 同一严格 reader | 窗口之外的坏行也拒绝 |
+| 日志缺席、全是有效记录、含坏行、文件读不了 | 分别无记录、聚合、跳过坏行后聚合、报错 | 同一逐行 reader | 坏行在任何位置都跳过；追加和标记回写保留坏行 |
 | Codex 导入：提问后有用户消息 | 记为这道题的回答 | 下一条用户消息；字母或选项开头文字匹配，对不上记前 64 字符 | 按事件身份去重，重复导入不多记 |
 | Codex 导入：提问后没有用户消息 | 跳过 | 同一次导入 | 不制造答案或观察增量 |
+| Codex 导入：会话属于不同项目 | 会话记录的工作目录存在时写进它所属项目的日志；不存在时写进本次调用目录对应的项目 | 逐份按会话记录的工作目录或本次调用的目录确定项目 | 按实际写入的项目计入统计和画像 |
 | 同事件重复或真实新事件 | DEDUP 或追加后异步推导 | 事件编号/来源调用编号、写锁 | 计数不重复，已记录行的 distilled_at 保留 |
 | 推导尚未完成或失败 | 只报告已确认状态 | 真实 derive 结果、derived_at | 日志保存不冒充观察刷新 |
 | 登记信号匹配或不匹配 | 固定增量或零增量 | 精确选项键及公式 | 不从措辞猜权重，重算不叠加 |
 | 画像缺席、无效或声明部分存在 | 初始化、拒绝、保留部分声明 | 严格 profile | 不把零权重基线说成用户偏好 |
-| 观察门槛满足或不足 | 展示观察或说明四项缺口 | 四条件同时判断 | gap 也不泄漏未达门槛的结论 |
+| 观察门槛满足或不足 | 展示观察或说明四项缺口 | 四条件同时判断 | 门槛只用于 profile/vibe 的观察列 |
+| 查看 gap | 逐个展示已声明维度的差距档位 | --gap | 只供解释，不自动修改声明 |
 | trace 合法、无贡献、非法维度 | 展示、明确无贡献、报错 | 实际命中记录与来源 | 自动决定不冒充用户亲自回答 |
 | 声明修改或 nudge | 展示原值及结果，确认后写 | 固定增量、clamp、回读 | 其余字段保留、gap 同步 |
 | 提炼无日志或无自由回答 | NO_LOG/NO_FREE_TEXT | 完整读取后筛选 | 无模型调用、无假提案 |
@@ -321,7 +326,7 @@ stats 组合偏好 --stats、日志 --read/--stats、画像 --profile 和 distil
 
 源模板为 `skills/plan-tune/SKILL.md.tmpl`，模板开头是 PREAMBLE，只此一处。前言为二级；生成和宿主路径按 [Skill Build](scripts/gen-skill-docs.md) 与 [Host Documents](scripts/host-docs.md)。frontmatter 写 `name: plan-tune`、`preamble-tier: 2`，工具声明为 Bash、Read、AskUserQuestion，固定读写都通过下面的 TS 入口完成。画像、提炼和提案正文是本 Skill 的固定业务步骤。
 
-运行入口为 `parax-config.ts`、`parax-question-log.ts`、`parax-question-preference.ts`、`parax-codex-session-import.ts`、`parax-developer-profile.ts`、`parax-distill-free-text.ts`、`parax-distill-apply.ts`。固定权重表和观察分值换算由 `parax-developer-profile.ts` 使用。声明写入与统计聚合在固定 Bash/Bun 片段中调用同一套严格读取和事务函数；读取、校验、锁与序列化由 CLI、Hook 和片段共用。
+运行入口为 `parax-config.ts`、`parax-question-log.ts`、`parax-question-preference.ts`、`parax-codex-session-import.ts`、`parax-developer-profile.ts`、`parax-distill-free-text.ts`、`parax-distill-apply.ts`。固定权重表和观察分值换算由 `parax-developer-profile.ts` 使用。声明写入与统计聚合在固定 Bash/Bun 片段中按各文件的读取规则调用共享的读取和事务函数；读取、校验、锁与序列化由 CLI、Hook 和片段共用。
 
 两宿主的运行时目录包含 bin、lib、scripts、hosts；生产 dependencies 及其传递依赖由 setup 复制交付。公共 Question Tuning 按登记表输出选项键并调用检查和日志命令。登记题只绑定对应 Skill 实际会问的问题，接线以 Question Registry 合同为准；固定权重见本合同 Developer Profile。
 
@@ -329,8 +334,8 @@ stats 组合偏好 --stats、日志 --read/--stats、画像 --profile 和 distil
 
 同意与设置条件：在隔离状态下检查条件、标记和模板文字。问题日志和偏好按 `test/question-log.test.ts`、`test/question-preference.test.ts`、`test/question-hooks.test.ts` 的做法，用实际 CLI/Hook 输入并读回文件。
 
-推导、相同输入重算、未登记题和表外选项零增量、trace 和 gap：用合成日志调用命令并核对输出。提炼的无 API 分支、三类应用、索引与标记：用受控响应和提案夹具。相关记忆和会话缓存：按本合同的项目路径和确认后的记忆建立夹具。
+推导、相同输入重算、未登记题和表外选项零增量、trace 和 gap：用合成日志调用命令并核对输出。提炼的无 API 分支、三类应用、索引与标记：用受控响应和测试用的提案文件。相关记忆和会话缓存：按本合同的项目路径和确认后的记忆准备测试数据。
 
 自然语言查看：调用入口并核对输出。Hook、导入和应用后的记忆消费：用真实命令并读回文件。同意、五题、偏好、自由回答、逐项批准与拒绝：用真实宿主事件和正式读回结果核对。全部 Branches 逐项覆盖，重点核对新信号在生产中可达、两宿主来源及缓存输入差异、Codex 导入的下一条用户消息配对与去重分开检查、distilled_at 严格往返、偏好变更记录随写入追加、已有应用标记不重复、每个尚无完整确认的项都按正式目标取得本次决定、失败时如实报告实际落盘，以及未达门槛时如实说明。
 
-测试隔离 HOME、TMPDIR 和各自夹具状态目录，SDK 场景使用受控响应。
+测试隔离 HOME、TMPDIR 和各自测试的状态目录，SDK 场景使用受控响应。

@@ -10,7 +10,7 @@
 
 | Contract | Responsibility |
 |---|---|
-| [Freeze](freeze-doc.md) | 唯一项目边界、项目和固定根定位、严格状态读取、clear 字段及两宿主会话生命周期 |
+| [Freeze](freeze-doc.md) | 唯一项目边界、项目和状态目录定位、严格状态读取、clear 字段及两宿主会话生命周期 |
 | [Skill Build](scripts/gen-skill-docs.md) | 无前言等级、模板展开、两宿主产物路径和构建失败 |
 | [Host Documents](scripts/host-docs.md) | 宿主调用名称、frontmatter、路径及 Codex 安全说明改写 |
 | [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 模板开头、正文之前使用 MAKE_AI_SPEAK_LIKE_A_HUMAN 占位，引用自然表达规则 |
@@ -24,12 +24,12 @@
 |---|---|
 | Request | 用户明确解除当前项目的 Freeze 边界；无需先调用 Freeze，不以原冻结目录仍存在为前提 |
 | Project | 按 Freeze 合同定位当前项目：显式合法 SLUG 优先，否则按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 的项目标识算法推导；不按待编辑文件的位置切换项目 |
-| State root | 默认 $HOME/.parax；覆盖值使用宿主启动环境中的绝对 PARAX_STATE_ROOT，与 Freeze 的 writer 和 Hook 使用同一固定根 |
+| State root | 默认 $HOME/.parax；覆盖值使用宿主启动环境中的绝对 PARAX_STATE_ROOT，与 Freeze 的 writer 和 Hook 使用同一个状态目录 |
 | Command | bin/parax-freeze.ts clear，不接收目录、会话编号或任意状态文件路径 |
 | Success | 退出零及有效 JSON：changed、path、removed、boundary，实际项目边界已确认缺席 |
 | User result | 分别说明已删除的合法边界、已移除但没有可信旧边界值的状态、原本未设边界，或本次失败与当前可确认状态 |
 
-项目无效、覆盖根为相对值或无法确定同一读写位置时，停止并说明原因，不尝试别的项目或状态根。所有命令使用同一请求上下文，路径和环境值按实际宿主正确引用，不当作 shell 代码执行。
+项目无效、`PARAX_STATE_ROOT` 覆盖值是相对路径或无法确定同一读写位置时，停止并说明原因，不尝试别的项目或状态目录。所有命令使用同一请求上下文，路径和环境值按实际宿主正确引用，不当作 shell 代码执行。
 
 ## Flow
 
@@ -40,7 +40,7 @@
 
 用户调用 Unfreeze（独立运行，无需先开启 Freeze）
   原生 Hook 未启用或未受信任 → 不作为解除前置条件，仍遵守本次 Bash 权限
-  ├─ 当前项目、固定绝对根或安装命令无法确定 → 停止并报告，不转用其他位置
+  ├─ 当前项目、绝对状态目录或安装命令无法确定 → 停止并报告，不转用其他位置
   └─ 上下文明确 → 执行当前项目的 clear
        ├─ 宿主拒绝执行或命令无法启动 → 报告未完成，不换工具直接删除
        └─ 状态入口取得项目边界的文件事务锁
@@ -80,7 +80,7 @@
 ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/freeze-dir.txt
 ```
 
-`${PARAX_ROOT}` 为安装根，`$STATE_ROOT` 为本次固定的绝对状态根，`$SLUG` 为当前项目标识。按项目与根的定位规则取得这些值，两宿主执行相同的状态操作：
+`${PARAX_ROOT}` 为安装目录，`$STATE_ROOT` 为本次固定的绝对状态目录，`$SLUG` 为当前项目标识。按项目与状态目录的定位规则取得这些值，两宿主执行相同的状态操作：
 
 ```text
 PARAX_STATE_ROOT="$STATE_ROOT" SLUG="$SLUG" bun "${PARAX_ROOT}/bin/parax-freeze.ts" clear
@@ -96,15 +96,15 @@ PARAX_STATE_ROOT="$STATE_ROOT" SLUG="$SLUG" bun "${PARAX_ROOT}/bin/parax-freeze.
 | corrupt | true | null | 当时的状态文件未通过严格读取，已被显式移除并确认缺席；不能声称知道原边界 |
 | absent | false | null | 项目边界原本真正缺席，未创建新边界 |
 
-`path` 必须是当前项目在同一固定根下的状态文件路径。字段类型及组合必须符合上表；非零退出、缺字段、无效 JSON、错误项目路径或矛盾组合都不能作为成功结果。corrupt 不代表已经知道具体损坏原因；如实说明旧状态没有通过严格读取，不能把权限错误说成内容为空或格式损坏。
+`path` 必须是当前项目在同一个状态目录下的状态文件路径。字段类型及组合必须符合上表；非零退出、缺字段、无效 JSON、错误项目路径或矛盾组合都不能作为成功结果。corrupt 不代表已经知道具体损坏原因；如实说明旧状态没有通过严格读取，不能把权限错误说成内容为空或格式损坏。
 
-加锁、读取后的删除、受控临时文件处理或缺席确认失败，均保留失败结果。删除之前失败与删除之后失败不能混同；后者可能已经改变边界。用 `read` 在同一项目与根下确认当前状态：
+加锁、读取后的删除、受控临时文件处理或缺席确认失败，均保留失败结果。删除之前失败与删除之后失败不能混同；后者可能已经改变边界。用 `read` 在同一项目与状态目录下确认当前状态：
 
 ```text
 PARAX_STATE_ROOT="$STATE_ROOT" SLUG="$SLUG" bun "${PARAX_ROOT}/bin/parax-freeze.ts" read
 ```
 
-`read` 也须退出零且 JSON 有效，`path` 匹配当前状态文件；active=false、boundary=null 表示此刻缺席，active=true 则报告其合法边界。读取失败或无效结果时报告无法确认，不把失败的 clear 改报成功，不自动重删或回滚。未能确定项目与根时不运行此确认；宿主不允许执行时不换工具绕过。
+`read` 也须退出零且 JSON 有效，`path` 匹配当前状态文件；active=false、boundary=null 表示此刻缺席，active=true 则报告其合法边界。读取失败或无效结果时报告无法确认，不把失败的 clear 改报成功，不自动重删或回滚。未能确定项目与状态目录时不运行此确认；宿主不允许执行时不换工具绕过。
 
 成功确认描述的是本次操作观察到的状态，不承诺永久解除。`set` 与 `clear` 使用同一把文件事务锁串行处理；之后另一会话可以重新设置边界。发现当前已有新边界时报告实际值，不把它当成可以自动删除的残留。
 
@@ -123,7 +123,7 @@ Claude 只保留已由 Freeze Skill 挂载的本会话 Edit/Write Hook；Codex �
 | Scenario | Action | Execution | Verification |
 |---|---|---|---|
 | 无计划、上游未做或当前会话未启用 Freeze | 正常独立解除 | 定位当前项目并调用 clear | 不把未启用会话当作项目状态缺席 |
-| 项目无效、相对覆盖根或读写位置不能统一 | 停止并说明原因 | 不转用其他项目或根 | 未清理错误位置，也不执行无上下文的 read |
+| 项目无效、覆盖值是相对路径或读写位置不能统一 | 停止并说明原因 | 不转用其他项目或状态目录 | 未清理错误位置，也不执行无上下文的 read |
 | 安装命令无法定位、宿主拒绝或命令无法启动 | 报告未完成 | 不用其他工具直接删除 | 不把未执行说成解除成功 |
 | 原生 Hook 未启用或未受信任 | 不作为状态清理前置检查 | clear 仍遵守实际 Bash 权限 | 不先 activate，不修改原生配置或信任 |
 | 状态真正缺席或重复解除 | 幂等成功 | absent、changed=false、boundary=null | 无新项目边界被创建 |
@@ -135,7 +135,7 @@ Claude 只保留已由 Freeze Skill 挂载的本会话 Edit/Write Hook；Codex �
 | 非零退出、JSON 无效、字段矛盾或 path 不匹配 | 不接受成功结果 | 同一上下文用 read 确认当前状态 | 未把其他项目结果或无效字段当作解除证明 |
 | 失败后 read 确认缺席 | 说明当前缺席，同时保留 clear 失败 | active=false、boundary=null、正确 path | 不把失败操作改判成功 |
 | 失败后 read 发现合法边界 | 报告当前边界 | 使用合法 read 结果 | 不推断删除过程，不自动再次清除 |
-| read 被拒绝、失败或结果无效 | 报告无法确认 | 不换根、不换工具、不回滚 | 不承诺状态未变 |
+| read 被拒绝、失败或结果无效 | 报告无法确认 | 不换状态目录、不换工具、不回滚 | 不承诺状态未变 |
 | 当前会话已有 Freeze 作用域 | 保留作用域，正常检查读缺席时不追加目录限制 | Claude 保留 Skill Hook；Codex 保留已有会话记录 | 不删除会话开启状态或注销 Hook |
 | 当前会话未开启 Freeze | 保持未开启 | 不创建挂载或会话记录 | 仍按项目边界判断是否有实际清理 |
 | Hook、会话记录或检查输入自身出错 | 仍按 Freeze 合同处理 | Unfreeze 只清理项目边界 | 不把解除边界说成修复了检查故障 |
@@ -158,4 +158,4 @@ Claude 只保留已由 Freeze Skill 挂载的本会话 Edit/Write Hook；Codex �
 
 覆盖 Branches 的全部结果，特别是未开启会话但项目边界存在、重复解除、合法/坏状态/真缺席、权限与删除失败、错误 JSON 和项目路径、失败后的实际状态、会话记录保留、跨会话共享、其他项目隔离以及随后重设。只检查解除直接接口，不实际执行越界编辑或破坏性命令。
 
-夹具隔离 HOME 和 TMPDIR，覆盖根仅在对应夹具内设置；不让并行夹具共享真实用户状态。
+测试隔离 HOME 和 TMPDIR，`PARAX_STATE_ROOT` 只在对应测试内设置；不让并行测试共享真实用户状态。

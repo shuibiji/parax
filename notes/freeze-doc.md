@@ -25,7 +25,7 @@
 |---|---|
 | Directory | 用户确定的绝对路径或相对于本次请求工作目录的路径；名称中的空格、引号等按原值传递 |
 | Project | 使用同一请求上下文的项目标识；显式合法 `SLUG` 优先，否则按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 的项目标识算法（`deriveSlug`）推导 |
-| State root | 默认 `$HOME/.parax`；覆盖值使用宿主启动环境中的绝对 `PARAX_STATE_ROOT`。两宿主的入口、Hook 和状态命令使用同一个固定根；相对覆盖值或无法统一的根停止设置 |
+| State root | 默认 `$HOME/.parax`；覆盖值使用宿主启动环境中的绝对 `PARAX_STATE_ROOT`。两宿主的入口、Hook 和状态命令使用同一个状态目录；覆盖值是相对路径或状态目录无法统一时停止设置 |
 | Session scope | Claude 由本 Skill 的原生 Hook 挂载管理；Codex 由原生事件身份对应的私有会话记录管理。均为当前会话范围，与项目边界文件是否存在分开判断 |
 | Codex activation | `activate` 的普通命令结果仅为 `requested=true`；成功依据是当前原生 Hook 返回的 `mode=freeze`、`active=true`、`session_id`、`slug`、`state_root` 确认 |
 | Set result | 退出码为零且有效的 JSON：`changed`、`path`、`boundary` |
@@ -40,14 +40,14 @@
 
 进入 Freeze（独立运行，不读取规划产物）
   ├─ 原生 Hook 未启用、未获所需信任或挂载失败 → 停止，不宣称已启用
-  ├─ 非法项目、相对覆盖根或固定状态根无法统一 → 停止，不写入别处
+  ├─ 非法项目、覆盖值是相对路径或状态目录无法统一 → 停止，不写入别处
   └─ 按实际宿主建立当前会话范围
        ├─ Claude → 宿主加载 Skill frontmatter 的 Edit/Write Hook
        │    ├─ 宿主报告挂载不可用 → 停止
        │    └─ 本会话挂载就绪 → 取得用户目录
        └─ Codex → 在询问目录和 set 之前执行 activate
             ├─ 不是规范的独立启用请求 → 不激活，命令按普通 Bash 处理
-            └─ 原生 PreToolUse(Bash) 取得 session_id、cwd、项目和固定根
+            └─ 原生 PreToolUse(Bash) 取得 session_id、cwd、项目和固定的状态目录
                  ├─ 身份或上下文无效、会话记录发布或读回失败
                  │    └─ 拒绝本次请求并说明原因，不输出启用成功确认
                  └─ 写入并读回当前会话的 freeze 记录
@@ -62,13 +62,12 @@
   │    ├─ 用户取消、未回答或无法取得回答 → 停止，不改变项目边界
   │    └─ 已回答 → 校验输入
   └─ 已明确提供目录 → 校验输入
-       ├─ 空值、纯空白、不存在、非目录、物理根目录或无法表示
+       ├─ 空值、纯空白、不存在、非目录或无法表示
        │    └─ 报错停止，未发布新边界
-       ├─ 项目或固定状态根与本次上下文不一致 → 报错停止
-       └─ 项目、固定根和物理目录可确定 → set
-            ├─ 旧边界不可读或不合法 → 停止，由用户决定是否 Unfreeze
+       ├─ 项目或状态目录与本次上下文不一致 → 报错停止
+       └─ 项目、状态目录和物理目录可确定 → set
             ├─ 合法且相同 → changed=false，会话已经启用
-            ├─ 缺席或合法但不同 → 加锁、原子替换、读回 → changed=true
+            ├─ 缺席、读不了、不合法或与新目录不同 → 加锁、原子替换、读回 → changed=true
             └─ 命令失败、输出无效或发布后确认失败 → read 当前状态
                  ├─ 可读 → 说明实际边界或缺席，仍报告设置未成功确认
                  └─ 不可读 → 说明当前状态无法确认，不承诺回滚
@@ -145,9 +144,9 @@ Codex 入口在询问目录、set 和任何编辑之前执行：
 bun "${PARAX_ROOT}/bin/parax-freeze.ts" activate
 ```
 
-`activate` 不接收会话编号、令牌或其他参数。CLI 自身只返回 `{ "requested": true }`，表示发出启用请求。实际激活动作由同步 `PreToolUse(Bash)` 完成：识别安装根中该入口的完整独立调用，从原生事件取得 `session_id`、`cwd`，按项目识别规则取得 `slug`，使用宿主启动环境中的固定绝对状态根。显示命令的文本、其他脚本、复合命令和 set/read/clear 不能被当作 activate；不能只凭命令结尾含某段文字就激活。
+`activate` 不接收会话编号、令牌或其他参数。CLI 自身只返回 `{ "requested": true }`，表示发出启用请求。实际激活动作由同步 `PreToolUse(Bash)` 完成：识别安装目录中该入口的完整独立调用，从原生事件取得 `session_id`、`cwd`，按项目识别规则取得 `slug`，使用宿主启动环境中固定的绝对状态目录。显示命令的文本、其他脚本、复合命令和 set/read/clear 不能被当作 activate；不能只凭命令结尾含某段文字就激活。
 
-处理器把固定 `active\n` 写入本会话的私有 freeze 记录，用原子写入发布并读回。重复启用同一会话是幂等操作。身份、项目、根无效，或发布、读回失败时，返回有效拒绝及具体原因，不输出成功确认。写入成功才通过原生 `hookSpecificOutput.additionalContext` 返回下面的 JSON 文本：
+处理器把固定 `active\n` 写入本会话的私有 freeze 记录，用原子写入发布并读回。重复启用同一会话是幂等操作。身份、项目或状态目录无效，或发布、读回失败时，返回有效拒绝及具体原因，不输出成功确认。写入成功才通过原生 `hookSpecificOutput.additionalContext` 返回下面的 JSON 文本：
 
 ```json
 {
@@ -165,11 +164,11 @@ bun "${PARAX_ROOT}/bin/parax-freeze.ts" activate
 
 ### Directory and Lifecycle
 
-宿主会话范围就绪后，取得用户确定的目录。未给出目录时必须提问并允许输入准确路径，不能替用户选择仓库根目录；已明确给出路径时直接使用。提问采用宿主实际支持的输入格式；没有收到回答、用户取消或提问能力不可用时停止，不发布新边界。会话作用域和旧项目边界按各自规则保留，不把取消设置当作 Unfreeze。
+宿主会话范围就绪后，取得用户确定的目录。未给出目录时必须提问并允许输入准确路径，不能替用户选择仓库最上层目录；已明确给出路径时直接使用。提问采用宿主实际支持的输入格式；没有收到回答、用户取消或提问能力不可用时停止，不发布新边界。会话作用域和旧项目边界按各自规则保留，不把取消设置当作 Unfreeze。
 
 目录始终作为一个参数传给 TS 入口，按实际宿主正确引用，不把用户路径当 shell 代码、变量表达式或通配表达式执行。相对目录使用本次请求的真实工作目录；不能用 Hook 包目录、安装目录或旧会话目录代替。目录可位于当前仓库之外，只要这是用户明确选择的合法目录。
 
-`set` 将已有目录解析为物理绝对路径，拒绝空值、纯空白、不存在、非目录、文件系统根目录和状态格式无法表示的路径。目录内部及名称两端的合法空格保留；保存时只有一个结尾 `/` 和一个最终 LF。项目标识按项目识别规则校验，不接受会改变项目状态目录层级的值。默认状态根为 `$HOME/.parax`，覆盖根须在宿主启动环境中已是绝对值；相对覆盖值或读写根无法统一时停止，不能在后续工具的不同 cwd 中重新解释。
+`set` 将已有目录解析为物理绝对路径，拒绝空值、纯空白、不存在、非目录和状态格式无法表示的路径。目录内部及名称两端的合法空格保留；保存时只有一个结尾 `/` 和一个最终 LF。项目标识按项目识别规则校验，不接受会改变项目状态目录层级的值。默认状态目录为 `$HOME/.parax`，`PARAX_STATE_ROOT` 覆盖值须在宿主启动环境中已是绝对路径；覆盖值是相对路径或读写两端的状态目录无法统一时停止，不能在后续工具的不同 cwd 中重新解释。
 
 会话范围与项目配置是两件事。`set` 相同合法边界返回 `changed=false` 时，本次会话仍已通过原生挂载或 activate 启用。一个项目只有一份边界；再次 Freeze 成功后，已启用会话在下一次检查时读取新值，Unfreeze 删除它后不再追加目录限制。改变工作项目时保留本会话启用状态，改读对应项目的边界，不拿另一个项目的文件判断，也不按编辑目标所在目录冒充项目切换。
 
@@ -194,11 +193,11 @@ ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/freeze-dir.txt
 
 Codex 的 `<session-key>` 按 `sessionStateDir(session_id)` 的转换规则，身份来自原生事件。会话记录只把真正缺席视为未启用；记录损坏、不是普通文件、是符号链接或无法读取时，编辑检查拒绝，不能当作新会话。项目和边界不存入这份记录。
 
-项目边界状态读取只把真正缺席视为未设置。空文件、无最终 LF、多行、多余斜杠、相对目录、`/`、无效 UTF-8、超长内容、状态文件符号链接或非普通文件，都不是缺席。读取或权限错误保留为错误，不能当作未启用而放行。检查时还须确认边界仍对应保存的物理目录；目录无法解析或被符号链接改指时拒绝，不把新的目标默认为获准范围。
+项目边界状态读取只把真正缺席视为未设置。空文件、无最终 LF、多行、多余斜杠、相对目录、无效 UTF-8、超长内容、状态文件符号链接或非普通文件，都不是缺席。读取或权限错误保留为错误，不能当作未启用而放行。检查时还须确认边界仍对应保存的物理目录；目录无法解析或被符号链接改指时拒绝，不把新的目标默认为获准范围。
 
-状态文件按 `0600`、项目状态目录按 `0700` 管理。`set` 在校验输入后，通过文件事务锁串行化更新；只有缺席或合法旧状态可以发布新值。相同边界返回 `changed=false`；不同边界通过原子替换发布，读回相符才返回 `changed=true`。不能覆盖坏状态来掩盖其存在；用户可通过显式 Unfreeze 处理它。
+状态文件按 `0600`、项目状态目录按 `0700` 管理。`set` 在校验输入后，通过文件事务锁串行化更新。旧状态是相同的合法边界时返回 `changed=false`；旧状态缺席、读不了、不合法或与新目录不同时，用新边界原子替换，读回相符才返回 `changed=true`。
 
-共享项目边界使用 set/read/clear 三种操作；Codex 的 activate 只请求会话启用。`${PARAX_ROOT}` 指安装根，安装后的命令须能定位对应运行时；`$STATE_ROOT` 是本次已固定的绝对根，`$SLUG` 来自同一个已确定的项目上下文。Claude 按项目与根的定位规则取得它们，Codex 使用原生确认中的值；目录占位必须作为一个正确引用的参数传入：
+共享项目边界使用 set/read/clear 三种操作；Codex 的 activate 只请求会话启用。`${PARAX_ROOT}` 指安装目录，安装后的命令须能定位对应运行时；`$STATE_ROOT` 是本次已固定的绝对状态目录，`$SLUG` 来自同一个已确定的项目上下文。Claude 按项目与状态目录的定位规则取得它们，Codex 使用原生确认中的值；目录占位必须作为一个正确引用的参数传入：
 
 ```text
 PARAX_STATE_ROOT="$STATE_ROOT" SLUG="$SLUG" bun "${PARAX_ROOT}/bin/parax-freeze.ts" set <directory-argument>
@@ -270,17 +269,17 @@ Codex 的拒绝形状：
 | 无计划、上游未做或只完成部分工作 | 正常独立处理 | 使用用户目录与当前项目上下文 | 不读取或制造规划产物 |
 | 原生 Hook 未启用、未获所需信任或挂载失败 | 停止设置并说明具体原因 | 不发布新边界，不宣称已启用 | 原生可用性与会话启用分别确认 |
 | Claude 进入 Freeze | 原生挂载 Edit/Write 检查，再取得目录 | 本 Skill frontmatter → 安装后的 freeze-hook | 未调用本 Skill 的会话没有这份挂载 |
-| Codex 收到规范 activate | 启用当前会话并返回原生确认 | PreToolUse(Bash) → session_id → 原子写入及读回 freeze 记录 → additionalContext | 原生身份、项目、绝对根与确认一致 |
+| Codex 收到规范 activate | 启用当前会话并返回原生确认 | PreToolUse(Bash) → session_id → 原子写入及读回 freeze 记录 → additionalContext | 原生身份、项目、绝对状态目录与确认一致 |
 | 展示文本、其他脚本、复合命令或其他状态操作 | 不当作启用请求 | 只识别完整的规范入口调用 | 命令中出现 activate 字样不能激活 |
 | Codex 启用身份或上下文无效、发布或读回失败 | 拒绝请求并报告 | 返回原生拒绝，不输出成功确认 | 失败不能伪装为 active=true |
 | Codex 命令失败、只有 requested=true、没有原生确认或反馈不匹配 | 停止设置 | 不执行 set，不宣称保护生效 | 普通 stdout、旧反馈及 read.active 均不能替代本次确认 |
 | Codex 重复启用同一会话 | 幂等确认 | 写入并读回同一固定记录 | 会话记录仍是同一份 |
 | 缺少目录或已经明确给出目录 | 缺少则询问，已有则使用原值 | 宿主提问工具或已给出的路径 | 使用用户确定的准确目录 |
 | 取消、未回答或无法取得回答 | 停止设置 | 不调用 set 改边界 | 项目边界保持取消前的内容或缺席状态，会话作用域按自身规则保留 |
-| 非法项目、相对覆盖根或状态根不能统一确定 | 报错停止 | 不转用另一个项目或根 | writer 与 reader 使用同一个固定绝对根 |
-| 目录空白、不存在、非目录、根目录或不能表示 | 报错，不发布 | set 输入及物理目录校验 | 无新边界被发布 |
+| 非法项目、覆盖值是相对路径或状态目录不能统一确定 | 报错停止 | 不转用另一个项目或状态目录 | writer 与 reader 使用同一个绝对状态目录 |
+| 目录空白、不存在、非目录或不能表示 | 报错，不发布 | set 输入及物理目录校验 | 无新边界被发布 |
 | 状态缺席、相同合法值、不同合法值 | 分别建立、幂等、替换 | 文件事务锁、原子写入及成功结果 | changed、规范内容和实际读回相符；changed=false 不取消本次会话启用 |
-| 旧状态损坏或不可读 | 停止设置，说明可显式 Unfreeze | 不先删除或覆盖坏状态 | 不能把错误改报缺席 |
+| 旧状态损坏或不可读 | 用新目录直接替换 | 文件事务锁、原子替换及读回 | 替换失败按失败出口报告，不宣称设置成功 |
 | 设置命令或成功结果失败 | 报告并确认当前状态 | read 可读则显示实际值，不可读则保留未知 | 不误称成功或承诺所有失败都回滚 |
 | 输入不能解析或事件范围无法确定 | 拒绝 | 宿主能识别的拒绝 JSON | 没有把解析错误当 PASS |
 | 规范启用请求之外的合法非编辑事件 | 不追加 Freeze 编辑限制 | 由该工具及其他检查自己处理 | 不把缺少文件字段的非编辑事件误判越界 |
@@ -313,7 +312,7 @@ Claude 的 Freeze 检查由本 Skill frontmatter 声明并随本会话生效。�
 
 Codex 通过原生注册安装同步 `PreToolUse(Bash|apply_patch)` 和 `SessionEnd`，处理器为 `hosts/codex/hooks/safety-hook`。实际编辑输入的 `tool_name` 为 `apply_patch`，Bash 与补丁都从 `tool_input.command` 读取。其正文对应“activate → 当前原生确认 → 取得目录 → set → 结果说明”，不会把 Claude frontmatter 当作 Codex 的 Hook 注册入口。
 
-会话身份来自宿主事件 `session_id`，项目来自该事件的真实工作上下文，状态根在宿主启动环境中固定。原生事件和输出格式按 [Codex Native Hooks](https://learn.chatgpt.com/docs/hooks) 的 PreToolUse、Common input fields、additionalContext 和 SessionEnd。
+会话身份来自宿主事件 `session_id`，项目来自该事件的真实工作上下文，状态目录在宿主启动环境中固定。原生事件和输出格式按 [Codex Native Hooks](https://learn.chatgpt.com/docs/hooks) 的 PreToolUse、Common input fields、additionalContext 和 SessionEnd。
 
 两端均在编辑执行前同步判断。Claude 使用嵌套 deny，Codex 保留原生兼容 block；可捕获错误返回有效拒绝，宿主未执行、超时、进程失败或输出无效按真实结果报告。普通回复结束、上下文压缩或仅切换对话界面不能自行视为 SessionEnd。
 
@@ -325,7 +324,7 @@ Codex 通过原生注册安装同步 `PreToolUse(Bash|apply_patch)` 和 `Session
 |---|---|
 | Claude 启用与会话范围 | Skill frontmatter 的 Edit/Write Hook → 宿主管理的本会话作用域 |
 | Codex 启用请求 | Codex 入口正文 → parax-freeze.ts activate → PreToolUse(Bash) |
-| Codex 启用事实与确认 | safety-hook → 原生 session_id 与固定根 → 私有 freeze 记录 → additionalContext |
+| Codex 启用事实与确认 | safety-hook → 原生 session_id 与固定的状态目录 → 私有 freeze 记录 → additionalContext |
 | 目录询问、执行和结果说明 | skills/freeze/SKILL.md.tmpl → 当前宿主输入工具 → 状态命令的真实结果 |
 | 项目边界入口 | bin/parax-freeze.ts 的 set/read/clear |
 | 项目标识、边界格式和文件事务 | bin/parax-slug.ts、lib/freeze-policy.ts 与文件事务工具 |
@@ -339,4 +338,4 @@ Codex 通过原生注册安装同步 `PreToolUse(Bash|apply_patch)` 和 `Session
 
 向隔离 Hook 子进程喂 JSON，检查真实退出、可解析的决定和具体原因；用临时目录验证空格、目录分隔符和最终符号链接。只把路径与补丁作为检查输入，不实际执行被拒绝的编辑或破坏性命令。
 
-定向验证覆盖 Branches 全部业务：Claude 的原生 Skill 挂载；Codex 的规范启用请求、真实原生确认、会话记录和 changed=false；设置、重设、状态严格读取、写入前后失败、显式解除、会话结束、跨轮和跨会话、切换项目、两宿主输入、补丁全目标及移动两端、真实路径、新文件、坏输入和拒绝协议。目录与状态 CLI 使用隔离 HOME 和 TMPDIR；覆盖根在单个夹具内设置，不能让并行夹具共用真实用户状态。
+定向验证覆盖 Branches 全部业务：Claude 的原生 Skill 挂载；Codex 的规范启用请求、真实原生确认、会话记录和 changed=false；设置、重设、状态严格读取、写入前后失败、显式解除、会话结束、跨轮和跨会话、切换项目、两宿主输入、补丁全目标及移动两端、真实路径、新文件、坏输入和拒绝协议。目录与状态 CLI 使用隔离 HOME 和 TMPDIR；`PARAX_STATE_ROOT` 只在单个测试内设置，不能让并行测试共用真实用户状态。

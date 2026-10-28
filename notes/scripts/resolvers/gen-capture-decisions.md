@@ -6,13 +6,13 @@
 
 `{{CAPTURE_DECISIONS}}` 把会约束以后工作或会话的长期决定写进决定日志：用户确认的记 source=user，模型在授权范围内自己定下的记 source=agent。plan 在 Accept 发布后记录本轮长期决定；plan-review、plan-design-review、plan-eng-review、plan-case-review 和 design-consultation、design-shotgun、design-html、design-review 在 Skill 开始处加入即时规则，长期决定形成时立即记录，不以 Plan 或设计产物发布为前提；plan-review 收尾另写一条方向摘要。所有入口：同一决定已由 [Question Format](preamble/gen-ask-user-format.md) 按新建或替换的要求记录完整的，沿用那条记录和它的 id，不再写一条。
 
-工程评审的工程方向摘要由调用方在本轮 Ledger 写入成功后通过既有 write 接口提供，和即时规则记录的长期决定分别记录。
+工程评审的工程方向摘要由调用方在本轮 Ledger 写入成功后通过 write 接口提供，和即时规则记录的长期决定分别记录。
 
 ## Design Decisions
 
-plan-review、三个计划评审和四个设计入口在 Skill 开始处加入既有 `CAPTURE_DECISIONS`，作为整个流程中的即时规则，不在结束时才调用。后续任一步形成会约束以后工作或会话的架构、范围、工具或供应商选择（用户明确确认的，或模型在授权范围内自己定下的），以及对既有长期决定的改口，立即记录后再继续当前业务步骤；已有明确确认不再追加一次确认。普通单轮选择、草稿和未获准建议不记，也不把每个设计选项、图片批准或 finding 都当作长期决定。
+plan-review、三个计划评审和四个设计入口在 Skill 开始处加入 `CAPTURE_DECISIONS`，作为整个流程中的即时规则，不在结束时才调用。后续任一步形成会约束以后工作或会话的架构、范围、工具或供应商选择（用户明确确认的，或模型在授权范围内自己定下的），以及对既有长期决定的改口，立即记录后再继续当前业务步骤；已有明确确认不再追加一次确认。普通单轮选择、草稿和未获准建议不记，也不把每个设计选项、图片批准或 finding 都当作长期决定。
 
-新决定使用既有 `write`，改口使用原决定准确 id 的 `supersede`；JSON 字段、作用范围、序列化和 `read-active` 沿用下面的长期决定规则。写入命令拒绝内容像指令，或者含密钥、个人敏感信息的决定，退出 1，什么都不写。每次即时写入尝试后读取有效快照，使用实际结果继续原业务步骤；写入或回读失败时报告实际错误和受影响的决定，不把失败或未确认结果说成已保存。这里不要求 `PLAN_FILE`、`PLAN_SNAPSHOT` 或产物已经保存。
+新决定使用 `write`，改口使用原决定准确 id 的 `supersede`；JSON 字段、作用范围、序列化和 `read-active` 沿用下面的长期决定规则。写入命令拒绝内容像指令，或者含密钥、个人敏感信息的决定，退出 1，什么都不写。每次即时写入尝试后读取有效快照，使用实际结果继续原业务步骤；写入或回读失败时报告实际错误和受影响的决定，不把失败或未确认结果说成已保存。这里不要求 `PLAN_FILE`、`PLAN_SNAPSHOT` 或产物已经保存。
 
 plan-review 的方向摘要和工程评审的工程方向摘要按各自的收尾规则另写。图片批准、Taste、设计系统发布、Plan 写回和 Learning 各自按自己的确认、写入与调用时机执行，决定日志不能代替这些业务产物。
 
@@ -23,7 +23,7 @@ plan-review、plan-design-review、plan-eng-review、plan-case-review、design-c
   Skill 开始处加入即时规则 → 执行本 Skill 的业务步骤
   任一步出现决定
    ├─ 普通单轮选择、草稿、未获准建议或同一决定已由提问规则记录完整 → 不写，继续当前步骤
-   └─ 形成长期决定（用户确认 source=user；模型授权内自定 source=agent）→ 立即使用既有长期决定 JSON
+   └─ 形成长期决定（用户确认 source=user；模型授权内自定 source=agent）→ 立即记入长期决定 JSON
         ├─ 新决定 → write
         └─ 改口 → supersede <准确原决定 id>
         → read-active
@@ -55,9 +55,9 @@ plan：
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 即时规则入口（plan-review、三个计划评审、四个设计入口）形成长期决定（用户确认或模型授权内自定） | 在决定形成时立即记录，随后回到当前步骤 | Skill 开始处加入 `genCaptureDecisions` 的当前 Skill 分支；使用既有 write/supersede 和 read-active | 无 Plan、主产物尚未发布时也能记录；改口使用准确原 id；不延后至收尾 |
+| 即时规则入口（plan-review、三个计划评审、四个设计入口）形成长期决定（用户确认或模型授权内自定） | 在决定形成时立即记录，随后回到当前步骤 | Skill 开始处加入 `genCaptureDecisions` 的当前 Skill 分支；使用 write/supersede 和 read-active | 无 Plan、主产物尚未发布时也能记录；改口使用准确原 id；不延后至收尾 |
 | 即时规则入口没有适用的新决定 | 不写，继续当前步骤 | 普通单轮选择、草稿、未获准建议及提问规则已记录完整的同一决定不重复调用写入命令 | 不强造决定，不把每次图片选择或评审发现当成长期约束 |
-| 即时规则入口写入或回读失败 | 报告真实错误和保存情况，继续当前步骤 | 既有命令的真实返回 | 不声称 Plan 已发布或失败记录已保存，不跳到 Handoff |
+| 即时规则入口写入或回读失败 | 报告真实错误和保存情况，继续当前步骤 | 命令的真实返回 | 不声称 Plan 已发布或失败记录已保存，不跳到 Handoff |
 | plan-review 收尾摘要 | Plan 发布、台账写入成功后另写一条分支范围的评审方向摘要，和即时记录的长期决定分别记录，失败不影响 Plan | `genCaptureDecisions("plan-review")`（`:12`） | `test/gen-capture-decisions.test.ts`：plan-review 的摘要和失败处理 |
 | 筛掉已记录完整的决定之后没有要写的（plan） | 不写，直接读有效快照 | `genCaptureDecisions(...)` | `test/gen-capture-decisions.test.ts`：没有就不写 |
 | 新决定 | write | `parax-decision.ts write` | `test/gen-capture-decisions.test.ts`：三种作用范围和写入命令 |

@@ -6,7 +6,7 @@
 
 genChecklistSelection 输出下面同一张八类编写/评审选择表，两个宿主都生成；genReviewParallelChecklists 仅支持 review/ship，在 Claude 宿主注入各自步骤引用和并行派发方式。Codex 宿主上 genReviewParallelChecklists 生成空内容：不选择、不派发评审清单，不做简化检查和漏项复查，本轮视为没有执行清单检查（质量分 10.0，不记 checklists 对象）。编写阶段从不按命中率或小差异跳过适用清单。已跟踪差异只统计每个 diff hunk 内的新增和删除行，排除文件头，不漏掉以 ++ 或 -- 开头的真实内容；未跟踪文件另计全文行数。
 
-`CHECKLIST_SELECTION` 保持八类共享编写标准；`REVIEW_PARALLEL_CHECKLISTS` 在评审阶段同时承接简化建议。简化材料由 `${PARAX_ROOT}/skills/checklists/references/simplification.md` 提供，与后置的 gap-sweep 分开，均由原评审流程调用。
+`CHECKLIST_SELECTION` 保持八类共享编写标准；`REVIEW_PARALLEL_CHECKLISTS` 在评审阶段同时承接简化建议。简化材料由 `${PARAX_ROOT}/skills/checklists/references/simplification.md` 提供，与后置的 gap-sweep 分开，均由所属的评审流程调用。
 
 ## Selection
 
@@ -41,7 +41,7 @@ genChecklistSelection 输出下面同一张八类编写/评审选择表，两个
 
 规模可知且 `diffLines > 100` 时选择简化检查，随后和其他条件项一样按历史命中情况决定是否跳过。`--simplification` 和 `--all-checklists` 沿用最后强制包含的规则；小差异下被强制选中的清单顺序执行。真正 no-diff 时不派发；不可解析时读取全部八类和简化材料并检查，实际目标不可读取就报告完整性失败，不生成虚假的简化结论。
 
-选定后沿公共流程完整读取准确材料、传入真实差异、技术栈和适用经验，再使用 Claude 的派发与等待方式。执行失败记录原 error 分支；只有实际完成且没有建议时，才能返回 `NO FINDINGS`。
+选定后沿公共流程完整读取准确材料、传入真实差异、技术栈和适用经验，再使用 Claude 的派发与等待方式。执行失败走 error 分支；只有实际完成且没有建议时，才能返回 `NO FINDINGS`。
 
 ### Scope and Findings
 
@@ -55,7 +55,7 @@ genChecklistSelection 输出下面同一张八类编写/评审选择表，两个
 | `speculative` | 单实现抽象、无人设置的配置或仅一处调用的额外层次 |
 | `shrink` | 保持相同行为且至少净减少五行，展示较短写法 |
 
-测试、错误路径、边界处理、输入校验、安全措施和无障碍保障保持完整；必要的 smoke test、自检和已明确要求的结构不因行数多而成为删除对象。无害且有助于阅读的重复、纯风格统一和本次差异已经解决的问题按原抑制规则处理。简化检查只出结构建议，不报缺陷；功能、安全、兼容和数据缺陷由其他清单检查。
+测试、错误路径、边界处理、输入校验、安全措施和无障碍保障保持完整；必要的 smoke test、自检和已明确要求的结构不因行数多而成为删除对象。无害且有助于阅读的重复、纯风格统一和本次差异已经解决的问题按抑制规则处理。简化检查只出结构建议，不报缺陷；功能、安全、兼容和数据缺陷由其他清单检查。
 
 每条建议输出一行 JSON。必需字段为 `severity`、`confidence`、`path`、`category`、`summary`、`advisory`、`checklist`；其中 `severity` 固定为 `INFORMATIONAL`，`advisory` 固定为 `true`，`checklist` 固定为 `simplification`，category 只取上表五值。可选字段为 `line`、`fix`、`fingerprint`、`evidence`、`lines_removable`；最后一项表达采纳建议后预计净减少的行数，不是已经修改的结果。没有建议时只输出 `NO FINDINGS`。
 
@@ -67,13 +67,13 @@ genChecklistSelection 输出下面同一张八类编写/评审选择表，两个
 
 简化检查完成且有建议时，按实际提供的 `lines_removable` 求和，显示 `net: -N lines possible`；完成且无建议时显示 `Simplification: lean already — nothing to cut.`。未选中或执行失败（含只返回完整性失败）时不显示这两种成功结果。建议和预计减行数均不代表代码已经修改。
 
-后置漏项复查仍在统一 Fix-First 之前；触发时接收已合并的普通发现和简化建议，保留各自属性。纯简化建议使用既有 ASK 处置，即使只是无需取舍的机械改动也先取得决定，获准后才按调用方权限修改和验证。未回答就保持未决定，不记成 fixed 或 skipped。普通缺陷继续使用原 AUTO-FIX/ASK 规则。
+后置漏项复查仍在统一 Fix-First 之前；触发时接收已合并的普通发现和简化建议，保留各自属性。纯简化建议使用 ASK 处置，即使只是无需取舍的机械改动也先取得决定，获准后才按调用方权限修改和验证。未回答就保持未决定，不记成 fixed 或 skipped。普通缺陷使用 AUTO-FIX/ASK 规则。
 
 ### Records and Consumption
 
 本轮 `checklists` 对象：每份选中并实际完成的清单（漏项复查触发时也算一份）记 `dispatched:true` 和实际的 `findings`、`critical`、`informational`；按范围跳过记 `reason:"scope"`，按历史跳过记 `"gated"`，小差异跳过但另有强制项时记 `"small-diff"`，派发后失败、超时或只返回完整性失败记 `"error"`（完整性失败那条 CRITICAL 照常报告），这几种都是 `dispatched:false`；漏项复查没触发就不记；本轮没有清单轮次时整个对象省略。简化检查的 `findings` 记它这一轮的全部建议，建议一律算 informational。不计质量分不等于没有命中，零发现如实记零。
 
-`advisory` 和 `lines_removable` 属于本轮检查结果，正式账本仍使用原字段。把实际处理结果写入正式记录的 `findings` 时，沿已有 action、fingerprint、file、file_sha 和 confidence 规则记录；未决定不能伪造处置。原 `parax-review-log.ts` writer/reader 校验并保存记录，`parax-checklist-stats.ts` 按实际派发和全部发现数计数，供下一轮按历史命中情况跳过条件项时使用。
+`advisory` 和 `lines_removable` 属于本轮检查结果，正式账本按 `parax-review-log.ts` 的字段记录。把实际处理结果写入正式记录的 `findings` 时，按 action、fingerprint、file、file_sha 和 confidence 的规则记录；未决定不能伪造处置。由 `parax-review-log.ts` writer/reader 校验并保存记录，`parax-checklist-stats.ts` 按实际派发和全部发现数计数，供下一轮按历史命中情况跳过条件项时使用。
 
 ## Flow
 
@@ -98,22 +98,22 @@ Claude 宿主：
   → 简化结果：有建议显示预计净减行；无建议显示无可简化项；未运行或失败不显示成功结果
   → >200／critical／不可解析时 gap sweep，使用合并后的真实结果
   → 统一 Fix-First
-       ├─ 普通缺陷 → 原 AUTO-FIX/ASK
+       ├─ 普通缺陷 → AUTO-FIX/ASK
        └─ 简化建议 → ASK → 获准后修改验证／接受不改／未决定保持未决定
   → 账本：checklists 对象按实际派发、跳过和失败记录；简化检查的建议计入它的命中统计，不因不扣分记成零
-  → 既有统计读取 → 下一轮按历史命中情况跳过条件项
+  → 统计读取 → 下一轮按历史命中情况跳过条件项
 ```
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 已跟踪文本行数 | hunk 内按实际新增和删除计数，不把 ++/-- 代码当文件头 | 原生成 Bash 的 awk 计数 | 隔离 Git 中 50/200 行反例，执行生成 Bash 并对照 numstat |
+| 已跟踪文本行数 | hunk 内按实际新增和删除计数，不把 ++/-- 代码当文件头 | 生成 Bash 里的 awk 计数 | 隔离 Git 中 50/200 行反例，执行生成 Bash 并对照 numstat |
 | 八类范围 | Testing/Maintainability/Engineering 常开，其他按选择表的范围 | 统一表驱动两种选择说明；选完输出已选和跳过名单 | 表和实际清单文件 |
 | 简化范围 | 仅评审，规模可知且 >100 时选择；八类编写表不变 | REVIEW_PARALLEL_CHECKLISTS 读取 simplification 材料 | 100/101 行，编写阶段与评审阶段分别核对 |
-| 简化强制选择 | 沿原最后强制包含；小差异下顺序执行 | --simplification 或 --all-checklists；no-diff 仍不派发 | 小差异、普通规模、按历史跳过及真正空差异 |
+| 简化强制选择 | 最后强制包含；小差异下顺序执行 | --simplification 或 --all-checklists；no-diff 仍不派发 | 小差异、普通规模、按历史跳过及真正空差异 |
 | 小差异与无差异 | <50 内联，no-diff 不可强制 | 有强制才出现 checklists 对象 | 边界断言 |
-| 无法解析 | 读取失败得到的 0 不算真实的小差异 | 八类和简化材料全部加载，原完整性失败分支 | 失败文字与脚本测试，不输出虚假的 NO FINDINGS |
+| 无法解析 | 读取失败得到的 0 不算真实的小差异 | 八类和简化材料全部加载，完整性失败分支 | 失败文字与脚本测试，不输出虚假的 NO FINDINGS |
 | 按历史跳过 | 0 发现且派发至少 10 次才跳过 | 仅条件项，包含简化；security/data-migration 永不跳过 | 建议命中仍参与计数 |
 | Claude 宿主 | 多个前台 Agent 并行派发 | 发起评审的会话和负责这份清单的审查方都完整读文件 | Claude 输出 |
 | Codex 宿主 | 评审阶段这一段为空；编写阶段选择表照常生成 | genReviewParallelChecklists 返回空内容；本轮没有清单轮次，质量分 10.0，不记 checklists | Codex 输出不含清单派发、简化检查和漏项复查 |
@@ -122,14 +122,14 @@ Claude 宿主：
 | 普通缺陷合并和分数 | 同一标识合并并保留最高置信度；至少两份不同清单提出才加一，最高 10；按置信度五档展示 | 标识缺省时用 path:line:category 或 path:category；仅本轮非 advisory 缺陷算 max(0, 10-(2*critical+0.5*informational))，没有清单轮次为 10.0 | 普通问题数、分数与建议数分别核对 |
 | 简化建议输出 | 五种 category，固定 INFORMATIONAL、advisory:true、checklist:simplification；只出建议，不报缺陷 | 独立 JSON 行；没有建议时为 NO FINDINGS | 有效字段和无结果两种输出，不把已存在保障当冗余 |
 | 简化展示 | 普通缺陷后单列，不扣分、不计普通问题数 | [ADVISORY]；有建议输出预计净减行，无建议输出准确提示 | 仅建议、建议与缺陷混合、无建议及失败 |
-| 简化处置 | 一律先 ASK | 获准后修改验证；接受不改按原 skipped；未回答不伪造 action | 机械建议也不自动修改，真实缺陷不降级 |
+| 简化处置 | 一律先 ASK | 获准后修改验证；接受不改记为 skipped；未回答不伪造 action | 机械建议也不自动修改，真实缺陷不降级 |
 | gap sweep | >200 或 critical 或不可解析 | 接收真实合并结果及建议属性；有结果才合并 | 门槛和统计；失败不记成功零发现 |
 | 命中统计 | 全项目所有分支，账本持有 | 每份完成的清单及触发的漏项复查记 dispatched:true 和实际数量；scope/gated/small-diff/error 记 dispatched:false，不算真实派发，只返回完整性失败的清单记 error；漏项复查没触发不记；简化检查记它的全部建议，建议算 informational | 建议不扣分但不丢命中，零发现和失败分别处理，完整性失败记 error |
-| 正式记录 | 本轮建议字段与正式账本字段分开 | 既有 writer/reader、checklists 与处置 findings，统计 reader 消费实际命中 | 固定字段和跳过记录要求保持，未决定不写已处置 |
+| 正式记录 | 本轮建议字段与正式账本字段分开 | writer/reader、checklists 与处置 findings，统计 reader 消费实际命中 | 固定字段和跳过记录要求保持，未决定不写已处置 |
 
 ## Dependencies
 
-八份共享 references、simplification 与 gap-sweep；parax-diff-scope.ts、parax-checklist-stats.ts、parax-learning.ts；Claude 的代理接口；构建上下文的宿主名。正式记录沿 `parax-review-log.ts` 的原 checklists 与 findings 合同，跳过记录沿 [Cross-review Dedup](gen-review-cross-dedup.md)。
+八份共享 references、simplification 与 gap-sweep；parax-diff-scope.ts、parax-checklist-stats.ts、parax-learning.ts；Claude 的代理接口；构建上下文的宿主名。正式记录按 `parax-review-log.ts` 的 checklists 与 findings 合同，跳过记录沿 [Cross-review Dedup](gen-review-cross-dedup.md)。
 
 ## Tests
 

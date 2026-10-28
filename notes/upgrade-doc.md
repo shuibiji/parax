@@ -10,8 +10,8 @@
 
 | Contract | Responsibility |
 |---|---|
-| [Skill Build](scripts/gen-skill-docs.md) | 一级前言、PREAMBLE 引用和两宿主生成 |
-| [Host Documents](scripts/host-docs.md) | 运行时根、Skill 路径、名称与工具适配 |
+| [Skill Build](scripts/gen-skill-docs.md) | 一级前言、PREAMBLE 引用、两宿主生成和外部宿主的工具名替换 |
+| [Host Documents](scripts/host-docs.md) | 运行时目录、Skill 路径和名称 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 一级公共前言的固定内容与顺序 |
 | [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) | 调用升级检查器，原样打印升级行 |
 | [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md) | 刚升级通知、有新版本时转入 Inline upgrade flow，以及返回原任务 |
@@ -53,7 +53,7 @@
             └─ 未启用 → 四选一；未答、取消或无法交互则不安装
                  ├─ 现在升级 → 生产升级器
                  ├─ 一直自动升级 → 保存 auto_upgrade=true → 生产升级器
-                 │    └─ 保存失败 → 报告未保存，停止本次升级
+                 │    └─ 保存失败 → 说明自动升级偏好没有保存，本次仍进入生产升级器
                  ├─ 暂不 → --snooze 精确新版本 → 说明真实暂缓时长并返回
                  │    └─ 保存失败 → 报告未保存，返回
                  └─ 不再询问 → 保存 update_check=false → 说明重新开启方法并返回
@@ -62,7 +62,7 @@
 生产升级器 → 受管宿主的来源与包身份一致性 → 读取各 Runtime 的实际版本，最低的记为旧版本
   ├─ 安装、身份、来源或版本无效 → 失败收尾
   └─ 按记录来源核实目标
-       ├─ npm global / npx → 查询同一包的身份与版本
+       ├─ npm global / npx → 查询 parax-skills 的版本
        └─ Git → 检查源目录、干净工作树、upstream，fetch 并读取目标包
             ├─ 不干净、无 upstream、身份不符或不能快进 → 失败收尾
             └─ 源码已到目标但 Runtime 较旧 → 仍需 Repair
@@ -103,7 +103,7 @@
   └─ 允许检查 → 消费合法通知标记，再核实发布
        ├─ 默认且缓存有效、匹配本地版本、未过期 → 使用缓存状态
        └─ 强制或缓存坏、过期、版本不符、时间无效 → 重新查询
-            ├─ 失败、身份不符或版本非法 → 无新版本提示，不记成 UP_TO_DATE
+            ├─ 失败或版本非法 → 无新版本提示，不记成 UP_TO_DATE
             ├─ 远端不更高 → 无新版本提示，不降级
             └─ 远端更高 → 记录真实发布结果
                  └─ 缓存写失败 → 说明未缓存，保留本次真实查询结果
@@ -116,11 +116,11 @@
 
 ### Version Notifications
 
-`bin/parax-upgrade-check.ts` 的默认调用检查 npm 发布信息；包 description 与本地身份匹配、版本合法且更高时，才打印 `UPGRADE_AVAILABLE <old> <new>`。此行说明 npm 发布有新版本，不证明记录的 Git upstream 已有同一版本。实际升级始终按安装来源重新核验；Git 来源没有更高可用版本时，明确区分发布提示和该来源的实际状态。
+`bin/parax-upgrade-check.ts` 的默认调用查询 npm 上 parax-skills 的最新版本；版本合法且更高时，才打印 `UPGRADE_AVAILABLE <old> <new>`。此行说明 npm 发布有新版本，不证明记录的 Git upstream 已有同一版本。实际升级始终按安装来源重新核验；Git 来源没有更高可用版本时，明确区分发布提示和该来源的实际状态。
 
 默认调用受 `update_check=false`、缓存和暂缓约束。`--force` 是用户明确升级时的检查：绕过这三者，清理缓存和暂缓；清理失败须说明，仍不能读取残留状态当成这次的新鲜检查。强制检查不修改持久 `update_check` 偏好。
 
-`JUST_UPGRADED <old> <current>` 来自消费合法通知标记。消费后清除该标记与暂缓，再继续检查发布；所以同一次输出可含两行，须分别处理。没有输出可能是无新版本、关闭、暂缓、身份不符或网络失败，不能单凭静默断言已最新。独立调用仍由升级器核实记录来源；内联无新版本行则不安装。
+`JUST_UPGRADED <old> <current>` 来自消费合法通知标记。消费后清除该标记与暂缓，再继续检查发布；所以同一次输出可含两行，须分别处理。没有输出可能是无新版本、关闭、暂缓或网络失败，不能单凭静默断言已最新。独立调用仍由升级器核实记录来源；内联无新版本行则不安装。
 
 状态文件由 TS 严格读写：
 
@@ -130,7 +130,7 @@
 | just-upgraded-from | 合法旧版本加 LF；一次性通知，由成功升级生产，由检查器消费 |
 | update-snoozed | `<version> <level> <epoch-seconds>` 加 LF；level 为 1、2、3 |
 
-缓存 token 为 `UP_TO_DATE`、`UPGRADE_AVAILABLE`、`CHECK_FAILED`、`IDENTITY_MISMATCH`；有效期依次为 60、720、10、60 分钟。只复用本地版本匹配、时间有效且未过期的合法缓存；坏缓存重新检查，缓存写失败只说明未缓存，仍按已取得的真实查询结果处理；写入成功本身不代表远端核验成功。网络查询有超时上限，失败状态不能转换成 `UP_TO_DATE`。版本使用包的规范三段数字格式，比较数值而非字符串，不发出降级提示。
+缓存 token 为 `UP_TO_DATE`、`UPGRADE_AVAILABLE`、`CHECK_FAILED`；有效期依次为 60、720、10 分钟。只复用本地版本匹配、时间有效且未过期的合法缓存；坏缓存重新检查，缓存写失败只说明未缓存，仍按已取得的真实查询结果处理；写入成功本身不代表远端核验成功。网络查询有超时上限，失败状态不能转换成 `UP_TO_DATE`。版本使用包的规范三段数字格式，比较数值而非字符串，不发出降级提示。
 
 ### Inline Choice
 
@@ -138,7 +138,7 @@
 
 四个选项为“现在升级、以后一直自动升级、暂不、不再询问”。提问使用宿主工具；工具不可用但可以交互时，用同样选项等待明确回答。无回答、取消或无法交互时不安装、不保存偏好，返回原任务或报告等待选择。
 
-“以后一直自动升级”先通过 `parax-config.ts set auto_upgrade true` 保存，成功才宣称偏好生效并继续。“不再询问”保存 `update_check false`，只关闭自动检查；用户主动升级仍可用，重新开启使用 `set update_check true`。写入失败报告真实结果，不声称已保存。
+“以后一直自动升级”先通过 `parax-config.ts set auto_upgrade true` 保存，再进入本次升级；保存成功才宣称偏好生效，失败就说明偏好没有保存，本次升级照常进行。“不再询问”保存 `update_check false`，只关闭自动检查；用户主动升级仍可用，重新开启使用 `set update_check true`。写入失败报告真实结果，不声称已保存。
 
 “暂不”使用 `parax-upgrade-check.ts --snooze <new>`，新版本来自本次有效提示，不由模型编造。消费 `SNOOZED <version> <level> <duration-seconds>`：同一版本依次暂缓 24 小时、48 小时、一周，后续保持一周；新版本从第一级开始。保存须成功，才告知确切时长。状态修改由检查器加锁并原子写入，模板不另写同一文件。
 
@@ -148,7 +148,7 @@
 
 调用 `bun "${PARAX_ROOT}/bin/parax-upgrade.ts"`。生产入口先读取 Setup 的受管标记与实际包信息，再读取各 Runtime 的实际版本，以其中最低的作为旧版本；提示行里的旧版本不代替实际安装版本。
 
-正式来源为 `{method:"git", source:<absolute-path>}` 或 `{method:"npm", mode:"global"|"npx"}`。`package` 只属于 Setup 输入兼容，由 Setup 的 ownership writer 归一为 npm global；不作为缺失 ownership 的兜底。所有受管宿主必须同来源、同包身份，版本可以不同；不擅自把冲突宿主迁移到第一份来源，也不覆盖没有所有权依据的目录。
+正式来源为 `{method:"git", source:<absolute-path>}` 或 `{method:"npm", mode:"global"|"npx"}`。`package` 只属于 Setup 输入兼容，由 Setup 的 ownership writer 归一为 npm global；不作为缺失 ownership 的兜底。包身份只看包名，必须是 parax-skills；所有受管宿主必须同来源、同包身份，版本可以不同；不擅自把冲突宿主迁移到第一份来源，也不覆盖没有所有权依据的目录。
 
 普通 npm/Git 命令可使用用户已配置的认证环境；认证失败就报告，不读取或复制凭证，不代为登录、换密钥或调整仓库信任。
 
@@ -156,7 +156,7 @@
 
 | Source | Execution | Verification |
 |---|---|---|
-| npm global | 查询本地包名对应的 description 与最新版本；安装已核实的具体版本；从 `npm root --global` 的该包执行 `setup.ts --repair --quiet` | 包身份相同，安装及 Repair 均成功，每个受管 Runtime 等于目标版本，来源仍是 npm global |
+| npm global | 查询 parax-skills 的最新版本；安装已核实的具体版本；从 `npm root --global` 的该包执行 `setup.ts --repair --quiet` | 包身份相同，安装及 Repair 均成功，每个受管 Runtime 等于目标版本，来源仍是 npm global |
 | npx | 同样核实包身份和版本；使用 `npx --yes --package=<name>@<verified-version> parax setup --repair --quiet` | 新包只更新持久 Runtime，来源仍是 npx；不改成全局安装 |
 | Git | 从记录的绝对 source 读取包身份与真实 upstream；`fetch --no-tags` 后核实目标提交和包；可快进时推进到该提交，再执行该源的 `setup --repair --quiet` | 工作树干净，来源身份相同，目标版本更高，快进关系成立，全部 Runtime 等于目标版本且保留 source |
 
@@ -207,11 +207,11 @@ npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE`
 | 缓存坏、过期、本地版本不符或时间无效 | 重新检查 | 严格缓存解析 | 不使用不适用缓存 |
 | 缓存写入失败 | 说明未缓存，按真实查询结果处理 | 缓存 writer | 不将缓存写入结果当远端核验结论 |
 | --force 清理失败 | 说明清理失败，仍绕过缓存与暂缓 | 强制检查分支 | 不回用残留缓存，不修改持久偏好 |
-| 远端身份不符、版本非法或不更高 | 不发新版本提示 | 包身份核验与数值版本比较 | 错误不缓存成 UP_TO_DATE，不降级 |
+| 远端版本非法或不更高 | 不发新版本提示 | 数值版本比较 | 错误不缓存成 UP_TO_DATE，不降级 |
 | 自动升级已启用 | 告知后进入升级器 | 当前进程环境或持久配置 | 只省问题，保留所有核验与权限 |
 | 四选一未答、取消或无法交互 | 不安装、不保存 | 宿主提问或同义消息等待 | 不代选、不重复发问 |
 | 选择现在升级 | 执行一次 | 生产升级器 | 无自动重试 |
-| 选择一直自动升级 | 先保存，再执行 | config set auto_upgrade true | 保存失败停止，不谎称生效 |
+| 选择一直自动升级 | 先保存，再执行 | config set auto_upgrade true | 保存失败如实说明、不谎称生效，本次升级照常进行 |
 | 选择暂不 | 保存本版本暂缓 | --snooze，读取 SNOOZED | 同版本 24h/48h/7d，新版本重置；失败不宣称已保存 |
 | 选择不再询问 | 关闭自动检查并返回 | config set update_check false | 失败照实报；直接调用仍可用 |
 | 安装缺失、标记无效、多宿主来源或包身份冲突 | 停止升级 | ownership 与实际包核验 | 不猜来源、不覆盖非受管目录 |
@@ -248,4 +248,4 @@ npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE`
 
 生产升级命令用 `test/upgrade-modes.test.ts`、`test/upgrade-identity-run.test.ts`、`test/upgrade-install-repair.test.ts` 的受控来源与子进程方式验证；缓存、暂缓、强制检查和通知用 `test/upgrade-check.test.ts`。覆盖 Branches 的真实分支，尤其独立不重复问、两行共存、npm 提示不冒充 Git 来源、源已新但 Runtime 仍旧、失败回滚范围和已验证升级后的收尾失败。
 
-浏览器阶段用 daemon/CLI 测试的受控状态与 HTTP 响应，核对无进程、同版、旧版空闲、忙碌、状态失败和 stop 失败，不用真实用户浏览器会话作为夹具。测试隔离 HOME、TMPDIR 和对应状态目录，不更新真实安装或远端仓库。
+浏览器阶段用 daemon/CLI 测试的受控状态与 HTTP 响应，核对无进程、同版、旧版空闲、忙碌、状态失败和 stop 失败，不用真实用户的浏览器会话做测试。测试隔离 HOME、TMPDIR 和对应状态目录，不更新真实安装或远端仓库。

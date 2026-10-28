@@ -31,7 +31,7 @@ SECTION_INDEX → 非 Claude → 空
 
 ## Dependencies
 
-现有 skills/<skill>/sections/manifest.json 和 .md.tmpl；主构建器负责递归解析。
+各 Skill 的 skills/<skill>/sections/manifest.json 和 .md.tmpl；主构建器负责递归解析。
 
 ## Tests
 

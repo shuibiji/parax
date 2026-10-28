@@ -34,7 +34,7 @@ codex（通用版）：
 |---|---|---|---|
 | 上下文里没有选中的 Plan | 各项检查都跳过 | 两个版本 | `test/gen-exit-plan-mode-gate.test.ts`：两个版本都写明没有 Plan 时跳过 |
 | 有 Plan 但某项没通过 | 先补做缺的工作，不调用 ExitPlanMode | 两个版本 | `test/gen-exit-plan-mode-gate.test.ts`：没通过时阻止退出 |
-| plan-eng-review、plan-case-review | 写记录命令是 write | genExitPlanModeGate 的规划评审分支 | `test/gen-exit-plan-mode-gate.test.ts`：四个规划评审的既有写记录命令 |
+| plan-eng-review、plan-case-review | 写记录命令是 write | genExitPlanModeGate 的规划评审分支 | `test/gen-exit-plan-mode-gate.test.ts`：四个规划评审的写记录命令 |
 | plan-review、plan-design-review | 写记录命令是 write-<skill> "$PLAN_FILE" | 同上 | 同上 |
 | 四个规划评审的报告结尾 | 两种固定写法之一 | 同上 | `test/gen-exit-plan-mode-gate.test.ts`：结尾状态行和 render-report 输出 |
 | codex | 通用版六项 | `genExitPlanModeGate("codex")` | `test/gen-exit-plan-mode-gate.test.ts`：通用版六项 |

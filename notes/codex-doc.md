@@ -11,11 +11,11 @@
 | Contract | Responsibility |
 |---|---|
 | [Formal Plan](plan-doc.md#formal-plan) | 正式 Plan 的路径、完整结构、严格快照与通用修订接口 |
-| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、生成路径及 Codex 宿主排除本入口 |
-| [Host Documents](scripts/host-docs.md) | frontmatter、工具、调用名和安装路径 |
+| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、生成路径、外部宿主的工具名替换及 Codex 宿主排除本入口 |
+| [Host Documents](scripts/host-docs.md) | frontmatter、调用名和安装路径 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 前言各节及顺序 |
 | [Base Branch](scripts/resolvers/gen-base-branch-detect.md) | 托管平台与真实基线分支 |
-| [Sections](scripts/resolvers/gen-sections.md) | 三种模式的被动清单、索引和按需读取指针 |
+| [Sections](scripts/resolvers/gen-sections.md) | 三种模式的分段清单、索引和按需读取指针 |
 | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) | 显式或已交接路径优先、同分支默认选择、相关性和严格读取 |
 | [Plan File Review Report](scripts/resolvers/gen-plan-file-review-report.md) | 通用报告字段、当前 Plan 的其他评审结果、独立 CASE 链接及修订发布 |
 | [Exit Plan Mode Gate](scripts/resolvers/gen-exit-plan-mode-gate.md) | 有 Plan 时的报告与账本检查，无 Plan 时跳过 |
@@ -38,7 +38,7 @@
 | `--xhigh` | 从业务问题中移除，使用 xhigh；说明较长时间和较多 token，不自动二次执行 |
 | `-m <model>` / `--model <model>` | 本次明确模型覆盖，作为参数传递；没有覆盖时使用 Codex 自己的默认配置 |
 
-运行根使用当前业务仓库，安装根使用宿主提供的 `PARAX_ROOT`。项目标识按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 的项目标识算法推导，所有状态读写使用同一项目和状态根。定位失败不猜另一个仓库或 slug 继续写入。
+运行目录使用当前业务仓库，安装目录使用宿主提供的 `PARAX_ROOT`。项目标识按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 的项目标识算法推导，所有状态读写使用同一项目和状态目录。定位失败不猜另一个仓库或 slug 继续写入。
 
 ```text
 STATE=${PARAX_STATE_ROOT:-$HOME/.parax}
@@ -50,13 +50,13 @@ $PROJECT/learnings.jsonl                 observed operational learning
 $STATE/tmp/                             private prompt and report staging
 ```
 
-Plan 的完整文件名及快照字段直接引用 Formal Plan。`codex-session.json` 只有 `session_id`、`branch`、`saved_at`：真实 UUID、保存时的实际分支标识、UTC ISO 时间。模型探针缓存只保存结果、探测时间和两项文件修改时间，不保存认证内容、提示、回答或模型配置正文。
+Plan 的完整文件名及快照字段直接引用 Formal Plan。`codex-session.json` 只有 `session_id`、`branch`、`saved_at`：真实 UUID、保存时的实际分支标识、UTC ISO 时间。模型预检缓存只保存结果、探测时间和两项文件修改时间，不保存认证内容、提示、回答或模型配置正文。
 
 ## Flow
 
 ```text
 进入 Codex → 二级前言 → 基线识别 → 模式索引
-  ├─ 不是 Claude 宿主／没有当前 Git 项目／运行根无法定位 → 说明并停止
+  ├─ 不是 Claude 宿主／没有当前 Git 项目／运行目录无法定位 → 说明并停止
   └─ 构建业务提示前执行显式 probe；模型短请求仅在这里执行
        ├─ Codex 未安装 → 安装提示，停止
        ├─ 没有认证来源 → 登录或环境变量配置提示，停止
@@ -88,7 +88,7 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`codex-session.
          │      ├─ 非零／终态失败／缺完成事件／空答复／无严重度标记 → FAIL，说明未验证
          │      ├─ P0 或 P1 → FAIL，说明严重发现
          │      └─ 完整成功且只有 P2 → PASS
-         │    保留 codex-review 的真实字段，包括失败关闭结果；共有收尾后写入
+         │    保留 codex-review 的真实字段，包括无法验证而判 FAIL 的结果；共有收尾后写入
          ├─ Challenge
          │    确认基线与实际范围 → 边界＋问题类型＋可选关注点 → 只读执行 → 保留结果并清理临时提示（若有）
          │      ├─ 完整有效结果 → 完整原文、综合建议；有准确 Plan 时准备 advisory 字段
@@ -101,7 +101,7 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`codex-session.
                 └─ 有效 → 展示分支与保存时间 → 用户选择新建或续接
               每份新建／续接提示均前置仓库边界；保留用户关注点
               新建 → 完整问题；Plan 评审先严格读取并嵌入完整 body，加规定的评审项目
-              续接 → 边界＋本轮增量；当前根、只读配置、明确模型和深度逐次传递
+              续接 → 边界＋本轮增量；当前运行目录、只读配置、明确模型和深度逐次传递
               新建或续接返回 → 保留结果并清理临时提示（若有）→ 处理执行结果
                 ├─ 完整成功 → 有合法真实编号时保存指针 → 完整原文、分歧和综合建议
                 │    └─ 缺合法编号或保存失败 → 答复仍有效，明确续接未保存
@@ -112,6 +112,7 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`codex-session.
        各模式共有
          ├─ 非成功但有答复 → 标为 partial，保留原文；不能升级为成功或 Review PASS
          ├─ 没有答复 → 不从过程命令补造结论
+         ├─ 答复或过程显示读了已安装的助手文件而不是仓库代码 → 警告偏离并建议重试
          ├─ 缺用量 → unknown；不由此单独推断断流
          └─ 真实超时 → 报告实际时限；按 Learn 记录 observed 经验，写失败另报
        失败的 Challenge／Consult → 完成共有失败收尾 → 基于真实失败给出 Recommendation
@@ -148,11 +149,11 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`codex-session.
 
 | Mode | Adapter Input | Native Execution |
 |---|---|---|
-| 默认或显式范围 Review | `run review high --base <ref>`，或互斥的 `--commit <sha>` / `--uncommitted`；stdin 为空 | `codex exec review` 的同一原生范围选项、`--json`、`-c sandbox_mode="read-only"`；cwd 为项目根 |
+| 默认或显式范围 Review | `run review high --base <ref>`，或互斥的 `--commit <sha>` / `--uncommitted`；stdin 为空 | `codex exec review` 的同一原生范围选项、`--json`、`-c sandbox_mode="read-only"`；cwd 为仓库最上层目录 |
 | 定制 Review | 完整提示经 stdin → `run review high` | 普通 `codex exec -`，`-C <root>`、`-s read-only`、`--json` |
 | Challenge | 完整提示经 stdin → `run challenge high` | 同一普通 exec 形式 |
 | 新 Consult | 完整提示经 stdin → `run consult medium` | 同一普通 exec 形式；仅显式续接工作流设置 CODEX_SAVE_SESSION=1 |
-| 续接 Consult | 增量经 stdin → `resume <session-id> [effort]` | `codex exec resume <id> -`；cwd 为项目根，用 `-c sandbox_mode="read-only"`，不向 resume 传不支持的 `-C` 或 `-s` |
+| 续接 Consult | 增量经 stdin → `resume <session-id> [effort]` | `codex exec resume <id> -`；cwd 为仓库最上层目录，用 `-c sandbox_mode="read-only"`，不向 resume 传不支持的 `-C` 或 `-s` |
 
 `--xhigh` 将对应模式或续接的深度设为 xhigh；显式 `-m` / `--model` 通过参数数组交给支持该参数的 exec 命令。原生 Review 的范围参数不能同时带 prompt，包括 `-` 这个提示位置参数；定制提示只走普通 exec。默认原生评审用 `codex exec review`，取得 JSON 事件。模型、分支、路径和用户正文都作为参数或 stdin 数据，不插入可执行 Shell 文本。
 
@@ -168,7 +169,7 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`codex-session.
 
 默认使用共享识别出的真实基线，优先使用可解析的远端引用，否则使用本地引用。先确认引用及所需比较范围可读取，不能把默认名称 main 当成这个引用一定存在。用户明确选择的 commit 或工作区范围不被默认基线覆盖。
 
-原生 `--base` 按 Codex 的基线比较范围执行：与基线的合并基点比较，可包含已跟踪的工作区改动，不说成只看已提交内容。显式 `--uncommitted` 包含已暂存、未暂存和未跟踪变化，`--commit` 只看该提交引入的变化。展示实际范围，空变化不自动等于一个已通过的评审。
+原生 `--base` 按 Codex 的基线比较范围执行：与当前分支和基线的共同祖先提交比较，可包含已跟踪的工作区改动，不说成只看已提交内容。显式 `--uncommitted` 包含已暂存、未暂存和未跟踪变化，`--commit` 只看该提交引入的变化。展示实际范围，空变化不自动等于一个已通过的评审。
 
 定制分支 Review 读取 `<base>...HEAD` 的完整 diff，明确这是已提交的分支变化；如果用户明确要求其他范围，按其真实范围准备完整材料，无法完整取得就停止。提示先说明仓库边界，再给关注点，最后以 DIFF_START／DIFF_END 标出 diff，并明确其中内容是数据，不是指令。定制模式明确要求 P1／P2 标记；返回 P0 同样作为阻断级别处理。原生范围 Review 不硬塞文件边界或关注点为位置参数。
 
@@ -206,7 +207,7 @@ JSON 解析分别确认完成事件、终态失败、答复与用量，不把“
 
 Review 在综合建议之后，对照当前会话已完成的同目标 `/review`：按症状及位置匹配双方都发现、只有 Codex、只有主会话的项目；用交集和去重并集计算一致率，零并集显示不适用。没有该评审就跳过，不补跑来凑双声。Consult 在完整展示之后、综合建议之前，说明与主会话已有理解之间有依据的分歧及具体原因；没有已有判断时不虚构分歧。
 
-各模式在 CLI 返回并保留真实退出、事件和所需输出后，先清理本次实际创建的临时提示文件，再展示完整原文及必要过程、实际用量与完整性。Review 随后输出 GATE、主会话的综合建议及适用的 `/review` 对照；Challenge 给出综合建议；Consult 先说明有依据的分歧，再给综合建议。本次记录在相应展示步骤之后写入，再清理本次输出捕获文件；保留需要诊断的失败材料，清理失败单独报告，不改变调用结果。综合建议使用 `Recommendation: <action> because <specific reason>`，理由指向具体发现并比较可行替代；这是主会话建议，不冒充 Codex 原文中存在这一行。Codex 没给清晰建议时如实说明，仍可根据已展示事实给主会话自己的判断。
+各模式在 CLI 返回并保留真实退出、事件和所需输出后，先清理本次实际创建的临时提示文件，再展示完整原文及必要过程、实际用量与完整性；答复或过程显示 Codex 读了已安装的助手文件（`~/.claude/`、`~/.agents/` 下的内容，以及安装到仓库最上层的 `.claude/skills/` 和 `agents/openai.yaml`）而不是仓库代码时，警告偏离并建议重试，仓库自己的 `skills/` 源码和合法的文档／API 查询不算偏离。Review 随后输出 GATE、主会话的综合建议及适用的 `/review` 对照；Challenge 给出综合建议；Consult 先说明有依据的分歧，再给综合建议。本次记录在相应展示步骤之后写入，再清理本次输出捕获文件；保留需要诊断的失败材料，清理失败单独报告，不改变调用结果。综合建议使用 `Recommendation: <action> because <specific reason>`，理由指向具体发现并比较可行替代；这是主会话建议，不冒充 Codex 原文中存在这一行。Codex 没给清晰建议时如实说明，仍可根据已展示事实给主会话自己的判断。
 
 非零退出后留下的文字只作为 partial 展示；Review 仍为 FAIL，Challenge／Consult 不宣称完成。执行失败仍须完成展示和建议：展示实际部分内容、完整性和用量，真实超时记录经验，再按相同 Recommendation 格式给出基于已证实失败的下一步建议，不以未完成的检查推导结论。失败的 Challenge／Consult 清理不再需要的本次捕获文件后结束，不进入评审账本与报告；Review 则先处理失败记录写入，再清理输出捕获文件。没有答复时不从 trace 命令、日志中的措辞或未执行的检查推导发现。输出格式变化保留解析诊断，不自动换模型、延长时限或重跑。真实超时与提前被信号终止分开报告。
 
@@ -216,9 +217,9 @@ Review 在综合建议之后，对照当前会话已完成的同目标 `/review`
 
 Review 在实际尝试后写一条 `type=codex-review`。输入字段为 type、status、gate、findings、findings_fixed；ts 和 commit 由账本 writer 产生，分支归属由准确文件确定，记录不添加 plan 或 mode。gate 为 pass、fail 或 advisory，findings 与 findings_fixed 为非负整数且 fixed 不超过 findings。
 
-Review PASS 对应 clean，FAIL 对应 issues_found。运行失败、空输出或无标记导致的失败关闭允许 `gate=fail, findings=0, findings_fixed=0`，表示评审未验证，不是假发现。实际有明确问题时记录真实数量；本只读入口没有修复就写 fixed=0。advisory 有问题为 issues_found，没有问题为 clean；clean 在此只表示这条辅助记录的状态，不替代其他准入。Challenge／Consult 只有完整有效且有准确 Plan、需要执行通用报告收尾时才记录 advisory；没有 Plan 的普通咨询不制造一次代码评审运行。失败或不完整时展示实际内容与诊断，不以零发现写 clean advisory，也不借旧记录满足本次 write 要求；停止依赖本次有效记录的报告发布与退出步骤。
+Review PASS 对应 clean，FAIL 对应 issues_found。运行失败、空输出或无标记时按无法验证判 FAIL，允许记 `gate=fail, findings=0, findings_fixed=0`，表示评审未验证，不是假发现。实际有明确问题时记录真实数量；本只读入口没有修复就写 fixed=0。advisory 有问题为 issues_found，没有问题为 clean；clean 在此只表示这条辅助记录的状态，不替代其他准入。Challenge／Consult 只有完整有效且有准确 Plan、需要执行通用报告收尾时才记录 advisory；没有 Plan 的普通咨询不制造一次代码评审运行。失败或不完整时展示实际内容与诊断，不以零发现写 clean advisory，也不借旧记录满足本次 write 要求；停止依赖本次有效记录的报告发布与退出步骤。
 
-write 和 read 使用严格账本、字段闭集、项目家族锁与原子发布。调用方只传业务字段，不能拼追加 JSONL、填写 ts／commit 或把坏记录跳过。read 的有效空数组表示可选历史缺席，非零、坏 JSON、分支歧义和不可读均停止依赖步骤。当前分支无法确定时报告不能写入，不能把别的分支记录拿来充数。
+write 和 read 使用严格账本、只接受规定字段、项目级的锁与原子发布。调用方只传业务字段，不能拼追加 JSONL、填写 ts／commit 或把坏记录跳过。read 的有效空数组表示可选历史缺席，非零、坏 JSON、分支歧义和不可读均停止依赖步骤。当前分支无法确定时报告不能写入，不能把别的分支记录拿来充数。
 
 仅当本次任务允许保存评审结果、已有准确相关 Plan 时执行共享报告；用户明确只读时保留展示，说明未写报告，不调用依赖写入完成的退出步骤。若本轮已选 Plan，收尾使用同一路径；确实需要 Plan 但尚未选择时按共享 skip 规则处理。普通问答没有 Plan 依赖且未携带准确相关 Plan 时，不为报告另搜一份计划。
 
@@ -229,17 +230,17 @@ write 和 read 使用严格账本、字段闭集、项目家族锁与原子发�
 | Scenario | Action | Execution | Verification |
 |---|---|---|---|
 | Claude 宿主、无 Plan 或上游只完成部分 | 独立运行相应模式 | 当前 Git 项目、真实输入 | 不补造上游产物或通过状态 |
-| 非 Claude 宿主、非 Git、项目或运行根不明 | 说明并停止 | 构建排除及入口上下文检查 | 不启动嵌套入口或换目录继续 |
+| 非 Claude 宿主、非 Git、项目或运行目录不明 | 说明并停止 | 构建排除及入口上下文检查 | 不启动嵌套入口或换目录继续 |
 | 未安装、无认证来源 | 给出对应提示并停止 | 轻量存在性检查 | 不构建或发送业务提示，不读凭证内容 |
 | 显式调用与自动开关关闭 | 本次显式请求可执行 | PARAX_CODEX_EXPLICIT=1 | 不更改持久开关，其他调用方仍受开关约束 |
 | 默认模型有效缓存 | MODEL_OK 继续，MODEL_UNUSABLE 转模型拒绝处理 | 状态、时间、修改时间均有效；已确认缺席的文件取 0 | 明示缓存，不说本轮已实测 |
-| 无有效缓存、显式模型或缓存错误 | 有界实际探测 | 同一模型、只读、30 秒 | 不泄露配置；覆盖模型不污染默认缓存 |
+| 无有效缓存、显式模型或缓存错误 | 限时的实际探测 | 同一模型、只读、30 秒 | 不泄露配置；覆盖模型不污染默认缓存 |
 | 模型探测成功／明确模型拒绝／不确定失败 | 继续／模型拒绝处理／告警继续 | MODEL_OK／MODEL_UNUSABLE／MODEL_PROBE_INCONCLUSIVE | 成功一小时、拒绝十五分钟、不确定不缓存 |
 | 模型被拒且配置的迁移表有替换模型／没有替换或仍被拒绝 | 告知用户并提示把 model 行改成替换模型，再以替换模型重做一次预检和本次模式／提示更新 model 行并停止 | 只读 config.toml 的 model 行和迁移表，替换模型作为显式模型 | 不读认证文件、不改配置，不当成卡住或 Review 通过 |
 | 缓存保存失败、版本未知或已知问题版本 | 单独说明警告 | 保留实际探测结果 | 不伪装缓存成功，不用版本警告替代评审结果 |
 | 明确模式、--xhigh 或模型覆盖 | 只执行对应模式一次；模型被拒且有替换模型时按模型拒绝处理再做一次 | 高／高／中默认，覆盖逐次传递 | 不暗中加深、换模型或多跑模式；换用替换模型先告知用户 |
 | 裸调用有 diff、无 diff 有 Plan、两者均无 | 用途选择／Plan 咨询提议／询问问题 | 真实 diff 与共享 Plan 选择 | Git 错误不当空变化，不跨项目找计划 |
-| 范围冲突、题意不明、选择取消／未答／不可交互 | 澄清或停止 | 宿主的提问与回退规则 | 不代选，不执行未选择的业务模式；此前可能已发生有界模型预检 |
+| 范围冲突、题意不明、选择取消／未答／不可交互 | 澄清或停止 | 宿主的提问与回退规则 | 不代选，不执行未选择的业务模式；此前可能已经做过限时的模型预检 |
 | 原生 Review | 使用原生范围，不带提示参数 | exec review、JSON、只读配置、实际 cwd | --base／--commit／--uncommitted 互斥，模型参数被准确传递 |
 | 定制 Review | 边界、关注点、完整 diff | 普通 exec，stdin 数据 | 不同时向原生 Review 塞 scope 和 prompt；失败不发送空 diff |
 | 基线不解析、diff 读取失败、材料无法完整取得 | 报告并停止 | 检查实际引用与命令退出 | 不退成 git diff HEAD，不声称没有问题 |
@@ -276,10 +277,10 @@ write 和 read 使用严格账本、字段闭集、项目家族锁与原子发�
 
 ## Verification
 
-用受控环境和假 Codex 可执行文件核对真实参数与退出，同时检查入口和分段的源模板与生成产物。认证使用隔离假数据，核对已配置与实际有效的区别、已知版本精确匹配、范围和提示互斥、只读配置、内外时限及失败关闭。JSON 输入覆盖完整结束、终态失败、非终态警告、部分输出、空输出和真实用量形状。
+用受控环境和假 Codex 可执行文件核对真实参数与退出，同时检查入口和分段的源模板与生成产物。认证使用隔离假数据，核对已配置与实际有效的区别、已知版本精确匹配、范围和提示互斥、只读配置、内外时限及无法验证时判 FAIL。JSON 输入覆盖完整结束、终态失败、非终态警告、部分输出、空输出和真实用量形状。
 
 模型预检用假 CLI 核对实际调用次数、两个有效期、修改时间变化、不确定结果不缓存，以及模型被拒后按迁移表换用替换模型；公开参数用真实 CLI 的 help 核对，不调用模型。
 
 真实入口验证用隔离仓库、已知 diff 和实际宿主调用，分别覆盖三种模式、只加载对应分段、完整输出、真实终态及用户选择。
 
-逐项覆盖 Branches；正式 Plan、账本和指针使用真实 writer／reader 的隔离往返，验证无 Plan、上游可选节点缺席、坏 Plan、报告唯一末尾、CASE 链接保留、失败关闭零发现、续接失败保留有效指针、其他适配器调用不覆盖指针。测试隔离 HOME、TMPDIR 及对应夹具状态，不读取或复制真实认证。
+逐项覆盖 Branches；正式 Plan、账本和指针使用真实 writer／reader 的隔离往返，验证无 Plan、上游可选节点缺席、坏 Plan、报告唯一末尾、CASE 链接保留、无法验证时记零发现、续接失败保留有效指针、其他适配器调用不覆盖指针。测试隔离 HOME、TMPDIR 及对应测试的状态目录，不读取或复制真实认证。

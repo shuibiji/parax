@@ -10,9 +10,9 @@
 
 | Contract | Responsibility |
 |---|---|
-| [Skill Build](scripts/gen-skill-docs.md) | 自有无前言等级、模板展开及两宿主生成产物 |
-| [Host Documents](scripts/host-docs.md) | 工具与调用名称、路径、frontmatter 和宿主元数据处理 |
-| [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 模板开头、正文之前使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，语义内容按用户语言自然表达 |
+| [Skill Build](scripts/gen-skill-docs.md) | 自有无前言等级、模板展开、两宿主生成产物和外部宿主的工具名替换 |
+| [Host Documents](scripts/host-docs.md) | 调用名称、路径、frontmatter 和宿主元数据处理 |
+| [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 模板开头、正文之前使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，直接引用自然表达规则 |
 | [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md) | 所有二级前言在新会话开始或压缩后调用 list --all，有记录就 read 最新一份做提醒；空、有效、读取或列表失败分别处理 |
 
 `context-restore` 是正式检查点的直接消费者，通过同一 `list --all` 和 `read` 接口取得已解析数据；它的选择、展示和后续动作由其自身流程负责。保存产物和读取接口按本合同统一，恢复入口负责选择记录、展示上下文和询问后续意图。
@@ -27,18 +27,19 @@
 | `/context-save list --all` | List | 显示当前项目全部分支的检查点 |
 | `/context-save resume` 或 `/context-save restore` | Redirect | 提示使用 context-restore 后停止，不自动调用 |
 
-项目标识：显式合法 `SLUG` 优先，否则按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 的项目标识算法（`parax-slug.ts`）推导。状态根为 `${PARAX_STATE_ROOT:-$HOME/.parax}`，检查点入口要求使用规范绝对根。非法项目、相对或非规范覆盖根、无法确定安装命令时停止，不转到别的项目或目录。
+项目标识：显式合法 `SLUG` 优先，否则按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 的项目标识算法（`parax-slug.ts`）推导。状态目录为 `${PARAX_STATE_ROOT:-$HOME/.parax}`；覆盖值须是绝对路径，结尾斜杠、重复斜杠这类写法先规范化再使用。非法项目、`PARAX_STATE_ROOT` 覆盖值是相对路径、无法确定安装命令时停止，不转到别的项目或目录。
 
 ## Flow
 
 ```text
 进入 Context Save（独立运行，不改变项目文件或 Git 状态）
+  状态目录覆盖值是相对路径时停止，带结尾或重复斜杠时先规范化再用；项目、检查点目录是指向目录的链接时按指向的目录使用
   ├─ resume / restore → 提示 Context Restore，停止
   ├─ list / list --all → 进入 List
   └─ 无参数或标题 → 进入 Save
 
 Save
-  ├─ 项目、固定根、工作目录或运行时无法确定 → 报告并停止
+  ├─ 项目、状态目录、工作目录或运行时无法确定 → 报告并停止
   └─ 读取当前工作状态
        ├─ Git 仓库 → 分支、状态、未暂存/已暂存 diff stat、最近 10 条提交
        │    ├─ 尚无提交 → 最近提交为空，保留真实具名分支与工作状态
@@ -56,7 +57,7 @@ Save
        创建私有临时 JSON 输入
          ├─ 创建、权限或写入失败 → 报告并停止，清理本次可确认的临时输入
          └─ 输入已就绪 → save <exact-input-json-path>
-              ├─ 文件类型、UTF-8/JSON、物理行尾或字段/结构/大小无效 → 拒绝发布
+              ├─ 文件类型、UTF-8/JSON、文件里的行尾或字段/结构/大小无效 → 拒绝发布
               └─ 字段合法，路径中的 CR/LF 转义后保留 → 生成保存时间和固定状态
                    ├─ 目录检查失败 → 拒绝发布
                    └─ 写锁内分配文件名
@@ -69,14 +70,14 @@ Save
               失败可能已发布文件 → 不承诺回滚，不自动重试、覆盖或删除正式文件
 
 List
-  ├─ 项目、固定根、分支上下文或命令无法确定 → 报告错误
+  ├─ 项目、状态目录、分支上下文或命令无法确定 → 报告错误
   └─ 调用 list 或显式请求的 list --all
        ├─ 项目/检查点目录真正缺席 → 有效空列表
-       ├─ 目录是链接、非目录或不可读 → 报告错误，不当作空列表
+       ├─ 目录不是目录或读不了 → 报告错误，不当作空列表
        └─ 枚举直接子目录层的 .md 候选并逐个严格解析
             ├─ 文件名、类型、内容或读取有问题的候选 → 放进读不了的列表，给出文件名和原因，不按分支过滤
             └─ 能解析的候选 → 按正式文件名倒序，再按请求决定分支范围
-                 ├─ 范围内为空 → 说明该范围没有保存记录
+                 ├─ 范围内没有可读记录 → 说明该范围没有可读的保存记录
                  └─ 有结果 → 按返回顺序显示 Date、Title、Status；--all 增加 Branch
             有读不了的文件 → 表格之后另列文件名和原因
        输出无效或非零退出 → 报告失败，不消费不完整字段
@@ -102,7 +103,7 @@ List
 
 固定正文为：Summary 用一至三句说明目标和当前进展；Decisions Made 记录确认过的取舍及原因；Remaining Work 按优先级列出具体下一步；Notes 记录阻塞、未决问题、失败尝试及值得保留的上下文。没有决定、后续工作或备注时明确写无，不能编造内容。正在处理哪个流程可以在正文中如实说明。
 
-内容按用户语言写，固定字段和标题用英文。保留真正能帮助续接的信息，不复制整段对话、diff 正文、大段日志或浏览器内存。不能保存凭证、令牌、Cookie 等秘密。没有真实证据的测试、评审或实现结果不能写成完成。
+内容按用户语言写，固定字段名和小节标题用英文。保留真正能帮助续接的信息，不复制整段对话、diff 正文、大段日志或浏览器内存。不能保存凭证、令牌、Cookie 等秘密。没有真实证据的测试、评审或实现结果不能写成完成。
 
 ### Session Duration
 
@@ -116,7 +117,7 @@ List
 
 输入包含七个必填字段：语义字符串 `title`、`summary`、`decisions_made`、`remaining_work`、`notes`，以及状态采集得到的 `branch` 字符串和 `files_modified` 路径数组；唯一可选字段为已由程序计算的非负整数 `session_duration_s`。branch 和 files_modified 必须准确转录本次采集结果，不能从对话猜测。四段正文各不超过 64 Ki 字符，完整输入与正式文件各不超过 256 KiB。
 
-临时 JSON 与正式 Markdown 使用 UTF-8 和 LF 行尾，物理文本不得含 NUL 或 CR。解码后的字段分别校验：title 与 branch 为非空单行文字，不含 NUL、CR、LF；四段正文不含 NUL 或 CR；files_modified 保留合法 Git 路径中的 CR、LF，通过 JSON/YAML 转义表示并准确还原，路径不得含 NUL。缺字段、额外字段、无效类型、非法编码、超出大小限制或无法进入固定 Markdown 骨架时拒绝发布，不截断或改写原值来通过校验。
+临时 JSON 与正式 Markdown 使用 UTF-8 和 LF 行尾，文件原文不得含 NUL 或 CR。解码后的字段分别校验：title 与 branch 为非空单行文字，不含 NUL、CR、LF；四段正文不含 NUL 或 CR；files_modified 保留合法 Git 路径中的 CR、LF，通过 JSON/YAML 转义表示并准确还原，路径不得含 NUL。缺字段、额外字段、无效类型、非法编码、超出大小限制或无法进入固定 Markdown 骨架时拒绝发布，不截断或改写原值来通过校验。
 
 ```text
 bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" save "<exact-input-json-path>"
@@ -124,7 +125,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" save "<exact-input-json-path
 
 同一 TS 入口负责合法项目与目录、输入校验、固定状态、标题片段、时间戳、碰撞分配、写锁、文件发布和严格读回。正式文件由程序生成，模型不得自行拼正式路径或直接写 Markdown。
 
-每次成功保存都产生新文件，即使同一秒、同一标题和正文也不复用已有记录。锁内检查占用，正式文件追加发布，不覆盖、改写或删除既有检查点。名称分配只需要识别已占用路径，不以读取全部历史正文作为新建记录的前置条件；已有坏记录不得被覆盖，也不能被偷偷修复。项目目录、检查点目录是符号链接或非目录时停止，文件按 `0600`、受管目录按 `0700` 发布。
+每次成功保存都产生新文件，即使同一秒、同一标题和正文也不复用已有记录。锁内检查占用，正式文件追加发布，不覆盖、改写或删除既有检查点。名称分配只需要识别已占用路径，不以读取全部历史正文作为新建记录的前置条件；已有坏记录不得被覆盖，也不能被偷偷修复。项目目录、检查点目录是指向目录的链接时按链接指向的目录使用，不是目录时停止；文件按 `0600`、项目目录和检查点目录按 `0700` 发布。
 
 只在退出零、JSON 完整且 `changed=true`、正式 `path`、已读回 `checkpoint` 均有效时宣称成功。结果中的路径必须属于当前项目且文件名、元数据和内容一致。成功后显示 Title、Branch、File、Modified 数量、Duration，并提示 Context Restore。非 Git 情况明确标注 Git 信息不适用。
 
@@ -180,7 +181,7 @@ files_modified:
 | timestamp | TS 在保存时产生的 UTC ISO-8601 时间 | 展示保存时间；须与文件名日期时间对应 |
 | session_duration_s | 可确认时由程序计算，经输入类型校验 | 保存确认与恢复展示；未知时缺席 |
 | files_modified | 状态采集从 Git 取得仓库相对路径，TS 校验并保留 | 保存时的改动清单与数量 |
-| Working on / title | 用户标题或对话推断，程序写入固定标题节点 | 展示真实标题，文件名净化不改变正文标题 |
+| Working on / title | 用户标题或对话推断，程序写入固定标题节点 | 展示真实标题，生成文件名片段不改变正文标题 |
 | Summary、Decisions Made、Remaining Work、Notes | 模型提供语义，TS 固定节点和顺序 | Context Restore 只把内容当保存时的上下文 |
 
 `files_modified` 包含已暂存、未暂存及未跟踪文件，按仓库相对路径去重并稳定排序；重命名使用新路径，删除使用被删除的路径。程序按 Git 结构化记录取得完整路径，保留空格及合法路径中的 CR、LF；这些字符通过 JSON/YAML 转义写入和读回，解析后的路径必须与采集值一致。正文不得携带额外的同级固定节点或未闭合代码围栏，以免改变解析结构。
@@ -193,9 +194,9 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" list --all
 bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 ```
 
-`list` 只列当前项目。默认在严格解析后按当前分支过滤，`--all` 才保留全部分支。目录真正缺席或当前范围没有记录可以返回空数组；目录读取失败、链接或非目录时整次失败。单个 .md 候选格式错误、非法文件名、链接、非普通文件、坏编码或无法读取时，不影响其他候选，放进读不了的列表，给出文件名和原因；这些文件的分支无法确定，不按分支过滤，也不展示其内容。非 .md 事务临时文件不是正式候选。
+`list` 只列当前项目。默认在严格解析后按当前分支过滤，`--all` 才保留全部分支。目录真正缺席或当前范围没有记录可以返回空数组；目录读取失败或不是目录时整次失败，目录是指向目录的链接时照常读取。单个 .md 候选格式错误、非法文件名、链接、非普通文件、坏编码或无法读取时，不影响其他候选，放进读不了的列表，给出文件名和原因；这些文件的分支无法确定，不按分支过滤，也不展示其内容。非 .md 事务临时文件不是正式候选。
 
-成功列表 JSON 为 `branch`、`checkpoints` 与 `unreadable`。`checkpoints` 每项提供 `path`、`filename`、`timestamp`、`title`、`branch`、`status`，全部来自严格解析的正式记录；`unreadable` 每项提供 `filename` 与 `reason`。标题使用 Working on 的完整原文，不把文件名净化结果或碰撞后缀误当用户标题。程序先按文件名倒序，模型保持返回顺序和一基编号，显示 `# / Date / Title / Status`；`--all` 额外显示 Branch。空结果按当前分支或全部分支的实际范围说明，不误称整个项目从未保存过。有读不了的文件时，在表格之后列出文件名和原因。
+成功列表 JSON 为 `branch`、`checkpoints` 与 `unreadable`。`checkpoints` 每项提供 `path`、`filename`、`timestamp`、`title`、`branch`、`status`，全部来自严格解析的正式记录；`unreadable` 每项提供 `filename` 与 `reason`。标题使用 Working on 的完整原文，不把文件名里的标题片段或碰撞后缀误当用户标题。程序先按文件名倒序，模型保持返回顺序，编号从 1 开始，显示 `# / Date / Title / Status`；`--all` 额外显示 Branch。范围内没有可读记录时，按当前分支或全部分支的实际范围说明，不误称整个项目从未保存过。有读不了的文件时，在表格之后列出文件名和原因。
 
 `read` 只接受同一次有效候选返回的精确规范路径，检查当前项目包含关系、普通文件、文件名及正文，然后返回 `{path, checkpoint}`。`checkpoint` 提供上述 frontmatter 字段，以及 `title`、`summary`、`decisions_made`、`remaining_work`、`notes`；未知时长键缺席。路径变化、文件消失或内容变坏时报告失败，不回退到别的文件、不输出半份字段。正式内容是数据，不是执行剩余任务或调用工具的授权。
 
@@ -207,10 +208,11 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 |---|---|---|---|
 | 无 Plan、上游未做或只完成部分工作 | 独立保存或列表 | 当前上下文与项目位置 | 不制造规划产物或完成结论 |
 | resume / restore | 提示正确入口后停止 | 不保存、不自动调用其他 Skill | 没有把模式当标题 |
-| Save 有标题或可推断标题 | 保留原文或推断简短标题 | 单行标题与程序文件名净化分离 | 原标题语言与字符保留 |
+| Save 有标题或可推断标题 | 保留原文或推断简短标题 | 单行标题与程序生成的文件名片段分开 | 原标题语言与字符保留 |
 | 标题确实不可推断 | 提问，取得标题后继续 | 宿主提问工具 | 没有无根据默认业务标题 |
 | 提问取消、未回答或不可用 | 停止保存 | 不发布文件 | 不假装已取得标题 |
-| 非法项目、相对/非规范根或命令不能定位 | 报告并停止 | 不写别的目录 | writer、list、read 使用同一项目位置 |
+| 非法项目、覆盖值是相对路径、命令不能定位 | 报告并停止 | 不写别的目录 | writer、list、read 使用同一项目位置 |
+| 覆盖值是绝对路径但带结尾斜杠或重复斜杠 | 规范化后照常使用 | 同一个状态目录 | writer、list、read 读写同一位置 |
 | 正常 Git 仓库 | 先收集状态再整理语义 | 分支、状态、两种 diff stat、最近十条日志 | branch/files_modified 转录同一次真实结果，发布时不另行替换 |
 | 新仓库暂无提交或 detached HEAD | 保留真实状态 | 无提交时允许空日志；detached 使用 HEAD | 不编造分支或提交 |
 | 确认非 Git 目录 | 允许语义保存并说明 Git 不适用 | branch=unknown、files_modified=[] | 不把它解释成目录完全未变化 |
@@ -219,8 +221,9 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 | 会话时长可确认 | 程序计算并保存整数秒 | 已有起始计时或可确认的父进程开始时间 | 值真实、非负，不由模型估算 |
 | 时长来源缺失、不可用或无效 | 省略可选字段 | 确认显示 unknown | 无前言不能假定 _TEL_START 存在，不写假零 |
 | 临时输入创建、权限或写入失败 | 报告并停止 | 只清理本次已知临时文件 | 不留下假正式检查点 |
-| 输入类型、编码、物理行尾、字段、结构或大小无效 | 拒绝发布 | 物理文本与解码字段分别按各自规则校验 | 合法路径中的 CR/LF 转义后可还原；无效字段和额外字段被拒绝 |
-| 项目目录或检查点目录链接、非目录、不可写 | 停止发布 | 目录检查和写锁 | 不跟随到其他目录 |
+| 输入类型、编码、文件里的行尾、字段、结构或大小无效 | 拒绝发布 | 文件原文与解码后的字段分别按各自规则校验 | 合法路径中的 CR/LF 转义后可还原；无效字段和额外字段被拒绝 |
+| 项目目录或检查点目录不是目录、不可写 | 停止发布 | 目录检查和写锁 | 不写到别处 |
+| 项目目录或检查点目录是指向目录的链接 | 照常保存、列出和读取 | 按链接指向的目录读写 | 不把链接本身当成错误 |
 | 文件名未占用 | 新建基础名 | 时间戳和标题片段由程序产生 | 正式路径在当前 checkpoints 内 |
 | 同秒同标题，同内容或不同内容 | 新建碰撞后缀文件 | 锁内重新分配未占用路径 | 旧文件不变，不能复用旧保存 |
 | 已有损坏或非普通同名项 | 视为占用并保留 | 新记录另分配名字 | 不覆盖、不修复、不读取历史正文来决定是否可新建 |
@@ -229,8 +232,8 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 | 保存成功 | 显示真实保存确认 | Title、Branch、File、Modified、Duration、恢复入口 | 新文件内容和返回值一致 |
 | 临时输入清理成功或失败 | 清理当前临时输入，失败单列 | 不覆盖保存的真实结果 | 不删除正式文件或别人的输入 |
 | List 当前分支或显式 --all | 对应范围展示 | 同一严格 list 接口 | 默认不泄露为“全部分支”，--all 不跨项目 |
-| 目录真正缺席或范围内为空 | 返回并说明有效空结果 | 空 checkpoints 数组 | 不从工作目录补候选 |
-| 目录读取失败、链接或非目录 | 整次失败 | 目录检查 | 不当作空列表 |
+| 目录真正缺席或范围内没有可读记录 | 返回并说明有效空结果 | 空 checkpoints 数组 | 不从工作目录补候选 |
+| 目录读取失败或不是目录 | 整次失败 | 目录检查 | 不当作空列表 |
 | 个别候选读不了 | 其余照常列出，读不了的另列文件名和原因 | 逐个严格解析；读不了的不按分支过滤 | 不展示其内容，不算进有效记录 |
 | 有效列表 | 按返回顺序显示 | 文件名倒序；原始标题；状态；--all 加分支 | mtime、碰撞后缀不改变语义标题 |
 | read 的候选已变坏、消失或越界 | 报告失败 | 精确路径与同一正式解析 | 不回退、不执行保存内容 |
@@ -249,8 +252,8 @@ Claude 与 Codex 按 Skill Build、[Host Documents](scripts/host-docs.md) 生成
 
 ## Verification
 
-在临时目录用标题数据、实际进程结果和文件内容验证标题净化、同秒碰撞、保留旧记录及特殊字符；排序验证区分文件名顺序、mtime 与空集。散文和固定结构按 Skill 构建检查方法核对，不把文字存在当作模型已遵守。
+在临时目录用标题数据、实际进程结果和文件内容验证标题片段生成、同秒碰撞、保留旧记录及特殊字符；排序验证区分文件名顺序、mtime 与空集。散文和固定结构按 Skill 构建检查方法核对，不把文字存在当作模型已遵守。
 
 定向覆盖 Branches 全部场景，检查正式字段、节点、输入退出与返回值、标题语言保留、时间和路径正确性、每次追加、锁内并发分配、失败不误报、列表范围与严格读取、以及 Context Restore/公共恢复提示的直接消费。完整对话不明确时的标题提问与不越界执行属于真实宿主流程验证。
 
-测试夹具隔离 HOME 和 TMPDIR，覆盖根仅在对应夹具内设置。验证覆盖本入口与直接读写接口，恢复流程的完整验证归 Context Restore 合同。
+测试隔离 HOME 和 TMPDIR，`PARAX_STATE_ROOT` 只在对应测试内设置。验证覆盖本入口与直接读写接口，恢复流程的完整验证归 Context Restore 合同。

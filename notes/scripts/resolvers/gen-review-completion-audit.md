@@ -99,7 +99,7 @@ Step 8.1（genShipPlanVerification）：从这份 PLAN_PATH 本轮交付范围�
 | 具体路径缺文件 | 判 NOT DONE | 能访问该仓库时必须执行 [ -f ] | 独立测试核对缺失和可达条件 |
 | 仅要求文件存在 | 文件存在即 DONE | CROSS-REPO 的存在性分支 | 独立测试覆盖两种生成模式 |
 | 要求内容格式或功能 | 验证实际要求，不只查文件是否存在 | 沿用各自验证规则，存在不覆盖失败或不可验证 | 两种模式的输出规则反例 |
-| 外部格式检查 | 已有 validator 通过为 DONE，失败为 NOT DONE，没有为 UNVERIFIABLE | 读取目标项目已有脚本并运行 | 独立测试确认原有 validator 三分支保留 |
+| 外部格式检查 | 已有 validator 通过为 DONE，失败为 NOT DONE，没有为 UNVERIFIABLE | 读取目标项目已有脚本并运行 | 独立测试确认 validator 的三个分支 |
 | 访问不到兄弟仓库 | 判 UNVERIFIABLE 并给需检查的内容 | 不冒充路径已验证 | 逐句核对生成文本 |
 | 输出汇总 | 分母和各状态数均来自所列条目 | Review 示例 4/11 DONE；Ship 示例 4/10 DONE | 两种生成输出逐行统计，不只匹配固定数字 |
 | 基线解析不出 | 只把依赖差异的条目判为 UNVERIFIABLE | CROSS_REFERENCE（`:53`） | `test/gen-review-completion-audit.test.ts`：基线未知时不当作空差异 |
@@ -108,11 +108,11 @@ Step 8.1（genShipPlanVerification）：从这份 PLAN_PATH 本轮交付范围�
 | 后备待办 | 只用 check 退出 0 的 open 记录 | 同上 | `test/gen-review-completion-audit.test.ts`：待办只用解析结果 |
 | 待办解析失败 | 停止审计，不使用部分内容 | `parax-todos.ts check` | 独立测试核对失败路径 |
 | 三个后备来源都没有 | 跳过审计 | 同上 | `test/gen-review-completion-audit.test.ts`：没有来源时跳过 |
-| 来源是 plan 的差异 | 记经验，失败按 Capture Learnings 核实保存情况并停下 | REVIEW_TAIL（`:229`）及既有经验读取接口 | `test/gen-review-completion-audit.test.ts`：只为 plan 来源记经验；非零不被描述为没有写入 |
+| 来源是 plan 的差异 | 记经验，失败按 Capture Learnings 核实保存情况并停下 | REVIEW_TAIL（`:229`）及经验读取接口 | `test/gen-review-completion-audit.test.ts`：只为 plan 来源记经验；非零不被描述为没有写入 |
 | 高影响差异选 B | 逐条按 add 模式写待办 | 同上 | `test/gen-review-completion-audit.test.ts`：推迟时嵌入 add 规则 |
 | review 关卡 | 只作信息展示；高影响差异才提问 A/B/C；UNVERIFIABLE 写明手工检查，不逐条确认 | REVIEW_GATE（`:304`） | `test/gen-review-completion-audit.test.ts`：review 关卡 |
 | ship 读父流程确定的 Plan | 只读 PLAN_PATH，读不了不输出计数 | SHIP_HEAD（`:327`） | `test/gen-review-completion-audit.test.ts`：ship 只读父流程确定的 Plan |
-| Ship 的 CASE 场景 | 交 Step 9 读取并检查这份 Plan 对应的独立 CASE，本审计不重复计数 | 沿既有独立 CASE 来源和职责分工 | 不要求嵌入 PARAX CASE REPORT，不将同一场景重复计入完成度 |
+| Ship 的 CASE 场景 | 交 Step 9 读取并检查这份 Plan 对应的独立 CASE，本审计不重复计数 | 按独立 CASE 的来源和职责分工 | 不要求嵌入 PARAX CASE REPORT，不将同一场景重复计入完成度 |
 | ship 关卡四级 | 按优先级处理；B 推迟的逐条记 P1 待办并列进 PR，C、D 有意去掉的写进 PR；UNVERIFIABLE 一次问一条，超过 5 条先列出再选确认方式；任何 N 按 NOT DONE 停下 | SHIP_GATE（`:351`） | `test/gen-review-completion-audit.test.ts`：ship 关卡顺序 |
 | Ship 计划验证 | 只从本轮交付范围收集：Success Criteria、P1 和 P2 任务的 Verify 行、写明访问地址、页面或操作的条目；推迟的、Non-goals 和 P3 不纳入；用 qa-only 只读执行，只做这些验证项 | `genShipPlanVerification`（`:390`）；qa-only Skill | `test/gen-review-completion-audit.test.ts`：验证项范围、只读执行和三种结果的判定 |
 | 计划验证跳过 | 没有验证内容或读不了 qa-only 时整步跳过并说明；需要页面却没有页面服务的项记 SKIPPED | 同上 | 跳过原因写进 PR |
@@ -121,7 +121,7 @@ Step 8.1（genShipPlanVerification）：从这份 PLAN_PATH 本轮交付范围�
 
 ## Dependencies
 
-`gen-todos-policy.ts` 的 add 模式；`bin/parax-todos.ts check`；`bin/parax-learning.ts log` 及 [Capture Learnings](gen-capture-learnings.md) 的保存确认规则；`{{BASE_BRANCH_DETECT}}` 得到的基线。Ship 的 CASE 来源遵守 [QA Methodology](gen-qa-methodology.md) 与已有独立 CASE 产物合同，不在完成度审计里另设读取流程。Ship 计划验证读取 `${PARAX_ROOT}/skills/qa-only/SKILL.md` 内联执行，只报告不修复。
+`gen-todos-policy.ts` 的 add 模式；`bin/parax-todos.ts check`；`bin/parax-learning.ts log` 及 [Capture Learnings](gen-capture-learnings.md) 的保存确认规则；`{{BASE_BRANCH_DETECT}}` 得到的基线。Ship 的 CASE 来源遵守 [QA Methodology](gen-qa-methodology.md) 与独立 CASE 产物合同，不在完成度审计里另设读取流程。Ship 计划验证读取 `${PARAX_ROOT}/skills/qa-only/SKILL.md` 内联执行，只报告不修复。
 
 ## Tests
 
