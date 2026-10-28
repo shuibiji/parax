@@ -489,7 +489,7 @@ Plan、工程、Case 和设计的生产者继续拥有其 schema、写入、批�
 | 同一 Plan 的跨分支工程记录 | ParaX `bin/parax-review-log.ts:526–538,2433–2445`；[Plan Eng Review](plan-eng-review-doc.md) | 保留当前分支普通记录与跨分支 Plan 绑定记录的读取；消费状态与适用条件以工程合同为准 |
 | 差异基准与已有进度 | ParaX `skills/implement/SKILL.md.tmpl:278–287` | 沿用远端 merge-base、本地 merge-base、未知三种结果；覆盖对象仍是完整需求，不因 CASE 或空 diff 缩小范围 |
 | 完整 TDD 的加载与宿主路径 | ParaX `skills/implement/SKILL.md.tmpl:329–330`、`scripts/gen-skill-docs.ts:356–409` | 编码前完整读取 TDD，包含测试编写和纯重构；由现有公共构建改写宿主路径，不复制一份 TDD 散文或另建宿主实现 |
-| TDD 核心、纯重构及例外 | [TDD Contract](tdd-doc.md#sources-and-alignment) | 共用规则及来源归 TDD；Implement 完整加载并用于实际实施，CASE 循环选择、需求覆盖和授权仍归本入口 |
+| TDD 核心、纯重构及例外 | [TDD Contract](tdd-doc.md) | 共用规则及来源归 TDD；Implement 完整加载并用于实际实施，CASE 循环选择、需求覆盖和授权仍归本入口 |
 | 测试设施核实与缺失分流 | [Test Command and Infrastructure](tdd-doc.md#test-command-and-infrastructure) | 在进度核对时取得实际项目证据；编码前完整加载 TDD，包含测试编写和纯重构，沿用已有命令和确认结果 |
 | Mock 与测试辅助代码 | [Test Quality and Doubles](tdd-doc.md#test-quality-and-doubles) | 按 TDD 合同实际读取既有反模式说明，核对本次测试和辅助代码 |
 | 共享编码清单与结束核查 | 用户确认的编写清单；ParaX `skills/checklists/SKILL.md.tmpl:20–56`、`skills/implement/SKILL.md.tmpl:315–327,362–372`；gstack `review/SKILL.md.tmpl:129–143,203–217` | 保留按修改范围选择、实际读取、列检查依据、修正并重测的步骤；不搬入 Review 专属清单或评审编排 |

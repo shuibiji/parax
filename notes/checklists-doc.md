@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`/checklists` 提供共享的技术质量规则。编写任务据此形成实现和测试，代码评审据此核查实际差异，用户也可以单独查阅规则或核查明确的代码范围。
+`/checklists` 提供共享的技术质量规则：[Implement](implement-doc.md) 编码前、[QA](qa-doc.md) 修复阶段按编写阶段的选择读取，据此形成实现和测试；[Review](review-doc.md)、[Ship](ship-doc.md) 的公共评审步骤经 `REVIEW_PARALLEL_CHECKLISTS` 读取，据此核查实际差异；用户也可以单独查阅规则或核查明确的代码范围。
 
 检查依据是本次已确认的需求、项目约定和实际代码。资料使用技术问题描述，保留测试、安全、性能、接口兼容和数据迁移等职责。前端包体、渲染与交互相关的技术问题同样属于检查范围。
 
@@ -85,24 +85,12 @@
        → 分别交付
           ├─ 编写任务 → 实现、测试及后续核查回当前任务
           ├─ 独立核查 → 展示所查范围、实际发现和限制
-          └─ 公共评审 → 等待所选检查的实际终态
-               ├─ 八类普通检查成功 → 原发现协议与实际清单名；无发现用 NO FINDINGS
-               ├─ 简化检查成功 → 专项建议协议；无建议用 NO FINDINGS
-               └─ 检查未选／被门控／失败 → 保留原状态，交付其他成功结果
-               → 按公共规则合并去重并调整置信度 → 应用置信度展示门槛
-               → 普通发现计分，实际简化建议单列
-               → 简化成功有／无建议 → 公共预计减行／无可简化项提示
-                 未运行或失败 → 保留状态，不显示成功提示
-               → 公共条件触发 gap-sweep？
-                    ├─ 否 → 继续统一处置
-                    └─ 是 → 完整读材料及真实合并结果，按五组遗漏复查
-                         ├─ 新增发现 → 按 gap-sweep 原协议合并，保留已有建议属性
-                         ├─ 无新增 → 如实说明
-                         └─ 失败 → 保留失败与未完成范围，继续已有成功结果
-               → 统一 Fix-First
-                    ├─ 普通发现 → 原 AUTO-FIX／ASK，遵守调用任务权限
-                    └─ 简化建议 → ASK → 获准修改并验证／明确接受不改／未决定保持未决定
-               → 调用方按原字段保存处置、真实派发与命中；保留失败和未决事项
+          └─ 公共评审 → 每份所选材料交出实际结果
+               ├─ 八类普通检查成功 → 发现协议的 JSON 行，带实际清单名；无发现用 NO FINDINGS
+               ├─ 简化检查成功 → 简化建议协议；无建议用 NO FINDINGS
+               ├─ gap-sweep 触发 → 完整读材料及真实合并结果，按五组遗漏复查，按其输出协议交回
+               └─ 检查未选／被门控／失败 → 保留实际状态
+               → 合并、置信度、计分、Fix-First 处置和统计按 Public Checklist Rules，由调用方完成
 ```
 
 ## Branches
@@ -116,22 +104,19 @@
 | 编写任务 | 编码前应用适用规则 | 公共 LOAD 选择及完整材料读取 | 后续实现、测试和核查遵守当前任务范围与权限 |
 | 编写目标尚待新建 | 按已确认行为与已有环境选择规则，代码产生后核查 | 读取规则及实际已有的相关代码 | 尚未创建与已有文件读取失败分开，未生成代码不作已核查结论 |
 | 独立核查 | 按对象范围读取并检查 | 使用 LOAD，直接核对文件、代码或差异 | diff 输入仍只执行本次独立核查 |
-| LOAD 范围明确／不明 | 适用材料／全八类 | 原统一选择表 | 小差异和历史门控只属于评审派发 |
+| LOAD 范围明确／不明 | 适用材料／全八类 | 公共统一选择表 | 小差异和历史门控只属于评审派发 |
 | 公共评审正常／小差异／强制／门控 | 调用方核心检查后由公共步骤选择与执行 | [Public Checklist Rules](scripts/resolvers/gen-review-parallel-checklists.md) | 选择、先读后执行、等待终态和合并顺序保持一致 |
-| 公共评审空差异／无法解析 | 结束本段／公共防御执行 | 原差异状态和完整性协议 | 真正无差异与无法取得差异分开 |
+| 公共评审空差异／无法解析 | 结束本段／公共防御执行 | 公共差异状态和完整性协议 | 真正无差异与无法取得差异分开 |
 | 目标或必要消费者不可读取 | 报真实限制，停依赖判断 | 已知目标和直接相关代码 | 未取得完整目标的部分不能给无问题结论 |
 | 符合规则／条目不适用／符合抑制条件 | 没有该项发现 | 按实际场景、项目约定和公共抑制条件核对 | 文件变长、字面重复或采用某框架本身不是缺陷证据 |
 | 有证据／证据不足 | 给准确发现／保留未核实状态 | 文件位置、触发原文和实际影响；评审沿置信度规则 | 真实读取与推断分开，框架生成内容核对实际构造 |
 | 测试质量／需要额外运行证据 | 分别核查，额外执行交当前任务 | 按权限及 TDD 使用实际测试和执行结果 | 看过测试或写出 test_stub 不等于运行通过 |
-| 八类普通检查的发现 | 原普通发现协议，保留真实清单名 | 所属清单核查与公共合并 | 删除或替代结构的修复建议不自动变成简化专项结果 |
-| 简化实际成功且有／无建议 | 专项建议／NO FINDINGS | 公共字段、置信度、非扣分展示及对应尾注 | 建议单列；不扣分与实际命中分别统计 |
-| 简化未选／被门控／失败 | 保留原跳过或失败状态 | 其他普通检查成功结果仍按自身协议交付 | 不借普通结果虚记简化成功或显示成功尾注 |
-| 同一实际问题重复／独立真实缺陷 | 公共去重／各自保留 | 合并普通发现与真实简化建议 | 同一建议不重复扣分，独立缺陷不降级 |
-| 漏项复查触发／未触发 | 完整读材料与合并结果再复查／继续 | gap-sweep 五组检查与原输出协议 | 位于领域合并后、统一 Fix-First 前 |
-| 漏项复查新增／无新增／失败 | 合并／如实说明／保留失败 | 实际终态和完整性协议 | 保留已有建议属性，失败不记成功零发现 |
-| 普通发现处置 | 原 AUTO-FIX／ASK | 调用任务的修改和验证权限 | 处置记录反映真实动作 |
-| 简化建议获准／接受不改／未回答 | 修改验证／原跳过记录／保持未决定 | 既有 ASK | 机械建议也先取得决定，未决定不记已处置 |
-| 编写／独立／评审交付 | 回当前任务／自然语言结果／公共协议结果 | 对应原流程和正式记录规则 | 规则说明、代码检查、执行验证和整体完成分别报告 |
+| 八类普通检查的发现 | 公共发现协议，保留真实清单名 | 所属清单核查与公共合并 | 删除或替代结构的修复建议不自动变成简化专项结果 |
+| 简化实际成功且有／无建议 | 简化建议协议／NO FINDINGS | 五类标签、位置、可省内容和替代办法 | 字段、计分、尾注和统计按 Public Checklist Rules |
+| 简化未选／被门控／失败 | 保留实际的跳过或失败状态 | 其他普通检查成功结果仍按自身协议交付 | 不把普通结果记成简化成功 |
+| 漏项复查触发 | 完整读材料与真实合并结果再复查 | gap-sweep 五组检查与其输出协议 | 触发条件和位置按 Public Checklist Rules |
+| 漏项复查新增／无新增／失败 | 按其输出协议交回／说明无新增／保留失败 | 实际终态 | 失败不记成功零发现 |
+| 编写／独立／评审交付 | 回当前任务／自然语言结果／公共协议结果 | 调用方流程和正式记录规则 | 规则说明、代码检查、执行验证和整体完成分别报告 |
 
 ## Technical Coverage
 
@@ -191,11 +176,9 @@
 
 简化材料检查未经需求要求的结构，覆盖 `delete`、`stdlib`、`native`、`speculative`、`shrink` 五类；给出具体位置、可省去的内容和替代办法，保留必要测试、错误路径、输入校验、安全及无障碍保障。选择、阈值、字段、计分、尾注、ASK 与命中统计引用 [Simplification Advice](scripts/resolvers/gen-review-parallel-checklists.md#simplification-advice)。
 
-八类普通检查保留各自的发现协议和实际清单名；简化专项经公共选择并实际执行后，才交付该专项的建议结果。简化未选中、被门控或失败时，普通检查的成功结果照常交付，简化保留真实跳过或失败状态。合并时若普通发现与实际简化建议指向同一问题，沿公共规则保留建议属性并去重；独立的真实缺陷仍按普通缺陷处理。
+八类普通检查保留各自的发现协议和实际清单名；简化专项经公共选择并实际执行后，才交付该专项的建议结果。简化未选中、被门控或失败时，普通检查的成功结果照常交付，简化保留真实跳过或失败状态。
 
-简化建议不计入普通发现数量与质量分，但计入实际简化检查的命中统计；先按公共置信度规则筛选，再单列建议。实际成功且有建议时显示已提供的预计净减行数，无建议时显示公共无可简化项提示；未运行或失败保留该状态。建议进入既有 ASK，获准后才按调用方权限修改和验证，明确接受不改沿原处置记录，未回答保持未决定。
-
-gap-sweep 依次核对五组遗漏：正常流程在高负载、并发或依赖异常时的行为；吞错、部分完成和后台失败；信任边界与配置假设；极值、空值、首次运行及重复操作；跨类别、系统集成边界及仅在特定部署配置下触发的问题。它在领域结果合并后、统一 Fix-First 前接收真实合并结果，保留其中已有的建议属性。新增遗漏按 gap-sweep 的原协议交回合并；实际成功且无新增发现时说明无新增，失败保留失败状态。实际触发、输出、失败处理及统计引用公共合同。
+gap-sweep 依次核对五组遗漏：正常流程在高负载、并发或依赖异常时的行为；吞错、部分完成和后台失败；信任边界与配置假设；极值、空值、首次运行及重复操作；跨类别、系统集成边界及仅在特定部署配置下触发的问题。它在领域结果合并后、统一 Fix-First 前接收真实合并结果，保留其中已有的建议属性。新增遗漏按 gap-sweep 的输出协议交回合并；实际成功且无新增发现时说明无新增，失败保留失败状态。实际触发、输出、失败处理及统计引用公共合同。
 
 ## Evidence and Handoff
 
@@ -203,7 +186,7 @@ gap-sweep 依次核对五组遗漏：正常流程在高负载、并发或依赖�
 
 单独查阅交付规则说明；独立核查交付所查范围、真实发现及限制。编码任务在编码前读取并应用规则，后续核查沿该任务的验证与权限执行。
 
-公共评审按公共执行方式完成所选检查，等待实际终态后再合并。普通领域检查输出原 JSON 行结果，`checklist` 保留实际清单名；简化专项使用其建议协议。能提供有效测试示意时，按实际框架附原 `test_stub`，架构或设计判断沿原省略规则；测试示意不是已执行测试。检查实际成功且无发现才输出 `NO FINDINGS`，目标不可读或执行失败保留原完整性错误和失败记录。后续合并、置信度筛选、分数、处置、正式记录和统计均由公共步骤与调用方完成。
+公共评审按公共执行方式完成所选检查，等待实际终态后再合并。普通领域检查输出公共协议规定的 JSON 行结果，`checklist` 保留实际清单名；简化专项使用其建议协议。能提供有效测试示意时，按实际框架附 `test_stub`，架构或设计判断按公共协议省略；测试示意不是已执行测试。检查实际成功且无发现才输出 `NO FINDINGS`，目标不可读或执行失败保留实际的完整性错误和失败记录。后续合并、置信度筛选、分数、处置、正式记录和统计均由公共步骤与调用方完成。
 
 资料随 Skill 发布，运行时读取其固定路径。业务代码、测试及正式 Plan/CASE/设计/QA 产物的修改和保存由各自任务负责。读过规则、读过测试或得到模型判断，只能证明相应阅读与分析，不是命令执行、测试通过或整体需求完成的证据。
 
@@ -212,78 +195,28 @@ gap-sweep 依次核对五组遗漏：正常流程在高负载、并发或依赖�
 | Item | Final contract |
 |---|---|
 | Name | `checklists` |
-| Frontmatter | 模板源保持现有 `name`、`description`、`allowed-tools`、`when_to_use` 和 `metadata.version` 字段；最终宿主文档沿公共改写规则 |
+| Frontmatter | 模板源写 `name`、`description`、`allowed-tools`、`when_to_use` 和 `metadata.version`；最终宿主文档按公共改写规则 |
 | Description and entry | 共享技术质量规则；支持单独查阅和对明确目标应用规则 |
-| Tools | 沿现有 `Bash`、`Read` 声明读取材料和实际目标 |
-| Preamble | 沿现有无 PREAMBLE 的资料型入口 |
-| `MAKE_AI_SPEAK_LIKE_A_HUMAN` | 使用现有 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) |
-| `CHECKLIST_SELECTION` | 在资料选择处展开原八类统一表；写时与独立核查使用 LOAD 规则 |
-| `REVIEW_PARALLEL_CHECKLISTS` | 由 review/ship 的公共评审步骤调用，读取本 Skill 的准确参考路径 |
-| Template and generated entry | `skills/checklists/SKILL.md.tmpl` 为入口源，沿现有 [Skill Build](scripts/gen-skill-docs.md) 生成；入口名、frontmatter 与宿主路径引用 [Host Documents](scripts/host-docs.md) |
+| Tools | `Bash`、`Read`，用于读取材料和实际目标 |
+| Preamble | 按 [Skill Build](scripts/gen-skill-docs.md) 的前言等级表不带前言 |
+| `MAKE_AI_SPEAK_LIKE_A_HUMAN` | 模板开头、正文之前使用，生成的自然表达规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) |
+| `CHECKLIST_SELECTION` | 模板 `## The reference files` 一节展开八类统一选择表，见 [Public Checklist Rules](scripts/resolvers/gen-review-parallel-checklists.md)；编写与独立核查使用其中的 LOAD 规则 |
+| `REVIEW_PARALLEL_CHECKLISTS` | Review、Ship 的公共评审步骤调用，读取本 Skill 的准确参考路径，规则见 [Public Checklist Rules](scripts/resolvers/gen-review-parallel-checklists.md) |
+| Template and generated entry | `skills/checklists/SKILL.md.tmpl` 为入口源，按 [Skill Build](scripts/gen-skill-docs.md) 生成；入口名、frontmatter 与宿主路径引用 [Host Documents](scripts/host-docs.md) |
 | Reference materials | 八类共享文件及简化、gap-sweep 两份评审资料；完整内容随 Skill 一同提供 |
 | Output ownership | 本入口的规则说明/独立核查结果，或调用方公共协议所需的真实检查结果 |
 
-## Sources and Alignment
-
-参考侧以 `review/specialists/` 的技术材料及其实际调用为依据，检查职责按技术领域和实际问题表达。ParaX 侧使用已定八类共享组织、编写前读取、独立入口和公共动态构建；TS 与散文承载相同业务规则，按实际输入、执行顺序和结果消费对应。
-
-### Reference to Contract
-
-| Reference source | Complete responsibility | ParaX material or owner |
-|---|---|---|
-| gstack `review/specialists/testing.md:13–46` | 失败路径、边界、隔离、波动、安全执行测试、覆盖缺口六组 | testing；实际编码循环引用 TDD |
-| gstack `review/specialists/maintainability.md:3–7,13–46` | 普通发现协议；死代码/导入、常量与字符串耦合、过时注释、重复、条件副作用、模块边界六组 | maintainability 保留普通发现及真实来源；注释/文档归 engineering，行为遗漏同时由 correctness 核对 |
-| gstack `review/specialists/security.md:15–61` | 输入边界、认证授权、注入、密码学、秘密泄露、转义绕过、反序列化七组 | security；安全执行证明由 testing 核对 |
-| gstack `review/specialists/performance.md:13–52` | N+1、索引、算法、前端包体、渲染、分页、异步阻塞七组 | performance；迁移中的索引安全同时归 data-migration |
-| gstack `review/specialists/data-migration.md:13–48` | 回滚、数据丢失、锁、回填、索引、多阶段安全六组 | data-migration，按实际数据库能力表达 |
-| gstack `review/specialists/api-contract.md:13–49` | 破坏性变更、版本、错误一致性、限流分页、文档、旧消费者兼容六组 | api-contract；通用文档归 engineering，泄露归 security |
-| gstack `review/specialists/simplification.md:3–49` | 五种简化类别、证据、专项建议字段、必要保障及抑制条件 | simplification 实际执行后使用建议协议；选择、处置和统计由公共合同持有，已接受问题的再次处理沿既有正式记录和公共去重规则 |
-| gstack `review/specialists/red-team.md:3–45` | 领域合并后的五组漏项复查 | gap-sweep，使用技术描述和公共触发/结果协议 |
-| gstack `review/checklist.md:40–108` | 数据、并发、信任边界、枚举、字段、时间及类型等技术正确性；实际核心评审职责 | 共享 correctness/security/performance 中的适用技术规则；核心检查本身仍归调用流程 |
-| gstack `review/design-checklist.md:7–134` | 前端静态设计、项目设计约束、置信度与处置 | 静态设计合同及对应调用方，不混作八类共享规则 |
-| gstack `review/sections/review-army.md:5–226` | 选择、读取、派发、合并、简化建议、统计和后置复查 | 已确认的 Public Checklist Rules，本合同提供材料 |
-
-### ParaX to Contract
-
-| ParaX source | Retained responsibility | Contract treatment |
-|---|---|---|
-| `skills/checklists/SKILL.md.tmpl:20–45,58–62` | 同一套资料供编写、审查和独立使用 | 规则正文单独维护；独立核查明确使用 LOAD，评审编排归公共步骤 |
-| `skills/checklists/SKILL.md.tmpl:47–56` | 共享规则、后置复查与核心检查的区分 | Materials 与 Review-only Materials 按实际职责说明 |
-| `skills/checklists/references/testing.md:11–29` | 设计覆盖、断言质量、确定性与隔离 | Testing；按测试目的和行为证据判断，引用 TDD 的实际规则 |
-| `skills/checklists/references/maintainability.md:9–20` | 职责大小、参数与数据、常量、重复、死代码、条件和耦合 | Maintainability；按实际问题及抑制条件判断，保留该清单普通发现协议 |
-| `skills/checklists/references/engineering.md:9–14` | 需求方向、项目一致性、命名、注释、文档、复用 | Engineering；编码质量与完整需求兼顾 |
-| `skills/checklists/references/correctness.md:10–38` | 边界、值与算术、逻辑、并发、失败和资源 | Correctness；结合真实可达路径及既有保障 |
-| `skills/checklists/references/security.md:14–65` | 注入、验证、认证授权、密码学、暴露和不可信操作 | Security；源码和配置中可判断的风险以实际证据核对 |
-| `skills/checklists/references/performance.md:9–15` | 重复访问、复杂度、计算、资源规模、结果集和异步 | Performance，连同参考侧的索引、包体和渲染技术职责 |
-| `skills/checklists/references/data-migration.md:13–50` | 六组迁移安全及操作条件 | Data Migration，按目标数据库/版本支持的语法与实际发布约束处理 |
-| `skills/checklists/references/api-contract.md:13–40` | 兼容变更、版本、错误、接口文档与非 HTTP 消费 | API Contract，连同参考侧版本策略、限流分页和消费示例 |
-| `skills/checklists/references/gap-sweep.md:3–57` | 后置五组遗漏检查及原结果协议 | Review-only Materials；以公共合同为触发、建议属性及结果协议来源 |
-| `scripts/resolvers/gen-review-parallel-checklists.ts` | 统一选择、宿主执行、评审结果及统计 | 本入口引用其独立合同；简化材料按同一公共合同提供 |
-
-### Entry and Dynamic Construction Pairing
-
-| Structure | ParaX | Reference counterpart | Ownership |
-|---|---|---|---|
-| 资料型独立入口 | checklists，Bash/Read，无 PREAMBLE | 对应技术材料由评审流程读取；不以参考主流程替代本入口 | ParaX 既有入口 |
-| 自然表达 | `MAKE_AI_SPEAK_LIKE_A_HUMAN`，在 checklists 入口使用 | 参考材料的表达方式作为理解来源 | ParaX 已有动态构建 |
-| 共享选择表 | `CHECKLIST_SELECTION` → genChecklistSelection；模板使用方为 checklists | `REVIEW_ARMY` 中按差异选择资料；写时消费按 ParaX 已定规则 | Public Checklist Rules |
-| 评审执行 | `REVIEW_PARALLEL_CHECKLISTS` → genReviewParallelChecklists；模板使用方为 review、ship | `REVIEW_ARMY` → generateReviewArmy；使用方为 review、ship | Public Checklist Rules |
-| 材料读取命令 | 实际文件读取；公共评审内部的差异、经验与统计命令由其合同持有 | 参考在选定后读取完整材料，向评审执行传递内容与上下文 | 保持相同读取目的和时机，宿主实现沿原公共规则 |
-| 项目结果保存 | 调用方保存其原记录，资料型入口交付规则或核查结果 | 参考评审合并后交原记录流程消费 | 原结果与正式产物合同 |
-
 ## Verification
 
-材料验证参考 gstack `test/gen-skill-docs.test.ts:965–980` 的目录/文件清单检查，以及 `:986–1006` 的生成正文和专用材料断言。沿现有 `test/checklists-selection-rules.test.ts`、`test/gen-review-parallel-checklists.test.ts` 和质量分测试核对所属职责；主流程接线按各自合同单独验证，不把整套主流程测试算作本入口的检查。
+核对 `references/` 下八类和两份评审资料的文件清单、生成正文和专用材料；所属职责按 `test/checklists-selection-rules.test.ts`、`test/gen-review-parallel-checklists.test.ts` 和质量分测试核对；主流程接线按各自合同单独验证，不把整套主流程测试算作本入口的检查。
 
 | Concern | Verification |
 |---|---|
-| 材料和来源 | 八类及两份评审资料的准确路径、完整内容、技术职责与来源配对；明确区分核心及静态设计材料 |
+| 材料和出处 | 八类及两份评审资料的准确路径、完整内容、技术职责与技术出处；明确区分核心及静态设计材料 |
 | 独立查阅 | 明确领域、泛问、读取失败；没有实际目标时只交规则说明 |
 | 编写和独立核查 | 有/无 Plan、部分上游、明确/未知范围、目标新建/已有，LOAD 选择；小差异和历史零命中不能跳过适用规则 |
 | 证据与适用性 | 实际场景、必要调用点、无害重复、已解决问题、不可读目标和证据不足；测试层级与执行证据分开 |
-| 技术覆盖 | 两边逐组配对；包含前端性能、安全配置、接口限流/分页/文档和条件副作用，不因通用化漏项 |
-| 公共评审资料 | 选择后完整读取、等待实际终态、按真实清单来源输出；简化未选/被门控/失败不改变普通清单结果；同一实际建议去重、独立缺陷保留；其余字段、计分和统计按公共合同验证 |
+| 技术覆盖 | Technical Coverage 各组在对应材料中都有；包含前端性能、安全配置、接口限流/分页/文档和条件副作用，不因通用化漏项 |
+| 公共评审资料 | 选择后完整读取、等待实际终态、按真实清单来源输出；简化未选/被门控/失败不改变普通清单结果；其余字段、计分和统计按公共合同验证 |
 | 输入与交付 | 只消费已确认事实；规则说明、代码核查、测试执行、正式记录和整体完成分别报告 |
 | 图文一致 | 正文、流程图和分支表的用途、读取、失败、证据及交付分支一致 |
-
-静态检查只证明文件、字面与结构；模型是否实际读取并正确应用规则，需要另行获准的实际执行验证。未运行、失败或只完成部分范围时如实报告，合同和测试文件的存在不能替代通过证据。

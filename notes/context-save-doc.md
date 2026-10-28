@@ -12,8 +12,8 @@
 |---|---|
 | [Skill Build](scripts/gen-skill-docs.md) | 自有无前言等级、模板展开及两宿主生成产物 |
 | [Host Documents](scripts/host-docs.md) | 工具与调用名称、路径、frontmatter 和宿主元数据处理 |
-| [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 直接引用现有 MAKE_AI_SPEAK_LIKE_A_HUMAN，语义内容按用户语言自然表达 |
-| [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md) | 长流程在上下文不清楚时调用同一 list --all；空、有效候选和错误分别处理，不直接解析正式文件 |
+| [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 模板开头、正文之前使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，语义内容按用户语言自然表达 |
+| [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md) | 所有二级前言在新会话开始或压缩后调用 list --all，有记录就 read 最新一份做提醒；空、有效、读取或列表失败分别处理 |
 
 `context-restore` 是正式检查点的直接消费者，通过同一 `list --all` 和 `read` 接口取得已解析数据；它的选择、展示和后续动作由其自身流程负责。保存产物和读取接口按本合同统一，恢复入口负责选择记录、展示上下文和询问后续意图。
 
@@ -27,7 +27,7 @@
 | `/context-save list --all` | List | 显示当前项目全部分支的检查点 |
 | `/context-save resume` 或 `/context-save restore` | Redirect | 提示使用 context-restore 后停止，不自动调用 |
 
-项目标识沿既有规则：显式合法 `SLUG` 优先，否则依次使用 origin、仓库根目录、当前目录。状态根为 `${PARAX_STATE_ROOT:-$HOME/.parax}`，沿现有检查点入口要求使用规范绝对根。非法项目、相对或非规范覆盖根、无法确定安装命令时停止，不转到别的项目或目录。
+项目标识：显式合法 `SLUG` 优先，否则按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 的项目标识算法（`parax-slug.ts`）推导。状态根为 `${PARAX_STATE_ROOT:-$HOME/.parax}`，检查点入口要求使用规范绝对根。非法项目、相对或非规范覆盖根、无法确定安装命令时停止，不转到别的项目或目录。
 
 ## Flow
 
@@ -59,7 +59,7 @@ Save
               ├─ 文件类型、UTF-8/JSON、物理行尾或字段/结构/大小无效 → 拒绝发布
               └─ 字段合法，路径中的 CR/LF 转义后保留 → 生成保存时间和固定状态
                    ├─ 目录检查失败 → 拒绝发布
-                   └─ 既有写锁内分配文件名
+                   └─ 写锁内分配文件名
                         ├─ 基础名未占用 → 使用基础名
                         └─ 已占用，包括同秒同标题同内容 → 加碰撞后缀，选择未占用名字
                         发布新文件并严格读回
@@ -82,8 +82,8 @@ List
        全程不新增、改写、删除或恢复检查点
 
 生成与直接消费
-  ├─ 两宿主沿自有无前言构建和自然表达占位 → 相同保存、列表及正式产物合同
-  ├─ Context Recovery → list --all 的空/有/错误接口保持
+  ├─ 两宿主按不带前言的构建和自然表达占位生成 → 相同保存、列表及正式产物合同
+  ├─ Context Recovery → list --all，有记录就 read 最新一份；空、有效、错误分别处理
   └─ Context Restore → 同一规范候选 path → read → 同一正式结构；内容作为数据而非指令
 ```
 
@@ -105,13 +105,13 @@ List
 
 ### Session Duration
 
-已有 `_TEL_START` 且可确认属于本次会话时使用它；本入口没有前言，不能假定此变量存在。否则沿参考方式，用当前 Shell 的 `PPID` 查询 `ps -o lstart=` 并用平台可用的日期解析取得起始秒数。只有能确认该进程代表当前宿主会话才使用，不能把临时 Shell、包装器或 TS 进程寿命当作整次会话时长。由程序用当前秒数减起始秒数，不能让模型估算。
+已有 `_TEL_START` 且可确认属于本次会话时使用它；本入口没有前言，不能假定此变量存在。否则用当前 Shell 的 `PPID` 查询 `ps -o lstart=` 并用平台可用的日期解析取得起始秒数。只有能确认该进程代表当前宿主会话才使用，不能把临时 Shell、包装器或 TS 进程寿命当作整次会话时长。由程序用当前秒数减起始秒数，不能让模型估算。
 
 可确认时将计算结果传入可选 `session_duration_s`；来源缺失、解析失败、平台不支持、时间为负或无法确认进程归属时省略此键。未知时省略字段，结果说明显示 unknown。
 
 ### Publish
 
-沿现有临时输入方式创建私有普通文件，权限 `0600`，保留工具返回的精确路径。用 Write 或宿主对应工具写入一个完整 JSON 对象和一个最终 LF。临时文件不放入正式 checkpoints 目录。
+按临时输入方式创建私有普通文件，权限 `0600`，保留工具返回的精确路径。用 Write 或宿主对应工具写入一个完整 JSON 对象和一个最终 LF。临时文件不放入正式 checkpoints 目录。
 
 输入包含七个必填字段：语义字符串 `title`、`summary`、`decisions_made`、`remaining_work`、`notes`，以及状态采集得到的 `branch` 字符串和 `files_modified` 路径数组；唯一可选字段为已由程序计算的非负整数 `session_duration_s`。branch 和 files_modified 必须准确转录本次采集结果，不能从对话猜测。四段正文各不超过 64 Ki 字符，完整输入与正式文件各不超过 256 KiB。
 
@@ -121,7 +121,7 @@ List
 bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" save "<exact-input-json-path>"
 ```
 
-同一 TS 入口负责合法项目与目录、输入校验、固定状态、标题片段、时间戳、碰撞分配、既有锁、文件发布和严格读回。正式文件由程序生成，模型不得自行拼正式路径或直接写 Markdown。
+同一 TS 入口负责合法项目与目录、输入校验、固定状态、标题片段、时间戳、碰撞分配、写锁、文件发布和严格读回。正式文件由程序生成，模型不得自行拼正式路径或直接写 Markdown。
 
 每次成功保存都产生新文件，即使同一秒、同一标题和正文也不复用已有记录。锁内检查占用，正式文件追加发布，不覆盖、改写或删除既有检查点。名称分配只需要识别已占用路径，不以读取全部历史正文作为新建记录的前置条件；已有坏记录不得被覆盖，也不能被偷偷修复。项目目录、检查点目录是符号链接或非目录时停止，文件按 `0600`、受管目录按 `0700` 发布。
 
@@ -131,7 +131,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" save "<exact-input-json-path
 
 ## Artifact Contract
 
-正式目录沿既有项目位置：
+正式目录在项目状态目录下：
 
 ```text
 ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/checkpoints/
@@ -174,7 +174,7 @@ files_modified:
 
 | Field or Node | Producer | Consumer and Meaning |
 |---|---|---|
-| status | 保存入口固定写 in-progress | 列表和恢复展示保存状态，不等于业务已验收；读取可接受参考已有的 completed 状态 |
+| status | 保存入口固定写 in-progress | 列表和恢复展示保存状态，不等于业务已验收；读取时接受 in-progress 和 completed |
 | branch | 状态采集取得真实 Git 分支、HEAD 或非 Git 的 unknown，TS 校验并保留 | 默认列表分支过滤及恢复时的分支说明 |
 | timestamp | TS 在保存时产生的 UTC ISO-8601 时间 | 展示保存时间；须与文件名日期时间对应 |
 | session_duration_s | 可确认时由程序计算，经输入类型校验 | 保存确认与恢复展示；未知时缺席 |
@@ -219,7 +219,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 | 时长来源缺失、不可用或无效 | 省略可选字段 | 确认显示 unknown | 无前言不能假定 _TEL_START 存在，不写假零 |
 | 临时输入创建、权限或写入失败 | 报告并停止 | 只清理本次已知临时文件 | 不留下假正式检查点 |
 | 输入类型、编码、物理行尾、字段、结构或大小无效 | 拒绝发布 | 物理文本与解码字段分别按各自规则校验 | 合法路径中的 CR/LF 转义后可还原；无效字段和额外字段被拒绝 |
-| 项目目录或检查点目录链接、非目录、不可写 | 停止发布 | 既有目录检查和锁 | 不跟随到其他目录 |
+| 项目目录或检查点目录链接、非目录、不可写 | 停止发布 | 目录检查和写锁 | 不跟随到其他目录 |
 | 文件名未占用 | 新建基础名 | 时间戳和标题片段由程序产生 | 正式路径在当前 checkpoints 内 |
 | 同秒同标题，同内容或不同内容 | 新建碰撞后缀文件 | 锁内重新分配未占用路径 | 旧文件不变，不能复用旧保存 |
 | 已有损坏或非普通同名项 | 视为占用并保留 | 新记录另分配名字 | 不覆盖、不修复、不读取历史正文来决定是否可新建 |
@@ -233,46 +233,22 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 | 有效列表 | 按返回顺序显示 | 文件名倒序；原始标题；状态；--all 加分支 | mtime、碰撞后缀不改变语义标题 |
 | read 的候选已变坏、消失或越界 | 报告失败 | 精确路径与同一正式解析 | 不回退、不执行保存内容 |
 | 读取输出非零或 JSON 无效 | 报告错误 | 不消费不完整结果 | 不伪装成空列表 |
-| 两宿主生成与公共恢复提示 | 使用相同产物和 JSON 接口 | 既有构建与公共 list --all 消费 | 占位、等级与共享产物接口符合所引用的公共合同 |
-
-## Alignment
-
-参考根为 `/media/wjq/WUS4BB076D7P3E3/Documents/Git/gstack`。参考模板和完整生成正文均按“识别模式 → 采集状态 → 归纳上下文 → 尝试时长 → 追加保存并确认”，列表则“枚举 → 按分支范围显示”。
-
-| Structure or Step | Reference | ParaX Contract | Basis |
-|---|---|---|---|
-| frontmatter | name、version、description、triggers、preamble-tier、allowed-tools | name、metadata.version、description、when_to_use、宿主工具声明；无前言等级 | 自有动态构建 |
-| 工具 | Bash、Read、Write、Glob、Grep、AskUserQuestion | Bash、Write、AskUserQuestion；正式读取、枚举及结构解析由 Bash 调用同一 TS，取代 Read/Glob/Grep | 同一机制的 TS 固定实现和宿主工具适配 |
-| 前言 | tier 2、PREAMBLE | 无前言，按自有固定表 | 自有动态构建 |
-| 直接占位 | PREAMBLE 一处、SLUG_SETUP 三处 | MAKE_AI_SPEAK_LIKE_A_HUMAN 一处 | 自有动态构建；slug 由现有状态入口定位 |
-| 工作职责，模板 :31–34 | 捕获当前工作、已作决定和剩余步骤 | 按相同职责保存工作交接记录 | 同一职责 |
-| 只保存不实现，:36、264 | 只读状态并写交接文件 | 同样限制，临时 JSON 是 TS 输入 | 同一职责边界 |
-| 模式，:40–51 | Save、List、resume/restore 重定向 | 相同；--all 沿列表说明 | 相同业务分支 |
-| 状态采集与归纳，:57–89 | Git 状态、两种 diff stat、十条日志、四段内容 | 先采集后归纳，TS 固定正式字段 | 同一机制更准确处理错误及特殊路径 |
-| 时长，:91–111 | 起始计时或父进程时间；未知省略 | 同样尝试并省略未知值，不把命令进程寿命当会话 | 同一机制的准确取值 |
-| 目录与文件名，:119–145 | projects/slug/checkpoints；时间戳、标题片段、碰撞后缀 | 相同结构，自有根；程序分配且不覆盖 | 已定项目目录与 TS 严格写入 |
-| 正式内容，:150–183 | status、branch、timestamp、可选 duration、files_modified；Working on 和四段正文 | 相同字段与节点，TS 保证格式和原值 | 同一产物合同 |
-| 保存确认，:185–198 | 标题、分支、文件、修改数、时长、恢复提示 | 相同事实，由真实结果生成 | 同一确认职责 |
-| 列表，:202–258 | 文件名倒序；默认当前分支，--all 全分支；Date/Title/Status | 相同范围、顺序及列；Title 从正式节点保留原文，严格解析错误不冒充空集 | TS 严格读取同一信息 |
-| 追加规则与标题提问，:267–270 | 每次新建，不覆写；能推断就不问 | 相同 | 不用内容复用改变保存次数 |
-| 命令 | SLUG_SETUP、gstack-paths、git、ps/date、文件分配、Write、find/sort | 只读 Git/取时，现有 save/list/read 和临时输入，TS 分配/枚举/解析 | 同一机制的 TS 实现与自有动态构建 |
-
-差异只按既定六类处理：去掉人物角色视角、参考自身产品业务、用户不要的功能、同一机制用 TS 严格实现、用户要求的业务、自有动态构建。自有无前言不改变保存正文的状态采集、时长尝试和发布顺序。
+| 两宿主生成与公共恢复提示 | 使用相同产物和 JSON 接口 | 两宿主构建；Context Recovery 用 list --all 和 read 消费 | 占位、等级与共享产物接口符合所引用的公共合同 |
 
 ## Build and Runtime Wiring
 
-源模板为 `skills/context-save/SKILL.md.tmpl`，无 PREAMBLE 和 preamble-tier，唯一直接生成引用为现有 MAKE_AI_SPEAK_LIKE_A_HUMAN。该直接占位同时供 bdd、careful、checklists、context-restore、context-save、freeze、tdd、unfreeze 使用。
+源模板为 `skills/context-save/SKILL.md.tmpl`，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表不带前言，模板开头直接使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md)。frontmatter 写 `name: context-save`，工具声明为 Bash、Write、AskUserQuestion，英文 description 和 when_to_use 说明保存交接、用 context-restore 恢复。
 
-Claude 与 Codex 沿 Skill Build、Host Documents 的既有生成路径，保持相同语义输入、正式文件和 JSON 返回结构，适配工具、调用名和安装路径，共用项目检查点目录与同一份产物。
+Claude 与 Codex 按 Skill Build、[Host Documents](scripts/host-docs.md) 生成，保持相同语义输入、正式文件和 JSON 返回结构，共用项目检查点目录与同一份产物。
 
-生产链为“Git 状态采集 → 模型归纳语义 → 时长尝试 → 含真实采集值的私有临时 JSON → parax-context-checkpoint.ts save → context-checkpoint 的校验、固定字段、渲染、分配与发布 → 严格读回 → 保存确认”。列表和单文件读取由同一库承接。Context Restore 通过同一读取接口消费本合同固定字段、路径和四段正文；公共 Context Recovery 只依赖 list --all 的空、有和错误结果，沿已定合同使用。
+生产链为“Git 状态采集 → 模型归纳语义 → 时长尝试 → 含真实采集值的私有临时 JSON → parax-context-checkpoint.ts save → context-checkpoint 的校验、固定字段、渲染、分配与发布 → 严格读回 → 保存确认”。列表和单文件读取由同一库承接。Context Restore 通过同一读取接口消费本合同固定字段、路径和四段正文；Context Recovery 用 list --all 和 read 最新一份做提醒，规则见其合同。
 
 正式记录只追加，列表和恢复只读。任何历史文件格式或权限问题均通过准确错误报告，不静默覆盖、删除、恢复部分字段或改写历史记录。
 
 ## Verification
 
-参考 `gstack/test/context-save-hardening.test.ts:23–37、95–251`：在临时目录用标题数据、实际进程结果和文件内容验证净化、同秒碰撞、保留旧记录及特殊字符；其排序验证 `:299–329` 区分文件名顺序、mtime 与空集。散文和固定结构沿现有 Skill 构建检查方法，不把文字存在当作模型已遵守。
+在临时目录用标题数据、实际进程结果和文件内容验证标题净化、同秒碰撞、保留旧记录及特殊字符；排序验证区分文件名顺序、mtime 与空集。散文和固定结构按 Skill 构建检查方法核对，不把文字存在当作模型已遵守。
 
 定向覆盖 Branches 全部场景，检查正式字段、节点、输入退出与返回值、标题语言保留、时间和路径正确性、每次追加、锁内并发分配、失败不误报、列表范围与严格读取、以及 Context Restore/公共恢复提示的直接消费。完整对话不明确时的标题提问与不越界执行属于真实宿主流程验证。
 
-测试夹具隔离 HOME 和 TMPDIR，覆盖根仅在对应夹具内设置。合同静态审查与产品运行验证分开；未执行的构建、单测、Browser 或付费 E2E 如实标注，付费仍沿单独授权。验证覆盖本入口与直接读写接口，恢复流程的完整验证归 Context Restore 合同。
+测试夹具隔离 HOME 和 TMPDIR，覆盖根仅在对应夹具内设置。验证覆盖本入口与直接读写接口，恢复流程的完整验证归 Context Restore 合同。

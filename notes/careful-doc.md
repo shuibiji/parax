@@ -14,9 +14,9 @@
 |---|---|
 | [Skill Build](scripts/gen-skill-docs.md) | 无前言等级、模板展开、两宿主生成目录和构建失败 |
 | [Host Documents](scripts/host-docs.md) | 调用名称、frontmatter、路径和 Codex 钩子说明的宿主改写 |
-| [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 通过现有 `MAKE_AI_SPEAK_LIKE_A_HUMAN` 占位直接引用自然表达规则 |
+| [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 模板开头、正文之前使用 `MAKE_AI_SPEAK_LIKE_A_HUMAN` 占位，直接引用自然表达规则 |
 
-运行时沿安装后的 `${PARAX_ROOT}` 定位已有入口。上述 `notes/` 链接用于合同引用；用户业务项目消费的是安装后的 Skill、Hook 和状态文件。
+运行时按安装后的 `${PARAX_ROOT}` 定位入口和 Hook；状态文件按下文的 `${STATE_ROOT}` 定位。
 
 ## Inputs and Outputs
 
@@ -36,13 +36,12 @@
 ## Flow
 
 ```text
-构建模板 → 现有占位展开 → 宿主改写
- ├─ 改写锚点缺失或重复 → 构建失败，报告准确错误
- └─ 构建成功 → 安装后的宿主入口
+构建模板（占位展开、宿主改写及其失败处理按 Skill Build 和 Host Documents）→ 安装后的宿主入口
 
 用户原任务（有 Plan、无 Plan、部分上游均适用）→ 启用请求
  ├─ Claude：Skill(parax:careful) → 插件 Hook 记录当前会话
  └─ Codex：careful-enable 控制命令 → 已安装的 Hook 记录当前会话
+ → 核对本宿主的激活结果
       ├─ 激活未确认 → 报告限制，不能宣称保护生效
       └─ 激活确认 → 说明保护范围，回到用户原任务
 
@@ -60,7 +59,7 @@
       ├─ command 缺失、为空或非字符串 → PASS
       ├─ 当前会话身份无法确认 → 报告限制；必要安全检查无法完成则 MEDIUM
       └─ 已激活的 Bash 检查 → 完整命令文本
-                ├─ 命中 IFS / 解码后交给 shell 的混淆形态 → MEDIUM
+                ├─ 命中 IFS、含 base64 解码的命令替换或解码后交给 shell 的混淆形态 → MEDIUM
                 └─ HIGH 判定
                      ├─ 可识别简单命令，递归删除整棵根目录或家目录 → HIGH
                      ├─ 可识别简单命令，强推可确定的默认分支 → HIGH
@@ -76,7 +75,7 @@
                                     └─ 全部未命中 → PASS
 
 权限结果
- ├─ PASS → {} → 宿主原有权限继续生效
+ ├─ PASS → {} → 宿主自己的权限继续生效
  ├─ HIGH
  │    ├─ Claude → hookSpecificOutput.permissionDecision = deny
  │    └─ Codex → decision = block；解释 HIGH 拒绝，不签发可批准重试
@@ -109,7 +108,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 
 控制 CLI 发出请求，实际状态由收到该事件的 Hook 写入。CLI 返回 `activation requested` 不是 Hook 已安装或激活已生效的独立证据。缺失宿主接线或激活未确认时说明限制，保留用户原任务，不伪称已经保护后续命令。
 
-激活不预先批准任何危险操作。重复启用不延长某条命令的批准范围。两宿主按各自会话保存状态；结束当前会话只清理它的 Careful 状态，新会话需要自己的启用请求。
+激活不预先批准任何危险操作。重复启用不延长某条命令的批准范围。两宿主按各自会话保存状态；结束当前会话时清理这个会话的状态目录（Codex 的同一目录里还有 Freeze 的启用记录，一起清理），其他会话的状态和项目边界不受影响；新会话需要自己的启用请求。
 
 ## Command Policy
 
@@ -121,7 +120,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 
 ### Obfuscated Shell Text
 
-`${IFS}`、`$IFS`、含 base64 解码的命令替换，以及 `base64 -d` / `--decode` 后管道交给 `sh` 或 `bash` 的参考匹配形态，进入 `MEDIUM`。检查只识别文本并说明原因，不执行命令替换、解码结果或模式文件内容。
+`${IFS}`、`$IFS`、含 base64 解码的命令替换，以及 `base64 -d` / `--decode` 后管道交给 `sh` 或 `bash` 的形态，进入 `MEDIUM`。检查只识别文本并说明原因，不执行命令替换、解码结果或模式文件内容。
 
 ### High Risk
 
@@ -138,7 +137,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 
 `node_modules`、`.next`、`dist`、`__pycache__`、`.cache`、`build`、`.turbo`、`coverage`。
 
-允许参考形态中的路径前缀、多个生成目录目标和大写 `-R`。以整条命令匹配例外；包含命令串联、管道、注释、换行、反引号或 `$()` 命令替换的文本不能借一个生成目录后缀获得例外。普通 `$VAR` 路径前缀按参考形态匹配；前面的混淆检查仍有优先权。例外未命中就继续判定，不能把“不能证明安全”直接当作 `PASS`。
+允许路径前缀、多个生成目录目标和大写 `-R`。以整条命令匹配例外；包含命令串联、管道、注释、换行、反引号或 `$()` 命令替换的文本不能借一个生成目录后缀获得例外。普通 `$VAR` 路径前缀同样可以匹配；前面的混淆检查仍有优先权。例外未命中就继续判定，不能把“不能证明安全”直接当作 `PASS`。
 
 ### Medium Risk
 
@@ -149,7 +148,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 | 1 | `rm -r`、`rm -R`、包含递归标志的短选项、`rm --recursive`，以及 `rm -f`、`rm --force` | 递归形式提醒目录及文件丢失；仅强制参数提醒文件删除，不称为递归删除 |
 | 2 | `DROP TABLE`、`DROP DATABASE`、`DROP SCHEMA` | 提醒删除数据库对象或命名空间 |
 | 3 | `TRUNCATE` | 提醒清空表数据 |
-| 4 | `git push` 的 force 形式及加号 refspec | 提醒重写远端历史；`--force-with-lease` 不升级为 HIGH，但仍按参考的普通 force 匹配发出警告 |
+| 4 | `git push` 的 force 形式及加号 refspec | 提醒重写远端历史；`--force-with-lease` 不升级为 HIGH，但仍按普通 force 匹配发出警告 |
 | 5 | `git reset --hard` | 提醒丢失未提交修改 |
 | 6 | `git checkout .`、`git restore .` | 提醒丢弃工作区修改 |
 | 7 | `kubectl delete` | 提醒删除集群资源 |
@@ -159,16 +158,16 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 
 ### Additive Patterns
 
-`STATE_ROOT` 使用现有 ParaX 状态根规则，默认 `~/.parax`；已设置 `PARAX_STATE_ROOT` 时使用该根。附加规则的正式位置为：
+`STATE_ROOT` 使用 ParaX 状态根规则，默认 `~/.parax`；已设置 `PARAX_STATE_ROOT` 时使用该根。附加规则的正式位置为：
 
 - 全局：`${STATE_ROOT}/careful-patterns.txt`。
-- 当前项目：`${STATE_ROOT}/projects/${SLUG}/careful-patterns.txt`；`SLUG` 沿既有项目识别规则从本次工作目录定位。
+- 当前项目：`${STATE_ROOT}/projects/${SLUG}/careful-patterns.txt`；`SLUG` 按项目识别规则从本次工作目录定位。
 
-每行一条 POSIX ERE。先全局、后当前项目，第一条有效匹配结束检查并进入 `MEDIUM`。空行、以 `#` 开头的注释和无效正则行跳过。缺席的文件跳过；项目身份不可确定时只使用全局文件，不能选取另一个项目。没有项目规则文件时，避免为每条 Bash 命令重复做无用的项目解析。
+每行一条 POSIX ERE。先全局、后当前项目，第一条有效匹配结束检查并进入 `MEDIUM`。空行、以 `#` 开头的注释和无效正则行跳过。缺席的文件跳过；项目身份不可确定时只使用全局文件，不能选取另一个项目。
 
 这些文件在内置危险规则没有命中时才参与匹配。它们只能增加警告，不能取消 `HIGH` 或覆盖内置警告；已命中的生成目录清理例外按前面的顺序结束判断。文件存在但无法正常读取或匹配过程失败时，说明检查不完整并进入 `MEDIUM`。
 
-模式语法与参考的 `grep -E` 语义对齐；改用 TS 不等于可以把模式格式换成另一种正则语言。读取模式文件不执行其中的文本，也不自动创建或修改用户规则。
+模式按 POSIX ERE（`grep -E`）语义匹配。读取模式文件不执行其中的文本，也不自动创建或修改用户规则。
 
 ## Host Decisions
 
@@ -212,16 +211,16 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 | 同一 Codex 会话目录的 `approved` | 准确 token 和末尾换行 | 已获用户批准的控制事件 | 相符的获批命令通过本次 Careful 检查时消费一次；SessionEnd 清理 |
 | 两处 `careful-patterns.txt` | 一行一条模式 | 用户维护 | 检查时按全局、当前项目顺序只读消费 |
 
-`session-key` 保留现有会话编号到私有目录名的映射；现有摘要用于隔离会话路径。Codex 的现有命令摘要用于准确命令的一次批准匹配。二者各司其职，不作为产物完成或合同验收的证据。
+`session-key` 由会话编号映射成私有目录名，摘要用于隔离会话路径；Codex 用命令摘要做准确命令的一次批准匹配。
 
-会话文件由 TS 和既有原子写入能力负责。模型不拼造另一个会话的目录或 token。读取、写入或清理失败时保留真实错误和未确认状态，不把失败返回视为成功启用、成功批准或成功解除。
+会话文件由 TS 用原子写入负责。模型不拼造另一个会话的目录或 token。读取、写入或清理失败时保留真实错误和未确认状态，不把失败返回视为成功启用、成功批准或成功解除。
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| Claude 准确启用请求 | 激活当前会话 | 既有插件 Skill Hook 写会话标记 | 后续另一轮 Bash 仍接受检查 |
-| Codex 启用请求 | 通过既有 Hook 激活 | `careful-enable` 只发控制请求 | 验证 Hook 实际写入，而非只看 CLI exit 0 |
+| Claude 准确启用请求 | 激活当前会话 | 插件 Skill Hook 写会话标记 | 后续另一轮 Bash 仍接受检查 |
+| Codex 启用请求 | 通过已安装的 Hook 激活 | `careful-enable` 只发控制请求 | 验证 Hook 实际写入，而非只看 CLI exit 0 |
 | 重复启用 | 保持激活 | 使用同一会话标记 | 不产生另一会话或通用批准 |
 | 宿主接线、身份或激活未确认 | 说明保护限制 | 不宣称生效；必要检查不能完成时进入 MEDIUM | 缺失接线、错误身份不冒充成功 |
 | SessionEnd | 清理当前会话 | 删除本会话安全状态 | 后续新会话不继承激活，其他会话保持原状 |
@@ -230,7 +229,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 | 非空坏 JSON、必要检查失败 | MEDIUM | 说明不能完成安全检查 | 不静默放行，不伪造危险匹配 |
 | 可识别非 Bash 事件或明确未激活 | PASS | 不追加 Careful 命令限制 | 不影响正常会话和其他 Hook 职责 |
 | command 缺失、为空或非字符串 | PASS | 完整 JSON 解析后返回空结果 | 与输入损坏分开 |
-| IFS 或参考解码混淆形态 | MEDIUM | 在 HIGH 和清理例外之前判断 | 命令文本只识别、不执行 |
+| IFS、含 base64 解码的命令替换或解码后交给 shell 的混淆形态 | MEDIUM | 在 HIGH 和清理例外之前判断 | 命令文本只识别、不执行 |
 | 简单递归 rm，全部目标为根类 | HIGH | 识别选项、根类目标及一层引号 | 根、家目录、`-R`、长选项保持拒绝 |
 | 家目录子目录、混合目标或复杂 rm | 继续普通规则 | 不推断 HIGH；也不只看最后一个 rm | 危险文本进入 MEDIUM |
 | 简单强推默认分支 | HIGH | 显式 force、加号或 refspec 目标判定 | 引号与含斜杠默认分支保持准确 |
@@ -239,11 +238,11 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 | 默认分支上的裸强推 | HIGH | 仅 force 参数且当前分支等于默认分支 | 非默认分支同形命令仍 MEDIUM |
 | 复合命令 | 不进入 HIGH，继续完整文本判断 | 分号、串联、管道、换行排除 HIGH | 保留 MEDIUM，不能借安全后缀通过 |
 | 单独 --force-with-lease 形式 | 不进入 HIGH，普通 force 告警 | 与额外显式 force 或加号形式分开 | 只排除 HIGH，不写成永远 PASS |
-| 单条生成目录清理完整匹配 | PASS | 固定八类目录及参考完整命令形态 | 多目标、大写 R、路径前缀；混入危险目标不适用 |
+| 单条生成目录清理完整匹配 | PASS | 固定八类目录及完整命令形态 | 多目标、大写 R、路径前缀；混入危险目标不适用 |
 | 未命中清理例外 | 继续 MEDIUM | 按完整文本匹配八类内置规则及其中列明的删除形式 | 第一条匹配返回具体风险；非递归删除不冒称递归删除 |
 | 内置规则未命中 | 检查附加规则 | 全局在前，当前项目在后 | 首条有效匹配追加 MEDIUM |
 | 附加文件缺席、空行、注释或无效正则 | 跳过对应项 | 继续后续有效模式 | 不抑制内置结果，不因无效行终止其他规则 |
-| 项目不可识别或没有项目规则 | 只用适用的全局规则 | 沿现有项目标识规则 | 不读取其他项目，不做无用的逐命令项目解析 |
+| 项目不可识别或没有项目规则 | 只用适用的全局规则 | 按项目识别规则 | 不读取其他项目 |
 | 规则文件无法读取或匹配失败 | MEDIUM | 说明检查不完整 | 不伪装没有规则或没有命中 |
 | 全部规则未命中 | PASS | 返回 `{}` | 宿主自己的权限仍生效 |
 | Claude MEDIUM 获批 | 宿主处理本次命令 | `ask` 包装输出 | 不形成后续通用批准 |
@@ -255,46 +254,26 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 | Codex 检查失败且没有准确命令 | block 并说明限制 | 不签发 token；取得准确输入后重新检查 | 不猜造命令、token 或批准 |
 | HIGH | 本次保护中拒绝 | Claude deny；Codex block 且不签发可批准重试 | 与 MEDIUM 的“先暂停再批准”分开 |
 | 有 Plan、无 Plan、部分上游或其他工作流 | 相同命令规则 | 消费当前命令及宿主上下文 | 不把上游完成状态当作危险命令批准 |
-| 宿主改写缺失或重复锚点 | 构建失败 | 沿公共构建与宿主合同 | 不以手改生成文件或绕过改写冒充接通 |
-
-## Alignment
-
-参考根目录：`/media/wjq/WUS4BB076D7P3E3/Documents/Git/gstack`。下表参考路径相对该根；ParaX 路径相对本仓库。
-
-| Responsibility | Reference | ParaX Contract | Difference |
-|---|---|---|---|
-| 独立入口与当前会话保护 | `careful/SKILL.md.tmpl:5–31,82` | 两宿主的 Activation and Lifecycle | 宿主形式按自有构建；业务范围保持会话级 |
-| 激活后持续检查 Bash | `careful/SKILL.md.tmpl:17–23` | Claude 插件 Hook；Codex 用户级 Hook | 同一机制的 TS 与宿主适配 |
-| 真实 JSON 提取及安全编码 | `careful/bin/hook-extract.sh:11–63` | Inputs and Outputs、Host Decisions | TS 解析和编码实现相同职责 |
-| 空命令与读取失败分开 | `careful/bin/check-careful.sh:21–57` | 空值 PASS；不能检查时 MEDIUM | 相同业务结果 |
-| 混淆检查先行 | `careful/bin/check-careful.sh:66–81` | Obfuscated Shell Text | 相同位置与匹配范围 |
-| 有限 HIGH 与复合命令回落 | `careful/bin/check-careful.sh:83–179` | High Risk | 相同高风险边界和默认分支判定 |
-| 清理例外 | `careful/bin/check-careful.sh:181–206` | Safe Cleanup 的八类与整条命令匹配 | 相同名单和判断时机 |
-| 普通危险家族 | `careful/SKILL.md.tmpl:5–8`、`careful/bin/check-careful.sh:208–259` | Medium Risk 的八类顺序；`lib/careful-policy.ts:37,60,75–80` 对同类删除形式的保护 | 同一破坏性操作机制的更完整识别，仍在原家族进入 MEDIUM；lease 的 HIGH 与 MEDIUM 分开 |
-| 附加规则 | `careful/bin/check-careful.sh:261–298` | Additive Patterns | 项目身份及状态根采用 ParaX 既有规则 |
-| ask、deny 由宿主消费 | `careful/bin/check-careful.sh:300–306`、`careful/bin/hook-extract.sh:54–63` | Host Decisions | Codex 用现有 block 与一次批准适配普通询问 |
-| 使用及命中统计 | `careful/SKILL.md.tmpl:33–36`、`careful/bin/hook-extract.sh:66–81` | 参考产品统计，与本入口命令权限结果分开 | gstack 自身产品业务 |
-| frontmatter | `name/version/description/triggers/allowed-tools/hooks/sensitive` | `name/description/allowed-tools/when_to_use/metadata` 及宿主转换 | 自有动态构建；Claude 的工具集保持 Bash |
-| 前言与生成器 | 参考模板无前言占位 | 无 PREAMBLE；直接消费既有 `MAKE_AI_SPEAK_LIKE_A_HUMAN` | 自有动态构建 |
 
 ## Build and Runtime Wiring
 
 | Layer | Owner | Contract |
 |---|---|---|
-| 模板与生成正文 | `skills/careful/SKILL.md.tmpl`、公共 Skill Build | 模板承载本合同语义，生成目录与宿主命名沿公共合同 |
-| 自然表达 | 现有 `MAKE_AI_SPEAK_LIKE_A_HUMAN` / `genMakeAiSpeakLikeAHuman` | 模板只直接引用一次；不带完整前言 |
+| Skill identity | `skills/careful/SKILL.md.tmpl` frontmatter | `name: careful`，工具声明为 `Bash`；英文 description 和 when_to_use 说明当前会话的破坏性命令提醒，普通警告仍可由用户批准 |
+| 模板与生成正文 | `skills/careful/SKILL.md.tmpl`、公共 Skill Build | 模板承载本合同语义，生成目录与宿主命名按公共合同 |
+| 自然表达 | `MAKE_AI_SPEAK_LIKE_A_HUMAN` / `genMakeAiSpeakLikeAHuman` | 模板开头直接引用一次；按等级表不带前言 |
 | Claude 激活、事件与输出 | `hooks/hooks.json`、`hosts/claude/hooks/careful-hook`、`hosts/claude/hooks/careful-hook.ts` | 当前会话激活、Bash 判定和 SessionEnd 清理；wrapper 交给 Bun |
 | 共享判定 | `lib/careful-policy.ts` 的 `checkCareful` | 完整命令规则、顺序和三种业务结果；各宿主消费相同结果 |
-| Codex 激活、批准与输出 | `bin/parax-codex-safety.ts`、`hosts/codex/hooks/safety-hook.ts` | 保留既有控制入口和准确命令的一次批准机制；HIGH 与普通批准分开 |
-| Codex 注册 | `lib/codex-hooks.ts` 的既有安装接线 | Bash 与 SessionEnd 指向已安装运行时；共享文件的其他 Hook 职责保持原边界 |
-| Codex 文字投影 | 公共 `rewriteCodexSafetySkill` | 在宿主改写阶段输出与三种结果一致的实际执行说明；缺失或重复锚点按公共合同报错 |
+| Codex 激活、批准与输出 | `bin/parax-codex-safety.ts`、`hosts/codex/hooks/safety-hook.ts` | 控制入口和准确命令的一次批准；HIGH 与普通批准分开 |
+| Codex 注册 | `lib/codex-hooks.ts` 的安装接线 | Bash 与 SessionEnd 指向已安装运行时；共享文件里其他 Hook 各管各的职责 |
+| Codex 文字投影 | 公共 `rewriteCodexSafetySkill`，见 [Host Documents](scripts/host-docs.md) | 在宿主改写阶段输出与三种结果一致的实际执行说明 |
 
-宿主转换不能把 HIGH 改成可批准的普通警告，也不能把检查失败写成已检查通过。构建产物存在或 CLI 返回成功，分别只证明对应步骤的结果，不证明 Hook 已运行或全部业务分支已经验证。
+宿主转换不能把 HIGH 改成可批准的普通警告，也不能把检查失败写成已检查通过。
 
 ## Verification
 
-参考同类测试为 `gstack/test/hook-scripts.test.ts` 的 Careful 部分：用隔离子进程向 Hook 喂 JSON，检查真实退出、解析后的宿主结果、具体原因与错误输入；默认分支使用临时 Git 仓库；附加规则使用临时状态根。命令是检查输入，不实际执行其中的删除、数据库或强推操作。
+用隔离子进程向 Hook 喂 JSON，检查真实退出、解析后的宿主结果、具体原因与错误输入；默认分支使用临时 Git 仓库；附加规则使用临时状态根。命令只作检查输入，不实际执行其中的删除、数据库或强推操作。
 
-定向验证覆盖本合同 Branches：Claude 与 Codex 激活后跨轮检查、未激活与另一会话隔离、三种权限结果、空值与坏输入、HIGH 与 MEDIUM、完整白名单、混淆和复合文本、默认分支回落、全局和项目附加规则、准确批准一次消费及清理。对现有 TS 入口做合成输入验证，对 Hook 用子进程验证，对 Skill 散文与宿主生成正文做结构和逐项对照；测试预期以本合同的实际分支为准。
+定向验证覆盖本合同 Branches：Claude 与 Codex 激活后跨轮检查、未激活与另一会话隔离、三种权限结果、空值与坏输入、HIGH 与 MEDIUM、完整白名单、混淆和复合文本、默认分支回落、全局和项目附加规则、准确批准一次消费及清理。对 TS 入口做合成输入验证，对 Hook 用子进程验证，对 Skill 散文与宿主生成正文做结构和逐项对照；测试预期以本合同的实际分支为准。
 
-公共构建按已有工具核对直接占位、前言等级、宿主改写和真正生成的说明。生产调用、测试以及散文必须指向同一份规则；核对本流程替换后失去生产调用的判断、脚本、散文及测试，验证清单包含真实生产消费。合同静态审查与产品运行验证分别报告，未执行的测试保持未执行；全量、浏览器和付费 E2E 沿单独授权。
+公共构建核对直接占位、前言等级、宿主改写和生成的说明。
