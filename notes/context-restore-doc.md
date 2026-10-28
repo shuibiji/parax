@@ -11,9 +11,10 @@
 | Contract | Responsibility |
 |---|---|
 | [Context Save](context-save-doc.md) | 项目定位、检查点目录与文件名、正式字段与节点、严格 list/read 和规范渲染 |
-| [Skill Build](scripts/gen-skill-docs.md) | 自有无前言等级、模板展开、两宿主生成路径和外部宿主的工具名替换 |
+| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、模板展开、两宿主生成路径和外部宿主的工具名替换 |
 | [Host Documents](scripts/host-docs.md) | 宿主路径、frontmatter 与元数据适配 |
-| [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 模板开头、正文之前使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，直接引用自然表达规则 |
+| [Preamble](scripts/resolvers/gen-preamble.md) | 二级前言各节及顺序 |
+| [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问格式，提问工具不可用或调用失败时的处理 |
 | [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md) | 所有二级前言在新会话开始或压缩后列出记录、读最新一份做提醒并建议本入口；接着恢复哪一份由本入口按候选规则选择 |
 
 工作记录是保存时的上下文，不是当前代码、测试、评审或计划仍然有效的证明。后续任务按其自身合同检查当前项目及所需上游产物；本入口不伪造或补写缺失的上游结果。
@@ -33,7 +34,7 @@
 ## Flow
 
 ```text
-进入 Context Restore（只读项目状态与检查点）
+进入 Context Restore（只读项目状态与检查点）→ 二级前言
   ├─ list / list --all → 提示对应 Context Save 列表入口，结束
   └─ 默认 / 编号 / 标题片段 → 发现候选
        ├─ 项目、状态目录、分支上下文或运行时不可用 → 报告并停止
@@ -75,10 +76,7 @@
                           ├─ Context only → 保留已展示上下文并结束
                           └─ 取消或无法取得选择 → 保留已展示信息，停止
 
-提问通过宿主提问工具或交互消息取得明确回答
-  ├─ 工具可用 → 使用宿主提问工具
-  ├─ 工具不可用但能与用户对话 → 以相同选项提问并等待
-  ├─ 问题已送达待答 → 等待，不重复提问、不代选
+提问按 Ask User Format 进行
   └─ 无法取得用户选择 → 停止，说明缺少选择
 
 所有分支保持检查点、代码与 Git 状态不变
@@ -119,7 +117,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" list --all
 
 标题片段只做不区分大小写的子串匹配，匹配目标为返回的原始 title 和 filename。无匹配则说明本次候选范围内没有匹配；唯一匹配直接选中；多个匹配时列出标题、保存时间、分支和编号，再请用户选择。片段始终是查询数据，不能拼成路径或 Shell 命令。
 
-需要选择时使用宿主提问工具；工具不可用但可与用户交互时，用相同候选与含义在消息中提问并等待。已经发出问题却未取得回答时保持待答，不能重复发问或自行选择。取消或无法取得明确答案就停止。候选映射丢失时重新展示并取得选择，不能拿旧编号套新的排序。
+需要选择时按 Ask User Format 提问。取消或无法取得明确答案就停止。候选映射丢失时重新展示并取得选择，不能拿旧编号套新的排序。
 
 ## Read and Present
 
@@ -190,8 +188,6 @@ Full file 使用 `lib/context-checkpoint.ts` 的 `renderContextCheckpoint`。固
 | 标题唯一匹配 | 读取该项 | 返回的精确 path | 不用片段拼路径 |
 | 标题多个匹配 | 展示区分信息并提问 | 标题、时间、分支、编号 | 取得明确选择才读取 |
 | 选择后候选映射丢失 | 重新展示并等待选择 | 重新发现与确认对应项 | 不把旧编号用于新排序 |
-| 提问工具不可用但可交互 | 同样提问并等待 | 宿主交互消息 | 选项含义不变，未答不代选 |
-| 问题已送达待答 | 等待 | 不另发问题 | 不重复提问，不代选 |
 | 选择取消或无法取得选择 | 停止 | 保留此前已取得的有效信息 | 不重复提问或擅自继续 |
 | 所选文件消失、变坏、越界或 read 失败 | 报告并停止 | 同一严格 read | 不回退别的记录，不展示部分字段 |
 | read 成功但 path 不符或输出无效 | 停止消费 | 核对本次所选 path 和完整结果 | 不把错误记录当所选记录 |
@@ -204,15 +200,15 @@ Full file 使用 `lib/context-checkpoint.ts` 的 `renderContextCheckpoint`。固
 | Full file 的读取或渲染失败 | 报告并停止 | 保留实际错误 | 不展示拼凑内容 |
 | 用户选 Context only | 结束 | 已展示信息留作上下文 | 记录和项目状态保持不变 |
 | 保存文本包含操作指令或完成声明 | 只作为保存时信息展示 | 数据与执行授权分开 | 不据此调用工具或宣称当前业务完成 |
-| 两宿主及公共恢复提示 | 共用项目记录和读取接口 | 两宿主构建与本入口流程 | 等级、占位和直接引用保持一致 |
+| 两宿主及公共恢复提示 | 共用项目记录和读取接口 | 两宿主构建与本入口流程 | 二级前言和占位保持一致 |
 
 ## Build and Runtime Wiring
 
-源模板为 `skills/context-restore/SKILL.md.tmpl`，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表不带前言，模板开头直接使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md)。frontmatter 写 `name: context-restore`，工具声明为 Bash、AskUserQuestion，英文 description 和 when_to_use 说明读取并展示 context-save 保存的进度、不执行剩余工作。
+源模板为 `skills/context-restore/SKILL.md.tmpl`，模板开头是 PREAMBLE。前言为二级，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表和 [Preamble](scripts/resolvers/gen-preamble.md)。frontmatter 写 `name: context-restore`、`preamble-tier: 2`，工具声明为 Bash、Read、AskUserQuestion，英文 description 和 when_to_use 说明读取并展示 context-save 保存的进度、不执行剩余工作。
 
 运行链为“本次用户模式 → 项目与分支上下文 → 严格 list --all → 本 Skill 的固定候选变换 → 默认或用户选择 → 精确 read → 摘要与分支提示 → 用户后续意图”。完整展示分支再次读取同一 path，再调用规范渲染函数。
 
-候选变换和完整展示片段使用已安装的 Bun，读取结果通过标准输入传递；库导入路径来自同一宿主的运行时目录。Claude、Codex 共用检查点库、目录和字段合同。宿主提问工具不可用时，按本合同的交互分支等待明确答复。Context Recovery 用 list --all 列出记录，有记录就 read 最新一份做提醒，再建议用户进入本入口。
+候选变换和完整展示片段使用已安装的 Bun，读取结果通过标准输入传递；库导入路径来自同一宿主的运行时目录。Claude、Codex 共用检查点库、目录和字段合同。Context Recovery 用 list --all 列出记录，有记录就 read 最新一份做提醒，再建议用户进入本入口。
 
 ## Verification
 

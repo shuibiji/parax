@@ -38,7 +38,7 @@
 ```text
 生成与安装（模板展开和宿主改写按 Skill Build 和 Host Documents）→ Claude 原生 Skill 挂载、Codex 原生注册及各自正文 → 进入 Freeze
 
-进入 Freeze（独立运行，不读取规划产物）
+进入 Freeze（独立运行）
   ├─ 原生 Hook 未启用、未获所需信任或挂载失败 → 停止，不宣称已启用
   ├─ 非法项目、覆盖值是相对路径或状态目录无法统一 → 停止，不写入别处
   └─ 按实际宿主建立当前会话范围
@@ -266,7 +266,7 @@ Codex 的拒绝形状：
 
 | Scenario | Action | Execution | Verification |
 |---|---|---|---|
-| 无计划、上游未做或只完成部分工作 | 正常独立处理 | 使用用户目录与当前项目上下文 | 不读取或制造规划产物 |
+| 无计划、上游未做或只完成部分工作 | 正常独立处理 | 使用用户目录与当前项目上下文 | 照常按用户目录设置边界 |
 | 原生 Hook 未启用、未获所需信任或挂载失败 | 停止设置并说明具体原因 | 不发布新边界，不宣称已启用 | 原生可用性与会话启用分别确认 |
 | Claude 进入 Freeze | 原生挂载 Edit/Write 检查，再取得目录 | 本 Skill frontmatter → 安装后的 freeze-hook | 未调用本 Skill 的会话没有这份挂载 |
 | Codex 收到规范 activate | 启用当前会话并返回原生确认 | PreToolUse(Bash) → session_id → 原子写入及读回 freeze 记录 → additionalContext | 原生身份、项目、绝对状态目录与确认一致 |

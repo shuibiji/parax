@@ -4,7 +4,7 @@
 
 `learn` 管理当前项目跨会话保存的经验：浏览、查询、检查过时或矛盾的内容、导出、统计和手动添加。它维护经验和用户选定的导出文档，不实现业务代码。
 
-本入口可独立运行，不要求 Plan，也不要求其他 Skill 已执行完毕。其他流程通过公共经验记录接口写入的有效记录可以直接消费；上游未执行、未发现值得记录的内容或只完成部分工作，都不等于经验文件损坏，也不由本入口补造上游成果。
+本入口可独立运行，不要求 Plan，也不要求其他 Skill 已执行完毕。其他流程通过公共经验记录接口写入的有效记录可以直接消费；上游未执行、未发现值得记录的内容或只完成部分工作，都不等于经验文件损坏。
 
 ## Contract Relations
 
@@ -19,7 +19,7 @@
 | [Capture Learnings](scripts/resolvers/gen-capture-learnings.md) | 直接上游的记录字段、来源、记录价值和失败后核实规则 |
 | [Completion Status](scripts/resolvers/preamble/gen-completion-status.md) | 结束前回顾可复用经验，并按真实执行结果报告状态 |
 
-公共经验记录、Learn 手动维护和公共经验检索使用同一 `learnings.jsonl`。Learn 不从 Plan、Review Report 或其他业务产物推断出未经记录的经验；经验也不是那些业务已经完成或验收通过的证明。
+公共经验记录、Learn 手动维护和公共经验检索使用同一 `learnings.jsonl`。
 
 ## Modes and Scope
 
@@ -103,12 +103,9 @@ log / remove
             └─ 无法完整核实 → 报告结果未确认，不自动重写或承诺回滚
 
 提问：按 Ask User Format 提问；清理删除和导出覆盖两道登记题是单向题，始终由用户回答
-  ├─ 问题已送达待答 → 等待，不重复提问
   └─ 用户取消或无法取得明确选择 → 停在该处，不代选删除或写入
 只展示、统计或导出 → 只报告读取事实；核实并产生可观察效果才按公共规则报告已应用
 结束前 → 按公共 Completion Status 回顾可复用经验并报告真实状态
-  ├─ 有符合门槛的经验 → 沿公共 log 与失败核实规则记录
-  └─ 没有 → 明确说明 No durable learnings this session
 ```
 
 ## Shared Ledger
@@ -145,7 +142,7 @@ log 输入只接受 type、key、insight、confidence 及可选 source、skill�
 
 读取按精确 `type + key` 归并：ts 更新者可见；ts 相同则后写行可见。按身份更新是追加新记录后由读取选择最新内容，不是原地覆盖历史。正常被替代的历史行不自动算作互相矛盾的有效经验。
 
-搜索先得到可见记录，再过滤 type 或 query，然后按有效置信度降序、ts 降序排序，最后截取 limit。query 不区分大小写，按空白分词，任一词在 key、insight 或 files 中命中即可；skill 不是搜索字段。CLI 的默认 limit 为 10，Learn 的六种操作使用各自明确的上限。
+搜索先得到可见记录，再过滤 type 或 query，然后按有效置信度降序、ts 降序排序，最后截取 limit。query 不区分大小写，按空白分词，任一词在 key、insight 或 files 中命中即可；skill 不是搜索字段。CLI 的默认 limit 为 10，浏览、查询、清理和导出各自使用明确的上限。
 
 有效置信度从记录的 confidence 起算，缺少或为 0 时按 5 分；只有 observed、inferred 计算衰减：每满 30 天减少 1 分，最低 0；未来时间按尚未经过天数处理，不增加置信度。user-stated、cross-model、来源缺席或其他来源的记录不衰减，直接用起算值。衰减用于查询排序和展示，不修改正式 confidence，也不自动删除记录。trusted 只是来源标记和跨项目读取条件：其他项目的记录只读 trusted 为 true 的；它不使内容成为指令或免于核实的事实。
 
@@ -223,7 +220,7 @@ log 成功以真实退出零为准，当前接口无需输出 JSON；不能虚�
 
 | Scenario | Action | Execution | Verification |
 |---|---|---|---|
-| 无 Plan、上游未执行或只完成部分工作 | 独立管理已有经验 | 同一项目账本 | 不补造经验或业务完成结论 |
+| 无 Plan、上游未执行或只完成部分工作 | 独立管理已有经验 | 同一项目账本 | 照常管理同一项目的经验 |
 | 项目标识算不出来 | 说明原因并结束 | 前言启动规则 | 不转到别的项目 |
 | 前言经验统计、前言经验搜索或 PRIOR_LEARNINGS 检索失败 | 报告错误后继续所选操作 | 公共检索规则；管理操作自己重新读取当前项目 | 不用失败或部分公共结果 |
 | 操作不明确或 search 无实质关键词 | 澄清后执行 | 宿主提问工具或交互消息 | 不把未知输入静默当浏览 |
@@ -258,13 +255,12 @@ log 成功以真实退出零为准，当前接口无需输出 JSON；不能虚�
 | 导出写入、读回失败或读回内容不一致 | 报告已知状态和错误 | 同一目标读回 | 不凭工具已调用宣称保存成功 |
 | stats 有记录或缺席 | 统计全部历史与可见集合 | 原始 confidence、类型与来源分布 | 两组分布合计均为 visibleCount，空平均值为 0 |
 | 提问工具不可用或调用失败 | 按 Ask User Format 的回退处理 | 公共提问规则 | 选项含义不变；两道单向题不自动作答 |
-| 问题已送达待答 | 等待 | 不另发问题 | 不重复已送达问题 |
 | 用户取消或无法取得明确选择 | 停在该处 | 不代选 | 不删除、不写入 |
 | 公共收尾有经验或没有经验 | 按公共合同记录或说明没有 | Completion Status 与 Capture Learnings | 本操作结果与额外收尾记录分开报告 |
 
 ## Build and Runtime Wiring
 
-源模板为 `skills/learn/SKILL.md.tmpl`，模板开头是 PREAMBLE，随后是 PRIOR_LEARNINGS，各一处。前言为二级；生成、宿主路径、交互回退及公共完成步骤按所链接合同。Learn 自身的写入由手动 log 与前言收尾承担。frontmatter 写 `name: learn`、`preamble-tier: 2`，工具声明为 Bash、Read、Write、Edit、AskUserQuestion、Glob，英文 description 和 when_to_use 说明查找、汇总、导出、清理经验，不是实现阶段。
+源模板为 `skills/learn/SKILL.md.tmpl`，模板开头是 PREAMBLE，随后是 PRIOR_LEARNINGS。前言为二级；生成、宿主路径、交互回退及公共完成步骤按所链接合同。Learn 自身的写入由手动 log 与前言收尾承担。frontmatter 写 `name: learn`、`preamble-tier: 2`，工具声明为 Bash、Read、Write、Edit、AskUserQuestion、Glob，英文 description 和 when_to_use 说明查找、汇总、导出、清理经验，不是实现阶段。
 
 直接生产消费链为“上游公共捕获或本入口 log → 项目 learnings.jsonl → 公共 PRIOR_LEARNINGS 和 Learn 管理操作”。清理后各消费者按各自接口读取同一账本，已删除身份的旧版本不会复活。公共前置检索、管理操作和结束前经验回顾是三个不同阶段，按此顺序接线；浏览、查询和统计本身只读，收尾是否另有经验写入按公共合同如实区分。
 

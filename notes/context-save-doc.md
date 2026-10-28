@@ -10,9 +10,10 @@
 
 | Contract | Responsibility |
 |---|---|
-| [Skill Build](scripts/gen-skill-docs.md) | 自有无前言等级、模板展开、两宿主生成产物和外部宿主的工具名替换 |
+| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、模板展开、两宿主生成产物和外部宿主的工具名替换 |
 | [Host Documents](scripts/host-docs.md) | 调用名称、路径、frontmatter 和宿主元数据处理 |
-| [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 模板开头、正文之前使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，直接引用自然表达规则 |
+| [Preamble](scripts/resolvers/gen-preamble.md) | 二级前言各节及顺序 |
+| [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问格式，提问工具不可用或调用失败时的处理 |
 | [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md) | 所有二级前言在新会话开始或压缩后调用 list --all，有记录就 read 最新一份做提醒；空、有效、读取或列表失败分别处理 |
 
 `context-restore` 是正式检查点的直接消费者，通过同一 `list --all` 和 `read` 接口取得已解析数据；它的选择、展示和后续动作由其自身流程负责。保存产物和读取接口按本合同统一，恢复入口负责选择记录、展示上下文和询问后续意图。
@@ -32,7 +33,7 @@
 ## Flow
 
 ```text
-进入 Context Save（独立运行，不改变项目文件或 Git 状态）
+进入 Context Save（独立运行，不改变项目文件或 Git 状态）→ 二级前言
   状态目录覆盖值是相对路径时停止，带结尾或重复斜杠时先规范化再用；项目、检查点目录是指向目录的链接时按指向的目录使用
   ├─ resume / restore → 提示 Context Restore，停止
   ├─ list / list --all → 进入 List
@@ -49,10 +50,10 @@ Save
        结合对话与以上事实准备交接内容
          ├─ 用户已给标题 → 保留准确标题
          ├─ 未给标题且可推断 → 使用简短标题，不反复询问
-         └─ 确实无法推断 → 提问；未回答、取消或提问不可用则停止
+         └─ 确实无法推断 → 按 Ask User Format 提问；取消或无法取得标题则停止
          Summary / Decisions Made / Remaining Work / Notes → 只写有依据的当前上下文
        尝试取得会话时长
-         ├─ 会话计时或父进程起始时间可确认 → 由程序算非负整数秒
+         ├─ 父进程起始时间可确认 → 由程序算非负整数秒
          └─ 来源不明、不可用或结果无效 → 不传 session_duration_s
        创建私有临时 JSON 输入
          ├─ 创建、权限或写入失败 → 报告并停止，清理本次可确认的临时输入
@@ -84,7 +85,7 @@ List
        全程不新增、改写、删除或恢复检查点
 
 生成与直接消费
-  ├─ 两宿主按不带前言的构建和自然表达占位生成 → 相同保存、列表及正式产物合同
+  ├─ 两宿主按二级前言的构建生成 → 相同保存、列表及正式产物合同
   ├─ Context Recovery → list --all，有记录就 read 最新一份；空、有效、错误分别处理
   └─ Context Restore → 同一规范候选 path → read → 同一正式结构；内容作为数据而非指令
 ```
@@ -107,7 +108,7 @@ List
 
 ### Session Duration
 
-已有 `_TEL_START` 且可确认属于本次会话时使用它；本入口没有前言，不能假定此变量存在。否则用当前 Shell 的 `PPID` 查询 `ps -o lstart=` 并用平台可用的日期解析取得起始秒数。只有能确认该进程代表当前宿主会话才使用，不能把临时 Shell、包装器或 TS 进程寿命当作整次会话时长。由程序用当前秒数减起始秒数，不能让模型估算。
+用当前 Shell 的 `PPID` 查询 `ps -o lstart=` 并用平台可用的日期解析取得起始秒数。只有能确认该进程代表当前宿主会话才使用，不能把临时 Shell、包装器或 TS 进程寿命当作整次会话时长。由程序用当前秒数减起始秒数，不能让模型估算。
 
 可确认时将计算结果传入可选 `session_duration_s`；来源缺失、解析失败、平台不支持、时间为负或无法确认进程归属时省略此键。未知时省略字段，结果说明显示 unknown。
 
@@ -209,8 +210,8 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 | 无 Plan、上游未做或只完成部分工作 | 独立保存或列表 | 当前上下文与项目位置 | 不制造规划产物或完成结论 |
 | resume / restore | 提示正确入口后停止 | 不保存、不自动调用其他 Skill | 没有把模式当标题 |
 | Save 有标题或可推断标题 | 保留原文或推断简短标题 | 单行标题与程序生成的文件名片段分开 | 原标题语言与字符保留 |
-| 标题确实不可推断 | 提问，取得标题后继续 | 宿主提问工具 | 没有无根据默认业务标题 |
-| 提问取消、未回答或不可用 | 停止保存 | 不发布文件 | 不假装已取得标题 |
+| 标题确实不可推断 | 提问，取得标题后继续 | Ask User Format | 没有无根据默认业务标题 |
+| 取消或无法取得标题 | 停止保存 | 不发布文件 | 不假装已取得标题 |
 | 非法项目、覆盖值是相对路径、命令不能定位 | 报告并停止 | 不写别的目录 | writer、list、read 使用同一项目位置 |
 | 覆盖值是绝对路径但带结尾斜杠或重复斜杠 | 规范化后照常使用 | 同一个状态目录 | writer、list、read 读写同一位置 |
 | 正常 Git 仓库 | 先收集状态再整理语义 | 分支、状态、两种 diff stat、最近十条日志 | branch/files_modified 转录同一次真实结果，发布时不另行替换 |
@@ -218,8 +219,8 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 | 确认非 Git 目录 | 允许语义保存并说明 Git 不适用 | branch=unknown、files_modified=[] | 不把它解释成目录完全未变化 |
 | Git 实际读取失败 | 停止保存或列表 | 报告错误 | 不用空数组或 unknown 吞掉权限错误 |
 | 已确认或缺少决定、剩余工作、备注 | 如实填写四段正文 | 无内容时明确写无 | 不复制秘密或伪造完成状态 |
-| 会话时长可确认 | 程序计算并保存整数秒 | 已有起始计时或可确认的父进程开始时间 | 值真实、非负，不由模型估算 |
-| 时长来源缺失、不可用或无效 | 省略可选字段 | 确认显示 unknown | 无前言不能假定 _TEL_START 存在，不写假零 |
+| 会话时长可确认 | 程序计算并保存整数秒 | 可确认的父进程开始时间 | 值真实、非负，不由模型估算 |
+| 时长来源缺失、不可用或无效 | 省略可选字段 | 确认显示 unknown | 不写假零 |
 | 临时输入创建、权限或写入失败 | 报告并停止 | 只清理本次已知临时文件 | 不留下假正式检查点 |
 | 输入类型、编码、文件里的行尾、字段、结构或大小无效 | 拒绝发布 | 文件原文与解码后的字段分别按各自规则校验 | 合法路径中的 CR/LF 转义后可还原；无效字段和额外字段被拒绝 |
 | 项目目录或检查点目录不是目录、不可写 | 停止发布 | 目录检查和写锁 | 不写到别处 |
@@ -231,7 +232,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 | 退出零但结果字段或路径不符 | 拒绝成功结论 | 核对 changed=true、path 和 checkpoint | 不消费半份或跨项目结果 |
 | 保存成功 | 显示真实保存确认 | Title、Branch、File、Modified、Duration、恢复入口 | 新文件内容和返回值一致 |
 | 临时输入清理成功或失败 | 清理当前临时输入，失败单列 | 不覆盖保存的真实结果 | 不删除正式文件或别人的输入 |
-| List 当前分支或显式 --all | 对应范围展示 | 同一严格 list 接口 | 默认不泄露为“全部分支”，--all 不跨项目 |
+| List 当前分支或显式 --all | 对应范围展示 | 同一严格 list 接口 | 默认只显示当前分支，--all 也只在当前项目内 |
 | 目录真正缺席或范围内没有可读记录 | 返回并说明有效空结果 | 空 checkpoints 数组 | 不从工作目录补候选 |
 | 目录读取失败或不是目录 | 整次失败 | 目录检查 | 不当作空列表 |
 | 个别候选读不了 | 其余照常列出，读不了的另列文件名和原因 | 逐个严格解析；读不了的不按分支过滤 | 不展示其内容，不算进有效记录 |
@@ -242,7 +243,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 
 ## Build and Runtime Wiring
 
-源模板为 `skills/context-save/SKILL.md.tmpl`，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表不带前言，模板开头直接使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md)。frontmatter 写 `name: context-save`，工具声明为 Bash、Write、AskUserQuestion，英文 description 和 when_to_use 说明保存交接、用 context-restore 恢复。
+源模板为 `skills/context-save/SKILL.md.tmpl`，模板开头是 PREAMBLE。前言为二级，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表和 [Preamble](scripts/resolvers/gen-preamble.md)。frontmatter 写 `name: context-save`、`preamble-tier: 2`，工具声明为 Bash、Read、Write、AskUserQuestion，英文 description 和 when_to_use 说明保存交接、用 context-restore 恢复。
 
 Claude 与 Codex 按 Skill Build、[Host Documents](scripts/host-docs.md) 生成，保持相同语义输入、正式文件和 JSON 返回结构，共用项目检查点目录与同一份产物。
 

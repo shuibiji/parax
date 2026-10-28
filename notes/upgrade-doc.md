@@ -4,17 +4,17 @@
 
 `upgrade` 更新已安装的 ParaX，保留 Setup 记录的 npm global、npx 或 Git 来源，并说明实际升级结果。它可独立运行，也可被其他 Skill 的升级提示调用；不依赖 Plan、CASE、设计、工程评审或 QA 已完成。
 
-本入口操作 ParaX 自身的受管安装和升级状态。当前业务项目不是升级对象；只有它本身就是已记录的 ParaX Git 来源时，才按该来源的规则处理。业务产物保持原状，恢复原任务也不代表其上游流程或验收已完成。
+本入口操作 ParaX 自身的受管安装和升级状态。当前业务项目不是升级对象；只有它本身就是已记录的 ParaX Git 来源时，才按该来源的规则处理。业务产物保持原状。
 
 ## Contract Relations
 
 | Contract | Responsibility |
 |---|---|
-| [Skill Build](scripts/gen-skill-docs.md) | 一级前言、PREAMBLE 引用、两宿主生成和外部宿主的工具名替换 |
+| [Skill Build](scripts/gen-skill-docs.md) | 无前言等级、模板展开、两宿主生成和外部宿主的工具名替换 |
 | [Host Documents](scripts/host-docs.md) | 运行时目录、Skill 路径和名称 |
-| [Preamble](scripts/resolvers/gen-preamble.md) | 一级公共前言的固定内容与顺序 |
-| [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) | 调用升级检查器，原样打印升级行 |
-| [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md) | 刚升级通知、有新版本时转入 Inline upgrade flow，以及返回原任务 |
+| [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 模板开头、正文之前使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，直接引用自然表达规则 |
+| [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) | 其他 Skill 的前言调用升级检查器，原样打印升级行；项目标识算法 |
+| [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md) | 其他 Skill 的前言里：刚升级通知、有新版本时转入 Inline upgrade flow，以及返回原任务 |
 
 安装边界：Git 来源只接受干净工作树和已核实的快进，npm global 与 npx 保持原模式；`setup --repair --quiet` 更新已受管宿主，不重新询问安装方案。
 
@@ -28,15 +28,14 @@
 | spawned 的自动提示 | 按公共合同静默跳过，不进行自动升级 |
 | 用户仅要求查看、或环境禁止安装写入 | 说明可读到的状态和限制，不把查看请求升级成安装授权 |
 
-直接调用与内联调用使用同一执行链。公共前言只运行一次；从前言读取本文件时，直接进入被引用的章节，不递归启动前言。若原始请求就是升级 ParaX，Inline upgrade flow 按直接调用分支处理；该调用已经取得结果后，正文复用结果，不再检查、提问或安装一次。
+直接调用与内联调用使用同一执行链。直接调用由本入口强制检查一次后进入；其他 Skill 的前言读取本文件时，直接进入被引用的 Inline upgrade flow 章节。
 
-全局升级状态位于 `$STATE=${PARAX_STATE_ROOT:-$HOME/.parax}`。它是 ParaX 安装状态，不是项目 Plan 产物。升级器通过合法 `.parax-owned.json` 找到受管 Runtime；各宿主的来源和包身份须相互一致，版本可以不同。缺失安装、坏标记、来源或包身份冲突、读写失败都报告实际原因，不猜另一个安装目录。
+全局升级状态位于 `$STATE=${PARAX_STATE_ROOT:-$HOME/.parax}`。它是 ParaX 安装状态。升级器通过合法 `.parax-owned.json` 找到受管 Runtime；各宿主的来源和包身份须相互一致，版本可以不同。缺失安装、坏标记、来源或包身份冲突、读写失败都报告实际原因，不猜另一个安装目录。
 
 ## Flow
 
 ```text
-进入 Upgrade → 区分原始调用；公共前言与本次处理只执行一次
-  ├─ 已有本次处理结果 → 复用结果，不重跑
+进入 Upgrade → 区分直接调用和其他 Skill 前言的内联调用
   ├─ 仅查看或禁止安装写入 → 说明状态与限制，结束
   ├─ 子会话的自动提示 → 静默跳过，返回原任务
   ├─ 直接升级 → --force 检查一次，跳过四选一
@@ -176,7 +175,7 @@ npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE`
 
 ### Retire the Old Browser Process
 
-在安装核验成功后、升级通知状态写入前，检查当前项目已有浏览器进程。保持原调用的项目目录和 slug，从已验证的新 Runtime 调用 `parax-browser.ts status`，消费公开的 running、runtimeVersion、active、stopping、staleRecovered 字段；不直接读取或输出控制令牌。
+在安装核验成功后、升级通知状态写入前，检查当前项目已有浏览器进程。内联调用沿用调用方的项目目录和 slug；直接调用使用本次工作目录，项目标识按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 的项目标识算法取得。从已验证的新 Runtime 调用 `parax-browser.ts status`，消费公开的 running、runtimeVersion、active、stopping、staleRecovered 字段；不直接读取或输出控制令牌。
 
 `running:false` 且没有 `staleRecovered` 时，表示没有可用的已登记进程；版本已相同也无需停止。`staleRecovered:true` 表示旧状态已被客户端清理，可能来自已退出进程、身份不符或健康检查失败，不能只据它断言进程已退出；此时按状态不明警告，不再发停止命令。以上分支都不新建浏览器。旧版本进程身份可确认，且 `running:true`、`active:false`、`stopping:false` 时调用普通 `parax-browser.ts stop`，只有成功返回且确认停止才报告已停。忙碌、正在停止、无响应、状态错误或停止失败均保留进程并警告；不得在升级中使用 force 或 restart 强杀。只有仍有有效登记的忙碌进程，才提示工作结束后使用普通 stop；确认旧进程停止后，下次浏览器命令才启动新版本。`staleRecovered` 分支明确说明登记已失效，status 和 stop 接口无法确认或停止原进程，不承诺普通 stop 或下次浏览器命令能完成切换。
 
@@ -196,8 +195,7 @@ npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE`
 
 | Scenario | Action | Execution | Verification |
 |---|---|---|---|
-| 无 Plan 或上游仅部分完成 | 独立升级安装 | 本入口运行链 | 不制造 Plan 或评审结果 |
-| 同一调用由前言进入后又回到正文 | 复用本次结果 | 区分原始直接请求与内联通知 | 前言、问题和安装均不重复 |
+| 无 Plan 或上游仅部分完成 | 独立升级安装 | 本入口运行链 | 照常完成升级 |
 | 仅查看或安装写入不允许 | 报告限制 | 只使用可读状态 | 不把查看当授权 |
 | spawned 自动提示 | 静默跳过 | 公共 Upgrade Check | 不安装、不询问 |
 | 用户直接升级 | 强制检查后核实来源并执行 | --force，再生产升级器 | 不重复四选一，不被持久关闭或暂缓压住 |
@@ -236,9 +234,9 @@ npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE`
 
 ## Build and Runtime Wiring
 
-源模板为 `skills/upgrade/SKILL.md.tmpl`，模板开头是 PREAMBLE，只此一处；前言为一级，生成和宿主路径按 [Skill Build](scripts/gen-skill-docs.md) 与 [Host Documents](scripts/host-docs.md)。frontmatter 写 `name: upgrade`、`preamble-tier: 1`、`metadata.version`，工具声明为 Bash、Read、AskUserQuestion，英文 description 和 when_to_use 说明升级 ParaX 自身、保留记录的安装方式，不用于升级当前项目的依赖或发布；固定状态由 TS 写入。
+源模板为 `skills/upgrade/SKILL.md.tmpl`，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表不带前言，模板开头直接使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md)；生成和宿主路径按 [Skill Build](scripts/gen-skill-docs.md) 与 [Host Documents](scripts/host-docs.md)。frontmatter 写 `name: upgrade`、`metadata.version`，工具声明为 Bash、Read、AskUserQuestion，英文 description 和 when_to_use 说明升级 ParaX 自身、保留记录的安装方式，不用于升级当前项目的依赖或发布；固定状态由 TS 写入。
 
-直接生产链为“公共启动脚本 → upgrade-check → 公共 Upgrade Check → 精确读取 Upgrade 的 Inline upgrade flow → 已授权选择 → upgrade → 来源更新与 Setup Repair → Runtime 核验 → 当前项目旧浏览器处理 → 状态发布 → 摘要 → 原任务”。直接调用从强制检查进入同一生产链，不补造 Plan 或报告。
+内联调用的生产链为“其他 Skill 的公共启动脚本 → upgrade-check → 公共 Upgrade Check → 精确读取 Upgrade 的 Inline upgrade flow → 已授权选择 → upgrade → 来源更新与 Setup Repair → Runtime 核验 → 当前项目旧浏览器处理 → 状态发布 → 摘要 → 原任务”。直接调用从强制检查进入同一生产链。
 
 两宿主使用相同状态文件、ownership 与升级器，由 Host Documents 决定路径和调用名。固定读写、版本比较、备份和结果由 TS 保证；模型只解释真实结果、取得需要的选择和概括实际发布说明。
 

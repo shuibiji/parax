@@ -22,12 +22,12 @@
 
 | Object | Source | Consumer | Contract |
 |---|---|---|---|
-| 启用请求 | Claude 的 `/parax:careful` 或 Codex 的 `$parax-careful` | 当前宿主的会话 Hook | 只启用当前会话；重复启用保持已激活状态 |
+| 启用请求 | Claude 的 `/parax:careful` 或 Codex 的 `$parax-careful` | Claude：宿主加载本 Skill 并挂载 Hook；Codex：已安装的会话 Hook | 只启用当前会话；重复启用保持已激活状态 |
 | Hook 事件 | 宿主的 `hook_event_name`、`session_id`、`tool_name`、`tool_input`、`cwd` | 宿主适配与命令判定 | 解析真实 JSON；命令只取 `tool_input.command` 的完整字符串 |
 | Git 上下文 | 本次命令工作目录中的本地 Git 引用 | 默认分支强推判定 | 只读查询；保留完整分支名；无法确定时按普通危险命令处理 |
 | 附加规则 | 全局及当前项目的 `careful-patterns.txt` | 内置规则之后的匹配步骤 | 一行一条 POSIX ERE；文件内容只作模式数据 |
 | 权限结果 | 共享命令规则和宿主适配 | Claude 或 Codex | `PASS`、`MEDIUM`、`HIGH` 按下文转换成宿主真正识别的输出 |
-| 会话状态 | 当前宿主 Hook | 同一宿主、同一会话的后续事件 | 启用后持续生效；`SessionEnd` 清理当前会话状态 |
+| 会话范围 | Claude 由宿主管理本 Skill 挂载的会话作用域；Codex 由会话 Hook 记录 | 同一宿主、同一会话的后续事件 | 启用后持续生效；会话结束时 Claude 由宿主结束挂载，Codex 在 `SessionEnd` 清理当前会话状态 |
 
 可明确识别的非 Bash 检查事件、未激活会话，以及解析成功但缺少命令、命令为空或不是字符串的输入，均不追加命令限制。空原始输入也返回空结果。非空输入损坏、依赖不可用或无法完成本次必要安全检查，进入询问而不是声称检查通过。
 
@@ -39,7 +39,7 @@
 构建模板（占位展开、宿主改写及其失败处理按 Skill Build 和 Host Documents）→ 安装后的宿主入口
 
 用户原任务（有 Plan、无 Plan、部分上游均适用）→ 启用请求
- ├─ Claude：Skill(parax:careful) → 插件 Hook 记录当前会话
+ ├─ Claude：Skill(parax:careful) → 宿主挂载本 Skill frontmatter 的 Bash Hook，作用域为当前会话
  └─ Codex：careful-enable 控制命令 → 已安装的 Hook 记录当前会话
  → 核对本宿主的激活结果
       ├─ 激活未确认 → 报告限制，不能宣称保护生效
@@ -49,8 +49,8 @@
  ├─ 空原始输入 → PASS
  ├─ 非空输入损坏或必要检查失败 → MEDIUM
  └─ 输入可解析
-      ├─ SessionEnd → 清理当前会话 → 成功则结束；失败则报告未确认解除
-      ├─ 启用控制 → 记录当前会话；重复启用保持激活
+      ├─ Codex 的 SessionEnd → 清理当前会话状态 → 成功则结束；失败则报告未确认解除
+      ├─ Codex 启用控制 → 记录当前会话；重复启用保持激活
       ├─ Codex 批准控制
       │    ├─ 未获用户批准 → 保持等待，不执行控制命令
       │    ├─ token 不匹配当前 pending → block，保留未批准状态
@@ -98,7 +98,7 @@
 
 ## Activation and Lifecycle
 
-Claude 使用插件级 `PreToolUse(Skill|Bash)` 和 `SessionEnd` 接线。准确的 `Skill(parax:careful)` 请求激活当前 Claude 会话；后续 Bash 调用即使发生在 Skill 返回后的其他轮次，也读取同一会话标记。其他 Skill 的调用不激活 Careful。
+Claude 的 Careful 检查由本 Skill frontmatter 声明 `PreToolUse(Bash)` Hook，调用本 Skill 后由宿主挂载并随本会话生效；Skill 返回后其他轮次的 Bash 调用同样经过检查，会话结束时宿主结束这个作用域。Hook 命令定位安装后的 `hosts/claude/hooks/careful-hook`，由 TS 调用共享命令判定。其他 Skill 的调用不挂载 Careful。
 
 Codex 使用已安装的用户级 `PreToolUse(Bash)` 和 `SessionEnd` Hook。入口先执行：
 
@@ -108,7 +108,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 
 控制 CLI 发出请求，实际状态由收到该事件的 Hook 写入。CLI 返回 `activation requested` 不是 Hook 已安装或激活已生效的独立证据。缺失宿主接线或激活未确认时说明限制，保留用户原任务，不伪称已经保护后续命令。
 
-激活不预先批准任何危险操作。重复启用不延长某条命令的批准范围。两宿主按各自会话保存状态；结束当前会话时清理这个会话的状态目录（Codex 的同一目录里还有 Freeze 的启用记录，一起清理），其他会话的状态和项目边界不受影响；新会话需要自己的启用请求。
+激活不预先批准任何危险操作。重复启用不延长某条命令的批准范围。Claude 的会话作用域由宿主管理；Codex 按会话保存状态，结束当前会话时清理这个会话的状态目录（同一目录里还有 Freeze 的启用记录，一起清理）。其他会话的状态和项目边界不受影响；新会话需要自己的启用请求。
 
 ## Command Policy
 
@@ -205,7 +205,6 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 
 | Artifact | Content | Writer | Reader and Lifecycle |
 |---|---|---|---|
-| `${STATE_ROOT}/claude-hooks/sessions/<session-key>/careful` | `active` 和末尾换行 | Claude 启用事件 | 同会话后续 Bash；SessionEnd 清理当前会话目录 |
 | `${STATE_ROOT}/codex-hooks/sessions/<session-key>/careful` | `active` 和末尾换行 | Codex 启用控制事件 | 同会话后续 Bash；SessionEnd 清理当前会话目录 |
 | 同一 Codex 会话目录的 `pending.json` | JSON 字段 `command`、`token`，保留完整准确命令 | 首次需要批准的 MEDIUM 检查 | 批准控制读取；相符的获批命令通过本次 Careful 检查时移除 |
 | 同一 Codex 会话目录的 `approved` | 准确 token 和末尾换行 | 已获用户批准的控制事件 | 相符的获批命令通过本次 Careful 检查时消费一次；SessionEnd 清理 |
@@ -219,11 +218,11 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| Claude 准确启用请求 | 激活当前会话 | 插件 Skill Hook 写会话标记 | 后续另一轮 Bash 仍接受检查 |
+| Claude 准确启用请求 | 挂载本会话的 Bash 检查 | 本 Skill frontmatter 的 Hook，会话作用域由宿主管理 | 后续另一轮 Bash 仍接受检查 |
 | Codex 启用请求 | 通过已安装的 Hook 激活 | `careful-enable` 只发控制请求 | 验证 Hook 实际写入，而非只看 CLI exit 0 |
-| 重复启用 | 保持激活 | 使用同一会话标记 | 不产生另一会话或通用批准 |
+| 重复启用 | 保持激活 | Claude 沿用同一会话的挂载，Codex 使用同一会话标记 | 不产生另一会话或通用批准 |
 | 宿主接线、身份或激活未确认 | 说明保护限制 | 不宣称生效；必要检查不能完成时进入 MEDIUM | 缺失接线、错误身份不冒充成功 |
-| SessionEnd | 清理当前会话 | 删除本会话安全状态 | 后续新会话不继承激活，其他会话保持原状 |
+| 会话结束 | Claude 由宿主结束挂载；Codex 清理当前会话 | Codex 的 SessionEnd 删除本会话安全状态 | 后续新会话不继承激活，其他会话保持原状 |
 | 清理失败 | 保留未确认解除 | 报告真实失败 | 不声称已清理，不扩大删除范围 |
 | 空原始输入 | PASS | 返回 `{}` | 与非空坏 JSON 分开 |
 | 非空坏 JSON、必要检查失败 | MEDIUM | 说明不能完成安全检查 | 不静默放行，不伪造危险匹配 |
@@ -262,7 +261,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 | Skill identity | `skills/careful/SKILL.md.tmpl` frontmatter | `name: careful`，工具声明为 `Bash`；英文 description 和 when_to_use 说明当前会话的破坏性命令提醒，普通警告仍可由用户批准 |
 | 模板与生成正文 | `skills/careful/SKILL.md.tmpl`、公共 Skill Build | 模板承载本合同语义，生成目录与宿主命名按公共合同 |
 | 自然表达 | `MAKE_AI_SPEAK_LIKE_A_HUMAN` / `genMakeAiSpeakLikeAHuman` | 模板开头直接引用一次；按等级表不带前言 |
-| Claude 激活、事件与输出 | `hooks/hooks.json`、`hosts/claude/hooks/careful-hook`、`hosts/claude/hooks/careful-hook.ts` | 当前会话激活、Bash 判定和 SessionEnd 清理；wrapper 交给 Bun |
+| Claude 挂载、事件与输出 | `skills/careful/SKILL.md.tmpl` frontmatter 的 `PreToolUse(Bash)`、`hosts/claude/hooks/careful-hook`、`hosts/claude/hooks/careful-hook.ts` | 本会话的 Bash 判定；wrapper 交给 Bun |
 | 共享判定 | `lib/careful-policy.ts` 的 `checkCareful` | 完整命令规则、顺序和三种业务结果；各宿主消费相同结果 |
 | Codex 激活、批准与输出 | `bin/parax-codex-safety.ts`、`hosts/codex/hooks/safety-hook.ts` | 控制入口和准确命令的一次批准；HIGH 与普通批准分开 |
 | Codex 注册 | `lib/codex-hooks.ts` 的安装接线 | Bash 与 SessionEnd 指向已安装运行时；共享文件里其他 Hook 各管各的职责 |
