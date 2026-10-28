@@ -20,7 +20,7 @@
 - 退役产物：生成标记位于规定位置、但本次不再生成的旧文件或目录。Claude 是本次不生成的 Skill（主模板已删或被宿主名单排除）留下的旧 `SKILL.md` 和分段，以及分段模板已删后留下的旧分段文件；外部宿主是本次不生成的 Skill 留下的目录。具体识别条件见分支表。退役产物由维护者删除；`--dry-run` 把它们列为 orphan 并失败。手写文件和目录不算退役产物。
 - 普通构建处理完本次的技能文件后、写 `llms.txt` 和 `docs/TODOS-format.md` 之前，按行数从多到少列出每个 SKILL.md 和分段文件的行数和估算 token（字符数除以 4），再给总计。每个 SKILL.md 生成后检查大小，超过 160000 字节就打印提醒，跳过写入的也检查；普通构建和 `--dry-run` 都打印，不影响结果。
 
-每个 Skill 用哪一级前言写死在 `SKILL_PREAMBLE_TIERS`（`:67`）：learn、upgrade 用一级；bdd、careful、checklists、context-restore、context-save、freeze、tdd、unfreeze 不用前言；其余 18 个用二级，其中 `plan-case-review` 和 `case-review` 按 [Preamble](resolvers/gen-preamble.md) 的同一等级名单登记。用前言的 Skill，主模板的 `preamble-tier` 要和固定表一致（按完整声明值检查，只接受整数 1 或 2），`{{PREAMBLE}}` 恰好出现一次；不用前言的 Skill，主模板里不能写 `preamble-tier`，也不能有 `{{PREAMBLE}}`。Claude 单独生成分段文件时，分段模板里的 `{{PREAMBLE}}` 最多出现一次，超过就报错。
+每个 Skill 用哪一级前言写死在 `SKILL_PREAMBLE_TIERS`（`:67`）：upgrade 用一级；bdd、careful、checklists、context-restore、context-save、freeze、tdd、unfreeze 不用前言；其余 19 个用二级，其中 `plan-case-review` 和 `case-review` 按 [Preamble](resolvers/gen-preamble.md) 的同一等级名单登记。用前言的 Skill，主模板的 `preamble-tier` 要和固定表一致（按完整声明值检查，只接受整数 1 或 2），`{{PREAMBLE}}` 恰好出现一次；不用前言的 Skill，主模板里不能写 `preamble-tier`，也不能有 `{{PREAMBLE}}`。Claude 单独生成分段文件时，分段模板里的 `{{PREAMBLE}}` 最多出现一次，超过就报错。
 
 ## Flow
 

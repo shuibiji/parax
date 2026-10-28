@@ -30,7 +30,7 @@
 
 直接调用与内联调用使用同一执行链。公共前言只运行一次；从前言读取本文件时，直接进入被引用的章节，不递归启动前言。若原始请求就是升级 ParaX，Inline upgrade flow 按直接调用分支处理；该调用已经取得结果后，正文复用结果，不再检查、提问或安装一次。
 
-全局升级状态位于 `$STATE=${PARAX_STATE_ROOT:-$HOME/.parax}`。它是 ParaX 安装状态，不是项目 Plan 产物。升级器通过合法 `.parax-owned.json` 找到受管 Runtime；来源、宿主、包身份和版本须相互一致。缺失安装、坏标记、来源冲突、版本冲突或读写失败都报告实际原因，不猜另一个安装目录。
+全局升级状态位于 `$STATE=${PARAX_STATE_ROOT:-$HOME/.parax}`。它是 ParaX 安装状态，不是项目 Plan 产物。升级器通过合法 `.parax-owned.json` 找到受管 Runtime；各宿主的来源和包身份须相互一致，版本可以不同。缺失安装、坏标记、来源或包身份冲突、读写失败都报告实际原因，不猜另一个安装目录。
 
 ## Flow
 
@@ -59,7 +59,7 @@
                  └─ 不再询问 → 保存 update_check=false → 说明重新开启方法并返回
                       └─ 保存失败 → 报告未保存，返回
 
-生产升级器 → 受管宿主与来源一致性 → 从实际 Runtime 记录旧版本
+生产升级器 → 受管宿主的来源与包身份一致性 → 读取各 Runtime 的实际版本，最低的记为旧版本
   ├─ 安装、身份、来源或版本无效 → 失败收尾
   └─ 按记录来源核实目标
        ├─ npm global / npx → 查询同一包的身份与版本
@@ -67,8 +67,9 @@
             ├─ 不干净、无 upstream、身份不符或不能快进 → 失败收尾
             └─ 源码已到目标但 Runtime 较旧 → 仍需 Repair
        ├─ 目标读取失败或版本无效 → 失败收尾
-       ├─ 目标不高于 Runtime → 不降级、不重装，报告记录来源当前状态并返回
-       └─ 目标更高 → 备份所有受管 Runtime
+       ├─ 目标不高于所有 Runtime → 不重装，报告记录来源当前状态并返回
+       ├─ 有 Runtime 低于目标、另有 Runtime 高于目标 → 不降级，失败收尾
+       └─ 有 Runtime 低于目标 → 备份所有受管 Runtime
             ├─ 备份失败 → 不开始更新，失败收尾
             └─ 固定已核实目标 → 按原模式更新 → setup --repair --quiet
                  → 核实每个 Runtime 的身份、版本和来源
@@ -145,9 +146,9 @@
 
 ### Resolve the Owned Installation
 
-调用 `bun "${PARAX_ROOT}/bin/parax-upgrade.ts"`。生产入口先读取 Setup 的受管标记与实际包信息，再记录旧版本；提示行里的旧版本不代替实际安装版本。
+调用 `bun "${PARAX_ROOT}/bin/parax-upgrade.ts"`。生产入口先读取 Setup 的受管标记与实际包信息，再读取各 Runtime 的实际版本，以其中最低的作为旧版本；提示行里的旧版本不代替实际安装版本。
 
-正式来源为 `{method:"git", source:<absolute-path>}` 或 `{method:"npm", mode:"global"|"npx"}`。`package` 只属于 Setup 输入兼容，由 Setup 的 ownership writer 归一为 npm global；不作为缺失 ownership 的兜底。所有受管宿主必须同来源、同包身份、同版本；不擅自把冲突宿主迁移到第一份来源，也不覆盖没有所有权依据的目录。
+正式来源为 `{method:"git", source:<absolute-path>}` 或 `{method:"npm", mode:"global"|"npx"}`。`package` 只属于 Setup 输入兼容，由 Setup 的 ownership writer 归一为 npm global；不作为缺失 ownership 的兜底。所有受管宿主必须同来源、同包身份，版本可以不同；不擅自把冲突宿主迁移到第一份来源，也不覆盖没有所有权依据的目录。
 
 普通 npm/Git 命令可使用用户已配置的认证环境；认证失败就报告，不读取或复制凭证，不代为登录、换密钥或调整仓库信任。
 
@@ -161,7 +162,7 @@
 
 npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE` 向 Repair 传递来源。升级命令固定已检查的版本，避免查询后又用浮动 latest 安装另一版。Git 以 fetch 得到的准确提交作为目标，不擅自改 upstream、stash、reset 或丢弃本地工作。
 
-目标不高于已安装 Runtime 时不降级、不重装。Git 源码已经到目标提交但 Runtime 仍旧时，依然执行所需 Repair；源码 HEAD 相同不等于 Runtime 已升级。所有已受管宿主更新并通过身份、版本、来源复核后，才能确认安装完成；仅子命令退出零不够。
+目标不高于所有已安装 Runtime 时不重装；有 Runtime 低于目标时更新，Repair 后全部受管 Runtime 都等于目标版本，但若另有 Runtime 高于目标，不降级，报告后停止。Git 源码已经到目标提交但 Runtime 仍旧时，依然执行所需 Repair；源码 HEAD 相同不等于 Runtime 已升级。所有已受管宿主更新并通过身份、版本、来源复核后，才能确认安装完成；仅子命令退出零不够。
 
 ### Backup and Failure
 
@@ -213,12 +214,13 @@ npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE`
 | 选择一直自动升级 | 先保存，再执行 | config set auto_upgrade true | 保存失败停止，不谎称生效 |
 | 选择暂不 | 保存本版本暂缓 | --snooze，读取 SNOOZED | 同版本 24h/48h/7d，新版本重置；失败不宣称已保存 |
 | 选择不再询问 | 关闭自动检查并返回 | config set update_check false | 失败照实报；直接调用仍可用 |
-| 安装缺失、标记无效、多宿主来源或版本冲突 | 停止升级 | ownership 与实际包核验 | 不猜来源、不覆盖非受管目录 |
+| 安装缺失、标记无效、多宿主来源或包身份冲突 | 停止升级 | ownership 与实际包核验 | 不猜来源、不覆盖非受管目录 |
+| 各宿主版本不同 | 落后的升到目标版本 | 以最低版本判断是否需要更新，再 Repair 全部受管宿主 | 不降级；同时有 Runtime 高于目标就停止 |
 | npm global / npx | 保留原模式更新 | 固定已核实包版本，再 Repair | 全部 Runtime 版本、身份和来源符合目标 |
 | Git 源干净且目标可快进 | 按真实 upstream 更新 | fetch、精确目标提交、Repair | 不改分支配置或丢弃工作 |
 | Git 源不干净、无 upstream 或无法快进 | 报告并停止 | 非破坏性安装边界 | 不自动 stash/reset/clean |
 | Git 源已最新但 Runtime 较旧 | 继续 Repair | 相同目标源码更新 Runtime | 不以 HEAD 相同误报 Runtime 当前 |
-| 来源目标不高于 Runtime | 不重装、不降级 | PARAX_ALREADY_CURRENT | 区分该来源状态与 npm 发布提示 |
+| 来源目标不高于所有 Runtime | 不重装 | PARAX_ALREADY_CURRENT | 区分该来源状态与 npm 发布提示 |
 | 认证、目标读取或备份失败 | 停止 | 实际错误与必要材料 | 不改认证，不在备份不完整时更新 |
 | 更新、Repair 或安装复核失败 | 恢复 Runtime 并报告 | 备份恢复 | 恢复成功与失败分开，不承诺其他位置已回滚 |
 | 新安装通过，无已登记浏览器或同版 | 无停止动作 | status | 不启动浏览器 |

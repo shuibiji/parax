@@ -4,7 +4,7 @@
 
 ## Purpose
 
-把公共前言的各段按固定顺序拼起来，供 `{{PREAMBLE}}` 使用（`scripts/resolvers/index.ts` 的 `resolvePreamble`，等级只能是 1 或 2，否则报错）。20 个 Skill 带前言：learn、upgrade 用一级，其余 18 个用二级（等级表见 `scripts/gen-skill-docs.ts` 的 `SKILL_PREAMBLE_TIERS`）。plan-case-review 和 case-review 都用二级；哪些入口带 Plan 页脚见[完成状态](preamble/gen-completion-status.md)。
+把公共前言的各段按固定顺序拼起来，供 `{{PREAMBLE}}` 使用（`scripts/resolvers/index.ts` 的 `resolvePreamble`，等级只能是 1 或 2，否则报错）。20 个 Skill 带前言：upgrade 用一级，其余 19 个用二级（等级表见 `scripts/gen-skill-docs.ts` 的 `SKILL_PREAMBLE_TIERS`）。plan-case-review 和 case-review 都用二级；哪些入口带 Plan 页脚见[完成状态](preamble/gen-completion-status.md)。
 
 一次性提示（升级提醒、回答详略、首次使用提示、路由提议）紧跟计划模式和项目标识，排在其他规则之前；二级前言里提问格式排在模型补充规则之前，让提问格式先成为默认规则，模型补充规则只做补充；两级都以完成状态结束，二级的先查证据紧挨在完成状态之前。
 

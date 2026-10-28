@@ -10,8 +10,10 @@
 
 | Contract | Responsibility |
 |---|---|
-| [Skill Build](scripts/gen-skill-docs.md) | Learn 的一级前言、模板展开和两宿主生成路径 |
+| [Skill Build](scripts/gen-skill-docs.md) | Learn 的二级前言、模板展开和两宿主生成路径 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 启动、项目定位、交互和收尾规则及其顺序 |
+| [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问格式，提问工具不可用或调用失败时的处理 |
+| [Question Tuning](scripts/resolvers/preamble/gen-question-tuning.md) | 清理删除、导出覆盖两道登记题的标记、偏好检查和问答记录 |
 | [Host Documents](scripts/host-docs.md) | 宿主名称、工具声明、运行时路径、frontmatter 和元数据适配 |
 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) | 工作前检索经验、跨项目读取设置、核实及实际应用的判据 |
 | [Capture Learnings](scripts/resolvers/gen-capture-learnings.md) | 直接上游的记录字段、来源、记录价值和失败后核实规则 |
@@ -37,7 +39,7 @@
 ## Flow
 
 ```text
-进入 Learn → 一级前言 → PRIOR_LEARNINGS
+进入 Learn → 二级前言 → PRIOR_LEARNINGS
   ├─ 项目标识算不出来 → 按前言启动规则说明原因并结束
   ├─ 前言经验统计、前言经验搜索或 PRIOR_LEARNINGS 检索失败 → 报告错误，不用失败或部分结果，继续
   └─ 成功 → 公共跨项目结果只作参考，管理操作重新读取当前项目候选
@@ -99,7 +101,7 @@ log / remove
             ├─ 严格读取能确认实际结果 → 如实报告，同时保留原错误
             └─ 无法完整核实 → 报告结果未确认，不自动重写或承诺回滚
 
-提问：宿主工具可用则使用；不可用但能对话则发相同问题并等待，不能对话就停止
+提问：按 Ask User Format 提问；清理删除和导出覆盖两道登记题是单向题，始终由用户回答
   ├─ 问题已送达待答 → 等待，不重复提问
   └─ 用户取消或无法取得明确选择 → 停在该处，不代选删除或写入
 只展示、统计或导出 → 只报告读取事实；核实并产生可观察效果才按公共规则报告已应用
@@ -251,14 +253,14 @@ log 成功以真实退出零为准，当前接口无需输出 JSON；不能虚�
 | 导出目标已存在、变化或含义不明 | 读取并确认方式，必要时重新询问 | 明确所选路径与操作 | 追加时保留原文和其他规则；用户明确选择替换时按替换写入 |
 | 导出写入、读回失败或读回内容不一致 | 报告已知状态和错误 | 同一目标读回 | 不凭工具已调用宣称保存成功 |
 | stats 有记录或缺席 | 统计全部历史与可见集合 | 原始 confidence、类型与来源分布 | 两组分布合计均为 visibleCount，空平均值为 0 |
-| 提问工具不可用 | 可对话则同义提问并等待，否则停止 | 宿主交互消息 | 选项含义不变 |
+| 提问工具不可用或调用失败 | 按 Ask User Format 的回退处理 | 公共提问规则 | 选项含义不变；两道单向题不自动作答 |
 | 问题已送达待答 | 等待 | 不另发问题 | 不重复已送达问题 |
 | 用户取消或无法取得明确选择 | 停在该处 | 不代选 | 不删除、不写入 |
 | 公共收尾有经验或没有经验 | 按公共合同记录或说明没有 | Completion Status 与 Capture Learnings | 本操作结果与额外收尾记录分开报告 |
 
 ## Build and Runtime Wiring
 
-源模板为 `skills/learn/SKILL.md.tmpl`，模板开头是 PREAMBLE，随后是 PRIOR_LEARNINGS，各一处。前言为一级；生成、宿主路径、交互回退及公共完成步骤按所链接合同。Learn 自身的写入由手动 log 与前言收尾承担。frontmatter 写 `name: learn`、`preamble-tier: 1`，工具声明为 Bash、Read、Write、Edit、AskUserQuestion、Glob，英文 description 和 when_to_use 说明查找、汇总、导出、清理经验，不是实现阶段。
+源模板为 `skills/learn/SKILL.md.tmpl`，模板开头是 PREAMBLE，随后是 PRIOR_LEARNINGS，各一处。前言为二级；生成、宿主路径、交互回退及公共完成步骤按所链接合同。Learn 自身的写入由手动 log 与前言收尾承担。frontmatter 写 `name: learn`、`preamble-tier: 2`，工具声明为 Bash、Read、Write、Edit、AskUserQuestion、Glob，英文 description 和 when_to_use 说明查找、汇总、导出、清理经验，不是实现阶段。
 
 直接生产消费链为“上游公共捕获或本入口 log → 项目 learnings.jsonl → 公共 PRIOR_LEARNINGS 和 Learn 管理操作”。清理后所有消费者继续经同一严格搜索读取，已删除身份的旧版本不会复活。公共前置检索、管理操作和结束前经验回顾是三个不同阶段，按此顺序接线；浏览、查询和统计本身只读，收尾是否另有经验写入按公共合同如实区分。
 

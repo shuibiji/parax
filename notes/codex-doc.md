@@ -134,7 +134,7 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`codex-session.
 
 可执行文件、认证来源和版本由 TS 集中检查。认证只检查非空的 `CODEX_API_KEY`、`OPENAI_API_KEY`，以及 `${CODEX_HOME:-$HOME/.codex}/auth.json` 是否为文件；存在不等于仍有效。非空 CODEX_API_KEY 优先，否则把非空 OPENAI_API_KEY 交给 Codex 子进程的 CODEX_API_KEY；都没有时使用本机登录。凭证值不输出，认证文件内容不读取、不复制、不改写。登录、换密钥和修改宿主模型配置由用户操作。
 
-显式入口在 `probe`、`run`、`resume` 上使用 `PARAX_CODEX_EXPLICIT=1` 表示本次用户要求。模型短请求只在该入口的 `probe [--model <model>]` 执行，`run` 和 `resume` 不重复探测。该标记只绕过 ParaX 的自动 Codex 评审开关，不绕过认证、只读沙箱或用户授权。非显式调用服从 `codex_reviews` 开关。`probe` 输出 `available`、`exitCode`、`reason` 和可选 `version`；独立入口的模型预检结果另用 `model_status` 表示上述三个结果。模型拒绝为非零退出，已知版本警告在本独立入口不阻断。其他调用方使用不带模型预检的轻量 probe，遇到已知问题版本返回 version_bad。
+显式入口在 `probe`、`run`、`resume` 上使用 `PARAX_CODEX_EXPLICIT=1` 表示本次用户要求。模型短请求只在该入口的 `probe [--model <model>]` 执行，`run` 和 `resume` 不重复探测。该标记只绕过 ParaX 的自动 Codex 评审开关，不绕过认证、只读沙箱或用户授权。非显式调用服从 `codex_reviews` 开关。`probe` 输出 `available`、`exitCode`、`reason` 和可选 `version`；独立入口的模型预检结果另用 `model_status` 表示上述三个结果。模型拒绝为非零退出。已知问题版本对本入口和其他调用方都只给警告，不阻断调用；其他调用方使用不带模型预检的轻量 probe。
 
 独立入口在准备完整业务提示前，用 Codex CLI 做最多三十秒、只要求回复 OK 的只读请求。请求不携带项目正文，实际调用可能消耗 token。显式模型覆盖用于这次预检和业务调用；无覆盖时使用 Codex 默认模型。成功只证明这次请求可完成，不证明代理实际使用了某个上游型号。明确的模型不支持或模型权限拒绝按下面的模型拒绝处理；其他探测失败表示不确定，不伪装成认证成功或模型可用。
 
@@ -198,7 +198,7 @@ Review 的判定按顺序进行：运行非零或未完整结束 → FAIL；空�
 
 ## Results and Failures
 
-适配器结果字段为 `status`、`mode`、`agent_text`、`trace`、`tokens`、`session_id`、`session_saved`、`stderr_tail`、`malformed_lines`、`recommendation_valid`、`has_p1`、`auth_failed`、`exit_code` 和 `reason`。成功为 ok，失败为 auth_failed、timeout、no_content、failed、unavailable、version_bad。先判断真实 status，再消费可选字段。
+适配器结果字段为 `status`、`mode`、`agent_text`、`trace`、`tokens`、`session_id`、`session_saved`、`stderr_tail`、`malformed_lines`、`recommendation_valid`、`has_p1`、`auth_failed`、`exit_code` 和 `reason`。成功为 ok，失败为 auth_failed、timeout、no_content、failed、unavailable。先判断真实 status，再消费可选字段。
 
 JSON 解析分别确认完成事件、终态失败、答复与用量，不把“有一条 agent_message”当成完整成功，也不把非终态警告项一律当成失败。保留真实命令退出、错误事件和有限错误尾部。`has_p1` 是其他调用方使用的阻断级别信号，覆盖本合同的 P0／P1；本入口的完整门禁还检查退出、完成、空答复和严重度标记，不能只看这个布尔值。
 
