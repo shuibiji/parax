@@ -93,7 +93,7 @@ applyPathRewrites：按宿主配置的顺序逐条做字面替换
 | allowlist 配了 extraFields、conditionalFields、renameFields | 依次加上；改名字段的值可以跨多行 | 同上 | `test/host-docs.test.ts`：额外、条件和改名字段 |
 | description 超长，error 或未设置 | 报错 | 同上 | `test/host-docs.test.ts`：超长报错 |
 | description 超长，warn | 警告一次，照常输出 | 同上 | `test/host-docs.test.ts`：超长警告 |
-| careful、freeze、unfreeze 的 Codex 版 | 换成三份 Skill 合同规定的 Codex 钩子说明，去掉 “Claude Code only.” | `rewriteCodexSafetySkill`（`:289`） | `test/host-docs.test.ts`：三个安全 Skill 都换成 Codex 说明；说明内容与三份合同的 Codex 规定一致 |
+| careful、freeze、unfreeze 的 Codex 版 | 换成三份 Skill 合同规定的 Codex 钩子说明 | `rewriteCodexSafetySkill`（`:289`） | `test/host-docs.test.ts`：三个安全 Skill 都换成 Codex 说明；说明内容与三份合同的 Codex 规定一致 |
 | 要换的原文找不到或出现两次 | 报错 | `replaceRequired`（`:267`） | `test/host-docs.test.ts`：缺失或重复都报错 |
 | 其他 Skill | 原样返回 | `rewriteCodexSafetySkill` | `test/host-docs.test.ts`：其他 Skill 不变 |
 | 显示名 | 每段首字母大写，固定词用固定写法 | `formatOpenAIDisplayName`（`:398`） | `test/host-docs.test.ts`：固定词写法 |

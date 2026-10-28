@@ -260,7 +260,7 @@ log 成功以真实退出零为准，当前接口无需输出 JSON；不能虚�
 
 ## Build and Runtime Wiring
 
-源模板为 `skills/learn/SKILL.md.tmpl`，模板开头是 PREAMBLE，随后是 PRIOR_LEARNINGS。前言为二级；生成、宿主路径、交互回退及公共完成步骤按所链接合同。Learn 自身的写入由手动 log 与前言收尾承担。frontmatter 写 `name: learn`、`preamble-tier: 2`，工具声明为 Bash、Read、Write、Edit、AskUserQuestion、Glob，英文 description 和 when_to_use 说明查找、汇总、导出、清理经验，不是实现阶段。
+源模板为 `skills/learn/SKILL.md.tmpl`，模板开头是 PREAMBLE，随后是 PRIOR_LEARNINGS。前言为二级；生成、宿主路径、交互回退及公共完成步骤按所链接合同。Learn 自身的写入由手动 log 与前言收尾承担。frontmatter 写 `name: learn`、`preamble-tier: 2`，工具声明为 Bash、Read、Write、Edit、AskUserQuestion、Glob，英文 description 和 when_to_use 说明查找、汇总、导出、清理经验。
 
 直接生产消费链为“上游公共捕获或本入口 log → 项目 learnings.jsonl → 公共 PRIOR_LEARNINGS 和 Learn 管理操作”。清理后各消费者按各自接口读取同一账本，已删除身份的旧版本不会复活。公共前置检索、管理操作和结束前经验回顾是三个不同阶段，按此顺序接线；浏览、查询和统计本身只读，收尾是否另有经验写入按公共合同如实区分。
 

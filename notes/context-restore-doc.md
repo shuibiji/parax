@@ -204,7 +204,7 @@ Full file 使用 `lib/context-checkpoint.ts` 的 `renderContextCheckpoint`。固
 
 ## Build and Runtime Wiring
 
-源模板为 `skills/context-restore/SKILL.md.tmpl`，模板开头是 PREAMBLE。前言为二级，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表和 [Preamble](scripts/resolvers/gen-preamble.md)。frontmatter 写 `name: context-restore`、`preamble-tier: 2`，工具声明为 Bash、Read、AskUserQuestion，英文 description 和 when_to_use 说明读取并展示 context-save 保存的进度、不执行剩余工作。
+源模板为 `skills/context-restore/SKILL.md.tmpl`，模板开头是 PREAMBLE。前言为二级，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表和 [Preamble](scripts/resolvers/gen-preamble.md)。frontmatter 写 `name: context-restore`、`preamble-tier: 2`，工具声明为 Bash、Read、AskUserQuestion，英文 description 和 when_to_use 说明读取并展示 context-save 保存的进度。
 
 运行链为“本次用户模式 → 项目与分支上下文 → 严格 list --all → 本 Skill 的固定候选变换 → 默认或用户选择 → 精确 read → 摘要与分支提示 → 用户后续意图”。完整展示分支再次读取同一 path，再调用规范渲染函数。
 

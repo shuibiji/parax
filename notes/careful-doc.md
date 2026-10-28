@@ -40,7 +40,7 @@
 
 用户原任务（有 Plan、无 Plan、部分上游均适用）→ 启用请求
  ├─ Claude：Skill(parax:careful) → 宿主挂载本 Skill frontmatter 的 Bash Hook，作用域为当前会话
- └─ Codex：careful-enable 控制命令 → 已安装的 Hook 记录当前会话
+ └─ Codex：careful-enable 控制命令 → 已安装的 Hook 记录当前会话，写入并读回成功后通过原生 additionalContext 返回本次启用确认
  → 核对本宿主的激活结果
       ├─ 激活未确认 → 报告限制，不能宣称保护生效
       └─ 激活确认 → 说明保护范围，回到用户原任务
@@ -106,7 +106,7 @@ Codex 使用已安装的用户级 `PreToolUse(Bash)` 和 `SessionEnd` Hook。入
 bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 ```
 
-控制 CLI 发出请求，实际状态由收到该事件的 Hook 写入。CLI 返回 `activation requested` 不是 Hook 已安装或激活已生效的独立证据。缺失宿主接线或激活未确认时说明限制，保留用户原任务，不伪称已经保护后续命令。
+控制 CLI 发出请求，实际状态由收到该事件的 Hook 写入：Hook 原子写入并读回本会话的 careful 记录，成功后通过原生 `hookSpecificOutput.additionalContext` 返回本次启用确认，写法与 [Freeze](freeze-doc.md) 的启用确认相同，mode 为 careful。入口只认当前这次调用的原生确认；CLI 返回的 `activation requested`、普通输出或之前的反馈都不能代替它。缺失宿主接线或激活未确认时说明限制，保留用户原任务，不伪称已经保护后续命令。
 
 激活不预先批准任何危险操作。重复启用不延长某条命令的批准范围。Claude 的会话作用域由宿主管理；Codex 按会话保存状态，结束当前会话时清理这个会话的状态目录（同一目录里还有 Freeze 的启用记录，一起清理）。其他会话的状态和项目边界不受影响；新会话需要自己的启用请求。
 
@@ -212,14 +212,14 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 
 `session-key` 由会话编号映射成私有目录名，摘要用于隔离会话路径；Codex 用命令摘要做准确命令的一次批准匹配。
 
-会话文件由 TS 用原子写入负责。模型不拼造另一个会话的目录或 token。读取、写入或清理失败时保留真实错误和未确认状态，不把失败返回视为成功启用、成功批准或成功解除。
+TS 负责以原子方式写入会话文件。模型不拼造另一个会话的目录或 token。读取、写入或清理失败时保留真实错误和未确认状态，不把失败返回视为成功启用、成功批准或成功解除。
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | Claude 准确启用请求 | 挂载本会话的 Bash 检查 | 本 Skill frontmatter 的 Hook，会话作用域由宿主管理 | 后续另一轮 Bash 仍接受检查 |
-| Codex 启用请求 | 通过已安装的 Hook 激活 | `careful-enable` 只发控制请求 | 验证 Hook 实际写入，而非只看 CLI exit 0 |
+| Codex 启用请求 | 通过已安装的 Hook 激活 | `careful-enable` 只发控制请求；Hook 写入并读回后返回原生启用确认 | 只认本次原生确认，不只看 CLI exit 0 |
 | 重复启用 | 保持激活 | Claude 沿用同一会话的挂载，Codex 使用同一会话标记 | 不产生另一会话或通用批准 |
 | 宿主接线、身份或激活未确认 | 说明保护限制 | 不宣称生效；必要检查不能完成时进入 MEDIUM | 缺失接线、错误身份不冒充成功 |
 | 会话结束 | Claude 由宿主结束挂载；Codex 清理当前会话 | Codex 的 SessionEnd 删除本会话安全状态 | 后续新会话不继承激活，其他会话保持原状 |
@@ -265,7 +265,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 | 共享判定 | `lib/careful-policy.ts` 的 `checkCareful` | 完整命令规则、顺序和三种业务结果；各宿主消费相同结果 |
 | Codex 激活、批准与输出 | `bin/parax-codex-safety.ts`、`hosts/codex/hooks/safety-hook.ts` | 控制入口和准确命令的一次批准；HIGH 与普通批准分开 |
 | Codex 注册 | `lib/codex-hooks.ts` 的安装接线 | Bash 与 SessionEnd 指向已安装运行时；共享文件里其他 Hook 各管各的职责 |
-| Codex 文字投影 | 公共 `rewriteCodexSafetySkill`，见 [Host Documents](scripts/host-docs.md) | 在宿主改写阶段输出与三种结果一致的实际执行说明 |
+| Codex 正文改写 | 公共 `rewriteCodexSafetySkill`，见 [Host Documents](scripts/host-docs.md) | 在宿主改写阶段输出与三种结果一致的实际执行说明 |
 
 宿主转换不能把 HIGH 改成可批准的普通警告，也不能把检查失败写成已检查通过。
 

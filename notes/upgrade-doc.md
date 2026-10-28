@@ -147,7 +147,7 @@
 
 调用 `bun "${PARAX_ROOT}/bin/parax-upgrade.ts"`。生产入口先读取 Setup 的受管标记与实际包信息，再读取各 Runtime 的实际版本，以其中最低的作为旧版本；提示行里的旧版本不代替实际安装版本。
 
-正式来源为 `{method:"git", source:<absolute-path>}` 或 `{method:"npm", mode:"global"|"npx"}`。`package` 只属于 Setup 输入兼容，由 Setup 的 ownership writer 归一为 npm global；不作为缺失 ownership 的兜底。包身份只看包名，必须是 parax-skills；所有受管宿主必须同来源、同包身份，版本可以不同；不擅自把冲突宿主迁移到第一份来源，也不覆盖没有所有权依据的目录。
+正式来源为 `{method:"git", source:<absolute-path>}` 或 `{method:"npm", mode:"global"|"npx"}`。包身份只看包名，必须是 parax-skills；所有受管宿主必须同来源、同包身份，版本可以不同；不擅自把冲突宿主迁移到第一份来源，也不覆盖没有所有权依据的目录。
 
 普通 npm/Git 命令可使用用户已配置的认证环境；认证失败就报告，不读取或复制凭证，不代为登录、换密钥或调整仓库信任。
 
@@ -206,7 +206,7 @@ npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE`
 | 缓存写入失败 | 说明未缓存，按真实查询结果处理 | 缓存 writer | 不将缓存写入结果当远端核验结论 |
 | --force 清理失败 | 说明清理失败，仍绕过缓存与暂缓 | 强制检查分支 | 不回用残留缓存，不修改持久偏好 |
 | 远端版本非法或不更高 | 不发新版本提示 | 数值版本比较 | 错误不缓存成 UP_TO_DATE，不降级 |
-| 自动升级已启用 | 告知后进入升级器 | 当前进程环境或持久配置 | 只省问题，保留所有核验与权限 |
+| 自动升级已启用 | 告知后进入升级器 | 当前进程环境或持久配置 | 只跳过四选一提问，保留所有核验与权限 |
 | 四选一未答、取消或无法交互 | 不安装、不保存 | 宿主提问或同义消息等待 | 不代选、不重复发问 |
 | 选择现在升级 | 执行一次 | 生产升级器 | 无自动重试 |
 | 选择一直自动升级 | 先保存，再执行 | config set auto_upgrade true | 保存失败如实说明、不谎称生效，本次升级照常进行 |
@@ -234,7 +234,7 @@ npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE`
 
 ## Build and Runtime Wiring
 
-源模板为 `skills/upgrade/SKILL.md.tmpl`，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表不带前言，模板开头直接使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md)；生成和宿主路径按 [Skill Build](scripts/gen-skill-docs.md) 与 [Host Documents](scripts/host-docs.md)。frontmatter 写 `name: upgrade`、`metadata.version`，工具声明为 Bash、Read、AskUserQuestion，英文 description 和 when_to_use 说明升级 ParaX 自身、保留记录的安装方式，不用于升级当前项目的依赖或发布；固定状态由 TS 写入。
+源模板为 `skills/upgrade/SKILL.md.tmpl`，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表不带前言，模板开头直接使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md)；生成和宿主路径按 [Skill Build](scripts/gen-skill-docs.md) 与 [Host Documents](scripts/host-docs.md)。frontmatter 写 `name: upgrade`、`metadata.version`，工具声明为 Bash、Read、AskUserQuestion，英文 description 和 when_to_use 说明升级 ParaX 自身、保留记录的安装方式；固定状态由 TS 写入。
 
 内联调用的生产链为“其他 Skill 的公共启动脚本 → upgrade-check → 公共 Upgrade Check → 精确读取 Upgrade 的 Inline upgrade flow → 已授权选择 → upgrade → 来源更新与 Setup Repair → Runtime 核验 → 当前项目旧浏览器处理 → 状态发布 → 摘要 → 原任务”。直接调用从强制检查进入同一生产链。
 
