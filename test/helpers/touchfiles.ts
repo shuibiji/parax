@@ -510,6 +510,11 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/complete-ship-fixture.ts", "test/helpers/ship-outward.ts",
         "test/helpers/transcript-analysis.ts",
     ],
+    "test/skill-e2e-bdd.test.ts": [
+        "skills/bdd/**", "test/skill-e2e-bdd.test.ts",
+        "scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.ts",
+        "test/helpers/transcript-analysis.ts",
+    ],
     "test/skill-e2e-tdd-branches.test.ts": [
         "skills/tdd/**", "test/helpers/transcript-analysis.ts",
     ],

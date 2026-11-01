@@ -1,153 +1,197 @@
 /**
- * @fileoverview 验证 BDD 场景格式的散文合同和生产解析器
+ * @fileoverview 验证 BDD 规则、宿主生成接线和正式用例正文格式
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {getHostConfig} from "../hosts";
+import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
 
 const REPO = join(import.meta.dir, "..");
+const TEMPLATE_PATH = join(REPO, "skills/bdd/SKILL.md.tmpl");
+const TEMPLATE = readFileSync(TEMPLATE_PATH, "utf8");
+const DOCUMENTS = [
+    {host: "claude", command: "/parax:plan-case-review", text: readFileSync(join(REPO, "skills/bdd/SKILL.md"), "utf8")},
+    {host: "codex", command: "$parax-plan-case-review", text: buildExternalSkill(getHostConfig("codex"), "bdd", TEMPLATE_PATH, REPO).files[0]!.content},
+];
 
 /**
- * 读取 BDD Skill 文档
- * @returns Skill 正文
+ * 提取 BDD 正文格式一节
+ * @param text 完整 Skill 正文
  */
-const skill = (): string => readFileSync(join(REPO, "skills/bdd/SKILL.md"), "utf8");
-
-/**
- * 读取 Plan Case Skill 文档
- * @returns Skill 正文
- */
-const planCaseSkill = (): string =>
-    readFileSync(join(REPO, "skills/plan-case-review/SKILL.md"), "utf8");
-
-/**
- * 提取 BDD 格式合同章节
- * @returns 完整合同章节
- */
-function contract(): string {
-    const text = skill();
-    const heading = "## Format contract (our machine shape — do not change)";
-    const match = new RegExp(`^${heading.replace(/[.*+?^${}()|[\]\\—]/g, "\\$&")}$`, "m")
-        .exec(text);
-    if (!match) {
-        throw new Error("Exact format-contract heading not found; it may have been renamed or weakened");
+function bodyFormat(text: string): string {
+    const heading = "\n## Case Body Format\n";
+    const start = text.indexOf(heading);
+    if (start < 0) {
+        throw new Error("Case Body Format section is missing");
     }
-    const from = match.index;
-    let fence: {char: string; len: number} | null = null;
-    let index = from + heading.length;
-    while (index < text.length) {
-        const newline = text.indexOf("\n", index);
-        const line = text.slice(index, newline < 0 ? text.length : newline);
-        const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-        if (marker) {
-            const char = marker[1]![0]!;
-            const len = marker[1]!.length;
-            if (fence === null) {
-                fence = {char, len};
-            } else if (char === fence.char && len >= fence.len && marker[2]!.trim() === "") {
-                fence = null;
-            }
-        } else if (fence === null && /^ {0,3}#{1,2}(?:[ \t]|$)/.test(line)) {
-            return text.slice(from, index - 1);
-        }
-        if (newline < 0) {
-            break;
-        }
-        index = newline + 1;
-    }
-    return text.slice(from);
+    const body = text.slice(start + heading.length);
+    const end = body.indexOf("\n## ");
+    return (end < 0 ? body : body.slice(0, end)).replace(/\s+/g, " ");
 }
 
-describe("BDD format contract", () => {
-    test("requires a flat sequence without `##` grouping", () => {
-        // 分组之后 `/review` 的 `cases` 逐条对不上,而没有任何东西会报错。
-        const s = contract();
-        expect(s, "flat-sequence rule is missing")
-            .toMatch(/CASE body is a FLAT sequence of `### S<n>: <title>` scenario blocks with no `##` grouping/);
+describe("BDD shared wiring", () => {
+    test("rewrites every Claude invocation in discovery metadata", () => {
+        const text = DOCUMENTS[0]!.text;
+        const header = Bun.YAML.parse(text.slice(4, text.indexOf("\n---\n", 4))) as Record<string, unknown>;
+        const calls = String(header.when_to_use).match(/\/parax[-:][a-z-]+/g) ?? [];
+        expect(calls).toContain("/parax:plan-case-review");
+        expect(calls).toContain("/parax:bdd");
+        expect(calls.filter((name) => name.startsWith("/parax-"))).toEqual([]);
     });
 
-    test("forbids review or evidence subsections inside CASE", () => {
-        const s = contract();
-        expect(s).toMatch(/no `##` grouping\s+or review-record subsection/);
-        expect(s).not.toContain("One trailing `## Independent Review Evidence`");
-        expect(planCaseSkill()).toMatch(/Do not write an\s+`Independent Review Evidence` section into the CASE/i);
-    });
-
-    test("requires exactly one Given, When, and Then stage in strict order", () => {
-        expect(contract(), "strict Given/When/Then cardinality rule is missing")
-            .toMatch(/exactly one Given\/When\/Then phase in strict order/);
-    });
-
-    test("keeps the plan primary and CASE supplementary for development", () => {
-        const s = contract();
-        expect(s).toMatch(/plan remains the\s+primary requirement/);
-        expect(s).toMatch(/additional development\s+obligations/);
-        expect(s).not.toContain("CASE is the acceptance standard");
-    });
-
-    test("requires canonical contiguous scenario identities", () => {
-        const s = contract();
-        expect(s, "canonical scenario heading rule is missing")
-            .toMatch(/requires `### S<n>: <title>`/);
-        expect(s, "contiguous scenario identity rule is missing")
-            .toMatch(/contiguous from\s*`S1`/);
-        expect(s).not.toContain("accepts any `### ` heading");
-        expect(s).not.toContain("convention, not enforced");
-    });
-
-    test("★ machine validation rejects grouping without replacing semantic review", () => {
-        const s = contract();
-        expect(s, "grouping prohibition disappeared")
-            .toMatch(/and no `##` grouping/);
-        expect(s, "machine validator is not wired into the contract")
-            .toContain("parax-case-validate.ts");
-        expect(s, "machine validation is claiming to judge semantic quality")
-            .toMatch(/Semantic quality\s+remains LLM-judged/);
-    });
-
-    test("names all four coverage categories", () => {
-        /*
-         * 只钉“这是自查目标”的话，删除 failure 与 invalid-input 两类也会通过
-         * 而这两类正是验收用例最该覆盖、也最容易被省掉的
-         */
-        const s = contract();
-        for (const k of ["happy-path", "boundary", "failure", "invalid-input"]) {
-            expect(s, `coverage category is missing: ${k}`).toContain(k);
+    test("uses one natural-expression placeholder and no preamble", () => {
+        expect(TEMPLATE.match(/\{\{[^}]+\}\}/g)).toEqual(["{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}"]);
+        expect(skillPreambleContractErrors(TEMPLATE, "bdd")).toEqual([]);
+        const header = Bun.YAML.parse(TEMPLATE.slice(4, TEMPLATE.indexOf("\n---\n", 4))) as Record<string, unknown>;
+        expect(header.name).toBe("bdd");
+        expect(header["allowed-tools"]).toEqual(["Read"]);
+        expect(String(header.description)).toContain("plan-case-review");
+        expect(String(header.when_to_use)).toContain("/parax-plan-case-review");
+        expect(TEMPLATE).not.toContain("/parax:");
+        for (const {host, text} of DOCUMENTS) {
+            const natural = renderTemplate("{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}", "bdd", getHostConfig(host));
+            expect(text).toContain(natural);
+            expect(text.split("## Make AI Speak Like a Human")).toHaveLength(2);
+            expect(text.indexOf("## Make AI Speak Like a Human")).toBeLessThan(text.indexOf("## Use of these rules"));
+            expect(text).not.toContain("{{");
         }
     });
-
-    test("★ contract names the production validator and its semantic boundary", () => {
-        const s = contract();
-        expect(s).toContain("bun ${PARAX_ROOT}/bin/parax-case-validate.ts <plan-or-case-body.md>");
-        expect(s).toMatch(/Semantic quality\s+remains LLM-judged/);
-        expect(s).not.toContain("no validator exists");
-    });
-
-    test("keeps coverage categories as self-check goals rather than mandatory headings", () => {
-        // 写成强制标题的话,与"扁平序列"直接打架。
-        expect(contract(), "coverage categories became mandatory headings")
-            .toMatch(/that spread is a coverage goal checked by \/plan-case-review, not mandatory group headings/);
-    });
-
-    test("keeps implementation constraints in the plan for code review", () => {
-        expect(skill(), "BDD does not exclude file-scope and workflow constraints")
-            .toMatch(/Implementation-only constraints[\s\S]*are not BDD scenarios/);
-        expect(planCaseSkill(), "plan-case-review still turns implementation constraints into scenarios")
-            .toMatch(/Implementation-only constraints[\s\S]*remain plan requirements[\s\S]*code review[\s\S]*do not turn them\s+into BDD scenarios/i);
-    });
 });
+
+for (const {host, command, text} of DOCUMENTS) {
+    describe(`${host} BDD rules`, () => {
+        const prose = text.replace(/\s+/g, " ");
+
+        test("direct opening explains the reference and recommends case review before stopping", () => {
+            expect(prose).toContain("If the user opens");
+            expect(prose).toContain("directly, explain that these are the rules used by");
+            expect(prose).toContain(`recommend \`${command}\`, then stop`);
+            expect(prose).toContain("Reply only with that explanation and recommendation");
+        });
+
+        test("keeps preparation and review consumption separate from case publication", () => {
+            expect(prose).toContain("reads this entire document before preparing scenarios");
+            expect(prose).toContain("continues applying these rules during the complete behavior review");
+            expect(prose).toContain("Plan selection, requirement decisions, complete coverage, CASE storage, image associations, readback, review records, and publication belong to Plan Case Review");
+            expect(prose).not.toContain("## PARAX CASE REPORT");
+            expect(prose).not.toContain("embedded CASE");
+        });
+
+        test("preserves both abstraction levels and their interaction exceptions", () => {
+            expect(prose).toContain("Contract / function level");
+            expect(prose).toContain("Steps name the function and its inputs/outputs directly");
+            expect(prose).toContain("Feature / acceptance level");
+            expect(prose).toContain("unless the interaction path or technical boundary is the required behavior");
+            expect(prose).toContain("unless the interaction path is the behavior under test");
+            expect(prose).toContain("unless the behavior is inherently at that layer");
+        });
+
+        test("splits multiple behaviors rather than every title containing a conjunction", () => {
+            expect(prose).toContain("Split a title when it joins multiple behaviors");
+            expect(prose).toContain("no scenario depends on another's leftover state");
+            expect(prose).not.toContain('Title contains "and"');
+        });
+
+        test("keeps delivery constraints in the Plan rather than inventing behavior scenarios", () => {
+            for (const term of ["changed-file lists", "file boundaries", "commit shape", "review/release workflow", "build/lint/typecheck"]) {
+                expect(prose).toContain(term);
+            }
+            expect(prose).toContain("Keep them in the plan for code review");
+        });
+
+        test("preserves step intent, language, data, activation, and vocabulary rules", () => {
+            for (const term of [
+                "Single-line, behavior-focused title", "Declarative over imperative", "Minimal but sufficient",
+                "Given/When/Then = Arrange/Act/Assert", "Then is a verifiable terminal state",
+                "Third person, present tense", "Use `And` to continue a phase", "`But` sparingly",
+                "Double quotes for string parameters", "doc string", "No hedging words",
+                "config.key=value", "Always active", "One stable vocabulary", "kebab-case headers",
+                "< 10 steps", "one screen",
+            ]) {
+                expect(prose, term).toContain(term);
+            }
+        });
+
+        test("separates alternative branches from useful input variations", () => {
+            expect(prose).toContain("Different branches need separate scenarios");
+            expect(prose).toContain("same-behavior input variations follow the Outline rules below");
+            expect(prose).toContain("ONLY when the **same behavior** needs multiple input variations");
+            expect(prose).toContain("If inputs do not change the behavior, use a plain scenario");
+        });
+
+        test("keeps deliberately invalid data valid in both rules and checklist", () => {
+            expect(prose).toContain("unless the scenario is specifically about generic, invalid, or nonsensical input");
+            expect(prose).toContain("except when those values are the actual input under test");
+            expect(prose).toContain("deliberately generic or invalid values only when they are the tested input");
+        });
+
+        test("asserts agreed error returns or exceptions without inventing details", () => {
+            expect(prose).toContain("check the agreed error return value or structure");
+            expect(prose).toContain("If the contract throws, check the agreed exception type and message");
+            expect(prose).toContain("Do not invent unspecified error details");
+            expect(prose).toContain("assert the user-visible error, rejection, or other observable result");
+            expect(prose).toContain("agreed error return or exception details");
+        });
+
+        test("returns undecided behavior to case review and does not claim implementation", () => {
+            expect(prose).toContain("report the missing decision to Plan Case Review");
+            expect(prose).toContain("Do not guess a `Then`");
+            expect(prose).toContain("Express already-confirmed requirements without reopening their decisions");
+            expect(prose).toContain("do not prove implementation or passing tests");
+        });
+
+        test("retains the writing-rule attribution without obsolete storage narrative", () => {
+            expect(prose).toContain("Automation Panda");
+            expect(prose).toContain("Gherkin Guidelines");
+            expect(prose).toContain("MIT");
+            expect(prose).not.toContain("Reconciled to this project");
+        });
+    });
+
+    describe(`${host} BDD body format`, () => {
+        const body = bodyFormat(text);
+
+        test("requires contiguous flat scenarios with one ordered Given When Then sequence", () => {
+            expect(body).toContain("FLAT sequence of `### S<n>: <title>` scenario blocks");
+            expect(body).toContain("numbered contiguously from `S1`");
+            expect(body).toContain("exactly one `Given`, one `When`, and one `Then` in strict order");
+            expect(body).toContain("no content before the first scenario");
+            expect(body).toContain("no `##` grouping or review-record subsection");
+        });
+
+        test("preserves user language and keeps examples inside their scenario", () => {
+            expect(body).toContain("Keep the fixed scenario identifiers and Given/When/Then keywords in English");
+            expect(body).toContain("Write scenario titles and semantic steps in the user's language");
+            expect(body).toContain("preserving user-provided text unless translation or rewriting was requested");
+            expect(body).toContain("And, But, data tables, doc strings, and same-behavior Examples remain within their scenario");
+            expect(body).toContain("Markdown fences and doc strings do not count as real scenarios or coverage");
+            expect(body).toContain("not a permanent identity across runs");
+        });
+
+        test("leaves validation and complete coverage with Plan Case Review", () => {
+            expect(body).toContain("Plan Case Review checks structure with");
+            const runtime = host === "codex" ? "${PARAX_ROOT:-$HOME/.codex/parax}" : "${PARAX_ROOT}";
+            expect(body).toContain(`bun ${runtime}/bin/parax-case-validate.ts <plan-or-case-body.md>`);
+            expect(body).toContain("Semantic quality remains LLM-judged");
+            for (const category of ["happy-path", "boundary", "failure", "invalid-input"]) {
+                expect(body).toContain(category);
+            }
+            expect(body).toContain("not mandatory group headings");
+        });
+    });
+}
 
 describe("production case-shape validator", () => {
     const ok = [
         "### S1: 正常\nGiven a user\nWhen they click\nThen it works\n",
         "### S1: 一个\nGiven a\nWhen b\nThen c\n\n### S2: 两个\nGiven d\nWhen e\nThen f\n",
-        // 加粗写法也认
         "### S1: x\n**Given** a\n**When** b\n**Then** c\n",
     ];
-    for (const [i, t] of ok.entries()) {
+    for (const [i, body] of ok.entries()) {
         test(`accepts valid form ${i + 1}`, () => {
-            expect(checkCaseShape(t), `false positive:\n${JSON.stringify(checkCaseShape(t), null, 2)}`).toEqual([]);
+            expect(checkCaseShape(body)).toEqual([]);
         });
     }
 
@@ -164,93 +208,67 @@ describe("production case-shape validator", () => {
         }
     });
 
-    test("rejects split Given, When, and Then keywords across incomplete scenarios", () => {
-        /*
-         * 整篇匹配 /Given[\s\S]*When[\s\S]*Then/ 只会验证三个词依次出现，
-         * 即使没有任何一个完整场景也会通过
-         */
-        const bad = "### S1: 只有 Given\nGiven a user\n\n### S2: 只有 When\nWhen they click\n\n### S3: 只有 Then\nThen it works\n";
-        expect(/Given[\s\S]*When[\s\S]*Then/.test(bad), "precondition: the former whole-file check accepts this input").toBe(true);
-        const p = checkCaseShape(bad);
-        expect(p.length, "incomplete blocks were not all detected").toBe(3);
-        expect(p.every((x) => x.problem.startsWith("Missing")), "wrong violation type").toBe(true);
+    test("rejects split Given When Then keywords across incomplete scenarios", () => {
+        const body = "### S1: Only Given\nGiven a user\n\n### S2: Only When\nWhen they click\n\n### S3: Only Then\nThen it works\n";
+        const problems = checkCaseShape(body);
+        expect(problems).toHaveLength(3);
+        expect(problems.every((problem) => problem.problem.startsWith("Missing"))).toBe(true);
     });
 
-    test("rejects `##` grouping that the former E2E predicate accepted", () => {
-        const grouped = "## Group A\n### S1: x\nGiven a\nWhen b\nThen c\n";
-        expect(/### S\d+/.test(grouped) && /Given[\s\S]*When[\s\S]*Then/.test(grouped),
-            "precondition: the former whole-file check accepts this input").toBe(true);
-        const p = checkCaseShape(grouped);
-        expect(p.some((x) => x.problem.includes("Unexpected `##` group")), "`##` grouping was not detected").toBe(true);
+    test("rejects second-level grouping before the scenarios", () => {
+        const body = "## Group A\n### S1: x\nGiven a\nWhen b\nThen c\n";
+        expect(checkCaseShape(body).some((problem) => problem.problem.includes("Unexpected `##` group"))).toBe(true);
     });
 
     test("rejects out-of-order stages within a block", () => {
-        const p = checkCaseShape("### S1: x\nThen c\nGiven a\nWhen b\n");
-        expect(p.some((x) => x.problem.includes("out of order")), "out-of-order stages were not detected").toBe(true);
+        const problems = checkCaseShape("### S1: x\nThen c\nGiven a\nWhen b\n");
+        expect(problems.some((problem) => problem.problem.includes("out of order"))).toBe(true);
     });
 
     test("rejects files without scenario blocks", () => {
-        expect(checkCaseShape("# 标题\n\n一些散文。\n").some((x) => x.problem.includes("No `### S<n>:` scenario blocks found")))
+        expect(checkCaseShape("# Title\n\nSome prose.\n").some((problem) => problem.problem.includes("No `### S<n>:` scenario blocks found")))
             .toBe(true);
     });
 
     test("ignores headings inside Markdown fences", () => {
-        // 用例里贴一段示例代码,里面的 `## `/`### ` 不该被当成真结构。
-        const withFence = "### S1: x\nGiven a\nWhen b\nThen c\n\n```markdown\n## Group\n### S9: 示例\n```\n";
-        expect(checkCaseShape(withFence), "fenced heading was parsed as structure").toEqual([]);
+        const body = "### S1: x\nGiven a\nWhen b\nThen c\n\n```markdown\n## Group\n### S9: Example\n```\n";
+        expect(checkCaseShape(body)).toEqual([]);
     });
 
-    test("ignores headings inside supported Gherkin doc strings", () => {
-        /*
-         * 不识别文档字符串时，合法多行载荷里的 `### 标题` 会被当成假场景
-         * 假场景没有 Given/When/Then，最终会错误拒绝合格用例文件
-         */
-        const withDoc = '### S1: 发一封信\nGiven a template:\n"""\n### Heading in the payload\nDear user,\n"""\nWhen it renders\nThen the heading survives\n';
-        expect(checkCaseShape(withDoc), "doc-string heading was parsed as structure").toEqual([]);
+    test("ignores headings inside Gherkin doc strings", () => {
+        const body = '### S1: Render an email\nGiven a template:\n"""\n### Heading in the payload\nDear user,\n"""\nWhen it renders\nThen the heading survives\n';
+        expect(checkCaseShape(body)).toEqual([]);
     });
 
     test("ignores example steps inside inert regions", () => {
-        /*
-         * 围栏或文档字符串里的 Given/When/Then 不能算作当前场景的步骤
-         * 否则没有真实步骤的场景也会蒙混过关
-         */
-        const fakeSteps = '### S1: 没有真步骤\n说明一下:\n```gherkin\nGiven a\nWhen b\nThen c\n```\n';
-        const p = checkCaseShape(fakeSteps);
-        expect(p.some((x) => x.problem.startsWith("Missing")), "example steps were parsed as real steps").toBe(true);
+        for (const [open, close] of [["```gherkin", "```"], ['"""', '"""']]) {
+            const body = `### S1: Example only\n${open}\nGiven a\nWhen b\nThen c\n${close}\n`;
+            expect(checkCaseShape(body).some((problem) => problem.problem.startsWith("Missing"))).toBe(true);
+        }
     });
 
     test("rejects a Given stage after When", () => {
-        /*
-         * 只看每个词第一次出现会把 Given / When / Given / Then 判成合格
-         * 但在 When 之后重新进入前置条件不是可执行场景
-         */
-        const reenter = "### S1: x\nGiven a\nWhen b\nGiven c\nThen d\n";
-        const p = checkCaseShape(reenter);
-        expect(p.some((x) => x.problem.includes("out of order")), "stage re-entry was not detected").toBe(true);
+        const body = "### S1: x\nGiven a\nWhen b\nGiven c\nThen d\n";
+        expect(checkCaseShape(body).some((problem) => problem.problem.includes("out of order"))).toBe(true);
     });
 
-    test("rejects a Independent Review Evidence subsection between scenarios", () => {
-        const midway = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Independent Review Evidence\n\n- a\n\n### S2: y\nGiven d\nWhen e\nThen f\n";
-        const p = checkCaseShape(midway);
-        expect(p.some((x) => x.problem.includes("Unexpected `##` group"))).toBe(true);
+    test("rejects an Independent Review Evidence subsection between scenarios", () => {
+        const body = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Independent Review Evidence\n\n- a\n\n### S2: y\nGiven d\nWhen e\nThen f\n";
+        expect(checkCaseShape(body).some((problem) => problem.problem.includes("Unexpected `##` group"))).toBe(true);
     });
 
     test("rejects a trailing Independent Review Evidence subsection", () => {
-        const trailing = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Independent Review Evidence\n\n- b\n";
-        const p = checkCaseShape(trailing);
-        expect(p.some((x) => x.problem.includes("Unexpected `##` group"))).toBe(true);
+        const body = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Independent Review Evidence\n\n- b\n";
+        expect(checkCaseShape(body).some((problem) => problem.problem.includes("Unexpected `##` group"))).toBe(true);
     });
 
     test("does not let trailing records complete an incomplete scenario", () => {
-        // 尾部小节不终结场景块的话,那段记录里一行以 Then 开头就把上一条场景"补全"了。
-        const rescued = "### S1: 只有 Given/When\nGiven a\nWhen b\n\n## Independent Review Evidence\n\nThen 这行只是记录里的一句话\n";
-        const p = checkCaseShape(rescued);
-        expect(p.some((x) => x.problem.startsWith("Missing")), "trailing record completed an incomplete scenario").toBe(true);
+        const body = "### S1: Only Given and When\nGiven a\nWhen b\n\n## Independent Review Evidence\n\nThen this is a review note\n";
+        expect(checkCaseShape(body).some((problem) => problem.problem.startsWith("Missing"))).toBe(true);
     });
 
     test("rejects an extra second-level section after the scenarios", () => {
-        // 平铺 CASE 正文中不允许出现这两类二级小节。
-        const two = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Independent Review Evidence\n\n- a\n\n## Notes\n\n- b\n";
-        expect(checkCaseShape(two).some((x) => x.problem.includes("Unexpected `##` group")), "extra second-level section was not detected").toBe(true);
+        const body = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Independent Review Evidence\n\n- a\n\n## Notes\n\n- b\n";
+        expect(checkCaseShape(body).some((problem) => problem.problem.includes("Unexpected `##` group"))).toBe(true);
     });
 });

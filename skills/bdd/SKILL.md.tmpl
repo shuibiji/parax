@@ -1,60 +1,74 @@
 ---
 name: bdd
 description: |
-  Defines the Given/When/Then rules for clear, testable behavior scenarios. Use as a
-  Gherkin quality reference; plan-case-review applies these rules to an existing Plan.
+  Provides the BDD writing rules used by plan-case-review. Use plan-case-review to
+  write or check behavior scenarios; opening bdd directly explains this reference
+  and points to plan-case-review.
 allowed-tools:
   - Read
 when_to_use: |
-  Use when the user needs Given/When/Then or Gherkin quality rules, such as “check
-  these scenarios” or “review these BDD scenarios”. Use plan-case-review to write CASE into a Plan.
+  Use /parax-plan-case-review to write or check Given/When/Then scenarios.
+  Opening /parax-bdd directly only explains the rule reference and recommends
+  `/parax-plan-case-review`.
 metadata:
   version: "1.0.0"
 ---
 
 {{MAKE_AI_SPEAK_LIKE_A_HUMAN}}
 
-A reference rule-set, not a flow. Read by plan-case-review while drafting the embedded CASE body,
-and consultable directly. CASE scenarios are concrete examples of behavior — specification by
-example, readable as living documentation and handed to development alongside the primary plan.
+## Use of these rules
+
+Plan Case Review reads this entire document before preparing scenarios and continues applying
+these rules during the complete behavior review. CASE scenarios are concrete examples of
+confirmed behavior, used alongside the primary Plan for implementation and acceptance.
+
+If the user opens `/parax-bdd` directly, explain that these are the rules used by
+Plan Case Review, recommend `/parax-plan-case-review`, then stop. Reply only with that
+explanation and recommendation.
+
+Plan selection, requirement decisions, complete coverage, CASE storage, image associations,
+readback, review records, and publication belong to Plan Case Review. Clear scenarios and
+valid structure do not prove implementation or passing tests.
+
+If expected behavior is undecided, report the missing decision to Plan Case Review for its
+finding decision step. Do not guess a `Then`. Express already-confirmed requirements without
+reopening their decisions.
 
 ## Two levels — apply abstraction rules to the requirement's level
 
-Given/When/Then ≡ Arrange/Act/Assert and is valid at every level. But a scenario may sit at one of
-two levels, and that decides which rules bind:
+Given/When/Then = Arrange/Act/Assert applies at both levels. Match the level to the requirement:
 
-- **Contract / function level** (a requirement specifying a pure function, parser, gate — e.g. `buildArtifactName`):
-  the behavior *is* at the code layer. Steps name the function and its inputs/outputs directly.
-  Writing Gherkin here is intentionally lightweight — do NOT force business prose, user stories, or
-  "state over navigation" onto it (that is overkill at this level).
-- **Feature / acceptance level** (a requirement specifying user-facing behavior): use business language,
-  prefer state over navigation, keep implementation/UI/API/DB mechanics out of the steps.
+- **Contract / function level**: the behavior is at the code layer, such as a pure function,
+  parser, or rule check. Steps name the function and its inputs/outputs directly. Keep the
+  expression lightweight; business prose, user stories, or page interactions are unnecessary.
+- **Feature / acceptance level**: use business language and prefer state over navigation.
+  Omit implementation/UI/API/DB mechanics unless the interaction path or technical boundary
+  is the required behavior.
 
-The **universal rules** below bind at BOTH levels. The rules tagged **(acceptance)** bind only when
-the requirement is feature/acceptance level. When unsure, match the abstraction of the requirement covered.
+The **universal rules** below apply at both levels. Rules tagged **(acceptance)** apply only to
+feature/acceptance requirements.
 
-## Format contract (our machine shape — do not change)
+## Case Body Format
 
-CASE lives in the selected plan's optional terminal `## PARAX CASE REPORT`. The plan remains the
-primary requirement; CASE supplies product-authored behavior examples as additional development
-obligations. The CASE body is a FLAT sequence of `### S<n>: <title>` scenario blocks with no `##` grouping
-or review-record subsection. Cover happy-path, boundary, failure, and invalid-input behaviour across
-the sequence; that spread is a coverage goal checked by /plan-case-review, not mandatory group headings.
-Keep the fixed report heading and Given/When/Then keywords in English. Write scenario titles and
-semantic steps in the user's language, preserving user-provided text unless translation or rewriting
-was requested.
+The CASE body is a FLAT sequence of `### S<n>: <title>` scenario blocks, numbered contiguously
+from `S1`, with no content before the first scenario and no `##` grouping or review-record
+subsection. Each scenario contains exactly one `Given`, one `When`, and one `Then` in strict
+order. And, But, data tables, doc strings, and same-behavior Examples remain within their
+scenario without changing the top-level structure.
 
-Each scenario is:
+Keep the fixed scenario identifiers and Given/When/Then keywords in English. Write scenario
+titles and semantic steps in the user's language, preserving user-provided text unless
+translation or rewriting was requested. Numbering describes the current sequence, not a
+permanent identity across runs. Example headings and steps inside Markdown fences and doc
+strings do not count as real scenarios or coverage.
 
-- one `### S<n>: <title>` block, numbered contiguously from `S1`,
-- containing exactly one `Given`, one `When`, and one `Then` in strict order.
-
-Machine shape is script-enforced by
-`bun ${PARAX_ROOT}/bin/parax-case-validate.ts <plan-or-case-body.md>`: it extracts an embedded
-CASE when a plan is supplied, then requires `### S<n>: <title>` scenario headings contiguous from
-`S1`, exactly one Given/When/Then phase in strict order per scenario, no body content before `S1`,
-and no `##` grouping. Semantic quality remains LLM-judged: verify the title, abstraction level,
-observable Then, and coverage against the primary plan.
+Plan Case Review checks structure with
+`bun ${PARAX_ROOT}/bin/parax-case-validate.ts <plan-or-case-body.md>`; Plan input handling,
+independent CASE location, and image associations follow its own workflow. Semantic quality
+remains LLM-judged: verify the title, abstraction level, observable Then, and actual requirements.
+Cover happy-path, boundary, failure, and invalid-input behavior across the sequence. These are
+complete-coverage goals checked by Plan Case Review against the latest complete Plan, not
+mandatory group headings.
 
 ## Guiding principles (universal)
 
@@ -63,8 +77,8 @@ observable Then, and coverage against the primary plan.
   commit shape, review/release workflow, and build/lint/typecheck commands describe delivery evidence,
   not system behavior. Keep them in the plan for code review to verify against the diff, repository,
   and command results.
-- **One behavior per scenario**: each `###` block targets a single behavior. Title contains
-  "and"/"且" → split it.
+- **One behavior per scenario**: each `###` block targets a single behavior. Split a title when it
+  joins multiple behaviors with a conjunction such as "and".
 - **Independent**: each scenario runs in isolation; no scenario depends on another's leftover state.
 - **Write for a reader**: a teammate should understand what to do and what should happen.
 
@@ -89,7 +103,8 @@ observable Then, and coverage against the primary plan.
   scenario (split into separate case instead).
 - One Given+When → exactly one Then-outcome (use `And` to continue the same phase).
 - Third person, present tense, subject–predicate. Use `And` to continue a phase; `But` sparingly for
-  contrast. **Never `Or`** — if choices matter, use separate case or a Scenario Outline.
+  contrast. **Never `Or`** as a step keyword. Different branches need separate scenarios;
+  same-behavior input variations follow the Outline rules below.
 - Do NOT combine multiple actions/assertions in one step via conjunctions — split them.
 - Double quotes for string parameters. Use a doc string (`""" … """`) for multiline/structured
   payloads (JSON/XML/email) instead of one giant quoted string.
@@ -100,9 +115,10 @@ observable Then, and coverage against the primary plan.
 - **Then is a verifiable terminal state**, observable from the scenario text: "returns X" /
   "throws Y" / "state = Z" / what the user sees / what the system reports.
 - **Never** vague: "it works" / "it succeeds" / "calls the service" without stating how that is known.
-- **Error paths**: at contract/function level, `Then throws {ExceptionType}` +
-  `And error message contains "{fragment}"`. At acceptance level, assert the user-visible
-  outcome instead (the error the user sees / the rejected result), not the exception type.
+- **Error paths**: at contract/function level, check the agreed error return value or structure.
+  If the contract throws, check the agreed exception type and message, continuing related
+  assertions with `And`. Do not invent unspecified error details. At acceptance level, assert
+  the user-visible error, rejection, or other observable result.
 - **Activation** (when a scenario states how a behavior turns on): `config.key=value` or
   `Always active` only.
 
@@ -125,9 +141,10 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
   + a11y) — split into separate case.
 - Bloated `Given` setting up context the scenario never uses.
 - Vague assertions with no observable signal.
-- Placeholder data (`foo`/`bar`) that does not read like a real example.
+- Placeholder data (`foo`/`bar`) that does not read like a real example, except when those values
+  are the actual input under test.
 - Synonym swapping for the same concept.
-- **(acceptance)** UI/automation mechanics (selectors, "click #foo", "scroll to") leaked into steps.
+- **(acceptance)** Unnecessary UI/automation mechanics (selectors, "click #foo", "scroll to") in steps.
 - Overusing Scenario Outline to generate rows with no distinct behavioral value.
 
 ## Quick checklist (before finalizing a scenario)
@@ -136,16 +153,13 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 - [ ] Abstraction matches the covered requirement's level (contract vs acceptance)
 - [ ] Stable vocabulary (no synonym swapping)
 - [ ] Minimal but sufficient `Given`
-- [ ] Concrete, realistic data (no `foo`/`bar`)
+- [ ] Concrete, realistic data; deliberately generic or invalid values only when they are the tested input
 - [ ] Third-person present tense; no conjunction-stuffed steps
 - [ ] Strict Given → When → Then; `Then` is an observable terminal state
-- [ ] Error path asserted by level: exception type + message fragment (contract level) OR user-visible outcome (acceptance level)
+- [ ] Error path asserted by level: agreed error return or exception details (contract) or observable result (acceptance)
 - [ ] Short (ideally < 10 steps); any table fits one screen
 
 ---
 
-**Provenance.** The Gherkin quality rules and anti-patterns adopt Andrew Knight's (Automation Panda)
-"Gherkin Guidelines for AI Specs, Agents, and Skills" (MIT) — themselves rooted in Cucumber's BRIEF
-principles, Gojko Adzic's *Specification by Example*, and Dan North's BDD. The two-level split follows
-Knight's *BDD 101: Unit, Integration, and End-to-End Tests* (Gherkin at unit level is "overkill").
-Reconciled to this project's flat CASE body embedded in the selected living plan.
+**Source.** Gherkin writing rules adapted from Automation Panda's *Gherkin Guidelines for AI
+Specs, Agents, and Skills* (MIT).

@@ -79,7 +79,7 @@ describe("artifact language contract", () => {
         expect(labels.filter((label) => HAN.test(label))).toEqual([]);
     });
 
-    test("covers artifact-producing Skills that do not load the shared preamble", () => {
+    test("keeps reference rules and checkpoint schemas separate from user language", () => {
         const bdd = readFileSync(join(ROOT, "skills", "bdd", "SKILL.md.tmpl"), "utf8")
             .replace(/\s+/g, " ");
         const contextSave = readFileSync(
@@ -87,7 +87,7 @@ describe("artifact language contract", () => {
             "utf8",
         ).replace(/\s+/g, " ");
         expect(bdd).toContain(
-            "Keep the fixed report heading and Given/When/Then keywords in English",
+            "Keep the fixed scenario identifiers and Given/When/Then keywords in English",
         );
         expect(bdd).toContain("Write scenario titles and semantic steps in the user's language");
         expect(contextSave).toContain(

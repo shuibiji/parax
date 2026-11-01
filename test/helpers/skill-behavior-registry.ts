@@ -426,6 +426,14 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     },
     {
         skill: "bdd",
+        kind: "agent-e2e",
+        mode: "direct",
+        testFile: "test/skill-e2e-bdd.test.ts",
+        testName: "bdd direct opening recommends case review without authoring scenarios",
+        observable: "The agent reads the complete BDD reference, explains its purpose, recommends plan-case-review, and ends without scenarios or file changes",
+    },
+    {
+        skill: "bdd",
         kind: "consumer-agent-e2e",
         testFile: "test/skill-e2e-main-workflows.test.ts",
         testName: "plan-case-review reads BDD rules and writes flat Given/When/Then scenarios",
