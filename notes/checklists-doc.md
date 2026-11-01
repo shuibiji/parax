@@ -86,9 +86,10 @@
           └─ 公共评审 → 每份所选材料交出实际结果
                ├─ 八类普通检查成功 → 按 Findings Protocol 交出结果，带实际清单名
                ├─ 简化检查成功 → 按 Simplification Advice 交出建议结果
-               ├─ gap-sweep 触发 → 完整读材料及真实合并结果，按五组遗漏复查，按其输出协议交回
                └─ 检查未选／被门控／失败 → 保留实际状态
-               → 合并、置信度、计分、Fix-First 处置和统计按 Public Checklist Rules，由调用方完成
+               → 调用方按 Public Checklist Rules 首次合并、处理置信度并计分
+               → gap-sweep 触发时完整读材料及真实合并结果，按五组遗漏复查，新增发现按其输出协议交回合并
+               → Fix-First 处置和统计按 Public Checklist Rules，由调用方完成
 ```
 
 ## Branches
