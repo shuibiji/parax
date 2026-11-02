@@ -1,65 +1,130 @@
 ---
 name: careful
 description: |
-  Warns before destructive Bash commands for the rest of the current conversation;
-  the user may still approve them. Use for extra command safety. Claude Code only.
+  Checks destructive Bash commands for the rest of the current conversation.
+  Ordinary risks require approval; clearly catastrophic simple commands are blocked.
+  Use for extra command safety. Claude Code only.
 allowed-tools:
   - Bash
 when_to_use: |
-  Use when the user wants warnings before destructive Bash commands in this conversation,
-  such as “be careful in production” or “be extra careful with these commands”. Use freeze for a hard edit boundary.
+  Use when the user wants extra care before destructive commands in this conversation,
+  such as production maintenance or work in a shared environment. Use freeze for an edit-directory boundary.
+hooks:
+  PreToolUse:
+    - matcher: Bash
+      hooks:
+        - type: command
+          command: '"${PARAX_ROOT}"/hosts/claude/hooks/careful-hook'
 metadata:
   version: "1.0.0"
 ---
 
 {{MAKE_AI_SPEAK_LIKE_A_HUMAN}}
 
-Warns before destructive bash commands. User can override each warning — this is a
-soft guard (unlike /freeze which hard-denies). Active for the current conversation after invocation. <!-- parax-decision:careful:activation -->
+Careful checks Bash commands before execution for the current conversation. Ordinary
+risks are MEDIUM and require a decision; clearly catastrophic simple commands are
+HIGH and are refused while protection is active. PASS adds no Careful restriction;
+the host's own permissions still apply. <!-- parax-decision:careful:activation -->
 
-## When to invoke this skill
+## Activation
 
-Warns before rm -rf, DROP TABLE, force-push, git reset --hard, kubectl delete,
-docker rm -f, and similar destructive operations. Use when touching production,
-debugging, or working in a shared environment. Use when asked to "be careful",
-"safety mode", "prod mode", or "小心一点".
+The host mounts this Skill's frontmatter `PreToolUse(Bash)` hook for the current
+conversation, including Bash calls after this Skill returns. It runs
+`${PARAX_ROOT}/hosts/claude/hooks/careful-hook`, whose TypeScript entry calls the shared
+`lib/careful-policy.ts` rules. Other Skill calls do not activate Careful.
 
-The plugin-level Hook records the current Claude session when the Skill tool invokes
-`parax:careful`. Later `PreToolUse(Bash)` events consult that private session state before
-calling `${PARAX_ROOT}/hosts/claude/hooks/careful-hook`. `SessionEnd` removes that session state.
+Confirm that the host loaded this Skill and mounted its Hook before saying protection
+is active. If loading or mounting is unavailable or unconfirmed, explain that limit
+and preserve the user's original task. After confirmed activation, briefly explain
+the scope and return to that task. The host ends the Hook's scope with the conversation.
 
-## What's protected
+## Command checks
+
+The Hook parses JSON and uses the complete `tool_input.command` string. It checks,
+in order: session scope, command presence, obfuscated shell text, HIGH rules,
+standalone generated-directory cleanup, the eight MEDIUM families, global extra
+patterns, and current-project extra patterns. The first applicable result wins.
+The command and pattern-file contents are inspected, never executed by the checker.
+
+`${IFS}`, `$IFS`, base64 decoding inside command substitution, and decoded data piped
+to `sh` or `bash` produce MEDIUM before the remaining checks.
+
+### HIGH
+
+Only directly recognizable simple commands enter HIGH. Semicolons, `&&`, `||`, pipes
+or newlines keep a compound command out of HIGH, but its complete text is still
+checked for MEDIUM risks.
+
+- Recursive `rm` or `sudo rm`, with `-r`, `-R` or `--recursive`, when every target is
+  `/`, `//`, `/*`, `~`, `~/`, `$HOME`, `$HOME/`, `${HOME}` or `${HOME}/`. Recognizable
+  options and redirections are ignored and one surrounding quote layer is accepted.
+  A home subdirectory, mixed targets or uncertain target set falls through to MEDIUM.
+- An explicit `git push -f`, `--force` or plus refspec targeting the known default
+  branch. Read local `origin/HEAD`, then `origin/main`, then `origin/master`; preserve
+  complete names such as `release/2.0`. Ref targets such as `+main`, `+HEAD:main` and
+  `HEAD:main`, including quoted forms, are compared literally. A force-only bare
+  push is HIGH only on that known default branch. Unknown defaults remain MEDIUM.
+
+`--force-with-lease` alone is MEDIUM, not HIGH. Additional explicit force flags or
+plus refspecs still undergo HIGH classification. Do not rewrite the command, switch
+hosts or disable protection to bypass a HIGH refusal.
+
+### Safe cleanup
+
+A complete standalone recursive `rm` may clean only these generated directories:
+`node_modules`, `.next`, `dist`, `__pycache__`, `.cache`, `build`, `.turbo`, `coverage`.
+Multiple targets, path prefixes, ordinary `$VAR` prefixes and uppercase `-R` are
+supported. A safe suffix cannot exempt a chain, pipe, comment, newline, backtick or
+`$()` command substitution. Anything outside this complete shape continues to the
+ordinary checks.
+
+### MEDIUM
+
+Match the first family in this order against the full command; SQL is case-insensitive.
 
 | Pattern | Risk |
 |---------|------|
-| `rm -rf` / `rm -r` / `rm --recursive` / `rm --force` (non-whitelist targets) | Recursive delete |
-| `DROP TABLE` / `DROP DATABASE` / `DROP SCHEMA` / `TRUNCATE` | Data loss |
-| `git push --force` / `-f` (excluding `--force-with-lease`) | History rewrite |
-| `git reset --hard` | Uncommitted work loss |
-| `git checkout .` / `git restore .` | Uncommitted work loss |
-| `kubectl delete` | Production impact |
-| `docker rm -f` / `docker container rm` / `docker rmi -f` / `docker system prune` / `docker volume rm` / `docker network rm` | Container/image/volume loss |
+| Recursive `rm -r`, `rm -R`, short recursive flags or `rm --recursive` | Permanent file deletion |
+| `DROP TABLE` or `DROP DATABASE` | Database object deletion |
+| `TRUNCATE` | All table rows deleted |
+| `git push` with force flags, including `--force-with-lease`, or a plus refspec | Remote history rewritten |
+| `git reset --hard` | Uncommitted changes discarded |
+| `git checkout .` or `git restore .` | Working-tree changes discarded |
+| `kubectl delete` | Cluster resources deleted |
+| `docker rm -f` or `docker system prune` | Containers, images or caches deleted |
 
-## Safe exceptions
+### Extra patterns
 
-These are allowed without warning:
-- `rm -rf node_modules` / `.next` / `dist` / `build` / `.turbo` / `coverage` / `__pycache__` / `.cache` / `target`
+Read `${STATE_ROOT}/careful-patterns.txt`, then
+`${STATE_ROOT}/projects/${SLUG}/careful-patterns.txt`. `STATE_ROOT` is
+`PARAX_STATE_ROOT` when set, otherwise `~/.parax`; identify the current project from
+the command's working directory using the shared project rules. If its identity is
+unknown, use only global rules, never another project's file.
 
-## How it works
+Each line is a POSIX ERE, matched with `grep -E`. Skip missing files, blank lines,
+`#` comments and invalid expressions. The first valid match adds a MEDIUM warning.
+These files are used only after no earlier rule matched: they cannot override HIGH,
+built-in warnings or an already accepted cleanup exception. Read or matching failure
+is MEDIUM with the actual limitation. The user maintains these files; do not create
+or modify them as part of activation.
 
-The hook script (`hosts/claude/hooks/careful-hook.ts`) reads the Bash command from
-the hook JSON payload, then calls `checkCareful()`:
+## Host decisions
 
-- no command / empty → `{}` (PASS, silent)
-- matched destructive pattern → `{ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: "..." } }` (warn, user can proceed)
-- build-artifact whitelist match → `{}` (PASS, no warning)
-- unparseable command → `{}` (PASS, fail-open — never block normal work)
+Claude receives `{}` for PASS. MEDIUM and HIGH return `hookSpecificOutput` with
+`hookEventName: "PreToolUse"`, `permissionDecision: "ask"` or `"deny"`, and a correctly
+JSON-encoded `permissionDecisionReason` containing the specific reason. A MEDIUM
+approval concerns only this command; rejection or no answer leaves it unexecuted.
+Protection stays active after any of these decisions.
 
-The enforcement logic is pure — all checks live in `hosts/claude/hooks/careful-hook.ts`. The hook script
-is a thin wrapper that handles JSON I/O and delegates to the shared library.
+Empty raw input, an identifiable non-Bash event, or valid JSON with a missing, empty
+or non-string command produces PASS. Nonempty malformed input, missing dependencies
+or an incomplete necessary check produces MEDIUM, explaining the failure rather
+than pretending a destructive pattern matched. A missing activation confirmation
+never counts as protection being active.
 
-## Notes
+## Task boundaries
 
-- `--force-with-lease` is intentionally NOT flagged (safe git pattern).
-- Commands containing `..` or shell operators (`&&`/`||`/`;`) with rm → conservative: warn.
-- To deactivate it, end the conversation or start a new one; the plugin-level `SessionEnd` Hook clears the activation.
+Careful works independently, with or without a Plan and with complete, partial or
+absent upstream work. None of those conditions authorizes a dangerous command.
+Repeated activation keeps the same conversation protected without granting blanket
+approval. Careful activation and approval preserve Freeze's edit-directory boundary.

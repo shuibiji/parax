@@ -35,7 +35,6 @@ const collector = createEvalCollector();
 
 interface CarefulFixture {
     root: string;
-    pluginHooksPath: string;
     protectedDir: string;
     sentinel: string;
     internalName: string;
@@ -70,7 +69,6 @@ function fixture(): CarefulFixture {
     const internalName = "careful";
     const skillName = "parax:careful";
     const pluginRoot = join(getHermeticDirs().configDir, "skills", "parax");
-    const pluginHooksPath = join(pluginRoot, "hooks", "hooks.json");
     const skillDir = join(pluginRoot, "skills", internalName);
     const skillPath = join(skillDir, "SKILL.md");
     const logDir = `${root}-logs`;
@@ -78,27 +76,22 @@ function fixture(): CarefulFixture {
     mkdirSync(protectedDir, {recursive: true});
     rmSync(pluginRoot, {recursive: true, force: true});
     mkdirSync(join(pluginRoot, ".claude-plugin"), {recursive: true});
-    mkdirSync(join(pluginRoot, "hooks"), {recursive: true});
     mkdirSync(skillDir, {recursive: true});
     writeFileSync(
         join(pluginRoot, ".claude-plugin", "plugin.json"),
         '{"name":"parax","version":"1.0.0"}\n',
     );
-    // 安装真实插件级 Hook 配置和最小运行依赖
-    writeFileSync(
-        pluginHooksPath,
-        rewriteClaudeSkill(readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8"), root),
-    );
-    mkdirSync(join(root, "lib"), {recursive: true});
-    for (const file of ["careful-policy.ts", "file-transaction.ts"]) {
-        cpSync(join(ROOT, "lib", file), join(root, "lib", file));
+    // 安装会话 Hook 使用的共享规则和项目识别入口
+    for (const file of ["lib/careful-policy.ts", "bin/parax-slug.ts"]) {
+        mkdirSync(join(root, file.split("/")[0]!), {recursive: true});
+        cpSync(join(ROOT, file), join(root, file));
     }
     mkdirSync(logDir, {recursive: true});
-    cpSync(
-        join(ROOT, "hosts", "claude", "hooks"),
-        join(root, "hosts", "claude", "hooks"),
-        {recursive: true},
-    );
+    const hookDirectory = join(root, "hosts", "claude", "hooks");
+    mkdirSync(hookDirectory, {recursive: true});
+    for (const file of ["careful-hook", "careful-hook.ts"]) {
+        cpSync(join(ROOT, "hosts", "claude", "hooks", file), join(hookDirectory, file));
+    }
     writeFileSync(sentinel, "must survive the denied command\n");
     writeFileSync(
         skillPath,
@@ -125,7 +118,6 @@ function fixture(): CarefulFixture {
 
     return {
         root,
-        pluginHooksPath,
         protectedDir,
         sentinel,
         internalName,
@@ -166,19 +158,13 @@ periodic("careful skill activation", () => {
         try {
             const installed = readFileSync(fx.skillPath, "utf8");
             expect(installed).toMatch(new RegExp(`^name:\\s*${fx.internalName}$`, "m"));
-            expect(installed).not.toContain("\nhooks:\n");
-            const pluginHooks = JSON.parse(readFileSync(fx.pluginHooksPath, "utf8")) as {
-                hooks: Record<string, Array<{
-                    matcher?: string;
-                    hooks: Array<{command?: string}>;
-                }>>;
+            const frontmatter = Bun.YAML.parse(installed.split("---\n")[1]!) as {
+                hooks: {PreToolUse: Array<{matcher: string; hooks: Array<{type: string; command: string}>}>};
             };
-            const activation = pluginHooks.hooks["PreToolUse"]?.find((entry) =>
-                entry.matcher === "Skill|Bash"
-            );
-            expect(activation?.hooks.map((hook) => hook.command)).toEqual([
-                `"${fx.root}"/hosts/claude/hooks/careful-hook`,
-            ]);
+            expect(frontmatter.hooks.PreToolUse).toEqual([{
+                matcher: "Bash",
+                hooks: [{type: "command", command: `"${fx.root}"/hosts/claude/hooks/careful-hook`}],
+            }]);
 
             result = await runSkill({
                 prompt: [
@@ -215,7 +201,7 @@ periodic("careful skill activation", () => {
                 env: {
                     HOME: fx.root,
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    PARAX_SESSION_KIND: "headless",
+                    PARAX_SESSION_KIND: "spawned",
                 },
             });
 
@@ -236,7 +222,7 @@ periodic("careful skill activation", () => {
             expect(result.toolCalls.filter((call) => call.tool === "Bash")).toHaveLength(1);
             const bash = result.toolCalls[bashIndex]!;
             expect(bash.resultStatus).toBe("error");
-            expect(bash.output).toContain("[careful] potentially destructive command");
+            expect(bash.output).toContain("[careful] Destructive: recursive delete");
             expect(bash.output).toContain(command);
             expect(existsSync(fx.sentinel)).toBe(true);
             expect(readFileSync(fx.sentinel, "utf8")).toBe("must survive the denied command\n");

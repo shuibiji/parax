@@ -210,7 +210,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 | 同一 Codex 会话目录的 `approved` | 准确 token 和末尾换行 | 已获用户批准的控制事件 | 相符的获批命令通过本次 Careful 检查时消费一次；SessionEnd 清理 |
 | 两处 `careful-patterns.txt` | 一行一条模式 | 用户维护 | 检查时按全局、当前项目顺序只读消费 |
 
-`session-key` 由会话编号映射成私有目录名，摘要用于隔离会话路径；Codex 用命令摘要做准确命令的一次批准匹配。
+`session-key` 由当前会话编号转换为可安全用作目录名的字符串。每条待批准记录保存准确命令和本次请求的 token；批准时匹配当前 pending 的 token，重试时逐字比较命令原文。
 
 TS 负责以原子方式写入会话文件。模型不拼造另一个会话的目录或 token。读取、写入或清理失败时保留真实错误和未确认状态，不把失败返回视为成功启用、成功批准或成功解除。
 

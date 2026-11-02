@@ -289,7 +289,8 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
 
     // Codex 适配器、宿主配置和宿主产物生成链
     "test/skill-e2e-codex-real.test.ts": [
-        "skills/codex/**", "skills/learn/**",
+        "skills/codex/**", "skills/learn/**", "skills/careful/**",
+        "bin/parax-codex-safety.ts", "hosts/codex/hooks/safety-hook*", "lib/careful-policy.ts",
         "bin/parax-codex.ts", "bin/parax-learning.ts",
         "hosts/codex.ts", "scripts/host-docs.ts", "scripts/gen-skill-docs.ts",
     ],
@@ -417,8 +418,8 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
 
     "test/skill-e2e-careful-activation.test.ts": [
-        "skills/careful/**", "hooks/hooks.json", "hosts/claude/hooks/careful-hook*",
-        "lib/careful-policy.ts", "lib/file-transaction.ts",
+        "skills/careful/**", "hosts/claude/hooks/careful-hook*",
+        "lib/careful-policy.ts", "bin/parax-slug.ts",
         "setup.ts", "scripts/host-docs.ts",
     ],
     "test/skill-e2e-claude-recovery.test.ts": [

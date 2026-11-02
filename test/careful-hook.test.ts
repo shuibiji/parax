@@ -1,36 +1,37 @@
 /**
- * @fileoverview 验证 Claude Careful Hook 的会话激活、清理和询问决策
+ * @fileoverview 用隔离输入验证 Careful 的命令规则和 Claude 权限输出
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {
-    existsSync,
-    mkdtempSync,
-    readFileSync,
-    readdirSync,
-    rmSync,
-    statSync,
-} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
+
+import {rewriteClaudeSkill} from "../setup.ts";
 
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const HOOK = join(ROOT, "hosts", "claude", "hooks", "careful-hook");
-const SESSION_ID = "12345678-1234-4234-8234-123456789abc";
-
 let sandbox = UNINITIALIZED_DIR;
 let env: NodeJS.ProcessEnv;
 
-type HookRun = {status: number | null; stdout: string; stderr: string};
+type HookOutput = {
+    hookSpecificOutput?: {
+        hookEventName: string;
+        permissionDecision: string;
+        permissionDecisionReason: string;
+    };
+};
 
 beforeEach(() => {
     sandbox = mkdtempSync(join(tmpdir(), "parax-careful-hook-"));
     env = {
         ...process.env,
         HOME: sandbox,
+        TMPDIR: sandbox,
         PARAX_STATE_ROOT: join(sandbox, ".parax"),
+        PARAX_PROJECT_SLUG: "fixture",
     };
 });
 
@@ -39,181 +40,319 @@ afterEach(() => {
 });
 
 /**
- * 执行真实 Careful Hook 包装器
+ * 给真实包装器传入事件并解析权限结果
  * @param input Hook 标准输入
- * @returns 退出码与输出
  */
-function runHook(input: unknown): HookRun {
-    const result = spawnSync(HOOK, [], {
+function runHook(input: unknown): HookOutput {
+    const result = spawnSync("/bin/bash", [HOOK], {
         input: typeof input === "string" ? input : JSON.stringify(input),
         encoding: "utf8",
         timeout: 5000,
+        cwd: sandbox,
         env,
     });
-    return {
-        status: result.status,
-        stdout: result.stdout ?? "",
-        stderr: result.stderr ?? "",
-    };
+    expect(result.status, result.stderr).toBe(0);
+    return JSON.parse(result.stdout) as HookOutput;
 }
 
 /**
- * 解析 Hook 的 JSON 输出
- * @param input Hook 标准输入
- * @returns Hook 结果对象
+ * 检查命令文本而不执行命令
+ * @param command Bash 命令或其他输入值
+ * @param cwd 本次命令工作目录
  */
-function output(input: unknown): Record<string, unknown> {
-    return JSON.parse(runHook(input).stdout) as Record<string, unknown>;
-}
-
-/**
- * 激活当前会话的 Careful 状态
- * @param sessionId Claude 会话编号
- */
-function activate(sessionId = SESSION_ID): void {
-    expect(output({
-        session_id: sessionId,
-        hook_event_name: "PreToolUse",
-        tool_name: "Skill",
-        tool_input: {skill: "parax:careful", args: ""},
-    })).toEqual({});
-}
-
-/**
- * 构造 Bash PreToolUse 输入
- * @param command Bash 命令
- * @param sessionId Claude 会话编号
- * @returns Hook 输入
- */
-function bashInput(command: string, sessionId = SESSION_ID): Record<string, unknown> {
-    return {
-        session_id: sessionId,
+function commandResult(command: unknown, cwd = sandbox): HookOutput {
+    return runHook({
         hook_event_name: "PreToolUse",
         tool_name: "Bash",
+        cwd,
         tool_input: {command},
-    };
+    });
 }
 
-describe("Claude careful hook wrapper", () => {
-    test("plugin hooks activate Careful through Skill and enforce later Bash calls", () => {
-        const config = JSON.parse(readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8")) as {
-            hooks: Record<string, Array<{
-                matcher?: string;
-                hooks: Array<{command?: string}>;
-            }>>;
+/**
+ * 在临时仓库执行 Git 夹具操作
+ * @param args Git 参数
+ */
+function git(...args: string[]): void {
+    expect(existsSync(sandbox)).toBe(true);
+    const result = spawnSync("git", ["-C", sandbox, ...args], {
+        cwd: sandbox,
+        env,
+        encoding: "utf8",
+        timeout: 5000,
+    });
+    expect(result.status, result.stderr).toBe(0);
+}
+
+/**
+ * 创建有默认分支引用的隔离仓库
+ * @param defaultBranch 默认分支
+ * @param currentBranch 当前分支
+ */
+function repository(defaultBranch = "main", currentBranch = "feature"): void {
+    git("init", "-q", "-b", defaultBranch);
+    git("-c", "user.name=Careful Test", "-c", "user.email=careful@parax.test",
+        "commit", "--allow-empty", "-qm", "fixture");
+    git("symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${defaultBranch}`);
+    if (currentBranch !== defaultBranch) {
+        git("checkout", "-qb", currentBranch);
+    }
+}
+
+/**
+ * 写入当前夹具的附加模式
+ * @param content 模式文件内容
+ * @param project 是否使用项目文件
+ */
+function patterns(content: string, project = false): void {
+    const directory = project
+        ? join(env.PARAX_STATE_ROOT!, "projects", "fixture")
+        : env.PARAX_STATE_ROOT!;
+    mkdirSync(directory, {recursive: true});
+    writeFileSync(join(directory, "careful-patterns.txt"), content);
+}
+
+describe("Claude Careful input and wiring", () => {
+    test("mounts only the Skill-scoped Bash hook", () => {
+        const template = readFileSync(join(ROOT, "skills/careful/SKILL.md.tmpl"), "utf8");
+        const frontmatter = Bun.YAML.parse(template.split("---\n")[1]!) as {
+            hooks: {PreToolUse: unknown[]};
         };
-        const carefulCommand = '"${PARAX_ROOT}"/hosts/claude/hooks/careful-hook';
-        const preToolUse = config.hooks["PreToolUse"] ?? [];
-        const activation = preToolUse.find((entry) => entry.matcher === "Skill|Bash");
-        expect(activation?.hooks.map((hook) => hook.command)).toEqual([carefulCommand]);
-        expect((config.hooks["SessionEnd"] ?? [])
-            .flatMap((entry) => entry.hooks.map((hook) => hook.command)))
-            .toContain(carefulCommand);
-
-        const skill = readFileSync(join(ROOT, "skills", "careful", "SKILL.md.tmpl"), "utf8");
-        expect(skill).not.toContain("hooks:\n");
+        expect(frontmatter.hooks.PreToolUse).toEqual([{
+            matcher: "Bash",
+            hooks: [{type: "command", command: '"${PARAX_ROOT}"/hosts/claude/hooks/careful-hook'}],
+        }]);
+        const generated = readFileSync(join(ROOT, "skills/careful/SKILL.md"), "utf8");
+        const installed = Bun.YAML.parse(rewriteClaudeSkill(generated, sandbox).split("---\n")[1]!) as {
+            hooks: {PreToolUse: Array<{hooks: Array<{command: string}>}>};
+        };
+        expect(installed.hooks.PreToolUse[0]?.hooks[0]?.command)
+            .toBe(`"${sandbox}"/hosts/claude/hooks/careful-hook`);
+        const plugin = readFileSync(join(ROOT, "hooks/hooks.json"), "utf8");
+        expect(plugin).not.toContain("careful-hook");
     });
 
-    test("generated prose explains persistent plugin-level activation", () => {
-        const skill = readFileSync(join(ROOT, "skills", "careful", "SKILL.md"), "utf8");
-        expect(skill).toContain("Active for the current conversation after invocation.");
-        expect(skill).toContain("plugin-level Hook records the current Claude session");
-        expect(skill).toContain("`SessionEnd` removes that session state");
-        expect(skill).not.toContain("skill's hook is session-scoped");
-    });
-
-    test("malformed JSON fails open with an empty hook result", () => {
-        const result = runHook("not-json");
-        expect(result.status).toBe(0);
-        expect(result.stdout).toBe("{}");
-    });
-
-    test("destructive commands pass before Careful is activated", () => {
-        expect(output(bashInput("rm -rf src"))).toEqual({});
-    });
-
-    test("unrelated Skill calls do not activate Careful", () => {
-        expect(output({
-            session_id: SESSION_ID,
-            hook_event_name: "PreToolUse",
-            tool_name: "Skill",
-            tool_input: {skill: "parax:learn", args: ""},
-        })).toEqual({});
-        expect(output(bashInput("git reset --hard HEAD~1"))).toEqual({});
-    });
-
-    test("activated sessions allow ordinary and explicitly safe commands", () => {
-        activate();
-        for (const command of [
-            "printf 'hello'",
-            "git push --force-with-lease origin feature",
-            "rm -rf node_modules dist build",
-        ]) {
-            expect(output(bashInput(command))).toEqual({});
-        }
-    });
-
-    test("activated sessions ask before destructive commands", () => {
-        activate();
-        for (const command of [
-            "rm -rf src",
-            "rm -rf ../outside",
-            "rm -rf dist && echo done",
-            "DROP TABLE users",
-            "git push --force origin main",
-            "git reset --hard HEAD~1",
-            "git checkout .",
-            "kubectl delete pod app",
-            "docker rm -f container",
-        ]) {
-            const hook = output(bashInput(command)) as {
-                hookSpecificOutput?: {
-                    hookEventName?: string;
-                    permissionDecision?: string;
-                    permissionDecisionReason?: string;
-                };
-            };
-            expect(hook.hookSpecificOutput?.hookEventName).toBe("PreToolUse");
-            expect(hook.hookSpecificOutput?.permissionDecision).toBe("ask");
-            expect(hook.hookSpecificOutput?.permissionDecisionReason).toContain(command);
-        }
-    });
-
-    test("activation state is private and keyed without exposing the session ID", () => {
-        activate();
-        const sessions = join(env.PARAX_STATE_ROOT!, "claude-hooks", "sessions");
-        expect(statSync(sessions).mode & 0o777).toBe(0o700);
-        const entries = readdirSync(sessions);
-        expect(entries).toHaveLength(1);
-        expect(entries[0]).toMatch(/^[a-f0-9]{64}$/);
-        expect(entries[0]).not.toContain(SESSION_ID);
-        const marker = join(sessions, entries[0]!, "careful");
-        expect(existsSync(marker)).toBe(true);
-        expect(statSync(marker).mode & 0o777).toBe(0o600);
-    });
-
-    test("SessionEnd removes activation before a later command", () => {
-        activate();
-        expect(output(bashInput("rm -rf src"))).not.toEqual({});
-        expect(output({
-            session_id: SESSION_ID,
+    test("allows empty input, absent commands and identifiable non-Bash events", () => {
+        for (const input of ["", {}, null, {tool_input: {}}, {
             hook_event_name: "SessionEnd",
-        })).toEqual({});
-        expect(output(bashInput("rm -rf src"))).toEqual({});
+        }, {
+            hook_event_name: "PreToolUse", tool_name: "Read", tool_input: {command: "rm -rf /"},
+        }]) {
+            expect(runHook(input)).toEqual({});
+        }
+        for (const command of [undefined, null, 42, "", "   "]) {
+            expect(commandResult(command)).toEqual({});
+        }
     });
 
-    test("an absent session or command passes instead of leaking activation", () => {
-        activate();
-        expect(output({
-            hook_event_name: "PreToolUse",
-            tool_name: "Bash",
-            tool_input: {command: "rm -rf src"},
-        })).toEqual({});
-        expect(output({
-            session_id: SESSION_ID,
-            hook_event_name: "PreToolUse",
-            tool_name: "Bash",
-            tool_input: {},
-        })).toEqual({});
+    test("asks when nonempty JSON cannot be parsed", () => {
+        const result = runHook("not-json").hookSpecificOutput!;
+        expect(result.hookEventName).toBe("PreToolUse");
+        expect(result.permissionDecision).toBe("ask");
+        expect(result.permissionDecisionReason).toContain("parse");
+    });
+
+    test("asks when the wrapper cannot start Bun", () => {
+        env.PATH = sandbox;
+        const result = runHook({}).hookSpecificOutput!;
+        expect(result.permissionDecision).toBe("ask");
+        expect(result.permissionDecisionReason).toContain("could not run");
+    });
+
+    test("preserves the full command through escaped and multiline JSON", () => {
+        const command = 'printf "ok"; rm -rf /\nrm -rf node_modules';
+        const raw = JSON.stringify({tool_input: {command}}, null, 2);
+        const result = runHook(raw).hookSpecificOutput!;
+        expect(result.permissionDecision).toBe("ask");
+        expect(result.permissionDecisionReason).toContain(command);
+    });
+});
+
+describe("Careful command policy", () => {
+    test("allows ordinary and standalone generated-directory cleanup", () => {
+        for (const command of [
+            "printf hello", "git status", "npm test", "cat file.b64 | base64 -d > out.bin",
+            "rm -rf node_modules .next dist __pycache__ .cache build .turbo coverage",
+            "rm -Rf app/node_modules $BUILD/dist", "rm --recursive ./build",
+        ]) {
+            expect(commandResult(command), command).toEqual({});
+        }
+    });
+
+    test("asks before destructive commands and includes the exact command", () => {
+        const command = "rm -rf src";
+        const result = commandResult(command).hookSpecificOutput!;
+        expect(result.hookEventName).toBe("PreToolUse");
+        expect(result.permissionDecision).toBe("ask");
+        expect(result.permissionDecisionReason).toContain("recursive delete");
+        expect(result.permissionDecisionReason).toContain(command);
+    });
+
+    test.each([
+        "rm -rf /", "sudo rm -R /", "rm --recursive ~", "rm -rf ~/", "rm -rf $HOME",
+        "rm -rf $HOME/", "rm -rf ${HOME}", "rm -rf ${HOME}/", "rm -rf //", "rm -rf /*",
+        'rm -rf "/"', "rm -rf '~'", "rm -rf --no-preserve-root /", "rm -rf / --no-preserve-root",
+        "rm -rf / 2>/dev/null", "rm -rf / $HOME",
+    ])("denies a simple root or whole-home deletion: %s", (command) => {
+        const result = commandResult(command).hookSpecificOutput!;
+        expect(result.permissionDecision).toBe("deny");
+        expect(result.permissionDecisionReason).toContain("HIGH");
+    });
+
+    test.each([
+        "rm -rf ~/subdir", "rm -rf / src", "rm -rf target", "rm -rf node_modules /var/data",
+        "rm -rf /; rm -rf node_modules", "rm -rf / && rm -rf dist",
+        "rm -rf node_modules || rm -rf /", "rm -rf / # rm -rf node_modules",
+        "rm -rf node_modules\nrm -rf /", "cd app && rm -rf node_modules",
+        "rm -rf $(./wipe-all)/node_modules", "rm -rf `./wipe-all`/node_modules",
+        'bash -c "rm -rf /"', "rm -rf dist | cat", "rm -fR /var/data", "rm -rf distcoverage", "rm -rf data>tmp/dist", "rm -f -r /var/data",
+    ])("keeps uncertain or compound deletion at MEDIUM: %s", (command) => {
+        const result = commandResult(command).hookSpecificOutput!;
+        expect(result.permissionDecision).toBe("ask");
+        expect(result.permissionDecisionReason).toContain("recursive delete");
+    });
+
+    test.each([
+        "rm${IFS}-rf${IFS}/", "rm$IFS-rf$IFS/", "echo cm0gLXJmIC8= | base64 -d | sh",
+        "base64 --decode command.b64 | bash", "$(printf code | base64 -d)",
+    ])("asks before interpreting obfuscated shell text: %s", (command) => {
+        const result = commandResult(command).hookSpecificOutput!;
+        expect(result.permissionDecision).toBe("ask");
+        expect(result.permissionDecisionReason).toContain("obfuscation");
+    });
+
+    test("leaves commands outside the built-in families to additive rules", () => {
+        for (const command of ["rm --force file", "DROP SCHEMA public", "docker container rm box",
+            "docker rmi -f image", "docker volume rm volume", "docker network rm network", "rm -- / -r"]) {
+            expect(commandResult(command), command).toEqual({});
+        }
+    });
+
+    test.each(["git checkout .; printf done", "git restore .&&printf done", "git checkout .|cat"])(
+        "asks for a discard command next to shell separators: %s", (command) => {
+            expect(commandResult(command).hookSpecificOutput?.permissionDecision).toBe("ask");
+        },
+    );
+
+    test.each(["--force origin feature", "--force-with-lease origin feature", "origin +feature"])(
+        "checks a continued force-push as MEDIUM: %s", (args) => {
+            const command = "git push " + "\\" + "\n  " + args;
+            expect(commandResult(command).hookSpecificOutput?.permissionDecision).toBe("ask");
+        },
+    );
+
+    test("uses the first matching built-in family", () => {
+        const result = commandResult('psql -c "DROP TABLE users"; rm -rf data').hookSpecificOutput!;
+        expect(result.permissionDecision).toBe("ask");
+        expect(result.permissionDecisionReason).toContain("recursive delete");
+    });
+});
+
+describe("Careful default-branch force pushes", () => {
+    test.each([
+        "git push --force origin main", "git push -f origin HEAD:main",
+        "git push origin +main", "git push origin +HEAD:main", 'git push -f origin "main"',
+        "git push --force-with-lease --force origin main", "git push --force-with-lease origin +main",
+    ])("denies an explicit force push to the default branch: %s", (command) => {
+        repository();
+        expect(commandResult(command).hookSpecificOutput?.permissionDecision).toBe("deny");
+    });
+
+    test("keeps the complete default branch name", () => {
+        repository("release/2.0");
+        const result = commandResult("git push -f origin release/2.0").hookSpecificOutput!;
+        expect(result.permissionDecision).toBe("deny");
+        expect(result.permissionDecisionReason).toContain("release/2.0");
+        expect(commandResult("git push -f origin release/2x0").hookSpecificOutput?.permissionDecision)
+            .toBe("ask");
+    });
+
+    test.each(["main", "master"])("uses origin/%s when origin/HEAD is absent", (branch) => {
+        repository(branch);
+        git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD");
+        git("update-ref", `refs/remotes/origin/${branch}`, "HEAD");
+        expect(commandResult(`git push --force origin ${branch}`).hookSpecificOutput?.permissionDecision)
+            .toBe("deny");
+    });
+
+    test("uses the current branch only for a bare explicit force push", () => {
+        repository("main", "main");
+        expect(commandResult("git push --force").hookSpecificOutput?.permissionDecision).toBe("deny");
+        git("checkout", "-qb", "feature");
+        expect(commandResult("git push --force").hookSpecificOutput?.permissionDecision).toBe("ask");
+    });
+
+    test("asks for lease-only, feature-branch and compound force pushes", () => {
+        repository();
+        for (const command of [
+            "git push --force-with-lease origin main", "git push -f origin feature",
+            "git push origin +feature", "cd elsewhere && git push --force origin main",
+            "git push --force main feature", "git push origin +feature main",
+        ]) {
+            expect(commandResult(command).hookSpecificOutput?.permissionDecision, command).toBe("ask");
+        }
+    });
+
+    test("asks when the default branch cannot be determined", () => {
+        expect(commandResult("git push --force origin main").hookSpecificOutput?.permissionDecision)
+            .toBe("ask");
+    });
+});
+
+describe("Careful additive patterns", () => {
+    test("uses POSIX ERE and skips comments, blank lines and invalid patterns", () => {
+        patterns("# command rules\n\n([unclosed\nterraform[[:space:]]+destroy\n");
+        const result = commandResult("terraform destroy").hookSpecificOutput!;
+        expect(result.permissionDecision).toBe("ask");
+        expect(result.permissionDecisionReason).toContain("terraform[[:space:]]+destroy");
+        expect(commandResult("ls -la")).toEqual({});
+    });
+
+    test("checks global rules before the current project's rules", () => {
+        patterns("terraform\n");
+        patterns("destroy\n", true);
+        expect(commandResult("terraform destroy").hookSpecificOutput?.permissionDecisionReason)
+            .toContain("Project rule matched: terraform");
+        expect(commandResult("custom destroy").hookSpecificOutput?.permissionDecisionReason)
+            .toContain("Project rule matched: destroy");
+    });
+
+    test("does not borrow another project's patterns or an unknown project", () => {
+        patterns("terraform\n", true);
+        env.PARAX_PROJECT_SLUG = "other";
+        expect(commandResult("terraform destroy")).toEqual({});
+        env.PARAX_PROJECT_SLUG = "";
+        expect(commandResult("terraform destroy", "/")).toEqual({});
+    });
+
+    test("preserves earlier built-in decisions and cleanup exceptions", () => {
+        patterns(".*\n");
+        expect(commandResult("rm -rf /").hookSpecificOutput?.permissionDecision).toBe("deny");
+        expect(commandResult("rm -rf data").hookSpecificOutput?.permissionDecisionReason)
+            .toContain("recursive delete");
+        expect(commandResult("rm -rf dist")).toEqual({});
+    });
+
+    test("asks if a present rules file cannot be read", () => {
+        mkdirSync(join(env.PARAX_STATE_ROOT!, "careful-patterns.txt"), {recursive: true});
+        const result = commandResult("ls -la").hookSpecificOutput!;
+        expect(result.permissionDecision).toBe("ask");
+        expect(result.permissionDecisionReason).toContain("could not complete");
+    });
+
+    test("asks when the pattern matcher cannot run", () => {
+        patterns("terraform\n");
+        writeFileSync(join(sandbox, "grep"), "#!/bin/sh\nexit 3\n", {mode: 0o755});
+        env.PATH = `${sandbox}:${process.env.PATH}`;
+        const result = commandResult("terraform destroy").hookSpecificOutput!;
+        expect(result.permissionDecision).toBe("ask");
+        expect(result.permissionDecisionReason).toContain("could not complete");
+    });
+
+    test("treats pattern-file content only as data", () => {
+        const sentinel = join(sandbox, "must-not-exist");
+        patterns(`$(touch ${sentinel})\nterraform\n`);
+        expect(commandResult("terraform destroy").hookSpecificOutput?.permissionDecision).toBe("ask");
+        expect(existsSync(sentinel)).toBe(false);
     });
 });

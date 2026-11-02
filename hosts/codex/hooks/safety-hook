@@ -1,3 +1,8 @@
 #!/bin/sh
-# @fileoverview 使用安装时的 Bun 执行 Codex safety Hook
-exec bun "$(dirname "$0")/safety-hook.ts"
+# @fileoverview 执行 Codex 安全检查，依赖不可用时报告阻止结果
+if OUTPUT=$(bun "${0%/*}/safety-hook.ts"); then
+  printf '%s\n' "$OUTPUT"
+else
+  printf '%s\n' '{"decision":"block","reason":"[parax] Codex safety checks could not run; protection or cleanup is unconfirmed."}'
+  exit 2
+fi

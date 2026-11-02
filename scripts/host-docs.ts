@@ -281,31 +281,65 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
         );
         content = replaceRequired(
             content,
-            "The plugin-level Hook records the current Claude session when the Skill tool invokes\n" +
-            "`parax:careful`. Later `PreToolUse(Bash)` events consult that private session state before\n" +
-            "calling `${PARAX_ROOT}/hosts/claude/hooks/careful-hook`. `SessionEnd` removes that session state.",
-            "Setup registers a user-level Codex `PreToolUse(Bash)` Hook. At the start of this Skill, run:\n\n" +
+            "The host mounts this Skill's frontmatter `PreToolUse(Bash)` hook for the current\n" +
+            "conversation, including Bash calls after this Skill returns. It runs\n" +
+            "`${PARAX_ROOT}/hosts/claude/hooks/careful-hook`, whose TypeScript entry calls the shared\n" +
+            "`lib/careful-policy.ts` rules. Other Skill calls do not activate Careful.\n" +
+            "\n" +
+            "Confirm that the host loaded this Skill and mounted its Hook before saying protection\n" +
+            "is active. If loading or mounting is unavailable or unconfirmed, explain that limit\n" +
+            "and preserve the user's original task. After confirmed activation, briefly explain\n" +
+            "the scope and return to that task. The host ends the Hook's scope with the conversation.",
+            "Use the installed native Codex `PreToolUse(Bash)` and `SessionEnd` Hook in\n" +
+            "`hosts/codex/hooks/safety-hook`. Resolve the installed runtime directory from\n" +
+            "`PARAX_ROOT`, or `$HOME/.codex/parax` when unset. Substitute its literal absolute path\n" +
+            "in this example, quote the path when needed, and issue one standalone Bash call:\n" +
+            "\n" +
             "```bash\n" +
             "bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable\n" +
-            "```\n\n" +
-            "The Hook then checks every Bash command in this Codex session. When it blocks a destructive command, " +
-            "ask the user about that exact command. Only after explicit approval, run the reported one-time approval token command and retry the unchanged command once.",
+            "```\n" +
+            "\n" +
+            "The Hook writes and reads back this session's activation and returns the current\n" +
+            "receipt through native `hookSpecificOutput.additionalContext`: `mode=careful`,\n" +
+            "`active=true`, and the current `session_id`. Only that receipt confirms activation.\n" +
+            "CLI exit 0, `activation requested`, ordinary stdout or an earlier receipt does not.\n" +
+            "Only the installed entry's complete standalone call is a control request, not a\n" +
+            "shell-variable expression, printed example, different script or compound command.\n" +
+            "\n" +
+            "If the Hook is missing, untrusted or the receipt is absent, explain that protection\n" +
+            "is unconfirmed and preserve the original task. After confirmation, state the scope\n" +
+            "and return to that task. No project identity is required for activation. SessionEnd\n" +
+            "removes only the current session's safety state, including its Freeze activation\n" +
+            "record, while preserving other sessions and project edit boundaries. Report state\n" +
+            "read, write or cleanup failures without claiming activation, approval or cleanup.",
             skillName,
         );
         content = replaceRequired(
             content,
-            "The hook script (`hosts/claude/hooks/careful-hook.ts`) reads the Bash command from\n" +
-            "the hook JSON payload, then calls `checkCareful()`:\n\n" +
-            "- no command / empty → `{}` (PASS, silent)\n" +
-            "- matched destructive pattern → `{ hookSpecificOutput: { hookEventName: \"PreToolUse\", permissionDecision: \"ask\", permissionDecisionReason: \"...\" } }` (warn, user can proceed)\n" +
-            "- build-artifact whitelist match → `{}` (PASS, no warning)\n" +
-            "- unparseable command → `{}` (PASS, fail-open — never block normal work)\n\n" +
-            "The enforcement logic is pure — all checks live in `hosts/claude/hooks/careful-hook.ts`. The hook script\n" +
-            "is a thin wrapper that handles JSON I/O and delegates to the shared library.",
-            "The user-level Hook runs `${PARAX_ROOT}/hosts/codex/hooks/safety-hook` with the official Codex event payload. " +
-            "It uses the shared destructive-command policy, stores activation by Codex session, blocks the first matching command, " +
-            "and accepts one exact approval token for one unchanged retry. `SessionEnd` removes all session safety state. " +
-            "Malformed or ordinary Bash input stays fail-open so an inactive Careful mode never blocks normal work.",
+            "Claude receives `{}` for PASS. MEDIUM and HIGH return `hookSpecificOutput` with\n" +
+            "`hookEventName: \"PreToolUse\"`, `permissionDecision: \"ask\"` or `\"deny\"`, and a correctly\n" +
+            "JSON-encoded `permissionDecisionReason` containing the specific reason. A MEDIUM\n" +
+            "approval concerns only this command; rejection or no answer leaves it unexecuted.\n" +
+            "Protection stays active after any of these decisions.",
+            "Codex receives `{}` for PASS and `{\"decision\":\"block\",\"reason\":\"[careful] ...\"}`\n" +
+            "for MEDIUM or HIGH. HIGH is refused and does not issue an approval token.\n" +
+            "\n" +
+            "For MEDIUM with an exact command available, the Hook stores that command and a\n" +
+            "one-time approval token. Show the exact command and reason, then wait for the user's\n" +
+            "explicit approval. Rejection or no answer means no approval command and no retry.\n" +
+            "Only after approval, run the exact standalone `careful-approve <token>` invocation\n" +
+            "returned by the Hook from the installed `bin/parax-codex-safety.ts` entry. Its success\n" +
+            "output is only a control request. A token must match this session's current pending\n" +
+            "record. Retry the original command unchanged once; the Hook classifies it again.\n" +
+            "\n" +
+            "HIGH still blocks any approved retry. MEDIUM consumes approval only when the pending\n" +
+            "token, approved token and full command match. If that same command becomes PASS,\n" +
+            "consume its matching approval and pending record as well. Other ordinary commands\n" +
+            "do not consume an unrelated approval. Later commands receive normal checks.\n" +
+            "\n" +
+            "If a failed check cannot recover the exact command, block with the limitation and\n" +
+            "issue no token; obtain accurate input and check again. Never invent a command,\n" +
+            "receipt, session path or token. Protection remains active after refusal or approval.",
             skillName,
         );
         return content;
