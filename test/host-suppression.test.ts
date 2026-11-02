@@ -81,7 +81,6 @@ describe("Codex host resolver suppression", () => {
         const output = codex();
         expect(output).toContain("Scope Drift Detection");
         expect(output).toContain("Completion Audit");
-        expect(output).toContain("Cross-review dedup");
     });
 });
 

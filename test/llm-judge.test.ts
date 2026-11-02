@@ -244,8 +244,8 @@ describe("model caller injection", () => {
 });
 
 const SRC = [
-    {file: "a.md", lines: ["needs fingerprint, file, file_sha"]},
-    {file: "b.md", lines: ["needs fingerprint, severity, action"]},
+    {file: "a.md", lines: ["needs action, file, confidence"]},
+    {file: "b.md", lines: ["needs severity, confidence, action"]},
 ];
 
 /**
@@ -265,15 +265,15 @@ const neverCalled = async (): Promise<string> => {
 
 describe("consistency extract collection", () => {
     test("keeps matching lines and trims whitespace", () => {
-        const text = "  keep me: file_sha\n\n   \nskip this line\n\tkeep me too: file_sha\n";
-        expect(collectLines(text, /file_sha/)).toEqual([
-            "keep me: file_sha",
-            "keep me too: file_sha",
+        const text = "  keep me: confidence\n\n   \nskip this line\n\tkeep me too: confidence\n";
+        expect(collectLines(text, /confidence/)).toEqual([
+            "keep me: confidence",
+            "keep me too: confidence",
         ]);
     });
 
     test("returns an empty array when no line matches", () => {
-        expect(collectLines("nothing here\n", /file_sha/)).toEqual([]);
+        expect(collectLines("nothing here\n", /confidence/)).toEqual([]);
     });
 });
 

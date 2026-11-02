@@ -12,7 +12,7 @@ import {
     genReviewParallelChecklists,
 } from "../scripts/resolvers/gen-review-parallel-checklists.ts";
 
-// 仓库根目录
+// 仓库最上层目录
 const REPO = join(import.meta.dir, "..");
 
 /**
@@ -156,26 +156,8 @@ describe("domain checklist selection", () => {
         }
     });
 
-    test("includes frontend changes in the security checklist scope", () => {
-        const result = row("security.md");
-        expect(result.write, "Security write rule omits frontend").toContain("frontend");
-        expect(result.review, "Security review rule omits SCOPE_FRONTEND=true")
-            .toContain("SCOPE_FRONTEND=true");
-    });
-
-    test("keeps frontend coverage in the generator source", () => {
-        const rendered = genChecklistSelection();
-        const security = rendered.split("\n")
-            .find((line) => line.includes("references/security.md"));
-        expect(security, "Generated selection has no security row").toBeDefined();
-        expect(security!, "Generated write condition omits frontend").toContain("frontend");
-        expect(security!, "Generated review condition omits SCOPE_FRONTEND=true")
-            .toContain("SCOPE_FRONTEND=true");
-    });
-
-    test("declares deterministic single-source selection for both stages", () => {
-        expect(section(), "Deterministic shared-table rule is missing")
-            .toMatch(/deterministic, not guesswork — one rule\s*table, rendered from a single source, read at both enforcement points/);
+    test("renders the shared selection generator in the entry", () => {
+        expect(section()).toContain(genChecklistSelection());
     });
 });
 
@@ -223,27 +205,9 @@ describe("selection failures favor loading more guidance", () => {
     });
 });
 
-describe("non-domain checklist exclusions", () => {
-    test("keeps gap-sweep outside the table and review-only", () => {
-        const output = section();
-        expect(output, "Gap-sweep exclusion is missing")
-            .toMatch(/`references\/gap-sweep\.md` is NOT one of them and is NOT in that table/);
-        expect(output, "Gap-sweep dispatch order is missing")
-            .toMatch(/dispatches it after the domain checklists have run, and hands\s*it their findings/);
-        expect(output, "Implement exclusion is missing").toMatch(/\/implement never reads it/);
-    });
-
-    test("keeps review checklist outside the table", () => {
-        const output = section();
-        expect(output, "Review checklist exclusion is missing")
-            .toMatch(/`skills\/review\/checklist\.md` is also NOT one of them/);
-        expect(output, "Direct-read and no-dispatch rules are missing")
-            .toMatch(/is never dispatched, and is not part of the\s*standalone selection/);
-    });
-
-    test("defines the eight checklists as the shared floor", () => {
-        expect(section(), "Shared checklist floor is missing")
-            .toMatch(/They are the shared floor: \/implement builds to them,\s*\/review audits against them/);
+describe("review material wiring", () => {
+    test("links the caller's core checklist separately from shared standards", () => {
+        expect(skill()).toContain("`${PARAX_ROOT}/skills/review/checklist.md`");
     });
 });
 

@@ -7,9 +7,9 @@ its scenario)
 
 Language-agnostic security defects, grounded in OWASP Top 10:2025 and the 2025
 CWE Top 25. For each item whose scenario the diff touches, cite `file:line`.
-Skip items the diff does not touch. (Deployment/config concerns — TLS, CORS,
-key rotation, MFA policy — are out of scope here; they are not judgeable from a
-diff.)
+Apply each item to the actual code or configuration. A source or configuration
+change can prove a security defect; missing deployment or runtime facts must be
+reported as a limit, not treated as proof that the configuration is safe or unsafe.
 
 ## Injection (untrusted input reaches an interpreter or sensitive sink)
 
@@ -23,7 +23,7 @@ diff.)
 - **SSRF** — input used to construct a request URL. [CWE-918]
 - **Open redirect** — a user-controlled link used as a redirect target. [CWE-601]
 - **XXE** — an XML parser that resolves external entities on untrusted documents. [CWE-611]
-- **XSS** — untrusted content rendered to a client without contextual encoding. [CWE-79; OWASP A05]
+- **XSS** — untrusted content rendered to a client without contextual encoding, including framework escape hatches: Rails `html_safe`/`raw`, React `dangerouslySetInnerHTML`, Vue `v-html`, Django `safe`/`mark_safe`, and direct `innerHTML` assignment. Check the actual data path and sanitization. [CWE-79; OWASP A05]
 
 ## Input validation (untrusted data enters)
 
@@ -62,4 +62,4 @@ diff.)
 - **Unsafe deserialization** — deserializing untrusted data. [CWE-502; OWASP A08]
 - **Untrusted code download** — code fetched from a remote location and executed without an integrity check (signature/checksum/pin). [CWE-494]
 - **Memory safety** — buffer over-read/write, use-after-free (manual-memory languages: C/C++/unsafe). [CWE-787, CWE-125, CWE-416]
-- **Dangerous file upload** — accepting an executable/dangerous file type. [CWE-434]
+- **Dangerous file upload** — accepting untrusted file types, excessive sizes, or unsafe content without the restrictions needed at storage and execution boundaries. [CWE-434; CWE-400]

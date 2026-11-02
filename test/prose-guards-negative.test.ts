@@ -4,7 +4,6 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {genReviewCrossDedup} from "../scripts/resolvers/gen-review-cross-dedup.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -48,92 +47,11 @@ function assertBites(
     }
 }
 
-describe("cross-round suppression guards", () => {
-    const real = genReviewCrossDedup();
-
-    /**
-     * 检查压制发现所需的四个条件
-     * @param text 去重散文
-     * @returns 违规说明或空串
-     */
-    const check: ProseCheck = (text) => {
-        const from = text.indexOf("Suppress a finding only when ALL of these hold");
-        if (from < 0) {
-            return "suppression condition block is missing";
-        }
-        const to = text.indexOf("Print: ", from);
-        if (to < 0) {
-            return "suppression condition terminator is missing";
-        }
-        const block = text.slice(from, to);
-        const rules: ReadonlyArray<[string, RegExp]> = [
-            ["fingerprint", /fingerprint matches a prior/],
-            ["file", /same file/i],
-            ["file_sha", /equals that skip's stored `file_sha`/],
-            ["plan", /plan\` context matches/],
-        ];
-        for (const [label, pattern] of rules) {
-            if (!pattern.test(block)) {
-                return `suppression condition is missing: ${label}`;
-            }
-        }
-        return "";
-    };
-
-    test("rejects removal of any suppression condition", () => {
-        assertBites("suppression criteria", check, real, [
-            {how: "remove fingerprint", text: real.replace(/^.*fingerprint matches a prior.*$/m, "")},
-            {how: "remove file", text: real.replace(/^.*same file.*$/m, "")},
-            {
-                how: "remove file_sha",
-                text: real.replace("equals that skip's stored `file_sha`", "is unchanged"),
-            },
-            {
-                how: "remove plan context",
-                text: real.replace("`plan` context matches", "`plan` is ignored"),
-            },
-            {
-                how: "remove condition block",
-                text: real.replace("Suppress a finding only when ALL of these hold", "Suppress freely"),
-            },
-        ]);
-    });
-
-    /**
-     * 检查当前文件不可读时的 fail-open 处理
-     * @param text 去重散文
-     * @returns 违规说明或空串
-     */
-    const failOpen: ProseCheck = (text) => {
-        const flat = text.replace(/\s+/g, " ");
-        if (!flat.includes("what the user saw cannot be compared. Fail OPEN: raise the")) {
-            return "unreadable file does not raise the finding";
-        }
-        if (!flat.includes("The parent's `commit` is audit trail only — step 3 does NOT use it to decide whether the file changed")) {
-            return "unreadable file falls back to commit";
-        }
-        return "";
-    };
-
-    test("rejects fail-closed and commit fallback wording", () => {
-        assertBites("unreadable-file fallback", failOpen, real, [
-            {
-                how: "suppress silently",
-                text: real.replace("Fail OPEN: raise the", "Fail CLOSED: suppress the"),
-            },
-            {
-                how: "allow commit fallback",
-                text: real.replace("step 3 does NOT use it to decide", "step 3 uses it to decide"),
-            },
-        ]);
-    });
-});
-
 describe("Ship ledger field-list guard", () => {
     const real = read("skills/ship/sections/pre-merge-review.md");
 
     /**
-     * 检查单条发现记录的去重字段
+     * 检查单条发现记录的处理结果字段
      * @param text Ship 散文
      * @returns 违规说明或空串
      */
@@ -143,11 +61,11 @@ describe("Ship ledger field-list guard", () => {
         if (from < 0) {
             return "findings field list is missing";
         }
-        const match = /\{[^{}]*"fingerprint"[^{}]*\}/.exec(text.slice(from + anchor.length));
+        const match = /\{[^{}]*"action"[^{}]*\}/.exec(text.slice(from + anchor.length));
         if (!match) {
             return "findings field list has no JSON example";
         }
-        for (const field of ["fingerprint", "file", "file_sha", "action"]) {
+        for (const field of ["file", "action"]) {
             const value = new RegExp(`"${field}"\\s*:\\s*(?:"([^"]*)"|([^,}\\s"]+))`)
                 .exec(match[0]);
             if (!value) {
@@ -164,8 +82,8 @@ describe("Ship ledger field-list guard", () => {
         assertBites("findings field list", check, real, [
             {how: "remove file", text: real.replaceAll('"file":"path",', "")},
             {
-                how: "remove file_sha",
-                text: real.replaceAll('"file_sha":"<git hash-object output>",', ""),
+                how: "remove action",
+                text: real.replaceAll('"action":"auto-fixed|fixed|skipped",', ""),
             },
             {how: "empty file", text: real.replaceAll('"file":"path"', '"file":""')},
             {

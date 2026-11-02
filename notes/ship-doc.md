@@ -399,11 +399,11 @@ init后立即在同一report.md建立Run Identity、Requested Behavior and Scope
 
 design-review-lite Section位于技术清单与统一Fix-First之前，引用现有 `DESIGN_REVIEW_LITE`。非前端跳过且不写行；根规范经正式check，合法missing用通用原则、canonical用完整结果、invalid停止。机械问题并入同一处置，视觉偏好建议真实页面检查，不制造浏览器或截图通过。它不写设计主审记录。
 
-随后执行 `REVIEW_PARALLEL_CHECKLISTS` 和 `REVIEW_CROSS_DEDUP`，共享清单及评审专用材料引用 [Checklists Contract](checklists-doc.md)；选择、强制项、小差异、统计、宿主派发、失败降级、质量分和去重沿公共合同，不把失败派发记成功。
+随后执行 `REVIEW_PARALLEL_CHECKLISTS`，共享清单及评审专用材料引用 [Checklists Contract](checklists-doc.md)；选择、强制项、小差异、统计、宿主派发、失败降级、质量分和本轮发现合并沿公共合同，不把失败派发记成功。按实际普通发现输出分级汇总，简化建议单列。
 
 按主清单AUTO-FIX/ASK区分机械修复与真实决定；行为、安全、并发、设计、删除或test_stub先问，未回答不是批准。获准修复最小实现并验证，不削弱测试。需求、CASE或批准设计错误按 [Planning Problems and Return](review-doc.md#planning-problems-and-return) 返回生产者，不由Ship直接改正式文件。
 
-有修复时按准确文件提交，然后同次调用重新做发布前评审；`ship_tests=true` 时用同一run重跑项目测试，`false` 时保留修复后的未验证说明，不用修复流程绕过设置。适用Plan验收、只读QA和build仍按各自规则更新。最多三轮修复；第三轮仍有修复停止并报告未收敛，不要求用户重新输入Ship。无新增修复且必要处置完成才继续。已接受且公共去重仍有效的决定不重复问。
+有修复时按准确文件提交，然后同次调用重新做发布前评审；`ship_tests=true` 时用同一run重跑项目测试，`false` 时保留修复后的未验证说明，不用修复流程绕过设置。适用Plan验收、只读QA和build仍按各自规则更新。最多三轮修复；第三轮仍有修复停止并报告未收敛，不要求用户重新输入Ship。无新增修复且必要处置完成才继续。本次调用内已确认且仍适用的决定继续沿用。
 
 上游返回成功按实际路径重读：原地修订读原路径，新Plan读实际新路径，重新核CASE、设计、工程清单、Ship清单及QA；不由目录最新或Supersedes换目标。失败、取消或无正式交付保留未决和成功结果，不假装跨文件回滚。
 
@@ -584,7 +584,7 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 | 既有parax-learning.ts search本地调用 | 外审及处置后、版本和CHANGELOG前，主功能关键词、limit 5 | [Learnings](scripts/resolvers/gen-prior-learnings.md) 的读取与实际应用规则；本合同规定此处输入及调用时机 |
 | REVIEW_SUPPRESSIONS, CONFIDENCE_CALIBRATION | 核心判断及后续输出 | [Suppressions](scripts/resolvers/gen-review-suppressions.md)、[Confidence](scripts/resolvers/gen-confidence-calibration.md) |
 | DESIGN_REVIEW_LITE | 技术清单和Fix-First前 | [Design Lite](scripts/resolvers/gen-design-review-lite.md) |
-| REVIEW_PARALLEL_CHECKLISTS, REVIEW_CROSS_DEDUP | 技术清单及处置前去重 | [Checklists](scripts/resolvers/gen-review-parallel-checklists.md)、[Dedup](scripts/resolvers/gen-review-cross-dedup.md) |
+| REVIEW_PARALLEL_CHECKLISTS | 技术清单及本轮发现合并 | [Checklists](scripts/resolvers/gen-review-parallel-checklists.md) |
 | TEST_FAILURE_TRIAGE | 真实非预期测试失败 | [Failure](scripts/resolvers/gen-test-failure-triage.md) |
 | REVIEW_ADVERSARIAL_STEP | PR反馈后、版本前 | [Adversarial](scripts/resolvers/gen-review-adversarial-step.md) |
 | 既有parax-decision.ts write/read-active本地调用 | FRESH成功写入版本后、CHANGELOG前 | 本合同Version阶段；既有决定writer/reader负责语义记录与实际回读 |
@@ -635,7 +635,7 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 | LEARNINGS_SEARCH:query=release ship version changelog merge pr | PRIOR_LEARNINGS |
 | SCOPE_DRIFT, CONFIDENCE_CALIBRATION | REVIEW_SCOPE_DRIFT、CONFIDENCE_CALIBRATION |
 | DESIGN_REVIEW_LITE | 同名公共能力及既有设计分段 |
-| REVIEW_ARMY, CROSS_REVIEW_DEDUP | REVIEW_PARALLEL_CHECKLISTS、REVIEW_CROSS_DEDUP |
+| REVIEW_ARMY | REVIEW_PARALLEL_CHECKLISTS |
 | TEST_COVERAGE_AUDIT_SHIP | 覆盖正文、coverage两片段及本地清单writer调用 |
 | TEST_BOOTSTRAP, TEST_FAILURE_TRIAGE | tests正文、TEST_FAILURE_TRIAGE |
 | ParaX独有Plan选择、QA、抑制、TODO分段 | PLAN_SELECTION_POLICY:standalone、QA_METHODOLOGY:ship、REVIEW_SUPPRESSIONS、SECTION:todos、TODOS_POLICY:ship |

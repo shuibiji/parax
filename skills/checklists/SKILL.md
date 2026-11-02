@@ -1,12 +1,12 @@
 ---
 name: checklists
-description: Provides the shared domain coding standards used by both implement and review.
+description: Provides shared technical quality rules for writing code and reviewing changes.
 allowed-tools:
   - Bash
   - Read
 when_to_use: |
-  Use when the user wants ParaX coding standards inspected or applied without running
-  the full implementation or review workflow, such as “show the coding standards” or “apply the quality rules”.
+  Use when the user asks to explain shared coding standards, apply them before coding,
+  or check specific files, code, or a diff independently of a full workflow.
 metadata:
   version: "1.0.0"
 ---
@@ -15,7 +15,7 @@ metadata:
 
 ## When to invoke this skill
 
-Use to inspect or apply the same quality rules without running either full workflow.
+Use to look up a rule or check a clearly identified code scope without running a full workflow.
 
 
 ## Make AI Speak Like a Human
@@ -42,28 +42,41 @@ or make the tone stronger or weaker without reason. Preserve factual claims and 
 Before returning an answer, read it once more. If it still sounds unnatural or AI-written, or if the
 wording changed the meaning, rewrite the complete thought instead of patching individual words.
 
-# Coding Standards — the shared floor
+# Shared Technical Standards
 
-The single home for the project's code-quality rules. This is the shared FLOOR,
-not a framework-specific playbook. The same rules are read at two enforcement
-points:
+Use these materials against the confirmed requirements, project conventions, and actual code.
+Read each selected material in full before applying it. The technical sources in the materials
+explain the rules; a finding still needs evidence from this task.
 
-- **write-time** — /implement reads the domain checklists for whatever the work
-  will touch (the plan's file list, or the request's expected touch-set when
-  running without a plan), before writing code, and builds to them.
-- **review-time** — /review reads the domain checklists to audit the diff.
+- /parax:implement reads the selected standards before coding and checks the result afterward.
+  Its test-first work follows `/parax:tdd`.
+- /parax:qa reads the standards for the scope of an authorized repair.
+- /parax:review and /parax:ship use the shared review step after their core checks. That step owns
+  review selection, execution, merging, confidence, scoring, actions, and records.
+- Standalone use explains rules or checks the user's explicit target, as described below.
 
-One source of truth, two readers. A rule fixed here changes both how code gets
-written and how it gets reviewed — they never drift apart.
+## Choose the task
 
-IMPORTANT: read the rule files in `references/`. Do NOT invent rules from memory —
-the checklists carry their own authority (Google eng-practices, Fowler, CWE, OWASP,
-ISTQB) and that traceability is the point.
+**Rule lookup:** for a named domain, read that domain's complete material and explain the
+checks, when they apply, and their basis. For a general request for the shared standards,
+read all eight domain materials. Without an actual code target, deliver an explanation,
+not a claim that code was checked.
+
+**Writing or standalone checking:** use the confirmed files, interfaces, data, behavior,
+and existing project conventions. A calling workflow supplies any applicable facts from
+its Plan, CASE, approved design, or QA result. Without a Plan, use the explicit request.
+Use available, applicable upstream facts; a missing optional artifact does not require
+running the planning chain. If a necessary fact is missing, state the limitation and pause
+only the judgment that depends on it. Continue the checks that have enough evidence.
+
+For a target that will be created, select standards from the confirmed behavior and read
+related code that already exists. Apply the rules before coding, then check the produced
+code. An existing target that cannot be read is a read failure, not a new-file task.
 
 ## The reference files
 
-The write-time/review-time selection is deterministic, not guesswork — one rule
-table, rendered from a single source, read at both enforcement points:
+All paths in the table are relative to `${PARAX_ROOT}/skills/checklists/`.
+Read the exact files under `${PARAX_ROOT}/skills/checklists/references/`.
 
 | Checklist | write-time LOAD (from the plan's file list) | review-time DISPATCH (from the diff scope) |
 |-----------|---------------------------------------------|--------------------------------------------|
@@ -90,23 +103,65 @@ table, rendered from a single source, read at both enforcement points:
 list, or selection impossible → read ALL 8 (safer to over-read than miss a
 security/migration rule — and say so).
 
-The roster it reads IS the eight **domain** checklists in this `references/` directory —
-the eight rows of the table above. They are the shared floor: /implement builds to them,
-/review audits against them.
+Writing and standalone checking use only the **write-time LOAD** rules. Where that column
+says "the plan", use the confirmed task scope, including an explicit request without a Plan.
+An independent check of a diff still uses LOAD; receiving a diff does not start the full
+review workflow. Scope that cannot be determined uses the table's all-eight fallback.
 
-`references/gap-sweep.md` is NOT one of them and is NOT in that table. It is a review-only
-adversarial pass — /review dispatches it after the domain checklists have run, and hands
-it their findings so it can hunt for what they missed. It has no write-time role: there is
-nothing to "build to" in it, and /implement never reads it.
+## Review materials
 
-`skills/review/checklist.md` is also NOT one of them. /review (Step 2.3) and /ship (Step 9)
-read it directly and apply it themselves against the diff before any domain checklist is
-dispatched. It is not in the table above, is never dispatched, and is not part of the
-standalone selection below. /implement does not read it: it is a review-time pass, not a
-write-time standard.
+The shared review step also uses these materials at its own selection and execution points:
 
-## Standalone use
+- `${PARAX_ROOT}/skills/checklists/references/simplification.md`: suggestions about structure
+  the request did not need, with the suggested replacement and expected reduction.
+- `${PARAX_ROOT}/skills/checklists/references/gap-sweep.md`: five groups of cross-category
+  omissions, checked against the actual merged findings when the shared step activates it.
 
-Asked to "apply the coding standards" outside the pipeline → read the domain
-files matching what you are working on, using the selection logic above. Only the
-input (diff vs. plan vs. the file in front of you) differs.
+The calling workflow owns its core checklist at `${PARAX_ROOT}/skills/review/checklist.md`
+and any applicable static design checks. Their order and execution belong to that workflow.
+The eight domain materials above are the standards for writing and independent checking.
+
+## Apply the selected rules
+
+Read the complete target and the direct consumers, tests, configuration, or interface
+specifications needed for each judgment. A filename, keyword match, or path list does not
+prove behavior. When a material or required target cannot be read, name the exact path and
+actual error, stop the dependent checks, and report the remaining scope as partial.
+
+Apply each rule to the real language, framework, database version, input constraints, and
+project contract. A longer file, repeated literal, or framework choice alone is not a defect.
+Check actual consumers before calling code unused; test-only calls do not establish a
+production use, while a test helper is judged by its test use. Check public and framework
+entry contracts before treating a missing ordinary call expression as dead code.
+
+For a finding, cite the location, triggering code, concrete impact, and a suitable correction.
+Read sensitive content only within the current task's permission. Redact secrets in quotations
+and reports while retaining the location and the evidence needed to explain the issue.
+Read the definitions behind framework-generated behavior. If a necessary runtime or deployment
+fact is unavailable, say what remains unverified instead of replacing it with a confident claim.
+Harmless repetition, already-protected behavior, unreachable cases, and problems already
+resolved by this change are suppressed only when those conditions actually hold.
+
+Additional commands, tests, repairs, and external observations follow the current task's
+contract and permission. Reading a test, proposing a test, or returning `test_stub` is not
+proof that the test ran. In Implement, testing and test doubles follow the complete TDD rules;
+other callers keep their own execution and verification responsibilities.
+
+## Deliver the result
+
+- Rule lookup: explain the rules and their applicability.
+- Writing: apply the rules to the implementation and tests, then return the actual checks
+  and remaining limits to the coding task.
+- Standalone check: report the files and behavior examined, actual findings, and limitations
+  in natural language. A request to check code does not authorize repairs.
+- Shared review: each selected domain returns its real findings using the calling step's
+  findings protocol and its actual `checklist` name. A fix that deletes code does not change
+  a normal domain finding into a simplification result. Simplification returns its own
+  advisory results only when actually selected and completed; skipped or failed checks
+  keep that state. Gap sweep reads the merged results and returns additional findings,
+  no additions, or its actual failure under the same calling step.
+
+A successful check with no findings is different from an unread target or failed execution.
+The caller owns confidence handling, merging, scoring, dispositions, formal records, and
+whole-task acceptance. Report only the reading, analysis, execution, or changes that actually
+happened; shared standards do not establish complete Plan or CASE acceptance by themselves.

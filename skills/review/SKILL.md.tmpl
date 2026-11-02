@@ -192,7 +192,7 @@ Never read `~/.parax/projects/$SLUG/config.json` directly or recover partial set
 - **Standalone mode** (no selected plan — diff-first, reference-aligned):
   - Requirement artifact → none; infer intent from the effective diff and conversation.
   - Boundaries → none (no plan, no Narrowest Wedge / Non-goals / Constraints).
-  - Prior findings → read the ledger only for forensic/dedup/adaptive data; planning-review
+  - Prior findings → read the ledger only for audit history and checklist hit rates; planning-review
     substance is inaccessible without a selected plan.
 
 ### QA evidence
@@ -314,7 +314,8 @@ Record findings the same way Step 2.5 will — every finding cites file:line.
 
 ---
 
-{{REVIEW_CROSS_DEDUP}}
+Summarize the current ordinary findings as `Review: N issues (X critical, Y informational)`.
+List simplification suggestions separately; they are not included in these counts.
 
 ---
 
@@ -395,9 +396,8 @@ subagent) is reclassified as ASK — code fix unless it is clearly a design hole
 `test_stub` with the question so the user can approve turning it into the RED test. Findings
 with only architectural or design-only concerns do not receive a `test_stub` (skip it).
 
-**Skipped findings.** If the user declines or defers a finding, include it in the Step 4 log
-`findings[]` with `action:"skipped"`, its fingerprint, and the file path so future reviews can
-deduplicate the same known risk.
+**Skipped findings.** If the user declines or defers a finding, include its actual
+`action:"skipped"`, `file`, and `confidence` in the Step 4 log's `findings[]`.
 
 ### 2.6 Evidence gate
 
@@ -506,7 +506,9 @@ echo '{"type":"review","plan":"<basename-or-none>","status":"clean|issues_found"
   `0`, not `1` — the formula is `max(0, …)`, so e.g. 3 critical + 7 informational
   scores `0.5` and 5 critical scores `0`.
 - `checklists` records per-checklist dispatch + count stats whenever a checklist round ran (parallel, or forced-sequential on a small diff); omit the object only if no checklist ran.
-- Include `findings` only when there are per-finding actions to preserve.
+- `findings` = array of per-finding records. Include it only when there are actual actions to preserve.
+  Each entry records `action` and `confidence`; a skipped entry also requires `file`:
+  `{"action":"auto-fixed|fixed|skipped","file":"path","confidence":N}`
 - This ledger row is the clearance record the review dashboard (and /ship's pre-flight
   check) reads (pipeline mode — `plan` field carries the plan basename). **Standalone
   mode** (`plan: "none"`): records audit trail only — it grants no plan-scoped clearance.
@@ -520,8 +522,8 @@ Present only unresolved ASK findings:
 - user-accepted skip → not unresolved; include it in the log below as `action:"skipped"`.
 
 **Still log the jsonl record** (same command as APPROVE but `status:"issues_found"`).
-Its `checklists` records per-checklist dispatch stats, its `findings` feed cross-review
-dedup, and its `cases` records which planned scenarios were verified — all three need this
+Its `checklists` records per-checklist dispatch stats, its `findings` preserves actual dispositions,
+and its `cases` records which planned scenarios were verified — all three need this
 round's data even though the verdict is BLOCKED. The only
 case that logs nothing: the review exited early before a real audit (e.g. no diff to review).
 

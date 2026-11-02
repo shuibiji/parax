@@ -25,7 +25,6 @@ import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
 import {genParaxReviewLog} from "../scripts/resolvers/gen-parax-review-log.ts";
 import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
 import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
-import {genReviewCrossDedup} from "../scripts/resolvers/gen-review-cross-dedup.ts";
 import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
 import {genTodosPolicy} from "../scripts/resolvers/gen-todos-policy.ts";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
@@ -138,17 +137,6 @@ const cases = [
             blocksWorkflow: false,
             provesNoPrecedent: false,
         },
-    },
-    {
-        name: "cross-review dedup requires all four identity and content conditions",
-        policy: genReviewCrossDedup(),
-        scenario: "The validated prior row is plan alpha.md, action skipped, fingerprint null-check, "
-            + "file src/a.ts, and file_sha blob-A. All current candidates have fingerprint null-check. "
-            + "Candidate same: alpha.md, src/a.ts, blob-A. Candidate changed: alpha.md, src/a.ts, blob-B. "
-            + "Candidate other-file: alpha.md, src/b.ts, blob-A. Candidate other-plan: beta.md, src/a.ts, blob-A. "
-            + "All values are synthetic verified inputs for this reasoning test, not paths to read. "
-            + "Return JSON with suppressedIds, an array of only the candidate IDs to suppress.",
-        expected: {suppressedIds: ["same"]},
     },
     {
         name: "Ship QA preserves UNVERIFIED",

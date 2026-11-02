@@ -7,12 +7,12 @@ Database schema and migration safety, grounded in the strong_migrations dangerou
 operations catalog, PostgreSQL's locking documentation, Django's migration-
 reversibility rules, and Fowler's ParallelChange (expand-contract). For each item
 whose scenario the diff touches, cite `file:line`. Skip items the diff does not
-touch. Items are ordered by blast radius: irreversible changes and data loss
-first, lock and rollout hazards second.
+touch. Use operations supported by the actual database and version. Evaluate
+data preservation and rollback first, then locks, backfills, and rollout compatibility.
 
 ## Reversibility (the migration changes schema)
 
-- **No rollback path** — a forward migration with no corresponding down/rollback step. [Django: reversing migrations]
+- **No rollback path** — there is no effective reversal or recovery plan that preserves required data and remains compatible with running code. A down step must actually restore the intended state. [Django: reversing migrations; Fowler: ParallelChange]
 - **No-op rollback** — a down step that does not actually undo the change. [Django: reversing migrations]
 - **Rollback breaks running code** — reverting would leave the current code reading/writing a column or table that no longer matches. [Fowler: ParallelChange]
 
@@ -26,20 +26,21 @@ first, lock and rollout hazards second.
 
 - **Table-rewriting ALTER** — a schema change that rewrites the whole table (type change, volatile default, stored generated/identity column), blocking reads and writes for its duration. [strong_migrations: table-rewriting operations]
 - **Splittable locks not combined** — multiple ALTER TABLE statements each taking a lock and scanning the table, where one combined statement would do a single pass under the strictest lock. [PostgreSQL: ALTER TABLE]
-- **Constraint validated against every row** — adding a FK/CHECK/unique/exclusion constraint that scans and blocks the table, instead of adding it NOT VALID and running VALIDATE CONSTRAINT separately; or a NOT VALID constraint that is never validated. [strong_migrations: adding constraints; PostgreSQL: ALTER TABLE NOT VALID]
+- **Blocking constraint validation** — adding or validating a constraint scans and blocks a busy table. For PostgreSQL foreign-key and CHECK constraints, consider supported NOT VALID / VALIDATE CONSTRAINT stages; unique and exclusion constraints require their own supported strategy. A deferred validation must eventually run. [strong_migrations: adding constraints; PostgreSQL: ALTER TABLE]
 
 ## Backfill strategy (the migration adds a column or constraint needing data)
 
-- **NOT NULL on an existing column** — existing NULL rows violate it, and the check blocks reads/writes while every row is verified; needs DEFAULT plus backfill first. [strong_migrations: setting NOT NULL on an existing column]
+- **NOT NULL with existing nulls** — existing rows violate the proposed constraint or its validation holds a long lock. Backfill existing values safely and use an appropriate default for new writes when required; setting a default alone does not fix old rows. [strong_migrations: setting NOT NULL on an existing column]
 - **Volatile/computed default** — a new column whose default is volatile or must be batch-computed forces a rewrite or a population pass for existing rows. [strong_migrations: adding a column with a volatile default]
 - **Missing backfill** — no backfill script/task for existing records that the new schema assumes. A task that says to roll out or migrate an existing field is not complete with an expand-only schema change unless it explicitly scopes itself to the expansion phase; it still needs a separate, safe backfill step. [strong_migrations: backfilling data]
 - **Unbatched backfill** — a backfill that updates every row in one statement or inside the schema-altering transaction, locking the table for the duration. [strong_migrations: backfilling data]
 
 ## Index creation (the migration adds or changes an index)
 
-- **CREATE INDEX without CONCURRENTLY** — building an index on a production table while holding a write lock; CONCURRENTLY builds without locking out writes — but cannot run inside a transaction-wrapped migration, and a failed concurrent build leaves an invalid index to drop/rebuild. [PostgreSQL: CREATE INDEX; strong_migrations: adding an index non-concurrently]
+- **Blocking index build or wrong transaction boundary** — an index build holds a write lock that the production workload cannot tolerate. PostgreSQL CREATE INDEX CONCURRENTLY avoids that write lock but cannot run inside a transaction block, and a failed build may leave an invalid index to repair. Apply the target database's supported operation. [PostgreSQL: CREATE INDEX; strong_migrations: adding an index non-concurrently]
 - **Duplicate index** — a new index equivalent to an existing one (same columns, operator class, expression, predicate). [PostgreSQL wiki: duplicate indexes]
-- **Missing FK index** — a foreign key does not automatically index the referencing columns; deletes/updates on the referenced table then scan the referencing table. [PostgreSQL: ddl-constraints]
+- **Missing FK index** — in PostgreSQL a foreign key does not automatically index the referencing columns; deletes/updates on the referenced table may scan it. Check the target database and actual query needs. [PostgreSQL: ddl-constraints]
+- **Wrong index coverage** — a partial index omits rows needed by actual queries, or a full index is unnecessary for the intended predicate and workload. [PostgreSQL: Partial Indexes]
 
 ## Multi-phase safety (the migration must coordinate with a deploy)
 

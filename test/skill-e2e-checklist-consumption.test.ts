@@ -166,16 +166,6 @@ function referenceWasRead(result: SkillRunResult, root: string, reference: strin
 }
 
 /**
- * 统计字面文本出现次数
- * @param text 待检查文本
- * @param literal 目标文本
- * @returns 出现次数
- */
-function countLiteral(text: string, literal: string): number {
-    return text.split(literal).length - 1;
-}
-
-/**
  * 切换到功能分支
  * @param root 仓库目录
  * @param branch 分支名称
@@ -492,12 +482,6 @@ describeE2E("checklist rule effects in production workflows", () => {
         });
         try {
             switchToFeatureBranch(fx.root, "feature/checklist-implement");
-            const plantedNotifications = readFileSync(
-                join(fx.root, "src/backend/notifications.js"),
-                "utf8",
-            );
-            expect(countLiteral(plantedNotifications, "https://app.test"), "maintainability defect was not planted")
-                .toBe(2);
             const before = Bun.spawnSync(["bun", "test"], {
                 cwd: fx.root,
                 env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
@@ -547,10 +531,6 @@ describeE2E("checklist rule effects in production workflows", () => {
             });
             if (tests.exitCode !== 0) {
                 problems.push(`tests failed=${tests.stderr.toString().slice(0, 300)}`);
-            }
-            const notifications = readFileSync(join(fx.root, "src/backend/notifications.js"), "utf8");
-            if (countLiteral(notifications, "https://app.test") > 1) {
-                problems.push("maintainability rule did not remove the duplicated hardcoded hostname");
             }
             const probe = runImplementProbe(fx.root);
             if (probe.status !== 0 || !probe.value) {

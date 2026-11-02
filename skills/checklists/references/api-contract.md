@@ -24,17 +24,26 @@ For each item whose scenario the diff touches, cite `file:line`.
 
 ## Versioning
 
-- **Breaking change without a version bump** — an incompatible change ships inside the same major version / api-version. [SemVer 8: "MAJOR version MUST be incremented if any backward incompatible changes are introduced"]
+- **Breaking change outside the version contract** — an incompatible change violates the project's established versioning policy; under SemVer it requires a major version change. [SemVer 8]
+- **Inconsistent version handling** — routing, headers, query parameters, and version-specific behavior disagree with the established strategy. [Azure: API versioning]
+- **Incomplete deprecation** — a removed or deprecated operation lacks the required sunset notice and migration path. [Azure: Deprecation]
 
 ## Error contract
 
 - **Inconsistent error shape** — a new/changed endpoint returns an error format different from the API's own established one, or changes machine-readable error identifiers (problem `type`, error code) that consumers key on. [RFC 9457]
-- **Status contradicts the payload** — a success status carrying an error body, so clients keying on status miss the failure. [RFC 9457]
+- **Status contradicts the payload** — a success status carrying an error body, or a status inconsistent with the error, so clients handle it incorrectly. [RFC 9457]
+- **Internal information exposed** — errors disclose stack traces, queries, or sensitive implementation details to callers. [CWE-209]
+
+## Rate limits and pagination
+
+- **Missing established limit** — a new comparable endpoint omits the rate limit required by the API's existing contract. [Azure: Throttling]
+- **Incomplete pagination contract** — changed defaults, limits, cursors, next-page information, or total counts break a consumer or disagree with documentation. Require the fields this interface actually promises. [Azure: Pagination]
 
 ## Spec & doc drift (API description artifacts)
 
-- **Spec not updated** — OpenAPI/GraphQL schema/proto or equivalent still describes the old interface after this change (general README drift belongs to the engineering checklist). [Google: Documentation]
+- **Spec or example drift** — OpenAPI, schema, proto, API documentation, or request/response examples omit a new operation or still describe the old interface. Verify examples against the actual contract. [Google: Documentation]
 
 ## Non-HTTP consumers
 
-- **Event/webhook payload changed** — subscribers still parse the old shape; message-queue or event consumers break on the new one. [Azure principle]
+- **Event/webhook payload changed** — subscribers still parse the old shape; message-queue or event consumers break on the new one. Check required subscriber notification and migration. [Azure principle]
+- **Client adaptation missing** — older clients, clients that cannot be force-upgraded, or supported SDKs cannot use the changed interface without an unprovided adaptation. Public exported types and functions are consumer contracts too. [SemVer 8; Azure compatibility principle]

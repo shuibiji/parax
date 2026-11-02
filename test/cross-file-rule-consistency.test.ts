@@ -55,34 +55,6 @@ const RULES: readonly RuleSet[] = [
             "skills/ship/sections/pre-merge-review.md",
         ],
     },
-    {
-        name: "finding fingerprint writers use the same algorithm",
-        intended: [
-            "A finding's `fingerprint` is computed in TWO places and compared across rounds:",
-            "  - the checklist MERGE step, when parallel checklists' findings are combined",
-            "  - the cross-review DEDUP step, which recomputes it next round to match against",
-            "    what the user previously skipped",
-            "Both must use exactly the same rule, or suppression silently stops matching —",
-            "no error, just previously-dismissed findings reappearing every round.",
-            "",
-            "The rule is:",
-            "  1. If the finding already carries a `fingerprint` field, use it AS-IS.",
-            "  2. Otherwise `path:line:category` when a line number is present.",
-            "  3. Otherwise `path:category`.",
-            "`path` is the repo-relative path. `category` is free text carried by the finding —",
-            "there is no fixed vocabulary, and neither end may normalize or lowercase it.",
-            "",
-            "Wording may differ between files. Only report a contradiction when the two ends",
-            "would produce a DIFFERENT fingerprint for the same finding.",
-        ].join("\n"),
-        match: /fingerprint/i,
-        files: [
-            "scripts/resolvers/gen-review-cross-dedup.ts",
-            "scripts/resolvers/gen-review-parallel-checklists.ts",
-            "skills/review/SKILL.md",
-            "skills/ship/sections/pre-merge-review.md",
-        ],
-    },
 ];
 
 describe("cross-file rule evidence", () => {

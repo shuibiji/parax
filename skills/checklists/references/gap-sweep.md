@@ -1,22 +1,17 @@
 # Gap Sweep
 
-Scope: diff > 200 lines OR any checklist produced a CRITICAL finding OR the diff base could
-not be resolved (scope unknown — sweep to be safe). Runs AFTER the other checklists, and
-receives their merged findings.
+The shared review step owns activation, dispatch, merging, and the later Fix-First
+handling. Before checking, read this material in full and obtain the actual merged
+normal findings and simplification suggestions, with their advisory attributes, plus
+the complete review target. Check the five groups below for additional omissions.
 
-Output: JSON objects, one finding per line. Schema:
-`{"severity":"CRITICAL|INFORMATIONAL","confidence":N,"path":"file","line":N,"category":"...","summary":"...","fix":"...","fingerprint":"path:line:category","checklist":"gap-sweep"}`
-Required fields: severity, confidence, path, category, summary, checklist.
-Optional: line, fix, fingerprint, evidence, test_stub.
-If no findings: output `NO FINDINGS` and nothing else.
-
----
-
-This is NOT a per-domain checklist review. This is adversarial analysis.
-
-You have the other checklists' findings in your prompt. Your job is to find what they
-MISSED. The per-domain checklists each look down their own lane; you look at the seams
-between them.
+Return only additional findings using the calling step's ordinary finding protocol
+with `checklist:"gap-sweep"`. Preserve the supplied findings' advisory attributes;
+a distinct real defect does not become a suggestion because it overlaps a category.
+A successful sweep with no additional findings outputs only `NO FINDINGS`. If the
+material, merged results, or required target cannot be read, report that failure and
+the unchecked scope under the caller's protocol, not a successful empty result.
+A proposed `test_stub` is not an executed test.
 
 ## Approach
 

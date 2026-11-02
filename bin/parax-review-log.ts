@@ -1106,9 +1106,7 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
 }
 
 /**
- * 校验评审发现的跨轮去重字段
- *
- * 只要求 skipped 发现带有可核实的 fingerprint file 和 file_sha
+ * 校验评审发现的实际处理结果
  * @param record 评审记录
  * @returns 校验错误或空值
  */
@@ -1134,13 +1132,9 @@ function findingsShapeError(record: Record<string, unknown>): string {
         if (!isRecord(item)) {
             return `findings[${index}] must be an object`;
         }
-        const allowed = new Set(["fingerprint", "action", "file", "file_sha", "confidence"]);
+        const allowed = new Set(["action", "file", "confidence"]);
         if (Object.keys(item).some((field) => !allowed.has(field))) {
             return `findings[${index}] contains an unknown field`;
-        }
-        const fingerprint = item["fingerprint"];
-        if (typeof fingerprint !== "string" || fingerprint.trim() === "") {
-            return `findings[${index}].fingerprint must be a non-empty string`;
         }
         const action = item["action"];
         if (!(action === "skipped" || action === "fixed" || action === "auto-fixed")) {
@@ -1156,10 +1150,6 @@ function findingsShapeError(record: Record<string, unknown>): string {
         const file = item["file"];
         if (typeof file !== "string" || file.trim() === "") {
             return `findings[${index}] has action:"skipped" but no usable \`file\``;
-        }
-        const fileSha = item["file_sha"];
-        if (typeof fileSha !== "string" || !/^[a-f0-9]{40}$/.test(fileSha)) {
-            return `findings[${index}] has action:"skipped" but no usable \`file_sha\``;
         }
     }
     return "";
@@ -1244,7 +1234,7 @@ function canonicalChecklists(value: unknown): Record<string, unknown> {
  */
 function canonicalFindings(value: unknown): Record<string, unknown>[] {
     return (value as Record<string, unknown>[]).map((finding) => Object.fromEntries(
-        ["fingerprint", "action", "file", "file_sha", "confidence"]
+        ["action", "file", "confidence"]
             .filter((field) => Object.hasOwn(finding, field))
             .map((field) => [field, finding[field]]),
     ));

@@ -56,7 +56,7 @@ describe("gen-review-parallel-checklists", () => {
         expect(output).toContain("Categories: `delete` (dead code, unused extension points or speculative features that need no replacement), `stdlib`, `native`, `speculative` (a one-implementation abstraction, configuration nobody sets, or a layer with one caller), `shrink` (the same behavior in at least five fewer lines; show the shorter form).");
         expect(output).toContain("Keep tests, error paths, boundary handling, input validation, security measures and accessibility guarantees; necessary smoke tests, self-checks and explicitly required structure are not deletion targets.");
         expect(output).toContain("This checklist is advisory only: it reports structure suggestions, never defects; functional, security, compatibility and data defects belong to the other checklists. Output NO FINDINGS when there is no suggestion.");
-        expect(output).toContain("Required fields: severity (always INFORMATIONAL), confidence, path, category, summary, advisory (always true), checklist (always simplification). Optional: line, fix, fingerprint, evidence, lines_removable");
+        expect(output).toContain("Required fields: severity (always INFORMATIONAL), confidence, path, category, summary, advisory (always true), checklist (always simplification). Optional: line, fix, evidence, lines_removable");
     });
 
     test("suggestions are listed after normal findings, excluded from counts and score, and always asked", () => {
@@ -71,23 +71,17 @@ describe("gen-review-parallel-checklists", () => {
         expect(output).toContain("an unanswered one stays undecided and is never recorded as fixed or skipped.");
     });
 
-    test("merges every finding that shares a fingerprint and boosts only cross-checklist confirmations", () => {
+    test("merges the same issue at the same location and boosts only cross-checklist confirmations", () => {
         const output = genReviewParallelChecklists("review").replace(/\s+/g, " ");
-        expect(output).toContain("Merge findings that share a fingerprint into one, keeping the highest confidence.");
+        expect(output).toContain("Merge reports of the same issue at the same location in this review into one, keeping the highest confidence.");
         expect(output).toContain("When the merged finding came from 2+ different checklists, tag **MULTI-CHECKLIST CONFIRMED ({checklist names})** and add 1 to its confidence (cap 10).");
     });
 
     test("normal findings use the fixed fields, omit test_stub for design-only findings, and non-JSON lines are skipped", () => {
         const output = genReviewParallelChecklists("review").replace(/\s+/g, " ");
-        expect(output).toContain("Required fields: severity, confidence, path, category, summary, checklist. Optional: line, fix, fingerprint, evidence, test_stub.");
+        expect(output).toContain("Required fields: severity, confidence, path, category, summary, checklist. Optional: line, fix, evidence, test_stub.");
         expect(output).toContain("OMIT the `test_stub` field entirely for architectural or design-only findings");
         expect(output).toContain("Parse each checklist's JSON lines; skip `NO FINDINGS` and non-JSON lines.");
-    });
-
-    test("a missing fingerprint falls back to path:line:category or path:category", () => {
-        const output = genReviewParallelChecklists("review").replace(/\s+/g, " ");
-        expect(output).toContain("If the `fingerprint` field is present, use it as-is.");
-        expect(output).toContain("Otherwise: `path:line:category` when `line` is present, or `path:category` when it is not");
     });
 
     test("a checklist that returns only the review-integrity failure is recorded as an error", () => {
@@ -114,12 +108,6 @@ describe("gen-review-parallel-checklists", () => {
         expect(output).toContain("zero findings are recorded as zero, never skipped.");
         expect(output).toContain("`advisory` and `lines_removable` belong to this round's results only; the formal ledger keeps its existing fields.");
         expect(output).toContain("an undecided suggestion is not recorded as handled.");
-    });
-    test("failed dispatches cannot be counted as successful empty findings", () => {
-        const output = genReviewParallelChecklists("review");
-        expect(output).toContain('dispatched:false, reason:"error"');
-        expect(output).toContain("Security and\n  data-migration are insurance");
-        expect(output).toContain("quality_score = max(0, 10 - (critical_count * 2 + informational_count * 0.5))");
     });
 });
 

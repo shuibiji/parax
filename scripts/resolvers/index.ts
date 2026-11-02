@@ -19,7 +19,6 @@ import {genCompletionAudit, genShipPlanVerification} from "./gen-review-completi
 import {genReviewDashboard} from "./gen-review-dashboard.ts";
 import {genExitPlanModeGate} from "./gen-exit-plan-mode-gate.ts";
 import {genPlanFileReviewReport} from "./gen-plan-file-review-report.ts";
-import {genReviewCrossDedup} from "./gen-review-cross-dedup.ts";
 import {genChecklistSelection, genReviewParallelChecklists} from "./gen-review-parallel-checklists.ts";
 import {genTestFailureTriage} from "./gen-test-failure-triage.ts";
 import {genPriorLearnings} from "./gen-prior-learnings.ts";
@@ -260,11 +259,6 @@ export const RESOLVERS: Record<string, Resolver> = {
      * @returns 供引用 TEST_FAILURE_TRIAGE 的 Skill 消费的正文
      */
     TEST_FAILURE_TRIAGE: () => genTestFailureTriage(),
-    /**
-     * 在模板渲染阶段生成跨评审发现去重规则
-     * @returns 供 Review 和 Ship 消费的正文
-     */
-    REVIEW_CROSS_DEDUP: () => genReviewCrossDedup(),
     /**
      * 在模板渲染阶段生成并行清单审查内容
      * @param ctx 构建上下文

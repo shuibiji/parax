@@ -219,7 +219,7 @@ describe("Review Ledger artifact", () => {
     test("writes fixed top-level and nested field order with writer-owned common fields", () => {
         const result = writeReview(reviewInput({
             cases: [{asserted: true, id: "S1", implemented: true}],
-            findings: [{confidence: 7, action: "fixed", fingerprint: "a.ts:1:x"}],
+            findings: [{confidence: 7, action: "fixed", file: "a.ts"}],
             checklists: {
                 testing: {informational: 1, findings: 1, dispatched: true, critical: 0},
             },
@@ -239,7 +239,7 @@ describe("Review Ledger artifact", () => {
         expect(Object.keys((record.checklists as Record<string, Record<string, unknown>>).testing!))
             .toEqual(["dispatched", "findings", "critical", "informational"]);
         expect(Object.keys((record.findings as Array<Record<string, unknown>>)[0]!))
-            .toEqual(["fingerprint", "action", "confidence"]);
+            .toEqual(["action", "file", "confidence"]);
         expect(Object.keys((record.cases as Array<Record<string, unknown>>)[0]!))
             .toEqual(["id", "implemented", "asserted"]);
         expect(record.commit).toBe(parseRead(readReviews().stdout.toString()).head);

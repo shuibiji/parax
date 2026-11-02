@@ -909,7 +909,7 @@ describe("review-log write and read round trip", () => {
     });
 });
 
-describe("finding shapes consumed by cross-review deduplication", () => {
+describe("finding disposition records", () => {
     /**
      * 构造带指定发现字段的评审记录
      * @param findings 发现字段
@@ -917,55 +917,29 @@ describe("finding shapes consumed by cross-review deduplication", () => {
      */
     const record = (findings: unknown): string => JSON.stringify(reviewRecord({findings}));
 
-    test("accepts a complete skipped finding", () => {
-        expect(write(record([{
-            fingerprint: "a.ts:1:null",
-            action: "skipped",
-            file: "a.ts",
-            file_sha: "ce013625030ba8dba906f756967f9e9ca394464a",
-            confidence: 7,
-        }])).exitCode).toBe(0);
+    test("writes and reads a skipped finding with its actual disposition", () => {
+        const finding = {action: "skipped", file: "a.ts", confidence: 7};
+        expect(write(record([finding])).exitCode).toBe(0);
+        expect(read().records.at(-1)?.findings).toEqual([finding]);
     });
 
-    test("rejects a skipped finding without file_sha", () => {
-        const result = write(record([{
-            fingerprint: "a.ts:1:null",
-            action: "skipped",
-            file: "a.ts",
-            confidence: 7,
-        }]));
-        expect(result.exitCode, "Skipped finding without file_sha was accepted").not.toBe(0);
-        expect(result.stderr).toContain("file_sha");
-    });
 
     test("rejects a skipped finding without file", () => {
         const result = write(record([{
-            fingerprint: "a.ts:1:null",
             action: "skipped",
-            file_sha: "ce013625030ba8dba906f756967f9e9ca394464a",
             confidence: 7,
         }]));
         expect(result.exitCode, "Skipped finding without file was accepted").not.toBe(0);
         expect(result.stderr).toContain("file");
     });
 
-    test("rejects a skipped finding without fingerprint", () => {
-        expect(write(record([{
-            action: "skipped",
-            file: "a.ts",
-            file_sha: "ce013625030ba8dba906f756967f9e9ca394464a",
-            confidence: 7,
-        }])).exitCode).not.toBe(0);
-    });
 
     test("rejects empty and whitespace-only file values", () => {
         for (const invalid of ["", "   ", "\t"]) {
             expect(
                 write(record([{
-                    fingerprint: "a.ts:1:x",
                     action: "skipped",
                     file: invalid,
-                    file_sha: "ce013625030ba8dba906f756967f9e9ca394464a",
                     confidence: 7,
                 }])).exitCode,
                 `file=${JSON.stringify(invalid)} was accepted as non-empty`,
@@ -977,10 +951,8 @@ describe("finding shapes consumed by cross-review deduplication", () => {
         for (const invalid of [null, 0, 42, {}, []]) {
             expect(
                 write(record([{
-                    fingerprint: "a.ts:1:x",
                     action: "skipped",
                     file: invalid,
-                    file_sha: "ce013625030ba8dba906f756967f9e9ca394464a",
                     confidence: 7,
                 }])).exitCode,
                 `file=${JSON.stringify(invalid)} was accepted as a string`,
@@ -992,7 +964,6 @@ describe("finding shapes consumed by cross-review deduplication", () => {
         for (const action of ["fixed", "auto-fixed"]) {
             expect(
                 write(record([{
-                    fingerprint: "a.ts:1:x",
                     action,
                     confidence: 7,
                 }])).exitCode,
@@ -1009,7 +980,7 @@ describe("finding shapes consumed by cross-review deduplication", () => {
     });
 
     test("rejects non-array findings", () => {
-        expect(write(record({fingerprint: "x"})).exitCode).not.toBe(0);
+        expect(write(record({action: "skipped"})).exitCode).not.toBe(0);
         expect(write(record("nope")).exitCode).not.toBe(0);
     });
 

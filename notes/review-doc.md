@@ -50,7 +50,7 @@
 | Public step records | 既有对抗复核记录、经验和决定记录 | 各公共步骤按独立合同写入，不加一份 Review 汇总副本 |
 | Optional PR feedback history | 项目 `greptile-history.md` 与状态根目录同名全局汇总 | 仅有真实反馈处置时按 Optional PR Feedback 的五列格式追加；不混入 Review Ledger |
 
-根目录与 slug 状态目录遵守项目既定位置合同。现有跨轮去重和 QA 的内容校验有明确业务用途，沿用其字段；不为证明“检查过”新增哈希。
+项目最上层目录与 slug 状态目录遵守项目既定位置合同。
 
 ## Execution Flow
 
@@ -106,7 +106,6 @@ Entry
   → 完整需求与 CASE 合规 → 实现边界 → 核心 CRITICAL / INFORMATIONAL
   → Counter Evidence → Confidence Calibration
   → quality-checks Section：现有技术清单、合并、评分、条件漏项复查
-  → Cross-review Dedup
   → Fix-First
       ├─ 用户只允许报告或限制了修改范围 → 范围外只给建议，保留实际未处理状态
       ├─ AUTO-FIX → 机械修正，实际验证，保留处置证据
@@ -268,7 +267,7 @@ Review 不为回复创建提交。只有确实存在的修复提交才能写 com
 
 Section 使用 `REVIEW_PARALLEL_CHECKLISTS` 的 review 分支。选择、小差异、强制项、未知规模、历史命中率、宿主派发、漏项复查、失败降级、合并和质量分由公共生成器拥有。本 Skill 按 [Checklists Contract](checklists-doc.md) 引用共享清单及评审专用材料，并按既有输出字段及评分协议消费结果；不把可选派发失败当作成功的零发现。
 
-合并后执行 `REVIEW_CROSS_DEDUP`。其候选范围、同文件/同 Plan/同内容条件及记录规则保持不变，不擅自扩展到所有规划发现。后置独立复核重新提出曾跳过的问题时，说明来历并处理，不冒称新问题或提前过滤。
+合并后按本轮实际普通发现输出分级汇总，简化建议单列，然后进入 Fix-First。
 
 ### Finding Disposition
 
@@ -339,7 +338,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | `critical`, `informational` | 剩余未解决发现的真实分类；已修复或明确接受的项不再算未解决 |
 | `quality_score` | 公共技术清单轮次的真实合并分数；不是全流程总分，也不是修复后重算的满分 |
 | `checklists` | 公共步骤的真实派发及命中统计；没有轮次时省略，不将失败计作成功零发现 |
-| `findings` | 实际有处置记录时保留；fixed/auto-fixed/skipped、confidence、fingerprint 和 skipped 的 file/file_sha 遵守公共去重合同 |
+| `findings` | 实际有处置记录时保留；action 为 fixed/auto-fixed/skipped，confidence 为 1 到 10 的整数；skipped 必须记录实际 file 路径 |
 | `cases` | 已取得合法 CASE 且完整目标可审时，每个场景一条 `id/implemented/asserted`；无遗漏，false 不省。真实缺席或必要证据无法取得时省略整项，不写空数组；错误导致的省略同时保留 BLOCKED 及实际原因，不说成没有 CASE |
 | `qa_run_id`, `qa_result`, `qa_current` | 能取得真实结果或明确未选时三项共同提供；未选时为 `not_attached / NOT_APPLICABLE / false`。已选运行读取失败、无法取得真实字段时整组省略并记录阻断原因，不编造结果或改称未选 |
 
@@ -389,7 +388,6 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | Slop unavailable / diagnostics | 跳过或说明 / advisory | 项目已有脚本 | 不安装工具，不伪报扫描通过 |
 | Prior learning or counter-evidence branches | 按各自公共合同 | 准确关键词；隐私、无结果与不可用出口 | 不将读取当应用、不以零结果证明不存在 |
 | Quality checks small / forced / unknown / failed | 公共选择和降级 | quality-checks Section | 真派发统计；失败不算成功零发现 |
-| Duplicate skip unchanged / changed / unreadable | 公共四条件抑制 / 再提 / 再提 | REVIEW_CROSS_DEDUP | 同 Plan、同文件、同内容；不扩大范围 |
 | Read-only or path-limited authorization | 范围外只报告，不修改 | 沿用用户明确边界，不新增运行模式 | 建议不记作已修复；记录真实未处理状态 |
 | AUTO-FIX | 机械修复与验证 | 主清单判定和既有测试 | 没有验证不声称修好 |
 | ASK code approved / accepted / unanswered | TDD / skipped / 未决 | 真实用户决定 | test_stub 不是测试证据；拒绝不冒充接受 |
@@ -426,7 +424,6 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | `COUNTER_EVIDENCE` | 核心发现形成后、推荐修法及独立复核之前 | [Counter Evidence](scripts/resolvers/gen-counter-evidence.md) |
 | `CONFIDENCE_CALIBRATION` | 核心检查后、技术清单之前，继续约束后续发现 | [Confidence](scripts/resolvers/gen-confidence-calibration.md) |
 | `REVIEW_PARALLEL_CHECKLISTS` | quality-checks Section / review | [Quality Checklists](scripts/resolvers/gen-review-parallel-checklists.md) |
-| `REVIEW_CROSS_DEDUP` | 清单合并后、Fix-First 前 | [Cross-review Dedup](scripts/resolvers/gen-review-cross-dedup.md) |
 | `TEST_FAILURE_TRIAGE` | 修复段加载；非预期或验证失败时执行，排除预期 RED，服从本入口禁提交边界 | [Test Failure](scripts/resolvers/gen-test-failure-triage.md) |
 | `TODOS_POLICY:review` | 修复和证据核对后、文档检查前 | [TODO Policy](scripts/resolvers/gen-todos-policy.md) |
 | `REVIEW_ADVERSARIAL_STEP` | adversarial Section，TODO/文档检查后、最终结论前 | [Adversarial Review](scripts/resolvers/gen-review-adversarial-step.md) |
@@ -450,15 +447,15 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 
 | Surface | Final responsibility |
 |---|---|
-| `skills/review/SKILL.md.tmpl` | frontmatter、二级前言、基线/索引/分支/Plan 和范围检查；触发完成度分段；读取核心清单、可选 PR 反馈、完整目标及产物、advisory、经验、核心检查、反证和置信度；触发质量分段；去重、修复、证据复查及发现展示、反馈回复、TODO/文档；触发独立复核；结论、严格 Ledger、经验及交接 |
+| `skills/review/SKILL.md.tmpl` | frontmatter、二级前言、基线/索引/分支/Plan 和范围检查；触发完成度分段；读取核心清单、可选 PR 反馈、完整目标及产物、advisory、经验、核心检查、反证和置信度；触发质量分段；修复、证据复查及发现展示、反馈回复、TODO/文档；触发独立复核；结论、严格 Ledger、经验及交接 |
 | `skills/review/checklist.md` | 核心 CRITICAL/INFORMATIONAL、证据格式、Fix-First heuristic；不复制公共技术清单派发或反捷径生成器 |
 | `skills/review/sections/plan-completion.md.tmpl` | 只承载既有 REVIEW_COMPLETION_AUDIT，处于范围检查后、核心清单读取前 |
-| `skills/review/sections/quality-checks.md.tmpl` | 只承载既有 REVIEW_PARALLEL_CHECKLISTS，处于核心检查/置信度后、跨轮去重前 |
+| `skills/review/sections/quality-checks.md.tmpl` | 只承载既有 REVIEW_PARALLEL_CHECKLISTS，处于核心检查/置信度后、Fix-First 前 |
 | `skills/review/sections/adversarial.md.tmpl` | 只承载既有 REVIEW_ADVERSARIAL_STEP，处于 TODO/文档后、结论前 |
 | `skills/review/sections/manifest.json` | 登记三个准确 id/file 和自然语言读取触发条件；不承担自动分支决策，不加机器条件字段 |
 | Claude / Codex generated documents | 同一模板源；Claude 按指针完整 Read，其他宿主执行公共构建内联正文；不维护第二套业务 |
 
-主流程与公共生成器已有步骤引用保持一致，包括 `Step 2.3` 核心检查、`Step 2.4` 技术清单、`Step 2.5` Fix-First 和 `Step 4` 记录。分段只改变正文承载位置，不为改编号修改公共生成器。核心、去重、TODO/文档和独立复核的实际先后顺序以本合同为准。
+主流程与公共生成器已有步骤引用保持一致，包括 `Step 2.3` 核心检查、`Step 2.4` 技术清单、`Step 2.5` Fix-First 和 `Step 4` 记录。分段只改变正文承载位置，不为改编号修改公共生成器。核心、技术清单、修复、TODO/文档和独立复核的实际先后顺序以本合同为准。
 
 到达分段指针就读取完整生成文件；返回后确认对应业务确已执行，不凭索引、摘要或记忆直接下结论。构建沿用 [Skill Build](scripts/gen-skill-docs.md)、[Host Config](scripts/host-config.md) 和 [Host Documents](scripts/host-docs.md)，工具声明覆盖实际 Read/Write/Edit/Bash、搜索、提问及公共宿主派发。新增分段使用既有 SECTION 参数机制，不新增占位类型、独立构建器或宿主协议。
 
@@ -502,7 +499,6 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | LEARNINGS_SEARCH | PRIOR_LEARNINGS | 完整材料和 advisory 后、核心检查前 |
 | CONFIDENCE_CALIBRATION | CONFIDENCE_CALIBRATION | 核心之后、并行之前 |
 | REVIEW_ARMY | REVIEW_PARALLEL_CHECKLISTS | 同职责技术清单，参数 review，不改内部 |
-| CROSS_REVIEW_DEDUP | REVIEW_CROSS_DEDUP | 合并后、Fix-First 前 |
 | Search-before-recommending 散文 | COUNTER_EVIDENCE | 同一修法核查目的，使用本地公共隐私规则 |
 | 核心清单 suppressions | REVIEW_SUPPRESSIONS | 主审之前；不复制第二份公共排除表 |
 | Fix-First / 测试与提问散文 | TEST_FAILURE_TRIAGE、ANTI_SHORTCUT、现有 TDD | 相同真实处置目的；预期 RED 不触发失败分流，通用提交指令不越过 Review 禁提交边界；不加末尾重复确认 |

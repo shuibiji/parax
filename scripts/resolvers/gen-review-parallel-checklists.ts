@@ -354,13 +354,13 @@ ${parallelDispatch}
 	  \`{\\"severity\\":\\"INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"delete|stdlib|native|speculative|shrink\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"lines_removable\\":N,\\"advisory\\":true,\\"checklist\\":\\"simplification\\"}\`
 	  Required fields: severity (always INFORMATIONAL), confidence, path, category, summary,
 	  advisory (always true), checklist (always simplification). Optional: line, fix,
-	  fingerprint, evidence, lines_removable (the expected net lines removed if adopted, not a
+	  evidence, lines_removable (the expected net lines removed if adopted, not a
 	  change already made).
 
 	  For every other checklist, output each finding as one JSON object per line:
-	  \`{\\"severity\\":\\"CRITICAL|INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"...\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"fingerprint\\":\\"path:line:category\\",\\"checklist\\":\\"<name>\\",\\"test_stub\\":\\"<skeleton test code>\\"}\`
+	  \`{\\"severity\\":\\"CRITICAL|INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"...\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"checklist\\":\\"<name>\\",\\"test_stub\\":\\"<skeleton test code>\\"}\`
 	  Required fields: severity, confidence, path, category, summary, checklist.
-	  Optional: line, fix, fingerprint, evidence, test_stub.
+	  Optional: line, fix, evidence, test_stub.
 	  If you can write a test that would catch this issue, include the skeleton
 	  in \`test_stub\` (use the detected test framework TEST_FW — minimal
 	  describe/it/test blocks, clear intent). OMIT the \`test_stub\` field entirely
@@ -378,18 +378,13 @@ ${parallelDispatch}
 ### Merge findings
 
 1. Parse each checklist's JSON lines; skip \`NO FINDINGS\` and non-JSON lines.
-2. Compute each finding's fingerprint — the cross-review dedup step reads these back
-   next round, so both ends must use the SAME rule:
-   - If the \`fingerprint\` field is present, use it as-is.
-   - Otherwise: \`path:line:category\` when \`line\` is present, or \`path:category\`
-     when it is not (\`line\` is an optional field — a finding without one still needs
-     a stable fingerprint).
-3. Merge findings that share a fingerprint into one, keeping the highest confidence. When the merged
+2. Merge reports of the same issue at the same location in this review into one,
+   keeping the highest confidence. When the merged
    finding came from 2+ different checklists, tag **MULTI-CHECKLIST CONFIRMED ({checklist names})** and
    add 1 to its confidence (cap 10). Keep each finding's
    \`advisory\` attribute: merging never turns a real defect into a suggestion, and never counts a
    simplification suggestion as a normal finding.
-4. Apply the confidence calibration: 9-10 and 7-8 show normally, 5-6 show with a caveat, 3-4 go to
+3. Apply the confidence calibration: 9-10 and 7-8 show normally, 5-6 show with a caveat, 3-4 go to
    the appendix only, and 1-2 are reported only when the severity would be P0.
 
 **Output the merged findings** before they enter Fix-First:
@@ -467,15 +462,15 @@ checklists don't cover.
 
 Output findings as JSON objects, one per line — **the same schema the checklist subagents
 use**:
-\`{\\"severity\\":\\"CRITICAL|INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"...\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"fingerprint\\":\\"path:line:category\\",\\"checklist\\":\\"gap-sweep\\"}\`
+\`{\\"severity\\":\\"CRITICAL|INFORMATIONAL\\",\\"confidence\\":N,\\"path\\":\\"file\\",\\"line\\":N,\\"category\\":\\"...\\",\\"summary\\":\\"...\\",\\"fix\\":\\"...\\",\\"checklist\\":\\"gap-sweep\\"}\`
 Required fields: severity, confidence, path, category, summary, checklist.
-Optional: line, fix, fingerprint, evidence, test_stub.
+Optional: line, fix, evidence, test_stub.
 If no findings, output \`NO FINDINGS\` on a single line and nothing else.
 
 CHECKLIST PATH: {exact absolute gap-sweep path read by parent}"
 
-Merge its findings into the findings list before Fix-First, using the same fingerprint
-and confidence rules as the checklist round. Gap-sweep findings are tagged
+Merge its findings into this review's findings before Fix-First, using the same issue,
+location and confidence rules as the checklist round. Gap-sweep findings are tagged
 \`"checklist":"gap-sweep"\`.
 
 If the completed gap sweep returns NO FINDINGS, note: "Gap sweep: no additional issues found."
@@ -505,8 +500,8 @@ other checklist, and its hit rate belongs in the same history:
   real hits: zero findings are recorded as zero, never skipped.
 
 \`advisory\` and \`lines_removable\` belong to this round's results only; the formal ledger keeps its
-existing fields. When the record's \`findings\` hold actual dispositions, follow the existing action,
-fingerprint, file, file_sha and confidence rules; an undecided suggestion is not recorded as handled.
+existing fields. When the record's \`findings\` hold actual dispositions, record action, file and
+confidence; an undecided suggestion is not recorded as handled.
 
 \`bin/parax-checklist-stats.ts\` reads these records across every branch to derive the
 hit rates the next review's gating step applies — no separate stats file.`;

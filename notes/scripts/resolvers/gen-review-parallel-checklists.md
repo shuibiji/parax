@@ -29,9 +29,9 @@ genChecklistSelection 输出下面同一张八类编写/评审选择表，两个
 
 进入并行派发的清单各自交给独立的审查方，只接收这份清单的完整材料、真实差异、技术栈、检测到的测试框架和适用经验，不接收核心检查或其他清单的结论。读适用经验的命令非零退出时，说明这份清单没读到经验，不用失败或残缺的输出，照常检查这份清单；读经验失败不算清单执行失败。小差异下被强制选中的清单由主审逐份完整读取并顺序检查。漏项复查按自己的职责接收已合并的发现。
 
-每条发现输出一行 JSON：必需 `severity`（CRITICAL 或 INFORMATIONAL）、`confidence`、`path`、`category`、`summary`、`checklist`；可选 `line`、`fix`、`fingerprint`、`evidence`、`test_stub`。能写出抓住这个问题的测试时，用检测到的测试框架在 `test_stub` 给最小骨架，架构或纯设计的发现不写。成功完成且没有发现时只输出 `NO FINDINGS`。结果逐行解析，不是合法 JSON 的行跳过。
+每条发现输出一行 JSON：必需 `severity`（CRITICAL 或 INFORMATIONAL）、`confidence`、`path`、`category`、`summary`、`checklist`；可选 `line`、`fix`、`evidence`、`test_stub`。能写出抓住这个问题的测试时，用检测到的测试框架在 `test_stub` 给最小骨架，架构或纯设计的发现不写。成功完成且没有发现时只输出 `NO FINDINGS`。结果逐行解析，不是合法 JSON 的行跳过。
 
-发现标识：有 `fingerprint` 就用它；否则有行号用 `path:line:category`，没有行号用 `path:category`。本轮合并、保存跳过记录和下一轮去重都用同一标识。同一标识的发现合并为一条，保留最高置信度；至少两份不同清单都提出这个问题时，记下这些清单，置信度加一、最高 10。展示按 [Confidence Calibration](gen-confidence-calibration.md) 的五档规则。
+本轮同一位置的同一实际问题合并为一条，保留最高置信度；至少两份不同清单都提出这个问题时，记下这些清单，置信度加一、最高 10。展示按 [Confidence Calibration](gen-confidence-calibration.md) 的五档规则。
 
 质量分 = max(0, 10 − (2 × critical + 0.5 × informational))，只计本轮合并后的非 advisory 缺陷；本轮没有清单轮次时为 10.0。
 
@@ -57,11 +57,11 @@ genChecklistSelection 输出下面同一张八类编写/评审选择表，两个
 
 测试、错误路径、边界处理、输入校验、安全措施和无障碍保障保持完整；必要的 smoke test、自检和已明确要求的结构不因行数多而成为删除对象。无害且有助于阅读的重复、纯风格统一和本次差异已经解决的问题按抑制规则处理。简化检查只出结构建议，不报缺陷；功能、安全、兼容和数据缺陷由其他清单检查。
 
-每条建议输出一行 JSON。必需字段为 `severity`、`confidence`、`path`、`category`、`summary`、`advisory`、`checklist`；其中 `severity` 固定为 `INFORMATIONAL`，`advisory` 固定为 `true`，`checklist` 固定为 `simplification`，category 只取上表五值。可选字段为 `line`、`fix`、`fingerprint`、`evidence`、`lines_removable`；最后一项表达采纳建议后预计净减少的行数，不是已经修改的结果。没有建议时只输出 `NO FINDINGS`。
+每条建议输出一行 JSON。必需字段为 `severity`、`confidence`、`path`、`category`、`summary`、`advisory`、`checklist`；其中 `severity` 固定为 `INFORMATIONAL`，`advisory` 固定为 `true`，`checklist` 固定为 `simplification`，category 只取上表五值。可选字段为 `line`、`fix`、`evidence`、`lines_removable`；最后一项表达采纳建议后预计净减少的行数，不是已经修改的结果。没有建议时只输出 `NO FINDINGS`。
 
 ### Merge, Score and Action
 
-结果按上面的发现标识和置信度规则合并，保留建议属性。去重针对同一实际问题，不能把独立的真实缺陷降为建议，也不能把同一条简化建议重复计作普通问题。
+结果按本轮问题位置、实际问题和置信度规则合并，保留建议属性。不能把独立的真实缺陷降为建议，也不能把同一条简化建议重复计作普通问题。
 
 普通缺陷按原严重程度和置信度展示。简化建议在其后单列，以 `[ADVISORY]` 标识；它们不进入本轮普通发现总数、critical/informational 汇总和质量分。质量分只由合并后的非 advisory 缺陷计算，公式见 Findings Protocol。
 
@@ -73,7 +73,7 @@ genChecklistSelection 输出下面同一张八类编写/评审选择表，两个
 
 本轮 `checklists` 对象：每份选中并实际完成的清单（漏项复查触发时也算一份）记 `dispatched:true` 和实际的 `findings`、`critical`、`informational`；按范围跳过记 `reason:"scope"`，按历史跳过记 `"gated"`，小差异跳过但另有强制项时记 `"small-diff"`，派发后失败、超时或只返回完整性失败记 `"error"`（完整性失败那条 CRITICAL 照常报告），这几种都是 `dispatched:false`；漏项复查没触发就不记；本轮没有清单轮次时整个对象省略。简化检查的 `findings` 记它这一轮的全部建议，建议一律算 informational。不计质量分不等于没有命中，零发现如实记零。
 
-`advisory` 和 `lines_removable` 属于本轮检查结果，正式账本按 `parax-review-log.ts` 的字段记录。把实际处理结果写入正式记录的 `findings` 时，按 action、fingerprint、file、file_sha 和 confidence 的规则记录；未决定不能伪造处置。由 `parax-review-log.ts` writer/reader 校验并保存记录，`parax-checklist-stats.ts` 按实际派发和全部发现数计数，供下一轮按历史命中情况跳过条件项时使用。
+`advisory` 和 `lines_removable` 属于本轮检查结果，正式账本按 `parax-review-log.ts` 的字段记录。把实际处理结果写入正式记录的 `findings` 时，记录 action、file 和 confidence；action 为 fixed、auto-fixed 或 skipped，confidence 为 1 到 10 的整数，skipped 必须有实际文件路径；未决定不能伪造处置。由 `parax-review-log.ts` writer/reader 校验并保存记录，`parax-checklist-stats.ts` 按实际派发和全部发现数计数，供下一轮按历史命中情况跳过条件项时使用。
 
 ## Flow
 
@@ -93,7 +93,7 @@ Claude 宿主：
   → 发起评审的会话先完整读准确材料；并行派发时每份清单交给独立的审查方，只传这份清单、差异、技术栈、测试框架与适用经验（读经验失败 → 说明没读到，不用它的输出，照常检查）
   → 负责这份清单的审查方完整读取同一材料及实际目标；目标不可读走完整性失败分支
   → 等所有检查完成、失败或取消 → 执行失败记 error，不当零发现；成功结果按发现协议逐行解析
-  → 按发现标识合并，至少两份不同清单提出的置信度加一、最高 10；按置信度五档展示
+  → 合并本轮同一位置的同一实际问题，至少两份不同清单提出的置信度加一、最高 10；按置信度五档展示
   → 普通缺陷：问题数和质量分 max(0, 10−(2×critical+0.5×informational))；简化建议：[ADVISORY]，不计入二者
   → 简化结果：有建议显示预计净减行；无建议显示无可简化项；未运行或失败不显示成功结果
   → >200／critical／不可解析时 gap sweep，使用合并后的真实结果
@@ -119,7 +119,7 @@ Claude 宿主：
 | Codex 宿主 | 评审阶段这一段为空；编写阶段选择表照常生成 | genReviewParallelChecklists 返回空内容；本轮没有清单轮次，质量分 10.0，不记 checklists | Codex 输出不含清单派发、简化检查和漏项复查 |
 | 独立审查与发现格式 | 并行派发的清单各自独立执行，不带核心检查或其他清单的结论；小差异强制项由主审顺序检查 | 一行一条 JSON，必需和可选字段固定；无发现输出 NO FINDINGS；能写测试时给 test_stub | 字段、NO FINDINGS 与逐行解析 |
 | 读经验失败 | 不算这份清单执行失败 | 说明这份清单没读到经验，不用失败或残缺的输出，照常检查 | 失败分支文字 |
-| 普通缺陷合并和分数 | 同一标识合并并保留最高置信度；至少两份不同清单提出才加一，最高 10；按置信度五档展示 | 标识缺省时用 path:line:category 或 path:category；仅本轮非 advisory 缺陷算 max(0, 10-(2*critical+0.5*informational))，没有清单轮次为 10.0 | 普通问题数、分数与建议数分别核对 |
+| 普通缺陷合并和分数 | 本轮同一位置的同一实际问题合并并保留最高置信度；至少两份不同清单提出才加一，最高 10；按置信度五档展示 | 仅本轮非 advisory 缺陷算 max(0, 10-(2*critical+0.5*informational))，没有清单轮次为 10.0 | 普通问题数、分数与建议数分别核对 |
 | 简化建议输出 | 五种 category，固定 INFORMATIONAL、advisory:true、checklist:simplification；只出建议，不报缺陷 | 独立 JSON 行；没有建议时为 NO FINDINGS | 有效字段和无结果两种输出，不把已存在保障当冗余 |
 | 简化展示 | 普通缺陷后单列，不扣分、不计普通问题数 | [ADVISORY]；有建议输出预计净减行，无建议输出准确提示 | 仅建议、建议与缺陷混合、无建议及失败 |
 | 简化处置 | 一律先 ASK | 获准后修改验证；接受不改记为 skipped；未回答不伪造 action | 机械建议也不自动修改，真实缺陷不降级 |
@@ -129,7 +129,7 @@ Claude 宿主：
 
 ## Dependencies
 
-八份共享 references、simplification 与 gap-sweep；parax-diff-scope.ts、parax-checklist-stats.ts、parax-learning.ts；Claude 的代理接口；构建上下文的宿主名。正式记录按 `parax-review-log.ts` 的 checklists 与 findings 合同，跳过记录沿 [Cross-review Dedup](gen-review-cross-dedup.md)。
+八份共享 references、simplification 与 gap-sweep；parax-diff-scope.ts、parax-checklist-stats.ts、parax-learning.ts；Claude 的代理接口；构建上下文的宿主名。正式记录按 `parax-review-log.ts` 的 checklists 与 findings 合同。
 
 ## Tests
 

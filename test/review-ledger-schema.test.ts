@@ -447,7 +447,6 @@ describe("review ledger schema scenario 1", () => {
     test("every Review Ledger consumer distinguishes absence from malformed data", () => {
         const consumers = [
             "scripts/resolvers/gen-review-dashboard.ts",
-            "scripts/resolvers/gen-review-cross-dedup.ts",
             "scripts/resolvers/gen-exit-plan-mode-gate.ts",
             "skills/plan-case-review/SKILL.md.tmpl",
             "skills/plan-eng-review/SKILL.md.tmpl",
@@ -464,18 +463,8 @@ describe("review ledger schema scenario 1", () => {
         }
     });
 
-    test("review ledger schema scenario 11", () => {
-        // findings 字段必须满足跨轮去重消费者的输入契约
-        for (const rel of ["skills/review/SKILL.md", "skills/ship/sections/pre-merge-review.md"]) {
-            const text = readFileSync(join(ROOT, rel), "utf8");
-            for (const field of ["action", "fingerprint", "file", "confidence"]) {
-                expect(text, `${rel} does not document findings.${field}`).toContain(`\`${field}\``);
-            }
-        }
-    });
-
     /**
-     * 验证落账字段示例与跨轮去重契约一致
+     * 验证落账字段示例与处理结果契约一致
      */
     describe("review ledger schema scenario 12", () => {
         /**
@@ -492,21 +481,15 @@ describe("review ledger schema scenario 1", () => {
                 throw new Error(`${rel} has no findings field list`);
             }
             const rest = text.slice(from + anchor.length);
-            const json = /\{[^{}]*"fingerprint"[^{}]*\}/.exec(rest);
+            const json = /\{[^{}]*"action"[^{}]*\}/.exec(rest);
             if (!json) {
                 throw new Error(`${rel} has no JSON example after the findings list`);
             }
             return json[0];
         }
 
-        // Ship 产物在落账位置单独声明 findings 形状
-        const SITES = ["skills/ship/sections/pre-merge-review.md"];
-
-        test("review ledger schema scenario 13", () => {
-            for (const rel of SITES) {
-                expect(findingsShape(rel).length, `${rel} produced an empty example`).toBeGreaterThan(20);
-            }
-        });
+        // 两个产物在落账位置声明 findings 形状
+        const SITES = ["skills/review/SKILL.md", "skills/ship/sections/pre-merge-review.md"];
 
         test("review ledger schema scenario 14", () => {
             // 读端只接受关键字段完整的跳过项
@@ -514,7 +497,7 @@ describe("review ledger schema scenario 1", () => {
                 const shape = findingsShape(rel);
                 // 数字占位符归一化后解析，其余字段保留原始形状
                 const obj = JSON.parse(shape.replace(/:\s*N\b/g, ":0")) as Record<string, unknown>;
-                for (const field of ["fingerprint", "action", "file", "file_sha"]) {
+                for (const field of ["action", "file"]) {
                     expect(Object.hasOwn(obj, field), `${rel} findings omit ${field}`).toBe(true);
                     const v = obj[field];
                     expect(typeof v, `${rel} ${field} is not a string: ${JSON.stringify(v)}`)
@@ -529,14 +512,11 @@ describe("review ledger schema scenario 1", () => {
             }
         });
 
-        test("review ledger schema scenario 15", () => {
-            // 产物字段与去重生成器的权威形状保持一致
-            const src = readFileSync(
-                join(ROOT, "scripts/resolvers/gen-review-cross-dedup.ts"), "utf8");
-            const canonical = /\{ "fingerprint":[^}]*\}/.exec(src);
-            expect(canonical, "canonical dedup shape is missing").not.toBeNull();
-            for (const field of ["fingerprint", "action", "file", "confidence"]) {
-                expect(canonical![0], `canonical dedup shape omits ${field}`).toContain(`"${field}"`);
+        test("uses the same disposition fields in Review and Ship", () => {
+            for (const rel of SITES) {
+                const shape = findingsShape(rel);
+                const fields = Object.keys(JSON.parse(shape.replace(/:\s*N\b/g, ":7")));
+                expect(fields).toEqual(["action", "file", "confidence"]);
             }
         });
     });

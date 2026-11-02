@@ -94,7 +94,7 @@ describe("resolver coverage validator mutations", () => {
     test("reports a via assembler that does not use the generator", () => {
         const rows = mutate((entries) => {
             const entry = entries.find((candidate) => candidate.via)!;
-            entry.via = "scripts/resolvers/gen-review-cross-dedup.ts";
+            entry.via = "scripts/resolvers/gen-review-scope-drift.ts";
         });
         const failures = checkResolverRegistry(ROOT, rows);
         expect(

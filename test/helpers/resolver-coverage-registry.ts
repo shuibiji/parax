@@ -165,7 +165,6 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     },
     {file: "scripts/resolvers/gen-review-adversarial-step.ts", exports: ["genReviewAdversarialStep"], guards: ["test/adversarial-step-resolver.test.ts", "test/gen-review-adversarial-step.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-completion-audit.ts", exports: ["genShipPlanVerification", "genCompletionAudit"], guards: ["test/completion-audit-gaps.test.ts", "test/gen-review-completion-audit.test.ts"], upstream: "compared"},
-    {file: "scripts/resolvers/gen-review-cross-dedup.ts", exports: ["genReviewCrossDedup"], guards: ["test/cross-dedup-contract.test.ts", "test/prose-guards-negative.test.ts", "test/gen-review-cross-dedup.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-dashboard.ts", exports: ["genReviewDashboard"], guards: ["test/clearance-cases-gate.test.ts", "test/gen-review-dashboard.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-parallel-checklists.ts", exports: ["genChecklistSelection", "genReviewParallelChecklists"], guards: ["test/quality-score-formula.test.ts", "test/ship-version-step.test.ts", "test/codex-agent-generation.test.ts", "test/gen-review-parallel-checklists.test.ts"], upstream: "compared"},
     {file: "scripts/resolvers/gen-review-scope-drift.ts", exports: ["genReviewScopeDrift"], guards: ["test/scope-drift-contract.test.ts", "test/gen-review-scope-drift.test.ts"], upstream: "compared"},

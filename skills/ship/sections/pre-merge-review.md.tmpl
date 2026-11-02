@@ -31,7 +31,8 @@ Review the diff for structural issues that tests don't catch.
 
 {{REVIEW_PARALLEL_CHECKLISTS}}
 
-{{REVIEW_CROSS_DEDUP}}
+Summarize the current ordinary findings as `Review: N issues (X critical, Y informational)`.
+List simplification suggestions separately; they are not included in these counts.
 
 5. **Classify each finding from both the inline pass and the parallel-checklist
    subagents as AUTO-FIX or ASK**, per the Fix-First Heuristic in the file read in Step 1.
@@ -75,12 +76,9 @@ Substitute real values from the summary counts above.
   `/review` row blindly: the pre-landing review must re-check current code and tests because this
   newer row supersedes the earlier review record. `cases` does not summarize full-plan completion;
   Step 8 and the findings/verdict carry obligations outside CASE.
-- `findings` = array of per-finding records. For a `skipped` entry, `file`, `file_sha`
-  and `confidence` are NOT optional: next round's cross-review dedup needs all three to
-  verify the skip, and an entry missing any of them is unverifiable — the finding the
-  user already dismissed gets raised again. `file_sha` is `git hash-object -- <file>`
-  taken at skip time (see the Cross-review dedup step):
-  `{"fingerprint":"path:line:category","file":"path","file_sha":"<git hash-object output>","severity":"CRITICAL|INFORMATIONAL","action":"auto-fixed|fixed|skipped","confidence":N}`
+- `findings` = array of per-finding records. Include it only when there are actual actions to preserve.
+  Each entry records `action` and `confidence`; a skipped entry also requires `file`:
+  `{"action":"auto-fixed|fixed|skipped","file":"path","confidence":N}`
 
 Save the review output — it goes into the PR body in Step 19.
 
