@@ -515,8 +515,15 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.ts",
         "test/helpers/transcript-analysis.ts",
     ],
+    "test/skill-e2e-tdd-entry.test.ts": [
+        "skills/tdd/**", "test/skill-e2e-tdd-entry.test.ts",
+        "scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.ts",
+        "test/helpers/transcript-analysis.ts",
+    ],
     "test/skill-e2e-tdd-branches.test.ts": [
-        "skills/tdd/**", "test/helpers/transcript-analysis.ts",
+        "skills/tdd/**", "test/skill-e2e-tdd-branches.test.ts",
+        "scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.ts",
+        "test/helpers/transcript-analysis.ts",
     ],
 
     // 支撑技能

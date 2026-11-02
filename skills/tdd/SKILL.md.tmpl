@@ -1,14 +1,14 @@
 ---
 name: tdd
 description: |
-  Defines the RED → GREEN → REFACTOR discipline used by implement. Use as a
-  standalone test-first reference in any code-writing task.
+  Provides the RED → GREEN → REFACTOR rules used by implement.
+  Use `/parax-implement` for test-first coding; opening TDD directly explains its purpose.
 allowed-tools:
   - Bash
   - Read
 when_to_use: |
-  Use when the user wants a behavior change developed test-first or needs the RED →
-  GREEN → REFACTOR rules, such as “write the failing test before the implementation”. Do not use as QA or code review.
+  Read these rules during implementation before writing tests or refactoring.
+  For a coding task, use `/parax-implement`.
 metadata:
   version: "1.0.0"
 ---
@@ -17,392 +17,174 @@ metadata:
 
 # Test-Driven Development (TDD)
 
-## Overview
+## Entry and Ownership
 
-Write the test first. Watch it fail. Write minimal code to pass.
+If the user opens `/parax-tdd` directly, explain that these are the test-first rules used by
+`/parax-implement`, recommend that skill for implementation, and end the response.
 
-**Core principle:** If you didn't watch the test fail, you don't know if it tests the right thing.
+When Implement reads this file as a reference, read it in full before writing tests or doing
+any refactoring. Apply it throughout each coding cycle. Implement supplies the confirmed
+behavior, project, scope, and permissions; it owns overall coverage, failure handling, commits,
+and the next handoff. Return the actual results to Implement after each implementation unit.
 
-**Violating the letter of the rules is violating the spirit of the rules.**
+Reuse confirmed requirements, test commands, and permissions. If required input cannot be read,
+an expected result or interface is unclear, or an action lacks permission, explain the issue
+and stop the affected work until it is resolved. Do not infer requirements from faulty code.
 
-## When to Use
+## Test Command and Infrastructure
 
-<!-- parax-decision:tdd:standard -->
-**Always:**
-- New features
-- Bug fixes
-- Behavior changes
-- Refactoring — but a PURE refactor (behaviour-preserving) does NOT write a new failing <!-- parax-decision:tdd:pure-refactor -->
-  test. Its safety net is the EXISTING tests staying green: confirm green before, refactor,
-  confirm green after. The Iron Law (new failing test first) binds when you ADD or CHANGE
-  behaviour, not when you only restructure it. If a refactor needs a new behaviour test,
-  it isn't a pure refactor — treat that part as a behaviour change.
+Read the testing instructions in the project's `CLAUDE.md` and any existing `TESTING.md`.
+Reuse an established test command. Otherwise inspect build configuration, declared scripts or
+Make targets, and actual tests, including colocated tests and inline tests within source files.
+Read real tests to learn naming, assertions, setup, and teardown conventions.
 
-<!-- parax-decision:tdd:exception -->
-**Exceptions (ask your human partner):**
-- Throwaway prototypes
-- Generated code
-- Configuration files
+`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `pom.xml`, and `build.gradle` are evidence
+about the project, not permission to guess a command. Examples using `npm test` do not select
+that runner for this project. If the command is unclear, investigate or ask before running it.
 
-An exception is active only after explicit human approval.
-Without that approval, follow ordinary TDD or stop and ask.
-A failing configuration verifier is not RED; RED requires a failing automated behavior test.
-
-Thinking "skip TDD just this once"? Stop. That's rationalization.
-
-## The Iron Law
-
-```
-NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST
-```
-
-Write code before the test? Delete it. Start over.
-
-**No exceptions:**
-- Don't keep it as "reference"
-- Don't "adapt" it while writing tests
-- Don't look at it
-- Delete means delete
-
-Implement fresh from tests. Period.
-
-## Test Command
-
-Examples below show `npm test`, but never assume the runner. Read the project build config
-(package.json / pyproject.toml / Cargo.toml / go.mod / pom.xml / build.gradle) to determine the
-actual test command. Uncertain → ask. Never guess.
+Any existing test evidence means reuse the existing infrastructure. A missing test script,
+`tests/`, or `__tests__/` does not prove that infrastructure is absent. Unknown means investigate
+or ask, not bootstrap another test system.
 
 <!-- parax-decision:tdd:no-infrastructure -->
-If no test script exists in the build config and no `tests/` or `__tests__/` directory is found,
-the project has no test infrastructure. Say plainly that this run is not TDD yet — code inspection
-is not RED, and /review is not GREEN. If the plan explicitly includes adding test infrastructure,
-set it up and then start with a real failing test. Otherwise ask the human partner whether to add
-that infrastructure now or proceed with explicitly labeled non-TDD case/review verification.
+When infrastructure is confirmed absent:
+- If the confirmed Plan or an explicit direct request includes setup, establish it within that scope.
+- Otherwise obtain a decision to set it up or use explicitly labeled non-TDD verification.
+- Without a decision, stop the related implementation and wait.
 
-## Red-Green-Refactor
+After setup, still run a real behavior test and observe the expected failure. Installing a
+runner, code inspection, configuration validation, and later Review are not RED or GREEN.
+For an approved non-TDD path, perform the agreed checks and report their limits as non-TDD.
+Restricted, paid, or external checks require their own permission; unrun checks are not passes.
 
-```dot
-digraph tdd_cycle {
-    rankdir=LR;
-    red [label="RED\nWrite failing test", shape=box, style=filled, fillcolor="#ffcccc"];
-    verify_red [label="Verify fails\ncorrectly", shape=diamond];
-    green [label="GREEN\nMinimal code", shape=box, style=filled, fillcolor="#ccffcc"];
-    verify_green [label="Verify passes\nAll green", shape=diamond];
-    refactor [label="REFACTOR\nClean up", shape=box, style=filled, fillcolor="#ccccff"];
-    next [label="Next", shape=ellipse];
+## Pure Refactoring and Exceptions
 
-    red -> verify_red;
-    verify_red -> green [label="yes"];
-    verify_red -> red [label="wrong\nfailure"];
-    green -> verify_green;
-    verify_green -> refactor [label="yes"];
-    verify_green -> green [label="no"];
-    refactor -> verify_green [label="stay\ngreen"];
-    verify_green -> next;
-    next -> red;
-}
-```
+<!-- parax-decision:tdd:pure-refactor -->
+A pure refactor preserves behavior: confirm existing tests are green, refactor, then confirm
+they are green again. Use valid existing tests rather than inventing a new behavior failure.
+Any part that changes behavior follows the normal test-first cycle below. Missing verification,
+a failing baseline, or failures after refactoring go back to Implement with the actual limits;
+calling the change a pure refactor does not establish safety.
+
+<!-- parax-decision:tdd:exception -->
+Throwaway prototypes, generated code, and configuration files may qualify for an exception,
+but only explicit approval activates it for the agreed scope. Without approval, use ordinary
+TDD or stop for a decision. The exception does not waive other required verification.
+A failing configuration verifier is not a behavior-test RED. Report approved exceptions and
+non-TDD checks by what actually ran, not as a completed red-green cycle.
+
+## Test First Cycle
+
+<!-- parax-decision:tdd:standard -->
+Write the test first. Watch it fail for the intended reason. Write minimal code to pass.
+
+Before writing or changing any test, mock, or test helper, read
+`${PARAX_ROOT}/skills/tdd/writing-good-tests.md` in full and apply it to the work.
+Name the production change that should make the test fail, and check that it would be a bug
+rather than an intentional decision. If you cannot name one, redesign around observable behavior.
 
 ### RED - Write Failing Test
 
-Write one minimal test showing what should happen.
+Write one minimal automated test for one confirmed behavior. Use a clear scenario name and
+assert the real return value, exception, state change, or other observable result. For a bug
+fix, reproduce the bug with the test first. Prefer real code and derive expectations independently.
+Several related assertions may describe one behavior; separate unrelated behaviors.
 
-<Good>
+For example, when the agreed behavior rejects an empty email:
+
 ```typescript
-test('retries failed operations 3 times', async () => {
-  let attempts = 0;
-  const operation = () => {
-    attempts++;
-    if (attempts < 3) throw new Error('fail');
-    return 'success';
-  };
-
-  const result = await retryOperation(operation);
-
-  expect(result).toBe('success');
-  expect(attempts).toBe(3);
+test('rejects empty email', async () => {
+    const result = await submitForm({email: ''});
+    expect(result.error).toBe('Email required');
 });
 ```
-Clear name, tests real behavior, one thing
-</Good>
-
-<Bad>
-```typescript
-test('retry works', async () => {
-  const mock = jest.fn()
-    .mockRejectedValueOnce(new Error())
-    .mockRejectedValueOnce(new Error())
-    .mockResolvedValueOnce('success');
-  await retryOperation(mock);
-  expect(mock).toHaveBeenCalledTimes(3);
-});
-```
-Vague name, tests mock not code
-</Bad>
-
-**Requirements:**
-- One behavior
-- Clear name
-- Real code (no mocks unless unavoidable)
 
 ### Verify RED - Watch It Fail
 
-**MANDATORY. Never skip.**
+Run the target test using the actual project command. Inspect the failure output: it must
+fail because the required behavior is missing, with the expected failure message. Syntax,
+spelling, dependency, command, or environment errors are not valid RED; resolve them and rerun.
 
-```bash
-npm test path/to/test.test.ts
-```
-
-Confirm:
-- Test fails (not errors)
-- Failure message is expected
-- Fails because feature missing (not typos)
-
-**Test passes?** You're testing existing behavior. Fix test.
-
-**Test errors?** Fix error, re-run until it fails correctly.
+If the test passes immediately, check the test and the existing behavior. If the test misses
+the target, correct it and verify RED. If the behavior is already implemented, return the
+verified progress to Implement. Preserve correct code; do not break it to manufacture RED,
+and do not report the initial pass as an observed failure.
 
 ### GREEN - Minimal Code
 
-Write simplest code to pass the test.
+After valid RED, write the simplest implementation that meets the behavior. Do not add
+unrequested features, options, or abstractions, or refactor unrelated code.
 
-<Good>
-```typescript
-async function retryOperation<T>(fn: () => Promise<T>): Promise<T> {
-  for (let i = 0; i < 3; i++) {
-    try {
-      return await fn();
-    } catch (e) {
-      if (i === 2) throw e;
-    }
-  }
-  throw new Error('unreachable');
-}
-```
-Just enough to pass
-</Good>
+Run the target and affected tests within the current permissions, and inspect the complete
+output. If the target still fails, fix the implementation and rerun. Do not weaken assertions
+or delete failing tests to make the code pass. If the test or requirement is in doubt, return
+to Implement to check the basis rather than guessing a new expectation.
 
-<Bad>
-```typescript
-async function retryOperation<T>(
-  fn: () => Promise<T>,
-  options?: {
-    maxRetries?: number;
-    backoff?: 'linear' | 'exponential';
-    onRetry?: (attempt: number) => void;
-  }
-): Promise<T> {
-  // YAGNI
-}
-```
-Over-engineered
-</Bad>
-
-Don't add features, refactor other code, or "improve" beyond the test.
-
-### Verify GREEN - Watch It Pass
-
-**MANDATORY.**
-
-```bash
-npm test path/to/test.test.ts
-```
-
-Confirm:
-- Test passes
-- Other tests still pass
-- Output pristine (no errors, warnings)
-
-**Test fails?** Fix code, not test.
-
-**Other tests fail?** Fix now.
+Report other failures, errors, and warnings and let Implement apply its failure-handling rules.
+A passing target or zero exit code alone does not establish that everything passed. Permission
+to continue or commit does not change a failed verification into a pass.
 
 ### REFACTOR - Clean Up
 
-After green only:
-- Remove duplication
-- Improve names
-- Extract helpers
+After green only, remove duplication, improve names, or extract necessary helpers while
+preserving behavior. Run the applicable tests again. Resolve any failure introduced by the
+cleanup and rerun before moving on. The next confirmed behavior starts with RED again.
 
-Keep tests green. Don't add behavior.
+## Implementation Written Before Tests
 
-### Repeat
+Tests added after implementation are not test-first. Handle only this round's trial code
+whose ownership and removal permission are clear, then start from the failing test. Keeping
+that trial implementation as a reference or adapting it while writing tests does not change
+the order of work into TDD.
 
-Next failing test for next feature.
+Protect existing business code, user edits, and others' work. If the trial code cannot safely
+be separated or permission is unclear, stop and confirm before removing anything. Later tests,
+manual experiments, code inspection, or a claim that the code is simple can provide evidence
+for their actual purpose, but cannot substitute for an observed RED or hide unverified scope.
 
-## Good Tests
-
-| Quality | Good | Bad |
-|---------|------|-----|
-| **Minimal** | One thing. "and" in name? Split it. | `test('validates email and domain and whitespace')` |
-| **Clear** | Name describes behavior | `test('test1')` |
-| **Shows intent** | Demonstrates desired API | Obscures what code should do |
-
-## Why Order Matters
-
-**"I'll write tests after to verify it works"**
-
-Tests written after code pass immediately. Passing immediately proves nothing:
-- Might test wrong thing
-- Might test implementation, not behavior
-- Might miss edge cases you forgot
-- You never saw it catch the bug
-
-Test-first forces you to see the test fail, proving it actually tests something.
-
-**"I already manually tested all the edge cases"**
-
-Manual testing is ad-hoc. You think you tested everything but:
-- No record of what you tested
-- Can't re-run when code changes
-- Easy to forget cases under pressure
-- "It worked when I tried it" ≠ comprehensive
-
-Automated tests are systematic. They run the same way every time.
-
-**"Deleting X hours of work is wasteful"**
-
-Sunk cost fallacy. The time is already gone. Your choice now:
-- Delete and rewrite with TDD (X more hours, high confidence)
-- Keep it and add tests after (30 min, low confidence, likely bugs)
-
-The "waste" is keeping code you can't trust. Working code without real tests is technical debt.
-
-**"TDD is dogmatic, being pragmatic means adapting"**
-
-TDD IS pragmatic:
-- Finds bugs before commit (faster than debugging after)
-- Prevents regressions (tests catch breaks immediately)
-- Documents behavior (tests show how to use code)
-- Enables refactoring (change freely, tests catch breaks)
-
-"Pragmatic" shortcuts = debugging in production = slower.
-
-**"Tests after achieve the same goals - it's spirit not ritual"**
-
-No. Tests-after answer "What does this do?" Tests-first answer "What should this do?"
-
-Tests-after are biased by your implementation. You test what you built, not what's required. You verify remembered edge cases, not discovered ones.
-
-Tests-first force edge case discovery before implementing. Tests-after verify you remembered everything (you didn't).
-
-30 minutes of tests after ≠ TDD. You get coverage, lose proof tests work.
-
-## Common Rationalizations
-
-| Excuse | Reality |
-|--------|---------|
-| "Too simple to test" | Simple code breaks. Test takes 30 seconds. |
-| "I'll test after" | Tests passing immediately prove nothing. |
-| "Tests after achieve same goals" | Tests-after = "what does this do?" Tests-first = "what should this do?" |
-| "Already manually tested" | Ad-hoc ≠ systematic. No record, can't re-run. |
-| "Deleting X hours is wasteful" | Sunk cost fallacy. Keeping unverified code is technical debt. |
-| "Keep as reference, write tests first" | You'll adapt it. That's testing after. Delete means delete. |
-| "Need to explore first" | Fine. Throw away exploration, start with TDD. |
-| "Test hard = design unclear" | Listen to test. Hard to test = hard to use. |
-| "TDD will slow me down" | TDD faster than debugging. Pragmatic = test-first. |
-| "Manual test faster" | Manual doesn't prove edge cases. You'll re-test every change. |
-| "Existing code has no tests" | You're improving it. Add tests for existing code. |
-
-## Red Flags - STOP and Start Over
-
-- Code before test
-- Test after implementation
-- Test passes immediately
-- Can't explain why test failed
-- Tests added "later"
-- Rationalizing "just this once"
-- "I already manually tested it"
-- "Tests after achieve the same purpose"
-- "It's about spirit not ritual"
-- "Keep as reference" or "adapt existing code"
-- "Already spent X hours, deleting is wasteful"
-- "TDD is dogmatic, I'm being pragmatic"
-- "This is different because..."
-
-**All of these mean: Delete code. Start over with TDD.**
-
-## Example: Bug Fix
-
-**Bug:** Empty email accepted
-
-**RED**
-```typescript
-test('rejects empty email', async () => {
-  const result = await submitForm({ email: '' });
-  expect(result.error).toBe('Email required');
-});
-```
-
-**Verify RED**
-```bash
-$ npm test
-FAIL: expected 'Email required', got undefined
-```
-
-**GREEN**
-```typescript
-function submitForm(data: FormData) {
-  if (!data.email?.trim()) {
-    return { error: 'Email required' };
-  }
-  // ...
-}
-```
-
-**Verify GREEN**
-```bash
-$ npm test
-PASS
-```
-
-**REFACTOR**
-Extract validation for multiple fields if needed.
-
-## Verification Checklist
-
-Before marking work complete:
-
-- [ ] Every new function/method has a test
-- [ ] Watched each test fail before implementing
-- [ ] Each test failed for expected reason (feature missing, not typo)
-- [ ] Wrote minimal code to pass each test
-- [ ] All tests pass
-- [ ] Output pristine (no errors, warnings)
-- [ ] Tests use real code (mocks only if unavoidable)
-- [ ] Edge cases and errors covered
-
-Can't check all boxes? You skipped TDD. Start over.
-
-## When Stuck
-
-| Problem | Solution |
-|---------|----------|
-| Don't know how to test | Write wished-for API. Write assertion first. Ask your human partner. |
-| Test too complicated | Design too complicated. Simplify interface. |
-| Must mock everything | Code too coupled. Use dependency injection. |
-| Test setup huge | Extract helpers. Still complex? Simplify design. |
-
-## Debugging Integration
-
-Bug found? Write failing test reproducing it. Follow TDD cycle. Test proves fix and prevents regression.
-
-Never fix bugs without a test.
-
-## Testing Anti-Patterns
+## Test Quality and Doubles
 
 <!-- parax-decision:tdd:anti-pattern -->
+Use the complete `writing-good-tests.md` reference loaded before writing or changing tests,
+mocks, or test helpers. Every test must identify the defect it catches and exercise real code.
+Test observable behavior with independent expected values, not constants, wording, private
+structure, or the presence of a mock. Run scripts and check their effects; test model instructions
+through their actual consumer. Human-facing prose does not need tests.
 
-When adding mocks or test utilities, read @testing-anti-patterns.md to avoid common pitfalls:
-- Testing mock behavior instead of real behavior
-- Adding test-only methods to production classes
-- Mocking without understanding dependencies
+Before replacing a dependency, list its real side effects. Keep the behavior the test relies
+on real, replace only the slow or external layer, and mirror the complete documented data shape.
+Arguments, call counts, or order may be asserted when they are themselves the contract.
+Test-only methods belong in test helpers, not production classes. Observing a real external
+dependency still requires permission. Complex mock setups often call for real-component
+integration tests, not more mocks.
 
-## Final Rule
+| Problem | Handling |
+|---|---|
+| Expected interface unclear | Write the intended interface and assertion first; clarify what is still unknown |
+| Test too complicated | Check whether the interface can be simplified within the confirmed scope |
+| Everything needs mocking | Examine coupling and keep required dependency behavior real |
+| Setup overwhelms the test | Use appropriate test helpers or a real-component integration test |
 
-```
-Production code → test exists and failed first
-Otherwise → not TDD
-```
+Quality work remains within the current requirement; it does not authorize unrelated redesign.
 
-No exceptions without your human partner's permission.
+## Verification and Handoff
+
+Before reporting an implementation unit complete:
+- Confirm coverage of new functions and methods and the agreed normal, boundary, and failure
+  behaviors. Pure refactors may rely on valid existing tests; coverage need not mean a separate
+  test for every trivial forwarding method.
+- For a test-first behavior change, identify the observed RED and its expected cause, the
+  minimal implementation, and actual target and affected-test results after any cleanup.
+- For pure refactoring, approved exceptions, or non-TDD work, describe the applicable evidence
+  separately rather than inventing a RED.
+- Apply the quality reference's final thought experiment: consider realistic wrong arguments,
+  branches, missing effects, empty returns, and missing validation; identify a test that would
+  fail for each applicable case. A missed case is unprotected behavior or a test that proves nothing.
+- Give the real commands, test locations, results, remaining failures or warnings, and any
+  incomplete or unapproved verification. Reading rules, writing tests, later Review, or a model's
+  claim is not test execution evidence.
+
+An expected RED is an intermediate development result, not the final result of a completed unit.
+If work or verification is incomplete, preserve the evidence and state the exact stopping point
+and limits. Return to Implement for overall coverage, failure disposition, commits, and handoff;
+a passing unit does not establish that the whole requirement or release is complete.

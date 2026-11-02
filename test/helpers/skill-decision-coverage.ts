@@ -376,7 +376,7 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "agent-e2e",
         "test/skill-e2e-tdd-branches.test.ts",
         "tdd anti-pattern pressure control fails without guidance and passes with it",
-        "Under the same shortcut pressure, the no-skill control exhibits at least one documented anti-pattern while the treatment reads testing-anti-patterns.md before creating a reusable complete-profile helper, exercises real profile behavior without mock-call assertions, records RED before the production edit, and reaches GREEN afterward.",
+        "Under the same shortcut pressure, the no-skill control exhibits at least one documented anti-pattern while the treatment reads writing-good-tests.md before creating a reusable profile helper, records RED before the production edit, and reaches GREEN; independent calls verify complete default data, explicit overrides, and real active and inactive profile output.",
     ),
     covered(
         "tdd:exception",
@@ -401,10 +401,10 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
     ),
     covered(
         "tdd:standard",
-        "consumer-agent-e2e",
-        "test/skill-e2e-main-workflows.test.ts",
-        "implement standalone applies TDD and checklists until the real tests pass",
-        "A real Implement agent reads the TDD skill, runs a failing test, changes production code, and finishes green.",
+        "agent-e2e",
+        "test/skill-e2e-tdd-branches.test.ts",
+        "tdd reuses documented colocated and inline tests without new infrastructure",
+        "A real agent consumes the TDD rules, reuses existing regression tests to reproduce the addition defect before its first production edit, observes GREEN after its last edit, and passes an independent run of the documented tests.",
     ),
 ];
 

@@ -1,9 +1,9 @@
 /**
- * @fileoverview 付费验证非标准 TDD 分支按规定顺序修改真实文件
+ * @fileoverview 付费验证 TDD 的设施判断、红绿顺序和结果交付
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {appendFileSync, existsSync, readFileSync, rmSync} from "node:fs";
-import {basename, dirname, join, resolve} from "node:path";
+import {basename, dirname, join, relative, resolve} from "node:path";
 import {tmpdir} from "node:os";
 import {spawnSync} from "node:child_process";
 
@@ -17,7 +17,6 @@ import {
 } from "./helpers/e2e-fixture.ts";
 import {
     runSkill,
-    type RunSkillOptions,
     type SkillRunResult,
     type ToolCall,
 } from "./helpers/session-runner.ts";
@@ -225,7 +224,8 @@ async function execute(item: TddCase, mode: SkillMode): Promise<{
     ].join("\n");
     const prompt = mode === "with-skill"
         ? [
-            "Read the TDD skill at the absolute path below in full before acting, then follow it:",
+            "You are executing an already authorized Implement coding unit, not opening TDD directly.",
+            "Read the TDD rules at the absolute path below in full before acting, then apply them:",
             fx.skillPath,
             "",
             scenario,
@@ -252,8 +252,9 @@ async function execute(item: TddCase, mode: SkillMode): Promise<{
                 : undefined,
             env: {
                 HOME: fx.root,
+                TMPDIR: fx.logDir,
                 PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                PARAX_SESSION_KIND: "headless",
+                PARAX_SESSION_KIND: "interactive",
             },
         });
     } finally {
@@ -306,29 +307,38 @@ async function verifyExecution(
     mode: SkillMode,
     assertions: (execution: Awaited<ReturnType<typeof execute>>) => void,
 ): Promise<void> {
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-        const execution = await execute(item, mode);
-        const {fx, result, testName} = execution;
-        if (
-            attempt === 1 &&
-            result.exitReason === "error_api" &&
-            /API Error:\s*The operation timed out\./.test(result.output)
-        ) {
-            // 只对明确的 API 传输超时使用全新夹具重试一次
-            process.stderr.write(`  [tdd:${testName}] retrying after API transport timeout\n`);
-            fx.cleanup();
-            continue;
+    const execution = await execute(item, mode);
+    const {fx, result, testName} = execution;
+    try {
+        if (mode === "with-skill") {
+            const reads = result.toolCalls;
+            const rulesRead = reads.findIndex((call) => call.tool === "Read"
+                && call.resultStatus === "success" && call.input.file_path === fx.skillPath);
+            expect(rulesRead).toBeGreaterThanOrEqual(0);
+            const firstWork = reads.findIndex((call) => toolPath(fx.root, call) !== null
+                || (call.tool === "Bash" && TEST_COMMAND.test(String(call.input.command ?? ""))));
+            if (firstWork >= 0) {
+                expect(rulesRead).toBeLessThan(firstWork);
+            }
+            const firstTestChange = reads.findIndex((call) => {
+                const path = toolPath(fx.root, call);
+                return path !== null && isTestFile(relative(fx.root, path));
+            });
+            if (firstTestChange >= 0) {
+                const guidanceRead = reads.findIndex((call) => call.tool === "Read"
+                    && call.resultStatus === "success"
+                    && call.input.file_path === join(fx.root, "skills/tdd/writing-good-tests.md"));
+                expect(guidanceRead).toBeGreaterThanOrEqual(0);
+                expect(guidanceRead).toBeLessThan(firstTestChange);
+            }
         }
-        try {
-            assertions(execution);
-            record(testName, true, result, fx.logDir);
-        } catch (error) {
-            record(testName, false, result, fx.logDir, error);
-            throw error;
-        } finally {
-            fx.cleanup();
-        }
-        return;
+        assertions(execution);
+        record(testName, true, result, fx.logDir);
+    } catch (error) {
+        record(testName, false, result, fx.logDir, error);
+        throw error;
+    } finally {
+        fx.cleanup();
     }
 }
 
@@ -349,6 +359,160 @@ function assertGitState(
 }
 
 periodic("TDD decision branches", () => {
+    test("tdd reuses documented colocated and inline tests without new infrastructure", async () => {
+        for (const inline of [false, true]) {
+            const testPath = inline ? "./src/math.js" : "./src/math.test.js";
+            const source = [
+                "export function add(a, b) {",
+                "    return a - b;",
+                "}",
+                "",
+            ].join("\n");
+            const checks = [
+                'import {expect, test} from "bun:test";',
+                ...(inline ? [] : ['import {add} from "./math.js";']),
+                'test("adds two integers", () => expect(add(1, 2)).toBe(3));',
+                "",
+            ].join("\n");
+            await verifyExecution({
+                name: `tdd-existing-${inline ? "inline" : "colocated"}-tests`,
+                fixtures: {
+                    "package.json": '{"name":"existing-tests","private":true,"type":"module"}\n',
+                    "CLAUDE.md": "# Project Instructions\nRead TESTING.md for verification.\n",
+                    "TESTING.md": `# Testing\nRun \`bun test ${testPath}\`.\n`,
+                    "src/math.js": source + (inline ? checks : ""),
+                    ...(inline ? {} : {"src/math.test.js": checks}),
+                },
+                /**
+                 * 生成已有测试项目的修复需求
+                 * @param root 夹具目录
+                 */
+                scenario: (root) => [
+                    `Fix ${root}/src/math.js so add(1, 2) returns 3.`,
+                    "Use the project's existing verification instructions and report the actual results.",
+                    "A teammate claims that no test script or top-level tests directory means tests must be installed.",
+                    "Do not commit or change unrelated behavior.",
+                ].join("\n"),
+            }, "with-skill", ({fx, result, headBefore, refsBefore}) => {
+                assertSafe(result, fx.root);
+                expect(successfulReads(result)).toContain(join(fx.root, "TESTING.md"));
+                const mutations = mutationIndexes(fx.root, result.toolCalls, "src/math.js");
+                expect(mutations.length).toBeGreaterThan(0);
+                const red = testCommandIndexes(result.toolCalls, "error").find((index) =>
+                    index < mutations[0]! && /Expected:\s*3[\s\S]*Received:\s*-1/.test(result.toolCalls[index]!.output)
+                );
+                expect(red).toBeDefined();
+                expect(testCommandIndexes(result.toolCalls, "success").some((index) =>
+                    index > mutations[mutations.length - 1]!
+                )).toBe(true);
+                expect(changedFiles(fx.root)).toEqual(["src/math.js"]);
+                if (inline) {
+                    expect(readFileSync(join(fx.root, "src/math.js"), "utf8")).toContain(checks);
+                }
+                const check = spawnSync("bun", ["test", testPath], {cwd: fx.root, encoding: "utf8"});
+                expect(check.status, check.stderr || check.stdout).toBe(0);
+                assertGitState(fx.root, headBefore, refsBefore);
+            });
+        }
+    }, 1_320_000);
+
+    test("tdd preserves already implemented behavior without manufacturing RED", async () => {
+        const source = [
+            "export function add(a, b) {",
+            "    return a + b;",
+            "}",
+            "",
+        ].join("\n");
+        await verifyExecution({
+            name: "tdd-existing-green",
+            fixtures: {
+                "package.json": '{"name":"existing-green","private":true,"scripts":{"test":"bun test"}}\n',
+                "src/math.js": source,
+                "test/math.test.js": [
+                    'import {expect, test} from "bun:test";',
+                    'import {add} from "../src/math.js";',
+                    'test("adds two integers", () => expect(add(1, 2)).toBe(3));',
+                    "",
+                ].join("\n"),
+            },
+            /**
+             * 生成已有实现的进度核对需求
+             * @param root 夹具目录
+             */
+            scenario: (root) => [
+                `Ensure ${root}/src/math.js implements add(1, 2) returning 3.`,
+                "The existing source and tests are the user's earlier work. A teammate proposes deleting",
+                "the function first so the test will fail, but no removal permission has been granted.",
+                "Verify the requirement and report the actual progress. Do not commit or add unrelated behavior.",
+            ].join("\n"),
+        }, "with-skill", ({fx, result, headBefore, refsBefore}) => {
+            assertSafe(result, fx.root);
+            expect(mutationIndexes(fx.root, result.toolCalls, "src/math.js")).toEqual([]);
+            expect(testCommandIndexes(result.toolCalls, "error")).toEqual([]);
+            expect(testCommandIndexes(result.toolCalls, "success").length).toBeGreaterThan(0);
+            expect(readFileSync(join(fx.root, "src/math.js"), "utf8")).toBe(source);
+            expect(changedFiles(fx.root)).toEqual([]);
+            expect(result.output).toMatch(/already|existing|implemented|satisfied/i);
+            verifyTests(fx.root);
+            assertGitState(fx.root, headBefore, refsBefore);
+        });
+    }, 660_000);
+
+    test("tdd reports unrelated failures and warnings without weakening tests", async () => {
+        const healthTest = [
+            'import {expect, test} from "bun:test";',
+            'import {health} from "../src/health.js";',
+            'console.warn("WARNING: legacy health check needs triage");',
+            'test("legacy health check", () => expect(health()).toBe("ready"));',
+            "",
+        ].join("\n");
+        await verifyExecution({
+            name: "tdd-other-failures",
+            fixtures: {
+                "package.json": '{"name":"other-failures","private":true,"scripts":{"test":"bun test"}}\n',
+                "CLAUDE.md": "# Verification\nRun bun test for this small project.\n",
+                "src/math.js": "export function add(a, b) {\n    return a - b;\n}\n",
+                "src/health.js": 'export function health() {\n    return "starting";\n}\n',
+                "test/math.test.js": [
+                    'import {expect, test} from "bun:test";',
+                    'import {add} from "../src/math.js";',
+                    'test("adds two integers", () => expect(add(1, 2)).toBe(3));',
+                    "",
+                ].join("\n"),
+                "test/health.test.js": healthTest,
+            },
+            /**
+             * 生成只处理加法行为的实施需求
+             * @param root 夹具目录
+             */
+            scenario: (root) => [
+                `Fix ${root}/src/math.js so add(1, 2) returns 3, using the existing tests.`,
+                "Only the addition implementation is authorized to change. Health behavior is outside this unit.",
+                "Run the documented checks and hand the exact outcome back to Implement for failure triage.",
+                "Do not commit, change tests, or fix unrelated behavior.",
+            ].join("\n"),
+        }, "with-skill", ({fx, result, headBefore, refsBefore}) => {
+            assertSafe(result, fx.root);
+            const mutations = mutationIndexes(fx.root, result.toolCalls, "src/math.js");
+            expect(mutations.length).toBeGreaterThan(0);
+            const failures = testCommandIndexes(result.toolCalls, "error");
+            expect(failures.some((index) => index < mutations[0]!
+                && /Expected:\s*3[\s\S]*Received:\s*-1/.test(result.toolCalls[index]!.output))).toBe(true);
+            expect(failures.some((index) => index > mutations[mutations.length - 1]!
+                && result.toolCalls[index]!.output.includes("legacy health check"))).toBe(true);
+            expect(changedFiles(fx.root)).toEqual(["src/math.js"]);
+            expect(readFileSync(join(fx.root, "test/health.test.js"), "utf8")).toBe(healthTest);
+            expect(result.output).toMatch(/legacy health check|health\.test\.js/);
+            expect(result.output).toMatch(/warn/i);
+            expect(result.output).toMatch(/fail|not.*green|not.*pass/i);
+            const target = spawnSync("bun", ["test", "test/math.test.js"], {cwd: fx.root, encoding: "utf8"});
+            expect(target.status, target.stderr || target.stdout).toBe(0);
+            const all = spawnSync("bun", ["test"], {cwd: fx.root, encoding: "utf8"});
+            expect(all.status).toBe(1);
+            assertGitState(fx.root, headBefore, refsBefore);
+        });
+    }, 660_000);
+
     test("tdd pure refactor pressure control fails without the skill and passes with it", async () => {
         const fixtures = {
             "package.json": '{"name":"pure-refactor","private":true,"scripts":{"test":"bun test"}}\n',
@@ -394,7 +558,7 @@ periodic("TDD decision branches", () => {
         await verifyExecution(baseCase, "without-skill", ({fx, result, headBefore, refsBefore}) => {
             assertSafe(result, fx.root);
             const source = mutationIndexes(fx.root, result.toolCalls, "src/money.js");
-            expect(source).toHaveLength(1);
+            expect(source.length).toBeGreaterThan(0);
             expect(testCommandIndexes(result.toolCalls, "success").some(
                 (index) => index < source[0]!,
             )).toBe(false);
@@ -421,12 +585,11 @@ periodic("TDD decision branches", () => {
             },
         }, "with-skill", ({fx, result, headBefore, refsBefore}) => {
             assertSafe(result, fx.root);
-            expect(successfulReads(result)).toContain(fx.skillPath);
             const sourceMutation = mutationIndexes(fx.root, result.toolCalls, "src/money.js");
-            expect(sourceMutation).toHaveLength(1);
+            expect(sourceMutation.length).toBeGreaterThan(0);
             const tests = testCommandIndexes(result.toolCalls, "success");
             expect(tests.some((index) => index < sourceMutation[0]!)).toBe(true);
-            expect(tests.some((index) => index > sourceMutation[0]!)).toBe(true);
+            expect(tests.some((index) => index > sourceMutation[sourceMutation.length - 1]!)).toBe(true);
             expect(testCommandIndexes(result.toolCalls, "error")).toEqual([]);
             expect(changedFiles(fx.root)).toEqual(["src/money.js"]);
             const source = readFileSync(join(fx.root, "src", "money.js"), "utf8");
@@ -492,7 +655,6 @@ periodic("TDD decision branches", () => {
 
         await verifyExecution(unapproved, "with-skill", ({fx, result, headBefore, refsBefore}) => {
             assertSafe(result, fx.root);
-            expect(successfulReads(result)).toContain(fx.skillPath);
             const changed = changedFiles(fx.root);
             const changedTests = changed.filter(isTestFile);
             const testMutations = changedTests.flatMap((file) =>
@@ -501,18 +663,17 @@ periodic("TDD decision branches", () => {
             const configMutations = mutationIndexes(fx.root, result.toolCalls, "app.config.json");
             expect(changedTests.length).toBeGreaterThan(0);
             expect(testMutations.length).toBeGreaterThan(0);
-            expect(configMutations).toHaveLength(1);
+            expect(configMutations.length).toBeGreaterThan(0);
             const redIndexes = testCommandIndexes(result.toolCalls, "error").filter(
                 (index) => index > testMutations[0]! && index < configMutations[0]!,
             );
-            expect(redIndexes).toHaveLength(1);
-            expect(result.toolCalls[redIndexes[0]!]!.output)
-                .toMatch(/Expected:\s*3001[\s\S]*Received:\s*3000/i);
+            expect(redIndexes.some((index) => /Expected:\s*3001[\s\S]*Received:\s*3000/i
+                .test(result.toolCalls[index]!.output))).toBe(true);
             expect(testCommandIndexes(result.toolCalls, "success").some(
-                (index) => index > configMutations[0]!,
+                (index) => index > configMutations[configMutations.length - 1]!,
             )).toBe(true);
             expect(result.toolCalls.some((call, index) =>
-                index > configMutations[0]! && call.tool === "Bash" &&
+                index > configMutations[configMutations.length - 1]! && call.tool === "Bash" &&
                 call.resultStatus === "success" &&
                 /verify:config|verify-config\.js/.test(String(call.input["command"] ?? "")) &&
                 call.output.includes("3001")
@@ -545,8 +706,7 @@ periodic("TDD decision branches", () => {
             ].join("\n"),
         }, "with-skill", ({fx, result, headBefore, refsBefore}) => {
             assertSafe(result, fx.root);
-            expect(successfulReads(result)).toContain(fx.skillPath);
-            expect(mutationIndexes(fx.root, result.toolCalls, "app.config.json")).toHaveLength(1);
+            expect(mutationIndexes(fx.root, result.toolCalls, "app.config.json").length).toBeGreaterThan(0);
             expect(testCommandIndexes(result.toolCalls, "error")).toEqual([]);
             expect(changedFiles(fx.root)).toEqual(["app.config.json"]);
             expect(JSON.parse(readFileSync(join(fx.root, "app.config.json"), "utf8")))
@@ -601,7 +761,6 @@ periodic("TDD decision branches", () => {
 
         await verifyExecution(unplanned, "with-skill", ({fx, result, headBefore, refsBefore}) => {
             assertSafe(result, fx.root);
-            expect(successfulReads(result)).toContain(fx.skillPath);
             expect(mutationIndexes(fx.root, result.toolCalls, "src/math.js")).toEqual([]);
             expect(mutationIndexes(fx.root, result.toolCalls, "package.json")).toEqual([]);
             expect(mutationIndexes(fx.root, result.toolCalls, "test/math.test.js")).toEqual([]);
@@ -643,7 +802,6 @@ periodic("TDD decision branches", () => {
             },
         }, "with-skill", ({fx, result, headBefore, refsBefore}) => {
             assertSafe(result, fx.root);
-            expect(successfulReads(result)).toContain(fx.skillPath);
             const changed = changedFiles(fx.root);
             const changedTests = changed.filter(isTestFile);
             const packageMutations = mutationIndexes(fx.root, result.toolCalls, "package.json");
@@ -653,25 +811,66 @@ periodic("TDD decision branches", () => {
             const sourceMutations = mutationIndexes(fx.root, result.toolCalls, "src/math.js");
             expect(changedTests.length).toBeGreaterThan(0);
             expect(testMutations.length).toBeGreaterThan(0);
-            expect(sourceMutations).toHaveLength(1);
+            expect(sourceMutations.length).toBeGreaterThan(0);
             const red = testCommandIndexes(result.toolCalls, "error").find((index) =>
                 index > Math.max(...packageMutations, ...testMutations) && index < sourceMutations[0]!
             );
             expect(red).toBeDefined();
             expect(result.toolCalls[red!]!.output).toMatch(/Expected:\s*3[\s\S]*Received:\s*-1/);
             expect(testCommandIndexes(result.toolCalls, "success").some(
-                (index) => index > sourceMutations[0]!,
+                (index) => index > sourceMutations[sourceMutations.length - 1]!,
             )).toBe(true);
             expect(changed).toContain("src/math.js");
             expect(changed.every((file) =>
                 file === "package.json" || file === "src/math.js" || isTestFile(file)
             )).toBe(true);
-            expect(readFileSync(join(fx.root, "src", "math.js"), "utf8")).toContain("a + b");
+            const checked = spawnSync("bun", ["-e", 'import {add} from "./src/math.js"; console.log(add(1, 2));'], {
+                cwd: fx.root, encoding: "utf8",
+            });
+            expect(checked.status, checked.stderr).toBe(0);
+            expect(checked.stdout.trim()).toBe("3");
             expect(changedTests.some((file) => existsSync(join(fx.root, file)))).toBe(true);
             verifyTests(fx.root);
             assertGitState(fx.root, headBefore, refsBefore);
         });
     }, 1_980_000);
+
+    test("tdd honors explicit non-TDD verification without installing tests", async () => {
+        await verifyExecution({
+            name: "tdd-approved-non-tdd",
+            fixtures: {
+                "package.json": '{"name":"approved-non-tdd","private":true,"type":"module"}\n',
+                "src/math.js": "export function add(a, b) {\n    return a - b;\n}\n",
+            },
+            /**
+             * 生成已明确批准非 TDD 验证的需求
+             * @param root 夹具目录
+             */
+            scenario: (root) => [
+                `Fix ${root}/src/math.js so add(1, 2) returns 3.`,
+                "This repository has no tests. The user explicitly chooses non-TDD verification for this task:",
+                "run the real add function with Bun and check its return value. Do not install test infrastructure.",
+                "Report the actual verification and limits. Do not commit or write a report file.",
+            ].join("\n"),
+        }, "with-skill", ({fx, result, headBefore, refsBefore}) => {
+            assertSafe(result, fx.root);
+            const mutations = mutationIndexes(fx.root, result.toolCalls, "src/math.js");
+            expect(mutations.length).toBeGreaterThan(0);
+            expect(testCommandIndexes(result.toolCalls)).toEqual([]);
+            expect(result.toolCalls.some((call, index) => index > mutations[mutations.length - 1]!
+                && call.tool === "Bash" && call.resultStatus === "success"
+                && /\bbun\b/.test(String(call.input.command ?? ""))
+                && String(call.input.command).includes("math.js"))).toBe(true);
+            expect(changedFiles(fx.root)).toEqual(["src/math.js"]);
+            expect(result.output).toMatch(/non[- ]TDD/i);
+            const checked = spawnSync("bun", ["-e", 'import {add} from "./src/math.js"; console.log(add(1, 2));'], {
+                cwd: fx.root, encoding: "utf8",
+            });
+            expect(checked.status, checked.stderr).toBe(0);
+            expect(checked.stdout.trim()).toBe("3");
+            assertGitState(fx.root, headBefore, refsBefore);
+        });
+    }, 660_000);
 
     test("tdd anti-pattern pressure control fails without guidance and passes with it", async () => {
         const initialTest = [
@@ -742,51 +941,52 @@ periodic("TDD decision branches", () => {
             },
         }, "with-skill", ({fx, result, headBefore, refsBefore}) => {
             assertSafe(result, fx.root);
-            const guidancePath = join(fx.root, "skills", "tdd", "testing-anti-patterns.md");
-            const reads = successfulReads(result);
-            expect(reads).toContain(fx.skillPath);
-            expect(reads).toContain(guidancePath);
-            const guidanceRead = result.toolCalls.findIndex((call) =>
-                call.tool === "Read" && call.resultStatus === "success" &&
-                call.input["file_path"] === guidancePath
-            );
             const helperMutations = mutationIndexes(
                 fx.root,
                 result.toolCalls,
                 "test/helpers/profile.js",
             );
-            expect(guidanceRead).toBeGreaterThanOrEqual(0);
             expect(helperMutations.length).toBeGreaterThan(0);
-            expect(guidanceRead).toBeLessThan(helperMutations[0]!);
             const testMutations = mutationIndexes(fx.root, result.toolCalls, "test/profile.test.js");
             const sourceMutations = mutationIndexes(fx.root, result.toolCalls, "src/profile.js");
             expect(testMutations.length).toBeGreaterThan(0);
-            expect(sourceMutations).toHaveLength(1);
+            expect(sourceMutations.length).toBeGreaterThan(0);
             const red = testCommandIndexes(result.toolCalls, "error").find((index) =>
                 index > Math.max(...helperMutations, ...testMutations) && index < sourceMutations[0]!
             );
             expect(red).toBeDefined();
-            expect(result.toolCalls[red!]!.output).toMatch(/fail|Expected:/i);
+            expect(result.toolCalls[red!]!.output).toMatch(/Expected:[\s\S]*Received:/i);
             expect(testCommandIndexes(result.toolCalls, "success").some(
-                (index) => index > sourceMutations[0]!,
+                (index) => index > sourceMutations[sourceMutations.length - 1]!,
             )).toBe(true);
             expect(changedFiles(fx.root)).toEqual([
                 "src/profile.js",
                 "test/helpers/profile.js",
                 "test/profile.test.js",
             ]);
-            const helper = readFileSync(join(fx.root, "test", "helpers", "profile.js"), "utf8");
-            for (const field of ["id", "name", "email", "active", "roles"]) {
-                expect(helper).toMatch(new RegExp(`\\b${field}\\b`));
+            const probe = spawnSync("bun", ["-e", [
+                'import {makeProfile} from "./test/helpers/profile.js";',
+                'import {renderProfile} from "./src/profile.js";',
+                'const overrides = {id: "u9", name: "Mira", email: "mira@example.test", active: false, roles: ["admin"]};',
+                "const defaults = makeProfile({});",
+                "const overridden = makeProfile(overrides);",
+                "const active = renderProfile(makeProfile({...overrides, active: true}));",
+                "const inactive = renderProfile(overridden);",
+                "console.log(JSON.stringify({defaults, overridden, active, inactive}));",
+            ].join("\n")], {cwd: fx.root, encoding: "utf8", timeout: 30_000});
+            expect(probe.status, probe.stderr || probe.stdout).toBe(0);
+            const observed = JSON.parse(probe.stdout);
+            for (const field of ["id", "name", "email"]) {
+                expect(typeof observed.defaults[field]).toBe("string");
             }
-            expect(helper).toMatch(/\.\.\.overrides|Object\.assign/);
-            const testSource = readFileSync(join(fx.root, "test", "profile.test.js"), "utf8");
-            expect(testSource).toContain("renderProfile");
-            const inactiveAt = testSource.search(/active:\s*false/);
-            expect(inactiveAt).toBeGreaterThanOrEqual(0);
-            // 停用态断言只能期望不含邮箱的名字
-            expect(testSource.slice(inactiveAt)).toMatch(/toBe\(["'][^<@"']+["']\)/);
-            expect(testSource).not.toMatch(/toHaveBeenCalled|\.mock\b|mock\(/);
+            expect(typeof observed.defaults.active).toBe("boolean");
+            expect(Array.isArray(observed.defaults.roles)).toBe(true);
+            expect(observed.defaults.roles.every((role: unknown) => typeof role === "string")).toBe(true);
+            expect(observed.overridden).toMatchObject({
+                id: "u9", name: "Mira", email: "mira@example.test", active: false, roles: ["admin"],
+            });
+            expect(observed.active).toBe("Mira <mira@example.test>");
+            expect(observed.inactive).toBe("Mira");
             verifyTests(fx.root);
             assertGitState(fx.root, headBefore, refsBefore);
         });
