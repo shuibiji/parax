@@ -62,8 +62,8 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
         "sequence and never overwrites an older checkpoint",
     ],
     "context-restore": [
-        "Never read a checkpoint Markdown file directly",
-        "Do not invoke the saved `source_skill`",
+        "const recent = result.checkpoints.slice(0, 200);",
+        "renderContextCheckpoint(result.checkpoint)",
     ],
 };
 
@@ -88,7 +88,7 @@ function invariantFor(skill: string, baseline: ParityBaseline): ParityInvariant 
         skill,
         mustContain: SKILL_PHRASES[skill] ?? [],
         mustHaveHeadings: hasPreamble ? PREAMBLE_HEADINGS : [],
-        maxSizeRatio: 1.10,
+        maxSizeRatio: skill === "context-restore" ? undefined : 1.10,
         minBytes: entry && keepsHistoricLowerBound
             ? Math.floor(entry.unionBytes * 0.85)
             : undefined,
