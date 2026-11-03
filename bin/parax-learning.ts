@@ -1,7 +1,7 @@
 /**
  * @fileoverview 管理项目经验记录的写入、删除与检索
  */
-import {existsSync, readFileSync, readdirSync, rmSync, statSync} from "node:fs";
+import {appendFileSync, readFileSync, readdirSync, rmSync, statSync} from "node:fs";
 import {dirname} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
@@ -26,7 +26,7 @@ const LEARNING_SOURCES = ["observed", "user-stated", "inferred", "cross-model"] 
 // 经验来源
 type LearningSource = (typeof LEARNING_SOURCES)[number];
 
-// 持久化的经验记录
+// 写入器产生的完整经验记录
 interface Learning {
     type: LearningType;
     key: string;
@@ -42,6 +42,20 @@ interface Learning {
 // 写入请求不包含工具派生字段
 type LearningInput = Omit<Learning, "trusted" | "ts">;
 
+// 读取时保留已有字段，仅以类型和键识别记录
+interface StoredLearning {
+    type: string;
+    key: string;
+    insight?: string;
+    confidence?: number;
+    source?: string;
+    skill?: string;
+    files?: string[];
+    trusted?: unknown;
+    ts?: string;
+    [field: string]: unknown;
+}
+
 // 写入请求允许的闭合字段集合
 const LEARNING_INPUT_FIELDS = new Set([
     "type",
@@ -52,8 +66,6 @@ const LEARNING_INPUT_FIELDS = new Set([
     "skill",
     "files",
 ]);
-// 持久记录允许的闭合字段集合
-const LEARNING_STORED_FIELDS = new Set([...LEARNING_INPUT_FIELDS, "trusted", "ts"]);
 
 /**
  * 拒绝学习记录写入请求中的未知或派生字段
@@ -81,13 +93,13 @@ function learningsPath(slug: string): string {
  *
  * @param record 不含时间戳的经验记录
  */
-function validateLearning(record: LearningInput | Learning): void {
+function validateLearning(record: LearningInput): void {
     if (!LEARNING_TYPES.includes(record.type)) {
         throw new RangeError(`learning: illegal type "${record.type}"`);
     }
-    if (typeof record.key !== "string" || !/^[a-z0-9_-]+$/.test(record.key)) {
+    if (typeof record.key !== "string" || !/^[a-zA-Z0-9_-]+$/.test(record.key)) {
         throw new RangeError(
-            "learning: key must be a string of lowercase letters, digits, hyphens, or underscores",
+            "learning: key must be a string of letters, digits, hyphens, or underscores",
         );
     }
     if (
@@ -107,7 +119,7 @@ function validateLearning(record: LearningInput | Learning): void {
     if (record.source !== undefined && !LEARNING_SOURCES.includes(record.source)) {
         throw new RangeError("learning: illegal source");
     }
-    // 读写两侧采用相同的文件列表类型约束
+    // 检查写入记录的文件列表
     if (
         record.files !== undefined
         && (
@@ -163,28 +175,9 @@ function canonicalLearning(record: Learning): Learning {
 }
 
 /**
- * 比较两条经验记录的业务内容
- *
- * @param left 左侧记录
- * @param right 右侧记录
- * @returns 忽略记录日期后是否一致
- */
-function sameLearningContent(left: Learning, right: Learning): boolean {
-    return left.type === right.type
-        && left.key === right.key
-        && left.insight === right.insight
-        && left.confidence === right.confidence
-        && left.skill === right.skill
-        && left.source === right.source
-        && left.trusted === right.trusted
-        && JSON.stringify(left.files ?? []) === JSON.stringify(right.files ?? []);
-}
-
-/**
- * 校验并追加一条经验记录
- *
+ * 校验并在锁内追加一条经验记录
  * @param file 经验文件路径
- * @param record 不含时间戳的经验记录
+ * @param record 不含派生字段的经验记录
  */
 function logLearning(file: string, record: LearningInput): void {
     validateLearningInputFields(record as Record<string, unknown>);
@@ -192,223 +185,91 @@ function logLearning(file: string, record: LearningInput): void {
     if (/[\r\n]/.test(record.insight)) {
         throw new RangeError("learning: insight must be one line");
     }
-    const timestamp = new Date().toISOString().slice(0, 10);
-    // 跨项目信任只由记录来源决定
-    const trusted = record.source === "user-stated";
     const target = expandTilde(file);
-    const next = canonicalLearning({...record, trusted, ts: timestamp});
     withFileLock(target, "parax-learning", () => {
-        const records = readLearningLedger(target);
-        const previous = records
-            .filter((value) => value.type === next.type && value.key === next.key)
-            .at(-1);
-        if (previous && sameLearningContent(previous, next)) {
-            return;
-        }
-        writeFileAtomic(target, serializeLearningLedger([...records, next]));
+        const text = readLearningLedger(target);
+        const next = canonicalLearning({
+            ...record,
+            trusted: record.source === "user-stated",
+            ts: new Date().toISOString(),
+        });
+        const separator = text && !text.endsWith("\n") ? "\n" : "";
+        appendFileSync(target, `${separator}${JSON.stringify(next)}\n`, "utf8");
     });
 }
 
 /**
- * 删除指定类型和键的经验记录
- *
+ * 删除精确身份的全部历史行，保留其他行的原文
  * @param file 经验文件路径
  * @param identity 待删除记录的类型和键
- * @returns 删除的记录数
+ * @returns 删除的历史行数
  */
-function removeLearning(file: string, identity: {type: LearningType; key: string}): number {
+function removeLearning(file: string, identity: {type: string; key: string}): number {
     const fields = Object.keys(identity).sort();
-    if (
-        fields.length !== 2
-        || fields[0] !== "key"
-        || fields[1] !== "type"
-    ) {
+    if (fields.length !== 2 || fields[0] !== "key" || fields[1] !== "type") {
         throw new RangeError("learning: remove identity must contain exactly type and key");
     }
-    if (!LEARNING_TYPES.includes(identity.type)) {
-        throw new RangeError(`learning: illegal type "${identity.type}"`);
-    }
-    if (typeof identity.key !== "string" || !/^[a-z0-9_-]+$/.test(identity.key)) {
-        throw new RangeError(
-            "learning: key must be a string of lowercase letters, digits, hyphens, or underscores",
-        );
+    if (typeof identity.type !== "string" || !identity.type || typeof identity.key !== "string" || !identity.key) {
+        throw new RangeError("learning: remove type and key must be non-empty strings");
     }
     const target = expandTilde(file);
     return withFileLock(target, "parax-learning", () => {
-        if (!existsSync(target)) {
-            return 0;
-        }
-        const records = readLearningLedger(target);
-        const kept = records.filter((record) =>
-            record.type !== identity.type || record.key !== identity.key
-        );
-        const removed = records.length - kept.length;
+        const lines = readLearningLedger(target).match(/[^\n]*\n|[^\n]+$/g) ?? [];
+        const kept = lines.filter((line) => !parseLearningLedger(line).some((record) =>
+            record.type === identity.type && record.key === identity.key
+        ));
+        const removed = lines.length - kept.length;
         if (removed === 0) {
             return 0;
         }
         if (kept.length === 0) {
             rmSync(target, {force: true});
         } else {
-            writeFileAtomic(target, serializeLearningLedger(kept));
+            writeFileAtomic(target, kept.join(""));
         }
         return removed;
     });
 }
 
 /**
- * 判断未知值是否符合经验记录的基础结构
- *
- * @param value 待检查的值
- * @returns 符合基础结构时返回 true
- */
-function isWellFormedLearning(value: unknown): value is Learning {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        return false;
-    }
-    const record = value as Record<string, unknown>;
-    if (Object.keys(record).some((field) => !LEARNING_STORED_FIELDS.has(field))) {
-        return false;
-    }
-    if (
-        typeof record.type !== "string"
-        || typeof record.key !== "string"
-        || typeof record.insight !== "string"
-        || typeof record.ts !== "string"
-        || typeof record.confidence !== "number"
-    ) {
-        return false;
-    }
-    // 文件列表必须缺省或仅包含字符串
-    if (
-        record.files !== undefined
-        && (
-            !Array.isArray(record.files)
-            || record.files.some((file: unknown) => typeof file !== "string")
-        )
-    ) {
-        return false;
-    }
-    if (typeof record.trusted !== "boolean") {
-        return false;
-    }
-    return true;
-}
-
-/**
- * 判断经验日期是否是有效日历日期
- * @param value 待检查日期
- * @returns 日期是否符合写侧格式
- */
-function isLearningDate(value: string): boolean {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-        return false;
-    }
-    const parsed = new Date(`${value}T00:00:00Z`);
-    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}
-
-/**
- * 将经验记录序列化为固定字段顺序的 JSONL 行
- * @param record 经验记录
- * @returns 不含结尾换行的 JSON 文本
- */
-function serializeLearning(record: Learning): string {
-    return JSON.stringify(canonicalLearning(record));
-}
-
-/**
- * 构造经验账本格式错误
- * @param file 经验账本路径
- * @param reason 错误原因
- * @returns 带路径的格式错误
- */
-function malformedLedger(file: string, reason: string): Error {
-    return new Error(`learning: malformed ledger ${file}: ${reason}`);
-}
-
-/**
- * 严格解析经验账本字节和每条持久记录
+ * 逐行读出有类型和键的经验，跳过无法使用的行
  * @param text 经验账本文本
- * @param file 经验账本路径
- * @returns 已校验记录
+ * @returns 保留原有字段的记录
  */
-function parseLearningLedger(text: string, file: string): Learning[] {
-    if (
-        text.length === 0
-        || text.includes("\0")
-        || text.includes("\r")
-        || !text.endsWith("\n")
-        || text.endsWith("\n\n")
-    ) {
-        throw malformedLedger(file, "must use LF and exactly one final newline");
-    }
-
-    const lines = text.slice(0, -1).split("\n");
-    const records: Learning[] = [];
-    for (let index = 0; index < lines.length; index++) {
-        const line = lines[index]!;
-        if (line.length === 0) {
-            throw malformedLedger(file, `line ${index + 1} is blank`);
-        }
-        let value: unknown;
+function parseLearningLedger(text: string): StoredLearning[] {
+    const records: StoredLearning[] = [];
+    for (const line of text.split("\n")) {
         try {
-            value = JSON.parse(line);
+            const record = JSON.parse(line) as StoredLearning | null;
+            if (typeof record?.type === "string" && record.type && typeof record.key === "string" && record.key) {
+                records.push(record);
+            }
         } catch {
-            throw malformedLedger(file, `line ${index + 1} is not valid JSON`);
+            // 无法解析的行不参与读取结果
         }
-        if (!isWellFormedLearning(value)) {
-            throw malformedLedger(file, `line ${index + 1} has invalid or unknown fields`);
-        }
-        try {
-            validateLearning(value);
-        } catch (error) {
-            throw malformedLedger(file, `line ${index + 1}: ${(error as Error).message}`);
-        }
-        if (value.trusted !== (value.source === "user-stated")) {
-            throw malformedLedger(file, `line ${index + 1} has inconsistent trusted`);
-        }
-        if (!isLearningDate(value.ts)) {
-            throw malformedLedger(file, `line ${index + 1} has invalid ts`);
-        }
-        const canonical = canonicalLearning(value);
-        if (serializeLearning(canonical) !== line) {
-            throw malformedLedger(file, `line ${index + 1} is not canonical JSON`);
-        }
-        records.push(canonical);
     }
     return records;
 }
 
 /**
- * 读取并严格解析经验账本
+ * 读取账本原文，只有文件缺席时返回空文本
  * @param file 经验账本路径
- * @returns 已校验记录
+ * @returns 未改动的账本文本
  */
-function readLearningLedger(file: string): Learning[] {
+function readLearningLedger(file: string): string {
     const target = expandTilde(file);
-    let text: string;
     try {
-        text = readFileSync(target, "utf8");
+        return readFileSync(target, "utf8");
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return [];
+            return "";
         }
         throw new Error(`learning: cannot read ledger ${target}: ${(error as Error).message}`);
     }
-    return parseLearningLedger(text, target);
-}
-
-/**
- * 将经验记录序列化为完整账本
- * @param records 经验记录
- * @returns 带一个结尾换行的 JSONL 文本
- */
-function serializeLearningLedger(records: readonly Learning[]): string {
-    return `${records.map(serializeLearning).join("\n")}\n`;
 }
 
 // 检索结果附带的跨项目标记
-type SearchHit = Learning & {_crossProject?: boolean};
+type SearchHit = StoredLearning & {_crossProject?: boolean};
 
 /**
  * 列出其他项目的经验文件，最多返回五个
@@ -417,7 +278,7 @@ type SearchHit = Learning & {_crossProject?: boolean};
  * @returns 其他项目的经验文件路径
  */
 function crossProjectFiles(currentSlug: string): string[] {
-    // 列目录前将项目根路径展开为真实路径
+    // 展开其他项目所在目录的路径
     const root = expandTilde(dirname(projectDir(currentSlug)));
     let entries: string[];
     try {
@@ -453,17 +314,19 @@ function crossProjectFiles(currentSlug: string): string[] {
 }
 
 /**
- * 按类型和键保留日期最新的经验记录
- * @param records 已校验经验记录
- * @param keepEarlierOnSameDate 日期相同时保留先出现的记录，否则以后出现的为准
+ * 按类型和键保留时间最新的经验记录
+ * @param records 已读出的经验记录
+ * @param keepEarlierOnSameTime 时间相同时保留先出现的记录，否则以后出现的为准
  * @returns 每个类型与键组合的最新记录
  */
-function collapseLearnings<T extends Learning>(records: readonly T[], keepEarlierOnSameDate = false): T[] {
+function collapseLearnings<T extends StoredLearning>(records: readonly T[], keepEarlierOnSameTime = false): T[] {
     const byKey = new Map<string, T>();
     for (const record of records) {
-        const identity = `${record.type}::${record.key}`;
+        const identity = JSON.stringify([record.type, record.key]);
         const previous = byKey.get(identity);
-        if (!previous || record.ts > previous.ts || (!keepEarlierOnSameDate && record.ts === previous.ts)) {
+        const timestamp = Date.parse(record.ts ?? "") || 0;
+        const previousTimestamp = Date.parse(previous?.ts ?? "") || 0;
+        if (!previous || timestamp > previousTimestamp || (!keepEarlierOnSameTime && timestamp === previousTimestamp)) {
             byKey.set(identity, record);
         }
     }
@@ -471,50 +334,56 @@ function collapseLearnings<T extends Learning>(records: readonly T[], keepEarlie
 }
 
 /**
- * 汇总严格校验后的当前项目经验
+ * 汇总账本行数和可见经验的置信度、类型与来源
  * @param file 经验文件路径
- * @returns 原始数量、可见数量、平均置信度和类型分布
+ * @returns 原始行数与可见记录统计
  */
 function learningStats(file: string): {
     rawCount: number;
     visibleCount: number;
     averageConfidence: number;
-    byType: Record<LearningType, number>;
+    byType: Record<string, number>;
+    bySource: Record<string, number>;
 } {
-    const records = readLearningLedger(file);
-    const byType = Object.fromEntries(
-        LEARNING_TYPES.map((type) => [type, 0]),
-    ) as Record<LearningType, number>;
+    const text = readLearningLedger(file);
+    const records = collapseLearnings(parseLearningLedger(text));
+    const byType: Record<string, number> = Object.assign(Object.create(null),
+        Object.fromEntries(LEARNING_TYPES.map((type) => [type, 0])));
+    const bySource: Record<string, number> = Object.assign(Object.create(null),
+        Object.fromEntries([...LEARNING_SOURCES, "unknown"].map((source) => [source, 0])));
     let confidenceTotal = 0;
     for (const record of records) {
-        byType[record.type]++;
-        confidenceTotal += record.confidence;
+        byType[record.type] = (byType[record.type] ?? 0) + 1;
+        const source = record.source ?? "unknown";
+        bySource[source] = (bySource[source] ?? 0) + 1;
+        confidenceTotal += record.confidence ?? 0;
     }
     return {
-        rawCount: records.length,
-        visibleCount: collapseLearnings(records).length,
+        rawCount: text.split("\n").filter((line) => line.trim()).length,
+        visibleCount: records.length,
         averageConfidence: records.length === 0
             ? 0
-            : Number((confidenceTotal / records.length).toFixed(2)),
+            : Number((confidenceTotal / records.length).toFixed(1)),
         byType,
+        bySource,
     };
 }
 
 /**
  * 计算经验记录随时间衰减后的置信度
- *
  * @param record 经验记录
- * @param now 用于计算记录年龄的当前时间
- * @returns 有效置信度
+ * @param now 当前时间
+ * @returns 用于排序和展示的有效置信度
  */
-function effectiveConfidence(record: Learning, now: Date): number {
+function effectiveConfidence(record: StoredLearning, now: Date): number {
+    const confidence = record.confidence || 5;
     const decays = record.source === "observed" || record.source === "inferred";
-    if (!decays) {
-        return record.confidence;
+    if (!decays || !record.ts) {
+        return confidence;
     }
     const timestamp = new Date(record.ts).getTime();
     const days = Math.max(0, Math.floor((now.getTime() - timestamp) / 86_400_000));
-    return Math.max(0, record.confidence - Math.floor(days / 30));
+    return Number.isFinite(days) ? Math.max(0, confidence - Math.floor(days / 30)) : confidence;
 }
 
 /**
@@ -534,13 +403,13 @@ function searchLearnings(
     },
 ): Array<SearchHit & {_effectiveConfidence: number}> {
     const now = new Date();
-    const records: SearchHit[] = collapseLearnings(readLearningLedger(file));
+    const records: SearchHit[] = collapseLearnings(parseLearningLedger(readLearningLedger(file)));
     for (const other of options.crossProjectFiles ?? []) {
         // 跨项目记录必须显式标记为可信，先逐条筛掉不可信的，再取该项目每个类型与键的最新记录
-        records.push(...collapseLearnings(readLearningLedger(other).filter((record) => record.trusted === true))
+        records.push(...collapseLearnings(parseLearningLedger(readLearningLedger(other)).filter((record) => record.trusted === true))
             .map((record) => ({...record, _crossProject: true})));
     }
-    // 跨项目合并时只有日期更新的记录才替换，同一天的保留当前项目或先列出的项目
+    // 跨项目合并时只用更新时间替换，相同时间保留当前项目或先列出的项目
     let list = collapseLearnings(records, true);
     if (options.type) {
         list = list.filter((record) => record.type === options.type);
@@ -551,7 +420,7 @@ function searchLearnings(
             list = list.filter((record) => {
                 const haystacks = [
                     record.key.toLowerCase(),
-                    record.insight.toLowerCase(),
+                    (record.insight ?? "").toLowerCase(),
                     ...(record.files ?? []).map((file) => file.toLowerCase()),
                 ];
                 return tokens.some((token) => (
@@ -566,7 +435,7 @@ function searchLearnings(
         if (confidenceDifference !== 0) {
             return confidenceDifference;
         }
-        return new Date(right.ts).getTime() - new Date(left.ts).getTime();
+        return (Date.parse(right.ts ?? "") || 0) - (Date.parse(left.ts ?? "") || 0);
     });
     // 为每条结果附加有效置信度
     return list.slice(0, options.limit).map((record) => ({
@@ -785,7 +654,7 @@ function dispatch(argv: readonly string[]): number {
             }
             const identity = parsed as Record<string, unknown>;
             try {
-                const removed = removeLearning(file, identity as {type: LearningType; key: string});
+                const removed = removeLearning(file, identity as {type: string; key: string});
                 process.stdout.write(`REMOVED: ${removed}\n`);
             } catch (error) {
                 process.stderr.write(`${(error as Error).message}\n`);

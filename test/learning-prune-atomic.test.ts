@@ -3,6 +3,7 @@
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -144,7 +145,7 @@ describe("learning removal", () => {
 
         for (const input of [
             "{",
-            {type: "unknown", key: "keep-key"},
+            {key: "keep-key"},
             {type: "pattern", key: ""},
             {type: "pattern", key: "keep-key", unexpected: true},
         ]) {
@@ -152,18 +153,18 @@ describe("learning removal", () => {
             expect(readFileSync(file, "utf8")).toBe(original);
         }
     });
-    test("rejects a malformed existing ledger without changing it", () => {
+    test("preserves skipped lines when removing the only usable record", () => {
         const original = `${record("pattern", "keep-key", "keep", 8, "user-stated", "2026-01-02")}\nnot-json\n`;
         writeFileSync(file, original);
 
         const result = remove({type: "pattern", key: "keep-key"});
 
-        expect(result.status).not.toBe(0);
-        expect(result.stderr).toContain("learning: malformed ledger");
-        expect(readFileSync(file, "utf8")).toBe(original);
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toBe("REMOVED: 1\n");
+        expect(readFileSync(file, "utf8")).toBe("not-json\n");
     });
 
-    test("removing the final record leaves no empty malformed ledger", () => {
+    test("removing the final line removes the ledger file", () => {
         const original = `${record("pattern", "last-key", "last", 8, "user-stated", "2026-01-02")}\n`;
         writeFileSync(file, original);
 
@@ -173,6 +174,54 @@ describe("learning removal", () => {
         expect(result.stdout).toContain("REMOVED: 1");
         expect(existsSync(file)).toBe(false);
     });
+
+    test("matches raw identities and preserves unrelated original bytes", () => {
+        const otherType = '{ "type": "tool", "key": "Legacy Key::1", "insight": "keep" }\r\n';
+        const otherKey = '{"type":"legacy","key":"different"}';
+        const target = '{"key":"Legacy Key::1","type":"legacy"}\n';
+        const remainder = otherType + "\nnot-json\n" + otherKey;
+        writeFileSync(file, target + otherType + target + "\nnot-json\n" + otherKey);
+        const result = remove({type: "legacy", key: "Legacy Key::1"});
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toBe("REMOVED: 2\n");
+        expect(readFileSync(file, "utf8")).toBe(remainder);
+        expect(remove({type: "legacy", key: "Legacy Key::1"}).stdout).toBe("REMOVED: 0\n");
+        expect(readFileSync(file, "utf8")).toBe(remainder);
+    });
+
+    test("reports unreadable ledgers and failed appends without claiming success", () => {
+        const original = `${record("pattern", "keep-key", "keep", 8, "user-stated", "2026-01-02")}\n`;
+        writeFileSync(file, original);
+        const input = JSON.stringify({type: "tool", key: "new-row", insight: "new", confidence: 8});
+        for (const [mode, commands] of [[0o000, ["search", "stats", "log", "remove"]], [0o400, ["log"]]] as const) {
+            chmodSync(file, mode);
+            try {
+                for (const command of commands) {
+                    const result = spawnSync("bun", [CLI, command], {cwd: repo, encoding: "utf8", timeout: 10_000,
+                        env: {...process.env, HOME: home}, input: command === "remove" ? '{"type":"pattern","key":"keep-key"}' : input});
+                    expect(result.status).not.toBe(0);
+                    expect(result.stderr).toMatch(/cannot read ledger|EACCES/);
+                    expect(result.stdout).toBe("");
+                }
+            } finally {
+                chmodSync(file, 0o600);
+            }
+            expect(readFileSync(file, "utf8")).toBe(original);
+        }
+    });
+
+    test("reports a held lock and preserves the original records", () => {
+        const original = `${record("pattern", "keep-key", "keep", 8, "user-stated", "2026-01-02")}\n`;
+        writeFileSync(file, original);
+        const lock = `${file}.lock`;
+        mkdirSync(lock);
+        writeFileSync(join(lock, "owner.json"), JSON.stringify({pid: process.pid, token: "test-owner", createdAt: Date.now()}));
+        const result = remove({type: "pattern", key: "keep-key"});
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("timed out waiting for lock");
+        expect(result.stdout).toBe("");
+        expect(readFileSync(file, "utf8")).toBe(original);
+    }, 10_000);
 
     test("serializes removal with a concurrent append", async () => {
         const target = record("pitfall", "stale-key", "stale", 4, "observed", "2026-01-01");

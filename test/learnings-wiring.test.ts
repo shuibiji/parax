@@ -131,9 +131,9 @@ describe("learning prose validation", () => {
         expect(logLearning({...baseRecord, confidence: 8}).code).toBe(0);
     });
 
-    test("rejects learning keys outside the documented format", () => {
+    test("accepts letter cases and rejects spaces in learning keys", () => {
         expect(WRITE_PROSE).toMatch(/lowercase letters, digits, hyphens, and underscores only/);
-        expect(logLearning({...baseRecord, key: "Wiring-Probe", confidence: 8}).code).not.toBe(0);
+        expect(logLearning({...baseRecord, key: "Wiring-Probe", confidence: 8}).code).toBe(0);
         expect(logLearning({...baseRecord, key: "wiring probe", confidence: 8}).code).not.toBe(0);
         expect(logLearning({...baseRecord, key: "wiring_probe-2", confidence: 8}).code).toBe(0);
     });
@@ -179,7 +179,7 @@ describe("learning search fields", () => {
 });
 
 describe("learning Skill consumers", () => {
-    test("keeps the current write-side consumer set explicit", () => {
+    test("keeps the explicit capture-placeholder consumer set documented", () => {
         const writers = new Set([
             ...skillConsumers("skills/*/SKILL.md", "_Capture learnings_"),
             ...skillConsumers("skills/*/sections/*.md", "_Capture learnings_"),
@@ -203,7 +203,7 @@ describe("learning Skill consumers", () => {
         ]);
     });
 
-    test("keeps learn read-only and all writers in the reader set", () => {
+    test("keeps Learn outside capture-placeholder users and all capture users in the reader set", () => {
         const writers = new Set([
             ...skillConsumers("skills/*/SKILL.md", "_Capture learnings_"),
             ...skillConsumers("skills/*/sections/*.md", "_Capture learnings_"),

@@ -120,7 +120,7 @@ describe("search parses flags strictly", () => {
     });
 });
 
-describe("stats reads the strict ledger through the production parser", () => {
+describe("stats summarizes visible records through the production reader", () => {
     test("returns a closed summary and rejects positional arguments", () => {
         expect(LEARNING_SUBCOMMANDS).toContain("stats");
         expect(run(["stats", "legacy-slug"])).toBe(1);
@@ -137,6 +137,7 @@ describe("stats reads the strict ledger through the production parser", () => {
             "visibleCount",
             "averageConfidence",
             "byType",
+            "bySource",
         ]);
         expect(stats.rawCount).toBeGreaterThanOrEqual(1);
         expect(stats.visibleCount).toBeGreaterThanOrEqual(1);
@@ -150,6 +151,66 @@ describe("stats reads the strict ledger through the production parser", () => {
             "investigation",
         ]);
         expect((stats.byType as Record<string, number>).pattern).toBeGreaterThanOrEqual(1);
+    });
+});
+
+describe("visible learning statistics", () => {
+    test("counts raw rows separately from visible types sources and confidence", () => {
+        const env = {PARAX_PROJECT_SLUG: "stats-visibility"};
+        const file = join(HOME, ".parax", "projects", env.PARAX_PROJECT_SLUG, "learnings.jsonl");
+        mkdirSync(join(file, ".."), {recursive: true});
+        const rows = [
+            {type: "pattern", key: "same", insight: "old", confidence: 10, source: "observed", trusted: false, ts: "2026-01-01T00:00:00.000Z"},
+            {type: "pattern", key: "same", insight: "new", confidence: 7, source: "user-stated", trusted: true, ts: "2026-02-01T00:00:00.000Z"},
+            {type: "tool", key: "missing-score", insight: "legacy"},
+            {type: "tool", key: "zero-score", confidence: 0, source: "inferred"},
+            {type: "__proto__", key: "custom-a", confidence: 8, source: "constructor"},
+            {type: "constructor", key: "custom-b", confidence: 8, source: "__proto__"},
+            {type: "a::b", key: "c", confidence: 6, source: "cross-model"},
+            {type: "a", key: "b::c", confidence: 3, source: "observed"},
+        ];
+        const original = rows.map((row) => JSON.stringify(row)).join("\n") + '\nnot-json\n{"type":"tool"}\n{}\n\n';
+        writeFileSync(file, original);
+        const result = runResult(["stats"], undefined, env);
+        expect(result.status, result.stderr).toBe(0);
+        const stats = JSON.parse(result.stdout);
+        expect(stats.rawCount).toBe(11);
+        expect(stats.visibleCount).toBe(7);
+        expect(stats.averageConfidence).toBe(4.6);
+        expect(stats.byType).toEqual({pattern: 1, pitfall: 0, preference: 0, architecture: 0,
+            tool: 2, operational: 0, investigation: 0, ["__proto__"]: 1, constructor: 1, "a::b": 1, a: 1});
+        expect(stats.bySource).toEqual({observed: 1, "user-stated": 1, inferred: 1,
+            "cross-model": 1, unknown: 1, constructor: 1, ["__proto__"]: 1});
+        for (const distribution of [stats.byType, stats.bySource]) {
+            expect(Object.values(distribution).reduce<number>((sum, count) => sum + Number(count), 0)).toBe(stats.visibleCount);
+        }
+        const search = runResult(["search", "--limit", "100"], undefined, env);
+        expect(search.status, search.stderr).toBe(0);
+        expect(JSON.parse(search.stdout)).toHaveLength(stats.visibleCount);
+        expect(readFileSync(file, "utf8")).toBe(original);
+    });
+
+    test("reports true empty and skipped-only ledgers without changing them", () => {
+        const env = {PARAX_PROJECT_SLUG: "stats-empty"};
+        const dir = join(HOME, ".parax", "projects", env.PARAX_PROJECT_SLUG);
+        const file = join(dir, "learnings.jsonl");
+        for (const text of [null, "", "not-json\n{}\n\n"]) {
+            if (text !== null) {
+                mkdirSync(dir, {recursive: true});
+                writeFileSync(file, text);
+            }
+            const result = runResult(["stats"], undefined, env);
+            expect(result.status, result.stderr).toBe(0);
+            const stats = JSON.parse(result.stdout);
+            expect(stats.rawCount).toBe(text ? 2 : 0);
+            expect(stats.visibleCount).toBe(0);
+            expect(stats.averageConfidence).toBe(0);
+            expect(Object.values(stats.byType).every((count) => count === 0)).toBe(true);
+            expect(Object.values(stats.bySource).every((count) => count === 0)).toBe(true);
+            if (text !== null) {
+                expect(readFileSync(file, "utf8")).toBe(text);
+            }
+        }
     });
 });
 

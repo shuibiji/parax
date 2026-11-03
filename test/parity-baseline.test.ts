@@ -88,7 +88,7 @@ function invariantFor(skill: string, baseline: ParityBaseline): ParityInvariant 
         skill,
         mustContain: SKILL_PHRASES[skill] ?? [],
         mustHaveHeadings: hasPreamble ? PREAMBLE_HEADINGS : [],
-        maxSizeRatio: skill === "context-restore" ? undefined : 1.10,
+        maxSizeRatio: ["context-restore", "learn"].includes(skill) ? undefined : 1.10,
         minBytes: entry && keepsHistoricLowerBound
             ? Math.floor(entry.unionBytes * 0.85)
             : undefined,

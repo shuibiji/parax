@@ -2,7 +2,7 @@
  * @fileoverview 通过隔离子进程验证经验检索的参数解析与筛选语义
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
-import {chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -14,12 +14,12 @@ let OTHER_FILE = "";
 let OTHER_TEXT = "";
 
 /**
- * 计算指定天数前的 ISO 日期
+ * 计算指定天数前的 UTC 时间
  * @param days 距今天数
- * @returns yyyy-mm-dd 格式的日期
+ * @returns 完整 UTC 时间戳
  */
 function daysAgo(days: number): string {
-    return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    return new Date(Date.now() - days * 86_400_000).toISOString();
 }
 
 /**
@@ -158,19 +158,31 @@ describe("learning search semantics", () => {
     });
 
     test("cross-project search requires explicit trusted user input", () => {
-        const keys = search("--cross-project").map((row) => row.key);
-        expect(keys).toContain("other-user-stated");
-        expect(keys).not.toContain("other-observed");
+        const legacy = [undefined, "true", 1, null].map((trusted, index) => ({
+            type: "tool", key: `not-boolean-true-${index}`, insight: "legacy trust marker",
+            confidence: 8, source: "user-stated", trusted, ts: daysAgo(1),
+        }));
+        writeFileSync(OTHER_FILE, OTHER_TEXT + legacy.map((row) => JSON.stringify(row)).join("\n") + "\n");
+        try {
+            const keys = search("--cross-project").map((row) => row.key);
+            expect(keys).toContain("other-user-stated");
+            expect(keys).not.toContain("other-observed");
+            for (const row of legacy) {
+                expect(keys).not.toContain(row.key);
+            }
+        } finally {
+            writeFileSync(OTHER_FILE, OTHER_TEXT);
+        }
     });
 
-    test("rejects a malformed cross-project ledger instead of using partial results", () => {
+    test("skips malformed cross-project lines and keeps trusted records", () => {
         const malformed = `${OTHER_TEXT}not-json\n`;
         expect(malformed, "Cross-project mutation did not change the fixture").not.toBe(OTHER_TEXT);
         writeFileSync(OTHER_FILE, malformed);
         try {
             const result = runSearch("--cross-project");
-            expect(result.status).not.toBe(0);
-            expect(result.stderr).toContain("learning: malformed ledger");
+            expect(result.status, result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout).map((row: {key: string}) => row.key)).toContain("other-user-stated");
         } finally {
             writeFileSync(OTHER_FILE, OTHER_TEXT);
         }
@@ -229,6 +241,73 @@ describe("learning search semantics", () => {
     });
 });
 
+describe("learning visibility and score defaults", () => {
+    test("selects before filtering and handles sparse scores sources and future dates", () => {
+        const file = join(DIR, "learnings.jsonl");
+        const original = readFileSync(file, "utf8");
+        const timestamp = "2026-01-01T00:00:00.000Z";
+        const rows = [
+            {type: "tool", key: "updated", insight: "obsolete-only", confidence: 10, ts: timestamp},
+            {type: "tool", key: "updated", insight: "current-only", confidence: 6, ts: timestamp},
+            {type: "pattern", key: "future", insight: "future", confidence: 8, source: "observed", ts: daysAgo(-60)},
+            {type: "tool", key: "missing-score", insight: "missing"},
+            {type: "tool", key: "zero-score", confidence: 0},
+            {type: "custom", key: "unknown-source", confidence: 8, source: "legacy", ts: daysAgo(365)},
+            {type: "tool", key: "default-decay", source: "observed", ts: daysAgo(60)},
+            {type: "tool", key: "floor", confidence: 1, source: "inferred", ts: daysAgo(365)},
+            {type: "tool", key: "before-period", confidence: 7, source: "observed", ts: daysAgo(29)},
+            {type: "tool", key: "newer-tie", confidence: 6, ts: "2026-02-01T00:00:00.000Z"},
+            {type: "tool", key: "older-tie", confidence: 6, ts: "2026-01-01T00:00:00.000Z"},
+        ];
+        try {
+            writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n") + "\ninvalid\n");
+            const hits = search("--limit", "100");
+            expect(hits).toHaveLength(10);
+            expect(search("--query", "obsolete-only")).toEqual([]);
+            expect(search("--query", "CURRENT-ONLY")[0]?.key).toBe("updated");
+            const scores = Object.fromEntries(hits.map((row) => [row.key, row._effectiveConfidence]));
+            expect(scores).toMatchObject({future: 8, "missing-score": 5, "zero-score": 5,
+                "unknown-source": 8, "default-decay": 3, floor: 0, "before-period": 7});
+            const keys = hits.map((row) => row.key);
+            expect(keys.indexOf("newer-tie")).toBeLessThan(keys.indexOf("older-tie"));
+            expect(search("--limit", "2")).toEqual(hits.slice(0, 2));
+            expect(search()).toHaveLength(10);
+        } finally {
+            writeFileSync(file, original);
+        }
+    });
+});
+
+describe("chronological learning timestamps", () => {
+    test("selects and ranks equivalent timestamp spellings by time", () => {
+        const file = join(DIR, "learnings.jsonl");
+        const original = readFileSync(file, "utf8");
+        const rows = [
+            {type: "tool", key: "same", insight: "older", confidence: 2, source: "user-stated", trusted: true, ts: "2026-05-01T00:00:00Z"},
+            {type: "tool", key: "same", insight: "newer", confidence: 9, source: "user-stated", trusted: true, ts: "2026-05-01T00:00:00.001Z"},
+            {type: "pattern", key: "older-distinct", insight: "older item", confidence: 7, source: "user-stated", trusted: true, ts: "2026-05-01T00:00:00Z"},
+            {type: "pattern", key: "newer-distinct", insight: "newer item", confidence: 7, source: "user-stated", trusted: true, ts: "2026-05-01T00:00:00.001Z"},
+            {type: "preference", key: "same-instant", insight: "first spelling", confidence: 3, source: "user-stated", trusted: true, ts: "2026-05-01T00:00:00Z"},
+            {type: "preference", key: "same-instant", insight: "later spelling", confidence: 6, source: "user-stated", trusted: true, ts: "2026-05-01T00:00:00.000+00:00"},
+        ];
+        try {
+            writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
+            const hits = search();
+            expect(hits.find((row) => row.key === "same")?.insight).toBe("newer");
+            expect(hits.find((row) => row.key === "same-instant")?.insight).toBe("later spelling");
+            const keys = hits.map((row) => row.key);
+            expect(keys.indexOf("newer-distinct")).toBeLessThan(keys.indexOf("older-distinct"));
+            const stats = Bun.spawnSync(["bun", "bin/parax-learning.ts", "stats"], {
+                cwd: ROOT, env: {...process.env, HOME, PARAX_STATE_ROOT: join(HOME, ".parax")}, stdout: "pipe", stderr: "pipe",
+            });
+            expect(stats.exitCode, stats.stderr.toString()).toBe(0);
+            expect(JSON.parse(stats.stdout.toString())).toMatchObject({rawCount: 6, visibleCount: 4, averageConfidence: 7.3});
+        } finally {
+            writeFileSync(file, original);
+        }
+    });
+});
+
 describe("cross-project merge", () => {
     test("drops untrusted rows before keeping the newest row for each type and key across projects", () => {
         const home = mkdtempSync(join(tmpdir(), "parax-search-merge-"));
@@ -258,7 +337,7 @@ describe("cross-project merge", () => {
         }
     });
 
-    test("keeps the current project row over a same-day cross-project row while a later same-day row in one project replaces the earlier one", () => {
+    test("keeps the current project on equal timestamps with different spellings and the last row within each project", () => {
         const home = mkdtempSync(join(tmpdir(), "parax-search-same-day-"));
         try {
             const current = join(home, ".parax", "projects", SLUG);
@@ -267,8 +346,8 @@ describe("cross-project merge", () => {
             mkdirSync(other, {recursive: true});
             const today = daysAgo(0);
             writeFileSync(join(current, "learnings.jsonl"), `${[
-                {type: "tool", key: "same-day", insight: "current first", confidence: 8, source: "user-stated", trusted: true, ts: today},
-                {type: "tool", key: "same-day", insight: "current update", confidence: 8, source: "user-stated", trusted: true, ts: today},
+                {type: "tool", key: "same-day", insight: "current first", confidence: 8, source: "user-stated", trusted: true, ts: today.replace("Z", "+00:00")},
+                {type: "tool", key: "same-day", insight: "current update", confidence: 8, source: "user-stated", trusted: true, ts: today.replace("Z", "+00:00")},
             ].map((row) => JSON.stringify(row)).join("\n")}\n`);
             writeFileSync(join(other, "learnings.jsonl"), `${JSON.stringify({type: "tool", key: "same-day", insight: "other same day", confidence: 8, source: "user-stated", trusted: true, ts: today})}\n`);
             const child = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", "--cross-project"], {

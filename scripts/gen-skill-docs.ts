@@ -114,7 +114,7 @@ export const SKILL_PREAMBLE_TIERS = {
     "design-shotgun": 2,
     freeze: null,
     implement: 2,
-    learn: 1,
+    learn: 2,
     plan: 2,
     "plan-case-review": 2,
     "plan-design-review": 2,
