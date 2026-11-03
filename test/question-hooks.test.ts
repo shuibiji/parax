@@ -256,6 +256,19 @@ describe("Claude AskUserQuestion hooks", () => {
             .toContain("corrupt preferences file");
     });
 
+    test("does not switch projects when the event working directory is missing", () => {
+        writeConfig("true");
+        writePreference("plan-publication-approve", "never-ask");
+        const input = {
+            tool_name: "AskUserQuestion", cwd: join(repo, "missing"),
+            tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])]},
+            tool_response: {answers: [{option_label: "Accept (recommended)"}]},
+        };
+        expectPassThrough(runHook(PREFERENCE_HOOK, input));
+        expect(runHook(LOG_HOOK, input).status).toBe(0);
+        expect(() => readFileSync(logFile())).toThrow();
+    });
+
     test("always-ask preference passes the question through instead of denying it", () => {
         writeConfig("true");
         writePreference("plan-publication-approve", "always-ask");
@@ -266,9 +279,10 @@ describe("Claude AskUserQuestion hooks", () => {
     test("does not auto-decide unregistered, one-way-looking, split, or ambiguous recommendations", () => {
         writeConfig("true");
         for (const q of [
-            question("not-registered-one-way", ["Delete (recommended)", "Keep"]),
+            question("not-registered-one-way", ["Delete (recommended)", "Keep"], "Delete these files?"),
             question("plan-publication-approve-split-1", ["Accept (recommended)", "Revise"]),
             question("plan-publication-approve", ["Accept (recommended)", "Keep (recommended)"]),
+            question("plan-publication-approve", ["Accept (recommended)", "Accept"]),
             question("plan-publication-approve", ["Accept", "Revise"], "Recommendation: Neither option"),
         ]) {
             writePreference(q.question.match(/parax-qid:([a-z0-9-]{1,64})/i)?.[1]?.toLowerCase() ?? "", "never-ask");
@@ -278,7 +292,9 @@ describe("Claude AskUserQuestion hooks", () => {
 
     test("a registered one-way question passes through even with never-ask", () => {
         writeConfig("true");
-        writePreference("ship-test-failure-triage", "never-ask");
+        const file = join(state, "projects", slug, "question-preferences.json");
+        mkdirSync(join(state, "projects", slug), {recursive: true});
+        writeFileSync(file, `${JSON.stringify({"ship-test-failure-triage": "never-ask"}, null, 2)}\n`);
         expectPassThrough(runHook(PREFERENCE_HOOK, {
             tool_name: "AskUserQuestion",
             cwd: repo,
@@ -340,22 +356,70 @@ describe("Claude AskUserQuestion hooks", () => {
         }
     });
 
-    test("never auto-decides a question id that only exists on Object.prototype", () => {
+    test("does not treat prototype properties as saved preferences", () => {
         writeConfig("true");
-        /*
-         * 登记表是普通对象字面量，带着 Object.prototype
-         * 按下标取 "constructor" 能拿到原型上的函数，但它从没登记过，
-         * 不知道是单向还是双向的问题必须照常弹出
-         */
-        writePreference("constructor", "never-ask");
-        const input = {
-            session_id: "session-proto",
+        expectPassThrough(runHook(PREFERENCE_HOOK, {
             tool_name: "AskUserQuestion",
-            tool_use_id: "proto-tool",
             cwd: repo,
             tool_input: {questions: [question("constructor", ["Accept (recommended)", "Revise"])]},
-        };
-        expectPassThrough(runHook(PREFERENCE_HOOK, input));
+        }));
+    });
+
+    test("uses the same keyword classification as the CLI for marked unregistered questions", () => {
+        writeConfig("true");
+        writePreference("adhoc-choice", "never-ask");
+        for (const [summary, automatic] of [["Choose a display format", true], ["Delete the project files", false]] as const) {
+            const result = runHook(PREFERENCE_HOOK, {
+                tool_name: "AskUserQuestion",
+                cwd: repo,
+                tool_input: {questions: [question("adhoc-choice", ["Accept (recommended)", "Revise"], summary)]},
+            });
+            expect(result.status).toBe(0);
+            if (automatic) {
+                expect(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
+            } else {
+                expectPassThrough(result);
+            }
+        }
+    });
+
+    test("passes the whole call through when any question lacks a usable recommendation", () => {
+        writeConfig("true");
+        writePreference("adhoc-choice", "never-ask");
+        expectPassThrough(runHook(PREFERENCE_HOOK, {
+            tool_name: "AskUserQuestion", cwd: repo,
+            tool_input: {questions: [
+                question("adhoc-choice", ["Accept (recommended)", "Revise"]),
+                question("adhoc-choice", ["Accept", "Revise"]),
+            ]},
+        }));
+        expect(() => readFileSync(logFile())).toThrow();
+    });
+
+    test("reports an automatic-decision log failure in the hook reason", () => {
+        writeConfig("true");
+        writePreference("plan-publication-approve", "never-ask");
+        mkdirSync(logFile());
+        const result = hookOutput(PREFERENCE_HOOK, {
+            tool_name: "AskUserQuestion", cwd: repo,
+            tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])]},
+        }) as {hookSpecificOutput: {permissionDecisionReason: string}};
+        expect(result.hookSpecificOutput.permissionDecisionReason).toContain("log failed");
+        expect(result.hookSpecificOutput.permissionDecisionReason).toContain(logFile());
+    });
+
+    test("captures a native free-text answer without requiring an annotation", () => {
+        writeConfig("true");
+        const q = question("plan-publication-approve", ["Accept (recommended)", "Revise"]);
+        expect(runHook(LOG_HOOK, {
+            tool_name: "AskUserQuestion", cwd: repo,
+            tool_input: {questions: [q]},
+            tool_response: {answers: {[q.question]: "Please explain the second option first"}},
+        }).status).toBe(0);
+        expect(JSON.parse(readFileSync(logFile(), "utf8"))).toMatchObject({
+            source: "auq-other", user_choice: "Please explain the second option first",
+            free_text: "Please explain the second option first",
+        });
     });
 
     test("question-log accepts the real Claude Code answers-object response shape", () => {

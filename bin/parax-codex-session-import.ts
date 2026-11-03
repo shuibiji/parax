@@ -262,7 +262,7 @@ function selectedOption(
     const letter = /^\s*([A-Z])\b/.exec(answer)?.[1];
     if (letter) {
         const selected = options.find((option) => option.letter === letter);
-        return (selected?.label ?? letter).slice(0, 64);
+        return (selected?.label ?? answer).slice(0, 64);
     }
     const lower = answer.toLowerCase();
     const selected = options.find((option) => lower.includes(option.label.toLowerCase().slice(0, 12)));
@@ -363,7 +363,7 @@ function importSession(path: string): ImportCounts {
     }
     if (!parsed.meta) {
         process.stderr.write(`parax-codex-session-import: no session_meta in ${path}\n`);
-        return {imported: 0, deduped: 0, failed: 0};
+        return {imported: 0, deduped: 0, failed: 1};
     }
 
     const rawSessionId = typeof parsed.meta.id === "string" ? parsed.meta.id : basename(path);
@@ -379,7 +379,7 @@ function importSession(path: string): ImportCounts {
             [process.execPath, QUESTION_LOG_BIN, JSON.stringify(question)],
             {
                 cwd,
-                env: process.env,
+                env: {...process.env, PARAX_PROJECT_SLUG: undefined},
                 stdout: "pipe",
                 stderr: "pipe",
             },

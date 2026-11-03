@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 管理项目问题日志的严格 JSONL 读写和统计
+ * @fileoverview 管理项目问题日志的逐行读取、原子追加和统计
  */
 
-import {existsSync, readFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {homedir} from "node:os";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
@@ -122,7 +122,7 @@ function fail(message: string): never {
  * @param persisted 是否正在解析持久记录
  */
 function reject(message: string, persisted: boolean): never {
-    fail(persisted ? `corrupt question log: ${message}` : message);
+    throw new Error(persisted ? `invalid question record: ${message}` : message);
 }
 
 /**
@@ -171,7 +171,11 @@ function normalizeTimestamp(value: unknown, persisted: boolean): string {
     ) {
         reject("ts must be a valid UTC ISO 8601 timestamp", persisted);
     }
-    return parsed.toISOString();
+    const timestamp = parsed.toISOString();
+    if (persisted && timestamp !== value) {
+        reject("ts must use UTC milliseconds", true);
+    }
+    return timestamp;
 }
 
 /**
@@ -197,6 +201,9 @@ function boundedText(
         reject(`${field} contains invalid control characters`, persisted);
     }
     const normalized = value.replace(/\n+/g, " ").slice(0, limit);
+    if (persisted && normalized !== value) {
+        reject(`${field} must already be normalized`, true);
+    }
     if (required && normalized.length === 0) {
         reject(`${field} required`, persisted);
     }
@@ -290,6 +297,9 @@ function validateRecord(value: unknown, persisted: boolean): QuestionLogRecord {
             reject("question_event_id must be a UUID v4", persisted);
         }
         normalized.question_event_id = input.question_event_id.toLowerCase();
+        if (persisted && normalized.question_event_id !== input.question_event_id) {
+            reject("question_event_id must be lowercase", true);
+        }
     }
     if (input.free_text !== undefined) {
         normalized.free_text = boundedText(input.free_text, "free_text", 300, false, persisted);
@@ -363,55 +373,29 @@ function validateRecord(value: unknown, persisted: boolean): QuestionLogRecord {
 }
 
 /**
- * 序列化完整问题日志
- * @param records 已校验记录
- * @returns 规范 JSONL 字节
- */
-function serializeRecords(records: readonly QuestionLogRecord[]): string {
-    return `${records.map((record) => JSON.stringify(record)).join("\n")}\n`;
-}
-
-/**
- * 严格读取完整问题日志
+ * 逐行读取问题记录并保留文件原文
  * @param file 日志文件路径
- * @returns 已校验记录
+ * @returns 原文和有效记录；缺席时原文为 undefined
  */
-function readRecords(file: string): QuestionLogRecord[] {
-    if (!existsSync(file)) {
-        return [];
-    }
+function readRecords(file: string): {text: string | undefined; records: QuestionLogRecord[]} {
     let text: string;
     try {
         text = readFileSync(file, "utf8");
-    } catch {
-        fail(`corrupt question log: cannot read ${file}`);
-    }
-    if (
-        text.length === 0
-        || text.includes("\0")
-        || text.includes("\r")
-        || !text.endsWith("\n")
-        || text.endsWith("\n\n")
-    ) {
-        fail(`corrupt question log: must use LF and exactly one final newline: ${file}`);
-    }
-    const lines = text.slice(0, -1).split("\n");
-    if (lines.some((line) => line.length === 0)) {
-        fail(`corrupt question log: blank records are not allowed: ${file}`);
-    }
-    const records = lines.map((line, index) => {
-        let parsed: unknown;
-        try {
-            parsed = JSON.parse(line);
-        } catch {
-            fail(`corrupt question log: invalid JSON at line ${index + 1}: ${file}`);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return {text: undefined, records: []};
         }
-        return validateRecord(parsed, true);
-    });
-    if (serializeRecords(records) !== text) {
-        fail(`corrupt question log: bytes are not canonical: ${file}`);
+        throw new Error(`cannot read question log ${file}: ${(error as Error).message}`);
     }
-    return records;
+    const records: QuestionLogRecord[] = [];
+    for (const line of text.split("\n")) {
+        try {
+            records.push(validateRecord(JSON.parse(line), true));
+        } catch {
+            // 坏行不参与读取结果，写入时仍保留原文
+        }
+    }
+    return {text, records};
 }
 
 /**
@@ -435,7 +419,7 @@ function isDuplicate(
 }
 
 /**
- * 构建严格问题统计
+ * 按问题聚合有效记录
  * @param records 完整日志记录
  * @returns 排序后的问题统计
  */
@@ -466,7 +450,7 @@ function buildStats(records: readonly QuestionLogRecord[]): QuestionLogStatsRow[
         }
     }
     return [...byId.values()].sort((left, right) => (
-        right.count - left.count || left.question_id.localeCompare(right.question_id)
+        right.count - left.count || (left.question_id < right.question_id ? -1 : left.question_id > right.question_id ? 1 : 0)
     ));
 }
 
@@ -484,12 +468,16 @@ function writeRecord(input: string): void {
     const candidate = validateRecord(parsed, false);
     const file = questionLogFile();
     const duplicate = withFileLock(file, "parax-question-log", () => {
-        const records = readRecords(file);
+        const {text, records} = readRecords(file);
         if (isDuplicate(records, candidate)) {
             return true;
         }
-        writeFileAtomic(file, serializeRecords([...records, candidate]));
-        readRecords(file);
+        const line = `${JSON.stringify(candidate)}\n`;
+        const separator = text && !text.endsWith("\n") ? "\n" : "";
+        writeFileAtomic(file, `${text ?? ""}${separator}${line}`);
+        if (JSON.stringify(readRecords(file).records.at(-1)) !== JSON.stringify(candidate)) {
+            throw new Error(`question log readback mismatch: ${file}`);
+        }
         return false;
     });
     if (duplicate) {
@@ -498,25 +486,24 @@ function writeRecord(input: string): void {
 }
 
 /**
- * 严格读取并输出问题日志
+ * 输出逐行校验通过的问题记录
  */
 function outputRecords(): void {
     const file = questionLogFile();
-    const records = withFileLock(file, "parax-question-log read", () => readRecords(file));
+    const {records} = withFileLock(file, "parax-question-log read", () => readRecords(file));
     process.stdout.write(`${JSON.stringify(records)}\n`);
 }
 
 /**
- * 严格读取并输出问题统计
+ * 输出有效问题记录的统计
  */
 function outputStats(): void {
     const file = questionLogFile();
     const result = withFileLock(file, "parax-question-log stats", () => {
-        const exists = existsSync(file);
-        const records = readRecords(file);
+        const {text, records} = readRecords(file);
         const rows = buildStats(records);
         return {
-            status: exists ? "ready" : "absent",
+            status: text === undefined ? "absent" : "ready",
             log_path: file,
             record_count: records.length,
             question_count: rows.length,
@@ -555,5 +542,9 @@ function dispatch(argv: readonly string[]): void {
 }
 
 if (import.meta.main) {
-    dispatch(process.argv.slice(2));
+    try {
+        dispatch(process.argv.slice(2));
+    } catch (error) {
+        fail((error as Error).message);
+    }
 }

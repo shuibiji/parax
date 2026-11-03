@@ -17,7 +17,6 @@ export interface QuestionDef {
     category: QuestionCategory;
     door_type: DoorType;
     options?: string[];
-    signal_key?: string;
     description: string;
 }
 
@@ -66,7 +65,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "routing",
         door_type: "two-way",
         options: ["minimal", "ideal", "creative"],
-        signal_key: "scope-appetite",
         description: "Choose the Plan approach: the smallest change, the best long-term design, or a reframed problem?",
     },
     // 需求评审范围模式
@@ -76,7 +74,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "routing",
         door_type: "two-way",
         options: ["expand", "selective", "hold", "reduce"],
-        signal_key: "scope-appetite",
         description: "Choose the requirement review scope mode: SCOPE_EXPANSION, SELECTIVE_EXPANSION, HOLD_SCOPE, or SCOPE_REDUCTION?",
     },
     // 需求评审单项扩展
@@ -86,7 +83,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "cherry-pick",
         door_type: "two-way",
         options: ["accept", "defer", "skip"],
-        signal_key: "scope-appetite",
         description: "Bring this single expansion proposal into the Plan, defer it, or skip it?",
     },
     // 独立复核挑战已确认前提
@@ -105,7 +101,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "routing",
         door_type: "two-way",
         options: ["reduce", "hold"],
-        signal_key: "scope-appetite",
         description: "The complexity check triggered: reduce the scope or keep it?",
     },
     // 工程架构问题
@@ -115,7 +110,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "approval",
         door_type: "one-way",
         options: ["fix-now", "defer", "accept-risk"],
-        signal_key: "architecture-care",
         description: "Architecture finding: change the Plan now, defer it, or explicitly accept the current risk?",
     },
     // 工程评审普通测试缺口
@@ -125,7 +119,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "approval",
         door_type: "two-way",
         options: ["add-test", "defer", "skip"],
-        signal_key: "test-discipline",
         description: "Ordinary test gap: add the test to the Plan, defer it, or skip it?",
     },
     // 工程评审 TODO 提案
@@ -144,7 +137,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "approval",
         door_type: "two-way",
         options: ["fix-now", "defer", "skip"],
-        signal_key: "design-care",
         description: "Design review finding: apply it to this Plan, defer it, or keep the current behavior?",
     },
     // Review 发现处置
@@ -154,7 +146,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "approval",
         door_type: "two-way",
         options: ["fix-now"],
-        signal_key: "code-quality-care",
         description: "Review finding: fix it now, or record another disposition in the user's own words?",
     },
     // SQL 和数据安全类发现
@@ -188,7 +179,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "approval",
         door_type: "two-way",
         options: ["fix-now", "acknowledge", "false-positive"],
-        signal_key: "code-quality-care",
         description: "Valid PR comment: fix it, acknowledge it, or mark it a false positive?",
     },
     // 误报的 PR 评论
@@ -207,7 +197,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "approval",
         door_type: "two-way",
         options: ["accept", "defer", "skip"],
-        signal_key: "distribution-care",
         description: "A new releasable artifact has no release pipeline: add one now, defer it to TODOS.md, or skip it?",
     },
     // Ship 发布前评审的普通问题
@@ -217,7 +206,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "approval",
         door_type: "two-way",
         options: ["fix-now", "skip"],
-        signal_key: "code-quality-care",
         description: "Pre-landing review finding: fix it or skip it?",
     },
     // Ship 的有效 PR 评论
@@ -227,7 +215,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "approval",
         door_type: "two-way",
         options: ["fix-now", "ack-and-ship", "false-positive"],
-        signal_key: "code-quality-care",
         description: "Valid PR comment before shipping: fix it, ship knowing about it, or mark it a false positive?",
     },
     // 测试失败分流
@@ -237,7 +224,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "approval",
         door_type: "one-way",
         options: ["fix-now", "add-p0-todo", "ack-and-ship"],
-        signal_key: "test-discipline",
         description: "A test failure needs a decision: investigate and fix it now, add a P0 TODO, or ship knowing about it?",
     },
     // 没有 TODOS.md 时是否创建
@@ -256,7 +242,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "approval",
         door_type: "two-way",
         options: ["reorganize", "keep"],
-        signal_key: "detail-preference",
         description: "TODOS.md exists but is malformed: reorganize it into the formal structure or keep it as is?",
     },
     // 需要明确决定的版本级别
@@ -275,7 +260,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "approval",
         door_type: "two-way",
         options: ["fix-now", "defer"],
-        signal_key: "code-quality-care",
         description: "QA found a bug: fix it now or defer it?",
     },
     // QA 有真实副作用的操作许可
@@ -304,40 +288,23 @@ const REGISTRY: Record<string, QuestionDef> = {
         options: ["yes-upgrade", "always-auto", "not-now", "never-ask"],
         description: "A ParaX upgrade is available: upgrade now, always upgrade automatically, not now, or never ask again?",
     },
-    // 启用提问调优
-    "plan-tune-enable-setup": {
-        id: "plan-tune-enable-setup",
+    // 启用提问偏好
+    "plan-tune-enable": {
+        id: "plan-tune-enable",
         skill: "plan-tune",
         category: "approval",
         door_type: "two-way",
-        options: ["enable-setup", "enable-only", "cancel"],
-        description: "Enable question tuning and set it up now, enable it without setup, or cancel?",
+        options: ["enable", "cancel"],
+        description: "Enable local question logging and explicit per-question preferences, or cancel?",
     },
-    // 自我声明的维度水平
-    "plan-tune-declared-dimension": {
-        id: "plan-tune-declared-dimension",
-        skill: "plan-tune",
-        category: "clarification",
-        door_type: "two-way",
-        options: ["low", "balanced", "high"],
-        description: "Declare your own level for this dimension: low, balanced, or high?",
-    },
-    // 声明调整、清除或提案应用的确认
+    // 清除偏好的确认
     "plan-tune-confirm-mutation": {
         id: "plan-tune-confirm-mutation",
         skill: "plan-tune",
         category: "approval",
         door_type: "two-way",
         options: ["accept", "reject"],
-        description: "Confirm this declaration change, clearing, or proposal application?",
-    },
-    // 提炼外发授权
-    "plan-tune-distill-authorize": {
-        id: "plan-tune-distill-authorize",
-        skill: "plan-tune",
-        category: "approval",
-        door_type: "one-way",
-        description: "Authorize sending this batch of saved answers, summaries, and question ids to an external model for distillation?",
+        description: "Clear the selected question preference or all preferences in this project?",
     },
     // 清理标记的经验
     "learn-prune-remove": {

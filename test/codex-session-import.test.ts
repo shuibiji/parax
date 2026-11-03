@@ -79,16 +79,19 @@ function userMessage(text: string): Record<string, unknown> {
 /**
  * 执行 Codex 会话补录命令
  * @param args 命令参数
+ * @param overrides 环境变量覆盖值
+ * @param cwd 调用工作目录
  * @returns 子进程结果
  */
-function runImport(args: string[]): {stdout: string; stderr: string; exitCode: number} {
+function runImport(args: string[], overrides: Record<string, string> = {}, cwd = ROOT): {stdout: string; stderr: string; exitCode: number} {
     const result = Bun.spawnSync([process.execPath, BIN, ...args], {
-        cwd: ROOT,
+        cwd,
         env: {
             ...process.env,
             HOME: home,
             PARAX_STATE_ROOT: stateRoot,
             CODEX_SESSIONS_ROOT: sessionsRoot,
+            ...overrides,
         },
         stdout: "pipe",
         stderr: "pipe",
@@ -264,6 +267,79 @@ describe("pattern fallback", () => {
 });
 
 describe("session event pairing", () => {
+    test("preserves the answer when its leading letter is not a shown option", () => {
+        const session = writeSessionFile([
+            agentMessage("D1 — Test <parax-qid:unmatched-answer>\nA) Foo\nB) Bar"),
+            userMessage("Z - use a different approach"),
+        ]);
+        expect(runImport([session]).exitCode).toBe(0);
+        expect(importedEvents()[0]?.user_choice).toBe("Z - use a different approach");
+    });
+
+    test("routes each session by its directory rather than the caller project override", () => {
+        writeSessionFile([
+            agentMessage("D1 — First <parax-qid:first-project>\nA) Foo\nB) Bar"),
+            userMessage("A"),
+        ], "first-session");
+        fixtureCwd = join(sandbox, "other-project");
+        mkdirSync(fixtureCwd);
+        writeSessionFile([
+            agentMessage("D1 — Other <parax-qid:other-project>\nA) Foo\nB) Bar"),
+            userMessage("B"),
+        ], "other-session");
+        const result = runImport(["--since", "2000-01-01T00:00:00Z"], {PARAX_PROJECT_SLUG: "caller-project"});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(importedEvents()[0]?.question_id).toBe("first-project");
+        const other = join(stateRoot, "projects", "other-project", "question-log.jsonl");
+        expect(JSON.parse(readFileSync(other, "utf8")).question_id).toBe("other-project");
+        expect(existsSync(join(stateRoot, "projects", "caller-project"))).toBe(false);
+    });
+
+    test("uses the caller directory when the recorded directory no longer exists", () => {
+        fixtureCwd = join(sandbox, "removed-project");
+        const session = writeSessionFile([
+            agentMessage("D1 — Fallback <parax-qid:fallback-project>\nA) Foo\nB) Bar"),
+            userMessage("B"),
+        ]);
+        const cwd = join(sandbox, "caller-project");
+        mkdirSync(cwd);
+        const result = runImport([session], {}, cwd);
+        expect(result.exitCode, result.stderr).toBe(0);
+        const file = join(stateRoot, "projects", "caller-project", "question-log.jsonl");
+        expect(JSON.parse(readFileSync(file, "utf8")).question_id).toBe("fallback-project");
+    });
+
+    test("reports failure for a session without metadata", () => {
+        const session = writeSessionFile([
+            agentMessage("D1 — Missing metadata <parax-qid:missing-meta>\nA) Foo\nB) Bar"),
+            userMessage("B"),
+        ]);
+        writeFileSync(session, readFileSync(session, "utf8").split("\n").slice(1).join("\n"));
+        const result = runImport([session]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("no session_meta");
+        expect(result.stderr).toContain("1 event(s) failed");
+        expect(result.stdout).toContain("IMPORTED: 0");
+        expect(importedEvents()).toEqual([]);
+    });
+
+    test("keeps imported records when another session lacks metadata", () => {
+        writeSessionFile([
+            agentMessage("D1 — Valid session <parax-qid:valid-session>\nA) Foo\nB) Bar"),
+            userMessage("A"),
+        ], "valid-session");
+        const invalid = writeSessionFile([
+            agentMessage("D1 — Missing metadata <parax-qid:missing-meta>\nA) Foo\nB) Bar"),
+            userMessage("B"),
+        ], "missing-meta");
+        writeFileSync(invalid, readFileSync(invalid, "utf8").split("\n").slice(1).join("\n"));
+        const result = runImport(["--since", "2000-01-01T00:00:00Z"]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("1 event(s) failed");
+        expect(result.stdout).toContain("IMPORTED: 1 events from 2 session(s)");
+        expect(importedEvents().map((event) => event.question_id)).toEqual(["valid-session"]);
+    });
+
     test("ignores sessions with no decision brief", () => {
         const session = writeSessionFile([agentMessage("Work completed without a question.")]);
         const result = runImport([session]);

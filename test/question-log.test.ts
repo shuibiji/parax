@@ -1,5 +1,5 @@
 ﻿/**
- * @fileoverview 验证问题日志的固定结构、严格读取和原子状态转换
+ * @fileoverview 验证问题日志的固定结构、逐行读取和原子追加
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
@@ -258,35 +258,62 @@ describe("parax-question-log fixed artifact contract", () => {
     expect(records()).toHaveLength(102);
   });
 
-  test("strict readers reject malformed existing bytes and preserve them", () => {
+  test("reads valid lines and preserves existing bytes when appending", () => {
     expect(writeRecord({source: "hook", tool_use_id: "first"}).exitCode).toBe(0);
     const file = logFile();
     const valid = readFileSync(file, "utf8");
-    const parsed = JSON.parse(valid.trim()) as Record<string, unknown>;
-    const mutations = [
-      "{not-json\n",
-      valid.slice(0, -1),
-      `${valid}\n`,
-      valid.replaceAll("\n", "\r\n"),
-      `${JSON.stringify({...parsed, unknown: true})}\n`,
-      `${JSON.stringify({source: parsed.source, ...parsed})}\n`,
-      `${JSON.stringify([parsed])}\n`,
-    ];
+    const parsed = JSON.parse(valid) as Record<string, unknown>;
+    const inputs = [
+      ["", 0],
+      ["not-json\n", 0],
+      [valid.slice(0, -1), 1],
+      [`${valid}\n`, 1],
+      [valid.replaceAll("\n", "\r\n"), 1],
+      [`${JSON.stringify({source: parsed.source, ...parsed}, null, 0).replaceAll('":', '": ')}\n`, 1],
+      [`bad-before\n${valid}bad-after`, 1],
+    ] as const;
+    for (const [original, count] of inputs) {
+      writeFileSync(file, original);
+      const read = run("--read");
+      expect(read.exitCode, read.stderr).toBe(0);
+      expect(JSON.parse(read.stdout)).toHaveLength(count);
+      expect(JSON.parse(run("--stats").stdout)).toMatchObject({status: "ready", record_count: count});
+      const appended = writeRecord({question_id: "next-question"});
+      expect(appended.exitCode, appended.stderr).toBe(0);
+      const separator = original && !original.endsWith("\n") ? "\n" : "";
+      expect(readFileSync(file, "utf8")).toStartWith(`${original}${separator}`);
+      expect(JSON.parse(run("--read").stdout)).toHaveLength(count + 1);
+    }
+  });
 
-    for (const malformed of mutations) {
-      expect(malformed, "Question Log mutation did not change the fixture").not.toBe(valid);
-      writeFileSync(file, malformed, "utf8");
-      for (const args of [
-        ["--read"],
-        ["--stats"],
-        [validPayload({question_id: "new-question"})],
-        [validPayload({source: "hook", tool_use_id: "first"})],
-      ]) {
-        const result = run(...args);
-        expect(result.exitCode).toBe(1);
-        expect(result.stderr).toContain("corrupt question log");
-        expect(readFileSync(file, "utf8")).toBe(malformed);
-      }
+  test("skips invalid persisted records without normalizing them into valid events", () => {
+    expect(writeRecord({recommended: "fix-now"}).exitCode).toBe(0);
+    const file = logFile();
+    const original = readFileSync(file, "utf8");
+    const valid = JSON.parse(original) as Record<string, unknown>;
+    const invalid = [
+      null, [], {skill: "ship"}, {...valid, unknown: true},
+      {...valid, source: "unknown"}, {...valid, options_count: "2"},
+      {...valid, followed_recommendation: false}, {...valid, ts: "2026-08-29T01:02:03Z"},
+      {...valid, question_summary: "line\nbreak"}, {...valid, user_choice: "x".repeat(65)},
+      {...valid, question_event_id: "not-a-uuid"},
+    ];
+    const text = `${invalid.map((row) => JSON.stringify(row)).join("\n")}\n${original}broken\n`;
+    writeFileSync(file, text);
+    expect(JSON.parse(run("--read").stdout)).toEqual([valid]);
+    expect(JSON.parse(run("--stats").stdout).record_count).toBe(1);
+    expect(writeRecord({question_id: "next-question"}).exitCode).toBe(0);
+    expect(readFileSync(file, "utf8")).toStartWith(text);
+  });
+
+  test("returns errors rather than absence when the ledger path is not readable", () => {
+    expect(run("--read").exitCode).toBe(0);
+    mkdirSync(logFile());
+    for (const args of [["--read"], ["--stats"], [validPayload()]]) {
+      const result = run(...args);
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain(logFile());
     }
   });
 

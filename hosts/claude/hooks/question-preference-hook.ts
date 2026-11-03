@@ -4,7 +4,7 @@
  */
 
 import {spawnSync} from "node:child_process";
-import {appendFileSync, existsSync, mkdirSync} from "node:fs";
+import {appendFileSync, mkdirSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname, join, resolve as resolvePath} from "node:path";
 
@@ -110,13 +110,13 @@ function readPreferences(cwd: string | undefined): Record<string, string> | null
         const repoRoot = resolvePath(here, "..", "..", "..");
         const bin = join(repoRoot, "bin", "parax-question-preference.ts");
         const result = spawnSync("bun", [bin, "--read"], {
-            cwd: cwd && existsSync(cwd) ? cwd : undefined,
+            cwd: cwd || process.cwd(),
             encoding: "utf-8",
             stdio: ["ignore", "pipe", "pipe"],
             timeout: 3000,
         });
         if (result.status !== 0) {
-            logHookError(`preference read exited ${result.status}: ${result.stderr || result.stdout}`);
+            logHookError(`preference read exited ${result.status}: ${result.stderr || result.error?.message || result.stdout}`);
             return null;
         }
         return JSON.parse(result.stdout) as Record<string, string>;
@@ -138,10 +138,9 @@ function extractRecommended(
 ): {recommended: string | undefined; ambiguous: boolean} {
     const labelMatches = options.filter((option) => RECOMMENDED_LABEL_RE.test(option));
     if (labelMatches.length === 1) {
-        return {
-            recommended: labelMatches[0]!.replace(RECOMMENDED_LABEL_RE, "").trim(),
-            ambiguous: false,
-        };
+        const recommended = labelMatches[0]!.replace(RECOMMENDED_LABEL_RE, "").trim();
+        const ambiguous = options.some((option) => option !== labelMatches[0] && option.trim() === recommended);
+        return {recommended: ambiguous ? undefined : recommended, ambiguous};
     }
     if (labelMatches.length > 1) {
         return {recommended: undefined, ambiguous: true};
@@ -175,6 +174,7 @@ function extractRecommended(
  * @param sessionId 会话编号
  * @param toolUseId 工具调用编号
  * @param cwd 工具调用工作目录
+ * @returns 写入失败信息，成功时返回 undefined
  */
 function logAutoDecided(
     questionId: string,
@@ -185,7 +185,7 @@ function logAutoDecided(
     sessionId: string | undefined,
     toolUseId: string | undefined,
     cwd: string | undefined,
-): void {
+): string | undefined {
     try {
         const here = dirname(new URL(import.meta.url).pathname);
         const repoRoot = resolvePath(here, "..", "..", "..");
@@ -203,15 +203,23 @@ function logAutoDecided(
             session_id: sessionId?.slice(0, 64),
             tool_use_id: toolUseId?.slice(0, 128),
         };
-        spawnSync("bun", [bin, JSON.stringify(payload)], {
+        const result = spawnSync("bun", [bin, JSON.stringify(payload)], {
             encoding: "utf-8",
             stdio: ["ignore", "pipe", "pipe"],
             timeout: 3000,
-            // 使用工具工作目录让 CLI 写入同一个项目桶
-            cwd: cwd && existsSync(cwd) ? cwd : undefined,
+            // 日志使用这道问题所在的项目目录
+            cwd: cwd || process.cwd(),
         });
+        if (result.status !== 0) {
+            const message = `question log failed: ${result.stderr || result.error?.message || result.stdout}`;
+            logHookError(message);
+            return message;
+        }
+        return undefined;
     } catch (error) {
-        logHookError(`logAutoDecided failed: ${(error as Error).message}`);
+        const message = `question log failed: ${(error as Error).message}`;
+        logHookError(message);
+        return message;
     }
 }
 
@@ -234,7 +242,7 @@ async function main(): Promise<void> {
         return;
     }
 
-    // 总开关关闭时只观察问题
+    // 总开关关闭时不代答也不记录
     if (getConfigValue("question_tuning") !== "true") {
         passThrough();
         return;
@@ -252,7 +260,7 @@ async function main(): Promise<void> {
         return;
     }
 
-    // 登记表不可用时所有问题都会按未登记处理并放行
+    // 登记表或偏好读不了时保留实际提问
     const lookup: QuestionLookup = await loadQuestionLookup(logHookError);
     const preferences = readPreferences(stdin.cwd);
     if (preferences === null) {
@@ -260,6 +268,7 @@ async function main(): Promise<void> {
         return;
     }
 
+    const {isOneWayDoor} = await import("../../../scripts/one-way-doors.ts");
     // 一次调用中的所有问题都通过安全检查后才能自动决定
     const autoDecisions: Array<{
         id: string;
@@ -286,13 +295,11 @@ async function main(): Promise<void> {
             break;
         }
 
-        // 只有登记过的双向问题可以自动决定
         const entry = lookup(questionId);
-        if (!entry) {
-            fullyAutoDecidable = false;
-            break;
-        }
-        if ((entry.door_type || "two-way") === "one-way") {
+        if (isOneWayDoor({
+            question_id: questionId,
+            summary: questionText.replace(MARKER_RE, "").trim(),
+        })) {
             fullyAutoDecidable = false;
             break;
         }
@@ -316,7 +323,7 @@ async function main(): Promise<void> {
             id: questionId,
             recommended,
             pref: preference,
-            keys: entry.options,
+            keys: entry?.options,
         });
     }
 
@@ -325,6 +332,7 @@ async function main(): Promise<void> {
         return;
     }
 
+    const logErrors: string[] = [];
     for (let index = 0; index < autoDecisions.length; index++) {
         const decision = autoDecisions[index]!;
         const question = questions[index]!;
@@ -334,7 +342,7 @@ async function main(): Promise<void> {
         const perQuestionToolUseId = stdin.tool_use_id
             ? `${stdin.tool_use_id.slice(0, 120)}-q${index + 1}`
             : undefined;
-        logAutoDecided(
+        const logError = logAutoDecided(
             decision.id,
             summary,
             decision.recommended,
@@ -344,12 +352,15 @@ async function main(): Promise<void> {
             perQuestionToolUseId,
             stdin.cwd,
         );
+        if (logError) {
+            logErrors.push(logError);
+        }
     }
 
     const reasonLines = autoDecisions.map(
         (decision) => `[plan-tune auto-decide] ${decision.id} → ${decision.recommended} (your ${decision.pref} preference). Proceed with that option without re-prompting. Change with /plan-tune.`,
     );
-    deny(reasonLines.join("\n"));
+    deny([...reasonLines, ...logErrors].join("\n"));
 }
 
 if (import.meta.main) {

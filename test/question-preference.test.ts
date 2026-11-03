@@ -72,7 +72,20 @@ function prefFile(): string {
   return join(projects, slugs[0]!, "question-preferences.json");
 }
 
+/**
+ * 放入已有的偏好记录
+ * @param id 问题编号
+ * @param preference 偏好值
+ */
+function plantPreference(id: string, preference: string): void {
+  expect(run("--read").exitCode).toBe(0);
+  writeFileSync(prefFile(), `${JSON.stringify({[id]: preference}, null, 2)}\n`);
+}
+
 describe("parax-question-preference --check", () => {
+  beforeEach(() => {
+    writeFileSync(join(stateRoot, "config.json"), '{"question_tuning":"true"}\n');
+  });
   test("defaults to ASK_NORMALLY for missing and unknown questions", () => {
     expect(run("--check").stdout.trim()).toBe("ASK_NORMALLY");
     expect(run("--check", "unknown-question").stdout.trim()).toBe("ASK_NORMALLY");
@@ -128,14 +141,14 @@ describe("parax-question-preference --check", () => {
   });
 
   test("registered one-way question with never-ask asks normally with a safety note", () => {
-    expect(writePref("ship-test-failure-triage", "never-ask").exitCode).toBe(0);
+    plantPreference("ship-test-failure-triage", "never-ask");
     const check = run("--check", "ship-test-failure-triage");
     expect(check.stdout).toContain("ASK_NORMALLY");
     expect(check.stdout).toContain("one-way door overrides");
   });
 
   test("registered one-way question with ask-only-for-one-way asks normally", () => {
-    expect(writePref("ship-test-failure-triage", "ask-only-for-one-way").exitCode).toBe(0);
+    plantPreference("ship-test-failure-triage", "ask-only-for-one-way");
     expect(run("--check", "ship-test-failure-triage").stdout.trim()).toContain("ASK_NORMALLY");
   });
 
@@ -148,6 +161,58 @@ describe("parax-question-preference --check", () => {
 });
 
 describe("parax-question-preference storage and origin gate", () => {
+  test("stores preferences while off but never auto-decides", () => {
+    expect(writePref("q-one", "never-ask").exitCode).toBe(0);
+    expect(run("--check", "q-one").stdout.trim()).toBe("ASK_NORMALLY");
+    writeFileSync(join(stateRoot, "config.json"), '{"question_tuning":"true"}\n');
+    expect(run("--check", "q-one").stdout.trim()).toBe("AUTO_DECIDE");
+  });
+
+  test("rejects suppressing preferences on registered one-way questions", () => {
+    for (const preference of ["never-ask", "ask-only-for-one-way"]) {
+      const result = writePref("ship-test-failure-triage", preference);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("one-way");
+      expect(JSON.parse(run("--read").stdout)).toEqual({});
+    }
+    expect(writePref("ship-test-failure-triage", "always-ask").exitCode).toBe(0);
+    expect(writePref("ship-test-failure-triage", "never-ask", "inline-file").exitCode).toBe(2);
+  });
+
+  test("counts existing suppressing one-way preferences as inactive", () => {
+    plantPreference("ship-test-failure-triage", "never-ask");
+    expect(writePref("q-one", "never-ask").exitCode).toBe(0);
+    expect(run("--stats").stdout).toBe(
+      "TOTAL: 2\nALWAYS_ASK: 0\nNEVER_ASK: 1\nASK_ONLY_ONE_WAY: 0\nINERT_ONE_WAY: 1\n",
+    );
+  });
+
+  test("appends a fixed event for every successful write and preserves earlier bytes", () => {
+    expect(writePref("q-one", "never-ask", "inline-user", {free_text: "Please ask\nless"}).exitCode).toBe(0);
+    const file = prefFile().replace("question-preferences.json", "question-events.jsonl");
+    const first = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    expect(Object.keys(first)).toEqual(["ts", "event_type", "question_id", "preference", "source", "free_text"]);
+    expect(first).toMatchObject({event_type: "preference-set", question_id: "q-one", preference: "never-ask", source: "inline-user", free_text: "Please ask less"});
+    expect(first.ts).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    const original = `broken\n${JSON.stringify(first)}\nold tail`;
+    writeFileSync(file, original);
+    expect(writePref("q-one", "never-ask").exitCode).toBe(0);
+    const text = readFileSync(file, "utf8");
+    expect(text).toStartWith(`${original}\n`);
+    expect(JSON.parse(text.slice(original.length + 1))).toMatchObject({question_id: "q-one", source: "plan-tune"});
+  });
+
+  test("reports event failure without claiming that the preference was rolled back", () => {
+    expect(run("--read").exitCode).toBe(0);
+    const eventFile = prefFile().replace("question-preferences.json", "question-events.jsonl");
+    mkdirSync(eventFile);
+    const result = writePref("q-one", "never-ask");
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).not.toContain("OK:");
+    expect(result.stderr).toContain(eventFile);
+    expect(JSON.parse(run("--read").stdout)).toEqual({"q-one": "never-ask"});
+  });
+
   test("returns optional empty states without creating the preference file", () => {
     const read = run("--read");
     expect(read.exitCode).toBe(0);
@@ -281,8 +346,8 @@ describe("parax-question-preference storage and origin gate", () => {
         expect(result.stderr).toContain("corrupt preferences file");
         expect(readFileSync(file, "utf8")).toBe(malformed);
       }
-      expect(run("--clear").exitCode).toBe(0);
-      expect(readFileSync(file, "utf8")).toBe("{}\n");
+      expect(run("--clear").exitCode).toBe(1);
+      expect(readFileSync(file, "utf8")).toBe(malformed);
     }
   });
 
@@ -311,9 +376,8 @@ describe("parax-question-preference storage and origin gate", () => {
       expect(run("--clear", "q-one").exitCode).toBe(1);
     }
 
-    // 不带 id 的 --clear 是现有的整体重置方式，根节点坏了也能靠它恢复
-    expect(run("--clear").exitCode).toBe(0);
-    expect(readFileSync(file, "utf8")).toBe("{}\n");
+    expect(run("--clear").exitCode).toBe(1);
+    expect(readFileSync(file, "utf8")).toBe("42");
   });
 
   /**

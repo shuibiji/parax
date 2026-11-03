@@ -2,7 +2,7 @@
 /**
  * @fileoverview 管理每题的显式提问偏好
  */
-import {existsSync, readFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {homedir} from "node:os";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
@@ -115,15 +115,15 @@ function serializePrefs(prefs: Prefs): string {
  * @returns 解析后的偏好表
  */
 function readPrefs(file: string): Prefs {
-  if (!existsSync(file)) {
-    return {};
-  }
   let text: string;
   let parsed: unknown;
   try {
     text = readFileSync(file, "utf8");
-  } catch {
-    fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return {};
+    }
+    fail(`cannot read preferences ${file}: ${(error as Error).message}`);
   }
   if (
     text.length === 0
@@ -132,28 +132,28 @@ function readPrefs(file: string): Prefs {
     || !text.endsWith("\n")
     || text.endsWith("\n\n")
   ) {
-    fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+    fail(`corrupt preferences file: ${file}`);
   }
   try {
     parsed = JSON.parse(text);
   } catch {
-    fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+    fail(`corrupt preferences file: ${file}`);
   }
   // 仅普通对象可作为偏好表，避免属性读取或序列化异常
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+    fail(`corrupt preferences file: ${file}`);
   }
   for (const [questionId, preference] of Object.entries(parsed)) {
     if (!QID_RE.test(questionId) || questionId.length > 64) {
-      fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+      fail(`corrupt preferences file: ${file}`);
     }
     if (typeof preference !== "string" || !ALLOWED_PREFS.includes(preference as Preference)) {
-      fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+      fail(`corrupt preferences file: ${file}`);
     }
   }
   const prefs = parsed as Prefs;
   if (serializePrefs(prefs) !== text) {
-    fail(`corrupt preferences file — fix it or reset with --clear: ${file}`);
+    fail(`corrupt preferences file: ${file}`);
   }
   return prefs;
 }
@@ -192,6 +192,10 @@ function doCheck(qid: string, qsummary: string): void {
   }
   const file = prefFile();
   const prefs = withFileLock(file, "parax-question-preference", () => readPrefs(file));
+  if (getConfigValue("question_tuning") !== "true") {
+    process.stdout.write("ASK_NORMALLY\n");
+    return;
+  }
   // 仅读取自有属性，避免原型链键被误认为偏好
   const pref = Object.hasOwn(prefs, qid) ? prefs[qid] : undefined;
   const oneWay = isOneWayDoor({ question_id: qid, summary: qsummary || undefined });
@@ -265,6 +269,9 @@ function doWrite(input: string): void {
   if (!ALLOWED_SOURCES.includes(request.source as (typeof ALLOWED_SOURCES)[number])) {
     fail(`rejected — source ${JSON.stringify(request.source)} is not user-originated; allowed: ${ALLOWED_SOURCES.join(", ")}`, 2);
   }
+  if (request.preference !== "always-ask" && isOneWayDoor({question_id: request.question_id})) {
+    fail(`cannot set ${request.preference} on one-way question "${request.question_id}"`);
+  }
   if (request.free_text !== undefined) {
     if (
       typeof request.free_text !== "string"
@@ -278,7 +285,9 @@ function doWrite(input: string): void {
     if (INJECTION.some((pattern) => pattern.test(normalized))) {
       fail("free_text rejected (injection)");
     }
+    request.free_text = normalized;
   }
+  const enabled = getConfigValue("question_tuning") === "true";
   const questionId = request.question_id;
   const preference = request.preference as Preference;
   const file = prefFile();
@@ -289,12 +298,40 @@ function doWrite(input: string): void {
     }
     prefs[questionId] = preference;
     writeFileAtomic(file, serializePrefs(prefs));
+    if (readPrefs(file)[questionId] !== preference) {
+      fail(`preference readback mismatch: ${file}`);
+    }
+  });
+  const eventFile = file.replace(/question-preferences\.json$/, "question-events.jsonl");
+  withFileLock(eventFile, "parax-question-preference event", () => {
+    let previous = "";
+    try {
+      previous = readFileSync(eventFile, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw new Error(`cannot read preference events ${eventFile}: ${(error as Error).message}`);
+      }
+    }
+    const event = {
+      ts: new Date().toISOString(),
+      event_type: "preference-set",
+      question_id: questionId,
+      preference,
+      source: request.source,
+      ...(request.free_text !== undefined ? {free_text: request.free_text} : {}),
+    };
+    const line = `${JSON.stringify(event)}\n`;
+    const separator = previous && !previous.endsWith("\n") ? "\n" : "";
+    writeFileAtomic(eventFile, `${previous}${separator}${line}`);
+    if (!readFileSync(eventFile, "utf8").endsWith(line)) {
+      fail(`preference event readback mismatch: ${eventFile}`);
+    }
   });
   process.stdout.write(
     `OK: ${questionId} → ${preference} (source: ${request.source})\n`,
   );
   // 偏好始终落盘；总开关关闭时明确说明当前不生效
-  if (getConfigValue("question_tuning") !== "true") {
+  if (!enabled) {
     process.stdout.write(
       "note: question_tuning is off — stored but inactive until: "
       + "parax-config set question_tuning true\n",
@@ -323,7 +360,11 @@ function doClear(qid: string): void {
   const file = prefFile();
   if (!qid) {
     withFileLock(file, "parax-question-preference", () => {
+      readPrefs(file);
       writeFileAtomic(file, serializePrefs({}));
+      if (Object.keys(readPrefs(file)).length !== 0) {
+        fail(`preference clear readback mismatch: ${file}`);
+      }
     });
     process.stdout.write("OK: cleared all preferences\n");
     return;
@@ -336,6 +377,9 @@ function doClear(qid: string): void {
     }
     delete prefs[qid];
     writeFileAtomic(file, serializePrefs(prefs));
+    if (Object.hasOwn(readPrefs(file), qid)) {
+      fail(`preference clear readback mismatch: ${file}`);
+    }
     return true;
   });
   if (removed) {
@@ -357,13 +401,19 @@ function doStats(): void {
     "never-ask": 0,
     "ask-only-for-one-way": 0,
   };
-  for (const [, v] of entries) {
-    counts[v]++;
+  let inert = 0;
+  for (const [id, preference] of entries) {
+    if (preference !== "always-ask" && isOneWayDoor({question_id: id})) {
+      inert++;
+    } else {
+      counts[preference]++;
+    }
   }
   process.stdout.write(`TOTAL: ${entries.length}\n`);
   process.stdout.write(`ALWAYS_ASK: ${counts["always-ask"]}\n`);
   process.stdout.write(`NEVER_ASK: ${counts["never-ask"]}\n`);
   process.stdout.write(`ASK_ONLY_ONE_WAY: ${counts["ask-only-for-one-way"]}\n`);
+  process.stdout.write(`INERT_ONE_WAY: ${inert}\n`);
 }
 
 // 支持的偏好子命令
@@ -494,7 +544,11 @@ function dispatch(argv: readonly string[]): void {
  * 执行偏好命令入口
  */
 function main(): void {
-  dispatch(process.argv.slice(2));
+  try {
+    dispatch(process.argv.slice(2));
+  } catch (error) {
+    fail((error as Error).message);
+  }
 }
 
 if (import.meta.main) {

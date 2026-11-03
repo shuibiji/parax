@@ -5,7 +5,7 @@
 
 import {spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
-import {appendFileSync, existsSync, mkdirSync} from "node:fs";
+import {appendFileSync, mkdirSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {getConfigValue} from "../../../bin/parax-config.ts";
@@ -146,7 +146,7 @@ function extractRecommended(questionText: string, options: string[]): string | u
  */
 function extractUserChoices(
     response: unknown,
-    questions: Array<{question?: string}>,
+    questions: Array<{question?: string; options?: Array<string | {label?: string; description?: string}>}>,
 ): Array<{choice: string; free_text?: string}> {
     const output: Array<{choice: string; free_text?: string}> = [];
     if (!response) {
@@ -188,12 +188,17 @@ function extractUserChoices(
             const key = question.question;
             const answer = key ? answers[key] : undefined;
             const note = key ? (annotations[key] as {notes?: unknown} | undefined)?.notes : undefined;
-            const choice = typeof answer === "string" && answer.length > 0 ? answer : "__unknown__";
-            output.push(
-                typeof note === "string" && note.length > 0
-                    ? {choice, free_text: note}
-                    : {choice},
-            );
+            const choice = Array.isArray(answer)
+                ? answer.map(String).join(", ")
+                : typeof answer === "string" && answer.length > 0 ? answer : "__unknown__";
+            const options = optionLabels(question.options ?? []);
+            const labels = options.map((label) => label.trim()
+                .replace(/^[A-Za-z]\s*[).:、]\s*/, "")
+                .replace(RECOMMENDED_LABEL_RE, "").trim());
+            const freeAnswer = !Array.isArray(answer) && choice !== "__unknown__"
+                && options.length > 0 && resolveOptionKey(labels, choice, options) === undefined;
+            const freeText = typeof note === "string" && note.length > 0 ? note : freeAnswer ? choice : undefined;
+            output.push(freeText !== undefined ? {choice, free_text: freeText} : {choice});
         }
         return output;
     }
@@ -234,10 +239,10 @@ function spawnLog(payload: Record<string, unknown>, cwd?: string): void {
         encoding: "utf-8",
         stdio: ["ignore", "pipe", "pipe"],
         timeout: 3000,
-        cwd: cwd && existsSync(cwd) ? cwd : undefined,
+        cwd: cwd || process.cwd(),
     });
     if (result.status !== 0) {
-        logHookError(`parax-question-log exited ${result.status}: ${result.stderr || result.stdout}`);
+        logHookError(`parax-question-log exited ${result.status}: ${result.stderr || result.error?.message || result.stdout}`);
     }
 }
 
