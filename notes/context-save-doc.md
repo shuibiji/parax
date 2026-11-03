@@ -28,7 +28,7 @@
 | `/context-save list --all` | List | 显示当前项目全部分支的检查点 |
 | `/context-save resume` 或 `/context-save restore` | Redirect | 提示使用 context-restore 后停止，不自动调用 |
 
-项目标识：显式合法 `SLUG` 优先，否则按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 的项目标识算法（`parax-slug.ts`）推导。状态目录为 `${PARAX_STATE_ROOT:-$HOME/.parax}`；覆盖值须是绝对路径，结尾斜杠、重复斜杠这类写法先规范化再使用。非法项目、`PARAX_STATE_ROOT` 覆盖值是相对路径、无法确定安装命令时停止，不转到别的项目或目录。
+项目标识统一按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 合同取得，保存、列表和读取使用同一项目标识、工作目录和状态目录。状态目录为 `${PARAX_STATE_ROOT:-$HOME/.parax}`；覆盖值须是绝对路径，结尾斜杠、重复斜杠先规范化再使用。项目标识无效、状态目录覆盖值是相对路径，或无法确定安装命令时，报告原因并停止，不转到别的项目或目录。
 
 ## Flow
 

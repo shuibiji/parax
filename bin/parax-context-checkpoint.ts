@@ -1,14 +1,14 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 提供上下文检查点的保存、严格枚举和读取命令
+ * @fileoverview 提供上下文检查点的保存、列表和读取命令
  */
 
 import {lstatSync, readFileSync} from "node:fs";
+import {isAbsolute} from "node:path";
 
 import {
     contextCheckpointDirectory,
     listContextCheckpoints,
-    parseContextCheckpointInput,
     readContextCheckpoint,
     writeContextCheckpoint,
 } from "../lib/context-checkpoint.ts";
@@ -19,25 +19,43 @@ import {deriveSlug} from "./parax-slug.ts";
  * @returns 当前项目标识
  */
 function currentSlug(): string {
-    return process.env.SLUG?.trim() || deriveSlug();
+    if (process.env.PARAX_STATE_ROOT !== undefined && !isAbsolute(process.env.PARAX_STATE_ROOT)) {
+        throw new Error("Context checkpoint state root must be absolute");
+    }
+    return deriveSlug();
 }
 
 /**
- * 返回当前 Git 分支
- * @returns 分支名或 unknown
+ * 读取实际分支，区分 detached HEAD、非 Git 目录和命令错误
  */
 function currentBranch(): string {
-    const result = Bun.spawnSync(["git", "branch", "--show-current"], {
-        stdout: "pipe",
-        stderr: "pipe",
+    const probe = Bun.spawnSync(["git", "rev-parse", "--is-inside-work-tree"], {
+        stdout: "pipe", stderr: "pipe", env: {...process.env, LC_ALL: "C"},
     });
-    return result.exitCode === 0 && result.stdout.toString().trim()
-        ? result.stdout.toString().trim()
-        : "unknown";
+    if (probe.exitCode !== 0) {
+        const error = probe.stderr.toString();
+        if (probe.exitCode === 128 && error.startsWith("fatal: not a git repository")) {
+            return "unknown";
+        }
+        throw new Error(error.trim() || "Could not determine Git context");
+    }
+    if (probe.stdout.toString().trim() !== "true") {
+        throw new Error("Context checkpoint requires a Git working directory");
+    }
+    const result = Bun.spawnSync(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], {
+        stdout: "pipe", stderr: "pipe", env: {...process.env, LC_ALL: "C"},
+    });
+    if (result.exitCode === 1) {
+        return "HEAD";
+    }
+    if (result.exitCode !== 0 || result.stdout.toString().trim() === "") {
+        throw new Error(result.stderr.toString().trim() || "Could not read the current Git branch");
+    }
+    return result.stdout.toString().trim();
 }
 
 /**
- * 读取并解析临时语义输入文件
+ * 读取并解析临时保存输入
  * @param path 临时 JSON 文件路径
  * @returns JSON 值
  */
@@ -52,7 +70,7 @@ function inputJson(path: string): unknown {
     }
     let text: string;
     try {
-        text = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+        text = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(bytes);
     } catch {
         throw new Error(`Context checkpoint input is not valid UTF-8: ${path}`);
     }
@@ -63,7 +81,7 @@ function inputJson(path: string): unknown {
 }
 
 /**
- * 输出单行闭合 JSON
+ * 输出一行完整 JSON
  * @param value 输出值
  */
 function printJson(value: unknown): void {
@@ -78,8 +96,7 @@ function save(args: string[]): void {
     if (args.length !== 1) {
         throw new Error("Usage: parax-context-checkpoint save <input-json-path>");
     }
-    const input = parseContextCheckpointInput(inputJson(args[0]!));
-    printJson(writeContextCheckpoint(currentSlug(), input));
+    printJson(writeContextCheckpoint(currentSlug(), inputJson(args[0]!)));
 }
 
 /**
@@ -90,14 +107,15 @@ function list(args: string[]): void {
     if (args.length > 1 || (args.length === 1 && args[0] !== "--all")) {
         throw new Error("Usage: parax-context-checkpoint list [--all]");
     }
-    const branch = currentBranch();
     const directory = contextCheckpointDirectory(currentSlug());
-    const checkpoints = listContextCheckpoints(directory);
+    const branch = currentBranch();
+    const {checkpoints, unreadable} = listContextCheckpoints(directory);
     printJson({
         branch,
         checkpoints: args[0] === "--all"
             ? checkpoints
             : checkpoints.filter((checkpoint) => checkpoint.branch === branch),
+        unreadable,
     });
 }
 

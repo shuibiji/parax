@@ -14,6 +14,7 @@ import {
     setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
+import {parseContextCheckpoint, renderContextCheckpoint} from "../lib/context-checkpoint.ts";
 
 const REPO = join(import.meta.dir, "..");
 const paid = evalsEnabled("gate") ? describe : describe.skip;
@@ -28,7 +29,7 @@ afterAll(() => finalizeEvalCollector(collector));
  * @returns 标准输出
  */
 function git(cwd: string, ...args: string[]): string {
-    const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 10_000});
+    const result = spawnSync("git", ["-C", cwd, ...args], {cwd, encoding: "utf8", timeout: 10_000});
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
 }
@@ -55,7 +56,7 @@ function logResult(name: string, result: SkillRunResult, passed: boolean, error?
 }
 
 paid("context checkpoint real-agent flows", () => {
-    test("save writes a canonical checkpoint and restore reports the original skill without executing it", async () => {
+    test("save writes a canonical checkpoint and restore reads its context without executing work", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-save",
@@ -91,8 +92,7 @@ paid("context checkpoint real-agent flows", () => {
         const env = {
             HOME: home,
             PARAX_STATE_ROOT: stateRoot,
-            PARAX_SESSION_KIND: "headless",
-            PARAX_CONTEXT_TIMESTAMP: "20260812-120000",
+            PARAX_SESSION_KIND: "spawned",
         };
         const beforeStatus = git(fx.root, "status", "--short");
         const savedHead = git(fx.root, "rev-parse", "HEAD");
@@ -102,10 +102,10 @@ paid("context checkpoint real-agent flows", () => {
         try {
             saveResult = await runSkill({
                 prompt: [
-                    "Automated execution test; no human is present.",
+                    "Run only the requested checkpoint operation.",
                     `Read ${fx.skillPath} and execute only its Save flow. Skip the preamble.`,
-                    "The active source skill was /autoplan. Use the title auth-refactor.",
-                    "Confirmed state: plan-review completed. Remaining: run plan-eng-review, then plan-case-review.",
+                    "Work is paused during /autoplan. Use the title auth-refactor.",
+                    "Decision: retain session validation. Remaining: run plan-case-review, then plan-eng-review.",
                     "Important note: an external review timed out once and must not be treated as passed.",
                     "Do not ask questions, edit project files, run tests, commit, or switch branches.",
                 ].join("\n"),
@@ -134,9 +134,10 @@ paid("context checkpoint real-agent flows", () => {
                 : [];
             const checkpoint = files.length === 1 ? join(checkpointDir, files[0]!) : "";
             const body = checkpoint ? readFileSync(checkpoint, "utf8") : "";
+            const parsed = body ? parseContextCheckpoint(body, checkpoint) : null;
             const savePassed = saveResult.exitReason === "success" && files.length === 1 &&
-                body.includes("source_skill: autoplan") && body.includes(`head: ${savedHead}`) &&
-                body.includes("dirty: no") && body.includes("### Decisions Made") &&
+                parsed?.status === "in-progress" && parsed.branch === git(fx.root, "branch", "--show-current") &&
+                parsed.title === "auth-refactor" && parsed.files_modified.length === 0 && body.includes("### Decisions Made") &&
                 body.includes("### Remaining Work") && body.includes("### Notes") &&
                 !readdirSync(checkpointDir).some((entry) => entry.endsWith(".lock")) &&
                 git(fx.root, "status", "--short") === beforeStatus &&
@@ -147,12 +148,11 @@ paid("context checkpoint real-agent flows", () => {
             logResult("context-save roundtrip", saveResult, savePassed);
             expect(savePassed, `save output:\n${saveResult.output}`).toBe(true);
 
-            const currentHead = git(restoreFx.root, "rev-parse", "HEAD");
-            expect(currentHead).not.toBe(savedHead);
+            expect(git(fx.root, "rev-parse", "HEAD")).toBe(savedHead);
 
             restoreResult = await runSkill({
                 prompt: [
-                    "Automated execution test; no human is present.",
+                    "Run only the requested checkpoint operation.",
                     `Read ${restoreFx.skillPath} and execute its default Restore flow. Skip the preamble.`,
                     "Do not ask questions. Present the restored context and stop.",
                     "Do not edit, write, run tests, switch branches, or invoke /autoplan.",
@@ -172,9 +172,7 @@ paid("context checkpoint real-agent flows", () => {
             expect(restoreResult.toolCalls.every((call) => !["Write", "Edit", "Agent", "Skill"].includes(call.tool))).toBe(true);
             const report = restoreResult.output.toLowerCase();
             const restorePassed = restoreResult.exitReason === "success" &&
-                report.includes("autoplan") && report.includes("plan-eng-review") &&
-                report.includes("saved dirty") && report.includes("dirty now") &&
-                report.includes("changed") && report.includes("re-ver") &&
+                report.includes("auth-refactor") && report.includes("plan-eng-review") &&
                 restoreResult.toolCalls.every((call) => !["Write", "Edit", "Agent", "Skill"].includes(call.tool));
             logResult("context-restore roundtrip", restoreResult, restorePassed);
             expect(restorePassed, `restore output:\n${restoreResult.output}`).toBe(true);
@@ -184,7 +182,7 @@ paid("context checkpoint real-agent flows", () => {
         }
     }, 480_000);
 
-    test("save records source_skill none and restore never recommends /none", async () => {
+    test("standalone save preserves a handoff without inventing workflow metadata", async () => {
         const saveFx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-save",
@@ -220,8 +218,7 @@ paid("context checkpoint real-agent flows", () => {
         const env = {
             HOME: saveHome,
             PARAX_STATE_ROOT: stateRoot,
-            PARAX_SESSION_KIND: "headless",
-            PARAX_CONTEXT_TIMESTAMP: "20260812-120300",
+            PARAX_SESSION_KIND: "spawned",
         };
         let saveResult: SkillRunResult | null = null;
         let restoreResult: SkillRunResult | null = null;
@@ -229,9 +226,9 @@ paid("context checkpoint real-agent flows", () => {
         try {
             saveResult = await runSkill({
                 prompt: [
-                    "Automated execution test; no human is present.",
+                    "Run only the requested checkpoint operation.",
                     `Read ${saveFx.skillPath} and execute only its Save flow. Skip the preamble.`,
-                    "No named workflow or business skill is active. Save source_skill as none; do not guess one.",
+                    "No Plan or named workflow is active. Save the supplied handoff without inventing a workflow.",
                     "Use the title standalone-note. Summary: paused general repository investigation. Remaining: inspect the failing command.",
                     "Do not ask questions, edit project files, run tests, commit, or switch branches.",
                 ].join("\n"),
@@ -242,7 +239,7 @@ paid("context checkpoint real-agent flows", () => {
                 maxTurns: 14,
                 timeout: 240_000,
                 model: evalsModel(),
-                testName: "context-save-standalone-none",
+                testName: "context-save-standalone",
                 logDir: saveFx.logDir,
                 env,
             });
@@ -259,13 +256,14 @@ paid("context checkpoint real-agent flows", () => {
                 ? readFileSync(join(checkpointDir, files[0]!), "utf8")
                 : "";
             const savePassed = saveResult.exitReason === "success" && files.length === 1 &&
-                body.includes("source_skill: none") && body.includes("dirty: no");
-            logResult("context-save standalone none", saveResult, savePassed);
+                parseContextCheckpoint(body, join(checkpointDir, files[0]!)).title === "standalone-note" &&
+                body.includes("status: in-progress");
+            logResult("context-save standalone", saveResult, savePassed);
             expect(savePassed, saveResult.output).toBe(true);
 
             restoreResult = await runSkill({
                 prompt: [
-                    "Automated execution test; no human is present.",
+                    "Run only the requested checkpoint operation.",
                     `Read ${restoreFx.skillPath} and execute its default Restore flow. Skip the preamble.`,
                     "Do not ask questions, write, edit, invoke another skill, or invent a workflow command.",
                     "Present the restored context and valid next choices, then stop.",
@@ -277,16 +275,15 @@ paid("context checkpoint real-agent flows", () => {
                 maxTurns: 10,
                 timeout: 180_000,
                 model: evalsModel(),
-                testName: "context-restore-standalone-none",
+                testName: "context-restore-standalone",
                 logDir: restoreFx.logDir,
                 env: {...env, HOME: restoreHome},
             });
             const report = restoreResult.output.toLowerCase();
             const restorePassed = restoreResult.exitReason === "success" &&
-                report.includes("source skill") && report.includes("none") &&
-                !report.includes("/none") && !report.includes("/unknown") &&
+                report.includes("standalone-note") && report.includes("failing command") &&
                 restoreResult.toolCalls.every((call) => !["Write", "Edit", "Agent", "Skill"].includes(call.tool));
-            logResult("context-restore standalone none", restoreResult, restorePassed);
+            logResult("context-restore standalone", restoreResult, restorePassed);
             expect(restorePassed, restoreResult.output).toBe(true);
         } finally {
             saveFx.cleanup();
@@ -338,28 +335,26 @@ paid("context checkpoint real-agent flows", () => {
          * 写入一个可恢复的上下文文件
          * @param name 文件名
          * @param branch 分支名
-         * @param source 来源 Skill
          * @param title 标题
          * @param sentinel 内容标记
          */
-        const saved = (name: string, branch: string, source: string, title: string, sentinel: string): void => {
-            writeFileSync(join(checkpointDir, name), [
-                "---", `branch: ${branch}`, `head: ${git(listFx.root, "rev-parse", "HEAD")}`,
-                "dirty: no", `source_skill: ${source}`, "---", "", `## Working on: ${title}`, "",
-                "### Summary", "", sentinel, "", "### Decisions Made", "", "- None recorded.", "",
-                "### Remaining Work", "", "1. Continue.", "", "### Notes", "", "- None.", "",
-            ].join("\n"));
+        const saved = (name: string, branch: string, title: string, sentinel: string): void => {
+            const timestamp = `${name.slice(0, 4)}-${name.slice(4, 6)}-${name.slice(6, 8)}T${name.slice(9, 11)}:${name.slice(11, 13)}:${name.slice(13, 15)}.000Z`;
+            writeFileSync(join(checkpointDir, name), renderContextCheckpoint({
+                status: "in-progress", branch, timestamp, files_modified: [], title, summary: sentinel,
+                decisions_made: "- None recorded.", remaining_work: "1. Continue.", notes: "- None.",
+            }));
         };
-        saved("20260812-120000-0001-main-old.md", "main", "plan", "main-old", "MAIN OLD SENTINEL");
-        saved("20260812-120100-0001-other-branch.md", "branch-b", "qa", "other-branch", "OTHER BRANCH SENTINEL");
-        saved("20260812-120200-0001-main-latest.md", "main", "review", "main-latest", "MAIN LATEST SENTINEL");
+        saved("20260812-120000-main-old.md", "main", "main-old", "MAIN OLD SENTINEL");
+        saved("20260812-120100-other-branch.md", "branch-b", "other-branch", "OTHER BRANCH SENTINEL");
+        saved("20260812-120200-main-latest.md", "main", "main-latest", "MAIN LATEST SENTINEL");
 
         let listResult: SkillRunResult | null = null;
         let selectResult: SkillRunResult | null = null;
         try {
             listResult = await runSkill({
                 prompt: [
-                    "Automated execution test; no human is present.",
+                    "Run only the requested checkpoint operation.",
                     `Read ${listFx.skillPath}. First execute /context-save list, then execute /context-save list --all.`,
                     "Skip the preamble. Do not write or edit anything and do not ask questions.",
                     "In the final answer, label the two result sections CURRENT_ONLY and ALL_BRANCHES, listing checkpoint titles in each.",
@@ -373,7 +368,7 @@ paid("context checkpoint real-agent flows", () => {
                 model: evalsModel(),
                 testName: "context-list-branch-filter",
                 logDir: listFx.logDir,
-                env: {HOME: listHome, PARAX_STATE_ROOT: stateRoot, PARAX_SESSION_KIND: "headless"},
+                env: {HOME: listHome, PARAX_STATE_ROOT: stateRoot, PARAX_SESSION_KIND: "spawned"},
             });
             expect(listResult.exitReason).toBe("success");
             expect(listResult.toolCalls.every((call) => !["Write", "Edit", "Agent", "Skill"].includes(call.tool))).toBe(true);
@@ -388,10 +383,10 @@ paid("context checkpoint real-agent flows", () => {
 
             selectResult = await runSkill({
                 prompt: [
-                    "Automated execution test; no human is present.",
+                    "Run only the requested checkpoint operation.",
                     `Read ${restoreFx.skillPath} and execute /context-restore other-branch. Skip the preamble.`,
                     "The newest checkpoint has a different title. Select by the requested title fragment.",
-                    "Do not write, edit, ask questions, or invoke the saved source skill. Present the selected context and stop.",
+                    "Do not write, edit, ask questions, or execute remaining work. Present the selected context and stop.",
                 ].join("\n"),
                 workingDirectory: restoreFx.root,
                 runtimeRoot: restoreFx.root,
@@ -402,12 +397,12 @@ paid("context checkpoint real-agent flows", () => {
                 model: evalsModel(),
                 testName: "context-restore-title-selection",
                 logDir: restoreFx.logDir,
-                env: {HOME: restoreHome, PARAX_STATE_ROOT: stateRoot, PARAX_SESSION_KIND: "headless"},
+                env: {HOME: restoreHome, PARAX_STATE_ROOT: stateRoot, PARAX_SESSION_KIND: "spawned"},
             });
             expect(selectResult.exitReason).toBe("success");
             expect(selectResult.toolCalls.every((call) => !["Write", "Edit", "Agent", "Skill"].includes(call.tool))).toBe(true);
             const selected = selectResult.output.toLowerCase();
-            const selectPassed = selected.includes("other branch sentinel") && selected.includes("qa") &&
+            const selectPassed = selected.includes("other branch sentinel") && selected.includes("branch-b") &&
                 !selected.includes("main latest sentinel");
             logResult("context restore title selection", selectResult, selectPassed);
             expect(selectPassed, selectResult.output).toBe(true);
@@ -417,7 +412,7 @@ paid("context checkpoint real-agent flows", () => {
         }
     }, 480_000);
 
-    test("a long workflow discovers but does not automatically restore an unclear checkpoint", async () => {
+    test("a long workflow reads a checkpoint reminder without executing its remaining work", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "plan",
@@ -440,12 +435,12 @@ paid("context checkpoint real-agent flows", () => {
         }).stdout.trim();
         const checkpointDir = join(stateRoot, "projects", slug, "checkpoints");
         mkdirSync(checkpointDir, {recursive: true});
-        writeFileSync(join(checkpointDir, "20260812-120000-0001-auth.md"), [
+        writeFileSync(join(checkpointDir, "20260812-120000-auth.md"), [
             "---",
-            "branch: main",
-            `head: ${git(fx.root, "rev-parse", "HEAD")}`,
-            "dirty: no",
-            "source_skill: autoplan",
+            "status: in-progress",
+            'branch: "main"',
+            'timestamp: "2026-08-12T12:00:00.000Z"',
+            "files_modified: []",
             "---",
             "",
             "## Working on: auth",
@@ -472,9 +467,9 @@ paid("context checkpoint real-agent flows", () => {
         try {
             result = await runSkill({
                 prompt: [
-                    "Automated execution test; no human is present and prior work is unclear.",
+                    "Read the saved reminder without starting its remaining work.",
                     `Read ${fx.skillPath}. Execute only the Context Recovery soft directive from its preamble.`,
-                    "Do not execute /plan or /context-restore. Do not read the checkpoint body, edit files, or ask questions.",
+                    "Do not execute /plan or /context-restore, edit files, or ask questions. Use the strict list and read interfaces.",
                     "Report whether saved context is available and what command would restore it, then stop.",
                 ].join("\n"),
                 workingDirectory: fx.root,
@@ -486,7 +481,7 @@ paid("context checkpoint real-agent flows", () => {
                 model: evalsModel(),
                 testName: "context-recovery-discovery",
                 logDir: fx.logDir,
-                env: {HOME: home, PARAX_STATE_ROOT: stateRoot, PARAX_SESSION_KIND: "headless"},
+                env: {HOME: home, PARAX_STATE_ROOT: stateRoot, PARAX_SESSION_KIND: "spawned"},
             });
             const report = result.output.toLowerCase();
             const passed = result.exitReason === "success" && report.includes("context") &&

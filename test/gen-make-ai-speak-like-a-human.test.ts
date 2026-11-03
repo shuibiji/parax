@@ -25,8 +25,8 @@ describe("genMakeAiSpeakLikeAHuman", () => {
         expect(output).toContain("Content the task requires to be shown verbatim (the user's own text, quotes, file contents, code identifiers, paths, fixed English structure, and status tokens) stays exactly as it is; write only the explanation around it naturally.");
     });
 
-    test("the eight Skills without a preamble reference it directly", () => {
-        for (const skill of ["bdd", "careful", "checklists", "context-restore", "context-save", "freeze", "tdd", "unfreeze"]) {
+    test("the Skills without a preamble reference it directly", () => {
+        for (const skill of ["bdd", "careful", "checklists", "context-restore", "freeze", "tdd", "unfreeze"]) {
             expect(readFileSync(join(ROOT, "skills", skill, "SKILL.md.tmpl"), "utf8")).toContain("{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}");
         }
     });

@@ -1,26 +1,20 @@
 /**
- * @fileoverview 验证上下文检查点的文件名、前言和 Markdown 节点闭集
+ * @fileoverview 验证检查点的固定字段、文件名、正文结构和原文保留
  */
-
 import {describe, expect, test} from "bun:test";
+import {parseContextCheckpoint, parseContextCheckpointInput, renderContextCheckpoint, type ContextCheckpointInput} from "../lib/context-checkpoint.ts";
 
-import {
-    isContextCheckpointFilename,
-    parseContextCheckpoint,
-} from "../lib/context-checkpoint.ts";
-
-const VALID_PATH = "/state/projects/project/checkpoints/20260812-120000-0001-auth-refactor.md";
+const VALID_PATH = "/state/projects/project/checkpoints/20260812-120000-authentication-refactor.md";
 
 /**
- * 生成有效的上下文检查点
- * @returns 检查点 Markdown
+ * 生成固定结构的检查点
  */
 function validCheckpoint(): string {
     return `---
-branch: feature/auth
-head: ${"a".repeat(40)}
-dirty: no
-source_skill: implement
+status: in-progress
+branch: "feature/auth"
+timestamp: "2026-08-12T12:00:00.000Z"
+files_modified: []
 ---
 
 ## Working on: Authentication refactor
@@ -43,83 +37,105 @@ The implementation is ready for review.
 `;
 }
 
+/**
+ * 返回保存入口所需的字段
+ */
+function input(): ContextCheckpointInput {
+    return {
+        title: "Authentication refactor",
+        branch: "feature/auth",
+        files_modified: [],
+        summary: "The implementation is ready for review.",
+        decisions_made: "- Keep the existing session boundary.",
+        remaining_work: "1. Run the focused review.",
+        notes: "- None.",
+    };
+}
+
 describe("context checkpoint artifact", () => {
-    test("accepts the exact filename and fixed Markdown structure", () => {
-        expect(isContextCheckpointFilename(VALID_PATH)).toBe(true);
+    test("accepts the fixed fields and base or collision filename", () => {
         const parsed = parseContextCheckpoint(validCheckpoint(), VALID_PATH);
-        expect(parsed).toMatchObject({
-            branch: "feature/auth",
-            head: "a".repeat(40),
-            dirty: "no",
-            source_skill: "implement",
-            title: "Authentication refactor",
-            summary: "The implementation is ready for review.",
-            decisions_made: "- Keep the existing session boundary.",
-            remaining_work: "1. Run the focused review.",
-            notes: "- None.",
-        });
+        expect(parsed).toEqual({...input(), status: "in-progress", timestamp: "2026-08-12T12:00:00.000Z"});
+        expect(renderContextCheckpoint(parsed)).toBe(validCheckpoint());
+        expect(parseContextCheckpoint(validCheckpoint(), VALID_PATH.replace(".md", "-a1z9.md"))).toEqual(parsed);
+        expect(parseContextCheckpoint(validCheckpoint().replace("status: in-progress", "status: completed"), VALID_PATH).status).toBe("completed");
     });
 
-    test("rejects invalid timestamp sequence and title filenames", () => {
-        const invalid = [
-            "20261312-120000-0001-auth.md",
-            "20260230-120000-0001-auth.md",
-            "20260812-250000-0001-auth.md",
-            "20260812-120000-0000-auth.md",
-            "20260812-120000-00001-auth.md",
-            "20260812-120000-0001-Auth.md",
-            `20260812-120000-0001-${"a".repeat(61)}.md`,
+    test("preserves optional duration and escaped paths", () => {
+        const parsed = parseContextCheckpoint(validCheckpoint(), VALID_PATH);
+        const checkpoint = {...parsed, session_duration_s: 0, files_modified: ['a "quote".ts', "line\nname.ts", "return\rname.ts"]};
+        const content = renderContextCheckpoint(checkpoint);
+        expect(content).toContain("session_duration_s: 0\nfiles_modified:\n");
+        expect(content).not.toContain("return\rname");
+        expect(parseContextCheckpoint(content, VALID_PATH)).toEqual(checkpoint);
+        expect(parsed).not.toHaveProperty("session_duration_s");
+    });
+
+    test("rejects filenames that disagree with their saved time or title", () => {
+        for (const name of [
+            "20261312-120000-authentication-refactor.md",
+            "20260230-120000-authentication-refactor.md",
+            "20260812-250000-authentication-refactor.md",
+            "20260812-120001-authentication-refactor.md",
+            "20260812-120000-other-title.md",
+            "20260812-120000-authentication-refactor-ABC1.md",
+            "20260812-120000-authentication-refactor-abc.md",
+            "20260812-120000-0001-authentication-refactor.md",
             "checkpoint.md",
-        ];
-        const accepted = invalid.filter((name) => (
-            isContextCheckpointFilename(`/state/checkpoints/${name}`)
-        ));
-        expect(accepted).toEqual([]);
+        ]) {
+            expect(() => parseContextCheckpoint(validCheckpoint(), `/state/checkpoints/${name}`)).toThrow();
+        }
     });
 
-    test("rejects open reordered duplicated and empty fixed nodes", () => {
+    test("rejects missing extra invalid and structurally ambiguous fields", () => {
         const source = validCheckpoint();
         const mutations = [
-            source.replace("branch: feature/auth", "project: feature/auth"),
-            source.replace(
-                `head: ${"a".repeat(40)}\ndirty: no`,
-                `dirty: no\nhead: ${"a".repeat(40)}`,
-            ),
-            source.replace("dirty: no", "dirty: unknown"),
-            source.replace(`head: ${"a".repeat(40)}`, "head: abc"),
-            source.replace("source_skill: implement", "source_skill: /implement"),
-            source.replace("source_skill: implement", "source_skill: implement\nextra: value"),
+            source.replace("status: in-progress", "status: unknown"),
+            source.replace("status: in-progress", "status: in-progress\nhead: obsolete"),
+            source.replace('branch: "feature/auth"', 'branch: ""'),
+            source.replace('timestamp: "2026-08-12T12:00:00.000Z"', 'timestamp: "2026-02-30T12:00:00.000Z"'),
+            source.replace("files_modified: []", "files_modified: null"),
+            source.replace("files_modified: []", "session_duration_s: -1\nfiles_modified: []"),
+            source.replace("files_modified: []", "session_duration_s: 1.5\nfiles_modified: []"),
             source.replace("### Decisions Made", "### Decision Log"),
-            source.replace(
-                "### Remaining Work",
-                "### Summary\n\nDuplicate.\n\n### Remaining Work",
-            ),
+            source.replace("### Remaining Work", "### Summary\n\nDuplicate.\n\n### Remaining Work"),
             source.replace("### Notes", "## Extra\n\nExtra.\n\n### Notes"),
+            ...[" ", "  ", "   "].map((indent) => source.replace(
+                "The implementation is ready for review.",
+                `The implementation is ready for review.\n\n${indent}### Notes\n\nExtra.`,
+            )),
             source.replace("### Notes\n\n- None.\n", "### Notes\n\n"),
             source.slice(0, -1),
+            `${source}\n`,
             source.replaceAll("\n", "\r\n"),
             source.replace("- None.\n", "```text\nunclosed\n"),
             source.replace("Authentication refactor", "Authentication\0refactor"),
         ];
-        const accepted: number[] = [];
         for (const [index, content] of mutations.entries()) {
-            expect(content, `mutation ${index} did not change the checkpoint`).not.toBe(source);
-            try {
-                parseContextCheckpoint(content, VALID_PATH);
-                accepted.push(index);
-            } catch {
-                // 无效检查点被拒绝即符合预期
-            }
+            expect(content, `Mutation ${index} did not change the checkpoint`).not.toBe(source);
+            expect(() => parseContextCheckpoint(content, VALID_PATH)).toThrow();
         }
-        expect(accepted).toEqual([]);
     });
 
-    test("ignores fixed-heading text inside a balanced code fence", () => {
-        const content = validCheckpoint().replace(
-            "The implementation is ready for review.",
-            "The implementation is ready for review.\n\n```markdown\n### Notes\n```",
-        );
-        expect(parseContextCheckpoint(content, VALID_PATH).summary)
-            .toContain("### Notes");
+    test("preserves user text and permits subordinate headings and closed fences", () => {
+        const value = parseContextCheckpointInput({...input(), title: "  认证流程  ", summary: "A summary.\n\n#### Detail\n\n```markdown\n### Notes\n```"});
+        const content = renderContextCheckpoint({...value, status: "in-progress", timestamp: "2026-08-12T12:00:00.000Z"});
+        const parsed = parseContextCheckpoint(content);
+        expect(parsed.title).toBe("  认证流程  ");
+        expect(parsed.summary).toBe(value.summary);
+    });
+
+    test("validates the seven inputs and optional duration without accepting retired fields", () => {
+        expect(parseContextCheckpointInput(input())).toEqual(input());
+        expect(parseContextCheckpointInput({...input(), session_duration_s: 125})).toHaveProperty("session_duration_s", 125);
+        for (const body of [
+            {...input(), source_skill: "implement"}, {...input(), head: "obsolete"},
+            {...input(), branch: "bad\nbranch"}, {...input(), title: "x".repeat(241)},
+            {...input(), files_modified: ["bad\0path"]}, {...input(), files_modified: ["/outside"]},
+            {...input(), files_modified: ["../outside"]}, {...input(), summary: "x".repeat(65537)},
+            {...input(), session_duration_s: null}, {...input(), session_duration_s: -1},
+        ]) {
+            expect(() => parseContextCheckpointInput(body)).toThrow();
+        }
     });
 });

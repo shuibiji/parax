@@ -145,7 +145,8 @@ describe("generated recovery commands", () => {
             const checkpointInput = join(sandbox, "checkpoint.json");
             writeFileSync(checkpointInput, `${JSON.stringify({
                 title: "Recovery fixture",
-                source_skill: "implement",
+                branch: "feat-x",
+                files_modified: [],
                 summary: "Half of the work is done.",
                 decisions_made: "- Keep the current design.",
                 remaining_work: "1. Finish the rest.",

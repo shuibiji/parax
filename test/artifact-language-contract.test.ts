@@ -98,9 +98,9 @@ describe("artifact language contract", () => {
         );
         const checkpoint = renderContextCheckpoint({
             branch: "main",
-            head: "a".repeat(40),
-            dirty: "no",
-            source_skill: "implement",
+            status: "in-progress",
+            timestamp: "2026-08-12T12:00:00.000Z",
+            files_modified: [],
             title: "认证流程",
             summary: "保留用户输入的摘要",
             decisions_made: "- 保留现有会话边界。",
