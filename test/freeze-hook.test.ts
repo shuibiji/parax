@@ -1,260 +1,250 @@
 /**
- * @fileoverview 验证 Claude Freeze Hook 的注册、边界和失效保护
+ * @fileoverview 验证 Claude Freeze 的会话挂载、状态读取和实际编辑位置
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {
-    mkdirSync,
-    mkdtempSync,
-    readFileSync,
-    rmSync,
-    symlinkSync,
-    writeFileSync,
-} from "node:fs";
+import {chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
+import {canRevokeReads} from "./helpers/fs-caps.ts";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
-
-import {
-    freezeStatePath,
-    writeFreezeBoundary,
-} from "../lib/freeze-policy.ts";
+import {freezeStatePath, writeFreezeBoundary} from "../lib/freeze-policy.ts";
+import {rewriteClaudeSkill} from "../setup.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const HOOK = join(ROOT, "hosts", "claude", "hooks", "freeze-hook");
-const HOOKS_CONFIG = join(ROOT, "hooks", "hooks.json");
+const HOOK = join(ROOT, "hosts/claude/hooks/freeze-hook");
 const SLUG = "fixture";
-
 let home = "";
 let boundary = "";
 
 /**
- * 返回当前夹具的 Freeze 状态路径
- * @param overrides 环境变量覆盖值
- * @returns 状态文件路径
+ * 返回隔离的状态环境
+ * @param overrides 环境覆盖值
  */
-function marker(overrides: Record<string, string> = {}): string {
-    return freezeStatePath(SLUG, {
-        ...process.env,
-        HOME: home,
-        ...overrides,
-    });
+function environment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+    return {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: undefined,
+        PARAX_PROJECT_SLUG: undefined, SLUG, ...overrides};
 }
 
 /**
- * 通过生产写入器发布有效 Freeze 边界
- * @param overrides 环境变量覆盖值
+ * 返回当前项目的状态路径
  */
-function publishBoundary(overrides: Record<string, string> = {}): void {
-    writeFreezeBoundary(
-        SLUG,
-        boundary,
-        home,
-        {...process.env, HOME: home, ...overrides},
-    );
+function marker(): string {
+    return freezeStatePath(SLUG, environment());
 }
 
 /**
- * 执行 Freeze Hook
- * @param input Hook 输入
- * @param overrides 环境变量覆盖值
- * @returns 进程结果
+ * 通过生产写入器设置边界
+ * @param overrides 环境覆盖值
  */
-function runHook(
-    input: unknown,
-    overrides: Record<string, string> = {},
-): {status: number | null; stdout: string; stderr: string} {
-    const result = spawnSync(HOOK, [], {
+function publishBoundary(overrides: NodeJS.ProcessEnv = {}): void {
+    writeFreezeBoundary(SLUG, boundary, home, environment(overrides));
+}
+
+/**
+ * 构造带真实工作目录的编辑事件
+ * @param filePath 编辑目标
+ * @param cwd 本次请求的工作目录
+ * @param toolName 编辑工具
+ */
+function editInput(filePath: unknown, cwd = home, toolName = "Edit"): Record<string, unknown> {
+    return {hook_event_name: "PreToolUse", tool_name: toolName, cwd, tool_input: {file_path: filePath}};
+}
+
+/**
+ * 启动实际 Hook 并解析宿主决定
+ * @param input 原生事件或原始输入
+ * @param overrides 环境覆盖值
+ */
+function output(input: unknown, overrides: NodeJS.ProcessEnv = {}): {hookSpecificOutput?: {hookEventName?: string; permissionDecision?: string; permissionDecisionReason?: string}} {
+    const result = spawnSync("/bin/bash", [HOOK], {
         input: typeof input === "string" ? input : JSON.stringify(input),
-        encoding: "utf8",
-        timeout: 5000,
-        env: {...process.env, HOME: home, SLUG, ...overrides},
+        cwd: home, encoding: "utf8", timeout: 5000, env: environment(overrides),
     });
-    return {
-        status: result.status,
-        stdout: result.stdout ?? "",
-        stderr: result.stderr ?? "",
-    };
+    expect(result.status, result.stderr).toBe(0);
+    return JSON.parse(result.stdout);
 }
 
 /**
- * 解析 Hook JSON 输出
- * @param input Hook 输入
- * @returns 输出对象
+ * 核对拒绝协议并返回实际原因
+ * @param input 原生事件或原始输入
+ * @param overrides 环境覆盖值
  */
-function output(input: unknown): Record<string, unknown> {
-    return JSON.parse(runHook(input).stdout) as Record<string, unknown>;
-}
-
-/**
- * 读取 Hook 拒绝原因
- * @param input Hook 输入
- * @returns 拒绝原因
- */
-function denyReason(input: unknown): string {
-    const result = output(input) as {
-        hookSpecificOutput?: {permissionDecisionReason?: string};
-    };
-    return result.hookSpecificOutput?.permissionDecisionReason ?? "";
+function denial(input: unknown, overrides: NodeJS.ProcessEnv = {}): string {
+    const result = output(input, overrides).hookSpecificOutput;
+    expect(result?.hookEventName).toBe("PreToolUse");
+    expect(result?.permissionDecision).toBe("deny");
+    expect(typeof result?.permissionDecisionReason).toBe("string");
+    return result!.permissionDecisionReason!;
 }
 
 beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "parax-freeze-home-"));
     boundary = join(home, "project");
-    mkdirSync(boundary, {recursive: true});
+    mkdirSync(boundary);
 });
-
 afterEach(() => {
     rmSync(home, {recursive: true, force: true});
 });
 
 describe("Claude freeze hook wrapper", () => {
-    test("self-managed hook registry keeps the Write/Edit guard active after the freeze skill finishes", () => {
-        const config = JSON.parse(readFileSync(HOOKS_CONFIG, "utf8")) as {
-            hooks: {PreToolUse?: Array<{matcher: string; hooks: Array<{command: string; timeout?: number}>}>};
-        };
-        const registration = config.hooks.PreToolUse?.find((entry) => entry.matcher === "Write|Edit");
-        expect(registration, "freeze-hook is not registered for the plugin lifetime").toBeDefined();
-        expect(registration?.hooks.map((hook) => hook.command)).toContain(
-            '"${PARAX_ROOT}"/hosts/claude/hooks/freeze-hook',
-        );
-
-        const skill = readFileSync(join(ROOT, "skills", "freeze", "SKILL.md.tmpl"), "utf8");
-        const frontmatterEnd = skill.indexOf("\n---", 4);
-        expect(frontmatterEnd, "freeze frontmatter is malformed").toBeGreaterThan(0);
-        expect(skill.slice(0, frontmatterEnd), "skill-lifetime hooks end when /freeze returns")
-            .not.toContain("\nhooks:");
+    test("mounts Edit and Write only through the installed Skill frontmatter", () => {
+        const template = readFileSync(join(ROOT, "skills/freeze/SKILL.md.tmpl"), "utf8");
+        const installed = rewriteClaudeSkill(template, home);
+        const frontmatter = Bun.YAML.parse(installed.split("---\n")[1]!) as {hooks: {PreToolUse: Array<{matcher: string; hooks: Array<{type: string; command: string}>}>}};
+        expect(frontmatter.hooks.PreToolUse).toEqual(["Edit", "Write"].map((matcher) => ({
+            matcher, hooks: [{type: "command", command: `"${home}"/hosts/claude/hooks/freeze-hook`}],
+        })));
+        const config = JSON.parse(readFileSync(join(ROOT, "hooks/hooks.json"), "utf8"));
+        expect(JSON.stringify(config)).not.toContain("freeze-hook");
     });
 
-    test("fails open when no freeze state exists", () => {
-        const result = runHook({tool_input: {file_path: join(boundary, "src", "app.ts")}});
-        expect(result.status).toBe(0);
-        expect(result.stdout).toBe("{}");
+    test("adds no directory restriction when the current project boundary is absent", () => {
+        writeFreezeBoundary("other-project", boundary, home, environment());
+        expect(output(editInput(join(home, "outside.ts")))).toEqual({});
     });
 
-    test("does not apply another project's Freeze state", () => {
-        writeFreezeBoundary("other-project", boundary, home, {
-            ...process.env,
-            HOME: home,
-        });
-        expect(output({tool_input: {file_path: join(home, "outside.ts")}})).toEqual({});
-    });
-
-    test("passes paths inside the frozen boundary and its root", () => {
+    test("passes inside paths, new suffixes, the boundary itself and dot-prefixed names", () => {
         publishBoundary();
-        expect(output({tool_input: {file_path: join(boundary, "src", "app.ts")}})).toEqual({});
-        expect(output({tool_input: {file_path: boundary}})).toEqual({});
+        for (const path of [boundary, join(boundary, "new/child/app.ts"), join(boundary, "..cache/app.ts")]) {
+            expect(output(editInput(path))).toEqual({});
+        }
     });
 
     test("denies sibling and outside paths", () => {
         publishBoundary();
-        for (const filePath of [
-            join(home, "project-sibling", "app.ts"),
-            join(home, "outside.ts"),
-        ]) {
-            const hook = output({tool_input: {file_path: filePath}}) as {
-                hookSpecificOutput?: {hookEventName?: string; permissionDecision?: string};
-            };
-            expect(hook.hookSpecificOutput?.hookEventName).toBe("PreToolUse");
-            expect(hook.hookSpecificOutput?.permissionDecision).toBe("deny");
-            expect(denyReason({tool_input: {file_path: filePath}})).toContain("outside the frozen boundary");
+        for (const path of [join(home, "project-sibling/app.ts"), join(home, 'outside"quote.ts'), join(home, "outside\nline.ts")]) {
+            const reason = denial(editInput(path, home, "Write"));
+            expect(reason).toContain("outside");
+            expect(reason).toContain("use /parax:unfreeze.");
         }
     });
 
-    test("state file outside the boundary is denied without a Write/Edit exception", () => {
+    test("checks control files by the same containment rule", () => {
         publishBoundary();
-        const stateFile = marker();
-
-        const hook = output({tool_input: {file_path: stateFile}}) as {
-            hookSpecificOutput?: {permissionDecision?: string};
-        };
-        expect(hook.hookSpecificOutput?.permissionDecision).toBe("deny");
-        expect(denyReason({tool_input: {file_path: stateFile}})).toContain("outside the frozen boundary");
-
-        const skill = readFileSync(join(ROOT, "skills", "freeze", "SKILL.md"), "utf8");
-        expect(skill).toContain(
-            "state file follows the same containment rule (normally outside the boundary → DENY)",
-        );
-        expect(skill).toContain(
-            "/freeze and /unfreeze call the TypeScript state command instead of writing the marker through shell text tools",
-        );
-        expect(skill).not.toContain("update the state file through Bash");
-        expect(skill).not.toContain("state file itself → PASS");
+        expect(denial(editInput(marker()))).toContain("outside");
     });
 
-    test("rejects noncanonical stored boundary bytes", () => {
-        const stateFile = marker();
-        mkdirSync(join(stateFile, ".."), {recursive: true});
-        const mutations = [
-            `${boundary}/`,
-            `${boundary}\n`,
-            `${boundary}/\n\n`,
-            ` ${boundary}/\n`,
-            `${boundary}/ \n`,
-            `~/project/\n`,
-            `${home}/other/../project/\n`,
-        ];
-        const accepted: number[] = [];
-        for (const [index, content] of mutations.entries()) {
-            writeFileSync(stateFile, content);
-            const result = output({tool_input: {file_path: join(boundary, "file.ts")}});
-            if (!("hookSpecificOutput" in result)) {
-                accepted.push(index);
-            }
+    test("uses the request cwd for relative targets and project selection", () => {
+        publishBoundary();
+        expect(output(editInput("new.ts", boundary))).toEqual({});
+        expect(denial(editInput("new.ts", home))).toContain("outside");
+        writeFileSync(join(boundary, "package.json"), "{}\n");
+        const project = "project";
+        writeFreezeBoundary(project, boundary, home, environment());
+        expect(output(editInput("app.ts", boundary), {SLUG: project})).toEqual({});
+        expect(denial(editInput(join(home, "outside.ts"), boundary), {SLUG: undefined})).toContain("outside");
+        expect(output(editInput(join(home, "outside.ts"), home), {SLUG: "another"})).toEqual({});
+    });
+
+    test("rejects invalid supplied cwd and permits an absent cwd in the unchanged wrapper directory", () => {
+        publishBoundary();
+        const input = editInput(join(boundary, "file"));
+        for (const cwd of [null, 42, "", "relative"]) {
+            expect(denial({...input, cwd})).toContain("cwd");
         }
-        expect(accepted).toEqual([]);
+        expect(output({...input, cwd: undefined})).toEqual({});
     });
 
-    test("rejects symlink and invalid UTF-8 state before checking the target", () => {
-        const stateFile = marker();
-        mkdirSync(join(stateFile, ".."), {recursive: true});
-        const foreign = join(home, "foreign-freeze.txt");
+    test("preserves legal spaces in directory and file names", () => {
+        boundary = join(home, " project with spaces ");
+        mkdirSync(boundary);
+        publishBoundary();
+        expect(output(editInput(join(boundary, " file name ")))).toEqual({});
+    });
+
+    test("follows content targets but resolves symlinks before parent components", () => {
+        const outside = join(home, "outside");
+        mkdirSync(join(outside, "nested"), {recursive: true});
+        writeFileSync(join(outside, "secret"), "outside");
+        writeFileSync(join(boundary, "inside"), "inside");
+        symlinkSync(join(outside, "secret"), join(boundary, "escape"));
+        symlinkSync(join(boundary, "inside"), join(outside, "entry"));
+        symlinkSync(join(outside, "nested"), join(boundary, "link"));
+        symlinkSync("link/..", join(boundary, "relative-link"));
+        publishBoundary();
+        expect(denial(editInput(join(boundary, "escape")))).toContain("outside");
+        expect(output(editInput(join(outside, "entry")))).toEqual({});
+        expect(denial(editInput(`${boundary}/link/../new.ts`))).toContain("outside");
+        expect(denial(editInput(`${boundary}/relative-link/new.ts`))).toContain("outside");
+        expect(readFileSync(join(outside, "secret"), "utf8")).toBe("outside");
+    });
+
+    test("rejects dangling links, cycles and nondirectory parents", () => {
+        symlinkSync("missing", join(boundary, "dangling"));
+        symlinkSync("cycle", join(boundary, "cycle"));
+        writeFileSync(join(boundary, "file"), "text");
+        publishBoundary();
+        for (const path of [join(boundary, "dangling/new.ts"), join(boundary, "cycle"), join(boundary, "file/new.ts"), `${boundary}/nul\0file`]) {
+            expect(denial(editInput(path))).not.toBe("");
+        }
+    });
+
+    test("rejects a boundary that disappeared or was replaced by a link", () => {
+        publishBoundary();
+        const moved = join(home, "moved");
+        renameSync(boundary, moved);
+        expect(denial(editInput(join(boundary, "file")))).toContain("boundary");
+        symlinkSync(moved, boundary);
+        expect(denial(editInput(join(boundary, "file")))).toContain("boundary");
+    });
+
+    test("rejects each invalid stored format without calling it absent", () => {
+        mkdirSync(join(marker(), ".."), {recursive: true});
+        for (const content of ["", `${boundary}/`, `${boundary}\n`, `${boundary}/\n\n`,
+            ` ${boundary}/\n`, `${boundary}//\n`, "relative/\n", "/\n",
+            `${home}/other/../project/\n`, "x".repeat(4098), `\uFEFF${boundary}/\n`, Buffer.from([0xff, 0x0a])]) {
+            writeFileSync(marker(), content);
+            expect(denial(editInput(join(boundary, "file")))).not.toBe("");
+        }
+    });
+
+    test("rejects state symlinks without reading their target", () => {
+        mkdirSync(join(marker(), ".."), {recursive: true});
+        const foreign = join(home, "foreign");
         writeFileSync(foreign, `${boundary}/\n`);
-        symlinkSync(foreign, stateFile);
-        expect(denyReason({tool_input: {file_path: join(boundary, "file.ts")}}))
-            .toContain("corrupted");
-
-        rmSync(stateFile);
-        writeFileSync(stateFile, Buffer.from([0xff, 0x0a]));
-        expect(denyReason({tool_input: {file_path: join(boundary, "file.ts")}}))
-            .toContain("corrupted");
+        symlinkSync(foreign, marker());
+        expect(denial(editInput(join(boundary, "file")))).toContain("regular file");
     });
 
-    test("reads the freeze marker from PARAX_STATE_ROOT", () => {
-        const customState = join(home, "custom-state");
-        publishBoundary({PARAX_STATE_ROOT: customState});
-        const result = runHook(
-            {tool_input: {file_path: join(home, "outside.ts")}},
-            {PARAX_STATE_ROOT: customState},
-        );
-        const parsed = JSON.parse(result.stdout) as {
-            hookSpecificOutput?: {permissionDecision?: string};
-        };
-        expect(parsed.hookSpecificOutput?.permissionDecision).toBe("deny");
-    });
-
-    test("denies malformed JSON, empty state, relative root, and filesystem root", () => {
-        const stateFile = marker();
-        mkdirSync(join(stateFile, ".."), {recursive: true});
-        const malformed = runHook("not-json");
-        expect(malformed.status).toBe(0);
-        expect(denyReason("not-json")).toContain("malformed");
-
-        writeFileSync(stateFile, "");
-        expect(denyReason({tool_input: {file_path: join(boundary, "file")}})).toContain("corrupted");
-
-        writeFileSync(stateFile, "relative-boundary");
-        expect(denyReason({tool_input: {file_path: join(boundary, "file")}}))
-            .toContain("corrupted");
-
-        writeFileSync(stateFile, "/");
-        expect(denyReason({tool_input: {file_path: join(boundary, "file")}}))
-            .toContain("corrupted");
-    });
-
-    test("frozen state plus missing file_path fails closed", () => {
+    test.skipIf(!canRevokeReads())("distinguishes state read errors from empty content", () => {
         publishBoundary();
-        const hook = output({}) as {hookSpecificOutput?: {permissionDecision?: string}};
-        expect(hook.hookSpecificOutput?.permissionDecision).toBe("deny");
-        expect(denyReason({})).toContain("no file_path");
+        chmodSync(marker(), 0);
+        try {
+            expect(() => readFileSync(marker())).toThrow();
+            const reason = denial(editInput(join(boundary, "file")));
+            expect(reason).toContain("EACCES");
+            expect(reason).not.toContain("empty");
+        } finally {
+            chmodSync(marker(), 0o600);
+        }
+    });
+
+    test("uses an absolute override and rejects a relative state root", () => {
+        const custom = join(home, "custom-state");
+        publishBoundary({PARAX_STATE_ROOT: custom});
+        expect(denial(editInput(join(home, "outside")), {PARAX_STATE_ROOT: custom})).toContain("outside");
+        expect(denial(editInput(join(boundary, "file")), {PARAX_STATE_ROOT: "relative"})).toContain("absolute");
+    });
+
+    test("rejects invalid JSON and unknown event shapes before reading state", () => {
+        for (const input of ["", "bad-json", null, [], 42, {}, {hook_event_name: 42},
+            {hook_event_name: "PreToolUse", tool_name: []},
+            {...editInput("file"), tool_input: []}]) {
+            expect(denial(input)).not.toBe("");
+        }
+    });
+
+    test("distinguishes nonediting events from missing editing targets", () => {
+        publishBoundary();
+        expect(output({hook_event_name: "PreToolUse", tool_name: "Bash", cwd: home, tool_input: {command: "pwd"}})).toEqual({});
+        for (const path of [undefined, null, 42, [], ""]) {
+            expect(denial(editInput(path))).toContain("file_path");
+        }
+    });
+
+    test("returns a valid deny when Bun cannot run", () => {
+        const path = join(home, "empty-path");
+        mkdirSync(path);
+        expect(denial(editInput(join(boundary, "file")), {PATH: path})).toContain("could not run");
     });
 });

@@ -2,8 +2,9 @@
  * @fileoverview 验证 Codex safety Hook 的会话激活、一次性确认和冻结边界
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
+import {canRevokeReads} from "./helpers/fs-caps.ts";
 import {join} from "node:path";
 
 import {
@@ -15,6 +16,7 @@ import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 const ROOT = join(import.meta.dir, "..");
 const HOOK = join(ROOT, "hosts", "codex", "hooks", "safety-hook");
 const SAFETY_CLI = join(ROOT, "bin", "parax-codex-safety.ts");
+const FREEZE_CLI = join(ROOT, "bin", "parax-freeze.ts");
 const SLUG = "fixture";
 
 let sandbox = UNINITIALIZED_DIR;
@@ -53,9 +55,10 @@ interface HookResult {
 /**
  * 执行 Codex Hook
  * @param input 官方 Hook 事件结构
+ * @param overrides 环境覆盖值
  * @returns 进程状态和输出
  */
-function runHook(input: unknown): HookResult {
+function runHook(input: unknown, overrides: NodeJS.ProcessEnv = {}): HookResult {
     const result = Bun.spawnSync([HOOK], {
         cwd: sandbox,
         env: {
@@ -65,6 +68,7 @@ function runHook(input: unknown): HookResult {
             SLUG,
             PARAX_PROJECT_SLUG: SLUG,
             TMPDIR: sandbox,
+            ...overrides,
         },
         stdin: Buffer.from(typeof input === "string" ? input : JSON.stringify(input)),
         stdout: "pipe",
@@ -104,10 +108,11 @@ function runSafetyCli(args: readonly string[]): HookResult {
 /**
  * 解析 Hook 的 JSON 输出
  * @param input 官方 Hook 事件结构
+ * @param overrides 环境覆盖值
  * @returns Hook 输出对象
  */
-function output(input: unknown): Record<string, unknown> {
-    const result = runHook(input);
+function output(input: unknown, overrides: NodeJS.ProcessEnv = {}): Record<string, unknown> {
+    const result = runHook(input, overrides);
     expect(result.status, result.stderr).toBe(0);
     return JSON.parse(result.stdout || "{}") as Record<string, unknown>;
 }
@@ -366,13 +371,13 @@ mock.module("node:fs", () => ({
         expect(pending(command).token).not.toBe(record.token);
     });
 
-    test("distinguishes empty or missing commands from malformed input and unknown identity", () => {
+    test("distinguishes valid empty Bash commands from invalid shared events", () => {
         enable();
-        for (const input of ["", null, {}, preTool("", "Read", "rm -rf /"),
+        for (const input of [preTool("", "Read", "rm -rf /"),
             {...preTool("", "Bash", ""), tool_input: {command: 42}}, preTool("", "Bash", "")]) {
             expect(output(input)).toEqual({});
         }
-        for (const input of ["bad-json", preTool("", "Bash", "rm -rf src")]) {
+        for (const input of ["", null, {}, [], 42, "bad-json", preTool("", "Bash", "rm -rf src")]) {
             const result = output(input);
             expect(result).toMatchObject({decision: "block"});
             expect(String(result.reason)).not.toContain("careful-approve");
@@ -432,6 +437,7 @@ describe("Codex freeze hook", () => {
         const boundary = join(sandbox, "src");
         mkdirSync(boundary, {recursive: true});
         publishBoundary(boundary);
+        activateFreeze();
 
         expect(output(preTool(
             "session-a",
@@ -451,6 +457,7 @@ describe("Codex freeze hook", () => {
         const boundary = join(sandbox, "src");
         mkdirSync(boundary, {recursive: true});
         publishBoundary(boundary);
+        activateFreeze();
 
         for (const patch of [
             "*** Begin Patch\n*** Add File: src/new.ts\n*** End Patch",
@@ -473,12 +480,14 @@ describe("Codex freeze hook", () => {
     test("rejects noncanonical active freeze state", () => {
         const boundary = join(sandbox, "src");
         mkdirSync(boundary, {recursive: true});
+        activateFreeze();
         const freezeState = marker();
         mkdirSync(join(freezeState, ".."), {recursive: true});
         const mutations = [
             `${boundary}/`,
             `${boundary}\n`,
             `${boundary}/\n\n`,
+            `\uFEFF${boundary}/\n`,
             `${sandbox}/other/../src/\n`,
         ];
         const accepted: number[] = [];
@@ -499,6 +508,7 @@ describe("Codex freeze hook", () => {
     test("fails closed for empty or unparseable active freeze state", () => {
         const boundary = join(sandbox, "src");
         mkdirSync(boundary, {recursive: true});
+        activateFreeze();
         const freezeState = marker();
         mkdirSync(join(freezeState, ".."), {recursive: true});
         writeFileSync(freezeState, "\n");
@@ -512,5 +522,233 @@ describe("Codex freeze hook", () => {
         expect(output(preTool("session-a", "apply_patch", "malformed patch")))
             .toMatchObject({decision: "block"});
         expect(output(preTool("session-a", "Bash", "printf safe"))).toEqual({});
+    });
+});
+
+
+/**
+ * 启用 Freeze 并核对本次原生回执
+ * @param sessionId 原生会话编号
+ */
+function activateFreeze(sessionId = "session-a"): void {
+    const result = output(preTool(sessionId, "Bash", `bun "${FREEZE_CLI}" activate`)) as {
+        hookSpecificOutput: {hookEventName: string; additionalContext: string};
+    };
+    expect(result.hookSpecificOutput?.hookEventName).toBe("PreToolUse");
+    expect(JSON.parse(result.hookSpecificOutput.additionalContext)).toEqual({
+        mode: "freeze", active: true, session_id: sessionId, slug: SLUG, state_root: stateRoot,
+    });
+}
+
+describe("Codex Freeze session scope", () => {
+    test("an old project boundary cannot activate a new session", () => {
+        mkdirSync(join(marker(), ".."), {recursive: true});
+        writeFileSync(marker(), "corrupt");
+        const patch = "*** Begin Patch\n*** Add File: outside\n+value\n*** End Patch";
+        expect(output(preTool("new-session", "apply_patch", patch))).toEqual({});
+        expect(existsSync(sessionDirectory("new-session"))).toBe(false);
+    });
+
+    test("activates idempotently with private bytes and preserves Careful approval state", () => {
+        enable();
+        const command = "rm -rf src";
+        approve(pending(command).token);
+        const names = ["careful", "pending.json", "approved"];
+        const before = names.map((name) => readFileSync(join(sessionDirectory(), name), "utf8"));
+        activateFreeze();
+        activateFreeze();
+        expect(readFileSync(join(sessionDirectory(), "freeze"), "utf8")).toBe("active\n");
+        expect(statSync(sessionDirectory()).mode & 0o777).toBe(0o700);
+        expect(statSync(join(sessionDirectory(), "freeze")).mode & 0o777).toBe(0o600);
+        expect(names.map((name) => readFileSync(join(sessionDirectory(), name), "utf8"))).toEqual(before);
+    });
+
+    test("ignores displayed foreign compound and argument-bearing activation commands", () => {
+        for (const command of [`printf 'bun ${FREEZE_CLI} activate'`,
+            "bun /foreign/bin/parax-freeze.ts activate", `bun ${FREEZE_CLI} activate && printf ok`,
+            `bun ${FREEZE_CLI} activate\nprintf ok`, `bun ${FREEZE_CLI} activate session`,
+            'bun "$PARAX_ROOT/bin/parax-freeze.ts" activate', `bun ${FREEZE_CLI} read`]) {
+            expect(output(preTool("session-a", "Bash", command))).toEqual({});
+            expect(existsSync(join(sessionDirectory(), "freeze"))).toBe(false);
+        }
+    });
+
+    test("refuses activation with invalid identity context or publication failure", () => {
+        const event = preTool("session-a", "Bash", `bun ${FREEZE_CLI} activate`);
+        for (const input of [{...event, session_id: ""}, {...event, cwd: undefined},
+            {...event, cwd: "relative"}, {...event, cwd: join(sandbox, "missing")}]) {
+            expect(output(input)).toHaveProperty("decision", "block");
+        }
+        expect(output(event, {SLUG: "../wrong"})).toHaveProperty("decision", "block");
+        expect(output(event, {PARAX_STATE_ROOT: "relative"})).toHaveProperty("decision", "block");
+        mkdirSync(join(sessionDirectory(), "freeze"), {recursive: true});
+        expect(output(event)).toHaveProperty("decision", "block");
+    });
+
+    test("does not return activation confirmation when the record cannot be read back", () => {
+        const preload = join(sandbox, "activation-read-failure.js");
+        writeFileSync(preload, `
+/**
+ * @fileoverview 在会话启用记录的回读阶段报告失败
+ */
+import {mock} from "bun:test";
+import * as fs from "node:fs";
+const read = fs.readFileSync;
+const record = ${JSON.stringify(join(sessionDirectory(), "freeze"))};
+mock.module("node:fs", () => ({
+    ...fs,
+    /**
+     * 只让指定记录的回读失败
+     * @param args 文件读取参数
+     */
+    readFileSync: (...args) => {
+        if (args[0] === record) {
+            throw new Error("Injected activation read failure");
+        }
+        return read(...args);
+    },
+}));
+`);
+        const result = Bun.spawnSync([process.execPath, "--preload", preload, `${HOOK}.ts`], {
+            cwd: sandbox,
+            env: {...process.env, HOME: sandbox, TMPDIR: sandbox, PARAX_STATE_ROOT: stateRoot, SLUG},
+            stdin: Buffer.from(JSON.stringify(preTool("session-a", "Bash", `bun ${FREEZE_CLI} activate`))),
+            stdout: "pipe", stderr: "pipe",
+        });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        const parsed = JSON.parse(result.stdout.toString());
+        expect(parsed.decision).toBe("block");
+        expect(parsed.reason).toContain("Injected activation read failure");
+        expect(parsed).not.toHaveProperty("hookSpecificOutput");
+        expect(readFileSync(join(sessionDirectory(), "freeze"), "utf8")).toBe("active\n");
+    });
+
+    test("rejects corrupt nonfile and symlink activation records", () => {
+        mkdirSync(sessionDirectory(), {recursive: true});
+        const record = join(sessionDirectory(), "freeze");
+        const patch = "*** Begin Patch\n*** Add File: outside\n+value\n*** End Patch";
+        for (const value of ["", "active", "inactive\n"]) {
+            writeFileSync(record, value);
+            expect(output(preTool("session-a", "apply_patch", patch))).toHaveProperty("decision", "block");
+        }
+        rmSync(record);
+        mkdirSync(record);
+        expect(output(preTool("session-a", "apply_patch", patch))).toHaveProperty("decision", "block");
+        rmSync(record, {recursive: true});
+        const foreign = join(sandbox, "foreign");
+        writeFileSync(foreign, "active\n");
+        symlinkSync(foreign, record);
+        expect(output(preTool("session-a", "apply_patch", patch))).toHaveProperty("decision", "block");
+    });
+
+    test.skipIf(!canRevokeReads())("rejects unreadable activation records", () => {
+        activateFreeze();
+        const record = join(sessionDirectory(), "freeze");
+        const patch = "*** Begin Patch\n*** Add File: outside\n+value\n*** End Patch";
+        chmodSync(record, 0);
+        try {
+            expect(() => readFileSync(record)).toThrow();
+            expect(output(preTool("session-a", "apply_patch", patch))).toHaveProperty("decision", "block");
+        } finally {
+            chmodSync(record, 0o600);
+        }
+    });
+
+    test("keeps session scope while reading changed and cleared project boundaries", () => {
+        const first = join(sandbox, "first");
+        const second = join(sandbox, "second");
+        mkdirSync(first); mkdirSync(second);
+        activateFreeze(); activateFreeze("session-b");
+        const patch = "*** Begin Patch\n*** Add File: first/new\n+value\n*** End Patch";
+        publishBoundary(first);
+        expect(output(preTool("session-a", "apply_patch", patch))).toEqual({});
+        publishBoundary(second);
+        expect(output(preTool("session-b", "apply_patch", patch))).toHaveProperty("decision", "block");
+        const cleared = Bun.spawnSync([process.execPath, FREEZE_CLI, "clear"], {
+            cwd: sandbox, env: {...process.env, HOME: sandbox, SLUG, PARAX_STATE_ROOT: stateRoot},
+        });
+        expect(cleared.exitCode).toBe(0);
+        expect(output(preTool("session-a", "apply_patch", patch))).toEqual({});
+        expect(readFileSync(join(sessionDirectory(), "freeze"), "utf8")).toBe("active\n");
+        publishBoundary(second);
+        expect(output(preTool("session-a", "apply_patch", patch), {SLUG: "other-project"})).toEqual({});
+        expect(output({session_id: "session-a", hook_event_name: "SessionEnd"})).toEqual({});
+        expect(existsSync(join(sessionDirectory("session-b"), "freeze"))).toBe(true);
+        expect(readFileSync(marker(), "utf8")).toBe(`${second}/\n`);
+        expect(output(preTool("session-a", "apply_patch", patch))).toEqual({});
+    });
+
+    test("checks deleted and moved directory entries separately from content targets", () => {
+        const inside = join(sandbox, "inside");
+        const outside = join(sandbox, "outside");
+        mkdirSync(inside); mkdirSync(outside);
+        writeFileSync(join(inside, "file"), "inside");
+        writeFileSync(join(outside, "file"), "outside");
+        symlinkSync(join(inside, "file"), join(outside, "link"));
+        symlinkSync(join(outside, "file"), join(inside, "link"));
+        publishBoundary(inside); activateFreeze();
+        for (const operation of ["*** Delete File: outside/link", "*** Update File: outside/link\n*** Move to: inside/new"] ) {
+            expect(output(preTool("session-a", "apply_patch", `*** Begin Patch\n${operation}\n*** End Patch`))).toHaveProperty("decision", "block");
+        }
+        expect(output(preTool("session-a", "apply_patch", "*** Begin Patch\n*** Update File: outside/link\n@@\n-inside\n+changed\n*** End Patch"))).toEqual({});
+        expect(output(preTool("session-a", "apply_patch", "*** Begin Patch\n*** Delete File: inside/link\n*** End Patch"))).toEqual({});
+        expect(output(preTool("session-a", "apply_patch", "*** Begin Patch\n*** Update File: inside/file\n*** Move to: inside/link\n@@\n-inside\n+changed\n*** End Patch"))).toHaveProperty("decision", "block");
+        expect(readFileSync(join(outside, "file"), "utf8")).toBe("outside");
+    });
+
+    test("rejects partial target extraction and preserves spaces in patch paths", () => {
+        const inside = join(sandbox, "inside");
+        mkdirSync(inside); publishBoundary(inside); activateFreeze();
+        for (const patch of ["*** Begin Patch\n*** Add File: inside/new\n+ok\n*** Delete File:\n*** End Patch",
+            "*** Begin Patch\n*** Add File: inside/new\n+ok\n*** Unknown File: outside\n*** End Patch",
+            "*** Begin Patch\n*** Move to: inside/new\n*** End Patch", "not a patch", "*** Begin Patch\n*** End Patch"] ) {
+            expect(output(preTool("session-a", "apply_patch", patch))).toHaveProperty("decision", "block");
+        }
+        const spaced = join(inside, " name ");
+        expect(output(preTool("session-a", "apply_patch", `*** Begin Patch\n*** Add File: ${spaced}\n+ok\n*** End Patch`))).toEqual({});
+        symlinkSync(join(sandbox, "outside"), spaced);
+        expect(output(preTool("session-a", "apply_patch", `*** Begin Patch\n*** Add File: ${spaced}\n+ok\n*** End Patch`))).toHaveProperty("decision", "block");
+    });
+});
+
+describe("Codex Freeze request context", () => {
+    test("switches projects using the event cwd rather than the edit target or process cwd", () => {
+        const first = join(sandbox, "project-first");
+        const second = join(sandbox, "project-second");
+        mkdirSync(first);
+        mkdirSync(second);
+        writeFileSync(join(second, "package.json"), "{}\n");
+        publishBoundary(first);
+        writeFreezeBoundary("project-second", second, sandbox, {HOME: sandbox, PARAX_STATE_ROOT: stateRoot});
+        activateFreeze();
+        const patch = `*** Begin Patch\n*** Add File: ${first}/new.ts\n+text\n*** End Patch`;
+        expect(output(preTool("session-a", "apply_patch", patch))).toEqual({});
+        expect(output({...preTool("session-a", "apply_patch", patch), cwd: second}, {
+            SLUG: undefined, PARAX_PROJECT_SLUG: undefined,
+        })).toHaveProperty("decision", "block");
+    });
+
+    test("rejects invalid supplied cwd and permits an absent cwd in the unchanged wrapper directory", () => {
+        publishBoundary(sandbox);
+        activateFreeze();
+        const input = preTool("session-a", "apply_patch", "*** Begin Patch\n*** Add File: new.ts\n+text\n*** End Patch");
+        for (const cwd of [null, 42, "", "relative"]) {
+            const result = output({...input, cwd});
+            expect(result).toHaveProperty("decision", "block");
+            expect(String(result.reason)).toContain("cwd");
+        }
+        expect(output({...input, cwd: undefined})).toEqual({});
+    });
+
+    test("rejects malformed shared events and missing patch text with an active boundary", () => {
+        publishBoundary(sandbox);
+        activateFreeze();
+        for (const input of [
+            {...preTool("session-a", "apply_patch", ""), tool_input: []},
+            {...preTool("session-a", "apply_patch", ""), tool_input: {command: 42}},
+            {...preTool("session-a", "apply_patch", ""), tool_input: {}},
+        ]) {
+            expect(output(input)).toHaveProperty("decision", "block");
+        }
     });
 });

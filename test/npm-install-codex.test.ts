@@ -244,12 +244,12 @@ beforeAll(() => {
                     hooks?: Record<string, unknown[]>;
                 };
                 const preToolUse = damagedHooks.hooks?.PreToolUse;
-                if (!preToolUse || preToolUse.length !== 2) {
-                    throw new Error("Codex Hook repair fixture did not find two PreToolUse entries");
+                if (!preToolUse || preToolUse.length !== 1) {
+                    throw new Error("Codex Hook repair fixture did not find one PreToolUse entry");
                 }
                 preToolUse.pop();
                 writeFileSync(hooksFile, JSON.stringify(damagedHooks, null, 2) + "\n");
-                if ((readFileSync(hooksFile, "utf8").match(/hosts\/codex\/hooks\/safety-hook/g) ?? []).length !== 2) {
+                if ((readFileSync(hooksFile, "utf8").match(/hosts\/codex\/hooks\/safety-hook/g) ?? []).length !== 1) {
                     throw new Error("Codex Hook repair mutation did not remove one entry");
                 }
 
@@ -269,7 +269,7 @@ beforeAll(() => {
                     codexHooksRestored = (
                         readFileSync(hooksFile, "utf8")
                             .match(/hosts\/codex\/hooks\/safety-hook/g) ?? []
-                    ).length === 3;
+                    ).length === 2;
                     namesAfterRepair = exposedSkillNames();
                     repairDoctorResult = run([cli, "doctor"], cwd, isolatedEnv());
                 }
@@ -323,8 +323,7 @@ describe("npm packaged installation selects Codex", () => {
             entries.map((entry) => ({event, entry}))
         ));
         expect(rows.map(({event, entry}) => `${event}:${entry.matcher ?? ""}`).sort()).toEqual([
-            "PreToolUse:Bash",
-            "PreToolUse:apply_patch",
+            "PreToolUse:Bash|apply_patch",
             "SessionEnd:",
         ]);
         const expectedCommand = JSON.stringify(join(
@@ -366,7 +365,7 @@ describe("npm packaged installation selects Codex", () => {
         expect(repairDoctorResult.exitCode, `${repairDoctorResult.stdout}\n${repairDoctorResult.stderr}`)
             .toBe(0);
         expect(repairDoctorResult.stdout).toContain("Codex legacy plugin registration absent");
-        expect(repairDoctorResult.stdout).toContain("OpenAI Codex CLI safety hooks 3/3");
+        expect(repairDoctorResult.stdout).toContain("OpenAI Codex CLI safety hooks 2/2");
         expect(repairDoctorResult.stdout).toContain("HEALTHY");
     });
 

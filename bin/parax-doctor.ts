@@ -788,11 +788,11 @@ function inspectCodexSafetyHooks(state: HostState): void {
             CODEX_HOME,
             [legacyRuntime],
         );
-        if (inspection.expected === 3 && inspection.owned === 3) {
-            pass("OpenAI Codex CLI safety hooks 3/3");
+        if (inspection.expected === 2 && inspection.owned === 2) {
+            pass("OpenAI Codex CLI safety hooks 2/2");
         } else {
             fail(
-                `OpenAI Codex CLI safety hooks ${inspection.expected}/3 `
+                `OpenAI Codex CLI safety hooks ${inspection.expected}/2 `
                 + `(${inspection.owned} ParaX entries)`,
                 true,
             );

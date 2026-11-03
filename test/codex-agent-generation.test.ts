@@ -123,6 +123,9 @@ describe("Codex generated skills use the native agent protocol", () => {
         expect(careful).toContain("one-time approval token");
         expect(freeze).toContain("hosts/codex/hooks/safety-hook");
         expect(freeze).toContain("PreToolUse(apply_patch)");
+        expect(freeze).toContain('parax-freeze.ts" activate');
+        expect(freeze).toContain("hookSpecificOutput.additionalContext");
+        expect(freeze).not.toContain("Otherwise use AskUserQuestion");
         expect(unfreeze).toContain("hosts/codex/hooks/safety-hook");
         expect(unfreeze).toContain("$parax-freeze");
         for (const document of [careful, freeze, unfreeze]) {

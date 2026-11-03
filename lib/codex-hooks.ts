@@ -225,7 +225,7 @@ function stripOwnedHooks(
 /**
  * 生成 ParaX Codex Hook 条目
  * @param runtimeRoot Codex ParaX 运行时目录
- * @returns 按事件分组的三个 Hook 条目
+ * @returns 按事件分组的两个 Hook 条目
  */
 function paraxHookEntries(runtimeRoot: string): Record<string, unknown[]> {
     const command = safetyHookCommand(runtimeRoot);
@@ -237,8 +237,7 @@ function paraxHookEntries(runtimeRoot: string): Record<string, unknown[]> {
     };
     return {
         PreToolUse: [
-            {matcher: "Bash", hooks: [hook]},
-            {matcher: "apply_patch", hooks: [hook]},
+            {matcher: "Bash|apply_patch", hooks: [hook]},
         ],
         SessionEnd: [{hooks: [hook]}],
     };

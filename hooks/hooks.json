@@ -65,16 +65,6 @@
             "timeout": 5
           }
         ]
-      },
-      {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/freeze-hook",
-            "timeout": 5
-          }
-        ]
       }
     ],
     "PostToolUse": [

@@ -21,7 +21,7 @@ const homes: string[] = [];
  */
 function runUnfreeze(home: string): ReturnType<typeof Bun.spawnSync> {
     const skill = readFileSync(join(ROOT, "skills", "unfreeze", "SKILL.md"), "utf8");
-    expect(skill).toContain("bin/parax-freeze.ts clear");
+    expect(skill).toMatch(/bin\/parax-freeze\.ts"\s+clear/);
     return Bun.spawnSync([
         process.execPath,
         join(ROOT, "bin", "parax-freeze.ts"),

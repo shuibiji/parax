@@ -9,10 +9,11 @@ import {
     readFreezeBoundary,
     writeFreezeBoundary,
 } from "../lib/freeze-policy.ts";
+import {isAbsolute} from "node:path";
 import {deriveSlug} from "./parax-slug.ts";
 
 // Freeze 命令支持的操作
-const ACTIONS = ["set", "read", "clear"] as const;
+const ACTIONS = ["activate", "set", "read", "clear"] as const;
 type FreezeAction = (typeof ACTIONS)[number];
 
 /**
@@ -25,8 +26,9 @@ interface FreezeArgs {
 
 // Freeze 命令帮助文本
 const USAGE = [
-    "Usage: parax-freeze <set <directory>|read|clear>",
+    "Usage: parax-freeze <activate|set <directory>|read|clear>",
     "",
+    "  activate requests current-session activation from the native Codex Hook",
     "  set replaces the current project boundary after strict validation",
     "  read returns the validated current project boundary or an inactive state",
     "  clear removes valid or corrupt current project state and is idempotent",
@@ -57,7 +59,10 @@ function parseArgs(argv: readonly string[]): FreezeArgs {
  * @returns 显式环境值或仓库推导值
  */
 function currentSlug(): string {
-    return process.env.SLUG?.trim() || deriveSlug();
+    if (process.env.PARAX_STATE_ROOT !== undefined && !isAbsolute(process.env.PARAX_STATE_ROOT)) {
+        throw new Error("Freeze state root must be absolute");
+    }
+    return process.env.SLUG ?? deriveSlug();
 }
 
 /**
@@ -65,6 +70,10 @@ function currentSlug(): string {
  * @param args 已解析参数
  */
 function dispatch(args: FreezeArgs): void {
+    if (args.action === "activate") {
+        process.stdout.write(`${JSON.stringify({requested: true})}\n`);
+        return;
+    }
     const slug = currentSlug();
     if (args.action === "set") {
         process.stdout.write(`${JSON.stringify(writeFreezeBoundary(

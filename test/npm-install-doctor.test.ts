@@ -294,7 +294,7 @@ describe("npm packaged parax doctor", () => {
         expect(result.stdout).toContain("Claude Code plugin parax@skills-dir");
         expect(result.stdout).toContain("legacy flat skill registrations absent");
         expect(result.stdout).toContain("skills 27/27");
-        expect(result.stdout).toContain("plugin hooks 10/10");
+        expect(result.stdout).toContain("plugin hooks 8/8");
         expect(result.stdout).toContain("settings hook copy absent");
         expect(result.stdout).toContain("HEALTHY");
     });
@@ -315,7 +315,7 @@ describe("npm packaged parax doctor", () => {
         expect(result.stdout).toContain("Codex unprefixed and stale skill registrations absent");
         expect(result.stdout).toContain("skills 26/26");
         expect(result.stdout).toContain("generated artifacts 26/26");
-        expect(result.stdout).toContain("OpenAI Codex CLI safety hooks 3/3");
+        expect(result.stdout).toContain("OpenAI Codex CLI safety hooks 2/2");
         expect(result.stdout).toContain("HEALTHY");
     });
 
@@ -423,7 +423,7 @@ describe("npm packaged parax doctor", () => {
         expect(text).toContain("exposed skill link is missing or stale: parax-plan");
         expect(text).toContain("Codex unprefixed skill registration remains: plan");
         expect(text).toContain("plugin hook missing or stale");
-        expect(text).toContain("OpenAI Codex CLI safety hooks 2/3");
+        expect(text).toContain("OpenAI Codex CLI safety hooks 1/2");
         expect(text).toContain("settings contain 1 legacy ParaX hooks");
         expect(text).toContain("Repair: parax setup --repair");
         expect(text).toContain("UNHEALTHY");
@@ -485,7 +485,7 @@ describe("npm packaged parax doctor", () => {
 
         expect(result.exitCode).toBe(1);
         expect(output(result)).toContain("Claude settings are invalid JSON");
-        expect(output(result)).toContain("plugin hooks 10/10");
+        expect(output(result)).toContain("plugin hooks 8/8");
     });
 
     test("ignores foreign same-prefix siblings but reports exact-name and runtime conflicts", () => {

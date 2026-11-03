@@ -136,6 +136,38 @@ describe("Codex safety Skills", () => {
         expect(() => rewriteCodexSafetySkill(anchor + anchor, "careful")).toThrow("duplicate Codex safety rewrite anchor in careful");
     });
 
+    test("Freeze activates before directory input and exposes the correct host lifecycle", () => {
+        const template = readFileSync(join(ROOT, "skills/freeze/SKILL.md.tmpl"), "utf8");
+        const claude = renderTemplate(template, "freeze", getHostConfig("claude"));
+        const codex = rewriteCodexSafetySkill(renderTemplate(template, "freeze", getHostConfig("codex")), "freeze");
+        expect(claude.indexOf("The host mounts this Skill's")).toBeLessThan(claude.indexOf("### Choose the directory"));
+        expect(codex.indexOf('parax-freeze.ts" activate')).toBeLessThan(codex.indexOf("### Choose the directory"));
+        expect(codex.indexOf("### Choose the directory")).toBeLessThan(codex.indexOf('parax-freeze.ts" set'));
+        expect(codex).toContain("PreToolUse(Bash|apply_patch)");
+        expect(codex).toContain("hookSpecificOutput.additionalContext");
+        expect(codex).toContain("current `slug` and fixed absolute `state_root`");
+        expect(codex).toContain("available native question tool");
+        expect(codex).toContain("deletes this session's entire safety directory");
+        expect(codex).not.toContain("Claude checks");
+        expect(codex).not.toContain("Otherwise use AskUserQuestion");
+        expect(() => rewriteCodexSafetySkill(claude + claude, "freeze")).toThrow("duplicate Codex safety rewrite anchor in freeze");
+        expect(() => rewriteCodexSafetySkill("no anchors", "freeze")).toThrow("missing Codex safety rewrite anchor in freeze");
+    });
+
+    test("Unfreeze introductory tools and calls match the actual host", () => {
+        const template = readFileSync(join(ROOT, "skills/unfreeze/SKILL.md.tmpl"), "utf8");
+        const claude = rewriteClaudeSkillInvocations(renderTemplate(template, "unfreeze", getHostConfig("claude")), ["freeze"]);
+        const codex = rewriteCodexSkillInvocations(
+            rewriteCodexSafetySkill(renderTemplate(template, "unfreeze", getHostConfig("codex")), "unfreeze"), ["freeze"],
+        );
+        expect(claude).toContain("set by `/parax:freeze`");
+        expect(claude).toContain("Normal Write/Edit checks");
+        expect(codex).toContain("set by `$parax-freeze`");
+        expect(codex).toContain("Normal apply_patch checks");
+        expect(codex).not.toContain("Write/Edit");
+        expect(codex).not.toContain("`/freeze`");
+    });
+
     test("leaves other Skills unchanged", () => {
         expect(rewriteCodexSafetySkill("text", "plan")).toBe("text");
     });

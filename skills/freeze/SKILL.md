@@ -8,6 +8,16 @@ allowed-tools:
 when_to_use: |
   Use when the user wants a hard file-edit boundary restricted to one directory,
   such as “only allow edits in this directory”. Use careful for warnings about destructive commands.
+hooks:
+  PreToolUse:
+    - matcher: Edit
+      hooks:
+        - type: command
+          command: '"${PARAX_ROOT}"/hosts/claude/hooks/freeze-hook'
+    - matcher: Write
+      hooks:
+        - type: command
+          command: '"${PARAX_ROOT}"/hosts/claude/hooks/freeze-hook'
 metadata:
   version: "1.0.0"
 ---
@@ -43,64 +53,122 @@ or make the tone stronger or weaker without reason. Preserve factual claims and 
 Before returning an answer, read it once more. If it still sounds unnatural or AI-written, or if the
 wording changed the meaning, rewrite the complete thought instead of patching individual words.
 
-Lock file edits to a specific directory. Any Write or Edit operation targeting a
-file outside the allowed path will be **blocked** (hard denial — user cannot override,
-unlike /careful which asks).
-
-Note: Bash writes (echo >, cp, sed -i) bypass this guard — it only covers the
-Write/Edit tools. Stated honestly, not hidden.
-
-## When to invoke this skill
-
-Blocks Write and Edit outside the allowed path. Use when debugging to prevent
-accidentally changing unrelated code, or when you want to scope changes to one module.
-Use when asked to "freeze dir", "restrict edits to a directory", "lock dir",
-"冻结目录", or "只允许改".
+Freeze restricts Edit and Write to one user-selected directory for the current
+conversation. An outside edit is denied, not offered a one-time approval. This is
+an edit guard, not an operating-system security boundary. Bash and other writing
+tools are not covered; never switch tools to bypass the user's chosen boundary.
 
 ## Setup
 
-Ask the user which directory to restrict edits to. Use AskUserQuestion:
+The host mounts this Skill's frontmatter Edit and Write Hooks for the current
+conversation. Both run `${PARAX_ROOT}/hosts/claude/hooks/freeze-hook`. This is the
+only Claude Freeze mount: other conversations do not inherit it from a state file.
+Confirm that this Skill loaded and its native Hooks are available before proceeding.
+If mounting is unavailable, disabled, untrusted or reported as failed, STOP and
+explain that protection is unconfirmed. Do not infer activation from a boundary file.
 
-- Question: "Which directory should I restrict edits to? Write/Edit outside this path will be blocked."
-- Text input (not multiple choice) — the user types a path.
+Use the current request's working directory throughout setup. Use an explicit legal
+`SLUG` when provided; otherwise run `bun "${PARAX_ROOT}/bin/parax-slug.ts"` in that
+working directory. The project identifier must be nonempty, contain only letters,
+numbers, dots, underscores or hyphens, and not consist entirely of dots. Use the
+host's startup `PARAX_STATE_ROOT` only if it is absolute; when unset use `$HOME/.parax`.
+Keep that absolute value as `STATE_ROOT`. If the project or the shared state location
+cannot be established, STOP rather than writing somewhere else.
 
-Once the user provides a directory path, pass that value to the TypeScript state command:
+### Choose the directory
 
-```bash
-SLUG="$SLUG" bun ${PARAX_ROOT}/bin/parax-freeze.ts set "<user-provided-path>"
+Use a directory the user already explicitly provided. Otherwise use AskUserQuestion
+to obtain their exact path in the host's supported input format. Do not choose the
+repository's top-level directory for them. If they cancel, do not answer, or the
+question tool cannot obtain an answer, STOP without changing the project boundary.
+The current session scope and any prior boundary retain their existing meaning.
+
+Pass the path as one correctly quoted argument, preserving legal spaces and quotes.
+Do not execute it as shell code, an environment expression or a wildcard. Relative
+paths are relative to the request's working directory, not the installation directory.
+An explicitly selected directory may be outside the current repository.
+
+### Set and confirm
+
+Run the installed state command in that same request context, replacing the directory
+placeholder with one safely quoted argument:
+
+```text
+PARAX_STATE_ROOT="$STATE_ROOT" SLUG="$SLUG" bun "${PARAX_ROOT}/bin/parax-freeze.ts" set <directory-argument>
 ```
 
-The command must exit zero before its JSON is used. It resolves the physical directory, rejects missing,
-non-directory, and filesystem-root targets, and owns the fixed path, canonical bytes, lock, and atomic
-replacement. A non-zero exit leaves the previous boundary unchanged; STOP and report the concrete error.
-Use the returned `boundary` only after success.
+The TypeScript writer rejects empty or whitespace-only input, missing directories,
+non-directories, the filesystem root and paths the fixed format cannot represent.
+It resolves the physical directory, owns the fixed state path, serializes changes,
+atomically replaces absent, unreadable, invalid or different state, and reads it back.
+An identical valid value returns `changed=false`; the current session is still enabled.
 
-Tell the user: "Write/Edit is now restricted to `<path>/`. To lift it, run `/unfreeze`."
+Accept success only with exit code zero and valid JSON: boolean `changed`, the exact
+`path` for this project and state root, and the selected physical `boundary` ending
+in `/`. Tell the user the actual directory, protected tools and current-session scope.
+Explain that another Freeze replaces this project's shared boundary, Unfreeze removes
+it, and ending this session ends only this session's checks.
 
-## How it works
+On command failure, invalid JSON, inconsistent fields or failed confirmation, report
+that setup was not confirmed. The write may already have happened. In the same known
+context, inspect the actual state with:
 
-The plugin-level hook registered in `hooks/hooks.json` fires on every Write/Edit,
-including later turns after this skill finishes:
-`PreToolUse(Write|Edit)` → `${PARAX_ROOT}/hosts/claude/hooks/freeze-hook` →
-`hosts/claude/hooks/freeze-hook.ts checkFreeze()`.
+```text
+PARAX_STATE_ROOT="$STATE_ROOT" SLUG="$SLUG" bun "${PARAX_ROOT}/bin/parax-freeze.ts" read
+```
 
-The hook derives the current project slug and strictly reads the freeze boundary from
-`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/freeze-dir.txt`. It accepts only a regular UTF-8 file
-containing one physical absolute directory with one trailing slash and exactly one final newline. It then
-checks the target `file_path` by path-relative containment. If the state exists but cannot be parsed → DENY.
-The boundary persists until `/unfreeze` deletes this project's state file.
+Accept a read only with exit code zero, the matching `path`, boolean `active`, and
+`boundary` set to the valid directory when active or null when absent. Report the
+actual boundary or absence; if reading fails, report that the state is unknown.
+Do not turn the failed setup into success, promise rollback, clear it automatically,
+or switch context or tools to bypass a refusal. `read.active` describes project state,
+not whether this conversation's native checks are active.
 
-Enforcement rules (checkFreeze, hosts/claude/hooks/freeze-hook.ts):
-- no state file → PASS (no freeze active)
-- corrupt / "/" / relative boundary → DENY (fail-closed)
-- state file follows the same containment rule (normally outside the boundary → DENY)
-- target inside boundary → PASS
-- target outside boundary → DENY (user cannot override)
+## State and Edit Checks
 
-## Notes
+The unique project file is
+`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/freeze-dir.txt`. It is a regular
+UTF-8 file with one physical absolute directory, one trailing `/` and exactly one
+final LF, at most 4097 bytes. The project directory is private (`0700`) and the file
+is private (`0600`). State writes and removal belong to `bin/parax-freeze.ts`.
 
-- Freeze applies to Write and Edit tools only — Read, Bash, Glob, Grep are unaffected
-- Containment is path-relative (resolve + relative), so `/src` never matches `/src-old`
-- Bash writes (echo >, cp, sed -i) are NOT caught — this is an edit guard, not a security boundary
-- /freeze and /unfreeze call the TypeScript state command instead of writing the marker through shell text tools
-- To deactivate, run `/unfreeze`
+Claude checks the original Edit or Write `tool_input.file_path` before execution,
+using the request's `cwd`. A valid nonediting event adds no Freeze restriction.
+Malformed input or an event that cannot be identified returns a correctly encoded
+nested `hookSpecificOutput` with `hookEventName: "PreToolUse"`,
+`permissionDecision: "deny"` and the specific `permissionDecisionReason`.
+
+For an enabled session, genuine project-state absence adds no directory restriction.
+Unreadable, malformed, linked or non-regular state is an error, not absence. Confirm
+that the saved physical boundary still exists at that location. With a valid boundary,
+a missing or non-string editing target is refused.
+
+Resolve existing path components and symlinks before handling `..`. For a new file,
+resolve existing parents and retain the not-yet-created suffix. Content writes follow
+the final symlink. Cycles, broken links, permission errors and nondirectory parents
+are failures, not reasons to use a lexical approximation. The actual target must be
+the boundary itself or inside its directory tree: `/src-old` is outside `/src`, while
+an ordinary directory named `..cache` inside the boundary is allowed.
+
+The state file follows the same containment rule as any other editing target. On
+refusal, explain the real reason and boundary; the user can choose another Freeze
+directory or explicitly invoke `/parax:unfreeze`. Careful approval does not override
+an out-of-boundary edit.
+
+## Session Lifetime
+
+The host keeps this Skill's Edit and Write Hooks active after the Skill body returns,
+a normal reply ends or this conversation is compacted. Unfreeze calls the current
+project's `clear` operation; the mounted Hooks remain and add no directory restriction
+when the project boundary is absent. A true session end removes only this native
+mount's scope, not the project file. A new conversation must invoke Freeze again.
+
+Within the same conversation, changing projects keeps the session enabled but reads
+the current request's project boundary, not the project containing the editing target.
+Enabled conversations in the same project read the latest shared value on every edit.
+Setting, replacing or clearing Freeze does not change Careful activation or approvals.
+
+If the host reports that a Hook did not run, timed out, crashed or returned invalid
+output, report protection as unconfirmed and use the actual tool result. Do not claim
+an edit was blocked or undone without evidence. Freeze can run independently, with
+no Plan, reviews or other upstream artifacts.

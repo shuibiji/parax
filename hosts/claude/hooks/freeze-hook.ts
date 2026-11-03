@@ -1,79 +1,68 @@
 /**
- * @fileoverview 在冻结状态下阻止写入边界外的文件
+ * @fileoverview 检查当前会话的编辑目标是否位于项目 Freeze 边界内
  */
-
-import {
-    checkFreezeBoundary,
-    freezeStatePath,
-    readFreezeBoundary,
-} from "../../../lib/freeze-policy.ts";
+import {isAbsolute} from "node:path";
+import {checkFreezeBoundary, freezeStatePath, readFreezeBoundary} from "../../../lib/freeze-policy.ts";
 import {deriveSlug} from "../../../bin/parax-slug.ts";
 
 /**
- * 读取冻结状态和边界
- * @returns 冻结状态和边界
- */
-function readFreezeState(): {frozen: boolean; boundary: string | null} {
-    try {
-        const slug = process.env.SLUG?.trim() || deriveSlug();
-        const boundary = readFreezeBoundary(freezeStatePath(slug));
-        return boundary === null
-            ? {frozen: false, boundary: null}
-            : {frozen: true, boundary};
-    } catch {
-        return {frozen: true, boundary: null};
-    }
-}
-
-/**
- * 输出符合 PreToolUse 合同的拒绝决定
- * @param reason 拒绝原因
+ * 输出宿主能识别的拒绝决定
+ * @param reason 检查失败或越界原因
  */
 function deny(reason: string): void {
-    process.stdout.write(JSON.stringify({
-        hookSpecificOutput: {
-            hookEventName: "PreToolUse",
-            permissionDecision: "deny",
-            permissionDecisionReason: reason,
-        },
-    }));
+    process.stdout.write(JSON.stringify({hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: `[freeze] ${reason}`,
+    }}));
 }
 
 /**
- * 读取写入请求并执行冻结边界检查
+ * 读取原生事件并检查编辑目标
  */
 async function main(): Promise<void> {
-    let input: {tool_input?: {file_path?: string}} = {};
-    try {
-        input = JSON.parse(await Bun.stdin.text());
-    } catch {
-        deny("[freeze] hook payload is malformed — denying write (fail-closed). Use /unfreeze to lift.");
+    const input = JSON.parse(await Bun.stdin.text());
+    if (!input || typeof input !== "object" || Array.isArray(input)
+        || typeof input.hook_event_name !== "string" || !input.hook_event_name) {
+        throw new Error("Hook event cannot be identified");
+    }
+    if (input.hook_event_name !== "PreToolUse") {
+        process.stdout.write("{}");
         return;
     }
-    const {frozen, boundary} = readFreezeState();
-    if (!frozen) {
-        process.stdout.write(JSON.stringify({}));
+    if (typeof input.tool_name !== "string" || !input.tool_name
+        || (input.tool_input !== undefined && (input.tool_input === null
+            || typeof input.tool_input !== "object" || Array.isArray(input.tool_input)))) {
+        throw new Error("Hook tool input has an invalid shape");
+    }
+    if (input.tool_name !== "Edit" && input.tool_name !== "Write") {
+        process.stdout.write("{}");
         return;
     }
-    if (boundary === null) {
-        deny("[freeze] freeze state file exists but is empty (corrupted) — denying write (fail-closed). Use /unfreeze to lift.");
-        return;
+    const cwd = input.cwd === undefined ? process.cwd() : input.cwd;
+    if (typeof cwd !== "string" || !isAbsolute(cwd)) {
+        throw new Error("request cwd must be an absolute directory");
     }
-    const filePath = input.tool_input?.file_path ?? null;
-    const verdict = checkFreezeBoundary(boundary, filePath);
-    if (verdict === "DENY") {
-        const message = !filePath
-            ? "[freeze] write blocked (fail-closed): hook payload has no file_path. Use /unfreeze to lift."
-            : `[freeze] write to "${filePath}" blocked: outside the frozen boundary "${boundary}". Use /unfreeze to lift.`;
-        deny(message);
-    } else {
-        process.stdout.write(JSON.stringify({}));
+    if (process.env.PARAX_STATE_ROOT !== undefined && !isAbsolute(process.env.PARAX_STATE_ROOT)) {
+        throw new Error("Freeze state root must be absolute");
     }
+    const slug = process.env.SLUG ?? deriveSlug(cwd);
+    const boundary = readFreezeBoundary(freezeStatePath(slug));
+    if (boundary !== null) {
+        const path = input.tool_input?.file_path;
+        if (typeof path !== "string" || path.length === 0) {
+            throw new Error("Edit or Write requires a nonempty string file_path");
+        }
+        if (checkFreezeBoundary(boundary, path, cwd) === "DENY") {
+            deny(`Target ${JSON.stringify(path)} is outside the frozen boundary ${JSON.stringify(boundary)}. Choose a new boundary or use /parax:unfreeze.`);
+            return;
+        }
+    }
+    process.stdout.write("{}");
 }
 
 if (import.meta.main) {
     main().catch((error) => {
-        process.stderr.write(`[freeze-hook] ${(error as Error).message}\n`);
-        deny("[freeze] unexpected error — denying write (fail-closed).");
+        deny(`Edit check failed: ${(error as Error).message}`);
     });
 }

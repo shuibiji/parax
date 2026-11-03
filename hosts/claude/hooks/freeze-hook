@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# 让 Claude Code 通过 Bun 执行对应的 TypeScript Hook
-set -e
-HERE="$(cd "$(dirname "$0")" && pwd)"
-exec bun "$HERE/freeze-hook.ts"
+# @fileoverview 执行 Freeze 检查，依赖不可用时返回拒绝
+HERE="${BASH_SOURCE[0]%/*}"
+if OUTPUT=$(bun "$HERE/freeze-hook.ts"); then
+  printf '%s\n' "$OUTPUT"
+else
+  printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"[freeze] Edit checks could not run; verify the Hook installation before proceeding."}}'
+fi

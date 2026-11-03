@@ -15,8 +15,8 @@ metadata:
 
 {{MAKE_AI_SPEAK_LIKE_A_HUMAN}}
 
-Remove the edit restriction set by `/freeze`, allowing Write/Edit to all directories
-again. Idempotent — no active freeze = no-op.
+Remove the edit restriction set by `/parax-freeze`. Normal Write/Edit checks then add
+no Freeze directory restriction. No active project boundary is a safe no-op.
 
 ## When to invoke this skill
 
@@ -27,19 +27,22 @@ Use when asked to "unfreeze", "unlock edits", "remove freeze", or "allow all edi
 
 The current project's freeze state lives at
 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/freeze-dir.txt`. Do not read or remove it with shell text
-tools. Run:
+tools. Keep the current request's working directory and the host's startup environment.
+The command uses the explicit project identifier when provided; otherwise it derives it
+in that directory, after validating the state root.
+The state root must be absolute and match the location used by Freeze and its Hooks.
+If the project, installation or shared state location cannot be established, stop.
+Run from that same working directory:
 
 ```bash
-SLUG="$SLUG" bun ${PARAX_ROOT}/bin/parax-freeze.ts clear
+export SLUG
+bun "${PARAX_ROOT}/bin/parax-freeze.ts" clear
 ```
 
 The command must exit zero before its JSON is used. `removed:"valid"` reports the previous boundary,
 `removed:"corrupt"` confirms that an existing malformed or symlink state was explicitly removed, and
 `removed:"absent"` is the idempotent no-op. Tell the user the exact result; never present corrupt state as
-if it had been absent. The plugin-level freeze hook remains registered through
-`hooks/hooks.json`; with no state file it allows every path (PASS). To re-freeze,
-run `/freeze` again.
-
-The enforcement chain: PreToolUse(Write|Edit) → `hosts/claude/hooks/freeze-hook` →
-`hosts/claude/hooks/freeze-hook.ts checkFreeze()`. Unfreeze removes the state file; the hook's
-existing logic handles "no state = no restriction" without any change.
+if it had been absent. The current conversation keeps any Edit and Write Hooks already mounted by the Freeze
+Skill. Removing this project's boundary adds no directory restriction on later checks;
+it does not create a Hook scope in a conversation that never enabled Freeze.
+Run `/parax-freeze` to set a boundary again. Careful and other permissions remain in effect.

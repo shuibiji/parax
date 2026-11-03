@@ -5,9 +5,12 @@
 
 import {randomUUID} from "node:crypto";
 import {
+    chmodSync,
+    lstatSync,
     mkdirSync,
     readFileSync,
     rmSync,
+    statSync,
 } from "node:fs";
 import {homedir} from "node:os";
 import {isAbsolute, join, resolve} from "node:path";
@@ -201,70 +204,142 @@ function enforceCareful(input: CodexHookInput, command: string): boolean {
 }
 
 /**
- * 从 apply_patch 命令提取所有目标路径
- * @param patch apply_patch 输入
- * @param cwd 当前工作目录
- * @returns 绝对目标路径
+ * 返回当前 Freeze 会话目录并校验固定状态位置
+ * @param sessionId 原生会话编号
  */
-function patchPaths(patch: string, cwd: string): string[] {
-    const paths: string[] = [];
-    const pattern = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm;
-    for (const match of patch.matchAll(pattern)) {
-        const path = match[1]!.trim();
-        paths.push(isAbsolute(path) ? resolve(path) : resolve(cwd, path));
+function freezeSessionDir(sessionId: unknown): string {
+    if (process.env.PARAX_STATE_ROOT !== undefined && !isAbsolute(process.env.PARAX_STATE_ROOT)) {
+        throw new Error("Freeze state root must be absolute");
     }
-    const moves = /^\*\*\* Move to: (.+)$/gm;
-    for (const match of patch.matchAll(moves)) {
-        const path = match[1]!.trim();
-        paths.push(isAbsolute(path) ? resolve(path) : resolve(cwd, path));
-    }
-    return [...new Set(paths)];
+    return sessionStateDir(sessionId);
 }
 
 /**
- * 从 Hook 工作目录推导项目标识
- * @param cwd Hook 当前工作目录
- * @returns 当前项目标识
+ * 严格读取本会话的 Freeze 开启记录
+ * @param dir 当前会话目录
  */
-function freezeSlug(cwd: string): string {
-    const explicit = process.env.SLUG?.trim();
-    if (explicit) {
-        return explicit;
+function freezeActive(dir: string): boolean {
+    const path = join(dir, "freeze");
+    let stats;
+    try {
+        stats = lstatSync(path);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return false;
+        }
+        throw error;
     }
-    return deriveSlug(cwd);
+    if (!stats.isFile() || readFileSync(path, "utf8") !== "active\n") {
+        throw new Error("Freeze session activation record is invalid");
+    }
+    return true;
 }
 
 /**
- * 检查已激活的 Freeze 边界
- * @param input Hook 输入
+ * 处理独立的 Freeze 启用请求并返回本次原生确认
+ * @param input 原生 Hook 事件
+ * @param command Bash 命令
+ */
+function handleFreezeControl(input: CodexHookInput, command: string): boolean {
+    const control = command.match(/^[ \t]*bun[ \t]+(?:"([^"$`]+)"|'([^']+)'|([^ \t"'$`;|&()<>]+))[ \t]+activate[ \t]*$/);
+    const entry = resolve(import.meta.dir, "../../../bin/parax-freeze.ts");
+    if (command.includes("\n") || !control || (control[1] ?? control[2] ?? control[3]) !== entry) {
+        return false;
+    }
+    const dir = freezeSessionDir(input.session_id);
+    if (typeof input.cwd !== "string" || !isAbsolute(input.cwd) || !statSync(input.cwd).isDirectory()) {
+        throw new Error("Freeze activation requires the native request cwd");
+    }
+    const slug = process.env.SLUG ?? deriveSlug(input.cwd);
+    freezeStatePath(slug);
+    mkdirSync(dir, {recursive: true, mode: 0o700});
+    chmodSync(dir, 0o700);
+    writeFileAtomic(join(dir, "freeze"), "active\n", 0o600);
+    if (!freezeActive(dir)) {
+        throw new Error("Freeze activation could not be confirmed");
+    }
+    process.stdout.write(JSON.stringify({hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        additionalContext: JSON.stringify({
+            mode: "freeze", active: true, session_id: input.session_id, slug, state_root: stateRoot(),
+        }),
+    }}));
+    return true;
+}
+
+/**
+ * 完整提取补丁目标，并区分内容写入与目录项变动
+ * @param patch 原生 apply_patch 输入
+ */
+function patchPaths(patch: string): Array<{path: string; followFinal: boolean}> {
+    const lines = patch.split(/\r?\n/);
+    while (lines[0] === "") {
+        lines.shift();
+    }
+    while (lines.at(-1) === "") {
+        lines.pop();
+    }
+    if (lines.shift() !== "*** Begin Patch" || lines.pop() !== "*** End Patch") {
+        throw new Error("Freeze cannot determine all apply_patch targets");
+    }
+    const targets: Array<{path: string; followFinal: boolean}> = [];
+    let action = "";
+    let canMove = false;
+    for (const line of lines) {
+        const header = line.match(/^\*\*\* (Add|Update|Delete) File: (.+)$/);
+        if (header) {
+            action = header[1]!;
+            canMove = action === "Update";
+            targets.push({path: header[2]!, followFinal: action !== "Delete"});
+            continue;
+        }
+        const move = line.match(/^\*\*\* Move to: (.+)$/);
+        if (move && canMove) {
+            targets.at(-1)!.followFinal = false;
+            targets.push({path: move[1]!, followFinal: true});
+            canMove = false;
+            continue;
+        }
+        canMove = false;
+        if ((action === "Add" && line.startsWith("+"))
+            || (action === "Update" && (line === "" || /^[ +\-]/.test(line)
+                || line === "@@" || line.startsWith("@@ ") || line === "*** End of File"))) {
+            continue;
+        }
+        throw new Error("Freeze cannot determine all apply_patch targets");
+    }
+    if (targets.length === 0) {
+        throw new Error("Freeze apply_patch has no editing target");
+    }
+    return targets;
+}
+
+/**
+ * 在已启用会话中检查补丁全部受影响的位置
+ * @param input 原生 Hook 事件
  * @param command apply_patch 输入
- * @returns 是否输出了阻止决定
  */
 function enforceFreeze(input: CodexHookInput, command: string): boolean {
     if (input.tool_name !== "apply_patch") {
         return false;
     }
-    const cwd = input.cwd ?? process.cwd();
-    const freezePath = freezeStatePath(freezeSlug(cwd));
-    let boundary: string | null;
-    try {
-        boundary = readFreezeBoundary(freezePath);
-    } catch {
-        block("[freeze] freeze state is unreadable or corrupt; edit blocked fail-closed.");
-        return true;
+    if (!freezeActive(freezeSessionDir(input.session_id))) {
+        return false;
     }
+    const cwd = input.cwd === undefined ? process.cwd() : input.cwd;
+    if (typeof cwd !== "string" || !isAbsolute(cwd)) {
+        throw new Error("Freeze request cwd must be absolute");
+    }
+    const slug = process.env.SLUG ?? deriveSlug(cwd);
+    const boundary = readFreezeBoundary(freezeStatePath(slug));
     if (boundary === null) {
         return false;
     }
-    const paths = patchPaths(command, cwd);
-    if (paths.length === 0) {
-        block("[freeze] apply_patch contains no parseable file path; edit blocked fail-closed.");
-        return true;
-    }
-    const outside = paths.find((path) => checkFreezeBoundary(boundary, path) === "DENY");
-    if (outside) {
-        block(`[freeze] edit to "${outside}" blocked: outside frozen boundary "${boundary}".`);
-        return true;
+    for (const target of patchPaths(command)) {
+        if (checkFreezeBoundary(boundary, target.path, cwd, target.followFinal) === "DENY") {
+            block(`[freeze] Target ${JSON.stringify(target.path)} is outside the frozen boundary ${JSON.stringify(boundary)}.`);
+            return true;
+        }
     }
     return false;
 }
@@ -274,19 +349,16 @@ function enforceFreeze(input: CodexHookInput, command: string): boolean {
  */
 async function main(): Promise<void> {
     const raw = await Bun.stdin.text();
-    if (!raw) {
-        pass();
-        return;
-    }
     let input: CodexHookInput | null;
     try {
         input = JSON.parse(raw) as CodexHookInput | null;
     } catch {
-        block("[careful] Could not parse the tool payload to safety-check this command; no approval token was issued.");
+        block("[parax] Could not parse the native Hook event; safety checks could not run.");
         return;
     }
-    if (!input) {
-        pass();
+    if (!input || typeof input !== "object" || Array.isArray(input)
+        || typeof input.hook_event_name !== "string" || !input.hook_event_name) {
+        block("[freeze] Hook event cannot be identified; edit protection is unconfirmed.");
         return;
     }
     if (input.hook_event_name === "SessionEnd") {
@@ -303,9 +375,15 @@ async function main(): Promise<void> {
         pass();
         return;
     }
+    if (typeof input.tool_name !== "string" || !input.tool_name
+        || (input.tool_input !== undefined && (input.tool_input === null
+            || typeof input.tool_input !== "object" || Array.isArray(input.tool_input)))) {
+        block("[freeze] Hook tool input has an invalid shape.");
+        return;
+    }
     const command = typeof input.tool_input?.command === "string" ? input.tool_input.command : "";
     if (input.tool_name === "Bash") {
-        if (handleCarefulControl(input, command) || enforceCareful(input, command)) {
+        if (handleFreezeControl(input, command) || handleCarefulControl(input, command) || enforceCareful(input, command)) {
             return;
         }
     }

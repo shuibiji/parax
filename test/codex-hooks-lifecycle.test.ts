@@ -70,7 +70,13 @@ describe("Codex Hook lifecycle", () => {
                 PreToolUse: [{
                     matcher: "mcp__docs__search",
                     hooks: [{type: "command", command: "/opt/user-hook"}],
-                }],
+                }, ...["Bash", "apply_patch"].map((matcher) => ({
+                    matcher,
+                    hooks: [{type: "command", command: JSON.stringify(join(runtimeRoot, "hosts/codex/hooks/safety-hook"))}],
+                }))],
+                SessionEnd: [{hooks: [{
+                    type: "command", command: JSON.stringify(join(runtimeRoot, "hosts/codex/hooks/safety-hook")),
+                }]}],
             },
         }, null, 2) + "\n");
 
@@ -84,14 +90,15 @@ describe("Codex Hook lifecycle", () => {
             hooks?: Record<string, Array<Record<string, unknown>>>;
         };
         expect(config.description).toBe("user hooks");
-        expect(config.hooks?.PreToolUse).toHaveLength(3);
+        expect(config.hooks?.PreToolUse).toHaveLength(2);
         expect(config.hooks?.SessionEnd).toHaveLength(1);
+        expect(config.hooks?.PreToolUse?.[1]?.matcher).toBe("Bash|apply_patch");
         expect(JSON.stringify(config)).toContain("/opt/user-hook");
         expect(JSON.stringify(config).match(/hosts\/codex\/hooks\/safety-hook/g))
-            .toHaveLength(3);
+            .toHaveLength(2);
         expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({
-            owned: 3,
-            expected: 3,
+            owned: 2,
+            expected: 2,
         });
     });
 
@@ -131,11 +138,11 @@ installCodexHooks(process.argv[2], process.argv[3]);
             results.map((result) => result.stderr).join("\n"),
         ).toEqual([0, 0]);
         const content = readFileSync(join(codexHome, "hooks.json"), "utf8");
-        expect(content.match(/hosts\/codex\/hooks\/safety-hook/g)).toHaveLength(3);
+        expect(content.match(/hosts\/codex\/hooks\/safety-hook/g)).toHaveLength(2);
         expect(JSON.parse(content)).toHaveProperty("description", "user hooks");
         expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({
-            owned: 3,
-            expected: 3,
+            owned: 2,
+            expected: 2,
         });
     });
 
@@ -153,7 +160,7 @@ installCodexHooks(process.argv[2], process.argv[3]);
         installCodexHooks(runtimeRoot, codexHome);
 
         const removed = removeCodexHooks([runtimeRoot], codexHome);
-        expect(removed).toMatchObject({changed: true, removed: 3, fileRemoved: false});
+        expect(removed).toMatchObject({changed: true, removed: 2, fileRemoved: false});
         expect(hooksConfig()).toEqual({
             description: "user hooks",
             hooks: {
@@ -170,7 +177,7 @@ installCodexHooks(process.argv[2], process.argv[3]);
         expect(existsSync(join(codexHome, "hooks.json"))).toBe(true);
 
         expect(removeCodexHooks([runtimeRoot], codexHome))
-            .toMatchObject({changed: true, removed: 3, fileRemoved: true});
+            .toMatchObject({changed: true, removed: 2, fileRemoved: true});
         expect(existsSync(join(codexHome, "hooks.json"))).toBe(false);
     });
 
@@ -201,12 +208,12 @@ installCodexHooks(process.argv[2], process.argv[3]);
                 config.hooks.SessionEnd[0]!.matcher = "Bash";
             },
             (config) => {
-                const [bash, applyPatch] = config.hooks.PreToolUse;
-                config.hooks.PreToolUse = [applyPatch!, bash!];
+                config.hooks.PreToolUse[0]!.matcher = "Bash";
             },
         ];
         const accepted: number[] = [];
         for (const [index, mutate] of mutations.entries()) {
+            writeFileSync(join(codexHome, "hooks.json"), "{}\n");
             installCodexHooks(runtimeRoot, codexHome);
             const config = hooksConfig() as unknown as HookFixture;
             mutate(config);
@@ -215,7 +222,7 @@ installCodexHooks(process.argv[2], process.argv[3]);
                 `${JSON.stringify(config, null, 2)}\n`,
             );
             const inspection = inspectCodexHooks(runtimeRoot, codexHome);
-            if (inspection.owned === 3 && inspection.expected === 3) {
+            if (inspection.owned === 2 && inspection.expected === 2) {
                 accepted.push(index);
             }
         }
