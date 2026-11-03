@@ -34,7 +34,7 @@ Conventions:
 - [review](skills/review/SKILL.md): Use to review the current branch diff, tests, completeness, and risk before Ship.
 - [ship](skills/ship/SKILL.md): Runs repository release gates, updates release files, commits, pushes, and manages a PR/MR when authorized.
 - [tdd](skills/tdd/SKILL.md): Provides the RED → GREEN → REFACTOR rules used by implement.
-- [unfreeze](skills/unfreeze/SKILL.md): Use to remove the file-edit boundary created by freeze.
+- [unfreeze](skills/unfreeze/SKILL.md): Remove the current project's Freeze edit boundary without ending the conversation.
 - [upgrade](skills/upgrade/SKILL.md): Upgrades ParaX while preserving its recorded global npm, npx, or Git installation mode.
 
 ## More

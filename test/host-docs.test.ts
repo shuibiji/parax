@@ -168,6 +168,28 @@ describe("Codex safety Skills", () => {
         expect(codex).not.toContain("`/freeze`");
     });
 
+    test("Unfreeze describes result combinations and same-context failure inspection", () => {
+        const template = readFileSync(join(ROOT, "skills/unfreeze/SKILL.md.tmpl"), "utf8");
+        for (const host of ["claude", "codex"]) {
+            let output = renderTemplate(template, "unfreeze", getHostConfig(host));
+            if (host === "codex") {
+                output = rewriteCodexSafetySkill(output, "unfreeze");
+            }
+            expect(output).toContain("| valid | true | Original boundary string |");
+            expect(output).toContain("| corrupt | true | null |");
+            expect(output).toContain("| absent | false | null |");
+            expect(output).toContain("Reject nonzero exits, invalid JSON, missing fields, wrong types, contradictory");
+            expect(output).toContain("combinations or a path for a different project or state root.");
+            expect(output).toContain('parax-freeze.ts" read');
+            expect(output.indexOf('parax-freeze.ts" clear')).toBeLessThan(output.indexOf('parax-freeze.ts" read'));
+            expect(output).toContain("Keep the clear failure even if read confirms absence.");
+            expect(output).toContain("Do not retry clear, delete state through another tool, or roll back.");
+            expect(output).toContain("A read failure or invalid result leaves the current state unknown.");
+            expect(output).toContain("Do not infer a particular corruption cause or claim a trusted old boundary.");
+            expect(output).toContain("Whether this conversation enabled Freeze is not a prerequisite");
+        }
+    });
+
     test("leaves other Skills unchanged", () => {
         expect(rewriteCodexSafetySkill("text", "plan")).toBe("text");
     });

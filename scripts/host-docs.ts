@@ -463,16 +463,18 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
     if (skillName === "unfreeze") {
         content = replaceRequired(
             content,
-            "Remove the edit restriction set by `/parax-freeze`. Normal Write/Edit checks then add\n" +
-            "no Freeze directory restriction. No active project boundary is a safe no-op.",
-            "Remove the edit restriction set by `/parax-freeze`. Normal apply_patch checks then add\n" +
-            "no Freeze directory restriction. No active project boundary is a safe no-op.",
+            "Remove the edit restriction set by `/parax-freeze` from the current project.\n" +
+            "Normal Write/Edit checks add no Freeze directory restriction after successful removal.\n" +
+            "Only a genuinely absent project boundary is a safe no-op.",
+            "Remove the edit restriction set by `/parax-freeze` from the current project.\n" +
+            "Normal apply_patch checks add no Freeze directory restriction after successful removal.\n" +
+            "Only a genuinely absent project boundary is a safe no-op.",
             skillName,
         );
         content = replaceRequired(
             content,
-            "  and no active freeze is a safe no-op. Claude Code only.",
-            "  and no active freeze is a safe no-op.",
+            "  Remove the current project's Freeze edit boundary without ending the conversation. Claude Code only.",
+            "  Remove the current project's Freeze edit boundary without ending the conversation.",
             skillName,
         );
         content = replaceRequired(

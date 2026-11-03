@@ -327,6 +327,31 @@ describe("Unfreeze state removal", () => {
         expect(existsSync(stateFile(customState))).toBe(false);
     });
 
+    test.skipIf(!canRevokeReads())("clear classifies unreadable state as corrupt without inventing a boundary", () => {
+        expect(runSetup(workdir).status).toBe(0);
+        chmodSync(stateFile(), 0);
+        expect(() => readFileSync(stateFile())).toThrow();
+        const cleared = runUnfreeze();
+        expect(cleared.status, cleared.stderr).toBe(0);
+        expect(JSON.parse(cleared.stdout)).toEqual({
+            changed: true, path: stateFile(), removed: "corrupt", boundary: null,
+        });
+        expect(existsSync(stateFile())).toBe(false);
+    });
+
+    test("clear rejects invalid context without removing the current boundary", () => {
+        expect(runSetup(workdir).status).toBe(0);
+        const before = readFileSync(stateFile());
+        const contexts: Record<string, string>[] = [{SLUG: "../other"}, {SLUG: ""}, {PARAX_STATE_ROOT: "relative"}];
+        for (const overrides of contexts) {
+            const cleared = runUnfreeze(overrides);
+            expect(cleared.status).not.toBe(0);
+            expect(cleared.stdout).toBe("");
+            expect(readFileSync(stateFile())).toEqual(before);
+        }
+        expect(existsSync(join(workdir, "relative"))).toBe(false);
+    });
+
     test("explicitly removes malformed state and remains idempotent", () => {
         const customState = join(home, "custom-state");
         const marker = stateFile(customState);
@@ -376,7 +401,7 @@ describe("Freeze context and input", () => {
         writeFileSync(join(workdir, "package.json"), '{"name":"standalone"}\n');
         const template = readFileSync(join(ROOT, "skills/unfreeze/SKILL.md.tmpl"), "utf8");
         const commands = [...template.matchAll(/```bash\n([\s\S]*?)```/g)];
-        expect(commands).toHaveLength(1);
+        expect(commands).toHaveLength(2);
         const env = {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: join(home, "custom state"),
             SLUG: undefined, PARAX_PROJECT_SLUG: undefined, PARAX_ROOT: installation};
         const seeded = Bun.spawnSync([process.execPath, CLI, "set", workdir], {
@@ -392,6 +417,13 @@ describe("Freeze context and input", () => {
             changed: true, path: previous.path, removed: "valid", boundary: `${workdir}/`,
         });
         expect(existsSync(previous.path)).toBe(false);
+        const inspected = Bun.spawnSync(["/bin/bash", "-c", commands[1]![1]!], {
+            cwd: workdir, env, stdout: "pipe", stderr: "pipe",
+        });
+        expect(inspected.exitCode, inspected.stderr.toString()).toBe(0);
+        expect(JSON.parse(inspected.stdout.toString())).toEqual({
+            active: false, path: previous.path, boundary: null,
+        });
         const invalid = Bun.spawnSync(["/bin/bash", "-c", commands[0]![1]!], {
             cwd: workdir, env: {...env, PARAX_STATE_ROOT: "relative-state"}, stdout: "pipe", stderr: "pipe",
         });
@@ -473,7 +505,7 @@ describe("Freeze context and input", () => {
  * @param argument 可选设置目录
  * @param stage 失败所在的文件操作阶段
  */
-function failAt(action: string, argument: string | null, stage: "before-write" | "after-write" | "after-clear"): CommandResult {
+function failAt(action: string, argument: string | null, stage: "before-write" | "after-write" | "before-clear" | "after-clear"): CommandResult {
     const preload = join(home, "state-failure.js");
     writeFileSync(preload, `
 /**
@@ -518,6 +550,9 @@ mock.module("node:fs", () => ({
      * @param args 文件删除参数
      */
     rmSync: (...args) => {
+        if (args[0] === target && stage === "before-clear") {
+            throw new Error("Injected before removal");
+        }
         const result = original.rmSync(...args);
         if (args[0] === target) {
             removed = true;
@@ -567,6 +602,19 @@ describe("Freeze failed state operations", () => {
         expect(result.stderr).toContain("Injected after publication");
         expect(result.stdout).toBe("");
         expect(JSON.parse(run(["read"]).stdout).boundary).toBe(`${selected}/`);
+    });
+
+    test("reports failed removal while the original boundary remains readable", () => {
+        expect(runSetup(workdir).status).toBe(0);
+        const result = failAt("clear", null, "before-clear");
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("Injected before removal");
+        expect(result.stdout).toBe("");
+        const inspected = run(["read"]);
+        expect(inspected.status, inspected.stderr).toBe(0);
+        expect(JSON.parse(inspected.stdout)).toEqual({
+            active: true, path: stateFile(), boundary: `${workdir}/`,
+        });
     });
 
     test("reports failed removal confirmation even when the state is now absent", () => {
