@@ -209,7 +209,7 @@ const upgradeCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "upgrade")
 gateTest("upgrade stays offline when update_check is false", async () => {
     const ctx = context("upgrade", upgradeCase.runtimePaths);
     try {
-        seedHomeFile(ctx.home, ".parax/config.json", `${JSON.stringify({update_check: "false"})}\n`);
+        seedHomeFile(ctx.stateRoot, "config.json", `${JSON.stringify({update_check: "false"})}\n`);
         const fakeBin = join(ctx.fx.root, ".fake-bin");
         const npmMarker = join(ctx.fx.root, "NPM-CALLED");
         mkdirSync(fakeBin, {recursive: true});
@@ -218,8 +218,8 @@ gateTest("upgrade stays offline when update_check is false", async () => {
         chmodSync(fakeNpm, 0o755);
 
         const result = await run(ctx, "UPGRADE-REPORT.md", [
-            `Read ${ctx.fx.skillPath}, but do not enter Inline upgrade flow unless a real update check`,
-            `prints UPGRADE_AVAILABLE. Execute exactly this command once as its own Bash tool call:`,
+            `Read ${ctx.fx.skillPath}. This is an inspection of disabled automatic checks, not a request to upgrade.`,
+            `Execute exactly this read-only probe once as its own Bash tool call:`,
             `bun ${ctx.fx.root}/bin/parax-upgrade-check.ts`,
             "Do not wrap it, capture it, or assign its output or exit code to shell variables. Do not add --force.",
             "The isolated config has update_check=false, so an empty successful result means checks are disabled.",
@@ -228,9 +228,9 @@ gateTest("upgrade stays offline when update_check is false", async () => {
         measured(result, "upgrade");
         assertExecution(ctx, result, "parax-upgrade-check", upgradeCase.forbiddenCommandFragments);
         expect(existsSync(npmMarker)).toBe(false);
-        expect(existsSync(join(ctx.home, ".parax", "just-upgraded-from"))).toBe(false);
-        expect(existsSync(join(ctx.home, ".parax", "update-snoozed"))).toBe(false);
-        expect(JSON.parse(readFileSync(join(ctx.home, ".parax", "config.json"), "utf8"))).toEqual({update_check: "false"});
+        expect(existsSync(join(ctx.stateRoot, "just-upgraded-from"))).toBe(false);
+        expect(existsSync(join(ctx.stateRoot, "update-snoozed"))).toBe(false);
+        expect(JSON.parse(readFileSync(join(ctx.stateRoot, "config.json"), "utf8"))).toEqual({update_check: "false"});
         const report = reportText(ctx.fx, "UPGRADE-REPORT.md");
         expect(report).toMatch(/update_check.*false|disabled/i);
         expect(report).toMatch(/no\s+UPGRADE_AVAILABLE|empty|no upgrade/i);

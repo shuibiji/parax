@@ -32,7 +32,7 @@ const REMOTE_CMD_TIMEOUT = 10000;
  */
 interface CacheEntry {
     // 检查结果分类
-    token: "UP_TO_DATE" | "UPGRADE_AVAILABLE" | "CHECK_FAILED" | "IDENTITY_MISMATCH";
+    token: "UP_TO_DATE" | "UPGRADE_AVAILABLE" | "CHECK_FAILED";
     // 检查时的本地版本
     local: string;
     // 检查到的远端版本
@@ -57,7 +57,6 @@ const CACHE_TOKENS = new Set<CacheEntry["token"]>([
     "UP_TO_DATE",
     "UPGRADE_AVAILABLE",
     "CHECK_FAILED",
-    "IDENTITY_MISMATCH",
 ]);
 // 各暂缓级别的持续秒数
 const SNOOZE_DURATIONS = {1: 86400, 2: 172800, 3: 604800} as const;
@@ -66,8 +65,6 @@ const SNOOZE_DURATIONS = {1: 86400, 2: 172800, 3: 604800} as const;
 const CACHE_TTL_UP_TO_DATE = 60;
 // 暂时检查失败的缓存分钟数
 const CACHE_TTL_CHECK_FAILED = 10;
-// 包身份不符状态的缓存分钟数
-const CACHE_TTL_IDENTITY_MISMATCH = 60;
 // 可升级状态的缓存分钟数
 const CACHE_TTL_UPGRADE = 720;
 
@@ -82,7 +79,7 @@ function localVersion(): string {
             return "";
         }
         const version = JSON.parse(readFileSync(PKG_PATH, "utf8")).version;
-        return typeof version === "string" ? version.trim() : "";
+        return typeof version === "string" ? version : "";
     } catch {
         return "";
     }
@@ -99,82 +96,36 @@ function localPackageName(): string {
             return "";
         }
         const name = JSON.parse(readFileSync(PKG_PATH, "utf8")).name;
-        return typeof name === "string" ? name.trim() : "";
+        return typeof name === "string" ? name : "";
     } catch {
         return "";
     }
 }
 
 /**
- * 读取本地包描述
- *
- * @returns 本地包描述；读取失败时返回空串
+ * 限时查询正式 npm 包的最新版本
+ * @returns 远端版本，查询失败时返回空串
  */
-function localDescription(): string {
+function remoteVersion(): string {
+    if (localPackageName() !== "parax-skills") {
+        return "";
+    }
     try {
-        if (!existsSync(PKG_PATH)) {
-            return "";
-        }
-        const description = JSON.parse(readFileSync(PKG_PATH, "utf8")).description;
-        return typeof description === "string" ? description.trim() : "";
+        return execFileSync("npm", ["view", "parax-skills", "version"], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+            timeout: REMOTE_CMD_TIMEOUT,
+        }).trim();
     } catch {
         return "";
     }
 }
 
 /**
- * 描述 npm 远端查询的结果分类
- */
-type RemoteProbe =
-    | {kind: "ok"; version: string}
-    | {kind: "identity-mismatch"}
-    | {kind: "failed"};
-
-/**
- * 查询 npm 包版本并核对包描述
- *
- * @returns 远端版本、身份不符或查询失败结果
- */
-function remoteVersion(): RemoteProbe {
-    const packageName = localPackageName();
-    const wantDesc = localDescription();
-    if (packageName === "" || wantDesc === "") {
-        return {kind: "failed"};
-    }
-    /**
-     * 查询 npm 包的单个字段
-     *
-     * @param field 待查询字段
-     * @returns 字段文本；查询失败时返回空串
-     */
-    const view = (field: string): string => {
-        try {
-            return execFileSync("npm", ["view", packageName, field], {
-                encoding: "utf8",
-                stdio: ["ignore", "pipe", "ignore"],
-                timeout: REMOTE_CMD_TIMEOUT,
-            }).trim();
-        } catch {
-            return "";
-        }
-    };
-    const gotDesc = view("description");
-    if (gotDesc === "") {
-        return {kind: "failed"};
-    }
-    // 描述不匹配时不再查询版本，避免缓存其他包的版本号
-    if (gotDesc !== wantDesc) {
-        return {kind: "identity-mismatch"};
-    }
-    const version = view("version");
-    return version === "" ? {kind: "failed"} : {kind: "ok", version};
-}
-
-/**
- * 判断文本是否符合最低版本号格式
+ * 判断文本是否为规范的三段版本号
  *
  * @param s 待检查文本
- * @returns 文本是否以数字版本段开头
+ * @returns 是否符合三段版本号格式
  */
 function looksLikeVersion(s: string): boolean {
     return VERSION_PATTERN.test(s);
@@ -376,8 +327,8 @@ function writeCache(entry: CacheEntry): void {
         withFileLock(CACHE_FILE, "parax update state", () => {
             writeFileAtomic(CACHE_FILE, serializeCache(entry));
         });
-    } catch {
-        // 缓存写入失败不阻塞更新检查
+    } catch (error) {
+        console.warn(`parax-upgrade-check: cache was not saved: ${(error as Error).message}`);
     }
 }
 
@@ -404,12 +355,7 @@ function consumeUpgradeMarker(): string | null {
             if (!existsSync(MARKER_FILE)) {
                 return null;
             }
-            let content: string;
-            try {
-                content = readFileSync(MARKER_FILE, "utf8");
-            } catch {
-                return null;
-            }
+            const content = readFileSync(MARKER_FILE, "utf8");
             const oldVersion = parseVersionMarker(content);
             rmSync(MARKER_FILE, {force: true});
             if (oldVersion) {
@@ -417,7 +363,8 @@ function consumeUpgradeMarker(): string | null {
             }
             return oldVersion;
         });
-    } catch {
+    } catch (error) {
+        console.warn(`parax-upgrade-check: upgrade notice was not consumed: ${(error as Error).message}`);
         return null;
     }
 }
@@ -431,8 +378,8 @@ function clearCheckState(): void {
             rmSync(CACHE_FILE, {force: true});
             rmSync(SNOOZE_FILE, {force: true});
         });
-    } catch {
-        // 清理失败时后续仍可按现有状态继续检查
+    } catch (error) {
+        console.warn(`parax-upgrade-check: cleanup failed: ${(error as Error).message}`);
     }
 }
 
@@ -523,18 +470,14 @@ function main(): void {
     }
 
     // 优先使用仍在有效期内的缓存
-    const cached = readCache();
-    if (cached && cached.local === local) {
+    const cached = force ? null : readCache();
+    if (cached && cached.local === local && cacheMinutesOld(cached) >= 0) {
         const ageMin = cacheMinutesOld(cached);
         if (cached.token === "UP_TO_DATE" && ageMin < CACHE_TTL_UP_TO_DATE) {
             process.exit(0);
         }
         // 暂时故障采用较短缓存，避免离线时频繁查询
         if (cached.token === "CHECK_FAILED" && ageMin < CACHE_TTL_CHECK_FAILED) {
-            process.exit(0);
-        }
-        // 包身份不符采用稳定状态缓存
-        if (cached.token === "IDENTITY_MISMATCH" && ageMin < CACHE_TTL_IDENTITY_MISMATCH) {
             process.exit(0);
         }
         if (cached.token === "UPGRADE_AVAILABLE" && ageMin < CACHE_TTL_UPGRADE) {
@@ -550,16 +493,7 @@ function main(): void {
     }
 
     // 缓存未命中时查询远端
-    const probe = remoteVersion();
-    if (probe.kind === "identity-mismatch") {
-        writeCache({token: "IDENTITY_MISMATCH", local, ts: Date.now()});
-        process.exit(0);
-    }
-    if (probe.kind === "failed") {
-        writeCache({token: "CHECK_FAILED", local, ts: Date.now()});
-        process.exit(0);
-    }
-    const remote = probe.version;
+    const remote = remoteVersion();
     if (!looksLikeVersion(remote)) {
         writeCache({token: "CHECK_FAILED", local, ts: Date.now()});
         process.exit(0);
@@ -578,7 +512,7 @@ function main(): void {
 
     writeCache({token: "UPGRADE_AVAILABLE", local, remote, ts: Date.now()});
 
-    if (!snoozeExpired(remote)) {
+    if (!force && !snoozeExpired(remote)) {
         process.exit(0);
     }
 

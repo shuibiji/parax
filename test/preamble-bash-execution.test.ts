@@ -2,7 +2,7 @@
  * @fileoverview 执行生成 Skill 的前言脚本并验证状态输出和升级隔离
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
-import {npmStub, FOREIGN_NPM_PACKAGE, type NpmStub} from "./helpers/npm-stub.ts";
+import {npmStub, type NpmStub} from "./helpers/npm-stub.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -42,7 +42,7 @@ let status = 0;
 let npm: NpmStub;
 
 beforeAll(() => {
-    npm = npmStub(FOREIGN_NPM_PACKAGE.version);
+    npm = npmStub(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version);
     home = mkdtempSync(join(tmpdir(), "parax-preamble-home-"));
     repo = mkdtempSync(join(tmpdir(), "parax-preamble-repo-"));
     Bun.spawnSync(["git", "init", "-q"], {cwd: repo});
@@ -94,7 +94,7 @@ describe("preamble Bash execution", () => {
     });
 
     test("uses the same script in every Skill's preamble", () => {
-        for (const [skill, tier] of [["review", 2], ["plan", 2], ["learn", 1], ["upgrade", 1]] as const) {
+        for (const [skill, tier] of [["review", 2], ["plan", 2], ["learn", 1]] as const) {
             const preamble = genPreamble(tier, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", skill, "default", "claude", "claude");
             expect(bashBlock(preamble, skill), `${skill} preamble differs`).toBe(generatedPreambleBash());
         }
@@ -237,19 +237,16 @@ describe("preamble output value domains", () => {
     });
 });
 
-describe("upgrade identity isolation", () => {
-    test("does not report an unrelated package as UPGRADE_AVAILABLE", () => {
-        expect(output, "Preamble reported a foreign package as an upgrade")
-            .not.toContain("UPGRADE_AVAILABLE");
+describe("upgrade check delegation", () => {
+    test("does not offer an upgrade when the published version equals the local version", () => {
+        expect(output).not.toContain("UPGRADE_AVAILABLE");
     });
 
-    test("delegates identity checks to the production upgrader and stops on failure", () => {
+    test("delegates installation checks to the production upgrader and preserves failure", () => {
         const text = readFileSync(join(ROOT, "skills/upgrade/SKILL.md"), "utf8");
-        expect(text).toContain(
-            "Every mode verifies package/source identity before changing anything",
-        );
-        expect(text).toContain("bun ${PARAX_ROOT}/bin/parax-upgrade.ts");
-        expect(text).toMatch(/Exit non-zero → \*\*STOP\. Do not claim success/);
+        expect(text).toContain("Missing/invalid ownership or conflicting sources stop the operation.");
+        expect(text).toContain('bun "${PARAX_ROOT}/bin/parax-upgrade.ts"');
+        expect(text).toContain("Nonzero, missing, or conflicting results: report the actual failure/state.");
     });
 });
 

@@ -47,17 +47,16 @@ beforeEach(() => {
     join(ROOT, "lib", "file-transaction.ts"),
     join(fixtureRoot, "lib", "file-transaction.ts"),
   );
-  // 包描述用于确认远端条目与本地包身份一致
   writeFileSync(
     join(fixtureRoot, "package.json"),
-    '{"name":"parax-fixture","version":"1.2.3","description":"fixture pkg"}\n',
+    '{"name":"parax-skills","version":"1.2.3"}\n',
   );
 
   const fakeNpm = join(binDir, "npm");
-  // 假 npm 按查询字段返回包描述或版本
+  // 模拟 npm 只接受正式包的版本查询
   writeFileSync(
     fakeNpm,
-    `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_NPM_LOG"\nif [ "\${FAKE_NPM_FAIL:-0}" = 1 ]; then exit 1; fi\ncase "$*" in\n  *description*) printf '%s\\n' "\${FAKE_NPM_DESCRIPTION-fixture pkg}" ;;\n  *) printf '%s\\n' "$FAKE_NPM_VERSION" ;;\nesac\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_NPM_LOG"\nif [ "\${FAKE_NPM_FAIL:-0}" = 1 ]; then exit 1; fi\nif [ "$*" != 'view parax-skills version' ]; then exit 91; fi\nprintf '%s\\n' "$FAKE_NPM_VERSION"\n`,
   );
   chmodSync(fakeNpm, 0o755);
 
@@ -172,7 +171,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     const r = run([], {FAKE_NPM_VERSION: "1.3.0"});
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
-    expect(invocations(npmLog)).toEqual(["view parax-fixture description", "view parax-fixture version"]);
+    expect(invocations(npmLog)).toEqual(["view parax-skills version"]);
     const cacheBytes = readFileSync(homeState("last-update-check"), "utf8");
     expect(cacheBytes.endsWith("\n")).toBe(true);
     expect(cacheBytes.endsWith("\n\n")).toBe(false);
@@ -194,7 +193,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
 
     writeHomeState("last-update-check", "{malformed");
     expect(run([], {FAKE_NPM_VERSION: "1.4.0"}).stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
-    expect(invocations(npmLog)).toEqual(["view parax-fixture description", "view parax-fixture version"]);
+    expect(invocations(npmLog)).toEqual(["view parax-skills version"]);
   });
 
   test("rejects noncanonical cache bytes and closed-schema mutations", () => {
@@ -217,13 +216,30 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
       const result = run([], {FAKE_NPM_VERSION: "1.4.0"});
       expect(result.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
       expect(invocations(npmLog)).toEqual([
-        "view parax-fixture description",
-        "view parax-fixture version",
+        "view parax-skills version",
       ]);
       const repaired = readFileSync(homeState("last-update-check"), "utf8");
       expect(repaired.endsWith("\n")).toBe(true);
       expect(Object.keys(JSON.parse(repaired))).toEqual(["token", "local", "remote", "ts"]);
     }
+  });
+
+  test.each([
+    ["UP_TO_DATE", 60], ["CHECK_FAILED", 10], ["UPGRADE_AVAILABLE", 720],
+  ] as const)("expired or version-mismatched %s caches are queried again", (token, minutes) => {
+    for (const [local, ts] of [["1.2.3", Date.now() - (minutes + 1) * 60_000], ["1.2.2", Date.now()]] as const) {
+      writeHomeState("last-update-check", cacheContent({token, local, ...(token === "UPGRADE_AVAILABLE" ? {remote: "1.3.0"} : {}), ts}));
+      rmSync(npmLog, {force: true});
+      expect(run([], {FAKE_NPM_VERSION: "1.4.0"}).stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
+      expect(invocations(npmLog)).toEqual(["view parax-skills version"]);
+    }
+  });
+
+  test.each([[1, 86400], [2, 172800], [3, 604800]] as const)("snooze level %s expires at its recorded duration", (level, duration) => {
+    writeHomeState("last-update-check", cacheContent({token: "UPGRADE_AVAILABLE", local: "1.2.3", remote: "1.3.0", ts: Date.now()}));
+    writeHomeState("update-snoozed", `1.3.0 ${level} ${Math.floor(Date.now() / 1000) - duration - 1}\n`);
+    expect(run().stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
+    expect(invocations(npmLog)).toEqual([]);
   });
 
   test("snooze suppresses a cached upgrade until the version changes or expires", () => {
@@ -360,7 +376,7 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
 
     const r = run(["--force"], {FAKE_NPM_VERSION: "1.3.0"});
     expect(r.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
-    expect(invocations(npmLog)).toEqual(["view parax-fixture description", "view parax-fixture version"]);
+    expect(invocations(npmLog)).toEqual(["view parax-skills version"]);
     expect(existsSync(homeState("update-snoozed"))).toBe(false);
   });
 
@@ -408,24 +424,12 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token).toBe("CHECK_FAILED");
   });
 
-  test("records package identity mismatches separately from up-to-date results", () => {
-    // 身份不符属于稳定状态并沿用常规缓存期限
-    const r = run([], {FAKE_NPM_DESCRIPTION: "> parallel exec", FAKE_NPM_VERSION: "9.9.9"});
-    expect(r.stdout).toBe("");
-    expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token)
-      .toBe("IDENTITY_MISMATCH");
-  });
-
-  test("expires failed-check caches after ten minutes", () => {
-    writeHomeState("last-update-check", cacheContent({
-      token: "CHECK_FAILED", local: "1.2.3", ts: Date.now() - 11 * 60_000,
-    }));
-    const r = run([], {FAKE_NPM_VERSION: "1.3.0"});
-    expect(r.stdout, "Expired failed-check cache did not retry the registry")
-      .toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
-    // 直接核对身份查询与版本查询都已执行
-    expect(invocations(npmLog), "Upgrade output did not come from a real registry query")
-      .toEqual(["view parax-fixture description", "view parax-fixture version"]);
+  test("an invalid local package never queries another registry package", () => {
+    writeFileSync(join(fixtureRoot, "package.json"), '{"name":"other-package","version":"1.2.3"}\n');
+    const result = run([], {FAKE_NPM_VERSION: "9.9.9"});
+    expect(result.stdout).toBe("");
+    expect(invocations(npmLog)).toEqual([]);
+    expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token).toBe("CHECK_FAILED");
   });
 
   test("reuses failed-check caches for ten minutes", () => {
@@ -438,16 +442,56 @@ describe("parax-upgrade-check with fake registry and local fixture", () => {
     expect(invocations(npmLog), "Fresh failed-check cache still queried the registry").toEqual([]);
   });
 
-  test("ignores a same-name package with a different description without querying version", () => {
-    // 身份不符时不查询或缓存其他包的版本
-    const r = run([], {FAKE_NPM_DESCRIPTION: "> parallel exec", FAKE_NPM_VERSION: "9.9.9"});
-    expect(r.stdout.trim()).toBe("");
-    // 身份不符时省略版本查询
-    expect(invocations(npmLog)).toEqual(["view parax-fixture description"]);
+  test.each(["UP_TO_DATE", "CHECK_FAILED", "UPGRADE_AVAILABLE"])("future %s cache times do not suppress a new query", (token) => {
+    writeHomeState("last-update-check", cacheContent({
+      token, local: "1.2.3", ...(token === "UPGRADE_AVAILABLE" ? {remote: "1.3.0"} : {}), ts: Date.now() + 60_000,
+    }));
+    expect(run([], {FAKE_NPM_VERSION: "1.4.0"}).stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
+    expect(invocations(npmLog)).toEqual(["view parax-skills version"]);
   });
 
-  test("ignores an unpublished package with an empty description", () => {
-    const r = run([], {FAKE_NPM_DESCRIPTION: "", FAKE_NPM_VERSION: "9.9.9"});
-    expect(r.stdout.trim()).toBe("");
+  test("reports a cache write failure without losing the actual newer version", () => {
+    mkdirSync(homeState("last-update-check"));
+    const result = run([], {FAKE_NPM_VERSION: "1.4.0"});
+    expect(result.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
+    expect(result.stderr).toContain("cache was not saved");
+  });
+
+  test("force bypasses residual cache and snooze after cleanup fails", () => {
+    writeHomeState("last-update-check", cacheContent({token: "UP_TO_DATE", local: "1.2.3", ts: Date.now()}));
+    writeHomeState("update-snoozed", `1.4.0 1 ${Math.floor(Date.now() / 1000)}\n`);
+    const preload = join(sandbox, "cleanup-failure.ts");
+    const applied = join(sandbox, "FAULT_APPLIED");
+    writeFileSync(preload, `
+import {mock} from "bun:test";
+import * as fs from "node:fs";
+const original = {...fs};
+mock.module("node:fs", () => ({...original, rmSync: (...args) => {
+  if (args[0] === ${JSON.stringify(homeState("last-update-check"))}) {
+    original.writeFileSync(${JSON.stringify(applied)}, "applied");
+    throw new Error("fixture cleanup failure");
+  }
+  return original.rmSync(...args);
+}}));
+`);
+    const result = Bun.spawnSync([process.execPath, "--preload", preload, join(fixtureRoot, "bin", "parax-upgrade-check.ts"), "--force"], {
+      cwd: fixtureRoot, env: {...process.env, ...childEnvironment({FAKE_NPM_VERSION: "1.4.0"})}, stdout: "pipe", stderr: "pipe",
+    });
+    expect(existsSync(applied)).toBe(true);
+    expect(result.stdout.toString()).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
+    expect(result.stderr.toString()).toContain("cleanup failed");
+    expect(invocations(npmLog)).toEqual(["view parax-skills version"]);
+  });
+
+  test("consumes a prior upgrade notice and still reports the next release", () => {
+    writeHomeState("just-upgraded-from", "1.1.0\n");
+    const result = run([], {FAKE_NPM_VERSION: "1.4.0"});
+    expect(result.stdout).toBe("JUST_UPGRADED 1.1.0 1.2.3\nUPGRADE_AVAILABLE 1.2.3 1.4.0\n");
+    expect(existsSync(homeState("just-upgraded-from"))).toBe(false);
+  });
+
+  test.each(["1.2.3", "1.2.2", "0.9.0"])("does not offer a downgrade to %s", (version) => {
+    expect(run([], {FAKE_NPM_VERSION: version}).stdout).toBe("");
+    expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token).toBe("UP_TO_DATE");
   });
 });

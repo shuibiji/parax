@@ -127,7 +127,7 @@ export const SKILL_PREAMBLE_TIERS = {
     ship: 2,
     tdd: null,
     unfreeze: null,
-    upgrade: 1,
+    upgrade: null,
 } as const satisfies Readonly<Record<string, 1 | 2 | null>>;
 
 /**

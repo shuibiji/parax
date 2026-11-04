@@ -4,7 +4,7 @@
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
     chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync,
-    rmSync, symlinkSync, writeFileSync,
+    rmSync, writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
@@ -56,12 +56,14 @@ let afterStatus = "";
  * @returns 进程结果
  */
 function run(command: string[], cwd: string, env: Record<string, string> = {}): Result {
+    process.stderr.write(`[fixture] start ${command.join(" ")}\n`);
     const p = Bun.spawnSync(command, {
         cwd,
         env: {...process.env, ...env},
         stdout: "pipe",
         stderr: "pipe",
     });
+    process.stderr.write(`[fixture] exit ${p.exitCode} ${command[0]}\n`);
     return {exitCode: p.exitCode, stdout: p.stdout.toString(), stderr: p.stderr.toString()};
 }
 
@@ -85,7 +87,7 @@ function git(...args: string[]): string {
 
 /**
  * 创建隔离的生命周期环境
- * @param fakeBin 桩命令目录
+ * @param fakeBin 模拟命令目录
  * @param targetHome 目标 HOME
  * @param targetState 目标状态目录
  * @returns 生命周期环境
@@ -183,12 +185,6 @@ beforeAll(() => {
         chain = codexSetup;
         return;
     }
-    // 包安装的 bin 链接可在所有权标记缺失时证明运行时归属
-    const codexRuntime = join(home, ".codex", "parax");
-    rmSync(join(codexRuntime, ".parax-owned.json"), {force: true});
-    rmSync(join(codexRuntime, "bin"), {recursive: true, force: true});
-    symlinkSync(join(packageRoot, "bin"), join(codexRuntime, "bin"));
-
     const npm = join(fakeBin, "npm");
     const npmRoot = dirname(packageRoot);
     const calls = join(sandbox, "npm-calls");
@@ -197,7 +193,6 @@ printf '%s\\n' "$*" >> ${JSON.stringify(calls)}
 case "$1 $2" in
   "view ${PACKAGE_NAME}")
     case "$3" in
-      description) printf '%s\\n' ${JSON.stringify((JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {description: string}).description)} ;;
       version) printf '%s\\n' ${JSON.stringify(REMOTE_VERSION)} ;;
       *) exit 91 ;;
     esac
@@ -312,7 +307,7 @@ describe("npm upgrade repairs every installed host", () => {
         expect(
             readFileSync(join(bothHome, ".codex", "hooks.json"), "utf8")
                 .match(/hosts\/codex\/hooks\/safety-hook/g),
-        ).toHaveLength(3);
+        ).toHaveLength(2);
     });
 
     test("ownership records the package, not a discarded per-skill selection", () => {
@@ -360,16 +355,15 @@ describe("npm upgrade repairs every installed host", () => {
         expect(
             readFileSync(join(home, ".codex", "hooks.json"), "utf8")
                 .match(/hosts\/codex\/hooks\/safety-hook/g),
-        ).toHaveLength(3);
+        ).toHaveLength(2);
         expect(existsSync(join(home, ".codex", "skills", "parax"))).toBe(false);
         expect(existsSync(join(home, ".codex", "plugins", "cache", "parax-local"))).toBe(false);
         expect(existsSync(packageRoot)).toBe(true);
         expect(realpathSync(packageRoot).startsWith(realpathSync(sandbox))).toBe(true);
         const calls = readFileSync(join(sandbox, "npm-calls"), "utf8").trim().split("\n");
         expect(calls).toEqual([
-            `view ${PACKAGE_NAME} description`,
             `view ${PACKAGE_NAME} version`,
-            `install --global ${PACKAGE_NAME}@latest`,
+            `install --global ${PACKAGE_NAME}@${REMOTE_VERSION}`,
             "root --global",
         ]);
     });
@@ -385,7 +379,6 @@ describe("npm upgrade repairs every installed host", () => {
         const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
             name: string;
             version: string;
-            description: string;
         };
         mkdirSync(failedPackage, {recursive: true});
         mkdirSync(fakeBin, {recursive: true});
@@ -411,9 +404,8 @@ describe("npm upgrade repairs every installed host", () => {
         ].join("\n"));
         writeFileSync(join(fakeBin, "npm"), `#!/bin/sh
 case "$1 $2 $3" in
-  "view ${PACKAGE_NAME} description") printf '%s\\n' ${JSON.stringify(manifest.description)} ;;
   "view ${PACKAGE_NAME} version") printf '%s\\n' ${JSON.stringify(REMOTE_VERSION)} ;;
-  "install --global ${PACKAGE_NAME}@latest") exit 0 ;;
+  "install --global ${PACKAGE_NAME}@${REMOTE_VERSION}") exit 0 ;;
   "root --global ") printf '%s\\n' ${JSON.stringify(npmRoot)} ;;
   *) exit 91 ;;
 esac

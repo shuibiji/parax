@@ -40,8 +40,3 @@ export function npmStub(output: string): NpmStub {
         },
     };
 }
-
-// 身份不匹配和远端版本较高的测试数据
-export const FOREIGN_NPM_PACKAGE = {
-    version: "9.9.9",
-} as const;

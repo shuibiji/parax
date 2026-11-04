@@ -10,131 +10,209 @@ allowed-tools:
 when_to_use: |
   Use when the user explicitly wants the installed ParaX runtime updated, such as
   “upgrade ParaX”. Do not use to update project dependencies or prepare a ParaX release.
-preamble-tier: 1
 metadata:
   version: "1.0.0"
 ---
 
-{{PREAMBLE}}
+{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}
 
 # /parax-upgrade
 
-Upgrade parax to the latest version and show what's new.
+Update the owned ParaX installation, preserve its recorded source, and explain the
+actual result. This works independently of Plan, CASE, design, review, or QA. The
+current business project and its artifacts are not upgrade targets, unless that
+project is itself the recorded ParaX Git source.
 
-## Standalone invocation (user typed `/parax-upgrade` directly)
+Use the host-provided PARAX_ROOT for commands. Keep the calling project's working
+directory, state directory, and project slug; do not change into an installation
+just to run this entry. Ordinary package and Git commands may use the user's
+configured authentication, but do not read credentials, log in, change keys, or
+change repository trust.
 
-The flow below assumes the preamble printed `UPGRADE_AVAILABLE <old> <new>` — Step 1
-substitutes `{old}`/`{new}` from it. On a direct invocation that line is often absent:
-result cached (`UP_TO_DATE`, 60 min), snoozed ("Not now"), or checks turned off
-("Never ask again" → `update_check false`). No line, nothing to substitute, no branch.
+If the user only asks to inspect, or installation writes are prohibited, report
+only readable installation/state information and the limitation. Do not turn an
+inspection into installation permission or consume/write notification state when
+writes are prohibited. A spawned session's automatic upgrade notice is skipped
+silently. These rules do not turn an explicit upgrade request into an automatic
+notice.
 
-**With no `UPGRADE_AVAILABLE` line, run a forced re-check first:**
+## Standalone invocation
+
+For an explicit request to upgrade ParaX, run one forced check, even if a previous
+preamble already printed an upgrade line:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-upgrade-check.ts --force
+bun "${PARAX_ROOT}/bin/parax-upgrade-check.ts" --force
 ```
 
-`--force` deletes the cache and the snooze file, and overrides `update_check: false` —
-typing `/parax-upgrade` is an explicit request, so a "stop nagging me" preference does not
-suppress it. (Automatic checks from the preamble omit `--force` and stay fully governed by
-that config.)
+`--force` bypasses disabled automatic checks, cached results, and snooze state; it
+does not change the saved update_check preference. It reports cleanup failures and
+does not reuse residual cache or snooze data as a fresh check.
 
-- Output `UPGRADE_AVAILABLE <old> <new>` → use those two versions as `{old}`/`{new}` and
-  continue with Step 1 below.
-- Output `JUST_UPGRADED <old> <new>` → report the completed upgrade; do not re-install.
-  It does not exit early, so an `UPGRADE_AVAILABLE` line can follow it. **Report both lines,
-  but run Step 1 for neither** — the upgrade just happened; a second install would redo it.
-- No output → **no upgrade on offer, which is NOT proof the install is current.** The same
-  silent exit covers registry unreachable or timed out, the npm-package identity
-  check failing (Step 3), and an unparseable local or remote version. Say "no upgrade
-  available; the remote version could not be confirmed if the registry was unreachable",
-  quote the local version from `${PARAX_ROOT}/package.json`, and do NOT run
-  `npm install`.
+Handle every output line separately. JUST_UPGRADED reports a completed change;
+UPGRADE_AVAILABLE reports an npm release, not the version available from a Git
+installation's upstream. Both lines may appear together. No output or a failed
+check means the latest release was not confirmed; neither means the recorded
+installation is current.
 
----
+The user's direct request already authorizes this upgrade. In all these check
+outcomes, proceed to **Run the upgrade** to verify the recorded source. Do not ask
+the inline four-option question again. A notification is not a substitute for
+source verification.
 
 ## Inline upgrade flow
 
-This section is referenced by all skill preambles when they detect `UPGRADE_AVAILABLE`,
-and by the standalone branch above once it has resolved `{old}`/`{new}`.
+Other skills read this section after their preamble. Do not rerun the standalone
+forced check. If SESSION_KIND is spawned, skip this automatic flow silently.
 
-### Step 1: Ask the user (or auto-upgrade)
+- With only JUST_UPGRADED, explain the actual version change and return to the
+  original task.
+- With neither upgrade line, return without installation.
+- With UPGRADE_AVAILABLE, use its exact old and new versions. If JUST_UPGRADED is
+  also present, first report that completed change, then handle the newer release.
+  Set NEW_VERSION from this valid notification, not from a guess.
 
-First, check if auto-upgrade is enabled:
-```bash
-_AUTO=$(bun ${PARAX_ROOT}/bin/parax-config.ts get auto_upgrade 2>/dev/null || echo "false")
-echo "AUTO_UPGRADE=$_AUTO"
-```
+### Step 1: Choose whether to upgrade
 
-**If `AUTO_UPGRADE=true` or `AUTO_UPGRADE=1`:** Skip AskUserQuestion. Log "Auto-upgrading parax v{old} → v{new}..." and proceed directly to Step 2. Step 3's installation-source identity check still runs and still stops the upgrade when identity cannot be verified — auto-upgrade skips the *question*, never the identity gate. If the package/source update or host repair in Step 3 fails, warn the user: "Auto-upgrade failed. Run `/parax-upgrade` manually to retry."
-
-**Otherwise**, use AskUserQuestion:
-- Question: "parax **v{new}** is available (you're on v{old}). Upgrade now?"
-- Options: ["Yes, upgrade now", "Always keep me up to date", "Not now", "Never ask again"]
-
-**If "Yes, upgrade now":** Proceed to Step 2.
-
-**If "Always keep me up to date":**
-```bash
-bun ${PARAX_ROOT}/bin/parax-config.ts set auto_upgrade true
-```
-Tell user: "Auto-upgrade enabled. Future updates will install automatically." Then proceed to Step 2.
-
-**If "Not now":** Write snooze state with escalating backoff (first snooze = 24h, second = 48h, third+ = 1 week), then continue with the current skill. Do not mention the upgrade again.
-```bash
-bun ${PARAX_ROOT}/bin/parax-upgrade-check.ts --snooze "{new}" >/dev/null
-```
-Note: `{new}` is the remote version from the `UPGRADE_AVAILABLE` output — substitute it from the update check result.
-
-Tell user the snooze duration: "Next reminder in 24h" (or 48h or 1 week, depending on level). Tip: "Set `auto_upgrade: true` with `parax-config set auto_upgrade true` for automatic upgrades."
-
-**If "Never ask again":**
-```bash
-bun ${PARAX_ROOT}/bin/parax-config.ts set update_check false
-```
-Tell user: "Update checks disabled. Run `bun ${PARAX_ROOT}/bin/parax-config.ts set update_check true` to re-enable."
-Continue with the current skill.
-
-### Step 2: Save old version
-
-The old version comes from the `UPGRADE_AVAILABLE <old> <new>` output printed in the preamble — use `<old>` directly.
+Check the current process override before the saved preference:
 
 ```bash
-OLD_VERSION="{old}"
+_AUTO="false"
+if [ "${PARAX_AUTO_UPGRADE:-}" = "1" ]; then
+  _AUTO="true"
+else
+  if ! _AUTO=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get auto_upgrade); then
+    printf '%s\n' 'Could not read auto-upgrade preference; an explicit choice is required.' >&2
+    _AUTO="false"
+  fi
+fi
+printf 'AUTO_UPGRADE=%s\n' "$_AUTO"
 ```
 
-### Step 3: Upgrade
+If AUTO_UPGRADE is true or 1, tell the user that the offered upgrade is starting,
+then go to **Run the upgrade**. Auto-upgrade skips only this choice, never tool
+permissions, ownership/source checks, backup, Repair, or result verification.
 
-Run the production upgrader. It reads the ownership markers written by Setup and preserves the
-original installation mode:
+Otherwise ask once with AskUserQuestion: "ParaX v{new} is available; this notice
+was produced while running v{old}. What would you like to do?" Give four options:
+**Upgrade now**, **Always keep me up to date**, **Not now**, **Never ask again**.
+If the tool is unavailable but conversation is possible, present the same choices
+and wait for an explicit reply. No reply, cancellation, or inability to interact
+means no installation and no saved preference. Do not choose or repeatedly ask on
+the user's behalf. Honor an explicit choice already made for this notification.
 
-- global npm installs use `npm install --global`, then repair the previously selected hosts;
-- one-shot npx installs use a fresh npx package only to refresh the durable Runtime copies;
-- Git source installs require a clean checkout, fetch their configured upstream, and advance by
-  fast-forward only.
+**Upgrade now:** go to **Run the upgrade** once.
 
-Every mode verifies package/source identity before changing anything. Runtime roots are backed up
-before repair and restored if repair fails.
+**Always keep me up to date:** first run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-upgrade.ts
+bun "${PARAX_ROOT}/bin/parax-config.ts" set auto_upgrade true
 ```
 
-- Exit non-zero → **STOP. Do not claim success and do not run Step 4.** Report the exact failure
-  category shown by the command. The prior durable Runtime remains available when repair fails.
-- `PARAX_ALREADY_CURRENT <local> <remote>` → report that no upgrade was needed, then continue
-  with the skill the user originally invoked.
-- `PARAX_UPGRADE_OK <mode> <old> <new>` → use those versions and continue to Step 4.
+Say the preference was saved only on success. If saving fails, say it was not
+saved; this choice still authorizes the current upgrade. Continue to **Run the
+upgrade** in either case.
 
-### Step 4: Show What's New
+**Not now:** run:
 
-If the parax package ships a `CHANGELOG.md`, read it and summarize the changes between the old version and the new version as 5-7 bullets grouped by theme. Focus on user-facing changes. Skip internal refactors unless they're significant.
-
-If no CHANGELOG is found, just report the version:
-```
-parax upgraded to v{new}!
+```bash
+bun "${PARAX_ROOT}/bin/parax-upgrade-check.ts" --snooze "$NEW_VERSION"
 ```
 
-### Step 5: Continue
+Only success with `SNOOZED <version> <level> <duration-seconds>` confirms saving.
+Use the returned duration: the same version progresses through 86400, 172800,
+and 604800 seconds (24 hours, 48 hours, one week), then remains at one week; a new
+version starts at the first level. On failure, report that snoozing was not saved.
+Return to the original task without installing. Do not write the state file yourself.
 
-After showing What's New, continue with whatever skill the user originally invoked. The upgrade is done — no further action needed.
+**Never ask again:** run:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-config.ts" set update_check false
+```
+
+On success, explain that automatic checks are disabled, direct upgrades still
+work, and `bun "${PARAX_ROOT}/bin/parax-config.ts" set update_check true` enables
+checks again. On failure, report that the preference was not saved. Return to the
+original task without installing.
+
+## Run the upgrade
+
+After the direct request, enabled automatic preference, or positive inline choice,
+run the production upgrader once:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-upgrade.ts"
+```
+
+The upgrader reads valid Setup ownership markers and actual package versions.
+Package identity is the name parax-skills; descriptions are not identity. All
+owned hosts must agree on source and identity, but may have different versions.
+The lowest actual Runtime version is the old version, not the old notification.
+Missing/invalid ownership or conflicting sources stop the operation.
+
+The production command preserves the recorded source:
+
+- npm global installs the verified exact version, then runs that package's
+  `setup.ts --repair --quiet` for the previously owned hosts.
+- npx uses the verified exact package version only to repair persistent Runtimes,
+  retaining npx mode.
+- Git requires a clean source, its actual upstream, a fetch, and a verified
+  fast-forward target. It does not stash, reset, discard work, or change upstream.
+  An already-current source still repairs older Runtimes. No host is downgraded.
+
+Before mutation it backs up every owned Runtime. Installation, Repair, or final
+identity/version/source failure triggers Runtime restoration. Report whether
+restoration actually succeeded; its promise covers only those Runtime copies,
+not the global npm package, npx cache, Git source commit, or host registrations.
+Keep the original error and any retained backup paths. Do not retry automatically.
+
+After installation verification, the command checks the current project's browser
+through the new Runtime's status/stop CLI. None or same-version needs no stop;
+only an identified, idle, non-stopping old process gets an ordinary stop. Busy,
+stopping, unresponsive, unknown, or failed-stop cases warn without force/restart.
+A staleRecovered result means registration was cleared, not proof of process exit;
+status/stop cannot identify the old process and the next command is not proof of a
+version switch. Only a still-registered busy process warrants suggesting ordinary
+stop after its work finishes. This does not inspect or kill other projects' processes.
+
+The command then writes just-upgraded-from and clears last-update-check and
+update-snoozed under the state lock. Do not write these files again. Notification
+failure means installation changed but final state is incomplete: report the
+nonzero result, retain diagnostics/backups, and do not show a success summary.
+Backup-cleanup warnings after successful publication do not roll back the verified
+new Runtimes; report the retained paths.
+
+Consume the real exit code and exact result, not an incidental word like "success":
+
+- Nonzero, missing, or conflicting results: report the actual failure/state. Do not
+  claim upgrade success or show **Show what's new**. Inline failure returns to the
+  original task only if its required Runtime is actually usable; otherwise name
+  that limitation. An automatic failure can be retried later with an explicit
+  `/parax-upgrade` request, not by an automatic second attempt.
+- `PARAX_ALREADY_CURRENT <local> <remote>`: the recorded source has no higher
+  installable version. Distinguish this from any npm-release notification. Do not
+  reinstall or claim every possible source is latest; finish below.
+- `PARAX_UPGRADE_OK <source> <old> <new>`: installation and notification state both
+  succeeded. Source is npm:global, npm:npx, or git. Use these actual versions for
+  the summary, then finish below.
+
+## Show what's new
+
+Only after PARAX_UPGRADE_OK, read CHANGELOG.md from the verified new installed
+Runtime, not an old package or Git checkout. Use the current host's Runtime
+(Claude: `$HOME/.parax/runtime`; Codex: `$HOME/.codex/parax`), which may differ from
+a source-checkout PARAX_ROOT.
+
+Summarize only real entries in `(old, new]`. Prefer 5–7 user-visible changes grouped
+by theme, but do not invent extra bullets when there is less material or dress up
+internal refactoring as a user benefit. If the file is absent, report only the
+actual version change. If reading fails or the version interval is missing, say
+that the interval's release summary could not be provided.
+
+## Finish
+
+For an inline invocation, return to the original task and continue according to
+its actual usable Runtime and outcome. A skipped, snoozed, disabled, or failed
+upgrade does not complete that task. For a standalone invocation, finish after
+explaining this result; do not start unrelated project work or publication.

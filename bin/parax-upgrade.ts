@@ -7,11 +7,10 @@ import {randomUUID} from "node:crypto";
 import {
     cpSync,
     existsSync,
-    mkdirSync,
+    lstatSync,
     readFileSync,
     renameSync,
     rmSync,
-    writeFileSync,
 } from "node:fs";
 import {homedir} from "node:os";
 import {basename, dirname, join, resolve} from "node:path";
@@ -20,7 +19,6 @@ import {ALL_HOST_CONFIGS} from "../hosts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
     isOwnedRuntime,
-    isParaxPackageName,
     runtimeRoot,
     type RuntimeInstallation,
 } from "../lib/runtime-ownership.ts";
@@ -47,7 +45,6 @@ const HELP = [
 interface PackageManifest {
     name: string;
     version: string;
-    description: string;
 }
 
 // 可升级的持久安装方式
@@ -58,6 +55,7 @@ interface OwnedHost {
     host: HostConfig;
     root: string;
     installation: ActiveInstallation;
+    version: string;
 }
 
 // 单个运行时的备份路径
@@ -70,6 +68,7 @@ interface RuntimeBackup {
 interface CommandResult {
     exitCode: number;
     stdout: string;
+    stderr: string;
 }
 
 /**
@@ -90,18 +89,15 @@ function readManifest(path: string): PackageManifest {
     }
     const value = parsed as Partial<PackageManifest>;
     if (
-        !isParaxPackageName(value.name)
+        value.name !== "parax-skills"
         || typeof value.version !== "string"
         || !VERSION_PATTERN.test(value.version)
-        || typeof value.description !== "string"
-        || value.description.trim() === ""
     ) {
         throw new Error(`invalid ParaX package identity ${path}`);
     }
     return {
         name: value.name,
         version: value.version,
-        description: value.description,
     };
 }
 
@@ -129,39 +125,35 @@ function parseInstallation(value: unknown): ActiveInstallation | null {
     ) {
         return {method: "npm", mode: installation.mode};
     }
-    if (installation.method === "package") {
-        return {method: "npm", mode: "global"};
-    }
     return null;
 }
 
 /**
- * 读取宿主的安装来源并兼容旧 npm 所有权记录
- *
+ * 读取受管宿主的安装来源和实际版本
  * @param host 宿主配置
- * @returns 已确认归属的宿主，未安装时返回 null
+ * @returns 已确认归属的宿主，目录不存在时返回 null
  */
 function ownedHost(host: HostConfig): OwnedHost | null {
-    if (!isOwnedRuntime(host)) {
-        return null;
-    }
     const root = runtimeRoot(host);
-    const markerPath = join(root, ".parax-owned.json");
-    let marker: Record<string, unknown> | null = null;
     try {
-        const parsed = JSON.parse(readFileSync(markerPath, "utf8")) as unknown;
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-            marker = parsed as Record<string, unknown>;
+        lstatSync(root);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return null;
         }
-    } catch {
-        // 旧版所有权记录缺少安装来源时采用全局 npm 安装
+        throw error;
     }
-    if (marker && !isParaxPackageName(marker.package)) {
+    const markerPath = join(root, ".parax-owned.json");
+    if (!isOwnedRuntime(host)) {
+        throw new Error(`invalid or unreadable ownership marker ${markerPath}`);
+    }
+    const marker = JSON.parse(readFileSync(markerPath, "utf8")) as Record<string, unknown>;
+    const installation = parseInstallation(marker.installation);
+    if (marker.package !== "parax-skills" || marker.host !== host.name || !installation) {
         throw new Error(`invalid ownership marker ${markerPath}`);
     }
-    const installation = parseInstallation(marker?.installation)
-        ?? {method: "npm" as const, mode: "global" as const};
-    return {host, root, installation};
+    const manifest = readManifest(join(root, "package.json"));
+    return {host, root, installation, version: manifest.version};
 }
 
 /**
@@ -184,12 +176,12 @@ function commonInstallation(hosts: readonly OwnedHost[]): ActiveInstallation {
 }
 
 /**
- * 执行外部命令并收集退出码与标准输出
+ * 执行外部命令并收集退出码和输出
  *
  * @param command 命令及参数
  * @param cwd 工作目录
  * @param env 环境变量增量
- * @returns 命令退出码和标准输出
+ * @returns 命令退出码、标准输出和错误输出
  */
 function command(
     command: string[],
@@ -206,6 +198,7 @@ function command(
     return {
         exitCode: result.exitCode,
         stdout: result.stdout.toString().trim(),
+        stderr: result.stderr.toString().trim(),
     };
 }
 
@@ -226,7 +219,7 @@ function requireCommand(
 ): string {
     const result = command(argv, cwd, env);
     if (result.exitCode !== 0) {
-        throw new Error(`${label} failed with exit ${result.exitCode}`);
+        throw new Error(`${label} failed with exit ${result.exitCode}${result.stderr ? `: ${result.stderr}` : ""}`);
     }
     return result.stdout;
 }
@@ -314,14 +307,6 @@ function upgradeStep<T>(label: string, success: string, operation: () => T): T {
  * @returns 经过身份校验的远端版本
  */
 function verifiedNpmVersion(local: PackageManifest, cwd: string): string {
-    const description = requireCommand(
-        "npm package identity check",
-        ["npm", "view", local.name, "description"],
-        cwd,
-    );
-    if (description !== local.description) {
-        throw new Error("npm package identity could not be verified");
-    }
     const version = requireCommand(
         "npm version check",
         ["npm", "view", local.name, "version"],
@@ -347,19 +332,17 @@ function backupRuntimes(hosts: readonly OwnedHost[]): RuntimeBackup[] {
                 dirname(root),
                 `.${basename(root)}.parax-upgrade-backup-${process.pid}-${randomUUID()}`,
             );
+            backups.push({root, backup});
             cpSync(root, backup, {
                 recursive: true,
                 force: false,
                 errorOnExist: true,
                 preserveTimestamps: true,
             });
-            backups.push({root, backup});
         }
         return backups;
     } catch (error) {
-        for (const {backup} of backups) {
-            rmSync(backup, {recursive: true, force: true});
-        }
+        discardBackups(backups);
         throw new Error(`could not back up the current runtime: ${(error as Error).message}`);
     }
 }
@@ -371,7 +354,11 @@ function backupRuntimes(hosts: readonly OwnedHost[]): RuntimeBackup[] {
  */
 function discardBackups(backups: readonly RuntimeBackup[]): void {
     for (const {backup} of backups) {
-        rmSync(backup, {recursive: true, force: true});
+        try {
+            rmSync(backup, {recursive: true, force: true});
+        } catch (error) {
+            console.warn(`parax upgrade: backup retained at ${backup}: ${(error as Error).message}`);
+        }
     }
 }
 
@@ -387,7 +374,7 @@ function restoreBackups(backups: readonly RuntimeBackup[]): void {
             rmSync(root, {recursive: true, force: true});
             renameSync(backup, root);
         } catch (error) {
-            failures.push(`${root}: ${(error as Error).message}`);
+            failures.push(`${root} (backup ${backup}): ${(error as Error).message}`);
         }
     }
     if (failures.length > 0) {
@@ -413,15 +400,12 @@ function verifyRepairedRuntimes(
     } else {
         expected = `npm:${installation.mode}`;
     }
-    for (const {host, root} of hosts) {
-        const manifest = readManifest(join(root, "package.json"));
-        if (manifest.version !== version) {
-            throw new Error(`${host.name} runtime stayed on ${manifest.version}, expected ${version}`);
+    for (const {host} of hosts) {
+        const repaired = ownedHost(host);
+        if (!repaired || repaired.version !== version) {
+            throw new Error(`${host.name} runtime did not reach the verified version ${version}`);
         }
-        const marker = JSON.parse(readFileSync(join(root, ".parax-owned.json"), "utf8")) as {
-            installation?: unknown;
-        };
-        const actual = parseInstallation(marker.installation);
+        const actual = repaired.installation;
         let key = "invalid";
         if (actual?.method === "git") {
             key = `git:${actual.source}`;
@@ -456,19 +440,96 @@ function recordSuccess(oldVersion: string): void {
  * @param hosts 已安装宿主
  * @param action 升级与运行时更新动作
  */
-function withRuntimeRollback(hosts: readonly OwnedHost[], action: () => void): void {
+function withRuntimeRollback(hosts: readonly OwnedHost[], action: () => void): RuntimeBackup[] {
     const backups = backupRuntimes(hosts);
     try {
         action();
-        discardBackups(backups);
     } catch (error) {
         try {
             restoreBackups(backups);
         } catch (restoreError) {
-            throw new Error(`${(error as Error).message}; ${(restoreError as Error).message}`);
+            throw new Error(`${(error as Error).message}; ${(restoreError as Error).message}; package/source changes were not rolled back`);
         }
-        throw new Error(`${(error as Error).message}; previous runtime restored`);
+        throw new Error(`${(error as Error).message}; only Runtime copies were restored; package/source changes were not rolled back`);
     }
+    return backups;
+}
+
+/**
+ * 判断是否需要更新并防止降低其他宿主的版本
+ * @param hosts 已安装宿主
+ * @param local 最低的已安装版本
+ * @param target 来源中核实的目标版本
+ */
+function upgradeRequired(hosts: readonly OwnedHost[], local: string, target: string): boolean {
+    if (compareVersions(target, local) <= 0) {
+        reportAlreadyCurrent(local, target);
+        return false;
+    }
+    if (hosts.some((host) => compareVersions(host.version, target) > 0)) {
+        throw new Error(`upgrading to ${target} would downgrade another installed Runtime`);
+    }
+    return true;
+}
+
+/**
+ * 用新运行时检查并普通停止当前项目的旧浏览器
+ * @param root 已验证的新运行时目录
+ * @param version 新版本
+ */
+function retireOldBrowser(root: string, version: string): void {
+    const cli = [process.execPath, join(root, "bin", "parax-browser.ts")];
+    try {
+        const status = JSON.parse(requireCommand("browser status", [...cli, "status"], process.cwd()));
+        if (!status || status.ok !== true || typeof status.running !== "boolean") {
+            throw new Error("browser status is unknown");
+        }
+        if (status.staleRecovered === true) {
+            console.warn("parax upgrade: browser registration was cleared; the original process may still be running. status/stop cannot identify it, and the next command is not proof of a version switch.");
+            return;
+        }
+        if (!status.running || status.runtimeVersion === version) {
+            return;
+        }
+        if (typeof status.runtimeVersion !== "string" || !VERSION_PATTERN.test(status.runtimeVersion)
+            || typeof status.active !== "boolean" || typeof status.stopping !== "boolean") {
+            throw new Error("browser status is unknown");
+        }
+        if (status.stopping) {
+            console.warn("parax upgrade: the old browser is stopping; its version switch is not yet confirmed.");
+            return;
+        }
+        if (status.active) {
+            console.warn(`parax upgrade: the registered browser still runs v${status.runtimeVersion}; run the ordinary browser stop command after the current work finishes.`);
+            return;
+        }
+        const stopped = JSON.parse(requireCommand("browser stop", [...cli, "stop"], process.cwd()));
+        if (!stopped || stopped.ok !== true || stopped.stopped !== true) {
+            throw new Error("browser stop did not confirm shutdown");
+        }
+        console.log(`Stopped the old browser v${status.runtimeVersion}; the next browser command will start v${version}.`);
+    } catch (error) {
+        console.warn(`parax upgrade: browser check or stop was not completed: ${(error as Error).message}`);
+    }
+}
+
+/**
+ * 安装核实后处理旧浏览器并发布本次结果
+ * @param hosts 已更新的宿主
+ * @param source 安装来源名称
+ * @param oldVersion 升级前版本
+ * @param version 已安装的新版本
+ * @param backups 本次运行时备份
+ */
+function finishUpgrade(hosts: readonly OwnedHost[], source: string, oldVersion: string, version: string, backups: readonly RuntimeBackup[]): void {
+    retireOldBrowser(hosts[0]!.root, version);
+    try {
+        recordSuccess(oldVersion);
+    } catch (error) {
+        throw new Error(`installed v${version}, but upgrade notification state is incomplete: ${(error as Error).message}; backups retained: ${backups.map(({backup}) => backup).join(", ")}`);
+    }
+    discardBackups(backups);
+    reportUpgradeSuccess(source, oldVersion, version);
 }
 
 /**
@@ -489,19 +550,18 @@ function upgradeNpm(
         uiText("upgrade.npmChecked"),
         () => verifiedNpmVersion(local, cwd),
     );
-    if (compareVersions(remoteVersion, local.version) <= 0) {
-        reportAlreadyCurrent(local.version, remoteVersion);
+    if (!upgradeRequired(hosts, local.version, remoteVersion)) {
         return;
     }
 
-    upgradeStep(
+    const backups = upgradeStep(
         uiText("upgrade.installing"),
         uiText("upgrade.installed"),
         () => withRuntimeRollback(hosts, () => {
             if (installation.mode === "global") {
                 requireCommand(
                     "global npm install",
-                    ["npm", "install", "--global", `${local.name}@latest`],
+                    ["npm", "install", "--global", `${local.name}@${remoteVersion}`],
                     cwd,
                 );
                 const npmRoot = requireCommand(
@@ -511,7 +571,7 @@ function upgradeNpm(
                 );
                 const packageRoot = join(npmRoot, local.name);
                 const next = readManifest(join(packageRoot, "package.json"));
-                if (next.description !== local.description || next.version !== remoteVersion) {
+                if (next.name !== local.name || next.version !== remoteVersion) {
                     throw new Error("installed npm package does not match the verified release");
                 }
                 requireCommand(
@@ -529,7 +589,7 @@ function upgradeNpm(
                     [
                         "npx",
                         "--yes",
-                        `--package=${local.name}@latest`,
+                        `--package=${local.name}@${remoteVersion}`,
                         "parax",
                         "setup",
                         "--repair",
@@ -545,8 +605,7 @@ function upgradeNpm(
             verifyRepairedRuntimes(hosts, remoteVersion, installation);
         }),
     );
-    recordSuccess(local.version);
-    reportUpgradeSuccess(`npm:${installation.mode}`, local.version, remoteVersion);
+    finishUpgrade(hosts, `npm:${installation.mode}`, local.version, remoteVersion, backups);
 }
 
 /**
@@ -578,7 +637,7 @@ function upgradeGit(
         throw new Error(`verified Git source is missing: ${source}`);
     }
     const sourceManifest = readManifest(join(source, "package.json"));
-    if (sourceManifest.name !== local.name || sourceManifest.description !== local.description) {
+    if (sourceManifest.name !== local.name) {
         throw new Error("Git source package identity does not match the installed runtime");
     }
     if (requireCommand("Git status", ["git", "status", "--porcelain"], source) !== "") {
@@ -605,38 +664,33 @@ function upgradeGit(
                 ["git", "rev-parse", "FETCH_HEAD"],
                 source,
             );
-            if (current === next) {
-                return {current, next, nextManifest: null};
-            }
             const ancestry = command(["git", "merge-base", "--is-ancestor", current, next], source);
             if (ancestry.exitCode !== 0) {
                 throw new Error("Git source cannot be updated by fast-forward");
             }
             const nextManifest = JSON.parse(gitFile(source, next, "package.json")) as PackageManifest;
             if (
-                !isParaxPackageName(nextManifest.name)
-                || nextManifest.name !== local.name
-                || nextManifest.description !== local.description
+                !nextManifest || nextManifest.name !== local.name
                 || typeof nextManifest.version !== "string"
                 || !VERSION_PATTERN.test(nextManifest.version)
-                || compareVersions(nextManifest.version, local.version) <= 0
             ) {
-                throw new Error("fetched Git commit is not a newer verified ParaX release");
+                throw new Error("fetched Git commit is not a verified ParaX release");
             }
             return {current, next, nextManifest};
         },
     );
-    if (inspected.nextManifest === null) {
-        reportAlreadyCurrent(local.version, local.version);
+    const {current, next, nextManifest} = inspected;
+    if (!upgradeRequired(hosts, local.version, nextManifest.version)) {
         return;
     }
-    const {next, nextManifest} = inspected;
 
-    upgradeStep(
+    const backups = upgradeStep(
         uiText("upgrade.installing"),
         uiText("upgrade.installed"),
         () => withRuntimeRollback(hosts, () => {
-            requireCommand("Git fast-forward", ["git", "merge", "--ff-only", next], source);
+            if (current !== next) {
+                requireCommand("Git fast-forward", ["git", "merge", "--ff-only", next], source);
+            }
             requireCommand(
                 "Git host repair",
                 [join(source, "setup"), "--repair", "--quiet"],
@@ -645,8 +699,7 @@ function upgradeGit(
             verifyRepairedRuntimes(hosts, nextManifest.version, installation);
         }),
     );
-    recordSuccess(local.version);
-    reportUpgradeSuccess("git", local.version, nextManifest.version);
+    finishUpgrade(hosts, "git", local.version, nextManifest.version, backups);
 }
 
 /**
@@ -668,17 +721,10 @@ function main(): void {
         throw new Error("no parax-owned host installation found; run parax setup first");
     }
     const installation = commonInstallation(hosts);
-    const local = readManifest(join(hosts[0]!.root, "package.json"));
-    for (const host of hosts.slice(1)) {
-        const candidate = readManifest(join(host.root, "package.json"));
-        if (
-            candidate.name !== local.name
-            || candidate.version !== local.version
-            || candidate.description !== local.description
-        ) {
-            throw new Error("owned host runtimes disagree on package identity or version");
-        }
-    }
+    const local: PackageManifest = {
+        name: "parax-skills",
+        version: hosts.reduce((lowest, host) => compareVersions(host.version, lowest) < 0 ? host.version : lowest, hosts[0]!.version),
+    };
     if (HUMAN_TUI) {
         let source: string;
         if (installation.method === "git") {

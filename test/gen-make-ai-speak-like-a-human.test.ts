@@ -26,7 +26,7 @@ describe("genMakeAiSpeakLikeAHuman", () => {
     });
 
     test("the Skills without a preamble reference it directly", () => {
-        for (const skill of ["bdd", "careful", "checklists", "freeze", "tdd", "unfreeze"]) {
+        for (const skill of ["bdd", "careful", "checklists", "freeze", "tdd", "unfreeze", "upgrade"]) {
             expect(readFileSync(join(ROOT, "skills", skill, "SKILL.md.tmpl"), "utf8")).toContain("{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}");
         }
     });
