@@ -8,14 +8,14 @@
 
 公共规则直接链接动态合同：[Design Runtime](scripts/resolvers/gen-design-runtime.md)、[Design System Policy](scripts/resolvers/gen-design-system-policy.md)、[Design HTML Policy](scripts/resolvers/gen-design-html-policy.md)、[Design Review Policy](scripts/resolvers/gen-design-review-policy.md)。下文 Contract Dependencies 列出本入口实际关联的具体合同。
 
-跨 Skill 链接说明产物交接或由对方拥有的业务规则；动态能力始终直接链接其独立合同。Plan 中的 Approved Mockups、根系统、批准图和 HTML 成品都按各自生产者和本轮实际选择消费。
+跨 Skill 链接说明产物交接或由对方拥有的业务规则；动态能力始终直接链接其独立合同。Plan 中的 Approved Mockups、项目设计规范、批准图和 HTML 成品都按各自生产者和本轮实际选择消费。
 
 | Producer | Consumer | Artifact and reader | Timing and boundary |
 |---|---|---|---|
 | [/plan](plan-doc.md#formal-plan)、[PDR](plan-deisgn-review-doc.md#pdr-15)、经批准写回的 [Shotgun](design-shotgun-doc.md#shotgun-publication) | /design-html | 正式 Plan 完整快照及 Approved Mockups 准确 PNG；`read-published` 后另读图 | 仅实际采用的 Plan/图进入来源字段，不改 Plan |
 | [/plan-review](plan-review-doc.md#plan-direction) | /design-html | [Plan Direction](scripts/resolvers/gen-plan-direction.md)；`latest` 后 `read` | 本次采用正式 Plan 时在分析前读取；none 可继续，错误不当缺席 |
 | [Consultation](design-consultation-doc.md#consultation-visuals)、[Shotgun](design-shotgun-doc.md#shotgun-visuals) 或 [PDR](plan-deisgn-review-doc.md#pdr-15) 设计目录 | /design-html | [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的批准 reader 和准确 PNG | 与 Plan 行是不同来源，冲突先确认，不互相替换 |
-| [Consultation](design-consultation-doc.md#consultation-system) 或获准导出的入口 | /design-html | 根 DESIGN.md；`system check` | Setup 读全文；Plan 提案不是根文件；已有系统不提出导出 |
+| [Consultation](design-consultation-doc.md#consultation-system) 或获准导出的入口 | /design-html | 项目最上层的 DESIGN.md；`system check` | Setup 读全文；Plan 提案不等于已发布的 DESIGN.md；已有系统不提出导出 |
 | /design-html | evolve 或用户选作参考的 [/design-review](design-review-doc.md#review-3-1) | [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md) 的成品与元数据；`finalized read` | 元数据与实际源码一起读；组件源码不是运行页面或批准图 |
 | 用户 | /design-html | 准确 PNG、旧原型或自由描述 | 可独立使用，不伪造 Plan、approval 或历史身份 |
 
@@ -37,13 +37,12 @@
 | [gen-completion-status](scripts/resolvers/preamble/gen-completion-status.md) | 本轮实际完成与限制 | 结束或受阻 | 公共状态和实际证据边界 |
 | [gen-design-runtime](scripts/resolvers/gen-design-runtime.md) | 既有 UX 输出 | 输入分析前 | 本页任务、信息层级与操作约束 |
 | [gen-design-html-policy](scripts/resolvers/gen-design-html-policy.md) | 无参数；当前页面及准确来源 | 输入识别至生成、预览和交付 | 实际成品、来源记录及交付选择 |
-| [gen-design-system-policy](scripts/resolvers/gen-design-system-policy.md) | html；成品中实际提取的设计值 | 输入读取与 Save 阶段 | 系统约束及适用的根文件导出 |
+| [gen-design-system-policy](scripts/resolvers/gen-design-system-policy.md) | html；成品中实际提取的设计值 | 输入读取与 Save 阶段 | 系统约束及适用的项目文件导出 |
 | [gen-plan-selection-policy](scripts/resolvers/gen-plan-selection-policy.md) | standalone / 准确已有 PLAN_FILE | 本次使用正式 Plan 时 | 完整正式快照 |
 | [gen-plan-direction](scripts/resolvers/gen-plan-direction.md) | 既有 latest / read 消费接口；本次采用的正式 Plan | 页面分析前 | 实际适用方向及约束 |
-| [Pretext Build](scripts/build-pretext.md) | 构建入口的既有 Pretext 依赖 | 构建时产出；本 Skill 页面生成时读取已发布 bundle | 已有脚本与许可证 |
 | [gen-browser-capability-probe](scripts/resolvers/gen-browser-capability-probe.md) | 由 HTML Policy 内嵌 | 公共合同规定的浏览器操作前 | 真实可用结果及公共失败出口 |
 | [gen-prior-decisions](scripts/resolvers/gen-prior-decisions.md) | 当前项目 | 入口 | 页面实现适用约束 |
-| [gen-capture-decisions](scripts/resolvers/gen-capture-decisions.md#design-decisions) | 用户明确确认的长期决定 | 入口载入规则；每次确认长期决定时立即执行 | 实际记录结果，随后继续原业务步骤 |
+| [gen-capture-decisions](scripts/resolvers/gen-capture-decisions.md#design-decisions) | 适用长期决定 | 入口载入规则；长期决定形成时立即执行 | 实际记录结果，随后继续原业务步骤 |
 | [gen-capture-learnings](scripts/resolvers/gen-capture-learnings.md) | design-html | 结束前 | 适用经验 |
 | [Skill Build](scripts/gen-skill-docs.md)、[Sections](scripts/resolvers/gen-sections.md)、[Host Documents](scripts/host-docs.md) | 当前 Skill 模板及 Section manifest | 构建与宿主生成 | 同一业务的生成文档和宿主入口 |
 
@@ -51,10 +50,10 @@
 
 ## Flow and Branches
 
-在入口读取 `PRIOR_DECISIONS` 时，同处展开 `CAPTURE_DECISIONS` 的[设计入口规则](scripts/resolvers/gen-capture-decisions.md#design-decisions)。本轮任一步形成用户明确确认的长期决定时立即记录，再继续该步骤。新决定、改口、不适用和失败均按公共合同处理；Learning 在结束前处理。
+在入口读取 `PRIOR_DECISIONS` 时，同处展开 `CAPTURE_DECISIONS` 的[设计入口规则](scripts/resolvers/gen-capture-decisions.md#design-decisions)。本轮任一步形成适用长期决定时按该公共规则立即记录，再继续该步骤。新决定、改口、不适用和失败均按公共合同处理；Learning 在结束前处理。
 
 ```text
-At any stage: confirmed durable decision → public capture immediately → resume that stage
+At any stage: applicable durable decision → public capture immediately → resume that stage
 Entry → public preamble / prior decisions / immediate decision rule / UX → Design HTML Policy source selection and readers
   → exact page and source check → applicable Plan Direction → page-specific analysis
   → Plan-driven requirements / Freeform question / real pixels / full old source
@@ -72,12 +71,12 @@ Entry → public preamble / prior decisions / immediate decision rule / UX → D
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 长期决定 | 用户确认长期决定时立即记录，随后返回当前步骤 | 入口载入 [Capture Decisions](scripts/resolvers/gen-capture-decisions.md#design-decisions)；新决定、改口、不适用和失败按公共规则 | 无 Plan 也可记录，确认时立即记录 |
+| 长期决定 | 适用长期决定形成时按公共规则立即记录，随后返回当前步骤 | 入口载入 [Capture Decisions](scripts/resolvers/gen-capture-decisions.md#design-decisions)；新决定、改口、不适用和失败按公共规则 | 无 Plan 也按同一适用范围即时处理 |
 | 来源路由 | 准确来源优先，否则引用公共 A/B/C | 引用 [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md)；需要另一入口时只推荐 | 来源按准确指定或公共 A/B/C 路由确定，不把发现等同批准 |
 | 任务冲突 | 来源不服务同一页面或任务，或 Plan Direction 与本次 Plan、页面和用户决定不相符时先决定 | 展示准确路径和目标，未确认不拼接 | 不替换 Plan 的准确图 |
 | 页面名称 | 缺 screen 时确认，一次只做一页 | 使用本轮明确页面名 | 只生成本页 |
 | 正式 Plan | 仅采用 Plan 的本轮读取 Plan Direction | 严格快照；方向 none 继续，错误报告 | 只消费接受范围 |
-| 背景系统 | 根系统与 Plan 提案按真实含义使用；字体家族、品牌色、间距尺度等系统级取值默认以根 DESIGN.md 为准 | 引用 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 并消费完整正文；本任务已确认的适用偏离按用户决定，来源冲突走任务冲突分支 | 提案不是根文件；真实错误不当缺席 |
+| 背景系统 | 项目设计规范与 Plan 提案按真实含义使用；字体家族、品牌色、间距尺度等系统级取值默认以项目最上层的 DESIGN.md 为准 | 引用 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 并消费完整正文；本任务已确认的适用偏离按用户决定，来源冲突走任务冲突分支 | 提案不等于已发布的 DESIGN.md；真实错误不当缺席 |
 | 具体分析 | Plan 提取需求；Freeform 一问；图片看像素；evolve 读完整源码 | 形成本页实现说明和排版选择 | 不从路径、元数据或 bundle 存在推断理解 |
 | 页面生成 | 实际 patterns/API 与本页内容、视觉要求结合，页面在 375/768/1024/1440 各宽度适配 | 引用 [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md)，局部编辑保留用户改动 | 成品保存在设计目录，进入项目只走 Copy |
 | 预览与交付 | 每轮反馈提问前展示本轮采用的准确 PNG 供页面对照；没有采用图片时跳过展示 | 引用 HTML Policy；局部修改后的反馈和 Iterate 返回都先预览、展示适用图片，再提问；预览结束只停止本轮临时服务，Copy/Done 后收尾 | 真实 URL 与本轮准确图片供用户对照；不换图，不停止既有服务或共享浏览器；未验证不说通过 |
@@ -87,12 +86,12 @@ Entry → public preamble / prior decisions / immediate decision rule / UX → D
 ### Branch Paths
 
 ```text
-长期决定 → 用户确认长期决定时立即记录，随后返回当前步骤
+长期决定 → 适用长期决定形成时按公共规则立即记录，随后返回当前步骤
 来源路由 → 准确来源优先，否则引用公共 A/B/C
 任务冲突 → 来源不服务同一页面或任务，或 Plan Direction 与本次 Plan、页面和用户决定不相符时先决定
 页面名称 → 缺 screen 时确认，一次只做一页
 正式 Plan → 仅采用 Plan 的本轮读取 Plan Direction
-背景系统 → 根系统与 Plan 提案按真实含义使用；系统级取值默认以根 DESIGN.md 为准，已确认的适用偏离按用户决定，冲突走任务冲突分支
+背景系统 → 项目设计规范与 Plan 提案按真实含义使用；系统级取值默认以项目最上层的 DESIGN.md 为准，已确认的适用偏离按用户决定，冲突走任务冲突分支
 具体分析 → Plan 提取需求；Freeform 一问；图片看像素；evolve 读完整源码
 页面生成 → 实际 patterns/API 与本页内容、视觉要求结合，页面在 375/768/1024/1440 各宽度适配
 预览与交付 → 每轮预览后，有采用 PNG 则展示准确图片、没有则跳过，再询问反馈；局部修改和 Iterate 返回重复同一顺序
@@ -112,7 +111,7 @@ PDR 的交接见 [Artifact Handoff](plan-deisgn-review-doc.md#pdr-23) 和 [Hando
 
 批准图片目录通过 `parax-design.ts approval read <design-dir>` 读取。Plan 指向的准确图片不能被目录当前批准的另一张图替换。两者不一致时说明事实和影响。同一 screen/day 的图片可能被后续写入覆盖；准确路径不能证明旧像素保留。读不到图或发现实际内容冲突时停止使用该视觉参考，不伪称读过原图。
 
-根 DESIGN.md、TODOS.md 固定在项目根目录；其余项目产物使用 slug 状态目录。`designs/` 是当前工作区，同日写入覆盖原路径。正式 Plan、Review Log/Report、阶段任务 JSONL 的固定结构由 TypeScript writer 维护。
+`DESIGN.md` 和 `TODOS.md` 固定在项目最上层目录；其余项目产物使用 slug 状态目录。`designs/` 是当前工作区，同日写入覆盖原路径。正式 Plan 的结构沿用其生产者合同。
 
 HTML 支持 Plan 之外的图片、原型、描述来源；Review 针对真实运行页面。
 
@@ -146,11 +145,11 @@ PDR 评审设计计划，HTML 把选定设计做成页面，Review 检查运行�
 - **正式读取的结果：** 候选发现按 [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md) 的来源选择执行，所选目录的严格批准读取引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md)。本 Skill 使用所选准确目录的结果，另读实际批准图片；reader 的成功不是图像分析的替代。
 - **生成前怎样使用：** 生成前结合反馈和真实图像提取设计，将准确图片路径记入 `source_mockup`。目录当前批准与选定 Plan 行是不同来源，不相互替换
 
-**项目根 DESIGN.md**
+**项目最上层的 DESIGN.md**
 
-- **来源：** `/design-consultation` 或先前获准导出发布项目根 `DESIGN.md`
-- **正式读取的结果：** 引用 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 的 html 分支，消费根系统的完整正文或公共缺失结果；若选定 Plan，适用设计节点来自上述**同一次**严格快照。
-- **生成前怎样使用：** Setup/输入识别时将根系统正文和 Plan 特定方向用于生成；Plan 中的提案不是已发布的根系统。已有系统是约束，系统级取值默认以它为准，HTML 不提出导出；根系统缺席时的导出见[Section 5.5](#html-5-5)
+- **来源：** `/design-consultation` 或先前获准导出发布项目最上层的 `DESIGN.md`
+- **正式读取的结果：** 引用 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 的 html 分支，消费项目设计规范的完整正文或公共缺失结果；若选定 Plan，适用设计节点来自上述**同一次**严格快照。
+- **生成前怎样使用：** Setup/输入识别时将项目设计规范正文和 Plan 特定方向用于生成；Plan 中的提案不是已发布的项目设计规范。已有系统是约束，系统级取值默认以它为准，HTML 不提出导出；项目设计规范缺席时的导出见[Section 5.5](#html-5-5)
 
 **旧原型或 HTML 成品**
 
@@ -201,7 +200,7 @@ PDR 评审设计计划，HTML 把选定设计做成页面，Review 检查运行�
 |---|---|---|
 | 正式 Plan | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) 与 [Formal Plan](plan-doc.md#formal-plan) | 只消费本次选定的完整快照，按适用行另读 PNG；不为读取创建修订 |
 | 目录批准图片 | [Design Runtime](scripts/resolvers/gen-design-runtime.md) | 用准确返回的目录、选择和 PNG；真实读图，不静默换掉 Plan 图片 |
-| 根设计系统 | [Design System Policy](scripts/resolvers/gen-design-system-policy.md) | 当前页面分析/审查使用完整内容，不把 Plan 提案当根文件 |
+| 项目设计规范 | [Design System Policy](scripts/resolvers/gen-design-system-policy.md) | 当前页面分析/审查使用完整内容，不把 Plan 提案当已发布的 DESIGN.md |
 | 本入口公共输出 | [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md) | 传入本轮真实语义和证据，核对实际返回及后续消费；不以 reader 成功证明模型已理解 |
 | HTML 成品交接 | [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md) | 实际源码和元数据进入 evolve 或用户选定的 Review 参考 |
 
@@ -210,7 +209,7 @@ PDR 评审设计计划，HTML 把选定设计做成页面，Review 检查运行�
 ## Execution Stages
 
 ```text
-At any stage: confirmed durable decision → public capture immediately → resume that stage
+At any stage: applicable durable decision → public capture immediately → resume that stage
 Entry → existing preamble → Prior Decisions / immediate decision rule → UX rules
   → Design HTML Policy: source selection and exact readers
   → current page context + applicable Plan Direction
@@ -232,11 +231,11 @@ Entry → existing preamble → Prior Decisions / immediate decision rule → UX
 
 生成与交付直接引用 [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md)。
 
-本 Skill 的业务接线保留：入口引用 [Prior Decisions](scripts/resolvers/gen-prior-decisions.md)，核对其与本轮页面和实际来源的关系；随后一次做一页，明确 screen 与准确来源，生成前真正读取正文、PNG 或旧源码。当前根 DESIGN.md 的系统约束和 Plan 中适用的设计要求进入同一次页面分析；提案不是已发布的根文件。字体家族、品牌色、间距尺度等系统级取值默认以根 DESIGN.md 为准，覆盖从图片、Plan 或描述中提取的对应值（gstack `design-html/SKILL.md.tmpl:96–97、179–180`）；本任务已经确认且仍适用的偏离按用户决定执行，来源之间的实际冲突走上文任务冲突分支。
+本 Skill 的业务接线保留：入口引用 [Prior Decisions](scripts/resolvers/gen-prior-decisions.md)，核对其与本轮页面和实际来源的关系；随后一次做一页，明确 screen 与准确来源，生成前真正读取正文、PNG 或旧源码。当前项目最上层的 DESIGN.md 的系统约束和 Plan 中适用的设计要求进入同一次页面分析；提案不等于已发布的 DESIGN.md。字体家族、品牌色、间距尺度等系统级取值默认以项目最上层的 DESIGN.md 为准，覆盖从图片、Plan 或描述中提取的对应值；本任务已经确认且仍适用的偏离按用户决定执行，来源之间的实际冲突走上文任务冲突分支。
 
 本次采用正式 Plan 时，调用已有 `parax-plan-direction.ts latest` 与 `read` 取得当前 Repo、Branch 最新方向，消费 Vision、Accepted Scope 和理由；Deferred/Skipped 不进入批准范围，Reviewer Concerns 作风险提示。none 时继续，命令失败不当缺失。调用时机与本页约束由本节规定，产物和接口直接引用 [Plan Direction](scripts/resolvers/gen-plan-direction.md)，生产方为 [Plan Review](plan-review-doc.md#plan-direction)。
 
-来源选择、Pretext 策略、framework/language、实际页面生成、浏览器预览、反馈轮次、成品发布与 Copy/Iterate/Done 均由 [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md) 提供。本 Skill 只把自己的准确输入传入，并让真实返回进入下一步；不从文件存在或保存成功推断页面已验证。公共 Pretext 打包引用 [Pretext Build](scripts/build-pretext.md)。
+来源选择、Pretext 策略、framework/language、实际页面生成、浏览器预览、反馈轮次、成品发布与 Copy/Iterate/Done 均由 [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md) 提供。本 Skill 只把自己的准确输入传入，并让真实返回进入下一步；不从文件存在或保存成功推断页面已验证。Pretext 资源与依赖也由同一公共合同定义。
 
 ### Source Analysis and Page Content
 
@@ -244,13 +243,13 @@ Entry → existing preamble → Prior Decisions / immediate decision rule → UX
 
 分析结果是一份实现说明：颜色 hex、字体家族/字重、间距尺度、组件清单和布局类型。排版策略以公共合同提供的 Pretext 分类与真实 API 为准；DOM/Canvas 是渲染选择，不替代排版分类，加载 bundle 不等于实际排版。生成阶段读取既有 Pretext patterns，再把本页分析映射到实际 API。
 
-本页的内容与设计保持以下业务要求（上游 `design-html/SKILL.md.tmpl:266–290,434–454`）：来自已选系统或分析的 CSS 变量、真实字体、语义 HTML5 地标、适用的响应式文本重排、375/768/1024/1440 各宽度的页面适配、ARIA/标题层级/focus-visible、可编辑文字及编辑后的重新排版、容器尺寸变化后的排版、暗色与减少动效、真实内容。Vanilla 的字体用 `<link>` 加载，并在首次 `prepare()` 前等待 `document.fonts.ready`；文字使用 `contenteditable`、MutationObserver 和容器 ResizeObserver。
+本页的内容与设计保持以下业务要求：来自已选系统或分析的 CSS 变量、真实字体、语义 HTML5 地标、适用的响应式文本重排、375/768/1024/1440 各宽度的页面适配、ARIA/标题层级/focus-visible、可编辑文字及编辑后的重新排版、容器尺寸变化后的排版、暗色与减少动效、真实内容。Vanilla 的字体用 `<link>` 加载，并在首次 `prepare()` 前等待 `document.fonts.ready`；文字使用 `contenteditable`、MutationObserver 和容器 ResizeObserver。
 
 不用与来源无关的默认紫蓝渐变、三列特性格、全部居中、装饰 blob/波浪/几何图、图库占位、未经设计的 Get Started/Learn More、默认圆角投影卡片、emoji 装饰、通用评价区或左文右图 hero。用户明确提供的方向和设计系统是实际输入，不因为检查清单而擅自替换。视觉保真优先于代码简洁，一次一页，局部迭代保留用户修改。
 
-预览使用公共合同的 `load-html`、本地 HTTP 或真实框架预览，向用户提供实际可打开的地址。若本轮自己启动临时预览服务，保留实际进程信息，在反馈循环结束、进入 Save 前只停止该服务；不关闭用户原有服务或共享浏览器守护进程。没有自行启动临时服务时不执行这项清理。该清理对应上游 Step 3.5 的服务生命周期，由本 Skill 负责。
+预览使用公共合同的 `load-html`、本地 HTTP 或真实框架预览，向用户提供实际可打开的地址。若本轮自己启动临时预览服务，保留实际进程信息，在反馈循环结束、进入 Save 前只停止该服务；不关闭用户原有服务或共享浏览器守护进程。没有自行启动临时服务时不执行这项清理。
 
-每轮询问页面修改意见前，先在对话中展示本轮实际采用的准确 PNG，供用户与真实页面预览对照（gstack `design-html/SKILL.md.tmpl:354–364`）。沿用已经选定的图片路径；evolve 继续采用图片时也展示同一张图。没有采用图片时跳过展示，直接进入原有反馈提问；局部修改后的再次反馈和 Iterate 返回也按同一顺序执行。
+每轮询问页面修改意见前，先在对话中展示本轮实际采用的准确 PNG，供用户与真实页面预览对照。沿用已经选定的图片路径；evolve 继续采用图片时也展示同一张图。没有采用图片时跳过展示，直接进入原有反馈提问；局部修改后的再次反馈和 Iterate 返回也按同一顺序执行。
 
 需要先去另一个设计入口时只给准确推荐。成品被用户选为 Review 参考时，按 [Review Readers](design-review-doc.md#review-3-1) 交付实际正文与元数据。
 
@@ -258,9 +257,9 @@ Entry → existing preamble → Prior Decisions / immediate decision rule → UX
 
 ## Design System Export
 
-在本入口 Save 阶段引用 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 的 html 模式。从已确认成品提取实际 CSS 自定义属性、字体家族与字重、主色/辅色/强调色/中性色、间距尺度、圆角半径和阴影值（上游 `design-html/SKILL.md.tmpl:387–395`），形成公共接口既有各节的语义内容，只写成品中实际使用的值。把这些系统语义交给公共接口，消费准确根目标与严格回读结果。是否提出导出、预览、批准、保留、写入与失败规则全部按公共合同执行。
+在本入口 Save 阶段引用 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 的 html 模式。从已确认成品提取实际 CSS 自定义属性、字体家族与字重、主色/辅色/强调色/中性色、间距尺度、圆角半径和阴影值，形成公共接口既有各节的语义内容，只写成品中实际使用的值。把这些系统语义交给公共接口，消费准确的项目文件目标与严格回读结果。是否提出导出、预览、批准、保留、写入与失败规则全部按公共合同执行。
 
-[Consultation](design-consultation-doc.md#consultation-system) 是另一种根系统生产者。
+[Consultation](design-consultation-doc.md#consultation-system) 是另一种项目设计规范生产者。
 
 <a id="html-5-6"></a>
 
@@ -294,7 +293,7 @@ TypeScript 可以保证结构、字段和更新位置，不能保证模型的设
 
 ## Runtime and Host Wiring
 
-主模板和既有 Section 只负责本 Skill 的业务触发点。公共调用逐项见 [Contract Dependencies](#dynamic-contracts)；前言、Section 展开、宿主产物、安装路径与构建验证分别引用 [Preamble](scripts/resolvers/gen-preamble.md)、[Sections](scripts/resolvers/gen-sections.md)、[Skill Build](scripts/gen-skill-docs.md)、[Host Documents](scripts/host-docs.md)。
+主模板是 `skills/design-html/SKILL.md.tmpl`，使用 tier 2 前言；既有 Section 为 `source-and-generation`、`pretext-patterns`、`preview-and-finalize`。`source-and-generation` 在来源选择与页面分析时读取；`pretext-patterns` 在选定页面排版类型后、首次生成前读取；`preview-and-finalize` 在预览反馈至保存交付时读取。主模板与 Section 只负责本 Skill 的业务触发点；公共调用逐项见 [Contract Dependencies](#dynamic-contracts)。前言、Section 展开、宿主产物、安装路径与构建验证分别引用 [Preamble](scripts/resolvers/gen-preamble.md)、[Sections](scripts/resolvers/gen-sections.md)、[Skill Build](scripts/gen-skill-docs.md)、[Host Documents](scripts/host-docs.md)。
 
 <a id="html-9"></a>
 
@@ -306,42 +305,10 @@ TypeScript 可以保证结构、字段和更新位置，不能保证模型的设
 
 ## Scenario Verification
 
-本 Skill 专属场景覆盖：准确来源、相关 Plan Direction、真正读图/正文/旧源码、生成语义、保留用户改动、实际来源进入公共成品输入、真实预览反馈结果和交付选择；每轮反馈提问前展示本轮采用的准确 PNG 供用户对照，没有采用图片时跳过，局部修改后的反馈与 Iterate 返回也遵守同一顺序；入口决定的使用与结束前的经验记录；系统级取值默认采用根 DESIGN.md、已确认偏离按用户决定；页面在 375/768/1024/1440 各宽度的适配；成品设计值完整进入适用系统导出；临时预览服务的自有范围与结束清理；以及 Iterate 返回生成和 Copy/Done 后的收尾。
+本 Skill 专属场景覆盖：准确来源、相关 Plan Direction、真正读图/正文/旧源码、生成语义、保留用户改动、实际来源进入公共成品输入、真实预览反馈结果和交付选择；每轮反馈提问前展示本轮采用的准确 PNG 供用户对照，没有采用图片时跳过，局部修改后的反馈与 Iterate 返回也遵守同一顺序；入口决定的使用、适用长期决定的即时记录与结束前的经验记录；系统级取值默认采用项目最上层的 DESIGN.md、已确认偏离按用户决定；页面在 375/768/1024/1440 各宽度的适配；成品设计值完整进入适用系统导出；临时预览服务的自有范围与结束清理；以及 Iterate 返回生成和 Copy/Done 后的收尾。
 
 <a id="html-11"></a>
 
-## Alignment and Boundary
-
-业务依据保留本文件各段对应的上游来源；公共动态构建的适配与验证依据只引用 [Contract Dependencies](#dynamic-contracts)。
+## Artifact Ownership
 
 相同产物由生产者合同定义，消费者写明适用条件、准确 reader、实际内容如何进入判断，以及失败停在哪里。相同公共能力由动态合同定义，Skill 只写调用位置和语义输入输出。
-
-### Template and Command Mapping
-
-两侧都使用 tier 2，前言内容分别由自己的动态构建负责。下表列出与本 Skill 业务对应的主模板及分段入口；ParaX 调用位置按 Execution Stages，内容直接引用 Contract Dependencies。
-
-| gstack Template Entry | ParaX Contract Entry | Placement and Ownership |
-|---|---|---|
-| `PREAMBLE` | `PREAMBLE` | 入口 |
-| `SECTION_INDEX:design-html` | `SECTION_INDEX:design-html` | 业务步骤前登记分段；宿主展开引用 Sections |
-| `DESIGN_SETUP` | `DESIGN_SYSTEM_POLICY:html` 与 `DESIGN_HTML_POLICY` 的输入读取 | 分析前取得真实系统和所选来源，按公共合同读取与分析 |
-| `SECTION:doctrine` → `UX_PRINCIPLES` | `UX_PRINCIPLES` | 分析与布局决定前使用现有 UX 输出 |
-| `BROWSE_SETUP` | Design HTML Policy 内嵌 Browser Capability Probe | 实际浏览器操作前探测 |
-| Step 0 / Step 1 正文 | `SECTION:source-and-generation`、`PLAN_SELECTION_POLICY:standalone`、Plan Direction 的 `latest/read` | 来源与页面分析阶段；Plan 选择只用于本次实际采用的 Plan，方向只消费不生产 |
-| `SECTION:pretext-patterns` | `SECTION:pretext-patterns` | 选择页面类型后、首次生成前读取；使用已发布 bundle 对应的真实 API |
-| Steps 2–5 正文 | `DESIGN_HTML_POLICY`、`SECTION:preview-and-finalize`、`DESIGN_SYSTEM_POLICY:html` | 公共合同管理策略、格式、预览、迭代与交付；分段负责将本页内容和真实结果送入这些步骤 |
-| 前言 Completion Status 的经验记录 | `CAPTURE_LEARNINGS` | 结束前保存符合门槛的经验 |
-| 前言的 Cross-session decisions | `PRIOR_DECISIONS`、`CAPTURE_DECISIONS` | 入口读取并载入即时规则；长期决定确认时立即记录 |
-
-| gstack Step / Command | ParaX Business and Interface | Alignment |
-|---|---|---|
-| Step 0 `gstack-slug`、四类 `ls -t`、根系统检查（主模板 58–152） | Preamble、Design HTML Policy 来源发现、正式 Plan 严格 reader、Plan Direction `latest/read` | 同一来源选择业务由现有公共工具表达 |
-| Step 1 `$D prompt --image` 或 Read、Plan/freeform 分析（156–183） | 读取真实 PNG、完整 Plan、旧源码或用户描述，输出实现说明 | 使用真实图像与正文分析用途、受众、视觉感受、内容结构、参考网站、颜色、字体、间距、组件和布局分析；系统级取值默认采用根 DESIGN.md（179–180） |
-| Step 2 API 分类、Step 2.5 框架与语言（187–223） | Design HTML Policy 和 `pretext-patterns` | 使用 ParaX 已有动态规则及真实 API |
-| Step 3 查找 vendor、CDN、包管理器安装（231–256） | Pretext Build 发布 bundle；HTML Policy 的内联或已批准框架依赖调用 | 已有公共构建负责版本与依赖边界 |
-| Step 3 页面内容与质量要求（258–290） | Source Analysis and Page Content；正式成品 writer | 同页内容、响应式与 375/768/1024/1440 页面适配、可编辑文字、真实字体、可访问性和来源保真保留；固定产物结构由 TS 写入 |
-| Step 3.5 启动 server、`open`、`kill`（294–320） | HTML Policy 的既有预览方式；本入口负责自行启动的临时服务清理 | 用真实 URL 和进程信息；反馈循环结束后只停止本轮临时服务，不停止用户服务或共享浏览器 |
-| Step 4 三视口截图、展示参考图、局部修改、十轮提问（324–379） | HTML Policy 的现有四宽度预览和反馈流程；本入口在每轮反馈提问前展示实际采用的准确 PNG，无图时跳过 | 本入口承接 354–364 的页面与原图对照顺序；局部修改后及 Iterate 返回同样执行；截图和轮数继续使用公共规则 |
-| Step 5 根系统导出（383–404） | Save 阶段提取成品中的设计值并交给 `DESIGN_SYSTEM_POLICY:html` | CSS 变量、字体、配色、间距、圆角与阴影均来自实际成品；只处理缺失根系统，完整预览和批准由公共工具负责 |
-| Step 5 Write finalized.json、Copy / Iterate / Done（406–430） | `finalized write/read` 和公共交付步骤 | 来源只记实际使用；字段、路径、迭代和复制批准由独立合同负责 |
-| Important Rules（434–454） | Source Analysis and Page Content | 保真优先、实际使用 Pretext、保留用户修改、真实内容、一次一页全部保留 |

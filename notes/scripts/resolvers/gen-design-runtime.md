@@ -20,7 +20,7 @@ Board 用本轮实际保留的图片列表发布，带着 URL 等用户；服务
 - Design Review：两路看相关前端源码和已有页面观察。Codex 按间距、字体、颜色、响应式、可访问性、动效和卡片这些设计硬规则，以及 litmus 和硬性拒绝项检查，每条引用 file:line；Claude 子代理看跨文件的一致性。
 - Consultation：两路都拿完整任务背景、确认的产品特点、系统约束、设计偏好和研究证据（Plan 输出模式另带 Plan 路径和适用约束），各自提出具体的视觉方向、字体、色值、CSS 变量、布局和至少两处刻意区别于同类产品常见做法的设计；Codex 用中等推理，其余入口用高推理。
 
-三个入口在进入独立意见前（PDR 和 Consultation 是用户同意后）先查 Codex 是否可用：可用才同时发出两路；不可用就说明原因，来源记 unavailable，继续主流程。已发出的 Codex 最多 5 分钟，认证失败、超时或空结果算不可用，保留可用的 Claude 结果并标明只有一路；等已发出的两路都取得实际结果（成功、失败、超时或空结果）后再综合，不伪造共识。PDR 和 Design Review 用七项检查对照表综合：两路一致记 CONFIRMED，不同记 DISAGREE，缺证据记 NOT SPEC'D，缺一路不算共识；发现带 `[codex]`、`[subagent]`、`[cross-model]` 标记，交调用方核实后处置。Consultation 把一致的建议用进提案，分歧作为可选方案并说明推荐理由。两路结束后写一条 design-outside-voices 记录：status 为 clean 或 issues_found，source 为 codex+subagent、codex-only、subagent-only 或 unavailable；读到准确正式 Plan 时绑定该 Plan，否则不绑定。这条记录只作独立意见的审计，不进入评审状态表（Dashboard），也不决定后续流程能否继续。
+三个入口在进入独立意见前（PDR 和 Consultation 是用户同意后）先查 Codex 是否可用：可用才同时发出两路；不可用就说明原因，来源记 unavailable，继续主流程。已发出的 Codex 最多 5 分钟，认证失败、超时或空结果算不可用，保留可用的 Claude 结果并标明只有一路；等已发出的两路都取得实际结果（成功、失败、超时或空结果）后再综合，不伪造共识。PDR 和 Design Review 用七项检查对照表综合：两路一致记 CONFIRMED，不同记 DISAGREE，缺证据记 NOT SPEC'D，缺一路不算共识；发现带 `[codex]`、`[subagent]`、`[cross-model]` 标记，交调用方核实后处置。Consultation 把一致的建议用进提案，分歧作为可选方案并说明推荐理由。两路结束后写一条 design-outside-voices 记录：status 为 clean 或 issues_found，source 为 codex+subagent、codex-only、subagent-only 或 unavailable；PDR 绑定当前准确正式 Plan；Consultation 在 Plan 输出模式绑定选定目标，项目文件输出不绑定；Design Review 读到准确正式 Plan 时绑定该 Plan，否则不绑定。写入后使用命令严格读回并返回的本次记录。这条记录只作独立意见的审计，不进入评审状态表（Dashboard），也不决定后续流程能否继续。
 
 用户行为规则（固定文字，不调用模型）：界面要不言自明；用户扫读，靠标题、分组和强调传达意思；用户选第一个看起来对的选项，要让正确操作最好找；用户沿用第一次成功的做法，每一步都要清楚；说明要简短、及时、放在操作处；让人一眼看懂怎么操作，比少点几次更重要；能删一半的字就删，去掉欢迎语和宣传性的填充；用熟悉的 logo、导航、搜索和可点击样式，每块区域两秒内说清用途，控件不靠悬停才能发现；减少互相抢的强调，清楚易懂和一致性冲突时优先清楚易懂；导航可见、标出当前位置，深层页面给面包屑；隐藏价格或限制、苛刻的格式要求、无关问题、强制引导和粗糙呈现都会损害信任，要说明错误并提供恢复办法；移动端保留可发现的操作，点击区域至少 44px。
 
@@ -50,7 +50,10 @@ Board 循环 → 实际保留的图片列表 → 发布 Board → 带 URL 等用
         → 同意或自动运行 → 查 Codex：可用才发两路；不可用 → 记 unavailable，继续
         → 已发出的 Codex 最多 5 分钟；等已发出的两路取得实际结果
         → 两路可用 → 计分表或建议综合；一路可用 → 单路结果，不算共识；都不可用 → 说明并继续
-        → 写一条 design-outside-voices 审计记录（有准确 Plan 才绑定）
+        → 写一条 design-outside-voices 审计记录，使用命令严格读回的本次记录
+          PDR → 绑定当前准确正式 Plan
+          Consultation → Plan 输出绑定选定目标；项目文件输出不绑定
+          Design Review → 读到准确正式 Plan 时绑定；否则不绑定
 用户行为规则 → 固定文字，不调用模型
 失败 → 保留已成功步骤；写入已成功只剩读取 → 只补读取；写入结果未确认 → 不重复写入
 ```
@@ -68,7 +71,7 @@ Board 循环 → 实际保留的图片列表 → 发布 Board → 带 URL 等用
 | 批准 | 选择摘要不是批准；读取旧批准不算新批准 | 三个字段写入，命令补 date、branch，读回五个字段并定位获批图片；Shotgun 完成设计偏好处理后才交回调用方：只用这一次就跳过长期偏好写入，要写的完成写入和读回 | 字段、读回比对和交回顺序 |
 | 设计偏好记录 | 只有 Shotgun 写；明确拒绝才写 rejected；没选中不算拒绝 | taste approved／rejected 后 taste show；理由里带维度的部分才计维度；本轮批准和强偏好冲突时先问更新还是只用这一次，只用这一次不写 approved；rejected 照常写并读回 | Shotgun 写入；Consultation／PDR 不生成写入命令 |
 | 独立意见 | 不代替浏览器或七遍检查；缺一路不造共识 | 三个调用方各自的输入和综合；PDR／Consultation 拒绝就跳过；三个入口都是 Codex 可用才发两路，不可用记 unavailable 继续；Codex 最多 5 分钟；缓存搜索 | 各分支直接生成 |
-| 独立意见记录 | 只作审计，不进入评审状态表 | design-outside-voices，status 和 source 按实际结果，有准确 Plan 才绑定 | 记录字段与绑定 |
+| 独立意见记录 | 只作审计，不进入评审状态表 | design-outside-voices，status 和 source 按实际结果；PDR 绑定当前准确正式 Plan；Consultation 仅 Plan 输出绑定选定目标，项目文件输出不绑定；Design Review 读到准确正式 Plan 时绑定，否则不绑定；写入后使用命令严格读回的本次记录 | 记录字段、绑定与返回消费 |
 | 成功后的失败 | 不撤销图片、批准或设计偏好记录，不重复写 | 写入已成功只剩读取时只补读取；结果未确认不重复写入 | 重试边界 |
 
 ## Dependencies
