@@ -930,7 +930,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "agent-e2e",
         testFile: "test/skill-e2e-codex-recovery.test.ts",
         testName: "failed output with agent_text remains a usable partial answer",
-        observable: "A real Claude session reads the generated Codex skill, sends only the follow-up delta through the production resume command, surfaces random failed-with-content evidence as a partial answer, and leaves the saved pointer unchanged.",
+        observable: "A real Claude session reads the generated Codex skill, sends the full repository boundary and follow-up delta through the production resume command, surfaces random failed-with-content evidence as a partial answer, and leaves the saved pointer unchanged.",
     },
     {
         skill: "codex",
@@ -999,8 +999,8 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "codex",
         kind: "cli-integration",
         testFile: "test/codex-adapter-decision-branches.test.ts",
-        testName: "a known-bad Codex release emits version_bad without starting a turn",
-        observable: "The production run subcommand rejects a known-bad Codex release as version_bad before starting a Codex turn.",
+        testName: "a known-bad Codex release warns and still executes the request",
+        observable: "The production run subcommand reports the exact known-bad version warning and still executes the requested turn.",
     },
     {
         skill: "codex",
@@ -1042,7 +1042,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "agent-e2e",
         testFile: "test/skill-e2e-codex-real.test.ts",
         testName: "Codex skill obtains external advice through the adapter and records it verbatim",
-        observable: "The report contains the adapter agent_text anchor verbatim and the exact input_tokens value it returned",
+        observable: "The report contains the complete adapter agent_text verbatim and preserves its input_tokens value or unknown when absent",
     },
     {
         skill: "ship",

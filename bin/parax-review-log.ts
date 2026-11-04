@@ -1049,9 +1049,6 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         if (record["status"] !== expected) {
             return `codex-review status must be ${expected} for its gate and findings`;
         }
-        if (gate === "fail" && findings === 0) {
-            return "failed codex-review gate requires at least one finding";
-        }
     }
     if (type === "design-review") {
         if ((record["issues_fixed"] as number) > (record["issues_found"] as number)) {

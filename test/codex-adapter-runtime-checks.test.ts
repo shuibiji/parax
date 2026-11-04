@@ -41,6 +41,8 @@ describe("Codex adapter process arguments", () => {
 
             const repo = join(home, "repo");
             mkdirSync(repo, {recursive: true});
+            const initialized = spawnSync("git", ["init", "-q", "-b", "main"], {cwd: repo, encoding: "utf8"});
+            expect(initialized.status, initialized.stderr).toBe(0);
             runCodexAdapter(
                 REPO,
                 repo,
@@ -86,6 +88,8 @@ describe("Codex adapter process arguments", () => {
                 build.status,
                 `Codex host build failed: ${(build.stderr ?? "").slice(0, 400)}`,
             ).toBe(0);
+
+            expect(existsSync(join(outputRoot, ".agents", "skills", "parax-codex"))).toBe(false);
 
             const runtimeRoot = join(home, ".codex", "parax");
             mkdirSync(runtimeRoot, {recursive: true});

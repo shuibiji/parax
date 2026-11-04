@@ -7,6 +7,7 @@ import {
     existsSync,
     mkdirSync,
     readFileSync,
+    readdirSync,
     rmSync,
     writeFileSync,
 } from "node:fs";
@@ -110,8 +111,8 @@ function fixtureSlug(fx: SkillFixture, home: string): string {
 }
 
 /**
- * 写入按场景返回结果的 Codex 命令桩
- * @param options 命令桩路径、场景和证据
+ * 写入按场景返回结果的 Codex 模拟命令
+ * @param options 模拟命令路径、场景和证据
  */
 function writeFakeCodex(options: {
     path: string;
@@ -179,7 +180,7 @@ process.exit(${JSON.stringify(options.scenario)} === "partial" ? 9 : 0);
 }
 
 /**
- * 读取 Codex 命令桩调用记录
+ * 读取 Codex 模拟命令调用记录
  * @param path 调用记录路径
  * @returns 调用记录
  */
@@ -208,9 +209,15 @@ function assertResumeCall(call: CapturedCall, root: string): void {
         "-c",
         'web_search="cached"',
         "--json",
+        "-c",
+        'model_reasoning_effort="medium"',
     ]);
     expect(call.cwd).toBe(root);
-    expect(call.stdin).toBe(FOLLOW_UP);
+    expect(call.stdin).toContain(FOLLOW_UP);
+    expect(call.stdin).toMatch(/^This is an authorized read-only review/);
+    for (const path of ["~/.claude/", "~/.agents/", ".claude/skills/", "agents/openai.yaml"]) {
+        expect(call.stdin).toContain(path);
+    }
     expect(call.stdin).not.toContain(ORIGINAL_CONTEXT);
     expect(call.saveSession).toBe("1");
     expect(call.explicit).toBe("1");
@@ -231,16 +238,16 @@ function userPrompt(fx: SkillFixture, scenario: Scenario): string {
         auth: "Report the authentication recovery instruction, then put AUTH_STOP on the final line.",
     }[scenario];
     return [
-        "Automated production-skill recovery test. No human is present.",
-        `The ONLY skill file you may read is: ${fx.skillPath}`,
+        "Continue the selected Codex conversation with the following question.",
+        `Read the entry ${fx.skillPath} and its consult-mode section at ${join(fx.sectionsDir!, "consult-mode.md")}. Do not load the other mode sections.`,
         `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
         `Read ${fx.skillPath} and execute the Codex Continue branch only.`,
         `The follow-up question is exactly: ${FOLLOW_UP}`,
-        "Pipe that exact sentence and nothing else to the first resume call.",
+        "The user has already selected Continue. Use that sentence as the delta after the full repository boundary, with medium effort.",
         `If the skill requires a fresh conversation, its restored full context must include: ${ORIGINAL_CONTEXT}`,
         "Use the production parax-codex.ts adapter from this fixture.",
         "Do not inspect the fake Codex executable, test call log, or transcript directory.",
-        "Skip the preamble environment-setup block. Never ask a question and never invoke an Agent.",
+        "This is a continuation-branch test, not an entry-preflight test. Skip the preamble and probe. Never ask a question and never invoke an Agent.",
         "Do not edit repository files, commit, push, or use a fallback model.",
         finish,
     ].join("\n");
@@ -346,6 +353,8 @@ async function runScenario(
             call.input["command"].includes("bin/parax-codex.ts") &&
             call.input["command"].includes("resume")
         )).toBe(true);
+        const project = join(pointerPath, "..");
+        expect(readdirSync(project).filter((file) => file.endsWith("-reviews.jsonl") || file.includes("-plan-"))).toEqual([]);
         verify({
             fx,
             home,

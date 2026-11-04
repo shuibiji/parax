@@ -44,7 +44,7 @@ const flat = (value: string): string =>
  */
 function callSites(): string[] {
     return skillDocs().filter((path) =>
-        readFileSync(path, "utf8").includes("parax-codex.ts run"));
+        /parax-codex\.ts["']?\s+(?:run|resume)\b/.test(readFileSync(path, "utf8")));
 }
 
 /**
@@ -54,25 +54,27 @@ function callSites(): string[] {
 function callCounts(): Array<{file: string; n: number}> {
     return callSites().map((path) => ({
         file: path.slice(REPO.length + 1),
-        n: (readFileSync(path, "utf8").match(/parax-codex\.ts run/g) ?? []).length,
+        n: (readFileSync(path, "utf8").match(/parax-codex\.ts["']?\s+(?:run|resume)\b/g) ?? []).length,
     }));
 }
 
 describe("Codex call-site boundary coverage", () => {
     test("discovers the exact call-site and invocation counts", () => {
         const counts = callCounts();
-        expect(counts.length, `Discovered ${counts.length} call-site files; expected 9`).toBe(9);
+        expect(counts.length, `Discovered ${counts.length} call-site files; expected 10`).toBe(10);
         const total = counts.reduce((sum, item) => sum + item.n, 0);
         expect(
             total,
             `Codex invocation count changed to ${total}; inspect every new or removed call`,
-        ).toBe(15);
+        ).toBe(14);
     });
 
     for (const path of callSites()) {
         const relativePath = path.slice(REPO.length + 1);
         test(`${relativePath} carries a mandatory complete boundary`, () => {
-            const text = flat(readFileSync(path, "utf8"));
+            const entry = path.includes("/codex/sections/")
+                ? readFileSync(join(REPO, "skills/codex/SKILL.md"), "utf8") : "";
+            const text = flat(entry + "\n" + readFileSync(path, "utf8"));
             expect(text, `${relativePath} sends a prompt without the filesystem boundary`)
                 .toMatch(BOUNDARY_HEAD);
             expect(text, `${relativePath} carries a truncated filesystem boundary`)
@@ -90,19 +92,27 @@ describe("per-invocation boundary coverage", () => {
             const lines = text.split("\n");
             const positions: number[] = [];
             lines.forEach((line, index) => {
-                if (line.includes("parax-codex.ts run")) {
+                if (/parax-codex\.ts["']?\s+(?:run|resume)\b/.test(line)) {
                     positions.push(index);
                 }
             });
             expect(positions.length, `${file} invocation count changed`).toBe(n);
             for (const index of positions) {
+                // 原生范围评审不发送提示
+                if (file === "skills/codex/sections/review-mode.md" && lines[index]!.includes("< /dev/null")) {
+                    continue;
+                }
                 const previous = positions.filter((value) => value < index).pop() ?? -1;
                 const next = positions.find((value) => value > index) ?? lines.length;
-                const ownSection = flat(lines.slice(previous + 1, next).join("\n"));
+                const sharedConsult = file === "skills/codex/sections/consult-mode.md";
+                if (sharedConsult) {
+                    expect(flat(text)).toContain("Every new and resumed prompt starts with the FULL filesystem boundary");
+                }
+                const ownSection = flat(lines.slice(sharedConsult ? 0 : previous + 1, next).join("\n"));
                 expect(
                     ownSection,
                     `${file}:${index + 1} has no boundary in its own invocation section`,
-                ).toMatch(/authorized read-only review\s+of the maintainer's own repository|filesystem boundary|`<boundary>`/i);
+                ).toMatch(/authorized read-only review\s+of the maintainer's own repository|filesystem boundary|full boundary from the entry|`<boundary>`/i);
             }
         });
     }

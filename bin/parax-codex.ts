@@ -3,13 +3,15 @@
  */
 
 import {execFileSync} from "node:child_process";
-import {existsSync, readFileSync, realpathSync, statSync} from "node:fs";
+import {readFileSync, realpathSync, statSync} from "node:fs";
+import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {getConfigValue} from "./parax-config.ts";
 import {deriveSlug, projectDir} from "./parax-slug.ts";
-import {writeJson} from "../lib/jsonl-store.ts";
+import {expandTilde, writeJson} from "../lib/jsonl-store.ts";
+import {writeFileAtomic} from "../lib/file-transaction.ts";
 
 // Codex 环境探测的统一结果
 interface CheckResult {
@@ -17,6 +19,7 @@ interface CheckResult {
     exitCode: number;
     reason?: string;
     version?: string;
+    model_status?: "MODEL_OK" | "MODEL_UNUSABLE" | "MODEL_PROBE_INCONCLUSIVE";
 }
 
 // Codex 探测结果对应的退出码
@@ -24,7 +27,6 @@ const CHECK_RESULT = {
     AVAILABLE: 0,
     NOT_INSTALLED: 1,
     AUTH_FAILED: 2,
-    VERSION_KNOWN_BAD: 3,
 } as const;
 
 // 已知会在标准输入模式下卡死的 Codex 版本
@@ -50,7 +52,6 @@ export const CODEX_RUN_STATUS = {
     NO_CONTENT: "no_content",
     FAILED: "failed",
     UNAVAILABLE: "unavailable",
-    VERSION_BAD: "version_bad",
 } as const;
 // Codex 调用状态的联合类型
 export type CodexRunStatus = (typeof CODEX_RUN_STATUS)[keyof typeof CODEX_RUN_STATUS];
@@ -58,14 +59,16 @@ export type CodexRunStatus = (typeof CODEX_RUN_STATUS)[keyof typeof CODEX_RUN_ST
 // Codex 单次运行的令牌用量
 interface CodexTokenUsage {
     input_tokens: number;
-    cached_input_tokens: number;
+    cached_input_tokens?: number;
     output_tokens: number;
-    reasoning_output_tokens: number;
+    reasoning_output_tokens?: number;
 }
 
 // Codex 事件流的标准化分析结果
 interface CodexOutputAnalysis {
     has_content: boolean;
+    completed: boolean;
+    terminal_failed: boolean;
     assistant_messages: number;
     malformed_lines: number;
     agent_text: string;
@@ -183,13 +186,18 @@ function probeCodexAuth(): CheckResult {
     // Codex 默认从 CODEX_HOME 读取登录信息，未配置时退回用户主目录
     const codexHome = process.env["CODEX_HOME"]?.trim()
         || `${process.env.HOME ?? "/root"}/.codex`;
-    if (existsSync(`${codexHome}/auth.json`)) {
-        // 凭证是否仍有效只能由真实 Codex 调用确认
-        return {
-            available: true,
-            exitCode: CHECK_RESULT.AVAILABLE,
-            reason: "auth via login token (present, not live-verified — a dead token surfaces only at run time)",
-        };
+    try {
+        if (statSync(join(codexHome, "auth.json")).isFile()) {
+            return {
+                available: true,
+                exitCode: CHECK_RESULT.AVAILABLE,
+                reason: "login token file exists; authentication is not live-verified",
+            };
+        }
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            return {available: false, exitCode: CHECK_RESULT.AUTH_FAILED, reason: `cannot inspect auth source: ${(error as Error).message}`};
+        }
     }
     return {
         available: false,
@@ -199,7 +207,7 @@ function probeCodexAuth(): CheckResult {
 }
 
 /**
- * 探测 Codex 版本并拦截已知不可用版本
+ * 探测 Codex 版本并提示已知问题
  * @returns 版本探测结果
  */
 function probeCodexVersion(): CheckResult {
@@ -231,8 +239,8 @@ function probeCodexVersion(): CheckResult {
     if (KNOWN_BAD_VERSIONS.includes(version)) {
         return {
             available: true,
-            exitCode: CHECK_RESULT.VERSION_KNOWN_BAD,
-            reason: `known-bad version ${version} (stdin deadlock)`,
+            exitCode: CHECK_RESULT.AVAILABLE,
+            reason: `WARN: known-bad version ${version} (stdin deadlock); upgrade the Codex CLI`,
             version
         };
     }
@@ -256,6 +264,76 @@ function probeCodex(): CheckResult {
 }
 
 /**
+ * 读取模型缓存所需的文件修改时间
+ * @param file 文件路径
+ */
+function modelFileTime(file: string): number {
+    try {
+        return Math.floor(statSync(file).mtimeMs / 1000);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return 0;
+        }
+        throw error;
+    }
+}
+
+/**
+ * 对显式入口的模型做限时请求并维护默认模型缓存
+ * @param model 本次明确指定的模型
+ */
+function probeCodexModel(model?: string): CheckResult {
+    const codexHome = process.env.CODEX_HOME?.trim() || join(process.env.HOME ?? homedir(), ".codex");
+    const cache = join(process.env.PARAX_STATE_ROOT || join(process.env.HOME ?? homedir(), ".parax"), ".codex-model-probe");
+    const now = Math.floor(Date.now() / 1000);
+    let times: string | undefined;
+    let warning = "";
+    if (!model) {
+        try {
+            times = `${modelFileTime(join(codexHome, "config.toml"))}-${modelFileTime(join(codexHome, "auth.json"))}`;
+            const match = /^(MODEL_OK|MODEL_UNUSABLE) (\d+) (\d+-\d+)\n$/.exec(readFileSync(cache, "utf8"));
+            if (match) {
+                const age = now - Number(match[2]);
+                const ttl = match[1] === "MODEL_OK" ? 3600 : 900;
+                if (Number.isFinite(age) && age >= 0 && age < ttl && match[3] === times) {
+                    const model_status = match[1] as "MODEL_OK" | "MODEL_UNUSABLE";
+                    return {available: model_status === "MODEL_OK", exitCode: model_status === "MODEL_OK" ? 0 : 1,
+                        model_status, reason: `${model_status} (cached, not tested in this invocation)`};
+                }
+            }
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+                warning = `; model cache unavailable: ${(error as Error).message}`;
+            }
+        }
+    }
+    let result: ReturnType<typeof Bun.spawnSync>;
+    try {
+        result = Bun.spawnSync([
+            "codex", "exec", "-", "--skip-git-repo-check", "-s", "read-only",
+            "-c", 'web_search="cached"', ...(model ? ["--model", model] : []),
+        ], {stdin: Buffer.from("Reply OK"), stdout: "pipe", stderr: "pipe", timeout: 30_000,
+            killSignal: "SIGKILL", env: codexChildEnv()});
+    } catch (error) {
+        return {available: true, exitCode: 0, model_status: "MODEL_PROBE_INCONCLUSIVE",
+            reason: `model probe failed: ${(error as Error).message}${warning}`};
+    }
+    const output = `${result.stdout?.toString() ?? ""}\n${result.stderr?.toString() ?? ""}`.trim();
+    const rejected = /\bmodel(?:\s+["'`][^"'`\r\n]+["'`])?\s+(?:(?:is|was)\s+)?(?:not supported|not found|does not exist|access denied)\b|\bmodel_not_found\b/i.test(output)
+        || /\b(?:no access to|do not have access to|not permitted to use|permission denied for)\s+(?:the\s+)?model\s+["'`][^"'`\r\n]+["'`]/i.test(output);
+    const model_status = result.exitCode === 0 ? "MODEL_OK" : rejected ? "MODEL_UNUSABLE" : "MODEL_PROBE_INCONCLUSIVE";
+    if (!model && times && model_status !== "MODEL_PROBE_INCONCLUSIVE") {
+        try {
+            writeFileAtomic(cache, `${model_status} ${now} ${times}\n`);
+        } catch (error) {
+            warning += `; model cache not saved: ${(error as Error).message}`;
+        }
+    }
+    return {available: model_status !== "MODEL_UNUSABLE", exitCode: model_status === "MODEL_UNUSABLE" ? 1 : 0,
+        model_status, reason: `${model_status}${result.exitCode === 0 ? "" : ` (exit ${result.exitCode}): ${capText(output, STDERR_TAIL_CAP)}`}${warning}`};
+}
+
+/**
  * 解析 Codex 的逐行事件输出和错误输出
  * @param stdout 标准输出内容
  * @param stderrContent 错误输出内容
@@ -263,6 +341,8 @@ function probeCodex(): CheckResult {
  */
 function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutputAnalysis {
     const lines = stdout.split("\n").filter((line) => line.trim() !== "");
+    let completed = false;
+    let terminal_failed = false;
     let assistant_messages = 0;
     let malformed_lines = 0;
     const contents: string[] = [];
@@ -279,6 +359,10 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
             malformed_lines++;
             continue;
         }
+        if (!event || typeof event !== "object" || Array.isArray(event)) {
+            malformed_lines++;
+            continue;
+        }
         if (event["type"] === "thread.started") {
             const threadId = event["thread_id"];
             if (typeof threadId === "string" && threadId.length > 0) {
@@ -287,10 +371,12 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
             continue;
         }
         if (event["type"] === "turn.completed") {
+            completed = true;
             tokens = parseUsage(event["usage"]);
             continue;
         }
         if (event["type"] === "error" || event["type"] === "turn.failed") {
+            terminal_failed = true;
             // 错误消息可能位于事件顶层或嵌套的错误记录中
             const nested = (event["error"] as Record<string, unknown> | undefined)?.["message"];
             let message: string | null = null;
@@ -323,6 +409,10 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
             }
             continue;
         }
+        if (item["type"] === "reasoning" && typeof item["text"] === "string") {
+            traceParts.push(item["text"]);
+            continue;
+        }
         if (item["type"] === "command_execution") {
             /*
              * 只记录 Codex 执行的命令，不记录可能包含环境变量或密钥等敏感值的命令输出
@@ -336,15 +426,10 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
         // 忽略其他事件类型以兼容后续扩展
     }
 
-    const has_content = assistant_messages > 0;
     const agent_text = contents.join("\n");
+    const has_content = agent_text.trim().length > 0;
     const trace = capText(traceParts.join("\n\n"), TRACE_TOTAL_CAP);
-    /*
-     * 严重问题采用宽松识别：保留代码围栏，不限制 [P1] 的位置，只删除表示“没有严重问题”的
-     * no [P1] 短语，避免误删同一行或后续真正的 [P1]
-     */
-    const textForGate = agent_text.replace(/\bno[ \t]+\[P1\]/gi, "");
-    const has_p1 = /\[P1\]/.test(textForGate);
+    const has_p1 = /\[P[01]\]|\bP[01]:/.test(agent_text);
 
     let has_recommendation = false;
     let has_because = false;
@@ -368,7 +453,7 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
     let exitCode: number;
     if (!has_content) {
         exitCode = 2;
-    } else if (!recommendation_valid) {
+    } else if (!completed || terminal_failed) {
         exitCode = 1;
     } else {
         exitCode = 0;
@@ -376,6 +461,8 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
 
     return {
         has_content,
+        completed,
+        terminal_failed,
         assistant_messages,
         malformed_lines,
         agent_text,
@@ -473,28 +560,20 @@ function capText(text: string, cap: number): string {
 /**
  * 解析完整且有限的令牌用量
  * @param raw 原始用量值
- * @returns 四项用量，字段缺失或无效时返回 null
+ * @returns 实际返回的用量，必需字段缺失或数值无效时返回 null
  */
 function parseUsage(raw: unknown): CodexTokenUsage | null {
     if (!raw || typeof raw !== "object") {
         return null;
     }
     const usage = raw as Record<string, unknown>;
-    const keys = [
-        "input_tokens",
-        "cached_input_tokens",
-        "output_tokens",
-        "reasoning_output_tokens",
-    ] as const;
-    if (keys.some((key) => typeof usage[key] !== "number" || !Number.isFinite(usage[key]))) {
+    const required = ["input_tokens", "output_tokens"] as const;
+    const optional = ["cached_input_tokens", "reasoning_output_tokens"] as const;
+    const keys = [...required, ...optional.filter((key) => usage[key] !== undefined)];
+    if (keys.some((key) => typeof usage[key] !== "number" || !Number.isFinite(usage[key]) || (usage[key] as number) < 0)) {
         return null;
     }
-    return {
-        input_tokens: usage.input_tokens as number,
-        cached_input_tokens: usage.cached_input_tokens as number,
-        output_tokens: usage.output_tokens as number,
-        reasoning_output_tokens: usage.reasoning_output_tokens as number,
-    };
+    return Object.fromEntries(keys.map((key) => [key, usage[key]])) as unknown as CodexTokenUsage;
 }
 
 /**
@@ -535,26 +614,14 @@ function execCodexToStdout(
     const hasApiKey = preferredCodexApiKey() !== null;
 
     const probe = probeCodex();
-    if (!probe.available || probe.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD) {
-        let status: CodexRunStatus;
-        if (probe.exitCode === CHECK_RESULT.AUTH_FAILED) {
-            status = CODEX_RUN_STATUS.AUTH_FAILED;
-        } else if (probe.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD) {
-            status = CODEX_RUN_STATUS.VERSION_BAD;
-        } else {
-            status = CODEX_RUN_STATUS.UNAVAILABLE;
-        }
-        process.stdout.write(
-            JSON.stringify({
-                status,
-                mode,
-                agent_text: "",
-                recommendation_valid: false,
-                auth_failed: status === CODEX_RUN_STATUS.AUTH_FAILED,
-                reason: probe.reason ?? CODEX_RUN_STATUS.UNAVAILABLE,
-            }),
-        );
+    if (!probe.available) {
+        const status = probe.exitCode === CHECK_RESULT.AUTH_FAILED ? CODEX_RUN_STATUS.AUTH_FAILED : CODEX_RUN_STATUS.UNAVAILABLE;
+        process.stdout.write(JSON.stringify({status, mode, agent_text: "", recommendation_valid: false,
+            auth_failed: status === CODEX_RUN_STATUS.AUTH_FAILED, reason: probe.reason}));
         return 1;
+    }
+    if (probe.reason) {
+        process.stderr.write(`${probe.reason}\n`);
     }
 
     const TIMEOUT_MS = Number(process.env["CODEX_TIMEOUT_MS"]) || 300_000;
@@ -596,46 +663,20 @@ function execCodexToStdout(
     // 报错输出的末尾始终一起带回，超时或失败时调用方能看到原文
     const stderr_tail = stderrOut.trim() ? stderrOut.trim().slice(-STDERR_TAIL_CAP) : null;
 
-    if (exitCode < 0 && signalCode) {
-        /*
-         * 只有达到时限才把信号结束判为超时，提前结束按外部强杀或崩溃报告，避免误导调用方加时重试
-         */
-        const elapsedMs = Date.now() - startedAt;
-        const timedOut = elapsedMs >= TIMEOUT_MS;
-        let status: CodexRunStatus;
-        let reason: string;
-        if (timedOut) {
-            status = CODEX_RUN_STATUS.TIMEOUT;
-            reason = `codex exec exceeded ${TIMEOUT_MS}ms (killed by ${signalCode})`;
-        } else {
-            status = CODEX_RUN_STATUS.FAILED;
-            reason = [
-                `codex killed by ${signalCode} after ${elapsedMs}ms,`,
-                `before the ${TIMEOUT_MS}ms budget — external kill or crash, not a timeout`,
-            ].join(" ");
-        }
-        process.stdout.write(
-            JSON.stringify({
-                status,
-                mode,
-                agent_text: "",
-                recommendation_valid: false,
-                stderr_tail,
-                reason,
-            }),
-        );
-        return 1;
-    }
 
     const analysis = analyzeCodexStreams(stdout, stderrOut);
     let status: CodexRunStatus;
     // 认证失败只在本轮没有成功时定性
-    if (analysis.auth_failed && (exitCode !== 0 || !analysis.has_content)) {
+    if (exitCode < 0 && signalCode && Date.now() - startedAt >= TIMEOUT_MS) {
+        status = CODEX_RUN_STATUS.TIMEOUT;
+    } else if (analysis.auth_failed && (exitCode !== 0 || analysis.terminal_failed || !analysis.completed)) {
         status = CODEX_RUN_STATUS.AUTH_FAILED;
-    } else if (exitCode !== 0) {
+    } else if (exitCode !== 0 || analysis.terminal_failed) {
         status = CODEX_RUN_STATUS.FAILED;
     } else if (!analysis.has_content) {
         status = CODEX_RUN_STATUS.NO_CONTENT;
+    } else if (!analysis.completed) {
+        status = CODEX_RUN_STATUS.FAILED;
     } else {
         status = CODEX_RUN_STATUS.OK;
     }
@@ -645,7 +686,9 @@ function execCodexToStdout(
      * 无内容且存在无法解析的行时说明输出格式可能变化，其余状态直接使用状态名
      */
     let reason: string;
-    if (status === CODEX_RUN_STATUS.AUTH_FAILED) {
+    if (status === CODEX_RUN_STATUS.TIMEOUT) {
+        reason = `codex exec exceeded ${TIMEOUT_MS}ms (killed by ${signalCode})`;
+    } else if (status === CODEX_RUN_STATUS.AUTH_FAILED) {
         if (hasApiKey) {
             reason = [
                 "codex auth failed at run time — the API key",
@@ -658,7 +701,9 @@ function execCodexToStdout(
             ].join(" ");
         }
     } else if (status === CODEX_RUN_STATUS.FAILED) {
-        reason = analysis.error_reason ?? "failed (no error event in output; see stderr_tail)";
+        reason = signalCode
+            ? `codex killed by ${signalCode} before the ${TIMEOUT_MS}ms budget; not a timeout`
+            : analysis.error_reason ?? (!analysis.completed ? "missing turn.completed event; see stderr_tail" : "failed; see stderr_tail");
     } else if (status === CODEX_RUN_STATUS.NO_CONTENT) {
         if (analysis.error_reason) {
             reason = analysis.error_reason;
@@ -681,8 +726,11 @@ function execCodexToStdout(
     let session_saved = false;
     if (
         process.env["CODEX_SAVE_SESSION"] === "1"
+        && mode === "consult"
+        && process.env.PARAX_CODEX_EXPLICIT === "1"
         && status === CODEX_RUN_STATUS.OK
         && analysis.session_id
+        && SESSION_ID_RE.test(analysis.session_id)
     ) {
         session_saved = saveSession(repoRoot, analysis.session_id);
     }
@@ -718,21 +766,15 @@ function execCodexToStdout(
  */
 export function execCodexImagegenToStdout(prompt: string, outputPath: string, repoRoot: string): number {
     const probe = probeCodex();
-    if (!probe.available || probe.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD) {
-        let status: CodexRunStatus;
-        if (probe.exitCode === CHECK_RESULT.AUTH_FAILED) {
-            status = CODEX_RUN_STATUS.AUTH_FAILED;
-        } else if (probe.exitCode === CHECK_RESULT.VERSION_KNOWN_BAD) {
-            status = CODEX_RUN_STATUS.VERSION_BAD;
-        } else {
-            status = CODEX_RUN_STATUS.UNAVAILABLE;
-        }
+    if (!probe.available) {
         process.stdout.write(JSON.stringify({
-            status,
-            image_path: null,
-            reason: probe.reason ?? "Codex imagegen unavailable",
+            status: probe.exitCode === CHECK_RESULT.AUTH_FAILED ? CODEX_RUN_STATUS.AUTH_FAILED : CODEX_RUN_STATUS.UNAVAILABLE,
+            image_path: null, reason: probe.reason ?? "Codex imagegen unavailable",
         }));
         return 1;
+    }
+    if (probe.reason) {
+        process.stderr.write(`${probe.reason}\n`);
     }
     let resolvedOutput: string;
     let exactOutput: string;
@@ -843,24 +885,17 @@ export function execCodexImagegenToStdout(prompt: string, outputPath: string, re
  */
 function saveSession(repoRoot: string, sessionId: string): boolean {
     try {
-        const branch = git(["branch", "--show-current"], repoRoot) || "unknown";
-        writeJson(sessionFilePath(), {
-            session_id: sessionId,
-            branch,
-            saved_at: new Date().toISOString(),
-        });
-        return true;
-    } catch {
+        const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]}).trim();
+        const file = expandTilde(`${projectDir(deriveSlug(repoRoot))}/codex-session.json`);
+        const record = {session_id: sessionId, branch, saved_at: new Date().toISOString()};
+        writeJson(file, record);
+        const saved = JSON.parse(readFileSync(file, "utf8"));
+        return Object.keys(saved).length === 3 && saved.session_id === record.session_id
+            && saved.branch === record.branch && saved.saved_at === record.saved_at;
+    } catch (error) {
+        process.stderr.write(`consult session not saved: ${(error as Error).message}\n`);
         return false;
     }
-}
-
-/**
- * 计算当前项目的 Codex 会话存档路径
- * @returns 会话存档路径
- */
-function sessionFilePath(): string {
-    return `${projectDir(deriveSlug())}/codex-session.json`;
 }
 
 /**
@@ -887,10 +922,10 @@ const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 
 // 各子命令规范化后的参数
 type CodexArgs =
-    | {cmd: "probe" | "detect"; ignoredArgs: string[]}
+    | {cmd: "probe" | "detect"; model?: string; ignoredArgs: string[]}
     | {cmd: "parse"; stderrPath: string; ignoredArgs: string[]}
-    | {cmd: "run"; mode: string; effort: string; ignoredArgs: string[]}
-    | {cmd: "resume"; sessionId: string; ignoredArgs: string[]};
+    | {cmd: "run"; mode: string; effort: string; model?: string; scope?: string[]; ignoredArgs: string[]}
+    | {cmd: "resume"; sessionId: string; effort?: string; model?: string; ignoredArgs: string[]};
 
 // Codex 参数解析的成功或失败结果
 export type CodexArgvParseResult =
@@ -916,7 +951,32 @@ export function parseCodexArgv(
     argv: readonly string[],
     options: {allowPlaceholders?: boolean} = {},
 ): CodexArgvParseResult {
-    const [rawCommand = "", ...args] = argv;
+    const [rawCommand = "", ...rawArgs] = argv;
+    const args: string[] = [];
+    let model: string | undefined;
+    let scope: string[] | undefined;
+    for (let index = 0; index < rawArgs.length; index++) {
+        const flag = rawArgs[index]!;
+        if (["--model", "-m", "--base", "--commit", "--uncommitted"].includes(flag) && rawCommand !== "parse") {
+            const value = flag === "--uncommitted" ? undefined : rawArgs[++index];
+            if (flag !== "--uncommitted" && (!value || value.startsWith("-"))) {
+                return {ok: false, error: `${flag} requires a value`};
+            }
+            if (flag === "--model" || flag === "-m") {
+                model = value;
+            } else {
+                if (scope) {
+                    return {ok: false, error: "Review scopes are mutually exclusive"};
+                }
+                scope = value ? [flag, value] : [flag];
+            }
+        } else {
+            args.push(flag);
+        }
+    }
+    if (scope && (rawCommand !== "run" || args[0] !== "review")) {
+        return {ok: false, error: "scope flags require run review"};
+    }
     if (!(CODEX_SUBCOMMANDS as readonly string[]).includes(rawCommand)) {
         return {
             ok: false,
@@ -925,7 +985,7 @@ export function parseCodexArgv(
     }
     const command = rawCommand as CodexSubcommand;
     if (command === "probe" || command === "detect") {
-        return {ok: true, value: {cmd: command, ignoredArgs: args}};
+        return {ok: true, value: {cmd: command, ...(model ? {model} : {}), ignoredArgs: args}};
     }
     if (command === "parse") {
         return {
@@ -949,7 +1009,7 @@ export function parseCodexArgv(
         }
         return {
             ok: true,
-            value: {cmd: command, mode, effort, ignoredArgs: args.slice(2)},
+            value: {cmd: command, mode, effort, ...(model ? {model} : {}), ...(scope ? {scope} : {}), ignoredArgs: args.slice(2)},
         };
     }
     const sessionId = args[0] ?? "";
@@ -962,9 +1022,13 @@ export function parseCodexArgv(
                 : "resume requires a session id: bun parax-codex.ts resume <session-id> (prompt on stdin)",
         };
     }
+    const effort = args[1];
+    if (effort && !REASONING_EFFORTS.includes(effort) && !(options.allowPlaceholders && isPlaceholder(effort))) {
+        return {ok: false, error: `invalid reasoning effort "${effort}"`};
+    }
     return {
         ok: true,
-        value: {cmd: command, sessionId, ignoredArgs: args.slice(1)},
+        value: {cmd: command, sessionId, ...(effort ? {effort} : {}), ...(model ? {model} : {}), ignoredArgs: args.slice(2)},
     };
 }
 
@@ -1023,9 +1087,11 @@ function dispatch(argv: readonly string[]): number {
                     process.stdout.write(JSON.stringify(auth));
                     return CHECK_RESULT.AUTH_FAILED;
                 }
+                const model = process.env.PARAX_CODEX_EXPLICIT === "1" ? probeCodexModel(args.model) : undefined;
                 const version = probeCodexVersion();
-                process.stdout.write(JSON.stringify(version));
-                return version.exitCode;
+                const result = model ? {...version, ...model, reason: [model.reason, version.reason].filter(Boolean).join("; ")} : version;
+                process.stdout.write(JSON.stringify(result));
+                return result.exitCode;
             } catch (error: unknown) {
                 const message = error instanceof Error ? error.message : String(error);
                 process.stdout.write(
@@ -1038,31 +1104,26 @@ function dispatch(argv: readonly string[]): number {
                 return CHECK_RESULT.NOT_INSTALLED;
             }
         }
-        // 手动探测主分支的开发调试入口
         case "detect": {
-            const originHead = git(["symbolic-ref", "refs/remotes/origin/HEAD"]);
-            let baseBranch = originHead.match(/([^/]+)$/)?.[1] ?? "";
-            if (!baseBranch) {
-                for (const candidate of ["main", "master"]) {
-                    if (git(["rev-parse", "--verify", candidate])) {
-                        baseBranch = candidate;
-                        break;
-                    }
+            const cwd = process.env.REPO_ROOT || process.cwd();
+            const resolvedBase = process.env.BASE_BRANCH?.trim();
+            const originHead = resolvedBase ? "" : git(["symbolic-ref", "refs/remotes/origin/HEAD"], cwd);
+            const name = originHead.replace(/^refs\/remotes\/origin\//, "");
+            const candidates = resolvedBase ? [`origin/${resolvedBase}`, resolvedBase]
+                : [...(name ? [`origin/${name}`, name] : []), "origin/main", "origin/master", "main", "master"];
+            const base = candidates.find((ref) => git(["rev-parse", "--verify", `${ref}^{commit}`], cwd));
+            try {
+                if (!base) {
+                    throw new Error("cannot resolve a base branch");
                 }
+                const diff = execFileSync("git", ["diff", base, "--stat"], {cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]});
+                const diffExists = diff.trim().length > 0;
+                process.stdout.write(JSON.stringify({diff_exists: diffExists, suggested_mode: diffExists ? "review" : "ask"}));
+                return 0;
+            } catch (error) {
+                process.stdout.write(JSON.stringify({reason: `cannot read branch diff: ${(error as Error).message}`}));
+                return 1;
             }
-            if (!baseBranch) {
-                baseBranch = "main";
-            }
-            const diff = git(["diff", `origin/${baseBranch}`, "--stat"])
-                || git(["diff", baseBranch, "--stat"]);
-            const diffExists = diff.trim().length > 0;
-            process.stdout.write(
-                JSON.stringify({
-                    diff_exists: diffExists,
-                    suggested_mode: diffExists ? "review" : "ask",
-                }),
-            );
-            return 0;
         }
         case "parse": {
             const stdin = readFileSync(0, "utf8");
@@ -1078,8 +1139,20 @@ function dispatch(argv: readonly string[]): number {
         }
         case "run": {
             const prompt = readFileSync(0, "utf8");
-            const repoRoot = process.env["REPO_ROOT"] ?? process.cwd();
-            // 每次只读调用都使用缓存搜索并输出结构化事件
+            const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+                cwd: process.env.REPO_ROOT || process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+            }).trim();
+            if (args.scope && prompt.trim()) {
+                process.stdout.write(JSON.stringify({status: CODEX_RUN_STATUS.UNAVAILABLE, mode: args.mode, reason: "native Review scope cannot include a prompt"}));
+                return 1;
+            }
+            if (args.scope) {
+                return execCodexToStdout([
+                    "codex", "exec", "review", ...args.scope, "-c", 'sandbox_mode="read-only"',
+                    "-c", `model_reasoning_effort="${args.effort}"`, "-c", 'web_search="cached"',
+                    "--json", ...(args.model ? ["--model", args.model] : []),
+                ], args.mode, "", repoRoot, repoRoot);
+            }
             return execCodexToStdout(
                 [
                     "codex",
@@ -1094,15 +1167,19 @@ function dispatch(argv: readonly string[]): number {
                     "-c",
                     "web_search=\"cached\"",
                     "--json",
+                    ...(args.model ? ["--model", args.model] : []),
                 ],
                 args.mode,
                 prompt,
+                repoRoot,
                 repoRoot,
             );
         }
         case "resume": {
             const prompt = readFileSync(0, "utf8");
-            const repoRoot = process.env["REPO_ROOT"] ?? process.cwd();
+            const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+                cwd: process.env.REPO_ROOT || process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+            }).trim();
             /*
              * 恢复模式从标准输入接收提示并通过工作目录定位仓库，沙箱与联网能力仍逐次显式声明
              */
@@ -1118,6 +1195,8 @@ function dispatch(argv: readonly string[]): number {
                     "-c",
                     "web_search=\"cached\"",
                     "--json",
+                    ...(args.effort ? ["-c", `model_reasoning_effort="${args.effort}"`] : []),
+                    ...(args.model ? ["--model", args.model] : []),
                 ],
                 "consult",
                 prompt,
@@ -1133,7 +1212,13 @@ function dispatch(argv: readonly string[]): number {
  * @returns 无返回值
  */
 function main(): void {
-    process.exit(dispatch(process.argv.slice(2)));
+    try {
+        process.exitCode = dispatch(process.argv.slice(2));
+    } catch (error) {
+        process.stdout.write(JSON.stringify({status: CODEX_RUN_STATUS.UNAVAILABLE,
+            reason: `Codex operation failed: ${(error as Error).message}`}));
+        process.exitCode = 1;
+    }
 }
 
 if (import.meta.main) {

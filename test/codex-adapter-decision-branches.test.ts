@@ -10,6 +10,8 @@ import {
     readFileSync,
     rmSync,
     symlinkSync,
+    statSync,
+    utimesSync,
     unlinkSync,
     writeFileSync,
 } from "node:fs";
@@ -71,7 +73,7 @@ import {appendFileSync} from "node:fs";
 const args = process.argv.slice(2);
 const scenario = process.env.FAKE_CODEX_SCENARIO ?? "ok";
 if (args[0] === "--version") {
-    console.log(scenario === "version-bad" ? "codex-cli 0.120.1" : "codex-cli 1.0.0");
+    console.log(process.env.FAKE_VERSION || (scenario === "version-bad" ? "codex-cli 0.120.1" : "codex-cli 1.0.0"));
     process.exit(0);
 }
 const stdin = await Bun.stdin.text();
@@ -84,6 +86,14 @@ appendFileSync(process.env.FAKE_CODEX_CALL_LOG!, JSON.stringify({
         openai: process.env.OPENAI_API_KEY ?? null,
     },
 }) + "\\n");
+if (scenario === "model-rejected") {
+    console.error("The chosen model is not supported for this account");
+    process.exit(1);
+}
+if (scenario === "probe-transient") {
+    console.error(process.env.FAKE_PROBE_ERROR || "network unavailable");
+    process.exit(7);
+}
 if (scenario === "timeout") {
     await Bun.sleep(5_000);
     process.exit(0);
@@ -103,6 +113,22 @@ if (scenario !== "no-content") {
                 : "Recommendation: continue because the fixture completed",
         },
     }));
+}
+if (scenario === "partial-timeout") {
+    await Bun.sleep(5_000);
+}
+if (scenario === "early-signal") {
+    process.kill(process.pid, "SIGTERM");
+}
+if (scenario === "terminal-failure") {
+    console.log(JSON.stringify({type: "turn.failed", error: {message: "stream ended early"}}));
+    process.exit(0);
+}
+if (scenario === "missing-completion") {
+    process.exit(0);
+}
+if (scenario === "warning") {
+    console.log(JSON.stringify({type: "item.completed", item: {type: "error", message: "optional lookup failed"}}));
 }
 console.log(JSON.stringify({
     type: "turn.completed",
@@ -314,17 +340,17 @@ describe("Codex adapter production status branches", () => {
         expect(result.json["reason"]).toContain("not found");
     });
 
-    test("a known-bad Codex release emits version_bad without starting a turn", () => {
+    test("a known-bad Codex release warns and still executes the request", () => {
         writeFileSync(join(codexHome, "auth.json"), "{}\n");
         const result = runCli(
             ["run", "consult", "low"],
             "question",
             {FAKE_CODEX_SCENARIO: "version-bad"},
         );
-        expect(result.exitCode).toBe(1);
-        expect(result.json["status"]).toBe("version_bad");
-        expect(result.json["reason"]).toContain("0.120.1");
-        expect(calls()).toEqual([]);
+        expect(result.exitCode).toBe(0);
+        expect(result.json["status"]).toBe("ok");
+        expect(result.stderr).toContain("0.120.1");
+        expect(calls()).toHaveLength(1);
     });
 });
 
@@ -408,5 +434,319 @@ describe("Codex adapter production subcommand dispatch", () => {
         const saved = JSON.parse(readFileSync(sessionFile(), "utf8")) as Record<string, unknown>;
         expect(saved["session_id"]).toBe(SESSION_ID);
         expect(saved["branch"]).toBe("main");
+    });
+});
+
+
+describe("Codex contracted execution", () => {
+    test("native Review forwards its scope and explicit model without a prompt argument", () => {
+        writeFileSync(join(codexHome, "auth.json"), "{}\n");
+        const result = runCli(["run", "review", "high", "--base", "main", "--model", "chosen-model"]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(calls()[0]).toMatchObject({cwd: repo, stdin: ""});
+        const args = calls()[0]!.args;
+        expect(args.slice(0, 4)).toEqual(["exec", "review", "--base", "main"]);
+        expect(args).not.toContain("-");
+        expect(args).toContain('sandbox_mode="read-only"');
+        expect(args).toContain("chosen-model");
+    });
+
+    test("scope and stdin prompt cannot be combined", () => {
+        const result = runCli(["run", "review", "high", "--base", "main"], "custom instructions", {CODEX_API_KEY: "fixture-key"});
+        expect(result.exitCode).toBe(1);
+        expect(result.json.reason).toContain("prompt");
+        expect(calls()).toEqual([]);
+    });
+
+    test("conflicting or incomplete scopes stop before invoking Codex", () => {
+        for (const args of [["--base"], ["--commit"], ["--base", "main", "--uncommitted"], ["--model"]]) {
+            expect(runCli(["run", "review", "high", ...args]).exitCode).toBe(1);
+        }
+        expect(calls()).toEqual([]);
+    });
+
+    test("resume forwards explicit model and depth on each invocation", () => {
+        const result = runCli(["resume", SESSION_ID, "xhigh", "-m", "chosen-model"], FOLLOW_UP, {CODEX_API_KEY: "fixture-key"});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(calls()[0]!.args).toContain('model_reasoning_effort="xhigh"');
+        expect(calls()[0]!.args).toContain("chosen-model");
+        expect(calls()[0]!.args).not.toContain("-C");
+        expect(calls()[0]!.args).not.toContain("-s");
+    });
+
+    for (const scenario of ["missing-completion", "terminal-failure"]) {
+        test(`${scenario} keeps the partial answer without reporting success or saving`, () => {
+            const before = seedSession();
+            const result = runCli(["resume", SESSION_ID], FOLLOW_UP, {
+                CODEX_API_KEY: "fixture-key", CODEX_SAVE_SESSION: "1", FAKE_CODEX_SCENARIO: scenario,
+            });
+            expect(result.exitCode).toBe(1);
+            expect(result.json.status).toBe("failed");
+            expect(result.json.agent_text).toContain("fixture completed");
+            expect(result.json.session_saved).toBe(false);
+            expect(readFileSync(sessionFile(), "utf8")).toBe(before);
+        });
+    }
+
+    test("a nonterminal item warning does not invalidate a completed answer", () => {
+        const result = runCli(["run", "consult"], "question", {CODEX_API_KEY: "fixture-key", FAKE_CODEX_SCENARIO: "warning"});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.json.status).toBe("ok");
+    });
+
+    test("detect distinguishes a Git failure from an empty diff", () => {
+        git("branch", "-m", "topic");
+        const result = runCli(["detect"]);
+        expect(result.exitCode).toBe(1);
+        expect(result.json).not.toHaveProperty("diff_exists");
+        expect(result.json.reason).toBeTruthy();
+    });
+
+    test("invalid session IDs cannot replace a saved pointer", () => {
+        const before = seedSession();
+        const result = runCli(["run", "consult"], "question", {
+            CODEX_API_KEY: "fixture-key", CODEX_SAVE_SESSION: "1", FAKE_SESSION_ID: "not-a-uuid",
+        });
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.json.session_saved).toBe(false);
+        expect(readFileSync(sessionFile(), "utf8")).toBe(before);
+    });
+
+    test("a non-consult call cannot save the consult pointer", () => {
+        const before = seedSession();
+        const result = runCli(["run", "review"], "question", {
+            CODEX_API_KEY: "fixture-key", CODEX_SAVE_SESSION: "1", FAKE_SESSION_ID: "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90d",
+        });
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.json.session_saved).toBe(false);
+        expect(readFileSync(sessionFile(), "utf8")).toBe(before);
+    });
+});
+
+
+describe("Codex explicit model readiness", () => {
+    test("lightweight probe does not make a model request", () => {
+        const result = runCli(["probe"], "", {CODEX_API_KEY: "fixture-key", PARAX_CODEX_EXPLICIT: "0"});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.json.model_status).toBeUndefined();
+        expect(calls()).toEqual([]);
+    });
+
+    for (const [scenario, status, ttl, code] of [
+        ["ok", "MODEL_OK", 3600, 0], ["model-rejected", "MODEL_UNUSABLE", 900, 1],
+    ] as const) {
+        test(`${status} uses its default cache until expiry`, () => {
+            const extra = {CODEX_API_KEY: "fixture-key", FAKE_CODEX_SCENARIO: scenario};
+            const first = runCli(["probe"], "", extra);
+            expect(first.exitCode, first.stderr).toBe(code);
+            expect(first.json.model_status).toBe(status);
+            expect(calls()).toHaveLength(1);
+            expect(calls()[0]!.stdin).toBe("Reply OK");
+            expect(calls()[0]!.args).toContain("read-only");
+            const cached = runCli(["probe"], "", extra);
+            expect(cached.exitCode).toBe(code);
+            expect(cached.json.reason).toContain("cached, not tested");
+            expect(calls()).toHaveLength(1);
+            const file = join(home, ".parax", ".codex-model-probe");
+            const [savedStatus, timestamp, times] = readFileSync(file, "utf8").trim().split(" ");
+            expect(savedStatus).toBe(status);
+            writeFileSync(file, `${savedStatus} ${Number(timestamp) - ttl - 1} ${times}\n`);
+            expect(runCli(["probe"], "", extra).json.model_status).toBe(status);
+            expect(calls()).toHaveLength(2);
+        });
+    }
+
+    test("both config and auth modification times invalidate a default cache", () => {
+        const extra = {CODEX_API_KEY: "fixture-key"};
+        for (const name of ["config.toml", "auth.json"]) {
+            writeFileSync(join(codexHome, name), name.endsWith("toml") ? 'model = "fixture"\n' : "{}\n");
+        }
+        expect(runCli(["probe"], "", extra).exitCode).toBe(0);
+        for (const [index, name] of ["config.toml", "auth.json"].entries()) {
+            const file = join(codexHome, name);
+            const changed = new Date(statSync(file).mtimeMs + 10_000);
+            utimesSync(file, changed, changed);
+            expect(runCli(["probe"], "", extra).exitCode).toBe(0);
+            expect(calls()).toHaveLength(index + 2);
+        }
+    });
+
+    test("explicit model requests bypass and preserve the default cache", () => {
+        const extra = {CODEX_API_KEY: "fixture-key"};
+        runCli(["probe"], "", extra);
+        const file = join(home, ".parax", ".codex-model-probe");
+        const before = readFileSync(file, "utf8");
+        for (let i = 0; i < 2; i++) {
+            expect(runCli(["probe", "--model", "custom model"], "", extra).exitCode).toBe(0);
+        }
+        expect(calls()).toHaveLength(3);
+        expect(calls()[1]!.args).toContain("custom model");
+        expect(readFileSync(file, "utf8")).toBe(before);
+    });
+
+    test("uncertain failures are not cached and do not block the business request", () => {
+        const extra = {CODEX_API_KEY: "fixture-key", FAKE_CODEX_SCENARIO: "probe-transient"};
+        for (let i = 0; i < 2; i++) {
+            const result = runCli(["probe"], "", extra);
+            expect(result.exitCode).toBe(0);
+            expect(result.json.model_status).toBe("MODEL_PROBE_INCONCLUSIVE");
+        }
+        expect(calls()).toHaveLength(2);
+        expect(existsSync(join(home, ".parax", ".codex-model-probe"))).toBe(false);
+    });
+
+    test("cache write failure preserves a real probe result and reports the failure", () => {
+        mkdirSync(join(home, ".parax", ".codex-model-probe"), {recursive: true});
+        const result = runCli(["probe"], "", {CODEX_API_KEY: "fixture-key"});
+        expect(result.exitCode).toBe(0);
+        expect(result.json.model_status).toBe("MODEL_OK");
+        expect(result.json.reason).toContain("model cache not saved");
+    });
+
+    test("a directory is not an authentication file", () => {
+        mkdirSync(join(codexHome, "auth.json"));
+        const result = runCli(["probe"]);
+        expect(result.exitCode).toBe(2);
+        expect(calls()).toEqual([]);
+    });
+
+    test("version matching does not confuse 0.120.10 with 0.120.1", () => {
+        const result = runCli(["run", "consult"], "question", {CODEX_API_KEY: "fixture-key", FAKE_VERSION: "codex-cli 0.120.10"});
+        expect(result.exitCode).toBe(0);
+        expect(result.stderr).not.toContain("known-bad");
+    });
+});
+
+
+describe("Codex failure and scope preservation", () => {
+    test.each(["--commit", "--uncommitted"])("forwards the native %s scope without a prompt", (flag) => {
+        const scope = flag === "--commit" ? [flag, git("rev-parse", "HEAD")] : [flag];
+        const result = runCli(["run", "review", "high", ...scope], "", {CODEX_API_KEY: "fixture-key"});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(calls()[0]!.args.slice(0, scope.length + 2)).toEqual(["exec", "review", ...scope]);
+        expect(calls()[0]!.stdin).toBe("");
+    });
+
+    test.each([["partial-timeout", "timeout"], ["early-signal", "failed"]])("%s preserves partial output and the old pointer", (scenario, status) => {
+        const before = seedSession();
+        const result = runCli(["resume", SESSION_ID, "medium"], FOLLOW_UP, {
+            CODEX_API_KEY: "fixture-key", CODEX_SAVE_SESSION: "1",
+            FAKE_CODEX_SCENARIO: scenario!, CODEX_TIMEOUT_MS: "250",
+        });
+        expect(result.exitCode).toBe(1);
+        expect(result.json.status).toBe(status);
+        expect(result.json.agent_text).toContain("fixture completed");
+        expect(result.json.session_saved).toBe(false);
+        expect(readFileSync(sessionFile(), "utf8")).toBe(before);
+        if (scenario === "early-signal") {
+            expect(result.json.reason).toContain("not a timeout");
+        }
+    });
+
+    test("a pointer publication failure does not discard a complete answer", () => {
+        mkdirSync(sessionFile(), {recursive: true});
+        const result = runCli(["run", "consult"], "question", {CODEX_API_KEY: "fixture-key", CODEX_SAVE_SESSION: "1"});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.json.status).toBe("ok");
+        expect(result.json.agent_text).toContain("fixture completed");
+        expect(result.json.session_saved).toBe(false);
+        expect(result.stderr).toContain("consult session not saved");
+        expect(statSync(sessionFile()).isDirectory()).toBe(true);
+    });
+
+    test("non-explicit Consult cannot overwrite the independent pointer", () => {
+        const before = seedSession();
+        const result = runCli(["run", "consult"], "question", {
+            CODEX_API_KEY: "fixture-key", CODEX_SAVE_SESSION: "1", PARAX_CODEX_EXPLICIT: "0",
+        });
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.json.session_saved).toBe(false);
+        expect(readFileSync(sessionFile(), "utf8")).toBe(before);
+    });
+
+    test("an invalid business directory cannot fall back to another repository", () => {
+        const result = runCli(["run", "consult"], "question", {CODEX_API_KEY: "fixture-key", REPO_ROOT: home});
+        expect(result.exitCode).toBe(1);
+        expect(result.json.status).toBe("unavailable");
+        expect(calls()).toEqual([]);
+    });
+
+    test("damaged and future caches trigger a real probe instead of reusing readiness", () => {
+        const cache = join(home, ".parax", ".codex-model-probe");
+        mkdirSync(join(cache, ".."), {recursive: true});
+        for (const content of ["invalid\n", `MODEL_OK ${Math.floor(Date.now() / 1000) + 3600} 0-0\n`]) {
+            writeFileSync(cache, content);
+            const count = calls().length;
+            const result = runCli(["probe"], "", {CODEX_API_KEY: "fixture-key"});
+            expect(result.exitCode).toBe(0);
+            expect(calls()).toHaveLength(count + 1);
+            expect(result.json.reason).not.toContain("cached, not tested");
+        }
+    });
+});
+
+
+describe("Codex shared baseline detection", () => {
+    test.each(["remote", "local"])("uses the resolved %s target instead of the default branch", (location) => {
+        git("branch", "release");
+        writeFileSync(join(repo, "README.md"), "main changes\n");
+        git("add", "README.md");
+        git("commit", "-qm", "main changes");
+        git("update-ref", "refs/remotes/origin/main", "HEAD");
+        git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+        if (location === "remote") {
+            git("update-ref", "refs/remotes/origin/release", "release");
+            git("branch", "-f", "release", "HEAD");
+        }
+        const result = runCli(["detect"], "", {BASE_BRANCH: "release"});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.json).toEqual({diff_exists: true, suggested_mode: "review"});
+    });
+
+    test("an unresolved supplied baseline cannot fall back to main", () => {
+        const result = runCli(["detect"], "", {BASE_BRANCH: "missing-branch"});
+        expect(result.exitCode).toBe(1);
+        expect(result.json).not.toHaveProperty("diff_exists");
+        expect(result.json.reason).toContain("cannot resolve a base branch");
+    });
+});
+
+
+describe("Codex model rejection classification", () => {
+    test.each([
+        "The model `missing-model` does not exist",
+        "The model 'missing-model' was not found",
+        "You do not have access to model `restricted-model`",
+        '{"error":{"code":"model_not_found"}}',
+    ])("caches a clear model rejection: %s", (message) => {
+        const result = runCli(["probe"], "", {CODEX_API_KEY: "fixture-key",
+            FAKE_CODEX_SCENARIO: "probe-transient", FAKE_PROBE_ERROR: message});
+        expect(result.exitCode).toBe(1);
+        expect(result.json.model_status).toBe("MODEL_UNUSABLE");
+        expect(readFileSync(join(home, ".parax", ".codex-model-probe"), "utf8")).toStartWith("MODEL_UNUSABLE ");
+    });
+
+    test.each([
+        "Selected model is at capacity. Please try a different model.",
+        "permission denied while reading model configuration",
+        "warning: Model metadata not found.\nnetwork unavailable",
+    ])("does not cache an uncertain failure: %s", (message) => {
+        const result = runCli(["probe"], "", {CODEX_API_KEY: "fixture-key",
+            FAKE_CODEX_SCENARIO: "probe-transient", FAKE_PROBE_ERROR: message});
+        expect(result.exitCode).toBe(0);
+        expect(result.json.model_status).toBe("MODEL_PROBE_INCONCLUSIVE");
+        expect(existsSync(join(home, ".parax", ".codex-model-probe"))).toBe(false);
+    });
+
+    test("metadata warnings and transport failures remain uncached and inconclusive", () => {
+        const extra = {CODEX_API_KEY: "fixture-key", FAKE_CODEX_SCENARIO: "probe-transient",
+            FAKE_PROBE_ERROR: "warning: Model metadata for `configured-model` not found.\nstream error: network unreachable"};
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const result = runCli(["probe"], "", extra);
+            expect(result.exitCode).toBe(0);
+            expect(result.json.model_status).toBe("MODEL_PROBE_INCONCLUSIVE");
+            expect(existsSync(join(home, ".parax", ".codex-model-probe"))).toBe(false);
+        }
+        expect(calls()).toHaveLength(2);
     });
 });

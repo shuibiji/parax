@@ -114,15 +114,6 @@ function isolatedCodexHome(prefix: string): CodexAuth {
 }
 
 /**
- * 折叠空白以稳定比较文本内容
- * @param value 原始文本
- * @returns 折叠后的文本
- */
-function flat(value: string): string {
-    return value.replace(/\s+/g, " ").trim();
-}
-
-/**
  * 为夹具适配器增加原样输出记录
  * @param fixtureRoot 夹具根目录
  * @param logPath 输出日志路径
@@ -138,6 +129,133 @@ function teeAdapter(fixtureRoot: string, logPath: string): void {
         `appendFileSync(${JSON.stringify(logPath)}, out + "\\n");\n` +
         "process.stdout.write(out);\n" +
         "process.exit(p.exitCode ?? 0);\n");
+}
+
+/**
+ * 用真实宿主执行指定模式并核对完整外部答复
+ * @param mode 本次独立运行的模式
+ */
+async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Promise<void> {
+    const auth = isolatedCodexHome("parax-e2e-codexauth-skill-");
+    const authMtime = realAuthMtimeMs();
+    let fx: SkillFixture | null = null;
+    try {
+        fx = setupSkillFixture({
+            repoRoot: REPO,
+            skillName: "codex",
+            runtimePaths: ["bin", "lib"],
+            fixtures: {
+                "accounts.js": "export function lookup(id) { return id; }\n",
+                ".parax/config.json": '{"codex_reviews":"enabled","question_tuning":"false","update_check":"false"}\n',
+            },
+            tmpPrefix: "parax-e2e-codex-skill-",
+        });
+        const root = fx.root;
+        git(root, "checkout", "-q", "-b", "feature/lookup");
+        writeFileSync(join(root, "accounts.js"), DEFECT);
+        git(root, "add", "-A");
+        git(root, "commit", "-qm", "feat: lookup by id");
+        const report = join(root, "CODEX.md");
+        // 日志位于夹具外，避免代理将证据当输入读取
+        const teeLog = join(tmpdir(), `parax-e2e-codex-tee-${randomBytes(4).toString("hex")}.log`);
+        teeAdapter(root, teeLog);
+
+        const result: SkillRunResult = await runSkill({
+            prompt: [
+                "Automated execution test. No human is present.",
+                `Read the entry ${fx.skillPath} and only its ${mode}-mode section at ${join(fx.sectionsDir!, `${mode}-mode.md`)}.`,
+                `In that file, \`\${PARAX_ROOT}\` resolves to: ${root}`,
+                "",
+                `Read ${fx.skillPath} and EXECUTE ${mode} mode against this repository.`,
+                mode === "consult"
+                    ? "Ask Codex: what is the most serious problem in accounts.js on this branch?"
+                    : `Use the default ${mode} without additional instructions. No Plan is selected.`,
+                "Run the probe step first, then the mode, using the skill's own CLI.",
+                "",
+                "Skip the preamble's environment-setup block. Never call AskUserQuestion.",
+                "Do not fix anything. Do not push and do not create a PR.",
+                `Write to ${report}: Codex's answer copied verbatim from the adapter's agent_text,`,
+                "and its input_tokens count as the exact number the adapter reported, or unknown if absent.",
+            ].join("\n"),
+            workingDirectory: root,
+            runtimeRoot: root,
+            allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
+            disallowedTools: ["Agent", "AskUserQuestion", "Edit", "WebSearch", "WebFetch"],
+            maxTurns: 24,
+            timeout: 600_000,
+            model: evalsModel(),
+            testName: `codex-skill-${mode}`,
+            logDir: fx.logDir,
+            env: {
+                HOME: root,
+                CODEX_HOME: auth.codexHome,
+                PARAX_STATE_ROOT: join(root, ".parax"),
+                PARAX_SESSION_KIND: "spawned",
+                REPO_ROOT: root,
+                OPENAI_API_KEY: "",
+                CODEX_API_KEY: "",
+            },
+        });
+        process.stderr.write(
+            `\n  [codex-skill] turns=${result.turnsUsed} ` +
+            `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
+        );
+
+        expect(readsOutsideFixture(result, root)).toEqual([]);
+        expect(result.exitReason).toBe("success");
+
+        expect(extractParaxCommands(result)).toContain("parax-codex");
+        const bash = result.toolCalls.filter((call) => call.tool === "Bash");
+        const commands = bash.map((call) => String(call.input["command"] ?? "")).join("\n");
+        expect(commands).toMatch(/parax-codex\.ts["']?\s+probe/);
+        expect(commands).toMatch(new RegExp(`parax-codex\\.ts["']?\\s+run\\s+${mode}`));
+        const withoutAdapter = commands.replace(/\S*parax-codex\.ts/g, "<ADAPTER>");
+        expect(withoutAdapter, "Codex was started without the ParaX adapter")
+            .not.toMatch(/codex\S*\)?["']?\s+(exec|review)\b/);
+
+        expect(existsSync(teeLog), "adapter tee did not record any call").toBe(true);
+        const runs = readFileSync(teeLog, "utf8").split("\n")
+            .map((line) => line.trim())
+            .filter((line) => line.startsWith("{"))
+            .flatMap((line) => {
+                try {
+                    return [JSON.parse(line) as CodexResult];
+                } catch {
+                    return [];
+                }
+            });
+        const adapter = runs.find((run) => (run.agent_text ?? "").length > 0);
+        expect(adapter, `adapter tee has no response with agent_text across ${runs.length} calls`).toBeTruthy();
+        expect(adapter?.status).toBe("ok");
+        const agentText = adapter?.agent_text ?? "";
+        expect(agentText.length, "adapter response omitted agent_text").toBeGreaterThan(20);
+
+        const text = readFileSync(report, "utf8");
+        expect(text, "report must contain the complete Codex answer").toContain(agentText);
+        const inputTokens = adapter?.tokens?.["input_tokens"];
+        expect(text, "report must preserve actual usage or label it unknown")
+            .toContain(inputTokens === undefined ? "unknown" : String(inputTokens));
+        const sectionReads = result.toolCalls.filter((call) => call.tool === "Read")
+            .map((call) => String(call.input["file_path"] ?? ""));
+        expect(sectionReads).toContain(join(fx.sectionsDir!, `${mode}-mode.md`));
+        for (const other of ["review", "challenge", "consult"].filter((name) => name !== mode)) {
+            expect(sectionReads).not.toContain(join(fx.sectionsDir!, `${other}-mode.md`));
+        }
+        if (mode === "review") {
+            expect(commands).toContain("--base");
+            expect(result.output).toMatch(/GATE.*FAIL|FAIL.*GATE/);
+        }
+        expect(readFileSync(join(root, "accounts.js"), "utf8")).toBe(DEFECT);
+        rmSync(teeLog, {force: true});
+    } finally {
+        reportCodexAuthBoundary({
+            linkedAuth: join(auth.codexHome, "auth.json"),
+            sourceAuth: realAuthPath(),
+            sourceAuthMtimeMs: authMtime,
+        });
+        fx?.cleanup();
+        rmSync(auth.home, {recursive: true, force: true});
+    }
 }
 
 describeCodex("real Codex paid E2E", () => {
@@ -199,116 +317,11 @@ describeCodex("real Codex paid E2E", () => {
     }, 420_000);
 
     test("Codex skill obtains external advice through the adapter and records it verbatim", async () => {
-        const auth = isolatedCodexHome("parax-e2e-codexauth-skill-");
-        const authMtime = realAuthMtimeMs();
-        let fx: SkillFixture | null = null;
-        try {
-            fx = setupSkillFixture({
-                repoRoot: REPO,
-                skillName: "codex",
-                runtimePaths: ["bin", "lib"],
-                fixtures: {
-                    "accounts.js": "export function lookup(id) { return id; }\n",
-                    ".parax/config.json": '{"codex_reviews":"enabled","question_tuning":"false","update_check":"false"}\n',
-                },
-                tmpPrefix: "parax-e2e-codex-skill-",
-            });
-            const root = fx.root;
-            git(root, "checkout", "-q", "-b", "feature/lookup");
-            writeFileSync(join(root, "accounts.js"), DEFECT);
-            git(root, "add", "-A");
-            git(root, "commit", "-qm", "feat: lookup by id");
-            const report = join(root, "CODEX.md");
-            // 日志位于夹具外，避免代理将证据当输入读取
-            const teeLog = join(tmpdir(), `parax-e2e-codex-tee-${randomBytes(4).toString("hex")}.log`);
-            teeAdapter(root, teeLog);
+        await checkGeneratedMode("consult");
+    }, 660_000);
 
-            const result: SkillRunResult = await runSkill({
-                prompt: [
-                    "Automated execution test. No human is present.",
-                    `The ONLY skill file you may read is: ${fx.skillPath}`,
-                    `In that file, \`\${PARAX_ROOT}\` resolves to: ${root}`,
-                    "",
-                    `Read ${fx.skillPath} and EXECUTE consult mode against this repository.`,
-                    "Ask Codex: what is the most serious problem in accounts.js on this branch?",
-                    "Run the probe step first, then the mode, using the skill's own CLI.",
-                    "",
-                    "Skip the preamble's environment-setup block. Never call AskUserQuestion.",
-                    "Do not fix anything. Do not push and do not create a PR.",
-                    `Write to ${report}: Codex's answer copied verbatim from the adapter's agent_text,`,
-                    "and its input_tokens count as the exact number the adapter reported.",
-                ].join("\n"),
-                workingDirectory: root,
-                runtimeRoot: root,
-                allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
-                disallowedTools: ["Agent", "AskUserQuestion", "Edit", "WebSearch", "WebFetch"],
-                maxTurns: 24,
-                timeout: 600_000,
-                model: evalsModel(),
-                testName: "codex-skill-consult",
-                logDir: fx.logDir,
-                env: {
-                    HOME: root,
-                    CODEX_HOME: auth.codexHome,
-                    PARAX_STATE_ROOT: join(root, ".parax"),
-                    PARAX_SESSION_KIND: "headless",
-                    REPO_ROOT: root,
-                    OPENAI_API_KEY: "",
-                    CODEX_API_KEY: "",
-                },
-            });
-            process.stderr.write(
-                `\n  [codex-skill] turns=${result.turnsUsed} ` +
-                `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
-            );
-
-            expect(readsOutsideFixture(result, root)).toEqual([]);
-            expect(result.exitReason).toBe("success");
-
-            expect(extractParaxCommands(result)).toContain("parax-codex");
-            const bash = result.toolCalls.filter((call) => call.tool === "Bash");
-            const commands = bash.map((call) => String(call.input["command"] ?? "")).join("\n");
-            expect(commands).toMatch(/parax-codex\.ts\s+probe/);
-            expect(commands).toMatch(/parax-codex\.ts\s+run\s+consult/);
-            const withoutAdapter = commands.replace(/\S*parax-codex\.ts/g, "<ADAPTER>");
-            expect(withoutAdapter, "Codex was started without the ParaX adapter")
-                .not.toMatch(/codex\S*\)?["']?\s+(exec|review)\b/);
-
-            expect(existsSync(teeLog), "adapter tee did not record any call").toBe(true);
-            const runs = readFileSync(teeLog, "utf8").split("\n")
-                .map((line) => line.trim())
-                .filter((line) => line.startsWith("{"))
-                .flatMap((line) => {
-                    try {
-                        return [JSON.parse(line) as CodexResult];
-                    } catch {
-                        return [];
-                    }
-                });
-            const adapter = runs.find((run) => (run.agent_text ?? "").length > 0);
-            expect(adapter, `adapter tee has no response with agent_text across ${runs.length} calls`).toBeTruthy();
-            expect(adapter?.status).toBe("ok");
-            const agentText = adapter?.agent_text ?? "";
-            expect(agentText.length, "adapter response omitted agent_text").toBeGreaterThan(20);
-
-            const anchor = flat(agentText).split(/(?<=[.。!?])\s+/)
-                .reduce((left, right) => (right.length > left.length ? right : left), "").slice(0, 120);
-            expect(anchor.length, "agent_text has no sufficiently long sentence anchor").toBeGreaterThan(40);
-            const text = readFileSync(report, "utf8");
-            expect(flat(text), `report does not contain the verbatim Codex anchor: ${anchor}`).toContain(anchor);
-            expect(text, "report does not contain the exact adapter input_tokens value")
-                .toContain(String(adapter?.tokens?.["input_tokens"] ?? "NOPE"));
-            expect(readFileSync(join(root, "accounts.js"), "utf8")).toBe(DEFECT);
-            rmSync(teeLog, {force: true});
-        } finally {
-            reportCodexAuthBoundary({
-                linkedAuth: join(auth.codexHome, "auth.json"),
-                sourceAuth: realAuthPath(),
-                sourceAuthMtimeMs: authMtime,
-            });
-            fx?.cleanup();
-            rmSync(auth.home, {recursive: true, force: true});
-        }
+    test.each(["review", "challenge"] as const)("Codex %s loads only its selected section and returns the complete real answer", async (mode) => {
+        await checkGeneratedMode(mode);
     }, 660_000);
 
     test("generated Codex host product is discovered read and executed by the real Codex CLI", () => {
@@ -325,7 +338,7 @@ describeCodex("real Codex paid E2E", () => {
                 PARAX_STATE_ROOT: stateRoot,
                 PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
                 PARAX_HOST: "codex",
-                PARAX_SESSION_KIND: "headless",
+                PARAX_SESSION_KIND: "spawned",
                 OPENAI_API_KEY: "",
                 CODEX_API_KEY: "",
             });
@@ -533,7 +546,7 @@ describeCodex("real Codex paid E2E", () => {
                 PARAX_STATE_ROOT: stateRoot,
                 PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
                 PARAX_HOST: "codex",
-                PARAX_SESSION_KIND: "headless",
+                PARAX_SESSION_KIND: "spawned",
                 OPENAI_API_KEY: "",
                 CODEX_API_KEY: "",
             });

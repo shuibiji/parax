@@ -222,6 +222,7 @@ periodic("real Codex production continuity", () => {
             OPENAI_API_KEY: "",
             CODEX_API_KEY: "",
             CODEX_SAVE_SESSION: "1",
+            PARAX_CODEX_EXPLICIT: "1",
             CODEX_TIMEOUT_MS: "240000",
             PATH: `${captureBin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
         };

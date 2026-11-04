@@ -93,7 +93,7 @@ function sessionFile(): string {
  * @returns Bash 脚本
  */
 function sessionReaderBash(): string {
-    const skill = readFileSync(join(ROOT, "skills", "codex", "SKILL.md"), "utf8");
+    const skill = readFileSync(join(ROOT, "skills", "codex", "sections", "consult-mode.md"), "utf8");
     const block = [...skill.matchAll(/```bash\n([\s\S]*?)\n```/g)]
         .map((match) => match[1]!)
         .find((body) => body.includes("codex-session.json") && body.includes("parax-slug.ts"));
@@ -183,6 +183,36 @@ describe("codex-session.json production and consumption", () => {
             expect(read.status, read.stderr).toBe(0);
             expect(read.stdout.trim()).toBe("CORRUPT_SESSION");
             expect(existsSync(sessionFile()), "Corrupt pointer was not removed").toBe(false);
+        }
+    });
+});
+
+
+describe("Codex pointer read failures", () => {
+    test("an unreadable pointer is preserved instead of treated as corrupt", () => {
+        mkdirSync(sessionFile(), {recursive: true});
+        const read = readThroughSkill();
+        expect(read.status).not.toBe(0);
+        expect(read.stdout).not.toContain("CORRUPT_SESSION");
+        expect(existsSync(sessionFile())).toBe(true);
+    });
+
+    test("a missing pointer does not create a conversation record", () => {
+        const read = readThroughSkill();
+        expect(read.status, read.stderr).toBe(0);
+        expect(read.stdout.trim()).toBe("NO_SESSION");
+        expect(existsSync(sessionFile())).toBe(false);
+    });
+
+    test("extra fields and non-UTC timestamps are rejected as corrupt", () => {
+        mkdirSync(join(sessionFile(), ".."), {recursive: true});
+        const record = {session_id: "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90c", branch: "main", saved_at: "2026-08-15T00:00:00.000Z"};
+        for (const value of [{...record, extra: true}, {...record, saved_at: "2026-08-15T00:00:00+00:00"}]) {
+            writeFileSync(sessionFile(), JSON.stringify(value));
+            const read = readThroughSkill();
+            expect(read.status, read.stderr).toBe(0);
+            expect(read.stdout.trim()).toBe("CORRUPT_SESSION");
+            expect(existsSync(sessionFile())).toBe(false);
         }
     });
 });

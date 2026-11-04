@@ -1,0 +1,307 @@
+/**
+ * @fileoverview 验证 Codex 正文的范围、门禁、账本和失败收尾命令
+ */
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {basename, join} from "node:path";
+
+const ROOT = join(import.meta.dir, "..");
+const ENTRY = join(ROOT, "skills/codex/SKILL.md");
+const REVIEW = join(ROOT, "skills/codex/sections/review-mode.md");
+let home: string;
+let repo: string;
+let state: string;
+let env: NodeJS.ProcessEnv;
+
+/**
+ * 提取生成正文中的命令
+ * @param file 正文文件
+ * @param heading 章节标题
+ * @param index 本章节中的命令序号
+ */
+function block(file: string, heading: string, index = 0): string {
+    const text = readFileSync(file, "utf8");
+    const start = text.indexOf(`\n${heading}\n`);
+    expect(start, heading).toBeGreaterThan(-1);
+    const tail = text.slice(start + heading.length + 2);
+    const end = tail.search(/^#{1,3} /m);
+    const section = end < 0 ? tail : tail.slice(0, end);
+    const commands = [...section.matchAll(/```bash\n([\s\S]*?)```/g)];
+    expect(commands.length, heading).toBeGreaterThan(index);
+    return commands[index]![1]!;
+}
+
+/**
+ * 在隔离项目执行命令
+ * @param args 命令参数
+ * @param overrides 环境变量覆盖值
+ * @param stdin 输入数据
+ */
+function run(args: string[], overrides: NodeJS.ProcessEnv = {}, stdin = "") {
+    const result = Bun.spawnSync(args, {cwd: repo, env: {...env, ...overrides},
+        stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe"});
+    return {code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString()};
+}
+
+/**
+ * 执行并确认 Git 命令成功
+ * @param args Git 参数
+ */
+function git(...args: string[]): string {
+    const result = run(["git", ...args]);
+    expect(result.code, result.stderr).toBe(0);
+    return result.stdout.trim();
+}
+
+/**
+ * 执行生成的固定命令
+ * @param file 正文文件
+ * @param heading 章节标题
+ * @param overrides 环境变量覆盖值
+ * @param index 命令序号
+ */
+function execute(file: string, heading: string, overrides: NodeJS.ProcessEnv = {}, index = 0) {
+    return run(["bash", "-c", block(file, heading, index)], overrides);
+}
+
+beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "parax-codex-flow-"));
+    repo = join(home, "repo's files");
+    state = join(home, "state's files");
+    mkdirSync(repo);
+    const runtime = join(home, "runtime's files");
+    symlinkSync(ROOT, runtime, "dir");
+    env = {...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: runtime,
+        PARAX_STATE_ROOT: state, PARAX_PROJECT_SLUG: "codex-flow", CODEX_HOME: join(home, ".codex"),
+        CODEX_API_KEY: undefined, OPENAI_API_KEY: undefined,
+        GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined,
+        GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", REPO_ROOT: repo};
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "Fixture");
+    git("config", "user.email", "fixture@example.invalid");
+    writeFileSync(join(repo, "tracked.txt"), "first\n");
+    git("add", "tracked.txt");
+    git("commit", "-qm", "seed");
+});
+
+afterEach(() => {
+    rmSync(home, {recursive: true, force: true});
+});
+
+describe("Codex generated Review commands", () => {
+    for (const [text, status, code, gate, verified] of [
+        ["[P2] Advisory", "ok", 0, "pass", true], ["P2: Advisory", "ok", 0, "pass", true],
+        ["[P0] Stop", "ok", 0, "fail", true], ["P1: Stop", "ok", 0, "fail", true],
+        ["No findings", "ok", 0, "fail", false], ["   ", "ok", 0, "fail", false],
+        ["[P2] Partial", "failed", 0, "fail", false], ["[P2] Partial", "ok", 9, "fail", false],
+        ["[P2] Partial", "timeout", -1, "fail", false],
+    ] as const) {
+        test(`${status}/${code}/${text} produces ${gate}`, () => {
+            const resultFile = join(home, "result.json");
+            writeFileSync(resultFile, JSON.stringify({agent_text: text, status, exit_code: code}));
+            const result = execute(REVIEW, "### Gate and comparison", {RESULT_FILE: resultFile});
+            expect(result.code, result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout)).toEqual({gate, verified});
+        });
+    }
+
+    test("custom base Review sends only the complete committed branch diff as data", () => {
+        const base = git("rev-parse", "HEAD");
+        writeFileSync(join(repo, "tracked.txt"), "committed marker\n");
+        git("add", "tracked.txt");
+        git("commit", "-qm", "change");
+        writeFileSync(join(repo, "tracked.txt"), "uncommitted marker\n");
+        const prompt = join(home, "prompt.txt");
+        const focus = "Don't execute $(touch injected); inspect `literal` text";
+        const result = execute(REVIEW, "### Custom Review", {CODEX_SCOPE: "base", CODEX_REF: base,
+            CODEX_BOUNDARY: "BOUNDARY", CODEX_FOCUS: focus, PROMPT_FILE: prompt});
+        expect(result.code, result.stderr).toBe(0);
+        const text = readFileSync(prompt, "utf8");
+        expect(text).toStartWith("BOUNDARY\n\n");
+        expect(text).toContain(focus);
+        expect(text).toContain("committed marker");
+        expect(text).not.toContain("uncommitted marker");
+        expect(text).toContain("DIFF_START");
+        expect(text).toEndWith("DIFF_END");
+        expect(existsSync(join(repo, "injected"))).toBe(false);
+    });
+
+    test("custom uncommitted Review includes staged, unstaged, and untracked files", () => {
+        writeFileSync(join(repo, "staged.txt"), "staged marker\n");
+        git("add", "staged.txt");
+        writeFileSync(join(repo, "tracked.txt"), "unstaged marker\n");
+        writeFileSync(join(repo, "untracked's file.txt"), "untracked marker\n");
+        const prompt = join(home, "prompt.txt");
+        const result = execute(REVIEW, "### Custom Review", {CODEX_SCOPE: "uncommitted",
+            CODEX_BOUNDARY: "BOUNDARY", CODEX_FOCUS: "scope", PROMPT_FILE: prompt});
+        expect(result.code, result.stderr).toBe(0);
+        const text = readFileSync(prompt, "utf8");
+        for (const marker of ["staged marker", "unstaged marker", "untracked marker"]) {
+            expect(text).toContain(marker);
+        }
+    });
+
+    test("an unreadable diff stops without publishing a prompt", () => {
+        const prompt = join(home, "prompt.txt");
+        const result = execute(REVIEW, "### Custom Review", {CODEX_SCOPE: "base", CODEX_REF: "missing-ref",
+            CODEX_BOUNDARY: "BOUNDARY", CODEX_FOCUS: "scope", PROMPT_FILE: prompt});
+        expect(result.code).not.toBe(0);
+        expect(existsSync(prompt)).toBe(false);
+    });
+});
+
+describe("Codex generated state commands", () => {
+    test("model recovery returns only the selected model and migration", () => {
+        mkdirSync(env.CODEX_HOME!);
+        const file = join(env.CODEX_HOME!, "config.toml");
+        const content = 'model = "old-model"\nother = "not-output"\n[notice.model_migrations]\n"old-model" = "new-model"\n[other]\nvalue = "not-output"\n';
+        writeFileSync(file, content);
+        const result = execute(ENTRY, "## Model rejection");
+        expect(result.code, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({model: "old-model", replacement: "new-model"});
+        expect(result.stdout).not.toContain("not-output");
+        expect(readFileSync(file, "utf8")).toBe(content);
+        expect(existsSync(join(env.CODEX_HOME!, "auth.json"))).toBe(false);
+    });
+
+    test("a timeout appends a writer-owned observed learning", () => {
+        const result = execute(ENTRY, "### Actual timeout learning", {CODEX_MODE: "review", CODEX_TIMEOUT_MS: "330000"});
+        expect(result.code, result.stderr).toBe(0);
+        const records = readFileSync(join(state, "projects", "codex-flow", "learnings.jsonl"), "utf8").trim().split("\n");
+        expect(records).toHaveLength(1);
+        expect(JSON.parse(records[0]!)).toMatchObject({type: "operational", confidence: 8, source: "observed", skill: "codex", trusted: false,
+            insight: "Codex timed out during review after 330000ms"});
+        expect(JSON.parse(records[0]!).ts).toMatch(/\.\d{3}Z$/);
+    });
+
+    test("an unverified Review writes zero findings and strictly reads the branch record", () => {
+        const input = JSON.stringify({type: "codex-review", status: "issues_found", gate: "fail", findings: 0, findings_fixed: 0});
+        const script = block(ENTRY, "## Ledger and Plan report").replace("<one JSON object containing type, status, gate, findings, findings_fixed>", input);
+        const result = run(["bash", "-c", script]);
+        expect(result.code, result.stderr).toBe(0);
+        const file = join(state, "projects", "codex-flow", "main-reviews.jsonl");
+        const record = JSON.parse(readFileSync(file, "utf8"));
+        expect(Object.keys(record)).toEqual(["type", "ts", "status", "commit", "gate", "findings", "findings_fixed"]);
+        expect(record).toMatchObject(JSON.parse(input));
+        const read = execute(ENTRY, "## Ledger and Plan report", {}, 1);
+        expect(read.code, read.stderr).toBe(0);
+        expect(JSON.parse(read.stdout.split("\n---HEAD---\n")[0]!)).toEqual([record]);
+        writeFileSync(file, "broken\n");
+        const broken = execute(ENTRY, "## Ledger and Plan report", {}, 1);
+        expect(broken.code).not.toBe(0);
+        expect(broken.stdout).toBe("");
+    });
+});
+
+/**
+ * 发布完整的最小计划并返回严格快照
+ */
+function publishPlan(): {planPath: string; body: string} {
+    const input = {
+        problemStatement: "Review this task.", motivation: null, constraints: null,
+        narrowestWedge: "Verify the current implementation.", nonGoals: null, premises: null,
+        approachesConsidered: null, recommendedApproach: "Use a read-only consultation.",
+        risksAndDrawbacks: null, dependencies: null, openQuestions: null, successCriteria: null,
+        distributionPlan: null, nextSteps: null, independentReviewEvidence: null,
+    };
+    const result = run([process.execPath, join(ROOT, "bin/parax-plan.ts"), "publish"], {}, JSON.stringify(input));
+    expect(result.code, result.stderr).toBe(0);
+    const line = result.stdout.split("\n").find((item) => item.startsWith("PLAN_SNAPSHOT="));
+    expect(line).toBeDefined();
+    return JSON.parse(line!.slice("PLAN_SNAPSHOT=".length));
+}
+
+describe("Codex Plan publication", () => {
+    test("selects no Plan or the exact strictly readable Plan without optional upstream nodes", () => {
+        const selection = readFileSync(ENTRY, "utf8").match(/```bash\n(# PARAX_PLAN_DEFAULT_SELECTION_BEGIN[\s\S]*?)\n```/)![1]!;
+        const empty = run(["bash", "-c", selection], {SLUG: "codex-flow", _BRANCH: "main", PARAX_ROOT: ROOT});
+        expect(empty.code, empty.stderr).toBe(0);
+        expect(empty.stdout).toBe("NO_PLAN\n");
+        const snapshot = publishPlan();
+        expect(basename(snapshot.planPath)).toMatch(/--main-plan-\d{8}-\d{6}\.md$/);
+        expect(snapshot.planPath).toStartWith(join(state, "projects", "codex-flow") + "/");
+        expect(snapshot.body).not.toContain("## Approved Mockups");
+        const selected = run(["bash", "-c", selection], {SLUG: "codex-flow", _BRANCH: "main", PARAX_ROOT: ROOT});
+        expect(selected.code, selected.stderr).toBe(0);
+        expect(selected.stdout).toContain(`PLAN_SELECTED=${snapshot.planPath}`);
+        expect(selected.stdout).toContain(JSON.stringify(snapshot.body));
+        writeFileSync(snapshot.planPath, "invalid Plan\n");
+        const broken = run(["bash", "-c", selection], {SLUG: "codex-flow", _BRANCH: "main", PARAX_ROOT: ROOT});
+        expect(broken.code).not.toBe(0);
+        expect(broken.stdout).not.toContain("PLAN_SELECTED=");
+    });
+
+    for (const withCase of [false, true]) {
+        test(`publishes a unique final report with CASE link ${withCase ? "present" : "absent"}`, () => {
+            const snapshot = publishPlan();
+            const casePath = snapshot.planPath.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
+            const caseText = "Independent CASE fixture; unchanged by this review.\n";
+            if (withCase) {
+                writeFileSync(casePath, caseText);
+            }
+            const report = join(home, "report's body.md");
+            for (const finding of ["Initial advice", "Updated advice"]) {
+                const body = [
+                    "| Review | Trigger | Why | Runs | Status | Findings |",
+                    "|---|---|---|---|---|---|",
+                    `| Codex Review | /parax:codex | Independent advice | 1 | advisory | ${finding}; branch result |`,
+                    ...(withCase ? [`| Plan Case Review | /parax:plan-case-review | Business scenarios | 0 | NOT RUN | [${basename(casePath)}](${casePath}) |`] : []),
+                    "", "**VERDICT:** eng review required", "", "NO UNRESOLVED DECISIONS", "",
+                ].join("\n");
+                writeFileSync(report, body);
+                const values = {PLAN_FILE: snapshot.planPath, REPORT_TEMP: report, PARAX_ROOT: ROOT};
+                const prepared = execute(ENTRY, "### Write to the plan file", values);
+                expect(prepared.code, prepared.stderr).toBe(0);
+                const revision = prepared.stdout.match(/^PLAN_TEMP=(.+)$/m)?.[1];
+                expect(revision).toBeDefined();
+                const result = execute(ENTRY, "### Write to the plan file", {...values, PLAN_TEMP: revision!}, 1);
+                expect(result.code, result.stderr).toBe(0);
+                expect(result.stdout).toContain(`REVIEW_REPORT_PUBLISHED=${snapshot.planPath}`);
+                expect(existsSync(report)).toBe(false);
+                const read = run([process.execPath, join(ROOT, "bin/parax-plan.ts"), "read-published", snapshot.planPath]);
+                expect(read.code, read.stderr).toBe(0);
+                const current = JSON.parse(read.stdout);
+                expect(current.planPath).toBe(snapshot.planPath);
+                expect(current.body).toStartWith(snapshot.body.trimEnd());
+                expect(current.body.match(/^## PARAX REVIEW REPORT$/gm)).toHaveLength(1);
+                expect(current.body.match(/^## .+$/gm).at(-1)).toBe("## PARAX REVIEW REPORT");
+                expect(current.body).not.toContain("## PARAX CASE REPORT");
+                expect(current.body.trimEnd()).toEndWith("NO UNRESOLVED DECISIONS");
+                expect(current.body).toContain(finding);
+                if (withCase) {
+                    expect(current.body).toContain(`[${basename(casePath)}](${casePath})`);
+                    expect(readFileSync(casePath, "utf8")).toBe(caseText);
+                }
+            }
+        });
+    }
+
+    test("a rejected report preserves the published Plan and diagnostic inputs", () => {
+        const snapshot = publishPlan();
+        const report = join(home, "invalid-report.md");
+        writeFileSync(report, "## Unexpected heading\nInvalid report\n");
+        const values = {PLAN_FILE: snapshot.planPath, REPORT_TEMP: report, PARAX_ROOT: ROOT};
+        const prepared = execute(ENTRY, "### Write to the plan file", values);
+        expect(prepared.code, prepared.stderr).toBe(0);
+        const revision = prepared.stdout.match(/^PLAN_TEMP=(.+)$/m)![1]!;
+        const result = execute(ENTRY, "### Write to the plan file", {...values, PLAN_TEMP: revision}, 1);
+        expect(result.code).not.toBe(0);
+        expect(result.stdout).not.toContain("REVIEW_REPORT_PUBLISHED=");
+        expect(readFileSync(snapshot.planPath, "utf8")).toBe(snapshot.body);
+        expect(existsSync(report)).toBe(true);
+        expect(existsSync(revision)).toBe(true);
+    });
+});
+
+
+test("the generated mode detector passes the resolved baseline to the adapter", () => {
+    git("branch", "release");
+    writeFileSync(join(repo, "tracked.txt"), "main changes\n");
+    git("add", "tracked.txt");
+    git("commit", "-qm", "main changes");
+    const command = "unset BASE_BRANCH\nBASE_BRANCH=release\n" + block(ENTRY, "## Step 1 — Pick the mode");
+    const result = run(["bash", "-c", command]);
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({diff_exists: true, suggested_mode: "review"});
+});
