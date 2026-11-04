@@ -4,25 +4,6 @@
 
 `/parax:plan` 调查一项工程需求，和用户一起确认前提、比较方案；用户接受完整草稿后，发布一份正式 Plan，交给后续规划评审使用。它只产出正式 Plan，不写代码、不搭项目、不调用实现类 Skill。
 
-`/plan` 对应 gstack 的 `/office-hours`：gstack 产出设计文档，`/plan` 产出正式 Plan。执行骨架、机制、业务接线时机，以及产物的目录、命名、固定节点和读写方式，按对应职责对齐。ParaX 的适用做法如下，对应依据列在第十节：
-
-- 同一机制用 TypeScript 更严格地实现：Plan 的写入、读取和修订，相关 Plan 查找，TODO 读取，Spec Review 统计。
-- 已定业务：Phase 3 的第 4、6 项检查，Phase 4 每个方案的 Boundary、Verify、Ships 三项，Plan 的 Motivation、Non-goals、Risks & Drawbacks 三个字段，Handoff 选项中的 `/autoplan`。
-- 公共动态构建：公共前言和全部生成器沿用独立合同；只在本 Skill 指定的时机引用，见 [Contract Dependencies](#contract-dependencies)。
-
-gstack 靠散文让模型做、`/plan` 用 TypeScript 做的地方：
-
-| Stage | Upstream | Plan | TypeScript Contract |
-|---|---|---|---|
-| 写文档 | 模型按模板用 Write 写文件，自己拼路径、标题和 `Supersedes:`（`office-hours/sections/design-and-handoff.md.tmpl:5-18`、`:47-161`） | `parax-plan.ts publish` | 路径和文件名由代码生成；同分支最新的一份写进 `Supersedes:`；加锁分配文件名，同秒顺延；原子写入，权限 0600；写完严格读回并逐字节比较；只接受 `title` 和十六个字段组成的封闭输入 |
-| 审批状态 | 先写 `Status: DRAFT`，用户 Approve 后改成 `APPROVED`（`:55`、`:170`） | Accept 之后才调用 `publish` | 磁盘上不会出现没被接受的 Plan |
-| 下游读取 | 下游模型直接读 Markdown（`:519`） | `parax-plan.ts read-published` | 只读规范目录下符合文件名规则的 Plan；做全部结构检查；返回字段顺序固定的 JSON 快照 |
-| 修改 | 模型用 Edit 改文件（`scripts/resolvers/review.ts:242`） | `prepare-revision`、各节点写入命令、`update-base`、`publish-revision` | 只改指定节点；每次写入都加锁、检查结构、原子写回、严格读回 |
-| 找相关文档 | 用 `grep -li` 搜关键词，模型读命中的文档（`office-hours/SKILL.md.tmpl:151-157`） | `parax-plan.ts find-related` | 校验关键词；严格解析本项目全部 Plan；在固定字段里匹配；返回完整快照 |
-| 读 TODO | 模型读 `TODOS.md`（`office-hours/SKILL.md.tmpl:86`） | `parax-todos.ts check` | 严格解析；用退出码区分有 TODO、没有 TODO 和出错 |
-| Spec Review 统计 | 用 `echo` 把一行 JSON 追加到 `spec-review.jsonl`，数字由模型填（`scripts/resolvers/review.ts:267-271`） | `parax-spec-review.ts write plan` | 字段封闭，校验取值范围；`skill`、`ts` 和 Plan 文件名由代码加上；写完严格读回 |
-| 文档各节 | 模型照模板写各节，空的自己省略（`office-hours/sections/design-and-handoff.md.tmpl:37-42`） | 由 TypeScript 渲染字段 | 标题和顺序固定；`null` 省略节点；空字符串和未知字段被拒绝 |
-
 <a id="contract-relations"></a>
 
 ## Contract Relations
@@ -49,7 +30,7 @@ gstack 靠散文让模型做、`/plan` 用 TypeScript 做的地方：
 |---|---|---|
 | 独立调用 | 执行本合同完整调查、确认、发布和收尾 | 返回准确 `PLAN_FILE`、完整 `PLAN_SNAPSHOT`；Phase 6 处理下一评审选择 |
 | 父流程借用并发布新 Plan | [Benefits From](scripts/resolvers/gen-benefits-from.md)，以及 [Implement](implement-doc.md#planning-gaps)、[Review](review-doc.md#planning-problems-and-return) 的规划返回，跳过本会话已执行的前言和 Phase 6 Handoff | Plan 仍完成自己的业务确认、发布、严格回读、适用统计、决定和经验步骤；返回本次实际路径与快照给父流程，由父流程按准确路径重新消费并续做 |
-| Plan Review／Autoplan 借用需求重梳 | 使用 [Plan Review Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md)；保留父流程同一 `PLAN_FILE`、唯一 `PLAN_TEMP` 和最新严格内容，执行该合同指定的梳理、复核、完整候选及决定步骤 | 接纳候选只表示采用重梳内容，按原规则更新同一工作稿；正式发布、发布后的统计、决定、经验、退出和交接由父流程负责。父流程接管的前言、历史读取及收尾不在 Plan 中重复执行 |
+| Plan Review／Autoplan 借用需求重梳 | 使用 [Plan Review Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md)；保留父流程同一 `PLAN_FILE`、唯一 `PLAN_TEMP` 和最新严格内容，执行该合同指定的梳理、复核、完整候选及决定步骤 | 接纳候选只表示采用重梳内容，按原规则更新同一工作稿；本次复核统计由公共重梳步骤负责，父流程不重复写；正式发布、决定、经验、退出和交接由父流程负责。父流程接管的前言、历史读取及收尾不在 Plan 中重复执行 |
 
 父流程明确借用时，完整读取 Plan Skill 和必要 Section 不扩大调用权限。加载失败、候选未采用、取消、更新失败或没有所需正式交付时，按所属调用合同返回或停止，如实说明已有结果和未完成步骤。相关旧 Plan 始终只是证据，不替换父流程已经选定的正式目标。
 
@@ -82,7 +63,7 @@ gstack 靠散文让模型做、`/plan` 用 TypeScript 做的地方：
 
 ## 2. Flow
 
-公共步骤标明调用位置；其工具选择、失败处理、字段和宿主分支直接引用 [Contract Dependencies](#contract-dependencies)。父流程借用按 [Invocation Boundaries](#invocation-boundaries) 执行对应部分。
+公共步骤标明调用位置；其工具选择、失败处理、字段和宿主分支直接引用 [Contract Dependencies](#contract-dependencies)。父流程借用按 [Invocation Boundaries](#invocation-boundaries) 执行对应部分。下列发布、发布后记录和恢复分支适用于独立调用及借用新 Plan；需求重梳的统计和候选决定按其公共合同执行。
 
 ```text
 Preamble → HARD GATE → Prior Decisions → Phase 1（按正式 Plan 命名列出已有计划，不混入其他产物）
@@ -97,7 +78,7 @@ Preamble → HARD GATE → Prior Decisions → Phase 1（按正式 Plan 命名�
              → 父流程借用新 Plan：跳过 Phase 6 → 自检和适用收尾 → 返回准确路径和快照
       Revise → 修改并重新展示、确认
       Restart → Phase 2
-父流程仅借用需求重梳 → 按公共重梳合同执行适用阶段及完整候选决定
+父流程仅借用需求重梳 → 按公共重梳合同执行适用阶段、复核统计及完整候选决定
   → 采用候选后更新同一 PLAN_TEMP 并严格回读 → 返回父评审；发布和收尾归父流程
 ```
 
@@ -106,7 +87,7 @@ Preamble → HARD GATE → Prior Decisions → Phase 1（按正式 Plan 命名�
 ```text
 只要求计划 → 调查和发布 Plan，不实施
 父流程借用新 Plan → 跳过已执行前言和 Phase 6，完成确认、发布和应做记录，返回父流程
-父流程仅借用需求重梳 → 按公共重梳合同采用候选、更新同一工作稿，返回父评审
+父流程仅借用需求重梳 → 按公共重梳合同完成复核、统计及候选决定，采用后更新同一工作稿，返回父评审
 借用未完成或失败 → 按所属调用合同返回或停止，保留真实产物和未完成状态
 项目目录含其他产物 → 按正式 Plan 的完整命名筛选，不把工程清单等文件送入 Plan reader
 需求已写在请求中 → 在首个澄清问题前查相关 Plan
@@ -160,7 +141,7 @@ spawned 交接 → 只推荐 autoplan 后结束
 |---|---|---|---|
 | 只要求计划 | 调查和发布 Plan，不实施 | HARD GATE | 没有代码、脚手架或实现类 Skill 调用 |
 | 父流程借用新 Plan | 完成新 Plan 后返回原流程 | Invocation Boundaries；跳过已执行前言和 Phase 6，保留确认、发布、严格回读及应做记录 | 返回实际路径与完整快照，不启动推荐链，不重新扫描替换来源 |
-| 父流程仅借用需求重梳 | 采用候选后返回原评审 | 公共重梳合同指定步骤；同一 PLAN_FILE、PLAN_TEMP | 候选接纳不冒充发布；不补执行父流程接管的历史读取、发布和收尾 |
+| 父流程仅借用需求重梳 | 采用候选后返回原评审 | 公共重梳合同指定步骤及统计；同一 PLAN_FILE、PLAN_TEMP | 候选接纳不冒充发布；不补执行父流程接管的历史读取、发布和收尾；父流程不重复写重梳统计 |
 | 借用未完成或失败 | 按所属调用合同返回或停止 | 保留真实产物，说明失败步骤和未完成内容 | 不把加载失败、未采用候选、取消或缺交付说成完成 |
 | 项目目录含其他产物 | 只把正式 Plan 列为候选 | Phase 1、find-related 和公共选择统一使用 Formal Plan 的完整命名规则 | 工程清单不进入 Plan reader；正式 Plan 正文损坏仍报告错误，不作为其他产物跳过 |
 | 需求已写在请求中 | 在首个澄清问题前查相关 Plan | Phase 2.5 | find-related 先于首问 |
@@ -349,23 +330,23 @@ Plan 是决定记录，不是对话记录：每个决定写一条并附上理由
 
 ### Phase 5: Formal Plan
 
-主 Skill 在 Phase 4.5 之后按 [Sections](scripts/resolvers/gen-sections.md) 取得完整 `plan-writing` 正文：Claude 完整读取分段指针指向的 `sections/plan-writing.md`；Codex 使用同一位置由现有构建内联的完整正文。独立调用执行完整 Phase 5–6，父流程借用按 Invocation Boundaries 执行其适用步骤。
+主 Skill 在 Phase 4.5 之后按 [Sections](scripts/resolvers/gen-sections.md) 取得完整 `plan-writing` 正文：Claude 完整读取分段指针指向的 `sections/plan-writing.md`；Codex 使用同一位置由现有构建内联的完整正文。独立调用执行完整 Phase 5–6，父流程借用按 Invocation Boundaries 执行其适用步骤。本节的发布和发布后统计针对新 Plan；仅借用需求重梳时，统计和候选决定直接按 [Plan Review Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md) 执行。
 
 Spec Review 在第一次展示草稿之前运行：
 
-- 派一个看不到讨论过程的独立复核方，只给它完整的 Plan 草稿；Accept 之前不写文件，所以草稿正文直接放进 prompt。两个宿主是同一段话，不点名派发用的工具。
+- 派一个看不到讨论过程的独立复核方，只给它完整的 Plan 草稿；新 Plan 在 Accept 之前不发布，草稿正文直接放进 prompt。两个宿主是同一段话，不点名派发用的工具。
 - 复核方按五个方面检查，每个方面写 PASS，或者列出编号的问题（方面、描述、修改建议），最后给出 1–10 的质量分：完整性（需求是否都覆盖，有没有漏掉边界情况）；一致性（有没有互相矛盾）；清晰度（实现的人能否不再提问就动手，有没有含糊的说法）；范围（有没有超出原问题，有没有用不上的东西）；可行性（按所写的方法能否做成，有没有隐藏的复杂度）。
 - 有问题时修改草稿，再派一次，总共最多三轮；没有未解决问题时结束复核。连续两轮出现同样的问题，或三轮结束仍有未解决问题时，停止复核，把当时剩余的每一项问题写进 `reviewerConcerns`，随完整草稿展示，不再派第四轮。
 - 复核方失败、超时或不可用时跳过，说明 `Spec Review unavailable — the draft below is unreviewed.`
 - 结束后告诉用户经过几轮、发现并修正了几个问题、质量分是多少；用户要看时展示复核原文。
-- 保留实际复核轮次、问题数和质量分，统计只在下述正式 Plan 发布成功后写入；这里不提前构造 Plan 路径或写统计。
+- 保留实际复核轮次、问题数和质量分；新 Plan 的统计只在下述正式发布成功后写入，不提前构造新 Plan 路径或写发布后统计。
 
 然后：
 
 1. 按将要写入的样子展示完整的正式 Plan：有内容的节点按固定顺序全部显示，没有内容的节点省略。这是完整草稿，不是摘要，此时不发布。
 2. 展示后在同一个回复中按 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) 提问：`Complete Plan draft — Accept, Revise, or Restart? <parax-qid:plan-publication-approve>`。工具可用时必须实际调用 AskUserQuestion；工具缺席、调用失败、等待结果和已有偏好自动作答均按公共合同处理。尚未取得发布决定时停下等待，不发布、不结束、不进入 Phase 6。
 3. Accept（推荐）：冻结展示的内容并发布。Revise：按要求修改指定部分，重新展示完整草稿，再问一次。Restart：丢弃草稿和已选方向，回到 Phase 2，不发布。
-4. 只有 Accept 才发布；发布成功后处理有效复核统计，再执行 Capture Decisions。独立调用进入 Phase 6；父流程借用新 Plan 跳过 Phase 6，完成应做收尾后返回。仅借用需求重梳时按 Invocation Boundaries 由父流程接纳候选和发布，不执行此处独立发布。没有 Accept 时不发布 Plan、不写统计，也不执行 Capture Decisions。
+4. 只有 Accept 才发布；发布成功后处理有效复核统计，再执行 Capture Decisions。独立调用进入 Phase 6；父流程借用新 Plan 跳过 Phase 6，完成应做收尾后返回。仅借用需求重梳时按 Invocation Boundaries 由父流程接纳候选和发布，不执行此处独立发布。新 Plan 没有 Accept 时不发布、不写发布后统计，也不执行 Capture Decisions。
 5. Accept 后，把接受的字段序列化成一个 JSON 字符串，在同一个 Bash 调用中赋值给 `PLAN_JSON` 并运行：
 
    ```bash
@@ -380,7 +361,7 @@ Spec Review 在第一次展示草稿之前运行：
    bun ${PARAX_ROOT}/bin/parax-spec-review.ts write plan "$PLAN_FILE" "$SPEC_REVIEW_INPUT"
    ```
 
-   TypeScript 加上 `skill`、`ts` 和 Plan 文件名，写进 `${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl`。统计是 best-effort：失败只报告实际错误，保留已发布 Plan，继续 Capture Decisions 和适用交接。没有有效复核结果、没有 Accept、Restart 或发布尚未确认时不写统计。
+   TypeScript 加上 `skill`、`ts` 和 Plan 文件名，写进 `${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl`，写入后由同一工具严格回读。统计是 best-effort：失败只报告实际错误，保留已发布 Plan，继续 Capture Decisions 和适用交接。新 Plan 发布流程中，没有有效复核结果、没有 Accept、Restart 或发布尚未确认时不写统计。
 
 
 ### Publication Recovery
@@ -574,7 +555,7 @@ approvedMockups, proposedDesign, approvedDesignDirection
 
 ## 8. Verification
 
-只测 `/plan` 自身：从调用开始，到本次交接边界结束。独立调用覆盖 Phase 6；父流程借用覆盖适用步骤及实际返回，不执行父流程余下业务。Autoplan、plan-case-review、implement、review、ship 怎样读取或改写 Plan 属于下游，不混入本 Skill 的测试。测试的写法和范围照 gstack 同类测试。
+只测 `/plan` 自身：从调用开始，到本次交接边界结束。独立调用覆盖 Phase 6；父流程借用覆盖适用步骤及实际返回，不执行父流程余下业务。Autoplan、plan-case-review、implement、review、ship 怎样读取或改写 Plan 属于下游，不混入本 Skill 的测试。验证方法按下表区分确定性检查与真实模型行为。
 
 免费测试：
 
@@ -587,7 +568,7 @@ approvedMockups, proposedDesign, approvedDesignDirection
 | Plan 发现与相关搜索 | 历史列表、相关搜索和公共候选使用同一正式 Plan 命名边界；同目录工程清单不混入，正式 Plan 坏正文不被跳过；关键词校验、全部正式 Plan 严格解析、匹配范围含标题和 `reviewerConcerns`、输出形状保持各自合同 |
 | 严格读取与修订 | 快照字段顺序；`planBase` 含 `title` 和 `reviewerConcerns`；未知标题、重复、乱序、空语义节点和表格格式错误被拒绝；闭合代码围栏中的标题式文本保留，未闭合围栏被拒绝；扩展节点按各自产物合同校验；`update-base` 的局部替换和固定位置插入；按两份生产者合同校验失败模式，并验证通用修订不破坏其他节点 |
 | Independent review integration | Phase 3 后、Phase 4 前调用；实际证据进入 independentReviewEvidence 和方案比较；工具内部行为见独立合同 |
-| Spec Review | 两个宿主是同一段话；第一次展示草稿前运行；五个方面；最多三轮；连续重复或三轮上限后的剩余问题写进 `reviewerConcerns`；不可用时继续；至少一轮有效结果且 Plan 发布成功后才写统计，`skill` 为 `plan`，记录绑定返回的 Plan 文件名；未接受、Restart 或发布尚未确认不写统计 |
+| Spec Review | 两个宿主是同一段话；第一次展示草稿前运行；五个方面；最多三轮；连续重复或三轮上限后的剩余问题写进 `reviewerConcerns`；不可用时继续；新 Plan 至少一轮有效结果且发布成功后才写统计，`skill` 为 `plan`，记录绑定返回的 Plan 文件名；未接受、Restart 或发布尚未确认不写新 Plan 的统计；借用重梳的统计归属按其公共合同，不由父流程重复写 |
 | Handoff | 四个选项、推荐 `/autoplan`、spawned 只推荐不提问；手动链的适用性、Case 用户选择及工程收尾不改成硬前置；Autoplan 选项准确说明需求、适用设计、Case、工程四阶段，不在本 Skill 执行下游验证 |
 | Decision integration | Capture Decisions 只在 Accept 发布成功后执行；独立调用进入 Handoff，借用新 Plan 返回父流程，仅借用重梳由父流程记录；公共记录格式和失败处理由独立合同验证 |
 | Project identity | 正式 Plan 和消费的公共产物使用同一入口返回的项目身份 |
@@ -600,84 +581,4 @@ approvedMockups, proposedDesign, approvedDesignDirection
 
 ## 9. Shared Boundary
 
-公共前言和全部生成器沿各自独立合同提供已有能力，调用关系见 [Contract Dependencies](#contract-dependencies)。本 Skill 消费真实返回值，公共能力及其他 Skill 的构建由各自合同负责。正式 Plan 的 schema 和读写接口由 [Formal Plan](#formal-plan) 定义，公共选择工具按同一规范消费。公共能力已封版；执行错误或合同冲突须先报告准确证据和影响，经用户同意后才修改。
-
----
-
-## 10. Upstream Alignment
-
-对照的 gstack 文件：`office-hours/SKILL.md.tmpl`，`office-hours/sections/` 下的 `design-and-handoff.md.tmpl`、`phase-2a-startup-diagnostic.md.tmpl`、`phase-2b-builder-brainstorm.md.tmpl`，以及 `scripts/resolvers/review.ts:211-273`、`:322-427`、`scripts/resolvers/preamble.ts:76-116`。
-
-| Plan | Upstream | Relationship |
-|---|---|---|
-| Preamble | `office-hours/SKILL.md.tmpl:3`；`scripts/resolvers/preamble.ts:76-116` | ParaX 自有动态构建；直接引用 Preamble 合同 |
-| Dynamic dependencies | `office-hours/SKILL.md.tmpl` 正文及 `{{CODEX_SECOND_OPINION}}` | ParaX 自有动态构建；完整依赖见 Contract Dependencies |
-| Prior Decisions | `office-hours/SKILL.md:288-292` | 开始调查之前引用 Prior Decisions，消费适用决定 |
-| HARD GATE | `office-hours/SKILL.md.tmpl:70` | 入口明确只调查并产出正式 Plan |
-| Phase 1 | `:78-120` | 调查当前工程需求；TODO 用 TypeScript 严格读取 |
-| Prior Learnings | `office-hours/SKILL.md.tmpl:96`；`scripts/resolvers/learnings.ts:47-80` | Phase 1 对应位置引用 Prior Learnings，内部行为按独立动态合同 |
-| Section index | `:126` | 相同 |
-| Phase 2 | `:129-143`、`sections/phase-2b-builder-brainstorm.md.tmpl:25-37`、`sections/phase-2a-startup-diagnostic.md.tmpl:148-157` | 一次一问、跳过已答、问完就停、提前收口相同；使用既定工程需求澄清内容 |
-| Phase 2.5 | `:147-163` | 同样只搜索当前项目的该类正式文档；上游 design 文档对应 ParaX 正式 Plan，按完整产物命名筛选后由 TypeScript 严格读取与匹配，不混入工程检查清单 |
-| Phase 2.75 | `:167-200` | 外部证据进入前提挑战，按本合同的搜索许可分支执行 |
-| Phase 3 | `:204-222` | 按本合同六项工程前提检查执行；第 4、6 项属于已定 ParaX 业务 |
-| Independent Review | `office-hours/SKILL.md.tmpl:226`；`scripts/resolvers/review.ts:322-427` | Phase 3 后、Phase 4 前；执行规则直接引用 Plan Independent Review |
-| Phase 4 | `:230-262` | 比较完整方案；Boundary、Verify、Ships 属于已定 ParaX 业务 |
-| Phase 4.5 | `:272-312` | 组装已确认的工程需求与 Plan 字段，对应设计文档的综合步骤 |
-| Plan 字段 | `sections/design-and-handoff.md.tmpl:47-161` | 对应设计文档各节；Motivation、Non-goals、Risks & Drawbacks 属于已定 ParaX 业务；Reviewer Concerns 相同 |
-| 精简规则 | `sections/design-and-handoff.md.tmpl:37-42` | 相同 |
-| 产物目录、命名、`Supersedes` | `sections/design-and-handoff.md.tmpl:5-18` | 目录与各段含义相同；用户段取登录名、分支段 detached 为 `head`；作者／分支之间用 `--` 消除连字符歧义 |
-| 标题 | `sections/design-and-handoff.md.tmpl:50` | 相同：`# Design: {title}` 对应 `# Plan: <title>` |
-| 文件开头的日期、分支、仓库、状态 | `sections/design-and-handoff.md.tmpl:52-57` | 由 TypeScript 写进文件名和目录，Accept 后才发布 |
-| Spec Review | `sections/design-and-handoff.md.tmpl:165`；`scripts/resolvers/review.ts:211-273` | 复核与剩余问题处理相同；Accept 前不写正式文件，所以草稿直接放进 prompt；不可用时提示草稿未复核。统计绑定正式 Plan，发布成功后由现有 TypeScript 接口写入 |
-| 确认 | `sections/design-and-handoff.md.tmpl:169-172` | 相同；Plan 在 Accept 后由 TypeScript 发布 |
-| Handoff | `sections/design-and-handoff.md.tmpl:470-519`；`autoplan/SKILL.md.tmpl:296-339` | 保留用户选择与可跳过的交接；选项中的 `/autoplan` 和手动链的可选 BDD 属于已定 ParaX 业务；工程在已选前序评审后看修改后的 Plan |
-| Section self-check | `office-hours/SKILL.md.tmpl:318-320` | 核对分段完整执行；正文取得方式沿 ParaX Sections 合同 |
-| Capture Learnings | `:324` | 相同 |
-| Important Rules | `:326-335` | 按本合同的实施边界、提问、前提确认和完成状态执行 |
-| Decision integration | `office-hours/SKILL.md:167`、`:299` | 调用位置见第六节；公共内容引用独立合同 |
-| Completion review | `office-hours/SKILL.md:422-436` | 结束时引用 Completion Status |
-| Project identity | `bin/gstack-slug:6-29` | 引用 Slug Setup |
-
-
-### Template Mapping
-
-本表列出两边主模板及全部分段中的占位，以及直接散文对应项。公共生成器的内部实现引用各自独立合同。ParaX 的前言等级为 2，`office-hours` 为 3，各用自身动态构建。
-
-| Upstream Template Entry | Plan Entry | Relationship |
-|---|---|---|
-| `PREAMBLE` | `PREAMBLE` | 引用 ParaX 公共前言 |
-| `THIRD_PARTY_ACTIONS` | ParaX 既有公共授权和提问规则 | 各用自身公共动态构建，外部动作仍需实际授权 |
-| `BROWSE_SETUP` | 设计入口自身的浏览器准备 | 各用自身公共动态构建；本 Plan 调查和发布流程使用其已列依赖 |
-| `DESIGN_MOCKUP`、`DESIGN_SKETCH` | 设计生产由 PDR、Consultation、Shotgun 按各自合同承担 | 上游是发布前的公共视觉生成流程；ParaX 沿自身公共构建和已定设计入口分工，不将后续可选设计评审称为同一发布前步骤 |
-| `GBRAIN_CONTEXT_LOAD`、`BRAIN_PREFLIGHT`、`GBRAIN_SAVE_RESULTS`、`BRAIN_WRITE_BACK`、`BRAIN_CACHE_REFRESH` | 无对应调用 | 属于用户明确不采用的 gbrain 功能 |
-| `SLUG_EVAL`、`SLUG_SETUP` | 前言中的项目身份；正式路径由 Plan 命令生成 | 项目身份与路径沿既有接口 |
-| `LEARNINGS_SEARCH` | `PRIOR_LEARNINGS` | Phase 1 列出已有 Plan 后调用 |
-| `SECTION_INDEX:office-hours` | `SECTION_INDEX:plan` | 主模板中的分段索引 |
-| `SECTION:phase-2a-startup-diagnostic`、`SECTION:phase-2b-builder-brainstorm` | Phase 2 的 `PLAN_QUESTION_FORMAT` | 使用已有工程需求澄清规则 |
-| `CODEX_SECOND_OPINION` | `PLAN_INDEPENDENT_REVIEW` | 前提确认之后、比较方案之前 |
-| `SECTION:design-and-handoff` | `SECTION:plan-writing` | Phase 4.5 之后按宿主方式取得完整正文，包含 Phase 5–6 |
-| `SPEC_REVIEW_LOOP` | Phase 5 的 Spec Review 正文 | 五项检查、最多三轮；沿现有正文执行 |
-| `LEARNINGS_LOG` | `CAPTURE_LEARNINGS` | 分段自查之后 |
-| 前言里的有效决定读取与长期决定记录 | `PRIOR_DECISIONS`、`CAPTURE_DECISIONS` | 调用位置见 Decision Integration |
-| Phase 1 直接读取 `TODOS.md` | `TODOS_POLICY:read` | 只读本需求相关的待办 |
-| Phase 5 的文档字段模板 | Phase 4.5 的 `PLAN_SECTIONS` | 使用已有固定字段表达工程需求 |
-
-### Command Mapping
-
-| Upstream Operation | Plan Operation | Ownership |
-|---|---|---|
-| `git log --oneline -30`、`git diff origin/main --stat` | 同一调查步骤 | Phase 1 |
-| `ls -t .../*-design-*.md` | `ls -t .../*--*-plan-*.md` 后按完整命名表达式筛选；需要正文时 `read-published` | Phase 1；同类产物发现，正式命名与读取见 Formal Plan，不混入工程清单 |
-| `grep -li` 查找相关设计文档 | `parax-plan.ts find-related` | Phase 2.5 |
-| `whoami`、`date`、当前分支及旧文档查找 | `parax-plan.ts publish` 内生成文件身份和 `Supersedes` | Formal Plan |
-| 模型 Write / Edit 设计文档 | 发布或正式修订命令 | Formal Plan |
-| `echo` 追加 Spec Review 统计 | `parax-spec-review.ts write plan` | Phase 5 发布成功并取得准确 PLAN_FILE 后 |
-| 决定、经验、提问和项目身份命令 | 对应公共合同提供的命令 | Contract Dependencies；不复制执行分支 |
-| Skill 工具启动下一评审 | 用户选择后，按当前宿主已有 Skill 调用或加载执行方式启动相应评审 | Phase 6；不把读到的上游命令当作执行指令 |
-
----
-
-## 11. Change Boundary
-
-修改本合同规定的行为、产物或机制之前，先告诉用户改什么、为什么、影响哪里，取得同意后再改。
+公共前言和全部生成器沿各自独立合同提供已有能力，调用关系见 [Contract Dependencies](#contract-dependencies)。本 Skill 消费真实返回值，公共能力及其他 Skill 的构建由各自合同负责。正式 Plan 的 schema 和读写接口由 [Formal Plan](#formal-plan) 定义，公共选择工具按同一规范消费。
