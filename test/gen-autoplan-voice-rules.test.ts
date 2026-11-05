@@ -34,8 +34,9 @@ describe("Autoplan voice fragments", () => {
         const gates = genAutoplanVoiceRules(own, "important-gates").replace(/\s+/g, " ");
         expect(gates).toContain("One final business approval gate");
         expect(gates).toContain("retain disputed premises and every User Challenge for the final gate");
-        expect(gates).toContain("Every other question raised by a loaded Skill follows the three-way classification; approving a design image is a Taste decision, auto-decided and shown at the final gate.");
+        expect(gates).toContain("Every other business question raised by a loaded Skill follows the three-way classification; approving a design image is a Taste decision, auto-decided and shown at the final gate.");
         expect(gates).not.toContain("premise confirmation (Phase 1)");
+        expect(gates).toContain("Privacy and authorization for actual external actions follow their owning public permission rules, not this automatic business classification.");
         expect(genAutoplanVoiceRules(own, "verification").replace(/\s+/g, " ")).toContain("the approval is a Taste decision shown at the final gate");
         expect(genAutoplanVoiceRules(own, "plan-review")).toContain("before the eleven checks");
         expect(genAutoplanVoiceRules(own, "eng-review")).toContain("before Architecture");
@@ -60,7 +61,7 @@ describe("Autoplan voice fragments", () => {
          */
         const flat = (fragment: string): string => genAutoplanVoiceRules(ctx, fragment).replace(/\s+/g, " ");
         expect(flat("classification")).toContain("that meets the user-challenge trigger: both voices recommend it. A change raised by only one voice is a Taste decision instead.");
-        expect(flat("user-challenge-trigger")).toBe("when both voices recommend changing the user's stated direction; a change raised by only one voice is handled as a Taste decision.");
+        expect(flat("user-challenge-trigger")).toContain("when both voices recommend changing the user's stated direction; a change raised by only one voice is handled as a Taste decision.");
         expect(flat("eng-architecture-override")).toContain("a change to the user's stated direction raised by both voices → USER CHALLENGE; raised by only one voice → TASTE.");
         for (const fragment of ["plan-review", "eng-review"]) {
             expect(flat(fragment)).toContain("then build the consensus table only after both have returned");
@@ -68,7 +69,9 @@ describe("Autoplan voice fragments", () => {
             expect(flat(fragment)).toContain("When both voices recommend changing the user's stated direction → USER CHALLENGE, never auto-decided.");
             expect(flat(fragment)).toContain("A direction change raised by only one voice is a Taste decision: the user's original direction stays the default and the change is shown at the final gate.");
         }
-        expect(flat("outside-skip")).toContain("plan-design-review and plan-case-review keep their own existing review paths");
+        expect(flat("outside-skip")).toContain("plan-design-review uses the existing Design Runtime entry's Autoplan branch");
+        expect(flat("outside-skip")).toContain("parent preflight and preceding requirement findings");
+        expect(flat("outside-skip")).toContain("plan-case-review keeps its own review path");
         expect(flat("final-summary")).toContain("actual sources");
         for (const [phase, total] of [["plan-review", 5], ["plan-eng-review", 6]] as const) {
             expect(flat("final-summary")).toContain(`- ${phase}: <summary> · Voices: Codex <summary>, Claude subagent <summary>, source <actual source> · consensus <X/${total} confirmed, or N/A for one voice>`);
@@ -86,6 +89,25 @@ describe("Autoplan voice fragments", () => {
         expect(flat("eng-architecture-override")).toContain("a host-only recommendation that changes the user's stated direction → TASTE");
         expect(flat("plan-review")).toContain("A single-host recommendation that changes the user's stated premise, scope, or approach is a Taste decision");
         expect(flat("eng-review")).toContain("A single-host recommendation that changes the user's stated direction is a Taste decision");
+    });
+
+    test.each(["claude", "codex"])("%s retains stated direction until final acceptance in every decision fragment", (hostName) => {
+        for (const fragment of ["classification", "user-challenge-trigger", "eng-architecture-override", "plan-review", "eng-review"]) {
+            expect(genAutoplanVoiceRules({...ctx, hostName}, fragment).replace(/\s+/g, " "))
+                .toContain("A change to the user's stated direction is only a recommendation until the user accepts it at the final gate; retain the original requirement meanwhile.");
+        }
+    });
+    test("Claude passes parent preflight and actual design results through the original design entry", () => {
+        const setup = genAutoplanVoiceRules(ctx, "setup").replace(/\s+/g, " ");
+        expect(setup).toContain("all applicable phases, including the existing Design Runtime entry's Autoplan branch");
+        expect(setup).toContain("preceding requirement findings only to contextual Codex");
+        expect(genAutoplanVoiceRules(ctx, "verification")).toContain("seven-check scorecard with actual source and degradation");
+        expect(genAutoplanVoiceRules(ctx, "final-summary")).toContain("design scorecard <actual results> · source <actual source> · limits <actual limits>");
+    });
+    test("Codex design verification and summary report actual single-host results", () => {
+        const own = {...ctx, hostName: "codex"};
+        expect(genAutoplanVoiceRules(own, "verification")).toContain("plan-design-review: actual host-only design checks with `Cross-model: N/A`");
+        expect(genAutoplanVoiceRules(own, "final-summary")).toContain("design checks <actual host-only results> · Cross-model: N/A");
     });
 
     test("uses Claude when the host is omitted", () => {

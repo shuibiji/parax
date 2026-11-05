@@ -40,7 +40,7 @@ describe("genContextRecovery", () => {
     test("an empty checkpoint list says nothing, and the newest one is read by its exact path", () => {
         const text = flat(OUTPUT);
         expect(OUTPUT).toContain("bun \"${PARAX_ROOT}/bin/parax-context-checkpoint.ts\" list --all");
-        expect(text).toContain("An empty array means no saved progress: say nothing.");
+        expect(text).toContain("An empty array means no readable saved progress: say nothing.");
         expect(OUTPUT).toContain("bun \"${PARAX_ROOT}/bin/parax-context-checkpoint.ts\" read \"<exact path of the newest checkpoint>\"");
     });
 
@@ -55,7 +55,8 @@ describe("genContextRecovery", () => {
         const text = flat(OUTPUT);
         expect(text).toContain("If the read fails, report the actual error and do not treat it as no progress.");
         expect(text).toContain("If the list exits zero without one complete JSON object or a valid `checkpoints` array, report the error.");
-        expect(text).toContain("report the actual error and do not treat it as an empty list");
+        expect(text).toContain("A non-zero list exit may mean the checkpoint directory is unreadable or not a directory: report the actual error and do not treat it as an empty list.");
+        expect(text).not.toContain("malformed, linked, or unreadable");
     });
 
     test("recent direction documents are named, the newest useful one is read, and a read failure is reported", () => {

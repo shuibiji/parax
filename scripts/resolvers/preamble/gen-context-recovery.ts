@@ -23,7 +23,7 @@ bun "${bin}/parax-context-checkpoint.ts" list --all
 \`\`\`
 
 Use the result only after exit zero with one complete JSON object carrying a valid \`checkpoints\`
-array. An empty array means no saved progress: say nothing. Otherwise read the newest entry by its
+array. An empty array means no readable saved progress: say nothing. Otherwise read the newest entry by its
 exact path from the list:
 
 \`\`\`bash
@@ -34,9 +34,8 @@ On success, say in two sentences where the work stopped and which branch the che
 and suggest \`/parax-context-restore\` to continue; when it is not the current branch, say which branch it
 belongs to. \`/parax-context-restore\` picks which checkpoint to continue by its own candidate rules. If
 the read fails, report the actual error and do not treat it as no progress. If the list exits zero
-without one complete JSON object or a valid \`checkpoints\` array, report the error. A non-zero exit
-means a saved checkpoint or the checkpoint directory is malformed, linked, or unreadable: report the
-actual error and do not treat it as an empty list.
+without one complete JSON object or a valid \`checkpoints\` array, report the error. A non-zero list exit may mean the checkpoint directory is unreadable or
+not a directory: report the actual error and do not treat it as an empty list.
 
 2. Recent direction documents:
 

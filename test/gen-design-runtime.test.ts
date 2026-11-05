@@ -335,6 +335,49 @@ describe("gen-design-runtime", () => {
         expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices \"$PLAN_FILE\" || exit $?");
         expect(output.includes("bun ${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices || exit $?")).toBe(skillName !== "plan-design-review");
     });
+    test.each(["claude", "codex"])("%s PDR distinguishes automatic Autoplan image choices from standalone feedback", (hostName) => {
+        const output = genDesignShotgunLoop({...ctx, skillName: "plan-design-review", hostName}).replace(/\s+/g, " ");
+        expect(output).toContain("When PDR runs inside Autoplan, first read the actual retained images");
+        expect(output).toContain("Do not wait for manual Board input or ask for another summary confirmation");
+        expect(output).toContain("Keep the selected image, reasoning, and impact for the final gate");
+        expect(output).toContain("record the automatic choice and its actual reason in `feedback`; do not invent user ratings or comments");
+        expect(output).toContain("retain the original direction until the user accepts a change at the final gate");
+        expect(output).toContain("The following wait and feedback loop is for standalone PDR");
+        expect(output).toContain("Use AskUserQuestion to confirm before saving");
+        expect(output).toContain('approval write "$_DESIGN_DIR" "$DESIGN_APPROVAL_INPUT"');
+        expect(output).not.toContain("taste approved");
+        for (const skillName of ["design-consultation", "design-shotgun"]) {
+            const independent = genDesignShotgunLoop({...ctx, skillName, hostName});
+            expect(independent).not.toContain("When PDR runs inside Autoplan");
+            expect(independent).toContain("Use AskUserQuestion to confirm before saving");
+        }
+    });
+    test("Autoplan PDR reuses preflight and waits for blind review before preparing contextual input", () => {
+        const output = genDesignOutsideVoices({...ctx, skillName: "plan-design-review"});
+        const start = output.indexOf("### PDR Inside Autoplan");
+        const end = output.indexOf("### Standalone PDR Dispatch");
+        expect(start).toBeGreaterThan(-1);
+        expect(end).toBeGreaterThan(start);
+        const automatic = output.slice(start, end).replace(/\s+/g, " ");
+        expect(automatic).toContain("Reuse the parent's retained `codex_reviews` switch and probe result");
+        expect(automatic).toContain("Do not repeat the optional-review question, binary check, or parallel dispatch");
+        const blind = automatic.indexOf("Dispatch a fresh Claude blind review");
+        const contextual = automatic.indexOf("Only after the blind attempt returns or fails");
+        expect(blind).toBeGreaterThan(-1);
+        expect(contextual).toBeGreaterThan(blind);
+        expect(automatic).toContain("`run_in_background:false`");
+        expect(automatic).toContain("same complete current Plan and design questions");
+        expect(automatic).toContain("preceding requirement findings and disagreements only to Codex");
+        expect(automatic).toContain("Do not include the blind answer");
+        expect(automatic).toContain("When Codex is disabled or unavailable, still run the blind review");
+        expect(automatic).toContain('`status:"ok"` with non-empty `agent_text`');
+        expect(automatic).toContain("Continue at Synthesis and Audit below");
+        expect(output.match(/write-design-outside-voices/g)).toHaveLength(1);
+        for (const skillName of ["design-consultation", "design-review"]) {
+            expect(genDesignOutsideVoices({...ctx, skillName})).not.toContain("### PDR Inside Autoplan");
+        }
+    });
+
     test("UX principles include visible navigation and touch targets", () => {
         const output = genUXPrinciples();
         expect(output).toContain("Keep navigation visible");
@@ -416,6 +459,37 @@ console.error("Synthetic Codex stderr");
         const stderr = marker(output, "TMPERR_DESIGN");
         expect(stderr.startsWith(join(fx.env.TMPDIR!, "parax-design-check."))).toBe(true);
         expect(readFileSync(stderr, "utf8")).toBe("Synthetic Codex stderr\n");
+    });
+
+    test("Autoplan PDR approval saves its actual automatic rationale using the existing five fields", () => {
+        const fx = fixture();
+        const loop = genDesignShotgunLoop({...ctx, skillName: "plan-design-review"});
+        const input = marker(ok(fx, block(loop, "design-approval.XXXXXXXX.json")), "DESIGN_APPROVAL_INPUT");
+        const choice = {approved_variant: "C", feedback: "Automatic Taste choice: C keeps recovery visible.", screen: "Sample queue"};
+        writeFileSync(input, JSON.stringify(choice));
+        const approval = last(ok(fx, block(loop, "parax-design.ts approval write"), {DESIGN_APPROVAL_INPUT: input}));
+        expect(approval).toMatchObject({...choice, branch: "main"});
+        expect(Object.keys(approval)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
+        expect(JSON.parse(readFileSync(join(fx.design, "approved.json"), "utf8"))).toEqual(approval);
+        expect(existsSync(join(fx.project, "taste-profile.json"))).toBe(false);
+    });
+    test("Autoplan PDR adapter command sends contextual stdin with a ten-minute limit", () => {
+        const fx = fixture();
+        const recorded = join(fx.root, "adapter-input.json");
+        writeFileSync(join(fx.bin, "bun"), `#!${process.execPath}
+/**
+ * @fileoverview 记录适配器输入并返回合成结果，不调用模型
+ */
+import {writeFileSync} from "node:fs";
+writeFileSync(${JSON.stringify(recorded)}, JSON.stringify({args: process.argv.slice(2), timeout: process.env.CODEX_TIMEOUT_MS, input: await Bun.stdin.text()}));
+console.log(JSON.stringify({status: "ok", agent_text: "Synthetic design result"}));
+`, {mode: 0o755});
+        const command = block(genDesignOutsideVoices({...ctx, skillName: "plan-design-review"}), "CODEX_TIMEOUT_MS=600000");
+        const prompt = "Complete current Plan\nRequirement finding: keep recovery visible.\nLiteral $value and 'quotes'.";
+        expect(JSON.parse(ok(fx, command, {DESIGN_CHECK_PROMPT: prompt}))).toEqual({status: "ok", agent_text: "Synthetic design result"});
+        expect(JSON.parse(readFileSync(recorded, "utf8"))).toEqual({
+            args: [join(ROOT, "bin/parax-codex.ts"), "run", "review", "high"], timeout: "600000", input: prompt,
+        });
     });
 
     test.each([

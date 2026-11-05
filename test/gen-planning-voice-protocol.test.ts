@@ -106,10 +106,25 @@ describe("planning voice protocol", () => {
         expect(output).not.toContain("The same issue raised from both");
     });
 
-    test("Case keeps counting the same issue raised by both voices", () => {
+    test("Case compares explicit judgments on four check groups after presenting both answers", () => {
         const output = flat(genPlanningVoicePass(ctx, "plan-case-review"));
-        expect(output).toContain("The same issue raised from both intentionally different context sets is `CONFIRMED`; a finding raised by only one is `DISAGREE` until resolved against the complete artifact and repository evidence.");
-        expect(output).not.toContain("fixed dimension");
+        const present = output.indexOf("Present each usable outside output in full");
+        const table = output.indexOf("build the consensus table only after both have returned");
+        expect(present).toBeGreaterThan(-1);
+        expect(table).toBeGreaterThan(present);
+        expect(output).toContain("with one row per fixed check group: Then testability · Fidelity to Plan requirements · Omissions visible to a fresh reader · Happy-path and applicable boundary/failure/invalid-input coverage");
+        expect(output).toContain("For each check group record each voice's judgment from its own output");
+        expect(output).toContain("Record `consensus_confirmed` as the number of CONFIRMED check groups and `consensus_disagree` as the number of DISAGREE check groups.");
+        expect(output).toContain("If either voice omitted a group's explicit judgment or could not judge it, mark that group N/A and exclude it from both counts.");
+        expect(output).toContain("Do not dispatch another review to fill missing judgments.");
+        expect(output).toContain("A problem found by only one voice still goes to the subsequent primary review for verification against the complete artifacts and repository evidence.");
+        expect(output).toContain("Agreement that a problem exists is still CONFIRMED, not a clean result.");
+        expect(output).not.toContain("The same issue raised from both");
+        expect(output).not.toContain("a finding raised by only one is `DISAGREE`");
+        for (const hostName of ["claude", "codex"]) {
+            expect(flat(genPlanningVoicePass({...ctx, hostName}, "plan-case-review")))
+                .toContain("For each of these four check groups, give an explicit judgment and its evidence; if evidence is insufficient, say that the group cannot be judged.");
+        }
     });
 
     test.each(["plan-review", "plan-eng-review"] as const)("Autoplan %s gives Codex only this phase's existing investigation and keeps obtained results when both voices fail", (phase) => {

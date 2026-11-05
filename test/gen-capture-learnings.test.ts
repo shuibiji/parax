@@ -23,6 +23,8 @@ describe("genCaptureLearnings", () => {
         }
         expect(OUTPUT).toContain("`observed` | `inferred` | `user-stated` | `cross-model`");
         expect(OUTPUT).toContain("an integer 1-10 (7.5 is rejected)");
+        expect(OUTPUT).toContain("letters, digits, hyphens, and underscores only");
+        expect(OUTPUT).not.toContain("lowercase");
     });
 
     test("stops dependent work and verifies an uncertain write without repeating it", () => {
@@ -49,11 +51,11 @@ describe("generated learning log command", () => {
             delete env.PARAX_STATE_ROOT;
             const block = [...genCaptureLearnings("plan").matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!.trim());
             expect(block).toHaveLength(1);
-            const logged = Bun.spawnSync(["bash", "-c", block[0]!.replace('"type":"TYPE"', '"type":"pitfall"')], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+            const logged = Bun.spawnSync(["bash", "-c", block[0]!.replace('"type":"TYPE"', '"type":"pitfall"').replace("short-key", "Mixed_Key-7")], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
             expect(logged.exitCode, logged.stderr.toString()).toBe(0);
-            const found = Bun.spawnSync(["bun", `${root}/bin/parax-learning.ts`, "search", "--query", "short-key"], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+            const found = Bun.spawnSync(["bun", `${root}/bin/parax-learning.ts`, "search", "--query", "Mixed_Key-7"], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
             expect(found.exitCode, found.stderr.toString()).toBe(0);
-            expect((JSON.parse(found.stdout.toString()) as {key: string; skill: string}[]).map((entry) => [entry.key, entry.skill])).toEqual([["short-key", "plan"]]);
+            expect((JSON.parse(found.stdout.toString()) as {key: string; skill: string}[]).map((entry) => [entry.key, entry.skill])).toEqual([["Mixed_Key-7", "plan"]]);
         } finally {
             rmSync(home, {recursive: true, force: true});
         }

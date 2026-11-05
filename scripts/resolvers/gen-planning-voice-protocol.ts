@@ -29,7 +29,7 @@ interface PhaseSpec {
     baseInputs: string;
     contextualInputs: string;
     challenge: string;
-    consensusDimensions?: string;
+    consensusDimensions: string;
 }
 
 // 各规划复核阶段的证据输入和挑战重点
@@ -63,7 +63,10 @@ do not invent conclusions from the complete behavioral primary review that follo
         challenge: `Does every Then make a testable claim? Does every scenario faithfully express
 a requirement from the plan doc? Are there gaps a fresh reader would spot? Check happy-path,
 boundary, failure, and invalid-input coverage, and cite the plan evidence for every finding. For each
-finding, state what is wrong, its severity, and a concrete fix`,
+finding, state what is wrong, its severity, and a concrete fix. For each of these four check groups,
+give an explicit judgment and its evidence; if evidence is insufficient, say that the group cannot be judged`,
+        consensusDimensions: `Then testability · Fidelity to Plan requirements · Omissions visible to a fresh reader ·
+Happy-path and applicable boundary/failure/invalid-input coverage`,
     },
 };
 
@@ -243,6 +246,8 @@ in the final report and retain that value with \`consensus_confirmed: 0\` and
 \`consensus_disagree: 0\` in any caller-owned audit.`;
     }
 
+    // 共识表每一行的统计单位
+    const comparisonUnit = phase === "plan-case-review" ? "check group" : "dimension";
     return `### ${spec.label} — blind and contextual outside voices
 
 ${phase === "plan-case-review"
@@ -297,21 +302,20 @@ Use exactly these result states:
   \`[outside-voices-unavailable]\`, \`source: ${PLANNING_VOICE_SOURCE.UNAVAILABLE}\`; continue with the
   ${phase === "plan-case-review" ? "subsequent complete behavioral primary review, state that no outside opinion was obtained, and do not claim that the primary review is already complete" : "phase, keep the primary-review results obtained so far, and never invent outside evidence"}.
 
-${spec.consensusDimensions === undefined
-        ? `When both outside voices are usable, compare their findings as complementary perspectives, not as
-same-input votes. The same issue raised from both intentionally different context sets is
-\`CONFIRMED\`; a finding raised by only one is \`DISAGREE\` until resolved against the complete
-artifact and repository evidence. The synthesis table must label the blind and contextual inputs
-and state that they had intentionally different context. Record \`consensus_confirmed\` and
-\`consensus_disagree\`.`
-        : `Present each usable outside output in full under its own header: Codex under
+Present each usable outside output in full under its own header: Codex under
 \`CODEX SAYS (${spec.label} — contextual review)\` and the blind Claude subagent under
 \`CLAUDE SUBAGENT (${spec.label} — blind review)\`; with one usable voice, present that one. When
 both outside voices are usable, then build the consensus table only after both have returned,
-with one row per fixed dimension: ${spec.consensusDimensions} For each dimension record each voice's
+with one row per fixed ${comparisonUnit}: ${spec.consensusDimensions} For each ${comparisonUnit} record each voice's
 judgment from its own output: \`CONFIRMED\` when the two judgments agree, \`DISAGREE\` when they
-differ (a taste decision). A critical finding raised by only one voice is still flagged. The table
+${phase === "plan-case-review" ? "explicitly differ" : "differ (a taste decision)"}. A critical finding raised by only one voice is still flagged. The table
 must label the blind and contextual inputs and state that they had intentionally different context.
-Record \`consensus_confirmed\` as the number of CONFIRMED dimensions and \`consensus_disagree\` as
-the number of DISAGREE dimensions.`} With one usable outside voice, consensus is N/A and both counts are zero.`;
+Record \`consensus_confirmed\` as the number of CONFIRMED ${comparisonUnit}s and \`consensus_disagree\` as
+the number of DISAGREE ${comparisonUnit}s.${phase === "plan-case-review" ? `
+
+If either voice omitted a group's explicit judgment or could not judge it, mark that group N/A and
+exclude it from both counts. Do not dispatch another review to fill missing judgments. A problem
+found by only one voice still goes to the subsequent primary review for verification against the
+complete artifacts and repository evidence. Agreement that a problem exists is still CONFIRMED,
+not a clean result.` : ""} With one usable outside voice, consensus is N/A and both counts are zero.`;
 }

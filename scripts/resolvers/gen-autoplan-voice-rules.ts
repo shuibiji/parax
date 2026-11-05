@@ -8,6 +8,10 @@ import {
     genPlanningVoicePreflight,
 } from "./gen-planning-voice-protocol.ts";
 
+// 用户既定方向只在最终接受后改变
+const DIRECTION_CHANGE = `A change to the user's stated direction is only a recommendation until the user
+accepts it at the final gate; retain the original requirement meanwhile.`;
+
 // 两个宿主共用的决策分类开头
 const CLASSIFICATION_HEAD = `## Decision Classification
 
@@ -16,27 +20,31 @@ Every auto-decision is classified:
 **Mechanical** — one clearly right answer. Auto-decide silently.
 Examples: keep required evidence, reduce scope on a complete plan (always no).
 
-**Taste** — reasonable people could disagree. Auto-decide with a recommendation, but surface at the final gate. Three natural sources:
+**Taste** — reasonable people could disagree. When the user's stated direction stays unchanged,
+auto-decide with a recommendation and surface it at the final gate. ${DIRECTION_CHANGE} Three natural sources:
 1. **Close approaches** — top two are both viable with different tradeoffs.
 2. **Borderline scope** — in blast radius but 3-5 files, or ambiguous radius.`;
 
 // 两个宿主共用的最终业务批准关口
 const IMPORTANT_GATES = `- **One final business approval gate:** retain disputed premises and every User Challenge
-  for the final gate. Do not add a premise-confirmation stop mid-run. Every other question raised by
+  for the final gate. Do not add a premise-confirmation stop mid-run. Every other business question raised by
   a loaded Skill follows the three-way classification; approving a design image is a Taste decision,
-  auto-decided and shown at the final gate.`;
+  auto-decided and shown at the final gate. Privacy and authorization for actual external actions
+  follow their owning public permission rules, not this automatic business classification.`;
 
 /**
  * 拼出两个宿主共用的阶段产物检查清单
  * @param planReviewTable Plan Review 结果表的检查项
+ * @param designReviewTable 设计复核结果表的检查项
  * @param engReviewTable 工程评审结果表的检查项
  * @returns 完整检查清单
  */
-function verificationChecklist(planReviewTable: string, engReviewTable: string): string {
+function verificationChecklist(planReviewTable: string, designReviewTable: string, engReviewTable: string): string {
     return `- [ ] plan-review: premise assessment + eleven-check findings (or "examined X, nothing flagged")
 - [ ] plan-review: NOT-in-scope + What-already-exists written
 ${planReviewTable}
 - [ ] plan-design-review: applicable seven passes and the current adopted images and notes (the approval is a Taste decision shown at the final gate), or explicit no-UI outcome
+${designReviewTable}
 - [ ] plan-case-review: complete CASE candidate, current Plan coverage and visual associations
 ${engReviewTable}
 - [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
@@ -46,10 +54,11 @@ ${engReviewTable}
 /**
  * 拼出两个宿主共用的最终汇总骨架
  * @param planReviewScore Plan Review 的评分行
+ * @param designReviewScore 设计复核的结果行
  * @param engReviewScore 工程评审的评分行
  * @returns 完整最终汇总骨架
  */
-function finalSummary(planReviewScore: string, engReviewScore: string): string {
+function finalSummary(planReviewScore: string, designReviewScore: string, engReviewScore: string): string {
     return `### Decisions: N total (M auto-decided · K taste · J user challenges)
 
 ### User Challenges  (proposed changes to your stated direction)
@@ -62,7 +71,7 @@ function finalSummary(planReviewScore: string, engReviewScore: string): string {
 
 ### Review Scores
 ${planReviewScore}
-- plan-design-review: <summary or "skipped — no UI scope"> · visual status <…>
+- plan-design-review: <summary or "skipped — no UI scope"> · visual status <…> · ${designReviewScore}
 - plan-case-review: <summary> · CASE <exact candidate> · actual review source and limits
 ${engReviewScore}`;
 }
@@ -89,20 +98,23 @@ change, not the other way around.
 (not a preference), the final-gate framing says so explicitly: "Both voices
 believe this is a security/feasibility risk, not just a preference."`,
     "phase-order": "Intake → outside-voice preflight → plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate",
-    "user-challenge-trigger": "when both voices recommend changing the user's stated direction; a change raised by only one voice is handled as a Taste decision.",
+    "user-challenge-trigger": `when both voices recommend changing the user's stated direction; a change raised by only one voice is handled as a Taste decision. ${DIRECTION_CHANGE}`,
     "eng-architecture-override": `- Architecture: explicit over clever (P5); codex disagrees with a valid reason without changing
   the user's direction → TASTE; a change to the user's stated direction raised by both voices →
-  USER CHALLENGE; raised by only one voice → TASTE.`,
+  USER CHALLENGE; raised by only one voice → TASTE. ${DIRECTION_CHANGE}`,
     "outside-skip": `   - the "## Outside Voice" section of plan-review and plan-eng-review (you run your OWN dual
      voices per phase below and use only the results actually usable in that phase — running the
-     review's too would double the codex + subagent calls); plan-design-review and plan-case-review
-     keep their own existing review paths`,
+     review's too would double the codex + subagent calls); plan-design-review uses the existing
+     Design Runtime entry's Autoplan branch with the parent preflight and preceding requirement findings,
+     instead of standalone PDR's parallel review; plan-case-review keeps its own review path`,
     verification: verificationChecklist(
         "- [ ] plan-review: outside-voice result table produced with exact source and degradation status",
+        "- [ ] plan-design-review when applicable: seven-check scorecard with actual source and degradation",
         "- [ ] plan-eng-review: architecture findings + test-gap decisions + consensus table",
     ),
     "final-summary": finalSummary(
         "- plan-review: <summary> · Voices: Codex <summary>, Claude subagent <summary>, source <actual source> · consensus <X/5 confirmed, or N/A for one voice>",
+        "design scorecard <actual results> · source <actual source> · limits <actual limits>",
         "- plan-eng-review: <summary> · Voices: Codex <summary>, Claude subagent <summary>, source <actual source> · consensus <X/6 confirmed, or N/A for one voice>",
     ),
     audit: `### Dual-voice audit values for final publication
@@ -138,18 +150,20 @@ for change, not the other way around.
 **Exception:** If the host review flags the change as a security or feasibility risk
 (not a preference), the final-gate framing says so explicitly. The user still decides.`,
     "phase-order": "Intake → cross-model availability → plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate",
-    "user-challenge-trigger": "when both voices recommend changing the user's stated direction; this host has only the single-host review, so its recommendation to change direction is handled as a Taste decision.",
+    "user-challenge-trigger": `when both voices recommend changing the user's stated direction; this host has only the single-host review, so its recommendation to change direction is handled as a Taste decision. ${DIRECTION_CHANGE}`,
     "eng-architecture-override": `- Architecture: explicit over clever (P5); a plausible host-only concern that does not
   change the user's direction → TASTE; a host-only recommendation that changes the user's stated
-  direction → TASTE, because the single-host review cannot trigger a USER CHALLENGE.`,
+  direction → TASTE, because the single-host review cannot trigger a USER CHALLENGE. ${DIRECTION_CHANGE}`,
     "outside-skip": `   - the "## Outside Voice" section (the external cross-model voice is unavailable on
      this host; autoplan runs each inline review once and never substitutes another local agent)`,
     verification: verificationChecklist(
         "- [ ] plan-review: host-only findings table produced with `Cross-model: N/A` and `[external-claude-unavailable]`",
+        "- [ ] plan-design-review: actual host-only design checks with `Cross-model: N/A` when applicable",
         "- [ ] plan-eng-review: architecture findings + test-gap decisions + host-only findings table with the same tag",
     ),
     "final-summary": finalSummary(
         "- plan-review: <summary> · Voices: host-only · Cross-model: N/A `[external-claude-unavailable]`",
+        "design checks <actual host-only results> · Cross-model: N/A",
         "- plan-eng-review: <summary> · Voices: host-only · Cross-model: N/A",
     ),
     audit: `### Cross-model availability values for final publication
@@ -176,11 +190,15 @@ function planningFragment(ctx: BuildContext, fragment: string): string | undefin
         const reviewMode = isCodex
             ? `The inline plan-review and plan-eng-review phases each complete one full single-host
 review. Run the availability preflight once and reuse its \`[external-claude-unavailable]\`
-downgrade status in both phases. Never substitute another local agent or second local Codex.`
+downgrade status in all applicable phases, including design. Never substitute another local agent or second local Codex.`
             : `The inline plan-review and plan-eng-review phases complete their preliminary investigation,
 then use the same blind-Agent/contextual-Codex participants before their main checks, byte-identical common-base block,
 fixed context asymmetry, ordering, and degradation behavior. Run the preflight once and reuse its
-result in both review phases and the existing Case review protocol.`;
+result in all applicable phases, including the existing Design Runtime entry's Autoplan branch,
+and the existing Case review protocol. After visual work and before the seven design checks, pass
+preceding requirement findings only to contextual Codex through that design entry; its blind review
+receives the complete current Plan without preceding summaries. Retain the actual design scorecard,
+source, and degradation for verification and the final summary.`;
         return `## Phase 0.5 — Planning outside-voice preflight
 
 ${reviewMode}
@@ -207,6 +225,7 @@ Use the latest revision and only findings actually available now.
 ${genPlanningVoicePass(ctx, "plan-review")}
 
 ${decisionRule}
+${DIRECTION_CHANGE}
 
 **Required Plan Review outputs:** premise result · eleven-check findings and seven-column failure modes
 written into the plan body · auto-decision list retained for the final gate · NOT-in-scope · What-already-exists · ${isCodex ? "host-only findings table" : "consensus table"}.`;
@@ -225,6 +244,7 @@ Use the latest revision and the exact current CASE candidate as applicable evide
 ${genPlanningVoicePass(ctx, "plan-eng-review")}
 
 ${decisionRule}
+${DIRECTION_CHANGE}
 
 **Required Engineering outputs:** architecture findings written to the plan body · auto-decision list retained for
 the final gate · five-column failure modes and data flow · test-gap decisions and actual Tests checklist · NOT-in-scope · What-already-exists ·

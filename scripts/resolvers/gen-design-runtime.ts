@@ -181,10 +181,22 @@ this Board, opens its URL, and returns. Stdout has two separate JSON objects: th
 Successful publication replaces older Boards for this directory only after full validation. Other
 directories remain available. Capacity, active-version conflicts, invalid discovery, and HTML or
 publication errors stop at their actual failure. An old URL is not evidence of new publication.
-If the Board server cannot start, Read the actual images and collect a chat choice and feedback with
-AskUserQuestion, then follow the same confirmation and approval below.
-
+${keepsDeclinedImage
+        ? `If the Board server cannot start, Read the actual images. Standalone PDR collects a chat choice
+and feedback with AskUserQuestion; PDR inside Autoplan follows its automatic choice below.`
+        : `If the Board server cannot start, Read the actual images and collect a chat choice and feedback with
+AskUserQuestion, then follow the same confirmation and approval below.`}
+${keepsDeclinedImage ? `
+When PDR runs inside Autoplan, first read the actual retained images, then apply the parent's Taste
+rules to image selection, feedback decisions, and the summary. Do not wait for manual Board input or
+ask for another summary confirmation. Keep the selected image, reasoning, and impact for the final gate.
+Follow the parent's direction-change rules: retain the original direction until the user accepts a
+change at the final gate. Skip the manual feedback and confirmation below and use the shared approval
+input and write/read commands: record the automatic choice and its actual reason in \`feedback\`; do not
+invent user ratings or comments. Keep the image inspection, labels, paths, fields, and tool permissions.
+` : ""}
 ### Wait and Read Feedback
+${keepsDeclinedImage ? "The following wait and feedback loop is for standalone PDR." : ""}
 
 The Board is the chooser: Large/Grid views, original-label selection, 0–5 ratings, comments, More like
 this, overall feedback, Totally different, Match my design, custom regeneration, and final Submit.
@@ -239,7 +251,7 @@ every two seconds, refreshes the same page on \`serving\`, and stops at tick 150
 This does not replace the user wait and strict reader. Expiry or reader failure stops this loop.
 
 ### Confirm and Save Approval
-
+${keepsDeclinedImage ? "\nStandalone PDR follows this manual confirmation; Autoplan goes directly to the shared approval input below.\n" : ""}
 For submitted feedback, a direct final choice after reader null, or server-start-failure chat feedback,
 show the actual summary with \`Preferred\`, \`Ratings\`, \`Comments\`, and \`Direction\`. Preserve missing
 ratings or comments as not supplied. Use AskUserQuestion to confirm before saving. Confirm the exact
@@ -304,7 +316,7 @@ export function genDesignOutsideVoices(ctx: BuildContext): string {
     }
     const review = ctx.skillName === "design-review";
     const consultation = ctx.skillName === "design-consultation";
-    // 各入口的标题、时机和两路输入，Design Review 自动运行，另外两个入口先问用户
+    // 各入口的时机和两路输入，PDR 按独立调用或 Autoplan 编排选择流程
     const opening = review
         ? `### Independent Frontend Source Check
 
@@ -325,7 +337,7 @@ mark what cannot be established rather than guessing from source alone.
 
 Check availability with \`command -v codex\` first. When Codex is unavailable, report the reason,
 dispatch neither call, record source \`unavailable\` below, and continue the primary audit.`
-        : `### Optional Independent Design ${consultation ? "Suggestions" : "Checks"}
+        : `### ${consultation ? "Optional Independent Design Suggestions" : "Independent Design Checks"}
 
 ${consultation
         ? `After context and optional research, before the complete proposal, offer independent design
@@ -335,8 +347,8 @@ mode also supply the exact Plan path and applicable constraints. Each call propo
 direction, specific fonts, hex colors, CSS variables, layout, and at least two deliberate departures
 from domain conventions with reasons tied to the task. The Claude subagent receives those complete
 inputs independently, without the main proposal or Codex's output.`
-        : `After every visual target is settled, or the established text path ends the visual step, offer
-independent design checks with one AskUserQuestion before the seven passes. Both calls read the
+        : `After every visual target is settled, or the established text path ends the visual step, run
+independent design checks before the seven passes using the applicable branch below. Both calls read the
 complete current Plan at the exact \`PLAN_TEMP\` path. Codex receives the full Hard Rejections, Seven
 Litmus Checks, and Page Type Rules and returns explicit litmus answers, concrete issues, user impact,
 and corrections. The Claude subagent reads only that full Plan independently, without main or Codex
@@ -344,9 +356,9 @@ conclusions, and checks hierarchy, loading/empty/error/success/partial states, t
 specific design choices, and ambiguity affecting implementation. Ask for issue, impact, severity,
 and correction.`}
 
-If declined, continue to ${consultation ? "the proposal" : "Phase 4"} without a call or a check log. If
+${consultation ? "If declined, continue to the proposal" : "For standalone PDR, offer the check with one AskUserQuestion. If declined, continue to Phase 4"} without a call or a check log. If
 accepted, check availability with \`command -v codex\`. When Codex is unavailable, report the reason,
-dispatch neither call, and record source \`unavailable\` below.`;
+dispatch neither call, and record source \`unavailable\` below.${consultation ? "" : " PDR inside Autoplan instead uses the automatic branch below."}`;
     // 各入口的综合方式，PDR 和 Design Review 用同一张计分表
     const synthesis = consultation
         ? `Use actual agreements in the complete proposal. Present differing font, color, layout, and
@@ -371,7 +383,35 @@ synthesis.`}`;
     // 只有 PDR 每次都带着准确 Plan 写记录
     const planOnly = !review && !consultation;
     return `${opening}
+${planOnly ? `
+### PDR Inside Autoplan
 
+Reuse the parent's retained \`codex_reviews\` switch and probe result. Do not repeat the optional-review
+question, binary check, or parallel dispatch. Both calls use this repository's read-only boundary and
+the same complete current Plan and design questions above.
+
+1. Dispatch a fresh Claude blind review with the Agent tool and \`run_in_background:false\`.
+   Give it the complete current Plan and the Claude design questions above, without main-session
+   analysis, preceding summaries, or another answer. Wait for its actual return or failure;
+   only a complete, non-empty answer is usable.
+2. Only after the blind attempt returns or fails, and only when parent preflight made Codex available,
+   prepare \`DESIGN_CHECK_PROMPT\` with that same complete Plan and the Codex design questions above.
+   Add the actual preceding requirement findings and disagreements only to Codex. Do not include the
+   blind answer. Assign the complete serialized prompt to that variable in the same Bash call:
+
+\`\`\`bash
+printf '%s' "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 bun \${PARAX_ROOT}/bin/parax-codex.ts run review high
+\`\`\`
+
+The adapter uses cached search and allows ten minutes. Wait for its terminal JSON; only
+\`status:"ok"\` with non-empty \`agent_text\` is usable. When Codex is disabled or unavailable, still run
+the blind review and skip the contextual call. A failed, timed-out, empty, or partial answer is not a
+usable voice. Keep the actual failure and any usable other result; with neither, explain the limit
+without treating it as a design finding. Keep the existing model, provider, and authentication boundary.
+Continue at Synthesis and Audit below, using the actual outputs; do not run the standalone dispatch.
+
+### Standalone PDR Dispatch
+` : ""}
 When available, dispatch Codex through Bash and the Claude subagent through the Agent tool
 simultaneously. Prepare both complete inputs before dispatch. In one assistant turn, submit the
 Agent call first with \`run_in_background:true\`, then the Codex Bash call with
@@ -395,10 +435,12 @@ empty response before synthesizing. Missing results are not findings. A dispatch
 authentication, times out, or returns empty output is unavailable: keep a usable Claude result and mark
 it as a single voice. Failures of these calls do not block the main ${review ? "audit" : consultation ? "proposal" : "review"}.
 
+### Synthesis and Audit
+
 ${synthesis}
 
 Use \`codex+subagent\` for two usable outputs, \`codex-only\` or \`subagent-only\` for one, and
-\`unavailable\` for none. ${review ? "Once both calls finish, or Codex is unavailable," : "After an accepted attempt"} write exactly one
+\`unavailable\` for none. ${review ? "Once both calls finish, or Codex is unavailable," : consultation ? "After an accepted attempt" : "After the accepted standalone attempt or the automatic Autoplan attempt"} write exactly one
 audit row. Set \`issues_found\` when any usable output raised a design issue, otherwise \`clean\`:
 
 \`\`\`bash
