@@ -1,8 +1,9 @@
 /**
- * @fileoverview 验证提问格式生成器及其消费方合同
+ * @fileoverview 验证提问格式生成器、决定记录命令及其消费方合同
  */
 import {describe, expect, test} from "bun:test";
-import {readdirSync, readFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genAskUserFormat} from "../scripts/resolvers/preamble/gen-ask-user-format.ts";
 
@@ -111,9 +112,59 @@ describe("accepted shortcuts", () => {
         expect(out).toContain("when the user selects an option that is BOTH Completeness ≤ 7 AND a durable-scope call (architecture or scope cut, never a turn-level choice), record it right away");
         expect(out).toContain("\"rationale\":\"<how far this choice goes, what it leaves out, and when to upgrade to the complete option>\"");
         expect(out).toContain("If the write fails, report the actual error, do not claim it was saved");
-        expect(out).toContain("| bun ${PARAX_ROOT}/bin/parax-decision.ts write");
-        expect(out).toContain("| bun ${PARAX_ROOT}/bin/parax-decision.ts supersede \"<id>\"");
+        expect(out).toContain("| bun \"${PARAX_ROOT}/bin/parax-decision.ts\" write");
+        expect(out).toContain("| bun \"${PARAX_ROOT}/bin/parax-decision.ts\" supersede \"<id>\"");
         expect(out).toContain("\"scope\":\"repo\",\"source\":\"user\"");
+    });
+
+    test("saves and supersedes decisions from runtime paths containing spaces", () => {
+        const commands = [...out.matchAll(/`([^`]*\/bin\/parax-decision\.ts[^`]*)`/g)]
+            .map((match) => match[1]!);
+        expect(commands).toHaveLength(2);
+        const sandbox = mkdtempSync(join(tmpdir(), "parax-question-decision-"));
+        try {
+            const home = join(sandbox, "home");
+            const runtime = join(sandbox, "parax runtime");
+            mkdirSync(home);
+            symlinkSync(ROOT, runtime);
+            const env = {
+                ...process.env,
+                HOME: home,
+                PARAX_ROOT: runtime,
+                PARAX_STATE_ROOT: join(sandbox, "state"),
+                PARAX_PROJECT_SLUG: "question-decision-test",
+            };
+            let previousId = "";
+            for (const [index, example] of commands.entries()) {
+                const input = {
+                    decision: `Use cache option ${index + 1}`,
+                    rationale: "Keep the cache in process until shared access is needed",
+                    scope: "repo",
+                    source: "user",
+                };
+                // 补全替换示例省略的输入，并传入上一条决定的编号
+                const command = example.replace("...", commands[0]!.split(" | ")[0]!)
+                    .replace("<id>", previousId);
+                const saved = Bun.spawnSync(["bash", "-c", command], {
+                    cwd: sandbox,
+                    env: {...env, DECISION_JSON: JSON.stringify(input)},
+                    stdout: "pipe",
+                    stderr: "pipe",
+                });
+                expect(saved.exitCode, saved.stderr.toString()).toBe(0);
+                const event = JSON.parse(saved.stdout.toString());
+                expect(event).toMatchObject(input);
+                expect(event.id).toEqual(expect.any(String));
+                previousId = event.id;
+                const read = Bun.spawnSync(["bun", `${ROOT}/bin/parax-decision.ts`, "read-active"], {
+                    cwd: sandbox, env, stdout: "pipe", stderr: "pipe",
+                });
+                expect(read.exitCode, read.stderr.toString()).toBe(0);
+                expect(JSON.parse(read.stdout.toString())).toEqual([event]);
+            }
+        } finally {
+            rmSync(sandbox, {recursive: true, force: true});
+        }
     });
 
     test("marks each cut corner in code with the returned decision id", () => {
@@ -152,6 +203,7 @@ describe("splitting more than four options", () => {
         expect(out).toContain("D<N>.k");
         expect(out).toContain("D<N>.final");
         expect(out).toContain("D<N>.revise-");
+        expect(out).toContain("For N>6, fire a `D<N>.0` meta-AskUserQuestion first (proceed / narrow / batch).");
         expect(out.replace(/\s+/g, " ")).toContain("validate the assembled set (reprompt dependency conflicts)");
         expect(out).toContain("If you split, you checked dependencies between options before firing the chain");
     });
