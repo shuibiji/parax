@@ -39,7 +39,7 @@ Keep the printed UUID for this one question. Append both
 rendered question. The first marker identifies the reusable preference; the
 second identifies this single question fire. Codex keeps both in its session
 JSONL. A missed direct log can be recovered with
-\`bun ${binDir}parax-codex-session-import.ts\`. The import is not automatic:
+\`bun "${binDir}parax-codex-session-import.ts"\`. The import is not automatic:
 still run the log command after every answer. Both the direct log and the
 recovery importer must use the same question_event_id; do not generate a new
 one after the answer.`
@@ -53,13 +53,13 @@ marker the PreToolUse enforcement hook treats the question as observed-only
 and never auto-decides; the marker is what lets a stored preference fire.`;
     // 自动作答时由模型自己记的一条日志，两个宿主相同
     const autoDecidedLog = `\`\`\`bash
-bun ${binDir}parax-question-log.ts '{"skill":"${skillName}","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}'
+bun "${binDir}parax-question-log.ts" '{"skill":"${skillName}","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<recommended key>","recommended":"<recommended key>","source":"auto-decided"}'
 \`\`\``;
     const logging = codex
         ? `After an \`ASK_NORMALLY\` answer, log the UUID printed before that question:
 
 \`\`\`bash
-bun ${binDir}parax-question-log.ts '{"skill":"${skillName}","question_id":"<id>","question_event_id":"<same event id>","question_summary":"<short>","options_count":N,"user_choice":"<chosen key>","recommended":"<recommended key>","source":"agent"}'
+bun "${binDir}parax-question-log.ts" '{"skill":"${skillName}","question_id":"<id>","question_event_id":"<same event id>","question_summary":"<short>","options_count":N,"user_choice":"<chosen key>","recommended":"<recommended key>","source":"agent"}'
 \`\`\`
 
 For \`AUTO_DECIDE\`, log once without \`question_event_id\`:
@@ -83,7 +83,7 @@ the same question by its dedup rule. Without an answer, log nothing, and never r
 a record:
 
 \`\`\`bash
-bun ${binDir}parax-question-log.ts '{"skill":"${skillName}","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<chosen key>","recommended":"<recommended key>","source":"agent"}'
+bun "${binDir}parax-question-log.ts" '{"skill":"${skillName}","question_id":"<id>","question_summary":"<short>","options_count":N,"user_choice":"<chosen key>","recommended":"<recommended key>","source":"agent"}'
 \`\`\``;
     return `## Question Tuning (skip this whole section if \`QUESTION_TUNING: false\`)
 
@@ -100,8 +100,13 @@ Before each AskUserQuestion, pick the \`question_id\`: a registered id from
 \`${registryPath}\` when one matches, else ad-hoc \`{skill}-{slug}\`
 (kebab-case ASCII, ≤64 chars). Then check the user's preference:
 
+Pass the summary as one literal argument. For log and preference writes, serialize the whole record
+as JSON and pass it as one literal argument. When using a shell, quote each literal argument for the shell
+as well: JSON escaping alone is not shell quoting. Preserve apostrophes, double quotes, and dollar signs
+unchanged; never paste raw user text into the shell examples.
+
 \`\`\`bash
-bun ${binDir}parax-question-preference.ts --check "<question_id>" "<one-line question summary>"
+bun "${binDir}parax-question-preference.ts" --check "<question_id>" "<one-line question summary>"
 \`\`\`
 
 Always pass the summary — for ids not in the registry it feeds the keyword
@@ -141,7 +146,7 @@ or PR text. Normalize free-form wording to never-ask / always-ask /
 ask-only-for-one-way; confirm ambiguous phrasing before writing.
 
 \`\`\`bash
-bun ${binDir}parax-question-preference.ts --write '{"question_id":"<id>","preference":"<never-ask|always-ask|ask-only-for-one-way>","source":"inline-user"}'
+bun "${binDir}parax-question-preference.ts" --write '{"question_id":"<id>","preference":"<never-ask|always-ask|ask-only-for-one-way>","source":"inline-user"}'
 \`\`\`
 
 Exit code 2 = rejected as not user-originated; do not retry. Any other failure → report the actual

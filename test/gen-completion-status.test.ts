@@ -2,7 +2,7 @@
  * @fileoverview 验证完成状态、经验记录和评审页脚三节
  */
 import {describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync} from "node:fs";
+import {mkdtempSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -30,15 +30,20 @@ describe("genCompletionStatus", () => {
         expect(FLAT).toContain("would save 5+ minutes in a future session");
     });
 
-    test("the generated learning command writes the record through standard input", () => {
-        const block = /```bash\n([\s\S]*?)```/.exec(OUTPUT)![1]!
-            .replace("<short-key>", "completion-status-check")
-            .replace("<one-line description>", "Synthetic learning")
-            .replace("<1-10>", "7")
-            .replace("<this skill>", "review");
+    test("the generated learning command preserves literal text through a spaced runtime path", () => {
+        const template = /```bash\n([\s\S]*?)```/.exec(OUTPUT)![1]!;
+        const json = /'(\{.+\})'/.exec(template)![1]!.replace("<1-10>", "7");
+        const payload = JSON.parse(json) as Record<string, unknown>;
+        payload.key = "completion-status-check";
+        payload.insight = `The project's "quoted" $HOME path is literal`;
+        payload.skill = "review";
+        const quoted = JSON.stringify(payload).replace(/'/g, "'\\''");
+        const block = template.replace(/'\{.+\}'/, () => `'${quoted}'`);
         const home = mkdtempSync(join(tmpdir(), "parax-completion-home-"));
         try {
-            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: ROOT};
+            const runtime = join(home, "runtime with spaces");
+            symlinkSync(ROOT, runtime);
+            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: runtime};
             delete env.PARAX_STATE_ROOT;
             const write = Bun.spawnSync(["bash", "-c", block], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
             expect(write.exitCode, write.stderr.toString()).toBe(0);
@@ -50,7 +55,7 @@ describe("genCompletionStatus", () => {
             const records = JSON.parse(read.stdout.toString()) as Array<Record<string, unknown>>;
             expect(records.find((record) => record.key === "completion-status-check")).toMatchObject({
                 type: "operational",
-                insight: "Synthetic learning",
+                insight: payload.insight,
                 confidence: 7,
                 source: "observed",
                 skill: "review",
@@ -60,9 +65,15 @@ describe("genCompletionStatus", () => {
         }
     });
 
+    test("learning JSON uses literal standard input and shell quoting", () => {
+        expect(FLAT).toContain("Serialize the whole learning record as JSON and send it unchanged through standard input.");
+        expect(FLAT).toContain("JSON escaping alone is not shell quoting.");
+        expect(FLAT).toContain("never paste it raw into the shell command");
+    });
+
     test("reports saved learnings only from successful writes or confirmed readback", () => {
         expect(FLAT).toContain("On a non-zero exit, retain the input and original diagnostic and STOP dependent steps. Use the existing Learning reader to check the same type, key, and complete content.");
-        expect(OUTPUT).toContain("| bun ${PARAX_ROOT}/bin/parax-learning.ts log");
+        expect(OUTPUT).toContain('| bun "${PARAX_ROOT}/bin/parax-learning.ts" log');
         expect(OUTPUT).toContain("\"type\":\"operational\"");
         expect(OUTPUT).toContain("Exit zero confirms that the command saved the learning");
         expect(OUTPUT).toContain("Report saved or not saved only when the actual result is confirmed");

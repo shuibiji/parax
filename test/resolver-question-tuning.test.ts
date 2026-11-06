@@ -2,7 +2,8 @@
  * @fileoverview 验证提问调优的宿主分发和 Codex 安全 Skill 接线
  */
 import {describe, test, expect} from "bun:test";
-import {readFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genQuestionTuning} from "../scripts/resolvers/preamble/gen-question-tuning.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
@@ -32,14 +33,21 @@ const codex = (): string => genQuestionTuning("plan-tune", RUNTIME_ROOT, BIN, "c
 const flat = (text: string): string => text.replace(/\s+/g, " ");
 
 /**
+ * 将文字作为一个 Shell 参数传递
+ * @param value 原始文字
+ * @returns 已引用的参数
+ */
+const quoteShellArgument = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`;
+
+/**
  * 列出两个宿主都必须执行的真实命令
  *
  * Codex 没有对应钩子，缺少任一命令都会使该环节失效
  */
 const REAL_COMMANDS = [
-    "parax-question-preference.ts --check",
+    'parax-question-preference.ts" --check',
     "parax-question-log.ts",
-    "parax-question-preference.ts --write",
+    'parax-question-preference.ts" --write',
     "tune: never-ask",
 ];
 
@@ -229,7 +237,7 @@ describe("generated Codex host products", () => {
     test("generated command and registry paths use the Codex runtime root", () => {
         for (const {skill, body} of withSection()) {
             const command = body.split("\n").find((line) =>
-                line.includes("parax-question-preference.ts --check")
+                line.includes('parax-question-preference.ts" --check')
             );
             const registry = body.split("\n").find((line) =>
                 line.includes("scripts/question-registry.ts")
@@ -297,6 +305,94 @@ describe("Claude question-tuning constraints", () => {
 });
 
 describe("question tuning failure, label and logging rules", () => {
+    test("summaries and JSON records require literal shell arguments", () => {
+        for (const output of [claude(), codex()]) {
+            const text = flat(output);
+            expect(text).toContain("Pass the summary as one literal argument.");
+            expect(text).toContain("serialize the whole record as JSON and pass it as one literal argument");
+            expect(text).toContain("JSON escaping alone is not shell quoting.");
+            expect(text).toContain("never paste raw user text into the shell examples");
+        }
+    });
+
+    for (const host of ["claude", "codex"] as const) {
+        test(`generated ${host} commands preserve literal text through a spaced runtime path`, () => {
+            const home = mkdtempSync(join(tmpdir(), "parax-question-commands-"));
+            const runtime = join(home, "runtime with spaces");
+            const summary = `Keep "$HOME" literal; don't expand it.`;
+            const choice = "don't change it";
+            const eventId = crypto.randomUUID();
+            try {
+                symlinkSync(ROOT, runtime);
+                mkdirSync(join(home, "sessions"));
+                const env: Record<string, string | undefined> = {
+                    ...process.env,
+                    HOME: home,
+                    TMPDIR: home,
+                    CLAUDE_CONFIG_DIR: join(home, "claude"),
+                    CODEX_HOME: join(home, "codex"),
+                    CODEX_SESSIONS_ROOT: join(home, "sessions"),
+                    PARAX_ROOT: runtime,
+                    PARAX_STATE_ROOT: join(home, "state with spaces"),
+                    PARAX_PROJECT_SLUG: "question-command-check",
+                };
+                const output = genQuestionTuning("review", RUNTIME_ROOT, BIN, host);
+                const commands = output.split("\n").filter((line) =>
+                    line.startsWith("bun ") && /parax-(question-preference|question-log)\.ts/.test(line)
+                );
+                expect(commands).toHaveLength(4);
+                for (const template of commands) {
+                    let command: string;
+                    if (template.includes(" --check ")) {
+                        command = template.replace('"<question_id>"', quoteShellArgument("review-command-check"))
+                            .replace('"<one-line question summary>"', quoteShellArgument(summary));
+                    } else {
+                        const json = /'(\{.+\})'$/.exec(template)![1]!
+                            .replace('"options_count":N', '"options_count":2');
+                        const payload = JSON.parse(json) as Record<string, unknown>;
+                        payload.question_id = "review-command-check";
+                        if ("question_summary" in payload) {
+                            payload.question_summary = summary;
+                            payload.user_choice = choice;
+                            payload.recommended = choice;
+                            if ("question_event_id" in payload) {
+                                payload.question_event_id = eventId;
+                            }
+                        } else {
+                            payload.preference = "always-ask";
+                        }
+                        command = template.replace(/'\{.+\}'$/, () => quoteShellArgument(JSON.stringify(payload)));
+                    }
+                    const result = Bun.spawnSync(["bash", "-c", command], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+                    expect(result.exitCode, result.stderr.toString()).toBe(0);
+                    if (template.includes(" --check ")) {
+                        expect(result.stdout.toString()).toContain("ASK_NORMALLY");
+                    }
+                }
+                const read = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-question-log.ts"), "--read"], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+                expect(read.exitCode, read.stderr.toString()).toBe(0);
+                const records = JSON.parse(read.stdout.toString()) as Array<Record<string, unknown>>;
+                expect(records).toHaveLength(2);
+                for (const record of records) {
+                    expect(record).toMatchObject({question_id: "review-command-check", question_summary: summary, user_choice: choice, recommended: choice});
+                }
+                expect(records.map((record) => record.source).sort()).toEqual(["agent", "auto-decided"]);
+                if (host === "codex") {
+                    expect(records.find((record) => record.source === "agent")?.question_event_id).toBe(eventId);
+                    const command = /`(bun [^\n]*parax-codex-session-import\.ts"?)`/.exec(output)![1]!;
+                    const imported = Bun.spawnSync(["bash", "-c", command], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+                    expect(imported.exitCode, imported.stderr.toString()).toBe(0);
+                    expect(imported.stdout.toString()).toContain("NO_SESSIONS:");
+                }
+                const prefs = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-question-preference.ts"), "--read"], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+                expect(prefs.exitCode, prefs.stderr.toString()).toBe(0);
+                expect(JSON.parse(prefs.stdout.toString())).toEqual({"review-command-check": "always-ask"});
+            } finally {
+                rmSync(home, {recursive: true, force: true});
+            }
+        });
+    }
+
     test("a failed preference check never becomes an auto-decision on either host", () => {
         expect(flat(claude())).toContain("If the command fails or prints neither value, do not treat it as an auto-decision: ask normally and say the preference check failed.");
         expect(flat(codex())).toContain("`ASK_NORMALLY`, or the command failed or printed neither value (say the preference check failed; never treat it as an auto-decision) → immediately before asking, generate a fresh `question_event_id`");
