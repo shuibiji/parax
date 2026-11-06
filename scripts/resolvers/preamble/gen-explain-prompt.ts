@@ -21,11 +21,11 @@ keys A and B and the commands below unchanged; write the option labels and descr
 user's current language.
 
 Options:
-- A) Keep detailed answers; keep the literal \`(recommended)\` marker on this option — runs \`bun ${binDir}parax-config.ts set explain_level default\`
-- B) Switch to terse answers without optional term explanations — runs \`bun ${binDir}parax-config.ts set explain_level terse\`
+- A) Keep detailed answers; keep the literal \`(recommended)\` marker on this option — runs \`bun "${binDir}parax-config.ts" set explain_level default\`
+- B) Switch to terse answers without optional term explanations — runs \`bun "${binDir}parax-config.ts" set explain_level terse\`
 
 While the question is still waiting for an answer, or may already have been shown, keep waiting:
 run no setting command and write no marker. After the user chooses, run the chosen command:
-- It succeeds → run \`touch "\${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" 2>/dev/null || true\`, then tell the user once, in their current language, that they can change this any time with \`bun ${binDir}parax-config.ts set explain_level default\` or \`bun ${binDir}parax-config.ts set explain_level terse\`.
+- It succeeds → run \`touch "\${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" 2>/dev/null || true\`, then tell the user once, in their current language, that they can change this any time with \`bun "${binDir}parax-config.ts" set explain_level default\` or \`bun "${binDir}parax-config.ts" set explain_level terse\`.
 - It fails → report the actual error and say the setting was not saved. Do not write the marker, so the next run decides again from the state it actually reads.`;
 }

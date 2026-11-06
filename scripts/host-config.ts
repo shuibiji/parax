@@ -66,7 +66,7 @@ export interface HostConfig {
 
     // 运行时资产配置
     runtimeRoot: {
-        // 全局运行时链接资产
+        // 安装时复制的运行时资源清单
         globalSymlinks: string[];
         // 目录对应的显式文件清单
         globalFiles?: Record<string, string[]>;
@@ -84,8 +84,6 @@ export interface HostConfig {
 
     // Git 提交合著者签名行
     coAuthorTrailer?: string;
-    // 跨模型调用的边界提示
-    boundaryInstruction?: string;
 }
 
 // 宿主名称格式
@@ -152,7 +150,7 @@ export function validateHostConfig(config: HostConfig): string[] {
             errors.push(traversal);
         }
     }
-    // 运行时链接资产同样限制在相对路径内
+    // 运行时资源必须使用相对路径
     for (const asset of config.runtimeRoot.globalSymlinks) {
         const error = pathTraversalError("runtimeRoot.globalSymlinks entry", asset);
         if (error) {

@@ -48,6 +48,7 @@
 | 一级返回偏好自动作答结果 | 不算失败，按返回的选项继续 | `genPlanMode(1)` | `test/gen-plan-mode.test.ts`：自动作答不进入失败处理 |
 | 一级提问失败且问题可能已展示 | 保持等待，不重试、不发文字版 | 同上 | `test/gen-plan-mode.test.ts`：待答保护在会话分流之前 |
 | 一级工具报错且确认问题没展示 | 原样重试一次；得到答案就用，可能已展示就等待 | 同上 | `test/gen-plan-mode.test.ts`：只重试一次 |
+| 一级工具缺席或重试后仍失败且未展示，SESSION_KIND 为 spawned | 选推荐项 | `genPlanMode(1)` | `test/gen-plan-mode.test.ts`：spawned 选择推荐项 |
 | 一级 interactive 改用文字版 | 写明问题说明、推荐及理由、评分或不评分说明、怎么回复和破坏性确认要求，然后停下 | 同上 | `test/gen-plan-mode.test.ts`：文字版的这几项都在 |
 
 ## Dependencies

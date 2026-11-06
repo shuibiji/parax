@@ -17,9 +17,9 @@
 - 生成：`frontmatter`（保留或删除字段、描述长度上限及超限处理）、`generation`（是否生成元数据、跳过或只生成哪些 Skill）、`pathRewrites`、`toolRewrites`、`suppressedResolvers`
 - 运行时：`runtimeRoot`（`globalSymlinks`、`globalFiles`）
 - 安装：`install`（`prefixable`、`globalSkillRoot`、`linkingStrategy`）
-- 其他：`coAuthorTrailer`、`boundaryInstruction`
+- 其他：`coAuthorTrailer`
 
-每个宿主的运行时目录是用户主目录下的 `globalRoot`。生成内容里的运行时目录统一写成 `${PARAX_ROOT}`：Claude 安装时换成该目录的绝对路径，Codex 由 `pathRewrites` 换成 `${PARAX_ROOT:-$HOME/.codex/parax}`。可选字段：`runtimeRoot.globalFiles` 按目录列出需要单独复制到运行时目录的文件；`frontmatter.extraFields` 给生成的 frontmatter 追加固定字段；`conditionalFields` 在模板 frontmatter 满足条件时追加字段；`renameFields` 把模板字段换成新名字输出。`boundaryInstruction` 是 Codex 配置提供的可选跨模型边界提示文本。
+每个宿主的运行时目录是用户主目录下的 `globalRoot`。生成内容里的运行时目录统一写成 `${PARAX_ROOT}`：Claude 安装时换成该目录的绝对路径，Codex 由 `pathRewrites` 换成 `${PARAX_ROOT:-$HOME/.codex/parax}`。可选字段：`runtimeRoot.globalFiles` 按目录列出需要单独复制到运行时目录的文件；`frontmatter.extraFields` 给生成的 frontmatter 追加固定字段；`conditionalFields` 在模板 frontmatter 满足条件时追加字段；`renameFields` 把模板字段换成新名字输出。
 
 生成名单：`generation.includeSkills` 不为空时只取名单里的 Skill，为空或没设时取全部 Skill；然后去掉 `generation.skipSkills` 里的。构建入口在生成技能之前按这份名单确定本次要生成的 Skill（见[构建入口](gen-skill-docs.md)）。
 

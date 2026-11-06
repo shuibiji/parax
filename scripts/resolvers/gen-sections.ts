@@ -115,7 +115,7 @@ function findSection(skill: string, id: string): SectionEntry {
 /**
  * 生成构建阶段的按需 Skill 分段
  *
- * 由 design-consultation design-html design-review design-shotgun plan plan-design-review
+ * 由 codex design-consultation design-html design-review design-shotgun plan plan-design-review
  * plan-eng-review plan-review qa qa-only 和 ship Skills 消费
  * Claude 产物生成读取指针其他宿主内联完整分段模板
  * @param ctx 构建上下文
@@ -145,7 +145,7 @@ export function genSection(ctx: BuildContext, id?: string): string {
 /**
  * 生成构建阶段的按需 Skill 分段索引
  *
- * 由 design-consultation design-html design-review design-shotgun plan plan-design-review
+ * 由 codex design-consultation design-html design-review design-shotgun plan plan-design-review
  * plan-eng-review plan-review qa qa-only 和 ship Skills 消费
  * Claude 产物生成清单索引其他宿主返回空字符串
  * @param ctx 构建上下文

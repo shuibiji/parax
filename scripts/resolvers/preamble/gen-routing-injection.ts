@@ -43,7 +43,7 @@ Options:
 If \`accept\`: run:
 
 \`\`\`bash
-bun ${binDir}parax-routing-write.ts --host ${host}
+bun "${binDir}parax-routing-write.ts" --host ${host}
 \`\`\`
 
 The writer appends this fixed block to the end of the global instruction file and reads the file
@@ -58,7 +58,7 @@ Treat the write as done only when the command exits zero and prints one complete
 report the instruction file path from that JSON. On any failure, report the error and do not say
 routing was enabled.
 
-If \`decline\`: run \`bun ${binDir}parax-config.ts set routing_declined true\` and say they can re-enable with \`bun ${binDir}parax-config.ts set routing_declined false\`.
+If \`decline\`: run \`bun "${binDir}parax-config.ts" set routing_declined true\` and say they can re-enable with \`bun "${binDir}parax-config.ts" set routing_declined false\`.
 
 Skip this section if \`HAS_ROUTING\` is \`yes\` or \`ROUTING_DECLINED\` is \`true\`.`;
 }

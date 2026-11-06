@@ -1,8 +1,8 @@
 /**
- * @fileoverview 验证路由提议的跳过条件、两个选项和宿主差异
+ * @fileoverview 验证路由提议的跳过条件、两个选项、宿主差异和生成命令执行
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -31,7 +31,7 @@ describe("genRoutingInjection", () => {
         expect(CLAUDE).toContain("- `accept` (recommended) — add the routing rules below to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`; the writer creates the file when it does not exist.");
         expect(CLAUDE).toContain("- `decline` — keep invoking Skills manually.");
         expect(CLAUDE).toContain("Append `<parax-qid:preamble-routing-injection>` to the question.");
-        expect(CLAUDE).toContain("bun ${PARAX_ROOT}/bin/parax-routing-write.ts --host claude");
+        expect(CLAUDE).toContain("bun \"${PARAX_ROOT}/bin/parax-routing-write.ts\" --host claude");
         expect(CLAUDE).toContain(routingBlockForHost("claude"));
         expect(CLAUDE).toContain("Treat the write as done only when the command exits zero and prints one complete JSON object");
         expect(CLAUDE.replace(/\s+/g, " ")).toContain("On any failure, report the error and do not say routing was enabled.");
@@ -40,8 +40,8 @@ describe("genRoutingInjection", () => {
     });
 
     test("records a decline and explains how to undo it", () => {
-        expect(CLAUDE).toContain("run `bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined true`");
-        expect(CLAUDE).toContain("`bun ${PARAX_ROOT}/bin/parax-config.ts set routing_declined false`");
+        expect(CLAUDE).toContain("run `bun \"${PARAX_ROOT}/bin/parax-config.ts\" set routing_declined true`");
+        expect(CLAUDE).toContain("`bun \"${PARAX_ROOT}/bin/parax-config.ts\" set routing_declined false`");
     });
 
     test("skips when routing exists or was declined", () => {
@@ -50,7 +50,7 @@ describe("genRoutingInjection", () => {
 
     test("uses the Codex instruction file, host and block", () => {
         expect(CODEX).toContain("`${CODEX_HOME:-$HOME/.codex}/AGENTS.md`");
-        expect(CODEX).toContain("parax-routing-write.ts --host codex");
+        expect(CODEX).toContain("parax-routing-write.ts\" --host codex");
         expect(CODEX).toContain(routingBlockForHost("codex"));
         expect(CODEX).not.toContain("invoke /parax:plan");
     });
@@ -83,32 +83,41 @@ describe("genRoutingInjection", () => {
 });
 
 describe("generated routing commands", () => {
-    test("the extracted accept and decline commands write the global block and the declined setting", () => {
+    test("the extracted commands work from runtime paths containing spaces", () => {
         for (const host of ["claude", "codex"] as const) {
             const sandbox = mkdtempSync(join(tmpdir(), "parax-routing-run-"));
             try {
                 const home = join(sandbox, "home");
+                const runtime = join(sandbox, "parax runtime");
                 mkdirSync(home, {recursive: true});
+                symlinkSync(ROOT, runtime);
                 const env = {
                     ...process.env,
                     HOME: home,
                     CLAUDE_CONFIG_DIR: join(home, ".claude"),
                     CODEX_HOME: join(home, ".codex"),
+                    PARAX_ROOT: runtime,
                     PARAX_STATE_ROOT: join(sandbox, "state"),
                 };
-                const output = genRoutingInjection(`${ROOT}/bin/`, host);
-                const write = output.split("\n").find((line) => line.startsWith("bun ") && line.includes("parax-routing-write.ts"))!;
-                expect(write).toBe(`bun ${ROOT}/bin/parax-routing-write.ts --host ${host}`);
-                const written = Bun.spawnSync(["bash", "-c", write], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
-                expect(written.exitCode, written.stderr.toString()).toBe(0);
-                const result = JSON.parse(written.stdout.toString()) as {path: string};
-                expect(readFileSync(result.path, "utf8")).toContain(routingBlockForHost(host));
+                for (const binDir of [`${runtime}/bin/`, "${PARAX_ROOT}/bin/"]) {
+                    const output = genRoutingInjection(binDir, host);
+                    const write = output.split("\n").find((line) => line.startsWith("bun ") && line.includes("parax-routing-write.ts"))!;
+                    expect(write).toBeDefined();
+                    const written = Bun.spawnSync(["bash", "-c", write], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
+                    expect(written.exitCode, written.stderr.toString()).toBe(0);
+                    const result = JSON.parse(written.stdout.toString()) as {path: string};
+                    expect(readFileSync(result.path, "utf8")).toContain(routingBlockForHost(host));
 
-                const decline = output.match(/`(bun [^`]*parax-config\.ts set routing_declined true)`/)![1]!;
-                const declined = Bun.spawnSync(["bash", "-c", decline], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
-                expect(declined.exitCode, declined.stderr.toString()).toBe(0);
-                const read = Bun.spawnSync(["bun", `${ROOT}/bin/parax-config.ts`, "get", "routing_declined"], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
-                expect(read.stdout.toString().trim()).toBe("true");
+                    const choices = [...output.matchAll(/`(bun [^`]*parax-config\.ts"? set routing_declined (true|false))`/g)];
+                    expect(choices).toHaveLength(2);
+                    for (const [, command, value] of choices) {
+                        const changed = Bun.spawnSync(["bash", "-c", command!], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
+                        expect(changed.exitCode, changed.stderr.toString()).toBe(0);
+                        const read = Bun.spawnSync(["bun", `${ROOT}/bin/parax-config.ts`, "get", "routing_declined"], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
+                        expect(read.exitCode, read.stderr.toString()).toBe(0);
+                        expect(read.stdout.toString().trim()).toBe(value!);
+                    }
+                }
             } finally {
                 rmSync(sandbox, {recursive: true, force: true});
             }

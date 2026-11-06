@@ -96,10 +96,10 @@ describe("routing Skill wiring", () => {
         );
         expect(preamble).not.toContain("grep -q \"## Skill routing\"");
         expect(setup).toContain(
-            "parax-routing-write.ts --host claude",
+            "parax-routing-write.ts\" --host claude",
         );
         expect(setup).toContain("the global or project instruction file could not be read");
-        expect(setup).toContain("parax-config.ts set routing_declined true");
+        expect(setup).toContain("parax-config.ts\" set routing_declined true");
     });
 });
 
