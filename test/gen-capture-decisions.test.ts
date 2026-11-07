@@ -2,7 +2,7 @@
  * @fileoverview 验证长期决定的即时记录、plan 的发布后记录、来源取值和失败处理
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -32,7 +32,7 @@ function runSummaryWrite(stub: string): {status: number; stderr: string; receive
     const block = [...genCaptureDecisions("plan-review").matchAll(/```bash\n([\s\S]*?)```/g)]
         .map((match) => match[1]!)
         .find((value) => value.includes("Decision Log write failed"))!;
-    const runtime = mkdtempSync(join(tmpdir(), "parax-decision-runtime-"));
+    const runtime = mkdtempSync(join(tmpdir(), "parax-decision runtime-"));
     try {
         mkdirSync(join(runtime, "bin"));
         writeFileSync(join(runtime, "bin", "parax-decision.ts"), stub);
@@ -129,9 +129,9 @@ describe("plan records after publication", () => {
     test("supports the three scopes, writing and superseding", () => {
         const output = genCaptureDecisions("plan");
         expect(output).toContain("Use `scope:\"branch\"` for a decision that applies only to the current branch, or `scope:\"issue\"` with an explicit `issue` value");
-        expect(output).toContain("printf '%s' \"$DECISION_JSON\" | bun ${PARAX_ROOT}/bin/parax-decision.ts write");
-        expect(output).toContain("| bun ${PARAX_ROOT}/bin/parax-decision.ts supersede \"<target-id>\"");
-        expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-decision.ts read-active");
+        expect(output).toContain("printf '%s' \"$DECISION_JSON\" | bun \"${PARAX_ROOT}/bin/parax-decision.ts\" write");
+        expect(output).toContain("| bun \"${PARAX_ROOT}/bin/parax-decision.ts\" supersede \"<target-id>\"");
+        expect(output).toContain("bun \"${PARAX_ROOT}/bin/parax-decision.ts\" read-active");
     });
 
     test("a failed write prints the two lines and continues to Handoff", () => {
@@ -152,7 +152,9 @@ describe("generated decision write commands", () => {
         const root = join(import.meta.dir, "..");
         const repo = mkdtempSync(join(tmpdir(), "parax-capture-decisions-run-"));
         try {
-            const base = {...process.env, HOME: repo, PARAX_STATE_ROOT: join(repo, ".state"), PARAX_ROOT: root};
+            const runtime = join(repo, "runtime with spaces");
+            symlinkSync(root, runtime);
+            const base = {...process.env, HOME: repo, PARAX_STATE_ROOT: join(repo, ".state"), PARAX_ROOT: runtime};
             Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: repo});
             const [write, supersede, readActive] = [...genCaptureDecisions("plan-design-review").matchAll(/```bash\n([\s\S]*?)```/g)]
                 .map((match) => match[1]!.trim()) as [string, string, string];

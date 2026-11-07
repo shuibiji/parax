@@ -21,8 +21,8 @@ block in Step 0. Do not read the formal Plan a second time.
 When no exact source is given, discover these four sources independently before routing:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts approval list
-bun \${PARAX_ROOT}/bin/parax-design.ts finalized list
+bun "\${PARAX_ROOT}/bin/parax-design.ts" approval list
+bun "\${PARAX_ROOT}/bin/parax-design.ts" finalized list
 find "\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs" -maxdepth 2 -type f \\
   -name 'variant-*.png' -print0 2>/dev/null | xargs -0 -r ls -t 2>/dev/null
 \`\`\`
@@ -64,7 +64,7 @@ sources actually read and carried forward in this invocation. Do not infer missi
 Prepare the current screen/date output directory through TypeScript:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts finalized prepare "<screen>"
+bun "\${PARAX_ROOT}/bin/parax-design.ts" finalized prepare "<screen>"
 \`\`\`
 
 Retain the returned \`designDir\` as \`DESIGN_DIR\`. Analyze the exact source into colors, font choices,
@@ -90,7 +90,7 @@ For standalone HTML, write a staged template with exactly \`<!-- PARAX_PRETEXT_B
 the committed \`assets/pretext/pretext.js\` from the runtime directory (its LICENSE sits beside it):
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design-html.ts inline "<template.html>" "<staged-finalized.html>"
+bun "\${PARAX_ROOT}/bin/parax-design-html.ts" inline "<template.html>" "<staged-finalized.html>"
 \`\`\`
 
 Use \`Pretext\` from that bundle. When the local file cannot be read, import it from the network instead,
@@ -120,7 +120,7 @@ the actual rendered preview URL for framework code. When the browser is availabl
 (vanilla also via \`parax-browser.ts load-html "<staged-finalized.html>"\`) and capture all four widths:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-browser.ts responsive "$DESIGN_DIR/screenshots" --widths "375,768,1024,1440"
+bun "\${PARAX_ROOT}/bin/parax-browser.ts" responsive "$DESIGN_DIR/screenshots" --widths "375,768,1024,1440"
 \`\`\`
 
 Inspect screenshots, Console, network and DOM at each width. Exercise the primary interaction,
@@ -149,8 +149,8 @@ Use \`framework: vanilla|react|svelte|vue\`; \`pretext_tier\` records the select
 The writer derives \`html_file\`, \`date\`, and current \`branch\`, and saves exactly those ten fields.
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts finalized write "$DESIGN_DIR" "<input.json>" "<validated-staged-output>" || exit $?
-bun \${PARAX_ROOT}/bin/parax-design.ts finalized read "$DESIGN_DIR"
+bun "\${PARAX_ROOT}/bin/parax-design.ts" finalized write "$DESIGN_DIR" "<input.json>" "<validated-staged-output>" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-design.ts" finalized read "$DESIGN_DIR"
 \`\`\`
 
 Require successful commands and compare the returned metadata and complete \`content\` with the

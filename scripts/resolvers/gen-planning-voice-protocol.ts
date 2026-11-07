@@ -133,12 +133,12 @@ export function genPlanningVoicePreflight(ctx: BuildContext): string {
         }
         return `### Planning outside-voice preflight
 
-Check \`bun \${PARAX_ROOT}/bin/parax-config.ts get codex_reviews\` once for this review.
+Check \`bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews\` once for this review.
 If \`disabled\`, skip this entire Outside Voice section. Do not probe, dispatch Claude, or write an outside record.
 Print "Outside voice skipped (codex_reviews disabled)." and continue with the primary review's outputs.
 Otherwise print one line so the off switch stays discoverable: "Running the outside voice
-automatically (standard step). Disable: \`bun \${PARAX_ROOT}/bin/parax-config.ts set codex_reviews disabled\`." Then run
-\`bun \${PARAX_ROOT}/bin/parax-codex.ts probe\` once and parse its JSON \`exitCode\`.
+automatically (standard step). Disable: \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews disabled\`." Then run
+\`bun "\${PARAX_ROOT}/bin/parax-codex.ts" probe\` once and parse its JSON \`exitCode\`.
 Exit 0 makes Codex available; any other result makes it unavailable. Never infer availability from
 \`available\` alone. Keep the concrete result for the single external attempt below.`;
     }
@@ -156,12 +156,12 @@ model. This is a visible quality downgrade, not permission to skip the review.`;
     return `### Planning outside-voice preflight
 
 Run this once for the planning workflow and reuse the result in later planning review phases.
-Check \`bun \${PARAX_ROOT}/bin/parax-config.ts get codex_reviews\` first.
+Check \`bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews\` first.
 
 - If \`disabled\`, do not probe or invoke Codex. Keep the Claude subagent only, tag
   \`[codex-disabled]\`, and print "Codex off (codex_reviews disabled). Re-enable:
-  \`bun \${PARAX_ROOT}/bin/parax-config.ts set codex_reviews enabled\`."
-- Otherwise run \`bun \${PARAX_ROOT}/bin/parax-codex.ts probe\` once and parse its JSON
+  \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled\`."
+- Otherwise run \`bun "\${PARAX_ROOT}/bin/parax-codex.ts" probe\` once and parse its JSON
   \`exitCode\`. Exit 0 makes Codex available; every other result makes it unavailable and requires
   \`[codex-unavailable]\`. Never infer availability from the \`available\` field alone.
 
@@ -195,7 +195,7 @@ ${voice.intro}
    with evidence, not a repeat of the primary review, and allow no further review dispatch.
 3. If Codex is available, invoke it exactly once; in that same Bash call, first set
    \`OUTSIDE_VOICE_PROMPT_FILE\` to the exact prompt path:
-   \`bun \${PARAX_ROOT}/bin/parax-codex.ts run review high < "$OUTSIDE_VOICE_PROMPT_FILE"\`.
+   \`bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$OUTSIDE_VOICE_PROMPT_FILE"\`.
    Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
    timeout to wait for its terminal JSON. Only \`status:"ok"\` with non-empty \`agent_text\`
    is usable and gives \`source: codex-only\`. Do not dispatch Claude after a usable Codex result.
@@ -283,7 +283,7 @@ Both still receive one byte-identical complete common-base block.
    Do not include the blind reviewer's output in the contextual prompt.
 6. When preflight made Codex available, feed stdin from the contextual prompt; in that same Bash call,
    first set \`CONTEXTUAL_PROMPT_FILE\` to that exact path:
-   \`CODEX_TIMEOUT_MS=600000 bun \${PARAX_ROOT}/bin/parax-codex.ts run review high < "$CONTEXTUAL_PROMPT_FILE"\`.
+   \`CODEX_TIMEOUT_MS=600000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$CONTEXTUAL_PROMPT_FILE"\`.
    Bash timeout 720000 — above the adapter's 600000ms clock. Parse the returned JSON: only
    \`status:"ok"\` with non-empty \`agent_text\` is a usable Codex result.
 7. Keep both prompt files until both attempted calls and their evidence have been recorded, then

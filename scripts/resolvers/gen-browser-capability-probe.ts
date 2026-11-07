@@ -18,7 +18,7 @@ export function genBrowserCapabilityProbe(caller: "design-html" | "design-review
 Before creating a run or audit, and before the first browser command, check the browser once:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-browser.ts status
+bun "\${PARAX_ROOT}/bin/parax-browser.ts" status
 \`\`\`
 
 Read the JSON field \`available\`. When it is \`true\`, continue and do not check again during the same run.
@@ -28,7 +28,7 @@ integration and prepares the browser dependencies, then check once more:
 
 \`\`\`bash
 parax setup --host ${host} --custom --with browser --quiet
-bun \${PARAX_ROOT}/bin/parax-browser.ts status
+bun "\${PARAX_ROOT}/bin/parax-browser.ts" status
 \`\`\`
 
 When it is now \`true\`, continue without checking again. When it is still \`false\`, or the user declines,

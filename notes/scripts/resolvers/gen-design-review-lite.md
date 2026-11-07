@@ -6,7 +6,7 @@
 
 `{{DESIGN_REVIEW_LITE}}`，由 ship 使用：发布的差异涉及前端文件时，做一次只看源码的静态设计检查。检查依据是源码，不打开浏览器。差异不涉及前端文件（只有后端、文档、测试或生成的元数据）时跳过，不写记录。
 
-先用 `bun ${PARAX_ROOT}/bin/parax-design.ts system check` 读仓库最上层的 DESIGN.md：退出 0 且 status=missing 表示项目没有设计规范，按通用设计原则检查；退出 0 且 status=canonical 时按返回的完整设计规范逐项核对，规范里明确认可的写法不报；非 0 表示规范文件格式错或读不了，停下，不当作没有。不直接读返回的 target 或 DESIGN.md。
+先用 `bun "${PARAX_ROOT}/bin/parax-design.ts" system check` 读仓库最上层的 DESIGN.md：退出 0 且 status=missing 表示项目没有设计规范，按通用设计原则检查；退出 0 且 status=canonical 时按返回的完整设计规范逐项核对，规范里明确认可的写法不报；非 0 表示规范文件格式错或读不了，停下，不当作没有。不直接读返回的 target 或 DESIGN.md。
 
 读改动的前端文件全文（不只看差异片段）和相关测试，按六类检查：
 
@@ -30,14 +30,14 @@ Claude 宿主上 Codex 可用时，自动用 Codex 适配器只读调用一次�
 ```text
 差异不涉及前端文件 ─▶ 跳过，不写记录
 否则：
-  bun ${PARAX_ROOT}/bin/parax-design.ts system check
+  bun "${PARAX_ROOT}/bin/parax-design.ts" system check
    ├─ 退出 0 且 status=missing ─▶ 按通用设计原则检查
    ├─ 退出 0 且 status=canonical ─▶ 按返回的完整设计规范逐项核对，认可的写法不报
    └─ 非 0 ─▶ 规范文件格式错或读不了：停下，不当作没有
   读改动的前端文件全文和相关测试 ─▶ 六类检查；第三方、reset、测试用的样例文件、生成样式不报
   发现分三路：机械缺陷 ─▶ AUTO-FIX；需要设计取舍 ─▶ ASK；只能推测视觉意图 ─▶ 视觉建议
   写一条只属于当前分支的记录：
-    echo '{"type":"design-review-lite","status":...,"frontend_files":N,"findings":N,"mechanical_issues":N,"unresolved_visual_recommendations":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+    echo '{"type":"design-review-lite","status":...,"frontend_files":N,"findings":N,"mechanical_issues":N,"unresolved_visual_recommendations":N}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
     findings 为 0 才是 clean，否则 issues_found；不带 plan 字段
   Claude 宿主且 Codex 可用 ─▶ 轻量 Codex 设计检查：litmus、硬性拒绝、最多 5 条发现，缓存搜索，5 分钟
        └─ 出错 ─▶ 简单说明后继续

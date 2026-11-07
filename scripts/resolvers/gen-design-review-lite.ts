@@ -34,12 +34,12 @@ function codexDesignCheck(): string {
 
 ### Codex design check (automatic when available)
 
-Probe with \`bun \${PARAX_ROOT}/bin/parax-codex.ts probe\`. Exit 0 is available; any other result
+Probe with \`bun "\${PARAX_ROOT}/bin/parax-codex.ts" probe\`. Exit 0 is available; any other result
 skips this check with a short note. When available, run one read-only lightweight design check on
 this diff through the existing adapter, which uses reasoning effort \`high\` and \`web_search="cached"\`:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-codex.ts run consult high <<'PARAX_DESIGN_LITE'
+CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run consult high <<'PARAX_DESIGN_LITE'
 Review the git diff on this branch for design quality. Answer each of these 7 litmus checks with YES or NO: ${litmus} List every hard rejection that applies: ${rejections}. Then give at most the 5 most important design findings, each citing file:line.
 PARAX_DESIGN_LITE
 \`\`\`
@@ -64,7 +64,7 @@ Run this section only when the Ship diff touches frontend files. A diff with onl
 tests, or generated metadata skips it and writes no ledger row.
 
 This is a static source pass, not a browser review. First run
-\`bun \${PARAX_ROOT}/bin/parax-design.ts system check\`:
+\`bun "\${PARAX_ROOT}/bin/parax-design.ts" system check\`:
 
 - Exit zero with \`status:"missing"\`: the project has no design system; check against general design
   principles.
@@ -117,7 +117,7 @@ After the static checks and classification, and before any Codex check below, wr
 branch-scoped row:
 
 \`\`\`bash
-echo '{"type":"design-review-lite","status":"<clean|issues_found>","frontend_files":N,"findings":N,"mechanical_issues":N,"unresolved_visual_recommendations":N}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"design-review-lite","status":"<clean|issues_found>","frontend_files":N,"findings":N,"mechanical_issues":N,"unresolved_visual_recommendations":N}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
 \`\`\`
 
 Substitute every placeholder from this pass. \`findings\` is the total of this static pass: AUTO-FIX,

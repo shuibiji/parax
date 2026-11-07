@@ -11,7 +11,7 @@
 ## Flow
 
 ```text
-bun ${PARAX_ROOT}/bin/parax-base-branch.ts
+bun "${PARAX_ROOT}/bin/parax-base-branch.ts"
   平台：origin 地址 ─▶ 认不出看 gh／glab 登录 ─▶ 两个都确认不了就记为 unknown，直接从 git symbolic-ref 开始
   依次尝试：已开的 PR/MR 的目标分支（只用对应平台的工具）─▶ 仓库默认分支 ─▶ git symbolic-ref refs/remotes/origin/HEAD
            ─▶ origin/main ─▶ origin/master ─▶ 都不行就用 main
@@ -29,6 +29,8 @@ codex ─▶ 标题是 “Step 0.5 — Resolve the base branch”：把实际分
 | codex | codex Skill 专用说明 | `genBaseBranchDetect("codex")`（`:49`） | `test/gen-base-branch-detect.test.ts`：codex 专用说明要求代入基线 |
 | 其他 | 通用版说明 | `genBaseBranchDetect(...)` | `test/gen-base-branch-detect.test.ts`：通用版的查找顺序和两行输出 |
 | 平台判定 | 地址、再看登录、两个都确认不了就记为 unknown；认出后只用对应工具 | `bin/parax-base-branch.ts` | 三种平台结果 |
+| 已识别平台的基线查询 | 先取该平台PR/MR的目标分支，再取仓库默认分支；命中即返回，查不到转Git回退 | `bin/parax-base-branch.ts` | 对照平台查询顺序及失败出口 |
+| 平台未知或平台查询失败 | 依次取origin/HEAD、origin/main、origin/master，命中即返回；都查不到则用main | `bin/parax-base-branch.ts` | 对照Git回退顺序；隔离执行所有命令不可用时的unknown/main出口 |
 
 ## Dependencies
 

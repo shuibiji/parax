@@ -69,7 +69,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     {
         file: "scripts/resolvers/gen-counter-evidence.ts", exports: ["genCounterEvidence"],
         guards: ["test/gen-counter-evidence.test.ts"],
-        upstream: "parax-unique",
+        upstream: "compared",
     },
     {
         file: "scripts/resolvers/gen-design-runtime.ts", exports: ["genDesignRuntime", "genDesignSetup", "genDesignShotgunLoop", "genDesignOutsideVoices", "genUXPrinciples"],

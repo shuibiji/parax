@@ -132,7 +132,7 @@ describe("learning prose validation", () => {
     });
 
     test("accepts letter cases and rejects spaces in learning keys", () => {
-        expect(WRITE_PROSE).toMatch(/lowercase letters, digits, hyphens, and underscores only/);
+        expect(WRITE_PROSE).toMatch(/letters, digits, hyphens, and underscores only/);
         expect(logLearning({...baseRecord, key: "Wiring-Probe", confidence: 8}).code).toBe(0);
         expect(logLearning({...baseRecord, key: "wiring probe", confidence: 8}).code).not.toBe(0);
         expect(logLearning({...baseRecord, key: "wiring_probe-2", confidence: 8}).code).toBe(0);

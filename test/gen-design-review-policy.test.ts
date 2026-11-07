@@ -12,7 +12,7 @@ import {genBrowserCapabilityProbe} from "../scripts/resolvers/gen-browser-capabi
 describe("gen-design-review-policy", () => {
     test("verifies actual target and after images in the existing finding", () => {
         const output = genDesignReviewPolicy("claude");
-        expect(output).toContain('parax-design.ts verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"');
+        expect(output).toContain('parax-design.ts" verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"');
         expect(output).toContain("score is at least 70 and there is no high-severity difference");
         expect(output).toContain("`pass:false` means a mismatch");
         expect(output).toContain("invalid response means unverified");
@@ -45,7 +45,7 @@ describe("gen-design-review-policy", () => {
         const output = genDesignReviewPolicy("claude");
         expect(output).toContain("Read only references the user actually selects");
         expect(output).toContain("not an approved image or a substitute for the running page");
-        expect(output).toContain('parax-design.ts finalized read "<exact-design-dir>"');
+        expect(output).toContain('parax-design.ts" finalized read "<exact-design-dir>"');
         expect(output).toContain("Source fixes require a clean worktree and separate authorization");
         expect(output).toContain("report-only\nskips source, test, CI and documentation writes");
         expect(output).toContain("never create it just for this Review");
@@ -57,12 +57,12 @@ describe("gen-design-review-policy", () => {
     });
 
     test.each([
-        ["", 0, ["goto", "viewport 375 812", "screenshot", "viewport 768 1024", "screenshot", "viewport 1280 720", "screenshot", "snapshot", "console", "network"]],
+        ["", 0, ["goto", "viewport 375 812", "screenshot --full-page", "viewport 768 1024", "screenshot --full-page", "viewport 1280 720", "screenshot --full-page", "snapshot", "console", "network"]],
         ["goto", 1, ["goto"]],
         ["viewport", 1, ["goto", "viewport 375 812"]],
-        ["screenshot", 1, ["goto", "viewport 375 812", "screenshot"]],
+        ["screenshot", 1, ["goto", "viewport 375 812", "screenshot --full-page"]],
     ] as const)("the generated capture command stops at a failed %s", (failAt, status, calls) => {
-        const root = mkdtempSync(join(tmpdir(), "gen-design-review-capture-"));
+        const root = mkdtempSync(join(tmpdir(), "gen design review capture "));
         try {
             const log = join(root, "calls.txt");
             mkdirSync(join(root, "bin"));
@@ -71,7 +71,8 @@ describe("gen-design-review-policy", () => {
  */
 import {appendFileSync} from "node:fs";
 const [command, ...rest] = process.argv.slice(2);
-appendFileSync(${JSON.stringify(log)}, [command, ...(command === "viewport" ? rest : [])].join(" ") + "\\n");
+const recorded = command === "viewport" ? rest : rest.filter((argument) => argument.startsWith("--"));
+appendFileSync(${JSON.stringify(log)}, [command, ...recorded].join(" ") + "\\n");
 process.exit(command === process.env.FAIL_AT ? 1 : 0);
 `);
             const command = [...genDesignReviewPolicy("claude").matchAll(/```bash\n([\s\S]*?)```/g)]

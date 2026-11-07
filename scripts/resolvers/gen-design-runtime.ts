@@ -27,7 +27,7 @@ this built-in skill is available. Save or copy its selected result to that item'
         : `Check the Codex image backend with \`command -v codex\`. For each complete brief, run:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts imagegen \\
+bun "\${PARAX_ROOT}/bin/parax-design.ts" imagegen \\
   --brief "<complete confirmed brief>" \\
   --output "<exact target image path>" || exit $?
 \`\`\`
@@ -126,8 +126,8 @@ updating Taste. The same confirmation can cover rejection and its reason; reuse 
 than asking again. This may happen before any final choice, including before regeneration:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts taste rejected "<exact rejected image path>" --reason "<confirmed reason>" || exit $?
-bun \${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
+bun "\${PARAX_ROOT}/bin/parax-design.ts" taste rejected "<exact rejected image path>" --reason "<confirmed reason>" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-design.ts" taste show || exit $?
 \`\`\`
 
 Omit \`--reason\` when no reason was confirmed. Only actual \`fonts: ...; colors: ...; layouts: ...;
@@ -141,7 +141,7 @@ Only after this round's strict approval read succeeds, handle Taste before retur
 Read the current preferences:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
+bun "\${PARAX_ROOT}/bin/parax-design.ts" taste show || exit $?
 \`\`\`
 
 When the approved choice conflicts with an existing strong preference, explain the conflict and ask
@@ -150,8 +150,8 @@ time: keep the saved approval and write no Taste. Update, or no conflict: record
 exact selected PNG and read it back:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts taste approved "<exact approved image path>" --reason "<confirmed reason>" || exit $?
-bun \${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
+bun "\${PARAX_ROOT}/bin/parax-design.ts" taste approved "<exact approved image path>" --reason "<confirmed reason>" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-design.ts" taste show || exit $?
 \`\`\`
 
 The same optional-reason and actual-dimension rules apply. Reading an existing approval as input does
@@ -168,7 +168,7 @@ selection retain those identities. ${keepsDeclinedImage
         : "Publish only after each listed item passed the steps above:"}
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts compare \\
+bun "\${PARAX_ROOT}/bin/parax-design.ts" compare \\
   --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" --serve || exit $?
 \`\`\`
 
@@ -205,7 +205,7 @@ or submit there and tell this conversation when finished. Include the URL on eve
 Board works, do not ask for another chat preference. After the user responds, read:
 
 \`\`\`bash
-DESIGN_FEEDBACK=$(bun \${PARAX_ROOT}/bin/parax-design.ts feedback read "$_DESIGN_DIR" "$BOARD_ID") || exit $?
+DESIGN_FEEDBACK=$(bun "\${PARAX_ROOT}/bin/parax-design.ts" feedback read "$_DESIGN_DIR" "$BOARD_ID") || exit $?
 printf '%s\\n' "$DESIGN_FEEDBACK"
 \`\`\`
 
@@ -233,9 +233,9 @@ retain the same source analysis, regenerate at the same retained target paths wi
 generation rule above, and inspect again. Update \`_DESIGN_IMAGES\` only from the resulting retained list. Render without a new publication:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts compare \\
+bun "\${PARAX_ROOT}/bin/parax-design.ts" compare \\
   --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" || exit $?
-bun \${PARAX_ROOT}/bin/parax-design.ts board reload \\
+bun "\${PARAX_ROOT}/bin/parax-design.ts" board reload \\
   "$_DESIGN_DIR" "$BOARD_ID" --open "$BOARD_URL" || exit $?
 \`\`\`
 
@@ -275,8 +275,8 @@ Use Write at that exact path with only these three fields:
 Then write and strictly read:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts approval write "$_DESIGN_DIR" "$DESIGN_APPROVAL_INPUT" || exit $?
-DESIGN_APPROVAL=$(bun \${PARAX_ROOT}/bin/parax-design.ts approval read "$_DESIGN_DIR") || exit $?
+bun "\${PARAX_ROOT}/bin/parax-design.ts" approval write "$_DESIGN_DIR" "$DESIGN_APPROVAL_INPUT" || exit $?
+DESIGN_APPROVAL=$(bun "\${PARAX_ROOT}/bin/parax-design.ts" approval read "$_DESIGN_DIR") || exit $?
 printf '%s\\n' "$DESIGN_APPROVAL"
 \`\`\`
 
@@ -400,7 +400,7 @@ the same complete current Plan and design questions above.
    blind answer. Assign the complete serialized prompt to that variable in the same Bash call:
 
 \`\`\`bash
-printf '%s' "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 bun \${PARAX_ROOT}/bin/parax-codex.ts run review high
+printf '%s' "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review high
 \`\`\`
 
 The adapter uses cached search and allows ten minutes. Wait for its terminal JSON; only
@@ -446,7 +446,7 @@ audit row. Set \`issues_found\` when any usable output raised a design issue, ot
 \`\`\`bash
 DESIGN_OUTSIDE_VOICES_INPUT='{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}'
 printf '%s' "$DESIGN_OUTSIDE_VOICES_INPUT" |
-  bun \${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices${planOnly ? ' "$PLAN_FILE"' : ""} || exit $?
+  bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write-design-outside-voices${planOnly ? ' "$PLAN_FILE"' : ""} || exit $?
 \`\`\`
 ${planOnly ? "" : `
 ${review ? "Use it for standalone review. Only if an exact formal Plan was read," : "The command above is for root output. In Plan-output mode,"} use this command instead with the same
@@ -454,7 +454,7 @@ closed input; execute exactly one of the two:
 
 \`\`\`bash
 printf '%s' "$DESIGN_OUTSIDE_VOICES_INPUT" |
-  bun \${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices "$PLAN_FILE" || exit $?
+  bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write-design-outside-voices "$PLAN_FILE" || exit $?
 \`\`\`
 `}
 Consume the writer's strict readback. TypeScript derives type, timestamp, and current short commit,
@@ -464,7 +464,7 @@ holds this ordinary audit row. It is not a Dashboard, Report, or completion-gate
 If a confirmed write lacks its read result, finish the shared reader:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
+bun "\${PARAX_ROOT}/bin/parax-review-log.ts" read || exit $?
 \`\`\`
 
 Match the retained source, status, and applicable Plan. Do not replay a successful or unconfirmed

@@ -2,6 +2,9 @@
  * @fileoverview 验证规划复核共享协议的宿主、阶段和结果分支
  */
 import {describe, expect, test} from "bun:test";
+import {mkdtempSync, rmSync, symlinkSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
 import {FILESYSTEM_BOUNDARY, genPlanningVoicePass, genPlanningVoicePreflight, PLANNING_VOICE_PHASES, PLANNING_VOICE_SOURCE} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 
@@ -16,6 +19,49 @@ function flat(value: string): string {
 }
 
 describe("planning voice protocol", () => {
+    test("every generated command keeps the complete script path as one shell argument", () => {
+        const standalone = {...ctx, skillName: "plan-review"};
+        const outputs = [genPlanningVoicePreflight(ctx), genPlanningVoicePreflight(standalone),
+            genPlanningVoicePass(ctx, "plan-review"), genPlanningVoicePass(standalone, "plan-review")];
+        const commands = outputs.flatMap((output) => Array.from(
+            output.matchAll(/`((?:CODEX_TIMEOUT_MS=\d+ )?bun [^`\n]+)`/g), (match) => match[1]!,
+        ));
+        expect(commands).toHaveLength(8);
+        const runtime = "/runtime with spaces";
+        for (const command of commands) {
+            const result = Bun.spawnSync(["bash", "-c", `bun() {
+    printf '%s\\n' "$@"
+}
+${command}`], {
+                env: {...process.env, PARAX_ROOT: runtime,
+                    OUTSIDE_VOICE_PROMPT_FILE: "/dev/null", CONTEXTUAL_PROMPT_FILE: "/dev/null"},
+                stdout: "pipe", stderr: "pipe",
+            });
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            const script = command.includes("parax-config.ts") ? "parax-config.ts" : "parax-codex.ts";
+            expect(result.stdout.toString().split("\n")[0]).toBe(join(runtime, "bin", script));
+        }
+    });
+
+    test.each(["autoplan", "plan-review"])("%s configuration read runs through a spaced installation path", (skillName) => {
+        const output = genPlanningVoicePreflight({...ctx, skillName});
+        const command = /`(bun [^`\n]+ get codex_reviews)`/.exec(output)?.[1];
+        expect(command).toBeDefined();
+        const home = mkdtempSync(join(tmpdir(), "parax-planning-command-"));
+        try {
+            const runtime = join(home, "runtime with spaces");
+            symlinkSync(join(import.meta.dir, ".."), runtime);
+            const env: Record<string, string | undefined> = {...process.env, HOME: home, TMPDIR: home,
+                CLAUDE_CONFIG_DIR: join(home, "claude"), CODEX_HOME: join(home, "codex"), PARAX_ROOT: runtime};
+            delete env.PARAX_STATE_ROOT;
+            const result = Bun.spawnSync(["bash", "-c", command!], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stdout.toString()).toBe("enabled");
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
+    });
+
     test("Claude preflight respects the switch and probe exitCode", () => {
         const output = genPlanningVoicePreflight(ctx);
         expect(output).toContain("If `disabled`, do not probe or invoke Codex");
@@ -31,7 +77,7 @@ describe("planning voice protocol", () => {
     });
     test("engineering describes one Codex attempt with Claude only as fallback", () => {
         const output = genPlanningVoicePass({...ctx, skillName: "plan-eng-review"}, "plan-eng-review");
-        const codex = output.indexOf('parax-codex.ts run review high < "$OUTSIDE_VOICE_PROMPT_FILE"');
+        const codex = output.indexOf('parax-codex.ts" run review high < "$OUTSIDE_VOICE_PROMPT_FILE"');
         const fallback = output.indexOf("Only if Codex is unavailable or its attempt fails, times out, or returns empty output");
         expect(codex).toBeGreaterThan(-1);
         expect(fallback).toBeGreaterThan(codex);
@@ -47,9 +93,9 @@ describe("planning voice protocol", () => {
     });
     test.each(["plan-review", "plan-eng-review"])("%s announces the standard step and how to turn it off before probing", (skillName) => {
         const output = flat(genPlanningVoicePreflight({...ctx, skillName}));
-        const notice = output.indexOf("Running the outside voice automatically (standard step). Disable: `bun ${PARAX_ROOT}/bin/parax-config.ts set codex_reviews disabled`.");
+        const notice = output.indexOf('Running the outside voice automatically (standard step). Disable: `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews disabled`.');
         expect(notice).toBeGreaterThan(-1);
-        expect(output.indexOf("parax-codex.ts probe")).toBeGreaterThan(notice);
+        expect(output.indexOf('parax-codex.ts" probe')).toBeGreaterThan(notice);
     });
 
     test("standalone reviews start from the filesystem boundary and truncate a Plan over 30KB", () => {
@@ -79,7 +125,7 @@ describe("planning voice protocol", () => {
             expect(output).toContain(`source: ${source}`);
         }
         expect(output).toContain("Do not include the blind reviewer's output");
-        expect(output).toContain('`CODEX_TIMEOUT_MS=600000 bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$CONTEXTUAL_PROMPT_FILE"`');
+        expect(output).toContain('`CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$CONTEXTUAL_PROMPT_FILE"`');
         expect(output).toContain("Bash timeout 720000");
         expect(flat(output)).toContain("Only a complete, non-empty Claude result is usable.");
         expect(flat(output)).toContain("Codex disabled, with a usable blind Claude result: `[codex-disabled]`, `source: subagent-only`.");

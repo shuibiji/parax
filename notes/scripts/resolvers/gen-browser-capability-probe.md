@@ -9,7 +9,7 @@
 ## Flow
 
 ```text
-bun ${PARAX_ROOT}/bin/parax-browser.ts status   ← 入口检查一次；用户同意准备后再复查一次；可用后不重复检查
+bun "${PARAX_ROOT}/bin/parax-browser.ts" status   ← 入口检查一次；用户同意准备后再复查一次；可用后不重复检查
 读 JSON 的 available
  ├─ true ─▶ 继续，本次运行不再检查
  └─ false ─▶ 报告返回的 reason，问用户是否现在准备浏览器自动化（推荐准备）

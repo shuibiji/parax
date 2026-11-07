@@ -3,7 +3,7 @@
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genDesignHtmlPolicy} from "../scripts/resolvers/gen-design-html-policy.ts";
@@ -24,10 +24,12 @@ afterEach(() => {
 function fixture() {
     const root = mkdtempSync(join(tmpdir(), "gen-design-html-"));
     roots.push(root);
+    const runtime = join(root, "runtime with spaces");
+    symlinkSync(ROOT, runtime);
     const repo = join(root, "repo");
     const state = join(root, "state");
     const env: Record<string, string> = {...process.env as Record<string, string>, HOME: join(root, "home"), PARAX_STATE_ROOT: state,
-        TMPDIR: join(root, "tmp"), PARAX_ROOT: ROOT,
+        TMPDIR: join(root, "tmp"), PARAX_ROOT: runtime,
         GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
         GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.test"};
     for (const path of [repo, env.HOME!, env.TMPDIR!, join(state, "tmp")]) {
@@ -118,8 +120,8 @@ describe("gen-design-html-policy", () => {
             expect(output).toContain(row);
         }
         expect(text).toContain("The writer derives `html_file`, `date`, and current `branch`, and saves exactly those ten fields.");
-        const write = output.indexOf("parax-design.ts finalized write \"$DESIGN_DIR\"");
-        const read = output.indexOf("parax-design.ts finalized read \"$DESIGN_DIR\"");
+        const write = output.indexOf("parax-design.ts\" finalized write \"$DESIGN_DIR\"");
+        const read = output.indexOf("parax-design.ts\" finalized read \"$DESIGN_DIR\"");
         expect(write).toBeGreaterThan(-1);
         expect(read).toBeGreaterThan(write);
     });
@@ -140,7 +142,7 @@ describe("gen-design-html-policy", () => {
         const fx = fixture();
         const blocks = [...genDesignHtmlPolicy("claude").matchAll(/```bash\n([\s\S]*?)```/g)]
             .map((match) => match[1]!)
-            .filter((value) => value.includes("parax-design.ts finalized write"));
+            .filter((value) => value.includes("parax-design.ts\" finalized write"));
         expect(blocks).toHaveLength(1);
         const save = blocks[0]!.replace("<validated-staged-output>", fx.staged);
         const saved = run(fx, save.replace("<input.json>", fx.input));

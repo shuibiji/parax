@@ -3,7 +3,7 @@
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genDesignSystemPolicy} from "../scripts/resolvers/gen-design-system-policy.ts";
@@ -40,8 +40,9 @@ function fixture() {
     roots.push(root);
     const repo = join(root, "repo");
     const state = join(root, "state");
+    symlinkSync(ROOT, join(root, "runtime with spaces"), "dir");
     const env: Record<string, string> = {...process.env as Record<string, string>, HOME: join(root, "home"), PARAX_STATE_ROOT: state,
-        TMPDIR: join(root, "tmp"), PARAX_ROOT: ROOT,
+        TMPDIR: join(root, "tmp"), PARAX_ROOT: join(root, "runtime with spaces"),
         GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
         GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.test"};
     for (const path of [repo, env.HOME!, env.TMPDIR!, join(state, "tmp")]) {
@@ -155,26 +156,26 @@ describe("generated design system commands", () => {
         const input = join(fx.state, "tmp", "system.json");
         writeFileSync(input, JSON.stringify(SYSTEM));
         const target = join(fx.repo, "DESIGN.md");
-        const preview = JSON.parse(ok(fx, block(output, "parax-design.ts system render").replace("<managed-design-system-input.json>", input)));
+        const preview = JSON.parse(ok(fx, block(output, 'parax-design.ts" system render').replace("<managed-design-system-input.json>", input)));
         expect(preview).toMatchObject({status: "preview", target});
         expect(preview.content).toContain(DECISION_ROW);
         expect(existsSync(target)).toBe(false);
-        const write = block(output, "parax-design.ts system write")
+        const write = block(output, 'parax-design.ts" system write')
             .replace("<same-managed-design-system-input.json>", input)
             .replace('DESIGN_APPROVAL_RUN_DIR="<exact-approved-design-directory>"', approval === "image" ? `DESIGN_APPROVAL_RUN_DIR="${fx.design}"` : "DESIGN_SYSTEM_TEXT_APPROVED=true");
         expect(JSON.parse(ok(fx, write))).toEqual({changed: true, approvalMode: approval === "image" ? "run" : "text"});
-        expect(JSON.parse(ok(fx, block(output, "parax-design.ts system check")))).toMatchObject({status: "canonical", target, content: preview.content});
+        expect(JSON.parse(ok(fx, block(output, 'parax-design.ts" system check')))).toMatchObject({status: "canonical", target, content: preview.content});
     });
 
     test.each(["text", "image"])("consultation Plan output with %s approval stages, reads back, then publishes only the selected Plan", (approval) => {
         const fx = fixture();
         const output = genDesignSystemPolicy("consultation");
         const env: Record<string, string> = {PLAN_FILE: fx.plan};
-        const prepared = ok(fx, block(output, "parax-plan.ts prepare-revision"), env);
+        const prepared = ok(fx, block(output, 'parax-plan.ts" prepare-revision'), env);
         env.PLAN_TEMP = prepared.split("\n").find((line) => line.startsWith("PLAN_TEMP="))!.slice("PLAN_TEMP=".length);
         env.DESIGN_PROPOSAL_INPUT = join(fx.state, "tmp", "proposal.json");
         writeFileSync(env.DESIGN_PROPOSAL_INPUT, JSON.stringify(SYSTEM));
-        const staged = last(ok(fx, block(output, "parax-plan.ts replace-design-proposal"), env));
+        const staged = last(ok(fx, block(output, 'parax-plan.ts" replace-design-proposal'), env));
         expect(staged.proposedDesign).toContain(DECISION_ROW);
         expect(staged.approvedDesignDirection).toBeNull();
         let direction: string | null = null;
@@ -182,17 +183,17 @@ describe("generated design system commands", () => {
             direction = `${fx.design}\n${join(fx.design, "variant-A.png")}\nKeep the compact recovery action.\n`;
             env.DESIGN_DIRECTION_INPUT = join(fx.state, "tmp", "direction.txt");
             writeFileSync(env.DESIGN_DIRECTION_INPUT, direction);
-            expect(last(ok(fx, block(output, "parax-plan.ts replace-design-direction"), env)).approvedDesignDirection).toBe(direction);
+            expect(last(ok(fx, block(output, 'parax-plan.ts" replace-design-direction'), env)).approvedDesignDirection).toBe(direction);
         }
         expect(readFileSync(fx.plan, "utf8")).toBe(BASE);
-        const published = last(ok(fx, block(output, "parax-plan.ts publish-revision"), env));
+        const published = last(ok(fx, block(output, 'parax-plan.ts" publish-revision'), env));
         expect(published).toMatchObject({planPath: fx.plan, proposedDesign: staged.proposedDesign, approvedDesignDirection: direction});
         expect(existsSync(join(fx.repo, "DESIGN.md"))).toBe(false);
     });
 
     test.each(["html", "review"])("%s publish block exits nonzero when the writer fails while the reader would succeed", (mode) => {
         const fx = fixture();
-        const publish = block(genDesignSystemPolicy(mode), "parax-design.ts system write")
+        const publish = block(genDesignSystemPolicy(mode), 'parax-design.ts" system write')
             .replace("<same-managed-system-input.json>", join(fx.state, "tmp", "missing-system.json"));
         expect(JSON.parse(ok(fx, publish.trim().split("\n").at(-1)!))).toMatchObject({status: "missing"});
         const result = spawnSync("bash", ["-u", "-o", "pipefail", "-c", publish], {cwd: fx.repo, env: fx.env, encoding: "utf8", timeout: 30_000});

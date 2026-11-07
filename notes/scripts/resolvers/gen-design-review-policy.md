@@ -4,13 +4,13 @@
 
 `scripts/resolvers/gen-design-review-policy.ts`：生成真实运行页面的设计审计规则。
 
-占位不带参数；生成时从构建上下文取宿主名，只转交给 [Browser Capability Probe](gen-browser-capability-probe.md)，由它给出对应宿主的浏览器能力探测。运行页面必需，Plan 与原型不是前置要求，只读取用户实际选用的参考。审查模式只决定检查范围，不代表获得使用凭证、执行破坏性操作或修改源码的授权。逐页响应式检查使用 375×812、768×1024、1280×720 三个视口截图；问题和修复前后的截图按对应状态取证。
+占位不带参数；生成时从构建上下文取宿主名，只转交给 [Browser Capability Probe](gen-browser-capability-probe.md)，由它给出对应宿主的浏览器能力探测。运行页面必需，Plan 与原型不是前置要求，只读取用户实际选用的参考。审查模式只决定检查范围，不代表获得使用凭证、执行破坏性操作或修改源码的授权。逐页响应式检查使用 375×812、768×1024、1280×720 三个视口各截整页；问题和修复前后的截图按对应状态取证。
 
 ## Flow
 
 ```text
 选择真实 URL；特性分支没给 URL 时按分支改动定范围（Diff-aware）→ 明确模式 → 读取选定参考
-创建本次报告 → 逐页三个视口截图和真实交互
+创建本次报告 → 逐页在三个视口截取整页并做真实交互
 受阻 → 同一会话 handoff → 用户确认 → resume 成功才继续
 每确认一个问题 → 分配本报告内唯一编号，连同实际截图立即写入 → 阶段正文和本轮修复前评分
 Regression，或其他模式发现同一 URL 已有历史基准结果 → 本轮审查完成后读取并核对选定的历史基准结果（baseline，同一 URL）→ 比较各类等级变化、新增和已解决的问题
@@ -28,7 +28,7 @@ report-only → 不改源码，不做修复后复查；未修问题按实际原�
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 五种模式 | 覆盖范围不同，安全边界相同 | Full：5–8 页，全部维度、响应式截图和关键流程；Quick：首页加两个关键页，只做第一印象、设计系统提取和缩减清单；Deep：10–15 页，覆盖范围内每个交互流程；Diff-aware：特性分支没给 URL 时，按分支改动对应的页面和共享设计影响定范围；Regression：做完本轮完整审查后，与选定的历史基准结果（baseline）比较；其他模式发现同一 URL 已有历史基准结果时，同样在审查完成后比较 | 五分支和权限 |
-| 响应式截图 | 逐页三个视口；问题和修复前后按对应状态取证 | 375×812、768×1024、1280×720 | 视口和截图路径 |
+| 响应式截图 | 逐页在三个视口截取整页；问题和修复前后按对应状态取证 | 375×812、768×1024、1280×720 | 视口、整页范围和截图路径 |
 | 参考 | Plan、approval、finalized 各按其真实含义 | 严格读；原型源码不等于批准图 | 读取命令 |
 | 登录受阻 | 不复制凭证或导出存储 | handoff、等待确认、resume；仍受阻继续等 | 认证边界 |
 | 报告写入 | 先建报告，发现边查边写 | report-create/finding/section；实际截图且不覆盖引用 | 命令顺序和截图规则 |
@@ -43,7 +43,7 @@ report-only → 不改源码，不做修复后复查；未修问题按实际原�
 
 ## Target Verification
 
-两图核验使用 `bun ${PARAX_ROOT}/bin/parax-design.ts verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"`。输入只有准确目标图与真实截图。
+两图核验使用 `bun "${PARAX_ROOT}/bin/parax-design.ts" verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"`。输入只有准确目标图与真实截图。
 
 接口复用 Codex 图片比较执行逻辑和真实认证边界，读取两张实际图片，比较布局、字体、颜色、间距和元素，忽略抗锯齿等渲染微差；使用 Codex 比较执行器，调用时使用缓存搜索（`web_search="cached"`），不在本工具复制凭证。
 

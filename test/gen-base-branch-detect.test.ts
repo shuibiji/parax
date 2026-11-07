@@ -2,15 +2,41 @@
  * @fileoverview 验证基线分支探测的通用版和 Codex 版
  */
 import {describe, expect, test} from "bun:test";
+import {mkdirSync, mkdtempSync, rmSync, symlinkSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 
 import {genBaseBranchDetect} from "../scripts/resolvers/gen-base-branch-detect.ts";
 
 describe("genBaseBranchDetect", () => {
+    test.each(["review", "codex"])("%s generated command runs through a spaced installation path", (skillName) => {
+        const command = /```bash\n([\s\S]*?)```/.exec(genBaseBranchDetect(skillName))?.[1]?.trim();
+        expect(command).toBeDefined();
+        const home = mkdtempSync(join(tmpdir(), "parax-base-command-"));
+        try {
+            const runtime = join(home, "runtime with spaces");
+            const commands = join(home, "commands");
+            mkdirSync(commands);
+            symlinkSync(join(import.meta.dir, ".."), runtime);
+            symlinkSync(process.execPath, join(commands, "bun"));
+            const result = Bun.spawnSync([Bun.which("bash")!, "-c", command!], {
+                cwd: home,
+                env: {HOME: home, TMPDIR: home, PATH: commands, PARAX_ROOT: runtime,
+                    CLAUDE_CONFIG_DIR: join(home, "claude"), CODEX_HOME: join(home, "codex")},
+                stdout: "pipe", stderr: "pipe",
+            });
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stdout.toString()).toBe("PLATFORM: unknown\nBASE_BRANCH: main\n");
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
+    });
+
     test("Codex must substitute the real base into its prompts", () => {
         const output = genBaseBranchDetect("codex");
         expect(output.startsWith("## Step 0.5 — Resolve the base branch")).toBe(true);
         expect(output).toContain("do NOT leave `<base>` literal");
-        expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-base-branch.ts");
+        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-base-branch.ts"');
     });
 
     test("other Skills get the lookup order and both output lines", () => {
@@ -28,6 +54,6 @@ describe("genBaseBranchDetect", () => {
         expect(order.every((position) => position > -1)).toBe(true);
         expect([...order].sort((a, b) => a - b)).toEqual(order);
         expect(output).toContain("It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.");
-        expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-base-branch.ts");
+        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-base-branch.ts"');
     });
 });

@@ -9,7 +9,7 @@
 ## Flow
 
 ```text
-printf '%s' '<JSON>' | bun ${PARAX_ROOT}/bin/parax-learning.ts log
+printf '%s' '<JSON>' | bun "${PARAX_ROOT}/bin/parax-learning.ts" log
  ├─ 退出 0 ─▶ 使用真实返回说明保存成功
  └─ 非 0 ─▶ 保留输入和实际错误，先停下必须依赖本次保存成功的后续步骤；保存结果未确认，不自动重复写入
             → 用经验读取接口核实同一 type、key 和内容

@@ -14,7 +14,7 @@ export function genCaptureLearnings(skillName: string): string {
     return `_Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 \`\`\`bash
-printf '%s' '\{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"${skillName}","files":["path/to/file"]\}' | bun \${PARAX_ROOT}/bin/parax-learning.ts log
+printf '%s' '\{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"${skillName}","files":["path/to/file"]\}' | bun "\${PARAX_ROOT}/bin/parax-learning.ts" log
 \`\`\`
 
 Exit zero confirms that the command saved the learning. On a non-zero exit, retain the input and

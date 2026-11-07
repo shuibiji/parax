@@ -2,6 +2,7 @@
  * @fileoverview 验证退出计划模式前的自查在规划评审和通用版的差异
  */
 import {describe, expect, test} from "bun:test";
+import {spawnSync} from "node:child_process";
 
 import {genExitPlanModeGate} from "../scripts/resolvers/gen-exit-plan-mode-gate.ts";
 
@@ -42,6 +43,24 @@ describe("genExitPlanModeGate", () => {
         expect(output).toContain("a Runs / Status / Findings table and a VERDICT line (CODEX / CROSS-MODEL absorbed when applicable)");
         expect(output).toContain("Confirm `parax-review-log.ts write` succeeded and `parax-review-log.ts read` succeeded at least once.");
         expect(output).toContain("A successfully validated empty array is the optional no-review state");
+    });
+
+    test("keeps the plan reader script path as one shell argument", () => {
+        const command = genExitPlanModeGate("codex").match(/`(bun [^`]+read-published "\$PLAN_FILE")`/)?.[1];
+        expect(command).toBeDefined();
+        const root = "/runtime with spaces";
+        const plan = "/plans/selected plan.md";
+        const result = spawnSync("bash", ["-u", "-o", "pipefail", "-c", `bun() {
+    printf '%s\\n' "$@"
+}
+${command}`], {
+            env: {...process.env, PARAX_ROOT: root, PLAN_FILE: plan},
+            encoding: "utf8",
+        });
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout.trim().split("\n")).toEqual([
+            `${root}/bin/parax-plan.ts`, "read-published", plan,
+        ]);
     });
 
     test("a broken ledger blocks exit in both versions", () => {

@@ -3,7 +3,7 @@
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
@@ -35,8 +35,9 @@ function fixture() {
     const repo = join(root, "repo");
     const state = join(root, "state");
     const bin = join(root, "fake-bin");
+    symlinkSync(ROOT, join(root, "runtime with spaces"), "dir");
     const env: Record<string, string> = {...process.env as Record<string, string>, HOME: join(root, "home"), PARAX_STATE_ROOT: state,
-        TMPDIR: join(root, "tmp"), PARAX_ROOT: ROOT, PATH: `${bin}:${process.env.PATH}`,
+        TMPDIR: join(root, "tmp"), PARAX_ROOT: join(root, "runtime with spaces"), PATH: `${bin}:${process.env.PATH}`,
         GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
         GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.test"};
     for (const path of [repo, env.HOME!, env.TMPDIR!, bin]) {
@@ -138,10 +139,10 @@ describe("gen-design-runtime", () => {
         expect(genDesignRuntime(ctx, mode)).toBe(`${genDesignSetup(ctx)}\n\n${genDesignShotgunLoop(ctx)}`);
     });
     test("keeps the imagegen backend on both hosts", () => {
-        expect(genDesignSetup(ctx)).toContain("parax-design.ts imagegen");
+        expect(genDesignSetup(ctx)).toContain('parax-design.ts" imagegen');
         const output = genDesignSetup({...ctx, hostName: "codex"});
         expect(output).toContain("current Codex host's `$imagegen`");
-        expect(output).not.toContain("parax-design.ts imagegen");
+        expect(output).not.toContain('parax-design.ts" imagegen');
     });
     test("only Shotgun may remove an explicitly rejected failed item", () => {
         expect(genDesignSetup({...ctx, skillName: "design-shotgun"})).toContain("Only after explicit user agreement");
@@ -188,8 +189,8 @@ describe("gen-design-runtime", () => {
         const consume = output.indexOf("consume and delete only the current request after retaining its full");
         const remove = output.indexOf('rm -- "$_DESIGN_DIR/feedback-pending.json"');
         const regenerate = output.indexOf("Merge confirmed feedback into each complete brief");
-        const compare = output.indexOf('parax-design.ts compare \\\n  --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" || exit $?');
-        const reload = output.indexOf("parax-design.ts board reload");
+        const compare = output.indexOf('parax-design.ts" compare \\\n  --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" || exit $?');
+        const reload = output.indexOf('parax-design.ts" board reload');
         expect(consume).toBeGreaterThan(-1);
         expect(remove).toBeGreaterThan(consume);
         expect(regenerate).toBeGreaterThan(remove);
@@ -332,8 +333,8 @@ describe("gen-design-runtime", () => {
         for (const source of ["codex+subagent", "codex-only", "subagent-only", "unavailable"]) {
             expect(output).toContain(`\`${source}\``);
         }
-        expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices \"$PLAN_FILE\" || exit $?");
-        expect(output.includes("bun ${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices || exit $?")).toBe(skillName !== "plan-design-review");
+        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-review-log.ts" write-design-outside-voices "$PLAN_FILE" || exit $?');
+        expect(output.includes('bun "${PARAX_ROOT}/bin/parax-review-log.ts" write-design-outside-voices || exit $?')).toBe(skillName !== "plan-design-review");
     });
     test.each(["claude", "codex"])("%s PDR distinguishes automatic Autoplan image choices from standalone feedback", (hostName) => {
         const output = genDesignShotgunLoop({...ctx, skillName: "plan-design-review", hostName}).replace(/\s+/g, " ");
@@ -399,20 +400,20 @@ describe("generated design runtime commands", () => {
         expect(board.sourceDir).toBe(fx.design);
         env.BOARD_ID = board.id;
         env.BOARD_URL = board.url;
-        const read = block(loop, "parax-design.ts feedback read");
+        const read = block(loop, 'parax-design.ts" feedback read');
         expect(JSON.parse(ok(fx, read, env))).toBeNull();
         const ratings = {A: 0, B: 0, C: 0};
         const pending = {preferred: null, ratings, comments: {}, overall: "Keep compact rows", regenerated: true, regenerateAction: "more_like_C"};
         expect((await post(board.url, pending)).status).toBe(200);
         expect(JSON.parse(ok(fx, read, env))).toMatchObject({...pending, boardId: board.id});
         if (shotgun) {
-            const rejected = last(ok(fx, block(loop, "parax-design.ts taste rejected")
+            const rejected = last(ok(fx, block(loop, 'parax-design.ts" taste rejected')
                 .replace("<exact rejected image path>", images[0]!).replace("<confirmed reason>", "Needs clearer recovery")));
             expect(rejected.sessions.at(-1)).toMatchObject({action: "rejected", variant: images[0], reason: "Needs clearer recovery"});
         }
         ok(fx, block(loop, 'rm -- "$_DESIGN_DIR/feedback-pending.json"'));
         expect(existsSync(join(fx.design, "feedback-pending.json"))).toBe(false);
-        expect(last(ok(fx, block(loop, "parax-design.ts board reload"), env))).toEqual({reloaded: true});
+        expect(last(ok(fx, block(loop, 'parax-design.ts" board reload'), env))).toEqual({reloaded: true});
         expect(readFileSync(fx.opened, "utf8").trim().split("\n")).toEqual([board.url, board.url]);
         const final = {preferred: "C", ratings: {...ratings, C: 5}, comments: {C: "Keep recovery"}, overall: null, regenerated: false};
         expect((await post(board.url, final)).status).toBe(200);
@@ -420,13 +421,13 @@ describe("generated design runtime commands", () => {
         const input = marker(ok(fx, block(loop, "design-approval.XXXXXXXX.json")), "DESIGN_APPROVAL_INPUT");
         const confirmed = {approved_variant: "C", feedback: "Keep recovery", screen: "Sample queue"};
         writeFileSync(input, JSON.stringify(confirmed));
-        const approval = last(ok(fx, block(loop, "parax-design.ts approval write"), {DESIGN_APPROVAL_INPUT: input}));
+        const approval = last(ok(fx, block(loop, 'parax-design.ts" approval write'), {DESIGN_APPROVAL_INPUT: input}));
         expect(approval).toMatchObject({...confirmed, branch: "main"});
         expect(Object.keys(approval)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
         expect(JSON.parse(readFileSync(join(fx.design, "approved.json"), "utf8"))).toEqual(approval);
         const taste = join(fx.project, "taste-profile.json");
         if (shotgun) {
-            const approved = last(ok(fx, block(loop, "parax-design.ts taste approved")
+            const approved = last(ok(fx, block(loop, 'parax-design.ts" taste approved')
                 .replace("<exact approved image path>", images[2]!).replace("<confirmed reason>", "fonts: IBM Plex Sans")));
             expect(approved.sessions.at(-1)).toMatchObject({action: "approved", variant: images[2], reason: "fonts: IBM Plex Sans"});
             expect(approved.dimensions.fonts.approved[0]).toMatchObject({value: "IBM Plex Sans", approved_count: 1});
@@ -467,7 +468,7 @@ console.error("Synthetic Codex stderr");
         const input = marker(ok(fx, block(loop, "design-approval.XXXXXXXX.json")), "DESIGN_APPROVAL_INPUT");
         const choice = {approved_variant: "C", feedback: "Automatic Taste choice: C keeps recovery visible.", screen: "Sample queue"};
         writeFileSync(input, JSON.stringify(choice));
-        const approval = last(ok(fx, block(loop, "parax-design.ts approval write"), {DESIGN_APPROVAL_INPUT: input}));
+        const approval = last(ok(fx, block(loop, 'parax-design.ts" approval write'), {DESIGN_APPROVAL_INPUT: input}));
         expect(approval).toMatchObject({...choice, branch: "main"});
         expect(Object.keys(approval)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
         expect(JSON.parse(readFileSync(join(fx.design, "approved.json"), "utf8"))).toEqual(approval);
@@ -488,7 +489,7 @@ console.log(JSON.stringify({status: "ok", agent_text: "Synthetic design result"}
         const prompt = "Complete current Plan\nRequirement finding: keep recovery visible.\nLiteral $value and 'quotes'.";
         expect(JSON.parse(ok(fx, command, {DESIGN_CHECK_PROMPT: prompt}))).toEqual({status: "ok", agent_text: "Synthetic design result"});
         expect(JSON.parse(readFileSync(recorded, "utf8"))).toEqual({
-            args: [join(ROOT, "bin/parax-codex.ts"), "run", "review", "high"], timeout: "600000", input: prompt,
+            args: [join(fx.env.PARAX_ROOT!, "bin/parax-codex.ts"), "run", "review", "high"], timeout: "600000", input: prompt,
         });
     });
 

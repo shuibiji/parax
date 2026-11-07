@@ -23,7 +23,7 @@ not an approved image or a substitute for the running page. Read its complete so
 creating the audit:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts finalized read "<exact-design-dir>"
+bun "\${PARAX_ROOT}/bin/parax-design.ts" finalized read "<exact-design-dir>"
 \`\`\`
 
 Choose one explicit mode:
@@ -51,7 +51,7 @@ for actual coverage limits and reference descriptions; do not put descriptions i
 The \`pages\` list describes the agreed scope. This creates the dated report and screenshots directory:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts audit report-create "<scope-input.json>"
+bun "\${PARAX_ROOT}/bin/parax-design.ts" audit report-create "<scope-input.json>"
 \`\`\`
 
 Use the returned \`reportPath\` for every subsequent operation. A non-zero report command stops the
@@ -62,18 +62,18 @@ authentication persists across projects. Use an absolute \`--profile\` only when
 production CLI, not ad-hoc Playwright scripts:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-browser.ts goto "<exact-running-url>" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-browser.ts" goto "<exact-running-url>" || exit $?
 for DESIGN_AUDIT_VIEWPORT in 375x812 768x1024 1280x720
 do
   DESIGN_AUDIT_WIDTH="\${DESIGN_AUDIT_VIEWPORT%x*}"
   DESIGN_AUDIT_HEIGHT="\${DESIGN_AUDIT_VIEWPORT#*x}"
-  bun \${PARAX_ROOT}/bin/parax-browser.ts viewport "\${DESIGN_AUDIT_WIDTH}" "\${DESIGN_AUDIT_HEIGHT}" || exit $?
-  bun \${PARAX_ROOT}/bin/parax-browser.ts screenshot \\
+  bun "\${PARAX_ROOT}/bin/parax-browser.ts" viewport "\${DESIGN_AUDIT_WIDTH}" "\${DESIGN_AUDIT_HEIGHT}" || exit $?
+  bun "\${PARAX_ROOT}/bin/parax-browser.ts" screenshot --full-page \\
     "<report-dir>/screenshots/<unique-report-page-state>-\${DESIGN_AUDIT_WIDTH}x\${DESIGN_AUDIT_HEIGHT}.png" || exit $?
 done
-bun \${PARAX_ROOT}/bin/parax-browser.ts snapshot || exit $?
-bun \${PARAX_ROOT}/bin/parax-browser.ts console || exit $?
-bun \${PARAX_ROOT}/bin/parax-browser.ts network || exit $?
+bun "\${PARAX_ROOT}/bin/parax-browser.ts" snapshot || exit $?
+bun "\${PARAX_ROOT}/bin/parax-browser.ts" console || exit $?
+bun "\${PARAX_ROOT}/bin/parax-browser.ts" network || exit $?
 \`\`\`
 
 If the existing browser session already opens the target page, continue without handoff or another
@@ -83,10 +83,10 @@ command arguments. An external CDP browser stays open in its existing context; d
 cookies or storage, or restart it for handoff:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-browser.ts handoff "Complete the blocked browser step, then return here"
-bun \${PARAX_ROOT}/bin/parax-browser.ts state
+bun "\${PARAX_ROOT}/bin/parax-browser.ts" handoff "Complete the blocked browser step, then return here"
+bun "\${PARAX_ROOT}/bin/parax-browser.ts" state
 # After the user confirms completion:
-bun \${PARAX_ROOT}/bin/parax-browser.ts resume
+bun "\${PARAX_ROOT}/bin/parax-browser.ts" resume
 \`\`\`
 
 Stop and wait while handoff reports \`waiting\`; do not claim the user completed the step. Continue only
@@ -116,7 +116,7 @@ semantic input is a JSON object: a new finding needs \`title\`, \`impact\`, \`ca
 actually changed. The writer owns headings, field labels, and screenshot validation:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts audit report-finding "<report-path>" "<FINDING-NNN>" "<finding-input.json>"
+bun "\${PARAX_ROOT}/bin/parax-design.ts" audit report-finding "<report-path>" "<FINDING-NNN>" "<finding-input.json>"
 \`\`\`
 
 For completed phases, write only that section's semantic JSON \`{"body":"..."}\`. The permitted
@@ -124,7 +124,7 @@ body sections are First Impression, Inferred Design System, Interaction Flows, C
 and Quick Wins. Regression takes \`categories\`, \`newFindings\`, and \`resolvedFindings\` instead:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts audit report-section "<report-path>" "<completed-section>" "<section-input.json>"
+bun "\${PARAX_ROOT}/bin/parax-design.ts" audit report-section "<report-path>" "<completed-section>" "<section-input.json>"
 \`\`\`
 
 In Phase 6 write real baseline grades and rationale. In the final audit update only final grades; the
@@ -132,7 +132,7 @@ writer preserves the Phase 6 columns. Supply \`designScore\`, \`aiSlopScore\`, a
 \`categoryGrades\`, and \`rationale\` in the scores JSON:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts audit report-scores "<report-path>" baseline "<scores-input.json>"
+bun "\${PARAX_ROOT}/bin/parax-design.ts" audit report-scores "<report-path>" baseline "<scores-input.json>"
 \`\`\`
 
 For Regression, and in any other mode when this project already has an earlier baseline for the same
@@ -142,20 +142,20 @@ baseline for another URL is not comparable. Compare category grade changes, new 
 findings, and write the Regression section:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts audit baseline-read "<selected-old-baseline.json>"
+bun "\${PARAX_ROOT}/bin/parax-design.ts" audit baseline-read "<selected-old-baseline.json>"
 \`\`\`
 
 Then persist this round's six-field baseline:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts audit baseline-write "<report-path>"
+bun "\${PARAX_ROOT}/bin/parax-design.ts" audit baseline-write "<report-path>"
 \`\`\`
 
 During the final page recheck, when a target image was generated for a finding, compare that exact target
 against the actual after screenshot of the same page and state:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"
+bun "\${PARAX_ROOT}/bin/parax-design.ts" verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"
 \`\`\`
 
 It uses the existing Codex image comparison and authentication boundary.
@@ -174,7 +174,7 @@ deferred with its actual reason, and write final scores only when they were actu
 After the final browser audit, when final scores were actually assessed:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts audit report-scores "<report-path>" final "<final-scores-input.json>"
+bun "\${PARAX_ROOT}/bin/parax-design.ts" audit report-scores "<report-path>" final "<final-scores-input.json>"
 \`\`\`
 
 For authorized fixes, confirm an issue from browser evidence before editing. Handle one issue at a
@@ -189,11 +189,11 @@ calculates Summary and PR Summary from the report, strictly re-reads them, and w
 index pointing to the same report. Re-read the exact report before communicating any results:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts audit report-finalize "<report-path>"
+bun "\${PARAX_ROOT}/bin/parax-design.ts" audit report-finalize "<report-path>"
 \`\`\`
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts audit report-read "<report-path>"
+bun "\${PARAX_ROOT}/bin/parax-design.ts" audit report-read "<report-path>"
 \`\`\`
 
 The report must link actual screenshots, findings, fixes, remaining decisions, scores, and regression

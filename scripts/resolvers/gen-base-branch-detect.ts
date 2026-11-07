@@ -10,7 +10,7 @@ branch this work targets (the PR/MR target branch, or the repo's default branch
 when no PR/MR exists):
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-base-branch.ts
+bun "\${PARAX_ROOT}/bin/parax-base-branch.ts"
 \`\`\`
 
 The command tries, in order: the open PR/MR's target branch (gh/glab), the
@@ -31,7 +31,7 @@ name first (do NOT leave \`<base>\` literal — an unresolved base makes \`merge
 the diff, and therefore the review gate, meaningless):
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-base-branch.ts
+bun "\${PARAX_ROOT}/bin/parax-base-branch.ts"
 \`\`\`
 
 The command tries the open PR/MR's target branch (gh/glab), the repo's default branch,

@@ -28,7 +28,7 @@ describe("genDesignReviewLite", () => {
 
     test("handles the three design system check results", () => {
         const text = flat(CLAUDE);
-        expect(text).toContain("`bun ${PARAX_ROOT}/bin/parax-design.ts system check`");
+        expect(text).toContain("`bun \"${PARAX_ROOT}/bin/parax-design.ts\" system check`");
         expect(text).toContain("Exit zero with `status:\"missing\"`: the project has no design system; check against general design principles.");
         expect(text).toContain("Exit zero with `status:\"canonical\"`: check every item against the returned complete design system");
         expect(text).toContain("do not report anything it explicitly approves.");
@@ -70,19 +70,19 @@ describe("genDesignReviewLite", () => {
 
     test("writes one branch-scoped row with findings before the Codex check", () => {
         const text = flat(CLAUDE);
-        expect(CLAUDE).toContain("echo '{\"type\":\"design-review-lite\",\"status\":\"<clean|issues_found>\",\"frontend_files\":N,\"findings\":N,\"mechanical_issues\":N,\"unresolved_visual_recommendations\":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write");
+        expect(CLAUDE).toContain("echo '{\"type\":\"design-review-lite\",\"status\":\"<clean|issues_found>\",\"frontend_files\":N,\"findings\":N,\"mechanical_issues\":N,\"unresolved_visual_recommendations\":N}' | bun \"${PARAX_ROOT}/bin/parax-review-log.ts\" write");
         expect(text).toContain("`findings` is the total of this static pass: AUTO-FIX, ASK, and visual recommendations all count.");
         expect(text).toContain("`mechanical_issues` is the number of mechanical defects actually fixed when the row is written");
         expect(text).toContain("`status` is `clean` only when `findings` is 0, otherwise `issues_found`. The row omits `plan`.");
         expect(text).toContain("later Codex findings go to the same disposition and are never written back into it.");
         expect(CLAUDE).not.toContain("\"plan\":");
-        expect(CLAUDE.indexOf("parax-review-log.ts write")).toBeLessThan(CLAUDE.indexOf("### Codex design check"));
+        expect(CLAUDE.indexOf("parax-review-log.ts\" write")).toBeLessThan(CLAUDE.indexOf("### Codex design check"));
     });
 
     test("Claude runs one non-blocking read-only Codex check through the adapter and Codex hosts get none", () => {
         const text = flat(CLAUDE);
-        expect(CLAUDE).toContain("bun ${PARAX_ROOT}/bin/parax-codex.ts probe");
-        expect(CLAUDE).toContain("bun ${PARAX_ROOT}/bin/parax-codex.ts run consult high <<'PARAX_DESIGN_LITE'");
+        expect(CLAUDE).toContain("bun \"${PARAX_ROOT}/bin/parax-codex.ts\" probe");
+        expect(CLAUDE).toContain("CODEX_TIMEOUT_MS=300000 bun \"${PARAX_ROOT}/bin/parax-codex.ts\" run consult high <<'PARAX_DESIGN_LITE'");
         expect(text).toContain("uses reasoning effort `high` and `web_search=\"cached\"`");
         expect(text).toContain("Use Bash timeout 360000, above the adapter's internal 300000ms clock.");
         expect(text).toContain("Then give at most the 5 most important design findings, each citing file:line.");
@@ -110,25 +110,26 @@ describe("genDesignReviewLite", () => {
     });
 
     test("the generated Codex check sends its prompt to the adapter through standard input", () => {
-        const block = /```bash\n(bun \$\{PARAX_ROOT\}\/bin\/parax-codex\.ts run[\s\S]*?)```/.exec(CLAUDE)![1]!;
-        const runtime = mkdtempSync(join(tmpdir(), "parax-lite-runtime-"));
+        const block = /```bash\n(CODEX_TIMEOUT_MS=300000 bun "\$\{PARAX_ROOT\}\/bin\/parax-codex\.ts" run[\s\S]*?)```/.exec(CLAUDE)![1]!;
+        const runtime = mkdtempSync(join(tmpdir(), "parax lite runtime "));
         try {
             mkdirSync(join(runtime, "bin"));
             writeFileSync(join(runtime, "bin", "parax-codex.ts"), `const input = await Bun.stdin.text();
-await Bun.write(${JSON.stringify(join(runtime, "call.json"))}, JSON.stringify({args: process.argv.slice(2), input}));
+await Bun.write(${JSON.stringify(join(runtime, "call.json"))}, JSON.stringify({args: process.argv.slice(2), input, timeout: process.env.CODEX_TIMEOUT_MS}));
 `);
             const result = Bun.spawnSync(["bash", "-c", block], {
                 cwd: runtime,
-                env: {...process.env, PARAX_ROOT: runtime},
+                env: {...process.env, PARAX_ROOT: runtime, CODEX_TIMEOUT_MS: "600000"},
                 stdout: "pipe",
                 stderr: "pipe",
             });
             expect(result.exitCode, result.stderr.toString()).toBe(0);
-            const call = JSON.parse(readFileSync(join(runtime, "call.json"), "utf8")) as {args: string[]; input: string};
+            const call = JSON.parse(readFileSync(join(runtime, "call.json"), "utf8")) as {args: string[]; input: string; timeout: string};
             expect(call.args).toEqual(["run", "consult", "high"]);
             expect(call.input).toContain("Review the git diff on this branch for design quality.");
             expect(call.input).toContain("7. Would the design still feel premium with all decorative shadows removed?");
             expect(call.input).toContain("each citing file:line.");
+            expect(call.timeout).toBe("300000");
         } finally {
             rmSync(runtime, {recursive: true, force: true});
         }

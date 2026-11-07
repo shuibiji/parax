@@ -68,7 +68,7 @@ function productionPromptPair(unique: string): VoicePromptPair {
  */
 function productionCodexCommand(contextualPath: string): string {
     const command = PLAN_REVIEW_PROTOCOL.match(
-        /`((?:CODEX_TIMEOUT_MS=\d+ )?bun \$\{PARAX_ROOT\}\/bin\/parax-codex\.ts run [^`]+)`/,
+        /`((?:CODEX_TIMEOUT_MS=\d+ )?bun "\$\{PARAX_ROOT\}\/bin\/parax-codex\.ts" run [^`]+)`/,
     )?.[1];
     if (!command) {
         throw new Error("plan-review protocol has no Codex command");

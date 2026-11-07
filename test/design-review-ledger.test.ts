@@ -21,7 +21,7 @@ const dirs: string[] = [];
 function ledgerCommands(text: string, type: string): string[] {
     return text.split("\n")
         .map((line) => line.trim())
-        .filter((line) => line.includes(`\"type\":\"${type}\"`) && line.includes("parax-review-log.ts write"));
+        .filter((line) => line.includes(`\"type\":\"${type}\"`) && line.includes("parax-review-log.ts\" write"));
 }
 
 /**

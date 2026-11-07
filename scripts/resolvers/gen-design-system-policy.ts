@@ -45,7 +45,7 @@ In root-output mode, render the complete candidate with the same semantic input:
 
 \`\`\`bash
 DESIGN_SYSTEM_STAGED="<managed-design-system-input.json>" \\
-  bun \${PARAX_ROOT}/bin/parax-design.ts system render
+  bun "\${PARAX_ROOT}/bin/parax-design.ts" system render
 \`\`\`
 
 Require success and \`status:"preview"\`. Retain its complete content and exact target.
@@ -62,7 +62,7 @@ retain the successful image, approval, and Taste while waiting. Do not publish a
 \`\`\`bash
 DESIGN_SYSTEM_STAGED="<same-managed-design-system-input.json>" \\
 DESIGN_APPROVAL_RUN_DIR="<exact-approved-design-directory>" \\
-bun \${PARAX_ROOT}/bin/parax-design.ts system write
+bun "\${PARAX_ROOT}/bin/parax-design.ts" system write
 \`\`\`
 
 For confirmed text-only output, replace the approval-directory variable with
@@ -73,15 +73,15 @@ failed writer, or mismatched readback stops publication at the actual error.
 **Plan output:** publish only the exact selected \`PLAN_FILE\`. Prepare after final confirmation:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 \`\`\`
 
 Retain the returned exact \`PLAN_TEMP\`, then execute:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts replace-design-proposal "$PLAN_TEMP" "$DESIGN_PROPOSAL_INPUT" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" replace-design-proposal "$PLAN_TEMP" "$DESIGN_PROPOSAL_INPUT" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 \`\`\`
 
 Compare \`proposedDesign\` with the complete confirmed proposal and ordered decision history. The
@@ -92,8 +92,8 @@ directory and PNG, confirmed feedback, specific typography/color/spacing values,
 direction constraints. Do not include an outer Plan heading. Then execute:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-plan.ts replace-design-direction "$PLAN_TEMP" "$DESIGN_DIRECTION_INPUT" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" replace-design-direction "$PLAN_TEMP" "$DESIGN_DIRECTION_INPUT" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 \`\`\`
 
 Compare \`approvedDesignDirection\` with the same image and confirmed constraints. The text-only path
@@ -101,8 +101,8 @@ preserves the existing image-direction node and creates no new visual approval. 
 stops before publishing. Once all applicable readbacks match:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE" || exit $?
 \`\`\`
 
 Verify the published path, complete proposed system, and applicable direction, then clear consumed
@@ -120,7 +120,7 @@ The decision contains \`date\`, \`decision\`, and \`rationale\`. ${DECISION_INPU
 formal headings. Keep every still-valid choice; the writer preserves and appends Decisions Log rows.
 
 \`\`\`bash
-DESIGN_SYSTEM_STAGED="<managed-system-input.json>" bun \${PARAX_ROOT}/bin/parax-design.ts system render
+DESIGN_SYSTEM_STAGED="<managed-system-input.json>" bun "\${PARAX_ROOT}/bin/parax-design.ts" system render
 \`\`\`
 
 Show its complete returned \`content\` and exact target, then obtain final document confirmation.
@@ -128,8 +128,8 @@ If the user requests changes, revise and show the full preview again. Publish th
 
 \`\`\`bash
 DESIGN_SYSTEM_STAGED="<same-managed-system-input.json>" DESIGN_SYSTEM_TEXT_APPROVED=true \\
-bun \${PARAX_ROOT}/bin/parax-design.ts system write || exit $?
-bun \${PARAX_ROOT}/bin/parax-design.ts system check
+bun "\${PARAX_ROOT}/bin/parax-design.ts" system write || exit $?
+bun "\${PARAX_ROOT}/bin/parax-design.ts" system check
 \`\`\`
 
 Require successful writes and exact complete-content readback against the approved preview.
@@ -146,7 +146,7 @@ unconfirmed, check it with \`system check\` first and do not repeat the write au
 ${mode === "consultation" ? "Use the project-root result already obtained during intake through this parser:" : "Check the project-root artifact through the production parser:"}
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-design.ts system check
+bun "\${PARAX_ROOT}/bin/parax-design.ts" system check
 \`\`\`
 
 Exit zero with \`status:"missing"\` is the optional no-data state. Exit zero with

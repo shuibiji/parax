@@ -12,7 +12,7 @@ import {genDesignReviewPolicy} from "../scripts/resolvers/gen-design-review-poli
 // 浏览器能力门禁标题
 const HEADING = "### Browser capability gate";
 // 浏览器能力权威探测命令
-const STATUS_COMMAND = "bun ${PARAX_ROOT}/bin/parax-browser.ts status";
+const STATUS_COMMAND = 'bun "${PARAX_ROOT}/bin/parax-browser.ts" status';
 
 /**
  * 统计文本中的逐字命中次数
@@ -37,7 +37,7 @@ describe("Browser capability policy", () => {
     test("places the gate before the audit report and the first browser action in both consumers", () => {
         for (const policy of [genDesignReviewPolicy("claude"), genDesignHtmlPolicy("claude")]) {
             expect(occurrences(policy, HEADING)).toBe(1);
-            const firstAction = [...policy.matchAll(/parax-browser\.ts (\S+)/g)].find((match) => match[1] !== "status")!;
+            const firstAction = [...policy.matchAll(/parax-browser\.ts"? (\S+)/g)].find((match) => match[1] !== "status")!;
             expect(policy.indexOf(STATUS_COMMAND)).toBeGreaterThan(-1);
             expect(policy.indexOf(STATUS_COMMAND)).toBeLessThan(firstAction.index!);
         }

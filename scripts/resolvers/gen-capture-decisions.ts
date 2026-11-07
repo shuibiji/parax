@@ -12,20 +12,20 @@ const DECISION_WRITE = `For each durable decision, serialize this JSON shape as 
 Use \`scope:"branch"\` for a decision that applies only to the current branch, or \`scope:"issue"\` with an explicit \`issue\` value for an issue-only decision. In the same Bash call, assign the exact serialized string to \`DECISION_JSON\`, then run:
 
 \`\`\`bash
-printf '%s' "$DECISION_JSON" | bun \${PARAX_ROOT}/bin/parax-decision.ts write
+printf '%s' "$DECISION_JSON" | bun "\${PARAX_ROOT}/bin/parax-decision.ts" write
 \`\`\`
 
 When a decision replaces an active row, pass that row's exact id through \`supersede\` instead:
 
 \`\`\`bash
-printf '%s' "$DECISION_JSON" | bun \${PARAX_ROOT}/bin/parax-decision.ts supersede "<target-id>"
+printf '%s' "$DECISION_JSON" | bun "\${PARAX_ROOT}/bin/parax-decision.ts" supersede "<target-id>"
 \`\`\`
 
 Pass the serialized JSON straight to the command. A successful write returns the decision event it actually saved, as JSON.`;
 
 // 读取有效快照的命令
 const READ_ACTIVE = `\`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-decision.ts read-active
+bun "\${PARAX_ROOT}/bin/parax-decision.ts" read-active
 \`\`\``;
 
 /**
@@ -72,7 +72,7 @@ After the accepted Plan is published and the Plan Review Ledger is written succe
 Use the actual mode, accepted scope count or held/reduced scope result, and final verdict. Then write it:
 
 \`\`\`bash
-if ! printf '%s' "$DECISION_JSON" | bun \${PARAX_ROOT}/bin/parax-decision.ts write; then
+if ! printf '%s' "$DECISION_JSON" | bun "\${PARAX_ROOT}/bin/parax-decision.ts" write; then
   printf '%s\\n' 'Decision Log write failed; the published Plan remains valid.' >&2
 fi
 \`\`\`

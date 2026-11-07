@@ -2,7 +2,7 @@
  * @fileoverview 验证经验记录命令、取值规则、失败处理和记录标准
  */
 import {describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync} from "node:fs";
+import {mkdtempSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -14,7 +14,7 @@ describe("genCaptureLearnings", () => {
     test("pipes one record with the current skill name into the learning command", () => {
         expect(OUTPUT).toContain("printf '%s' '{\"type\":\"TYPE\",\"key\":\"short-key\"");
         expect(OUTPUT).toContain("\"skill\":\"plan\"");
-        expect(OUTPUT).toContain("| bun ${PARAX_ROOT}/bin/parax-learning.ts log");
+        expect(OUTPUT).toContain("| bun \"${PARAX_ROOT}/bin/parax-learning.ts\" log");
     });
 
     test("lists the accepted types, sources and confidence range", () => {
@@ -47,7 +47,9 @@ describe("generated learning log command", () => {
         const root = join(import.meta.dir, "..");
         const home = mkdtempSync(join(tmpdir(), "parax-capture-learnings-run-"));
         try {
-            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: root};
+            const runtime = join(home, "runtime with spaces");
+            symlinkSync(root, runtime);
+            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: runtime};
             delete env.PARAX_STATE_ROOT;
             const block = [...genCaptureLearnings("plan").matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!.trim());
             expect(block).toHaveLength(1);

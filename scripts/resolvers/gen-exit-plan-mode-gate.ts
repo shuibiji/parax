@@ -38,7 +38,7 @@ against a diff), skip every check below.
 With a selected Plan, run this self-check before calling ExitPlanMode. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
-1. Run \`bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"\` after the most
+1. Run \`bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"\` after the most
    recent report publication and retain the returned strict snapshot.
 2. Use that snapshot's \`body\` to confirm there is exactly one \`## PARAX REVIEW REPORT\` section.
 3. Confirm \`## PARAX REVIEW REPORT\` is the final \`## \` section and there is no
