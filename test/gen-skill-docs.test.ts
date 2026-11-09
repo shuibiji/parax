@@ -87,12 +87,12 @@ describe("renderTemplate", () => {
 
 describe("skillPreambleContractErrors", () => {
     test("accepts a template that matches the fixed tier", () => {
-        expect(skillPreambleContractErrors("---\npreamble-tier: 1\n---\n{{PREAMBLE}}\n", "learn")).toEqual([]);
+        expect(skillPreambleContractErrors("---\npreamble-tier: 2\n---\n{{PREAMBLE}}\n", "learn")).toEqual([]);
     });
 
     test("reports a tier mismatch and a wrong placeholder count", () => {
-        const errors = skillPreambleContractErrors("---\npreamble-tier: 2\n---\nno placeholder\n", "learn");
-        expect(errors).toContain("learn: expected preamble-tier 1, found 2");
+        const errors = skillPreambleContractErrors("---\npreamble-tier: 1\n---\nno placeholder\n", "learn");
+        expect(errors).toContain("learn: expected preamble-tier 2, found 1");
         expect(errors).toContain("learn: expected 1 PREAMBLE placeholder, found 0");
     });
 

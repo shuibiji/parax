@@ -9,6 +9,7 @@ import {
     readFileSync,
     rmSync,
     statSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -628,7 +629,9 @@ describe("standalone Plan Review records", () => {
         const prepare = blocks.find((block) => block.includes("prepare-revision"))!;
         const publish = blocks.find((block) => block.includes("publish-revision"))!;
         expect(prepare).not.toContain("publish-revision");
-        const env = [`PLAN_FILE=${plan}`, `REPORT_TEMP=${reportTemp}`, `PARAX_ROOT=${ROOT}`];
+        const runtime = join(home, "runtime with spaces");
+        symlinkSync(ROOT, runtime, "dir");
+        const env = [`PLAN_FILE=${plan}`, `REPORT_TEMP=${reportTemp}`, `PARAX_ROOT=${runtime}`];
         const prepared = run(repo, home, ["env", ...env, "bash", "-c", prepare]);
         expect(prepared.status, prepared.stderr).toBe(0);
         const planTemp = outputValue(prepared.stdout, "PLAN_TEMP");
@@ -657,7 +660,9 @@ describe("standalone Plan Review records", () => {
         const blocks = [...genPlanFileReviewReport("plan-eng-review").matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
         const prepare = blocks.find((block) => block.includes("prepare-revision"))!;
         const publish = blocks.find((block) => block.includes("publish-revision"))!;
-        const env = [`PLAN_FILE=${plan}`, `REVIEW_REPORT_TEMP=${output.reportPath}`, `PARAX_ROOT=${ROOT}`];
+        const runtime = join(home, "runtime with spaces");
+        symlinkSync(ROOT, runtime, "dir");
+        const env = [`PLAN_FILE=${plan}`, `REVIEW_REPORT_TEMP=${output.reportPath}`, `PARAX_ROOT=${runtime}`];
         const prepared = run(repo, home, ["env", ...env, "bash", "-c", prepare]);
         expect(prepared.status, prepared.stderr).toBe(0);
         expect(readFileSync(plan, "utf8")).not.toContain("## PARAX REVIEW REPORT");

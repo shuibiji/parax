@@ -11,8 +11,8 @@
 ## Flow
 
 ```text
-有确认的内容 ─▶ 给非空字符串
-没有 ─▶ 给 null
+有确认的内容，且不只是重复已定内容 ─▶ 给非空字符串
+没有确认内容，或只是重复已定内容 ─▶ 给 null
 TypeScript 省略 null 字段，按固定顺序渲染有内容的节；后来修订时加了内容的字段也按这个顺序出现
 不编内容，不输出空节，不用 None. 之类的占位
 ```
@@ -22,8 +22,8 @@ TypeScript 省略 null 字段，按固定顺序渲染有内容的节；后来修
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 字段表 | 15 个字段、标题和顺序固定 | `genPlanSections`（`:11`） | `test/gen-plan-sections.test.ts`：字段和标题与 Plan 代码一致 |
-| 字段有内容 | 非空字符串 | 同上 | `test/gen-plan-sections.test.ts`：null 和占位规则 |
-| 字段没内容 | null，渲染时省略 | 同上 | 同上 |
+| 字段有确认内容，且不只是重复已定内容 | 非空字符串 | 同上 | `test/gen-plan-sections.test.ts`：null 和占位规则 |
+| 字段没有确认内容，或只是重复已定内容 | null，渲染时省略 | 同上 | 同上 |
 
 ## Dependencies
 

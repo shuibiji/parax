@@ -18,9 +18,10 @@ const CLI = join(ROOT, "bin/parax-review-log.ts");
 function ledgerRepo(): {directory: string; env: Record<string, string>; plan: string; planPath: string} {
     const directory = mkdtempSync(join(tmpdir(), "review-log-generated-"));
     const env = {...process.env, HOME: join(directory, "home"), TMPDIR: join(directory, "tmp"),
-        PARAX_STATE_ROOT: join(directory, "state"), PARAX_ROOT: ROOT} as Record<string, string>;
+        PARAX_STATE_ROOT: join(directory, "state"), PARAX_ROOT: join(directory, "runtime with spaces")} as Record<string, string>;
     mkdirSync(env.HOME!, {recursive: true});
     mkdirSync(env.TMPDIR!, {recursive: true});
+    symlinkSync(ROOT, env.PARAX_ROOT!, "dir");
     for (const args of [
         ["init", "-q", "-b", "main"],
         ["-c", "user.name=Generator Test", "-c", "user.email=generator@example.test", "commit", "--allow-empty", "-qm", "seed"],
@@ -66,6 +67,7 @@ describe("gen-parax-review-log", () => {
         expect(output).toContain('"phase":"plan-case-review"');
         expect(output).toContain('"unresolved":N,"issues_found":N');
         expect(output).toContain("Only after the independent CASE, Plan, phase tasks and accepted TODOs");
+        expect(output).toContain('- `via` — omit it for standalone Case records. For an Autoplan Case main record, add `"via":"autoplan"` to the JSON sent to this same `write` command.');
         expect(output).toContain("No usable\nresult means no outside record");
         expect(output).not.toContain('"mode":');
         expect(output).not.toContain('"initial_score":');
@@ -95,6 +97,7 @@ describe("gen-parax-review-log", () => {
         const flat = output.replace(/\s+/g, " ");
         expect(flat).toContain("Both are integers from 0–10.");
         expect(flat).toContain("No UI writes no row. Retain the actual success result.");
+        expect(flat).toContain("Only after the required record is confirmed saved, continue with the shared Dashboard and Report from these frozen values.");
         expect(flat).toContain("Status is `clean` when `overall_score >= 8` and `unresolved = 0`; otherwise `issues_open`.");
         expect(output).not.toContain("approved_mockup_run_ids");
     });
@@ -184,6 +187,46 @@ describe("gen-parax-review-log", () => {
             rmSync(directory, {recursive: true, force: true});
         }
     });
+    test.each([undefined, "autoplan"])("Case ledger preserves its invocation source (%s)", (via) => {
+        const {directory, env, plan, planPath} = ledgerRepo();
+        try {
+            const input = {type: "plan-case-review", plan, status: "issues_found",
+                unresolved: 1, issues_found: 2, ...(via === undefined ? {} : {via})};
+            const written = Bun.spawnSync([process.execPath, CLI, "write"], {
+                cwd: directory, env, stdin: Buffer.from(JSON.stringify(input)),
+                stdout: "pipe", stderr: "pipe",
+            });
+            expect(written.exitCode, written.stderr.toString()).toBe(0);
+            const returned = JSON.parse(written.stdout.toString());
+            const records = readLedger(directory, env);
+            expect(records).toHaveLength(1);
+            expect(records[0]).toMatchObject(input);
+            expect(records).toEqual(returned.records);
+            if (via === undefined) {
+                expect(records[0]).not.toHaveProperty("via");
+            } else {
+                expect(records[0]?.via).toBe("autoplan");
+                const rejected = Bun.spawnSync([process.execPath, CLI, "write"], {
+                    cwd: directory, env, stdin: Buffer.from(JSON.stringify({...input, via: "ship"})),
+                    stdout: "pipe", stderr: "pipe",
+                });
+                expect(rejected.exitCode).toBe(1);
+                expect(rejected.stderr.toString()).toContain("via must be one of: autoplan");
+                expect(readLedger(directory, env)).toEqual(records);
+            }
+            const rendered = Bun.spawnSync([process.execPath, CLI, "render-report", planPath,
+                "--review", "plan-case-review", "--cross-model", ""], {
+                cwd: directory, env, stdout: "pipe", stderr: "pipe",
+            });
+            expect(rendered.exitCode, rendered.stderr.toString()).toBe(0);
+            const dashboard = JSON.parse(rendered.stdout.toString()).dashboard as string;
+            const row = dashboard.split("\n").find((line) => line.startsWith("| Plan Case Review |"));
+            expect(row).toContain(`| issues_found; 2 issues; 1 unresolved${via === undefined ? "" : " (via /autoplan)"} |`);
+        } finally {
+            rmSync(directory, {recursive: true, force: true});
+        }
+    });
+
     test.each(["plan-review", "plan-eng-review"])("%s retains outside-only unresolved decisions and critical gaps", (type) => {
         const {directory, env, plan, planPath} = ledgerRepo();
         try {

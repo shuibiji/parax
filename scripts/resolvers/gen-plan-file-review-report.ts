@@ -4,7 +4,7 @@
 
 // 两种报告版本共用的发布失败处理
 const PUBLISH_FAILURE = `If a publication command fails, keep this run's input and the error, then read the exact Plan with
-\`bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"\` to check whether the report was
+\`bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"\` to check whether the report was
 published as intended. Confirmed published: do not redo it. Confirmed not published: keep the failure,
 and once its cause is resolved, finish only the unfinished publication steps, at most once; if that
 retry fails, read back again and stop. When the Plan cannot be read or the result cannot be confirmed,
@@ -48,19 +48,19 @@ Set \`REVIEW_REPORT_TEMP\` to the exact \`REVIEW_OUTPUT.reportPath\`, then prepa
 \`\`\`bash
 : "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
 : "\${REVIEW_REPORT_TEMP:?set REVIEW_REPORT_TEMP to REVIEW_OUTPUT.reportPath}"
-bun \${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 \`\`\`
 
 Retain the returned exact \`PLAN_TEMP\` path as \`REPORT_PLAN_TEMP\`, then publish:
 
 \`\`\`bash
 : "\${REPORT_PLAN_TEMP:?set REPORT_PLAN_TEMP from prepare-revision}"
-bun \${PARAX_ROOT}/bin/parax-plan.ts replace-review-report \\
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" replace-review-report \\
   "$REPORT_PLAN_TEMP" "$REVIEW_REPORT_TEMP" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts read-revision "$REPORT_PLAN_TEMP" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts publish-revision \\
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$REPORT_PLAN_TEMP" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" publish-revision \\
   "$PLAN_FILE" "$REPORT_PLAN_TEMP" || exit $?
-REPORT_PLAN_SNAPSHOT=$(bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE") || exit $?
+REPORT_PLAN_SNAPSHOT=$(bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE") || exit $?
 printf '%s\\n' "$REPORT_PLAN_SNAPSHOT"
 rm -f -- "$REVIEW_REPORT_TEMP"
 \`\`\`
@@ -154,7 +154,7 @@ empty); **VERDICT** is always present:
 - **CROSS-MODEL:** (only if both Claude and Codex reviews exist and this session shows their findings) — overlap analysis
 - **VERDICT:** list reviews that are CLEAR (e.g., "Plan + Eng CLEARED — ready to implement").
   If Eng Review is not CLEAR and not skipped globally, append "eng review required". Read the setting with
-  \`bun \${PARAX_ROOT}/bin/parax-config.ts get skip_eng_review\`; it is skipped globally only when that prints \`true\`.
+  \`bun "\${PARAX_ROOT}/bin/parax-config.ts" get skip_eng_review\`; it is skipped globally only when that prints \`true\`.
 
 **Unresolved-decisions status (MANDATORY — never omitted; the report's final non-whitespace
 line).** After VERDICT, end the report (content under the \`## PARAX REVIEW REPORT\`
@@ -190,18 +190,18 @@ and publish that full revision:
 \`\`\`bash
 : "\${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "\${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
-bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 \`\`\`
 
 Retain the returned exact \`PLAN_TEMP\` path, then publish:
 
 \`\`\`bash
 : "\${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
-bun \${PARAX_ROOT}/bin/parax-plan.ts replace-review-report "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" replace-review-report "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE" || exit $?
 rm -f -- "$REPORT_TEMP"
 printf 'REVIEW_REPORT_PUBLISHED=%s\\n' "$PLAN_FILE"
 \`\`\`

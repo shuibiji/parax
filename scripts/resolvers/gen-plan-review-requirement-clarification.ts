@@ -72,8 +72,8 @@ For a non-empty difference, use Write to stage the closed JSON in one unique man
 \`\`\`bash
 : "\${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
 : "\${PLAN_BASE_UPDATE_INPUT:?set PLAN_BASE_UPDATE_INPUT to the staged JSON path}"
-bun \${PARAX_ROOT}/bin/parax-plan.ts update-base "$PLAN_TEMP" < "$PLAN_BASE_UPDATE_INPUT" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" update-base "$PLAN_TEMP" < "$PLAN_BASE_UPDATE_INPUT" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 rm -f -- "$PLAN_BASE_UPDATE_INPUT"
 \`\`\`
 
@@ -87,8 +87,8 @@ not grant permission to change it. Apply any \`independentReviewEvidence\` or \`
 
 \`\`\`bash
 : "\${PLAN_BASE_REPLACE_INPUT:?set PLAN_BASE_REPLACE_INPUT to the staged base body path}"
-bun \${PARAX_ROOT}/bin/parax-plan.ts replace-base "$PLAN_TEMP" "$PLAN_BASE_REPLACE_INPUT" || exit $?
-bun \${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" replace-base "$PLAN_TEMP" "$PLAN_BASE_REPLACE_INPUT" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 rm -f -- "$PLAN_BASE_REPLACE_INPUT"
 \`\`\`
 

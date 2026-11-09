@@ -315,7 +315,7 @@ describe("skill:check content checks", () => {
         }
     });
 
-    test("bad browser calls fail the check on their own with their locations", () => {
+    test.each(["", '"', "'"])("bad browser calls fail the check on their own with their locations (%s)", (quote) => {
         const root = sandbox();
         stubGenerator(root);
         mkdirSync(join(root, "skills", "notes"));
@@ -338,7 +338,10 @@ describe("skill:check content checks", () => {
             "bun ${PARAX_ROOT}/bin/parax-browser.ts snapshot extra;",
             "```",
             "",
-        ].join("\n"));
+        ].map((line) => line.replaceAll(
+            "${PARAX_ROOT}/bin/parax-browser.ts",
+            quote + "${PARAX_ROOT}/bin/parax-browser.ts" + quote,
+        )).join("\n"));
         mkdirSync(join(root, "skills", ".backup"));
         writeFileSync(join(root, "skills", ".backup", "SKILL.md"), "```bash\nbun ${PARAX_ROOT}/bin/parax-browser.ts gotoo\n```\n");
         const result = runCheck(root, {STUB_MODE: "clean"});

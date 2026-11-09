@@ -10,7 +10,7 @@
 - `{{SHIP_COMPLETION_AUDIT}}`：ship 用，`genCompletionAudit("ship")`；
 - `{{SHIP_PLAN_VERIFICATION}}`：ship 用，`genShipPlanVerification`，用只读 QA 实际执行 Plan 里的验证内容。
 
-两个阶段共用四段：条目提取、验证方式、对照差异、分组输出。具体路径必须检查是否存在，但只有“要求文件存在”的条目能据此判为完成；内容格式和功能仍按各自规则验证。存在不能抵消检查失败，也不能把缺少证据变成已完成。输出汇总的分母是实际列出的条目总数，各状态数量与逐项标记一致；Review 示例为 4/11 DONE，Ship 示例为 4/10 DONE。
+两个阶段共用四段：条目提取、验证方式、对照差异、分组输出。具体路径必须检查是否存在，但只有“要求文件存在”的条目能据此判为完成；内容格式和功能仍按各自规则验证。存在不能抵消检查失败，也不能把缺少证据变成已完成。删除要求按实际删除结果判断，文件缺失不能直接当作未完成。输出汇总的分母是实际列出的条目总数，各状态数量与逐项标记一致；Review 示例为 4/11 DONE，Ship 示例为 4/10 DONE。
 
 ## Flow
 
@@ -24,11 +24,12 @@
   最多 50 条，按 Plan 里出现的顺序取前 50 条；超出时注明 “Showing first 50 of N plan items.”，这次审计不完整
 验证方式：
   DIFF-VERIFIABLE ─▶ 对照分支差异
-  CROSS-REPO ─▶ 能访问兄弟仓库就用 [ -f 路径 ] 查：不在 ─▶ NOT DONE；只要求存在且文件在 ─▶ DONE
+  CROSS-REPO ─▶ 能访问兄弟仓库就用 [ -f 路径 ] 查：要求文件存在但不在 ─▶ NOT DONE；只要求存在且文件在 ─▶ DONE
+                要求删除文件 ─▶ 按删除要求和相应证据判断；文件已不存在只证明这一点，不能证明其他修改也完成
                 要求内容或功能 ─▶ 继续验证实际要求；证据不足 ─▶ UNVERIFIABLE；访问不到该仓库 ─▶ UNVERIFIABLE
   EXTERNAL-STATE ─▶ UNVERIFIABLE，写明用户要手工查的系统和检查
   CONTENT-SHAPE（在别的仓库）─▶ 文件在就找目标仓库 package.json 里的 validate-*、lint-*、check-* 脚本跑，通过 ─▶ DONE，失败 ─▶ NOT DONE；没有脚本 ─▶ UNVERIFIABLE
-  写了具体路径且能访问该仓库 ─▶ 必须查存在性；文件存在不能覆盖内容或功能的失败/不可验证结果
+  写了具体路径且能访问该仓库 ─▶ 必须查存在性并按实际要求判断；删除要求不因缺文件就算未完成，文件存在也不能覆盖内容或功能的失败/不可验证结果
   相关代码发了不等于交付物发了；拿不准时选 UNVERIFIABLE
 对照差异：DIFF_BASE 由 merge-base 得到
   有 ─▶ git diff "$DIFF_BASE" -p 和 git log "$DIFF_BASE"..HEAD
@@ -96,7 +97,8 @@ Step 8.1（genShipPlanVerification）：从这份 PLAN_PATH 本轮交付范围�
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 超过 50 条 | 取前 50 条并注明，审计不完整 | EXTRACTION_MATCHERS（`:11`） | `test/gen-review-completion-audit.test.ts`：50 条上限和顺序 |
-| 具体路径缺文件 | 判 NOT DONE | 能访问该仓库时必须执行 [ -f ] | 独立测试核对缺失和可达条件 |
+| 要求文件存在但具体路径缺文件 | 判 NOT DONE | 能访问该仓库时必须执行 [ -f ] | 独立测试核对缺失和可达条件 |
+| 要求删除文件 | 按实际删除要求和相应证据判断，不因缺文件就判未完成 | 存在性检查只能证明文件在不在，其他要求仍核对各自证据 | 两种模式的生成规则覆盖删除要求及缺文件判失败的前提 |
 | 仅要求文件存在 | 文件存在即 DONE | CROSS-REPO 的存在性分支 | 独立测试覆盖两种生成模式 |
 | 要求内容格式或功能 | 验证实际要求，不只查文件是否存在 | 沿用各自验证规则，存在不覆盖失败或不可验证 | 两种模式的输出规则反例 |
 | 外部格式检查 | 已有 validator 通过为 DONE，失败为 NOT DONE，没有为 UNVERIFIABLE | 读取目标项目已有脚本并运行 | 独立测试确认 validator 的三个分支 |

@@ -2,7 +2,7 @@
  * @fileoverview 验证计划选择规则的参数分支和生成脚本的真实读取
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {replacePlanBase} from "../lib/plan-artifact.ts";
@@ -16,7 +16,8 @@ let env: Record<string, string | undefined>;
 beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), "plan-selection-"));
     env = {...process.env, HOME: join(directory, "home"), TMPDIR: join(directory, "tmp"),
-        PARAX_STATE_ROOT: join(directory, "state"), PARAX_ROOT: ROOT, _BRANCH: "main"};
+        PARAX_STATE_ROOT: join(directory, "state"), PARAX_ROOT: join(directory, "runtime with spaces"), _BRANCH: "main"};
+    symlinkSync(ROOT, env.PARAX_ROOT!, "dir");
     mkdirSync(env.HOME!, {recursive: true});
     mkdirSync(env.TMPDIR!, {recursive: true});
     const result = Bun.spawnSync(["git", "init", "-q", "-b", "main"], {

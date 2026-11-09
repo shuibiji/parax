@@ -658,7 +658,7 @@ function main(): void {
 
     // 将非 Claude 宿主产物写入调用方指定的独立目录
     if (host.name !== "claude") {
-        // 先校验生成目录，防止宿主路径越出仓库
+        // 先校验宿主配置，再生成外部宿主文件
         const configErrors = validateHostConfig(host);
         if (configErrors.length > 0) {
             for (const error of configErrors) {

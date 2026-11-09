@@ -27,7 +27,7 @@ else
   # git diff against the merge-base includes committed, staged, and unstaged tracked changes.
   # Untracked files need a separate inventory and contribute their full line count.
   _diff=$(git diff "$DIFF_BASE")
-  if [ $? -ne 0 ] || ! git ls-files --others --exclude-standard -z >/dev/null; then
+  if [ $? -ne 0 ]; then
     baseState=unresolvable
     diffLines=0
   else
@@ -43,6 +43,9 @@ else
       fi
       _untracked_lines=$((_untracked_lines + _lines))
     done < <(git ls-files --others --exclude-standard -z)
+    if ! wait "$!"; then
+      _untracked_failed=yes
+    fi
     if [ "$_untracked_failed" = yes ]; then
       baseState=unresolvable
       diffLines=0
@@ -86,12 +89,12 @@ diff exists — \`no-diff\` remains unforceable (nothing to review).
 ### Codex switch and availability (read before any pass)
 
 Read the master switch first; it gates Pass 2 AND Pass 3:
-\`bun \${PARAX_ROOT}/bin/parax-config.ts get codex_reviews\`.
+\`bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews\`.
 
 - \`disabled\` → skip BOTH Codex passes. The Pass 1 Claude sweep is the whole review (single voice).
   Tag \`[codex-disabled]\`, and print "Codex off (codex_reviews disabled). Re-enable:
-  \`bun \${PARAX_ROOT}/bin/parax-config.ts set codex_reviews enabled\`."
-- Otherwise probe with \`bun \${PARAX_ROOT}/bin/parax-codex.ts probe\`. Exit 0 is
+  \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled\`."
+- Otherwise probe with \`bun "\${PARAX_ROOT}/bin/parax-codex.ts" probe\`. Exit 0 is
   available; every other result is unavailable and requires \`[codex-unavailable]\`.
   Never infer availability from the JSON \`available\` field alone.
 
@@ -135,6 +138,8 @@ Pass 1 and Pass 2 read this same material. It contains, in order:
    with ONE line: \`Recommendation: <action> because <specific finding or no-fix rationale>\`.
 
 The material carries no primary-review or checklist conclusions and no other reviewer's output.
+If the review target changes, prepare material for the new target. Synthesize only usable
+results from the current review of that target.
 
 ### Pass 1 — Claude Adversarial Subagent (runs whenever a review diff exists)
 
@@ -151,7 +156,7 @@ results.
 
 Feed Codex stdin from the same material; in that same Bash call, first set \`ADVERSARIAL_PROMPT_FILE\`
 to the exact path:
-\`bun \${PARAX_ROOT}/bin/parax-codex.ts run challenge high < "$ADVERSARIAL_PROMPT_FILE"\`.
+\`bun "\${PARAX_ROOT}/bin/parax-codex.ts" run challenge high < "$ADVERSARIAL_PROMPT_FILE"\`.
 Use Bash timeout 360000, above the adapter's internal 300000ms clock. Parse the JSON:
 only \`status:"ok"\` with non-empty \`agent_text\` is usable. Present usable output verbatim under
 \`CODEX ADVERSARIAL REVIEW:\`; it is informational. Auth failure, timeout, or empty output is
@@ -271,8 +276,14 @@ After all passes complete, write the adversarial result to the review ledger so 
 review dashboard can programmatically verify that adversarial review ran:
 
 \`\`\`bash
-echo '{"type":"adversarial-review","status":"<clean|issues_found>","source":"<codex+subagent|subagent-only|codex-only>","consensus_confirmed":<N>,"consensus_disagree":<N>,"gate":"<pass|fail|skipped|informational>"}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"adversarial-review","status":"<clean|issues_found>","source":"<codex+subagent|subagent-only|codex-only>","consensus_confirmed":<N>,"consensus_disagree":<N>,"gate":"<pass|fail|skipped|informational>"}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
 \`\`\`
+
+Check the write command's exit status before using its result. On success, use the returned
+\`ledgerPath\` and \`records\` when reporting persistence. If the write or its readback fails,
+keep the completed review results and diagnostics; do not claim that the record was saved.
+Later consumers use the records section from \`parax-review-log.ts read\`;
+\`---HEAD---\` and the current commit follow that JSON.
 
 STATUS = "clean" if no findings across ALL usable passes, "issues_found" if any usable
 pass found findings. SOURCE records only the model sources that returned a usable result;

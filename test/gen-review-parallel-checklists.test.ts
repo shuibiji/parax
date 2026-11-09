@@ -21,8 +21,8 @@ describe("gen-review-parallel-checklists", () => {
     });
     test.each(["review", "ship"])("%s retains exact consumer step references", (consumer) => {
         const output = genReviewParallelChecklists(consumer);
-        expect(output).toContain(consumer === "review" ? "Step 2.3" : "Step 9 item 3");
-        expect(output).toContain(consumer === "review" ? "Step 4" : "Step 9 item 9");
+        expect(output).toContain(consumer === "review" ? "Step 2.3" : "Step 9 item 4");
+        expect(output).toContain(consumer === "review" ? "Step 4" : "Step 9 item 10");
         expect(output).toContain("no-diff");
         expect(output).toContain("unresolvable");
         expect(output).toContain("worktree-only");
@@ -194,3 +194,83 @@ test("generated Bash reports an unresolvable base as unresolvable with a fake ze
         rmSync(root, {recursive: true, force: true});
     }
 });
+
+
+for (const consumer of ["review", "ship"]) {
+    test.each(["scope", "stats", "learning"])(`${consumer} preserves %s arguments with a spaced installation path`, (kind) => {
+        const root = mkdtempSync(join(tmpdir(), "parax-checklist-paths-"));
+        try {
+            const output = genReviewParallelChecklists(consumer);
+            const commands = [
+                ...[...output.matchAll(/```bash\n([\s\S]*?)```/g)]
+                    .flatMap((match) => match[1]!.split("\n").filter((line) => line.startsWith("bun "))),
+                ...[...output.matchAll(/`(bun [^`\n]+)`/g)].map((match) => match[1]!),
+            ];
+            expect(commands).toHaveLength(3);
+            const index = kind === "scope" ? 0 : kind === "stats" ? 1 : 2;
+            const command = commands[index]!.replaceAll("<base>", "main");
+            const script = ["parax-diff-scope.ts", "parax-checklist-stats.ts", "parax-learning.ts"][index]!;
+            const args = kind === "scope" ? ["main"] : kind === "stats" ? []
+                : ["search", "--type", "pitfall", "--query", "<checklist-name>", "--limit", "5"];
+            for (const name of ["runtime", "runtime with spaces"]) {
+                const runtime = join(root, name);
+                mkdirSync(join(runtime, "bin"), {recursive: true});
+                writeFileSync(join(runtime, "bin", script), "console.log(JSON.stringify({args:process.argv.slice(2),input:await Bun.stdin.text()}));\n");
+                const result = spawnSync("bash", ["-c", command], {
+                    cwd: root,
+                    env: {...process.env, HOME: root, PARAX_ROOT: runtime},
+                    input: "",
+                    encoding: "utf8",
+                    timeout: 10000,
+                });
+                expect(result.status, result.stderr).toBe(0);
+                expect(result.stdout).toBe(`${JSON.stringify({args, input: ""})}\n`);
+            }
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
+    test.each(["empty", "partial"])(`${consumer} reports unresolvable when untracked enumeration fails with %s output`, (mode) => {
+        const root = mkdtempSync(join(tmpdir(), "parax-checklist-inventory-"));
+        try {
+            const bin = join(root, "mock-bin");
+            const runtime = join(root, "runtime");
+            mkdirSync(bin);
+            mkdirSync(join(runtime, "bin"), {recursive: true});
+            writeFileSync(join(runtime, "bin", "parax-diff-scope.ts"), 'console.log("SCOPE_BACKEND=true");\n');
+            writeFileSync(join(root, "untracked.ts"), "let value = 1;\n");
+            writeFileSync(join(bin, "git"), [
+                "#!/usr/bin/env bash",
+                'case "$1" in',
+                '  merge-base|rev-parse) echo fixture-base ;;',
+                '  diff) ;;',
+                '  ls-files)',
+                '    if [ -p /dev/stdout ]; then',
+                '      if [ "$INVENTORY_MODE" = partial ]; then',
+                "        printf '%s\\0' untracked.ts",
+                '      fi',
+                '      echo "fixture inventory failure" >&2',
+                '      exit 7',
+                '    fi ;;',
+                '  *) exit 2 ;;',
+                'esac',
+                '',
+            ].join("\n"), {mode: 0o755});
+            const block = genReviewParallelChecklists(consumer).match(/```bash\n([\s\S]*?)```/)?.[1];
+            expect(block).toBeDefined();
+            const result = spawnSync("bash", ["-c", block!.replaceAll("<base>", "main")], {
+                cwd: root,
+                env: {...process.env, HOME: root, PARAX_ROOT: runtime, PATH: `${bin}:${process.env["PATH"] ?? ""}`, INVENTORY_MODE: mode},
+                input: "",
+                encoding: "utf8",
+                timeout: 10000,
+            });
+            expect(result.status, result.stderr).toBe(0);
+            expect(result.stderr).toContain("fixture inventory failure");
+            expect(result.stdout).toContain("baseState: unresolvable | diffLines: 0");
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+}

@@ -15,14 +15,14 @@ describe("shared TODOS policy", () => {
 
     test("read mode consumes strict parser output without reading the formal file", () => {
         const text = genTodosPolicy("read");
-        expect(text).toContain("bun ${PARAX_ROOT}/bin/parax-todos.ts check");
+        expect(text).toContain("bun \"${PARAX_ROOT}/bin/parax-todos.ts\" check");
         expect(text).toContain("returned `content`, `open`, and `completed` fields");
         expect(text).toContain("Do not read the returned `target` or root `TODOS.md` directly");
         expect(text).toContain("Exit `3`");
         expect(text).toContain("fixed optional no-data state");
         expect(text).toContain("Any other exit");
         expect(text).toContain("Do not write");
-        expect(text).not.toContain("parax-todos.ts add");
+        expect(text).not.toContain("parax-todos.ts\" add");
         expect(text).not.toMatch(roleWords);
     });
 
@@ -33,10 +33,10 @@ describe("shared TODOS policy", () => {
         expect(text).toContain("Skip writes nothing");
         expect(text).toContain("stable `sourceKey`");
         expect(text).toContain("Write tool");
-        expect(text).toContain('parax-todos.ts add "$TODO_INPUT"');
-        expect(text.indexOf("explicit Add decision")).toBeLessThan(text.indexOf("parax-todos.ts add"));
+        expect(text).toContain('parax-todos.ts" add "$TODO_INPUT"');
+        expect(text.indexOf("explicit Add decision")).toBeLessThan(text.indexOf("parax-todos.ts\" add"));
         expect(text).toContain("completed identity");
-        expect(text).not.toContain("parax-todos.ts complete");
+        expect(text).not.toContain("parax-todos.ts\" complete");
         expect(text).not.toContain("< \"$TODO_INPUT\"");
         expect(text).not.toMatch(roleWords);
     });
@@ -45,11 +45,11 @@ describe("shared TODOS policy", () => {
         const text = genTodosPolicy("review");
         expect(text).toContain("returned `open` records");
         expect(text).toContain("exact returned `id`");
-        expect(text).toContain('parax-todos.ts annotate-fixed "$TODO_INPUT"');
+        expect(text).toContain('parax-todos.ts" annotate-fixed "$TODO_INPUT"');
         expect(text).toContain("pending-ship annotation");
         expect(text).toContain("Only Ship moves an item to `## Completed`");
         expect(text).toContain("each deferred finding");
-        expect(text).not.toContain("parax-todos.ts complete");
+        expect(text).not.toContain("parax-todos.ts\" complete");
         expect(text).not.toMatch(roleWords);
     });
 
@@ -60,7 +60,7 @@ describe("shared TODOS policy", () => {
             expect(text).toContain(`"${field}"`);
         }
         expect(text).toContain("only after triage confirms");
-        expect(text).toContain('parax-todos.ts add "$TODO_INPUT"');
+        expect(text).toContain('parax-todos.ts" add "$TODO_INPUT"');
         expect(text).not.toMatch(roleWords);
     });
 
@@ -68,18 +68,18 @@ describe("shared TODOS policy", () => {
         const text = genTodosPolicy("ship");
         expect(text).toContain("fixed missing state");
         expect(text).toContain("ask Create or Skip");
-        expect(text).toContain("parax-todos.ts init");
+        expect(text).toContain("parax-todos.ts\" init");
         expect(text).toContain("Do not stage or write formal Markdown");
         expect(text).toContain("malformed existing file");
-        expect(text).toContain('parax-todos.ts reorganize "$TODO_INPUT"');
+        expect(text).toContain('parax-todos.ts" reorganize "$TODO_INPUT"');
         expect(text).toContain("the diff and commits clearly prove done");
         expect(text).toContain("exact `X.Y.Z` release version");
         expect(text).toContain("UTC `YYYY-MM-DD`");
-        expect(text).toContain('parax-todos.ts complete "$TODO_INPUT"');
+        expect(text).toContain('parax-todos.ts" complete "$TODO_INPUT"');
         expect(text).toContain("uncertain items stay open");
         expect(text).toContain("exact completed retry is a no-op");
         expect(text).toContain("different version or date");
-        expect(text).not.toContain("parax-todos.ts replace");
+        expect(text).not.toContain("parax-todos.ts\" replace");
         expect(text).not.toMatch(roleWords);
     });
 });

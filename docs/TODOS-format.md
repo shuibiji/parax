@@ -152,7 +152,7 @@ Every mutation takes a cross-process `TODOS.md` lock, removes only recognized in
 Missing optional content is not malformed content: `check` alone returns the fixed missing state. Every mutation except `reorganize` either creates the explicitly defined initial state or requires a canonical existing file as documented above. Existing malformed bytes (outside `reorganize`), stale semantic assumptions, repeated-identity conflicts, and unsupported lifecycle transitions stop without overwriting the formal file.
 
 If any TODO mutation exits nonzero, retain its input and original diagnostic and run
-`bun ${PARAX_ROOT}/bin/parax-todos.ts check`. Use only its parsed canonical result to match the
+`bun "${PARAX_ROOT}/bin/parax-todos.ts" check`. Use only its parsed canonical result to match the
 intended complete content, together with the exact returned `id` when the command returned one. If saving is confirmed,
 do not repeat the operation. If it is reliably confirmed unsaved, follow the caller's existing failure rule.
 A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving

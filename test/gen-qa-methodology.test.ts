@@ -2,6 +2,9 @@
  * @fileoverview 验证 QA 三类规则的状态、执行权限和错误分支
  */
 import {describe, expect, test} from "bun:test";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {genQaMethodology, QA_METHODOLOGY_MODES} from "../scripts/resolvers/gen-qa-methodology.ts";
 
 describe("gen-qa-methodology", () => {
@@ -11,6 +14,51 @@ describe("gen-qa-methodology", () => {
     });
     test.each([...QA_METHODOLOGY_MODES])("renders %s independently", (mode) => {
         expect(genQaMethodology(mode)).toContain("parax-qa-run.ts");
+    });
+    test.each([...QA_METHODOLOGY_MODES])("%s commands preserve spaced paths and input", (mode) => {
+        const home = mkdtempSync(join(tmpdir(), "parax-qa-methodology-"));
+        try {
+            const runtime = join(home, "runtime with spaces");
+            mkdirSync(join(runtime, "bin"), {recursive: true});
+            writeFileSync(join(runtime, "bin", "parax-qa-run.ts"),
+                "console.log(JSON.stringify({args:process.argv.slice(2),runDir:process.env.QA_RUN_DIR,report:process.env.QA_REPORT,input:await Bun.stdin.text()}));\n");
+            const input = join(home, "input payload.json");
+            const payload = '{"example":true}\n';
+            writeFileSync(input, payload);
+            const runDir = join(home, "qa run");
+            const shipRunDir = join(home, "ship run");
+            const env: Record<string, string | undefined> = {
+                ...process.env, HOME: home, PARAX_ROOT: runtime,
+                QA_RUN_DIR: runDir, SHIP_QA_RUN_DIR: shipRunDir,
+                QA_INIT_INPUT: input, QA_RECORD_INPUT: input, QA_ANNOTATION_INPUT: input,
+                SHIP_QA_INIT_INPUT: input, SHIP_QA_RECORD_INPUT: input,
+            };
+            delete env.PARAX_STATE_ROOT;
+            const output = genQaMethodology(mode);
+            const commands = [...output.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
+            commands.push(...[...output.matchAll(/`([^`\n]*parax-qa-run\.ts[^`\n]* read)`/g)].map((match) => match[1]!));
+            const actions = mode === "baseline" ? ["list", "init", "record", "finalize", "read"]
+                : mode === "repair" ? ["annotate"] : ["init", "record", "finalize"];
+            expect(commands).toHaveLength(actions.length);
+            for (const [index, command] of commands.entries()) {
+                const result = Bun.spawnSync(["bash", "-c", command], {
+                    cwd: home, env, stdin: new Uint8Array(), stdout: "pipe", stderr: "pipe",
+                });
+                expect(result.exitCode).toBe(0);
+                const observed = JSON.parse(result.stdout.toString());
+                expect(observed.args).toEqual([actions[index]]);
+                expect(observed.input).toBe(command.includes("< ") ? payload : "");
+                const selectedRun = mode === "ship" ? shipRunDir : runDir;
+                if (command.includes("QA_RUN_DIR=")) {
+                    expect(observed.runDir).toBe(selectedRun);
+                }
+                if (actions[index] === "finalize") {
+                    expect(observed.report).toBe(join(selectedRun, "report.md"));
+                }
+            }
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
     });
     test("baseline preserves real record states and safe executable boundaries", () => {
         const output = genQaMethodology("baseline");
@@ -22,6 +70,13 @@ describe("gen-qa-methodology", () => {
         const flat = output.replace(/\s+/g, " ");
         expect(flat).toContain("Mixed behavior requires every applicable boundary. One passing boundary never covers another.");
         expect(flat).toContain("A backend-only run records Browser and visual as NOT_APPLICABLE, starts no Browser or Chromium process, and creates no Browser or visual evidence.");
+        expect(flat).toContain("Production or uncertain targets default to non-mutating reads.");
+        expect(flat).toContain("one explicit target-specific decision before execution.");
+        expect(output).toContain("$QA_RUN_DIR/evidence/visual/screenshots/<scenarioId>.png");
+        expect(output).toContain("evidence/visual/visual-comparisons.json");
+        expect(flat).toContain("A target above 2000px or an unavailable comparator stays UNVERIFIED.");
+        expect(output).not.toContain("Do not hand-author those hashes.");
+        expect(output).not.toContain("by exact path, hash,");
     });
     test("baseline requires the exact independent CASE and distinguishes absence from invalid input", () => {
         const output = genQaMethodology("baseline");

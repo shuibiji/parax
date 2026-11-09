@@ -31,7 +31,7 @@ otherwise provide exactly \`source\`, \`findings\`, \`consensus_confirmed\`, and
 \`consensus_disagree\`:
 
 \`\`\`bash
-printf '%s' '{"planReview":{"unresolved":N,"critical_gaps":N,"issues_found":N,"mode":"<SCOPE_EXPANSION|SELECTIVE_EXPANSION|HOLD_SCOPE|SCOPE_REDUCTION>","scope_proposed":N,"scope_accepted":N,"scope_deferred":N},"outsideVoice":null}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write-plan-review "$PLAN_FILE" || exit $?
+printf '%s' '{"planReview":{"unresolved":N,"critical_gaps":N,"issues_found":N,"mode":"<SCOPE_EXPANSION|SELECTIVE_EXPANSION|HOLD_SCOPE|SCOPE_REDUCTION>","scope_proposed":N,"scope_accepted":N,"scope_deferred":N},"outsideVoice":null}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write-plan-review "$PLAN_FILE" || exit $?
 \`\`\`
 
 A usable Outside Voice replaces \`null\` with
@@ -69,7 +69,7 @@ Completion Summary numbers. Pass only this closed semantic object:
 \`\`\`bash
 PLAN_DESIGN_REVIEW_INPUT='{"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}}'
 printf '%s' "$PLAN_DESIGN_REVIEW_INPUT" |
-  bun \${PARAX_ROOT}/bin/parax-review-log.ts write-plan-design-review "$PLAN_FILE" || exit $?
+  bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write-plan-design-review "$PLAN_FILE" || exit $?
 \`\`\`
 
 \`initial_score\` is Phase 2's whole-Plan score. \`overall_score\` is the whole-Plan score after
@@ -86,7 +86,7 @@ No UI writes no row. Retain the actual success result.
 
 ${writeFailure}
 
-Only after the required record is confirmed saved, continue with Decision Log, then the shared
+Only after the required record is confirmed saved, continue with the shared
 Dashboard and Report from these frozen values.`;
     }
 
@@ -130,7 +130,7 @@ branch's JSONL file; \`read\` later merges plan-bound rows from every branch log
 continues to match the selected project plan after a branch switch.
 
 \`\`\`bash
-echo '{"type":"${skillName}","plan":"<basename>","status":"<clean|${engineeringReview ? "issues_open" : "issues_found"}>",${counts}}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"${skillName}","plan":"<basename>","status":"<clean|${engineeringReview ? "issues_open" : "issues_found"}>",${counts}}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
 \`\`\`
 
 Substitute every placeholder from this run's actual findings:
@@ -138,9 +138,9 @@ Substitute every placeholder from this run's actual findings:
   has one; downstream scopes records to their plan by this field).
 ${statusRule}
 ${countLegend}
-- \`via\` — omit it: a run through this instruction is a standalone run, and absence
+${caseReview ? '- `via` — omit it for standalone Case records. For an Autoplan Case main record, add `"via":"autoplan"` to the JSON sent to this same `write` command. The parent supplies the actual invocation source; the writer validates and preserves it.' : `- \`via\` — omit it: a run through this instruction is a standalone run, and absence
   of \`via\` means standalone. Reviews dispatched by autoplan are logged by autoplan's
-  own block, which tags them \`"via":"autoplan"\`; the dashboard shows the tag when present.
+  own block, which tags them \`"via":"autoplan"\`; the dashboard shows the tag when present.`}
 
 parax-review-log write validates the semantic JSON, requires planning-review records to carry a valid
 plan basename, then generates the timestamp and current commit before publication.
@@ -155,7 +155,7 @@ After a usable independent review, write its actual Plan-bound outside result th
 \`write\` command, separately from the main record:
 
 \`\`\`bash
-echo '{"type":"outside-voice","status":"<clean|issues_found>","plan":"<exact Plan basename>","phase":"plan-case-review","source":"<codex+subagent|codex-only|subagent-only>","findings":N,"consensus_confirmed":N,"consensus_disagree":N}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"outside-voice","status":"<clean|issues_found>","plan":"<exact Plan basename>","phase":"plan-case-review","source":"<codex+subagent|codex-only|subagent-only>","findings":N,"consensus_confirmed":N,"consensus_disagree":N}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
 \`\`\`
 
 Use the returned real source and counts; a single usable source has zero consensus counts. No usable

@@ -28,12 +28,12 @@ describe("shared project Plan selection prose", () => {
     test("reads the exact selected Plan through the strict parser", () => {
         const prose = genPlanSelectionPolicy("required");
         const normalized = prose.replace(/\s+/g, " ");
+        expect(normalized).toContain("Exit 0 returns one canonical JSON snapshot.");
         expect(normalized).toContain(
-            "PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts \\ read-published \"$PLAN_FILE\")",
+            "PLAN_SNAPSHOT=$(bun \"${PARAX_ROOT}/bin/parax-plan.ts\" \\ read-published \"$PLAN_FILE\")",
         );
         expect(normalized).toContain("Retain that complete object as `PLAN_SNAPSHOT`");
         expect(normalized).toContain("set `PLAN_FILE` from its exact `planPath`");
-        expect(normalized).toContain("`planBase`, `failureModes`, `engFailureModes`, `implementationTasks`");
         expect(normalized).toContain("use only its `body` and typed fields for this run");
         expect(normalized).toContain("Pass the same exact `PLAN_FILE`");
         expect(prose).toContain("STOP and report the parser error");

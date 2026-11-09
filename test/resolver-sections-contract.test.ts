@@ -101,7 +101,8 @@ describe("plan-eng-review outside-voice availability and independence", () => {
         expect(output).toContain("Then include the latest strictly read `PLAN_TEMP` body, complete when its UTF-8 length is at most 30KB or the first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger");
         expect(output).toContain("Do not include Plan Direction, primary-review conclusions");
         expect(output).toContain("same prompt from the same file");
-        expect(output.indexOf("parax-codex.ts run review high"))
+        expect(output).toContain('parax-codex.ts" run review high');
+        expect(output.indexOf('parax-codex.ts" run review high'))
             .toBeLessThan(output.indexOf("Only if Codex is unavailable or its attempt fails"));
         expect(output).toContain("Do not dispatch Claude after a usable Codex result");
         expect(output).not.toContain("-blind-<unique>.md");
@@ -151,8 +152,8 @@ describe("Plan Review nested Plan clarification", () => {
         expect(output).toContain("Build one flat `PlanBaseUpdate` JSON object");
         expect(output).toContain("only fields whose confirmed non-empty string value actually changed");
         expect(output).toContain("Do not include `null`, unchanged fields, the title, `supersedes`, `restorePoint`");
-        expect(output).toContain('parax-plan.ts update-base "$PLAN_TEMP" < "$PLAN_BASE_UPDATE_INPUT"');
-        expect(output).toContain('parax-plan.ts read-revision "$PLAN_TEMP"');
+        expect(output).toContain('parax-plan.ts" update-base "$PLAN_TEMP" < "$PLAN_BASE_UPDATE_INPUT"');
+        expect(output).toContain('parax-plan.ts" read-revision "$PLAN_TEMP"');
         expect(output).toContain("the unchanged `PLAN_TEMP` path");
         expect(output).not.toContain("parax-plan.ts publish-revision");
     });
@@ -164,7 +165,7 @@ describe("review ledger write contract", () => {
 
     test("standalone Plan Review uses the bound idempotent writer", () => {
         expect(planReview).toContain("PLAN MODE EXCEPTION — ALWAYS RUN");
-        expect(planReview).toContain('parax-review-log.ts write-plan-review "$PLAN_FILE"');
+        expect(planReview).toContain('parax-review-log.ts" write-plan-review "$PLAN_FILE"');
         expect(planReview).toContain('"critical_gaps":N');
         expect(planReview).toContain('"mode":"<SCOPE_EXPANSION|SELECTIVE_EXPANSION|HOLD_SCOPE|SCOPE_REDUCTION>"');
         expect(planReview).toContain('"scope_proposed":N');
@@ -189,7 +190,7 @@ describe("review ledger write contract", () => {
         test(`${skill} displays and publishes one TypeScript report result`, () => {
             const dashboard = flat(genReviewDashboard(skill));
             const report = flat(genPlanFileReviewReport(skill));
-            expect(dashboard).toContain('parax-review-log.ts render-report "$PLAN_FILE"');
+            expect(dashboard).toContain('parax-review-log.ts" render-report "$PLAN_FILE"');
             expect(dashboard).toContain("`REVIEW_OUTPUT`");
             expect(dashboard).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");
             expect(dashboard).toContain("keeps only records bound to this exact Plan");
@@ -211,8 +212,8 @@ describe("review ledger write contract", () => {
             expect(report).toContain("REPORT_PLAN_SNAPSHOT");
             expect(report).toContain("unique terminal `## PARAX REVIEW REPORT`");
             expect(report).toContain("Do not retain a `## PARAX CASE REPORT` node");
-            expect((dashboard + report).match(/parax-review-log\.ts render-report/g)).toHaveLength(1);
-            expect((dashboard + report).match(/parax-review-log\.ts (?:dashboard|read)\b/g) ?? []).toHaveLength(0);
+            expect((dashboard + report).match(/parax-review-log\.ts" render-report/g)).toHaveLength(1);
+            expect((dashboard + report).match(/parax-review-log\.ts"? (?:dashboard|read)\b/g) ?? []).toHaveLength(0);
         });
     }
 
@@ -253,10 +254,10 @@ describe("review report replacement keeps CASE independent", () => {
     const output = flat(genPlanFileReviewReport("codex"));
 
     test("the shared writer owns replacement and ordering", () => {
-        expect(output).toContain("parax-plan.ts read-published");
-        expect(output).toContain("parax-plan.ts prepare-revision");
-        expect(output).toContain("parax-plan.ts replace-review-report");
-        expect(output).toContain("parax-plan.ts publish-revision");
+        expect(output).toContain('parax-plan.ts" read-published');
+        expect(output).toContain('parax-plan.ts" prepare-revision');
+        expect(output).toContain('parax-plan.ts" replace-review-report');
+        expect(output).toContain('parax-plan.ts" publish-revision');
         expect(output).toContain("atomically replaces that one published Plan");
         expect(output).toContain("Keep the independent CASE unchanged");
         expect(output).toContain("Review Report is the last second-level section");
@@ -264,8 +265,8 @@ describe("review report replacement keeps CASE independent", () => {
     });
 
     test("publication validates the complete plan artifact", () => {
-        expect(output).toContain('parax-plan.ts read-revision "$PLAN_TEMP"');
-        expect(output).toContain('parax-plan.ts read-published "$PLAN_FILE"');
+        expect(output).toContain('parax-plan.ts" read-revision "$PLAN_TEMP"');
+        expect(output).toContain('parax-plan.ts" read-published "$PLAN_FILE"');
         expect(output).toContain("leaves the published Plan unchanged when publication has not begun");
         expect(output).toContain("preserves `REPORT_TEMP` plus `PLAN_TEMP`");
     });
@@ -307,18 +308,18 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
             skillName: "plan-review",
             hostName: "codex",
         })));
-        expect(claude).toContain("parax-plan-direction.ts archive-candidates");
-        expect(claude).toContain('parax-plan-direction.ts write "$PLAN_DIRECTION_INPUT"');
-        expect(claude).toContain('parax-plan-direction.ts read "$PLAN_DIRECTION"');
+        expect(claude).toContain('parax-plan-direction.ts" archive-candidates');
+        expect(claude).toContain('parax-plan-direction.ts" write "$PLAN_DIRECTION_INPUT"');
+        expect(claude).toContain('parax-plan-direction.ts" read "$PLAN_DIRECTION"');
         expect(claude).toContain("Accepted and Deferred lists are derived from `scopeDecisions`");
         expect(claude).toContain("dispatch one fresh Claude with the Agent tool");
         expect(claude).toContain("Run at most three review rounds");
         expect(claude).toContain("two consecutive rounds report the same unresolved issue");
-        expect(claude).toContain("parax-spec-review.ts write");
+        expect(claude).toContain('parax-spec-review.ts" write');
         expect(claude).toContain("This write is best-effort");
         expect(codex).toContain("`fork_context: false`");
         expect(codex).toContain("wait_agent");
-        expect(codex).toContain("parax-spec-review.ts write");
+        expect(codex).toContain('parax-spec-review.ts" write');
         expect(codex).not.toContain("Agent tool");
     });
 

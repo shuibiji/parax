@@ -24,10 +24,10 @@ describe("gen-plan-file-review-report", () => {
         expect(output).toContain("REVIEW_OUTPUT.reportPath");
         expect(output).toContain("Do not read the Ledger again");
         expect(output).toContain('`phase:"plan-review"` or `phase:"plan-eng-review"`');
-        const prepare = output.indexOf("parax-plan.ts prepare-revision");
-        const replace = output.indexOf("parax-plan.ts replace-review-report");
-        const publish = output.indexOf("parax-plan.ts publish-revision");
-        const read = output.indexOf("parax-plan.ts read-published");
+        const prepare = output.indexOf('parax-plan.ts" prepare-revision');
+        const replace = output.indexOf('parax-plan.ts" replace-review-report');
+        const publish = output.indexOf('parax-plan.ts" publish-revision');
+        const read = output.indexOf('parax-plan.ts" read-published');
         const cleanup = output.indexOf("rm -f");
         expect(prepare).toBeGreaterThan(-1);
         expect(replace).toBeGreaterThan(prepare);
@@ -67,7 +67,7 @@ describe("gen-plan-file-review-report", () => {
     });
     test.each(["plan-review", "codex"])("%s checks a failed publication by reading the Plan back and retries the unfinished steps at most once", (skill) => {
         const output = genPlanFileReviewReport(skill).replace(/\s+/g, " ");
-        expect(output).toContain("If a publication command fails, keep this run's input and the error, then read the exact Plan with `bun ${PARAX_ROOT}/bin/parax-plan.ts read-published \"$PLAN_FILE\"` to check whether the report was published as intended.");
+        expect(output).toContain("If a publication command fails, keep this run's input and the error, then read the exact Plan with `bun \"${PARAX_ROOT}/bin/parax-plan.ts\" read-published \"$PLAN_FILE\"` to check whether the report was published as intended.");
         expect(output).toContain("Confirmed published: do not redo it. Confirmed not published: keep the failure, and once its cause is resolved, finish only the unfinished publication steps, at most once; if that retry fails, read back again and stop.");
         expect(output).toContain("When the Plan cannot be read or the result cannot be confirmed, stop and say the result is unconfirmed.");
     });
@@ -89,7 +89,7 @@ describe("gen-plan-file-review-report", () => {
 
     test("both versions require an engineering review only when it is not clean and not skipped globally", () => {
         expect(genPlanFileReviewReport("plan-eng-review").replace(/\s+/g, " ")).toContain("It appends `eng review required` when Eng Review is not clean and not skipped globally.");
-        expect(genPlanFileReviewReport("codex").replace(/\s+/g, " ")).toContain("If Eng Review is not CLEAR and not skipped globally, append \"eng review required\". Read the setting with `bun ${PARAX_ROOT}/bin/parax-config.ts get skip_eng_review`; it is skipped globally only when that prints `true`.");
+        expect(genPlanFileReviewReport("codex").replace(/\s+/g, " ")).toContain("If Eng Review is not CLEAR and not skipped globally, append \"eng review required\". Read the setting with `bun \"${PARAX_ROOT}/bin/parax-config.ts\" get skip_eng_review`; it is skipped globally only when that prints `true`.");
     });
 });
 

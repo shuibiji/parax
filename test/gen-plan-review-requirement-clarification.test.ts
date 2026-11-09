@@ -33,7 +33,7 @@ function runWriteBlock(marker: string, failAt?: string): {status: number; calls:
     const block = [...OUTPUT.matchAll(/```bash\n([\s\S]*?)```/g)]
         .map((match) => match[1]!)
         .find((value) => value.includes(marker))!;
-    const dir = mkdtempSync(join(tmpdir(), "parax-clarification-block-"));
+    const dir = mkdtempSync(join(tmpdir(), "parax clarification block-"));
     try {
         mkdirSync(join(dir, "bin"));
         const calls = join(dir, "calls.txt");
@@ -149,17 +149,17 @@ describe("genPlanReviewRequirementClarification", () => {
     });
 
     test("updates the current revision and reads it back", () => {
-        expect(OUTPUT).toContain("bun ${PARAX_ROOT}/bin/parax-plan.ts update-base \"$PLAN_TEMP\" < \"$PLAN_BASE_UPDATE_INPUT\" || exit $?");
-        expect(OUTPUT).toContain("bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision \"$PLAN_TEMP\" || exit $?");
+        expect(OUTPUT).toContain("bun \"${PARAX_ROOT}/bin/parax-plan.ts\" update-base \"$PLAN_TEMP\" < \"$PLAN_BASE_UPDATE_INPUT\" || exit $?");
+        expect(OUTPUT).toContain("bun \"${PARAX_ROOT}/bin/parax-plan.ts\" read-revision \"$PLAN_TEMP\" || exit $?");
     });
 
     test("an accepted section deletion rewrites the complete base body and keeps evidence and concern updates on update-base", () => {
         expect(FLAT).toContain("A base section the user accepted to delete is not an update-base field; it uses replace-base below.");
         expect(FLAT).toContain("copy every field and metadata value that this adoption does not change verbatim from the latest strict readback, and set each deleted section to `null`. Copying an original value back does not grant permission to change it.");
         expect(FLAT).toContain("Apply any `independentReviewEvidence` or `reviewerConcerns` change with `update-base` as above, then read the revision strictly");
-        const replace = OUTPUT.indexOf("bun ${PARAX_ROOT}/bin/parax-plan.ts replace-base \"$PLAN_TEMP\" \"$PLAN_BASE_REPLACE_INPUT\" || exit $?");
+        const replace = OUTPUT.indexOf("bun \"${PARAX_ROOT}/bin/parax-plan.ts\" replace-base \"$PLAN_TEMP\" \"$PLAN_BASE_REPLACE_INPUT\" || exit $?");
         expect(replace).toBeGreaterThan(-1);
-        expect(OUTPUT.indexOf("bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision \"$PLAN_TEMP\" || exit $?", replace)).toBeGreaterThan(replace);
+        expect(OUTPUT.indexOf("bun \"${PARAX_ROOT}/bin/parax-plan.ts\" read-revision \"$PLAN_TEMP\" || exit $?", replace)).toBeGreaterThan(replace);
         expect(FLAT).toContain("that every deleted section is gone");
     });
 

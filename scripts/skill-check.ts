@@ -166,7 +166,7 @@ function browserCallProblems(files: readonly string[]): string[] {
                 return;
             }
             // 同一行有多处调用时，参数取到下一处调用之前
-            for (const match of line.matchAll(/parax-browser\.ts\s+([^\s|&;()<>]+)((?:(?!parax-browser\.ts)[^\n])*)/g)) {
+            for (const match of line.matchAll(/parax-browser\.ts["']?\s+([^\s|&;()<>]+)((?:(?!parax-browser\.ts)[^\n])*)/g)) {
                 const location = `${file}:${index + 1}`;
                 const command = match[1]!;
                 if (!commands.has(command)) {

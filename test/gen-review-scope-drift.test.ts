@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -13,11 +13,11 @@ const OUTPUT = genReviewScopeDrift();
 
 describe("genReviewScopeDrift", () => {
     test("takes intent from the Plan when there is one", () => {
-        expect(OUTPUT).toContain("**Primary:** read plan.md — use its Narrowest Wedge, Recommended Approach, and Constraints sections when present,");
+        expect(OUTPUT).toContain("**Primary:** use the full Plan body already selected and strictly read by the calling flow — use its Narrowest Wedge, Recommended Approach, and Constraints sections when present,");
     });
 
     test("reads fallback TODOs only from the parsed check result", () => {
-        expect(OUTPUT).toContain("the `open` records\n     returned by `bun ${PARAX_ROOT}/bin/parax-todos.ts check` when it exits `0`");
+        expect(OUTPUT).toContain('the `open` records\n     returned by `bun "${PARAX_ROOT}/bin/parax-todos.ts" check` when it exits `0`');
         expect(OUTPUT).toContain("never read the\n     returned `target` or root `TODOS.md` directly");
     });
 
@@ -74,4 +74,28 @@ describe("generated base commands", () => {
             rmSync(repo, {recursive: true, force: true});
         }
     });
+});
+
+test("preserves TODO check arguments for ordinary and spaced installation paths", () => {
+    const root = mkdtempSync(join(tmpdir(), "parax-scope-todo-path-"));
+    try {
+        const commands = [...OUTPUT.matchAll(/`(bun [^`\n]+)`/g)].map((match) => match[1]!);
+        expect(commands).toHaveLength(1);
+        for (const name of ["runtime", "runtime with spaces"]) {
+            const runtime = join(root, name);
+            mkdirSync(join(runtime, "bin"), {recursive: true});
+            writeFileSync(join(runtime, "bin", "parax-todos.ts"), "console.log(JSON.stringify({args:process.argv.slice(2),input:await Bun.stdin.text()}));\n");
+            const result = spawnSync("bash", ["-c", commands[0]!], {
+                cwd: root,
+                env: {...process.env, HOME: root, PARAX_ROOT: runtime},
+                input: "",
+                encoding: "utf8",
+                timeout: 10000,
+            });
+            expect(result.status, result.stderr).toBe(0);
+            expect(result.stdout).toBe(`${JSON.stringify({args: ["check"], input: ""})}\n`);
+        }
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
 });

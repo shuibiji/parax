@@ -2,15 +2,15 @@
  * @fileoverview 构建规划评审任务的阶段发布和聚合规则
  */
 
-// 允许发射任务的规划评审阶段
+// 支持任务暂存和发布的规划评审阶段
 const EMIT_PHASES = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const;
 
 /**
- * 生成单个规划评审阶段的任务发射规则
+ * 生成单个规划评审阶段的任务暂存规则
  *
  * 由 plan-review plan-design-review plan-case-review 和 plan-eng-review Skills 消费
  * @param phase 任务来源阶段
- * @returns 结构化计划输入和阶段任务发布规则
+ * @returns 任务语义输入和暂存规则
  */
 export function genTasksSectionEmit(phase?: string): string {
     if (!phase || !EMIT_PHASES.includes(phase as (typeof EMIT_PHASES)[number])) {
@@ -64,7 +64,7 @@ lines. Preserve array order: the TypeScript
 writer assigns \`T1\`, \`T2\`, and later IDs from that order. Then stage exactly one fixed node:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \\
+bun "\${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks \\
   "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT" || exit $?
 \`\`\`
 
@@ -98,12 +98,12 @@ export function genPhaseTasksPublish(phase?: string): string {
     }
     const strictReadback = phase === "plan-design-review" || phase === "plan-case-review";
     const publication = strictReadback
-        ? `PHASE_TASKS_PUBLISHED=$(bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts publish '${phase}' "$PLAN_FILE" "$PLAN_FILE") || exit $?
+        ? `PHASE_TASKS_PUBLISHED=$(bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish '${phase}' "$PLAN_FILE" "$PLAN_FILE") || exit $?
 PHASE_TASKS_FILE="\${PHASE_TASKS_PUBLISHED#PHASE_TASKS_PUBLISHED=}"
-PHASE_TASKS_SNAPSHOT=$(bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts read "$PHASE_TASKS_FILE") || exit $?
+PHASE_TASKS_SNAPSHOT=$(bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_FILE") || exit $?
 printf '%s\\n' "$PHASE_TASKS_SNAPSHOT"
 printf '%s\\n' "$PHASE_TASKS_PUBLISHED"`
-        : `bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts publish '${phase}' "$PLAN_FILE" "$PLAN_FILE" || exit $?`;
+        : `bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish '${phase}' "$PLAN_FILE" "$PLAN_FILE" || exit $?`;
     return `Run the production publisher only after the complete Plan command has reported success${strictReadback ? " and its strict readback has succeeded" : ""}:
 
 \`\`\`bash
@@ -185,10 +185,10 @@ do
     plan-case-review) PHASE_INPUT="$PLAN_CASE_REVIEW_TASKS_INPUT" ;;
     plan-eng-review) PHASE_INPUT="$PLAN_ENG_REVIEW_TASKS_INPUT" ;;
   esac
-  bun \${PARAX_ROOT}/bin/parax-plan.ts replace-tasks "$PLAN_TEMP" "$PHASE_INPUT" || exit $?
-  PHASE_TASKS_PUBLISHED=$(bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts publish "$PHASE" "$PLAN_FILE" "$PLAN_TEMP") || exit $?
+  bun "\${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks "$PLAN_TEMP" "$PHASE_INPUT" || exit $?
+  PHASE_TASKS_PUBLISHED=$(bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish "$PHASE" "$PLAN_FILE" "$PLAN_TEMP") || exit $?
   PHASE_TASKS_FILE="\${PHASE_TASKS_PUBLISHED#PHASE_TASKS_PUBLISHED=}"
-  bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts read "$PHASE_TASKS_FILE" || exit $?
+  bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_FILE" || exit $?
 done
 \`\`\`
 
@@ -196,7 +196,7 @@ done
    publication and read succeeds, pass those phase names to its existing selection step:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-phase-tasks.ts aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "\${AUTOPLAN_PHASES[@]}" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "\${AUTOPLAN_PHASES[@]}" || exit $?
 \`\`\`
 
 The TypeScript consumer reads the published phase JSONL family and owns strict parsing, exact Plan,

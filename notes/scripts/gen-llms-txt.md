@@ -10,6 +10,8 @@
 
 构建入口每次构建都会生成它，而且用严格模式：哪个技能缺名字或说明，就报错停止（`scripts/gen-skill-docs.ts` 的 `generateLlmsTxt({root, strict: true})`）。普通构建等本次的技能文件都生成成功后，才把它写到这次构建的输出目录（构建 Claude 时是仓库最上层目录，构建 Codex 时是 Codex 的输出目录），生成技能文件时报错就不写；只读构建（`--dry-run`）不写，只和那里已有的文件比对，缺失或不一致算构建失败，规则见[构建入口](gen-skill-docs.md)。两种宿主生成的内容完全一样，文档链接都按仓库里的目录写。
 
+从模板开头信息区（frontmatter）提取 name 和 description，解析规则见[宿主文档改写](host-docs.md)。使用解析后的实际说明判断字段是否齐全；空说明块按缺 description 处理。
+
 内容固定为：
 
 ```text
@@ -30,8 +32,8 @@ Conventions:
 ```text
 找出 skills/ 下有 SKILL.md.tmpl 的目录（跳过以 . 开头的目录和 node_modules、.git、dist），按名字排序
  │
-逐个读模板开头信息区（frontmatter）的 name 和 description
- ├─ 缺 name 或 description
+逐个按宿主文档改写规则提取模板 frontmatter 的 name 和 description 实际内容
+ ├─ 缺 name 或 description（含空说明块）
  │    ├─ 严格模式 ─▶ 报错停止
  │    └─ 非严格模式 ─▶ 记一条警告，跳过这个技能
  └─ 齐全 ─▶ 收进列表
@@ -57,9 +59,10 @@ Conventions:
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 正常生成 | 固定开头、每个技能一行、固定结尾 | `generateLlmsTxt`（`:73`） | `test/llms-txt-shape.test.ts`：输出结构和必需章节、每个模板恰好出现一次、说明在一行内 |
+| 读取模板说明 | 按[宿主文档改写](host-docs.md)规则提取实际内容，再判断是否缺字段 | `generateLlmsTxt` 调用 `extractNameAndDescription` | `test/llms-txt-shape.test.ts`：单行和多行说明生成正确索引 |
 | 调用约定 | 同时写明两种宿主的调用写法和项目说明文件 | 同上 | 约定里同时有 `/parax:<名字>`、`$parax-<名字>`、`CLAUDE.md`、`AGENTS.md` |
-| 严格模式下缺 name 或 description | 报错停止 | 同上 | `test/llms-txt-shape.test.ts`：严格模式拒绝缺说明的技能 |
-| 非严格模式下缺 name 或 description | 记警告，跳过，其他技能照常 | 同上 | `test/llms-txt-shape.test.ts`：非严格模式警告并跳过 |
+| 严格模式下缺 name 或 description（含空说明块） | 报错停止 | 同上 | `test/llms-txt-shape.test.ts`：严格模式拒绝缺说明或空说明块的技能 |
+| 非严格模式下缺 name 或 description（含空说明块） | 记警告，跳过，其他技能照常 | 同上 | `test/llms-txt-shape.test.ts`：非严格模式警告并跳过缺说明或空说明块的技能 |
 | 构建入口普通构建 | 本次技能文件都生成成功后，写到这次构建的输出目录；生成技能文件时报错就不写 | `scripts/gen-skill-docs.ts`，见[构建入口](gen-skill-docs.md) | Codex 临时构建在输出目录写出与仓库相同的 `llms.txt`；模板含未知占位时构建失败，`llms.txt` 保持原样 |
 | 构建入口只读构建 | 缺失或不一致算构建失败 | 同上，见[构建入口](gen-skill-docs.md) | 文件过期时只读构建失败且不写盘 |
 | 命令行写入 | 先写好完整内容，再替换仓库里的 `llms.txt`；写入内容和生成内容完全一致 | `writeLlmsTxt`（`:128`） | `test/llms-txt-shape.test.ts`：先写完整内容再替换，内容完全一致 |

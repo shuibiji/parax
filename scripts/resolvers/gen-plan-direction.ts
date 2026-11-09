@@ -56,7 +56,7 @@ score. Then write the statistic:
 
 \`\`\`bash
 : "\${SPEC_REVIEW_INPUT:?set SPEC_REVIEW_INPUT to the staged JSON path}"
-if SPEC_REVIEW_RESULT=$(bun \${PARAX_ROOT}/bin/parax-spec-review.ts write plan-review \\
+if SPEC_REVIEW_RESULT=$(bun "\${PARAX_ROOT}/bin/parax-spec-review.ts" write plan-review \\
   "$PLAN_FILE" "$SPEC_REVIEW_INPUT" 2>&1); then
   printf '%s\\n' "$SPEC_REVIEW_RESULT"
   rm -f -- "$SPEC_REVIEW_INPUT"
@@ -92,7 +92,7 @@ Run this section only for \`SCOPE_EXPANSION\` and \`SELECTIVE_EXPANSION\`. \`HOL
 First ask TypeScript for archive candidates:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-plan-direction.ts archive-candidates || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan-direction.ts" archive-candidates || exit $?
 \`\`\`
 
 A candidate is eligible only when it is older than 30 days or its recorded branch is merged or deleted.
@@ -137,10 +137,10 @@ Write and strictly read the artifact:
 
 \`\`\`bash
 : "\${PLAN_DIRECTION_INPUT:?set PLAN_DIRECTION_INPUT to the staged JSON path}"
-PLAN_DIRECTION_LINE=$(bun \${PARAX_ROOT}/bin/parax-plan-direction.ts write "$PLAN_DIRECTION_INPUT") || exit $?
+PLAN_DIRECTION_LINE=$(bun "\${PARAX_ROOT}/bin/parax-plan-direction.ts" write "$PLAN_DIRECTION_INPUT") || exit $?
 printf '%s\\n' "$PLAN_DIRECTION_LINE"
 PLAN_DIRECTION=\${PLAN_DIRECTION_LINE#PLAN_DIRECTION=}
-bun \${PARAX_ROOT}/bin/parax-plan-direction.ts read "$PLAN_DIRECTION" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-plan-direction.ts" read "$PLAN_DIRECTION" || exit $?
 \`\`\`
 
 TypeScript generates the date, current Branch, Repo, Mode display, fixed Markdown, and exact path under
@@ -150,6 +150,11 @@ history. Retain the writer's exact \`PLAN_DIRECTION\` path for this run. On a la
 \`parax-plan-direction.ts latest\` finds the newest strict artifact matching the current Repo and Branch.
 Do not reconstruct the path, add a Plan field, bind the artifact one-to-one to \`PLAN_FILE\`, or copy it
 to the repository. Remove \`PLAN_DIRECTION_INPUT\` only after the final write and strict read succeed.
+
+If a Plan Direction query, archive, write, or strict read fails, report the actual error and stop steps
+that depend on that result. Keep existing inputs and diagnostics. A failed write or move may already
+have changed files; report the actual saved state when it is established, otherwise say saving is
+unconfirmed.
 
 ${specReview(ctx.hostName ?? "claude")}`;
 }

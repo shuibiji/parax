@@ -4,7 +4,13 @@
 
 `scripts/resolvers/gen-qa-methodology.ts`：按模式生成 QA 执行、纠错和 Ship 验证规则。
 
-支持 baseline、repair、ship。baseline 按要验证的行为所在的边界选执行方式：页面行为用 Browser，HTTP/RPC 用有界的真实请求，服务、模块、命令行、构建等用 argv 命令或测试，批准图片的比对在 Browser 截取对应状态后用 visual；同时涉及几种边界就逐个验证，纯后端范围的 Browser 和 visual 记 NOT_APPLICABLE。生成器不执行测试、不判定 PASS；运行时返回值与实际断言决定 PASS、FAIL、UNVERIFIED、NOT_APPLICABLE。运行身份校验由 QA 命令持有，模型不自造 hash。
+支持 baseline、repair、ship。baseline 按要验证的行为所在的边界选执行方式：页面行为用 Browser，HTTP/RPC 用有界的真实请求，服务、模块、命令行、构建等用 argv 命令或测试，批准图片的比对在 Browser 截取对应状态后用 visual；同时涉及几种边界就逐个验证，纯后端范围的 Browser 和 visual 记 NOT_APPLICABLE。生成器不执行测试、不判定 PASS；运行时返回值与实际断言决定 PASS、FAIL、UNVERIFIED、NOT_APPLICABLE。运行目录和 ID 使用 QA 命令实际返回的值。
+
+## Target Safety
+
+发现目标时只探测当前项目的本地或测试环境；用户指定的外部目标只在其明确范围内检查。生产或不确定目标默认只读。表单提交、写 API、队列发布、迁移、删除、付款、部署等有副作用的操作，执行前先取得针对准确目标的明确许可，已有明确决定不重复询问。许可不足的必需检查记 UNVERIFIED，不执行该副作用；首次执行与复现确认共用此边界，QA-only 和 Ship 仍只读。不运行负载或 DoS 测试。
+
+认证沿共享 Browser Profile、当前目标 Cookie 导入或有界面接管；凭证不进入 Plan、CASE、临时输入、命令参数、报告、截图或证据。命令使用 argv、仓库内 cwd 和有界超时及环境变量。
 
 ## Inputs and Recovery
 
@@ -28,6 +34,12 @@ baseline 发现产品异常时，先保存初次观察、实际执行和证据�
 
 只有已执行的 FAIL 能进入 repair，UNVERIFIED 不授权改代码；Plan 或 CASE 本身写错时交回对应的规划阶段，QA 不改 Plan 和 CASE。用户选 Fix now：要改的文件里如果已有本次修复以外的未提交改动，先请用户明确决定；再把这条准确的 FAIL 标为被替代（supersede），之后由修复后的精确复测决定它的最终状态，原失败和证据保留；再按 RED、最小修复、GREEN、精确复测执行，用只含该问题修复和验证的提交保存。Fix now 不新建 TODO；本轮修复完全证明某条已有 TODO 已经修好时，用 TODO 工具把这一条标为等待 Ship，修得不完整或不确定的保持原样。用户选 Defer：这条失败保持 FAIL，不做替代，按 TODO 规则问是否登记（Add 或 Skip）。两种结果都更新同一报告。修过代码后建议跑 Review，QA 不给自己改的代码放行。
 
+## Execution Evidence
+
+运行目录位于 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/qa-runs/<uuid>/`，以 init 实际返回的目录和 run ID 为准。`run.json` 由 QA 命令创建，record、annotate 更新，finalize 封存，read 读取；`report.md` 的生产、修改与消费沿下文 Report Lifecycle 和 [Fixed Report](../../qa-doc.md#fixed-report)。执行证据保存在同一 run 的 `evidence/executions/<record-id>/`；Browser 只复制本次有界、脱敏的输出及对应日志片段，可变项目日志不是永久 QA 证据。
+
+每个批准的视觉映射先捕获 CASE 指定的准确 Browser 状态，PNG 放在本轮 `evidence/visual/screenshots/<scenarioId>.png`，文件名大小写与 scenarioId 一致；sourcePath 使用该 CASE 指定的准确批准图路径。将完整映射交给现有 QA 视觉执行器，正常完成后由它封存 `evidence/visual/visual-comparisons.json`，run.json 引用同一准确结果。批准目标任一尺寸超过 2000px、比较工具不可用或比较无法完成时保留 UNVERIFIED 及已有证据，不缩放或替换批准图，是否已封存按实际返回确认。缺失、不可读和保存失败沿输入及报告恢复规则处理，Design Review 的 PASS 不替代本轮 QA 结果。
+
 ## Report Lifecycle
 
 初始化时在返回的 runDir 内按 QA 报告模板创建 report.md，固定结构由同一格式定义提供。消费者填写已知身份、需求和范围，open 阶段如实说明未完成事项；该文件是本轮持续更新的报告，不代表整轮已经完成。
@@ -50,7 +62,10 @@ record、annotate 等写入命令报错时同样先保留实际结果，再读�
   │    ├─ 文件存在 → 完整读取，核对归属、链接、结构和图片关联
   │    └─ 错引／缺文件／不可读／结构或关联错误 → 停止依赖这份材料的后续步骤，不当缺席
   └─ 无 Plan → 直接需求，null 分支
-baseline → 冻结目标与权限 → 选 browser/http/command/visual → list
+baseline → 明确本地／测试或指定外部目标的范围 → 冻结目标与权限
+  ├─ 生产或不确定目标 → 默认只读
+  └─ 有副作用 → 针对准确目标取得许可；许可不足的必需检查记 UNVERIFIED，不执行副作用
+  → 选 browser/http/command/visual → list
   ├─ 多个可恢复候选 → 准确选择；未决定停恢复
   ├─ 准确 open → 读取原报告、运行记录和证据
   │    ├─ 输入一致且工作区未变 → 继续未完成步骤
@@ -60,7 +75,11 @@ baseline → 冻结目标与权限 → 选 browser/http/command/visual → list
   ├─ 输入变化／finalized → 新运行
   └─ 新运行 → init → 固定路径创建同一 report.md
        └─ 确认仅报告创建失败且尚未执行 → 只补创建，不重开运行
-  → record 实际执行或明确未验证／不适用 → 即时保存初次观察和证据
+  → visual 适用且可执行时，先按准确 CASE 和批准图捕获对应状态截图，保存到本轮固定路径
+  → record 实际执行或明确未验证／不适用，执行证据归本轮 evidence/executions/<record-id>/
+       ├─ visual 正常完成 → 封存本轮 evidence/visual/visual-comparisons.json，由 run.json 引用
+       └─ visual 超过 2000px／工具不可用／无法完成 → UNVERIFIED，保留已有证据，按实际返回确认封存状态
+  → 即时保存初次观察和证据
        ├─ 产品异常且安全获准重复 → 同样条件再复现一次
        │    ├─ 再次出现 → 写入两次真实结果与复现步骤，同一问题只计一次
        │    └─ 本次未出现 → 保留原结果，说明尚未稳定复现
@@ -98,6 +117,8 @@ ship → standalone 或无 CASE → NOT_APPLICABLE
 | 无 Plan／有 Plan | 直接需求／完整正式快照 | null 分支或所属 reader | 不补造正式 CASE |
 | 独立 CASE 存在／真缺席／错误 | 完整读取并使用／NOT_PROVIDED／停止依赖它的步骤 | 准确 Plan 对应路径、报告链接、结构和图片关联检查 | 未收尾不忽略已有文件，完整批准图不先过滤，错误不当缺席 |
 | baseline | 按实际边界选执行方式，同时涉及网页、接口或命令时逐个验证 | 页面用 Browser，接口用有界真实请求，服务、模块、命令行、构建等用 argv 命令或测试，批准图片的比对用 visual；纯后端范围的 Browser 和 visual 记 NOT_APPLICABLE；目标授权 | 执行类型与权限 |
+| 首次执行与复现权限 | 本地／测试发现及指定外部范围；生产或不确定目标默认只读，有副作用先取得准确目标许可 | 已有决定不重复问；许可不足不执行副作用，必需检查记 UNVERIFIED；QA-only/Ship 仍只读 | 生成正文保留默认值与目标许可；不运行负载或 DoS 测试，凭证沿共享认证边界 |
+| 执行与视觉证据 | 同一 run 的执行证据；准确 CASE、批准图和对应状态截图交已有视觉执行器 | 目录、截图命名、sourcePath、生产者与读取者沿 Execution Evidence；正常完成才封存视觉结果并由 run.json 引用 | 固定路径与映射核对；超过 2000px、工具不可用或无法完成保留 UNVERIFIED 及已有证据，不替换批准图或借用 Design Review PASS |
 | 多个 open 候选 | 明确选择 | list/read 的准确结果 | 未决定停恢复，不按时间代选 |
 | open 输入一致／本轮获准修复／无法确认变化 | 读取已有材料后续做／核实后续做／停恢复并确认，确认其他来源变化则新建 | 原报告、运行记录、执行证据、真实 Git 差异和提交 | 保留初始 source/checkout.start，不重放成功写操作；QA-only/Ship 不放宽只读 |
 | 输入变化／finalized／QA-only 或 Ship 发起的只读运行遇到提交或工作区变化 | 新建运行 | 沿 init 和身份规则；QA-only/Ship 后续仍是只读检查 | 不改旧身份或复制旧 PASS |
@@ -120,5 +141,7 @@ parax-qa-run.ts；Browser 运行时；Plan、独立 CASE 与视觉比较；共�
 ## Tests
 
 test/gen-qa-methodology.test.ts；不启动浏览器、远程目标或付费模型。定向核对独立 CASE 的准确来源与缺席／错误分流、报告初始化与增量保存及恢复、QA 获准修复后的续做、由 QA-only 或 Ship 发起的只读检查、finalized 和报告保存失败；复现确认分别覆盖再次出现、未再现、无法安全确认及工具失败，保留原结果与同一问题归属，权限不扩大。
+
+生成文字和分支用输出断言核对；命令从真实输出提取，在隔离目录中通过记录参数的模拟命令验证含空格路径、参数、输入重定向和报告路径。这些测试不证明模型实际遵守规则，也不证明真实 QA 后端执行。
 
 独立付费场景：`test/skill-e2e-dynamic-generators.test.ts` 的 `Ship QA preserves UNVERIFIED`。只把本生成器和封闭情境交给模型，核对决定，不运行整份 Skill；该场景不证明真实工具执行。运行须另行批准。

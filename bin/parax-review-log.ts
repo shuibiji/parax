@@ -71,6 +71,7 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
     },
     "plan-case-review": {
         required: ["plan", "unresolved", "issues_found"],
+        optional: ["via"],
         statuses: ["clean", "issues_found"],
     },
     "plan-case": {

@@ -4,12 +4,12 @@
 
 ## Purpose
 
-`{{PRIOR_DECISIONS}}`，由 plan、plan-review、plan-design-review、plan-case-review、case-review 使用：在收集上下文或问第一个业务问题之前，读出当前项目和当前分支适用的最近 5 条有效决定。
+`{{PRIOR_DECISIONS}}`，由 plan、autoplan、plan-review、plan-eng-review、plan-design-review、plan-case-review、case-review、design-consultation、design-shotgun、design-html、design-review 使用：在收集上下文或问第一个业务问题之前，读出当前项目和当前分支适用的最近 5 条有效决定。
 
 ## Flow
 
 ```text
-bun ${PARAX_ROOT}/bin/parax-decision.ts recent
+bun "${PARAX_ROOT}/bin/parax-decision.ts" recent
  ├─ 退出 0 且输出是合法的 JSON 数组 ─▶ 有结果按下面处理；空数组说明没有适用的有效决定
  ├─ 退出 0 但输出不是合法的 JSON 数组 ─▶ 报告错误，说明这次历史决定没有加载，继续当前流程
  └─ 非 0 ─▶ 报告真实错误，说明这次历史决定没有加载，继续当前流程

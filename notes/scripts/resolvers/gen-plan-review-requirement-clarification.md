@@ -68,8 +68,8 @@ Standalone 只提议一次；拒绝后用现有证据继续，不反复劝说。
 只有内容修改时，把只含允许字段的 JSON 写到 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` 下专供本次更新的一份输入文件，读回后执行下面的命令：
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts update-base "$PLAN_TEMP" < "$PLAN_BASE_UPDATE_INPUT" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" update-base "$PLAN_TEMP" < "$PLAN_BASE_UPDATE_INPUT" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 ```
 
 有基础字段被整节删掉时，改用 [Formal Plan](../../plan-doc.md#formal-plan) 的 `replace-base` 写入完整基础正文：没涉及的字段和元数据照最近一次严格读回的原文原样写回，被删掉的字段为空；带着原值写回不等于取得了修改它们的权限；独立复核证据和复核顾虑的修改仍按上面的 `update-base` 写入；之后同样执行 `read-revision`。

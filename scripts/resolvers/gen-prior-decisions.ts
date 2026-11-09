@@ -14,7 +14,7 @@ export function genPriorDecisions(): string {
 Before Context Gathering or the first business question, read the latest five active decisions that apply to the current project and branch:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-decision.ts recent
+bun "\${PARAX_ROOT}/bin/parax-decision.ts" recent
 \`\`\`
 
 Use the result only after exit zero with a valid JSON array; an empty array means no active decision applies. If the command exits zero without a valid JSON array, or exits non-zero, report the actual error, say that prior decisions were not loaded this time, and continue the current workflow.

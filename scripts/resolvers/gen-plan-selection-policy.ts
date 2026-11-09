@@ -77,7 +77,7 @@ PLAN_DIR="\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
 PLAN_BRANCH="\${_BRANCH:-$(git branch --show-current 2>/dev/null || true)}"
 PLAN_FILE=""
 if [ -n "$PLAN_BRANCH" ] && [ -d "$PLAN_DIR" ]; then
-  PLAN_BRANCH_KEY=$(bun \${PARAX_ROOT}/bin/parax-slug.ts branch "$PLAN_BRANCH") || exit $?
+  PLAN_BRANCH_KEY=$(bun "\${PARAX_ROOT}/bin/parax-slug.ts" branch "$PLAN_BRANCH") || exit $?
   _PLAN_CANDIDATES=$(find "$PLAN_DIR" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].md" -print) || exit $?
   ${NEWEST_CANONICAL_PLAN}
 fi
@@ -88,7 +88,7 @@ fi
 if [ -z "$PLAN_FILE" ]; then
   printf 'NO_PLAN\\n'
 else
-  PLAN_SNAPSHOT=$(bun \${PARAX_ROOT}/bin/parax-plan.ts \\
+  PLAN_SNAPSHOT=$(bun "\${PARAX_ROOT}/bin/parax-plan.ts" \\
     read-published "$PLAN_FILE") || exit $?
   printf 'PLAN_SELECTED=%s\\n' "$PLAN_FILE"
   printf '%s\\n' "$PLAN_SNAPSHOT"
@@ -116,7 +116,7 @@ if [ -d "$PLAN_DIR" ]; then
   _PLAN_CANDIDATES=$(find "$PLAN_DIR" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
   while IFS= read -r _PLAN_CANDIDATE; do
     _PLAN_FOUND=true
-    _PLAN_SNAPSHOT=$(bun \${PARAX_ROOT}/bin/parax-plan.ts \\
+    _PLAN_SNAPSHOT=$(bun "\${PARAX_ROOT}/bin/parax-plan.ts" \\
       read-published "$_PLAN_CANDIDATE") || exit $?
     printf 'PLAN_CANDIDATE=%s\\n' "$_PLAN_CANDIDATE"
     printf '%s\\n' "$_PLAN_SNAPSHOT"
@@ -140,10 +140,12 @@ fi
 Show every returned exact path with its parsed \`planBase.sections.problemStatement\` and ask the user
 which exact Plan applies. Never choose a candidate by position, modification time, or \`Supersedes\`.
 
-After an exact path is chosen, strictly read that selected path:
+For an explicit path, a carried path, or a path chosen from the candidate list, strictly read that path
+with the block below. The default-selection block already returned its strict snapshot; retain it
+instead of running this block again.
 
 \`\`\`bash
-PLAN_SNAPSHOT=$(bun \${PARAX_ROOT}/bin/parax-plan.ts \\
+PLAN_SNAPSHOT=$(bun "\${PARAX_ROOT}/bin/parax-plan.ts" \\
   read-published "$PLAN_FILE") || exit $?
 printf '%s\\n' "$PLAN_SNAPSHOT"
 \`\`\`
@@ -152,8 +154,7 @@ A non-zero exit means the persisted Plan is outside the canonical directory or v
 nodes, semantic body grammar, or byte contract. STOP and report the parser error; never infer missing
 content or let malformed nodes influence this workflow.
 
-Exit 0 returns one canonical JSON object with fields in this order: \`planPath\`, \`body\`,
-\`planBase\`, \`failureModes\`, \`engFailureModes\`, \`implementationTasks\`, \`caseReport\`, \`approvedMockups\`, \`proposedDesign\`, and \`approvedDesignDirection\`. Retain that complete object as
+Exit 0 returns one canonical JSON snapshot. Retain that complete object as
 \`PLAN_SNAPSHOT\`, set \`PLAN_FILE\` from its exact \`planPath\`, and use only its \`body\` and typed
 fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a
 second node parser, rescan after selection, or use \`Supersedes\` to choose a Plan. ${finalUse}`;

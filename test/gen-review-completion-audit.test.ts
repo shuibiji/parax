@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {chmodSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -80,6 +80,18 @@ describe("shared audit rules", () => {
         expect(output).toContain("a failing one demotes to NOT DONE");
         expect(output).toContain("No validator available: classify UNVERIFIABLE");
         expect(output).toContain("that existence check does not replace content or functionality verification");
+    });
+
+    test.each(["review", "ship"] as const)("%s judges missing files against the required outcome", (mode) => {
+        const output = genCompletionAudit(mode);
+        const crossRepo = output.split("- **CROSS-REPO** →")[1]!.split("\n")[0]!;
+        const pathRule = output.split("**Path concreteness rule.**")[1]!.split("**Honesty rule.**")[0]!;
+        expect(crossRepo).toContain("File missing → NOT DONE only when the requirement needs the file to exist");
+        expect(pathRule).toContain("A missing file is NOT DONE only when the requirement needs it to exist.");
+        for (const rule of [crossRepo, pathRule]) {
+            expect(rule).toContain("For removal requirements, verify the required removal; absence alone proves only an absence-only requirement.");
+        }
+        expect(output).toContain("negative evidence (required file absent, required code absent in diff, sibling-repo file that must exist confirmed absent)");
     });
 
     test.each(["review", "ship"] as const)("%s extracts P1 and P2 tasks, defers P3 and Non-goals, and skips a Plan without items", (mode) => {
@@ -231,4 +243,36 @@ describe("generated fallback commit command", () => {
             rmSync(repo, {recursive: true, force: true});
         }
     });
+});
+
+
+test.each(["todo-check", "learning-log"] as const)("preserves %s arguments and input with a spaced installation path", (kind) => {
+    const root = mkdtempSync(join(tmpdir(), "parax-completion-paths-"));
+    try {
+        const command = kind === "todo-check"
+            ? REVIEW.match(/2\. \*\*Configured TODO artifact:\*\* run `([^`]+)`/)?.[1]
+            : [...REVIEW.matchAll(/```bash\n([\s\S]*?)```/g)]
+                .find((match) => match[1]!.includes("parax-learning.ts"))?.[1];
+        expect(command).toBeDefined();
+        const script = kind === "todo-check" ? "parax-todos.ts" : "parax-learning.ts";
+        const expectedInput = kind === "todo-check" ? "" : command!.match(/^printf '%s' '([^']+)'/)![1];
+        for (const name of ["runtime", "runtime with spaces"]) {
+            const runtime = join(root, name);
+            mkdirSync(join(runtime, "bin"), {recursive: true});
+            writeFileSync(join(runtime, "bin", script), "console.log(JSON.stringify({args:process.argv.slice(2),input:await Bun.stdin.text()}));\n");
+            const result = spawnSync("bash", ["-c", command!], {
+                cwd: root,
+                env: {...process.env, HOME: root, PARAX_ROOT: runtime},
+                input: "",
+                encoding: "utf8",
+                timeout: 10000,
+            });
+            expect(result.status, result.stderr).toBe(0);
+            const observed = JSON.parse(result.stdout);
+            expect(observed.args).toEqual([kind === "todo-check" ? "check" : "log"]);
+            expect(observed.input).toBe(expectedInput);
+        }
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
 });

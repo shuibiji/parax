@@ -71,7 +71,7 @@ If no outside result is usable, do not write this record. Substitute the actual 
 the number of distinct substantive findings shown to the user; both consensus counts are zero.
 
 \`\`\`bash
-echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"${ctx.skillName}","source":"codex-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun \${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"${ctx.skillName}","source":"codex-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
 \`\`\`
 
 \`plan\` is the exact durable \`PLAN_FILE\` basename. \`status\` is \`clean\` when

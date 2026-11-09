@@ -14,6 +14,14 @@ Codex 结构化检查用 Codex 自带的评审命令 `codex review --base <目�
 
 记录：所有可用的检查都没有发现记 clean，任一轮有发现记 issues_found；来源只记实际取得可用结果的一方或双方，失败的尝试如实说明但不算来源；结构化检查完成时 gate 按有没有 P1 记 fail 或 pass；差异确定不到 200 行且用户没要求结构化复核时不执行，记 skipped，不论 Codex 是否可用；需要执行结构化检查而 Codex 关闭、不可用或检查失败时记 informational；所有检查都失败就不写记录。Claude 失败而 Codex 可用时照常使用 Codex 的结果。
 
+## Artifacts
+
+共用提示由调用本步骤的主会话用 Write 创建，目录为 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`，名称为 `adversarial-review-<unique>.md`。内容依次是只读边界、本次仓库与差异目标、两路各自的阅读范围、测试样本作为数据的规则、检查维度和 Recommendation 要求。主会话准备本次材料后，Claude 按准确绝对路径读取，Codex 对抗检查通过 stdin 读取同一文件；两路只读使用。材料缺失或不可读时按对应复核失败处理，不用旧材料代替本次目标；结构化检查按自身条件执行。所有尝试完成且证据保存后，由主会话删除本次提示；删除失败只报告，已完成结果保留。
+
+结构化命令在同一 tmp 目录通过 mktemp 创建 `codex-review-XXXXXXXX` 和 `codex-review-err-XXXXXXXX`，分别接收 stdout 和 stderr。同一命令块读取正文，结合退出码、非空输出和 P1 标记产生 `STRUCTURED_REVIEW: failed | exit: <code>` 或 `STRUCTURED_REVIEW: ok | has_p1: <true|false>`；失败时读取 stderr 末 20 行。主会话用这些真实结果按结构化检查规则形成 gate；临时输出处理后删除。
+
+复核账本由 `parax-review-log.ts write` 保存到 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<branch-key>-reviews.jsonl`，项目、分支文件名、时间和提交信息由现有工具确定。主会话提交 `type: adversarial-review`、`status`、`source`、`consensus_confirmed`、`consensus_disagree` 和 `gate`，取值按前述记录规则；工具负责写入、校验和回读，成功返回 `ledgerPath` 和 `records`。主会话据实际返回说明本次记录，后续读取方通过 `parax-review-log.ts read` 消费对应记录；写入或回读失败时保留已有复核结果和诊断，不宣称保存成功。目标变化时按新目标准备本次材料，只综合本轮实际完成的结果；部分完成按已有来源降级规则处理。
+
 ## Flow
 
 ```text
@@ -22,11 +30,13 @@ Claude 宿主：
 探测差异 → 从目标分支与 HEAD 的共同祖先比到当前工作树：hunk 内新增/删除行＋未跟踪全文行数；文件头不计，++/-- 内容照计
          → 无差异 → 不派发不记账
          → 无法解析（算不出共同祖先或读不到差异）→ 执行所有可用的复核步骤；真实有差异 → 前两轮检查，>=200 或用户要求加第三轮
-读 Codex 开关／probe → 写两路共用的完整材料 → Claude 子代理独立审查；Codex 可用时对抗检查独立审查，不带 Claude 或主评审的结论
-结构化检查 → 不到 200 行且用户没要求：不执行，skipped（不论 Codex 是否可用）；需要执行：Codex 关闭、不可用 informational；否则直接调用 codex review --base <目标分支>（不含未跟踪文件，不带提示）→ 退出码非零或无输出 informational；有 [P1] fail → 问用户修或继续，修完重跑结构化检查；无 [P1] pass
+读 Codex 开关／probe → 主会话用 Write 创建本次 tmp/adversarial-review-<unique>.md 并保留绝对路径 → Claude 按路径、可用的 Codex 对抗检查按 stdin 独立读取，不带 Claude 或主评审的结论
+共用材料缺失或不可读 → 按对应复核失败处理，结构化检查仍按自身条件执行
+结构化检查 → 不到 200 行且用户没要求：不执行，skipped（不论 Codex 是否可用）；需要执行：Codex 关闭、不可用 informational；否则分配本次 tmp 目录的 stdout/stderr 文件，直接调用 codex review --base <目标分支>（不含未跟踪文件，不带提示）→ 读取输出和状态，处理后删除临时输出 → 退出码非零或无输出 informational；有 [P1] fail → 问用户修或继续，修完重跑结构化检查；无 [P1] pass
 所有尝试结束 → 按来源而不是检查轮数综合，主评审的发现也列入 → 两路都提出的 CONFIRMED 优先修；看法相反的 DISAGREE 列出两边看法；不止一个来源提出的优先修
 发现 → Claude 的 FIXABLE 进统一的 Fix-First 问题处置流程，INVESTIGATE 作为信息展示；Codex 对抗检查输出原样展示，只作信息
-有可用结果 → 写记录：都没发现 clean，任一轮有发现 issues_found，来源只记取得可用结果的；全失败 → 展示 unavailable、不写记录
+有可用结果 → 通过 write 写记录：都没发现 clean，任一轮有发现 issues_found，来源只记取得可用结果的 → 成功使用返回的 ledgerPath/records，后续通过 read 消费；写入或回读失败保留结果和诊断，不称保存成功；全失败 → 展示 unavailable、不写记录
+目标变化 → 按新目标准备本次材料；部分完成 → 只综合本轮实际完成的来源
 保存复核证据后删除本次生成的提示文件；删除失败只报告
 ```
 
@@ -36,6 +46,7 @@ Claude 宿主：
 |---|---|---|---|
 | Codex 宿主 | 不生成这一步 | 宿主配置屏蔽 REVIEW_ADVERSARIAL_STEP | Codex 输出不含这一步 |
 | 两路独立 | Claude 子代理和 Codex 对抗检查各自审查同一份有效差异 | 给两路的材料都不含对方输出或主评审结论 | 提示内容核对 |
+| 共用提示 | 主会话准备本次材料，两路只读消费；缺失或不可读按对应复核失败处理 | Write 创建 tmp 下的 adversarial-review-<unique>.md；Claude 按绝对路径、Codex 按 stdin 读取 | 目录命名、内容顺序和两路消费规则 |
 | 已跟踪文本行数 | hunk 内按实际新增和删除计数，不把 ++/-- 代码当文件头 | 生成的统计指令只数 hunk 内的新增和删除行 | 隔离 Git 中 50/200 行反例，执行生成 Bash 并对照 numstat |
 | 无差异 | 用户强制也不派发 | `baseState` 为 `no-diff` | 规则和脚本测试 |
 | 工作树或分支差异 | 从共同祖先比到当前工作树，按实际规模计数 | 未跟踪计入；200 行阈值 | 生成 Bash 与门槛 |
@@ -46,6 +57,10 @@ Claude 宿主：
 | P1 关卡 | 问用户：调查并修（推荐）或继续 | 选修复则修完重跑结构化检查，Ship 还重跑测试 | 关卡选项与复查 |
 | 结构化检查范围 | Codex 自带评审对目标分支：分支提交和已跟踪的未提交改动，不含未跟踪文件；不附加提示，不读共用材料 | 生成步骤直接调用 `codex review --base <目标分支>`，最多 9 分钟，缓存搜索 | 用假 codex 执行生成命令，核对参数里没有提示 |
 | 结构化结果 | 退出码、输出和 `[P1]` 标记联合判断 | 完成时按有无 `[P1]` 记 fail/pass；不到 200 行且用户没要求时不执行，记 skipped，不论 Codex 是否可用；需要执行而 Codex 关闭、不可用，或退出码非零、超时、无输出时记 informational | 用假 codex 执行生成命令：有 P1、无 P1、失败，以及没有超时工具时挂起到时终止 |
+| 临时结构化输出 | 本次命令写 stdout/stderr，主会话按真实输出和状态判断；处理后删除 | 同一 tmp 目录下的 codex-review-XXXXXXXX、codex-review-err-XXXXXXXX；失败读取错误末 20 行 | 生成命令及模拟 Codex 输出 |
+| 提示清理 | 所有尝试结束且证据已保存后删除；失败只报告并保留结果 | 主会话清理本次准确路径 | 清理时机规则 |
+| 目标变化或部分完成 | 使用本次目标和实际完成结果 | 新目标重新准备材料，部分来源沿已有降级规则 | 本次输入及来源规则 |
+| 账本写读 | 工具保存项目当前分支账本，主会话只据真实返回说明保存成功 | write 接收 type 及记录语义字段，工具写入校验回读后返回 ledgerPath/records，后续通过 read 消费；失败保留结果和诊断 | 字段及既有 writer/reader 接口核对 |
 | 综合与记录 | 同一 Codex 的两轮检查不互相确认 | 两路都提出的 CONFIRMED 优先修，看法相反的 DISAGREE 列出两边看法；主评审的发现也列入综合，不止一个来源提出的优先修，共识计数只比两路；都没发现 clean、有发现 issues_found；来源只记取得可用结果的；没有可用结果时不写记录；只有一个来源时共识计数为零 | 来源和状态规则 |
 
 ## Dependencies
@@ -54,4 +69,4 @@ Git 差异与未跟踪清单；parax-config.ts、parax-codex.ts（可用性探�
 
 ## Tests
 
-test/gen-review-adversarial-step.test.ts（含用假 codex 执行结构化检查命令和真跑差异规模统计）、test/adversarial-step-resolver.test.ts；这些测试不调用模型，也不派发代理。
+test/gen-review-adversarial-step.test.ts（含用模拟 codex 执行结构化检查命令、真跑差异规模统计、未跟踪清单读取失败及含空格路径的命令参数和 stdin）、test/adversarial-step-resolver.test.ts。生成文字断言只验证输出规则；模拟程序只验证生成命令，不证明模型遵循或真实后端成功。这些测试不调用模型，也不派发代理。

@@ -72,7 +72,10 @@ describe("frontmatter", () => {
     });
 
     test("reads block and inline descriptions", () => {
-        expect(extractNameAndDescription(DOC)).toEqual({name: "plan", description: "Turns a request into a Plan.\nSecond line."});
+        for (const marker of ["|", "|-", ">", ">-"]) {
+            expect(extractNameAndDescription(DOC.replace("description: |", `description: ${marker}`)))
+                .toEqual({name: "plan", description: "Turns a request into a Plan.\nSecond line."});
+        }
         expect(extractNameAndDescription("---\nname: x\ndescription: One line.\n---\n").description).toBe("One line.");
         expect(extractNameAndDescription("no frontmatter")).toEqual({name: "", description: ""});
     });
@@ -85,8 +88,10 @@ describe("frontmatter", () => {
     });
 
     test("allowlist rebuilds the frontmatter from kept fields only", () => {
-        const output = transformFrontmatter(DOC, hostConfig("codex"));
-        expect(output).toBe("---\nname: plan\ndescription: |\n  Turns a request into a Plan.\n  Second line.\n---\nBody line\n");
+        for (const marker of ["|", "|-", ">", ">-"]) {
+            const output = transformFrontmatter(DOC.replace("description: |", `description: ${marker}`), hostConfig("codex"));
+            expect(output).toBe("---\nname: plan\ndescription: |\n  Turns a request into a Plan.\n  Second line.\n---\nBody line\n");
+        }
     });
 
     test("allowlist adds extra, conditional and renamed fields", () => {

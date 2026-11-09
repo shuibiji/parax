@@ -23,10 +23,10 @@ describe("genPlanSections", () => {
         expect(OUTPUT).toContain("| `## Next Steps` | Concrete implementation tasks in order: what to build first, second, and third |");
     });
 
-    test("uses null for empty fields and forbids placeholders", () => {
-        expect(OUTPUT).toContain("Pass a non-empty string when a field has confirmed content and `null` when it does not.");
-        expect(OUTPUT).toContain("Do not invent content, emit empty sections, or use placeholders such as `None.`.");
+    test("uses null for empty or redundant fields and forbids placeholders", () => {
         const flat = OUTPUT.replace(/\s+/g, " ");
+        expect(flat).toContain("Pass `null` when a field has no confirmed content or only restates what is already settled; otherwise, pass a non-empty string.");
+        expect(OUTPUT).toContain("Do not invent content, emit empty sections, or use placeholders such as `None.`.");
         expect(flat).toContain("TypeScript omits `null` fields and renders every present section in the fixed order, including fields that gain content in a later revision.");
         expect(flat).toContain("TypeScript owns the formal path, filename, metadata, Markdown headings, heading order, and publication transaction.");
     });

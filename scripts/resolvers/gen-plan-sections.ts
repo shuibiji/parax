@@ -33,7 +33,8 @@ formal path, filename, metadata, Markdown headings, heading order, and publicati
 | 15 | \`nextSteps\` | \`## Next Steps\` | Concrete implementation tasks in order: what to build first, second, and third |
 
 These fields define the fixed catalog and order of possible Plan sections, not fifteen mandatory Markdown
-sections. Pass a non-empty string when a field has confirmed content and \`null\` when it does not. TypeScript
+sections. Pass \`null\` when a field has no confirmed content or only restates what is already settled;
+otherwise, pass a non-empty string. TypeScript
 omits \`null\` fields and renders every present section in the fixed order, including fields that gain content
 in a later revision. Do not invent content, emit empty sections, or use placeholders such as \`None.\`.`;
 }

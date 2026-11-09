@@ -44,6 +44,14 @@ describe("adversarial ledger persistence", () => {
         expect(output).toContain("There was no review to audit");
     });
 
+    test("consumes the ledger writer result and preserves evidence on failure", () => {
+        const text = output.replace(/\s+/g, " ");
+        expect(text).toContain("Check the write command's exit status before using its result.");
+        expect(text).toContain("On success, use the returned `ledgerPath` and `records` when reporting persistence.");
+        expect(text).toContain("If the write or its readback fails, keep the completed review results and diagnostics; do not claim that the record was saved.");
+        expect(text).toContain("Later consumers use the records section from `parax-review-log.ts read`; `---HEAD---` and the current commit follow that JSON.");
+    });
+
     test("defines status source consensus and gate values", () => {
         expect(output).toMatch(/STATUS = "clean" if no findings across ALL usable passes/);
         expect(output).toMatch(/"issues_found" if any usable\s+pass found findings/);
@@ -71,7 +79,7 @@ describe("Codex review switch", () => {
     });
 
     test("explains how to enable Codex reviews", () => {
-        expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-config.ts set codex_reviews enabled");
+        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled');
     });
 });
 
@@ -88,6 +96,12 @@ describe("Pass 3 gate states", () => {
 });
 
 describe("shared review material", () => {
+    test("uses current target material and results when the review target changes", () => {
+        const text = output.replace(/\s+/g, " ");
+        expect(text).toContain("If the review target changes, prepare material for the new target.");
+        expect(text).toContain("Synthesize only usable results from the current review of that target.");
+    });
+
     test("stores one shared prompt under the state directory", () => {
         expect(output).toContain('mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"');
         expect(output).toContain("Pass 1 and Pass 2 read this same material.");

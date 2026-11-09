@@ -66,12 +66,12 @@ describe("prior learning application contract", () => {
         expect(shipAdversarial).toContain("STOP");
 
         const completionAudit = genCompletionAudit("review");
-        expect(completionAudit).toContain("parax-learning.ts log");
+        expect(completionAudit).toContain('parax-learning.ts" log');
         expect(completionAudit).toContain("|| exit $?");
         expect(completionAudit).toContain("otherwise report saving as unconfirmed");
 
         const checklistProse = genReviewParallelChecklists("review", "claude");
-        expect(checklistProse).toContain("parax-learning.ts search");
+        expect(checklistProse).toContain('parax-learning.ts" search');
         expect(checklistProse).toContain("say that no learnings were loaded for this checklist");
         expect(checklistProse).toContain("must not influence checklist selection");
     });

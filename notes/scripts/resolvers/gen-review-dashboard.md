@@ -6,10 +6,17 @@
 
 输入 Skill 名。四种规划评审（plan-review、plan-design-review、plan-eng-review、plan-case-review）调用 render-report，原样展示一次严格读取生成的 Dashboard。Claude 和 Codex 都评审过、本次会话看得到两边发现时，调用时把两边发现的重合情况写成一行一并交入，只用于报告的 CROSS-MODEL 行，Dashboard 不显示。调用时还带上当前评审的名称和本次评审留下的未决项（每条一行），只用于报告结尾的未决部分，Dashboard 不显示；汇总此前未决时去掉当前评审这一类。规划 Outside Voice 行合并当前准确 Plan 的 plan-review 和 plan-eng-review 外部记录，统计次数并展示七天内最新一条的来源、findings 和共识数；工程单份外审的两个共识数固定为零。其他调用方读取账本，先按计划或分支归属筛选，再取七天内最新行，按七行显示：工程评审（review 和 plan-eng-review 取较新的一条，标明 DIFF 或 PLAN）、Plan Review、设计评审（plan-design-review 和 design-review-lite 取较新的一条，标明 FULL 或 LITE）、Plan Case Review、页面设计评审（design-review）、对抗复核（adversarial-review 和 codex-review 取较新的一条）、Outside Voice；最后一列标明是否必须，只有工程评审是必须的。独立设计检查不进入准入判断。Case 主审在规划表中按同一机制显示真实次数、状态、发现和未决，不进入通用的 Ship 准入判断；Case 外部意见不并入规划 Outside Voice 行。规划状态表里的独立 Plan Design Review 显示分数、未决数和决定数；Autoplan 设计评审只显示实际状态和来源，不编造评分。任何一类的最新记录带 `via` 时，在状态后显示编排来源；不带的按独立运行显示。已显示记录的提交和当前 HEAD 不同时，显示落后的提交数；提交距离算不出来（旧提交已不在历史里）时显示未知并提示可能过期，不报错，也不影响其他记录的展示。
 
+## Artifacts
+
+规划评审的 render-report 返回 `REVIEW_OUTPUT`，只含两个字符串字段：`dashboard` 是完整状态表，`reportPath` 是同次生成的报告临时文件的准确路径。状态表标题为 `REVIEW STATUS`，五列依次是 `Review`、`Runs`、`Last Run`、`Status`、`Commit Drift`；五行依次是 Plan Review、Outside Voice、Plan Eng Review、Plan Design Review、Plan Case Review，表后列出 `Mode` 和 `Skip Eng Review` 的实际值。主会话原样展示工具生成的文字。
+
+报告正文由同次 render-report 生成并写入 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/review-report-<unique>.md`，工具严格读回成功后返回 reportPath。主会话展示 dashboard 后，把同一个 reportPath 交给 [Plan File Review Report](gen-plan-file-review-report.md) 消费，报告正文、发布读回、失败处理和成功后的临时文件清理由该合同规定。生成或读回失败时停止，不使用部分结果；输入变化时按本次准确 Plan 和评审输入重新生成。
+
 ## Flow
 
 ```text
-规划评审 → render-report（带当前评审名称和本次未决项，每条一行；Claude 和 Codex 都评审过、本次会话看得到两边发现时再附一行比对结论，否则交空值）→ 成功 → 原样展示 dashboard 并保留 reportPath；失败 → 停止
+规划评审 → render-report（带当前评审名称和本次未决项，每条一行；Claude 和 Codex 都评审过、本次会话看得到两边发现时再附一行比对结论，否则交空值）→ 生成固定状态表和 tmp/review-report-<unique>.md → 严格读回成功 → 返回 REVIEW_OUTPUT 的 dashboard/reportPath → 原样展示 dashboard，把同次 reportPath 交给报告发布步骤，成功后清理；生成或读回失败 → 停止，不使用部分结果
+          → 输入变化 → 按本次准确 Plan 和评审输入重新生成
           → Outside Voice：当前 Plan 的需求／工程外审 → 七天内最新一条和总次数
           → 独立设计记录显示分数、未决数、决定数；Autoplan 设计记录显示状态和来源；带 via 的记录显示来源
           → Case 主审显示本阶段结果；其外部意见不进入规划 Outside Voice 汇总
@@ -25,7 +32,7 @@
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 规划评审 | 同一快照生成两种展示；比对结论和本次未决项只进报告 | render-report；不得重新算数；带当前评审名称和本次未决项；Claude 和 Codex 都评审过、本次会话看得到两边发现时附一行比对结论，否则交空值 | 四种消费方断言；比对结论和未决项不进 Dashboard |
+| 规划评审 | 同一快照生成固定状态表和报告临时正文，返回 dashboard/reportPath 两个字符串字段；比对结论和本次未决项只进报告 | render-report 严格读回 tmp/review-report-<unique>.md 后返回；主会话原样展示并把同次 reportPath 交给报告发布步骤，成功后清理；生成或读回失败停止，不使用部分结果；输入变化重新生成；带当前评审名称和本次未决项；适用时附一行比对结论，否则交空值 | 四种消费方断言；固定返回结构和实际报告路径；比对结论和未决项不进 Dashboard |
 | 设计记录来源 | 两种记录按真实字段展示，不改写 TypeScript 输出 | 独立记录有评分；Autoplan 只有状态和来源 | 两种记录形状的文字断言和真实 CLI 读写 |
 | 编排来源 | 最新记录带 via 就显示来源 | 不带 via 按独立运行显示 | 各类记录的来源显示 |
 | 空历史或坏数据 | 分别处理 | 空数组可用，非零停止 | 两路径断言 |
@@ -44,4 +51,4 @@ parax-review-log.ts read/render-report；parax-plan.ts read-published；独立 C
 
 ## Tests
 
-test/gen-review-dashboard.test.ts；render-report 的命令测试 test/review-log-project-plan.test.ts 验证实际筛选和字节，不与模型文字测试混算。
+test/gen-review-dashboard.test.ts 验证生成规则，并用临时参数记录器执行四种规划调用及通用 read/config 命令，检查普通和含空格安装路径的参数与输入；test/resolver-sections-contract.test.ts 核对同次展示和发布的文字接线；test/review-log-project-plan.test.ts 的定向命令用例验证实际筛选和报告字节。生成文字和模拟命令不证明模型遵循，也不等于完整业务流程已通过。

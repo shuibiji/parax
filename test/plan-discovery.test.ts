@@ -63,7 +63,7 @@ describe("shared project Plan discovery", () => {
     test("the default is the most recently modified canonical Plan on the branch, then in the project", () => {
         const text = genPlanSelectionPolicy("required");
         expect(flat(text)).toContain("It selects the most recently modified canonical Plan for the current branch; when the branch has none, the most recently modified canonical Plan in the whole project. Equal modification times go to the later full path.");
-        expect(text).toContain("parax-slug.ts branch");
+        expect(text).toContain('parax-slug.ts" branch');
         expect(text).toContain("read-published \"$PLAN_FILE\"");
         expect(text).toContain("PLAN_SELECTED=%s");
     });
@@ -82,6 +82,7 @@ describe("shared project Plan discovery", () => {
 
     test("selection strictly reads once and retains one exact handoff path", () => {
         const text = flat(genPlanSelectionPolicy("required"));
+        expect(text).toContain("The default-selection block already returned its strict snapshot; retain it instead of running this block again.");
         expect(text).toContain("Retain that complete object as `PLAN_SNAPSHOT`");
         expect(text).toContain("set `PLAN_FILE` from its exact `planPath`");
         expect(text).toContain("use only its `body` and typed fields for this run");

@@ -261,3 +261,79 @@ test("reports no-diff on a clean branch and counts branch, staged and untracked 
         rmSync(root, {recursive: true, force: true});
     }
 });
+
+test("preserves generated command paths and input with a spaced runtime directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "parax-adversarial-paths-"));
+    try {
+        const runtime = join(root, "runtime with spaces");
+        mkdirSync(join(runtime, "bin"), {recursive: true});
+        for (const name of ["parax-config.ts", "parax-codex.ts", "parax-review-log.ts"]) {
+            writeFileSync(join(runtime, "bin", name), "console.log(JSON.stringify({args:process.argv.slice(2),input:await Bun.stdin.text()}));\n");
+        }
+        const prompt = join(root, "review material.md");
+        writeFileSync(prompt, "Review fixture.\n");
+        const output = genReviewAdversarialStep();
+        const commands = [...output.matchAll(/`(bun [^`\n]+)`/g)].map((match) => match[1]!);
+        commands.push(...[...output.matchAll(/```bash\n([\s\S]*?)```/g)]
+            .map((match) => match[1]!).filter((block) => block.includes("parax-review-log.ts")));
+        const args = [["get", "codex_reviews"], ["set", "codex_reviews", "enabled"], ["probe"], ["run", "challenge", "high"], ["write"]];
+        expect(commands).toHaveLength(args.length);
+        for (const [index, command] of commands.entries()) {
+            const result = spawnSync("bash", ["-c", command], {
+                cwd: root,
+                env: {...process.env, HOME: root, PARAX_ROOT: runtime, ADVERSARIAL_PROMPT_FILE: prompt},
+                input: "",
+                encoding: "utf8",
+                timeout: 10000,
+            });
+            expect(result.status, result.stderr).toBe(0);
+            const observed = JSON.parse(result.stdout);
+            expect(observed.args).toEqual(args[index]);
+            const expectedInput = index === 3 ? "Review fixture.\n"
+                : index === 4 ? `${command.match(/^echo '([^']+)'/)![1]}\n` : "";
+            expect(observed.input).toBe(expectedInput);
+        }
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
+
+test.each(["empty", "partial"])("reports unresolvable when the untracked inventory fails with %s output", (mode) => {
+    const root = mkdtempSync(join(tmpdir(), "parax-adversarial-inventory-"));
+    try {
+        const bin = join(root, "bin");
+        mkdirSync(bin);
+        writeFileSync(join(root, "untracked.ts"), "one\ntwo\nthree\nfour\n");
+        writeFileSync(join(bin, "git"), [
+            "#!/usr/bin/env bash",
+            'case "$1" in',
+            '  merge-base|rev-parse) echo fixture-base ;;',
+            '  diff) ;;',
+            '  ls-files)',
+            '    if [ -p /dev/stdout ]; then',
+            '      if [ "$INVENTORY_MODE" = partial ]; then',
+            "        printf '%s\\0' untracked.ts",
+            '      fi',
+            '      echo "fixture inventory failure" >&2',
+            '      exit 7',
+            '    fi ;;',
+            '  *) exit 2 ;;',
+            'esac',
+            '',
+        ].join("\n"), {mode: 0o755});
+        const block = genReviewAdversarialStep().match(/```bash\n([\s\S]*?)```/)?.[1];
+        expect(block).toBeDefined();
+        const result = spawnSync("bash", ["-c", block!.replaceAll("<base>", "main")], {
+            cwd: root,
+            env: {...process.env, HOME: root, PATH: `${bin}:${process.env["PATH"] ?? ""}`, INVENTORY_MODE: mode},
+            input: "",
+            encoding: "utf8",
+            timeout: 10000,
+        });
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stderr).toContain("fixture inventory failure");
+        expect(result.stdout).toContain("baseState: unresolvable | diffLines: 0");
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
+});

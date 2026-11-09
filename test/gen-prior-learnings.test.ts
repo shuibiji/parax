@@ -2,7 +2,7 @@
  * @fileoverview 验证项目经验的两宿主读取、跨项目设置、失败处理和应用判定
  */
 import {describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync} from "node:fs";
+import {mkdtempSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -19,20 +19,20 @@ const CODEX = genPriorLearnings("codex").replace(/\s+/g, " ");
 function searchBlocks(output: string): string[] {
     return [...output.matchAll(/```bash\n([\s\S]*?)```/g)]
         .map((match) => match[1]!.trim())
-        .filter((block) => block.includes("parax-learning.ts search"));
+        .filter((block) => block.includes("parax-learning.ts\" search"));
 }
 
 describe("genPriorLearnings", () => {
     test("Codex searches this project only, with no cross-project question or setting", () => {
-        expect(CODEX).toContain("bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10 ```");
+        expect(CODEX).toContain("bun \"${PARAX_ROOT}/bin/parax-learning.ts\" search --limit 10 ```");
         expect(CODEX).not.toContain("cross_project_learnings");
         expect(CODEX).not.toContain("--cross-project");
         expect(CODEX).not.toContain("AskUserQuestion");
     });
 
     test("Claude applies a saved setting before the first search", () => {
-        expect(CLAUDE).toContain("bun ${PARAX_ROOT}/bin/parax-config.ts is-set cross_project_learnings");
-        expect(CLAUDE).toContain("prints `true` (already answered) → read the saved value with `bun ${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings`; `true` → search with `--cross-project`, `false` → search this project only. Do not ask again.");
+        expect(CLAUDE).toContain("bun \"${PARAX_ROOT}/bin/parax-config.ts\" is-set cross_project_learnings");
+        expect(CLAUDE).toContain("prints `true` (already answered) → read the saved value with `bun \"${PARAX_ROOT}/bin/parax-config.ts\" get cross_project_learnings`; `true` → search with `--cross-project`, `false` → search this project only. Do not ask again.");
     });
 
     test("Claude uses is-set, searches this project first, then asks once with the full explanation", () => {
@@ -47,16 +47,25 @@ describe("genPriorLearnings", () => {
         expect(CLAUDE).toContain("append `<parax-qid:preamble-cross-project-learnings>` to the question");
     });
 
+    test("a failed setting read or write skips learning use and continues the workflow", () => {
+        expect(CLAUDE).toContain("If any configuration command in this section exits non-zero, report the actual error and skip the remaining steps in this section.");
+        expect(CLAUDE).toContain("Do not apply any records already returned here; continue the current workflow without further questions, setting writes, or learning searches from this section.");
+        expect(CLAUDE).toContain("A failed read is not an unanswered preference or a `false` value; a failed write is not a confirmed save.");
+        expect(CODEX).not.toContain("If any configuration command in this section exits non-zero");
+    });
+
     test("every generated search command runs as written", () => {
         const blocks = [...searchBlocks(genPriorLearnings("claude")), ...searchBlocks(genPriorLearnings("codex"))];
         expect(blocks).toEqual([
-            "bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10",
-            "bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10 --cross-project",
-            "bun ${PARAX_ROOT}/bin/parax-learning.ts search --limit 10",
+            "bun \"${PARAX_ROOT}/bin/parax-learning.ts\" search --limit 10",
+            "bun \"${PARAX_ROOT}/bin/parax-learning.ts\" search --limit 10 --cross-project",
+            "bun \"${PARAX_ROOT}/bin/parax-learning.ts\" search --limit 10",
         ]);
         const home = mkdtempSync(join(tmpdir(), "parax-learning-home-"));
         try {
-            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: ROOT};
+            const runtime = join(home, "runtime with spaces");
+            symlinkSync(ROOT, runtime, "dir");
+            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: runtime};
             delete env.PARAX_STATE_ROOT;
             for (const block of blocks) {
                 const result = Bun.spawnSync(["bash", "-c", block], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
@@ -90,10 +99,12 @@ describe("generated learning setting check", () => {
         const block = [...genPriorLearnings("claude").matchAll(/```bash\n([\s\S]*?)```/g)]
             .map((match) => match[1]!.trim())
             .find((text) => text.includes("is-set cross_project_learnings"))!;
-        expect(block).toBe("bun ${PARAX_ROOT}/bin/parax-config.ts is-set cross_project_learnings");
+        expect(block).toBe("bun \"${PARAX_ROOT}/bin/parax-config.ts\" is-set cross_project_learnings");
         const home = mkdtempSync(join(tmpdir(), "parax-learning-setting-"));
         try {
-            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: ROOT};
+            const runtime = join(home, "runtime with spaces");
+            symlinkSync(ROOT, runtime, "dir");
+            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: runtime};
             delete env.PARAX_STATE_ROOT;
             const result = Bun.spawnSync(["bash", "-c", block], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
             expect(result.exitCode, result.stderr.toString()).toBe(0);

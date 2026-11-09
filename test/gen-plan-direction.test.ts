@@ -24,7 +24,7 @@ function runDirectionBlock(
     const block = [...genPlanDirection(ctx).matchAll(/```bash\n([\s\S]*?)```/g)]
         .map((match) => match[1]!)
         .find((value) => value.includes(marker))!;
-    const dir = mkdtempSync(join(tmpdir(), "parax-direction-block-"));
+    const dir = mkdtempSync(join(tmpdir(), "parax-direction-block with spaces-"));
     try {
         mkdirSync(join(dir, "bin"));
         for (const [name, body] of Object.entries(stubs)) {
@@ -72,8 +72,8 @@ describe("gen-plan-direction", () => {
         expect(parsed.scopeDecisions[0]?.decision).toBe("ACCEPTED");
         expect(output.replace(/\s+/g, " ")).toContain("`featureName`, `featureSlug`, every `proposal` and `reasoning`, and every reviewer concern are each one non-empty line; `tenXCheck` and a non-null `platonicIdeal` are non-empty and contain no Markdown headings.");
     });
-    test("the generated write block reads back the exact path the writer returned", () => {
-        runDirectionBlock("parax-plan-direction.ts write", {
+    test("the generated write block uses the returned path and preserves failed input", () => {
+        runDirectionBlock('parax-plan-direction.ts" write', {
             "parax-plan-direction.ts": `${RECORD_IMPORTS}${RECORD}if (process.argv[2] === "write") {
     process.stdout.write("PLAN_DIRECTION=/state/plan-directions/2026-10-24-cache.md\\n");
 }
@@ -82,10 +82,30 @@ describe("gen-plan-direction", () => {
             expect(result.status, result.stderr).toBe(0);
             expect(result.calls).toEqual([expect.stringMatching(/^write .*input\.json$/), "read /state/plan-directions/2026-10-24-cache.md"]);
         });
+        for (const failurePoint of ["write", "read"]) {
+            runDirectionBlock('parax-plan-direction.ts" write', {
+                "parax-plan-direction.ts": `${RECORD_IMPORTS}${RECORD}if (process.argv[2] === "write") {
+    await Bun.write("saved.md", "direction fixture\\n");
+    process.stdout.write("PLAN_DIRECTION=/state/plan-directions/2026-10-24-cache.md\\n");
+}
+if (process.argv[2] === "${failurePoint}") {
+    process.stderr.write("direction readback failed");
+    process.exit(7);
+}
+`,
+            }, (result, dir) => {
+                expect(result.status).toBe(7);
+                expect(result.stderr).toContain("direction readback failed");
+                expect(result.calls.map((call) => call.split(" ")[0]))
+                    .toEqual(failurePoint === "write" ? ["write"] : ["write", "read"]);
+                expect(readFileSync(join(dir, "saved.md"), "utf8")).toBe("direction fixture\n");
+                expect(existsSync(join(dir, "input.json"))).toBe(true);
+            });
+        }
     });
 
     test("the generated statistics block keeps the input and continues when the write fails", () => {
-        runDirectionBlock("parax-spec-review.ts write plan-review", {
+        runDirectionBlock('parax-spec-review.ts" write plan-review', {
             "parax-spec-review.ts": `process.stderr.write("ledger locked");
 process.exit(4);
 `,
@@ -95,7 +115,7 @@ process.exit(4);
             expect(result.stderr).toContain("Spec Review metrics exit: 4");
             expect(existsSync(join(dir, "input.json"))).toBe(true);
         });
-        runDirectionBlock("parax-spec-review.ts write plan-review", {
+        runDirectionBlock('parax-spec-review.ts" write plan-review', {
             "parax-spec-review.ts": `${RECORD_IMPORTS}${RECORD}import {appendFileSync} from "node:fs";
 appendFileSync("saved.jsonl", "{}\\n");
 process.stderr.write("readback failed");
@@ -108,7 +128,7 @@ process.exit(5);
             expect(result.stderr).toContain("Spec Review metrics unavailable: readback failed");
             expect(existsSync(join(dir, "input.json"))).toBe(true);
         });
-        runDirectionBlock("parax-spec-review.ts write plan-review", {
+        runDirectionBlock('parax-spec-review.ts" write plan-review', {
             "parax-spec-review.ts": `process.stdout.write("recorded");
 `,
         }, (result, dir) => {
@@ -128,6 +148,7 @@ process.exit(5);
         expect(output).toContain("does not affect Plan Direction");
         expect(output).toContain("report saving as unconfirmed and do not automatically");
         expect(output).toContain("append the input again");
+        expect(output.replace(/\s+/g, " ")).toContain("If a Plan Direction query, archive, write, or strict read fails, report the actual error and stop steps that depend on that result. Keep existing inputs and diagnostics. A failed write or move may already have changed files; report the actual saved state when it is established, otherwise say saving is unconfirmed.");
     });
     test("both hosts run the same spec review with a fresh-context reviewer", () => {
         const claude = genPlanDirection({...ctx, hostName: "claude"}).replace(/\s+/g, " ");
@@ -142,7 +163,7 @@ process.exit(5);
             expect(output).toContain("If two consecutive rounds report the same unresolved issue, or the third round still reports issues, stop the loop and write the remaining issues into `reviewerConcerns`");
             expect(output).toContain("keep the last strictly read Plan Direction and the results of the usable rounds so far");
             expect(output).toContain("tell the user how many rounds ran, how many issues were found and fixed, and the final quality score. With no usable round, say only that Spec Review was unavailable. Show the reviewer's full output only when the user asks for it.");
-            expect(output).toContain("parax-spec-review.ts write plan-review");
+            expect(output).toContain('parax-spec-review.ts" write plan-review');
         }
     });
 });

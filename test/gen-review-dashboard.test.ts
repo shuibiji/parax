@@ -2,6 +2,10 @@
  * @fileoverview 验证规划展示与通用 Dashboard 的记录归属和准入
  */
 import {describe, expect, test} from "bun:test";
+import {spawnSync} from "node:child_process";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
 
 describe("gen-review-dashboard", () => {
@@ -72,7 +76,7 @@ describe("gen-review-dashboard", () => {
 
     test("clears on a clean engineering review within seven days or the global skip setting", () => {
         const output = genReviewDashboard("ship").replace(/\s+/g, " ");
-        expect(output).toContain("bun ${PARAX_ROOT}/bin/parax-config.ts get skip_eng_review");
+        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-config.ts" get skip_eng_review');
         expect(output).toContain("**CLEARED** — within 7 days, at least one scoped `review` or `plan-eng-review` record has `status: \"clean\"`, or `skip_eng_review` is `true` (show the engineering row as `SKIPPED (global)`).");
         expect(output).toContain("no scoped `review` or `plan-eng-review` record; only `issues_found` or `issues_open` records, so blocking findings remain; or every such record is older than 7 days.");
     });
@@ -83,4 +87,38 @@ describe("gen-review-dashboard", () => {
         expect(output).toContain("**Staleness notes** (shown after the table; they never change the verdict):");
         expect(output).toContain("— commit distance unknown, may be stale.\" Do not fail, and keep every other row.");
     });
+});
+
+
+test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review", "read", "config"])("preserves %s command arguments with a spaced installation path", (kind) => {
+    const root = mkdtempSync(join(tmpdir(), "parax-dashboard-paths-"));
+    try {
+        const planning = kind !== "read" && kind !== "config";
+        const output = genReviewDashboard(planning ? kind : "ship");
+        const commands = [...output.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
+        expect(commands).toHaveLength(planning ? 1 : 2);
+        const command = commands[kind === "config" ? 1 : 0]!;
+        const plan = join(root, "selected plan.md");
+        const comparison = "Both found the same issue.";
+        const args = planning
+            ? ["render-report", plan, "--review", kind, "--cross-model", comparison]
+            : kind === "read" ? ["read"] : ["get", "skip_eng_review"];
+        for (const name of ["runtime", "runtime with spaces"]) {
+            const runtime = join(root, name);
+            mkdirSync(join(runtime, "bin"), {recursive: true});
+            const script = kind === "config" ? "parax-config.ts" : "parax-review-log.ts";
+            writeFileSync(join(runtime, "bin", script), "console.log(JSON.stringify({args:process.argv.slice(2),input:await Bun.stdin.text()}));\n");
+            const result = spawnSync("bash", ["-c", command], {
+                cwd: root,
+                env: {...process.env, HOME: root, PARAX_ROOT: runtime, PLAN_FILE: plan, CROSS_MODEL: comparison},
+                input: "",
+                encoding: "utf8",
+                timeout: 10000,
+            });
+            expect(result.status, result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout)).toEqual({args, input: ""});
+        }
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
 });

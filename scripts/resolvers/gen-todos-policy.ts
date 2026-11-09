@@ -9,14 +9,14 @@ export const TODOS_POLICY_MODES = ["read", "add", "review", "failure", "ship"] a
 const CHECK = `Run:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-todos.ts check
+bun "\${PARAX_ROOT}/bin/parax-todos.ts" check
 \`\`\`
 
 Treat exit \`0\` as the only canonical state and consume the returned \`content\`, \`open\`, and \`completed\` fields. Do not read the returned \`target\` or root \`TODOS.md\` directly. Exit \`3\` with \`status: "missing"\` is the fixed optional no-data state. Any other exit, malformed JSON, or an existing malformed file stops this TODO flow (only Ship offers to reorganize a malformed existing file); never treat it as missing or continue from partial content. Completed records are history, not current work.`;
 
 // 待办写入失败后的保存确认规则
 const WRITE_FAILURE = `If any TODO mutation exits nonzero, retain its input and original diagnostic and run
-\`bun \${PARAX_ROOT}/bin/parax-todos.ts check\`. Use only its parsed canonical result to match the
+\`bun "\${PARAX_ROOT}/bin/parax-todos.ts" check\`. Use only its parsed canonical result to match the
 intended complete content, together with the exact returned \`id\` when the command returned one. If saving is confirmed,
 do not repeat the operation. If it is reliably confirmed unsaved, follow the caller's existing failure rule.
 A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving
@@ -29,7 +29,7 @@ const ADD = `Handle proposed backlog work one item at a time. An item the user a
 After an explicit Add decision, use the Write tool to create a temporary semantic JSON file with the exact fields and order documented in \`\${PARAX_ROOT}/docs/TODOS-format.md\`. Do not stage formal Markdown. Use a stable \`sourceKey\` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-todos.ts add "$TODO_INPUT"
+bun "\${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT"
 \`\`\`
 
 Consume the returned item ID, state, and \`changed\` value. An identical open retry is a no-op. A completed identity is immutable: an exact retry is a no-op and changed content stops. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
@@ -46,7 +46,7 @@ ${ADD}
 When the current change demonstrably fixes an existing open item, use its exact returned \`id\`. Use the Write tool to create one temporary semantic JSON input containing \`id\`, the current Skill name, branch, and UTC date in the documented order. Run:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-todos.ts annotate-fixed "$TODO_INPUT"
+bun "\${PARAX_ROOT}/bin/parax-todos.ts" annotate-fixed "$TODO_INPUT"
 \`\`\`
 
 This upserts the pending-ship annotation without moving the item. Only Ship moves an item to \`## Completed\`. If the fix is uncertain or partial, leave the item open and unannotated.`;
@@ -70,7 +70,7 @@ const FAILURE = `Use this only after triage confirms that a real failing test or
 Run:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-todos.ts add "$TODO_INPUT"
+bun "\${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT"
 \`\`\`
 
 Do not create a placeholder, checkbox, or partial formal entry. Consume the returned ID and state. After a successful add, treat the pre-existing failure as non-blocking and continue.
@@ -80,12 +80,12 @@ ${WRITE_FAILURE}`;
 // Ship 阶段的待办初始化和完成规则
 const SHIP = `${CHECK}
 
-If \`check\` returns the fixed missing state, ask Create or Skip. After an explicit Create decision, run \`bun \${PARAX_ROOT}/bin/parax-todos.ts init\`; TypeScript creates the exact empty formal structure; then run \`check\` again and continue with its canonical result. Do not stage or write formal Markdown. Skip ends this TODO step without writes or stats.
+If \`check\` returns the fixed missing state, ask Create or Skip. After an explicit Create decision, run \`bun "\${PARAX_ROOT}/bin/parax-todos.ts" init\`; TypeScript creates the exact empty formal structure; then run \`check\` again and continue with its canonical result. Do not stage or write formal Markdown. Skip ends this TODO step without writes or stats.
 
 If \`check\` exits \`2\` with \`{status, target, content}\` for a malformed existing file, show the validation error and ask Reorganize or Keep. After an explicit Reorganize decision, rebuild every item from the returned raw \`content\`: keep every existing item, its wording, and any existing \`parax-todo-id\`, and fill in missing required fields. Write them with the Write tool as one reorganize JSON input in the shape documented in \`\${PARAX_ROOT}/docs/TODOS-format.md\`, then run:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-todos.ts reorganize "$TODO_INPUT"
+bun "\${PARAX_ROOT}/bin/parax-todos.ts" reorganize "$TODO_INPUT"
 \`\`\`
 
 TypeScript rewrites the whole file in the formal structure and strictly reads it back; then run \`check\` again and continue with its canonical result. Keep leaves the TODOs untouched this round and ends this TODO step without stats.
@@ -93,10 +93,10 @@ TypeScript rewrites the whole file in the formal structure and strictly reads it
 For a canonical file, compare each returned \`open\` record with the real shipped diff, the shipped commits, and the exact release scope. Complete only an item whose whole \`what\` the diff and commits clearly prove done; uncertain items stay open. For each proven item, use the Write tool to create one temporary semantic JSON input containing \`id\`, the exact \`X.Y.Z\` release version, and UTC \`YYYY-MM-DD\` date in the documented order, and run:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-todos.ts complete "$TODO_INPUT"
+bun "\${PARAX_ROOT}/bin/parax-todos.ts" complete "$TODO_INPUT"
 \`\`\`
 
-An exact completed retry is a no-op. A different version or date for the same completed ID is a conflict and stops this TODO step. Finish with \`bun \${PARAX_ROOT}/bin/parax-todos.ts stats\` and include completed IDs plus remaining priority counts in the release summary.
+An exact completed retry is a no-op. A different version or date for the same completed ID is a conflict and stops this TODO step. Finish with \`bun "\${PARAX_ROOT}/bin/parax-todos.ts" stats\` and include completed IDs plus remaining priority counts in the release summary.
 
 ${WRITE_FAILURE}
 
@@ -105,7 +105,7 @@ A TODO write failure never stops Ship: after the check above confirms and report
 /**
  * 生成工作流阶段的项目待办规则
  *
- * 由 autoplan plan plan-design-review plan-eng-review plan-review qa qa-only review 和 ship Skills
+ * 由 autoplan plan plan-design-review plan-eng-review plan-review plan-case-review qa qa-only review 和 ship Skills
  * 按读取、新增、评审或发布模式直接消费；失败模式经测试失败归属规则供 implement review 和 ship 使用；
  * 新增模式另经完成度审计供 review 和 ship 使用
  * @param mode 待办规则模式

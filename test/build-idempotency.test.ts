@@ -88,7 +88,7 @@ describe("build idempotency", () => {
         const directory = join(root, "skills", "learn");
         writeFileSync(
             join(directory, "SKILL.md.tmpl"),
-            "---\nname: learn\ndescription: |\n  First line --- second line.\nallowed-tools:\n  - Read\npreamble-tier: 1\n---\n\n{{PREAMBLE}}\n",
+            "---\nname: learn\ndescription: |\n  First line --- second line.\nallowed-tools:\n  - Read\npreamble-tier: 2\n---\n\n{{PREAMBLE}}\n",
         );
         runBuild(root);
         const output = readFileSync(join(directory, "SKILL.md"), "utf8");

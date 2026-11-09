@@ -121,7 +121,7 @@ export function extractNameAndDescription(content: string): {name: string; descr
     let inDescription = false;
     const descriptionLines: string[] = [];
     for (const line of lines) {
-        if (line.match(/^description:\s*\|?\s*$/)) {
+        if (line.match(/^description:\s*(?:[|>]-?)?\s*$/)) {
             inDescription = true;
             continue;
         }

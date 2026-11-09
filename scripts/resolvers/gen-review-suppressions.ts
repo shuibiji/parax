@@ -36,10 +36,13 @@ harmless pattern can turn a clean diff into a blocked one. Do not raise:
 - **Anything the diff already addresses.** Read the FULL diff before writing a finding: a
   fix later in the same diff means there was never a finding.
 - **An accepted shortcut marked \`parax-shortcut(<decision id>)\`** that names how far it goes
-  and when to upgrade. First verify it with \`bun \${PARAX_ROOT}/bin/parax-decision.ts read-active\`:
+  and when to upgrade. First verify it with \`bun "\${PARAX_ROOT}/bin/parax-decision.ts" read-active\`:
   when that id is an active decision, the gap is acknowledged debt, not a completeness gap, and
   the simplification check honors it too. When the id is missing or no longer active, report the
   gap normally and point out that the marker has no matching decision.
+  If the command fails, report its actual error and state that the marker is unverified.
+  Do not treat a read failure as a missing or inactive decision, or grant the verified-shortcut
+  suppression.
 
 Each item above carries its own condition ("harmless", "already covers", "cannot occur").
 When an instance fails that condition — the redundancy hides a real bug, the edge case IS

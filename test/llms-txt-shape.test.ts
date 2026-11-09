@@ -52,7 +52,8 @@ function runIsolatedCli(root: string, args: string[]): {exitCode: number; stderr
  */
 function templateNames(root: string): string[] {
     return readdirSync(join(root, "skills"), {withFileTypes: true})
-        .filter((entry) => entry.isDirectory())
+        .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+        .filter((entry) => !["node_modules", ".git", "dist"].includes(entry.name))
         .filter((entry) => existsSync(join(root, "skills", entry.name, "SKILL.md.tmpl")))
         .map((entry) => entry.name)
         .sort((a, b) => a.localeCompare(b));
@@ -95,6 +96,21 @@ describe("gen-llms-txt — shape and completeness", () => {
         }
     });
 
+    test("ignores excluded directories even when they contain templates", () => {
+        const root = isolatedTree();
+        try {
+            for (const name of [".hidden", ".git", "node_modules", "dist"]) {
+                const directory = join(root, "skills", name);
+                mkdirSync(directory);
+                writeFileSync(join(directory, "SKILL.md.tmpl"), `---\nname: ${name}\ndescription: Ignored capability.\n---\n`);
+            }
+            expect(generateLlmsTxt({root, strict: true}).skills.map((skill) => skill.name)).toEqual(["alpha", "beta"]);
+            expect(templateNames(root)).toEqual(["alpha", "beta"]);
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     test("skill descriptions stay on one bullet line", () => {
         const skillsSection = generated.content.split("## Skills")[1]!.split("## More")[0]!;
         const bullets = skillsSection.split("\n").filter((line) => line.startsWith("- ["));
@@ -107,14 +123,18 @@ describe("gen-llms-txt — shape and completeness", () => {
 });
 
 describe("gen-llms-txt — strict mode", () => {
-    test("rejects a synthesized skill missing description", () => {
+    test.each(["missing", "|", "|-", ">", ">-"])("rejects an empty or missing description (%s)", (marker) => {
         const root = mkdtempSync(join(tmpdir(), "parax-llms-txt-"));
         try {
             const skillDir = join(root, "skills", "badskill");
             mkdirSync(skillDir, {recursive: true});
-            writeFileSync(join(skillDir, "SKILL.md.tmpl"), "---\nname: badskill\n---\nbody\n");
+            const description = marker === "missing" ? "" : `description: ${marker}\n`;
+            writeFileSync(join(skillDir, "SKILL.md.tmpl"), `---\nname: badskill\n${description}---\nbody\n`);
             expect(() => generateLlmsTxt({root, strict: true}))
                 .toThrow(/missing name or description/);
+            const generated = generateLlmsTxt({root});
+            expect(generated.skills).toEqual([]);
+            expect(generated.warnings).toEqual(["skill skills/badskill/SKILL.md.tmpl: missing name or description in frontmatter"]);
         } finally {
             rmSync(root, {recursive: true, force: true});
         }
@@ -135,7 +155,7 @@ describe("gen-llms-txt — strict mode", () => {
         }
     });
 
-    test("non-strict mode skips the skill with a warning", () => {
+    test.each(["inline", "|", "|-", ">", ">-"])("non-strict mode reads %s descriptions and skips an invalid skill", (marker) => {
         const root = mkdtempSync(join(tmpdir(), "parax-llms-txt-"));
         try {
             const badDir = join(root, "skills", "badskill");
@@ -143,7 +163,8 @@ describe("gen-llms-txt — strict mode", () => {
             mkdirSync(badDir, {recursive: true});
             mkdirSync(goodDir, {recursive: true});
             writeFileSync(join(badDir, "SKILL.md.tmpl"), "---\nname: badskill\n---\nbody\n");
-            writeFileSync(join(goodDir, "SKILL.md.tmpl"), "---\nname: goodskill\ndescription: Does one thing. More detail.\n---\n");
+            const description = marker === "inline" ? "Does one thing. More detail." : `${marker}\n  Does one thing.\n  More detail.`;
+            writeFileSync(join(goodDir, "SKILL.md.tmpl"), `---\nname: goodskill\ndescription: ${description}\n---\n`);
             const generated = generateLlmsTxt({root});
             expect(generated.warnings).toEqual(["skill skills/badskill/SKILL.md.tmpl: missing name or description in frontmatter"]);
             expect(generated.skills.map((skill) => skill.name)).toEqual(["goodskill"]);

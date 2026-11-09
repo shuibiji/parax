@@ -45,4 +45,6 @@
 
 ## Tests
 
-`test/gen-review-scope-drift.test.ts`；另见 `test/scope-drift-contract.test.ts`。
+`test/gen-review-scope-drift.test.ts` 验证生成规则，并在隔离 Git 中执行实际生成的基线命令；用临时参数记录器执行待办命令，核对普通和含空格安装路径的参数与输入。`test/scope-drift-contract.test.ts` 的独立协议用例核对基线、完成度映射和 Scope 输出规则。
+
+文字断言和模拟命令只证明生成规则与参数传递，不证明模型遵从、真实待办后端或完整 Skill 执行。

@@ -20,7 +20,7 @@ export function genPriorLearnings(hostName: string): string {
         return `_Prior learnings_: search this project's learnings:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-learning.ts search --limit 10
+bun "\${PARAX_ROOT}/bin/parax-learning.ts" search --limit 10
 \`\`\`
 
 ${SEARCH_RESULT}`;
@@ -28,27 +28,29 @@ ${SEARCH_RESULT}`;
     return `_Prior learnings_: first check whether the cross-project setting was ever answered:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-config.ts is-set cross_project_learnings
+bun "\${PARAX_ROOT}/bin/parax-config.ts" is-set cross_project_learnings
 \`\`\`
 
 Use \`is-set\`, NOT \`get\`: \`get\` falls back to the default, so it cannot tell "never asked" from "asked, and they chose the default".
 
-- prints \`true\` (already answered) → read the saved value with \`bun \${PARAX_ROOT}/bin/parax-config.ts get cross_project_learnings\`; \`true\` → search with \`--cross-project\`, \`false\` → search this project only. Do not ask again.
+If any configuration command in this section exits non-zero, report the actual error and skip the remaining steps in this section. Do not apply any records already returned here; continue the current workflow without further questions, setting writes, or learning searches from this section. A failed read is not an unanswered preference or a \`false\` value; a failed write is not a confirmed save.
+
+- prints \`true\` (already answered) → read the saved value with \`bun "\${PARAX_ROOT}/bin/parax-config.ts" get cross_project_learnings\`; \`true\` → search with \`--cross-project\`, \`false\` → search this project only. Do not ask again.
 - prints \`false\` (never asked) → search this project only first. Then, only when \`SESSION_KIND\` is \`interactive\`, ask once via AskUserQuestion. This is the registered question \`preamble-cross-project-learnings\`: the option labels are the stable keys \`accept\` and \`reject\`, each explained in its description in the user's language; append \`<parax-qid:preamble-cross-project-learnings>\` to the question. Explain that the search stays on this machine and nothing is sent out; that it is recommended for solo work and not recommended when you work across client projects that must not affect each other; and that only learnings the user stated explicitly come over from other projects, filtered by the search command itself.
-  - \`accept\` (recommended for solo work) — also search other projects: run \`bun \${PARAX_ROOT}/bin/parax-config.ts set cross_project_learnings true\`, then search again with \`--cross-project\`.
-  - \`reject\` — keep learnings scoped to this project: run \`bun \${PARAX_ROOT}/bin/parax-config.ts set cross_project_learnings false\`, then search this project again.
+  - \`accept\` (recommended for solo work) — also search other projects: run \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set cross_project_learnings true\`, then search again with \`--cross-project\`.
+  - \`reject\` — keep learnings scoped to this project: run \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set cross_project_learnings false\`, then search this project again.
   When \`SESSION_KIND\` is \`spawned\`, do not ask and do not write the setting; use the project-only result.
 
 Search this project only:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-learning.ts search --limit 10
+bun "\${PARAX_ROOT}/bin/parax-learning.ts" search --limit 10
 \`\`\`
 
 Also search other projects:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-learning.ts search --limit 10 --cross-project
+bun "\${PARAX_ROOT}/bin/parax-learning.ts" search --limit 10 --cross-project
 \`\`\`
 
 ${SEARCH_RESULT}`;

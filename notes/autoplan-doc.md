@@ -68,7 +68,7 @@ New review → Entry → shared preparation → exact formal Plan
         → Final Approval Gate
              Approve → validate accepted Plan / CASE / tasks / checklist
                       → re-read actual CASE against final shared Plan → Plan publish/read; no candidate-copy step
-                     → approved TODO → real phase records
+                     → approved TODO → real phase records; Case write carries via=autoplan
                      → one report render: current Engineering items / cross-model line; other phase counts from the ledger
                      → Dashboard / shared Plan report publish/read → learning → exact handoff
              Override / accepted challenge / Revise → affected earlier phase(s) → Engineering last
@@ -123,7 +123,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 | Skipped phase history | 本轮无 UI 就不把旧设计任务纳入本轮汇总 | 现有聚合选取使用编排已确定的阶段适用性；历史文件保留 | 跳过不写设计完成记录，不伪造零任务，不影响独立来源读取 |
 | Required phase incomplete | 必跑阶段未完成不能当作跳过 | 缺少本轮阶段输入或发布失败时停止聚合，说明未完成项 | 不从旧历史补成已完成，也不静默缩小必跑阶段 |
 | Incomplete outputs | 最多补做两次，不无限循环 | 最终关口列清未完成项 | 不把格式合法、模型可用性降级和业务未完成混为一谈 |
-| Approve | 只接受最终展示并核对的版本 | 重读实际 CASE 与最终共享稿核对，再按 Publication 发布读回 Plan；不再次复制 CASE | 合法但存在未决的结果如实记录；坏结构不能批准成成功 |
+| Approve | 只接受最终展示并核对的版本 | 重读实际 CASE 与最终共享稿核对，再按 Publication 发布读回 Plan；Case 主审按公共记账规则传入 Autoplan 来源；不再次复制 CASE | 合法但存在未决的结果如实记录；坏结构不能批准成成功 |
 | Override or revision | 改了实质内容就重做受影响检查 | 按 Revisions 表；工程始终最后 | 不只改摘要或沿用旧 CASE/清单，最多三个修订循环 |
 | Interrogate | 只解释，不代替批准 | 给准确证据后重新展示关口 | 不写最终主审记录 |
 | Reject | 不发布业务 Plan 或最终主审结果 | 保留已经保存的 CASE 和其他真实产物，说明已改内容和未完成项；临时输入按原规则处理 | 不恢复旧 CASE，不伪称撤销或整个流程从未发生；“继续”不等于批准 |
@@ -168,7 +168,7 @@ Task aggregation → 同一阶段适用性同时决定运行与本轮任务入�
 Skipped phase history → 本轮无 UI 就不把旧设计任务纳入本轮汇总 → 现有聚合选取使用编排已确定的阶段适用性；历史文件保留 → 检查：跳过不写设计完成记录，不伪造零任务，不影响独立来源读取
 Required phase incomplete → 必跑阶段未完成不能当作跳过 → 缺少本轮阶段输入或发布失败时停止聚合，说明未完成项 → 检查：不从旧历史补成已完成，也不静默缩小必跑阶段
 Incomplete outputs → 最多补做两次，不无限循环 → 最终关口列清未完成项 → 检查：不把格式合法、模型可用性降级和业务未完成混为一谈
-Approve → 只接受最终展示并核对的版本 → 重读实际 CASE 与最终共享稿核对，再按 Publication 发布读回 Plan；不再次复制 CASE → 检查：合法但存在未决的结果如实记录；坏结构不能批准成成功
+Approve → 只接受最终展示并核对的版本 → 重读实际 CASE 与最终共享稿核对，再按 Publication 发布读回 Plan；Case 主审按公共记账规则传入 Autoplan 来源；不再次复制 CASE → 检查：合法但存在未决的结果如实记录；坏结构不能批准成成功
 Override or revision → 改了实质内容就重做受影响检查 → 按 Revisions 表；工程始终最后 → 检查：不只改摘要或沿用旧 CASE/清单，最多三个修订循环
 Interrogate → 只解释，不代替批准 → 给准确证据后重新展示关口 → 检查：不写最终主审记录
 Reject → 不发布业务 Plan 或最终主审结果 → 保留已经保存的 CASE 和其他真实产物，说明已改内容和未完成项；临时输入按原规则处理 → 检查：不恢复旧 CASE，不伪称撤销或整个流程从未发生；“继续”不等于批准
@@ -303,7 +303,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 1. 重读实际 CASE，核对最后严格工作稿、CASE、任务和清单均对应最终接受内容；不能仅凭路径或旧复核结论推断仍适用。
 2. CASE 在 Case 阶段保存，最终只核对实际文件，不另复制 CASE。实际 CASE 与最终共享稿核对一致后，按 Plan 修订接口发布业务 Plan 并严格回读；各产物分别保存，不承诺跨文件原子事务。需求重梳的实际复核统计已由其公共步骤处理，本步骤不重复写，也不把统计当作阶段 Outside Voice、双路记录或最终批准证据。
 3. 保留已经严格读取的阶段任务产物，只有业务 Plan 成功后清理本轮已消费的临时语义输入。获准延期 TODO 逐条使用已有 add；跳过项不写，已有实际决定不再重复问。
-4. 保留现有 `parax-review-log.ts write-autoplan` 批量入口，提交需求、适用设计、工程及需求/工程双路结果。已有 `planReview`、`planReviewVoice`、`designReview`、`engineeringReview`、`engineeringReviewVoice` 五个对象保持各自职责；无 UI 时 designReview 为 null。需求结果的 mode、范围计数、实际发现及状态按需求评审合同表达完整，不以编排来源为由丢掉已定义字段；工程使用既定 mode、critical_gaps、issues_found 和 unresolved；设计按公共合同的 Autoplan 字段，不制造 standalone 分数。保留既有批内校验、准确 Plan 绑定、原子写入和严格回读，不退回模型手写 JSONL。Case 主审另用其合同已有的通用 `write`，不扩成第六个嵌套 Case 输入对象。两个保存步骤分别报告真实结果，不伪称它们属于同一原子事务。
+4. 保留现有 `parax-review-log.ts write-autoplan` 批量入口，提交需求、适用设计、工程及需求/工程双路结果。已有 `planReview`、`planReviewVoice`、`designReview`、`engineeringReview`、`engineeringReviewVoice` 五个对象保持各自职责；无 UI 时 designReview 为 null。需求结果的 mode、范围计数、实际发现及状态按需求评审合同表达完整，不以编排来源为由丢掉已定义字段；工程使用既定 mode、critical_gaps、issues_found 和 unresolved；设计按公共合同的 Autoplan 字段，不制造 standalone 分数。保留既有批内校验、准确 Plan 绑定、原子写入和严格回读，不退回模型手写 JSONL。Case 主审按[公共记账规则](scripts/resolvers/gen-parax-review-log.md)另用通用 `write`，传入 `via:"autoplan"`，不扩成第六个嵌套 Case 输入对象。两个保存步骤分别报告真实结果，不伪称它们属于同一原子事务。
 5. 需求和工程的既有 `autoplan-voices` 行由上一步同一批量入口写入，不重复单写；Case 外部结果使用其既定 `outside-voice` 归属和有效性规则。没有有效结果不制造共识或 Case 外部记录。设计工具自身的真实调用记录不替代设计主审结果；统一报告不把编排双声混成 standalone Outside Voice。
 6. 全部应写主审结果成功后，使用本轮最后完成的工程阶段作为报告的当前评审，调用已有 TS 接口 `parax-review-log.ts render-report "$PLAN_FILE" --review plan-eng-review --cross-model "$CROSS_MODEL"`。只把本轮工程阶段实际未决逐项作为 `--unresolved "<item>"` 参数传给这次调用；需求、设计和 Case 的未决由已有账本汇总，不把全阶段未决重复塞进工程输入。`CROSS_MODEL` 按公共报告规则提供该工程阶段实际可见的一行对照，不满足条件时传空值。保留完整 REVIEW_OUTPUT，原样展示 dashboard，再把同次返回的 reportPath 通过既有 Plan report 修订链写入同一 Plan 并严格回读。报告仍覆盖同一 Plan 的各阶段真实结果和准确 CASE 链接，不在 Autoplan 下展开通用 Ship 准入块，不由模型另算报告，也不等下一次独立评审补报告。这是已发布业务 Plan 的报告更新，不声称整轮只能发生一次文件写入。
 7. 按公共规则完成适用经验和各阶段已有的收尾摘要；长期决定仍按已载入的即时规则处理，收尾不重复写入已经保存的决定。执行阶段 Section self-check，交付准确 Plan、CASE、阶段任务和工程清单路径、恢复点位置、实际未决与限制。推荐后续实施，不再把 Case 当作必跑的下一独立阶段，也不自动运行 Implement、Review、QA 或 Ship。

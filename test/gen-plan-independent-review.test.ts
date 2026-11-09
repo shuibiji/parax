@@ -31,7 +31,8 @@ describe("genPlanIndependentReview", () => {
         expect(FLAT).toContain("If they decline, set `independentReviewEvidence` to `null` and continue to Phase 4.");
     });
 
-    test("runs Codex read-only with a timeout and cleans up in a separate step", () => {
+    test("preserves user quotes and runs Codex read-only with separate cleanup", () => {
+        expect(FLAT).toContain("the key answers with relevant verbatim user quotes");
         expect(OUTPUT).toContain("> " + FILESYSTEM_BOUNDARY.replace(/\n/g, "\n> "));
         expect(OUTPUT).toContain("(`timeout: 300000`)");
         expect(OUTPUT).toContain("-s read-only -c 'model_reasoning_effort=\"high\"' -c 'web_search=\"cached\"'");
@@ -76,7 +77,7 @@ exit ${status}
     });
 
     test("asks for four answers including what to build first and what to defer", () => {
-        expect(FLAT).toContain("the strongest interpretation of the requirement, the most important missed evidence, the confirmed premise it challenges (or `none`), and what to build first, what to defer, and how that changes the approach comparison.");
+        expect(FLAT).toContain("the strongest interpretation of the requirement, the most important missed evidence, the confirmed premise it challenges and what evidence would validate that challenge (or `none` if it challenges no premise), and what to build first, what to defer, and how that changes the approach comparison.");
     });
 
     test("falls back to a fresh Claude on any Codex failure and then to null", () => {

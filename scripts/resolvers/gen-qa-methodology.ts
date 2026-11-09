@@ -53,7 +53,7 @@ run, and continue only after the user confirms completion and resume succeeds. A
 List existing runs before opening another:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-qa-run.ts list
+bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" list
 \`\`\`
 
 The list command must exit zero before its JSON is used. A validated empty runs array means no QA run exists.
@@ -81,13 +81,12 @@ Plan path or null, selected scope labels, target revision or null, and explicit 
 Then initialize:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-qa-run.ts init < "$QA_INIT_INPUT"
+bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" init < "$QA_INIT_INPUT"
 \`\`\`
 
 Initialization must exit zero before its JSON is used. Parse the validated response and freeze
-\`QA_RUN_DIR\` and \`QA_RUN_ID\`. The executable derives Plan,
-CASE, Design, commit, dirty state, and checkout identities. Do not hand-author those hashes. Every rerun
-gets a new UUID. A baseline is selected by exact finalized run ID only, never newest or mtime.
+\`QA_RUN_DIR\` and \`QA_RUN_ID\`. Every rerun gets a new UUID. A baseline is selected by exact finalized
+run ID only, never newest or mtime.
 
 Immediately create the shared fixed QA report at \`$QA_RUN_DIR/report.md\` with the existing file tools,
 using \`\${PARAX_ROOT}/skills/qa/templates/qa-report-template.md\` as the fixed report structure.
@@ -102,13 +101,13 @@ content must not be overwritten as an empty report or reconstructed as success f
 For each selected boundary, write one private temporary JSON record outside the checkout and run:
 
 \`\`\`bash
-QA_RUN_DIR="$QA_RUN_DIR" bun \${PARAX_ROOT}/bin/parax-qa-run.ts record < "$QA_RECORD_INPUT"
+QA_RUN_DIR="$QA_RUN_DIR" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" record < "$QA_RECORD_INPUT"
 \`\`\`
 
 Use a successful record command's validated JSON. On a record error, retain the input, actual execution
 result, evidence, and diagnostic, then use the existing read command to verify the exact record:
 
-\`QA_RUN_DIR="$QA_RUN_DIR" bun \${PARAX_ROOT}/bin/parax-qa-run.ts read\`
+\`QA_RUN_DIR="$QA_RUN_DIR" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" read\`
 
 A non-zero exit does not prove the record was unsaved. Do not repeat a confirmed saved record or replay
 its business operation. If saving cannot be confirmed, stop dependent steps and report it as unconfirmed;
@@ -153,8 +152,8 @@ Then record one visual spec shaped like this:
 The QA runtime derives the Plan, CASE, Design, project, and run identities itself; initializes, compares
 every exact target, and finalizes the subordinate visual artifact. It rejects omitted or extra CASE targets.
 \`run.json\` references the finalized \
-\`evidence/visual/visual-comparisons.json\` by exact path, hash,
-and byte size. A target above 2000px or an unavailable comparator stays UNVERIFIED. A Design Review PASS
+\`evidence/visual/visual-comparisons.json\` by exact path and byte size.
+A target above 2000px or an unavailable comparator stays UNVERIFIED. A Design Review PASS
 is never relabeled as QA PASS.
 
 ### Confirm observations and maintain the report
@@ -190,7 +189,7 @@ machine PASS, FAIL, or UNVERIFIED. Read back the report, then run:
 \`\`\`bash
 QA_RUN_DIR="$QA_RUN_DIR" \\
 QA_REPORT="$QA_RUN_DIR/report.md" \\
-bun \${PARAX_ROOT}/bin/parax-qa-run.ts finalize
+bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" finalize
 \`\`\`
 
 Exit 0 is PASS, exit 2 is FAIL, and exit 3 is UNVERIFIED; all three are finalized results, not failed
@@ -227,7 +226,7 @@ external path is changed or retained UNVERIFIED after two tool failures. Actual 
 Record each issue, fix, RED/GREEN regression, TODO disposition, and commit through private annotation JSON:
 
 \`\`\`bash
-QA_RUN_DIR="$QA_RUN_DIR" bun \${PARAX_ROOT}/bin/parax-qa-run.ts annotate < "$QA_ANNOTATION_INPUT"
+QA_RUN_DIR="$QA_RUN_DIR" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" annotate < "$QA_ANNOTATION_INPUT"
 \`\`\`
 
 Update and read back the same report.md after each actual repair result. If annotate, a report write, or
@@ -258,7 +257,7 @@ commands. Write a private temporary init JSON outside the checkout with \
 \`baselineRunId:null\`. Initialize it and freeze the returned run directory and run ID:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-qa-run.ts init < "$SHIP_QA_INIT_INPUT"
+bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" init < "$SHIP_QA_INIT_INPUT"
 \`\`\`
 
 Initialization must exit zero before its JSON is used. Never read run.json directly or use shell text tools
@@ -277,7 +276,7 @@ HTTP, command, and visual checks; a mapping that requires mutation is UNVERIFIED
 Record every selected boundary:
 
 \`\`\`bash
-QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun \${PARAX_ROOT}/bin/parax-qa-run.ts record < "$SHIP_QA_RECORD_INPUT"
+QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" record < "$SHIP_QA_RECORD_INPUT"
 \`\`\`
 
 Save each actual observation, record, evidence path, and authorized disposition to the same report and
@@ -292,7 +291,7 @@ first Final Status body value, read back the same report, and finalize:
 \`\`\`bash
 QA_RUN_DIR="$SHIP_QA_RUN_DIR" \\
 QA_REPORT="$SHIP_QA_RUN_DIR/report.md" \\
-bun \${PARAX_ROOT}/bin/parax-qa-run.ts finalize
+bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" finalize
 \`\`\`
 
 Do not expand into exploratory QA. Do not modify source, tests, TODOs, Git state, commits, deployment,

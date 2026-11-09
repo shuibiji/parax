@@ -59,7 +59,7 @@
 读取（CHECK，read、review、ship 三种模式都先做这一步）：
 
 ```text
-bun ${PARAX_ROOT}/bin/parax-todos.ts check
+bun "${PARAX_ROOT}/bin/parax-todos.ts" check
  ├─ 退出 0 ─▶ 只有这时才能用解析后的待办内容：用返回的 content、open、completed；不直接读返回的 target 或仓库最上层目录的 TODOS.md
  ├─ 退出 3 且返回有效 JSON、status: "missing" ─▶ 没有待办，属于正常的可选状态
  └─ 其他退出、JSON 坏了、已有文件格式错 ─▶ 停止这条待办流程，不当作没有，也不用部分内容继续；只有 ship 对格式错的已有文件进入下面的整理询问
@@ -133,6 +133,6 @@ ship ─▶ 读取
 
 ## Tests
 
-`test/gen-todos-policy.test.ts`；另见 `test/todos-policy.test.ts`、`test/todos-format-generation.test.ts`。
+`test/gen-todos-policy.test.ts`；另见 `test/todos-policy.test.ts`、`test/todos-format-generation.test.ts`。五种模式和格式导出的完整命令从实际生成文本中提取，在普通和含空格的安装目录中执行，核对命令参数和空标准输入。临时程序只记录参数，不证明真实待办后端、整理时的内容保留或模型执行。
 
 独立付费场景：`test/skill-e2e-dynamic-generators.test.ts` 的 `TODO read rejects malformed data`。只把本生成器和封闭情境交给模型，核对决定，不运行整份 Skill；该场景不证明真实工具执行。运行须另行批准。

@@ -28,16 +28,17 @@ Whether or not Codex is installed, use AskUserQuestion to ask whether the user w
 before approaches are compared. If they decline, set \`independentReviewEvidence\` to \`null\` and continue to
 Phase 4.
 
-If they accept, assemble one structured summary as the review prompt: the requirement, the key answers, the
-repository evidence, the related Plan selected for this discussion, the external findings the user allowed,
-the confirmed premises, and the codebase context. Include the repository root and every cited file path. The
-reviewer may read the repository, read-only. Start the prompt with this boundary:
+If they accept, assemble one structured summary as the review prompt: the requirement, the key answers with
+relevant verbatim user quotes, the repository evidence, the related Plan selected for this discussion, the
+external findings the user allowed, the confirmed premises, and the codebase context. Include the repository
+root and every cited file path. The reviewer may read the repository, read-only. Start the prompt with this boundary:
 
 > ${FILESYSTEM_BOUNDARY.replace(/\n/g, "\n> ")}
 
 Then ask for four answers, direct and terse: the strongest interpretation of the requirement, the most
-important missed evidence, the confirmed premise it challenges (or \`none\`), and what to build first, what
-to defer, and how that changes the approach comparison.
+important missed evidence, the confirmed premise it challenges and what evidence would validate that
+challenge (or \`none\` if it challenges no premise), and what to build first, what to defer, and how that
+changes the approach comparison.
 
 **When Codex is available,** write the prompt with the Write tool to a new unique file under
 \`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. In one Bash call with a 5-minute timeout (\`timeout: 300000\`), set

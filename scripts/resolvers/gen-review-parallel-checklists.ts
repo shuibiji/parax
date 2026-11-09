@@ -94,7 +94,7 @@ interface StepRefs {
 // 按 Skill 名登记对应的步骤编号
 const STEP_REFS = new Map<string, StepRefs>([
     ["review", {inlinePass: "Step 2.3", ledger: "Step 4"}],
-    ["ship", {inlinePass: "Step 9 item 3", ledger: "Step 9 item 9"}],
+    ["ship", {inlinePass: "Step 9 item 4", ledger: "Step 9 item 10"}],
 ]);
 
 /**
@@ -178,7 +178,7 @@ TEST_FW=""
 { grep -qE '"test":.*bun test' package.json 2>/dev/null || [ -f bun.lock ] || [ -f bun.lockb ]; } && TEST_FW="\${TEST_FW}bun "
 echo "TEST_FW: \${TEST_FW:-unknown}"
 # Scope detection — classify what changed
-bun \${PARAX_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
+bun "\${PARAX_ROOT}/bin/parax-diff-scope.ts" <base> 2>/dev/null || true
 # Diff scale — computed HERE so selection/run never depend on a later step
 DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
 if [ -z "$DIFF_BASE" ]; then
@@ -188,7 +188,7 @@ else
   # git diff against the merge-base includes committed, staged, and unstaged tracked changes.
   # Untracked files need a separate inventory and contribute their full line count.
   _diff=$(git diff "$DIFF_BASE")
-  if [ $? -ne 0 ] || ! git ls-files --others --exclude-standard -z >/dev/null; then
+  if [ $? -ne 0 ]; then
     baseState=unresolvable
     diffLines=0
   else
@@ -204,6 +204,9 @@ else
       fi
       _untracked_lines=$((_untracked_lines + _lines))
     done < <(git ls-files --others --exclude-standard -z)
+    if ! wait "$!"; then
+      _untracked_failed=yes
+    fi
     if [ "$_untracked_failed" = yes ]; then
       baseState=unresolvable
       diffLines=0
@@ -265,7 +268,7 @@ Read per-checklist hit rates across the whole project's review history (all bran
 not just this one — a single branch never accumulates enough dispatches to judge):
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-checklist-stats.ts
+bun "\${PARAX_ROOT}/bin/parax-checklist-stats.ts"
 \`\`\`
 
 The command prints one line per checklist with its dispatch count, finding count, hit
@@ -312,7 +315,7 @@ ${parallelDispatch}
 
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
-	  \`bun \${PARAX_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5\`
+	  \`bun "\${PARAX_ROOT}/bin/parax-learning.ts" search --type pitfall --query "<checklist-name>" --limit 5\`
 	  The command must exit zero before any returned record is used. On a non-zero exit, report
 	  the actual error, say that no learnings were loaded for this checklist, use none of the failed
 	  or partial output, and continue this checklist. Malformed or partial learning rows must not influence checklist selection

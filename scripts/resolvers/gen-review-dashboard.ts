@@ -27,7 +27,7 @@ together with the unresolved count from the other review types; the Dashboard do
 
 \`\`\`bash
 : "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
-bun \${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" --review ${skillName} \\
+bun "\${PARAX_ROOT}/bin/parax-review-log.ts" render-report "$PLAN_FILE" --review ${skillName} \\
   --cross-model "\${CROSS_MODEL:-}" || exit $?
 \`\`\`
 
@@ -64,7 +64,7 @@ hard failure: STOP and report the concrete error. Never turn malformed history i
 After writing the review record, read the ledger and print a status table:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
+bun "\${PARAX_ROOT}/bin/parax-review-log.ts" read || exit $?
 \`\`\`
 
 The command returns a validated empty array when the optional ledger family is absent. A non-zero
@@ -150,7 +150,7 @@ failure or a CASE error is reported on its own; neither CASE evidence nor a CASE
 **Verdict (two states): CLEARED / NOT CLEARED — clearance for \`/parax-ship\`.** Read the setting once:
 
 \`\`\`bash
-bun \${PARAX_ROOT}/bin/parax-config.ts get skip_eng_review
+bun "\${PARAX_ROOT}/bin/parax-config.ts" get skip_eng_review
 \`\`\`
 
 Judge from the scoped raw records you parsed above — no derived fields, no pre-computed verdict:

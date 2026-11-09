@@ -43,7 +43,7 @@ Skill 调用改写（长名字先改，避免 plan 先吃掉 plan-review）
 
 rewriteSkillFrontmatterName：只改 frontmatter 里的 name 行；没有 frontmatter 或没有 name 行就原样返回
 
-extractNameAndDescription：从 frontmatter 读 name 和 description；description 可以写在同一行，也可以用 | 写成多行块；没有 frontmatter 就返回两个空字符串
+extractNameAndDescription：从 frontmatter 读 name 和 description；description 可以写在同一行，也可以用 |、|-、>、>- 写成多行块；读取块中的实际说明并保留正文换行，空块的说明为空；没有 frontmatter 就返回两个空字符串
 
 transformFrontmatter
  ├─ denylist（Claude）：逐个删掉 stripFields 里的字段行（Claude 删 preamble-tier），其余原样保留
@@ -87,7 +87,7 @@ applyPathRewrites：按宿主配置的顺序逐条做字面替换
 | Codex 调用改写，两种写法都有 | 都改成 `$parax-<名字>` | `rewriteCodexSkillInvocations`（`:74`） | `test/host-docs.test.ts`：Codex 两种写法都改成美元符号写法 |
 | 调用后面紧跟小写字母、数字或 `. _ / -` | 不改 | 两个改写函数 | `test/host-docs.test.ts`：`/parax-plan.ts`、`/parax-plan.XXXXXX`、`/parax-planner` 保持不变 |
 | 改 frontmatter 的 name | 只改 frontmatter 的 name 行；没有 frontmatter 或没有 name 就原样返回 | `rewriteSkillFrontmatterName`（`:100`） | `test/host-docs.test.ts`：只改 frontmatter 的 name 行 |
-| description 是同一行、多行块，或没有 frontmatter | 分别读出；没有就返回空 | `extractNameAndDescription`（`:120`） | `test/host-docs.test.ts`：读单行和多行说明 |
+| description 是同一行、多行块、空块，或没有 frontmatter | 读取实际说明并保留块内正文换行；空块返回空说明，没有 frontmatter 返回两个空字符串 | `extractNameAndDescription`（`:120`） | `test/host-docs.test.ts`：读单行和四种多行块说明；`test/llms-txt-shape.test.ts`：空块按缺说明处理 |
 | denylist | 删掉列出的字段，其余保留 | `transformFrontmatter`（`:168`） | `test/host-docs.test.ts`：denylist 删掉列出的字段 |
 | allowlist | 只保留 name、description 和 keepFields | 同上 | `test/host-docs.test.ts`：allowlist 只按保留字段重写 |
 | allowlist 配了 extraFields、conditionalFields、renameFields | 依次加上；改名字段的值可以跨多行 | 同上 | `test/host-docs.test.ts`：额外、条件和改名字段 |

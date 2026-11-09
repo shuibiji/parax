@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
@@ -84,8 +84,10 @@ describe("generated engineering outside-voice ledger command", () => {
         const root = mkdtempSync(join(tmpdir(), "gen-outside-voice-"));
         try {
             const repo = join(root, "repo");
+            const runtime = join(root, "runtime with spaces");
+            symlinkSync(join(import.meta.dir, ".."), runtime, "dir");
             const env: Record<string, string> = {...process.env as Record<string, string>, HOME: join(root, "home"),
-                PARAX_STATE_ROOT: join(root, "state"), TMPDIR: join(root, "tmp"), PARAX_ROOT: join(import.meta.dir, ".."),
+                PARAX_STATE_ROOT: join(root, "state"), TMPDIR: join(root, "tmp"), PARAX_ROOT: runtime,
                 GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
                 GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.test"};
             for (const path of [repo, env.HOME!, env.TMPDIR!]) {

@@ -1,9 +1,11 @@
 /**
- * @fileoverview 验证阶段任务发射和聚合生成器只编排 TypeScript 生产命令
+ * @fileoverview 验证规划任务暂存、发布和聚合规则
  */
 
 import {describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
+import {spawnSync} from "node:child_process";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {
@@ -29,10 +31,10 @@ describe("TASKS_SECTION_EMIT generator", () => {
         expect(output).toContain('"effortCc": "~45min"');
         expect(output).toContain("Human effort: ~2h");
         expect(output).toContain("Claude Code effort: ~45min");
-        expect(output).toContain("parax-plan.ts replace-tasks");
-        expect(output).not.toContain("parax-phase-tasks.ts publish");
+        expect(output).toContain('parax-plan.ts" replace-tasks');
+        expect(output).not.toContain('parax-phase-tasks.ts" publish');
         expect(publication).toContain(
-            "parax-phase-tasks.ts publish 'plan-review' \"$PLAN_FILE\" \"$PLAN_FILE\"",
+            "parax-phase-tasks.ts\" publish 'plan-review' \"$PLAN_FILE\" \"$PLAN_FILE\"",
         );
     });
 
@@ -52,18 +54,18 @@ describe("TASKS_SECTION_EMIT generator", () => {
         expect(design).toContain("Human effort: ~2h");
         expect(design).toContain("Claude Code effort: ~45min");
         expect(design).toContain("No new tasks from plan-design-review.");
-        expect(design).toContain('parax-plan.ts replace-tasks \\\n  "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT"');
+        expect(design).toContain('parax-plan.ts" replace-tasks \\\n  "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT"');
         expect(design).toContain("stage exactly one fixed node");
-        expect(design).not.toContain("parax-phase-tasks.ts publish");
+        expect(design).not.toContain('parax-phase-tasks.ts" publish');
         expect(design.replace(/\s+/g, " ")).toContain("Task priorities describe implementation work: P1 must be resolved before release, P2 should land on this branch, and P3 is a follow-up TODO. Design Review itself remains informational and does not become a Ship gate.");
     });
 
     test("publishes the design Plan node and strictly reads the returned artifact before cleanup", () => {
         const design = genPhaseTasksPublish("plan-design-review");
         expect(design).toContain(
-            "parax-phase-tasks.ts publish 'plan-design-review' \"$PLAN_FILE\" \"$PLAN_FILE\"",
+            "parax-phase-tasks.ts\" publish 'plan-design-review' \"$PLAN_FILE\" \"$PLAN_FILE\"",
         );
-        expect(design).toContain('parax-phase-tasks.ts read "$PHASE_TASKS_FILE") || exit $?');
+        expect(design).toContain('parax-phase-tasks.ts" read "$PHASE_TASKS_FILE") || exit $?');
         expect(design.indexOf('read "$PHASE_TASKS_FILE"'))
             .toBeLessThan(design.indexOf('remove IMPLEMENTATION_TASKS_INPUT'));
         expect(design).toContain("Display the exact task artifact path");
@@ -125,7 +127,7 @@ describe("TASKS_SECTION_AGGREGATE generator", () => {
         expect(output).toContain('publish "$PHASE" "$PLAN_FILE" "$PLAN_TEMP"');
         expect(output).toContain('read "$PHASE_TASKS_FILE" || exit $?');
         expect(output).toContain('aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${AUTOPLAN_PHASES[@]}"');
-        expect(output.indexOf("ERROR: missing current phase input")).toBeLessThan(output.indexOf("parax-phase-tasks.ts publish"));
+        expect(output.indexOf("ERROR: missing current phase input")).toBeLessThan(output.indexOf('parax-phase-tasks.ts" publish'));
         expect(output).toContain("DESIGN_REVIEW_TASKS_INPUT=none");
     });
 
@@ -150,5 +152,90 @@ describe("TASKS_SECTION_AGGREGATE generator", () => {
         expect(normalized).toContain("reads the published phase JSONL family");
         expect(normalized).toContain("leaves every retained semantic input and `PLAN_TEMP` available");
         expect(normalized).toContain("does not construct JSONL or Markdown in shell");
+    });
+});
+
+
+describe("generated task commands", () => {
+    const phases = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"];
+    const cases = [
+        ...phases.map((phase) => ["emit", phase, genTasksSectionEmit(phase)] as const),
+        ...phases.map((phase) => ["publish", phase, genPhaseTasksPublish(phase)] as const),
+        ...["no", "yes"].map((ui) => ["aggregate", ui, genTasksSectionAggregate()] as const),
+    ];
+
+    test.each(cases)("%s %s preserves arguments for ordinary and spaced installation paths", (kind, phase, output) => {
+        const root = mkdtempSync(join(tmpdir(), "parax-task-command-"));
+        try {
+            const plan = join(root, "selected plan.md");
+            const staged = join(root, "staged plan.md");
+            const input = join(root, "task input.json");
+            const artifact = join(root, "task artifact.jsonl");
+            const calls = join(root, "calls.jsonl");
+            const inputs = Object.fromEntries(phases.map((name) => [name, join(root, `${name}.json`)]));
+            const blocks = [...output.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
+            expect(blocks.length).toBeGreaterThan(0);
+            const recorder = `/**
+ * @fileoverview 记录任务命令参数并返回模拟产物路径
+ */
+import {appendFileSync} from "node:fs";
+import {basename} from "node:path";
+const args = process.argv.slice(2);
+appendFileSync(process.env.MOCK_CALLS!, JSON.stringify({tool: basename(import.meta.path), args, input: await Bun.stdin.text()}) + "\\n");
+if (args[0] === "publish") {
+    console.log("PHASE_TASKS_PUBLISHED=" + process.env.MOCK_ARTIFACT);
+} else if (args[0] === "read") {
+    console.log(JSON.stringify({path: process.env.MOCK_ARTIFACT}));
+}
+`;
+            for (const name of ["runtime", "runtime with spaces"]) {
+                const runtime = join(root, name);
+                mkdirSync(join(runtime, "bin"), {recursive: true});
+                for (const tool of ["parax-plan.ts", "parax-phase-tasks.ts"]) {
+                    writeFileSync(join(runtime, "bin", tool), recorder);
+                }
+                for (const path of [plan, staged, input, ...Object.values(inputs)]) {
+                    writeFileSync(path, "{}\n");
+                }
+                writeFileSync(calls, "");
+                const result = spawnSync("bash", ["-c", blocks.join("\n")], {
+                    cwd: root,
+                    env: {
+                        ...process.env, HOME: root, PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(root, "state"),
+                        PLAN_FILE: plan, PLAN_TEMP: staged, IMPLEMENTATION_TASKS_INPUT: input,
+                        PLAN_REVIEW_TASKS_INPUT: inputs["plan-review"],
+                        PLAN_CASE_REVIEW_TASKS_INPUT: inputs["plan-case-review"],
+                        PLAN_ENG_REVIEW_TASKS_INPUT: inputs["plan-eng-review"],
+                        DESIGN_REVIEW_TASKS_INPUT: phase === "yes" ? inputs["plan-design-review"] : "none",
+                        UI_SCOPE: phase, MOCK_CALLS: calls, MOCK_ARTIFACT: artifact,
+                    },
+                    input: "", encoding: "utf8", timeout: 10000,
+                });
+                expect(result.status, result.stderr).toBe(0);
+                let expected: string[][];
+                if (kind === "emit") {
+                    const semanticInput = result.stdout.match(/^IMPLEMENTATION_TASKS_INPUT=(.+)$/m)?.[1];
+                    expect(semanticInput).toBeDefined();
+                    expected = [["parax-plan.ts", "replace-tasks", staged, semanticInput!]];
+                } else if (kind === "publish") {
+                    expected = [["parax-phase-tasks.ts", "publish", phase, plan, plan]];
+                    if (phase === "plan-design-review" || phase === "plan-case-review") {
+                        expected.push(["parax-phase-tasks.ts", "read", artifact]);
+                    }
+                } else {
+                    const applicable = phases.filter((name) => phase === "yes" || name !== "plan-design-review");
+                    expected = applicable.flatMap((name) => [
+                        ["parax-plan.ts", "replace-tasks", staged, inputs[name]!],
+                        ["parax-phase-tasks.ts", "publish", name, plan, staged],
+                        ["parax-phase-tasks.ts", "read", artifact],
+                    ]);
+                    expected.push(["parax-phase-tasks.ts", "aggregate-staged", plan, staged, ...applicable]);
+                }
+                const actual = readFileSync(calls, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+                expect(actual).toEqual(expected.map(([tool, ...args]) => ({tool, args, input: ""})));
+            }
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
     });
 });
